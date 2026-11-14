@@ -551,13 +551,16 @@ internal sealed class DefaultDPAService : IDPAService
     {
         var loadResult = await _processorRepository.LoadAsync(processorId, cancellationToken);
 
-        return loadResult.Match<EncinaError?>(
-            Right: processor => ProcessorAgreementTenantScope.Matches(processor.TenantId, tenantId)
-                ? (EncinaError?)null
-                : ProcessorAgreementErrors.NotFound(processorId.ToString()),
-            Left: error => IsAggregateNotFound(error)
-                ? ProcessorAgreementErrors.NotFound(processorId.ToString())
-                : error);
+        if (loadResult.IsLeft)
+        {
+            var loadError = (EncinaError)loadResult;
+            return IsAggregateNotFound(loadError) ? ProcessorAgreementErrors.NotFound(processorId.ToString()) : loadError;
+        }
+
+        var processor = (ProcessorAggregate)loadResult;
+        return ProcessorAgreementTenantScope.Matches(processor.TenantId, tenantId)
+            ? (EncinaError?)null
+            : ProcessorAgreementErrors.NotFound(processorId.ToString());
     }
 
     /// <summary>
