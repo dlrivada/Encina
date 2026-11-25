@@ -108,12 +108,18 @@ function Get-BoundArgument($Tokens, [int]$From, [object[]]$Positions, [int]$Want
 # no `--`, no attached redirection) and NoProfile (the host was started with -NoProfile, so no profile can set
 # $PSDefaultParameterValues for the script). pwsh hands its -File arguments to the script as plain strings, so a
 # quoted '-Name' is a parameter name too. Redirections (`2>&1`, `> file`) are not arguments; the outer analysis
-# judges their targets. A token the hook cannot trust leaves Complete false: Test-ScriptWritesAreSafe then binds only
-# exact named literals, never a positional or a default.
-function Get-LaunchArguments($Tokens, $FileToken, [bool]$NoProfile = $false) {
+# judges their targets. `--`, an unknown or attached redirection leave Complete false: Test-ScriptWritesAreSafe then
+# binds only exact named literals, never a positional or a default. A token that can move the other arguments (a
+# variable or other shell-rewritten token, `-Name:` with an empty value, `-1`, an empty or double-quoted argument, an
+# en or em dash, $PSNativeCommandArgumentPassing in the command) returns no items at all: nothing binds.
+function Get-LaunchArguments($Tokens, $FileToken, [bool]$NoProfile = $false, [bool]$Untrusted = $false) {
     $result = [pscustomobject]@{ Items = [System.Collections.Generic.List[object]]::new(); Complete = $false; NoProfile = $NoProfile }
-    # PowerShell reads U+2018..U+201F as quotes but this tokenizer does not: the argument list cannot be trusted.
-    $curly = '[' + [char]0x2018 + '-' + [char]0x201F + ']'
+    # The caller saw $PSNativeCommandArgumentPassing in the command: Legacy passing drops empty arguments and splits
+    # ones with a double quote, so the arguments the script receives are not the tokens (review of #3240).
+    if ($Untrusted) { return $result }
+    # PowerShell reads U+2018..U+201F as quotes and U+2013..U+2015 as dashes, but this tokenizer does not: the
+    # argument list cannot be trusted (an en dash starts a parameter name, review of #3240).
+    $curly = '[' + [char]0x2013 + '-' + [char]0x2015 + [char]0x2018 + '-' + [char]0x201F + ']'
     foreach ($tk in $Tokens) { if ([regex]::IsMatch([string]$tk.Value, $curly)) { return $result } }
     # The stop-parsing token `--%` passes the rest of the line with %VAR% expanded, before or after the file: no
     # argument can be trusted.
@@ -143,11 +149,15 @@ function Get-LaunchArguments($Tokens, $FileToken, [bool]$NoProfile = $false) {
             if ($v -match '\A(\d|\*)?>>?\z') { $i++; continue }
             if ($v -match '[<>]') { $complete = $false; continue }
         }
-        # A token the shell rewrites (a variable, a subexpression, an escape) may become a parameter name or several
-        # arguments, so the position and the owner of every other argument are unknown.
-        if ($t.Dynamic -or $t.Subexpression -or $t.Expanded) { $complete = $false; $result.Items.Add([pscustomobject]@{ IsName = $false; Value = $null }); continue }
+        # Shapes that change which parameter receives the OTHER arguments, so nothing binds, named or positional
+        # (review of #3240): a token the shell rewrites (a variable, a subexpression, an escape: it may become `-X:`
+        # or several arguments); `-Name:` with nothing after the colon (it takes the next argument, even a parameter
+        # name); `-1` (a parameter name for pwsh -File, which may take the next argument); an empty argument or one
+        # with a double quote (Legacy native passing drops or splits it).
+        if ($t.Dynamic -or $t.Subexpression -or $t.Expanded) { return [pscustomobject]@{ Items = [System.Collections.Generic.List[object]]::new(); Complete = $false; NoProfile = $NoProfile } }
+        if ($v -eq '' -or $v.Contains('"') -or $v -match '\A-\d' -or $v -match '\A-[^:]*:\z') { return [pscustomobject]@{ Items = [System.Collections.Generic.List[object]]::new(); Complete = $false; NoProfile = $NoProfile } }
         if ($v -ceq '--') { $complete = $false; continue }
-        if ($v.StartsWith('-') -and $v.Length -ge 2 -and $v -notmatch '\A-\d') {
+        if ($v.StartsWith('-') -and $v.Length -ge 2) {
             $name = $v.Substring(1)
             $colon = $name.IndexOf(':')
             if ($colon -gt 0) {
@@ -816,7 +826,8 @@ function Test-ScriptWritesAreSafe {
         # argument was placed (Complete) and the param() block has no explicit Position, parameter set, remaining-
         # arguments parameter or PositionalBinding setting. A parameter the command does not pass takes its default
         # only when that default is a string literal, every argument was placed, the host ran with -NoProfile (a
-        # profile could set $PSDefaultParameterValues) and the script has no dynamicparam block. Anything else
+        # profile could set $PSDefaultParameterValues), the parameter is not Mandatory and the script has no
+        # dynamicparam block. Anything else
         # leaves the parameter tainted (unresolved), as before.
         $boundLiteral = @{}
         $boundCount = @{}
@@ -868,7 +879,9 @@ function Test-ScriptWritesAreSafe {
             $isScriptParam = $scriptParams -contains $p
             if ($isScriptParam -and $p.StaticType -in [string], [object]) {
                 if ($boundCount.ContainsKey($p)) { $bindings = $boundCount[$p]; $literal = $boundLiteral[$p] }
-                elseif ($defaultsAllowed -and (SwKind $p.DefaultValue 'StringConstantExpressionAst') -and [string]$p.DefaultValue.StringConstantType -ne 'BareWord') {
+                # A Mandatory parameter ignores its default and prompts, and the prompt reads redirected stdin (review
+                # of #3240), so its default is never its value.
+                elseif ($defaultsAllowed -and (SwKind $p.DefaultValue 'StringConstantExpressionAst') -and [string]$p.DefaultValue.StringConstantType -ne 'BareWord' -and [string]$p.Extent.Text -notmatch '(?i)\bMandatory\b') {
                     # #3240 decision 2: a literal default is the value of a parameter the command does not pass.
                     SwAdd (SwKey $p.Name) $p.DefaultValue
                     continue
@@ -1472,7 +1485,7 @@ function Get-ShellWrites {
                 # #3240: -NoProfile (or -nop) before the file: no profile runs, so no $PSDefaultParameterValues can
                 # change the script's parameter defaults.
                 $noProfile = @($hostTokens | Select-Object -Skip ($k + 1) | Where-Object { -not $_.Dynamic -and [string]$_.Value -match '\A(?i)-(noprofile|nop)\z' }).Count -gt 0
-                $scripts.Add([pscustomobject]@{ Full = (Resolve-TargetPath $fileToken $current $Bash); Raw = $fileToken.Value; Kind = 'pwsh -File'; Base = $scriptBase; LaunchArgs = (Get-LaunchArguments $tokens $fileToken $noProfile) })
+                $scripts.Add([pscustomobject]@{ Full = (Resolve-TargetPath $fileToken $current $Bash); Raw = $fileToken.Value; Kind = 'pwsh -File'; Base = $scriptBase; LaunchArgs = (Get-LaunchArguments $tokens $fileToken $noProfile ([string]$Command -match '(?i)PSNativeCommandArgumentPassing')) })
             }
         }
         elseif ($name -eq 'git') {

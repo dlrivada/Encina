@@ -558,6 +558,10 @@ $ps1Scripts = [ordered]@{
     ParamExplicitPosition = "param([Parameter(Position = 1)][string]`$OutDir = 'artifacts/report', [Parameter(Position = 0)][string]`$Name = 'report.md')`n# never under src/ or tests/`nSet-Content -Path (Join-Path `$OutDir `$Name) -Value 'x'`n"
     ParamArtifactsAndUnknown = "param([string]`$OutDir)`n# never under src/ or tests/`nSet-Content -Path (Join-Path `$OutDir 'report.md') -Value 'x'`nSet-Content -Path `$env:ENCINA_HOOK_TEST_UNSET_VARIABLE -Value 'y'`n"
     ParamReassigned     = "param([string]`$OutDir = 'artifacts/report')`n# never under src/ or tests/`nif (`$OutDir -eq 'x') { `$OutDir = 'src/report' }`nSet-Content -Path (Join-Path `$OutDir 'report.md') -Value 'x'`n"
+    # Review of #3240: launch shapes that move the other arguments to another parameter.
+    ParamThree          = "param([string]`$B, [string]`$C, [string]`$D)`n# never under src/ or tests/`nSet-Content -Path (Join-Path `$C 'r.md') -Value 'x'`n"
+    ParamDefaultSrcB    = "param([string]`$OutDir = '$($main.Replace('\', '/'))/src/b', [string]`$B)`n# never under src/ or tests/`nSet-Content -Path (Join-Path `$OutDir 'r.md') -Value 'x'`n"
+    ParamMandatory      = "param([Parameter(Mandatory)][string]`$OutDir = 'artifacts/report')`n# never under src/ or tests/`nSet-Content -Path (Join-Path `$OutDir 'r.md') -Value 'x'`n"
 }
 # B2: a chain of reused variables (each doubling the previous) writing under src/ must be judged quickly and denied.
 $expLines = @('$v0 = "x"') + @(1..14 | ForEach-Object { "`$v$_ = `$v$($_ - 1) + `$v$($_ - 1)" }) + @("Set-Content -Path ('$main\src\' + `$v14) -Value 1")
@@ -1272,7 +1276,16 @@ $orchestratorCases = @(
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamExplicitPosition)' '$main\src\report'" }, $main, $null, 2, 'main session (#3240): explicit Position attributes leave the positional slot unknown: denied'),
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamExplicitPosition)' -Name 'r.md'" }, $main, $null, 0, 'main session (#3240): explicit Position attributes, only named arguments, the artifacts/ default applies: allowed'),
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamArtifactsAndUnknown)' -OutDir '$main\artifacts\report'" }, $main, 'a1b2', 2, 'adversarial-reviewer (#3240): one target under artifacts/ and one the hook cannot resolve: the script is denied as a whole', 'adversarial-reviewer'),
-    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamReassigned)'" }, $main, $null, 2, 'main session (#3240): a parameter the script reassigns to src/ is judged by every value: denied')
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamReassigned)'" }, $main, $null, 2, 'main session (#3240): a parameter the script reassigns to src/ is judged by every value: denied'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamThree)' '$main\artifacts\a' -C '$main\artifacts\c'" }, $main, $null, 0, 'main session (#3240 review): positional -B and named -C under artifacts/: allowed'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamThree)' -B: '$main\artifacts\a' '$main\src\b'" }, $main, $null, 2, 'main session (#3240 review): -B: with an empty value takes the next argument, so nothing binds: denied'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamThree)' -X: -C '$main\artifacts\a' z '$main\src\b'" }, $main, $null, 2, 'main session (#3240 review): an unknown -X: swallows -C and reroutes it: denied'),
+    @('PowerShell', @{ command = "`$a = '-X:'; pwsh -NoProfile -File '$($ps1ScriptPath.ParamThree)' `$a -C '$main\artifacts\a' z '$main\src\b'" }, $main, $null, 2, 'main session (#3240 review): a variable argument may be -X: and reroute -C, so nothing binds: denied'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamDefaultSrcB)' -1 artifacts/q" }, $main, $null, 2, 'main session (#3240 review): -1 is a parameter name for pwsh -File, not the value of the first parameter: denied'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamThree)' '$main\artifacts\a' $([char]0x2013)C '$main\src\b' '$main\artifacts\c'" }, $main, $null, 2, 'main session (#3240 review): an en dash starts a parameter name: denied'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamThree)' '' '$main\artifacts\a' '$main\src\b'" }, $main, $null, 2, 'main session (#3240 review): an empty argument (dropped by Legacy native passing) binds nothing: denied'),
+    @('PowerShell', @{ command = "`$PSNativeCommandArgumentPassing = 'Legacy'; pwsh -NoProfile -File '$($ps1ScriptPath.ParamThree)' x '$main\artifacts\a' '$main\src\b'" }, $main, $null, 2, 'main session (#3240 review): a command that sets $PSNativeCommandArgumentPassing binds nothing: denied'),
+    @('PowerShell', @{ command = "'$main\src\b' | pwsh -NoProfile -File '$($ps1ScriptPath.ParamMandatory)'" }, $main, $null, 2, 'main session (#3240 review): a Mandatory parameter prompts from stdin instead of taking its default: denied')
 ) + @(
     # The real parameter-driven repository tools that never name src/ or tests/ keep running (review of PR #3236).
     foreach ($realTool in 'tools\ai\priority\collect-issues.ps1', 'tools\ai\board\build-board-stats.ps1', 'tools\ai\board\reconcile-board.ps1', '.github\scripts\link-health-report.ps1', '.github\scripts\sonar-issues.ps1', '.github\scripts\crap-gate-selftest.ps1', 'tools\ai\priority\Test-Priority.ps1') {
