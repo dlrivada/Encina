@@ -564,7 +564,9 @@ $ps1Scripts = [ordered]@{
     ParamMandatory      = "param([Parameter(Mandatory)][string]`$OutDir = 'artifacts/report')`n# never under src/ or tests/`nSet-Content -Path (Join-Path `$OutDir 'r.md') -Value 'x'`n"
     ParamPipeline       = "param([Parameter(ValueFromPipeline)][string]`$OutDir = 'artifacts/report')`n# never under src/ or tests/`nSet-Content -Path (Join-Path `$OutDir 'r.md') -Value 'x'`n"
     ParamAdvancedDefault = "[CmdletBinding()]`nparam([string]`$OutDir = 'artifacts/report')`n# never under src/ or tests/`nSet-Content -Path (Join-Path `$OutDir 'r.md') -Value 'x'`n"
-    ParamVariableDrive  = "param([string]`$OutDir = 'artifacts/report')`n# never under src/ or tests/`n`${variable:OutDir} = 'src/report'`nSet-Content -Path (Join-Path `$OutDir 'r.md') -Value 'x'`n"
+    ParamTwoWordless    = "param([string]`$A, [string]`$Path = 'artifacts/out.txt')`nSet-Content -LiteralPath `$Path -Value 'x'`n"
+    ParamDefaultOpaque  = "param([string]`$Path = '$outside\enc-out.txt')`nsv Path 'x.txt'`nSet-Content -LiteralPath `$Path -Value 'x'`n"
+    ParamVariableDrive  ="param([string]`$OutDir = 'artifacts/report')`n# never under src/ or tests/`n`${variable:OutDir} = 'src/report'`nSet-Content -Path (Join-Path `$OutDir 'r.md') -Value 'x'`n"
 }
 # B2: a chain of reused variables (each doubling the previous) writing under src/ must be judged quickly and denied.
 $expLines = @('$v0 = "x"') + @(1..14 | ForEach-Object { "`$v$_ = `$v$($_ - 1) + `$v$($_ - 1)" }) + @("Set-Content -Path ('$main\src\' + `$v14) -Value 1")
@@ -1296,7 +1298,11 @@ $orchestratorCases = @(
     @('PowerShell', @{ command = "pwsh -CustomPipeName -NoProfile -File '$($ps1ScriptPath.ParamAdvancedDefault)'" }, $main, $null, 2, 'main session (#3240 review 2): -NoProfile taken as the value of -CustomPipeName is no -NoProfile: denied'),
     @('PowerShell', @{ command = "pwsh -WorkingDirectory -NoProfile -File '$($ps1ScriptPath.ParamAdvancedDefault)'" }, $main, $null, 2, 'main session (#3240 review 2): -NoProfile taken as the value of -WorkingDirectory is no -NoProfile: denied'),
     @('Bash', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamThree -replace '\\', '/')' x$([char]0x00A0)y src" }, $main, $null, 2, 'main session (#3240 review 2): Bash does not split on a no-break space, so nothing binds: denied'),
-    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamVariableDrive)'" }, $main, $null, 2, 'main session (#3240 review 2): a ${variable:OutDir} reassignment voids the default: denied')
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamVariableDrive)'" }, $main, $null, 2, 'main session (#3240 review 2): a ${variable:OutDir} reassignment voids the default: denied'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamTwoWordless)'" }, $main, $null, 0, 'main session (#3240 review 3): a wordless script with a literal artifacts/ default: allowed'),
+    @('Bash', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamTwoWordless -replace '\\', '/')' {x,src/a.txt}" }, $main, $null, 2, 'main session (#3240 review 3): Bash brace expansion adds arguments the hook does not see: denied'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamTwoWordless)' {q} x src\a.txt" }, $main, $null, 2, 'main session (#3240 review 3): a script block argument hides the rest of the arguments: denied'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamDefaultOpaque)'" }, ($main + '\src\Encina'), $null, 2, 'main session (#3240 review 3): a default moved by an opaque command, launched from src/: denied')
 ) + @(
     # The real parameter-driven repository tools that never name src/ or tests/ keep running (review of PR #3236).
     foreach ($realTool in 'tools\ai\priority\collect-issues.ps1', 'tools\ai\board\build-board-stats.ps1', 'tools\ai\board\reconcile-board.ps1', '.github\scripts\link-health-report.ps1', '.github\scripts\sonar-issues.ps1', '.github\scripts\crap-gate-selftest.ps1', 'tools\ai\priority\Test-Priority.ps1') {

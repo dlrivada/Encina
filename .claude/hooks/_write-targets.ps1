@@ -310,7 +310,7 @@ function Test-ScriptWritesAreSafe {
     $ranges = [System.Collections.Generic.List[object]]::new()
     $assign = @{}
     $typedArrays = @{}
-    $state =@{ CwdChanged = $false }
+    $state =@{ CwdChanged = $false; LaunchDerived = $false }
     $memo = @{}
     $visiting = @{}
 
@@ -866,7 +866,7 @@ function Test-ScriptWritesAreSafe {
                     $slots = @($scriptParams | Where-Object { $_.StaticType -ne [switch] -and -not $boundCount.ContainsKey($_) })
                     if ($positional.Count -gt $slots.Count) { $placed = $false }
                     else {
-                        for ($j = 0; $j -lt $positional.Count; $j++) { $boundCount[$slots[$j]] = 1; $boundLiteral[$slots[$j]] = $positional[$j].Value }
+                        for ($j = 0; $j -lt $positional.Count; $j++) { $boundCount[$slots[$j]] = 1; $boundLiteral[$slots[$j]] = $positional[$j].Value; $state.LaunchDerived = $true }
                     }
                 }
             }
@@ -892,6 +892,7 @@ function Test-ScriptWritesAreSafe {
                 elseif ($defaultsAllowed -and (SwKind $p.DefaultValue 'StringConstantExpressionAst') -and [string]$p.DefaultValue.StringConstantType -ne 'BareWord' -and [string]$p.Extent.Text -notmatch '(?i)\b(Mandatory|ValueFromPipeline\w*)\b') {
                     # #3240 decision 2: a literal default is the value of a parameter the command does not pass.
                     SwAdd (SwKey $p.Name) $p.DefaultValue
+                    $state.LaunchDerived = $true
                     continue
                 }
             }
@@ -1091,7 +1092,10 @@ function Test-ScriptWritesAreSafe {
             }
         }
         if ($guarded.Count -gt 0) { return [pscustomobject]@{ Verdict = 'Guarded'; Detail = $guarded[0] } }
-        if ($opaque.Count -gt 0) { return [pscustomobject]@{ Verdict = 'Unknown'; Detail = $opaque[0]; Unresolved = $unresolved } }
+        # A target resolved through a positional or a default (#3240) is still treated as unresolved when the analysis
+        # is unfinished: an opaque construct may move it, so the caller's cwd and command fallback keeps applying
+        # (third review of #3240).
+        if ($opaque.Count -gt 0) { return [pscustomobject]@{ Verdict = 'Unknown'; Detail = $opaque[0]; Unresolved = ($unresolved -or [bool]$state.LaunchDerived) } }
         if ($unresolved) { return [pscustomobject]@{ Verdict = 'Unknown'; Detail = 'a write target the hook cannot resolve'; Unresolved = $true } }
 
         # Residual: no write API may be left once the strings, comments and understood sites are removed.
@@ -1103,7 +1107,7 @@ function Test-ScriptWritesAreSafe {
         foreach ($r in $ranges) { & $blank $r.StartOffset $r.EndOffset }
         foreach ($s in @($nodes | Where-Object { $_.GetType().Name -in 'StringConstantExpressionAst', 'ExpandableStringExpressionAst' -and [string]$_.StringConstantType -ne 'BareWord' })) { & $blank $s.Extent.StartOffset $s.Extent.EndOffset }
         foreach ($t in @($parseTokens | Where-Object { [string]$_.Kind -eq 'Comment' })) { & $blank $t.Extent.StartOffset $t.Extent.EndOffset }
-        if (Test-ScriptHasWriteApi (-join $chars)) { return [pscustomobject]@{ Verdict = 'Unknown'; Detail = 'a write API the analysis did not account for' } }
+        if (Test-ScriptHasWriteApi (-join $chars)) { return [pscustomobject]@{ Verdict = 'Unknown'; Detail = 'a write API the analysis did not account for'; Unresolved = [bool]$state.LaunchDerived } }
         return [pscustomobject]@{ Verdict = 'Safe'; Detail = '' }
     }
     catch {
@@ -1498,7 +1502,9 @@ function Get-ShellWrites {
                 $hostFlags = @($hostArgs | Where-Object { -not $_.Dynamic -and [string]$_.Value -match '\A(?i)-(noprofile|nop|nologo|nol|noninteractive|noni|file|f|fi|fil)\z' })
                 $noProfile = $hostFlags.Count -eq $hostArgs.Count -and @($hostFlags | Where-Object { [string]$_.Value -match '\A(?i)-(noprofile|nop)\z' }).Count -gt 0
                 # Unicode white space other than space, tab and line breaks splits a token here but not in Bash.
-                $untrustedArgs = ([string]$Command -match '(?i)PSNativeCommandArgumentPassing') -or [regex]::IsMatch([string]$Command, '[\p{Z}\u0085\u000B\u000C\u001C-\u001F-[ ]]')
+                # A brace ends the statement for this tokenizer, but Bash expands `{a,b}` into several arguments and
+                # PowerShell passes a script block as more arguments (third review of #3240).
+                $untrustedArgs = ([string]$Command -match '(?i)PSNativeCommandArgumentPassing|[{}]') -or [regex]::IsMatch([string]$Command, '[\p{Z}\u0085\u000B\u000C\u001C-\u001F-[ ]]')
                 $scripts.Add([pscustomobject]@{ Full = (Resolve-TargetPath $fileToken $current $Bash); Raw = $fileToken.Value; Kind = 'pwsh -File'; Base = $scriptBase; LaunchArgs = (Get-LaunchArguments $tokens $fileToken $noProfile $untrustedArgs) })
             }
         }
