@@ -111,7 +111,9 @@ function Get-BoundArgument($Tokens, [int]$From, [object[]]$Positions, [int]$Want
 # judges their targets. `--`, an unknown or attached redirection leave Complete false: Test-ScriptWritesAreSafe then
 # binds only exact named literals, never a positional or a default. A token that can move the other arguments (a
 # variable or other shell-rewritten token, `-Name:` with an empty value, `-1`, an empty or double-quoted argument, an
-# en or em dash, $PSNativeCommandArgumentPassing in the command) returns no items at all: nothing binds.
+# en or em dash, a quoted segment joined to more text, Unicode white space other than space, tab and line breaks in
+# the command, $PSNativeCommandArgumentPassing in the command) returns no items at all: nothing binds. NoProfile is
+# true only when every host token before the file is a value-less flag and one of them is -NoProfile/-nop.
 function Get-LaunchArguments($Tokens, $FileToken, [bool]$NoProfile = $false, [bool]$Untrusted = $false) {
     $result = [pscustomobject]@{ Items = [System.Collections.Generic.List[object]]::new(); Complete = $false; NoProfile = $NoProfile }
     # The caller saw $PSNativeCommandArgumentPassing in the command: Legacy passing drops empty arguments and splits
@@ -156,6 +158,9 @@ function Get-LaunchArguments($Tokens, $FileToken, [bool]$NoProfile = $false, [bo
         # with a double quote (Legacy native passing drops or splits it).
         if ($t.Dynamic -or $t.Subexpression -or $t.Expanded) { return [pscustomobject]@{ Items = [System.Collections.Generic.List[object]]::new(); Complete = $false; NoProfile = $NoProfile } }
         if ($v -eq '' -or $v.Contains('"') -or $v -match '\A-\d' -or $v -match '\A-[^:]*:\z') { return [pscustomobject]@{ Items = [System.Collections.Generic.List[object]]::new(); Complete = $false; NoProfile = $NoProfile } }
+        # A quoted segment joined to more text (`'x'src`) is one token here but two arguments for PowerShell, which
+        # ends an argument that starts with a quote at the closing quote (second review of #3240).
+        if ($t.Quoted -and -not ($t.PSObject.Properties['Literal'] -and $t.Literal)) { return [pscustomobject]@{ Items = [System.Collections.Generic.List[object]]::new(); Complete = $false; NoProfile = $NoProfile } }
         if ($v -ceq '--') { $complete = $false; continue }
         if ($v.StartsWith('-') -and $v.Length -ge 2) {
             $name = $v.Substring(1)
@@ -832,7 +837,9 @@ function Test-ScriptWritesAreSafe {
         $boundLiteral = @{}
         $boundCount = @{}
         $defaultsAllowed = $false
-        if ($null -ne $LaunchArgs -and $LaunchArgs.PSObject.Properties['Items'] -and -not $anyAlias) {
+        # `${variable:Path} = ...` (the variable: drive) reassigns a parameter without an assignment the table tracks,
+        # so a script that names the drive binds nothing from the launch (second review of #3240).
+        if ($null -ne $LaunchArgs -and $LaunchArgs.PSObject.Properties['Items'] -and -not $anyAlias -and $Text -notmatch '(?i)variable:') {
             $placed = [bool]$LaunchArgs.Complete
             $ownerOf = { param([string]$n) @($scriptParams | Where-Object { (SwKey $_.Name) -eq $n }) }
             $positional = [System.Collections.Generic.List[object]]::new()
@@ -881,7 +888,8 @@ function Test-ScriptWritesAreSafe {
                 if ($boundCount.ContainsKey($p)) { $bindings = $boundCount[$p]; $literal = $boundLiteral[$p] }
                 # A Mandatory parameter ignores its default and prompts, and the prompt reads redirected stdin (review
                 # of #3240), so its default is never its value.
-                elseif ($defaultsAllowed -and (SwKind $p.DefaultValue 'StringConstantExpressionAst') -and [string]$p.DefaultValue.StringConstantType -ne 'BareWord' -and [string]$p.Extent.Text -notmatch '(?i)\bMandatory\b') {
+                # ValueFromPipeline(ByPropertyName) binds input piped into pwsh over the default (second review).
+                elseif ($defaultsAllowed -and (SwKind $p.DefaultValue 'StringConstantExpressionAst') -and [string]$p.DefaultValue.StringConstantType -ne 'BareWord' -and [string]$p.Extent.Text -notmatch '(?i)\b(Mandatory|ValueFromPipeline\w*)\b') {
                     # #3240 decision 2: a literal default is the value of a parameter the command does not pass.
                     SwAdd (SwKey $p.Name) $p.DefaultValue
                     continue
@@ -1484,8 +1492,14 @@ function Get-ShellWrites {
                 if ($null -ne $wdToken) { $scriptBase = Resolve-TargetPath $wdToken $current $Bash }
                 # #3240: -NoProfile (or -nop) before the file: no profile runs, so no $PSDefaultParameterValues can
                 # change the script's parameter defaults.
-                $noProfile = @($hostTokens | Select-Object -Skip ($k + 1) | Where-Object { -not $_.Dynamic -and [string]$_.Value -match '\A(?i)-(noprofile|nop)\z' }).Count -gt 0
-                $scripts.Add([pscustomobject]@{ Full = (Resolve-TargetPath $fileToken $current $Bash); Raw = $fileToken.Value; Kind = 'pwsh -File'; Base = $scriptBase; LaunchArgs = (Get-LaunchArguments $tokens $fileToken $noProfile ([string]$Command -match '(?i)PSNativeCommandArgumentPassing')) })
+                # Every other host token must be a flag that takes no value, so -NoProfile cannot be the value of an
+                # option such as -CustomPipeName or -WorkingDirectory (second review of #3240).
+                $hostArgs = @($hostTokens | Select-Object -Skip ($k + 1))
+                $hostFlags = @($hostArgs | Where-Object { -not $_.Dynamic -and [string]$_.Value -match '\A(?i)-(noprofile|nop|nologo|nol|noninteractive|noni|file|f|fi|fil)\z' })
+                $noProfile = $hostFlags.Count -eq $hostArgs.Count -and @($hostFlags | Where-Object { [string]$_.Value -match '\A(?i)-(noprofile|nop)\z' }).Count -gt 0
+                # Unicode white space other than space, tab and line breaks splits a token here but not in Bash.
+                $untrustedArgs = ([string]$Command -match '(?i)PSNativeCommandArgumentPassing') -or [regex]::IsMatch([string]$Command, '[\p{Z}\u0085\u000B\u000C\u001C-\u001F-[ ]]')
+                $scripts.Add([pscustomobject]@{ Full = (Resolve-TargetPath $fileToken $current $Bash); Raw = $fileToken.Value; Kind = 'pwsh -File'; Base = $scriptBase; LaunchArgs = (Get-LaunchArguments $tokens $fileToken $noProfile $untrustedArgs) })
             }
         }
         elseif ($name -eq 'git') {

@@ -562,6 +562,9 @@ $ps1Scripts = [ordered]@{
     ParamThree          = "param([string]`$B, [string]`$C, [string]`$D)`n# never under src/ or tests/`nSet-Content -Path (Join-Path `$C 'r.md') -Value 'x'`n"
     ParamDefaultSrcB    = "param([string]`$OutDir = '$($main.Replace('\', '/'))/src/b', [string]`$B)`n# never under src/ or tests/`nSet-Content -Path (Join-Path `$OutDir 'r.md') -Value 'x'`n"
     ParamMandatory      = "param([Parameter(Mandatory)][string]`$OutDir = 'artifacts/report')`n# never under src/ or tests/`nSet-Content -Path (Join-Path `$OutDir 'r.md') -Value 'x'`n"
+    ParamPipeline       = "param([Parameter(ValueFromPipeline)][string]`$OutDir = 'artifacts/report')`n# never under src/ or tests/`nSet-Content -Path (Join-Path `$OutDir 'r.md') -Value 'x'`n"
+    ParamAdvancedDefault = "[CmdletBinding()]`nparam([string]`$OutDir = 'artifacts/report')`n# never under src/ or tests/`nSet-Content -Path (Join-Path `$OutDir 'r.md') -Value 'x'`n"
+    ParamVariableDrive  = "param([string]`$OutDir = 'artifacts/report')`n# never under src/ or tests/`n`${variable:OutDir} = 'src/report'`nSet-Content -Path (Join-Path `$OutDir 'r.md') -Value 'x'`n"
 }
 # B2: a chain of reused variables (each doubling the previous) writing under src/ must be judged quickly and denied.
 $expLines = @('$v0 = "x"') + @(1..14 | ForEach-Object { "`$v$_ = `$v$($_ - 1) + `$v$($_ - 1)" }) + @("Set-Content -Path ('$main\src\' + `$v14) -Value 1")
@@ -1285,7 +1288,15 @@ $orchestratorCases = @(
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamThree)' '$main\artifacts\a' $([char]0x2013)C '$main\src\b' '$main\artifacts\c'" }, $main, $null, 2, 'main session (#3240 review): an en dash starts a parameter name: denied'),
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamThree)' '' '$main\artifacts\a' '$main\src\b'" }, $main, $null, 2, 'main session (#3240 review): an empty argument (dropped by Legacy native passing) binds nothing: denied'),
     @('PowerShell', @{ command = "`$PSNativeCommandArgumentPassing = 'Legacy'; pwsh -NoProfile -File '$($ps1ScriptPath.ParamThree)' x '$main\artifacts\a' '$main\src\b'" }, $main, $null, 2, 'main session (#3240 review): a command that sets $PSNativeCommandArgumentPassing binds nothing: denied'),
-    @('PowerShell', @{ command = "'$main\src\b' | pwsh -NoProfile -File '$($ps1ScriptPath.ParamMandatory)'" }, $main, $null, 2, 'main session (#3240 review): a Mandatory parameter prompts from stdin instead of taking its default: denied')
+    @('PowerShell', @{ command = "'$main\src\b' | pwsh -NoProfile -File '$($ps1ScriptPath.ParamMandatory)'" }, $main, $null, 2, 'main session (#3240 review): a Mandatory parameter prompts from stdin instead of taking its default: denied'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamThree)' 'x'src '$main\artifacts\a'" }, $main, $null, 2, 'main session (#3240 review 2): a quoted segment joined to a word is two arguments for PowerShell: denied'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamThree)' -C 'src'artifacts" }, $main, $null, 2, 'main session (#3240 review 2): a named value made of a quoted segment and a word binds nothing: denied'),
+    @('PowerShell', @{ command = "'src\a' | pwsh -NoProfile -File '$($ps1ScriptPath.ParamPipeline)'" }, $main, $null, 2, 'main session (#3240 review 2): a ValueFromPipeline parameter takes piped input over its default: denied'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamAdvancedDefault)'" }, $main, $null, 0, 'main session (#3240 review 2): an advanced script with a literal artifacts/ default and -NoProfile: allowed'),
+    @('PowerShell', @{ command = "pwsh -CustomPipeName -NoProfile -File '$($ps1ScriptPath.ParamAdvancedDefault)'" }, $main, $null, 2, 'main session (#3240 review 2): -NoProfile taken as the value of -CustomPipeName is no -NoProfile: denied'),
+    @('PowerShell', @{ command = "pwsh -WorkingDirectory -NoProfile -File '$($ps1ScriptPath.ParamAdvancedDefault)'" }, $main, $null, 2, 'main session (#3240 review 2): -NoProfile taken as the value of -WorkingDirectory is no -NoProfile: denied'),
+    @('Bash', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamThree -replace '\\', '/')' x$([char]0x00A0)y src" }, $main, $null, 2, 'main session (#3240 review 2): Bash does not split on a no-break space, so nothing binds: denied'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamVariableDrive)'" }, $main, $null, 2, 'main session (#3240 review 2): a ${variable:OutDir} reassignment voids the default: denied')
 ) + @(
     # The real parameter-driven repository tools that never name src/ or tests/ keep running (review of PR #3236).
     foreach ($realTool in 'tools\ai\priority\collect-issues.ps1', 'tools\ai\board\build-board-stats.ps1', 'tools\ai\board\reconcile-board.ps1', '.github\scripts\link-health-report.ps1', '.github\scripts\sonar-issues.ps1', '.github\scripts\crap-gate-selftest.ps1', 'tools\ai\priority\Test-Priority.ps1') {
