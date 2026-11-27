@@ -2,18 +2,18 @@
 
 > **Issue**: [#329](https://github.com/dlrivada/Encina/issues/329)
 > **Type**: Feature (tooling)
-> **Related**: #328 (event stream visualization, open), #314 (temporal queries, the in-application time-travel API), #326 (Marten multi-tenancy), #322 (crypto-shredding), #576 and #585 (`Encina.EventStoreDB`), #201 (CLI templates, shares `Program.cs`), ADR-062
-> **Complexity**: Medium (6 phases, 6 pull requests)
-> **Estimated Scope**: ~1,300 lines of production code + ~1,900 lines of tests and documentation, in six pull requests of at most 15 files
+> **Related**: #328 (bi-temporal modeling support, open; a different feature), #314 (temporal queries, the in-application time-travel API), #326 (Marten multi-tenancy), #322 (crypto-shredding), #201 (CLI templates, shares `Program.cs`), ADR-027, ADR-062
+> **Complexity**: Medium (5 phases, 5 pull requests)
+> **Estimated Scope**: ~1,150 lines of production code + ~1,700 lines of tests and documentation, in five pull requests of at most 15 files
 
 ---
 
 ## Summary
 
-### What exists today (read on 2026-11-27, `origin/main` `b5114e7e5`)
+### What exists today (read on 2026-11-27, `origin/main` `f9063538e`)
 
 - `src/Encina.Cli` is a .NET tool (`PackAsTool`, command `encina`) with `System.CommandLine` 2.0.7 and `Spectre.Console` 0.57.2 (both pinned), the commands `new`, `generate` and `add` (`src/Encina.Cli/Commands/*.cs`, `internal static class` with `Create()`), registered in `Program.cs`. It references no Encina package, no Marten and no database client. Its `InternalsVisibleTo` list names UnitTests, IntegrationTests, ContractTests and PropertyTests but **not** GuardTests; UnitTests, GuardTests, IntegrationTests and PropertyTests reference the project, ContractTests does not. The manifest `.github/coverage-manifest/Encina.Cli.json` has targets guard 15, unit 60, integration 75.
-- Marten 9.38.0 and Npgsql 10.0.2 are pinned; `EventStore.Client.Grpc.Streams` 23.3.9 is pinned, but there is **no `Encina.EventStoreDB` package** and no `Testcontainers` EventStoreDB pin (the package is planned by #576 and #585).
+- Marten 9.38.0 and Npgsql 10.0.2 are pinned. ADR-027 (accepted) makes Marten the only event-sourcing provider: `Encina.EventStoreDB` is deprecated and excluded from every new feature, so this plan reads Marten stores only.
 - The data the issue wants to show is already available inside an application: `IEventMetadataQuery` (`GetCausalChainAsync`, `GetEventByIdAsync`, correlation and causation queries; `src/Encina.Marten/IEventMetadataQuery.cs`), `IProjectionManager.GetAllStatusesAsync` (`src/Encina.Marten/Projections/IProjectionManager.cs`), `ISnapshotStore<T>`, and `IAggregateRepository<T>.LoadAsync(id, version)`. A command-line tool has no application and no DI container, so none of it is reachable from the CLI today.
 - Marten stores events in its own PostgreSQL schema (`mt_events`, `mt_streams`, `mt_event_progression`); that schema is Marten's, not an Encina contract (Design Choice 1 states the consequence and the test that guards it).
 
@@ -21,7 +21,7 @@
 
 - **`encina events list|show|stats|trace|replay`** and **`encina projections status`**, with `--output table|json` (Spectre.Console tables and trees; plain JSON for scripts), reading a Marten (PostgreSQL) store directly with the operator's own credentials, read-only.
 - **Fail-closed behavior**: no tenant means no data when the store holds more than the default tenant (`--tenant` or an explicit `--all-tenants`); the connection string never appears in output, logs or `ToString()`.
-- **A provider-neutral reader** (`IEventStreamReader`, internal to the CLI) so the same commands can read EventStoreDB; the EventStoreDB reader is the last code pull request (Design Choice 3).
+- **An internal reader seam** (`IEventStreamReader`, internal to the CLI) so the commands and the tenant gate are unit tested over a fake; its only implementation reads Marten (Design Choice 3, Settled by ADR-027).
 - **Not delivered**: web UI and IDE extensions (the issue's rejected alternatives); a new package outside `Encina.Cli`; structured logging and OpenTelemetry (a console tool; register row C5).
 - Affected packages: `Encina.Cli` (code, `Encina.Cli.csproj`, manifest) and test projects. Provider category: event sourcing (Marten primary, `AGENTS.md` section 5); the 10-database rule does not apply. Integration tests run Marten on PostgreSQL through Testcontainers (`AGENTS.md` section 3).
 
@@ -36,9 +36,9 @@
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Direct, read-only access to the store with the operator's connection string: Npgsql over Marten's tables for Marten, the gRPC client for EventStoreDB; payloads are raw JSON** | Works with no application running, matches the issue ("connection string configuration", "multiple providers"); no Marten reference in the tool, so the tool stays small; raw JSON never decrypts crypto-shredded fields | Relies on Marten's internal table and column names (guarded by an integration test against the pinned version); production database credentials on the operator's machine; bypasses the application's tenant and audit gates |
+| **A) Direct, read-only access to the store with the operator's connection string: Npgsql over Marten's tables; payloads are raw JSON** | Works with no application running, matches the issue ("connection string configuration"); no Marten reference in the tool, so the tool stays small; raw JSON never decrypts crypto-shredded fields | Relies on Marten's internal table and column names (guarded by an integration test against the pinned version); production database credentials on the operator's machine; bypasses the application's tenant and audit gates |
 | **B) App-hosted explorer endpoints (`MapEncinaEventExplorer`) and a thin HTTP client in the CLI** | Runs inside the application: its tenant gates, authorization and read audit apply; no database credentials on laptops; type-aware payloads | A new server package and an authentication story; needs a running application; roughly two more pull requests |
-| **C) Load the application's assembly and host (the `dotnet ef` pattern) and call its `IEventMetadataQuery` and `IProjectionManager`** | Full fidelity, any serializer, real tenancy | Runs application startup code from a tool; version coupling between tool and application; a host-resolution helper to build and pin |
+| **C) Load the application's assembly and host (the `dotnet ef` pattern) and call its `IEventMetadataQuery` and `IProjectionManager`** | Full fidelity, any serializer, real tenancy | Runs the application's startup code from a tool; version coupling between tool and application; a host-resolution helper to build and pin |
 
 ### Chosen Option: **A - Direct read-only access** (recommended, pending the maintainer)
 
@@ -57,7 +57,7 @@
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `--assembly <path>` and `--aggregate <type>`: load the application's aggregate assembly in a collectible `AssemblyLoadContext` (with `AssemblyDependencyResolver`), deserialize the stored JSON with `System.Text.Json` into the event CLR types named by `mt_dotnet_type`, and fold them through `IAggregate.LoadFromHistory` up to `--version` or `--at`** | Delivers the issue's `replay` with no running application; state shown as the aggregate's real JSON | Needs `Encina.DomainModeling` in the tool for `IAggregate`; assumes events were written with the default System.Text.Json settings (a custom serializer fails with a clear error) |
+| **A) `--assembly <path>` and `--aggregate <type>`: load the application's aggregate assembly in a collectible `AssemblyLoadContext` (with `AssemblyDependencyResolver`, except that `Encina.DomainModeling` is always resolved from the default context so the application's aggregate is the tool's `IAggregate`), deserialize the stored JSON with `System.Text.Json` into the event CLR types named by `mt_dotnet_type`, and fold them through `IAggregate.LoadFromHistory` up to `--version` or `--at`** | Delivers the issue's `replay` with no running application; state shown as the aggregate's real JSON | Needs `Encina.DomainModeling` in the tool for `IAggregate`; assumes events were written with the default System.Text.Json settings (a custom serializer fails with a clear error) |
 | **B) Show a JSON fold only: the list of events up to the version, no aggregate state** | No assembly loading, no coupling | Not "replay to state"; the issue's acceptance item is not met |
 | **C) Defer `replay` until Design Choice 1 option B or C exists** | No fidelity risk now | One of six commands missing in the first release |
 
@@ -78,16 +78,17 @@
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Marten only now; the `IEventStreamReader` seam exists, the EventStoreDB reader is left to #576 and #585** | Smaller; no new container pin | The issue's acceptance item "Works with Marten and EventStoreDB" is not met; the seam is unproven by a second implementation |
-| **B) Marten first; the EventStoreDB reader as the last pull request (E5) over the pinned `EventStore.Client.Grpc.Streams`, with the integration test on an EventStoreDB container** | Meets the acceptance item; proves the seam | A new `Testcontainers` EventStoreDB pin (exact-version rule, clean restore audit); no `Encina.EventStoreDB` dependency is needed because the reader uses the client directly |
+| **A) Marten only; `IEventStreamReader` stays an internal test seam with one implementation** | Complies with ADR-027; no new pin, no new container | The issue's acceptance item "Works with Marten and EventStoreDB" is amended to Marten only (Next Steps) |
+| **B) Also build an EventStoreDB reader over `EventStore.Client.Grpc.Streams` with an EventStoreDB container fixture** | Meets the issue's literal wording | A new capability for `Encina.EventStoreDB`, which ADR-027 excludes from every new feature |
 
-### Chosen Option: **B - Reader in the last code pull request** (recommended, pending the maintainer)
+### Chosen Option: **A - Marten only**
 
 ### Rationale
 
-- B wins because the issue names both stores in its acceptance criteria; A wins if the maintainer does not want a new container pin before #576 lands. E5 is last, so dropping it later changes nothing else. `trace` and `projections status` are Marten-only in the first cut because EventStoreDB has no causation index and projections are subscription checkpoints; the command prints a clear "not supported for this store" code (`encina.cli.events.unsupported_store`, `InvalidRequest`).
+- ADR-027 (accepted, `docs/architecture/adr/027-marten-as-the-event-sourcing-provider.md`, Decision section) states that `Encina.Marten` is the event-sourcing provider and that `Encina.EventStoreDB` "is deprecated and excluded from every new feature: it receives no new capabilities, no cross-cutting integrations and no place in the 1.0 package list". Only A satisfies that rule, so there is no `--store` option and no `unsupported_store` code: the tool reads Marten schemas.
 
-**Class:** Dilemma
+**Class:** Settled
+**Settled by:** ADR-027, Decision section (EventStoreDB excluded from every new feature)
 
 </details>
 
@@ -112,13 +113,33 @@
 
 </details>
 
+<details>
+<summary><strong>5. Where the connection string comes from</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Environment variable `ENCINA_EVENTS_CONNECTION` only** | The secret never lands in shell history or the process list | One more step for a quick local check |
+| **B) The environment variable and a `--connection-string` option** | Convenient for a throwaway local database | A production string typed on the command line stays in shell history and is visible in the process list |
+
+### Chosen Option: **A - Environment variable only** (recommended, pending the maintainer)
+
+### Rationale
+
+- A wins for incident debugging against shared or production stores, the scenario of Design Choice 1; B wins for a developer on a local container who values brevity. The issue lists "connection string configuration" without saying how, so both meet it. The plan implements A; choosing B adds one option in E1 and a help-text warning.
+
+**Class:** Dilemma
+
+</details>
+
 ### Register of defaults and semantics
 
 | Id | Choice | Class | Basis |
 |----|--------|-------|-------|
-| C1 | Connection string: read from `ENCINA_EVENTS_CONNECTION` or `--connection-string` (the option help warns that shell history keeps arguments); the options class marks it `[JsonIgnore]` and overrides `ToString()`; it never appears in output or in an error | Settled | `AGENTS.md` section 3 (options with a connection string) |
+| C1 | Connection string: read from `ENCINA_EVENTS_CONNECTION` (source per Design Choice 5); the options class marks it `[JsonIgnore]` and overrides `ToString()`; it never appears in output or in an error | Settled | `AGENTS.md` section 3 (options with a connection string) |
 | C2 | Every database call is asynchronous with the command's `CancellationToken` (`OpenAsync`, `ExecuteReaderAsync`); `Console.CancelKeyPress` cancels the token | Settled | `AGENTS.md` section 3 (database calls) |
-| C3 | Error codes (prefix `encina.cli.events.`, `EncinaError` carrying an `ErrorCategory`): `invalid_argument` (`Validation`, bad id, version or timestamp), `tenant_required` (`InvalidRequest`), `unsupported_store` (`InvalidRequest`), `stream_not_found` and `event_not_found` (`NotFound`: the id is supplied by the operator), `store_unavailable` (`Unavailable`), `store_failed` (`Internal`), `replay_failed` (`Internal`). Process exit code: 0 success, 1 a `Left`, 2 a usage error | Settled | ADR-062 rules R1, R3, R4; no `FailedPrecondition` before #3420 |
+| C3 | Error codes (prefix `encina.cli.events.`, `EncinaError` carrying an `ErrorCategory`): `invalid_argument` (`Validation`, bad id, version or timestamp), `tenant_required` (`InvalidRequest`), `stream_not_found` and `event_not_found` (`NotFound`: the id is supplied by the operator), `store_unavailable` (`Unavailable`), `store_failed` (`Internal`), `replay_failed` (`Internal`). Process exit code: 0 success, 1 a `Left`, 2 a usage error | Settled | ADR-062 rules R1, R3, R4; no `FailedPrecondition` before #3420 |
 | C4 | Payloads are shown as stored: the tool references no key store, so crypto-shredded fields stay encrypted JSON and an erased subject stays unreadable; `--no-payload` suppresses payloads in `list` | Trivial | Crypto-shredding plan #322 and `src/Encina.Marten.GDPR`: encryption is applied by the Marten serializer, which the raw read bypasses |
 | C5 | No `[LoggerMessage]`, no EventId, no telemetry: the console output is the product and the tool has no logging provider configuration; the issue's "structured logging included" is amended (Next Steps) | Settled | Plan #201 register row C8 (CLI commands print to the console and claim no EventId) |
 | C6 | Output: `table` (Spectre.Console) by default, `json` for scripts (one JSON document on stdout, diagnostics on stderr, no colors when redirected) | Trivial | Issue task "Add `--output json` option for scripting" |
@@ -131,7 +152,7 @@
 
 ### Delivery order and size
 
-Six pull requests; each builds and passes alone with its own tests (counts include csproj, `Program.cs`, manifest, test-project edits and the fragment).
+Five pull requests; each builds and passes alone with its own tests (counts include csproj, `Program.cs`, manifest, test-project edits and the fragment).
 
 | PR | Phase | Content | Files | Lines (est.) |
 |----|-------|---------|-------|--------------|
@@ -139,8 +160,7 @@ Six pull requests; each builds and passes alone with its own tests (counts inclu
 | E2 | 2 | `IEventStreamReader`, `MartenSqlEventStreamReader`, tenant gate, `list`, `show`, `stats` | 8 | ~1,350 |
 | E3 | 3 | `trace` and `projections status` | 7 | ~700 |
 | E4 | 4 | `replay` with assembly loading | 7 | ~850 |
-| E5 | 5 | EventStoreDB reader and container fixture | 8 | ~900 |
-| E6 | 6 | Guide, README, INVENTORY, ROADMAP, changelog | 5 | ~450 |
+| E5 | 5 | Guide, README, INVENTORY, ROADMAP, changelog | 5 | ~450 |
 
 ### Phase 1: Command Groups, Options and Rendering (pull request E1)
 
@@ -148,9 +168,9 @@ Six pull requests; each builds and passes alone with its own tests (counts inclu
 <summary>Tasks</summary>
 
 1. **Modify** `src/Encina.Cli/Encina.Cli.csproj` (`PackageReference Npgsql`; `InternalsVisibleTo` for `Encina.GuardTests`), `src/Encina.Cli/Program.cs` (register the two groups).
-2. **Create** `src/Encina.Cli/Commands/EventsCommand.cs` (`internal static class` with `Create()`: group `events` with the shared options `--connection-string`, `--schema` (default `public`), `--tenant`, `--all-tenants`, `--output`), `src/Encina.Cli/Commands/ProjectionsCommand.cs` (group `projections`), `src/Encina.Cli/Services/Events/EventsConnectionOptions.cs` (C1), `EventsErrorCodes.cs` (C3), `EventsOutputRenderer.cs` (table and JSON of a neutral `EventRow` record).
+2. **Create** `src/Encina.Cli/Commands/EventsCommand.cs` (`internal static class` with `Create()`: group `events` with the shared options `--schema` (default `public`), `--tenant`, `--all-tenants`, `--output`), `src/Encina.Cli/Commands/ProjectionsCommand.cs` (group `projections`), `src/Encina.Cli/Services/Events/EventsConnectionOptions.cs` (C1), `EventsErrorCodes.cs` (C3), `EventsOutputRenderer.cs` (table and JSON of a neutral `EventRow` record).
 3. **Modify** `.github/coverage-manifest/Encina.Cli.json` (per-file targets below; through `mechanical-fixer`).
-4. Tests: new `tests/Encina.UnitTests/Cli/Events/EventsCommandTests.cs` (option parsing, missing connection string is `Validation`, exit codes), `EventsOutputRendererTests.cs` (table and JSON golden output), `tests/Encina.GuardTests/CLI/EventsConnectionOptionsGuardTests.cs` (`ToString` hides the string; null and whitespace arguments).
+4. Tests: new `tests/Encina.UnitTests/Cli/Events/EventsCommandTests.cs` (option parsing, missing environment variable is `Validation`, exit codes), `EventsOutputRendererTests.cs` (table and JSON golden output), `tests/Encina.GuardTests/CLI/EventsConnectionOptionsGuardTests.cs` (`ToString` hides the string; null and whitespace arguments).
 
 </details>
 
@@ -236,7 +256,7 @@ TASK:
 
 KEY RULES:
 - Depth cap 100; the tenant gate applies to every query, including the chain walk (a chain never crosses into another tenant).
-- Lag classification per register row C8; unsupported store returns encina.cli.events.unsupported_store.
+- Lag classification per register row C8; Marten only (ADR-027).
 
 REFERENCE FILES:
 - src/Encina.Marten/IEventMetadataQuery.cs, src/Encina.Marten/Projections/ProjectionStatus.cs
@@ -249,8 +269,8 @@ REFERENCE FILES:
 <details>
 <summary>Tasks</summary>
 
-1. **Modify** `Encina.Cli.csproj` (`ProjectReference` to `Encina.DomainModeling`), **create** `src/Encina.Cli/Services/Events/AggregateReplayer.cs` (collectible `AssemblyLoadContext`, `AssemblyDependencyResolver`, event types resolved by the stored .NET type name, `System.Text.Json`, `LoadFromHistory`, state serialized as indented JSON; failures are `encina.cli.events.replay_failed` with the exception type only), `EventsCommand.cs` (`replay <id> --assembly --aggregate [--version | --at]`), `Encina.Cli.json`.
-2. Tests: new unit tests with a small aggregate compiled into the test assembly (version and instant cut-offs, unknown event type, assembly not found), integration test over the Marten reader, guard tests for the replayer.
+1. **Modify** `Encina.Cli.csproj` (`ProjectReference` to `Encina.DomainModeling`), **create** `src/Encina.Cli/Services/Events/AggregateReplayer.cs` (collectible `AssemblyLoadContext` whose `Load` override returns `null` for the `Encina.DomainModeling` assembly name so it binds to the tool's own copy, and otherwise uses `AssemblyDependencyResolver`; event types resolved by the stored .NET type name, `System.Text.Json`, `LoadFromHistory`, state serialized as indented JSON; failures are `encina.cli.events.replay_failed` with the exception type only), `EventsCommand.cs` (`replay <id> --assembly --aggregate [--version | --at]`), `Encina.Cli.json`.
+2. Tests: new unit tests with a small aggregate declared in the test assembly and loaded by that assembly's file path through the replayer, so a second copy of the type is created in the load context (the aggregate casts to the tool's `IAggregate`: this proves the default-context binding of `Encina.DomainModeling`; version and instant cut-offs, unknown event type, assembly not found), integration test over the Marten reader, guard tests for the replayer.
 
 </details>
 
@@ -266,7 +286,7 @@ TASK:
 2. Tests with a real aggregate type and real stored JSON.
 
 KEY RULES:
-- Unload the load context after the run; never execute application startup code; only deserialize and fold events.
+- Unload the load context after the run; the tool never runs the application's host or startup code, it only loads the assembly (static constructors of types it touches do run) and deserializes and folds events; resolve Encina.DomainModeling from the default context (Load returns null) so the aggregate casts to the tool's IAggregate.
 - A serializer other than the default System.Text.Json fails with replay_failed (exception type only); EncinaError.Message is not printed from a caught exception.
 
 REFERENCE FILES:
@@ -275,38 +295,7 @@ REFERENCE FILES:
 
 </details>
 
-### Phase 5: EventStoreDB Reader (pull request E5)
-
-<details>
-<summary>Tasks</summary>
-
-1. **Create** `src/Encina.Cli/Services/Events/EventStoreDbEventStreamReader.cs` (`EventStoreClient` from the pinned `EventStore.Client.Grpc.Streams`, read-only `ReadStreamAsync`; metadata JSON for correlation and causation), **modify** `Encina.Cli.csproj` (`PackageReference EventStore.Client.Grpc.Streams`), `Directory.Packages.props` (the EventStoreDB `Testcontainers` pin, exact version, clean restore audit), `EventsCommand.cs` (`--store marten|eventstoredb`), `Encina.Cli.json`.
-2. Tests: new `tests/Encina.IntegrationTests/Cli/Events/EventStoreDbEventStreamReaderIntegrationTests.cs` with its own `[Collection("EventStoreDB")]` fixture, unit tests for the mapping, guard tests.
-
-</details>
-
-<details>
-<summary>Prompt for AI Agents — Phase 5</summary>
-
-```text
-CONTEXT:
-Issue #329 plan docs/plans/event-stream-explorer-implementation-plan-329.md, phase 5. E1-E4 merged.
-
-TASK:
-1. EventStoreDbEventStreamReader behind IEventStreamReader and the --store option.
-2. Container fixture and integration tests; pin the Testcontainers package.
-
-KEY RULES:
-- Exact package version, no floating range; run a clean restore audit after the pin.
-- Operations the store cannot answer (trace, projections) return unsupported_store; tenant semantics: EventStoreDB has no tenant column, so --tenant maps to a stream-name prefix only when the application declares one; otherwise the tenant gate treats the store as single-tenant and prints that fact.
-
-REFERENCE FILES:
-- Directory.Packages.props, tests/Encina.IntegrationTests/Infrastructure/Marten/Fixtures/MartenFixture.cs
-```
-
-</details>
-
-### Phase 6: Documentation and Finalization (pull request E6)
+### Phase 5: Documentation and Finalization (pull request E5)
 
 <details>
 <summary>Tasks</summary>
@@ -318,11 +307,11 @@ REFERENCE FILES:
 </details>
 
 <details>
-<summary>Prompt for AI Agents — Phase 6</summary>
+<summary>Prompt for AI Agents — Phase 5</summary>
 
 ```text
 CONTEXT:
-Issue #329 plan docs/plans/event-stream-explorer-implementation-plan-329.md, phase 6. All code merged.
+Issue #329 plan docs/plans/event-stream-explorer-implementation-plan-329.md, phase 5. All code merged.
 
 TASK:
 1. Ask docs-writer for the guide, README section, INVENTORY and ROADMAP lines; the fragment through mechanical-fixer.
@@ -378,11 +367,10 @@ REFERENCE FILES:
 | E2 | 3 (`IEventStreamReader`, `MartenSqlEventStreamReader`, `TenantGate`) | 1 (`EventsCommand.cs`) | 3 (integration, gate unit, guard) | 0 | 1 | 0 | 8 | ~1,350 |
 | E3 | 0 | 4 (`IEventStreamReader.cs`, `MartenSqlEventStreamReader.cs`, `EventsCommand.cs`, `ProjectionsCommand.cs`) | 1 (`ProjectionStatusClassifierTests`) | 1 (the E2 integration test class) | 1 | 0 | 7 | ~700 |
 | E4 | 1 (`AggregateReplayer`) | 2 (`Encina.Cli.csproj`, `EventsCommand.cs`) | 2 (unit, guard) | 1 (the E2 integration test class) | 1 | 0 | 7 | ~850 |
-| E5 | 1 (`EventStoreDbEventStreamReader`) | 3 (`Encina.Cli.csproj`, `EventsCommand.cs`, `Directory.Packages.props`) | 3 (integration with its fixture, unit, guard) | 0 | 1 | 0 | 8 | ~900 |
-| E6 | 0 | 0 | 0 | 0 | 0 | 5 (guide, README, `INVENTORY.md`, `ROADMAP.md`, fragment) | 5 | ~450 |
-| **Total** | **10** | **12** | **12** | **2** | **5** | **5** | **46** | **~5,100** |
+| E5 | 0 | 0 | 0 | 0 | 0 | 5 (guide, README, `INVENTORY.md`, `ROADMAP.md`, fragment) | 5 | ~450 |
+| **Total** | **9** | **9** | **9** | **2** | **4** | **5** | **38** | **~4,200** |
 
-Column check: 10 + 12 + 12 + 2 + 5 + 5 = 46 = 11 + 8 + 7 + 7 + 8 + 5. `MartenFixture` is reused unchanged. The implementing brief recounts with a grep on the branch.
+Column check: 9 + 9 + 9 + 2 + 4 + 5 = 38 = 11 + 8 + 7 + 7 + 5. `MartenFixture` is reused unchanged. The implementing brief recounts with a grep on the branch.
 
 No existing interface changes: `IEventStreamReader` is new and internal, so no implementers or fakes exist outside this plan. `Encina.Cli` has no `PublicAPI` files (internal tool), so no PublicAPI lines. New constructors: `MartenSqlEventStreamReader`, `EventStoreDbEventStreamReader` and `AggregateReplayer` are `internal`; their guard tests rely on the `InternalsVisibleTo` entry for GuardTests added in E1 (csproj edit counted in E1).
 
@@ -395,10 +383,9 @@ Per-file coverage targets (baseline: `Encina.Cli.json` targets guard 15, unit 60
 | `Services/Events/EventsConnectionOptions.cs` | 90 | 90 | 0 | 0 | 0 | Small class; guard covers arguments and the `ToString` secret rule |
 | `Services/Events/EventsErrorCodes.cs` | 0 | 0 | 0 | 0 | 0 | Constants only |
 | `Services/Events/EventsOutputRenderer.cs` | 90 | 0 | 0 | 0 | 0 | Pure formatting, golden-output tests; no validated reference parameter |
-| `Services/Events/TenantGate.cs` | 95 | 60 | 0 | 0 | 70 | Every branch is a unit test; integration proves the real tenant query |
-| `Services/Events/MartenSqlEventStreamReader.cs` | 20 | 60 | 0 | 0 | 85 | SQL behavior needs a real schema; guard covers arguments and schema-name validation |
-| `Services/Events/AggregateReplayer.cs` | 80 | 60 | 0 | 0 | 50 | Replay logic and failure paths unit tested with a compiled aggregate |
-| `Services/Events/EventStoreDbEventStreamReader.cs` | 40 | 60 | 0 | 0 | 80 | Mapping unit tested; the gRPC read needs the container |
+| `Services/Events/TenantGate.cs` | 95 | 25 | 0 | 0 | 70 | Every branch is a unit test; guard reaches the constructor and argument checks only (about 15-25% measured on similar files); integration proves the real tenant query |
+| `Services/Events/MartenSqlEventStreamReader.cs` | 20 | 20 | 0 | 0 | 85 | SQL behavior needs a real schema; guard reaches the constructor, argument checks and schema-name validation only |
+| `Services/Events/AggregateReplayer.cs` | 80 | 25 | 0 | 0 | 50 | Replay logic and failure paths unit tested with a declared aggregate; guard reaches argument checks only |
 | `Services/Events/IEventStreamReader.cs` | 0 | 0 | 0 | 0 | 0 | Interface, no executable code |
 
 ---
@@ -409,7 +396,7 @@ Per-file coverage targets (baseline: `Encina.Cli.json` targets guard 15, unit 60
 <summary><strong>Full combined prompt for all phases</strong></summary>
 
 ```text
-You are implementing issue #329 - the event stream explorer in Encina.Cli - in six small pull requests (E1 to E6), in order.
+You are implementing issue #329 - the event stream explorer in Encina.Cli - in five small pull requests (E1 to E5), in order.
 Plan: docs/plans/event-stream-explorer-implementation-plan-329.md.
 
 PROJECT CONTEXT:
@@ -420,7 +407,8 @@ PROJECT CONTEXT:
 IMPLEMENTATION OVERVIEW:
 1. E1: events and projections groups, options, error codes, renderer, csproj (Npgsql, GuardTests InternalsVisibleTo).
 2. E2: IEventStreamReader, Marten SQL reader, tenant gate, list, show, stats.
-3. E3: trace and projections status. 4. E4: replay by assembly loading. 5. E5: EventStoreDB reader. 6. E6: documentation.
+3. E3: trace and projections status. 4. E4: replay by assembly loading. 5. E5: documentation.
+   Marten only: ADR-027 excludes EventStoreDB from new features, so no EventStoreDB reader and no --store option.
 
 KEY PATTERNS:
 - ROP: every service method returns Either<EncinaError, T> with an ADR-062 category; the command maps a Left to exit code 1.
@@ -462,20 +450,19 @@ REFERENCE FILES:
 | Prerequisite | Status | Notes |
 |-------------|--------|-------|
 | Marten fixture for integration tests | Merged | `MartenFixture` |
-| `Npgsql` and `EventStore.Client.Grpc.Streams` pins | Merged | `Directory.Packages.props` |
+| `Npgsql` pin | Merged | `Directory.Packages.props` |
 
 ### Recommended (Not Blocking)
 
 | Dependency | Issue | Notes |
 |-----------|-------|-------|
 | Marten multi-tenancy modes (schema or database per tenant) | #326 | The tool then needs `--schema` per tenant; `--schema` already exists |
-| `Encina.EventStoreDB` | #576, #585 | Not required: the reader uses the client directly |
 | CLI template command | #201 | Shares `Program.cs`; whichever merges second rebases |
 
 ---
 
 ## Next Steps
 
-1. Link this plan from #329 and ask the maintainer to answer Design Choices 1, 2 and 3 when work starts.
-2. Implement E1 to E6 in order (E4 and E5 are independent after E2).
-3. Maintainer action: amend the acceptance criteria of #329 that name structured logging, OpenTelemetry deferral, multi-tenancy deferral and "Works with Marten and EventStoreDB" to the outcome of this plan (this plan never comments on an issue).
+1. Link this plan from #329 and ask the maintainer to answer Design Choices 1, 2 and 5 when work starts.
+2. Implement E1 to E5 in order (E3 and E4 are independent after E2).
+3. Maintainer action: amend the acceptance criteria of #329 that name structured logging, OpenTelemetry deferral, multi-tenancy deferral and "Works with Marten and EventStoreDB" (Marten only, ADR-027) to the outcome of this plan (this plan never comments on an issue).
