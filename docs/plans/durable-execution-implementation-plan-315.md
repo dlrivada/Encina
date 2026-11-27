@@ -4,13 +4,13 @@
 > **Type**: Feature (new package, stores on all 10 database providers)
 > **Related**: #303 (closed as a duplicate of this issue), #317 and #392 (process manager, a reactive pattern, not this one), #720 (saga compensation commit owner), #297 (saga state machine), #1257 (default-tenant rule), #1250 (column encryption), ADR-054, ADR-062
 > **Complexity**: Very high (10 phases, 16 pull requests including the 8 provider stores)
-> **Estimated Scope**: about 147 files and about 13,400 changed lines (about 4,500 of production code), in sixteen pull requests of at most 15 files and 1,500 lines each; the per-PR table in "Estimated File Count" is the authority
+> **Estimated Scope**: about 164 files and about 14,000 changed lines (about 4,500 of production code), in sixteen pull requests of at most 15 files and 1,500 lines each; the per-PR table in "Estimated File Count" is the authority
 
 ---
 
 ## Summary
 
-### What exists today (read on 2026-11-27, `origin/main` `b0fba8cf3`)
+### What exists today (read on 2026-11-27, `origin/main` `825cdfbed`)
 
 - There is no `Encina.DurableExecution`, no workflow type and no package in `Encina.slnx` or a manifest. The nearest pieces are the **saga** (`ISagaStore`, `SagaOrchestrator`, the `SagaRunner` low-ceremony runner in `src/Encina.Messaging/Sagas/`) and **scheduling** (`IScheduledMessageStore`, `SchedulerOrchestrator`). `ISagaStore` persists one mutable `SagaState` row (JSON `Data`, `Status`, `CurrentStep`), which is a state snapshot, not an append-only history, so it cannot replay a workflow.
 - Stores follow one shape: the interface in `Encina.Messaging`, the implementation inside each provider package in a feature folder (`src/Encina.ADO.SqlServer/Sagas/SagaStoreADO.cs`, `src/Encina.Dapper.*/Sagas/SagaStoreDapper.cs`, `src/Encina.EntityFrameworkCore/Sagas/SagaStoreEF.cs` (one EF package serves SQL Server, PostgreSQL and MySQL), `src/Encina.MongoDB/Sagas/SagaStoreMongoDB.cs`), schema scripts in each ADO and Dapper package's `Scripts/` (`031_...` is next on SQL Server and PostgreSQL, `030_...` on MySQL; the number is re-read on the branch).
@@ -19,12 +19,12 @@
 
 ### What this plan delivers
 
-- **`Encina.DurableExecution`** (new package, references `Encina` and `Encina.Messaging` only for the shared messaging options): `IDurableWorkflow<TInput, TOutput>`, `IWorkflowContext` (`ExecuteActivityAsync` by name, `ExecuteChildWorkflowAsync`, `SleepAsync`, `WaitForSignalAsync`, `SideEffectAsync`, `CurrentTime`), `IWorkflowRunner` (`StartAsync`, `GetHandleAsync`), `WorkflowHandle<TOutput>` (result, signal, cancel, status), `ActivityOptions`, `WorkflowOptions`, every method returning `Either<EncinaError, T>`.
+- **`Encina.DurableExecution`** (new package, references `Encina` and `Encina.Messaging`; the latter only for the `EncinaHealthCheck` base class in `src/Encina.Messaging/Health/EncinaHealthCheck.cs`): `IDurableWorkflow<TInput, TOutput>`, `IWorkflowContext` (`ExecuteActivityAsync` by name, `ExecuteChildWorkflowAsync`, `SleepAsync`, `WaitForSignalAsync`, `SideEffectAsync`, `CurrentTime`), `IWorkflowRunner` (`StartAsync`, `GetHandleAsync`), `WorkflowHandle<TOutput>` (result, signal, cancel, status), `ActivityOptions`, `WorkflowOptions`, every method returning `Either<EncinaError, T>`.
 - **A deterministic replay engine over an append-only history**: the workflow method re-runs from the start after a restart; every durable call is matched against the recorded event at its sequence number, a recorded result is returned without running the activity, and a mismatch is a `Conflict` (non-determinism).
 - **`IWorkflowStore`** (events appended with an expected sequence; workflow rows with tenant, status, lease and next-due time; due timers; buffered signals) implemented on **all 10 providers** (ADO.NET x3, Dapper x3, EF Core, MongoDB; EF Core is one package tested on three databases) plus an in-memory reference store for tests and development.
 - **A hosted runner** that claims due workflows, resumes them under the persisted tenant and never lets an exception escape its loop (`AGENTS.md` section 3).
 - **Observability, health check and EventIds** in a new range.
-- **Not delivered**: payload encryption (#1250 owns column encryption; Next Steps), an `IOperationAuditStore` bridge (issue file `artifacts/issues/durable-execution-operation-audit.md`), a visual workflow UI, workflow versioning/patching (Design Choice 2 records the consequence), a Temporal-compatible wire protocol.
+- **Not delivered**: payload encryption (#1250 owns column encryption, open), an `IOperationAuditStore` bridge (issue file `artifacts/issues/durable-execution-operation-audit.md`), a visual workflow UI, workflow versioning/patching (Design Choice 2 records the consequence), a Temporal-compatible wire protocol (not in the issue's acceptance criteria).
 - Affected packages: `Encina.DurableExecution` (new), `Encina.ADO.SqlServer`, `Encina.ADO.PostgreSQL`, `Encina.ADO.MySQL`, `Encina.Dapper.SqlServer`, `Encina.Dapper.PostgreSQL`, `Encina.Dapper.MySQL`, `Encina.EntityFrameworkCore`, `Encina.MongoDB`, `Encina` (EventIds). Provider category: database (10) plus none for the engine.
 
 ---
@@ -67,7 +67,7 @@
 
 ### Rationale
 
-- A wins in every deployment that ever changes a workflow while runs are in flight; B wins only for very short workflows that finish within one deploy, which is not the "days or years" the issue targets. Versioning or patching of in-flight workflows is not built; the consequence (deploy a new type name, drain the old) is documented and a patching API is a separate decision for after 1.0 recorded in Next Steps.
+- A wins in every deployment that ever changes a workflow while runs are in flight; B wins only for very short workflows that finish within one deploy, which is not the "days or years" the issue targets. Versioning or patching of in-flight workflows is not built and is outside this plan; the consequence (deploy a new type name, drain the old) is documented in the guide.
 
 **Class:** Dilemma
 
@@ -121,7 +121,7 @@
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Tenant on the row: `StartAsync` captures `IRequestContext.TenantId`; when `DurableExecutionOptions.RequireTenantContext ?? _isMultiTenantApplication` (the flag is "`MultiTenancyMarker` is registered") a start with no tenant is `InvalidRequest`; every store call filters by tenant; the unique key is the pair (TenantId, WorkflowId), never a concatenated string; the reserved tenant literal `default` is used for single-tenant applications and a tenant named `default` is `Validation`; the runner resumes through `RunRestoredAsync` with the stored tenant and an anonymous identity (`PersistedIdentitySource.External`)** | Fails closed; injective key; the stored tenant is trusted data written by Encina, not caller input | The workflow's handlers run anonymous: gated handlers inside a workflow need an explicit service identity (documented) |
+| **A) Tenant on the row: `StartAsync` captures `IRequestContext.TenantId`; when `DurableExecutionOptions.RequireTenantContext ?? _isMultiTenantApplication` (the flag is "`MultiTenancyMarker` is registered") a start with no tenant is `InvalidRequest`; every store call filters by tenant; the unique key is the pair (TenantId, WorkflowId), never a concatenated string; the reserved tenant literal `default` is used for single-tenant applications and a tenant named `default` is `Validation`; the row also stores the `CorrelationId` and `CausationId` of the starting request, and the runner resumes through `RunRestoredAsync` with a `PersistedRequestIdentity(IdentityKind.Anonymous, null, tenantId, correlationId, causationId)` and `PersistedIdentitySource.Internal` (register row C11)** | Fails closed; injective key; the stored tenant is trusted data written by Encina inside the trust boundary, not caller input | The workflow's handlers run anonymous: gated handlers inside a workflow need an explicit service identity (documented) |
 | **B) Tenant ignored; defer tenancy as the issue does** | Smaller | A shared store would let one tenant signal or read another's workflow; adding the column later changes the schema of 10 stores |
 
 ### Chosen Option: **A - Tenant on the row, fail closed** (recommended, pending the maintainer)
@@ -148,6 +148,7 @@
 | C8 | Telemetry: `ActivitySource` and `Meter` named `Encina.DurableExecution`; counters `encina.durable.workflows` and `encina.durable.activities` (no `_total`) with tags `encina.durable.outcome` and `encina.durable.workflow_type` (a code type name); histogram `encina.durable.workflow.duration` in seconds; tenant tag through the #2676 helper when merged; never the workflow id, tenant id, input or output | Settled | ADR-054 decision 4 and D4 |
 | C9 | Payloads (`Input`, activity results, signals) are stored as serialized JSON as given; the application owns their content; encryption is #1250's column-encryption mechanism and is not added here | Trivial | Plan scope; `AGENTS.md` section 11 (follow-up recorded in Next Steps) |
 | C10 | `StartAsync` with an existing (tenant, workflow id) returns `workflow_exists`; a caller that wants a duplicate-safe start uses a deterministic id, which is the idempotency key | Settled | ADR-062 R2 (duplicates are `AlreadyExists`) |
+| C11 | Background resume identity: `StartAsync` captures `CorrelationId` and `CausationId` from `IRequestContext` into the `WorkflowExecutions` row (and the `WorkflowRecord`) because `RunRestoredAsync` refuses a `PersistedRequestIdentity` with no valid `CorrelationId` (`InvalidPersistedIdentity`); the runner restores it as `IdentityKind.Anonymous`, `ActorId` null, the row's tenant (null when the application is single-tenant, where the row key uses the reserved literal `default`) and `PersistedIdentitySource.Internal`, the source for rows written inside the trust boundary, which restores the persisted tenant; `External` would ignore the row's tenant and demand a tenant from dispatcher configuration, which a per-workflow tenant is not. An invalid or refused identity fails that resume visibly (`Left` recorded, retried by lease expiry) and never runs the workflow | Settled | `src/Encina/Identity/PersistedIdentitySource.cs` (`Internal`: "written inside the trust boundary (outbox, scheduled messages, saga state): the persisted actor and tenant are restored"); `src/Encina/Identity/PersistedRequestIdentity.cs` (`CorrelationId` required) |
 
 ---
 
@@ -165,23 +166,24 @@ Sixteen pull requests; each builds and passes alone with its own tests. Counts i
 | D3 | 3 | Timers, signals, hosted runner, tenant gate, `AddEncinaDurableExecution` | 11 | ~1,400 |
 | D4 | 4 | Child workflows, cancellation, `WorkflowHandle` bodies | 6 | ~1,000 |
 | D5 | 5 | Store contract base (shared by all providers), its in-memory run, property tests | 7 | ~800 |
-| D6 | 6 | Observability, health check, EventIds | 14 | ~900 |
-| D7 to D12 | 7 | ADO.NET and Dapper stores, one provider per pull request | 9 (D7), 8 each (D8 to D12) | ~700 each |
-| D13 | 8 | EF Core store (one package, tests on three databases) | 11 | ~1,000 |
+| D6 | 6 | Observability, health check, EventIds, DI registration | 15 | ~950 |
+| D7 to D9 | 7 | ADO.NET stores with the shared test schema and fixture edits of their database: D7 SqlServer, D8 PostgreSQL, D9 MySQL | 12 (D7), 11 each (D8, D9) | ~800 each |
+| D10 to D12 | 7 | Dapper stores, one per database, each after the ADO.NET pull request of the same database | 9 each | ~700 each |
+| D13 | 8 | EF Core store (one package, tests on three databases, EF test DbContexts) | 13 | ~1,100 |
 | D14 | 9 | MongoDB store | 8 | ~700 |
-| D15 | 10 | Guide, ADR, READMEs, INVENTORY, ROADMAP, changelog | 7 | ~600 |
+| D15 | 10 | Guide, ADR, package and provider READMEs, INVENTORY, ROADMAP, changelog | 14 | ~700 |
 
-Order: D1a, D1b, D2, D3, D4, D5, D6; D7 to D14 are independent of each other after D5 (each needs only D1b and the contract base of D5); D15 last. Phase 1 below covers D1a and D1b.
+Order: D1a, D1b, D2, D3, D4, D5, D6; then the stores. The ADO.NET and Dapper pull requests of one database are not independent: both use the same test schema file (`tests/Encina.TestInfrastructure/Schemas/{Db}Schema.cs`, which creates the tables and lists them in `ClearAllDataAsync`) and fixture (`tests/Encina.TestInfrastructure/Fixtures/{Db}Fixture.cs`), so the ADO.NET pull request of a database owns those edits and its Dapper pull request follows it (D10 after D7, D11 after D8, D12 after D9). D7 to D9, D13 and D14 are independent of each other after D6 (each needs D1b and the contract base of D5); D15 last. Phase 1 below covers D1a and D1b.
 
 ### Phase 1: Package, Contracts and Errors (pull requests D1a and D1b)
 
 <details>
 <summary>Tasks</summary>
 
-1. **Create** `src/Encina.DurableExecution/Encina.DurableExecution.csproj` (references `Encina`; `Microsoft.CodeAnalysis.PublicApiAnalyzers`; `InternalsVisibleTo` for UnitTests, GuardTests, ContractTests, PropertyTests, IntegrationTests), `PublicAPI.Shipped.txt`, `PublicAPI.Unshipped.txt`; **modify** `Encina.slnx` and the UnitTests and GuardTests csproj references (D1a); the ContractTests, PropertyTests and TestInfrastructure references arrive in D5 and the IntegrationTests reference in D7. The contracts, `IWorkflowStore` and the records are D1b.
+1. **Create** `src/Encina.DurableExecution/Encina.DurableExecution.csproj` (references `Encina` and `Encina.Messaging`; `Microsoft.CodeAnalysis.PublicApiAnalyzers`; `InternalsVisibleTo` for UnitTests, GuardTests, ContractTests, PropertyTests, IntegrationTests), `PublicAPI.Shipped.txt`, `PublicAPI.Unshipped.txt`; **modify** `Encina.slnx` and the UnitTests and GuardTests csproj references (D1a); the ContractTests, PropertyTests and TestInfrastructure references arrive in D5 and the IntegrationTests reference in D7. The contracts, `IWorkflowStore` and the records are D1b.
 2. **Create** `IDurableWorkflow.cs`, `IWorkflowContext.cs`, `IWorkflowRunner.cs`, `WorkflowHandle.cs` (sealed class, methods `GetResultAsync`, `SignalAsync`, `CancelAsync`, `GetStatusAsync` over the runner), `ActivityOptions.cs`, `WorkflowOptions.cs`, `WorkflowStatus.cs`, `DurableExecutionErrorCodes.cs` (register row C2), `DurableExecutionOptions.cs` (`RequireTenantContext` as `bool?`, `PollingInterval` 5 s, `LeaseDuration` 60 s, `MaxBatchSize` 20).
-3. **Create** `IWorkflowStore.cs` (`StartAsync`, `AppendEventsAsync(tenant, workflowId, expectedSequence, events)`, `ReadHistoryAsync`, `ClaimDueAsync`, `SignalAsync`, `GetStatusAsync`, each `Task<Either<EncinaError, T>>`) and the record types `WorkflowEvent`, `WorkflowRecord`.
-4. Manifest `Encina.DurableExecution.json` and the PublicAPI lines through `mechanical-fixer`; unit and guard tests (`WorkflowOptionsTests`, `ActivityOptionsGuardTests`, `DurableExecutionOptionsTests`).
+3. **Create** `IWorkflowStore.cs` (`StartAsync` taking the tenant, workflow id, type, input, `CorrelationId` and `CausationId` of the starting request, `AppendEventsAsync(tenant, workflowId, expectedSequence, events)`, `ReadHistoryAsync`, `ClaimDueAsync`, `SignalAsync`, `GetStatusAsync`, each `Task<Either<EncinaError, T>>`) and the record types `WorkflowEvent` and `WorkflowRecord` (the latter with `CorrelationId` and `CausationId`, register row C11).
+4. Manifest `Encina.DurableExecution.json` and the PublicAPI lines through `mechanical-fixer`; tests: D1a `DurableExecutionOptionsTests`; D1b `ActivityOptionsTests` (unit) and `WorkflowHandleGuardTests` (guard).
 
 </details>
 
@@ -246,7 +248,7 @@ REFERENCE FILES:
 <details>
 <summary>Tasks</summary>
 
-1. **Create** `Engine/WorkflowRunnerService.cs` (`BackgroundService`: loop `ClaimDueAsync`, resume each workflow in its own scope through `IRequestContextScopeFactory.RunRestoredAsync`, catch per iteration), `Engine/WorkflowRunner.cs` (`IWorkflowRunner`: validates, applies the tenant rule of Design Choice 5, `StartAsync`, `GetHandleAsync`), `Engine/TenantGate.cs`, `ServiceCollectionExtensions.cs` (`AddEncinaDurableExecution(Action<DurableExecutionOptions>?)`, `TryAdd*` for the in-memory store so a database store wins in any order, the hosted service, the options and everything it resolves).
+1. **Create** `Engine/WorkflowRunnerService.cs` (`BackgroundService`: loop `ClaimDueAsync`, resume each workflow in its own scope through `IRequestContextScopeFactory.RunRestoredAsync` with the identity of register row C11 (`PersistedIdentitySource.Internal`, anonymous actor, the row's tenant, correlation and causation ids), catch per iteration; a refused identity is a `Left` that fails that resume visibly), `Engine/WorkflowRunner.cs` (`IWorkflowRunner`: validates, applies the tenant rule of Design Choice 5, `StartAsync`, `GetHandleAsync`), `Engine/TenantGate.cs`, `ServiceCollectionExtensions.cs` (`AddEncinaDurableExecution(Action<DurableExecutionOptions>?)`, `TryAdd*` for the in-memory store so a database store wins in any order, the hosted service, the options and everything it resolves).
 2. Context members `SleepAsync` and `WaitForSignalAsync` in `WorkflowReplayContext` (timer event, `NextDueAtUtc`, buffered signals, timeout as `signal_timeout`).
 3. Tests: new unit tests for timers and signals with a fake clock, `TenantGateTests`, a DI test building the provider with `ValidateOnBuild` and `ValidateScopes` (the database store registered before and after the core registration), guard tests for the runner constructor; manifest.
 
@@ -265,6 +267,7 @@ TASK:
 
 KEY RULES:
 - RequireTenantContext ?? multi-tenancy marker present => a start with no tenant is InvalidRequest; never invent "default"; a tenant literally named default is Validation; the store key is the pair (tenant, workflow id).
+- Resume through RunRestoredAsync needs a PersistedRequestIdentity with a valid CorrelationId (read from the row, register row C11): Anonymous kind, null actor, PersistedIdentitySource.Internal.
 - A foreign workflow answers NotFound. The runner is a singleton and creates a scope per resume (IServiceScopeFactory); never inject a scoped service into it.
 - The loop catches per iteration and never throws; a Left from the store fails that operation visibly.
 
@@ -339,8 +342,8 @@ REFERENCE FILES:
 <details>
 <summary>Tasks</summary>
 
-1. **Create** `Diagnostics/DurableExecutionDiagnostics.cs` (register row C8), `Diagnostics/DurableExecutionLog.cs` (`[LoggerMessage]`, ids 12500-12507: 12500 workflow started, 12501 workflow completed, 12502 workflow failed (code), 12503 activity retry scheduled, 12504 non-determinism detected, 12505 runner cycle failed (`ForLogging()`), 12506 tenant gate denied, 12507 fail-open option logged at startup), `Health/DurableExecutionHealthCheck.cs` (`DefaultName` const, `Tags` static array, scoped resolution through `IServiceProvider.CreateScope()`; unhealthy when the store is unreachable or the last runner cycle is older than three polling intervals).
-2. **Modify** `src/Encina/Diagnostics/EventIdRanges.cs` (`DurableExecution = (12500, 12549)`), `PublicAPI.Unshipped.txt` of `Encina` and of the package, `docs/engineering/eventid-block-registry.md` (one row in each parsed table, identical bounds), `EncinaEventIdAllocationTests.cs`, the engine files (record), `Encina.json`, `Encina.DurableExecution.json`.
+1. **Create** `Diagnostics/DurableExecutionDiagnostics.cs` (register row C8), `Diagnostics/DurableExecutionLog.cs` (`[LoggerMessage]`, ids 12500-12507: 12500 workflow started, 12501 workflow completed, 12502 workflow failed (code), 12503 activity retry scheduled, 12504 non-determinism detected, 12505 runner cycle failed (`ForLogging()`), 12506 tenant gate denied, 12507 fail-open option logged at startup), `Health/DurableExecutionHealthCheck.cs` (extends `EncinaHealthCheck` from `Encina.Messaging` and passes the name `encina-durable-execution` and its tags to the base constructor, as `SagaHealthCheck` does; scoped resolution through `IServiceProvider.CreateScope()`; unhealthy when the store is unreachable or the last runner cycle is older than three polling intervals).
+2. **Modify** `ServiceCollectionExtensions.cs` (register the health check and the diagnostics; D3 owns the file), `src/Encina/Diagnostics/EventIdRanges.cs` (`DurableExecution = (12500, 12549)`), `PublicAPI.Unshipped.txt` of `Encina` and of the package, `docs/engineering/eventid-block-registry.md` (one row in each parsed table, identical bounds), `EncinaEventIdAllocationTests.cs`, the engine files (record), `Encina.json`, `Encina.DurableExecution.json`.
 3. Tests: `DurableExecutionDiagnosticsTests` (no id or payload in any tag), `DurableExecutionHealthCheckTests`; run `EventIdRegistryAgreementTests` and `EncinaEventIdAllocationTests`.
 
 </details>
@@ -370,11 +373,12 @@ REFERENCE FILES:
 <details>
 <summary>Tasks</summary>
 
-Six pull requests, one per provider, in this order: D7 ADO SqlServer, D8 ADO PostgreSQL, D9 ADO MySQL, D10 Dapper SqlServer, D11 Dapper PostgreSQL, D12 Dapper MySQL. Each one:
+Six pull requests, one per provider, in this order: D7 ADO SqlServer, D8 ADO PostgreSQL, D9 ADO MySQL, then D10 Dapper SqlServer (after D7), D11 Dapper PostgreSQL (after D8), D12 Dapper MySQL (after D9). Each one:
 
-1. **Create** `DurableExecution/WorkflowStore{ADO|Dapper}.cs` (implements `IWorkflowStore`; every call `OpenAsync` and `Execute*Async` with the `CancellationToken`; SQL uses the provider's own syntax per `AGENTS.md` section 5: SQL Server `@param`, `TOP (@n)`, `bit`; PostgreSQL `LIMIT @n`, `true/false`, quoted case-sensitive identifiers; MySQL `LIMIT @n`, `0/1`, backticks), and `Scripts/{next number}_CreateDurableExecutionTables.sql` (tables `WorkflowExecutions` with `TenantId`, `WorkflowId`, `RunId`, `WorkflowType`, `Status`, `NextDueAtUtc`, `LeaseOwner`, `LeaseExpiresAtUtc`, `StartedAtUtc`, `CompletedAtUtc`; `WorkflowEvents` with the unique key (`TenantId`, `WorkflowId`, `Sequence`); `WorkflowSignals`).
-2. **Modify** the package's `ServiceCollectionExtensions.cs` (`AddEncinaDurableExecution{ADO|Dapper}()` with `TryAdd*`, called before the core registration), `PublicAPI.Unshipped.txt`, the package `.csproj` (`ProjectReference` to `Encina.DurableExecution`), `.github/coverage-manifest/{package}.json`.
-3. Tests: new `tests/Encina.IntegrationTests/{ADO|Dapper}/{Db}/DurableExecution/WorkflowStore{ADO|Dapper}Tests.cs` (inherits `WorkflowStoreContractBase`, shared `[Collection("{Family}-{Database}")]` fixture, `ClearAllDataAsync` in `InitializeAsync`), `tests/Encina.GuardTests/{ADO|Dapper}/{Db}/WorkflowStoreGuardTests.cs`.
+1. **Create** `DurableExecution/WorkflowStore{ADO|Dapper}.cs` (implements `IWorkflowStore`; every call `OpenAsync` and `Execute*Async` with the `CancellationToken`; SQL uses the provider's own syntax per `AGENTS.md` section 5: SQL Server `@param`, `TOP (@n)`, `bit`; PostgreSQL `LIMIT @n`, `true/false`, quoted case-sensitive identifiers; MySQL `LIMIT @n`, `0/1`, backticks), and `Scripts/{next number}_CreateDurableExecutionTables.sql` (tables `WorkflowExecutions` with `TenantId`, `WorkflowId`, `RunId`, `WorkflowType`, `Status`, `CorrelationId` (required) and `CausationId` (nullable) of the starting request (register row C11), `NextDueAtUtc`, `LeaseOwner`, `LeaseExpiresAtUtc`, `StartedAtUtc`, `CompletedAtUtc`; `WorkflowEvents` with the unique key (`TenantId`, `WorkflowId`, `Sequence`); `WorkflowSignals`).
+2. **Modify** the package's `ServiceCollectionExtensions.cs` (`AddEncinaDurableExecution{ADO|Dapper}()` with `TryAdd*`, called before the core registration), `PublicAPI.Unshipped.txt`, the package `.csproj` (`ProjectReference` to `Encina.DurableExecution`), `.github/coverage-manifest/{package}.json` (the existing targets of `ServiceCollectionExtensions.cs` are not lowered).
+3. Shared test infrastructure of the database (ADO.NET pull request only; the integration tests cannot pass without it): **modify** `tests/Encina.TestInfrastructure/Schemas/{Db}Schema.cs` (a `CreateDurableExecutionSchemaAsync` that creates the three tables, and the table names added to `ClearAllDataAsync`, as `CreateSagaSchemaAsync` does for `SagaStates`), `tests/Encina.TestInfrastructure/Fixtures/{Db}Fixture.cs` (`InitializeAsync` calls it, next to `CreateSagaSchemaAsync`) and `tests/Encina.IntegrationTests/SchemaScripts/{Db}SchemaScriptsIntegrationTests.cs` (the new script is applied and checked); the Dapper pull request edits the schema-script test again for its own `Scripts/` file. D7 also adds the `ProjectReference` to `Encina.DurableExecution` in `tests/Encina.IntegrationTests/Encina.IntegrationTests.csproj`.
+4. Tests: new `tests/Encina.IntegrationTests/{ADO|Dapper}/{Db}/DurableExecution/WorkflowStore{ADO|Dapper}Tests.cs` (inherits `WorkflowStoreContractBase`, shared `[Collection("{Family}-{Database}")]` fixture, `ClearAllDataAsync` in `InitializeAsync`), `tests/Encina.GuardTests/{ADO|Dapper}/{Db}/WorkflowStore{ADO|Dapper}GuardTests.cs`.
 
 </details>
 
@@ -383,11 +387,12 @@ Six pull requests, one per provider, in this order: D7 ADO SqlServer, D8 ADO Pos
 
 ```text
 CONTEXT:
-Issue #315 plan docs/plans/durable-execution-implementation-plan-315.md, phase 7 (one provider per pull request). D1 and D5 merged.
+Issue #315 plan docs/plans/durable-execution-implementation-plan-315.md, phase 7 (one provider per pull request). D1 and D5 merged; a Dapper pull request follows the ADO.NET pull request of the same database.
 
 TASK:
-1. WorkflowStore{ADO|Dapper} for the named provider, its schema script, the DI extension, PublicAPI, ProjectReference, manifest.
-2. Integration tests inheriting WorkflowStoreContractBase on the shared collection fixture; guard tests.
+1. WorkflowStore{ADO|Dapper} for the named provider, its schema script (with CorrelationId and CausationId columns), the DI extension, PublicAPI, ProjectReference, manifest.
+2. ADO.NET pull request only: the test schema ({Db}Schema.cs), fixture ({Db}Fixture.cs) and schema-script test edits; the Dapper pull request edits only the schema-script test.
+3. Integration tests inheriting WorkflowStoreContractBase on the shared collection fixture; guard tests.
 
 KEY RULES:
 - Asynchronous database calls with the CancellationToken only; the provider's own SQL dialect; the history key is unique on (TenantId, WorkflowId, Sequence); an append states the expected sequence and a duplicate key is append_conflict.
@@ -406,8 +411,8 @@ REFERENCE FILES:
 <details>
 <summary>Tasks</summary>
 
-1. **Create** `src/Encina.EntityFrameworkCore/DurableExecution/WorkflowStoreEF.cs`, `WorkflowEntities.cs`, `WorkflowEntityConfiguration.cs` (unique index on the history key); **modify** `ServiceCollectionExtensions.cs` (`AddEncinaDurableExecutionEF()`), `PublicAPI.Unshipped.txt`, `Encina.EntityFrameworkCore.csproj`, `Encina.EntityFrameworkCore.json`.
-2. Tests: new `tests/Encina.IntegrationTests/EFCore/{SqlServer,PostgreSQL,MySQL}/DurableExecution/WorkflowStoreEFTests.cs` (three classes inheriting the base, one per `[Collection("EFCore-<Database>")]`), `tests/Encina.GuardTests/EFCore/WorkflowStoreEFGuardTests.cs`.
+1. **Create** `src/Encina.EntityFrameworkCore/DurableExecution/WorkflowStoreEF.cs`, `WorkflowEntities.cs`, `WorkflowEntityConfiguration.cs` (unique index on the history key); **modify** `ServiceCollectionExtensions.cs` (`AddEncinaDurableExecutionEF()`), `PublicAPI.Unshipped.txt`, `Encina.EntityFrameworkCore.csproj`, `Encina.EntityFrameworkCore.json` (the existing target of `ServiceCollectionExtensions.cs` is not lowered); the EF tests create their schema from the test DbContexts, so **modify** `tests/Encina.IntegrationTests/Infrastructure/EntityFrameworkCore/TestEFDbContext.cs` and `.../PostgreSQL/TestPostgreSqlDbContext.cs` (`DbSet`s and entity configuration of the workflow tables, as for `SagaStates`).
+2. Tests: new `tests/Encina.IntegrationTests/Infrastructure/EntityFrameworkCore/{SqlServer,PostgreSQL,MySQL}/DurableExecution/WorkflowStoreEF{SqlServer,PostgreSql,MySql}Tests.cs` (three classes inheriting the base, one per `[Collection("EFCore-<Database>")]`), `tests/Encina.GuardTests/EntityFrameworkCore/Stores/WorkflowStoreEFGuardTests.cs`.
 
 </details>
 
@@ -437,7 +442,7 @@ REFERENCE FILES:
 <summary>Tasks</summary>
 
 1. **Create** `src/Encina.MongoDB/DurableExecution/WorkflowStoreMongoDB.cs`, `WorkflowDocuments.cs` (unique compound index on tenant, workflow id and sequence); **modify** `ServiceCollectionExtensions.cs`, `PublicAPI.Unshipped.txt`, `Encina.MongoDB.csproj`, `Encina.MongoDB.json`.
-2. Tests: new `tests/Encina.IntegrationTests/MongoDB/DurableExecution/WorkflowStoreMongoDBTests.cs` (inherits the base), `tests/Encina.GuardTests/MongoDB/WorkflowStoreMongoDBGuardTests.cs`.
+2. Tests: new `tests/Encina.IntegrationTests/Infrastructure/MongoDB/Stores/WorkflowStoreMongoDBIntegrationTests.cs` (inherits the base; `MongoDbFixture.ClearAllDataAsync` already empties every collection, so the fixture needs no edit), `tests/Encina.GuardTests/MongoDB/WorkflowStoreMongoDBGuardTests.cs`.
 
 </details>
 
@@ -465,7 +470,7 @@ REFERENCE FILES:
 <details>
 <summary>Tasks</summary>
 
-1. Through `docs-writer`: `src/Encina.DurableExecution/README.md`, the provider README lines, `docs/features/durable-execution.md` (the issue's order-fulfillment example rewritten with named activities and `Either`; determinism rules; activities at-least-once; tenant behavior; choosing a store), the ADR draft (number assigned when the ADR pull request opens), `docs/INVENTORY.md`, `ROADMAP.md`.
+1. Through `docs-writer`: `src/Encina.DurableExecution/README.md`, one section in each of the 8 provider package READMEs (`Encina.ADO.SqlServer`, `Encina.ADO.PostgreSQL`, `Encina.ADO.MySQL`, `Encina.Dapper.SqlServer`, `Encina.Dapper.PostgreSQL`, `Encina.Dapper.MySQL`, `Encina.EntityFrameworkCore`, `Encina.MongoDB`), `docs/features/durable-execution.md` (the issue's order-fulfillment example rewritten with named activities and `Either`; determinism rules; activities at-least-once; tenant behavior; choosing a store), the ADR draft (number assigned when the ADR pull request opens), `docs/INVENTORY.md`, `ROADMAP.md`.
 2. `changelog.d/315-durable-execution.added.md` through `mechanical-fixer`.
 3. Build with zero warnings; every flag reaches its targets; the PR reports measured per-file coverage.
 
@@ -532,32 +537,35 @@ REFERENCE FILES:
 | D3 | 4 (`WorkflowRunnerService`, `WorkflowRunner`, `TenantGate`, `ServiceCollectionExtensions`) | 2 (`WorkflowReplayContext.cs`, `PublicAPI.Unshipped.txt`) | 4 | 0 | 1 | 0 | 11 | ~1,400 |
 | D4 | 0 | 3 (`WorkflowReplayContext.cs`, `WorkflowRunner.cs`, `WorkflowHandle.cs`) | 2 | 0 | 1 | 0 | 6 | ~1,000 |
 | D5 | 0 | 0 | 3 (contract base, its in-memory run, property tests) | 3 (`Encina.TestInfrastructure`, ContractTests and PropertyTests csproj references) | 1 | 0 | 7 | ~800 |
-| D6 | 3 (`DurableExecutionDiagnostics`, `DurableExecutionLog`, `DurableExecutionHealthCheck`) | 5 (`EventIdRanges.cs`, `PublicAPI.Unshipped.txt` of `Encina` and of the package, `WorkflowEngine.cs`, `WorkflowRunnerService.cs`) | 2 | 1 (`EncinaEventIdAllocationTests.cs`) | 2 (`Encina.json`, `Encina.DurableExecution.json`) | 1 (`eventid-block-registry.md`) | 14 | ~900 |
-| D7 | 2 | 3 (`ServiceCollectionExtensions.cs`, `PublicAPI.Unshipped.txt`, package csproj) | 2 | 1 (`Encina.IntegrationTests.csproj` reference) | 1 | 0 | 9 | ~700 |
-| D8 to D12 (each) | 2 | 3 | 2 | 0 | 1 | 0 | 8 | ~700 |
-| D13 | 3 (`WorkflowStoreEF`, `WorkflowEntities`, `WorkflowEntityConfiguration`) | 3 | 4 (three database classes, guard) | 0 | 1 | 0 | 11 | ~1,000 |
+| D6 | 3 (`DurableExecutionDiagnostics`, `DurableExecutionLog`, `DurableExecutionHealthCheck`) | 6 (`EventIdRanges.cs`, `PublicAPI.Unshipped.txt` of `Encina` and of the package, `WorkflowEngine.cs`, `WorkflowRunnerService.cs`, `ServiceCollectionExtensions.cs`) | 2 | 1 (`EncinaEventIdAllocationTests.cs`) | 2 (`Encina.json`, `Encina.DurableExecution.json`) | 1 (`eventid-block-registry.md`) | 15 | ~950 |
+| D7 | 2 (store, script) | 3 (`ServiceCollectionExtensions.cs`, `PublicAPI.Unshipped.txt`, package csproj) | 2 (integration, guard) | 4 (`Encina.IntegrationTests.csproj` reference, `SqlServerSchema.cs`, `SqlServerFixture.cs`, `SqlServerSchemaScriptsIntegrationTests.cs`) | 1 | 0 | 12 | ~800 |
+| D8, D9 (each) | 2 | 3 | 2 | 3 (`{Db}Schema.cs`, `{Db}Fixture.cs`, `{Db}SchemaScriptsIntegrationTests.cs`) | 1 | 0 | 11 | ~800 |
+| D10 to D12 (each) | 2 | 3 | 2 | 1 (`{Db}SchemaScriptsIntegrationTests.cs`) | 1 | 0 | 9 | ~700 |
+| D13 | 3 (`WorkflowStoreEF`, `WorkflowEntities`, `WorkflowEntityConfiguration`) | 3 (`ServiceCollectionExtensions.cs`, `PublicAPI.Unshipped.txt`, `Encina.EntityFrameworkCore.csproj`) | 4 (three database classes, guard) | 2 (`TestEFDbContext.cs`, `TestPostgreSqlDbContext.cs`) | 1 | 0 | 13 | ~1,100 |
 | D14 | 2 | 3 | 2 | 0 | 1 | 0 | 8 | ~700 |
-| D15 | 0 | 0 | 0 | 0 | 0 | 7 (two READMEs, guide, ADR draft, `INVENTORY.md`, `ROADMAP.md`, fragment) | 7 | ~600 |
+| D15 | 0 | 0 | 0 | 0 | 0 | 14 (package README, 8 provider READMEs, guide, ADR draft, `INVENTORY.md`, `ROADMAP.md`, fragment) | 14 | ~700 |
 
-Total: 16 pull requests, 11 + 13 + 10 + 11 + 6 + 7 + 14 + 9 + 5 x 8 + 11 + 8 + 7 = 147 files, about 13,400 changed lines. Each store constructor is new, so each store needs a guard test (counted in "New tests"). The provider-package edits are in-scope csproj edits (8 `ProjectReference` additions to `Encina.DurableExecution`, one per provider PR; the EF package once). No existing interface changes: `IWorkflowStore` is new and has these implementers only: `InMemoryWorkflowStore`, `WorkflowStoreADO` x3, `WorkflowStoreDapper` x3, `WorkflowStoreEF`, `WorkflowStoreMongoDB` (11 implementers, all in this plan; verified by the declaration-form grep `class \w+\s*(\([^)]*\))?\s*:\s*[^{]*IWorkflowStore` on the branch at each PR). Provider csproj edits: 8 (one per provider package), each inside its own pull request.
+Total: 16 pull requests, 11 + 13 + 10 + 11 + 6 + 7 + 15 + 12 + 11 + 11 + 9 x 3 + 13 + 8 + 14 = 169 files, about 14,000 changed lines. Each store constructor is new, so each store needs a guard test (counted in "New tests"). The provider-package edits are in-scope csproj edits (8 `ProjectReference` additions to `Encina.DurableExecution`, one per provider PR; the EF package once). No existing interface changes: `IWorkflowStore` is new and has these implementers only: `InMemoryWorkflowStore`, `WorkflowStoreADO` x3, `WorkflowStoreDapper` x3, `WorkflowStoreEF`, `WorkflowStoreMongoDB` (11 implementers, all in this plan; verified by the declaration-form grep `class \w+\s*(\([^)]*\))?\s*:\s*[^{]*IWorkflowStore` on the branch at each PR). Provider csproj edits: 8 (one per provider package), each inside its own pull request.
 
 Per-file coverage targets (new package; the manifest is created by D1 with these per-file targets; baseline of the existing store packages is read from their manifests on the branch and never lowered):
 
 | File | Unit | Guard | Contract | Property | Integration | Justification |
 |------|------|-------|----------|----------|-------------|---------------|
-| `Engine/WorkflowReplayContext.cs` | 90 | 40 | 0 | 70 | 0 | Replay branches are unit tested with a fake clock; the property test replays recorded histories |
-| `Engine/ActivityExecutor.cs` | 90 | 40 | 0 | 0 | 0 | Retry and failure branches are table-driven unit tests |
-| `Engine/WorkflowEngine.cs` | 85 | 40 | 0 | 0 | 0 | Suspension and completion paths over the in-memory store |
-| `Engine/WorkflowRunnerService.cs` | 80 | 60 | 0 | 0 | 0 | Loop iterations with a fake clock; guard covers the constructor |
-| `Engine/WorkflowRunner.cs` | 85 | 60 | 0 | 0 | 0 | Start, handle and cancel paths; tenant branches |
+| `Engine/WorkflowReplayContext.cs` | 90 | 15 | 0 | 70 | 0 | Replay branches are unit tested with a fake clock; the property test replays recorded histories; guard tests reach argument checks only (a similar file measured 15.3%) |
+| `Engine/ActivityExecutor.cs` | 90 | 15 | 0 | 0 | 0 | Retry and failure branches are table-driven unit tests; guard reaches argument checks only |
+| `Engine/WorkflowEngine.cs` | 85 | 15 | 0 | 0 | 0 | Suspension and completion paths over the in-memory store; guard reaches argument checks only |
+| `Engine/WorkflowRunnerService.cs` | 80 | 25 | 0 | 0 | 0 | Loop iterations with a fake clock; guard covers the constructor and argument checks |
+| `Engine/WorkflowRunner.cs` | 85 | 25 | 0 | 0 | 0 | Start, handle and cancel paths; tenant branches; guard covers argument checks |
 | `Engine/TenantGate.cs` | 95 | 0 | 0 | 0 | 0 | Every branch unit tested; no reference-type parameter checked |
-| `Stores/InMemoryWorkflowStore.cs` | 90 | 60 | 80 | 0 | 0 | The contract base runs against it |
-| `Workflow*Store{ADO|Dapper|EF|MongoDB}.cs` (8 files) | 0 | 60 | 0 | 0 | 85 | SQL and driver behavior needs the real database; the contract base runs on each; guard covers constructor arguments |
-| `Health/DurableExecutionHealthCheck.cs` | 85 | 60 | 0 | 0 | 0 | Healthy, unreachable and stale-cycle branches |
+| `Stores/InMemoryWorkflowStore.cs` | 90 | 20 | 80 (set in D5) | 0 | 0 | The contract base runs against it in D5; guard covers argument checks |
+| `Workflow*Store{ADO|Dapper|EF|MongoDB}.cs` (8 files) | 0 | 12 | 0 | 0 | 90 | SQL and driver behavior needs the real database; the contract base runs on each (integration target above the saga stores' 72-95); guard reaches constructor arguments only, as the saga stores' guard targets of 8-12 do |
+| `Health/DurableExecutionHealthCheck.cs` | 85 | 25 | 0 | 0 | 0 | Healthy, unreachable and stale-cycle branches; guard covers the constructor |
+| `ServiceCollectionExtensions.cs` of `Encina.DurableExecution` (D3, created) | 85 | 30 | 0 | 0 | 0 | The registration-order DI test builds the provider; guard covers null arguments |
+| Existing provider files edited (`ServiceCollectionExtensions.cs` of each provider package, `EventIdRanges.cs`) | unchanged | unchanged | 0 | 0 | unchanged | Read from the manifests on the branch (for example `Encina.ADO.SqlServer` unit 55, guard 55, integration 40; `Encina` `EventIdRanges.cs` unit 95); never lowered |
 | `Diagnostics/DurableExecutionDiagnostics.cs` | 80 | 0 | 0 | 0 | 0 | Listener test; internal static, no validated parameter |
 | `Diagnostics/DurableExecutionLog.cs`, `DurableExecutionErrorCodes.cs`, `IWorkflowStore.cs`, `IDurableWorkflow.cs`, `IWorkflowContext.cs`, `IWorkflowRunner.cs` | 0 | 0 | 0 | 0 | 0 | Source-generated log class, constants and interfaces: no executable code of their own |
 
-The provider-store rows state a unit target of 0 because the SQL and driver code only runs against a real database; the integration flag carries the demanding target (85) and the guard flag covers every constructor and method argument.
+The provider-store rows state a unit target of 0 because the SQL and driver code only runs against a real database; the integration flag carries the demanding target (90) and the guard flag covers constructor and argument checks.
 
 ---
 
@@ -567,7 +575,7 @@ The provider-store rows state a unit target of 0 because the SQL and driver code
 <summary><strong>Full combined prompt for all phases</strong></summary>
 
 ```text
-You are implementing issue #315 - durable execution (Encina.DurableExecution) - in small pull requests (D1 to D15), in order.
+You are implementing issue #315 - durable execution (Encina.DurableExecution) - in small pull requests (D1a to D15), in order; a Dapper store pull request follows the ADO.NET pull request of the same database (shared test schema and fixture edits).
 Plan: docs/plans/durable-execution-implementation-plan-315.md.
 
 PROJECT CONTEXT:
@@ -638,5 +646,5 @@ REFERENCE FILES:
 ## Next Steps
 
 1. Link this plan from #315 and ask the maintainer to answer Design Choices 2, 3, 4 and 5 when work starts.
-2. Implement D1 to D6 in order; D7 to D14 are independent after D5; D15 last.
-3. Follow-up recorded here rather than as FEATURE issues: workflow patching/versioning API, payload encryption through #1250, a Temporal wire-compatible adapter. Maintainer action: amend the acceptance criteria of #315 that name two persistence packages (EF Core and Dapper), anonymous-lambda activities and distributed locks to the outcome of this plan (this plan never comments on an issue).
+2. Implement D1 to D6 in order; then D7 to D9, D13 and D14 in any order, each Dapper pull request (D10 to D12) after the ADO.NET pull request of its database; D15 last.
+3. Payload protection for personal data in histories is owned by #1250 (open); until it ships the guide states that payloads are stored as plaintext JSON. Maintainer action: amend the acceptance criteria of #315 that name two persistence packages (EF Core and Dapper), anonymous-lambda activities and distributed locks to the outcome of this plan (this plan never comments on an issue).
