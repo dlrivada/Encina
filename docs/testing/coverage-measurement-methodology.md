@@ -239,7 +239,7 @@ A zero is exempt only when the file matches the closed list below. The list is e
 | --- | --- |
 | `unit` | Interfaces, enums, delegates, body-less records, constants, auto-properties, abstract members, field-like events, `[LoggerMessage]` partial methods and static `Meter` or `ActivitySource` holder fields with no lambda in them. Any method, constructor or accessor body, any other initializer and any class or struct primary constructor is executable code. |
 | `guard` | No non-private method, constructor, indexer or primary constructor with a body that takes a reference-type parameter. Value types and `out` parameters do not count; a type name the syntax pass cannot resolve counts as a reference type. |
-| `contract` | Nothing that is a public interface or an abstract type, and nothing that implements or extends a type outside a closed list of BCL and `Microsoft.Extensions` bases. An unknown base might be an Encina-owned contract, so it is not exempt. |
+| `contract` | No public interface with a default-bodied member, no abstract type, and nothing that implements or extends a type outside a closed list of BCL and `Microsoft.Extensions` bases. A public interface without a default member (no method, accessor, event or operator with a body, no static member with a body or initializer) is exempt, because it has no executable line for the flag to reach (#4586); one with a default member (for example `ITenantStore` or `ICdcEventInterceptor`) still needs a target. An unknown base might be an Encina-owned contract, so it is not exempt. |
 
 ```powershell
 dotnet run .github/scripts/coverage-report.cs -- --check-zeros [--enforce] [--manifest <dir>] [--output <dir>]
@@ -255,6 +255,7 @@ Rollout state: the mode is not part of `--check-justifications` (which CI runs o
 Limits of a syntax pass:
 
 - It is conservative: an unknown type name counts as a reference type, so an enum-typed parameter makes a `guard` zero rejected.
+- It reads one file at a time, so for an interface declared in several partial parts a default member in another part is not seen, and the `contract` zero is judged on the part in the file alone.
 - It cannot judge whether a zero is reasonable for any other reason; that judgement belongs to a future agent (option D on #2890).
 
 #### Target attainment
