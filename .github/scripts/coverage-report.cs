@@ -2898,7 +2898,7 @@ static class ZeroClassifier
         var hit = root.DescendantNodes().OfType<BaseTypeDeclarationSyntax>().Where(t => t is not EnumDeclarationSyntax)
             .Select(ContractHit).FirstOrDefault(h => h is not null);
         return hit is not null ? new(false, hit)
-            : new(true, "not a public interface or abstract type, and implements nothing outside the closed non-Encina list");
+            : new(true, "no public interface with a default member, no abstract type, and implements nothing outside the closed non-Encina list");
     }
 
     static string? ContractHit(BaseTypeDeclarationSyntax type)
