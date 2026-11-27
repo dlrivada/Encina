@@ -4,24 +4,24 @@
 > **Type**: Feature (extends the `Encina.Orleans` package created by #388)
 > **Related**: #388 (owns the `Encina.Orleans` skeleton, `EncinaGrain<TState>`, `ActorGrainKey`, the identity and tenant-verification filters and the `Orleans` EventId range), #330 (event-sourced actors), #416 and #440 (Aspire hosting and umbrella), #720 and #297 (saga commit owner and state machine), #1257 (default-tenant rule), ADR-054, ADR-062
 > **Complexity**: High (6 phases, 6 pull requests, one package)
-> **Estimated Scope**: ~1,500 lines of production code + ~2,900 lines of tests and documentation, in six pull requests of at most 15 files
+> **Estimated Scope**: ~1,600 lines of production code + ~3,000 lines of tests and documentation, in six pull requests of at most 15 files
 
 ---
 
 ## Summary
 
-### What exists today (read on 2026-11-27, `origin/main` `64aec507f`)
+### What exists today (read on 2026-11-27, `origin/main` `825cdfbed`)
 
-- `Encina.Orleans` does **not** exist in `src/`, and `Directory.Packages.props` has no `Microsoft.Orleans.*` pin. The plan of #388 (on main) creates `Encina.Actors` and the `Encina.Orleans` skeleton in its pull requests G1 to G4 (`ISiloBuilder.AddEncinaOrleans`, `EncinaOrleansOptions`, `EncinaGrain<TState>` with `SendAsync`, `ActorGrainKey`, `IActorTenantVerifier`, the incoming and outgoing call filters, `OrleansDiagnostics`, `OrleansLog`) and reserves the EventId range `Orleans` 80500-80549 (ids 80500-80503 used). **This plan starts after #388's G4 has merged** and never creates a project.
+- `Encina.Orleans` does **not** exist in `src/`, and `Directory.Packages.props` has no `Microsoft.Orleans.*` pin. The plan of #388 (on main) creates `Encina.Actors` and the `Encina.Orleans` skeleton in its pull requests G1 to G4 (`ISiloBuilder.AddEncinaOrleans`, `EncinaOrleansOptions`, `EncinaGrain<TState>` with `SendAsync`, `ActorGrainKey`, `IActorTenantVerifier`, the incoming and outgoing call filters, `OrleansDiagnostics`, `OrleansLog`) and reserves the EventId range `Orleans` 80500-80549 (ids 80500-80503 used); its G5 adds the reference from `Encina.PropertyTests.csproj` to `Encina.Orleans`. **This plan starts after #388's G5 has merged** (G1 to G4 for the code, G5 for the property-test project reference) and never creates a project.
 - Request handling: `IEncina.Send` resolves an `IRequestHandler<TRequest, TResponse>` from DI and wraps it in `IPipelineBehavior<TRequest, TResponse>` (`Handle(request, context, nextStep, ct)`, `src/Encina/Abstractions/IPipelineBehavior.cs`). A handler is a DI service, not an Orleans grain: Orleans creates grain instances itself, so the issue's `class OrderHandler : Grain, ICommandHandler<...>` cannot be one object that DI and Orleans both construct.
-- Sagas: `SagaOrchestrator` (`src/Encina.Messaging/Sagas/SagaOrchestrator.cs`: `StartAsync`, `AdvanceAsync`, `CompleteAsync`, `StartCompensationAsync`, `CompensateStepAsync`, `FailAsync`, `GetAsync`) over `ISagaStore` (10 provider stores). `SagaState` carries `TimeoutAtUtc`; **no processor acts on an expired saga today**: `GetExpiredSagasAsync` is called only by `SagaHealthCheck` and passed through by the orchestrator.
+- Sagas: `SagaOrchestrator` (`src/Encina.Messaging/Sagas/SagaOrchestrator.cs`: `StartAsync`, `AdvanceAsync`, `CompleteAsync`, `StartCompensationAsync`, `CompensateStepAsync`, `FailAsync`, `GetAsync`, `GetStuckSagasAsync`, `GetExpiredSagasAsync` and `TimeoutAsync(sagaId)`, which marks a running or compensating saga `TimedOut` and returns the step to compensate from) over `ISagaStore` (10 provider stores). `SagaState` carries `TimeoutAtUtc` and no tenant; **no processor acts on an expired saga today**: `GetExpiredSagasAsync` is called only by `SagaHealthCheck` and passed through by the orchestrator, and `TimeoutAsync` has no caller.
 - Scheduling: `ScheduledMessageProcessor` is a `BackgroundService` polling every `SchedulingOptions.ProcessingInterval` (30 s) and runs only when `SchedulingOptions.EnableProcessor` (default `true`) is on; `SchedulerOrchestrator.ProcessDueMessagesAsync` does one cycle.
 - `Encina.OpenTelemetry` registers its sources by hand in `ServiceCollectionExtensions.cs` (`tracing.AddSource("Encina")` and a list of named sources); `Encina.Orleans` is not among them. The Aspire family is `Encina.Aspire.Hosting` (#416, `AddEncina` and `WithEncina`); `Directory.Packages.props` pins only `Aspire.Hosting.Testing` and `Aspire.Hosting.PostgreSQL`. There is no `samples/` directory.
 
 ### What this plan delivers
 
 - **Request routing to grains**: the attribute `[GrainRoute("orders/{OrderId}")]` on a **request type** and a pipeline behavior that forwards such requests to `IRequestGrain<TRequest, TResponse>`, a generic grain keyed by the template result; inside the grain the request runs through `IEncina.Send` (with a bypass marker so it is not forwarded again). One request at a time per key, no change to handler classes.
-- **Saga grains**: `ISagaGrain<TSagaData>` / `SagaGrain<TSagaData>` serialize the calls of one saga through `SagaOrchestrator`; the saga state stays in `ISagaStore`; an optional reminder at `TimeoutAtUtc` starts compensation.
+- **Saga grains**: `ISagaGrain<TSagaData>` / `SagaGrain<TSagaData>` serialize the calls of one saga through `SagaOrchestrator`; the saga state stays in `ISagaStore`; an optional reminder at `TimeoutAtUtc` calls `TimeoutAsync` and compensates from the returned step (Design Choice 4); refused when multi-tenancy is on (Design Choice 7).
 - **Reminder-driven scheduling**: a cluster-singleton `SchedulerDriverGrain` runs `SchedulerOrchestrator.ProcessDueMessagesAsync` from a reminder plus a grain timer and switches the polling processor off.
 - **Health and telemetry**: a cluster health check, the `Encina.Orleans` source and meter registered in `Encina.OpenTelemetry`, `[LoggerMessage]` ids 80504-80511 inside #388's range.
 - **Not delivered**: Orleans streams for outbox publishing and observers for notification broadcasting (not in the acceptance criteria; recorded in Next Steps), Aspire resource code (Design Choice 6), distributed `IUnitOfWork` over Orleans transactions (the issue's "Orleans ACID transactions"; Next Steps).
@@ -100,15 +100,16 @@
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Start compensation: when the reminder at `TimeoutAtUtc` fires and the saga is still running, call `StartCompensationAsync` and compensate its steps** | A timed-out saga undoes its work, the usual meaning of a saga timeout; closes the gap that nothing acts on expired sagas today | Changes the effective behavior of timeouts for applications that adopt saga grains; compensation steps must be idempotent |
-| **B) Mark the saga failed (`FailAsync`) with no compensation** | No side effects beyond the status | Leaves partial work in place |
-| **C) Observe only: log and raise the health check (as today)** | No behavior change | The issue's "Reminders: saga timeout handling" is not met |
+| **A) Time out, then compensate: when the reminder at `TimeoutAtUtc` fires and the saga is still running, call the existing `SagaOrchestrator.TimeoutAsync(sagaId)` (marks the saga `TimedOut` and returns the step to compensate from), then `CompensateStepAsync` from that step down** | Uses the orchestrator's existing timeout path and its `TimedOut` status; a timed-out saga undoes its work, the usual meaning of a saga timeout; closes the gap that nothing acts on expired sagas today | Changes the effective behavior of timeouts for applications that adopt saga grains; compensation steps must be idempotent |
+| **B) `StartCompensationAsync` directly, without `TimeoutAsync`** | Fewer calls | The saga never gets the `TimedOut` status, so the health check and stuck-saga queries cannot tell a timeout from a failure; bypasses the orchestrator's own timeout path |
+| **C) Mark the saga failed (`FailAsync`) with no compensation** | No side effects beyond the status | Leaves partial work in place |
+| **D) Observe only: log and raise the health check (as today)** | No behavior change | The issue's "Reminders: saga timeout handling" is not met |
 
-### Chosen Option: **A - Compensate on timeout** (recommended, pending the maintainer)
+### Chosen Option: **A - `TimeoutAsync`, then compensate** (recommended, pending the maintainer)
 
 ### Rationale
 
-- A wins for sagas whose steps have compensations (the pattern's purpose); B wins when compensation is dangerous without human review; C wins when the maintainer wants the semantics decided together with #297's state machine first. Opt-in: only saga grains with `EncinaOrleansOptions.SagaTimeoutReminders` (default `false`) register the reminder; the reminder is unregistered when the saga completes.
+- A wins for sagas whose steps have compensations (the pattern's purpose); C wins when compensation is dangerous without human review; D wins when the maintainer wants the semantics decided together with #297's state machine first; B has no scenario where it beats A. `ISagaGrain` mirrors the orchestrator including `TimeoutAsync`, `GetStuckSagasAsync` and `GetExpiredSagasAsync`. Opt-in: only saga grains with `EncinaOrleansOptions.SagaTimeoutReminders` (default `false`) register the reminder; the reminder is unregistered when the saga completes.
 
 **Class:** Dilemma
 
@@ -128,7 +129,7 @@
 
 ### Rationale
 
-- B wins for applications that keep their requests free of infrastructure attributes (the usual Encina style); A wins on hot paths that need the compact binary form, and A is always allowed in addition because a type with `[GenerateSerializer]` is already handled by Orleans. `Either<EncinaError, T>` crosses the wire through #388's codec and `ActorFailure`, never as a raw exception.
+- B wins for applications that keep their requests free of infrastructure attributes (the usual Encina style); A wins on hot paths that need the compact binary form, and A is always allowed in addition because a type with `[GenerateSerializer]` is already handled by Orleans. B needs the separate `Microsoft.Orleans.Serialization.SystemTextJson` package (not part of `Microsoft.Orleans.Sdk` or `.Server`), so H2 adds an exact-version pin in `Directory.Packages.props` (net10.0 support confirmed, clean restore audit) and a package reference in `Encina.Orleans.csproj`. `Either<EncinaError, T>` crosses the wire through #388's codec and `ActorFailure`, never as a raw exception.
 
 **Class:** Dilemma
 
@@ -154,17 +155,38 @@
 
 </details>
 
+<details>
+<summary><strong>7. Saga grains in a multi-tenant application</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Refuse: with `MultiTenancyMarker` registered, enabling `SagaGrains` is a startup error (`ValidateOnStart`, `route_template_invalid`-style configuration failure `encina.orleans.saga_grains_multi_tenant`, `Internal`)** | Fails closed: a `Guid` key carries no tenant and `ISagaState` has no tenant member (verified in `src/Encina.Messaging/Sagas/ISagaState.cs`), so no verification is possible | Multi-tenant applications cannot use saga grains until saga state carries a tenant |
+| **B) Key the saga grain by a string through `ActorGrainKey` (tenant, `saga`, saga id) and require #388's tenant verification (Design Choice 6 of #388) on every call, like the request grain** | Same tenant-qualified, injective key and verification as every other grain; usable in a multi-tenant host | The verification protects the grain key only: the saga row in `ISagaStore` still has no tenant, so two tenants that pass a saga id of another tenant are separated by the key, not by the store |
+
+### Chosen Option: **A - Refuse in multi-tenant hosts** (recommended, pending the maintainer)
+
+### Rationale
+
+- A wins while saga rows have no tenant, because it cannot be bypassed by a mistaken verifier; B wins for a multi-tenant application that must use saga grains now and accepts key-level isolation. Single-tenant applications are unaffected by both options.
+
+**Class:** Dilemma
+
+</details>
+
 ### Register of defaults and semantics
 
 | Id | Choice | Class | Basis |
 |----|--------|-------|-------|
 | C1 | The key template (`orders/{OrderId}`) names public readable properties of the request; it is parsed once per request type at startup (`ValidateOnStart`), compiled accessors are cached per generic type, and a template naming no property is a startup error; at run time a null or empty property value is `encina.orleans.route_key_unresolved` (`Validation`) | Settled | `AGENTS.md` section 3 (pipeline behaviors: static per-generic-type caching; validation returns `Either`) |
-| C2 | The grain key is built by #388's `ActorGrainKey` from (tenant, grain type, template result), each component percent-encoded, so two (tenant, type, key) triples never map to one key; with multi-tenancy on and no tenant the call is `tenant_required` (`InvalidRequest`); the reserved tenant literal `default` is used only when multi-tenancy is off; every routed call passes #388's tenant-verification filter | Settled | Plan #388 register rows C4 and C5 and Design Choice 6; plan #1257 (reserved `default` segment) |
+| C2 | The request grain key is built by #388's `ActorGrainKey` from (tenant, grain type, template result), each component percent-encoded, so two (tenant, type, key) triples never map to one key; with multi-tenancy on and no tenant the routing behavior returns this package's own `encina.orleans.tenant_required` (`InvalidRequest`, ADR-062 R3; it does not reuse #388's `tenant_required`, which that plan categorizes as `FailedPrecondition` against R3); the reserved tenant literal `default` is used only when multi-tenancy is off | Settled | Plan #388 register row C4 (injective key, `default` segment; plan #1257); `AGENTS.md` section 3 (a missing tenant denies); ADR-062 R3 |
+| C12 | Verification of the tenant inside a routed grain key: every routed call passes #388's incoming tenant-verification filter, and this plan adds no verification of its own; whether the filter verifies through `IActorTenantVerifier`, a trusted-key option or a restored identity is #388's Design Choice 6, still pending; if that choice changes the filter's contract, H2's integration test of the forged tenant changes with it | Dilemma (recommended, pending the maintainer: follows #388's Design Choice 6) | Plan #388 Design Choice 6 and its register row C11 |
 | C3 | The bypass marker is a request-context item set by the grain around its inner `IEncina.Send`; the routing behavior forwards only when the marker is absent, so a routed request is never forwarded twice | Trivial | `src/Encina/Abstractions/IPipelineBehavior.cs` (behaviors receive `IRequestContext`) |
-| C4 | Error codes (prefix `encina.orleans.`; #388 owns `encina.actors.*`): `route_key_unresolved` (`Validation`), `route_template_invalid` (`Internal`, a configuration entry, raised at startup), `saga_grain_failed` (`Internal`, wraps a store failure by code only), `scheduler_cycle_failed` (`Internal`) | Settled | ADR-062 rules R1 to R4 |
+| C4 | Error codes (prefix `encina.orleans.`; #388 owns `encina.actors.*`): `route_key_unresolved` (`Validation`), `route_template_invalid` (`Internal`, a configuration entry, raised at startup), `saga_grain_failed` (`Internal`, wraps a store failure by code only), `scheduler_cycle_failed` (`Internal`), `tenant_required` (`InvalidRequest`, row C2), `saga_grains_multi_tenant` (`Internal`, a configuration entry, Design Choice 7 option A) | Settled | ADR-062 rules R1 to R4 |
 | C5 | A `Left` from the inner `Send`, the orchestrator or the scheduling cycle is returned to the caller or fails that cycle; nothing is swallowed; `EncinaError.Message` never reaches a log, tag or health result | Settled | `AGENTS.md` section 3 |
 | C6 | Time comes from `TimeProvider` (reminder due times, timer periods); a reminder is registered with `RegisterOrUpdateReminder` using a `TimeSpan` from that clock | Settled | `AGENTS.md` section 3 |
-| C7 | All new behavior is opt-in and off by default: `RouteRequestsToGrains`, `SagaGrains`, `SagaTimeoutReminders`, `SchedulingDriver` on `EncinaOrleansOptions`; enabling the scheduling driver is the only option that changes another module's registration (it sets `SchedulingOptions.EnableProcessor = false` and logs this once) | Settled | `AGENTS.md` section 3 (every feature opt-in, pay-for-what-you-use) |
+| C7 | All new behavior is opt-in and off by default: `RouteRequestsToGrains`, `SagaGrains`, `SagaTimeoutReminders`, `SchedulingDriver` on `EncinaOrleansOptions`; enabling the scheduling driver is the only option that changes another module's registration (it sets `SchedulingOptions.EnableProcessor = false` and logs this once); the singleton driver processes the due messages of every tenant in one cycle with no tenant context, exactly as the polling processor does today, because `IScheduledMessage` carries no tenant yet (`ScheduledMessageProcessor.cs` cites #739) | Settled | `AGENTS.md` section 3 (every feature opt-in, pay-for-what-you-use) |
 | C8 | Telemetry: the `Encina.Orleans` source and meter of #388; this plan adds the span `encina.orleans.route` and `encina.orleans.saga.step`, counters `encina.orleans.routed.requests` and `encina.orleans.scheduler.cycles` (no `_total`) with tags for the request type name and outcome; tenant tag through #2676 when merged; never grain keys, tenant ids, user ids or messages | Settled | ADR-054 decision 4 and D4 |
 | C9 | The examples the issue asks for ("Sample project") are the test grains of the integration tests and the guide, as in #388; no `samples/` directory is created | Trivial | Plan #388 (its examples are test grains and the guide) |
 
@@ -174,15 +196,15 @@
 
 ### Delivery order and size
 
-Six pull requests; each builds and passes alone with its own tests. All start after #388's G4 has merged. Counts include PublicAPI, manifests, DI and the fragment.
+Six pull requests; each builds and passes alone with its own tests. All start after #388's G5 has merged (G5 holds the `Encina.PropertyTests.csproj` reference to `Encina.Orleans`). Counts include PublicAPI, manifests, DI, package pins and the fragment.
 
 | PR | Phase | Content | Files | Lines (est.) |
 |----|-------|---------|-------|--------------|
 | H1 | 1 | Options, `[GrainRoute]`, route template parser and resolver, error codes | 9 | ~700 |
-| H2 | 2 | `IRequestGrain`, `RequestGrain`, `GrainRoutingBehavior`, serializer, registration, TestCluster tests | 10 | ~1,300 |
-| H3 | 3 | `ISagaGrain`, `SagaGrain`, timeout reminders | 8 | ~1,100 |
+| H2 | 2 | `IRequestGrain`, `RequestGrain`, `GrainRoutingBehavior`, serializer and its package pin, registration, TestCluster tests | 12 | ~1,350 |
+| H3 | 3 | `ISagaGrain`, `SagaGrain`, timeout reminders, multi-tenant refusal | 9 | ~1,150 |
 | H4 | 4 | `ISchedulerDriverGrain`, `SchedulerDriverGrain`, processor switch-off | 8 | ~900 |
-| H5 | 5 | Cluster health check, EventIds 80504-80511, `Encina.OpenTelemetry` source registration | 13 | ~800 |
+| H5 | 5 | Cluster health check and its registration, EventIds 80504-80511, `Encina.OpenTelemetry` source registration | 14 | ~850 |
 | H6 | 6 | Guide with Aspire section, README, ADR draft, INVENTORY, ROADMAP, changelog | 6 | ~500 |
 
 ### Phase 1: Options, Route Attribute and Template (pull request H1)
@@ -192,7 +214,7 @@ Six pull requests; each builds and passes alone with its own tests. All start af
 
 1. **Create** `src/Encina.Orleans/Routing/GrainRouteAttribute.cs` (`[AttributeUsage(Class)]`, `Template`), `Routing/RouteTemplate.cs` (internal: parse `orders/{OrderId}`, compiled getters, `Either<EncinaError, string> Resolve(object request)`), `OrleansErrorCodes.cs` (row C4).
 2. **Modify** `EncinaOrleansOptions.cs` (`RouteRequestsToGrains`, `SagaGrains`, `SagaTimeoutReminders`, `SchedulingDriver`, all `false`), `PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Orleans.json` (through `mechanical-fixer`).
-3. Tests: new `tests/Encina.UnitTests/Orleans/RouteTemplateTests.cs` (valid, unknown property, nested braces, null and empty values), `tests/Encina.GuardTests/Orleans/GrainRouteAttributeGuardTests.cs` (null and whitespace template), `tests/Encina.PropertyTests/Orleans/RouteKeyPropertyTests.cs` (two distinct (tenant, type, key) triples never encode to one grain key; resolution is deterministic). The `InternalsVisibleTo` entries of #388's csproj already include UnitTests and PropertyTests.
+3. Tests: new `tests/Encina.UnitTests/Orleans/RouteTemplateTests.cs` (valid, unknown property, nested braces, null and empty values), `tests/Encina.GuardTests/Orleans/GrainRouteAttributeGuardTests.cs` (null and whitespace template), `tests/Encina.PropertyTests/Orleans/RouteKeyPropertyTests.cs` (two distinct (tenant, type, key) triples never encode to one grain key; resolution is deterministic). The `InternalsVisibleTo` entries of #388's csproj already include UnitTests and PropertyTests, and #388's G5 adds the PropertyTests project reference (hence the prerequisite G1 to G5).
 
 </details>
 
@@ -202,7 +224,7 @@ Six pull requests; each builds and passes alone with its own tests. All start af
 ```text
 CONTEXT:
 Encina (.NET 10, C# 14, pre-1.0). Issue #459, plan docs/plans/orleans-integration-implementation-plan-459.md, phase 1.
-Prerequisite: #388 G1-G4 merged (Encina.Actors, Encina.Orleans with ActorGrainKey and diagnostics). If not, stop and report.
+Prerequisite: #388 G1-G5 merged (Encina.Actors, Encina.Orleans with ActorGrainKey and diagnostics, and the PropertyTests project reference of G5). If not, stop and report.
 
 TASK:
 1. [GrainRoute], RouteTemplate and OrleansErrorCodes; four opt-in options (default false).
@@ -225,7 +247,7 @@ REFERENCE FILES:
 <summary>Tasks</summary>
 
 1. **Create** `Routing/IRequestGrain.cs` (`IGrainWithStringKey`; `Task<Either<EncinaError, TResponse>> HandleAsync(TRequest request)` over the codec of #388), `Routing/RequestGrain.cs` (derives from `EncinaGrain<RequestGrainState>` stateless in practice; sets the bypass marker and calls `SendAsync`), `Routing/GrainRoutingBehavior.cs` (`IPipelineBehavior<TRequest, TResponse>`; forwards when the request type carries the attribute, the option is on and the marker is absent; builds the key with `ActorGrainKey`), `Routing/GrainRoutingBypass.cs` (the marker).
-2. **Modify** `SiloBuilderExtensions.cs` (when `RouteRequestsToGrains`: register the behavior, scan requests with `[GrainRoute]`, validate templates with `ValidateOnStart`, add the JSON serializer for those types per Design Choice 5), `PublicAPI.Unshipped.txt`, manifest.
+2. **Modify** `SiloBuilderExtensions.cs` (when `RouteRequestsToGrains`: register the behavior, scan requests with `[GrainRoute]`, validate templates with `ValidateOnStart`, add the JSON serializer for those types per Design Choice 5), `PublicAPI.Unshipped.txt`, `Directory.Packages.props` (exact-version pin of `Microsoft.Orleans.Serialization.SystemTextJson`, net10.0 support confirmed, clean restore audit), `Encina.Orleans.csproj` (the package reference), manifest.
 3. Tests: new `tests/Encina.IntegrationTests/Orleans/RequestRoutingIntegrationTests.cs` in #388's shared `[Collection("Orleans-TestCluster")]` (test requests and handlers inside the file: two requests with one key run one at a time; different keys run in parallel; a handler `Left` reaches the caller; a missing tenant in a multi-tenant host is `tenant_required`; a forged tenant in the key is denied by the #388 filter), `tests/Encina.UnitTests/Orleans/GrainRoutingBehaviorTests.cs` (not forwarded without attribute, with the bypass marker or with the option off), guard tests.
 
 </details>
@@ -258,9 +280,9 @@ REFERENCE FILES:
 <details>
 <summary>Tasks</summary>
 
-1. **Create** `Sagas/ISagaGrain.cs` (`ISagaGrain<TSagaData> : IGrainWithGuidKey`: `AdvanceAsync`, `CompleteAsync`, `StartCompensationAsync`, `CompensateStepAsync`, `FailAsync`, `GetAsync`, mirroring `SagaOrchestrator` and returning `Either`), `Sagas/SagaGrain.cs` (delegates each call to `SagaOrchestrator`; with `SagaTimeoutReminders` registers a reminder at `TimeoutAtUtc` on the first call that sees it and, when it fires and the saga is still running, calls `StartCompensationAsync` and compensates; unregisters the reminder on completion).
-2. **Modify** `SiloBuilderExtensions.cs` (registration when `SagaGrains`), `PublicAPI.Unshipped.txt`, manifest.
-3. Tests: new `tests/Encina.IntegrationTests/Orleans/SagaGrainIntegrationTests.cs` (shared TestCluster collection; saga state in the fake store of `Encina.Testing.Fakes`: calls for one saga serialize, a failing step compensates, a timeout with a fake clock compensates once and unregisters), `tests/Encina.UnitTests/Orleans/SagaTimeoutDecisionTests.cs`, guard tests.
+1. **Create** `Sagas/ISagaGrain.cs` (`ISagaGrain<TSagaData> : IGrainWithGuidKey`: `AdvanceAsync`, `CompleteAsync`, `StartCompensationAsync`, `CompensateStepAsync`, `FailAsync`, `TimeoutAsync`, `GetAsync`, `GetStuckSagasAsync`, `GetExpiredSagasAsync`, mirroring `SagaOrchestrator` and returning `Either`), `Sagas/SagaGrain.cs` (delegates each call to `SagaOrchestrator`; with `SagaTimeoutReminders` registers a reminder at `TimeoutAtUtc` on the first call that sees it and, when it fires and the saga is still running, calls `TimeoutAsync` and compensates from the returned step with `CompensateStepAsync` (Design Choice 4); unregisters the reminder on completion).
+2. **Modify** `SiloBuilderExtensions.cs` (registration when `SagaGrains`; with `MultiTenancyMarker` registered the startup validation fails with `saga_grains_multi_tenant`, Design Choice 7 option A), `PublicAPI.Unshipped.txt`, manifest.
+3. Tests: new `tests/Encina.IntegrationTests/Orleans/SagaGrainIntegrationTests.cs` (shared TestCluster collection; saga state in the fake store of `Encina.Testing.Fakes`: calls for one saga serialize, a failing step compensates, a timeout with a fake clock calls `TimeoutAsync`, compensates once and unregisters), `tests/Encina.UnitTests/Orleans/SagaTimeoutDecisionTests.cs`, new `tests/Encina.UnitTests/Orleans/SagaGrainRegistrationTests.cs` (saga grains refused with the marker registered, accepted without it), guard tests.
 
 </details>
 
@@ -277,7 +299,8 @@ TASK:
 
 KEY RULES:
 - The state stays in ISagaStore; the grain only serializes calls. Never describe the grain call plus the store commit as atomic; SagaOrchestrator.CommitAsync of plan #720 owns the commit.
-- Timeout handling is opt-in (SagaTimeoutReminders, default false); reminder due times come from TimeProvider.
+- Timeout handling is opt-in (SagaTimeoutReminders, default false): the reminder calls the existing SagaOrchestrator.TimeoutAsync, then compensates; reminder due times come from TimeProvider.
+- Saga rows and Guid keys carry no tenant: with MultiTenancyMarker registered, SagaGrains fails startup validation (fail closed).
 - Errors never swallowed; the reminder handler catches its own failures, logs by code or ForLogging() and keeps running.
 
 REFERENCE FILES:
@@ -325,7 +348,7 @@ REFERENCE FILES:
 <summary>Tasks</summary>
 
 1. **Create** `Health/OrleansClusterHealthCheck.cs` (`DefaultName` const, `Tags` static array; reads `IClusterMembershipService`; healthy when the local silo is active and no silo is dead for longer than a configured period; scoped resolution through a scope).
-2. **Modify** `OrleansLog.cs` (#388's file; ids 80504-80511 packed: 80504 request routed (Debug), 80505 route key unresolved (Warning, code), 80506 saga grain step failed (Warning, code), 80507 saga timeout reminder fired (Information), 80508 saga timeout action failed (`ForLogging()`), 80509 scheduler cycle completed (Debug, count), 80510 scheduler cycle failed (`ForLogging()`), 80511 scheduling driver enabled and polling processor switched off (Information)), `OrleansDiagnostics.cs` (row C8), `GrainRoutingBehavior.cs`, `SagaGrain.cs`, `SchedulerDriverGrain.cs`, `src/Encina.OpenTelemetry/ServiceCollectionExtensions.cs` (`tracing.AddSource("Encina.Orleans")` and the meter), `PublicAPI.Unshipped.txt`, `Encina.Orleans.json`, `Encina.OpenTelemetry.json`. No new `EventIdRanges` field: the range `Orleans` 80500-80549 is #388's.
+2. **Modify** `OrleansLog.cs` (#388's file; ids 80504-80511 packed: 80504 request routed (Debug), 80505 route key unresolved (Warning, code), 80506 saga grain step failed (Warning, code), 80507 saga timeout reminder fired (Information), 80508 saga timeout action failed (`ForLogging()`), 80509 scheduler cycle completed (Debug, count), 80510 scheduler cycle failed (`ForLogging()`), 80511 scheduling driver enabled and polling processor switched off (Information)), `OrleansDiagnostics.cs` (row C8), `GrainRoutingBehavior.cs`, `SagaGrain.cs`, `SchedulerDriverGrain.cs`, `SiloBuilderExtensions.cs` (register the health check), `src/Encina.OpenTelemetry/ServiceCollectionExtensions.cs` (`tracing.AddSource("Encina.Orleans")` and `metrics.AddMeter("Encina.Orleans")`), `PublicAPI.Unshipped.txt`, `Encina.Orleans.json`, `Encina.OpenTelemetry.json` (existing targets unit 90, guard 35 unchanged). No new `EventIdRanges` field: the range `Orleans` 80500-80549 is #388's.
 3. Tests: new `OrleansClusterHealthCheckTests`, `OrleansTelemetryRegistrationTests` (the source and meter are subscribed), edit `OrleansDiagnosticsTests` (no grain key, tenant id or message in any tag); run the EventId architecture tests.
 
 </details>
@@ -416,26 +439,28 @@ REFERENCE FILES:
 | PR | New src | Changed src | New tests | Edited tests | Manifest | Other | Files | Lines (est.) |
 |----|---------|-------------|-----------|--------------|----------|-------|-------|--------------|
 | H1 | 3 (`GrainRouteAttribute`, `RouteTemplate`, `OrleansErrorCodes`) | 2 (`EncinaOrleansOptions.cs`, `PublicAPI.Unshipped.txt`) | 3 | 0 | 1 (`Encina.Orleans.json`) | 0 | 9 | ~700 |
-| H2 | 4 (`IRequestGrain`, `RequestGrain`, `GrainRoutingBehavior`, `GrainRoutingBypass`) | 2 (`SiloBuilderExtensions.cs`, `PublicAPI.Unshipped.txt`) | 3 (integration, behavior unit, guard) | 0 | 1 | 0 | 10 | ~1,300 |
-| H3 | 2 (`ISagaGrain`, `SagaGrain`) | 2 (`SiloBuilderExtensions.cs`, `PublicAPI.Unshipped.txt`) | 3 | 0 | 1 | 0 | 8 | ~1,100 |
+| H2 | 4 (`IRequestGrain`, `RequestGrain`, `GrainRoutingBehavior`, `GrainRoutingBypass`) | 4 (`SiloBuilderExtensions.cs`, `PublicAPI.Unshipped.txt`, `Directory.Packages.props`, `Encina.Orleans.csproj`) | 3 (integration, behavior unit, guard) | 0 | 1 | 0 | 12 | ~1,350 |
+| H3 | 2 (`ISagaGrain`, `SagaGrain`) | 2 (`SiloBuilderExtensions.cs`, `PublicAPI.Unshipped.txt`) | 4 (integration, timeout decision unit, registration unit, guard) | 0 | 1 | 0 | 9 | ~1,150 |
 | H4 | 2 (`ISchedulerDriverGrain`, `SchedulerDriverGrain`) | 2 (`SiloBuilderExtensions.cs`, `PublicAPI.Unshipped.txt`) | 3 | 0 | 1 | 0 | 8 | ~900 |
-| H5 | 1 (`OrleansClusterHealthCheck`) | 7 (`OrleansLog.cs`, `OrleansDiagnostics.cs`, `GrainRoutingBehavior.cs`, `SagaGrain.cs`, `SchedulerDriverGrain.cs`, `Encina.OpenTelemetry` `ServiceCollectionExtensions.cs`, `PublicAPI.Unshipped.txt`) | 2 | 1 (`OrleansDiagnosticsTests.cs`) | 2 (`Encina.Orleans.json`, `Encina.OpenTelemetry.json`) | 0 | 13 | ~800 |
+| H5 | 1 (`OrleansClusterHealthCheck`) | 8 (`OrleansLog.cs`, `OrleansDiagnostics.cs`, `GrainRoutingBehavior.cs`, `SagaGrain.cs`, `SchedulerDriverGrain.cs`, `SiloBuilderExtensions.cs`, `Encina.OpenTelemetry` `ServiceCollectionExtensions.cs`, `PublicAPI.Unshipped.txt`) | 2 | 1 (`OrleansDiagnosticsTests.cs`) | 2 (`Encina.Orleans.json`, `Encina.OpenTelemetry.json`) | 0 | 14 | ~850 |
 | H6 | 0 | 0 | 0 | 0 | 0 | 6 (README section, guide, ADR draft, `INVENTORY.md`, `ROADMAP.md`, fragment) | 6 | ~500 |
-| **Total** | **12** | **15** | **14** | **1** | **6** | **6** | **54** | **~5,300** |
+| **Total** | **12** | **18** | **15** | **1** | **6** | **6** | **58** | **~5,450** |
 
-Column check: 12 + 15 + 14 + 1 + 6 + 6 = 54 = 9 + 10 + 8 + 8 + 13 + 6. No existing interface changes: the plan consumes `IPipelineBehavior`, `SagaOrchestrator` and `SchedulerOrchestrator` and implements `IRequestGrain`, `ISagaGrain` and `ISchedulerDriverGrain`, all new, each with one implementer in this plan, so there are no existing implementers or fakes to update. New public constructors with parameters: `GrainRouteAttribute`, `SagaGrain`, `SchedulerDriverGrain`, `RequestGrain` and `GrainRoutingBehavior` (guard tests counted in "New tests"). The `InternalsVisibleTo` entries needed for the unit, guard and property tests of internal types (`RouteTemplate`) are already written by #388 in `Encina.Orleans.csproj` (UnitTests, GuardTests, ContractTests, PropertyTests, IntegrationTests), so this plan edits no csproj and `Directory.Packages.props` gains no pin.
+Column check: 12 + 18 + 15 + 1 + 6 + 6 = 58 = 9 + 12 + 9 + 8 + 14 + 6. No existing interface changes: the plan consumes `IPipelineBehavior`, `SagaOrchestrator` and `SchedulerOrchestrator` and implements `IRequestGrain`, `ISagaGrain` and `ISchedulerDriverGrain`, all new, each with one implementer in this plan, so there are no existing implementers or fakes to update. New public constructors with parameters: `GrainRouteAttribute`, `SagaGrain`, `SchedulerDriverGrain`, `RequestGrain` and `GrainRoutingBehavior` (guard tests counted in "New tests"). The `InternalsVisibleTo` entries needed for the unit, guard and property tests of internal types (`RouteTemplate`) are already written by #388 in `Encina.Orleans.csproj` (UnitTests, GuardTests, ContractTests, PropertyTests, IntegrationTests); the only csproj and package edits are H2's JSON serializer package (`Directory.Packages.props` pin and `Encina.Orleans.csproj` reference, counted in H2).
 
 Per-file coverage targets (the manifest `Encina.Orleans.json` is created by #388; rows below are added by the pull request that creates each file and never lower an existing value):
 
 | File | Unit | Guard | Contract | Property | Integration | Justification |
 |------|------|-------|----------|----------|-------------|---------------|
 | `Routing/RouteTemplate.cs` | 95 | 0 | 0 | 80 | 0 | Parse and resolve branches are table-driven; the property test proves determinism and injectivity |
-| `Routing/GrainRouteAttribute.cs` | 80 | 90 | 0 | 0 | 0 | One validated constructor argument |
-| `Routing/GrainRoutingBehavior.cs` | 85 | 60 | 0 | 0 | 60 | Forward and skip branches are unit tested; the cluster proves the real hop |
-| `Routing/RequestGrain.cs` | 30 | 50 | 0 | 0 | 80 | Behavior needs a running grain; guard covers the constructor |
-| `Sagas/SagaGrain.cs` | 40 | 50 | 0 | 0 | 80 | Timeout decision is unit tested; serialization and reminders need the cluster |
-| `Scheduling/SchedulerDriverGrain.cs` | 40 | 50 | 0 | 0 | 80 | Tick logic unit tested; reminder and timer behavior need the cluster |
-| `Health/OrleansClusterHealthCheck.cs` | 85 | 60 | 0 | 0 | 0 | Healthy, dead-silo and inactive-silo branches over a substituted membership service |
+| `Routing/GrainRouteAttribute.cs` | 80 | 90 | 0 | 0 | 0 | One validated constructor argument; every line is that check |
+| `Routing/GrainRoutingBehavior.cs` | 85 | 25 | 0 | 0 | 60 | Forward and skip branches are unit tested; the cluster proves the real hop; guard reaches constructor and argument checks only (a similar file measured 15.3%) |
+| `Routing/RequestGrain.cs` | 30 | 15 | 0 | 0 | 80 | Behavior needs a running grain; guard reaches the constructor only |
+| `Sagas/SagaGrain.cs` | 40 | 15 | 0 | 0 | 80 | Timeout decision is unit tested; serialization and reminders need the cluster; guard reaches the constructor only |
+| `Scheduling/SchedulerDriverGrain.cs` | 40 | 15 | 0 | 0 | 80 | Tick logic unit tested; reminder and timer behavior need the cluster; guard reaches the constructor only |
+| `Health/OrleansClusterHealthCheck.cs` | 85 | 25 | 0 | 0 | 0 | Healthy, dead-silo and inactive-silo branches over a substituted membership service; guard covers the constructor |
+| `Encina.OpenTelemetry/ServiceCollectionExtensions.cs` (existing, edited in H5) | 90 | 35 | 0 | 0 | 0 | Unchanged from `Encina.OpenTelemetry.json` (unit 90, guard 35), never lowered; the two new lines run inside a method its existing tests execute |
+| `OrleansLog.cs`, `OrleansDiagnostics.cs`, `SiloBuilderExtensions.cs`, `EncinaOrleansOptions.cs` (created by #388, edited here) | unchanged | unchanged | 0 | 0 | unchanged | The targets #388 sets in `Encina.Orleans.json` are kept; the rows of the new files above are added by the PR that creates each file |
 | `Routing/GrainRoutingBypass.cs`, `OrleansErrorCodes.cs`, `IRequestGrain.cs`, `ISagaGrain.cs`, `ISchedulerDriverGrain.cs` | 0 | 0 | 0 | 0 | 0 | Constants, a marker and interfaces: no executable code of their own |
 
 ---
@@ -447,7 +472,7 @@ Per-file coverage targets (the manifest `Encina.Orleans.json` is created by #388
 
 ```text
 You are implementing issue #459 - handlers as grains, saga grains and reminder-driven scheduling in Encina.Orleans - in six small pull
-requests (H1 to H6), in order. Plan: docs/plans/orleans-integration-implementation-plan-459.md. Prerequisite: #388 G1-G4 merged.
+requests (H1 to H6), in order. Plan: docs/plans/orleans-integration-implementation-plan-459.md. Prerequisite: #388 G1-G5 merged.
 
 PROJECT CONTEXT:
 - Encina .NET 10 / C# 14, pre-1.0, no [Obsolete], no compatibility layers. Edit with Edit/Write only; PublicAPI lines, manifests and
@@ -462,7 +487,7 @@ IMPLEMENTATION OVERVIEW:
 
 KEY PATTERNS:
 - ROP: Either everywhere; a Left is returned or fails the cycle, never swallowed; EncinaError.Message never logged or tagged.
-- Handlers stay DI services; a grain key is tenant-qualified and injective via ActorGrainKey; fail closed without a tenant; every call passes #388's tenant verification.
+- Handlers stay DI services; a grain key is tenant-qualified and injective via ActorGrainKey; fail closed without a tenant (encina.orleans.tenant_required, InvalidRequest); every routed call passes #388's tenant verification; saga grains are refused when multi-tenancy is on.
 - Timer and reminder callbacks never throw; time through TimeProvider; never inject a scoped service into a grain or singleton.
 - Everything is opt-in (default false); never call a grain call plus a store commit atomic.
 - Guard tests for every public constructor and method parameter; integration tests share the Orleans-TestCluster collection.
@@ -489,7 +514,7 @@ REFERENCE FILES:
 | 7 | Distributed Locks | ❌ N/A | One grain per key serializes work; the singleton scheduling driver replaces lock-based leader election |
 | 8 | Transactions | ❌ N/A | The issue's "Orleans ACID transactions" are not used (Next Steps); the inner `Send` keeps `TransactionPipelineBehavior`; nothing here is atomic across the grain call and a commit |
 | 9 | Idempotency | ❌ N/A | A duplicate-safe command uses the inbox behavior inside `Send`; the issue deferred grain-call deduplication with no owner, so no issue is opened |
-| 10 | Multi-Tenancy | ✅ Phase 2 | Tenant-qualified injective keys, fail closed, tenant verification of #388 on every call (rows C1, C2); the issue deferred it, the plan integrates it because routed calls carry tenant data |
+| 10 | Multi-Tenancy | ✅ Phase 2 | Tenant-qualified injective keys for routed requests, fail closed, tenant verification of #388 on every routed call (rows C2, C12); saga grains are refused in a multi-tenant host because saga rows and `Guid` keys carry no tenant (Design Choice 7); the scheduling driver processes all tenants' due messages as the polling processor does (row C7, #739); the issue deferred tenancy, the plan integrates it because routed calls carry tenant data |
 | 11 | Module Isolation | ❌ N/A | Grains are isolated units, as the issue says |
 | 12 | Audit Trail | ⏭️ | Gated handlers inside `Send` audit through the existing behaviors; a grain-invocation audit is not added; #388 records the same deferral and no consumer is named |
 
@@ -501,8 +526,10 @@ REFERENCE FILES:
 
 | Prerequisite | Status | Notes |
 |-------------|--------|-------|
-| `Encina.Actors` and `Encina.Orleans` skeleton, `EncinaGrain<TState>`, `ActorGrainKey`, tenant filters, `OrleansDiagnostics`, `OrleansLog`, the TestCluster collection | Planned in #388 (G1 to G4) | Not on main yet; H1 starts after G4 merges |
-| `Microsoft.Orleans.*` pins | Planned in #388 (G2, G3) | #459 adds none |
+| `Encina.Actors` and `Encina.Orleans` skeleton, `EncinaGrain<TState>`, `ActorGrainKey`, tenant filters, `OrleansDiagnostics`, `OrleansLog`, the TestCluster collection | Planned in #388 (G1 to G4) | Not on main yet; H1 starts after G5 merges |
+| `Encina.PropertyTests.csproj` reference to `Encina.Orleans` | Planned in #388 (G5) | H1's property test needs it |
+| `Microsoft.Orleans.*` pins | Planned in #388 (G2, G3) | #459 adds only the JSON serializer package pin (H2) |
+| Answers to #388's pending Dilemmas | Pending the maintainer | This plan rests on #388's Design Choices 1 (scope and ownership of `Encina.Orleans`), 2 (silo configuration), 3 (identity trust), 4 (wire codec) and 6 (tenant verification); a different answer changes H2, H3 and the filters this plan relies on, and H1 starts only after the maintainer has answered them. Separately, #388's plan categorizes its `tenant_required` as `FailedPrecondition` against ADR-062 R3 (`InvalidRequest`); this plan uses its own `encina.orleans.tenant_required` with `InvalidRequest` and does not depend on that code |
 
 ### Recommended (Not Blocking)
 
@@ -518,6 +545,6 @@ REFERENCE FILES:
 
 ## Next Steps
 
-1. Link this plan from #459 and ask the maintainer to answer Design Choices 1 to 6 when work starts; tell #388's author that this plan adds files to `Encina.Orleans` after G4 and registers its telemetry source in `Encina.OpenTelemetry`.
+1. Link this plan from #459 and ask the maintainer to answer Design Choices 1 to 7 when work starts; tell #388's author that this plan adds files to `Encina.Orleans` after G4 and registers its telemetry source in `Encina.OpenTelemetry`.
 2. Implement H1 to H6 in order (H3 and H4 are independent after H2).
 3. Follow-ups recorded here: Orleans streams for outbox publishing and observers for notification broadcasting (outside the issue's acceptance criteria), and an Orleans-transaction-backed unit of work. Maintainer action: amend the acceptance criteria of #459 that name `IGrainHandler<,>`, `[GrainHandler]` on the handler class, `config.MapHandlersToGrains`, saga grain timeout reminders as a default, `WithEncinaOrleans()`, a sample project and "Aspire dashboard integration" to the outcome of this plan (this plan never comments on an issue).
