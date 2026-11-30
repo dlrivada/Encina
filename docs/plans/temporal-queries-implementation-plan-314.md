@@ -72,7 +72,7 @@
 ### Rationale
 
 - The two classes mirror `MartenAggregateRepository` and `SnapshotAwareAggregateRepository` and the two existing extensions `AddAggregateRepository` and `AddSnapshotableAggregate` (`ServiceCollectionExtensions.cs`); the generic constraint `ISnapshotable<TAggregate>` of `ISnapshotStore<T>` makes one class with an optional store impossible. A wins for short streams and for aggregates without snapshots; B wins when a stream passes the snapshot interval of #323. The issue asks for both ("fallback implementation with event replay" and "snapshot optimization"). Single-class alternatives are not valid because of the constraint; the Dilemma is only whether B ships in this plan or in the follow-up that comes after the maintainer sees A in use. The recommendation is to ship both (T2, T3).
-- Non-monotonic timestamps (a later version with an earlier timestamp, which Marten permits when timestamps are supplied by the application): the state at an instant is defined as the fold, in version order, of exactly the events whose `Timestamp <= pointInTimeUtc`, which is what the timestamp-filtered `FetchStreamAsync` of A returns (the implementing PR verifies this in the probe below before relying on it). B must fold the same set, so it never takes a snapshot of a version that includes an event later than the instant: the snapshot-safe version V above, then the timestamp-filtered tail. Example: v1 at t=1, v2 at t=5, v3 at t=3, instant t=4: A folds {v1, v3}; B uses V=1 (v2 is the first later event), a snapshot at version 1 or none, then the filtered tail {v3}. Both give {v1, v3}. The Phase 3 integration tests include this stream (Phase 3, task 3).
+- Non-monotonic timestamps (a later version with an earlier timestamp) are a semantic choice of their own, recorded as Design Choice 8 (Dilemma), not defined here. The text of this choice and of the tasks uses the "filter" reading of Design Choice 8 option A only as the recommended one: the fold, in version order, of exactly the events whose `Timestamp <= pointInTimeUtc`, which is what the timestamp-filtered `FetchStreamAsync` of A is expected to return (the implementing PR verifies this in the probe before relying on it). B must fold the same set, so it never takes a snapshot of a version that includes an event later than the instant: the snapshot-safe version V above, then the timestamp-filtered tail. Example: v1 at t=1, v2 at t=5, v3 at t=3, instant t=4: A folds {v1, v3}; B uses V=1 (v2 is the first later event), a snapshot at version 1 or none, then the filtered tail {v3}. Both give {v1, v3}. The Phase 3 integration tests include this stream (Phase 3, task 3).
 
 **Class:** Dilemma
 
@@ -86,7 +86,7 @@
 | Option | Pros | Cons |
 |--------|------|------|
 | **A) Inherit the per-tenant session accessor of #326: isolation by construction** | No extra check; one mechanism | Blocked on #326 (open, no code); until it merges a temporal read is as open as `LoadAsync` is today |
-| **B) Own gate now: when the application is multi-tenant (`MultiTenancyMarker` registered) and `TemporalOptions.RequireTenantContext ?? _isMultiTenantApplication` (a `bool?`, default `null` = follow whether `MultiTenancyMarker` is registered; an explicit `true` applies the gate even when the marker is absent, an explicit `false` turns it off with a startup log) is true, deny a read with no `IRequestContext.TenantId` (`InvalidRequest`), and deny a stream whose first event has no `TenantId` header or a different one (the read is answered as `NotFound` so the stream's existence is not revealed); whether later events of a shared stream also need a check is Design Choice 7** | Fail closed today on a shared store; works with `CaptureTenantId` (default on); stays valid, as defence in depth, once #326 lands | Streams written before `CaptureTenantId` or with it off are unreadable in a multi-tenant application until backfilled; one extra event read per call |
+| **B) Own gate now: when `TemporalOptions.RequireTenantContext ?? _isMultiTenantApplication` (a `bool?`, default `null` = follow whether `MultiTenancyMarker` is registered; an explicit `true` applies the gate even when the marker is absent, an explicit `false` turns it off with a startup log) is true, deny a read with no `IRequestContext.TenantId` (`InvalidRequest`), and deny a stream whose first event has no `TenantId` header or a different one (the read is answered as `NotFound` so the stream's existence is not revealed); whether later events of a shared stream also need a check is Design Choice 7** | Fail closed today on a shared store; works with `CaptureTenantId` (default on); stays valid, as defence in depth, once #326 lands | Streams written before `CaptureTenantId` or with it off are unreadable in a multi-tenant application until backfilled; one extra event read per call |
 | **C) No tenant check, document it** | Smallest | A temporal read would widen access to history compared to the gates of `AGENTS.md` section 3 |
 
 ### Chosen Option: **B - Own gate, kept after #326** (recommended, pending the maintainer)
@@ -170,15 +170,37 @@ The gate of Design Choice 3 reads the tenant of the stream's first event. `Marte
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Per-event filter: a temporal read returns and folds only events whose `TenantId` header equals the caller's tenant; an event with no header is excluded** | Never exposes another tenant's event; no write-path change; a shared stream still serves each tenant its own events | The folded state of a mixed stream is partial and may be inconsistent (events of the other tenant missing from the fold); `GetAtAsync` and `GetDiffAsync` cannot tell the caller that events were hidden; a per-event header check on every read |
+| **A) Per-event filter: a temporal read returns and folds only events whose `TenantId` header equals the caller's tenant; an event with no header is excluded. Under A the first-event gate of Design Choice 3 is replaced by an existence check: the stream exists for the caller when it holds at least one event of the caller's tenant, otherwise the read is `NotFound`** | Never exposes another tenant's event; no write-path change; a shared stream serves each tenant that has events in it its own events, whoever wrote the first event | The existence check is one extra event query per call (an `EXISTS` on the stream and tenant header); the folded state of a mixed stream is partial and may be inconsistent (events of the other tenant missing from the fold); `GetAtAsync` and `GetDiffAsync` cannot tell the caller that events were hidden; a per-event header check on every read |
 | **B) Per-stream deny: if any event of the stream (in the read's range) has a different or missing `TenantId`, the read is `NotFound`** | Fail closed on any doubt; the answer is all-or-nothing, so no partial state | Reads a whole stream or runs an `EXISTS` query per call; one stray foreign event denies every tenant that uses the stream, including the owner |
 | **C) Reject the append: a write to an existing stream with a `TenantId` different from the stream's tenant fails (a `Left` from the append path in `MartenAggregateRepository`), so every stream is single-tenant and the first-event gate is sufficient** | Fixes the cause at the write side; the read gate stays one cheap check | Changes the write path of `Encina.Marten`, which this read-only plan does not touch and which overlaps #326; cannot repair streams already mixed; needs a larger PR than T2 |
 
-### Chosen Option: **A - Per-event filter in the temporal reads, with the first-event check kept as the existence gate** (recommended, pending the maintainer)
+### Chosen Option: **A - Per-event filter in the temporal reads, with an "any event of the caller's tenant" existence check replacing the first-event gate** (recommended, pending the maintainer)
 
 ### Rationale
 
-- A wins when streams may legitimately carry several tenants' events and the reader must see only its own, or when the write path cannot change before 1.0; B wins when a mixed stream is an incident to surface (the owner is denied until it is repaired) and a partial state is worse than no state; C wins when the maintainer wants single-tenant streams guaranteed and is willing to extend the append path, ideally together with #326. Identifier collisions: with A and B a colliding `Guid` of another tenant yields a stream the caller cannot read as theirs (filtered or denied) and never exposes its events; with C the second tenant's append to an occupied id is rejected. Qualifying the stream id by tenant is not offered because the id is the caller's `Guid` and `IAggregateRepository` is unchanged by this plan. The Phase 2 integration tests cover the option the maintainer picks: a stream with events of two tenants is read by each tenant and by a third.
+- A wins when streams may legitimately carry several tenants' events and the reader must see only its own, or when the write path cannot change before 1.0; B wins when a mixed stream is an incident to surface (the owner is denied until it is repaired) and a partial state is worse than no state; C wins when the maintainer wants single-tenant streams guaranteed and is willing to extend the append path, ideally together with #326. Identifier collisions: with A and B a colliding `Guid` of another tenant yields a stream the caller cannot read as theirs (filtered or denied) and never exposes its events; with C the second tenant's append to an occupied id is rejected. Qualifying the stream id by tenant is not offered because the id is the caller's `Guid` and `IAggregateRepository` is unchanged by this plan. The Phase 2 integration tests cover the option the maintainer picks: under A a stream with events of two tenants is read by each of the two tenants (each sees only its own events, whichever tenant wrote the first event) and is `NotFound` for a third; under B it is `NotFound` for all three; under C the second tenant's append is rejected. Until the maintainer picks, the gate of Design Choice 3 reads only the first event (the option-B text there), and T2 task 2 follows whichever option is picked.
+
+**Class:** Dilemma
+
+</details>
+
+<details>
+<summary><strong>8. State at an instant when timestamps are not monotonic in version order</strong></summary>
+
+### Options Considered
+
+A stream can hold a later version with an earlier timestamp when the application supplies timestamps (the plan does not cite Marten for this; the T3 probe checks how the store behaves). Scenario used below: v1 at t=1, v2 at t=5, v3 at t=3, instant t=4.
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Filter: fold, in version order, exactly the events with `Timestamp <= instant`; the scenario folds {v1, v3}** | Matches the timestamp-filtered `FetchStreamAsync` of Design Choice 2 A; "everything that had happened by t=4" | v3 may depend on v2's state, so the fold can be a state that never existed in the aggregate's real history |
+| **B) Prefix: stop at the first event whose `Timestamp > instant`; the scenario folds {v1}** | The result is always a state the aggregate really had (a prefix of its history); no dependence on a later version's state | Hides v3, which was recorded with t=3 <= instant; needs a stream scan or the snapshot-safe version V as the only bound, so Design Choice 2 A cannot use the native timestamp filter alone |
+
+### Chosen Option: **A - Filter** (recommended, pending the maintainer)
+
+### Rationale
+
+- A wins when timestamps are business times and an event "had happened" at its timestamp whatever its version; B wins when a state must be one the aggregate actually passed through, for example for audit evidence. With monotonic timestamps (the Marten default, database clock, Design Choice 4 A) both give the same result, so the choice only matters for application-supplied timestamps. The Phase 3 probe and integration test use the scenario above and assert the option the maintainer picks.
 
 **Class:** Dilemma
 
@@ -195,6 +217,7 @@ The gate of Design Choice 3 reads the tenant of the stream's first event. `Marte
 | C5 | A `Left` is returned to the caller and logged by error code and exception type through `ForLogging()`; `EncinaError.Message` never reaches a log or tag | Settled | `AGENTS.md` section 3 (`EncinaError.Message` rule) |
 | C6 | Telemetry: `ActivitySource` and `Meter` named `Encina.Marten` (the same name #2383 and #320 give theirs; listeners subscribe by name); span `encina.marten.temporal.query`; counter `encina.marten.temporal.queries` (no `_total`) with tags `encina.marten.temporal.operation` (`get_at`, `history`, `diff`) and `encina.marten.temporal.outcome` (`ok`, `not_found`, `denied`, `failed`); histogram `encina.marten.temporal.query.duration` in seconds; the tenant tag only through the #2676 helper when it has merged; never the aggregate id, tenant id or user id | Settled | ADR-054 (no `_total` suffix, decision 4; tenant tag D4) |
 | C7 | Reading history of an erased subject: events are returned as stored, so crypto-shredded fields stay unreadable exactly as in `LoadAsync`; the repository neither decrypts nor caches decrypted state | Trivial | `Encina.Marten.GDPR` crypto-shredding serializer (`src/Encina.Marten.GDPR`) is applied by Marten's serializer for every read |
+| C8 | Non-monotonic timestamps: whether the state at an instant folds the filtered events or only the prefix before the first later event | Dilemma | Design Choice 8 (recommended A, pending the maintainer) |
 
 ---
 
@@ -532,6 +555,6 @@ REFERENCE FILES:
 
 ## Next Steps
 
-1. Link this plan from #314 and ask the maintainer to answer Design Choices 2, 3, 4, 6 and 7 when work starts.
+1. Link this plan from #314 and ask the maintainer to answer Design Choices 2, 3, 4, 6, 7 and 8 when work starts.
 2. Implement T1 to T5 in order (T4 and T5 are independent after T3).
 3. Maintainer action: amend the acceptance criteria of #314 that name `GetAsync`, `GetAtVersionAsync`, `ITemporalProjection`, an EventStoreDB path and module isolation to the outcome of this plan (this plan never comments on an issue); ADR-027 excludes `Encina.EventStoreDB` from new features, so there is no store-neutral second implementation to plan.
