@@ -14,7 +14,7 @@
 
 - `IAggregateRepository<TAggregate>` (`src/Encina.Marten/IAggregateRepository.cs`) already loads the current state and the state at a **version**: `LoadAsync(Guid id, int version, ct)` replays `Events.FetchStreamAsync(id, version: version)` in `MartenAggregateRepository` and uses `ISnapshotStore<TAggregate>.GetAtVersionAsync(maxVersion)` through `SnapshotAwareAggregateRepository` (`FetchStreamAsync(..., fromVersion: snapshot.Version + 1)`, `SnapshotAwareAggregateRepository.cs` lines 356-365). There is no load **by instant**, no history page of one stream and no diff.
 - `IEventMetadataQuery` (`src/Encina.Marten/IEventMetadataQuery.cs`) filters events by `EventQueryOptions.StreamId`, `FromTimestamp` and `ToTimestamp`, but is entered only through a correlation id, a causation id or an event id; its result types `EventQueryResult` and `EventWithMetadata` (`Id`, `StreamId`, `Version`, `Sequence`, `EventTypeName`, `Data`, `Timestamp`, `CorrelationId`, `CausationId`, `Headers`) are reusable.
-- ADR-027 (accepted) makes `Encina.Marten` the only event-sourcing provider: `Encina.EventStoreDB` is deprecated and excluded from every new feature, and it is not in `src/` on main. This plan therefore targets Marten only. `Encina.Marten` has no `PublicAPI.Unshipped.txt` on main, so no PublicAPI line is written for it; the package grants `InternalsVisibleTo` to UnitTests, GuardTests, IntegrationTests, ContractTests and PropertyTests (`Encina.Marten.csproj`).
+- [ADR-027](../architecture/adr/027-marten-as-the-event-sourcing-provider.md) (accepted) makes `Encina.Marten` the only event-sourcing provider: `Encina.EventStoreDB` is deprecated and excluded from every new feature, and it is not in `src/` on main. This plan therefore targets Marten only. `Encina.Marten` has no `PublicAPI.Unshipped.txt` on main, so no PublicAPI line is written for it; the package grants `InternalsVisibleTo` to UnitTests, GuardTests, IntegrationTests, ContractTests and PropertyTests (`Encina.Marten.csproj`).
 - Marten 9.38.0 is pinned (`Directory.Packages.props`). The repository comment in `MartenAggregateRepository.SaveAsync` records that Marten 9 defaults to `EventAppendMode.QuickWithServerTimestamps`: event timestamps are written by the database server clock, not by the application.
 - Tenancy: `EventMetadataEnrichmentService` copies `IRequestContext.TenantId` into the `TenantId` event header when `EventMetadataOptions.CaptureTenantId` (default `true`) is on; nothing in `Encina.Marten` isolates tenants yet (#326, open). `MultiTenancyMarker` (`src/Encina/Abstractions/MultiTenancyMarker.cs`) signals that an application is multi-tenant.
 - `Encina.Audit.Marten` has an unrelated `TemporalPeriodHelper` and `MartenTemporalKeyProvider` (audit retention windows); the new types live in `Encina.Marten.Temporal` and do not reuse those names.
@@ -64,7 +64,7 @@
 | Option | Pros | Cons |
 |--------|------|------|
 | **A) Replay: `Events.FetchStreamAsync(id, timestamp: pointInTimeUtc)` and fold every event from version 1 (the plain repository)** | Native Marten support, no extra query; correct for any aggregate | Cost grows with the stream length |
-| **B) Snapshot first: find the highest version with `Timestamp <= pointInTime` (a query over the stream's events), take `ISnapshotStore.GetAtVersionAsync(thatVersion)`, then replay only `fromVersion: snapshot.Version + 1` up to that version (the snapshot repository)** | Bounded replay for long streams; reuses the snapshot store and the `fromVersion` call of the existing repository | One extra query for the version; needs `ISnapshotable<TAggregate>` and a configured snapshot store |
+| **B) Snapshot first: find the snapshot-safe version V (the highest version such that every event of versions 1..V has `Timestamp <= pointInTime`, that is the first version with a later timestamp minus one; a query over the stream's events), take `ISnapshotStore.GetAtVersionAsync(V)`, then replay `fromVersion: snapshot.Version + 1` filtered by the same timestamp bound (the snapshot repository)** | Bounded replay for long streams; reuses the snapshot store and the `fromVersion` call of the existing repository | One extra query for the version; needs `ISnapshotable<TAggregate>` and a configured snapshot store |
 | **C) Store a second set of time-indexed snapshots** | Constant-time reads | New storage on top of #323's snapshots, no demand recorded; rejected for pre-1.0 scope |
 
 ### Chosen Option: **A and B as two classes behind two registrations** (recommended, pending the maintainer)
@@ -72,6 +72,7 @@
 ### Rationale
 
 - The two classes mirror `MartenAggregateRepository` and `SnapshotAwareAggregateRepository` and the two existing extensions `AddAggregateRepository` and `AddSnapshotableAggregate` (`ServiceCollectionExtensions.cs`); the generic constraint `ISnapshotable<TAggregate>` of `ISnapshotStore<T>` makes one class with an optional store impossible. A wins for short streams and for aggregates without snapshots; B wins when a stream passes the snapshot interval of #323. The issue asks for both ("fallback implementation with event replay" and "snapshot optimization"). Single-class alternatives are not valid because of the constraint; the Dilemma is only whether B ships in this plan or in the follow-up that comes after the maintainer sees A in use. The recommendation is to ship both (T2, T3).
+- Non-monotonic timestamps (a later version with an earlier timestamp, which Marten permits when timestamps are supplied by the application): the state at an instant is defined as the fold, in version order, of exactly the events whose `Timestamp <= pointInTimeUtc`, which is what the timestamp-filtered `FetchStreamAsync` of A returns (the implementing PR verifies this in the probe below before relying on it). B must fold the same set, so it never takes a snapshot of a version that includes an event later than the instant: the snapshot-safe version V above, then the timestamp-filtered tail. Example: v1 at t=1, v2 at t=5, v3 at t=3, instant t=4: A folds {v1, v3}; B uses V=1 (v2 is the first later event), a snapshot at version 1 or none, then the filtered tail {v3}. Both give {v1, v3}. The Phase 3 integration tests include this stream (Phase 3, task 3).
 
 **Class:** Dilemma
 
@@ -85,14 +86,14 @@
 | Option | Pros | Cons |
 |--------|------|------|
 | **A) Inherit the per-tenant session accessor of #326: isolation by construction** | No extra check; one mechanism | Blocked on #326 (open, no code); until it merges a temporal read is as open as `LoadAsync` is today |
-| **B) Own gate now: when the application is multi-tenant (`MultiTenancyMarker` registered) and `TemporalOptions.RequireTenantContext ?? _isMultiTenantApplication` (a `bool?`, default `null` = follow whether `MultiTenancyMarker` is registered; `true` requires a tenant always) is true, deny a read with no `IRequestContext.TenantId` (`InvalidRequest`), and deny a stream whose first event has no `TenantId` header or a different one (the read is answered as `NotFound` so the stream's existence is not revealed)** | Fail closed today on a shared store; works with `CaptureTenantId` (default on); stays valid, as defence in depth, once #326 lands | Streams written before `CaptureTenantId` or with it off are unreadable in a multi-tenant application until backfilled; one extra event read per call |
+| **B) Own gate now: when the application is multi-tenant (`MultiTenancyMarker` registered) and `TemporalOptions.RequireTenantContext ?? _isMultiTenantApplication` (a `bool?`, default `null` = follow whether `MultiTenancyMarker` is registered; an explicit `true` applies the gate even when the marker is absent, an explicit `false` turns it off with a startup log) is true, deny a read with no `IRequestContext.TenantId` (`InvalidRequest`), and deny a stream whose first event has no `TenantId` header or a different one (the read is answered as `NotFound` so the stream's existence is not revealed); whether later events of a shared stream also need a check is Design Choice 7** | Fail closed today on a shared store; works with `CaptureTenantId` (default on); stays valid, as defence in depth, once #326 lands | Streams written before `CaptureTenantId` or with it off are unreadable in a multi-tenant application until backfilled; one extra event read per call |
 | **C) No tenant check, document it** | Smallest | A temporal read would widen access to history compared to the gates of `AGENTS.md` section 3 |
 
 ### Chosen Option: **B - Own gate, kept after #326** (recommended, pending the maintainer)
 
 ### Rationale
 
-- B wins because compliance gates fail closed when context is missing (`AGENTS.md` section 3; SPEC-002 DEC-006) and #326 has no code yet; A wins once #326 has merged if the maintainer prefers a single mechanism and accepts removing the header check then; C wins only for single-tenant applications, which B already treats as unchanged (the marker is absent). The plan-own option `RequireTenantContext = true` follows the pattern of `ConsentOptions.RequireTenantContext` (`src/Encina.Compliance.Consent/ConsentOptions.cs`), and uses the same `RequireTenantContext ?? _isMultiTenantApplication` condition (a `bool?`, `null` follows the marker); setting it to `false` is logged once at startup. Tenant segment note: there is no tenant-qualified id here, the stream id stays the caller's `Guid` and the tenant is compared as data, so two tenant/key pairs can never map to one id; the reserved tenant literal `default` is never invented: a missing tenant in a multi-tenant application is a `Left`.
+- B wins because compliance gates fail closed when context is missing (`AGENTS.md` section 3; [SPEC-002](../specifications/SPEC-002-eu-regulatory-readiness.md) DEC-006) and #326 has no code yet; A wins once #326 has merged if the maintainer prefers a single mechanism and accepts removing the header check then; C wins only for single-tenant applications, which B already treats as unchanged (the marker is absent). The plan-own option `RequireTenantContext = true` follows the pattern of `ConsentOptions.RequireTenantContext` (`src/Encina.Compliance.Consent/ConsentOptions.cs`), and uses the same `RequireTenantContext ?? _isMultiTenantApplication` condition (a `bool?`, `null` follows the marker); setting it to `false` is logged once at startup. Meaning of the option, plan-own and fail closed: `RequireTenantContext ?? marker-registered` decides whether the gate runs; an explicit `true` runs it without the marker too (a missing `IRequestContext.TenantId` is `InvalidRequest`, a present one is compared with the stream's tenant header), exactly as an explicit `true` wins over auto-detection in `ConsentOptions.RequireTenantContext` (condition `_options.RequireTenantContext ?? _isMultiTenantApplication`, `src/Encina.Compliance.Consent/Services/DefaultConsentService.cs`). A single-tenant application leaves the option `null` and is unchanged. The reserved tenant literal `default` is never invented: a missing tenant under the gate is a `Left`. Stream ids are the caller's `Guid` and are not tenant-qualified, so identifier collisions across tenants and later events of a shared stream are the subject of Design Choice 7.
 
 **Class:** Dilemma
 
@@ -160,6 +161,29 @@
 
 </details>
 
+<details>
+<summary><strong>7. Later events of a shared stream and identifier collisions across tenants</strong></summary>
+
+### Options Considered
+
+The gate of Design Choice 3 reads the tenant of the stream's first event. `MartenAggregateRepository` appends to whatever stream id the caller supplies and nothing stops a later append from another tenant, so a stream can hold events of several tenants, and two tenants that pick the same `Guid` share one stream. The AGENTS.md section 3 rule that gates fail closed is satisfied by each option below, so none is settled.
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Per-event filter: a temporal read returns and folds only events whose `TenantId` header equals the caller's tenant; an event with no header is excluded** | Never exposes another tenant's event; no write-path change; a shared stream still serves each tenant its own events | The folded state of a mixed stream is partial and may be inconsistent (events of the other tenant missing from the fold); `GetAtAsync` and `GetDiffAsync` cannot tell the caller that events were hidden; a per-event header check on every read |
+| **B) Per-stream deny: if any event of the stream (in the read's range) has a different or missing `TenantId`, the read is `NotFound`** | Fail closed on any doubt; the answer is all-or-nothing, so no partial state | Reads a whole stream or runs an `EXISTS` query per call; one stray foreign event denies every tenant that uses the stream, including the owner |
+| **C) Reject the append: a write to an existing stream with a `TenantId` different from the stream's tenant fails (a `Left` from the append path in `MartenAggregateRepository`), so every stream is single-tenant and the first-event gate is sufficient** | Fixes the cause at the write side; the read gate stays one cheap check | Changes the write path of `Encina.Marten`, which this read-only plan does not touch and which overlaps #326; cannot repair streams already mixed; needs a larger PR than T2 |
+
+### Chosen Option: **A - Per-event filter in the temporal reads, with the first-event check kept as the existence gate** (recommended, pending the maintainer)
+
+### Rationale
+
+- A wins when streams may legitimately carry several tenants' events and the reader must see only its own, or when the write path cannot change before 1.0; B wins when a mixed stream is an incident to surface (the owner is denied until it is repaired) and a partial state is worse than no state; C wins when the maintainer wants single-tenant streams guaranteed and is willing to extend the append path, ideally together with #326. Identifier collisions: with A and B a colliding `Guid` of another tenant yields a stream the caller cannot read as theirs (filtered or denied) and never exposes its events; with C the second tenant's append to an occupied id is rejected. Qualifying the stream id by tenant is not offered because the id is the caller's `Guid` and `IAggregateRepository` is unchanged by this plan. The Phase 2 integration tests cover the option the maintainer picks: a stream with events of two tenants is read by each tenant and by a third.
+
+**Class:** Dilemma
+
+</details>
+
 ### Register of defaults and semantics
 
 | Id | Choice | Class | Basis |
@@ -215,7 +239,7 @@ TASK:
 KEY RULES:
 - Every method returns Task<Either<EncinaError, T>>; no exceptions for invalid input; no DateTime, only DateTimeOffset.
 - Error codes carry ErrorCategory per ADR-062 (Validation, InvalidRequest, Internal); never FailedPrecondition.
-- TemporalOptions.RequireTenantContext is bool?: null follows whether MultiTenancyMarker is registered (fail closed in a multi-tenant application); false is a logged opt-out.
+- TemporalOptions.RequireTenantContext is bool?: null follows whether MultiTenancyMarker is registered (fail closed in a multi-tenant application); true runs the gate even without the marker; false is a logged opt-out.
 - XML docs with examples on every public member; zero warnings.
 
 REFERENCE FILES:
@@ -231,9 +255,9 @@ REFERENCE FILES:
 <summary>Tasks</summary>
 
 1. **Create** `src/Encina.Marten/Temporal/MartenTemporalRepository.cs` (`public sealed class MartenTemporalRepository<TAggregate> : ITemporalRepository<TAggregate> where TAggregate : class, IAggregate, new()`; constructor `(IQuerySession session, IRequestContext requestContext, IOptions<EncinaMartenOptions> options, ILogger<MartenTemporalRepository<TAggregate>> logger, IServiceProvider? services = null)` where the optional provider only resolves `MultiTenancyMarker`; `GetAtAsync` fetches `Events.FetchStreamAsync(id, timestamp: pointInTimeUtc, token: ct)`, returns `marten.aggregate_not_found` for an empty list, folds with `new TAggregate().LoadFromHistory(events.Select(e => e.Data))` as `MartenAggregateRepository.Replay` does; `GetHistoryAsync` pages the stream through `QueryAllRawEvents()` filtered by `StreamId`, optional time and version bounds, ordered by version, mapping to `EventWithMetadata` with the tenant gate applied first; `GetDiffAsync` loads both states and the events in `(fromUtc, toUtc]`).
-2. **Create** `src/Encina.Marten/Temporal/TemporalTenantGate.cs` (`internal sealed class`; `Task<Either<EncinaError, Unit>> CheckAsync(IQuerySession session, Guid streamId, ct)`: no-op when the application is not multi-tenant or `RequireTenantContext` is `false`; `InvalidRequest` when `IRequestContext.TenantId` is empty; reads the first event of the stream through a small internal seam declared in the same file (`internal interface IStreamTenantReader { Task<string?> ReadFirstEventTenantAsync(IQuerySession session, Guid streamId, CancellationToken ct); }` with one internal implementation over `Events.QueryAllRawEvents()`), so the gate's branches are unit tests over a fake reader instead of a Marten LINQ queryable that NSubstitute cannot fake; it denies as `aggregate_not_found` when the header is missing or different).
+2. **Create** `src/Encina.Marten/Temporal/TemporalTenantGate.cs` (`internal sealed class`; `Task<Either<EncinaError, Unit>> CheckAsync(IQuerySession session, Guid streamId, ct)`: runs when `RequireTenantContext ?? marker-registered` is true (an explicit `true` runs it without `MultiTenancyMarker`) and is a no-op otherwise (option `false`, or `null` with the marker absent); `InvalidRequest` when `IRequestContext.TenantId` is empty; reads the first event of the stream through a small internal seam declared in the same file (`internal interface IStreamTenantReader { Task<string?> ReadFirstEventTenantAsync(IQuerySession session, Guid streamId, CancellationToken ct); }` with one internal implementation over `Events.QueryAllRawEvents()`), so the gate's branches are unit tests over a fake reader instead of a Marten LINQ queryable that NSubstitute cannot fake; it denies as `aggregate_not_found` when the header is missing or different).
 3. **Modify** `src/Encina.Marten/ServiceCollectionExtensions.cs` (`AddTemporalRepository<TAggregate>()` with `TryAddScoped`; one startup log line when `RequireTenantContext` is `false`).
-4. Tests: new `tests/Encina.IntegrationTests/Marten/Temporal/MartenTemporalRepositoryIntegrationTests.cs` in the shared `[Collection(MartenCollection.Name)]` fixture (state at three instants, an instant before creation is `NotFound`, an instant after the last event equals the current state, history paging and bounds, diff, two tenants: B cannot read A's stream, no tenant in a multi-tenant host is `InvalidRequest`); new `tests/Encina.UnitTests/Marten/Temporal/TemporalTenantGateTests.cs` (over a fake `IStreamTenantReader`; the real header read is proven by the integration test); new `tests/Encina.UnitTests/Marten/Temporal/MartenTemporalRepositoryTests.cs` (substituted `IQuerySession`: empty stream is `NotFound`, missing tenant is `InvalidRequest`, a store exception is `Internal`, invalid range and `take` are `Validation`); new `tests/Encina.GuardTests/Marten/Temporal/MartenTemporalRepositoryGuardTests.cs` (null constructor arguments, empty id, `take` out of range through the method); extend the DI test of `Encina.Marten` with `ValidateOnBuild` and `ValidateScopes` for `AddTemporalRepository`.
+4. Tests: new `tests/Encina.IntegrationTests/Marten/Temporal/MartenTemporalRepositoryIntegrationTests.cs` in the shared `[Collection(MartenCollection.Name)]` fixture (state at three instants, an instant before creation is `NotFound`, an instant after the last event equals the current state, history paging and bounds, diff, two tenants: B cannot read A's stream, a stream with events of both tenants and a colliding `Guid` behave per the option chosen for Design Choice 7, no tenant in a multi-tenant host is `InvalidRequest`); new `tests/Encina.UnitTests/Marten/Temporal/TemporalTenantGateTests.cs` (over a fake `IStreamTenantReader`; includes a marker-absent application with `RequireTenantContext = true`: an empty tenant is `InvalidRequest` and a foreign header is denied; marker absent with `null` is a no-op; the real header read is proven by the integration test); new `tests/Encina.UnitTests/Marten/Temporal/MartenTemporalRepositoryTests.cs` (substituted `IQuerySession`: empty stream is `NotFound`, missing tenant is `InvalidRequest`, a store exception is `Internal`, invalid range and `take` are `Validation`); new `tests/Encina.GuardTests/Marten/Temporal/MartenTemporalRepositoryGuardTests.cs` (null constructor arguments, empty id, `take` out of range through the method); extend the DI test of `Encina.Marten` with `ValidateOnBuild` and `ValidateScopes` for `AddTemporalRepository`.
 
 </details>
 
@@ -250,7 +274,7 @@ TASK:
 
 KEY RULES:
 - Read through IQuerySession; never SaveChangesAsync. Scoped registration with TryAddScoped; never inject a scoped service into a singleton.
-- Multi-tenant application (MultiTenancyMarker registered) and RequireTenantContext on: missing tenant is InvalidRequest, a foreign or unlabelled stream is NotFound; never invent the tenant "default".
+- Gate on (RequireTenantContext true, or null with MultiTenancyMarker registered): missing tenant is InvalidRequest, a foreign or unlabelled stream is NotFound; never invent the tenant "default".
 - Catch exceptions at the store boundary and return marten.temporal_query_failed (Internal) with the exception attached; never swallow a Left.
 - Do not describe any read as atomic or as part of a transaction.
 
@@ -266,9 +290,9 @@ REFERENCE FILES:
 <details>
 <summary>Tasks</summary>
 
-1. **Create** `src/Encina.Marten/Temporal/SnapshotAwareTemporalRepository.cs` (`where TAggregate : class, IAggregate, ISnapshotable<TAggregate>, new()`; constructor `(IQuerySession session, ISnapshotStore<TAggregate> snapshotStore, IRequestContext requestContext, IOptions<EncinaMartenOptions> options, ILogger<...> logger, IServiceProvider? services = null)`; `GetAtAsync` resolves the highest version with `Timestamp <= pointInTimeUtc`, asks `GetAtVersionAsync(id, thatVersion)`, then folds `FetchStreamAsync(id, version: thatVersion, fromVersion: snapshot.Version + 1)` onto the snapshot state; with no snapshot it replays from the start; history and diff reuse the logic of `MartenTemporalRepository`, which T3 moves into an internal static helper class declared inside the existing file `MartenTemporalRepository.cs`, so no new file is added).
+1. **Create** `src/Encina.Marten/Temporal/SnapshotAwareTemporalRepository.cs` (`where TAggregate : class, IAggregate, ISnapshotable<TAggregate>, new()`; constructor `(IQuerySession session, ISnapshotStore<TAggregate> snapshotStore, IRequestContext requestContext, IOptions<EncinaMartenOptions> options, ILogger<...> logger, IServiceProvider? services = null)`; `GetAtAsync` resolves the snapshot-safe version V of Design Choice 2 (every event of versions 1..V has `Timestamp <= pointInTimeUtc`), asks `GetAtVersionAsync(id, V)`, then folds `FetchStreamAsync(id, timestamp: pointInTimeUtc, fromVersion: snapshot.Version + 1)` onto the snapshot state, so the folded set equals the replay set even with non-monotonic timestamps; with no snapshot it replays from the start; history and diff reuse the logic of `MartenTemporalRepository`, which T3 moves into an internal static helper class declared inside the existing file `MartenTemporalRepository.cs`, so no new file is added).
 2. **Modify** `ServiceCollectionExtensions.cs` (`AddSnapshotableTemporalRepository<TAggregate>()`), `.github/coverage-manifest/Encina.Marten.json`.
-3. Tests: new `tests/Encina.ContractTests/Marten/Core/ITemporalRepositoryContractTests.cs` (the same behavior assertions run against both implementations, modelled on `IAggregateRepositoryContractTests`, which builds the real repository over a substituted Marten session: the contract run needs no container and no new fixture, it stubs `Events.FetchStreamAsync` and the `IStreamTenantReader` seam and asserts the contract shape: `Either` results, error codes and categories, argument validation; behavior against a real store stays in the integration tests), new `tests/Encina.IntegrationTests/Marten/Temporal/SnapshotAwareTemporalRepositoryIntegrationTests.cs` (result equals the replay implementation at every probed instant; a snapshot after the instant is ignored; pruned snapshots fall back to replay), guard tests for the constructor.
+3. Tests: new `tests/Encina.ContractTests/Marten/Core/ITemporalRepositoryContractTests.cs` (the same behavior assertions run against both implementations, modelled on `IAggregateRepositoryContractTests`, which builds the real repository over a substituted Marten session: the contract run needs no container and no new fixture, it stubs `Events.FetchStreamAsync` and the `IStreamTenantReader` seam and asserts the contract shape: `Either` results, error codes and categories, argument validation; behavior against a real store stays in the integration tests), new `tests/Encina.IntegrationTests/Marten/Temporal/SnapshotAwareTemporalRepositoryIntegrationTests.cs` (result equals the replay implementation at every probed instant; a snapshot after the instant is ignored; pruned snapshots fall back to replay; an out-of-order probe: a stream written with application-supplied timestamps v1 at t=1, v2 at t=5, v3 at t=3, probed at t=4 and at t=3, where both implementations return the state of {v1, v3} with and without a snapshot at version 2), guard tests for the constructor. The probe is a new test method in the existing file, so the file and line counts of T3 are unchanged.
 
 </details>
 
@@ -285,7 +309,7 @@ TASK:
 
 KEY RULES:
 - The snapshot is only an optimization: for every instant the result equals the replay result.
-- A snapshot taken after the requested instant is never used (GetAtVersionAsync with the version at the instant).
+- A snapshot that includes any event later than the requested instant is never used (GetAtVersionAsync with the snapshot-safe version of Design Choice 2); the folded event set is the events with Timestamp <= instant, also when timestamps are out of order.
 - Same tenant gate and error codes as T2; contract and integration tests instantiate the real repositories on a real Marten store.
 
 REFERENCE FILES:
@@ -372,7 +396,7 @@ REFERENCE FILES:
 | Martin Fowler, Event Sourcing (`martinfowler.com/eaaDev/EventSourcing.html`) | Temporal query: rebuild state as of a past time by replaying events | Contract of `GetAtAsync` |
 | Axon Framework (named in the issue) | Point-in-time aggregate loading | Comparable product for the feature set |
 | `AGENTS.md` section 3 | ROP, fail-closed gates, `EncinaError.Message` rule, event-sourced modules on Marten | Either everywhere, tenant gate, logging |
-| SPEC-002 DEC-006, DEC-009 | Gates fail closed; multi-tenancy required in 1.0 | Design Choice 3 |
+| [SPEC-002](../specifications/SPEC-002-eu-regulatory-readiness.md) DEC-006, DEC-009 | Gates fail closed; multi-tenancy required in 1.0 | Design Choices 3 and 7 |
 | ADR-054 | Telemetry names and privacy | Phase 4 |
 | ADR-062 | `ErrorCategory` rules R1-R4 | Register row C2 |
 
@@ -407,7 +431,7 @@ REFERENCE FILES:
 
 Column check: 9 + 10 + 11 + 3 + 5 + 6 = 44 = 10 + 9 + 7 + 13 + 5. No existing interface changes: `IAggregateRepository`, `IEventMetadataQuery` and `ISnapshotStore` are untouched, so there are no implementers or test doubles to update; `ITemporalRepository` has two implementers (both in this plan) and no fake. The constructors are new, so `new MartenTemporalRepository<` sites exist only in the plan's own tests (counted above); the `EncinaMartenOptions` change adds a property, no constructor. `Encina.Marten` has no `PublicAPI.Unshipped.txt`; the only PublicAPI line is the `EventIdRanges` field in `Encina`. The orchestrator recounts with a grep on the branch when it writes the brief.
 
-Per-file coverage targets (percent of coverable lines; baseline of the package: `Encina.Marten.json` targets unit 38, guard 7, contract 8, integration 65, set on 2026-11-16, measured against the Marten integration collection; read from `.github/coverage-manifest/*.json` on `origin/main` `f9063538e`; the new rows are added to the manifest in the PR that creates the file, a target is set in the PR that adds its tests, and a target already in a manifest is never lowered). Guard tests reach constructor and argument checks only, so guard targets are 15-25 (a similar file measured 15.3%):
+Per-file coverage targets (percent of coverable lines; baseline of the package: `Encina.Marten.json` targets unit 38, guard 7, contract 8, integration 65, set on 2026-11-16, measured against the Marten integration collection; read from `.github/coverage-manifest/*.json` on `origin/main` `f9063538e`; the new rows are added to the manifest in the PR that creates the file, a target is set in the PR that adds its tests, and a target already in a manifest is never lowered). Guard tests reach constructor and argument checks only, so guard targets are 15-25 (a target chosen for that reason, not a measurement; the measured per-file coverage is reported by each PR against these targets):
 
 | File | Unit | Guard | Contract | Property | Integration | Justification |
 |------|------|-------|----------|----------|-------------|---------------|
@@ -479,7 +503,7 @@ REFERENCE FILES:
 | 7 | Distributed Locks | ❌ N/A | Read-only, no write contention |
 | 8 | Transactions | ❌ N/A | Read-only through `IQuerySession`; no unit of work, never `SaveChangesAsync` |
 | 9 | Idempotency | ❌ N/A | Queries are idempotent by nature |
-| 10 | Multi-Tenancy | ✅ Phase 2 | `TemporalTenantGate` fails closed (Design Choice 3); isolation by construction arrives with #326 |
+| 10 | Multi-Tenancy | ✅ Phase 2 | `TemporalTenantGate` fails closed (Design Choices 3 and 7); isolation by construction arrives with #326 |
 | 11 | Module Isolation | ❌ N/A | Streams and events carry no module identifier in `Encina.Marten` today, so there is nothing to scope by; the issue marked it included, the maintainer amends it (Next Steps) |
 | 12 | Audit Trail | ⏭️ | Reading personal data's history should leave a read-audit record (`IReadAuditStore`, ADR-036); `Encina.Marten` does not reference `Encina.Security.Audit`, so the issue file `artifacts/issues/temporal-read-audit.md` ([DEBT]) proposes an opt-in decorator; the written issue is opened by the orchestrator |
 
@@ -508,6 +532,6 @@ REFERENCE FILES:
 
 ## Next Steps
 
-1. Link this plan from #314 and ask the maintainer to answer Design Choices 2, 3, 4 and 6 when work starts.
+1. Link this plan from #314 and ask the maintainer to answer Design Choices 2, 3, 4, 6 and 7 when work starts.
 2. Implement T1 to T5 in order (T4 and T5 are independent after T3).
 3. Maintainer action: amend the acceptance criteria of #314 that name `GetAsync`, `GetAtVersionAsync`, `ITemporalProjection`, an EventStoreDB path and module isolation to the outcome of this plan (this plan never comments on an issue); ADR-027 excludes `Encina.EventStoreDB` from new features, so there is no store-neutral second implementation to plan.
