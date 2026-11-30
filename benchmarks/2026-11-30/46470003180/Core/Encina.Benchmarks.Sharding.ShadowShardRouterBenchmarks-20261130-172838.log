@@ -1,0 +1,655 @@
+// Validating benchmarks:
+// ***** BenchmarkRunner: Start   *****
+// ***** Found 10 benchmark(s) in total *****
+// ***** Building 1 exe(s) in Parallel: Start   *****
+// start dotnet restore gen.csproj /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1
+// command took 2.35 sec and exited with 0
+// start dotnet build gen.csproj -f net10.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --no-restore --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1
+// command took 137.24 sec and exited with 0
+// start dotnet build gen.csproj -f net10.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/a --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1
+// command took 6.95 sec and exited with 0
+// ***** Done, took 00:02:26 (146.82 sec)   *****
+// Found 10 benchmarks:
+//   ShadowShardRouterBenchmarks.'Bare HashRouter': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3) [ShardCount=3]
+//   ShadowShardRouterBenchmarks.'Decorated GetShardId (production path)': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3) [ShardCount=3]
+//   ShadowShardRouterBenchmarks.'Decorated CompareAsync': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3) [ShardCount=3]
+//   ShadowShardRouterBenchmarks.'Decorated GetAllShardIds': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3) [ShardCount=3]
+//   ShadowShardRouterBenchmarks.'Decorated GetShardConnectionString': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3) [ShardCount=3]
+//   ShadowShardRouterBenchmarks.'Bare HashRouter': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3) [ShardCount=50]
+//   ShadowShardRouterBenchmarks.'Decorated GetShardId (production path)': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3) [ShardCount=50]
+//   ShadowShardRouterBenchmarks.'Decorated CompareAsync': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3) [ShardCount=50]
+//   ShadowShardRouterBenchmarks.'Decorated GetAllShardIds': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3) [ShardCount=50]
+//   ShadowShardRouterBenchmarks.'Decorated GetShardConnectionString': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3) [ShardCount=50]
+
+// **************************
+// Benchmark: ShadowShardRouterBenchmarks.'Bare HashRouter': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3) [ShardCount=3]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 39027 --benchmarkName "Encina.Benchmarks.Sharding.ShadowShardRouterBenchmarks.BareHashRouting(ShardCount: 3)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 0 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 11427113.00 ns, 11.4271 ms/op
+
+WorkloadWarmup   1: 1 op, 38809.00 ns, 38.8090 us/op
+WorkloadWarmup   2: 1 op, 15794.00 ns, 15.7940 us/op
+WorkloadWarmup   3: 1 op, 10295.00 ns, 10.2950 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 1 op, 17386.00 ns, 17.3860 us/op
+WorkloadActual   2: 1 op, 1402.00 ns, 1.4020 us/op
+WorkloadActual   3: 1 op, 951.00 ns, 951.0000 ns/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1 op, 13210.00 ns, 13.2100 us/op
+WorkloadResult   1: 1 op, 17386.00 ns, 17.3860 us/op
+WorkloadResult   2: 1 op, 1402.00 ns, 1.4020 us/op
+WorkloadResult   3: 1 op, 951.00 ns, 951.0000 ns/op
+// GC:  0 0 0 56 1
+
+// AfterAll
+// Benchmark Process 4147 has exited with code 0.
+
+Mean = 6.580 μs, StdErr = 5.405 μs (82.14%), N = 3, StdDev = 9.361 μs
+Min = 0.951 μs, Q1 = 1.177 μs, Median = 1.402 μs, Q3 = 9.394 μs, Max = 17.386 μs
+IQR = 8.217 μs, LowerFence = -11.150 μs, UpperFence = 21.720 μs
+ConfidenceInterval = [-164.205 μs; 177.364 μs] (CI 99.9%), Margin = 170.785 μs (2595.64% of Mean)
+Skewness = 0.38, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 9 (90.0 %) benchmark(s) to run. Estimated finish 2026-11-30 17:31 (0h 0m from now) **
+// **************************
+// Benchmark: ShadowShardRouterBenchmarks.'Decorated GetShardId (production path)': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3) [ShardCount=3]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 44333 --benchmarkName "Encina.Benchmarks.Sharding.ShadowShardRouterBenchmarks.DecoratedGetShardId(ShardCount: 3)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 1 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 11158766.00 ns, 11.1588 ms/op
+
+WorkloadWarmup   1: 1 op, 42033.00 ns, 42.0330 us/op
+WorkloadWarmup   2: 1 op, 12349.00 ns, 12.3490 us/op
+WorkloadWarmup   3: 1 op, 13541.00 ns, 13.5410 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 1 op, 12800.00 ns, 12.8000 us/op
+WorkloadActual   2: 1 op, 1662.00 ns, 1.6620 us/op
+WorkloadActual   3: 1 op, 691.00 ns, 691.0000 ns/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1 op, 12539.00 ns, 12.5390 us/op
+WorkloadResult   1: 1 op, 12800.00 ns, 12.8000 us/op
+WorkloadResult   2: 1 op, 1662.00 ns, 1.6620 us/op
+WorkloadResult   3: 1 op, 691.00 ns, 691.0000 ns/op
+// GC:  0 0 0 56 1
+
+// AfterAll
+// Benchmark Process 4158 has exited with code 0.
+
+Mean = 5.051 μs, StdErr = 3.885 μs (76.91%), N = 3, StdDev = 6.728 μs
+Min = 0.691 μs, Q1 = 1.177 μs, Median = 1.662 μs, Q3 = 7.231 μs, Max = 12.800 μs
+IQR = 6.054 μs, LowerFence = -7.905 μs, UpperFence = 16.313 μs
+ConfidenceInterval = [-117.700 μs; 127.802 μs] (CI 99.9%), Margin = 122.751 μs (2430.22% of Mean)
+Skewness = 0.38, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 8 (80.0 %) benchmark(s) to run. Estimated finish 2026-11-30 17:31 (0h 0m from now) **
+// **************************
+// Benchmark: ShadowShardRouterBenchmarks.'Decorated CompareAsync': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3) [ShardCount=3]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 38305 --benchmarkName "Encina.Benchmarks.Sharding.ShadowShardRouterBenchmarks.DecoratedCompareAsync(ShardCount: 3)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 2 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 10355128.00 ns, 10.3551 ms/op
+
+WorkloadWarmup   1: 1 op, 24627.00 ns, 24.6270 us/op
+WorkloadWarmup   2: 1 op, 17065.00 ns, 17.0650 us/op
+WorkloadWarmup   3: 1 op, 14682.00 ns, 14.6820 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 1 op, 14762.00 ns, 14.7620 us/op
+WorkloadActual   2: 1 op, 2474.00 ns, 2.4740 us/op
+WorkloadActual   3: 1 op, 1302.00 ns, 1.3020 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1 op, 16785.00 ns, 16.7850 us/op
+WorkloadResult   1: 1 op, 14762.00 ns, 14.7620 us/op
+WorkloadResult   2: 1 op, 2474.00 ns, 2.4740 us/op
+WorkloadResult   3: 1 op, 1302.00 ns, 1.3020 us/op
+// GC:  0 0 0 320 1
+
+// AfterAll
+// Benchmark Process 4169 has exited with code 0.
+
+Mean = 6.179 μs, StdErr = 4.305 μs (69.66%), N = 3, StdDev = 7.456 μs
+Min = 1.302 μs, Q1 = 1.888 μs, Median = 2.474 μs, Q3 = 8.618 μs, Max = 14.762 μs
+IQR = 6.730 μs, LowerFence = -8.207 μs, UpperFence = 18.713 μs
+ConfidenceInterval = [-129.844 μs; 142.202 μs] (CI 99.9%), Margin = 136.023 μs (2201.25% of Mean)
+Skewness = 0.37, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 7 (70.0 %) benchmark(s) to run. Estimated finish 2026-11-30 17:31 (0h 0m from now) **
+// **************************
+// Benchmark: ShadowShardRouterBenchmarks.'Decorated GetAllShardIds': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3) [ShardCount=3]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 36071 --benchmarkName "Encina.Benchmarks.Sharding.ShadowShardRouterBenchmarks.DecoratedGetAllShardIds(ShardCount: 3)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 3 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 297701.00 ns, 297.7010 us/op
+
+WorkloadWarmup   1: 1 op, 51818.00 ns, 51.8180 us/op
+WorkloadWarmup   2: 1 op, 1352.00 ns, 1.3520 us/op
+WorkloadWarmup   3: 1 op, 11397.00 ns, 11.3970 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 1 op, 19029.00 ns, 19.0290 us/op
+WorkloadActual   2: 1 op, 1292.00 ns, 1.2920 us/op
+WorkloadActual   3: 1 op, 801.00 ns, 801.0000 ns/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1 op, 20240.00 ns, 20.2400 us/op
+WorkloadResult   1: 1 op, 19029.00 ns, 19.0290 us/op
+WorkloadResult   2: 1 op, 1292.00 ns, 1.2920 us/op
+WorkloadResult   3: 1 op, 801.00 ns, 801.0000 ns/op
+// GC:  0 0 0 104 1
+
+// AfterAll
+// Benchmark Process 4180 has exited with code 0.
+
+Mean = 7.041 μs, StdErr = 5.996 μs (85.16%), N = 3, StdDev = 10.385 μs
+Min = 0.801 μs, Q1 = 1.046 μs, Median = 1.292 μs, Q3 = 10.161 μs, Max = 19.029 μs
+IQR = 9.114 μs, LowerFence = -12.624 μs, UpperFence = 23.831 μs
+ConfidenceInterval = [-182.422 μs; 196.504 μs] (CI 99.9%), Margin = 189.463 μs (2690.98% of Mean)
+Skewness = 0.38, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 6 (60.0 %) benchmark(s) to run. Estimated finish 2026-11-30 17:31 (0h 0m from now) **
+// **************************
+// Benchmark: ShadowShardRouterBenchmarks.'Decorated GetShardConnectionString': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3) [ShardCount=3]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 44297 --benchmarkName "Encina.Benchmarks.Sharding.ShadowShardRouterBenchmarks.DecoratedGetShardConnectionString(ShardCount: 3)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 4 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 11757834.00 ns, 11.7578 ms/op
+
+WorkloadWarmup   1: 1 op, 35484.00 ns, 35.4840 us/op
+WorkloadWarmup   2: 1 op, 12609.00 ns, 12.6090 us/op
+WorkloadWarmup   3: 1 op, 13471.00 ns, 13.4710 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 1 op, 15083.00 ns, 15.0830 us/op
+WorkloadActual   2: 1 op, 1393.00 ns, 1.3930 us/op
+WorkloadActual   3: 1 op, 611.00 ns, 611.0000 ns/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1 op, 26650.00 ns, 26.6500 us/op
+WorkloadResult   1: 1 op, 15083.00 ns, 15.0830 us/op
+WorkloadResult   2: 1 op, 1393.00 ns, 1.3930 us/op
+WorkloadResult   3: 1 op, 611.00 ns, 611.0000 ns/op
+// GC:  0 0 0 64 1
+
+// AfterAll
+// Benchmark Process 4191 has exited with code 0.
+
+Mean = 5.696 μs, StdErr = 4.699 μs (82.50%), N = 3, StdDev = 8.139 μs
+Min = 0.611 μs, Q1 = 1.002 μs, Median = 1.393 μs, Q3 = 8.238 μs, Max = 15.083 μs
+IQR = 7.236 μs, LowerFence = -9.852 μs, UpperFence = 19.092 μs
+ConfidenceInterval = [-142.791 μs; 154.183 μs] (CI 99.9%), Margin = 148.487 μs (2607.01% of Mean)
+Skewness = 0.38, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 5 (50.0 %) benchmark(s) to run. Estimated finish 2026-11-30 17:31 (0h 0m from now) **
+// **************************
+// Benchmark: ShadowShardRouterBenchmarks.'Bare HashRouter': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3) [ShardCount=50]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 39643 --benchmarkName "Encina.Benchmarks.Sharding.ShadowShardRouterBenchmarks.BareHashRouting(ShardCount: 50)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 5 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 11038606.00 ns, 11.0386 ms/op
+
+WorkloadWarmup   1: 1 op, 37947.00 ns, 37.9470 us/op
+WorkloadWarmup   2: 1 op, 13210.00 ns, 13.2100 us/op
+WorkloadWarmup   3: 1 op, 8893.00 ns, 8.8930 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 1 op, 10746.00 ns, 10.7460 us/op
+WorkloadActual   2: 1 op, 1793.00 ns, 1.7930 us/op
+WorkloadActual   3: 1 op, 1182.00 ns, 1.1820 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1 op, 17877.00 ns, 17.8770 us/op
+WorkloadResult   1: 1 op, 10746.00 ns, 10.7460 us/op
+WorkloadResult   2: 1 op, 1793.00 ns, 1.7930 us/op
+WorkloadResult   3: 1 op, 1182.00 ns, 1.1820 us/op
+// GC:  0 0 0 56 1
+
+// AfterAll
+// Benchmark Process 4202 has exited with code 0.
+
+Mean = 4.574 μs, StdErr = 3.091 μs (67.59%), N = 3, StdDev = 5.354 μs
+Min = 1.182 μs, Q1 = 1.488 μs, Median = 1.793 μs, Q3 = 6.269 μs, Max = 10.746 μs
+IQR = 4.782 μs, LowerFence = -5.686 μs, UpperFence = 13.443 μs
+ConfidenceInterval = [-93.105 μs; 102.253 μs] (CI 99.9%), Margin = 97.679 μs (2135.68% of Mean)
+Skewness = 0.38, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 4 (40.0 %) benchmark(s) to run. Estimated finish 2026-11-30 17:31 (0h 0m from now) **
+// **************************
+// Benchmark: ShadowShardRouterBenchmarks.'Decorated GetShardId (production path)': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3) [ShardCount=50]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 38965 --benchmarkName "Encina.Benchmarks.Sharding.ShadowShardRouterBenchmarks.DecoratedGetShardId(ShardCount: 50)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 6 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 11493977.00 ns, 11.4940 ms/op
+
+WorkloadWarmup   1: 1 op, 47852.00 ns, 47.8520 us/op
+WorkloadWarmup   2: 1 op, 13090.00 ns, 13.0900 us/op
+WorkloadWarmup   3: 1 op, 8492.00 ns, 8.4920 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 1 op, 11027.00 ns, 11.0270 us/op
+WorkloadActual   2: 1 op, 2043.00 ns, 2.0430 us/op
+WorkloadActual   3: 1 op, 1101.00 ns, 1.1010 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1 op, 25478.00 ns, 25.4780 us/op
+WorkloadResult   1: 1 op, 11027.00 ns, 11.0270 us/op
+WorkloadResult   2: 1 op, 2043.00 ns, 2.0430 us/op
+WorkloadResult   3: 1 op, 1101.00 ns, 1.1010 us/op
+// GC:  0 0 0 56 1
+
+// AfterAll
+// Benchmark Process 4215 has exited with code 0.
+
+Mean = 4.724 μs, StdErr = 3.163 μs (66.97%), N = 3, StdDev = 5.479 μs
+Min = 1.101 μs, Q1 = 1.572 μs, Median = 2.043 μs, Q3 = 6.535 μs, Max = 11.027 μs
+IQR = 4.963 μs, LowerFence = -5.872 μs, UpperFence = 13.979 μs
+ConfidenceInterval = [-95.236 μs; 104.683 μs] (CI 99.9%), Margin = 99.960 μs (2116.15% of Mean)
+Skewness = 0.37, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 3 (30.0 %) benchmark(s) to run. Estimated finish 2026-11-30 17:31 (0h 0m from now) **
+// **************************
+// Benchmark: ShadowShardRouterBenchmarks.'Decorated CompareAsync': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3) [ShardCount=50]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 43743 --benchmarkName "Encina.Benchmarks.Sharding.ShadowShardRouterBenchmarks.DecoratedCompareAsync(ShardCount: 50)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 7 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 10645341.00 ns, 10.6453 ms/op
+
+WorkloadWarmup   1: 1 op, 17607.00 ns, 17.6070 us/op
+WorkloadWarmup   2: 1 op, 11067.00 ns, 11.0670 us/op
+WorkloadWarmup   3: 1 op, 9044.00 ns, 9.0440 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 1 op, 12239.00 ns, 12.2390 us/op
+WorkloadActual   2: 1 op, 2894.00 ns, 2.8940 us/op
+WorkloadActual   3: 1 op, 1753.00 ns, 1.7530 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1 op, 19740.00 ns, 19.7400 us/op
+WorkloadResult   1: 1 op, 12239.00 ns, 12.2390 us/op
+WorkloadResult   2: 1 op, 2894.00 ns, 2.8940 us/op
+WorkloadResult   3: 1 op, 1753.00 ns, 1.7530 us/op
+// GC:  0 0 0 320 1
+
+// AfterAll
+// Benchmark Process 4226 has exited with code 0.
+
+Mean = 5.629 μs, StdErr = 3.322 μs (59.01%), N = 3, StdDev = 5.753 μs
+Min = 1.753 μs, Q1 = 2.324 μs, Median = 2.894 μs, Q3 = 7.566 μs, Max = 12.239 μs
+IQR = 5.243 μs, LowerFence = -5.541 μs, UpperFence = 15.431 μs
+ConfidenceInterval = [-99.329 μs; 110.586 μs] (CI 99.9%), Margin = 104.957 μs (1864.70% of Mean)
+Skewness = 0.37, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 2 (20.0 %) benchmark(s) to run. Estimated finish 2026-11-30 17:31 (0h 0m from now) **
+// **************************
+// Benchmark: ShadowShardRouterBenchmarks.'Decorated GetAllShardIds': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3) [ShardCount=50]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 44839 --benchmarkName "Encina.Benchmarks.Sharding.ShadowShardRouterBenchmarks.DecoratedGetAllShardIds(ShardCount: 50)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 8 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 327246.00 ns, 327.2460 us/op
+
+WorkloadWarmup   1: 1 op, 32810.00 ns, 32.8100 us/op
+WorkloadWarmup   2: 1 op, 2093.00 ns, 2.0930 us/op
+WorkloadWarmup   3: 1 op, 13160.00 ns, 13.1600 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 1 op, 10115.00 ns, 10.1150 us/op
+WorkloadActual   2: 1 op, 1653.00 ns, 1.6530 us/op
+WorkloadActual   3: 1 op, 991.00 ns, 991.0000 ns/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1 op, 21483.00 ns, 21.4830 us/op
+WorkloadResult   1: 1 op, 10115.00 ns, 10.1150 us/op
+WorkloadResult   2: 1 op, 1653.00 ns, 1.6530 us/op
+WorkloadResult   3: 1 op, 991.00 ns, 991.0000 ns/op
+// GC:  0 0 0 480 1
+
+// AfterAll
+// Benchmark Process 4237 has exited with code 0.
+
+Mean = 4.253 μs, StdErr = 2.937 μs (69.06%), N = 3, StdDev = 5.087 μs
+Min = 0.991 μs, Q1 = 1.322 μs, Median = 1.653 μs, Q3 = 5.884 μs, Max = 10.115 μs
+IQR = 4.562 μs, LowerFence = -5.521 μs, UpperFence = 12.727 μs
+ConfidenceInterval = [-88.560 μs; 97.066 μs] (CI 99.9%), Margin = 92.813 μs (2182.31% of Mean)
+Skewness = 0.38, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 1 (10.0 %) benchmark(s) to run. Estimated finish 2026-11-30 17:31 (0h 0m from now) **
+// **************************
+// Benchmark: ShadowShardRouterBenchmarks.'Decorated GetShardConnectionString': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3) [ShardCount=50]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 39439 --benchmarkName "Encina.Benchmarks.Sharding.ShadowShardRouterBenchmarks.DecoratedGetShardConnectionString(ShardCount: 50)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 9 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 11773110.00 ns, 11.7731 ms/op
+
+WorkloadWarmup   1: 1 op, 31849.00 ns, 31.8490 us/op
+WorkloadWarmup   2: 1 op, 14592.00 ns, 14.5920 us/op
+WorkloadWarmup   3: 1 op, 8743.00 ns, 8.7430 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 1 op, 11567.00 ns, 11.5670 us/op
+WorkloadActual   2: 1 op, 2123.00 ns, 2.1230 us/op
+WorkloadActual   3: 1 op, 1282.00 ns, 1.2820 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1 op, 19200.00 ns, 19.2000 us/op
+WorkloadResult   1: 1 op, 11567.00 ns, 11.5670 us/op
+WorkloadResult   2: 1 op, 2123.00 ns, 2.1230 us/op
+WorkloadResult   3: 1 op, 1282.00 ns, 1.2820 us/op
+// GC:  0 0 0 64 1
+
+// AfterAll
+// Benchmark Process 4248 has exited with code 0.
+
+Mean = 4.991 μs, StdErr = 3.297 μs (66.07%), N = 3, StdDev = 5.711 μs
+Min = 1.282 μs, Q1 = 1.702 μs, Median = 2.123 μs, Q3 = 6.845 μs, Max = 11.567 μs
+IQR = 5.143 μs, LowerFence = -6.011 μs, UpperFence = 14.559 μs
+ConfidenceInterval = [-99.195 μs; 109.176 μs] (CI 99.9%), Margin = 104.186 μs (2087.61% of Mean)
+Skewness = 0.38, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 0 (0.0 %) benchmark(s) to run. Estimated finish 2026-11-30 17:31 (0h 0m from now) **
+// ***** BenchmarkRunner: Finish  *****
+
+// * Export *
+  artifacts/performance/Core/results/Encina.Benchmarks.Sharding.ShadowShardRouterBenchmarks-report.csv
+  artifacts/performance/Core/results/Encina.Benchmarks.Sharding.ShadowShardRouterBenchmarks-report-github.md
+  artifacts/performance/Core/results/Encina.Benchmarks.Sharding.ShadowShardRouterBenchmarks-report.html
+  artifacts/performance/Core/results/Encina.Benchmarks.Sharding.ShadowShardRouterBenchmarks-report-full-compressed.json
+  artifacts/performance/Core/results/Encina.Benchmarks.Sharding.ShadowShardRouterBenchmarks-report-default.md
+
+// * Detailed results *
+ShadowShardRouterBenchmarks.'Bare HashRouter': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3) [ShardCount=3]
+Runtime = .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 6.580 μs, StdErr = 5.405 μs (82.14%), N = 3, StdDev = 9.361 μs
+Min = 0.951 μs, Q1 = 1.177 μs, Median = 1.402 μs, Q3 = 9.394 μs, Max = 17.386 μs
+IQR = 8.217 μs, LowerFence = -11.150 μs, UpperFence = 21.720 μs
+ConfidenceInterval = [-164.205 μs; 177.364 μs] (CI 99.9%), Margin = 170.785 μs (2595.64% of Mean)
+Skewness = 0.38, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[0.649 μs ; 17.688 μs) | @@@
+---------------------------------------------------
+
+ShadowShardRouterBenchmarks.'Decorated GetShardId (production path)': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3) [ShardCount=3]
+Runtime = .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 5.051 μs, StdErr = 3.885 μs (76.91%), N = 3, StdDev = 6.728 μs
+Min = 0.691 μs, Q1 = 1.177 μs, Median = 1.662 μs, Q3 = 7.231 μs, Max = 12.800 μs
+IQR = 6.054 μs, LowerFence = -7.905 μs, UpperFence = 16.313 μs
+ConfidenceInterval = [-117.700 μs; 127.802 μs] (CI 99.9%), Margin = 122.751 μs (2430.22% of Mean)
+Skewness = 0.38, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[0.622 μs ; 12.869 μs) | @@@
+---------------------------------------------------
+
+ShadowShardRouterBenchmarks.'Decorated CompareAsync': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3) [ShardCount=3]
+Runtime = .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 6.179 μs, StdErr = 4.305 μs (69.66%), N = 3, StdDev = 7.456 μs
+Min = 1.302 μs, Q1 = 1.888 μs, Median = 2.474 μs, Q3 = 8.618 μs, Max = 14.762 μs
+IQR = 6.730 μs, LowerFence = -8.207 μs, UpperFence = 18.713 μs
+ConfidenceInterval = [-129.844 μs; 142.202 μs] (CI 99.9%), Margin = 136.023 μs (2201.25% of Mean)
+Skewness = 0.37, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[1.247 μs ; 14.817 μs) | @@@
+---------------------------------------------------
+
+ShadowShardRouterBenchmarks.'Decorated GetAllShardIds': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3) [ShardCount=3]
+Runtime = .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 7.041 μs, StdErr = 5.996 μs (85.16%), N = 3, StdDev = 10.385 μs
+Min = 0.801 μs, Q1 = 1.046 μs, Median = 1.292 μs, Q3 = 10.161 μs, Max = 19.029 μs
+IQR = 9.114 μs, LowerFence = -12.624 μs, UpperFence = 23.831 μs
+ConfidenceInterval = [-182.422 μs; 196.504 μs] (CI 99.9%), Margin = 189.463 μs (2690.98% of Mean)
+Skewness = 0.38, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[0.464 μs ; 19.366 μs) | @@@
+---------------------------------------------------
+
+ShadowShardRouterBenchmarks.'Decorated GetShardConnectionString': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3) [ShardCount=3]
+Runtime = .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 5.696 μs, StdErr = 4.699 μs (82.50%), N = 3, StdDev = 8.139 μs
+Min = 0.611 μs, Q1 = 1.002 μs, Median = 1.393 μs, Q3 = 8.238 μs, Max = 15.083 μs
+IQR = 7.236 μs, LowerFence = -9.852 μs, UpperFence = 19.092 μs
+ConfidenceInterval = [-142.791 μs; 154.183 μs] (CI 99.9%), Margin = 148.487 μs (2607.01% of Mean)
+Skewness = 0.38, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[0.440 μs ; 15.254 μs) | @@@
+---------------------------------------------------
+
+ShadowShardRouterBenchmarks.'Bare HashRouter': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3) [ShardCount=50]
+Runtime = .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 4.574 μs, StdErr = 3.091 μs (67.59%), N = 3, StdDev = 5.354 μs
+Min = 1.182 μs, Q1 = 1.488 μs, Median = 1.793 μs, Q3 = 6.269 μs, Max = 10.746 μs
+IQR = 4.782 μs, LowerFence = -5.686 μs, UpperFence = 13.443 μs
+ConfidenceInterval = [-93.105 μs; 102.253 μs] (CI 99.9%), Margin = 97.679 μs (2135.68% of Mean)
+Skewness = 0.38, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[1.092 μs ; 10.836 μs) | @@@
+---------------------------------------------------
+
+ShadowShardRouterBenchmarks.'Decorated GetShardId (production path)': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3) [ShardCount=50]
+Runtime = .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 4.724 μs, StdErr = 3.163 μs (66.97%), N = 3, StdDev = 5.479 μs
+Min = 1.101 μs, Q1 = 1.572 μs, Median = 2.043 μs, Q3 = 6.535 μs, Max = 11.027 μs
+IQR = 4.963 μs, LowerFence = -5.872 μs, UpperFence = 13.979 μs
+ConfidenceInterval = [-95.236 μs; 104.683 μs] (CI 99.9%), Margin = 99.960 μs (2116.15% of Mean)
+Skewness = 0.37, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[1.078 μs ; 11.050 μs) | @@@
+---------------------------------------------------
+
+ShadowShardRouterBenchmarks.'Decorated CompareAsync': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3) [ShardCount=50]
+Runtime = .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 5.629 μs, StdErr = 3.322 μs (59.01%), N = 3, StdDev = 5.753 μs
+Min = 1.753 μs, Q1 = 2.324 μs, Median = 2.894 μs, Q3 = 7.566 μs, Max = 12.239 μs
+IQR = 5.243 μs, LowerFence = -5.541 μs, UpperFence = 15.431 μs
+ConfidenceInterval = [-99.329 μs; 110.586 μs] (CI 99.9%), Margin = 104.957 μs (1864.70% of Mean)
+Skewness = 0.37, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[1.753 μs ;  7.559 μs) | @@
+[7.559 μs ; 17.475 μs) | @
+---------------------------------------------------
+
+ShadowShardRouterBenchmarks.'Decorated GetAllShardIds': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3) [ShardCount=50]
+Runtime = .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 4.253 μs, StdErr = 2.937 μs (69.06%), N = 3, StdDev = 5.087 μs
+Min = 0.991 μs, Q1 = 1.322 μs, Median = 1.653 μs, Q3 = 5.884 μs, Max = 10.115 μs
+IQR = 4.562 μs, LowerFence = -5.521 μs, UpperFence = 12.727 μs
+ConfidenceInterval = [-88.560 μs; 97.066 μs] (CI 99.9%), Margin = 92.813 μs (2182.31% of Mean)
+Skewness = 0.38, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[0.923 μs ; 10.183 μs) | @@@
+---------------------------------------------------
+
+ShadowShardRouterBenchmarks.'Decorated GetShardConnectionString': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3) [ShardCount=50]
+Runtime = .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 4.991 μs, StdErr = 3.297 μs (66.07%), N = 3, StdDev = 5.711 μs
+Min = 1.282 μs, Q1 = 1.702 μs, Median = 2.123 μs, Q3 = 6.845 μs, Max = 11.567 μs
+IQR = 5.143 μs, LowerFence = -6.011 μs, UpperFence = 14.559 μs
+ConfidenceInterval = [-99.195 μs; 109.176 μs] (CI 99.9%), Margin = 104.186 μs (2087.61% of Mean)
+Skewness = 0.38, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[1.227 μs ; 11.622 μs) | @@@
+---------------------------------------------------
+
+// * Summary *
+
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 9V45 4.46GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.23 GB Available
+.NET SDK 10.0.404
+  [Host]   : .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4
+  ShortRun : .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4
+
+Job=ShortRun  InvocationCount=1  IterationCount=3  
+LaunchCount=1  UnrollFactor=1  WarmupCount=3  
+
+| Method                                   | ShardCount | Mean     | Error      | StdDev    | Median   | Ratio | RatioSD | Rank | Allocated | Alloc Ratio |
+|----------------------------------------- |----------- |---------:|-----------:|----------:|---------:|------:|--------:|-----:|----------:|------------:|
+| 'Bare HashRouter'                        | 3          | 6.580 μs | 170.785 μs |  9.361 μs | 1.402 μs |  1.00 |    0.00 |    3 |      56 B |        1.00 |
+| 'Decorated GetShardId (production path)' | 3          | 5.051 μs | 122.751 μs |  6.728 μs | 1.662 μs |  3.07 |    4.82 |    1 |      56 B |        1.00 |
+| 'Decorated CompareAsync'                 | 3          | 6.179 μs | 136.023 μs |  7.456 μs | 2.474 μs |  3.75 |    5.46 |    2 |     320 B |        5.71 |
+| 'Decorated GetAllShardIds'               | 3          | 7.041 μs | 189.463 μs | 10.385 μs | 1.292 μs |  4.28 |    7.29 |    3 |     104 B |        1.86 |
+| 'Decorated GetShardConnectionString'     | 3          | 5.696 μs | 148.487 μs |  8.139 μs | 1.393 μs |  3.46 |    5.75 |    1 |      64 B |        1.14 |
+|                                          |            |          |            |           |          |       |         |      |           |             |
+| 'Bare HashRouter'                        | 50         | 4.574 μs |  97.679 μs |  5.354 μs | 1.793 μs |  1.00 |    0.00 |    1 |      56 B |        1.00 |
+| 'Decorated GetShardId (production path)' | 50         | 4.724 μs |  99.960 μs |  5.479 μs | 2.043 μs |  2.36 |    3.19 |    1 |      56 B |        1.00 |
+| 'Decorated CompareAsync'                 | 50         | 5.629 μs | 104.957 μs |  5.753 μs | 2.894 μs |  2.81 |    3.46 |    2 |     320 B |        5.71 |
+| 'Decorated GetAllShardIds'               | 50         | 4.253 μs |  92.813 μs |  5.087 μs | 1.653 μs |  2.12 |    2.94 |    1 |     480 B |        8.57 |
+| 'Decorated GetShardConnectionString'     | 50         | 4.991 μs | 104.186 μs |  5.711 μs | 2.123 μs |  2.49 |    3.34 |    1 |      64 B |        1.14 |
+
+// * Warnings *
+MinIterationTime
+  ShadowShardRouterBenchmarks.'Bare HashRouter': ShortRun                        -> The minimum observed iteration time is 951ns which is very small. It's recommended to increase it to at least 100ms using more operations.
+  ShadowShardRouterBenchmarks.'Decorated GetShardId (production path)': ShortRun -> The minimum observed iteration time is 691ns which is very small. It's recommended to increase it to at least 100ms using more operations.
+  ShadowShardRouterBenchmarks.'Decorated CompareAsync': ShortRun                 -> The minimum observed iteration time is 1.302us which is very small. It's recommended to increase it to at least 100ms using more operations.
+  ShadowShardRouterBenchmarks.'Decorated GetAllShardIds': ShortRun               -> The minimum observed iteration time is 801ns which is very small. It's recommended to increase it to at least 100ms using more operations.
+  ShadowShardRouterBenchmarks.'Decorated GetShardConnectionString': ShortRun     -> The minimum observed iteration time is 611ns which is very small. It's recommended to increase it to at least 100ms using more operations.
+  ShadowShardRouterBenchmarks.'Bare HashRouter': ShortRun                        -> The minimum observed iteration time is 1.182us which is very small. It's recommended to increase it to at least 100ms using more operations.
+  ShadowShardRouterBenchmarks.'Decorated GetShardId (production path)': ShortRun -> The minimum observed iteration time is 1.101us which is very small. It's recommended to increase it to at least 100ms using more operations.
+  ShadowShardRouterBenchmarks.'Decorated CompareAsync': ShortRun                 -> The minimum observed iteration time is 1.753us which is very small. It's recommended to increase it to at least 100ms using more operations.
+  ShadowShardRouterBenchmarks.'Decorated GetAllShardIds': ShortRun               -> The minimum observed iteration time is 991ns which is very small. It's recommended to increase it to at least 100ms using more operations.
+  ShadowShardRouterBenchmarks.'Decorated GetShardConnectionString': ShortRun     -> The minimum observed iteration time is 1.282us which is very small. It's recommended to increase it to at least 100ms using more operations.
+
+// * Legends *
+  ShardCount  : Value of the 'ShardCount' parameter
+  Mean        : Arithmetic mean of all measurements
+  Error       : Half of 99.9% confidence interval
+  StdDev      : Standard deviation of all measurements
+  Median      : Value separating the higher half of all measurements (50th percentile)
+  Ratio       : Mean of the ratio distribution ([Current]/[Baseline])
+  RatioSD     : Standard deviation of the ratio distribution ([Current]/[Baseline])
+  Rank        : Relative position of current benchmark mean among all benchmarks (Arabic style)
+  Allocated   : Allocated memory per single operation (managed only, inclusive, 1KB = 1024B)
+  Alloc Ratio : Allocated memory ratio distribution ([Current]/[Baseline])
+  1 μs        : 1 Microsecond (0.000001 sec)
+
+// * Diagnostic Output - MemoryDiagnoser *
+
+
+// ***** BenchmarkRunner: End *****
+Run time: 00:00:02 (2.97 sec), executed benchmarks: 10
+
+Global total time: 00:02:30 (150.11 sec), executed benchmarks: 10
+// * Artifacts cleanup *
+Artifacts cleanup is finished
