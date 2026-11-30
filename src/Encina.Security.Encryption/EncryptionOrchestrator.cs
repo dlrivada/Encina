@@ -125,9 +125,9 @@ internal sealed class EncryptionOrchestrator : IEncryptionOrchestrator
                     return null;
                 });
 
-            if (error is not null)
+            if (error is { } failure)
             {
-                return Left<EncinaError, T>(error.Value);
+                return Left<EncinaError, T>(failure);
             }
         }
 
@@ -214,9 +214,9 @@ internal sealed class EncryptionOrchestrator : IEncryptionOrchestrator
                     return null;
                 });
 
-            if (error is not null)
+            if (error is { } failure)
             {
-                return Left<EncinaError, T>(error.Value);
+                return Left<EncinaError, T>(failure);
             }
         }
 
