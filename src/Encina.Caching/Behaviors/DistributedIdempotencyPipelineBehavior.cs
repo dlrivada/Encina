@@ -177,9 +177,9 @@ public sealed partial class DistributedIdempotencyPipelineBehavior<TRequest, TRe
             return existing.Response;
         }
 
-        if (existing.HasError)
+        if (existing is { HasError: true, Error: { } error })
         {
-            return existing.Error;
+            return error;
         }
 
         // Entry exists but no response yet - request is in progress
@@ -198,8 +198,8 @@ public sealed partial class DistributedIdempotencyPipelineBehavior<TRequest, TRe
         try
         {
             var (hasError, errorValue) = result.Match(
-                Right: _ => (false, default(EncinaError)),
-                Left: e => (true, e));
+                Right: _ => (false, (EncinaError?)null),
+                Left: e => (true, (EncinaError?)e));
 
             var nowUtc = _timeProvider.GetUtcNow().UtcDateTime;
             var entry = new IdempotencyEntry<TResponse>
@@ -331,5 +331,5 @@ internal sealed class IdempotencyEntry<TResponse>
     /// <summary>
     /// Gets or sets the error (if failed).
     /// </summary>
-    public EncinaError Error { get; init; }
+    public EncinaError? Error { get; init; }
 }
