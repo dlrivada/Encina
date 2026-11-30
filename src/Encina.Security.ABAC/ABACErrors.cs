@@ -158,6 +158,7 @@ public static class ABACErrors
     public static EncinaError AccessDenied(Type requestType, string? policyId = null) =>
         EncinaErrors.Create(
             code: AccessDeniedCode,
+            category: ErrorCategory.Forbidden,
             message: policyId is not null
                 ? $"Access denied for '{requestType.Name}' by policy '{policyId}'."
                 : $"Access denied for '{requestType.Name}' by ABAC policy evaluation.",
@@ -177,6 +178,7 @@ public static class ABACErrors
     public static EncinaError Indeterminate(Type requestType, string? reason = null) =>
         EncinaErrors.Create(
             code: IndeterminateCode,
+            category: ErrorCategory.Internal,
             message: reason is not null
                 ? $"Policy evaluation for '{requestType.Name}' is indeterminate: {reason}"
                 : $"Policy evaluation for '{requestType.Name}' produced an indeterminate result.",
@@ -195,6 +197,7 @@ public static class ABACErrors
     public static EncinaError PolicyNotFound(string policyId) =>
         EncinaErrors.Create(
             code: PolicyNotFoundCode,
+            category: ErrorCategory.NotFound,
             message: $"Policy '{policyId}' was not found.",
             details: new Dictionary<string, object?>
             {
@@ -216,6 +219,7 @@ public static class ABACErrors
 
         return EncinaErrors.Create(
             code: RequiredPolicyNotFoundCode,
+            category: ErrorCategory.Forbidden,
             message: "A policy required by the request was not found in the policy store. Access denied.",
             details: new Dictionary<string, object?>
             {
@@ -237,6 +241,7 @@ public static class ABACErrors
 
         return EncinaErrors.Create(
             code: ConditionNotMetCode,
+            category: ErrorCategory.Forbidden,
             message: "A condition required by the request was not met. Access denied.",
             details: new Dictionary<string, object?>
             {
@@ -259,6 +264,7 @@ public static class ABACErrors
 
         return EncinaErrors.Create(
             code: ObligationHandlerExceptionCode,
+            category: ErrorCategory.Internal,
             message: "An obligation or advice handler threw an exception.",
             details: new Dictionary<string, object?>
             {
@@ -276,6 +282,7 @@ public static class ABACErrors
     public static EncinaError PolicySetNotFound(string policySetId) =>
         EncinaErrors.Create(
             code: PolicySetNotFoundCode,
+            category: ErrorCategory.NotFound,
             message: $"Policy set '{policySetId}' was not found.",
             details: new Dictionary<string, object?>
             {
@@ -292,6 +299,7 @@ public static class ABACErrors
     public static EncinaError EvaluationFailed(Type requestType, Exception exception) =>
         EncinaErrors.Create(
             code: EvaluationFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Policy evaluation failed for '{requestType.Name}'. Access denied.",
             details: new Dictionary<string, object?>
             {
@@ -309,6 +317,7 @@ public static class ABACErrors
     public static EncinaError AttributeResolutionFailed(string attributeId, AttributeCategory category) =>
         EncinaErrors.Create(
             code: AttributeResolutionFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Required attribute '{attributeId}' in category '{category}' could not be resolved.",
             details: new Dictionary<string, object?>
             {
@@ -326,6 +335,7 @@ public static class ABACErrors
     public static EncinaError InvalidPolicy(string policyId, string reason) =>
         EncinaErrors.Create(
             code: InvalidPolicyCode,
+            category: ErrorCategory.Internal,
             message: $"Policy '{policyId}' is invalid: {reason}",
             details: new Dictionary<string, object?>
             {
@@ -343,6 +353,7 @@ public static class ABACErrors
     public static EncinaError InvalidPolicySet(string policySetId, string reason) =>
         EncinaErrors.Create(
             code: InvalidPolicySetCode,
+            category: ErrorCategory.Internal,
             message: $"Policy set '{policySetId}' is invalid: {reason}",
             details: new Dictionary<string, object?>
             {
@@ -360,6 +371,7 @@ public static class ABACErrors
     public static EncinaError InvalidCondition(string expression, string? reason = null) =>
         EncinaErrors.Create(
             code: InvalidConditionCode,
+            category: ErrorCategory.Internal,
             message: reason is not null
                 ? $"Condition expression is invalid: {reason}"
                 : $"Condition expression could not be parsed.",
@@ -378,6 +390,7 @@ public static class ABACErrors
     public static EncinaError DuplicatePolicy(string policyId) =>
         EncinaErrors.Create(
             code: DuplicatePolicyCode,
+            category: ErrorCategory.AlreadyExists,
             message: $"A policy with ID '{policyId}' already exists.",
             details: new Dictionary<string, object?>
             {
@@ -393,6 +406,7 @@ public static class ABACErrors
     public static EncinaError DuplicatePolicySet(string policySetId) =>
         EncinaErrors.Create(
             code: DuplicatePolicySetCode,
+            category: ErrorCategory.AlreadyExists,
             message: $"A policy set with ID '{policySetId}' already exists.",
             details: new Dictionary<string, object?>
             {
@@ -409,6 +423,7 @@ public static class ABACErrors
     public static EncinaError CombiningFailed(string algorithmId, string? reason = null) =>
         EncinaErrors.Create(
             code: CombiningFailedCode,
+            category: ErrorCategory.Internal,
             message: reason is not null
                 ? $"Combining algorithm '{algorithmId}' failed: {reason}"
                 : $"Combining algorithm '{algorithmId}' produced an indeterminate result.",
@@ -436,6 +451,7 @@ public static class ABACErrors
 
         return EncinaErrors.Create(
             code: EncinaErrorCodes.AuthorizationUnauthenticated,
+            category: ErrorCategory.Unauthenticated,
             message: "ABAC evaluation requires an authenticated caller. Access denied.",
             details: new Dictionary<string, object?>
             {
@@ -455,6 +471,7 @@ public static class ABACErrors
     public static EncinaError ObligationFailed(string obligationId, string? reason = null) =>
         EncinaErrors.Create(
             code: ObligationFailedCode,
+            category: ErrorCategory.Forbidden,
             message: reason is not null
                 ? $"Mandatory obligation '{obligationId}' failed: {reason}"
                 : $"Mandatory obligation '{obligationId}' could not be fulfilled. Access denied per XACML specification.",
