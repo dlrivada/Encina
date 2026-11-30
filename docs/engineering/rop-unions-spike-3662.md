@@ -297,7 +297,7 @@ BenchmarkDotNet overwrites the tracked files under `artifacts/performance/spike-
 
 ### Preallocated errors
 
-An error with a constant code, category and message, and with no exception and no details, is a static get-only property. The closed list is `EncinaErrors.Uninitialized`, `EncinaErrors.Unknown` and the data-free cancellation in `RequestContextScopeFactory`. Cancellations that carry the caught exception or request data stay fresh, and validation errors are always fresh ([recipe, section 6.3](rop-conversion-recipe.md#63-preallocation-rule-d21-d22-d23)).
+An error with a constant code, category and message, and with no exception and no details, is a static get-only property. The closed list is `EncinaErrors.Uninitialized` (target shape: it lands in the carrier-types slice, R02a), `EncinaErrors.Unknown` and the data-free cancellation in `RequestContextScopeFactory`. Cancellations that carry the caught exception or request data stay fresh, and validation errors are always fresh ([recipe, section 6.3](rop-conversion-recipe.md#63-preallocation-rule-d21-d22-d23)).
 
 ### Validation-failure profile
 

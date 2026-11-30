@@ -8,7 +8,7 @@ nav_exclude: true
 
 This page is for the contributor who converts one package, or one slice of [#3667](https://github.com/dlrivada/Encina/issues/3667), from the LanguageExt `Either<EncinaError, T>` to the Encina-owned C# 15 union `Result<T>` of [ADR-064](../architecture/adr/064-rop-result-union.md). It is a reference: for every LanguageExt symbol the repository uses it gives the one replacement every slice applies, so that no slice invents its own. The reasons are in ADR-064 and in [section 12 of the unions spike](rop-unions-spike-3662.md#12-open-points-settled-4228); this page links them and does not restate them.
 
-**Status:** pre-1.0, written for [#4228](https://github.com/dlrivada/Encina/issues/4228). `Result<T>` is not in `src/` yet: it lands in the carrier-types slice (R02a). Every code block below marked "target shape" shows the contract that slice implements and that every later slice relies on, not an existing API. Names that already exist in `src/` (`EncinaError`, `EncinaErrors`, `EncinaErrorCodes`, `EitherHelpers`) are spelled as they are today.
+**Status:** pre-1.0, written for [#4228](https://github.com/dlrivada/Encina/issues/4228). `Result<T>` is not in `src/` yet: it lands in the carrier-types slice (R02a). Every code block below marked "target shape" shows the contract that slice implements and that every later slice relies on, not an existing API. The same holds for `EncinaErrors.Uninitialized` and the code `encina.result.uninitialized`, which R02a adds. Names that already exist in `src/` (`EncinaError`, `EncinaErrors`, `EncinaErrorCodes`, `EitherHelpers`) are spelled as they are today.
 
 Related: [ADR-062](../architecture/adr/062-error-category-contract.md) (error categories), [ADR-052](../architecture/adr/052-distributed-lock-failure-contract.md) (lock contention), [the unions spike](rop-unions-spike-3662.md), [the migration branch rules](rop-migration-branch-rules.md).
 
@@ -92,7 +92,7 @@ The synchronous set is minimal and closed (D11): `Match`, `Map`, `Bind`, `MapErr
 
 ### 2.4 `EitherHelpers.TryAsync`
 
-`EitherHelpers.TryAsync` (`src/Encina/Results/EitherHelpers.cs`) is reimplemented over `Result<T>` and keeps its behavior (D17): `OperationCanceledException` and guard-clause exceptions are re-thrown, and every other exception becomes `EncinaErrors.FromException(...)`. The helper keeps its owning class and its return type follows D14 and D15. It is not moved to a static `Result` class: the `Result` factory class is out of v1 (section 3).
+`EitherHelpers.TryAsync` (`src/Encina/Results/EitherHelpers.cs`) is reimplemented over `Result<T>` and keeps its behavior (D17): `OperationCanceledException` and guard-clause exceptions are re-thrown, and every other exception becomes `EncinaErrors.FromException(...)`. The helper keeps its owning class and its return type follows D14 and D15. It does not move to a static `Result` class, because D6 rules out the `Result` factory class in v1 (section 3). That is derived from D6, not decided separately; renaming the owning class, whose name still says `Either`, is for the carrier-types slice (R02a) to settle.
 
 ### 2.5 Other member accesses
 
@@ -105,7 +105,7 @@ No new combinator is added for these members.
 
 ### 2.6 Encina.DomainModeling `EitherExtensions`
 
-`src/Encina.DomainModeling/EitherExtensions.cs` holds `Combine` (2, 3 and 4-tuples and a list), `When`, `Ensure`, `OrElse`, `GetOrDefault`, `GetOrElse`, `Tap`, `TapError`, `BindAsync`/`MapAsync`/`TapAsync` over `Task<Either>`, `ToOption`, `ToEither` and `GetOrThrow`. The 18 extensions with no callers are deleted and re-added only if a real use appears (D11). The register's earlier "41 and 40 test files" figure matched `Path.Combine` and the aggregate `When`, not these extensions.
+`src/Encina.DomainModeling/EitherExtensions.cs` holds `Combine` (2, 3 and 4-tuples and a list), `When`, `Ensure`, `OrElse`, `GetOrDefault`, `GetOrElse`, `Tap`, `TapError`, `BindAsync`/`MapAsync`/`TapAsync` over `Task<Either>`, `ToOption`, `ToEither` and `GetOrThrow`. The file declares 19 public static methods. The 18 with no callers are deleted and re-added only if a real use appears (D11). The decision does not name the 19th: the DomainModeling slice finds its caller with `git grep` before it deletes anything, and converts that one extension over `Result<T>` only if the caller is real code. The register's earlier "41 and 40 test files" figure matched `Path.Combine` and the aggregate `When`, not these extensions.
 
 ## 3. Construction idiom
 
@@ -113,7 +113,7 @@ No new combinator is added for these members.
 
 - Write `return value;` for success and `return error;` for failure.
 - Where an explicit form is needed, write `new Result<T>(value)`.
-- There are no `Result.Success` or `Result.Failure` factories in v1: every line serves a current purpose (AGENTS.md section 3), and they can be added later.
+- There are no `Result.Success` or `Result.Failure` factories in v1 (D6).
 - R02a carries a compile test for an interface `T` and for `T = object`.
 - `default(Result<T>)` is the uninitialized error `EncinaErrors.Uninitialized`, code `encina.result.uninitialized`, category `Internal` (D20, [ADR-062](../architecture/adr/062-error-category-contract.md)), so an unset result fails closed.
 
@@ -162,7 +162,10 @@ A contract that keeps `Task`: await first, then chain (D14, D15):
 public async Task<Result<Receipt>> Handle(Charge request, CancellationToken cancellationToken)
 {
     var order = await _orders.FindAsync(request.OrderId, cancellationToken).ConfigureAwait(false);   // Task<Result<Order>>
-    return await order.BindAsync(o => ChargeAsync(o, cancellationToken));
+    return await order
+        .BindAsync(o => ChargeAsync(o, cancellationToken))              // ValueTask<Result<Charge>>
+        .MapAsync(charge => ValueTask.FromResult(Receipt.From(charge)))
+        .ConfigureAwait(false);
 }
 ```
 
