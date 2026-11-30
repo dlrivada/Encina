@@ -1,0 +1,1 @@
+- **The whole repository now targets .NET 11** (#4278). The whole repository now targets net11.0 with C# 15 (LangVersion 15.0) and global.json pins the SDK 11.0.x feature band (11.0.100); a temporary NoWarn NU1510 in Directory.Build.props stays until the redundant package references are removed (#4324).
