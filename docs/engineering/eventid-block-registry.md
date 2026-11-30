@@ -52,11 +52,11 @@ Every field of `EventIdRanges.cs`. Zone is `historical` below 10000 and `zone` i
 | IdGeneration | 12100-12199 | Core and messaging | zone |
 | Messaging | 11550-11749 | Core and messaging | zone |
 | MessagingRecoverability | 12050-12099 | Core and messaging | zone |
-| MessagingEncryption | 2450-2499 | Core and messaging | historical |
-| Cdc | 4800-4899 | Core and messaging | historical |
-| CdcSqlServer | 4900-4949 | Core and messaging | historical |
-| CdcDebezium | 4950-4999 | Core and messaging | historical |
-| CdcMySql | 5400-5449 | Core and messaging | historical |
+| MessagingEncryption | 11200-11249 | Core and messaging | zone |
+| Cdc | 11800-11899 | Core and messaging | zone |
+| CdcSqlServer | 11900-11949 | Core and messaging | zone |
+| CdcDebezium | 11950-11999 | Core and messaging | zone |
+| CdcMySql | 12000-12049 | Core and messaging | zone |
 | AuditMarten | 2550-2599 | Core and messaging | historical |
 | Marten | 2600-2799 | Core and messaging | historical |
 | EntityFrameworkCoreSoftDelete | 1500-1599 | Database | historical |
@@ -301,16 +301,16 @@ Every block a plan reserved. Blocks below 10000 were recorded before the 10000+ 
 | 10900-10999 | Core and messaging | #4007 MessagingInbox (CM-3) | registered |
 | 11000-11099 | Core and messaging | #4007 MessagingSaga (CM-3) | registered |
 | 11100-11199 | Core and messaging | #4007 MessagingScheduling (CM-3) | registered |
-| 11200-11249 | Core and messaging | #4007 MessagingEncryption (CM-5) | reserved |
+| 11200-11249 | Core and messaging | #4007 MessagingEncryption (CM-5) | registered |
 | 11250-11299 | Core and messaging | #4007 DomainModelingDomainEvents (CM-2) | registered |
 | 11300-11349 | Core and messaging | #4007 AuditMarten (CM-6) | reserved |
 | 11350-11549 | Core and messaging | #4007 Marten (CM-6) | reserved |
 | 11550-11749 | Core and messaging | #4007 Messaging (CM-4) | registered |
 | 11750-11799 | Core and messaging | #4007 TenancyAspNetCore (CM-2) | registered |
-| 11800-11899 | Core and messaging | #4007 Cdc (CM-5) | reserved |
-| 11900-11949 | Core and messaging | #4007 CdcSqlServer (CM-5) | reserved |
-| 11950-11999 | Core and messaging | #4007 CdcDebezium (CM-5) | reserved |
-| 12000-12049 | Core and messaging | #4007 CdcMySql (CM-5) | reserved |
+| 11800-11899 | Core and messaging | #4007 Cdc (CM-5) | registered |
+| 11900-11949 | Core and messaging | #4007 CdcSqlServer (CM-5) | registered |
+| 11950-11999 | Core and messaging | #4007 CdcDebezium (CM-5) | registered |
+| 12000-12049 | Core and messaging | #4007 CdcMySql (CM-5) | registered |
 | 12050-12099 | Core and messaging | #4007 MessagingRecoverability (CM-4) | registered |
 | 12100-12199 | Core and messaging | #4007 IdGeneration (CM-3) | registered |
 | 20000-20099 | Database | #4007 EntityFrameworkCoreSoftDelete (DB-1) | reserved |
@@ -406,7 +406,7 @@ Plans claim single ids inside a range a package already owns. These claims are n
 | Marten | 2701-2720 | #2383 (on main) |
 | Marten | 2721-2730 | #2384 |
 | Marten | 2731-2745 | #584 (if D2 keeps it in Encina.Marten) |
-| Cdc 4800-4899 | 4854-4891 | #2393, #634, #635, #636 |
+| Cdc 11800-11899 | 11854-11891 | #2393, #634, #635, #636 |
 | Kafka | 4156-4175 | #587 |
 | Security 8000-8009 | 8005-8007 | #204 |
 | Tenancy | 10605-10610 | #711 |
