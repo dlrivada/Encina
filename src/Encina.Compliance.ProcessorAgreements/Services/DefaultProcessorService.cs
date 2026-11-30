@@ -112,7 +112,7 @@ internal sealed class DefaultProcessorService : IProcessorService
 
         if (!_tenantScope.TryResolveWrite("RegisterProcessor", tenantId, out var effectiveTenantId, out var tenantError))
         {
-            return tenantError!.Value;
+            return (EncinaError)tenantError!;
         }
 
         try
@@ -162,7 +162,7 @@ internal sealed class DefaultProcessorService : IProcessorService
 
         if (!_tenantScope.TryResolve("UpdateProcessor", out var tenantId, out var tenantError))
         {
-            return tenantError!.Value;
+            return (EncinaError)tenantError!;
         }
 
         try
@@ -210,7 +210,7 @@ internal sealed class DefaultProcessorService : IProcessorService
 
         if (!_tenantScope.TryResolve("RemoveProcessor", out var tenantId, out var tenantError))
         {
-            return tenantError!.Value;
+            return (EncinaError)tenantError!;
         }
 
         try
@@ -261,7 +261,7 @@ internal sealed class DefaultProcessorService : IProcessorService
 
         if (!_tenantScope.TryResolve("GetProcessor", out var tenantId, out var tenantError))
         {
-            return tenantError!.Value;
+            return (EncinaError)tenantError!;
         }
 
         var cacheKey = ProcessorCacheKey(processorId, tenantId);
@@ -307,7 +307,7 @@ internal sealed class DefaultProcessorService : IProcessorService
 
         if (!_tenantScope.TryResolve("GetAllProcessors", out var tenantId, out var tenantError))
         {
-            return tenantError!.Value;
+            return (EncinaError)tenantError!;
         }
 
         try
@@ -331,7 +331,7 @@ internal sealed class DefaultProcessorService : IProcessorService
 
         if (!_tenantScope.TryResolve("GetSubProcessors", out var tenantId, out var tenantError))
         {
-            return tenantError!.Value;
+            return (EncinaError)tenantError!;
         }
 
         try
@@ -361,7 +361,7 @@ internal sealed class DefaultProcessorService : IProcessorService
 
         if (!_tenantScope.TryResolve("GetFullSubProcessorChain", out var tenantId, out var tenantError))
         {
-            return tenantError!.Value;
+            return (EncinaError)tenantError!;
         }
 
         try

@@ -82,6 +82,10 @@ public abstract class EncinaHub : Hub
         IOptions<SignalROptions> options,
         ILogger logger)
     {
+        ArgumentNullException.ThrowIfNull(encina);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(logger);
+
         Encina = encina;
         _options = options.Value;
         _allowList = _options.GetAllowList();

@@ -1,0 +1,1 @@
+- The zero-target classifier of `coverage-report.cs` no longer rejects a contract-flag target of 0 on a public interface without default-bodied members, which has no executable line; an interface with a default member still needs a target (#4586).
