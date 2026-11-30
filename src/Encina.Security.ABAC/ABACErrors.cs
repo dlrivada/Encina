@@ -137,7 +137,7 @@ public static class ABACErrors
 
     /// <summary>
     /// Error code when the decision audit reader is asked for data while multi-tenancy is enabled and the
-    /// request carries no tenant (an authorization denial, HTTP 403).
+    /// request carries no tenant (a missing request field, HTTP 400).
     /// </summary>
     public const string DecisionAuditTenantRequiredCode = "encina.authorization.abac_audit_tenant_required";
 
@@ -490,6 +490,7 @@ public static class ABACErrors
     public static EncinaError FunctionNotFound(string functionId) =>
         EncinaErrors.Create(
             code: FunctionNotFoundCode,
+            category: ErrorCategory.Internal,
             message: $"Function '{functionId}' is not registered in the function registry.",
             details: new Dictionary<string, object?>
             {
@@ -506,6 +507,7 @@ public static class ABACErrors
     public static EncinaError FunctionError(string functionId, Exception exception) =>
         EncinaErrors.Create(
             code: FunctionErrorCode,
+            category: ErrorCategory.Internal,
             message: $"Function '{functionId}' evaluation failed.",
             details: new Dictionary<string, object?>
             {
@@ -522,6 +524,7 @@ public static class ABACErrors
     public static EncinaError VariableNotFound(string variableId) =>
         EncinaErrors.Create(
             code: VariableNotFoundCode,
+            category: ErrorCategory.Internal,
             message: $"Variable '{variableId}' is not defined. Ensure a VariableDefinition with this ID exists in the policy.",
             details: new Dictionary<string, object?>
             {
@@ -538,6 +541,7 @@ public static class ABACErrors
     public static EncinaError SerializationFailed(string targetType, string reason) =>
         EncinaErrors.Create(
             code: SerializationFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Failed to serialize {targetType}: {reason}",
             details: new Dictionary<string, object?>
             {
@@ -555,6 +559,7 @@ public static class ABACErrors
     public static EncinaError DeserializationFailed(string targetType, string reason) =>
         EncinaErrors.Create(
             code: DeserializationFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Failed to deserialize {targetType}: {reason}",
             details: new Dictionary<string, object?>
             {
@@ -572,6 +577,7 @@ public static class ABACErrors
     public static EncinaError StoreOperationFailed(string operation, string reason) =>
         EncinaErrors.Create(
             code: StoreOperationFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Policy store operation '{operation}' failed: {reason}",
             details: new Dictionary<string, object?>
             {
@@ -588,6 +594,7 @@ public static class ABACErrors
     public static EncinaError PersistentStoreNotRegistered() =>
         EncinaErrors.Create(
             code: PersistentStoreNotRegisteredCode,
+            category: ErrorCategory.Internal,
             message: "UsePersistentPAP is enabled but no IPolicyStore implementation is registered. " +
                      "Register a provider package (e.g., AddEncinaEntityFrameworkCore with UseABACPolicyStore = true).",
             details: new Dictionary<string, object?>
@@ -604,6 +611,7 @@ public static class ABACErrors
     public static EncinaError CacheProviderNotRegistered() =>
         EncinaErrors.Create(
             code: CacheProviderNotRegisteredCode,
+            category: ErrorCategory.Internal,
             message: "Policy caching is enabled but no ICacheProvider implementation is registered. " +
                      "Register a caching package (e.g., AddEncinaRedisCache, AddEncinaMemoryCache).",
             details: new Dictionary<string, object?>
@@ -621,6 +629,7 @@ public static class ABACErrors
     public static EncinaError PolicyChangePrincipalRequired() =>
         EncinaErrors.Create(
             code: PolicyChangePrincipalRequiredCode,
+            category: ErrorCategory.Unauthenticated,
             message: "A policy change requires an authenticated caller; the current request context has none.",
             details: new Dictionary<string, object?>
             {
@@ -637,6 +646,7 @@ public static class ABACErrors
     public static EncinaError PolicyChangeAuditFailed(string cause) =>
         EncinaErrors.Create(
             code: PolicyChangeAuditFailedCode,
+            category: ErrorCategory.Internal,
             message: "The audit record of the policy change could not be written; the change was not applied.",
             details: new Dictionary<string, object?>
             {
@@ -658,6 +668,7 @@ public static class ABACErrors
 
         return EncinaErrors.Create(
             code: DecisionAuditFailedCode,
+            category: ErrorCategory.Internal,
             message: "The ABAC decision could not be recorded in the audit trail. Access denied.",
             details: new Dictionary<string, object?>
             {
@@ -678,6 +689,7 @@ public static class ABACErrors
 
         return EncinaErrors.Create(
             code: InvalidDecisionAuditQueryCode,
+            category: ErrorCategory.Validation,
             message: "The decision audit query is invalid.",
             details: new Dictionary<string, object?>
             {
@@ -695,6 +707,7 @@ public static class ABACErrors
     public static EncinaError DecisionAuditStoreUnavailable() =>
         EncinaErrors.Create(
             code: DecisionAuditStoreUnavailableCode,
+            category: ErrorCategory.Internal,
             message: "No operation audit store is registered, so the decision audit trail cannot be written or read.",
             details: new Dictionary<string, object?>
             {
@@ -714,6 +727,7 @@ public static class ABACErrors
 
         return EncinaErrors.Create(
             code: DecisionAuditRecordUnreadableCode,
+            category: ErrorCategory.Internal,
             message: "A stored decision audit entry could not be read.",
             details: new Dictionary<string, object?>
             {
@@ -736,6 +750,7 @@ public static class ABACErrors
 
         return EncinaErrors.Create(
             code: DecisionAuditExportIncompleteCode,
+            category: ErrorCategory.Internal,
             message: "The decision audit export failed after part of it was written; discard the output.",
             details: new Dictionary<string, object?>
             {
@@ -753,6 +768,7 @@ public static class ABACErrors
     public static EncinaError DecisionAuditTenantRequired() =>
         EncinaErrors.Create(
             code: DecisionAuditTenantRequiredCode,
+            category: ErrorCategory.InvalidRequest,
             message: "Reading the decision audit trail requires a tenant. Access denied.",
             details: new Dictionary<string, object?>
             {
@@ -768,6 +784,7 @@ public static class ABACErrors
     public static EncinaError DecisionAuditTenantMismatch() =>
         EncinaErrors.Create(
             code: DecisionAuditTenantMismatchCode,
+            category: ErrorCategory.Forbidden,
             message: "The decision audit query names a different tenant than the request. Access denied.",
             details: new Dictionary<string, object?>
             {
