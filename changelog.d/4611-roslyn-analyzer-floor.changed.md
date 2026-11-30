@@ -1,0 +1,1 @@
+- **Roslyn 5.6 minimum for the ABAC analyzer** (#4611). The `Encina.Security.ABAC.Analyzers` package now requires a compiler from Roslyn 5.6 or later (.NET SDK 10.0.2xx or newer, or 11), and `Encina.Security.ABAC` depends on Roslyn Scripting 5.6.0 or later.
