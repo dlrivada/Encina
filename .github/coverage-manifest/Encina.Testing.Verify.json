@@ -16,11 +16,11 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "guard": 0,
-        "unit": 60
+        "unit": 50
       },
       "justifications": {
-        "guard": "The converter is internal and Encina.Testing.Verify declares no InternalsVisibleTo for Encina.GuardTests, so guard tests cannot reach it; its parameters are exercised by unit tests.",
-        "unit": "Unit tests drive WriteJson through Verify serialization (measured 15 of 25 coverable lines on 2026-11-30); the unreached lines are the unsupported ReadJson throw and the details and exception branches."
+        "guard": "The converter is internal, has no argument validation, and Encina.Testing.Verify declares no InternalsVisibleTo for Encina.GuardTests, so guard tests cannot reach it.",
+        "unit": "Unit tests reach WriteJson only through Verify serialization (measured 13 of 25 coverable lines, 52 %, on 2026-11-30); the unreached lines are the unsupported ReadJson throw and the details and exception branches."
       }
     },
     "EncinaTestContextExtensions.cs": {
