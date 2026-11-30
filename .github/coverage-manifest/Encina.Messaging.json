@@ -173,11 +173,11 @@
       "reason": "Property bag for dead letter queries",
       "targets": {
         "unit": 95,
-        "guard": 0
+        "guard": 100
       },
       "justifications": {
         "unit": "Unit tests reach the filter through every property combination, since the file is a plain property bag with no branching.",
-        "guard": "The filter is a property bag with no reference-type parameter to guard."
+        "guard": "Guard tests drive CopyWith and every factory method and reach 100% (measured), so no line stays uncovered by the guard flag."
       }
     },
     "DeadLetter/DeadLetterInputs.cs": {
@@ -1070,11 +1070,11 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 100, "guard": 20, "contract": 0, "property": 0, "integration": 0 },
+      "targets": { "unit": 100, "guard": 20, "contract": 100, "property": 0, "integration": 0 },
       "justifications": {
         "unit": "Store/factory scheduling and saturation paths are all covered by DelayedRetrySchedulerTests (measured 100%).",
         "guard": "Guard tests cover the constructor and ScheduleRetryAsync null checks; the scheduling, serialization and cancel paths need a store and are covered by the unit flag (measured 23%).",
-        "contract": "No public contract test for this implementation; the IDelayedRetryScheduler contract is exercised via unit tests.",
+        "contract": "DelayedRetrySchedulerContractTests drives schedule, saturation and cancel (measured 100%), and store persistence stays with the integration flag.",
         "property": "DelayedRetryChainProperties covers the chain, not this thin scheduler.",
         "integration": "Store persistence is covered per provider by the delayed-retry store integration tests."
       }
@@ -1087,11 +1087,11 @@
       "reason": "Internal hosted startup check of the delayed retry store, factory and IEncina (ADR-050)",
       "targets": {
         "unit": 95,
-        "guard": 0
+        "guard": 95
       },
       "justifications": {
         "unit": "DelayedRetryRegistrationTests start the check with the store, the factory, IEncina, any combination of them missing, with the flag off and with an empty DelayedRetries array, and through a real host (measured 100%).",
-        "guard": "The type is internal and the guard test project has no access to internals; its constructor null checks are asserted in the unit project (DelayedRetryRegistrationTests.StartupCheck_WithNullArguments_Throws)."
+        "guard": "Guard tests reach 97.37% through the constructor null checks (measured), the log definition class is excluded from coverage, and the startup branches stay with the unit flag."
       }
     },
     "Recoverability/RecoverabilityRegistrationCheck.cs": {
@@ -1102,11 +1102,11 @@
       "reason": "Internal hosted startup check that Recoverability is registered once (ADR-050) and the duplicate-detection rule shared with the registration methods",
       "targets": {
         "unit": 95,
-        "guard": 0
+        "guard": 90
       },
       "justifications": {
         "unit": "RecoverabilityDuplicateRegistrationTests cover the registration-time rule for the behavior, the options instance, the closed and keyed registrations that are not counted, and the hosted check through a real host (clean start, raw duplicate of the behavior or the instance failing the start with EventId 12058).",
-        "guard": "The type is internal and the guard test project has no access to internals; its constructor null checks are asserted in the unit project (RecoverabilityDuplicateRegistrationTests.Check_WithoutAServiceCollection_RejectsNullArguments)."
+        "guard": "Guard tests reach 94.12% through the constructor null checks (measured), and the duplicate-registration failure path with the behavior stays with the unit flag."
       }
     },
     "Recoverability/FailedMessage.cs": {
