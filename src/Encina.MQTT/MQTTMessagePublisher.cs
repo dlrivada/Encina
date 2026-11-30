@@ -98,7 +98,7 @@ public sealed class MQTTMessagePublisher : IMQTTMessagePublisher
 
             return Left<EncinaError, Unit>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
-                    "MQTT_PUBLISH_FAILED",
+                    "MQTT_PUBLISH_FAILED", ErrorCategory.Internal,
                     ex,
                     $"Failed to publish message of type {typeof(TMessage).Name} to topic {effectiveTopic}."));
         }
