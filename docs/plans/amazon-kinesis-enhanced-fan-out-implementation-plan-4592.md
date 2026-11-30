@@ -2,7 +2,7 @@
 
 > **Issue**: [#4592](https://github.com/dlrivada/Encina/issues/4592)
 > **Type**: Feature
-> **Verified against**: origin/main `dd6017116` (2026-11-30)
+> **Verified against**: origin/main `9bfcaedf5` (2026-11-30)
 > **Complexity**: Medium (5 phases, 5 pull requests of 13, 14, 9, 7 and 6 files)
 > **Estimated Scope**: about 600 lines of production code and about 1,300 lines of tests
 > **Family**: transport-new-2 follow-ups (#4592 this plan, #4593 Event Mesh adapters, #4597 and #4598 Dapr follow-ups). It extends the plan of #612 (the Kinesis transport) and uses #240 (the conformance base).
@@ -11,7 +11,7 @@
 
 ## Summary
 
-The first release of `Encina.AmazonKinesis` (#612) reads each shard by polling `GetRecords`, which shares 2 MiB per second per shard among all consumers of the stream. The criterion "Enhanced fan-out support (optional)" was left out of the #612 plan because it is a second read path with its own failure handling. This issue adds it as an opt-in: a registered stream consumer with dedicated throughput, delivered by `SubscribeToShard`. State of `origin/main` (`dd6017116`):
+The first release of `Encina.AmazonKinesis` (#612) reads each shard by polling `GetRecords`, which shares 2 MiB per second per shard among all consumers of the stream. The criterion "Enhanced fan-out support (optional)" was left out of the #612 plan because it is a second read path with its own failure handling. This issue adds it as an opt-in: a registered stream consumer with dedicated throughput, delivered by `SubscribeToShard`. State of `origin/main` (`9bfcaedf5`):
 
 - `src/` has no `Encina.AmazonKinesis` (grep of `src` for `Kinesis` finds nothing) and `Directory.Packages.props` pins no `AWSSDK.Kinesis`; the whole package is the plan of #612 (merged, code not on `main`). This plan therefore starts after #612 pull requests 1 to 7 are implemented and merged (Prerequisites) and edits files that plan creates: `EncinaAmazonKinesisOptions`, its validator, the consumer host and shard reader of its pull requests 4 and 5, the health check and metrics of its pull request 6, and the conformance and integration tests of its pull request 7.
 - The #612 plan verified on 2026-11-23, by downloading the package, that `AWSSDK.Kinesis` 4.1.1 (Apache-2.0, net10.0) exposes `RegisterStreamConsumerAsync` and `SubscribeToShardAsync`. The repository already runs a pinned LocalStack (`LocalStackFixture`, `localstack/localstack:4.14.0`, collection `Cloud-LocalStack`); whether it supports `SubscribeToShard` is recorded by the probe test of #612 pull request 7 and again in Phase 4 here.
