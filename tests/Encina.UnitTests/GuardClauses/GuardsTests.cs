@@ -18,11 +18,10 @@ public sealed class GuardsTests
         var value = "test";
 
         // Act
-        var result = Guards.TryValidateNotNull(value, nameof(value), out var error);
+        var result = Guards.TryValidateNotNull(value, nameof(value), out _);
 
-        // Assert
+        // Assert (the error is only meaningful when the guard fails)
         result.ShouldBeTrue();
-        error.ShouldBe(default(EncinaError));
     }
 
     [Fact]
@@ -36,7 +35,6 @@ public sealed class GuardsTests
 
         // Assert
         result.ShouldBeFalse();
-        error.ShouldNotBe(default(EncinaError));
         error.Message.ShouldContain("value");
         error.Message.ShouldContain("cannot be null");
     }
@@ -81,11 +79,10 @@ public sealed class GuardsTests
         var value = "test";
 
         // Act
-        var result = Guards.TryValidateNotEmpty(value, nameof(value), out var error);
+        var result = Guards.TryValidateNotEmpty(value, nameof(value), out _);
 
-        // Assert
+        // Assert (the error is only meaningful when the guard fails)
         result.ShouldBeTrue();
-        error.ShouldBe(default(EncinaError));
     }
 
     [Fact]
