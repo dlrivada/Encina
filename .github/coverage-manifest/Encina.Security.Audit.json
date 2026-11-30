@@ -226,11 +226,11 @@
       "reason": "Query DTO",
       "targets": {
         "unit": 95,
-        "guard": 0
+        "guard": 95
       },
       "justifications": {
         "unit": "Unit tests run every filter builder and paging helper.",
-        "guard": "The query DTO has no guarded parameters."
+        "guard": "Guard tests run every builder method and Build (measured 96.72%); the record property declarations are not guard-reachable lines."
       }
     },
     "OperationAuditRetentionService.cs": {
@@ -438,13 +438,13 @@
         "unit": 100,
         "guard": 40,
         "property": 90,
-        "contract": 0
+        "contract": 100
       },
       "justifications": {
         "unit": "The read audit context members and their defaults are asserted by the unit tests (measured 100%).",
         "guard": "Guard tests reject the null and blank context arguments (measured 40%).",
         "property": "FsCheck properties over generated contexts check the stored values (measured 90%).",
-        "contract": "Contract tests exercise the read audit store and its interfaces only, not this context type (measured 0%)."
+        "contract": "Contract tests run the real context through IReadAuditContext: purpose, metadata, chaining and scope isolation (measured 100%)."
       }
     },
     "ReadAuditEntry.cs": {

@@ -161,12 +161,12 @@
       ],
       "defaultRule": "*Store.cs",
       "reason": "Abstract/base store with mockeable deps",
-      "targets": { "unit": 98, "guard": 38, "property": 40, "contract": 0 },
+      "targets": { "unit": 98, "guard": 38, "property": 40, "contract": 85 },
       "justifications": {
         "unit": "Unit tests cover every fake store method including MarkAsExhaustedAsync (measured 100%).",
         "guard": "Guard tests construct the fake and call its methods (measured 40%).",
         "property": "Property tests reuse the fake as the outbox store (measured 43%).",
-        "contract": "The fake has no contract of its own beyond IOutboxStore, which the real-store contract tests cover (a 0 with this reason)."
+        "contract": "Contract tests run the fake through IOutboxStore: add, pending order, processed, failed, exhausted, requeue and save (measured 88.57%); the tracking helpers stay with the unit flag."
       }
     },
     "Stores/FakeSagaStore.cs": {

@@ -886,13 +886,13 @@
       "reason": "Bounded node of the policy evaluation trace",
       "targets": {
         "unit": 100,
-        "guard": 0,
+        "guard": 100,
         "contract": 85,
         "property": 95
       },
       "justifications": {
         "unit": "Unit tests drive the budget, truncation and freezing paths directly.",
-        "guard": "Internal builder with no externally supplied arguments to guard.",
+        "guard": "Guard tests drive AddChild with a policy id, the budget exhaustion and the freeze of the trace (measured 100%).",
         "contract": "The contract suite evaluates traced decisions through it.",
         "property": "The property suite builds traces of random size and limit."
       }
@@ -1575,11 +1575,11 @@
       "reason": "Provider implementation with mockeable deps",
       "targets": {
         "unit": 100,
-        "guard": 0
+        "guard": 100
       },
       "justifications": {
         "unit": "Direct tests call all three methods (measured 100%).",
-        "guard": "The provider has no arguments to guard: it validates nothing and returns empty dictionaries."
+        "guard": "Guard tests call all three attribute methods of the provider (measured 100%)."
       }
     },
     "Providers/DefaultPolicyInformationPoint.cs": {
