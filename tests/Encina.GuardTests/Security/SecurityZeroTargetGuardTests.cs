@@ -93,6 +93,52 @@ public sealed class SecretsDiagnosticsGuardTests
         activity.GetTagItem(SecretsDiagnostics.TagOperation).ShouldBe("get");
     }
 
+    [Fact]
+    public void StartSetSecretAndRotateSecret_WithListener_TagTheirOperation()
+    {
+        using var listener = Listen(SecretsDiagnostics.SourceName);
+
+        using var set = SecretsDiagnostics.StartSetSecret("a");
+        using var rotate = SecretsDiagnostics.StartRotateSecret("b");
+
+        set.ShouldNotBeNull();
+        set.GetTagItem(SecretsDiagnostics.TagOperation).ShouldBe("set");
+        set.GetTagItem(SecretsDiagnostics.TagSecretName).ShouldBe("a");
+        rotate.ShouldNotBeNull();
+        rotate.GetTagItem(SecretsDiagnostics.TagOperation).ShouldBe("rotate");
+        rotate.GetTagItem(SecretsDiagnostics.TagSecretName).ShouldBe("b");
+    }
+
+    [Fact]
+    public void StartSecretInjection_WithListener_TagsTheRequestType()
+    {
+        using var listener = Listen(SecretsDiagnostics.SourceName);
+
+        using var activity = SecretsDiagnostics.StartSecretInjection("CreateOrder");
+
+        activity.ShouldNotBeNull();
+        activity.GetTagItem(SecretsDiagnostics.TagRequestType).ShouldBe("CreateOrder");
+        activity.GetTagItem(SecretsDiagnostics.TagOperation).ShouldBe("inject");
+    }
+
+    [Fact]
+    public void RecordSuccessAndRecordFailure_SetTheOutcomeAndStatus()
+    {
+        using var listener = Listen(SecretsDiagnostics.SourceName);
+        using var ok = SecretsDiagnostics.StartGetSecret("ok");
+        using var failed = SecretsDiagnostics.StartGetSecret("bad");
+
+        SecretsDiagnostics.RecordSuccess(ok);
+        SecretsDiagnostics.RecordFailure(failed, "secrets.not_found");
+
+        ok.ShouldNotBeNull();
+        ok.Status.ShouldBe(ActivityStatusCode.Ok);
+        ok.GetTagItem(SecretsDiagnostics.TagOutcome).ShouldBe("success");
+        failed.ShouldNotBeNull();
+        failed.Status.ShouldBe(ActivityStatusCode.Error);
+        failed.GetTagItem(SecretsDiagnostics.TagOutcome).ShouldBe("failure");
+    }
+
     private static ActivityListener Listen(string sourceName)
     {
         var listener = new ActivityListener
