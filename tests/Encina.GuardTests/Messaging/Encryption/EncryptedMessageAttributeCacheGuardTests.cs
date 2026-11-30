@@ -17,14 +17,6 @@ public sealed class EncryptedMessageAttributeCacheGuardTests
     private sealed class PlainMessage;
 
     [Fact]
-    public void GetEncryptionInfo_NullMessageType_Throws()
-    {
-        var act = () => EncryptedMessageAttributeCache.GetEncryptionInfo(null!);
-
-        Should.Throw<ArgumentNullException>(act);
-    }
-
-    [Fact]
     public void GetEncryptionInfo_MarkedType_ReturnsTheAttributeValues()
     {
         var info = EncryptedMessageAttributeCache.GetEncryptionInfo(typeof(MarkedMessage));

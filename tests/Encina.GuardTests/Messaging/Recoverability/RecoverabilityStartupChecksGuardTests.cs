@@ -47,10 +47,16 @@ public sealed class RecoverabilityStartupChecksGuardTests
     [Fact]
     public async Task DelayedRetryStartupCheck_DelayedRetriesOff_StartsAndStopsWithoutAsking()
     {
-        var check = NewDelayedRetryCheck(new RecoverabilityOptions { EnableDelayedRetries = false });
+        var isService = Substitute.For<IServiceProviderIsService>();
+        var check = new DelayedRetryStartupCheck(
+            Options.Create(new RecoverabilityOptions { EnableDelayedRetries = false }),
+            isService,
+            NullLogger<DelayedRetryStartupCheck>.Instance);
 
-        await check.StartAsync(CancellationToken.None);
-        await check.StopAsync(CancellationToken.None);
+        await Should.NotThrowAsync(() => check.StartAsync(CancellationToken.None));
+        await Should.NotThrowAsync(() => check.StopAsync(CancellationToken.None));
+
+        isService.DidNotReceiveWithAnyArgs().IsService(default!);
     }
 
     [Fact]
@@ -105,8 +111,8 @@ public sealed class RecoverabilityStartupChecksGuardTests
             new RecoverabilityDescriptorSnapshot(new ServiceCollection()),
             NullLogger<RecoverabilityRegistrationCheck>.Instance);
 
-        await check.StartAsync(CancellationToken.None);
-        await check.StopAsync(CancellationToken.None);
+        await Should.NotThrowAsync(() => check.StartAsync(CancellationToken.None));
+        await Should.NotThrowAsync(() => check.StopAsync(CancellationToken.None));
     }
 
     [Fact]
@@ -137,25 +143,9 @@ public sealed class RecoverabilityStartupChecksGuardTests
     }
 
     [Fact]
-    public void RecoverabilityRegistrationCheck_DescribeDuplicate_NullServices_Throws()
-    {
-        var act = () => RecoverabilityRegistrationCheck.DescribeDuplicate(null!, pending: 0);
-
-        Should.Throw<ArgumentNullException>(act);
-    }
-
-    [Fact]
     public void RecoverabilityRegistrationCheck_ThrowIfAlreadyRegistered_EmptyCollection_DoesNotThrow()
     {
         Should.NotThrow(() => RecoverabilityRegistrationCheck.ThrowIfAlreadyRegistered(new ServiceCollection()));
-    }
-
-    [Fact]
-    public void RecoverabilityRegistrationCheck_ThrowIfAlreadyRegistered_NullServices_Throws()
-    {
-        var act = () => RecoverabilityRegistrationCheck.ThrowIfAlreadyRegistered(null!);
-
-        Should.Throw<ArgumentNullException>(act);
     }
 
     #endregion

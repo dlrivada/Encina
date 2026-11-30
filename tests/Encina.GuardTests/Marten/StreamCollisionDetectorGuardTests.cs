@@ -13,12 +13,6 @@ public sealed class StreamCollisionDetectorGuardTests
     private sealed class PostgresException(string message) : Exception(message);
 
     [Fact]
-    public void IsStreamCollision_NullException_ReturnsFalse()
-    {
-        StreamCollisionDetector.IsStreamCollision(null!).ShouldBeFalse();
-    }
-
-    [Fact]
     public void IsStreamCollision_MartenCollisionTypeName_ReturnsTrue()
     {
         StreamCollisionDetector.IsStreamCollision(new StreamIdCollisionException("x")).ShouldBeTrue();

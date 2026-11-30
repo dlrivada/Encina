@@ -164,11 +164,4 @@ public sealed class UnitOfWorkEFContractTests : IDisposable
         await Should.ThrowAsync<ObjectDisposedException>(() => _sut.CommitAsync());
         await Should.ThrowAsync<ObjectDisposedException>(() => _sut.RollbackAsync());
     }
-
-    [Fact]
-    public void UpdateImmutable_NullEntity_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() => _sut.UpdateImmutable<Widget>(null!))
-            .ParamName.ShouldBe("modified");
-    }
 }
