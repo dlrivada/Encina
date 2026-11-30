@@ -2658,8 +2658,8 @@ record ManifestFileEntry
 //             Meter / ActivitySource holder fields (any other body or initializer is executable);
 //   guard     no non-private method, constructor or primary constructor with a body that takes a
 //             reference-type parameter;
-//   contract  no public interface, no abstract type, and nothing that implements or extends a type outside the
-//             closed list of non-Encina bases.
+//   contract  no public interface with a default-bodied member (one without has no executable line, #4586), no
+//             abstract type, and nothing that implements or extends a type outside the closed list of non-Encina bases.
 // A file generated as *.g.cs is exempt for all three (the methodology excludes it from the obligations).
 
 // The verdict for one file and flag: Exempt, and the construct found (what exempts it, or what rejects it).
@@ -2898,13 +2898,19 @@ static class ZeroClassifier
         var hit = root.DescendantNodes().OfType<BaseTypeDeclarationSyntax>().Where(t => t is not EnumDeclarationSyntax)
             .Select(ContractHit).FirstOrDefault(h => h is not null);
         return hit is not null ? new(false, hit)
-            : new(true, "not a public interface or abstract type, and implements nothing outside the closed non-Encina list");
+            : new(true, "no public interface with a default member, no abstract type, and implements nothing outside the closed non-Encina list");
     }
 
     static string? ContractHit(BaseTypeDeclarationSyntax type)
     {
         var name = type.Identifier.Text;
-        if (type is InterfaceDeclarationSyntax && type.Modifiers.Any(SyntaxKind.PublicKeyword)) return $"public interface {name}";
+        // A public interface with no default-bodied member has no executable line for the contract flag to reach (#4586);
+        // one with a default member (a body, an accessor body, a static initializer) keeps its target.
+        if (type is InterfaceDeclarationSyntax iface && type.Modifiers.Any(SyntaxKind.PublicKeyword))
+        {
+            var defaultMember = iface.Members.Select(ExecutableReason).FirstOrDefault(r => r is not null);
+            return defaultMember is null ? null : $"public interface {name} with a default member ({defaultMember})";
+        }
         if (type is not InterfaceDeclarationSyntax && type.Modifiers.Any(SyntaxKind.AbstractKeyword)) return $"abstract type {name}";
         var contract = type.BaseList?.Types.Select(b => RightmostName(b.Type)).FirstOrDefault(n => !NonEncinaBases.Contains(n));
         return contract is null ? null : $"{name} implements or extends '{contract}', which may be an Encina-owned contract";
@@ -2967,6 +2973,7 @@ static class ZeroSelfTest
         ("contract: concrete class with no base", "contract", "public sealed class C { public void Run() { } }"),
         ("contract: enum", "contract", "public enum E : byte { A }"),
         ("contract: internal interface", "contract", "internal interface I { void Run(); }"),
+        ("contract: public interface without default members", "contract", "public interface IA { string Name { get; } void Run(string a); event EventHandler E; static abstract IA Create(); }"),
         ("contract: BCL bases only", "contract", "public sealed class X : Exception, IDisposable, IEquatable<X> { public void Dispose() { } public bool Equals(X o) => true; }"),
     ];
 
@@ -2998,7 +3005,10 @@ static class ZeroSelfTest
         ("guard: internal method", "guard", "internal static class G { internal static void Run(Foo foo) { } }", "method Run takes the reference-type parameter 'foo'"),
         ("guard: explicit interface implementation", "guard", "class G : IG { void IG.Run(string a) { } }", "method Run takes the reference-type parameter 'a'"),
         ("guard: indexer", "guard", "public class G { public int this[string k] { get { return 1; } } }", "indexer takes the reference-type parameter 'k'"),
-        ("contract: public interface", "contract", "public interface IA { }", "public interface IA"),
+        ("contract: public interface with a default method", "contract", "public interface IA { int A() => 1; }", "public interface IA with a default member"),
+        ("contract: public interface with a static member with a body", "contract", "public interface IA { static int B() { return 1; } }", "public interface IA with a default member"),
+        ("contract: public interface with a default accessor body", "contract", "public interface IA { int P { get => 1; } }", "public interface IA with a default member"),
+        ("contract: public interface with a static field initializer", "contract", "public interface IA { static readonly string S = \"s\"; }", "public interface IA with a default member"),
         ("contract: abstract class", "contract", "public abstract class B { }", "abstract type B"),
         ("contract: class implementing an interface", "contract", "public sealed class S : IOutboxStore { }", "S implements or extends 'IOutboxStore'"),
         ("contract: generic and qualified base", "contract", "public sealed record Q : Encina.IRequest<int> { }", "Q implements or extends 'IRequest'"),
