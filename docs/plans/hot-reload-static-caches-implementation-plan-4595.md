@@ -10,7 +10,7 @@
 
 ## Summary
 
-#425 clears nine static caches (the four dispatcher caches, the four authorization caches and, by exemption, `MediatorAssemblyScanner.Cache`). `git grep -E "static readonly.*(ConcurrentDictionary|ConditionalWeakTable)" src` on `origin/main` (`dd6017116`) finds 59 declarations in 28 assemblies. This plan covers the other 50, verified file by file:
+#425 clears nine static caches (the four dispatcher caches, the four authorization caches and, by exemption, `MediatorAssemblyScanner.Cache`). `git grep -E "static readonly.*(ConcurrentDictionary|ConditionalWeakTable)" src` on `origin/main` (`c3334270a`) finds 59 declarations in 28 assemblies. This plan covers the other 50, verified file by file:
 
 | Family | Declarations | Assemblies | Where | Shape of the host |
 |--------|-------------:|-----------:|-------|-------------------|
