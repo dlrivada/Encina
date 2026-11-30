@@ -2,7 +2,7 @@
 
 > **Issue**: [#4598](https://github.com/dlrivada/Encina/issues/4598)
 > **Type**: Feature
-> **Verified against**: origin/main `dd6017116` (2026-11-30)
+> **Verified against**: origin/main `9bfcaedf5` (2026-11-30)
 > **Complexity**: Medium (6 phases, 6 pull requests of 10, 8, 12, 8, 7 and 12 files)
 > **Estimated Scope**: about 500 lines of production code and about 1,200 lines of tests
 > **Family**: Dapr (#387 core and state stores, #242 pub/sub, #4597 follow-ups) and the messaging tenancy family (#737 outbox, #738 saga, #760 inbox, #1257 the shared tenant-scope primitive, #747 and #761 module columns).
@@ -11,7 +11,7 @@
 
 ## Summary
 
-The state-store Outbox, Inbox and Saga stores planned by #387 build their keys as `encina:{store}:{id}` with no tenant, because the Messaging store contracts carry no tenant. The tenancy plans give those contracts one: `IOutboxMessage.TenantId` with a strict by-tenant read (#737), `ISagaState.TenantId` with tenant-aware lookups (#738) and a tenant-qualified inbox message id (#760). This issue makes the Dapr stores use it. State of `origin/main` (`dd6017116`):
+The state-store Outbox, Inbox and Saga stores planned by #387 build their keys as `encina:{store}:{id}` with no tenant, because the Messaging store contracts carry no tenant. The tenancy plans give those contracts one: `IOutboxMessage.TenantId` with a strict by-tenant read (#737), `ISagaState.TenantId` with tenant-aware lookups (#738) and a tenant-qualified inbox message id (#760). This issue makes the Dapr stores use it. State of `origin/main` (`9bfcaedf5`):
 
 - No Dapr code exists: `src/` has no `Encina.Dapr` and no `Encina.Dapr.StateStore` (case-insensitive grep for `dapr` over `src` finds nothing). The stores, the key builder `DaprStateKey`, the start check and the option `AllowSharedTenantKeys` are the plan of #387 (merged, code not on `main`), and the tenant members are the plans of #737, #738 and #760 (merged, code not on `main`; issues open). This plan starts after #387 pull requests 4 to 7 and the three tenancy plans are implemented (Prerequisites).
 - Today's contracts have no tenant: `IOutboxStore` (`src/Encina.Messaging/Outbox/IOutboxStore.cs`) addresses rows by id only (`MarkAsProcessedAsync(Guid messageId, ...)`, `MarkAsFailedAsync(Guid ...)`, `MarkAsExhaustedAsync(Guid ...)`, `RequeueExhaustedAsync(int maxRetries, IReadOnlyCollection<Guid>? messageIds, ...)`); `ISagaStore` (`src/Encina.Messaging/Sagas/ISagaStore.cs`) has `GetAsync(Guid sagaId, ...)`; `IInboxStore` (`src/Encina.Messaging/Inbox/IInboxStore.cs`) addresses rows by the string `messageId`. A grep of `src/Encina.Messaging/Outbox`, `Sagas` and `Inbox` for `TenantId` finds no member. This is why #387 fails closed instead: its start check refuses a host where multi-tenancy is registered unless `AllowSharedTenantKeys` is set.
