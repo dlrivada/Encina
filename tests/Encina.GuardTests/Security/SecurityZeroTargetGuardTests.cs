@@ -60,8 +60,10 @@ public sealed class SecretsConfigurationProviderGuardTests
     public void Load_WithReader_MapsTheKeyDelimiterToTheConfigurationSeparator()
     {
         var reader = Substitute.For<ISecretReader>();
+#pragma warning disable CA2012 // Use ValueTasks correctly - required for NSubstitute mocking pattern
         reader.GetSecretAsync("app--db", Arg.Any<CancellationToken>())
-            .Returns(new ValueTask<Either<EncinaError, string>>("s3cret"));
+            .Returns(_ => ValueTask.FromResult<Either<EncinaError, string>>("s3cret"));
+#pragma warning restore CA2012
         var services = new ServiceCollection().AddSingleton(reader).BuildServiceProvider();
         using var sut = new SecretsConfigurationProvider(
             services,
