@@ -355,7 +355,7 @@ REFERENCE FILES: src/Encina.Security.Audit/OperationAuditEntry.cs, src/Encina.Se
 <summary>Tasks</summary>
 
 1. Pull request 12: csproj (`Dapr.Actors` and `Dapr.Actors.AspNetCore` pinned after the probe; project references `Encina.Actors` and `Encina.Dapr`), `PublicAPI` files, `Encina.slnx`, options (`ServiceIdentity`), `DaprActorSystem : IActorSystem` (`GetActor<TActor>(ActorId)` returns `Left` when `TActor` is not a Dapr actor interface, `encina.actors.dapr_not_an_actor`, `InvalidRequest`, R3; the proxy is created through `ActorProxy` with the actor type and the id), `AddEncinaDaprActors`, unit tests, guard tests, DI test, manifest.
-2. Pull request 13: `EncinaDaprActor<TState>` (an `Actor` base: `SendAsync` through `RunAsServiceAsync`, state through the actor state manager, explicit `SaveStateAsync`), the tenant rule (a tenant inside an actor id is wire data: with tenancy on the call is denied, `encina.actors.tenant_not_verified`, `Forbidden`, R6, unless the application registered the tenant verifier #388 defines or the explicit, logged opt-in), `Log` 80267-80272, tests.
+2. Pull request 13: `EncinaDaprActor<TState>` (an `Actor` base: `SendAsync` through `RunAsServiceAsync`, state through the actor state manager, explicit `SaveStateAsync`), the tenant rule (a tenant inside an actor id is wire data: with tenancy on the call is denied, `encina.actors.tenant_not_verified`, `Forbidden`, R6, unless the application registered the tenant verifier #388 defines or the explicit, logged opt-in), `Log` 80266-80272, tests.
 3. Pull request 14: integration test with `daprd` and an actor-capable state component, README, changelog fragment `changelog.d/4597-dapr-actors.added.md`, justification files.
 
 </details>
@@ -441,7 +441,7 @@ REFERENCE FILES: .claude/skills/encina-docs/SKILL.md, changelog.d/README.md, doc
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `DaprCore` (#387) | 80253-80272 | The spare part of the range 80250-80299 that the #387 plan registers (ids 80250-80252 used there). Allocation, packed: workflows 80253-80256, secrets 80257, bindings 80258-80260, invocation 80261-80264, audit 80265, actors 80266-80272 (80266 is spare inside the actors slice and is used by the first actors message; actors needs 80266-80271 and keeps 80272 for the verifier opt-in warning). 80273-80299 stay spare. The registry on `main` has no Dapr row yet (#387 pull request 2 registers the range), so each pull request adds its claim row to "Plan claims inside existing ranges and blocks"; the new assemblies are added to the `DaprCore` entry of `AssemblyRanges` in `EncinaEventIdAllocationTests` (an entry may list several assemblies for one range). #4598 claims `DaprStateStore` 80303, not here. #4593 needs no id |
+| `DaprCore` (#387) | 80253-80272 | The spare part of the range 80250-80299 that the #387 plan registers (ids 80250-80252 used there). Allocation, packed: workflows 80253-80256, secrets 80257, bindings 80258-80260, invocation 80261-80264, audit 80265, actors 80266-80272 (seven messages, only if D5 is A; if not, 80266-80272 stay spare). 80273-80299 stay spare. The registry on `main` has no Dapr row yet (#387 pull request 2 registers the range), so each pull request adds its claim row to "Plan claims inside existing ranges and blocks"; the new assemblies are added to the `DaprCore` entry of `AssemblyRanges` in `EncinaEventIdAllocationTests` (an entry may list several assemblies for one range). #4598 claims `DaprStateStore` 80303, not here. #4593 needs no id |
 
 ### Estimated File Count
 
