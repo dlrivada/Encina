@@ -50,7 +50,7 @@ public sealed class AzureKeyVaultOptionsValidatorTests
         sut.Validate(null, options).Succeeded.ShouldBeTrue();
         sut.Validate(null, options).Succeeded.ShouldBeTrue();
 
-        logs.Count(2494, LogLevel.Warning).ShouldBe(1);
+        logs.Count(11244, LogLevel.Warning).ShouldBe(1);
     }
 
     [Fact]
