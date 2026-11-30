@@ -18,7 +18,15 @@
     },
     "GraphQLMediatorBridge.cs": {
       "defaultTests": ["unit", "guard"],
-      "reason": "Bridges Encina requests to GraphQL — testable with mocked IEncina"
+      "reason": "Bridges Encina requests to GraphQL — testable with mocked IEncina",
+      "targets": {
+        "unit": 95,
+        "guard": 20
+      },
+      "justifications": {
+        "unit": "Unit tests drive query, mutation and subscription paths, including the execution-timeout and failure branches, with a substitute IEncina, so every line is reachable.",
+        "guard": "Guard tests cover only the constructor and argument checks at the top of each method, which are a small share of the lines."
+      }
     },
     "IGraphQLMediatorBridge.cs": {
       "defaultTests": [],
