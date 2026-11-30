@@ -2,20 +2,20 @@
 
 > **Issue**: [#4596](https://github.com/dlrivada/Encina/issues/4596)
 > **Type**: Feature
-> **Complexity**: High (7 phases, 9 pull requests of 3 to 14 files)
-> **Estimated Scope**: ~1,500 lines of production code + ~2,800 lines of tests
-> **Family**: Aspire (aspire-2) follow-up. Sibling plans by number: #382 (its Design Choices 5 and 10 left `SendToService` and the extra strategies to this issue), #607 (`Encina.ServiceDiscovery`: `IServiceDiscoveryProvider`, `IEndpointSelector`), #1233 (`Encina.Http`: outbound auth, mTLS, rate limiting), #424, #425, #387, #391. **This plan owns the `Encina.Remote` package, the callee endpoint in `Encina.AspNetCore` and the three extra selectors.** Closed duplicate: #453.
+> **Complexity**: High (7 phases, 11 pull requests of 3 to 14 files)
+> **Estimated Scope**: ~1,600 lines of production code + ~3,000 lines of tests
+> **Family**: Aspire (aspire-2) follow-up. Sibling plans by number: #382 (its Design Choices 5 and 10 left `SendToService` and the extra strategies to this issue), #607 (`Encina.ServiceDiscovery`: `IServiceDiscoveryProvider`, `IEndpointSelector`), #1233 (`Encina.Http`: outbound auth, mTLS, rate limiting), #424, #425, #387, #391. **This plan owns the `Encina.Remote` contract package, the `Encina.Remote.Client` package, the callee endpoint in `Encina.AspNetCore` and the three extra selectors.** Closed duplicate: #453.
 
 ---
 
 ## Summary
 
-The issue asks for `IEncina.SendToService<TRequest, TResponse>(serviceName, request)` and the selection strategies `Random`, `LeastConnections` and `Weighted`. State of `origin/main` (`c3334270a`), verified by reading and grep:
+The issue asks for `IEncina.SendToService<TRequest, TResponse>(serviceName, request)` and the selection strategies `Random`, `LeastConnections` and `Weighted`. State of `origin/main` (`9bfcaedf5`), verified by reading and grep:
 
 | Item | Today | Owner of what remains |
 |------|-------|-----------------------|
 | A remote invocation protocol (wire format, endpoint mapping, authentication) | None. `IEncina` (`src/Encina/Abstractions/IEncina.cs:46`, `Send<TResponse>` returns `ValueTask<Either<EncinaError, TResponse>>`) is in-process; `Encina.Refit` sends REST requests to a fixed API through `IRestApiRequest<TApiClient, TResponse>` (`src/Encina.Refit/Abstractions/IRestApiRequest.cs:44`) | **This plan** (Design Choices 1 to 7) |
-| Service discovery and `IEndpointSelector` | Plans only: `src/Encina.ServiceDiscovery` does not exist; the plan of #607 defines `IServiceDiscoveryProvider`, `IEndpointSelector` and a round robin default | #607 (code before pull requests 5 and 7 here) |
+| Service discovery and `IEndpointSelector` | Plans only: `src/Encina.ServiceDiscovery` does not exist; the plan of #607 defines `IServiceDiscoveryProvider`, `IEndpointSelector` and a round robin default | #607 (code before pull requests 5 and 8 here) |
 | Outbound authentication, mTLS, rate limiting | Plan only: `src/Encina.Http` does not exist; the plan of #1233 defines `AddEncinaHttpClient` and `IOutboundAuthProvider` | #1233 (Design Choice 6) |
 | Tenant on the wire | The inbound side exists: `EncinaAspNetCoreOptions.TenantIdHeader` (`X-Tenant-ID`, `src/Encina.AspNetCore/EncinaAspNetCoreOptions.cs:24`) is honored only when `TrustTenantIdHeader` (`:44`, default `false`) is on and the principal carries no tenant claim (`:21`; the middleware logs a warning when it is on, `EncinaContextMiddleware.cs:86-88`) | **This plan** (Design Choice 5) |
 | Callers' request context | `IRequestContext` carries `CorrelationId`, `CausationId`, `IdempotencyKey` and `TenantId` (`src/Encina/Abstractions/IRequestContext.cs`) | **This plan** forwards them |
@@ -23,11 +23,13 @@ The issue asks for `IEncina.SendToService<TRequest, TResponse>(serviceName, requ
 
 Differences from the issue text: (1) `IEncina` has two implementers on `main` (`Encina`, `src/Encina/Core/Encina.cs:41`, and `FakeEncina`, `src/Encina.Testing.Fakes/FakeEncina.cs:42`), and core cannot reference `Encina.ServiceDiscovery` (it references core), so a member on the interface would need a second abstraction in core; Design Choice 2 decides it and the recommended shape is a separate `IRemoteDispatcher`. (2) `SendToService` is an HTTP call to a peer, not an `IEncina.Send`: the caller's own pipeline behaviors do not run for it, the callee's pipeline runs once, in the callee. (3) The issue's `SendToService<TRequest, TResponse>` takes both type arguments; a request type already fixes its response (`IRequest<TResponse>`), so the method here is `SendToService<TResponse>(serviceName, IRequest<TResponse> request, ...)`, the shape of `IEncina.Send`.
 
-**Delivered**: a new package `Encina.Remote` (wire contract, request registry, `SendToService` and the client that resolves, selects and posts), `MapEncinaRemote` in `Encina.AspNetCore` (the callee endpoint), `Random`, `Weighted` and `LeastConnections` selectors with a per-service strategy in `Encina.ServiceDiscovery` (#607), an ADR for the protocol, a guide page and READMEs.
+**Acceptance mapping**: the issue's literal `IEncina.SendToService` call site is met only under Design Choice 2 option B; under the recommended option A the same operation is `IRemoteDispatcher.SendToService`. "Never targets a host outside discovery" is Design Choice 8; "strategies selectable per service" is Design Choice 9.
+
+**Delivered**: a contract package `Encina.Remote` (wire contract, request registry, errors, wire header options; it references only `Encina`), a client package `Encina.Remote.Client` (`SendToService`, which resolves, selects and posts), `MapEncinaRemote` in `Encina.AspNetCore` (the callee endpoint), `Random`, `Weighted` and `LeastConnections` selectors with a per-service strategy in `Encina.ServiceDiscovery` (#607), an ADR for the protocol, a guide page and READMEs.
 
 **Not in scope**: outbound auth providers, mTLS and rate limiting (#1233); the discovery contract and its backends (#607); streaming requests and notifications over the wire (`Send` of one request only); response caching; cross-endpoint failover (Resilience row of the matrix).
 
-**Affected packages**: `Encina.Remote` (new), `Encina.AspNetCore`, `Encina.ServiceDiscovery` (#607), `Encina` (EventId range for the client, to be assigned by the orchestrator).
+**Affected packages**: `Encina.Remote` (new), `Encina.Remote.Client` (new), `Encina.AspNetCore`, `Encina.ServiceDiscovery` (#607), `Encina` (EventId range for the client, to be assigned by the orchestrator).
 
 **Provider category**: none of the AGENTS.md section 5 categories; the selectors apply to every discovery backend of #607 through `IEndpointSelector`.
 
@@ -37,14 +39,14 @@ Differences from the issue text: (1) `IEncina` has two implementers on `main` (`
 
 | Code | `ErrorCategory` | Rule | Meaning |
 |------|-----------------|------|---------|
-| `encina.remote.service_not_configured` | `Internal` | R1 (a configuration entry is not a runtime entity) | The service name is not in `RemoteOptions.Services` |
+| `encina.remote.service_not_configured` | `Internal` | R1 (a configuration entry is not a runtime entity) | The service name is not in `RemoteClientOptions.Services`, or it has no configured client |
 | `encina.remote.request_not_registered` | `Internal` | R1 and R4 (a missing handler is `Internal`) | The request type has no contract name (caller) or the name is unknown (callee) |
 | `encina.remote.tenant_required` | `InvalidRequest` | R3 (a missing tenant is `InvalidRequest`) | The service requires a tenant and the context has none |
-| `encina.remote.invalid_payload` | `InvalidRequest` | R3 (the caller of the endpoint sent a malformed body; R4 covers our own failures) | The callee could not read the body (malformed JSON, over the size limit) |
+| `encina.remote.invalid_payload` | `Validation` | R3 (field rules: a body that fails the rules of its type) | The callee could not read the body (malformed JSON, over the size limit) |
 | `encina.remote.serialization_failed` | `Internal` | R4 | The caller could not serialize the request or read the response |
-| `encina.remote.unavailable` | `Unavailable` | R7 (`network_error`) | No endpoint for the service, or the connection failed |
+| `encina.remote.unavailable` | `Unavailable` | R7 (`network_error`, `rate_limited`) | No endpoint for the service, a connection failure or a 429 |
 | `encina.remote.timeout` | `Timeout` | R7 (`timeout`) | The call exceeded `RemoteServiceOptions.Timeout` |
-| `encina.remote.upstream_failed` | `UpstreamFailure` | R7 (`client_error`, `server_error`, `unexpected_response`; the upstream status is never passed through) | The callee answered a non-success status or an unreadable body |
+| `encina.remote.upstream_failed` | `UpstreamFailure` | R7 (`client_error`, `server_error`, `unexpected_response`: every 4xx and every 5xx, 503 included; the upstream status is never passed through) | The callee answered a non-success status or an unreadable body |
 
 Cancellation is never a `Left`: an `OperationCanceledException` of the caller's token propagates (AGENTS.md section 3, ADR-052), and a timeout of the HTTP call is told apart from it by the token.
 
@@ -66,7 +68,7 @@ Cancellation is never a `Left`: an `OperationCanceledException` of the caller's 
 
 ### Rationale
 
-B wins when the services are Encina services and the request type is the contract, the case the issue describes ("send a request to a named service"); A wins when the peers are existing REST APIs and the request already has an endpoint, where it is the less work. Under A the plan shrinks to pull request 4 (the client over Refit) and Design Choices 3, 4 and 7 lose their callee half; the selectors (pull requests 6 and 7) are unaffected. The wire contract under B: method `POST`, path `/_encina/requests/{name}` (the prefix is configurable), `application/json` with `System.Text.Json`, success `200` with the response as the JSON body (`Unit` answers `204`), failure as the Problem Details of `ToProblemDetails` (`src/Encina.AspNetCore/ProblemDetailsExtensions.cs:63`). An ADR records the protocol (ADR number assigned when the ADR pull request opens).
+B wins when the services are Encina services and the request type is the contract, the case the issue describes ("send a request to a named service"); A wins when the peers are existing REST APIs and the request already has an endpoint, where it is the less work. Under A the plan shrinks to pull request 5 and 6 (the client over Refit) and Design Choices 3, 4 and 7 lose their callee half; the selectors (pull requests 8 and 9) are unaffected. The wire contract under B: method `POST`, path `/_encina/requests/{name}` (the prefix is configurable), `application/json` with `System.Text.Json`, success `200` with the response as the JSON body (`Unit` answers `204`), failure as the Problem Details of `ToProblemDetails` (`src/Encina.AspNetCore/ProblemDetailsExtensions.cs:63`). An ADR records the protocol (ADR number assigned when the ADR pull request opens).
 
 **Class:** Dilemma
 
@@ -79,8 +81,8 @@ B wins when the services are Encina services and the request type is the contrac
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) A separate interface `IRemoteDispatcher.SendToService<TResponse>(string serviceName, IRequest<TResponse> request, CancellationToken)` in `Encina.Remote`, injected where a handler needs it and registered by `AddEncinaRemote`** | No change to `IEncina` or its implementers; the package is opt-in; core stays free of discovery and HTTP | The call reads `dispatcher.SendToService(...)` and not `encina.SendToService(...)` |
-| **B) A member of `IEncina`, backed by a core abstraction `IRemoteRequestDispatcher` that `Encina.Remote` implements** | The call site is exactly the issue's | Edits the two implementers on `main` (`Encina`, `src/Encina/Core/Encina.cs:41`, and `FakeEncina`, `src/Encina.Testing.Fakes/FakeEncina.cs:42`); core owns a remote abstraction every application carries |
+| **A) A separate interface `IRemoteDispatcher.SendToService<TResponse>(string serviceName, IRequest<TResponse> request, CancellationToken)` in `Encina.Remote.Client`, injected where a handler needs it and registered by `AddEncinaRemoteClient`** | No change to `IEncina` or its implementers; the package is opt-in; core stays free of discovery and HTTP | The call reads `dispatcher.SendToService(...)` and not `encina.SendToService(...)` |
+| **B) A member of `IEncina`, backed by a core abstraction `IRemoteRequestDispatcher` that `Encina.Remote.Client` implements** | The call site is exactly the issue's | Edits the two implementers on `main` (`Encina` and `FakeEncina`); core owns a remote abstraction every application carries |
 
 ### Chosen Option: **A — a separate dispatcher interface** (recommended, pending the maintainer)
 
@@ -99,14 +101,15 @@ A wins because pay-for-what-you-use (AGENTS.md section 1) keeps remote dispatch 
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) A new package `Encina.Remote` (contract, registry, client) and the callee endpoint in `Encina.AspNetCore` (`Remote/` folder), the host the issue names** | The client does not pull ASP.NET Core; the callee does not pull discovery; each side pays only for itself | Two places; `Encina.AspNetCore` gains a project reference to `Encina.Remote` for the shared contract |
-| **B) Everything inside `Encina.ServiceDiscovery` (#607)** | One package for the issue | A discovery package would own an HTTP protocol, a registry of request types and a minimal-API endpoint |
+| **A) Three pieces: `Encina.Remote` (contract: registry, errors, wire header options; references only `Encina`), `Encina.Remote.Client` (references `Encina.Remote`, `Encina.ServiceDiscovery` and `Microsoft.Extensions.Http`), and the callee in `Encina.AspNetCore` (`Remote/` folder, references only `Encina.Remote`)** | A host that only exposes requests pulls neither discovery nor the HTTP client stack; a caller pulls no ASP.NET Core; the contract is shared without a cycle (`Encina.Remote` cannot reference `Encina.AspNetCore`) | Two new packages; `Encina.AspNetCore` gains a small project reference to the contract |
+| **B) One package `Encina.Remote` with the contract and the client, the callee in `Encina.AspNetCore`** | One new package | Every `Encina.AspNetCore` consumer that exposes requests transitively pulls `Encina.ServiceDiscovery` and the HTTP client stack |
+| **C) Everything inside `Encina.ServiceDiscovery` (#607)** | One package for the issue | A discovery package would own an HTTP protocol, a registry of request types and a minimal-API endpoint |
 
-### Chosen Option: **A — `Encina.Remote` plus the callee in `Encina.AspNetCore`** (recommended, pending the maintainer)
+### Chosen Option: **A — contract, client and callee separate** (recommended, pending the maintainer)
 
 ### Rationale
 
-A wins on separation (the contract is shared, neither side drags the other's dependencies); B wins if the maintainer prefers fewer packages and accepts the dependency on `Microsoft.AspNetCore.App` inside the discovery package. The new package is `Encina.Remote` (SPEC-000 section 6 applies to cloud services only; nothing here needs one). The selectors stay in `Encina.ServiceDiscovery`, where `IEndpointSelector` lives, under both options.
+A wins on pay-for-what-you-use (AGENTS.md section 1); B wins if the maintainer prefers fewer packages and accepts the transitive dependency; C if the fewest packages matters most. The selectors stay in `Encina.ServiceDiscovery`, where `IEndpointSelector` lives, under every option.
 
 **Class:** Dilemma
 
@@ -119,7 +122,7 @@ A wins on separation (the contract is shared, neither side drags the other's dep
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Explicit registration: `AddEncinaRemote(r => r.Add<CreateOrder, OrderId>("orders.create"))` on both sides; the wire carries the registered name only; an unknown name is refused** | An allow-list: no type is resolved from a name the peer sends, so no assembly-qualified type name from the wire is ever loaded; the name is stable across refactors; each registration compiles a delegate once, with no reflection on the request path | A line per request type |
+| **A) Explicit registration: `AddEncinaRemote(r => r.Add<CreateOrder, OrderId>("orders.create"))` (a `RemoteRegistryBuilder`) on both sides; the wire carries the registered name only; an unknown name is refused** | An allow-list: no type is resolved from a name the peer sends, so no assembly-qualified type name from the wire is ever loaded; the name is stable across refactors; each registration compiles a delegate once, with no reflection on the request path | A line per request type |
 | **B) Attribute scanning (`[RemoteRequest("orders.create")]`) at startup** | Less boilerplate | A scan of assemblies at startup, a hidden allow-list, and the same name-to-type table anyway |
 | **C) The request type's `AssemblyQualifiedName` on the wire (the outbox convention, `OutboxWriter.cs:56`)** | Zero registration | Instantiating a type named by a peer is a deserialization risk; a rename breaks the contract |
 
@@ -127,7 +130,7 @@ A wins on separation (the contract is shared, neither side drags the other's dep
 
 ### Rationale
 
-A wins because the endpoint is reachable from the network, and fail closed (AGENTS.md section 3) means only registered names run; B wins if the number of remote requests is large enough that the registration lines hurt, in which case the attribute feeds the same registry; C wins only inside a single trusted deployment, which the outbox needs and a service boundary does not. The registry rejects duplicate names and invalid names (empty, whitespace, characters outside `[a-z0-9._-]`) at registration with `ArgumentException`, and an unknown name at call time is `encina.remote.request_not_registered`.
+A wins because the endpoint is reachable from the network, and fail closed (AGENTS.md section 3) means only registered names run; B wins if the number of remote requests is large enough that the registration lines hurt, in which case the attribute feeds the same registry; C wins only inside a single trusted deployment, which the outbox needs and a service boundary does not. The registry rejects duplicate names and invalid names (empty, whitespace, characters outside `[a-z0-9._-]`, longer than 128 characters) at registration with `ArgumentException`; an unknown name at call time is `encina.remote.request_not_registered`. A name read from the wire is checked against the same charset and length **before** it is logged or placed in an error, and a name that fails the check is logged as the literal `invalid`. A callee error code read from the wire for the `remote.code` metadata (Design Choice 7) is kept only when it matches `[a-z0-9._-]{1,64}`, else it is dropped.
 
 **Class:** Dilemma
 
@@ -147,7 +150,7 @@ A wins because the endpoint is reachable from the network, and fail closed (AGEN
 
 ### Rationale
 
-A wins because it adds no second trust rule and the callee's operator already decides it; B wins when services call each other directly with tokens and no gateway exists. On the caller, `RemoteServiceOptions.RequireTenant` is `true` by default when the container has an `ITenantProvider` registration (checked with `IServiceProviderIsService`, `src/Encina.Tenancy/Abstractions/ITenantProvider.cs:57`) and `false` otherwise; when it is true and `IRequestContext.TenantId` is null or whitespace the call returns `encina.remote.tenant_required` before any I/O (fail closed). The tenant id is forwarded verbatim: the registry and the load tracker are keyed by service name and endpoint, never by tenant, so no tenant-qualified key is created and the reserved `default` tenant segment has no special meaning here. Correlation (`X-Correlation-ID`), causation, and idempotency (`X-Idempotency-Key`) headers carry `IRequestContext.CorrelationId` and `IdempotencyKey`, with the callee's configured names (`EncinaAspNetCoreOptions.CorrelationIdHeader`, `IdempotencyKeyHeader`); W3C trace context is written by the HTTP client's own activity propagation, and no baggage is set (ADR-054 D4).
+A wins because it adds no second trust rule and the callee's operator already decides it; B wins when services call each other directly with tokens and no gateway exists. **Header names**: `Encina.Remote` cannot reference `Encina.AspNetCore`, so `RemoteWireOptions` (in `Encina.Remote`) holds `CorrelationIdHeader` (`X-Correlation-ID`), `TenantIdHeader` (`X-Tenant-ID`) and `IdempotencyKeyHeader` (`X-Idempotency-Key`), the same defaults as `EncinaAspNetCoreOptions`; the client writes them, and `MapEncinaRemote` compares them with the callee's `EncinaAspNetCoreOptions` at startup and throws `InvalidOperationException` when a name differs (fail closed: a tenant header the callee does not read would silently drop the tenant). On the caller, `RemoteServiceOptions.RequireTenant` is `true` by default when the container has an `ITenantProvider` registration (checked with `IServiceProviderIsService`, `src/Encina.Tenancy/Abstractions/ITenantProvider.cs:57`) and `false` otherwise; when it is true and `IRequestContext.TenantId` is null or whitespace the call returns `encina.remote.tenant_required` before any I/O. The tenant id is forwarded verbatim: the registry and the load tracker are keyed by service name and endpoint, never by tenant, so no tenant-qualified key is created and the reserved `default` tenant segment has no special meaning here. W3C trace context is written by the HTTP client's own activity propagation, and no baggage is set (ADR-054 D4).
 
 **Class:** Dilemma
 
@@ -167,7 +170,7 @@ A wins because it adds no second trust rule and the callee's operator already de
 
 ### Rationale
 
-A wins because the callee endpoint requires authorization by default (Design Choice 1) and a caller with no credentials would fail at run time instead of at configuration; B wins for a local two-host demo where both sides allow anonymous calls, which `AllowAnonymous = true` on the endpoint and `RemoteServiceOptions.AllowUnconfiguredClient = true` (logged) express explicitly. The package builds with the plain `IHttpClientFactory` and a named client `Encina.Remote.<service>`; #1233 code is a prerequisite for production use, not for the build.
+A wins because the callee endpoint requires authorization by default (Design Choice 1) and a caller with no credentials would fail at run time instead of at configuration; B wins for a local two-host demo where both sides allow anonymous calls. The explicit opt-out `RemoteServiceOptions.AllowUnconfiguredClient` (default `false`) is added in the **same pull request as the log message that reports it** (pull request 7, diagnostics), so no opt-out ever exists unlogged; before that pull request the client always fails closed. The package builds with the plain `IHttpClientFactory` and a named client `Encina.Remote.<service>`; #1233 code is a prerequisite for production use, not for the build.
 
 **Class:** Dilemma
 
@@ -180,14 +183,14 @@ A wins because the callee endpoint requires authorization by default (Design Cho
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Every non-success answer becomes `encina.remote.upstream_failed` (`UpstreamFailure`), with the callee's error code in the error metadata (`remote.code`) and never its message; 503 or a connection failure is `unavailable`, a timeout is `timeout`** | Follows ADR-062 R7 (the upstream status is never passed through); the caller's error stays in one family | A callee `Validation` error reaches the caller as `UpstreamFailure` plus a code in metadata |
+| **A) Every non-success answer becomes `encina.remote.upstream_failed` (`UpstreamFailure`), with the callee's error code in the error metadata (`remote.code`, validated by Design Choice 4) and never its message; only a connection failure and a 429 are `unavailable`, a timeout is `timeout`; a 503 and every other 5xx are `upstream_failed`** | Follows ADR-062 R7 (`network_error` and `rate_limited` are `Unavailable`, `server_error` and `client_error` are `UpstreamFailure`; the upstream status is never passed through); the caller's error stays in one family | A callee `Validation` error reaches the caller as `UpstreamFailure` plus a code in metadata |
 | **B) The callee's `ErrorCategory` is recreated on the caller (a callee `Validation` stays `Validation`)** | The caller handles the same categories as local calls | The caller would trust a category from the wire; the status mapping of R7 is bypassed |
 
 ### Chosen Option: **A — `UpstreamFailure` with the remote code in metadata** (recommended, pending the maintainer)
 
 ### Rationale
 
-A wins because ADR-062 R7 defines outbound failures this way; B wins if the maintainer wants a remote call to be indistinguishable from a local one. The metadata value is the callee's error code only; messages, bodies and headers never enter an error, a log or a tag (AGENTS.md section 3, `EncinaError.Message` rule).
+A wins because ADR-062 R7 defines outbound failures this way, as the `Encina.Refit` precedent does (5xx is `encina.outbound.server_error`); B wins if the maintainer wants a remote call to be indistinguishable from a local one. The metadata value is the callee's error code only; messages, bodies and headers never enter an error, a log or a tag (AGENTS.md section 3, `EncinaError.Message` rule).
 
 **Class:** Dilemma
 
@@ -200,7 +203,7 @@ A wins because ADR-062 R7 defines outbound failures this way; B wins if the main
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `SendToService` accepts a service name, checks it against `RemoteOptions.Services`, resolves its endpoints only through `IServiceDiscoveryProvider` and posts to the selected one; no URL, host or base address is ever accepted from the caller or the request** | The call can never reach a host discovery did not return; an unknown name is refused before any lookup | A service must be listed |
+| **A) `SendToService` accepts a service name, checks it against `RemoteClientOptions.Services`, resolves its endpoints only through `IServiceDiscoveryProvider` and posts to the selected one; no URL, host or base address is ever accepted from the caller or the request** | The call can never reach a host discovery did not return; an unknown name is refused before any lookup | A service must be listed |
 | **B) Accept any name the discovery backend knows, or a full URL** | Fewer settings | A caller-controlled name or URL reaches arbitrary hosts |
 
 ### Chosen Option: **A — configured names, discovery endpoints only**
@@ -248,7 +251,7 @@ A wins on isolation and testing; B wins if fewer files matter. `Random` takes an
 
 ### Rationale
 
-A wins because the selector contract stays #607's; B wins if all HTTP traffic through discovery must count, at the price of editing an unmerged contract. The tracker is in-process per host (the strategy balances this host's own calls), a counter per endpoint address in a `ConcurrentDictionary` pruned when the count returns to zero, so it cannot grow without bound.
+A wins because the selector contract stays #607's; B wins if all HTTP traffic through discovery must count, at the price of editing an unmerged contract. The tracker is in-process per host (the strategy balances this host's own calls): a counter per endpoint address in a `ConcurrentDictionary`; `Begin` increments with `AddOrUpdate`, and dispose decrements and removes the entry only through the atomic `TryRemove(KeyValuePair)` compare-and-remove when the count read is zero, retrying `Begin` if the entry was removed under it, so a concurrent `Begin` is never lost and the dictionary cannot grow without bound; a property test runs the interleavings.
 
 **Class:** Dilemma
 
@@ -258,15 +261,16 @@ A wins because the selector contract stays #607's; B wins if all HTTP traffic th
 
 ## Implementation Phases
 
-### Phase 1: Protocol ADR and the `Encina.Remote` contract (pull requests 1 and 2)
+### Phase 1: Protocol ADR and the `Encina.Remote` contract (pull requests 1, 2 and 3)
 
-> **Goal**: The protocol is decided in an ADR and the shared contract (names, registry, errors) exists.
+> **Goal**: The protocol is decided in an ADR and the shared contract (names, registry, errors, header options) exists.
 
 <details>
 <summary>Tasks</summary>
 
-1. **Pull request 1 — ADR**: `docs/architecture/adr/<number>-remote-request-protocol.md` (the number is assigned when the ADR pull request opens) recording Design Choices 1, 4, 5 and 7 as the maintainer answered them, through `docs-writer`. Its row in `docs/architecture/adr/index.md` and the line of `docs/INVENTORY.md`.
-2. **Pull request 2 — package and contract**: `src/Encina.Remote/Encina.Remote.csproj` (net10.0; references `Encina`), `PublicAPI.Shipped.txt`, `PublicAPI.Unshipped.txt`, the project in `Encina.slnx`; `RemoteErrors.cs` (the eight codes of the Summary table, created with `EncinaErrors.Create(code, category, message)`); `IRemoteRequestRegistry.cs` and `RemoteRequestRegistry.cs` (`Add<TRequest, TResponse>(string name)` for `TRequest : IRequest<TResponse>`, `TryGetByName`, `TryGetByType`; duplicate and invalid names throw `ArgumentException`; each entry holds a compiled invoker delegate built once at registration); `ServiceCollectionExtensions.cs` (`AddEncinaRemote(this IServiceCollection, Action<RemoteRegistryBuilder>? = null)` registering the registry with `TryAddSingleton`); `.github/coverage-manifest/Encina.Remote.json`; the project reference in `tests/Encina.UnitTests/Encina.UnitTests.csproj` and `tests/Encina.GuardTests/Encina.GuardTests.csproj`; unit tests (names, duplicates, lookups, error categories), guard tests, a DI test with `ValidateOnBuild` and `ValidateScopes`.
+1. **Pull request 1 — ADR**: `docs/architecture/adr/<number>-remote-request-protocol.md` (the number is assigned when the ADR pull request opens) recording Design Choices 1, 4, 5 and 7 as the maintainer answered them, through `docs-writer`; its row in `docs/architecture/adr/index.md` and the line of `docs/INVENTORY.md`.
+2. **Pull request 2 — package and registry**: `src/Encina.Remote/Encina.Remote.csproj` (net10.0; references `Encina` only), `PublicAPI.Shipped.txt`, `PublicAPI.Unshipped.txt`, the project in `Encina.slnx`; `RemoteErrors.cs` (the codes of the Summary table that belong to the contract: `request_not_registered`, `invalid_payload`, `serialization_failed`; the others arrive with their first user); `IRemoteRequestRegistry.cs`, `RemoteRequestRegistry.cs` (`TryGetByName`, `TryGetByType`; each entry holds a compiled invoker delegate built once at registration) and `RemoteRegistryBuilder.cs` (`Add<TRequest, TResponse>(string name)` for `TRequest : IRequest<TResponse>`; duplicate and invalid names throw `ArgumentException`); `.github/coverage-manifest/Encina.Remote.json`; the project reference in `tests/Encina.UnitTests/Encina.UnitTests.csproj` and `tests/Encina.GuardTests/Encina.GuardTests.csproj`; unit tests (names, duplicates, lookups, error categories) and guard tests.
+3. **Pull request 3 — wire options and registration**: `RemoteWireOptions.cs` (the three header names of Design Choice 5, validated non-empty), `ServiceCollectionExtensions.cs` (`AddEncinaRemote(this IServiceCollection, Action<RemoteRegistryBuilder>? = null)` registering the registry and the wire options with `TryAdd*`, `IOptions<T>` not `T`), `PublicAPI.Unshipped.txt` and manifest edits, `tests/Encina.ContractTests/Remote/RemoteRequestRegistryContractTests.cs` and the reference in `tests/Encina.ContractTests/Encina.ContractTests.csproj`, an options unit test, a guard test for the extension, a DI test with `ValidateOnBuild` and `ValidateScopes`.
 
 </details>
 
@@ -278,11 +282,12 @@ CONTEXT:
 - Issue #4596, plan docs/plans/remote-dispatch-implementation-plan-4596.md. The Dilemmas D1 to D9 are recommended, pending the maintainer: follow the Maintainer Decisions section if it exists.
 
 TASK:
-Create the Encina.Remote package with the error codes, the request registry and AddEncinaRemote, with unit, guard and DI tests.
+Create the Encina.Remote package with the error codes, the request registry, its builder, the wire header options and AddEncinaRemote, with unit, guard, contract and DI tests, in the pull requests the plan names.
 
 KEY RULES:
+- Encina.Remote references only Encina: never ASP.NET Core, discovery or the HTTP client stack.
 - Create every error with EncinaErrors.Create(code, category: ErrorCategory.<X>, message: <constant text>); categories as in the plan's table; no header, body or credential in a message.
-- The registry is an allow-list: only registered names resolve; duplicates and invalid names throw ArgumentException at registration.
+- The registry is an allow-list: only registered names resolve; duplicates and invalid names (charset [a-z0-9._-], length 1-128) throw ArgumentException at registration.
 - AddEncinaRemote uses TryAdd* and registers every dependency it resolves; IOptions<T> not T.
 
 REFERENCE FILES:
@@ -295,7 +300,7 @@ REFERENCE FILES:
 
 ---
 
-### Phase 2: The callee endpoint (pull request 3)
+### Phase 2: The callee endpoint (pull request 4)
 
 > **Goal**: An Encina service answers `POST /_encina/requests/{name}` for registered requests.
 
@@ -304,10 +309,10 @@ REFERENCE FILES:
 
 1. `src/Encina.AspNetCore/Encina.AspNetCore.csproj` (edited): a project reference to `Encina.Remote`.
 2. `src/Encina.AspNetCore/Remote/RemoteEndpointOptions.cs` (public sealed): `PathPrefix` (default `/_encina/requests`), `MaxBodyBytes` (default 1,048,576, validated positive), `AllowAnonymous` (default `false`), `AuthorizationPolicy` (nullable).
-3. `Remote/RemoteEndpointExtensions.cs`: `MapEncinaRemote(this IEndpointRouteBuilder, Action<RemoteEndpointOptions>? = null)` returning `RouteGroupBuilder`; calls `RequireAuthorization(policy)` unless `AllowAnonymous` is set (an anonymous mapping logs a warning, EventId 232); fails closed when `IRemoteRequestRegistry` is not registered (throws `InvalidOperationException` at startup).
-4. `Remote/RemoteEndpointHandler.cs` (internal static): reads at most `MaxBodyBytes`, finds the name in the registry, deserializes with the registered type, calls the registered invoker through `IEncina.Send` with the context the existing `EncinaContextMiddleware` built, and answers `200` with the JSON response (`204` for `Unit`); a `Left` goes through `ToProblemDetails`; an unknown name is `encina.remote.request_not_registered`, a malformed or oversized body `encina.remote.invalid_payload`.
-5. `Remote/RemoteEndpointLog.cs` (`[LoggerMessage]`): ids **232-235** inside the existing `AspNetCore` range 200-249 (the claim table of `docs/engineering/eventid-block-registry.md` lists 208-231 as taken and 200-207 are used in `src`): 232 anonymous mapping, 233 unknown request name (the name, truncated, never the body), 234 invalid payload (the error code), 235 request failed (the error code). The registry row `| AspNetCore 200-249 | 232-235 | #4596 |` is added in the same pull request; the log call sites are in `RemoteEndpointHandler.cs` and `RemoteEndpointExtensions.cs`.
-6. `src/Encina.AspNetCore/PublicAPI.Unshipped.txt` and `.github/coverage-manifest/Encina.AspNetCore.json` (through `mechanical-fixer`); unit tests (a `TestServer`-free handler test with a `DefaultHttpContext`, anonymous-denied, unknown name, oversized body, `Unit` answer), guard tests, a DI/mapping test.
+3. `Remote/RemoteEndpointExtensions.cs`: `MapEncinaRemote(this IEndpointRouteBuilder, Action<RemoteEndpointOptions>? = null)` returning `RouteGroupBuilder`; calls `RequireAuthorization(policy)` unless `AllowAnonymous` is set (an anonymous mapping logs a warning, EventId 243); fails closed at startup (`InvalidOperationException`) when `IRemoteRequestRegistry` is not registered or when a header name of `RemoteWireOptions` differs from the callee's `EncinaAspNetCoreOptions` (Design Choice 5).
+4. `Remote/RemoteEndpointHandler.cs` (internal static): reads at most `MaxBodyBytes`, finds the name in the registry (a name failing the charset check is refused as unknown and logged as `invalid`), deserializes with the registered type, calls the registered invoker through `IEncina.Send` with the context the existing `EncinaContextMiddleware` built, and answers `200` with the JSON response (`204` for `Unit`); a `Left` goes through `ToProblemDetails`; an unknown name is `encina.remote.request_not_registered`, a malformed or oversized body `encina.remote.invalid_payload`.
+5. `Remote/RemoteEndpointLog.cs` (`[LoggerMessage]`): ids **243-246** inside the existing `AspNetCore` range 200-249. Evidence: `src` uses 200-207; the claim table of `docs/engineering/eventid-block-registry.md` lists 208-231; merged plans claim 232 (#141, `cascading-timeouts-implementation-plan-141.md`), 233-240 (#3994, `messaging-operations-endpoints-implementation-plan-3994.md`) and 241-242 (#159, `scheduling-analytics-implementation-plan-159.md`); the next free ids are 243-249, to be re-checked against the registry and the plans at work start (if they are taken, the ids are "to be assigned by the orchestrator"). 243 anonymous mapping, 244 unknown request name (the sanitized name), 245 invalid payload (the error code), 246 request failed (the error code). The registry row `| AspNetCore 200-249 | 243-246 | #4596 |` is added in the same pull request.
+6. `src/Encina.AspNetCore/PublicAPI.Unshipped.txt` and `.github/coverage-manifest/Encina.AspNetCore.json` (through `mechanical-fixer`); unit tests (handler with a `DefaultHttpContext`: anonymous-denied, unknown name, oversized body, `Unit` answer, header-name mismatch), guard tests, a mapping test.
 
 </details>
 
@@ -316,15 +321,15 @@ REFERENCE FILES:
 
 ```text
 CONTEXT:
-- Issue #4596, Phase 2 (pull request 3). Pull request 2 (Encina.Remote contract) is merged.
+- Issue #4596, Phase 2 (pull request 4). Pull requests 2 and 3 (Encina.Remote) are merged.
 
 TASK:
-Add MapEncinaRemote, its options, the handler, the log class (ids 232-235) and their tests.
+Add MapEncinaRemote, its options, the handler, the log class (ids 243-246, re-checked) and their tests.
 
 KEY RULES:
-- Fail closed: authorization is required unless AllowAnonymous is explicitly set (then a warning is logged); a missing registry fails at startup.
-- Only registered names run; never resolve a type from the wire.
-- Log error codes and the truncated request name only; never the body, headers or EncinaError.Message.
+- Fail closed: authorization is required unless AllowAnonymous is explicitly set (then a warning is logged); a missing registry or a header-name mismatch fails at startup.
+- Only registered names run; never resolve a type from the wire; validate the name against [a-z0-9._-]{1,128} before logging it.
+- Log error codes and the sanitized name only; never the body, headers or EncinaError.Message.
 - Tenant comes from the context EncinaContextMiddleware already built; do not read the tenant header here.
 
 REFERENCE FILES:
@@ -337,15 +342,16 @@ REFERENCE FILES:
 
 ---
 
-### Phase 3: The client and `SendToService` (pull requests 4 and 5)
+### Phase 3: The client and `SendToService` (pull requests 5, 6 and 7)
 
 > **Goal**: `SendToService` resolves the service through discovery, selects an endpoint and posts the request.
 
 <details>
 <summary>Tasks</summary>
 
-1. **Pull request 4 — client**: `Encina.Remote.csproj` (edited: references `Encina.ServiceDiscovery` of #607 and `Microsoft.Extensions.Http`), `Client/RemoteServiceOptions.cs` (`Timeout` default 30 seconds validated positive, `RequireTenant`, `AllowUnconfiguredClient`; `RemoteOptions.Services` is a dictionary name to `RemoteServiceOptions`), `Client/IRemoteDispatcher.cs` (public, `SendToService<TResponse>`) and `Client/RemoteDispatcher.cs` (internal sealed, created by DI: resolves endpoints through `IServiceDiscoveryProvider`, selects with `IEndpointSelector`, serializes with the registry entry, posts, maps the answer by Design Choice 7; no `DateTime.UtcNow` is read; its argument checks run through the interface), the registration in `ServiceCollectionExtensions.cs` (`AddEncinaRemote` gains `RemoteOptions`, the dispatcher, named clients through `IHttpClientFactory`), PublicAPI, manifest, unit tests (selection, headers, tenant required, each error code, cancellation propagates), guard tests, a DI test. **Needs #607 code** (`IServiceDiscoveryProvider`, `IEndpointSelector`).
-2. **Pull request 5 — observability**: `Diagnostics/RemoteDiagnostics.cs` (`ActivitySource` and `Meter` `Encina.Remote`; counter `encina.remote.requests` with tags `service.name`, `outcome` and, only when multi-tenancy is registered, the tenant tag of ADR-054 D4; span `encina.remote.send`), `Diagnostics/RemoteLog.cs` with the EventId range **to be assigned by the orchestrator** (claimed in `EventIdRanges.cs`, the registry and `EncinaEventIdAllocationTests` in this pull request once assigned), the call sites in `RemoteDispatcher.cs`, the `Encina` and `Encina.Remote` manifests and PublicAPI lines, unit tests. Logs carry the service name and error code, never an endpoint address, header or body.
+1. **Pull request 5 — client core**: `src/Encina.Remote.Client/Encina.Remote.Client.csproj` (references `Encina.Remote`, `Encina.ServiceDiscovery` of #607 and `Microsoft.Extensions.Http`), `PublicAPI.Shipped.txt`, `PublicAPI.Unshipped.txt`, the project in `Encina.slnx`, `RemoteClientOptions.cs` (`Services`: service name to `RemoteServiceOptions`), `RemoteServiceOptions.cs` (`Timeout` default 30 seconds validated positive, `RequireTenant`), `IRemoteDispatcher.cs` (public, `SendToService<TResponse>`), `RemoteDispatcher.cs` (internal sealed, created by DI: resolves endpoints through `IServiceDiscoveryProvider`, selects with `IEndpointSelector`, serializes with the registry entry, posts, maps the answer by Design Choice 7; no `DateTime.UtcNow` is read; argument checks run through the interface), the manifest, the project references in the Unit and Guard test projects, unit tests (selection, headers, tenant required, each error code, cancellation propagates) and guard tests through the interface. **Needs #607 code** (`IServiceDiscoveryProvider`, `IEndpointSelector`).
+2. **Pull request 6 — registration**: `ServiceCollectionExtensions.cs` (`AddEncinaRemoteClient(this IServiceCollection, Action<RemoteClientOptions>)` registering the options, the dispatcher and the named clients through `IHttpClientFactory` with `TryAdd*`), PublicAPI and manifest edits, a guard test and a DI test (`ValidateOnBuild`, `ValidateScopes`, with and without a configured client).
+3. **Pull request 7 — observability and the logged opt-out**: `Diagnostics/RemoteDiagnostics.cs` (`ActivitySource` and `Meter` `Encina.Remote`; counter `encina.remote.requests` with tags `service.name`, `outcome` and, only when multi-tenancy is registered, the tenant tag of ADR-054 D4; span `encina.remote.send`), `Diagnostics/RemoteLog.cs` with the EventId range **to be assigned by the orchestrator** (claimed in `EventIdRanges.cs`, the registry tables and `EncinaEventIdAllocationTests` in this pull request once assigned; messages: request failed with the error code, no endpoint for the service, and the unconfigured-client opt-out used), `RemoteServiceOptions.AllowUnconfiguredClient` (default `false`, added here with its log) and the call sites in `RemoteDispatcher.cs`, the `Encina` and `Encina.Remote.Client` manifests and PublicAPI lines, unit tests. Logs carry the service name and error code, never an endpoint address, header or body.
 
 </details>
 
@@ -354,16 +360,16 @@ REFERENCE FILES:
 
 ```text
 CONTEXT:
-- Issue #4596, Phase 3 (pull requests 4 and 5). Pull request 4 starts after the #607 code (IServiceDiscoveryProvider, IEndpointSelector) is on main.
+- Issue #4596, Phase 3 (pull requests 5 to 7). Pull request 5 starts after the #607 code (IServiceDiscoveryProvider, IEndpointSelector) is on main.
 
 TASK:
-Write the remote dispatcher, SendToService, the options and their tests; then the diagnostics.
+Write the remote dispatcher, SendToService, the options and their tests; then the registration; then the diagnostics.
 
 KEY RULES:
-- Endpoints come only from IServiceDiscoveryProvider for a name in RemoteOptions.Services (Design Choice 8); no URL from the caller.
+- Endpoints come only from IServiceDiscoveryProvider for a name in RemoteClientOptions.Services (Design Choice 8); no URL from the caller.
 - A missing tenant when RequireTenant is true returns encina.remote.tenant_required before any I/O (fail closed).
-- Cancellation propagates as OperationCanceledException; an HTTP timeout is encina.remote.timeout.
-- Never log or tag EncinaError.Message, bodies, headers or endpoint addresses; no tenant-qualified keys.
+- 429 and connection failures are unavailable, a timeout is timeout, every other non-success (503 included) is upstream_failed; cancellation propagates as OperationCanceledException.
+- Never log or tag EncinaError.Message, bodies, headers or endpoint addresses; no tenant-qualified keys; validate remote.code from the wire before it enters metadata.
 - No EventId range is invented: use the one the orchestrator assigns.
 
 REFERENCE FILES:
@@ -377,15 +383,15 @@ REFERENCE FILES:
 
 ---
 
-### Phase 4: The extra selectors (pull requests 6 and 7)
+### Phase 4: The extra selectors (pull requests 8 and 9)
 
 > **Goal**: `Random`, `Weighted` and `LeastConnections` are selectable per service.
 
 <details>
 <summary>Tasks</summary>
 
-1. **Pull request 6 — Random, Weighted, dispatch**: in `Encina.ServiceDiscovery` (#607): `Selection/EndpointSelectionStrategy.cs`, `Selection/RandomEndpointSelector.cs`, `Selection/WeightedEndpointSelector.cs`, `Selection/PerServiceEndpointSelector.cs`, `ServiceDiscoveryOptions.cs` and `ServiceCollectionExtensions.cs` (edited: `Strategies`, keyed registrations), PublicAPI, manifest, unit tests, guard tests, a contract test (every selector returns an element of the given list and refuses an empty list), DI test. **Needs the #607 code.**
-2. **Pull request 7 — LeastConnections**: `Selection/IEndpointLoadTracker.cs`, `Selection/EndpointLoadTracker.cs`, `Selection/LeastConnectionsEndpointSelector.cs`, the tracker calls in `Encina.Remote` `RemoteDispatcher.cs`, registrations, PublicAPI, manifests, unit and guard tests, a property test (the counter never goes negative and returns to zero), the contract test extended.
+1. **Pull request 8 — Random, Weighted, dispatch**: in `Encina.ServiceDiscovery` (#607): `Selection/EndpointSelectionStrategy.cs`, `Selection/RandomEndpointSelector.cs`, `Selection/WeightedEndpointSelector.cs`, `Selection/PerServiceEndpointSelector.cs`, `ServiceDiscoveryOptions.cs` and `ServiceCollectionExtensions.cs` (edited: `Strategies`, keyed registrations), PublicAPI, manifest, unit tests, guard tests, a contract test (every selector returns an element of the given list and refuses an empty list) with the `Encina.ContractTests.csproj` reference to `Encina.ServiceDiscovery`, a DI test. **Needs the #607 code.**
+2. **Pull request 9 — LeastConnections**: `Selection/IEndpointLoadTracker.cs`, `Selection/EndpointLoadTracker.cs` (atomic compare-and-remove of Design Choice 10), `Selection/LeastConnectionsEndpointSelector.cs`, the registrations in the `ServiceCollectionExtensions.cs` of `Encina.ServiceDiscovery` and `Encina.Remote.Client`, the tracker calls in `RemoteDispatcher.cs`, PublicAPI, manifests (2), unit and guard tests, a property test with the `Encina.PropertyTests.csproj` reference to `Encina.ServiceDiscovery` (the counter never goes negative, returns to zero and loses no concurrent `Begin`), the contract test extended.
 
 </details>
 
@@ -394,7 +400,7 @@ REFERENCE FILES:
 
 ```text
 CONTEXT:
-- Issue #4596, Phase 4 (pull requests 6 and 7). The #607 selector code is on main.
+- Issue #4596, Phase 4 (pull requests 8 and 9). The #607 selector code is on main.
 
 TASK:
 Add the strategies, the per-service dispatcher, the load tracker and their tests.
@@ -402,7 +408,7 @@ Add the strategies, the per-service dispatcher, the load tracker and their tests
 KEY RULES:
 - Do not change IEndpointSelector; strategies are keyed services dispatched by service name.
 - Weighted: smooth weighted round robin, weight from endpoint metadata "weight" (missing or invalid = 1, 0 excludes); all excluded or an empty list is encina.servicediscovery.no_healthy_endpoint.
-- Random takes an injectable Random; the tracker counts per endpoint address and prunes entries at zero.
+- Random takes an injectable Random; the tracker counts per endpoint address and removes an entry only by atomic compare-and-remove at zero.
 
 REFERENCE FILES:
 - docs/plans/service-discovery-implementation-plan-607.md (Selection)
@@ -420,7 +426,7 @@ REFERENCE FILES:
 <details>
 <summary>Tasks</summary>
 
-1. Multi-tenancy, idempotency, observability, validation, logging: Phases 2 and 3; fail-closed behavior is tested for the missing tenant, the unknown service, the anonymous endpoint and the unknown request name.
+1. Multi-tenancy, idempotency, observability, validation, logging: Phases 2 and 3; fail-closed behavior is tested for the missing tenant, the unknown service, the anonymous endpoint, the header-name mismatch and the unknown request name.
 2. Resilience is deferred to #1233 (its `AddEncinaHttpClient` adds the standard resilience handler); this plan adds no retry, and a retry of a command needs the idempotency key, which the dispatcher forwards.
 3. No ModuleId is forwarded (the matrix row).
 
@@ -447,31 +453,33 @@ REFERENCE FILES:
 
 ---
 
-### Phase 6: Testing (pull request 8 and the targets of every pull request)
+### Phase 6: Testing (pull request 10 and the targets of every pull request)
 
 > **Goal**: Every flag reaches its target in the pull request that sets it; two hosts talk to each other.
 
 <details>
 <summary>Tasks</summary>
 
-1. **Unit, Guard** in pull requests 2 to 7. **Contract** (pull requests 2 and 6): the registry and every `IEndpointSelector` obey their contract. **Property** (pull request 7): the load tracker invariants. **Integration** (pull request 8): `tests/Encina.IntegrationTests/Remote/TwoHostRemoteTests.cs` starts two in-process hosts (the callee with `MapEncinaRemote`, the caller with `AddEncinaRemote`, an in-memory discovery provider returning the callee's address), sends a command and a query, checks tenant propagation with `TrustTenantIdHeader` on and off, the fail-closed cases (no tenant, anonymous endpoint, unknown name) and a timeout; no Docker is needed, so it carries no `[Collection]` fixture. **Load, Benchmark**: not applicable (a network client over `HttpClient`; justified in the pull request).
-2. Per-file targets (each reached by the tests of the pull request named; new files have no baseline; the existing manifest rows quote `origin/main`):
+1. **Unit, Guard** in pull requests 2 to 9. **Contract** (pull requests 3 and 8). **Property** (pull request 9): the load tracker invariants. **Integration** (pull request 10): `tests/Encina.IntegrationTests/Remote/TwoHostRemoteTests.cs` starts two in-process hosts (the callee with `MapEncinaRemote`, the caller with `AddEncinaRemoteClient`, an in-memory discovery provider returning the callee's address), sends a command and a query, checks tenant propagation with `TrustTenantIdHeader` on and off, the fail-closed cases (no tenant, anonymous endpoint, unknown name, header-name mismatch) and a timeout; no Docker is needed, so it carries no `[Collection]` fixture. **Load, Benchmark**: not applicable (a network client over `HttpClient`; justified in the pull request).
+2. Per-file targets (each reached by the tests of the pull request named; new files have no baseline; the existing manifest rows quote `origin/main`). **The integration targets are written in the manifests of pull request 10, which carries the two-host test**, not earlier:
 
    | File (pull request) | Unit | Guard | Contract | Property | Integration | Justification |
    |------|-----:|------:|---------:|---------:|------------:|---------------|
    | `RemoteErrors.cs` (2) | 90 | 0 | 0 | 0 | 0 | Constants and factories read by every error test; no parameters to guard |
-   | `RemoteRequestRegistry.cs` (2) | 95 | 30 | 90 | 0 | 0 | Every branch of registration and lookup; guard reaches the argument checks, the contract suite the lookup rules |
-   | `Encina.Remote` `ServiceCollectionExtensions.cs` (2, 4) | 90 | 30 | 0 | 0 | 0 | Registration and the DI test; guard reaches the null arguments |
-   | `RemoteEndpointHandler.cs` (3) | 90 | 0 | 0 | 0 | 70 | Internal; every status path with a `DefaultHttpContext`; the two-host test adds the end-to-end flag; no checked parameter, so no guard test |
-   | `RemoteEndpointExtensions.cs` (3) | 85 | 20 | 0 | 0 | 70 | Mapping and the fail-closed startup checks; guard reaches the null checks |
-   | `RemoteEndpointOptions.cs`, `RemoteServiceOptions.cs` (3, 4) | 95 | 0 | 0 | 0 | 0 | Defaults and validation; no public method with parameters beyond property setters |
-   | `RemoteEndpointLog.cs` (3) | 90 | 0 | 0 | 0 | 0 | Generated methods called by the handler tests |
-   | `RemoteDispatcher.cs` (4, 5) | 90 | 20 | 0 | 0 | 75 | Selection, headers, each error code, cancellation; the guard flag reaches the argument checks of `SendToService` through the interface (the type is internal, its constructor is not tested directly); the two-host test is the integration flag |
-   | `IRemoteDispatcher.cs` (4) | 0 | 0 | 0 | 0 | 0 | An interface with no executable code |
-   | `RemoteDiagnostics.cs`, `RemoteLog.cs` (5) | 85 | 0 | 0 | 0 | 0 | Counters and spans asserted with a listener; generated log methods |
-   | `Random`, `Weighted`, `PerService` selectors (6) | 95 | 25 | 90 | 0 | 0 | Deterministic with an injected `Random`; the contract suite runs every selector |
-   | `LeastConnectionsEndpointSelector.cs`, `EndpointLoadTracker.cs` (7) | 95 | 25 | 90 | 80 | 0 | Counter invariants under the FsCheck property tests |
-   | `EventIdRanges.cs` (5, edit) | 95 (current, unchanged) | 0 | 0 | 0 | 0 | One new field read by the allocation test; the existing target is not lowered |
+   | `RemoteRequestRegistry.cs`, `RemoteRegistryBuilder.cs` (2; contract in 3) | 95 | 30 | 90 | 0 | 0 | Every branch of registration and lookup; guard reaches the argument checks, the contract suite (pull request 3) the lookup rules |
+   | `RemoteWireOptions.cs` (3) | 95 | 0 | 0 | 0 | 0 | Defaults and validation; no public method with parameters beyond property setters |
+   | `Encina.Remote` `ServiceCollectionExtensions.cs` (3) | 90 | 30 | 0 | 0 | 0 | Registration and the DI test; guard reaches the null arguments |
+   | `RemoteEndpointHandler.cs` (4; integration in 10) | 90 | 0 | 0 | 0 | 70 | Internal; every status path with a `DefaultHttpContext`; no checked parameter, so no guard test; the two-host test adds the end-to-end flag |
+   | `RemoteEndpointExtensions.cs` (4; integration in 10) | 85 | 20 | 0 | 0 | 70 | Mapping and the fail-closed startup checks; guard reaches the null checks |
+   | `RemoteEndpointOptions.cs` (4), `RemoteClientOptions.cs`, `RemoteServiceOptions.cs` (5, 7) | 95 | 0 | 0 | 0 | 0 | Defaults and validation; no public method with parameters beyond property setters |
+   | `RemoteEndpointLog.cs` (4) | 90 | 0 | 0 | 0 | 0 | Generated methods called by the handler tests |
+   | `RemoteDispatcher.cs` (5, 7, 9; integration in 10) | 90 | 20 | 0 | 0 | 75 | Selection, headers, each error code, cancellation; the guard flag reaches the argument checks of `SendToService` through the interface (the type is internal); the two-host test is the integration flag |
+   | `IRemoteDispatcher.cs` (5) | 0 | 0 | 0 | 0 | 0 | An interface with no executable code |
+   | `Encina.Remote.Client` `ServiceCollectionExtensions.cs` (6, 9) | 90 | 30 | 0 | 0 | 0 | Registration and the DI test; guard reaches the null arguments |
+   | `RemoteDiagnostics.cs`, `RemoteLog.cs` (7) | 85 | 0 | 0 | 0 | 0 | Counters and spans asserted with a listener; generated log methods |
+   | `Random`, `Weighted`, `PerService` selectors (8) | 95 | 25 | 90 | 0 | 0 | Deterministic with an injected `Random`; the contract suite runs every selector |
+   | `LeastConnectionsEndpointSelector.cs`, `EndpointLoadTracker.cs` (9) | 95 | 25 | 90 | 80 | 0 | Counter invariants under the FsCheck property tests |
+   | `EventIdRanges.cs` (7, edit) | 95 (current, unchanged) | 0 | 0 | 0 | 0 | One new field read by the allocation test; the existing target is not lowered |
 
 3. Run `crap-gate` for every touched method and `coverage-report.cs --check-justifications`; the dispatcher's send path is split into small methods (resolve, select, build, send, map) so none exceeds CRAP 10.
 
@@ -489,7 +497,7 @@ Measure per-flag coverage from the repository root, close the gaps, add the two-
 
 KEY RULES:
 - Tests execute real code; guard tests live in tests/Encina.GuardTests; never lower a manifest target.
-- The integration test uses in-process hosts and an in-memory discovery provider; no mocks of HttpClient.
+- The integration test uses in-process hosts and an in-memory discovery provider; no mocks of HttpClient; integration targets are written in pull request 10.
 
 REFERENCE FILES:
 - .github/coverage-manifest/Encina.AspNetCore.json
@@ -500,16 +508,16 @@ REFERENCE FILES:
 
 ---
 
-### Phase 7: Documentation & Finalization (pull request 9)
+### Phase 7: Documentation & Finalization (pull request 11)
 
 > **Goal**: A developer can expose and call a remote request and choose a strategy.
 
 <details>
 <summary>Tasks</summary>
 
-1. XML docs with `<example>` on `AddEncinaRemote`, `MapEncinaRemote`, `SendToService` and the strategies.
-2. A guide page and README sections for `Encina.Remote`, `Encina.AspNetCore` and `Encina.ServiceDiscovery` (through `docs-writer`): the wire contract, the trust boundary of the tenant header, authentication through #1233, the strategies and the weight metadata.
-3. `changelog.d/4596-remote-dispatch.added.md` (through `mechanical-fixer`); `docs/INVENTORY.md`.
+1. XML docs with `<example>` on `AddEncinaRemote`, `AddEncinaRemoteClient`, `MapEncinaRemote`, `SendToService` and the strategies.
+2. A guide page and README sections for `Encina.Remote.Client`, `Encina.AspNetCore` and `Encina.ServiceDiscovery` (through `docs-writer`): the wire contract, the trust boundary of the tenant header, authentication through #1233, the strategies and the weight metadata.
+3. `changelog.d/4596-remote-dispatch.added.md` (through `mechanical-fixer`).
 
 </details>
 
@@ -518,10 +526,10 @@ REFERENCE FILES:
 
 ```text
 CONTEXT:
-- Issue #4596, Phase 7 (pull request 9). Code merged.
+- Issue #4596, Phase 7 (pull request 11). Code merged.
 
 TASK:
-Write the guide, the README sections, the changelog fragment and the inventory line.
+Write the guide, the README sections and the changelog fragment.
 
 KEY RULES:
 - No hand-typed coverage figures; English only; no private application names.
@@ -540,16 +548,18 @@ REFERENCE FILES:
 | PR | Content | Files | Approx. lines |
 |----|---------|------:|--------------:|
 | 1 | ADR, `adr/index.md` row, `docs/INVENTORY.md` line | 3 | 220 |
-| 2 | `Encina.Remote` project, 2 PublicAPI files, `Encina.slnx`, `RemoteErrors`, `IRemoteRequestRegistry`, `RemoteRequestRegistry`, `ServiceCollectionExtensions`, manifest, unit, guard and DI tests, 2 test project references | 14 | 900 |
-| 3 | `Encina.AspNetCore.csproj`, options, extensions, handler, log, `PublicAPI.Unshipped.txt`, manifest, registry doc row, unit, guard and mapping tests | 11 | 1,000 |
-| 4 | `Encina.Remote.csproj` edit, options, `IRemoteDispatcher`, `RemoteDispatcher`, `ServiceCollectionExtensions` edit, PublicAPI, manifest, unit (2), guard and DI tests | 11 | 1,100 |
-| 5 | `RemoteDiagnostics`, `RemoteLog`, `RemoteDispatcher` edit, `EventIdRanges.cs`, allocation test map, registry doc, `Encina` and `Encina.Remote` PublicAPI, `Encina.json` and `Encina.Remote.json` manifests, unit test | 11 | 700 |
-| 6 | Strategy enum, `Random`, `Weighted`, `PerService` selectors, `ServiceDiscoveryOptions` and `ServiceCollectionExtensions` edits, PublicAPI, manifest, unit (2), guard, contract and DI tests | 13 | 1,000 |
-| 7 | Tracker interface and class, `LeastConnections` selector, `RemoteDispatcher` edit, PublicAPI, manifests (2), unit (2), guard, property tests, contract test edit | 12 | 800 |
-| 8 | Two-host integration test, in-memory discovery fixture, 2 manifests (`Encina.Remote.json`, `Encina.AspNetCore.json` integration targets), integration csproj reference | 5 | 450 |
-| 9 | Guide page, three README sections, changelog fragment | 5 | 320 |
+| 2 | `Encina.Remote` project, 2 PublicAPI files, `Encina.slnx`, `RemoteErrors`, `IRemoteRequestRegistry`, `RemoteRequestRegistry`, `RemoteRegistryBuilder`, manifest, unit and guard tests, 2 test project references | 13 | 800 |
+| 3 | `RemoteWireOptions`, `ServiceCollectionExtensions`, PublicAPI and manifest edits, options unit test, guard test, DI test, registry contract test, `Encina.ContractTests.csproj` reference | 9 | 550 |
+| 4 | `Encina.AspNetCore.csproj`, options, extensions, handler, log, `PublicAPI.Unshipped.txt`, manifest, registry doc row, unit, guard and mapping tests | 11 | 1,000 |
+| 5 | `Encina.Remote.Client` project, 2 PublicAPI files, `Encina.slnx`, `RemoteClientOptions`, `RemoteServiceOptions`, `IRemoteDispatcher`, `RemoteDispatcher`, manifest, unit (2) and guard tests, 2 test project references | 14 | 1,200 |
+| 6 | `ServiceCollectionExtensions`, PublicAPI and manifest edits, guard test, DI test | 5 | 350 |
+| 7 | `RemoteDiagnostics`, `RemoteLog`, `RemoteDispatcher` and `RemoteServiceOptions` edits, `EventIdRanges.cs`, allocation test map, registry doc, `Encina` and `Encina.Remote.Client` PublicAPI, `Encina.json` and `Encina.Remote.Client.json` manifests, unit test | 11 | 700 |
+| 8 | Strategy enum, `Random`, `Weighted`, `PerService` selectors, `ServiceDiscoveryOptions` and `ServiceCollectionExtensions` edits, PublicAPI, manifest, unit (2), guard, contract and DI tests, `Encina.ContractTests.csproj` reference | 14 | 1,000 |
+| 9 | Tracker interface and class, `LeastConnections` selector, two `ServiceCollectionExtensions` edits, `RemoteDispatcher` edit, PublicAPI, manifests (2), unit (2), guard, property test, contract test edit, `Encina.PropertyTests.csproj` reference | 14 | 900 |
+| 10 | Two-host integration test, in-memory discovery fixture, 2 manifests (`Encina.Remote.Client.json`, `Encina.AspNetCore.json`: integration targets), `Encina.IntegrationTests.csproj` reference | 5 | 450 |
+| 11 | Guide page, three README sections, changelog fragment | 5 | 320 |
 
-PR 1 is first (it records the maintainer's answers); PR 2 needs nothing; PR 3 needs PR 2; PR 4 needs PR 2 and the #607 code; PR 5 needs PR 4 and the EventId range assigned by the orchestrator; PR 6 needs the #607 code; PR 7 needs PR 4 and PR 6; PR 8 needs PR 3 and PR 4; PR 9 is last. No interface of `main` changes and no implementer is touched under Design Choice 2 A; under option B, `Encina` and `FakeEncina` (the two implementers on `main`) are edited in PR 4, adding 2 files. A pull request that measures over 15 files or 1,500 lines when briefed is split again.
+PR 1 is first (it records the maintainer's answers); PR 2 needs nothing; PR 3 needs PR 2; PR 4 needs PR 3; PR 5 needs PR 3 and the #607 code; PR 6 needs PR 5; PR 7 needs PR 6 and the EventId range assigned by the orchestrator; PR 8 needs the #607 code; PR 9 needs PR 6 and PR 8; PR 10 needs PR 4 and PR 6; PR 11 is last. No interface of `main` changes and no implementer is touched under Design Choice 2 A; under option B, `Encina` and `FakeEncina` (the two implementers on `main`) are edited in PR 5, adding 2 files (16 files: PR 5 then splits its guard tests into PR 6). A pull request that measures over 15 files or 1,500 lines when briefed is split again.
 
 ---
 
@@ -583,19 +593,19 @@ PR 1 is first (it records the maintainer's answers); PR 2 needs nothing; PR 3 ne
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.AspNetCore` | ids 232-235 inside 200-249 | Spare ids after the claims 208-231 of the registry; used in `src` 200-207; the claim row is added in pull request 3 |
-| `Encina.Remote` (new) | to be assigned by the orchestrator | A new range is claimed in `EventIdRanges.cs` in pull request 5, packed from its first id |
+| `Encina.AspNetCore` | ids 243-246 inside 200-249 | Used in `src`: 200-207; registry claims 208-231; merged plans claim 232 (#141), 233-240 (#3994), 241-242 (#159); re-check at work start; the claim row is added in pull request 4 |
+| `Encina.Remote.Client` (new) | to be assigned by the orchestrator | A new range is claimed in `EventIdRanges.cs` in pull request 7, packed from its first id |
 
 ### Estimated File Count
 
 | Category | Files | Notes |
 |----------|------:|-------|
-| Production code (new) | 24 | `Encina.Remote` 11, callee 5, selectors and tracker 7, ADR 1 |
-| Production code (edited) | 8 | `Encina.AspNetCore.csproj`, `ServiceCollectionExtensions` (2), `ServiceDiscoveryOptions`, `EventIdRanges.cs`, `RemoteDispatcher` edits, csproj of Remote |
-| Public API and manifests | 14 | PublicAPI files and manifests of four packages |
-| Tests | 14 | Unit, guard, DI, contract, property, integration |
+| Production code (new) | 28 | `Encina.Remote` 6, `Encina.Remote.Client` 8, callee 5, selectors and tracker 8, ADR 1 |
+| Production code (edited) | 10 | `Encina.AspNetCore.csproj`, `ServiceCollectionExtensions` (3), `ServiceDiscoveryOptions`, `EventIdRanges.cs`, `RemoteDispatcher` and options edits |
+| Public API, manifests, solution and project references | 24 | PublicAPI files and manifests of four packages, `Encina.slnx`, six test csproj references |
+| Tests | 18 | Unit, guard, DI, contract, property, integration |
 | Documentation | 8 | ADR index, inventory, registry doc rows, guide, three READMEs, fragment |
-| **Total** | **by the split table: 3 + 14 + 11 + 11 + 11 + 13 + 12 + 5 + 5 = 85 file touches over 9 pull requests** | The split table is the authority |
+| **Total** | **by the split table: 3 + 13 + 9 + 11 + 14 + 5 + 11 + 14 + 14 + 5 + 5 = 104 file touches over 11 pull requests** | The split table is the authority |
 
 ---
 
@@ -609,15 +619,15 @@ PROJECT CONTEXT:
 - Encina is a pre-1.0 .NET 10 / C# 14 library; Either<EncinaError, T>; no [Obsolete], no compatibility layers.
 - Issue #4596: SendToService and extra endpoint selection strategies. Plan: docs/plans/remote-dispatch-implementation-plan-4596.md; the Dilemmas D1 to D9 are recommended, pending the maintainer.
 
-IMPLEMENTATION OVERVIEW (9 pull requests, each builds alone):
-1. ADR. 2. Encina.Remote contract (registry, errors). 3. MapEncinaRemote in Encina.AspNetCore.
-4. SendToService and the dispatcher (needs #607 code). 5. Diagnostics and EventIds. 6. Random, Weighted, per-service dispatch.
-7. LeastConnections and the tracker. 8. Two-host integration test. 9. Documentation.
+IMPLEMENTATION OVERVIEW (11 pull requests, each builds alone):
+1. ADR. 2-3. Encina.Remote contract (registry, errors, wire options, DI). 4. MapEncinaRemote in Encina.AspNetCore.
+5-6. Encina.Remote.Client: SendToService, dispatcher, registration (needs #607 code). 7. Diagnostics and EventIds.
+8-9. Selectors and the load tracker. 10. Two-host integration test. 11. Documentation.
 
 KEY PATTERNS:
-- Only registered request names run; the wire carries a name, never a type name.
-- Endpoints only from discovery for configured service names; fail closed on unknown names, missing tenant and anonymous endpoints.
-- Remote failures are UpstreamFailure, Unavailable or Timeout (ADR-062 R7) with the remote code in metadata; cancellation propagates.
+- Only registered request names run; the wire carries a name, never a type name; names and remote codes from the wire are validated before logging.
+- Endpoints only from discovery for configured service names; fail closed on unknown names, missing tenant, anonymous endpoints and header-name mismatch.
+- Remote failures are UpstreamFailure (every 4xx and 5xx), Unavailable (connection, 429) or Timeout (ADR-062 R7) with the remote code in metadata; cancellation propagates.
 - The tenant header is trusted only under the callee's existing TrustTenantIdHeader flag.
 - Never log or tag EncinaError.Message, bodies, headers or addresses.
 
@@ -637,15 +647,15 @@ REFERENCE FILES:
 | # | Function | Status | Notes |
 |---|----------|--------|-------|
 | 1 | Caching | ❌ | Not applicable: a remote call is not cached here; the endpoint cache is #607's |
-| 2 | OpenTelemetry | ✅ | Pull request 5: `Encina.Remote` `ActivitySource` and `Meter`; W3C context by the HTTP client; tenant tag only where multi-tenancy is on (ADR-054 D4) |
-| 3 | Structured Logging | ✅ | Callee ids 232-235 (pull request 3); client range to be assigned by the orchestrator (pull request 5) |
+| 2 | OpenTelemetry | ✅ | Pull request 7: `Encina.Remote` `ActivitySource` and `Meter`; W3C context by the HTTP client; tenant tag only where multi-tenancy is on (ADR-054 D4) |
+| 3 | Structured Logging | ✅ | Callee ids 243-246 (pull request 4); client range to be assigned by the orchestrator (pull request 7) |
 | 4 | Health Checks | ❌ | Not applicable: reachability of the registry is #607's health check; a per-call remote check would duplicate it |
 | 5 | Validation | ✅ | Names, options and bodies validated; request validation runs in the callee's pipeline |
 | 6 | Resilience | ⏭️ | Deferred to #1233 (open): `AddEncinaHttpClient` brings the standard resilience handler; this plan adds no retry |
 | 7 | Distributed Locks | ❌ | Not applicable: no shared state beyond a per-process counter |
 | 8 | Transactions | ❌ | Not applicable: a remote call is outside the caller's unit of work, stated in the guide |
-| 9 | Idempotency | ✅ | The idempotency key is forwarded in the callee's configured header, so its inbox deduplicates |
-| 10 | Multi-Tenancy | ✅ | Design Choice 5: forwarded tenant, `RequireTenant` fails closed, callee trust flag; no tenant-qualified key is created |
+| 9 | Idempotency | ✅ | The idempotency key is forwarded in the configured header, so the callee's inbox deduplicates |
+| 10 | Multi-Tenancy | ✅ | Design Choice 5: forwarded tenant, `RequireTenant` fails closed, callee trust flag and startup header check; no tenant-qualified key is created |
 | 11 | Module Isolation | ❌ | Not applicable: `ModuleId` is an in-process scope and is not carried over the wire; the callee resolves its own modules |
 | 12 | Audit Trail | ❌ | Not applicable on the caller: the callee audits through the pipeline behaviors that run for the request; the caller records only telemetry |
 
@@ -653,14 +663,14 @@ REFERENCE FILES:
 
 ## Prerequisites & Dependencies
 
-- #607 code (`Encina.ServiceDiscovery`: `IServiceDiscoveryProvider`, `IEndpointSelector`) before pull requests 4, 6 and 7; only its plan is on `main`.
+- #607 code (`Encina.ServiceDiscovery`: `IServiceDiscoveryProvider`, `IEndpointSelector`) before pull requests 5, 8 and 9; only its plan is on `main`.
 - #1233 code (`Encina.Http`) is needed for authenticated production calls, not for the build or the tests of this plan.
-- An EventId range for `Encina.Remote` assigned by the orchestrator before pull request 5.
-- No package outside the .NET SDK is added: `Encina.Remote` uses `Microsoft.Extensions.Http` and `System.Text.Json`.
+- An EventId range for `Encina.Remote.Client` assigned by the orchestrator before pull request 7.
+- No package outside the .NET SDK is added: `Encina.Remote.Client` uses `Microsoft.Extensions.Http` and `System.Text.Json`.
 
 ---
 
 ## Next Steps
 
 1. The maintainer answers D1 to D9 when work on #4596 starts; the answers go into `## Maintainer Decisions` and the markers are removed.
-2. Pull request 1 (ADR), then 2 and 3 in order; 4 to 7 after the #607 code; 8 and 9 last.
+2. Pull request 1 (ADR), then 2 to 4 in order; 5 to 9 after the #607 code; 10 and 11 last.
