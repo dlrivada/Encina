@@ -75,17 +75,16 @@ A wins for operators who chose enhanced fan-out because the shared 2 MiB per sec
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Subscribe again as soon as the event stream ends (the service ends every subscription after five minutes, or earlier on an error), starting `AFTER_SEQUENCE_NUMBER` at the last continuation sequence number delivered and checkpointed** | The only correct way: a shard has at most one active subscription per consumer, so a second call while one is open fails; no gap and no duplicate beyond the at-least-once rule | The reader must treat a normal end as "reconnect", not as an error |
-| **B) Close the stream proactively before the five minutes and subscribe again** | Looks like the issue's wording "before the limit" | Needs a client-side timer for a limit the service already enforces; a close and re-open races the service's own end |
+| **A) Subscribe again as soon as the event stream ends (the service ends a subscription after five minutes, or earlier on an error), starting `AFTER_SEQUENCE_NUMBER` at the last continuation sequence number delivered and checkpointed** | No client timer; the service's own end is the trigger; no gap and no duplicate beyond the at-least-once rule | The reader must treat a normal end as "reconnect", not as an error |
+| **B) Renew proactively, as the issue words it ("re-subscribing before the five-minute limit"): a timer on `TimeProvider` calls `SubscribeToShard` again a safe margin before five minutes; the AWS API reference of `SubscribeToShard` says a new call made five seconds or more after the last successful one replaces the old connection** | Matches the issue's wording; no reconnect gap at the limit | A client timer for a limit the service enforces; two connections overlap briefly, so the reader must drop the old one and de-duplicate by sequence number |
 
-### Chosen Option: **A, re-subscribe on the end of the stream**
+### Chosen Option: **A, re-subscribe on the end of the stream** (recommended, pending the maintainer)
 
 ### Rationale
 
-The Kinesis Client Library (Java, version 2) re-subscribes from its fan-out publisher when a subscription completes, and the AWS documentation of `SubscribeToShard` limits a consumer to one active subscription per shard for five minutes; both make A the only option that keeps the position without error. The issue's "before the five-minute limit" is met by re-subscribing at the limit with no read gap.
+A is simpler and sufficient: the position is the continuation sequence number either way. B wins when a deployment cannot tolerate even the short reconnect gap at the limit and accepts the overlap handling. The exact `SubscribeToShard` replacement rule is re-read from the AWS API reference when the pull request starts and recorded in it.
 
-**Class:** Settled
-**Settled by:** Amazon Kinesis Client Library 2.x `FanOutRecordsPublisher` and the AWS Kinesis `SubscribeToShard` documentation (one active subscription per consumer and shard, five minutes)
+**Class:** Dilemma
 
 </details>
 
@@ -117,17 +116,17 @@ ADR-062 R1 makes a missing configuration entry `Internal`, R4 makes provider fai
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Unit tests over a substituted subscriber seam for every branch, plus LocalStack contract and integration tests if the probe shows `SubscribeToShard` is supported; otherwise those two flags are not claimed and the gap is listed in the pull request and the README** | Honest coverage; no cloud account; follows the local-emulator rule | The real event stream is untested when LocalStack lacks the call |
-| **B) Run the integration tests against real AWS** | Tests the real service | A cloud service without a free local emulator is outside 1.0 testing (SPEC-000 section 6, DEC-009); credentials in CI |
+| **A) LocalStack contract and integration tests when the probe shows `SubscribeToShard` is supported; when it is not, the conformance base of #240 still runs with the option on in the contract project, over the real reader with the substituted subscriber seam (real code executes, the contract criterion stays met), and only the integration flag is not claimed and the gap is listed in the pull request and the README** | The contract acceptance criterion is verifiable in both cases; no cloud account; follows the local-emulator rule | Without LocalStack support the real event stream is untested |
+| **B) When LocalStack lacks the call, claim neither contract nor integration targets and list both gaps** | Smaller | The acceptance criterion "the conformance base passes with the option on" becomes not verifiable |
+| **C) Run the integration tests against real AWS** | Tests the real service | A cloud service without a free local emulator is outside 1.0 testing (AGENTS.md section 5, SPEC-000 DEC-009); credentials in CI |
 
-### Chosen Option: **A, emulator or a listed gap**
+### Chosen Option: **A, emulator, with the contract base over the seam as the fallback** (recommended, pending the maintainer)
 
 ### Rationale
 
-AGENTS.md section 5 says the cloud-tied transports are tested with local emulators (LocalStack for AWS), which excludes B whatever the answers to D1 and D2.
+AGENTS.md section 5 excludes C. A wins because it keeps the issue's contract criterion met under both probe results; B wins only if running the conformance base over a seam is judged not to prove the contract.
 
-**Class:** Settled
-**Settled by:** AGENTS.md section 5 (Transports row: cloud-tied ones are tested with local emulators); SPEC-000 DEC-009
+**Class:** Dilemma
 
 </details>
 
@@ -144,7 +143,7 @@ AGENTS.md section 5 says the cloud-tied transports are tested with local emulato
 
 1. `EncinaAmazonKinesisOptions` gains `UseEnhancedFanOut` (default false), `CreateConsumerIfMissing` (default false) and `ConsumerActivationTimeout` (default 60 seconds); `ConsumerName` already exists in #612. `EncinaAmazonKinesisOptionsValidator` requires a non-blank `ConsumerName` of 1 to 128 characters from `[A-Za-z0-9_.-]` when `UseEnhancedFanOut`, a positive timeout, and rejects `CreateConsumerIfMissing` without `UseEnhancedFanOut`. No secret is added.
 2. `KinesisStreamConsumerRegistrar` (internal, with an internal interface): `DescribeStreamSummaryAsync` for the stream ARN, `DescribeStreamConsumerAsync`; when the consumer is missing and `CreateConsumerIfMissing`, `RegisterStreamConsumerAsync` (an already existing consumer from a concurrent instance is treated as found), then polls until `ACTIVE` bounded by `ConsumerActivationTimeout` on `TimeProvider`; returns the consumer ARN as `Either<EncinaError, string>`. It never deregisters (Design Choice 1).
-3. Codes added to `AmazonKinesisErrorCodes.cs` (Design Choice 4), `Log.cs` 40628 (consumer ready, Information, no names), DI (`TryAddSingleton` of the registrar; the DI test builds the provider with `ValidateOnBuild` and `ValidateScopes`), the claim row `AmazonKinesis | 40628-40629 | #4592` in the "Plan claims inside existing ranges and blocks" table of `docs/engineering/eventid-block-registry.md` (through `docs-writer`), and the `PublicAPI.Unshipped.txt` lines for the three options members (through `mechanical-fixer`).
+3. Codes `consumer_registration_failed`, `consumer_missing` and `consumer_activation_timeout` added to `AmazonKinesisErrorCodes.cs` (Design Choice 4; `subscribe_to_shard_failed` is added in pull request 2, where its emitter is), `Log.cs` 40628 (consumer ready, Information, no names), DI (`TryAddSingleton` of the registrar; the DI test builds the provider with `ValidateOnBuild` and `ValidateScopes`), the claim row `AmazonKinesis | 40628-40629 | #4592` in the "Plan claims inside existing ranges and blocks" table of `docs/engineering/eventid-block-registry.md` (through `docs-writer`), and the `PublicAPI.Unshipped.txt` lines for the three options members (through `mechanical-fixer`).
 4. Tests: `KinesisStreamConsumerRegistrarTests` (unit over substituted `IAmazonKinesis` and a fake clock: found, missing with opt-in off, registered, concurrent registration, activation timeout, cancellation propagates), `EncinaAmazonKinesisOptionsTests` edit, registration test edit, guard edit, manifest edit.
 
 </details>
@@ -154,7 +153,7 @@ AGENTS.md section 5 says the cloud-tied transports are tested with local emulato
 
 ```text
 CONTEXT: Encina.AmazonKinesis (#612) is merged: options, validator, publisher, shard reader, leases, health check. Enhanced fan-out is opt-in and needs a registered stream consumer.
-TASK: Add UseEnhancedFanOut, CreateConsumerIfMissing and ConsumerActivationTimeout with validation, the internal consumer registrar, four error codes, the log message 40628 and their tests.
+TASK: Add UseEnhancedFanOut, CreateConsumerIfMissing and ConsumerActivationTimeout with validation, the internal consumer registrar, three error codes, the log message 40628 and their tests.
 KEY RULES: no secret in options; ADR-062 categories named in code (Internal R4, Internal R1, Timeout R7); constant error messages, no stream or consumer name in a message; time only through TimeProvider; cancellation propagates, never a Left; never deregister; TryAdd registrations with a DI test (ValidateOnBuild, ValidateScopes); PublicAPI, manifest and changelog through mechanical-fixer, the registry row through docs-writer.
 REFERENCE FILES: src/Encina.AmazonKinesis (after #612), src/Encina.AmazonSQS/EncinaAmazonSQSOptionsValidator.cs, docs/engineering/eventid-block-registry.md.
 ```
@@ -170,11 +169,11 @@ REFERENCE FILES: src/Encina.AmazonKinesis (after #612), src/Encina.AmazonSQS/Enc
 <details>
 <summary>Tasks</summary>
 
-1. `IKinesisShardReadLoop` (internal): the one operation the consumer host calls per held shard. The polling `KinesisShardReader` of #612 pull request 4 implements it (an edit, behavior unchanged), the host takes a read-loop factory selected by `UseEnhancedFanOut`, and a unit test proves the polling path is unchanged.
+1. `IKinesisShardReadLoop` and `KinesisShardReadLoopFactory` (internal, two files): the one operation the consumer host calls per held shard, and the factory selected by `UseEnhancedFanOut`. The polling `KinesisShardReader` of #612 pull request 4 implements the interface (an edit, behavior unchanged), the host takes the factory (an edit), and a unit test proves the polling path is unchanged.
 2. `KinesisEnhancedFanOutShardReader` (internal) behind a seam `IKinesisEventStreamSubscriber` that wraps the SDK's concrete event stream (a probe test at the start of the pull request, recorded in it, confirms the pinned SDK's request and stream shapes, as #242 does for its subscribe seam): start position from the checkpoint (`AFTER_SEQUENCE_NUMBER`) or `TRIM_HORIZON` when none, as the polling reader does; each event's records go through the handler, retry and dead-letter path of #612 and the checkpoint advances only as there (after success or a successful dead-letter write); the continuation sequence number carries the position across subscriptions; the end of the stream re-subscribes at once (Design Choice 3); a child-shard list on a closed shard marks it complete for the shard sync of #612. Records are consumed one event at a time, so a slow handler slows the stream through HTTP/2 flow control and nothing is buffered without bound.
-3. Failure handling per Design Choice 2: the loop catches per iteration and never lets an exception escape; a failed subscribe or a stream error is `encina.kinesis.subscribe_to_shard_failed`, retried with a capped backoff, logged as 40629 (Warning: code, shard index never the shard id value), and reported to the health state; the stopping token ends the loop.
-4. `Log.cs` 40629 (subscription ended abnormally or could not be re-established); `AmazonKinesisMetrics` gains the tag `read_path` (`polling` or `enhanced_fan_out`) on the existing `processed` and `dead_lettered` counters and the spans (no new instrument; the `Encina.OpenTelemetry` subscription is unchanged); DI registers the factory and the subscriber seam with `TryAdd`.
-5. Tests: `KinesisEnhancedFanOutShardReaderTests` (unit over the seam and a fake clock: position carried across subscriptions, resubscribe on end, handler failure retried then dead-lettered, checkpoint only after success, closed shard with children, backoff on failure, cancellation), `KinesisReadLoopSelectionTests`, `AmazonKinesisDiagnosticsTests` edit, registration test edit, manifest edit.
+3. Failure handling per Design Choice 2: the loop catches per iteration and never lets an exception escape; a failed subscribe or a stream error is `encina.kinesis.subscribe_to_shard_failed`, retried with a capped backoff, logged as 40629 (Warning: code, shard index never the shard id value), and reported to the internal health state of task 4; the stopping token ends the loop.
+4. `KinesisReadPathHealth.cs` (one file holding an internal interface and its internal singleton implementation; the reader writes it: healthy after a successful subscription or with the option off, unhealthy while retries run or the consumer is missing); the code `encina.kinesis.subscribe_to_shard_failed` added to `AmazonKinesisErrorCodes.cs` (`Internal`, R4); `Log.cs` 40629 (subscription ended abnormally or could not be re-established); DI registers the factory, the subscriber seam and the state with `TryAdd`.
+5. Tests: `KinesisEnhancedFanOutShardReaderTests` (unit over the seam and a fake clock: position carried across subscriptions, resubscribe on end, handler failure retried then dead-lettered, checkpoint only after success, closed shard with children, backoff on failure, cancellation), `KinesisReadLoopSelectionTests` (includes the state), registration test edit, manifest edit.
 
 </details>
 
@@ -192,16 +191,16 @@ REFERENCE FILES: src/Encina.AmazonKinesis/KinesisShardReader.cs (after #612), do
 
 ---
 
-### Phase 3: Health state (pull request 3)
+### Phase 3: Public health state, health check and read-path tag (pull request 3)
 
-> **Goal**: the health check is unhealthy when a subscription cannot be re-established.
+> **Goal**: the health check is unhealthy when a subscription cannot be re-established, and the telemetry carries the read path. Prerequisite: Phase 2 (the state exists there as an internal type).
 
 <details>
 <summary>Tasks</summary>
 
-1. `IKinesisReadPathHealth` (public interface, `bool IsHealthy { get; }`) and an internal singleton implementation the reader writes (healthy after a successful subscription or when the option is off; unhealthy after the retries of Design Choice 2 start, and while a missing consumer is reported). The existing `AmazonKinesisHealthCheck` (#612 pull request 6) takes the interface as a new constructor parameter (a public constructor never takes the internal type) and adds the state to its result text by check name only; its `DescribeStreamSummaryAsync` check stays.
-2. DI registers the implementation with `TryAddSingleton`; the registration test resolves the health check with `ValidateOnBuild` and `ValidateScopes`.
-3. Tests: `AmazonKinesisHealthCheckTests` edit (healthy, unhealthy by state), `KinesisReadPathHealthTests`, guard edit (null state throws), manifest edit, `PublicAPI.Unshipped.txt` (through `mechanical-fixer`).
+1. The state interface of Phase 2 becomes `IKinesisReadPathHealth` (public, `bool IsHealthy { get; }`; the implementation stays internal). The existing `AmazonKinesisHealthCheck` (#612 pull request 6) takes the interface as a new constructor parameter (a public constructor never takes the internal type) and adds the state to its result text by check name only; its `DescribeStreamSummaryAsync` check stays.
+2. `AmazonKinesisMetrics` gains the tag `read_path` (`polling` or `enhanced_fan_out`) on the existing `processed` and `dead_lettered` counters and the spans (no new instrument; the `Encina.OpenTelemetry` subscription is unchanged); the registration test resolves the health check with `ValidateOnBuild` and `ValidateScopes`.
+3. Tests: `AmazonKinesisHealthCheckTests` edit (healthy, unhealthy by state), `AmazonKinesisDiagnosticsTests` edit, `KinesisReadPathHealthTests` edit, guard edit (null state throws), manifest edit, `PublicAPI.Unshipped.txt` (through `mechanical-fixer`).
 
 </details>
 
@@ -210,7 +209,7 @@ REFERENCE FILES: src/Encina.AmazonKinesis/KinesisShardReader.cs (after #612), do
 
 ```text
 CONTEXT: The enhanced reader writes failure state; the health check of #612 only calls DescribeStreamSummary.
-TASK: Add the public health-state interface, its internal implementation and the health check change, with tests.
+TASK: Make the health-state interface public, change the health check and add the read_path tag, with tests.
 KEY RULES: the result text names the check and the exception type only, never an error message; a public constructor never takes an internal type; TryAdd with a DI test.
 REFERENCE FILES: src/Encina.AmazonKinesis/Health/AmazonKinesisHealthCheck.cs (after #612), src/Encina.Messaging/Health.
 ```
@@ -228,7 +227,7 @@ REFERENCE FILES: src/Encina.AmazonKinesis/Health/AmazonKinesisHealthCheck.cs (af
 
 1. A probe test, first, records whether the pinned LocalStack supports `RegisterStreamConsumer`, `DescribeStreamConsumer` and `SubscribeToShard` (the #612 probe of its pull request 7 recorded the last one); the result is written in the pull request.
 2. When supported: `AmazonKinesisEnhancedFanOutConformanceTests`, a subclass of `TransportConformanceContractBase` (#240) with `UseEnhancedFanOut` and `CreateConsumerIfMissing` on, in `[Collection(LocalStackFixture.CollectionName)]`; `AmazonKinesisEnhancedFanOutIntegrationTests` (`[Trait("Category","Integration")]`, `[Trait("Transport","AmazonKinesis")]`): records arrive through the subscription, a restart resumes from the checkpoint, the consumer is registered once by two instances, a missing consumer with the opt-in off is reported unhealthy. The `LocalStackFixture` change (an additive `RegisterStreamConsumer` helper) and the project references are counted here.
-3. When not supported: no contract or integration targets are entered, the pull request lists the gap and the README says enhanced fan-out is unit tested only; the files of this phase shrink to the probe.
+3. When not supported (Design Choice 5, option A fallback): `AmazonKinesisEnhancedFanOutConformanceTests` still subclasses the conformance base in the contract project but builds the real reader over the substituted subscriber seam, so the contract criterion stays met; no integration targets are entered, and the pull request and the README list the gap.
 4. One manifest edit entering the contract and integration targets of the table below with their justifications (and nothing for a flag that has no test file in this pull request).
 
 </details>
@@ -260,12 +259,12 @@ REFERENCE FILES: tests/Encina.IntegrationTests/MessageBrokers/AmazonSQS, docs/pl
    | `KinesisStreamConsumerRegistrar.cs` (1) | 92 | 0 | 0 | 0 | 50 in 4 | A substituted client drives every branch; guard 0 because the type is internal and #612 sets guard 0 for its internal lease manager for the same reason; the integration target lands with its test file in pull request 4 |
    | `KinesisEnhancedFanOutShardReader.cs` (2) | 88 | 0 | 40 in 4 | 0 | 55 in 4 | The seam lets unit tests reach retry, resubscribe and checkpoint branches; the real event stream is reached only by the contract and integration tests |
    | Read-loop selection and factory (2) | 95 | 0 | 0 | 0 | 0 | A small switch on one option, fully unit tested; internal |
-   | `Diagnostics` and `Log.cs` edits (2) | 90 | 0 | 0 | 0 | 0 | Tag and generated methods called by the reader |
-   | `KinesisReadPathHealth.cs` (3) | 100 | 0 | 0 | 0 | 0 | One state holder, internal |
-   | `AmazonKinesisHealthCheck.cs` (3, edit) | 90 | 40 | 0 | 0 | 50 | The new constructor parameter is guarded (guard 40); healthy and unhealthy branches unit tested |
+   | `Log.cs` edit (2) and `AmazonKinesisMetrics.cs` edit (3) | 90 | 0 | 0 | 0 | 0 | Generated methods called by the reader; the tag asserted by the diagnostics test |
+   | `KinesisReadPathHealth.cs` (2, interface public from 3) | 100 | 0 | 0 | 0 | 0 | One state holder reached by the reader and health tests |
+   | `AmazonKinesisHealthCheck.cs` (3, edit) | 90 | 40 | 0 | 0 | 50 in 4 | The new constructor parameter is guarded (guard 40); healthy and unhealthy branches unit tested |
    | Options, validator, `AmazonKinesisErrorCodes.cs` (1, edits) | 100 | 0 | 0 | 0 | 0 | New rules and constants asserted one by one; no new guarded parameter |
 
-   No row of `Encina.AmazonKinesis.json` exists on `main` (the manifest is created by #612 pull request 1); the edited files keep the targets that plan sets and none is lowered.
+   A 0 in the Contract or Property column means no test of that flag is written for the file: the files are internal and reached by unit tests, and the contract base reaches the reader through its own row. No row of `Encina.AmazonKinesis.json` exists on `main` (the manifest is created by #612 pull request 1); the edited files keep the targets that plan sets and none is lowered.
 3. Build and test verification: zero warnings; every flag of every file at its target; `coverage-report.cs --check-justifications`; the local CRAP gate on the touched methods.
 
 </details>
@@ -319,12 +318,12 @@ REFERENCE FILES: .claude/skills/encina-docs/SKILL.md, changelog.d/README.md, src
 | Production code | 6 | registrar, read-loop interface, enhanced reader, subscriber seam, health-state interface and implementation (plus edits to the options, validator, codes, `Log`, host, metrics, health check, DI) |
 | Tests | 9 | registrar, reader, selection, health state, conformance subclass, integration test, probe, 2 edited test files counted in the pull requests |
 | **Pull request 1** | **13** | options edit, validator edit, registrar, codes edit, `Log` edit, DI edit, `PublicAPI.Unshipped.txt`, registrar test, options test edit, registration test edit, guard edit, manifest edit, registry doc edit; about 600 lines |
-| **Pull request 2** | **14** | read-loop interface, polling reader edit, host edit, enhanced reader, subscriber seam, codes edit, `Log` edit, metrics edit, DI edit, reader tests, selection test, diagnostics test edit, registration test edit, manifest edit; about 1,000 lines |
-| **Pull request 3** | **9** | health-state interface, implementation, health check edit, DI edit, health test edit, state test, guard edit, manifest edit, `PublicAPI.Unshipped.txt`; about 350 lines |
+| **Pull request 2** | **14** | read-loop interface, read-loop factory, polling reader edit, host edit, enhanced reader, subscriber seam, health-state file (internal interface and implementation), codes edit (`subscribe_to_shard_failed`), `Log` edit, DI edit, reader tests, selection and state test, registration test edit, manifest edit; about 1,000 lines |
+| **Pull request 3** | **9** | health-state file edit (interface public), health check edit, metrics edit, health test edit, diagnostics test edit, state test edit, guard edit, manifest edit, `PublicAPI.Unshipped.txt`; about 350 lines |
 | **Pull request 4** | **7** | probe test, conformance subclass, integration test, fixture edit, `ContractTests.csproj` and `IntegrationTests.csproj` edits (if absent), manifest edit; about 600 lines |
 | **Pull request 5** | **6** | README edit, configuration guide, changelog fragment, load and benchmark justification files, `docs/` index row; about 300 lines |
 
-Implementers and callers: the polling reader is the only implementer of `IKinesisShardReadLoop`, edited in pull request 2 together with its one caller, the consumer host; `AmazonKinesisHealthCheck` gains one constructor parameter and is created only by DI (verified by grep when pull request 3 starts, `new AmazonKinesisHealthCheck(` sites in tests are listed in that pull request). Each pull request builds alone in order 1 to 5.
+Implementers and callers: the polling reader is the only implementer of `IKinesisShardReadLoop`, edited in pull request 2 together with its one caller, the consumer host; `AmazonKinesisHealthCheck` gains one constructor parameter and is created only by DI (verified by grep when pull request 3 starts, `new AmazonKinesisHealthCheck(` sites in tests are listed in that pull request). Each pull request builds alone in order 1 to 5: the reader of pull request 2 writes only the internal state that pull request 2 creates, pull request 3 makes it public for the health check. The `Verified against` statements about `Encina.AmazonKinesis` (options, `ConsumerName`, host, reader, health check) are read from the #612 plan, not from code, because the package is not on `main`.
 
 ---
 
