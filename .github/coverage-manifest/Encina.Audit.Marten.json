@@ -283,11 +283,11 @@
       "reason": "Health check with mockeable service dependencies",
       "targets": {
         "unit": 90,
-        "guard": 0
+        "guard": 95
       },
       "justifications": {
         "unit": "Unit tests run the healthy and unhealthy paths (measured 95%).",
-        "guard": "Guard tests assert the constructor null check (4.76% measured); the CheckHealthAsync health outcomes are executed by the unit flag."
+        "guard": "Guard tests assert the constructor null check and run CheckHealthAsync for a missing key provider, no keys, a Left and a throwing provider (measured 95.2%)."
       }
     },
     "MartenAuditErrors.cs": {
@@ -329,12 +329,12 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 100,
-        "guard": 0,
+        "guard": 100,
         "integration": 100
       },
       "justifications": {
         "unit": "Unit tests cover null, named and blank policy ids (measured 100%).",
-        "guard": "Internal type: the guard test project has no access to it; the null check is asserted by a unit test.",
+        "guard": "Guard tests reach the internal validator through InternalsVisibleTo: null options throw and a null name validates (measured 100%).",
         "integration": "Every integration test builds the options through the validated registration (measured 100%)."
       }
     },
@@ -435,12 +435,12 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 100,
-        "guard": 0,
+        "guard": 75,
         "integration": 80
       },
       "justifications": {
         "unit": "Unit tests drive every branch of the guard with a substituted store and with a real Marten store built by the container (measured 100%).",
-        "guard": "Internal type: the guard test project has no access to it; its constructor null checks and its branches are asserted by unit tests.",
+        "guard": "Guard tests assert the three constructor null checks, SkippingFlags(null) and the lifecycle steps with no skipping flag (measured 76.3%); the violation and opt-out branches are covered by the unit flag.",
         "integration": "Integration tests start the guard against a real Marten store built by the container, with the flags set before and after the audit registration, left at Marten's defaults, and with the explicit opt-out (measured 83.7%); the remaining lines are the unverifiable-options branch, which needs a store whose options are not StoreOptions."
       }
     },
@@ -541,12 +541,12 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 100,
-        "guard": 0,
+        "guard": 100,
         "integration": 14
       },
       "justifications": {
         "unit": "NewId and IsValid are executed by every id and field-set test (measured 100%).",
-        "guard": "Internal type and the guard test project has no InternalsVisibleTo, so no guard test can execute it.",
+        "guard": "Guard tests reach the internal id factory through InternalsVisibleTo: a null time provider throws and a valid one creates a version 7 id (measured 100%).",
         "integration": "The fresh-store table test calls NewId; the field-set lookup is covered by unit tests (measured 14.8%)."
       }
     },

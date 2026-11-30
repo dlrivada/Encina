@@ -84,11 +84,11 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 80,
-        "guard": 0
+        "guard": 85
       },
       "justifications": {
         "unit": "The mapping tests run the entry-to-document conversions (measured 85%).",
-        "guard": "A document POCO has no parameters to guard."
+        "guard": "Guard tests assert that FromEntry rejects a null entry and that a valid entry round-trips through ToEntry (measured 85.5%)."
       }
     },
     "Auditing/AuditLogDocument.cs": {
@@ -354,18 +354,19 @@
     },
     "MongoDbIndexCreator.cs": {
       "defaultTests": [
-        "unit"
+        "unit",
+        "guard"
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 80,
-        "guard": 0,
+        "guard": 10,
         "integration": 0
       },
       "justifications": {
         "unit": "The index creation logic is testable with a mocked collection, which covers its branches without a running database.",
-        "guard": "This internal hosted service has no guard surface, because its only input comes from the container.",
+        "guard": "Guard tests assert the three constructor null checks and start the service with no feature enabled (measured 12.3%); the index creation per feature is covered by the unit flag.",
         "integration": "The hosted service needs a running host to start, so the integration contract creates the same unique index explicitly instead."
       }
     },
@@ -395,15 +396,16 @@
     },
     "Outbox/OutboxStoreMongoDB.cs": {
       "defaultTests": [
-        "integration"
+        "integration",
+        "contract"
       ],
       "defaultRule": "*StoreMongoDB.cs",
       "reason": "MongoDB store — needs real MongoDB",
-      "targets": { "unit": 100, "guard": 10, "contract": 0, "property": 0, "integration": 92 },
+      "targets": { "unit": 100, "guard": 10, "contract": 80, "property": 0, "integration": 92 },
       "justifications": {
         "unit": "OutboxStoreMongoDBTests drive every method and every Left path against a substituted collection and reach every executable line (measured 100%); the integration flag covers the same paths against a real MongoDB.",
         "guard": "Guard tests reject the invalid arguments of MarkAsExhaustedAsync before any driver call (measured 13%).",
-        "contract": "no IOutboxStore behavioural contract base exists; StoreContractTests is reflection-only",
+        "contract": "Contract tests run the real store over a substituted driver: every operation is a Right on success and a Left on a driver failure (measured 82.3%); the unit flag covers every filter and update.",
         "property": "No numeric invariants beyond the integration scenarios (a 0 with this reason).",
         "integration": "The shared outbox scenarios run every method against a real MongoDB container (measured 98%)."
       }
@@ -988,12 +990,12 @@
       "reason": "Internal extension helpers that dispatch to the session or plain collection overloads",
       "targets": {
         "unit": 95,
-        "guard": 0,
+        "guard": 10,
         "integration": 95
       },
       "justifications": {
         "unit": "Unit tests cover the session and plain overloads that the helpers dispatch to (measured 100%).",
-        "guard": "The helpers are internal and only dispatch to the session or plain overload, so their null checks belong to the driver (a 0 with this reason; measured 0%).",
+        "guard": "Guard tests run the insert helper with and without a session (measured 14.3%); the other helpers are covered by the unit flag.",
         "integration": "The integration tests run the helpers against a real replica set (measured 100%)."
       }
     },
