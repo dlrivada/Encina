@@ -201,13 +201,18 @@ public sealed partial class DistributedIdempotencyPipelineBehavior<TRequest, TRe
                 Right: _ => (false, (EncinaError?)null),
                 Left: e => (true, (EncinaError?)e));
 
+            // Not Match(Left: _ => default): LanguageExt rejects a null result, which a reference-type
+            // TResponse yields on the Left branch, so a failed request would never be stored (#4646).
+            TResponse? response = default;
+            result.IfRight(value => response = value);
+
             var nowUtc = _timeProvider.GetUtcNow().UtcDateTime;
             var entry = new IdempotencyEntry<TResponse>
             {
                 StartedAtUtc = nowUtc,
                 CompletedAtUtc = nowUtc,
                 IsSuccess = result.IsRight,
-                Response = result.Match(Right: v => v, Left: _ => default),
+                Response = response,
                 HasError = hasError,
                 Error = errorValue
             };
