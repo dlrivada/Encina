@@ -111,7 +111,7 @@ internal sealed class EncryptionOrchestrator : IEncryptionOrchestrator
         IRequestContext context,
         CancellationToken cancellationToken)
     {
-        var value = prop.GetValue(instance);
+        var value = prop.GetValue(instance!);
 
         if (value is not string plaintext)
         {
@@ -127,7 +127,7 @@ internal sealed class EncryptionOrchestrator : IEncryptionOrchestrator
             {
                 // Store as Base64-serialized representation for string properties
                 var serialized = SerializeEncryptedValue(encrypted);
-                prop.SetValue(instance, serialized);
+                prop.SetValue(instance!, serialized);
                 return null;
             },
             Left: e =>
@@ -197,7 +197,7 @@ internal sealed class EncryptionOrchestrator : IEncryptionOrchestrator
         IRequestContext context,
         CancellationToken cancellationToken)
     {
-        var value = prop.GetValue(instance);
+        var value = prop.GetValue(instance!);
 
         if (value is not string serialized)
         {
@@ -228,7 +228,7 @@ internal sealed class EncryptionOrchestrator : IEncryptionOrchestrator
         return result.MatchUnsafe<EncinaError?>(
             Right: plaintext =>
             {
-                prop.SetValue(instance, plaintext);
+                prop.SetValue(instance!, plaintext);
                 return null;
             },
             Left: e =>
