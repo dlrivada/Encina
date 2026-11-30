@@ -342,9 +342,9 @@ public static class EitherCollectionAssertions
             .Cast<EncinaError?>()
             .FirstOrDefault();
 
-        if (validationError.HasValue)
+        if (validationError is { } found)
         {
-            return validationError.Value;
+            return found;
         }
 
         Assert.Fail(message ?? $"Expected to find a validation error for property '{propertyName}' but none was found");
@@ -403,9 +403,9 @@ public static class EitherCollectionAssertions
             .Cast<EncinaError?>()
             .FirstOrDefault();
 
-        if (authError.HasValue)
+        if (authError is { } found)
         {
-            return authError.Value;
+            return found;
         }
 
         Assert.Fail(message ?? "Expected to find an authorization error but none was found");
