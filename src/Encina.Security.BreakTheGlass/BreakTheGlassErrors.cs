@@ -56,49 +56,50 @@ public static class BreakTheGlassErrors
     public static EncinaError ValidationFailed(string reason) =>
         EncinaErrors.Create(
             ValidationFailedCode,
+            ErrorCategory.Validation,
             "The break-the-glass request is not valid.",
             details: Reason(reason));
 
     /// <summary>Creates an unknown-scope error.</summary>
     /// <returns>The error.</returns>
     public static EncinaError ScopeUnknown() =>
-        EncinaErrors.Create(ScopeUnknownCode, "The break-the-glass scope is not declared.");
+        EncinaErrors.Create(ScopeUnknownCode, ErrorCategory.Validation,"The break-the-glass scope is not declared.");
 
     /// <summary>Creates an already-active error.</summary>
     /// <returns>The error.</returns>
     public static EncinaError AlreadyActive() =>
-        EncinaErrors.Create(AlreadyActiveCode, "An elevation for this user, subject and scope is already active.");
+        EncinaErrors.Create(AlreadyActiveCode, ErrorCategory.AlreadyExists,"An elevation for this user, subject and scope is already active.");
 
     /// <summary>Creates a not-found error.</summary>
     /// <returns>The error.</returns>
     public static EncinaError NotFound() =>
-        EncinaErrors.Create(NotFoundCode, "The break-the-glass elevation was not found.");
+        EncinaErrors.Create(NotFoundCode, ErrorCategory.NotFound,"The break-the-glass elevation was not found.");
 
     /// <summary>Creates a not-active error.</summary>
     /// <returns>The error.</returns>
     public static EncinaError NotActive() =>
-        EncinaErrors.Create(NotActiveCode, "The break-the-glass elevation is not active.");
+        EncinaErrors.Create(NotActiveCode, ErrorCategory.Conflict,"The break-the-glass elevation is not active.");
 
     /// <summary>Creates an already-reviewed error.</summary>
     /// <returns>The error.</returns>
     public static EncinaError AlreadyReviewed() =>
-        EncinaErrors.Create(AlreadyReviewedCode, "The break-the-glass elevation was already reviewed.");
+        EncinaErrors.Create(AlreadyReviewedCode, ErrorCategory.Conflict,"The break-the-glass elevation was already reviewed.");
 
     /// <summary>Creates a self-review error.</summary>
     /// <returns>The error.</returns>
     public static EncinaError SelfReview() =>
-        EncinaErrors.Create(SelfReviewCode, "An elevation cannot be reviewed by the user who opened it.");
+        EncinaErrors.Create(SelfReviewCode, ErrorCategory.Forbidden,"An elevation cannot be reviewed by the user who opened it.");
 
     /// <summary>Creates an audit-failed error (the operation fails closed).</summary>
     /// <returns>The error.</returns>
     public static EncinaError AuditFailed() =>
-        EncinaErrors.Create(AuditFailedCode, "The break-the-glass audit entry could not be written.");
+        EncinaErrors.Create(AuditFailedCode, ErrorCategory.Internal,"The break-the-glass audit entry could not be written.");
 
     /// <summary>Creates a store-failed error.</summary>
     /// <param name="exception">The provider exception, or <see langword="null"/>.</param>
     /// <returns>The error.</returns>
     public static EncinaError StoreFailed(Exception? exception = null) =>
-        EncinaErrors.Create(StoreFailedCode, "The break-the-glass store failed.", exception);
+        EncinaErrors.Create(StoreFailedCode, ErrorCategory.Internal,"The break-the-glass store failed.", exception);
 
     /// <summary>Creates a tenant-required error.</summary>
     /// <returns>The error.</returns>
