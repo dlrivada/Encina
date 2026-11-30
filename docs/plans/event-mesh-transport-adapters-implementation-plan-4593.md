@@ -2,8 +2,8 @@
 
 > **Issue**: [#4593](https://github.com/dlrivada/Encina/issues/4593)
 > **Type**: Feature
-> **Verified against**: origin/main `dd6017116` (2026-11-30)
-> **Complexity**: High (8 phases; the shared pieces and the Dapr adapter are 5 pull requests of 10, 3, 12, 8 and 7 files, then one or two pull requests of 11 to 15 files per further adapter)
+> **Verified against**: origin/main `9bfcaedf5` (2026-11-30)
+> **Complexity**: High (8 phases; the shared pieces and the Dapr adapter are 5 pull requests of 10, 3, 13, 8 and 10 files, then two pull requests of 14 and 13 files per further ingress adapter and one of 14 files per egress-only adapter)
 > **Estimated Scope**: about 350 lines of production code and 600 lines of tests per adapter package; about 450 lines for the shared pieces
 > **Family**: transport-new-2 follow-ups (#4592 Kinesis fan-out, #4593 this plan, #4597 and #4598 Dapr follow-ups). Related plans: #310 (the mesh and the port), #242 (the Dapr transport), #387 (the Dapr core).
 
@@ -97,7 +97,7 @@ A wins because the mesh's value is cross-transport hops, which need one shape; B
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Egress topic is `MeshTarget.NodeId`; ingress subscribes the topics listed in `IngressTopics` and filters by the subscription's pattern with `MeshEventMatcher` (an event of another type is acknowledged and skipped, not an error)** | A mesh target is a node, so the topic is the node's inbox; Dapr topics have no wildcard grammar, the matcher gives the mesh pattern meaning; no redelivery storm for events the node has no route for | The operator lists ingress topics in options; `MeshTarget.Region` is not mapped to a component (one adapter instance, one pub/sub component) |
+| **A) Egress topic is `MeshTarget.NodeId`; the adapter holds one transport subscription per entry of `IngressTopics` (opened on the first `SubscribeAsync`) and a local dispatcher: each `SubscribeAsync(pattern, handler)` registers its handler and matcher with the dispatcher, and an event is delivered to every handler whose pattern matches (several matching handlers all run; if one fails the delivery fails and the transport redelivers, at-least-once). An event that matches no registered pattern is acknowledged and skipped, because no subscription of this node asked for it** | A mesh target is a node, so the topic is the node's inbox; Dapr topics have no wildcard grammar and the matcher gives the mesh pattern meaning; two patterns on one topic cannot steal each other's events (one subscription, local fan-out); no redelivery storm for events the node has no route for | The operator lists ingress topics in options; an event of a type no subscription wants is dropped without a trace at this layer (the gateway's fail-closed `route_not_found` of #310 only sees events that reach it); `MeshTarget.Region` is not mapped to a component (one adapter instance, one pub/sub component); consumer-group semantics stay the mesh's, the adapter has none |
 | **B) Topic is the event type name; ingress subscribes one topic per exact type** | Pure publish-subscribe by type; no filter code | A pattern with `*` or `#` cannot be subscribed (Dapr topics are literal), and a target node has no address |
 
 ### Chosen Option: **A, node-addressed topics with an ingress filter** (recommended, pending the maintainer)
@@ -137,14 +137,14 @@ A wins when the transports already have retry limits and dead-letter topics (Dap
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) A health member on the port, `CheckHealthAsync(ct)` returning `Either<EncinaError, Unit>`, added in #310 pull request 5 before any adapter; each adapter delegates to its transport's own check** | The mesh health check and topology read every adapter the same way; the contract base can assert it | Amends the port of a plan that is merged but not implemented |
-| **B) No port member: the adapter registration names the transport's registered health check and the mesh reads it through `HealthCheckService`** | The port stays as planned | A health check that calls `HealthCheckService` can recurse into itself; the name coupling is a string |
+| **A) A health member on the port, `CheckHealthAsync(ct)` returning `Either<EncinaError, Unit>`; each adapter delegates to its transport's own check** | The mesh health check and topology read every adapter the same way; the contract base can assert it | Amends the port of the merged #310 plan, which has no such member: the amendment is a plan delta of #310 pull request 5 owned by whoever implements #310 (the orchestrator opens the correction issue); it blocks only the health case of this plan |
+| **B) No port member, as the #310 plan has it today: the mesh health check and topology read each adapter's health from the transport's registered health check (#310 Design Choice 10 and Phase 6), which the adapter registration names** | The port stays as planned; no amendment; the transport's own check (for Dapr `encina-dapr-pubsub` of #242) is reused | The name coupling is a string; a health check that reads other checks must avoid recursing into itself (#310's concern) |
 
-### Chosen Option: **A, a health member on the port** (recommended, pending the maintainer)
+### Chosen Option: **B, the port stays as #310 plans it** (recommended, pending the maintainer)
 
 ### Rationale
 
-A wins because the port is not implemented yet, so adding a member costs nothing and every adapter and the contract base can use it; B wins if the #310 plan must not change before its implementation starts. Dapr's adapter delegates to the health check of #242 (`encina-dapr-pubsub`).
+B is what the merged #310 plan decides, so it needs no amendment and no blocked pull request; A wins if the maintainer wants health on the port and accepts the #310 plan delta before any adapter exists. Phases 2 and 4 are written to hold under both answers: the contract base has no health case until D6 is answered (under A it gains one, under B the adapter registration carries the health check name), and the adapter's registration passes the transport's check name.
 
 **Class:** Dilemma
 
@@ -157,7 +157,7 @@ A wins because the port is not implemented yet, so adding a member costs nothing
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Each ingress-capable adapter is paired once with the Redis.PubSub adapter (the one broker with a shared fixture today, `RedisCollection`)** | N tests for N adapters; one container family | Two non-Redis adapters are never tested together |
+| **A) Each ingress-capable adapter is paired once with the Redis.PubSub adapter (the one broker with a shared fixture today, `RedisCollection`); the Dapr adapter, built before the Redis.PubSub adapter, is first paired with the #310 delegate adapter over `IRedisPubSubMessagePublisher`, and the real pair test with the `Encina.EventMesh.RedisPubSub` adapter lands in that adapter's pull request** | N tests for N adapters; one container family; no pull request uses a package built later | Two non-Redis adapters are never tested together |
 | **B) Every pair of ingress-capable adapters** | Finds pair-specific serialization faults | N squared tests and as many containers as adapters |
 
 ### Chosen Option: **A, each adapter against Redis.PubSub** (recommended, pending the maintainer)
@@ -177,17 +177,17 @@ A wins for cost and for the shared wire envelope (Design Choice 3), which makes 
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Pass `MeshEventMetadata.EventId` as the `messageId` argument of the transport publisher** | The consumer deduplicates on one id across hops; the same rule every existing publisher applies to the outbox row id | A transport without a message-id argument (Kafka's `ProduceAsync` takes a key) carries it in a header |
+| **A) Pass `MeshEventMetadata.EventId` as the `messageId` argument of the transport publisher** | The consumer deduplicates on one id across hops; the same rule every existing publisher applies to the outbox row id | A transport may constrain the id: Amazon SQS requires 1 to 128 printable ASCII characters without spaces when it is the deduplication id (`IAmazonSQSMessagePublisher.cs` line 64), so such an event id makes the egress return that transport's own `Left`, never a silently replaced id |
 | **B) Let the transport generate a new id per hop** | No mapping code | The id changes at every hop, so idempotency (the inbox) cannot span the mesh |
 
 ### Chosen Option: **A, the event id travels as the message id**
 
 ### Rationale
 
-Every publisher takes `messageId` and generates one only when the caller gives none (`src/Encina.AmazonSQS/IAmazonSQSMessagePublisher.cs` lines 22, 38 and 72); a new id per hop would break the inbox rule of AGENTS.md section 3.
+Every publisher takes `messageId` and generates one only when the caller gives none: `IRedisPubSubMessagePublisher.cs` line 22, `IMQTTMessagePublisher.cs` line 26 (a `MessageId` user property), `IKafkaMessagePublisher.cs` lines 24 and 58 (a `MessageId` header), `IRabbitMQMessagePublisher.cs` lines 25 and 44, `INATSMessagePublisher.cs` lines 22 and 56 (`Nats-Msg-Id`, deduplicated by JetStream only inside its window), `IAzureServiceBusMessagePublisher.cs` lines 22, 38 and 56, `IAmazonSQSMessagePublisher.cs` lines 22, 38 and 72; a new id per hop would break the inbox rule of AGENTS.md section 3.
 
 **Class:** Trivial
-**Settled by:** `src/Encina.AmazonSQS/IAmazonSQSMessagePublisher.cs` lines 22, 38 and 72 (the `messageId` parameter); AGENTS.md section 3 (Inbox: idempotent processing)
+**Settled by:** the `messageId` parameter of the seven publisher interfaces listed above (`src/Encina.<Transport>/I<Name>MessagePublisher.cs`); AGENTS.md section 3 (Inbox: idempotent processing)
 
 </details>
 
@@ -204,7 +204,7 @@ Every publisher takes `messageId` and generates one only when the caller gives n
 
 1. `src/Encina.EventMesh/Wire/MeshWireEnvelope.cs` (public sealed record): the members of Design Choice 3, `static Either<EncinaError, MeshWireEnvelope> Create(MeshEvent @event, JsonSerializerOptions? options = null)` (serializes the payload with `JsonSerializer.SerializeToElement(payload, payload.GetType(), options)`; a payload that cannot be serialized is `encina.eventmesh.wire_serialize_failed`, `Internal`, R4, constant message, the exception goes to `ForLogging()` by the caller) and `Either<EncinaError, IncomingEvent> ToIncomingEvent(string adapterName)` (a blank event id or type name is `encina.eventmesh.wire_invalid`, `InvalidRequest`, R3). The member names of `IncomingEvent` are read from #310 pull request 4 when this pull request starts.
 2. `src/Encina.EventMesh/Wire/MeshEventMatcher.cs` (public sealed): `static Either<EncinaError, MeshEventMatcher> Create(string pattern)` (a bad pattern is the existing `encina.eventmesh.invalid_pattern`) and `bool IsMatch(string eventType)`, a thin façade over the internal `MeshPattern` of #310 pull request 2 (no second matcher).
-3. `src/Encina.EventMesh/Wire/MeshAdapterErrors.cs` (public static): `PublishOnly()` returning `encina.eventmesh.adapter_publish_only`, `InvalidRequest` (R3), the answer of `SubscribeAsync` on an adapter whose `CanSubscribe` is false. Constants for the three new codes are added to the `EventMeshErrorCodes.cs` of #310 (one constants class).
+3. `src/Encina.EventMesh/Wire/MeshAdapterErrors.cs` (public static): `PublishOnly()` returning `encina.eventmesh.adapter_publish_only`, `Internal` (ADR-062 R4: a missing handler or capability is `Internal`, never 501; R3 covers field rules and missing headers, keys, ids and tenants, which this is not; `FailedPrecondition` is forbidden before #3420), the answer of `SubscribeAsync` on an adapter whose `CanSubscribe` is false. Constants for the three new codes are added to the `EventMeshErrorCodes.cs` of #310 (one constants class).
 4. `PublicAPI.Unshipped.txt` of `Encina.EventMesh` (through `mechanical-fixer`: the lines are decided from the signatures above).
 5. Tests: `MeshWireEnvelopeTests` (unit: round trip of a record payload, non-serializable payload, blank ids), `MeshEventMatcherTests` (unit: wildcards agree with the internal matcher), `MeshWireEnvelopePropertyTests` (FsCheck: `Create` then `ToIncomingEvent` preserves id, type, headers and hops for generated events), guard edit (`EventMeshGuardTests`: null event, null adapter name, null pattern), manifest edit (`Encina.EventMesh.json`).
 
@@ -216,7 +216,7 @@ Every publisher takes `messageId` and generates one only when the caller gives n
 ```text
 CONTEXT: Encina.EventMesh (#310) is merged to pull request 5 and has IMeshTransportAdapter, MeshEvent, MeshEventMetadata, IncomingEvent and the internal MeshPattern. Every adapter needs one wire shape and a public way to match a pattern.
 TASK: Add MeshWireEnvelope, MeshEventMatcher and MeshAdapterErrors to Encina.EventMesh with their error codes, PublicAPI lines, unit, property and guard tests.
-KEY RULES: Either everywhere; ADR-062 categories named in code (serialize failure Internal R4, invalid envelope InvalidRequest R3, publish-only InvalidRequest R3); constant error messages; no payload or id in any message; no second matcher; targets never go down; CRAP <= 10; PublicAPI through mechanical-fixer.
+KEY RULES: Either everywhere; ADR-062 categories named in code (serialize failure Internal R4, invalid envelope InvalidRequest R3, publish-only Internal R4); constant error messages; no payload or id in any message; no second matcher; targets never go down; CRAP <= 10; PublicAPI through mechanical-fixer.
 REFERENCE FILES: src/Encina.AmazonSQS/ServiceCollectionExtensions.cs, .github/coverage-manifest/Encina.AmazonSQS.json, docs/architecture/adr/062-error-category-contract.md.
 ```
 
@@ -231,7 +231,7 @@ REFERENCE FILES: src/Encina.AmazonSQS/ServiceCollectionExtensions.cs, .github/co
 <details>
 <summary>Tasks</summary>
 
-1. `tests/Encina.ContractTests/EventMesh/MeshTransportAdapterContractBase.cs` (abstract): `CreateAdapterAsync()` and `CanSubscribe` supplied by the subclass; cases: publish then ingress delivers an equal event (type, id, headers, hops, payload JSON) when `CanSubscribe`; `SubscribeAsync` on a publish-only adapter returns `adapter_publish_only`; a cancelled token propagates as `OperationCanceledException` and is never a `Left`; `CheckHealthAsync` answers (Design Choice 6).
+1. `tests/Encina.ContractTests/EventMesh/MeshTransportAdapterContractBase.cs` (abstract): `CreateAdapterAsync()` and `CanSubscribe` supplied by the subclass; cases: publish then ingress delivers an equal event (type, id, headers, hops, payload JSON) when `CanSubscribe`; `SubscribeAsync` on a publish-only adapter returns `adapter_publish_only`; a cancelled token propagates as `OperationCanceledException` and is never a `Left`; two patterns on one subscription source each receive only their matching events and an event matching neither is acknowledged. There is no health case: it is added when D6 is answered (under option A as a case of the base, under option B as a registration check), so this pull request holds under both answers.
 2. `DelegateMeshTransportAdapterContractTests` (subclass over `MeshTransportAdapter.Create` of #310 pull request 5), so the base is proven against real code before any adapter uses it.
 3. No production file: the contract and unit targets of the files under test are set by the pull requests that add them; this pull request has no per-file targets.
 
@@ -259,7 +259,7 @@ REFERENCE FILES: tests/Encina.ContractTests (existing base classes), docs/plans/
 <summary>Tasks</summary>
 
 1. `src/Encina.EventMesh.Dapr/Encina.EventMesh.Dapr.csproj` (net10.0; project references `Encina.EventMesh` and `Encina.Dapr.PubSub`), `PublicAPI.Shipped.txt` and `PublicAPI.Unshipped.txt`, `Encina.slnx` entry.
-2. `EncinaEventMeshDaprOptions` (public sealed): `AdapterName` (default `dapr`), `EnableIngress` (default false), `IngressTopics` (required, at least one, when `EnableIngress`), `SerializerOptions` (`JsonSerializerOptions?`). No secret (the sidecar token is `EncinaDaprOptions` of #387). `EncinaEventMeshDaprOptionsValidator : IValidateOptions<...>`.
+2. `EncinaEventMeshDaprOptions` (public sealed): `AdapterName` (default `dapr`), `EnableIngress` (default false), `IngressTopics` (required, at least one, when `EnableIngress`), `SerializerOptions` (`JsonSerializerOptions?`). No secret (the sidecar token is `EncinaDaprOptions` of #387). There is no `PubSubName` here, unlike the issue's example `AddEncinaEventMeshDapr(o => o.PubSubName = "pubsub")`: the component name already lives in `EncinaDaprPubSubOptions.PubSubName` of #242, and a second setting would give two sources for one fact; the application sets it with `AddEncinaDaprPubSub(o => o.PubSubName = ...)`. `EncinaEventMeshDaprOptionsValidator : IValidateOptions<...>`.
 3. `ServiceCollectionExtensions.AddEncinaEventMeshDapr(this IServiceCollection, Action<EncinaEventMeshDaprOptions>? configure = null)`: options with `ValidateOnStart`, the validator through `TryAddEnumerable`. The adapter registration is added in Phase 4, so this pull request registers only options and validator; a DI test builds the provider with `ValidateOnBuild` and `ValidateScopes`.
 4. Tests: `EncinaEventMeshDaprOptionsTests`, `ServiceCollectionExtensionsTests` (unit), `EventMeshDaprGuardTests` (guard: null `services`, null `configure` accepted); `UnitTests.csproj` and `GuardTests.csproj` project references; manifest `.github/coverage-manifest/Encina.EventMesh.Dapr.json` with the unit and guard targets of these files and their one-sentence justifications at file and package level.
 
@@ -286,12 +286,12 @@ REFERENCE FILES: src/Encina.AmazonSQS/EncinaAmazonSQSOptions.cs, src/Encina.Amaz
 <details>
 <summary>Tasks</summary>
 
-1. `DaprMeshTransportAdapter : IMeshTransportAdapter` (public sealed; constructor `IServiceScopeFactory`, `IOptions<EncinaEventMeshDaprOptions>`; `IDaprMessagePublisher` is scoped in #242, so the singleton adapter never holds it: each `PublishAsync` creates a scope, and each ingress subscription holds one scope until it is disposed). `Name` is `AdapterName`; `CanSubscribe` is `EnableIngress`.
+1. `DaprMeshTransportAdapter : IMeshTransportAdapter` (public sealed; constructor `IServiceScopeFactory`, `IOptions<EncinaEventMeshDaprOptions>`; `IDaprMessagePublisher` is scoped in #242, so the singleton adapter never holds it: each `PublishAsync` creates a scope, and each ingress topic subscription holds one scope until it is disposed, which is sound only because #242's publisher keeps no per-call state (it holds the `DaprClient`, options and logger); a publisher with state would get a scope per call). `Name` is `AdapterName`; `CanSubscribe` is `EnableIngress`.
 2. `PublishAsync(MeshEvent, MeshTarget, ct)`: `MeshWireEnvelope.Create`, then `IDaprMessagePublisher.PublishAsync(envelope, topic: target.NodeId, messageId: event id, headers: metadata headers)`; a `Left` (`encina.dapr.pubsub.publish_failed`, `Internal`) is returned unchanged; cancellation propagates as `OperationCanceledException`.
-3. `SubscribeAsync(pattern, handler, ct)`: with `EnableIngress` off it returns `MeshAdapterErrors.PublishOnly()`; otherwise it builds the `MeshEventMatcher` (a bad pattern is a `Left`), subscribes every `IngressTopics` entry through `SubscribeAsync<MeshWireEnvelope>`, skips (acknowledges) events that do not match, runs the handler for the others and turns a `Left` into a failed handler (Design Choice 5); the returned `IAsyncDisposable` disposes every subscription and its scope.
-4. `CheckHealthAsync` delegates to the `DaprPubSubHealthCheck` of #242 (Design Choice 6). No logging and no telemetry of its own: failures are `Left` values logged by the mesh's forward and ingress messages (#310 range 40639-40643) and by the transport's own messages (#242 range 40550-40569); the mesh spans cover the hop.
+3. `SubscribeAsync(pattern, handler, ct)`: with `EnableIngress` off it returns `MeshAdapterErrors.PublishOnly()`; otherwise it builds the `MeshEventMatcher` (a bad pattern is a `Left`) and registers the handler with the adapter's local dispatcher (Design Choice 4); the first registration opens one `SubscribeAsync<MeshWireEnvelope>` per `IngressTopics` entry, so two patterns on one topic share one transport subscription; the dispatcher runs every matching handler, acknowledges an event no handler matches, and turns a `Left` from any handler into a failed delivery (Design Choice 5); the returned `IAsyncDisposable` removes the handler and, with the last one, disposes the topic subscriptions and their scopes.
+4. Health (Design Choice 6): under option B the adapter registration names the check of #242, `encina-dapr-pubsub` (`DaprPubSubHealthCheck`), which the mesh reads; under option A the adapter's `CheckHealthAsync` delegates to it. No logging and no telemetry of its own: failures are `Left` values logged by the mesh's forward and ingress messages (#310 range 40639-40643) and by the transport's own messages (#242 range 40550-40569); the mesh spans cover the hop.
 5. DI: `AddEncinaEventMeshDapr` registers the adapter through the adapter registration of #310 pull request 5 (`AddEncinaEventMeshAdapter`, signature read from `main`), with `AddEncinaDaprPubSub` as its dependency (registration completeness); the DI test resolves the adapter and the mesh with `ValidateOnBuild` and `ValidateScopes`.
-6. Tests: `DaprMeshTransportAdapterTests` (unit over a substituted `IDaprMessagePublisher`: topic, message id, headers, `Left` pass-through, filter skip, handler `Left` fails the handler, dispose), `DaprMeshAdapterRegistrationTests`, guard edit (null arguments of the constructor and methods), manifest edit, `PublicAPI.Unshipped.txt` edit (through `mechanical-fixer`).
+6. Tests: `DaprMeshTransportAdapterTests` (unit over a substituted `IDaprMessagePublisher`: topic, message id, headers, `Left` pass-through, two patterns on one topic each get only their events, an event matching none is acknowledged, handler `Left` fails the handler, dispose), `DaprMeshAdapterRegistrationTests`, guard edit (null arguments of the constructor and methods), manifest edit, `PublicAPI.Unshipped.txt` edit (through `mechanical-fixer`).
 
 </details>
 
@@ -317,8 +317,8 @@ REFERENCE FILES: docs/plans/dapr-pubsub-implementation-plan-242.md (phases 2 and
 <summary>Tasks</summary>
 
 1. `tests/Encina.ContractTests/EventMesh/Dapr/DaprMeshTransportAdapterContractTests.cs`, a subclass of the Phase 2 base in the sidecar collection of #242 (a Dapr in-memory pub/sub component).
-2. `tests/Encina.IntegrationTests/EventMesh/Dapr/DaprMeshAdapterIntegrationTests.cs` (`[Trait("Category","Integration")]`, `[Trait("Transport","Dapr")]`): an event published to the Dapr adapter reaches a second node's ingress through the sidecar, and a pair test with the Redis.PubSub adapter in `RedisCollection` (Design Choice 7).
-3. `ContractTests.csproj` and `IntegrationTests.csproj` project references; manifest edit entering the contract and integration targets of the table below with their justifications.
+2. `tests/Encina.IntegrationTests/EventMesh/Dapr/DaprMeshAdapterIntegrationTests.cs` (`[Trait("Category","Integration")]`, `[Trait("Transport","Dapr")]`): an event published to the Dapr adapter reaches a second node's ingress through the sidecar, and a pair test of the Dapr adapter with the #310 delegate adapter built over `IRedisPubSubMessagePublisher` in `RedisCollection` (Design Choice 7: the `Encina.EventMesh.RedisPubSub` package does not exist yet, so the pair test with the real Redis.PubSub adapter is in that adapter's pull request).
+3. `ContractTests.csproj` and `IntegrationTests.csproj` project references; manifest edit entering the contract and integration targets of the table below with their justifications; the package README and the changelog fragment `changelog.d/4593-event-mesh-dapr-adapter.added.md` (through `docs-writer` and `mechanical-fixer`); one pair of load and benchmark justification `.md` files for the whole adapter family (`tests/Encina.LoadTests/EventMesh/Adapters/EventMeshAdapters.md` and the benchmark counterpart), so later adapter pull requests add none.
 
 </details>
 
@@ -327,7 +327,7 @@ REFERENCE FILES: docs/plans/dapr-pubsub-implementation-plan-242.md (phases 2 and
 
 ```text
 CONTEXT: The Dapr adapter is merged. The shared sidecar fixture and its collection come from #242 pull request 5; RedisCollection exists.
-TASK: Add the contract subclass and the integration tests for the Dapr adapter, including the pair test with the Redis.PubSub adapter.
+TASK: Add the contract subclass and the integration tests for the Dapr adapter, including the pair test with the delegate adapter over the Redis.PubSub publisher.
 KEY RULES: shared [Collection] fixtures only, never a per-class container; ClearAllDataAsync in InitializeAsync; no Thread.Sleep; real implementations; targets never go down.
 REFERENCE FILES: tests/Encina.IntegrationTests/MessageBrokers, docs/plans/dapr-pubsub-implementation-plan-242.md (phase 5).
 ```
@@ -344,8 +344,8 @@ REFERENCE FILES: tests/Encina.IntegrationTests/MessageBrokers, docs/plans/dapr-p
 <summary>Tasks</summary>
 
 1. The wave table (package, publisher, ingress member, prerequisite): `Encina.EventMesh.RedisPubSub` (`IRedisPubSubMessagePublisher.PublishAsync` / `SubscribeAsync`, none), `Encina.EventMesh.MQTT` (`IMQTTMessagePublisher`, none), `Encina.EventMesh.InMemory` (`IInMemoryMessageBus`, none; the #310 tests build this one with the delegate factory), then `Encina.EventMesh.RedisStreams` (#240), `Encina.EventMesh.Pulsar` (#239), `Encina.EventMesh.ActiveMQ` (#241), `Encina.EventMesh.GoogleCloudPubSub` (#237), `Encina.EventMesh.AzureEventHubs` (#611), `Encina.EventMesh.AmazonKinesis` (#612) and `Encina.EventMesh.ZeroMQ` (#610), each after that transport's code is on `main`.
-2. Per adapter: csproj, options with validator only when it has settings beyond `AdapterName`, adapter, DI, `PublicAPI` files, solution entry, three test project references, manifest, unit, guard and contract tests; the pull request is split in two (skeleton and egress; ingress, contract and pair test) when it would pass 15 files.
-3. Each ingress adapter adds its pair test with the Redis.PubSub adapter; the `RedisPubSub` adapter pairs with the in-process bus adapter.
+2. Per ingress adapter, two pull requests. (a) Skeleton, 14 files: csproj, 2 `PublicAPI` files, `Encina.slnx`, options, validator, DI, `UnitTests.csproj` and `GuardTests.csproj` references, manifest, options test, DI test, guard test. (b) Adapter and tests, 13 files: adapter, DI edit, `PublicAPI` edit, adapter unit test, registration test, guard edit, manifest edit, contract subclass, `ContractTests.csproj` and `IntegrationTests.csproj` references, pair integration test, README, changelog fragment. The family's load and benchmark justification files exist from Phase 5.
+3. The `RedisPubSub` adapter is the first of the wave: its pull request (b) pairs it with the real Dapr adapter and replaces the delegate-adapter pair of Phase 5; each later ingress adapter pairs with the `RedisPubSub` adapter (Design Choice 7).
 
 </details>
 
@@ -370,7 +370,7 @@ REFERENCE FILES: src/Encina.EventMesh.Dapr (after Phase 5), the transport packag
 <details>
 <summary>Tasks</summary>
 
-1. `Encina.EventMesh.RabbitMQ`, `Encina.EventMesh.Kafka` (over `ProduceAsync`, the event id as the key header), `Encina.EventMesh.NATS`, `Encina.EventMesh.AzureServiceBus` and `Encina.EventMesh.AmazonSQS`: `CanSubscribe` is false and `SubscribeAsync` returns `adapter_publish_only`; one pull request each of 11 to 13 files (no options, no ingress, no pair test).
+1. `Encina.EventMesh.RabbitMQ`, `Encina.EventMesh.Kafka` (over `ProduceAsync`, the event id as its `messageId`, sent in the `MessageId` header), `Encina.EventMesh.NATS`, `Encina.EventMesh.AzureServiceBus` and `Encina.EventMesh.AmazonSQS` (whose deduplication-id rule makes an invalid event id a `Left`, Design Choice 8): `CanSubscribe` is false and `SubscribeAsync` returns `adapter_publish_only`; one pull request each of 14 files (csproj, adapter, DI, 2 `PublicAPI` files, `Encina.slnx`, three test project references, manifest, unit test, guard test, contract subclass, README; no options, no ingress, no pair test), with the changelog fragment of the five adapters in the documentation pull request.
 2. When #1609 adds a subscribe member to a transport, its adapter gains ingress in a pull request of its own and moves to the table of Phase 6.
 
 </details>
@@ -394,7 +394,7 @@ REFERENCE FILES: src/Encina.EventMesh.Dapr, the transport's I*MessagePublisher.c
 <details>
 <summary>Tasks</summary>
 
-1. A README per adapter package and a feature page `docs/features/event-mesh-adapters.md` listing the adapters, which are egress only and which transports (gRPC, GraphQL) have none; XML documentation on every public API; changelog fragment `changelog.d/4593-event-mesh-adapters.added.md` (through `mechanical-fixer`); `docs/INVENTORY.md` rows; an ADR only if the maintainer's answer to D3 adds a public wire contract to the mesh (number assigned when the ADR pull request opens).
+1. Each adapter pull request carries its package README (Phases 5 to 7); this documentation pull request holds the feature page `docs/features/event-mesh-adapters.md` listing the adapters, which are egress only and which transports (gRPC, GraphQL) have none; XML documentation on every public API; the changelog fragment of the egress-only adapters `changelog.d/4593-event-mesh-egress-adapters.added.md` (through `mechanical-fixer`); `docs/INVENTORY.md` rows; an ADR only if the maintainer's answer to D3 adds a public wire contract to the mesh (number assigned when the ADR pull request opens).
 2. Per-file coverage targets, one-sentence justifications (the Dapr adapter; later adapters copy the pattern):
 
    | File | Unit | Guard | Contract | Property | Integration | Justification |
@@ -465,13 +465,14 @@ REFERENCE FILES: .claude/skills/encina-docs/SKILL.md, changelog.d/README.md, doc
 | Shared edits | 8 | `Encina.slnx`, manifests, 4 test `.csproj` files, `PublicAPI.Unshipped.txt` of the mesh |
 | **Pull request 1** | **10** | envelope, matcher, errors, constants edit, PublicAPI edit, 3 tests (envelope, matcher, property), guard edit, manifest edit (11 if the `PropertyTests.csproj` reference to `Encina.EventMesh` is absent); about 450 lines |
 | **Pull request 2** | **3** | contract base, delegate subclass, `ContractTests.csproj` edit if absent; about 200 lines |
-| **Pull request 3** | **12** | csproj, 2 PublicAPI files, options, validator, DI, `Encina.slnx`, `UnitTests.csproj`, `GuardTests.csproj`, manifest, 2 tests, guard test; about 450 lines |
+| **Pull request 3** | **13** | csproj, 2 PublicAPI files, options, validator, DI, `Encina.slnx`, `UnitTests.csproj`, `GuardTests.csproj`, manifest, options test, DI test, guard test; about 450 lines |
 | **Pull request 4** | **8** | adapter, DI edit, PublicAPI edit, adapter unit test, registration test, guard edit, manifest edit, DI test edit; about 600 lines |
-| **Pull request 5** | **7** | contract subclass, integration test, `ContractTests.csproj` and `IntegrationTests.csproj` edits, manifest edit, load and benchmark justification files (`.md`); about 400 lines |
-| **Each further adapter** | **11 to 15** | csproj, adapter, DI, 2 PublicAPI files, `Encina.slnx`, 3 test csproj edits, manifest, unit, guard and contract tests (+ options, validator and integration test for ingress adapters, split in two pull requests) |
-| **Documentation pull request** | **6 to 8** | READMEs, feature page, INVENTORY, changelog fragment, 2 justification files |
+| **Pull request 5** | **10** | contract subclass, integration test, `ContractTests.csproj` and `IntegrationTests.csproj` edits, manifest edit, README, changelog fragment, load and benchmark justification files (`.md`, one pair for the whole family); about 450 lines |
+| **Each further ingress adapter** | **14 and 13** | two pull requests, (a) skeleton and (b) adapter and tests with README and fragment, as listed in Phase 6 |
+| **Each egress-only adapter** | **14** | one pull request, as listed in Phase 7 |
+| **Documentation pull request** | **4** | feature page, INVENTORY row, ROADMAP row, changelog fragment of the egress-only adapters |
 
-Implementers and callers: `IMeshTransportAdapter` is new (#310), so there are no existing implementers other than the delegate adapter; the shared edits are additive. Design Choice 6 adds `CheckHealthAsync` to the port in #310 pull request 5 before any adapter exists, so no build breaks between pull requests. Each pull request builds alone in order after its prerequisites.
+Implementers and callers: `IMeshTransportAdapter` is new (#310), so there are no existing implementers other than the delegate adapter; the shared edits are additive. Under D6 option A the port gains `CheckHealthAsync` in a #310 plan delta (owner: whoever implements #310 pull request 5, via the orchestrator's correction issue) before any adapter exists, so no build breaks; under option B the port is unchanged. Each pull request builds alone in order after its prerequisites.
 
 ---
 
@@ -501,7 +502,7 @@ REFERENCE FILES: docs/plans/event-mesh-implementation-plan-310.md, docs/plans/da
 | 1 | Caching | ❌ | Adapters carry events, not data. |
 | 2 | OpenTelemetry | ✅ | The mesh spans cover the hop and `traceparent` travels in the wire envelope; adapters add no source of their own (they emit nothing the mesh and the transport do not already trace). |
 | 3 | Structured Logging | ❌ | No log message of their own (Event ID Allocation): a failure is a `Left` logged by the mesh and by the transport. |
-| 4 | Health Checks | ✅ | `CheckHealthAsync` on the port delegates to the transport's own check (Design Choice 6). |
+| 4 | Health Checks | ✅ | The adapter's health is the transport's own registered check (for Dapr `encina-dapr-pubsub` of #242), reached through the registration (D6 option B) or a port member (option A); no new check. |
 | 5 | Validation | ❌ | Option validation at startup only; payload validation belongs to the consuming handler. |
 | 6 | Resilience | ⏭️ | Decorators of the egress adapters are part of #4364 (mesh deferred integrations) and #4363 (new transports); the transports' own retry applies meanwhile. |
 | 7 | Distributed Locks | ❌ | No shared state. |
