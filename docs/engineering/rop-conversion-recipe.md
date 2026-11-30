@@ -8,7 +8,7 @@ nav_exclude: true
 
 This page is for the contributor who converts one package, or one slice of [#3667](https://github.com/dlrivada/Encina/issues/3667), from the LanguageExt `Either<EncinaError, T>` to the Encina-owned C# 15 union `Result<T>` of [ADR-064](../architecture/adr/064-rop-result-union.md). It is a reference: for every LanguageExt symbol the repository uses it gives the one replacement every slice applies, so that no slice invents its own. The reasons are in ADR-064 and in [section 12 of the unions spike](rop-unions-spike-3662.md#12-open-points-settled-4228); this page links them and does not restate them.
 
-**Status:** pre-1.0, written for [#4228](https://github.com/dlrivada/Encina/issues/4228). `Result<T>` is not in `src/` yet: it lands in the carrier-types slice (R02a). Every code block below marked "target shape" shows the contract that slice implements and that every later slice relies on, not an existing API. The same holds for `EncinaErrors.Uninitialized` and the code `encina.result.uninitialized`, which R02a adds. Names that already exist in `src/` (`EncinaError`, `EncinaErrors`, `EncinaErrorCodes`, `EitherHelpers`) are spelled as they are today.
+**Status:** pre-1.0, written for [#4228](https://github.com/dlrivada/Encina/issues/4228). `Result<T>` is not in `src/` yet: it lands in the carrier-types slice (R02a). Every code block below marked "target shape" shows the contract that slice implements and that every later slice relies on, not an existing API. The same holds for `EncinaErrors.Uninitialized` and the code `encina.result.uninitialized`, which R02a adds, and for the Encina `readonly struct Unit` with `Unit.Default`, which does not exist in `src/` yet and also lands in R02a. Names that already exist in `src/` (`EncinaError`, `EncinaErrors`, `EncinaErrorCodes`, `EitherHelpers`) are spelled as they are today.
 
 Related: [ADR-062](../architecture/adr/062-error-category-contract.md) (error categories), [ADR-052](../architecture/adr/052-distributed-lock-failure-contract.md) (lock contention), [the unions spike](rop-unions-spike-3662.md), [the migration branch rules](rop-migration-branch-rules.md).
 
@@ -80,7 +80,7 @@ Lock contention ([ADR-052](../architecture/adr/052-distributed-lock-failure-cont
 
 ### 2.2 Combinators and predicates
 
-The synchronous set is minimal and closed (D11): `Match`, `Map`, `Bind`, `MapError`, `Switch`, `IsSuccess`, `IsFailure`. No `Tap`, `TapError`, `Ensure`, `GetOrElse`, `Combine` or `Partition` is added. They have no caller in `src/`.
+The synchronous set is minimal and closed (D11): `Match`, `Map`, `Bind`, `MapError`, `Switch`, `IsSuccess`, `IsFailure`. No `Tap`, `TapError`, `Ensure`, `GetOrElse`, `Combine` or `Partition` is added. Apart from the one DomainModeling extension that has a caller in `src/` (section 2.6), they have no caller in `src/`; test callers exist and are deleted or converted with their slice.
 
 ### 2.3 Async combinators
 
@@ -96,16 +96,24 @@ The synchronous set is minimal and closed (D11): `Match`, `Map`, `Bind`, `MapErr
 
 ### 2.5 Other member accesses
 
-`.Filter`, `.Exists`, `.Sequence`, `.Partition`, `.Case`, `.ForAll`, `.ToEither`, `.Rights`, `.Select`, `.Where` and `.SelectMany` fall in two groups (D11):
+Each member is classified from the hits on `c226e3fa3`, measured from the repository root with `git grep -n -E "\.<member>\(" -- 'src/*.cs'` (and `"\.Case\b"` for `Case`, a property). The rule for all of them (D11): a call on a LanguageExt type is rewritten with the core combinators or plain C#, for example an explicit `if` that returns the call site's error; there is no Bottom state, so no default branch is needed; no new combinator is added. A hit that is not a LanguageExt call needs no change.
 
-- **The receiver is a LanguageExt type.** Rewrite with the core combinators or plain C#, for example an explicit `if` that returns the call site's error. There is no Bottom state, so no default branch is needed.
-- **The receiver is LINQ or the member is an unrelated property.** No change.
+| Member | Measured hits | LanguageExt call becomes | Other hits |
+| --- | --- | --- | --- |
+| `.Filter` | 2 calls: `DeadLetterManager.cs:514` and `EncinaErrors.cs:249`, both on an `Option` | A null check plus the predicate on the `T?` (plain C#, since `Option<T>` becomes `T?`, section 2.1). | The other `.Filter` hits are properties, mostly `Builders<T>.Filter` of the MongoDB driver: no change. |
+| `.Exists` | 1 call on an `Option`: `IErrorClassifier.cs:298` (`encinaError.Exception.Exists(...)`) | A null check plus the predicate (plain C#). | 3 calls on a `List`, a collection and `IConfigurationSection` (`BulkOperationsDapper.cs:309`, `ABACRequirementCombiner.cs:138`, `ConfigurationSecretProvider.cs:106`); `Array.Exists`, `File.Exists` and `Directory.Exists` also match the member name: no change. |
+| `.Sequence` | 0 calls (`\.Sequence\(` has no hit) | Not applicable. | All hits are `Sequence` properties (event or ID sequence numbers): no change. |
+| `.Partition` | 0 calls (`\.Partition\(` has no hit) | Not applicable. | All hits are the Kafka `Partition` property: no change. |
+| `.Case` | 12 property reads, all on an `Either` or an `Option` (`Encina.cs`, `Encina.Stream.cs`, `ReferenceTableReplicator.cs`, `DefaultAnonymizer.cs`, `SagaOrchestrator.cs`, `ScatterGatherFailureCategory.cs`) | A type pattern: `result is EncinaError error` for the failure branch, as for `.IsLeft` (section 2). An `Option.Case` becomes a null check. | None. |
+| `.ForAll` | 0 calls | Not applicable. | The 2 hits are `Prop.ForAll` of FsCheck in XML doc examples (`EncinaArbitraries.cs`): no change. |
+| `.ToEither` | 2 calls: `OrchestrationContextExtensions.cs:119` and `:189` | The receiver is the Encina type `ActivityResult<T>`, not LanguageExt; its method `ToEither()` (`ActivityResult.cs:113`) returns `Either<EncinaError, T>` and converts with its package to return `Result<T>`. The call sites need no other change. | None. |
+| `.Rights` | 0 calls | Not applicable. | The 1 hit is an XML doc example in `FanOutFanInExtensions.cs:52`; the example is rewritten when its package converts. |
 
-No new combinator is added for these members.
+`.Select`, `.Where` and `.SelectMany` are LINQ in almost every hit; a hit whose receiver is a LanguageExt `Either` or `Option` is rewritten by the same rule, and the rest need no change.
 
 ### 2.6 Encina.DomainModeling `EitherExtensions`
 
-`src/Encina.DomainModeling/EitherExtensions.cs` holds `Combine` (2, 3 and 4-tuples and a list), `When`, `Ensure`, `OrElse`, `GetOrDefault`, `GetOrElse`, `Tap`, `TapError`, `BindAsync`/`MapAsync`/`TapAsync` over `Task<Either>`, `ToOption`, `ToEither` and `GetOrThrow`. The file declares 19 public static methods. The 18 with no callers are deleted and re-added only if a real use appears (D11). The decision does not name the 19th: the DomainModeling slice finds its caller with `git grep` before it deletes anything, and converts that one extension over `Result<T>` only if the caller is real code. The register's earlier "41 and 40 test files" figure matched `Path.Combine` and the aggregate `When`, not these extensions.
+`src/Encina.DomainModeling/EitherExtensions.cs` holds `Combine` (2, 3 and 4-tuples and a list), `When`, `Ensure`, `OrElse`, `GetOrDefault`, `GetOrElse`, `Tap`, `TapError`, `BindAsync`/`MapAsync`/`TapAsync` over `Task<Either>`, `ToOption`, `ToEither` and `GetOrThrow`. The file declares 19 public static methods. The 18 with no callers in `src/` are deleted and re-added only if a real use appears (D11). Deleting them also deletes what exercises or documents them: their guard tests (`tests/Encina.GuardTests/DomainModeling/EitherExtensionsGuardTests.cs` calls `Ensure`, `OrElse`, `GetOrElse`, `Tap`, `TapError`, `GetOrThrow` and `TapAsync`), the README sections that document `.Ensure(` (`src/Encina.GuardClauses/README.md`, around lines 237-303, 367 and 633-640; it documents the `Encina.DomainModeling` extension, `EitherExtensions.Ensure()`, not a GuardClauses method) and their `PublicAPI` lines. The decision does not name the 19th: the DomainModeling slice finds its caller with `git grep` before it deletes anything, and converts that one extension over `Result<T>` only if the caller is real code. The register's earlier "41 and 40 test files" figure matched `Path.Combine` and the aggregate `When`, not these extensions.
 
 ## 3. Construction idiom
 
@@ -184,7 +192,9 @@ The type is `Result<T>` (D3). An application that imports both `Encina` and anot
 - Qualify the name: `Encina.Result<Order>`.
 - Alias one closed type per directive: `using EncinaResult = Encina.Result<MyType>;`. An alias cannot name an open generic, so `using Result = Encina.Result<>;` is not legal and there is no single alias for all `T`.
 
-SPEC-000 lines 180 and 250 are reworded in a separate docs issue.
+Recommended: the closed-type alias `using EncinaResult = Encina.Result<MyType>;`, one per type the file uses. Where a file uses many closed types, fall back to writing `Encina.Result<T>` fully qualified.
+
+The reword of SPEC-000 lines 180 and 250 is issue [#4599](https://github.com/dlrivada/Encina/issues/4599).
 
 ## 6. Error model
 
@@ -216,7 +226,7 @@ Temporal repositories exist in the ADO, Dapper and EF Core providers, so the fol
 An error with a constant code, a constant category and a constant message, and with no exception and no details, becomes a static get-only property of the package's `*Errors` class. The closed list of preallocated errors is:
 
 - `EncinaErrors.Uninitialized`;
-- `EncinaErrors.Unknown`;
+- `EncinaErrors.Unknown`. Its code today is `Encina.unknown` (capital E, `src/Encina/Results/EncinaErrors.cs` line 20), unlike the lower-case `encina.<area>.<name>` codes of `EncinaErrorCodes.cs`. Normalizing it is outside this recipe;
 - the data-free cancellation created in `src/Encina/Identity/RequestContextScopeFactory.cs` (line 394, `EncinaErrorCodes.RequestCancelled`).
 
 Everything else:
@@ -235,7 +245,7 @@ The profile of the B2 layout is in [section 12 of the spike](rop-unions-spike-36
 
 ## 8. Decisions
 
-Sources: "M" is the maintainer comment [Maintainer Decisions (2026-11-27)](https://github.com/dlrivada/Encina/issues/4228#issuecomment-7216812394). "Register Dn" is the #4228 decision register row, cited as "register row Dn (#4228)"; the register is a local working file and is not published.
+Sources: "M" is the maintainer comment [Maintainer Decisions (2026-11-27)](https://github.com/dlrivada/Encina/issues/4228#issuecomment-7216812394). "Register Dn" is the #4228 decision register row, cited as "register row Dn (#4228)"; the register is a local working file and is not published. Its six Dilemmas are summarised in the issue body section "Decision register (2026-11-27)" of #4228, and their answers are the maintainer comment "M". The Trivial and Settled rows rest on the ADR or AGENTS.md citation shown in the same table row, which is public.
 
 | Id | Rule | Source |
 | --- | --- | --- |

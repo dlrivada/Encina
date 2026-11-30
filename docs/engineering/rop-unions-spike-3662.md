@@ -312,3 +312,5 @@ The first open point asked for a realistic validation-failure profile. Method: [
 Thresholds, fixed before the run: B2 costs more than 20 % above B1 per fresh error, or allocates more than twice B1 on the 10-error request. Neither is crossed: the fresh-error time ratios are at most 0.93 and the allocation ratios at most 0.91, so D1b is not reopened.
 
 The success row at 10 checks (B2 36.133 ns, error 64.869 ns, against B1 27.717 ns) has an error larger than its mean. It is informational only and has no threshold. Short-run intervals are wide, as in section 11; allocated bytes are exact.
+
+The time thresholds are judged on the BenchmarkDotNet `ShortRun` means, as fixed in advance (D30), and the intervals are wide: at 10 fresh errors B1 is 292.102 ns with an error of 678.580 ns. The time verdict is therefore not statistically conclusive. The allocation threshold is exact (B2 allocates 0.82 of B1 on the 10-error request, against a limit of 2) and decides on its own.
