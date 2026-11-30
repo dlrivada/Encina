@@ -1,0 +1,1506 @@
+// Validating benchmarks:
+// ***** BenchmarkRunner: Start   *****
+// ***** Found 20 benchmark(s) in total *****
+// ***** Building 1 exe(s) in Parallel: Start   *****
+// start dotnet restore gen.csproj /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1
+// command took 3.06 sec and exited with 0
+// start dotnet build gen.csproj -f net10.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --no-restore --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1
+// command took 168.56 sec and exited with 0
+// start dotnet build gen.csproj -f net10.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/a --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1
+// command took 9.12 sec and exited with 0
+// ***** Done, took 00:03:01 (181.04 sec)   *****
+// Found 20 benchmarks:
+//   SpecificationScatterGatherBenchmarks.'MergeAndOrder with ascending ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3, ItemsPerShard=10]
+//   SpecificationScatterGatherBenchmarks.'MergeAndOrder without ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3, ItemsPerShard=10]
+//   SpecificationScatterGatherBenchmarks.'MergeOrderAndPaginate overfetch (page 1, size 20)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3, ItemsPerShard=10]
+//   SpecificationScatterGatherBenchmarks.'MergeOrderAndPaginate large page (page 2, size 100)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3, ItemsPerShard=10]
+//   SpecificationScatterGatherBenchmarks.'MergeAndOrder with descending ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3, ItemsPerShard=10]
+//   SpecificationScatterGatherBenchmarks.'MergeAndOrder with ascending ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3, ItemsPerShard=100]
+//   SpecificationScatterGatherBenchmarks.'MergeAndOrder without ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3, ItemsPerShard=100]
+//   SpecificationScatterGatherBenchmarks.'MergeOrderAndPaginate overfetch (page 1, size 20)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3, ItemsPerShard=100]
+//   SpecificationScatterGatherBenchmarks.'MergeOrderAndPaginate large page (page 2, size 100)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3, ItemsPerShard=100]
+//   SpecificationScatterGatherBenchmarks.'MergeAndOrder with descending ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3, ItemsPerShard=100]
+//   SpecificationScatterGatherBenchmarks.'MergeAndOrder with ascending ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25, ItemsPerShard=10]
+//   SpecificationScatterGatherBenchmarks.'MergeAndOrder without ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25, ItemsPerShard=10]
+//   SpecificationScatterGatherBenchmarks.'MergeOrderAndPaginate overfetch (page 1, size 20)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25, ItemsPerShard=10]
+//   SpecificationScatterGatherBenchmarks.'MergeOrderAndPaginate large page (page 2, size 100)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25, ItemsPerShard=10]
+//   SpecificationScatterGatherBenchmarks.'MergeAndOrder with descending ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25, ItemsPerShard=10]
+//   SpecificationScatterGatherBenchmarks.'MergeAndOrder with ascending ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25, ItemsPerShard=100]
+//   SpecificationScatterGatherBenchmarks.'MergeAndOrder without ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25, ItemsPerShard=100]
+//   SpecificationScatterGatherBenchmarks.'MergeOrderAndPaginate overfetch (page 1, size 20)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25, ItemsPerShard=100]
+//   SpecificationScatterGatherBenchmarks.'MergeOrderAndPaginate large page (page 2, size 100)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25, ItemsPerShard=100]
+//   SpecificationScatterGatherBenchmarks.'MergeAndOrder with descending ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25, ItemsPerShard=100]
+
+// **************************
+// Benchmark: SpecificationScatterGatherBenchmarks.'MergeAndOrder with ascending ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3, ItemsPerShard=10]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 35779 --benchmarkName "Encina.Benchmarks.Sharding.SpecificationScatterGatherBenchmarks.MergeAndOrder_WithOrdering(ShardCount: 3, ItemsPerShard: 10)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 0 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 10417056.00 ns, 10.4171 ms/op
+
+WorkloadPilot    1: 1 op, 293170.00 ns, 293.1700 us/op
+
+WorkloadPilot    1: 16 op, 1468732.00 ns, 91.7958 us/op
+WorkloadPilot    2: 32 op, 2888240.00 ns, 90.2575 us/op
+WorkloadPilot    3: 64 op, 5291082.00 ns, 82.6732 us/op
+WorkloadPilot    4: 128 op, 10438749.00 ns, 81.5527 us/op
+WorkloadPilot    5: 256 op, 20803086.00 ns, 81.2621 us/op
+WorkloadPilot    6: 512 op, 43657888.00 ns, 85.2693 us/op
+WorkloadPilot    7: 1024 op, 84518101.00 ns, 82.5372 us/op
+WorkloadPilot    8: 2048 op, 167309633.00 ns, 81.6942 us/op
+WorkloadPilot    9: 4096 op, 325883058.00 ns, 79.5613 us/op
+WorkloadPilot   10: 8192 op, 656709279.00 ns, 80.1647 us/op
+
+WorkloadWarmup   1: 8192 op, 649633096.00 ns, 79.3009 us/op
+WorkloadWarmup   2: 8192 op, 651946054.00 ns, 79.5833 us/op
+WorkloadWarmup   3: 8192 op, 645262185.00 ns, 78.7674 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 8192 op, 654449856.00 ns, 79.8889 us/op
+WorkloadActual   2: 8192 op, 651209720.00 ns, 79.4934 us/op
+WorkloadActual   3: 8192 op, 647476965.00 ns, 79.0377 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 8192 op, 651900655.00 ns, 79.5777 us/op
+WorkloadResult   1: 8192 op, 654449856.00 ns, 79.8889 us/op
+WorkloadResult   2: 8192 op, 651209720.00 ns, 79.4934 us/op
+WorkloadResult   3: 8192 op, 647476965.00 ns, 79.0377 us/op
+// GC:  3 2 0 53530720 8192
+
+// AfterAll
+// Benchmark Process 4259 has exited with code 0.
+
+Mean = 79.473 μs, StdErr = 0.246 μs (0.31%), N = 3, StdDev = 0.426 μs
+Min = 79.038 μs, Q1 = 79.266 μs, Median = 79.493 μs, Q3 = 79.691 μs, Max = 79.889 μs
+IQR = 0.426 μs, LowerFence = 78.627 μs, UpperFence = 80.330 μs
+ConfidenceInterval = [71.703 μs; 87.244 μs] (CI 99.9%), Margin = 7.771 μs (9.78% of Mean)
+Skewness = -0.05, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 19 (95.0 %) benchmark(s) to run. Estimated finish 2026-11-30 19:28 (0h 2m from now) **
+// **************************
+// Benchmark: SpecificationScatterGatherBenchmarks.'MergeAndOrder without ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3, ItemsPerShard=10]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 33023 --benchmarkName "Encina.Benchmarks.Sharding.SpecificationScatterGatherBenchmarks.MergeAndOrder_NoOrdering(ShardCount: 3, ItemsPerShard: 10)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 1 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 1056284.00 ns, 1.0563 ms/op
+
+WorkloadPilot    1: 1 op, 16945.00 ns, 16.9450 us/op
+
+WorkloadPilot    1: 16 op, 24707.00 ns, 1.5442 us/op
+WorkloadPilot    2: 32 op, 29564.00 ns, 923.8750 ns/op
+WorkloadPilot    3: 64 op, 39740.00 ns, 620.9375 ns/op
+WorkloadPilot    4: 128 op, 66991.00 ns, 523.3672 ns/op
+WorkloadPilot    5: 256 op, 121351.00 ns, 474.0273 ns/op
+WorkloadPilot    6: 512 op, 222123.00 ns, 433.8340 ns/op
+WorkloadPilot    7: 1024 op, 417415.00 ns, 407.6318 ns/op
+WorkloadPilot    8: 2048 op, 857154.00 ns, 418.5322 ns/op
+WorkloadPilot    9: 4096 op, 1583684.00 ns, 386.6416 ns/op
+WorkloadPilot   10: 8192 op, 3168229.00 ns, 386.7467 ns/op
+WorkloadPilot   11: 16384 op, 6252240.00 ns, 381.6064 ns/op
+WorkloadPilot   12: 32768 op, 12352194.00 ns, 376.9590 ns/op
+WorkloadPilot   13: 65536 op, 19221379.00 ns, 293.2950 ns/op
+WorkloadPilot   14: 131072 op, 32027904.00 ns, 244.3535 ns/op
+WorkloadPilot   15: 262144 op, 63270471.00 ns, 241.3577 ns/op
+WorkloadPilot   16: 524288 op, 125441405.00 ns, 239.2605 ns/op
+WorkloadPilot   17: 1048576 op, 253860913.00 ns, 242.1006 ns/op
+WorkloadPilot   18: 2097152 op, 511280190.00 ns, 243.7974 ns/op
+
+WorkloadWarmup   1: 2097152 op, 508749497.00 ns, 242.5907 ns/op
+WorkloadWarmup   2: 2097152 op, 513706436.00 ns, 244.9543 ns/op
+WorkloadWarmup   3: 2097152 op, 508446061.00 ns, 242.4460 ns/op
+
+// BeforeActualRun
+WorkloadActual   1: 2097152 op, 510955808.00 ns, 243.6427 ns/op
+WorkloadActual   2: 2097152 op, 510213014.00 ns, 243.2885 ns/op
+WorkloadActual   3: 2097152 op, 511888106.00 ns, 244.0873 ns/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 2097152 op, 503976898.00 ns, 240.3149 ns/op
+WorkloadResult   1: 2097152 op, 510955808.00 ns, 243.6427 ns/op
+WorkloadResult   2: 2097152 op, 510213014.00 ns, 243.2885 ns/op
+WorkloadResult   3: 2097152 op, 511888106.00 ns, 244.0873 ns/op
+// GC:  47 0 0 788529152 2097152
+
+// AfterAll
+// Benchmark Process 4274 has exited with code 0.
+
+Mean = 243.673 ns, StdErr = 0.231 ns (0.09%), N = 3, StdDev = 0.400 ns
+Min = 243.289 ns, Q1 = 243.466 ns, Median = 243.643 ns, Q3 = 243.865 ns, Max = 244.087 ns
+IQR = 0.399 ns, LowerFence = 242.867 ns, UpperFence = 244.464 ns
+ConfidenceInterval = [236.371 ns; 250.974 ns] (CI 99.9%), Margin = 7.302 ns (3.00% of Mean)
+Skewness = 0.07, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 18 (90.0 %) benchmark(s) to run. Estimated finish 2026-11-30 19:28 (0h 1m from now) **
+// **************************
+// Benchmark: SpecificationScatterGatherBenchmarks.'MergeOrderAndPaginate overfetch (page 1, size 20)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3, ItemsPerShard=10]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 45949 --benchmarkName "Encina.Benchmarks.Sharding.SpecificationScatterGatherBenchmarks.MergeOrderAndPaginate_OverfetchStrategy(ShardCount: 3, ItemsPerShard: 10)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 2 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 11038194.00 ns, 11.0382 ms/op
+
+WorkloadPilot    1: 1 op, 285237.00 ns, 285.2370 us/op
+
+WorkloadPilot    1: 16 op, 1524766.00 ns, 95.2979 us/op
+WorkloadPilot    2: 32 op, 2912455.00 ns, 91.0142 us/op
+WorkloadPilot    3: 64 op, 5493204.00 ns, 85.8313 us/op
+WorkloadPilot    4: 128 op, 10688210.00 ns, 83.5016 us/op
+WorkloadPilot    5: 256 op, 21323280.00 ns, 83.2941 us/op
+WorkloadPilot    6: 512 op, 45214939.00 ns, 88.3104 us/op
+WorkloadPilot    7: 1024 op, 85361571.00 ns, 83.3609 us/op
+WorkloadPilot    8: 2048 op, 173403259.00 ns, 84.6696 us/op
+WorkloadPilot    9: 4096 op, 334705181.00 ns, 81.7151 us/op
+WorkloadPilot   10: 8192 op, 670575087.00 ns, 81.8573 us/op
+
+WorkloadWarmup   1: 8192 op, 663676428.00 ns, 81.0152 us/op
+WorkloadWarmup   2: 8192 op, 666728693.00 ns, 81.3878 us/op
+WorkloadWarmup   3: 8192 op, 663961485.00 ns, 81.0500 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 8192 op, 670661056.00 ns, 81.8678 us/op
+WorkloadActual   2: 8192 op, 667963704.00 ns, 81.5385 us/op
+WorkloadActual   3: 8192 op, 663949837.00 ns, 81.0486 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 8192 op, 669675089.00 ns, 81.7474 us/op
+WorkloadResult   1: 8192 op, 670661056.00 ns, 81.8678 us/op
+WorkloadResult   2: 8192 op, 667963704.00 ns, 81.5385 us/op
+WorkloadResult   3: 8192 op, 663949837.00 ns, 81.0486 us/op
+// GC:  3 2 0 56078200 8192
+
+// AfterAll
+// Benchmark Process 4285 has exited with code 0.
+
+Mean = 81.485 μs, StdErr = 0.238 μs (0.29%), N = 3, StdDev = 0.412 μs
+Min = 81.049 μs, Q1 = 81.294 μs, Median = 81.539 μs, Q3 = 81.703 μs, Max = 81.868 μs
+IQR = 0.410 μs, LowerFence = 80.679 μs, UpperFence = 82.318 μs
+ConfidenceInterval = [73.964 μs; 89.006 μs] (CI 99.9%), Margin = 7.521 μs (9.23% of Mean)
+Skewness = -0.13, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 17 (85.0 %) benchmark(s) to run. Estimated finish 2026-11-30 19:28 (0h 1m from now) **
+// **************************
+// Benchmark: SpecificationScatterGatherBenchmarks.'MergeOrderAndPaginate large page (page 2, size 100)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3, ItemsPerShard=10]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 40587 --benchmarkName "Encina.Benchmarks.Sharding.SpecificationScatterGatherBenchmarks.MergeOrderAndPaginate_LargePage(ShardCount: 3, ItemsPerShard: 10)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 3 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 10966837.00 ns, 10.9668 ms/op
+
+WorkloadPilot    1: 1 op, 275463.00 ns, 275.4630 us/op
+
+WorkloadPilot    1: 16 op, 1499127.00 ns, 93.6954 us/op
+WorkloadPilot    2: 32 op, 2856381.00 ns, 89.2619 us/op
+WorkloadPilot    3: 64 op, 5245271.00 ns, 81.9574 us/op
+WorkloadPilot    4: 128 op, 10407720.00 ns, 81.3103 us/op
+WorkloadPilot    5: 256 op, 20533306.00 ns, 80.2082 us/op
+WorkloadPilot    6: 512 op, 43630114.00 ns, 85.2151 us/op
+WorkloadPilot    7: 1024 op, 82744829.00 ns, 80.8055 us/op
+WorkloadPilot    8: 2048 op, 169281913.00 ns, 82.6572 us/op
+WorkloadPilot    9: 4096 op, 326424500.00 ns, 79.6935 us/op
+WorkloadPilot   10: 8192 op, 662379294.00 ns, 80.8568 us/op
+
+WorkloadWarmup   1: 8192 op, 650155473.00 ns, 79.3647 us/op
+WorkloadWarmup   2: 8192 op, 651845155.00 ns, 79.5709 us/op
+WorkloadWarmup   3: 8192 op, 647715626.00 ns, 79.0668 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 8192 op, 647808235.00 ns, 79.0782 us/op
+WorkloadActual   2: 8192 op, 648802635.00 ns, 79.1995 us/op
+WorkloadActual   3: 8192 op, 649586240.00 ns, 79.2952 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 8192 op, 653782730.00 ns, 79.8075 us/op
+WorkloadResult   1: 8192 op, 647808235.00 ns, 79.0782 us/op
+WorkloadResult   2: 8192 op, 648802635.00 ns, 79.1995 us/op
+WorkloadResult   3: 8192 op, 649586240.00 ns, 79.2952 us/op
+// GC:  3 2 0 53530720 8192
+
+// AfterAll
+// Benchmark Process 4296 has exited with code 0.
+
+Mean = 79.191 μs, StdErr = 0.063 μs (0.08%), N = 3, StdDev = 0.109 μs
+Min = 79.078 μs, Q1 = 79.139 μs, Median = 79.200 μs, Q3 = 79.247 μs, Max = 79.295 μs
+IQR = 0.109 μs, LowerFence = 78.976 μs, UpperFence = 79.410 μs
+ConfidenceInterval = [77.207 μs; 81.175 μs] (CI 99.9%), Margin = 1.984 μs (2.51% of Mean)
+Skewness = -0.08, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 16 (80.0 %) benchmark(s) to run. Estimated finish 2026-11-30 19:28 (0h 1m from now) **
+// **************************
+// Benchmark: SpecificationScatterGatherBenchmarks.'MergeAndOrder with descending ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3, ItemsPerShard=10]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 36777 --benchmarkName "Encina.Benchmarks.Sharding.SpecificationScatterGatherBenchmarks.MergeAndOrder_Descending(ShardCount: 3, ItemsPerShard: 10)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 4 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 10318355.00 ns, 10.3184 ms/op
+
+WorkloadPilot    1: 1 op, 325678.00 ns, 325.6780 us/op
+
+WorkloadPilot    1: 16 op, 1518676.00 ns, 94.9173 us/op
+WorkloadPilot    2: 32 op, 2877193.00 ns, 89.9123 us/op
+WorkloadPilot    3: 64 op, 5349147.00 ns, 83.5804 us/op
+WorkloadPilot    4: 128 op, 10617043.00 ns, 82.9456 us/op
+WorkloadPilot    5: 256 op, 21068778.00 ns, 82.2999 us/op
+WorkloadPilot    6: 512 op, 44624694.00 ns, 87.1576 us/op
+WorkloadPilot    7: 1024 op, 84432810.00 ns, 82.4539 us/op
+WorkloadPilot    8: 2048 op, 171545375.00 ns, 83.7624 us/op
+WorkloadPilot    9: 4096 op, 332641699.00 ns, 81.2114 us/op
+WorkloadPilot   10: 8192 op, 669732276.00 ns, 81.7544 us/op
+
+WorkloadWarmup   1: 8192 op, 663483459.00 ns, 80.9916 us/op
+WorkloadWarmup   2: 8192 op, 663093204.00 ns, 80.9440 us/op
+WorkloadWarmup   3: 8192 op, 659413349.00 ns, 80.4948 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 8192 op, 662790160.00 ns, 80.9070 us/op
+WorkloadActual   2: 8192 op, 656779171.00 ns, 80.1732 us/op
+WorkloadActual   3: 8192 op, 652752946.00 ns, 79.6818 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 8192 op, 665623807.00 ns, 81.2529 us/op
+WorkloadResult   1: 8192 op, 662790160.00 ns, 80.9070 us/op
+WorkloadResult   2: 8192 op, 656779171.00 ns, 80.1732 us/op
+WorkloadResult   3: 8192 op, 652752946.00 ns, 79.6818 us/op
+// GC:  3 2 0 53530720 8192
+
+// AfterAll
+// Benchmark Process 4308 has exited with code 0.
+
+Mean = 80.254 μs, StdErr = 0.356 μs (0.44%), N = 3, StdDev = 0.617 μs
+Min = 79.682 μs, Q1 = 79.927 μs, Median = 80.173 μs, Q3 = 80.540 μs, Max = 80.907 μs
+IQR = 0.613 μs, LowerFence = 79.009 μs, UpperFence = 81.459 μs
+ConfidenceInterval = [69.005 μs; 91.503 μs] (CI 99.9%), Margin = 11.249 μs (14.02% of Mean)
+Skewness = 0.13, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 15 (75.0 %) benchmark(s) to run. Estimated finish 2026-11-30 19:28 (0h 1m from now) **
+// **************************
+// Benchmark: SpecificationScatterGatherBenchmarks.'MergeAndOrder with ascending ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3, ItemsPerShard=100]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 40863 --benchmarkName "Encina.Benchmarks.Sharding.SpecificationScatterGatherBenchmarks.MergeAndOrder_WithOrdering(ShardCount: 3, ItemsPerShard: 100)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 5 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 10225857.00 ns, 10.2259 ms/op
+
+WorkloadPilot    1: 1 op, 340620.00 ns, 340.6200 us/op
+
+WorkloadPilot    1: 16 op, 2204634.00 ns, 137.7896 us/op
+WorkloadPilot    2: 32 op, 3943451.00 ns, 123.2328 us/op
+WorkloadPilot    3: 64 op, 7769455.00 ns, 121.3977 us/op
+WorkloadPilot    4: 128 op, 15509786.00 ns, 121.1702 us/op
+WorkloadPilot    5: 256 op, 30628716.00 ns, 119.6434 us/op
+WorkloadPilot    6: 512 op, 65392452.00 ns, 127.7196 us/op
+WorkloadPilot    7: 1024 op, 120007128.00 ns, 117.1945 us/op
+WorkloadPilot    8: 2048 op, 228708952.00 ns, 111.6743 us/op
+WorkloadPilot    9: 4096 op, 449456502.00 ns, 109.7306 us/op
+WorkloadPilot   10: 8192 op, 929947911.00 ns, 113.5190 us/op
+
+WorkloadWarmup   1: 8192 op, 912051877.00 ns, 111.3345 us/op
+WorkloadWarmup   2: 8192 op, 911018117.00 ns, 111.2083 us/op
+WorkloadWarmup   3: 8192 op, 912068612.00 ns, 111.3365 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 8192 op, 916085872.00 ns, 111.8269 us/op
+WorkloadActual   2: 8192 op, 903288652.00 ns, 110.2647 us/op
+WorkloadActual   3: 8192 op, 910542424.00 ns, 111.1502 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 8192 op, 909795574.00 ns, 111.0590 us/op
+WorkloadResult   1: 8192 op, 916085872.00 ns, 111.8269 us/op
+WorkloadResult   2: 8192 op, 903288652.00 ns, 110.2647 us/op
+WorkloadResult   3: 8192 op, 910542424.00 ns, 111.1502 us/op
+// GC:  11 10 0 186250816 8192
+
+// AfterAll
+// Benchmark Process 4321 has exited with code 0.
+
+Mean = 111.081 μs, StdErr = 0.452 μs (0.41%), N = 3, StdDev = 0.783 μs
+Min = 110.265 μs, Q1 = 110.707 μs, Median = 111.150 μs, Q3 = 111.489 μs, Max = 111.827 μs
+IQR = 0.781 μs, LowerFence = 109.536 μs, UpperFence = 112.660 μs
+ConfidenceInterval = [96.788 μs; 125.373 μs] (CI 99.9%), Margin = 14.292 μs (12.87% of Mean)
+Skewness = -0.09, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 14 (70.0 %) benchmark(s) to run. Estimated finish 2026-11-30 19:28 (0h 1m from now) **
+// **************************
+// Benchmark: SpecificationScatterGatherBenchmarks.'MergeAndOrder without ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3, ItemsPerShard=100]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 45689 --benchmarkName "Encina.Benchmarks.Sharding.SpecificationScatterGatherBenchmarks.MergeAndOrder_NoOrdering(ShardCount: 3, ItemsPerShard: 100)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 6 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 1056233.00 ns, 1.0562 ms/op
+
+WorkloadPilot    1: 1 op, 15313.00 ns, 15.3130 us/op
+
+WorkloadPilot    1: 16 op, 51307.00 ns, 3.2067 us/op
+WorkloadPilot    2: 32 op, 65748.00 ns, 2.0546 us/op
+WorkloadPilot    3: 64 op, 112629.00 ns, 1.7598 us/op
+WorkloadPilot    4: 128 op, 198788.00 ns, 1.5530 us/op
+WorkloadPilot    5: 256 op, 406790.00 ns, 1.5890 us/op
+WorkloadPilot    6: 512 op, 717785.00 ns, 1.4019 us/op
+WorkloadPilot    7: 1024 op, 1428070.00 ns, 1.3946 us/op
+WorkloadPilot    8: 2048 op, 2751824.00 ns, 1.3437 us/op
+WorkloadPilot    9: 4096 op, 5696278.00 ns, 1.3907 us/op
+WorkloadPilot   10: 8192 op, 8204187.00 ns, 1.0015 us/op
+WorkloadPilot   11: 16384 op, 6571730.00 ns, 401.1066 ns/op
+WorkloadPilot   12: 32768 op, 11375801.00 ns, 347.1619 ns/op
+WorkloadPilot   13: 65536 op, 22081706.00 ns, 336.9401 ns/op
+WorkloadPilot   14: 131072 op, 44475070.00 ns, 339.3179 ns/op
+WorkloadPilot   15: 262144 op, 87350282.00 ns, 333.2149 ns/op
+WorkloadPilot   16: 524288 op, 184803266.00 ns, 352.4843 ns/op
+WorkloadPilot   17: 1048576 op, 357384032.00 ns, 340.8280 ns/op
+WorkloadPilot   18: 2097152 op, 725453289.00 ns, 345.9231 ns/op
+
+WorkloadWarmup   1: 2097152 op, 716955063.00 ns, 341.8708 ns/op
+WorkloadWarmup   2: 2097152 op, 742190682.00 ns, 353.9041 ns/op
+WorkloadWarmup   3: 2097152 op, 755589324.00 ns, 360.2931 ns/op
+
+// BeforeActualRun
+WorkloadActual   1: 2097152 op, 708992003.00 ns, 338.0737 ns/op
+WorkloadActual   2: 2097152 op, 720782485.00 ns, 343.6959 ns/op
+WorkloadActual   3: 2097152 op, 735671461.00 ns, 350.7955 ns/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 2097152 op, 735419814.00 ns, 350.6755 ns/op
+WorkloadResult   1: 2097152 op, 708992003.00 ns, 338.0737 ns/op
+WorkloadResult   2: 2097152 op, 720782485.00 ns, 343.6959 ns/op
+WorkloadResult   3: 2097152 op, 735671461.00 ns, 350.7955 ns/op
+// GC:  317 2 0 5318377472 2097152
+
+// AfterAll
+// Benchmark Process 4336 has exited with code 0.
+
+Mean = 344.188 ns, StdErr = 3.681 ns (1.07%), N = 3, StdDev = 6.375 ns
+Min = 338.074 ns, Q1 = 340.885 ns, Median = 343.696 ns, Q3 = 347.246 ns, Max = 350.795 ns
+IQR = 6.361 ns, LowerFence = 331.343 ns, UpperFence = 356.787 ns
+ConfidenceInterval = [227.882 ns; 460.495 ns] (CI 99.9%), Margin = 116.307 ns (33.79% of Mean)
+Skewness = 0.08, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 13 (65.0 %) benchmark(s) to run. Estimated finish 2026-11-30 19:28 (0h 1m from now) **
+// **************************
+// Benchmark: SpecificationScatterGatherBenchmarks.'MergeOrderAndPaginate overfetch (page 1, size 20)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3, ItemsPerShard=100]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 43033 --benchmarkName "Encina.Benchmarks.Sharding.SpecificationScatterGatherBenchmarks.MergeOrderAndPaginate_OverfetchStrategy(ShardCount: 3, ItemsPerShard: 100)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 7 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 10882772.00 ns, 10.8828 ms/op
+
+WorkloadPilot    1: 1 op, 411407.00 ns, 411.4070 us/op
+
+WorkloadPilot    1: 16 op, 2291514.00 ns, 143.2196 us/op
+WorkloadPilot    2: 32 op, 4023361.00 ns, 125.7300 us/op
+WorkloadPilot    3: 64 op, 7858349.00 ns, 122.7867 us/op
+WorkloadPilot    4: 128 op, 15753241.00 ns, 123.0722 us/op
+WorkloadPilot    5: 256 op, 31106473.00 ns, 121.5097 us/op
+WorkloadPilot    6: 512 op, 66263137.00 ns, 129.4202 us/op
+WorkloadPilot    7: 1024 op, 122970972.00 ns, 120.0888 us/op
+WorkloadPilot    8: 2048 op, 229892068.00 ns, 112.2520 us/op
+WorkloadPilot    9: 4096 op, 461863782.00 ns, 112.7597 us/op
+WorkloadPilot   10: 8192 op, 931588956.00 ns, 113.7194 us/op
+
+WorkloadWarmup   1: 8192 op, 929959104.00 ns, 113.5204 us/op
+WorkloadWarmup   2: 8192 op, 927423491.00 ns, 113.2109 us/op
+WorkloadWarmup   3: 8192 op, 978461296.00 ns, 119.4411 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 8192 op, 955630072.00 ns, 116.6541 us/op
+WorkloadActual   2: 8192 op, 927058593.00 ns, 113.1663 us/op
+WorkloadActual   3: 8192 op, 921275474.00 ns, 112.4604 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 8192 op, 933417404.00 ns, 113.9426 us/op
+WorkloadResult   1: 8192 op, 955630072.00 ns, 116.6541 us/op
+WorkloadResult   2: 8192 op, 927058593.00 ns, 113.1663 us/op
+WorkloadResult   3: 8192 op, 921275474.00 ns, 112.4604 us/op
+// GC:  11 10 0 188804104 8192
+
+// AfterAll
+// Benchmark Process 4348 has exited with code 0.
+
+Mean = 114.094 μs, StdErr = 1.296 μs (1.14%), N = 3, StdDev = 2.245 μs
+Min = 112.460 μs, Q1 = 112.813 μs, Median = 113.166 μs, Q3 = 114.910 μs, Max = 116.654 μs
+IQR = 2.097 μs, LowerFence = 109.668 μs, UpperFence = 118.055 μs
+ConfidenceInterval = [73.130 μs; 155.057 μs] (CI 99.9%), Margin = 40.964 μs (35.90% of Mean)
+Skewness = 0.34, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 12 (60.0 %) benchmark(s) to run. Estimated finish 2026-11-30 19:28 (0h 1m from now) **
+// **************************
+// Benchmark: SpecificationScatterGatherBenchmarks.'MergeOrderAndPaginate large page (page 2, size 100)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3, ItemsPerShard=100]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 34479 --benchmarkName "Encina.Benchmarks.Sharding.SpecificationScatterGatherBenchmarks.MergeOrderAndPaginate_LargePage(ShardCount: 3, ItemsPerShard: 100)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 8 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 10932077.00 ns, 10.9321 ms/op
+
+WorkloadPilot    1: 1 op, 314281.00 ns, 314.2810 us/op
+
+WorkloadPilot    1: 16 op, 2274699.00 ns, 142.1687 us/op
+WorkloadPilot    2: 32 op, 4046045.00 ns, 126.4389 us/op
+WorkloadPilot    3: 64 op, 7960804.00 ns, 124.3876 us/op
+WorkloadPilot    4: 128 op, 15819283.00 ns, 123.5881 us/op
+WorkloadPilot    5: 256 op, 31362192.00 ns, 122.5086 us/op
+WorkloadPilot    6: 512 op, 67283618.00 ns, 131.4133 us/op
+WorkloadPilot    7: 1024 op, 122816812.00 ns, 119.9383 us/op
+WorkloadPilot    8: 2048 op, 230720881.00 ns, 112.6567 us/op
+WorkloadPilot    9: 4096 op, 461660620.00 ns, 112.7101 us/op
+WorkloadPilot   10: 8192 op, 927497261.00 ns, 113.2199 us/op
+
+WorkloadWarmup   1: 8192 op, 935512659.00 ns, 114.1983 us/op
+WorkloadWarmup   2: 8192 op, 921590933.00 ns, 112.4989 us/op
+WorkloadWarmup   3: 8192 op, 921989010.00 ns, 112.5475 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 8192 op, 927433450.00 ns, 113.2121 us/op
+WorkloadActual   2: 8192 op, 922693876.00 ns, 112.6335 us/op
+WorkloadActual   3: 8192 op, 926688173.00 ns, 113.1211 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 8192 op, 929426798.00 ns, 113.4554 us/op
+WorkloadResult   1: 8192 op, 927433450.00 ns, 113.2121 us/op
+WorkloadResult   2: 8192 op, 922693876.00 ns, 112.6335 us/op
+WorkloadResult   3: 8192 op, 926688173.00 ns, 113.1211 us/op
+// GC:  11 10 0 194041800 8192
+
+// AfterAll
+// Benchmark Process 4360 has exited with code 0.
+
+Mean = 112.989 μs, StdErr = 0.180 μs (0.16%), N = 3, StdDev = 0.311 μs
+Min = 112.634 μs, Q1 = 112.877 μs, Median = 113.121 μs, Q3 = 113.167 μs, Max = 113.212 μs
+IQR = 0.289 μs, LowerFence = 112.443 μs, UpperFence = 113.601 μs
+ConfidenceInterval = [107.313 μs; 118.665 μs] (CI 99.9%), Margin = 5.676 μs (5.02% of Mean)
+Skewness = -0.35, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 11 (55.0 %) benchmark(s) to run. Estimated finish 2026-11-30 19:29 (0h 1m from now) **
+// **************************
+// Benchmark: SpecificationScatterGatherBenchmarks.'MergeAndOrder with descending ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3, ItemsPerShard=100]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 40245 --benchmarkName "Encina.Benchmarks.Sharding.SpecificationScatterGatherBenchmarks.MergeAndOrder_Descending(ShardCount: 3, ItemsPerShard: 100)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 9 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 10513508.00 ns, 10.5135 ms/op
+
+WorkloadPilot    1: 1 op, 334891.00 ns, 334.8910 us/op
+
+WorkloadPilot    1: 16 op, 2428841.00 ns, 151.8026 us/op
+WorkloadPilot    2: 32 op, 4352394.00 ns, 136.0123 us/op
+WorkloadPilot    3: 64 op, 8498719.00 ns, 132.7925 us/op
+WorkloadPilot    4: 128 op, 17068494.00 ns, 133.3476 us/op
+WorkloadPilot    5: 256 op, 33808856.00 ns, 132.0658 us/op
+WorkloadPilot    6: 512 op, 71790595.00 ns, 140.2160 us/op
+WorkloadPilot    7: 1024 op, 134343906.00 ns, 131.1952 us/op
+WorkloadPilot    8: 2048 op, 250702293.00 ns, 122.4132 us/op
+WorkloadPilot    9: 4096 op, 501200358.00 ns, 122.3634 us/op
+
+WorkloadWarmup   1: 4096 op, 506882545.00 ns, 123.7506 us/op
+WorkloadWarmup   2: 4096 op, 506335088.00 ns, 123.6170 us/op
+WorkloadWarmup   3: 4096 op, 501532452.00 ns, 122.4444 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 4096 op, 505646919.00 ns, 123.4490 us/op
+WorkloadActual   2: 4096 op, 500124872.00 ns, 122.1008 us/op
+WorkloadActual   3: 4096 op, 500261898.00 ns, 122.1343 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 4096 op, 506890212.00 ns, 123.7525 us/op
+WorkloadResult   1: 4096 op, 505646919.00 ns, 123.4490 us/op
+WorkloadResult   2: 4096 op, 500124872.00 ns, 122.1008 us/op
+WorkloadResult   3: 4096 op, 500261898.00 ns, 122.1343 us/op
+// GC:  5 4 0 93116600 4096
+
+// AfterAll
+// Benchmark Process 4374 has exited with code 0.
+
+Mean = 122.561 μs, StdErr = 0.444 μs (0.36%), N = 3, StdDev = 0.769 μs
+Min = 122.101 μs, Q1 = 122.118 μs, Median = 122.134 μs, Q3 = 122.792 μs, Max = 123.449 μs
+IQR = 0.674 μs, LowerFence = 121.106 μs, UpperFence = 123.803 μs
+ConfidenceInterval = [108.534 μs; 136.589 μs] (CI 99.9%), Margin = 14.027 μs (11.45% of Mean)
+Skewness = 0.38, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 10 (50.0 %) benchmark(s) to run. Estimated finish 2026-11-30 19:28 (0h 1m from now) **
+// **************************
+// Benchmark: SpecificationScatterGatherBenchmarks.'MergeAndOrder with ascending ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25, ItemsPerShard=10]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 44127 --benchmarkName "Encina.Benchmarks.Sharding.SpecificationScatterGatherBenchmarks.MergeAndOrder_WithOrdering(ShardCount: 25, ItemsPerShard: 10)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 10 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 10393438.00 ns, 10.3934 ms/op
+
+WorkloadPilot    1: 1 op, 320951.00 ns, 320.9510 us/op
+
+WorkloadPilot    1: 16 op, 2026267.00 ns, 126.6417 us/op
+WorkloadPilot    2: 32 op, 3613226.00 ns, 112.9133 us/op
+WorkloadPilot    3: 64 op, 7074103.00 ns, 110.5329 us/op
+WorkloadPilot    4: 128 op, 14371871.00 ns, 112.2802 us/op
+WorkloadPilot    5: 256 op, 28323072.00 ns, 110.6370 us/op
+WorkloadPilot    6: 512 op, 60949192.00 ns, 119.0414 us/op
+WorkloadPilot    7: 1024 op, 115411502.00 ns, 112.7065 us/op
+WorkloadPilot    8: 2048 op, 210061807.00 ns, 102.5692 us/op
+WorkloadPilot    9: 4096 op, 437530875.00 ns, 106.8191 us/op
+WorkloadPilot   10: 8192 op, 843690378.00 ns, 102.9895 us/op
+
+WorkloadWarmup   1: 8192 op, 836471428.00 ns, 102.1083 us/op
+WorkloadWarmup   2: 8192 op, 836362335.00 ns, 102.0950 us/op
+WorkloadWarmup   3: 8192 op, 837897926.00 ns, 102.2825 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 8192 op, 840601692.00 ns, 102.6125 us/op
+WorkloadActual   2: 8192 op, 838653085.00 ns, 102.3746 us/op
+WorkloadActual   3: 8192 op, 839844230.00 ns, 102.5200 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 8192 op, 837565343.00 ns, 102.2419 us/op
+WorkloadResult   1: 8192 op, 840601692.00 ns, 102.6125 us/op
+WorkloadResult   2: 8192 op, 838653085.00 ns, 102.3746 us/op
+WorkloadResult   3: 8192 op, 839844230.00 ns, 102.5200 us/op
+// GC:  9 8 0 161663704 8192
+
+// AfterAll
+// Benchmark Process 4387 has exited with code 0.
+
+Mean = 102.502 μs, StdErr = 0.069 μs (0.07%), N = 3, StdDev = 0.120 μs
+Min = 102.375 μs, Q1 = 102.447 μs, Median = 102.520 μs, Q3 = 102.566 μs, Max = 102.613 μs
+IQR = 0.119 μs, LowerFence = 102.269 μs, UpperFence = 102.745 μs
+ConfidenceInterval = [100.315 μs; 104.690 μs] (CI 99.9%), Margin = 2.188 μs (2.13% of Mean)
+Skewness = -0.14, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 9 (45.0 %) benchmark(s) to run. Estimated finish 2026-11-30 19:28 (0h 1m from now) **
+// **************************
+// Benchmark: SpecificationScatterGatherBenchmarks.'MergeAndOrder without ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25, ItemsPerShard=10]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 45887 --benchmarkName "Encina.Benchmarks.Sharding.SpecificationScatterGatherBenchmarks.MergeAndOrder_NoOrdering(ShardCount: 25, ItemsPerShard: 10)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 11 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 1090785.00 ns, 1.0908 ms/op
+
+WorkloadPilot    1: 1 op, 16785.00 ns, 16.7850 us/op
+
+WorkloadPilot    1: 16 op, 53580.00 ns, 3.3488 us/op
+WorkloadPilot    2: 32 op, 83125.00 ns, 2.5977 us/op
+WorkloadPilot    3: 64 op, 144016.00 ns, 2.2503 us/op
+WorkloadPilot    4: 128 op, 284036.00 ns, 2.2190 us/op
+WorkloadPilot    5: 256 op, 500020.00 ns, 1.9532 us/op
+WorkloadPilot    6: 512 op, 1003944.00 ns, 1.9608 us/op
+WorkloadPilot    7: 1024 op, 1990593.00 ns, 1.9439 us/op
+WorkloadPilot    8: 2048 op, 4285374.00 ns, 2.0925 us/op
+WorkloadPilot    9: 4096 op, 7734103.00 ns, 1.8882 us/op
+WorkloadPilot   10: 8192 op, 14756428.00 ns, 1.8013 us/op
+WorkloadPilot   11: 16384 op, 19937344.00 ns, 1.2169 us/op
+WorkloadPilot   12: 32768 op, 34946662.00 ns, 1.0665 us/op
+WorkloadPilot   13: 65536 op, 67732043.00 ns, 1.0335 us/op
+WorkloadPilot   14: 131072 op, 142856417.00 ns, 1.0899 us/op
+WorkloadPilot   15: 262144 op, 271081063.00 ns, 1.0341 us/op
+WorkloadPilot   16: 524288 op, 559068336.00 ns, 1.0663 us/op
+
+WorkloadWarmup   1: 524288 op, 570377087.00 ns, 1.0879 us/op
+WorkloadWarmup   2: 524288 op, 584130611.00 ns, 1.1141 us/op
+WorkloadWarmup   3: 524288 op, 559545552.00 ns, 1.0672 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 524288 op, 563723673.00 ns, 1.0752 us/op
+WorkloadActual   2: 524288 op, 571042764.00 ns, 1.0892 us/op
+WorkloadActual   3: 524288 op, 552850666.00 ns, 1.0545 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 524288 op, 560528714.00 ns, 1.0691 us/op
+WorkloadResult   1: 524288 op, 563723673.00 ns, 1.0752 us/op
+WorkloadResult   2: 524288 op, 571042764.00 ns, 1.0892 us/op
+WorkloadResult   3: 524288 op, 552850666.00 ns, 1.0545 us/op
+// GC:  66 0 0 1119879168 524288
+
+// AfterAll
+// Benchmark Process 4398 has exited with code 0.
+
+Mean = 1.073 μs, StdErr = 0.010 μs (0.94%), N = 3, StdDev = 0.017 μs
+Min = 1.054 μs, Q1 = 1.065 μs, Median = 1.075 μs, Q3 = 1.082 μs, Max = 1.089 μs
+IQR = 0.017 μs, LowerFence = 1.039 μs, UpperFence = 1.108 μs
+ConfidenceInterval = [0.754 μs; 1.391 μs] (CI 99.9%), Margin = 0.319 μs (29.69% of Mean)
+Skewness = -0.13, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 8 (40.0 %) benchmark(s) to run. Estimated finish 2026-11-30 19:28 (0h 0m from now) **
+// **************************
+// Benchmark: SpecificationScatterGatherBenchmarks.'MergeOrderAndPaginate overfetch (page 1, size 20)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25, ItemsPerShard=10]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 45459 --benchmarkName "Encina.Benchmarks.Sharding.SpecificationScatterGatherBenchmarks.MergeOrderAndPaginate_OverfetchStrategy(ShardCount: 25, ItemsPerShard: 10)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 12 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 11005436.00 ns, 11.0054 ms/op
+
+WorkloadPilot    1: 1 op, 376404.00 ns, 376.4040 us/op
+
+WorkloadPilot    1: 16 op, 2102011.00 ns, 131.3757 us/op
+WorkloadPilot    2: 32 op, 3711383.00 ns, 115.9807 us/op
+WorkloadPilot    3: 64 op, 7290618.00 ns, 113.9159 us/op
+WorkloadPilot    4: 128 op, 14592352.00 ns, 114.0028 us/op
+WorkloadPilot    5: 256 op, 28752075.00 ns, 112.3128 us/op
+WorkloadPilot    6: 512 op, 61448722.00 ns, 120.0170 us/op
+WorkloadPilot    7: 1024 op, 115943621.00 ns, 113.2262 us/op
+WorkloadPilot    8: 2048 op, 212487455.00 ns, 103.7536 us/op
+WorkloadPilot    9: 4096 op, 424203965.00 ns, 103.5654 us/op
+WorkloadPilot   10: 8192 op, 854242023.00 ns, 104.2776 us/op
+
+WorkloadWarmup   1: 8192 op, 854778127.00 ns, 104.3430 us/op
+WorkloadWarmup   2: 8192 op, 862693060.00 ns, 105.3092 us/op
+WorkloadWarmup   3: 8192 op, 856528100.00 ns, 104.5567 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 8192 op, 857767136.00 ns, 104.7079 us/op
+WorkloadActual   2: 8192 op, 863940820.00 ns, 105.4615 us/op
+WorkloadActual   3: 8192 op, 852267584.00 ns, 104.0366 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 8192 op, 851748487.00 ns, 103.9732 us/op
+WorkloadResult   1: 8192 op, 857767136.00 ns, 104.7079 us/op
+WorkloadResult   2: 8192 op, 863940820.00 ns, 105.4615 us/op
+WorkloadResult   3: 8192 op, 852267584.00 ns, 104.0366 us/op
+// GC:  9 8 0 164216776 8192
+
+// AfterAll
+// Benchmark Process 4411 has exited with code 0.
+
+Mean = 104.735 μs, StdErr = 0.412 μs (0.39%), N = 3, StdDev = 0.713 μs
+Min = 104.037 μs, Q1 = 104.372 μs, Median = 104.708 μs, Q3 = 105.085 μs, Max = 105.462 μs
+IQR = 0.712 μs, LowerFence = 103.304 μs, UpperFence = 106.153 μs
+ConfidenceInterval = [91.730 μs; 117.741 μs] (CI 99.9%), Margin = 13.005 μs (12.42% of Mean)
+Skewness = 0.04, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 7 (35.0 %) benchmark(s) to run. Estimated finish 2026-11-30 19:28 (0h 0m from now) **
+// **************************
+// Benchmark: SpecificationScatterGatherBenchmarks.'MergeOrderAndPaginate large page (page 2, size 100)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25, ItemsPerShard=10]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 34273 --benchmarkName "Encina.Benchmarks.Sharding.SpecificationScatterGatherBenchmarks.MergeOrderAndPaginate_LargePage(ShardCount: 25, ItemsPerShard: 10)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 13 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 11002853.00 ns, 11.0029 ms/op
+
+WorkloadPilot    1: 1 op, 313860.00 ns, 313.8600 us/op
+
+WorkloadPilot    1: 16 op, 2055351.00 ns, 128.4594 us/op
+WorkloadPilot    2: 32 op, 3700367.00 ns, 115.6365 us/op
+WorkloadPilot    3: 64 op, 7290257.00 ns, 113.9103 us/op
+WorkloadPilot    4: 128 op, 14545653.00 ns, 113.6379 us/op
+WorkloadPilot    5: 256 op, 28688622.00 ns, 112.0649 us/op
+WorkloadPilot    6: 512 op, 61993513.00 ns, 121.0811 us/op
+WorkloadPilot    7: 1024 op, 115873134.00 ns, 113.1574 us/op
+WorkloadPilot    8: 2048 op, 211584888.00 ns, 103.3129 us/op
+WorkloadPilot    9: 4096 op, 426272658.00 ns, 104.0705 us/op
+WorkloadPilot   10: 8192 op, 857011369.00 ns, 104.6156 us/op
+
+WorkloadWarmup   1: 8192 op, 856710199.00 ns, 104.5789 us/op
+WorkloadWarmup   2: 8192 op, 854462029.00 ns, 104.3044 us/op
+WorkloadWarmup   3: 8192 op, 856566604.00 ns, 104.5614 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 8192 op, 866616937.00 ns, 105.7882 us/op
+WorkloadActual   2: 8192 op, 863405754.00 ns, 105.3962 us/op
+WorkloadActual   3: 8192 op, 861076734.00 ns, 105.1119 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 8192 op, 874403795.00 ns, 106.7387 us/op
+WorkloadResult   1: 8192 op, 866616937.00 ns, 105.7882 us/op
+WorkloadResult   2: 8192 op, 863405754.00 ns, 105.3962 us/op
+WorkloadResult   3: 8192 op, 861076734.00 ns, 105.1119 us/op
+// GC:  10 9 0 169473456 8192
+
+// AfterAll
+// Benchmark Process 4424 has exited with code 0.
+
+Mean = 105.432 μs, StdErr = 0.196 μs (0.19%), N = 3, StdDev = 0.340 μs
+Min = 105.112 μs, Q1 = 105.254 μs, Median = 105.396 μs, Q3 = 105.592 μs, Max = 105.788 μs
+IQR = 0.338 μs, LowerFence = 104.747 μs, UpperFence = 106.099 μs
+ConfidenceInterval = [99.237 μs; 111.627 μs] (CI 99.9%), Margin = 6.195 μs (5.88% of Mean)
+Skewness = 0.1, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 6 (30.0 %) benchmark(s) to run. Estimated finish 2026-11-30 19:28 (0h 0m from now) **
+// **************************
+// Benchmark: SpecificationScatterGatherBenchmarks.'MergeAndOrder with descending ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25, ItemsPerShard=10]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 45203 --benchmarkName "Encina.Benchmarks.Sharding.SpecificationScatterGatherBenchmarks.MergeAndOrder_Descending(ShardCount: 25, ItemsPerShard: 10)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 14 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 11174619.00 ns, 11.1746 ms/op
+
+WorkloadPilot    1: 1 op, 406409.00 ns, 406.4090 us/op
+
+WorkloadPilot    1: 16 op, 2263083.00 ns, 141.4427 us/op
+WorkloadPilot    2: 32 op, 4011222.00 ns, 125.3507 us/op
+WorkloadPilot    3: 64 op, 7817387.00 ns, 122.1467 us/op
+WorkloadPilot    4: 128 op, 15547253.00 ns, 121.4629 us/op
+WorkloadPilot    5: 256 op, 31126294.00 ns, 121.5871 us/op
+WorkloadPilot    6: 512 op, 66900254.00 ns, 130.6646 us/op
+WorkloadPilot    7: 1024 op, 126269841.00 ns, 123.3104 us/op
+WorkloadPilot    8: 2048 op, 232034538.00 ns, 113.2981 us/op
+WorkloadPilot    9: 4096 op, 463076778.00 ns, 113.0559 us/op
+WorkloadPilot   10: 8192 op, 931007661.00 ns, 113.6484 us/op
+
+WorkloadWarmup   1: 8192 op, 936089699.00 ns, 114.2688 us/op
+WorkloadWarmup   2: 8192 op, 932049723.00 ns, 113.7756 us/op
+WorkloadWarmup   3: 8192 op, 948071989.00 ns, 115.7314 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 8192 op, 939823476.00 ns, 114.7245 us/op
+WorkloadActual   2: 8192 op, 940180491.00 ns, 114.7681 us/op
+WorkloadActual   3: 8192 op, 933458786.00 ns, 113.9476 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 8192 op, 941957661.00 ns, 114.9851 us/op
+WorkloadResult   1: 8192 op, 939823476.00 ns, 114.7245 us/op
+WorkloadResult   2: 8192 op, 940180491.00 ns, 114.7681 us/op
+WorkloadResult   3: 8192 op, 933458786.00 ns, 113.9476 us/op
+// GC:  9 8 0 161663728 8192
+
+// AfterAll
+// Benchmark Process 4440 has exited with code 0.
+
+Mean = 114.480 μs, StdErr = 0.267 μs (0.23%), N = 3, StdDev = 0.462 μs
+Min = 113.948 μs, Q1 = 114.336 μs, Median = 114.725 μs, Q3 = 114.746 μs, Max = 114.768 μs
+IQR = 0.410 μs, LowerFence = 113.721 μs, UpperFence = 115.362 μs
+ConfidenceInterval = [106.058 μs; 122.903 μs] (CI 99.9%), Margin = 8.422 μs (7.36% of Mean)
+Skewness = -0.38, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 5 (25.0 %) benchmark(s) to run. Estimated finish 2026-11-30 19:29 (0h 0m from now) **
+// **************************
+// Benchmark: SpecificationScatterGatherBenchmarks.'MergeAndOrder with ascending ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25, ItemsPerShard=100]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 43361 --benchmarkName "Encina.Benchmarks.Sharding.SpecificationScatterGatherBenchmarks.MergeAndOrder_WithOrdering(ShardCount: 25, ItemsPerShard: 100)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 15 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 12113706.00 ns, 12.1137 ms/op
+
+WorkloadPilot    1: 1 op, 782783.00 ns, 782.7830 us/op
+
+WorkloadPilot    1: 16 op, 8805798.00 ns, 550.3624 us/op
+WorkloadPilot    2: 32 op, 17098869.00 ns, 534.3397 us/op
+WorkloadPilot    3: 64 op, 32854063.00 ns, 513.3447 us/op
+WorkloadPilot    4: 128 op, 66321505.00 ns, 518.1368 us/op
+WorkloadPilot    5: 256 op, 118707574.00 ns, 463.7015 us/op
+WorkloadPilot    6: 512 op, 240192602.00 ns, 469.1262 us/op
+WorkloadPilot    7: 1024 op, 474366673.00 ns, 463.2487 us/op
+WorkloadPilot    8: 2048 op, 947108621.00 ns, 462.4554 us/op
+
+WorkloadWarmup   1: 2048 op, 950576749.00 ns, 464.1488 us/op
+WorkloadWarmup   2: 2048 op, 976698862.00 ns, 476.9037 us/op
+WorkloadWarmup   3: 2048 op, 965940888.00 ns, 471.6508 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 2048 op, 953944346.00 ns, 465.7931 us/op
+WorkloadActual   2: 2048 op, 952534463.00 ns, 465.1047 us/op
+WorkloadActual   3: 2048 op, 946221701.00 ns, 462.0223 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 2048 op, 948015739.00 ns, 462.8983 us/op
+WorkloadResult   1: 2048 op, 953944346.00 ns, 465.7931 us/op
+WorkloadResult   2: 2048 op, 952534463.00 ns, 465.1047 us/op
+WorkloadResult   3: 2048 op, 946221701.00 ns, 462.0223 us/op
+// GC:  18 9 0 316896856 2048
+
+// AfterAll
+// Benchmark Process 4451 has exited with code 0.
+
+Mean = 464.307 μs, StdErr = 1.159 μs (0.25%), N = 3, StdDev = 2.008 μs
+Min = 462.022 μs, Q1 = 463.564 μs, Median = 465.105 μs, Q3 = 465.449 μs, Max = 465.793 μs
+IQR = 1.885 μs, LowerFence = 460.735 μs, UpperFence = 468.277 μs
+ConfidenceInterval = [427.672 μs; 500.942 μs] (CI 99.9%), Margin = 36.635 μs (7.89% of Mean)
+Skewness = -0.33, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 4 (20.0 %) benchmark(s) to run. Estimated finish 2026-11-30 19:29 (0h 0m from now) **
+// **************************
+// Benchmark: SpecificationScatterGatherBenchmarks.'MergeAndOrder without ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25, ItemsPerShard=100]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 37171 --benchmarkName "Encina.Benchmarks.Sharding.SpecificationScatterGatherBenchmarks.MergeAndOrder_NoOrdering(ShardCount: 25, ItemsPerShard: 100)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 16 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 1107400.00 ns, 1.1074 ms/op
+
+WorkloadPilot    1: 1 op, 25959.00 ns, 25.9590 us/op
+
+WorkloadPilot    1: 16 op, 221172.00 ns, 13.8233 us/op
+WorkloadPilot    2: 32 op, 246169.00 ns, 7.6928 us/op
+WorkloadPilot    3: 64 op, 570374.00 ns, 8.9121 us/op
+WorkloadPilot    4: 128 op, 1141621.00 ns, 8.9189 us/op
+WorkloadPilot    5: 256 op, 2288570.00 ns, 8.9397 us/op
+WorkloadPilot    6: 512 op, 4308829.00 ns, 8.4157 us/op
+WorkloadPilot    7: 1024 op, 6447565.00 ns, 6.2965 us/op
+WorkloadPilot    8: 2048 op, 4684763.00 ns, 2.2875 us/op
+WorkloadPilot    9: 4096 op, 8693491.00 ns, 2.1224 us/op
+WorkloadPilot   10: 8192 op, 16209858.00 ns, 1.9787 us/op
+WorkloadPilot   11: 16384 op, 32601208.00 ns, 1.9898 us/op
+WorkloadPilot   12: 32768 op, 66488874.00 ns, 2.0291 us/op
+WorkloadPilot   13: 65536 op, 126903894.00 ns, 1.9364 us/op
+WorkloadPilot   14: 131072 op, 260716554.00 ns, 1.9891 us/op
+WorkloadPilot   15: 262144 op, 509392429.00 ns, 1.9432 us/op
+
+WorkloadWarmup   1: 262144 op, 525522568.00 ns, 2.0047 us/op
+WorkloadWarmup   2: 262144 op, 518723697.00 ns, 1.9788 us/op
+WorkloadWarmup   3: 262144 op, 528782875.00 ns, 2.0171 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 262144 op, 503247038.00 ns, 1.9197 us/op
+WorkloadActual   2: 262144 op, 515636880.00 ns, 1.9670 us/op
+WorkloadActual   3: 262144 op, 514201588.00 ns, 1.9615 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 262144 op, 494846556.00 ns, 1.8877 us/op
+WorkloadResult   1: 262144 op, 503247038.00 ns, 1.9197 us/op
+WorkloadResult   2: 262144 op, 515636880.00 ns, 1.9670 us/op
+WorkloadResult   3: 262144 op, 514201588.00 ns, 1.9615 us/op
+// GC:  315 20 0 5278531584 262144
+
+// AfterAll
+// Benchmark Process 4464 has exited with code 0.
+
+Mean = 1.949 μs, StdErr = 0.015 μs (0.77%), N = 3, StdDev = 0.026 μs
+Min = 1.920 μs, Q1 = 1.941 μs, Median = 1.962 μs, Q3 = 1.964 μs, Max = 1.967 μs
+IQR = 0.024 μs, LowerFence = 1.905 μs, UpperFence = 2.000 μs
+ConfidenceInterval = [1.478 μs; 2.421 μs] (CI 99.9%), Margin = 0.472 μs (24.19% of Mean)
+Skewness = -0.37, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 3 (15.0 %) benchmark(s) to run. Estimated finish 2026-11-30 19:29 (0h 0m from now) **
+// **************************
+// Benchmark: SpecificationScatterGatherBenchmarks.'MergeOrderAndPaginate overfetch (page 1, size 20)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25, ItemsPerShard=100]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 42397 --benchmarkName "Encina.Benchmarks.Sharding.SpecificationScatterGatherBenchmarks.MergeOrderAndPaginate_OverfetchStrategy(ShardCount: 25, ItemsPerShard: 100)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 17 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 11638586.00 ns, 11.6386 ms/op
+
+WorkloadPilot    1: 1 op, 700069.00 ns, 700.0690 us/op
+
+WorkloadPilot    1: 16 op, 8886059.00 ns, 555.3787 us/op
+WorkloadPilot    2: 32 op, 16331791.00 ns, 510.3685 us/op
+WorkloadPilot    3: 64 op, 33477501.00 ns, 523.0860 us/op
+WorkloadPilot    4: 128 op, 66591027.00 ns, 520.2424 us/op
+WorkloadPilot    5: 256 op, 120074026.00 ns, 469.0392 us/op
+WorkloadPilot    6: 512 op, 243054079.00 ns, 474.7150 us/op
+WorkloadPilot    7: 1024 op, 482761310.00 ns, 471.4466 us/op
+WorkloadPilot    8: 2048 op, 968034506.00 ns, 472.6731 us/op
+
+WorkloadWarmup   1: 2048 op, 975602810.00 ns, 476.3686 us/op
+WorkloadWarmup   2: 2048 op, 968803528.00 ns, 473.0486 us/op
+WorkloadWarmup   3: 2048 op, 970209155.00 ns, 473.7349 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 2048 op, 970689966.00 ns, 473.9697 us/op
+WorkloadActual   2: 2048 op, 969911799.00 ns, 473.5897 us/op
+WorkloadActual   3: 2048 op, 971266040.00 ns, 474.2510 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 2048 op, 971400221.00 ns, 474.3165 us/op
+WorkloadResult   1: 2048 op, 970689966.00 ns, 473.9697 us/op
+WorkloadResult   2: 2048 op, 969911799.00 ns, 473.5897 us/op
+WorkloadResult   3: 2048 op, 971266040.00 ns, 474.2510 us/op
+// GC:  18 9 0 317535784 2048
+
+// AfterAll
+// Benchmark Process 4477 has exited with code 0.
+
+Mean = 473.937 μs, StdErr = 0.192 μs (0.04%), N = 3, StdDev = 0.332 μs
+Min = 473.590 μs, Q1 = 473.780 μs, Median = 473.970 μs, Q3 = 474.110 μs, Max = 474.251 μs
+IQR = 0.331 μs, LowerFence = 473.284 μs, UpperFence = 474.606 μs
+ConfidenceInterval = [467.883 μs; 479.991 μs] (CI 99.9%), Margin = 6.054 μs (1.28% of Mean)
+Skewness = -0.1, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 2 (10.0 %) benchmark(s) to run. Estimated finish 2026-11-30 19:29 (0h 0m from now) **
+// **************************
+// Benchmark: SpecificationScatterGatherBenchmarks.'MergeOrderAndPaginate large page (page 2, size 100)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25, ItemsPerShard=100]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 41045 --benchmarkName "Encina.Benchmarks.Sharding.SpecificationScatterGatherBenchmarks.MergeOrderAndPaginate_LargePage(ShardCount: 25, ItemsPerShard: 100)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 18 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 11681520.00 ns, 11.6815 ms/op
+
+WorkloadPilot    1: 1 op, 737966.00 ns, 737.9660 us/op
+
+WorkloadPilot    1: 16 op, 9045458.00 ns, 565.3411 us/op
+WorkloadPilot    2: 32 op, 16365270.00 ns, 511.4147 us/op
+WorkloadPilot    3: 64 op, 32959863.00 ns, 514.9979 us/op
+WorkloadPilot    4: 128 op, 66582821.00 ns, 520.1783 us/op
+WorkloadPilot    5: 256 op, 120082510.00 ns, 469.0723 us/op
+WorkloadPilot    6: 512 op, 242416796.00 ns, 473.4703 us/op
+WorkloadPilot    7: 1024 op, 480316220.00 ns, 469.0588 us/op
+WorkloadPilot    8: 2048 op, 989485508.00 ns, 483.1472 us/op
+
+WorkloadWarmup   1: 2048 op, 960180523.00 ns, 468.8381 us/op
+WorkloadWarmup   2: 2048 op, 960494193.00 ns, 468.9913 us/op
+WorkloadWarmup   3: 2048 op, 970444839.00 ns, 473.8500 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 2048 op, 963810805.00 ns, 470.6107 us/op
+WorkloadActual   2: 2048 op, 969487142.00 ns, 473.3824 us/op
+WorkloadActual   3: 2048 op, 966465062.00 ns, 471.9068 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 2048 op, 966874395.00 ns, 472.1066 us/op
+WorkloadResult   1: 2048 op, 963810805.00 ns, 470.6107 us/op
+WorkloadResult   2: 2048 op, 969487142.00 ns, 473.3824 us/op
+WorkloadResult   3: 2048 op, 966465062.00 ns, 471.9068 us/op
+// GC:  19 9 0 318848880 2048
+
+// AfterAll
+// Benchmark Process 4491 has exited with code 0.
+
+Mean = 471.967 μs, StdErr = 0.801 μs (0.17%), N = 3, StdDev = 1.387 μs
+Min = 470.611 μs, Q1 = 471.259 μs, Median = 471.907 μs, Q3 = 472.645 μs, Max = 473.382 μs
+IQR = 1.386 μs, LowerFence = 469.180 μs, UpperFence = 474.723 μs
+ConfidenceInterval = [446.666 μs; 497.267 μs] (CI 99.9%), Margin = 25.300 μs (5.36% of Mean)
+Skewness = 0.04, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 1 (5.0 %) benchmark(s) to run. Estimated finish 2026-11-30 19:29 (0h 0m from now) **
+// **************************
+// Benchmark: SpecificationScatterGatherBenchmarks.'MergeAndOrder with descending ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25, ItemsPerShard=100]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 39123 --benchmarkName "Encina.Benchmarks.Sharding.SpecificationScatterGatherBenchmarks.MergeAndOrder_Descending(ShardCount: 25, ItemsPerShard: 100)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 19 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 11966175.00 ns, 11.9662 ms/op
+
+WorkloadPilot    1: 1 op, 993699.00 ns, 993.6990 us/op
+
+WorkloadPilot    1: 16 op, 12412285.00 ns, 775.7678 us/op
+WorkloadPilot    2: 32 op, 23478872.00 ns, 733.7148 us/op
+WorkloadPilot    3: 64 op, 47333266.00 ns, 739.5823 us/op
+WorkloadPilot    4: 128 op, 94266323.00 ns, 736.4556 us/op
+WorkloadPilot    5: 256 op, 175016286.00 ns, 683.6574 us/op
+WorkloadPilot    6: 512 op, 352760209.00 ns, 688.9848 us/op
+WorkloadPilot    7: 1024 op, 700116428.00 ns, 683.7074 us/op
+
+WorkloadWarmup   1: 1024 op, 700121536.00 ns, 683.7124 us/op
+WorkloadWarmup   2: 1024 op, 698892063.00 ns, 682.5118 us/op
+WorkloadWarmup   3: 1024 op, 699416509.00 ns, 683.0239 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 1024 op, 704894029.00 ns, 688.3731 us/op
+WorkloadActual   2: 1024 op, 702835795.00 ns, 686.3631 us/op
+WorkloadActual   3: 1024 op, 698422258.00 ns, 682.0530 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1024 op, 700677379.00 ns, 684.2553 us/op
+WorkloadResult   1: 1024 op, 704894029.00 ns, 688.3731 us/op
+WorkloadResult   2: 1024 op, 702835795.00 ns, 686.3631 us/op
+WorkloadResult   3: 1024 op, 698422258.00 ns, 682.0530 us/op
+// GC:  9 4 0 158440224 1024
+
+// AfterAll
+// Benchmark Process 4502 has exited with code 0.
+
+Mean = 685.596 μs, StdErr = 1.864 μs (0.27%), N = 3, StdDev = 3.229 μs
+Min = 682.053 μs, Q1 = 684.208 μs, Median = 686.363 μs, Q3 = 687.368 μs, Max = 688.373 μs
+IQR = 3.160 μs, LowerFence = 679.468 μs, UpperFence = 692.108 μs
+ConfidenceInterval = [626.687 μs; 744.506 μs] (CI 99.9%), Margin = 58.910 μs (8.59% of Mean)
+Skewness = -0.22, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 0 (0.0 %) benchmark(s) to run. Estimated finish 2026-11-30 19:29 (0h 0m from now) **
+// ***** BenchmarkRunner: Finish  *****
+
+// * Export *
+  artifacts/performance/Core/results/Encina.Benchmarks.Sharding.SpecificationScatterGatherBenchmarks-report.csv
+  artifacts/performance/Core/results/Encina.Benchmarks.Sharding.SpecificationScatterGatherBenchmarks-report-github.md
+  artifacts/performance/Core/results/Encina.Benchmarks.Sharding.SpecificationScatterGatherBenchmarks-report.html
+  artifacts/performance/Core/results/Encina.Benchmarks.Sharding.SpecificationScatterGatherBenchmarks-report-full-compressed.json
+  artifacts/performance/Core/results/Encina.Benchmarks.Sharding.SpecificationScatterGatherBenchmarks-report-default.md
+
+// * Detailed results *
+SpecificationScatterGatherBenchmarks.'MergeAndOrder with ascending ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3, ItemsPerShard=10]
+Runtime = .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 79.473 μs, StdErr = 0.246 μs (0.31%), N = 3, StdDev = 0.426 μs
+Min = 79.038 μs, Q1 = 79.266 μs, Median = 79.493 μs, Q3 = 79.691 μs, Max = 79.889 μs
+IQR = 0.426 μs, LowerFence = 78.627 μs, UpperFence = 80.330 μs
+ConfidenceInterval = [71.703 μs; 87.244 μs] (CI 99.9%), Margin = 7.771 μs (9.78% of Mean)
+Skewness = -0.05, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[78.894 μs ; 80.277 μs) | @@@
+---------------------------------------------------
+
+SpecificationScatterGatherBenchmarks.'MergeAndOrder without ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3, ItemsPerShard=10]
+Runtime = .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 243.673 ns, StdErr = 0.231 ns (0.09%), N = 3, StdDev = 0.400 ns
+Min = 243.289 ns, Q1 = 243.466 ns, Median = 243.643 ns, Q3 = 243.865 ns, Max = 244.087 ns
+IQR = 0.399 ns, LowerFence = 242.867 ns, UpperFence = 244.464 ns
+ConfidenceInterval = [236.371 ns; 250.974 ns] (CI 99.9%), Margin = 7.302 ns (3.00% of Mean)
+Skewness = 0.07, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[242.924 ns ; 244.452 ns) | @@@
+---------------------------------------------------
+
+SpecificationScatterGatherBenchmarks.'MergeOrderAndPaginate overfetch (page 1, size 20)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3, ItemsPerShard=10]
+Runtime = .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 81.485 μs, StdErr = 0.238 μs (0.29%), N = 3, StdDev = 0.412 μs
+Min = 81.049 μs, Q1 = 81.294 μs, Median = 81.539 μs, Q3 = 81.703 μs, Max = 81.868 μs
+IQR = 0.410 μs, LowerFence = 80.679 μs, UpperFence = 82.318 μs
+ConfidenceInterval = [73.964 μs; 89.006 μs] (CI 99.9%), Margin = 7.521 μs (9.23% of Mean)
+Skewness = -0.13, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[80.673 μs ; 82.243 μs) | @@@
+---------------------------------------------------
+
+SpecificationScatterGatherBenchmarks.'MergeOrderAndPaginate large page (page 2, size 100)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3, ItemsPerShard=10]
+Runtime = .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 79.191 μs, StdErr = 0.063 μs (0.08%), N = 3, StdDev = 0.109 μs
+Min = 79.078 μs, Q1 = 79.139 μs, Median = 79.200 μs, Q3 = 79.247 μs, Max = 79.295 μs
+IQR = 0.109 μs, LowerFence = 78.976 μs, UpperFence = 79.410 μs
+ConfidenceInterval = [77.207 μs; 81.175 μs] (CI 99.9%), Margin = 1.984 μs (2.51% of Mean)
+Skewness = -0.08, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[78.979 μs ; 79.394 μs) | @@@
+---------------------------------------------------
+
+SpecificationScatterGatherBenchmarks.'MergeAndOrder with descending ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3, ItemsPerShard=10]
+Runtime = .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 80.254 μs, StdErr = 0.356 μs (0.44%), N = 3, StdDev = 0.617 μs
+Min = 79.682 μs, Q1 = 79.927 μs, Median = 80.173 μs, Q3 = 80.540 μs, Max = 80.907 μs
+IQR = 0.613 μs, LowerFence = 79.009 μs, UpperFence = 81.459 μs
+ConfidenceInterval = [69.005 μs; 91.503 μs] (CI 99.9%), Margin = 11.249 μs (14.02% of Mean)
+Skewness = 0.13, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[79.121 μs ; 81.468 μs) | @@@
+---------------------------------------------------
+
+SpecificationScatterGatherBenchmarks.'MergeAndOrder with ascending ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3, ItemsPerShard=100]
+Runtime = .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 111.081 μs, StdErr = 0.452 μs (0.41%), N = 3, StdDev = 0.783 μs
+Min = 110.265 μs, Q1 = 110.707 μs, Median = 111.150 μs, Q3 = 111.489 μs, Max = 111.827 μs
+IQR = 0.781 μs, LowerFence = 109.536 μs, UpperFence = 112.660 μs
+ConfidenceInterval = [96.788 μs; 125.373 μs] (CI 99.9%), Margin = 14.292 μs (12.87% of Mean)
+Skewness = -0.09, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[109.552 μs ; 112.540 μs) | @@@
+---------------------------------------------------
+
+SpecificationScatterGatherBenchmarks.'MergeAndOrder without ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3, ItemsPerShard=100]
+Runtime = .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 344.188 ns, StdErr = 3.681 ns (1.07%), N = 3, StdDev = 6.375 ns
+Min = 338.074 ns, Q1 = 340.885 ns, Median = 343.696 ns, Q3 = 347.246 ns, Max = 350.795 ns
+IQR = 6.361 ns, LowerFence = 331.343 ns, UpperFence = 356.787 ns
+ConfidenceInterval = [227.882 ns; 460.495 ns] (CI 99.9%), Margin = 116.307 ns (33.79% of Mean)
+Skewness = 0.08, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[335.083 ns ; 346.686 ns) | @@
+[346.686 ns ; 356.597 ns) | @
+---------------------------------------------------
+
+SpecificationScatterGatherBenchmarks.'MergeOrderAndPaginate overfetch (page 1, size 20)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3, ItemsPerShard=100]
+Runtime = .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 114.094 μs, StdErr = 1.296 μs (1.14%), N = 3, StdDev = 2.245 μs
+Min = 112.460 μs, Q1 = 112.813 μs, Median = 113.166 μs, Q3 = 114.910 μs, Max = 116.654 μs
+IQR = 2.097 μs, LowerFence = 109.668 μs, UpperFence = 118.055 μs
+ConfidenceInterval = [73.130 μs; 155.057 μs] (CI 99.9%), Margin = 40.964 μs (35.90% of Mean)
+Skewness = 0.34, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[110.417 μs ; 114.857 μs) | @@
+[114.857 μs ; 118.697 μs) | @
+---------------------------------------------------
+
+SpecificationScatterGatherBenchmarks.'MergeOrderAndPaginate large page (page 2, size 100)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3, ItemsPerShard=100]
+Runtime = .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 112.989 μs, StdErr = 0.180 μs (0.16%), N = 3, StdDev = 0.311 μs
+Min = 112.634 μs, Q1 = 112.877 μs, Median = 113.121 μs, Q3 = 113.167 μs, Max = 113.212 μs
+IQR = 0.289 μs, LowerFence = 112.443 μs, UpperFence = 113.601 μs
+ConfidenceInterval = [107.313 μs; 118.665 μs] (CI 99.9%), Margin = 5.676 μs (5.02% of Mean)
+Skewness = -0.35, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[112.350 μs ; 113.495 μs) | @@@
+---------------------------------------------------
+
+SpecificationScatterGatherBenchmarks.'MergeAndOrder with descending ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3, ItemsPerShard=100]
+Runtime = .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 122.561 μs, StdErr = 0.444 μs (0.36%), N = 3, StdDev = 0.769 μs
+Min = 122.101 μs, Q1 = 122.118 μs, Median = 122.134 μs, Q3 = 122.792 μs, Max = 123.449 μs
+IQR = 0.674 μs, LowerFence = 121.106 μs, UpperFence = 123.803 μs
+ConfidenceInterval = [108.534 μs; 136.589 μs] (CI 99.9%), Margin = 14.027 μs (11.45% of Mean)
+Skewness = 0.38, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[122.075 μs ; 123.475 μs) | @@@
+---------------------------------------------------
+
+SpecificationScatterGatherBenchmarks.'MergeAndOrder with ascending ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25, ItemsPerShard=10]
+Runtime = .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 102.502 μs, StdErr = 0.069 μs (0.07%), N = 3, StdDev = 0.120 μs
+Min = 102.375 μs, Q1 = 102.447 μs, Median = 102.520 μs, Q3 = 102.566 μs, Max = 102.613 μs
+IQR = 0.119 μs, LowerFence = 102.269 μs, UpperFence = 102.745 μs
+ConfidenceInterval = [100.315 μs; 104.690 μs] (CI 99.9%), Margin = 2.188 μs (2.13% of Mean)
+Skewness = -0.14, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[102.266 μs ; 102.722 μs) | @@@
+---------------------------------------------------
+
+SpecificationScatterGatherBenchmarks.'MergeAndOrder without ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25, ItemsPerShard=10]
+Runtime = .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 1.073 μs, StdErr = 0.010 μs (0.94%), N = 3, StdDev = 0.017 μs
+Min = 1.054 μs, Q1 = 1.065 μs, Median = 1.075 μs, Q3 = 1.082 μs, Max = 1.089 μs
+IQR = 0.017 μs, LowerFence = 1.039 μs, UpperFence = 1.108 μs
+ConfidenceInterval = [0.754 μs; 1.391 μs] (CI 99.9%), Margin = 0.319 μs (29.69% of Mean)
+Skewness = -0.13, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[1.039 μs ; 1.066 μs) | @
+[1.066 μs ; 1.098 μs) | @@
+---------------------------------------------------
+
+SpecificationScatterGatherBenchmarks.'MergeOrderAndPaginate overfetch (page 1, size 20)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25, ItemsPerShard=10]
+Runtime = .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 104.735 μs, StdErr = 0.412 μs (0.39%), N = 3, StdDev = 0.713 μs
+Min = 104.037 μs, Q1 = 104.372 μs, Median = 104.708 μs, Q3 = 105.085 μs, Max = 105.462 μs
+IQR = 0.712 μs, LowerFence = 103.304 μs, UpperFence = 106.153 μs
+ConfidenceInterval = [91.730 μs; 117.741 μs] (CI 99.9%), Margin = 13.005 μs (12.42% of Mean)
+Skewness = 0.04, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[103.388 μs ; 106.110 μs) | @@@
+---------------------------------------------------
+
+SpecificationScatterGatherBenchmarks.'MergeOrderAndPaginate large page (page 2, size 100)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25, ItemsPerShard=10]
+Runtime = .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 105.432 μs, StdErr = 0.196 μs (0.19%), N = 3, StdDev = 0.340 μs
+Min = 105.112 μs, Q1 = 105.254 μs, Median = 105.396 μs, Q3 = 105.592 μs, Max = 105.788 μs
+IQR = 0.338 μs, LowerFence = 104.747 μs, UpperFence = 106.099 μs
+ConfidenceInterval = [99.237 μs; 111.627 μs] (CI 99.9%), Margin = 6.195 μs (5.88% of Mean)
+Skewness = 0.1, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[104.803 μs ; 106.097 μs) | @@@
+---------------------------------------------------
+
+SpecificationScatterGatherBenchmarks.'MergeAndOrder with descending ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25, ItemsPerShard=10]
+Runtime = .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 114.480 μs, StdErr = 0.267 μs (0.23%), N = 3, StdDev = 0.462 μs
+Min = 113.948 μs, Q1 = 114.336 μs, Median = 114.725 μs, Q3 = 114.746 μs, Max = 114.768 μs
+IQR = 0.410 μs, LowerFence = 113.721 μs, UpperFence = 115.362 μs
+ConfidenceInterval = [106.058 μs; 122.903 μs] (CI 99.9%), Margin = 8.422 μs (7.36% of Mean)
+Skewness = -0.38, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[113.938 μs ; 114.778 μs) | @@@
+---------------------------------------------------
+
+SpecificationScatterGatherBenchmarks.'MergeAndOrder with ascending ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25, ItemsPerShard=100]
+Runtime = .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 464.307 μs, StdErr = 1.159 μs (0.25%), N = 3, StdDev = 2.008 μs
+Min = 462.022 μs, Q1 = 463.564 μs, Median = 465.105 μs, Q3 = 465.449 μs, Max = 465.793 μs
+IQR = 1.885 μs, LowerFence = 460.735 μs, UpperFence = 468.277 μs
+ConfidenceInterval = [427.672 μs; 500.942 μs] (CI 99.9%), Margin = 36.635 μs (7.89% of Mean)
+Skewness = -0.33, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[460.195 μs ; 467.621 μs) | @@@
+---------------------------------------------------
+
+SpecificationScatterGatherBenchmarks.'MergeAndOrder without ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25, ItemsPerShard=100]
+Runtime = .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 1.949 μs, StdErr = 0.015 μs (0.77%), N = 3, StdDev = 0.026 μs
+Min = 1.920 μs, Q1 = 1.941 μs, Median = 1.962 μs, Q3 = 1.964 μs, Max = 1.967 μs
+IQR = 0.024 μs, LowerFence = 1.905 μs, UpperFence = 2.000 μs
+ConfidenceInterval = [1.478 μs; 2.421 μs] (CI 99.9%), Margin = 0.472 μs (24.19% of Mean)
+Skewness = -0.37, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[1.896 μs ; 1.941 μs) | @
+[1.941 μs ; 1.991 μs) | @@
+---------------------------------------------------
+
+SpecificationScatterGatherBenchmarks.'MergeOrderAndPaginate overfetch (page 1, size 20)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25, ItemsPerShard=100]
+Runtime = .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 473.937 μs, StdErr = 0.192 μs (0.04%), N = 3, StdDev = 0.332 μs
+Min = 473.590 μs, Q1 = 473.780 μs, Median = 473.970 μs, Q3 = 474.110 μs, Max = 474.251 μs
+IQR = 0.331 μs, LowerFence = 473.284 μs, UpperFence = 474.606 μs
+ConfidenceInterval = [467.883 μs; 479.991 μs] (CI 99.9%), Margin = 6.054 μs (1.28% of Mean)
+Skewness = -0.1, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[473.288 μs ; 474.553 μs) | @@@
+---------------------------------------------------
+
+SpecificationScatterGatherBenchmarks.'MergeOrderAndPaginate large page (page 2, size 100)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25, ItemsPerShard=100]
+Runtime = .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 471.967 μs, StdErr = 0.801 μs (0.17%), N = 3, StdDev = 1.387 μs
+Min = 470.611 μs, Q1 = 471.259 μs, Median = 471.907 μs, Q3 = 472.645 μs, Max = 473.382 μs
+IQR = 1.386 μs, LowerFence = 469.180 μs, UpperFence = 474.723 μs
+ConfidenceInterval = [446.666 μs; 497.267 μs] (CI 99.9%), Margin = 25.300 μs (5.36% of Mean)
+Skewness = 0.04, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[469.349 μs ; 474.644 μs) | @@@
+---------------------------------------------------
+
+SpecificationScatterGatherBenchmarks.'MergeAndOrder with descending ordering': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25, ItemsPerShard=100]
+Runtime = .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 685.596 μs, StdErr = 1.864 μs (0.27%), N = 3, StdDev = 3.229 μs
+Min = 682.053 μs, Q1 = 684.208 μs, Median = 686.363 μs, Q3 = 687.368 μs, Max = 688.373 μs
+IQR = 3.160 μs, LowerFence = 679.468 μs, UpperFence = 692.108 μs
+ConfidenceInterval = [626.687 μs; 744.506 μs] (CI 99.9%), Margin = 58.910 μs (8.59% of Mean)
+Skewness = -0.22, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[679.114 μs ; 691.312 μs) | @@@
+---------------------------------------------------
+
+// * Summary *
+
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 9V74 3.68GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.41 GB Available
+.NET SDK 10.0.404
+  [Host]   : .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4
+  ShortRun : .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4
+
+Job=ShortRun  IterationCount=3  LaunchCount=1  
+WarmupCount=3  
+
+| Method                                                | ShardCount | ItemsPerShard | Mean         | Error        | StdDev      | Ratio | RatioSD | Rank | Gen0   | Gen1   | Allocated | Alloc Ratio |
+|------------------------------------------------------ |----------- |-------------- |-------------:|-------------:|------------:|------:|--------:|-----:|-------:|-------:|----------:|------------:|
+| 'MergeAndOrder with ascending ordering'               | 3          | 10            |  79,473.3 ns |  7,770.83 ns |   425.95 ns | 1.000 |    0.00 |    2 | 0.3662 | 0.2441 |    6535 B |        1.00 |
+| 'MergeAndOrder without ordering'                      | 3          | 10            |     243.7 ns |      7.30 ns |     0.40 ns | 0.003 |    0.00 |    1 | 0.0224 |      - |     376 B |        0.06 |
+| 'MergeOrderAndPaginate overfetch (page 1, size 20)'   | 3          | 10            |  81,485.0 ns |  7,520.77 ns |   412.24 ns | 1.025 |    0.01 |    2 | 0.3662 | 0.2441 |    6845 B |        1.05 |
+| 'MergeOrderAndPaginate large page (page 2, size 100)' | 3          | 10            |  79,191.0 ns |  1,984.46 ns |   108.77 ns | 0.996 |    0.00 |    2 | 0.3662 | 0.2441 |    6535 B |        1.00 |
+| 'MergeAndOrder with descending ordering'              | 3          | 10            |  80,254.0 ns | 11,249.12 ns |   616.60 ns | 1.010 |    0.01 |    2 | 0.3662 | 0.2441 |    6535 B |        1.00 |
+|                                                       |            |               |              |              |             |       |         |      |        |        |           |             |
+| 'MergeAndOrder with ascending ordering'               | 3          | 100           | 111,080.6 ns | 14,292.17 ns |   783.40 ns | 1.000 |    0.00 |    2 | 1.3428 | 1.2207 |   22736 B |        1.00 |
+| 'MergeAndOrder without ordering'                      | 3          | 100           |     344.2 ns |    116.31 ns |     6.38 ns | 0.003 |    0.00 |    1 | 0.1512 | 0.0010 |    2536 B |        0.11 |
+| 'MergeOrderAndPaginate overfetch (page 1, size 20)'   | 3          | 100           | 114,093.6 ns | 40,963.52 ns | 2,245.35 ns | 1.027 |    0.02 |    2 | 1.3428 | 1.2207 |   23047 B |        1.01 |
+| 'MergeOrderAndPaginate large page (page 2, size 100)' | 3          | 100           | 112,988.9 ns |  5,675.87 ns |   311.11 ns | 1.017 |    0.01 |    2 | 1.3428 | 1.2207 |   23687 B |        1.04 |
+| 'MergeAndOrder with descending ordering'              | 3          | 100           | 122,561.3 ns | 14,027.29 ns |   768.88 ns | 1.103 |    0.01 |    2 | 1.2207 | 0.9766 |   22734 B |        1.00 |
+|                                                       |            |               |              |              |             |       |         |      |        |        |           |             |
+| 'MergeAndOrder with ascending ordering'               | 25         | 10            | 102,502.4 ns |  2,187.63 ns |   119.91 ns |  1.00 |    0.00 |    2 | 1.0986 | 0.9766 |   19734 B |        1.00 |
+| 'MergeAndOrder without ordering'                      | 25         | 10            |   1,073.0 ns |    318.52 ns |    17.46 ns |  0.01 |    0.00 |    1 | 0.1259 |      - |    2136 B |        0.11 |
+| 'MergeOrderAndPaginate overfetch (page 1, size 20)'   | 25         | 10            | 104,735.3 ns | 13,005.47 ns |   712.87 ns |  1.02 |    0.01 |    2 | 1.0986 | 0.9766 |   20046 B |        1.02 |
+| 'MergeOrderAndPaginate large page (page 2, size 100)' | 25         | 10            | 105,432.1 ns |  6,195.08 ns |   339.57 ns |  1.03 |    0.00 |    2 | 1.2207 | 1.0986 |   20688 B |        1.05 |
+| 'MergeAndOrder with descending ordering'              | 25         | 10            | 114,480.1 ns |  8,422.43 ns |   461.66 ns |  1.12 |    0.00 |    2 | 1.0986 | 0.9766 |   19734 B |        1.00 |
+|                                                       |            |               |              |              |             |       |         |      |        |        |           |             |
+| 'MergeAndOrder with ascending ordering'               | 25         | 100           | 464,306.7 ns | 36,634.80 ns | 2,008.08 ns | 1.000 |    0.00 |    2 | 8.7891 | 4.3945 |  154735 B |        1.00 |
+| 'MergeAndOrder without ordering'                      | 25         | 100           |   1,949.4 ns |    471.64 ns |    25.85 ns | 0.004 |    0.00 |    1 | 1.2016 | 0.0763 |   20136 B |        0.13 |
+| 'MergeOrderAndPaginate overfetch (page 1, size 20)'   | 25         | 100           | 473,936.8 ns |  6,054.18 ns |   331.85 ns | 1.021 |    0.00 |    2 | 8.7891 | 4.3945 |  155047 B |        1.00 |
+| 'MergeOrderAndPaginate large page (page 2, size 100)' | 25         | 100           | 471,966.6 ns | 25,300.28 ns | 1,386.79 ns | 1.017 |    0.00 |    2 | 9.2773 | 4.3945 |  155688 B |        1.01 |
+| 'MergeAndOrder with descending ordering'              | 25         | 100           | 685,596.4 ns | 58,909.86 ns | 3,229.05 ns | 1.477 |    0.01 |    3 | 8.7891 | 3.9063 |  154727 B |        1.00 |
+
+// * Legends *
+  ShardCount    : Value of the 'ShardCount' parameter
+  ItemsPerShard : Value of the 'ItemsPerShard' parameter
+  Mean          : Arithmetic mean of all measurements
+  Error         : Half of 99.9% confidence interval
+  StdDev        : Standard deviation of all measurements
+  Ratio         : Mean of the ratio distribution ([Current]/[Baseline])
+  RatioSD       : Standard deviation of the ratio distribution ([Current]/[Baseline])
+  Rank          : Relative position of current benchmark mean among all benchmarks (Arabic style)
+  Gen0          : GC Generation 0 collects per 1000 operations
+  Gen1          : GC Generation 1 collects per 1000 operations
+  Allocated     : Allocated memory per single operation (managed only, inclusive, 1KB = 1024B)
+  Alloc Ratio   : Allocated memory ratio distribution ([Current]/[Baseline])
+  1 ns          : 1 Nanosecond (0.000000001 sec)
+
+// * Diagnostic Output - MemoryDiagnoser *
+
+
+// ***** BenchmarkRunner: End *****
+Run time: 00:02:24 (144.79 sec), executed benchmarks: 20
+
+Global total time: 00:05:26 (326.26 sec), executed benchmarks: 20
+// * Artifacts cleanup *
+Artifacts cleanup is finished

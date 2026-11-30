@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.EntityFrameworkCore.Benchmarks.SagaStoreEFBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 7763 2.66GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.51 GB Available
+.NET SDK 10.0.404
+  [Host]   : .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v3
+  ShortRun : .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v3
+</code></pre>
+<pre><code>Job=ShortRun  InvocationCount=1  IterationCount=3  
+LaunchCount=1  UnrollFactor=1  WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method      </th><th>Mean </th><th>Error</th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>GetAsync</td><td>150.60 μs</td><td>356.34 μs</td><td>19.532 μs</td><td>1.00</td><td>0.00</td><td>10.64 KB</td><td>1.00</td>
+</tr><tr><td>AddAsync</td><td>57.12 μs</td><td>16.01 μs</td><td>0.878 μs</td><td>0.38</td><td>0.04</td><td>3.27 KB</td><td>0.31</td>
+</tr><tr><td>UpdateAsync</td><td>80.63 μs</td><td>161.43 μs</td><td>8.849 μs</td><td>0.54</td><td>0.08</td><td>5.64 KB</td><td>0.53</td>
+</tr><tr><td>GetStuckSagasAsync</td><td>1,350.42 μs</td><td>304.26 μs</td><td>16.677 μs</td><td>9.06</td><td>0.96</td><td>335.49 KB</td><td>31.53</td>
+</tr></tbody></table>
+</body>
+</html>
