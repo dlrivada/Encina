@@ -170,8 +170,13 @@ public sealed class SecurityErrorCategoryTests
             .Where(m => m.ReturnType == typeof(EncinaError))
             .Select(m => m.Name)
             .Distinct()
-            .Count();
+            .ToList();
 
-        Rows().Count(r => r.Name.StartsWith("ABAC.", StringComparison.Ordinal)).ShouldBeGreaterThanOrEqualTo(factories);
+        var covered = Rows()
+            .Where(r => r.Name.StartsWith("ABAC.", StringComparison.Ordinal))
+            .Select(r => r.Name["ABAC.".Length..].Split('(', ' ')[0])
+            .ToHashSet(StringComparer.Ordinal);
+
+        factories.Except(covered).ShouldBeEmpty();
     }
 }
