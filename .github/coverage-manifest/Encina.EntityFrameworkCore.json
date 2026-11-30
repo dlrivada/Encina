@@ -444,7 +444,7 @@
       "justifications": {
         "unit": "The exception shape, its sentinel regression and the interceptor dispatch paths are driven by unit tests (measured 92%).",
         "guard": "The interceptor constructor checks and the DomainEventDispatchException constructor null checks are guard-reachable (measured 9%).",
-        "contract": "Contract tests reach 78.87% (measured), and the DomainEventDispatchException shapes and the pre-collected-event paths stay with the unit flag.",
+        "contract": "DomainEventDispatcherInterceptorContractTests drives the async and synchronous save paths, clearing, disabled and non-notification events and the StopOnFirstError failure (measured 78.87%); the uncovered rest is the catch (Exception) branch of a publish that throws, the fallback that collects events from the change tracker when CollectEventsBeforeSave is false, and the exception-wrapping constructor of DomainEventDispatchException, which the unit flag covers.",
         "property": "Dispatch is a fixed sequence over the change tracker with no generated-input invariant to state.",
         "integration": "Integration tests run the interceptor on real SQL Server and PostgreSQL through the shared EF Core fixtures: dispatch after SaveChangesAsync and clearing, a failed save, an explicit transaction that rolls back, a failing handler with and without StopOnFirstError, and several aggregates (measured 73%). The synchronous SavingChanges and SavedChanges overrides, the skip of non-notification events and the exception branch stay with the unit flag."
       }
