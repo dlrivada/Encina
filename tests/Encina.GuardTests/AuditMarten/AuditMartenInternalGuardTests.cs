@@ -1,9 +1,14 @@
+#pragma warning disable CA2012 // NSubstitute ValueTask stubbing pattern
+
 using Encina.Audit.Marten;
+using Encina.Audit.Marten.Crypto;
+using Encina.Audit.Marten.Health;
 using Encina.Audit.Marten.Projections;
 using Encina.Audit.Marten.Resolution;
 
 using Marten;
 
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Time.Testing;
 
@@ -16,6 +21,67 @@ namespace Encina.GuardTests.AuditMarten;
 [Trait("Category", "Guard")]
 public sealed class AuditMartenInternalGuardTests
 {
+    private static readonly HealthCheckContext HealthContext = new();
+
+    [Fact]
+    public void HealthCheck_NullServiceProvider_Throws()
+        => Should.Throw<ArgumentNullException>(() => new MartenOperationAuditHealthCheck(null!))
+            .ParamName.ShouldBe("serviceProvider");
+
+    [Fact]
+    public async Task HealthCheck_NoKeyProvider_ReturnsUnhealthy()
+    {
+        var sut = new MartenOperationAuditHealthCheck(new ServiceCollection().BuildServiceProvider());
+
+        (await sut.CheckHealthAsync(HealthContext)).Status.ShouldBe(HealthStatus.Unhealthy);
+    }
+
+    [Fact]
+    public async Task HealthCheck_KeyProviderWithoutKeys_ReturnsDegraded()
+    {
+        var sut = HealthCheckWith(provider =>
+            provider.GetActiveKeysAsync(Arg.Any<CancellationToken>())
+                .Returns(ValueTask.FromResult(
+                    LanguageExt.Prelude.Right<EncinaError, IReadOnlyList<TemporalKeyInfo>>([]))));
+
+        (await sut.CheckHealthAsync(HealthContext)).Status.ShouldBe(HealthStatus.Degraded);
+    }
+
+    [Fact]
+    public async Task HealthCheck_KeyProviderReturnsLeft_ReturnsDegradedWithTheErrorCode()
+    {
+        var sut = HealthCheckWith(provider =>
+            provider.GetActiveKeysAsync(Arg.Any<CancellationToken>())
+                .Returns(ValueTask.FromResult<Either<EncinaError, IReadOnlyList<TemporalKeyInfo>>>(
+                    EncinaErrors.Create("test.failed", "internal detail"))));
+
+        var result = await sut.CheckHealthAsync(HealthContext);
+
+        result.Status.ShouldBe(HealthStatus.Degraded);
+        result.Data["error"].ShouldBe("test.failed");
+    }
+
+    [Fact]
+    public async Task HealthCheck_KeyProviderThrows_ReturnsUnhealthyWithoutTheMessage()
+    {
+        var sut = HealthCheckWith(provider =>
+            provider.GetActiveKeysAsync(Arg.Any<CancellationToken>())
+                .Returns<ValueTask<Either<EncinaError, IReadOnlyList<TemporalKeyInfo>>>>(
+                    _ => throw new InvalidOperationException("secret detail")));
+
+        var result = await sut.CheckHealthAsync(HealthContext);
+
+        result.Status.ShouldBe(HealthStatus.Unhealthy);
+        result.Description!.ShouldNotContain("secret detail");
+    }
+
+    private static MartenOperationAuditHealthCheck HealthCheckWith(Action<ITemporalKeyProvider> configure)
+    {
+        var provider = Substitute.For<ITemporalKeyProvider>();
+        configure(provider);
+        return new MartenOperationAuditHealthCheck(new ServiceCollection().AddSingleton(provider).BuildServiceProvider());
+    }
+
     [Fact]
     public void OptionsValidator_NullOptions_Throws()
     {
