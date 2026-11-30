@@ -10,7 +10,7 @@
 
 ## Summary
 
-The issue asks for an optional schema registry abstraction so that services in different repositories can verify they agree on a message contract before exchanging messages. State of `origin/main` (`c3334270a`), verified by reading and grep:
+The issue asks for an optional schema registry abstraction so that services in different repositories can verify they agree on a message contract before exchanging messages. State of `origin/main` (`9bfcaedf5`), verified by reading and grep:
 
 | Item | Today | Owner of what remains |
 |------|-------|-----------------------|
@@ -41,11 +41,11 @@ Differences from the issue text: (1) the issue names `Encina.Messaging.SchemaReg
 | `encina.schemaregistry.subject_not_found` | `NotFound` | R1 (a runtime entity addressed by an id the caller supplies) | The registry has no such subject or version |
 | `encina.schemaregistry.schema_not_found` | `NotFound` | R1 | No schema has the given global id |
 | `encina.schemaregistry.incompatible` | `Conflict` | R2 (a version mismatch is `Conflict`) | The schema is not compatible with the subject's mode |
-| `encina.schemaregistry.invalid_schema` | `Validation` | R3 (field rules) | The registry rejected the schema text |
+| `encina.schemaregistry.provider_not_registered` | `Internal` | R1 (a configuration entry) | The verifier or health check runs and no `ISchemaRegistryProvider` is registered |
 | `encina.schemaregistry.serialization_failed` | `Internal` | R4 | A schema or registry answer could not be written or read |
-| `encina.schemaregistry.unavailable` | `Unavailable` | R7 (`network_error`, `rate_limited`) | The registry is unreachable or answered 429 or 503 |
+| `encina.schemaregistry.unavailable` | `Unavailable` | R7 (`network_error`, `rate_limited`) | The registry is unreachable or answered 429; a 5xx, 503 included, is `upstream_failed` (`server_error`) |
 | `encina.schemaregistry.timeout` | `Timeout` | R7 (`timeout`) | The call exceeded `SchemaRegistryOptions.RequestTimeout` |
-| `encina.schemaregistry.upstream_failed` | `UpstreamFailure` | R7 (`client_error`, `server_error`, `unexpected_response`; the upstream status is never passed through) | Any other non-success answer |
+| `encina.schemaregistry.upstream_failed` | `UpstreamFailure` | R7 (`client_error`, `server_error`, `unexpected_response`; the upstream status is never passed through) | Any other non-success answer, a 5xx and a 4xx such as the registry's 422 included (`client_error`, `server_error`; the Refit precedent maps other 4xx to `encina.outbound.client_error`) |
 
 `FailedPrecondition` is not used (forbidden before #3420). Cancellation is never a `Left`: an `OperationCanceledException` of the caller's token propagates (AGENTS.md section 3, ADR-052).
 
@@ -60,14 +60,14 @@ Differences from the issue text: (1) the issue names `Encina.Messaging.SchemaReg
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) One abstraction under the names the open issues already use: package `Encina.SchemaRegistry`, interface `ISchemaRegistryProvider`, with `Either` results; this plan's backend serves the Confluent and Apicurio scope of #602; #259's Kafka serializers and #2696 build on the same interface** | #2696 and the plan of #611 need no rename; one abstraction for four issues; ADR-001 (`Either`) is respected, which the `Task<T?>` sketch of #602 is not | The package name differs from the issue text; the maintainer reconciles #602, #259 and #4594 (duplicates or slices) |
+| **A) One abstraction under the names the open issues already use: package `Encina.SchemaRegistry`, interface `ISchemaRegistryProvider`, with `Either` results; this plan's backend serves the Confluent and Apicurio backend scope of #602 (not its Avro, Protobuf and serializer criteria); #259's Kafka serializers and #2696 build on the same interface** | #2696 and the plan of #611 need no rename; one abstraction for four issues; ADR-001 (`Either`) is respected, which the `Task<T?>` sketch of #602 is not | The package name differs from the issue text; the maintainer reconciles #602, #259 and #4594 (duplicates or slices) |
 | **B) The issue's names: `Encina.Messaging.SchemaRegistry` and `ISchemaRegistry`** | Matches this issue and its #424 citation | Two parallel abstractions (`ISchemaRegistry` here, `ISchemaRegistryProvider` in #602 and #2696) unless those issues are rewritten |
 
 ### Chosen Option: **A — `Encina.SchemaRegistry` and `ISchemaRegistryProvider`** (recommended, pending the maintainer)
 
 ### Rationale
 
-A wins because three open issues and the plan of #611 already point at one interface name, and a second abstraction would have to be bridged; B wins if the maintainer wants the registry to be a part of the messaging namespace and rewrites #602 and #2696. The phases do not change except for names and namespaces. #259's `ISchemaSerializer<T>` and Avro or Protobuf formats are not part of this plan (see Design Choice 2).
+A wins because #602 and #2696 already name `ISchemaRegistryProvider` (the plan of #611 mentions it once, in its related-issues list), and a second abstraction would have to be bridged; **#602 stays open for the criteria this plan drops** (Avro and Protobuf in `SchemaFormat`, serializer integration) and #259 for the Kafka serializers; B wins if the maintainer wants the registry to be a part of the messaging namespace and rewrites #602 and #2696. The phases do not change except for names and namespaces. #259's `ISchemaSerializer<T>` and Avro or Protobuf formats are not part of this plan (see Design Choice 2).
 
 **Class:** Dilemma
 
@@ -183,17 +183,37 @@ A wins because the verifier is opt-in (`VerifyOnStartup`, default `false`) and w
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Cache only lookups by global id and by subject plus an explicit version in an in-process dictionary with no expiry; "latest" lookups and compatibility checks are never cached** | A registry assigns ids and versions once and never changes their content, so the entry cannot go stale; no `TimeProvider` is needed; bounded by the number of mapped subjects | The first lookup of each pair pays one call |
+| **A) Cache only lookups by global id and by subject plus an explicit version in an in-process dictionary with no expiry; "latest" lookups and compatibility checks are never cached; each dictionary is capped at `SchemaRegistryOptions.MaxCachedSchemas` (default 1,000) and stops adding when full** | A registry assigns ids and versions once and does not change their content while the registry is running, so the entry does not go stale in normal operation; no `TimeProvider` is needed; bounded by the cap, not by the mapped subjects | The first lookup of each pair pays one call; after a hard delete and re-register of a subject in the registry the process must restart (documented) |
 | **B) Cache everything with a TTL** | Fewer calls | "Latest" and compatibility answers can be stale, and a cached "compatible" would be a fail-open answer |
 
 ### Chosen Option: **A — immutable lookups only**
 
 ### Rationale
 
-Only A is correct for every backend: a schema id and a subject version are immutable in the Confluent API and in its Apicurio compatibility endpoint, and the Confluent clients cache by id and by version for the same reason; caching a compatibility answer would hide an outage (fail open). The statement holds under every option of Design Choices 1 to 6, which change names, format, binding and backend, not the immutability of an id.
+Only A is safe for every backend: caching a compatibility answer or "latest" would hide an outage or a new version (fail open), and caching by id and explicit version is what the Confluent clients do because ids and versions are not reassigned in normal operation. A hard delete in the registry is an operator action outside this plan's guarantee, documented. The statement holds under every option of Design Choices 1 to 6, which change names, format, binding and backend, not the immutability of an id.
 
 **Class:** Settled
-**Settled by:** Confluent Schema Registry API reference (schema ids are global and a subject version is immutable) as used by the `CachedSchemaRegistryClient` of the Confluent .NET client; AGENTS.md section 3 (security and compliance gates fail closed: a cached "compatible" answer would fail open)
+**Settled by:** AGENTS.md section 3 (security and compliance gates fail closed: a cached "compatible" answer or a cached "latest" would fail open); named comparable product: `CachedSchemaRegistryClient` of the Confluent .NET client, which caches by id and by subject plus version only
+
+</details>
+
+<details>
+<summary><strong>8. Defaults and mechanisms (Dilemma D7)</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) `RequestTimeout` 10 seconds; `SchemaRegistryOptions.JsonSerializerOptions` (nullable, default the web defaults of `JsonSerializerDefaults.Web`), which the application sets to the options it gives `JsonMessageSerializer` (a parity test compares the generated property names with the serializer output for a sample type); the health check registered through `AddSingleton<IEncinaHealthCheck, ...>` when `HealthCheck` is true (default); an existing, compatible subject is never re-registered** | Explicit, testable, no hidden reach into the serializer (its options are private, `JsonMessageSerializer.cs:25`) | The application passes the same options twice |
+| **B) 100 seconds (the `HttpClient` default), options read from a new public accessor of `JsonMessageSerializer`** | No second setting | A 100-second hang blocks a start; a public accessor added to the serializer for one consumer |
+
+### Chosen Option: **A — the explicit settings** (recommended, pending the maintainer)
+
+### Rationale
+
+A wins because a startup verifier should fail fast and the serializer contract stays untouched; B wins if one shared options source matters more than the second setting. A drifting `JsonSerializerOptions` is caught by the parity test, not by production.
+
+**Class:** Dilemma
 
 </details>
 
@@ -210,9 +230,8 @@ Only A is correct for every backend: a schema id and a subject version are immut
 
 1. `src/Encina.SchemaRegistry/Encina.SchemaRegistry.csproj` (net10.0; references `Encina`), `PublicAPI.Shipped.txt`, `PublicAPI.Unshipped.txt`, the project in `Encina.slnx`.
 2. `ISchemaRegistryProvider.cs`: `RegisterSchemaAsync(string subject, SchemaDefinition schema, CancellationToken)` returning `ValueTask<Either<EncinaError, RegisteredSchema>>`, `GetSchemaAsync(string subject, SchemaVersion version, CancellationToken)` (a version number or "latest"), `GetSchemaByIdAsync(int id, CancellationToken)`, `CheckCompatibilityAsync(string subject, SchemaDefinition schema, CancellationToken)` returning `Either<EncinaError, CompatibilityResult>`, `GetSubjectsAsync` and `GetVersionsAsync` returning `Either<EncinaError, IReadOnlyList<...>>`.
-3. `SchemaDefinition.cs` (a record: `Content`, `Format`; content validated non-empty), `RegisteredSchema.cs` (`Id`, `Subject`, `Version`, `Definition`), `SchemaFormat.cs` (`Json`), `CompatibilityResult.cs` (`IsCompatible`, `Reasons` read-only list of codes, never of schema text).
-4. `SchemaRegistryErrors.cs`: the nine codes of the Summary, each created with `EncinaErrors.Create(code, category, message)`.
-5. `.github/coverage-manifest/Encina.SchemaRegistry.json`; project references in `tests/Encina.UnitTests/Encina.UnitTests.csproj` and `tests/Encina.GuardTests/Encina.GuardTests.csproj`; unit tests (error codes and categories, `SchemaDefinition` validation, models).
+3. `SchemaDefinition.cs` (a record: `Content`, `Format`; content validated non-empty), `SchemaVersion.cs` (a version number or `Latest`; a number below 1 is refused), `RegisteredSchema.cs` (`Id`, `Subject`, `Version`, `Definition`), `SchemaFormat.cs` (`Json`), `CompatibilityResult.cs` (`IsCompatible`, `Reasons` read-only list of codes, never of schema text).
+4. `.github/coverage-manifest/Encina.SchemaRegistry.json`; project references in `tests/Encina.UnitTests/Encina.UnitTests.csproj` and `tests/Encina.GuardTests/Encina.GuardTests.csproj`; unit tests (`SchemaDefinition` and `SchemaVersion` validation, models) and `SchemaDefinition` guard tests (the guard target of its row is reached here). The error codes arrive with their first user in pull request 2.
 
 </details>
 
@@ -221,7 +240,7 @@ Only A is correct for every backend: a schema id and a subject version are immut
 
 ```text
 CONTEXT:
-- Issue #4594, plan docs/plans/schema-registry-implementation-plan-4594.md. The Dilemmas D1 to D6 are recommended, pending the maintainer: follow the Maintainer Decisions section if it exists.
+- Issue #4594, plan docs/plans/schema-registry-implementation-plan-4594.md. The Dilemmas D1 to D7 are recommended, pending the maintainer: follow the Maintainer Decisions section if it exists.
 
 TASK:
 Create the package with the provider interface, the models and the error codes, with unit tests.
@@ -243,15 +262,16 @@ REFERENCE FILES:
 
 ### Phase 2: In-memory implementation, options and DI (pull request 2)
 
-> **Goal**: `AddEncinaSchemaRegistry` registers an in-memory registry for tests.
+> **Goal**: The error codes, an explicit in-memory registry for tests and `AddEncinaSchemaRegistry` exist.
 
 <details>
 <summary>Tasks</summary>
 
-1. `InMemory/InMemorySchemaRegistryProvider.cs` (public sealed): subjects, versions and ids in dictionaries guarded by a lock; registering identical content returns the existing version; its compatibility check accepts every schema (documented as test-only; the REST backend applies the registry's real mode); thread-safe; no `DateTime.UtcNow`.
-2. `SchemaRegistryOptions.cs` (`VerifyOnStartup` default `false`, `AutoRegister` default `false`, `RequestTimeout` default 10 seconds validated positive, the type-to-subject map with `Map<T>(string subject)` and a duplicate or invalid subject throwing `ArgumentException`), `ServiceCollectionExtensions.cs` (`AddEncinaSchemaRegistry(this IServiceCollection, Action<SchemaRegistryOptions>? = null)` registering options validated on start and the in-memory provider with `TryAddSingleton`, so a real backend registered earlier or later wins without being overridden).
-3. `tests/Encina.ContractTests/SchemaRegistry/SchemaRegistryProviderContractTests.cs` (an abstract suite every provider runs: register then get, get by id, unknown subject is `subject_not_found`, versions increment, registration is idempotent for identical content), run for the in-memory provider here.
-4. PublicAPI, manifest, unit tests, guard tests, DI test (`ValidateOnBuild` and `ValidateScopes`).
+1. `SchemaRegistryErrors.cs`: the nine codes of the Summary, each created with `EncinaErrors.Create(code, category, message)`.
+2. `InMemory/InMemorySchemaRegistryProvider.cs` (public sealed): subjects, versions and ids in dictionaries guarded by a lock; registering identical content returns the existing version; its compatibility check is **exact**: a schema is compatible only when its content equals the latest version of the subject, an unknown subject is `subject_not_found`, so it never answers "compatible" for everything (no fail-open verification); thread-safe; no `DateTime.UtcNow`. It is a test double and is registered only by the explicit `AddEncinaSchemaRegistryInMemory()`.
+3. `SchemaRegistryOptions.cs` (`VerifyOnStartup` default `false`, `AutoRegister` default `false`, `RequestTimeout` default 10 seconds validated positive, `MaxCachedSchemas` default 1,000, `JsonSerializerOptions` (Design Choice 8), the type-to-subject map with `Map<T>(string subject)` and a duplicate or invalid subject throwing `ArgumentException`), `ServiceCollectionExtensions.cs`: `AddEncinaSchemaRegistry(this IServiceCollection, Action<SchemaRegistryOptions>? = null)` registers the options (validated on start) and **no provider**; `AddEncinaSchemaRegistryInMemory()` registers the in-memory provider with `TryAddSingleton`; the REST registration of pull request 3 first removes a descriptor whose implementation type is the in-memory provider and then uses `TryAddSingleton`, so the real backend wins in any registration order and an application's own `ISchemaRegistryProvider` registration is never overridden. A verifier or health check that finds no registered provider fails closed with `encina.schemaregistry.provider_not_registered`.
+4. `tests/Encina.ContractTests/SchemaRegistry/SchemaRegistryProviderContractTests.cs` (an abstract suite every provider runs: register then get, get by id, unknown subject is `subject_not_found`, versions increment, registration is idempotent for identical content, an altered schema is not compatible), run for the in-memory provider here; `tests/Encina.ContractTests/Encina.ContractTests.csproj` (edited: the project reference to `Encina.SchemaRegistry`).
+5. PublicAPI, manifest, unit tests, guard tests, DI tests (`ValidateOnBuild` and `ValidateScopes`) for the registration orders: in-memory only, none, and (from pull request 3) in-memory before and after the REST backend.
 
 </details>
 
@@ -287,8 +307,8 @@ REFERENCE FILES:
 <summary>Tasks</summary>
 
 1. `Rest/ConfluentCompatibleOptions.cs` (`BaseAddress`, `Username`, `Password` and `BearerToken` marked `[JsonIgnore]` with a `ToString()` override that prints none of them; validated on start), `Rest/ConfluentCompatibleSchemaRegistryProvider.cs` (`POST /subjects/{subject}/versions`, `GET /subjects/{subject}/versions/{version}`, `GET /schemas/ids/{id}`, `POST /compatibility/subjects/{subject}/versions/latest`, `GET /subjects`, `GET /subjects/{subject}/versions`; content type `application/vnd.schemaregistry.v1+json`; the immutable lookups of Design Choice 7 cached), `Rest/RegistryWire.cs` (internal DTOs).
-2. Failure mapping, one private method: 404 with the registry's subject-not-found code is `subject_not_found`; 404 for an id is `schema_not_found`; 409 on register or a `false` compatibility answer is `incompatible`; 422 is `invalid_schema`; 429 and 503 and connection failures are `unavailable`; a call timeout (told apart from the caller's token) is `timeout`; any other non-success status is `upstream_failed`; an unreadable body is `serialization_failed`. The registry's own error text is never copied into an error or a log.
-3. `AddEncinaSchemaRegistryConfluent(this IServiceCollection, Action<ConfluentCompatibleOptions>)` in the same `ServiceCollectionExtensions.cs` or its own file: a named `HttpClient` with the standard resilience handler (`Microsoft.Extensions.Http.Resilience`, already in `Directory.Packages.props`), the provider registered as `ISchemaRegistryProvider` with `TryAddSingleton`.
+2. Failure mapping, one private method: 404 with the registry's subject-not-found code is `subject_not_found`; 404 for an id is `schema_not_found`; 409 on register or a `false` compatibility answer is `incompatible`; 429 and connection failures are `unavailable`; a call timeout (told apart from the caller's token) is `timeout`; any other non-success status, every 5xx (503 included) and every other 4xx (the registry's 422 included, which for a generated schema is not an input of the caller) is `upstream_failed` (R7 `server_error` and `client_error`); an unreadable body is `serialization_failed`. The registry's own error text is never copied into an error or a log.
+3. `AddEncinaSchemaRegistryConfluent(this IServiceCollection, Action<ConfluentCompatibleOptions>)` in the same `ServiceCollectionExtensions.cs` or its own file: a named `HttpClient` with the standard resilience handler (`Microsoft.Extensions.Http.Resilience`, already in `Directory.Packages.props`), the provider registered as `ISchemaRegistryProvider` by the in-memory-aware rule of Phase 2 item 3 (remove the in-memory descriptor, then `TryAddSingleton`).
 4. `Encina.SchemaRegistry.csproj` (edited: `Microsoft.Extensions.Http`, `Microsoft.Extensions.Http.Resilience`), PublicAPI, manifest, unit tests with a fake `HttpMessageHandler` for every status row of item 2, the contract suite run against the provider through that handler, guard tests, DI test.
 
 </details>
@@ -326,9 +346,9 @@ REFERENCE FILES:
 <summary>Tasks</summary>
 
 1. `Contracts/MessageSchemaGenerator.cs` (internal static): `Generate(Type, JsonSerializerOptions)` returning `Either<EncinaError, SchemaDefinition>` over `JsonSchemaExporter.GetJsonSchemaAsNode`; a type the exporter cannot describe is `serialization_failed`.
-2. `Contracts/SchemaRegistryContractVerifier.cs` (internal sealed `IHostedService`): on `StartAsync`, when `VerifyOnStartup` is true, for each mapped type: derive the schema, check compatibility, and register only when `AutoRegister` is true and the subject does not exist (a `subject_not_found` with `AutoRegister` off is a failure); any `Left` fails the start with the error code only; it takes `IOptions<SchemaRegistryOptions>`, `ISchemaRegistryProvider` and `ILogger<>`, no scoped service.
-3. `Health/SchemaRegistryHealthCheck.cs` (`IEncinaHealthCheck`, `DefaultName` const, `Tags` static array): a `GetSubjectsAsync` call; `Unhealthy` carries the error code only; registered by `AddEncinaSchemaRegistry` only when the application uses the Encina health check registry.
-4. `SchemaRegistryOptions.cs` and `ServiceCollectionExtensions.cs` (edited): the verifier registered with `TryAddEnumerable` and a distinct service type, the health check registration, `JsonSerializerOptions` taken from the application's registered options or the web defaults.
+2. `Contracts/SchemaRegistryContractVerifier.cs` (internal sealed `IHostedService`): on `StartAsync`, when `VerifyOnStartup` is true, for each mapped type: derive the schema, check compatibility, and register only when `AutoRegister` is true and the subject does not exist (a `subject_not_found` with `AutoRegister` off is a failure); any `Left` fails the start with the error code only; it takes `IOptions<SchemaRegistryOptions>` and `ISchemaRegistryProvider`, no scoped service and no logger (the logger arrives with the log class in pull request 5; until then the failure is the start exception carrying the error code). A subject that exists and is compatible is never re-registered, even with `AutoRegister` on.
+3. `Health/SchemaRegistryHealthCheck.cs` (`IEncinaHealthCheck`, `DefaultName` const, `Tags` static array): a `GetSubjectsAsync` call; `Unhealthy` carries the error code only; registered with `services.AddSingleton<IEncinaHealthCheck, SchemaRegistryHealthCheck>()` (the pattern of `src/Encina.ADO.MySQL/ServiceCollectionExtensions.cs:118`) by `AddEncinaSchemaRegistry` when `SchemaRegistryOptions.HealthCheck` is true (default `true`).
+4. `SchemaRegistryOptions.cs` and `ServiceCollectionExtensions.cs` (edited): the verifier registered with `TryAddEnumerable` and a distinct service type, the health check registration, `SchemaRegistryOptions.JsonSerializerOptions` (Design Choice 8).
 5. PublicAPI, manifest, unit tests (derivation, every verifier branch with the in-memory provider and a failing fake, the health check), guard tests, DI test.
 
 </details>
@@ -438,18 +458,18 @@ REFERENCE FILES:
 
    | File (pull request) | Unit | Guard | Contract | Integration | Justification |
    |------|-----:|------:|---------:|------------:|---------------|
-   | `SchemaRegistryErrors.cs` (1) | 90 | 0 | 0 | 0 | Constants and factories read by every error test; no parameters to guard |
-   | `SchemaDefinition.cs` (1) | 95 | 30 | 0 | 0 | Content validation; guard reaches the constructor checks |
+   | `SchemaRegistryErrors.cs` (2) | 90 | 0 | 0 | 0 | Constants and factories read by every error test; no parameters to guard |
+   | `SchemaDefinition.cs`, `SchemaVersion.cs` (1) | 95 | 30 | 0 | 0 | Content and version validation; the guard tests of pull request 1 reach the constructor checks |
    | `RegisteredSchema.cs`, `CompatibilityResult.cs`, `SchemaFormat.cs` (1) | 0 | 0 | 0 | 0 | Data holders and an enum with no executable logic; read by the provider tests |
    | `ISchemaRegistryProvider.cs` (1) | 0 | 0 | 0 | 0 | An interface with no executable code |
    | `InMemorySchemaRegistryProvider.cs` (2) | 95 | 30 | 90 | 0 | Every branch tested; the contract suite runs here; guard reaches the argument checks |
    | `SchemaRegistryOptions.cs` (2, 4) | 95 | 30 | 0 | 0 | Defaults, the subject map and validation |
    | `ServiceCollectionExtensions.cs` (2, 3, 4) | 90 | 30 | 0 | 0 | Registration order cases and the DI tests; guard reaches the null arguments |
-   | `ConfluentCompatibleSchemaRegistryProvider.cs` (3, 6) | 92 | 25 | 90 | 75 | Every status row with a fake handler; the contract suite runs here; the container run is the integration flag |
+   | `ConfluentCompatibleSchemaRegistryProvider.cs` (3; integration in 6) | 92 | 25 | 90 | 75 (written in the manifest edit of pull request 6, which carries the container test) | Every status row with a fake handler; the contract suite runs here; the container run is the integration flag |
    | `ConfluentCompatibleOptions.cs` (3) | 95 | 0 | 0 | 0 | Defaults, validation and `ToString()` redaction; no checked method parameter |
    | `RegistryWire.cs` (3) | 0 | 0 | 0 | 0 | Internal DTOs with no executable logic, read through the provider tests |
    | `MessageSchemaGenerator.cs` (4) | 95 | 0 | 0 | 0 | One method with a few branches; internal, no guard-reachable parameter |
-   | `SchemaRegistryContractVerifier.cs` (4, 6) | 92 | 0 | 0 | 70 | Every branch with fakes; internal constructor, no guard flag; the container run adds the integration flag |
+   | `SchemaRegistryContractVerifier.cs` (4; integration in 6) | 92 | 0 | 0 | 70 (written in pull request 6) | Every branch with fakes; internal constructor, no guard flag; the container run adds the integration flag |
    | `SchemaRegistryHealthCheck.cs` (4) | 90 | 20 | 0 | 0 | Healthy and unhealthy paths; guard reaches the constructor checks |
    | `SchemaRegistryDiagnostics.cs`, `SchemaRegistryLog.cs` (5) | 85 | 0 | 0 | 0 | Counters and spans asserted with a listener; generated log methods |
    | `EventIdRanges.cs` (5, edit) | 95 (current, unchanged) | 0 | 0 | 0 | One new field read by the allocation test; the existing target is not lowered |
@@ -521,12 +541,12 @@ REFERENCE FILES:
 
 | PR | Content | Files | Approx. lines |
 |----|---------|------:|--------------:|
-| 1 | Project, 2 PublicAPI files, `Encina.slnx`, interface, 4 models, `SchemaRegistryErrors`, manifest, 2 test project references, unit test file | 13 | 700 |
-| 2 | In-memory provider, options, `ServiceCollectionExtensions`, PublicAPI, manifest, unit, guard and DI tests, provider contract suite | 9 | 900 |
-| 3 | REST options, provider, wire DTOs, registration, `Encina.SchemaRegistry.csproj` edit, PublicAPI, manifest, unit (2), guard, DI and contract-run tests | 12 | 1,200 |
+| 1 | Project, 2 PublicAPI files, `Encina.slnx`, interface, `SchemaFormat`, `SchemaDefinition`, `SchemaVersion`, `RegisteredSchema`, `CompatibilityResult`, manifest, 2 test project references, unit test file, guard test file | 15 | 650 |
+| 2 | `SchemaRegistryErrors`, in-memory provider, options, `ServiceCollectionExtensions`, PublicAPI, manifest, unit (2), guard and DI tests, provider contract suite, `Encina.ContractTests.csproj` reference | 12 | 1,000 |
+| 3 | REST options, provider, wire DTOs, `ServiceCollectionExtensions` edit, `Encina.SchemaRegistry.csproj` edit, PublicAPI, manifest, unit (2), guard, DI and contract-run tests | 12 | 1,200 |
 | 4 | Schema generator, verifier, health check, options and registration edits, PublicAPI, manifest, unit (3), guard and DI tests | 12 | 1,100 |
-| 5 | Diagnostics, log, REST provider and verifier edits, `EventIdRanges.cs`, allocation test map, registry doc, `Encina` and `Encina.SchemaRegistry` PublicAPI, 2 manifests, unit test | 12 | 650 |
-| 6 | Integration fixture, collection definition, integration test, manifest, integration project reference | 5 | 450 |
+| 5 | Diagnostics, log, REST provider and verifier edits (logger added), `EventIdRanges.cs`, allocation test map, registry doc, `Encina` and `Encina.SchemaRegistry` PublicAPI, 2 manifests, unit test, guard test edit | 13 | 700 |
+| 6 | Integration fixture, collection definition, integration test, `Encina.SchemaRegistry.json` manifest (integration targets), integration project reference | 5 | 450 |
 | 7 | Guide page, package README, ADR, changelog fragment, `docs/INVENTORY.md` | 5 | 420 |
 
 PR 1 needs nothing; PR 2 needs PR 1; PR 3 needs PR 2; PR 4 needs PR 3; PR 5 needs PR 4 and the EventId range assigned by the orchestrator; PR 6 needs PR 3 and PR 4; PR 7 is last. No existing interface changes, so no implementer or test double is touched. A pull request that measures over 15 files or 1,500 lines when briefed is split again.
@@ -572,7 +592,7 @@ PR 1 needs nothing; PR 2 needs PR 1; PR 3 needs PR 2; PR 4 needs PR 3; PR 5 need
 | Public API and manifests | 10 | PublicAPI and manifests of two packages, `Encina.slnx`, csproj edits |
 | Tests | 14 | Unit, guard, DI, contract suite, integration fixture and tests |
 | Documentation | 5 | Guide, README, ADR, changelog fragment, inventory line |
-| **Total** | **by the split table: 13 + 9 + 12 + 12 + 12 + 5 + 5 = 68 file touches over 7 pull requests** | The split table is the authority |
+| **Total** | **by the split table: 15 + 12 + 12 + 12 + 13 + 5 + 5 = 74 file touches over 7 pull requests** | The split table is the authority |
 
 ---
 
@@ -584,7 +604,7 @@ PR 1 needs nothing; PR 2 needs PR 1; PR 3 needs PR 2; PR 4 needs PR 3; PR 5 need
 ```text
 PROJECT CONTEXT:
 - Encina is a pre-1.0 .NET 10 / C# 14 library; Either<EncinaError, T>; no [Obsolete], no compatibility layers.
-- Issue #4594: message schema registry integration. Plan: docs/plans/schema-registry-implementation-plan-4594.md; the Dilemmas D1 to D6 are recommended, pending the maintainer. Related open issues: #602, #259, #2696.
+- Issue #4594: message schema registry integration. Plan: docs/plans/schema-registry-implementation-plan-4594.md; the Dilemmas D1 to D7 are recommended, pending the maintainer. Related open issues: #602, #259, #2696.
 
 IMPLEMENTATION OVERVIEW (7 pull requests, each builds alone):
 1. Package, interface, models, errors. 2. In-memory provider, options, DI, contract suite. 3. Confluent-compatible REST backend.
@@ -616,7 +636,7 @@ REFERENCE FILES:
 | 2 | OpenTelemetry | ✅ | Phase 6: `Encina.SchemaRegistry` `ActivitySource` and `Meter`; no tenant tag (schemas are not tenant data) |
 | 3 | Structured Logging | ✅ | Phase 6: range to be assigned by the orchestrator |
 | 4 | Health Checks | ✅ | Phase 4: `SchemaRegistryHealthCheck` over `GetSubjectsAsync` |
-| 5 | Validation | ✅ | Options validated on start; the subject map rejects invalid names; the registry's 422 is `invalid_schema` |
+| 5 | Validation | ✅ | Options validated on start; the subject map rejects invalid names; a registry 4xx is `upstream_failed` |
 | 6 | Resilience | ✅ | Phase 3: the standard resilience handler on the registry `HttpClient` |
 | 7 | Distributed Locks | ❌ | Not applicable: the registry owns concurrency; the in-memory provider uses a process lock |
 | 8 | Transactions | ❌ | Not applicable: schema operations are independent of any unit of work |
@@ -638,5 +658,5 @@ REFERENCE FILES:
 
 ## Next Steps
 
-1. The maintainer answers D1 to D6 when work on #4594 starts; the answers go into `## Maintainer Decisions` and the markers are removed.
+1. The maintainer answers D1 to D7 when work on #4594 starts; the answers go into `## Maintainer Decisions` and the markers are removed.
 2. Pull requests 1 to 4 in order, 5 after the range is assigned, 6 after 4, 7 last.
