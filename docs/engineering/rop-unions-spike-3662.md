@@ -277,3 +277,38 @@ dotnet run -c Release --project <repo>\artifacts\spikes\3662 -- --filter "*SendP
 ```
 
 BenchmarkDotNet overwrites the tracked files under `artifacts/performance/spike-3662/results`; restore them with `git checkout`. The #3672 copies of this run are in `artifacts/spikes/3662/results-3672/`.
+
+## 12. Open points settled (#4228)
+
+[ADR-064](../architecture/adr/064-rop-result-union.md) leaves three open points to the conversion-recipe issue ([#4228](https://github.com/dlrivada/Encina/issues/4228)): the public names, the combinator set with its async forms, and the preallocated errors. This section records how each was settled and what the validation-failure profile of the first open point measured. The full rules, with a replacement for every LanguageExt symbol, are in the [conversion recipe](rop-conversion-recipe.md). The decisions are the maintainer's, in the comment [Maintainer Decisions (2026-11-27)](https://github.com/dlrivada/Encina/issues/4228#issuecomment-7216812394).
+
+### Public names
+
+- The union is `Result<T>`, namespace `Encina`.
+- There are no `Result.Success` or `Result.Failure` factories in v1. Code builds a result by implicit conversion (`return value;`, `return error;`) or by `new Result<T>(x)`.
+- An operation with no value returns `Result<Unit>`, with an Encina `Unit`.
+- `T?` replaces `Option<T>` by default. The 14 `Option<string?>` sites and the 38 unconstrained-generic sites are reviewed one by one, and an Encina `Option<T>` is written only if that review justifies one ([recipe, section 2.1](rop-conversion-recipe.md#21-option)).
+
+### Combinator set and async forms
+
+- Synchronous: `Match`, `Map`, `Bind`, `MapError`, `Switch`, `IsSuccess`, `IsFailure`.
+- Async: `MapAsync`, `BindAsync`, `MatchAsync` and `MapErrorAsync` over `ValueTask` only. Receivers are `ValueTask<Result<T>>` and `Result<T>`; every await inside them uses `ConfigureAwait(false)`.
+- Contracts keep `Task`. Whether they move to `ValueTask` is the spike [#4600](https://github.com/dlrivada/Encina/issues/4600) ([recipe, section 2.3](rop-conversion-recipe.md#23-async-combinators)).
+
+### Preallocated errors
+
+An error with a constant code, category and message, and with no exception and no details, is a static get-only property. The closed list is `EncinaErrors.Uninitialized`, `EncinaErrors.Unknown` and the data-free cancellation in `RequestContextScopeFactory`. Cancellations that carry the caught exception or request data stay fresh, and validation errors are always fresh ([recipe, section 6.3](rop-conversion-recipe.md#63-preallocation-rule-d21-d22-d23)).
+
+### Validation-failure profile
+
+The first open point asked for a realistic validation-failure profile. Method: [`ValidationFailureProfile.cs`](../../artifacts/spikes/3662/ValidationFailureProfile.cs) in the spike project, BenchmarkDotNet `ShortRun`, `InProcessEmitToolchain`, .NET 11, B1 = `BoxResult<T>` and B2 = `RefResult<T>` of `Types.cs`; the raw output is [`validation-failure-profile.csv`](../../artifacts/spikes/3662/validation-failure-profile.csv). The table gives the ratio B2 over B1 (the CSV's own `Ratio` and `Alloc Ratio` columns) for 1, 5 and 10 checks per request.
+
+| Scenario | Time ratio (1 / 5 / 10) | Allocation ratio (1 / 5 / 10) | Allocated B2 against B1 (1 / 5 / 10) |
+| --- | --- | --- | --- |
+| Fresh errors | 0.74 / 0.73 / 0.93 | 0.91 / 0.84 / 0.82 | 328 / 840 / 1496 B against 360 / 1000 / 1816 B |
+| Preallocated errors | 0.41 / 0.26 / 0.17 | 0.31 / 0.16 / 0.13 | 64 / 96 / 136 B against 208 / 592 / 1072 B |
+| Success | 0.96 / 0.96 / 1.30 | not applicable | 0 B both |
+
+Thresholds, fixed before the run: B2 costs more than 20 % above B1 per fresh error, or allocates more than twice B1 on the 10-error request. Neither is crossed: the fresh-error time ratios are at most 0.93 and the allocation ratios at most 0.91, so D1b is not reopened.
+
+The success row at 10 checks (B2 36.133 ns, error 64.869 ns, against B1 27.717 ns) has an error larger than its mean. It is informational only and has no threshold. Short-run intervals are wide, as in section 11; allocated bytes are exact.
