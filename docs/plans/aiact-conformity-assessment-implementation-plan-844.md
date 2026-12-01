@@ -488,7 +488,7 @@ REFERENCE FILES: src/Encina.Compliance.Consent/ServiceCollectionExtensions.cs, s
 <summary>Tasks</summary>
 
 1. `Diagnostics/ConformityAssessmentDiagnostics.cs`: `ActivitySource` and `Meter` named `Encina.Compliance.AIAct.ConformityAssessment`; counters `aiact.conformity.started`, `aiact.conformity.evaluations` (by result), `aiact.conformity.declarations`; tenant tag only with multi-tenancy (ADR-054 D4); no system name, evidence reference or message in a tag.
-2. `Diagnostics/ConformityAssessmentLogMessages.cs` (`[LoggerMessage]`): 12 events packed without gaps: assessment started, evidence submitted, certificate recorded, submitted for review, evaluated passed, evaluated failed, substantial modification declared, declaration issued, declaration refused, attestation failed, tenant required, store failure. EventIds: to be assigned by the orchestrator; the architecture-test map row.
+2. `Diagnostics/ConformityAssessmentLogMessages.cs` (`[LoggerMessage]`): 12 events packed without gaps: assessment started, evidence submitted, certificate recorded, submitted for review, evaluated passed, evaluated failed, substantial modification declared, declaration issued, declaration refused, attestation failed, tenant required, store failure. EventIds: 53092-53103 of `ComplianceAIActExtended` (53050-53149); the claims row in `docs/engineering/eventid-block-registry.md` and the architecture-test map row.
 
 </details>
 
@@ -496,7 +496,7 @@ REFERENCE FILES: src/Encina.Compliance.Consent/ServiceCollectionExtensions.cs, s
 <summary>Prompt for AI Agents — Phase 9</summary>
 
 ```text
-CONTEXT: Encina issue #844, plan docs/plans/aiact-conformity-assessment-implementation-plan-844.md, Phase 9. The range is assigned by the orchestrator first; never invent one.
+CONTEXT: Encina issue #844, plan docs/plans/aiact-conformity-assessment-implementation-plan-844.md, Phase 9. The ids are 53092-53103 of ComplianceAIActExtended; never use another id.
 TASK: Add the diagnostics, the log messages and the architecture-test map entry.
 KEY RULES: ADR-021 (registered range, packed ids, XML line naming the range); ADR-054; error code or exception type only, exceptions through ForLogging(); run the EventId architecture tests.
 REFERENCE FILES: src/Encina.Compliance.AIAct/Diagnostics/AIActDiagnostics.cs, tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs
@@ -670,5 +670,5 @@ REFERENCE FILES: src/Encina.Compliance.Consent/, docs/plans/aiact-marten-event-s
 ## Next Steps
 
 1. Commit this plan, open its pull request and link it from #844.
-2. When #844 is picked up, re-check the choices against today's code, the harmonised-standards situation and #847's state, then ask the maintainer the Dilemmas (choices 2, 4, 6, 8 and 10; choice 10 is asked once for the family).
+2. When #844 is picked up, re-check the choices against today's code, the harmonised-standards situation and #847's state, then ask the maintainer the Dilemmas (choices 2, 4, 6, 8, 10 and 11; choice 10 is asked once for the family).
 3. Brief PR-1 first (no prerequisite), then PR-2 and PR-3, then PR-4 to PR-10 after #847 and #836 PR-4.
