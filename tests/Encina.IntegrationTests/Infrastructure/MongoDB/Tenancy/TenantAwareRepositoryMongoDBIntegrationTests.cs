@@ -735,7 +735,7 @@ public sealed class TenantAwareRepositoryMongoDBIntegrationTests : IAsyncLifetim
 
         // Assert
         error.ShouldNotBeNull();
-        error.Value.GetCode().IfNone(string.Empty).ShouldBe(RepositoryErrors.TenantRequiredErrorCode);
+        ((EncinaError)error!).GetCode().IfNone(string.Empty).ShouldBe(RepositoryErrors.TenantRequiredErrorCode);
 
         var count = await _collection!.CountDocumentsAsync(Builders<TenantTestDocument>.Filter.Empty);
         count.ShouldBe(1);
