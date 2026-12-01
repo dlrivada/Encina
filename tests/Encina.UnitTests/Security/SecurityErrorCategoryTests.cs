@@ -14,7 +14,7 @@ namespace Encina.UnitTests.Security;
 /// <summary>
 /// Runs every reachable <c>EncinaErrors.Create</c> producer of the security packages (Security, ABAC, Audit,
 /// BreakTheGlass, Encryption, PII, Sanitization, Secrets) and reads the declared category and the HTTP status
-/// back (#3732, ADR-062). Rows marked "held" keep today's category until the maintainer decides D30-D34.
+/// back (#3732, ADR-062). D30-D34 were decided on 2026-12-01 (#4695).
 /// </summary>
 [Trait("Category", "Unit")]
 public sealed class SecurityErrorCategoryTests
@@ -73,7 +73,7 @@ public sealed class SecurityErrorCategoryTests
         yield return R("ABAC.DecisionAuditRecordUnreadable", ABACErrors.DecisionAuditRecordUnreadable("c"), ABACErrors.DecisionAuditRecordUnreadableCode, ErrorCategory.Internal, 500);
         yield return R("ABAC.DecisionAuditExportIncomplete", ABACErrors.DecisionAuditExportIncomplete(1, "c"), ABACErrors.DecisionAuditExportIncompleteCode, ErrorCategory.Internal, 500);
 
-        // ABAC: held at today's category (D34, pending decision)
+        // ABAC policy store lookups stay NotFound (D34, decided 2026-12-01)
         yield return R("ABAC.PolicyNotFound", ABACErrors.PolicyNotFound("p"), ABACErrors.PolicyNotFoundCode, ErrorCategory.NotFound, 404);
         yield return R("ABAC.PolicySetNotFound", ABACErrors.PolicySetNotFound("s"), ABACErrors.PolicySetNotFoundCode, ErrorCategory.NotFound, 404);
 
