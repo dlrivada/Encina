@@ -8,7 +8,7 @@ namespace Encina.EntityFrameworkCore.Diagnostics;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Event IDs are allocated in the 1500-1599 range to avoid collisions with other Encina modules.
+/// Event IDs are allocated in the 20000-20099 range to avoid collisions with other Encina modules.
 /// </para>
 /// <para>
 /// This class uses source generators to create optimized logging methods.
@@ -24,7 +24,7 @@ public static partial class SoftDeleteLog
     /// <param name="logger">The logger instance.</param>
     /// <param name="entityType">The type name of the entity being soft-deleted.</param>
     [LoggerMessage(
-        EventId = 1500,
+        EventId = 20000,
         Level = LogLevel.Debug,
         Message = "Soft-deleting entity {EntityType}")]
     public static partial void SoftDeleting(
@@ -37,7 +37,7 @@ public static partial class SoftDeleteLog
     /// <param name="logger">The logger instance.</param>
     /// <param name="entityType">The type name of the entity that was soft-deleted.</param>
     [LoggerMessage(
-        EventId = 1501,
+        EventId = 20001,
         Level = LogLevel.Information,
         Message = "Entity {EntityType} soft-deleted")]
     public static partial void SoftDeleted(
@@ -50,7 +50,7 @@ public static partial class SoftDeleteLog
     /// <param name="logger">The logger instance.</param>
     /// <param name="entityType">The type name of the entity being restored.</param>
     [LoggerMessage(
-        EventId = 1502,
+        EventId = 20002,
         Level = LogLevel.Debug,
         Message = "Restoring soft-deleted entity {EntityType}")]
     public static partial void Restoring(
@@ -63,7 +63,7 @@ public static partial class SoftDeleteLog
     /// <param name="logger">The logger instance.</param>
     /// <param name="entityType">The type name of the entity that was restored.</param>
     [LoggerMessage(
-        EventId = 1503,
+        EventId = 20003,
         Level = LogLevel.Information,
         Message = "Entity {EntityType} restored")]
     public static partial void Restored(
@@ -76,7 +76,7 @@ public static partial class SoftDeleteLog
     /// <param name="logger">The logger instance.</param>
     /// <param name="entityType">The type name of the entity being hard-deleted.</param>
     [LoggerMessage(
-        EventId = 1504,
+        EventId = 20004,
         Level = LogLevel.Debug,
         Message = "Hard-deleting entity {EntityType}")]
     public static partial void HardDeleting(
@@ -89,7 +89,7 @@ public static partial class SoftDeleteLog
     /// <param name="logger">The logger instance.</param>
     /// <param name="entityType">The type name of the entity that was hard-deleted.</param>
     [LoggerMessage(
-        EventId = 1505,
+        EventId = 20005,
         Level = LogLevel.Information,
         Message = "Entity {EntityType} hard-deleted")]
     public static partial void HardDeleted(
@@ -103,7 +103,7 @@ public static partial class SoftDeleteLog
     /// <param name="exception">The exception that caused the failure.</param>
     /// <param name="entityType">The type name of the entity involved in the failed operation.</param>
     [LoggerMessage(
-        EventId = 1506,
+        EventId = 20006,
         Level = LogLevel.Error,
         Message = "Soft delete operation for {EntityType} failed")]
     public static partial void SoftDeleteFailed(
