@@ -73,7 +73,7 @@ public sealed class BreakTheGlassRequestValidator
 
         return scope.Length > BreakTheGlassLimits.ScopeMaxLength
             ? BreakTheGlassErrors.ValidationFailed("scope_too_long")
-            : default(EncinaError?);
+            : (EncinaError?)null;
     }
 
     private static EncinaError? JustificationViolation(string justification, BreakTheGlassOptions options)
@@ -85,7 +85,7 @@ public sealed class BreakTheGlassRequestValidator
 
         return justification.Length > BreakTheGlassLimits.JustificationMaxLength
             ? BreakTheGlassErrors.ValidationFailed("justification_too_long")
-            : default(EncinaError?);
+            : (EncinaError?)null;
     }
 
     private static string Normalise(string? value) => value?.Trim() ?? string.Empty;
@@ -104,7 +104,7 @@ public sealed class BreakTheGlassRequestValidator
 
         return duration > EffectiveLimit(scopeOptions, options)
             ? BreakTheGlassErrors.ValidationFailed("duration_too_long")
-            : default(EncinaError?);
+            : (EncinaError?)null;
     }
 
     private static bool IsValidGlobalLimit(TimeSpan limit) =>

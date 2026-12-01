@@ -155,19 +155,19 @@ internal sealed partial class EventMetadataEnrichmentService
     private static partial class Log
     {
         [LoggerMessage(
-            EventId = 2656,
+            EventId = 11406,
             Level = LogLevel.Debug,
             Message = "Set correlation ID on session: {CorrelationId}")]
         public static partial void CorrelationIdSet(ILogger logger, string correlationId);
 
         [LoggerMessage(
-            EventId = 2657,
+            EventId = 11407,
             Level = LogLevel.Debug,
             Message = "Set causation ID on session: {CausationId}")]
         public static partial void CausationIdSet(ILogger logger, string causationId);
 
         [LoggerMessage(
-            EventId = 2658,
+            EventId = 11408,
             Level = LogLevel.Warning,
             Message = "Event metadata enricher {EnricherType} failed")]
         public static partial void EnricherFailed(ILogger logger, Exception ex, string enricherType);

@@ -58,7 +58,7 @@ services.AddEncinaAuditMarten(options =>
 | `EnableAutoPurge` | `false` | Background crypto-shredding service |
 | `PurgeIntervalHours` | 24 | Auto-purge interval |
 | `RetentionPolicyId` | `null` | Policy id recorded in the retention reference of every purge; when `null` it is `audit-retention:<ISO 8601 RetentionPeriod>`. Set it for manual purges so the marker names the approved policy. Blank is rejected at registration |
-| `AllowSkippedProjectionErrors` | `false` | Explicit opt-out of the startup check on Marten's projection error flags; starting with skipping enabled is logged (event 2590) and an audit event can then be lost from the read model without a stop |
+| `AllowSkippedProjectionErrors` | `false` | Explicit opt-out of the startup check on Marten's projection error flags; starting with skipping enabled is logged (event 11340) and an audit event can then be lost from the read model without a stop |
 | `ShreddedPlaceholder` | `[SHREDDED]` | Placeholder for PII whose key was destroyed with an erasure reference |
 | `ExpiredPlaceholder` | `[EXPIRED]` | Placeholder for PII whose key was destroyed by a retention execution (retention reference) |
 | `AddHealthCheck` | `false` | Register health check |
