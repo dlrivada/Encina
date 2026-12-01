@@ -86,6 +86,52 @@ public sealed class DistributedIdempotencyEntryRoundTripTests
     }
 
     [Fact]
+    public async Task EntryWrittenBeforeTheChange_ForAFailedRequest_ReplaysALeft()
+    {
+        // Arrange: the previous shape wrote HasError = true and a struct under "Error".
+        var legacyJson = JsonSerializer.Serialize(new LegacyEntry
+        {
+            StartedAtUtc = DateTime.UtcNow,
+            CompletedAtUtc = DateTime.UtcNow,
+            IsSuccess = false,
+            Response = null,
+            HasError = true,
+            Error = EncinaErrors.Create("legacy.failure", "legacy")
+        });
+
+        // Act
+        var restored = JsonSerializer.Deserialize<IdempotencyEntry<string>>(legacyJson)!;
+        var replay = await ReplayAsync(restored);
+
+        // Assert
+        restored.HasError.ShouldBeTrue();
+        replay.IsLeft.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task EntryWrittenBeforeTheChange_StillInProgress_ReplaysTheInProgressError()
+    {
+        // Arrange: an in-progress marker has neither a success nor an error.
+        var legacyJson = JsonSerializer.Serialize(new LegacyEntry
+        {
+            StartedAtUtc = DateTime.UtcNow,
+            CompletedAtUtc = null,
+            IsSuccess = false,
+            Response = null,
+            HasError = false,
+            Error = default
+        });
+
+        // Act
+        var restored = JsonSerializer.Deserialize<IdempotencyEntry<string>>(legacyJson)!;
+        var replay = await ReplayAsync(restored);
+
+        // Assert
+        restored.HasError.ShouldBeFalse();
+        replay.ShouldBeErrorWithCode("idempotency.in_progress");
+    }
+
+    [Fact]
     public async Task EntryWrittenAfterTheChange_ForASuccess_WritesANullErrorThatReplaysTheSuccess()
     {
         // Arrange
