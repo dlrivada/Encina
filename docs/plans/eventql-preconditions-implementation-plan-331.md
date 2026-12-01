@@ -191,7 +191,7 @@ TASK:
 3. Unit and guard tests.
 
 KEY RULES:
-- Every method returns Task<Either<EncinaError, T>>; a false precondition is a Left with the category of plan Design Choice 5 (NotFound, AlreadyExists, Conflict or FailedPrecondition); never an exception for a business rule.
+- Every method returns Task<Either<EncinaError, T>>; EvaluateAsync returns Right(false) for an unmet condition (so Any(false, true) still passes) and Left only for an evaluation failure; PreconditionEvaluator.EnsureAsync converts the final false into Left(FailureError) with the category of plan Design Choice 5 (NotFound, AlreadyExists, Conflict or FailedPrecondition); never an exception for a business rule.
 - Time only from the TimeProvider in the context; never DateTime.UtcNow. Metadata preconditions never load the stream.
 - Never put a stream id, payload or EncinaError.Message in a log or tag; XML docs with examples; zero warnings.
 
@@ -207,8 +207,8 @@ REFERENCE FILES:
 <details>
 <summary>Tasks</summary>
 
-1. **Create** `src/Encina.Marten/Preconditions/EventPreconditions.cs` (internal sealed `NoEventOfTypePrecondition<T>` and `QueryPrecondition` over `Func<IReadOnlyList<object>, bool>` on the events' `Data`; a delegate that throws is caught here and returned as `marten.precondition_evaluation_failed` with the exception attached), `CompositePrecondition.cs` (internal sealed `All` and `Any`, row C4), `PreconditionEvaluator.cs` (internal sealed: `Task<Either<EncinaError, Unit>> EnsureAsync(IQuerySession session, Guid streamId, long expectedVersionBeforeAppend, IAppendPrecondition precondition, CancellationToken ct)` reads `FetchStreamStateAsync`, returns `marten.concurrency_conflict` when the stream version differs from `expectedVersionBeforeAppend` (nothing appended), builds the `PreconditionContext` with a loader over `Events.FetchStreamAsync`, evaluates, returns the `FailureError` when false and the `Left` when evaluation fails). **Modify** `Preconditions.cs` (`NoEventOfType<T>`, `Query`, `All`, `Any`), `.github/coverage-manifest/Encina.Marten.json` (through `mechanical-fixer`).
-2. Tests: new `EventPreconditionsTests.cs`, `CompositePreconditionTests.cs` (short-circuit, empty cases, a `Left` before a true in `Any` is returned), `PreconditionEvaluatorTests.cs` (substituted session: stale version is a conflict with nothing evaluated, true passes, false returns its error, a `Left` and a throwing delegate deny), new `tests/Encina.GuardTests/Marten/Preconditions/PreconditionEvaluatorGuardTests.cs`, new `tests/Encina.PropertyTests/Marten/Preconditions/PreconditionAlgebraPropertyTests.cs` (FsCheck: `All` identity and associativity of results, `Any` identity, result independent of the order of true preconditions, short-circuit never evaluates later ones).
+1. **Create** `src/Encina.Marten/Preconditions/EventPreconditions.cs` (internal sealed `NoEventOfTypePrecondition<T>` and `QueryPrecondition` over `Func<IReadOnlyList<object>, bool>` on the events' `Data`; a delegate that throws is caught here and returned as `marten.precondition_evaluation_failed` with the exception attached), `CompositePrecondition.cs` (internal sealed `All` and `Any`, row C4), `PreconditionEvaluator.cs` (internal sealed: `Task<Either<EncinaError, Unit>> EnsureAsync(IQuerySession session, Guid streamId, long expectedVersionBeforeAppend, IAppendPrecondition precondition, CancellationToken ct)` reads `FetchStreamStateAsync`, returns `marten.concurrency_conflict` when the stream version differs from `expectedVersionBeforeAppend` (nothing appended), builds the `PreconditionContext` with a loader over `Events.FetchStreamAsync`, evaluates inside an exception boundary around the `EvaluateAsync` call (any exception other than the caller's cancellation becomes `marten.precondition_evaluation_failed`), converts a `Right(false)` into `Left(FailureError)` and returns the `Left` when evaluation fails). **Modify** `Preconditions.cs` (`NoEventOfType<T>`, `Query`, `All`, `Any`), `.github/coverage-manifest/Encina.Marten.json` (through `mechanical-fixer`).
+2. Tests: new `EventPreconditionsTests.cs`, `CompositePreconditionTests.cs` (short-circuit, empty cases, a `Left` before a true in `Any` is returned), `PreconditionEvaluatorTests.cs` (substituted session: stale version is a conflict with nothing evaluated, true passes, false returns its error, a `Left`, a throwing `Query` delegate and a throwing custom `IAppendPrecondition.EvaluateAsync` deny with `marten.precondition_evaluation_failed`, caller cancellation propagates, and `Any(false, true)` passes), new `tests/Encina.GuardTests/Marten/Preconditions/PreconditionEvaluatorGuardTests.cs`, new `tests/Encina.PropertyTests/Marten/Preconditions/PreconditionAlgebraPropertyTests.cs` (FsCheck: `All` identity and associativity of results, `Any` identity, result independent of the order of true preconditions, short-circuit never evaluates later ones).
 
 </details>
 
@@ -227,7 +227,7 @@ KEY RULES:
 - A Left or an exception from evaluation denies the save; it is never treated as true.
 - A stream version different from the aggregate's expected version is marten.concurrency_conflict and nothing is appended; never call the check atomic with the commit.
 - The evaluator reads the store, never a cache; the precondition list of one save shares one stream load.
-- Catch exceptions only at the delegate boundary; never swallow a Left.
+- Catch exceptions at two boundaries only: the Query delegate and the invocation of any IAppendPrecondition.EvaluateAsync (custom ones included), each mapped to marten.precondition_evaluation_failed (Internal) so the repositories' generic save_failed catch is never reached; an OperationCanceledException from the caller's token propagates; never swallow a Left.
 
 REFERENCE FILES:
 - src/Encina.Marten/MartenAggregateRepository.cs (expected version on append, IsConcurrencyException), src/Encina.Marten/MartenEventMetadataQuery.cs
@@ -426,7 +426,7 @@ IMPLEMENTATION OVERVIEW:
 5. P5: documentation and the changelog fragment.
 
 KEY PATTERNS:
-- ROP: every method returns Task<Either<EncinaError, T>>; a false precondition is a Left with the category of Design Choice 5; a Left or exception during evaluation denies the save.
+- ROP: every method returns Task<Either<EncinaError, T>>; EvaluateAsync returns Right(false) for an unmet condition and Left only for an evaluation failure; the evaluator converts the final false into Left(FailureError) with the category of Design Choice 5; a Left or exception during evaluation denies the save.
 - Serialization by the expected version: never say atomic or same transaction; a stale or racing append is marten.concurrency_conflict.
 - ADR-062 categories: FailedPrecondition (HTTP 409) only for the three precondition codes; NotFound, AlreadyExists and Conflict for the existence and version built-ins; Internal for evaluation failure.
 - ADR-054: no _total, no ids in tags. The evaluator reads the store, never a cache (#697).
