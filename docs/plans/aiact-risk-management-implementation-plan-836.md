@@ -2,7 +2,7 @@
 
 > **Issue**: [#836](https://github.com/dlrivada/Encina/issues/836) (child of [#881](https://github.com/dlrivada/Encina/issues/881), milestone v0.16.0 — AI Act, `p0-mandatory`)
 > **Type**: Feature
-> **Complexity**: High (10 phases, nine pull requests, 1 new package, 1 core helper, Marten event sourcing, ~55 files)
+> **Complexity**: High (10 phases, ten pull requests (4a and 4b are two), 1 new package, 1 core helper, Marten event sourcing, ~55 files)
 > **Estimated Scope**: ~1,700-2,100 lines of production code + ~2,000-2,400 lines of tests
 > **Prerequisites**: [#847](https://github.com/dlrivada/Encina/issues/847) (AIAct on Marten: `IAISystemService`), open and not implemented; its plan is on `main`
 
@@ -35,17 +35,17 @@ Implement the EU AI Act Article 9 risk management system for high-risk AI system
 
 ### Scope per pull request (one worker issue = one PR, `AGENTS.md` section 11)
 
-About 55 files and 4,300 lines, so nine sequential pull requests; file counts include tests, `PublicAPI` files, the manifest and test-project reference edits.
+About 55 files and 4,300 lines, so ten sequential pull requests (PR-4 is 4a and 4b); file counts include tests, `PublicAPI` files, the manifest and test-project reference edits.
 
 | PR | Phases | Content | Files | Lines (est.) |
 |---|---|---|---|---|
 | 1 | 1 | Skeleton (csproj, 2 `PublicAPI`, `Encina.slnx`, manifest), errors, 4 enums, scoring, 2 unit test files, `Encina.UnitTests.csproj` reference | 14 | ~600 |
 | 2 | 2 | Events, `RiskAssessmentAggregate`, `PublicAPI`, manifest, unit and guard tests, `Encina.GuardTests.csproj` reference | 8 | ~1,100 |
 | 3 | 3 | 4 DTO records, 3 input records (`RiskIdentification`, `RiskEvaluation`, `RiskReassessmentSource`), read model, projection, `PublicAPI`, manifest, 2 unit test files, projection guard test | 14 | ~900 |
-| 4a | 4 | Core: `AIActTenantScope`, the `AIActErrors.cs` and `ServiceCollectionExtensions.cs` edits, core `PublicAPI.Unshipped.txt`, core manifest rows, tenant scope unit and guard tests (8 by name) | 8 | ~500 |
+| 4a | 4 | Core: `AIActTenantScope`, the `AIActErrors.cs` and `ServiceCollectionExtensions.cs` edits, core `PublicAPI.Unshipped.txt`, core manifest rows, tenant scope unit and guard tests, `AIActErrorsTests.cs` (8 by name) | 8 | ~550 |
 | 4b | 4 | `IRiskAssessmentRegistry`, options, validator, `MartenRiskAssessmentRegistry`, `RiskScoring.cs` (the `Band(score, options)` overload) and `RiskScoringTests.cs` (both modified), package `PublicAPI`, package manifest, registry and validator unit tests, registry and validator guard tests (12 by name) | 12 | ~1,000 |
 | 5 | 5 | `IRiskMitigationTracker`, `IResidualRiskDocumenter`, `MitigationRegistration`, their two services, `PublicAPI`, manifest, 2 unit and 2 guard test files (11 by name) | 11 | ~1,100 |
-| 6 | 6, 8 | Registration, health check, diagnostics, log messages, DI, health and guard tests, architecture map, registry claims row, `PublicAPI`, manifest (11; 13 when it also registers the block range in `EventIdRanges.cs` and the core `PublicAPI.Unshipped.txt`) | 11 | ~1,000 |
+| 6 | 6, 8 | Registration, health check, diagnostics, log messages, DI, health and guard tests, architecture map, registry claims row, `PublicAPI`, manifest, the start-up hosted service for the tenant opt-out log and its test (13; 15 when it also registers the block range in `EventIdRanges.cs` and the core `PublicAPI.Unshipped.txt`) | 13 | ~1,150 |
 | 7 | 9 | Marten integration suite, contract class, property tests, two justification files, `Encina.IntegrationTests.csproj`, `Encina.ContractTests.csproj` and `Encina.PropertyTests.csproj` references, manifest targets | 11 | ~1,100 |
 | 8 | 7 | Evidence adapters for the ports of #844 and #840 (conditional on both ports being on `main`), tests, `PublicAPI`, csproj reference, manifest | 8 | ~600 |
 | 9 | 10 | Documentation (`docs-writer`), changelog fragment | 5 | ~500 |
@@ -59,7 +59,7 @@ Counts are re-measured when each worker brief is written (the `Size:` line). **A
 | Shared piece | Owner | Used by |
 |---|---|---|
 | Marten foundation of the core: `AISystemAggregate`, `IAISystemService`, `HumanOversightAggregate`, `IHumanOversightService`, typed oversight decision | #847 (sibling, prerequisite of all five) | #836, #837, #839, #844 |
-| `AIActTenantScope` (public, core): ambient tenant, fail closed in a multi-tenant application | **#836, PR-4** | #837, #839, #844 |
+| `AIActTenantScope` (public, core): ambient tenant, fail closed in a multi-tenant application | **#836, PR-4a** | #837, #839, #844 |
 | `IConformityEvidenceSource` and its item types (public, core) | #844, PR-1 | #836, #837, #839 (adapters, their `Evidence adapter` PR) |
 | Risk register types, `IRiskAssessmentRegistry`, `RiskAssessmentAggregate` | **#836** | #844 (adapter), #840 (Annex IV section on the risk management system) |
 | Dataset and lineage types | #837 | #844 (adapter), #838 (dataset ids), #840 |
@@ -244,7 +244,7 @@ A follows the issue; B wins for a team that assesses risks before it registers t
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A — Stamp `TenantId` and `ModuleId` on every event and read model; scope every read and write by the ambient tenant; fail closed with the one existing code `aiact.tenant_context_required` (#847's `AIActErrors`; no second or third code) when a multi-tenant application (the `MultiTenancyMarker` is registered) has no tenant; one public helper `AIActTenantScope` in the core, owned by this plan, reused by #837, #839 and #844; the nullable override is a parameter of `Resolve(bool? requireTenant)`, filled from `AIActOptions.RequireTenantContext` (#845), because a core singleton takes no per-package options; every write loads the aggregate by `Guid` (not tenant aware) and then compares its `TenantId` with the scope, a mismatch answering not found** | No cross-tenant read or write from day one (the class of #1315 and #1949); no stream migration later; one implementation for four packages; one error code | A core PR (PR-4) before the other three packages can finish their services; #847's `DefaultAISystemService` keeps its own tenant code until a follow-up adopts the helper |
+| **A — Stamp `TenantId` and `ModuleId` on every event and read model; scope every read and write by the ambient tenant; fail closed with the one existing code `aiact.tenant_context_required` (#847's `AIActErrors`; no second or third code) when a multi-tenant application (the `MultiTenancyMarker` is registered) has no tenant; one public helper `AIActTenantScope` in the core, owned by this plan, reused by #837, #839 and #844; the nullable override is a parameter of `Resolve(bool? requireTenant)`, filled from `AIActOptions.RequireTenantContext` (#845), because a core singleton takes no per-package options; every write loads the aggregate by `Guid` (not tenant aware) and then compares its `TenantId` with the scope, a mismatch answering not found** | No cross-tenant read or write from day one (the class of #1315 and #1949); no stream migration later; one implementation for four packages; one error code | A core PR (PR-4a) before the other three packages can finish their services; #847's `DefaultAISystemService` keeps its own tenant code until a follow-up adopts the helper |
 | **B — The same, with an internal copy of the logic in each package** | No core change; packages independent | The same 30 lines in four packages, four test sets |
 | **C — No tenant scope (an organization-wide register)** | Smallest | A multi-tenant host shares one register with no fail-closed check; stamping tenants later needs an event upcaster |
 | **D — Wait for and reuse `ITenantScopeResolver` of #1257 (named by the #845 plan as the shared resolver over `IRequestContextAccessor` and `MultiTenancyMarker`) instead of a new helper** | No second shared resolver in the family | #1257 has no implementation issue ready; this plan and the three after it wait for an unplanned type |
@@ -304,7 +304,7 @@ A wins for risk acceptance, which is an accountable decision (Art. 9(5): the res
 
 ## Implementation Phases
 
-Nine pull requests (table in the Summary). Phases 7 and 8 are delivered inside pull requests 4 to 6 and 8.
+Ten pull requests (table in the Summary; PR-4 is 4a and 4b). Phase 7 is delivered inside PR-8 and Phase 8 inside PR-6.
 
 ### Phase 1: Package skeleton, vocabulary and scoring (PR-1)
 
@@ -400,7 +400,7 @@ REFERENCE FILES: src/Encina.Compliance.Consent/ReadModels/ConsentProjection.cs, 
    | read | `GetAssessmentAsync(Guid, ct)`, `GetAssessmentsBySystemAsync(string systemId, ct)` | ids |
 
 3. `Services/MartenRiskAssessmentRegistry.cs` (scoped, as it uses `IAISystemService`; over `IAggregateRepository<RiskAssessmentAggregate>`, `IReadModelRepository<RiskAssessmentReadModel>`, `IAISystemService`, `AIActTenantScope`, `IRequestContextAccessor` (the accepting person, `UserId`), `IOptions<AIActOptions>` (the `RequireTenantContext` override passed to `Resolve`), `TimeProvider`; it takes no logger, the log messages land in PR-6, so PR-4b and PR-5 log nothing; #847's rule that the explicit opt-out (`RequireTenantContext = false` in a multi-tenant host) is logged is met in PR-6, where the registration extension logs it once at start-up through `RiskManagementLogMessages`): every write loads the aggregate by `Guid` (not tenant aware), compares its `TenantId` with the scope and answers not found on a mismatch; only the two not-found codes map to the not-found errors, every other `Left` is returned unchanged; commands compose with `Bind` and `Match`, no `catch (InvalidOperationException)`; cancellation is rethrown, never a `Left`.
-4. Tests: unit (mock `IAggregateRepository`, `IReadModelRepository` and `IAISystemService` with NSubstitute: each row of the table, not found, store failure passes through, system unknown, tenant missing, tenant isolation on write and read, cancellation), guard (constructor and each method), options validator. The three input records live in PR-3. PR-4 is split because by name it is 18 files in one piece: **PR-4a** (core, 8): `AIActTenantScope.cs`, `AIActTenantScopeTests.cs`, `AIActTenantScopeGuardTests.cs`, the core `ServiceCollectionExtensions.cs` and `AIActErrors.cs` edits, core `PublicAPI.Unshipped.txt`, core manifest rows; **PR-4b** (12): `IRiskAssessmentRegistry.cs`, `RiskManagementOptions.cs`, `RiskManagementOptionsValidator.cs`, `MartenRiskAssessmentRegistry.cs`, `RiskScoring.cs` and `RiskScoringTests.cs` (modified for the `Band` overload), package `PublicAPI.Unshipped.txt`, package manifest, registry and validator unit tests, registry and validator guard tests. PR-4b depends on PR-4a.
+4. Tests: unit (mock `IAggregateRepository`, `IReadModelRepository` and `IAISystemService` with NSubstitute: each row of the table, not found, store failure passes through, system unknown, tenant missing, tenant isolation on write and read, cancellation), guard (constructor and each method), options validator. The three input records live in PR-3. PR-4 is split because by name it is 18 files in one piece: **PR-4a** (core, 8): `AIActTenantScope.cs`, `AIActTenantScopeTests.cs`, `AIActTenantScopeGuardTests.cs`, `AIActErrorsTests.cs` (the new factories), the core `ServiceCollectionExtensions.cs` and `AIActErrors.cs` edits, core `PublicAPI.Unshipped.txt`, core manifest rows; **PR-4b** (12): `IRiskAssessmentRegistry.cs`, `RiskManagementOptions.cs`, `RiskManagementOptionsValidator.cs`, `MartenRiskAssessmentRegistry.cs`, `RiskScoring.cs` and `RiskScoringTests.cs` (modified for the `Band` overload), package `PublicAPI.Unshipped.txt`, package manifest, registry and validator unit tests, registry and validator guard tests. PR-4b depends on PR-4a.
 
 </details>
 
@@ -446,7 +446,7 @@ REFERENCE FILES: src/Encina.Compliance.Consent/Services/DefaultConsentService.cs
 
 1. `ServiceCollectionExtensions.cs` (`AddEncinaAIActRiskManagement(this IServiceCollection, Action<RiskManagementOptions>? configure = null)`): registers options and validator (`IOptions<T>`), the three services, `AddAggregateRepository<RiskAssessmentAggregate>()` and `AddProjection<RiskAssessmentProjection, RiskAssessmentReadModel>()` itself (one call registers everything it resolves, order independent), `TimeProvider` (`TryAddSingleton(TimeProvider.System)`) and `AIActTenantScope` (`TryAdd`, singleton; the three services are scoped). Opting into resilience is #764's `AddEncinaMartenResilience()`: the two closed registrations are the ones it decorates.
 2. `Health/RiskManagementHealthCheck.cs` (`DefaultName`, static `Tags`, scoped resolution through `IServiceProvider.CreateScope()`): Unhealthy when the read model cannot be queried.
-3. Tests: DI test building the provider with `ValidateOnBuild` and `ValidateScopes` in both registration orders and with `AddEncinaAIAct` before, after and absent; health check unit tests; a guard test file (`RiskManagementRegistrationGuardTests.cs`: `AddEncinaAIActRiskManagement(null)`, a valid-services case, the health check constructor). PR-6 by name: registration, health check, diagnostics, log messages, DI test, health test, guard test, architecture-test map, the registry file (`eventid-block-registry.md`, claims row and, if first, the registered-ranges and Blocks rows), the package `PublicAPI`, manifest = 11, plus `EventIdRanges.cs` and the core `PublicAPI.Unshipped.txt` if this plan registers the block first = 13.
+3. Tests: DI test building the provider with `ValidateOnBuild` and `ValidateScopes` in both registration orders and with `AddEncinaAIAct` before, after and absent; health check unit tests; a guard test file (`RiskManagementRegistrationGuardTests.cs`: `AddEncinaAIActRiskManagement(null)`, a valid-services case, the health check constructor). PR-6 by name: registration, health check, diagnostics, log messages, DI test, health test, guard test, architecture-test map, the registry file (`eventid-block-registry.md`, claims row and, if first, the registered-ranges and Blocks rows), the package `PublicAPI`, manifest, `TenantOptOutStartupLogger.cs` (an `IHostedService` whose `StartAsync` logs the explicit opt-out once, since an `AddEncina*` method has no logger or built provider; registered by the extension and a no-op unless `AIActOptions.RequireTenantContext` is false in a multi-tenant host) and `TenantOptOutStartupLoggerTests.cs` = 13, plus `EventIdRanges.cs` and the core `PublicAPI.Unshipped.txt` if this plan registers the block first = 15.
 
 </details>
 
@@ -607,16 +607,16 @@ Per-file coverage targets (new files; no row exists on `origin/main`; each targe
 | `RiskManagementErrors.cs` (PR-1) | 95 | 0 | 0 | 0 | Each factory is called by a test; guard 0 because the factories check no argument |
 | `Events/RiskAssessmentEvents.cs` (PR-2) | 60 | 0 | 0 | 0 | Positional records built by the aggregate tests; no argument checks, so guard 0 |
 | `ReadModels/RiskAssessmentProjection.cs` (PR-3 unit and guard, PR-7 contract and integration) | 95 | 20 | 30 | 50 | Replay tests per event; the contract class replays a recorded stream through the creator and handler interfaces and compares it with the aggregate state; the integration test replays real streams |
-| `Services/MartenRiskAssessmentRegistry.cs` (PR-4 unit and guard, PR-7 contract and integration) | 85 | 40 | 45 | 55 | Mocks drive every `Left` branch; the contract class asserts not found versus store failure and the tenant gate; integration runs the happy path and tenant isolation on PostgreSQL |
+| `Services/MartenRiskAssessmentRegistry.cs` (PR-4b unit and guard, PR-7 contract and integration) | 85 | 40 | 45 | 55 | Mocks drive every `Left` branch; the contract class asserts not found versus store failure and the tenant gate; integration runs the happy path and tenant isolation on PostgreSQL |
 | `Services/MartenRiskMitigationTracker.cs` (PR-5, PR-7) | 85 | 40 | 45 | 50 | Same reasoning |
 | `Services/DefaultResidualRiskDocumenter.cs` (PR-5, PR-7) | 90 | 30 | 40 | 50 | The status table drives the report; the contract class asserts an incomplete report on an unresolved risk and on a failed page; integration reads real rows |
-| `AIActTenantScope.cs` in the core (PR-4) | 100 | 30 | 0 | 0 | Cases for single tenant, tenant present, multi-tenant without tenant, marker absent and the override parameter; the guard test file of PR-4 reaches the constructor checks |
-| `RiskManagementOptionsValidator.cs` (PR-4) | 100 | 15 | 0 | 0 | Table of bounds; the guard test reaches the constructor and `Validate` null checks |
+| `AIActTenantScope.cs` in the core (PR-4a) | 100 | 30 | 0 | 0 | Cases for single tenant, tenant present, multi-tenant without tenant, marker absent and the override parameter; the guard test file of PR-4a reaches the constructor checks |
+| `RiskManagementOptionsValidator.cs` (PR-4b) | 100 | 15 | 0 | 0 | Table of bounds; the guard test reaches the constructor and `Validate` null checks |
 | `Model/RiskSeverity.cs`, `RiskLikelihood.cs`, `RiskAssessmentStatus.cs`, `RiskBand.cs` (PR-1; one manifest row each) | 0 | 0 | 0 | 0 | Enums: no executable line, a 0 is exempt (`--check-zeros`) |
-| `Abstractions/IRiskAssessmentRegistry.cs`, `IRiskMitigationTracker.cs`, `IResidualRiskDocumenter.cs` (PR-4, PR-5; one row each) | 0 | 0 | 0 | 0 | Interfaces with no default member: no executable line |
+| `Abstractions/IRiskAssessmentRegistry.cs`, `IRiskMitigationTracker.cs`, `IResidualRiskDocumenter.cs` (PR-4b, PR-5; one row each) | 0 | 0 | 0 | 0 | Interfaces with no default member: no executable line |
 | `Model/RiskAssessment.cs`, `RiskMitigation.cs`, `MitigationEffectiveness.cs`, `ResidualRiskReport.cs`, `RiskIdentification.cs`, `RiskEvaluation.cs`, `RiskReassessmentSource.cs` (PR-3; one row each) | 60 | 0 | 0 | 0 | Positional records built by the mapping and service tests; no argument check, so guard 0; contract 0 because they implement no Encina-owned type |
 | `ReadModels/RiskAssessmentReadModel.cs` (PR-3) | 95 | 0 | 0 | 0 | The `ToAssessment` and `ToMitigations` mappings are asserted; no method with a reference-type argument check |
-| `RiskManagementOptions.cs` (PR-4) | 100 | 0 | 0 | 0 | A property bag with defaults asserted by the validator tests |
+| `RiskManagementOptions.cs` (PR-4b) | 100 | 0 | 0 | 0 | A property bag with defaults asserted by the validator tests |
 | `Diagnostics/RiskManagementDiagnostics.cs` (PR-6) | 90 | 0 | 0 | 0 | Counters and tags asserted with a meter listener; internal static, no argument checks |
 | `Diagnostics/RiskManagementLogMessages.cs` (PR-6) | 0 | 0 | 0 | 0 | Source-generated `[LoggerMessage]` methods, exempt; the log assertions are part of the service tests |
 | `Evidence/RiskManagementEvidenceSource.cs` (PR-8) | 90 | 30 | 40 | 0 | `Met`, `NotMet`, `Left` and tenant cases with fakes; it implements an Encina-owned interface, so the contract class of PR-8 asserts "a failed read is never Met" |
@@ -672,7 +672,7 @@ REFERENCE FILES: src/Encina.Compliance.Consent/, docs/plans/aiact-marten-event-s
 
 | Prerequisite | State | Effect |
 |--------------|-------|--------|
-| #847 AIAct on Marten | Open, plan on `main` | PR-4 and later need `IAISystemService` and the `IRequestContextAccessor` registration; PR-1 to PR-3 need nothing from it |
+| #847 AIAct on Marten | Open, plan on `main` | PR-4a, PR-4b and later need `IAISystemService`, the `IRequestContextAccessor` registration and `AIActOptions.RequireTenantContext`, which #847's options edit introduces (#845 uses it), so they compile only after it; PR-1 to PR-3 need nothing from it |
 | #1257 `ITenantScopeResolver` (named by the #845 plan) | Open, no implementation planned | Option D of choice 9 |
 | #844 PR-1 (`IConformityEvidenceSource`) and #840 (documentation port) | Plans on `main`/open, not built | Only PR-8 waits |
 | #764 and the resilience foundation (#4380, #742) | Plans on `main` | Opt-in; nothing here waits |
@@ -684,5 +684,5 @@ REFERENCE FILES: src/Encina.Compliance.Consent/, docs/plans/aiact-marten-event-s
 ## Next Steps
 
 1. Commit this plan, open its pull request and link it from #836.
-2. When #836 is picked up, re-check the choices against today's code and #847's state, then ask the maintainer the Dilemmas (choices 3, 4, 5, 8 and 9; choice 9 is the same question as #837, #839 and #844 and is answered once).
+2. When #836 is picked up, re-check the choices against today's code and #847's state, then ask the maintainer the Dilemmas (choices 3, 4, 5, 6, 7, 8, 9 and 11; choice 9 is the same question as #837, #839 and #844 and is answered once).
 3. Brief PR-1 first; brief PR-4a and PR-4b only after #847 is merged (PR-6 also waits for the event ids).
