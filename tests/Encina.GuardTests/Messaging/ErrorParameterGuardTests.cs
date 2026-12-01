@@ -1,0 +1,90 @@
+using Encina.Messaging.DeadLetter;
+using Encina.Messaging.Recoverability;
+using Encina.Messaging.ScatterGather;
+using Encina.Recoverability;
+using Shouldly;
+
+namespace Encina.GuardTests.Messaging;
+
+/// <summary>
+/// Guard tests for the public non-nullable <see cref="EncinaError"/> parameters of Encina.Messaging (#4561).
+/// <c>default(EncinaError)</c> is an empty value while <see cref="EncinaError"/> is a value type, so the guard
+/// only has something to reject once it is a reference type: each test asserts the throw for a reference
+/// type and the accepted empty value for a value type, so it holds on both shapes.
+/// </summary>
+public class ErrorParameterGuardTests
+{
+    private static readonly bool ErrorIsReferenceType = !typeof(EncinaError).IsValueType;
+
+    // A null error on the reference shape; the empty value on the value-type shape.
+    private static EncinaError AbsentError => default!;
+
+    private static void AssertRejectsAbsentError(Action act, string paramName)
+    {
+        if (ErrorIsReferenceType)
+        {
+            Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe(paramName);
+        }
+        else
+        {
+            Should.NotThrow(act);
+        }
+    }
+
+    [Fact]
+    public void RecordFailedAttempt_AbsentError_RejectsOnReferenceType()
+    {
+        var context = new RecoverabilityContext();
+
+        AssertRejectsAbsentError(
+            () => context.RecordFailedAttempt(AbsentError, null, ErrorClassification.Transient),
+            "error");
+    }
+
+    [Fact]
+    public void RecordFailedAttempt_ValidError_RecordsLastError()
+    {
+        var context = new RecoverabilityContext();
+        var error = EncinaErrors.Create("test.code", ErrorCategory.Internal, "boom");
+
+        context.RecordFailedAttempt(error, null, ErrorClassification.Transient);
+
+        context.LastError.ShouldNotBeNull();
+        context.RetryHistory.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public void ScatterExecutionResultFailure_AbsentError_RejectsOnReferenceType()
+    {
+        var now = DateTime.UtcNow;
+
+        AssertRejectsAbsentError(
+            () => ScatterExecutionResult.Failure<string>("handler", AbsentError, TimeSpan.Zero, now, now),
+            "error");
+    }
+
+    [Fact]
+    public void ScatterExecutionResultFailure_ValidError_ReturnsFailure()
+    {
+        var now = DateTime.UtcNow;
+        var error = EncinaErrors.Create("test.code", ErrorCategory.Internal, "boom");
+
+        var result = ScatterExecutionResult.Failure<string>("handler", error, TimeSpan.Zero, now, now);
+
+        result.IsFailure.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void IsRetryable_AbsentError_RejectsOnReferenceType()
+    {
+        AssertRejectsAbsentError(() => DeadLetterSourceCapture.IsRetryable(AbsentError), "error");
+    }
+
+    [Fact]
+    public void IsRetryable_OrdinaryError_IsRetryable()
+    {
+        var error = EncinaErrors.Create("test.code", ErrorCategory.Internal, "boom");
+
+        DeadLetterSourceCapture.IsRetryable(error).ShouldBeTrue();
+    }
+}

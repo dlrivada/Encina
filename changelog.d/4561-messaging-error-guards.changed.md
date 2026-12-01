@@ -1,0 +1,1 @@
+- `RecoverabilityContext.RecordFailedAttempt`, `ScatterExecutionResult.Failure` and `DeadLetterSourceCapture.IsRetryable` now throw `ArgumentNullException` for a null `EncinaError`, and Encina.Messaging no longer uses `default(EncinaError)` as an absent error (#4561).
