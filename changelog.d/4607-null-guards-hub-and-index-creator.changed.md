@@ -1,0 +1,1 @@
+- `EncinaHub` and the MongoDB index creator now reject null constructor arguments with `ArgumentNullException` instead of failing later with a `NullReferenceException` (#4607).

@@ -20,7 +20,17 @@
         "property"
       ],
       "defaultRule": "Guards.cs",
-      "reason": "Static TryValidate* guard methods with validation invariants. Property tests verify invariants via FsCheck. Guard tests exercise null/empty/whitespace paths."
+      "reason": "Static TryValidate* guard methods with validation invariants. Property tests verify invariants via FsCheck. Guard tests exercise null/empty/whitespace paths.",
+      "targets": {
+        "unit": 100,
+        "guard": 100,
+        "property": 65
+      },
+      "justifications": {
+        "unit": "Every TryValidate* guard has a success and a failure unit test; measured 100% (164/164 lines).",
+        "guard": "Guard tests drive every TryValidate* method through its success and failing argument cases, reaching all executable lines; measured 100% (164/164 lines).",
+        "property": "FsCheck invariants cover the validation outcomes of most guards but not every message and metadata branch; measured 68% (111/164 lines), target set just below."
+      }
     }
   }
 }

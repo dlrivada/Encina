@@ -43,7 +43,14 @@
       "defaultRule": "*Options.cs",
       "reason": "Configuration POCO with defaults and validation"
     },
-    "PIIErrors.cs": { "defaultTests": ["unit"], "reason": "Static error factories — no guards" },
+    "PIIErrors.cs": {
+      "defaultTests": ["unit"],
+      "reason": "Static error factories — no guards",
+      "targets": { "unit": 95 },
+      "justifications": {
+        "unit": "SecurityErrorCategoryTests calls every factory, with and without the optional field name and exception, and asserts code, category and HTTP status (measured 100%); 95 leaves room for a future factory."
+      }
+    },
     "PIILoggerExtensions.cs": {
       "defaultTests": ["unit", "guard"],
       "reason": "Logger extensions with ThrowIfNull guards",

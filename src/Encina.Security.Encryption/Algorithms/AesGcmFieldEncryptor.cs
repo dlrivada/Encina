@@ -207,9 +207,9 @@ internal sealed class AesGcmFieldEncryptor : IFieldEncryptor
         CancellationToken cancellationToken)
     {
         var validationError = ValidateEncryptedValue(encryptedValue);
-        if (validationError is not null)
+        if (validationError is { } invalid)
         {
-            return Left<EncinaError, byte[]>(validationError.Value);
+            return Left<EncinaError, byte[]>(invalid);
         }
 
         var keyId = encryptedValue.KeyId;

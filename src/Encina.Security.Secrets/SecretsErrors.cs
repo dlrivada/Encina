@@ -53,6 +53,7 @@ public static class SecretsErrors
     public static EncinaError NotFound(string secretName) =>
         EncinaErrors.Create(
             code: NotFoundCode,
+            category: ErrorCategory.NotFound, // pending decision (#3732 D30): held at today's category
             message: $"Secret '{secretName}' was not found.",
             details: new Dictionary<string, object?>
             {
@@ -69,6 +70,7 @@ public static class SecretsErrors
     public static EncinaError AccessDenied(string secretName, string? reason = null) =>
         EncinaErrors.Create(
             code: AccessDeniedCode,
+            category: ErrorCategory.Internal, // pending decision (#3732 D31): held at today's category
             message: reason is not null
                 ? $"Access denied to secret '{secretName}': {reason}."
                 : $"Access denied to secret '{secretName}'.",
@@ -89,6 +91,7 @@ public static class SecretsErrors
     public static EncinaError RotationFailed(string secretName, string? reason = null, Exception? exception = null) =>
         EncinaErrors.Create(
             code: RotationFailedCode,
+            category: ErrorCategory.Internal,
             message: reason is not null
                 ? $"Rotation failed for secret '{secretName}': {reason}."
                 : $"Rotation failed for secret '{secretName}'.",
@@ -109,6 +112,7 @@ public static class SecretsErrors
     public static EncinaError CacheFailure(string secretName, Exception? exception = null) =>
         EncinaErrors.Create(
             code: CacheFailureCode,
+            category: ErrorCategory.Internal,
             message: $"Cache operation failed for secret '{secretName}'.",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -127,6 +131,7 @@ public static class SecretsErrors
     public static EncinaError DeserializationFailed(string secretName, Type targetType, Exception? exception = null) =>
         EncinaErrors.Create(
             code: DeserializationFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Failed to deserialize secret '{secretName}' to type '{targetType.Name}'.",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -145,6 +150,7 @@ public static class SecretsErrors
     public static EncinaError ProviderUnavailable(string providerName, Exception? exception = null) =>
         EncinaErrors.Create(
             code: ProviderUnavailableCode,
+            category: ErrorCategory.Internal, // pending decision (#3732 D32): held at today's category
             message: $"Secret provider '{providerName}' is unavailable.",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -163,6 +169,7 @@ public static class SecretsErrors
     public static EncinaError InjectionFailed(string secretName, string propertyName, Exception? exception = null) =>
         EncinaErrors.Create(
             code: InjectionFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Failed to inject secret '{secretName}' into property '{propertyName}'.",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -181,6 +188,7 @@ public static class SecretsErrors
     public static EncinaError FailoverExhausted(string secretName, int providerCount) =>
         EncinaErrors.Create(
             code: FailoverExhaustedCode,
+            category: ErrorCategory.Internal,
             message: $"All {providerCount} providers failed to retrieve secret '{secretName}'.",
             details: new Dictionary<string, object?>
             {
@@ -197,6 +205,7 @@ public static class SecretsErrors
     public static EncinaError CircuitBreakerOpen(string providerName) =>
         EncinaErrors.Create(
             code: CircuitBreakerOpenCode,
+            category: ErrorCategory.Unavailable,
             message: $"Circuit breaker is open for secret provider '{providerName}'. Requests are being rejected to prevent cascading failures.",
             details: new Dictionary<string, object?>
             {
@@ -213,6 +222,7 @@ public static class SecretsErrors
     public static EncinaError ResilienceTimeout(string secretName, TimeSpan timeout) =>
         EncinaErrors.Create(
             code: ResilienceTimeoutCode,
+            category: ErrorCategory.Timeout,
             message: $"Secret operation for '{secretName}' timed out after {timeout.TotalSeconds:F0}s.",
             details: new Dictionary<string, object?>
             {
@@ -230,6 +240,7 @@ public static class SecretsErrors
     public static EncinaError AuditFailed(string secretName, Exception? exception = null) =>
         EncinaErrors.Create(
             code: AuditFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Audit recording failed for secret '{secretName}'.",
             exception: exception,
             details: new Dictionary<string, object?>

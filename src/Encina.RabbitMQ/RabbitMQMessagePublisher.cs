@@ -90,7 +90,7 @@ public sealed class RabbitMQMessagePublisher : IRabbitMQMessagePublisher
 
             return Left<EncinaError, Unit>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
-                    "RABBITMQ_PUBLISH_FAILED",
+                    "RABBITMQ_PUBLISH_FAILED", ErrorCategory.Internal,
                     ex,
                     $"Failed to publish message of type {typeof(TMessage).Name}."));
         }
@@ -132,7 +132,7 @@ public sealed class RabbitMQMessagePublisher : IRabbitMQMessagePublisher
 
             return Left<EncinaError, Unit>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
-                    "RABBITMQ_SEND_FAILED",
+                    "RABBITMQ_SEND_FAILED", ErrorCategory.Internal,
                     ex,
                     $"Failed to send message of type {typeof(TMessage).Name} to queue {queueName}."));
         }
@@ -152,7 +152,7 @@ public sealed class RabbitMQMessagePublisher : IRabbitMQMessagePublisher
         // For now, return a not implemented error
         return Left<EncinaError, TResponse>( // NOSONAR S6966: LanguageExt Left is a pure function
             EncinaErrors.Create(
-                "RABBITMQ_RPC_NOT_IMPLEMENTED",
+                "RABBITMQ_RPC_NOT_IMPLEMENTED", ErrorCategory.Internal,
                 "RPC pattern is not yet implemented. Use MassTransit for request/reply patterns."));
     }
 }
