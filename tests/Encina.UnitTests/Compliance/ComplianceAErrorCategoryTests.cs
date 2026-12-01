@@ -77,7 +77,7 @@ public sealed class ComplianceAErrorCategoryTests
         yield return R("Breach.NotFound", BreachNotificationErrors.NotFound("b"), BreachNotificationErrors.NotFoundCode, ErrorCategory.NotFound, 404);
         yield return R("Breach.AlreadyExists", BreachNotificationErrors.AlreadyExists("b"), BreachNotificationErrors.AlreadyExistsCode, ErrorCategory.AlreadyExists, 409);
         yield return R("Breach.AlreadyResolved", BreachNotificationErrors.AlreadyResolved("b"), BreachNotificationErrors.AlreadyResolvedCode, ErrorCategory.Conflict, 409);
-        yield return R("Breach.InvalidStateTransition", BreachNotificationErrors.InvalidStateTransition(id, "op"), BreachNotificationErrors.InvalidStateTransitionCode, ErrorCategory.Conflict, 409);
+        yield return R("Breach.InvalidStateTransition (held D39)", BreachNotificationErrors.InvalidStateTransition(id, "op"), BreachNotificationErrors.InvalidStateTransitionCode, ErrorCategory.Internal, 500);
         yield return R("Breach.InvalidParameter", BreachNotificationErrors.InvalidParameter("p", "m"), BreachNotificationErrors.InvalidParameterCode, ErrorCategory.Validation, 400);
         yield return R("Breach.ExemptionInvalid", BreachNotificationErrors.ExemptionInvalid("b", "r"), BreachNotificationErrors.ExemptionInvalidCode, ErrorCategory.Validation, 400);
         yield return R("Breach.DetectionFailed", BreachNotificationErrors.DetectionFailed("r", ex), BreachNotificationErrors.DetectionFailedCode, ErrorCategory.Internal, 500);
@@ -96,7 +96,7 @@ public sealed class ComplianceAErrorCategoryTests
         yield return R("Consent.ReconsentRequired (merged)", ConsentErrors.ReconsentRequired("p", "v2", "v1"), ConsentErrors.ReconsentRequiredCode, ErrorCategory.InvalidRequest, 400);
         yield return R("Consent.ConsentNotFound", ConsentErrors.ConsentNotFound(id), ConsentErrors.ConsentNotFoundCode, ErrorCategory.NotFound, 404);
         yield return R("Consent.VersionMismatch", ConsentErrors.VersionMismatch("s", "p", "v1", "v2"), ConsentErrors.VersionMismatchCode, ErrorCategory.Conflict, 409);
-        yield return R("Consent.InvalidStateTransition", ConsentErrors.InvalidStateTransition("a", "b"), ConsentErrors.InvalidStateTransitionCode, ErrorCategory.Conflict, 409);
+        yield return R("Consent.InvalidStateTransition (held D39)", ConsentErrors.InvalidStateTransition("a", "b"), ConsentErrors.InvalidStateTransitionCode, ErrorCategory.Internal, 500);
         yield return R("Consent.ServiceError", ConsentErrors.ServiceError("op", ex), ConsentErrors.ServiceErrorCode, ErrorCategory.Internal, 500);
         yield return R("Consent.EventHistoryUnavailable", ConsentErrors.EventHistoryUnavailable(id), ConsentErrors.EventHistoryUnavailableCode, ErrorCategory.Internal, 500);
         yield return R("Consent.TenantRequired (held D38)", ConsentErrors.TenantRequired("op"), ConsentErrors.TenantRequiredCode, ErrorCategory.Internal, 500);
@@ -108,9 +108,9 @@ public sealed class ComplianceAErrorCategoryTests
         yield return R("CrossBorder.TransferNotFound", CrossBorderTransferErrors.TransferNotFound(id), CrossBorderTransferErrors.TransferNotFoundCode, ErrorCategory.NotFound, 404);
         yield return R("CrossBorder.TransferNotFoundByRoute", CrossBorderTransferErrors.TransferNotFoundByRoute("a", "b", "c"), CrossBorderTransferErrors.TransferNotFoundCode, ErrorCategory.NotFound, 404);
         yield return R("CrossBorder.TIAAlreadyCompleted", CrossBorderTransferErrors.TIAAlreadyCompleted(id), CrossBorderTransferErrors.TIAAlreadyCompletedCode, ErrorCategory.Conflict, 409);
-        yield return R("CrossBorder.SCCAgreementAlreadyRevoked", CrossBorderTransferErrors.SCCAgreementAlreadyRevoked(id), CrossBorderTransferErrors.SCCAgreementAlreadyRevokedCode, ErrorCategory.Conflict, 409);
-        yield return R("CrossBorder.TransferAlreadyRevoked", CrossBorderTransferErrors.TransferAlreadyRevoked(id), CrossBorderTransferErrors.TransferAlreadyRevokedCode, ErrorCategory.Conflict, 409);
-        yield return R("CrossBorder.InvalidStateTransition", CrossBorderTransferErrors.InvalidStateTransition("a", "b"), CrossBorderTransferErrors.InvalidStateTransitionCode, ErrorCategory.Conflict, 409);
+        yield return R("CrossBorder.SCCAgreementAlreadyRevoked (held D39)", CrossBorderTransferErrors.SCCAgreementAlreadyRevoked(id), CrossBorderTransferErrors.SCCAgreementAlreadyRevokedCode, ErrorCategory.Internal, 500);
+        yield return R("CrossBorder.TransferAlreadyRevoked (held D39)", CrossBorderTransferErrors.TransferAlreadyRevoked(id), CrossBorderTransferErrors.TransferAlreadyRevokedCode, ErrorCategory.Internal, 500);
+        yield return R("CrossBorder.InvalidStateTransition (held D39)", CrossBorderTransferErrors.InvalidStateTransition("a", "b"), CrossBorderTransferErrors.InvalidStateTransitionCode, ErrorCategory.Internal, 500);
         yield return R("CrossBorder.StoreError", CrossBorderTransferErrors.StoreError("op", ex), CrossBorderTransferErrors.StoreErrorCode, ErrorCategory.Internal, 500);
         yield return R("CrossBorder.TIANotAssessed (held D30)", CrossBorderTransferErrors.TIANotAssessed(id), CrossBorderTransferErrors.TIANotAssessedCode, ErrorCategory.Internal, 500);
 
@@ -118,7 +118,7 @@ public sealed class ComplianceAErrorCategoryTests
         yield return R("Residency.CrossBorderTransferDenied", DataResidencyErrors.CrossBorderTransferDenied("a", "b", "r"), DataResidencyErrors.CrossBorderTransferDeniedCode, ErrorCategory.Forbidden, 403);
         yield return R("Residency.LocationNotFound", DataResidencyErrors.LocationNotFound("l"), DataResidencyErrors.LocationNotFoundCode, ErrorCategory.NotFound, 404);
         yield return R("Residency.PolicyAlreadyExists", DataResidencyErrors.PolicyAlreadyExists("c"), DataResidencyErrors.PolicyAlreadyExistsCode, ErrorCategory.AlreadyExists, 409);
-        yield return R("Residency.InvalidStateTransition", DataResidencyErrors.InvalidStateTransition(id, "op"), DataResidencyErrors.InvalidStateTransitionCode, ErrorCategory.Conflict, 409);
+        yield return R("Residency.InvalidStateTransition (held D39)", DataResidencyErrors.InvalidStateTransition(id, "op"), DataResidencyErrors.InvalidStateTransitionCode, ErrorCategory.Internal, 500);
         yield return R("Residency.StoreError", DataResidencyErrors.StoreError("op", "m", ex), DataResidencyErrors.StoreErrorCode, ErrorCategory.Internal, 500);
         yield return R("Residency.ServiceError", DataResidencyErrors.ServiceError("op", ex), DataResidencyErrors.ServiceErrorCode, ErrorCategory.Internal, 500);
         yield return R("Residency.EventHistoryUnavailable", DataResidencyErrors.EventHistoryUnavailable(id), DataResidencyErrors.EventHistoryUnavailableCode, ErrorCategory.Internal, 500);

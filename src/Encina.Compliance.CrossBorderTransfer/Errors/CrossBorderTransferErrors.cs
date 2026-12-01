@@ -148,7 +148,7 @@ public static class CrossBorderTransferErrors
     public static EncinaError SCCAgreementAlreadyRevoked(Guid id) =>
         EncinaErrors.Create(
             code: SCCAgreementAlreadyRevokedCode,
-            category: ErrorCategory.Conflict,
+            category: ErrorCategory.Internal, // pending decision (#3733 D39: narrow the catch to the domain command, then Conflict; see #4689)
             message: $"SCC Agreement '{id}' has already been revoked and cannot be modified.",
             details: new Dictionary<string, object?>
             {
@@ -182,7 +182,7 @@ public static class CrossBorderTransferErrors
     public static EncinaError TransferAlreadyRevoked(Guid id) =>
         EncinaErrors.Create(
             code: TransferAlreadyRevokedCode,
-            category: ErrorCategory.Conflict,
+            category: ErrorCategory.Internal, // pending decision (#3733 D39: narrow the catch to the domain command, then Conflict; see #4689)
             message: $"Approved transfer '{id}' has already been revoked.",
             details: new Dictionary<string, object?>
             {
@@ -263,7 +263,7 @@ public static class CrossBorderTransferErrors
     public static EncinaError InvalidStateTransition(string from, string to) =>
         EncinaErrors.Create(
             code: InvalidStateTransitionCode,
-            category: ErrorCategory.Conflict,
+            category: ErrorCategory.Internal, // pending decision (#3733 D39: narrow the catch to the domain command, then Conflict; see #4689)
             message: $"Invalid state transition from '{from}' to '{to}'.",
             details: new Dictionary<string, object?>
             {

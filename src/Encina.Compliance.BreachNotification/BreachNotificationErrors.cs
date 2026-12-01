@@ -392,7 +392,7 @@ public static class BreachNotificationErrors
     public static EncinaError InvalidStateTransition(Guid breachId, string operation) =>
         EncinaErrors.Create(
             code: InvalidStateTransitionCode,
-            category: ErrorCategory.Conflict,
+            category: ErrorCategory.Internal, // pending decision (#3733 D39: narrow the catch to the domain command, then Conflict; see #4689)
             message: $"Invalid state transition for breach '{breachId}' during operation '{operation}'.",
             details: new Dictionary<string, object?>
             {
