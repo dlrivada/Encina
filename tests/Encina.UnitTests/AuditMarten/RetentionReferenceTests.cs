@@ -160,9 +160,9 @@ public sealed class RetentionReferenceTests
         MartenAuditErrors.RejectInvalidReference(null).ShouldBeNull();
         MartenAuditErrors.RejectInvalidReference(ValidRetention()).ShouldBeNull();
         MartenAuditErrors.RejectInvalidReference(ValidErasure()).ShouldBeNull();
-        MartenAuditErrors.RejectInvalidReference(new RetentionReference(" ", At, At, "s"))!.Value.GetCode().IfNone(string.Empty)
+        ((EncinaError)MartenAuditErrors.RejectInvalidReference(new RetentionReference(" ", At, At, "s"))!).GetCode().IfNone(string.Empty)
             .ShouldBe(MartenAuditErrors.InvalidRetentionReferenceCode);
-        MartenAuditErrors.RejectInvalidReference(new ErasureReference(" ", At, "s"))!.Value.GetCode().IfNone(string.Empty)
+        ((EncinaError)MartenAuditErrors.RejectInvalidReference(new ErasureReference(" ", At, "s"))!).GetCode().IfNone(string.Empty)
             .ShouldBe(MartenAuditErrors.InvalidErasureReferenceCode);
     }
 
