@@ -2,7 +2,7 @@
 
 > **Issue**: [#4656](https://github.com/dlrivada/Encina/issues/4656)
 > **Type**: Feature
-> **Complexity**: High (11 phases, 10 pull requests numbered 1 to 10 of 13, 9, 13, 9, 12, 13, 10, 7, 4 and 7 files; merge order 1, 2, 8, 3, 4, 10, 5, 6, 9, 7)
+> **Complexity**: High (11 phases, 10 pull requests numbered 1 to 10 of 13, 9, 13, 9, 13, 13, 10, 7, 5 and 7 files; merge order 1, 2, 8, 3, 4, 10, 5, 6, 9, 7)
 > **Estimated Scope**: ~900 lines of production code + ~2,300 lines of tests
 > **Family**: Aspire (aspire-2): #391 (the sidecar, whose code this plan extends), #421 (the processor model and the Compose and Kubernetes customizers that `WithEncinaSidecar` reuses), #416 (the `Aspire.Hosting` pin), #387, #382, #424, #425. The image publication is the separate `[INFRA]` #4655 and is not part of this plan. Follow-ups found inside this feature belong inside this plan (AGENTS.md section 11, #4255): caching and audit are Parts B and C below, not new issues. **This plan owns the `Sidecar/` folder of `Encina.Aspire.Deployment` and `Encina.Aspire.Deployment.Kubernetes`, the `Caching/` and `Audit/` folders of `Encina.Sidecar`, and the ids 80357-80361 inside the `Sidecar` range that #391 registers.**
 
@@ -190,7 +190,7 @@ A wins because the issue requires entries "without values or tenant leakage" and
 |--------|------|------|
 | **A) The entry is written after the response is complete (`Response.CompleteAsync()` first, so the client is not delayed), with its own bounded token (`WriteTimeout`, default 5 seconds, linked to application shutdown and never to the client's abort, which would drop evidence of a request the caller abandoned); a `Left` or a timeout is counted and logged by code (`encina.sidecar.audit_failed`) and the request is unaffected; an audit gap is visible in the counter and the log** | Simple; the store's own documentation allows it for a completed operation (`IOperationAuditStore.cs:36-49`) | A request can complete with no audit entry during a store outage |
 | **B) A: and after a failed write the sidecar denies every new request with `encina.sidecar.audit_failed` until a write succeeds (a probe write per request, one at a time), so no more than one request is ever unaudited** | At most one unaudited request; fails closed as compliance gates do | An audit store outage becomes a sidecar outage; the denial is state in a singleton |
-| **C) A with a bounded retry: a failed entry goes to a bounded in-memory queue (1,000 entries) that a hosted service drains with 3 attempts and exponential backoff; an entry that exhausts the attempts, an entry refused by a full queue and the entries still queued at process stop are counted and logged by code (EventId 80361, claimed with this plan)** | A short store outage loses nothing; no request is denied | Entries are lost on a long outage or a crash; a hosted service, a queue and their tests are new code; an outbox-backed write (an Encina outbox over a database) would be stronger and needs a database of its own, which a sidecar does not have |
+| **C) Enqueue first: after `Response.CompleteAsync()` every entry is put on a bounded in-memory queue (1,000 entries) with no store call in the request, so a hanging store never holds request handlers; a hosted service drains the queue with 3 attempts (each bounded by `WriteTimeout`) and exponential backoff, keeping the entry's `Id` across attempts (a write that timed out but succeeded can come back from a store as a duplicate and is then counted as dropped); an entry that exhausts the attempts, an entry refused by a full queue and the entries still queued at process stop are counted and logged by code (EventId 80361, claimed with this plan)** | A short store outage loses nothing; no request is denied | Entries are lost on a long outage or a crash; a hosted service, a queue and their tests are new code; an outbox-backed write (an Encina outbox over a database) would be stronger and needs a database of its own, which a sidecar does not have |
 
 ### Chosen Option: **C — bounded retry** (recommended, pending the maintainer)
 
@@ -243,23 +243,23 @@ A wins because the feature is provider-agnostic by construction and the image sh
 </details>
 
 <details>
-<summary><strong>11. Shared request state: who writes what (Settled)</strong></summary>
+<summary><strong>11. Shared request state: who writes what (Dilemma D13)</strong></summary>
 
 ### Options Considered
 
 | Option | Pros | Cons |
 |--------|------|------|
 | **A) One internal holder, `SidecarItemKeys` (pull request 8), names the `HttpContext.Items` keys: `ValidatedTenant` (written by `SidecarTenantMiddleware` only after the value passed validation, edited in pull request 8; #391's version does not publish it), `ErrorCode` (written by the limits middleware, the tenant middleware, the resilience middleware and `MapEncinaSidecar`'s mapping of the forwarder's `Left`, each edited in pull request 8) and `CacheOutcome` (written by `SidecarCacheMiddleware`, pull request 4); the readers (cache key, audit factory) read only those keys** | One owner for each key; no reader trusts a header | Pull request 8 edits four #391 files |
-| **B) Each reader re-derives the value from the request** | No shared state | The tenant would be re-read from the unvalidated header, which Design Choice 6 forbids |
+| **B) A typed request-state object (`SidecarRequestState`, set into `HttpContext.Features` by the first middleware) that the same four writers fill and the readers read** | Type-safe, no string keys | A feature object created by the outermost middleware that may be absent (audit off), so the cache and the gates must tolerate a missing object |
+| **C) Each reader re-derives the value from the request** | No shared state | The tenant would be re-read from the unvalidated header, which Design Choice 6 forbids |
 
-### Chosen Option: **A — a named holder with named writers**
+### Chosen Option: **A — a named holder with named writers** (recommended, pending the maintainer)
 
 ### Rationale
 
-Design Choice 6 requires the tenant to come from the validated value, and the audit entry needs the error codes of the gates; only the writers can know them. B contradicts Design Choice 6 under every option of every Dilemma.
+Design Choice 6 requires the tenant to come from the validated value (this excludes C), and the audit entry needs the error codes of the gates, which only the writers know. A and B both comply: A wins for the smaller change (one key holder, the writers add three assignments); B wins where string keys are unwelcome. Under B the file `SidecarItemKeys.cs` becomes `SidecarRequestState.cs` and no count changes.
 
-**Class:** Settled
-**Settled by:** Design Choice 6 (itself Settled by the issue's acceptance criteria and AGENTS.md section 3, fail closed)
+**Class:** Dilemma
 
 </details>
 
@@ -270,8 +270,8 @@ Design Choice 6 requires the tenant to come from the validated value, and the au
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Pull requests 4, 6 and 10 wait for #391's pull request 5 (the ambassador, ids 80355-80356, which waits for #1233 and #607) so 80357-80361 follow 80356 with no gap** | Packed sequentially as the rule asks | Parts B and C wait for two unrelated plans |
-| **B) Do not wait: #391's plan is amended by one line so the ambassador takes the ids after this plan's (80362-80363) and this plan's pull requests need only #391's pull requests 1 to 4** | Parts B and C are independent of #1233 and #607 | An edit to a merged plan, and declared ids are not contiguous until the ambassador lands (80351-80356 are declared by #391's own pull requests 3 to 5 in order anyway) |
+| **A) Pull requests 4 and 6 wait for #391's pull request 5 (the ambassador, ids 80355-80356, which waits for #1233 and #607) so 80357-80361 follow 80356 with no gap** | Packed sequentially as the rule asks | Parts B and C wait for two unrelated plans |
+| **B) Do not wait: #391's plan is amended so the ambassador takes the ids after this plan's (80362-80363), and this plan's pull requests need only #391's pull requests 1 to 4** | Parts B and C are independent of #1233 and #607 | The amendment is its own plan-amendment pull request on #391's plan (it states the ids at several places: the Summary, Phase 2 and the Event ID Allocation table, the 80357-80399 "spare" wording and the pull request 5 row), opened separately by the orchestrator and not one of this plan's 10 pull requests; it is an edit to a merged plan, and declared ids are not contiguous until the ambassador lands (80351-80356 are declared by #391's own pull requests 3 to 5 in order anyway) |
 
 ### Chosen Option: **B — amend #391's id slots** (recommended, pending the maintainer)
 
@@ -479,7 +479,7 @@ REFERENCE FILES:
 <summary>Tasks</summary>
 
 1. `src/Encina.Sidecar/Encina.Sidecar.csproj` edit: `ProjectReference` to `Encina.Security.Audit`.
-2. `Audit/SidecarAuditOptions.cs` (public sealed): `WriteTimeout` (default 5 seconds, positive), `RequireStore` is not an option (a missing `IOperationAuditStore` is always a start error).
+2. `Audit/SidecarAuditOptions.cs` (public sealed): `WriteTimeout` (default 5 seconds, positive), `RequireStore` is not an option (a missing `IOperationAuditStore` is always a start error); `Audit/SidecarAuditOptionsValidator.cs` (internal, `IValidateOptions<SidecarAuditOptions>`: positive `WriteTimeout`; the `IOperationAuditStore` start check is a second internal class in the same file).
 3. `Audit/SidecarAuditEntryFactory.cs` (internal static): `Create(SidecarAuditFacts facts, TimeProvider timeProvider)` fills the eight required members and the optional ones of Design Choice 7 (Option A): `Id` a new `Guid`, `CorrelationId` the trace id of `Activity.Current` (taken by ASP.NET Core from the incoming `traceparent` header) or a new `Guid` text, `Action` the method normalized to the nine standard methods plus `Other`, `EntityType` `SidecarRoute`, `EntityId` the configured route name, `Outcome` (`Success` for status below 400, `Failure` for a 4xx answer of the application, `Denied` for `Forbidden` and `InvalidRequest` results of the sidecar's own gates, `Error` for a 5xx answer or any other sidecar error), `ErrorMessage` an error code or the status class text (`http_4xx`, `http_5xx`), `TenantId` only from the validated value, `StartedAtUtc` and `CompletedAtUtc` from `TimeProvider`, `Metadata` as in Design Choice 7. `Audit/SidecarAuditFacts.cs` (internal record, its own file) carries those values so the factory has no `HttpContext` dependency; the middleware of Phase 6 fills it from `SidecarItemKeys` (Design Choice 11).
 4. `ServiceCollectionExtensions.AddEncinaSidecarAudit(this IServiceCollection, Action<SidecarAuditOptions>? configure = null)`: options with `ValidateOnStart`, and a start check that fails when no `IOperationAuditStore` is registered (the store is supplied by whichever database provider package the application registers; the sidecar is provider-agnostic).
 5. Tests: unit (the factory's every outcome mapping and every forbidden field absent: no path, no query, no address, no user agent, no payload, no hash); a contract test that builds a real `OperationAuditEntry` and checks the required members and that `Metadata` holds only the three keys; guard; DI test; PublicAPI and manifest through `mechanical-fixer`.
@@ -517,7 +517,7 @@ REFERENCE FILES:
 <details>
 <summary>Tasks</summary>
 
-1. `Audit/SidecarAuditMiddleware.cs` (internal, convention-based; `IOperationAuditStore` is resolved per request from `InvokeAsync` parameters because stores can be scoped, so no scoped service is held by the singleton middleware): records the start time, runs the rest of the pipeline, reads the validated tenant, the error code and the cache outcome from the `SidecarItemKeys` entries of Design Choice 11, calls `Response.CompleteAsync()`, then writes the entry under `WriteTimeout` with a token linked to application shutdown and never to the request's abort. A `Left` or a timeout is counted and logged (80360) and does not change the response (Design Choice 8). The request's cancellation does not drop the entry. With the recommended Option C a failed entry is handed to `Audit/SidecarAuditWriteQueue.cs` (a bounded `Channel<OperationAuditEntry>`, 1,000 entries) drained by `Audit/SidecarAuditWriteService.cs` (a `BackgroundService` that catches per iteration, retries 3 times with exponential backoff, resolves the store through `IServiceScopeFactory` and uses `TimeProvider` for the backoff); 80361 is logged for an entry that is dropped (attempts exhausted or queue full).
+1. `Audit/SidecarAuditMiddleware.cs` (internal, convention-based; `IOperationAuditStore` is resolved per request from `InvokeAsync` parameters because stores can be scoped, so no scoped service is held by the singleton middleware): records the start time, runs the rest of the pipeline, reads the validated tenant, the error code and the cache outcome from the `SidecarItemKeys` entries of Design Choice 11, calls `Response.CompleteAsync()`, then writes the entry under `WriteTimeout` with a token linked to application shutdown and never to the request's abort. A `Left` or a timeout is counted and logged (80360) and does not change the response (Design Choice 8). The request's cancellation does not drop the entry. With the recommended Option C no store call happens in the request: the entry is enqueued first, in `Audit/SidecarAuditWriteQueue.cs` (a bounded `Channel<OperationAuditEntry>`, 1,000 entries) drained by `Audit/SidecarAuditWriteService.cs` (a `BackgroundService` that catches per iteration, retries 3 times with exponential backoff, resolves the store through `IServiceScopeFactory` and uses `TimeProvider` for the backoff); 80361 is logged for an entry that is dropped (attempts exhausted or queue full).
 2. `SidecarEndpointRouteBuilderExtensions` edit: audit is the outermost step when `AddEncinaSidecarAudit` was called.
 3. `SidecarErrors` edit: `encina.sidecar.audit_failed` (`ErrorCategory.Internal`, rule R4: a store failure; logged by code, not returned).
 4. `Diagnostics/SidecarLog.cs` edit: 80360 audit write failed (Error: error code), 80361 audit entry dropped (Error: error code, Option C only); `SidecarDiagnostics.cs` edit: counter `encina.sidecar.audit` with the tag `outcome` (`recorded`, `failed`, `dropped`). The registry claim of 80357-80361 was recorded in pull request 4.
@@ -556,7 +556,7 @@ REFERENCE FILES:
 <details>
 <summary>Tasks</summary>
 
-1. Caching (Part B), audit (Part C), multi-tenancy (Design Choice 6), structured logging and telemetry (Phase 8), validation (options validators and start checks), resilience (`OperationTimeout`, `WriteTimeout`), health (cache probe) are wired in Phases 3 to 6.
+1. Caching (Part B), audit (Part C), multi-tenancy (Design Choice 6), structured logging and telemetry (Phase 8), validation (options validators and start checks), resilience (`OperationTimeout`, `WriteTimeout`), health (cache probe, Phase 14) are wired in Phases 3 to 6 and 14.
 2. Fail closed: a missing or reserved tenant bypasses the cache, a credentialed request bypasses the cache, a missing `ICacheProvider` or `IOperationAuditStore` stops the start, an invalid co-location option stops the AppHost build.
 
 </details>
@@ -641,6 +641,7 @@ REFERENCE FILES:
    | `SidecarCachedResponse.cs` (4) | 0 | 0 | 0 | 0 | 0 | A record with no executable logic (generated members are not coverable lines); exercised through the middleware tests |
    | `SidecarCacheMiddleware.cs` (4; the integration target is reached in 10) | 90 | 25 | 0 | 0 | 0 in pull request 4, 70 from pull request 10 | Hits, misses and every ineligibility with a real `MemoryCacheProvider`; pull request 10's Redis run covers store and serve on a second provider; guard covers the constructor and `InvokeAsync` |
    | `SidecarAuditOptions.cs` (5) | 95 | 0 | 0 | 0 | 0 | Defaults asserted; no guarded parameter |
+   | `SidecarAuditOptionsValidator.cs` (5) | 95 | 25 | 0 | 0 | 0 | Positive and non-positive timeout, store registered and missing; null options |
    | `SidecarAuditEntryFactory.cs` (5) | 95 | 20 | 70 | 0 | 0 | Every outcome mapping; the contract test pins the required members and the absence of values; guard passes null facts and a null time provider |
    | `SidecarAuditMiddleware.cs` (6) | 90 | 25 | 0 | 0 | 0 | Entry written for success, denial, hit and error; store failure and timeout; a fake store |
    | `SidecarItemKeys.cs` (8) | 100 | 0 | 0 | 0 | 0 | Constants read by the writers' tests; no parameters |
@@ -758,8 +759,8 @@ REFERENCE FILES:
 <summary>Tasks</summary>
 
 1. `src/Encina.Sidecar.Host/Encina.Sidecar.Host.csproj` edit: `ProjectReference` to `Encina.Caching.Memory` and `Encina.Caching.Redis` (Design Choice 10).
-2. `Program.cs` edit: when `Encina:Sidecar:Cache:Enabled` is true, read `Encina:Sidecar:Cache:Provider` (`Memory` or `Redis`; any other value stops the start with a message naming the setting), register that provider's `ICacheProvider` and call `AddEncinaSidecarCaching`; the Redis connection string comes from the provider's own options and the platform, never from this plan's code. `Encina:Sidecar:Audit` is not read: the image has no `IOperationAuditStore`, so the setting does not exist and the guide says audit needs a custom host.
-3. Tests: the host-level test of #391 pull request 6 gains cases (cache off by default, Memory provider caches a second `GET`, an unknown provider fails the start); host manifest edit through `mechanical-fixer`.
+2. `Program.cs` edit: when `Encina:Sidecar:Cache:Enabled` is true, read `Encina:Sidecar:Cache:Provider` (`Memory` or `Redis`; any other value stops the start with a message naming the setting), register that provider's `ICacheProvider` and call `AddEncinaSidecarCaching`, binding the whole `Encina:Sidecar:Cache` section to `SidecarCacheOptions` (so `ApplicationName`, `KeyPrefix`, `MaxTtl` and the others come from configuration, not only `Provider`); the Redis connection string comes from the provider's own options and the platform, never from this plan's code. `Encina:Sidecar:Audit` is not read: the image has no `IOperationAuditStore`, so the setting does not exist and the guide says audit needs a custom host.
+3. Tests: the host-level test of #391 pull request 6 gains cases (cache off by default, Memory provider caches a second `GET`, an unknown provider fails the start); a new contract test `SidecarCacheEnvironmentContractTests.cs` that binds the environment generated by `EncinaSidecarEnvironment` (pull request 1) into the real `SidecarCacheOptions` (pull request 3), so a rename of `Encina__Sidecar__Cache__ApplicationName` fails there and not at deployment (pull request 1 cannot test it: `SidecarCacheOptions` does not exist yet); host manifest edit through `mechanical-fixer`.
 
 </details>
 
@@ -860,14 +861,14 @@ REFERENCE FILES:
 | 2 | `KubernetesSidecarCustomizer`, `EncinaSidecarKubernetesExtensions`, Kubernetes `PublicAPI.Unshipped.txt`, `Encina.Aspire.Deployment.Kubernetes.json` manifest, unit snapshot test, its verified snapshot, guard test, dry-run integration test, `Encina.IntegrationTests.csproj` edit | 9 | 800 |
 | 3 | `Encina.Sidecar.csproj` edit, `SidecarCacheOptions`, `SidecarCacheOptionsValidator`, `SidecarCacheKey`, `ServiceCollectionExtensions` edit, `Encina.Sidecar` `PublicAPI.Unshipped.txt`, `Encina.Sidecar.json` manifest, options and validator unit test, key unit test, key property test, guard test, DI test edit, `Encina.PropertyTests.csproj` edit | 13 | 1,000 |
 | 4 | `SidecarCachedResponse`, `SidecarCacheMiddleware`, `SidecarEndpointRouteBuilderExtensions` edit, `SidecarErrors` edit, `SidecarLog` edit, `docs/engineering/eventid-block-registry.md` edit, `Encina.Sidecar.json` manifest edit, middleware unit test, guard test edit | 9 | 1,000 |
-| 5 | `Encina.Sidecar.csproj` edit, `SidecarAuditOptions`, `SidecarAuditEntryFactory`, `SidecarAuditFacts`, `ServiceCollectionExtensions` edit, `Encina.Sidecar` `PublicAPI.Unshipped.txt` edit, `Encina.Sidecar.json` manifest edit, factory unit test, entry contract test, guard test edit, DI test edit, `Encina.ContractTests.csproj` edit (if absent) | 12 | 900 |
+| 5 | `Encina.Sidecar.csproj` edit, `SidecarAuditOptions`, `SidecarAuditEntryFactory`, `SidecarAuditFacts`, `ServiceCollectionExtensions` edit, `Encina.Sidecar` `PublicAPI.Unshipped.txt` edit, `SidecarAuditOptionsValidator`, `Encina.Sidecar.json` manifest edit, factory unit test, entry contract test, guard test edit, DI test edit, `Encina.ContractTests.csproj` edit (if absent) | 13 | 1,000 |
 | 6 | `SidecarAuditMiddleware`, `SidecarAuditWriteQueue`, `SidecarAuditWriteService`, `ServiceCollectionExtensions` edit, `SidecarEndpointRouteBuilderExtensions` edit, `SidecarErrors` edit, `SidecarLog` edit, `SidecarDiagnostics` edit, `Encina.Sidecar.json` manifest edit, middleware unit test, queue and service unit test, guard test edit, DI test edit (with D8 option B the queue, service and their test are replaced by `SidecarAuditCircuit.cs` and its test: 12 files) | 13 | 1,350 |
 | 7 | Three READMEs (`Encina.Aspire.Deployment`, `.Kubernetes`, `Encina.Sidecar`), guide page, three changelog fragments, audit integration-test justification, load and benchmark justification files | 10 | 600 |
 | 8 | `SidecarItemKeys`, `SidecarTenantMiddleware` edit, `SidecarLimitsMiddleware` edit, `SidecarResilienceMiddleware` edit, `SidecarEndpointRouteBuilderExtensions` edit, `SidecarRequestStateTests`, `Encina.Sidecar.json` manifest edit | 7 | 400 |
-| 9 | `Encina.Sidecar.Host.csproj` edit, `Program.cs` edit, host test edit, `Encina.Sidecar.Host.json` manifest edit | 4 | 300 |
+| 9 | `Encina.Sidecar.Host.csproj` edit, `Program.cs` edit, host test edit, `SidecarCacheEnvironmentContractTests`, `Encina.Sidecar.Host.json` manifest edit | 5 | 400 |
 | 10 | `SidecarDiagnostics` edit, `SidecarCacheMiddleware` edit, `SidecarHealthCheck` edit, counter and probe unit test, cross-provider integration test, `Encina.IntegrationTests.csproj` edit (if absent), `Encina.Sidecar.json` manifest edit | 7 | 700 |
 
-PR 1 needs #421's pull request 2 (the package, the processor model and the Compose technique) and #391's pull request 1; PR 2 needs PR 1 and #421's pull request 3; PR 8 needs #391's pull requests 1 to 4; PRs 3 and 5 need #391's pull requests 1 to 4 and are independent of each other and of PR 8; PR 4 needs PR 3 and PR 8; PR 10 needs PR 4; PR 6 needs PR 5, PR 8 and PR 4 (they edit the same wiring and log files, so they merge in this order); PR 9 needs #391's pull request 6 and PRs 3, 4 and 10; PR 7 is last. The ids of PRs 4 and 6 follow Design Choice 12. The Part A pull requests and the Part B and C pull requests are independent of each other. No interface of another package is changed, so no implementer or test double is touched. Each count is from the file names of its row, not estimated.
+PR 1 needs #421's pull request 2 (the package, the processor model and the Compose technique) and #391's pull request 1; PR 2 needs PR 1 and #421's pull request 3; PR 8 needs #391's pull requests 1 to 4; PRs 3 and 5 need #391's pull requests 1 to 4 and are independent of each other and of PR 8; PR 4 needs PR 3 and PR 8; PR 10 needs PR 4; PR 6 needs PR 5, PR 8 and PR 4 (they edit the same wiring and log files, so they merge in this order); PR 9 needs #391's pull request 6, PR 1 (the environment builder) and PRs 3, 4 and 10; PR 7 is last. The ids of PRs 4 and 6 follow Design Choice 12. The Part A pull requests and the Part B and C pull requests are independent of each other. No interface of another package is changed, so no implementer or test double is touched. Each count is from the file names of its row, not estimated.
 
 ---
 
@@ -907,12 +908,12 @@ PR 1 needs #421's pull request 2 (the package, the processor model and the Compo
 
 | Category | Files | Notes |
 |----------|------:|-------|
-| Production code | 15 | Part A (7), Part B (5), Part C (3) |
+| Production code | 20 | Part A (7), Part B (5: options, validator, key, cached response, middleware), Part C (7: options, validator, factory, facts, middleware, queue, service), shared state (1) |
 | Edits of shared or earlier files | 10 | Sidecar csproj (2), registration, route builder (2), errors (2), log (2), diagnostics (2), health check, registry doc (2) |
 | Public API and manifests | 10 | Per pull request |
 | Tests and project files | 28 | Unit, guard, DI, contract, property, integration, snapshots, csproj references |
 | Documentation | 10 | Three READMEs, guide, fragments, justification files |
-| **Total** | **by the split table: 13 + 9 + 13 + 9 + 12 + 13 + 10 + 7 + 4 + 7 = 97 file touches over 10 pull requests** | The split table is the authority |
+| **Total** | **by the split table: 13 + 9 + 13 + 9 + 13 + 13 + 10 + 7 + 5 + 7 = 99 file touches over 10 pull requests** | The split table is the authority |
 
 ---
 
@@ -924,7 +925,7 @@ PR 1 needs #421's pull request 2 (the package, the processor model and the Compo
 ```text
 PROJECT CONTEXT:
 - Encina is a pre-1.0 .NET 10 / C# 14 library; Either<EncinaError, T>; no [Obsolete], no compatibility layers.
-- Issue #4656: Aspire co-location of the Encina sidecar, sidecar response caching, forwarded-request audit. Plan: docs/plans/sidecar-colocation-implementation-plan-4656.md; D1 to D5, D7 to D12 are recommended, pending the maintainer. The code of #391 and #421 is not on main when this plan is written: each pull request waits for its predecessors.
+- Issue #4656: Aspire co-location of the Encina sidecar, sidecar response caching, forwarded-request audit. Plan: docs/plans/sidecar-colocation-implementation-plan-4656.md; D1 to D5, D7 to D13 are recommended, pending the maintainer. The code of #391 and #421 is not on main when this plan is written: each pull request waits for its predecessors.
 
 IMPLEMENTATION OVERVIEW (10 pull requests, each builds alone; merge order 1, 2, 8, 3, 4, 10, 5, 6, 9, 7):
 1. WithEncinaSidecar model and Compose customizer (Phase 1). 2. Kubernetes customizer (Phase 2).
@@ -934,7 +935,7 @@ IMPLEMENTATION OVERVIEW (10 pull requests, each builds alone; merge order 1, 2, 
 
 KEY PATTERNS:
 - The sidecar is added to the application's pod or network namespace by the publisher customizers; image and tag are explicit, never latest; no free-form environment, no secret.
-- Cache keys: {prefix}:t:{escaped validated tenant}:{sha256 hex}; gate off gives default; a gate-on tenant equal to default or missing, and any credentialed request, bypass.
+- Cache keys: {prefix}:a:{escaped application}:t:{escaped validated tenant}:{SHA-256 hex over length-prefixed method, path and query, Accept-Encoding}; gate off gives default; a gate-on tenant equal to default or missing, and any credentialed request, bypass.
 - Audit entries carry no value; the write uses its own token and never changes the response (unless D8 option B).
 - EncinaErrors.Create(code, category: ErrorCategory.Internal, message: <constant>) for cache_failed and audit_failed (ADR-062 R4); cancellation is never a Left; no scoped service in a singleton.
 - EventIds 80357-80361 inside the Sidecar range (Design Choice 12); cache key is prefix:a:{application}:t:{tenant}:{length-prefixed SHA-256 digest}.
@@ -956,7 +957,7 @@ REFERENCE FILES:
 | 1 | Caching | ✅ | Part B: `ICacheProvider` response cache; tenant-qualified keys; one behavior on every provider (Memory and Redis tested, the rest through the interface) |
 | 2 | OpenTelemetry | ✅ | Phase 8: counters `encina.sidecar.cache` and `encina.sidecar.audit` on the existing meter, tag `outcome` only; no tenant tag (ADR-054 D4) |
 | 3 | Structured Logging | ✅ | Phases 4 and 6: EventIds 80357-80361, codes and enumerations only |
-| 4 | Health Checks | ✅ | Phase 4: the cache probe reports `Degraded`; the audit store has no probe operation, so its failures are counted and logged |
+| 4 | Health Checks | ✅ | Phase 14: the cache probe reports `Degraded`; the audit store has no probe operation, so its failures are counted and logged |
 | 5 | Validation | ✅ | Options validators, start checks for a missing `ICacheProvider` or `IOperationAuditStore`, AppHost build validation of the co-location options |
 | 6 | Resilience | ✅ | `OperationTimeout` makes a slow cache a miss; `WriteTimeout` bounds the audit write; the forward keeps #391's resilience |
 | 7 | Distributed Locks | ❌ | Not applicable: no shared mutable state; concurrent misses of one key each forward (stated in Not in scope) |
@@ -980,5 +981,5 @@ REFERENCE FILES:
 
 ## Next Steps
 
-1. Read the Aspire 13.6.5 package XML (Design Choice 1 prerequisite), then the maintainer answers D1 to D5, D7 to D12 when work on #4656 starts; the answers go into `## Maintainer Decisions` and the markers are removed.
+1. Read the Aspire 13.6.5 package XML (Design Choice 1 prerequisite), then the maintainer answers D1 to D5, D7 to D13 when work on #4656 starts; the answers go into `## Maintainer Decisions` and the markers are removed.
 2. Pull requests in the order 1, 2, 8, 3, 4, 10, 5, 6, 9, 7: 1 and 2 after #421's code; 8, 3, 5 after #391's pull requests 1 to 4; 9 after #391's host; 7 last.
