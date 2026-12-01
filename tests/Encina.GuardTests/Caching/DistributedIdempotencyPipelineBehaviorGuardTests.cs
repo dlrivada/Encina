@@ -1,0 +1,86 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+
+namespace Encina.GuardTests.Caching;
+
+/// <summary>
+/// Guard clause tests for <see cref="DistributedIdempotencyPipelineBehavior{TRequest, TResponse}"/>.
+/// </summary>
+public sealed class DistributedIdempotencyPipelineBehaviorGuardTests
+{
+    private readonly ICacheProvider _cacheProvider = Substitute.For<ICacheProvider>();
+    private readonly IOptions<CachingOptions> _options = Options.Create(new CachingOptions());
+
+    [Fact]
+    public void Constructor_NullCacheProvider_ThrowsArgumentNullException()
+    {
+        var ex = Should.Throw<ArgumentNullException>(() =>
+            new DistributedIdempotencyPipelineBehavior<GuardCommand, string>(
+                null!, _options, NullLogger<DistributedIdempotencyPipelineBehavior<GuardCommand, string>>.Instance));
+        ex.ParamName.ShouldBe("cacheProvider");
+    }
+
+    [Fact]
+    public void Constructor_NullOptions_ThrowsArgumentNullException()
+    {
+        var ex = Should.Throw<ArgumentNullException>(() =>
+            new DistributedIdempotencyPipelineBehavior<GuardCommand, string>(
+                _cacheProvider, null!, NullLogger<DistributedIdempotencyPipelineBehavior<GuardCommand, string>>.Instance));
+        ex.ParamName.ShouldBe("options");
+    }
+
+    [Fact]
+    public void Constructor_NullLogger_ThrowsArgumentNullException()
+    {
+        var ex = Should.Throw<ArgumentNullException>(() =>
+            new DistributedIdempotencyPipelineBehavior<GuardCommand, string>(_cacheProvider, _options, null!));
+        ex.ParamName.ShouldBe("logger");
+    }
+
+    [Fact]
+    public void Constructor_NullTimeProvider_UsesTheSystemClock()
+    {
+        var sut = new DistributedIdempotencyPipelineBehavior<GuardCommand, string>(
+            _cacheProvider, _options, NullLogger<DistributedIdempotencyPipelineBehavior<GuardCommand, string>>.Instance, null);
+
+        sut.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task Handle_NullRequest_ThrowsArgumentNullException()
+    {
+        var sut = CreateSut();
+
+        var ex = await Should.ThrowAsync<ArgumentNullException>(async () =>
+            await sut.Handle(null!, Substitute.For<IRequestContext>(), NextStep, CancellationToken.None));
+        ex.ParamName.ShouldBe("request");
+    }
+
+    [Fact]
+    public async Task Handle_NullContext_ThrowsArgumentNullException()
+    {
+        var sut = CreateSut();
+
+        var ex = await Should.ThrowAsync<ArgumentNullException>(async () =>
+            await sut.Handle(new GuardCommand(), null!, NextStep, CancellationToken.None));
+        ex.ParamName.ShouldBe("context");
+    }
+
+    [Fact]
+    public async Task Handle_NullNextStep_ThrowsArgumentNullException()
+    {
+        var sut = CreateSut();
+
+        var ex = await Should.ThrowAsync<ArgumentNullException>(async () =>
+            await sut.Handle(new GuardCommand(), Substitute.For<IRequestContext>(), null!, CancellationToken.None));
+        ex.ParamName.ShouldBe("nextStep");
+    }
+
+    private static ValueTask<Either<EncinaError, string>> NextStep()
+        => ValueTask.FromResult<Either<EncinaError, string>>("done");
+
+    private DistributedIdempotencyPipelineBehavior<GuardCommand, string> CreateSut()
+        => new(_cacheProvider, _options, NullLogger<DistributedIdempotencyPipelineBehavior<GuardCommand, string>>.Instance);
+
+    public sealed record GuardCommand : IRequest<string>, IDistributedIdempotentRequest;
+}
