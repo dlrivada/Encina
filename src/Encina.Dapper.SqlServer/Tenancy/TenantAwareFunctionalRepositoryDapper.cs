@@ -974,6 +974,7 @@ public sealed class TenantAwareFunctionalRepositoryDapper<TEntity, TId> : IFunct
             });
 
         value = capturedValue;
+        // The error is only read when the result is Left, where it is always set.
         error = capturedError is { } captured ? captured : default!;
         return isRight;
     }
