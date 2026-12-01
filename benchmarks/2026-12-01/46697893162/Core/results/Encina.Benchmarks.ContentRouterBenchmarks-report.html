@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Benchmarks.ContentRouterBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 7763 2.45GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.38 GB Available
+.NET SDK 11.0.100
+  [Host]     : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v3
+  Job-YFEFPZ : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v3
+  ShortRun   : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v3
+</code></pre>
+<pre><code>WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method                </th><th>Job </th><th>IterationCount</th><th>LaunchCount</th><th>Mean</th><th>Error</th><th>StdDev</th><th>Ratio</th><th>Gen0</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>SimpleRoute_SingleCondition</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>1,204.1 ns</td><td>14.51 ns</td><td>9.60 ns</td><td>1.00</td><td>0.0572</td><td>968 B</td><td>1.00</td>
+</tr><tr><td>ComplexRoute_FirstMatch</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>790.6 ns</td><td>6.51 ns</td><td>4.31 ns</td><td>0.66</td><td>0.0334</td><td>568 B</td><td>0.59</td>
+</tr><tr><td>ComplexRoute_DefaultFallback</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>770.8 ns</td><td>13.73 ns</td><td>9.08 ns</td><td>0.64</td><td>0.0334</td><td>568 B</td><td>0.59</td>
+</tr><tr><td>ManyRoutes_FirstMatch</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>1,271.8 ns</td><td>11.99 ns</td><td>7.93 ns</td><td>1.06</td><td>0.0591</td><td>1008 B</td><td>1.04</td>
+</tr><tr><td>ManyRoutes_LateMatch</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>1,316.4 ns</td><td>11.87 ns</td><td>7.06 ns</td><td>1.09</td><td>0.0591</td><td>1008 B</td><td>1.04</td>
+</tr><tr><td>BuildDefinition_Simple</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>360.0 ns</td><td>5.39 ns</td><td>3.56 ns</td><td>0.30</td><td>0.0343</td><td>576 B</td><td>0.60</td>
+</tr><tr><td>BuildDefinition_Complex</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>601.2 ns</td><td>4.06 ns</td><td>2.42 ns</td><td>0.50</td><td>0.0763</td><td>1280 B</td><td>1.32</td>
+</tr><tr><td>SimpleRoute_SingleCondition</td><td>ShortRun</td><td>3</td><td>1</td><td>1,259.9 ns</td><td>121.27 ns</td><td>6.65 ns</td><td>1.00</td><td>0.0572</td><td>968 B</td><td>1.00</td>
+</tr><tr><td>ComplexRoute_FirstMatch</td><td>ShortRun</td><td>3</td><td>1</td><td>764.3 ns</td><td>126.80 ns</td><td>6.95 ns</td><td>0.61</td><td>0.0334</td><td>568 B</td><td>0.59</td>
+</tr><tr><td>ComplexRoute_DefaultFallback</td><td>ShortRun</td><td>3</td><td>1</td><td>774.6 ns</td><td>42.71 ns</td><td>2.34 ns</td><td>0.61</td><td>0.0334</td><td>568 B</td><td>0.59</td>
+</tr><tr><td>ManyRoutes_FirstMatch</td><td>ShortRun</td><td>3</td><td>1</td><td>1,316.3 ns</td><td>77.83 ns</td><td>4.27 ns</td><td>1.04</td><td>0.0591</td><td>1008 B</td><td>1.04</td>
+</tr><tr><td>ManyRoutes_LateMatch</td><td>ShortRun</td><td>3</td><td>1</td><td>1,275.3 ns</td><td>15.89 ns</td><td>0.87 ns</td><td>1.01</td><td>0.0591</td><td>1008 B</td><td>1.04</td>
+</tr><tr><td>BuildDefinition_Simple</td><td>ShortRun</td><td>3</td><td>1</td><td>357.4 ns</td><td>49.87 ns</td><td>2.73 ns</td><td>0.28</td><td>0.0343</td><td>576 B</td><td>0.60</td>
+</tr><tr><td>BuildDefinition_Complex</td><td>ShortRun</td><td>3</td><td>1</td><td>593.3 ns</td><td>145.92 ns</td><td>8.00 ns</td><td>0.47</td><td>0.0763</td><td>1280 B</td><td>1.32</td>
+</tr></tbody></table>
+</body>
+</html>

@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Benchmarks.EntityFrameworkCore.SpecificationEvaluatorBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 9V74 3.69GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.4 GB Available
+.NET SDK 11.0.100
+  [Host]   : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  ShortRun : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code>Job=ShortRun  IterationCount=3  LaunchCount=1  
+WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method                        </th><th>CriteriaCount</th><th>Mean  </th><th>Error</th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Rank</th><th>Gen0</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>&#39;Simple Where (single criterion)&#39;</td><td>2</td><td>11.050 μs</td><td>0.9674 μs</td><td>0.0530 μs</td><td>1.00</td><td>0.00</td><td>3</td><td>0.3815</td><td>6.39 KB</td><td>1.00</td>
+</tr><tr><td>&#39;Direct LINQ Where (baseline)&#39;</td><td>2</td><td>8.593 μs</td><td>1.0862 μs</td><td>0.0595 μs</td><td>0.78</td><td>0.01</td><td>2</td><td>0.3052</td><td>5.21 KB</td><td>0.82</td>
+</tr><tr><td>&#39;Complex predicates (parameterized)&#39;</td><td>2</td><td>12.737 μs</td><td>0.3308 μs</td><td>0.0181 μs</td><td>1.15</td><td>0.00</td><td>3</td><td>0.3662</td><td>6.08 KB</td><td>0.95</td>
+</tr><tr><td>&#39;Two criteria (AND)&#39;</td><td>2</td><td>12.894 μs</td><td>2.0241 μs</td><td>0.1109 μs</td><td>1.17</td><td>0.01</td><td>3</td><td>0.3662</td><td>6.08 KB</td><td>0.95</td>
+</tr><tr><td>&#39;Five criteria (AND)&#39;</td><td>2</td><td>29.052 μs</td><td>2.9738 μs</td><td>0.1630 μs</td><td>2.63</td><td>0.02</td><td>5</td><td>0.6714</td><td>11.45 KB</td><td>1.79</td>
+</tr><tr><td>&#39;Ten criteria (AND)&#39;</td><td>2</td><td>54.147 μs</td><td>2.0948 μs</td><td>0.1148 μs</td><td>4.90</td><td>0.02</td><td>7</td><td>1.2207</td><td>20.72 KB</td><td>3.24</td>
+</tr><tr><td>&#39;Keyset pagination&#39;</td><td>2</td><td>19.351 μs</td><td>3.1431 μs</td><td>0.1723 μs</td><td>1.75</td><td>0.02</td><td>4</td><td>0.6104</td><td>10.31 KB</td><td>1.61</td>
+</tr><tr><td>&#39;Keyset pagination (fresh cursor)&#39;</td><td>2</td><td>3,404.237 μs</td><td>165.6019 μs</td><td>9.0772 μs</td><td>308.07</td><td>1.46</td><td>8</td><td>3.9063</td><td>108.79 KB</td><td>17.02</td>
+</tr><tr><td>&#39;Lambda Include&#39;</td><td>2</td><td>6.955 μs</td><td>0.4945 μs</td><td>0.0271 μs</td><td>0.63</td><td>0.00</td><td>1</td><td>0.2518</td><td>4.21 KB</td><td>0.66</td>
+</tr><tr><td>&#39;String Include&#39;</td><td>2</td><td>6.771 μs</td><td>0.0836 μs</td><td>0.0046 μs</td><td>0.61</td><td>0.00</td><td>1</td><td>0.2518</td><td>4.21 KB</td><td>0.66</td>
+</tr><tr><td>&#39;Multi-column ordering&#39;</td><td>2</td><td>15.240 μs</td><td>0.5413 μs</td><td>0.0297 μs</td><td>1.38</td><td>0.01</td><td>3</td><td>0.5188</td><td>8.66 KB</td><td>1.35</td>
+</tr><tr><td>&#39;Offset pagination (Skip/Take)&#39;</td><td>2</td><td>16.138 μs</td><td>4.1020 μs</td><td>0.2248 μs</td><td>1.46</td><td>0.02</td><td>3</td><td>0.5493</td><td>9.26 KB</td><td>1.45</td>
+</tr><tr><td>&#39;Full specification (all features)&#39;</td><td>2</td><td>43.664 μs</td><td>2.9142 μs</td><td>0.1597 μs</td><td>3.95</td><td>0.02</td><td>6</td><td>1.1597</td><td>19.68 KB</td><td>3.08</td>
+</tr><tr><td>&#39;Simple Where (single criterion)&#39;</td><td>10</td><td>10.866 μs</td><td>1.2860 μs</td><td>0.0705 μs</td><td>1.00</td><td>0.00</td><td>3</td><td>0.3815</td><td>6.39 KB</td><td>1.00</td>
+</tr><tr><td>&#39;Direct LINQ Where (baseline)&#39;</td><td>10</td><td>8.881 μs</td><td>0.4612 μs</td><td>0.0253 μs</td><td>0.82</td><td>0.01</td><td>2</td><td>0.3052</td><td>5.21 KB</td><td>0.82</td>
+</tr><tr><td>&#39;Complex predicates (parameterized)&#39;</td><td>10</td><td>53.891 μs</td><td>4.0647 μs</td><td>0.2228 μs</td><td>4.96</td><td>0.03</td><td>7</td><td>1.2207</td><td>20.72 KB</td><td>3.24</td>
+</tr><tr><td>&#39;Two criteria (AND)&#39;</td><td>10</td><td>12.718 μs</td><td>1.7410 μs</td><td>0.0954 μs</td><td>1.17</td><td>0.01</td><td>3</td><td>0.3662</td><td>6.08 KB</td><td>0.95</td>
+</tr><tr><td>&#39;Five criteria (AND)&#39;</td><td>10</td><td>29.249 μs</td><td>8.1760 μs</td><td>0.4482 μs</td><td>2.69</td><td>0.04</td><td>5</td><td>0.6714</td><td>11.45 KB</td><td>1.79</td>
+</tr><tr><td>&#39;Ten criteria (AND)&#39;</td><td>10</td><td>53.596 μs</td><td>2.5808 μs</td><td>0.1415 μs</td><td>4.93</td><td>0.03</td><td>7</td><td>1.2207</td><td>20.72 KB</td><td>3.24</td>
+</tr><tr><td>&#39;Keyset pagination&#39;</td><td>10</td><td>19.256 μs</td><td>1.5797 μs</td><td>0.0866 μs</td><td>1.77</td><td>0.01</td><td>4</td><td>0.6104</td><td>10.31 KB</td><td>1.61</td>
+</tr><tr><td>&#39;Keyset pagination (fresh cursor)&#39;</td><td>10</td><td>3,419.869 μs</td><td>178.8542 μs</td><td>9.8036 μs</td><td>314.75</td><td>1.94</td><td>8</td><td>3.9063</td><td>109.86 KB</td><td>17.19</td>
+</tr><tr><td>&#39;Lambda Include&#39;</td><td>10</td><td>6.834 μs</td><td>0.8367 μs</td><td>0.0459 μs</td><td>0.63</td><td>0.01</td><td>1</td><td>0.2518</td><td>4.21 KB</td><td>0.66</td>
+</tr><tr><td>&#39;String Include&#39;</td><td>10</td><td>6.851 μs</td><td>0.4030 μs</td><td>0.0221 μs</td><td>0.63</td><td>0.00</td><td>1</td><td>0.2518</td><td>4.21 KB</td><td>0.66</td>
+</tr><tr><td>&#39;Multi-column ordering&#39;</td><td>10</td><td>15.042 μs</td><td>1.0407 μs</td><td>0.0570 μs</td><td>1.38</td><td>0.01</td><td>3</td><td>0.5188</td><td>8.66 KB</td><td>1.35</td>
+</tr><tr><td>&#39;Offset pagination (Skip/Take)&#39;</td><td>10</td><td>16.004 μs</td><td>1.7974 μs</td><td>0.0985 μs</td><td>1.47</td><td>0.01</td><td>3</td><td>0.5493</td><td>9.26 KB</td><td>1.45</td>
+</tr><tr><td>&#39;Full specification (all features)&#39;</td><td>10</td><td>44.514 μs</td><td>2.7317 μs</td><td>0.1497 μs</td><td>4.10</td><td>0.03</td><td>6</td><td>1.2207</td><td>19.99 KB</td><td>3.13</td>
+</tr></tbody></table>
+</body>
+</html>
