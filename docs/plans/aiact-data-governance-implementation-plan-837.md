@@ -271,7 +271,7 @@ Art. 10(3) asks for "sufficiently representative" and "to the best extent possib
 
 ## Implementation Phases
 
-Ten pull requests (table in the Summary). Phases 7 and 8 are delivered inside pull requests 7 and 9.
+Eleven pull requests (table in the Summary). Phase 7 is delivered inside PR-7a, PR-7b and PR-9, Phase 8 inside PR-7b.
 
 ### Phase 1: Skeleton, vocabulary and lineage records (PR-1)
 
@@ -280,8 +280,8 @@ Ten pull requests (table in the Summary). Phases 7 and 8 are delivered inside pu
 
 1. `src/Encina.Compliance.AIAct.DataGovernance/Encina.Compliance.AIAct.DataGovernance.csproj` (new; references `Encina`, `Encina.DomainModeling`, `Encina.Marten`, `Encina.Compliance.AIAct`), two `PublicAPI` files, `Encina.slnx` entry, manifest generated with `.github/scripts/generate-coverage-manifest.cs`, `Encina.UnitTests.csproj` reference.
 2. `Model/DatasetType.cs` (`Training`, `Validation`, `Testing`, `Combined`), `Model/DataPreparationAction.cs` (the issue's nine plus `Updating`), `Model/DatasetStatus.cs` (`Registered`, `QualityAssessed`, `BiasAssessed`, `Approved`, `Rejected`, `Reassessing`).
-3. `Model/DatasetMetadata.cs`, `Model/DataPreparationStep.cs`, `Model/DataLineage.cs` (the issue's members, `Guid` ids with `ExternalReference`, `OriginalCollectionPurpose`, `TenantId`).
-4. `DataGovernanceErrors.cs`: codes with ADR-062 categories: `aiact.dataset_not_found` (`NotFound`), `aiact.dataset_invalid_input` (`Validation`), `aiact.dataset_invalid_transition` (`Conflict`), `aiact.dataset_profile_source_missing` (`Internal`, a missing configuration entry, R1), `aiact.dataset_tenant_required` (`InvalidRequest`, R3); an unknown system reuses `AIActErrors.SystemNotRegisteredCode`; every store `Left` is returned unchanged (`marten.*`, `Internal`, R4).
+3. `Model/DatasetMetadata.cs`, `Model/DataPreparationStep.cs` (the issue's members, `Guid` ids with `ExternalReference`, `OriginalCollectionPurpose`, `TenantId`); `DataLineage` moves to PR-2.
+4. `DataGovernanceErrors.cs`: codes with ADR-062 categories: `aiact.dataset_not_found` (`NotFound`), `aiact.dataset_invalid_input` (`Validation`), `aiact.dataset_invalid_transition` (`Conflict`), `aiact.dataset_profile_source_missing` (`Internal`, a missing configuration entry, R1), `aiact.dataset_unauthenticated` (`Unauthenticated`, R6: approving needs an identity); the missing-tenant case reuses the one existing `aiact.tenant_context_required` of #847; an unknown system reuses `AIActErrors.SystemNotRegisteredCode`; every store `Left` is returned unchanged (`marten.*`, `Internal`, R4).
 5. Tests: errors (code, category, no message leak) and the records.
 
 </details>
@@ -303,7 +303,7 @@ REFERENCE FILES: src/Encina.Compliance.Consent/Encina.Compliance.Consent.csproj,
 <details>
 <summary>Tasks</summary>
 
-1. `Model/TargetGroup.cs`, `Model/GroupRepresentation.cs`, `Model/DataRepresentativenessReport.cs`, `Model/DataGapAnalysis.cs` (reuses the core `DataGap`), `Model/DataQualityProfile.cs` (required fields, completeness floor, error ceiling, tolerance band of the representativeness ratio, minimum record count; defaults from options), `Model/DatasetProfile.cs` (record count, per-field missing and invalid counts, duplicate count, per-group counts).
+1. `Model/TargetGroup.cs`, `Model/GroupRepresentation.cs`, `Model/DataRepresentativenessReport.cs`, `Model/DataLineage.cs`, `Model/DataGapAnalysis.cs` (reuses the core `DataGap`), `Model/DataQualityProfile.cs` (required fields, completeness floor, error ceiling, tolerance band of the representativeness ratio, minimum record count; defaults from options), `Model/DatasetProfile.cs` (record count, per-field missing and invalid counts, duplicate count, per-group counts).
 2. `Quality/QualityCalculators.cs` (internal static, small methods): completeness, error rate to accuracy, duplicate share to consistency, representativeness ratio and verdict, gap derivation with a severity per breach and a recommended mitigation text from a closed table.
 3. Tests: boundary tables for every calculator (exactly at the threshold passes or fails as documented), a property file is in PR-8.
 
@@ -327,7 +327,7 @@ REFERENCE FILES: src/Encina.Compliance.AIAct/Model/DataQualityReport.cs, src/Enc
 <summary>Tasks</summary>
 
 1. `Events/DatasetGovernanceEvents.cs` (sealed records, `INotification`, `AtUtc` timestamps): `DatasetRegistered`, `DataQualityAssessed` (the report snapshot), `DataGapsAnalyzed`, `RepresentativenessAssessed`, `BiasAssessmentLinked` (reference to a `BiasReport`, from #838), `PreparationStepRecorded`, `DatasetApproved` (approver, rationale), `DatasetRejected`, `DatasetReassessmentStarted`.
-2. `Aggregates/DatasetGovernanceAggregate.cs` (`AggregateBase`): factory `Register`, one command per event; `Approve` requires a quality assessment whose report met the profile and no open `High` or `Critical` gap, and a rationale; invalid transitions throw `InvalidOperationException` (mapped to `aiact.dataset_invalid_transition`).
+2. `Aggregates/DatasetGovernanceAggregate.cs` (`AggregateBase`): factory `Register`, one command per event; `Approve` requires a quality assessment whose report met the profile and no open `High` or `Critical` gap (choice 10), and a rationale. Per ADR-053 (accepted 2026-10-22) every command returns `Either<EncinaError, Unit>` and `Register` returns `Either<EncinaError, DatasetGovernanceAggregate>`; an invalid transition is a `Left` with `aiact.dataset_invalid_transition`, decided before `RaiseEvent`, no event is raised on a violation, no exception is thrown on the rule path, and the services have no `catch (InvalidOperationException)` (they compose with `Bind` and `Match`); argument guards stay exceptions.
 3. Unit and guard tests; `PublicAPI`, manifest rows, `Encina.GuardTests.csproj` reference.
 
 </details>
@@ -338,7 +338,7 @@ REFERENCE FILES: src/Encina.Compliance.AIAct/Model/DataQualityReport.cs, src/Enc
 ```text
 CONTEXT: Encina issue #837, plan docs/plans/aiact-data-governance-implementation-plan-837.md, Phase 3 (choices 3 and 6).
 TASK: Write the events and DatasetGovernanceAggregate with its transition table and tests.
-KEY RULES: no DateTime.UtcNow (timestamps are parameters); one test per transition row; Apply as one switch (crap-exempt comment allowed); guards with ArgumentException.ThrowIfNullOrWhiteSpace; immutable records; CRAP <= 10.
+KEY RULES: ADR-053: commands return Either<EncinaError, Unit>, the factory Either<EncinaError, DatasetGovernanceAggregate>, the rule code is decided before RaiseEvent, no exception on the rule path; no DateTime.UtcNow (timestamps are parameters); one test per transition row asserting the Left code and that no event is raised; Apply as one switch (crap-exempt comment allowed); guards with ArgumentException.ThrowIfNullOrWhiteSpace; immutable records; CRAP <= 10.
 REFERENCE FILES: src/Encina.Compliance.Consent/Aggregates/ConsentAggregate.cs, src/Encina.Compliance.DPIA/Aggregates/DPIAAggregate.cs, src/Encina.DomainModeling/AggregateBase.cs
 ```
 
@@ -351,7 +351,7 @@ REFERENCE FILES: src/Encina.Compliance.Consent/Aggregates/ConsentAggregate.cs, s
 
 1. `ReadModels/DatasetReadModel.cs` (`IReadModel`: system id, type, status, counts, latest quality report, open gaps, lineage as a serialized list, tenant, module, `LastModifiedAtUtc`) with `ToMetadata()` and `ToLineage()`.
 2. `ReadModels/DatasetProjection.cs` (creator for `DatasetRegistered`, handlers for the rest; dependencies by constructor or `IDocumentOperations`, never `IServiceProvider`).
-3. Unit tests: replay equals aggregate state; `PublicAPI`, manifest rows.
+3. Unit tests: replay equals aggregate state; a guard test file (`DatasetProjectionGuardTests.cs`: constructor and handler null arguments) because the projection carries a guard target; `PublicAPI`, manifest rows. `DatasetReadModel` also carries the lifecycle state, so the services of PR-5 can enforce it.
 
 </details>
 
@@ -367,15 +367,14 @@ REFERENCE FILES: src/Encina.Compliance.Consent/ReadModels/ConsentProjection.cs, 
 
 </details>
 
-### Phase 5: The assessor, its profile source and options (PR-5)
+### Phase 5: Registry, lineage and the lifecycle services (PR-5)
 
 <details>
 <summary>Tasks</summary>
 
-1. `Abstractions/IDataQualityAssessor.cs` (`AssessQualityAsync(Guid datasetId, DataQualityProfile, ct)`, `AnalyzeGapsAsync`, `AssessRepresentativenessAsync(Guid, IReadOnlyList<TargetGroup>, ct)`), `Abstractions/IDatasetProfileSource.cs`.
-2. `Services/DefaultDataQualityAssessor.cs` (`IDatasetRegistry` read, `IDatasetProfileSource`, `AIActTenantScope`, `TimeProvider`, `ILogger`): loads the dataset (tenant scoped), asks the source, runs the calculators, records the snapshot through the aggregate; no registered source is `aiact.dataset_profile_source_missing`; a source `Left` is returned unchanged.
-3. `DataGovernanceOptions.cs` (default profile values, tolerance band, page size, `RequireTenantContext` nullable override) and `DataGovernanceOptionsValidator.cs`.
-4. Unit and guard tests; `PublicAPI`, manifest rows.
+1. `Abstractions/IDatasetRegistry.cs`, a surface that reaches every aggregate command (the issue's three methods plus the lifecycle the issue's persistence note describes): `RegisterDatasetAsync(DatasetMetadata, ct)` returning the `Guid`, `GetDatasetAsync(Guid, ct)`, `GetDatasetsBySystemAsync(string systemId, ct)`, `LinkBiasAssessmentAsync(Guid datasetId, BiasReportReference, ct)` (the caller, or the seam composite after calling #838's detector, passes a reference to the `BiasReport`), `ApproveDatasetAsync(Guid, string rationale, ct)` and `RejectDatasetAsync(Guid, string rationale, ct)` (the approver is the authenticated caller, an opaque reference from `RequestContext.UserId`; none is `aiact.dataset_unauthenticated`), `StartReassessmentAsync(Guid, string reason, ct)`; `Abstractions/IDataLineageTracker.cs` (`RecordPreparationStepAsync`, `GetLineageAsync`).
+2. `Services/MartenDatasetRegistry.cs` and `Services/MartenDataLineageTracker.cs` (scoped; over `IAggregateRepository`, `IReadModelRepository`, `IAISystemService`, `AIActTenantScope`, `TimeProvider`; no logger until PR-7b): a dataset is registered only for a registered system; every write loads by `Guid` and compares the aggregate's `TenantId` with the scope, a mismatch answering not found; a store failure is returned unchanged; only the two not-found codes map to `aiact.dataset_not_found`; commands compose with `Bind` and `Match`.
+3. Unit and guard tests (each lifecycle method, tenant isolation on write and read, the rejected-dataset rule); `PublicAPI`, manifest rows.
 
 </details>
 
@@ -384,21 +383,22 @@ REFERENCE FILES: src/Encina.Compliance.Consent/ReadModels/ConsentProjection.cs, 
 
 ```text
 CONTEXT: Encina issue #837, plan docs/plans/aiact-data-governance-implementation-plan-837.md, Phase 5. #836 PR-4 (AIActTenantScope) and #847 are merged; if either is missing, stop and report.
-TASK: Implement the assessor, the profile source port, the options and validator with tests.
-KEY RULES: fail closed (no source, a failed read or a missing tenant creates no passing report); cancellation is rethrown, never a Left; no scoped service in a singleton; public constructors take public types and guard arguments; IOptions<T>; time through TimeProvider; no EncinaError.Message in logs.
-REFERENCE FILES: src/Encina.Compliance.Consent/Services/DefaultConsentService.cs, src/Encina.Compliance.AIAct/AIActOptionsValidator.cs
+TASK: Implement the registry with its lifecycle methods, the lineage tracker and their interfaces with tests.
+KEY RULES: ADR-053 (no catch of InvalidOperationException; compose Either results); same tenant, cancellation and fail-closed rules as everywhere (cancellation rethrown, never a Left; a missing tenant in a multi-tenant host denies); an unknown system is Left(aiact.system_not_registered); a lineage step on a rejected dataset is an invalid transition; PerformedBy and the approver are opaque references; no scoped service in a singleton; public constructors take public types and guard arguments; time through TimeProvider; no EncinaError.Message in logs.
+REFERENCE FILES: src/Encina.Compliance.Consent/Services/DefaultConsentService.cs, src/Encina.Marten/Projections/IReadModelRepository.cs
 ```
 
 </details>
 
-### Phase 6: Registry and lineage services (PR-6)
+### Phase 6: The assessor, its profile source and options (PR-6)
 
 <details>
 <summary>Tasks</summary>
 
-1. `Abstractions/IDatasetRegistry.cs` and `Abstractions/IDataLineageTracker.cs` (the issue's methods over `Guid` ids), `Services/MartenDatasetRegistry.cs` (registers a dataset only for a registered system through `IAISystemService`; reads page through the read model) and `Services/MartenDataLineageTracker.cs`.
-2. A store failure is returned unchanged; only the two not-found codes map to `aiact.dataset_not_found`.
-3. Unit and guard tests; `PublicAPI`, manifest rows.
+1. `Abstractions/IDataQualityAssessor.cs` (`AssessQualityAsync(Guid datasetId, DataQualityProfile, ct)`, `AnalyzeGapsAsync`, `AssessRepresentativenessAsync(Guid, IReadOnlyList<TargetGroup>, ct)`), `Abstractions/IDatasetProfileSource.cs`.
+2. `Services/DefaultDataQualityAssessor.cs` (scoped; `IDatasetRegistry` of PR-5, `IDatasetProfileSource`, `AIActTenantScope`, `TimeProvider`): loads the dataset (tenant scoped), asks the source, runs the calculators, records the snapshot through the registry's aggregate path; no registered source is `aiact.dataset_profile_source_missing`; a source `Left` is returned unchanged.
+3. `DataGovernanceOptions.cs` (`DefaultProfile` with the documented defaults of choice 10, tolerance band, page size; no tenant option) and `DataGovernanceOptionsValidator.cs`.
+4. Unit and guard tests; `PublicAPI`, manifest rows. PR-6 builds alone because it consumes PR-5's interface.
 
 </details>
 
@@ -406,21 +406,22 @@ REFERENCE FILES: src/Encina.Compliance.Consent/Services/DefaultConsentService.cs
 <summary>Prompt for AI Agents — Phase 6</summary>
 
 ```text
-CONTEXT: Encina issue #837, plan docs/plans/aiact-data-governance-implementation-plan-837.md, Phase 6.
-TASK: Implement the registry, the lineage tracker and their interfaces with tests.
-KEY RULES: same tenant, cancellation, logging and fail-closed rules as Phase 5; an unknown system is Left(aiact.system_not_registered); a lineage step on a rejected dataset is an invalid transition; PerformedBy is validated as an opaque reference.
-REFERENCE FILES: src/Encina.Compliance.Consent/Services/DefaultConsentService.cs, src/Encina.Marten/Projections/IReadModelRepository.cs
+CONTEXT: Encina issue #837, plan docs/plans/aiact-data-governance-implementation-plan-837.md, Phase 6. PR-5 (the registry) is merged.
+TASK: Implement the assessor, the profile source port, the options and validator with tests.
+KEY RULES: fail closed (no source, a failed read or a missing tenant creates no passing report); cancellation is rethrown, never a Left; no scoped service in a singleton; public constructors take public types and guard arguments; IOptions<T>; time through TimeProvider; no EncinaError.Message in logs.
+REFERENCE FILES: src/Encina.Compliance.Consent/Services/DefaultConsentService.cs, src/Encina.Compliance.AIAct/AIActOptionsValidator.cs
 ```
 
 </details>
 
-### Phase 7: Seam, DI, health check and cross-cutting integration (PR-7, PR-9)
+### Phase 7: Seam, DI, health check and cross-cutting integration (PR-7a, PR-7b, PR-9)
 
 <details>
 <summary>Tasks</summary>
 
-1. `DatasetGovernanceDataQualityValidator.cs` (choice 5A) and `AddEncinaAIActDataGovernance(...)`: options, validator, services, `AddAggregateRepository<DatasetGovernanceAggregate>()`, `AddProjection<,>()`, the seam replacement, `TimeProvider`, `AIActTenantScope` (`TryAdd`); one call registers everything it resolves; the DI test builds with `ValidateOnBuild` and `ValidateScopes`, with `AddEncinaAIAct`, the bias satellite and this one in every order.
-2. `Health/DataGovernanceHealthCheck.cs` (Marten reachable).
+0. PR-7a (core, 7 files): `Abstractions/IDataQualityValidatorComposite.cs` (marker with `IDataQualityValidator Inner`), `DataQualityValidatorRegistration.cs` (the `Wrap<TComposite>` helper and the `DataQualityValidatorKeys.Inner` key of choice 5), their unit and guard tests, core `PublicAPI.Unshipped.txt`, core manifest rows; no behavior change for an application that installs neither satellite.
+1. PR-7b: `DatasetGovernanceDataQualityValidator.cs` (choice 5A, with the string-to-`Guid`-or-`ExternalReference` mapping and `DefaultProfile`) and `AddEncinaAIActDataGovernance(...)`: options, validator, services (scoped), `AddAggregateRepository<DatasetGovernanceAggregate>()`, `AddProjection<,>()`, the `Wrap` call, `TimeProvider`, `AIActTenantScope` (`TryAdd`, singleton); one call registers everything it resolves; the DI test builds with `ValidateOnBuild` and `ValidateScopes`, with `AddEncinaAIAct`, the bias satellite and this one in every order and with an application-registered validator (left alone); a guard test file (`DataGovernanceRegistrationGuardTests.cs`) for the registration and the health check constructor.
+2. `Health/DataGovernanceHealthCheck.cs` (Marten reachable; the probe has no ambient tenant, so it uses a cross-tenant count that returns one number and no row, the only unscoped read).
 3. PR-9: `Evidence/DataGovernanceEvidenceSource.cs` for the port of #844 (Art. 10: `Met` only when the system has an approved training dataset and no unapproved one is used; a failed read is a `Left`) and the adapter for #840's port (Annex IV point 2(d), data requirements).
 
 </details>
@@ -429,7 +430,7 @@ REFERENCE FILES: src/Encina.Compliance.Consent/Services/DefaultConsentService.cs
 <summary>Prompt for AI Agents — Phase 7</summary>
 
 ```text
-CONTEXT: Encina issue #837, plan docs/plans/aiact-data-governance-implementation-plan-837.md, Phase 7 (choice 5). The handshake with #838's composite is agreed in the maintainer's answer to choice 5; PR-9 needs the ports of #844 and #840 on main, otherwise stop and report.
+CONTEXT: Encina issue #837, plan docs/plans/aiact-data-governance-implementation-plan-837.md, Phase 7 (choice 5). The handshake is the marker and the Wrap helper of choice 5 (PR-7a), adopted by #838's composite; PR-9 needs the ports of #844 and #840 on main, otherwise stop and report.
 TASK: Write the composite validator, the registration, the health check and (PR-9) the evidence adapters with the DI and unit tests.
 KEY RULES: the specialized implementation wins over the default in any registration order and never overrides an application's own validator; registration completeness with ValidateOnBuild and ValidateScopes; distinct service type per TryAddEnumerable; a failed read is never "met".
 REFERENCE FILES: src/Encina.Compliance.AIAct/ServiceCollectionExtensions.cs, docs/plans/aiact-bias-detection-implementation-plan-838.md, src/Encina.Compliance.AIAct/Health/AIActHealthCheck.cs
@@ -437,13 +438,13 @@ REFERENCE FILES: src/Encina.Compliance.AIAct/ServiceCollectionExtensions.cs, doc
 
 </details>
 
-### Phase 8: Observability (PR-7)
+### Phase 8: Observability (PR-7b)
 
 <details>
 <summary>Tasks</summary>
 
 1. `Diagnostics/DataGovernanceDiagnostics.cs`: `ActivitySource` and `Meter` named `Encina.Compliance.AIAct.DataGovernance`; counters `aiact.dataset.registered`, `aiact.dataset.assessments`, `aiact.dataset.gaps` tagged by outcome and severity; tenant tag only with multi-tenancy (ADR-054 D4); no dataset name, field name or message in a tag.
-2. `Diagnostics/DataGovernanceLogMessages.cs` (`[LoggerMessage]`): 14 events packed without gaps: dataset registered, quality assessed, gaps analyzed, representativeness assessed, bias assessment linked, step recorded, approved, rejected, reassessment started, invalid transition, not found, tenant required, profile source missing, store failure. EventIds: to be assigned by the orchestrator; the architecture-test map row.
+2. `Diagnostics/DataGovernanceLogMessages.cs` (`[LoggerMessage]`): 14 events packed without gaps: dataset registered, quality assessed, gaps analyzed, representativeness assessed, bias assessment linked, step recorded, approved, rejected, reassessment started, invalid transition, not found, tenant required, profile source missing, store failure. EventIds: 53064-53077 (14 ids) of `ComplianceAIActExtended` (53050-53149); this PR adds its claims row to `docs/engineering/eventid-block-registry.md` and the architecture-test map row; the block range is registered in `EventIdRanges.cs` (and the core `PublicAPI.Unshipped.txt`) by whichever plan of the family lands first.
 
 </details>
 
@@ -451,7 +452,7 @@ REFERENCE FILES: src/Encina.Compliance.AIAct/ServiceCollectionExtensions.cs, doc
 <summary>Prompt for AI Agents — Phase 8</summary>
 
 ```text
-CONTEXT: Encina issue #837, plan docs/plans/aiact-data-governance-implementation-plan-837.md, Phase 8. The range is assigned by the orchestrator first; never invent one.
+CONTEXT: Encina issue #837, plan docs/plans/aiact-data-governance-implementation-plan-837.md, Phase 8. The ids are 53064-53077 of ComplianceAIActExtended; never use another id.
 TASK: Add the diagnostics, the log messages and the architecture-test map entry.
 KEY RULES: ADR-021 (registered range, packed ids, XML line naming the range); ADR-054; error code or exception type only, exceptions through ForLogging(); run the EventId architecture tests.
 REFERENCE FILES: src/Encina.Compliance.AIAct/Diagnostics/AIActDiagnostics.cs, tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs
