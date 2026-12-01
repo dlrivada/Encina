@@ -302,7 +302,7 @@ public class QueryCacheInterceptorTests
 
         _keyGenerator.ReceivedCalls().ShouldBeEmpty();
         await _cacheProvider.DidNotReceiveWithAnyArgs().GetAsync<CachedQueryResult>(default!, default);
-        logger.Collector.GetSnapshot().Single().Id.Id.ShouldBe(3060);
+        logger.Collector.GetSnapshot().Single().Id.Id.ShouldBe(20210);
     }
 
     [Fact]

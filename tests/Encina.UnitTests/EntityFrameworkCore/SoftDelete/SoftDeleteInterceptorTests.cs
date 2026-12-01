@@ -288,7 +288,7 @@ public sealed class SoftDeleteInterceptorTests : IDisposable
         await context.SaveChangesAsync();
 
         order.DeletedBy.ShouldBe(sentinel);
-        var record = logger.Collector.GetSnapshot().Single(static r => r.Id.Id == 3050);
+        var record = logger.Collector.GetSnapshot().Single(static r => r.Id.Id == 20200);
         record.Message.ShouldContain("User identity");
         record.Message.ShouldNotContain(sentinel);
         (record.StructuredState ?? []).ShouldAllBe(pair => !(pair.Value ?? string.Empty).Contains(sentinel));
@@ -334,7 +334,7 @@ public sealed class SoftDeleteInterceptorTests : IDisposable
 
         order.IsDeleted.ShouldBeTrue();
         order.DeletedBy.ShouldBeNull();
-        logger.Collector.GetSnapshot().Single(static r => r.Id.Id == 3050).Message.ShouldContain("Anonymous identity");
+        logger.Collector.GetSnapshot().Single(static r => r.Id.Id == 20200).Message.ShouldContain("Anonymous identity");
     }
 
     [Fact]

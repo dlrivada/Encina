@@ -856,7 +856,7 @@ public class AuditInterceptorTests
         await context.SaveChangesAsync();
 
         entity.CreatedBy.ShouldBe(sentinel);
-        var record = logger.Collector.GetSnapshot().Single(static r => r.Id.Id == 3000);
+        var record = logger.Collector.GetSnapshot().Single(static r => r.Id.Id == 20150);
         record.Message.ShouldContain("User identity");
         record.Message.ShouldNotContain(sentinel);
         (record.StructuredState ?? []).ShouldAllBe(pair => !(pair.Value ?? string.Empty).Contains(sentinel));
