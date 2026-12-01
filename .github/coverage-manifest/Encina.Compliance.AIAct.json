@@ -101,11 +101,11 @@
       "reason": "Static error factory methods",
       "targets": {
         "unit": 100,
-        "guard": 0
+        "guard": 15
       },
       "justifications": {
         "unit": "Every error factory has a unit test that asserts its code and metadata.",
-        "guard": "No guard test calls the error factories, and their parameters need no null-check test of their own."
+        "guard": "Guard tests run ProhibitedUse with valid arguments (measured 16.2%); the other error factories are covered by the unit tests."
       }
     },
     "AIActOptions.cs": {
@@ -262,11 +262,11 @@
       "reason": "Source-generated [LoggerMessage] delegates",
       "targets": {
         "unit": 98,
-        "guard": 0
+        "guard": 80
       },
       "justifications": {
         "unit": "The pipeline unit tests reach nearly every log delegate through the disabled, skipped, passed, blocked and prohibited paths.",
-        "guard": "Log delegates take pre-validated arguments and have no null-check lines for a guard test to reach."
+        "guard": "A guard test writes the compliance-check-started entry through an enabled logger (measured 84.6%); the remaining delegates are covered by the pipeline unit tests."
       }
     },
     "Health/AIActHealthCheck.cs": {
@@ -432,11 +432,11 @@
       "reason": "Pure enum-to-Art. 5(1)-point mapping; unit tests cover every member and the undefined-value throw",
       "targets": {
         "unit": 100,
-        "guard": 0
+        "guard": 30
       },
       "justifications": {
         "unit": "Every enum member and the undefined-value branch of the single switch expression has a unit test.",
-        "guard": "The extension takes an enum value, not a reference, so it has no null guard to test."
+        "guard": "Guard tests assert the undefined-value ArgumentOutOfRangeException and one mapped member (measured 33.3%); the other enum members are covered by the unit tests."
       }
     },
     "Model/ReclassificationRecord.cs": {

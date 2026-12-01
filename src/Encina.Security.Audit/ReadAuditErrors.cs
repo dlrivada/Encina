@@ -52,6 +52,7 @@ public static class ReadAuditErrors
 
         return EncinaErrors.Create(
             code: StoreErrorCode,
+            category: ErrorCategory.Internal,
             message: $"Read audit store operation '{operation}' failed ({ActivityStatusDescriptions.ForException(exception)}).",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -70,6 +71,7 @@ public static class ReadAuditErrors
     public static EncinaError NotFound(string entityType, string entityId) =>
         EncinaErrors.Create(
             code: NotFoundCode,
+            category: ErrorCategory.NotFound,
             message: $"No read audit entries found for {entityType} '{entityId}'.",
             details: new Dictionary<string, object?>
             {
@@ -86,6 +88,7 @@ public static class ReadAuditErrors
     public static EncinaError InvalidQuery(string reason) =>
         EncinaErrors.Create(
             code: InvalidQueryCode,
+            category: ErrorCategory.Validation,
             message: $"Invalid read audit query: {reason}",
             details: new Dictionary<string, object?>
             {
@@ -107,6 +110,7 @@ public static class ReadAuditErrors
 
         return EncinaErrors.Create(
             code: PurgeFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Failed to purge read audit entries ({ActivityStatusDescriptions.ForException(exception)}).",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -129,6 +133,7 @@ public static class ReadAuditErrors
     public static EncinaError PurposeRequired(string entityType, string? userId) =>
         EncinaErrors.Create(
             code: PurposeRequiredCode,
+            category: ErrorCategory.InvalidRequest,
             message: $"Access purpose is required for reading {entityType} but was not provided.",
             details: new Dictionary<string, object?>
             {

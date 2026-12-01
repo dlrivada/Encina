@@ -170,7 +170,7 @@ public class ServiceCollectionExtensionsTests
         _ = sp.GetRequiredService<IOptions<AzureKeyVaultOptions>>().Value;
         _ = sp.GetRequiredService<IOptionsMonitor<AzureKeyVaultOptions>>().CurrentValue;
 
-        logger.Count(2494, LogLevel.Warning).ShouldBe(1);
+        logger.Count(11244, LogLevel.Warning).ShouldBe(1);
     }
 
     [Fact]

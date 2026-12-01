@@ -4,6 +4,8 @@
 
 **Accepted** - decided by the maintainer on 2026-10-03 (fail-closed default, tenant gate) and 2026-10-09 (design choices D1 to D7 and refinements A1 to A9 of issue #751). Implemented by #751 (phases 1 to 7, documentation in phase 8), with unit, guard, contract, property and integration tests; there is no benchmark or load test of the decision audit yet (to be done in #2339). The record layout, options, error codes and health states are described in the [decision audit reference](../../features/abac/reference/decision-audit.md); the phase-by-phase work is in the [implementation plan](../../plans/abac-decision-audit-implementation-plan-751.md).
 
+> **Amendment 2026-11-30 ([#3732](https://github.com/dlrivada/Encina/issues/3732)):** this narrows decision 7, which says the tenant denials `abac_audit_tenant_required` and `abac_audit_tenant_mismatch` are both answered 403. Only `abac_audit_tenant_mismatch` is a denial (HTTP 403, `Forbidden`). `abac_audit_tenant_required` is `InvalidRequest` and is answered HTTP 400: the request carries no tenant, which is a malformed request, not a refused one. The code string and the fail-closed behavior do not change. The original text below is kept as decided.
+
 ## Context
 
 Before #751 the only audit story of `Encina.Security.ABAC` was a user-written `IObligationHandler` for an `audit-access` obligation, and `PersistentPolicyAdministrationPoint` audited policy *changes*, never the access decisions themselves. A regulated application (SPEC-002, the reference psychology-practice application handles health data) must be able to answer "who asked for what, which policies decided, and was access granted", and the answer must not depend on the operation audit store being healthy at that moment.

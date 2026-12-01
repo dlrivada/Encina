@@ -90,48 +90,61 @@ internal sealed class EncryptionOrchestrator : IEncryptionOrchestrator
 
         foreach (var prop in properties)
         {
-            var value = prop.GetValue(instance);
-
-            if (value is not string plaintext)
-            {
-                continue;
-            }
-
-            var encryptionContext = BuildEncryptionContext(prop.Attribute, context);
-            var result = await _fieldEncryptor.EncryptStringAsync(plaintext, encryptionContext, cancellationToken)
+            var error = await EncryptPropertyAsync(prop, instance, context, cancellationToken)
                 .ConfigureAwait(false);
 
-            var error = result.MatchUnsafe<EncinaError?>(
-                Right: encrypted =>
-                {
-                    // Store as Base64-serialized representation for string properties
-                    var serialized = SerializeEncryptedValue(encrypted);
-                    prop.SetValue(instance, serialized);
-                    return null;
-                },
-                Left: e =>
-                {
-                    if (prop.Attribute.FailOnError)
-                    {
-                        return e;
-                    }
-
-                    _logger.LogWarning(
-                        "Encryption failed for property {PropertyName} on {TypeName}, leaving value unchanged: {ErrorCode}",
-                        prop.Property.Name,
-                        typeof(T).Name,
-                        e.GetCode().IfNone("encina.unknown"));
-
-                    return null;
-                });
-
-            if (error is not null)
+            if (error is { } failure)
             {
-                return Left<EncinaError, T>(error.Value);
+                return Left<EncinaError, T>(failure);
             }
         }
 
         return Right<EncinaError, T>(instance);
+    }
+
+    /// <summary>
+    /// Encrypts one property; returns the error that must stop processing, or <c>null</c> to continue.
+    /// </summary>
+    private async ValueTask<EncinaError?> EncryptPropertyAsync<T>(
+        EncryptedPropertyInfo prop,
+        T instance,
+        IRequestContext context,
+        CancellationToken cancellationToken)
+    {
+        var value = prop.GetValue(instance!);
+
+        if (value is not string plaintext)
+        {
+            return null;
+        }
+
+        var encryptionContext = BuildEncryptionContext(prop.Attribute, context);
+        var result = await _fieldEncryptor.EncryptStringAsync(plaintext, encryptionContext, cancellationToken)
+            .ConfigureAwait(false);
+
+        return result.MatchUnsafe<EncinaError?>(
+            Right: encrypted =>
+            {
+                // Store as Base64-serialized representation for string properties
+                var serialized = SerializeEncryptedValue(encrypted);
+                prop.SetValue(instance!, serialized);
+                return null;
+            },
+            Left: e =>
+            {
+                if (prop.Attribute.FailOnError)
+                {
+                    return e;
+                }
+
+                _logger.LogWarning(
+                    "Encryption failed for property {PropertyName} on {TypeName}, leaving value unchanged: {ErrorCode}",
+                    prop.Property.Name,
+                    typeof(T).Name,
+                    e.GetCode().IfNone("encina.unknown"));
+
+                return null;
+            });
     }
 
     /// <inheritdoc />
@@ -163,64 +176,76 @@ internal sealed class EncryptionOrchestrator : IEncryptionOrchestrator
 
         foreach (var prop in properties)
         {
-            var value = prop.GetValue(instance);
-
-            if (value is not string serialized)
-            {
-                continue;
-            }
-
-            var encryptedValue = DeserializeEncryptedValue(serialized);
-
-            if (encryptedValue is null)
-            {
-                if (prop.Attribute.FailOnError)
-                {
-                    return Left<EncinaError, T>(
-                        EncryptionErrors.InvalidCiphertext(prop.Property.Name));
-                }
-
-                _logger.LogWarning(
-                    "Could not deserialize encrypted value for property {PropertyName} on {TypeName}, leaving value unchanged",
-                    prop.Property.Name,
-                    typeof(T).Name);
-
-                continue;
-            }
-
-            var encryptionContext = BuildEncryptionContext(prop.Attribute, context);
-            var result = await _fieldEncryptor.DecryptStringAsync(encryptedValue.Value, encryptionContext, cancellationToken)
+            var error = await DecryptPropertyAsync(prop, instance, context, cancellationToken)
                 .ConfigureAwait(false);
 
-            var error = result.MatchUnsafe<EncinaError?>(
-                Right: plaintext =>
-                {
-                    prop.SetValue(instance, plaintext);
-                    return null;
-                },
-                Left: e =>
-                {
-                    if (prop.Attribute.FailOnError)
-                    {
-                        return e;
-                    }
-
-                    _logger.LogWarning(
-                        "Decryption failed for property {PropertyName} on {TypeName}, leaving value unchanged: {ErrorCode}",
-                        prop.Property.Name,
-                        typeof(T).Name,
-                        e.GetCode().IfNone("encina.unknown"));
-
-                    return null;
-                });
-
-            if (error is not null)
+            if (error is { } failure)
             {
-                return Left<EncinaError, T>(error.Value);
+                return Left<EncinaError, T>(failure);
             }
         }
 
         return Right<EncinaError, T>(instance);
+    }
+
+    /// <summary>
+    /// Decrypts one property; returns the error that must stop processing, or <c>null</c> to continue.
+    /// </summary>
+    private async ValueTask<EncinaError?> DecryptPropertyAsync<T>(
+        EncryptedPropertyInfo prop,
+        T instance,
+        IRequestContext context,
+        CancellationToken cancellationToken)
+    {
+        var value = prop.GetValue(instance!);
+
+        if (value is not string serialized)
+        {
+            return null;
+        }
+
+        var encryptedValue = DeserializeEncryptedValue(serialized);
+
+        if (encryptedValue is null)
+        {
+            if (prop.Attribute.FailOnError)
+            {
+                return EncryptionErrors.InvalidCiphertext(prop.Property.Name);
+            }
+
+            _logger.LogWarning(
+                "Could not deserialize encrypted value for property {PropertyName} on {TypeName}, leaving value unchanged",
+                prop.Property.Name,
+                typeof(T).Name);
+
+            return null;
+        }
+
+        var encryptionContext = BuildEncryptionContext(prop.Attribute, context);
+        var result = await _fieldEncryptor.DecryptStringAsync(encryptedValue.Value, encryptionContext, cancellationToken)
+            .ConfigureAwait(false);
+
+        return result.MatchUnsafe<EncinaError?>(
+            Right: plaintext =>
+            {
+                prop.SetValue(instance!, plaintext);
+                return null;
+            },
+            Left: e =>
+            {
+                if (prop.Attribute.FailOnError)
+                {
+                    return e;
+                }
+
+                _logger.LogWarning(
+                    "Decryption failed for property {PropertyName} on {TypeName}, leaving value unchanged: {ErrorCode}",
+                    prop.Property.Name,
+                    typeof(T).Name,
+                    e.GetCode().IfNone("encina.unknown"));
+
+                return null;
+            });
     }
 
     /// <summary>
