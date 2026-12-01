@@ -150,7 +150,7 @@ A wins because Art. 10(3) is about properties of the data set, not the data. B w
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A — Package-side composite `DatasetGovernanceDataQualityValidator`: `ValidateTrainingDataAsync` goes to the assessor and `DetectBiasAsync` to the validator it replaced, kept as an inner keyed service; it replaces only the stub or #838's composite; a DI test proves the result in both registration orders** | Agrees with the recommended option of #838 (its Dilemma 2); the core gains no unused abstraction; an application's own validator is never overridden | Both satellites need one agreed handshake |
+| **A — Package-side composite `DatasetGovernanceDataQualityValidator` joined to the core by one small, shared handshake owned by this plan (PR-7a, core): a marker interface `IDataQualityValidatorComposite` (a composite exposes the `IDataQualityValidator Inner` it delegates to) and a registration helper `DataQualityValidatorRegistration.Wrap<TComposite>(services)` that reads the current `IDataQualityValidator` descriptor: if it is the stub `DefaultDataQualityValidator` or a type that implements the marker, the helper registers `TComposite` as the validator and keeps the previous descriptor as a keyed service `DataQualityValidatorKeys.Inner` that the composite resolves; any other descriptor (an application's own type, instance or factory) is left alone and the composite is not installed. Wrapping stacks in any order: with #837 then #838 the chain is bias composite, then governance composite, then the stub; with #838 then #837 the reverse; each composite owns one method (this one `ValidateTrainingDataAsync`, #838's `DetectBiasAsync`) and delegates the other to `Inner`. #838's plan adopts the same helper in its PR 5b (tracked on #838, open); a DI test row per order proves it, plus a row with an application-registered validator (left alone, composites not installed)** | Agrees with the recommended option of #838 (its Dilemma 2); no unused abstraction beyond one marker and one helper; an application's own validator is never overridden; works in every order | A small core addition (PR-7a) and one handshake both satellites adopt |
 | **B — Core ports: the core `DefaultDataQualityValidator` composes an optional `IDataQualityAssessor` and an optional `IBiasDetector`, and with no assessor returns `Left(aiact.data_quality_not_assessed)`** | No replacement races; the stub's fail-open answer disappears | The core owns abstractions nobody uses until a satellite is installed; moves #838's recommended A to its alternative B |
 | **C — Leave the seam alone** | Smallest | The stub keeps answering "meets the requirements" in applications that installed this package |
 
@@ -158,7 +158,7 @@ A wins because Art. 10(3) is about properties of the data set, not the data. B w
 
 ### Rationale
 
-A is the same question as #838's choice 2 and is answered once with it; if the maintainer chooses B there, this plan's PR-7 becomes the core change of B (ports in the core, fail-closed default) and nothing else moves. C is excluded under both: a seam that says "compliant" for an unassessed dataset is a gate that fails open (`AGENTS.md` section 3), `DefaultDataQualityValidator.cs:64`.
+A is the same question as #838's choice 2 and is answered once with it; if the maintainer chooses B there, this plan's PR-7a and PR-7b become the core change of B (ports in the core, fail-closed default) and nothing else moves. The seam passes a `string datasetId` and no profile, so the composite maps it: a value that parses as a `Guid` is the dataset id, any other value is looked up as `ExternalReference` in the tenant-scoped read model (not found is `aiact.dataset_not_found`), and the profile is `DataGovernanceOptions.DefaultProfile`; the same mapping serves `DetectBiasAsync` and the string `datasetId` of #838's `IBiasObservationSource`. Where neither satellite is installed, the core stub stays fail open (issue #4684 tracks the stubs); that is the cost of the pay-for-what-you-use rule, not a defect of A. C is excluded under both: a seam that says "compliant" for an unassessed dataset is a gate that fails open (`AGENTS.md` section 3), `DefaultDataQualityValidator.cs:64`.
 
 **Class:** Dilemma
 
@@ -171,7 +171,7 @@ A is the same question as #838's choice 2 and is answered once with it; if the m
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A — True only when the configured profile is met on every measure and no gap of severity `High` or `Critical` is open; any missing input is a `Left`, never a pass; the XML docs state the report is a measurement against the profile, not a legal determination** | Cannot pass by default; the profile makes the claim reproducible | Needs a profile |
+| **A — True only on evidence: any missing input (no source, a failed read, a missing tenant) is a `Left`, never a pass, and the report is true only when the configured profile (choice 10) is met; the XML docs state the report is a measurement against the profile, not a legal determination** | Cannot pass by default; the profile makes the claim reproducible | Needs a profile |
 | **B — True unless a measure fails (default pass)** | Easy to adopt | The stub's defect, now with numbers |
 
 ### Chosen Option: **A — Pass only on evidence**
@@ -202,7 +202,7 @@ Art. 10(3) asks the data sets to be relevant, sufficiently representative and, t
 The issue's own `GroupRepresentation` has `PopulationProportion`; it cannot be filled from names alone.
 
 **Class:** Settled
-**Settled by:** Regulation (EU) 2024/1689 Art. 10(3)-(4) (statistical properties as regards the persons or groups of persons); issue #837 (model `GroupRepresentation`)
+**Settled by:** Regulation (EU) 2024/1689 Art. 10(3) (statistical properties as regards the persons or groups of persons); issue #837 (model `GroupRepresentation`)
 
 </details>
 
@@ -233,7 +233,7 @@ A wins when the application already pseudonymizes staff; B wins when staff ident
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A — Stamp `TenantId` and `ModuleId` on every event and read model; scope every read and write by the ambient tenant through the shared `AIActTenantScope` of #836; fail closed with `aiact.dataset_tenant_required` when a multi-tenant application has no tenant** | No cross-tenant read from day one; no stream migration later | Waits for #836 PR-4 |
+| **A — Stamp `TenantId` and `ModuleId` on every event and read model; scope every read and write by the ambient tenant through the shared `AIActTenantScope` of #836 (`Resolve(bool? requireTenant)` with `AIActOptions.RequireTenantContext` of #845); fail closed with the one existing code `aiact.tenant_context_required` (#847), no second code and no package option; every write loads by `Guid` and compares the aggregate's `TenantId` with the scope, a mismatch answering not found** | No cross-tenant read or write from day one; no stream migration later; one error code | Waits for #836 PR-4 |
 | **B — An internal copy of the logic in this package** | Independent | A fourth copy of the same 30 lines |
 | **C — No tenant scope** | Smallest | A multi-tenant host shares one register |
 
@@ -241,7 +241,27 @@ A wins when the application already pseudonymizes staff; B wins when staff ident
 
 ### Rationale
 
-The same question as #836 choice 9, answered once for the family. Stream ids are random GUIDs and nothing is keyed by tenant, so no tenant-qualified id exists and the reserved `default` segment does not apply; another tenant's dataset id reads as not found.
+The same question as #836 choice 9, answered once for the family, including its option D (wait for `ITenantScopeResolver` of #1257, which the #845 plan names as the shared resolver). Stream ids are random GUIDs and nothing is keyed by tenant, so no tenant-qualified id exists and the reserved `default` segment does not apply; another tenant's dataset id reads as not found.
+
+**Class:** Dilemma
+
+</details>
+
+<details>
+<summary><strong>10. The default profile and the open-gap rule</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A — `DataGovernanceOptions.DefaultProfile` ships documented defaults (completeness at least 0.95, error rate at most 0.05, representativeness ratio within 0.8 to 1.25, minimum 1,000 records); a dataset is approvable only with no open gap of severity `High` or `Critical`; every number is an option the application overrides per request** | A working default; the thresholds are visible and replaceable | The numbers follow no cited standard (Art. 10 prescribes none) |
+| **B — No default: the application must pass a profile on every call** | No unjustified number | Every caller must invent thresholds before the first assessment, and the seam of choice 5 has no profile to pass |
+
+### Chosen Option: **A — Documented defaults, overridable** (recommended, pending the maintainer)
+
+### Rationale
+
+Art. 10(3) asks for "sufficiently representative" and "to the best extent possible" free of errors without numbers; A wins for a usable seam, B wins if the maintainer prefers that no default be mistaken for a legal threshold.
 
 **Class:** Dilemma
 
