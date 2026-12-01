@@ -373,12 +373,12 @@
       "reason": "Abstract/base repository",
       "targets": {
         "unit": 35,
-        "guard": 0,
+        "guard": 10,
         "contract": 15
       },
       "justifications": {
         "unit": "Unit tests drive only the span start paths; the rest of the decorator delegates to the inner repository and is covered by integration tests.",
-        "guard": "Guard tests only assert argument checks; this decorator has no guarded public surface beyond its constructor, so the lines are driven by unit tests.",
+        "guard": "A guard test forwards GetByIdAsync through the decorator to a substituted inner repository (measured 10.8%); the other operations are covered by the unit tests.",
         "contract": "Contract tests pin the public repository interface that this decorator implements; the span bodies are driven by unit tests."
       }
     },
