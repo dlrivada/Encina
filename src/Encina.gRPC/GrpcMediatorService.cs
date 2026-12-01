@@ -287,9 +287,9 @@ public sealed class GrpcEncinaService : IGrpcEncinaService
     }
 
     /// <summary>
-    /// Extracts the result from a dynamic Either&lt;EncinaError, T&gt; and serializes it to bytes.
+    /// Extracts the result from an Either&lt;EncinaError, T&gt; known only at runtime and serializes it to bytes.
     /// </summary>
-    /// <param name="result">The dynamic Either result from reflection invocation.</param>
+    /// <param name="result">The boxed Either result from reflection invocation.</param>
     /// <param name="responseType">The response type for serialization.</param>
     /// <param name="contextTypeName">The type name for error context (request or notification type).</param>
     /// <returns>Either an error or the serialized response bytes.</returns>
@@ -297,50 +297,75 @@ public sealed class GrpcEncinaService : IGrpcEncinaService
     /// Thrown when serialization of the response fails. This exception wraps the underlying
     /// <see cref="JsonException"/> to distinguish serialization errors from deserialization errors.
     /// </exception>
+    /// <remarks>
+    /// The <c>dynamic</c> member access lives only in <see cref="ReadIsRight"/>, <see cref="CaptureRight"/>
+    /// and <see cref="CaptureLeft"/>; <paramref name="result"/> is typed <see cref="object"/> so the calls
+    /// to them are bound statically.
+    /// </remarks>
     private static Either<EncinaError, byte[]> ExtractEitherResult(
-        dynamic result,
+        object result,
+        Type responseType,
+        string contextTypeName) =>
+        ReadIsRight(result)
+            ? SerializeResponse(CaptureRight(result), responseType, contextTypeName)
+            : ExtractLeft(CaptureLeft(result), contextTypeName);
+
+    private static bool ReadIsRight(dynamic either) => (bool)either.IsRight;
+
+    private static object? CaptureRight(dynamic either)
+    {
+        object? responseValue = null;
+
+        // The cast to Action<object> is safe due to contravariance: Either<L,R>.IfRight expects
+        // an Action<R>, and since any R can be assigned to object, Action<object> is a valid
+        // contravariant substitution. This allows us to capture the strongly-typed response
+        // value without knowing R at compile time when working with dynamic Either instances.
+        either.IfRight((Action<object>)(r => responseValue = r));
+
+        return responseValue;
+    }
+
+    private static EncinaError? CaptureLeft(dynamic either)
+    {
+        EncinaError? error = null;
+        either.IfLeft((Action<EncinaError>)(e => error = e));
+
+        return error;
+    }
+
+    private static Either<EncinaError, byte[]> SerializeResponse(
+        object? responseValue,
         Type responseType,
         string contextTypeName)
     {
-        if ((bool)result.IsRight)
+        // Validate that the response is not null before serialization.
+        // A null response from IEncina.Send indicates an unexpected state.
+        if (responseValue is null)
         {
-            object? responseValue = null;
-
-            // The cast to Action<object> is safe due to contravariance: Either<L,R>.IfRight expects
-            // an Action<R>, and since any R can be assigned to object, Action<object> is a valid
-            // contravariant substitution. This allows us to capture the strongly-typed response
-            // value without knowing R at compile time when working with dynamic Either instances.
-            result.IfRight((Action<object>)(r => responseValue = r));
-
-            // Validate that the response is not null before serialization.
-            // A null response from IEncina.Send indicates an unexpected state.
-            if (responseValue is null) // NOSONAR S2583: IfRight lambda assignment not tracked by analyzer
-            {
-                return Left<EncinaError, byte[]>( // NOSONAR S6966: LanguageExt Left is a pure function
-                    EncinaErrors.Create(
-                        "GRPC_NULL_RESPONSE",
-                        $"The response for request '{contextTypeName}' was null. " +
-                        $"Expected a non-null value of type '{responseType.Name}'."));
-            }
-
-            try
-            {
-                var responseBytes = JsonSerializer.SerializeToUtf8Bytes(responseValue, responseType);
-                return Right<EncinaError, byte[]>(responseBytes); // NOSONAR S6966: LanguageExt Right is a pure function
-            }
-            catch (JsonException ex)
-            {
-                // Wrap in a custom exception to distinguish from deserialization errors
-                throw new GrpcSerializationException(
-                    $"Failed to serialize response of type '{responseType.Name}' for request '{contextTypeName}'.",
-                    ex);
-            }
+            return Left<EncinaError, byte[]>( // NOSONAR S6966: LanguageExt Left is a pure function
+                EncinaErrors.Create(
+                    "GRPC_NULL_RESPONSE",
+                    $"The response for request '{contextTypeName}' was null. " +
+                    $"Expected a non-null value of type '{responseType.Name}'."));
         }
 
-        EncinaError? error = null;
-        result.IfLeft((Action<EncinaError>)(e => error = e));
+        try
+        {
+            var responseBytes = JsonSerializer.SerializeToUtf8Bytes(responseValue, responseType);
+            return Right<EncinaError, byte[]>(responseBytes); // NOSONAR S6966: LanguageExt Right is a pure function
+        }
+        catch (JsonException ex)
+        {
+            // Wrap in a custom exception to distinguish from deserialization errors
+            throw new GrpcSerializationException(
+                $"Failed to serialize response of type '{responseType.Name}' for request '{contextTypeName}'.",
+                ex);
+        }
+    }
 
-        if (error is null) // NOSONAR S2583: IfLeft lambda assignment not tracked by analyzer
+    private static Either<EncinaError, byte[]> ExtractLeft(EncinaError? error, string contextTypeName)
+    {
+        if (error is null)
         {
             return Left<EncinaError, byte[]>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.Create(
