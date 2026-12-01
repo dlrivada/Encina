@@ -1,0 +1,1 @@
+- Distributed idempotency now stores and replays a failed request whose response type is a reference type; previously a Left result raised a swallowed LanguageExt.ResultIsNullException and the failure was never cached (#4646).
