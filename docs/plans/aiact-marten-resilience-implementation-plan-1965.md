@@ -312,7 +312,7 @@ REFERENCE FILES: docs/plans/aiact-record-keeping-implementation-plan-842.md, src
 2. `RecordKeeping/RetentionPolicyResult.cs` (modified): `int PeriodsFailed`; `PublicAPI.Unshipped.txt` line.
 3. `RecordKeeping/JsonLinesConformityLogExporter.cs` (modified): each page read is an executor operation (`aiact.export_page`); a page that still fails fails the export with `aiact.export_failed` and the manifest is not completed.
 4. `Services/DefaultAISystemService.cs` (modified, created by #847): `GetSystemHistoryAsync`, which reads the event stream through `IDocumentSession`, goes through the executor (`aiact.system_history`) and returns the `Left` unchanged.
-5. Tests: unit (a fake executor: a period fails permanently while others succeed, a page fails permanently, a transient failure then success, the history read, cancellation ends the loop), integration (one period's key deletion fails then succeeds, the export retries a page); manifest rows.
+5. Tests: unit (a fake executor: a period fails permanently while others succeed, a page fails permanently, a transient failure then success, the history read, cancellation ends the loop), guard (the changed constructors of the retention policy, the exporter and `DefaultAISystemService` with the optional executor parameter), contract (a failed period is never reported as done; an incomplete export has no completed manifest), integration (one period's key deletion fails then succeeds, the export retries a page); manifest rows.
 
 </details>
 
@@ -357,7 +357,7 @@ REFERENCE FILES: src/Encina.Compliance.DPIA/Health/DPIAHealthCheck.cs, docs/plan
 <summary>Tasks</summary>
 
 1. No instrument and no span attribute is created (choice 8).
-2. `Diagnostics/AIActResilienceLogMessages.cs` (`[LoggerMessage]` source generator): six events packed without gaps: append retries exhausted (error), append resolved as already stored (information), circuit open on append (warning), retention period failed after retries (error), export page failed after retries (error), history read failed (warning); error code and counts only, exceptions through `ForLogging()`. EventIds: proposed 5958-5963, six spare ids inside the block 5950-5969 that the #845 plan reserves for the `Encina.Compliance.AIAct` assembly (the registry row "ComplianceAIActGPAI"); unclaimed in the registry and in every plan under `docs/plans` on `origin/main`; the orchestrator confirms, and if #845 has not registered that range when this pull request is briefed, the orchestrator assigns six ids from the zone instead. The architecture-test map row for the assembly already exists (`EncinaEventIdAllocationTests.cs:59`) and gains the range name when #845 registers it.
+2. `Diagnostics/AIActResilienceLogMessages.cs` (`[LoggerMessage]` source generator): six events packed without gaps: append retries exhausted (error), circuit open on append (warning), retention period failed after retries (error), retention cycle ended with failed periods (error), export page failed after retries (error), history read failed (warning); error code and counts only, exceptions through `ForLogging()`; the duplicate case is #842's own `DuplicateEventSkipped`, not repeated here. EventIds: 53104-53109 of the new block `ComplianceAIActExtended` (53050-53149) in the Security and compliance zone, assigned by the orchestrator and checked free; this PR adds its claims row to `docs/engineering/eventid-block-registry.md` and the architecture-test map row (the block range itself is registered by the first plan of the family to land).
 
 </details>
 
@@ -427,7 +427,7 @@ REFERENCE FILES: .claude/skills/encina-docs/SKILL.md, docs/features/marten-resil
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.Compliance.AIAct` (log messages of this plan) | proposed 5958-5963 (6 ids); the orchestrator confirms | `ComplianceAIAct` 9500-9599 has no free id (registry claims table). 5958-5969 are the unused part of the block 5950-5969 reserved by the #845 plan for this assembly (#845 uses 5950-5957); the range is registered by the #845 plan, so this pull request waits for it or takes six zone ids the orchestrator assigns. Never invented here |
+| `Encina.Compliance.AIAct` (log messages of this plan) | 53104-53109 (6 ids) | New block `ComplianceAIActExtended` = (53050, 53149), decided by the orchestrator and grep-verified free; #836 holds 53050-53063, #837 53064-53077, #839 53078-53091, #844 53092-53103. `ComplianceAIAct` 9500-9599 has no free id and nothing below 10000 is assignable (5958 is claimed by the #2616 plan). PR-4 adds the claims row to `docs/engineering/eventid-block-registry.md` |
 | `Encina.Marten` | none | The executor logs nothing of its own; its retries are the foundation's telemetry |
 
 ### Estimated File Count
@@ -435,12 +435,12 @@ REFERENCE FILES: .claude/skills/encina-docs/SKILL.md, docs/features/marten-resil
 | PR | Files | Content |
 |----|-------|---------|
 | PR-1 | 8 | `IMartenOperationExecutor.cs`, `MartenOperationExecutor.cs`, `MartenResilienceServiceCollectionExtensions.cs` (modified), `Encina.Marten.json`, unit, guard, contract and integration test files |
-| PR-2 | 5 | `MartenAIEventRecorder.cs` (modified), unit test (modified), integration test (new), `Encina.Compliance.AIAct.json`, one test double |
-| PR-3 | 10 | `CryptoShredAILogRetentionPolicy.cs`, `JsonLinesConformityLogExporter.cs`, `RetentionPolicyResult.cs`, `DefaultAISystemService.cs` (all modified), `PublicAPI.Unshipped.txt`, three unit test files, one integration test file, manifest |
-| PR-4 | 7 | `AIActRecordKeepingHealthCheck.cs` (modified), `AIActResilienceLogMessages.cs`, `EncinaEventIdAllocationTests.cs` (modified), DI test, health unit test (modified), `AIActResilienceIntegrationTests.cs`, manifest |
+| PR-2 | 8 | `MartenAIEventRecorder.cs` (modified), unit, guard, contract and integration test files, one test double, `Encina.Compliance.AIAct.json`, `Encina.ContractTests.csproj` |
+| PR-3 | 14 | `CryptoShredAILogRetentionPolicy.cs`, `JsonLinesConformityLogExporter.cs`, `RetentionPolicyResult.cs`, `DefaultAISystemService.cs` (all modified), `PublicAPI.Unshipped.txt`, three unit test files, two guard test files (retention and exporter constructors; the service's constructor case joins an existing guard file counted in the PR), two contract test files, one integration test file, manifest |
+| PR-4 | 11 | `AIActRecordKeepingHealthCheck.cs` (modified), `AIActResilienceLogMessages.cs`, `EncinaEventIdAllocationTests.cs` (modified), `eventid-block-registry.md` (claims row), DI test, health unit test (modified), `AIActResilienceIntegrationTests.cs`, the load and the benchmark `.md` justifications, manifest |
 | PR-5 | 4 | the three documentation pages or READMEs and the changelog fragment |
 
-Each pull request is at most 15 files and 1,500 lines (counted by file name: `PublicAPI` appears in PR-3 only because `RetentionPolicyResult` gains a public member; no new public constructor with parameters of the AIAct package exists beyond the optional executor parameter, whose guard case is in the recorder's guard test). Implementers of changed interfaces: none (`IMartenOperationExecutor` is new, the recorder, retention policy, exporter and service keep their interfaces). `new MartenOperationExecutor` sites are the registration and the tests; `new MartenAIEventRecorder` sites are the registration and the tests of #842.
+Each pull request is at most 15 files and 1,500 lines (counted by file name: `PublicAPI` appears in PR-3 only because `RetentionPolicyResult` gains a public member; the changed constructors of the recorder, the retention policy, the exporter and `DefaultAISystemService` each gain the optional executor parameter and a guard case in a guard file of the same PR, as #3798 requires; the load and benchmark `.md` justifications the issue's test matrix asks for are in PR-4). Implementers of changed interfaces: none (`IMartenOperationExecutor` is new, the recorder, retention policy, exporter and service keep their interfaces). `new MartenOperationExecutor` sites are the registration and the tests; `new MartenAIEventRecorder` sites are the registration and the tests of #842.
 
 Per-file coverage targets (all files are created by sibling plans that are not on `main`, so no row exists on `origin/main`; each target is set by the PR that adds its tests and never lowers a row a sibling plan set; a guard target needs its guard test in the same PR):
 
@@ -448,7 +448,7 @@ Per-file coverage targets (all files are created by sibling plans that are not o
 |------|------|-------|----------|-------------|---------------|
 | `Encina.Marten/Resilience/MartenOperationExecutor.cs` (PR-1) | 90 | 30 | 40 | 60 | A fake executor drives retry, exhaustion, permanence and cancellation; guard covers the constructor and the `operation` and `action` checks; the contract class asserts a result is never an exception; the fault injector reaches the real retry on PostgreSQL |
 | `Encina.Marten/Resilience/MartenResilienceServiceCollectionExtensions.cs` (PR-1, modified; the row comes from #764 PR-2: unit 92, guard 30 in its plan) | 92 | 30 | 0 | 0 | The registration of the executor is one more line covered by the DI test; the numbers stay at the #764 plan's |
-| `RecordKeeping/MartenAIEventRecorder.cs` (PR-2) | 90 | 30 | 40 | 60 | Every outcome of choice 5 and both failure modes by mocks; the contract class asserts fail closed in `Block` mode; the integration test proves exactly-once after a lost acknowledgement |
+| `RecordKeeping/MartenAIEventRecorder.cs` (PR-2) | 90 | 30 | 40 | 60 | Every outcome of choice 5 and both failure modes by mocks; the contract class asserts fail closed in `Block` mode; the integration test proves one read-model document after a lost acknowledgement (the raw stream can hold a second event only in the timeout race) |
 | `RecordKeeping/CryptoShredAILogRetentionPolicy.cs` (PR-3) | 90 | 30 | 40 | 50 | Per-period failure paths with a fake executor; the contract class asserts a failed period is never reported as done; one integration cycle |
 | `RecordKeeping/JsonLinesConformityLogExporter.cs` (PR-3) | 90 | 30 | 40 | 50 | Page failure paths; the contract class asserts an incomplete export has no completed manifest; one integration export |
 | `RecordKeeping/Health/AIActRecordKeepingHealthCheck.cs` (PR-4) | 95 | 20 | 0 | 0 | Healthy, degraded, open-circuit and exhausted paths with mocks; `IHealthCheck` is a BCL interface |
@@ -488,7 +488,7 @@ REFERENCE FILES: docs/architecture/adr/055-resilience-family.md, docs/plans/dpia
 | 5 | Validation | ✅ | Guards on the executor and the optional parameter; the retry settings are validated by #742's options validator, not here |
 | 6 | Resilience | ✅ | This is the capability: retry, timeout and breaker around the session operations, decorators for the repositories |
 | 7 | Distributed Locks | ❌ | No new shared state; the retention loop's multi-instance lock is #842's (`encina:aiact:log-retention`) |
-| 8 | Transactions | ❌ | A retried unit is one `SaveChanges`; the existence check makes a repeat append exactly-once; no cross-operation transaction exists |
+| 8 | Transactions | ❌ | A retried unit is one `SaveChanges`; #842's check-then-append makes a repeat append idempotent in the read model; no cross-operation transaction exists |
 | 9 | Idempotency | ✅ | The `EventId` existence check (choice 5) and the expected-version appends of #764 make a repeated write unable to duplicate |
 | 10 | Multi-Tenancy | ❌ | No tenant handling changes; the breaker key is the provider name, so no tenant-qualified key is built and the reserved `default` segment does not apply; telemetry carries the tenant tag only with multi-tenancy |
 | 11 | Module Isolation | ❌ | The executor serves every Marten module the same way; module scoping is #846 |
@@ -504,7 +504,7 @@ REFERENCE FILES: docs/architecture/adr/055-resilience-family.md, docs/plans/dpia
 | #764 PR-2 (decorators, `MartenFailureClassification`, `AddEncinaMartenResilience()`) | Plan on `main`, issue open | PR-1 extends its registration; the aggregate end-to-end test of PR-4 needs the decorators |
 | #847 AIAct on Marten (the issue's blocker) | Open, plan on `main` | PR-3 (history read) and PR-4 (aggregate test) need its services |
 | #842 record keeping | Open, plan on `main` | PR-2 to PR-4 need the recorder, retention policy, exporter and health check |
-| #845 range registration for ids 5958-5963 | Open, plan on `main` | PR-4 waits or takes zone ids from the orchestrator |
+| Event ids 53104-53109 | Assigned by the orchestrator; the block is registered by the first plan of the family to land | PR-4 |
 | Finding for #842 (open), no work here | Its plan builds the bucket stream id from `aiact-log:{tenant or "-"}:{systemId}:{yyyy-MM-dd}`: `-` for no tenant collides with a tenant whose id is `-`, the colon-joined parts are not injective when an id contains a colon, and the convention differs from the reserved `default` tenant segment | The existence check of choice 5 relies on `EventId`, not on the stream id, so this plan is unaffected; the owner of #842 should make the id injective before its worker is briefed |
 
 ---
