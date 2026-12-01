@@ -195,12 +195,14 @@
       }
     },
     "Diagnostics/MartenAuditLog.cs": {
-      "defaultTests": [
-        "unit",
-        "guard"
-      ],
+      "defaultTests": [],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Source-generated [LoggerMessage] delegates, no logic",
+      "targets": { "unit": 0, "guard": 0 },
+      "justifications": {
+        "unit": "Source-generated [LoggerMessage] partials are not measured as hand-written lines (no cobertura class); the call sites are asserted in the Marten unit tests with a fake logger.",
+        "guard": "Source-generated [LoggerMessage] partials have no parameters to guard."
+      }
     },
     "Diagnostics/MartenAuditMeter.cs": {
       "defaultTests": [

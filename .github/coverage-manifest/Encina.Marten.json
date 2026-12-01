@@ -34,7 +34,12 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 95, "guard": 15 },
+      "justifications": {
+        "unit": "Unit tests drive every registration and configure path of the metadata hooks (measured 100%).",
+        "guard": "Guard tests cover the null checks of the constructor and the configure methods; the rest is reached only by the unit flag (measured 17%)."
+      }
     },
     "DocumentSessionFlushExtensions.cs": {
       "defaultTests": [
@@ -73,7 +78,12 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 95, "guard": 20 },
+      "justifications": {
+        "unit": "Unit tests cover the correlation, causation and tenant enrichment paths and the no-context path (measured 100%).",
+        "guard": "Guard tests cover the null checks of the public members; the enrichment bodies are reached only by the unit flag (measured 22%)."
+      }
     },
     "EventMetadataOptions.cs": {
       "defaultTests": [
@@ -160,7 +170,12 @@
     "Log.cs": {
       "defaultTests": [],
       "defaultRule": "Log.cs",
-      "reason": "Source-generated [LoggerMessage] delegates, no logic"
+      "reason": "Source-generated [LoggerMessage] delegates, no logic",
+      "targets": { "unit": 0, "guard": 0 },
+      "justifications": {
+        "unit": "Source-generated [LoggerMessage] partials are not measured as hand-written lines (no cobertura class); the call sites are asserted in the Marten unit tests with a fake logger.",
+        "guard": "Source-generated [LoggerMessage] partials have no parameters to guard."
+      }
     },
     "StreamCollisionDetector.cs": {
       "defaultTests": [
@@ -333,12 +348,14 @@
       "reason": "Error code constants"
     },
     "Projections/ProjectionLog.cs": {
-      "defaultTests": [
-        "unit",
-        "guard"
-      ],
+      "defaultTests": [],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Source-generated [LoggerMessage] delegates, no logic",
+      "targets": { "unit": 0, "guard": 0 },
+      "justifications": {
+        "unit": "Source-generated [LoggerMessage] partials are not measured as hand-written lines (no cobertura class); the call sites are asserted in the Marten unit tests with a fake logger.",
+        "guard": "Source-generated [LoggerMessage] partials have no parameters to guard."
+      }
     },
     "Projections/ProjectionOptions.cs": {
       "defaultTests": [
@@ -442,12 +459,14 @@
       "reason": "Error code constants"
     },
     "Snapshots/SnapshotLog.cs": {
-      "defaultTests": [
-        "unit",
-        "guard"
-      ],
+      "defaultTests": [],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Source-generated [LoggerMessage] delegates, no logic",
+      "targets": { "unit": 0, "guard": 0 },
+      "justifications": {
+        "unit": "Source-generated [LoggerMessage] partials are not measured as hand-written lines (no cobertura class); the call sites are asserted in the Marten unit tests with a fake logger.",
+        "guard": "Source-generated [LoggerMessage] partials have no parameters to guard."
+      }
     },
     "Snapshots/SnapshotOptions.cs": {
       "defaultTests": [
@@ -508,12 +527,14 @@
       "reason": "Default: assume testable with mocks"
     },
     "Versioning/VersioningLog.cs": {
-      "defaultTests": [
-        "unit",
-        "guard"
-      ],
+      "defaultTests": [],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Source-generated [LoggerMessage] delegates, no logic",
+      "targets": { "unit": 0, "guard": 0 },
+      "justifications": {
+        "unit": "Source-generated [LoggerMessage] partials are not measured as hand-written lines (no cobertura class); the call sites are asserted in the Marten unit tests with a fake logger.",
+        "guard": "Source-generated [LoggerMessage] partials have no parameters to guard."
+      }
     }
   }
 }

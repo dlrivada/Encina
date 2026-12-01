@@ -221,6 +221,7 @@ public static class ConsentErrors
         string actualVersionId) =>
         EncinaErrors.Create(
             code: VersionMismatchCode,
+            category: ErrorCategory.Conflict,
             message: $"Consent version mismatch for {SubjectDescription} and purpose '{purpose}': "
                 + $"expected '{expectedVersionId}', found '{actualVersionId}'.",
             details: new Dictionary<string, object?>
@@ -242,6 +243,7 @@ public static class ConsentErrors
     public static EncinaError ConsentNotFound(Guid consentId) =>
         EncinaErrors.Create(
             code: ConsentNotFoundCode,
+            category: ErrorCategory.NotFound,
             message: $"Consent '{consentId}' was not found.",
             details: new Dictionary<string, object?>
             {
@@ -258,6 +260,7 @@ public static class ConsentErrors
     public static EncinaError InvalidStateTransition(string from, string to) =>
         EncinaErrors.Create(
             code: InvalidStateTransitionCode,
+            category: ErrorCategory.Internal, // pending decision (#3733 D39: narrow the catch to the domain command, then Conflict; see #4689)
             message: $"Invalid consent state transition from '{from}' to '{to}'.",
             details: new Dictionary<string, object?>
             {
@@ -275,6 +278,7 @@ public static class ConsentErrors
     public static EncinaError ServiceError(string operation, Exception exception) =>
         EncinaErrors.Create(
             code: ServiceErrorCode,
+            category: ErrorCategory.Internal,
             message: $"Consent service operation '{operation}' failed: {exception.Message}",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -291,6 +295,7 @@ public static class ConsentErrors
     public static EncinaError EventHistoryUnavailable(Guid consentId) =>
         EncinaErrors.Create(
             code: EventHistoryUnavailableCode,
+            category: ErrorCategory.Internal,
             message: $"Event history for consent '{consentId}' is not available. "
                 + "Event stream access requires Marten-specific APIs.",
             details: new Dictionary<string, object?>
@@ -311,6 +316,7 @@ public static class ConsentErrors
     public static EncinaError TenantRequired(string operation) =>
         EncinaErrors.Create(
             code: TenantRequiredCode,
+            category: ErrorCategory.Internal, // pending decision (#3733 D38): one code, two causes; split in a follow-up
             message: $"Consent query '{operation}' was refused: no tenant is present in the "
                 + "ambient request context and tenant isolation is required.",
             details: new Dictionary<string, object?>

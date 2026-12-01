@@ -60,8 +60,8 @@ public sealed class TenantAwareFunctionalRepositoryMongoDBTenantRequiredTests
 
         // Assert
         error.ShouldNotBeNull();
-        error.Value.GetCode().IfNone(string.Empty).ShouldBe(RepositoryErrors.TenantRequiredErrorCode);
-        error.Value.Message.ShouldNotContain("tenant-");
+        ((EncinaError)error!).GetCode().IfNone(string.Empty).ShouldBe(RepositoryErrors.TenantRequiredErrorCode);
+        ((EncinaError)error!).Message.ShouldNotContain("tenant-");
         collection.ReceivedCalls().ShouldBeEmpty();
         order.TenantId.ShouldBe(string.Empty);
     }

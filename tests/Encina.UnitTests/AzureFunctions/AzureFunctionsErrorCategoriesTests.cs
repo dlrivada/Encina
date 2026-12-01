@@ -182,7 +182,7 @@ public class AzureFunctionsErrorCategoriesTests
 
         // Assert
         var failure = result.Match(Right: _ => throw new InvalidOperationException(), Left: e => e);
-        var compensation = failure.CompensationErrors["first"]!.Value;
+        var compensation = (EncinaError)failure.CompensationErrors["first"]!;
         compensation.GetCode().IfNone(string.Empty).ShouldBe("durable.compensation_exception");
         compensation.GetCategory().ShouldBe(ErrorCategory.Internal);
         failure.WasCompensated.ShouldBeFalse();
