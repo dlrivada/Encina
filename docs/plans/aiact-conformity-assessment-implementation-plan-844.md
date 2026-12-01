@@ -42,7 +42,7 @@ About 55 files and 4,700 lines, so ten sequential pull requests; counts include 
 |---|---|---|---|---|
 | 1 | 1 | Core: `IConformityEvidenceSource`, `ConformityRequirement`, `ConformityEvidenceFinding`, its status enum, `PublicAPI`, core manifest rows, unit and guard tests | 9 | ~500 |
 | 2 | 2 | Package skeleton (csproj, 2 `PublicAPI`, `Encina.slnx`, manifest), 2 enums, 3 records (assessment, evidence, check item), errors, unit tests (2 files), `Encina.UnitTests.csproj` reference (14 by name: 5 skeleton, 2 enums, 3 records, errors, 2 tests, csproj reference) | 14 | ~800 |
-| 3 | 3 | `ConformityProcedureInput`, `ConformityResult`, `ConformityChecklist` records, Annex III mapping and procedure selection (internal), checklist catalog, `IConformityChecklistProvider` and its implementation, unit tests, `PublicAPI`, manifest | 12 | ~1,000 |
+| 3 | 3 | `IntendedUserAuthority` enum, `ConformityProcedureInput`, `ConformityResult`, `ConformityChecklist` records, Annex III mapping and procedure selection (internal), checklist catalog, `IConformityChecklistProvider` and its implementation, unit tests (2), `PublicAPI`, manifest (13 by name) | 13 | ~1,050 |
 | 4 | 4 | Events, `ConformityAssessmentAggregate`, unit and guard tests, `PublicAPI`, manifest, `Encina.GuardTests.csproj` reference | 8 | ~1,100 |
 | 5 | 5 | Read model, projection, DTO mapping, unit tests, `PublicAPI`, manifest | 6 | ~600 |
 | 6 | 6 | `IConformityAssessmentEngine`, `DefaultConformityAssessmentEngine` (evaluation, substantial-modification derivation), options and validator, unit and guard tests, `PublicAPI`, manifest | 11 | ~1,300 |
@@ -350,7 +350,8 @@ REFERENCE FILES: src/Encina.Compliance.Consent/Encina.Compliance.Consent.csproj,
 1. `Procedure/AnnexIIIMapping.cs` (internal static): the category to Annex III point table of choice 4 and `ConformityAssessmentType`/`aiact.conformity_procedure_unsupported` selection from the category, the risk level and `ConformityProcedureInput`.
 2. `Checklist/ChecklistCatalog.cs` (internal static): the closed list of items per procedure: Annex VI point 2 quality management system (Art. 17), point 3 technical documentation examined (Annex IV, Art. 11) and the requirements of Section 2 of Chapter III (Arts. 9-15), point 4 design, development and post-market monitoring consistent with the documentation (Art. 72) (point numbers as adopted, re-read when briefed); Annex VII adds the notified body certificate item; each with `ConformityRequirement`, article reference and `IsMandatory`.
 3. `Abstractions/IConformityChecklistProvider.cs` and `Checklist/DefaultConformityChecklistProvider.cs`: `GetChecklistAsync(AIRiskLevel, AISystemCategory, ConformityProcedureInput, ct)`; a level other than `HighRisk` returns `aiact.conformity_not_applicable`.
-4. Tests: a table over every category and level, the two Annex VII cases of point 1, the unsupported cases; `PublicAPI`, manifest rows.
+4. `Model/IntendedUserAuthority.cs` (`None`, `LawEnforcement`, `ImmigrationOrAsylum`, `UnionInstitution`), a field of `ConformityProcedureInput` (choice 4): the selection returns `procedure_unsupported` only when Annex VII applies to a system whose authority is not `None`.
+5. Tests: a table over every category and level, the two Annex VII cases of point 1, the unsupported cases, and the authority cases (a law enforcement or migration system under Annex VI is supported; the same under Annex VII is `procedure_unsupported`); `PublicAPI`, manifest rows (including the enum's).
 
 </details>
 
@@ -372,7 +373,7 @@ REFERENCE FILES: src/Encina.Compliance.AIAct/Model/AISystemCategory.cs, src/Enci
 <summary>Tasks</summary>
 
 1. `Events/ConformityAssessmentEvents.cs` (sealed records, `INotification`, `AtUtc` timestamps, `TenantId` and `ModuleId` on the first): `ConformityAssessmentStarted` (system id, type, procedure input, checklist snapshot), `ConformityEvidenceSubmitted`, `ConformityNotifiedBodyCertificateRecorded` (name, number, reference, valid until), `ConformityAssessmentSubmittedForReview`, `ConformityAssessmentEvaluated` (result, failed items), `SubstantialModificationDeclared`, `DeclarationIssued` (declaration content, receipt id), `ConformityAssessmentSuperseded`.
-2. `Aggregates/ConformityAssessmentAggregate.cs` (`AggregateBase`): `Start` factory and one command per event; `Evaluate` records the outcome computed by the engine (the aggregate does not read sources); `IssueDeclaration` only from `Passed`; per ADR-053 (accepted 2026-10-22) every command returns `Either<EncinaError, Unit>` and a static factory `Either<EncinaError, ConformityAssessmentAggregate>`; an invalid transition is a `Left` with `aiact.conformity_invalid_transition`, decided before `RaiseEvent`, and no exception is thrown on the rule path; the engine composes the results with `Bind` and `Match` and has no `catch (InvalidOperationException)`.
+2. `Aggregates/ConformityAssessmentAggregate.cs` (`AggregateBase`): `Start` factory and one command per event; `Evaluate` records the outcome computed by the engine (the aggregate does not read sources); `IssueDeclaration` only from `Passed` and only while no declaration exists: the assessment stays `Passed` after issuing, so the aggregate refuses a second one with `aiact.conformity_declaration_already_issued` (`AlreadyExists`), decided before `RaiseEvent`, and a test asserts the `Left` and that no event is raised; per ADR-053 (accepted 2026-10-22) every command returns `Either<EncinaError, Unit>` and a static factory `Either<EncinaError, ConformityAssessmentAggregate>`; an invalid transition is a `Left` with `aiact.conformity_invalid_transition`, decided before `RaiseEvent`, and no exception is thrown on the rule path; the engine composes the results with `Bind` and `Match` and has no `catch (InvalidOperationException)`.
 3. Unit and guard tests; `PublicAPI`, manifest rows, `Encina.GuardTests.csproj` reference.
 
 </details>
@@ -640,7 +641,7 @@ REFERENCE FILES: src/Encina.Compliance.Consent/, docs/plans/aiact-marten-event-s
 | 1 | Caching | ❌ | An assessment is a stateful workflow whose read decides a legal step; no cache |
 | 2 | OpenTelemetry | ✅ | Phase 9: counters by result; tenant tag only with multi-tenancy (ADR-054 D4) |
 | 3 | Structured Logging | ✅ | Phase 9: 12 `[LoggerMessage]` events, ids 53092-53103 |
-| 4 | Health Checks | ✅ | Phase 8: Marten reachable, `Degraded` on a `NeedsReassessment` or `Expired` assessment (the issue marked it not applicable for a stateless engine; with a store there is a dependency) |
+| 4 | Health Checks | ✅ | Phase 8: Marten reachable, `Degraded` on an assessment with a past certificate or a stored substantial-modification declaration (the probe has no tenant and cannot see the `NeedsReassessment` derived from the registry's reclassification time; the tenant-scoped engine reports that one) (the issue marked it not applicable for a stateless engine; with a store there is a dependency) |
 | 5 | Validation | ✅ | Guards, options validator, `aiact.conformity_invalid_input`, the Annex V part table |
 | 6 | Resilience | ⏭️ | Marten calls decorated opt-in by `AddEncinaMartenResilience()` (#764) through the closed registrations; the evidence sources are in-process calls to other modules |
 | 7 | Distributed Locks | ❌ | Optimistic concurrency on the assessment stream (the issue deferred a lock; a stale transition is a `Conflict`) |
