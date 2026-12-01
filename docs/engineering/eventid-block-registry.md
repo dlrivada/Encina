@@ -256,7 +256,7 @@ Every block a plan reserved. Blocks below 10000 were recorded before the 10000+ 
 | 6250-6299 | Caching | lock family: DistributedLock assembly (#741 6250-6269, #717 6270-6299) Note: assigned 2026-11-11 (was 5500-5549, collided with platform-spec002) | reserved-pre-zone |
 | 6300-6349 | Core and messaging | lock family: Encina.Http (#1233) Note: assigned 2026-11-11 (was 5600-5649, collided with platform-spec002) | reserved-pre-zone |
 | 6350-6359 | Security and compliance | ComplianceDPIALock (#763: 6350 skipped, 6351 lock-provider presence) Note: proposed in PR #3534 | reserved-pre-zone |
-| 6360-6369 | Security and compliance | AuditMartenErasure (new range, Encina.Audit.Marten): #2847 recorder 6360-6364 Note: claimed 2026-11-12 (AuditMarten 2550-2599 is full) | reserved-pre-zone |
+| 6360-6369 | Security and compliance | AuditMartenErasure (new range, Encina.Audit.Marten): #2847 recorder 6360-6364 Note: claimed 2026-11-12 (AuditMarten 11300-11349 (formerly 2550-2599) is full) | reserved-pre-zone |
 | 6370-6379 | Security and compliance | TenancyConfigurationAudit (new range): #752 ids 6370-6374 Note: claimed 2026-11-14; also #752 Security.Audit 5016-5018, #798 5013-5015 and 7400-7402, #1257 7420-7424 | reserved-pre-zone |
 | 6400-6549 | Security and compliance | compliance-omnibus: ComplianceDPIACriteria 6400-6429 (#816), ComplianceENISA 6430-6449 (#1942), ComplianceEHDS 6450-6549 (#808) Note: assigned 2026-11-11 (was 9800-9959, collided with NIS2) | reserved-pre-zone |
 | 6550-6599 | Security and compliance | wave 2: compliance-dsr-audit (family 13) Note: assigned 2026-11-11 | reserved-pre-zone |
