@@ -45,7 +45,7 @@ About 55 files and 4,300 lines, so nine sequential pull requests; file counts in
 | 4 | 4 | `AIActTenantScope` (core helper, with its `PublicAPI` and manifest rows), `IRiskAssessmentRegistry`, options and validator, `MartenRiskAssessmentRegistry`, `PublicAPI` (both packages), 2 manifests, unit and guard tests | 14 | ~1,300 |
 | 5 | 5 | `IRiskMitigationTracker`, `IResidualRiskDocumenter`, their two services, `PublicAPI`, manifest, unit and guard tests | 9 | ~1,000 |
 | 6 | 6, 8 | Registration, health check, diagnostics, log messages, DI test, health test, architecture map, `PublicAPI`, manifest | 12 | ~900 |
-| 7 | 9 | Marten integration suite, property tests, two justification files, `Encina.IntegrationTests.csproj` and `Encina.PropertyTests.csproj` references, manifest targets | 9 | ~1,000 |
+| 7 | 9 | Marten integration suite, contract class, property tests, two justification files, `Encina.IntegrationTests.csproj`, `Encina.ContractTests.csproj` and `Encina.PropertyTests.csproj` references, manifest targets | 11 | ~1,100 |
 | 8 | 7 | Evidence adapters for the ports of #844 and #840 (conditional on both ports being on `main`), tests, `PublicAPI`, csproj reference, manifest | 8 | ~600 |
 | 9 | 10 | Documentation (`docs-writer`), changelog fragment | 5 | ~500 |
 
@@ -480,9 +480,9 @@ REFERENCE FILES: src/Encina.Compliance.AIAct/Diagnostics/AIActDiagnostics.cs, sr
 
 1. Integration (`tests/Encina.IntegrationTests/Compliance/AIAct/RiskManagement/`, `[Collection(MartenCollection.Name)]`, `[Trait("Category", "Integration")]`): the full lifecycle on PostgreSQL, a reassessment, two tenants cannot read each other's risks, a missing tenant in a multi-tenant host is denied, replay equals the projection, an invalid transition is `Conflict`.
 2. Property (`tests/Encina.PropertyTests/Compliance/AIAct/RiskManagement/`): the score is monotonic in severity and likelihood; no sequence of commands reaches a state outside the transition table.
-3. Contract: not applicable beyond the `AggregateBase` contract already covered by unit tests; the three interfaces have one implementation each in this package (the contract flag target is 0 only on files with no Encina-owned base).
+3. Contract (`tests/Encina.ContractTests/Compliance/AIAct/RiskManagement/RiskManagementContractTests.cs`): over the real services with mocked Marten abstractions, an unknown id returns the not-found code with its category, a store failure is returned unchanged and never as not found, a missing tenant in a multi-tenant host is denied; over the real aggregate, the `AggregateBase` contract holds (uncommitted events are cleared after a save, the version follows the events). `Encina.ContractTests.csproj` gets the reference. A contract target of 0 would be rejected by `--check-zeros` for these files, because each implements an Encina-owned interface or abstract class.
 4. Load and benchmark: two justification `.md` files (`tests/Encina.LoadTests/Compliance/AIAct/RiskManagement.md`, `tests/Encina.BenchmarkTests/Compliance/AIAct/RiskManagement.md`): low-rate registry, no hot path.
-5. `Encina.IntegrationTests.csproj` and `Encina.PropertyTests.csproj` references; manifest integration and property targets (mechanical-fixer).
+5. `Encina.IntegrationTests.csproj`, `Encina.ContractTests.csproj` and `Encina.PropertyTests.csproj` references; manifest integration, contract and property targets (mechanical-fixer).
 
 </details>
 
@@ -568,14 +568,14 @@ Per-file coverage targets (new files; no row exists on `origin/main`; each targe
 
 | File | Unit | Guard | Contract | Integration | Justification |
 |------|------|-------|----------|-------------|---------------|
-| `Aggregates/RiskAssessmentAggregate.cs` (PR-2) | 95 | 40 | 0 | 55 | Every transition row is a unit test; guard covers the string arguments of the commands; integration reaches the real replay (the Consent aggregate measures unit 98, integration 58); contract 0 because the aggregate implements no interface of its own and `AggregateBase`'s members are exercised through the unit tests |
+| `Aggregates/RiskAssessmentAggregate.cs` (PR-2 unit and guard, PR-7 contract and integration) | 95 | 40 | 40 | 55 | Every transition row is a unit test; guard covers the string arguments of the commands; integration reaches the real replay (the Consent aggregate measures unit 98, integration 58); the contract class runs the `AggregateBase` contract (events cleared after save, version follows events) |
 | `RiskScoring.cs` (PR-1) | 100 | 0 | 0 | 0 | A pure function with every matrix cell asserted; internal, no argument checks |
 | `RiskManagementErrors.cs` (PR-1) | 95 | 0 | 0 | 0 | Each factory is called by a test; guard 0 because the factories check no argument |
 | `Events/RiskAssessmentEvents.cs` (PR-2) | 60 | 30 | 0 | 0 | Positional records; the aggregate tests construct them, guard reaches the constructor checks |
-| `ReadModels/RiskAssessmentProjection.cs` (PR-3) | 95 | 20 | 0 | 50 | Replay tests per event; the integration test replays real streams |
-| `Services/MartenRiskAssessmentRegistry.cs` (PR-4) | 85 | 40 | 0 | 55 | Mocks drive every `Left` branch; integration runs the happy path and tenant isolation on PostgreSQL |
-| `Services/MartenRiskMitigationTracker.cs` (PR-5) | 85 | 40 | 0 | 50 | Same reasoning |
-| `Services/DefaultResidualRiskDocumenter.cs` (PR-5) | 90 | 30 | 0 | 50 | The status table drives the report; integration reads real rows |
+| `ReadModels/RiskAssessmentProjection.cs` (PR-3 unit and guard, PR-7 contract and integration) | 95 | 20 | 30 | 50 | Replay tests per event; the contract class replays a recorded stream through the creator and handler interfaces and compares it with the aggregate state; the integration test replays real streams |
+| `Services/MartenRiskAssessmentRegistry.cs` (PR-4 unit and guard, PR-7 contract and integration) | 85 | 40 | 45 | 55 | Mocks drive every `Left` branch; the contract class asserts not found versus store failure and the tenant gate; integration runs the happy path and tenant isolation on PostgreSQL |
+| `Services/MartenRiskMitigationTracker.cs` (PR-5, PR-7) | 85 | 40 | 45 | 50 | Same reasoning |
+| `Services/DefaultResidualRiskDocumenter.cs` (PR-5, PR-7) | 90 | 30 | 40 | 50 | The status table drives the report; the contract class asserts an incomplete report on an unresolved risk and on a failed page; integration reads real rows |
 | `AIActTenantScope.cs` in the core (PR-4) | 100 | 30 | 0 | 0 | Four cases (single tenant, tenant present, multi-tenant without tenant, marker absent) and the constructor checks |
 | `RiskManagementOptionsValidator.cs` (PR-4) | 100 | 3 | 0 | 0 | Property-style table of bounds; the validator has one parameter check |
 | `ServiceCollectionExtensions.cs` (PR-6) | 90 | 20 | 0 | 0 | The DI test in both orders; guard reaches the null check and the valid-services case |
