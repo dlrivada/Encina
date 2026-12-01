@@ -48,11 +48,11 @@ public sealed class EventIdRegistryAgreementTests
         var registry = Registry(
             registered: ["| Sanitization | 100-199 | Core and messaging | historical |"]);
 
-        var violations = EventIdBlockRegistry.Check(registry, [("Sanitization", 100, 199), ("Marten", 2600, 2799)]);
+        var violations = EventIdBlockRegistry.Check(registry, [("Sanitization", 100, 199), ("Polly", 3900, 3949)]);
 
         var violation = violations.ShouldHaveSingleItem();
-        violation.ShouldContain("Marten");
-        violation.ShouldContain("2600-2799");
+        violation.ShouldContain("Polly");
+        violation.ShouldContain("3900-3949");
     }
 
     [Fact]
@@ -309,7 +309,6 @@ internal static class EventIdBlockRegistry
     {
         "Sanitization", "AspNetCore", "Testing", "EntityFrameworkCoreSoftDelete",
         "SecurityAuditRead", "EntityFrameworkCoreQueryCache",
-        "AuditMarten", "Marten",
         "EntityFrameworkCore", "MongoDB", "ADOSqlServer", "ADOPostgreSQL", "ADOMySQL", "DapperSqlServer",
         "DapperPostgreSQL", "DapperMySQL", "Caching", "CachingMemory", "CachingRedis", "CachingHybrid",
         "DistributedLockInMemory", "DistributedLockRedis", "DistributedLockSqlServer",
