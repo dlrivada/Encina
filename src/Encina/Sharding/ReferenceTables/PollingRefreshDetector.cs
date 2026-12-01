@@ -53,11 +53,8 @@ internal sealed class PollingRefreshDetector(
 
         var primaryShardResult = ResolvePrimaryShard(config);
 
-        if (primaryShardResult.IsLeft)
+        if (primaryShardResult.Match(Right: _ => (EncinaError?)null, Left: e => e) is { } error)
         {
-            var error = primaryShardResult.Match(
-                Right: _ => throw new InvalidOperationException("Unreachable: the primary shard result was checked as Left."),
-                Left: e => e);
             ReferenceTableDiagnostics.Complete(activity, false, error.GetEncinaCode());
             return error;
         }
