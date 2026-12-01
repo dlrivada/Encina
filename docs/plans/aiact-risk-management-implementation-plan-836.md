@@ -280,6 +280,26 @@ Every other compliance service generates its aggregate ids before the call and `
 
 </details>
 
+<details>
+<summary><strong>11. Who is the accepting person</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A — The accepting person is the authenticated caller (`RequestContext.UserId`, read through `IRequestContextAccessor`); none is `aiact.risk_unauthenticated` (`Unauthenticated`, R6); `AcceptRiskAsync(riskId, rationale, ct)` has no person parameter** | A person cannot accept a risk in another's name; the record shows who | A clerk or a job accepting on behalf needs another route |
+| **B — The person is a parameter (`AcceptRiskAsync(riskId, acceptedBy, rationale, ct)`)** | Works for a delegate and for jobs | Unverifiable: a caller can record an acceptance in someone else's name |
+
+### Chosen Option: **A — The authenticated caller** (recommended, pending the maintainer)
+
+### Rationale
+
+A wins for risk acceptance, which is an accountable decision (Art. 9(5): the residual risk is judged acceptable); B wins when acceptance is recorded by an assistant for a named person (then an `OnBehalfOf` field is added). It replaces the issue's `UpdateAssessmentStatusAsync(id, status, reason)`, which carries no person.
+
+**Class:** Dilemma
+
+</details>
+
 ---
 
 ## Implementation Phases
@@ -426,7 +446,7 @@ REFERENCE FILES: src/Encina.Compliance.Consent/Services/DefaultConsentService.cs
 
 1. `ServiceCollectionExtensions.cs` (`AddEncinaAIActRiskManagement(this IServiceCollection, Action<RiskManagementOptions>? configure = null)`): registers options and validator (`IOptions<T>`), the three services, `AddAggregateRepository<RiskAssessmentAggregate>()` and `AddProjection<RiskAssessmentProjection, RiskAssessmentReadModel>()` itself (one call registers everything it resolves, order independent), `TimeProvider` (`TryAddSingleton(TimeProvider.System)`) and `AIActTenantScope` (`TryAdd`, singleton; the three services are scoped). Opting into resilience is #764's `AddEncinaMartenResilience()`: the two closed registrations are the ones it decorates.
 2. `Health/RiskManagementHealthCheck.cs` (`DefaultName`, static `Tags`, scoped resolution through `IServiceProvider.CreateScope()`): Unhealthy when the read model cannot be queried.
-3. Tests: DI test building the provider with `ValidateOnBuild` and `ValidateScopes` in both registration orders and with `AddEncinaAIAct` before, after and absent; health check unit tests; a guard test file (`RiskManagementRegistrationGuardTests.cs`: `AddEncinaAIActRiskManagement(null)`, a valid-services case, the health check constructor). PR-6 by name: registration, health check, diagnostics, log messages, DI test, health test, guard test, architecture-test map, the registry claims row, the package `PublicAPI`, manifest = 11, plus `EventIdRanges.cs` and the core `PublicAPI.Unshipped.txt` if this plan registers the block first = 13.
+3. Tests: DI test building the provider with `ValidateOnBuild` and `ValidateScopes` in both registration orders and with `AddEncinaAIAct` before, after and absent; health check unit tests; a guard test file (`RiskManagementRegistrationGuardTests.cs`: `AddEncinaAIActRiskManagement(null)`, a valid-services case, the health check constructor). PR-6 by name: registration, health check, diagnostics, log messages, DI test, health test, guard test, architecture-test map, the registry file (`eventid-block-registry.md`, claims row and, if first, the registered-ranges and Blocks rows), the package `PublicAPI`, manifest = 11, plus `EventIdRanges.cs` and the core `PublicAPI.Unshipped.txt` if this plan registers the block first = 13.
 
 </details>
 
@@ -471,7 +491,7 @@ REFERENCE FILES: docs/plans/aiact-conformity-assessment-implementation-plan-844.
 <summary>Tasks</summary>
 
 1. `Diagnostics/RiskManagementDiagnostics.cs` (internal static): `ActivitySource` and `Meter` named `Encina.Compliance.AIAct.RiskManagement`; counters `aiact.risk.identified`, `aiact.risk.transitions`, `aiact.risk.rejected` tagged by band, status and outcome; tenant tag only when multi-tenancy is on (ADR-054 D4); no risk text, system name or error message in a tag.
-2. `Diagnostics/RiskManagementLogMessages.cs` (`[LoggerMessage]` source generator): 14 events packed without gaps: risk identified, analysis started, evaluated, mitigation registered, mitigation tested, accepted, monitoring started, reassessment started, closed, invalid transition, not found, tenant required, system not registered, store failure (error code only; exceptions through `ForLogging()`). EventIds: 53050-53063 (14 ids) of the new block `ComplianceAIActExtended` (53050-53149), assigned by the orchestrator; this PR adds its claims row to `docs/engineering/eventid-block-registry.md` and the architecture-test map row; the block range is registered in `EventIdRanges.cs` (and the core `PublicAPI.Unshipped.txt`) by whichever plan of the family lands first, which is likely this one.
+2. `Diagnostics/RiskManagementLogMessages.cs` (`[LoggerMessage]` source generator): 14 events packed without gaps: risk identified, status advanced (analysis started, monitoring started: the status is a tag), evaluated, mitigation registered, mitigation tested, accepted, reassessment started, closed, invalid transition, not found (risk, mitigation or system), tenant context denied, tenant opt-out (`RequireTenantContext = false` in a multi-tenant host, warning, logged once at start-up by the registration), unauthenticated (`aiact.risk_unauthenticated`), store failure (error code only; exceptions through `ForLogging()`). EventIds: 53050-53063 (14 ids) of the new block `ComplianceAIActExtended` (53050-53149), assigned by the orchestrator; this PR adds the rows `EventIdRegistryAgreementTests` needs in `docs/engineering/eventid-block-registry.md`: the claims row and, when this plan registers the block, the registered-ranges row and the Blocks-table row (rules 1 and 2 of that test fail without them), plus the architecture-test map row; the block range is registered in `EventIdRanges.cs` (and the core `PublicAPI.Unshipped.txt`) by whichever plan of the family lands first, which is likely this one.
 
 </details>
 
@@ -566,7 +586,7 @@ REFERENCE FILES: .claude/skills/encina-docs/SKILL.md, docs/features/, changelog.
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.Compliance.AIAct.RiskManagement` | 53050-53063 (14 ids) | New block `ComplianceAIActExtended` = (53050, 53149) in the Security and compliance zone, decided by the orchestrator and grep-verified free; #837 holds 53064-53077, #839 53078-53091, #844 53092-53103, #1965 53104-53109. `ComplianceAIAct` 9500-9599 is fully claimed and nothing below 10000 is assignable. PR-6 adds this plan's claims row to `docs/engineering/eventid-block-registry.md`; PR-1 to PR-5 do not wait for the ids |
+| `Encina.Compliance.AIAct.RiskManagement` | 53050-53063 (14 ids) | New block `ComplianceAIActExtended` = (53050, 53149) in the Security and compliance zone, decided by the orchestrator and grep-verified free; #837 holds 53064-53077, #839 53078-53091, #844 53092-53103, #1965 53104-53109. `ComplianceAIAct` 9500-9599 is fully claimed and nothing below 10000 is assignable. The block starts at 53050 by the orchestrator's decision (the free 50-id slot after the claims of the merged plans, grep-verified; below it the Security and compliance area is claimed). PR-6 adds this plan's claims row and, when it registers the block, the registered-ranges and Blocks-table rows of `docs/engineering/eventid-block-registry.md` (`EventIdRegistryAgreementTests`); PR-1 to PR-5 do not wait for the ids; a brief re-checks `origin/main` for the block first so two PRs do not both add it |
 
 ### Estimated File Count
 
@@ -600,7 +620,9 @@ Per-file coverage targets (new files; no row exists on `origin/main`; each targe
 | `Diagnostics/RiskManagementDiagnostics.cs` (PR-6) | 90 | 0 | 0 | 0 | Counters and tags asserted with a meter listener; internal static, no argument checks |
 | `Diagnostics/RiskManagementLogMessages.cs` (PR-6) | 0 | 0 | 0 | 0 | Source-generated `[LoggerMessage]` methods, exempt; the log assertions are part of the service tests |
 | `Evidence/RiskManagementEvidenceSource.cs` (PR-8) | 90 | 30 | 40 | 0 | `Met`, `NotMet`, `Left` and tenant cases with fakes; it implements an Encina-owned interface, so the contract class of PR-8 asserts "a failed read is never Met" |
-| `AIActErrors.cs` additions in the core (PR-4) | no row on `origin/main` change | | | | The existing rows of `Encina.Compliance.AIAct.json` stay; each added factory is called by a unit test of PR-4 |
+| `AIActErrors.cs` additions in the core (PR-4a; existing row unit 100, guard 15) | 100 | 15 | 0 | 0 | Unchanged from the manifest on `origin/main`; each added factory is called by a unit test of PR-4a |
+| `ServiceCollectionExtensions.cs` of the core (PR-4a; existing row guard 90, measured 93.9) | no row | 90 | 0 | 0 | Unchanged: only guard has a row; the added `TryAddSingleton<AIActTenantScope>` is reached by the existing guard tests and the DI test of PR-6 |
+| `Model/MitigationRegistration.cs` (PR-5) | 60 | 0 | 0 | 0 | A positional record built by the tracker tests; no argument check |
 | `ServiceCollectionExtensions.cs` (PR-6) | 90 | 20 | 0 | 0 | The DI test in every order; the guard test file of PR-6 reaches the null check and the valid-services case |
 | `Health/RiskManagementHealthCheck.cs` (PR-6) | 95 | 20 | 0 | 0 | Healthy and unhealthy paths with mocks; the same guard file reaches the constructor checks |
 
@@ -663,4 +685,4 @@ REFERENCE FILES: src/Encina.Compliance.Consent/, docs/plans/aiact-marten-event-s
 
 1. Commit this plan, open its pull request and link it from #836.
 2. When #836 is picked up, re-check the choices against today's code and #847's state, then ask the maintainer the Dilemmas (choices 3, 4, 5, 8 and 9; choice 9 is the same question as #837, #839 and #844 and is answered once).
-3. Brief PR-1 first; brief PR-4 only after #847 is merged and the event ids are assigned.
+3. Brief PR-1 first; brief PR-4a and PR-4b only after #847 is merged (PR-6 also waits for the event ids).
