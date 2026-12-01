@@ -18,7 +18,7 @@ namespace Encina.Diagnostics;
 /// </list>
 /// </para>
 /// <para>
-/// Migration into the 10000+ zone (issue #4007): the ranges below, 91 at the start of the migration, are the historical ranges, and a range that has moved (Core, CM-1; DomainModeling and Tenancy, CM-2; module isolation, messaging stores and IdGeneration, CM-3; messaging core and recoverability, CM-4; messaging encryption and change data capture, CM-5) keeps its field but now lies in the zone. They are grouped
+/// Migration into the 10000+ zone (issue #4007): the ranges below, 91 at the start of the migration, are the historical ranges, and a range that has moved (Core, CM-1; DomainModeling and Tenancy, CM-2; module isolation, messaging stores and IdGeneration, CM-3; messaging core and recoverability, CM-4; messaging encryption and change data capture, CM-5; event sourcing with Marten, CM-6) keeps its field but now lies in the zone. They are grouped
 /// by the area and sub-issue that moves them, in the merge order of #4007 (CM-1 to CM-6, DB-1, DB-2, CA-1, CA-2,
 /// TR-1, TR-2, SC-1 to SC-6, OP-1, OP-2, TT-CI). Each field keeps its current value until its sub-issue lands;
 /// the trailing comment names the sub-issue and the range the field moves to. The target extents are reserved in
@@ -114,14 +114,14 @@ public static class EventIdRanges
     // ── CM-6 Event sourcing (Marten) ───────────────────────────────────────
 
     /// <summary>Encina.Audit.Marten — event-sourced audit store.</summary>
-    public static readonly (int Min, int Max) AuditMarten = (2550, 2599); // moves to 11300-11349 in #4007 CM-6
+    public static readonly (int Min, int Max) AuditMarten = (11300, 11349); // moved from 2550-2599 in #4007 CM-6
 
     /// <summary>
-    /// Encina.Marten — aggregate repositories (2600-2616), event versioning (2617-2628),
-    /// snapshots (2629-2649), event metadata (2650-2663) and projections (2664-2700);
-    /// 2701-2799 free for the package.
+    /// Encina.Marten — aggregate repositories (11350-11366), event versioning (11367-11378),
+    /// snapshots (11379-11399), event metadata (11400-11413) and projections (11414-11450);
+    /// 11451-11549 free for the package.
     /// </summary>
-    public static readonly (int Min, int Max) Marten = (2600, 2799); // moves to 11350-11549 in #4007 CM-6
+    public static readonly (int Min, int Max) Marten = (11350, 11549); // moved from 2600-2799 in #4007 CM-6
 
     // ═══════════════════════════════════════════════════════════════════════
     // Database, target extent 20000-20649 (#4007 DB-1, DB-2)

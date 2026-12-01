@@ -70,6 +70,7 @@ public static class CrossBorderTransferErrors
     public static EncinaError TIANotFound(Guid id) =>
         EncinaErrors.Create(
             code: TIANotFoundCode,
+            category: ErrorCategory.NotFound,
             message: $"Transfer Impact Assessment '{id}' was not found.",
             details: new Dictionary<string, object?>
             {
@@ -86,6 +87,7 @@ public static class CrossBorderTransferErrors
     public static EncinaError TIAAlreadyCompleted(Guid id) =>
         EncinaErrors.Create(
             code: TIAAlreadyCompletedCode,
+            category: ErrorCategory.Conflict,
             message: $"Transfer Impact Assessment '{id}' is already completed and cannot be modified.",
             details: new Dictionary<string, object?>
             {
@@ -105,6 +107,7 @@ public static class CrossBorderTransferErrors
     public static EncinaError TIANotAssessed(Guid id) =>
         EncinaErrors.Create(
             code: TIANotAssessedCode,
+            category: ErrorCategory.Internal, // pending decision (#3733 D30): no caller yet
             message: $"Transfer Impact Assessment '{id}' has not been risk-assessed. "
                 + "A risk assessment is required before proceeding.",
             details: new Dictionary<string, object?>
@@ -128,6 +131,7 @@ public static class CrossBorderTransferErrors
     public static EncinaError SCCAgreementNotFound(Guid id) =>
         EncinaErrors.Create(
             code: SCCAgreementNotFoundCode,
+            category: ErrorCategory.NotFound,
             message: $"SCC Agreement '{id}' was not found.",
             details: new Dictionary<string, object?>
             {
@@ -144,6 +148,7 @@ public static class CrossBorderTransferErrors
     public static EncinaError SCCAgreementAlreadyRevoked(Guid id) =>
         EncinaErrors.Create(
             code: SCCAgreementAlreadyRevokedCode,
+            category: ErrorCategory.Internal, // pending decision (#3733 D39: narrow the catch to the domain command, then Conflict; see #4689)
             message: $"SCC Agreement '{id}' has already been revoked and cannot be modified.",
             details: new Dictionary<string, object?>
             {
@@ -161,6 +166,7 @@ public static class CrossBorderTransferErrors
     public static EncinaError TransferNotFound(Guid id) =>
         EncinaErrors.Create(
             code: TransferNotFoundCode,
+            category: ErrorCategory.NotFound,
             message: $"Approved transfer '{id}' was not found.",
             details: new Dictionary<string, object?>
             {
@@ -176,6 +182,7 @@ public static class CrossBorderTransferErrors
     public static EncinaError TransferAlreadyRevoked(Guid id) =>
         EncinaErrors.Create(
             code: TransferAlreadyRevokedCode,
+            category: ErrorCategory.Internal, // pending decision (#3733 D39: narrow the catch to the domain command, then Conflict; see #4689)
             message: $"Approved transfer '{id}' has already been revoked.",
             details: new Dictionary<string, object?>
             {
@@ -214,6 +221,7 @@ public static class CrossBorderTransferErrors
     public static EncinaError TransferNotFoundByRoute(string source, string destination, string dataCategory) =>
         EncinaErrors.Create(
             code: TransferNotFoundCode,
+            category: ErrorCategory.NotFound,
             message: $"No approved transfer found for route '{source}' → '{destination}' with data category '{dataCategory}'.",
             details: new Dictionary<string, object?>
             {
@@ -233,6 +241,7 @@ public static class CrossBorderTransferErrors
     public static EncinaError TIANotFoundByRoute(string source, string destination, string dataCategory) =>
         EncinaErrors.Create(
             code: TIANotFoundCode,
+            category: ErrorCategory.NotFound,
             message: $"No Transfer Impact Assessment found for route '{source}' → '{destination}' with data category '{dataCategory}'.",
             details: new Dictionary<string, object?>
             {
@@ -254,6 +263,7 @@ public static class CrossBorderTransferErrors
     public static EncinaError InvalidStateTransition(string from, string to) =>
         EncinaErrors.Create(
             code: InvalidStateTransitionCode,
+            category: ErrorCategory.Internal, // pending decision (#3733 D39: narrow the catch to the domain command, then Conflict; see #4689)
             message: $"Invalid state transition from '{from}' to '{to}'.",
             details: new Dictionary<string, object?>
             {
@@ -271,6 +281,7 @@ public static class CrossBorderTransferErrors
     public static EncinaError StoreError(string operation, Exception exception) =>
         EncinaErrors.Create(
             code: StoreErrorCode,
+            category: ErrorCategory.Internal,
             message: $"Cross-border transfer store operation '{operation}' failed: {exception.Message}",
             exception: exception,
             details: new Dictionary<string, object?>

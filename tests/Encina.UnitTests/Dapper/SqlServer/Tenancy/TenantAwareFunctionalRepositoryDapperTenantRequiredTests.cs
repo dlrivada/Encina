@@ -62,10 +62,10 @@ public sealed class TenantAwareFunctionalRepositoryDapperTenantRequiredTests
 
         // Assert
         error.ShouldNotBeNull();
-        error.Value.GetCode().IfNone(string.Empty).ShouldBe(RepositoryErrors.TenantRequiredErrorCode);
-        error.Value.GetDetails()["Operation"].ShouldBe(ExpectedOperation(operation));
-        error.Value.GetDetails()["EntityType"].ShouldBe(nameof(TenantTestOrder));
-        error.Value.Message.ShouldNotContain("tenant-");
+        ((EncinaError)error!).GetCode().IfNone(string.Empty).ShouldBe(RepositoryErrors.TenantRequiredErrorCode);
+        ((EncinaError)error!).GetDetails()["Operation"].ShouldBe(ExpectedOperation(operation));
+        ((EncinaError)error!).GetDetails()["EntityType"].ShouldBe(nameof(TenantTestOrder));
+        ((EncinaError)error!).Message.ShouldNotContain("tenant-");
         connection.ReceivedCalls().ShouldBeEmpty();
         order.TenantId.ShouldBe(string.Empty);
     }
@@ -125,8 +125,8 @@ public sealed class TenantAwareFunctionalRepositoryDapperTenantRequiredTests
 
         // Assert
         error.ShouldNotBeNull();
-        error.Value.GetCode().IfNone(string.Empty).ShouldBe(RepositoryErrors.InvalidOperationErrorCode);
-        error.Value.GetDetails()["Operation"].ShouldBe(operation);
+        ((EncinaError)error!).GetCode().IfNone(string.Empty).ShouldBe(RepositoryErrors.InvalidOperationErrorCode);
+        ((EncinaError)error!).GetDetails()["Operation"].ShouldBe(operation);
         connection.ReceivedCalls().ShouldBeEmpty();
     }
 
