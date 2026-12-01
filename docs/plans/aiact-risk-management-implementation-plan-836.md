@@ -185,14 +185,13 @@ A wins when the register is shown to a market surveillance authority or a notifi
 | **A — The report lists accepted risks, applied mitigations, `UnresolvedRisks` (status before `Mitigated` or `Accepted`) and `IsComplete`, true only when no risk is unresolved** | Never reads as "everything handled" while a risk is open (Art. 9(5): the overall residual risk is judged acceptable) | Two more members than the issue's record |
 | **B — Accepted risks and applied mitigations only (issue text)** | Matches the issue | A report with open risks looks complete; fails open |
 
-### Chosen Option: **A — Report with unresolved risks and `IsComplete`**
+### Chosen Option: **A — Report with unresolved risks and `IsComplete`** (recommended, pending the maintainer)
 
 ### Rationale
 
-A report that cannot show an open risk is a gate that fails open; `AGENTS.md` section 3 requires compliance gates to fail closed, and Art. 9(5) asks for the overall residual risk to be judged acceptable. B is the only option that conflicts with both.
+Art. 9(5) asks for the overall residual risk to be judged acceptable and a report is read as a statement that it was; a report that cannot show an open risk reads as complete when it is not. A wins for that reason; B wins if the maintainer wants the report to be exactly the issue's record and a separate query for open risks. Neither Art. 9(5) nor `AGENTS.md` section 3 (a report is not a gate) prescribes the shape, so this is a choice, and `UnresolvedRisks` is defined by the statuses of choice 4.
 
-**Class:** Settled
-**Settled by:** Regulation (EU) 2024/1689 Art. 9(5); `AGENTS.md` section 3 (compliance and security gates fail closed)
+**Class:** Dilemma
 
 </details>
 
@@ -203,17 +202,17 @@ A report that cannot show an open risk is a gate that fails open; `AGENTS.md` se
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A — Product of ordinals on the 5x5 matrix (`(severity+1) * (likelihood+1)`, 1 to 25) and four bands (Low, Medium, High, Critical) whose lower bounds are options validated to be strictly increasing, defaults 1, 5, 10, 17** | The conventional qualitative matrix of ISO 31000 practice; transparent; configurable bands | The default bounds are a documented choice, not a legal one |
+| **A — Product of ordinals on the 5x5 matrix (`(severity+1) * (likelihood+1)`, 1 to 25) and four bands (Low, Medium, High, Critical) whose lower bounds are options validated to be strictly increasing, defaults 1, 5, 10, 17** | Transparent; configurable bands; the product of ordinals is the common qualitative matrix | The default bounds follow no cited standard: ISO 31000 and Art. 9 prescribe no scale, so they are a documented default of this package |
 | **B — A fixed lookup table** | Explicit cells | Not configurable; 25 cells to maintain |
+| **C — Bands only from options, no default (the application must set them)** | No unjustified default | Every adopter must invent bounds before the first score |
 
-### Chosen Option: **A — Product score with configurable bands**
+### Chosen Option: **A — Product score, configurable bands, documented defaults** (recommended, pending the maintainer)
 
 ### Rationale
 
-The issue asks for "severity x likelihood matrix calculation" and cites ISO 31000:2018. Art. 9 prescribes no scale, so the bands are options with documented defaults.
+The issue asks for "severity x likelihood matrix calculation" and cites ISO 31000:2018, which prescribes no scale; the defaults are therefore the maintainer's to confirm. A wins for a working default; C wins if the maintainer prefers that no default be mistaken for a legal threshold.
 
-**Class:** Trivial
-**Settled by:** issue #836 (acceptance criterion "Risk severity x likelihood matrix calculation", reference ISO 31000:2018); Regulation (EU) 2024/1689 Art. 9 (no prescribed scale)
+**Class:** Dilemma
 
 </details>
 
@@ -244,15 +243,16 @@ A follows the issue; B wins for a team that assesses risks before it registers t
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A — Stamp `TenantId` and `ModuleId` on every event and read model; scope every read and write by the ambient tenant; fail closed with `aiact.risk_tenant_required` when a multi-tenant application (the `MultiTenancyMarker` is registered) has no tenant; one public helper `AIActTenantScope` in the core, owned by this plan, reused by #837, #839 and #844** | No cross-tenant read from day one (the class of #1315 and #1949); no stream migration later; one implementation for four packages | A core PR (PR-4) before the other three packages can finish their services |
+| **A — Stamp `TenantId` and `ModuleId` on every event and read model; scope every read and write by the ambient tenant; fail closed with the one existing code `aiact.tenant_context_required` (#847's `AIActErrors`; no second or third code) when a multi-tenant application (the `MultiTenancyMarker` is registered) has no tenant; one public helper `AIActTenantScope` in the core, owned by this plan, reused by #837, #839 and #844; the nullable override is a parameter of `Resolve(bool? requireTenant)`, filled from `AIActOptions.RequireTenantContext` (#845), because a core singleton takes no per-package options; every write loads the aggregate by `Guid` (not tenant aware) and then compares its `TenantId` with the scope, a mismatch answering not found** | No cross-tenant read or write from day one (the class of #1315 and #1949); no stream migration later; one implementation for four packages; one error code | A core PR (PR-4) before the other three packages can finish their services; #847's `DefaultAISystemService` keeps its own tenant code until a follow-up adopts the helper |
 | **B — The same, with an internal copy of the logic in each package** | No core change; packages independent | The same 30 lines in four packages, four test sets |
 | **C — No tenant scope (an organization-wide register)** | Smallest | A multi-tenant host shares one register with no fail-closed check; stamping tenants later needs an event upcaster |
+| **D — Wait for and reuse `ITenantScopeResolver` of #1257 (named by the #845 plan as the shared resolver over `IRequestContextAccessor` and `MultiTenancyMarker`) instead of a new helper** | No second shared resolver in the family | #1257 has no implementation issue ready; this plan and the three after it wait for an unplanned type |
 
 ### Chosen Option: **A — Stamp, scope and fail closed, with a shared core helper** (recommended, pending the maintainer)
 
 ### Rationale
 
-A wins because the compliance gates fail closed (`AGENTS.md` section 3, SPEC-002 DEC-006) and one helper is cheaper than four copies; B wins if the maintainer does not want a new public type in the core; C wins for a deployment with one organization. The tenant comes from `IRequestContextAccessor.RequestContext?.TenantId`; the tenancy-on signal is `MultiTenancyMarker` through `IServiceProviderIsService`. Stream ids are random GUIDs and nothing is keyed by tenant, so no tenant-qualified id exists and the reserved `default` segment does not apply; another tenant's id reads as not found (the scoped query returns no row), so existence is not revealed. Per-tenant behavior stays in #845.
+A wins because the compliance gates fail closed (`AGENTS.md` section 3, SPEC-002 DEC-006) and one helper is cheaper than four copies; B wins if the maintainer does not want a new public type in the core; C wins for a deployment with one organization; D wins if the maintainer wants one resolver across the whole SPEC-002 family and accepts waiting for #1257 (then `AIActTenantScope` is a thin adapter or is dropped). `IRequestContextAccessor` is registered by #847's `AddEncinaAIAct` change; the DI test builds the provider with `AddEncinaAIAct` absent and present and proves the helper resolves in both. The tenant comes from `IRequestContextAccessor.RequestContext?.TenantId`; the tenancy-on signal is `MultiTenancyMarker` through `IServiceProviderIsService`. Stream ids are random GUIDs and nothing is keyed by tenant, so no tenant-qualified id exists and the reserved `default` segment does not apply; another tenant's id reads as not found (the scoped query returns no row), so existence is not revealed. Per-tenant behavior stays in #845.
 
 **Class:** Dilemma
 
