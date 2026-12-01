@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Security.AntiTampering.Benchmarks.HMACSignerBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 9V74 3.58GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.96 GB Available
+.NET SDK 11.0.100
+  [Host]     : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  Job-YFEFPZ : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  ShortRun   : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code>WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method              </th><th>Job </th><th>IterationCount</th><th>LaunchCount</th><th>Mean</th><th>Error</th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Gen0</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>Sign_SHA256_MediumPayload</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>2.797 μs</td><td>0.0119 μs</td><td>0.0078 μs</td><td>1.23</td><td>0.01</td><td>0.1068</td><td>1.75 KB</td><td>1.00</td>
+</tr><tr><td>Sign_SHA384_SmallPayload</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>3.117 μs</td><td>0.0062 μs</td><td>0.0032 μs</td><td>1.37</td><td>0.01</td><td>0.1068</td><td>1.8 KB</td><td>1.03</td>
+</tr><tr><td>Sign_SHA512_SmallPayload</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>3.027 μs</td><td>0.0164 μs</td><td>0.0109 μs</td><td>1.33</td><td>0.01</td><td>0.1106</td><td>1.87 KB</td><td>1.07</td>
+</tr><tr><td>Sign_SHA256_LargePayload</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>38.709 μs</td><td>0.1938 μs</td><td>0.1282 μs</td><td>17.06</td><td>0.08</td><td>0.0610</td><td>1.75 KB</td><td>1.00</td>
+</tr><tr><td>Sign_SHA256_SmallPayload</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>2.269 μs</td><td>0.0127 μs</td><td>0.0084 μs</td><td>1.00</td><td>0.00</td><td>0.1068</td><td>1.75 KB</td><td>1.00</td>
+</tr><tr><td>SignAndVerify_Roundtrip</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>5.124 μs</td><td>0.0283 μs</td><td>0.0187 μs</td><td>2.26</td><td>0.01</td><td>0.2060</td><td>3.48 KB</td><td>1.99</td>
+</tr><tr><td>Verify_SHA256_SmallPayload</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>2.524 μs</td><td>0.0250 μs</td><td>0.0148 μs</td><td>1.11</td><td>0.01</td><td>0.1068</td><td>1.8 KB</td><td>1.03</td>
+</tr><tr><td>Sign_SHA256_MediumPayload</td><td>ShortRun</td><td>3</td><td>1</td><td>2.854 μs</td><td>0.1225 μs</td><td>0.0067 μs</td><td>1.24</td><td>0.00</td><td>0.1068</td><td>1.75 KB</td><td>1.00</td>
+</tr><tr><td>Sign_SHA384_SmallPayload</td><td>ShortRun</td><td>3</td><td>1</td><td>3.096 μs</td><td>2.0089 μs</td><td>0.1101 μs</td><td>1.35</td><td>0.04</td><td>0.1068</td><td>1.8 KB</td><td>1.03</td>
+</tr><tr><td>Sign_SHA512_SmallPayload</td><td>ShortRun</td><td>3</td><td>1</td><td>3.168 μs</td><td>0.9100 μs</td><td>0.0499 μs</td><td>1.38</td><td>0.02</td><td>0.1106</td><td>1.87 KB</td><td>1.07</td>
+</tr><tr><td>Sign_SHA256_LargePayload</td><td>ShortRun</td><td>3</td><td>1</td><td>38.556 μs</td><td>0.7161 μs</td><td>0.0393 μs</td><td>16.81</td><td>0.04</td><td>0.0610</td><td>1.75 KB</td><td>1.00</td>
+</tr><tr><td>Sign_SHA256_SmallPayload</td><td>ShortRun</td><td>3</td><td>1</td><td>2.294 μs</td><td>0.1046 μs</td><td>0.0057 μs</td><td>1.00</td><td>0.00</td><td>0.1068</td><td>1.75 KB</td><td>1.00</td>
+</tr><tr><td>SignAndVerify_Roundtrip</td><td>ShortRun</td><td>3</td><td>1</td><td>4.970 μs</td><td>0.3191 μs</td><td>0.0175 μs</td><td>2.17</td><td>0.01</td><td>0.2060</td><td>3.48 KB</td><td>1.99</td>
+</tr><tr><td>Verify_SHA256_SmallPayload</td><td>ShortRun</td><td>3</td><td>1</td><td>2.453 μs</td><td>0.1862 μs</td><td>0.0102 μs</td><td>1.07</td><td>0.00</td><td>0.1068</td><td>1.8 KB</td><td>1.03</td>
+</tr></tbody></table>
+</body>
+</html>

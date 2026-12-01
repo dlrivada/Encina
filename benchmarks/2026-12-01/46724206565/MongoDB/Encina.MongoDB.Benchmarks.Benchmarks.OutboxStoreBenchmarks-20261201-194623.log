@@ -1,0 +1,233 @@
+// Validating benchmarks:
+// ***** BenchmarkRunner: Start   *****
+// ***** Found 2 benchmark(s) in total *****
+// ***** Building 1 exe(s) in Parallel: Start   *****
+// start dotnet restore gen.csproj /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.MongoDB.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.MongoDB.Benchmarks/.bdn/1
+// command took 2.58 sec and exited with 0
+// start dotnet build gen.csproj -f net11.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.MongoDB.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --no-restore --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.MongoDB.Benchmarks/.bdn/1
+// command took 116.98 sec and exited with 0
+// start dotnet build gen.csproj -f net11.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.MongoDB.Benchmarks/.bdn/1/a --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.MongoDB.Benchmarks/.bdn/1
+// command took 7.6 sec and exited with 0
+// ***** Done, took 00:02:07 (127.44 sec)   *****
+// Found 2 benchmarks:
+//   OutboxStoreBenchmarks.AddAsync_Single: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+//   OutboxStoreBenchmarks.GetPendingMessagesAsync_Batch100: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+// **************************
+// Benchmark: OutboxStoreBenchmarks.AddAsync_Single: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.MongoDB.Benchmarks-gen.dll --ipcPort 42849 --benchmarkName Encina.MongoDB.Benchmarks.Benchmarks.OutboxStoreBenchmarks.AddAsync_Single --job ShortRun --diagnoserRunMode 3 --benchmarkId 0 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.MongoDB.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+[testcontainers.org 00:00:00.27] Connected to Docker:
+  Host: unix:///var/run/docker.sock
+  Server Version: 29.4.2
+  Kernel Version: 7.0.0-1020-azure
+  API Version: 1.54
+  Operating System: Ubuntu 26.04.1 LTS
+  Total Memory: 15.61 GB
+[testcontainers.org 00:00:00.32] Searching Docker registry credential in CredsStore
+[testcontainers.org 00:00:00.32] Searching Docker registry credential in CredHelpers
+[testcontainers.org 00:00:00.32] Searching Docker registry credential in Auths
+[testcontainers.org 00:00:00.32] Searching Docker registry credential in Auths
+[testcontainers.org 00:00:00.33] Docker registry credential https://index.docker.io/v1/ found
+[testcontainers.org 00:00:00.85] Docker image testcontainers/ryuk:0.14.0@sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0 created
+[testcontainers.org 00:00:01.04] Docker container 019d93f6c9eb created
+[testcontainers.org 00:00:01.14] Start Docker container 019d93f6c9eb
+[testcontainers.org 00:00:01.36] Wait for Docker container 019d93f6c9eb to complete readiness checks
+[testcontainers.org 00:00:02.39] Docker container 019d93f6c9eb ready
+[testcontainers.org 00:00:07.82] Docker image mongo:7 created
+[testcontainers.org 00:00:12.27] Docker container b7a9046a00ab created
+[testcontainers.org 00:00:12.27] Start Docker container b7a9046a00ab
+[testcontainers.org 00:00:12.38] Wait for Docker container b7a9046a00ab to complete readiness checks
+[testcontainers.org 00:00:15.40] Docker container b7a9046a00ab ready
+WorkloadJitting  1: 1 op, 1198791.00 ns, 1.1988 ms/op
+
+WorkloadPilot    1: 1 op, 702773.00 ns, 702.7730 us/op
+
+WorkloadPilot    1: 16 op, 5613619.00 ns, 350.8512 us/op
+WorkloadPilot    2: 32 op, 10545366.00 ns, 329.5427 us/op
+WorkloadPilot    3: 64 op, 21110040.00 ns, 329.8444 us/op
+WorkloadPilot    4: 128 op, 41690628.00 ns, 325.7080 us/op
+WorkloadPilot    5: 256 op, 84494261.00 ns, 330.0557 us/op
+WorkloadPilot    6: 512 op, 171064373.00 ns, 334.1101 us/op
+WorkloadPilot    7: 1024 op, 323868562.00 ns, 316.2779 us/op
+WorkloadPilot    8: 2048 op, 631140298.00 ns, 308.1740 us/op
+
+WorkloadWarmup   1: 2048 op, 638168024.00 ns, 311.6055 us/op
+WorkloadWarmup   2: 2048 op, 640815410.00 ns, 312.8981 us/op
+WorkloadWarmup   3: 2048 op, 638709185.00 ns, 311.8697 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 2048 op, 638787320.00 ns, 311.9079 us/op
+WorkloadActual   2: 2048 op, 635627737.00 ns, 310.3651 us/op
+WorkloadActual   3: 2048 op, 649026071.00 ns, 316.9073 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 2048 op, 639220859.00 ns, 312.1196 us/op
+[testcontainers.org 00:00:21.86] Delete Docker container b7a9046a00ab
+WorkloadResult   1: 2048 op, 638787320.00 ns, 311.9079 us/op
+WorkloadResult   2: 2048 op, 635627737.00 ns, 310.3651 us/op
+WorkloadResult   3: 2048 op, 649026071.00 ns, 316.9073 us/op
+// GC:  2 0 0 43582688 2048
+
+// AfterAll
+// Benchmark Process 3736 has exited with code 0.
+
+Mean = 313.060 μs, StdErr = 1.974 μs (0.63%), N = 3, StdDev = 3.420 μs
+Min = 310.365 μs, Q1 = 311.136 μs, Median = 311.908 μs, Q3 = 314.408 μs, Max = 316.907 μs
+IQR = 3.271 μs, LowerFence = 306.230 μs, UpperFence = 319.314 μs
+ConfidenceInterval = [250.669 μs; 375.452 μs] (CI 99.9%), Margin = 62.391 μs (19.93% of Mean)
+Skewness = 0.3, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 1 (50.0 %) benchmark(s) to run. Estimated finish 2026-12-01 19:49 (0h 0m from now) **
+// **************************
+// Benchmark: OutboxStoreBenchmarks.GetPendingMessagesAsync_Batch100: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.MongoDB.Benchmarks-gen.dll --ipcPort 40751 --benchmarkName Encina.MongoDB.Benchmarks.Benchmarks.OutboxStoreBenchmarks.GetPendingMessagesAsync_Batch100 --job ShortRun --diagnoserRunMode 3 --benchmarkId 1 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.MongoDB.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+[testcontainers.org 00:00:00.26] Connected to Docker:
+  Host: unix:///var/run/docker.sock
+  Server Version: 29.4.2
+  Kernel Version: 7.0.0-1020-azure
+  API Version: 1.54
+  Operating System: Ubuntu 26.04.1 LTS
+  Total Memory: 15.61 GB
+[testcontainers.org 00:00:00.56] Docker container 0c1ebb64de61 created
+[testcontainers.org 00:00:00.64] Start Docker container 0c1ebb64de61
+[testcontainers.org 00:00:00.77] Wait for Docker container 0c1ebb64de61 to complete readiness checks
+[testcontainers.org 00:00:01.81] Docker container 0c1ebb64de61 ready
+[testcontainers.org 00:00:01.89] Docker container c8cc7d0547f3 created
+[testcontainers.org 00:00:01.90] Start Docker container c8cc7d0547f3
+[testcontainers.org 00:00:02.00] Wait for Docker container c8cc7d0547f3 to complete readiness checks
+[testcontainers.org 00:00:05.03] Docker container c8cc7d0547f3 ready
+WorkloadJitting  1: 1 op, 125036165.00 ns, 125.0362 ms/op
+
+WorkloadPilot    1: 1 op, 1488667.00 ns, 1.4887 ms/op
+
+WorkloadPilot    1: 16 op, 12199926.00 ns, 762.4954 us/op
+WorkloadPilot    2: 32 op, 22180901.00 ns, 693.1532 us/op
+WorkloadPilot    3: 64 op, 44572884.00 ns, 696.4513 us/op
+WorkloadPilot    4: 128 op, 90392690.00 ns, 706.1929 us/op
+WorkloadPilot    5: 256 op, 178219711.00 ns, 696.1707 us/op
+WorkloadPilot    6: 512 op, 345497374.00 ns, 674.7996 us/op
+WorkloadPilot    7: 1024 op, 694364378.00 ns, 678.0902 us/op
+
+WorkloadWarmup   1: 1024 op, 690528025.00 ns, 674.3438 us/op
+WorkloadWarmup   2: 1024 op, 689371065.00 ns, 673.2139 us/op
+WorkloadWarmup   3: 1024 op, 698140046.00 ns, 681.7774 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 1024 op, 731169243.00 ns, 714.0325 us/op
+WorkloadActual   2: 1024 op, 687437980.00 ns, 671.3262 us/op
+WorkloadActual   3: 1024 op, 689805193.00 ns, 673.6379 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1024 op, 691157721.00 ns, 674.9587 us/op
+[testcontainers.org 00:00:12.13] Delete Docker container c8cc7d0547f3
+WorkloadResult   1: 1024 op, 731169243.00 ns, 714.0325 us/op
+WorkloadResult   2: 1024 op, 687437980.00 ns, 671.3262 us/op
+WorkloadResult   3: 1024 op, 689805193.00 ns, 673.6379 us/op
+// GC:  5 0 0 98237768 1024
+
+// AfterAll
+// Benchmark Process 4221 has exited with code 0.
+
+Mean = 686.332 μs, StdErr = 13.866 μs (2.02%), N = 3, StdDev = 24.017 μs
+Min = 671.326 μs, Q1 = 672.482 μs, Median = 673.638 μs, Q3 = 693.835 μs, Max = 714.032 μs
+IQR = 21.353 μs, LowerFence = 640.452 μs, UpperFence = 725.865 μs
+ConfidenceInterval = [248.173 μs; 1,124.491 μs] (CI 99.9%), Margin = 438.159 μs (63.84% of Mean)
+Skewness = 0.38, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 0 (0.0 %) benchmark(s) to run. Estimated finish 2026-12-01 19:49 (0h 0m from now) **
+// ***** BenchmarkRunner: Finish  *****
+
+// * Export *
+  artifacts/performance/MongoDB/results/Encina.MongoDB.Benchmarks.Benchmarks.OutboxStoreBenchmarks-report.csv
+  artifacts/performance/MongoDB/results/Encina.MongoDB.Benchmarks.Benchmarks.OutboxStoreBenchmarks-report-github.md
+  artifacts/performance/MongoDB/results/Encina.MongoDB.Benchmarks.Benchmarks.OutboxStoreBenchmarks-report.html
+  artifacts/performance/MongoDB/results/Encina.MongoDB.Benchmarks.Benchmarks.OutboxStoreBenchmarks-report-full-compressed.json
+
+// * Detailed results *
+OutboxStoreBenchmarks.AddAsync_Single: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 313.060 μs, StdErr = 1.974 μs (0.63%), N = 3, StdDev = 3.420 μs
+Min = 310.365 μs, Q1 = 311.136 μs, Median = 311.908 μs, Q3 = 314.408 μs, Max = 316.907 μs
+IQR = 3.271 μs, LowerFence = 306.230 μs, UpperFence = 319.314 μs
+ConfidenceInterval = [250.669 μs; 375.452 μs] (CI 99.9%), Margin = 62.391 μs (19.93% of Mean)
+Skewness = 0.3, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[308.024 μs ; 320.019 μs) | @@@
+---------------------------------------------------
+
+OutboxStoreBenchmarks.GetPendingMessagesAsync_Batch100: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 686.332 μs, StdErr = 13.866 μs (2.02%), N = 3, StdDev = 24.017 μs
+Min = 671.326 μs, Q1 = 672.482 μs, Median = 673.638 μs, Q3 = 693.835 μs, Max = 714.032 μs
+IQR = 21.353 μs, LowerFence = 640.452 μs, UpperFence = 725.865 μs
+ConfidenceInterval = [248.173 μs; 1,124.491 μs] (CI 99.9%), Margin = 438.159 μs (63.84% of Mean)
+Skewness = 0.38, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[670.823 μs ; 714.536 μs) | @@@
+---------------------------------------------------
+
+// * Summary *
+
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 9V74 3.67GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 10.16 GB Available
+.NET SDK 11.0.100
+  [Host]   : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  ShortRun : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+
+Job=ShortRun  IterationCount=3  LaunchCount=1  
+WarmupCount=3  
+
+| Method                           | Mean     | Error     | StdDev   | Ratio | RatioSD | Gen0   | Allocated | Alloc Ratio |
+|--------------------------------- |---------:|----------:|---------:|------:|--------:|-------:|----------:|------------:|
+| AddAsync_Single                  | 313.1 μs |  62.39 μs |  3.42 μs |  1.00 |    0.00 | 0.9766 |  20.78 KB |        1.00 |
+| GetPendingMessagesAsync_Batch100 | 686.3 μs | 438.16 μs | 24.02 μs |  2.19 |    0.07 | 4.8828 |  93.69 KB |        4.51 |
+
+// * Legends *
+  Mean        : Arithmetic mean of all measurements
+  Error       : Half of 99.9% confidence interval
+  StdDev      : Standard deviation of all measurements
+  Ratio       : Mean of the ratio distribution ([Current]/[Baseline])
+  RatioSD     : Standard deviation of the ratio distribution ([Current]/[Baseline])
+  Gen0        : GC Generation 0 collects per 1000 operations
+  Allocated   : Allocated memory per single operation (managed only, inclusive, 1KB = 1024B)
+  Alloc Ratio : Allocated memory ratio distribution ([Current]/[Baseline])
+  1 μs        : 1 Microsecond (0.000001 sec)
+
+// * Diagnostic Output - MemoryDiagnoser *
+
+
+// ***** BenchmarkRunner: End *****
+Run time: 00:00:35 (35.11 sec), executed benchmarks: 2
+
+Global total time: 00:02:42 (162.88 sec), executed benchmarks: 2
+// * Artifacts cleanup *
+Artifacts cleanup is finished
