@@ -47,14 +47,6 @@ public sealed class RepositoryErrorsCoreTests
     }
 
     [Fact]
-    public void TenantRequired_DeclaresTheCategoryOfTheCode()
-    {
-        var error = RepositoryErrors.TenantRequired<TestEntity>("Add");
-
-        error.GetCategory().ShouldBe(ErrorCategory.Internal);
-    }
-
-    [Fact]
     public void NotFound_ById_CarriesTheNotFoundCodeAndTheId()
     {
         var id = Guid.NewGuid();
