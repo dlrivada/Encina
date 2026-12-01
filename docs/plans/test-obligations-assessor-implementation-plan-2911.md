@@ -19,7 +19,7 @@ Create the agent `test-obligations-assessor` (Sonnet, high effort) that decides,
 |---|---|---|
 | The assessor, its lessons file, a verdict schema | none | `Select-String` for `verdictDate`, `obligations verdict`, `obligations-assessor` over `.github/scripts`, `docs/testing`, `.claude/skills`, `.claude/agents` and `.claude/hooks` finds nothing |
 | Per-file obligations model | `.github/scripts/coverage-report.cs:2638` (`record ManifestFileEntry`: `defaultTests`, `override`, `targets`, `justifications`) | Done (#1762); no verdict, no date, no assessor |
-| Structural check of targets and justifications | `coverage-report.cs:449` (`FindJustificationProblems`), run by `--check-justifications` and by `--self-test` (`:1051`) in the CI step at `ci.yml:625-628` | Done; accepts any non-blank sentence |
+| Structural check of targets and justifications | `coverage-report.cs:449` (`FindJustificationProblems`), run by `--check-justifications` and by `--self-test` (`:1051`) in the CI step at `ci.yml:625-629` | Done; accepts any non-blank sentence |
 | Deterministic zero classification, part (1) of the #2890 decision | `coverage-report.cs` `ZeroClassifier`, `--check-zeros` (`:728`), `--classify-zero` (`:670`) | Done and report-only unless `--enforce`; the header says wiring into CI is not done |
 | Part (2) of the #2890 decision: a `src/` file with no verdict or a stale one fails CI | none | **Open**; it needs the verdict this plan defines |
 | Agents, delegation table, hooks table | `.claude/agents/README.md` (agent table, "Delegation (mandatory)", "Hooks"), 15 agent files in `.claude/agents/`, lessons in `.claude/agents/lessons/` (8 files, `test-auditor.md` among them) | Done; the assessor is in none of them |
@@ -36,7 +36,7 @@ Create the agent `test-obligations-assessor` (Sonnet, high effort) that decides,
 5. **PR-5**: documentation (methodology page, ADR, `AI-DEVELOPMENT-MODEL.md`) and the changelog fragment.
 6. **Seeding** (not a PR of this plan, one pull request per package, run by the assessor under the new brief rule): verdicts for the 223 zero targets first, as the issue asks.
 
-Wiring `--check-verdicts --enforce` into the CI workflow is a `.github/workflows/*` change, which stays with the orchestrator, and turning it on is #2890's remainder (Dilemma 2).
+Wiring `--check-verdicts --enforce` into the CI workflow is a `.github/workflows/*` change, which stays with the orchestrator, and turning it on is #2890's remainder (no Dilemma of this plan covers it). **Acceptance criterion 5 of the issue ("the tripwire of #2890 consumes the verdicts: a missing or stale verdict fails CI") is not met by this plan's pull requests**: they deliver the reader (`--check-verdicts`) and the schema check; the failing CI step is the workflow change plus #2890, deferred to them.
 
 - **Affected packages**: none of the library. Touched: `.claude/agents/`, `.claude/hooks/`, `.claude/skills/`, `.github/scripts/coverage-report.cs`, `.github/coverage-manifest/` (verdict blocks during seeding), `docs/testing/`, `docs/architecture/adr/`.
 - **Provider category**: none (not applicable: no provider-dependent code; the 10-provider, caching, transport, lock and validation matrices do not apply).
@@ -95,16 +95,16 @@ The decision text says "Its verdicts are recorded in the coverage manifest, wher
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Only the orchestrator spawns the assessor: it is absent from the `issue-worker` allowlist of `block-worker-spawn.ps1` (line 55), and the assessor's own allowlist is empty, so no worker can invoke or impersonate it** | Distinctness holds by construction, with no new check | A reviewer who edits the allowlist could remove it (visible in a hook diff, covered by the hook tests) |
+| **A) Only the orchestrator spawns the assessor: it is absent from the `issue-worker` allowlist of `block-worker-spawn.ps1` (line 55), and the assessor's own allowlist is empty, so no worker can start it. Residual, stated: a worker can still ask `mechanical-fixer` (in its allowlist, and the owner of manifest edits per `enforce-path-ownership.ps1:446-448`) to write a `verdict` block, and `FindVerdictProblems` can check only the `test-obligations-assessor/` prefix of `assessor`, so the property is self-attested like the `Obligations:` line; the checks that catch a forged block are the `adversarial-reviewer` and the PR reviewer comparing the run id with the usage ledger (`artifacts/agent-usage/ledger.csv`, git-ignored, so not a CI check)** | No worker can start the assessor; no new hook logic; the forgery path is named and reviewable | A forged block is detectable by review only |
 | **B) The worker may spawn it and the hook compares agent identities** | The worker owns the sequence | The hook cannot tell an honest spawn from a worker that writes its own verdict text; more logic than A |
 
-### Chosen Option: **A, orchestrator-only spawn**
+### Chosen Option: **A, orchestrator-only spawn with the residual stated** (recommended, pending the maintainer)
 
 ### Rationale
 
-The decision says the agent "always runs as a party distinct from the code's author"; a party that the author cannot start is distinct without any comparison. The `issue-worker` allowlist is `ci-diagnoser, mechanical-fixer, Explore, adversarial-reviewer, docs-writer, docs-reviewer, local-ai-standin` (`block-worker-spawn.ps1:55`) and a test in PR-1 asserts the assessor is not in it.
+The decision says the agent "always runs as a party distinct from the code's author". A makes the honest path the only path a worker can take and names the dishonest one; B wins if the maintainer wants a machine-checkable run id (then the verdict gains a signature written by the SubagentStop hook, a larger change). The `issue-worker` allowlist is `ci-diagnoser, mechanical-fixer, Explore, adversarial-reviewer, docs-writer, docs-reviewer, local-ai-standin` (`block-worker-spawn.ps1:55`) and a test in PR-1 asserts the assessor is not in it.
 
-**Class:** Settled
+**Class:** Dilemma
 **Settled by:** the #2890 decision comment of 2026-10-26 ("always runs as a party distinct from the code's author"); #2911 body (Proposed Solution, hooks follow `test-auditor.md`)
 
 </details>
@@ -144,7 +144,7 @@ A wins because the existing gates (`target-ratchet` in `ci-result`, `--check-jus
 
 ### Rationale
 
-C wins in CI jobs with a shallow checkout and for same-day edits; A wins if the maintainer wants a comment edit never to cost a re-assessment (then the check compares the date and the jobs that run it use `fetch-depth: 0`). The cost of B and C is bounded: a re-assessment of an unchanged-in-substance file is the idempotent case (a verdict whose file is unchanged is never re-assessed, row 9 of the matrix), and the assessor may answer "unchanged in substance" by writing the new `sourceBlob` with its date after one read.
+C wins in CI jobs with a shallow checkout and for same-day edits; A wins if the maintainer wants a comment edit never to cost a re-assessment (then the check compares the date and the jobs that run it use `fetch-depth: 0`). The cost of B and C is bounded: a re-assessment of an unchanged-in-substance file is the idempotent case (a verdict whose file is unchanged is never re-assessed, row 9 of the matrix), and the assessor may answer "unchanged in substance" by writing the new `sourceBlob` with its date after one read. The cost that does apply to every file a pull request changes: the verdict recorded before the code describes the old blob, and the worker's own edit makes it stale (under A the date, equally). So each touched file is assessed twice: before the code (the targets the worker aims at) and after the worker's last commit to the file (a re-stamp, Phase 4 task 1), which the `pr-cycle` order runs before `--check-verdicts`. Dilemma 4 follows this choice (its block holds `sourceBlob`).
 
 **Class:** Dilemma
 
@@ -218,7 +218,7 @@ Only A keeps an audit read-only; the path-ownership rule of PR-1 allows `.github
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) A new hook `check-brief-obligations.ps1` on the `Agent` matcher: when the brief names a `src/` path (a token starting `src/` or `src\`), it requires exactly one line `Obligations: assessed <yyyy-MM-dd> run <id>` or `Obligations: none, <reason>` (the reason must say the brief lists no `src/` file); it does not read the manifest** | Cheap; the same shape as the `Size:` line the template gate already requires; no second implementation of staleness (the C# check is the single one) | The line is self-attested; the CI tripwire and the reviewer verify the content |
+| **A) A new hook `check-brief-obligations.ps1` on the `Agent` matcher: when the brief names a `src/` path (a token starting `src/` or `src\`), it requires exactly one line `Obligations: assessed <yyyy-MM-dd> run <id>` or `Obligations: none, <reason>` (a reason of at least 10 characters, accepted for a docs-only or tooling brief that names `src/` only as a reference and lists no `src/` file to change; the hook cannot judge the reason, the reviewer does); it does not read the manifest** | Cheap; the same shape as the `Size:` line the template gate already requires; no second implementation of staleness (the C# check is the single one) | The line is self-attested; the CI tripwire and the reviewer verify the content |
 | **B) The hook also reads the manifest and compares `sourceBlob` for each named file** | Verifies content at spawn time | A second implementation of the staleness rule in PowerShell next to the C# one, which can drift; the brief often names a folder, not files |
 | **C) Add the third gate inside `check-target-issue-template.ps1`** | One hook file for all brief gates | That hook fails closed on `gh` and is already 14.7 KB; a separate file keeps each gate testable alone |
 
@@ -292,8 +292,8 @@ REFERENCE FILES: .claude/agents/test-auditor.md, .claude/agents/README.md, .clau
 
 1. `.github/scripts/coverage-report.cs` (modified): add `[JsonPropertyName("verdict")] ManifestVerdict? Verdict` to `ManifestFileEntry` (`:2638`) and `record ManifestVerdict(string? Assessor, string? VerdictDate, string? SourceBlob, Dictionary<string, VerdictFlagNote>? Flags)` with `VerdictFlagNote(string? Construct, List<VerdictLine>? Lines)` and `VerdictLine(string Range, string Direction, double? Target, string Reason)`.
 2. Same file: `FindVerdictProblems` (called from `FindJustificationProblems` so `--check-justifications` validates the structure on every pull request): a verdict needs a non-blank `assessor` that starts `test-obligations-assessor/`, a `verdictDate` that parses as yyyy-MM-dd and is not in the future, a non-blank `sourceBlob` of 40 hex characters, flag names among the five, a `construct` only on a flag whose target is 0 and only a value of the closed list printed by `ZeroClassifier`, line ranges `a-b` with `a <= b`, a `direction` of `raise` or `lower`, a `target` 0-100 for a line argument, and a non-blank `reason`; a verdict on a file with no `targets` is a problem.
-3. Same file: `--check-verdicts [--files-from <list>] [--enforce] [--require-all] [--output <dir>]`, modelled on `--check-zeros` (`RunCheckZeros`, `:728`): for each `src/` file in scope, `git hash-object <file>` is compared with `sourceBlob`; findings are `missing` (no verdict) and `stale` (blob differs); writes `<output>/check-verdicts.json`; report-only unless `--enforce` (exit 1); with `--files-from` only those files are judged (choice 6A); `--require-all` judges every file. A path the check cannot read is its own finding, never a silent pass (fail closed).
-4. Same file: self-test (`RunSelfTest`, `:1051`) fixtures: one valid verdict, and one rejected case for each rule of task 2, for `missing`, for `stale`, for a file renamed after assessment and for the unreadable path.
+3. Same file: `--check-verdicts [--files-from <list>] [--enforce] [--require-all] [--output <dir>]`, modelled on `--check-zeros` (`RunCheckZeros`, `:728`): for each `src/` file in scope, `git hash-object <file>` is compared with `sourceBlob`; findings are `missing` (no verdict) and `stale` (blob differs); writes `<output>/check-verdicts.json`; report-only unless `--enforce` (exit 1); with `--files-from` only those files are judged (choice 6A); `--require-all` judges every file. The scope is the existing `.cs` files under `src/` that have a manifest entry (as `--check-targets` does with `--files-from`, `coverage-report.cs:598`): a deleted or renamed file, and a non-`.cs` file of the list (`PublicAPI`, README, csproj), are ignored; a file in scope that cannot be read is its own finding, never a silent pass (fail closed).
+4. Same file: self-test (`RunSelfTest`, `:1051`) fixtures: one valid verdict, and one rejected case for each rule of task 2, for `missing`, for `stale`, for a file renamed after assessment, for a deleted file and a non-`.cs` path in the list (ignored) and for the unreadable in-scope path.
 5. `.github/coverage-manifest/Encina.json` is not touched: no seeding in this PR.
 6. The CI wiring (`ci.yml` step that runs `--check-verdicts --files-from <pr files> --enforce`) is written in the PR description for the orchestrator; it is a `.github/workflows/*` change.
 
@@ -340,10 +340,10 @@ REFERENCE FILES: .claude/hooks/check-target-issue-template.ps1, .claude/hooks/_r
 <details>
 <summary>Tasks</summary>
 
-1. `.claude/skills/worker-brief/SKILL.md` (modified): section 1 gains the step "assessor verdict before code" (the orchestrator spawns the assessor in `record` mode on the files the brief lists, reads the verdict, and puts the `Obligations:` line in the brief); the fixed part gains the rule that the worker reads the verdict block, reports measured per-flag coverage against it and never edits it.
+1. `.claude/skills/worker-brief/SKILL.md` (modified): section 1 gains the step "assessor verdict before code" (the orchestrator spawns the assessor in `record` mode on the files the brief lists, reads the verdict, and puts the `Obligations:` line in the brief); the fixed part gains the rule that the worker reads the verdict block, reports measured per-flag coverage against it and never edits it. Re-stamp (Dilemma 5): after the worker's last commit to a `src/` file, the orchestrator spawns the assessor again in `record` mode on the touched files; "unchanged in substance" writes the new `sourceBlob` and date, a substantive change re-assesses; the orchestrator hands the manifest change to the worker's worktree as one more commit (the manifest is written by the assessor, committed by the orchestrator through a worker or `mechanical-fixer` as the hooks allow) before the PR is opened. In `record` mode the assessor never lowers a `targets` number: a lowering is a proposal in its report, and a pull request that lowers one carries the request for the `target-change-approved` label (`AGENTS.md` section 9, `target-ratchet`); a `verdict.lines` entry with direction `lower` is allowed only as an argument about lines, not as a target change.
 2. `.claude/skills/issue-audit/SKILL.md` (modified, rule (b) at `:470`): the orchestrator runs the assessor in `report` mode on the scope list next to the tests stage; the report is the baseline for the obligations findings.
 3. `.claude/agents/test-auditor.md` (modified): inputs gain `artifacts/obligations/*.md` and rule (b) compares a target with the assessor's verdict.
-4. `.claude/skills/pr-cycle/SKILL.md` (modified, section 1 "Open"): before the PR is opened, `dotnet run --file .github/scripts/coverage-report.cs -- --check-verdicts --files-from <changed files>` reports no `missing` or `stale` finding for a touched `src/` file.
+4. `.claude/skills/pr-cycle/SKILL.md` (modified, section 1 "Open"): after the re-stamp of task 1 and before the PR is opened, `dotnet run --file .github/scripts/coverage-report.cs -- --check-verdicts --files-from <changed files>` reports no `missing` or `stale` finding for a touched `src/` file.
 
 </details>
 
