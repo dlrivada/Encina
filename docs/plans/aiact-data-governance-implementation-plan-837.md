@@ -537,7 +537,7 @@ REFERENCE FILES: .claude/skills/encina-docs/SKILL.md, docs/features/, changelog.
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.Compliance.AIAct.DataGovernance` | to be assigned by the orchestrator (14 ids) | `ComplianceAIAct` 9500-9599 is fully claimed (registry claims table); unclaimed on `origin/main`: 5958-5969 inside the block the #845 plan reserves (12 ids, too few for the four packages) and 52350-52999 of the Security and compliance area. Never invented here |
+| `Encina.Compliance.AIAct.DataGovernance` | 53064-53077 (14 ids) | New block `ComplianceAIActExtended` = (53050, 53149) in the Security and compliance zone, decided by the orchestrator and grep-verified free; #836 holds 53050-53063, #839 53078-53091, #844 53092-53103, #1965 53104-53109. `ComplianceAIAct` 9500-9599 is fully claimed and nothing below 10000 is assignable. PR-7b adds this plan's claims row to `docs/engineering/eventid-block-registry.md`; PR-1 to PR-6 do not wait for the ids |
 
 ### Estimated File Count
 
@@ -554,15 +554,25 @@ Per-file coverage targets (new files; no row exists on `origin/main`; each targe
 |------|------|-------|----------|-------------|---------------|
 | `Quality/QualityCalculators.cs` (PR-2) | 100 | 0 | 0 | 0 | Pure internal functions with boundary tables; guard 0 because the type is internal and its arguments are value types or already validated records |
 | `Aggregates/DatasetGovernanceAggregate.cs` (PR-3, PR-8) | 95 | 40 | 40 | 55 | One test per transition row; guard covers the string arguments; the contract class runs the `AggregateBase` contract; integration replays real streams (Consent: unit 98, integration 58) |
-| `Events/DatasetGovernanceEvents.cs` (PR-3) | 60 | 30 | 0 | 0 | Positional records built by the aggregate tests; guard reaches constructor checks |
-| `ReadModels/DatasetProjection.cs` (PR-4, PR-8) | 95 | 20 | 30 | 50 | Replay per event; the contract class replays through the creator and handler interfaces; integration replays real streams |
-| `Services/DefaultDataQualityAssessor.cs` (PR-5, PR-8) | 90 | 30 | 40 | 50 | Fake source and mocked repositories drive every `Left` branch; the contract class asserts no passing report without evidence; integration runs a real assessment |
-| `Services/MartenDatasetRegistry.cs` (PR-6, PR-8) | 85 | 40 | 45 | 55 | Mocks drive not found versus store failure and tenant isolation; integration on PostgreSQL |
-| `Services/MartenDataLineageTracker.cs` (PR-6, PR-8) | 85 | 40 | 45 | 50 | Same reasoning, plus the rejected-dataset transition |
-| `DatasetGovernanceDataQualityValidator.cs` (PR-7, PR-8) | 90 | 30 | 45 | 0 | Delegation to the assessor and to the inner validator, both registration orders; the contract class is the `IDataQualityValidator` contract |
-| `DataGovernanceOptionsValidator.cs` (PR-5) | 100 | 3 | 0 | 0 | Table of bounds; one parameter check; `IValidateOptions` is a BCL interface |
-| `ServiceCollectionExtensions.cs` (PR-7) | 90 | 20 | 0 | 0 | The DI test in every order; guard reaches the null check and the valid-services case |
-| `Health/DataGovernanceHealthCheck.cs` (PR-7) | 95 | 20 | 0 | 0 | Healthy and unhealthy paths with mocks |
+| `Events/DatasetGovernanceEvents.cs` (PR-3) | 60 | 0 | 0 | 0 | Positional records built by the aggregate tests; no argument checks, so guard 0 |
+| `DataGovernanceErrors.cs` (PR-1) | 95 | 0 | 0 | 0 | Each factory is called by a test; no argument check |
+| `Model/DatasetType.cs`, `DataPreparationAction.cs`, `DatasetStatus.cs` (PR-1; one row each) | 0 | 0 | 0 | 0 | Enums: no executable line, exempt |
+| `Model/DatasetMetadata.cs`, `DataPreparationStep.cs`, `DataLineage.cs`, `TargetGroup.cs`, `GroupRepresentation.cs`, `DataRepresentativenessReport.cs`, `DataGapAnalysis.cs`, `DataQualityProfile.cs`, `DatasetProfile.cs`, `BiasReportReference.cs` (PR-1, PR-2, PR-5; one row each) | 60 | 0 | 0 | 0 | Records built by the calculator and service tests; no argument checks; no Encina-owned base |
+| `ReadModels/DatasetReadModel.cs` (PR-4) | 95 | 0 | 0 | 0 | The `ToMetadata` and `ToLineage` mappings are asserted |
+| `Abstractions/IDatasetRegistry.cs`, `IDataLineageTracker.cs`, `IDataQualityAssessor.cs`, `IDatasetProfileSource.cs` (PR-5, PR-6; one row each) | 0 | 0 | 0 | 0 | Interfaces with no default member: no executable line |
+| `DataGovernanceOptions.cs` (PR-6) | 100 | 0 | 0 | 0 | A property bag with the documented defaults asserted by the validator tests |
+| `Diagnostics/DataGovernanceDiagnostics.cs` (PR-7b) | 90 | 0 | 0 | 0 | Counters and tags asserted with a meter listener |
+| `Diagnostics/DataGovernanceLogMessages.cs` (PR-7b) | 0 | 0 | 0 | 0 | Source-generated `[LoggerMessage]`, exempt |
+| `Abstractions/IDataQualityValidatorComposite.cs` and `DataQualityValidatorRegistration.cs` in the core (PR-7a) | 0 / 100 | 0 / 30 | 0 / 0 | 0 / 0 | The marker is an interface (exempt); the helper is driven by the wrap, replace and leave-alone cases; its guard test reaches the null check |
+| `Evidence/DataGovernanceEvidenceSource.cs` (PR-9) | 90 | 30 | 40 | 0 | `Met`, `NotMet`, `Left` and tenant cases with fakes; the contract class asserts a failed read is never `Met` |
+| `ReadModels/DatasetProjection.cs` (PR-4 unit and guard, PR-8 contract and integration) | 95 | 20 | 30 | 50 | Replay per event; the contract class replays through the creator and handler interfaces; integration replays real streams |
+| `Services/DefaultDataQualityAssessor.cs` (PR-6, PR-8) | 90 | 30 | 40 | 50 | Fake source and mocked repositories drive every `Left` branch; the contract class asserts no passing report without evidence; integration runs a real assessment |
+| `Services/MartenDatasetRegistry.cs` (PR-5, PR-8) | 85 | 40 | 45 | 55 | Mocks drive not found versus store failure and tenant isolation; integration on PostgreSQL |
+| `Services/MartenDataLineageTracker.cs` (PR-5, PR-8) | 85 | 40 | 45 | 50 | Same reasoning, plus the rejected-dataset transition |
+| `DatasetGovernanceDataQualityValidator.cs` (PR-7b, PR-8) | 90 | 30 | 45 | 0 | Delegation to the assessor and to the inner validator, both registration orders; the contract class is the `IDataQualityValidator` contract |
+| `DataGovernanceOptionsValidator.cs` (PR-6) | 100 | 15 | 0 | 0 | Table of bounds; the guard test reaches the constructor and `Validate` null checks; `IValidateOptions` is a BCL interface |
+| `ServiceCollectionExtensions.cs` (PR-7b) | 90 | 20 | 0 | 0 | The DI test in every order; the guard test file of PR-7b reaches the null check and the valid-services case |
+| `Health/DataGovernanceHealthCheck.cs` (PR-7b) | 95 | 20 | 0 | 0 | Healthy and unhealthy paths with mocks; the same guard file reaches the constructor checks |
 
 Implementers of changed interfaces: none (`IDataQualityValidator` is not changed; one new implementer is added and the stub stays as the default). `new DatasetGovernanceAggregate` sites are the services and tests. The CRAP of each added method is at most 10: the calculators are one small method per measure.
 
@@ -611,11 +621,14 @@ REFERENCE FILES: src/Encina.Compliance.Consent/, src/Encina.Compliance.AIAct/Def
 | Prerequisite | State | Effect |
 |--------------|-------|--------|
 | #847 AIAct on Marten | Open, plan on `main` | PR-5 and later need `IAISystemService` |
-| #836 PR-4 (`AIActTenantScope`) | Plan on `main` | PR-5 and later; PR-1 to PR-4 need nothing |
-| #838 bias detection | Plan on `main`, open | The seam handshake (choice 5) and the linked bias report |
+| #836 PR-4 (`AIActTenantScope`) | Plan in open PR #4678, not on `main` | PR-5 and later; PR-1 to PR-4 need nothing |
+| #838 bias detection | Plan on `main`, open | The seam handshake (choice 5, adopted in its PR 5b) and the linked bias report |
+| #1257 `ITenantScopeResolver` | Open, no implementation planned | Option D of choice 9 |
+| Issue #4684 (the fail-open stubs of `DefaultDataQualityValidator`) | Open | The stub stays at the bottom of the chain |
 | #844 PR-1, #840 | Plans on `main`/open | PR-9 only |
 | #764 and the resilience foundation | Plans on `main` | Opt-in; nothing waits |
-| Event ids | To be assigned by the orchestrator | Phase 8 waits |
+| Event ids 53064-53077 | Assigned by the orchestrator; the block is registered by the first plan of the family to land | PR-7b |
+| Amendment of the #847 plan | Its Phase 3 still says aggregate commands throw `InvalidOperationException`, against ADR-053 | Tracked on #847 (open); this plan follows ADR-053 |
 
 ---
 
