@@ -53,10 +53,10 @@ internal sealed class PollingRefreshDetector(
 
         var primaryShardResult = ResolvePrimaryShard(config);
 
-        if (primaryShardResult.Match(Right: _ => (EncinaError?)null, Left: e => e) is { } error)
+        if (primaryShardResult.Match(Right: _ => (EncinaError?)null, Left: e => e) is { } primaryShardError)
         {
-            ReferenceTableDiagnostics.Complete(activity, false, error.GetEncinaCode());
-            return error;
+            ReferenceTableDiagnostics.Complete(activity, false, primaryShardError.GetEncinaCode());
+            return primaryShardError;
         }
 
         var primaryShard = primaryShardResult.Match(
