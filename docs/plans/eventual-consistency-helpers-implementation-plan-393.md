@@ -85,7 +85,7 @@
 
 ### Rationale
 
-- A wins for single-instance applications and for any application whose clients carry the token themselves (Design Choice 2 A makes the token portable, which already covers the scaled-out case without a shared store); B wins when the server must remember the last write of a session across nodes. Expiry uses `TimeProvider`; the store key is `{tenantSegment}/{sessionId}` with the tenant segment percent-encoded, the reserved literal `default` for a single-tenant application, and a tenant literally named `default` or an empty one rejected, so no two tenant and session pairs share a key. Under B the whole store moves behind `ICacheProvider` and the category rule applies to all 8 providers.
+- A wins for single-instance applications and for any application whose clients carry the token themselves (Design Choice 2 A makes the token portable, which already covers the scaled-out case without a shared store); B wins when the server must remember the last write of a session across nodes. Expiry uses `TimeProvider`; the store key is `{tenantSegment}/{sessionId}` with the tenant segment percent-encoded, the reserved literal `default` for a single-tenant application, and a tenant literally named `default` or an empty one rejected, so no two tenant and session pairs share a key. The store defaults are row C15 (time-to-live, maximum sessions, eviction order), configured on `EventualConsistencyOptions`; `EnsureAsync` for a session with no entry (never written, evicted or expired) has the outcome of Design Choice 8: `Unknown` and proceed under 8 A, `token_required` under 8 B, so an expired entry never reads as `Consistent`. Under B the whole store moves behind `ICacheProvider` and the category rule applies to all 8 providers.
 
 **Class:** Dilemma
 
@@ -157,11 +157,11 @@
 
 ### Options Considered
 
-The monitor compares a token with `ProjectionStatus.LastProcessedPosition`. Only `MartenProjectionManager` writes it; the inline relay does not, and with `ThrowOnProjectionError` false an inline failure is still a successful save (Summary, third bullet).
+The monitor compares a token with `ProjectionStatus.LastProcessedPosition`. Only `MartenProjectionManager` writes it; the inline relay does not, and with `ThrowOnProjectionError` false an inline failure is still a successful save (Summary, third bullet). Nothing on `origin/main` says per read model whether it is inline or async: `ProjectionStatus` has no mode flag, `IProjectionManager` offers only `GetStatusAsync<T>` and `GetAllStatusesAsync`, `ProjectionRegistration` (`ProjectionRegistry.cs`) carries the projection type, read model type, name and handlers only, and `ProjectionOptions.UseInlineProjections` is one global switch (default `true`, `ProjectionOptions.cs` line 32) read by `InlineProjectionRelay.IsActive`: with it on, every registered projection that handles an event is also dispatched inline. So the signal the monitor can read today is the global option plus a list the application declares.
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) The monitor supports only projections that have a status; a read model that is registered inline-only is `eventualconsistency.read_model_not_async` (`Internal`, configuration, R1)** | Honest and fail closed: no false "consistent" and no timeout on a current model; no change to `Encina.Marten` | A caller cannot use `[EventuallyConsistent]` on an inline read model, which is current in the normal case |
+| **A) The monitor supports only projections that have a status, and recognises them by this rule: a read model is async when `ProjectionOptions.UseInlineProjections` is `false`, or when its type is listed in `EventualConsistencyOptions.AsyncReadModels` (new, empty by default; the application lists the read models that `MartenProjectionManager` keeps current). Any other read model is `eventualconsistency.read_model_not_async` (`Internal`, configuration, R1). The monitor reads `IOptions<ProjectionOptions>` and the list; no change to `Encina.Marten`** | Honest and fail closed: no false "consistent" and no timeout on a current model; implementable today; no change to `Encina.Marten` | In the default configuration (`UseInlineProjections` true) `[EventuallyConsistent]` works only for read models the application lists in `AsyncReadModels`, and a caller cannot use it on a purely inline read model, which is current in the normal case |
 | **B) An inline read model counts as consistent right after a successful commit, but only when `ThrowOnProjectionError` is `true`; with `false` the monitor reports `Unknown`** | Covers the common inline case | The guarantee depends on a different option; with `false` a stale model is still possible and reported only as `Unknown` |
 | **C) Make the inline relay write `ProjectionStatus.LastProcessedPosition` (a change in `Encina.Marten`)** | One uniform mechanism for inline and async | Edits the relay and the status contract owned by #535 and #2153; the largest change |
 
@@ -169,7 +169,7 @@ The monitor compares a token with `ProjectionStatus.LastProcessedPosition`. Only
 
 ### Rationale
 
-- A wins while #2153 is open, because nothing here can prove an inline model current; B wins when applications use inline projections with `ThrowOnProjectionError` on; C wins when the status becomes the single source of truth (the owner is #535). The E4 integration test covers the inline read model under the chosen option, and the guide (E10) states the failure semantics and #2153.
+- A wins while #2153 is open, because nothing here can prove an inline model current; B wins when applications use inline projections with `ThrowOnProjectionError` on; C wins when the status becomes the single source of truth (the owner is #535). The detection under A is owned by E2: `EventualConsistencyOptions.AsyncReadModels` (a set of read model types) and the monitor's read of `IOptions<ProjectionOptions>` are added there, with a unit test per branch. The E4 integration test runs two cases with the default `UseInlineProjections` true: an unlisted read model answers `read_model_not_async`, and a listed one whose projection is paused waits and returns after it resumes. The guide (E10) states the failure semantics, the `AsyncReadModels` list and #2153.
 
 **Class:** Dilemma
 
@@ -189,7 +189,7 @@ The monitor compares a token with `ProjectionStatus.LastProcessedPosition`. Only
 
 ### Rationale
 
-- This is a consistency guarantee, not a compliance gate, so the fail-closed rule of `AGENTS.md` section 3 does not force B; A wins on availability for first reads, B wins where a missing token is always a bug (money, compliance). An `Unknown` outcome is recorded in the outcome tag of the wait span so it stays visible (row C9).
+- This is a consistency guarantee, not a compliance gate, so the fail-closed rule of `AGENTS.md` section 3 does not force B; A wins on availability for first reads, B wins where a missing token is always a bug (money, compliance). An `Unknown` outcome is recorded in the outcome tag of the wait span so it stays visible (row C9). The same answer governs the read-your-writes path: a session id with no recorded entry, including one whose entry expired or was evicted (row C15), is `Unknown` and proceeds under A, and `token_required` under B.
 
 **Class:** Dilemma
 
@@ -199,19 +199,21 @@ The monitor compares a token with `ProjectionStatus.LastProcessedPosition`. Only
 
 | Id | Choice | Class | Basis |
 |----|--------|-------|-------|
-| C1 | Opt-in: nothing is registered unless `AddEncinaEventualConsistency` is called; `WaitForConsistency` defaults to `false`; `MaxLagMs` defaults to 5000 | Settled | `AGENTS.md` section 1 (pay-for-what-you-use) and section 3 (every feature opt-in) |
+| C1 | Opt-in: nothing is registered unless `AddEncinaEventualConsistency` is called; `WaitForConsistency` defaults to `false`; `MaxLagMs` defaults to 5000 | Settled | `AGENTS.md` section 1 (pay-for-what-you-use) and section 3 (every feature opt-in); `MaxLagMs = 5000` is the default of the issue's own attribute sketch |
 | C2 | Time comes from `TimeProvider` (waits, polling delays through `Task.Delay(delay, timeProvider, ct)`, expiry, lag estimate); timestamps use the `AtUtc` suffix (`MeasuredAtUtc`) | Settled | `AGENTS.md` sections 3 and 4 |
-| C3 | Waiting is by polling every `PollInterval` (default 100 ms, validated greater than zero) up to the timeout; push notification is a later optimization, not an open question | Trivial | `AGENTS.md` section 3 (every line serves a current purpose); the issue's Alternatives Considered, item 7 |
+| C3 | Waiting is by polling every `PollInterval` (value in row C12) up to the timeout; push notification is a later optimization, not an open question | Trivial | `AGENTS.md` section 3 (every line serves a current purpose); the issue's Alternatives Considered, item 7 |
 | C4 | Errors (class `EventualConsistencyErrorCodes`, prefix `eventualconsistency.`): fixed by the rules: `read_model_missing` (`Internal`: the attribute names no read model, configuration, ADR-062 R1), `projection_not_found` (`Internal`: the read model is not a registered projection, R1), `status_unavailable` (`Internal`: `IProjectionManager` failed, R4), `invalid_request` (`Validation`: negative timeout, empty projection name); the new resolver's `Repository.ManualResolutionRequired` (`Conflict`) belongs to `Encina.DomainModeling` and follows its `Repository.*` code convention. Dependent on a pending Dilemma, so not settled here: `wait_timeout` (`Unavailable` under Design Choice 4 A; `FailedPrecondition` is the other valid category after #3420 D4, and R2 on `main` still forbids it before the ADR amendment), `read_model_not_async` (Design Choice 7 A) and `token_required` (Design Choice 8 B) | Settled (the rule-fixed codes) | ADR-062 R1, R3, R4 |
 | C5 | Fail closed: a `Left` from the monitor while the behavior waits fails the request; a wait is never skipped or reported as consistent on error; a missing tenant under the gate (`RequireTenantContext ?? marker-registered`, `bool?`) is `eventualconsistency.tenant_required` (`InvalidRequest`); the tenant `default` is never invented. The tenant gate applies to the tenant-qualified read-your-writes store (Design Choice 3 A; under B the store moves to `ICacheProvider` and the same rule applies to its key) | Settled | `AGENTS.md` section 3 (gates fail closed, errors are not swallowed); SPEC-002 DEC-006; the `RequireTenantContext ?? marker` pattern of `src/Encina.Compliance.Consent/Services/DefaultConsentService.cs` |
-| C6 | The behavior is pay-for-what-you-use on the hot path: the attribute is read once per request type through a static generic cache (`ConsistencyAttributeCache<TRequest>`), so a request without the attribute costs one static field read | Settled | `AGENTS.md` prompt rules for pipeline behaviors (static per-generic-type attribute caching); the issue's "read once per request type and cached" |
+| C6 | The behavior is pay-for-what-you-use on the hot path: the attribute is read once per request type through a static generic cache (`ConsistencyAttributeCache<TRequest>`), so a request without the attribute costs one static field read | Settled | The issue's own text ("read once per request type and cached"); the existing precedent of a per-request-type attribute cache in `src/Encina.AspNetCore/AuthorizationPipelineBehavior.cs` (`AuthorizeAttributeCache`); `AGENTS.md` section 1 (pay-for-what-you-use, no cost for a request that does not use the feature) |
 | C7 | Telemetry: `ActivitySource` and `Meter` named `Encina.EventualConsistency`; span `encina.consistency.wait` (tags `encina.consistency.outcome`); histogram `encina.consistency.wait_duration` in seconds; counter `encina.consistency.wait_timeouts` (no `_total`); the issue's `conflicts_resolved` counter and `resolve_conflict` span are dropped (Design Choice 5 A); lag stays the `encina.projections.lag_seconds` gauge of #535; the projection name tag is a registered type name, never a session id or token; the tenant tag only when multi-tenancy is on and through the #2676 helper once merged | Settled | ADR-054 (decision 4, D4) |
 | C8 | Logs carry the projection name, outcome and error code only; never the token value, session id, `EncinaError.Message` or request payload; exceptions go through `ForLogging()` | Settled | `AGENTS.md` section 3 (`EncinaError.Message` rule) |
 | C9 | `ConsistencyStatus` is `Consistent`, `Pending` (a token not yet reached, within `MaxLagMs`), `Lagging` (beyond `MaxLagMs`) or `Unknown` (no token or no status); a request with no token has nothing to wait for and its status is `Unknown`, never `Consistent`; whether such a request proceeds or fails is Design Choice 8. Thresholds: `Pending` while the projection position is below the token and the lag is at most `MaxLagMs`; `Lagging` once the lag exceeds `MaxLagMs` (the lag is `now - LastProcessedAtUtc` while `EventLag > 0`, the estimate of Design Choice 6 A); `Consistent` when `LastProcessedPosition` is at least the token position | Trivial | The issue's enum; `AGENTS.md` section 3 (nothing is reported as success without evidence) |
-| C12 | Defaults: `DefaultWaitTimeout` is 5 seconds (the same order as `MaxLagMs`, validated greater than zero); `PollInterval` 100 ms; `MaxLagMs` 5000 | Trivial | A user-visible default with no rule behind it; the values are configuration, changed per application, and the guide says so |
-| C13 | `ConsistencyModels` and `ConsistencyMetrics` are positional records that carry no validation, so their guard targets are 0 and their unit target covers property access | Trivial | A positional record has no executable null-check code (`AGENTS.md` section 9, guard targets) |
 | C10 | Naming: `ConsistencyToken`, `ConsistencyLag`, `ConsistencyMetrics` with `MeasuredAtUtc`; `CurrentAtUtc` replaces the sketch's `CurrentTimestamp` | Trivial | `AGENTS.md` section 4 |
 | C11 | Rejected: strong consistency everywhere (2PC), client-side polling only, CDC only | Settled | The issue's alternatives 1 to 3; the outbox and projections of Encina are eventually consistent by design (`AGENTS.md` section 3) |
+| C12 | Wait defaults on `EventualConsistencyOptions`: `DefaultWaitTimeout` 5 seconds (validated greater than zero) and `PollInterval` 100 ms (validated greater than zero); the issue gives neither, only `MaxLagMs` 5000 (row C1). These are user-visible values with no rule or precedent behind them, so they are defaults for the maintainer to confirm together with Design Choice 4 (recommended, pending the maintainer); the guide says they are configuration, changed per application | Dilemma default (recommended, pending the maintainer) | None: the issue sketch fixes only `MaxLagMs`; the values are an engineering estimate (a 5 s wait is the same order as `MaxLagMs`, a 100 ms poll adds at most 100 ms of latency) |
+| C13 | `ConsistencyModels` and `ConsistencyMetrics` are positional records that carry no validation, so their guard targets are 0 and their unit target covers property access | Trivial | A positional record has no executable null-check code (`AGENTS.md` section 9, guard targets) |
+| C14 | `EventualConsistencyOptions.AsyncReadModels`: a set of read model types, empty by default; under Design Choice 7 A a read model is async when `UseInlineProjections` is `false` or its type is listed. Registered here so the default is explicit: with the default `UseInlineProjections` true and an empty list, `[EventuallyConsistent]` answers `read_model_not_async` | Dilemma default (recommended, pending the maintainer) | Follows Design Choice 7: it exists only under option A (under B and C the list is not needed) |
+| C15 | Read-your-writes store defaults (Design Choice 3 A), on `EventualConsistencyOptions`: `SessionTimeToLive` 30 minutes of sliding expiry from `TimeProvider` (validated greater than zero), `MaxSessions` 10,000 entries (validated greater than zero), eviction order least recently used first when the cap is reached; an expired or evicted session has no entry and `EnsureAsync` answers per Design Choice 8 (`Unknown` and proceed under A, `token_required` under B), never `Consistent`. A session losing its guarantee after the time-to-live or under cap pressure is the user-visible consequence, so the guide states it | Dilemma default (recommended, pending the maintainer) | Retention numbers with no rule behind them; the maintainer confirms them with Design Choice 3 (recommended: they are configuration, and a client that carries the token of Design Choice 2 A is not affected) |
 
 ---
 
@@ -228,7 +230,7 @@ Eleven pull requests (E1 to E10, with E5 split into E5a and E5b); each builds an
 | E3 | 3 | Registration, public Marten projection-infrastructure helper | 8 | ~500 |
 | E4 | 4 | `[EventuallyConsistent]`, `ConsistencyPipelineBehavior` | 11 | ~1,000 |
 | E5a | 5 | Read-your-writes guarantee, key and the session-id branch of the behavior | 12 | ~900 |
-| E5b | 5 | Token producer: attribute, accessor, per-session capture, producer behavior | 11 | ~1,000 |
+| E5b | 5 | Token producer: attribute, accessor and its implementation, per-session capture, producer behavior | 13 | ~1,100 |
 | E6 | 6 | `IConsistencyReporter` | 9 | ~600 |
 | E7 | 7 | Observability: diagnostics, log, EventId range, OpenTelemetry | 14 | ~950 |
 | E8 | 8 | `ManualResolutionResolver` | 6 | ~400 |
@@ -272,9 +274,9 @@ REFERENCE FILES:
 <details>
 <summary>Tasks</summary>
 
-1. **Create** in `src/Encina.EventualConsistency/`: `ConsistencyToken.cs` (`public readonly record struct ConsistencyToken(long Position)` with comparison, `default` meaning "no token"), `ConsistencyModels.cs` (`ConsistencyStatus`, `ConsistencyLag(string ProjectionName, long EventsProcessed, long EventsTotal, TimeSpan EstimatedLag)`), `IEventualConsistencyMonitor.cs` (`CheckAsync(projectionName, token, ct)`, `WaitForConsistencyAsync(projectionName, token, timeout, ct)`, `GetLagAsync(projectionName, ct)`, each `Task<Either<EncinaError, T>>`; the sketch's token-only signatures gain the projection name, because a token alone names no read model), `EventualConsistencyErrorCodes.cs` (row C4), `EventualConsistencyOptions.cs` (`DefaultWaitTimeout`, `PollInterval`, `RequireTenantContext` (`bool?`), validation that returns the errors at startup; it moves here from E3 because the monitor reads `PollInterval`, so E2 builds alone), `MartenEventualConsistencyMonitor.cs` (`public sealed class`; constructor `(IProjectionManager projections, IOptions<EventualConsistencyOptions> options, ILogger<MartenEventualConsistencyMonitor> logger, TimeProvider? timeProvider = null)`; resolves the projection by registered name, compares `LastProcessedPosition` with the token, polls with `Task.Delay(PollInterval, timeProvider, ct)`, estimates lag per row C2 and Design Choice 6 A).
+1. **Create** in `src/Encina.EventualConsistency/`: `ConsistencyToken.cs` (`public readonly record struct ConsistencyToken(long Position)` with comparison, `default` meaning "no token"), `ConsistencyModels.cs` (`ConsistencyStatus`, `ConsistencyLag(string ProjectionName, long EventsProcessed, long EventsTotal, TimeSpan EstimatedLag)`), `IEventualConsistencyMonitor.cs` (`CheckAsync(projectionName, token, ct)`, `WaitForConsistencyAsync(projectionName, token, timeout, ct)`, `GetLagAsync(projectionName, ct)`, each `Task<Either<EncinaError, T>>`; the sketch's token-only signatures gain the projection name, because a token alone names no read model), `EventualConsistencyErrorCodes.cs` (row C4), `EventualConsistencyOptions.cs` (`DefaultWaitTimeout`, `PollInterval` (row C12), `RequireTenantContext` (`bool?`), `AsyncReadModels` (row C14), `SessionTimeToLive` and `MaxSessions` (row C15, read by E5a), validation that returns the errors at startup; it moves here from E3 because the monitor reads `PollInterval` and `AsyncReadModels`, so E2 builds alone), `MartenEventualConsistencyMonitor.cs` (`public sealed class`; constructor `(IProjectionManager projections, IOptions<ProjectionOptions> projectionOptions, IOptions<EventualConsistencyOptions> options, ILogger<MartenEventualConsistencyMonitor> logger, TimeProvider? timeProvider = null)`; resolves the projection by registered name, answers `read_model_not_async` for a read model that is not async by the rule of Design Choice 7 A (`ProjectionOptions.UseInlineProjections` and `AsyncReadModels`), compares `LastProcessedPosition` with the token, polls with `Task.Delay(PollInterval, timeProvider, ct)`, estimates lag per row C2 and Design Choice 6 A).
 2. **Modify** `PublicAPI.Unshipped.txt` and the manifest (through `mechanical-fixer`).
-3. Tests: new `tests/Encina.UnitTests/EventualConsistency/EventualConsistencyOptionsTests.cs` (table-driven defaults and ranges of row C12), new `tests/Encina.UnitTests/EventualConsistency/MartenEventualConsistencyMonitorTests.cs` (fake `TimeProvider`; consistent now, consistent after the fake clock advances and a status changes, timeout, unknown projection, a `Left` from `IProjectionManager` is returned and never read as consistent), new `tests/Encina.PropertyTests/EventualConsistency/ConsistencyTokenPropertyTests.cs` (FsCheck: a larger position never waits less; `default` never waits), new `tests/Encina.GuardTests/EventualConsistency/MartenEventualConsistencyMonitorGuardTests.cs` (null constructor arguments, empty projection name, negative timeout), new `tests/Encina.ContractTests/EventualConsistency/IEventualConsistencyMonitorContractTests.cs` (the contract on the real monitor over a substituted projection manager).
+3. Tests: new `tests/Encina.UnitTests/EventualConsistency/EventualConsistencyOptionsTests.cs` (table-driven defaults and ranges of rows C12, C14 and C15), new `tests/Encina.UnitTests/EventualConsistency/MartenEventualConsistencyMonitorTests.cs` (fake `TimeProvider`; consistent now, consistent after the fake clock advances and a status changes, timeout, unknown projection, an unlisted read model with `UseInlineProjections` true is `read_model_not_async` while a listed one or any read model with it false is checked (Design Choice 7 A), a `Left` from `IProjectionManager` is returned and never read as consistent), new `tests/Encina.PropertyTests/EventualConsistency/ConsistencyTokenPropertyTests.cs` (FsCheck: a larger position never waits less; `default` never waits), new `tests/Encina.GuardTests/EventualConsistency/MartenEventualConsistencyMonitorGuardTests.cs` (null constructor arguments, empty projection name, negative timeout), new `tests/Encina.ContractTests/EventualConsistency/IEventualConsistencyMonitorContractTests.cs` (the contract on the real monitor over a substituted projection manager).
 
 </details>
 
@@ -283,7 +285,7 @@ REFERENCE FILES:
 
 ```text
 CONTEXT:
-Issue #393 plan docs/plans/eventual-consistency-helpers-implementation-plan-393.md, phase 2. E1 merged.
+Issue #393 plan docs/plans/eventual-consistency-helpers-implementation-plan-393.md, phase 2. E1 merged; the maintainer answered Design Choices 1, 4 and 7 (the monitor reads the scope, the wait_timeout category and the inline rule).
 
 TASK:
 1. ConsistencyToken, ConsistencyModels, IEventualConsistencyMonitor, EventualConsistencyErrorCodes and MartenEventualConsistencyMonitor.
@@ -340,9 +342,9 @@ REFERENCE FILES:
 <details>
 <summary>Tasks</summary>
 
-1. **Create** `EventuallyConsistentAttribute.cs` (`[AttributeUsage(AttributeTargets.Class)] public sealed class`; `MaxLagMs` (5000), `WaitForConsistency` (false), `ReadModel` (`Type?`)), `ConsistencyAttributeCache.cs` (internal static generic class: attribute read once per request type), `ConsistencyPipelineBehavior.cs` (`IPipelineBehavior<TRequest, TResponse>`; constructor `(IEventualConsistencyMonitor monitor, IOptions<EventualConsistencyOptions> options, ILogger<ConsistencyPipelineBehavior<TRequest, TResponse>> logger)`; no attribute passes straight through; with the attribute and a token in `context.Metadata["encina.consistency.token"]` it checks, and waits only when `WaitForConsistency`; a missing `ReadModel` is `eventualconsistency.read_model_missing`; the outcome on timeout per Design Choice 4; no token is `Unknown` per Design Choice 8; a read model that is inline-only is judged per Design Choice 7). `IConsistencyAware` is not created here: it belongs to the pull request that implements Design Choice 4 B.
+1. **Create** `EventuallyConsistentAttribute.cs` (`[AttributeUsage(AttributeTargets.Class)] public sealed class`; `MaxLagMs` (5000), `WaitForConsistency` (false), `ReadModel` (`Type?`)), `ConsistencyAttributeCache.cs` (internal static generic class: attribute read once per request type), `ConsistencyPipelineBehavior.cs` (`IPipelineBehavior<TRequest, TResponse>`; constructor `(IEventualConsistencyMonitor monitor, IOptions<EventualConsistencyOptions> options, ILogger<ConsistencyPipelineBehavior<TRequest, TResponse>> logger)`; no attribute passes straight through; with the attribute and a token in `context.Metadata["encina.consistency.token"]` it checks, and waits only when `WaitForConsistency`; a missing `ReadModel` is `eventualconsistency.read_model_missing`; the outcome on timeout per Design Choice 4; no token is `Unknown` per Design Choice 8; a read model that is not async (Design Choice 7 A: the monitor of E2 answers `read_model_not_async`, and the behavior returns that `Left`) is not waited on). `IConsistencyAware` is not created here: it belongs to the pull request that implements Design Choice 4 B.
 2. **Modify** `ServiceCollectionExtensions.cs` (registers the open-generic behavior), `PublicAPI.Unshipped.txt` and the manifest (through `mechanical-fixer`).
-3. Tests: new `ConsistencyPipelineBehaviorTests.cs` (no attribute passes through; no token is `Unknown` and passes; check without wait; wait success; timeout; a `Left` from the monitor fails the request; fake `TimeProvider`), new `EventuallyConsistentAttributeTests.cs` (defaults, the cache reads the attribute once), new guard tests for the behavior constructor, new `tests/Encina.IntegrationTests/EventualConsistency/ConsistencyBehaviorIntegrationTests.cs` (Marten on PostgreSQL in the shared `[Collection(MartenCollection.Name)]`: a query behind a paused projection waits and returns after it resumes; the phase starts with a probe that `IProjectionManager.PauseAsync` leaves `LastProcessedPosition` behind, and uses #535's worker when it has landed; a second case registers an inline-only read model and asserts the outcome of Design Choice 7 instead of a timeout), edit the DI test.
+3. Tests: new `ConsistencyPipelineBehaviorTests.cs` (no attribute passes through; no token is `Unknown` and passes; check without wait; wait success; timeout; a `Left` from the monitor fails the request; fake `TimeProvider`), new `EventuallyConsistentAttributeTests.cs` (defaults, the cache reads the attribute once), new guard tests for the behavior constructor, new `tests/Encina.IntegrationTests/EventualConsistency/ConsistencyBehaviorIntegrationTests.cs` (Marten on PostgreSQL in the shared `[Collection(MartenCollection.Name)]`: a query behind a paused projection waits and returns after it resumes; the phase starts with a probe that `IProjectionManager.PauseAsync` leaves `LastProcessedPosition` behind, and uses #535's worker when it has landed; a second case leaves the default `UseInlineProjections` true with the read model not listed in `AsyncReadModels` and asserts `read_model_not_async` (Design Choice 7 A) instead of a timeout; the first case lists the read model), edit the DI test.
 
 </details>
 
@@ -351,7 +353,7 @@ REFERENCE FILES:
 
 ```text
 CONTEXT:
-Issue #393 plan docs/plans/eventual-consistency-helpers-implementation-plan-393.md, phase 4. E1-E3 merged; the maintainer answered Design Choice 4.
+Issue #393 plan docs/plans/eventual-consistency-helpers-implementation-plan-393.md, phase 4. E1-E3 merged; the maintainer answered Design Choices 2, 4, 7 and 8 (the token source, the timeout outcome, the inline rule and the no-token outcome).
 
 TASK:
 1. EventuallyConsistentAttribute, ConsistencyAttributeCache and ConsistencyPipelineBehavior (IConsistencyAware only if the maintainer chose Design Choice 4 B).
@@ -379,14 +381,14 @@ E5a is the store and the consumer side; E5b is the token producer and the captur
 
 E5a:
 
-1. **Create** `IReadYourWritesGuarantee.cs` (`RecordWriteAsync(string sessionId, ConsistencyToken token, ct)` and `EnsureAsync(string sessionId, string projectionName, TimeSpan timeout, ct)`, each `Task<Either<EncinaError, Unit>>`), `InProcessReadYourWritesGuarantee.cs` (singleton; a bounded dictionary with sliding expiry from `TimeProvider`; `EnsureAsync` waits through the monitor; the key of Design Choice 3), `ReadYourWritesKey.cs` (internal static injective key builder with the reserved `default` segment).
+1. **Create** `IReadYourWritesGuarantee.cs` (`RecordWriteAsync(string sessionId, ConsistencyToken token, ct)` and `EnsureAsync(string sessionId, string projectionName, TimeSpan timeout, ct)`, each `Task<Either<EncinaError, Unit>>`), `InProcessReadYourWritesGuarantee.cs` (singleton; a bounded dictionary with the sliding expiry, size cap and least-recently-used eviction of row C15, expiry read from `TimeProvider`; `EnsureAsync` waits through the monitor, and for a session with no entry (never written, expired or evicted) returns the outcome of Design Choice 8; the key of Design Choice 3), `ReadYourWritesKey.cs` (internal static injective key builder with the reserved `default` segment).
 2. **Modify** `ConsistencyPipelineBehavior.cs` (consumer: when `context.Metadata` has no `encina.consistency.token` but has `encina.consistency.session`, it calls `IReadYourWritesGuarantee.EnsureAsync` with the attribute's read model and the wait timeout; with neither, Design Choice 8), `ServiceCollectionExtensions.cs`, `PublicAPI.Unshipped.txt` and the manifest (through `mechanical-fixer`).
-3. Tests: new `InProcessReadYourWritesGuaranteeTests.cs` (record then ensure, expiry with a fake clock, size cap evicts the oldest, missing tenant under the gate is `tenant_required`, two tenants with the same session id never share a token), new `tests/Encina.PropertyTests/EventualConsistency/ReadYourWritesKeyPropertyTests.cs` (distinct tenant and session pairs never build the same key; recorded positions are monotonic per session), new `ReadYourWritesGuardTests.cs`, edit `ConsistencyPipelineBehaviorTests.cs` (the session-id branch) and the DI test.
+3. Tests: new `InProcessReadYourWritesGuaranteeTests.cs` (record then ensure, expiry with a fake clock, size cap evicts the least recently used, an ensure for an expired or never-written session gives the Design Choice 8 outcome and never `Consistent`, missing tenant under the gate is `tenant_required`, two tenants with the same session id never share a token), new `tests/Encina.PropertyTests/EventualConsistency/ReadYourWritesKeyPropertyTests.cs` (distinct tenant and session pairs never build the same key; recorded positions are monotonic per session), new `ReadYourWritesGuardTests.cs`, edit `ConsistencyPipelineBehaviorTests.cs` (the session-id branch) and the DI test.
 
 E5b (token producer and capture; the behavior that connects the guarantee to the attribute):
 
-4. **Create** `ProducesConsistencyTokenAttribute.cs` (marks a command whose committed position becomes a token; read once per request type through the same static cache), `IConsistencyTokenAccessor.cs` (scoped; `ConsistencyToken Current`, set by the producer for the application to return to its client) with its implementation, `CommittedPositionCapture.cs` (internal `DocumentSessionListenerBase` that reads `commit.GetEvents()` in `AfterCommitAsync` and keeps the highest `Sequence`; it is attached per session, not registered through `IConfigureMarten`, because a store-level listener is shared by every session and so has no per-session token), `ConsistencyTokenProducerBehavior.cs` (`IPipelineBehavior<TRequest, TResponse>`; follows `EventPublishingPipelineBehavior`: it attaches a new capture to the scoped `IDocumentSession` through `_session.Listeners.Add` before the handler and removes it in a `finally`, never throwing into the commit; after a `Right` result it sets `IConsistencyTokenAccessor.Current` and, when the request context carries `encina.consistency.session`, calls `RecordWriteAsync`; a `Left` result produces no token; requests without the attribute pass straight through). Whether a `Sequence` is populated after a quick append is the first assertion of its integration test.
-5. **Modify** `ServiceCollectionExtensions.cs` (registers the open-generic producer behavior and the scoped accessor, only under the read-your-writes option), `PublicAPI.Unshipped.txt` and the manifest (through `mechanical-fixer`).
+4. **Create** `ProducesConsistencyTokenAttribute.cs` (marks a command whose committed position becomes a token), `IConsistencyTokenAccessor.cs` (scoped; `ConsistencyToken Current`, set by the producer for the application to return to its client), `ConsistencyTokenAccessor.cs` (its scoped implementation, a separate file), `CommittedPositionCapture.cs` (internal `DocumentSessionListenerBase` that reads `commit.GetEvents()` in `AfterCommitAsync` and keeps the highest `Sequence`; it is attached per session, not registered through `IConfigureMarten`, because a store-level listener is shared by every session and so has no per-session token), `ConsistencyTokenProducerBehavior.cs` (`IPipelineBehavior<TRequest, TResponse>`; follows `EventPublishingPipelineBehavior`: it attaches a new capture to the scoped `IDocumentSession` through `_session.Listeners.Add` before the handler and removes it in a `finally`, never throwing into the commit; after a `Right` result it sets `IConsistencyTokenAccessor.Current` and, when the request context carries `encina.consistency.session`, calls `RecordWriteAsync`; a `Left` result produces no token; requests without the attribute pass straight through). Whether a `Sequence` is populated after a quick append is the first assertion of its integration test.
+5. **Modify** `ConsistencyAttributeCache.cs` (the same per-request-type static cache also holds the `[ProducesConsistencyToken]` flag, so the producer path reads the attribute once per request type), `ServiceCollectionExtensions.cs` (registers the open-generic producer behavior and the scoped accessor, only under the read-your-writes option), `PublicAPI.Unshipped.txt` and the manifest (through `mechanical-fixer`).
 6. Tests: new `ConsistencyTokenProducerBehaviorTests.cs` (no attribute passes through; a `Right` sets the accessor and records against the session; a `Left` produces no token; the listener is removed after a throw), new `ConsistencyProducerGuardTests.cs`, new `ReadYourWritesIntegrationTests.cs` (write through a command with the attribute, the accessor holds the sequence, a lagging projection, a query carrying the token or the session id waits and returns after catch-up), edit the DI test.
 
 </details>
@@ -396,11 +398,11 @@ E5b (token producer and capture; the behavior that connects the guarantee to the
 
 ```text
 CONTEXT:
-Issue #393 plan docs/plans/eventual-consistency-helpers-implementation-plan-393.md, phase 5 (two pull requests). E1-E4 merged; the maintainer answered Design Choices 2 and 3.
+Issue #393 plan docs/plans/eventual-consistency-helpers-implementation-plan-393.md, phase 5 (two pull requests). E1-E4 merged; the maintainer answered Design Choices 2, 3 and 8 (the token, the store and its defaults of row C15, the no-entry outcome).
 
 TASK:
 1. E5a: IReadYourWritesGuarantee, InProcessReadYourWritesGuarantee, ReadYourWritesKey and the session-id branch of ConsistencyPipelineBehavior.
-2. E5b: ProducesConsistencyTokenAttribute, IConsistencyTokenAccessor, CommittedPositionCapture (attached per session to the scoped IDocumentSession, never an IConfigureMarten listener) and ConsistencyTokenProducerBehavior.
+2. E5b: ProducesConsistencyTokenAttribute, IConsistencyTokenAccessor and ConsistencyTokenAccessor, CommittedPositionCapture (attached per session to the scoped IDocumentSession, never an IConfigureMarten listener) and ConsistencyTokenProducerBehavior.
 3. Unit, property, guard and integration tests.
 
 KEY RULES:
@@ -462,7 +464,7 @@ REFERENCE FILES:
 
 ```text
 CONTEXT:
-Issue #393 plan docs/plans/eventual-consistency-helpers-implementation-plan-393.md, phase 7. E1-E6 merged.
+Issue #393 plan docs/plans/eventual-consistency-helpers-implementation-plan-393.md, phase 7. E1-E6 merged; the maintainer answered Design Choice 4 (the timeout counter increments in both outcomes).
 
 TASK:
 1. ConsistencyDiagnostics and ConsistencyLog; register EventIdRanges.EventualConsistency (12700, 12749) BEFORE using an id; registry rows; allocation map.
@@ -496,7 +498,7 @@ REFERENCE FILES:
 
 ```text
 CONTEXT:
-Issue #393 plan docs/plans/eventual-consistency-helpers-implementation-plan-393.md, phase 8.
+Issue #393 plan docs/plans/eventual-consistency-helpers-implementation-plan-393.md, phase 8. The maintainer answered Design Choice 5 (resolver gap only).
 
 TASK:
 ManualResolutionResolver<TEntity> in Encina.DomainModeling.Concurrency.Resolvers with unit and property tests.
@@ -527,7 +529,7 @@ REFERENCE FILES:
 
 ```text
 CONTEXT:
-Issue #393 plan docs/plans/eventual-consistency-helpers-implementation-plan-393.md, phase 9. E1-E5 merged.
+Issue #393 plan docs/plans/eventual-consistency-helpers-implementation-plan-393.md, phase 9. E1-E5 merged; the maintainer answered Design Choice 3 (the in-process store and the size cap of row C15).
 
 TASK:
 Load tests for the read-your-writes store and a benchmark of the behavior's no-attribute path, with the two project references.
@@ -547,7 +549,7 @@ REFERENCE FILES:
 <details>
 <summary>Tasks</summary>
 
-1. Through `docs-writer`: `docs/features/eventual-consistency.md` (configuration, the token and where it travels, `[EventuallyConsistent]` and its outcomes, read-your-writes on one node and scaled out, why lag is #535's, single-node versus scaled-out guidance), `src/Encina.EventualConsistency/README.md`, `docs/INVENTORY.md`, `ROADMAP.md` line for #393, and the ADR for Design Choices 1, 2 and 4 (the number is assigned when the ADR pull request opens).
+1. Through `docs-writer`: `docs/features/eventual-consistency.md` (configuration, the token and where it travels, `[EventuallyConsistent]` and its outcomes, read-your-writes on one node and scaled out, why lag is #535's, single-node versus scaled-out guidance), `src/Encina.EventualConsistency/README.md`, `docs/INVENTORY.md`, `ROADMAP.md` line for #393, and the ADR for Design Choices 1, 2, 4, 7 and 8 (the scope, the token, the timeout outcome, the inline-read-model rule with `AsyncReadModels` and the no-token outcome; the number is assigned when the ADR pull request opens).
 2. `changelog.d/393-eventual-consistency-helpers.added.md` through `mechanical-fixer`.
 3. Build with zero warnings; every coverage flag reaches the targets below; the PR reports the measured per-file coverage.
 
@@ -558,7 +560,7 @@ REFERENCE FILES:
 
 ```text
 CONTEXT:
-Issue #393 plan docs/plans/eventual-consistency-helpers-implementation-plan-393.md, phase 10. All code merged.
+Issue #393 plan docs/plans/eventual-consistency-helpers-implementation-plan-393.md, phase 10. All code merged; the answers to Design Choices 1 to 5, 7 and 8 recorded.
 
 TASK:
 1. Ask docs-writer for the guide, README, INVENTORY, ROADMAP lines and the ADR; the fragment through mechanical-fixer.
@@ -566,7 +568,7 @@ TASK:
 
 KEY RULES:
 - Documentation never types coverage figures by hand (covref markers); public text never names a private client application.
-- The guide states that the feature is Marten-only (ADR-027), that inline projections run after the commit and not in the same transaction, that with ThrowOnProjectionError false a failed inline projection leaves a stale read model after a successful save (#2153) and how Design Choice 7 judges an inline read model, where the token and the session id come from (the producer behavior and the application's entry point), and that conflict resolution is called by the application.
+- The guide states that the feature is Marten-only (ADR-027), that inline projections run after the commit and not in the same transaction, that with ThrowOnProjectionError false a failed inline projection leaves a stale read model after a successful save (#2153) how Design Choice 7 judges an inline read model (the `AsyncReadModels` list and `UseInlineProjections`), the retention defaults of row C15 and what happens to an expired session (Design Choice 8), where the token and the session id come from (the producer behavior and the application's entry point), and that conflict resolution is called by the application.
 
 REFERENCE FILES:
 - .claude/skills/encina-docs/SKILL.md, docs/features/
@@ -617,21 +619,21 @@ REFERENCE FILES:
 | E3 | 1 (`ServiceCollectionExtensions.cs`) | 1 (`Encina.Marten/ServiceCollectionExtensions.cs`) | 2 | 1 (Marten DI test) | 2 (`Encina.Marten.json`, package) | 1 | 8 | ~500 |
 | E4 | 3 | 1 (`ServiceCollectionExtensions.cs`) | 4 | 1 (DI test) | 1 | 1 | 11 | ~1,000 |
 | E5a | 3 | 2 (`ServiceCollectionExtensions.cs`, `ConsistencyPipelineBehavior.cs`) | 3 | 2 (DI test, behavior test) | 1 | 1 | 12 | ~900 |
-| E5b | 4 | 1 | 3 | 1 | 1 | 1 | 11 | ~1,000 |
+| E5b | 5 (`ProducesConsistencyTokenAttribute.cs`, `IConsistencyTokenAccessor.cs`, `ConsistencyTokenAccessor.cs`, `CommittedPositionCapture.cs`, `ConsistencyTokenProducerBehavior.cs`) | 2 (`ServiceCollectionExtensions.cs`, `ConsistencyAttributeCache.cs`) | 3 | 1 | 1 | 1 | 13 | ~1,100 |
 | E6 | 3 | 1 | 2 | 1 | 1 | 1 | 9 | ~600 |
 | E7 | 2 | 7 (`EventIdRanges.cs`, `PublicAPI.Unshipped.txt` of `Encina`, OpenTelemetry registration, monitor, behavior, guarantee, producer behavior) | 1 | 1 (`EncinaEventIdAllocationTests.cs`) | 2 (`Encina.json`, package) | 1 (registry) | 14 | ~950 |
 | E8 | 1 | 0 | 3 | 0 | 1 (`Encina.DomainModeling.json`) | 1 (`PublicAPI.Unshipped.txt` of `Encina.DomainModeling`) | 6 | ~400 |
 | E9 | 0 | 0 | 2 | 2 (two test csproj) | 0 | 0 | 4 | ~300 |
 | E10 | 0 | 0 | 0 | 0 | 0 | 6 (guide, README, INVENTORY, ROADMAP, ADR, fragment) | 6 | ~450 |
-| **Total** | **24** | **13** | **25** | **14** | **11** | **17** | **104** | **~7,300** |
+| **Total** | **25** | **14** | **25** | **14** | **11** | **17** | **106** | **~7,400** |
 
-Column check: 24 + 13 + 25 + 14 + 11 + 17 = 104 = 10 + 13 + 8 + 11 + 12 + 11 + 9 + 14 + 6 + 4 + 6. Interface changes: none to existing interfaces (`IProjectionManager`, `IConcurrencyConflictResolver` and `IPipelineBehavior` are only consumed or implemented); `IEventualConsistencyMonitor` has one implementer (this plan) and no fake; `ManualResolutionResolver` is a new implementer of `IConcurrencyConflictResolver` that nothing else needs to know. `new MartenEventualConsistencyMonitor(` sites exist only in the plan's own tests; `Encina.Marten` gains one public method and no changed constructor. The orchestrator recounts with a grep on the branch when it writes each brief.
+Column check: 25 + 14 + 25 + 14 + 11 + 17 = 106 = 10 + 13 + 8 + 11 + 12 + 13 + 9 + 14 + 6 + 4 + 6. Interface changes: none to existing interfaces (`IProjectionManager`, `IConcurrencyConflictResolver` and `IPipelineBehavior` are only consumed or implemented); `IEventualConsistencyMonitor` has one implementer (this plan) and no fake; `ManualResolutionResolver` is a new implementer of `IConcurrencyConflictResolver` that nothing else needs to know. `new MartenEventualConsistencyMonitor(` sites exist only in the plan's own tests; `Encina.Marten` gains one public method and no changed constructor. The orchestrator recounts with a grep on the branch when it writes each brief.
 
 Per-file coverage targets (percent of coverable lines; the existing-file baseline is read from `.github/coverage-manifest/*.json` on `origin/main` `e6d03e23d` and a target is never lowered; new rows are added in the pull request that creates the file, which reports the measured per-file coverage against these; guard tests reach constructor and argument checks only, so guard targets are 15 to 30, chosen for that reason and not measured):
 
 | File | Unit | Guard | Contract | Property | Integration | Justification |
 |------|------|-------|----------|----------|-------------|---------------|
-| `IEventualConsistencyMonitor.cs`, `IReadYourWritesGuarantee.cs`, `IConsistencyReporter.cs` | 0 | 0 | 0 | 0 | 0 | Interfaces with no executable code; behavior is covered through the implementations (`IConsistencyAware` exists only under Design Choice 4 B and gets its row then) |
+| `IEventualConsistencyMonitor.cs`, `IReadYourWritesGuarantee.cs`, `IConsistencyReporter.cs`, `IConsistencyTokenAccessor.cs` | 0 | 0 | 0 | 0 | 0 | Interfaces with no executable code; behavior is covered through the implementations (`IConsistencyAware` exists only under Design Choice 4 B and gets its row then) |
 | `ConsistencyToken.cs` | 90 | 0 | 0 | 85 | 0 | Comparison branches by unit; monotonicity by property; a value type, no reference parameter |
 | `ConsistencyModels.cs`, `ConsistencyMetrics.cs` | 80 | 0 | 0 | 0 | 0 | Positional records with no validation (row C13): no executable null-check code for a guard test to reach; property access by unit |
 | `EventualConsistencyErrorCodes.cs` | 0 | 0 | 0 | 0 | 0 | Constants only; exercised through every failure test |
@@ -642,7 +644,8 @@ Per-file coverage targets (percent of coverable lines; the existing-file baselin
 | `InProcessReadYourWritesGuarantee.cs` | 90 | 20 | 0 | 70 | 60 | Expiry, cap and tenant branches by unit with a fake clock; monotonicity by property; capture and ensure by integration |
 | `ReadYourWritesKey.cs` | 95 | 0 | 0 | 90 | 0 | Pure encoding branches (unit) plus injectivity (property) |
 | `CommittedPositionCapture.cs` | 40 | 0 | 0 | 0 | 80 | A Marten session listener attached per session: the real commit is the only honest test (integration); unit covers the empty-commit branch |
-| `ConsistencyTokenProducerBehavior.cs`, `ProducesConsistencyTokenAttribute.cs`, `IConsistencyTokenAccessor.cs` | 90 | 15 | 0 | 0 | 60 | Pass-through, `Right`, `Left` and listener-removal branches by unit; the real capture by the E5b integration test; guard reaches the behavior constructor only |
+| `ConsistencyTokenProducerBehavior.cs`, `ProducesConsistencyTokenAttribute.cs` | 90 | 15 | 0 | 0 | 60 | Pass-through, `Right`, `Left` and listener-removal branches by unit; the real capture by the E5b integration test; guard reaches the behavior constructor only |
+| `ConsistencyTokenAccessor.cs` | 95 | 0 | 0 | 0 | 0 | A scoped holder of one `ConsistencyToken` (set once per request, `default` before it is set); no reference parameter is validated; the interface `IConsistencyTokenAccessor.cs` has no executable code and target 0 on every flag |
 | `DefaultConsistencyReporter.cs` | 90 | 25 | 0 | 0 | 0 | Report and `Left` branches with a substituted monitor |
 | `Diagnostics/ConsistencyDiagnostics.cs` | 80 | 0 | 0 | 0 | 0 | Instruments reached by the listener test; internal static, no validated parameter |
 | `ConsistencyLog.cs` | 0 | 0 | 0 | 0 | 0 | Source-generated `[LoggerMessage]` partial class with no hand-written lines to cover |
@@ -737,6 +740,6 @@ REFERENCE FILES:
 
 ## Next Steps
 
-1. Link this plan from #393 and ask the maintainer to answer Design Choices 1 to 5, 7 and 8 when work starts (the issue's D1 to D4 are Design Choices 1 to 4; Design Choices 5, 7 and 8 are this plan's own Dilemmas). Design Choice 6 is settled; it depends on #535 (lag) and #287 (resolvers) only, not on any answer. The `wait_timeout` category in row C4 follows Design Choice 4.
+1. Link this plan from #393 and ask the maintainer to answer Design Choices 1 to 5, 7 and 8 when work starts (the issue's D1 to D4 are Design Choices 1 to 4; Design Choices 5, 7 and 8 are this plan's own Dilemmas). Design Choice 6 is settled; it depends on #535 (lag) and #287 (resolvers) only, not on any answer. The `wait_timeout` category in row C4 follows Design Choice 4; the defaults of rows C12, C14 and C15 are confirmed together with Design Choices 4, 7 and 3.
 2. Implement E1 to E8 in order, then E9; E10 last. The orchestrator opens one sub-issue per pull request when it writes the briefs.
 3. Maintainer action: amend the acceptance criteria and the Cross-Cutting table of #393 that name `IConflictResolver<TState>`, a Resilience and Distributed Lock integration of conflict resolution, the `conflicts_resolved` counter and `Encina.Caching.*` to the outcome of this plan (this plan never comments on an issue); ADR-027 excludes `Encina.EventStoreDB` from new features.
