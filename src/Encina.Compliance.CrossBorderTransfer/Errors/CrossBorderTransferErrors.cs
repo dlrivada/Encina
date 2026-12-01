@@ -107,7 +107,7 @@ public static class CrossBorderTransferErrors
     public static EncinaError TIANotAssessed(Guid id) =>
         EncinaErrors.Create(
             code: TIANotAssessedCode,
-            category: ErrorCategory.Internal,
+            category: ErrorCategory.Internal, // pending decision (#3733 D30): no caller yet
             message: $"Transfer Impact Assessment '{id}' has not been risk-assessed. "
                 + "A risk assessment is required before proceeding.",
             details: new Dictionary<string, object?>

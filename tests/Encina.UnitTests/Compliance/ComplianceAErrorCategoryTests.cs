@@ -68,9 +68,9 @@ public sealed class ComplianceAErrorCategoryTests
         yield return R("Attestation.VerificationFailed", AttestationErrors.VerificationFailed(id, "p", "r"), AttestationErrors.VerificationFailedCode, ErrorCategory.Internal, 500);
         yield return R("Attestation.ContentHashMismatch", AttestationErrors.ContentHashMismatch(id, "p"), AttestationErrors.ContentHashMismatchCode, ErrorCategory.Internal, 500);
         yield return R("Attestation.ChainIntegrityBroken", AttestationErrors.ChainIntegrityBroken("p", 3), AttestationErrors.ChainIntegrityBrokenCode, ErrorCategory.Internal, 500);
-        yield return R("Attestation.ProviderUnavailable (held D34)", AttestationErrors.ProviderUnavailable("p", "r"), AttestationErrors.ProviderUnavailableCode, ErrorCategory.Internal, 500);
-        yield return R("Attestation.HttpEndpointError (held D34)", AttestationErrors.HttpEndpointError(new Uri("https://example.test/a"), 502, "body"), AttestationErrors.HttpEndpointErrorCode, ErrorCategory.Internal, 500);
-        yield return R("Attestation.HttpResponseTooLarge (held D34)", AttestationErrors.HttpResponseTooLarge("p", 10, 5), AttestationErrors.HttpResponseTooLargeCode, ErrorCategory.Internal, 500);
+        yield return R("Attestation.ProviderUnavailable", AttestationErrors.ProviderUnavailable("p", "r"), AttestationErrors.ProviderUnavailableCode, ErrorCategory.Internal, 500);
+        yield return R("Attestation.HttpEndpointError", AttestationErrors.HttpEndpointError(new Uri("https://example.test/a"), 502, "body"), AttestationErrors.HttpEndpointErrorCode, ErrorCategory.Internal, 500);
+        yield return R("Attestation.HttpResponseTooLarge", AttestationErrors.HttpResponseTooLarge("p", 10, 5), AttestationErrors.HttpResponseTooLargeCode, ErrorCategory.Internal, 500);
 
         // BreachNotification
         yield return R("Breach.BreachDetected", BreachNotificationErrors.BreachDetected("r", "rules"), BreachNotificationErrors.BreachDetectedCode, ErrorCategory.Forbidden, 403);
@@ -122,8 +122,8 @@ public sealed class ComplianceAErrorCategoryTests
         yield return R("Residency.StoreError", DataResidencyErrors.StoreError("op", "m", ex), DataResidencyErrors.StoreErrorCode, ErrorCategory.Internal, 500);
         yield return R("Residency.ServiceError", DataResidencyErrors.ServiceError("op", ex), DataResidencyErrors.ServiceErrorCode, ErrorCategory.Internal, 500);
         yield return R("Residency.EventHistoryUnavailable", DataResidencyErrors.EventHistoryUnavailable(id), DataResidencyErrors.EventHistoryUnavailableCode, ErrorCategory.Internal, 500);
-        yield return R("Residency.RegionNotResolved (held D32)", DataResidencyErrors.RegionNotResolved("r"), DataResidencyErrors.RegionNotResolvedCode, ErrorCategory.Internal, 500);
-        yield return R("Residency.PolicyNotFound (held D33)", DataResidencyErrors.PolicyNotFound("c"), DataResidencyErrors.PolicyNotFoundCode, ErrorCategory.Internal, 500);
+        yield return R("Residency.RegionNotResolved", DataResidencyErrors.RegionNotResolved("r"), DataResidencyErrors.RegionNotResolvedCode, ErrorCategory.Internal, 500);
+        yield return R("Residency.PolicyNotFound", DataResidencyErrors.PolicyNotFound("c"), DataResidencyErrors.PolicyNotFoundCode, ErrorCategory.Internal, 500);
         yield return R("Residency.TransferValidationFailed (held D35)", DataResidencyErrors.TransferValidationFailed("r"), DataResidencyErrors.TransferValidationFailedCode, ErrorCategory.Internal, 500);
 
         // DataSubjectRights
@@ -142,9 +142,9 @@ public sealed class ComplianceAErrorCategoryTests
         yield return R("DSR.DeadlineExpired (held D35)", DSRErrors.DeadlineExpired("r", DateTimeOffset.UnixEpoch), DSRErrors.DeadlineExpiredCode, ErrorCategory.Internal, 500);
         yield return R("DSR.ExemptionApplies (held D35)", DSRErrors.ExemptionApplies("s", ErasureExemption.FreedomOfExpression, "r"), DSRErrors.ExemptionAppliesCode, ErrorCategory.Internal, 500);
         yield return R("DSR.ObjectionRejected (held D35)", DSRErrors.ObjectionRejected("s", "p", "r"), DSRErrors.ObjectionRejectedCode, ErrorCategory.Internal, 500);
-        yield return R("DSR.SubjectIdMissing (held D36)", DSRErrors.SubjectIdMissing("r"), DSRErrors.SubjectIdMissingCode, ErrorCategory.Internal, 500);
-        yield return R("DSR.FormatNotSupported (held D37)", DSRErrors.FormatNotSupported(ExportFormat.JSON), DSRErrors.FormatNotSupportedCode, ErrorCategory.Internal, 500);
-        yield return R("DSR.RejectionReasonNotEnabled (held D37)", DSRErrors.RejectionReasonNotEnabled(DSRRejectionReason.ManifestlyUnfounded), DSRErrors.RejectionReasonNotEnabledCode, ErrorCategory.Internal, 500);
+        yield return R("DSR.SubjectIdMissing", DSRErrors.SubjectIdMissing("r"), DSRErrors.SubjectIdMissingCode, ErrorCategory.InvalidRequest, 400);
+        yield return R("DSR.FormatNotSupported", DSRErrors.FormatNotSupported(ExportFormat.JSON), DSRErrors.FormatNotSupportedCode, ErrorCategory.Internal, 500);
+        yield return R("DSR.RejectionReasonNotEnabled", DSRErrors.RejectionReasonNotEnabled(DSRRejectionReason.ManifestlyUnfounded), DSRErrors.RejectionReasonNotEnabledCode, ErrorCategory.Validation, 400);
 
         // DPIA
         yield return R("DPIA.AssessmentRejected", DPIAErrors.AssessmentRejected(id, "r"), DPIAErrors.AssessmentRejectedCode, ErrorCategory.Forbidden, 403);
@@ -153,9 +153,8 @@ public sealed class ComplianceAErrorCategoryTests
         yield return R("DPIA.AssessmentNotFoundByRequestType", DPIAErrors.AssessmentNotFoundByRequestType("r"), DPIAErrors.AssessmentNotFoundCode, ErrorCategory.NotFound, 404);
         yield return R("DPIA.StoreError", DPIAErrors.StoreError("op", "m", ex), DPIAErrors.StoreErrorCode, ErrorCategory.Internal, 500);
         yield return R("DPIA.TemplateNotFound", DPIAErrors.TemplateNotFound("t"), DPIAErrors.TemplateNotFoundCode, ErrorCategory.Internal, 500);
-        yield return R("DPIA.AssessmentExpired (held D30)", DPIAErrors.AssessmentExpired(id, "r", DateTimeOffset.UnixEpoch), DPIAErrors.AssessmentExpiredCode, ErrorCategory.Internal, 500);
         yield return R("DPIA.PriorConsultationRequired (held D30)", DPIAErrors.PriorConsultationRequired(id, "r"), DPIAErrors.PriorConsultationRequiredCode, ErrorCategory.Internal, 500);
-        yield return R("DPIA.DPOConsultationRequired (held D30)", DPIAErrors.DPOConsultationRequired(id), DPIAErrors.DPOConsultationRequiredCode, ErrorCategory.Internal, 500);
+        yield return R("DPIA.DPOConsultationRequired", DPIAErrors.DPOConsultationRequired(id), DPIAErrors.DPOConsultationRequiredCode, ErrorCategory.Internal, 500);
     }
 
     [Fact]
@@ -181,7 +180,8 @@ public sealed class ComplianceAErrorCategoryTests
     [Fact]
     public void Rows_CoverEveryCategorizedCall()
     {
-        // One row per declared call: 99 categorized by #3733 plus the 2 already categorized consent calls.
-        Rows().Count().ShouldBe(101);
+        // One row per declared call: 98 categorized by #3733 plus the 2 already categorized consent calls
+        // (11 calls stay uncategorized for #3420).
+        Rows().Count().ShouldBe(100);
     }
 }

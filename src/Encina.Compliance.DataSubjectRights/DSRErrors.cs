@@ -132,7 +132,7 @@ public static class DSRErrors
     public static EncinaError IdentityNotVerified(string requestId) =>
         EncinaErrors.Create(
             code: IdentityNotVerifiedCode,
-            category: ErrorCategory.Internal,
+            category: ErrorCategory.Internal, // pending decision (#3733 D30): no caller yet
             message: $"Identity verification is required before processing DSR request '{requestId}'. "
                 + "Per Article 12(6), the controller must confirm the identity of the data subject.",
             details: new Dictionary<string, object?>
@@ -178,7 +178,7 @@ public static class DSRErrors
     public static EncinaError SubjectIdMissing(string requestType) =>
         EncinaErrors.Create(
             code: SubjectIdMissingCode,
-            category: ErrorCategory.Internal,
+            category: ErrorCategory.InvalidRequest,
             message: $"The data subject of request '{requestType}' could not be resolved, so its processing "
                 + "restriction status cannot be checked (Article 18). The request was blocked.",
             details: new Dictionary<string, object?>
@@ -258,7 +258,7 @@ public static class DSRErrors
     public static EncinaError DeadlineExpired(string requestId, DateTimeOffset deadlineUtc) =>
         EncinaErrors.Create(
             code: DeadlineExpiredCode,
-            category: ErrorCategory.Internal,
+            category: ErrorCategory.Internal, // pending decision (#3733 D35): no caller yet
             message: $"DSR request '{requestId}' deadline expired at {deadlineUtc:O}. "
                 + "Per Article 12(3), requests must be fulfilled within the statutory timeframe.",
             details: new Dictionary<string, object?>
@@ -283,7 +283,7 @@ public static class DSRErrors
     public static EncinaError ExemptionApplies(string subjectId, ErasureExemption exemption, string reason) =>
         EncinaErrors.Create(
             code: ExemptionAppliesCode,
-            category: ErrorCategory.Internal,
+            category: ErrorCategory.Internal, // pending decision (#3733 D35): no caller yet
             message: $"Exemption '{exemption}' applies for {SubjectDescription}: {reason}",
             details: new Dictionary<string, object?>
             {
@@ -376,7 +376,7 @@ public static class DSRErrors
     public static EncinaError ObjectionRejected(string subjectId, string processingPurpose, string reason) =>
         EncinaErrors.Create(
             code: ObjectionRejectedCode,
-            category: ErrorCategory.Internal,
+            category: ErrorCategory.Internal, // pending decision (#3733 D35): no caller yet
             message: $"Objection to processing purpose '{processingPurpose}' rejected for {SubjectDescription}: {reason}",
             details: new Dictionary<string, object?>
             {
@@ -394,7 +394,7 @@ public static class DSRErrors
     public static EncinaError InvalidRequest(string message) =>
         EncinaErrors.Create(
             code: InvalidRequestCode,
-            category: ErrorCategory.Internal,
+            category: ErrorCategory.Internal, // pending decision (#3733 D31): transitions (Conflict) and field rules (Validation) share this code
             message: $"Invalid DSR request: {message}",
             details: new Dictionary<string, object?>
             {
@@ -410,7 +410,7 @@ public static class DSRErrors
     public static EncinaError RejectionReasonNotEnabled(DSRRejectionReason reason) =>
         EncinaErrors.Create(
             code: RejectionReasonNotEnabledCode,
-            category: ErrorCategory.Internal,
+            category: ErrorCategory.Validation,
             message: $"Rejection reason '{reason}' is draft law ({reason.LegalBasis}) and is not enabled. " +
                 $"Set {nameof(DataSubjectRightsOptions)}.{nameof(DataSubjectRightsOptions.EnableOmnibusArticle12RefusalGrounds)} to accept it.",
             details: new Dictionary<string, object?>

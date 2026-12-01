@@ -273,7 +273,7 @@ public static class BreachNotificationErrors
     public static EncinaError DeadlineExpired(string breachId, double hoursOverdue) =>
         EncinaErrors.Create(
             code: DeadlineExpiredCode,
-            category: ErrorCategory.Internal,
+            category: ErrorCategory.Internal, // pending decision (#3733 D35): no caller yet
             message: $"The 72-hour notification deadline for breach '{breachId}' has expired "
                 + $"({hoursOverdue:F1} hours overdue). Delay reasons must be documented per Article 33(1).",
             details: new Dictionary<string, object?>

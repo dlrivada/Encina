@@ -96,7 +96,6 @@ public static class DPIAErrors
         DateTimeOffset expiredAtUtc) =>
         EncinaErrors.Create(
             code: AssessmentExpiredCode,
-            category: ErrorCategory.Internal,
             message: $"DPIA assessment '{assessmentId}' for '{requestTypeName}' expired at {expiredAtUtc:O}. "
                 + "Per Article 35(11), a review must be carried out.",
             details: new Dictionary<string, object?>
@@ -148,7 +147,7 @@ public static class DPIAErrors
     public static EncinaError PriorConsultationRequired(Guid assessmentId, string requestTypeName) =>
         EncinaErrors.Create(
             code: PriorConsultationRequiredCode,
-            category: ErrorCategory.Internal,
+            category: ErrorCategory.Internal, // pending decision (#3733 D30): no caller yet
             message: $"DPIA assessment '{assessmentId}' for '{requestTypeName}' indicates high residual risk. "
                 + "Prior consultation with the supervisory authority is required per Article 36(1).",
             details: new Dictionary<string, object?>

@@ -316,7 +316,7 @@ public static class ConsentErrors
     public static EncinaError TenantRequired(string operation) =>
         EncinaErrors.Create(
             code: TenantRequiredCode,
-            category: ErrorCategory.Internal,
+            category: ErrorCategory.Internal, // pending decision (#3733 D38): one code, two causes; split in a follow-up
             message: $"Consent query '{operation}' was refused: no tenant is present in the "
                 + "ambient request context and tenant isolation is required.",
             details: new Dictionary<string, object?>

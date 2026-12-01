@@ -126,7 +126,7 @@ public static class AIActErrors
     public static EncinaError HumanOversightRequired(Type requestType, string systemId) =>
         EncinaErrors.Create(
             code: HumanOversightRequiredCode,
-            category: ErrorCategory.Internal,
+            category: ErrorCategory.Internal, // pending decision (#3733 D30): no caller yet
             message: $"Request '{requestType.Name}' requires human oversight for AI system '{systemId}' "
                 + "under Art. 14. A human decision must be recorded before processing can proceed.",
             details: new Dictionary<string, object?>
@@ -153,7 +153,7 @@ public static class AIActErrors
     public static EncinaError TransparencyRequired(Type requestType, string systemId) =>
         EncinaErrors.Create(
             code: TransparencyRequiredCode,
-            category: ErrorCategory.Internal,
+            category: ErrorCategory.Internal, // pending decision (#3733 D30): no caller yet
             message: $"Request '{requestType.Name}' for AI system '{systemId}' has unmet transparency obligations "
                 + "under Art. 13/Art. 50.",
             details: new Dictionary<string, object?>

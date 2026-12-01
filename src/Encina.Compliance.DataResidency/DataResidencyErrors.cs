@@ -192,7 +192,7 @@ public static class DataResidencyErrors
     public static EncinaError TransferValidationFailed(string reason) =>
         EncinaErrors.Create(
             code: TransferValidationFailedCode,
-            category: ErrorCategory.Internal,
+            category: ErrorCategory.Internal, // pending decision (#3733 D35): no caller yet
             message: $"Transfer validation failed: {reason}",
             details: new Dictionary<string, object?>
             {

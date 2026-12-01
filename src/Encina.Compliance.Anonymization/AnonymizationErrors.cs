@@ -341,7 +341,7 @@ public static class AnonymizationErrors
     public static EncinaError RiskAssessmentFailed(string message, Exception? exception = null) =>
         EncinaErrors.Create(
             code: RiskAssessmentFailedCode,
-            category: ErrorCategory.Internal,
+            category: ErrorCategory.Internal, // pending decision (#3733 D31): argument rules and caught exception share this code
             message: $"Risk assessment failed: {message}",
             exception: exception,
             details: new Dictionary<string, object?>
