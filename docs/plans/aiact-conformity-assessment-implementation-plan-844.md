@@ -2,7 +2,7 @@
 
 > **Issue**: [#844](https://github.com/dlrivada/Encina/issues/844) (child of [#881](https://github.com/dlrivada/Encina/issues/881), milestone v0.16.0 — AI Act, `p0-mandatory`)
 > **Type**: Feature
-> **Complexity**: High (10 phases, ten pull requests, 1 new package, 1 core port, Marten event sourcing, ~55 files)
+> **Complexity**: High (11 phases, ten pull requests, 1 new package, 1 core port, Marten event sourcing, ~55 files)
 > **Estimated Scope**: ~1,800-2,200 lines of production code + ~2,100-2,600 lines of tests
 > **Prerequisites**: [#847](https://github.com/dlrivada/Encina/issues/847) (`IAISystemService`) and [#836](https://github.com/dlrivada/Encina/issues/836) PR-4 (`AIActTenantScope`); the core port (PR-1) has none
 
@@ -20,17 +20,18 @@ Support the conformity assessment that the provider of a high-risk AI system car
 | Risk level and category | `src/Encina.Compliance.AIAct/Model/AIRiskLevel.cs` (`Prohibited`, `HighRisk`, `LimitedRisk`, `MinimalRisk`), `Model/AISystemCategory.cs` (`BiometricIdentification` to `GeneralPurposeAI`, 12 values) | Done; the category maps to the Annex III point (choice 4) |
 | Registry | `InMemoryAISystemRegistry.cs` (replaced by `IAISystemService` in the #847 plan), reclassification published as `AISystemReclassifiedNotification` (becomes the `AISystemReclassified` event) | Open prerequisite |
 | Attestation | `src/Encina.Compliance.Attestation/Abstractions/IAuditAttestationProvider.cs` (`AttestAsync`), `Model/AuditRecord.cs` | Done; #803 is closed |
-| Requirement modules | #836 risk management, #837 data governance, #839 human oversight (plans on `main`), #840 technical documentation, #841 transparency, #842 record keeping (plans on `main`, issues open) | None built |
+| Requirement modules | #836, #837 and #839: plans in open PRs #4678, #4679 and #4680, not on `main`; #840, #841, #842: plans on `main`, issues open. No plan on `main` mentions `IConformityEvidenceSource`; the adapter pull request of each of #836 (its PR-8), #837 (its PR-9) and #839 (its PR-8) is where it appears once those plans merge | None built |
 | Marten building blocks, tenant signal, reference module | see the #836 plan (`IAggregateRepository.cs:19`, `ServiceCollectionExtensions.cs:138` and `:214`, `MultiTenancyMarker`, `src/Encina.Compliance.Consent/`) | Done |
-| EventIds | `ComplianceAIAct` 9500-9599 fully claimed | See Research |
+| EventIds | `ComplianceAIAct` 9500-9599 fully claimed; the new block `ComplianceAIActExtended` (53050-53149) is the orchestrator's decision | See Research |
 
 ### Deviations from the issue text (each is a choice below or follows a binding rule)
 
 - **No in-memory default** (choice 3): the issue asks for in-memory implementations; `AGENTS.md` section 3 forbids them for event-sourced compliance modules.
-- **The procedure is not "biometrics means notified body" alone** (choice 4): Art. 43(1) lets the provider choose between Annex VI and Annex VII for the biometric systems of Annex III point 1 when harmonised standards or common specifications were applied, and requires Annex VII otherwise.
-- **`DeclarationOfConformity` carries the content of Annex V**, not seven fields: provider name and address, the sole-responsibility statement, the statement on the GDPR when personal data are processed, the harmonised standards or common specifications applied, the notified body (name and number) and certificate when Annex VII was used, place and date of issue, and the name and function of the signatory (choice 7).
+- **The procedure is not "biometrics means notified body" alone** (choice 4): Art. 43(1) lets the provider choose between Annex VI and Annex VII for the biometric systems of Annex III point 1 when harmonised standards or common specifications were applied in full, and requires Annex VII otherwise (also for the part of a standard published with a restriction, Art. 43(1)(d)). For Annex III points 2 to 8 Art. 43(2) prescribes Annex VI, "which does not provide for the involvement of a notified body": a notified body cannot be chosen there. Where the market surveillance authority acts as the notified body (systems put into service by law enforcement, immigration or asylum authorities or by Union institutions, last subparagraph of Art. 43(1)) the package does not support the assessment.
+- **`DeclarationOfConformity` carries all eight points of Annex V**, not seven fields (choice 7).
+- **Legal reading not verifiable here.** The Regulation text was read as adopted (Reg. (EU) 2024/1689); this session could not reach the consolidated text, so whether Reg. (EU) 2026/1744 amended Art. 43, Art. 44 or Annex V is unverified. The worker re-reads the consolidated text before writing the mapping and the catalog (Phase 3 key rules).
 - **Checklist items name the requirement, not free text.** The issue's `ConformityCheckItem.Requirement` string becomes a `ConformityRequirement` value plus an article reference, so an evidence source can answer for it (choice 2).
-- **`Expired` is derived** from the certificate validity of an Annex VII assessment (Art. 44(1)), never set by hand (choice 6).
+- **`Expired` is derived** from the certificate validity of an Annex VII assessment (Art. 44(2)), never set by hand (choice 6).
 - **Dates.** Annex III high-risk obligations apply from 2 Dec 2027 and Annex I from 2 Aug 2028 (Reg. (EU) 2026/1744, SPEC-002 section 3.2). The package carries no date logic of its own; XML docs and the feature page state the dates. Annex I systems follow the conformity procedure of their sector legislation (Art. 43(3)) and are not supported (choice 4).
 
 ### Scope per pull request (one worker issue = one PR, `AGENTS.md` section 11)
@@ -40,13 +41,13 @@ About 55 files and 4,700 lines, so ten sequential pull requests; counts include 
 | PR | Phases | Content | Files | Lines (est.) |
 |---|---|---|---|---|
 | 1 | 1 | Core: `IConformityEvidenceSource`, `ConformityRequirement`, `ConformityEvidenceFinding`, its status enum, `PublicAPI`, core manifest rows, unit and guard tests | 9 | ~500 |
-| 2 | 2 | Package skeleton (csproj, 2 `PublicAPI`, `Encina.slnx`, manifest), enums, records (assessment, evidence, check item), errors, unit tests, test-project reference | 15 | ~900 |
-| 3 | 3 | Annex III mapping and procedure selection (internal), checklist catalog, `IConformityChecklistProvider` and its implementation, unit tests, `PublicAPI`, manifest | 9 | ~900 |
+| 2 | 2 | Package skeleton (csproj, 2 `PublicAPI`, `Encina.slnx`, manifest), 2 enums, 3 records (assessment, evidence, check item), errors, unit tests (2 files), `Encina.UnitTests.csproj` reference | 13 | ~800 |
+| 3 | 3 | `ConformityProcedureInput`, `ConformityResult`, `ConformityChecklist` records, Annex III mapping and procedure selection (internal), checklist catalog, `IConformityChecklistProvider` and its implementation, unit tests, `PublicAPI`, manifest | 12 | ~1,000 |
 | 4 | 4 | Events, `ConformityAssessmentAggregate`, unit and guard tests, `PublicAPI`, manifest, `Encina.GuardTests.csproj` reference | 8 | ~1,100 |
 | 5 | 5 | Read model, projection, DTO mapping, unit tests, `PublicAPI`, manifest | 6 | ~600 |
 | 6 | 6 | `IConformityAssessmentEngine`, `DefaultConformityAssessmentEngine` (evaluation, substantial-modification derivation), options and validator, unit and guard tests, `PublicAPI`, manifest | 11 | ~1,300 |
 | 7 | 7 | `IDeclarationOfConformityGenerator`, declaration record, generator with attestation (choice 8), unit and guard tests, `PublicAPI`, project reference, manifest | 9 | ~900 |
-| 8 | 8, 9 | Registration, health check, diagnostics, log messages, DI test, health test, architecture map, `PublicAPI`, manifest | 12 | ~1,000 |
+| 8 | 8, 9 | Registration, health check, diagnostics, log messages, DI test, health test, architecture map, registry claims row, `PublicAPI`, manifest (12 files plus the registry doc; 2 more when it also registers the block range) | 13 | ~1,000 |
 | 9 | 10 | Marten integration suite, contract class, property tests, two justification files, test-project references, manifest targets | 11 | ~1,200 |
 | 10 | 11 | Documentation (`docs-writer`), changelog fragment | 5 | ~500 |
 
@@ -54,7 +55,7 @@ About 55 files and 4,700 lines, so ten sequential pull requests; counts include 
 
 **Provider category**: event sourcing (Marten on PostgreSQL), ADR-019 and ADR-027. The 10-provider database rule does not apply; no caching, transport, lock or validation matrix applies.
 
-**Family coordination (AI Act modules #836, #837, #839, #844, #1965).** The ownership table and the order are in the plan of #836 and apply here: #847 first; #836 owns `AIActTenantScope`; **this plan owns `IConformityEvidenceSource` and its types (core, PR-1)**, which #836, #837 and #839 implement in their evidence-adapter pull requests after PR-1 merges; the requirement types of those plans are not redefined here; #764 and #1965 own the Marten resilience. The order for this plan: PR-1 right after #847 starts (it needs nothing), then the adapters of the other three, then PR-2 to PR-10. EventIds are assigned by the orchestrator (Research).
+**Family coordination (AI Act modules #836, #837, #839, #844, #1965).** The ownership table and the order are in the plan of #836 and apply here: #847 first; #836 owns `AIActTenantScope`; **this plan owns `IConformityEvidenceSource` and its types (core, PR-1)**, which #836, #837 and #839 implement in their evidence-adapter pull requests after PR-1 merges; the requirement types of those plans are not redefined here; #764 and #1965 own the Marten resilience. The order for this plan: PR-1 right after #847 starts (it needs nothing), then the adapters of the other three, then PR-2 to PR-10. EventIds: this plan takes 53092-53103 of the new block `ComplianceAIActExtended` (53050-53149), assigned by the orchestrator (Research).
 
 ---
 
@@ -67,14 +68,14 @@ About 55 files and 4,700 lines, so ten sequential pull requests; counts include 
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A — New package `Encina.Compliance.AIAct.ConformityAssessment`; the evidence port in the core** | Matches the issue title, `new-package` label and EPIC #881; opt-in; the requirement modules need no reference to this package | One more package |
+| **A — New package `Encina.Compliance.AIAct.ConformityAssessment`** | Matches the issue title, `new-package` label and EPIC #881; opt-in; the requirement modules need no reference to this package | One more package |
 | **B — Folder in the core** | One assembly | The core grows by ~35 files for an opt-in feature; no pipeline hook needs it |
 
-### Chosen Option: **A — New package, port in the core**
+### Chosen Option: **A — New package**
 
 ### Rationale
 
-The package has no pipeline behavior, so nothing forces it into the core; the port must be in the core so the modules that implement it do not reference this package (choice 2).
+The package has no pipeline behavior, so nothing forces it into the core. Where the evidence port lives is choice 2, a separate decision; this choice settles only the package placement.
 
 **Class:** Settled
 **Settled by:** issue #844 (title, `new-package` label); EPIC #881; `AGENTS.md` section 1 (pay-for-what-you-use)
@@ -130,8 +131,8 @@ A wins when two or more requirement modules are installed; B wins if the modules
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A — Derive from the category as Art. 43 says: Annex III points 2 to 8 use Annex VI; point 1 (biometrics) uses Annex VI when the provider declares that harmonised standards (Art. 40) or common specifications (Art. 41) were applied in full, otherwise Annex VII, and the provider may choose Annex VII in either case; Annex I systems and categories outside Annex III return `aiact.conformity_procedure_unsupported`; the declaration is an input of `StartAssessmentAsync`** | Follows the text of Art. 43(1)-(3); no stricter than the law | The provider must state whether standards were applied |
-| **B — The issue's rule: biometric categories always use a notified body, all others internal control** | Simple; stricter for point 1 | Not what Art. 43(1) says when standards were applied; no way to choose Annex VII for another category |
+| **A — Derive from the category as Art. 43 says: Annex III points 2 to 8 use Annex VI and nothing else (Art. 43(2); a request for Annex VII there is `aiact.conformity_invalid_input`); point 1 (biometrics) uses Annex VI or Annex VII at the provider's choice when the provider declares that harmonised standards (Art. 40) or common specifications (Art. 41) were applied in full, and Annex VII otherwise, including for any part of a standard published with a restriction (Art. 43(1)(d)); Annex I systems, systems for which the market surveillance authority acts as notified body (law enforcement, immigration or asylum authorities, Union institutions; last subparagraph of Art. 43(1)) and categories outside Annex III return `aiact.conformity_procedure_unsupported`; the declaration is an input of `StartAssessmentAsync`** | Follows the text of Art. 43(1)-(3); no stricter than the law | The provider must state whether standards were applied and in full |
+| **B — The issue's rule: biometric categories always use a notified body, all others internal control** | Simple; stricter for point 1 | Not what Art. 43(1) says when standards were applied; it ignores the cases of Art. 43(1)(d) and of the market surveillance authority |
 
 ### Chosen Option: **A — The procedure the Article gives** (recommended, pending the maintainer)
 
@@ -192,7 +193,7 @@ A wins because the judgment of "substantial" belongs to a person and the registr
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A — A structured `DeclarationOfConformity` with the content of Annex V; the generator refuses to issue when a mandatory part is missing (`aiact.conformity_invalid_input`); a reference number defaults to the declaration's GUID unless the provider supplies one; the issued declaration is immutable (a change is a new declaration)** | Complete and checkable; Art. 47(1) keeps it for ten years, which an immutable stream satisfies | More inputs than the issue's seven fields |
+| **A — A structured `DeclarationOfConformity` with all eight points of Annex V (point numbers as adopted, re-read against the consolidated text when briefed): (1) AI system name, type and an unambiguous reference for identification and traceability; (2) name and address of the provider or authorised representative; (3) the statement that the declaration is issued under the sole responsibility of the provider; (4) the statement that the system conforms to the Regulation and, where applicable, to any other Union law that provides for an EU declaration; (5) where personal data are processed, the statement of compliance with Regulation (EU) 2016/679, Regulation (EU) 2018/1725 and Directive (EU) 2016/680; (6) references to the harmonised standards or common specifications used; (7) where applicable, the name and identification number of the notified body, the description of the conformity assessment procedure performed and the certificate; (8) place and date of issue, name and function of the signatory, for or on behalf of whom the person signed, and the signature. The generator refuses to issue when a mandatory point is missing (`aiact.conformity_invalid_input`); a reference number defaults to the declaration's GUID unless the provider supplies one; the issued declaration is immutable (a change is a new declaration)** | Complete and checkable; Art. 47(1) keeps it for ten years, which an immutable stream satisfies | More inputs than the issue's seven fields |
 | **B — The issue's seven fields** | Smaller | Not a declaration under Annex V; could be mistaken for one |
 
 ### Chosen Option: **A — Annex V content**
@@ -213,7 +214,7 @@ Art. 47 and Annex V define what the declaration says; no sequence store is neede
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A — When an `IAuditAttestationProvider` is registered, the generator attests first (record id = declaration id, record type `aiact.declaration_of_conformity`, the declaration content) and stores the receipt id in `DeclarationIssued`; a failed attestation issues nothing and returns the provider's `Left` (fail closed, the application chose tamper evidence); a repeat reuses the record id** | The declaration carries its proof; no unattested declaration where attestation is configured | A provider outage blocks issuance |
+| **A — When an `IAuditAttestationProvider` is registered, the generator attests first and stores the receipt id in `DeclarationIssued`. The declaration (stream) id is a name-based UUID of the assessment id, so there is one declaration per assessment; the attestation record id is a name-based UUID of the assessment id and the SHA-256 of the canonical declaration content (record type `aiact.declaration_of_conformity`). The providers return the stored receipt for a known `RecordId` whatever the content, so a retry with identical content correctly reuses its receipt, and a retry with corrected content has a new record id and never receives the old receipt. A failed attestation issues nothing and returns the provider's `Left` (fail closed, the application chose tamper evidence). An attestation whose later save failed and was never retried stays behind: it proves that a content existed at a time, not that a declaration was issued, which the documentation states; the PR-7 tests add "attested, save failed, retried with the same content" and "retried with corrected content"** | The declaration carries its proof; no stale receipt; no unattested declaration where attestation is configured | A provider outage blocks issuance; an unissued content can have an orphan attestation |
 | **B — Issue first, attest after, report a failure to the caller (as in #839 choice 10)** | Issuance never blocked | A declaration can exist without the proof the application asked for |
 
 ### Chosen Option: **A — Attest before issuing** (recommended, pending the maintainer)
@@ -254,7 +255,7 @@ Art. 48 lets the provider affix the CE marking to a system after the conformity 
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A — Stamp `TenantId` and `ModuleId` on every event and read model; scope reads and writes by the ambient tenant through `AIActTenantScope` of #836; fail closed with `aiact.conformity_tenant_required` in a multi-tenant application with no tenant; the evidence port is called with the system id of the same tenant scope** | No cross-tenant read; an assessment of one tenant cannot be fed by evidence of another | Waits for #836 PR-4 |
+| **A — Stamp `TenantId` and `ModuleId` on every event and read model; scope reads and writes by the ambient tenant through `AIActTenantScope` of #836; fail closed with the existing code `aiact.tenant_context_required` (#847) and the existing option `AIActOptions.RequireTenantContext` (#845), no second code or option here, in a multi-tenant application with no tenant; the evidence port is called with the system id of the same tenant scope; the health probe uses a cross-tenant count that returns one number and no row** | No cross-tenant read; an assessment of one tenant cannot be fed by evidence of another; no duplicate vocabulary | Waits for #836 PR-4 |
 | **B — An internal copy of the logic** | Independent | A fourth copy of the same 30 lines |
 | **C — No tenant scope** | Smallest | A multi-tenant host shares one assessment register |
 
@@ -263,6 +264,26 @@ Art. 48 lets the provider affix the CE marking to a system after the conformity 
 ### Rationale
 
 The same question as #836 choice 9, answered once for the family. Assessment ids are random GUIDs and nothing is keyed by tenant, so no tenant-qualified id exists and the reserved `default` segment does not apply; another tenant's assessment id reads as not found.
+
+**Class:** Dilemma
+
+</details>
+
+<details>
+<summary><strong>11. Who submits manual evidence</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A — The submitter is the authenticated caller (`RequestContext.UserId`, `src/Encina/Identity/RequestContextIdentityExtensions.cs:25`), recorded as an opaque `SubmittedBy` on `ConformityEvidenceSubmitted`; no identity is `Unauthenticated` (`aiact.conformity_unauthenticated`, R6)** | Evidence has an accountable person; cannot be filed in another's name | A scheduled job without a user needs a service identity |
+| **B — The submitter is a parameter the application sets** | Works for jobs | Unverifiable; evidence of conformity with no accountable person |
+
+### Chosen Option: **A — The authenticated caller** (recommended, pending the maintainer)
+
+### Rationale
+
+A wins for human-submitted evidence (the common case under Annex VI point 2, where a person examines the documentation); B wins for automated evidence, which is the evidence-source port's job, not the manual path.
 
 **Class:** Dilemma
 
@@ -303,8 +324,8 @@ REFERENCE FILES: src/Encina.Compliance.AIAct/Abstractions/IAIActClassifier.cs, s
 <summary>Tasks</summary>
 
 1. `src/Encina.Compliance.AIAct.ConformityAssessment/Encina.Compliance.AIAct.ConformityAssessment.csproj` (new; references `Encina`, `Encina.DomainModeling`, `Encina.Marten`, `Encina.Compliance.AIAct`), two `PublicAPI` files, `Encina.slnx` entry, manifest generated with `.github/scripts/generate-coverage-manifest.cs`, `Encina.UnitTests.csproj` reference.
-2. `Model/ConformityAssessmentType.cs` (`InternalControl`, `ThirdPartyNotifiedBody`), `Model/ConformityStatus.cs` (the issue's seven plus `Superseded`), `Model/ConformityProcedureInput.cs` (harmonised standards applied, references, provider choice of Annex VII), `Model/ConformityAssessment.cs`, `Model/ConformityEvidence.cs`, `Model/ConformityCheckItem.cs`, `Model/ConformityResult.cs` (`Passed`, `Failed`, the failed item list).
-3. `ConformityAssessmentErrors.cs`: codes with ADR-062 categories: `aiact.conformity_not_found` (`NotFound`), `aiact.conformity_invalid_transition` (`Conflict`), `aiact.conformity_invalid_input` (`Validation`), `aiact.conformity_not_applicable` (`FailedPrecondition`, HTTP 409 per #3420 D4), `aiact.conformity_procedure_unsupported` (`FailedPrecondition`), `aiact.conformity_not_passed` (`FailedPrecondition`), `aiact.conformity_reassessment_required` (`FailedPrecondition`), `aiact.conformity_declaration_already_issued` (`AlreadyExists`, R2), `aiact.conformity_tenant_required` (`InvalidRequest`, R3); an unknown system reuses `AIActErrors.SystemNotRegisteredCode`; every store or evidence-source `Left` is returned unchanged (`marten.*` is `Internal`, R4).
+2. `Model/ConformityAssessmentType.cs` (`InternalControl`, `ThirdPartyNotifiedBody`), `Model/ConformityStatus.cs` (the issue's seven plus `Superseded`), `Model/ConformityAssessment.cs`, `Model/ConformityEvidence.cs`, `Model/ConformityCheckItem.cs`; `ConformityProcedureInput` (harmonised standards applied in full, references, the Annex VII choice allowed only for point 1), `ConformityResult` (`Passed`, `Failed`, the failed item list) and `ConformityChecklist` (the return type of `IConformityChecklistProvider` in the issue) move to PR-3.
+3. `ConformityAssessmentErrors.cs`: codes with ADR-062 categories: `aiact.conformity_not_found` (`NotFound`), `aiact.conformity_invalid_transition` (`Conflict`), `aiact.conformity_invalid_input` (`Validation`), `aiact.conformity_not_applicable` (`FailedPrecondition`, HTTP 409 per #3420 D4), `aiact.conformity_procedure_unsupported` (`FailedPrecondition`), `aiact.conformity_not_passed` (`FailedPrecondition`), `aiact.conformity_reassessment_required` (`FailedPrecondition`), `aiact.conformity_declaration_already_issued` (`AlreadyExists`, R2), `aiact.conformity_unauthenticated` (`Unauthenticated`, R6); the missing-tenant case reuses `aiact.tenant_context_required` of #847; an unknown system reuses `AIActErrors.SystemNotRegisteredCode`; every store or evidence-source `Left` is returned unchanged (`marten.*` is `Internal`, R4).
 4. Unit tests: errors (code, category, no message leak) and records.
 
 </details>
@@ -327,7 +348,7 @@ REFERENCE FILES: src/Encina.Compliance.Consent/Encina.Compliance.Consent.csproj,
 <summary>Tasks</summary>
 
 1. `Procedure/AnnexIIIMapping.cs` (internal static): the category to Annex III point table of choice 4 and `ConformityAssessmentType`/`aiact.conformity_procedure_unsupported` selection from the category, the risk level and `ConformityProcedureInput`.
-2. `Checklist/ChecklistCatalog.cs` (internal static): the closed list of items per procedure: Annex VI (1) quality management system (Art. 17), (2) technical documentation examined (Annex IV, Art. 11) and the requirements of Section 2 of Chapter III (Arts. 9-15), (3) design, development and post-market monitoring consistent with the documentation (Art. 72); Annex VII adds the notified body certificate item; each with `ConformityRequirement`, article reference and `IsMandatory`.
+2. `Checklist/ChecklistCatalog.cs` (internal static): the closed list of items per procedure: Annex VI point 2 quality management system (Art. 17), point 3 technical documentation examined (Annex IV, Art. 11) and the requirements of Section 2 of Chapter III (Arts. 9-15), point 4 design, development and post-market monitoring consistent with the documentation (Art. 72) (point numbers as adopted, re-read when briefed); Annex VII adds the notified body certificate item; each with `ConformityRequirement`, article reference and `IsMandatory`.
 3. `Abstractions/IConformityChecklistProvider.cs` and `Checklist/DefaultConformityChecklistProvider.cs`: `GetChecklistAsync(AIRiskLevel, AISystemCategory, ConformityProcedureInput, ct)`; a level other than `HighRisk` returns `aiact.conformity_not_applicable`.
 4. Tests: a table over every category and level, the two Annex VII cases of point 1, the unsupported cases; `PublicAPI`, manifest rows.
 
@@ -351,7 +372,7 @@ REFERENCE FILES: src/Encina.Compliance.AIAct/Model/AISystemCategory.cs, src/Enci
 <summary>Tasks</summary>
 
 1. `Events/ConformityAssessmentEvents.cs` (sealed records, `INotification`, `AtUtc` timestamps, `TenantId` and `ModuleId` on the first): `ConformityAssessmentStarted` (system id, type, procedure input, checklist snapshot), `ConformityEvidenceSubmitted`, `ConformityNotifiedBodyCertificateRecorded` (name, number, reference, valid until), `ConformityAssessmentSubmittedForReview`, `ConformityAssessmentEvaluated` (result, failed items), `SubstantialModificationDeclared`, `DeclarationIssued` (declaration content, receipt id), `ConformityAssessmentSuperseded`.
-2. `Aggregates/ConformityAssessmentAggregate.cs` (`AggregateBase`): `Start` factory and one command per event; `Evaluate` records the outcome computed by the engine (the aggregate does not read sources); `IssueDeclaration` only from `Passed`; invalid transitions throw `InvalidOperationException` (mapped to `aiact.conformity_invalid_transition`).
+2. `Aggregates/ConformityAssessmentAggregate.cs` (`AggregateBase`): `Start` factory and one command per event; `Evaluate` records the outcome computed by the engine (the aggregate does not read sources); `IssueDeclaration` only from `Passed`; per ADR-053 (accepted 2026-10-22) every command returns `Either<EncinaError, Unit>` and a static factory `Either<EncinaError, ConformityAssessmentAggregate>`; an invalid transition is a `Left` with `aiact.conformity_invalid_transition`, decided before `RaiseEvent`, and no exception is thrown on the rule path; the engine composes the results with `Bind` and `Match` and has no `catch (InvalidOperationException)`.
 3. Unit and guard tests; `PublicAPI`, manifest rows, `Encina.GuardTests.csproj` reference.
 
 </details>
@@ -362,7 +383,7 @@ REFERENCE FILES: src/Encina.Compliance.AIAct/Model/AISystemCategory.cs, src/Enci
 ```text
 CONTEXT: Encina issue #844, plan docs/plans/aiact-conformity-assessment-implementation-plan-844.md, Phase 4 (choices 5, 6, 7).
 TASK: Write the events and ConformityAssessmentAggregate with its transition table and tests.
-KEY RULES: no DateTime.UtcNow (timestamps are parameters); one test per transition row; Apply as one switch (crap-exempt comment allowed); guards with ArgumentException.ThrowIfNullOrWhiteSpace; a declaration is immutable once issued; CRAP <= 10.
+KEY RULES: no DateTime.UtcNow (timestamps are parameters); ADR-053: commands return Either<EncinaError, Unit>, the rule code is decided before RaiseEvent, no exception on the rule path; one test per transition row; Apply as one switch (crap-exempt comment allowed); guards with ArgumentException.ThrowIfNullOrWhiteSpace; a declaration is immutable once issued; CRAP <= 10.
 REFERENCE FILES: src/Encina.Compliance.Consent/Aggregates/ConsentAggregate.cs, src/Encina.Compliance.DPIA/Aggregates/DPIAAggregate.cs, src/Encina.DomainModeling/AggregateBase.cs
 ```
 
@@ -398,7 +419,7 @@ REFERENCE FILES: src/Encina.Compliance.Consent/ReadModels/ConsentProjection.cs, 
 
 1. `Abstractions/IConformityAssessmentEngine.cs`: `StartAssessmentAsync(string systemId, ConformityProcedureInput, ct)` returning the assessment, `SubmitEvidenceAsync(Guid assessmentId, ConformityEvidence, ct)`, `RecordNotifiedBodyCertificateAsync`, `SubmitForReviewAsync`, `EvaluateAsync(Guid, ct)`, `DeclareSubstantialModificationAsync(Guid, string description, ct)`, `GetAssessmentAsync(Guid, ct)` (derived fields), `GetAssessmentsBySystemAsync`.
 2. `Services/DefaultConformityAssessmentEngine.cs` (over `IAggregateRepository<ConformityAssessmentAggregate>`, `IReadModelRepository<ConformityAssessmentReadModel>`, `IAISystemService`, `IEnumerable<IConformityEvidenceSource>`, `IConformityChecklistProvider`, `AIActTenantScope`, `TimeProvider`, `ILogger`): the evaluation of choice 5, the registry reclassification time for the derivation, a store failure returned unchanged, cancellation rethrown, duplicate evidence for the same item and reference is idempotent.
-3. `ConformityAssessmentOptions.cs` (page size, `RequireTenantContext` nullable override) and `ConformityAssessmentOptionsValidator.cs`.
+3. `ConformityAssessmentOptions.cs` (page size; the tenant option is `AIActOptions.RequireTenantContext` of #845) and `ConformityAssessmentOptionsValidator.cs`; manual evidence records `SubmittedBy` from the authenticated caller (choice 11).
 4. Unit and guard tests; `PublicAPI`, manifest rows.
 
 </details>
@@ -444,7 +465,7 @@ REFERENCE FILES: src/Encina.Compliance.Attestation/Abstractions/IAuditAttestatio
 <summary>Tasks</summary>
 
 1. `ServiceCollectionExtensions.cs` (`AddEncinaAIActConformityAssessment(this IServiceCollection, Action<ConformityAssessmentOptions>? configure = null)`): options, validator, engine, checklist provider, generator, `AddAggregateRepository<ConformityAssessmentAggregate>()`, `AddProjection<,>()`, `TimeProvider` and `AIActTenantScope` (`TryAdd`); the evidence sources are discovered as `IEnumerable<IConformityEvidenceSource>` and none is required; the DI test builds with `ValidateOnBuild` and `ValidateScopes`, with and without sources, in both registration orders.
-2. `Health/ConformityAssessmentHealthCheck.cs`: Marten reachable; `Degraded` when an assessment of a registered system is `NeedsReassessment` or `Expired`.
+2. `Health/ConformityAssessmentHealthCheck.cs`: Marten reachable; `Degraded` when an assessment of a registered system is `NeedsReassessment` or `Expired`. The probe has no ambient tenant, so it uses a cross-tenant count path of the read model (one number, no row; the only unscoped read, documented and tested), not the tenant-scoped engine.
 3. Cross-cutting: tenant gate (choice 10), evidence adapters live in the modules (see Prerequisites).
 
 </details>
@@ -539,7 +560,7 @@ REFERENCE FILES: .claude/skills/encina-docs/SKILL.md, docs/features/, changelog.
 | Source | Relevance |
 |--------|-----------|
 | Regulation (EU) 2024/1689 Art. 43(1)-(4), Annex VI, Annex VII | Procedure selection, internal control checklist, notified body procedure, re-assessment on substantial modification |
-| Art. 44(1), Art. 47 and Annex V, Art. 48, Art. 49 | Certificate validity, declaration content and ten-year keeping, CE marking, registration (not in scope) |
+| Art. 44(2), Art. 47 and Annex V, Art. 48, Art. 49 | Certificate validity, declaration content and ten-year keeping, CE marking, registration (not in scope) |
 | Art. 17, Art. 40, Art. 41, Art. 72, Art. 3(23) | Quality management system, harmonised standards and common specifications, post-market monitoring, definition of substantial modification |
 | Reg. (EU) 2026/1744, SPEC-002 section 3.2 | Annex III obligations from 2 Dec 2027, Annex I from 2 Aug 2028 |
 | ADR-019, ADR-027, ADR-021, ADR-054, ADR-062 | Marten, EventIds, telemetry, error categories (`FailedPrecondition` with HTTP 409 per #3420 D4) |
@@ -560,7 +581,7 @@ REFERENCE FILES: .claude/skills/encina-docs/SKILL.md, docs/features/, changelog.
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.Compliance.AIAct.ConformityAssessment` | to be assigned by the orchestrator (12 ids) | `ComplianceAIAct` 9500-9599 is fully claimed (registry claims table); unclaimed on `origin/main`: 5958-5969 inside the block the #845 plan reserves (12 ids, too few for the four packages) and 52350-52999 of the Security and compliance area. Never invented here |
+| `Encina.Compliance.AIAct.ConformityAssessment` | 53092-53103 (12 ids) | New block `ComplianceAIActExtended` = (53050, 53149) in the Security and compliance zone, decided by the orchestrator and grep-verified free; #836 holds 53050-53063, #837 53064-53077, #839 53078-53091, #1965 53104-53109. `ComplianceAIAct` 9500-9599 is fully claimed and nothing below 10000 is assignable. PR-8 adds this plan's claims row to `docs/engineering/eventid-block-registry.md`; the block range itself is registered by the first plan of the family to land |
 
 ### Estimated File Count
 
@@ -583,10 +604,11 @@ Per-file coverage targets (new files; no row exists on `origin/main`; each targe
 | `ReadModels/ConformityAssessmentProjection.cs` (PR-5, PR-9) | 95 | 20 | 30 | 50 | Replay per event; contract and integration as the other modules |
 | `Services/DefaultConformityAssessmentEngine.cs` (PR-6, PR-9) | 90 | 40 | 45 | 55 | Fake sources and mocked repositories drive pass, fail, source `Left`, manual evidence, tenant and idempotent evidence; the contract class asserts fail closed; integration runs the full path |
 | `Services/DefaultDeclarationOfConformityGenerator.cs` (PR-7, PR-9) | 90 | 40 | 45 | 50 | Annex V part table and attestation outcomes with a fake provider; contract asserts no issue without a pass |
-| `ConformityAssessmentOptionsValidator.cs` (PR-6) | 100 | 3 | 0 | 0 | Table of bounds; one parameter check |
+| `ConformityAssessmentOptionsValidator.cs` (PR-6) | 100 | 15 | 0 | 0 | Table of bounds; the guard test reaches the constructor and `Validate` null checks |
 | `ServiceCollectionExtensions.cs` (PR-8) | 90 | 20 | 0 | 0 | The DI test in both orders, with and without sources; guard reaches the null check and the valid-services case |
 | `Health/ConformityAssessmentHealthCheck.cs` (PR-8) | 95 | 20 | 0 | 0 | Healthy, degraded and unhealthy paths with mocks |
-| `Abstractions/IConformityEvidenceSource.cs` and the finding record in the core (PR-1) | 100 | 30 | 0 | 0 | The port is an interface (no executable line); the record is exercised by a fake source and its guard tests |
+| `Abstractions/IConformityEvidenceSource.cs` (PR-1) | 0 | 0 | 0 | 0 | An interface with no default member: no executable line, so a 0 is exempt (`--check-zeros`) |
+| `Model/ConformityEvidenceFinding.cs` (PR-1) | 100 | 30 | 0 | 0 | A record built by a fake source in the unit test; guard reaches the constructor checks |
 
 Implementers of changed interfaces: none (every interface is new). `new ConformityAssessmentAggregate` sites are the engine and tests. The CRAP of each added method is at most 10: the evaluation is one small method per rule and the mapping is a single table lookup (`// crap-exempt: single-question switch` allowed only for the Annex III table).
 
@@ -617,7 +639,7 @@ REFERENCE FILES: src/Encina.Compliance.Consent/, docs/plans/aiact-marten-event-s
 |---|----------|--------|-------|
 | 1 | Caching | ❌ | An assessment is a stateful workflow whose read decides a legal step; no cache |
 | 2 | OpenTelemetry | ✅ | Phase 9: counters by result; tenant tag only with multi-tenancy (ADR-054 D4) |
-| 3 | Structured Logging | ✅ | Phase 9: 12 `[LoggerMessage]` events, ids assigned by the orchestrator |
+| 3 | Structured Logging | ✅ | Phase 9: 12 `[LoggerMessage]` events, ids 53092-53103 |
 | 4 | Health Checks | ✅ | Phase 8: Marten reachable, `Degraded` on a `NeedsReassessment` or `Expired` assessment (the issue marked it not applicable for a stateless engine; with a store there is a dependency) |
 | 5 | Validation | ✅ | Guards, options validator, `aiact.conformity_invalid_input`, the Annex V part table |
 | 6 | Resilience | ⏭️ | Marten calls decorated opt-in by `AddEncinaMartenResilience()` (#764) through the closed registrations; the evidence sources are in-process calls to other modules |
@@ -635,12 +657,13 @@ REFERENCE FILES: src/Encina.Compliance.Consent/, docs/plans/aiact-marten-event-s
 | Prerequisite | State | Effect |
 |--------------|-------|--------|
 | #847 AIAct on Marten | Open, plan on `main` | PR-6 and later need `IAISystemService` (system existence, reclassification time) |
-| #836 PR-4 (`AIActTenantScope`) | Plan on `main` | PR-6 and later |
+| #836 PR-4 (`AIActTenantScope`) | Plan in open PR #4678 (#837: #4679), not on `main` | PR-6 and later |
 | #803 attestation | Closed, on `main` | PR-7 |
-| Adapters of #836, #837, #839 for the port | Planned in their plans (their evidence-adapter pull requests) | Optional; a checklist works with manual evidence without them |
+| Adapters of #836, #837, #839 for the port | Their plans are open PRs #4678, #4679 and #4680; each has an evidence-adapter pull request (PR-8, PR-9, PR-8) | Optional; a checklist works with manual evidence without them |
 | Adapters for Art. 11, 12 and 13 | Belong to #840, #842 and #841 (open) | Until they exist those items use manual evidence; Art. 15 and Art. 17 have no module and always use manual evidence |
 | #764 and the resilience foundation | Plans on `main` | Opt-in; nothing waits |
-| Event ids | To be assigned by the orchestrator | Phase 9 waits |
+| Event ids 53092-53103 | Assigned by the orchestrator | PR-8 |
+| Amendment of the #847 plan | Its Phase 3 still says aggregate commands throw `InvalidOperationException`, against ADR-053 | Tracked on #847 (open); this plan follows ADR-053 |
 
 ---
 
