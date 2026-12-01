@@ -23,7 +23,7 @@ Make the Art. 14 human oversight of high-risk AI systems real in Encina. Today a
 | Attestation | `src/Encina.Compliance.Attestation/Abstractions/IAuditAttestationProvider.cs` (`AttestAsync(AuditRecord, ct)`), `Model/AuditRecord.cs` (`RecordId`, `RecordType`, `OccurredAtUtc`, `SerializedContent`, `CorrelationId`, `ActorId`, `TenantId`, `ModuleId`, `Metadata`) | Done; #803 is closed |
 | Caller identity | `src/Encina/Identity/RequestContextIdentityExtensions.cs:25` (`UserId`), `IRequestContextAccessor` | Done |
 | Marten building blocks, tenant signal, reference module | see the #836 plan (`IAggregateRepository.cs:19`, `ServiceCollectionExtensions.cs:138` and `:214`, `MultiTenancyMarker`, `src/Encina.Compliance.Consent/`) | Done |
-| EventIds | `ComplianceAIAct` 9500-9599 fully claimed | See Research |
+| EventIds | `ComplianceAIAct` 9500-9599 fully claimed; the new block `ComplianceAIActExtended` (53050-53149) is the orchestrator's decision | See Research |
 
 ### Deviations from the issue text (each is a choice below or follows a binding rule)
 
@@ -31,7 +31,7 @@ Make the Art. 14 human oversight of high-risk AI systems real in Encina. Today a
 - **`IHumanDecisionStore` and `IOverrideTracker` are not created** (choice 2): their writes duplicate `IHumanOversightService` of #847; their reads become one queue interface.
 - **Raw outputs are not stored** (choice 6): `AIOutputOverride.OriginalOutput` and `OverriddenOutput` become hashes and an optional reference.
 - **The attestation integration is built, not deferred** (choice 9): #803 is closed and `IAuditAttestationProvider` is on `main`.
-- **Review state is bound to the request** (choice 4): the issue says nothing about how an approval reaches the request it allows.
+- **Review state is bound to the request and the requester** (choice 4): the issue says nothing about how an approval reaches the request it allows; the session the gate opens gets a reviewer and the output evidence (choice 12); attestation has one record id per fact and a retry path (choice 10); consumption, deadline, self-review and concurrency are registered (choice 13).
 - **The first of the issue's example numbers is corrected.** The issue cites "Art. 14.4a-d" for the abilities of the person assigned; in Regulation (EU) 2024/1689 they are Art. 14(4)(a)-(e) (understand capacities and limits, awareness of automation bias, interpret the output, decide not to use or override, intervene or stop); the XML docs use the Regulation's letters, re-read against the consolidated text when each worker is briefed. Art. 14(5) (two natural persons verify an identification of Annex III point 1(a)) is out of scope and gets no placeholder.
 - **Dates.** Annex III high-risk obligations apply from 2 Dec 2027 and Annex I from 2 Aug 2028 (Reg. (EU) 2026/1744, SPEC-002 section 3.2). The package carries no date logic; XML docs and the feature page state the dates.
 
@@ -45,17 +45,17 @@ About 55 files and 4,900 lines, so nine sequential pull requests; counts include
 | 2 | 2 | New package skeleton (csproj, 2 `PublicAPI`, `Encina.slnx`, manifest), request, decision and evidence records, `OutputHasher`, errors, unit tests, test-project reference | 14 | ~800 |
 | 3 | 3 | Core: events, aggregate and read model extended with assignment, deadline, output hash and approval consumption, projection, tests, `PublicAPI`, manifest | 10 | ~1,100 |
 | 4 | 4 | `IHumanOversightWorkflow`, `IHumanReviewQueue`, their services, options and validator, unit and guard tests, `PublicAPI`, manifest | 12 | ~1,300 |
-| 5 | 5, 6, 8 | `HumanOversightGate`, registration, health check, diagnostics, log messages, DI test, architecture map, `PublicAPI`, manifest | 13 | ~1,200 |
-| 6 | 7 | Attestation decorator, tests, `PublicAPI`, project reference, manifest | 7 | ~600 |
+| 5 | 5, 7, 8 | `HumanOversightGate`, registration, health check, diagnostics, log messages, gate unit and guard tests, DI and health tests, architecture map, registry claims row, `PublicAPI`, manifest (13; 15 when it also registers the range) | 13 | ~1,300 |
+| 6 | 6 | Attestation decorator, tests, `PublicAPI`, project reference, manifest | 7 | ~600 |
 | 7 | 9 | Marten integration suite, contract class, property tests, two justification files, test-project references, manifest targets | 11 | ~1,200 |
-| 8 | 7 | Evidence adapters for the ports of #844 and #840 (conditional), tests, `PublicAPI`, reference, manifest | 8 | ~500 |
+| 8 | 6 | Evidence adapters for the ports of #844 and #840 (conditional), tests, `PublicAPI`, reference, manifest | 8 | ~500 |
 | 9 | 10 | Documentation (`docs-writer`), changelog fragment | 5 | ~500 |
 
 **Affected packages**: `Encina.Compliance.AIAct.HumanOversight` (new), `Encina.Compliance.AIAct` (PR-1 and PR-3: the gate hook, the marker interface, the extended oversight events, aggregate, read model and projection of #847).
 
 **Provider category**: event sourcing (Marten on PostgreSQL), ADR-019 and ADR-027. The 10-provider database rule does not apply; no caching, transport, lock or validation matrix applies.
 
-**Family coordination (AI Act modules #836, #837, #839, #844, #1965).** The ownership table and the order are in the plan of #836 and apply here: #847 first; #836 owns `AIActTenantScope`; #844 PR-1 owns `IConformityEvidenceSource`; this plan owns the review workflow, the queue, the gate and the output-evidence types; #842 consumes oversight events for its Art. 12 log; #764 and #1965 own the resilience of the Marten calls. EventIds are assigned by the orchestrator (Research).
+**Family coordination (AI Act modules #836, #837, #839, #844, #1965).** The ownership table and the order are in the plan of #836 and apply here: #847 first; #836 owns `AIActTenantScope`; #844 PR-1 owns `IConformityEvidenceSource`; this plan owns the review workflow, the queue, the gate and the output-evidence types; #842 consumes oversight events for its Art. 12 log; #764 and #1965 own the resilience of the Marten calls. EventIds: this plan takes 53078-53091 of the new block `ComplianceAIActExtended` (53050-53149), assigned by the orchestrator (Research).
 
 ---
 
@@ -129,15 +129,15 @@ The issue's "Persistence Strategy Update (March 2026)" says the interfaces stay 
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A — The request implements `IHumanReviewedRequest` (`Guid? HumanReviewSessionId`); the gate checks that the session is approved, belongs to the same system and request type, is unexpired and unconsumed, then appends `HumanApprovalConsumed` before `nextStep()`; an approval allows one execution** | Explicit and typed; one decision allows one action (Art. 14: oversight of each use); replay of an approval is denied | The caller carries the session id from the first denial to the retry |
-| **B — Match by the request's correlation id** | No new property | A retry has a new correlation id unless the caller manages it; one approval could be reused by every request of one correlation |
-| **C — An ambient approval in the request context** | No request change | Hidden state; not auditable per request |
+| **A — The request implements `IHumanReviewedRequest` (`Guid? HumanReviewSessionId`, `string SubjectKey`: the application's stable key of the thing decided, such as a loan application id). When the gate opens a session it stores a request fingerprint, the SHA-256 of `{requestTypeName}`, `{systemId}` and `{SubjectKey}` joined by U+001F (parts containing U+001F are rejected, so the join is injective), and the requesting principal (`RequestContext.UserId`) in `HumanOversightRequested`. The consume step recomputes the fingerprint from the request at hand and compares both with the session; a different request or a different principal is `Forbidden` (`aiact.human_review_binding_mismatch`, R6) and the approval stays unspent; a match appends `HumanApprovalConsumed` with the same fingerprint before `nextStep()`** | One approval allows one action on one subject by the person who asked (Art. 14: oversight of each use); no bait and switch inside a request type; no spending by another user who learned the session id | The application names the subject key |
+| **B — The fingerprint is a SHA-256 of a canonical serialization of the whole request, no subject key** | No application work | Any non-semantic change of the request (a timestamp, a field order, a serializer version) breaks a valid approval; a canonical form must be maintained |
+| **C — Bind to the request type only (the first draft)** | Smallest | Approval A can be spent on request B of the same type, and any user of the tenant who knows the session id can spend it |
 
-### Chosen Option: **A — Typed session id, single use** (recommended, pending the maintainer)
+### Chosen Option: **A — Subject key fingerprint and principal, single use** (recommended, pending the maintainer)
 
 ### Rationale
 
-A wins when each action needs its own review; B wins for a long business process in which one approval covers every step of one correlation (then `HumanApprovalConsumed` becomes per correlation). A first denial opens the session (`RequestOversightAsync` of #847) and returns `aiact.human_review_pending` with the session id.
+A wins when the request names a business subject; B wins when requests have no natural key and are stable under serialization. C is excluded under both because it fails Art. 14's oversight of each use. A first denial opens the session (choice 12) and returns `aiact.human_review_pending` with the session id; the property and integration tests of PR-7 add "approval A on request B" and "approval spent by another user" as denied cases.
 
 **Class:** Dilemma
 
@@ -150,7 +150,7 @@ A wins when each action needs its own review; B wins for a long business process
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A — `Block`: deny unless an approved, unconsumed review is bound to the request; a store failure, a missing tenant or a missing gate denies; `Warn`: log and proceed (the explicit, logged opt-out of the enforcement mode); `Disabled`: no check** | Fail closed; the modes keep their meaning | Applications that relied on the log-only behavior start denying in `Block` |
+| **A — `Block`: deny unless an approved, unconsumed review is bound to the request; a store failure or a missing gate denies (a missing gate is a deployment fault, `aiact.human_oversight_not_configured`, `Internal`, ADR-062 R4); `Warn`: log and proceed (the explicit, logged opt-out of the enforcement mode); `Disabled`: no check** | Fail closed; the modes keep their meaning | Applications that relied on the log-only behavior start denying in `Block` |
 | **B — Open a review and let the request run** | Non-blocking | Oversight after the fact is not "human oversight during use"; the approval gates nothing |
 
 ### Chosen Option: **A — Deny in Block mode**
@@ -192,17 +192,17 @@ A wins for most systems; B wins when auditors must read the recommendation after
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A — SHA-256 over the UTF-8 text `{modelId}:{pipelineVersion}:{outputPayload}`, computed by `OutputHasher` from an `AiOutputEvidence(modelId, pipelineVersion, payload)`; `modelId` and `pipelineVersion` must not contain `:` (validated), so two inputs never share a hash input** | The format the maintainer documented; reproducible by an auditor; injective in its three parts | A model id with a colon must be encoded by the caller |
-| **B — Hash the payload alone** | Simplest | No model-version reproducibility |
+| **A — Keep the documented text `{modelId}:{pipelineVersion}:{outputPayload}`, SHA-256 over UTF-8, with `modelId` and `pipelineVersion` percent-encoded first (`%` becomes `%25`, `:` becomes `%3A`) so the three parts never share a hash input; the payload is last and needs no encoding** | Keeps the documented, auditor-reproducible shape; accepts real ids such as `llama3:8b`; injective | An auditor must apply the encoding to ids with a colon |
+| **B — Reject a colon in `modelId` or `pipelineVersion` (validation)** | Simplest rule | Real model ids contain colons (`llama3:8b`, `anthropic.claude-v2:1`), so the caller must rename them |
+| **C — Length-prefix each part** | Injective, no escaping | Departs from the documented visible format |
 
-### Chosen Option: **A — The documented format, colon-free parts**
+### Chosen Option: **A — The documented format with percent-encoded parts** (recommended, pending the maintainer)
 
 ### Rationale
 
-The maintainer's reply on the issue fixes the input and the acceptance criterion asks for SHA-256.
+The maintainer's reply on the issue fixes the three parts and SHA-256; how to keep them injective is a choice with user impact. A wins for readability and compatibility; B wins if model ids are always under the application's control; C wins if the format is not meant to be reproduced by hand.
 
-**Class:** Settled
-**Settled by:** issue #839 (acceptance criterion `OriginalAiOutputHash`, and the maintainer's comment documenting `{modelId}:{pipelineVersion}:{outputPayload}`)
+**Class:** Dilemma
 
 </details>
 
@@ -253,14 +253,14 @@ A wins until an automatic escalation is wanted; B wins then (a follow-up that us
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A — An optional decorator on the workflow: after `RecordDecision` or `Override` is saved, it calls `IAuditAttestationProvider.AttestAsync` with an `AuditRecord` (record id = session id, record type `aiact.human_decision`, actor, tenant, serialized decision with hashes, no rationale text); a failure returns the provider's `Left` while the decision stays recorded, and a repeat call attests again (idempotent by record id)** | Tamper evidence without changing storage; never reports an unattested decision as attested | The caller sees an error although the decision is saved; it must retry the attestation |
-| **B — An `INotification` handler of `HumanDecisionRecorded` attests asynchronously** | The decision call stays fast | A failure is far from the caller and needs its own retry or dead letter; easy to swallow |
+| **A — An optional decorator on the workflow, registered only when an `IAuditAttestationProvider` is: after `RecordDecision`, `Override` or `Consume` is saved it calls `AttestAsync` with an `AuditRecord` whose `RecordId` is unique per attested fact (a name-based UUID of the session id and the stream version of that event, joined with a fixed separator), record type `aiact.human_decision`, `ActorId` the opaque `UserId`, tenant, the decision with the output hashes and the SHA-256 of the rationale (never its text); the receipt id is stored with `HumanDecisionAttested(SessionId, EventVersion, ReceiptId)`. A failure returns the provider's `Left` while the decision stays saved; `IHumanOversightWorkflow.AttestPendingAsync(sessionId)` re-attests every fact with no receipt, idempotent because each fact has its own record id. With a provider registered the gate (`RequireAttestedApproval`, default true) denies an approval whose decision has no receipt (`aiact.human_review_unattested`, `FailedPrecondition`, HTTP 409)** | Tamper evidence for every fact, an override included (`HashChainAttestationProvider` and `InMemoryAttestationProvider` return the stored receipt for a repeated `RecordId`, so one id per session would never attest the override); a failed attestation has a retry path; the gate never trusts an unattested approval where attestation is configured | The caller sees an error although the decision is saved and must call the retry; one more event type |
+| **B — An `INotification` handler of `HumanDecisionRecorded` attests asynchronously** | The decision call stays fast | A failure is far from the caller and needs its own retry or dead letter; easy to swallow; the gate cannot know the state |
 
-### Chosen Option: **A — A decorator after the save** (recommended, pending the maintainer)
+### Chosen Option: **A — Per-fact decorator with a retry path and a gate rule** (recommended, pending the maintainer)
 
 ### Rationale
 
-A wins when the attestation is part of the evidence the caller reports; B wins for a high-volume system that accepts eventual attestation and has a dead letter queue. The decorator is registered only when an `IAuditAttestationProvider` is registered.
+A wins when the attestation is part of the evidence the caller reports; B wins for a high-volume system that accepts eventual attestation and has a dead letter queue (then the gate rule is off). `RequireAttestedApproval = false` is the explicit, logged opt-out. `ActorId` goes to the external provider (the HTTP one), so it is the opaque user id and the documentation says so (GDPR Art. 5(1)(c)).
 
 **Class:** Dilemma
 
@@ -273,7 +273,7 @@ A wins when the attestation is part of the evidence the caller reports; B wins f
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A — Every new event and read-model field carries `TenantId`; every read and write is scoped by the ambient tenant through `AIActTenantScope` of #836; a multi-tenant application with no tenant is denied with `aiact.human_review_tenant_required`; the gate runs the same check** | No cross-tenant read; no review of one tenant approves a request of another | Waits for #836 PR-4 |
+| **A — Every new event and read-model field carries `TenantId`; every read and write is scoped by the ambient tenant through `AIActTenantScope` of #836; a multi-tenant application with no tenant is denied with the existing code `aiact.tenant_context_required` (#847, `AIActErrors`) and the existing option `AIActOptions.RequireTenantContext` (#845), no second code or option here; the gate runs the same check** | No cross-tenant read; no review of one tenant approves a request of another; no duplicate vocabulary | Waits for #836 PR-4 |
 | **B — An internal copy of the logic** | Independent | A third copy of the same 30 lines |
 | **C — No tenant scope** | Smallest | A multi-tenant host shares one queue |
 
@@ -287,11 +287,51 @@ The same question as #836 choice 9, answered once for the family. Session ids ar
 
 </details>
 
+<details>
+<summary><strong>12. Who reviews, and which output, when the gate opens the session</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A — The gated request is the action that follows the AI step, so the output exists: `IHumanReviewedRequest` also exposes `AiOutputEvidence? AiOutput`; the gate opens the session through `IHumanOversightWorkflow.RequestReviewAsync` (not the bare `RequestOversightAsync` of #847, which takes no reviewer), with the reviewer from a registered `IReviewerAssignment` port (`AssignAsync(context)` returns the person or a queue owner, or a `Left`) and the deadline from options; with no assignment port registered the gate does not open sessions and denies with `aiact.human_oversight_not_configured` (`Internal`)** | The reviewer exists, the hash of what was shown exists, and choice 8 can match | The application writes the assignment adapter and splits "AI step" from "gated action" |
+| **B — The application calls `RequestReviewAsync` itself, with reviewer and output, and passes the session id; the gate only validates** | No assignment port | The first denial opens nothing; every caller must remember the call |
+
+### Chosen Option: **A — Assignment port, output carried by the request** (recommended, pending the maintainer)
+
+### Rationale
+
+A wins when most requests are gated actions of one workflow; B wins when assignment is a business process outside the pipeline. Both need #847's request event extended with reviewer, deadline and output hash (PR-3).
+
+**Class:** Dilemma
+
+</details>
+
+<details>
+<summary><strong>13. Consumption, deadline, self-review and concurrency rules</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A — (a) The approval is consumed before `nextStep()` and a handler failure burns it (the caller opens a new review); (b) `DeadlineAtUtc` is the deadline to decide a pending review, and an approval stays valid for `ApprovalValidity` from options (default 24 hours) after the decision; (c) the requesting principal may not review their own request (`aiact.human_review_self_review`, `Forbidden`); (d) two concurrent consumes are decided by the expected-version append of the session stream: one wins, the other gets `aiact.human_review_consumed`** | Fail closed: no path executes twice; a stale approval cannot be used months later; separation of duties; no lock | A failed handler costs a review; a small organization cannot self-review |
+| **B — (a) consume after success; (b) one deadline for both; (c) self-review allowed; (d) as A** | A failed handler costs nothing; fewer rules | A crash between execution and consume lets one approval run twice; an approval never ages; one person approves their own action |
+
+### Chosen Option: **A — The strict rules** (recommended, pending the maintainer)
+
+### Rationale
+
+A wins for high-risk systems; B wins for a one-person practice with low-impact actions, where (c) is an option `AllowSelfReview`. Item (d) is not in question under either option: the expected-version append is how every aggregate of the family decides a race, and PR-7 adds a concurrency test for it.
+
+**Class:** Dilemma
+
+</details>
+
 ---
 
 ## Implementation Phases
 
-Nine pull requests (table in the Summary). Phases 7 and 8 are delivered inside pull requests 5, 6 and 8.
+Nine pull requests (table in the Summary). Phase 7 is delivered inside PR-5 with the registration, Phase 8 inside PR-5, and Phase 6 inside PR-6 and PR-8.
 
 ### Phase 1: The core gate hook, the marker and the errors (PR-1)
 
@@ -299,9 +339,9 @@ Nine pull requests (table in the Summary). Phases 7 and 8 are delivered inside p
 <summary>Tasks</summary>
 
 1. `Encina.Compliance.AIAct/Abstractions/IHumanOversightGate.cs` (public): `ValueTask<Either<EncinaError, Unit>> EnsureApprovedAsync(HumanOversightGateContext context, CancellationToken ct)`; `HumanOversightGateContext` (record: system id, request type name, `Guid? ReviewSessionId`, correlation id, reason).
-2. `Abstractions/IHumanReviewedRequest.cs` (public marker: `Guid? HumanReviewSessionId { get; }`).
-3. `AIActCompliancePipelineBehavior.cs` (modified, `LogObligations` at `:269`): in `Block` mode, when `compliance.RequiresHumanOversight` the behavior calls the gate (resolved from the container); no registered gate denies with `AIActErrors.HumanOversightRequiredCode` (existing, `:38` of `AIActErrors.cs`); `Warn` logs and proceeds; `Disabled` returns before any check.
-4. `AIActErrors.cs` (modified): factories for the gate outcomes with ADR-062 categories (choice 5): `aiact.human_review_pending` (`FailedPrecondition`, HTTP 409 per #3420 D4), `aiact.human_review_expired` (`FailedPrecondition`), `aiact.human_review_rejected` (`Forbidden`, R6), `aiact.human_review_consumed` (`Forbidden`), and the existing required code gets `Forbidden`.
+2. `Abstractions/IHumanReviewedRequest.cs` (public marker: `Guid? HumanReviewSessionId`, `string SubjectKey`, `AiOutputEvidence? AiOutput`, choices 4 and 12; the evidence record is created in PR-1 with the marker because the marker names it).
+3. `AIActCompliancePipelineBehavior.cs` (modified, `LogObligations` at `:269`): in `Block` mode, when `compliance.RequiresHumanOversight` the behavior calls the gate (resolved from the container); no registered gate denies with the new `aiact.human_oversight_not_configured` (`Internal`, a deployment fault, ADR-062 R4); `Warn` logs and proceeds; `Disabled` returns before any check.
+4. `AIActErrors.cs` (modified): factories for the gate outcomes with ADR-062 categories (choices 5, 10, 13): `aiact.human_review_pending` (`FailedPrecondition`, HTTP 409 per #3420 D4), `aiact.human_review_expired` (`FailedPrecondition`), `aiact.human_review_unattested` (`FailedPrecondition`), `aiact.human_review_rejected` (`Forbidden`, R6), `aiact.human_review_consumed` (`Forbidden`), `aiact.human_review_binding_mismatch` (`Forbidden`), `aiact.human_review_self_review` (`Forbidden`); the existing `HumanOversightRequiredCode` keeps its meaning (required and not satisfied) and its category follows #3420.
 5. Tests: pipeline behavior (Block with no gate, with approved, pending, rejected; Warn; Disabled), errors, guard tests for the new public types; `PublicAPI`, core manifest rows.
 
 </details>
@@ -312,7 +352,7 @@ Nine pull requests (table in the Summary). Phases 7 and 8 are delivered inside p
 ```text
 CONTEXT: Encina issue #839, plan docs/plans/aiact-human-oversight-implementation-plan-839.md, Phase 1 (choices 1, 4, 5). #847 is merged (the pipeline behavior is already rewired to the validator).
 TASK: Add the gate interface, the marker, the pipeline call and the error factories with tests.
-KEY RULES: fail closed in Block mode (no gate, a Left from the gate, a missing context all deny); Warn is the explicit, logged opt-out; cancellation is rethrown, never a Left; no EncinaError.Message or exception message in logs; every error carries an ADR-062 category; CRAP <= 10 on the changed behavior methods (extract the gate call into a private method).
+KEY RULES: fail closed in Block mode (no gate is Internal aiact.human_oversight_not_configured, a Left from the gate, a missing context all deny); Warn is the explicit, logged opt-out; cancellation is rethrown, never a Left; no EncinaError.Message or exception message in logs; every error carries an ADR-062 category; CRAP <= 10 on the changed behavior methods (extract the gate call into a private method).
 REFERENCE FILES: src/Encina.Compliance.AIAct/AIActCompliancePipelineBehavior.cs, src/Encina.Compliance.AIAct/AIActErrors.cs, src/Encina.Compliance.AIAct/Abstractions/IAIActComplianceValidator.cs
 ```
 
@@ -324,10 +364,10 @@ REFERENCE FILES: src/Encina.Compliance.AIAct/AIActCompliancePipelineBehavior.cs,
 <summary>Tasks</summary>
 
 1. `src/Encina.Compliance.AIAct.HumanOversight/Encina.Compliance.AIAct.HumanOversight.csproj` (new; references `Encina`, `Encina.Marten`, `Encina.Compliance.AIAct`, `Encina.Compliance.Attestation` is added only in PR-6), two `PublicAPI` files, `Encina.slnx` entry, manifest generated with `.github/scripts/generate-coverage-manifest.cs`, `Encina.UnitTests.csproj` reference.
-2. `Model/ReviewRequest.cs` (system id, request type name, reason, assigned reviewer, correlation id, `DeadlineAtUtc`, `AiOutputEvidence?`), `Model/ReviewDecision.cs` (decision enum, mandatory rationale), `Model/AiOutputEvidence.cs`, `Model/HumanReviewStatus.cs` (`Pending`, `InReview`, `Approved`, `Rejected`, `Overridden`, `Escalated`, `Expired`, `Consumed`), `Model/OutputHashes.cs`.
-3. `OutputHasher.cs` (internal static, SHA-256 over the colon-separated UTF-8 text; rejects a colon in `modelId` or `pipelineVersion`).
-4. `HumanOversightErrors.cs`: `aiact.human_review_not_found` (`NotFound`), `aiact.human_review_invalid_transition` (`Conflict`), `aiact.human_review_invalid_input` (`Validation`), `aiact.human_review_unauthenticated` (`Unauthenticated`), `aiact.human_review_reviewer_mismatch` (`Forbidden`), `aiact.human_review_tenant_required` (`InvalidRequest`); every store `Left` is returned unchanged (`marten.*`, `Internal`, R4).
-5. Tests: hasher (known vectors, colon rejection, injectivity), errors, records.
+2. `Model/ReviewRequest.cs` (system id, request type name, reason, assigned reviewer, correlation id, `DeadlineAtUtc`, `AiOutputEvidence?`), `Model/ReviewDecision.cs` (decision enum, mandatory rationale), `Model/HumanReviewStatus.cs` (`Pending`, `InReview` (reached by `StartReviewAsync`, Phase 4), `Approved`, `Rejected`, `Overridden`, `Escalated`, `Expired`, `Consumed`), `Model/OutputHashes.cs`; `AiOutputEvidence` is in PR-1.
+3. `OutputHasher.cs` (internal static, SHA-256 over the UTF-8 text with the percent-encoded parts of choice 7).
+4. `HumanOversightErrors.cs`: `aiact.human_review_not_found` (`NotFound`), `aiact.human_review_invalid_transition` (`Conflict`), `aiact.human_review_invalid_input` (`Validation`), `aiact.human_review_unauthenticated` (`Unauthenticated`), `aiact.human_review_reviewer_mismatch` (`Forbidden`); the missing-tenant case reuses `AIActErrors` `aiact.tenant_context_required` of #847; every store `Left` is returned unchanged (`marten.*`, `Internal`, R4).
+5. Tests: hasher (known vectors, `:` and `%` encoding, injectivity), errors, records.
 
 </details>
 
@@ -348,8 +388,8 @@ REFERENCE FILES: src/Encina.Compliance.Consent/Encina.Compliance.Consent.csproj,
 <details>
 <summary>Tasks</summary>
 
-1. `Events/HumanOversightEvents.cs` (core, from #847, modified): `HumanOversightRequested` gains `AssignedReviewerId`, `DeadlineAtUtc`, `OriginalAiOutputHash`, `OutputReference`; `HumanDecisionOverridden` gains `OverriddenOutputHash`; new `HumanApprovalConsumed(SessionId, ConsumedBy, ConsumedForRequestType, OccurredAtUtc)`. Pre-1.0 and #847 is not persisted anywhere, so no upcaster is needed.
-2. `Aggregates/HumanOversightAggregate.cs` (modified): the assignment and deadline are state; `Consume` allowed only from `Decided` or `Overridden` with an approved decision and not yet consumed; `IsApproved` is false once consumed.
+1. `Events/HumanOversightEvents.cs` (core, from #847, modified): `HumanOversightRequested` gains `AssignedReviewerId`, `DeadlineAtUtc`, `OriginalAiOutputHash`, `OutputReference`, `RequestFingerprint`, `RequestedByUserId`; `HumanDecisionOverridden` gains `OverriddenOutputHash`; new `HumanReviewStarted`, `HumanApprovalConsumed(SessionId, ConsumedBy, RequestFingerprint, OccurredAtUtc)` and `HumanDecisionAttested(SessionId, EventVersion, ReceiptId)`. Pre-1.0 and #847 is not persisted anywhere, so no upcaster is needed.
+2. `Aggregates/HumanOversightAggregate.cs` (modified): the assignment, deadline, fingerprint and requesting principal are state; per ADR-053 every command returns `Either<EncinaError, Unit>` and the rule code is decided before `RaiseEvent` (no exception on the rule-violation path): `StartReview` from `Requested` or `Escalated`; `Consume(fingerprint, consumedBy)` allowed only from `Decided` or `Overridden` with an approved decision, a matching fingerprint and requester, within `ApprovalValidity`, and not yet consumed (`aiact.human_review_binding_mismatch`, `aiact.human_review_consumed`, `aiact.human_review_expired`, `aiact.human_review_invalid_transition`); `IsApproved` is false once consumed; a reviewer equal to the requester is `aiact.human_review_self_review`. The services stop catching `InvalidOperationException` and compose with `Bind` and `Match`.
 3. `ReadModels/HumanOversightReadModel.cs` and `HumanOversightProjection.cs` (modified): new fields, `IsConsumed`, derived `IsExpired(now)`.
 4. Tests: every new transition, the consume rule, replay equals state; `PublicAPI`, core manifest rows.
 
@@ -361,7 +401,7 @@ REFERENCE FILES: src/Encina.Compliance.Consent/Encina.Compliance.Consent.csproj,
 ```text
 CONTEXT: Encina issue #839, plan docs/plans/aiact-human-oversight-implementation-plan-839.md, Phase 3 (choices 4, 6, 9). The #847 aggregate, events and read model are merged.
 TASK: Extend the events, aggregate, read model and projection and their tests.
-KEY RULES: no DateTime.UtcNow (the deadline is compared with a TimeProvider time passed in); invalid transitions throw InvalidOperationException mapped to aiact.human_review_invalid_transition; rationale stays mandatory; projections never take IServiceProvider; CRAP <= 10.
+KEY RULES: no DateTime.UtcNow (the deadline is compared with a TimeProvider time passed in); ADR-053: aggregate commands return Either<EncinaError, Unit> and decide the rule code before RaiseEvent, no exception on the rule path, aiact.human_review_invalid_transition is a Left; two concurrent consumes are decided by the expected-version append (add the test); rationale stays mandatory; projections never take IServiceProvider; CRAP <= 10.
 REFERENCE FILES: src/Encina.Compliance.AIAct/Aggregates/HumanOversightAggregate.cs (after #847), src/Encina.Compliance.Consent/Aggregates/ConsentAggregate.cs
 ```
 
@@ -372,10 +412,10 @@ REFERENCE FILES: src/Encina.Compliance.AIAct/Aggregates/HumanOversightAggregate.
 <details>
 <summary>Tasks</summary>
 
-1. `Abstractions/IHumanOversightWorkflow.cs` (`RequestReviewAsync(ReviewRequest, ct)` returning the session id, `SubmitReviewAsync(Guid, ReviewDecision, ct)`, `EscalateReviewAsync(Guid, string escalatedTo, string reason, ct)`, `OverrideAsync(Guid, ...)`) and `Abstractions/IHumanReviewQueue.cs` (`GetReviewAsync`, `GetPendingReviewsAsync(string? systemId, ct)`, `GetReviewsByReviewerAsync`, `GetReviewsBySystemAsync`, `GetOverridesBySystemAsync`; derived expiry from `TimeProvider`).
+1. `Abstractions/IHumanOversightWorkflow.cs` (`RequestReviewAsync(ReviewRequest, ct)` returning the session id, `StartReviewAsync(Guid, ct)`, `SubmitReviewAsync(Guid, ReviewDecision, ct)`, `EscalateReviewAsync(Guid, string escalatedTo, string reason, ct)`, `OverrideAsync(Guid, ...)`, `AttestPendingAsync(Guid, ct)` (choice 10), and the port `IReviewerAssignment` of choice 12) and `Abstractions/IHumanReviewQueue.cs` (`GetReviewAsync`, `GetPendingReviewsAsync(string? systemId, ct)`, `GetReviewsByReviewerAsync`, `GetReviewsBySystemAsync`, `GetOverridesBySystemAsync`; derived expiry from `TimeProvider`).
 2. `Services/DefaultHumanOversightWorkflow.cs` (over `IHumanOversightService` of #847, `IRequestContextAccessor`, `AIActTenantScope`, `TimeProvider`, `ILogger`): the reviewer binding of choice 8, the hash computation of choice 7, the system check through `IAISystemService`; a store `Left` is returned unchanged; cancellation is rethrown.
 3. `Services/MartenHumanReviewQueue.cs` (over `IReadModelRepository<HumanOversightReadModel>`, tenant scoped, paged).
-4. `HumanOversightOptions.cs` (default deadline, page size, `RequireTenantContext` nullable override) and `HumanOversightOptionsValidator.cs`.
+4. `HumanOversightOptions.cs` (default deadline, `ApprovalValidity`, page size, `AllowSelfReview`, `RequireAttestedApproval`; no tenant option: `AIActOptions.RequireTenantContext` of #845 is reused) and `HumanOversightOptionsValidator.cs`; its guard target is 15 (the constructor and `Validate` checks).
 5. Unit and guard tests; `PublicAPI`, manifest rows.
 
 </details>
@@ -397,10 +437,11 @@ REFERENCE FILES: src/Encina.Compliance.Consent/Services/DefaultConsentService.cs
 <details>
 <summary>Tasks</summary>
 
-1. `Gate/HumanOversightGate.cs` (`IHumanOversightGate`): with no session id, opens a review (`RequestOversightAsync`) and returns `aiact.human_review_pending` with the session id in the error details; with an id, loads the session (tenant scoped) and returns pending, rejected, expired or consumed as the matching code, or consumes the approval (append before the request proceeds; a failed append denies) and returns `Unit`.
+1. `Gate/HumanOversightGate.cs` (`IHumanOversightGate`): with no session id, asks `IReviewerAssignment` for the reviewer (none registered: `aiact.human_oversight_not_configured`), opens a review through `IHumanOversightWorkflow.RequestReviewAsync` with the fingerprint, the requesting principal and the output hash (choices 4 and 12) and returns `aiact.human_review_pending` with the session id in the error details; with an id, loads the session (tenant scoped) and returns pending, rejected, expired, unattested (when a provider is registered and `RequireAttestedApproval`), binding mismatch or consumed as the matching code, or consumes the approval (append with the expected version before the request proceeds; a failed append denies) and returns `Unit`.
 2. `ServiceCollectionExtensions.cs` (`AddEncinaAIActHumanOversight(this IServiceCollection, Action<HumanOversightOptions>? configure = null)`): options, validator, workflow, queue, gate, `TimeProvider`, `AIActTenantScope` (`TryAdd`); the Marten registrations of the aggregate and read model come from `AddEncinaAIAct` of #847 (one call there registers them), so this method requires and checks `IHumanOversightService` at build time with a DI test.
-3. `Health/HumanOversightHealthCheck.cs` (queue readable; reports the number of overdue pending reviews as `Degraded`).
+3. `Health/HumanOversightHealthCheck.cs` (queue readable; reports the number of overdue pending reviews as `Degraded`). The probe has no ambient tenant, so it uses a cross-tenant count path, `IHumanReviewQueue.CountOverdueAsync(ct)`, an operational aggregate that returns one number and no row and is not part of the tenant-scoped read surface; it is the only unscoped read, documented and tested.
 4. Observability (Phase 8) and the DI test with `ValidateOnBuild` and `ValidateScopes` in both registration orders.
+5. Files of PR-5 (13): `HumanOversightGate.cs`, `ServiceCollectionExtensions.cs`, `HumanOversightHealthCheck.cs`, `HumanOversightDiagnostics.cs`, `HumanOversightLogMessages.cs`, four test files (gate unit, gate guard, DI, health), `EncinaEventIdAllocationTests.cs` (modified), `docs/engineering/eventid-block-registry.md` (the claims row of the 53078-53091 slice), `PublicAPI.Unshipped.txt` of the package, the manifest; the range `ComplianceAIActExtended` (53050-53149) is registered in `EventIdRanges.cs` and the core `PublicAPI.Unshipped.txt` by whichever plan of the family lands first (two more files in that PR, 15 at most).
 
 </details>
 
@@ -421,7 +462,7 @@ REFERENCE FILES: src/Encina.Compliance.AIAct/ServiceCollectionExtensions.cs, src
 <details>
 <summary>Tasks</summary>
 
-1. Attestation (PR-6, choice 10): `Attestation/AttestingHumanOversightWorkflow.cs` decorates `IHumanOversightWorkflow` when `IAuditAttestationProvider` is registered; the `AuditRecord` carries the decision, the hashes, the actor and the tenant, never the rationale text or the raw output; add the project reference to `Encina.Compliance.Attestation`.
+1. Attestation (PR-6, choice 10): `Attestation/AttestingHumanOversightWorkflow.cs` decorates `IHumanOversightWorkflow` when `IAuditAttestationProvider` is registered; one record id per attested fact (the session id and the event stream version), the `AuditRecord` carries the decision, the output hashes, the SHA-256 of the rationale, the opaque actor id and the tenant, never the rationale text or the raw output; `AttestPendingAsync` re-attests facts without a receipt; the gate rule `RequireAttestedApproval`; add the project reference to `Encina.Compliance.Attestation`.
 2. Evidence adapters (PR-8): `Evidence/HumanOversightEvidenceSource.cs` for the port of #844 (Art. 14: `Met` when the system has recorded reviews and none is overdue; a failed read is a `Left`, never `Met`) and the adapter for #840's port (Annex IV point 2(e), human oversight measures).
 3. Record-keeping (#842): the oversight events are `INotification`s, so #842's recorder can log them; nothing is built here.
 
@@ -433,7 +474,7 @@ REFERENCE FILES: src/Encina.Compliance.AIAct/ServiceCollectionExtensions.cs, src
 ```text
 CONTEXT: Encina issue #839, plan docs/plans/aiact-human-oversight-implementation-plan-839.md, Phase 6. PR-8 needs the ports of #844 and #840 on main; if missing, stop and report.
 TASK: Write the attestation decorator and the evidence adapters with tests.
-KEY RULES: a failed attestation returns the provider's Left and the decision stays recorded; attest by record id so a repeat is idempotent; no rationale text or raw output in the AuditRecord; a failed read is never "met"; distinct service type per TryAddEnumerable.
+KEY RULES: a failed attestation returns the provider's Left and the decision stays recorded; one record id per attested fact (providers return the stored receipt for a repeated id whatever the content, so a shared id would skip the override); no rationale text or raw output in the AuditRecord; a failed read is never "met"; distinct service type per TryAddEnumerable.
 REFERENCE FILES: src/Encina.Compliance.Attestation/Abstractions/IAuditAttestationProvider.cs, src/Encina.Compliance.Attestation/Model/AuditRecord.cs
 ```
 
@@ -444,7 +485,7 @@ REFERENCE FILES: src/Encina.Compliance.Attestation/Abstractions/IAuditAttestatio
 <details>
 <summary>Tasks</summary>
 
-1. The registration of Phase 5 is the whole of the configuration surface; the options are `HumanOversightOptions` (default deadline, page size, `RequireTenantContext`), validated at start.
+1. The registration of Phase 5 is the whole of the configuration surface; the options are `HumanOversightOptions` (default deadline, `ApprovalValidity`, page size, `AllowSelfReview`, `RequireAttestedApproval`), validated at start; the tenant option is `AIActOptions.RequireTenantContext` (#845).
 2. `AIActOptions.EnforcementMode` stays the one switch of the gate; no second enable flag is added (pay-for-what-you-use is the registration call).
 
 </details>
@@ -467,7 +508,7 @@ REFERENCE FILES: src/Encina.Compliance.AIAct/AIActOptionsValidator.cs
 <summary>Tasks</summary>
 
 1. `Diagnostics/HumanOversightDiagnostics.cs`: `ActivitySource` and `Meter` named `Encina.Compliance.AIAct.HumanOversight`; counters `aiact.human_review.requested`, `aiact.human_review.decisions` (by decision), `aiact.human_review.gate_denied` (by reason); tenant tag only with multi-tenancy (ADR-054 D4); no reviewer id, system name or hash in a tag.
-2. `Diagnostics/HumanOversightLogMessages.cs` (`[LoggerMessage]`): 14 events packed without gaps: review requested, decision recorded, escalated, overridden, approval consumed, gate allowed, gate denied pending, rejected, expired, consumed, gate warned (Warn mode), attestation failed, tenant required, store failure. EventIds: to be assigned by the orchestrator; the architecture-test map row.
+2. `Diagnostics/HumanOversightLogMessages.cs` (`[LoggerMessage]`): 14 events packed without gaps: review requested, decision recorded, escalated, overridden, approval consumed, gate allowed, gate denied pending, rejected, expired, consumed, gate warned (Warn mode), attestation failed, tenant required, store failure. EventIds: 53078-53091 (14 ids) of the new block `ComplianceAIActExtended` (53050-53149, Security and compliance area), assigned by the orchestrator and checked free; this PR adds its claims row to `docs/engineering/eventid-block-registry.md` and the architecture-test map row (the block itself is registered by the first plan of the family to land).
 
 </details>
 
@@ -475,7 +516,7 @@ REFERENCE FILES: src/Encina.Compliance.AIAct/AIActOptionsValidator.cs
 <summary>Prompt for AI Agents — Phase 8</summary>
 
 ```text
-CONTEXT: Encina issue #839, plan docs/plans/aiact-human-oversight-implementation-plan-839.md, Phase 8. The range is assigned by the orchestrator first; never invent one.
+CONTEXT: Encina issue #839, plan docs/plans/aiact-human-oversight-implementation-plan-839.md, Phase 8. The ids are 53078-53091 of ComplianceAIActExtended (53050-53149); never use another id.
 TASK: Add the diagnostics, the log messages and the architecture-test map entry.
 KEY RULES: ADR-021 (registered range, packed ids, XML line naming the range); ADR-054; error code or exception type only, exceptions through ForLogging(); no reviewer identifier in a tag or a message; run the EventId architecture tests.
 REFERENCE FILES: src/Encina.Compliance.AIAct/Diagnostics/AIActDiagnostics.cs, tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs
@@ -560,7 +601,7 @@ REFERENCE FILES: .claude/skills/encina-docs/SKILL.md, docs/features/, changelog.
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.Compliance.AIAct.HumanOversight` | to be assigned by the orchestrator (14 ids) | `ComplianceAIAct` 9500-9599 is fully claimed (registry claims table); unclaimed on `origin/main`: 5958-5969 inside the block the #845 plan reserves (12 ids, too few for the four packages) and 52350-52999 of the Security and compliance area. Never invented here |
+| `Encina.Compliance.AIAct.HumanOversight` | 53078-53091 (14 ids) | New block `ComplianceAIActExtended` = (53050, 53149) in the Security and compliance zone, decided by the orchestrator and grep-verified free; #836 holds 53050-53063, #837 53064-53077, #844 53092-53103, #1965 53104-53109. `ComplianceAIAct` 9500-9599 is fully claimed and nothing below 10000 is assignable. This plan's PR-5 adds its claims row to `docs/engineering/eventid-block-registry.md` |
 
 ### Estimated File Count
 
@@ -577,12 +618,12 @@ Per-file coverage targets (new files; no row exists on `origin/main` for new fil
 | File | Unit | Guard | Contract | Integration | Justification |
 |------|------|-------|----------|-------------|---------------|
 | `OutputHasher.cs` (PR-2) | 100 | 0 | 0 | 0 | Known vectors and rejection cases; internal static with no reference-type argument check beyond the string checks the unit tests assert |
-| `Gate/HumanOversightGate.cs` (PR-5, PR-7) | 90 | 30 | 45 | 55 | Mocks drive pending, rejected, expired, consumed, store failure and tenant denial; the contract class asserts each code and category; integration proves single use on PostgreSQL |
+| `Gate/HumanOversightGate.cs` (PR-5 unit and guard, PR-7 contract and integration) | 90 | 30 | 45 | 55 | Mocks drive pending, rejected, expired, unattested, consumed, binding mismatch, store failure and tenant denial; the contract class asserts each code and category; integration proves single use, approval A on request B and spending by another user denied, and a concurrent consume on PostgreSQL |
 | `Services/DefaultHumanOversightWorkflow.cs` (PR-4, PR-7) | 90 | 40 | 45 | 55 | Reviewer binding, hash, system check, `Left` pass-through by mocks; contract and integration as for the gate |
 | `Services/MartenHumanReviewQueue.cs` (PR-4, PR-7) | 85 | 40 | 40 | 50 | Paging, tenant scope, derived expiry with a fake clock; integration reads real rows |
 | `Attestation/AttestingHumanOversightWorkflow.cs` (PR-6 unit and guard, PR-7 contract) | 90 | 40 | 40 | 0 | Decorator over a fake provider (success, failure, repeat); the contract class of PR-7 runs the workflow contract over the decorated workflow (it implements an Encina-owned interface, so a 0 would be rejected by `--check-zeros`) |
 | `Aggregates/HumanOversightAggregate.cs` (PR-3, modified) | 95 | 40 | 40 | 55 | New consume and assignment transitions, one test per row; integration replays real streams |
-| `HumanOversightOptionsValidator.cs` (PR-4) | 100 | 3 | 0 | 0 | Table of bounds; one parameter check |
+| `HumanOversightOptionsValidator.cs` (PR-4) | 100 | 15 | 0 | 0 | Table of bounds; the guard test reaches the constructor and `Validate` null checks |
 | `ServiceCollectionExtensions.cs` (PR-5) | 90 | 20 | 0 | 0 | DI test in both orders; guard reaches the null check and the valid-services case |
 | `Health/HumanOversightHealthCheck.cs` (PR-5) | 95 | 20 | 0 | 0 | Healthy, degraded and unhealthy paths with mocks |
 
@@ -617,11 +658,11 @@ REFERENCE FILES: docs/plans/aiact-marten-event-sourcing-implementation-plan-847.
 | 2 | OpenTelemetry | ✅ | Phase 8: counters by decision and denial reason; tenant tag only with multi-tenancy (ADR-054 D4) |
 | 3 | Structured Logging | ✅ | Phase 8: 14 `[LoggerMessage]` events, ids assigned by the orchestrator |
 | 4 | Health Checks | ✅ | Phase 5: queue readable, overdue pending reviews reported as `Degraded` |
-| 5 | Validation | ✅ | Guards, options validator, `aiact.human_review_invalid_input`, mandatory rationale, colon-free model id and version |
+| 5 | Validation | ✅ | Guards, options validator, `aiact.human_review_invalid_input`, mandatory rationale, percent-encoded model id and version (choice 7) |
 | 6 | Resilience | ⏭️ | The Marten calls are decorated opt-in by `AddEncinaMartenResilience()` (#764) because the aggregate and read model use the closed registrations; the attestation call has the provider's own policy |
 | 7 | Distributed Locks | ❌ | Optimistic concurrency on the session stream decides two reviewers racing on one review; the lock the issue deferred is only needed by choice 9 option B |
 | 8 | Transactions | ❌ | One aggregate save per state change; the consume is appended before the request proceeds and is not part of a cross-aggregate transaction |
-| 9 | Idempotency | ✅ | An approval is single use (`HumanApprovalConsumed`); attestation is by record id; a retried create reuses the id chosen before the call |
+| 9 | Idempotency | ✅ | An approval is single use (`HumanApprovalConsumed`, bound to a fingerprint and the requester); attestation has one record id per fact; a retried create reuses the id chosen before the call |
 | 10 | Multi-Tenancy | ✅ | Choice 11; no tenant-qualified id is built, so the reserved `default` segment does not apply |
 | 11 | Module Isolation | ⏭️ | `ModuleId` is stamped by #847; module-scoped review queues are #846 (open, to be confirmed when briefed) |
 | 12 | Audit Trail | ✅ | The event stream is the audit trail and the decisions are attestable (choice 10); no `OperationAuditEntry` is written |
@@ -633,17 +674,18 @@ REFERENCE FILES: docs/plans/aiact-marten-event-sourcing-implementation-plan-847.
 | Prerequisite | State | Effect |
 |--------------|-------|--------|
 | #847 AIAct on Marten | Open, plan on `main` | PR-1, PR-3, PR-4 and PR-5 need its pipeline rewiring, aggregate and service |
-| #836 PR-4 (`AIActTenantScope`) | Plan on `main` | PR-4 and later |
+| #836 PR-4 (`AIActTenantScope`) | Plan in open PR #4678, not on `main` | PR-4 and later |
 | #803 attestation | Closed, on `main` | PR-6 |
-| #844 PR-1, #840 | Plans on `main`/open | PR-8 only |
+| #844 PR-1, #840 | #844's plan is open PR #4681 (not on `main`); #840's plan is on `main`, issue open | PR-8 only |
 | #764 and the resilience foundation | Plans on `main` | Opt-in; nothing waits |
 | #846 module scoping | Open | Not needed by this plan |
-| Event ids | To be assigned by the orchestrator | Phase 8 waits |
+| Event ids 53078-53091 | Assigned by the orchestrator; the block is registered by the first plan of the family to land | PR-5 |
+| Amendment of the #847 plan | Its Phase 3 still says aggregate commands throw `InvalidOperationException`, against ADR-053 (accepted 2026-10-22) | Tracked on #847 (open); this plan follows ADR-053 |
 
 ---
 
 ## Next Steps
 
 1. Commit this plan, open its pull request and link it from #839.
-2. When #839 is picked up, re-check the choices against today's code and #847's state, then ask the maintainer the Dilemmas (choices 1, 2, 4, 6, 8, 9, 10 and 11; choice 11 is asked once for the family).
+2. When #839 is picked up, re-check the choices against today's code and #847's state, then ask the maintainer the Dilemmas (choices 1, 2, 4, 6, 7, 8, 9, 10, 11, 12 and 13; choice 11 is asked once for the family).
 3. Brief PR-2 first (it needs nothing from #847), then PR-1, PR-3 to PR-5 after #847 and #836 PR-4, then PR-6 to PR-9.
