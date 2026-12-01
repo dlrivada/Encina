@@ -27,6 +27,7 @@ public interface IErrorClassifier
     /// <param name="encinaError">The error to classify.</param>
     /// <param name="exception">The exception that caused the error, if any.</param>
     /// <returns>The error classification.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="encinaError"/> is <see langword="null"/>.</exception>
     ErrorClassification Classify(EncinaError encinaError, Exception? exception);
 }
 
@@ -189,6 +190,8 @@ public sealed class DefaultErrorClassifier : IErrorClassifier
     /// <inheritdoc />
     public ErrorClassification Classify(EncinaError encinaError, Exception? exception)
     {
+        ArgumentNullException.ThrowIfNull(encinaError);
+
         // An explicit declaration of the producer wins over inference.
         var declared = ClassifyDeclaredTransience(encinaError);
         if (declared != ErrorClassification.Unknown)

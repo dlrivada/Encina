@@ -56,7 +56,7 @@ internal sealed class PollingRefreshDetector(
         if (primaryShardResult.IsLeft)
         {
             var error = primaryShardResult.Match(
-                Right: _ => default,
+                Right: _ => throw new InvalidOperationException("Unreachable: the primary shard result was checked as Left."),
                 Left: e => e);
             ReferenceTableDiagnostics.Complete(activity, false, error.GetEncinaCode());
             return error;
@@ -74,7 +74,7 @@ internal sealed class PollingRefreshDetector(
         if (currentHashResult.IsLeft)
         {
             var error = currentHashResult.Match<Either<EncinaError, ReplicationResult?>>(
-                Right: _ => null,
+                Right: _ => (ReplicationResult?)null,
                 Left: e => e);
             ReferenceTableDiagnostics.Complete(activity, false, "Hash computation failed");
             return error;
