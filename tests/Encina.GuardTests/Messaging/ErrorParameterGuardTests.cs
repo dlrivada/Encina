@@ -95,7 +95,7 @@ public class ErrorParameterGuardTests
         {
             var ex = await Should.ThrowAsync<ArgumentNullException>(
                 () => sut.AddAsync(new object(), ContextWith(AbsentError)));
-            ex.ParamName.ShouldBe("Error");
+            ex.ParamName.ShouldBe("context.Error");
         }
         else
         {
@@ -114,7 +114,7 @@ public class ErrorParameterGuardTests
         {
             var ex = await Should.ThrowAsync<ArgumentNullException>(
                 () => sut.AddSerializedAsync("T", "{}", ContextWith(AbsentError)));
-            ex.ParamName.ShouldBe("Error");
+            ex.ParamName.ShouldBe("context.Error");
         }
         else
         {
