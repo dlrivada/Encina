@@ -169,7 +169,7 @@ A wins for the common case (post-market data changes a likelihood); B wins if au
 
 ### Rationale
 
-A wins when the register is shown to a market surveillance authority or a notified body; B wins for an internal dashboard that only needs a trend. `UpdateMitigationEffectivenessAsync(Guid mitigationId, MitigationEffectiveness test, ct)` replaces the issue's signature.
+A wins when the register is shown to a market surveillance authority or a notified body; B wins for an internal dashboard that only needs a trend. `RecordMitigationTestAsync(Guid riskId, Guid mitigationId, MitigationEffectiveness test, ct)` replaces the issue's signature (the risk id is needed to find the stream).
 
 **Class:** Dilemma
 
@@ -293,7 +293,7 @@ Nine pull requests (table in the Summary). Phases 7 and 8 are delivered inside p
 1. `src/Encina.Compliance.AIAct.RiskManagement/Encina.Compliance.AIAct.RiskManagement.csproj` (new): references `Encina`, `Encina.DomainModeling`, `Encina.Marten`, `Encina.Compliance.AIAct`; `Microsoft.CodeAnalysis.PublicApiAnalyzers`; `InternalsVisibleTo` the five test projects (as `Encina.Compliance.Consent.csproj:25-42`); two `PublicAPI` files; entry in `Encina.slnx`; manifest created with `.github/scripts/generate-coverage-manifest.cs`; `Encina.UnitTests.csproj` gets the `ProjectReference`.
 2. `Model/RiskSeverity.cs` (`Negligible`, `Low`, `Medium`, `High`, `Critical`), `Model/RiskLikelihood.cs` (`Rare` to `AlmostCertain`), `Model/RiskAssessmentStatus.cs` (`Identified`, `Analyzing`, `Evaluated`, `Mitigated`, `Accepted`, `Monitoring`, `Closed`), `Model/RiskBand.cs`.
 3. `RiskScoring.cs` (internal static): `int Score(RiskSeverity, RiskLikelihood)` and `RiskBand Band(int score, RiskManagementOptions bands)` once options exist (PR-4 adds the overload; PR-1 uses default bounds as constants).
-4. `RiskManagementErrors.cs` (public static): codes and factories, never carrying an exception message. ADR-062 categories: `aiact.risk_not_found` (`NotFound`, R1, id supplied by the caller), `aiact.risk_mitigation_not_found` (`NotFound`), `aiact.risk_invalid_transition` (`Conflict`, R2), `aiact.risk_invalid_input` (`Validation`, R3), `aiact.risk_tenant_required` (`InvalidRequest`, R3 missing tenant), `aiact.risk_system_unavailable` is not added: an unknown system reuses `AIActErrors.SystemNotRegisteredCode` (`NotFound`), and every store or lookup failure is the repository's own `Left` returned unchanged (`marten.*`, `Internal`, R4).
+4. `RiskManagementErrors.cs` (public static): codes and factories, never carrying an exception message. ADR-062 categories: `aiact.risk_not_found` (`NotFound`, R1, id supplied by the caller), `aiact.risk_mitigation_not_found` (`NotFound`), `aiact.risk_invalid_transition` (`Conflict`, R2), `aiact.risk_invalid_input` (`Validation`, R3), `aiact.risk_unauthenticated` (`Unauthenticated`, R6: acceptance needs an identity); the missing-tenant case reuses the one existing `aiact.tenant_context_required` of #847; an unknown system reuses `AIActErrors.SystemNotRegisteredCode` (`NotFound`), and every store or lookup failure is the repository's own `Left` returned unchanged (`marten.*`, `Internal`, R4).
 5. Tests: `tests/Encina.UnitTests/Compliance/AIAct/RiskManagement/RiskScoringTests.cs` (every cell of the matrix, band boundaries) and `RiskManagementErrorsTests.cs` (code, category, no message leak).
 
 </details>
@@ -316,8 +316,8 @@ REFERENCE FILES: src/Encina.Compliance.Consent/Encina.Compliance.Consent.csproj,
 <summary>Tasks</summary>
 
 1. `Events/RiskAssessmentEvents.cs` (sealed records implementing `INotification`, timestamps ending `AtUtc`, `TenantId` and `ModuleId` on the first event): `RiskIdentified`, `RiskAnalysisStarted`, `RiskEvaluated` (severity, likelihood, score, band, misuse scenario for Art. 9(2)(b), affected rights, `AffectsVulnerableGroups` for Art. 9(9)), `RiskMitigationRegistered`, `RiskMitigationTested` (`MitigationEffectiveness`), `RiskAccepted` (accepting person, rationale), `RiskMonitoringStarted`, `RiskReassessmentStarted` (reason, source: post-market monitoring or other), `RiskClosed`.
-2. `Aggregates/RiskAssessmentAggregate.cs` (`AggregateBase`): static `Identify(...)`; commands `StartAnalysis`, `Evaluate`, `RegisterMitigation`, `RecordMitigationTest`, `MarkMitigated` (requires at least one mitigation whose last test passed), `Accept` (requires a rationale and a person), `StartMonitoring`, `StartReassessment`, `Close`; invalid transitions throw `InvalidOperationException` (the service maps it to `aiact.risk_invalid_transition`); `Apply` is one switch (`// crap-exempt: single-question switch` allowed).
-3. Tests: `RiskAssessmentAggregateTests.cs` (every legal and illegal transition, mitigation rule, acceptance rule), guard tests for the public factory and commands.
+2. `Aggregates/RiskAssessmentAggregate.cs` (`AggregateBase`): static `Identify(...)` returning `Either<EncinaError, RiskAssessmentAggregate>`; commands `StartAnalysis`, `Evaluate`, `RegisterMitigation`, `RecordMitigationTest`, `MarkMitigated` (requires at least one mitigation whose last test passed), `Accept` (requires a rationale and a person), `StartMonitoring`, `StartReassessment`, `Close`, each returning `Either<EncinaError, Unit>`. Per ADR-053 (accepted 2026-10-22) a broken state or invariant rule is a `Left` with its own code (`aiact.risk_invalid_transition`, `aiact.risk_invalid_input`), decided before `RaiseEvent`; `Apply` stays pure, no event is raised on a violation, no exception is thrown on the rule path and the services have no `catch (InvalidOperationException)` (they compose with `Bind` and `Match`); argument guards (`ThrowIfNullOrWhiteSpace`) stay exceptions. `Apply` is one switch (`// crap-exempt: single-question switch` allowed).
+3. Tests: `RiskAssessmentAggregateTests.cs` (every legal and illegal transition, mitigation rule, acceptance rule: an illegal one asserts the `Left` code and that no uncommitted event exists), guard tests for the public factory and commands. Guard targets for `Events/RiskAssessmentEvents.cs` are 0 (positional records have no argument checks).
 4. `PublicAPI.Unshipped.txt`, manifest rows (mechanical-fixer), `Encina.GuardTests.csproj` reference.
 
 </details>
@@ -328,7 +328,7 @@ REFERENCE FILES: src/Encina.Compliance.Consent/Encina.Compliance.Consent.csproj,
 ```text
 CONTEXT: Encina issue #836, plan docs/plans/aiact-risk-management-implementation-plan-836.md, Phase 2 (choices 3 and 4). Phase 1 is merged.
 TASK: Write the events and RiskAssessmentAggregate with the transition table of choice 4 and the tests of the Tasks.
-KEY RULES: no DateTime.UtcNow (timestamps are parameters supplied by the service from TimeProvider); guards use ArgumentException.ThrowIfNullOrWhiteSpace and ArgumentNullException.ThrowIfNull; one transition table, one test per row; CRAP <= 10 per method (split Evaluate and Accept validation into private methods); events are immutable sealed records.
+KEY RULES: ADR-053: commands return Either<EncinaError, Unit>, the factory Either<EncinaError, RiskAssessmentAggregate>, the rule code is decided before RaiseEvent, no exception on the rule path; no DateTime.UtcNow (timestamps are parameters supplied by the service from TimeProvider); guards use ArgumentException.ThrowIfNullOrWhiteSpace and ArgumentNullException.ThrowIfNull; one transition table, one test per row; CRAP <= 10 per method (split Evaluate and Accept validation into private methods); events are immutable sealed records.
 REFERENCE FILES: src/Encina.Compliance.Consent/Aggregates/ConsentAggregate.cs, src/Encina.Compliance.Consent/Events/ConsentEvents.cs, src/Encina.Compliance.DPIA/Aggregates/DPIAAggregate.cs, src/Encina.DomainModeling/AggregateBase.cs
 ```
 
@@ -342,7 +342,7 @@ REFERENCE FILES: src/Encina.Compliance.Consent/Aggregates/ConsentAggregate.cs, s
 1. `Model/RiskAssessment.cs`, `Model/RiskMitigation.cs`, `Model/MitigationEffectiveness.cs`, `Model/ResidualRiskReport.cs` (sealed records; the issue's members plus `Guid` ids, `ExternalReference`, `TenantId`, `UnresolvedRisks`, `IsComplete`).
 2. `ReadModels/RiskAssessmentReadModel.cs` (`IReadModel`, `Id` = stream id, system id, status, severity, likelihood, score, band, mitigations as a serialized list, tenant, module, `LastModifiedAtUtc`) with `ToAssessment()` and `ToMitigations()`.
 3. `ReadModels/RiskAssessmentProjection.cs` (`IProjection<TReadModel>`, creator for `RiskIdentified`, handlers for the other events; dependencies by constructor or `IDocumentOperations`, never `IServiceProvider`).
-4. Tests: projection replay equals the aggregate state; `ToAssessment` mapping; `PublicAPI` and manifest rows.
+4. Tests: projection replay equals the aggregate state; `ToAssessment` mapping; a guard test file (`RiskAssessmentProjectionGuardTests.cs`: the projection constructor and handlers' null arguments) because the projection carries a guard target; `PublicAPI` and manifest rows. PR-3 is 11 files by name (4 records, read model, projection, unit test files 2, guard test file, `PublicAPI`, manifest).
 
 </details>
 
@@ -363,10 +363,23 @@ REFERENCE FILES: src/Encina.Compliance.Consent/ReadModels/ConsentProjection.cs, 
 <details>
 <summary>Tasks</summary>
 
-1. `Encina.Compliance.AIAct/AIActTenantScope.cs` (new, public sealed, core; only if choice 9 is A): constructor `(IRequestContextAccessor accessor, IServiceProviderIsService isService)`; `string? CurrentTenantId`, `bool IsMultiTenant`, `Either<EncinaError, string?> Resolve()` returning `Left(aiact.tenant_required)` (`InvalidRequest`) when multi-tenant and no tenant; registered with `TryAddSingleton` in `AddEncinaAIAct`; `PublicAPI`, unit and guard tests, manifest row (the core manifest `Encina.Compliance.AIAct.json`).
-2. `Abstractions/IRiskAssessmentRegistry.cs` (the issue's four methods over `Guid` ids and `ValueTask<Either<EncinaError, ...>>`), `RiskManagementOptions.cs` (band bounds, `RequireTenantContext` as a nullable override like `ConsentOptions`) and `RiskManagementOptionsValidator.cs` (`IValidateOptions<>`).
-3. `Services/MartenRiskAssessmentRegistry.cs` (over `IAggregateRepository<RiskAssessmentAggregate>`, `IReadModelRepository<RiskAssessmentReadModel>`, `IAISystemService`, `AIActTenantScope`, `TimeProvider`, `ILogger`): only the two not-found codes map to the not-found errors, every other `Left` is returned unchanged; cancellation is rethrown, never a `Left`.
-4. Tests: unit (mock `IAggregateRepository`, `IReadModelRepository` and `IAISystemService` with NSubstitute: not found, store failure passes through, system unknown, tenant missing, tenant isolation, cancellation), guard (constructor and each method), options validator.
+1. `Encina.Compliance.AIAct/AIActTenantScope.cs` (new, public sealed, core; only if choice 9 is A): constructor `(IRequestContextAccessor accessor, IServiceProviderIsService isService)`; `string? CurrentTenantId`, `bool IsMultiTenant`, `Either<EncinaError, string?> Resolve(bool? requireTenant)` returning `Left(aiact.tenant_context_required)` (`InvalidRequest`, the one existing code of #847) when multi-tenant (or required by the override) and no tenant; the override comes from `AIActOptions.RequireTenantContext` of #845 at the call site, so the singleton takes no options; the singleton has no scoped dependency (`IRequestContextAccessor` is a singleton, `IServiceProviderIsService` is the container's); registered with `TryAddSingleton` in `AddEncinaAIAct`, whose change in #847 also registers `IRequestContextAccessor` (the DI test proves resolution with `AddEncinaAIAct` absent and present); `PublicAPI`, unit and guard tests, manifest row (the core manifest `Encina.Compliance.AIAct.json`).
+2. `Abstractions/IRiskAssessmentRegistry.cs`, a surface that can drive every aggregate command (the issue's `UpdateAssessmentStatusAsync(id, status, reason)` is replaced because it carries no accepting person and none of the inputs the commands need; the table is the contract), `RiskManagementOptions.cs` (band bounds, page size; no tenant option) and `RiskManagementOptionsValidator.cs` (`IValidateOptions<>`):
+
+   | Aggregate command | Service method | Inputs |
+   |---|---|---|
+   | `Identify` | `RegisterAssessmentAsync(RiskIdentification, ct)` returning the `Guid` | system id, description, optional misuse scenario, affected rights, `ExternalReference` |
+   | `StartAnalysis` | `StartAnalysisAsync(Guid riskId, ct)` | risk id |
+   | `Evaluate` | `EvaluateAsync(Guid riskId, RiskEvaluation, ct)` | `RiskEvaluation(severity, likelihood, misuse scenario, affected rights, affects vulnerable groups)` |
+   | `MarkMitigated` | `MarkMitigatedAsync(Guid riskId, ct)` | risk id |
+   | `Accept` | `AcceptRiskAsync(Guid riskId, string rationale, ct)` | rationale; the accepting person is the authenticated caller (`RequestContext.UserId`), none is `Unauthenticated` |
+   | `StartMonitoring` | `StartMonitoringAsync(Guid riskId, ct)` | risk id |
+   | `StartReassessment` | `StartReassessmentAsync(Guid riskId, RiskReassessmentSource source, string reason, ct)` | source (post-market monitoring or other), reason |
+   | `Close` | `CloseAsync(Guid riskId, string reason, ct)` | reason |
+   | read | `GetAssessmentAsync(Guid, ct)`, `GetAssessmentsBySystemAsync(string systemId, ct)` | ids |
+
+3. `Services/MartenRiskAssessmentRegistry.cs` (scoped, as it uses `IAISystemService`; over `IAggregateRepository<RiskAssessmentAggregate>`, `IReadModelRepository<RiskAssessmentReadModel>`, `IAISystemService`, `AIActTenantScope`, `TimeProvider`; it takes no logger, the log messages land in PR-6, so PR-4 and PR-5 log nothing): every write loads the aggregate by `Guid` (not tenant aware), compares its `TenantId` with the scope and answers not found on a mismatch; only the two not-found codes map to the not-found errors, every other `Left` is returned unchanged; commands compose with `Bind` and `Match`, no `catch (InvalidOperationException)`; cancellation is rethrown, never a `Left`.
+4. Tests: unit (mock `IAggregateRepository`, `IReadModelRepository` and `IAISystemService` with NSubstitute: each row of the table, not found, store failure passes through, system unknown, tenant missing, tenant isolation on write and read, cancellation), guard (constructor and each method), options validator. PR-4 by name: `AIActTenantScope.cs`, `IRiskAssessmentRegistry.cs`, `RiskIdentification.cs`, `RiskEvaluation.cs`, `RiskReassessmentSource.cs`, options, validator, registry, the core `ServiceCollectionExtensions.cs` and `AIActErrors.cs` edits, two `PublicAPI` files, two manifests, unit tests (3), guard tests (2) = 16: so the three input records move to PR-3, which becomes 14 files, and PR-4 is 13.
 
 </details>
 
@@ -387,7 +400,7 @@ REFERENCE FILES: src/Encina.Compliance.Consent/Services/DefaultConsentService.cs
 <details>
 <summary>Tasks</summary>
 
-1. `Abstractions/IRiskMitigationTracker.cs` (`RegisterMitigationAsync`, `GetMitigationsByRiskAsync`, `UpdateMitigationEffectivenessAsync(Guid, MitigationEffectiveness, ct)`) and `Services/MartenRiskMitigationTracker.cs`.
+1. `Abstractions/IRiskMitigationTracker.cs` (`RegisterMitigationAsync(Guid riskId, MitigationRegistration, ct)`, `GetMitigationsByRiskAsync(Guid riskId, ct)`, `RecordMitigationTestAsync(Guid riskId, Guid mitigationId, MitigationEffectiveness, ct)`: the risk id is the stream id of choice 3, so every method carries it, as the issue's `RiskMitigation.RiskId` does) and `Services/MartenRiskMitigationTracker.cs` (scoped; same tenant comparison on the loaded aggregate; no logger until PR-6).
 2. `Abstractions/IResidualRiskDocumenter.cs` and `Services/DefaultResidualRiskDocumenter.cs`: reads the read model by system and tenant, pages its query, returns `ResidualRiskReport` with `IsComplete = false` when any risk is unresolved or any read page fails (a `Left` from a page fails the report).
 3. Tests: unit and guard for both services; the documenter over a table of statuses.
 
@@ -410,9 +423,9 @@ REFERENCE FILES: src/Encina.Compliance.Consent/Services/DefaultConsentService.cs
 <details>
 <summary>Tasks</summary>
 
-1. `ServiceCollectionExtensions.cs` (`AddEncinaAIActRiskManagement(this IServiceCollection, Action<RiskManagementOptions>? configure = null)`): registers options and validator (`IOptions<T>`), the three services, `AddAggregateRepository<RiskAssessmentAggregate>()` and `AddProjection<RiskAssessmentProjection, RiskAssessmentReadModel>()` itself (one call registers everything it resolves, order independent), `TimeProvider` (`TryAddSingleton(TimeProvider.System)`) and `AIActTenantScope` (`TryAdd`). Opting into resilience is #764's `AddEncinaMartenResilience()`: the two closed registrations are the ones it decorates.
+1. `ServiceCollectionExtensions.cs` (`AddEncinaAIActRiskManagement(this IServiceCollection, Action<RiskManagementOptions>? configure = null)`): registers options and validator (`IOptions<T>`), the three services, `AddAggregateRepository<RiskAssessmentAggregate>()` and `AddProjection<RiskAssessmentProjection, RiskAssessmentReadModel>()` itself (one call registers everything it resolves, order independent), `TimeProvider` (`TryAddSingleton(TimeProvider.System)`) and `AIActTenantScope` (`TryAdd`, singleton; the three services are scoped). Opting into resilience is #764's `AddEncinaMartenResilience()`: the two closed registrations are the ones it decorates.
 2. `Health/RiskManagementHealthCheck.cs` (`DefaultName`, static `Tags`, scoped resolution through `IServiceProvider.CreateScope()`): Unhealthy when the read model cannot be queried.
-3. Tests: DI test building the provider with `ValidateOnBuild` and `ValidateScopes` in both registration orders and with `AddEncinaAIAct` before and after; health check unit tests.
+3. Tests: DI test building the provider with `ValidateOnBuild` and `ValidateScopes` in both registration orders and with `AddEncinaAIAct` before, after and absent; health check unit tests; a guard test file (`RiskManagementRegistrationGuardTests.cs`: `AddEncinaAIActRiskManagement(null)`, a valid-services case, the health check constructor). PR-6 by name: registration, health check, diagnostics, log messages, DI test, health test, guard test, architecture-test map, the registry claims row, the package `PublicAPI`, manifest = 11, plus `EventIdRanges.cs` and the core `PublicAPI.Unshipped.txt` if this plan registers the block first = 13.
 
 </details>
 
@@ -457,7 +470,7 @@ REFERENCE FILES: docs/plans/aiact-conformity-assessment-implementation-plan-844.
 <summary>Tasks</summary>
 
 1. `Diagnostics/RiskManagementDiagnostics.cs` (internal static): `ActivitySource` and `Meter` named `Encina.Compliance.AIAct.RiskManagement`; counters `aiact.risk.identified`, `aiact.risk.transitions`, `aiact.risk.rejected` tagged by band, status and outcome; tenant tag only when multi-tenancy is on (ADR-054 D4); no risk text, system name or error message in a tag.
-2. `Diagnostics/RiskManagementLogMessages.cs` (`[LoggerMessage]` source generator): 14 events packed without gaps: risk identified, analysis started, evaluated, mitigation registered, mitigation tested, accepted, monitoring started, reassessment started, closed, invalid transition, not found, tenant required, system not registered, store failure (error code only; exceptions through `ForLogging()`). EventIds: to be assigned by the orchestrator (Research); the architecture-test map row for the new assembly.
+2. `Diagnostics/RiskManagementLogMessages.cs` (`[LoggerMessage]` source generator): 14 events packed without gaps: risk identified, analysis started, evaluated, mitigation registered, mitigation tested, accepted, monitoring started, reassessment started, closed, invalid transition, not found, tenant required, system not registered, store failure (error code only; exceptions through `ForLogging()`). EventIds: 53050-53063 (14 ids) of the new block `ComplianceAIActExtended` (53050-53149), assigned by the orchestrator; this PR adds its claims row to `docs/engineering/eventid-block-registry.md` and the architecture-test map row; the block range is registered in `EventIdRanges.cs` (and the core `PublicAPI.Unshipped.txt`) by whichever plan of the family lands first, which is likely this one.
 
 </details>
 
@@ -465,7 +478,7 @@ REFERENCE FILES: docs/plans/aiact-conformity-assessment-implementation-plan-844.
 <summary>Prompt for AI Agents — Phase 8</summary>
 
 ```text
-CONTEXT: Encina issue #836, plan docs/plans/aiact-risk-management-implementation-plan-836.md, Phase 8. The EventId range is assigned by the orchestrator before this phase; do not invent one.
+CONTEXT: Encina issue #836, plan docs/plans/aiact-risk-management-implementation-plan-836.md, Phase 8. The ids are 53050-53063 of ComplianceAIActExtended; never use another id.
 TASK: Add the diagnostics, the log messages and the architecture-test map entry.
 KEY RULES: ADR-021 (range registered in EventIdRanges.cs first, packed ids, XML line "Event IDs: a-b (see EventIdRanges.X)"); ADR-054 (names, no EncinaError.Message, tenant tag only with multi-tenancy); run EncinaEventIdAllocationTests and EventIdRegistryAgreementTests.
 REFERENCE FILES: src/Encina.Compliance.AIAct/Diagnostics/AIActDiagnostics.cs, src/Encina.Compliance.AIAct/Diagnostics/AIActLogMessages.cs, tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs
@@ -552,7 +565,7 @@ REFERENCE FILES: .claude/skills/encina-docs/SKILL.md, docs/features/, changelog.
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.Compliance.AIAct.RiskManagement` | to be assigned by the orchestrator (14 ids) | `ComplianceAIAct` 9500-9599 has no free id (registry `docs/engineering/eventid-block-registry.md`, claims table). Unclaimed on `origin/main`: 5958-5969 inside the block 5950-5969 that the #845 plan reserves (12 ids, too few for the four packages), and 52350-52999 of the Security and compliance area of the 10000+ zone. Never invented here |
+| `Encina.Compliance.AIAct.RiskManagement` | 53050-53063 (14 ids) | New block `ComplianceAIActExtended` = (53050, 53149) in the Security and compliance zone, decided by the orchestrator and grep-verified free; #837 holds 53064-53077, #839 53078-53091, #844 53092-53103, #1965 53104-53109. `ComplianceAIAct` 9500-9599 is fully claimed and nothing below 10000 is assignable. PR-6 adds this plan's claims row to `docs/engineering/eventid-block-registry.md`; PR-1 to PR-5 do not wait for the ids |
 
 ### Estimated File Count
 
