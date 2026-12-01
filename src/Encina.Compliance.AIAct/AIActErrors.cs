@@ -97,6 +97,7 @@ public static class AIActErrors
         IReadOnlyList<string> violations) =>
         EncinaErrors.Create(
             code: ComplianceValidationFailedCode,
+            category: ErrorCategory.Forbidden,
             message: $"AI Act compliance validation failed for '{requestType.Name}' "
                 + $"(system '{systemId}', risk level: {riskLevel}): {string.Join("; ", violations)}",
             details: new Dictionary<string, object?>
@@ -125,6 +126,7 @@ public static class AIActErrors
     public static EncinaError HumanOversightRequired(Type requestType, string systemId) =>
         EncinaErrors.Create(
             code: HumanOversightRequiredCode,
+            category: ErrorCategory.Internal,
             message: $"Request '{requestType.Name}' requires human oversight for AI system '{systemId}' "
                 + "under Art. 14. A human decision must be recorded before processing can proceed.",
             details: new Dictionary<string, object?>
@@ -151,6 +153,7 @@ public static class AIActErrors
     public static EncinaError TransparencyRequired(Type requestType, string systemId) =>
         EncinaErrors.Create(
             code: TransparencyRequiredCode,
+            category: ErrorCategory.Internal,
             message: $"Request '{requestType.Name}' for AI system '{systemId}' has unmet transparency obligations "
                 + "under Art. 13/Art. 50.",
             details: new Dictionary<string, object?>
@@ -172,6 +175,7 @@ public static class AIActErrors
     public static EncinaError SystemNotRegistered(Type requestType, string systemId) =>
         EncinaErrors.Create(
             code: SystemNotRegisteredCode,
+            category: ErrorCategory.Internal,
             message: $"AI system '{systemId}' referenced by '{requestType.Name}' is not registered. "
                 + "Register the system via IAISystemRegistry or apply [HighRiskAI] with AutoRegisterFromAttributes enabled.",
             details: new Dictionary<string, object?>
@@ -192,6 +196,7 @@ public static class AIActErrors
     public static EncinaError PipelineBlocked(string requestType, string reason) =>
         EncinaErrors.Create(
             code: PipelineBlockedCode,
+            category: ErrorCategory.Forbidden,
             message: $"Request '{requestType}' blocked by AI Act compliance enforcement: {reason}",
             details: new Dictionary<string, object?>
             {
@@ -208,6 +213,7 @@ public static class AIActErrors
     public static EncinaError ValidatorError(Type requestType, EncinaError innerError) =>
         EncinaErrors.Create(
             code: ValidatorErrorCode,
+            category: ErrorCategory.Internal,
             message: $"AI Act compliance validator failed for '{requestType.Name}': {innerError.Message}",
             details: new Dictionary<string, object?>
             {

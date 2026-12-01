@@ -96,6 +96,7 @@ public static class DPIAErrors
         DateTimeOffset expiredAtUtc) =>
         EncinaErrors.Create(
             code: AssessmentExpiredCode,
+            category: ErrorCategory.Internal,
             message: $"DPIA assessment '{assessmentId}' for '{requestTypeName}' expired at {expiredAtUtc:O}. "
                 + "Per Article 35(11), a review must be carried out.",
             details: new Dictionary<string, object?>
@@ -121,6 +122,7 @@ public static class DPIAErrors
     public static EncinaError AssessmentRejected(Guid assessmentId, string requestTypeName) =>
         EncinaErrors.Create(
             code: AssessmentRejectedCode,
+            category: ErrorCategory.Forbidden,
             message: $"DPIA assessment '{assessmentId}' for '{requestTypeName}' has been rejected. "
                 + "Processing cannot proceed until a new assessment is approved.",
             details: new Dictionary<string, object?>
@@ -146,6 +148,7 @@ public static class DPIAErrors
     public static EncinaError PriorConsultationRequired(Guid assessmentId, string requestTypeName) =>
         EncinaErrors.Create(
             code: PriorConsultationRequiredCode,
+            category: ErrorCategory.Internal,
             message: $"DPIA assessment '{assessmentId}' for '{requestTypeName}' indicates high residual risk. "
                 + "Prior consultation with the supervisory authority is required per Article 36(1).",
             details: new Dictionary<string, object?>
@@ -168,6 +171,7 @@ public static class DPIAErrors
     public static EncinaError DPOConsultationRequired(Guid assessmentId) =>
         EncinaErrors.Create(
             code: DPOConsultationRequiredCode,
+            category: ErrorCategory.Internal,
             message: $"DPO consultation has not been completed for DPIA assessment '{assessmentId}'. "
                 + "Per Article 35(2), the DPO must be consulted during the assessment.",
             details: new Dictionary<string, object?>
@@ -190,6 +194,7 @@ public static class DPIAErrors
         Model.RiskLevel riskLevel) =>
         EncinaErrors.Create(
             code: RiskTooHighCode,
+            category: ErrorCategory.Forbidden,
             message: $"DPIA assessment '{assessmentId}' for '{requestTypeName}' resulted in risk level '{riskLevel}', "
                 + "which exceeds the acceptable threshold. Additional mitigations are required.",
             details: new Dictionary<string, object?>
@@ -210,6 +215,7 @@ public static class DPIAErrors
     public static EncinaError AssessmentNotFound(Guid assessmentId) =>
         EncinaErrors.Create(
             code: AssessmentNotFoundCode,
+            category: ErrorCategory.NotFound,
             message: $"DPIA assessment '{assessmentId}' was not found.",
             details: new Dictionary<string, object?>
             {
@@ -225,6 +231,7 @@ public static class DPIAErrors
     public static EncinaError AssessmentNotFoundByRequestType(string requestTypeName) =>
         EncinaErrors.Create(
             code: AssessmentNotFoundCode,
+            category: ErrorCategory.NotFound,
             message: $"No DPIA assessment found for request type '{requestTypeName}'.",
             details: new Dictionary<string, object?>
             {
@@ -247,6 +254,7 @@ public static class DPIAErrors
         Exception? exception = null) =>
         EncinaErrors.Create(
             code: StoreErrorCode,
+            category: ErrorCategory.Internal,
             message: $"DPIA store operation '{operation}' failed: {message}",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -270,6 +278,7 @@ public static class DPIAErrors
     public static EncinaError TemplateNotFound(string processingType) =>
         EncinaErrors.Create(
             code: TemplateNotFoundCode,
+            category: ErrorCategory.Internal,
             message: $"No DPIA template found for processing type '{processingType}'.",
             details: new Dictionary<string, object?>
             {

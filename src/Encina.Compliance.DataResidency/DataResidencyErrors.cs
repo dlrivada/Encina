@@ -99,6 +99,7 @@ public static class DataResidencyErrors
     public static EncinaError CrossBorderTransferDenied(string source, string destination, string reason) =>
         EncinaErrors.Create(
             code: CrossBorderTransferDeniedCode,
+            category: ErrorCategory.Forbidden,
             message: $"Cross-border transfer from '{source}' to '{destination}' denied: {reason}",
             details: new Dictionary<string, object?>
             {
@@ -116,6 +117,7 @@ public static class DataResidencyErrors
     public static EncinaError RegionNotResolved(string reason) =>
         EncinaErrors.Create(
             code: RegionNotResolvedCode,
+            category: ErrorCategory.Internal,
             message: $"Could not resolve the current region: {reason}",
             details: new Dictionary<string, object?>
             {
@@ -134,6 +136,7 @@ public static class DataResidencyErrors
     public static EncinaError PolicyNotFound(string dataCategory) =>
         EncinaErrors.Create(
             code: PolicyNotFoundCode,
+            category: ErrorCategory.Internal,
             message: $"No residency policy is defined for data category '{dataCategory}'.",
             details: new Dictionary<string, object?>
             {
@@ -150,6 +153,7 @@ public static class DataResidencyErrors
     public static EncinaError PolicyAlreadyExists(string dataCategory) =>
         EncinaErrors.Create(
             code: PolicyAlreadyExistsCode,
+            category: ErrorCategory.AlreadyExists,
             message: $"A residency policy already exists for data category '{dataCategory}'.",
             details: new Dictionary<string, object?>
             {
@@ -169,6 +173,7 @@ public static class DataResidencyErrors
     public static EncinaError StoreError(string operation, string message, Exception? exception = null) =>
         EncinaErrors.Create(
             code: StoreErrorCode,
+            category: ErrorCategory.Internal,
             message: $"Residency store operation '{operation}' failed: {message}",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -187,6 +192,7 @@ public static class DataResidencyErrors
     public static EncinaError TransferValidationFailed(string reason) =>
         EncinaErrors.Create(
             code: TransferValidationFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Transfer validation failed: {reason}",
             details: new Dictionary<string, object?>
             {
@@ -204,6 +210,7 @@ public static class DataResidencyErrors
     public static EncinaError LocationNotFound(string locationId) =>
         EncinaErrors.Create(
             code: LocationNotFoundCode,
+            category: ErrorCategory.NotFound,
             message: $"Data location '{locationId}' was not found.",
             details: new Dictionary<string, object?>
             {
@@ -222,6 +229,7 @@ public static class DataResidencyErrors
     public static EncinaError InvalidStateTransition(Guid aggregateId, string operation) =>
         EncinaErrors.Create(
             code: InvalidStateTransitionCode,
+            category: ErrorCategory.Conflict,
             message: $"Invalid state transition for aggregate '{aggregateId}' during operation '{operation}'.",
             details: new Dictionary<string, object?>
             {
@@ -241,6 +249,7 @@ public static class DataResidencyErrors
     public static EncinaError ServiceError(string operation, Exception exception) =>
         EncinaErrors.Create(
             code: ServiceErrorCode,
+            category: ErrorCategory.Internal,
             message: $"Residency service operation '{operation}' failed: {exception.Message}",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -257,6 +266,7 @@ public static class DataResidencyErrors
     public static EncinaError EventHistoryUnavailable(Guid aggregateId) =>
         EncinaErrors.Create(
             code: EventHistoryUnavailableCode,
+            category: ErrorCategory.Internal,
             message: $"Event history for aggregate '{aggregateId}' is not yet available. Direct Marten event stream access is required.",
             details: new Dictionary<string, object?>
             {
