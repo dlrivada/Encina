@@ -2,7 +2,7 @@
 
 > **Issue**: [#839](https://github.com/dlrivada/Encina/issues/839) (child of [#881](https://github.com/dlrivada/Encina/issues/881), milestone v0.16.0 — AI Act, `p0-mandatory`)
 > **Type**: Feature
-> **Complexity**: Very high (10 phases, nine pull requests, 1 new package, a core gate hook, Marten event sourcing, ~55 files)
+> **Complexity**: Very high (10 phases, nine pull requests, 1 new package, a core gate hook, Marten event sourcing, ~62 files)
 > **Estimated Scope**: ~1,900-2,300 lines of production code + ~2,200-2,700 lines of tests
 > **Prerequisites**: [#847](https://github.com/dlrivada/Encina/issues/847) (the oversight aggregate and `IHumanOversightService`), open and not implemented; [#836](https://github.com/dlrivada/Encina/issues/836) PR-4 for `AIActTenantScope`
 
@@ -37,16 +37,16 @@ Make the Art. 14 human oversight of high-risk AI systems real in Encina. Today a
 
 ### Scope per pull request (one worker issue = one PR, `AGENTS.md` section 11)
 
-About 55 files and 4,900 lines, so nine sequential pull requests; counts include tests, `PublicAPI`, manifests and test-project references.
+About 62 files and 5,900 lines, so nine sequential pull requests; counts include tests, `PublicAPI`, manifests and test-project references.
 
 | PR | Phases | Content | Files | Lines (est.) |
 |---|---|---|---|---|
 | 1 | 1 | Core: `IHumanOversightGate`, `HumanOversightGateContext`, `IHumanReviewedRequest`, `AiOutputEvidence`, the gate call in the pipeline behavior, core errors, `PublicAPI`, manifest, behavior and guard tests | 10 | ~750 |
 | 2 | 2 | New package skeleton (csproj, 2 `PublicAPI`, `Encina.slnx`, manifest), request, decision and status records, `OutputHasher`, errors, unit tests, test-project reference (`AiOutputEvidence` is in PR-1, so PR-2 follows PR-1 and, through it, #847; 15 by name: 5 skeleton, 4 records and enums, hasher, errors, 3 unit test files, the `UnitTests.csproj` reference, at the limit) | 15 | ~750 |
 | 3 | 3 | Core: events, aggregate and read model extended with assignment, deadline, output hash and approval consumption, projection, tests, `PublicAPI`, manifest | 10 | ~1,100 |
-| 4 | 4 | `IHumanOversightWorkflow`, `IHumanReviewQueue`, `IReviewerAssignment`, `IHumanReviewHealthProbe`, their services (the queue implements the probe), options and validator, unit and guard tests, `PublicAPI`, manifest (counted by name at brief time, at most 15) | 14 | ~1,400 |
+| 4 | 4 | `IHumanOversightWorkflow`, `IHumanReviewQueue`, `IReviewerAssignment`, `IHumanReviewHealthProbe`, their services (the queue implements the probe), options and validator, unit and guard tests, `PublicAPI`, manifest (15 by name, at the limit: 4 interfaces, workflow and queue services, options, validator, 3 unit test files, 2 guard test files, `PublicAPI`, manifest; the internal probe is reachable by the health test through the `InternalsVisibleTo` entries PR-2's csproj already grants to the five test projects, so no extra file) | 15 | ~1,400 |
 | 5 | 5, 7, 8 | `HumanOversightGate`, registration, health check, diagnostics, log messages, gate unit and guard tests, DI and health tests, architecture map, registry claims row, `PublicAPI`, manifest (13; 15 when it also registers the range) | 13 | ~1,300 |
-| 6 | 6 | `AttestingHumanOversightWorkflow` and its unit and guard tests, the registration edit that adds the decorator (`ServiceCollectionExtensions.cs` modified), `HumanOversightOptions.cs` modified (`RequireAttestedApproval`), `HumanOversightGate.cs` modified (the attested-approval rule) and its test modified, `PublicAPI`, project reference, manifest (11 by name) | 11 | ~900 |
+| 6 | 6 | `AttestingHumanOversightWorkflow` and its unit and guard tests, the registration edit that adds the decorator (`ServiceCollectionExtensions.cs` modified), `HumanOversightOptions.cs` modified (`RequireAttestedApproval`), `HumanOversightGate.cs` modified (the attested-approval rule) and its test modified, the DI test modified (both provider orders), `PublicAPI`, project reference, manifest (11 by name: decorator, its unit and guard tests, registration, options, gate, gate test, DI test, `PublicAPI`, csproj, manifest) | 11 | ~900 |
 | 7 | 9 | Marten integration suite, contract class, property tests, two justification files, test-project references, manifest targets | 11 | ~1,200 |
 | 8 | 6 | Evidence adapters for the ports of #844 and #840 (conditional), tests, `PublicAPI`, reference, manifest | 8 | ~500 |
 | 9 | 10 | Documentation (`docs-writer`), changelog fragment | 5 | ~500 |
@@ -437,7 +437,7 @@ REFERENCE FILES: src/Encina.Compliance.Consent/Services/DefaultConsentService.cs
 <details>
 <summary>Tasks</summary>
 
-1. `Gate/HumanOversightGate.cs` (`IHumanOversightGate`): with no authenticated identity (`RequestContext.UserId` null or blank) it denies first with `aiact.human_review_unauthenticated` (`Unauthenticated`, R6) before it opens or consumes a session, so a null principal never equals a null principal; then, with no session id, asks `IReviewerAssignment` for the reviewer (none registered: `aiact.human_oversight_not_configured`), opens a review through `IHumanOversightWorkflow.RequestReviewAsync` with the fingerprint, the requesting principal and the output hash (choices 4 and 12) and returns `aiact.human_review_pending` with the session id in the error details; with an id, loads the session (tenant scoped) and returns pending, rejected, expired, unattested (when a provider is registered and `RequireAttestedApproval`), binding mismatch or consumed as the matching code, or consumes the approval through `IHumanOversightWorkflow.ConsumeApprovalAsync` (append with the expected version before the request proceeds; a failed append denies) and returns `Unit`. The unattested rule needs the receipt of PR-3's read model field and the decorator of PR-6, so PR-5 returns a gate without that rule and PR-6 adds it.
+1. `Gate/HumanOversightGate.cs` (`IHumanOversightGate`): with no authenticated identity (`RequestContext.UserId` null or blank) it denies first with `aiact.human_review_unauthenticated` (`Unauthenticated`, R6) before it opens or consumes a session, so a null principal never equals a null principal; then, with no session id, asks `IReviewerAssignment` for the reviewer (none registered: `aiact.human_oversight_not_configured`), opens a review through `IHumanOversightWorkflow.RequestReviewAsync` with the fingerprint, the requesting principal and the output hash (choices 4 and 12) and returns `aiact.human_review_pending` with the session id in the error details; with an id, loads the session (tenant scoped) and returns pending, rejected, expired, binding mismatch or consumed as the matching code, or consumes the approval through `IHumanOversightWorkflow.ConsumeApprovalAsync` (append with the expected version before the request proceeds; a failed append denies) and returns `Unit`. The unattested rule needs the receipt of PR-3's read model field and the decorator of PR-6, so PR-5 returns a gate without the unattested outcome and PR-6 adds it (the outcome `aiact.human_review_unattested`, when a provider is registered and `RequireAttestedApproval` is true). Between PR-5 and PR-6 a registered attestation provider is not consulted by the gate; nothing is released between the two (the family is unreleased pre-1.0 and PR-5 and PR-6 ship in the same release), which is stated in the PR-5 brief.
 2. `ServiceCollectionExtensions.cs` (`AddEncinaAIActHumanOversight(this IServiceCollection, Action<HumanOversightOptions>? configure = null)`): options, validator, workflow, queue, gate, `TimeProvider`, `AIActTenantScope` (`TryAdd`); the Marten registrations of the aggregate and read model come from `AddEncinaAIAct` of #847 (one call there registers them), so this method requires and checks `IHumanOversightService` at build time with a DI test.
 3. `Health/HumanOversightHealthCheck.cs` (queue readable; reports the number of overdue pending reviews as `Degraded`). The probe has no ambient tenant, so it uses a cross-tenant count path, `IHumanReviewHealthProbe.CountOverdueAsync(ct)` (created in PR-4), an internal interface implemented by the queue service and resolved only by the health check (not on the public, tenant-scoped `IHumanReviewQueue`); an operational aggregate that returns one number and no row; it is the only unscoped read, documented and tested.
 4. Observability (Phase 8) and the DI test with `ValidateOnBuild` and `ValidateScopes` in both registration orders.
@@ -462,7 +462,7 @@ REFERENCE FILES: src/Encina.Compliance.AIAct/ServiceCollectionExtensions.cs, src
 <details>
 <summary>Tasks</summary>
 
-1. Attestation (PR-6, choice 10): `Attestation/AttestingHumanOversightWorkflow.cs` decorates `IHumanOversightWorkflow` when `IAuditAttestationProvider` is registered; one record id per attested fact (the session id and the event stream version), the `AuditRecord` carries the decision, the output hashes, the SHA-256 of the rationale, the opaque actor id and the tenant, never the rationale text or the raw output; `AttestPendingAsync` re-attests facts without a receipt; the gate rule `RequireAttestedApproval`; add the project reference to `Encina.Compliance.Attestation`.
+1. Attestation (PR-6, choice 10): `Attestation/AttestingHumanOversightWorkflow.cs` wraps `IHumanOversightWorkflow` without a decorator library (Microsoft DI has none) and without caring about registration order: `AddEncinaAIActHumanOversight` registers `DefaultHumanOversightWorkflow` as itself and `IHumanOversightWorkflow` as the scoped `AttestingHumanOversightWorkflow`, which takes the concrete inner workflow and `IServiceProvider` and resolves the optional `IAuditAttestationProvider` at call time with `GetService` (null passes straight through), so a provider registered before or after the extension is found; the DI test of PR-5 is extended in PR-6 to build the provider in both orders and with no provider (`ValidateOnBuild`, `ValidateScopes`); one record id per attested fact (the session id and the event stream version), the `AuditRecord` carries the decision, the output hashes, the SHA-256 of the rationale, the opaque actor id and the tenant, never the rationale text or the raw output; `AttestPendingAsync` re-attests facts without a receipt; the gate rule `RequireAttestedApproval`; add the project reference to `Encina.Compliance.Attestation`.
 2. Evidence adapters (PR-8): `Evidence/HumanOversightEvidenceSource.cs` for the port of #844 (Art. 14: `Met` when the system has recorded reviews and none is overdue; a failed read is a `Left`, never `Met`) and the adapter for #840's port (Annex IV point 2(e), human oversight measures).
 3. Record-keeping (#842): the oversight events are `INotification`s, so #842's recorder can log them; nothing is built here.
 
@@ -485,7 +485,7 @@ REFERENCE FILES: src/Encina.Compliance.Attestation/Abstractions/IAuditAttestatio
 <details>
 <summary>Tasks</summary>
 
-1. The registration of Phase 5 is the whole of the configuration surface; the options are `HumanOversightOptions` (default deadline, `ApprovalValidity`, page size, `AllowSelfReview`, `RequireAttestedApproval`), validated at start; the tenant option is `AIActOptions.RequireTenantContext` (#845).
+1. The registration of Phase 5, extended by PR-6 (decorator and `RequireAttestedApproval`), is the whole of the configuration surface; the options are `HumanOversightOptions` (default deadline, `ApprovalValidity`, page size, `AllowSelfReview`, and from PR-6 `RequireAttestedApproval`), validated at start; the tenant option is `AIActOptions.RequireTenantContext` (#845).
 2. `AIActOptions.EnforcementMode` stays the one switch of the gate; no second enable flag is added (pay-for-what-you-use is the registration call).
 
 </details>
@@ -607,7 +607,7 @@ REFERENCE FILES: .claude/skills/encina-docs/SKILL.md, docs/features/, changelog.
 
 | Category | Files | Notes |
 |----------|-------|-------|
-| Production, package | 22 | csproj, 2 `PublicAPI`, 5 records and enums, hasher, errors, 2 interfaces, 2 services, options, validator, gate, registration, health check, diagnostics, log messages, attestation decorator, evidence source |
+| Production, package | 24 | csproj, 2 `PublicAPI`, 5 records and enums, hasher, errors, 4 interfaces (workflow, queue, assignment, health probe), 2 services, options, validator, gate, registration, health check, diagnostics, log messages, attestation decorator, evidence source |
 | Production, core | 8 | gate interface, marker, pipeline behavior, errors, events, aggregate, read model, projection |
 | Tests | 24 | unit (10), guard (4), contract (1), property (2), integration (2), 2 justification `.md`, DI test, health test, architecture map |
 | Manifests, solution, csproj edits | 9 | package manifest, core manifest rows, `Encina.slnx`, five test-project references, attestation reference |
