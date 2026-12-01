@@ -144,8 +144,7 @@ public sealed class AuditStoreABACDecisionRecorder : IABACDecisionRecorder
 
     // The store's own error may carry a message or an exception; only its code leaves the recorder.
     private static EncinaError StoreFailed(string code) =>
-        EncinaErrors.Create(code: code, category: ErrorCategory.Internal, message: "The operation audit store did not record the decision."); // pending decision (#3732 D33): held at Internal
-
+        EncinaErrors.Create(code: code, category: ErrorCategory.Internal, message: "The operation audit store did not record the decision.");
     // An ambiguous failure (the store reported one, threw or timed out after committing) is settled
     // by looking for the entry with the decision id, through a store of a fresh scope: the first one
     // may still be busy with an abandoned write. A failed lookup confirms nothing.

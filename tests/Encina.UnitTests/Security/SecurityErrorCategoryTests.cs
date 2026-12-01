@@ -74,8 +74,8 @@ public sealed class SecurityErrorCategoryTests
         yield return R("ABAC.DecisionAuditExportIncomplete", ABACErrors.DecisionAuditExportIncomplete(1, "c"), ABACErrors.DecisionAuditExportIncompleteCode, ErrorCategory.Internal, 500);
 
         // ABAC: held at today's category (D34, pending decision)
-        yield return R("ABAC.PolicyNotFound (held D34)", ABACErrors.PolicyNotFound("p"), ABACErrors.PolicyNotFoundCode, ErrorCategory.NotFound, 404);
-        yield return R("ABAC.PolicySetNotFound (held D34)", ABACErrors.PolicySetNotFound("s"), ABACErrors.PolicySetNotFoundCode, ErrorCategory.NotFound, 404);
+        yield return R("ABAC.PolicyNotFound", ABACErrors.PolicyNotFound("p"), ABACErrors.PolicyNotFoundCode, ErrorCategory.NotFound, 404);
+        yield return R("ABAC.PolicySetNotFound", ABACErrors.PolicySetNotFound("s"), ABACErrors.PolicySetNotFoundCode, ErrorCategory.NotFound, 404);
 
         // Security
         yield return R("Security.Unauthenticated", SecurityErrors.Unauthenticated(RequestType), EncinaErrorCodes.AuthorizationUnauthenticated, ErrorCategory.Unauthenticated, 401);
@@ -134,12 +134,12 @@ public sealed class SecurityErrorCategoryTests
         yield return R("Secrets.CacheFailure", SecretsErrors.CacheFailure("s"), SecretsErrors.CacheFailureCode, ErrorCategory.Internal, 500);
         yield return R("Secrets.DeserializationFailed", SecretsErrors.DeserializationFailed("s", typeof(string)), SecretsErrors.DeserializationFailedCode, ErrorCategory.Internal, 500);
         yield return R("Secrets.InjectionFailed", SecretsErrors.InjectionFailed("s", "P"), SecretsErrors.InjectionFailedCode, ErrorCategory.Internal, 500);
-        yield return R("Secrets.FailoverExhausted", SecretsErrors.FailoverExhausted("s", 2), SecretsErrors.FailoverExhaustedCode, ErrorCategory.Internal, 500);
+        yield return R("Secrets.FailoverExhausted", SecretsErrors.FailoverExhausted("s", 2), SecretsErrors.FailoverExhaustedCode, ErrorCategory.Unavailable, 503);
         yield return R("Secrets.AuditFailed", SecretsErrors.AuditFailed("s"), SecretsErrors.AuditFailedCode, ErrorCategory.Internal, 500);
-        yield return R("Secrets.NotFound (held D30)", SecretsErrors.NotFound("s"), SecretsErrors.NotFoundCode, ErrorCategory.NotFound, 404);
-        yield return R("Secrets.AccessDenied (held D31)", SecretsErrors.AccessDenied("s"), SecretsErrors.AccessDeniedCode, ErrorCategory.Internal, 500);
-        yield return R("Secrets.AccessDenied(reason) (held D31)", SecretsErrors.AccessDenied("s", "r"), SecretsErrors.AccessDeniedCode, ErrorCategory.Internal, 500);
-        yield return R("Secrets.ProviderUnavailable (held D32)", SecretsErrors.ProviderUnavailable("p"), SecretsErrors.ProviderUnavailableCode, ErrorCategory.Internal, 500);
+        yield return R("Secrets.NotFound", SecretsErrors.NotFound("s"), SecretsErrors.NotFoundCode, ErrorCategory.Internal, 500);
+        yield return R("Secrets.AccessDenied", SecretsErrors.AccessDenied("s"), SecretsErrors.AccessDeniedCode, ErrorCategory.Internal, 500);
+        yield return R("Secrets.AccessDenied(reason)", SecretsErrors.AccessDenied("s", "r"), SecretsErrors.AccessDeniedCode, ErrorCategory.Internal, 500);
+        yield return R("Secrets.ProviderUnavailable", SecretsErrors.ProviderUnavailable("p"), SecretsErrors.ProviderUnavailableCode, ErrorCategory.Unavailable, 503);
     }
 
     [Fact]
