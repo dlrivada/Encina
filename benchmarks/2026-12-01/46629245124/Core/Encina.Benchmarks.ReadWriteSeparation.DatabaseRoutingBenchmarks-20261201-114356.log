@@ -1,0 +1,654 @@
+// Validating benchmarks:
+// ***** BenchmarkRunner: Start   *****
+// ***** Found 10 benchmark(s) in total *****
+// ***** Building 1 exe(s) in Parallel: Start   *****
+// start dotnet restore gen.csproj /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1
+// command took 3.43 sec and exited with 0
+// start dotnet build gen.csproj -f net11.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --no-restore --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1
+// command took 186.23 sec and exited with 0
+// start dotnet build gen.csproj -f net11.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/a --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1
+// command took 10.15 sec and exited with 0
+// ***** Done, took 00:03:20 (200.09 sec)   *****
+// Found 10 benchmarks:
+//   DatabaseRoutingBenchmarks.'Nested scopes (Read → ForceWrite)': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+//   DatabaseRoutingBenchmarks.'Read CurrentIntent (AsyncLocal)': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+//   DatabaseRoutingBenchmarks.DatabaseRoutingScope.ForRead(): ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+//   DatabaseRoutingBenchmarks.'Read EffectiveIntent (null-coalesce)': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+//   DatabaseRoutingBenchmarks.'Read HasIntent': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+//   DatabaseRoutingBenchmarks.'Read IsReadIntent': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+//   DatabaseRoutingBenchmarks.'Read IsWriteIntent': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+//   DatabaseRoutingBenchmarks.DatabaseRoutingScope.ForWrite(): ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+//   DatabaseRoutingBenchmarks.DatabaseRoutingScope.ForForceWrite(): ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+//   DatabaseRoutingBenchmarks.DatabaseRoutingContext.Clear(): ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+
+// **************************
+// Benchmark: DatabaseRoutingBenchmarks.'Nested scopes (Read → ForceWrite)': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 38141 --benchmarkName Encina.Benchmarks.ReadWriteSeparation.DatabaseRoutingBenchmarks.Scope_Nested --job ShortRun --diagnoserRunMode 3 --benchmarkId 0 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 1484986.00 ns, 1.4850 ms/op
+
+WorkloadWarmup   1: 1 op, 15140.00 ns, 15.1400 us/op
+WorkloadWarmup   2: 1 op, 8497.00 ns, 8.4970 us/op
+WorkloadWarmup   3: 1 op, 2917.00 ns, 2.9170 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 1 op, 10137.00 ns, 10.1370 us/op
+WorkloadActual   2: 1 op, 3007.00 ns, 3.0070 us/op
+WorkloadActual   3: 1 op, 2573.00 ns, 2.5730 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1 op, 5535.00 ns, 5.5350 us/op
+WorkloadResult   1: 1 op, 10137.00 ns, 10.1370 us/op
+WorkloadResult   2: 1 op, 3007.00 ns, 3.0070 us/op
+WorkloadResult   3: 1 op, 2573.00 ns, 2.5730 us/op
+// GC:  0 0 0 840 1
+
+// AfterAll
+// Benchmark Process 4321 has exited with code 0.
+
+Mean = 5.239 μs, StdErr = 2.452 μs (46.81%), N = 3, StdDev = 4.247 μs
+Min = 2.573 μs, Q1 = 2.790 μs, Median = 3.007 μs, Q3 = 6.572 μs, Max = 10.137 μs
+IQR = 3.782 μs, LowerFence = -2.883 μs, UpperFence = 12.245 μs
+ConfidenceInterval = [-72.248 μs; 82.726 μs] (CI 99.9%), Margin = 77.487 μs (1479.05% of Mean)
+Skewness = 0.38, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 9 (90.0 %) benchmark(s) to run. Estimated finish 2026-12-01 11:47 (0h 0m from now) **
+// **************************
+// Benchmark: DatabaseRoutingBenchmarks.'Read CurrentIntent (AsyncLocal)': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 38189 --benchmarkName Encina.Benchmarks.ReadWriteSeparation.DatabaseRoutingBenchmarks.Read_CurrentIntent --job ShortRun --diagnoserRunMode 3 --benchmarkId 1 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 383262.00 ns, 383.2620 us/op
+
+WorkloadWarmup   1: 1 op, 854.00 ns, 854.0000 ns/op
+WorkloadWarmup   2: 1 op, 390.00 ns, 390.0000 ns/op
+WorkloadWarmup   3: 1 op, 193.00 ns, 193.0000 ns/op
+
+// BeforeActualRun
+WorkloadActual   1: 1 op, 379.00 ns, 379.0000 ns/op
+WorkloadActual   2: 1 op, 250.00 ns, 250.0000 ns/op
+WorkloadActual   3: 1 op, 207.00 ns, 207.0000 ns/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1 op, 618.00 ns, 618.0000 ns/op
+WorkloadResult   1: 1 op, 379.00 ns, 379.0000 ns/op
+WorkloadResult   2: 1 op, 250.00 ns, 250.0000 ns/op
+WorkloadResult   3: 1 op, 207.00 ns, 207.0000 ns/op
+// GC:  0 0 0 0 1
+
+// AfterAll
+// Benchmark Process 4334 has exited with code 0.
+
+Mean = 278.667 ns, StdErr = 51.680 ns (18.55%), N = 3, StdDev = 89.512 ns
+Min = 207.000 ns, Q1 = 228.500 ns, Median = 250.000 ns, Q3 = 314.500 ns, Max = 379.000 ns
+IQR = 86.000 ns, LowerFence = 99.500 ns, UpperFence = 443.500 ns
+ConfidenceInterval = [-1,354.359 ns; 1,911.692 ns] (CI 99.9%), Margin = 1,633.025 ns (586.01% of Mean)
+Skewness = 0.29, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 8 (80.0 %) benchmark(s) to run. Estimated finish 2026-12-01 11:47 (0h 0m from now) **
+// **************************
+// Benchmark: DatabaseRoutingBenchmarks.DatabaseRoutingScope.ForRead(): ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 33293 --benchmarkName Encina.Benchmarks.ReadWriteSeparation.DatabaseRoutingBenchmarks.Scope_ForRead --job ShortRun --diagnoserRunMode 3 --benchmarkId 2 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 921604.00 ns, 921.6040 us/op
+
+WorkloadWarmup   1: 1 op, 16464.00 ns, 16.4640 us/op
+WorkloadWarmup   2: 1 op, 8130.00 ns, 8.1300 us/op
+WorkloadWarmup   3: 1 op, 3517.00 ns, 3.5170 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 1 op, 11067.00 ns, 11.0670 us/op
+WorkloadActual   2: 1 op, 3589.00 ns, 3.5890 us/op
+WorkloadActual   3: 1 op, 2086.00 ns, 2.0860 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1 op, 6344.00 ns, 6.3440 us/op
+WorkloadResult   1: 1 op, 11067.00 ns, 11.0670 us/op
+WorkloadResult   2: 1 op, 3589.00 ns, 3.5890 us/op
+WorkloadResult   3: 1 op, 2086.00 ns, 2.0860 us/op
+// GC:  0 0 0 392 1
+
+// AfterAll
+// Benchmark Process 4344 has exited with code 0.
+
+Mean = 5.581 μs, StdErr = 2.777 μs (49.77%), N = 3, StdDev = 4.810 μs
+Min = 2.086 μs, Q1 = 2.837 μs, Median = 3.589 μs, Q3 = 7.328 μs, Max = 11.067 μs
+IQR = 4.490 μs, LowerFence = -3.898 μs, UpperFence = 14.064 μs
+ConfidenceInterval = [-82.178 μs; 93.340 μs] (CI 99.9%), Margin = 87.759 μs (1572.55% of Mean)
+Skewness = 0.34, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 7 (70.0 %) benchmark(s) to run. Estimated finish 2026-12-01 11:47 (0h 0m from now) **
+// **************************
+// Benchmark: DatabaseRoutingBenchmarks.'Read EffectiveIntent (null-coalesce)': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 36717 --benchmarkName Encina.Benchmarks.ReadWriteSeparation.DatabaseRoutingBenchmarks.Read_EffectiveIntent --job ShortRun --diagnoserRunMode 3 --benchmarkId 3 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 392212.00 ns, 392.2120 us/op
+
+WorkloadWarmup   1: 1 op, 764.00 ns, 764.0000 ns/op
+WorkloadWarmup   2: 1 op, 309.00 ns, 309.0000 ns/op
+WorkloadWarmup   3: 1 op, 258.00 ns, 258.0000 ns/op
+
+// BeforeActualRun
+WorkloadActual   1: 1 op, 363.00 ns, 363.0000 ns/op
+WorkloadActual   2: 1 op, 548.00 ns, 548.0000 ns/op
+WorkloadActual   3: 1 op, 188.00 ns, 188.0000 ns/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1 op, 665.00 ns, 665.0000 ns/op
+WorkloadResult   1: 1 op, 363.00 ns, 363.0000 ns/op
+WorkloadResult   2: 1 op, 548.00 ns, 548.0000 ns/op
+WorkloadResult   3: 1 op, 188.00 ns, 188.0000 ns/op
+// GC:  0 0 0 0 1
+
+// AfterAll
+// Benchmark Process 4355 has exited with code 0.
+
+Mean = 366.333 ns, StdErr = 103.936 ns (28.37%), N = 3, StdDev = 180.023 ns
+Min = 188.000 ns, Q1 = 275.500 ns, Median = 363.000 ns, Q3 = 455.500 ns, Max = 548.000 ns
+IQR = 180.000 ns, LowerFence = 5.500 ns, UpperFence = 725.500 ns
+ConfidenceInterval = [-2,917.959 ns; 3,650.626 ns] (CI 99.9%), Margin = 3,284.292 ns (896.53% of Mean)
+Skewness = 0.02, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 6 (60.0 %) benchmark(s) to run. Estimated finish 2026-12-01 11:47 (0h 0m from now) **
+// **************************
+// Benchmark: DatabaseRoutingBenchmarks.'Read HasIntent': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 46729 --benchmarkName Encina.Benchmarks.ReadWriteSeparation.DatabaseRoutingBenchmarks.Read_HasIntent --job ShortRun --diagnoserRunMode 3 --benchmarkId 4 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 429357.00 ns, 429.3570 us/op
+
+WorkloadWarmup   1: 1 op, 630.00 ns, 630.0000 ns/op
+WorkloadWarmup   2: 1 op, 283.00 ns, 283.0000 ns/op
+WorkloadWarmup   3: 1 op, 269.00 ns, 269.0000 ns/op
+
+// BeforeActualRun
+WorkloadActual   1: 1 op, 360.00 ns, 360.0000 ns/op
+WorkloadActual   2: 1 op, 291.00 ns, 291.0000 ns/op
+WorkloadActual   3: 1 op, 272.00 ns, 272.0000 ns/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1 op, 486.00 ns, 486.0000 ns/op
+WorkloadResult   1: 1 op, 360.00 ns, 360.0000 ns/op
+WorkloadResult   2: 1 op, 291.00 ns, 291.0000 ns/op
+WorkloadResult   3: 1 op, 272.00 ns, 272.0000 ns/op
+// GC:  0 0 0 0 1
+
+// AfterAll
+// Benchmark Process 4365 has exited with code 0.
+
+Mean = 307.667 ns, StdErr = 26.735 ns (8.69%), N = 3, StdDev = 46.307 ns
+Min = 272.000 ns, Q1 = 281.500 ns, Median = 291.000 ns, Q3 = 325.500 ns, Max = 360.000 ns
+IQR = 44.000 ns, LowerFence = 215.500 ns, UpperFence = 391.500 ns
+ConfidenceInterval = [-537.144 ns; 1,152.478 ns] (CI 99.9%), Margin = 844.811 ns (274.59% of Mean)
+Skewness = 0.31, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 5 (50.0 %) benchmark(s) to run. Estimated finish 2026-12-01 11:47 (0h 0m from now) **
+// **************************
+// Benchmark: DatabaseRoutingBenchmarks.'Read IsReadIntent': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 41339 --benchmarkName Encina.Benchmarks.ReadWriteSeparation.DatabaseRoutingBenchmarks.Read_IsReadIntent --job ShortRun --diagnoserRunMode 3 --benchmarkId 5 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 433756.00 ns, 433.7560 us/op
+
+WorkloadWarmup   1: 1 op, 830.00 ns, 830.0000 ns/op
+WorkloadWarmup   2: 1 op, 338.00 ns, 338.0000 ns/op
+WorkloadWarmup   3: 1 op, 225.00 ns, 225.0000 ns/op
+
+// BeforeActualRun
+WorkloadActual   1: 1 op, 392.00 ns, 392.0000 ns/op
+WorkloadActual   2: 1 op, 320.00 ns, 320.0000 ns/op
+WorkloadActual   3: 1 op, 266.00 ns, 266.0000 ns/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1 op, 568.00 ns, 568.0000 ns/op
+WorkloadResult   1: 1 op, 392.00 ns, 392.0000 ns/op
+WorkloadResult   2: 1 op, 320.00 ns, 320.0000 ns/op
+WorkloadResult   3: 1 op, 266.00 ns, 266.0000 ns/op
+// GC:  0 0 0 0 1
+
+// AfterAll
+// Benchmark Process 4375 has exited with code 0.
+
+Mean = 326.000 ns, StdErr = 36.497 ns (11.20%), N = 3, StdDev = 63.214 ns
+Min = 266.000 ns, Q1 = 293.000 ns, Median = 320.000 ns, Q3 = 356.000 ns, Max = 392.000 ns
+IQR = 63.000 ns, LowerFence = 198.500 ns, UpperFence = 450.500 ns
+ConfidenceInterval = [-827.257 ns; 1,479.257 ns] (CI 99.9%), Margin = 1,153.257 ns (353.76% of Mean)
+Skewness = 0.09, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 4 (40.0 %) benchmark(s) to run. Estimated finish 2026-12-01 11:47 (0h 0m from now) **
+// **************************
+// Benchmark: DatabaseRoutingBenchmarks.'Read IsWriteIntent': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 33787 --benchmarkName Encina.Benchmarks.ReadWriteSeparation.DatabaseRoutingBenchmarks.Read_IsWriteIntent --job ShortRun --diagnoserRunMode 3 --benchmarkId 6 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 495399.00 ns, 495.3990 us/op
+
+WorkloadWarmup   1: 1 op, 716.00 ns, 716.0000 ns/op
+WorkloadWarmup   2: 1 op, 359.00 ns, 359.0000 ns/op
+WorkloadWarmup   3: 1 op, 251.00 ns, 251.0000 ns/op
+
+// BeforeActualRun
+WorkloadActual   1: 1 op, 345.00 ns, 345.0000 ns/op
+WorkloadActual   2: 1 op, 233.00 ns, 233.0000 ns/op
+WorkloadActual   3: 1 op, 181.00 ns, 181.0000 ns/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1 op, 536.00 ns, 536.0000 ns/op
+WorkloadResult   1: 1 op, 345.00 ns, 345.0000 ns/op
+WorkloadResult   2: 1 op, 233.00 ns, 233.0000 ns/op
+WorkloadResult   3: 1 op, 181.00 ns, 181.0000 ns/op
+// GC:  0 0 0 0 1
+
+// AfterAll
+// Benchmark Process 4385 has exited with code 0.
+
+Mean = 253.000 ns, StdErr = 48.387 ns (19.13%), N = 3, StdDev = 83.809 ns
+Min = 181.000 ns, Q1 = 207.000 ns, Median = 233.000 ns, Q3 = 289.000 ns, Max = 345.000 ns
+IQR = 82.000 ns, LowerFence = 84.000 ns, UpperFence = 412.000 ns
+ConfidenceInterval = [-1,275.994 ns; 1,781.994 ns] (CI 99.9%), Margin = 1,528.994 ns (604.35% of Mean)
+Skewness = 0.23, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 3 (30.0 %) benchmark(s) to run. Estimated finish 2026-12-01 11:47 (0h 0m from now) **
+// **************************
+// Benchmark: DatabaseRoutingBenchmarks.DatabaseRoutingScope.ForWrite(): ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 41793 --benchmarkName Encina.Benchmarks.ReadWriteSeparation.DatabaseRoutingBenchmarks.Scope_ForWrite --job ShortRun --diagnoserRunMode 3 --benchmarkId 7 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 922715.00 ns, 922.7150 us/op
+
+WorkloadWarmup   1: 1 op, 29654.00 ns, 29.6540 us/op
+WorkloadWarmup   2: 1 op, 9246.00 ns, 9.2460 us/op
+WorkloadWarmup   3: 1 op, 2405.00 ns, 2.4050 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 1 op, 22462.00 ns, 22.4620 us/op
+WorkloadActual   2: 1 op, 2782.00 ns, 2.7820 us/op
+WorkloadActual   3: 1 op, 1825.00 ns, 1.8250 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1 op, 6387.00 ns, 6.3870 us/op
+WorkloadResult   1: 1 op, 22462.00 ns, 22.4620 us/op
+WorkloadResult   2: 1 op, 2782.00 ns, 2.7820 us/op
+WorkloadResult   3: 1 op, 1825.00 ns, 1.8250 us/op
+// GC:  0 0 0 392 1
+
+// AfterAll
+// Benchmark Process 4397 has exited with code 0.
+
+Mean = 9.023 μs, StdErr = 6.725 μs (74.53%), N = 3, StdDev = 11.648 μs
+Min = 1.825 μs, Q1 = 2.304 μs, Median = 2.782 μs, Q3 = 12.622 μs, Max = 22.462 μs
+IQR = 10.319 μs, LowerFence = -13.174 μs, UpperFence = 28.100 μs
+ConfidenceInterval = [-203.486 μs; 221.532 μs] (CI 99.9%), Margin = 212.509 μs (2355.19% of Mean)
+Skewness = 0.38, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 2 (20.0 %) benchmark(s) to run. Estimated finish 2026-12-01 11:47 (0h 0m from now) **
+// **************************
+// Benchmark: DatabaseRoutingBenchmarks.DatabaseRoutingScope.ForForceWrite(): ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 41195 --benchmarkName Encina.Benchmarks.ReadWriteSeparation.DatabaseRoutingBenchmarks.Scope_ForForceWrite --job ShortRun --diagnoserRunMode 3 --benchmarkId 8 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 979492.00 ns, 979.4920 us/op
+
+WorkloadWarmup   1: 1 op, 15935.00 ns, 15.9350 us/op
+WorkloadWarmup   2: 1 op, 18681.00 ns, 18.6810 us/op
+WorkloadWarmup   3: 1 op, 3696.00 ns, 3.6960 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 1 op, 12309.00 ns, 12.3090 us/op
+WorkloadActual   2: 1 op, 3463.00 ns, 3.4630 us/op
+WorkloadActual   3: 1 op, 4429.00 ns, 4.4290 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1 op, 6181.00 ns, 6.1810 us/op
+WorkloadResult   1: 1 op, 12309.00 ns, 12.3090 us/op
+WorkloadResult   2: 1 op, 3463.00 ns, 3.4630 us/op
+WorkloadResult   3: 1 op, 4429.00 ns, 4.4290 us/op
+// GC:  0 0 0 392 1
+
+// AfterAll
+// Benchmark Process 4418 has exited with code 0.
+
+Mean = 6.734 μs, StdErr = 2.802 μs (41.61%), N = 3, StdDev = 4.852 μs
+Min = 3.463 μs, Q1 = 3.946 μs, Median = 4.429 μs, Q3 = 8.369 μs, Max = 12.309 μs
+IQR = 4.423 μs, LowerFence = -2.688 μs, UpperFence = 15.004 μs
+ConfidenceInterval = [-81.794 μs; 95.261 μs] (CI 99.9%), Margin = 88.527 μs (1314.70% of Mean)
+Skewness = 0.37, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 1 (10.0 %) benchmark(s) to run. Estimated finish 2026-12-01 11:47 (0h 0m from now) **
+// **************************
+// Benchmark: DatabaseRoutingBenchmarks.DatabaseRoutingContext.Clear(): ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 38439 --benchmarkName Encina.Benchmarks.ReadWriteSeparation.DatabaseRoutingBenchmarks.Context_Clear --job ShortRun --diagnoserRunMode 3 --benchmarkId 9 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 144465.00 ns, 144.4650 us/op
+
+WorkloadWarmup   1: 1 op, 16088.00 ns, 16.0880 us/op
+WorkloadWarmup   2: 1 op, 10882.00 ns, 10.8820 us/op
+WorkloadWarmup   3: 1 op, 1647.00 ns, 1.6470 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 1 op, 21273.00 ns, 21.2730 us/op
+WorkloadActual   2: 1 op, 1554.00 ns, 1.5540 us/op
+WorkloadActual   3: 1 op, 1445.00 ns, 1.4450 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1 op, 4995.00 ns, 4.9950 us/op
+WorkloadResult   1: 1 op, 21273.00 ns, 21.2730 us/op
+WorkloadResult   2: 1 op, 1554.00 ns, 1.5540 us/op
+WorkloadResult   3: 1 op, 1445.00 ns, 1.4450 us/op
+// GC:  0 0 0 96 1
+
+// AfterAll
+// Benchmark Process 4432 has exited with code 0.
+
+Mean = 8.091 μs, StdErr = 6.591 μs (81.47%), N = 3, StdDev = 11.416 μs
+Min = 1.445 μs, Q1 = 1.500 μs, Median = 1.554 μs, Q3 = 11.414 μs, Max = 21.273 μs
+IQR = 9.914 μs, LowerFence = -13.371 μs, UpperFence = 26.285 μs
+ConfidenceInterval = [-200.186 μs; 216.368 μs] (CI 99.9%), Margin = 208.277 μs (2574.29% of Mean)
+Skewness = 0.38, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 0 (0.0 %) benchmark(s) to run. Estimated finish 2026-12-01 11:47 (0h 0m from now) **
+// ***** BenchmarkRunner: Finish  *****
+
+// * Export *
+  artifacts/performance/Core/results/Encina.Benchmarks.ReadWriteSeparation.DatabaseRoutingBenchmarks-report.csv
+  artifacts/performance/Core/results/Encina.Benchmarks.ReadWriteSeparation.DatabaseRoutingBenchmarks-report-github.md
+  artifacts/performance/Core/results/Encina.Benchmarks.ReadWriteSeparation.DatabaseRoutingBenchmarks-report.html
+  artifacts/performance/Core/results/Encina.Benchmarks.ReadWriteSeparation.DatabaseRoutingBenchmarks-report-full-compressed.json
+
+// * Detailed results *
+DatabaseRoutingBenchmarks.'Nested scopes (Read → ForceWrite)': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 5.239 μs, StdErr = 2.452 μs (46.81%), N = 3, StdDev = 4.247 μs
+Min = 2.573 μs, Q1 = 2.790 μs, Median = 3.007 μs, Q3 = 6.572 μs, Max = 10.137 μs
+IQR = 3.782 μs, LowerFence = -2.883 μs, UpperFence = 12.245 μs
+ConfidenceInterval = [-72.248 μs; 82.726 μs] (CI 99.9%), Margin = 77.487 μs (1479.05% of Mean)
+Skewness = 0.38, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[2.490 μs ; 10.220 μs) | @@@
+---------------------------------------------------
+
+DatabaseRoutingBenchmarks.'Read CurrentIntent (AsyncLocal)': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 278.667 ns, StdErr = 51.680 ns (18.55%), N = 3, StdDev = 89.512 ns
+Min = 207.000 ns, Q1 = 228.500 ns, Median = 250.000 ns, Q3 = 314.500 ns, Max = 379.000 ns
+IQR = 86.000 ns, LowerFence = 99.500 ns, UpperFence = 443.500 ns
+ConfidenceInterval = [-1,354.359 ns; 1,911.692 ns] (CI 99.9%), Margin = 1,633.025 ns (586.01% of Mean)
+Skewness = 0.29, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[147.041 ns ; 309.959 ns) | @@
+[309.959 ns ; 460.459 ns) | @
+---------------------------------------------------
+
+DatabaseRoutingBenchmarks.DatabaseRoutingScope.ForRead(): ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 5.581 μs, StdErr = 2.777 μs (49.77%), N = 3, StdDev = 4.810 μs
+Min = 2.086 μs, Q1 = 2.837 μs, Median = 3.589 μs, Q3 = 7.328 μs, Max = 11.067 μs
+IQR = 4.490 μs, LowerFence = -3.898 μs, UpperFence = 14.064 μs
+ConfidenceInterval = [-82.178 μs; 93.340 μs] (CI 99.9%), Margin = 87.759 μs (1572.55% of Mean)
+Skewness = 0.34, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[2.086 μs ;  7.215 μs) | @@
+[7.215 μs ; 15.445 μs) | @
+---------------------------------------------------
+
+DatabaseRoutingBenchmarks.'Read EffectiveIntent (null-coalesce)': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 366.333 ns, StdErr = 103.936 ns (28.37%), N = 3, StdDev = 180.023 ns
+Min = 188.000 ns, Q1 = 275.500 ns, Median = 363.000 ns, Q3 = 455.500 ns, Max = 548.000 ns
+IQR = 180.000 ns, LowerFence = 5.500 ns, UpperFence = 725.500 ns
+ConfidenceInterval = [-2,917.959 ns; 3,650.626 ns] (CI 99.9%), Margin = 3,284.292 ns (896.53% of Mean)
+Skewness = 0.02, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[111.672 ns ; 439.328 ns) | @@
+[439.328 ns ; 711.828 ns) | @
+---------------------------------------------------
+
+DatabaseRoutingBenchmarks.'Read HasIntent': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 307.667 ns, StdErr = 26.735 ns (8.69%), N = 3, StdDev = 46.307 ns
+Min = 272.000 ns, Q1 = 281.500 ns, Median = 291.000 ns, Q3 = 325.500 ns, Max = 360.000 ns
+IQR = 44.000 ns, LowerFence = 215.500 ns, UpperFence = 391.500 ns
+ConfidenceInterval = [-537.144 ns; 1,152.478 ns] (CI 99.9%), Margin = 844.811 ns (274.59% of Mean)
+Skewness = 0.31, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[239.359 ns ; 323.641 ns) | @@
+[323.641 ns ; 402.141 ns) | @
+---------------------------------------------------
+
+DatabaseRoutingBenchmarks.'Read IsReadIntent': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 326.000 ns, StdErr = 36.497 ns (11.20%), N = 3, StdDev = 63.214 ns
+Min = 266.000 ns, Q1 = 293.000 ns, Median = 320.000 ns, Q3 = 356.000 ns, Max = 392.000 ns
+IQR = 63.000 ns, LowerFence = 198.500 ns, UpperFence = 450.500 ns
+ConfidenceInterval = [-827.257 ns; 1,479.257 ns] (CI 99.9%), Margin = 1,153.257 ns (353.76% of Mean)
+Skewness = 0.09, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[235.473 ns ; 350.527 ns) | @@
+[350.527 ns ; 449.527 ns) | @
+---------------------------------------------------
+
+DatabaseRoutingBenchmarks.'Read IsWriteIntent': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 253.000 ns, StdErr = 48.387 ns (19.13%), N = 3, StdDev = 83.809 ns
+Min = 181.000 ns, Q1 = 207.000 ns, Median = 233.000 ns, Q3 = 289.000 ns, Max = 345.000 ns
+IQR = 82.000 ns, LowerFence = 84.000 ns, UpperFence = 412.000 ns
+ConfidenceInterval = [-1,275.994 ns; 1,781.994 ns] (CI 99.9%), Margin = 1,528.994 ns (604.35% of Mean)
+Skewness = 0.23, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[130.730 ns ; 283.269 ns) | @@
+[283.269 ns ; 421.270 ns) | @
+---------------------------------------------------
+
+DatabaseRoutingBenchmarks.DatabaseRoutingScope.ForWrite(): ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 9.023 μs, StdErr = 6.725 μs (74.53%), N = 3, StdDev = 11.648 μs
+Min = 1.825 μs, Q1 = 2.304 μs, Median = 2.782 μs, Q3 = 12.622 μs, Max = 22.462 μs
+IQR = 10.319 μs, LowerFence = -13.174 μs, UpperFence = 28.100 μs
+ConfidenceInterval = [-203.486 μs; 221.532 μs] (CI 99.9%), Margin = 212.509 μs (2355.19% of Mean)
+Skewness = 0.38, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[1.543 μs ; 22.744 μs) | @@@
+---------------------------------------------------
+
+DatabaseRoutingBenchmarks.DatabaseRoutingScope.ForForceWrite(): ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 6.734 μs, StdErr = 2.802 μs (41.61%), N = 3, StdDev = 4.852 μs
+Min = 3.463 μs, Q1 = 3.946 μs, Median = 4.429 μs, Q3 = 8.369 μs, Max = 12.309 μs
+IQR = 4.423 μs, LowerFence = -2.688 μs, UpperFence = 15.004 μs
+ConfidenceInterval = [-81.794 μs; 95.261 μs] (CI 99.9%), Margin = 88.527 μs (1314.70% of Mean)
+Skewness = 0.37, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[3.463 μs ;  8.362 μs) | @@
+[8.362 μs ; 16.725 μs) | @
+---------------------------------------------------
+
+DatabaseRoutingBenchmarks.DatabaseRoutingContext.Clear(): ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 8.091 μs, StdErr = 6.591 μs (81.47%), N = 3, StdDev = 11.416 μs
+Min = 1.445 μs, Q1 = 1.500 μs, Median = 1.554 μs, Q3 = 11.414 μs, Max = 21.273 μs
+IQR = 9.914 μs, LowerFence = -13.371 μs, UpperFence = 26.285 μs
+ConfidenceInterval = [-200.186 μs; 216.368 μs] (CI 99.9%), Margin = 208.277 μs (2574.29% of Mean)
+Skewness = 0.38, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[0.970 μs ; 21.748 μs) | @@@
+---------------------------------------------------
+
+// * Summary *
+
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+INTEL XEON PLATINUM 8573C 0.80GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.11 GB Available
+.NET SDK 11.0.100
+  [Host]   : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  ShortRun : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+
+Job=ShortRun  InvocationCount=1  IterationCount=3  
+LaunchCount=1  UnrollFactor=1  WarmupCount=3  
+
+| Method                                 | Mean       | Error        | StdDev       | Median     | Allocated |
+|--------------------------------------- |-----------:|-------------:|-------------:|-----------:|----------:|
+| 'Nested scopes (Read → ForceWrite)'    | 5,239.0 ns |  77,487.3 ns |  4,247.34 ns | 3,007.0 ns |     840 B |
+| 'Read CurrentIntent (AsyncLocal)'      |   278.7 ns |   1,633.0 ns |     89.51 ns |   250.0 ns |         - |
+| DatabaseRoutingScope.ForRead()         | 5,580.7 ns |  87,759.0 ns |  4,810.37 ns | 3,589.0 ns |     392 B |
+| 'Read EffectiveIntent (null-coalesce)' |   366.3 ns |   3,284.3 ns |    180.02 ns |   363.0 ns |         - |
+| 'Read HasIntent'                       |   307.7 ns |     844.8 ns |     46.31 ns |   291.0 ns |         - |
+| 'Read IsReadIntent'                    |   326.0 ns |   1,153.3 ns |     63.21 ns |   320.0 ns |         - |
+| 'Read IsWriteIntent'                   |   253.0 ns |   1,529.0 ns |     83.81 ns |   233.0 ns |         - |
+| DatabaseRoutingScope.ForWrite()        | 9,023.0 ns | 212,509.2 ns | 11,648.35 ns | 2,782.0 ns |     392 B |
+| DatabaseRoutingScope.ForForceWrite()   | 6,733.7 ns |  88,527.3 ns |  4,852.48 ns | 4,429.0 ns |     392 B |
+| DatabaseRoutingContext.Clear()         | 8,090.7 ns | 208,277.0 ns | 11,416.37 ns | 1,554.0 ns |      96 B |
+
+// * Warnings *
+MinIterationTime
+  DatabaseRoutingBenchmarks.'Nested scopes (Read → ForceWrite)': ShortRun    -> The minimum observed iteration time is 2.573us which is very small. It's recommended to increase it to at least 100ms using more operations.
+  DatabaseRoutingBenchmarks.'Read CurrentIntent (AsyncLocal)': ShortRun      -> The minimum observed iteration time is 207ns which is very small. It's recommended to increase it to at least 100ms using more operations.
+  DatabaseRoutingBenchmarks.DatabaseRoutingScope.ForRead(): ShortRun         -> The minimum observed iteration time is 2.086us which is very small. It's recommended to increase it to at least 100ms using more operations.
+  DatabaseRoutingBenchmarks.'Read EffectiveIntent (null-coalesce)': ShortRun -> The minimum observed iteration time is 188ns which is very small. It's recommended to increase it to at least 100ms using more operations.
+  DatabaseRoutingBenchmarks.'Read HasIntent': ShortRun                       -> The minimum observed iteration time is 272ns which is very small. It's recommended to increase it to at least 100ms using more operations.
+  DatabaseRoutingBenchmarks.'Read IsReadIntent': ShortRun                    -> The minimum observed iteration time is 266ns which is very small. It's recommended to increase it to at least 100ms using more operations.
+  DatabaseRoutingBenchmarks.'Read IsWriteIntent': ShortRun                   -> The minimum observed iteration time is 181ns which is very small. It's recommended to increase it to at least 100ms using more operations.
+  DatabaseRoutingBenchmarks.DatabaseRoutingScope.ForWrite(): ShortRun        -> The minimum observed iteration time is 1.825us which is very small. It's recommended to increase it to at least 100ms using more operations.
+  DatabaseRoutingBenchmarks.DatabaseRoutingScope.ForForceWrite(): ShortRun   -> The minimum observed iteration time is 3.463us which is very small. It's recommended to increase it to at least 100ms using more operations.
+  DatabaseRoutingBenchmarks.DatabaseRoutingContext.Clear(): ShortRun         -> The minimum observed iteration time is 1.445us which is very small. It's recommended to increase it to at least 100ms using more operations.
+
+// * Legends *
+  Mean      : Arithmetic mean of all measurements
+  Error     : Half of 99.9% confidence interval
+  StdDev    : Standard deviation of all measurements
+  Median    : Value separating the higher half of all measurements (50th percentile)
+  Allocated : Allocated memory per single operation (managed only, inclusive, 1KB = 1024B)
+  1 ns      : 1 Nanosecond (0.000000001 sec)
+
+// * Diagnostic Output - MemoryDiagnoser *
+
+
+// ***** BenchmarkRunner: End *****
+Run time: 00:00:03 (3.59 sec), executed benchmarks: 10
+
+Global total time: 00:03:24 (204.11 sec), executed benchmarks: 10
+// * Artifacts cleanup *
+Artifacts cleanup is finished

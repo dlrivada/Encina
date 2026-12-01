@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Benchmarks.ScatterGatherBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 7763 2.76GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.34 GB Available
+.NET SDK 11.0.100
+  [Host]     : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v3
+  Job-YFEFPZ : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v3
+  ShortRun   : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v3
+</code></pre>
+<pre><code>WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method              </th><th>Job </th><th>IterationCount</th><th>LaunchCount</th><th>Mean</th><th>Error</th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Gen0</th><th>Gen1</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>SingleHandler</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>3.539 μs</td><td>0.0287 μs</td><td>0.0190 μs</td><td>1.00</td><td>0.00</td><td>0.1526</td><td>-</td><td>2.55 KB</td><td>1.00</td>
+</tr><tr><td>FiveHandlers_Parallel</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>5.974 μs</td><td>0.0378 μs</td><td>0.0250 μs</td><td>1.69</td><td>0.01</td><td>0.2518</td><td>-</td><td>4.13 KB</td><td>1.62</td>
+</tr><tr><td>FiveHandlers_Sequential</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>4.544 μs</td><td>0.0308 μs</td><td>0.0161 μs</td><td>1.28</td><td>0.01</td><td>0.1907</td><td>-</td><td>3.14 KB</td><td>1.23</td>
+</tr><tr><td>TenHandlers_Quorum</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>7.164 μs</td><td>0.0399 μs</td><td>0.0264 μs</td><td>2.02</td><td>0.01</td><td>0.3357</td><td>-</td><td>5.49 KB</td><td>2.15</td>
+</tr><tr><td>ThreeHandlers_WaitForFirst</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>4.383 μs</td><td>0.0313 μs</td><td>0.0186 μs</td><td>1.24</td><td>0.01</td><td>0.1984</td><td>-</td><td>3.36 KB</td><td>1.31</td>
+</tr><tr><td>FiftyHandlers_Parallel</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>25.066 μs</td><td>0.1233 μs</td><td>0.0733 μs</td><td>7.08</td><td>0.04</td><td>1.1902</td><td>0.0610</td><td>19.66 KB</td><td>7.70</td>
+</tr><tr><td>SingleHandler</td><td>ShortRun</td><td>3</td><td>1</td><td>3.493 μs</td><td>0.2592 μs</td><td>0.0142 μs</td><td>1.00</td><td>0.00</td><td>0.1526</td><td>-</td><td>2.55 KB</td><td>1.00</td>
+</tr><tr><td>FiveHandlers_Parallel</td><td>ShortRun</td><td>3</td><td>1</td><td>5.904 μs</td><td>0.6684 μs</td><td>0.0366 μs</td><td>1.69</td><td>0.01</td><td>0.2518</td><td>-</td><td>4.13 KB</td><td>1.62</td>
+</tr><tr><td>FiveHandlers_Sequential</td><td>ShortRun</td><td>3</td><td>1</td><td>4.450 μs</td><td>0.2797 μs</td><td>0.0153 μs</td><td>1.27</td><td>0.01</td><td>0.1907</td><td>-</td><td>3.14 KB</td><td>1.23</td>
+</tr><tr><td>TenHandlers_Quorum</td><td>ShortRun</td><td>3</td><td>1</td><td>7.229 μs</td><td>0.6292 μs</td><td>0.0345 μs</td><td>2.07</td><td>0.01</td><td>0.3357</td><td>-</td><td>5.49 KB</td><td>2.15</td>
+</tr><tr><td>ThreeHandlers_WaitForFirst</td><td>ShortRun</td><td>3</td><td>1</td><td>4.314 μs</td><td>0.3451 μs</td><td>0.0189 μs</td><td>1.24</td><td>0.01</td><td>0.1984</td><td>-</td><td>3.36 KB</td><td>1.31</td>
+</tr><tr><td>FiftyHandlers_Parallel</td><td>ShortRun</td><td>3</td><td>1</td><td>25.758 μs</td><td>6.0008 μs</td><td>0.3289 μs</td><td>7.38</td><td>0.09</td><td>1.1902</td><td>0.0610</td><td>19.66 KB</td><td>7.70</td>
+</tr></tbody></table>
+</body>
+</html>
