@@ -177,9 +177,9 @@ public sealed partial class DistributedIdempotencyPipelineBehavior<TRequest, TRe
             return existing.Response;
         }
 
-        if (existing.HasError)
+        if (existing is { HasError: true, Error: { } error })
         {
-            return existing.Error;
+            return error;
         }
 
         // Entry exists but no response yet - request is in progress
@@ -198,8 +198,13 @@ public sealed partial class DistributedIdempotencyPipelineBehavior<TRequest, TRe
         try
         {
             var (hasError, errorValue) = result.Match(
-                Right: _ => (false, default(EncinaError)),
-                Left: e => (true, e));
+                Right: _ => (false, (EncinaError?)null),
+                Left: e => (true, (EncinaError?)e));
+
+            // Not Match(Left: _ => default): LanguageExt rejects a null result, which a reference-type
+            // TResponse yields on the Left branch, so a failed request would never be stored (#4646).
+            TResponse? response = default;
+            result.IfRight(value => response = value);
 
             var nowUtc = _timeProvider.GetUtcNow().UtcDateTime;
             var entry = new IdempotencyEntry<TResponse>
@@ -207,7 +212,7 @@ public sealed partial class DistributedIdempotencyPipelineBehavior<TRequest, TRe
                 StartedAtUtc = nowUtc,
                 CompletedAtUtc = nowUtc,
                 IsSuccess = result.IsRight,
-                Response = result.Match(Right: v => v, Left: _ => default),
+                Response = response,
                 HasError = hasError,
                 Error = errorValue
             };
@@ -331,5 +336,5 @@ internal sealed class IdempotencyEntry<TResponse>
     /// <summary>
     /// Gets or sets the error (if failed).
     /// </summary>
-    public EncinaError Error { get; init; }
+    public EncinaError? Error { get; init; }
 }

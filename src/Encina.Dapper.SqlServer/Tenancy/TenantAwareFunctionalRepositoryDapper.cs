@@ -959,7 +959,7 @@ public sealed class TenantAwareFunctionalRepositoryDapper<TEntity, TId> : IFunct
     private static bool TryUnwrap<T>(Either<EncinaError, T> either, out T value, out EncinaError error)
     {
         var capturedValue = default(T)!;
-        var capturedError = default(EncinaError);
+        EncinaError? capturedError = null;
 
         var isRight = either.Match(
             Right: right =>
@@ -974,7 +974,8 @@ public sealed class TenantAwareFunctionalRepositoryDapper<TEntity, TId> : IFunct
             });
 
         value = capturedValue;
-        error = capturedError;
+        // The error is only read when the result is Left, where it is always set.
+        error = capturedError is { } captured ? captured : default!;
         return isRight;
     }
 

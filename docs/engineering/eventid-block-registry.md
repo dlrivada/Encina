@@ -57,8 +57,8 @@ Every field of `EventIdRanges.cs`. Zone is `historical` below 10000 and `zone` i
 | CdcSqlServer | 11900-11949 | Core and messaging | zone |
 | CdcDebezium | 11950-11999 | Core and messaging | zone |
 | CdcMySql | 12000-12049 | Core and messaging | zone |
-| AuditMarten | 2550-2599 | Core and messaging | historical |
-| Marten | 2600-2799 | Core and messaging | historical |
+| AuditMarten | 11300-11349 | Core and messaging | zone |
+| Marten | 11350-11549 | Core and messaging | zone |
 | EntityFrameworkCoreSoftDelete | 1500-1599 | Database | historical |
 | EntityFrameworkCoreQueryCache | 2400-2449 | Database | historical |
 | EntityFrameworkCore | 3000-3099 | Database | historical |
@@ -256,7 +256,7 @@ Every block a plan reserved. Blocks below 10000 were recorded before the 10000+ 
 | 6250-6299 | Caching | lock family: DistributedLock assembly (#741 6250-6269, #717 6270-6299) Note: assigned 2026-11-11 (was 5500-5549, collided with platform-spec002) | reserved-pre-zone |
 | 6300-6349 | Core and messaging | lock family: Encina.Http (#1233) Note: assigned 2026-11-11 (was 5600-5649, collided with platform-spec002) | reserved-pre-zone |
 | 6350-6359 | Security and compliance | ComplianceDPIALock (#763: 6350 skipped, 6351 lock-provider presence) Note: proposed in PR #3534 | reserved-pre-zone |
-| 6360-6369 | Security and compliance | AuditMartenErasure (new range, Encina.Audit.Marten): #2847 recorder 6360-6364 Note: claimed 2026-11-12 (AuditMarten 2550-2599 is full) | reserved-pre-zone |
+| 6360-6369 | Security and compliance | AuditMartenErasure (new range, Encina.Audit.Marten): #2847 recorder 6360-6364 Note: claimed 2026-11-12 (AuditMarten 11300-11349 (formerly 2550-2599) is full) | reserved-pre-zone |
 | 6370-6379 | Security and compliance | TenancyConfigurationAudit (new range): #752 ids 6370-6374 Note: claimed 2026-11-14; also #752 Security.Audit 5016-5018, #798 5013-5015 and 7400-7402, #1257 7420-7424 | reserved-pre-zone |
 | 6400-6549 | Security and compliance | compliance-omnibus: ComplianceDPIACriteria 6400-6429 (#816), ComplianceENISA 6430-6449 (#1942), ComplianceEHDS 6450-6549 (#808) Note: assigned 2026-11-11 (was 9800-9959, collided with NIS2) | reserved-pre-zone |
 | 6550-6599 | Security and compliance | wave 2: compliance-dsr-audit (family 13) Note: assigned 2026-11-11 | reserved-pre-zone |
@@ -303,8 +303,8 @@ Every block a plan reserved. Blocks below 10000 were recorded before the 10000+ 
 | 11100-11199 | Core and messaging | #4007 MessagingScheduling (CM-3) | registered |
 | 11200-11249 | Core and messaging | #4007 MessagingEncryption (CM-5) | registered |
 | 11250-11299 | Core and messaging | #4007 DomainModelingDomainEvents (CM-2) | registered |
-| 11300-11349 | Core and messaging | #4007 AuditMarten (CM-6) | reserved |
-| 11350-11549 | Core and messaging | #4007 Marten (CM-6) | reserved |
+| 11300-11349 | Core and messaging | #4007 AuditMarten (CM-6) | registered |
+| 11350-11549 | Core and messaging | #4007 Marten (CM-6) | registered |
 | 11550-11749 | Core and messaging | #4007 Messaging (CM-4) | registered |
 | 11750-11799 | Core and messaging | #4007 TenancyAspNetCore (CM-2) | registered |
 | 11800-11899 | Core and messaging | #4007 Cdc (CM-5) | registered |
@@ -403,9 +403,9 @@ Plans claim single ids inside a range a package already owns. These claims are n
 | AspNetCore 200-249 | 208-211 | #3443 |
 | AspNetCore 200-249 | 212-217 | #710 |
 | AspNetCore 200-249 | 218-225 | #2229 |
-| Marten | 2701-2720 | #2383 (on main) |
-| Marten | 2721-2730 | #2384 |
-| Marten | 2731-2745 | #584 (if D2 keeps it in Encina.Marten) |
+| Marten | 11451-11470 | #2383 (on main) |
+| Marten | 11471-11480 | #2384 |
+| Marten | 11481-11495 | #584 (if D2 keeps it in Encina.Marten) |
 | Cdc 11800-11899 | 11854-11891 | #2393, #634, #635, #636 |
 | Kafka | 4156-4175 | #587 |
 | Security 8000-8009 | 8005-8007 | #204 |
@@ -417,10 +417,10 @@ Plans claim single ids inside a range a package already owns. These claims are n
 | Consent | #811 8269-8274, #1197 8275-8276, #810 8277-8280, #1199 8281-8289, #1255 8290-8295; 8296-8299 free | 2026-11-11 |
 | ProcessorAgreements | 9486-9493 #1198 | |
 | SecuritySecrets 5100-5199 | 5151-5170 | #1246 (tenant-aware secrets) |
-| Marten | 2746 | #1118 |
+| Marten | 11496 | #1118 |
 | MartenGDPRCryptoShredding 8450-8499 | 8485-8488 | #2455 (merged plan) |
 | MartenGDPRCryptoShredding 8450-8499 | 8489-8491 | #2457 (8491 only if the UserId warning is chosen) |
-| AuditMarten 2550-2599 | 2593-2598 | #3049 (merged plan); 2599 free |
+| AuditMarten 11300-11349 | 11343-11348 | #3049 (merged plan); 11349 free |
 | AuditMartenSubjectErasure (new, inside the 7200-7249 es-integrity-crypto block) | range 7200-7224, ids 7200-7207 used | #2903 |
 | SecurityAuditRead 1750-1755 | only 1750-1751 used | #1194 |
 | (new range) ComplianceNIS2Governance 7470-7499 | #827 (NIS2 sibling of #822); the #827 plan registers the range and uses ids from 7470 up | assigned 2026-11-13 |
@@ -464,7 +464,7 @@ Plans claim single ids inside a range a package already owns. These claims are n
 
 | Range | Ids | Plan |
 | --- | --- | --- |
-| Marten | 2747 | #764 (merged plan); option B of the pending Dilemma in the #697 plan (Marten 2747-2752) would collide with 2747 if chosen |
+| Marten | 11497 | #764 (merged plan); option B of the pending Dilemma in the #697 plan (Marten 11497-11502) would collide with 11497 if chosen |
 | SecurityAudit 5000-5099 | 5019-5023 | #4384 (merged plan) |
 | CachingPatterns (block 450-499, cache-patterns-1) | 488-489 | #4396 |
 | CachingPatterns (block 450-499, cache-patterns-1) | 490-493 | #4398 |

@@ -6,7 +6,7 @@ using System.Text;
 
 var repoRoot = args.Length > 0 ? args[0] : @"D:\Proyectos\Encina";
 var assemblyPath = Path.Combine(repoRoot,
-    "src", "Encina.Security.ABAC", "bin", "Debug", "net10.0", "Encina.Security.ABAC.dll");
+    "src", "Encina.Security.ABAC", "bin", "Debug", "net11.0", "Encina.Security.ABAC.dll");
 
 if (!File.Exists(assemblyPath))
 {

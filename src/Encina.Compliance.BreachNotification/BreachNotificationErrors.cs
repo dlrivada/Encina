@@ -86,6 +86,7 @@ public static class BreachNotificationErrors
     public static EncinaError NotFound(string breachId) =>
         EncinaErrors.Create(
             code: NotFoundCode,
+            category: ErrorCategory.NotFound,
             message: $"Breach record '{breachId}' was not found.",
             details: new Dictionary<string, object?>
             {
@@ -101,6 +102,7 @@ public static class BreachNotificationErrors
     public static EncinaError AlreadyExists(string breachId) =>
         EncinaErrors.Create(
             code: AlreadyExistsCode,
+            category: ErrorCategory.AlreadyExists,
             message: $"Breach record '{breachId}' already exists.",
             details: new Dictionary<string, object?>
             {
@@ -120,6 +122,7 @@ public static class BreachNotificationErrors
     public static EncinaError AlreadyResolved(string breachId) =>
         EncinaErrors.Create(
             code: AlreadyResolvedCode,
+            category: ErrorCategory.Conflict,
             message: $"Breach '{breachId}' has already been resolved.",
             details: new Dictionary<string, object?>
             {
@@ -142,6 +145,7 @@ public static class BreachNotificationErrors
     public static EncinaError DetectionFailed(string reason, Exception? exception = null) =>
         EncinaErrors.Create(
             code: DetectionFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Breach detection failed: {reason}",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -163,6 +167,7 @@ public static class BreachNotificationErrors
         Exception? exception = null) =>
         EncinaErrors.Create(
             code: RuleEvaluationFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Detection rule '{ruleName}' evaluation failed: {reason}",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -186,6 +191,7 @@ public static class BreachNotificationErrors
         Exception? exception = null) =>
         EncinaErrors.Create(
             code: NotificationFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Breach notification failed for '{breachId}': {reason}",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -212,6 +218,7 @@ public static class BreachNotificationErrors
         Exception? exception = null) =>
         EncinaErrors.Create(
             code: AuthorityNotificationFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Authority notification failed for breach '{breachId}': {reason}",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -240,6 +247,7 @@ public static class BreachNotificationErrors
         Exception? exception = null) =>
         EncinaErrors.Create(
             code: SubjectNotificationFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Data subject notification failed for breach '{breachId}': {reason}",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -265,6 +273,7 @@ public static class BreachNotificationErrors
     public static EncinaError DeadlineExpired(string breachId, double hoursOverdue) =>
         EncinaErrors.Create(
             code: DeadlineExpiredCode,
+            category: ErrorCategory.Internal, // pending decision (#3733 D35): no caller yet
             message: $"The 72-hour notification deadline for breach '{breachId}' has expired "
                 + $"({hoursOverdue:F1} hours overdue). Delay reasons must be documented per Article 33(1).",
             details: new Dictionary<string, object?>
@@ -287,6 +296,7 @@ public static class BreachNotificationErrors
     public static EncinaError StoreError(string operation, string message, Exception? exception = null) =>
         EncinaErrors.Create(
             code: StoreErrorCode,
+            category: ErrorCategory.Internal,
             message: $"Breach store operation '{operation}' failed: {message}",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -306,6 +316,7 @@ public static class BreachNotificationErrors
     public static EncinaError InvalidParameter(string parameterName, string message) =>
         EncinaErrors.Create(
             code: InvalidParameterCode,
+            category: ErrorCategory.Validation,
             message: $"Invalid parameter '{parameterName}': {message}",
             details: new Dictionary<string, object?>
             {
@@ -332,6 +343,7 @@ public static class BreachNotificationErrors
         Exception? exception = null) =>
         EncinaErrors.Create(
             code: PhasedReportFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Phased report submission failed for breach '{breachId}': {reason}",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -358,6 +370,7 @@ public static class BreachNotificationErrors
     public static EncinaError ExemptionInvalid(string breachId, string reason) =>
         EncinaErrors.Create(
             code: ExemptionInvalidCode,
+            category: ErrorCategory.Validation,
             message: $"Invalid exemption for breach '{breachId}': {reason}",
             details: new Dictionary<string, object?>
             {
@@ -379,6 +392,7 @@ public static class BreachNotificationErrors
     public static EncinaError InvalidStateTransition(Guid breachId, string operation) =>
         EncinaErrors.Create(
             code: InvalidStateTransitionCode,
+            category: ErrorCategory.Internal, // pending decision (#3733 D39: narrow the catch to the domain command, then Conflict; see #4689)
             message: $"Invalid state transition for breach '{breachId}' during operation '{operation}'.",
             details: new Dictionary<string, object?>
             {
@@ -398,6 +412,7 @@ public static class BreachNotificationErrors
     public static EncinaError ServiceError(string operation, Exception exception) =>
         EncinaErrors.Create(
             code: ServiceErrorCode,
+            category: ErrorCategory.Internal,
             message: $"Breach service operation '{operation}' failed: {exception.Message}",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -416,6 +431,7 @@ public static class BreachNotificationErrors
     public static EncinaError EventHistoryUnavailable(Guid breachId) =>
         EncinaErrors.Create(
             code: EventHistoryUnavailableCode,
+            category: ErrorCategory.Internal,
             message: $"Event history for breach '{breachId}' is not available. "
                 + "Event stream access requires Marten-specific APIs.",
             details: new Dictionary<string, object?>
@@ -441,6 +457,7 @@ public static class BreachNotificationErrors
     public static EncinaError BreachDetected(string requestType, string ruleNames) =>
         EncinaErrors.Create(
             code: BreachDetectedCode,
+            category: ErrorCategory.Forbidden,
             message: $"Potential breach detected for request '{requestType}' by rules [{ruleNames}]. "
                 + "Request blocked per enforcement mode.",
             details: new Dictionary<string, object?>
