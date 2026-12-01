@@ -18,10 +18,10 @@ Implement the EU AI Act Article 10 data governance practices for the training, v
 |---|---|---|
 | Package `Encina.Compliance.AIAct.DataGovernance`, `IDatasetRegistry`, `IDataQualityAssessor`, `IDataLineageTracker` | none | `src/` holds only `Encina.Compliance.AIAct` |
 | Seam `IDataQualityValidator` (`ValidateTrainingDataAsync`, `DetectBiasAsync`) | `src/Encina.Compliance.AIAct/Abstractions/IDataQualityValidator.cs` | Done; no consumer in the core pipeline |
-| Stub `DefaultDataQualityValidator` | `src/Encina.Compliance.AIAct/DefaultDataQualityValidator.cs:64` (`MeetsAIActRequirements = true`, all scores 1.0), `:89` (`OverallFairness = true`), registered at `ServiceCollectionExtensions.cs:86` | Fails open: any dataset id "meets the requirements" |
+| Stub `DefaultDataQualityValidator` | `src/Encina.Compliance.AIAct/DefaultDataQualityValidator.cs:64` (`MeetsAIActRequirements = true`, all scores 1.0), `:89` (`OverallFairness = true`), registered at `ServiceCollectionExtensions.cs:86` | Fails open: any dataset id "meets the requirements" (the fail-open stubs at :64 and :89 are tracked by issue #4684) |
 | Core vocabulary reused | `Model/DataQualityReport.cs` (three scores, `IdentifiedGaps`, `BiasIndicators`, `MeetsAIActRequirements`), `Model/DataGap.cs`, `Model/DataGapSeverity.cs` (`Low` to `Critical`), `Model/BiasReport.cs`, `Model/BiasIndicator.cs` | Done; extended by #838 (shared bias types) |
 | Marten building blocks, reference module, tenant signal | `src/Encina.Marten/IAggregateRepository.cs:19`, `ServiceCollectionExtensions.cs:138` and `:214`; `src/Encina.Compliance.Consent/`; `MultiTenancyMarker`, `IRequestContextAccessor` | Done (see the #836 plan for the verified references) |
-| EventIds | `ComplianceAIAct` 9500-9599 fully claimed | See Research |
+| EventIds | `ComplianceAIAct` 9500-9599 fully claimed; the new block `ComplianceAIActExtended` (53050-53149) is the orchestrator's decision | See Research |
 
 ### Deviations from the issue text (each is a choice below or follows a binding rule)
 
@@ -34,26 +34,27 @@ Implement the EU AI Act Article 10 data governance practices for the training, v
 
 ### Scope per pull request (one worker issue = one PR, `AGENTS.md` section 11)
 
-About 60 files and 5,200 lines, so ten sequential pull requests; counts include tests, `PublicAPI`, manifests and test-project references.
+About 60 files and 5,200 lines, so eleven sequential pull requests (7a and 7b are two); counts include tests, `PublicAPI`, manifests and test-project references.
 
 | PR | Phases | Content | Files | Lines (est.) |
 |---|---|---|---|---|
-| 1 | 1 | Skeleton (csproj, 2 `PublicAPI`, `Encina.slnx`, manifest), errors, 3 enums, `DatasetMetadata`, `DataPreparationStep`, `DataLineage`, 2 unit test files, `Encina.UnitTests.csproj` reference | 14 | ~650 |
-| 2 | 2 | Analysis records (target group, group representation, representativeness report, gap analysis, quality profile, dataset profile), `QualityCalculators` (internal), unit tests, `PublicAPI`, manifest | 12 | ~1,000 |
+| 1 | 1 | Skeleton (csproj, 2 `PublicAPI`, `Encina.slnx`, manifest), errors, 3 enums, `DatasetMetadata`, `DataPreparationStep`, 2 unit test files, `Encina.UnitTests.csproj` reference (14 by name) | 14 | ~600 |
+| 2 | 2 | `DataLineage` and the analysis records (target group, group representation, representativeness report, gap analysis, quality profile, dataset profile), `QualityCalculators` (internal), unit tests, `PublicAPI`, manifest | 13 | ~1,000 |
 | 3 | 3 | Events, `DatasetGovernanceAggregate`, unit and guard tests, `PublicAPI`, manifest, `Encina.GuardTests.csproj` reference | 8 | ~1,100 |
-| 4 | 4 | Read model, projection, unit tests, `PublicAPI`, manifest | 6 | ~600 |
-| 5 | 5 | `IDataQualityAssessor`, `IDatasetProfileSource`, `DefaultDataQualityAssessor`, options and validator, unit and guard tests, `PublicAPI`, manifest | 11 | ~1,300 |
-| 6 | 6 | `IDatasetRegistry`, `IDataLineageTracker`, their Marten services, unit and guard tests, `PublicAPI`, manifest | 9 | ~1,200 |
-| 7 | 7, 8 | Seam composite (choice 5), registration, health check, diagnostics, log messages, DI test, health test, architecture map, `PublicAPI`, manifest | 13 | ~1,100 |
+| 4 | 4 | Read model, projection, unit tests, projection guard test, `PublicAPI`, manifest | 7 | ~650 |
+| 5 | 5 | `IDatasetRegistry` (with the lifecycle methods), `IDataLineageTracker`, their Marten services, unit and guard tests, `PublicAPI`, manifest | 10 | ~1,300 |
+| 6 | 6 | `IDataQualityAssessor`, `IDatasetProfileSource`, `DefaultDataQualityAssessor` (reads datasets through PR-5's `IDatasetRegistry`), options and validator, unit and guard tests, `PublicAPI`, manifest | 11 | ~1,200 |
+| 7a | 7 | Core handshake (choice 5): `IDataQualityValidatorComposite`, the wrap helper, their unit and guard tests, core `PublicAPI`, core manifest rows | 7 | ~500 |
+| 7b | 7, 8 | Composite validator, registration, health check, diagnostics, log messages, DI, health and guard tests, architecture map, registry claims row, `PublicAPI`, manifest (13; 15 when it also registers the block range in `EventIdRanges.cs` and the core `PublicAPI.Unshipped.txt`) | 13 | ~1,100 |
 | 8 | 9 | Marten integration suite, contract class, property tests, two justification files, three test-project references, manifest targets | 11 | ~1,100 |
 | 9 | 7 | Evidence adapters for the ports of #844 and #840 (conditional), tests, `PublicAPI`, reference, manifest | 8 | ~600 |
 | 10 | 10 | Documentation (`docs-writer`), changelog fragment | 5 | ~500 |
 
-**Affected packages**: `Encina.Compliance.AIAct.DataGovernance` (new). The core is not changed by this plan (the shared tenant helper is #836's).
+**Affected packages**: `Encina.Compliance.AIAct.DataGovernance` (new). `Encina.Compliance.AIAct` (PR-7a only: the seam handshake of choice 5; the shared tenant helper is #836's).
 
 **Provider category**: event sourcing (Marten on PostgreSQL), ADR-019 and ADR-027. The 10-provider database rule, caching, transport, lock and validation matrices do not apply.
 
-**Family coordination (AI Act modules #836, #837, #839, #844, #1965).** The ownership table and the order are in the plan of #836 and apply here unchanged: #847 first; #836 owns `AIActTenantScope`; #844 PR-1 owns `IConformityEvidenceSource`; this plan owns the dataset and lineage types; #838 owns the shared bias types (this plan reads `BiasReport` and `BiasIndicator`, it does not redefine them); #764 owns the Marten decorators; #1965 owns the AIAct recorder resilience. EventIds are assigned by the orchestrator (Research).
+**Family coordination (AI Act modules #836, #837, #839, #844, #1965).** The ownership table and the order are in the plan of #836 and apply here unchanged: #847 first; #836 owns `AIActTenantScope`; #844 PR-1 owns `IConformityEvidenceSource`; this plan owns the dataset and lineage types; #838 owns the shared bias types (this plan reads `BiasReport` and `BiasIndicator`, it does not redefine them); #764 owns the Marten decorators; #1965 owns the AIAct recorder resilience. EventIds: this plan takes 53064-53077 of the new block `ComplianceAIActExtended` (53050-53149), assigned by the orchestrator (Research).
 
 ---
 
@@ -258,7 +259,7 @@ Ten pull requests (table in the Summary). Phases 7 and 8 are delivered inside pu
 <summary>Tasks</summary>
 
 1. `src/Encina.Compliance.AIAct.DataGovernance/Encina.Compliance.AIAct.DataGovernance.csproj` (new; references `Encina`, `Encina.DomainModeling`, `Encina.Marten`, `Encina.Compliance.AIAct`), two `PublicAPI` files, `Encina.slnx` entry, manifest generated with `.github/scripts/generate-coverage-manifest.cs`, `Encina.UnitTests.csproj` reference.
-2. `Model/DatasetType.cs` (`Training`, `Validation`, `Testing`, `Combined`), `Model/DataPreparationAction.cs` (the issue's nine plus `Updating`), `Model/DatasetStatus.cs` (`Registered`, `QualityAssessed`, `BiasAssessed`, `Approved`, `Rejected`).
+2. `Model/DatasetType.cs` (`Training`, `Validation`, `Testing`, `Combined`), `Model/DataPreparationAction.cs` (the issue's nine plus `Updating`), `Model/DatasetStatus.cs` (`Registered`, `QualityAssessed`, `BiasAssessed`, `Approved`, `Rejected`, `Reassessing`).
 3. `Model/DatasetMetadata.cs`, `Model/DataPreparationStep.cs`, `Model/DataLineage.cs` (the issue's members, `Guid` ids with `ExternalReference`, `OriginalCollectionPurpose`, `TenantId`).
 4. `DataGovernanceErrors.cs`: codes with ADR-062 categories: `aiact.dataset_not_found` (`NotFound`), `aiact.dataset_invalid_input` (`Validation`), `aiact.dataset_invalid_transition` (`Conflict`), `aiact.dataset_profile_source_missing` (`Internal`, a missing configuration entry, R1), `aiact.dataset_tenant_required` (`InvalidRequest`, R3); an unknown system reuses `AIActErrors.SystemNotRegisteredCode`; every store `Left` is returned unchanged (`marten.*`, `Internal`, R4).
 5. Tests: errors (code, category, no message leak) and the records.
