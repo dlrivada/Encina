@@ -35,7 +35,8 @@ All of it is opt-in and uses the one provider policy of #742 under the provider 
 - **No `TransientRetryAttempts` option on `AddAIActRecordKeeping`** (choice 2): attempts, delays, timeout and breaker come from `ProviderResilienceOptions.ForProvider("marten", ...)`.
 - **No `aiact.marten.retry_attempts` counter and no `aiact.retry_attempt` span attribute** (choice 8): the executor's Polly instruments and span events carry them.
 - **The "optional circuit breaker" is the provider policy's breaker** (choice 1), not an AIAct feature.
-- **The retry is made exactly-once by checking the read model** (choice 5), instead of relying only on duplicates being harmless.
+- **No exactly-once claim for the raw stream** (choice 5): the retry wraps #842's own check-then-append, so the guarantee is at least once in the stream and exactly once in the read model.
+- **Ownership differs from the #764 plan** (its line 34 says #1965 adds only a wiring test): this plan adds a public executor to `Encina.Marten` and extends #764's registration method; #764's ownership line is amended by its owner (tracked on #764, open).
 - **The `UsageStarted` retry sits inside the request budget** by the deadline of #4382: the earliest deadline wins, so the total stays under the request timeout (the issue's wording).
 
 ### Scope per pull request (one worker issue = one PR, `AGENTS.md` section 11)
@@ -45,9 +46,9 @@ Five pull requests, each building and passing alone; counts include tests, the m
 | PR | Phases | Content | Files | Lines (est.) |
 |---|---|---|---|---|
 | 1 | 1 | `Encina.Marten`: `IMartenOperationExecutor`, `MartenOperationExecutor`, registration inside `AddEncinaMartenResilience()`, unit, guard, contract and integration tests, manifest | 8 | ~800 |
-| 2 | 2 | `MartenAIEventRecorder` append through the executor with the existence check, unit and integration tests, manifest | 5 | ~550 |
-| 3 | 3 | Retention per period, export per page, history read, `RetentionPolicyResult.PeriodsFailed`, `PublicAPI`, unit and integration tests, manifest | 10 | ~950 |
-| 4 | 4, 5 | Health check, log messages, architecture map, DI test, end-to-end test for the #847 aggregates | 7 | ~450 |
+| 2 | 2 | `MartenAIEventRecorder` through the executor, unit, guard, contract and integration tests, test double, manifest, `Encina.ContractTests.csproj` reference | 8 | ~750 |
+| 3 | 3 | Retention per period, export per page, history read, `RetentionPolicyResult.PeriodsFailed`, `PublicAPI`, unit, guard, contract and integration tests, manifest (14: 4 modified sources, `PublicAPI`, 3 unit, 2 guard, 2 contract, 1 integration, manifest) | 14 | ~1,300 |
+| 4 | 4, 5 | Health check (modified), log messages, architecture map, registry claims row, DI test, health test, end-to-end test for the #847 aggregates, the load and the benchmark `.md` justifications (`tests/Encina.LoadTests/Compliance/AIAct/MartenResilience.md`, `tests/Encina.BenchmarkTests/Compliance/AIAct/MartenResilience.md`), manifest | 11 | ~600 |
 | 5 | 6 | Documentation (`docs-writer`), changelog fragment | 4 | ~300 |
 
 **Affected packages**: `Encina.Marten` (PR-1), `Encina.Compliance.AIAct` (PR-2 to PR-4). The issue also ticks `Encina.Polly`: it gets no code (ADR-055 R1 removes it). **Provider category**: event sourcing (Marten on PostgreSQL, `AGENTS.md` section 5, "Other categories"); the 10-provider database matrix and the caching, transport, lock and validation categories do not apply.
@@ -143,20 +144,23 @@ A wins when more than one consumer needs it (the DPIA history read has the same 
 </details>
 
 <details>
-<summary><strong>5. An append that failed after it may have committed</strong></summary>
+<summary><strong>5. What the retry wraps: the append alone, or the existence check and the append together</strong></summary>
+
+The #842 recorder already checks `AISystemEventReadModel` for the `EventId` before every append and returns success with `DuplicateEventSkipped` when it exists (`docs/plans/aiact-record-keeping-implementation-plan-842.md:330`). So the existence check is #842's, it runs on the success path too, and it is not added here. The guarantee is "at least once in the stream, exactly once in the read model": when the executor's timeout cancels the linked token while the server still commits, the next attempt's check can read "absent" and append again, and the inline projection upserts the same document id, so no constraint rejects the second event (no unique index and no fixed Marten event id exist to do it).
 
 ### Options Considered
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A — Retry blindly; a duplicate `AISystemEventRecorded` in the bucket stream is harmless because the read model is keyed by `EventId`** | No extra read | The raw stream can hold two events of one use, which an auditor reading the stream sees as two uses |
-| **B — After a failed attempt, before each further attempt, check the read model for the `EventId` (`ExistsAsync`): if the document exists the first attempt committed (the inline projection commits in the same transaction as the event), return success and log EventId 2 of the range; otherwise append again** | Exactly-once in the stream; the check runs only after a failure, so the success path pays nothing | One extra read after a failure; if the check itself fails the attempt is retried as in A |
+| **A — Wrap the recorder's whole operation (check, then append) in one executor call: each attempt repeats the check, so a lost acknowledgement is resolved by the next attempt's check; the check reads the raw `IQuerySession` inside the callback, never the decorated `IReadModelRepository` (whose `ResilientReadModelRepository` would nest a second retry on the same `marten` key: up to 3x3 attempts, failures counted twice, deadline spent twice); a unit test asserts one pipeline execution per attempt** | A duplicate needs the timeout race; no change to #842's logic | In that race the raw stream can hold two events of one use; the read model and the export (which read the read model) still count one |
+| **B — Wrap only the append; the check stays outside, once** | Fewer reads | A lost acknowledgement is not resolved: the retry appends again without a check, so a duplicate event is likely, not rare |
+| **C — A real guard: a fixed Marten event id per use with a unique index, so a second append fails** | Exactly-once in the stream | Changes #842's storage design (event ids and indexes) for a rare race |
 
-### Chosen Option: **B — Check the read model before a repeat append** (recommended, pending the maintainer)
+### Chosen Option: **A — One executor call around check and append, raw session for the check** (recommended, pending the maintainer)
 
 ### Rationale
 
-B keeps the Art. 12 log accurate; A wins when the hot path must not make a read after a failure and the exporter counts distinct `EventId` anyway.
+A wins because it needs no storage change; C wins if the maintainer requires exactly-once in the raw stream (then #842's design takes the fixed event id, and this plan only wraps it). B is the worse of the two retries.
 
 **Class:** Dilemma
 
@@ -170,16 +174,16 @@ B keeps the Art. 12 log accurate; A wins when the hot path must not make a read 
 | Option | Pros | Cons |
 |--------|------|------|
 | **A — Retention: each period is attempted and retried on its own; a period that still fails is counted in `PeriodsFailed`, the other periods are still processed, and the cycle returns `Left(aiact.retention_failed)` (`Internal`, R4) so the hosted service logs it by code and the next cycle retries; Export: a page that still fails fails the export (`aiact.export_failed`, `Internal`) and the manifest is not written as complete** | One bad period does not block the rest; nothing is reported as done that was not; no silent skip | The cycle reports an error although most periods succeeded |
-| **B — Skip and log** | The cycle always "succeeds" | A failed period is reported as handled: the swallowed error the rules forbid |
+| **B — Stop at the first failed period and return the `Left`** | The cycle fails fast; the next cycle starts where the failure was | A permanently failing early period blocks every later period, which delays erasure (storage limitation, GDPR Art. 5(1)(e)) |
+| **C — Skip and log** | The cycle always "succeeds" | A failed period is reported as handled: the swallowed error the rules forbid |
 
-### Chosen Option: **A — Continue with the rest, then report the failure**
+### Chosen Option: **A — Continue with the rest, then report the failure** (recommended, pending the maintainer)
 
 ### Rationale
 
-Errors are never swallowed in background infrastructure, and a background loop catches per iteration and keeps running.
+A and B both satisfy the never-swallow rule; A wins when erasure must not stall behind one bad period, B wins when a failing period signals an outage that makes the other periods fail too and the loop should not hammer the database. C is excluded under both (`AGENTS.md` section 3: errors are never swallowed in background infrastructure; loops catch per iteration). The export has no such choice: a failed page fails the export.
 
-**Class:** Settled
-**Settled by:** `AGENTS.md` section 3 (errors are never swallowed in background infrastructure; background loops catch per iteration, a `Left` fails that operation)
+**Class:** Dilemma
 
 </details>
 
@@ -281,9 +285,9 @@ REFERENCE FILES: docs/plans/dpia-marten-resilience-implementation-plan-764.md, d
 <details>
 <summary>Tasks</summary>
 
-1. `RecordKeeping/MartenAIEventRecorder.cs` (modified, created by #842): the constructor gains `IMartenOperationExecutor? executor = null`; the append of `UsageStarted` and `UsageCompleted` goes through `executor.ExecuteAsync("aiact.record_event", ...)` when present; before a repeat attempt the callback checks `IReadModelRepository<AISystemEventReadModel>.ExistsAsync(eventId)` and, when the document exists, returns success and logs the resolved-ambiguity event (choice 5); with no executor the code path is #842's own.
-2. The outcome mapping: after the retries a store `Left` becomes `aiact.record_keeping_unavailable` with the category of its cause (`Internal` for a store failure, R4; `Unavailable` for the foundation's open-circuit `Left`, R7); `RecordingFailureMode.FailClosed` denies the request, `FailOpen` logs and proceeds (the explicit, logged opt-out); a failed `UsageCompleted` append is logged at error level and counted, never swallowed (the rule of #842).
-3. Tests: unit (fake executor and mocked session: success, transient then success, exhausted, circuit open, ambiguity resolved by the existence check, existence check failing, both failure modes, cancellation), integration (a fault injector at the session seam: the stream holds the event once after a lost acknowledgement); manifest rows.
+1. `RecordKeeping/MartenAIEventRecorder.cs` (modified, created by #842): the constructor gains `IMartenOperationExecutor? executor = null`; the append of `UsageStarted` and `UsageCompleted` goes through `executor.ExecuteAsync("aiact.record_event", ...)` when present; the callback is #842's own check-then-append (it already returns success and logs `DuplicateEventSkipped` when the `EventId` exists), reading through the raw `IQuerySession`, never the decorated `IReadModelRepository` (choice 5); the constructor change (one optional parameter) gets its guard case; with no executor the code path is #842's own.
+2. The outcome mapping: after the retries the store `Left` is returned with its own code and category (`marten.*`, `Internal`, R4; the foundation's open-circuit `Left`, `Unavailable`, R7) and the pipeline wraps it as #842 defines `aiact.record_keeping_unavailable`, so no code carries two categories; `RecordingFailureMode.FailClosed` denies the request, `FailOpen` logs and proceeds (the explicit, logged opt-out); a failed `UsageCompleted` append is logged at error level and counted, never swallowed (the rule of #842).
+3. Tests: unit (fake executor and mocked session: success, transient then success, exhausted, circuit open, a duplicate skipped by the check, the check failing, both failure modes, cancellation, and one pipeline execution per attempt, so no nested retry), guard (the recorder constructor with the new parameter, `RecordKeeping/MartenAIEventRecorderResilienceGuardTests.cs`), contract (`MartenAIEventRecorderResilienceContractTests.cs`: fail closed in `Block` mode, `FailOpen` proceeds), integration (a fault injector at the session seam: after a lost acknowledgement the read model holds one document; the stream may hold a second event only in the timeout race, which the test documents); manifest rows. PR-2 files (8): recorder (modified), unit, guard, contract and integration tests, one test double, the manifest, the `Encina.ContractTests.csproj` reference.
 
 </details>
 
