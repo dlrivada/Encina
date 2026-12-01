@@ -170,12 +170,12 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 100,
-        "guard": 0,
+        "guard": 100,
         "integration": 100
       },
       "justifications": {
         "unit": "ConsentStreamIdTests run the real derivation over pinned vectors, tenant normalization, separator-collision, UTF-8 and version 8 bit cases (measured 100%).",
-        "guard": "Internal helper with no public entry point; its only argument check (a null key part) is asserted by a unit test, and the public GrantConsentAsync guard tests stop at the tenant gate before the id is derived.",
+        "guard": "Guard tests assert the null-part check of Derive and the null-tenant normalization (measured 100%).",
         "integration": "ConsentGrantStreamIdIntegrationTests derive the stream id on every grant against Marten on PostgreSQL (measured 100%)."
       }
     },
@@ -265,11 +265,11 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 95,
-        "guard": 0
+        "guard": 20
       },
       "justifications": {
         "unit": "ConsentProjectionTests apply every consent event to the projection and assert the resulting read model state.",
-        "guard": "The projection has no validated public parameters reachable by guard tests: Marten builds it and the handlers take events, so there is no null-checked argument to exercise."
+        "guard": "A guard test applies ConsentGranted through Create (measured 24.7%); the withdraw, expire, renew and the other Apply handlers are covered by the unit tests."
       }
     },
     "ReadModels/ConsentReadModel.cs": {
