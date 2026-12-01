@@ -3,8 +3,8 @@
 > **Issue**: [#327](https://github.com/dlrivada/Encina/issues/327)
 > **Type**: Feature
 > **Related**: #323 (snapshot strategies), #324 (blue-green projection rebuild), #326 (Marten multi-tenancy), #322 (crypto-shredding), #697 (aggregate cache), #1239 (`Encina.Storage`, `IBlobStore`), #2667 (distributed lock `Either` contract), #3420 (FailedPrecondition decision), ADR-027, ADR-052, ADR-054, ADR-062
-> **Complexity**: High (8 phases, 8 pull requests, one provider)
-> **Estimated Scope**: ~1,900 lines of production code + ~5,800 lines of tests, documentation and manifests, in eight pull requests of at most 15 files and 1,500 lines (recommended answers to the Dilemmas assumed)
+> **Complexity**: High (8 phases, 11 pull requests, one provider)
+> **Estimated Scope**: ~2,100 lines of production code + ~6,750 lines of tests, documentation and manifests, in eleven pull requests of at most 15 files and 1,500 lines (recommended answers to the Dilemmas assumed)
 
 ---
 
@@ -24,7 +24,7 @@
 - **Archive then truncate** (Design Choice 1, recommended A): events are written to the cold tier and read back and verified before they leave the primary store; a failed write or verification is a `Left` and deletes nothing.
 - **Compliance streams are never archived or compacted** unless the stream type is explicitly opted in (logged), and a multi-tenant application fails closed (Design Choices 8 and 9).
 - **Not delivered here**: stream splitting (`StreamSplitting.*`; it changes stream identity, Design Choice 7 keeps it for the maintainer to schedule), a Google Cloud Storage tier (post-1.0, SPEC-000 section 6.1), an EventStoreDB path (ADR-027), caching of hot events (#697 owns it).
-- Affected packages: new `Encina.Marten.Archival`; `Encina` core only for the EventId range (`EventIdRanges.cs`, `PublicAPI.Unshipped.txt`, `Encina.json`); `Encina.OpenTelemetry` for one `AddSource` and one `AddMeter` line; `Encina.Marten` is read, not changed. Provider category: event sourcing (Marten, ADR-027) with cloud storage as the cold-tier matrix (AWS and Azure; GCS post-1.0); the 10-database rule does not apply (`AGENTS.md` section 5).
+- Affected packages: new `Encina.Marten.Archival`; `Encina` core only for the EventId range (`EventIdRanges.cs`, `PublicAPI.Unshipped.txt`, `Encina.json`); `Encina.OpenTelemetry` for one `AddSource` and one `AddMeter` line; `Encina.Marten` is read, and changed by one new file only under Design Choice 11 A (`IAggregateRepositoryDecorator<T>`). Provider category: event sourcing (Marten, ADR-027) with cloud storage as the cold-tier matrix (AWS and Azure; GCS post-1.0); the 10-database rule does not apply (`AGENTS.md` section 5).
 
 ---
 
@@ -125,7 +125,7 @@
 
 ### Rationale
 
-- B wins on dependency weight (`AGENTS.md` section 1, pay-for-what-you-use); A wins when the maintainer prefers the issue's exact registration shape. The new package follows `Encina.Audit.Marten` (a Marten satellite that references the audit package). The PR split below assumes B; under A the skeleton PR (A1) disappears and `Encina.Marten.csproj` gains the references in A4.
+- B wins on dependency weight (`AGENTS.md` section 1, pay-for-what-you-use); A wins when the maintainer prefers the issue's exact registration shape. The new package follows `Encina.Audit.Marten` (a Marten satellite that references the audit package). The PR split below assumes B; under A the skeleton PR (A1) disappears and `Encina.Marten.csproj` gains the references in A4a.
 
 **Class:** Dilemma
 
@@ -231,7 +231,30 @@
 
 ### Rationale
 
-- A wins when storage growth is the goal and the probe shows an exact restore; B wins when the maintainer prefers a flag Marten owns to a hand-written delete. The Phase 1 probe (A1) must report: (1) the SQL that removes a stream and what else references it (`mt_streams`, `mt_events`, async daemon progress), (2) the insert that restores it with original `seq_id`, version, timestamp and headers, (3) whether the async daemon and projections stay consistent after a restore. The maintainer answers this Dilemma together with Design Choice 6, with that evidence in hand. A4's deletion step and RestoreStreamAsync are blocked on the answer.
+- A wins when storage growth is the goal and the probe shows an exact restore; B wins when the maintainer prefers a flag Marten owns to a hand-written delete. The Phase 1 probe (A1) must report: (1) the SQL that removes a stream and what else references it (`mt_streams`, `mt_events`, async daemon progress), (2) the insert that restores it with original `seq_id`, version, timestamp and headers, (3) whether the async daemon and projections stay consistent after a restore. The maintainer answers this Dilemma together with Design Choice 6, with that evidence in hand. A4c (the retirement step and the restore method) is blocked on the answer.
+
+**Class:** Dilemma
+
+</details>
+
+<details>
+<summary><strong>11. One rule for decorators of `IAggregateRepository<T>` (plan-own Dilemma D11)</strong></summary>
+
+### Options Considered
+
+Three open plans decorate `IAggregateRepository<T>` by removing its closed descriptor and registering a wrapping factory: this plan's `ArchivedStreamGuard<T>`, #328's `BiTemporalWriteGuard<T>` and #697's cache decorator. On one aggregate each plan's startup check "the resolved instance is my guard" fails as soon as another decorator is outermost, and a descriptor that is a factory or an instance (an application registration) has no implementation type to build the inner repository from.
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) A shared public `IAggregateRepositoryDecorator<T>` (one property, `IAggregateRepository<T> Inner`) in `Encina.Marten`; every decorator implements it; the startup check is "the resolved instance is the guard or wraps it" by walking `Inner`; a closed descriptor that is a factory or an instance and is not itself a decorator fails startup naming the aggregate (a `Left`, fail closed) because the inner repository cannot be built from it; the first of #327, #328 and #697 to merge adds the interface and the other two reuse it** | One rule for every decorator, any order; no silent bypass; one new file in `Encina.Marten` | Cross-plan ordering; a new public type in `Encina.Marten` (which has no `PublicAPI` files today) |
+| **B) Each plan keeps its own check ("the instance is my guard") and documents that it must be the outermost decorator** | No shared type | Two guards on one aggregate cannot both pass; a factory descriptor is still unsolved; order bugs surface only at startup |
+| **C) A registration-time conflict: the second decorator helper detects an earlier decorator registered by another plan and throws at registration** | Early failure | Needs a shared registry type anyway; throws during registration instead of returning a `Left` |
+
+### Chosen Option: **A** (recommended, pending the maintainer)
+
+### Rationale
+
+- A is the only option under which the three guards compose; its cost is one interface. A5a creates it under this recommendation and states that #328 and #697 reuse it. If the maintainer picks B, #327's guard must be the outermost decorator and the A5a check says so.
 
 **Class:** Dilemma
 
@@ -244,17 +267,17 @@
 | C1 | Opt-in: archival, compaction and splitting are each off by default; nothing is registered unless `AddEncinaMartenArchival` is called | Settled | `AGENTS.md` section 1 (pay-for-what-you-use) and section 3 (opt-in) |
 | C2 | Time comes from `TimeProvider` (cutoffs, intervals, durations); the options take an optional `TimeProvider` through DI, defaulting to `TimeProvider.System`; no `DateTime.UtcNow` | Settled | `AGENTS.md` section 3 (time) |
 | C3 | The cold-storage credentials are secrets: the options class marks the connection string `[JsonIgnore]` and overrides `ToString()`; under Design Choice 4 A the secret lives in #1239's options and `ArchivalOptions` holds none | Settled | `AGENTS.md` section 3 (#851) |
-| C4 | Error codes (class `ArchivalErrorCodes`, prefix `marten.archival.` and `marten.compaction.`): `invalid_request` (`Validation`: future cutoff, `default(Guid)`, batch size out of range), `tenant_required` (`InvalidRequest`: gate on, no tenant), `stream_protected` (`Forbidden`: stream type not opted in, R6), `stream_archived` (`FailedPrecondition`: load of an archived stream, Design Choice 2), `not_found` (`NotFound`: restore of a stream with no archived events, the id is supplied by the caller), `provider_not_configured` and `snapshot_required` (`Internal`: configuration, R1), `archive_failed`, `restore_failed`, `verification_failed`, `compaction_failed` (`Internal`: store or provider failure, R4), `lock_failed` (`Internal`: the lock provider reported a fault, a store or provider failure, R4; R7's `Unavailable` is for outbound rate-limit and network errors only). The HTTP status of `stream_archived` (409 by the #3420 D4 decision; the ADR-062 table still shows a provisional 400) is owned by #3420, so the A5 test asserts the category, not the status | Settled | ADR-062 R1, R3, R4, R6 and the #3420 D4 decision for `FailedPrecondition` |
+| C4 | Error codes (class `ArchivalErrorCodes`, prefix `marten.archival.` and `marten.compaction.`): `invalid_request` (`Validation`: future cutoff, `default(Guid)`, batch size out of range), `tenant_required` (`InvalidRequest`: gate on, no tenant), `stream_protected` (`Forbidden`: stream type not opted in, R6), `stream_archived` (`FailedPrecondition`: load of an archived stream; exists only under Design Choice 2 A), `not_found` (`NotFound`: restore of a stream with no archived events, the id is supplied by the caller), `provider_not_configured` and `snapshot_required` (`Internal`: configuration, R1; `snapshot_required` exists only under Design Choice 6 B), `archive_failed`, `restore_failed`, `verification_failed`, `compaction_failed` (`Internal`: store or provider failure, R4), `lock_failed` (`Internal`: the lock provider reported a fault, a store or provider failure, R4; R7's `Unavailable` is for outbound rate-limit and network errors only). The HTTP status of `stream_archived` (409 by the #3420 D4 decision; the ADR-062 table still shows a provisional 400) is owned by #3420, so the A5a test asserts the category, not the status. What is Settled is the category of each code (ADR-062); a code marked "only under" an option is added only if the maintainer picks that option | Settled | ADR-062 R1, R3, R4, R6 and the #3420 D4 decision for `FailedPrecondition` |
 | C5 | Background loop: a `BackgroundService` with a `PeriodicTimer`, a per-iteration catch (a `Left` or an exception fails that iteration visibly, is logged by error code or `ForLogging()`, and the batch is retried next tick); only the stopping token ends the loop | Settled | `AGENTS.md` section 3 (background loops, #2774); precedent `MartenOperationAuditRetentionService` |
 | C6 | One archival or compaction run at a time per resource name `marten-archival:{tenantSegment}`: `Right(None)` (contention) skips the run, a `Left` fails it, a missing provider denies; never runs unlocked, so a deployment with no `IDistributedLockProvider` registered cannot archive or compact (a startup validation error, consistent with `provider_not_configured`). Written against the ADR-052 shape of #2667 | Settled | ADR-052; `AGENTS.md` section 3 (gates fail closed) |
-| C7 | Ordering, not atomicity: write to the cold tier, read back and compare, then delete. A crash between the steps leaves the copy in cold and the events in hot, and the retry is safe because the cold key is `(tenant, stream, version)`. Nothing here is "atomic" or "in the same transaction" with the database; the delete is its own `SaveChangesAsync` of the archival session. Any step that returns a `Left` stops the run with nothing deleted (an audit failure included, row C10). The archival lock does not stop an ordinary `MartenAggregateRepository.SaveAsync`, so the retirement runs in one database transaction that re-checks the stream version against the version that was verified (a mismatch is a `Left`, nothing is retired) and removes only the exact verified events, never "the whole stream" by id; a forced-interleaving integration test appends between verification and retirement and asserts the new event survives and the run fails | Settled | `AGENTS.md` section 3 (errors are never swallowed, a `Left` fails the operation); ADR-052 (a failed lock or store outcome is a `Left`, never success); only the write-verify-delete order satisfies "never deletes data that is not verified in cold", so no other option complies |
+| C7 | Ordering, not atomicity: write to the cold tier, read back and compare, then delete. A crash between the steps leaves the copy in cold and the events in hot, and the retry is safe because the cold key is `(tenant, stream, version)`. Nothing here is "atomic" or "in the same transaction" with the database; the delete is its own `SaveChangesAsync` of the archival session. Any step that returns a `Left` stops the run with nothing deleted (an audit failure included, row C10). The archival lock does not stop an ordinary `MartenAggregateRepository.SaveAsync`, so whichever mechanism Design Choice 10 selects retires the events in one database transaction that re-checks the stream version against the version that was verified (a mismatch is a `Left`, nothing is retired) and touches only the exact verified events, never "the whole stream" by id (under 10 A the transaction removes those rows, under 10 B it sets the flag only if the version still matches, under 10 C compaction's own delete is the retirement); a forced-interleaving integration test appends between verification and retirement and asserts the new event survives and the run fails. The write-verify-retire order and the version re-check are Settled; the retirement mechanism and its SQL are Design Choice 10, not this row | Settled | `AGENTS.md` section 3 (errors are never swallowed, a `Left` fails the operation); ADR-052 (a failed lock or store outcome is a `Left`, never success); only the write-verify-delete order satisfies "never deletes data that is not verified in cold", so no other option complies |
 | C8 | Telemetry: `ActivitySource` and `Meter` named `Encina.Marten`; spans `encina.marten.archival.run` and `encina.marten.compaction.run`; counters `encina.marten.archival.events_archived`, `encina.marten.archival.events_restored`, `encina.marten.compaction.events_removed` (no `_total`); histogram `encina.marten.archival.duration` in seconds; the tenant tag only when multi-tenancy is on and through the #2676 helper once it has merged; never a stream id | Settled | ADR-054 (decision 4 and D4) |
 | C9 | Log: error code and exception type through `ForLogging()` only; `EncinaError.Message` and event payloads never reach a log, a tag or the cold-tier object name | Settled | `AGENTS.md` section 3 |
 | C10 | Audit: every archive, restore and compaction is recorded through `IOperationAuditStore`; because compaction is destructive, a failed audit write stops the operation (a `Left`, nothing deleted) | Settled | `AGENTS.md` section 6 row 12; ADR-036 |
-| C11 | Crypto-shredding: archived events are copied as stored (encrypted fields stay encrypted); the cold tier never decrypts, and a shredded key makes the archived copies unreadable too. Ordinary stream reads decrypt through `CryptoShredderSerializer` and `EventWithMetadata.Data` holds undecrypted token objects that must not be stored again, so neither path preserves ciphertext: the manager uses a dedicated export and import that reads and re-inserts the raw stored payload column (part of the Design Choice 10 probe and of A4), and the integration tests restore a stream both before and after the subject key is shredded and compare the stored payloads byte for byte | Settled | #322 plan; `src/Encina.Marten.GDPR` serializer is applied by Marten on every read |
+| C11 | Crypto-shredding: archived events are copied as stored (encrypted fields stay encrypted); the cold tier never decrypts, and a shredded key makes the archived copies unreadable too. Ordinary stream reads decrypt through `CryptoShredderSerializer` and `EventWithMetadata.Data` holds undecrypted token objects that must not be stored again, so neither path preserves ciphertext: the manager uses a dedicated export and import that reads and re-inserts the raw stored payload column (part of the Design Choice 10 probe and of A4c), and the integration tests restore a stream both before and after the subject key is shredded and compare the stored payloads byte for byte | Settled | #322 plan; `src/Encina.Marten.GDPR` serializer is applied by Marten on every read |
 | C12 | Naming: `ArchivedEvent`, `ArchivalResult`, `RestoreResult`, `ArchivalStatistics`; timestamps with the `AtUtc` suffix (`ArchivedAtUtc`, `OldestEventAtUtc`) | Trivial | `AGENTS.md` section 4 |
-| C14 | Cold-tier key layout `{tenantSegment}/{streamId:N}/{version:D12}` (segment percent-encoded, reserved literal `default`; the file-system provider adds the case escape of Design Choice 8, which is tested with `Acme` and `acme`): an internal naming detail behind `ArchivalKeyBuilder`; any injective layout satisfies Design Choice 8, and the layout can change without a public API change. Object names carry the stream id and tenant id and are visible in cloud access logs; the guide (A8) says so | Trivial | Internal helper, not part of the public contract |
 | C13 | Rejected: external CDC to a data lake as the mechanism; time-based partitioning without compaction as the default | Trivial | Neither restores events into the store (`Encina.Cdc` stays an analytics option) |
+| C14 | Cold-tier key layout `{tenantSegment}/{streamId:N}/{version:D12}` (segment percent-encoded, reserved literal `default`; the file-system provider adds the case escape of Design Choice 8, which is tested with `Acme` and `acme`): an internal naming detail behind `ArchivalKeyBuilder`; any injective layout satisfies Design Choice 8, and the layout can change without a public API change. Object names carry the stream id and tenant id and are visible in cloud access logs; the guide (A8) says so | Trivial | Internal helper, not part of the public contract |
 
 ---
 
@@ -262,22 +285,25 @@
 
 ### Delivery order and size
 
-Eight pull requests; each builds and passes alone with its own tests. Counts include every edited file (csproj, solution, PublicAPI, manifest, test project references, DI test, registry, allocation test, fragment). Every count is a grep on `origin/main` `e6d03e23d`.
+Eleven pull requests (A4 and A5 are split into A4a to A4c and A5a and A5b, every part recounted below); each builds and passes alone with its own tests. Counts include every edited file (csproj, solution, PublicAPI, manifest, test project references, DI test, registry, allocation test, fragment). Every count is a grep on `origin/main` `e6d03e23d`.
 
 | PR | Phase | Content | Files | Lines (est.) |
 |----|-------|---------|-------|--------------|
 | A1 | 1 | Package skeleton and the Marten compaction probe | 10 | ~150 |
 | A2 | 2 | Contracts, options, error codes, tenant-qualified key | 13 | ~900 |
 | A3 | 3 | `FileSystemArchivalProvider`, registration, contract test | 11 | ~1,250 |
-| A4 | 4 | `IArchivalManager`, `ArchivalBackgroundService`, lock, audit | 15 | ~1,500 |
-| A5 | 5 | Compaction (Design Choice 6) and the archived-stream guard | 13 | ~1,450 |
+| A4a | 4 | `IArchivalManager` (copy and verify methods), `MartenArchivalManager` (copy to cold, read back and compare, lock, audit, tenant gate; no deletion, no restore), `ArchivalStartupValidator` | 12 | ~900 |
+| A4b | 4 | `ArchivalBackgroundService` and `ArchivalCandidateQuery` | 10 | ~700 |
+| A5a | 5 | `ArchivedStreamGuard<T>`, its startup check, the decoration helper and `IAggregateRepositoryDecorator<T>` (Design Choice 11 A) | 13 | ~800 |
+| A4c | 4 | Retirement of verified events, the whole-stream marker, restore and the raw export and import (`StreamRetirementSql.cs`, Design Choice 10) | 8 | ~800 |
+| A5b | 5 | Compaction (Design Choice 6): `StreamCompactor`, `CompactionStartupValidator` | 11 | ~900 |
 | A6 | 6 | Observability: diagnostics, log, EventId range, OpenTelemetry | 12 | ~900 |
 | A7 | 7 | Cold backends (Design Choice 4) and the health check | 12 | ~1,000 |
 | A8 | 8 | Guide, README, ADR and its index entry, INVENTORY, ROADMAP, changelog | 7 | ~550 |
 
-A4 is at the 15-file limit and about 1,500 lines, so if it measures above 1,500 lines the audit recording moves to a follow-up pull request before the lock is added. Blocking: A4's deletion step and `RestoreStreamAsync` wait for the maintainer's answers to Design Choices 6 and 10 (A1's probe result); A5 waits for Design Choice 6; A7 is blocked until the `IBlobStore` contract and the Azure Blob and S3 providers of #1239 are merged (A1 to A3 are not blocked).
+Delivery order is A1, A2, A3, A4a, A4b, A5a, A4c, A5b, A6, A7, A8. The guard comes before any retirement: A4a and A4b only copy to the cold tier and delete nothing, A5a delivers `ArchivedStreamGuard<T>` with the startup check that `AllowStreamType<T>()` requires the guard, and only then does A4c retire events, so there is no window in which a stream is retired and a snapshot-backed load can still succeed on a stale snapshot. A4c also refuses to retire a stream of a type whose repository is not guarded (a `Left`, nothing is retired). Every part is at most 15 files and 1,500 lines by the counts below (the largest is A3 at ~1,250 lines, the most files is A5a at 13). Blocking: A4c waits for the maintainer's answers to Design Choices 6, 10 and 11 (A1's probe result) and for A5a; A5a waits for Design Choice 11 (under B its guard must be the outermost decorator); A5b waits for Design Choice 6; A7 is blocked until the `IBlobStore` contract and the Azure Blob and S3 providers of #1239 are merged (A1 to A3 are not blocked).
 
-Sibling dependencies (no sibling plan's Dilemma is cited as settled here): the tenant gate condition of Design Choice 8 is written independently of #314's temporal-read gate; if the maintainer's answer to the #314 plan's tenant Dilemma differs, only the `RequireTenantContext` wording of Design Choice 8 and row C8's tenant tag change. #331 and #393 (siblings of this family) take their own EventId ranges and add no dependency on the answers here.
+Sibling dependencies (no sibling plan's Dilemma is cited as settled here): the tenant gate condition of Design Choice 8 is written independently of #314's temporal-read gate; if the maintainer's answer to the #314 plan's tenant Dilemma differs, only the `RequireTenantContext` wording of Design Choice 8 and row C8's tenant tag change. Design Choice 11 is the one shared rule for decorators of `IAggregateRepository<T>` and is also relevant to #328 and #697: it is this plan's own Dilemma, and those plans do not rest on its answer being settled. #331 and #393 (siblings of this family) take their own EventId ranges and add no dependency on the answers here.
 
 ### Phase 1: Package Skeleton and Compaction Probe (pull request A1)
 
@@ -286,7 +312,7 @@ Sibling dependencies (no sibling plan's Dilemma is cited as settled here): the t
 
 1. **Create** `src/Encina.Marten.Archival/Encina.Marten.Archival.csproj` (references `Encina.Marten`, `Encina.Messaging`; `InternalsVisibleTo` for UnitTests, GuardTests, IntegrationTests, ContractTests and PropertyTests like `Encina.Marten.csproj`), `PublicAPI.Shipped.txt` and `PublicAPI.Unshipped.txt` (empty, through `mechanical-fixer`).
 2. **Modify** `Encina.slnx` (add the project), the five test projects' `.csproj` (`Encina.UnitTests`, `Encina.GuardTests`, `Encina.IntegrationTests`, `Encina.ContractTests`, `Encina.PropertyTests`: one `ProjectReference` each), new manifest `.github/coverage-manifest/Encina.Marten.Archival.json` (through `mechanical-fixer`, `totalFiles` 0 until A2).
-3. The probe is a throwaway run on a scratch branch, not committed code: compact one stream of a real Encina aggregate with `CompactStreamAsync<T>` on `MartenFixture`, then load it through both repositories; and prove the delete and restore of Design Choice 10 (the SQL that physically removes a stream, the insert that restores it with original `seq_id`, version, timestamp and headers, and whether the async daemon and projections stay consistent). A1 carries its result in the PR body, attached to Design Choices 6 and 10 for the maintainer; the executable tests of the chosen mechanisms land in A4 and A5.
+3. The probe is a throwaway run on a scratch branch, not committed code: compact one stream of a real Encina aggregate with `CompactStreamAsync<T>` on `MartenFixture`, then load it through both repositories; and prove the delete and restore of Design Choice 10 (the SQL that physically removes a stream, the insert that restores it with original `seq_id`, version, timestamp and headers, and whether the async daemon and projections stay consistent). A1 carries its result in the PR body, attached to Design Choices 6 and 10 for the maintainer; the executable tests of the chosen mechanisms land in A4c and A5b.
 
 </details>
 
@@ -380,15 +406,29 @@ REFERENCE FILES:
 
 </details>
 
-### Phase 4: Manager, Background Service, Lock and Audit (pull request A4)
+### Phase 4: Manager, Background Service, Lock, Audit and Retirement (pull requests A4a, A4b and A4c)
 
 <details>
 <summary>Tasks</summary>
 
-1. **Create** `IArchivalManager.cs` (the four methods of the issue, each `Task<Either<EncinaError, T>>`), `MartenArchivalManager.cs` (constructor `(IDocumentStore store, IArchivalProvider provider, IDistributedLockProvider locks, IOperationAuditStore audit, IRequestContext requestContext, IOptions<ArchivalOptions> options, ILogger<MartenArchivalManager> logger, TimeProvider? timeProvider = null)`; `ArchiveStreamAsync` reads the stream, writes the batch to the provider, reads it back and compares, removes the events by the mechanism of Design Choice 10 (not `IEventStorage.ArchiveStream` alone, which is a soft flag) and `RestoreStreamAsync` restores them by the same choice, records the audit entry first for destructive steps; the tenant gate of Design Choice 8), `ArchivalBackgroundService.cs` (`BackgroundService`, `PeriodicTimer(ArchivalInterval, timeProvider)`, scope per iteration through `IServiceScopeFactory`, per-iteration catch, lock outcome per row C6), `ArchivalCandidateQuery.cs` (internal: streams whose newest event is older than `HotRetention` and whose aggregate type is in the `AllowStreamType<T>()` allow-list of Design Choice 9; every other type is protected), `ArchivalStartupValidator.cs` (`IValidateOptions<ArchivalOptions>`: fails startup when no `IDistributedLockProvider` is registered (row C6) and when the tenant gate is on while `EventMetadataOptions.CaptureTenantId` is off or event metadata is not registered (Design Choice 8)).
-2. **Modify** `ServiceCollectionExtensions.cs` (registers the manager scoped and the service as a hosted service, only when `Enabled`), `Encina.Marten.Archival.csproj` (`ProjectReference` to `Encina.DistributedLock` and `Encina.Security.Audit`, `PackageReference` `Microsoft.Extensions.Hosting.Abstractions`).
-3. Tests: new `MartenArchivalManagerTests.cs` and `ArchivalBackgroundServiceTests.cs` (fake `TimeProvider`; a `Left` from the lock, the provider or the audit store fails the run and deletes nothing; contention skips; the test never swallows an exception thrown by the code), new `ArchivalStartupValidatorTests.cs` (no lock provider, capture off, gate on and off), new `tests/Encina.GuardTests/Marten/Archival/ArchivalGuardTests.cs` (constructor and argument checks of `MartenArchivalManager` and `ArchivalBackgroundService`, which reach their guard targets; a null `TimeProvider` is accepted and gets a valid-result test), new `tests/Encina.IntegrationTests/Marten/Archival/MartenArchivalIntegrationTests.cs` (Marten on PostgreSQL in the shared `[Collection(MartenCollection.Name)]`, file-system provider: archive, restore equals the original, protected stream refused, two tenants and a colliding `Guid`), edit the DI test of A3.
+**A4a (copy to cold and verify; nothing is deleted)**
+
+1. **Create** `IArchivalManager.cs` (the methods that copy and verify and report statistics, each `Task<Either<EncinaError, T>>`; the method that restores or retires a stream arrives in A4c), `MartenArchivalManager.cs` (constructor `(IDocumentStore store, IArchivalProvider provider, IDistributedLockProvider locks, IOperationAuditStore audit, IRequestContext requestContext, IOptions<ArchivalOptions> options, ILogger<MartenArchivalManager> logger, TimeProvider? timeProvider = null)`; the archive method reads the stream, writes the batch to the provider, reads it back and compares, and records the audit entry; the tenant gate of Design Choice 8; it never removes an event in A4a), `ArchivalStartupValidator.cs` (`IValidateOptions<ArchivalOptions>`: fails startup when no `IDistributedLockProvider` is registered (row C6) and when the tenant gate is on while `EventMetadataOptions.CaptureTenantId` is off or event metadata is not registered (Design Choice 8)).
+2. **Modify** `ServiceCollectionExtensions.cs` (registers the manager scoped), `Encina.Marten.Archival.csproj` (`ProjectReference` to `Encina.DistributedLock` and `Encina.Security.Audit`).
+3. Tests: new `MartenArchivalManagerTests.cs` (fake `TimeProvider`; a `Left` from the lock, the provider or the audit store fails the run; contention skips; the test never swallows an exception thrown by the code), new `ArchivalStartupValidatorTests.cs` (no lock provider, capture off, gate on and off), new `tests/Encina.GuardTests/Marten/Archival/ArchivalGuardTests.cs` (constructor and argument checks of `MartenArchivalManager`, which reach its guard target; a null `TimeProvider` is accepted and gets a valid-result test), new `tests/Encina.IntegrationTests/Marten/Archival/MartenArchivalIntegrationTests.cs` (Marten on PostgreSQL in the shared `[Collection(MartenCollection.Name)]`, file-system provider: copy verifies and the hot events are still there, protected stream refused, two tenants and a colliding `Guid`), edit the DI test of A3.
 4. **Modify** `PublicAPI.Unshipped.txt` and the manifest (through `mechanical-fixer`).
+
+**A4b (the periodic loop)**
+
+5. **Create** `ArchivalBackgroundService.cs` (`BackgroundService`, `PeriodicTimer(ArchivalInterval, timeProvider)`, scope per iteration through `IServiceScopeFactory`, per-iteration catch, lock outcome per row C6) and `ArchivalCandidateQuery.cs` (internal: streams whose newest event is older than `HotRetention` and whose aggregate type is in the `AllowStreamType<T>()` allow-list of Design Choice 9; every other type is protected). **Modify** `ServiceCollectionExtensions.cs` (the service as a hosted service, only when `Enabled`) and `Encina.Marten.Archival.csproj` (`PackageReference` `Microsoft.Extensions.Hosting.Abstractions`).
+6. Tests: new `ArchivalBackgroundServiceTests.cs` (fake `TimeProvider`, contention, a `Left`, an exception in an iteration, cancellation) and `tests/Encina.IntegrationTests/Marten/Archival/ArchivalBackgroundServiceIntegrationTests.cs` (one real tick selects only the allow-listed old stream); edit `ArchivalGuardTests.cs` (constructor and arguments of the service, a null `TimeProvider` accepted) and the DI test.
+7. **Modify** `PublicAPI.Unshipped.txt` and the manifest (through `mechanical-fixer`).
+
+**A4c (retirement, marker, restore; blocked on Design Choices 6, 10 and 11 and on A5a)**
+
+8. **Create** `StreamRetirementSql.cs` (internal; the Encina-owned raw SQL component of Design Choice 10 A, or the flag update under B: retire the exact verified events, read and re-insert the raw stored payload column for the ciphertext-preserving export and import of row C11). Every statement is parameterized (stream id, tenant, version bounds, event ids); no string concatenation of a stream id or tenant. **Modify** `IArchivalManager.cs` and `MartenArchivalManager.cs` (the restore method; after the verified copy the archive method writes the whole-stream marker and then retires, in this order: copy, verify, audit, marker, retirement under the version re-check of row C7; it returns a `Left` for a stream whose type is not guarded by `ArchivedStreamGuard<T>`).
+9. Tests: new `tests/Encina.IntegrationTests/Marten/Archival/StreamRetirementIntegrationTests.cs` (retirement removes only the verified events, the forced-interleaving append survives and the run fails, a statement never receives an unparameterized stream id) and `ArchivalRestoreIntegrationTests.cs` (archive then restore equals the original before and after the subject key is shredded, byte for byte on the stored payloads); edit `MartenArchivalManagerTests.cs` (retirement ordering, a `Left` from the audit store or the marker deletes nothing).
+10. **Modify** `PublicAPI.Unshipped.txt` and the manifest (through `mechanical-fixer`).
 
 </details>
 
@@ -397,14 +437,15 @@ REFERENCE FILES:
 
 ```text
 CONTEXT:
-Issue #327 plan docs/plans/event-archival-compaction-implementation-plan-327.md, phase 4. A1-A3 merged; #2667 (lock Either contract) merged or the PR targets the shape on main.
+Issue #327 plan docs/plans/event-archival-compaction-implementation-plan-327.md, phase 4, one pull request per brief (A4a, A4b, A4c). A1-A3 merged; #2667 (lock Either contract) merged or the PR targets the shape on main. A4c also needs A5a merged and the maintainer's answers to Design Choices 6, 10 and 11.
 
 TASK:
-1. IArchivalManager, MartenArchivalManager, ArchivalBackgroundService, ArchivalCandidateQuery and their registration.
+1. A4a: IArchivalManager, MartenArchivalManager (copy to cold, verify, audit; deletes nothing), ArchivalStartupValidator. A4b: ArchivalBackgroundService, ArchivalCandidateQuery. A4c: StreamRetirementSql, the marker, retirement and restore.
 2. Unit, guard and integration tests.
 
 KEY RULES:
-- Order is write, read back and compare, audit, delete; never claim atomicity with the database; a Left from the provider, lock or audit store fails the operation and deletes nothing.
+- Order is write, read back and compare, audit, marker, retire; never claim atomicity with the database; a Left from the provider, lock or audit store fails the operation and deletes nothing.
+- Raw SQL (A4c) is parameterized; the retirement removes only the verified events under the version re-check.
 - The service never lets an exception escape an iteration; only the stopping token ends the loop; scoped services come from IServiceScopeFactory, never injected into the singleton service.
 - Missing tenant in a multi-tenant application is a Left (manual API) or a counted skip (background); never invent the tenant default.
 - Time only from TimeProvider.
@@ -416,15 +457,22 @@ REFERENCE FILES:
 
 </details>
 
-### Phase 5: Compaction and the Archived-Stream Guard (pull request A5)
+### Phase 5: The Archived-Stream Guard and Compaction (pull requests A5a and A5b; A5a is delivered before A4c)
 
 <details>
 <summary>Tasks</summary>
 
-1. **Create** `StreamCompactor.cs` (internal; the mechanism of Design Choice 6; archive-then-truncate per Design Choice 1; runs under the lock of row C6; refuses a stream type that is protected or, under mechanism B, lacks either an `ISnapshotStore<T>` or snapshot-aware loading: the validator resolves `IAggregateRepository<T>` and requires `SnapshotAwareAggregateRepository<T>` (`AddSnapshotableAggregate<T>`), so global snapshots with a plain repository are rejected before truncation, with a test), `CompactionStartupValidator.cs` (`IValidateOptions<CompactionOptions>` plus a hosted check that every compacted aggregate type has what its mechanism needs: a cold provider, and a snapshot store under B), `ArchivedStreamGuard.cs` (generic class `ArchivedStreamGuard<T>`, decorator of `IAggregateRepository<T>`: before it accepts either `LoadAsync` overload it asks `GetArchiveStatusAsync` and answers `marten.archival.stream_archived` for `WholeStream`, whatever the inner result (a snapshot-backed load can succeed on a stale snapshot); `None` and `Prefix` (a prefix-compacted stream stays loadable) pass the inner result through unchanged, and a `Left` from the provider is returned, not hidden; an integration case uses a snapshot older than the archived stream's last event; `SaveAsync`, `CreateAsync` and both `LoadAsync` overloads delegate to the inner repository).
-   Registration mechanism (Microsoft DI cannot decorate an open generic and the project has no Scrutor): `IAggregateRepository<>` is registered as an open generic with `TryAddScoped` (`src/Encina.Marten/ServiceCollectionExtensions.cs` line 52) and per aggregate by `AddAggregateRepository<T>` (`TryAddScoped`, line 143) or `AddSnapshotableAggregate<T>` (`AddScoped`, line 372, which appends and so wins when it runs later). The guard is therefore an explicit per-aggregate call `AddArchivedStreamGuard<TAggregate>()` that removes the existing closed `IAggregateRepository<TAggregate>` descriptor, if any, and registers a factory that builds the inner repository (the removed descriptor's implementation type, or `MartenAggregateRepository<TAggregate>` when only the open generic exists) through `ActivatorUtilities`, then wraps it. Because a later `AddSnapshotableAggregate<T>` or `AddAggregateRepository<T>` call would re-register the repository and bypass the guard, a startup check in `CompactionStartupValidator` resolves `IAggregateRepository<T>` for every guarded `T` and fails startup (a `Left`, not a silent bypass) when the instance is not the guard. A type that is not guarded is not archivable: `AllowStreamType<T>()` requires the guard (fail closed).
-2. **Modify** `ServiceCollectionExtensions.cs` (compaction registration and `AddArchivedStreamGuard<T>()`), the manifest and `PublicAPI.Unshipped.txt` (through `mechanical-fixer`).
-3. Tests: new `StreamCompactorTests.cs`, `ArchivedStreamGuardTests.cs` (unit, substituted repository: pass-through of success, of non-not-found errors, conversion of not-found only when an archive exists, a `Left` from the provider is returned, not hidden, `SaveAsync` and `CreateAsync` delegate, the category of `stream_archived` is asserted), new `CompactionStartupValidatorTests.cs` (missing cold provider, missing snapshot store under mechanism B, guard bypassed), new `tests/Encina.GuardTests/Marten/Archival/CompactionGuardTests.cs` (constructor and argument checks of `StreamCompactor` and `ArchivedStreamGuard<T>`: null inner repository, provider and options; a null `TimeProvider` accepted with a valid-result test), new `tests/Encina.IntegrationTests/Marten/Archival/CompactionIntegrationTests.cs` (aggregate state equals before and after, restore returns the original events, a failing cold write deletes nothing, protected stream refused), new `tests/Encina.PropertyTests/Marten/Archival/CompactionStatePropertyTests.cs` (for random event sequences the folded state before compaction equals the state after), edit the DI test (`AddArchivedStreamGuard<T>()` in both registration orders against `AddAggregateRepository<T>` and `AddSnapshotableAggregate<T>`, built with `ValidateOnBuild` and `ValidateScopes`: guard after, guard before (startup check fails), the application's own repository registration kept as the inner one).
+**A5a (the guard; delivered before A4c)**
+
+1. **Create** `ArchivedStreamGuard.cs` (generic class `ArchivedStreamGuard<T>`, decorator of `IAggregateRepository<T>`: before it accepts either `LoadAsync` overload it asks `GetArchiveStatusAsync` and answers `marten.archival.stream_archived` for `WholeStream`, whatever the inner result (a snapshot-backed load can succeed on a stale snapshot); `None` and `Prefix` (a prefix-compacted stream stays loadable) pass the inner result through unchanged, and a `Left` from the provider is returned, not hidden; an integration case uses a snapshot older than the archived stream's last event; `SaveAsync`, `CreateAsync` and both `LoadAsync` overloads delegate to the inner repository).
+   Registration mechanism (Microsoft DI cannot decorate an open generic and the project has no Scrutor): `IAggregateRepository<>` is registered as an open generic with `TryAddScoped` (`src/Encina.Marten/ServiceCollectionExtensions.cs` line 52) and per aggregate by `AddAggregateRepository<T>` (`TryAddScoped`, line 143) or `AddSnapshotableAggregate<T>` (`AddScoped`, line 372, which appends and so wins when it runs later). The guard is therefore an explicit per-aggregate call `AddArchivedStreamGuard<TAggregate>()` (the internal helper `AggregateRepositoryDecoration.cs`) that removes the existing closed `IAggregateRepository<TAggregate>` descriptor, if any, and registers a factory that builds the inner repository through `ActivatorUtilities`, then wraps it. The inner repository is built from the removed descriptor's implementation type, or `MartenAggregateRepository<TAggregate>` when only the open generic exists; a closed descriptor that is a factory or an instance and is not itself a decorator fails startup naming the aggregate, because the inner repository cannot be built from it (Design Choice 11 A, the shared rule of this plan, #328's `BiTemporalWriteGuard<T>` and #697's cache decorator). Every decorator implements `IAggregateRepositoryDecorator<T>` (new file `src/Encina.Marten/IAggregateRepositoryDecorator.cs`, one property `Inner`; the first of the three plans to merge adds it, the others reuse it), so the startup check is "the resolved instance is the guard or wraps it" by walking `Inner`, and two guards on one aggregate both pass. Because a later `AddSnapshotableAggregate<T>` or `AddAggregateRepository<T>` call would re-register the repository and bypass the guard, `ArchivedStreamGuardStartupCheck.cs` (a hosted check) resolves `IAggregateRepository<T>` for every guarded `T` and fails startup (a `Left`, not a silent bypass) when the guard is not in the chain. A type that is not guarded is not archivable: the same check fails startup for any `AllowStreamType<T>()` without the guard (fail closed), which is why A5a precedes A4c.
+2. **Modify** `ServiceCollectionExtensions.cs` (`AddArchivedStreamGuard<T>()`), the two manifests (`Encina.Marten.Archival.json` and `Encina.Marten.json` for the new interface file) and `PublicAPI.Unshipped.txt` (through `mechanical-fixer`).
+3. Tests: new `ArchivedStreamGuardTests.cs` (unit, substituted repository: for `WholeStream` a success and a not-found are both converted to `stream_archived`; `None` and `Prefix` pass the inner result through unchanged; a `Left` from the provider is returned, not hidden; `SaveAsync` and `CreateAsync` delegate; the category of `stream_archived` is asserted), new `ArchivedStreamGuardStartupCheckTests.cs` (guard bypassed by a later registration fails, an allow-listed type without the guard fails, a factory descriptor fails, two decorators implementing `IAggregateRepositoryDecorator<T>` both pass in either order), new `tests/Encina.GuardTests/Marten/Archival/ArchivedStreamGuardGuardTests.cs` (constructor and argument checks of `ArchivedStreamGuard<T>`: null inner repository, provider and options), new `tests/Encina.IntegrationTests/Marten/Archival/ArchivedStreamGuardIntegrationTests.cs` (a snapshot older than the archived stream's last event still answers `stream_archived`), edit the DI test (`AddArchivedStreamGuard<T>()` in both registration orders against `AddAggregateRepository<T>` and `AddSnapshotableAggregate<T>`, built with `ValidateOnBuild` and `ValidateScopes`: guard after, guard before (startup check fails), the application's own repository registration kept as the inner one).
+
+**A5b (compaction; waits for Design Choice 6)**
+
+4. **Create** `StreamCompactor.cs` (internal; the mechanism of Design Choice 6; archive-then-truncate per Design Choice 1; runs under the lock of row C6; refuses a stream type that is protected or, under mechanism B, lacks either an `ISnapshotStore<T>` or snapshot-aware loading) and `CompactionStartupValidator.cs` (`IValidateOptions<CompactionOptions>` plus a hosted check that every compacted aggregate type has what its mechanism needs: a cold provider, the guard of A5a, and under B a snapshot store and a resolved `IAggregateRepository<T>` that is `SnapshotAwareAggregateRepository<T>` (`AddSnapshotableAggregate<T>`), so global snapshots with a plain repository are rejected before truncation, with a test). **Modify** `ServiceCollectionExtensions.cs` (compaction registration), the manifest and `PublicAPI.Unshipped.txt` (through `mechanical-fixer`).
+5. Tests: new `StreamCompactorTests.cs`, `CompactionStartupValidatorTests.cs` (missing cold provider, missing snapshot store under mechanism B, plain repository under B, guard missing), new `tests/Encina.GuardTests/Marten/Archival/CompactionGuardTests.cs` (constructor and argument checks of `StreamCompactor`: null repository, provider and options; a null `TimeProvider` accepted with a valid-result test), new `tests/Encina.IntegrationTests/Marten/Archival/CompactionIntegrationTests.cs` (aggregate state equals before and after, restore returns the original events, a failing cold write deletes nothing, protected stream refused), new `tests/Encina.PropertyTests/Marten/Archival/CompactionStatePropertyTests.cs` (for random event sequences the folded state before compaction equals the state after), edit the DI test (compaction registration).
 
 </details>
 
@@ -433,10 +481,10 @@ REFERENCE FILES:
 
 ```text
 CONTEXT:
-Issue #327 plan docs/plans/event-archival-compaction-implementation-plan-327.md, phase 5. A1-A4 merged and the maintainer's answer to Design Choice 6 recorded.
+Issue #327 plan docs/plans/event-archival-compaction-implementation-plan-327.md, phase 5, one pull request per brief. A5a needs A1-A4b merged and the maintainer's answer to Design Choice 11 (A4c follows it); A5b needs A1-A5a and A4c merged and the answer to Design Choice 6 recorded.
 
 TASK:
-1. StreamCompactor (mechanism per Design Choice 6), CompactionStartupValidator, ArchivedStreamGuard decorator.
+1. A5a: ArchivedStreamGuard decorator, its startup check, the decoration helper and IAggregateRepositoryDecorator<T> (Design Choice 11). A5b: StreamCompactor (mechanism per Design Choice 6) and CompactionStartupValidator.
 2. Unit, guard, integration and property tests proving state before equals state after.
 
 KEY RULES:
@@ -467,7 +515,7 @@ REFERENCE FILES:
 
 ```text
 CONTEXT:
-Issue #327 plan docs/plans/event-archival-compaction-implementation-plan-327.md, phase 6. A1-A5 merged.
+Issue #327 plan docs/plans/event-archival-compaction-implementation-plan-327.md, phase 6. A1-A5b (including A4a to A4c) merged.
 
 TASK:
 1. ArchivalDiagnostics and ArchivalLog; register EventIdRanges.MartenArchival (12600, 12649) BEFORE using an id; registry rows; allocation map.
@@ -525,7 +573,7 @@ REFERENCE FILES:
 <details>
 <summary>Tasks</summary>
 
-1. Through `docs-writer`: `docs/features/event-archival-compaction.md` (when to archive, when to compact, the restore procedure, the cold-tier key, protected streams, what is not atomic), `src/Encina.Marten.Archival/README.md`, `docs/INVENTORY.md`, `ROADMAP.md` line for #327, and the ADR for Design Choices 1, 2, 6 and 10 in `docs/architecture/adr/` (the number is assigned when the ADR pull request opens) with its `docs/architecture/adr/index.md` entry and INVENTORY row.
+1. Through `docs-writer`: `docs/features/event-archival-compaction.md` (when to archive, when to compact, the restore procedure, the cold-tier key, protected streams, what is not atomic), `src/Encina.Marten.Archival/README.md`, `docs/INVENTORY.md`, `ROADMAP.md` line for #327, and the ADR for Design Choices 1, 2, 6, 10 and 11 in `docs/architecture/adr/` (the number is assigned when the ADR pull request opens) with its `docs/architecture/adr/index.md` entry and INVENTORY row.
 2. `changelog.d/327-event-archival-stream-compaction.added.md` through `mechanical-fixer`.
 3. Build with zero warnings; every coverage flag reaches the targets below; the PR reports the measured per-file coverage.
 
@@ -595,14 +643,17 @@ REFERENCE FILES:
 | A1 | 1 (csproj) | 0 | 0 | 5 (test csproj) | 1 | 3 (slnx, two PublicAPI) | 10 | ~150 |
 | A2 | 6 | 0 | 5 | 0 | 1 | 1 (PublicAPI.Unshipped) | 13 | ~900 |
 | A3 | 3 | 0 | 6 | 0 | 1 | 1 | 11 | ~1,250 |
-| A4 | 5 | 2 (`ServiceCollectionExtensions.cs`, csproj) | 5 | 1 (DI test) | 1 | 1 | 15 | ~1,500 |
-| A5 | 3 | 1 | 6 | 1 | 1 | 1 | 13 | ~1,450 |
+| A4a | 3 (`IArchivalManager.cs`, `MartenArchivalManager.cs`, `ArchivalStartupValidator.cs`) | 2 (`ServiceCollectionExtensions.cs`, csproj) | 4 (`MartenArchivalManagerTests`, `ArchivalStartupValidatorTests`, `ArchivalGuardTests`, `MartenArchivalIntegrationTests`) | 1 (DI test) | 1 | 1 | 12 | ~900 |
+| A4b | 2 (`ArchivalBackgroundService.cs`, `ArchivalCandidateQuery.cs`) | 2 (`ServiceCollectionExtensions.cs`, csproj) | 2 (`ArchivalBackgroundServiceTests`, `ArchivalBackgroundServiceIntegrationTests`) | 2 (`ArchivalGuardTests`, DI test) | 1 | 1 | 10 | ~700 |
+| A5a | 4 (`ArchivedStreamGuard.cs`, `ArchivedStreamGuardStartupCheck.cs`, `AggregateRepositoryDecoration.cs`, `Encina.Marten/IAggregateRepositoryDecorator.cs`) | 1 (`ServiceCollectionExtensions.cs`) | 4 (`ArchivedStreamGuardTests`, `ArchivedStreamGuardStartupCheckTests`, `ArchivedStreamGuardGuardTests`, `ArchivedStreamGuardIntegrationTests`) | 1 (DI test) | 2 (`Encina.Marten.Archival.json`, `Encina.Marten.json`) | 1 | 13 | ~800 |
+| A4c | 1 (`StreamRetirementSql.cs`) | 2 (`IArchivalManager.cs`, `MartenArchivalManager.cs`) | 2 (`StreamRetirementIntegrationTests`, `ArchivalRestoreIntegrationTests`) | 1 (`MartenArchivalManagerTests`) | 1 | 1 | 8 | ~800 |
+| A5b | 2 (`StreamCompactor.cs`, `CompactionStartupValidator.cs`) | 1 (`ServiceCollectionExtensions.cs`) | 5 (`StreamCompactorTests`, `CompactionStartupValidatorTests`, `CompactionGuardTests`, `CompactionIntegrationTests`, `CompactionStatePropertyTests`) | 1 (DI test) | 1 | 1 | 11 | ~900 |
 | A6 | 2 | 6 (`EventIdRanges.cs`, `PublicAPI.Unshipped.txt` of `Encina`, OpenTelemetry registration, manager, service, compactor) | 1 | 1 (`EncinaEventIdAllocationTests.cs`) | 1 (`Encina.Marten.Archival.json`; `Encina.json` only if a row is added, its target stays unit 95) | 1 (registry) | 12 | ~900 |
 | A7 | 2 | 2 | 4 | 2 (contract, DI) | 1 | 1 | 12 | ~1,000 |
 | A8 | 0 | 0 | 0 | 0 | 0 | 7 (guide, README, INVENTORY, ROADMAP, ADR, ADR index entry, fragment) | 7 | ~550 |
-| **Total** | **22** | **11** | **27** | **10** | **7** | **16** | **93** | **~7,700** |
+| **Total** | **26** | **16** | **33** | **14** | **11** | **19** | **119** | **~8,850** |
 
-Column check: 22 + 11 + 27 + 10 + 7 + 16 = 93 = 10 + 13 + 11 + 15 + 13 + 12 + 12 + 7. Interface changes: none to existing interfaces (`IAggregateRepository` is decorated, not changed), so there are no implementers or test doubles to update; `IArchivalProvider` has two implementers in this plan (file system, blob store) and no fake of its own; `new FileSystemArchivalProvider(` and `new MartenArchivalManager(` sites exist only in the plan's own tests. `Encina.Marten` is not edited, so no existing constructor changes. The orchestrator recounts with a grep on the branch when it writes each brief.
+Column check: 26 + 16 + 33 + 14 + 11 + 19 = 119 = 10 + 13 + 11 + 12 + 10 + 13 + 8 + 11 + 12 + 12 + 7 (A1, A2, A3, A4a, A4b, A5a, A4c, A5b, A6, A7, A8); lines 150 + 900 + 1,250 + 900 + 700 + 800 + 800 + 900 + 900 + 1,000 + 550 = 8,850. The A4c count is the retirement component `StreamRetirementSql.cs` (one new src file), the two manager files it edits, two integration test files, the edited manager test, the manifest and `PublicAPI.Unshipped.txt`. Interface changes: none to existing interfaces (`IAggregateRepository` is decorated, not changed), so there are no implementers or test doubles to update; `IArchivalProvider` has two implementers in this plan (file system, blob store) and no fake of its own; `new FileSystemArchivalProvider(` and `new MartenArchivalManager(` sites exist only in the plan's own tests. `Encina.Marten` gains one new file under Design Choice 11 A (`IAggregateRepositoryDecorator<T>`) and no existing constructor changes; `MartenAggregateRepository<T>` and `SnapshotAwareAggregateRepository<T>` are not edited here (the interface is implemented by the guards, and #328 and #697 add it to their own decorators). The orchestrator recounts with a grep on the branch when it writes each brief.
 
 Per-file coverage targets (percent of coverable lines; the baseline of existing files is read from `.github/coverage-manifest/*.json` on `origin/main` `e6d03e23d` and a target is never lowered; the new rows are added in the pull request that creates the file and the PR reports the measured per-file coverage against these; guard tests reach constructor and argument checks only, so guard targets are 15 to 30, chosen for that reason and not measured):
 
@@ -618,9 +669,14 @@ Per-file coverage targets (percent of coverable lines; the baseline of existing 
 | `Archival/ArchivalBackgroundService.cs` | 90 | 10 | 0 | 0 | 40 | Loop, lock outcomes and the per-iteration catch with a fake clock; integration reaches one real tick |
 | `Archival/ArchivalCandidateQuery.cs` | 50 | 0 | 0 | 0 | 80 | The Marten LINQ runs only against a real store (integration); unit covers the protected-type filter |
 | `Archival/StreamCompactor.cs` | 85 | 20 | 0 | 70 | 75 | Branches by unit; the state-equality invariant by property; the real delete by integration |
-| `Archival/ArchivedStreamGuard.cs` | 95 | 25 | 0 | 0 | 60 | Small decorator, every branch by unit; one integration case on a real archived stream |
-| `Archival/CompactionStartupValidator.cs` | 90 | 0 | 0 | 0 | 0 | Validation branches by `CompactionStartupValidatorTests` (A5); no guard test: it validates options and the service provider, no reference parameter is checked |
-| `Archival/ArchivalStartupValidator.cs` | 90 | 0 | 0 | 0 | 0 | Validation branches by `ArchivalStartupValidatorTests` (A4); same reason for no guard target |
+| `Archival/ArchivedStreamGuard.cs` | 95 | 25 | 0 | 0 | 60 | Small decorator, every branch by unit (A5a); one integration case on a real archived stream with a stale snapshot |
+| `Archival/CompactionStartupValidator.cs` | 90 | 0 | 0 | 0 | 0 | Validation branches by `CompactionStartupValidatorTests` (A5b); no guard test: it validates options and the service provider, no reference parameter is checked |
+| `Archival/ArchivalStartupValidator.cs` | 90 | 0 | 0 | 0 | 0 | Validation branches by `ArchivalStartupValidatorTests` (A4a); same reason for no guard target |
+| `Archival/ArchivedStreamGuardStartupCheck.cs` | 90 | 0 | 0 | 0 | 0 | Bypass, missing guard, factory descriptor and chain-walk branches by `ArchivedStreamGuardStartupCheckTests` (A5a); it takes the service provider and options only, so guard tests cannot reach more |
+| `Archival/AggregateRepositoryDecoration.cs` | 90 | 0 | 0 | 0 | 0 | Internal static helper (descriptor removal, factory build); branches by the DI test and the startup check tests; no guard target: internal type, no validated reference parameter beyond what `ServiceCollectionExtensions` guards |
+| `Encina.Marten/IAggregateRepositoryDecorator.cs` (new, `Encina.Marten.json`) | 0 | 0 | 0 | 0 | 0 | One interface property, no executable code; exercised through the guard and the startup check |
+| `Archival/StreamRetirementSql.cs` | 40 | 15 | 0 | 0 | 85 | The SQL runs only against a real PostgreSQL (integration: retirement, forced interleaving, ciphertext-preserving export and import); unit covers the statement builders and the parameter handling; guard covers the constructor and argument checks |
+| `Archival/FileSystemArchivalOptions.cs` | 90 | 0 | 0 | 0 | 0 | One `RootPath` property and its validation by `FileSystemArchivalProviderTests` (A3); no reference parameter is validated, so no guard target |
 | `Archival/BlobStoreArchivalProvider.cs` | 85 | 20 | 70 | 0 | 80 | Unit with `FakeBlobStore`; contract and emulator integration on the real providers |
 | `Archival/ArchivalHealthCheck.cs` | 90 | 25 | 0 | 0 | 0 | Healthy, unhealthy and `Left` branches with a substituted provider |
 | `Archival/Diagnostics/ArchivalDiagnostics.cs` | 80 | 0 | 0 | 0 | 0 | Instruments reached by the listener test; internal static, no validated parameter |
@@ -637,19 +693,19 @@ Per-file coverage targets (percent of coverable lines; the baseline of existing 
 <summary><strong>Full combined prompt for all phases</strong></summary>
 
 ```text
-You are implementing issue #327 - event archival and stream compaction for Encina.Marten - in eight small pull requests
-(A1 to A8), in order. Plan: docs/plans/event-archival-compaction-implementation-plan-327.md.
+You are implementing issue #327 - event archival and stream compaction for Encina.Marten - in eleven small pull requests
+(A1, A2, A3, A4a, A4b, A5a, A4c, A5b, A6, A7, A8), in this order. Plan: docs/plans/event-archival-compaction-implementation-plan-327.md.
 
 PROJECT CONTEXT:
 - Encina .NET 10 / C# 14, pre-1.0, no [Obsolete], no compatibility layers. Edit with Edit/Write only; PublicAPI lines, manifests and
   changelog through mechanical-fixer; the guide, README and ADR through docs-writer.
-- Marten 9.38.0 on PostgreSQL (ADR-027, Marten only). The new package is Encina.Marten.Archival; Encina.Marten itself is not edited.
+- Marten 9.38.0 on PostgreSQL (ADR-027, Marten only). The new package is Encina.Marten.Archival; Encina.Marten gains only IAggregateRepositoryDecorator<T> (A5a, Design Choice 11 A).
 - Do not implement stream splitting or a Google Cloud Storage tier (see the plan's Design Choice 7 and Summary).
 
 IMPLEMENTATION OVERVIEW:
 1. A1 package skeleton and the compaction probe; A2 contracts, options, error codes, tenant-qualified key.
-2. A3 FileSystemArchivalProvider and registration; A4 IArchivalManager, ArchivalBackgroundService, lock, audit.
-3. A5 compaction and the ArchivedStreamGuard; A6 diagnostics, ArchivalLog, EventId range 12600-12649 (ids 12600-12611).
+2. A3 FileSystemArchivalProvider and registration; A4a IArchivalManager and MartenArchivalManager (copy, verify, lock, audit; deletes nothing); A4b ArchivalBackgroundService and ArchivalCandidateQuery.
+3. A5a ArchivedStreamGuard and its startup check (before any retirement); A4c retirement, marker and restore; A5b compaction; A6 diagnostics, ArchivalLog, EventId range 12600-12649 (ids 12600-12611).
 4. A7 cold backends over IBlobStore and the health check; A8 documentation and the changelog fragment.
 
 KEY PATTERNS:
@@ -696,7 +752,7 @@ REFERENCE FILES:
 | Prerequisite | Status | Notes |
 |-------------|--------|-------|
 | `ISnapshotStore<T>`, `SnapshotAwareAggregateRepository` | Merged | `src/Encina.Marten/Snapshots/` |
-| `IDistributedLockProvider` with the ADR-052 `Either` shape | #2667 open | A4 targets the shape on main when it starts and follows #2667 |
+| `IDistributedLockProvider` with the ADR-052 `Either` shape | #2667 open | A4a targets the shape on main when it starts and follows #2667 |
 | `IBlobStore` contract and the Azure Blob and S3 providers | #1239 open | Required only by A7 under Design Choice 4 A |
 | Marten integration fixture, Azurite and LocalStack fixtures | Merged | `MartenFixture`, `AzuriteFixture`, `LocalStackFixture` |
 
@@ -713,6 +769,6 @@ REFERENCE FILES:
 
 ## Next Steps
 
-1. Link this plan from #327 and ask the maintainer to answer Design Choices 1 to 7 and 10 when work starts; the issue's D1 to D3 are Design Choices 1 to 3, and Design Choices 4 to 7 and 10 are this plan's own Dilemmas (6 and 10 are answered together with the A1 probe result).
-2. Implement A1 to A6 in order (A7 after #1239's storage pull requests, A8 last).
+1. Link this plan from #327 and ask the maintainer to answer Design Choices 1 to 7, 10 and 11 when work starts; the issue's D1 to D3 are Design Choices 1 to 3, and Design Choices 4 to 7, 10 and 11 are this plan's own Dilemmas (6 and 10 are answered together with the A1 probe result; 11 is shared with #328 and #697, so its answer is one answer for the three plans).
+2. Implement A1, A2, A3, A4a, A4b, A5a, A4c, A5b, A6 in order (A7 after #1239's storage pull requests, A8 last); A5a precedes A4c so no stream is retired before the guard exists.
 3. Maintainer action: amend the issue's package list (`Encina.Archival.Azure` and `Encina.Archival.AWS`, `options.Archival.*` on `AddEncinaMarten`) to the outcome of Design Choices 4 and 5 and drop the `Encina.EventStoreDB` entry (ADR-027); this plan never comments on an issue.
