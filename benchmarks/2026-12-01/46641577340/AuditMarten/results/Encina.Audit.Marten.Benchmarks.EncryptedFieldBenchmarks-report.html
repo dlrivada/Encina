@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Audit.Marten.Benchmarks.EncryptedFieldBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 9V45 4.41GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.89 GB Available
+.NET SDK 11.0.100
+  [Host]   : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  ShortRun : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code>Job=ShortRun  IterationCount=3  LaunchCount=1  
+WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method                </th><th>Mean     </th><th>Error   </th><th>StdDev </th><th>Ratio</th><th>RatioSD</th><th>Rank</th><th>Gen0</th><th>Gen1</th><th>Gen2</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>Encrypt_Medium_256B</td><td>2,965.8376 ns</td><td>416.3168 ns</td><td>22.8197 ns</td><td>1.288</td><td>0.01</td><td>3</td><td>0.4501</td><td>-</td><td>-</td><td>7576 B</td><td>5.04</td>
+</tr><tr><td>Encrypt_VeryLong_64KB</td><td>81,885.0356 ns</td><td>24,059.8690 ns</td><td>1,318.8026 ns</td><td>35.550</td><td>0.50</td><td>5</td><td>137.8174</td><td>137.8174</td><td>137.8174</td><td>569717 B</td><td>378.80</td>
+</tr><tr><td>Decrypt_Medium_256B</td><td>2,496.1906 ns</td><td>2,042.6851 ns</td><td>111.9665 ns</td><td>1.084</td><td>0.04</td><td>2</td><td>0.1068</td><td>-</td><td>-</td><td>1800 B</td><td>1.20</td>
+</tr><tr><td>Decrypt_Long_4KB</td><td>4,292.7232 ns</td><td>1,634.0844 ns</td><td>89.5697 ns</td><td>1.864</td><td>0.03</td><td>4</td><td>1.3275</td><td>0.0076</td><td>-</td><td>22280 B</td><td>14.81</td>
+</tr><tr><td>DecryptOrPlaceholder_NullKey</td><td>0.9471 ns</td><td>0.2573 ns</td><td>0.0141 ns</td><td>0.000</td><td>0.00</td><td>1</td><td>-</td><td>-</td><td>-</td><td>-</td><td>0.00</td>
+</tr><tr><td>Decrypt_Short_16B</td><td>2,172.4717 ns</td><td>1,161.5577 ns</td><td>63.6689 ns</td><td>0.943</td><td>0.02</td><td>2</td><td>0.0305</td><td>-</td><td>-</td><td>512 B</td><td>0.34</td>
+</tr><tr><td>Decrypt_VeryLong_64KB</td><td>104,939.0213 ns</td><td>30,862.8399 ns</td><td>1,691.6964 ns</td><td>45.559</td><td>0.65</td><td>6</td><td>68.8477</td><td>68.8477</td><td>68.8477</td><td>350065 B</td><td>232.76</td>
+</tr><tr><td>Encrypt_Long_4KB</td><td>4,002.8655 ns</td><td>1,146.9871 ns</td><td>62.8702 ns</td><td>1.738</td><td>0.02</td><td>4</td><td>2.2125</td><td>0.0916</td><td>-</td><td>37120 B</td><td>24.68</td>
+</tr><tr><td>Encrypt_Short_16B</td><td>2,303.3849 ns</td><td>116.3846 ns</td><td>6.3794 ns</td><td>1.000</td><td>0.00</td><td>2</td><td>0.0877</td><td>-</td><td>-</td><td>1504 B</td><td>1.00</td>
+</tr></tbody></table>
+</body>
+</html>

@@ -1,0 +1,141 @@
+// Validating benchmarks:
+// ***** BenchmarkRunner: Start   *****
+// ***** Found 1 benchmark(s) in total *****
+// ***** Building 1 exe(s) in Parallel: Start   *****
+// start dotnet restore gen.csproj /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.MongoDB.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.MongoDB.Benchmarks/.bdn/1
+// command took 2.29 sec and exited with 0
+// start dotnet build gen.csproj -f net11.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.MongoDB.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --no-restore --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.MongoDB.Benchmarks/.bdn/1
+// command took 112.77 sec and exited with 0
+// start dotnet build gen.csproj -f net11.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.MongoDB.Benchmarks/.bdn/1/a --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.MongoDB.Benchmarks/.bdn/1
+// command took 6.88 sec and exited with 0
+// ***** Done, took 00:02:02 (122.15 sec)   *****
+// Found 1 benchmarks:
+//   BulkOperationsBenchmarks.BulkInsert_100Rows: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+
+// **************************
+// Benchmark: BulkOperationsBenchmarks.BulkInsert_100Rows: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.MongoDB.Benchmarks-gen.dll --ipcPort 43981 --benchmarkName Encina.MongoDB.Benchmarks.Benchmarks.BulkOperationsBenchmarks.BulkInsert_100Rows --job ShortRun --diagnoserRunMode 3 --benchmarkId 0 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.MongoDB.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX10v1,AVX512 BF16+FP16,AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni,SERIALIZE VectorSize=256
+// Job: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+
+[testcontainers.org 00:00:00.24] Connected to Docker:
+  Host: unix:///var/run/docker.sock
+  Server Version: 29.4.2
+  Kernel Version: 7.0.0-1018-aws
+  API Version: 1.54
+  Operating System: Ubuntu 26.04.1 LTS
+  Total Memory: 15.33 GB
+[testcontainers.org 00:00:00.30] Searching Docker registry credential in CredsStore
+[testcontainers.org 00:00:00.30] Searching Docker registry credential in CredHelpers
+[testcontainers.org 00:00:00.30] Searching Docker registry credential in Auths
+[testcontainers.org 00:00:00.30] Searching Docker registry credential in Auths
+[testcontainers.org 00:00:00.30] Docker registry credential https://index.docker.io/v1/ found
+[testcontainers.org 00:00:01.38] Docker image testcontainers/ryuk:0.14.0@sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0 created
+[testcontainers.org 00:00:01.54] Docker container 8bc787599ba8 created
+[testcontainers.org 00:00:01.63] Start Docker container 8bc787599ba8
+[testcontainers.org 00:00:02.53] Wait for Docker container 8bc787599ba8 to complete readiness checks
+[testcontainers.org 00:00:03.56] Docker container 8bc787599ba8 ready
+[testcontainers.org 00:00:08.03] Docker image mongo:7 created
+[testcontainers.org 00:00:11.03] Docker container 87fb95559525 created
+[testcontainers.org 00:00:11.04] Start Docker container 87fb95559525
+[testcontainers.org 00:00:11.12] Wait for Docker container 87fb95559525 to complete readiness checks
+[testcontainers.org 00:00:14.14] Docker container 87fb95559525 ready
+WorkloadJitting  1: 1 op, 260842116.00 ns, 260.8421 ms/op
+
+WorkloadWarmup   1: 1 op, 1509437.00 ns, 1.5094 ms/op
+WorkloadWarmup   2: 1 op, 1045396.00 ns, 1.0454 ms/op
+WorkloadWarmup   3: 1 op, 981200.00 ns, 981.2000 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 1 op, 934724.00 ns, 934.7240 us/op
+WorkloadActual   2: 1 op, 1140143.00 ns, 1.1401 ms/op
+WorkloadActual   3: 1 op, 815489.00 ns, 815.4890 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1 op, 1131934.00 ns, 1.1319 ms/op
+[testcontainers.org 00:00:14.75] Delete Docker container 87fb95559525
+WorkloadResult   1: 1 op, 934724.00 ns, 934.7240 us/op
+WorkloadResult   2: 1 op, 1140143.00 ns, 1.1401 ms/op
+WorkloadResult   3: 1 op, 815489.00 ns, 815.4890 us/op
+// GC:  0 0 0 73144 1
+
+// AfterAll
+// Benchmark Process 3877 has exited with code 0.
+
+Mean = 963.452 μs, StdErr = 94.814 μs (9.84%), N = 3, StdDev = 164.222 μs
+Min = 815.489 μs, Q1 = 875.106 μs, Median = 934.724 μs, Q3 = 1,037.434 μs, Max = 1,140.143 μs
+IQR = 162.327 μs, LowerFence = 631.616 μs, UpperFence = 1,280.924 μs
+ConfidenceInterval = [-2,032.578 μs; 3,959.482 μs] (CI 99.9%), Margin = 2,996.030 μs (310.97% of Mean)
+Skewness = 0.17, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 0 (0.0 %) benchmark(s) to run. Estimated finish 2026-12-01 12:55 (0h 0m from now) **
+// ***** BenchmarkRunner: Finish  *****
+
+// * Export *
+  artifacts/performance/MongoDB/results/Encina.MongoDB.Benchmarks.Benchmarks.BulkOperationsBenchmarks-report.csv
+  artifacts/performance/MongoDB/results/Encina.MongoDB.Benchmarks.Benchmarks.BulkOperationsBenchmarks-report-github.md
+  artifacts/performance/MongoDB/results/Encina.MongoDB.Benchmarks.Benchmarks.BulkOperationsBenchmarks-report.html
+  artifacts/performance/MongoDB/results/Encina.MongoDB.Benchmarks.Benchmarks.BulkOperationsBenchmarks-report-full-compressed.json
+
+// * Detailed results *
+BulkOperationsBenchmarks.BulkInsert_100Rows: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 963.452 μs, StdErr = 94.814 μs (9.84%), N = 3, StdDev = 164.222 μs
+Min = 815.489 μs, Q1 = 875.106 μs, Median = 934.724 μs, Q3 = 1,037.434 μs, Max = 1,140.143 μs
+IQR = 162.327 μs, LowerFence = 631.616 μs, UpperFence = 1,280.924 μs
+ConfidenceInterval = [-2,032.578 μs; 3,959.482 μs] (CI 99.9%), Margin = 2,996.030 μs (310.97% of Mean)
+Skewness = 0.17, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[  725.658 μs ; 1,024.555 μs) | @@
+[1,024.555 μs ; 1,289.591 μs) | @
+---------------------------------------------------
+
+// * Summary *
+
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+Intel Xeon 6975P-C 2.70GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.33 GB Total, 9.63 GB Available
+.NET SDK 11.0.100
+  [Host]   : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  ShortRun : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+
+Job=ShortRun  InvocationCount=1  IterationCount=3  
+LaunchCount=1  UnrollFactor=1  WarmupCount=3  
+
+| Method             | Mean     | Error      | StdDev   | Ratio | Allocated | Alloc Ratio |
+|------------------- |---------:|-----------:|---------:|------:|----------:|------------:|
+| BulkInsert_100Rows | 963.5 μs | 2,996.0 μs | 164.2 μs |  1.00 |  71.43 KB |        1.00 |
+
+// * Warnings *
+MinIterationTime
+  BulkOperationsBenchmarks.BulkInsert_100Rows: ShortRun -> The minimum observed iteration time is 815.489us which is very small. It's recommended to increase it to at least 100ms using more operations.
+
+// * Legends *
+  Mean        : Arithmetic mean of all measurements
+  Error       : Half of 99.9% confidence interval
+  StdDev      : Standard deviation of all measurements
+  Ratio       : Mean of the ratio distribution ([Current]/[Baseline])
+  Allocated   : Allocated memory per single operation (managed only, inclusive, 1KB = 1024B)
+  Alloc Ratio : Allocated memory ratio distribution ([Current]/[Baseline])
+  1 μs        : 1 Microsecond (0.000001 sec)
+
+// * Diagnostic Output - MemoryDiagnoser *
+
+
+// ***** BenchmarkRunner: End *****
+Run time: 00:00:15 (15.31 sec), executed benchmarks: 1
+
+Global total time: 00:02:17 (137.75 sec), executed benchmarks: 1
+// * Artifacts cleanup *
+Artifacts cleanup is finished
