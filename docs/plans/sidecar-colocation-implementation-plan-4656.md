@@ -2,7 +2,7 @@
 
 > **Issue**: [#4656](https://github.com/dlrivada/Encina/issues/4656)
 > **Type**: Feature
-> **Complexity**: High (11 phases, 10 pull requests numbered 1 to 10 of 13, 9, 13, 9, 13, 13, 10, 7, 5 and 7 files; merge order 1, 2, 8, 3, 4, 10, 5, 6, 9, 7)
+> **Complexity**: High (11 phases, 10 pull requests numbered 1 to 10 of 13, 9, 13, 9, 14, 13, 10, 7, 5 and 7 files; merge order 1, 2, 8, 3, 4, 10, 5, 6, 9, 7)
 > **Estimated Scope**: ~900 lines of production code + ~2,300 lines of tests
 > **Family**: Aspire (aspire-2): #391 (the sidecar, whose code this plan extends), #421 (the processor model and the Compose and Kubernetes customizers that `WithEncinaSidecar` reuses), #416 (the `Aspire.Hosting` pin), #387, #382, #424, #425. The image publication is the separate `[INFRA]` #4655 and is not part of this plan. Follow-ups found inside this feature belong inside this plan (AGENTS.md section 11, #4255): caching and audit are Parts B and C below, not new issues. **This plan owns the `Sidecar/` folder of `Encina.Aspire.Deployment` and `Encina.Aspire.Deployment.Kubernetes`, the `Caching/` and `Audit/` folders of `Encina.Sidecar`, and the ids 80357-80361 inside the `Sidecar` range that #391 registers.**
 
@@ -861,7 +861,7 @@ REFERENCE FILES:
 | 2 | `KubernetesSidecarCustomizer`, `EncinaSidecarKubernetesExtensions`, Kubernetes `PublicAPI.Unshipped.txt`, `Encina.Aspire.Deployment.Kubernetes.json` manifest, unit snapshot test, its verified snapshot, guard test, dry-run integration test, `Encina.IntegrationTests.csproj` edit | 9 | 800 |
 | 3 | `Encina.Sidecar.csproj` edit, `SidecarCacheOptions`, `SidecarCacheOptionsValidator`, `SidecarCacheKey`, `ServiceCollectionExtensions` edit, `Encina.Sidecar` `PublicAPI.Unshipped.txt`, `Encina.Sidecar.json` manifest, options and validator unit test, key unit test, key property test, guard test, DI test edit, `Encina.PropertyTests.csproj` edit | 13 | 1,000 |
 | 4 | `SidecarCachedResponse`, `SidecarCacheMiddleware`, `SidecarEndpointRouteBuilderExtensions` edit, `SidecarErrors` edit, `SidecarLog` edit, `docs/engineering/eventid-block-registry.md` edit, `Encina.Sidecar.json` manifest edit, middleware unit test, guard test edit | 9 | 1,000 |
-| 5 | `Encina.Sidecar.csproj` edit, `SidecarAuditOptions`, `SidecarAuditEntryFactory`, `SidecarAuditFacts`, `ServiceCollectionExtensions` edit, `Encina.Sidecar` `PublicAPI.Unshipped.txt` edit, `SidecarAuditOptionsValidator`, `Encina.Sidecar.json` manifest edit, factory unit test, entry contract test, guard test edit, DI test edit, `Encina.ContractTests.csproj` edit (if absent) | 13 | 1,000 |
+| 5 | `Encina.Sidecar.csproj` edit, `SidecarAuditOptions`, `SidecarAuditEntryFactory`, `SidecarAuditFacts`, `ServiceCollectionExtensions` edit, `Encina.Sidecar` `PublicAPI.Unshipped.txt` edit, `SidecarAuditOptionsValidator`, `Encina.Sidecar.json` manifest edit, factory unit test, validator unit test, entry contract test, guard test edit (also holds the validator's null-options case), DI test edit, `Encina.ContractTests.csproj` edit (if absent) | 14 | 1,100 |
 | 6 | `SidecarAuditMiddleware`, `SidecarAuditWriteQueue`, `SidecarAuditWriteService`, `ServiceCollectionExtensions` edit, `SidecarEndpointRouteBuilderExtensions` edit, `SidecarErrors` edit, `SidecarLog` edit, `SidecarDiagnostics` edit, `Encina.Sidecar.json` manifest edit, middleware unit test, queue and service unit test, guard test edit, DI test edit (with D8 option B the queue, service and their test are replaced by `SidecarAuditCircuit.cs` and its test: 12 files) | 13 | 1,350 |
 | 7 | Three READMEs (`Encina.Aspire.Deployment`, `.Kubernetes`, `Encina.Sidecar`), guide page, three changelog fragments, audit integration-test justification, load and benchmark justification files | 10 | 600 |
 | 8 | `SidecarItemKeys`, `SidecarTenantMiddleware` edit, `SidecarLimitsMiddleware` edit, `SidecarResilienceMiddleware` edit, `SidecarEndpointRouteBuilderExtensions` edit, `SidecarRequestStateTests`, `Encina.Sidecar.json` manifest edit | 7 | 400 |
@@ -913,7 +913,7 @@ PR 1 needs #421's pull request 2 (the package, the processor model and the Compo
 | Public API and manifests | 10 | Per pull request |
 | Tests and project files | 28 | Unit, guard, DI, contract, property, integration, snapshots, csproj references |
 | Documentation | 10 | Three READMEs, guide, fragments, justification files |
-| **Total** | **by the split table: 13 + 9 + 13 + 9 + 13 + 13 + 10 + 7 + 5 + 7 = 99 file touches over 10 pull requests** | The split table is the authority |
+| **Total** | **by the split table: 13 + 9 + 13 + 9 + 14 + 13 + 10 + 7 + 5 + 7 = 100 file touches over 10 pull requests** | The split table is the authority |
 
 ---
 
