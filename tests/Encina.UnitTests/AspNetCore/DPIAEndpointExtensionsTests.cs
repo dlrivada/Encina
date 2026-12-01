@@ -684,7 +684,8 @@ public sealed class DPIAEndpointExtensionsTests
 
         using var response = await harness.Client.SendAsync(message);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+        // The stubbed failure is dpia.assessment_not_found, which is NotFound (404) since #3733.
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
         await service.Received(1).CreateAssessmentAsync(
             "System.String", Arg.Any<string?>(), Arg.Any<string?>(), "context-tenant", null, Arg.Any<CancellationToken>());
     }
@@ -699,7 +700,8 @@ public sealed class DPIAEndpointExtensionsTests
 
         using var response = await harness.Client.SendAsync(message);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+        // The stubbed failure is dpia.assessment_not_found, which is NotFound (404) since #3733.
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
         await service.Received(1).CreateAssessmentAsync(
             "System.String", Arg.Any<string?>(), Arg.Any<string?>(), null, null, Arg.Any<CancellationToken>());
     }
