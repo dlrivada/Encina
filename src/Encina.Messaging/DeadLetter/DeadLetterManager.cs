@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Encina.Diagnostics;
 using Encina.Messaging.Diagnostics;
 using Encina.Messaging.Serialization;
@@ -246,7 +247,7 @@ public sealed class DeadLetterManager : IDeadLetterManager
         return await ReplayStoredMessageAsync(message, messageId, cancellationToken).ConfigureAwait(false);
     }
 
-    private static bool IsNotReplayable(IDeadLetterMessage message, Guid messageId, DateTime now, out EncinaError rejection)
+    private static bool IsNotReplayable(IDeadLetterMessage message, Guid messageId, DateTime now, [MaybeNullWhen(false)] out EncinaError rejection)
     {
         if (message.IsReplayed)
         {
@@ -260,7 +261,7 @@ public sealed class DeadLetterManager : IDeadLetterManager
             return true;
         }
 
-        rejection = default;
+        rejection = default!;
         return false;
     }
 
