@@ -1,6 +1,7 @@
 using Encina.Messaging.DeadLetter;
 using Encina.Messaging.Recoverability;
 using Encina.Messaging.ScatterGather;
+using Encina.Messaging.Serialization;
 using Encina.Recoverability;
 using Shouldly;
 
@@ -49,7 +50,7 @@ public class ErrorParameterGuardTests
 
         context.RecordFailedAttempt(error, null, ErrorClassification.Transient);
 
-        context.LastError.ShouldNotBeNull();
+        ((EncinaError)context.LastError!).GetCode().IfNone(string.Empty).ShouldBe("test.code");
         context.RetryHistory.Count.ShouldBe(1);
     }
 
@@ -72,6 +73,69 @@ public class ErrorParameterGuardTests
         var result = ScatterExecutionResult.Failure<string>("handler", error, TimeSpan.Zero, now, now);
 
         result.IsFailure.ShouldBeTrue();
+    }
+
+    private static DeadLetterOrchestrator CreateOrchestrator() => new(
+        Substitute.For<IDeadLetterStore>(),
+        Substitute.For<IDeadLetterMessageFactory>(),
+        new DeadLetterOptions(),
+        NullLogger<DeadLetterOrchestrator>.Instance,
+        new JsonMessageSerializer(),
+        Substitute.For<IRequestContextAccessor>());
+
+    private static DeadLetterContext ContextWith(EncinaError error)
+        => new(error, null, DeadLetterSourcePatterns.Outbox, 1, DateTime.UtcNow);
+
+    [Fact]
+    public async Task AddAsync_AbsentContextError_RejectsOnReferenceType()
+    {
+        var sut = CreateOrchestrator();
+
+        if (ErrorIsReferenceType)
+        {
+            var ex = await Should.ThrowAsync<ArgumentNullException>(
+                () => sut.AddAsync(new object(), ContextWith(AbsentError)));
+            ex.ParamName.ShouldBe("Error");
+        }
+        else
+        {
+            // A default struct is a valid empty error: the guard does not reject it (the unconfigured store
+            // substitute may fail later, which is not the guard).
+            await AssertNotRejectedByGuard(() => sut.AddAsync(new object(), ContextWith(AbsentError)));
+        }
+    }
+
+    [Fact]
+    public async Task AddSerializedAsync_AbsentContextError_RejectsOnReferenceType()
+    {
+        var sut = CreateOrchestrator();
+
+        if (ErrorIsReferenceType)
+        {
+            var ex = await Should.ThrowAsync<ArgumentNullException>(
+                () => sut.AddSerializedAsync("T", "{}", ContextWith(AbsentError)));
+            ex.ParamName.ShouldBe("Error");
+        }
+        else
+        {
+            await AssertNotRejectedByGuard(() => sut.AddSerializedAsync("T", "{}", ContextWith(AbsentError)));
+        }
+    }
+
+    private static async Task AssertNotRejectedByGuard(Func<Task> act)
+    {
+        try
+        {
+            await act();
+        }
+        catch (ArgumentNullException ex)
+        {
+            ex.ParamName.ShouldNotBe("Error");
+        }
+        catch (Exception)
+        {
+            // Any other failure comes from the unconfigured substitutes, past the guard.
+        }
     }
 
     [Fact]
