@@ -301,7 +301,7 @@ Target attainment and the obligations figure measure different things and neithe
 
 Each entry of `history.json` also carries the `attainment` object, copied by `coverage-history.cs` (`BuildEntry`) from `overall.attainment`. Entries from before the metric existed do not have it and are not backfilled. A recalculated run keeps the attainment object it was published with; attainment is not recomputed (no backfill, #2542 D8).
 
-Since #3797, `perFlag.<flag>` in a history entry is an object `{ coverage, covered, total, attainment? }`, built by `coverage-history.cs` (`BuildPerFlag`) from `overall.perFlag`. A field the snapshot lacks is omitted, never written as 0. Entries written before that change keep `perFlag.<flag>` as a bare percentage number and are not backfilled; the dashboard reads both shapes. [Recalculation](#recalculation-how-methodology-changes-propagate-to-history) rewrites the per-flag values of the entries it can reprocess, but keeps their attainment as published.
+Since #3797, `perFlag.<flag>` in a history entry is an object `{ coverage, covered, total, attainment? }`, built by `coverage-history.cs` (`BuildPerFlag`) from `overall.perFlag`. A field the snapshot lacks is omitted, never written as 0. Entries written before that change keep `perFlag.<flag>` as a bare percentage number and publishing does not backfill them; the dashboard reads both shapes. [Recalculation](#recalculation-how-methodology-changes-propagate-to-history) converts the entries it can reprocess to the object shape, without adding any attainment.
 
 ### Target ratchet
 
@@ -533,7 +533,7 @@ It contains at most **100 entries**. When the 101st entry is appended, the oldes
 | `obligations` | Total obligations in this snapshot |
 | `met` | Met obligations in this snapshot |
 | `runId` *(optional)* | GitHub Actions run ID — enables retroactive recalculation |
-| `perFlag` *(optional)* | Per flag (unit, guard, contract, property, integration), for the trend chart: `{ coverage, covered, total, attainment? }`; a bare percentage number in entries published before #3797 (see [Fields in the published data](#fields-in-the-published-data)) |
+| `perFlag` *(optional)* | Per flag (unit, guard, contract, property, integration), for the trend chart: `{ coverage, covered, total, attainment? }`; a bare percentage number in entries published before #3797 and not recalculated since (see [Fields in the published data](#fields-in-the-published-data)) |
 | `attainment` *(optional)* | The [target attainment](#target-attainment) object of the snapshot; absent in entries published before the metric existed |
 
 The 100-entry cap is historically motivated — at one snapshot per successful CI Full run on `main`, it covers several months of history. The archived snapshot files are not retained on Pages beyond the latest one (`pages-dashboard-data.ps1 -Mode Persist` prunes earlier timestamped snapshots on every persist, #1386); for full historical detail beyond `history.json`'s 100 entries, the raw CI artifacts of each run are the source of truth. The lightweight `history.json` exists for fast dashboard loading, not as the primary data store.
@@ -607,7 +607,7 @@ A **dangling citation** (an ID that no longer exists, or a field outside the sch
 
 ## Recalculation: how methodology changes propagate to history
 
-`coverage-recalculate.cs` is the mechanism that keeps historical data consistent with the **current** formulas. When the obligations model changes, when a new flag is added, when exclusion rules are refined, or when per-flag targets are updated, recalculation rebuilds the derived data from the raw CI artifacts of every historical run. Target attainment is the exception: it is never recomputed (see step 5 below).
+`coverage-recalculate.cs` is the mechanism that keeps historical data consistent with the **current** formulas. When the obligations model changes, when a new flag is added, when exclusion rules are refined, or when per-flag targets are updated, recalculation rebuilds the derived data from the raw CI artifacts of every historical run. Not every value in a history entry is rebuilt: target attainment, `obligations` and `met` keep their published values (see step 5 below).
 
 ### Process
 
@@ -620,8 +620,10 @@ A **dangling citation** (an ID that no longer exists, or a field outside the sch
 5. Update the corresponding entry in `history.json`:
    - `coverage` is rewritten from the regenerated summary.
    - For each flag in that summary, `perFlag.<flag>` is written as an object with `coverage`, `covered` and `total`. This also applies to an entry that held a bare percentage.
-   - A per-flag `attainment` that the entry was published with is kept and never recomputed. The entry-level `attainment` is likewise left as it was.
+   - For those flags, a per-flag `attainment` that the entry was published with is kept and never recomputed. A flag absent from the regenerated summary is removed from the entry's `perFlag`, attainment included.
+   - The entry-level `attainment` is left as it was.
    - `obligations` and `met` are not rewritten.
+   - The script also writes top-level `lines`, `covered` and `categories` keys, which [the history file](#the-history-file) table does not list. The regenerated summary has no `covered` or `categories` to read, so do not use those two values.
 
 ### Limitation — the 90-day artifact retention
 
@@ -629,7 +631,7 @@ GitHub Actions retains workflow artifacts for **90 days by default**. Once the a
 
 This is a hard constraint of the platform on the free tier. The performance measurement infrastructure (see ADR-025) addresses this for benchmarks and load tests by archiving raw data in an orphan git branch (`perf-raw`), which has no retention limit. For coverage, the equivalent solution would be to commit the Cobertura XMLs to a `coverage-raw` branch. This is a possible future improvement; it is not currently implemented because the coverage methodology has been stable enough that 90 days of recalculation window has sufficed.
 
-**What this means in practice:** if you change an obligations-related formula today and run `coverage-recalculate.cs`, you will update history entries for runs up to ~90 days old. Older entries keep their pre-change values. The dashboard's historical trend graph therefore shows a discontinuity at the 90-day boundary whenever a formula changes — and that discontinuity is visible precisely because the methodology is honest about what could and could not be reprocessed.
+**What this means in practice:** if you change an obligations-related formula today and run `coverage-recalculate.cs`, you will update the values step 5 lists as rewritten, in history entries for runs up to ~90 days old. Older entries keep their pre-change values. The dashboard's historical trend graph therefore shows a discontinuity at the 90-day boundary whenever a formula changes — and that discontinuity is visible precisely because the methodology is honest about what could and could not be reprocessed.
 
 ## Known limitations and honest disclosures
 
