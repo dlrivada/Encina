@@ -253,7 +253,7 @@ PR 1 holds exactly these 10 files; it requires the #454 pull requests 1 and 2 me
 | 1 | `src/Encina.AspNetCore/Health/EncinaProbeOptions.cs` | modify (`AggregatePath` default per Design Choice 10, `DetailedPath` default null, `DetailedAuthorizationPolicy`, `ExcludedTags`; `CacheDuration` is added in PR 2) |
 | 2 | `src/Encina.AspNetCore/Health/EncinaHealthEndpointRouteBuilderExtensions.cs` | modify (map the two endpoints, validation, fail-closed rule) |
 | 3 | `src/Encina.AspNetCore/Health/EncinaProbeResponseWriter.cs` | modify (aggregate and detailed shapes) |
-| 4 | `src/Encina.AspNetCore/Health/HealthCheckLog.cs` | modify (241 mapped, 242 evaluation failed) |
+| 4 | `src/Encina.AspNetCore/Health/HealthCheckLog.cs` | modify (247 mapped, 248 evaluation failed) |
 | 5 | `src/Encina.AspNetCore/PublicAPI.Unshipped.txt` | modify (`mechanical-fixer`) |
 | 6 | `tests/Encina.UnitTests/AspNetCore/Health/AggregateEndpointTests.cs` | new |
 | 7 | `tests/Encina.GuardTests/AspNetCore/Health/MapEncinaHealthChecksGuardTests.cs` | modify (file created by #454; add the aggregate cases) |
@@ -265,8 +265,8 @@ Tasks:
 
 1. Extend `EncinaProbeOptions` with `AggregatePath` (null disables; its default is Design Choice 10, pending the maintainer), `DetailedPath` (null disables, Design Choice 6), `DetailedAuthorizationPolicy` (its own property, null by default; the `AuthorizationPolicy` option of #454 gates only the #454 probes, as its Design Choice 12 decides, and this plan neither reads nor depends on it) and `ExcludedTags`; mapping validates leading slash and that every configured path is distinct from the #454 paths (`InvalidOperationException` at mapping time).
 2. Map the aggregate with a predicate that excludes checks carrying an excluded tag (Design Choice 4); map the detailed endpoint only when `DetailedPath` is set and throw when `DetailedAuthorizationPolicy` is null (Design Choice 5, fail closed); apply `RequireAuthorization(DetailedAuthorizationPolicy)` to the detailed endpoint only. The aggregate endpoint carries no policy of this plan (Design Choice 10).
-3. The writer emits `{ "status", "totalDuration", "entries": { name: { "status", "duration" } } }` for the aggregate; the detailed report reuses the `IncludeDetails` shape of #454 (`{status, entries:{name:{status,data}}}`, #454 Design Choice 5) and only adds `totalDuration` and per-entry `duration`; no description, no exception; the failed evaluation returns 503 and logs 242 with the exception type through `ForLogging()`.
-4. Logging: `HealthCheckLog` (created by #454) gains 241 (`AggregateEndpointsMapped`, paths, Information) and 242 (`HealthReportEvaluationFailed`, Error), inside `AspNetCore` 200-249 and after the ids claimed by #454 (226-229), #355 (230-231), #141 (232) and #3994 (233-240).
+3. The writer emits `{ "status", "totalDuration", "entries": { name: { "status", "duration" } } }` for the aggregate; the detailed report reuses the `IncludeDetails` shape of #454 (`{status, entries:{name:{status,data}}}`, #454 Design Choice 5) and only adds `totalDuration` and per-entry `duration`; no description, no exception; the failed evaluation returns 503 and logs 248 with the exception type through `ForLogging()`.
+4. Logging: `HealthCheckLog` (created by #454) gains 247 (`AggregateEndpointsMapped`, paths, Information) and 248 (`HealthReportEvaluationFailed`, Error), inside `AspNetCore` 200-249 and after the ids claimed by #454 (226-229), #355 (230-231), #141 (232), #3994 (233-240), #159 (241-242) and #4596 (243-246); re-grep the open plan branches and `src` when work starts.
 5. Tests and manifest targets with one-sentence justifications: unit (excluded tags, shapes, no message text, 503 on Unhealthy); guard (in `MapEncinaHealthChecksGuardTests.cs`: `MapEncinaHealthChecks` null arguments, and the writer cases `WriteAsync_NullContext_Throws` and `WriteAsync_NullReport_Throws`); integration (`/health` 200 and 503, detailed 404 when disabled, mapping throws without `DetailedAuthorizationPolicy`, authorized request reads `data`). Targets: `EncinaProbeResponseWriter.cs` unit 90 and guard 15 (the two writer guard cases above), `EncinaHealthEndpointRouteBuilderExtensions.cs` unit 85, guard 15 (the null-argument cases in the same guard file) and integration 60, `EncinaProbeOptions.cs` unit 90 and guard 0 (properties only, no parameters for guard tests to reach), `HealthCheckLog.cs` unit 70 and guard 0 (source-generated partial methods, no parameters guard tests can reach; same values as #454). Floor: `.github/coverage-manifest/Encina.AspNetCore.json` has no row for these files on main because #454 is not merged, so the floor is the #454 value, raised here if #454 merges higher, and never lowered by this PR.
 
 </details>
@@ -280,7 +280,7 @@ Encina is a .NET 10 / C# 14 library. #454 added EncinaProbeOptions, MapEncinaHea
 writer in src/Encina.AspNetCore/Health. Issue #203 adds an aggregate endpoint and an opt-in detailed endpoint.
 
 TASK:
-Extend the probe options, map /health and the optional detailed endpoint, extend the writer and add EventIds 241-242.
+Extend the probe options, map /health and the optional detailed endpoint, extend the writer and add EventIds 247-248.
 
 KEY RULES:
 - No error text or description in any body; the detailed data dictionary only on the authorized detailed endpoint.
@@ -309,7 +309,7 @@ PR 2 holds exactly these 10 files:
 | 1 | `src/Encina.AspNetCore/Health/HealthReportCache.cs` | new (internal, single-flight, `TimeProvider`) |
 | 2 | `src/Encina.AspNetCore/Health/EncinaProbeOptions.cs` | modify (`CacheDuration`, default zero) |
 | 3 | `src/Encina.AspNetCore/Health/EncinaHealthEndpointRouteBuilderExtensions.cs` | modify (use the cache) |
-| 4 | `src/Encina.AspNetCore/Health/HealthCheckLog.cs` | modify (243 served from cache, Debug) |
+| 4 | `src/Encina.AspNetCore/Health/HealthCheckLog.cs` | modify (249 served from cache, Debug) |
 | 5 | `src/Encina.AspNetCore/PublicAPI.Unshipped.txt` | modify (`mechanical-fixer`) |
 | 6 | `tests/Encina.UnitTests/AspNetCore/Health/HealthReportCacheTests.cs` | new (`FakeTimeProvider`, concurrent callers share one evaluation) |
 | 7 | `tests/Encina.GuardTests/AspNetCore/Health/MapEncinaHealthChecksGuardTests.cs` | modify (negative duration) |
@@ -329,7 +329,7 @@ CONTEXT:
 Phase 1 is merged. The maintainer chose the short result cache (Dilemma 2). TimeProvider comes from the service provider.
 
 TASK:
-Add HealthReportCache, CacheDuration validation and EventId 243.
+Add HealthReportCache, CacheDuration validation and EventId 249.
 
 KEY RULES:
 - Single-flight evaluation; never cache a cancelled or faulted evaluation; expiry through TimeProvider only.
@@ -347,7 +347,7 @@ REFERENCE FILES:
 <details>
 <summary><strong>Tasks</strong></summary>
 
-PR 3 holds exactly these 3 files: `docs/guides/health-checks.md` (aggregate, detailed, cache trade-off, authorization), `src/Encina.AspNetCore/README.md` (example), `docs/engineering/eventid-block-registry.md` (row `| AspNetCore 200-249 | 241-242 | #203 |`, extended to `241-243` only if the cache of Design Choice 2 is built; the registry row lands in this last PR after the code PRs that claim the ids). All three through `docs-writer`; no coverage figures typed by hand; an ADR only if Dilemma 1 chooses a new package (its number assigned when the ADR pull request opens).
+PR 3 holds exactly these 3 files: `docs/guides/health-checks.md` (aggregate, detailed, cache trade-off, authorization), `src/Encina.AspNetCore/README.md` (example), `docs/engineering/eventid-block-registry.md` (row `| AspNetCore 200-249 | 247-248 | #203 |`, extended to `247-249` only if the cache of Design Choice 2 is built; the registry row lands in this last PR after the code PRs that claim the ids). All three through `docs-writer`; no coverage figures typed by hand; an ADR only if Dilemma 1 chooses a new package (its number assigned when the ADR pull request opens).
 
 </details>
 
@@ -399,7 +399,7 @@ REFERENCE FILES:
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.AspNetCore` | 241-242 (243 only if the cache is built) inside the existing 200-249 | Claimed so far: 208-211 #3443, 212-217 #710, 218-225 #2229, 226-229 #454, 230-231 #355, 232 #141, 233-240 #3994; 241-242 PR 1, 243 PR 2 only if Design Choice 2 chooses the cache; no new range |
+| `Encina.AspNetCore` | 247-248 (249 only if the cache is built) inside the existing 200-249 | Claimed so far: 208-211 #3443, 212-217 #710, 218-225 #2229, 226-229 #454, 230-231 #355, 232 #141, 233-240 #3994, 241-242 #159, 243-246 #4596 (re-grep the open plan branches at work start); 247-248 PR 1, 249 PR 2 only if Design Choice 2 chooses the cache; no new range |
 
 ### Estimated File Count
 
@@ -426,7 +426,7 @@ detailed endpoint to Encina.AspNetCore on top of the probe contract of #454.
 IMPLEMENTATION OVERVIEW:
 1. Options: AggregatePath (default per Design Choice 10), DetailedPath (null by default), DetailedAuthorizationPolicy, ExcludedTags, optional CacheDuration.
 2. MapEncinaHealthChecks maps the two endpoints with MapGet over HealthCheckService; detailed requires its own DetailedAuthorizationPolicy.
-3. Writer shapes without descriptions or exceptions; EventIds 241-242 (243 only with the cache) in the AspNetCore range.
+3. Writer shapes without descriptions or exceptions; EventIds 247-248 (249 only with the cache) in the AspNetCore range.
 4. Optional report cache with TimeProvider only if the maintainer chooses it; documentation through docs-writer.
 
 KEY PATTERNS:
@@ -449,7 +449,7 @@ REFERENCE FILES:
 |---|----------|--------|-------|
 | 1 | Caching | ⏭️ Defer | The optional response cache of Design Choice 2 is an endpoint cache, not an `ICacheProvider` use; built only if the maintainer chooses it |
 | 2 | OpenTelemetry | ⏭️ Defer | The health gauge is owned by #622; this plan emits no metric or span |
-| 3 | Structured Logging | ✅ Include | EventIds 241-242 (243 only if the cache is built) in the existing AspNetCore range, codes and exception types only |
+| 3 | Structured Logging | ✅ Include | EventIds 247-248 (249 only if the cache is built) in the existing AspNetCore range, codes and exception types only |
 | 4 | Health Checks | ✅ Include | This is the feature |
 | 5 | Validation | ✅ Include | Paths, authorization rule and cache duration validated at mapping time |
 | 6 | Resilience | ❌ N/A | No external call of its own; per-check timeouts belong to the checks |
@@ -471,7 +471,7 @@ REFERENCE FILES:
 | Prerequisite | Status | Notes |
 |--------------|--------|-------|
 | #454 pull requests 1 and 2 (options type, mapping, writer) | Plan on main, code pending | Phase 1 cannot compile before them; names follow what #454 ships |
-| EventId range 200-249 | ✅ Available | 241-249 free after the claims listed above |
+| EventId range 200-249 | ✅ Available | 247-249 free after the claims listed above |
 | Maintainer answers to Dilemmas (Design Choices 1, 2, 3, 4, 5 and 10) | Pending | Asked when work starts |
 
 ---
