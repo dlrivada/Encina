@@ -100,6 +100,34 @@ public sealed class HangfireJobAdapterLeftResultTests
         exception.CancellationToken.ShouldBe(cts.Token);
     }
 
+    [Theory]
+    [InlineData(EncinaErrorCodes.RequestCancelled)]
+    [InlineData(EncinaErrorCodes.NotificationCancelled)]
+    [InlineData(EncinaErrorCodes.HandlerCancelled)]
+    [InlineData(EncinaErrorCodes.BehaviorCancelled)]
+    [InlineData(EncinaErrorCodes.PreProcessorCancelled)]
+    [InlineData(EncinaErrorCodes.PostProcessorCancelled)]
+    public async Task ExecuteAsync_EveryCancellationCode_WithCancelledToken_ThrowsOperationCanceledException(string code)
+    {
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        var adapter = CreateRequestAdapter(Left<EncinaError, SpikeResponse>(EncinaErrors.Create(code, "cancelled")));
+
+        var exception = await Should.ThrowAsync<OperationCanceledException>(() => adapter.ExecuteAsync(new SpikeRequest("payload"), cts.Token));
+
+        exception.CancellationToken.ShouldBe(cts.Token);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_NonCancellationCode_WithCancelledToken_IsAFailure()
+    {
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        var adapter = CreateRequestAdapter(Left<EncinaError, SpikeResponse>(EncinaErrors.Create("store.timeout", "Store timed out")));
+
+        await Should.ThrowAsync<EncinaJobFailedException>(() => adapter.ExecuteAsync(new SpikeRequest("payload"), cts.Token));
+    }
+
     [Fact]
     public async Task ExecuteAsync_CancelledLeft_WithoutCancelledToken_IsAFailure()
     {
