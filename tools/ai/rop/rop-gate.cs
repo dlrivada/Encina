@@ -21,9 +21,11 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Text;
 
+// analyzer and compiler resources follow the thread UI culture: the tolerance rules read English messages
+CultureInfo.CurrentUICulture = CultureInfo.DefaultThreadCurrentUICulture = new CultureInfo("en-US");
 var cli = Cli.Parse(args);
 if (cli.ContainsKey("--help")) { Console.WriteLine(Cli.Usage); return 0; }
-if (cli.ContainsKey("--self-test")) return SelfTest.Run(cli.ContainsKey("--no-e2e"), Cli.Norm(cli.GetValueOrDefault("--root", ".")));
+if (cli.ContainsKey("--self-test")) { SelfTest.Keep = cli.ContainsKey("--keep"); return SelfTest.Run(cli.ContainsKey("--no-e2e"), Cli.Norm(cli.GetValueOrDefault("--root", "."))); }
 if (!cli.TryGetValue("--package", out var package)) { Console.Error.WriteLine("--package <name> is required"); Console.Error.WriteLine(Cli.Usage); return 2; }
 var root = Cli.Norm(cli.GetValueOrDefault("--root", "."));
 var o = new GateOptions(root, package, cli.GetValueOrDefault("--base", "origin/main"), cli.ContainsKey("--worktree"),
@@ -49,7 +51,7 @@ static class Cli
           --format           also run `dotnet format whitespace --verify-no-changes` over the done files
           --carrier <regex>  override the carrier pattern (must match the one rop-state.cs used)
           --verbose          list every tolerated diagnostic with its reason
-          --self-test        run the built-in checks and the probes a-d (add --no-e2e for the checks only)
+          --self-test        run the built-in checks and the probes a-d (--no-e2e: the checks only; --keep: keep the probe worktree)
         Exit codes: 0 pass, 1 fail (a diagnostic is not explained by the cut), 2 infrastructure error.
         """;
     // csproj and csc paths may use backslashes: both separators map to the OS one so a Linux job resolves them too
@@ -236,13 +238,12 @@ sealed class Classifier(DeclIndex ix, Func<string, bool> isNotDone, Func<string,
         {
             var declaring = accessor ? parts[^3] : parts.Length >= 2 ? parts[^2] : "";
             if (ix.Types.Contains(declaring)) return "declaring type declared in a not-done file";
-            if (parts.Length >= 1 && ix.Types.Contains(parts[^1])) return "type declared in a not-done file";
-            return null;
         }
-        // the declared signature changed only because a parameter or return type is now an error type
+        // the declared signature no longer matches only because a parameter or return type is now an error type
         var full = q[0];
         var sig = (full.Contains('(') ? full[full.IndexOf('(')..] : "") + (full.Contains(" -> ", StringComparison.Ordinal) ? full[full.IndexOf(" -> ", StringComparison.Ordinal)..] : "");
-        return Names.TypeTokens(sig).Any(ix.Types.Contains) ? "signature names a type declared in a not-done file" : null;
+        if (Names.TypeTokens(sig).Any(ix.Types.Contains)) return "signature names a type declared in a not-done file";
+        return d.Code == "RS0017" && parts.Length >= 1 && ix.Types.Contains(parts[^1]) ? "type declared in a not-done file" : null;
     }
 
     bool PartialDeclaredIn(string file, string type) =>
@@ -577,39 +578,40 @@ static class SelfTest
             Check("baseline: every diagnostic of the flipped state is tolerated (PASS)", baseline.Exit == 0 && sum.Contains("failing 0", StringComparison.Ordinal));
 
             var wo = o with { Worktree = true };
-            bool Probe(string name, string file, string text, int expectExit, params string[] codes)
+            // a probe is a new file in the done set (untracked files count with --worktree); `codes` entries are alternatives separated by |
+            (int Exit, List<string> Fails, List<string> Lines) Probe(string name, string relDir, string file, string text)
             {
-                var path = Path.Combine(wt, "src", "Encina", "Abstractions", file);
+                var path = Path.Combine(wt, "src", "Encina", relDir, file);
                 File.WriteAllText(path, text.ReplaceLineEndings("\n"));
                 var r = Gate.RunCaptured(wo);
                 File.Delete(path);
                 var fails = r.Lines.Where(l => l.TrimStart().StartsWith("FAIL", StringComparison.Ordinal)).ToList();
-                var ok = r.Exit == expectExit && codes.All(c => fails.Any(f => f.Contains(" " + c + " ", StringComparison.Ordinal)));
                 Console.WriteLine($"    {name}: exit {r.Exit}; failing: {string.Join(", ", fails.Select(f => f.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries)[1]).Distinct())}");
-                return ok;
+                return (r.Exit, fails, r.Lines);
             }
-            Check("probe a: leftover result.Bind on the new union fails with CS1061",
-                Probe("a", "RopProbeA.cs", "namespace Encina;\ninternal static class RopProbeA { internal static void Run(EncinaResult<int> result) { _ = result.Bind(x => x); } }\n", 1, "CS1061"));
-            Check("probe b: result.Send (a member of a not-done file) fails under the keyed rule",
-                Probe("b", "RopProbeB.cs", "namespace Encina;\ninternal static class RopProbeB { internal static void Run(EncinaResult<int> result) { _ = result.Send(1); } }\n", 1, "CS1061"));
-            Check("probe c: a new public symbol without a PublicAPI line fails with RS0016 and CS1591",
-                Probe("c", "RopProbeC.cs", "namespace Encina;\npublic static class RopProbeC { public static bool IsFailure(EncinaResult<int> r) => !r.IsSuccess; }\n", 1, "RS0016", "CS1591"));
+            static bool Has(List<string> fails, string alternatives) => alternatives.Split('|').Any(c => fails.Any(f => f.Contains(" " + c + " ", StringComparison.Ordinal)));
 
-            // probe d: touching the migrated part of the partial class Encina makes it done while its other parts stay cut out
-            var encinaPart = Directory.EnumerateFiles(Path.Combine(wt, "src", "Encina"), "Encina.cs", SearchOption.TopDirectoryOnly).FirstOrDefault();
-            if (encinaPart == null) { Check("probe d: src/Encina/Encina.cs exists", false); return; }
-            var original = File.ReadAllText(encinaPart);
-            File.WriteAllText(encinaPart, original + "\n");
-            var d = Gate.RunCaptured(wo);
-            File.WriteAllText(encinaPart, original);
+            // LanguageExt still ships extension methods named Bind, so while it is referenced the same leftover is CS0411/CS1929 instead of CS1061
+            var a = Probe("a", "Abstractions", "RopProbeA.cs", "namespace Encina;\ninternal static class RopProbeA { internal static void Run(EncinaResult<int> result) { _ = result.Bind(x => x); } }\n");
+            Check("probe a: leftover result.Bind on the new union fails (CS1061, or CS0411/CS1929 while LanguageExt extensions are in scope)", a.Exit == 1 && Has(a.Fails, "CS1061|CS0411|CS1929"));
+            var a2 = Probe("a2", "Abstractions", "RopProbeA2.cs", "namespace Encina;\ninternal static class RopProbeA2 { internal static bool Run(EncinaResult<int> result) => result.IsRight; }\n");
+            Check("probe a2: leftover result.IsRight on the new union fails with CS1061", a2.Exit == 1 && Has(a2.Fails, "CS1061"));
+            var b = Probe("b", "Abstractions", "RopProbeB.cs", "namespace Encina;\ninternal static class RopProbeB { internal static void Run(EncinaResult<int> result) { _ = result.Send(1); } }\n");
+            Check("probe b: result.Send (a member of a not-done file) fails under the keyed rule", b.Exit == 1 && Has(b.Fails, "CS1061"));
+            var c = Probe("c", "Abstractions", "RopProbeC.cs", "namespace Encina;\npublic static class RopProbeC { public static bool IsFailure(EncinaResult<int> r) => !r.IsSuccess; }\n");
+            Check("probe c: a new public symbol without a PublicAPI line fails with RS0016 and CS1591", c.Exit == 1 && Has(c.Fails, "RS0016") && Has(c.Fails, "CS1591"));
+            // probe d: a done file adds a part of the partial class Encina whose interface member lives in a part that is cut out
+            var d = Probe("d", "Core", "RopProbeD.cs", "#pragma warning disable CS1591, RS0016 // the probe is about CS0535 only\nnamespace Encina;\ninternal interface IRopProbeD { void Send(); }\npublic sealed partial class Encina : IRopProbeD { }\n");
             var cs0535 = d.Lines.Where(l => l.Contains("CS0535", StringComparison.Ordinal)).ToList();
-            Console.WriteLine($"    d: exit {d.Exit}; CS0535 lines: {cs0535.Count}");
-            Check("probe d: a partial Encina split across done and not-done files has its CS0535 tolerated",
-                cs0535.Count > 0 && cs0535.All(l => !l.TrimStart().StartsWith("FAIL", StringComparison.Ordinal)));
+            Console.WriteLine($"    d: CS0535 lines: {cs0535.Count}");
+            Check("probe d: a partial Encina split across done and not-done files has its CS0535 tolerated (PASS)",
+                d.Exit == 0 && cs0535.Count > 0 && cs0535.All(l => !l.TrimStart().StartsWith("FAIL", StringComparison.Ordinal)));
         }
         finally
         {
-            Proc.Run("git", $"-C \"{root}\" worktree remove --force \"{wt}\"", null);
+            if (!Keep) Proc.Run("git", $"-C \"{root}\" worktree remove --force \"{wt}\"", null);
+            else Console.WriteLine("    worktree kept: " + wt);
         }
     }
+    public static bool Keep;
 }
