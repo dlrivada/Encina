@@ -60,14 +60,14 @@ Differences from the issue text: (1) the issue names `Encina.Messaging.SchemaReg
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) One abstraction under the names the open issues already use: package `Encina.SchemaRegistry`, interface `ISchemaRegistryProvider`, with `Either` results; this plan's backend serves the Confluent and Apicurio backend scope of #602 (not its Avro, Protobuf and serializer criteria); #259's Kafka serializers and #2696 build on the same interface** | #2696 and the plan of #611 need no rename; one abstraction for four issues; ADR-001 (`Either`) is respected, which the `Task<T?>` sketch of #602 is not | The package name differs from the issue text; the maintainer reconciles #602, #259 and #4594 (duplicates or slices) |
+| **A) One abstraction under the names the open issues already use: package `Encina.SchemaRegistry`, interface `ISchemaRegistryProvider`, with `Either` results; this plan's backend serves the Confluent and Apicurio backend scope of #602 (not its Avro, Protobuf and serializer criteria); #259's Kafka serializers and #2696 build on the same interface** | #2696 and the plan of #611 need no rename; one abstraction for four issues | The package name differs from the issue text; the maintainer reconciles #602, #259 and #4594 (duplicates or slices) |
 | **B) The issue's names: `Encina.Messaging.SchemaRegistry` and `ISchemaRegistry`** | Matches this issue and its #424 citation | Two parallel abstractions (`ISchemaRegistry` here, `ISchemaRegistryProvider` in #602 and #2696) unless those issues are rewritten |
 
 ### Chosen Option: **A — `Encina.SchemaRegistry` and `ISchemaRegistryProvider`** (recommended, pending the maintainer)
 
 ### Rationale
 
-A wins because #602 and #2696 already name `ISchemaRegistryProvider` (the plan of #611 mentions it once, in its related-issues list), and a second abstraction would have to be bridged; **#602 stays open for the criteria this plan drops** (Avro and Protobuf in `SchemaFormat`, serializer integration) and #259 for the Kafka serializers; B wins if the maintainer wants the registry to be a part of the messaging namespace and rewrites #602 and #2696. The phases do not change except for names and namespaces. #259's `ISchemaSerializer<T>` and Avro or Protobuf formats are not part of this plan (see Design Choice 2).
+A wins because #602 and #2696 already name `ISchemaRegistryProvider` (the plan of #611 mentions it once, in its related-issues list), and a second abstraction would have to be bridged; **#602 stays open for the criteria this plan drops** (Avro and Protobuf in `SchemaFormat`, serializer integration) and #259 for the Kafka serializers; B wins if the maintainer wants the registry to be a part of the messaging namespace and rewrites #602 and #2696. The phases do not change except for names and namespaces. The result type is not part of this Dilemma: every option returns `Either<EncinaError, T>` (Design Choice 9). #259's `ISchemaSerializer<T>` and Avro or Protobuf formats are not part of this plan (see Design Choice 2).
 
 **Class:** Dilemma
 
@@ -214,6 +214,27 @@ Only A is safe for every backend: caching a compatibility answer or "latest" wou
 A wins because a startup verifier should fail fast and the serializer contract stays untouched; B wins if one shared options source matters more than the second setting. A drifting `JsonSerializerOptions` is caught by the parity test, not by production.
 
 **Class:** Dilemma
+
+</details>
+
+<details>
+<summary><strong>9. Result type of the provider operations</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) `ValueTask<Either<EncinaError, T>>` for every operation, a missing subject or schema is a `Left` with a not-found code** | Follows the Railway Oriented Programming rule; the error code and `ErrorCategory` travel with the result; no exception for a business outcome | The sketches of #602 (`Task<T?>`) are rewritten |
+| **B) `Task<T?>` with null for "not found" and exceptions for failures** | Matches the first draft of #602 | Breaks the rule below: business outcomes by null and exceptions, no error code, and a failure to ask could be mistaken for "not found" |
+
+### Chosen Option: **A — `Either<EncinaError, T>`**
+
+### Rationale
+
+`AGENTS.md` section 3 requires operations to return `Either<EncinaError, T>` and forbids exceptions for business logic, so B does not comply and only A is a valid option. The names of Design Choice 1 are unaffected: option A and option B of that choice both return `Either`.
+
+**Class:** Settled
+**Settled by:** AGENTS.md section 3 (Railway Oriented Programming: operations return `Either<EncinaError, T>`, never exceptions for business logic; ADR-001, ADR-006)
 
 </details>
 
