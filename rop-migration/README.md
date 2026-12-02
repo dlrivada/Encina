@@ -119,6 +119,8 @@ It needs no repository state: it builds a throw-away git repository in the temp 
 - The partial-package gate (what CI requires of a package that is only partly migrated) is `tools/ai/rop/rop-gate.cs`, described in the next part of this guide (T00b, #4605).
 - The CI workflow wiring (build job, artifact hand-over, test jobs) is I03. This tool only generates the state.
 - The carrier rule is a text heuristic. A test file that uses the old API without matching the pattern is caught by the compile loop instead; a file that matches without needing it is excluded until its package is migrated or its code changes.
+- A change to a shared build input (`Directory.Build.props`, `Directory.Packages.props`, `Directory.Build.targets`, `global.json`) touches no package, so the generator keeps every package in M and such breakage surfaces in the full CI build.
+- `artifacts/rop/RopMigration.props` is git-ignored and survives a branch switch, so delete `artifacts/rop` before building another branch (for example main) in the same checkout, and for a fresh local run.
 - Excluding test files lowers what the partial build proves. The generated files are a CI aid, not a measure of coverage.
 
 # rop-gate: the partial-package gate

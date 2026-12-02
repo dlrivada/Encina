@@ -150,7 +150,11 @@ sealed class Gen(Options o, Runner run, Action<string> log)
         Directory.CreateDirectory(o.OutDir);
         File.Delete(OutFile("RopMigration.props")); // an aborted run must not leave a stale state that the tests still import
         var rc = Analyse();
-        if (rc != 0) return rc;
+        if (rc != 0)
+        {
+            File.WriteAllText(OutFile("rop-state.log"), logText.ToString() + $"\naborted with exit code {rc}; see the error printed on stderr\n");
+            return rc;
+        }
         var extra = ReadFileList(OutFile("_fixpoint-excluded.txt")); var usings = ReadList(OutFile("_fixpoint-usings.txt"));
         Emit(extra, usings);
         // the generated ProjectReference removals change project.assets.json: restore must run after the generation
@@ -399,7 +403,7 @@ static class SelfTest
         W(root, "tests/Encina.UnitTests/C/Carrier.cs", "class Carrier { Either<int,int> f; }"); W(root, "tests/Encina.UnitTests/C/DocOnly.cs", "// Either<int,int>\nclass DocOnly { }");
         W(root, "tests/Encina.UnitTests/C/Done.cs", "class Done { }");
         W(root, "tools/ai/rop/RopEntryPoint.cs.template", "internal static class RopEntryPoint { private static int Main() => 0; }\n");
-        string G(string a) { var (c, l) = Proc.Run("git", $"-C \"{root}\" -c user.name=t -c user.email=t@t {a}"); if (c != 0) throw new InvalidOperationException("git " + a + ": " + string.Join('\n', l)); return string.Join('\n', l); }
+        string G(string a) { var (c, l) = Proc.Run("git", $"-C \"{root}\" -c user.name=t -c user.email=t@t -c commit.gpgsign=false -c tag.gpgsign=false {a}"); if (c != 0) throw new InvalidOperationException("git " + a + ": " + string.Join('\n', l)); return string.Join('\n', l); }
         G("init -q"); G("add -A"); G("commit -q -m base");
         var baseSha = G("rev-parse HEAD").Trim();
         var nothing = new Runner((exe, a) => exe == "git" ? Proc.Run(exe, a) : throw new InvalidOperationException("no dotnet call expected on an unchanged branch: " + a));
