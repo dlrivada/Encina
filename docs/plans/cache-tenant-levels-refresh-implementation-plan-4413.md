@@ -466,10 +466,11 @@ Coverage targets (per flag, each set in the pull request named in the row, whose
 | `Encina.Caching/Configuration/CacheLevels.cs`, `Abstractions/ILeveledCacheProvider.cs` | 0 | 0 | 0 | 0 | An enum and an interface have no executable lines |
 | `Encina.Caching/Diagnostics/CacheTenantLevelsLog.cs` | 90 | 0 | 0 | 0 | Generated bodies run in the level and opt-out tests |
 | `Encina.Caching/Tenancy/CacheTenantPolicy.cs`, `TenantCachePolicyResolver.cs`, `CacheTenantPolicyOptions.cs` (PR 2, PR 3) | 100 | 0 | 0 | 0 | The manifest has no row yet because #275 is a plan; this plan sets 100 (pure validation and mapping driven by unit tests, no guard surface in records and internal types) and the larger of the two applies |
-| `Encina.Caching/Tenancy/TenantCacheGovernor.cs`, `ITenantCacheGovernor.cs` (PR 2, PR 3) | 95 | 0 | 0 | 40 | Same: 95 unit (every decision driven by tests) and 40 integration as planned by #275 PR 3; this plan adds no integration test of its own for these files, so 40 is not raised here |
+| `Encina.Caching/Tenancy/TenantCacheGovernor.cs` (PR 2, PR 3) | 95 | 0 | 0 | 40 | Same: 95 unit (every decision driven by tests) and 40 integration as planned by #275 PR 3; this plan adds no integration test of its own for this file, so 40 is not raised here |
+| `Encina.Caching/Tenancy/ITenantCacheGovernor.cs` (PR 2, PR 3) | 100 | 0 | 0 | 0 | The value #275 sets for the interface and its result type (the larger applies, `target-ratchet`) |
 | `Encina.Caching/Behaviors/QueryCachingPipelineBehavior.cs` (PR 2, PR 3) | 98 | 20 | 0 | 0 | The manifest has these exact values today and they are kept; the new private methods are unit tested in the same pull requests |
 | `Encina.Caching/Diagnostics/CachePatternMetrics.TenantPolicies.cs` (PR 3) | 90 | 0 | 0 | 0 | The counter runs in the opt-out test of PR 3 |
-| `Encina.Caching/Recovery/ResilientCacheProvider.cs` (Phase 4, if it applies) | 90 | 0 | 0 | 0 | Set by #278 when it lands; the three forwarders are driven by the Phase 4 unit tests |
+| `Encina.Caching/Recovery/ResilientCacheProvider.cs` (Phase 4, if it applies) | 95 | 0 | 70 | 0 | The values #278 PR 2 sets for this file (unit 95, contract 70; its integration 40 is set later by #278 PR 5, not here); the three forwarders are driven by the Phase 4 unit tests |
 
 The worker measures every flag with `coverage-report.cs` per pull request and reports the numbers; no target is lowered (`target-ratchet`).
 
