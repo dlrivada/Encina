@@ -139,7 +139,7 @@ public static class CryptoShreddingErrors
     public static EncinaError SubjectForgotten(string subjectId) =>
         EncinaErrors.Create(
             code: SubjectForgottenCode,
-            category: ErrorCategory.Internal, // pending decision (#3735 D29)
+            category: ErrorCategory.Conflict,
             message: "The specified data subject has been cryptographically forgotten. "
                 + "PII is permanently unreadable.",
             details: new Dictionary<string, object?>
@@ -238,7 +238,7 @@ public static class CryptoShreddingErrors
     public static EncinaError InvalidSubjectId(string? subjectId) =>
         EncinaErrors.Create(
             code: InvalidSubjectIdCode,
-            category: ErrorCategory.Internal, // pending decision (#3735 D21)
+            category: ErrorCategory.Internal, // pending decision (#3735 D21: split by cause, see #4736)
             message: $"Invalid subject identifier for {SubjectDescription}: "
                 + "the identifier must be a non-empty string.",
             details: new Dictionary<string, object?>

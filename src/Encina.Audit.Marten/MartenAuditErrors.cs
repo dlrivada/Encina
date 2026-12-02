@@ -103,7 +103,7 @@ public static class MartenAuditErrors
     public static EncinaError InvalidResolutionReason() =>
         EncinaErrors.Create(
             code: InvalidResolutionReasonCode,
-            category: ErrorCategory.Internal, // pending decision (#3735 D21)
+            category: ErrorCategory.Validation,
             message: "The resolution reason is not valid: it must be non-blank and at most 500 characters. Nothing was resolved.",
             details: new Dictionary<string, object?>
             {
@@ -131,7 +131,7 @@ public static class MartenAuditErrors
     public static EncinaError InvalidResolutionField() =>
         EncinaErrors.Create(
             code: InvalidResolutionFieldCode,
-            category: ErrorCategory.Internal, // pending decision (#3735 D21)
+            category: ErrorCategory.Validation,
             message: "The field is not valid for the given audit trail and resolution kind. Nothing was resolved.",
             details: new Dictionary<string, object?>
             {
@@ -271,7 +271,7 @@ public static class MartenAuditErrors
         Exception? exception = null) =>
         EncinaErrors.Create(
             code: StoreUnavailableCode,
-            category: ErrorCategory.Internal, // pending decision (#3735 D24)
+            category: ErrorCategory.Internal,
             message: $"Marten audit store is unavailable for operation '{operation}'.",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -288,7 +288,7 @@ public static class MartenAuditErrors
     public static EncinaError InvalidPeriod(string? period) =>
         EncinaErrors.Create(
             code: InvalidPeriodCode,
-            category: ErrorCategory.Internal, // pending decision (#3735 D21)
+            category: ErrorCategory.Validation,
             message: $"Invalid temporal key period: '{period ?? "(null)"}'. Period must be a non-empty string in the expected format (e.g., '2026-03', '2026-Q1', '2026').",
             details: new Dictionary<string, object?>
             {
@@ -304,7 +304,7 @@ public static class MartenAuditErrors
     public static EncinaError InvalidErasureReference() =>
         EncinaErrors.Create(
             code: InvalidErasureReferenceCode,
-            category: ErrorCategory.Internal, // pending decision (#3735 D21)
+            category: ErrorCategory.Validation,
             message: "The erasure reference is not valid: it needs a non-blank request id, a non-blank actor and a request date. No keys were destroyed.",
             details: new Dictionary<string, object?>
             {
@@ -319,7 +319,7 @@ public static class MartenAuditErrors
     public static EncinaError InvalidRetentionReference() =>
         EncinaErrors.Create(
             code: InvalidRetentionReferenceCode,
-            category: ErrorCategory.Internal, // pending decision (#3735 D21)
+            category: ErrorCategory.Validation,
             message: "The retention reference is not valid: it needs a non-blank policy id, a non-blank actor, a cutoff date and an execution date. No keys were destroyed.",
             details: new Dictionary<string, object?>
             {
