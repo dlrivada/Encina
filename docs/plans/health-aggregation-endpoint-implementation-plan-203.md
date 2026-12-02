@@ -16,8 +16,8 @@ What exists today, verified on `origin/main`: `HealthCheckBuilderExtensions` (`s
 
 The plan delivers, on top of the #454 types:
 
-1. `AggregatePath` and `DetailedPath` on the probe options, a response shape with `totalDuration` and per-entry duration (no `data`), and a detailed shape with the `data` dictionary and no description or exception text.
-2. Two endpoints mapped by `MapEncinaHealthChecks`, with mapping-time validation and a fail-closed authorization rule for the detailed one (Design Choice 5).
+1. `AggregatePath`, `DetailedPath` and `DetailedAuthorizationPolicy` on the probe options, a response shape with `totalDuration` and per-entry duration (no `data`), and a detailed shape that reuses the `IncludeDetails` shape of #454 (`data` dictionary) plus the durations, with no description or exception text.
+2. Two endpoints mapped by `MapEncinaHealthChecks`, with mapping-time validation and a fail-closed authorization rule for the detailed one through its own policy property (Design Choice 5); whether the aggregate is mapped by default is Design Choice 10.
 3. An optional result cache with `TimeProvider` (default off), delivered in its own pull request and built only if the maintainer answers Dilemma 2 with the cache.
 
 **Affected packages:**
@@ -125,14 +125,14 @@ The plan delivers, on top of the #454 types:
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Mapping `DetailedPath` without an `AuthorizationPolicy` throws `InvalidOperationException` at mapping time (fail closed)** | Details (counts, data dictionaries) can never be exposed anonymously by accident | A host on an internal-only network must still name a policy |
+| **A) Mapping `DetailedPath` without a `DetailedAuthorizationPolicy` (a property of this plan, separate from the #454 `AuthorizationPolicy`) throws `InvalidOperationException` at mapping time (fail closed)** | Details (counts, data dictionaries) can never be exposed anonymously by accident | A host on an internal-only network must still name a policy |
 | **B) Allow it without a policy and log a warning at mapping time** | The host that set the path opted in; works for internal monitoring without credentials | One missing line exposes internal state |
 
 ### Chosen Option: **A - fail closed** (recommended, pending the maintainer)
 
 ### Rationale
 
-- A follows the fail-closed rule for gates (`AGENTS.md` section 3); B wins on a private cluster network where Prometheus or the kubelet carry no credentials. The default policy of #454 (its Design Choice 12) is a separate pending decision and this plan does not rely on it.
+- A follows the fail-closed rule for gates (`AGENTS.md` section 3); B wins on a private cluster network where Prometheus or the kubelet carry no credentials. The `AuthorizationPolicy` option of #454 (its Design Choice 12, a separate pending decision) gates only the #454 probes; this plan uses its own `DetailedAuthorizationPolicy`, so the kubelet probes of #454 stay credential-free whatever #454 decides, and the two gates are never coupled.
 - Class: Dilemma
 
 </details>
@@ -164,36 +164,76 @@ The plan delivers, on top of the #454 types:
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `MapGet` handlers calling `HealthCheckService.CheckHealthAsync` with the excluded-tags predicate and the Encina writer, status codes 200 for Healthy and Degraded and 503 for Unhealthy as the framework does** | Lets the optional cache wrap the evaluation (a `MapHealthChecks` predicate delegate cannot key a cache) | Re-implements the status-code mapping (three lines) |
-| **B) `MapHealthChecks` with a `HealthCheckOptions.Predicate` and `ResponseWriter`** | The framework mapping | A cache can only wrap the whole service, not an endpoint |
+| **A) `MapGet` handlers calling `HealthCheckService.CheckHealthAsync` with the excluded-tags predicate and the Encina writer, status codes 200 for Healthy and Degraded and 503 for Unhealthy as the framework does** | Full control of the status code and of the writer on each path | Re-implements the status-code mapping (three lines) |
+| **B) `MapHealthChecks` with a `HealthCheckOptions.Predicate` and `ResponseWriter`** | The framework mapping | Status codes and writer are configured through `HealthCheckOptions` per mapping, and the detailed and aggregate endpoints would need two separate option objects |
 
 ### Chosen Option: **A - `MapGet` over `HealthCheckService`**
 
 ### Rationale
 
-- Both satisfy the ASP.NET Core health-check model; A is the form that keeps Phase 2 possible and costs three lines, so it follows the documented `HealthCheckService` API rather than a new mechanism.
+- Both satisfy the ASP.NET Core health-check model; A costs three lines and uses the documented `HealthCheckService.CheckHealthAsync(predicate)` API directly, with no dependency on any pending decision.
 - Class: Trivial
 - Settled by: ASP.NET Core health checks documentation (https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/health-checks) and AGENTS.md section 6 row 4.
 
 </details>
 
 <details>
-<summary><strong>8. No error text, no metric</strong></summary>
+<summary><strong>8. No error message or exception text in response bodies</strong></summary>
 
 ### Options Considered
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Response bodies carry status, check name, duration and, in the detailed report only, the data dictionary; never descriptions or exception text; this plan emits no metric** | Complies with the message rule; one health gauge owner | The aggregate does not show why a check failed |
-| **B) Include the descriptions of the checks** | Easier debugging | Descriptions are free text built by checks and may carry host names |
+| **A) Response bodies never carry `EncinaError.Message` or exception text** | Complies with the message rule | The aggregate does not show why a check failed |
+| **B) Include `EncinaError.Message` or exception text** | Easier debugging | Free text can carry host names, connection details or personal data |
 
 ### Chosen Option: **A**
 
 ### Rationale
 
-- `EncinaError.Message` and exception messages never reach health results; the gauge is built once by #622 Phases (Design Choice 4 there).
+- Only A complies with the rule; B contradicts it.
 - Class: Settled
-- Settled by: AGENTS.md section 3 (EncinaError.Message never reaches health-check results) and ADR-054.
+- Settled by: AGENTS.md section 3 (`EncinaError.Message` never reaches health-check results; exceptions go through `ForLogging()`).
+
+</details>
+
+<details>
+<summary><strong>9. No check description text and no metric in this plan</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Bodies carry status, check name, duration and, in the detailed report only, the data dictionary; no description text; this plan adds no instrument** | Smallest surface; nothing to name under ADR-054 | The aggregate does not show why a check failed |
+| **B) Include the `HealthCheckResult.Description` of each check** | Easier debugging | Descriptions are free text built by each check and may carry host names |
+
+### Chosen Option: **A**
+
+### Rationale
+
+- Both options satisfy AGENTS.md section 3 only when checks never put error text in descriptions, which this plan cannot guarantee for third-party checks; A removes the risk at the cost of detail, and the plan adds no instrument, so there is no metric name or owner to decide here.
+- Class: Trivial
+- Settled by: this plan adds no code that creates a metric; the descriptions stay out of the bodies and a host reads them through its own logging.
+
+</details>
+
+<details>
+<summary><strong>10. Default exposure of the aggregate endpoint</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) `AggregatePath` is null by default; the host sets it (for example `/health`) to enable the aggregate** | Follows the opt-in rule of Design Choice 6; nothing is exposed by a host that already calls `MapEncinaHealthChecks` | One more line for hosts that want the aggregate |
+| **B) `AggregatePath` defaults to `/health`, anonymous, status and check names only** | Works for load balancers and monitors without configuration | Every host that already calls `MapEncinaHealthChecks` starts exposing the names and status of all its checks unauthenticated |
+| **C) `AggregatePath` defaults to `/health` behind its own aggregate policy property** | Names are never anonymous | Probes and load balancers need credentials; the aggregate stops being usable without configuration |
+
+### Chosen Option: **A - disabled by default** (recommended, pending the maintainer)
+
+### Rationale
+
+- A wins on the opt-in principle and on exposure; B wins when the aggregate is expected to be the default load-balancer target with no configuration; C wins when the names must never be anonymous but the endpoint must exist by default.
+- Class: Dilemma
 
 </details>
 
@@ -210,7 +250,7 @@ PR 1 holds exactly these 10 files; it requires the #454 pull requests 1 and 2 me
 
 | # | File | Change |
 |---|------|--------|
-| 1 | `src/Encina.AspNetCore/Health/EncinaProbeOptions.cs` | modify (`AggregatePath` default `/health`, `DetailedPath` default null, `ExcludedTags`) |
+| 1 | `src/Encina.AspNetCore/Health/EncinaProbeOptions.cs` | modify (`AggregatePath` default per Design Choice 10, `DetailedPath` default null, `DetailedAuthorizationPolicy`, `ExcludedTags`; `CacheDuration` is added in PR 2) |
 | 2 | `src/Encina.AspNetCore/Health/EncinaHealthEndpointRouteBuilderExtensions.cs` | modify (map the two endpoints, validation, fail-closed rule) |
 | 3 | `src/Encina.AspNetCore/Health/EncinaProbeResponseWriter.cs` | modify (aggregate and detailed shapes) |
 | 4 | `src/Encina.AspNetCore/Health/HealthCheckLog.cs` | modify (241 mapped, 242 evaluation failed) |
@@ -223,11 +263,11 @@ PR 1 holds exactly these 10 files; it requires the #454 pull requests 1 and 2 me
 
 Tasks:
 
-1. Extend `EncinaProbeOptions` with `AggregatePath` (default `/health`, null disables), `DetailedPath` (null disables, Design Choice 6) and `ExcludedTags`; mapping validates leading slash and that every configured path is distinct from the #454 paths (`InvalidOperationException` at mapping time).
-2. Map the aggregate with a predicate that excludes checks carrying an excluded tag (Design Choice 4); map the detailed endpoint only when `DetailedPath` is set and throw when `AuthorizationPolicy` is null (Design Choice 5, fail closed); apply `RequireAuthorization(policy)`.
-3. The writer emits `{ "status", "totalDuration", "entries": { name: { "status", "duration" } } }` for the aggregate and adds `"data"` for the detailed report; no description, no exception; the failed evaluation returns 503 and logs 242 with the exception type through `ForLogging()`.
+1. Extend `EncinaProbeOptions` with `AggregatePath` (null disables; its default is Design Choice 10, pending the maintainer), `DetailedPath` (null disables, Design Choice 6), `DetailedAuthorizationPolicy` (its own property, null by default; the `AuthorizationPolicy` option of #454 gates only the #454 probes, as its Design Choice 12 decides, and this plan neither reads nor depends on it) and `ExcludedTags`; mapping validates leading slash and that every configured path is distinct from the #454 paths (`InvalidOperationException` at mapping time).
+2. Map the aggregate with a predicate that excludes checks carrying an excluded tag (Design Choice 4); map the detailed endpoint only when `DetailedPath` is set and throw when `DetailedAuthorizationPolicy` is null (Design Choice 5, fail closed); apply `RequireAuthorization(DetailedAuthorizationPolicy)` to the detailed endpoint only. The aggregate endpoint carries no policy of this plan (Design Choice 10).
+3. The writer emits `{ "status", "totalDuration", "entries": { name: { "status", "duration" } } }` for the aggregate; the detailed report reuses the `IncludeDetails` shape of #454 (`{status, entries:{name:{status,data}}}`, #454 Design Choice 5) and only adds `totalDuration` and per-entry `duration`; no description, no exception; the failed evaluation returns 503 and logs 242 with the exception type through `ForLogging()`.
 4. Logging: `HealthCheckLog` (created by #454) gains 241 (`AggregateEndpointsMapped`, paths, Information) and 242 (`HealthReportEvaluationFailed`, Error), inside `AspNetCore` 200-249 and after the ids claimed by #454 (226-229), #355 (230-231), #141 (232) and #3994 (233-240).
-5. Tests and manifest targets with one-sentence justifications: unit (excluded tags, shapes, no message text, 503 on Unhealthy); guard (`MapEncinaHealthChecks` null arguments, the new cases); integration (`/health` 200 and 503, detailed 404 when disabled, mapping throws without a policy, authorized request reads `data`). Targets: `EncinaProbeResponseWriter.cs` unit 90 and guard 15, `EncinaHealthEndpointRouteBuilderExtensions.cs` unit 85, guard 15 (named guard file above) and integration 60, `EncinaProbeOptions.cs` unit 90 and guard 0 (properties only, no parameters for guard tests to reach), never below the manifest.
+5. Tests and manifest targets with one-sentence justifications: unit (excluded tags, shapes, no message text, 503 on Unhealthy); guard (in `MapEncinaHealthChecksGuardTests.cs`: `MapEncinaHealthChecks` null arguments, and the writer cases `WriteAsync_NullContext_Throws` and `WriteAsync_NullReport_Throws`); integration (`/health` 200 and 503, detailed 404 when disabled, mapping throws without `DetailedAuthorizationPolicy`, authorized request reads `data`). Targets: `EncinaProbeResponseWriter.cs` unit 90 and guard 15 (the two writer guard cases above), `EncinaHealthEndpointRouteBuilderExtensions.cs` unit 85, guard 15 (the null-argument cases in the same guard file) and integration 60, `EncinaProbeOptions.cs` unit 90 and guard 0 (properties only, no parameters for guard tests to reach), `HealthCheckLog.cs` unit 70 and guard 0 (source-generated partial methods, no parameters guard tests can reach; same values as #454). Floor: `.github/coverage-manifest/Encina.AspNetCore.json` has no row for these files on main because #454 is not merged, so the floor is the #454 value, raised here if #454 merges higher, and never lowered by this PR.
 
 </details>
 
@@ -244,7 +284,7 @@ Extend the probe options, map /health and the optional detailed endpoint, extend
 
 KEY RULES:
 - No error text or description in any body; the detailed data dictionary only on the authorized detailed endpoint.
-- Mapping throws InvalidOperationException for invalid or duplicate paths and for DetailedPath without a policy.
+- Mapping throws InvalidOperationException for invalid or duplicate paths and for DetailedPath without DetailedAuthorizationPolicy.
 - Evaluation uses HealthCheckService; exceptions logged by type through ForLogging(); no metric here.
 - Zero warnings; PublicAPI lines through mechanical-fixer; Shouldly tests, no Thread.Sleep.
 
@@ -274,7 +314,7 @@ PR 2 holds exactly these 10 files:
 | 6 | `tests/Encina.UnitTests/AspNetCore/Health/HealthReportCacheTests.cs` | new (`FakeTimeProvider`, concurrent callers share one evaluation) |
 | 7 | `tests/Encina.GuardTests/AspNetCore/Health/MapEncinaHealthChecksGuardTests.cs` | modify (negative duration) |
 | 8 | `tests/Encina.IntegrationTests/AspNetCore/Health/AggregateEndpointsIntegrationTests.cs` | modify (second request served from cache) |
-| 9 | `.github/coverage-manifest/Encina.AspNetCore.json` | modify (`mechanical-fixer`; `HealthReportCache.cs` unit 90, guard 0 because the type is internal without guard-reachable parameters) |
+| 9 | `.github/coverage-manifest/Encina.AspNetCore.json` | modify (`mechanical-fixer`; `HealthReportCache.cs` unit 90, guard 0 because the type is internal without guard-reachable parameters; `HealthCheckLog.cs` unit 70 and guard 0 as in PR 1; `EncinaProbeOptions.cs` and the mapping file keep their PR 1 targets) |
 | 10 | `changelog.d/203-health-report-cache.added.md` | new (`mechanical-fixer`) |
 
 Tasks: only a terminal report is cached; a cancelled or faulted evaluation is not; a negative `CacheDuration` throws at mapping time; the cache is per endpoint key (aggregate, detailed) so the detailed data never serves the aggregate; the evaluation uses the application stopping token.
@@ -307,7 +347,7 @@ REFERENCE FILES:
 <details>
 <summary><strong>Tasks</strong></summary>
 
-PR 3 holds exactly these 3 files: `docs/guides/health-checks.md` (aggregate, detailed, cache trade-off, authorization), `src/Encina.AspNetCore/README.md` (example), `docs/engineering/eventid-block-registry.md` (row `| AspNetCore 200-249 | 241-243 | #203 |`). All three through `docs-writer`; no coverage figures typed by hand; an ADR only if Dilemma 1 chooses a new package (its number assigned when the ADR pull request opens).
+PR 3 holds exactly these 3 files: `docs/guides/health-checks.md` (aggregate, detailed, cache trade-off, authorization), `src/Encina.AspNetCore/README.md` (example), `docs/engineering/eventid-block-registry.md` (row `| AspNetCore 200-249 | 241-242 | #203 |`, extended to `241-243` only if the cache of Design Choice 2 is built; the registry row lands in this last PR after the code PRs that claim the ids). All three through `docs-writer`; no coverage figures typed by hand; an ADR only if Dilemma 1 chooses a new package (its number assigned when the ADR pull request opens).
 
 </details>
 
@@ -343,7 +383,7 @@ REFERENCE FILES:
 | ASP.NET Core health checks (`HealthCheckService`, tag predicates) | Aggregate evaluation and status codes |
 | Kubernetes probes | The aggregate is not a probe; probes stay with #454 |
 | AGENTS.md sections 1, 3, 6 | Opt-in, fail closed, no error text, `IEncinaHealthCheck` reuse |
-| ADR-054 | One health gauge owner (#622), conventions |
+| ADR-054 | Metric naming conventions; this plan emits no metric |
 
 ### Existing Encina Infrastructure to Leverage
 
@@ -359,17 +399,17 @@ REFERENCE FILES:
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.AspNetCore` | 241-243 inside the existing 200-249 | Claimed so far: 208-211 #3443, 212-217 #710, 218-225 #2229, 226-229 #454, 230-231 #355, 232 #141, 233-240 #3994; 241-242 PR 1, 243 PR 2; no new range |
+| `Encina.AspNetCore` | 241-242 (243 only if the cache is built) inside the existing 200-249 | Claimed so far: 208-211 #3443, 212-217 #710, 218-225 #2229, 226-229 #454, 230-231 #355, 232 #141, 233-240 #3994; 241-242 PR 1, 243 PR 2 only if Design Choice 2 chooses the cache; no new range |
 
 ### Estimated File Count
 
 | Category | New Files | Modified Files | Notes |
 |----------|-----------|----------------|-------|
-| Production code | 1 | 4 | `HealthReportCache.cs`; options, mapping, writer, log (modified across PRs) |
-| Tests | 3 | 4 | unit (2), integration (1) new; guard and integration modified |
+| Production code | 1 | 7 | `HealthReportCache.cs` new; options (2 PRs), mapping (2 PRs), writer, log (2 PRs) modified |
+| Tests | 3 | 3 | unit (2), integration (1) new; guard (2 PRs) and integration (1) modified |
 | Documentation | 0 | 3 | guide, README, registry |
 | Configuration | 2 | 4 | two changelog fragments; two PublicAPI and two manifest edits |
-| **Total** | **6** | **15** | 23 file changes in 3 pull requests: 10, 10 and 3; each at most 15 files |
+| **Total** | **6** | **17** | 23 file changes in 3 pull requests: 10 (3 new, 7 modified), 10 (3 new, 7 modified) and 3 (3 modified); each at most 15 files |
 
 ---
 
@@ -384,9 +424,9 @@ Encina is a .NET 10 / C# 14 library, pre-1.0. Issue #203 adds an aggregate healt
 detailed endpoint to Encina.AspNetCore on top of the probe contract of #454.
 
 IMPLEMENTATION OVERVIEW:
-1. Options: AggregatePath, DetailedPath (null by default), ExcludedTags, optional CacheDuration.
-2. MapEncinaHealthChecks maps the two endpoints with MapGet over HealthCheckService; detailed requires a policy.
-3. Writer shapes without descriptions or exceptions; EventIds 241-243 in the AspNetCore range.
+1. Options: AggregatePath (default per Design Choice 10), DetailedPath (null by default), DetailedAuthorizationPolicy, ExcludedTags, optional CacheDuration.
+2. MapEncinaHealthChecks maps the two endpoints with MapGet over HealthCheckService; detailed requires its own DetailedAuthorizationPolicy.
+3. Writer shapes without descriptions or exceptions; EventIds 241-242 (243 only with the cache) in the AspNetCore range.
 4. Optional report cache with TimeProvider only if the maintainer chooses it; documentation through docs-writer.
 
 KEY PATTERNS:
@@ -409,7 +449,7 @@ REFERENCE FILES:
 |---|----------|--------|-------|
 | 1 | Caching | ⏭️ Defer | The optional response cache of Design Choice 2 is an endpoint cache, not an `ICacheProvider` use; built only if the maintainer chooses it |
 | 2 | OpenTelemetry | ⏭️ Defer | The health gauge is owned by #622; this plan emits no metric or span |
-| 3 | Structured Logging | ✅ Include | EventIds 241-243 in the existing AspNetCore range, codes and exception types only |
+| 3 | Structured Logging | ✅ Include | EventIds 241-242 (243 only if the cache is built) in the existing AspNetCore range, codes and exception types only |
 | 4 | Health Checks | ✅ Include | This is the feature |
 | 5 | Validation | ✅ Include | Paths, authorization rule and cache duration validated at mapping time |
 | 6 | Resilience | ❌ N/A | No external call of its own; per-check timeouts belong to the checks |
@@ -432,11 +472,11 @@ REFERENCE FILES:
 |--------------|--------|-------|
 | #454 pull requests 1 and 2 (options type, mapping, writer) | Plan on main, code pending | Phase 1 cannot compile before them; names follow what #454 ships |
 | EventId range 200-249 | ✅ Available | 241-249 free after the claims listed above |
-| Maintainer answers to Dilemmas 1, 2, 3, 4 and 5 | Pending | Asked when work starts |
+| Maintainer answers to Dilemmas (Design Choices 1, 2, 3, 4, 5 and 10) | Pending | Asked when work starts |
 
 ---
 
 ## Next Steps
 
-1. The orchestrator asks the maintainer Dilemmas 1 to 5 when work starts (Dilemma 1 together with #454, #181 and #622; Dilemma 3 together with #454 Design Choice 8), records the answers under `## Maintainer Decisions`, then briefs two or three workers.
+1. The orchestrator asks the maintainer Design Choices 1, 2, 3, 4, 5 and 10 (the Dilemmas) when work starts (Dilemma 1 together with #454, #181 and #622; Dilemma 3 together with #454 Design Choice 8), records the answers under `## Maintainer Decisions`, then briefs two or three workers.
 2. After merge, comment on #203 with the result and the differences from the issue text.
