@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Benchmarks.Sharding.SpecificationScatterGatherBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+Intel Xeon 6975P-C 2.97GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.33 GB Total, 11.09 GB Available
+.NET SDK 11.0.100
+  [Host]   : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  ShortRun : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code>Job=ShortRun  IterationCount=3  LaunchCount=1  
+WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method                                         </th><th>ShardCount</th><th>ItemsPerShard</th><th>Mean  </th><th>Error </th><th>StdDev</th><th>Ratio</th><th>Rank</th><th>Gen0</th><th>Gen1</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>&#39;MergeAndOrder with ascending ordering&#39;</td><td>3</td><td>10</td><td>34,373.3 ns</td><td>1,860.93 ns</td><td>102.00 ns</td><td>1.000</td><td>2</td><td>0.0610</td><td>-</td><td>6531 B</td><td>1.00</td>
+</tr><tr><td>&#39;MergeAndOrder without ordering&#39;</td><td>3</td><td>10</td><td>258.6 ns</td><td>14.22 ns</td><td>0.78 ns</td><td>0.008</td><td>1</td><td>0.0043</td><td>-</td><td>376 B</td><td>0.06</td>
+</tr><tr><td>&#39;MergeOrderAndPaginate overfetch (page 1, size 20)&#39;</td><td>3</td><td>10</td><td>34,988.6 ns</td><td>4,248.62 ns</td><td>232.88 ns</td><td>1.018</td><td>2</td><td>0.0610</td><td>-</td><td>6842 B</td><td>1.05</td>
+</tr><tr><td>&#39;MergeOrderAndPaginate large page (page 2, size 100)&#39;</td><td>3</td><td>10</td><td>34,944.0 ns</td><td>3,447.91 ns</td><td>188.99 ns</td><td>1.017</td><td>2</td><td>0.0610</td><td>-</td><td>6531 B</td><td>1.00</td>
+</tr><tr><td>&#39;MergeAndOrder with descending ordering&#39;</td><td>3</td><td>10</td><td>34,749.9 ns</td><td>529.30 ns</td><td>29.01 ns</td><td>1.011</td><td>2</td><td>0.0610</td><td>-</td><td>6531 B</td><td>1.00</td>
+</tr><tr><td>&#39;MergeAndOrder with ascending ordering&#39;</td><td>3</td><td>100</td><td>73,642.1 ns</td><td>5,101.28 ns</td><td>279.62 ns</td><td>1.000</td><td>2</td><td>0.2441</td><td>0.1221</td><td>22726 B</td><td>1.00</td>
+</tr><tr><td>&#39;MergeAndOrder without ordering&#39;</td><td>3</td><td>100</td><td>411.5 ns</td><td>377.34 ns</td><td>20.68 ns</td><td>0.006</td><td>1</td><td>0.0300</td><td>-</td><td>2536 B</td><td>0.11</td>
+</tr><tr><td>&#39;MergeOrderAndPaginate overfetch (page 1, size 20)&#39;</td><td>3</td><td>100</td><td>74,420.0 ns</td><td>6,217.42 ns</td><td>340.80 ns</td><td>1.011</td><td>2</td><td>0.2441</td><td>0.1221</td><td>23037 B</td><td>1.01</td>
+</tr><tr><td>&#39;MergeOrderAndPaginate large page (page 2, size 100)&#39;</td><td>3</td><td>100</td><td>74,472.5 ns</td><td>14,867.32 ns</td><td>814.93 ns</td><td>1.011</td><td>2</td><td>0.2441</td><td>0.1221</td><td>23677 B</td><td>1.04</td>
+</tr><tr><td>&#39;MergeAndOrder with descending ordering&#39;</td><td>3</td><td>100</td><td>85,768.1 ns</td><td>9,737.96 ns</td><td>533.77 ns</td><td>1.165</td><td>2</td><td>0.2441</td><td>0.1221</td><td>22726 B</td><td>1.00</td>
+</tr><tr><td>&#39;MergeAndOrder with ascending ordering&#39;</td><td>25</td><td>10</td><td>61,095.6 ns</td><td>6,444.27 ns</td><td>353.23 ns</td><td>1.00</td><td>2</td><td>0.1221</td><td>-</td><td>19716 B</td><td>1.00</td>
+</tr><tr><td>&#39;MergeAndOrder without ordering&#39;</td><td>25</td><td>10</td><td>1,218.2 ns</td><td>186.34 ns</td><td>10.21 ns</td><td>0.02</td><td>1</td><td>0.0248</td><td>-</td><td>2136 B</td><td>0.11</td>
+</tr><tr><td>&#39;MergeOrderAndPaginate overfetch (page 1, size 20)&#39;</td><td>25</td><td>10</td><td>60,586.6 ns</td><td>2,847.50 ns</td><td>156.08 ns</td><td>0.99</td><td>2</td><td>0.1221</td><td>-</td><td>20028 B</td><td>1.02</td>
+</tr><tr><td>&#39;MergeOrderAndPaginate large page (page 2, size 100)&#39;</td><td>25</td><td>10</td><td>64,444.3 ns</td><td>8,478.41 ns</td><td>464.73 ns</td><td>1.05</td><td>2</td><td>0.2441</td><td>0.1221</td><td>20680 B</td><td>1.05</td>
+</tr><tr><td>&#39;MergeAndOrder with descending ordering&#39;</td><td>25</td><td>10</td><td>71,959.1 ns</td><td>4,574.63 ns</td><td>250.75 ns</td><td>1.18</td><td>2</td><td>0.1221</td><td>-</td><td>19716 B</td><td>1.00</td>
+</tr><tr><td>&#39;MergeAndOrder with ascending ordering&#39;</td><td>25</td><td>100</td><td>489,507.7 ns</td><td>17,796.95 ns</td><td>975.51 ns</td><td>1.000</td><td>2</td><td>0.9766</td><td>-</td><td>154709 B</td><td>1.00</td>
+</tr><tr><td>&#39;MergeAndOrder without ordering&#39;</td><td>25</td><td>100</td><td>2,087.8 ns</td><td>321.83 ns</td><td>17.64 ns</td><td>0.004</td><td>1</td><td>0.2403</td><td>0.0153</td><td>20136 B</td><td>0.13</td>
+</tr><tr><td>&#39;MergeOrderAndPaginate overfetch (page 1, size 20)&#39;</td><td>25</td><td>100</td><td>486,428.3 ns</td><td>7,194.26 ns</td><td>394.34 ns</td><td>0.994</td><td>2</td><td>1.4648</td><td>0.9766</td><td>155035 B</td><td>1.00</td>
+</tr><tr><td>&#39;MergeOrderAndPaginate large page (page 2, size 100)&#39;</td><td>25</td><td>100</td><td>489,551.1 ns</td><td>33,936.16 ns</td><td>1,860.16 ns</td><td>1.000</td><td>2</td><td>0.9766</td><td>-</td><td>155661 B</td><td>1.01</td>
+</tr><tr><td>&#39;MergeAndOrder with descending ordering&#39;</td><td>25</td><td>100</td><td>723,149.4 ns</td><td>12,267.13 ns</td><td>672.40 ns</td><td>1.477</td><td>3</td><td>0.9766</td><td>-</td><td>154709 B</td><td>1.00</td>
+</tr></tbody></table>
+</body>
+</html>
