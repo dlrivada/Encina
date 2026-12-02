@@ -840,7 +840,7 @@ public class AuditInterceptorTests
     #region No user id in logs (#1705, finding 4)
 
     [Fact]
-    public async Task SaveChangesAsync_LogsEvent3000_WithTheIdentityKind_NeverTheUserId()
+    public async Task SaveChangesAsync_LogsEvent20150_WithTheIdentityKind_NeverTheUserId()
     {
         const string sentinel = "sentinel-audit-4b2f";
         var logger = new Microsoft.Extensions.Logging.Testing.FakeLogger<AuditInterceptor>();

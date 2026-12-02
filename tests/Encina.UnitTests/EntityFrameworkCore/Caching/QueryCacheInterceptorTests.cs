@@ -290,7 +290,7 @@ public class QueryCacheInterceptorTests
     [Theory]
     [InlineData(null)]
     [InlineData("")]
-    public async Task ReaderExecutingAsync_MultiTenantWithoutATenant_BypassesTheCache_AndLogs3060(string? tenant)
+    public async Task ReaderExecutingAsync_MultiTenantWithoutATenant_BypassesTheCache_AndLogs20210(string? tenant)
     {
         var logger = new Microsoft.Extensions.Logging.Testing.FakeLogger<QueryCacheInterceptor>();
         EnableMultiTenancy(RequestContext.CreateForTest(tenantId: tenant));

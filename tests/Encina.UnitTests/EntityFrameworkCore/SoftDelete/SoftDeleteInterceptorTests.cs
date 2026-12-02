@@ -265,7 +265,7 @@ public sealed class SoftDeleteInterceptorTests : IDisposable
     }
 
     [Fact]
-    public async Task SaveChangesAsync_LogsEvent3050_WithTheIdentityKind_NeverTheUserId()
+    public async Task SaveChangesAsync_LogsEvent20200_WithTheIdentityKind_NeverTheUserId()
     {
         // #1705, finding 4: no user id reaches the soft-delete log.
         const string sentinel = "sentinel-softdelete-8e1a";
