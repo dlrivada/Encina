@@ -25,13 +25,22 @@ using Microsoft.CodeAnalysis.Text;
 CultureInfo.CurrentUICulture = CultureInfo.DefaultThreadCurrentUICulture = new CultureInfo("en-US");
 var cli = Cli.Parse(args);
 if (cli.ContainsKey("--help")) { Console.WriteLine(Cli.Usage); return 0; }
-if (cli.ContainsKey("--self-test")) { SelfTest.Keep = cli.ContainsKey("--keep"); return SelfTest.Run(cli.ContainsKey("--no-e2e"), Cli.Norm(cli.GetValueOrDefault("--root", "."))); }
-if (!cli.TryGetValue("--package", out var package)) { Console.Error.WriteLine("--package <name> is required"); Console.Error.WriteLine(Cli.Usage); return 2; }
-var root = Cli.Norm(cli.GetValueOrDefault("--root", "."));
-var o = new GateOptions(root, package, cli.GetValueOrDefault("--base", "origin/main"), cli.ContainsKey("--worktree"),
-    Cli.Norm(cli.GetValueOrDefault("--out", Path.Combine(root, "artifacts", "rop", "gate"))), cli.ContainsKey("--no-restore"),
-    cli.ContainsKey("--verbose"), cli.ContainsKey("--format"), new Regex(cli.GetValueOrDefault("--carrier", Cli.DefaultCarrier), RegexOptions.Compiled));
-return Gate.Run(o, Proc.Run, Console.WriteLine);
+try
+{
+    if (cli.ContainsKey("--self-test")) { SelfTest.Keep = cli.ContainsKey("--keep"); return SelfTest.Run(cli.ContainsKey("--no-e2e"), Cli.Norm(cli.GetValueOrDefault("--root", "."))); }
+    if (!cli.TryGetValue("--package", out var package)) { Console.Error.WriteLine("--package <name> is required"); Console.Error.WriteLine(Cli.Usage); return 2; }
+    var root = Cli.Norm(cli.GetValueOrDefault("--root", "."));
+    var o = new GateOptions(root, package, cli.GetValueOrDefault("--base", "origin/main"), cli.ContainsKey("--worktree"),
+        Cli.Norm(cli.GetValueOrDefault("--out", Path.Combine(root, "artifacts", "rop", "gate"))), cli.ContainsKey("--no-restore"),
+        cli.ContainsKey("--verbose"), cli.ContainsKey("--format"), new Regex(cli.GetValueOrDefault("--carrier", Cli.DefaultCarrier), RegexOptions.Compiled));
+    return Gate.Run(o, Proc.Run, Console.WriteLine);
+}
+// every failure to even run the gate (IO, git or dotnet missing, a bad --carrier regex, ...) is exit 2, never a pass and never an unhandled crash
+catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or ArgumentException or InvalidOperationException or RegexParseException or NotSupportedException)
+{
+    Console.Error.WriteLine($"infrastructure error: {e.GetType().Name}: {e.Message}");
+    return 2;
+}
 
 sealed record GateOptions(string Root, string Package, string BaseRef, bool Worktree, string OutDir, bool NoRestore, bool Verbose, bool Format, Regex Carrier);
 sealed record Diag(string File, int Line, string Code, string Msg);
@@ -204,7 +213,8 @@ sealed class Classifier(DeclIndex ix, Func<string, bool> isNotDone, Func<string,
                 // would excuse a leftover call on the migrated type whenever any removed type has a member of that name.
                 if (q.Count < 2) return null;
                 var recv = Names.Simple(q[0]);
-                if (ix.Types.Contains(recv)) return "receiver type declared in a not-done file";
+                // a partial type with a cut part is declared in a removed file too, but its remaining parts are migrated code: only keyed pairs are excused
+                if (ix.Types.Contains(recv) && !ix.PartialTypesWithRemovedParts.Contains(recv)) return "receiver type declared in a not-done file";
                 return ix.DeclaredOn(recv, q[1]) ? "member declared on the receiver (or base/partial) in a not-done file" : null;
             case "CS0535": case "CS0534":
                 if (q.Count < 2) return null;
@@ -237,7 +247,7 @@ sealed class Classifier(DeclIndex ix, Func<string, bool> isNotDone, Func<string,
         if (d.Code == "RS0017")
         {
             var declaring = accessor ? parts[^3] : parts.Length >= 2 ? parts[^2] : "";
-            if (ix.Types.Contains(declaring)) return "declaring type declared in a not-done file";
+            if (ix.Types.Contains(declaring) && !ix.PartialTypesWithRemovedParts.Contains(declaring)) return "declaring type declared in a not-done file";
         }
         // the declared signature no longer matches only because a parameter or return type is now an error type
         var full = q[0];
@@ -289,6 +299,11 @@ static class Gate
         var pdir = Path.Combine(o.Root, "src", o.Package);
         var proj = Path.Combine(pdir, o.Package + ".csproj");
         if (!File.Exists(proj)) { Console.Error.WriteLine($"infrastructure error: {proj} does not exist"); return 2; }
+        // a --root below the repository gives paths that are not the repository's: the diff would be empty and the gate would pass vacuously
+        var (tc, tout, _) = run("git", $"-C \"{o.Root}\" rev-parse --show-toplevel", null);
+        if (tc != 0 || tout.FirstOrDefault(s => s.Length > 0) is not { } top
+            || !Cli.PathCmp.Equals(Cli.Norm(top).TrimEnd(Path.DirectorySeparatorChar), o.Root.TrimEnd(Path.DirectorySeparatorChar)))
+        { Console.Error.WriteLine($"infrastructure error: --root {o.Root} is not the top level of a git repository"); return 2; }
         Directory.CreateDirectory(o.OutDir);
         string Rel(string f) => f.StartsWith(o.Root, OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase) ? Path.GetRelativePath(o.Root, f).Replace('\\', '/') : f;
 
@@ -325,6 +340,7 @@ static class Gate
         var (mc, mout, merr) = run("dotnet",
             $"msbuild \"{proj}\" {(o.NoRestore ? "" : "-restore ")}-p:Configuration=Release -t:Compile -p:SkipCompilerExecution=true -p:ProvideCommandLineArgs=true -p:BuildProjectReferences=false -p:CustomBeforeMicrosoftCSharpTargets=\"{propsPath}\" -getItem:CscCommandLineArgs", o.Root);
         File.WriteAllLines(Path.Combine(o.OutDir, $"_gate-{o.Package}-msbuild.log"), mout.Concat(merr));
+        if (mc != 0) { Console.Error.WriteLine($"infrastructure error: msbuild exited {mc}: {mout.Concat(merr).FirstOrDefault(l => l.Contains("error", StringComparison.OrdinalIgnoreCase))?.Trim() ?? "see the msbuild log"}"); return 2; }
         string[] cargs;
         try
         {
@@ -339,6 +355,14 @@ static class Gate
         }
 
         var parsed = CSharpCommandLineParser.Default.Parse(cargs, pdir, sdkDirectory: null);
+        if (parsed.Errors.Any(e => e.Id == "CS1617"))
+        {
+            // the repository's LangVersion can be newer than the Roslyn this tool references (CS1617): compile as preview, said out loud
+            var lv = cargs.FirstOrDefault(a => a.StartsWith("/langversion:", StringComparison.OrdinalIgnoreCase) || a.StartsWith("-langversion:", StringComparison.OrdinalIgnoreCase));
+            log($"warning: {lv} is not known to the Roslyn of this tool: compiling with /langversion:preview");
+            parsed = CSharpCommandLineParser.Default.Parse([.. cargs.Select(a => a == lv ? "/langversion:preview" : a)], pdir, sdkDirectory: null);
+        }
+        if (parsed.Errors.Length > 0) { Console.Error.WriteLine("infrastructure error: the csc command line does not parse: " + string.Join("; ", parsed.Errors.Take(3).Select(e => e.GetMessage(CultureInfo.InvariantCulture)))); return 2; }
         var trees = parsed.SourceFiles.Select(s => { var p = Cli.Norm(s.Path); return CSharpSyntaxTree.ParseText(File.ReadAllText(p), parsed.ParseOptions, p); }).ToList();
         var mrefs = parsed.MetadataReferences.Select(r => (MetadataReference)MetadataReference.CreateFromFile(Cli.Norm(r.Reference))).ToList();
         var compilation = CSharpCompilation.Create(Path.GetFileNameWithoutExtension(parsed.OutputFileName), trees, mrefs, parsed.CompilationOptions);
@@ -346,6 +370,13 @@ static class Gate
         var anRefs = parsed.AnalyzerReferences.Select(a => new AnalyzerFileReference(Path.GetFullPath(Cli.Norm(a.FilePath), pdir), loader)).ToList();
         // the same file can arrive twice (a project item and a package item): a raw list gives false RS0025
         var additional = parsed.AdditionalFiles.Select(a => Cli.Norm(Path.GetFullPath(a.Path, pdir))).Distinct(Cli.PathCmp).Select(a => (AdditionalText)new FileText(a)).ToList();
+        // an analyzer or generator that cannot be loaded would silently check less: any load failure is an infrastructure error
+        var loadFailures = new List<string>();
+        foreach (var a in anRefs)
+        {
+            if (!File.Exists(a.FullPath)) loadFailures.Add("missing file " + a.FullPath);
+            a.AnalyzerLoadFailed += (_, e) => { lock (loadFailures) loadFailures.Add($"{Path.GetFileName(a.FullPath)}: {e.ErrorCode} {e.TypeName} {e.Message}"); };
+        }
         var generators = anRefs.SelectMany(a => a.GetGenerators(LanguageNames.CSharp)).ToList();
         GeneratorDriver driver = CSharpGeneratorDriver.Create(generators, additional, (CSharpParseOptions)parsed.ParseOptions);
         driver.RunGeneratorsAndUpdateCompilation(compilation, out var withGen, out _);
@@ -355,13 +386,19 @@ static class Gate
             .SelectMany(a => a.GetAnalyzers(LanguageNames.CSharp)).ToList();
         if (publicApi.Count > 0)
             all.AddRange(withGen.WithAnalyzers([.. publicApi], new AnalyzerOptions([.. additional])).GetAnalyzerDiagnosticsAsync().GetAwaiter().GetResult());
+        else if (additional.Any(a => Path.GetFileName(a.Path).StartsWith("PublicAPI.", StringComparison.OrdinalIgnoreCase)))
+            loadFailures.Add("the package has PublicAPI.* files but no PublicApiAnalyzers ran: its public API would go unchecked");
+        if (loadFailures.Count > 0)
+        {
+            foreach (var f in loadFailures.Take(5)) Console.Error.WriteLine("infrastructure error: " + f);
+            return 2;
+        }
         var nowarn = parsed.CompilationOptions.SpecificDiagnosticOptions.Where(kv => kv.Value == ReportDiagnostic.Suppress).Select(kv => kv.Key).ToHashSet(StringComparer.Ordinal);
         var diags = all.Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning && !nowarn.Contains(d.Id) && !d.IsSuppressed)
             .Select(d => new Diag(d.Location.SourceTree?.FilePath is { Length: > 0 } fp ? Cli.Norm(fp) : d.Location.GetLineSpan().Path ?? "",
                 d.Location.GetLineSpan().StartLinePosition.Line + 1, d.Id, d.GetMessage(CultureInfo.InvariantCulture)))
             .Distinct().ToList();
         log($"roslyn: {trees.Count} trees, {generators.Count} generators, {publicApi.Count} public API analyzers, {all.Count} raw diagnostics");
-        if (publicApi.Count == 0) log("warning: no PublicApiAnalyzers in the csc command line: the public API files are not checked");
 
         var classifier = new Classifier(ix, f => fileSet.Contains(f) && !changed.Contains(f), f => texts.TryGetValue(f, out var t) ? t : File.Exists(f) ? File.ReadAllText(f) : null);
         var classified = classifier.Classify(diags);
@@ -469,9 +506,41 @@ static class SelfTest
         var cascade = cl.Classify([new Diag(done, 1, "CS0246", "The type or namespace name 'Widget' could not be found"), new Diag(done, 1, "CS0165", "Use of unassigned local variable 'r'")]);
         Check("CS0165 for an out local of a call with a tolerated diagnostic is tolerated", cascade[1].Reason != null);
         Check("CS0165 with no tolerated diagnostic on its line fails", cl.Classify([new Diag(done, 1, "CS0165", "Use of unassigned local variable 'r'")])[0].Reason == null);
-        Check("a path that differs only in case is a different file on Linux", OperatingSystem.IsLinux() == !Cli.PathCmp.Equals("/a/B.cs", "/a/b.cs"));
+        // Encina is a partial type with a cut part: a member that no cut part declares is a real failure, whatever the type's tolerance
+        Check("CS1061 wrong member on a partial type with a cut part fails through the keyed path", R("CS1061", "'Encina' does not contain a definition for 'Nope' and no accessible extension method") == null);
+        Check("CS0117 wrong member on a partial type with a cut part fails through the keyed path", R("CS0117", "'Encina' does not contain a definition for 'Nope'") == null);
+        Check("CS1061 right member on a partial type with a cut part is tolerated through the keyed path", R("CS1061", "'Encina' does not contain a definition for 'Publish' and no accessible extension method") != null);
+        Check("RS0017 of an unknown member of a partial type with a cut part fails", R("RS0017", "Symbol 'Encina.Gone.Deep.Encina.Nope() -> void' is part of the declared API, but is either not public or could not be found") == null);
+        Infrastructure();
         Check("Cli.Norm accepts backslashes", Cli.Norm(@"a\b").EndsWith(Path.Combine("a", "b"), StringComparison.Ordinal));
         Check("carrier text in comments does not count", !Gate.IsCarrier("// uses Either<A,B>\nclass X {}", new Regex(Cli.DefaultCarrier)) && Gate.IsCarrier("var s = \"Either<\";", new Regex(Cli.DefaultCarrier)));
+    }
+
+    // exit 2 paths, driven with a scripted runner: none of them may ever look like a pass
+    static void Infrastructure()
+    {
+        var tmp = Path.Combine(Path.GetTempPath(), "rop-gate-infra-" + Guid.NewGuid().ToString("N"));
+        var proj = Path.Combine(tmp, "src", "P", "P.csproj");
+        Directory.CreateDirectory(Path.GetDirectoryName(proj)!);
+        File.WriteAllText(proj, "<Project/>");
+        try
+        {
+            var carrier = new Regex(Cli.DefaultCarrier);
+            GateOptions Opts(string root) => new(root, "P", "origin/main", false, Path.Combine(root, "out"), true, false, false, carrier);
+            Runner Scripted(string top, int msbuildExit) => (exe, a, _) =>
+                exe == "git" && a.Contains("rev-parse", StringComparison.Ordinal) ? (0, [top], [])
+                : exe == "git" ? (0, [], [])
+                : (msbuildExit, [], ["error MSB1000: scripted"]);
+            var quiet = Console.Error;
+            Console.SetError(TextWriter.Null);
+            int Exit(GateOptions o, Runner r) { try { return Gate.Run(o, r, _ => { }); } finally { Console.SetError(quiet); } }
+            Check("exit 2 when the package csproj is missing", Exit(Opts(Path.Combine(tmp, "nowhere")), Scripted(Path.Combine(tmp, "nowhere"), 0)) == 2);
+            Console.SetError(TextWriter.Null);
+            Check("exit 2 when --root is not the git top level", Exit(Opts(tmp), Scripted(Path.GetDirectoryName(tmp)!, 0)) == 2);
+            Console.SetError(TextWriter.Null);
+            Check("exit 2 when msbuild fails", Exit(Opts(tmp), Scripted(tmp, 1)) == 2);
+        }
+        finally { Directory.Delete(tmp, true); }
     }
 
     static string Git(string dir, string a)
