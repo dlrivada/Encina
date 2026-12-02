@@ -5,6 +5,7 @@
 > **Complexity**: High (9 phases, Marten event sourcing, 2 aggregates, 2 inline projections, public API replacement, ~50 files)
 > **Estimated Scope**: ~1,900-2,400 lines of production code + ~1,800-2,300 lines of tests
 > **Supersedes**: `docs/plans/aiact-marten-es-migration-plan.md` (the issue's original plan, written before the 2026-10 rules; this plan replaces it and the old file is deleted in Phase 9)
+> **Amendment (2026-12-02, Refs #847)**: aggregate commands follow [ADR-053](../architecture/adr/053-aggregate-rule-violations-return-either.md) (accepted 2026-10-22): they return `Either<EncinaError, Unit>` (static factories `Either<EncinaError, TAggregate>`) and an invalid transition is `Left(AIActErrors.InvalidStateTransition)`, not an `InvalidOperationException`; the services compose with `Bind`/`Match` and no longer catch it. Phases 1, 3 and 8 and the combined prompt changed accordingly; no Dilemma, file list or target changed.
 > **Follow-ups that depend on this plan**: [#842](https://github.com/dlrivada/Encina/issues/842) (Art. 12 record-keeping, plan `docs/plans/aiact-record-keeping-implementation-plan-842.md`, PR #1962), [#839](https://github.com/dlrivada/Encina/issues/839) (Art. 14 workflow)
 
 ---
@@ -231,17 +232,17 @@ We recommend A. The session is the unit an auditor follows and the unit #839's g
    - `HumanDecisionOverridden(Guid SessionId, string OverriddenBy, HumanOversightDecision PreviousDecision, HumanOversightDecision NewDecision, string Reason, DateTimeOffset OccurredAtUtc)`
 7. **Create `Aggregates/AISystemAggregate.cs`** — `public sealed class AISystemAggregate : AggregateBase`
    - Properties (private set): `SystemId`, `Name`, `Category`, `RiskLevel`, `ProhibitedPractices`, `Provider`, `Version`, `Description`, `DeploymentContext`, `Status`, `RegisteredBy`, `RegisteredAtUtc`, `LastReclassifiedAtUtc`, `DecommissionedAtUtc`, `TenantId`, `ModuleId`.
-   - `public static AISystemAggregate Register(Guid streamId, string systemId, string name, AISystemCategory category, AIRiskLevel riskLevel, IReadOnlyList<ProhibitedPractice> prohibitedPractices, string registeredBy, DateTimeOffset occurredAtUtc, string? provider = null, string? version = null, string? description = null, string? deploymentContext = null, string? tenantId = null, string? moduleId = null)`
-   - `public void Reclassify(AIRiskLevel newRiskLevel, AISystemCategory newCategory, IReadOnlyList<ProhibitedPractice> prohibitedPractices, string reason, string reclassifiedBy, DateTimeOffset occurredAtUtc)` — throws `InvalidOperationException` when `Decommissioned` or when nothing changes.
-   - `public void Decommission(string reason, string decommissionedBy, DateTimeOffset occurredAtUtc)` — throws when already decommissioned.
-   - `public void Reactivate(string reason, string reactivatedBy, DateTimeOffset occurredAtUtc)` — throws unless decommissioned.
+   - `public static Either<EncinaError, AISystemAggregate> Register(Guid streamId, string systemId, string name, AISystemCategory category, AIRiskLevel riskLevel, IReadOnlyList<ProhibitedPractice> prohibitedPractices, string registeredBy, DateTimeOffset occurredAtUtc, string? provider = null, string? version = null, string? description = null, string? deploymentContext = null, string? tenantId = null, string? moduleId = null)`
+   - `public Either<EncinaError, Unit> Reclassify(AIRiskLevel newRiskLevel, AISystemCategory newCategory, IReadOnlyList<ProhibitedPractice> prohibitedPractices, string reason, string reclassifiedBy, DateTimeOffset occurredAtUtc)` — returns `Left(AIActErrors.InvalidStateTransition ...)` when `Decommissioned` or when nothing changes; the rule is decided before `RaiseEvent` (ADR-053, no exception on the rule path).
+   - `public Either<EncinaError, Unit> Decommission(string reason, string decommissionedBy, DateTimeOffset occurredAtUtc)` — returns `Left(AIActErrors.InvalidStateTransition ...)` when already decommissioned.
+   - `public Either<EncinaError, Unit> Reactivate(string reason, string reactivatedBy, DateTimeOffset occurredAtUtc)` — returns `Left(AIActErrors.InvalidStateTransition ...)` unless decommissioned.
    - `protected override void Apply(object domainEvent)` — `switch` over the four events (`// crap-exempt: single-question switch` allowed).
 8. **Create `Aggregates/HumanOversightAggregate.cs`** — `public sealed class HumanOversightAggregate : AggregateBase`
    - Properties: `SystemId`, `RequestTypeName`, `CorrelationId`, `Reason`, `Status`, `Decision`, `Rationale`, `ReviewerId`, `RequestedBy`, `RequestedAtUtc`, `DecidedAtUtc`, `EscalatedTo`, `TenantId`, `ModuleId`.
-   - `public static HumanOversightAggregate Request(Guid sessionId, string systemId, string requestTypeName, string? correlationId, string reason, string requestedBy, DateTimeOffset occurredAtUtc, string? tenantId = null, string? moduleId = null)`
-   - `public void RecordDecision(string reviewerId, HumanOversightDecision decision, string rationale, DateTimeOffset occurredAtUtc)` — allowed from `Requested` or `Escalated`; rationale required (Art. 14(4)).
-   - `public void Escalate(string escalatedBy, string escalatedTo, string reason, DateTimeOffset occurredAtUtc)` — allowed from `Requested` or `Decided`.
-   - `public void Override(string overriddenBy, HumanOversightDecision newDecision, string reason, DateTimeOffset occurredAtUtc)` — allowed from `Decided` or `Overridden`, and only when `newDecision` differs.
+   - `public static Either<EncinaError, HumanOversightAggregate> Request(Guid sessionId, string systemId, string requestTypeName, string? correlationId, string reason, string requestedBy, DateTimeOffset occurredAtUtc, string? tenantId = null, string? moduleId = null)`
+   - `public Either<EncinaError, Unit> RecordDecision(string reviewerId, HumanOversightDecision decision, string rationale, DateTimeOffset occurredAtUtc)` — allowed from `Requested` or `Escalated`, otherwise `Left(AIActErrors.InvalidStateTransition ...)`; rationale required (Art. 14(4)).
+   - `public Either<EncinaError, Unit> Escalate(string escalatedBy, string escalatedTo, string reason, DateTimeOffset occurredAtUtc)` — allowed from `Requested` or `Decided`, otherwise `Left(AIActErrors.InvalidStateTransition ...)`.
+   - `public Either<EncinaError, Unit> Override(string overriddenBy, HumanOversightDecision newDecision, string reason, DateTimeOffset occurredAtUtc)` — allowed from `Decided` or `Overridden`, and only when `newDecision` differs, otherwise `Left(AIActErrors.InvalidStateTransition ...)`.
    - `public bool IsApproved => Decision == HumanOversightDecision.Approved && Status is HumanOversightStatus.Decided or HumanOversightStatus.Overridden`.
 9. **Create `AIActStreamIds.cs`** — `internal static class AIActStreamIds` with `public static Guid ForSystem(string? tenantId, string systemId)` (RFC 9562 UUIDv5, SHA-1 over a fixed AIAct namespace `Guid` plus `tenantId ?? string.Empty` + `'\u001F'` + `systemId`). Only with Design Choice 3A.
 10. **Delete** `Model/ReclassificationRecord.cs` (replaced by `AISystemReclassified`) and `Notifications/AISystemReclassifiedNotification.cs` (replaced by the event, which is an `INotification`).
@@ -278,7 +279,9 @@ KEY RULES:
 - Events are sealed records implementing INotification; UTC timestamps end in AtUtc; TenantId/ModuleId on the
   first event of each stream.
 - Aggregates extend AggregateBase (Encina.DomainModeling), raise events with RaiseEvent(), rebuild in Apply().
-- Invalid transitions throw InvalidOperationException (the service maps it to an EncinaError); guards use
+- ADR-053: commands return Either<EncinaError, Unit> (static factories Either<EncinaError, TAggregate>) and the
+  rule code is decided before RaiseEvent; an invalid transition is Left(AIActErrors.InvalidStateTransition),
+  never an exception (ADR-062 ErrorCategory per its rules). Argument guards (programmer errors) stay
   ArgumentException.ThrowIfNullOrWhiteSpace / ArgumentNullException.ThrowIfNull.
 - No DateTime.UtcNow: timestamps are parameters supplied by the service from TimeProvider.
 - Keep every changed method at CRAP <= 10; the Apply switch may carry "// crap-exempt: single-question switch — <reason>".
@@ -381,7 +384,7 @@ REFERENCE FILES:
    - `RequiresHumanReviewAsync<TRequest>(TRequest request, CancellationToken)` is **not** carried over; the attribute check moves to the validator (Phase 4).
 4. **Create `Services/DefaultAISystemService.cs`** — `internal sealed class DefaultAISystemService : IAISystemService`
    - Constructor: `IAggregateRepository<AISystemAggregate> repository`, `IReadModelRepository<AISystemReadModel> readModelRepository`, `IDocumentSession session` (history only), `ICacheProvider cache`, `TimeProvider timeProvider`, `IRequestContextAccessor requestContextAccessor`, `IOptions<AIActOptions> options`, `ILogger<DefaultAISystemService> logger`, `ITenantProvider? tenantProvider = null`.
-   - Writes: resolve tenant (Phase 6) → `AIActStreamIds.ForSystem(tenant, systemId)` → `CreateAsync`/`LoadAsync`+command+`SaveAsync` → awaited cache invalidation (Design Choice 6C) → metric + log. `MartenErrorCodes.StreamAlreadyExists` maps to `SystemAlreadyRegistered`; `InvalidOperationException` maps to `AIActErrors.InvalidStateTransition`; any other exception to `AIActErrors.ServiceError(operation, ex)` logged through `ex.ForLogging()`.
+   - Writes: resolve tenant (Phase 6) → `AIActStreamIds.ForSystem(tenant, systemId)` → `CreateAsync`/`LoadAsync`+command (composed with `Bind`/`Match`; the aggregate's `Left(InvalidStateTransition)` flows through unchanged, no `catch` of `InvalidOperationException`)+`SaveAsync` → awaited cache invalidation (Design Choice 6C) → metric + log. Only infrastructure failures are handled at the service boundary: `MartenErrorCodes.StreamAlreadyExists` maps to `SystemAlreadyRegistered`; any other exception to `AIActErrors.ServiceError(operation, ex)` logged through `ex.ForLogging()`.
    - Reads: cache key `aiact:tenant:{segment}:system:{streamId}`; fallback `GetByIdAsync(streamId)`; lists via `QueryAsync` filtered by `TenantId`.
 5. **Create `Services/DefaultHumanOversightService.cs`** — same shape with `IAggregateRepository<HumanOversightAggregate>` and `IReadModelRepository<HumanOversightReadModel>`; `RequestOversightAsync` rejects an unknown or decommissioned system (`FindActiveSystemAsync` through `IAISystemService`); session ids from `Guid.CreateVersion7(timeProvider.GetUtcNow())`; no cache.
 6. **Modify `AIActErrors.cs`** (class at line 22): add `SystemAlreadyRegisteredCode = "aiact.system_already_registered"`, `SystemDecommissionedCode = "aiact.system_decommissioned"`, `OversightSessionNotFoundCode = "aiact.oversight_session_not_found"`, `InvalidStateTransitionCode = "aiact.invalid_state_transition"`, `TenantContextRequiredCode = "aiact.tenant_context_required"`, `ServiceErrorCode = "aiact.service_error"` with factory methods; the existing `SystemNotRegisteredCode` (line 44) gets a factory if missing. Messages never contain an exception message.
@@ -565,7 +568,7 @@ REFERENCE FILES:
 2. **Module scope**: `ModuleId` from `IModuleExecutionContext.CurrentModule` (`src/Encina/Modules/Isolation/IModuleExecutionContext.cs:58`), optional dependency, stamped on `AISystemRegistered` and `HumanOversightRequested`; module-scoped enforcement stays in #846.
 3. **Cache keys** contain the tenant segment (`aiact:tenant:{segment}:system:{streamId}`); never a key without tenant in a multi-tenant application (#1315, #1949).
 4. **Transactions**: event append and inline projection commit in one `SaveChangesAsync` (Marten); no extra unit of work.
-5. **Idempotency**: registration idempotent by stream id; projection handlers idempotent; commands that would not change state throw and map to `InvalidStateTransition` (no duplicate events).
+5. **Idempotency**: registration idempotent by stream id; projection handlers idempotent; commands that would not change state return `Left(InvalidStateTransition)` (no duplicate events).
 6. **Resilience**: deferred to the issue drafted by the #842 plan, `artifacts/issues/plan-842-aiact-marten-resilience.md` (worktree `wplans03`, to be opened by the orchestrator), which already names #847's aggregate saves. No second issue file.
 
 </details>
@@ -659,7 +662,7 @@ REFERENCE FILES:
 <summary><strong>Tasks</strong></summary>
 
 1. **Unit** (`tests/Encina.UnitTests/Compliance/AIAct/`):
-   - `Aggregates/AISystemAggregateTests.cs`, `Aggregates/HumanOversightAggregateTests.cs` — every transition and every invalid transition.
+   - `Aggregates/AISystemAggregateTests.cs`, `Aggregates/HumanOversightAggregateTests.cs` — every transition (Right, event raised) and every invalid transition (returns `Left` with code `aiact.invalid_state_transition`, no event raised, no exception).
    - `ReadModels/AISystemProjectionTests.cs`, `ReadModels/HumanOversightProjectionTests.cs` — creation, each handler, idempotency.
    - `Services/DefaultAISystemServiceTests.cs`, `Services/DefaultHumanOversightServiceTests.cs` — NSubstitute mocks of `IAggregateRepository<T>`/`IReadModelRepository<T>`/`ICacheProvider`; `StreamAlreadyExists` mapping, awaited invalidation failure returns `Left`, tenant required/opt-out/mismatch, error codes never carry exception messages.
    - `AIActStreamIdsTests.cs` — determinism, tenant separation, RFC 9562 version and variant bits.
@@ -865,7 +868,9 @@ Phase 9: XML docs, changelog fragment, README, feature page, ADR, PublicAPI, bui
 KEY PATTERNS:
 - Aggregates extend AggregateBase, RaiseEvent() + Apply(); events are sealed records implementing INotification.
 - Services: IAggregateRepository<T> for writes, IReadModelRepository<T> for reads, ICacheProvider with awaited
-  invalidation; InvalidOperationException -> InvalidStateTransition; StreamAlreadyExists -> SystemAlreadyRegistered.
+  invalidation; aggregate commands return Either (ADR-053), compose with Bind/Match, no catch of
+  InvalidOperationException, an invalid transition is Left(InvalidStateTransition); StreamAlreadyExists ->
+  SystemAlreadyRegistered.
 - TimeProvider for timestamps; TryAdd* registrations; scoped services; hosted service uses a scope.
 - Never log EncinaError.Message, exception messages or actor ids; ex.ForLogging() for exceptions.
 - Out of scope: per-use Art. 12 records (#842), oversight gate and review queue (#839), per-tenant options (#845),

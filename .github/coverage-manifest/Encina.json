@@ -512,7 +512,11 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 90 },
+      "justifications": {
+        "unit": "Publish dispatch, handler resolution, error aggregation and activities are driven by the notification unit tests (measured 93% on 2026-12-01, #4564)."
+      }
     },
     "Dispatchers/Encina.RequestDispatcher.cs": {
       "defaultTests": [
@@ -1566,7 +1570,7 @@
       "targets": { "unit": 95, "guard": 90, "contract": 80, "property": 75, "integration": 80 },
       "justifications": {
         "unit": "Classifier branches covered by DefaultErrorClassifierTests and OutboundRulesTests.",
-        "guard": "Guard tests call Classify with a null exception, an exception argument, pool exhaustion, a declared transience and message patterns; the struct and the nullable exception have no null check, and the remaining exception and HTTP-status branches stay with the unit and property tests (measured 92.26%).",
+        "guard": "Guard tests call Classify with a null exception, an exception argument, pool exhaustion, a declared transience and message patterns; the null-error guard (ArgumentNullException for encinaError) can only fire once EncinaError is a reference type (E-flip #4567), the nullable exception has no null check, and the remaining exception and HTTP-status branches stay with the unit and property tests (measured 93.59%).",
         "contract": "ErrorClassifierContractTests run the real DefaultErrorClassifier.",
         "property": "Classification invariants run over generated errors.",
         "integration": "Pool exhaustion is classified against the real SqlClient, Npgsql and MySqlConnector drivers."
@@ -1606,7 +1610,7 @@
       "targets": { "unit": 98, "guard": 90, "property": 50, "integration": 95 },
       "justifications": {
         "unit": "Every rule branch is asserted.",
-        "guard": "Default-value arguments are exercised by the guard tests.",
+        "guard": "The guard tests pass an explicit error and a null-suppressed default! error, so the null-error guard is exercised by the guard tests.",
         "property": "The opt-in rule is checked over generated flags and keys.",
         "integration": "The S2 WireMock scenarios drive both rules."
       }

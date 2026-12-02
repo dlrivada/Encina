@@ -1,12 +1,14 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace Encina;
 
 internal static class EncinaBehaviorGuards
 {
-    public static bool TryValidateRequest(Type behaviorType, object? request, out EncinaError failure)
+    public static bool TryValidateRequest(Type behaviorType, object? request, [MaybeNullWhen(true)] out EncinaError failure)
     {
         if (request is not null)
         {
-            failure = default;
+            failure = default!;
             return true;
         }
 
@@ -21,11 +23,11 @@ internal static class EncinaBehaviorGuards
         return false;
     }
 
-    public static bool TryValidateNextStep(Type behaviorType, Delegate? nextStep, out EncinaError failure)
+    public static bool TryValidateNextStep(Type behaviorType, Delegate? nextStep, [MaybeNullWhen(true)] out EncinaError failure)
     {
         if (nextStep is not null)
         {
-            failure = default;
+            failure = default!;
             return true;
         }
 

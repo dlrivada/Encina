@@ -10,7 +10,7 @@
     "property": 0
   },
   "justifications": {
-    "property": "The dashboard shows 0 % because coverlet does not instrument Encina.DomainModeling (#898); the existing property tests (for example SpecificationPropertyTests) do exercise Specification and QuerySpecificationKeysetExtensions per the per-file justifications, so 0 records the measurement gap and not missing tests."
+    "property": "The property flag now measures Encina.DomainModeling (coverlet 10.1.1, #898 resolved), but the existing property tests (for example SpecificationPropertyTests) exercise only Specification and QuerySpecificationKeysetExtensions, so the package target stays 0 and the per-file property targets carry the measured values."
   },
   "files": {
     "AggregateBase.cs": {
@@ -168,12 +168,12 @@
       "defaultRule": "*ActivitySource.cs",
       "reason": "Activity/span wrapper — verify creation and tags",
       "targets": {
-        "unit": 0,
+        "unit": 100,
         "contract": 80
       },
       "justifications": {
-        "unit": "The coverage collector does not instrument Encina.DomainModeling in the UnitTests run (only in ContractTests), so unit reports no data although ActivitySourceLifecycleTests and FailedActivityStatusTests run these methods; see #898.",
-        "contract": "ActivitySourceFailureContractTests drives every Start, Complete and Failed method of the source; the ContractTests run is the one that instruments this assembly."
+        "unit": "ActivitySourceLifecycleTests and ActivitySourceNoListenerTests run both Start methods with and without a listener plus Complete (null and live span); measured 100% with the unit flag (coverlet, 2026-12-01), nothing stays uncovered.",
+        "contract": "ActivitySourceFailureContractTests drives every Start, Complete and Failed method of the source."
       }
     },
     "Diagnostics/AuditLog.cs": {
@@ -201,12 +201,12 @@
       "defaultRule": "*ActivitySource.cs",
       "reason": "Activity/span wrapper — verify creation and tags",
       "targets": {
-        "unit": 0,
+        "unit": 100,
         "contract": 80
       },
       "justifications": {
-        "unit": "Encina.DomainModeling is not instrumented by coverlet in the unit run (report shows no data, #898); the spans are asserted by the unit tests in Encina.UnitTests/OpenTelemetry.",
-        "contract": "ActivitySourceFailureContractTests drives every Start, Complete and Failed method of the source; the ContractTests run is the one that instruments this assembly."
+        "unit": "ActivitySourceLifecycleTests, FailedActivityStatusTests and ActivitySourceNoListenerTests run Start with and without a listener, Complete (null span and live span with a row count) and Failed (null span and a real code); measured 100% with the unit flag (coverlet, 2026-12-01), nothing stays uncovered.",
+        "contract": "ActivitySourceFailureContractTests drives every Start, Complete and Failed method of the source."
       }
     },
     "Diagnostics/BulkOperationsLog.cs": {
@@ -246,12 +246,12 @@
       "defaultRule": "*ActivitySource.cs",
       "reason": "Activity/span wrapper — verify creation and tags",
       "targets": {
-        "unit": 0,
+        "unit": 100,
         "contract": 80
       },
       "justifications": {
-        "unit": "Encina.DomainModeling is not instrumented by coverlet in the unit run (report shows no data, #898); the spans are asserted by the unit tests in Encina.UnitTests/OpenTelemetry.",
-        "contract": "ActivitySourceFailureContractTests drives every Start, Complete and Failed method of the source; the ContractTests run is the one that instruments this assembly."
+        "unit": "ActivitySourceLifecycleTests, FailedActivityStatusTests and ActivitySourceNoListenerTests run Start with and without a listener, Complete with and without a result count, and Failed (null, blank and real code); measured 100% with the unit flag (coverlet, 2026-12-01), nothing stays uncovered.",
+        "contract": "ActivitySourceFailureContractTests drives every Start, Complete and Failed method of the source."
       }
     },
     "Diagnostics/RepositoryLog.cs": {
@@ -296,12 +296,12 @@
       "defaultRule": "*ActivitySource.cs",
       "reason": "Activity/span wrapper — verify creation and tags",
       "targets": {
-        "unit": 0,
+        "unit": 100,
         "contract": 80
       },
       "justifications": {
-        "unit": "Encina.DomainModeling is not instrumented by coverlet in the unit run (report shows no data, #898); the spans are asserted by the unit tests in Encina.UnitTests/OpenTelemetry.",
-        "contract": "ActivitySourceFailureContractTests drives every Start, Complete and Failed method of the source; the ContractTests run is the one that instruments this assembly."
+        "unit": "ActivitySourceLifecycleTests, FailedActivityStatusTests and ActivitySourceNoListenerTests run both Start methods with and without a listener, both Complete methods and Failed; measured 100% with the unit flag (coverlet, 2026-12-01), nothing stays uncovered.",
+        "contract": "ActivitySourceFailureContractTests drives every Start, Complete and Failed method of the source."
       }
     },
     "Diagnostics/UnitOfWorkLog.cs": {
@@ -557,10 +557,10 @@
         "contract": 88
       },
       "justifications": {
-        "unit": "Unit tests cover every branch: no keyset, no ordering, ascending and descending primary orderings with and without secondary orderings, both primary orderings set, a keyset in ThenBy, ThenByDescending, both or outside the ordering, a computed keyset and a truncating conversion (all rejected), boxing and nullable conversions, other lambdas for the same member, nested paths (measured 100% with dotnet-coverage, because coverlet does not instrument Encina.DomainModeling locally).",
+        "unit": "Unit tests cover every branch: no keyset, no ordering, ascending and descending primary orderings with and without secondary orderings, both primary orderings set, a keyset in ThenBy, ThenByDescending, both or outside the ordering, a computed keyset and a truncating conversion (all rejected), boxing and nullable conversions, other lambdas for the same member, nested paths (measured 100% with dotnet-coverage).",
         "guard": "Guard tests cover the null-specification check of IsKeysetDescending, one line of the file (measured 3.33% with dotnet-coverage).",
         "property": "The property tests run IsKeysetDescending with the keyset as primary ordering in both directions and with another primary ordering, which must be rejected; the unordered default and the computed keyset are covered by unit tests (measured 86.67% with dotnet-coverage).",
-        "contract": "The keyset pagination contract tests run all eight repository providers through IsKeysetDescending, including the rejections (measured 93.33% with coverlet); on CI this is the only flag that instruments Encina.DomainModeling (#898)."
+        "contract": "The keyset pagination contract tests run all eight repository providers through IsKeysetDescending, including the rejections (measured 93.33% with coverlet)."
       }
     },
     "Repository.cs": {
@@ -579,10 +579,10 @@
       "defaultRule": "*Errors.cs",
       "reason": "Static error factory methods",
       "targets": {
-        "unit": 0
+        "unit": 100
       },
       "justifications": {
-        "unit": "CI (ubuntu) does not instrument Encina.DomainModeling in the unit, guard and property flags (#898), so CI cannot measure it; the unit tests (RepositoryErrorsBulkTests, RepositoryErrorsConcurrencyTests, RepositoryErrorsImmutableTests and TenantAwareFunctionalRepositoryMongoDBTenantRequiredTests) execute the factories, and locally the unit flag measures 78.9% (2026-11-03)."
+        "unit": "RepositoryErrorsCoreTests, RepositoryErrorsBulkTests, RepositoryErrorsConcurrencyTests, RepositoryErrorsImmutableTests and the OperationNotSupported tests execute every factory and error-code property; measured 100% with the unit flag (coverlet, 2026-12-01), nothing stays uncovered."
       }
     },
     "ResultMapper.cs": {

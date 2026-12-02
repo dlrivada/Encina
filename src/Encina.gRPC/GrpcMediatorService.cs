@@ -72,7 +72,7 @@ public sealed class GrpcEncinaService : IGrpcEncinaService
 
             return Left<EncinaError, byte[]>( // NOSONAR S6966: Left is a pure function
                 EncinaErrors.FromException(
-                    "GRPC_SERIALIZE_FAILED",
+                    "GRPC_SERIALIZE_FAILED", ErrorCategory.Internal,
                     ex.InnerException ?? ex,
                     $"Failed to serialize response for request of type '{requestType}'."));
         }
@@ -82,7 +82,7 @@ public sealed class GrpcEncinaService : IGrpcEncinaService
 
             return Left<EncinaError, byte[]>( // NOSONAR S6966: Left is a pure function
                 EncinaErrors.FromException(
-                    GrpcDeserializeFailed,
+                    GrpcDeserializeFailed, ErrorCategory.InvalidRequest,
                     ex,
                     $"Failed to deserialize request of type '{requestType}'."));
         }
@@ -92,7 +92,7 @@ public sealed class GrpcEncinaService : IGrpcEncinaService
 
             return Left<EncinaError, byte[]>( // NOSONAR S6966: Left is a pure function
                 EncinaErrors.FromException(
-                    "GRPC_SEND_FAILED",
+                    "GRPC_SEND_FAILED", ErrorCategory.Internal,
                     ex,
                     $"Failed to process request of type '{requestType}'."));
         }
@@ -125,7 +125,7 @@ public sealed class GrpcEncinaService : IGrpcEncinaService
 
             return Left<EncinaError, Unit>( // NOSONAR S6966: Left is a pure function
                 EncinaErrors.FromException(
-                    GrpcDeserializeFailed,
+                    GrpcDeserializeFailed, ErrorCategory.InvalidRequest,
                     ex,
                     $"Failed to deserialize notification of type '{notificationType}'."));
         }
@@ -135,7 +135,7 @@ public sealed class GrpcEncinaService : IGrpcEncinaService
 
             return Left<EncinaError, Unit>( // NOSONAR S6966: Left is a pure function
                 EncinaErrors.FromException(
-                    "GRPC_PUBLISH_FAILED",
+                    "GRPC_PUBLISH_FAILED", ErrorCategory.Internal,
                     ex,
                     $"Failed to process notification of type '{notificationType}'."));
         }
@@ -152,7 +152,7 @@ public sealed class GrpcEncinaService : IGrpcEncinaService
 
         yield return Left<EncinaError, byte[]>( // NOSONAR S6966: LanguageExt Left is a pure function
             EncinaErrors.Create(
-                "GRPC_STREAMING_NOT_IMPLEMENTED",
+                "GRPC_STREAMING_NOT_IMPLEMENTED", ErrorCategory.Internal,
                 "Streaming is not yet implemented."));
     }
 
@@ -176,7 +176,7 @@ public sealed class GrpcEncinaService : IGrpcEncinaService
         if (sendMethod is null)
         {
             return (null, EncinaErrors.Create(
-                "GRPC_SEND_METHOD_NOT_FOUND",
+                "GRPC_SEND_METHOD_NOT_FOUND", ErrorCategory.Internal,
                 $"IEncina does not expose a generic Send<TResponse> method. " +
                 $"Ensure the IEncina interface defines a Send method with exactly one generic type parameter."));
         }
@@ -184,8 +184,9 @@ public sealed class GrpcEncinaService : IGrpcEncinaService
         var responseType = ResolveResponseType(type!);
         if (responseType is null)
         {
+            // pending decision (#3731 D13)
             return (null, EncinaErrors.Create(
-                "GRPC_RESPONSE_TYPE_NOT_FOUND",
+                "GRPC_RESPONSE_TYPE_NOT_FOUND", ErrorCategory.Internal,
                 $"Could not determine response type for request '{requestType}'."));
         }
 
@@ -212,7 +213,7 @@ public sealed class GrpcEncinaService : IGrpcEncinaService
         if (publishMethod is null)
         {
             return (null, EncinaErrors.Create(
-                "GRPC_PUBLISH_METHOD_NOT_FOUND",
+                "GRPC_PUBLISH_METHOD_NOT_FOUND", ErrorCategory.Internal,
                 $"IEncina does not expose a generic Publish<TNotification> method. " +
                 $"Ensure the IEncina interface defines a Publish method with exactly one generic type parameter."));
         }
@@ -228,13 +229,14 @@ public sealed class GrpcEncinaService : IGrpcEncinaService
     {
         if (type is null)
         {
-            return (null, EncinaErrors.Create(GrpcTypeNotFound, notFoundMessage));
+            // pending decision (#3731 D13)
+            return (null, EncinaErrors.Create(GrpcTypeNotFound, ErrorCategory.Internal, notFoundMessage));
         }
 
         var message = JsonSerializer.Deserialize(data, type);
 
         return message is null
-            ? (null, EncinaErrors.Create(GrpcDeserializeFailed, deserializeFailedMessage))
+            ? (null, EncinaErrors.Create(GrpcDeserializeFailed, ErrorCategory.InvalidRequest, deserializeFailedMessage))
             : (message, null);
     }
 
@@ -344,7 +346,7 @@ public sealed class GrpcEncinaService : IGrpcEncinaService
         {
             return Left<EncinaError, byte[]>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.Create(
-                    "GRPC_NULL_RESPONSE",
+                    "GRPC_NULL_RESPONSE", ErrorCategory.Internal,
                     $"The response for request '{contextTypeName}' was null. " +
                     $"Expected a non-null value of type '{responseType.Name}'."));
         }
@@ -369,7 +371,7 @@ public sealed class GrpcEncinaService : IGrpcEncinaService
         {
             return Left<EncinaError, byte[]>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.Create(
-                    "GRPC_ERROR_EXTRACTION_FAILED",
+                    "GRPC_ERROR_EXTRACTION_FAILED", ErrorCategory.Internal,
                     $"Failed to extract error from Either.Left for type '{contextTypeName}'."));
         }
 

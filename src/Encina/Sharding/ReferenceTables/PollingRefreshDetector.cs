@@ -55,11 +55,9 @@ internal sealed class PollingRefreshDetector(
 
         if (primaryShardResult.IsLeft)
         {
-            var error = primaryShardResult.Match(
-                Right: _ => default,
-                Left: e => e);
-            ReferenceTableDiagnostics.Complete(activity, false, error.GetEncinaCode());
-            return error;
+            var primaryShardError = primaryShardResult.LeftToSeq().First();
+            ReferenceTableDiagnostics.Complete(activity, false, primaryShardError.GetEncinaCode());
+            return primaryShardError;
         }
 
         var primaryShard = primaryShardResult.Match(
@@ -74,7 +72,7 @@ internal sealed class PollingRefreshDetector(
         if (currentHashResult.IsLeft)
         {
             var error = currentHashResult.Match<Either<EncinaError, ReplicationResult?>>(
-                Right: _ => null,
+                Right: _ => (ReplicationResult?)null,
                 Left: e => e);
             ReferenceTableDiagnostics.Complete(activity, false, "Hash computation failed");
             return error;
