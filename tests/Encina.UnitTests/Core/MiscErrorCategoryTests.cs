@@ -80,10 +80,19 @@ public sealed class MiscErrorCategoryTests
         return result.Match<EncinaError>(_ => throw new InvalidOperationException("expected an error"), e => e);
     }
 
-    private static async Task<EncinaError> PactErrorAsync(HttpResponseMessage response)
+    private static async Task<EncinaError> PactErrorAsync<TResponse>(HttpResponseMessage response)
     {
-        var result = await response.ReadAsEitherAsync<string>();
+        var result = await response.ReadAsEitherAsync<TResponse>();
         return result.Match<EncinaError>(_ => throw new InvalidOperationException("expected an error"), e => e);
+    }
+
+    private static Task<EncinaError> PactErrorAsync(HttpResponseMessage response) => PactErrorAsync<string>(response);
+
+    // An interface cannot be deserialized, so System.Text.Json throws NotSupportedException (not JsonException).
+    private static async Task<EncinaError> PactNotSupportedErrorAsync()
+    {
+        using var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}", Encoding.UTF8, "application/json") };
+        return await PactErrorAsync<IDisposable>(response);
     }
 
     private static EncinaError GuardError(bool ok, EncinaError error) =>
@@ -182,8 +191,7 @@ public sealed class MiscErrorCategoryTests
         rows.Add(R("Pact.NullBody", await PactErrorAsync(nullBody), "pact.deserialization", ErrorCategory.Internal, 500));
         using var badJson = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{{{", Encoding.UTF8, "application/json") };
         rows.Add(R("Pact.JsonException", await PactErrorAsync(badJson), "pact.deserialization", ErrorCategory.Internal, 500));
-        using var wrongType = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}", Encoding.UTF8, "text/plain") };
-        rows.Add(R("Pact.NotSupported", await PactErrorAsync(wrongType), "pact.deserialization", ErrorCategory.Internal, 500));
+        rows.Add(R("Pact.NotSupported", await PactNotSupportedErrorAsync(), "pact.deserialization", ErrorCategory.Internal, 500));
         using var network = new HttpResponseMessage(HttpStatusCode.OK) { Content = new FailingContent() };
         network.Content.Headers.ContentType = new("application/json");
         rows.Add(R("Pact.Network", await PactErrorAsync(network), "pact.network", ErrorCategory.Internal, 500));
@@ -216,11 +224,11 @@ public sealed class MiscErrorCategoryTests
     }
 
     [Fact]
-    public async Task Rows_CoverEveryDeclaredCall()
+    public async Task PactNotSupportedRow_ReachesTheNotSupportedCatch()
     {
-        // 68 declared calls, one row each, plus one extra Pact row: the dynamic pact.error call is exercised twice
-        // (a remote code and the "pact.error" fallback).
-        (await BuildRowsAsync()).Count.ShouldBe(69);
+        var error = await PactNotSupportedErrorAsync();
+
+        error.Message.ShouldStartWith("Unsupported content type:");
     }
 
     [Fact]

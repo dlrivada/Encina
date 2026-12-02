@@ -200,10 +200,11 @@ public static class PactExtensions
     private static EncinaError NetworkError(string message) =>
         EncinaErrors.Create("pact.network", ErrorCategory.Internal, message);
 
-    // The code is the remote one when the provider sent an error body; the category is fixed (ADR-062 R4).
+    // The code is the remote one when the provider sent a non-blank one (the categorized factory rejects a blank
+    // code, and this method must return Left, never throw); the category is fixed (ADR-062 R4).
     private static EncinaError RemoteError(PactErrorResponse? errorContent) =>
         EncinaErrors.Create(
-            errorContent?.ErrorCode ?? "pact.error",
+            string.IsNullOrWhiteSpace(errorContent?.ErrorCode) ? "pact.error" : errorContent.ErrorCode,
             ErrorCategory.Internal,
             errorContent?.ErrorMessage ?? "Unknown error");
 }
