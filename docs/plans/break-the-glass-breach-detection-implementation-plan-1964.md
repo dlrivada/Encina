@@ -107,7 +107,7 @@ A wins because exactly one finding per unjustified review is an acceptance crite
 |--------|------|------|
 | **A — Detect only: call `DetectAsync`, log the finding, return `Right` (the handler then increments `BreachesDetectedTotal` itself per finding, because only `RecordBreachAsync` does it today)** | Literal reading of the issue; no dependency on the Marten service | The finding is lost: `DetectAsync` records nothing, no breach case and no 72-hour record exist, so the evidence chain the issue wants stops at a log line |
 | **B — Detect and record each `PotentialBreach` through `IBreachNotificationService.RecordBreachAsync`, as `BreachDetectionPipelineBehavior` does; tenant passed as `tenantId`; a `Left` from recording fails the handler after every finding has been attempted** | The Art. 33(5) documentation and the 72-hour deadline monitor see the breach; same behaviour as the pipeline behavior; the first `Left` is returned unchanged | Needs the Marten aggregate registration (the same one `AddEncinaBreachNotification` already needs); each publication writes an event stream |
-| **C — Detect, record, and also publish a `BreachDetectedNotification`** | Downstream handlers react at once | `DefaultBreachNotificationService` never publishes `BreachDetectedNotification`; today only `BreachDeadlineMonitorService` publishes it (`BreachDeadlineMonitorService.cs:180,196`), so this handler would be the first publisher on record and would change who raises it |
+| **C — Detect, record, and also publish a `BreachDetectedNotification`** | Downstream handlers react at once | `BreachDetectedNotification` is declared (`Notifications/BreachDetectedNotification.cs`) and listed in `PublicAPI`, but no code in `src/` constructs or publishes it today (`BreachDeadlineMonitorService.cs:180,196` publishes `DeadlineWarningNotification`), so this handler would be the first publisher and would define when it is raised |
 
 ### Chosen Option: **B — Detect and record** (recommended, pending the maintainer)
 
@@ -337,7 +337,7 @@ Two pull requests (table in the Summary). Phases 1 to 3 are PR-1, Phase 4 is PR-
 
 ```text
 CONTEXT: Encina issue #1964, plan docs/plans/break-the-glass-breach-detection-implementation-plan-1964.md, Phase 1 (choices 2, 5, 9). Package src/Encina.Compliance.BreachNotification, worktree given by the orchestrator.
-TASK: Append SecurityEventType.UnjustifiedEmergencyAccess = 9; add UnjustifiedEmergencyAccessRule (High severity, matches only that type, TimeProvider for DetectedAtUtc); add log messages 8792-8796 inside the registered range ComplianceBreachNotification (8700-8799).
+TASK: Append SecurityEventType.UnjustifiedEmergencyAccess = 9; add UnjustifiedEmergencyAccessRule (High severity, matches only that type, TimeProvider for DetectedAtUtc); add log messages 8795-8799 inside the registered range ComplianceBreachNotification (8700-8799).
 KEY RULES: time from TimeProvider, never DateTime.UtcNow; no EncinaError.Message or exception message in logs (error code or ex.ForLogging()); XML docs on every public member; no [Obsolete]; PublicAPI.Unshipped.txt lines for each new public symbol; zero warnings; ids sequential inside 8795-8799 (8792-8794 belong to #813), no new EventIdRanges field.
 REFERENCE FILES: src/Encina.Compliance.BreachNotification/Detection/Rules/UnauthorizedAccessRule.cs, Model/SecurityEventType.cs, Diagnostics/BreachNotificationLogMessages.cs, src/Encina/Diagnostics/EventIdRanges.cs
 ```
