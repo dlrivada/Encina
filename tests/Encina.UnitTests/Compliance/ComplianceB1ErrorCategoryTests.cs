@@ -11,7 +11,7 @@ namespace Encina.UnitTests.Compliance;
 /// <summary>
 /// Runs every categorized <c>EncinaErrors.Create</c> producer of the GDPR, LawfulBasis and NIS2 packages and reads
 /// the declared category and the HTTP status back (#4708, part (a) of #3734, ADR-062). Rows marked "held" keep
-/// today's category (Internal, 500) until the maintainer decides D25, D26, D28 and D30 of the register, or until
+/// today's category (Internal, 500) until the maintainer decides D28 and D30 of the register (rows marked "#3420 owns" change to FailedPrecondition in the #3420 slice, D25), or until
 /// #4689 narrows the wide catch behind D15. <c>nis2.mfa_required</c> is not asserted here: it stays uncategorized
 /// until #3420.
 /// </summary>
@@ -32,15 +32,15 @@ public sealed class ComplianceB1ErrorCategoryTests
         var inner = EncinaErrors.Create("x.y", "inner");
 
         // GDPR
-        yield return R("GDPR.UnregisteredActivity (held D26)", GDPRErrors.UnregisteredActivity(RequestType), GDPRErrors.UnregisteredActivityCode, ErrorCategory.Internal, 500);
+        yield return R("GDPR.UnregisteredActivity", GDPRErrors.UnregisteredActivity(RequestType), GDPRErrors.UnregisteredActivityCode, ErrorCategory.Internal, 500);
         yield return R("GDPR.ComplianceValidationFailed", GDPRErrors.ComplianceValidationFailed(RequestType, ["e"]), GDPRErrors.ComplianceValidationFailedCode, ErrorCategory.Forbidden, 403);
         yield return R("GDPR.RegistryLookupFailed", GDPRErrors.RegistryLookupFailed(RequestType, inner), GDPRErrors.RegistryLookupFailedCode, ErrorCategory.Internal, 500);
         yield return R("GDPR.LawfulBasisNotDeclared", GDPRErrors.LawfulBasisNotDeclared(RequestType), GDPRErrors.LawfulBasisNotDeclaredCode, ErrorCategory.Internal, 500);
-        yield return R("GDPR.ConsentNotFound (held D25)", GDPRErrors.ConsentNotFound(RequestType), GDPRErrors.ConsentNotFoundCode, ErrorCategory.Internal, 500);
-        yield return R("GDPR.LIANotFound(Type) (held D25)", GDPRErrors.LIANotFound(RequestType), GDPRErrors.LIANotFoundCode, ErrorCategory.Internal, 500);
-        yield return R("GDPR.LIANotApproved(Type) (held D25)", GDPRErrors.LIANotApproved(RequestType, "lia"), GDPRErrors.LIANotApprovedCode, ErrorCategory.Internal, 500);
-        yield return R("GDPR.LIANotFound(string) (held D25)", GDPRErrors.LIANotFound("lia"), GDPRErrors.LIANotFoundCode, ErrorCategory.Internal, 500);
-        yield return R("GDPR.LIANotApproved(string) (held D25)", GDPRErrors.LIANotApproved("lia", LIAOutcome.Rejected), GDPRErrors.LIANotApprovedCode, ErrorCategory.Internal, 500);
+        yield return R("GDPR.ConsentNotFound (#3420 owns)", GDPRErrors.ConsentNotFound(RequestType), GDPRErrors.ConsentNotFoundCode, ErrorCategory.Internal, 500);
+        yield return R("GDPR.LIANotFound(Type)", GDPRErrors.LIANotFound(RequestType), GDPRErrors.LIANotFoundCode, ErrorCategory.Internal, 500);
+        yield return R("GDPR.LIANotApproved(Type) (#3420 owns)", GDPRErrors.LIANotApproved(RequestType, "lia"), GDPRErrors.LIANotApprovedCode, ErrorCategory.Internal, 500);
+        yield return R("GDPR.LIANotFound(string)", GDPRErrors.LIANotFound("lia"), GDPRErrors.LIANotFoundCode, ErrorCategory.Internal, 500);
+        yield return R("GDPR.LIANotApproved(string) (#3420 owns)", GDPRErrors.LIANotApproved("lia", LIAOutcome.Rejected), GDPRErrors.LIANotApprovedCode, ErrorCategory.Internal, 500);
         yield return R("GDPR.LawfulBasisStoreError", GDPRErrors.LawfulBasisStoreError("op", "m"), GDPRErrors.LawfulBasisStoreErrorCode, ErrorCategory.Internal, 500);
         yield return R("GDPR.LIAStoreError", GDPRErrors.LIAStoreError("op", "m"), GDPRErrors.LIAStoreErrorCode, ErrorCategory.Internal, 500);
         yield return R("GDPR.ConsentProviderNotRegistered", GDPRErrors.ConsentProviderNotRegistered(RequestType), GDPRErrors.ConsentProviderNotRegisteredCode, ErrorCategory.Internal, 500);

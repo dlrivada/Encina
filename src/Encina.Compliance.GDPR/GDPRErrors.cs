@@ -64,7 +64,7 @@ public static class GDPRErrors
     public static EncinaError UnregisteredActivity(Type requestType) =>
         EncinaErrors.Create(
             code: UnregisteredActivityCode,
-            category: ErrorCategory.Internal, // pending decision (#3734 D26)
+            category: ErrorCategory.Internal,
             message: $"No processing activity is registered for '{requestType.Name}'. "
                 + "All personal data processing must be documented in the Record of Processing Activities (Article 30).",
             details: new Dictionary<string, object?>
@@ -145,7 +145,7 @@ public static class GDPRErrors
     public static EncinaError ConsentNotFound(Type requestType, string? subjectId = null) =>
         EncinaErrors.Create(
             code: ConsentNotFoundCode,
-            category: ErrorCategory.Internal, // pending decision (#3734 D25)
+            category: ErrorCategory.Internal, // #3420 owns (#3734 D25): FailedPrecondition when the #3420 slice lands
             message: $"No active consent found for '{requestType.Name}'. "
                 + "Consent-based processing (Article 6(1)(a)) requires the data subject's active consent.",
             details: new Dictionary<string, object?>
@@ -164,7 +164,7 @@ public static class GDPRErrors
     public static EncinaError LIANotFound(Type requestType) =>
         EncinaErrors.Create(
             code: LIANotFoundCode,
-            category: ErrorCategory.Internal, // pending decision (#3734 D25)
+            category: ErrorCategory.Internal,
             message: $"No Legitimate Interest Assessment (LIA) reference found for '{requestType.Name}'. "
                 + "Legitimate interests basis (Article 6(1)(f)) requires a documented balancing test.",
             details: new Dictionary<string, object?>
@@ -184,7 +184,7 @@ public static class GDPRErrors
     public static EncinaError LIANotApproved(Type requestType, string liaReference) =>
         EncinaErrors.Create(
             code: LIANotApprovedCode,
-            category: ErrorCategory.Internal, // pending decision (#3734 D25)
+            category: ErrorCategory.Internal, // #3420 owns (#3734 D25): FailedPrecondition when the #3420 slice lands
             message: $"Legitimate Interest Assessment '{liaReference}' for '{requestType.Name}' has not been approved. "
                 + "Processing cannot proceed until the LIA is reviewed and approved.",
             details: new Dictionary<string, object?>
@@ -210,7 +210,7 @@ public static class GDPRErrors
     public static EncinaError LIANotFound(string liaReference) =>
         EncinaErrors.Create(
             code: LIANotFoundCode,
-            category: ErrorCategory.Internal, // pending decision (#3734 D25)
+            category: ErrorCategory.Internal,
             message: $"No Legitimate Interest Assessment (LIA) found for reference '{liaReference}'. "
                 + "Legitimate interests basis (Article 6(1)(f)) requires a documented balancing test.",
             details: new Dictionary<string, object?>
@@ -234,7 +234,7 @@ public static class GDPRErrors
     public static EncinaError LIANotApproved(string liaReference, LIAOutcome outcome) =>
         EncinaErrors.Create(
             code: LIANotApprovedCode,
-            category: ErrorCategory.Internal, // pending decision (#3734 D25)
+            category: ErrorCategory.Internal, // #3420 owns (#3734 D25): FailedPrecondition when the #3420 slice lands
             message: $"Legitimate Interest Assessment '{liaReference}' has not been approved (current outcome: {outcome}). "
                 + "Processing cannot proceed until the LIA is reviewed and approved.",
             details: new Dictionary<string, object?>
