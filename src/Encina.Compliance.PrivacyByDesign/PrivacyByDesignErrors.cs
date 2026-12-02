@@ -71,7 +71,7 @@ public static class PrivacyByDesignErrors
         double minimizationScore) =>
         EncinaErrors.Create(
             code: DataMinimizationViolationCode,
-            category: ErrorCategory.Internal, // pending decision (#3734 D27)
+            category: ErrorCategory.Validation,
             message: string.Format(
                 CultureInfo.InvariantCulture,
                 "Request '{0}' has {1} data minimization violation(s) "
@@ -105,7 +105,7 @@ public static class PrivacyByDesignErrors
         IReadOnlyList<string> violatingFields) =>
         EncinaErrors.Create(
             code: PurposeLimitationViolationCode,
-            category: ErrorCategory.Internal, // pending decision (#3734 D27)
+            category: ErrorCategory.Validation,
             message: $"Request '{requestTypeName}' has {violatingFields.Count} field(s) that violate "
                 + $"purpose limitation for purpose '{declaredPurpose}': [{string.Join(", ", violatingFields)}]. "
                 + "Per Article 5(1)(b), data must not be processed incompatibly with the declared purpose.",
@@ -135,7 +135,7 @@ public static class PrivacyByDesignErrors
         int overriddenFieldCount) =>
         EncinaErrors.Create(
             code: DefaultPrivacyViolationCode,
-            category: ErrorCategory.Internal, // pending decision (#3734 D27)
+            category: ErrorCategory.Validation,
             message: $"Request '{requestTypeName}' has {overriddenFieldCount} field(s) deviating from "
                 + "their declared privacy defaults. "
                 + "Per Article 25(2), personal data should not be accessible by default.",
@@ -164,7 +164,7 @@ public static class PrivacyByDesignErrors
         double threshold) =>
         EncinaErrors.Create(
             code: MinimizationScoreBelowThresholdCode,
-            category: ErrorCategory.Internal, // pending decision (#3734 D27)
+            category: ErrorCategory.Internal,
             message: string.Format(
                 CultureInfo.InvariantCulture,
                 "Request '{0}' has a minimization score of {1:F2}, "

@@ -142,7 +142,7 @@ public static class ProcessorAgreementErrors
     public static EncinaError DPAMissing(string processorId) =>
         EncinaErrors.Create(
             code: DPAMissingCode,
-            category: ErrorCategory.Internal, // pending decision (#3734 D25)
+            category: ErrorCategory.Internal, // pending decision (#3734 D25: split by cause in #4716; the service swallows a store Left, see #4728)
             message: $"No active Data Processing Agreement exists for processor '{processorId}'. "
                 + "Per Article 28(3), a binding contract is required before processing can proceed.",
             details: new Dictionary<string, object?>
@@ -166,7 +166,7 @@ public static class ProcessorAgreementErrors
     public static EncinaError DPAExpired(string processorId, string dpaId, DateTimeOffset expiredAtUtc) =>
         EncinaErrors.Create(
             code: DPAExpiredCode,
-            category: ErrorCategory.Internal, // pending decision (#3734 D25)
+            category: ErrorCategory.Internal, // #3420 owns (#3734 D25): FailedPrecondition when the #3420 slice lands
             message: $"Data Processing Agreement '{dpaId}' for processor '{processorId}' expired at {expiredAtUtc:O}. "
                 + "A renewed or new agreement is required per Article 28(3).",
             details: new Dictionary<string, object?>
@@ -240,7 +240,7 @@ public static class ProcessorAgreementErrors
         IReadOnlyList<string> missingTerms) =>
         EncinaErrors.Create(
             code: DPAIncompleteCode,
-            category: ErrorCategory.Internal, // pending decision (#3734 D25)
+            category: ErrorCategory.Internal, // #3420 owns (#3734 D25): FailedPrecondition when the #3420 slice lands
             message: $"Data Processing Agreement '{dpaId}' for processor '{processorId}' is missing "
                 + $"{missingTerms.Count} mandatory term(s) per Article 28(3): {string.Join(", ", missingTerms)}.",
             details: new Dictionary<string, object?>

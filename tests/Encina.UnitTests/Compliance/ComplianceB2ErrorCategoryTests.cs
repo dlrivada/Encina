@@ -9,7 +9,7 @@ namespace Encina.UnitTests.Compliance;
 /// <summary>
 /// Runs every categorized <c>EncinaErrors.Create</c> producer of the PrivacyByDesign, ProcessorAgreements and
 /// Retention packages and reads the declared category and the HTTP status back (#4709, part b of #3734, ADR-062).
-/// Rows marked "held" keep today's category (Internal, 500) until the maintainer decides D25 and D27 (D28 and D30 are settled as held, the D28 split is a follow-up)
+/// Rows marked "held" keep today's category (Internal, 500) until the D25 split of dpa_missing (#4716; rows marked "#3420 owns" change to FailedPrecondition in the #3420 slice) (D28 and D30 are settled as held, the D28 split is a follow-up)
 /// (and #4689 for the wide catch of <c>retention.invalid_state_transition</c>). <c>processor.tenant_required</c> was
 /// categorized earlier and is not re-asserted here.
 /// </summary>
@@ -29,10 +29,10 @@ public sealed class ComplianceB2ErrorCategoryTests
         var fields = new List<string> { "f" };
 
         // PrivacyByDesign
-        yield return R("Pbd.DataMinimizationViolation (held D27)", PrivacyByDesignErrors.DataMinimizationViolation("r", 1, 0.5), PrivacyByDesignErrors.DataMinimizationViolationCode, ErrorCategory.Internal, 500);
-        yield return R("Pbd.PurposeLimitationViolation (held D27)", PrivacyByDesignErrors.PurposeLimitationViolation("r", "p", fields), PrivacyByDesignErrors.PurposeLimitationViolationCode, ErrorCategory.Internal, 500);
-        yield return R("Pbd.DefaultPrivacyViolation (held D27)", PrivacyByDesignErrors.DefaultPrivacyViolation("r", 1), PrivacyByDesignErrors.DefaultPrivacyViolationCode, ErrorCategory.Internal, 500);
-        yield return R("Pbd.MinimizationScoreBelowThreshold (held D27)", PrivacyByDesignErrors.MinimizationScoreBelowThreshold("r", 0.1, 0.5), PrivacyByDesignErrors.MinimizationScoreBelowThresholdCode, ErrorCategory.Internal, 500);
+        yield return R("Pbd.DataMinimizationViolation", PrivacyByDesignErrors.DataMinimizationViolation("r", 1, 0.5), PrivacyByDesignErrors.DataMinimizationViolationCode, ErrorCategory.Validation, 400);
+        yield return R("Pbd.PurposeLimitationViolation", PrivacyByDesignErrors.PurposeLimitationViolation("r", "p", fields), PrivacyByDesignErrors.PurposeLimitationViolationCode, ErrorCategory.Validation, 400);
+        yield return R("Pbd.DefaultPrivacyViolation", PrivacyByDesignErrors.DefaultPrivacyViolation("r", 1), PrivacyByDesignErrors.DefaultPrivacyViolationCode, ErrorCategory.Validation, 400);
+        yield return R("Pbd.MinimizationScoreBelowThreshold", PrivacyByDesignErrors.MinimizationScoreBelowThreshold("r", 0.1, 0.5), PrivacyByDesignErrors.MinimizationScoreBelowThresholdCode, ErrorCategory.Internal, 500);
         yield return R("Pbd.PurposeNotFound", PrivacyByDesignErrors.PurposeNotFound("p"), PrivacyByDesignErrors.PurposeNotFoundCode, ErrorCategory.NotFound, 404);
         yield return R("Pbd.PurposeNotFound (module)", PrivacyByDesignErrors.PurposeNotFound("p", "m"), PrivacyByDesignErrors.PurposeNotFoundCode, ErrorCategory.NotFound, 404);
         yield return R("Pbd.DuplicatePurpose", PrivacyByDesignErrors.DuplicatePurpose("p"), PrivacyByDesignErrors.DuplicatePurposeCode, ErrorCategory.AlreadyExists, 409);
@@ -45,10 +45,10 @@ public sealed class ComplianceB2ErrorCategoryTests
         yield return R("Processor.AlreadyExists", ProcessorAgreementErrors.AlreadyExists("p"), ProcessorAgreementErrors.AlreadyExistsCode, ErrorCategory.AlreadyExists, 409);
         yield return R("Processor.DPANotFound", ProcessorAgreementErrors.DPANotFound("d"), ProcessorAgreementErrors.DPANotFoundCode, ErrorCategory.NotFound, 404);
         yield return R("Processor.DPAMissing (held D25)", ProcessorAgreementErrors.DPAMissing("p"), ProcessorAgreementErrors.DPAMissingCode, ErrorCategory.Internal, 500);
-        yield return R("Processor.DPAExpired (held D25)", ProcessorAgreementErrors.DPAExpired("p", "d", DateTimeOffset.UnixEpoch), ProcessorAgreementErrors.DPAExpiredCode, ErrorCategory.Internal, 500);
+        yield return R("Processor.DPAExpired (#3420 owns)", ProcessorAgreementErrors.DPAExpired("p", "d", DateTimeOffset.UnixEpoch), ProcessorAgreementErrors.DPAExpiredCode, ErrorCategory.Internal, 500);
         yield return R("Processor.DPATerminated (held D30)", ProcessorAgreementErrors.DPATerminated("p", "d"), ProcessorAgreementErrors.DPATerminatedCode, ErrorCategory.Internal, 500);
         yield return R("Processor.DPAPendingRenewal (held D30)", ProcessorAgreementErrors.DPAPendingRenewal("p", "d"), ProcessorAgreementErrors.DPAPendingRenewalCode, ErrorCategory.Internal, 500);
-        yield return R("Processor.DPAIncomplete (held D25)", ProcessorAgreementErrors.DPAIncomplete("p", "d", fields), ProcessorAgreementErrors.DPAIncompleteCode, ErrorCategory.Internal, 500);
+        yield return R("Processor.DPAIncomplete (#3420 owns)", ProcessorAgreementErrors.DPAIncomplete("p", "d", fields), ProcessorAgreementErrors.DPAIncompleteCode, ErrorCategory.Internal, 500);
         yield return R("Processor.SubProcessorUnauthorized (held D30)", ProcessorAgreementErrors.SubProcessorUnauthorized("p", "s"), ProcessorAgreementErrors.SubProcessorUnauthorizedCode, ErrorCategory.Internal, 500);
         yield return R("Processor.SubProcessorDepthExceeded (held D30)", ProcessorAgreementErrors.SubProcessorDepthExceeded("p", 3, 2), ProcessorAgreementErrors.SubProcessorDepthExceededCode, ErrorCategory.Internal, 500);
         yield return R("Processor.SCCRequired (held D30)", ProcessorAgreementErrors.SCCRequired("p", "US"), ProcessorAgreementErrors.SCCRequiredCode, ErrorCategory.Internal, 500);
