@@ -57,8 +57,8 @@ public sealed class DistributedIdempotencyEntryRoundTripTests
         completed.Error.ShouldNotBeNull();
         restored.HasError.ShouldBeTrue();
         restored.Error.ShouldNotBeNull();
-        // The error code is lost by the serializer today: #4660.
-        replay.IsLeft.ShouldBeTrue();
+        restored.Error.Code.ShouldBe("stored.failure");
+        replay.ShouldBeErrorWithCode("stored.failure");
     }
 
     [Fact]
@@ -88,6 +88,21 @@ public sealed class DistributedIdempotencyEntryRoundTripTests
     }
 
     [Fact]
+    public async Task Replay_OfAFailedRequestWithoutACode_ReplaysTheUnknownError()
+    {
+        // Arrange: an error created from a bare message carries no code and no message may be stored.
+        var completed = await CaptureCompletedEntryAsync(Left<EncinaError, string>(EncinaError.New("bare message")));
+
+        // Act
+        var json = JsonSerializer.Serialize(completed);
+        var replay = await ReplayAsync(JsonSerializer.Deserialize<IdempotencyEntry<string>>(json)!);
+
+        // Assert
+        json.ShouldNotContain("bare message");
+        replay.ShouldBeErrorWithCode(EncinaErrors.Unknown.GetCode().IfNone(string.Empty));
+    }
+
+    [Fact]
     public async Task EntryWrittenBeforeTheChange_WithADefaultErrorAndNoErrorFlag_ReplaysTheSuccess()
     {
         // Arrange: the previous shape held a non-nullable EncinaError and wrote the default struct
@@ -99,7 +114,7 @@ public sealed class DistributedIdempotencyEntryRoundTripTests
             IsSuccess = true,
             Response = "done",
             HasError = false,
-            Error = default
+            Error = default!
         });
 
         // Act
@@ -145,7 +160,7 @@ public sealed class DistributedIdempotencyEntryRoundTripTests
             IsSuccess = false,
             Response = null,
             HasError = false,
-            Error = default
+            Error = default!
         });
 
         // Act
@@ -246,7 +261,7 @@ public sealed class DistributedIdempotencyEntryRoundTripTests
         public bool IsSuccess { get; init; }
         public string? Response { get; init; }
         public bool HasError { get; init; }
-        public EncinaError Error { get; init; }
+        public EncinaError Error { get; init; } = default!;
     }
 
     public sealed record RoundTripCommand : IRequest<string>, IDistributedIdempotentRequest;
