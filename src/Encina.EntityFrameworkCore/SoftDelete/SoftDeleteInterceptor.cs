@@ -178,7 +178,7 @@ public sealed class SoftDeleteInterceptor : SaveChangesInterceptor
 internal static partial class Log
 {
     [LoggerMessage(
-        EventId = 3050,
+        EventId = 20200,
         Level = LogLevel.Debug,
         Message = "Soft delete converted: {SoftDeletedCount} entities soft-deleted by a {IdentityKind} identity")]
     public static partial void SoftDeleteConverted(
@@ -187,7 +187,7 @@ internal static partial class Log
         IdentityKind identityKind);
 
     [LoggerMessage(
-        EventId = 3051,
+        EventId = 20201,
         Level = LogLevel.Warning,
         Message = "Failed to resolve user ID for soft delete tracking")]
     public static partial void FailedToResolveUserId(ILogger logger, Exception exception);

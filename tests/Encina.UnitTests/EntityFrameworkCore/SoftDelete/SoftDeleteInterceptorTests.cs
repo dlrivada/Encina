@@ -265,7 +265,7 @@ public sealed class SoftDeleteInterceptorTests : IDisposable
     }
 
     [Fact]
-    public async Task SaveChangesAsync_LogsEvent3050_WithTheIdentityKind_NeverTheUserId()
+    public async Task SaveChangesAsync_LogsEvent20200_WithTheIdentityKind_NeverTheUserId()
     {
         // #1705, finding 4: no user id reaches the soft-delete log.
         const string sentinel = "sentinel-softdelete-8e1a";
@@ -288,7 +288,7 @@ public sealed class SoftDeleteInterceptorTests : IDisposable
         await context.SaveChangesAsync();
 
         order.DeletedBy.ShouldBe(sentinel);
-        var record = logger.Collector.GetSnapshot().Single(static r => r.Id.Id == 3050);
+        var record = logger.Collector.GetSnapshot().Single(static r => r.Id.Id == 20200);
         record.Message.ShouldContain("User identity");
         record.Message.ShouldNotContain(sentinel);
         (record.StructuredState ?? []).ShouldAllBe(pair => !(pair.Value ?? string.Empty).Contains(sentinel));
@@ -334,7 +334,7 @@ public sealed class SoftDeleteInterceptorTests : IDisposable
 
         order.IsDeleted.ShouldBeTrue();
         order.DeletedBy.ShouldBeNull();
-        logger.Collector.GetSnapshot().Single(static r => r.Id.Id == 3050).Message.ShouldContain("Anonymous identity");
+        logger.Collector.GetSnapshot().Single(static r => r.Id.Id == 20200).Message.ShouldContain("Anonymous identity");
     }
 
     [Fact]

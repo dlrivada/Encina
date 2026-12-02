@@ -250,7 +250,7 @@ dotnet run .github/scripts/coverage-report.cs -- --classify-zero <source-file> <
 - Finding kinds: `rejected-zero` (the file is not exempt), `no-source` (the source file cannot be read from under `src/`) and `no-manifest` (no manifest was loaded, or one did not parse). It cannot be combined with another `--check-*` mode.
 - `--classify-zero` classifies one file for one flag: it prints `exempt: <construct>` and exits 0, or prints `not exempt: <reason>` and exits 1; a bad argument exits 2. It is the code path the R-ZERO ratchet (#2898) shares with `--check-zeros`.
 
-Rollout state: the mode is not part of `--check-justifications` (which CI runs on every PR) and no workflow enforces it, because the dry run over the current manifests still lists rejected zeros that the follow-up issues (#4107, #4108, #4109 and the other zero-family issues) must clear first. The decision rule is to wire it into `--check-justifications` only when the dry run lists none; adding `--enforce` to a workflow is a separate step. Run the command to see the current list; this page does not type it.
+Rollout state: CI enforces the check on every PR (#4343): the `coverage-citations` job of `.github/workflows/ci.yml` runs `dotnet run .github/scripts/coverage-report.cs -- --check-zeros --enforce`, so a non-exempt zero fails the job. The mode is separate from `--check-justifications`. Run the command to see the current state; this page does not type it.
 
 Limits of a syntax pass:
 
@@ -321,7 +321,7 @@ Only top-level `*.json` files under `.github/coverage-manifest/`, except `defaul
 
 R-ZERO (#2898) stops a new zero from entering a manifest:
 
-- A base value above `0` lowered to `0` is already R-LOW, so it is reported once, not twice. A zero that is unchanged from the base is never touched; the existing rejected zeros are tracked in #4343.
+- A base value above `0` lowered to `0` is already R-LOW, so it is reported once, not twice. A zero that is unchanged from the base is never touched by the ratchet; `--check-zeros` rejects any non-exempt zero outright, whether or not it changed.
 - The zero is accepted automatically when the closed-list classifier of #2890 (see the zero classifier above) says the source file has no executable code for that flag, for example an interface, an enum, a constants-only file or a generated `*.g.cs` file. The script does not carry its own copy of that test: it writes the head revision of the source file to a temporary file and runs `dotnet run --file .github/scripts/coverage-report.cs -- --classify-zero <file> <flag>`.
 - It fails closed: when the source file is not in the head tree, cannot be read, or the classifier gives no verdict (a build failure or a bad argument), the zero is a violation.
 - Otherwise the pull request needs the maintainer label `target-change-approved`, with the same label lookup, job summary and fail-closed behaviour as R-LOW and R-DROP.
