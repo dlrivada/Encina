@@ -796,7 +796,7 @@
       },
       "justifications": {
         "unit": "Unit tests drive delivery, every failure kind, the Retry-After ceiling, exhaustion with and without the dead letter capture, store errors and cancellation (measured 100%).",
-        "guard": "The processor is internal; guard tests reach it only through the orchestrator's argument checks (measured 19%).",
+        "guard": "The processor has no argument checks of its own, so guard tests reach only the lines run through the orchestrator's argument checks (measured 16.38%); delivery and failure paths stay with the unit and integration flags.",
         "integration": "Real outbox stores run the batch to exhaustion and dead-lettering; the cancellation branches stay unit-only (measured 82%)."
       }
     },
@@ -839,12 +839,12 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 88,
-        "guard": 10,
+        "guard": 20,
         "integration": 70
       },
       "justifications": {
         "unit": "Provider processors run their cycles against fake stores; the host-loop delay and error-logging lines stay uncovered.",
-        "guard": "Only the constructor checks are guard-reachable (measured 13%).",
+        "guard": "Guard tests reach 24.19% (measured) through the constructor null checks and the MaxRetryDelay/BaseRetryDelay option validation; the processing cycle and host loop stay with the unit and integration flags.",
         "integration": "Provider processor tests run real cycles against the databases (measured 71%)."
       }
     },

@@ -59,9 +59,9 @@ Every field of `EventIdRanges.cs`. Zone is `historical` below 10000 and `zone` i
 | CdcMySql | 12000-12049 | Core and messaging | zone |
 | AuditMarten | 11300-11349 | Core and messaging | zone |
 | Marten | 11350-11549 | Core and messaging | zone |
-| EntityFrameworkCoreSoftDelete | 1500-1599 | Database | historical |
-| EntityFrameworkCoreQueryCache | 2400-2449 | Database | historical |
-| EntityFrameworkCore | 3000-3099 | Database | historical |
+| EntityFrameworkCoreSoftDelete | 20000-20099 | Database | zone |
+| EntityFrameworkCoreQueryCache | 20100-20149 | Database | zone |
+| EntityFrameworkCore | 20150-20249 | Database | zone |
 | MongoDB | 3100-3199 | Database | historical |
 | ADOSqlServer | 3200-3249 | Database | historical |
 | ADOPostgreSQL | 3250-3299 | Database | historical |
@@ -313,9 +313,9 @@ Every block a plan reserved. Blocks below 10000 were recorded before the 10000+ 
 | 12000-12049 | Core and messaging | #4007 CdcMySql (CM-5) | registered |
 | 12050-12099 | Core and messaging | #4007 MessagingRecoverability (CM-4) | registered |
 | 12100-12199 | Core and messaging | #4007 IdGeneration (CM-3) | registered |
-| 20000-20099 | Database | #4007 EntityFrameworkCoreSoftDelete (DB-1) | reserved |
-| 20100-20149 | Database | #4007 EntityFrameworkCoreQueryCache (DB-1) | reserved |
-| 20150-20249 | Database | #4007 EntityFrameworkCore (DB-1) | reserved |
+| 20000-20099 | Database | #4007 EntityFrameworkCoreSoftDelete (DB-1) | registered |
+| 20100-20149 | Database | #4007 EntityFrameworkCoreQueryCache (DB-1) | registered |
+| 20150-20249 | Database | #4007 EntityFrameworkCore (DB-1) | registered |
 | 20250-20349 | Database | #4007 MongoDB (DB-2) | reserved |
 | 20350-20399 | Database | #4007 ADOSqlServer (DB-2) | reserved |
 | 20400-20449 | Database | #4007 ADOPostgreSQL (DB-2) | reserved |

@@ -87,6 +87,36 @@ public sealed class QuartzJobFailureSemanticsTests
         exception.CancellationToken.ShouldBe(cts.Token);
     }
 
+    [Theory]
+    [InlineData(EncinaErrorCodes.RequestCancelled)]
+    [InlineData(EncinaErrorCodes.NotificationCancelled)]
+    [InlineData(EncinaErrorCodes.HandlerCancelled)]
+    [InlineData(EncinaErrorCodes.BehaviorCancelled)]
+    [InlineData(EncinaErrorCodes.PreProcessorCancelled)]
+    [InlineData(EncinaErrorCodes.PostProcessorCancelled)]
+    public async Task RequestJob_EveryCancellationCode_WithCancelledToken_ThrowsOperationCanceledException(string code)
+    {
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        var job = CreateRequestJob(EncinaErrors.Create(code, "cancelled"));
+        var context = CreateContext(QuartzConstants.RequestKey, new SpikeRequest("payload"), cts.Token);
+
+        var exception = await Should.ThrowAsync<OperationCanceledException>(() => job.Execute(context));
+
+        exception.CancellationToken.ShouldBe(cts.Token);
+    }
+
+    [Fact]
+    public async Task RequestJob_NonCancellationCode_WithCancelledToken_IsAJobExecutionException()
+    {
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        var job = CreateRequestJob(EncinaErrors.Create("store.timeout", "Store timed out"));
+        var context = CreateContext(QuartzConstants.RequestKey, new SpikeRequest("payload"), cts.Token);
+
+        await Should.ThrowAsync<JobExecutionException>(() => job.Execute(context));
+    }
+
     [Fact]
     public async Task RequestJob_CancelledLeft_WithoutCancelledToken_IsAJobExecutionException()
     {
