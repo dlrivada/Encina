@@ -36,7 +36,7 @@ try
     return Gate.Run(o, Proc.Run, Console.WriteLine);
 }
 // every failure to even run the gate (IO, git or dotnet missing, a bad --carrier regex, ...) is exit 2, never a pass and never an unhandled crash
-catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or ArgumentException or InvalidOperationException or RegexParseException or NotSupportedException)
+catch (Exception e)
 {
     Console.Error.WriteLine($"infrastructure error: {e.GetType().Name}: {e.Message}");
     return 2;
@@ -362,7 +362,8 @@ static class Gate
             log($"warning: {lv} is not known to the Roslyn of this tool: compiling with /langversion:preview");
             parsed = CSharpCommandLineParser.Default.Parse([.. cargs.Select(a => a == lv ? "/langversion:preview" : a)], pdir, sdkDirectory: null);
         }
-        if (parsed.Errors.Length > 0) { Console.Error.WriteLine("infrastructure error: the csc command line does not parse: " + string.Join("; ", parsed.Errors.Take(3).Select(e => e.GetMessage(CultureInfo.InvariantCulture)))); return 2; }
+        var parseErrors = parsed.Errors.Where(e => e.Severity == DiagnosticSeverity.Error).ToList();
+        if (parseErrors.Count > 0) { Console.Error.WriteLine("infrastructure error: the csc command line does not parse: " + string.Join("; ", parseErrors.Take(3).Select(e => e.GetMessage(CultureInfo.InvariantCulture)))); return 2; }
         var trees = parsed.SourceFiles.Select(s => { var p = Cli.Norm(s.Path); return CSharpSyntaxTree.ParseText(File.ReadAllText(p), parsed.ParseOptions, p); }).ToList();
         var mrefs = parsed.MetadataReferences.Select(r => (MetadataReference)MetadataReference.CreateFromFile(Cli.Norm(r.Reference))).ToList();
         var compilation = CSharpCompilation.Create(Path.GetFileNameWithoutExtension(parsed.OutputFileName), trees, mrefs, parsed.CompilationOptions);
@@ -379,8 +380,10 @@ static class Gate
         }
         var generators = anRefs.SelectMany(a => a.GetGenerators(LanguageNames.CSharp)).ToList();
         GeneratorDriver driver = CSharpGeneratorDriver.Create(generators, additional, (CSharpParseOptions)parsed.ParseOptions);
-        driver.RunGeneratorsAndUpdateCompilation(compilation, out var withGen, out _);
+        driver.RunGeneratorsAndUpdateCompilation(compilation, out var withGen, out var genDiags);
         var all = withGen.GetDiagnostics().ToList();
+        // a generator that loads but throws at run time reports only here (CS8785): it must not go unseen
+        var genFailures = genDiags.Where(g => g.Id is "CS8784" or "CS8785").Select(g => "generator failed: " + g.GetMessage(CultureInfo.InvariantCulture)).ToList();
         var publicApi = anRefs.Where(a => string.Equals(Path.GetFileName(a.FullPath), "Microsoft.CodeAnalysis.PublicApiAnalyzers.dll", StringComparison.OrdinalIgnoreCase)
                 || Path.GetFileName(a.FullPath).StartsWith("Microsoft.CodeAnalysis.PublicApiAnalyzers", StringComparison.OrdinalIgnoreCase))
             .SelectMany(a => a.GetAnalyzers(LanguageNames.CSharp)).ToList();
@@ -388,6 +391,7 @@ static class Gate
             all.AddRange(withGen.WithAnalyzers([.. publicApi], new AnalyzerOptions([.. additional])).GetAnalyzerDiagnosticsAsync().GetAwaiter().GetResult());
         else if (additional.Any(a => Path.GetFileName(a.Path).StartsWith("PublicAPI.", StringComparison.OrdinalIgnoreCase)))
             loadFailures.Add("the package has PublicAPI.* files but no PublicApiAnalyzers ran: its public API would go unchecked");
+        loadFailures.AddRange(genFailures);
         if (loadFailures.Count > 0)
         {
             foreach (var f in loadFailures.Take(5)) Console.Error.WriteLine("infrastructure error: " + f);
@@ -539,6 +543,13 @@ static class SelfTest
             Check("exit 2 when --root is not the git top level", Exit(Opts(tmp), Scripted(Path.GetDirectoryName(tmp)!, 0)) == 2);
             Console.SetError(TextWriter.Null);
             Check("exit 2 when msbuild fails", Exit(Opts(tmp), Scripted(tmp, 1)) == 2);
+            // a csc command line that names an analyzer which does not exist: the gate must not pass with less checking
+            var missing = Path.Combine(tmp, "missing-analyzer.dll").Replace("\\", "\\\\");
+            Runner withMissingAnalyzer = (exe, a, _) => exe == "dotnet"
+                ? (0, ["{\"Items\":{\"CscCommandLineArgs\":[{\"Identity\":\"/analyzer:" + missing + "\"},{\"Identity\":\"/out:P.dll\"}]}}"], [])
+                : Scripted(tmp, 0)(exe, a, null);
+            Console.SetError(TextWriter.Null);
+            Check("exit 2 when an analyzer of the csc command line is missing", Exit(Opts(tmp), withMissingAnalyzer) == 2);
         }
         finally { Directory.Delete(tmp, true); }
     }

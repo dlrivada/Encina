@@ -227,4 +227,5 @@ The self-test is the test of the tool: `tools/` has no test project. It breaks w
 - CS0165 is tolerated when any line of the file has an `out` argument of that name and a tolerated diagnostic: the match is by line text, not by flow analysis.
 - CS1574 and CS1580 crefs are matched by the bare member name, without the declaring type.
 - For a partial type the RS0016 (type, member) key is by name only: a new member whose name equals a member of a cut part is excused.
+- The declaration index of cut files lists methods, properties, fields, events, nested types and delegates. Indexers, operators, positional-record parameters and source-generated members of a cut partial type are not indexed, so a migrated file that uses one fails under the keyed rule.
 - When the repository `LangVersion` is newer than the Roslyn the tool references, the gate compiles with `/langversion:preview` and says so in its output.
