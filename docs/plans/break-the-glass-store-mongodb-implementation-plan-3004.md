@@ -71,7 +71,7 @@ This plan refers to #1244 for every design decision and does not repeat or re-de
 - `AddAsync` closes the stale Active rows of the key (`UpdateManyAsync` with `status = 0` and `expires_at_utc <= openedAtUtc`, set `status = Expired`, reason `expired`, `closed_at_utc` = the new `OpenedAtUtc`, `expiry_recorded_at_utc` left null) and then inserts with `InsertOneAsync`; of two concurrent inserts the index lets one through and the other fails with `MongoWriteException` of category `DuplicateKey` on the index name, which becomes `break_glass.already_active` (any other duplicate, such as the `_id`, stays `store_failed`). A blank or whitespace tenant is stored and matched as no tenant, as in the other stores. The three other indexes are the ones of plan task 2: effective `(tenant_id, user_id, subject_id, scope, status, expires_at_utc)`, review queue `(tenant_id, review_outcome, opened_at_utc)`, expiry `(status, expires_at_utc)`.
 
 **Class:** Settled
-**Settled by:** #1244 plan Phase 5 cross-provider rule and Maintainer Decisions 28-30 and 34; screen P1 (A), P2 (folded into P3; Mongo treats nulls as equal), P3, P13 (case-sensitive keys), P17 (A: creator keyed on the `Use*` flag, `DeadLetterStoreMongoDB`'s precedent)
+**Settled by:** #1244 plan Phase 5 cross-provider rule and Maintainer Decisions 28-30; screen P1 (A), P2 (folded into P3; Mongo treats nulls as equal), P3, P13 (case-sensitive keys), P17 (A) and Maintainer Decision 34 only for "the index and the creator entry are keyed on `UseBreakTheGlassStore`" (`DeadLetterStoreMongoDB`'s precedent). Their sentence that `CreateIndexes = false` removes the guarantee is overridden by the maintainer's comment of 2026-10-30 on #3004 and is Design Choice 1; this row holds under both of its options (same index, same creator entry)
 
 </details>
 
@@ -124,8 +124,8 @@ This plan refers to #1244 for every design decision and does not repeat or re-de
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) PR-1 code and tests (11 to 12 files), PR-2 README and changelog fragment (2 files)** | Within 15 files; each builds alone; the S1 and S2 precedent | Documentation lands after the code |
-| **B) One pull request** | One merge | 13 to 14 files with tests of the registration and the index check: still within the limit but with the README and fragment it leaves no margin for the check of Design Choice 1 B |
+| **A) PR-1 code and tests (12 files, 13 with the index check of Design Choice 1 B), PR-2 README and changelog fragment (2 files)** | Within 15 files; each builds alone; the S1 and S2 precedent | Documentation lands after the code |
+| **B) One pull request** | One merge | 14 files (15 with the index check of Design Choice 1 B): at the limit, no margin |
 
 ### Chosen Option: **A**
 
@@ -275,9 +275,11 @@ Per-file per-flag targets (unit, guard, contract, property, integration; each re
 
 | File | Unit | Guard | Contract | Property | Integration | Justification |
 |------|------|-------|----------|----------|-------------|---------------|
-| `BreakTheGlass/BreakTheGlassStoreMongoDB.cs` | 20 | 5 | 0 | 0 | 90 | Unit covers the failure paths against an unreachable server and cancellation; guard only the argument checks (the merged relational stores are 25 / 5 / 95); the filters and updates run only against a real MongoDB; the contract and property flags run only the in-memory store, so 0 |
+| `BreakTheGlass/BreakTheGlassStoreMongoDB.cs` | 20 | 5 | 0 | 0 | 85 | Unit covers the failure paths against an unreachable server and cancellation; guard only the argument checks (the merged relational stores are 25 / 5); integration is 85 like `ReadAuditStoreMongoDB.cs` (target 85, measured 86.27) because the nine `store_failed` catch blocks are reached by the unit flag, not by a real database; the contract and property flags run only the in-memory store, so 0 |
 | `BreakTheGlass/BreakTheGlassElevationDocument.cs` | 85 | 30 | 0 | 0 | 90 | Conversion in both directions and the BSON mapping are pure and unit-tested; guard covers the null arguments of the two conversion methods; the integration contract round-trips every field |
-| `MongoDbIndexCreator.cs` (existing targets) | existing | existing | 0 | 0 | existing | Targets never go down; the new index models are pure and unit-tested like `BuildDeadLetterIndexModels`, and the integration test proves the unique violation |
+| `MongoDbIndexCreator.cs` (manifest today 80 / 10 / 0) | 80 | 10 | 0 | 0 | 0 | Targets never go down: kept at the manifest values; the new index models are pure and unit-tested like `BuildDeadLetterIndexModels`; integration stays 0 in the manifest, so the real-creator integration test proves the unique violation without adding measured integration coverage to this file |
+| `ServiceCollectionExtensions.cs` (manifest today 55 / 2 / 20) | 55 | 2 | 0 | 0 | 20 | Targets never go down: kept; the new `RegisterBreakTheGlassStore` and the creator registration are covered by the unit registration tests in both orders and by the `CreateIndexes = false` case |
+| `EncinaMongoDbOptions.cs` (manifest today 95 / 65 / 85) | 95 | 65 | 0 | 0 | 85 | Targets never go down: kept; the change is XML remarks only, no executable line, so the measured values do not move |
 | `BreakTheGlassIndexCheck.cs` (only if Design Choice 1 is B) | 85 | 15 | 0 | 0 | 70 | Both outcomes (index present, index missing) run in unit tests with a substituted collection; guard covers the constructor; the integration fact runs it against a database with and without the index |
 
 Measure with the commands of `AGENTS.md` section 9 and report the measured values against these targets in the pull request.
