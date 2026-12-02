@@ -73,6 +73,7 @@ public sealed class MartenProjectionManager : IProjectionManager
             return Left<EncinaError, long>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.Create(
                     ProjectionErrorCodes.NotRegistered,
+                    ErrorCategory.Internal,
                     $"No projection registered for read model {typeof(TReadModel).Name}."));
         }
 
@@ -186,7 +187,7 @@ public sealed class MartenProjectionManager : IProjectionManager
             if (batchResult.WasCancelled)
             {
                 return Left<EncinaError, long>( // NOSONAR S6966: LanguageExt Left is a pure function
-                    EncinaErrors.Create(ProjectionErrorCodes.Cancelled, "Rebuild was cancelled."));
+                    EncinaErrors.Create(ProjectionErrorCodes.Cancelled, ErrorCategory.Cancelled, "Rebuild was cancelled."));
             }
 
             position = batchResult.LastPosition;
@@ -302,7 +303,7 @@ public sealed class MartenProjectionManager : IProjectionManager
         });
 
         return Left<EncinaError, long>( // NOSONAR S6966: LanguageExt Left is a pure function
-            EncinaErrors.Create(ProjectionErrorCodes.Cancelled, "Rebuild was cancelled."));
+            EncinaErrors.Create(ProjectionErrorCodes.Cancelled, ErrorCategory.Cancelled, "Rebuild was cancelled."));
     }
 
     private Either<EncinaError, long> HandleRebuildException(string projectionName, Exception ex)
@@ -317,7 +318,7 @@ public sealed class MartenProjectionManager : IProjectionManager
         });
 
         return Left<EncinaError, long>( // NOSONAR S6966: LanguageExt Left is a pure function
-            EncinaErrors.FromException(ProjectionErrorCodes.RebuildFailed, ex, $"Failed to rebuild projection {projectionName}."));
+            EncinaErrors.FromException(ProjectionErrorCodes.RebuildFailed, ErrorCategory.Internal, ex, $"Failed to rebuild projection {projectionName}."));
     }
 
     private readonly record struct BatchResult(int EventCount, long LastPosition, bool WasCancelled)
@@ -337,6 +338,7 @@ public sealed class MartenProjectionManager : IProjectionManager
             return Task.FromResult(Left<EncinaError, ProjectionStatus>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.Create(
                     ProjectionErrorCodes.NotRegistered,
+                    ErrorCategory.Internal,
                     $"No projection registered for read model {typeof(TReadModel).Name}.")));
         }
 
@@ -348,6 +350,7 @@ public sealed class MartenProjectionManager : IProjectionManager
         return Task.FromResult(Left<EncinaError, ProjectionStatus>( // NOSONAR S6966: LanguageExt Left is a pure function
             EncinaErrors.Create(
                 ProjectionErrorCodes.StatusFailed,
+                ErrorCategory.Internal,
                 $"Status not available for projection {registration.ProjectionName}.")));
     }
 
@@ -370,6 +373,7 @@ public sealed class MartenProjectionManager : IProjectionManager
             return Task.FromResult(Left<EncinaError, Unit>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.Create(
                     ProjectionErrorCodes.NotRegistered,
+                    ErrorCategory.Internal,
                     $"No projection registered for read model {typeof(TReadModel).Name}.")));
         }
 
@@ -396,6 +400,7 @@ public sealed class MartenProjectionManager : IProjectionManager
             return Task.FromResult(Left<EncinaError, Unit>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.Create(
                     ProjectionErrorCodes.NotRegistered,
+                    ErrorCategory.Internal,
                     $"No projection registered for read model {typeof(TReadModel).Name}.")));
         }
 
@@ -420,6 +425,7 @@ public sealed class MartenProjectionManager : IProjectionManager
             return Task.FromResult(Left<EncinaError, Unit>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.Create(
                     ProjectionErrorCodes.NotRegistered,
+                    ErrorCategory.Internal,
                     $"No projection registered for read model {typeof(TReadModel).Name}.")));
         }
 
@@ -444,6 +450,7 @@ public sealed class MartenProjectionManager : IProjectionManager
             return Task.FromResult(Left<EncinaError, Unit>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.Create(
                     ProjectionErrorCodes.NotRegistered,
+                    ErrorCategory.Internal,
                     $"No projection registered for read model {typeof(TReadModel).Name}.")));
         }
 
