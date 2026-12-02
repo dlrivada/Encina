@@ -1,5 +1,6 @@
 using System.Reflection;
 using Encina.FluentValidation;
+using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
 using EncinaValidation = global::Encina.Validation;
 
@@ -89,6 +90,37 @@ public class FluentValidationServiceCollectionExtensionsGuardTests
         services.ShouldContain(d =>
             d.ServiceType == typeof(EncinaValidation.IValidationProvider) &&
             d.ImplementationType == typeof(FluentValidationProvider));
+    }
+
+    [Theory]
+    [InlineData(ServiceLifetime.Singleton)]
+    [InlineData(ServiceLifetime.Scoped)]
+    [InlineData(ServiceLifetime.Transient)]
+    public void AddEncinaFluentValidation_WithLifetime_ScansValidatorsWithTheRequestedLifetime(ServiceLifetime lifetime)
+    {
+        var services = new ServiceCollection();
+
+        services.AddEncinaFluentValidation(lifetime, typeof(FluentValidationServiceCollectionExtensionsGuardTests).Assembly);
+
+        var descriptors = services
+            .Where(d => d.ServiceType == typeof(IValidator<FluentValidationProviderGuardTests.TestRequest>))
+            .ToList();
+        descriptors.Count.ShouldBe(2);
+        descriptors.ShouldAllBe(d => d.Lifetime == lifetime);
+    }
+
+    [Fact]
+    public void AddEncinaFluentValidation_DefaultOverload_RegistersScannedValidatorsAsSingleton()
+    {
+        var services = new ServiceCollection();
+
+        services.AddEncinaFluentValidation(typeof(FluentValidationServiceCollectionExtensionsGuardTests).Assembly);
+
+        var descriptors = services
+            .Where(d => d.ServiceType == typeof(IValidator<FluentValidationProviderGuardTests.TestRequest>))
+            .ToList();
+        descriptors.Count.ShouldBe(2);
+        descriptors.ShouldAllBe(d => d.Lifetime == ServiceLifetime.Singleton);
     }
 
     [Fact]
