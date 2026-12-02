@@ -719,7 +719,7 @@ public static class RepositoryErrors
             ["EntityType"] = entityTypeName
         }.ToImmutableDictionary();
 
-        return EncinaErrors.Create(EntityNotTrackedCode, message, details: details);
+        return EncinaErrors.Create(EntityNotTrackedCode, ErrorCategory.Internal, message, details: details);
     }
 
     /// <summary>
@@ -743,7 +743,7 @@ public static class RepositoryErrors
             ["EntityId"] = id.ToString()
         }.ToImmutableDictionary();
 
-        return EncinaErrors.Create(EntityNotTrackedCode, message, details: details);
+        return EncinaErrors.Create(EntityNotTrackedCode, ErrorCategory.Internal, message, details: details);
     }
 
     /// <summary>
