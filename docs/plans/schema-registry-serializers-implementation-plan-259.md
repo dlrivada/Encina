@@ -341,7 +341,7 @@ Only A complies: the rule says a `Left` inside infrastructure fails that operati
 1. Pull request 1: register `SchemaRegistrySerialization = (12800, 12849)` in `src/Encina/Diagnostics/EventIdRanges.cs` (50 ids, claimed for this plan, packed from 12800), the block row and the row `Kafka | 4178-4179 | #259` of the table "Ids inside existing package ranges" in `docs/engineering/eventid-block-registry.md`, the `AssemblyRanges` entries of `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs` and the PublicAPI line in `src/Encina/PublicAPI.Unshipped.txt` (through `mechanical-fixer`).
 2. Pull request 2: in `Encina.SchemaRegistry` (files of #4594): `ISchemaRegistryProvider.FindSchemaAsync(string subject, SchemaDefinition schema, CancellationToken)` returning `ValueTask<Either<EncinaError, RegisteredSchema>>` (the registered id and version of that exact schema under the subject, `schema_not_registered` when absent) and `GetCompatibilityLevelAsync(string subject, CancellationToken)` returning `ValueTask<Either<EncinaError, SchemaCompatibility>>`; `SchemaCompatibility.cs` (four members, Design Choice 6); `SchemaRegistryErrors.cs` (`SchemaNotRegistered`, `FailedPrecondition`); implementers in the same pull request: `InMemorySchemaRegistryProvider` and `ConfluentCompatibleSchemaRegistryProvider` (`POST /subjects/{subject}` and `GET /config/{subject}`, 404 with the registry's schema-not-found code is `schema_not_registered`, the status mapping stays one `switch`) and the fakes of the #4594 tests (grep `: ISchemaRegistryProvider` in `tests/` when briefed; the native Apicurio provider of #602 implements them in its own pull request, listed there as an implementer).
 3. PublicAPI lines, manifest, unit tests of both implementers, the contract suite cases, one guard test file `tests/Encina.GuardTests/SchemaRegistry/SchemaRegistryLookupGuardTests.cs` for the two new operations of both providers.
-4. Prerequisites of pull request 2: #4594 pull requests 1 to 5, #309 pull request 1, #602 pull requests 1 and 2 (family merge order below) and the #3420 slice that amends ADR-062 (`FailedPrecondition`).
+4. Prerequisites of pull request 2: #4594 pull requests 1 to 5, #309 pull request 1 (when built), #602 pull requests 1 and 2 (family merge order below) and the #3420 slice that amends ADR-062 (`FailedPrecondition`).
 
 </details>
 
@@ -350,7 +350,7 @@ Only A complies: the rule says a `Left` inside infrastructure fails that operati
 
 ```text
 CONTEXT:
-- Issue #259, plan docs/plans/schema-registry-serializers-implementation-plan-259.md. Pull request 2 starts only when #4594 pull requests 1 to 5, #309 pull request 1, #602 pull requests 1 and 2 and the #3420 slice that amends ADR-062 are merged. The Dilemmas of the plan are recommended, pending the maintainer: follow the Maintainer Decisions section if it exists.
+- Issue #259, plan docs/plans/schema-registry-serializers-implementation-plan-259.md. Pull request 2 starts only when #4594 pull requests 1 to 5, #309 pull request 1 (when built), #602 pull requests 1 and 2 and the #3420 slice that amends ADR-062 are merged. The Dilemmas of the plan are recommended, pending the maintainer: follow the Maintainer Decisions section if it exists.
 
 TASK:
 Pull request 1: register the EventId range. Pull request 2: add FindSchemaAsync and GetCompatibilityLevelAsync to ISchemaRegistryProvider with every implementer and test fake in the same pull request, plus SchemaCompatibility and the schema_not_registered code.
@@ -775,7 +775,7 @@ KEY PATTERNS:
 - Cache only ids and exact (subject, schema) pairs, capped; never "latest" or compatibility.
 - Never log or tag EncinaError.Message, payloads, schema text, subjects, URLs or credentials; no tenant tag.
 - EventIds only from 12800-12849 (and 4178-4179 in the Kafka range), packed.
-- Pull request 2 waits for #4594 pull requests 1 to 5, #309 pull request 1, #602 pull requests 1 and 2 and the #3420 slice that amends ADR-062.
+- Pull request 2 waits for #4594 pull requests 1 to 5, #309 pull request 1 (when built), #602 pull requests 1 and 2 and the #3420 slice that amends ADR-062.
 
 REFERENCE FILES:
 - src/Encina.Kafka/KafkaMessagePublisher.cs
@@ -811,7 +811,7 @@ REFERENCE FILES:
 
 - #4594 pull requests 1 to 5 (provider, in-memory and REST backends, options, verifier, diagnostics) merged: this plan edits files they create. #4594 pull request 6 (the Apicurio fixture) merged before pull request 11.
 - #3420: the slice that amends ADR-062 so `FailedPrecondition` may be used is merged before pull request 2.
-- Shared files follow the family merge order stated under the split table: #4594 pull requests 1 to 5, #309 pull request 1, #602 pull requests 1 and 2, #259 pull request 2, #259 pull request 7, #309 pull request 4, #602 pull request 7.
+- Shared files follow the family merge order stated under the split table: #4594 pull requests 1 to 5, #309 pull request 1 (when built), #602 pull requests 1 and 2, #259 pull request 2, #259 pull request 7, #309 pull request 4, #602 pull request 7.
 - Design Choices 1 to 11 answered when work starts (1 and 3 by the answers to #4594 D1 and D3); the answers go into `## Maintainer Decisions`.
 - #122 (claim check) also changes the value bytes of `KafkaMessagePublisher`; whichever merges second rebases on the other's private serialization method. #122 is blocked by its own pending decision, so no ordering is assumed.
 - #231 and #3999 for Design Choice 7 option A only.
