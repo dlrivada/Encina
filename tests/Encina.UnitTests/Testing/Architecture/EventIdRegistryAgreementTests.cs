@@ -307,9 +307,9 @@ internal static class EventIdBlockRegistry
     /// </summary>
     internal static readonly System.Collections.Generic.HashSet<string> HistoricalRangeNames = new(StringComparer.Ordinal)
     {
-        "Sanitization", "AspNetCore", "Testing", "EntityFrameworkCoreSoftDelete",
-        "SecurityAuditRead", "EntityFrameworkCoreQueryCache",
-        "EntityFrameworkCore", "MongoDB", "ADOSqlServer", "ADOPostgreSQL", "ADOMySQL", "DapperSqlServer",
+        "Sanitization", "AspNetCore", "Testing",
+        "SecurityAuditRead",
+        "MongoDB", "ADOSqlServer", "ADOPostgreSQL", "ADOMySQL", "DapperSqlServer",
         "DapperPostgreSQL", "DapperMySQL", "Caching", "CachingMemory", "CachingRedis", "CachingHybrid",
         "DistributedLockInMemory", "DistributedLockRedis", "DistributedLockSqlServer",
         "Polly", "ExtensionsResilience", "Hangfire", "Quartz", "RabbitMQ", "Kafka", "NATS", "MQTT",
