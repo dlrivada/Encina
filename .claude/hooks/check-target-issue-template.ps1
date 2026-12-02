@@ -14,14 +14,14 @@
 # check the hook denies (1) an issue whose title starts with [EPIC] (an EPIC is never briefed), (2) a brief
 # without exactly one line "Size: <files> files, <lines> lines" (nothing after "lines"; a second line starting
 # with "Size:" denies, an indented or quoted one such as "- Size:" is not seen), (3) a declared size over $MaxFiles files or $MaxLines
-# lines or below 1 file, and (4) an issue whose "## Component Affected" (infrastructure template) or
+# lines (unless the size exception below applies) or below 1 file, and (4) an issue whose "## Component Affected" (infrastructure template) or
 # "## Location" (technical-debt template) section lists, in its "- **File(s)**" bullet only, more distinct
 # backticked paths than $MaxFiles or than the brief declares. The hook cannot measure the real diff; the declaration is the contract and review
 # (adversarial-reviewer) compares it with git diff --shortstat.
 #
 # Size exception (#3336): when the issue carries the label size-exception-approved (the maintainer's decision; the PR size
-# CI gate honours the same label) the $MaxFiles-file limit does not reject and the hook says so on stdout. The line limit, the
-# 1-file minimum, the Size line format and the brief-versus-issue path count still apply. The label comes from the same REST
+# CI gate honours the same label) neither the $MaxFiles-file nor the $MaxLines-line limit rejects (#4724) and the hook says so on
+# stdout. The 1-file minimum, the Size line format and the brief-versus-issue path count still apply. The label comes from the same REST
 # read as the title; a read without labels (lookup failure) is no exception, so the gate keeps rejecting.
 #
 # Fails closed: no "Issue #<n>", a gh failure, an unknown title prefix, an unreadable template or a missing
@@ -159,7 +159,7 @@ try {
     $sizeException = $labelNames -contains 'size-exception-approved'
     $declaredFiles = [bigint]::Parse($size.Groups['files'].Value)
     $declaredLines = [bigint]::Parse($size.Groups['lines'].Value)
-    if ($declaredFiles -lt 1 -or ($declaredFiles -gt $MaxFiles -and -not $sizeException) -or $declaredLines -gt $MaxLines) {
+    if ($declaredFiles -lt 1 -or (-not $sizeException -and ($declaredFiles -gt $MaxFiles -or $declaredLines -gt $MaxLines))) {
         [Console]::Error.WriteLine("Blocked: the brief for issue #$number declares $declaredFiles files and $declaredLines lines; a worker PR is at least 1 file, at most $MaxFiles files and $MaxLines changed lines. Decompose the issue into sub-issues of one package or provider each (EPIC #2845 working rule), then brief the sub-issue (#2900).")
         exit 2
     }
@@ -194,8 +194,8 @@ try {
             exit 2
         }
     }
-    if ($sizeException -and $declaredFiles -gt $MaxFiles) {
-        [Console]::Out.WriteLine("Allowed: issue #$number carries size-exception-approved, so the brief may declare $declaredFiles files (limit $MaxFiles); the $MaxLines-line limit still applies (#3336).")
+    if ($sizeException -and ($declaredFiles -gt $MaxFiles -or $declaredLines -gt $MaxLines)) {
+        [Console]::Out.WriteLine("Allowed: issue #$number carries size-exception-approved, so the brief may declare $declaredFiles files and $declaredLines lines (limits $MaxFiles files and $MaxLines lines) (#3336, #4724).")
     }
     exit 0
 }
