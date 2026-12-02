@@ -382,6 +382,8 @@ static class Gate
         GeneratorDriver driver = CSharpGeneratorDriver.Create(generators, additional, (CSharpParseOptions)parsed.ParseOptions);
         driver.RunGeneratorsAndUpdateCompilation(compilation, out var withGen, out var genDiags);
         var all = withGen.GetDiagnostics().ToList();
+        // diagnostics the generators report themselves (for example SYSLIB10xx of the LoggerMessage generator) are not in GetDiagnostics()
+        all.AddRange(genDiags.Where(g => g.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning));
         // a generator that loads but throws at run time reports only here (CS8785): it must not go unseen
         var genFailures = genDiags.Where(g => g.Id is "CS8784" or "CS8785").Select(g => "generator failed: " + g.GetMessage(CultureInfo.InvariantCulture)).ToList();
         var publicApi = anRefs.Where(a => string.Equals(Path.GetFileName(a.FullPath), "Microsoft.CodeAnalysis.PublicApiAnalyzers.dll", StringComparison.OrdinalIgnoreCase)
@@ -682,6 +684,9 @@ static class SelfTest
             Check("probe c: a new public symbol without a PublicAPI line fails with RS0016 and CS1591", c.Exit == 1 && Has(c.Fails, "RS0016") && Has(c.Fails, "CS1591"));
             // probe d: a done file adds a part of the partial class Encina whose interface member lives in a part that is cut out
             var d = Probe("d", "Core", "RopProbeD.cs", "#pragma warning disable CS1591, RS0016 // the probe is about CS0535 only\nnamespace Encina;\ninternal interface IRopProbeD { void Send(); }\npublic sealed partial class Encina : IRopProbeD { }\n");
+            // probe e: a generator-reported diagnostic (not part of Compilation.GetDiagnostics) in a done file decides the verdict
+            var e = Probe("e", "Abstractions", "RopProbeE.cs", "using Microsoft.Extensions.Logging;\nnamespace Encina;\n#pragma warning disable CS1591, RS0016\npublic static partial class RopProbeE\n{\n    [LoggerMessage(EventId = 1, Level = LogLevel.Information, Message = \"x {Missing}\")]\n    public static partial void Bad(ILogger logger);\n}\n");
+            Check("probe e: a generator error in a done file (SYSLIB1014/SYSLIB1015) fails", e.Exit == 1 && Has(e.Fails, "SYSLIB1014|SYSLIB1015"));
             var cs0535 = d.Lines.Where(l => l.Contains("CS0535", StringComparison.Ordinal)).ToList();
             Console.WriteLine($"    d: CS0535 lines: {cs0535.Count}");
             Check("probe d: a partial Encina split across done and not-done files has its CS0535 tolerated (PASS)",
