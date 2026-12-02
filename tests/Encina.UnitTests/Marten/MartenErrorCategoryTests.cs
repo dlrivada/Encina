@@ -15,12 +15,12 @@ using Shouldly;
 using Xunit;
 using static LanguageExt.Prelude;
 using ForeignEvent = Encina.UnitTests.Marten.MartenAggregateRepositoryTests.ForeignEvent;
+using ManagerEvent = Encina.UnitTests.Marten.Projections.MartenProjectionManagerTests.TestCreatedEvent;
+using ManagerProjection = Encina.UnitTests.Marten.Projections.MartenProjectionManagerTests.TestProjection;
+using ManagerReadModel = Encina.UnitTests.Marten.Projections.MartenProjectionManagerTests.TestReadModel;
 using PlainAggregate = Encina.UnitTests.Marten.MartenAggregateRepositoryTests.TestAggregate;
 using SnapshotAggregate = Encina.UnitTests.Marten.Snapshots.SnapshotAwareAggregateRepositoryTests.TestSnapshotAggregate;
 using TestReadModel = Encina.UnitTests.Marten.Projections.MartenReadModelRepositoryTests.TestReadModel;
-using ManagerReadModel = Encina.UnitTests.Marten.Projections.MartenProjectionManagerTests.TestReadModel;
-using ManagerProjection = Encina.UnitTests.Marten.Projections.MartenProjectionManagerTests.TestProjection;
-using ManagerEvent = Encina.UnitTests.Marten.Projections.MartenProjectionManagerTests.TestCreatedEvent;
 
 namespace Encina.UnitTests.Marten;
 
