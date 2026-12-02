@@ -1,0 +1,1 @@
+- CI now runs `coverage-report.cs --check-zeros --enforce` on every pull request, so a per-file zero target on unit, guard or contract that no exempt construct justifies fails the build (#4343).

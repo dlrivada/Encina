@@ -3,8 +3,8 @@
   "generated": "2026-03-27T12:05:17Z",
   "totalFiles": 3,
   "targets": {
-    "guard": 25,
-    "unit": 80
+    "guard": 95,
+    "unit": 95
   },
   "files": {
     "FluentValidationProvider.cs": {
@@ -13,7 +13,15 @@
         "guard"
       ],
       "defaultRule": "*Provider.cs",
-      "reason": "Provider implementation with mockeable deps"
+      "reason": "Provider implementation with mockeable deps",
+      "targets": {
+        "guard": 95,
+        "unit": 100
+      },
+      "justifications": {
+        "guard": "Guard tests reach the constructor and ValidateAsync checks and the registered-validator paths; only the non-null UserId branch (line 57) stays uncovered by this flag because UserId is an extension over RequestIdentity and building an authenticated identity is outside the guard scope, and the unit flag covers it.",
+        "unit": "Unit tests execute every line of the provider (27 of 27 measured)."
+      }
     },
     "GlobalSuppressions.cs": {
       "defaultTests": [],
@@ -26,7 +34,15 @@
         "guard"
       ],
       "defaultRule": "*Extensions.cs",
-      "reason": "ServiceCollection extensions with conditional registration"
+      "reason": "ServiceCollection extensions with conditional registration",
+      "targets": {
+        "guard": 95,
+        "unit": 90
+      },
+      "justifications": {
+        "guard": "Guard tests cover both overloads' null services/assemblies checks and validator scanning; only the ReflectionTypeLoadException catch in GetLoadableTypes (line 155) stays uncovered, as it needs an assembly that fails to load.",
+        "unit": "Unit tests cover registration and scanning; the empty-assemblies throw of the lifetime overload (line 100) and the ReflectionTypeLoadException catch (line 155) stay uncovered by this flag."
+      }
     }
   }
 }

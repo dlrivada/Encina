@@ -16,9 +16,7 @@ permissions:
 env:
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
   DOTNET_NOLOGO: true
-  DOTNET_SDK_VERSION: |
-    10.0.x
-    11.0.x
+  DOTNET_SDK_VERSION: 11.0.x
 
 jobs:
   mutation-test:
@@ -39,9 +37,9 @@ jobs:
         with:
           path: |
             ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-sdk-10.0.x-11.0.x-${{ hashFiles('**/packages.lock.json') }}
+          key: ${{ runner.os }}-nuget-sdk-11.0.x-${{ hashFiles('**/packages.lock.json') }}
           restore-keys: |
-            ${{ runner.os }}-nuget-sdk-10.0.x-11.0.x
+            ${{ runner.os }}-nuget-sdk-11.0.x
             ${{ runner.os }}-nuget
 
       - name: Cache dotnet tools
@@ -49,9 +47,9 @@ jobs:
         with:
           path: |
             ~/.dotnet/tools
-          key: ${{ runner.os }}-dotnet-tools-sdk-10.0.x-11.0.x
+          key: ${{ runner.os }}-dotnet-tools-sdk-11.0.x
           restore-keys: |
-            ${{ runner.os }}-dotnet-tools-sdk-10.0.x-11.0.x
+            ${{ runner.os }}-dotnet-tools-sdk-11.0.x
             ${{ runner.os }}-dotnet-tools
 
       - name: Restore dependencies

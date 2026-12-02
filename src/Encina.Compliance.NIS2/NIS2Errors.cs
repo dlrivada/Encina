@@ -75,6 +75,7 @@ public static class NIS2Errors
     public static EncinaError ComplianceCheckFailed(int missingCount, Exception? exception = null) =>
         EncinaErrors.Create(
             code: ComplianceCheckFailedCode,
+            category: ErrorCategory.Internal,
             message: $"NIS2 compliance check failed: {missingCount} measure(s) not satisfied.",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -93,6 +94,7 @@ public static class NIS2Errors
     public static EncinaError MeasureNotSatisfied(NIS2Measure measure, string details) =>
         EncinaErrors.Create(
             code: MeasureNotSatisfiedCode,
+            category: ErrorCategory.Internal, // pending decision (#3734 D30): no caller yet
             message: $"NIS2 measure '{measure}' is not satisfied: {details}",
             details: new Dictionary<string, object?>
             {
@@ -114,6 +116,7 @@ public static class NIS2Errors
         Exception? exception = null) =>
         EncinaErrors.Create(
             code: MeasureEvaluationFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Evaluation of NIS2 measure '{measure}' failed: {reason}",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -160,6 +163,7 @@ public static class NIS2Errors
     public static EncinaError EncryptionRequired(string context, string encryptionType) =>
         EncinaErrors.Create(
             code: EncryptionRequiredCode,
+            category: ErrorCategory.Internal, // pending decision (#3734 D30): no caller yet
             message: $"Encryption ({encryptionType}) is required for '{context}' per NIS2 Art. 21(2)(h).",
             details: new Dictionary<string, object?>
             {
@@ -181,6 +185,7 @@ public static class NIS2Errors
     public static EncinaError SupplierRiskHigh(string supplierId, SupplierRiskLevel riskLevel) =>
         EncinaErrors.Create(
             code: SupplierRiskHighCode,
+            category: ErrorCategory.Internal, // pending decision (#3734 D30): no caller yet
             message: $"Supplier '{supplierId}' has risk level '{riskLevel}' which exceeds the acceptable threshold.",
             details: new Dictionary<string, object?>
             {
@@ -203,6 +208,7 @@ public static class NIS2Errors
         Exception? exception = null) =>
         EncinaErrors.Create(
             code: SupplyChainCheckFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Supply chain check failed for supplier '{supplierId}': {reason}",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -220,6 +226,7 @@ public static class NIS2Errors
     public static EncinaError SupplierNotFound(string supplierId) =>
         EncinaErrors.Create(
             code: SupplierNotFoundCode,
+            category: ErrorCategory.Internal,
             message: $"Supplier '{supplierId}' is not registered in NIS2Options. "
                 + "Register suppliers via NIS2Options.AddSupplier() during configuration.",
             details: new Dictionary<string, object?>
@@ -243,6 +250,7 @@ public static class NIS2Errors
     public static EncinaError DeadlineExceeded(NIS2NotificationPhase phase, double hoursOverdue) =>
         EncinaErrors.Create(
             code: DeadlineExceededCode,
+            category: ErrorCategory.Internal, // pending decision (#3734 D30): no caller yet
             message: $"NIS2 notification deadline for phase '{phase}' has been exceeded "
                 + $"by {hoursOverdue:F1} hours.",
             details: new Dictionary<string, object?>
@@ -266,6 +274,7 @@ public static class NIS2Errors
         Exception? exception = null) =>
         EncinaErrors.Create(
             code: IncidentReportFailedCode,
+            category: ErrorCategory.Internal,
             message: $"NIS2 incident report failed for incident '{incidentId}': {reason}",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -283,6 +292,7 @@ public static class NIS2Errors
     public static EncinaError AllPhasesComplete(Guid incidentId) =>
         EncinaErrors.Create(
             code: AllPhasesCompleteCode,
+            category: ErrorCategory.Internal, // pending decision (#3734 D30): no caller yet
             message: $"All notification phases for incident '{incidentId}' have been completed.",
             details: new Dictionary<string, object?>
             {
@@ -304,6 +314,7 @@ public static class NIS2Errors
     public static EncinaError ManagementAccountabilityMissing() =>
         EncinaErrors.Create(
             code: ManagementAccountabilityMissingCode,
+            category: ErrorCategory.Internal,
             message: "NIS2 management accountability is not configured. "
                 + "Per Art. 20, management body members must approve cybersecurity measures "
                 + "and complete cybersecurity training.",
@@ -324,6 +335,7 @@ public static class NIS2Errors
     public static EncinaError PipelineBlocked(string requestType, string reason) =>
         EncinaErrors.Create(
             code: PipelineBlockedCode,
+            category: ErrorCategory.Internal, // pending decision (#3734 D28)
             message: $"Request '{requestType}' blocked by NIS2 compliance enforcement: {reason}",
             details: new Dictionary<string, object?>
             {

@@ -167,7 +167,7 @@ public sealed class SequentialMigrationStrategyTests
         // Assert
         status.Outcome.ShouldBe(MigrationOutcome.Failed);
         status.Error.ShouldNotBeNull();
-        status.Error!.Value.Message.ShouldContain("timed out");
+        ((EncinaError)status.Error!).Message.ShouldContain("timed out");
     }
 
     [Fact]
@@ -270,7 +270,7 @@ public sealed class SequentialMigrationStrategyTests
             CancellationToken.None);
 
         status.Outcome.ShouldBe(MigrationOutcome.Failed);
-        status.Error!.Value.Message.ShouldContain("my-special-shard");
+        ((EncinaError)status.Error!).Message.ShouldContain("my-special-shard");
     }
 
     [Fact]
@@ -285,8 +285,8 @@ public sealed class SequentialMigrationStrategyTests
             TimeSpan.FromSeconds(30),
             CancellationToken.None);
 
-        status.Error!.Value.Message.ShouldContain("err-shard");
-        status.Error!.Value.Message.ShouldContain("kaboom");
+        ((EncinaError)status.Error!).Message.ShouldContain("err-shard");
+        ((EncinaError)status.Error!).Message.ShouldContain("kaboom");
     }
 
     [Fact]

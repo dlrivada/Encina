@@ -468,7 +468,7 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
 internal static partial class Log
 {
     [LoggerMessage(
-        EventId = 3000,
+        EventId = 20150,
         Level = LogLevel.Debug,
         Message = "Audit fields populated: {AddedCount} added, {ModifiedCount} modified by a {IdentityKind} identity")]
     public static partial void AuditFieldsPopulated(
@@ -478,19 +478,19 @@ internal static partial class Log
         IdentityKind identityKind);
 
     [LoggerMessage(
-        EventId = 3001,
+        EventId = 20151,
         Level = LogLevel.Warning,
         Message = "Failed to resolve user ID for audit tracking")]
     public static partial void FailedToResolveUserId(ILogger logger, Exception exception);
 
     [LoggerMessage(
-        EventId = 3002,
+        EventId = 20152,
         Level = LogLevel.Debug,
         Message = "Audit entries persisted: {Count} entries logged to store")]
     public static partial void AuditEntriesPersisted(ILogger logger, int count);
 
     [LoggerMessage(
-        EventId = 3003,
+        EventId = 20153,
         Level = LogLevel.Error,
         Message = "Failed to persist audit entries to store")]
     public static partial void FailedToPersistAuditEntries(ILogger logger, Exception exception);
