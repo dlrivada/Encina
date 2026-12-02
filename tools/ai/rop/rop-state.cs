@@ -43,7 +43,8 @@ static class Cli
           --self-test        run the built-in tests
         Exit codes: 0 ok, 2 infrastructure error (NETSDK/NU/MSB, restore, git), 3 loop made no progress, 4 loop not converged.
         """;
-    public static string Norm(string p) => Path.GetFullPath(p.Replace('/', Path.DirectorySeparatorChar));
+    // csproj references use backslashes: both separators map to the OS one so a Linux job resolves them too
+    public static string Norm(string p) => Path.GetFullPath(p.Replace('\\', '/').Replace('/', Path.DirectorySeparatorChar));
     public static Dictionary<string, string> Parse(string[] a)
     {
         var d = new Dictionary<string, string>();
@@ -147,6 +148,7 @@ sealed class Gen(Options o, Runner run, Action<string> log)
     public int Run()
     {
         Directory.CreateDirectory(o.OutDir);
+        File.Delete(OutFile("RopMigration.props")); // an aborted run must not leave a stale state that the tests still import
         var rc = Analyse();
         if (rc != 0) return rc;
         var extra = ReadFileList(OutFile("_fixpoint-excluded.txt")); var usings = ReadList(OutFile("_fixpoint-usings.txt"));
