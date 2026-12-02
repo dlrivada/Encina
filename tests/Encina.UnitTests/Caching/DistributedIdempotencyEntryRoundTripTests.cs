@@ -62,6 +62,32 @@ public sealed class DistributedIdempotencyEntryRoundTripTests
     }
 
     [Fact]
+    public async Task Replay_OfAFailedRequest_KeepsTheCodeAndTheCategoryAndStoresNoMessage()
+    {
+        // Regression for #4660: the cache serializer lost the code of the stored error, and the
+        // original message (which may carry personal data) was written to the cache in plaintext.
+        // Arrange
+        const string secretMessage = "patient Jane Roe was not found in ward 7";
+        var completed = await CaptureCompletedEntryAsync(
+            Left<EncinaError, string>(EncinaErrors.Create("stored.failure", ErrorCategory.Conflict, secretMessage)));
+
+        // Act
+        var json = JsonSerializer.Serialize(completed);
+        var replay = await ReplayAsync(JsonSerializer.Deserialize<IdempotencyEntry<string>>(json)!);
+
+        // Assert
+        replay.ShouldBeErrorWithCode("stored.failure");
+        replay.IfLeft(error =>
+        {
+            error.GetCategory().ShouldBe(ErrorCategory.Conflict);
+            error.Message.ShouldContain("stored.failure");
+            error.Message.ShouldNotContain(secretMessage);
+        });
+        json.ShouldNotContain(secretMessage);
+        json.ShouldNotContain("\"Message\"");
+    }
+
+    [Fact]
     public async Task EntryWrittenBeforeTheChange_WithADefaultErrorAndNoErrorFlag_ReplaysTheSuccess()
     {
         // Arrange: the previous shape held a non-nullable EncinaError and wrote the default struct
