@@ -190,15 +190,22 @@ foreach (var (index, runId, timestamp) in entriesToRecalc)
         }
         entry["categories"] = newCats;
 
-        // Update per-flag overall coverage (for trend chart filtering)
+        // Update per-flag coverage and line counts (for the trend chart). The published per-flag attainment is
+        // kept as written (#3797): the manifest targets of today are not the targets of the recalculated run.
         var overallPerFlag = newOverall["perFlag"];
         if (overallPerFlag is JsonObject flagObj)
         {
+            var published = entry["perFlag"] as JsonObject;
             var perFlag = new JsonObject();
             foreach (var (flagName, flagNode) in flagObj)
             {
-                var cov = flagNode?["coverage"]?.GetValue<double>() ?? 0;
-                perFlag[flagName] = Math.Round(cov, 2);
+                var item = new JsonObject();
+                if (flagNode?["coverage"] is { } cov) item["coverage"] = Math.Round(cov.GetValue<double>(), 2);
+                if (flagNode?["covered"] is { } covered) item["covered"] = covered.DeepClone();
+                if (flagNode?["total"] is { } total) item["total"] = total.DeepClone();
+                if ((published?[flagName] as JsonObject)?["attainment"] is JsonObject attainment)
+                    item["attainment"] = attainment.DeepClone();
+                perFlag[flagName] = item;
             }
             entry["perFlag"] = perFlag;
         }
