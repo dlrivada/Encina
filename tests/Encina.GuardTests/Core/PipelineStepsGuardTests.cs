@@ -102,7 +102,7 @@ public class PipelineStepsGuardTests
 
         EncinaNotificationGuards.TryValidateHandleMethod(method, typeof(Handlers), "Note", out var failure).ShouldBeFalse();
 
-        failure.GetCode().IfNone(string.Empty).ShouldBe(EncinaErrorCodes.NotificationInvokeException);
+        failure!.GetCode().IfNone(string.Empty).ShouldBe(EncinaErrorCodes.NotificationInvokeException);
     }
 
     /// <summary>
@@ -115,7 +115,7 @@ public class PipelineStepsGuardTests
 
         EncinaNotificationGuards.TryValidateHandleMethod(method, typeof(Handlers), "Note", out var failure).ShouldBeFalse();
 
-        failure.GetCode().IfNone(string.Empty).ShouldBe(EncinaErrorCodes.NotificationInvalidReturn);
+        failure!.GetCode().IfNone(string.Empty).ShouldBe(EncinaErrorCodes.NotificationInvalidReturn);
     }
 
     #endregion
