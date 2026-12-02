@@ -266,7 +266,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 95,
+        "guard": 25
+      },
+      "justifications": {
+        "unit": "Unit tests drive ProjectAsync through the relay with a substituted session and dispatcher, including the dispatch failure and the tolerated-failure paths; measured 98.1% on 2026-12-02.",
+        "guard": "Guard tests cover the null-argument paths of the constructor and ProjectAsync; measured 26.4% on 2026-12-02."
+      }
     },
     "Projections/IProjection.cs": {
       "defaultTests": [
@@ -301,7 +309,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 50,
+        "guard": 24
+      },
+      "justifications": {
+        "unit": "Unit tests drive the not-registered, status, start, stop, pause, resume and failed or cancelled rebuild paths with substituted store and registry; the batch loop of the rebuild needs a real Marten LINQ provider and is reached only by integration tests; measured 52.9% on 2026-12-02.",
+        "guard": "Guard tests cover the null-argument paths of the constructor and public methods; measured 25.2% on 2026-12-02."
+      }
     },
     "Projections/MartenReadModelRepository.cs": {
       "defaultTests": [
@@ -420,7 +436,15 @@
         "guard"
       ],
       "defaultRule": "*Store.cs",
-      "reason": "Abstract/base store with mockeable deps"
+      "reason": "Abstract/base store with mockeable deps",
+      "targets": {
+        "unit": 78,
+        "guard": 7
+      },
+      "justifications": {
+        "unit": "Unit tests drive every store operation through its failure path and the save and read paths with a substituted session; measured 80.0% on 2026-12-02.",
+        "guard": "Guard tests cover only the null-argument paths of the constructor and SaveAsync; measured 7.7% on 2026-12-02."
+      }
     },
     "Snapshots/SnapshotAwareAggregateRepository.cs": {
       "defaultTests": [
