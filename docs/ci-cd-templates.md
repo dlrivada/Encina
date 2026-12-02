@@ -10,7 +10,7 @@ nav_exclude: true
 > **Issue**: [#173](https://github.com/dlrivada/Encina/issues/173)
 > **Milestone**: v0.11.0 - Testing Infrastructure
 
-This document describes the reusable GitHub Actions workflow templates provided by Encina for testing .NET 10 applications.
+This document describes the reusable GitHub Actions workflow templates provided by Encina for testing .NET 11 applications.
 
 ---
 
@@ -24,7 +24,7 @@ Encina provides three reusable workflow templates for comprehensive CI/CD pipeli
 | [`encina-matrix.yml`](#encina-matrixyml) | Matrix testing (OS × Database) | Medium |
 | [`encina-full-ci.yml`](#encina-full-ciyml) | Complete CI pipeline | High |
 
-All templates are designed for .NET 10 applications (they install SDK 11 by default, see the SDK default note under `encina-test.yml`) and follow GitHub Actions best practices.
+All templates are designed for .NET 11 applications (they install SDK 11 by default, see the SDK default note under `encina-test.yml`) and follow GitHub Actions best practices.
 
 ---
 
