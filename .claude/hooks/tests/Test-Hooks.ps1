@@ -5795,7 +5795,19 @@ The fluent builder chain described in the documentation is fictional. The parame
 
         # ---- #3336: size exception ----
         Invoke-TargetCase 'issue-worker' "Issue #9020 go.`nSize: 22 files, 1000 lines" 0 'size exception: the label lets 22 files pass' -NoSize
-        Invoke-TargetCase 'issue-worker' "Issue #9020 go.`nSize: 22 files, 1501 lines" 2 'size exception: the line limit still denies' -NoSize
+        # #4724: the label lifts the line limit too (regression: the hook used to deny 1501+ lines even with the label).
+        Invoke-TargetCase 'issue-worker' "Issue #9020 go.`nSize: 22 files, 1501 lines" 0 'size exception: the label lets 22 files and 1501 lines pass' -NoSize
+        Invoke-TargetCase 'issue-worker' "Issue #9020 go.`nSize: 3 files, 5000 lines" 0 'size exception: the label lets 5000 lines pass within the file limit' -NoSize
+        Invoke-TargetCase 'issue-worker' "Issue #9021 go.`nSize: 3 files, 1501 lines" 2 'size exception: without the label 1501 lines are denied' -NoSize
+        Invoke-TargetCase 'issue-worker' "Issue #9022 go.`nSize: 3 files, 1501 lines" 2 'size exception: a lookup without labels keeps denying 1501 lines (fail closed)' -NoSize
+        Invoke-TargetCase 'issue-worker' "Issue #9020 go.`nSize: 0 files, 5000 lines" 2 'size exception: the label with 0 files and 5000 lines is still denied' -NoSize
+        Invoke-TargetCase 'issue-worker' "Issue #9020 go.`nSize: many files, 5000 lines" 2 'size exception: the label with a malformed Size line is still denied' -NoSize
+        $lineExceptionOut = (@{ tool_name = 'Agent'; cwd = $work; tool_input = @{ subagent_type = 'issue-worker'; prompt = "Issue #9020 go.`nSize: 3 files, 5000 lines" } } | ConvertTo-Json -Compress | pwsh -NoProfile -File $targetGate 2>&1) -join ' '
+        $script:total++
+        $lineExceptionNoted = ($LASTEXITCODE -eq 0) -and ($lineExceptionOut -match 'Allowed:.*size-exception-approved.*3 files and 5000 lines')
+        if (-not $lineExceptionNoted) { $script:failed++ }
+        "{0} check-target-issue-template.ps1: size exception: the output notes the line exception" -f $(if ($lineExceptionNoted) { 'PASS' } else { 'FAIL' })
+        if (-not $lineExceptionNoted) { "      output: $lineExceptionOut" }
         Invoke-TargetCase 'issue-worker' "Issue #9020 go.`nSize: 0 files, 10 lines" 2 'size exception: 0 files is still denied' -NoSize
         Invoke-TargetCase 'issue-worker' "Issue #9020 go.`nSize: 22 files, 1000 lines`nSize: 3 files, 10 lines" 2 'size exception: a second Size line is still denied' -NoSize
         Invoke-TargetCase 'issue-worker' "Issue #9021 go.`nSize: 22 files, 1000 lines" 2 'size exception: without the label 22 files are denied' -NoSize
