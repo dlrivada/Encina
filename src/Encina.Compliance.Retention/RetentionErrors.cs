@@ -95,7 +95,7 @@ public static class RetentionErrors
     public static EncinaError PolicyNotFound(string policyId) =>
         EncinaErrors.Create(
             code: PolicyNotFoundCode,
-            category: ErrorCategory.Internal, // pending decision (#3734 D29)
+            category: ErrorCategory.NotFound,
             message: $"Retention policy '{policyId}' was not found.",
             details: new Dictionary<string, object?>
             {
@@ -392,7 +392,7 @@ public static class RetentionErrors
     public static EncinaError NoPolicyForCategory(string dataCategory) =>
         EncinaErrors.Create(
             code: NoPolicyForCategoryCode,
-            category: ErrorCategory.Internal, // pending decision (#3734 D29)
+            category: ErrorCategory.Internal,
             message: $"No retention policy is defined for data category '{dataCategory}'. "
                 + "Per Article 5(1)(e), explicit retention periods should be established for all data categories.",
             details: new Dictionary<string, object?>
