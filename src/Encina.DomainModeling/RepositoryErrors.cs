@@ -75,7 +75,7 @@ public static class RepositoryErrors
             ["Operation"] = operation
         }.ToImmutableDictionary();
 
-        return EncinaErrors.Create(TenantRequiredCode, message, details: details);
+        return EncinaErrors.Create(TenantRequiredCode, ErrorCategory.InvalidRequest, message, details: details);
     }
 
     /// <summary>
@@ -103,7 +103,7 @@ public static class RepositoryErrors
             ["EntityId"] = id.ToString()
         }.ToImmutableDictionary();
 
-        return EncinaErrors.Create(NotFoundCode, message, details: details);
+        return EncinaErrors.Create(NotFoundCode, ErrorCategory.NotFound, message, details: details);
     }
 
     /// <summary>
@@ -124,7 +124,7 @@ public static class RepositoryErrors
             ["Criteria"] = criteria
         }.ToImmutableDictionary();
 
-        return EncinaErrors.Create(NotFoundCode, message, details: details);
+        return EncinaErrors.Create(NotFoundCode, ErrorCategory.NotFound, message, details: details);
     }
 
     /// <summary>
@@ -149,7 +149,7 @@ public static class RepositoryErrors
             ["EntityId"] = id.ToString()
         }.ToImmutableDictionary();
 
-        return EncinaErrors.Create(ConcurrencyConflictCode, message, innerException, details);
+        return EncinaErrors.Create(ConcurrencyConflictCode, ErrorCategory.Conflict, message, innerException, details);
     }
 
     /// <summary>
@@ -170,7 +170,7 @@ public static class RepositoryErrors
             ["EntityType"] = entityTypeName
         }.ToImmutableDictionary();
 
-        return EncinaErrors.Create(ConcurrencyConflictCode, message, innerException, details);
+        return EncinaErrors.Create(ConcurrencyConflictCode, ErrorCategory.Conflict, message, innerException, details);
     }
 
     /// <summary>
@@ -227,7 +227,7 @@ public static class RepositoryErrors
 
         var details = conflictInfo.ToDictionary();
 
-        return EncinaErrors.Create(ConcurrencyConflictCode, message, innerException, details);
+        return EncinaErrors.Create(ConcurrencyConflictCode, ErrorCategory.Conflict, message, innerException, details);
     }
 
     /// <summary>
@@ -249,7 +249,7 @@ public static class RepositoryErrors
             ["ValidationErrors"] = errorList
         }.ToImmutableDictionary();
 
-        return EncinaErrors.Create(ValidationFailedCode, message, details: details);
+        return EncinaErrors.Create(ValidationFailedCode, ErrorCategory.Validation, message, details: details);
     }
 
     /// <summary>
@@ -286,7 +286,7 @@ public static class RepositoryErrors
             ["ExceptionType"] = exception.GetType().FullName
         }.ToImmutableDictionary();
 
-        return EncinaErrors.Create(PersistenceErrorCode, message, exception, details);
+        return EncinaErrors.Create(PersistenceErrorCode, ErrorCategory.Internal, message, exception, details);
     }
 
     /// <summary>
@@ -316,7 +316,7 @@ public static class RepositoryErrors
             ["ExceptionType"] = exception.GetType().FullName
         }.ToImmutableDictionary();
 
-        return EncinaErrors.Create(PersistenceErrorCode, message, exception, details);
+        return EncinaErrors.Create(PersistenceErrorCode, ErrorCategory.Internal, message, exception, details);
     }
 
     /// <summary>
@@ -339,7 +339,7 @@ public static class RepositoryErrors
             ["EntityId"] = id.ToString()
         }.ToImmutableDictionary();
 
-        return EncinaErrors.Create(AlreadyExistsCode, message, details: details);
+        return EncinaErrors.Create(AlreadyExistsCode, ErrorCategory.AlreadyExists, message, details: details);
     }
 
     /// <summary>
@@ -360,7 +360,7 @@ public static class RepositoryErrors
             ["Reason"] = reason
         }.ToImmutableDictionary();
 
-        return EncinaErrors.Create(AlreadyExistsCode, message, details: details);
+        return EncinaErrors.Create(AlreadyExistsCode, ErrorCategory.AlreadyExists, message, details: details);
     }
 
     /// <summary>
@@ -383,7 +383,8 @@ public static class RepositoryErrors
             ["Reason"] = reason
         }.ToImmutableDictionary();
 
-        return EncinaErrors.Create(InvalidOperationCode, message, details: details);
+        // pending decision (#3737 D15: five causes under one code, split by cause, then categorize each; see the mixed-cause follow-up)
+        return EncinaErrors.Create(InvalidOperationCode, ErrorCategory.Internal, message, details: details);
     }
 
     /// <summary>
@@ -469,7 +470,7 @@ public static class RepositoryErrors
             ["ExceptionType"] = exception.GetType().FullName
         }.ToImmutableDictionary();
 
-        return EncinaErrors.Create(BulkInsertFailedCode, message, exception, details);
+        return EncinaErrors.Create(BulkInsertFailedCode, ErrorCategory.Internal, message, exception, details);
     }
 
     /// <summary>
@@ -490,7 +491,7 @@ public static class RepositoryErrors
             ["Reason"] = reason
         }.ToImmutableDictionary();
 
-        return EncinaErrors.Create(BulkInsertFailedCode, message, details: details);
+        return EncinaErrors.Create(BulkInsertFailedCode, ErrorCategory.Internal, message, details: details);
     }
 
     /// <summary>
@@ -521,7 +522,7 @@ public static class RepositoryErrors
             ["ExceptionType"] = exception.GetType().FullName
         }.ToImmutableDictionary();
 
-        return EncinaErrors.Create(BulkUpdateFailedCode, message, exception, details);
+        return EncinaErrors.Create(BulkUpdateFailedCode, ErrorCategory.Internal, message, exception, details);
     }
 
     /// <summary>
@@ -542,7 +543,7 @@ public static class RepositoryErrors
             ["Reason"] = reason
         }.ToImmutableDictionary();
 
-        return EncinaErrors.Create(BulkUpdateFailedCode, message, details: details);
+        return EncinaErrors.Create(BulkUpdateFailedCode, ErrorCategory.Internal, message, details: details);
     }
 
     /// <summary>
@@ -573,7 +574,7 @@ public static class RepositoryErrors
             ["ExceptionType"] = exception.GetType().FullName
         }.ToImmutableDictionary();
 
-        return EncinaErrors.Create(BulkDeleteFailedCode, message, exception, details);
+        return EncinaErrors.Create(BulkDeleteFailedCode, ErrorCategory.Internal, message, exception, details);
     }
 
     /// <summary>
@@ -594,7 +595,7 @@ public static class RepositoryErrors
             ["Reason"] = reason
         }.ToImmutableDictionary();
 
-        return EncinaErrors.Create(BulkDeleteFailedCode, message, details: details);
+        return EncinaErrors.Create(BulkDeleteFailedCode, ErrorCategory.Internal, message, details: details);
     }
 
     /// <summary>
@@ -625,7 +626,7 @@ public static class RepositoryErrors
             ["ExceptionType"] = exception.GetType().FullName
         }.ToImmutableDictionary();
 
-        return EncinaErrors.Create(BulkMergeFailedCode, message, exception, details);
+        return EncinaErrors.Create(BulkMergeFailedCode, ErrorCategory.Internal, message, exception, details);
     }
 
     /// <summary>
@@ -646,7 +647,7 @@ public static class RepositoryErrors
             ["Reason"] = reason
         }.ToImmutableDictionary();
 
-        return EncinaErrors.Create(BulkMergeFailedCode, message, details: details);
+        return EncinaErrors.Create(BulkMergeFailedCode, ErrorCategory.Internal, message, details: details);
     }
 
     /// <summary>
@@ -671,7 +672,7 @@ public static class RepositoryErrors
             ["ExceptionType"] = exception.GetType().FullName
         }.ToImmutableDictionary();
 
-        return EncinaErrors.Create(BulkReadFailedCode, message, exception, details);
+        return EncinaErrors.Create(BulkReadFailedCode, ErrorCategory.Internal, message, exception, details);
     }
 
     /// <summary>
@@ -692,7 +693,7 @@ public static class RepositoryErrors
             ["Reason"] = reason
         }.ToImmutableDictionary();
 
-        return EncinaErrors.Create(BulkReadFailedCode, message, details: details);
+        return EncinaErrors.Create(BulkReadFailedCode, ErrorCategory.Internal, message, details: details);
     }
 
     /// <summary>
@@ -770,7 +771,7 @@ public static class RepositoryErrors
             ["Reason"] = reason
         }.ToImmutableDictionary();
 
-        return EncinaErrors.Create(UpdateFailedCode, message, exception, details);
+        return EncinaErrors.Create(UpdateFailedCode, ErrorCategory.Internal, message, exception, details);
     }
 
     /// <summary>
@@ -796,7 +797,7 @@ public static class RepositoryErrors
             ["Reason"] = reason
         }.ToImmutableDictionary();
 
-        return EncinaErrors.Create(UpdateFailedCode, message, exception, details);
+        return EncinaErrors.Create(UpdateFailedCode, ErrorCategory.Internal, message, exception, details);
     }
 
     /// <summary>
@@ -854,7 +855,7 @@ public static class RepositoryErrors
             ["RecommendedAlternative"] = "ImmutableAggregateHelper.PrepareForUpdate()"
         }.ToImmutableDictionary();
 
-        return EncinaErrors.Create(OperationNotSupportedCode, message, details: details);
+        return EncinaErrors.Create(OperationNotSupportedCode, ErrorCategory.Internal, message, details: details);
     }
 
     /// <summary>
@@ -877,6 +878,6 @@ public static class RepositoryErrors
             ["Reason"] = reason
         }.ToImmutableDictionary();
 
-        return EncinaErrors.Create(OperationNotSupportedCode, message, details: details);
+        return EncinaErrors.Create(OperationNotSupportedCode, ErrorCategory.Internal, message, details: details);
     }
 }

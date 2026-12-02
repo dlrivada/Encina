@@ -245,6 +245,7 @@ public static class DomainEventDispatchErrors
         {
             return EncinaErrors.Create(
                 AggregateDispatchFailedCode,
+                ErrorCategory.Internal,
                 "No errors to aggregate");
         }
 
@@ -262,6 +263,7 @@ public static class DomainEventDispatchErrors
 
         return EncinaErrors.Create(
             AggregateDispatchFailedCode,
+            ErrorCategory.Internal,
             $"Failed to dispatch {errors.Count} domain event(s)",
             details: details);
     }

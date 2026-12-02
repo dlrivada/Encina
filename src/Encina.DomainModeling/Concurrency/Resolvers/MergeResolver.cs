@@ -129,6 +129,7 @@ public abstract class MergeResolver<TEntity> : IConcurrencyConflictResolver<TEnt
         var entityTypeName = typeof(TEntity).Name;
         var error = EncinaErrors.Create(
             MergeNotImplementedCode,
+            ErrorCategory.Internal,
             $"Merge logic for entity type '{entityTypeName}' is not implemented. " +
             $"Override the MergeAsync method in your {GetType().Name} class to provide custom merge logic.");
 
