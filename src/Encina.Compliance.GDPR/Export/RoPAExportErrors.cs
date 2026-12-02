@@ -17,6 +17,7 @@ public static class RoPAExportErrors
     public static EncinaError SerializationFailed(string format, string reason) =>
         EncinaErrors.Create(
             code: SerializationFailedCode,
+            category: ErrorCategory.Internal,
             message: $"RoPA export serialization failed for format '{format}': {reason}",
             details: new Dictionary<string, object?>
             {
