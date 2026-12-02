@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Extensions.Resilience.Benchmarks.StandardResilienceBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 7763 2.59GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.99 GB Available
+.NET SDK 11.0.100
+  [Host]   : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v3
+  ShortRun : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v3
+</code></pre>
+<pre><code>Job=ShortRun  IterationCount=3  LaunchCount=1  
+WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method                                 </th><th>Mean  </th><th>Error</th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Rank</th><th>Gen0</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>NoResilience_Baseline</td><td>2.374 μs</td><td>0.2954 μs</td><td>0.0162 μs</td><td>1.00</td><td>0.00</td><td>1</td><td>0.1106</td><td>1.82 KB</td><td>1.00</td>
+</tr><tr><td>StandardResilience_Success</td><td>6.060 μs</td><td>0.3573 μs</td><td>0.0196 μs</td><td>2.55</td><td>0.02</td><td>2</td><td>0.1297</td><td>2.13 KB</td><td>1.17</td>
+</tr><tr><td>StandardResilience_MultipleSequentialRequests</td><td>59.052 μs</td><td>6.9121 μs</td><td>0.3789 μs</td><td>24.87</td><td>0.20</td><td>3</td><td>1.2207</td><td>20.15 KB</td><td>11.07</td>
+</tr><tr><td>StandardResilience_ConcurrentRequests</td><td>62.424 μs</td><td>4.7412 μs</td><td>0.2599 μs</td><td>26.29</td><td>0.18</td><td>3</td><td>1.2207</td><td>21.6 KB</td><td>11.87</td>
+</tr><tr><td>StandardResilience_WithRetry</td><td>1,857.381 μs</td><td>996.0558 μs</td><td>54.5972 μs</td><td>782.31</td><td>20.44</td><td>4</td><td>1.9531</td><td>50.43 KB</td><td>27.70</td>
+</tr></tbody></table>
+</body>
+</html>

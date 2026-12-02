@@ -1,0 +1,355 @@
+// Validating benchmarks:
+// ***** BenchmarkRunner: Start   *****
+// ***** Found 6 benchmark(s) in total *****
+// ***** Building 1 exe(s) in Parallel: Start   *****
+// start dotnet restore gen.csproj /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1
+// command took 2.44 sec and exited with 0
+// start dotnet build gen.csproj -f net11.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --no-restore --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1
+// command took 121.76 sec and exited with 0
+// start dotnet build gen.csproj -f net11.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/a --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1
+// command took 7.12 sec and exited with 0
+// ***** Done, took 00:02:11 (131.59 sec)   *****
+// Found 6 benchmarks:
+//   ResidencyPolicyBenchmarks.'Region lookup (baseline)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+//   ResidencyPolicyBenchmarks.'Policy: IsAllowed (allowed region)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+//   ResidencyPolicyBenchmarks.'Policy: IsAllowed (blocked region)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+//   ResidencyPolicyBenchmarks.'Policy: GetAllowedRegions': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+//   ResidencyPolicyBenchmarks.'Transfer: intra-EEA (DE→FR)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+//   ResidencyPolicyBenchmarks.'Transfer: third country (DE→US)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+// **************************
+// Benchmark: ResidencyPolicyBenchmarks.'Region lookup (baseline)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 41013 --benchmarkName Encina.Benchmarks.Compliance.DataResidency.ResidencyPolicyBenchmarks.RegionLookup --job ShortRun --diagnoserRunMode 3 --benchmarkId 0 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+
+Microsoft.Extensions.Options.OptionsValidationException: DataResidencyOptions.DefaultRegion must be set when EnforcementMode is Block. This ensures region resolution always succeeds for strict enforcement.
+   at Microsoft.Extensions.Options.OptionsFactory`1.ThrowIfValidationFailed(String name, List`1 failures)
+   at Microsoft.Extensions.Options.OptionsFactory`1.Create(String name)
+   at Microsoft.Extensions.Options.UnnamedOptionsManager`1.get_Value()
+   at Encina.Compliance.DataResidency.DefaultAdequacyDecisionProvider..ctor(IOptions`1 options, ILogger`1 logger) in /home/runner/work/Encina/Encina/src/Encina.Compliance.DataResidency/DefaultAdequacyDecisionProvider.cs:line 47
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Constructor(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+   at System.Reflection.MethodBaseInvoker.InvokeWithFewArgs(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+   at System.Reflection.RuntimeConstructorInfo.Invoke(BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+   at Microsoft.Extensions.DependencyInjection.ServiceLookup.CallSiteRuntimeResolver.VisitRootCache(ServiceCallSite callSite, RuntimeResolverContext context)
+   at Microsoft.Extensions.DependencyInjection.ServiceLookup.CallSiteRuntimeResolver.VisitConstructor(ConstructorCallSite constructorCallSite, RuntimeResolverContext context)
+   at Microsoft.Extensions.DependencyInjection.ServiceLookup.CallSiteRuntimeResolver.VisitRootCache(ServiceCallSite callSite, RuntimeResolverContext context)
+   at Microsoft.Extensions.DependencyInjection.ServiceProvider.CreateServiceAccessor(ServiceIdentifier serviceIdentifier)
+   at System.Collections.Concurrent.ConcurrentDictionary`2.GetOrAdd(TKey key, Func`2 valueFactory)
+   at Microsoft.Extensions.DependencyInjection.ServiceProvider.GetService(ServiceIdentifier serviceIdentifier, ServiceProviderEngineScope serviceProviderEngineScope)
+   at Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService(IServiceProvider provider, Type serviceType)
+   at Encina.Benchmarks.Compliance.DataResidency.ResidencyPolicyBenchmarks.GlobalSetup() in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/Compliance/DataResidency/ResidencyPolicyBenchmarks.cs:line 66
+   at BenchmarkDotNet.Autogenerated.Runnable_0.GlobalSetup() in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/gen.cs:line 253
+   at BenchmarkDotNet.Engines.Engine.RunAsync()
+   at BenchmarkDotNet.Autogenerated.Runner_0.Run(IHost host, String benchmarkName, RunMode diagnoserRunMode) in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/gen.cs:line 220
+   at BenchmarkDotNet.Autogenerated.UniqueProgramName.MainCore(String[] args) in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/gen.cs:line 75
+// AfterAll
+No Workload Results were obtained from the run.
+// Benchmark Process 3899 has exited with code 255.
+
+// ** Remained 5 (83.3 %) benchmark(s) to run. Estimated finish 2026-12-02 16:20 (0h 0m from now) **
+// **************************
+// Benchmark: ResidencyPolicyBenchmarks.'Policy: IsAllowed (allowed region)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 46529 --benchmarkName Encina.Benchmarks.Compliance.DataResidency.ResidencyPolicyBenchmarks.PolicyMatching_Allowed --job ShortRun --diagnoserRunMode 3 --benchmarkId 1 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+
+Microsoft.Extensions.Options.OptionsValidationException: DataResidencyOptions.DefaultRegion must be set when EnforcementMode is Block. This ensures region resolution always succeeds for strict enforcement.
+   at Microsoft.Extensions.Options.OptionsFactory`1.ThrowIfValidationFailed(String name, List`1 failures)
+   at Microsoft.Extensions.Options.OptionsFactory`1.Create(String name)
+   at Microsoft.Extensions.Options.UnnamedOptionsManager`1.get_Value()
+   at Encina.Compliance.DataResidency.DefaultAdequacyDecisionProvider..ctor(IOptions`1 options, ILogger`1 logger) in /home/runner/work/Encina/Encina/src/Encina.Compliance.DataResidency/DefaultAdequacyDecisionProvider.cs:line 47
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Constructor(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+   at System.Reflection.MethodBaseInvoker.InvokeWithFewArgs(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+   at System.Reflection.RuntimeConstructorInfo.Invoke(BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+   at Microsoft.Extensions.DependencyInjection.ServiceLookup.CallSiteRuntimeResolver.VisitRootCache(ServiceCallSite callSite, RuntimeResolverContext context)
+   at Microsoft.Extensions.DependencyInjection.ServiceLookup.CallSiteRuntimeResolver.VisitConstructor(ConstructorCallSite constructorCallSite, RuntimeResolverContext context)
+   at Microsoft.Extensions.DependencyInjection.ServiceLookup.CallSiteRuntimeResolver.VisitRootCache(ServiceCallSite callSite, RuntimeResolverContext context)
+   at Microsoft.Extensions.DependencyInjection.ServiceProvider.CreateServiceAccessor(ServiceIdentifier serviceIdentifier)
+   at System.Collections.Concurrent.ConcurrentDictionary`2.GetOrAdd(TKey key, Func`2 valueFactory)
+   at Microsoft.Extensions.DependencyInjection.ServiceProvider.GetService(ServiceIdentifier serviceIdentifier, ServiceProviderEngineScope serviceProviderEngineScope)
+   at Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService(IServiceProvider provider, Type serviceType)
+   at Encina.Benchmarks.Compliance.DataResidency.ResidencyPolicyBenchmarks.GlobalSetup() in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/Compliance/DataResidency/ResidencyPolicyBenchmarks.cs:line 66
+   at BenchmarkDotNet.Autogenerated.Runnable_1.GlobalSetup() in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/gen.cs:line 536
+   at BenchmarkDotNet.Engines.Engine.RunAsync()
+   at BenchmarkDotNet.Autogenerated.Runner_1.Run(IHost host, String benchmarkName, RunMode diagnoserRunMode) in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/gen.cs:line 494
+   at BenchmarkDotNet.Autogenerated.UniqueProgramName.MainCore(String[] args) in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/gen.cs:line 75
+// AfterAll
+No Workload Results were obtained from the run.
+// Benchmark Process 3909 has exited with code 255.
+
+// ** Remained 4 (66.7 %) benchmark(s) to run. Estimated finish 2026-12-02 16:20 (0h 0m from now) **
+// **************************
+// Benchmark: ResidencyPolicyBenchmarks.'Policy: IsAllowed (blocked region)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 41339 --benchmarkName Encina.Benchmarks.Compliance.DataResidency.ResidencyPolicyBenchmarks.PolicyMatching_Blocked --job ShortRun --diagnoserRunMode 3 --benchmarkId 2 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+
+Microsoft.Extensions.Options.OptionsValidationException: DataResidencyOptions.DefaultRegion must be set when EnforcementMode is Block. This ensures region resolution always succeeds for strict enforcement.
+   at Microsoft.Extensions.Options.OptionsFactory`1.ThrowIfValidationFailed(String name, List`1 failures)
+   at Microsoft.Extensions.Options.OptionsFactory`1.Create(String name)
+   at Microsoft.Extensions.Options.UnnamedOptionsManager`1.get_Value()
+   at Encina.Compliance.DataResidency.DefaultAdequacyDecisionProvider..ctor(IOptions`1 options, ILogger`1 logger) in /home/runner/work/Encina/Encina/src/Encina.Compliance.DataResidency/DefaultAdequacyDecisionProvider.cs:line 47
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Constructor(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+   at System.Reflection.MethodBaseInvoker.InvokeWithFewArgs(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+   at System.Reflection.RuntimeConstructorInfo.Invoke(BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+   at Microsoft.Extensions.DependencyInjection.ServiceLookup.CallSiteRuntimeResolver.VisitRootCache(ServiceCallSite callSite, RuntimeResolverContext context)
+   at Microsoft.Extensions.DependencyInjection.ServiceLookup.CallSiteRuntimeResolver.VisitConstructor(ConstructorCallSite constructorCallSite, RuntimeResolverContext context)
+   at Microsoft.Extensions.DependencyInjection.ServiceLookup.CallSiteRuntimeResolver.VisitRootCache(ServiceCallSite callSite, RuntimeResolverContext context)
+   at Microsoft.Extensions.DependencyInjection.ServiceProvider.CreateServiceAccessor(ServiceIdentifier serviceIdentifier)
+   at System.Collections.Concurrent.ConcurrentDictionary`2.GetOrAdd(TKey key, Func`2 valueFactory)
+   at Microsoft.Extensions.DependencyInjection.ServiceProvider.GetService(ServiceIdentifier serviceIdentifier, ServiceProviderEngineScope serviceProviderEngineScope)
+   at Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService(IServiceProvider provider, Type serviceType)
+   at Encina.Benchmarks.Compliance.DataResidency.ResidencyPolicyBenchmarks.GlobalSetup() in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/Compliance/DataResidency/ResidencyPolicyBenchmarks.cs:line 66
+   at BenchmarkDotNet.Autogenerated.Runnable_2.GlobalSetup() in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/gen.cs:line 805
+   at BenchmarkDotNet.Engines.Engine.RunAsync()
+   at BenchmarkDotNet.Autogenerated.Runner_2.Run(IHost host, String benchmarkName, RunMode diagnoserRunMode) in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/gen.cs:line 763
+   at BenchmarkDotNet.Autogenerated.UniqueProgramName.MainCore(String[] args) in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/gen.cs:line 75
+// AfterAll
+No Workload Results were obtained from the run.
+// Benchmark Process 3919 has exited with code 255.
+
+// ** Remained 3 (50.0 %) benchmark(s) to run. Estimated finish 2026-12-02 16:20 (0h 0m from now) **
+// **************************
+// Benchmark: ResidencyPolicyBenchmarks.'Policy: GetAllowedRegions': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 43397 --benchmarkName Encina.Benchmarks.Compliance.DataResidency.ResidencyPolicyBenchmarks.GetAllowedRegions --job ShortRun --diagnoserRunMode 3 --benchmarkId 3 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+
+Microsoft.Extensions.Options.OptionsValidationException: DataResidencyOptions.DefaultRegion must be set when EnforcementMode is Block. This ensures region resolution always succeeds for strict enforcement.
+   at Microsoft.Extensions.Options.OptionsFactory`1.ThrowIfValidationFailed(String name, List`1 failures)
+   at Microsoft.Extensions.Options.OptionsFactory`1.Create(String name)
+   at Microsoft.Extensions.Options.UnnamedOptionsManager`1.get_Value()
+   at Encina.Compliance.DataResidency.DefaultAdequacyDecisionProvider..ctor(IOptions`1 options, ILogger`1 logger) in /home/runner/work/Encina/Encina/src/Encina.Compliance.DataResidency/DefaultAdequacyDecisionProvider.cs:line 47
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Constructor(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+   at System.Reflection.MethodBaseInvoker.InvokeWithFewArgs(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+   at System.Reflection.RuntimeConstructorInfo.Invoke(BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+   at Microsoft.Extensions.DependencyInjection.ServiceLookup.CallSiteRuntimeResolver.VisitRootCache(ServiceCallSite callSite, RuntimeResolverContext context)
+   at Microsoft.Extensions.DependencyInjection.ServiceLookup.CallSiteRuntimeResolver.VisitConstructor(ConstructorCallSite constructorCallSite, RuntimeResolverContext context)
+   at Microsoft.Extensions.DependencyInjection.ServiceLookup.CallSiteRuntimeResolver.VisitRootCache(ServiceCallSite callSite, RuntimeResolverContext context)
+   at Microsoft.Extensions.DependencyInjection.ServiceProvider.CreateServiceAccessor(ServiceIdentifier serviceIdentifier)
+   at System.Collections.Concurrent.ConcurrentDictionary`2.GetOrAdd(TKey key, Func`2 valueFactory)
+   at Microsoft.Extensions.DependencyInjection.ServiceProvider.GetService(ServiceIdentifier serviceIdentifier, ServiceProviderEngineScope serviceProviderEngineScope)
+   at Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService(IServiceProvider provider, Type serviceType)
+   at Encina.Benchmarks.Compliance.DataResidency.ResidencyPolicyBenchmarks.GlobalSetup() in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/Compliance/DataResidency/ResidencyPolicyBenchmarks.cs:line 66
+   at BenchmarkDotNet.Autogenerated.Runnable_3.GlobalSetup() in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/gen.cs:line 1074
+   at BenchmarkDotNet.Engines.Engine.RunAsync()
+   at BenchmarkDotNet.Autogenerated.Runner_3.Run(IHost host, String benchmarkName, RunMode diagnoserRunMode) in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/gen.cs:line 1032
+   at BenchmarkDotNet.Autogenerated.UniqueProgramName.MainCore(String[] args) in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/gen.cs:line 75
+// AfterAll
+No Workload Results were obtained from the run.
+// Benchmark Process 3929 has exited with code 255.
+
+// ** Remained 2 (33.3 %) benchmark(s) to run. Estimated finish 2026-12-02 16:20 (0h 0m from now) **
+// **************************
+// Benchmark: ResidencyPolicyBenchmarks.'Transfer: intra-EEA (DE→FR)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 38959 --benchmarkName Encina.Benchmarks.Compliance.DataResidency.ResidencyPolicyBenchmarks.TransferValidation_IntraEEA --job ShortRun --diagnoserRunMode 3 --benchmarkId 4 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+
+Microsoft.Extensions.Options.OptionsValidationException: DataResidencyOptions.DefaultRegion must be set when EnforcementMode is Block. This ensures region resolution always succeeds for strict enforcement.
+   at Microsoft.Extensions.Options.OptionsFactory`1.ThrowIfValidationFailed(String name, List`1 failures)
+   at Microsoft.Extensions.Options.OptionsFactory`1.Create(String name)
+   at Microsoft.Extensions.Options.UnnamedOptionsManager`1.get_Value()
+   at Encina.Compliance.DataResidency.DefaultAdequacyDecisionProvider..ctor(IOptions`1 options, ILogger`1 logger) in /home/runner/work/Encina/Encina/src/Encina.Compliance.DataResidency/DefaultAdequacyDecisionProvider.cs:line 47
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Constructor(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+   at System.Reflection.MethodBaseInvoker.InvokeWithFewArgs(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+   at System.Reflection.RuntimeConstructorInfo.Invoke(BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+   at Microsoft.Extensions.DependencyInjection.ServiceLookup.CallSiteRuntimeResolver.VisitRootCache(ServiceCallSite callSite, RuntimeResolverContext context)
+   at Microsoft.Extensions.DependencyInjection.ServiceLookup.CallSiteRuntimeResolver.VisitConstructor(ConstructorCallSite constructorCallSite, RuntimeResolverContext context)
+   at Microsoft.Extensions.DependencyInjection.ServiceLookup.CallSiteRuntimeResolver.VisitRootCache(ServiceCallSite callSite, RuntimeResolverContext context)
+   at Microsoft.Extensions.DependencyInjection.ServiceProvider.CreateServiceAccessor(ServiceIdentifier serviceIdentifier)
+   at System.Collections.Concurrent.ConcurrentDictionary`2.GetOrAdd(TKey key, Func`2 valueFactory)
+   at Microsoft.Extensions.DependencyInjection.ServiceProvider.GetService(ServiceIdentifier serviceIdentifier, ServiceProviderEngineScope serviceProviderEngineScope)
+   at Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService(IServiceProvider provider, Type serviceType)
+   at Encina.Benchmarks.Compliance.DataResidency.ResidencyPolicyBenchmarks.GlobalSetup() in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/Compliance/DataResidency/ResidencyPolicyBenchmarks.cs:line 66
+   at BenchmarkDotNet.Autogenerated.Runnable_4.GlobalSetup() in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/gen.cs:line 1343
+   at BenchmarkDotNet.Engines.Engine.RunAsync()
+   at BenchmarkDotNet.Autogenerated.Runner_4.Run(IHost host, String benchmarkName, RunMode diagnoserRunMode) in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/gen.cs:line 1301
+   at BenchmarkDotNet.Autogenerated.UniqueProgramName.MainCore(String[] args) in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/gen.cs:line 75
+// AfterAll
+No Workload Results were obtained from the run.
+// Benchmark Process 3939 has exited with code 255.
+
+// ** Remained 1 (16.7 %) benchmark(s) to run. Estimated finish 2026-12-02 16:20 (0h 0m from now) **
+// **************************
+// Benchmark: ResidencyPolicyBenchmarks.'Transfer: third country (DE→US)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 34027 --benchmarkName Encina.Benchmarks.Compliance.DataResidency.ResidencyPolicyBenchmarks.TransferValidation_ThirdCountry --job ShortRun --diagnoserRunMode 3 --benchmarkId 5 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+
+Microsoft.Extensions.Options.OptionsValidationException: DataResidencyOptions.DefaultRegion must be set when EnforcementMode is Block. This ensures region resolution always succeeds for strict enforcement.
+   at Microsoft.Extensions.Options.OptionsFactory`1.ThrowIfValidationFailed(String name, List`1 failures)
+   at Microsoft.Extensions.Options.OptionsFactory`1.Create(String name)
+   at Microsoft.Extensions.Options.UnnamedOptionsManager`1.get_Value()
+   at Encina.Compliance.DataResidency.DefaultAdequacyDecisionProvider..ctor(IOptions`1 options, ILogger`1 logger) in /home/runner/work/Encina/Encina/src/Encina.Compliance.DataResidency/DefaultAdequacyDecisionProvider.cs:line 47
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Constructor(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+   at System.Reflection.MethodBaseInvoker.InvokeWithFewArgs(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+   at System.Reflection.RuntimeConstructorInfo.Invoke(BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+   at Microsoft.Extensions.DependencyInjection.ServiceLookup.CallSiteRuntimeResolver.VisitRootCache(ServiceCallSite callSite, RuntimeResolverContext context)
+   at Microsoft.Extensions.DependencyInjection.ServiceLookup.CallSiteRuntimeResolver.VisitConstructor(ConstructorCallSite constructorCallSite, RuntimeResolverContext context)
+   at Microsoft.Extensions.DependencyInjection.ServiceLookup.CallSiteRuntimeResolver.VisitRootCache(ServiceCallSite callSite, RuntimeResolverContext context)
+   at Microsoft.Extensions.DependencyInjection.ServiceProvider.CreateServiceAccessor(ServiceIdentifier serviceIdentifier)
+   at System.Collections.Concurrent.ConcurrentDictionary`2.GetOrAdd(TKey key, Func`2 valueFactory)
+   at Microsoft.Extensions.DependencyInjection.ServiceProvider.GetService(ServiceIdentifier serviceIdentifier, ServiceProviderEngineScope serviceProviderEngineScope)
+   at Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService(IServiceProvider provider, Type serviceType)
+   at Encina.Benchmarks.Compliance.DataResidency.ResidencyPolicyBenchmarks.GlobalSetup() in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/Compliance/DataResidency/ResidencyPolicyBenchmarks.cs:line 66
+   at BenchmarkDotNet.Autogenerated.Runnable_5.GlobalSetup() in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/gen.cs:line 1612
+   at BenchmarkDotNet.Engines.Engine.RunAsync()
+   at BenchmarkDotNet.Autogenerated.Runner_5.Run(IHost host, String benchmarkName, RunMode diagnoserRunMode) in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/gen.cs:line 1570
+   at BenchmarkDotNet.Autogenerated.UniqueProgramName.MainCore(String[] args) in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/gen.cs:line 75
+// AfterAll
+No Workload Results were obtained from the run.
+// Benchmark Process 3949 has exited with code 255.
+
+// ** Remained 0 (0.0 %) benchmark(s) to run. Estimated finish 2026-12-02 16:20 (0h 0m from now) **
+// ***** BenchmarkRunner: Finish  *****
+
+// * Export *
+  artifacts/performance/Core/results/Encina.Benchmarks.Compliance.DataResidency.ResidencyPolicyBenchmarks-report.csv
+  artifacts/performance/Core/results/Encina.Benchmarks.Compliance.DataResidency.ResidencyPolicyBenchmarks-report-github.md
+  artifacts/performance/Core/results/Encina.Benchmarks.Compliance.DataResidency.ResidencyPolicyBenchmarks-report.html
+  artifacts/performance/Core/results/Encina.Benchmarks.Compliance.DataResidency.ResidencyPolicyBenchmarks-report-full-compressed.json
+
+// * Detailed results *
+ResidencyPolicyBenchmarks.'Region lookup (baseline)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+There are not any results runs
+
+ResidencyPolicyBenchmarks.'Policy: IsAllowed (allowed region)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+There are not any results runs
+
+ResidencyPolicyBenchmarks.'Policy: IsAllowed (blocked region)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+There are not any results runs
+
+ResidencyPolicyBenchmarks.'Policy: GetAllowedRegions': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+There are not any results runs
+
+ResidencyPolicyBenchmarks.'Transfer: intra-EEA (DE→FR)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+There are not any results runs
+
+ResidencyPolicyBenchmarks.'Transfer: third country (DE→US)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+There are not any results runs
+
+// * Summary *
+
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 9V45 4.48GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.18 GB Available
+.NET SDK 11.0.100
+  [Host]   : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  ShortRun : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+
+Job=ShortRun  IterationCount=3  LaunchCount=1  
+WarmupCount=3  
+
+| Method                               | Mean | Error | Ratio | RatioSD | Rank | Alloc Ratio |
+|------------------------------------- |-----:|------:|------:|--------:|-----:|------------:|
+| 'Region lookup (baseline)'           |   NA |    NA |     ? |       ? |    ? |           ? |
+| 'Policy: IsAllowed (allowed region)' |   NA |    NA |     ? |       ? |    ? |           ? |
+| 'Policy: IsAllowed (blocked region)' |   NA |    NA |     ? |       ? |    ? |           ? |
+| 'Policy: GetAllowedRegions'          |   NA |    NA |     ? |       ? |    ? |           ? |
+| 'Transfer: intra-EEA (DE→FR)'        |   NA |    NA |     ? |       ? |    ? |           ? |
+| 'Transfer: third country (DE→US)'    |   NA |    NA |     ? |       ? |    ? |           ? |
+
+Benchmarks with issues:
+  ResidencyPolicyBenchmarks.'Region lookup (baseline)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+  ResidencyPolicyBenchmarks.'Policy: IsAllowed (allowed region)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+  ResidencyPolicyBenchmarks.'Policy: IsAllowed (blocked region)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+  ResidencyPolicyBenchmarks.'Policy: GetAllowedRegions': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+  ResidencyPolicyBenchmarks.'Transfer: intra-EEA (DE→FR)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+  ResidencyPolicyBenchmarks.'Transfer: third country (DE→US)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+// * Warnings *
+BaselineCustomAnalyzer
+  Summary -> A question mark '?' symbol indicates that it was not possible to compute the (Ratio, RatioSD, Alloc Ratio) column(s) because the baseline or benchmark could not be found, or the baseline value is too close to zero.
+
+// * Legends *
+  Mean        : Arithmetic mean of all measurements
+  Error       : Half of 99.9% confidence interval
+  Ratio       : Mean of the ratio distribution ([Current]/[Baseline])
+  RatioSD     : Standard deviation of the ratio distribution ([Current]/[Baseline])
+  Rank        : Relative position of current benchmark mean among all benchmarks (Arabic style)
+  Alloc Ratio : Allocated memory ratio distribution ([Current]/[Baseline])
+  1 ns        : 1 Nanosecond (0.000000001 sec)
+
+// * Diagnostic Output - MemoryDiagnoser *
+
+
+// ***** BenchmarkRunner: End *****
+Run time: 00:00:01 (1.96 sec), executed benchmarks: 6
+
+Global total time: 00:02:13 (133.8 sec), executed benchmarks: 6
+// * Artifacts cleanup *
+Artifacts cleanup is finished
