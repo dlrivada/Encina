@@ -89,7 +89,7 @@ public sealed class DistributedIdempotencyPipelineBehaviorGuardTests
     }
 
     [Fact]
-    public async Task Handle_WhenTheHandlerFails_ReturnsTheFailureAndStoresItWithItsCode()
+    public async Task Handle_WhenTheHandlerFails_ReturnsTheFailureAndWritesTheInProgressAndTheCompletedEntry()
     {
         var sut = CreateEnabledSut();
         var context = Substitute.For<IRequestContext>();

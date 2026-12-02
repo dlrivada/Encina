@@ -146,7 +146,7 @@ public sealed class DistributedIdempotencyEntryRoundTripTests
 
         // Assert
         restored.HasError.ShouldBeTrue();
-        replay.IsLeft.ShouldBeTrue();
+        replay.ShouldBeErrorWithCode(EncinaErrors.Unknown.GetCode().IfNone(string.Empty));
     }
 
     [Fact]

@@ -344,6 +344,10 @@ internal sealed class IdempotencyEntry<TResponse>
 /// ADR-062 category. The error itself is not a serialization contract (private constructor, internal metadata),
 /// and its message must never reach the cache, which is plaintext storage (#4660).
 /// </summary>
+/// <remarks>
+/// The error details (for example a retry-after hint or a validation field list) are not stored, so a replayed
+/// error carries its code and category only.
+/// </remarks>
 internal sealed record StoredIdempotencyError
 {
     /// <summary>Gets the error code.</summary>
