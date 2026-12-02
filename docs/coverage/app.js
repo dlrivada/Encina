@@ -1168,7 +1168,8 @@
       ctx.fillText(last.toLocaleDateString('en', { month: 'short', day: 'numeric' }), x(last), pad.top + plotH + 6);
     }
 
-    // Info text (the change is that of the first drawn series)
+    // Info text: the dates, change and latest value are those of the first drawn series, which is named when
+    // there are several (series can differ in length)
     const mainSeries = drawn[0];
     const latest = mainSeries.points[mainSeries.points.length - 1];
     const first = mainSeries.points[0];
@@ -1177,8 +1178,8 @@
     const flagLabel = isAttainment ? ' (targets met)'
       : (linesMode || !isCombined ? ` (${drawn.map(s => s.flag).join(', ')})` : '');
     const change = linesMode
-      ? `${delta > 0 ? '+' : ''}${delta.toLocaleString()} ${mainSeries.flag}`
-      : `${delta > 0 ? '+' : ''}${delta}% change`;
+      ? `${delta > 0 ? '+' : ''}${delta.toLocaleString()} ${mainSeries.flag}, latest ${latest.v.toLocaleString()}`
+      : `${delta > 0 ? '+' : ''}${delta}% change${drawn.length > 1 ? ` in ${mainSeries.flag}` : ''}, latest ${latest.v}%`;
     const notes = [
       missing.length > 0 ? `no history yet for ${missing.join(', ')}` : null,
       linesRequested && isAttainment ? 'Targets met has no line counts' : null
