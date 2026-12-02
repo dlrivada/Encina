@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using LanguageExt;
 
@@ -8,7 +9,7 @@ namespace Encina;
 /// </summary>
 internal static class EncinaNotificationGuards
 {
-    public static bool TryValidateHandleMethod(MethodInfo method, Type handlerType, string notificationName, out EncinaError failure)
+    public static bool TryValidateHandleMethod(MethodInfo method, Type handlerType, string notificationName, [MaybeNullWhen(true)] out EncinaError failure)
     {
         var parameters = method.GetParameters();
         if (parameters.Length != 2 || parameters[1].ParameterType != typeof(CancellationToken))
@@ -41,7 +42,7 @@ internal static class EncinaNotificationGuards
             return false;
         }
 
-        failure = default;
+        failure = default!;
         return true;
     }
 }

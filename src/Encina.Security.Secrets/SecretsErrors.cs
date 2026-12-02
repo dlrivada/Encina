@@ -53,7 +53,7 @@ public static class SecretsErrors
     public static EncinaError NotFound(string secretName) =>
         EncinaErrors.Create(
             code: NotFoundCode,
-            category: ErrorCategory.NotFound, // pending decision (#3732 D30): held at today's category
+            category: ErrorCategory.Internal,
             message: $"Secret '{secretName}' was not found.",
             details: new Dictionary<string, object?>
             {
@@ -70,7 +70,7 @@ public static class SecretsErrors
     public static EncinaError AccessDenied(string secretName, string? reason = null) =>
         EncinaErrors.Create(
             code: AccessDeniedCode,
-            category: ErrorCategory.Internal, // pending decision (#3732 D31): held at today's category
+            category: ErrorCategory.Internal,
             message: reason is not null
                 ? $"Access denied to secret '{secretName}': {reason}."
                 : $"Access denied to secret '{secretName}'.",
@@ -150,7 +150,7 @@ public static class SecretsErrors
     public static EncinaError ProviderUnavailable(string providerName, Exception? exception = null) =>
         EncinaErrors.Create(
             code: ProviderUnavailableCode,
-            category: ErrorCategory.Internal, // pending decision (#3732 D32): held at today's category
+            category: ErrorCategory.Unavailable,
             message: $"Secret provider '{providerName}' is unavailable.",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -188,7 +188,7 @@ public static class SecretsErrors
     public static EncinaError FailoverExhausted(string secretName, int providerCount) =>
         EncinaErrors.Create(
             code: FailoverExhaustedCode,
-            category: ErrorCategory.Internal,
+            category: ErrorCategory.Unavailable,
             message: $"All {providerCount} providers failed to retrieve secret '{secretName}'.",
             details: new Dictionary<string, object?>
             {

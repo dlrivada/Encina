@@ -34,13 +34,46 @@ public sealed class OutboundGuardTests
     }
 
     [Fact]
-    public void OutboundRetryRules_NullIdempotencyKeyAndDefaultError_DoNotThrow()
+    public void OutboundRetryRules_NullIdempotencyKeyAndExplicitError_DoNotThrow()
     {
-        OutboundRetryRules.AllowsAutomaticRetry(default, null, false).ShouldBeTrue();
-        OutboundRetryRules.GetRetryAfter(default).ShouldBeNull();
+        var error = EncinaError.New("explicit");
+
+        OutboundRetryRules.AllowsAutomaticRetry(error, null, false).ShouldBeTrue();
+        OutboundRetryRules.GetRetryAfter(error).ShouldBeNull();
     }
 
     [Fact]
-    public void DefaultErrorClassifier_Classify_DefaultErrorAndNullException_DoesNotThrow() =>
-        new DefaultErrorClassifier().Classify(default, null).ShouldBe(ErrorClassification.Unknown);
+    public void OutboundRetryRules_NullError_ThrowsOnReferenceShapeAndIsNoOpOnValueShape()
+    {
+        if (typeof(EncinaError).IsValueType)
+        {
+            Should.NotThrow(() => OutboundRetryRules.AllowsAutomaticRetry(default!, null, false));
+            Should.NotThrow(() => OutboundRetryRules.GetRetryAfter(default!));
+            return;
+        }
+
+        Should.Throw<ArgumentNullException>(() => OutboundRetryRules.AllowsAutomaticRetry(default!, null, false))
+            .ParamName.ShouldBe("error");
+        Should.Throw<ArgumentNullException>(() => OutboundRetryRules.GetRetryAfter(default!))
+            .ParamName.ShouldBe("error");
+    }
+
+    [Fact]
+    public void DefaultErrorClassifier_Classify_ExplicitErrorAndNullException_DoesNotThrow() =>
+        new DefaultErrorClassifier().Classify(EncinaError.New("explicit"), null).ShouldBe(ErrorClassification.Unknown);
+
+    [Fact]
+    public void DefaultErrorClassifier_Classify_NullError_ThrowsOnReferenceShapeAndIsNoOpOnValueShape()
+    {
+        var classifier = new DefaultErrorClassifier();
+
+        if (typeof(EncinaError).IsValueType)
+        {
+            Should.NotThrow(() => classifier.Classify(default!, null));
+            return;
+        }
+
+        Should.Throw<ArgumentNullException>(() => classifier.Classify(default!, null))
+            .ParamName.ShouldBe("encinaError");
+    }
 }
