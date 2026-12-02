@@ -74,6 +74,7 @@ public static class CryptoShreddingErrors
     public static EncinaError EnvelopeMalformed(string propertyName) =>
         EncinaErrors.Create(
             code: EnvelopeMalformedCode,
+            category: ErrorCategory.Internal,
             message: $"The stored value of PII property '{propertyName}' is not a crypto-shredding token.",
             details: new Dictionary<string, object?>
             {
@@ -89,6 +90,7 @@ public static class CryptoShreddingErrors
     public static EncinaError IntegrityCheckFailed(string propertyName) =>
         EncinaErrors.Create(
             code: IntegrityCheckFailedCode,
+            category: ErrorCategory.Internal,
             message: $"The stored value of PII property '{propertyName}' failed its integrity check.",
             details: new Dictionary<string, object?>
             {
@@ -104,6 +106,7 @@ public static class CryptoShreddingErrors
     public static EncinaError SerializerUnsupported(Type serializerType) =>
         EncinaErrors.Create(
             code: SerializerUnsupportedCode,
+            category: ErrorCategory.Internal,
             message: $"The Marten store serializer '{serializerType.Name}' is not the crypto-shredding serializer.",
             details: new Dictionary<string, object?>
             {
@@ -120,6 +123,7 @@ public static class CryptoShreddingErrors
     public static EncinaError ErasureStrategyMissing(Type entityType) =>
         EncinaErrors.Create(
             code: ErasureStrategyMissingCode,
+            category: ErrorCategory.Internal,
             message: $"No erasure strategy is registered for personal data of '{entityType.Name}' outside the Marten event store.",
             details: new Dictionary<string, object?>
             {
@@ -135,6 +139,7 @@ public static class CryptoShreddingErrors
     public static EncinaError SubjectForgotten(string subjectId) =>
         EncinaErrors.Create(
             code: SubjectForgottenCode,
+            category: ErrorCategory.Internal, // pending decision (#3735 D29)
             message: "The specified data subject has been cryptographically forgotten. "
                 + "PII is permanently unreadable.",
             details: new Dictionary<string, object?>
@@ -155,6 +160,7 @@ public static class CryptoShreddingErrors
         Exception? exception = null) =>
         EncinaErrors.Create(
             code: EncryptionFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Failed to encrypt PII property '{propertyName}' for {SubjectDescription}.",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -176,6 +182,7 @@ public static class CryptoShreddingErrors
         Exception? exception = null) =>
         EncinaErrors.Create(
             code: DecryptionFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Failed to decrypt PII property '{propertyName}' for {SubjectDescription}.",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -195,6 +202,7 @@ public static class CryptoShreddingErrors
         Exception? exception = null) =>
         EncinaErrors.Create(
             code: KeyRotationFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Key rotation failed for {SubjectDescription}.",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -213,6 +221,7 @@ public static class CryptoShreddingErrors
         Exception? exception = null) =>
         EncinaErrors.Create(
             code: KeyStoreErrorCode,
+            category: ErrorCategory.Internal,
             message: $"Key store error during '{operation}'.",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -229,6 +238,7 @@ public static class CryptoShreddingErrors
     public static EncinaError InvalidSubjectId(string? subjectId) =>
         EncinaErrors.Create(
             code: InvalidSubjectIdCode,
+            category: ErrorCategory.Internal, // pending decision (#3735 D21)
             message: $"Invalid subject identifier for {SubjectDescription}: "
                 + "the identifier must be a non-empty string.",
             details: new Dictionary<string, object?>
@@ -244,6 +254,7 @@ public static class CryptoShreddingErrors
     public static EncinaError KeyAlreadyExists(string subjectId) =>
         EncinaErrors.Create(
             code: KeyAlreadyExistsCode,
+            category: ErrorCategory.AlreadyExists,
             message: $"An active encryption key already exists for {SubjectDescription}. Use key rotation instead.",
             details: new Dictionary<string, object?>
             {
@@ -261,6 +272,7 @@ public static class CryptoShreddingErrors
         Exception? exception = null) =>
         EncinaErrors.Create(
             code: SerializationErrorCode,
+            category: ErrorCategory.Internal,
             message: $"Crypto-shredding serialization error for event type '{eventType.Name}'.",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -282,6 +294,7 @@ public static class CryptoShreddingErrors
         string reason) =>
         EncinaErrors.Create(
             code: AttributeMisconfiguredCode,
+            category: ErrorCategory.Internal,
             message: $"[CryptoShredded] attribute on '{declaringType.Name}.{propertyName}' is misconfigured: {reason}",
             details: new Dictionary<string, object?>
             {
