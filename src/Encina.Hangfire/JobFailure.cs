@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using Encina.Recoverability;
 
 namespace Encina.Hangfire;
@@ -20,13 +21,18 @@ internal static class JobFailure
         }
 
         var code = error.GetCode().IfNone(string.Empty);
-        return code is EncinaErrorCodes.RequestCancelled
-            or EncinaErrorCodes.NotificationCancelled
-            or EncinaErrorCodes.HandlerCancelled
-            or EncinaErrorCodes.BehaviorCancelled
-            or EncinaErrorCodes.PreProcessorCancelled
-            or EncinaErrorCodes.PostProcessorCancelled;
+        return CancellationCodes.Contains(code);
     }
+
+    private static readonly FrozenSet<string> CancellationCodes = new[]
+    {
+        EncinaErrorCodes.RequestCancelled,
+        EncinaErrorCodes.NotificationCancelled,
+        EncinaErrorCodes.HandlerCancelled,
+        EncinaErrorCodes.BehaviorCancelled,
+        EncinaErrorCodes.PreProcessorCancelled,
+        EncinaErrorCodes.PostProcessorCancelled,
+    }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
     /// Creates the <see cref="OperationCanceledException"/> thrown for a cancelled job.

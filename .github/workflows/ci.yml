@@ -14,11 +14,9 @@ concurrency:
 env:
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
   DOTNET_NOLOGO: true
-  DOTNET_SDK_VERSION: |
-    10.0.x
-    11.0.x
+  DOTNET_SDK_VERSION: 11.0.x
   # Single-line form of DOTNET_SDK_VERSION for cache keys (restore-keys is newline-separated)
-  DOTNET_SDK_CACHE_KEY: "10.0.x-11.0.x"
+  DOTNET_SDK_CACHE_KEY: "11.0.x"
 
 jobs:
   # Detect which areas changed to skip unaffected test jobs
@@ -628,6 +626,10 @@ jobs:
           dotnet run .github/scripts/coverage-history.cs -- --self-test
           dotnet run .github/scripts/coverage-report.cs -- --check-justifications
           pwsh -NoProfile -File .github/scripts/coverage-report-selftest.ps1
+
+      # #4343: a per-file zero target on unit, guard or contract that no exempt construct justifies fails the PR.
+      - name: Check zero targets
+        run: dotnet run .github/scripts/coverage-report.cs -- --check-zeros --enforce
 
       # #2838: every src/<dir> holds a project file, so a package removed without its folder cannot linger.
       - name: Check that every src directory has a project

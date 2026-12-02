@@ -426,7 +426,7 @@ REFERENCE FILES: src/Encina.Security.ABAC.Analyzers/*, src/Encina/Abstractions/I
 
 ## Next Steps
 
-1. The maintainer answers Dilemmas 2, 3, 4 and 6 when work starts; Phase 1 does not start before Dilemmas 2 and 6 (ids are public, and ENC001's definition fixes PR-1).
+1. The maintainer answers Dilemmas 2, 3, 4 and 6 when work starts, and Dilemma 7 (ENC006 cache isolation) before Phase 3, the phase that builds the ENC006 code fix; Phase 1 does not start before Dilemmas 2 and 6 (ids are public, and ENC001's definition fixes PR-1).
 2. Open the sub-issues for PR-1 to PR-5 (each within 15 files and 1500 lines) and brief Phase 1.
 3. Coordinate with #2842 (the ABAC package needs the same harness) and #343 (starts after Phase 1).
 4. Existing finding to track separately: `Encina.Security.ABAC.Analyzers` has coverage targets and no tests (#2842, open).

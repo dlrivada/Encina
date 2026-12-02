@@ -87,7 +87,7 @@ public class SequentialMigrationStrategyGuardTests
             CancellationToken.None);
 
         status.Outcome.ShouldBe(MigrationOutcome.Failed);
-        status.Error!.Value.GetCode().IfNone(string.Empty).ShouldBe(MigrationErrorCodes.MigrationFailed);
+        ((EncinaError)status.Error!).GetCode().IfNone(string.Empty).ShouldBe(MigrationErrorCodes.MigrationFailed);
     }
 
     /// <summary>
@@ -107,7 +107,7 @@ public class SequentialMigrationStrategyGuardTests
             CancellationToken.None);
 
         status.Outcome.ShouldBe(MigrationOutcome.Failed);
-        status.Error!.Value.GetCode().IfNone(string.Empty).ShouldBe(MigrationErrorCodes.MigrationTimeout);
+        ((EncinaError)status.Error!).GetCode().IfNone(string.Empty).ShouldBe(MigrationErrorCodes.MigrationTimeout);
     }
 
     /// <summary>
