@@ -116,9 +116,117 @@ It needs no repository state: it builds a throw-away git repository in the temp 
 ## Known limits
 
 - Whole-repository architecture tests, such as `EncinaEventIdAllocationTests.EveryPackageWithLoggerMessagesIsScanned` and `AssemblyRanges_HasNoStaleEntries`, fail while M is partial, because they expect every package to be present. They are handled by the CI integration issue I03.
-- The partial-package gate (what CI requires of a package that is only partly migrated) is T00b.
+- The partial-package gate (what CI requires of a package that is only partly migrated) is `tools/ai/rop/rop-gate.cs`, described in the next part of this guide (T00b, #4605).
 - The CI workflow wiring (build job, artifact hand-over, test jobs) is I03. This tool only generates the state.
 - The carrier rule is a text heuristic. A test file that uses the old API without matching the pattern is caught by the compile loop instead; a file that matches without needing it is excluded until its package is migrated or its code changes.
 - A change to a shared build input (`Directory.Build.props`, `Directory.Packages.props`, `Directory.Build.targets`, `global.json`) touches no package, so the generator keeps every package in M and such breakage surfaces in the full CI build.
 - `artifacts/rop/RopMigration.props` is git-ignored and survives a branch switch, so delete `artifacts/rop` before building another branch (for example main) in the same checkout, and for a fresh local run.
 - Excluding test files lowers what the partial build proves. The generated files are a CI aid, not a measure of coverage.
+
+## rop-gate: the partial-package gate
+
+This part is for whoever wires the partial-package job of the branch CI (task T00b, issue #4605, integration in I03). It shows what the gate checks, why it compiles with Roslyn in-process and which diagnostics it tolerates.
+
+A package that is only partly migrated does not build on its own: its not-yet-migrated files still use the old API. `rop-state.cs` leaves such a package in the build, and the gate checks that the part that **is** migrated is correct. The gate cuts the not-done carrier files out of the compile, compiles the rest, and fails on every diagnostic that the cut does not explain.
+
+### Why Roslyn in-process
+
+`csc` stops before it analyses method bodies when declaration errors exist. A gate over `dotnet build` output therefore passed a probe with a leftover `result.Bind(...)` in a migrated file, because the cut files had already caused declaration errors (SPIKE #4229). The gate asks MSBuild only for the `csc` command line and compiles in its own process:
+
+```mermaid
+flowchart TD
+    A["git diff --name-only BASE...HEAD<br/>(done set)"] --> B["Not-done files that match the carrier regex<br/>= the cut"]
+    B --> C["Declaration index of the cut files<br/>(types, namespaces, members, partial parts)"]
+    B --> D["msbuild -t:Compile -p:SkipCompilerExecution=true<br/>-p:ProvideCommandLineArgs=true<br/>-getItem:CscCommandLineArgs"]
+    D --> E["CSharpCommandLineParser, source generators,<br/>GetDiagnostics(), PublicApiAnalyzers"]
+    E --> F{"Explained by the cut?"}
+    C --> F
+    F -->|yes| G["tolerated"]
+    F -->|no| H["FAIL"]
+```
+
+PublicApiAnalyzers run with the de-duplicated list of `AdditionalFiles`: the raw list contains a file twice and gives a false RS0025. Messages are read in English: the process sets `DOTNET_CLI_UI_LANGUAGE=en` for the children and the UI culture of its own thread.
+
+### What is tolerated
+
+Every diagnostic is tolerated or fails. The rules:
+
+| Class | Tolerated when |
+| --- | --- |
+| Any diagnostic in an unchanged (not-done) file | The file is in the package, was not changed and was not cut. It is a cascade of the cut. This covers unchanged files that are not carriers and stay in the compile. |
+| CS0246, CS0103 | The missing name is a type declared in a cut file, or a member of a partial type that has a cut part. |
+| CS0234 | The missing type or namespace segment is declared in a cut file. |
+| CS1061, CS0117 | The receiver type is declared in a cut file and is not a partial type with a cut part, or the (receiver, member) pair is declared in a cut file, on the receiver, its partial parts or its base types. A partial type with a cut part gets no blanket tolerance: only keyed pairs are excused. |
+| CS0535, CS0534 | The type is partial, has a cut part, and that part declares the member. |
+| CS1574, CS1580, CS0118, CS1503, CS0029, CS0266 | The message names a type declared in a cut file (for the crefs, also a member of a cut file). |
+| CS0165 | The unassigned local is an `out` argument on a line that carries a tolerated diagnostic. |
+| RS0036, RS0041 | The signature of the declaration on that line names a type declared in a cut file. |
+| RS0016 | The signature of the declaration on that line names a type declared in a cut file, or the (type, member) key of the symbol is declared in a cut file, or a type token of the symbol's signature is declared in a cut file (the signature-token rule). |
+| RS0017 | The symbol, its declaring type (unless that is a partial type with a cut part) or a type in its signature is declared in a cut file (accessors `get`, `set`, `init`, `const` entries and positional-record members included). |
+
+The CS1061 rule is **keyed**: it needs the (receiver, member) pair. A bare "this member name exists somewhere in a cut file" rule was measured and rejected: it excused a leftover `result.Send(...)` on the migrated union because the cut class `Encina` has a `Send`.
+
+Anything else fails: a leftover old-API call in a migrated file (CS1061, CS0411, CS1929), a new public symbol without its PublicAPI line (RS0016) or without XML docs (CS1591), and every other compiler error or warning. The gate runs only the compiler diagnostics and the PublicApiAnalyzers: the CA, Sonar and Meziantou analyzers of the full build do not run, so a partial-package pass does not replace the full build.
+
+### Running it
+
+Run from the repository root, after `rop-state.cs` has run (its carrier regex and base ref must match):
+
+```powershell
+dotnet run --file tools/ai/rop/rop-gate.cs -- --package Encina --base origin/main
+# also check whitespace of the done files (EnforceCodeStyleInBuild does not help a partial build)
+dotnet run --file tools/ai/rop/rop-gate.cs -- --package Encina --base origin/main --format
+```
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `--package <name>` | required | Package under `src/` to check. |
+| `--root`, `--base`, `--worktree`, `--carrier` | as in `rop-state.cs` | Repository root, merge base, count uncommitted files as done, carrier regex. |
+| `--out <dir>` | `<root>/artifacts/rop/gate` | Where the props file and the logs go. |
+| `--no-restore` | off | Do not restore the package before reading its `csc` command line. |
+| `--format` | off | Also run `dotnet format whitespace --verify-no-changes` over the done files. |
+| `--verbose` | off | List every tolerated diagnostic with its reason. |
+| `--self-test` | off | Run the checks and the probes (`--no-e2e`: checks only; `--keep`: keep the probe worktree). |
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | Pass: every diagnostic is tolerated. |
+| `1` | Fail: at least one diagnostic is not explained by the cut, or `--format` found changes. |
+| `2` | Infrastructure error: the package csproj is missing, `--root` is not the git top level, `git` or `dotnet` failed or is missing, `msbuild` exited non-zero or gave no `csc` command line, the command line does not parse, an analyzer or generator failed to load, a generator failed while running (CS8784, CS8785), the package has `PublicAPI.*` files but no PublicApiAnalyzers ran, or `--carrier` is not a valid regex. A failure to run the gate is never a pass. |
+
+Outputs, under `artifacts/rop/gate/`: `RopPartial.<package>.props` (the cut), `_gate-<package>.log` (every diagnostic with its verdict), `_gate-<package>-msbuild.log`, `_gate-<package>-format.log`. Measured on `Encina` (this branch, Windows, warm restore, `--package Encina --base origin/main`): three runs took 4.7, 4.8 and 6.3 s inside the gate (5, 5 and 6.5 s wall clock including `dotnet run`).
+
+The gate passes `-p:BuildProjectReferences=false`, so the `ProjectReference` outputs of the package must already exist; the build job produces them.
+
+### Self-test
+
+```powershell
+dotnet run --file tools/ai/rop/rop-gate.cs -- --self-test
+```
+
+The first part needs no repository state: it feeds synthetic diagnostics to the rules. The second part is the acceptance probes of #4605. It creates a throw-away git worktree of `HEAD` under `artifacts/rop/gate-selftest/`, flips the handler contract of `Encina` (`IRequestHandler.Handle`) to a stand-in result union, and runs the gate:
+
+| Probe | Edit | Expected |
+| --- | --- | --- |
+| baseline | none | PASS, every diagnostic tolerated |
+| a | leftover `result.Bind(...)` on the new union | FAIL: CS1061, or CS0411 while LanguageExt extension methods named `Bind` are still referenced |
+| a2 | leftover `result.IsRight` | FAIL: CS1061 |
+| b | `result.Send(...)`, a member of a not-done file | FAIL under the keyed rule |
+| c | a new public symbol with no PublicAPI line | FAIL: RS0016 and CS1591 |
+| d | a partial `Encina` split across done and not-done files | PASS: its CS0535 is tolerated |
+| e | a `[LoggerMessage]` whose message names a parameter the method lacks | FAIL: SYSLIB1014 or SYSLIB1015, reported by the generator itself |
+
+The self-test is the test of the tool: `tools/` has no test project. It breaks when `IRequestHandler.Handle` or the PublicAPI line it flips changes, and says so.
+
+### Known limits
+
+- The `.editorconfig` and `.globalconfig` severities are not applied: only `NoWarn` and the compilation options of the `csc` command line are. A diagnostic that the repository configures as `none` through an editorconfig can show as a failure.
+- Code style (IDE rules) is not checked: `EnforceCodeStyleInBuild` reports nothing in a partial build. `--format` covers whitespace only.
+- The tolerance rules read compiler message text in English, with the quoted names; a new compiler message format needs a rule update and a probe.
+- A file that is not migrated but is also not a carrier stays in the compile. Its diagnostics are tolerated, because it is not done.
+- Type matching is by simple name: a cut type and a migrated type with the same name in different namespaces are not told apart, so a real error naming the migrated one can be excused.
+- CS0165 is tolerated when any line of the file has an `out` argument of that name and a tolerated diagnostic: the match is by line text, not by flow analysis.
+- CS1574 and CS1580 crefs are matched by the bare member name, without the declaring type.
+- For a partial type the RS0016 (type, member) key is by name only: a new member whose name equals a member of a cut part is excused.
+- The declaration index of cut files lists methods, properties, fields, events, nested types and delegates. Indexers, operators, positional-record parameters and source-generated members of a cut partial type are not indexed, so a migrated file that uses one fails under the keyed rule.
+- When the repository `LangVersion` is newer than the Roslyn the tool references, the gate compiles with `/langversion:preview` and says so in its output.
