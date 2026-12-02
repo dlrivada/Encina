@@ -181,16 +181,7 @@ internal sealed partial class MartenEventMetadataQuery : IEventMetadataQuery
                 .FirstOrDefaultAsync(cancellationToken)
                 .ConfigureAwait(false);
 
-            if (eventData is null)
-            {
-                return Left<EncinaError, EventWithMetadata>(
-                    EncinaErrors.Create(
-                        MartenErrorCodes.EventNotFound,
-                        ErrorCategory.NotFound,
-                        $"Event with ID {eventId} was not found."));
-            }
-
-            return Right<EncinaError, EventWithMetadata>(MapToEventWithMetadata(eventData));
+            return ToEventResult(eventData, eventId);
         }
         catch (Exception ex)
         {
@@ -202,6 +193,21 @@ internal sealed partial class MartenEventMetadataQuery : IEventMetadataQuery
                     ex,
                     $"Failed to get event by ID: {eventId}"));
         }
+    }
+
+    // Internal so unit tests can drive the not-found result without a Marten LINQ provider.
+    internal static Either<EncinaError, EventWithMetadata> ToEventResult(IEvent? eventData, Guid eventId)
+    {
+        if (eventData is null)
+        {
+            return Left<EncinaError, EventWithMetadata>(
+                EncinaErrors.Create(
+                    MartenErrorCodes.EventNotFound,
+                    ErrorCategory.NotFound,
+                    $"Event with ID {eventId} was not found."));
+        }
+
+        return Right<EncinaError, EventWithMetadata>(MapToEventWithMetadata(eventData));
     }
 
     private async Task<Either<EncinaError, EventQueryResult>> QueryEventsByMetadataAsync(

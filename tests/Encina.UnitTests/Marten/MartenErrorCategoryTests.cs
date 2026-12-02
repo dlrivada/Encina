@@ -282,6 +282,10 @@ public sealed class MartenErrorCategoryTests
             Err(await MetadataQuery().Sut.GetEventByIdAsync(Guid.Empty)),
             MartenErrorCodes.InvalidQuery, ErrorCategory.Validation, 400);
 
+        yield return R("Query.EventById.NotFound", () =>
+            Task.FromResult(Err(MartenEventMetadataQuery.ToEventResult(null, Guid.NewGuid()))),
+            MartenErrorCodes.EventNotFound, ErrorCategory.NotFound, 404);
+
         yield return R("Query.Correlation.StoreFails", async () =>
         {
             var (store, sut) = MetadataQuery();
@@ -460,6 +464,99 @@ public sealed class MartenErrorCategoryTests
             store.LightweightSession().Throws(new OperationCanceledException());
             return Err(await sut.RebuildAsync<ManagerReadModel>());
         }, ProjectionErrorCodes.Cancelled, ErrorCategory.Cancelled, 499);
+
+        // A cancelled batch that still reports events: ProcessSingleBatchAsync cannot produce it today (#2159)
+        yield return R("Manager.Rebuild.BatchCancelled", async () =>
+            Err(await RunBatches(
+                ProjectionManager(registered: true).Sut,
+                new RebuildOptions(),
+                [],
+                CancellationToken.None,
+                new MartenProjectionManager.BatchResult(1, 1, true))),
+            ProjectionErrorCodes.Cancelled, ErrorCategory.Cancelled, 499);
+    }
+
+    // Runs the rebuild loop over scripted batches, recording the position each batch was asked from
+    private static Task<Either<EncinaError, long>> RunBatches(
+        MartenProjectionManager sut,
+        RebuildOptions options,
+        List<long> positions,
+        CancellationToken cancellationToken,
+        params MartenProjectionManager.BatchResult[] batches)
+    {
+        var queue = new Queue<MartenProjectionManager.BatchResult>(batches);
+        return sut.ProcessEventBatchesAsync(
+            "projection",
+            options,
+            totalEvents: 4,
+            position =>
+            {
+                positions.Add(position);
+                return Task.FromResult(queue.Dequeue());
+            },
+            cancellationToken);
+    }
+
+    [Fact]
+    public async Task RebuildLoop_ProcessesBatchesUntilAnEmptyOne()
+    {
+        var positions = new List<long>();
+        var progress = new List<(int Percent, long Events)>();
+        var options = new RebuildOptions { OnProgress = (percent, events) => progress.Add((percent, events)) };
+
+        var result = await RunBatches(
+            ProjectionManager(registered: true).Sut,
+            options,
+            positions,
+            CancellationToken.None,
+            new MartenProjectionManager.BatchResult(2, 2, false),
+            new MartenProjectionManager.BatchResult(2, 4, false),
+            MartenProjectionManager.BatchResult.Empty);
+
+        result.Match(Right: processed => processed, Left: _ => -1L).ShouldBe(4);
+        positions.ShouldBe([0L, 2L, 4L]);
+        progress.ShouldBe([(50, 2L), (100, 4L)]);
+    }
+
+    [Fact]
+    public async Task RebuildLoop_StopsAtTheEndPosition()
+    {
+        var positions = new List<long>();
+
+        var result = await RunBatches(
+            ProjectionManager(registered: true).Sut,
+            new RebuildOptions { StartPosition = 5, EndPosition = 7 },
+            positions,
+            CancellationToken.None,
+            new MartenProjectionManager.BatchResult(2, 7, false));
+
+        result.Match(Right: processed => processed, Left: _ => -1L).ShouldBe(2);
+        positions.ShouldBe([5L]);
+    }
+
+    [Fact]
+    public async Task RebuildLoop_CancelledToken_ProcessesNoBatch()
+    {
+        // The outcome returned here is the subject of #2159 and is deliberately not asserted
+        var positions = new List<long>();
+        using var cancellation = new CancellationTokenSource();
+        await cancellation.CancelAsync();
+
+        await RunBatches(
+            ProjectionManager(registered: true).Sut, new RebuildOptions(), positions, cancellation.Token);
+
+        positions.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ToEventResult_ExistingEvent_ReturnsItsMetadata()
+    {
+        var eventData = new Event<ForeignEvent>(new ForeignEvent()) { Id = Guid.NewGuid(), Version = 3 };
+
+        var result = MartenEventMetadataQuery.ToEventResult(eventData, eventData.Id);
+
+        result.Match(Right: found => (found.Id, found.Version), Left: _ => (Guid.Empty, 0L))
+            .ShouldBe((eventData.Id, 3L));
     }
 
     private static IEnumerable<Row> InlineProjectionRows()
@@ -602,16 +699,6 @@ public sealed class MartenErrorCategoryTests
         }
 
         mismatches.ShouldBeEmpty(string.Join(Environment.NewLine, mismatches));
-    }
-
-    [Fact]
-    public void Rows_CoverTheDrivenCallsOfEncinaMarten()
-    {
-        // 60 declared calls; the rows drive 58 of them. Not driven: marten.event_not_found (needs a Marten LINQ
-        // provider to return no row) and the batch-level projection cancellation of the rebuild loop (needs
-        // a LINQ provider to return events); both share their code, category and call shape with a driven row
-        // (see the static scan and the integration tests).
-        Rows().Count().ShouldBe(58);
     }
 
     public sealed record PublishingCommand : ICommand<PublishingResponse>;

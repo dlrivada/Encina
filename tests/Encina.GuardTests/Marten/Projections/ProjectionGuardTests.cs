@@ -140,6 +140,22 @@ public class ProjectionGuardTests
                 Substitute.For<IDocumentSession>(), null!));
 
     [Fact]
+    public async Task MartenReadModelRepository_GetByIdAsync_UnknownId_ReturnsNotFound()
+    {
+        var session = Substitute.For<IDocumentSession>();
+        session.LoadAsync<TestReadModel>(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns((TestReadModel?)null);
+        var repo = new MartenReadModelRepository<TestReadModel>(
+            session, NullLogger<MartenReadModelRepository<TestReadModel>>.Instance);
+
+        var result = await repo.GetByIdAsync(Guid.NewGuid());
+
+        var error = result.Match(Right: _ => throw new InvalidOperationException("Expected Left"), Left: e => e);
+        error.GetCategory().ShouldBe(ErrorCategory.NotFound);
+        ErrorCategoryHttp.GetStatusCode(error).ShouldBe(404);
+    }
+
+    [Fact]
     public async Task MartenReadModelRepository_GetByIdsAsync_NullIds_Throws()
     {
         var repo = new MartenReadModelRepository<TestReadModel>(
