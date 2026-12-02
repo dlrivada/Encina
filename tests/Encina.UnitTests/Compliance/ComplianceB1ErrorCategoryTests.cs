@@ -45,7 +45,7 @@ public sealed class ComplianceB1ErrorCategoryTests
         yield return R("GDPR.LIAStoreError", GDPRErrors.LIAStoreError("op", "m"), GDPRErrors.LIAStoreErrorCode, ErrorCategory.Internal, 500);
         yield return R("GDPR.ConsentProviderNotRegistered", GDPRErrors.ConsentProviderNotRegistered(RequestType), GDPRErrors.ConsentProviderNotRegisteredCode, ErrorCategory.Internal, 500);
         yield return R("GDPR.ProcessingActivityStoreError", GDPRErrors.ProcessingActivityStoreError("op", ex), GDPRErrors.ProcessingActivityStoreErrorCode, ErrorCategory.Internal, 500);
-        yield return R("GDPR.ProcessingActivityDuplicate", GDPRErrors.ProcessingActivityDuplicate("r"), GDPRErrors.ProcessingActivityDuplicateCode, ErrorCategory.AlreadyExists, 409);
+        yield return R("GDPR.ProcessingActivityDuplicate (held D39)", GDPRErrors.ProcessingActivityDuplicate("r"), GDPRErrors.ProcessingActivityDuplicateCode, ErrorCategory.Internal, 500);
         yield return R("GDPR.ProcessingActivityNotFound", GDPRErrors.ProcessingActivityNotFound("r"), GDPRErrors.ProcessingActivityNotFoundCode, ErrorCategory.NotFound, 404);
         yield return R("RoPAExport.SerializationFailed", RoPAExportErrors.SerializationFailed("json", "r"), RoPAExportErrors.SerializationFailedCode, ErrorCategory.Internal, 500);
 
