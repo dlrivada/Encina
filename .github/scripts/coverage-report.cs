@@ -20,8 +20,8 @@
 // list of constructs (ZeroClassifier below, decided on the issue 2026-10-26) does not exempt, with the construct it
 // found, and writes <output>/check-zeros.json. The classification is a Roslyn SYNTAX pass (no compilation, no
 // coverage data). Report-only (exit 0) unless --enforce is given, which exits 1 when any zero is rejected or
-// unreadable. integration and property zeros are outside the rule. Not part of --check-justifications yet: the
-// dry run on main still lists rejected zeros (see docs/testing/coverage-measurement-methodology.md).
+// unreadable. integration and property zeros are outside the rule. CI runs it with --enforce on every PR (#4343;
+// main has no rejected zero, see docs/testing/coverage-measurement-methodology.md).
 // --classify-zero prints "exempt: <construct>" (exit 0) or "not exempt: <reason>" (exit 1) for one file and flag;
 // a bad argument exits 2. It is the shared code path of the R-ZERO ratchet (#2898).
 //
