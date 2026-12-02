@@ -178,6 +178,11 @@ public sealed partial class DistributedIdempotencyPipelineBehavior<TRequest, TRe
             return existing.Response;
         }
 
+        return ErrorOf(existing);
+    }
+
+    private static EncinaError ErrorOf(IdempotencyEntry<TResponse> existing)
+    {
         if (existing is { HasError: true, Error: { } error })
         {
             return error;
