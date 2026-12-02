@@ -4,7 +4,7 @@
 > **Type**: Feature (observability, Transports category)
 > **Related**: #263 (queue health checks: owns the broker readers this plan reads), #725 (publish and consume instruments and spans of the ten transports), #177 (messaging attribute constants), #1787 and #1790 (meter subscription and dead sources), #906 (observability guide), #622 (health umbrella, status gauge), #1609, #4392 and #4393 (consumers), ADR-054, ADR-062, ADR-018
 > **Complexity**: Medium (one shared collector, five transport registrations)
-> **Estimated Scope**: ~450 lines of production code + ~1,100 lines of tests, in four pull requests of at most 15 files
+> **Estimated Scope**: ~450 lines of production code + ~1,100 lines of tests, in five pull requests (M0 to M4) of at most 15 files
 
 ---
 
@@ -60,7 +60,7 @@
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) The `Meter` of `TransportTelemetry`** (the core helper of the #725 plan) gets a gauge-registration method | Exactly one `Meter` object per package | Waits for #725 and changes its public surface (the `Meter` is private in its plan); the #725 helper is itself a pending Dilemma there |
+| **A) The `Meter` of `TransportTelemetry`** (the core helper of the #725 plan) gets a gauge-registration method | Exactly one `Meter` object per package | Waits for #725 and changes its public surface; the #725 helper is itself pending there |
 | **B) The collector creates its own `Meter` with the package name** (`Encina.RabbitMQ`, ...) | Independent of #725; `WithEncina()` and `AddMeter` subscribe by name, so both objects are collected | Two `Meter` objects of the same name in a package once #725 lands, a pattern the OpenTelemetry documentation advises against |
 
 ### Chosen Option: **B - own meter, same name** (recommended, pending the maintainer)
@@ -100,14 +100,14 @@
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) No tenant tag**: a queue is a broker resource and the collector runs without a request, tenant or principal | Matches the issue; no invented tenant; no cardinality growth | ADR-054 D4 says the tenant is a metric tag "in every package" when multi-tenancy is on; this plan is a deliberate exception |
-| **B) An optional tenant label on `QueueHealthTarget`** emitted as the tenant tag when multi-tenancy is on | Per-tenant backlog for queue-per-tenant deployments; follows D4 literally | Adds a tenant property to the shared #263 type, a cardinality risk, and the tenant id would come from configuration, not from a request |
+| **A) No tenant tag**: a queue is a broker resource and the collector runs without a request, tenant or principal | Matches the issue; no invented tenant; no cardinality growth | ADR-054 D4 (Accepted 2026-10-22) says that when multi-tenancy is enabled the tenant id is a metric tag "in every package", the rule of SPEC-002 AC-044 "applied across all of Encina"; the key, the on/off rule and the value are owned by #2676. Choosing A is an exception to an Accepted ADR and a SPEC criterion, so it needs an amendment of ADR-054 D4 (or a recorded exception) approved by the maintainer. With multi-tenancy off, A and ADR-054 D4 give the same result |
+| **B) A tenant tag on the gauges when multi-tenancy is on**, with the value taken through the helper of #2676 (an optional tenant label on `QueueHealthTarget` is the alternative source for queue-per-tenant deployments) | Follows ADR-054 D4 and AC-044 literally; per-tenant backlog for queue-per-tenant deployments | Needs the helper of #2676 to be on `main`, or adds a tenant property to the shared #263 type; a cardinality risk; the collector has no request, so the tenant value comes from configuration or the helper, not from a request |
 
-### Chosen Option: **A - no tenant tag** (recommended, pending the maintainer)
+### Chosen Option: **A - no tenant tag** (recommended, pending the maintainer; the price is the ADR-054 D4 amendment above)
 
 ### Rationale
 
-- A wins for the shared-queue deployments Encina's transports assume (their options name no per-tenant queue); B wins for queue-per-tenant deployments that need per-tenant backlog alerts. No tenant-qualified id is built in either option, so the reserved `default` tenant segment is not involved.
+- A wins for the shared-queue deployments Encina's transports assume (their options name no per-tenant queue); B wins for queue-per-tenant deployments that need per-tenant backlog alerts and when the maintainer does not want an exception to ADR-054 D4 and AC-044. No tenant-qualified id is built in either option, so the reserved `default` tenant segment is not involved.
 
 **Class:** Dilemma
 
@@ -141,28 +141,51 @@
 | C2 | Names lowercase and dot-separated, units in the metadata, no `_total`, a duration (none here) in seconds | Settled | ADR-054 settled point 4 |
 | C3 | The counters `messaging.client.sent.messages`, `messaging.client.consumed.messages`, the duration histogram and the dead-letter counter are not built here | Settled | They are the #725 instruments named in the issue's own table; a dead-letter counter needs a consumer (#1609) |
 | C4 | `ObservableGauge<long>`, not the synchronous `Gauge<T>` of the original text, because the value is read by a callback | Trivial | `DatabasePoolMetrics.cs` uses `CreateObservableGauge` |
-| C5 | A figure the broker does not expose registers no gauge and emits no measurement; a `null` reading emits nothing, never zero | Settled | `AGENTS.md` section 5 (no invented values across the category) |
+| C5 | A figure the broker does not expose registers no gauge and emits no measurement; a `null` reading emits nothing, never zero | Trivial | The issue's gauge contract (a figure the broker does not expose is not reported); no rule of `AGENTS.md` section 5 names fake values, so the choice is recorded here |
 | C6 | Attribute values: `messaging.system` from one constant per transport package; `messaging.destination.name` is the logical `QueueHealthTarget.Name` (an SQS destination URL carries the account id and is never an attribute); `messaging.consumer.group.name` only when set; no `message.type`, no ids, no bodies, no `EncinaError.Message` | Settled | ADR-054 settled point 2; `AGENTS.md` section 3 |
-| C7 | The collector's loop is a `PeriodicTimer(interval, TimeProvider)`; each cycle reads the targets with a per-read timeout; any failure is caught per target, logged by error code (or exception type through `ForLogging()`) and the previous value is kept; only an `OperationCanceledException` of the stopping token ends the loop | Settled | `AGENTS.md` section 3 (background loops never let an exception escape; `PeriodicTimer` loops catch per iteration) |
-| C8 | New error codes and ADR-062 categories: none new; the codes of #263 (`TRANSPORT_QUEUE_HEALTH_*`) are reused and logged as they arrive; a configuration error at registration is `TRANSPORT_QUEUE_METRICS_INVALID_OPTIONS` (`Validation`) | Settled | ADR-062 |
+| C7 | The collector's loop is a `PeriodicTimer(interval, TimeProvider)`; each cycle reads the targets with a per-read timeout; any failure is caught per target and logged by error code (or exception type through `ForLogging()`); only an `OperationCanceledException` of the stopping token ends the loop. What a gauge reports after a failure (keep the last value or stop reporting) is Design Choice 3, not decided here | Settled | `AGENTS.md` section 3 (background loops never let an exception escape; `PeriodicTimer` loops catch per iteration; errors are logged by code) |
+| C8 | New error codes and ADR-062 categories: none new for reads; the codes of #263 (`TRANSPORT_QUEUE_HEALTH_*`) are reused and logged as they arrive, with the categories its plan assigns in its register row C9 (ADR-062 R1, R3, R4, R7), so this row inherits whatever that plan finally settles; a configuration error at registration is `TRANSPORT_QUEUE_METRICS_INVALID_OPTIONS` (`Validation`, ADR-062 R3) | Trivial | ADR-062 R3 for the one new code; the others belong to the #263 plan |
 | C9 | Misconfiguration fails at registration: enabled with no targets, `CollectionInterval` below one second, `Timeout` not below the interval, a figure the transport cannot deliver switched on is ignored (it is a capability, not an error) | Trivial | `EncinaNATSOptionsValidator.cs` startup validation precedent |
 | C10 | `Include*` switches default to `true`; the effective set is the transport's capability intersected with the switches | Trivial | The issue's configuration sample |
-| C11 | EventIds: new range `TransportQueueMetrics` 40750-40799 (Transports area, directly after #263's 40700-40749; verified free in the registry, in every plan on `main` and in #203); used 40750-40752 (cycle failed with the code, read timed out, recovered); the log class lives in `Encina.Messaging`, whose own range is full | Settled | `AGENTS.md` section 7; `docs/engineering/eventid-block-registry.md` |
+| C14 | Defaults: `CollectionInterval` 15 s and `Timeout` 5 s (C9 requires the timeout below the interval and the interval of at least one second); `Include*` true (C10); `Enabled` false. A short interval raises broker cost (SQS and Azure are billed per call) and a long one makes the gauges stale, so both are tunable | Trivial | The 5 s timeout is the value of `ProviderHealthCheckOptions.Timeout`; 15 s is a common scrape-aligned interval and no rule fixes it |
+| C11 | EventIds: new range `TransportQueueMetrics` 40750-40799 (Transports area, directly after #263's 40700-40749; verified free in the registry, in every plan on `main` and in #203); used 40750-40752 (cycle failed with the code, read timed out, recovered); the log class lives in `Encina.Messaging` (mapped in `AssemblyRanges`), in the Transports area because the family is shared with #263 and about transports | Settled | `AGENTS.md` section 7; `docs/engineering/eventid-block-registry.md` |
 | C12 | Zero cost off: with `Enabled` false nothing is registered, no timer runs and no meter exists | Settled | `AGENTS.md` section 1 (pay-for-what-you-use) |
-| C13 | The collector never fails the host: a broker outage at start leaves an empty snapshot and the gauges emit nothing until the first success | Trivial | `AGENTS.md` section 3 (background infrastructure); gauge semantics in C5 |
+| C13 | The collector never fails the host: a broker outage at start leaves an empty snapshot and the gauges emit nothing until the first success (before any success there is no value to keep, so this holds under either option of Design Choice 3, which concerns the period after a first success) | Trivial | `AGENTS.md` section 3 (background infrastructure); gauge semantics in C5 |
 
 ---
 
 ## Implementation Phases
 
-### Phase 1: Shared Collector, Snapshot and Registration (pull request M1, after #263 Q1 and #177)
+### Phase 0: EventId Range (pull request M0)
+
+<details>
+<summary>Tasks</summary>
+
+1. **Modify** `src/Encina/Diagnostics/EventIdRanges.cs` (`TransportQueueMetrics = (40750, 40799)`), `src/Encina/PublicAPI.Unshipped.txt` (the new `EventIdRanges` field, a public type of `Encina`), `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs` (`Encina.Messaging` gains the name) and `docs/engineering/eventid-block-registry.md` (blocks row and registered row). Four files, about 40 lines; it merges before M1 so M1 keeps a margin under 15 files. #263 Q0 edits the same four files for its range: whichever merges second rebases.
+2. Run the architecture tests (`EncinaEventIdAllocationTests`, `EventIdRegistryAgreementTests`).
+
+</details>
+
+<details>
+<summary>Prompt for AI Agents — Phase 0</summary>
+
+```text
+CONTEXT: Encina issue #264, pull request M0 of five. EventIdRanges.cs holds the ranges; the registry agreement and allocation tests keep them in agreement. #263 Q0 registers 40700-40749 in the same files.
+TASK: Register TransportQueueMetrics = (40750, 40799), map it to Encina.Messaging in AssemblyRanges, add the registry rows and the PublicAPI field.
+KEY RULES: Edit/Write only; the PublicAPI line and registry rows through the owners named in the brief; four files; run the architecture tests.
+REFERENCE FILES: src/Encina/Diagnostics/EventIdRanges.cs, docs/engineering/eventid-block-registry.md, tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs.
+```
+
+</details>
+
+### Phase 1: Shared Collector, Snapshot and Registration (pull request M1, after M0, #263 Q1 and #177)
 
 <details>
 <summary>Tasks</summary>
 
 1. **Create** in `src/Encina.Messaging/Diagnostics`: `QueueFigures.cs` (`[Flags] enum`), `QueueMetricsOptions.cs` (`Enabled` false, `CollectionInterval` 15 s, `Timeout` 5 s, `IncludeQueueDepth`, `IncludeConsumerLag`, `IncludeConsumers`, `IncludeDeadLetter` all true, `IList<QueueHealthTarget> Targets`, `Either<EncinaError, Unit> Validate()`), `QueueFigureSnapshot.cs` (immutable array of `(QueueHealthTarget, QueueHealthData)` swapped with `Volatile.Write`), `QueueMetricsCollector.cs` (`public sealed class QueueMetricsCollector : BackgroundService, IDisposable`, constructor `(string meterName, string messagingSystem, QueueFigures supported, IQueueHealthReader reader, QueueMetricsOptions options, TimeProvider timeProvider, ILogger logger)`; creates `Meter(meterName, "1.0")` and only the gauges in `supported & included`; the callbacks read the snapshot and emit tags `messaging.system`, `messaging.destination.name`, optional `messaging.consumer.group.name`; `ExecuteAsync` runs a first cycle immediately then `PeriodicTimer`), `QueueMetricsLog.cs` (40750-40752) and `QueueMetricsServiceCollectionExtensions.cs` (`AddEncinaQueueMetrics(this IServiceCollection services, string meterName, string messagingSystem, QueueFigures supported, QueueMetricsOptions options, Func<IServiceProvider, IQueueHealthReader> readerFactory)` validating and registering `services.AddSingleton<IHostedService>(sp => new QueueMetricsCollector(...))`; `TimeProvider` from `sp.GetService<TimeProvider>() ?? TimeProvider.System`).
-2. **Modify** `src/Encina/Diagnostics/EventIdRanges.cs` (`TransportQueueMetrics = (40750, 40799)`), `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs`, `docs/engineering/eventid-block-registry.md` (blocks row and registered row), `src/Encina.Messaging/PublicAPI.Unshipped.txt`.
-3. **Tests**: `tests/Encina.UnitTests/Messaging/Diagnostics/QueueMetricsCollectorTests.cs` (a `MeterListener` reads the values; `FakeTimeProvider` advances the interval; a failing target keeps its previous value and logs the code; a timeout; recovery; a `null` figure emits nothing; cancellation ends the loop; the DI test with `ValidateOnBuild` and `ValidateScopes` registers two transports and asserts two collectors with their own meter names), `tests/Encina.GuardTests/Messaging/Diagnostics/QueueMetricsGuardTests.cs` (null arguments; blank meter name; a `Targets` entry rejected when null), `tests/Encina.ContractTests/Messaging/QueueMetricsContractTests.cs` (instrument names, units and attribute keys pinned; the same four names on every transport).
+2. **Modify** `src/Encina.Messaging/PublicAPI.Unshipped.txt` (the new public types and members). The EventId range is registered by M0. The PR summary of M1 states that it builds only after M0, #263 Q1 and #177 are merged.
+3. **Tests**: `tests/Encina.UnitTests/Messaging/Diagnostics/QueueMetricsCollectorTests.cs` (a `MeterListener` reads the values; `FakeTimeProvider` advances the interval; a failing target logs the code and, under the recommended option of Design Choice 3, keeps its previous value (the test follows the maintainer's answer); a timeout; recovery; a `null` figure emits nothing; cancellation ends the loop; the DI test with `ValidateOnBuild` and `ValidateScopes` registers two transports and asserts two collectors with their own meter names), `tests/Encina.GuardTests/Messaging/Diagnostics/QueueMetricsGuardTests.cs` (null arguments; blank meter name; a `Targets` entry rejected when null), `tests/Encina.ContractTests/Messaging/QueueMetricsContractTests.cs` (instrument names, units and attribute keys pinned; the same four names on every transport).
 4. **Manifest** `.github/coverage-manifest/Encina.Messaging.json`.
 
 </details>
@@ -171,9 +194,9 @@
 <summary>Prompt for AI Agents — Phase 1</summary>
 
 ```text
-CONTEXT: Encina issue #264, pull request M1 of four. #263 Q1 merged: QueueHealthTarget, QueueHealthData and IQueueHealthReader exist in Encina.Messaging/Health. #177 merged: MessagingSemanticConventions exists in core.
-TASK: Add QueueFigures, QueueMetricsOptions, QueueFigureSnapshot, QueueMetricsCollector, QueueMetricsLog and AddEncinaQueueMetrics exactly as in the plan Phase 1; register the EventId range 40750-40799 first.
-KEY RULES: Edit/Write only; the snapshot is read by a synchronous callback and never awaits; the loop catches per target and per iteration and only cancellation ends it; keep the last value on failure; no tenant tag; attribute values are logical names; time from TimeProvider; Max 15 files.
+CONTEXT: Encina issue #264, pull request M1 of five. M0 merged (the range is registered). #263 Q1 merged: QueueHealthTarget, QueueHealthData and IQueueHealthReader exist in Encina.Messaging/Health. #177 merged: MessagingSemanticConventions exists in core.
+TASK: Add QueueFigures, QueueMetricsOptions, QueueFigureSnapshot, QueueMetricsCollector, QueueMetricsLog and AddEncinaQueueMetrics exactly as in the plan Phase 1; the EventId range 40750-40799 is registered by M0.
+KEY RULES: Edit/Write only; the snapshot is read by a synchronous callback and never awaits; the loop catches per target and per iteration and only cancellation ends it; the value kept or dropped after a failure and the tenant tag follow the maintainer's answers to Design Choices 3 and 4 (recommended: keep the last value, no tenant tag); attribute values are logical names; time from TimeProvider; Max 15 files.
 REFERENCE FILES: src/Encina/Diagnostics/DatabasePoolMetrics.cs, src/Encina.Messaging/Diagnostics/OutboxProcessorMetrics.cs, src/Encina.Compliance.BreachNotification/BreachDeadlineMonitorService.cs, src/Encina.NATS/EncinaNATSOptionsValidator.cs.
 ```
 
@@ -296,23 +319,33 @@ REFERENCE FILES: src/Encina.AzureServiceBus/ServiceCollectionExtensions.cs, chan
 
 | PR | Content | New src | Changed src | New tests | Edited tests | Manifest | Other | Files | Lines (est.) |
 |----|---------|:-------:|:-----------:|:---------:|:------------:|:--------:|:-----:|:-----:|:------------:|
-| M1 | Collector, snapshot, options, registration, EventIds | 6 | 1 | 3 | 1 | 1 | 2 (PublicAPI, registry) | 14 | ~900 |
+| M0 | EventId range | 0 | 1 | 0 | 1 | 0 | 2 (Encina PublicAPI, registry) | 4 | ~40 |
+| M1 | Collector, snapshot, options, registration | 6 | 0 | 3 | 0 | 1 | 1 (Messaging PublicAPI) | 11 | ~860 |
 | M2 | RabbitMQ and SQS | 0 | 5 (2 options, 2 registrations, SQS validator) | 4 | 0 | 2 | 2 (READMEs) | 13 | ~560 |
 | M3 | Kafka and NATS | 0 | 5 | 4 | 0 | 2 | 2 | 13 | ~540 |
 | M4 | Service Bus, justifications, fragment, guide | 0 | 2 | 1 | 0 | 1 | 7 (README, 4 justification files, fragment, guide) | 11 | ~330 |
 
-Each PR builds and passes alone: M2 to M4 depend on M1 and on the matching #263 reader PR; no interface changes, so no test double changes.
+Counts include every file of the PR, among them `src/Encina/PublicAPI.Unshipped.txt` (it carries the `EventIdRanges` field, so the EventId range is its own PR M0, as in #263 Q0). Each PR builds and passes alone relative to its prerequisites: M1 depends on M0, #263 Q1 and #177 (merged first); M2 to M4 depend on M1 and on the matching #263 reader PR; no interface changes, so no test double changes.
 
 **Per-file coverage targets** (numeric, never below the package manifest; measured values are reported by the PR):
 
 | File | Unit | Guard | Contract | Property | Integration | Justification |
 |------|:----:|:-----:|:--------:|:--------:|:-----------:|---------------|
-| `QueueMetricsCollector.cs` | 90 | 25 | 50 | 0 | 0 | The loop, failure and timeout paths run on `FakeTimeProvider` and a `MeterListener`; guard covers the constructor; contract pins names, units and attributes; property is justified (last-value gauges); integration is raised in M2 where real brokers run it |
-| `QueueMetricsOptions.cs` | 95 | 25 | 0 | 0 | 0 | Validation is pure; guard covers `Validate` arguments |
+| `QueueMetricsCollector.cs` | 90 | 25 | 50 | 0 | 60 | The loop, failure and timeout paths run on `FakeTimeProvider` and a `MeterListener`; guard covers the constructor; contract pins names, units and attributes; property is justified (last-value gauges); integration is raised in M2 where real brokers run it |
+| `QueueMetricsOptions.cs` | 95 | 0 | 0 | 0 | 0 | Validation is pure; guard 0 because `Validate()` has no parameters and no public member validates an argument (its failures are unit tested) |
 | `QueueFigureSnapshot.cs` | 95 | 0 | 0 | 0 | 0 | Internal immutable holder, covered through the collector; no public parameters to guard |
 | `QueueMetricsServiceCollectionExtensions.cs` | 90 | 30 | 0 | 0 | 0 | Registration paths with the DI test; guard covers null arguments |
 | `QueueFigures.cs`, `QueueMetricsLog.cs` | 0 | 0 | 0 | 0 | 0 | A flags enum and source-generated delegates have no logic |
-| Transport `ServiceCollectionExtensions.cs` (touched) | at least the manifest value | at least the manifest value | 0 | 0 | 60 | The new branch is covered by the unit DI test and the real-broker integration test |
+| RabbitMQ `ServiceCollectionExtensions.cs` (M2) | 95 | 45 | 0 | 0 | 0 | Manifest values kept (unit 95, guard 45); the enabled-metrics branch is added to the unit DI test |
+| Kafka `ServiceCollectionExtensions.cs` (M3) | 95 | 38 | 0 | 0 | 0 | Manifest values kept (unit 95, guard 38) |
+| NATS `ServiceCollectionExtensions.cs` (M3) | 85 | 55 | 0 | 0 | 0 | Manifest values kept (unit 85, guard 55) |
+| Azure Service Bus `ServiceCollectionExtensions.cs` (M4) | 95 | 95 | 0 | 0 | 90 | Manifest values kept (unit 95, guard 95, integration 90); M4 ships only a justification for the metrics integration, so the 90 is held by the existing integration tests that build the provider with the check disabled, and the enabled branch is covered by unit |
+| SQS `ServiceCollectionExtensions.cs` (M2) | 0 | 0 | 0 | 0 | 55 | Manifest integration 55 kept; the enabled branch is covered by the SQS integration test of M2 |
+| `EncinaAzureServiceBusOptions.cs` (M4) | 0 | 0 | 0 | 0 | 85 | Manifest integration 85 kept |
+| `EncinaAmazonSQSOptionsValidator.cs` (M2) | 0 | 0 | 0 | 0 | 85 | Manifest integration 85 kept |
+| Other touched `Encina<X>Options.cs`, `EncinaNATSOptionsValidator.cs` | 0 | 0 | 0 | 0 | 0 | No per-file manifest target today; unit tests of the registrations cover the new property and rule |
+
+In the rows of existing files a 0 means this plan sets no new target for that flag; no manifest target is lowered. The integration number of `QueueMetricsCollector.cs` (60) is set by M2, where real brokers run it, and the contract number (50) by M1.
 
 The guard target of `QueueMetricsCollector.cs` and `QueueMetricsServiceCollectionExtensions.cs` names `QueueMetricsGuardTests.cs` of M1.
 
@@ -324,7 +357,7 @@ The guard target of `QueueMetricsCollector.cs` and `QueueMetricsServiceCollectio
 <summary><strong>Full combined prompt for all phases</strong></summary>
 
 ```text
-You are implementing issue #264 - transport queue gauges - in four pull requests (M1 shared collector, M2 RabbitMQ and SQS, M3 Kafka and NATS, M4 Service Bus and documentation), after #263 Q1 and #177, and each transport PR after the matching #263 reader.
+You are implementing issue #264 - transport queue gauges - in five pull requests (M0 EventId range, M1 shared collector, M2 RabbitMQ and SQS, M3 Kafka and NATS, M4 Service Bus and documentation), after #263 Q1 and #177, and each transport PR after the matching #263 reader.
 
 PROJECT CONTEXT:
 - Encina .NET 10 / C# 14, pre-1.0, no compatibility layers. Edit with Edit/Write only; PublicAPI, manifests and changelog through mechanical-fixer; documentation through docs-writer.
@@ -337,7 +370,7 @@ IMPLEMENTATION OVERVIEW:
 KEY PATTERNS:
 - One Meter per package named Encina.<Package>; four ObservableGauge<long>; names lowercase, dot-separated, no _total.
 - Tags: messaging.system, messaging.destination.name (logical name), messaging.consumer.group.name when set; never ids, bodies, URLs or EncinaError.Message.
-- A null figure emits nothing; a failure keeps the last value and logs the error code.
+- A null figure emits nothing; a failure logs the error code (the value kept afterwards is Design Choice 3, recommended: the last value).
 
 REFERENCE FILES:
 - src/Encina/Diagnostics/DatabasePoolMetrics.cs, src/Encina.Messaging/Diagnostics/OutboxProcessorMetrics.cs, src/Encina.<Transport>/ServiceCollectionExtensions.cs, tests/Encina.TestInfrastructure/Fixtures.
@@ -356,11 +389,11 @@ REFERENCE FILES:
 | 3 | Structured Logging | ✅ Phase 1 | `QueueMetricsLog` 40750-40752, error codes and exception types only |
 | 4 | Health Checks | ⏭️ Defer | Queue thresholds are #263; the status gauge is #622 |
 | 5 | Validation | ✅ Phase 1 | `QueueMetricsOptions.Validate` at registration, `ErrorCategory.Validation` |
-| 6 | Resilience | ✅ Phase 1 | Per-read timeout; a failure keeps the last value and never fails the host |
+| 6 | Resilience | ✅ Phase 1 | Per-read timeout; a failure never fails the host (the value kept afterwards is Design Choice 3) |
 | 7 | Distributed Locks | ❌ N/A | Every instance reports its own view |
 | 8 | Transactions | ❌ N/A | Read-only collection |
 | 9 | Idempotency | ❌ N/A | Gauges are last-value |
-| 10 | Multi-Tenancy | ❌ N/A | A queue is a broker resource and the collector has no tenant context; Design Choice 4 records the deviation from ADR-054 D4; `ITenantContext` does not exist (`IRequestContext.TenantId`, `ITenantProvider`) |
+| 10 | Multi-Tenancy | ⏭️ Deviation pending Design Choice 4 | ADR-054 D4 and SPEC-002 AC-044 require a tenant metric tag when multi-tenancy is on (helper owned by #2676); the recommended option A omits it and needs an ADR-054 D4 amendment; the collector has no tenant context; `ITenantContext` does not exist (`IRequestContext.TenantId`, `ITenantProvider`) |
 | 11 | Module Isolation | ⏭️ Defer | Per-module dimension has no source (`IModuleContext` does not exist, `IModuleExecutionContext`); tracked with #364 |
 | 12 | Audit Trail | ❌ N/A | Operational monitoring, no payload |
 
@@ -390,7 +423,7 @@ REFERENCE FILES:
 ## Next Steps
 
 1. Link this plan from #264 and ask the maintainer to answer Design Choices 1 to 5 when work starts; answer Design Choice 1 together with Dilemma D2 of #263.
-2. Implement M1 after #263 Q1 and #177; M2 to M4 follow their readers.
+2. Implement M0, then M1 after #263 Q1 and #177; M2 to M4 follow their readers.
 3. Follow-up: the six planned transports adopt `AddEncinaQueueMetrics` in their own plans (#237, #238, #239, #240, #241, #242).
 
 ---
