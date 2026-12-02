@@ -2,8 +2,8 @@
 
 > **Issue**: [#144](https://github.com/dlrivada/Encina/issues/144)
 > **Type**: Feature (flow control, in-process; the issue is `status:approved` with `needs-decision`)
-> **Complexity**: Medium-High (no provider code; 11 pull requests of 4 to 12 files, the last two after #4380)
-> **Estimated Scope**: ~650 lines of production code + ~1,300 lines of tests, manifests and documentation; about 75 file touches
+> **Complexity**: Medium-High (no provider code; 8 pull requests of 3 to 14 files, `Throttle` after #4380; the adopters are follow-up issues)
+> **Estimated Scope**: ~600 lines of production code + ~1,300 lines of tests, manifests and documentation; about 70 file touches
 > **Family**: msg-backpressure. Siblings are cited by issue number only: #131 (general backpressure controller, open, no plan on main), #153 (scheduler backpressure), #154 (scheduler rate limiting), #341 (notification fanout), #342 (query composition), #138 and #139 (load shedding and adaptive concurrency, plans on main), #4380 (`Encina.Resilience` foundation), #2414 (rate-limiting core decisions), #4392 (consumer-side flow control for transports), #903 (streaming documentation)
 
 ---
@@ -31,11 +31,11 @@
 
 ### What this plan delivers
 
-- In core `Encina` (`src/Encina/Streaming/`, namespace `Encina.Streaming`; package home is Dilemma 4): `BackpressureStrategy` (`Block`, `DropOldest`, `DropNewest`, `DropWrite`; `Throttle` in Phase 7), `WriteOutcome`, `IBackpressureChannel<T>`, `BoundedBackpressureChannel<T>` with high and low watermarks and hysteresis, `BackpressureEventArgs`, a factory and a registry of live channels, `StreamingOptions` with a validator and `AddEncinaStreaming`.
-- A saturation health check (`BackpressureChannelHealthCheck`, in `Encina.Messaging`, registered through `Encina.AspNetCore`), three instruments, one span on the slow path and `[LoggerMessage]` events in the new range `StreamingBackpressure` (12750-12759).
-- The three adopters, one pull request each (Phase 6), so the duplication the issue names is removed and not only added to.
+- In core `Encina` (`src/Encina/Streaming/`, namespace `Encina.Streaming`; package home is Dilemma 4): `BackpressureStrategy` (`Block`, `DropOldest`, `DropNewest`, `DropWrite`; `Throttle` in Phase 7, per Dilemma 5), `WriteOutcome`, `IBackpressureChannel<T>`, `BoundedBackpressureChannel<T>` with high and low watermarks and hysteresis, `BackpressureEventArgs`, a factory and a registry of live channels, `StreamingOptions` with a validator and `AddEncinaStreaming`.
+- A saturation health check (`BackpressureChannelHealthCheck`, in `Encina.Messaging`, registered through `Encina.AspNetCore`), four instruments, one span on the slow path and `[LoggerMessage]` events in the new range `StreamingBackpressure` (12750-12759).
+- Not delivered in code: the adopters (`Encina.InMemory`, `Encina.Cdc.Debezium` and `ShardedCdcConnector`). The issue names them as follow-up adopters with no code here, so Phase 6 only opens their issues.
 - Not delivered: consumer-side flow control for message transports (#4392); per-tenant limits (#740); adaptive concurrency and load shedding (#139, #138); a controller over several channels (the part of #131 that Dilemma 2 leaves to that issue).
-- Affected packages: `Encina`, `Encina.Messaging`, `Encina.AspNetCore`, `Encina.InMemory`, `Encina.Cdc.Debezium`, `Encina.Cdc`. Provider category: none (the database, cache, lock and validation matrices do not apply; `Encina.InMemory` is the one transport with a bounded buffer and is the first adopter).
+- Affected packages: `Encina`, `Encina.Messaging`, `Encina.AspNetCore`. Provider category: none (the database, cache, lock and validation matrices do not apply; `Encina.InMemory` is the one transport with a bounded buffer and is the first follow-up adopter).
 
 ---
 
@@ -90,7 +90,7 @@
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `Left` with a coded error for any drop** | The producer always knows an item was not accepted | `DropOldest` and `DropNewest` accept the write and evict another item, so a `Left` would be false for the item written; a policy drop reads as an error and adds noise for lossy feeds |
+| **A) `Left` with a coded error for any drop** (adds a third code, `encina.backpressure.item_dropped`, whose ADR-062 category is chosen with this Dilemma; the closest rows are `Unavailable` and `RateLimited`) | The producer always knows an item was not accepted | `DropOldest` and `DropNewest` accept the write and evict another item, so a `Left` would be false for the item written; a policy drop reads as an error and adds noise for lossy feeds |
 | **B) `Right` carrying `WriteOutcome` (`Written`, `WrittenDisplacingItem`, `Dropped`); `Left` only for a completed channel or cancellation** | Reports what happened to each write; a deliberate drop is not an error; cheap on the hot path | A caller that ignores the outcome loses items silently (the counter, the log and the event still record each drop) |
 
 ### Chosen Option: **B — `Either<EncinaError, WriteOutcome>`** (recommended, pending the maintainer)
@@ -151,7 +151,7 @@
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `Block`, `DropOldest`, `DropNewest`, `DropWrite` (and `Throttle` in Phase 7), one member per BCL mode** | No adopter changes meaning; `InMemoryFullMode` maps one to one | `DropNewest` evicts a buffered item, which surprises readers who expect "drop the new one"; the XML docs say so and point to `DropWrite` |
+| **A) `Block`, `DropOldest`, `DropNewest`, `DropWrite`, one member per BCL mode** (whether and when a `Throttle` member is added is Dilemma 5, not settled here) | No adopter changes meaning; `InMemoryFullMode` maps one to one | `DropNewest` evicts a buffered item, which surprises readers who expect "drop the new one"; the XML docs say so and point to `DropWrite` |
 | **B) The issue's `Block`, `Drop`, `Buffer`, `Throttle` with the drop side as an option** | Matches the issue | `Buffer` is not a behavior; one member hides two |
 
 ### Chosen Option: **A — mirror the BCL**
@@ -163,22 +163,23 @@
 </details>
 
 <details>
-<summary><strong>7. Telemetry names and the tenant tag (Dilemma 7)</strong></summary>
+<summary><strong>7. Telemetry names and the tenant tag</strong></summary>
 
-**Class:** Dilemma
+**Class:** Settled
+**Settled by:** ADR-054 D3 (meter name per package, instrument rules) and D4 (when multi-tenancy is on the tenant is a span attribute and a metric tag in every package, none when it is off or unresolved), with the shared helper owned by #2676 ("every package calls it instead of writing its own tag").
 
 ### Options Considered
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Instruments on the core meter named `Encina` (ADR-054 D3), no tenant tag; a channel is a process component with no ambient tenant** | No cardinality risk; correct for a shared buffer whose items may belong to many tenants | Deviates from ADR-054 D4 and SPEC-002 AC-044 (tenant tag on every package's metrics when tenancy is on; #2676) |
-| **B) Add the tenant as a tag when tenancy is registered, taken from `IRequestContext.TenantId` of the writer** | Follows ADR-054 D4 | A write has no request context (the producer is any component); a missing tenant would have to fail closed, which would reject legitimate system writes |
+| **A) Instruments on the core meter named `Encina`; no tenant tag written by this plan; the write-path instruments and the span call the helper of #2676 once it exists** | One rule and one tag key for all of Encina; no tag when there is no tenant | The tag arrives with #2676 if that has not landed |
+| **B) This plan writes its own tenant tag now** | Tag from day one | A second tag implementation, which #2676 rules out |
 
-### Chosen Option: **A — no tenant tag** (recommended, pending the maintainer)
+### Chosen Option: **A — ADR-054 D4 through the helper of #2676**
 
 ### Rationale
 
-- A wins for infrastructure buffers (the three adopters carry CDC and bus traffic with no tenant); B wins if an application builds a channel per tenant, in which case the channel name carries the tenant segment and no tag is needed. The instruments are the three of the issue: `encina.streaming.backpressure.events` (counter, tag `encina.streaming.backpressure.strategy`), `encina.streaming.channel.dropped` (counter, tag `encina.streaming.channel`) and `encina.streaming.channel.depth` (observable gauge, tag `encina.streaming.channel`); none ends in `_total`, and the wait duration is a histogram `encina.streaming.write.wait` in seconds (ADR-054 D3, instrument rules).
+- The helper tags only when a tenant is resolved, so a system write is never tagged or rejected. If the helper is merged before PR-3, PR-3 calls it on the counters, the histogram and the span; otherwise those call sites are part of the #2676 sweep. The depth gauge is observed outside any request and has no tenant. The instruments are four: the three of the issue, `encina.streaming.backpressure.events` (counter, tag `encina.streaming.backpressure.strategy`), `encina.streaming.channel.dropped` (counter, tag `encina.streaming.channel`) and `encina.streaming.channel.depth` (observable gauge, tag `encina.streaming.channel`), plus the wait duration histogram `encina.streaming.write.wait` in seconds; none ends in `_total`.
 
 </details>
 
@@ -186,20 +187,20 @@
 <summary><strong>8. Error codes and categories</strong></summary>
 
 **Class:** Settled
-**Settled by:** ADR-062 (choice rules R1, R3, R4, R5, R7 checked for each code) and the `FailedPrecondition` category definition in `src/Encina/Errors/ErrorCategory.cs`, as allowed by decision D4 of #3420.
+**Settled by:** ADR-062 choice rules R2 (an invalid transition is `Conflict`; "Do not use `FailedPrecondition` before #3420") and R5 (a cancellation is `Cancelled`). This covers the two codes that exist under every option of Dilemma 3.
 
 ### Options Considered
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `encina.backpressure.channel_completed` is `FailedPrecondition` (the channel is not in the state the write needs); `encina.backpressure.write_cancelled` is `Cancelled` (R5)** | Each code has the category its definition names; no code is a lookup (R1), a missing input (R3), a store failure (R4) or outbound (R7) | `FailedPrecondition` has a provisional HTTP row until #3420 |
-| **B) Both `Internal`** | No dependency on #3420 | A completed channel is a caller sequencing fault, not a server fault; a cancellation counted as 500 breaks R5 |
+| **A) `encina.backpressure.channel_completed` is `Conflict` (a write or `Complete` on a completed channel is an invalid transition); `encina.backpressure.write_cancelled` is `Cancelled`** | Follows R2 and R5; no dependency on #3420 | `Conflict` shares its 409 with version conflicts |
+| **B) Both `Internal`** | Nothing to choose | A completed channel is a caller sequencing fault, not a server fault; a cancellation counted as 500 breaks R5 |
 
-### Chosen Option: **A — `FailedPrecondition` and `Cancelled`**
+### Chosen Option: **A — `Conflict` and `Cancelled`**
 
 ### Rationale
 
-- Options validation failures are not `EncinaError`: they surface at startup as `OptionsValidationException` (Phase 4), so they have no category.
+- A third code, `encina.backpressure.item_dropped`, exists only under Dilemma 3 option A, and its category belongs to that Dilemma. `encina.backpressure.throttle_unavailable` (`Unavailable`) exists only with the `Throttle` strategy (Dilemma 5). Options validation failures are not `EncinaError`: they surface at startup as `OptionsValidationException` (Phase 4), so they have no category.
 
 </details>
 
@@ -213,7 +214,7 @@
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Backpressure engages when the fill ratio reaches `HighWaterMark` on a write and releases when it falls to `LowWaterMark` on a read; one event per transition; subscriber exceptions caught, logged by exception type, never rethrown; `AddEncinaStreaming` registers the open generic `IBackpressureChannel<>` (default options), `IBackpressureChannelFactory` for named channels and the registry as singletons** | One event per crossing, no flapping; DI proven by a test | Per-write ratio check (an integer compare) |
+| **A) Backpressure engages when the fill ratio reaches `HighWaterMark` on a write and releases when it falls to `LowWaterMark` on a read; one event per transition; subscriber exceptions caught, logged by exception type, never rethrown; `AddEncinaStreaming` registers what it resolves, proven by a DI test (the registered set follows Dilemma 1: under its option A the open generic `IBackpressureChannel<>`, `IBackpressureChannelFactory` and the registry as singletons; under B the options, their validator and the mapper only)** | One event per crossing, no flapping; DI proven by a test | Per-write ratio check (an integer compare) |
 | **B) Event on every write above the mark** | Simpler | Floods subscribers and the log under sustained load |
 
 ### Chosen Option: **A — one event per transition**
@@ -264,17 +265,17 @@ REFERENCE FILES:
 
 </details>
 
-### Phase 2: Contract and engine (PR-2, 11 files)
+### Phase 2: Contract and engine (PR-2, 13 files)
 
 > **Goal**: The channel with `Block`, `DropOldest`, `DropNewest` and `DropWrite`, no telemetry yet.
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. **Create** in `src/Encina/Streaming/`: `BackpressureStrategy.cs` (enum), `WriteOutcome.cs` (enum), `BackpressureEventArgs.cs` (`sealed record BackpressureEventArgs(int CurrentCount, int Capacity, BackpressureStrategy AppliedStrategy, bool Engaged)`), `IBackpressureChannel.cs` (`ValueTask<Either<EncinaError, WriteOutcome>> WriteAsync(T item, CancellationToken cancellationToken = default)`, `IAsyncEnumerable<T> ReadAllAsync(CancellationToken)`, `Either<EncinaError, Unit> Complete()`, `CurrentCount`, `Capacity`, `Strategy`, `event Action<BackpressureEventArgs>? OnBackpressure`), `BackpressureChannelOptions.cs` (`Name`, `Capacity`, `Strategy`, `HighWaterMark`, `LowWaterMark`), `BackpressureErrorCodes.cs` (the two codes of Design Choice 8, created with `EncinaErrors.Create(code, category, message)` and constant messages), `BoundedBackpressureChannel.cs`.
+1. **Create** in `src/Encina/Streaming/`: `BackpressureStrategy.cs` (enum), `WriteOutcome.cs` (enum), `BackpressureEventArgs.cs` (`sealed record BackpressureEventArgs(int CurrentCount, int Capacity, BackpressureStrategy AppliedStrategy, bool Engaged)`), `IBackpressureChannel.cs` (`ValueTask<Either<EncinaError, WriteOutcome>> WriteAsync(T item, CancellationToken cancellationToken = default)`, `IAsyncEnumerable<T> ReadAllAsync(CancellationToken)`, `Either<EncinaError, Unit> Complete()`, `CurrentCount`, `Capacity`, `Strategy`, `event Action<BackpressureEventArgs>? OnBackpressure`), `BackpressureChannelOptions.cs` (`Name`, `Capacity`, `Strategy`, `HighWaterMark`, `LowWaterMark`), `BackpressureErrorCodes.cs` (the codes of Design Choice 8: `Conflict` for a completed channel, `Cancelled` for a cancelled wait; created with `EncinaErrors.Create(code, category, message)` and constant messages), `BoundedBackpressureChannel.cs`.
 2. `BoundedBackpressureChannel<T>(BackpressureChannelOptions options, ILogger? logger = null, TimeProvider? timeProvider = null)`: builds `Channel.CreateBounded<T>` with `itemDropped`; `WriteAsync` tries `TryWrite` first (the `itemDropped` callback runs synchronously there, which gives the per-write outcome) and awaits `Writer.WriteAsync` only under `Block`; a completed writer returns `Left(encina.backpressure.channel_completed)`, a cancelled wait `Left(encina.backpressure.write_cancelled)`; watermark hysteresis on write and read; subscriber exceptions caught and counted.
 3. `src/Encina/PublicAPI.Unshipped.txt` (through `mechanical-fixer`), `.github/coverage-manifest/Encina.json` entries (through `mechanical-fixer`).
-4. Tests (new): `tests/Encina.UnitTests/Streaming/BoundedBackpressureChannelTests.cs` (each strategy and outcome, hysteresis once per crossing, completion, cancellation, subscriber throws and the producer is unaffected), `tests/Encina.GuardTests/Streaming/BoundedBackpressureChannelGuardTests.cs` (constructor null and range checks, `WriteAsync(null)` for reference types).
+4. Tests (new), so every target of the channel lands with it: `tests/Encina.UnitTests/Streaming/BoundedBackpressureChannelTests.cs` (each strategy and outcome, hysteresis once per crossing, completion, cancellation, subscriber throws and the producer is unaffected), `tests/Encina.GuardTests/Streaming/BoundedBackpressureChannelGuardTests.cs` (constructor null and range checks, `WriteAsync(null)` for reference types), `tests/Encina.PropertyTests/Streaming/BackpressureChannelProperties.cs` (count never exceeds capacity; `Block` loses nothing; FIFO under `Block`; `DropWrite` loses exactly the overflow) and `tests/Encina.ContractTests/Streaming/BackpressureChannelContractTests.cs` (the real channel per strategy keeps the interface contract).
 
 </details>
 
@@ -283,11 +284,11 @@ REFERENCE FILES:
 
 ```
 CONTEXT:
-- Issue #144, plan docs/plans/backpressure-channel-implementation-plan-144.md. Dilemmas 1 to 5 and 7 are recommended, pending the maintainer: build the recommended option and keep the type names in one file each so a change is local.
+- Issue #144, plan docs/plans/backpressure-channel-implementation-plan-144.md. Dilemmas 1 to 5 are recommended, pending the maintainer: build the recommended option and keep the type names in one file each so a change is local.
 - Encina is pre-1.0: no compatibility shims, no [Obsolete].
 
 TASK:
-Create the types listed in Phase 2 and the unit and guard tests.
+Create the types listed in Phase 2 and the unit, guard, property and contract tests.
 
 KEY RULES:
 - Either<EncinaError, T> on WriteAsync and Complete; no exception for business outcomes; OperationCanceledException from the token becomes Left(write_cancelled).
@@ -303,15 +304,16 @@ REFERENCE FILES:
 
 </details>
 
-### Phase 3: Observability, property and contract tests (PR-3, 8 files)
+### Phase 3: Registry and observability (PR-3, 10 files)
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. **Create** `src/Encina/Streaming/BackpressureDiagnostics.cs` (internal: the three instruments of Design Choice 7 on a `Meter("Encina")`, the slow-path span `encina.streaming.write` on the `Encina` source, started only when `HasListeners()` and only when a write waited), `src/Encina/Streaming/BackpressureLog.cs` (`[LoggerMessage]`, ids 12750 backpressure engaged, 12751 released, 12752 item dropped, 12753 subscriber failed, 12754 write waited, 12755 channel completed; by strategy, channel name and count only).
-2. **Modify** `BoundedBackpressureChannel.cs` to call both. Instrument names without `_total`; the gauge is registered per channel through the registry of Phase 4 (until then through the channel's own `ObservableGauge`).
-3. Tests (new): `tests/Encina.UnitTests/Streaming/BackpressureDiagnosticsTests.cs` (a `MeterListener` asserts the counters and tags, no item content in any tag), `tests/Encina.PropertyTests/Streaming/BackpressureChannelProperties.cs` (count never exceeds capacity; `Block` loses nothing; FIFO under `Block`; `DropWrite` loses exactly the overflow), `tests/Encina.ContractTests/Streaming/BackpressureChannelContractTests.cs` (the real channel per strategy keeps the interface contract).
-4. `.github/coverage-manifest/Encina.json` (through `mechanical-fixer`); no `PublicAPI` line (the types are internal).
+1. **Create** the registry first, because the depth gauge reads it: `IBackpressureChannelRegistry.cs` (`IReadOnlyCollection<BackpressureChannelStatus> GetStatuses()`), `BackpressureChannelRegistry.cs` (live channels; channels add and remove themselves through an internal method; it owns one `Meter("Encina")` with one `ObservableGauge` `encina.streaming.channel.depth`, whose callback reads the statuses and sums channels that share a name, and it disposes that meter) and `BackpressureChannelStatus.cs` (record: name, count, capacity, engaged). No instrument is created per channel: an instrument cannot be removed from a live `Meter`.
+2. **Create** `src/Encina/Streaming/BackpressureDiagnostics.cs` (internal: the two counters and the histogram of Design Choice 7 on a static `Meter("Encina")`, the slow-path span `encina.streaming.write` on the `Encina` source, started only when `HasListeners()` and only when a write waited), `src/Encina/Streaming/BackpressureLog.cs` (`[LoggerMessage]`, ids 12750 backpressure engaged, 12751 released, 12752 item dropped, 12753 subscriber failed, 12754 write waited, 12755 channel completed; by strategy, channel name and count only).
+3. **Modify** `BoundedBackpressureChannel.cs` to call both; its constructor gains an optional `BackpressureChannelRegistry? registry = null` (a channel built without one has no depth measurement). Instrument names without `_total`.
+4. Tests (new): `tests/Encina.UnitTests/Streaming/BackpressureDiagnosticsTests.cs` (a `MeterListener` asserts the counters, the single gauge and the tags, no item content in any tag), `tests/Encina.UnitTests/Streaming/BackpressureChannelRegistryTests.cs` (add, remove on completion, same-name sum).
+5. `.github/coverage-manifest/Encina.json` and `src/Encina/PublicAPI.Unshipped.txt` (through `mechanical-fixer`).
 
 </details>
 
@@ -323,12 +325,13 @@ CONTEXT:
 - Issue #144, plan docs/plans/backpressure-channel-implementation-plan-144.md, Phase 3. Range StreamingBackpressure (12750-12759) is registered by Phase 1.
 
 TASK:
-Add BackpressureDiagnostics and BackpressureLog, wire them into the channel, and add the unit, property and contract tests.
+Add the registry (with the one depth gauge), BackpressureDiagnostics and BackpressureLog, wire them into the channel, and add the unit tests.
 
 KEY RULES:
 - Ids 12750-12755 only, packed; ADR-054: lowercase dotted names, no _total, durations in seconds with unit s.
-- No tenant tag (Dilemma 7 option A); never tag with item content.
-- Property and contract tests instantiate the real channel.
+- One gauge per registry, never one per channel.
+- No own tenant tag (Design Choice 7); call the helper of #2676 if it is merged; never tag with item content.
+- Tests instantiate the real channel and registry.
 
 REFERENCE FILES:
 - src/Encina.Messaging/Diagnostics/SchedulingProcessorMetrics.cs
@@ -338,13 +341,13 @@ REFERENCE FILES:
 
 </details>
 
-### Phase 4: Options, factory, registry and registration (PR-4, 12 files)
+### Phase 4: Options, factory and registration (PR-4, 14 files)
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. **Create** `StreamingOptions.cs` (`DefaultStrategy = Block`, `DefaultCapacity = 1000`, `HighWaterMark = 0.8`, `LowWaterMark = 0.5`; the values are the issue's and the capacity equals the `EncinaInMemoryOptions.BoundedCapacity` default), `StreamingOptionsValidator.cs` (`IValidateOptions<StreamingOptions>`: capacity above 0, both marks in (0, 1], `LowWaterMark < HighWaterMark`), `IBackpressureChannelFactory.cs` and `BackpressureChannelFactory.cs` (`Create<T>(string name, Action<BackpressureChannelOptions>? configure = null)`, registers the channel in the registry and removes it on `Complete`), `IBackpressureChannelRegistry.cs` and `BackpressureChannelRegistry.cs` (singleton; `IReadOnlyCollection<BackpressureChannelStatus> GetStatuses()` with name, count, capacity, engaged), `StreamingServiceCollectionExtensions.cs` (`AddEncinaStreaming(this IServiceCollection, Action<StreamingOptions>? configure = null)`: `AddOptions<StreamingOptions>().ValidateOnStart()`, the validator through `TryAddEnumerable`, `TryAddSingleton` of the factory and registry, `TryAddSingleton(typeof(IBackpressureChannel<>), typeof(DefaultBackpressureChannel<>))`).
-2. Tests (new): `tests/Encina.UnitTests/Streaming/StreamingRegistrationTests.cs` (builds the provider with `ValidateOnBuild` and `ValidateScopes`, resolves the open generic and the factory; an invalid option fails `ValidateOnStart`), `tests/Encina.UnitTests/Streaming/StreamingOptionsValidatorTests.cs`, `tests/Encina.GuardTests/Streaming/StreamingRegistrationGuardTests.cs`.
+1. **Create** `StreamingOptions.cs` (`DefaultStrategy = Block`, `DefaultCapacity = 1000`, `HighWaterMark = 0.8`, `LowWaterMark = 0.5`; the values are the issue's and the capacity equals the `EncinaInMemoryOptions.BoundedCapacity` default), `StreamingOptionsValidator.cs` (`IValidateOptions<StreamingOptions>`: capacity above 0, both marks in (0, 1], `LowWaterMark < HighWaterMark`), `IBackpressureChannelFactory.cs` and `BackpressureChannelFactory.cs` (`Create<T>(string name, Action<BackpressureChannelOptions>? configure = null)`, registers the channel in the registry and removes it on `Complete`), `DefaultBackpressureChannel.cs` (internal sealed `DefaultBackpressureChannel<T>`, the open-generic implementation built from `IOptions<StreamingOptions>` and the registry), `StreamingServiceCollectionExtensions.cs` (`AddEncinaStreaming(this IServiceCollection, Action<StreamingOptions>? configure = null)`: `AddOptions<StreamingOptions>().ValidateOnStart()`, the validator through `TryAddEnumerable`, `TryAddSingleton` of the factory and of the Phase 3 registry (also as `IBackpressureChannelRegistry`), `TryAddSingleton(typeof(IBackpressureChannel<>), typeof(DefaultBackpressureChannel<>))`).
+2. Tests (new): `tests/Encina.UnitTests/Streaming/StreamingRegistrationTests.cs` (builds the provider with `ValidateOnBuild` and `ValidateScopes`, resolves the open generic and the factory; an invalid option fails `ValidateOnStart`), `tests/Encina.UnitTests/Streaming/StreamingOptionsValidatorTests.cs`, `tests/Encina.UnitTests/Streaming/BackpressureChannelFactoryTests.cs`, `tests/Encina.GuardTests/Streaming/StreamingRegistrationGuardTests.cs`, `tests/Encina.GuardTests/Streaming/StreamingOptionsValidatorGuardTests.cs` (`Validate` with null options), `tests/Encina.GuardTests/Streaming/BackpressureChannelFactoryGuardTests.cs` (factory and `DefaultBackpressureChannel<T>` constructor and `Create` argument checks).
 3. `PublicAPI.Unshipped.txt` and `Encina.json` through `mechanical-fixer`.
 
 </details>
@@ -357,7 +360,7 @@ CONTEXT:
 - Issue #144, plan Phase 4. Nothing is registered unless AddEncinaStreaming is called.
 
 TASK:
-Create the options, validator, factory, registry and AddEncinaStreaming, with the registration and validator tests.
+Create the options, validator, factory, default channel and AddEncinaStreaming, with the registration, validator, factory and guard tests.
 
 KEY RULES:
 - Registration completeness: every option type and dependency the services resolve is registered; prove it with ValidateOnBuild and ValidateScopes.
@@ -372,15 +375,15 @@ REFERENCE FILES:
 
 </details>
 
-### Phase 5: Saturation health check (PR-5, 10 files)
+### Phase 5: Saturation health check (PR-5, 11 files)
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. **Create** `src/Encina.Messaging/Health/BackpressureChannelHealthCheck.cs` (`EncinaHealthCheck`, name `encina-streaming`, constructor `(IBackpressureChannelRegistry registry, BackpressureChannelHealthCheckOptions? options = null)`; degraded when any channel is engaged, never unhealthy; data lists channel names and counts only).
+1. **Create** `src/Encina.Messaging/Health/BackpressureChannelHealthCheck.cs` (`EncinaHealthCheck`, name `encina-streaming`, constructor `(IBackpressureChannelRegistry registry, BackpressureChannelHealthCheckOptions? options = null)`; degraded when any channel is engaged, never unhealthy; data lists channel names and counts only) and `src/Encina.Messaging/Health/BackpressureChannelHealthCheckOptions.cs` (name and tags, the shape of the other health check options).
 2. **Modify** `src/Encina.AspNetCore/Health/HealthCheckBuilderExtensions.cs`: `AddEncinaStreaming(this IHealthChecksBuilder, ...)`, the same shape as `AddEncinaScheduling`.
 3. `PublicAPI.Unshipped.txt` of `Encina.Messaging` and `Encina.AspNetCore`, `Encina.Messaging.json` and `Encina.AspNetCore.json`, through `mechanical-fixer`.
-4. Tests (new): `tests/Encina.UnitTests/Messaging/Health/BackpressureChannelHealthCheckTests.cs`, `tests/Encina.GuardTests/Messaging/Health/BackpressureChannelHealthCheckGuardTests.cs`, and one case in the AspNetCore health extension tests.
+4. Tests (new): `tests/Encina.UnitTests/Messaging/Health/BackpressureChannelHealthCheckTests.cs`, `tests/Encina.GuardTests/Messaging/Health/BackpressureChannelHealthCheckGuardTests.cs`, one case in `tests/Encina.UnitTests/AspNetCore/Health/HealthCheckBuilderExtensionsTests.cs` and one null-builder case in `tests/Encina.GuardTests/AspNetCore/AspNetCoreGuardTests.cs`.
 
 </details>
 
@@ -406,14 +409,20 @@ REFERENCE FILES:
 
 </details>
 
-### Phase 6: Adopters (PR-6 InMemory, PR-7 Debezium, PR-8 ShardedCdcConnector)
+### Phase 6: Adopter follow-up issues (no code, no pull request)
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. **PR-6 `Encina.InMemory`** (about 8 files): `InMemoryMessageBus` takes `IBackpressureChannelFactory` and creates `Create<object>("encina.inmemory", ...)`; `InMemoryFullMode` is removed and `EncinaInMemoryOptions.FullMode` becomes `BackpressureStrategy` (the members map one to one, Design Choice 6); `EnqueueAsync` returns the `WriteOutcome` through the `Either` (a drop is no longer reported as plain success); `UseUnboundedChannel` is kept only if a test needs it (decision recorded in the PR). Edits: `InMemoryMessageBus.cs`, `EncinaInMemoryOptions.cs`, `ServiceCollectionExtensions.cs` (calls `AddEncinaStreaming`), `PublicAPI`, `Encina.InMemory.json`, the existing bus tests and one guard test.
-2. **PR-7 `Encina.Cdc.Debezium`** (about 7 files): the listener writes through `IBackpressureChannel<JsonElement>` and keeps answering 503 when `WriteAsync` reports `Dropped` or the channel is engaged under `DropWrite`; `DebeziumCdcOptions.ChannelCapacity` stays and feeds the channel options; the hand-rolled `Channel.CreateBounded<JsonElement>` registration goes.
-3. **PR-8 `Encina.Cdc`** (about 6 files): `ShardedCdcConnector` replaces `Channel.CreateUnbounded` with a bounded channel of `Block` strategy; the capacity becomes an option of the sharded connector (default from `StreamingOptions.DefaultCapacity`). This is a behavior change (an unbounded producer now waits) and is the reason the site is listed.
+The issue names the adopters as follow-ups with no code here, and its criterion is that the first adopter issues are opened. After PR-4 merges, the orchestrator opens one issue per package with the `open-issue` skill and links them from #144; #144 is not closed before that. Each issue carries these facts, read on `origin/main` `c95c29853`:
+
+| Follow-up | Facts the issue must carry |
+|-----------|----------------------------|
+| `Encina.InMemory` | `InMemoryFullMode` maps one to one to `BackpressureStrategy`. `EnqueueAsync` reports a drop as success, and changing its result also changes `IInMemoryMessageBus.cs`. `tests/Encina.NBomber` sets `UseUnboundedChannel`, which a bounded-only channel cannot express: removing it or keeping an unbounded path is a choice for that issue. |
+| `Encina.Cdc.Debezium` | `DebeziumCdcConnector` takes `Channel<JsonElement>` in its constructor and reads it, so it changes together with `DebeziumHttpListener` and the registration. The listener keeps answering 503 when the buffer is full. |
+| `Encina.Cdc` | `ShardedCdcConnector` uses `Channel.CreateUnbounded`; a bounded `Block` channel needs a capacity option and an `AddEncinaStreaming` call in the Cdc registration. It changes behavior: a producer starts to wait. This site is not in the issue's list. |
+
+Each follow-up owns its file list, per-file targets, integration tests and registration test.
 
 </details>
 
@@ -422,32 +431,32 @@ REFERENCE FILES:
 
 ```
 CONTEXT:
-- Issue #144, plan Phase 6. One package per pull request; each PR builds and passes alone, and AddEncinaStreaming must exist (PR-4 merged).
+- Issue #144, plan Phase 6. No code and no pull request in this phase; AddEncinaStreaming exists (PR-4 merged).
 
 TASK:
-Replace the hand-rolled channel of the named package with the shared one and update its tests.
+Write one follow-up issue file per adopter (Encina.InMemory, Encina.Cdc.Debezium, Encina.Cdc) with the facts of the Phase 6 table, for the orchestrator to open.
 
 KEY RULES:
-- Keep each package's observable behavior (503 in Debezium) unless the plan says otherwise.
-- Pre-1.0: delete the old option type completely, no alias.
-- Registration completeness: the adopter's AddEncina* registers what it resolves, proven by a ValidateOnBuild test.
+- Use the issue template headers verbatim; verify every file and line on origin/main again.
+- A choice between alternatives (the unbounded option of InMemory) stays a Dilemma in the issue.
 
 REFERENCE FILES:
 - src/Encina.InMemory/InMemoryMessageBus.cs
-- src/Encina.Cdc.Debezium/DebeziumHttpListener.cs
+- src/Encina.Cdc.Debezium/DebeziumCdcConnector.cs
 - src/Encina.Cdc/Sharding/ShardedCdcConnector.cs
 ```
 
 </details>
 
-### Phase 7: `Throttle` strategy (PR-9, after #4380 and the rate-limiting core)
+### Phase 7: `Throttle` strategy (PR-6, 10 files, after #4380 and the rate-limiting core)
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
 1. Add `Throttle` to `BackpressureStrategy.cs`; add `BackpressureThrottle.cs` consuming the limiter contract of the core in `Encina.Resilience` (the contract name is fixed by the core's issue); the delay is awaited with `Task.Delay(delay, timeProvider, ct)`; ids 12756 write throttled and 12757 limiter unavailable (a failing limiter returns `Left(encina.backpressure.throttle_unavailable)`, category `Unavailable`, never admits unthrottled).
 2. `Encina.Resilience` becomes a reference of core only through the optional seam: the throttle limiter is an optional constructor argument of `BoundedBackpressureChannel<T>`, so core takes no package dependency (the seam lives in core, the adapter in `Encina.Resilience`).
-3. Tests: unit (`FakeTimeProvider`), guard, property (throttled writes never exceed the rate), manifest and `PublicAPI` edits.
+3. Tests: `tests/Encina.UnitTests/Streaming/BackpressureThrottleTests.cs` (`FakeTimeProvider`), `tests/Encina.GuardTests/Streaming/BackpressureThrottleGuardTests.cs`, `tests/Encina.PropertyTests/Streaming/BackpressureThrottleProperties.cs` (throttled writes never exceed the rate); manifest and `PublicAPI` edits.
+4. The 10 files: `BackpressureStrategy.cs`, `BackpressureThrottle.cs`, `BoundedBackpressureChannel.cs`, `BackpressureLog.cs`, `BackpressureErrorCodes.cs`, the three test files, `Encina.json`, `PublicAPI.Unshipped.txt`.
 
 </details>
 
@@ -472,13 +481,13 @@ REFERENCE FILES:
 
 </details>
 
-### Phase 8: Load, benchmark, integration justification and documentation (PR-10 tests, PR-11 documentation)
+### Phase 8: Load, benchmark, integration justification and documentation (PR-7 tests, 3 files; PR-8 documentation, 4 files)
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. **PR-10**: `tests/Encina.LoadTests/Streaming/BackpressureChannelLoadTests.cs` (many producers, one slow consumer; the count never exceeds capacity; run locally with `DOTNET_JitObjectStackAllocationConditionalEscape=0`), `tests/Encina.BenchmarkTests/Encina.Benchmarks/Streaming/BackpressureChannelBenchmarks.cs` (write and read against a raw `Channel<T>`, `BenchmarkSwitcher`), `tests/Encina.IntegrationTests/Streaming/BackpressureChannel.md` (justification: in-process, no database or external service; the adopters carry their own integration tests).
-2. **PR-11** (through `docs-writer` and `mechanical-fixer`): `docs/features/streaming-backpressure.md` (choosing a strategy and a capacity; coordinate with #903), the `Encina` and `Encina.InMemory` READMEs, `docs/INVENTORY.md`, `changelog.d/144-streaming-backpressure-channel.added.md`, `ROADMAP.md` if the milestone changes; an ADR only if Dilemma 2 option A or Dilemma 4 option B is chosen (ADR number assigned when the ADR pull request opens).
+1. **PR-7**: `tests/Encina.LoadTests/Streaming/BackpressureChannelLoadTests.cs` (many producers, one slow consumer; the count never exceeds capacity; run locally with `DOTNET_JitObjectStackAllocationConditionalEscape=0`), `tests/Encina.BenchmarkTests/Encina.Benchmarks/Streaming/BackpressureChannelBenchmarks.cs` (write and read against a raw `Channel<T>`, `BenchmarkSwitcher`), `tests/Encina.IntegrationTests/Streaming/BackpressureChannel.md` (justification: in-process, no database or external service; the follow-up adopters carry their own integration tests).
+2. **PR-8** (through `docs-writer` and `mechanical-fixer`): `docs/features/streaming-backpressure.md` (choosing a strategy and a capacity; coordinate with #903), the `Encina` README, `docs/INVENTORY.md`, `changelog.d/144-streaming-backpressure-channel.added.md`, `ROADMAP.md` if the milestone changes; an ADR only if Dilemma 2 option A or Dilemma 4 option B is chosen (ADR number assigned when the ADR pull request opens).
 
 </details>
 
@@ -514,8 +523,8 @@ REFERENCE FILES:
 | `System.Threading.Channels` (`BoundedChannelFullMode`, `Channel.CreateBounded` with `itemDropped`) | The engine and the strategy vocabulary | `Wait`, `DropNewest`, `DropOldest`, `DropWrite`; `Reader.Count` on bounded channels |
 | Reactive Streams, Akka Streams backpressure | Industry comparison | Demand signalling; a bounded buffer with a stated overflow rule |
 | ADR-001, ADR-006, ADR-064 | Either-based errors | `Either<EncinaError, WriteOutcome>`; no exception for business outcomes |
-| ADR-062 | Error categories | `FailedPrecondition`, `Cancelled` (Design Choice 8) |
-| ADR-054 D3, D4 | Names, tenant tag | Meter `Encina`; tenant tag omitted (Dilemma 7) |
+| ADR-062 | Error categories | `Conflict` (R2), `Cancelled` (R5) (Design Choice 8) |
+| ADR-054 D3, D4 | Names, tenant tag | Meter `Encina`; tenant tag through the helper of #2676 (Design Choice 7) |
 | ADR-055 R1 | Rate-limiting core | `Throttle` waits for it (Dilemma 5) |
 | ADR-021 | EventId ranges | Range `StreamingBackpressure` registered first |
 | AGENTS.md section 3 | Background loops, `TimeProvider`, registration completeness | Subscriber exceptions contained; DI test |
@@ -524,11 +533,11 @@ REFERENCE FILES:
 
 | Component | Location | Usage in this feature |
 |-----------|----------|----------------------|
-| `InMemoryMessageBus`, `EncinaInMemoryOptions` | `src/Encina.InMemory/` | First adopter; `InMemoryFullMode` is replaced |
-| Debezium channel and `DebeziumHttpListener` | `src/Encina.Cdc.Debezium/` | Second adopter; keeps the 503 |
-| `ShardedCdcConnector` | `src/Encina.Cdc/Sharding/` | Third adopter; the unbounded channel |
+| `InMemoryMessageBus`, `EncinaInMemoryOptions` | `src/Encina.InMemory/` | Follow-up adopter (Phase 6); the strategy vocabulary mirrors `InMemoryFullMode` |
+| Debezium channel and `DebeziumHttpListener` | `src/Encina.Cdc.Debezium/` | Follow-up adopter; keeps the 503 |
+| `ShardedCdcConnector` | `src/Encina.Cdc/Sharding/` | Follow-up adopter; the unbounded channel |
 | `EncinaHealthCheck`, `HealthCheckBuilderExtensions` | `src/Encina.Messaging/Health/`, `src/Encina.AspNetCore/Health/` | Saturation check and its registration |
-| `EncinaErrors.Create`, `ErrorCategory` | `src/Encina/Errors/` | The two error codes |
+| `EncinaErrors.Create`, `ErrorCategory` | `src/Encina/Errors/` | The error codes of Design Choice 8 |
 | `EventIdRanges`, `EncinaEventIdAllocationTests` | `src/Encina/Diagnostics/`, `tests/Encina.UnitTests/Testing/Architecture/` | Range and mapping |
 
 ### Event ID Allocation
@@ -541,24 +550,35 @@ REFERENCE FILES:
 
 | Category | Files | Notes |
 |----------|------:|-------|
-| Production, new | 17 | 15 in `src/Encina/Streaming/` (enums, records, interface, options, validator, factory, registry, extension, error codes, channel, diagnostics, log, default open-generic channel, `BackpressureThrottle.cs`), 1 health check in `Encina.Messaging`, 1 `BackpressureChannelHealthCheckOptions` |
-| Production, edited | 9 | `EventIdRanges.cs`, `HealthCheckBuilderExtensions.cs`, and the three adopters (`InMemoryMessageBus.cs`, `EncinaInMemoryOptions.cs`, `ServiceCollectionExtensions.cs` of InMemory and Debezium, `DebeziumHttpListener.cs`, `ShardedCdcConnector.cs`) |
-| Tests | 22 | Unit 8, guard 5, property 1, contract 1, load 1, benchmark 1, justification 1, edited adopter tests 4 |
-| Manifests and PublicAPI | 14 | `Encina.json`, `Encina.Messaging.json`, `Encina.AspNetCore.json`, `Encina.InMemory.json`, `Encina.Cdc.Debezium.json`, `Encina.Cdc.json` and the matching PublicAPI files, over several PRs |
-| Documentation and changelog | 5 | Feature page, two READMEs, INVENTORY, fragment |
-| **Total** | **about 75 touches** | 11 pull requests of 4, 11, 8, 12, 10, 8, 7, 6, 7, 3 and 6 files, each at most 15 files and 1500 lines |
+| Production, new | 22 | 20 in `src/Encina/Streaming/` (the files of Phases 2 to 4 and 7), the health check and `BackpressureChannelHealthCheckOptions` in `Encina.Messaging` |
+| Production, edited | 2 | `EventIdRanges.cs`, `HealthCheckBuilderExtensions.cs` |
+| Tests | 24 | Unit, guard, property, contract, load, benchmark and the integration justification, as listed per phase |
+| Manifests and PublicAPI | 15 | `Encina.json`, `Encina.Messaging.json`, `Encina.AspNetCore.json` and the matching PublicAPI files, over several PRs |
+| Documentation and changelog | 5 | Feature page, README, INVENTORY, fragment, registry page |
+| **Total** | **about 70 touches** | 8 pull requests of 4, 13, 10, 14, 11, 10, 3 and 4 files, each at most 15 files and 1500 lines |
 
 ### Per-file coverage targets
 
-| File (new) | Unit | Guard | Property | Contract | Integration | Justification |
-|------------|-----:|------:|---------:|---------:|------------:|---------------|
-| `Streaming/BoundedBackpressureChannel.cs` | 90 | 25 | 80 | 60 | 0 | Unit tests drive every strategy and transition; guard tests reach only the constructor and argument checks; property and contract tests instantiate the real channel; no database or external service is touched (justification file). |
-| `Streaming/StreamingOptionsValidator.cs` | 95 | 25 | 0 | 0 | 0 | Pure validation rules, one unit case per rule; property and contract add nothing for four comparisons. |
-| `Streaming/StreamingServiceCollectionExtensions.cs` | 95 | 60 | 0 | 0 | 0 | The registration test builds the provider; guard tests cover the argument checks. |
-| `Streaming/BackpressureChannelFactory.cs`, `BackpressureChannelRegistry.cs` | 90 | 25 | 0 | 0 | 0 | Unit tests create, list and complete channels; guard tests cover the constructors. |
-| `Streaming/BackpressureErrorCodes.cs` | 100 | 0 | 0 | 0 | 0 | Two factories run by the unit tests; no parameters worth a guard test. |
-| `Streaming/BackpressureDiagnostics.cs`, `BackpressureLog.cs` | 80 | 0 | 0 | 0 | 0 | Internal types exercised through `MeterListener` and a fake logger; no public parameters, so guard tests cannot reach them. |
-| `Messaging/Health/BackpressureChannelHealthCheck.cs` | 90 | 25 | 0 | 0 | 0 | Unit tests drive every status; guard tests cover the constructor. |
+Every target lands in the pull request that carries the file's tests. A non-zero guard target names its guard test.
+
+| File | PR | Unit | Guard | Property | Contract | Integration | Justification |
+|------|----|-----:|------:|---------:|---------:|------------:|---------------|
+| `Diagnostics/EventIdRanges.cs` (edited) | 1 | 95 | 0 | 0 | 0 | 0 | Keeps the manifest value; constants read by the allocation tests, no method for a guard test. |
+| `Streaming/BackpressureStrategy.cs`, `WriteOutcome.cs`, `IBackpressureChannel.cs` | 2 | 0 | 0 | 0 | 0 | 0 | Enums and an interface: no executable code. |
+| `Streaming/IBackpressureChannelRegistry.cs`, `IBackpressureChannelFactory.cs` | 3, 4 | 0 | 0 | 0 | 0 | 0 | Interfaces: no executable code. |
+| `Streaming/BackpressureEventArgs.cs`, `BackpressureChannelOptions.cs` | 2 | 90 | 0 | 0 | 0 | 0 | Data types built by the unit tests; no argument checks of their own (the channel validates). |
+| `Streaming/BoundedBackpressureChannel.cs` | 2 | 90 | 25 | 80 | 60 | 0 | Unit tests drive every strategy and transition; `BoundedBackpressureChannelGuardTests.cs` reaches the argument checks; property and contract tests instantiate the real channel; no database or external service (justification file). |
+| `Streaming/BackpressureErrorCodes.cs` | 2 | 100 | 0 | 0 | 0 | 0 | Parameterless factories run by the unit tests; nothing for a guard test to assert. |
+| `Streaming/BackpressureChannelRegistry.cs`, `BackpressureChannelStatus.cs` | 3 | 90 | 0 | 0 | 0 | 0 | Unit tests add, list, sum and remove channels; no public member takes a parameter. |
+| `Streaming/BackpressureDiagnostics.cs`, `BackpressureLog.cs` | 3 | 80 | 0 | 0 | 0 | 0 | Exercised through `MeterListener` and a fake logger; no argument checks to assert. |
+| `Streaming/StreamingOptions.cs` | 4 | 95 | 0 | 0 | 0 | 0 | Auto-properties and defaults, asserted by unit tests; no checks in the type. |
+| `Streaming/StreamingOptionsValidator.cs` | 4 | 95 | 25 | 0 | 0 | 0 | One unit case per rule; `StreamingOptionsValidatorGuardTests.cs` covers the null options check. |
+| `Streaming/BackpressureChannelFactory.cs`, `DefaultBackpressureChannel.cs` | 4 | 90 | 25 | 0 | 0 | 0 | Unit tests create, use and complete channels; `BackpressureChannelFactoryGuardTests.cs` covers the constructors and `Create`. |
+| `Streaming/StreamingServiceCollectionExtensions.cs` | 4 | 95 | 60 | 0 | 0 | 0 | The registration test builds the provider; `StreamingRegistrationGuardTests.cs` covers the argument checks. |
+| `Messaging/Health/BackpressureChannelHealthCheck.cs` | 5 | 90 | 25 | 0 | 0 | 0 | Unit tests drive every status; `BackpressureChannelHealthCheckGuardTests.cs` covers the constructor. |
+| `Messaging/Health/BackpressureChannelHealthCheckOptions.cs` | 5 | 90 | 0 | 0 | 0 | 0 | Auto-properties read by the unit tests; no checks. |
+| `AspNetCore/Health/HealthCheckBuilderExtensions.cs` (edited) | 5 | 70 | 20 | 0 | 0 | 0 | Unit and the `AspNetCoreGuardTests.cs` case cover the new registration. The file has no per-file numbers today, so these are not below the package ones; the PR raises them to the measured level. |
+| `Streaming/BackpressureThrottle.cs` | 6 | 90 | 25 | 60 | 0 | 0 | Unit and property tests with `FakeTimeProvider`; `BackpressureThrottleGuardTests.cs` covers the argument checks. |
 
 ---
 
@@ -569,16 +589,16 @@ REFERENCE FILES:
 
 ```
 PROJECT CONTEXT:
-Encina is a pre-1.0 .NET 10 / C# 14 library; no backward compatibility, no [Obsolete]. Issue #144 adds an opt-in bounded channel with backpressure strategies to core. Dilemmas 1 to 5 and 7 are recommended, pending the maintainer: implement the recommended option and keep each in one place.
+Encina is a pre-1.0 .NET 10 / C# 14 library; no backward compatibility, no [Obsolete]. Issue #144 adds an opt-in bounded channel with backpressure strategies to core. Dilemmas 1 to 5 are recommended, pending the maintainer: implement the recommended option and keep each in one place.
 
 IMPLEMENTATION OVERVIEW:
-PR-1 register EventIdRanges.StreamingBackpressure (12750-12759); PR-2 contract and engine (Block, DropOldest, DropNewest, DropWrite); PR-3 telemetry, logs, property and contract tests; PR-4 options, validator, factory, registry, AddEncinaStreaming and the DI test; PR-5 health check and its AspNetCore registration; PR-6 to PR-8 adopters InMemory, Debezium, ShardedCdcConnector; PR-9 Throttle after #4380; PR-10 load, benchmark and justification; PR-11 documentation.
+PR-1 register EventIdRanges.StreamingBackpressure (12750-12759); PR-2 contract, engine (Block, DropOldest, DropNewest, DropWrite) with unit, guard, property and contract tests; PR-3 registry, telemetry and logs; PR-4 options, validator, factory, AddEncinaStreaming and the DI test; PR-5 health check and its AspNetCore registration; then open the three adopter follow-up issues (no adopter code here); PR-6 Throttle after #4380; PR-7 load, benchmark and justification; PR-8 documentation.
 
 KEY PATTERNS:
-- Either<EncinaError, WriteOutcome> on writes; two coded errors with ADR-062 categories (FailedPrecondition, Cancelled).
+- Either<EncinaError, WriteOutcome> on writes; coded errors with ADR-062 categories (Conflict for a completed channel, Cancelled).
 - Subscriber exceptions never escape; logs carry strategy, channel name and counts only.
 - TimeProvider by injection; no DateTime.UtcNow. TryAdd* registration, singletons only.
-- Meter Encina, instruments without _total, durations in seconds; no tenant tag (Dilemma 7 option A).
+- Meter Encina, instruments without _total, durations in seconds, one depth gauge per registry; the tenant tag only through the helper of #2676.
 - Every public API has XML docs; PublicAPI, coverage manifests and changelog fragments go through mechanical-fixer; documentation through docs-writer.
 
 REFERENCE FILES:
@@ -598,7 +618,7 @@ REFERENCE FILES:
 | # | Function | Status | Notes |
 |---|----------|--------|-------|
 | 1 | Caching | ❌ | Flow state is runtime data, not data read again. |
-| 2 | OpenTelemetry | ✅ | Phase 3: three instruments and a slow-path span on the core `Encina` meter and source; no tenant tag (Dilemma 7). |
+| 2 | OpenTelemetry | ✅ | Phase 3: four instruments and a slow-path span on the core `Encina` meter and source. |
 | 3 | Structured Logging | ✅ | Phase 3: `BackpressureLog`, ids 12750-12755, range registered first in Phase 1; strategy, name and counts only. |
 | 4 | Health Checks | ✅ | Phase 5: saturation check, degraded above the high watermark, opt-in. |
 | 5 | Validation | ❌ | No user input; options are validated at startup by `StreamingOptionsValidator`, not through `IValidationProvider`. |
@@ -606,7 +626,7 @@ REFERENCE FILES:
 | 7 | Distributed Locks | ❌ | Per-process state. |
 | 8 | Transactions | ❌ | Control plane, not data plane; the channel never commits anything. |
 | 9 | Idempotency | ❌ | Flow control creates no duplicates; a dropped item is reported through `WriteOutcome`. |
-| 10 | Multi-Tenancy | ⏭️ | Per-tenant limits are #740 (plan on main); a channel is per consumer, so tenant partitioning is the caller's composition (a channel per tenant). The tenant tag is Dilemma 7. |
+| 10 | Multi-Tenancy | ⏭️ | Per-tenant limits are #740 (plan on main); a channel is per consumer, so tenant partitioning is the caller's composition (a channel per tenant). The tenant tag follows ADR-054 D4 through the helper of #2676 (Design Choice 7). |
 | 11 | Module Isolation | ❌ | A channel belongs to the component that creates it. |
 | 12 | Audit Trail | ❌ | Operational metric, not an audit event. |
 
@@ -617,14 +637,25 @@ REFERENCE FILES:
 | Item | Needed by | State |
 |------|-----------|-------|
 | Registry block 12750-12799 | PR-1 | Free on `origin/main`; re-read the registry before PR-1 |
-| `Encina.Resilience` (#4380) and the rate-limiting core | PR-9 only | Open; Phases 1 to 6 and 8 do not need it |
+| `Encina.Resilience` (#4380) and the rate-limiting core | PR-6 only | Open; Phases 1 to 5 and 8 do not need it |
 | #131 vocabulary decision | Dilemma 2 | Open, no plan on main; option B makes this plan independent of it |
-| #903 streaming documentation | PR-11 | Plan on main; the page links this feature |
+| #903 streaming documentation | PR-8 | Plan on main; the page links this feature |
+| #2676 tenant tag helper | Not blocking | Open; PR-3 calls it only if it is merged |
+
+### Merge order for shared files
+
+The plans of #152, #144, #153 and #154 touch common files. Merge order: #152 (its pull requests that do not wait for #739), then #144, then #153, then #154. A later pull request merges `main` first and keeps both sides' entries.
+
+| Shared file | Plans |
+|-------------|-------|
+| `EventIdRanges.cs`, the EventId registry page, `EncinaEventIdAllocationTests.cs`, core `PublicAPI.Unshipped.txt` | #144 (PR-1) before #153 |
+| `HealthCheckBuilderExtensions.cs`, `Encina.AspNetCore.json` | #144 (PR-5) before #153 |
+| `Encina.Messaging.json`, `Encina.Messaging` `PublicAPI.Unshipped.txt` | #152, #144, #153, #154, in that order |
 
 ---
 
 ## Next Steps
 
-1. The maintainer answers Dilemmas 1 to 5 and 7 when work on #144 starts; the answers go in `## Maintainer Decisions` and the Chosen Option lines lose "recommended, pending the maintainer".
-2. Brief PR-1 and PR-2 (the first two pull requests have no open dependency), then PR-3 to PR-5, then the three adopters.
-3. PR-9 waits for #4380 and the core; do not brief it earlier.
+1. The maintainer answers Dilemmas 1 to 5 when work on #144 starts; the answers go in `## Maintainer Decisions` and the Chosen Option lines lose "recommended, pending the maintainer".
+2. Brief PR-1 and PR-2 (the first two pull requests have no open dependency), then PR-3 to PR-5, then open the three adopter follow-up issues.
+3. PR-6 waits for #4380 and the core; do not brief it earlier.
