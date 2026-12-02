@@ -148,12 +148,12 @@ public sealed class ContentRouter : IContentRouter
     {
         // Check for errors in results
         var errorResult = results.FirstOrDefault(r => r.HasError);
-        if (errorResult is not null)
+        if (errorResult?.Error is { } error)
         {
             stopwatch.Stop();
             // Only the error code: EncinaError.Message can carry personal data (#1259 review).
-            ContentRouterLog.RouteExecutionFailed(_logger, routingId, errorResult.RouteName, errorResult.Error.GetCode().IfNone("encina.unknown"));
-            return errorResult.Error;
+            ContentRouterLog.RouteExecutionFailed(_logger, routingId, errorResult.RouteName, error.GetCode().IfNone("encina.unknown"));
+            return error;
         }
 
         stopwatch.Stop();
@@ -378,12 +378,12 @@ public sealed class ContentRouter : IContentRouter
     {
         public string RouteName { get; }
         public TResult Result { get; }
-        public EncinaError Error { get; }
+        public EncinaError? Error { get; }
         public bool HasError { get; }
         public TimeSpan Duration { get; }
         public DateTime ExecutedAtUtc { get; }
 
-        private InternalRouteResult(string routeName, TResult result, EncinaError error, bool hasError, TimeSpan duration, DateTime executedAtUtc)
+        private InternalRouteResult(string routeName, TResult result, EncinaError? error, bool hasError, TimeSpan duration, DateTime executedAtUtc)
         {
             RouteName = routeName;
             Result = result;
@@ -394,7 +394,7 @@ public sealed class ContentRouter : IContentRouter
         }
 
         public static InternalRouteResult<TResult> Success(string routeName, TResult result, TimeSpan duration, DateTime executedAtUtc)
-            => new(routeName, result, default, hasError: false, duration, executedAtUtc);
+            => new(routeName, result, error: null, hasError: false, duration, executedAtUtc);
 
         public static InternalRouteResult<TResult> Failure(string routeName, EncinaError error, TimeSpan duration, DateTime executedAtUtc)
             => new(routeName, default!, error, hasError: true, duration, executedAtUtc);

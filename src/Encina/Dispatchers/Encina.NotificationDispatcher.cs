@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Reflection;
 using Encina.Diagnostics;
@@ -209,14 +210,14 @@ public sealed partial class Encina
             }
         }
 
-        private static bool TryGetNotificationExecutor(Type handlerType, Type desiredNotificationType, Type? runtimeNotificationType, string notificationName, out Func<object, object?, CancellationToken, Task<Either<EncinaError, Unit>>> executor, out EncinaError failure)
+        private static bool TryGetNotificationExecutor(Type handlerType, Type desiredNotificationType, Type? runtimeNotificationType, string notificationName, out Func<object, object?, CancellationToken, Task<Either<EncinaError, Unit>>> executor, [MaybeNullWhen(true)] out EncinaError failure)
         {
             // Optimization: Check cache first with TryGetValue to avoid allocations on hot path
             var cacheKey = (handlerType, desiredNotificationType);
             if (NotificationHandlerInvokerCache.TryGetValue(cacheKey, out var cached))
             {
                 executor = cached;
-                failure = default;
+                failure = default!;
                 return true;
             }
 
@@ -248,7 +249,7 @@ public sealed partial class Encina
             {
                 executor = NotificationHandlerInvokerCache.GetOrAdd(invokerCacheKey, _ => CreateNotificationInvoker(method, handlerType, handledType));
             }
-            failure = default;
+            failure = default!;
             return true;
         }
 
