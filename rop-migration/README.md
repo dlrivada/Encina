@@ -153,19 +153,20 @@ Every diagnostic is tolerated or fails. The rules:
 
 | Class | Tolerated when |
 | --- | --- |
-| Any diagnostic in an unchanged (not-done) file | The file is in the package, was not changed and was not cut. It is a cascade of the cut. |
+| Any diagnostic in an unchanged (not-done) file | The file is in the package, was not changed and was not cut. It is a cascade of the cut. This covers unchanged files that are not carriers and stay in the compile. |
 | CS0246, CS0103 | The missing name is a type declared in a cut file, or a member of a partial type that has a cut part. |
 | CS0234 | The missing type or namespace segment is declared in a cut file. |
-| CS1061, CS0117 | The receiver type is declared in a cut file, or the (receiver, member) pair is declared in a cut file, on the receiver, its partial parts or its base types. |
+| CS1061, CS0117 | The receiver type is declared in a cut file and is not a partial type with a cut part, or the (receiver, member) pair is declared in a cut file, on the receiver, its partial parts or its base types. A partial type with a cut part gets no blanket tolerance: only keyed pairs are excused. |
 | CS0535, CS0534 | The type is partial, has a cut part, and that part declares the member. |
 | CS1574, CS1580, CS0118, CS1503, CS0029, CS0266 | The message names a type declared in a cut file (for the crefs, also a member of a cut file). |
 | CS0165 | The unassigned local is an `out` argument on a line that carries a tolerated diagnostic. |
-| RS0016, RS0036, RS0041 | The signature of the declaration on that line names a type declared in a cut file. |
-| RS0017 | The symbol, its declaring type or a type in its signature is declared in a cut file (accessors `get`, `set`, `init`, `const` entries and positional-record members included). |
+| RS0036, RS0041 | The signature of the declaration on that line names a type declared in a cut file. |
+| RS0016 | The signature of the declaration on that line names a type declared in a cut file, or the (type, member) key of the symbol is declared in a cut file, or a type token of the symbol's signature is declared in a cut file (the signature-token rule). |
+| RS0017 | The symbol, its declaring type (unless that is a partial type with a cut part) or a type in its signature is declared in a cut file (accessors `get`, `set`, `init`, `const` entries and positional-record members included). |
 
 The CS1061 rule is **keyed**: it needs the (receiver, member) pair. A bare "this member name exists somewhere in a cut file" rule was measured and rejected: it excused a leftover `result.Send(...)` on the migrated union because the cut class `Encina` has a `Send`.
 
-Anything else fails: a leftover old-API call in a migrated file (CS1061, CS0411, CS1929), a new public symbol without its PublicAPI line (RS0016) or without XML docs (CS1591), and every other error or warning. The build treats warnings as errors, so the gate does too.
+Anything else fails: a leftover old-API call in a migrated file (CS1061, CS0411, CS1929), a new public symbol without its PublicAPI line (RS0016) or without XML docs (CS1591), and every other compiler error or warning. The gate runs only the compiler diagnostics and the PublicApiAnalyzers: the CA, Sonar and Meziantou analyzers of the full build do not run, so a partial-package pass does not replace the full build.
 
 ## Running it
 
@@ -191,9 +192,9 @@ dotnet run --file tools/ai/rop/rop-gate.cs -- --package Encina --base origin/mai
 | --- | --- |
 | `0` | Pass: every diagnostic is tolerated. |
 | `1` | Fail: at least one diagnostic is not explained by the cut, or `--format` found changes. |
-| `2` | Infrastructure error: `git` failed, or `msbuild` gave no `csc` command line. |
+| `2` | Infrastructure error: the package csproj is missing, `--root` is not the git top level, `git` or `dotnet` failed or is missing, `msbuild` exited non-zero or gave no `csc` command line, the command line does not parse, an analyzer or generator failed to load, the package has `PublicAPI.*` files but no PublicApiAnalyzers ran, or `--carrier` is not a valid regex. A failure to run the gate is never a pass. |
 
-Outputs, under `artifacts/rop/gate/`: `RopPartial.<package>.props` (the cut), `_gate-<package>.log` (every diagnostic with its verdict), `_gate-<package>-msbuild.log`, `_gate-<package>-format.log`. A run takes 4 to 13 seconds on `Encina`.
+Outputs, under `artifacts/rop/gate/`: `RopPartial.<package>.props` (the cut), `_gate-<package>.log` (every diagnostic with its verdict), `_gate-<package>-msbuild.log`, `_gate-<package>-format.log`. Measured on `Encina` (this branch, Windows, warm restore, `--package Encina --base origin/main`): three runs took 4.7, 4.8 and 6.3 s inside the gate (5, 5 and 6.5 s wall clock including `dotnet run`).
 
 The gate passes `-p:BuildProjectReferences=false`, so the `ProjectReference` outputs of the package must already exist; the build job produces them.
 
@@ -222,3 +223,8 @@ The self-test is the test of the tool: `tools/` has no test project. It breaks w
 - Code style (IDE rules) is not checked: `EnforceCodeStyleInBuild` reports nothing in a partial build. `--format` covers whitespace only.
 - The tolerance rules read compiler message text in English, with the quoted names; a new compiler message format needs a rule update and a probe.
 - A file that is not migrated but is also not a carrier stays in the compile. Its diagnostics are tolerated, because it is not done.
+- Type matching is by simple name: a cut type and a migrated type with the same name in different namespaces are not told apart, so a real error naming the migrated one can be excused.
+- CS0165 is tolerated when any line of the file has an `out` argument of that name and a tolerated diagnostic: the match is by line text, not by flow analysis.
+- CS1574 and CS1580 crefs are matched by the bare member name, without the declaring type.
+- For a partial type the RS0016 (type, member) key is by name only: a new member whose name equals a member of a cut part is excused.
+- When the repository `LangVersion` is newer than the Roslyn the tool references, the gate compiles with `/langversion:preview` and says so in its output.
