@@ -2,7 +2,7 @@
 
 > **Issue**: [#602](https://github.com/dlrivada/Encina/issues/602)
 > **Type**: Feature
-> **Complexity**: Medium (8 phases: 4 base pull requests and a conditional chain of 4, each 2 to 15 files)
+> **Complexity**: Medium (8 phases: 4 base pull requests and a conditional chain of 4, each 2 to 13 files)
 > **Estimated Scope**: ~700 lines of production code + ~1,300 lines of tests
 > **Family**: schema registry (plan batch #3387): #4594 (merged plan, owns the abstraction), **#602** (this plan), #259 (serializers and Kafka wire format) and #309 (umbrella: event upcasting link and CI check). Related: #2696 (Azure Schema Registry, post-1.0), #4545 (Amazon EventBridge registry, a separate transport feature).
 
@@ -34,7 +34,7 @@ State of `origin/main` (`c95c29853`), verified by reading and grep: `src/Encina.
 
 **Scope check (SPEC-000 section 6, DEC-009)**: the Apicurio container is a free local emulator, so both registries are in 1.0; Azure is not (#2696).
 
-**Error contract (ADR-062)**: one new code, `encina.schemaregistry.invalid_schema`, category `Validation` (R3, field rules are `Validation`), created with `EncinaErrors.Create(code, category, message)` and a constant message that never carries schema text, a URL or a credential. `FailedPrecondition` is valid after decision #3420 D4 but no code here is a precondition. The existing codes of #4594 keep their categories (`NotFound` by R1, `Conflict` by R2, `Internal` by R4, `Unavailable`, `Timeout` and `UpstreamFailure` by R7). A caller-supplied Avro or Protobuf text that the registry rejects (HTTP 422) is `invalid_schema` when Design Choice 5 picks option A.
+**Error contract (ADR-062)**: one new code, `encina.schemaregistry.invalid_schema`, category `Validation` (R3, field rules are `Validation`), created with `EncinaErrors.Create(code, category, message)` and a constant message that never carries schema text, a URL or a credential. No code here uses `FailedPrecondition` (ADR-062 R2 bars it until #3420). The existing codes of #4594 keep their categories (`NotFound` by R1, `Conflict` by R2, `Internal` by R4, `Unavailable`, `Timeout` and `UpstreamFailure` by R7). A caller-supplied Avro or Protobuf text that the registry rejects (HTTP 422) is `invalid_schema` when Design Choice 5 picks option A.
 
 ---
 
@@ -45,18 +45,20 @@ State of `origin/main` (`c95c29853`), verified by reading and grep: `src/Encina.
 
 ### Options Considered
 
-| Option | Pros | Cons |
-|--------|------|------|
-| **A) One abstraction `ISchemaRegistryProvider` in package `Encina.SchemaRegistry`, `Either` results, `SchemaFormat.Json`, shared by #602, #259, #309, #2696 and the plan of #4594** | #2696 and the plan of #611 already use these names; one abstraction for five issues | #259 and #309 text (`ISchemaRegistry`, `JsonSchema`) is reconciled |
-| **B) The names of #4594's issue text and #309 (`Encina.Messaging.SchemaRegistry`, `ISchemaRegistry`)** | Matches those issue texts | Two parallel abstractions unless #602 and #2696 are rewritten |
+This is Dilemma D1 of #4594 (its Design Choice 1). The options, their trade-offs and the recommendation live there and are not posed again here.
 
-### Chosen Option: **A - `Encina.SchemaRegistry` and `ISchemaRegistryProvider`** (recommended, pending the maintainer)
+| Option (as in #4594 D1) | Pros | Cons |
+|--------|------|------|
+| **A) #4594 D1 option A** | See #4594 D1 | See #4594 D1 |
+| **B) #4594 D1 option B** | See #4594 D1 | See #4594 D1 |
+
+### Chosen Option: **the answer to #4594 D1** (its option A is recommended there, pending the maintainer)
 
 ### Rationale
 
-The same question is Design Choice 1 of the #4594 plan and the answer is one answer for the five issues; this plan builds on A, and under B only names and namespaces change, no phase. A wins when the registry is its own package family; B when it belongs to the messaging namespace.
+One answer serves the family. This plan's own delta: if the answer is option B, only names and namespaces change, no phase.
 
-**Class:** Dilemma
+**Class:** Dilemma (the same one as #4594 D1)
 
 </details>
 
@@ -65,19 +67,21 @@ The same question is Design Choice 1 of the #4594 plan and the answer is one ans
 
 ### Options Considered
 
+How the registry is called is Dilemma D4 of #4594 (its Design Choice 4); its options are cited, not posed again. The delta of this plan is option C: whether a native Apicurio client is added on top of that answer.
+
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `HttpClient` over the Confluent REST API only (Apicurio through `/apis/ccompat/...`), as the #4594 backend** | One implementation for both registries, no new dependency; this plan adds only format and reference mapping to it | The compatibility endpoint of Apicurio may lag its native API |
-| **B) The Confluent SDK (`Confluent.SchemaRegistry`)** | Maintained client with its own caching | New package version, throws exceptions that are wrapped anyway |
-| **C) The REST backend of #4594 plus a native Apicurio client package** | Native features (artifact groups, rules, the v3 API) | Two clients to maintain and document |
+| **A) #4594 D4 option A, nothing added** | See #4594 D4; this plan adds only format and reference mapping to that backend | See #4594 D4 |
+| **B) #4594 D4 option B (the vendor SDK)** | See #4594 D4 | See #4594 D4 |
+| **C) The REST backend of #4594 plus a native Apicurio client** | Native features (artifact groups, rules, the v3 API) | Two clients to maintain and document |
 
-### Chosen Option: **A - the Confluent REST API only** (recommended, pending the maintainer)
+### Chosen Option: **A - nothing added** (recommended, pending the maintainer)
 
 ### Rationale
 
-A wins when size and zero new dependencies matter and the ccompat endpoint covers the formats (the integration test of Phase 4 proves it for Avro and Protobuf against a real Apicurio container); C wins when artifact groups or rules are required; B when the maintainer wants the vendor client. Only C adds Phases 6 to 8 (a conditional chain); the other options leave this plan at Phases 1 to 5.
+A wins when size and zero new dependencies matter and the ccompat endpoint covers the formats (the integration test of Phase 3 proves it for Avro and Protobuf against a real Apicurio container); C wins when artifact groups or rules are required; B follows the answer to #4594 D4. Only C adds Phases 6 to 8 (a conditional chain); the other options leave this plan at Phases 1 to 5.
 
-**Class:** Dilemma
+**Class:** Dilemma (A and B are the answer to #4594 D4)
 
 </details>
 
@@ -88,7 +92,7 @@ A wins when size and zero new dependencies matter and the ccompat endpoint cover
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `Json` only here; #259 adds Avro and Protobuf together with its serializers** | Smallest; nothing changes in this plan beyond the references | The registry layer cannot store or check Avro or Protobuf until #259 merges, so #259 edits the registry types and its pull requests grow |
+| **A) `Json` only here; #259 adds Avro and Protobuf together with its serializers** | Smallest; nothing changes in this plan beyond the references | The registry layer cannot store or check Avro or Protobuf until #259 merges; #259 gains the enum members, the REST `schemaType` mapping and the format contract cases (the format parts of pull requests 1 and 2 here) before its Avro codec, and its plan, which has no phase for them today, is amended |
 | **B) Avro, Json and Protobuf with serializer integration in this issue, as its acceptance list reads** | One issue delivers the whole feature | Needs an Avro library and an asynchronous serializer contract; far over one pull request; duplicates #259 |
 | **C) The registry layer carries the three formats as text (members, REST `schemaType`, references, contract-suite cases) here; serializers stay with #259** | #259 starts on a complete registry layer; no new dependency here because the registry validates the text; each pull request stays small | Two issues to coordinate |
 
@@ -107,16 +111,18 @@ C wins when non-.NET consumers read the topics (they need Avro or Protobuf store
 
 ### Options Considered
 
+The #4594 plan puts the REST backend in `Encina.SchemaRegistry` (its Design Choice 4 and Phase 3). The delta of this plan is the package layout the issue states for a native client.
+
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) The REST backend stays in `Encina.SchemaRegistry` (one package)** | Fewer packages, one backend serves both registries; matches Design Choice 4 of #4594 | Every user carries the HTTP backend |
-| **B) Satellites `Encina.SchemaRegistry.Confluent` and `Encina.SchemaRegistry.Apicurio`, as the issue states** | Pay-for-what-you-use at package level, vendor code isolated | More packages to version; moves the backend #4594 plans |
+| **A) The layout of the #4594 plan: one package** | Fewer packages, one backend serves both registries | Every user carries the HTTP backend |
+| **B) Satellites for vendor clients, as the issue states (`Encina.SchemaRegistry.Apicurio` for the native client)** | Pay-for-what-you-use at package level, vendor code isolated | More packages to version |
 
 ### Chosen Option: **A - one package** (recommended, pending the maintainer)
 
 ### Rationale
 
-A wins when the REST backend is the only backend; B wins when Design Choice 2 picks a native Apicurio client or the SDK. With A and C of Design Choice 2 the native client still needs its own package (`Encina.SchemaRegistry.Apicurio`) because it is a second client; the Confluent satellite is then not created.
+A wins when the REST backend is the only backend; B wins when Design Choice 2 picks the native client, which is a second client and then lives in its own package. The conditional chain needs Design Choice 2 option C and this choice's option B.
 
 **Class:** Dilemma
 
@@ -169,17 +175,16 @@ B wins when Avro or Protobuf schemas import one another (a Protobuf file with an
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) A reference names a subject and version the registry must already hold; the provider sends it as is and the registry answers; an unknown reference is the registry's answer (`subject_not_found` or `invalid_schema`)** | The provider holds no state about references; the in-memory provider answers the same way | The caller registers dependencies first |
-| **B) The provider registers referenced subjects automatically from the subject map** | One call registers a graph | Writes to the registry the caller did not ask for; collides with `AutoRegister = false` of #4594 |
+| **A) A reference names a subject and version the registry must already hold; the provider sends it as is and the registry answers; an unknown reference is the registry's answer (`subject_not_found` or `invalid_schema`)** | The provider holds no state about references; no write the caller did not ask for; the in-memory provider answers the same way | The caller registers dependencies first |
+| **B) An opt-in option makes the provider register the referenced subjects from the subject map** | One call registers a graph | The provider needs the referenced schema content and writes subjects the call did not name |
 
-### Chosen Option: **A - the registry answers**
+### Chosen Option: **A - the registry answers** (recommended, pending the maintainer)
 
 ### Rationale
 
-B would register contracts as a side effect and defeats the opt-in `AutoRegister` flag, so only A is consistent with it; the in-memory provider returns `subject_not_found` for a reference to a missing subject or version, which keeps the contract suite identical for every provider.
+A wins when registry writes are owned by review and CI; B wins when an application owns a throwaway or development registry and registers many interdependent files. Under A the in-memory provider returns `subject_not_found` for a reference to a missing subject or version, which keeps the contract suite identical for every provider. Under B pull requests 1 and 2 gain the option and its registration branch.
 
-**Class:** Settled
-**Settled by:** AGENTS.md section 1 (every feature opt-in, pay-for-what-you-use) and the `AutoRegister` default `false` of the merged plan of #4594 (`SchemaRegistryOptions`, Phase 2 task 3)
+**Class:** Dilemma
 
 </details>
 
@@ -199,7 +204,7 @@ B would register contracts as a side effect and defeats the opt-in `AutoRegister
 3. `SchemaDefinition.cs` (edited): add `IReadOnlyList<SchemaReference>? References = null` as the last parameter; a null list is normalized to an empty read-only list.
 4. `SchemaRegistryErrors.cs` (edited): add `InvalidSchema` (`encina.schemaregistry.invalid_schema`, `ErrorCategory.Validation`, constant message).
 5. `InMemory/InMemorySchemaRegistryProvider.cs` (edited): a reference to a subject or version the provider does not hold is `subject_not_found`; the exact compatibility check compares content, format and the ordered references; two schemas that differ only in format are different.
-6. `tests/Encina.ContractTests/SchemaRegistry/SchemaRegistryProviderContractTests.cs` (edited): the abstract suite gains cases run for every provider and every format member: register then get returns the format, an identical registration is idempotent per format, a reference to a missing subject is not found.
+6. `tests/Encina.ContractTests/SchemaRegistry/SchemaRegistryProviderContractTests.cs` (edited): new cases for every format member, run for the in-memory provider only (declared on its derived test class, because the REST backend learns `schemaType` and `references` in pull request 2): register then get returns the format, an identical registration is idempotent per format, a reference to a missing subject is not found. Pull request 2 moves them into the abstract suite.
 7. `src/Encina.SchemaRegistry/PublicAPI.Unshipped.txt` (the lines of the new members, through `mechanical-fixer`), `.github/coverage-manifest/Encina.SchemaRegistry.json` (targets below), unit tests `SchemaReferenceTests.cs` (new) and edits to the existing `SchemaDefinition` and in-memory unit test files, guard test `tests/Encina.GuardTests/SchemaRegistry/SchemaReferenceGuardTests.cs` (null, empty and whitespace `Name` and `Subject`, version 0 and negative).
 
 </details>
@@ -209,7 +214,7 @@ B would register contracts as a side effect and defeats the opt-in `AutoRegister
 
 ```text
 CONTEXT:
-- Issue #602, plan docs/plans/schema-registry-providers-implementation-plan-602.md. #4594 pull requests 1 and 2 are merged: Encina.SchemaRegistry, SchemaFormat (Json), SchemaDefinition, SchemaRegistryErrors and the in-memory provider exist. The Dilemmas of the plan are recommended, pending the maintainer: follow the Maintainer Decisions section if it exists.
+- Issue #602, plan docs/plans/schema-registry-providers-implementation-plan-602.md. #4594 pull requests 1 to 5 and #309 pull request 1 are merged: Encina.SchemaRegistry, SchemaFormat (Json), SchemaDefinition, SchemaRegistryErrors and the in-memory provider exist. The Dilemmas of the plan are recommended, pending the maintainer: follow the Maintainer Decisions section if it exists.
 
 TASK:
 Add SchemaFormat.Avro and SchemaFormat.Protobuf, the SchemaReference record, SchemaDefinition.References, the invalid_schema code, the in-memory handling and the contract-suite cases, with tests.
@@ -239,8 +244,9 @@ REFERENCE FILES:
 
 1. `Rest/RegistryWire.cs` (edited, internal): the register and compatibility request bodies gain `schemaType` (`AVRO`, `PROTOBUF` or `JSON`, written from `SchemaFormat` by one internal switch expression) and `references` (`name`, `subject`, `version`); the read side maps `schemaType` back (an absent `schemaType` means Avro, the registry's own default; an unknown value is `serialization_failed`).
 2. `Rest/ConfluentCompatibleSchemaRegistryProvider.cs` (edited): the request and response mapping above; the status mapping gains the HTTP 422 row, which is `invalid_schema` (Design Choice 5 A) and stays `upstream_failed` for a schema the provider derived itself (the `Json` path called by the verifier of #4594); the cache keys of the immutable lookups include nothing new (id and subject plus version stay unique).
-3. Unit tests with the fake `HttpMessageHandler` of #4594 for every new row (Avro, Protobuf and Json round trip bodies, references in the body, 422 for a supplied schema, 422 for a derived schema, unknown `schemaType`); the contract-suite run of the provider through that handler (existing test class edited).
-4. Manifest edit; no new public member, so no PublicAPI line.
+3. Unit tests with the fake `HttpMessageHandler` of #4594 for every new row (Avro, Protobuf and Json round trip bodies, references in the body, 422 for a supplied schema, 422 for a derived schema, unknown `schemaType`); the contract-suite run of the provider through that handler (existing test class edited); the format cases of pull request 1 move into the abstract suite `SchemaRegistryProviderContractTests.cs`, so every provider runs them.
+4. `Diagnostics/SchemaRegistryDiagnostics.cs` (edited, created by #4594 pull request 5): the `format` tag of Phase 5.
+5. Manifest edit; no new public member, so no PublicAPI line.
 
 </details>
 
@@ -249,7 +255,7 @@ REFERENCE FILES:
 
 ```text
 CONTEXT:
-- Issue #602, Phase 2 (pull request 2). Pull request 1 is merged.
+- Issue #602, Phase 2 (pull request 2). Pull request 1 and #4594 pull request 5 (diagnostics) are merged.
 
 TASK:
 Teach the REST backend of #4594 the schemaType and references fields and the 422 mapping, with fake-handler unit tests.
@@ -310,7 +316,7 @@ REFERENCE FILES:
 <summary>Tasks</summary>
 
 1. XML docs with `<example>` on `SchemaReference`, `SchemaDefinition.References` and the new enum members (written with the code in pull request 1; this phase adds the guide).
-2. Through `docs-writer`: a section in the schema registry guide and the package README of `Encina.SchemaRegistry` (formats, references, the 422 mapping), the ADR for the answers to Design Choices 1 to 5 (ADR number assigned when the ADR pull request opens), `changelog.d/602-schema-registry-formats.added.md` (through `mechanical-fixer`), the `ROADMAP.md` line only if a milestone line changes.
+2. Through `docs-writer`: a section in the schema registry guide and the package README of `Encina.SchemaRegistry` (formats, references, the 422 mapping), the ADR for the answers to Design Choices 1 to 7 (ADR number assigned when the ADR pull request opens), `changelog.d/602-schema-registry-formats.added.md` (through `mechanical-fixer`), the `ROADMAP.md` line only if a milestone line changes.
 
 </details>
 
@@ -377,7 +383,7 @@ REFERENCE FILES:
 <details>
 <summary>Tasks</summary>
 
-1. Register `SchemaRegistryApicurio = (12800, 12829)` in `src/Encina/Diagnostics/EventIdRanges.cs` (claimed for this plan, 30 ids, packed from 12800), the row in `docs/engineering/eventid-block-registry.md`, the `AssemblyRanges` entry of `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs`, and the PublicAPI line of the new field in `src/Encina/PublicAPI.Unshipped.txt` (through `mechanical-fixer`). That is 4 files (the registry document, `EventIdRanges.cs`, the allocation test, the PublicAPI file); the `Encina` manifest target for `EventIdRanges.cs` is unchanged and not lowered.
+1. Register `SchemaRegistryApicurio = (12900, 12949)` in `src/Encina/Diagnostics/EventIdRanges.cs` (claimed for this plan, 50 ids, packed from 12900), the row in `docs/engineering/eventid-block-registry.md`, the `AssemblyRanges` entry of `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs`, and the PublicAPI line of the new field in `src/Encina/PublicAPI.Unshipped.txt` (through `mechanical-fixer`). That is 4 files (the registry document, `EventIdRanges.cs`, the allocation test, the PublicAPI file); the `Encina` manifest target for `EventIdRanges.cs` is unchanged and not lowered.
 
 </details>
 
@@ -389,10 +395,10 @@ CONTEXT:
 - Issue #602, Phase 6 (conditional pull request 5). AGENTS.md section 7.
 
 TASK:
-Register the EventId range 12800-12829 for Encina.SchemaRegistry.Apicurio in the four places.
+Register the EventId range 12900-12949 for Encina.SchemaRegistry.Apicurio in the four places.
 
 KEY RULES:
-- Register the range first; never an id outside it; ids packed from 12800; run the architecture tests.
+- Register the range first; never an id outside it; ids packed from 12900; run the architecture tests.
 
 REFERENCE FILES:
 - src/Encina/Diagnostics/EventIdRanges.cs
@@ -412,7 +418,7 @@ REFERENCE FILES:
 <summary>Tasks</summary>
 
 1. Pull request 6, package and options: `src/Encina.SchemaRegistry.Apicurio/Encina.SchemaRegistry.Apicurio.csproj` (references `Encina.SchemaRegistry`, `Microsoft.Extensions.Http`, `Microsoft.Extensions.Http.Resilience`), `Encina.slnx`, `ApicurioOptions.cs` (`BaseAddress`, `GroupId`, `Username`, `Password`, `BearerToken` with the last three `[JsonIgnore]` and a `ToString()` that prints none), `Wire/ApicurioWire.cs` (internal DTOs), `PublicAPI.Shipped.txt` and `PublicAPI.Unshipped.txt`, the coverage manifest, the project references in `tests/Encina.UnitTests`, `tests/Encina.GuardTests` and `tests/Encina.ContractTests`, a unit test of the options (defaults, validation, redaction).
-2. Pull request 7, provider, registration and logs: `ApicurioSchemaRegistryProvider.cs` (the seven operations over the native API; the same code mapping as #4594 with the same categories; immutable lookups cached by id and by subject plus version; `latest` and compatibility never cached), `ServiceCollectionExtensions.cs` (`AddEncinaSchemaRegistryApicurio`, a named `HttpClient` with the standard resilience handler; it removes the in-memory descriptor and uses `TryAddSingleton`, as the REST registration of #4594), `Diagnostics/ApicurioLog.cs` (`[LoggerMessage]`, EventIds from 12800, error codes only), the telemetry source of #4594 reused, unit tests with a fake handler, the contract-suite run, guard tests (`ApicurioSchemaRegistryProviderGuardTests`, `ApicurioRegistrationGuardTests`), a DI test with `ValidateOnBuild` and `ValidateScopes` for the registration orders, manifest and PublicAPI edits.
+2. Pull request 7, provider, registration and logs: `ApicurioSchemaRegistryProvider.cs` (over the native API, every operation `ISchemaRegistryProvider` has when this pull request starts: the six of #4594, `FindSchemaAsync` and `GetCompatibilityLevelAsync` of #259 pull request 2, and the against-version `CheckCompatibilityAsync` overload of #309 pull request 4 when that conditional pull request is built; their DTOs in an edit of `Wire/ApicurioWire.cs`; the same code mapping as #4594 with the same categories; immutable lookups cached by id and by subject plus version; `latest` and compatibility never cached), `ServiceCollectionExtensions.cs` (`AddEncinaSchemaRegistryApicurio`, a named `HttpClient` with the standard resilience handler; it removes the in-memory descriptor and uses `TryAddSingleton`, as the REST registration of #4594), `Diagnostics/ApicurioLog.cs` (`[LoggerMessage]`, EventIds from 12900, error codes only), the telemetry source of #4594 reused, unit tests with a fake handler, the contract-suite run, guard tests (`ApicurioSchemaRegistryProviderGuardTests`, `ApicurioRegistrationGuardTests`), a DI test with `ValidateOnBuild` and `ValidateScopes` for the registration orders, manifest and PublicAPI edits.
 
 </details>
 
@@ -448,7 +454,7 @@ REFERENCE FILES:
 <details>
 <summary>Tasks</summary>
 
-1. `tests/Encina.IntegrationTests/SchemaRegistry/ApicurioNativeProviderIntegrationTests.cs` (new, the same collection) running the provider contract suite and the format cases, the manifest integration targets, the README of the package, and the guide edit through `docs-writer` and `changelog.d/602-schema-registry-apicurio.added.md` through `mechanical-fixer`.
+1. `tests/Encina.IntegrationTests/SchemaRegistry/ApicurioNativeProviderIntegrationTests.cs` (new, the same collection) running the provider contract suite and the format cases, the `ProjectReference` to `Encina.SchemaRegistry.Apicurio` in `tests/Encina.IntegrationTests/Encina.IntegrationTests.csproj`, the manifest integration targets, the README of the package, and the guide edit through `docs-writer` and `changelog.d/602-schema-registry-apicurio.added.md` through `mechanical-fixer`.
 
 </details>
 
@@ -478,16 +484,18 @@ REFERENCE FILES:
 
 | PR | Content | Files | Approx. lines |
 |----|---------|------:|--------------:|
-| 1 | `SchemaFormat`, `SchemaReference`, `SchemaDefinition`, `SchemaRegistryErrors`, in-memory provider, contract suite edit, PublicAPI, manifest, 3 unit test files, 2 guard test files (`SchemaReferenceGuardTests` new, the `SchemaDefinition` guard file of #4594 edited) | 12 | 720 |
-| 2 | `RegistryWire`, REST provider, manifest, unit test file, contract-run test edit | 5 | 550 |
+| 1 | `SchemaFormat`, `SchemaReference`, `SchemaDefinition`, `SchemaRegistryErrors`, in-memory provider, contract suite edit, PublicAPI, manifest, 3 unit test files, 2 guard test files (`SchemaReferenceGuardTests` new, the `SchemaDefinition` guard file of #4594 edited) | 13 | 720 |
+| 2 | `RegistryWire`, REST provider, `SchemaRegistryDiagnostics`, manifest, unit test file, contract suite edit, contract-run test edit | 7 | 600 |
 | 3 | Integration test file, manifest | 2 | 280 |
 | 4 | Guide section, README, ADR, changelog fragment | 4 | 260 |
 | 5 (conditional) | `EventIdRanges.cs`, registry document, allocation test, `Encina` PublicAPI | 4 | 60 |
 | 6 (conditional) | Apicurio csproj, `Encina.slnx`, options, wire, 2 PublicAPI, manifest, 3 test project references, options unit test | 11 | 450 |
-| 7 (conditional) | Apicurio provider, registration extension, log class, PublicAPI edit, manifest edit, provider unit test, contract-run test, 2 guard test files, DI test | 11 | 1,000 |
-| 8 (conditional) | Integration test, manifest, package README, guide edit, changelog fragment | 5 | 420 |
+| 7 (conditional) | Apicurio provider, wire DTO edit, registration extension, log class, PublicAPI edit, manifest edit, provider unit test, contract-run test, 2 guard test files, DI test | 12 | 1,150 |
+| 8 (conditional) | Integration test, `Encina.IntegrationTests.csproj` reference, manifest, package README, guide edit, changelog fragment | 6 | 430 |
 
-PR 1 needs #4594 pull requests 1 and 2; PR 2 needs PR 1 and #4594 pull request 3; PR 3 needs PR 2 and #4594 pull request 6; PR 4 is last of the base chain. PRs 5 to 8 run in order and each builds alone: PR 6 adds the package with its options only (nothing registers or resolves a missing type), and PR 7 adds the provider with its registration extension, so each PR compiles and is tested alone. No existing interface changes, so no implementer or test double is touched; `SchemaDefinition` gains an optional last parameter, and a grep for `new SchemaDefinition(` on `origin/main` finds none today (the package is not implemented yet), which must be re-run when PR 1 is briefed.
+**Family merge order** for the shared files (`ISchemaRegistryProvider`, the in-memory and REST providers, `RegistryWire`, `SchemaRegistryContractVerifier`), stated the same way in the plans of #259, #602 and #309: #4594 pull requests 1 to 5, then #309 pull request 1, then #602 pull requests 1 and 2, then #259 pull request 2, then #259 pull request 7, then #309 pull request 4 (conditional), then #602 pull request 7 (conditional). Each one starts after the earlier ones that are built have merged; a conditional one that is not built is skipped.
+
+PR 1 needs #4594 pull requests 1 to 5 and #309 pull request 1; PR 2 needs PR 1 (its `format` tag edits the diagnostics of #4594 pull request 5); PR 3 needs PR 2 and #4594 pull request 6; PR 4 is last of the base chain. PRs 5 to 8 run in order and each builds alone: PR 6 adds the package with its options only (nothing registers or resolves a missing type), and PR 7 adds the provider with its registration extension, so each PR compiles and is tested alone. This plan changes no existing interface, so its base chain touches no test double; #259 pull request 2 and #309 pull request 4 do extend `ISchemaRegistryProvider`, and PR 7 implements what has merged by then; `SchemaDefinition` gains an optional last parameter, and a grep for `new SchemaDefinition(` on `origin/main` finds none today (the package is not implemented yet), which must be re-run when PR 1 is briefed.
 
 Per-file targets (new files have no baseline; for files created by #4594 the numbers below are never lower than the row of its plan):
 
@@ -499,6 +507,8 @@ Per-file targets (new files have no baseline; for files created by #4594 the num
 | `InMemorySchemaRegistryProvider.cs` (1) | 95 | 30 | 90 | 0 | Row of #4594 kept; the new reference and format branches are tested |
 | `ConfluentCompatibleSchemaRegistryProvider.cs` (2, 3) | 92 | 25 | 90 | 75 | Row of #4594 kept; fake-handler tests per row and the container run |
 | `RegistryWire.cs`, `SchemaFormat.cs` (2, 1) | 0 | 0 | 0 | 0 | Data holders and an enum with no executable logic, read through the provider tests |
+| `SchemaRegistryDiagnostics.cs` (2, edit) | 85 | 0 | 0 | 0 | Row of #4594 kept; the `format` tag asserted with a listener |
+| `ApicurioWire.cs` (6, 7, conditional) | 0 | 0 | 0 | 0 | Internal DTOs with no executable logic, read through the provider tests |
 | `ApicurioOptions.cs` (6, conditional) | 95 | 0 | 0 | 0 | Defaults, validation and `ToString()` redaction; no checked parameter |
 | `ServiceCollectionExtensions.cs` of Apicurio (7, conditional) | 90 | 30 | 0 | 0 | Registration orders by DI test; guard test `ApicurioRegistrationGuardTests` (same pull request) reaches the null arguments |
 | `ApicurioSchemaRegistryProvider.cs` (7, 8, conditional) | 92 | 25 | 90 | 75 | Every status row with a fake handler; the contract suite runs here and against the container; guard test `ApicurioSchemaRegistryProviderGuardTests` reaches the constructor checks |
@@ -536,17 +546,17 @@ CRAP: the status mapping stays one `switch` expression marked `// crap-exempt: s
 | Package | Range | Notes |
 |---------|-------|-------|
 | `Encina.SchemaRegistry` (#4594) | to be assigned by the orchestrator | This plan adds no log and uses none of it |
-| `Encina.SchemaRegistry.Apicurio` (conditional) | 12800-12829 (claimed, Core and messaging, 30 ids, packed from 12800) | Registered in Phase 6 only if Design Choices 2 (C) and 4 (B) are answered that way; no collision with the plans on `origin/main` and the open plan pull requests (grep of 12800-12899 and 40800-40899 found none) |
+| `Encina.SchemaRegistry.Apicurio` (conditional) | 12900-12949 (claimed, Core and messaging, 50 ids, packed from 12900) | Registered in Phase 6 only if Design Choices 2 (C) and 4 (B) are answered that way; 12800-12849 is claimed by #259 and 12850-12899 by #309 |
 
 ### Estimated File Count
 
 | Category | Files | Notes |
 |----------|------:|-------|
-| Production code | 3 new, 4 edited (+ 6 new in the conditional chain) | `SchemaReference`, edits of format, definition, errors, in-memory, wire, REST provider; Apicurio package |
+| Production code | 1 new, 7 edited (+ 6 new in the conditional chain) | `SchemaReference`, edits of format, definition, errors, in-memory, wire, REST provider and diagnostics; Apicurio package |
 | Public API and manifests | 2 (+ 5) | PublicAPI and manifest of `Encina.SchemaRegistry`; conditional ones of the new package and `Encina` |
 | Tests | 7 (+ 8) | Unit, guard, contract, integration |
 | Documentation | 4 (+ 3) | Guide, README, ADR, changelog fragment |
-| **Total** | **by the split table: 11 + 5 + 2 + 4 = 22 file touches in the base chain; 30 more in the conditional chain** | The split table is the authority |
+| **Total** | **by the split table: 13 + 7 + 2 + 4 = 26 file touches in the base chain; 4 + 11 + 12 + 6 = 33 more in the conditional chain** | The split table is the authority |
 
 ---
 
@@ -566,6 +576,7 @@ IMPLEMENTATION OVERVIEW (4 base pull requests plus 4 conditional, each builds al
 
 KEY PATTERNS:
 - The registry layer treats schemas as text and adds no package reference; serializers are #259.
+- Pull request 1 waits for #4594 pull requests 1 to 5 and #309 pull request 1 (family merge order).
 - A failure to ask never becomes "compatible"; cancellation propagates; credentials are [JsonIgnore] with a ToString() override.
 - Never log or tag EncinaError.Message, schema text, URLs or credentials; no tenant tag.
 
@@ -585,7 +596,7 @@ REFERENCE FILES:
 |---|----------|--------|-------|
 | 1 | Caching | ✅ | Only the immutable lookups of #4594 (by id, by subject plus version) are cached, also in the native client; "latest" and compatibility never |
 | 2 | OpenTelemetry | ✅ | Phase 5: bounded `format` tag on the existing counter and span; no tenant tag, schemas are not tenant data (#4594) |
-| 3 | Structured Logging | ✅ | Only the conditional native client logs, range 12800-12829 claimed, error codes only |
+| 3 | Structured Logging | ✅ | Only the conditional native client logs, range 12900-12949 claimed, error codes only |
 | 4 | Health Checks | ✅ | The check of #4594 runs over any provider, so the native client is covered by it |
 | 5 | Validation | ✅ | `SchemaReference` validates name, subject and version; a registry 422 for supplied text is `invalid_schema` |
 | 6 | Resilience | ✅ | The native client uses the standard resilience handler (ADR-055); the REST backend keeps its own |
@@ -600,7 +611,7 @@ REFERENCE FILES:
 
 ## Prerequisites & Dependencies
 
-- #4594 pull requests 1 to 3 (and 6 for the integration phase) merged; this plan edits files they create. Nothing in this plan changes an interface that has implementers outside the package.
+- #4594 pull requests 1 to 5 (and 6 for the integration phase) and #309 pull request 1 merged; this plan edits files they create. This plan changes no interface; pull request 7 implements the interface as #259 pull request 2 and #309 pull request 4 have extended it (family merge order under the split table).
 - Design Choices 2 and 4 answered before the conditional chain (Phases 6 to 8) is briefed.
 - Docker for the integration tests only; the Apicurio image is pinned in one place by the repository's LTS-or-stable rule (#4594).
 - The serializers, wire framing and Kafka integration are #259; the event upcasting link and the CI step are #309.
@@ -609,5 +620,5 @@ REFERENCE FILES:
 
 ## Next Steps
 
-1. The maintainer answers Design Choices 1 to 6 when work on #602 starts; the answers go into `## Maintainer Decisions` and the markers are removed.
+1. The maintainer answers Design Choices 1 to 7 when work on #602 starts (1 through #4594 D1, the client part of 2 through #4594 D4); the answers go into `## Maintainer Decisions` and the markers are removed.
 2. Pull requests 1 to 4 in order after the #4594 pull requests they need; the conditional chain only for the answers that require it.
