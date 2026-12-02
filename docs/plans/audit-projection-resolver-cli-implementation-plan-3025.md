@@ -3,8 +3,8 @@
 > **Issue**: [#3025](https://github.com/dlrivada/Encina/issues/3025) (parent [#2770](https://github.com/dlrivada/Encina/issues/2770))
 > **Type**: Feature
 > **Complexity**: Medium (2 PRs, one package)
-> **Estimated Scope**: about 1,700 changed lines, 19 files
-> **Blocked by**: [#3049](https://github.com/dlrivada/Encina/issues/3049) (PR 4d, the registered resolver) and [#2983](https://github.com/dlrivada/Encina/issues/2983) (command host and contract)
+> **Estimated Scope**: about 1,700 changed lines, 18 files
+> **Blocked by**: [#3049](https://github.com/dlrivada/Encina/issues/3049) (PR 4d, the registered resolver, and PRs 3b and 5), [#2983](https://github.com/dlrivada/Encina/issues/2983) (command host and contract), and, if choice 7 is answered A, the platform-operator permission of [#2972](https://github.com/dlrivada/Encina/issues/2972) D22 (c) (no issue delivers it yet: the orchestrator assigns it to #2983 or to a #2972 implementation issue before PR 1 is briefed)
 
 ---
 
@@ -20,7 +20,11 @@ An operator runs the operations of `IAuditProjectionResolver` from a terminal. P
 
 **Names.** The command contract does not exist yet: `IEncinaCommand` and `AddEncinaCommand<T>()` are the illustrative names of ADR-058, fixed by the #2983 plan. `IAuditProjectionResolver`, `AuditResolutionItem`, `AuditResolutionBatch`, `AuditResolutionApplyMode` and `AuditResolutionLimits` are the planned types of the [#3049 plan](audit-projection-resolver-implementation-plan-3049.md) (phases 4a to 4d); they are not on `main` today. The class names of this plan are proposals.
 
-**Shared pieces.** This plan owns the three audit resolution command classes. The remote exposure plan ([#3024](https://github.com/dlrivada/Encina/issues/3024)) reuses them and adds only the remote declaration. Order: #3049, #2983, then this plan, then #3024.
+**Shared pieces.** This plan owns the three audit resolution command classes. The remote exposure plan ([#3024](https://github.com/dlrivada/Encina/issues/3024)) reuses them and adds only the remote declaration. Order: #3049 (including 3b and 5), #2983, the #2972 platform-operator permission if choice 7 is answered A, then this plan, then #3024.
+
+**Contradiction with the issue text.** The issue body says that an identical repeated resolution returns the existing result (Cross-Cutting row 9) and that concurrent resolutions are serialised by a deterministic document id (row 7). The maintainer's later decision [#3049](https://github.com/dlrivada/Encina/issues/3049) D14 = D (2026-11-04) says the opposite: a repeated resolution is recorded again and the latest wins. This plan follows D14. Reconciling the issue text is the maintainer's call (see Next Steps).
+
+**Resume.** A hosted daemon retries a paused shard by itself; a standalone daemon never does, so the operator must restart it (`docs/features/audit-marten.md`). [#3341](https://github.com/dlrivada/Encina/issues/3341) keeps its Dilemma D19 open, whose option (a) would add the resume command to #3024 and #3025.
 
 **Provider category**: none of the database matrix; Marten event sourcing only. **Affected packages**: `Encina.Audit.Marten`; tests in the unit, guard, contract and integration projects.
 
@@ -132,6 +136,7 @@ Choices 1, 4, 5 and 6 are Settled, choice 8 is Trivial, choices 2, 3 and 7 are D
 - A missing or anonymous identity returns `audit.marten.resolution_principal_required`; a missing permission (`audit:resolve`, `MartenOperationAuditOptions.ResolutionPermission`) returns `audit.marten.resolution_forbidden`; both are audited as `Denied` by the resolver.
 - The command never calls `RunAsServiceAsync`; unattended automation logs in with its own client credentials at host level.
 - The `show` and `list` commands declare that they read personal data, so the host records them in the read audit when it is enabled.
+- If the #2983 contract requires permission metadata per command (#2972 D13 and threat T-15), every command declares the configured `ResolutionPermission` (planned in #3049 phase 4c, not on `main`) and the contract tests assert it. If the contract only takes constant permission names, stop and report.
 
 **Class:** Settled
 **Settled by:** ADR-058 D14, D15, D17, D19; maintainer decision D13 = C on #3049; AGENTS.md section 3 (fail closed)
@@ -152,7 +157,8 @@ Choices 1, 4, 5 and 6 are Settled, choice 8 is Trivial, choices 2, 3 and 7 are D
 
 ### Rationale
 
-- A rejected batch (`audit.marten.resolution_batch_rejected`) prints the index-to-code report of the error details.
+- A rejected batch (`audit.marten.resolution_batch_rejected`, added by #3049 phase 4b) prints the index-to-code report of the error details.
+- The list of the Chosen Option is closed: `ResolvedBy` and the erasure and retention actors are not printed. They stay in the resolution documents and the audit trail.
 
 **Class:** Settled
 **Settled by:** AGENTS.md section 3; ADR-058 D23 (code only on the terminal)
@@ -174,7 +180,8 @@ Choices 1, 4, 5 and 6 are Settled, choice 8 is Trivial, choices 2, 3 and 7 are D
 ### Rationale
 
 - Both options fail closed: a missing tenant context or permission denies, and neither has an opt-out. A wins while the operator of the audit pipeline is a platform role; B wins when a tenant's own operator must resolve its events.
-- The platform-operator permission is implemented by the host work of #2983 and #2972; if it does not exist when this PR starts, the PR stops and reports (it does not invent one).
+- Under A, D22 (c) requires a mandatory reason per platform-wide use, so `show` and `list` take `--reason` too and the host records it.
+- The platform-operator permission is not implemented and no issue delivers it yet; if it does not exist when this PR starts, the PR stops and reports (it does not invent one).
 
 **Class:** Dilemma
 
@@ -187,7 +194,7 @@ Choices 1, 4, 5 and 6 are Settled, choice 8 is Trivial, choices 2, 3 and 7 are D
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `AddEncinaAuditMarten` registers the commands with the #2983 registration method; they are inert unless the host enables command mode; a DI test builds the provider with `ValidateOnBuild` and `ValidateScopes`** | One call; the commands exist when the module does | Commands are constructed from the container even in a host that never uses them |
+| **A) The module's own `AddEncina*` method registers the commands with the #2983 registration method (`AddEncinaAuditMarten` under choice 2 option A); they are inert unless the host enables command mode; a DI test builds the provider with `ValidateOnBuild` and `ValidateScopes`** | One call; the commands exist when the module does | Commands are constructed from the container even in a host that never uses them |
 | B) A separate opt-in flag on the options | Explicit | A second switch on top of the command-mode opt-in |
 
 ### Chosen Option: **A**
@@ -218,11 +225,13 @@ audit resolution show       --trail ... --event <guid> --field ...
 audit resolution list       --trail ... --event <guid>
 ```
 
-The reference arguments mirror `ErasureReference` and `RetentionReference` (`src/Encina.Audit.Marten/Crypto/`); the exact names are read from those records at brief time. The output states that recording does not restart a paused shard: a hosted daemon retries it by itself (spike [#3026](https://github.com/dlrivada/Encina/issues/3026)), and the resume command is [#3341](https://github.com/dlrivada/Encina/issues/3341).
+Under choice 7 option A, `show` and `list` also require `--reason <text>`, as every other command does.
+
+The reference arguments mirror `ErasureReference` and `RetentionReference` (`src/Encina.Audit.Marten/Crypto/`); the exact names are read from those records at brief time. The output states that recording does not restart a paused shard: a hosted daemon retries it by itself, a standalone daemon never does and must be restarted by the operator (spike [#3026](https://github.com/dlrivada/Encina/issues/3026)); a resume command is open in [#3341](https://github.com/dlrivada/Encina/issues/3341).
 
 ### Phase 1: Commands, registration and tests (PR 1)
 
-> **Goal**: The commands exist, are registered and proven against real Marten. **Size**: 14 files, about 1,350 lines. `Refs #3025`.
+> **Goal**: The commands exist, are registered and proven against real Marten. **Size**: 13 files, about 1,350 lines. `Refs #3025`.
 
 <details>
 <summary><strong>Tasks</strong></summary>
@@ -233,21 +242,21 @@ The reference arguments mirror `ErasureReference` and `RetentionReference` (`src
 4. `ServiceCollectionExtensions.cs`: register the commands (choice 8).
 5. `Encina.Audit.Marten.csproj`: reference to the contract package of #2983.
 6. `.github/coverage-manifest/Encina.Audit.Marten.json` (per-file targets below).
-7. Tests: `tests/Encina.UnitTests/AuditMarten/AuditResolutionCommandInputTests.cs`, `AuditResolutionCommandTests.cs` (dry run writes nothing, confirmed run records, every `Left` code, rejected batch report, output holds no message and no reason); `tests/Encina.UnitTests/AuditMarten/ServiceCollectionExtensionsTests.cs` (extended: `ValidateOnBuild`, `ValidateScopes`, no duplicate on double call); `tests/Encina.GuardTests/AuditMarten/AuditResolutionCommandGuardTests.cs`; `tests/Encina.ContractTests/AuditMarten/AuditResolutionCommandContractTests.cs` (instantiates the commands and checks the contract metadata: mutating flag, personal-data flag, no remote declaration yet); `tests/Encina.IntegrationTests/Infrastructure/Marten/Audit/AuditResolutionCommandIntegrationTests.cs` (the commands resolved from the host container, real Marten through `[Collection(MartenCollection.Name)]`: pause on a poison event, record, restart, read model shows the label; anonymous run is denied and audited).
+7. Tests: `tests/Encina.UnitTests/AuditMarten/AuditResolutionCommandInputTests.cs`, `AuditResolutionCommandTests.cs` (dry run writes nothing, confirmed run records, every `Left` code, rejected batch report, output holds no message and no reason); `tests/Encina.UnitTests/AuditMarten/ServiceCollectionExtensionsTests.cs` (extended: `ValidateOnBuild`, `ValidateScopes`, no duplicate on double call); `tests/Encina.GuardTests/AuditMarten/AuditResolutionCommandGuardTests.cs`; `tests/Encina.ContractTests/AuditMarten/AuditResolutionCommandContractTests.cs` (instantiates the commands and checks the contract metadata: mutating flag, personal-data flag, no remote declaration yet); `tests/Encina.IntegrationTests/Infrastructure/Marten/Audit/AuditResolutionCommandIntegrationTests.cs` (the commands resolved from the host container, real Marten through `[Collection(MartenCollection.Name)]`: pause on a poison event, record, restart, read model shows the label; anonymous run is denied and audited). Under choice 7 option A the unit and integration tests also cover the refusal of `record`, `show` and `list` without the platform-operator permission or without a reason.
 8. `changelog.d/3025-audit-resolution-commands.added.md` (`mechanical-fixer`).
 
 The commands are `internal`, so there is no `PublicAPI` line.
 
 Per-file targets, set in this PR with the tests above:
 
-| File | unit | guard | integration | Justification |
-|------|------|-------|-------------|---------------|
-| `Commands/AuditResolutionCommandInput.cs` | 95 | 50 | 30 | Pure parsing: unit tests reach all branches; guard tests the null and blank arguments; integration only the valid paths it runs. |
-| `Commands/AuditResolutionRecordCommand.cs` | 90 | 25 | 70 | Unit tests cover dry run, execute and every `Left`; guard tests the constructor and null inputs; integration runs the record path. |
-| `Commands/AuditResolutionReadCommands.cs` | 90 | 25 | 60 | Same split; integration reads back the recorded resolutions. |
-| `ServiceCollectionExtensions.cs` | 85 | 4 | 75 | The current manifest numbers; the added registration lines are covered by the DI and integration tests. |
+| File | unit | guard | contract | property | integration | Justification |
+|------|------|-------|----------|----------|-------------|---------------|
+| `Commands/AuditResolutionCommandInput.cs` | 95 | 20 | 0 | 0 | 30 | Unit tests reach all branches; guard tests reach only the argument checks and early returns of the parser, a small part of the file (raise to what they reach); contract tests do not call the parser; integration only the valid paths it runs. |
+| `Commands/AuditResolutionRecordCommand.cs` | 90 | 25 | 10 | 0 | 70 | Unit tests cover dry run, execute and every `Left`; guard tests the constructor and null inputs; contract tests construct the command and read its metadata; integration runs the record path. |
+| `Commands/AuditResolutionReadCommands.cs` | 90 | 25 | 10 | 0 | 60 | Same split; integration reads back the recorded resolutions. |
+| `ServiceCollectionExtensions.cs` | 85 | 4 | 0 | 0 | 75 | The current manifest numbers; the added registration lines are covered by the DI and integration tests; contract tests do not exercise registration. |
 
-Property tests are not applicable (no complex logic in the command layer).
+Property is 0 everywhere: there is no complex logic in the command layer.
 
 </details>
 
@@ -255,7 +264,7 @@ Property tests are not applicable (no complex logic in the command layer).
 <summary><strong>Prompt for AI Agents — Phase 1</strong></summary>
 
 ```text
-CONTEXT: Issue #3025, plan docs/plans/audit-projection-resolver-cli-implementation-plan-3025.md. Requires #3049 phases 4a-4d merged (IAuditProjectionResolver registered) and #2983 merged (command contract and host). Verify both on main before editing; if either is missing, stop and report.
+CONTEXT: Issue #3025, plan docs/plans/audit-projection-resolver-cli-implementation-plan-3025.md. Requires #3049 phases 3b, 4a-4d and 5 merged (projections apply resolutions, IAuditProjectionResolver registered, resolver telemetry), #2983 merged (command contract and host) and, if choice 7 is answered A, the #2972 platform-operator permission. Verify on main before editing; if any is missing, stop and report.
 TASK: Add the audit resolution commands in src/Encina.Audit.Marten/Commands/ (record with dry run through PreviewAsync and execution through RecordAsync AllOrNothing; show; list), register them in AddEncinaAuditMarten, and add unit, guard, contract, DI and integration tests plus the coverage manifest entries of the plan.
 KEY RULES: apply the maintainer's answers to the plan's Dilemmas (package, subcommand shape, tenant scoping); the actor comes only from the ambient context set by the host; output and logs carry codes and ids only, never EncinaError.Message or the reason; dry run by default (ADR-058 D10); Either everywhere; CancellationToken; CRAP <= 10; max 15 files and 1500 lines; do not invent contract types, use those of #2983.
 REFERENCE FILES: docs/plans/audit-projection-resolver-implementation-plan-3049.md, src/Encina.Audit.Marten/ServiceCollectionExtensions.cs, src/Encina.Audit.Marten/MartenAuditErrors.cs, docs/architecture/adr/058-encina-cli-command-architecture.md, tests/Encina.IntegrationTests/Infrastructure/Marten/Audit/AuditProjectionUnreadableEventIntegrationTests.cs
@@ -336,6 +345,7 @@ REFERENCE FILES: docs/features/audit-marten.md, src/Encina.Audit.Marten/README.m
 
 ```text
 PROJECT CONTEXT: Encina, .NET 10, C# 14, pre-1.0. Issue #3025: operator commands for IAuditProjectionResolver, plan docs/plans/audit-projection-resolver-cli-implementation-plan-3025.md. Prerequisites: #3049 (PR 4d) and #2983.
+Also required: #3049 phases 3b and 5, and the #2972 platform-operator permission if choice 7 is answered A.
 IMPLEMENTATION OVERVIEW: PR 1 adds the record, show and list commands to Encina.Audit.Marten, registers them and tests them (unit, guard, contract, integration); PR 2 adds runbook and justification files. Encina.Cli is not modified.
 KEY PATTERNS: dry run by default; actor from the ambient context; codes only; Either; TryAddEnumerable-style registration; per-flag manifest targets; CRAP <= 10; max 15 files and 1500 lines per PR.
 REFERENCE FILES: docs/plans/audit-projection-resolver-implementation-plan-3049.md, docs/architecture/adr/058-encina-cli-command-architecture.md, src/Encina.Audit.Marten/ServiceCollectionExtensions.cs, src/Encina.Audit.Marten/MartenAuditErrors.cs
@@ -369,9 +379,10 @@ REFERENCE FILES: docs/plans/audit-projection-resolver-implementation-plan-3049.m
 | Item | Status | Effect |
 |------|--------|--------|
 | #3049 phases 3a to 4d | Phases 1, 2 and 2b merged (#3169, #3227, #3282) | The resolver is registered only in phase 4d |
-| #2983 command host and contract | Open, no plan on `main` | The contract names, naming rules, confirmation and exit codes come from it |
-| #4735 (error categories for Audit.Marten) | Open | The host maps categories to exit codes; the resolution codes need a category |
-| #2972 platform-operator permission | Decided (D22 = b + c), not implemented | Needed under choice 7 option A |
+| #3049 phases 3b and 5 | Open | 3b makes the projections apply resolutions (the restart test); 5 brings the resolver counters and logs (matrix rows 2 and 3). The 4a to 4d chain implies neither |
+| #2983 command host and contract | Open, no plan on `main` | The contract names, naming rules and confirmation come from it; output and exit codes are its pending Dilemma D25 |
+| #4735 / PR #4744 (error categories for Audit.Marten) | Merged | The existing resolution codes have categories; `resolution_batch_rejected` and `resolution_write_failed` do not exist yet, and #3049 names no category for them: phases 4b and 4c must declare them (`Validation`, ADR-062 R3; `Internal`, ADR-062 R4) |
+| #2972 platform-operator permission | Decided (D22 = b + c), not implemented, no issue delivers it | Needed under choice 7 option A |
 
 **Risks**: if the #2983 contract cannot declare a command mutating, personal-data reading, or require the platform-operator permission, stop and report instead of adding these concepts here.
 
@@ -380,5 +391,6 @@ REFERENCE FILES: docs/plans/audit-projection-resolver-implementation-plan-3049.m
 ## Next Steps
 
 1. Review the plan; the orchestrator links it from #3025.
-2. The maintainer answers choices 2, 3 and 7 when work starts.
-3. Start PR 1 after #3049 phase 4d and #2983 merge, then PR 2, then #3024.
+2. The maintainer answers choices 2, 3 and 7 when work starts, and decides how the issue body is reconciled with #3049 D14 (Cross-Cutting rows 7 and 9); the orchestrator edits the issue.
+3. If choice 7 is answered A, the orchestrator assigns the platform-operator permission to an issue.
+4. Start PR 1 after #3049 phases 3b, 4d and 5, #2983 and that permission merge, then PR 2, then #3024.
