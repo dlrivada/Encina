@@ -20,4 +20,14 @@
     </ItemGroup>
   </Target>
 
+  <!--
+    ROP union migration (#3667, #4604): tools/ai/rop/rop-state.cs writes artifacts/rop/RopMigration.props with the
+    ProjectReference, Using and Compile removals that keep the tests compiling while only part of the packages is
+    migrated. No file, no import: builds without a generated state are unchanged.
+  -->
+  <PropertyGroup>
+    <RopMigrationProps Condition="'$(RopMigrationProps)' == ''">$(MSBuildThisFileDirectory)../artifacts/rop/RopMigration.props</RopMigrationProps>
+  </PropertyGroup>
+  <Import Project="$(RopMigrationProps)" Condition="Exists('$(RopMigrationProps)')" />
+
 </Project>
