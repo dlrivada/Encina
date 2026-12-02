@@ -97,9 +97,9 @@ public sealed class ShardArchiverTests
         var result = await archiver.TransitionTierAsync("unknown", ShardTier.Warm);
 
         result.IsLeft.ShouldBeTrue();
-        EncinaError error = default;
+        EncinaError? error = null;
         _ = result.IfLeft(e => error = e);
-        error.GetCode().IfNone(string.Empty)
+        ((EncinaError)error!).GetCode().IfNone(string.Empty)
             .ShouldBe(ShardingErrorCodes.TierTransitionFailed);
     }
 
@@ -113,9 +113,9 @@ public sealed class ShardArchiverTests
         var result = await archiver.TransitionTierAsync("shard-1", ShardTier.Warm);
 
         result.IsLeft.ShouldBeTrue();
-        EncinaError error = default;
+        EncinaError? error = null;
         _ = result.IfLeft(e => error = e);
-        error.GetCode().IfNone(string.Empty)
+        ((EncinaError)error!).GetCode().IfNone(string.Empty)
             .ShouldBe(ShardingErrorCodes.TierTransitionFailed);
     }
 
@@ -257,9 +257,9 @@ public sealed class ShardArchiverTests
         var result = await archiver.EnforceReadOnlyAsync("unknown");
 
         result.IsLeft.ShouldBeTrue();
-        EncinaError error = default;
+        EncinaError? error = null;
         _ = result.IfLeft(e => error = e);
-        error.GetCode().IfNone(string.Empty)
+        ((EncinaError)error!).GetCode().IfNone(string.Empty)
             .ShouldBe(ShardingErrorCodes.ShardNotFound);
     }
 
@@ -298,9 +298,9 @@ public sealed class ShardArchiverTests
         var result = await archiver.DeleteShardDataAsync("unknown");
 
         result.IsLeft.ShouldBeTrue();
-        EncinaError error = default;
+        EncinaError? error = null;
         _ = result.IfLeft(e => error = e);
-        error.GetCode().IfNone(string.Empty)
+        ((EncinaError)error!).GetCode().IfNone(string.Empty)
             .ShouldBe(ShardingErrorCodes.RetentionPolicyFailed);
     }
 
@@ -314,9 +314,9 @@ public sealed class ShardArchiverTests
         var result = await archiver.DeleteShardDataAsync("shard-1");
 
         result.IsLeft.ShouldBeTrue();
-        EncinaError error = default;
+        EncinaError? error = null;
         _ = result.IfLeft(e => error = e);
-        error.GetCode().IfNone(string.Empty)
+        ((EncinaError)error!).GetCode().IfNone(string.Empty)
             .ShouldBe(ShardingErrorCodes.RetentionPolicyFailed);
     }
 

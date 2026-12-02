@@ -44,7 +44,7 @@ public sealed class RequestIdentityGuardTests
         var principal = new System.Security.Claims.ClaimsPrincipal(
             new System.Security.Claims.ClaimsIdentity([new("email", "alice@example.test")], "test"));
 
-        factory.CheckSubject(principal).GetValueOrDefault().GetCode().IfNone("none")
+        ((EncinaError)factory.CheckSubject(principal)!).GetCode().IfNone("none")
             .ShouldBe(RequestIdentityErrorCodes.MissingSubjectClaim);
     }
 

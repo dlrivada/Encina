@@ -77,7 +77,7 @@ public sealed class MigrationResultTests
 
         // Assert
         status.Error.ShouldNotBeNull();
-        status.Error!.Value.Message.ShouldBe("Migration failed");
+        ((EncinaError)status.Error!).Message.ShouldBe("Migration failed");
     }
 }
 
