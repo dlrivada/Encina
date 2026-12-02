@@ -52,7 +52,7 @@ The EF provider selection (internal dialect, `ApplyBreakTheGlassConfiguration` b
 
 ### Rationale
 
-- This is the decision recorded as Maintainer Decision 30 (P3 = generated column). Implementation details that follow from it and need no decision: `ActiveKey` is `STORED`; the expression is `CASE WHEN Status = 0 THEN UNHEX(SHA2(CONCAT(COALESCE(TenantId, ''), <separator>, UserId, <separator>, SubjectId, <separator>, Scope), 256)) END` (`BINARY(32)`, so the EF entity's existing `byte[]? ActiveKey` is reused), the separator is the `CHAR(31)` unit separator of the SQL Server script, the unique index is `UX_BreakTheGlassElevations_ActiveKey`, the version floor is MySQL 5.7 (the fixture image is `mysql:9.1`), and a violation is MySQL error 1062 (`MySqlErrorCode.DuplicateKeyEntry`) on that index; a duplicate on the primary key stays `store_failed`.
+- This is the decision recorded as Maintainer Decision 30 (P3 = generated column). Implementation details that follow from it and need no decision: `ActiveKey` is `STORED`; the expression is `CASE WHEN Status = 0 THEN UNHEX(SHA2(CONCAT(COALESCE(TenantId, ''), <separator>, UserId, <separator>, SubjectId, <separator>, Scope), 256)) END` (`BINARY(32)`, so the EF entity's existing `byte[]? ActiveKey` is reused), the separator is the `CHAR(31)` unit separator of the SQL Server script (the issue text shows `'|'`, which is ambiguous: `("a|b","c")` and `("a","b|c")` would hash alike; the plan's cross-provider rule requires "a separator or length prefix" so that distinct tuples differ, and the S1 script comment gives the `("a","bc")` versus `("ab","c")` case), the unique index is `UX_BreakTheGlassElevations_ActiveKey`, the generated column and its index need MySQL 5.7 or later (the version floor itself is part of Design Choice 2, not decided here), and a violation is MySQL error 1062 (`MySqlErrorCode.DuplicateKeyEntry`) on that index; a duplicate on the primary key stays `store_failed`.
 
 **Class:** Settled
 **Settled by:** #1244 plan Phase 5 cross-provider rule and Maintainer Decisions 28-30; screen P1 (A), P2 (folded into P3), P3 (B), P4, P5
@@ -66,17 +66,16 @@ The EF provider selection (internal dialect, `ApplyBreakTheGlassConfiguration` b
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `utf8mb4_bin` on the key columns as the dead-letter script, and the effective-elevation lookup compares the generated key (exact bytes), not the columns** | Binary and case-sensitive like the other providers; the lookup and the arbiter agree even though `utf8mb4_bin` is PAD SPACE (trailing spaces ignored in column comparisons); works on MySQL 5.7 | The lookup repeats the expression of the script, with a "must match" comment |
-| **B) `utf8mb4_0900_bin` (NO PAD)** | Exact comparisons by column | MySQL 8.0 and later only; breaks the 5.7 floor and the dead-letter precedent |
+| **A) Keep `utf8mb4_bin` on the key columns (the dead-letter precedent, works on MySQL 5.7); close the PAD SPACE gap in the queries: the effective-elevation lookup compares the generated key (exact bytes), and every tenant comparison adds a length check (`TenantId = @t AND CHAR_LENGTH(TenantId) = CHAR_LENGTH(@t)`; EF `e.TenantId == t && e.TenantId.Length == t.Length`), the MySQL counterpart of the SQL Server `DATALENGTH` check in `BreakTheGlassStoreEF.ForTenant`; the tenant-scoped methods (`GetByIdAsync`, `TryCloseAsync`, `TryRecordReviewAsync`, `MarkExpiryRecordedAsync`, `QueryReviewQueueAsync`, `PurgeAsync`) all go through that tenant predicate** | Same behavior as the other providers on MySQL 5.7 and later; no schema difference from the dead-letter scripts | Each tenant predicate carries a second condition and must stay in sync across ADO, Dapper and EF; the lookup repeats the expression of the script, with a "must match" comment |
+| **B) `utf8mb4_0900_bin` (NO PAD) on the key columns** | Exact comparisons by column everywhere; plain `=` predicates; nothing to keep in sync | MySQL 8.0 and later only: it raises the version floor from 5.7 (EOL since 2023; the fixture is `mysql:9.1`) and departs from the dead-letter scripts; the floor is not registered in #1244 either way |
 
-### Chosen Option: **A**
+### Chosen Option: **A** (recommended, pending the maintainer)
 
 ### Rationale
 
-- A keeps P13 (binary collation as `029_CreateDeadLetterMessagesTable.sql`) and closes its one gap: two ids that differ only by trailing spaces are different elevations on every provider, which the shared contract does not pin today. The worker adds that fact to the MySQL integration tests (not to the shared contract, which is #3003-independent and linked into other projects) and states in the pull request that a column comparison (`WHERE UserId = @u`) is used only where the key is not.
+- Neither P13 nor P1 covers the lookup form, PAD SPACE or the version floor (P13 says only "binary collations as the dead-letter scripts"), so this is a choice. Tenant ids are not rejected at the validation layer instead because the tenant comes from `IRequestContext.TenantId`, outside `BreakTheGlassRequestValidator`. A wins on staying with the dead-letter precedent and on 5.7; B wins on simplicity if the maintainer sets the floor at MySQL 8.0. The shared contract does not pin trailing spaces; the worker adds one fact for the key and one for the tenant filter (review queue and by-id methods) to the MySQL integration tests, not to the shared contract.
 
-**Class:** Settled
-**Settled by:** Screen P13 (binary collations, `029` MySQL `COLLATE utf8mb4_bin`) and P1; #1244 plan Phase 5 cross-provider rule ("compare case-sensitively ... the contract pins this")
+**Class:** Dilemma
 
 </details>
 
@@ -247,7 +246,7 @@ REFERENCE FILES:
 <summary><strong>Tasks</strong></summary>
 
 1. **Create** `src/Encina.EntityFrameworkCore/BreakTheGlass/BreakTheGlassElevationEntityConfigurationMySql.cs` (table, the 16 columns of the script, `HasColumnType("datetime(6)")`, `UseCollation("utf8mb4_bin")` on the key columns, `ActiveKey` as `HasComputedColumnSql(<the script expression>, stored: true)` with `binary(32)`, the unique index with `HasFilter(null)`, the review-queue and expiry indexes) and `src/Encina.EntityFrameworkCore/BreakTheGlass/BreakTheGlassEfMySqlDialect.cs` (key predicate on `ActiveKey` hashed over UTF-8 with the unit separator, and the classifier of Design Choice 4).
-2. **Provider selection**: if the EF pull request of #3002 has merged, register the MySQL dialect and configuration in it (`BreakTheGlassModelBuilderExtensions.cs`, `BreakTheGlassStoreEF.cs`, `src/Encina.EntityFrameworkCore/ServiceCollectionExtensions.cs`); if not, build the mechanism exactly as #3002 Design Choice 1 describes (internal dialect, `ApplyBreakTheGlassConfiguration` by provider with the two SQL Server test contexts updated, a hosted start-up check) and #3002 then adds only its variant. The MySQL provider name is matched as the string `Pomelo.EntityFrameworkCore.MySql` (no package reference).
+2. **Provider selection**: if the EF pull request of #3002 has merged, register the MySQL dialect and configuration in it (`BreakTheGlassModelBuilderExtensions.cs`, `BreakTheGlassStoreEF.cs`, `src/Encina.EntityFrameworkCore/ServiceCollectionExtensions.cs`); if not, build the mechanism first as the separate pull request M3a, exactly as #3002 Design Choice 1 describes (internal dialect including the tenant match, `ApplyBreakTheGlassConfiguration` by provider with the two SQL Server test contexts updated, a hosted start-up check), and #3002 then adds only its variant. The MySQL provider name is matched as the string `Pomelo.EntityFrameworkCore.MySql` (no package reference).
 3. **Modify** `.github/coverage-manifest/Encina.EntityFrameworkCore.json`; the EF README through `docs-writer`; **create** `changelog.d/3003-break-the-glass-store-mysql.added.md` through `mechanical-fixer`.
 4. Tests: new `tests/Encina.UnitTests/Security/BreakTheGlass/BreakTheGlassStoreEFMySqlTests.cs` (the annotations of the model, the dialect predicate hash against a fixed vector, the classifier with a `DbException` double), new `tests/Encina.IntegrationTests/Security/BreakTheGlass/BreakTheGlassStoreEFMySqlIntegrationTests.cs` (the contract on `[Collection("EFCore-MySQL")]`; skips through `EFCoreMySqlFixture`), edited `BreakTheGlassStorePropertyIntegrationTests.cs` and `BreakTheGlassStoreGuardTests.cs`, edited `BreakTheGlassStoreEFTests.cs` (registration and start-up check with the MySQL provider name).
 
@@ -317,7 +316,7 @@ REFERENCE FILES:
 | M3 | EF MySQL | 2 (config, dialect) | 4 (extension, store, registration, README) | 2 | 3 | 1 | 1 (fragment) | 13 | ~850 |
 | **Total** | | **4** | **12** | **5** | **8** | **3** | **3** | **35** | **~2,600** |
 
-M3 grows to 15 files when #3002 has not merged first (the start-up check file and the edit of the SQL Server integration test context are then part of M3); if it would pass 15, split off the provider selection as M3a. PublicAPI: no break-the-glass line exists in the three packages' `PublicAPI.Unshipped.txt` today and S1 and PR-1 of #3002 added none; the worker confirms RS0016 stays silent and routes any line through `mechanical-fixer`.
+M3 is 13 files when the EF pull request of #3002 has merged first. When it has not, the provider selection would add three more files (the new `BreakTheGlassEfDialect.cs` with its SQL Server implementation, the start-up check, and the edit of the SQL Server integration test context), 16 in all, over the limit; that case is pre-declared as **M3a** (the provider selection mechanism of #3002 Design Choice 1, with its own tests and manifest rows, at most 15 files) followed by M3 (the MySQL variant, 13 files). The dialect also owns the tenant match (Design Choice 2, option A). PublicAPI: no break-the-glass line exists in the three packages' `PublicAPI.Unshipped.txt` today and S1 and PR-1 of #3002 added none; the worker confirms RS0016 stays silent and routes any line through `mechanical-fixer`.
 
 Per-file per-flag targets (unit, guard, contract, property, integration; each reachable inside the PR that sets it):
 
@@ -375,7 +374,7 @@ REFERENCE FILES:
 | 7 | Distributed Locks | ❌ N/A | The generated-column unique index arbitrates; no lock (P1, P3) |
 | 8 | Transactions | ✅ Phases 1-3 | `DbLease.IndependentAsync` on ADO and Dapper; EF writes through its own context (P6, P15, ADR-048) |
 | 9 | Idempotency | ✅ Phases 1-3 | Error 1062 on the active key is `already_active`; conditional updates apply once |
-| 10 | Multi-Tenancy | ✅ Phases 1-3 | Tenant on every row and folded into the key; a null tenant matches only null (the fixed default tenant when tenancy is off, #1244 Phase 6) |
+| 10 | Multi-Tenancy | ✅ Phases 1-3 | Tenant on every row and folded into the key; a no-tenant row is stored with a NULL tenant (a blank tenant is normalized to NULL before any write) and the key folds NULL to the empty string, so only another no-tenant row collides with it (the fixed default tenant when tenancy is off, #1244 Phase 6) |
 | 11 | Module Isolation | ❌ N/A | SPEC-002 requires no module scoping here |
 | 12 | Audit Trail | ❌ N/A | The service writes the audit entries (Phase 6), not the store |
 
