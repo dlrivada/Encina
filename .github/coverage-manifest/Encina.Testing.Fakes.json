@@ -27,7 +27,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 19,
+        "guard": 25
+      },
+      "justifications": {
+        "unit": "The unit tests reach only the unconfigured-request path and the calls the CDC encryption tests make through the fake (measured 19.8% in Release); its setup and verification API has no unit tests yet.",
+        "guard": "Guard tests reach the null checks of the implicit and explicit-context Send, Publish and Stream overloads and the unconfigured-request result (measured 25% in Release); the setup and verification members check no argument."
+      }
     },
     "Models/FakeDeadLetterMessage.cs": {
       "defaultTests": [
