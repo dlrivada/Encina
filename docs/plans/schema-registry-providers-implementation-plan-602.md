@@ -214,7 +214,7 @@ A wins when registry writes are owned by review and CI; B wins when an applicati
 
 ```text
 CONTEXT:
-- Issue #602, plan docs/plans/schema-registry-providers-implementation-plan-602.md. #4594 pull requests 1 to 5 and #309 pull request 1 are merged: Encina.SchemaRegistry, SchemaFormat (Json), SchemaDefinition, SchemaRegistryErrors and the in-memory provider exist. The Dilemmas of the plan are recommended, pending the maintainer: follow the Maintainer Decisions section if it exists.
+- Issue #602, plan docs/plans/schema-registry-providers-implementation-plan-602.md. #4594 pull requests 1 to 5 and #309 pull request 1 (when built) are merged: Encina.SchemaRegistry, SchemaFormat (Json), SchemaDefinition, SchemaRegistryErrors and the in-memory provider exist. The Dilemmas of the plan are recommended, pending the maintainer: follow the Maintainer Decisions section if it exists.
 
 TASK:
 Add SchemaFormat.Avro and SchemaFormat.Protobuf, the SchemaReference record, SchemaDefinition.References, the invalid_schema code, the in-memory handling and the contract-suite cases, with tests.
@@ -493,9 +493,9 @@ REFERENCE FILES:
 | 7 (conditional) | Apicurio provider, wire DTO edit, registration extension, log class, PublicAPI edit, manifest edit, provider unit test, contract-run test, 2 guard test files, DI test | 12 | 1,150 |
 | 8 (conditional) | Integration test, `Encina.IntegrationTests.csproj` reference, manifest, package README, guide edit, changelog fragment | 6 | 430 |
 
-**Family merge order** for the shared files (`ISchemaRegistryProvider`, the in-memory and REST providers, `RegistryWire`, `SchemaRegistryContractVerifier`), stated the same way in the plans of #259, #602 and #309: #4594 pull requests 1 to 5, then #309 pull request 1, then #602 pull requests 1 and 2, then #259 pull request 2, then #259 pull request 7, then #309 pull request 4 (conditional), then #602 pull request 7 (conditional). Each one starts after the earlier ones that are built have merged; a conditional one that is not built is skipped.
+**Family merge order** for the shared files (`ISchemaRegistryProvider`, the in-memory and REST providers, `RegistryWire`, `SchemaRegistryContractVerifier`), stated the same way in the plans of #259, #602 and #309: #4594 pull requests 1 to 5, then #309 pull request 1 (not built under #309 Design Choice 6 option B), then #602 pull requests 1 and 2, then #259 pull request 2, then #259 pull request 7, then #309 pull request 4 (conditional), then #602 pull request 7 (conditional). Each one starts after the earlier ones that are built have merged; a conditional one that is not built is skipped.
 
-PR 1 needs #4594 pull requests 1 to 5 and #309 pull request 1; PR 2 needs PR 1 (its `format` tag edits the diagnostics of #4594 pull request 5); PR 3 needs PR 2 and #4594 pull request 6; PR 4 is last of the base chain. PRs 5 to 8 run in order and each builds alone: PR 6 adds the package with its options only (nothing registers or resolves a missing type), and PR 7 adds the provider with its registration extension, so each PR compiles and is tested alone. This plan changes no existing interface, so its base chain touches no test double; #259 pull request 2 and #309 pull request 4 do extend `ISchemaRegistryProvider`, and PR 7 implements what has merged by then; `SchemaDefinition` gains an optional last parameter, and a grep for `new SchemaDefinition(` on `origin/main` finds none today (the package is not implemented yet), which must be re-run when PR 1 is briefed.
+PR 1 needs #4594 pull requests 1 to 5 and #309 pull request 1 (when built); PR 2 needs PR 1 (its `format` tag edits the diagnostics of #4594 pull request 5); PR 3 needs PR 2 and #4594 pull request 6; PR 4 is last of the base chain. PRs 5 to 8 run in order and each builds alone: PR 6 adds the package with its options only (nothing registers or resolves a missing type), and PR 7 adds the provider with its registration extension, so each PR compiles and is tested alone. This plan changes no existing interface, so its base chain touches no test double; #259 pull request 2 and #309 pull request 4 do extend `ISchemaRegistryProvider`, and PR 7 implements what has merged by then; `SchemaDefinition` gains an optional last parameter, and a grep for `new SchemaDefinition(` on `origin/main` finds none today (the package is not implemented yet), which must be re-run when PR 1 is briefed.
 
 Per-file targets (new files have no baseline; for files created by #4594 the numbers below are never lower than the row of its plan):
 
@@ -576,7 +576,7 @@ IMPLEMENTATION OVERVIEW (4 base pull requests plus 4 conditional, each builds al
 
 KEY PATTERNS:
 - The registry layer treats schemas as text and adds no package reference; serializers are #259.
-- Pull request 1 waits for #4594 pull requests 1 to 5 and #309 pull request 1 (family merge order).
+- Pull request 1 waits for #4594 pull requests 1 to 5 and #309 pull request 1 when built (family merge order).
 - A failure to ask never becomes "compatible"; cancellation propagates; credentials are [JsonIgnore] with a ToString() override.
 - Never log or tag EncinaError.Message, schema text, URLs or credentials; no tenant tag.
 
@@ -611,7 +611,7 @@ REFERENCE FILES:
 
 ## Prerequisites & Dependencies
 
-- #4594 pull requests 1 to 5 (and 6 for the integration phase) and #309 pull request 1 merged; this plan edits files they create. This plan changes no interface; pull request 7 implements the interface as #259 pull request 2 and #309 pull request 4 have extended it (family merge order under the split table).
+- #4594 pull requests 1 to 5 (and 6 for the integration phase) and #309 pull request 1 (when built) merged; this plan edits files they create. This plan changes no interface; pull request 7 implements the interface as #259 pull request 2 and #309 pull request 4 have extended it (family merge order under the split table).
 - Design Choices 2 and 4 answered before the conditional chain (Phases 6 to 8) is briefed.
 - Docker for the integration tests only; the Apicurio image is pinned in one place by the repository's LTS-or-stable rule (#4594).
 - The serializers, wire framing and Kafka integration are #259; the event upcasting link and the CI step are #309.
