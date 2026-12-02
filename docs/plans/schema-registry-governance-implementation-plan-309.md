@@ -36,7 +36,7 @@ State of `origin/main` (`c95c29853`), verified by reading and grep: `src/Encina.
 
 **Scope check (SPEC-000 section 6, DEC-009)**: the registry runs as a local container and Marten on a PostgreSQL container, so everything here is in 1.0; Azure is not (#2696).
 
-**Error contract (ADR-062)**: the base chain adds no error code (`ISchemaContractVerifier` returns the codes of #4594: `subject_not_mapped` `Internal` by R1, `subject_not_found` `NotFound` by R1, `incompatible` `Conflict` by R2, `provider_not_registered` `Internal` by R1 and R4, and the outbound `unavailable`, `timeout` and `upstream_failed` by R7). The conditional chain adds one: `encina.schemaregistry.upcaster_missing`, category `FailedPrecondition` (valid after decision #3420 D4; the state the startup requires, an upcaster for each breaking version, does not hold; not R1, because no id is addressed), created with `EncinaErrors.Create(code, category, message)` and a constant message with no schema text, event type name list or credential. Cancellation propagates and is never a `Left` (ADR-052).
+**Error contract (ADR-062)**: the base chain adds no error code (`ISchemaContractVerifier` returns the codes of #4594: `subject_not_mapped` `Internal` by R1, `subject_not_found` `NotFound` by R1, `incompatible` `Conflict` by R2, `provider_not_registered` `Internal` by R1 and R4, and the outbound `unavailable`, `timeout` and `upstream_failed` by R7). The conditional chain adds one: `encina.schemaregistry.upcaster_missing`, category `FailedPrecondition` (HTTP 409; the state the startup requires, an upcaster for each breaking version, does not hold; not R1, because no id is addressed). ADR-062 R2 on `main` still forbids this category before #3420, which is open, so the #3420 slice that amends the ADR is a prerequisite of pull request 5, which creates the code; #3420 D4 names consent and DPIA codes, and this plan extends its meaning to a missing upcaster. It is created with `EncinaErrors.Create(code, category, message)` and a constant message with no schema text, event type name list or credential. Cancellation propagates and is never a `Left` (ADR-052).
 
 ---
 
@@ -109,14 +109,14 @@ A wins when stored events and published messages evolve differently, which is th
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Run the opt-in verifier of #4594 in a pipeline step, through a public on-demand entry point (`ISchemaContractVerifier.VerifyAsync`) so the host need not run: an integration-test stage or a `Program` argument builds the host, calls it and exits with its result** | No new tool; the check uses the types and the subject map the application already has | Needs the application to build in CI |
+| **A) Run the opt-in verifier of #4594 in a pipeline step: an integration-test stage or a `Program` argument builds the host and runs the verification (how it is called is Design Choice 6)** | No new tool; the check uses the types and the subject map the application already has | Needs the application to build in CI |
 | **B) A standalone file-based app (`tools/schema-registry/check-schemas.cs`, run with `dotnet run --file`) that checks schema files against the registry** | No application build; works for contract-first teams that keep schema files | A new tool to maintain and document, and it accepts the file formats the registry layer supports (#602) |
 
 ### Chosen Option: **A - the verifier in a pipeline step** (recommended, pending the maintainer)
 
 ### Rationale
 
-A wins when the application already has an integration-test stage, because it reuses the allow-list subject map and the derived schemas (no schema file can drift from the type); B wins for contract-first teams that keep schema files and want to check them before any application exists. Phase 1 (the on-demand entry point) is also what the B tool would call for the registry part, so it is not wasted under B. The guide shows the step; this plan edits no workflow (the orchestrator's hot spot).
+A wins when the application already has an integration-test stage, because it reuses the allow-list subject map and the derived schemas (no schema file can drift from the type); B wins for contract-first teams that keep schema files and want to check them before any application exists. Whether Phase 1 (the on-demand entry point) is built is Design Choice 6, not this choice; the B tool calls the provider's compatibility check directly. The guide shows the step; this plan edits no workflow (the orchestrator's hot spot).
 
 **Class:** Dilemma
 
@@ -144,7 +144,7 @@ Only A complies with the 1.0 scope: SPEC-000 lists cloud services without a free
 </details>
 
 <details>
-<summary><strong>6. The on-demand entry point returns Either and a report</strong></summary>
+<summary><strong>6. Whether the verifier gets a public on-demand entry point (tied to Design Choice 4)</strong></summary>
 
 ### Options Considered
 
@@ -153,14 +153,13 @@ Only A complies with the 1.0 scope: SPEC-000 lists cloud services without a free
 | **A) A public `ISchemaContractVerifier` with `VerifyAsync(CancellationToken)` returning `ValueTask<Either<EncinaError, SchemaContractReport>>`; the hosted service of #4594 calls it and fails the start on a `Left`** | One code path for the host and for CI; the failure is a value, the report names each subject and its outcome code | One more public interface; the internal class of #4594 becomes its implementer |
 | **B) Keep the verifier internal and let CI start the host** | No new public API | The check cannot run without the long-lived host and its other hosted services |
 
-### Chosen Option: **A - a public interface with an `Either` result**
+### Chosen Option: **A - a public interface with an `Either` result** (recommended, pending the maintainer)
 
 ### Rationale
 
-Operations return `Either<EncinaError, T>` and never signal a business outcome by exception, which a "host fails to start" is for the host only; a CI step needs the outcome as a value. The report carries subject names and outcome codes only, never schema text, URLs or credentials.
+The question matters mainly under Design Choice 4 option A. A wins when the pipeline needs a per-subject result without starting the host's other hosted services; its operation returns `Either<EncinaError, T>` (AGENTS.md section 3), and its report carries subject names and outcome codes only, never schema text, URLs or credentials; it follows the `IEncinaHealthCheck` precedent of an interface the host calls and a test calls on demand. B wins when a public interface is not worth its surface and the pipeline can start the host and read its exit result. Under B, Phase 1 (pull request 1) is not built, the guide of Phase 2 shows the host-start step instead, and pull request 1 drops out of the family merge order.
 
-**Class:** Trivial
-**Settled by:** AGENTS.md section 3 (Railway Oriented Programming: operations return `Either<EncinaError, T>`; ADR-001); the shape follows the `IEncinaHealthCheck` precedent of an interface the host calls on a schedule and a test calls on demand
+**Class:** Dilemma
 
 </details>
 
@@ -192,7 +191,7 @@ Pay-for-what-you-use (AGENTS.md section 1: every feature opt-in) is satisfied on
 
 ### Phase 1: The on-demand verification entry point (pull request 1)
 
-> **Goal**: A pipeline step or a test can verify the contracts without running the host.
+> **Goal**: A pipeline step or a test can verify the contracts without running the host (built only under Design Choice 6 option A).
 
 <details>
 <summary>Tasks</summary>
@@ -210,7 +209,7 @@ Pay-for-what-you-use (AGENTS.md section 1: every feature opt-in) is satisfied on
 
 ```text
 CONTEXT:
-- Issue #309, plan docs/plans/schema-registry-governance-implementation-plan-309.md. #4594 pull requests 1 to 4 are merged (the verifier exists). The Dilemmas of the plan are recommended, pending the maintainer: follow the Maintainer Decisions section if it exists.
+- Issue #309, plan docs/plans/schema-registry-governance-implementation-plan-309.md. #4594 pull requests 1 to 5 are merged (the verifier and its diagnostics exist); this phase is built only under Design Choice 6 option A. The Dilemmas of the plan are recommended, pending the maintainer: follow the Maintainer Decisions section if it exists.
 
 TASK:
 Add the public ISchemaContractVerifier and SchemaContractReport, make the internal verifier implement it, and register it, with tests.
@@ -237,7 +236,7 @@ REFERENCE FILES:
 <details>
 <summary>Tasks</summary>
 
-1. Through `docs-writer`: a section of the schema registry guide, "Verify contracts in a pipeline" (an integration-test example calling `ISchemaContractVerifier`, and a `Program` argument example that builds the host, verifies and exits non-zero on a `Left`; a workflow step example shown as text, not edited into any workflow) and "Registry and event upcasting" (the two are independent under the recommended answer: which governs what, and the manual order of registering a version and writing an upcaster); the package README of `Encina.SchemaRegistry`; the ADR for the answers to Design Choices 1, 3 and 4 (ADR number assigned when the ADR pull request opens).
+1. Through `docs-writer`: a section of the schema registry guide, "Verify contracts in a pipeline" (an integration-test example calling `ISchemaContractVerifier`, and a `Program` argument example that builds the host, verifies and exits non-zero on a `Left`; a workflow step example shown as text, not edited into any workflow) and "Registry and event upcasting" (the two are independent under the recommended answer: which governs what, and the manual order of registering a version and writing an upcaster); the package README of `Encina.SchemaRegistry`; the ADR for the answers to Design Choices 1, 3, 4 and 6 (ADR number assigned when the ADR pull request opens).
 2. `changelog.d/309-schema-registry-governance.added.md` (through `mechanical-fixer`); the `ROADMAP.md` line (the entry cites "Confluent/Azure Schema Registry"; Azure is #2696, post-1.0), through `docs-writer`.
 3. A comment on #309 mapping each acceptance criterion to its owner plan is written by the orchestrator, not by this plan (workers never comment on issues).
 
@@ -272,7 +271,7 @@ REFERENCE FILES:
 <details>
 <summary>Tasks</summary>
 
-1. Register `SchemaRegistryMarten = (12860, 12879)` in `src/Encina/Diagnostics/EventIdRanges.cs` (20 ids, claimed for this plan, packed from 12860), the row in `docs/engineering/eventid-block-registry.md`, the entry in `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs`, and the line in `src/Encina/PublicAPI.Unshipped.txt` (through `mechanical-fixer`): 4 files.
+1. Register `SchemaRegistryMarten = (12850, 12899)` in `src/Encina/Diagnostics/EventIdRanges.cs` (50 ids, claimed for this plan, packed from 12850), the row in `docs/engineering/eventid-block-registry.md`, the entry in `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs`, and the line in `src/Encina/PublicAPI.Unshipped.txt` (through `mechanical-fixer`): 4 files.
 
 </details>
 
@@ -284,10 +283,10 @@ CONTEXT:
 - Issue #309, Phase 3 (conditional pull request 3). AGENTS.md section 7.
 
 TASK:
-Register the EventId range 12860-12879 for Encina.SchemaRegistry.Marten in the four places.
+Register the EventId range 12850-12899 for Encina.SchemaRegistry.Marten in the four places.
 
 KEY RULES:
-- Register the range first; ids packed from 12860; run the architecture tests.
+- Register the range first; ids packed from 12850; run the architecture tests.
 
 REFERENCE FILES:
 - src/Encina/Diagnostics/EventIdRanges.cs
@@ -342,9 +341,9 @@ REFERENCE FILES:
 <details>
 <summary>Tasks</summary>
 
-1. `src/Encina.SchemaRegistry.Marten/Encina.SchemaRegistry.Marten.csproj` (references `Encina.SchemaRegistry` and `Encina.Marten`), `Encina.slnx`, `PublicAPI.Shipped.txt`, `PublicAPI.Unshipped.txt`, the manifest `Encina.SchemaRegistry.Marten.json`, project references in `tests/Encina.UnitTests`, `tests/Encina.GuardTests` and `tests/Encina.ContractTests`.
-2. `SchemaRegistryMartenErrors.cs` (`UpcasterMissing`, `FailedPrecondition`, constant message), `UpcasterCoverageVerifier.cs` (internal sealed `IHostedService`; opt-in through `SchemaRegistryMartenOptions.VerifyOnStartup`, default `false`; takes `IOptions<SchemaRegistryOptions>`, `EventUpcasterRegistry` and `IServiceProvider`, resolves the provider with `GetService` only when enabled, a missing provider is `provider_not_registered`; for every mapped event type and every version after the first, `CheckCompatibilityAsync(subject, schema, against: previous)`; a not-compatible version marks the type breaking; a breaking type with no `GetAllUpcasters()` entry whose `TargetEventType` equals the type fails the start with `upcaster_missing` and the type is never named in a log or an error, only the code; any other `Left` fails the start, fail closed), `SchemaRegistryMartenOptions.cs`, `ServiceCollectionExtensions.cs` (`AddEncinaSchemaRegistryMarten(this IServiceCollection, Action<SchemaRegistryMartenOptions>? = null)`, `TryAddEnumerable`, options registered).
-3. Unit tests of every branch with the in-memory provider and a real `EventUpcasterRegistry`, a guard test of the registration extension, a DI test with `ValidateOnBuild` and `ValidateScopes`.
+1. `src/Encina.SchemaRegistry.Marten/Encina.SchemaRegistry.Marten.csproj` (references `Encina.SchemaRegistry` and `Encina.Marten`), `Encina.slnx`, `PublicAPI.Shipped.txt`, `PublicAPI.Unshipped.txt`, the manifest `Encina.SchemaRegistry.Marten.json`, project references in `tests/Encina.UnitTests` and `tests/Encina.GuardTests`. Prerequisite: the #3420 slice that amends ADR-062 is merged (`upcaster_missing` is `FailedPrecondition`).
+2. `SchemaRegistryMartenErrors.cs` (`UpcasterMissing`, `FailedPrecondition`, constant message), `UpcasterCoverageVerifier.cs` (internal sealed `IHostedService`; opt-in through `SchemaRegistryMartenOptions.VerifyOnStartup`, default `false`; takes `IOptions<SchemaRegistryOptions>`, `EventUpcasterRegistry` and `IServiceProvider`, resolves the provider with `GetService` only when enabled, a missing provider is `provider_not_registered`; for every mapped event type and every version after the first, `CheckCompatibilityAsync(subject, schema, against: previous)`; a not-compatible version marks the type breaking; a breaking type with no `GetAllUpcasters()` entry whose `TargetEventType` equals the type fails the start with `upcaster_missing` and the type is never named in a log or an error, only the code; any other `Left` fails the start, fail closed), `SchemaRegistryMartenOptions.cs`, `ServiceCollectionExtensions.cs` (`AddEncinaSchemaRegistryMarten(this IServiceCollection, Action<SchemaRegistryMartenOptions>? = null)`, `TryAddEnumerable`, options registered; it also calls `TryAddSingleton<EventUpcasterRegistry>()`, the registration `AddEncinaMarten` makes at `src/Encina.Marten/ServiceCollectionExtensions.cs:264`, so the hosted service resolves in any registration order and both share one instance (AGENTS.md section 3, registration completeness); without `AddEncinaMarten` the registry is empty and a breaking type fails the start).
+3. Unit tests of every branch with the in-memory provider and a real `EventUpcasterRegistry`, a guard test of the registration extension, a DI test with `ValidateOnBuild` and `ValidateScopes` for the cases without `AddEncinaMarten` and with it before and after.
 
 </details>
 
@@ -353,7 +352,7 @@ REFERENCE FILES:
 
 ```text
 CONTEXT:
-- Issue #309, Phase 5 (conditional pull request 5). Pull request 4 is merged.
+- Issue #309, Phase 5 (conditional pull request 5). Pull request 4 and the #3420 slice that amends ADR-062 are merged.
 
 TASK:
 Create Encina.SchemaRegistry.Marten with the opt-in upcaster coverage verifier, its options and registration, with tests.
@@ -380,8 +379,8 @@ REFERENCE FILES:
 <details>
 <summary>Tasks</summary>
 
-1. Pull request 6: `Diagnostics/SchemaRegistryMartenLog.cs` (`[LoggerMessage]`, EventIds from 12860 packed: check started, type verified, check failed with the error code), the call sites in the verifier, the manifest edit, a unit test with a fake logger.
-2. Pull request 7: `tests/Encina.IntegrationTests/SchemaRegistry/UpcasterCoverageIntegrationTests.cs` and a collection definition combining the Apicurio fixture of #4594 PR 6 and the Marten PostgreSQL fixture of `tests/Encina.IntegrationTests/Infrastructure/Marten`, `[Trait("Category", "Integration")]`: a breaking version without an upcaster fails the start, with an upcaster registered it passes; manifest integration targets; the package README and the changelog fragment `309-schema-registry-upcasting.added.md` (through `docs-writer` and `mechanical-fixer`).
+1. Pull request 6: `Diagnostics/SchemaRegistryMartenLog.cs` (`[LoggerMessage]`, EventIds from 12850 packed: check started, type verified, check failed with the error code), the call sites in the verifier, the manifest edit, a unit test with a fake logger.
+2. Pull request 7: `tests/Encina.IntegrationTests/SchemaRegistry/UpcasterCoverageIntegrationTests.cs` and a collection definition combining the Apicurio fixture of #4594 PR 6 and the Marten PostgreSQL fixture of `tests/Encina.IntegrationTests/Infrastructure/Marten`, `[Trait("Category", "Integration")]`: a breaking version without an upcaster fails the start, with an upcaster registered it passes; the `ProjectReference` to `Encina.SchemaRegistry.Marten` in `tests/Encina.IntegrationTests/Encina.IntegrationTests.csproj`; manifest integration targets; the package README and the changelog fragment `309-schema-registry-upcasting.added.md` (through `docs-writer` and `mechanical-fixer`).
 
 </details>
 
@@ -396,7 +395,7 @@ TASK:
 Add the log class and the integration test of the satellite.
 
 KEY RULES:
-- EventIds only inside 12860-12879, packed; error codes only in logs.
+- EventIds only inside 12850-12899, packed; error codes only in logs.
 - Shared [Collection] fixtures only, no per-class containers, no Thread.Sleep.
 
 REFERENCE FILES:
@@ -486,12 +485,14 @@ REFERENCE FILES:
 | 2 | Guide section, README edit, ADR, changelog fragment, ROADMAP line | 5 | 380 |
 | 3 (conditional, D3 B) | `EventIdRanges.cs`, registry document, allocation test, `Encina` PublicAPI | 4 | 60 |
 | 4 (conditional, D3 B) | `ISchemaRegistryProvider`, in-memory provider, REST provider, PublicAPI, manifest, 2 unit test files, contract suite edit, test fakes edit, guard edit | 10 | 700 |
-| 5 (conditional, D3 B) | Satellite csproj, `Encina.slnx`, errors, options, verifier, registration, 2 PublicAPI, manifest, 3 test project references, unit test, guard test, DI test | 15 | 1,000 |
+| 5 (conditional, D3 B) | Satellite csproj, `Encina.slnx`, errors, options, verifier, registration, 2 PublicAPI, manifest, 2 test project references, unit test, guard test, DI test | 14 | 1,000 |
 | 6 (conditional, D3 B) | Log class, verifier call-site edits, manifest edit, unit test | 4 | 300 |
-| 7 (conditional, D3 B) | Integration test, collection definition, manifest edit, README, changelog fragment | 5 | 450 |
+| 7 (conditional, D3 B) | Integration test, collection definition, `Encina.IntegrationTests.csproj` reference, manifest edit, README, changelog fragment | 6 | 460 |
 | 8 (conditional, D4 B) | `check-schemas.cs`, self-test script, 2 fixture files, README | 5 | 500 |
 
-PR 1 needs #4594 pull requests 1 to 4; PR 2 follows PR 1. The conditional chain runs in order 3, 4, 5, 6, 7 only for Design Choice 3 option B (PR 4 also needs #259 pull request 2 merged or rebased, since both edit the provider interface; the order they merge in decides who rebases); PR 8 is independent and only for Design Choice 4 option B. Each builds alone: PR 1 adds an interface to a class that already exists and a registration; PR 4 changes the interface together with all its implementers and fakes; PR 5 adds a package that depends only on merged types. No existing interface other than `ISchemaRegistryProvider` changes, and a grep for its implementers and `new ` sites on `origin/main` finds none today (the package is not implemented yet), which must be re-run when PR 4 is briefed.
+**Family merge order** for the shared files (`ISchemaRegistryProvider`, the in-memory and REST providers, `RegistryWire`, `SchemaRegistryContractVerifier`), stated the same way in the plans of #259, #602 and #309: #4594 pull requests 1 to 5, then #309 pull request 1 (not built under #309 Design Choice 6 option B), then #602 pull requests 1 and 2, then #259 pull request 2, then #259 pull request 7, then #309 pull request 4 (conditional), then #602 pull request 7 (conditional). Each one starts after the earlier ones that are built have merged; a conditional one that is not built is skipped.
+
+PR 1 needs #4594 pull requests 1 to 5; PR 2 follows PR 1 (or #4594 pull request 5 when PR 1 is not built). The conditional chain runs in order 3, 4, 5, 6, 7 only for Design Choice 3 option B (PR 4 starts after #259 pull request 7 per the family order; PR 5 also needs the #3420 slice that amends ADR-062); PR 8 is independent and only for Design Choice 4 option B. Each builds alone: PR 1 adds an interface to a class that already exists and a registration; PR 4 changes the interface together with all its implementers and fakes; PR 5 adds a package that depends only on merged types. No existing interface other than `ISchemaRegistryProvider` changes, and a grep for its implementers and `new ` sites on `origin/main` finds none today (the package is not implemented yet), which must be re-run when PR 4 is briefed.
 
 Per-file targets (new files have no baseline; for files created by #4594 the numbers below are never lower than the row of its plan):
 
@@ -519,7 +520,7 @@ CRAP: the verifier methods stay under 10 by keeping one subject per private meth
 | Reference | What it defines | Use in this feature |
 |-----------|-----------------|---------------------|
 | Confluent Schema Registry API (`POST /compatibility/subjects/{subject}/versions/{version}`) | Compatibility against a given version | Phase 4 |
-| ADR-062 (R1, R2, R4, R7; `FailedPrecondition` valid per decision #3420 D4) | Error category contract | Error contract of the Summary |
+| ADR-062 (R1, R2, R4, R7; R2 bars `FailedPrecondition` until the #3420 slice amends it) | Error category contract | Error contract of the Summary |
 | ADR-054 (D3, D4) | Telemetry names; tenant tags only where multi-tenancy is on | Phase 8 |
 | ADR-052 | Cancellation propagates, is not an error | Phases 1 and 5 |
 | SPEC-000 section 6 and DEC-009 | 1.0 scope; Azure is post-1.0 | Design Choice 5 |
@@ -540,7 +541,7 @@ CRAP: the verifier methods stay under 10 by keeping one subject per private meth
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.SchemaRegistry.Marten` (new, conditional) | 12860-12879 (claimed, Core and messaging, 20 ids, packed from 12860) | Registered in Phase 3 only if Design Choice 3 is answered with option B; 12800-12829 is claimed by #602 and 12830-12859 by #259; no plan on `origin/main` or open plan pull request uses 12800-12899 or 40800-40899 (grep) |
+| `Encina.SchemaRegistry.Marten` (new, conditional) | 12850-12899 (claimed, Core and messaging, 50 ids, packed from 12850) | Registered in Phase 3 only if Design Choice 3 is answered with option B; 12800-12849 is claimed by #259 and 12900-12949 by #602 |
 | `Encina.SchemaRegistry` (#4594) | to be assigned by the orchestrator | The base chain of this plan adds no log |
 
 ### Estimated File Count
@@ -552,7 +553,7 @@ CRAP: the verifier methods stay under 10 by keeping one subject per private meth
 | Public API and manifests | 2 (+ 7) | `Encina.SchemaRegistry`; satellite and `Encina` |
 | Tests | 4 (+ 9) | Unit, guard, DI, integration, self-test |
 | Documentation | 5 (+ 3) | Guide, README, ADR, changelog fragment, ROADMAP line |
-| **Total** | **by the split table: 9 + 5 = 14 file touches in the base chain; 4 + 10 + 15 + 4 + 5 + 5 = 43 more in the conditional chains** | The split table is the authority |
+| **Total** | **by the split table: 9 + 5 = 14 file touches in the base chain; 4 + 10 + 14 + 4 + 6 + 5 = 43 more in the conditional chains** | The split table is the authority |
 
 ---
 
@@ -594,7 +595,7 @@ REFERENCE FILES:
 |---|----------|--------|-------|
 | 1 | Caching | ❌ | Not applicable: the verifier runs on demand or at startup, not per message; the provider's immutable-lookup cache of #4594 applies unchanged |
 | 2 | OpenTelemetry | ✅ | The verification calls go through the provider, whose counter and span (`encina.schemaregistry.requests`, `encina.schemaregistry.request`) are #4594's; no tenant tag, schemas are not tenant data |
-| 3 | Structured Logging | ✅ | Only the conditional satellite logs, range 12860-12879 claimed, error codes only; the verifier's own logs are #4594's |
+| 3 | Structured Logging | ✅ | Only the conditional satellite logs, range 12850-12899 claimed, error codes only; the verifier's own logs are #4594's |
 | 4 | Health Checks | ❌ | Not applicable: registry connectivity is the check of #4594; a startup verification is not a probe |
 | 5 | Validation | ✅ | The verifier validates every mapped subject against the registry before the host serves traffic; the report names outcome codes |
 | 6 | Resilience | ✅ | Registry calls go through the resilience handler of the #4594 client; the CI path uses the same client |
@@ -609,13 +610,14 @@ REFERENCE FILES:
 
 ## Prerequisites & Dependencies
 
-- #4594 pull requests 1 to 4 merged: Phase 1 edits files they create. #602 and #259 deliver the formats, references and serializers the umbrella lists; nothing in this plan waits on them except the conditional PR 4, which shares the provider interface with #259 pull request 2.
-- Design Choices 1, 3 and 4 answered when work on #309 starts; the answers go into `## Maintainer Decisions`. Design Choice 2 is answered once in the plan of #602.
+- #4594 pull requests 1 to 5 merged: Phase 1 edits files they create. #602 and #259 deliver the formats, references and serializers the umbrella lists; nothing in this plan waits on them except the conditional PR 4, which follows #259 pull request 7 in the family merge order.
+- #3420: the slice that amends ADR-062 is merged before the conditional pull request 5.
+- Design Choices 1, 3, 4 and 6 answered when work on #309 starts; the answers go into `## Maintainer Decisions`. Design Choice 2 is answered once in the plan of #602.
 - Docker for the conditional integration test only (Apicurio and PostgreSQL images pinned in one place each by the LTS-or-stable rule).
 
 ---
 
 ## Next Steps
 
-1. The maintainer answers Design Choices 1 to 4 when work on #309 starts; the answers go into `## Maintainer Decisions` and the markers are removed.
+1. The maintainer answers Design Choices 1 to 4 and 6 when work on #309 starts; the answers go into `## Maintainer Decisions` and the markers are removed.
 2. Pull requests 1 and 2 in order; the conditional chains only for the answers that require them.
