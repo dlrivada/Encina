@@ -75,6 +75,7 @@ public static class MartenAuditErrors
     public static EncinaError ResolutionForbidden() =>
         EncinaErrors.Create(
             code: ResolutionForbiddenCode,
+            category: ErrorCategory.Forbidden,
             message: "The principal is not allowed to resolve audit events. Nothing was resolved.",
             details: new Dictionary<string, object?>
             {
@@ -88,6 +89,7 @@ public static class MartenAuditErrors
     public static EncinaError ResolutionPrincipalRequired() =>
         EncinaErrors.Create(
             code: ResolutionPrincipalRequiredCode,
+            category: ErrorCategory.Unauthenticated,
             message: "Resolving an audit event requires an authenticated principal. Nothing was resolved.",
             details: new Dictionary<string, object?>
             {
@@ -101,6 +103,7 @@ public static class MartenAuditErrors
     public static EncinaError InvalidResolutionReason() =>
         EncinaErrors.Create(
             code: InvalidResolutionReasonCode,
+            category: ErrorCategory.Validation,
             message: "The resolution reason is not valid: it must be non-blank and at most 500 characters. Nothing was resolved.",
             details: new Dictionary<string, object?>
             {
@@ -114,6 +117,7 @@ public static class MartenAuditErrors
     public static EncinaError ResolutionEventNotFound() =>
         EncinaErrors.Create(
             code: ResolutionEventNotFoundCode,
+            category: ErrorCategory.NotFound,
             message: "The audit event to resolve was not found on the given trail. Nothing was resolved.",
             details: new Dictionary<string, object?>
             {
@@ -127,6 +131,7 @@ public static class MartenAuditErrors
     public static EncinaError InvalidResolutionField() =>
         EncinaErrors.Create(
             code: InvalidResolutionFieldCode,
+            category: ErrorCategory.Validation,
             message: "The field is not valid for the given audit trail and resolution kind. Nothing was resolved.",
             details: new Dictionary<string, object?>
             {
@@ -146,6 +151,7 @@ public static class MartenAuditErrors
         Exception? exception = null) =>
         EncinaErrors.Create(
             code: EncryptionFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Failed to encrypt PII fields for audit entry '{entryId}' using temporal key period '{period}'.",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -168,6 +174,7 @@ public static class MartenAuditErrors
         Exception? exception = null) =>
         EncinaErrors.Create(
             code: DecryptionFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Failed to decrypt PII fields for audit entry '{entryId}' from temporal key period '{period}'.",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -185,6 +192,7 @@ public static class MartenAuditErrors
     public static EncinaError KeyNotFound(string period) =>
         EncinaErrors.Create(
             code: KeyNotFoundCode,
+            category: ErrorCategory.Internal,
             message: $"Temporal encryption key for period '{period}' was not found. It may have been destroyed via crypto-shredding.",
             details: new Dictionary<string, object?>
             {
@@ -203,6 +211,7 @@ public static class MartenAuditErrors
         Exception? exception = null) =>
         EncinaErrors.Create(
             code: KeyDestructionFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Failed to destroy temporal keys older than '{olderThanUtc:O}'.",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -222,6 +231,7 @@ public static class MartenAuditErrors
         Exception? exception = null) =>
         EncinaErrors.Create(
             code: ProjectionFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Audit projection '{projectionName}' failed to process events.",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -241,6 +251,7 @@ public static class MartenAuditErrors
         Exception? exception = null) =>
         EncinaErrors.Create(
             code: QueryFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Audit query '{queryType}' failed.",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -260,6 +271,7 @@ public static class MartenAuditErrors
         Exception? exception = null) =>
         EncinaErrors.Create(
             code: StoreUnavailableCode,
+            category: ErrorCategory.Internal,
             message: $"Marten audit store is unavailable for operation '{operation}'.",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -276,6 +288,7 @@ public static class MartenAuditErrors
     public static EncinaError InvalidPeriod(string? period) =>
         EncinaErrors.Create(
             code: InvalidPeriodCode,
+            category: ErrorCategory.Validation,
             message: $"Invalid temporal key period: '{period ?? "(null)"}'. Period must be a non-empty string in the expected format (e.g., '2026-03', '2026-Q1', '2026').",
             details: new Dictionary<string, object?>
             {
@@ -291,6 +304,7 @@ public static class MartenAuditErrors
     public static EncinaError InvalidErasureReference() =>
         EncinaErrors.Create(
             code: InvalidErasureReferenceCode,
+            category: ErrorCategory.Validation,
             message: "The erasure reference is not valid: it needs a non-blank request id, a non-blank actor and a request date. No keys were destroyed.",
             details: new Dictionary<string, object?>
             {
@@ -305,6 +319,7 @@ public static class MartenAuditErrors
     public static EncinaError InvalidRetentionReference() =>
         EncinaErrors.Create(
             code: InvalidRetentionReferenceCode,
+            category: ErrorCategory.Validation,
             message: "The retention reference is not valid: it needs a non-blank policy id, a non-blank actor, a cutoff date and an execution date. No keys were destroyed.",
             details: new Dictionary<string, object?>
             {
@@ -332,6 +347,7 @@ public static class MartenAuditErrors
         string period) =>
         EncinaErrors.Create(
             code: ShreddedEntryCode,
+            category: ErrorCategory.Internal, // pending decision (#3735 D27): no caller yet
             message: $"Audit entry '{entryId}' has been crypto-shredded. PII fields for temporal period '{period}' are permanently unreadable.",
             details: new Dictionary<string, object?>
             {
