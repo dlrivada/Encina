@@ -338,7 +338,7 @@ public static class GDPRErrors
     public static EncinaError ProcessingActivityDuplicate(string requestTypeName) =>
         EncinaErrors.Create(
             code: ProcessingActivityDuplicateCode,
-            category: ErrorCategory.Internal, // pending decision (#3734 D39: narrow the EF catch to the unique-constraint case, then AlreadyExists; see #TBD)
+            category: ErrorCategory.Internal, // pending decision (#3734 D39: narrow the EF catch to the unique-constraint case, then AlreadyExists; see #4723)
             message: $"A processing activity is already registered for request type '{requestTypeName}'.",
             details: new Dictionary<string, object?>
             {
