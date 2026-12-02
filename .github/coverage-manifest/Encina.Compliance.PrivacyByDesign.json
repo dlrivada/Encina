@@ -224,7 +224,15 @@
         "unit"
       ],
       "defaultRule": "*Errors.cs",
-      "reason": "Static error factory methods — covered by unit tests"
+      "reason": "Static error factory methods — covered by unit tests",
+      "targets": {
+        "unit": 100,
+        "guard": 20
+      },
+      "justifications": {
+        "unit": "Unit tests call every error factory, including both module overloads of PurposeNotFound and DuplicatePurpose, and read back code, category and status (measured 100%).",
+        "guard": "Guard tests cover the null checks of the exception-taking StoreError factory (measured 22.4%)."
+      }
     },
     "PrivacyByDesignOptions.cs": {
       "defaultTests": [
