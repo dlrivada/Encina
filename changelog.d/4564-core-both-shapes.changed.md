@@ -1,0 +1,1 @@
+- **Core error classifier and outbound retry rules guard null errors** (#4564). `DefaultErrorClassifier.Classify` (the error classifier) and `OutboundRetryRules` (the outbound retry rules) now throw `ArgumentNullException` for a null `EncinaError` once `EncinaError` becomes a reference type (E-flip, #4567); on today's struct type the guard cannot fire.
