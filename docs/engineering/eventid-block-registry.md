@@ -8,7 +8,7 @@ nav_exclude: true
 
 This is a reference page (Diátaxis: reference) for a contributor or agent who needs to know which EventId ranges exist, which blocks plans have reserved and where the next block goes. The rule that governs it is the "10000+ zone" amendment of [ADR-021](../architecture/adr/021-eventid-uniqueness-enforcement.md); the summary for day-to-day work is section 7 of [AGENTS.md](../../AGENTS.md).
 
-The page is read by a test. `tests/Encina.UnitTests/Testing/Architecture/EventIdRegistryAgreementTests.cs` parses the two tables whose header rows are `Name | Block | Area | Zone` and `Block | Area | Owner | Status`, and fails when they disagree with `src/Encina/Diagnostics/EventIdRanges.cs`. Keep one row per line and no pipe character inside a cell. Every other table on this page has a different header and is not parsed.
+The page is read by a test. `tests/Encina.UnitTests/Testing/Architecture/EventIdRegistryAgreementTests.cs` parses the two tables whose header rows are `Name | Block | Area | Zone` and `Block | Area | Owner | Status`, and fails when they disagree with `src/Encina/Diagnostics/EventIdRanges.cs`. Keep one row per line and no pipe character inside a cell. The test also parses the table "Current block of each area" (header `Area | Base | Current block | Free from`) and fails when a Current block points past a block with free ids; the extent of an area is the highest id of any range in `EventIdRanges.cs` or of any registered or reserved block row inside the area. Every other table on this page has a different header and is not parsed.
 
 The git-ignored snapshot `artifacts/decisions/plan-batch/eventid-blocks.md` was the source of this registry. It is not the registry any more; this page is.
 
@@ -24,10 +24,25 @@ The git-ignored snapshot `artifacts/decisions/plan-batch/eventid-blocks.md` was 
 
 ## How to add a block
 
-1. Pick the next free 50 or 100 id slot in the current 1000 block of your area (area bases and the pick rule are in the ADR-021 amendment); open the next 1000 block of the area when the current one is full.
+1. Pick the next free packed 50 or 100 id slot of your area, starting at the first free id of the tail of its current block ("Free from" in "Current block of each area"; the rule is in the ADR-021 amendments). Open the next 1000 block only when the tail is full, and update that table in the same pull request.
 2. Add a row to the "Blocks" table with status `reserved` (a plan) or `registered` (code).
 3. When the code lands, register the range in `EventIdRanges.cs` in the same pull request, add the row to the "Registered ranges" table with Zone `zone`, and set the block row to `registered`.
 4. Run `dotnet test tests\Encina.UnitTests\Encina.UnitTests.csproj --filter "FullyQualifiedName~EventIdRegistryAgreementTests"` and the architecture tests (`EncinaEventIdAllocationTests`).
+
+## Current block of each area
+
+The current block of an area is the first 1000 block of the area that still has free ids after the area's #4007 migration extent; the unused tail of a partly used block is filled first (ADR-021 amendment of 2026-12-03, #4790). "Free from" is the first free id of that block. A plan claims the next free packed 50 or 100 id slot starting at "Free from", and opens the next block only when the tail is full, updating this table in the same pull request.
+
+| Area | Base | Current block | Free from |
+| --- | --- | --- | --- |
+| Core and messaging | 10000 | 12000-12999 | 12200 |
+| Database | 20000 | 20000-20999 | 20650 |
+| Caching | 30000 | 30000-30999 | 30350 |
+| Transports | 40000 | 40000-40999 | 40550 |
+| Security and compliance | 50000 | 52000-52999 | 52350 |
+| Observability and platform | 60000 | 60000-60999 | 60350 |
+| Testing and tooling | 70000 | 70000-70999 | 70050 |
+| Cloud and integration | 80000 | 80000-80999 | 80150 |
 
 ## Registered ranges
 
