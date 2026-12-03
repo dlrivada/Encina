@@ -134,6 +134,11 @@ public static class ConnectionExtensions
             return nextCursor;
         }
 
+        return ResolveFallbackCursor(previousCursor, nextCursor);
+    }
+
+    private static string ResolveFallbackCursor(string? previousCursor, string? nextCursor)
+    {
         return nextCursor ?? previousCursor ?? string.Empty;
     }
 
