@@ -383,7 +383,7 @@ public static class RepositoryErrors
             ["Reason"] = reason
         }.ToImmutableDictionary();
 
-        // pending decision (#3737 D15: five causes under one code, split by cause, then categorize each; see the mixed-cause follow-up)
+        // pending decision (#3737 D15: five causes under one code, split by cause, then categorize each; see #4810)
         return EncinaErrors.Create(InvalidOperationCode, ErrorCategory.Internal, message, details: details);
     }
 
