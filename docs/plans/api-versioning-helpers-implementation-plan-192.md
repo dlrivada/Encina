@@ -2,7 +2,7 @@
 
 > **Issue**: [#192](https://github.com/dlrivada/Encina/issues/192)
 > **Type**: Feature
-> **Complexity**: Medium (3 pull requests)
+> **Complexity**: Medium (4 pull requests)
 > **Milestone**: v0.18.0 — Integration & Platform Capabilities
 > **Sibling**: [#348](https://github.com/dlrivada/Encina/issues/348) (plan `docs/plans/api-versioning-integration-implementation-plan-348.md`). **This plan owns every shared piece**: the package, the registration, the HTTP version strategies, the deprecation and sunset headers, `IApiVersionContext` and the telemetry. #348 only adds on top.
 > **Provider category**: none (HTTP routing; no database, cache, transport or lock code)
@@ -32,6 +32,8 @@ Encina has no versioning code and no `Asp.Versioning` reference in `src/` or `te
 | Version context available in pipeline | Phase 1 (`IApiVersionContext`) |
 | Unit and integration tests, documentation | Phases 1-4 |
 
+**How #192 closes**: none of the four pull requests meets "version-aware handler resolution", which is proved by #348 Phase 2. The last pull request of this plan therefore says `Refs #192`, not `Fixes #192`; #192 can be closed once #348 Phase 2 is merged. If the maintainer picks #348 D2 option B or C, it stays open until that re-planned work is merged.
+
 **Third-party facts** (checked on 2026-12-03 against `api.nuget.org` and the XML documentation files inside the packages):
 
 | Package | Latest version | Used for |
@@ -43,7 +45,7 @@ Present in the XML documentation: the readers `UrlSegmentApiVersionReader`, `Que
 
 **Unverified** (nothing was executed; Phase 1 and Phase 3 prove each with a test before relying on it): the value of `RequestedApiVersion` when the default version is assumed; the exact format of the `Deprecation` header the library writes (RFC 9745 or another); whether `HasApiVersion` on an endpoint requires a version set; how the library's error responses combine with an application's `AddProblemDetails` customization.
 
-**Estimated scope**: about 1,900 lines (about 600 production, 950 tests, 350 documentation and metadata), 3 pull requests of at most 15 files each.
+**Estimated scope**: about 1,900 lines (about 600 production, 950 tests, 350 documentation and metadata), 4 pull requests of at most 15 files each.
 
 **Affected packages**: new `Encina.AspNetCore.Versioning` (Design Choice 1), `Encina` (EventId range), `Encina.OpenTelemetry` (meter registration).
 
@@ -65,7 +67,7 @@ Present in the XML documentation: the readers `UrlSegmentApiVersionReader`, `Que
 
 ### Rationale
 
-A wins when the dependency set of `Encina.AspNetCore` should stay limited to what every web application needs. B wins when the maintainer prefers fewer packages and treats versioning as part of ordinary web hosting. Under B the file paths of Phases 1-3 move into `src/Encina.AspNetCore/Versioning/` and the EventId range maps to that assembly; nothing else changes.
+A wins when the dependency set of `Encina.AspNetCore` should stay limited to what every web application needs. B wins when the maintainer prefers fewer packages and treats versioning as part of ordinary web hosting. Under B the file lists of all four phases are re-cut before any brief: code moves to `src/Encina.AspNetCore/Versioning/`; there is no new project, solution entry, `PublicAPI.Shipped.txt`, README or test project reference; the manifest is `Encina.AspNetCore.json`; the EventId range maps to that assembly; and the namespace and meter name are decided then.
 
 **Class:** Dilemma
 
@@ -173,7 +175,35 @@ A wins when negotiation errors are infrastructure responses that happen before a
 </details>
 
 <details>
-<summary><strong>7. Version negotiation is the library's, not Encina's</strong></summary>
+<summary><strong>7. What `CurrentVersion` and `RequestedVersion` mean (Dilemma D7)</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) `CurrentVersion` is the version that selected the matched endpoint, including an assumed default; `RequestedVersion` is only what the client sent; a version-neutral endpoint has no `CurrentVersion`** | Telemetry and deprecation count clients that send no version; the two properties say different things | Needs the raw requested value to tell "sent" from "assumed" |
+| **B) `CurrentVersion` is null when the client sent no version** | Reports only what the client said | Clients relying on the default are invisible in the metric and never flagged as deprecated; the two properties are redundant |
+| **C) As A, but a version-neutral endpoint reports the client's version as current** | Every versioned client is counted | Reports a version the endpoint does not declare, so deprecation cannot be derived and the metric tag is no longer bounded by declared versions |
+
+### Chosen Option: **A — the version that selected the endpoint** (recommended, pending the maintainer)
+
+### Rationale
+
+A wins when the question is which version a client is really being served. B wins if an assumed default must not count as use of a version. C wins if neutral endpoints must appear in version statistics.
+
+Definition under A:
+
+- `RequestedVersion`: the parsed version when `IApiVersioningFeature.RawRequestedApiVersion` is not null; otherwise null.
+- `CurrentVersion`: `IApiVersioningFeature.RequestedApiVersion` when the library fills it. If it stays null for an assumed default (unverified), the value the configured `IApiVersionSelector` selects for the endpoint's `ApiVersionModel`.
+- Null `CurrentVersion` and `IsDeprecated` false when there is no `HttpContext`, no matched endpoint, no version metadata or a version-neutral endpoint.
+- `IsDeprecated`: the endpoint's metadata lists `CurrentVersion` as deprecated.
+
+**Class:** Dilemma
+
+</details>
+
+<details>
+<summary><strong>8. Version negotiation is the library's, not Encina's</strong></summary>
 
 ### Options Considered
 
@@ -194,7 +224,7 @@ A wins when negotiation errors are infrastructure responses that happen before a
 </details>
 
 <details>
-<summary><strong>8. Registration and options</strong></summary>
+<summary><strong>9. Registration and options</strong></summary>
 
 ### Options Considered
 
@@ -230,24 +260,24 @@ Each phase is one pull request, builds alone and lands in order. Paths assume De
 3. `src/Encina.AspNetCore.Versioning/Encina.AspNetCore.Versioning.csproj`: framework reference `Microsoft.AspNetCore.App`, project reference `Encina`.
 4. `src/Encina.AspNetCore.Versioning/PublicAPI.Shipped.txt`.
 5. `src/Encina.AspNetCore.Versioning/PublicAPI.Unshipped.txt`.
-6. `src/Encina.AspNetCore.Versioning/README.md` (short; completed in Phase 3).
+6. `src/Encina.AspNetCore.Versioning/README.md` (short; completed in Phase 4).
 7. `ApiVersioningServiceCollectionExtensions.cs`: `IServiceCollection AddEncinaApiVersioning(this IServiceCollection services, Action<EncinaApiVersioningOptions>? configure = null)`; calls `AddApiVersioning`, `AddHttpContextAccessor`, `AddLogging`, `TryAddSingleton<IApiVersionContext, HttpApiVersionContext>`.
 8. `EncinaApiVersioningOptions.cs`: `Action<ApiVersioningOptions>? ConfigureVersioning { get; set; }` (default version, `AssumeDefaultVersionWhenUnspecified`, readers, `ReportApiVersions`, policies).
 9. `IApiVersionContext.cs` (namespace `Encina.AspNetCore.Versioning`): `ApiVersion? CurrentVersion { get; }`, `ApiVersion? RequestedVersion { get; }`, `bool IsDeprecated { get; }`.
-10. `HttpApiVersionContext.cs` (internal sealed): constructor `IHttpContextAccessor`. `RequestedVersion` from `HttpContext.RequestedApiVersion`; `IsDeprecated` from the endpoint's `ApiVersionMetadata`; all empty or `false` with no `HttpContext`.
+10. `HttpApiVersionContext.cs` (internal sealed): constructor `IHttpContextAccessor`. `CurrentVersion`, `RequestedVersion` and `IsDeprecated` exactly as defined in Design Choice 7.
 11. `.github/coverage-manifest/Encina.AspNetCore.Versioning.json`.
 12. `tests/Encina.UnitTests/Encina.UnitTests.csproj`: project reference.
 13. `tests/Encina.GuardTests/Encina.GuardTests.csproj`: project reference.
-14. `tests/Encina.UnitTests/AspNetCore/Versioning/ApiVersioningRegistrationTests.cs`: `ValidateOnBuild` and `ValidateScopes` provider; context empty without `HttpContext`; options pass-through.
-15. `tests/Encina.GuardTests/AspNetCore/Versioning/ApiVersioningRegistrationGuardTests.cs`.
+14. `tests/Encina.UnitTests/AspNetCore/Versioning/ApiVersioningRegistrationTests.cs`: `ValidateOnBuild` and `ValidateScopes` provider; options pass-through; the context without `HttpContext`; and the context over a `DefaultHttpContext` carrying a versioning feature and endpoint metadata (sent version, assumed default, deprecated, neutral).
+15. `tests/Encina.GuardTests/AspNetCore/Versioning/ApiVersioningRegistrationGuardTests.cs`: the null checks, one valid registration, and one read of the context with and without a versioned `DefaultHttpContext`.
 
 | File | unit | guard | contract | property | integration | Justification |
 |------|------|-------|----------|----------|-------------|---------------|
-| `ApiVersioningServiceCollectionExtensions.cs` | 95 | 90 | 0 | 0 | 80 | One method with a null check; guard tests run the valid call too |
-| `EncinaApiVersioningOptions.cs` | 100 | 100 | 0 | 0 | 100 | One property read by registration |
-| `HttpApiVersionContext.cs` | 90 | 60 | 0 | 0 | 90 | Guard tests build the provider and read the no-request path; the contract flag arrives in Phase 3 (target then 60) |
+| `ApiVersioningServiceCollectionExtensions.cs` | 95 | 90 | 0 | 0 | 0 | One method with a null check; guard tests run the valid call too |
+| `EncinaApiVersioningOptions.cs` | 100 | 100 | 0 | 0 | 0 | One property read by registration |
+| `HttpApiVersionContext.cs` | 90 | 60 | 0 | 0 | 0 | Guard tests read the context with and without a request |
 
-`IApiVersionContext.cs` has no executable code (all flags 0 for that reason). The 0 contract and property targets elsewhere: no shared contract and no input space worth generating.
+`IApiVersionContext.cs` has no executable code (all flags 0 for that reason). Integration is 0 in this pull request because it has no integration test; Phase 2 raises it. Contract is 0 until Phase 3 adds the contract test. Property is 0: no input space worth generating.
 
 </details>
 
@@ -255,7 +285,7 @@ Each phase is one pull request, builds alone and lands in order. Paths assume De
 <summary>Prompt for AI Agents — Phase 1</summary>
 
 ```text
-CONTEXT: Encina (.NET 10, nullable, Either-based CQRS library). Issue #192, plan docs/plans/api-versioning-helpers-implementation-plan-192.md. Asp.Versioning does HTTP version negotiation; Encina only connects it. Read the maintainer's answers to D1 and D2 before starting.
+CONTEXT: Encina (.NET 10, nullable, Either-based CQRS library). Issue #192, plan docs/plans/api-versioning-helpers-implementation-plan-192.md. Asp.Versioning does HTTP version negotiation; Encina only connects it. Read the maintainer's answers to D1, D2 and D7 before starting. If D1 or D2 is option B, or D7 is B or C, stop: the phase must be re-planned.
 TASK: Execute the "Tasks" list of Phase 1: create the package Encina.AspNetCore.Versioning with AddEncinaApiVersioning, EncinaApiVersioningOptions, IApiVersionContext and HttpApiVersionContext, the coverage manifest and the unit and guard tests. Verify with a test how RequestedApiVersion behaves when the default version is assumed, and record the result in the XML docs.
 KEY RULES: no [Obsolete]; TryAdd registrations; DI test with ValidateOnBuild and ValidateScopes; PublicAPI files updated; zero warnings; no own version parser or reader; guard tests live in tests/Encina.GuardTests; at most 15 files.
 REFERENCE FILES: src/Encina.AspNetCore/ServiceCollectionExtensions.cs; src/Encina.AspNetCore/Encina.AspNetCore.csproj; .github/coverage-manifest/Encina.AspNetCore.json; Directory.Packages.props.
@@ -282,13 +312,16 @@ REFERENCE FILES: src/Encina.AspNetCore/ServiceCollectionExtensions.cs; src/Encin
 12. `tests/Encina.UnitTests/AspNetCore/Versioning/ApiVersioningMiddlewareTests.cs`.
 13. `tests/Encina.GuardTests/AspNetCore/Versioning/ApiVersioningMiddlewareGuardTests.cs`.
 14. `tests/Encina.IntegrationTests/Encina.IntegrationTests.csproj`: project reference.
-15. `tests/Encina.IntegrationTests/AspNetCore/Versioning/ApiVersioningTelemetryIntegrationTests.cs` (TestHost, `[Trait("Category", "Integration")]`, no containers).
+15. `tests/Encina.IntegrationTests/AspNetCore/Versioning/ApiVersioningTelemetryIntegrationTests.cs` (TestHost, `[Trait("Category", "Integration")]`, no containers): registers through `AddEncinaApiVersioning` with options and reads `IApiVersionContext` for a sent, an assumed and a deprecated version.
 
 | File | unit | guard | contract | property | integration | Justification |
 |------|------|-------|----------|----------|-------------|---------------|
-| `ApiVersioningMiddleware.cs` | 95 | 70 | 0 | 0 | 80 | Both branches are reachable with a fake context; guard tests cover the constructor and the no-version path |
+| `ApiVersioningMiddleware.cs` | 95 | 70 | 0 | 0 | 80 | Guard tests cover the constructor checks and invoke it once with a version and once without |
 | `ApiVersioningApplicationBuilderExtensions.cs` | 100 | 100 | 0 | 0 | 100 | One checked call |
-| `Diagnostics/ApiVersioningDiagnostics.cs` | 100 | 0 | 0 | 0 | 80 | No parameters; guard tests only reach it by accident |
+| `Diagnostics/ApiVersioningDiagnostics.cs` | 100 | 0 | 0 | 0 | 80 | No parameters or checked input, so no guard test targets it |
+| `ApiVersioningServiceCollectionExtensions.cs` | 95 | 90 | 0 | 0 | 80 | Integration target raised from 0: the telemetry test registers through it |
+| `EncinaApiVersioningOptions.cs` | 100 | 100 | 0 | 0 | 100 | Integration target raised from 0: the test sets the property |
+| `HttpApiVersionContext.cs` | 90 | 60 | 0 | 0 | 80 | Integration target raised from 0: real requests read the context |
 
 `ApiVersioningLogMessages.cs` is source generated (no coverable lines). A changed `src/Encina.OpenTelemetry/ServiceCollectionExtensions.cs` keeps its manifest targets; measure it.
 
@@ -299,14 +332,14 @@ REFERENCE FILES: src/Encina.AspNetCore/ServiceCollectionExtensions.cs; src/Encin
 
 ```text
 CONTEXT: Pull request 1 of docs/plans/api-versioning-helpers-implementation-plan-192.md is merged. Read the maintainer's answer to D4.
-TASK: Execute the "Tasks" list of Phase 2. Register the EventId range 60550-60599 in EventIdRanges.cs and the block registry in the same pull request; first check that no registry row, docs/plans file or open PR claims it, and take the next free 50-id slot if one does (the #190/#191/#193 plans are being written in parallel).
+TASK: If D4 is option B, stop: the phase must be re-planned around a pipeline behavior. Otherwise execute the "Tasks" list of Phase 2. Register the EventId range 60550-60599 in EventIdRanges.cs and the block registry in the same pull request; first check that no registry row, docs/plans file or open PR claims it, and take the next free 50-id slot if one does (the #190/#191/#193 plans are being written in parallel).
 KEY RULES: [LoggerMessage] source generator; EventIds packed sequentially; counter tags only from declared versions; the middleware never changes the response; no exception is caught or swallowed; CRAP <= 10 per changed method.
 REFERENCE FILES: src/Encina.AspNetCore/EncinaContextMiddleware.cs; src/Encina/Diagnostics/EventIdRanges.cs; docs/engineering/eventid-block-registry.md; docs/architecture/adr/021-eventid-uniqueness-enforcement.md.
 ```
 
 </details>
 
-### Phase 3: Endpoint helper, strategy and header tests, documentation (pull request 3, 15 files, about 650 lines)
+### Phase 3: Endpoint helper and strategy and header tests (pull request 3, 9 files, about 450 lines)
 
 <details>
 <summary>Tasks</summary>
@@ -320,16 +353,11 @@ REFERENCE FILES: src/Encina.AspNetCore/EncinaContextMiddleware.cs; src/Encina/Di
 7. `tests/Encina.ContractTests/AspNetCore/Versioning/ApiVersionContextContractTests.cs`: with no request, nulls and `false`; with a versioned request, requested and current agree.
 8. `tests/Encina.IntegrationTests/AspNetCore/Versioning/ApiVersioningStrategyIntegrationTests.cs`: URL segment, query string, header, media type; unsupported and unspecified versions; one validated request per version.
 9. `tests/Encina.IntegrationTests/AspNetCore/Versioning/ApiVersioningHeaderIntegrationTests.cs`: `api-supported-versions`, `api-deprecated-versions`, `Sunset`, `Deprecation`, `Link`; assert the exact format the library writes.
-10. `src/Encina.AspNetCore.Versioning/README.md`.
-11. `docs/features/api-versioning.md` (guide with a Mermaid request flow and the configuration table).
-12. `changelog.d/192-api-versioning.added.md`.
-13. `docs/INVENTORY.md`.
-14. `docs/architecture/adr/`: new ADR "API versioning over Asp.Versioning" (number assigned when the ADR pull request opens).
-15. `docs/architecture/adr/index.md`.
 
 | File | unit | guard | contract | property | integration | Justification |
 |------|------|-------|----------|----------|-------------|---------------|
-| `ApiVersionEndpointConventionBuilderExtensions.cs` | 95 | 70 | 0 | 0 | 80 | Three outcomes (supported, deprecated, none); guard tests cover the null builder and the missing attribute |
+| `ApiVersionEndpointConventionBuilderExtensions.cs` | 95 | 70 | 0 | 0 | 80 | Guard tests cover the null builder, the missing attribute and one valid call with a supported and a deprecated version |
+| `HttpApiVersionContext.cs` | 90 | 60 | 60 | 0 | 90 | Contract raised from 0 by the contract test; integration raised by the strategy tests |
 
 </details>
 
@@ -337,10 +365,40 @@ REFERENCE FILES: src/Encina.AspNetCore/EncinaContextMiddleware.cs; src/Encina/Di
 <summary>Prompt for AI Agents — Phase 3</summary>
 
 ```text
-CONTEXT: Pull requests 1 and 2 of docs/plans/api-versioning-helpers-implementation-plan-192.md are merged. Read the maintainer's answers to D3, D5 and D6. If D3 is B, drop tasks 1, 4 and 5.
-TASK: Execute the "Tasks" list of Phase 3. Prove the four strategies and the headers on a TestHost application; assert what the library really sends, and correct the guide where the plan's "Unverified" list was wrong.
-KEY RULES: tests execute real package code; no Thread.Sleep; Shouldly through Encina.Testing.Shouldly; documentation pages go to docs-writer; changelog fragment, never CHANGELOG.md.
-REFERENCE FILES: src/Encina.AspNetCore/README.md; changelog.d/README.md; docs/architecture/adr/index.md; tests/Encina.IntegrationTests/AspNetCore/.
+CONTEXT: Pull requests 1 and 2 of docs/plans/api-versioning-helpers-implementation-plan-192.md are merged. Read the maintainer's answers to D3, D5 and D6. If D3 is B, drop tasks 1, 4 and 5; if D3 is C, or D5 or D6 is B, stop: the phase must be re-planned.
+TASK: Execute the "Tasks" list of Phase 3. Prove the four strategies and the headers on a TestHost application; assert what the library really sends, and record in the pull request where the plan's "Unverified" list was wrong, for Phase 4.
+KEY RULES: tests execute real package code; no Thread.Sleep; Shouldly through Encina.Testing.Shouldly.
+REFERENCE FILES: src/Encina.AspNetCore.Versioning/; tests/Encina.IntegrationTests/AspNetCore/; .github/coverage-manifest/Encina.AspNetCore.Versioning.json.
+```
+
+</details>
+
+### Phase 4: Documentation and test justifications (pull request 4, 8 files, about 350 lines)
+
+<details>
+<summary>Tasks</summary>
+
+1. `src/Encina.AspNetCore.Versioning/README.md`.
+2. `docs/features/api-versioning.md` (guide with a Mermaid request flow and the configuration table).
+3. `changelog.d/192-api-versioning.added.md`.
+4. `docs/INVENTORY.md`.
+5. `docs/architecture/adr/`: new ADR "API versioning over Asp.Versioning" (number assigned when the ADR pull request opens).
+6. `docs/architecture/adr/index.md`.
+7. `tests/Encina.LoadTests/AspNetCore/Versioning/ApiVersioning.md`: load test justification.
+8. `tests/Encina.BenchmarkTests/AspNetCore/Versioning/ApiVersioning.md`: benchmark justification.
+
+The pull request says `Refs #192` (see "How #192 closes").
+
+</details>
+
+<details>
+<summary>Prompt for AI Agents — Phase 4</summary>
+
+```text
+CONTEXT: Pull requests 1 to 3 of docs/plans/api-versioning-helpers-implementation-plan-192.md are merged.
+TASK: Execute the "Tasks" list of Phase 4: package README, guide, ADR, inventory, changelog fragment and the two justification files, describing what the code does today.
+KEY RULES: documentation pages go to docs-writer; every identifier named must exist in src/; justification files follow AGENTS.md section 9; changelog fragment, never CHANGELOG.md; say Refs #192, not Fixes.
+REFERENCE FILES: src/Encina.AspNetCore.Versioning/; changelog.d/README.md; docs/architecture/adr/index.md; AGENTS.md.
 ```
 
 </details>
@@ -370,7 +428,7 @@ REFERENCE FILES: src/Encina.AspNetCore/README.md; changelog.d/README.md; docs/ar
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.AspNetCore.Versioning` | `ApiVersioning` 60550-60599; 60550 and 60551 used | Area "Observability and platform" (base 60000), current block 60000-60999 per the #4790 decision (PR #4803). Registry rows end at 60349 and plans on `main` claim up to 60549 (#455); no open PR claimed 60550 or higher on 2026-12-03. Re-check at implementation |
+| `Encina.AspNetCore.Versioning` | `ApiVersioning` 60550-60599; 60550 and 60551 used | Area "Observability and platform" (base 60000), current block 60000-60999 per the maintainer's decision recorded on #4790. ADR-021 on `main` still says 61000-61999 until PR #4803 merges, so the registry rows depend on that merge or on the decision comment. Registry rows end at 60349 and plans on `main` claim up to 60549 (#455); no open PR claimed 60550 or higher on 2026-12-03. Re-check at implementation |
 
 ### Estimated File Count
 
@@ -378,16 +436,16 @@ REFERENCE FILES: src/Encina.AspNetCore/README.md; changelog.d/README.md; docs/ar
 |----------|-------|-------|
 | Production code and project files | 19 | New package plus two edits in `Encina` and one in `Encina.OpenTelemetry` |
 | Tests (including test project files) | 15 | unit, guard, contract, integration |
-| Documentation and metadata | 11 | READMEs, manifest, registry, guide, ADR, changelog |
+| Documentation, metadata and test justifications | 13 | READMEs, manifest, registry, guide, ADR, changelog, two `.md` justifications |
 
-Counts are per pull request touch: 15 files in each of the three.
+Counts are per pull request touch: 15, 15, 9 and 8 files.
 
 ### Test types not implemented
 
 | Type | Reason |
 |------|--------|
 | Property | No domain invariant; parsing belongs to the library |
-| Load, benchmark | The middleware adds a feature read and a counter increment; no shared state. Each gets its `.md` justification in the test project |
+| Load, benchmark | The middleware adds a feature read and a counter increment; no shared state. Each gets its `.md` justification (Phase 4, tasks 7 and 8) |
 
 ---
 
@@ -399,7 +457,7 @@ Counts are per pull request touch: 15 files in each of the three.
 ```text
 PROJECT CONTEXT: Encina is a pre-1.0 .NET 10 CQRS library with Either<EncinaError, T>. Issue #192 asks for API versioning helpers over Asp.Versioning.Http. Issue #348 builds on this plan and must not duplicate it.
 
-IMPLEMENTATION OVERVIEW: Phase 1 creates Encina.AspNetCore.Versioning (registration, options, IApiVersionContext). Phase 2 adds the middleware, the meter, the log events 60550-60551 and the EventId range. Phase 3 adds HasEncinaApiVersions<TRequest>(), the strategy and header integration tests, the guide, the ADR and the changelog fragment. One pull request per phase.
+IMPLEMENTATION OVERVIEW: Phase 1 creates Encina.AspNetCore.Versioning (registration, options, IApiVersionContext). Phase 2 adds the middleware, the meter, the log events 60550-60551 and the EventId range. Phase 3 adds HasEncinaApiVersions<TRequest>() and the strategy and header integration tests. Phase 4 adds the README, the guide, the ADR, the changelog fragment and the load and benchmark justifications. One pull request per phase.
 
 KEY PATTERNS: opt-in AddEncina* with TryAdd and a ValidateOnBuild DI test; library readers, parser and ApiVersion type only; per-file per-flag coverage targets as listed in each phase; [LoggerMessage] with registered ids; at most 15 files and 1500 changed lines per pull request.
 
@@ -414,7 +472,7 @@ REFERENCE FILES: docs/plans/api-versioning-helpers-implementation-plan-192.md; s
 
 | # | Function | Status | Notes |
 |---|----------|--------|-------|
-| 1 | Caching | ❌ | Nothing is read from a store; each version has its own request type, so existing query caching keys by type. The issue marked it deferred; no work is left to open an issue for |
+| 1 | Caching | ⏭️ | One request type can declare several versions; a handler that varies by `IApiVersionContext` would share one cache entry. Follow-up issue to be created (API versioning follow-ups) |
 | 2 | OpenTelemetry | ✅ | Activity tags and the `encina.api_versioning.requests` counter (Phase 2) |
 | 3 | Structured Logging | ✅ | Log scope and events 60550-60551 (Phase 2) |
 | 4 | Health Checks | ❌ | No external dependency |
@@ -422,17 +480,17 @@ REFERENCE FILES: docs/plans/api-versioning-helpers-implementation-plan-192.md; s
 | 6 | Resilience | ❌ | No external call |
 | 7 | Distributed Locks | ❌ | No shared state |
 | 8 | Transactions | ❌ | No writes |
-| 9 | Idempotency | ❌ | The idempotency key is the client's and is not changed by versioning |
-| 10 | Multi-Tenancy | ❌ | No tenant data; per-tenant version policies are not an acceptance criterion and can use the library's own extension points |
-| 11 | Module Isolation | ❌ | Module contract versions belong to #366, which leaves HTTP versions to `Asp.Versioning` |
-| 12 | Audit Trail | ❌ | A deprecated-version call is not a security or compliance event; the counter and event 60550 make it observable |
+| 9 | Idempotency | ⏭️ | A key reused across versions could replay another version's response. Same follow-up issue |
+| 10 | Multi-Tenancy | ⏭️ | Tenant-specific version policies. Same follow-up issue |
+| 11 | Module Isolation | ❌ | Cannot apply: HTTP versions are declared on each endpoint that a module maps, so there is no shared registration to scope; module contract versions are #366 |
+| 12 | Audit Trail | ⏭️ | Audit of calls to deprecated versions; until then the counter and event 60550 show them. Same follow-up issue |
 
 ---
 
 ## Prerequisites & Dependencies
 
 - No blocking prerequisite.
-- **#348**: depends on this plan; starts after pull request 3.
+- **#348**: depends on this plan; starts after pull request 4.
 - **#190** and **#193** (planned in parallel): endpoint organization. `HasEncinaApiVersions<TRequest>()` extends `IEndpointConventionBuilder`, so it composes with whatever they map. The `MapEncinaEndpoints(config => config.WithApiVersioning(...))` sketch of #192 is **not** delivered here: `MapEncinaEndpoints` does not exist and its shape belongs to those plans. They must also not claim EventIds 60550-60599.
 - **#191** (planned in parallel): see Design Choice 6.
 - **#446** (OpenAPI): version-per-document generation is its concern.
@@ -442,6 +500,6 @@ REFERENCE FILES: docs/plans/api-versioning-helpers-implementation-plan-192.md; s
 
 ## Next Steps
 
-1. The maintainer answers D1 to D6 when work starts.
-2. Adversarial review marks the Settled choices (7 and 8) as verified.
-3. Implement pull requests 1 to 3 in order, then #348.
+1. The maintainer answers D1 to D7 when work starts.
+2. Adversarial review marks the Settled choices (8 and 9) as verified.
+3. Implement pull requests 1 to 4 in order, then #348.
