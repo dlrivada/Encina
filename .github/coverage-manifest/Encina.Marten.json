@@ -330,13 +330,13 @@
       "targets": {
         "unit": 80,
         "guard": 10,
-        "contract": 10,
+        "contract": 23,
         "integration": 45
       },
       "justifications": {
         "unit": "Unit tests drive every failure path of the read model repository with a substituted session; measured 83.3% on 2026-11-12.",
         "guard": "Guard tests cover the null-argument paths of the public methods and the unknown-id result of GetByIdAsync; measured 15.3% on 2026-12-03.",
-        "contract": "Contract tests only instantiate the repository and check the IReadModelRepository contract; measured 10.2% on 2026-11-12.",
+        "contract": "Contract tests check the argument checks and the behaviour of GetByIdAsync (found and unknown id), StoreAsync and DeleteAsync through the IReadModelRepository contract with a substituted session; measured 24.7% on 2026-12-03.",
         "integration": "Integration tests run against Marten on PostgreSQL (Testcontainers) for the read model reads and writes; measured 46.8% on 2026-11-12."
       }
     },
