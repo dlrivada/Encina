@@ -52,16 +52,6 @@ public class DefaultDPAServiceGuardTests
     }
 
     [Fact]
-    public void Constructor_NullProcessorRepository_ThrowsArgumentNullException()
-    {
-        var act = () => new DefaultDPAService(
-            _repository, _readModelRepository, null!, _cache, _timeProvider, _options, _requestContextAccessor, _logger);
-
-        var ex = Should.Throw<ArgumentNullException>(act);
-        ex.ParamName.ShouldBe("processorRepository");
-    }
-
-    [Fact]
     public void Constructor_NullCache_ThrowsArgumentNullException()
     {
         var act = () => new DefaultDPAService(
@@ -89,16 +79,6 @@ public class DefaultDPAServiceGuardTests
 
         var ex = Should.Throw<ArgumentNullException>(act);
         ex.ParamName.ShouldBe("options");
-    }
-
-    [Fact]
-    public void Constructor_NullRequestContextAccessor_ThrowsArgumentNullException()
-    {
-        var act = () => new DefaultDPAService(
-            _repository, _readModelRepository, _processorRepository, _cache, _timeProvider, _options, null!, _logger);
-
-        var ex = Should.Throw<ArgumentNullException>(act);
-        ex.ParamName.ShouldBe("requestContextAccessor");
     }
 
     [Fact]

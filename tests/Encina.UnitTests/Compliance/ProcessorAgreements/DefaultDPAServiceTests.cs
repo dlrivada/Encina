@@ -1,6 +1,5 @@
 using Encina.Caching;
 using Encina.Compliance.ProcessorAgreements;
-using Encina.Compliance.ProcessorAgreements.Abstractions;
 using Encina.Compliance.ProcessorAgreements.Aggregates;
 using Encina.Compliance.ProcessorAgreements.Model;
 using Encina.Compliance.ProcessorAgreements.ReadModels;
@@ -8,7 +7,6 @@ using Encina.Compliance.ProcessorAgreements.Services;
 using Encina.Marten;
 using Encina.Marten.Projections;
 using LanguageExt;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Logging.Testing;
@@ -22,8 +20,8 @@ using static LanguageExt.Prelude;
 namespace Encina.UnitTests.Compliance.ProcessorAgreements;
 
 /// <summary>
-/// Unit tests for <see cref="DefaultDPAService"/>, including its tenant isolation (#3680) and the
-/// registration completeness of <see cref="ServiceCollectionExtensions.AddEncinaProcessorAgreements"/>.
+/// Unit tests for <see cref="DefaultDPAService"/>, including its tenant isolation (#3680); the
+/// DI-resolved regression tests are in <see cref="DefaultDPAServiceRegressionTests"/>.
 /// </summary>
 public sealed class DefaultDPAServiceTests
 {
@@ -549,6 +547,25 @@ public sealed class DefaultDPAServiceTests
             $"pa:tenant:tenant-a:dpa:active:{aggregate.ProcessorId}", Arg.Any<CancellationToken>());
     }
 
+#pragma warning disable CA2201
+    [Fact]
+    public async Task Mutation_WhenTheSaveThrows_ReturnsStoreErrorAndInvalidatesNothing()
+    {
+        // Arrange
+        var dpaId = Guid.NewGuid();
+        StubAggregate(dpaId, TenantA);
+        _repository.SaveAsync(Arg.Any<DPAAggregate>(), Arg.Any<CancellationToken>()).Throws(new Exception("down"));
+        var sut = CreateSut(TenantA, multiTenant: true);
+
+        // Act
+        var result = await sut.RenewDPAAsync(dpaId, _timeProvider.GetUtcNow().AddYears(2));
+
+        // Assert
+        CodeOf(result).ShouldBe("processor.store_error");
+        _cache.ReceivedCalls().ShouldBeEmpty();
+    }
+#pragma warning restore CA2201
+
     [Fact]
     public async Task Mutation_EmptyAmbientTenantOnANullTenantDPA_InvalidatesTheNullTenantKeys()
     {
@@ -887,12 +904,6 @@ public sealed class DefaultDPAServiceTests
                 IReadOnlyList<DPAReadModel> rows = query(store.AsQueryable()).ToList();
                 return Task.FromResult(Right<EncinaError, IReadOnlyList<DPAReadModel>>(rows));
             });
-
-    private void StubQueryError(string code) =>
-        _readModelRepository.QueryAsync(
-                Arg.Any<Func<IQueryable<DPAReadModel>, IQueryable<DPAReadModel>>>(),
-                Arg.Any<CancellationToken>())
-            .Returns(Left<EncinaError, IReadOnlyList<DPAReadModel>>(EncinaErrors.Create(code, "fault")));
 
     private DPAAggregate StubAggregate(Guid dpaId, string? tenantId)
     {
