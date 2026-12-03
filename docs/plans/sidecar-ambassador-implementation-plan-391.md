@@ -6,14 +6,7 @@
 > **Estimated Scope**: ~900 lines of production code + ~2,400 lines of tests
 > **Family**: Aspire (aspire-2): #424, #425, #382, #387. Related and merged on `main` as plans: #1233 (`Encina.Http`: outbound client, client certificates per client and tenant, auth providers), #607 (service discovery), #421 (the processor model for deployment publishers), #383 (BFF, in-process aggregation, no YARP), #454 (health probes). **This plan owns the `Encina.Sidecar` and `Encina.Sidecar.Host` projects, the `Yarp.ReverseProxy` pin and the EventId range `Sidecar` 80350-80399 (Cloud and integration zone).**
 
-> **Amendment 2026-12-03 (Refs #391, #4656): the ambassador's EventIds are an open choice, pending the maintainer.** Reason: the [plan of #4656](sidecar-colocation-implementation-plan-4656.md) claims ids 80357-80361 inside the `Sidecar` range this plan registers (80361 only with its D8 option C), while this plan gives its ambassador (pull request 5, which waits for #1233 and #607) 80355-80356. Design Choice 12 of that plan (Dilemma D11) is not decided:
->
-> | D11 option (#4656 plan) | Ambassador ids here | Effect |
-> |---|---|---|
-> | A: #4656 pull requests 4 and 6 wait for this plan's pull request 5 | 80355-80356 | This plan stays as written |
-> | B (recommended, pending the maintainer): they do not wait | 80362-80363 | #4656's pull requests need only this plan's pull requests 1 to 4 |
->
-> The text below still states 80355-80356 and is not renumbered until the maintainer decides D11. If B is chosen, these places change: Summary ("Delivered"), Phase 2 task 3, Phase 4 task 1, Phase 7 task 1 (including "80357-80399 spare"), pull request 5 of the split table, the Event ID Allocation table and row 3 of the Cross-Cutting Integration Matrix. B as written would also leave 80355-80356 unused (and 80361 without D8 option C), against the sequential packing rule of AGENTS.md section 7; the decision on D11 has to settle that.
+> **Amendment 2026-12-03 (Refs #391, #4656): Settled by rule (AGENTS.md section 7): A.** The ambassador keeps EventIds 80355-80356 and this plan stays as written. Pull requests 4 and 6 of the [plan of #4656](sidecar-colocation-implementation-plan-4656.md), which claims ids 80357-80361 in the `Sidecar` range, wait for this plan's pull request 5.
 
 ---
 
