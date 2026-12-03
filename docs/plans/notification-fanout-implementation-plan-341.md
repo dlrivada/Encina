@@ -835,6 +835,8 @@ Pull requests 7 and 8 gain a handler column and a handler-filtered replay, follo
 |---------|-------|-------|
 | `Encina` (new field `NotificationFanout`) | 13100-13149 | Ids 13100-13108 used, packed; the rest of the slot spare. A 50-id slot of the current Core and messaging block 13000-13999 (ADR-021); 13000-13099 are claimed by other plans |
 
+#4790 (open decision) asks whether the tail of 12200-12999 is filled first; if it is, these ids are re-pointed before registration.
+
 ### Estimated File Count
 
 | Category | Files | Notes |
