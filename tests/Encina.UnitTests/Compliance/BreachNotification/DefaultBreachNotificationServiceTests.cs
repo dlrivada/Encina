@@ -1,4 +1,5 @@
 using Encina.Caching;
+using Encina.Compliance.BreachNotification;
 using Encina.Compliance.BreachNotification.Abstractions;
 using Encina.Compliance.BreachNotification.Aggregates;
 using Encina.Compliance.BreachNotification.Model;
@@ -231,6 +232,104 @@ public sealed class DefaultBreachNotificationServiceTests
 
         result.IsLeft.ShouldBeTrue();
         result.Match(_ => { }, error => error.Message.ShouldContain("Invalid state transition"));
+    }
+
+    #endregion
+
+    // ========================================================================
+    // Invalid state transition versus infrastructure failure (#4774)
+    // ========================================================================
+
+    #region Invalid state transition versus infrastructure failure
+
+    public static TheoryData<string> Commands => new()
+    {
+        "Assess", "ReportToDPA", "NotifySubjects", "AddPhasedReport", "Contain", "Close"
+    };
+
+    [Theory]
+    [MemberData(nameof(Commands))]
+    public async Task Command_SaveThrowsInvalidOperationException_IsServiceErrorNotConflict(string command)
+    {
+        var breachId = Guid.NewGuid();
+        _repository
+            .LoadAsync(breachId, Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, BreachAggregate>(CreateAcceptingAggregate(breachId, command)));
+        _repository
+            .SaveAsync(Arg.Any<BreachAggregate>(), Arg.Any<CancellationToken>())
+            .Returns<Task<Either<EncinaError, Unit>>>(_ => throw new InvalidOperationException("session disposed"));
+
+        var result = await InvokeAsync(command, breachId);
+
+        ShouldBeServiceError(result);
+    }
+
+    [Theory]
+    [MemberData(nameof(Commands))]
+    public async Task Command_LoadThrowsInvalidOperationException_IsServiceErrorNotConflict(string command)
+    {
+        var breachId = Guid.NewGuid();
+        _repository
+            .LoadAsync(breachId, Arg.Any<CancellationToken>())
+            .Returns<Task<Either<EncinaError, BreachAggregate>>>(_ => throw new InvalidOperationException("session disposed"));
+
+        var result = await InvokeAsync(command, breachId);
+
+        ShouldBeServiceError(result);
+    }
+
+    [Theory]
+    [MemberData(nameof(Commands))]
+    public async Task Command_RejectedByAggregate_IsInvalidStateTransitionConflict(string command)
+    {
+        var breachId = Guid.NewGuid();
+        var closed = CreateAcceptingAggregate(breachId, "Close");
+        closed.Close("Done", "user-1", _timeProvider.GetUtcNow());
+        _repository
+            .LoadAsync(breachId, Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, BreachAggregate>(closed));
+
+        var result = await InvokeAsync(command, breachId);
+
+        var error = result.Match(_ => throw new ShouldAssertException("Expected Left"), e => e);
+        error.GetCode().IfNone(string.Empty).ShouldBe(BreachNotificationErrors.InvalidStateTransitionCode);
+        error.GetCategory().ShouldBe(ErrorCategory.Conflict);
+        await _repository.DidNotReceive().SaveAsync(Arg.Any<BreachAggregate>(), Arg.Any<CancellationToken>());
+    }
+
+    private static void ShouldBeServiceError(Either<EncinaError, Unit> result)
+    {
+        var error = result.Match(_ => throw new ShouldAssertException("Expected Left"), e => e);
+        error.GetCode().IfNone(string.Empty).ShouldBe(BreachNotificationErrors.ServiceErrorCode);
+        error.GetCategory().ShouldNotBe(ErrorCategory.Conflict);
+    }
+
+    private ValueTask<Either<EncinaError, Unit>> InvokeAsync(string command, Guid breachId) => command switch
+    {
+        "Assess" => _sut.AssessBreachAsync(breachId, BreachSeverity.Critical, 500, "Assessment", "user-42"),
+        "ReportToDPA" => _sut.ReportToDPAAsync(breachId, "DPA", "contact@dpa.example", "Report", "user-42"),
+        "NotifySubjects" => _sut.NotifySubjectsAsync(breachId, 100, "email", SubjectNotificationExemption.None, "user-42"),
+        "AddPhasedReport" => _sut.AddPhasedReportAsync(breachId, "Phase two", "user-42"),
+        "Contain" => _sut.ContainBreachAsync(breachId, "Isolated", "user-42"),
+        _ => _sut.CloseBreachAsync(breachId, "Resolved", "user-42")
+    };
+
+    // An aggregate in a state that accepts the command: NotifySubjects needs a DPA report, Close
+    // needs the subjects notified, every other command accepts a freshly detected breach.
+    private BreachAggregate CreateAcceptingAggregate(Guid id, string command)
+    {
+        var aggregate = CreateDetectedAggregate(id);
+        if (command is "NotifySubjects" or "Close")
+        {
+            aggregate.ReportToDPA("DPA", "contact@dpa.example", "Report", "user-3", _timeProvider.GetUtcNow());
+        }
+
+        if (command == "Close")
+        {
+            aggregate.NotifySubjects(100, "email", SubjectNotificationExemption.None, "user-4", _timeProvider.GetUtcNow());
+        }
+
+        return aggregate;
     }
 
     #endregion

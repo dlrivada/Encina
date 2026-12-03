@@ -744,6 +744,74 @@ public class DefaultConsentServiceTests
 
     #endregion
 
+    #region Invalid state transition versus infrastructure failure (#4774)
+
+    public static TheoryData<string> Transitions => new() { "Withdraw", "Renew", "ProvideReconsent" };
+
+    [Theory]
+    [MemberData(nameof(Transitions))]
+    public async Task Command_SaveThrowsInvalidOperationException_IsServiceErrorNotConflict(string command)
+    {
+        var consentId = Guid.NewGuid();
+        var aggregate = command == "ProvideReconsent"
+            ? CreateRequiresReconsentAggregate(consentId)
+            : CreateActiveAggregate(consentId);
+        _repository.LoadAsync(consentId, Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, ConsentAggregate>(aggregate));
+        _repository.SaveAsync(Arg.Any<ConsentAggregate>(), Arg.Any<CancellationToken>())
+            .Returns<Task<Either<EncinaError, Unit>>>(_ => throw new InvalidOperationException("session disposed"));
+
+        var result = await InvokeAsync(command, consentId);
+
+        ShouldBeServiceError(result);
+    }
+
+    [Theory]
+    [MemberData(nameof(Transitions))]
+    public async Task Command_LoadThrowsInvalidOperationException_IsServiceErrorNotConflict(string command)
+    {
+        var consentId = Guid.NewGuid();
+        _repository.LoadAsync(consentId, Arg.Any<CancellationToken>())
+            .Returns<Task<Either<EncinaError, ConsentAggregate>>>(_ => throw new InvalidOperationException("session disposed"));
+
+        var result = await InvokeAsync(command, consentId);
+
+        ShouldBeServiceError(result);
+    }
+
+    [Theory]
+    [MemberData(nameof(Transitions))]
+    public async Task Command_RejectedByAggregate_IsInvalidStateTransitionConflict(string command)
+    {
+        // Every one of these commands is rejected on a withdrawn consent.
+        var consentId = Guid.NewGuid();
+        _repository.LoadAsync(consentId, Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, ConsentAggregate>(CreateWithdrawnAggregate(consentId)));
+
+        var result = await InvokeAsync(command, consentId);
+
+        var error = result.Match(Right: _ => throw new ShouldAssertException("Expected Left"), Left: e => e);
+        error.GetCode().IfNone(string.Empty).ShouldBe(ConsentErrors.InvalidStateTransitionCode);
+        error.GetCategory().ShouldBe(ErrorCategory.Conflict);
+        await _repository.DidNotReceive().SaveAsync(Arg.Any<ConsentAggregate>(), Arg.Any<CancellationToken>());
+    }
+
+    private static void ShouldBeServiceError(Either<EncinaError, Unit> result)
+    {
+        var error = result.Match(Right: _ => throw new ShouldAssertException("Expected Left"), Left: e => e);
+        error.GetCode().IfNone(string.Empty).ShouldBe(ConsentErrors.ServiceErrorCode);
+        error.GetCategory().ShouldNotBe(ErrorCategory.Conflict);
+    }
+
+    private ValueTask<Either<EncinaError, Unit>> InvokeAsync(string command, Guid consentId) => command switch
+    {
+        "Withdraw" => _sut.WithdrawConsentAsync(consentId, "admin"),
+        "Renew" => _sut.RenewConsentAsync(consentId, "v2", "admin"),
+        _ => _sut.ProvideReconsentAsync(consentId, "v2", "web-form", "admin")
+    };
+
+    #endregion
+
     #region RenewConsentAsync
 
     [Fact]
