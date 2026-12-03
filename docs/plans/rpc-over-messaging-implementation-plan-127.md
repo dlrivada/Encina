@@ -658,7 +658,7 @@ REFERENCE FILES:
 <details>
 <summary>Tasks</summary>
 
-Each pull request adds `<Transport>RpcTransport.cs` (public sealed), `AddEncina<Transport>Rpc()` in the transport's `ServiceCollectionExtensions.cs`, PublicAPI and manifest lines, a unit test, a guard test, a contract test file, an integration test against a real broker or emulator (the existing `MessageBrokers/<Transport>` folders) and the README section. Pull request 5 (InMemory) also adds the abstract contract suite `tests/Encina.ContractTests/Messaging/RpcTransportContract.cs` that every adapter's integration test reuses, and the `Encina.Messaging` reference in `Encina.InMemory.csproj`.
+Each pull request adds `<Transport>RpcTransport.cs` (public sealed), `AddEncina<Transport>Rpc()` in the transport's `ServiceCollectionExtensions.cs`, PublicAPI and manifest lines, a unit test, a guard test, a contract test file, an integration test against a real broker or emulator (the existing `MessageBrokers/<Transport>` folders) and the README section. Pull request 5 (InMemory) also adds the abstract contract suite `tests/Encina.TestInfrastructure/Messaging/RpcTransportContract.cs` (shared by the contract and integration projects), its InMemory run in `tests/Encina.ContractTests/Messaging/`, and the `Encina.Messaging` reference in `Encina.InMemory.csproj`.
 
 RPC transport matrix (drafted locally, reviewed):
 
@@ -711,7 +711,7 @@ REFERENCE FILES:
 <summary>Tasks</summary>
 
 1. `Rpc/RpcDiagnostics.cs`: `ActivitySource` and `Meter` named `Encina.Messaging.Rpc` (the naming of the existing `Encina.Messaging.*` sources); counter `encina.messaging.rpc.calls`, histogram `encina.messaging.rpc.call.duration` (unit `s`), up-down counter `encina.messaging.rpc.pending`. Tags: transport name, outcome (error code), and the tenant id only when multi-tenancy is registered (ADR-054 D4). Client span `rpc send`, server span `rpc process` as its child (the single-message rule of ADR-054 D2); the trace headers travel in the envelope headers; semantic-convention keys come from the constants of #177 when present.
-2. `Rpc/RpcLog.cs` (`[LoggerMessage]`), range `MessagingRpc` **13200-13249** (Core and messaging, current block 13000-13999), ids packed: 13200 listener started, 13201 request received, 13202 unregistered name, 13203 tenant missing, 13204 deadline expired, 13205 reply publish failed, 13206 request failed (code), 13207 call timed out, 13208 late or duplicate reply discarded, 13209 pending limit reached, 13210 listener fault, 13211 tenant trust enabled, 13212 invalid payload or reply address, 13213 send failed. Adapters report faults to the client or server, which logs them, so no transport package needs ids.
+2. `Rpc/RpcLog.cs` (`[LoggerMessage]`), range `MessagingRpc` **13100-13149** (Core and messaging area, block 13000-13999), ids packed: 13100 listener started, 13101 request received, 13102 unregistered name, 13103 tenant missing, 13104 deadline expired, 13105 reply publish failed, 13106 request failed (code), 13107 call timed out, 13108 late or duplicate reply discarded, 13109 pending limit reached, 13110 listener fault, 13111 tenant trust enabled, 13112 invalid payload or reply address, 13113 send failed. Per #4790 (decided), the 12200-12999 tail is filled first; it has no free slot, so this plan takes the next free one. Adapters report faults to the client or server, which logs them, so no transport package needs ids.
 3. `EventIdRanges.cs`, the registry row (`reserved` to `registered`), the `AssemblyRanges` map of `EncinaEventIdAllocationTests`, `Encina` PublicAPI, manifests, unit tests with a meter and activity listener.
 
 </details>
@@ -727,7 +727,7 @@ TASK:
 Add the diagnostics and log class and register the EventId range.
 
 KEY RULES:
-- Register MessagingRpc = (13200, 13249) before using an id; re-check #4790 and open plan branches for the slot.
+- Register MessagingRpc = (13100, 13149) before using an id; re-check the registry and the open plan branches for the slot.
 - Instrument names lowercase and dot separated, durations in seconds (ADR-054); tenant tag only when tenancy is on.
 - Log error codes and validated ids only; StartActivity may return null.
 
@@ -877,7 +877,7 @@ REFERENCE FILES:
 | 13 | Decorator, registration, PublicAPI, manifest, unit, guard, DI test | 7 | 500 |
 | 14 | ADR, ADR index, guide, READMEs, inventory, changelog fragment | 6 | 450 |
 
-Order: 1, 2, 3, 4, 5; then 6 to 12 in any order (6 first, because it carries the integration targets of the core); 15 after 6 and 16 after 7; 13 waits for #4380 and #742; 14 last (the ADR part may open first). Each pull request builds alone: 15 and 16 remove members whose only callers on `origin/main` are the publishers' own unit, guard and error-category tests (`git grep RequestAsync`; the `RequestAsync` in `tests/Encina.NBomber` is the NATS client's own; re-checked at work start). Under Design Choice 2 B pull request 16 drops; under C both drop. Shared files and merge order: `Encina.Messaging` PublicAPI and manifest are edited by 1 to 4 (in order); `EventIdRanges.cs`, the registry and the allocation test are also edited by the #248 and #131 plans (13250-13299, 13300-13349) and by #341 and #342; the one merged second rebases. Transport `ServiceCollectionExtensions.cs` and PublicAPI files are also edited by #4392 and #4543; the later pull request rebases. A pull request that measures over 15 files or 1,500 lines when briefed is split again.
+Order: 1, 2, 3, 4, 5; then 6 to 12 in any order (6 first, because it carries the integration targets of the core); 15 after 6 and 16 after 7; 13 waits for #4380 and #742; 14 last (the ADR part may open first). Each pull request builds alone: 15 and 16 remove members whose only callers on `origin/main` are the publishers' own unit, guard and error-category tests (`git grep RequestAsync`; the `RequestAsync` in `tests/Encina.NBomber` is the NATS client's own; re-checked at work start). Under Design Choice 2 B pull request 16 drops; under C both drop. Shared files and merge order: `Encina.Messaging` PublicAPI and manifest are edited by 1 to 4 (in order); `EventIdRanges.cs`, the registry and the allocation test are also edited by the #248 and #131 plans (13150-13199, 13200-13249) and by other messaging plans; the one merged second rebases. Transport `ServiceCollectionExtensions.cs` and PublicAPI files are also edited by #4392 and #4543; the later pull request rebases. A pull request that measures over 15 files or 1,500 lines when briefed is split again.
 
 ---
 
@@ -909,7 +909,7 @@ Order: 1, 2, 3, 4, 5; then 6 to 12 in any order (6 first, because it carries the
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.Messaging` (`MessagingRpc`, new) | 13200-13249, ids 13200-13213 | Current Core block 13000-13999 (ADR-021). Taken: 13000-13099 (plans #642, #645), 13100-13149 (#341), 13150-13199 (#342); no other claim on `origin/main` or the open plan branches. Every 50-id slot of 12200-12999 is claimed by a plan on `main`. #4790 (open decision) asks whether the tail of 12200-12999 is filled first; if it is, these ids are re-pointed before registration. |
+| `Encina.Messaging` (`MessagingRpc`, new) | 13100-13149, ids 13100-13113 | Core and messaging block 13000-13999 (ADR-021); 13000-13099 is taken by the plans of #642 and #645. Per #4790 (decided), the 12200-12999 tail is filled first; it has no free slot, so this plan takes the next free one. |
 | Transport packages | none | Adapters report faults to the core, which logs them |
 
 ### Estimated File Count
@@ -960,7 +960,7 @@ REFERENCE FILES:
 |---|----------|--------|-------|
 | 1 | Caching | ❌ | Not applicable: replies are never cached; the Redis claim of Design Choice 21 is a coordination key, not a cache |
 | 2 | OpenTelemetry | ✅ | Phase 4: source, meter, tenant tag only with tenancy (ADR-054 D4) |
-| 3 | Structured Logging | ✅ | Phase 4: `MessagingRpc` 13200-13249 |
+| 3 | Structured Logging | ✅ | Phase 4: `MessagingRpc` 13100-13149 |
 | 4 | Health Checks | ✅ | `RpcServerHealthCheck` (pull request 3); broker health stays with the transport health checks |
 | 5 | Validation | ✅ | Options, wire values, names and reply addresses; request validation runs in the responder's pipeline |
 | 6 | Resilience | ✅ | Phase 5: breaker decorator; retry from the request pipeline (Design Choice 12) |
