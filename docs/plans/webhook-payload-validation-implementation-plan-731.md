@@ -499,11 +499,11 @@ docs/plans/multitenancy-spec002-implementation-plan-1257.md.
 
 Pull request 4, 15 files:
 
-1. `src/Encina/Diagnostics/EventIdRanges.cs`: `Webhooks = (60600, 60649)`
+1. `src/Encina/Diagnostics/EventIdRanges.cs`: `Webhooks = (60650, 60699)`
 2. `src/Encina/PublicAPI.Unshipped.txt`
 3. `docs/engineering/eventid-block-registry.md` (registered table and blocks table)
 4. `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs` (`["Encina.Webhooks"]`)
-5. `Diagnostics/WebhookLog.cs` (`[LoggerMessage]` 60600-60610: accepted, signature refused, stale, oversize, replay refused, secret unavailable (Error), validation failed, validation disabled, dispatch failed, in progress, rejection audit failed)
+5. `Diagnostics/WebhookLog.cs` (`[LoggerMessage]` 60650-60660: accepted, signature refused, stale, oversize, replay refused, secret unavailable (Error), validation failed, validation disabled, dispatch failed, in progress, rejection audit failed)
 6. `Diagnostics/WebhookDiagnostics.cs` (`ActivitySource` and `Meter` named `Encina.Webhooks`; counters `encina.webhooks.deliveries` tagged `source` and `outcome`)
 7. `Ingestion/WebhookRequestData.cs` (raw body, headers, form fields, route tenant)
 8. `Ingestion/WebhookEventIdExtractor.cs` (header name or JSON pointer)
@@ -523,10 +523,10 @@ Pull request 4, 15 files:
 <summary>Prompt for AI Agents — Phase 3</summary>
 
 ```text
-CONTEXT: Verifier, secrets and replay guard exist. EventIds 60600-60649 are reserved by this plan.
+CONTEXT: Verifier, secrets and replay guard exist. EventIds 60650-60699 are reserved by this plan.
 TASK: Register EventIdRanges.Webhooks first, then add the log messages, diagnostics, request data, event-id extractor,
 WebhookIngestionProcessor and the OpenTelemetry registration, exactly the 15 files of the phase 3 list.
-KEY RULES: re-check 60600-60649 against the registry, src, docs/plans and open pull request diffs before registering;
+KEY RULES: re-check 60650-60699 against the registry, src, docs/plans and open pull request diffs before registering;
 pack ids sequentially; step order of Design Choice 4; keys only from verified content (Design Choice 14); no tenant
 oracle (Design Choice 7); oversize stops before the signature; validation through
 ValidationOrchestrator; never log payloads, secrets, signatures or EncinaError.Message (code or ForLogging only).
@@ -698,7 +698,7 @@ REFERENCE FILES: .claude/skills/encina-docs/SKILL.md, this plan, SPEC-002 REQ-03
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.Webhooks` | 60600-60649 `Webhooks` | Observability and platform area: ADR-021 lists ASP.NET Core there, and the package is an ASP.NET Core HTTP receiver (Cloud and integration covers serverless and cloud service integrations, Transports message transports). Tail-first pick (#4790 option A, maintainer decision of 2026-12-03, pull request #4803): free from 60350, with 60350-60549 claimed by merged plans and 60550-60599 by the #192 plan, so 60600 is the next packed 50 slot. Ids 60600-60610 used. No use of 60600-60649 found in the registry, `src/`, `docs/plans`, the remote `docs/plan-*` branches or the open pull request diffs on 2026-12-03; re-check before registering |
+| `Encina.Webhooks` | 60650-60699 `Webhooks` | Observability and platform area: ADR-021 lists ASP.NET Core there, and the package is an ASP.NET Core HTTP receiver (Cloud and integration covers serverless and cloud service integrations, Transports message transports). Tail-first pick (#4790 option A, maintainer decision of 2026-12-03, pull request #4803): free from 60350, with 60350-60549 claimed by merged plans, 60550-60599 by `ApiVersioning` (#4820, #4821) and 60600-60649 by `AspNetCoreWebApi` (the #190, #191 and #193 plans, #4824 to #4826), so 60650 is the next packed 50 slot. Ids 60650-60660 used. No use of 60650-60699 found in the registry, `src/`, `docs/plans` on `main`, the remote `docs/plan-*` branches or the open pull request diffs on 2026-12-03; re-check before registering |
 
 ### Estimated File Count
 
@@ -723,7 +723,7 @@ diagnostics and processor; ASP.NET Core endpoint, identity and DI; duplicate out
 database providers; documentation. Maintainer answers to every Dilemma are required before the dependent phase.
 KEY PATTERNS: fail closed; verify before parsing or storing; constant-time comparison; TimeProvider; secrets
 [JsonIgnore] with ToString override; ValidationOrchestrator; Inbox through IIdempotentRequest and an explicit
-idempotency key; keys only from verified content; no tenant oracle; EventIds 60600-60649; no payload, secret or EncinaError.Message in logs; per-file numeric targets.
+idempotency key; keys only from verified content; no tenant oracle; EventIds 60650-60699; no payload, secret or EncinaError.Message in logs; per-file numeric targets.
 REFERENCE FILES: src/Encina.Security.AntiTampering/, src/Encina.Messaging/Inbox/, src/Encina/Validation/,
 src/Encina/Identity/, src/Encina.AspNetCore/ProblemDetailsExtensions.cs.
 ```
@@ -738,7 +738,7 @@ src/Encina/Identity/, src/Encina.AspNetCore/ProblemDetailsExtensions.cs.
 |---|----------|--------|-------|
 | 1 | Caching | ❌ | Inbound events are never cached; the nonce store is replay state, not a cache of results |
 | 2 | OpenTelemetry | ✅ | Activity per delivery and counters, phase 3 |
-| 3 | Structured Logging | ✅ | `[LoggerMessage]` 60600-60610, phase 3 |
+| 3 | Structured Logging | ✅ | `[LoggerMessage]` 60650-60660, phase 3 |
 | 4 | Health Checks | ✅ | `WebhookHealthCheck` over the nonce store, phases 2b and 4 |
 | 5 | Validation | ✅ | `ValidationOrchestrator`, 3 providers, phases 3 and 5 |
 | 6 | Resilience | ❌ | Inbound only; the vendor retries. Outbound delivery is not part of this plan |
