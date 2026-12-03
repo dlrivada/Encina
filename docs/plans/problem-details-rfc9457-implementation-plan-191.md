@@ -17,7 +17,9 @@ This plan delivers: structured validation errors in core, RFC 9457 members in th
 
 **Affected packages**: `Encina` (core: one metadata key and the validation orchestrator), `Encina.AspNetCore`.
 
-**Provider category**: none (HTTP response formatting). Cloud: `Encina.AwsLambda` (`ApiGatewayResponseExtensions.cs`) and `Encina.AzureFunctions` (`HttpResponseDataExtensions.cs`) hold their own mappings; they are out of this issue (see Next Steps).
+**Provider category**: none (HTTP response formatting). Cloud: `Encina.AwsLambda` (`ApiGatewayResponseExtensions.cs`) and `Encina.AzureFunctions` (`HttpResponseDataExtensions.cs`) hold their own mappings; their parity is #4827 (choice 11).
+
+**Test types**: contract tests for the response body shape (Phase 2, with the `ContractTests` reference). Property tests: not planned, because the only invariant is one grouping step covered by unit cases. Load and benchmark tests: not planned, with justification files in Phase 4 (error path, no shared state, no hot path). The existing `ProblemDetailsExtensionsTests` already cover the status of the error categories; Phase 2 keeps them.
 
 ---
 
@@ -30,38 +32,38 @@ This plan delivers: structured validation errors in core, RFC 9457 members in th
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Keep the ASP.NET Core default (an RFC 9110 section URI per status); the code stays in `errorCode`** | Nothing to host or own; no new option | `type` identifies the status, not the problem type |
-| **B) `urn:encina:error:{code}` for coded errors** | Identifies the problem type; stable; no domain needed | Not dereferenceable; bakes the library name, which changes after 1.0 (`AGENTS.md` §1) |
-| **C) Option `ProblemTypeBaseUri` (default `null` = A); when set, `type` is `{base}/{code}`** | Applications publish their own documentation pages; no vendor domain in the library | One more option; two shapes to test |
+| **A) Keep the ASP.NET Core default (an RFC 9110 section URI per status)** | Nothing to host or own; no new option; adds no second place that carries a code | `type` identifies the status, not the problem type |
+| **B) `urn:encina:error:{published errorCode}`** | Identifies the problem type; stable; no domain needed | Not dereferenceable; bakes the library name, which changes after 1.0 (`AGENTS.md` §1) |
+| **C) Option `ProblemTypeBaseUri` (default `null` = A); when set, `type` is `{base}/{published errorCode}`** | Applications publish their own documentation pages; no vendor domain in the library | One more option; two shapes to test; most types name only a category (see below) |
 
 ### Chosen Option: **C - opt-in base URI** (recommended, pending the maintainer)
 
 ### Rationale
 
-RFC 9457 section 3.1.1 treats `type` as the identifier of the problem type and recommends that a locator be dereferenceable. Only the application can serve those pages. The issue's `https://encina.dev/errors/{code}` sketch assumes a domain this repository does not document.
+RFC 9457 section 3.1.1 treats `type` as the identifier of the problem type and recommends that a locator be dereferenceable. Only the application can serve those pages. The issue's `https://encina.dev/errors/{code}` sketch assumes a domain this repository does not document. Under #3426 (choice 2) the published value is the category slug except for `Validation`, so B and C identify an exact error only for validation failures.
 
 - Class: Dilemma
 
 </details>
 
 <details>
-<summary><strong>2. <code>type</code> for a code-less error</strong></summary>
+<summary><strong>2. Which code a custom <code>type</code> may be built from</strong></summary>
 
 ### Options Considered
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) No Encina `type` (framework default, equivalent to `about:blank` semantics)** | Truthful: there is no problem type to identify | A client cannot branch on `type` for these |
-| **B) A synthetic `{base}/unknown`** | Every body has a custom `type` | Invents a problem type that carries no meaning |
+| **A) Only the value #3426 publishes in `errorCode`** | `type` never reveals more than `errorCode`; code-less errors need no special case | Most types are category-level |
+| **B) The internal error code** | One page per code | Publishes the subsystem names #3426 removes, through a second member |
 
-### Chosen Option: **A - no custom type**
+### Chosen Option: **A - the published value**
 
 ### Rationale
 
-RFC 9457 section 4.2.1 reserves `about:blank` for problems with no semantics beyond the status code, which is exactly an error without a code. `errorCode` is already omitted for it.
+The maintainer decided #3426 (D2): `errorCode` carries the category slug for every error, and the exact code only for `Validation`. B would undo that decision. #3426 is open and not implemented (today `ToProblemDetails` still publishes the full code), so no custom `type` is written before its helper exists.
 
 - Class: Settled
-- Settled by: RFC 9457 section 4.2.1, https://www.rfc-editor.org/rfc/rfc9457.html#section-4.2.1
+- Settled by: #3426 maintainer decision D2 of 2026-11-30 (issue comment)
 
 </details>
 
@@ -113,7 +115,7 @@ An application that also uses `AddProblemDetails()` gets one format on every err
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Written for the `Validation` category by default; option `IncludeValidationErrorsInProblemDetails` (default `true`) turns it off** | A 400 tells the caller what to fix; matches ASP.NET Core model validation | A validator message that quotes stored data reaches the client |
+| **A) Written for the `Validation` category by default; option `IncludeValidationErrorsInProblemDetails` (default `true`) turns it off** | A 400 tells the caller what to fix; matches ASP.NET Core model validation | A validator message that quotes stored data reaches the client; a `ValidationFailed` from a nested internal `Send` propagates to the host, so field names of an internal request reach the client |
 | **B) Same option, default `false`** | Same fail-closed posture as `detail` | Out of the box a validation 400 still names no field |
 | **C) Only under the existing `IncludeErrorMessageInProblemDetails` Development guard** | One switch | Production clients never get field errors, which the issue asks for |
 
@@ -135,17 +137,16 @@ Field errors are authored for the caller who sent the input, unlike `EncinaError
 | Option | Pros | Cons |
 |--------|------|------|
 | **A) `details[EncinaErrorMetadataKeys.ValidationErrors]` holding `IReadOnlyList<ValidationError>`** | Existing host-read mechanism; no change to `EncinaError` | Untyped dictionary value |
-| **B) A typed property on `EncinaError`** | Strongly typed | Changes the core carrier that ADR-064 is about to replace |
+| **B) A typed property on `EncinaError`** | Strongly typed; the contract is visible in the type | Changes the core carrier that ADR-064 is about to replace |
 | **C) Parse `EncinaError.Message`** | No core change | Fragile; commas and colons appear inside messages |
 
-### Chosen Option: **A - details key**
+### Chosen Option: **A - details key** (recommended, pending the maintainer)
 
 ### Rationale
 
-ADR-062 defines `EncinaErrorMetadataKeys` as the keys protocol hosts read from details. `ValidationError` already exists in `Encina.Validation`. No host or store persists the details dictionary today (checked: readers are `ErrorCategoryHttp`, retry rules, audit `cause`, testing helpers).
+`EncinaErrorMetadataKeys` already holds the keys hosts read for `Retry-After` and the challenge, although ADR-062 does not require other host data to travel that way. `ValidationError` already exists in `Encina.Validation`. No `src/` reader persists the details dictionary today (readers are `ErrorCategoryHttp`, retry rules, audit `cause`, testing helpers). B wins if the error carrier work of ADR-064 is done first.
 
-- Class: Settled
-- Settled by: ADR-062 (`docs/architecture/adr/062-error-category-contract.md`), `EncinaErrorMetadataKeys` as the host-read mechanism
+- Class: Dilemma
 
 </details>
 
@@ -170,7 +171,7 @@ Clients see an identical shape whether a failure was returned or thrown. B wins 
 </details>
 
 <details>
-<summary><strong>8. Handler registration and exception mapping</strong></summary>
+<summary><strong>8. Handler registration</strong></summary>
 
 ### Options Considered
 
@@ -183,10 +184,71 @@ Clients see an identical shape whether a failure was returned or thrown. B wins 
 
 ### Rationale
 
-Features are opt-in. The mapping is: `BadHttpRequestException` keeps its own status; `OperationCanceledException` with `RequestAborted` cancelled answers 499; everything else answers 500 with no message. The sketch's `EncinaException` and `ValidationException` branches are dropped: `EncinaException` is internal to core, and business failures travel as `Either`, not exceptions.
+Features are opt-in.
 
 - Class: Settled
-- Settled by: `AGENTS.md` §1 (pay-for-what-you-use) and §3 (Railway Oriented Programming, ADR-001)
+- Settled by: `AGENTS.md` §1 (design principles: every feature opt-in, pay-for-what-you-use)
+
+</details>
+
+<details>
+<summary><strong>9. Status of cancellations and unhandled exceptions</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) `OperationCanceledException` with `RequestAborted` cancelled answers 499; any other exception is `Internal` (500) with no message** | The category table decides; a cancellation is not a server fault | None found |
+| **B) Add per-exception-type branches (the sketch's `EncinaException`, `ValidationException`)** | Richer statuses for thrown errors | `EncinaException` is internal to core, no `ValidationException` type is referenced here, and business failures travel as `Either` |
+
+### Chosen Option: **A - category table**
+
+### Rationale
+
+ADR-062 R5 makes a cancellation `Cancelled` (499) and never a server fault; R4 and the `Internal` category make a server fault 500. `AGENTS.md` §3 forbids exceptions for business logic, so no business branch is needed.
+
+- Class: Settled
+- Settled by: ADR-062 rules R4 and R5 and `AGENTS.md` §3 (Railway Oriented Programming)
+
+</details>
+
+<details>
+<summary><strong>10. Status of <code>BadHttpRequestException</code></strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Keep the exception's own `StatusCode`** | A 413 or 415 stays what the server decided | A status outside the category table |
+| **B) Map to `InvalidRequest` (400)** | One table for every status | Turns "too large" and "wrong media type" into 400 |
+
+### Chosen Option: **A - keep its status** (recommended, pending the maintainer)
+
+### Rationale
+
+The server already chose a client-error status. B wins if every host response must come from the ADR-062 table.
+
+- Class: Dilemma
+
+</details>
+
+<details>
+<summary><strong>11. Cloud host parity</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) `Encina.AspNetCore` only; `Encina.AwsLambda` and `Encina.AzureFunctions` follow in #4827** | The issue marks only this package; the cloud packages reuse the answers given here | Until #4827 the three hosts return different bodies |
+| **B) All three hosts in this issue** | Parity at once (`AGENTS.md` §5) | Triples the surface and needs more pull requests |
+
+### Chosen Option: **A - parity in #4827** (recommended, pending the maintainer)
+
+### Rationale
+
+The follow-up is already tracked, so the gap is recorded.
+
+- Class: Dilemma
 
 </details>
 
@@ -233,7 +295,7 @@ REFERENCE FILES: src/Encina/Validation/ValidationOrchestrator.cs, src/Encina/Val
 
 1. `ProblemDetailsExtensions.cs` (edit; signature unchanged, returns `IResult`):
    - split the body construction into small private methods (CRAP <= 10) reusable by Phase 3;
-   - `type` from `ProblemTypeBaseUri` + code when both exist, otherwise unset (choices 1 and 2);
+   - `type` from `ProblemTypeBaseUri` + the published `errorCode` value of the #3426 helper (never the internal code), unset when no base URI is configured (choices 1 and 2). Prerequisite for this bullet: #3426 implemented; if it is not, this phase adds no custom `type`;
    - `traceId` per choice 3;
    - `timestamp` extension from `TimeProvider` resolved from `RequestServices` (fallback `TimeProvider.System`), never `DateTimeOffset.UtcNow`;
    - `errors` extension per choices 4 and 5 when `GetCategory()` is `Validation` and the details key holds a list;
@@ -242,17 +304,18 @@ REFERENCE FILES: src/Encina/Validation/ValidationOrchestrator.cs, src/Encina/Val
 3. `ServiceCollectionExtensions.cs`: `services.TryAddSingleton(TimeProvider.System);` in `AddEncinaAspNetCore`.
 4. `PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.AspNetCore.json`.
 5. Tests: new `tests/Encina.UnitTests/AspNetCore/ProblemDetailsRfc9457Tests.cs` (type with and without base URI, code-less error still answers 500 with no custom type, traceId with and without an `Activity`, timestamp from `FakeTimeProvider`, errors grouping including the `""` key, option off, non-validation category with the key ignored, content type `application/problem+json`, `Retry-After` still written); `tests/Encina.GuardTests/AspNetCore/ProblemDetailsGuardTests.cs` (null `httpContext`, valid default context result, relative `ProblemTypeBaseUri` throws, `null` accepted); extend `ServiceCollectionExtensionsTests` with a `ValidateOnBuild` and `ValidateScopes` resolution of `TimeProvider` that keeps an application registration.
-6. `changelog.d/191-rfc9457-problem-details.changed.md`.
+6. Contract: new `tests/Encina.ContractTests/AspNetCore/ProblemDetailsContractTests.cs` (for every `ErrorCategory`: status, `application/problem+json`, `traceId`, `timestamp`, `errors` only for `Validation`) executing real results against a `DefaultHttpContext`; add the `Microsoft.AspNetCore.App` framework reference and the `Encina.AspNetCore` project reference to `Encina.ContractTests.csproj` unless a sibling plan already did (report any restore warning about its `System.Security.Cryptography.Xml` or DataProtection overrides).
+7. `changelog.d/191-rfc9457-problem-details.changed.md`.
 
 Per-file targets:
 
-| File | Unit | Guard | Justification |
-|------|------|-------|---------------|
-| `ProblemDetailsExtensions.cs` | 100 | 40 | every member and branch is driven by real calls; guard runs the null checks plus one valid default-context call |
-| `EncinaAspNetCoreOptions.cs` | 100 | 10 | defaults and setters asserted; guard covers only the URI setter |
-| `ServiceCollectionExtensions.cs` | 95 | 30 | existing targets; one added registration line |
+| File | Unit | Guard | Contract | Justification |
+|------|------|-------|----------|---------------|
+| `ProblemDetailsExtensions.cs` | 100 | 40 | 50 | every member and branch is driven by real calls; guard runs the null checks plus one valid default-context call; contract runs the mapping once per category |
+| `EncinaAspNetCoreOptions.cs` | 100 | 10 | 0 | defaults and setters asserted; guard covers only the URI setter; a POCO has no behavioral contract |
+| `ServiceCollectionExtensions.cs` | 95 | 30 | 0 | existing targets; registration is asserted by the DI tests |
 
-About 9 files. #3415 (code-less error) is already handled by the code read here; add a regression assertion and let the orchestrator decide whether the issue closes.
+About 11 files. #3415 (code-less error) is already handled by the code read here; add a regression assertion and let the orchestrator decide whether the issue closes.
 
 </details>
 
@@ -261,7 +324,7 @@ About 9 files. #3415 (code-less error) is already handled by the code read here;
 
 ```text
 CONTEXT: Encina issue #191, after Phase 1. ProblemDetailsExtensions.ToProblemDetails already maps status/title/headers through ErrorCategoryHttp (ADR-062) and withholds detail outside the Development-only option.
-TASK: Add type (opt-in base URI), traceId from Activity with fallback, timestamp via TimeProvider and the errors member; add the two options, the TimeProvider registration, PublicAPI lines, manifest targets and tests. Apply the maintainer's answers to choices 1, 3, 4 and 5.
+TASK: Add type (opt-in base URI, built only from the value #3426 publishes as errorCode), traceId, timestamp via TimeProvider and the errors member; add the two options, the TimeProvider registration, PublicAPI lines, manifest targets, unit, guard and contract tests. Apply the maintainer's answers to choices 1, 3, 4 and 5. If #3426 is not implemented, add no custom type and say so.
 KEY RULES: keep the message/exception exposure guard unchanged; never log or add EncinaError.Message anywhere new; no DateTime(Offset).UtcNow; TryAdd registrations; guard tests only in Encina.GuardTests; CRAP <= 10; PR <= 15 files / 1500 lines.
 REFERENCE FILES: src/Encina.AspNetCore/ProblemDetailsExtensions.cs, EncinaAspNetCoreOptions.cs, ServiceCollectionExtensions.cs, src/Encina/Errors/ErrorCategoryHttp.cs, tests/Encina.UnitTests/AspNetCore/ProblemDetails*Tests.cs.
 ```
@@ -273,15 +336,15 @@ REFERENCE FILES: src/Encina.AspNetCore/ProblemDetailsExtensions.cs, EncinaAspNet
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. New `src/Encina.AspNetCore/EncinaExceptionHandler.cs`: `internal sealed class EncinaExceptionHandler : IExceptionHandler` with constructor `(ILogger<EncinaExceptionHandler>)`; `TryHandleAsync(HttpContext, Exception, CancellationToken)` maps per choice 8, builds an `EncinaError` with `EncinaError.New(exception)` (category `Internal`, no code, so message and exception appear only under the Development guard) and writes it through the Phase 2 body path (choice 7).
-2. New `src/Encina.AspNetCore/ExceptionHandlerLog.cs`: 60600 unhandled exception (Error, `exception.ForLogging()`), 60601 request aborted by the caller (Debug), 60602 bad request rejected (Debug). The handler must log: .NET 10 changed the exception handler middleware to suppress its own diagnostics when a handler returns `true` (from the .NET 10 compatibility notes; not verified here, confirm in the docs and assert the log in the integration test).
+1. New `src/Encina.AspNetCore/EncinaExceptionHandler.cs`: `internal sealed class EncinaExceptionHandler : IExceptionHandler` with constructor `(ILogger<EncinaExceptionHandler>)`; `TryHandleAsync(HttpContext, Exception, CancellationToken)` maps per choices 9 and 10, builds an `EncinaError` with `EncinaError.New(exception)` (category `Internal`, no code, so message and exception appear only under the Development guard) and writes it through the Phase 2 body path (choice 7).
+2. New `src/Encina.AspNetCore/ExceptionHandlerLog.cs`: 60600 unhandled exception (Error, `exception.ForLogging()`), 60601 request aborted by the caller (Debug), 60602 bad request rejected (Debug). The integration test must check whether the middleware answers aborted requests with 499 before any handler runs (not verified); if it does, 60601 and its branch are dropped and the next ids move down. The handler must log: .NET 10 changed the exception handler middleware to suppress its own diagnostics when a handler returns `true` (from the .NET 10 compatibility notes; not verified here, confirm in the docs and assert the log in the integration test).
 3. `ServiceCollectionExtensions.cs`: `public static IServiceCollection AddEncinaExceptionHandler(this IServiceCollection services)`: `AddProblemDetails()`, `AddLogging()`, `AddExceptionHandler<EncinaExceptionHandler>()` once (`TryAddEnumerable` on `IExceptionHandler`), `TryAddSingleton(TimeProvider.System)`.
 4. EventIds: register `AspNetCoreWebApi = (60600, 60649)` in `src/Encina/Diagnostics/EventIdRanges.cs` (core `PublicAPI.Unshipped.txt`), both tables of `docs/engineering/eventid-block-registry.md`, and map `Encina.AspNetCore` to it in `EncinaEventIdAllocationTests.cs`. Skip any of these already done by the #193 or #190 pull request.
 5. AspNetCore `PublicAPI.Unshipped.txt`, manifest entries.
 6. Tests: unit (three mappings, Development versus Production body, log ids and no message in logs); guard (`AddEncinaExceptionHandler(null)`, `TryHandleAsync` null context and exception); `tests/Encina.IntegrationTests/AspNetCore/ProblemDetailsIntegrationTests.cs` with `TestServer` (thrown exception, rejected command to 400 with `errors` through the real validation pipeline, `ValidateOnBuild` host). `correlationId` is absent when the handler runs outside the `UseEncinaContext` scope; assert and document it.
 7. `changelog.d/191-exception-handler.added.md`.
 
-Per-file targets: `EncinaExceptionHandler.cs` unit 100, guard 60 (null checks plus one handled exception); `ExceptionHandlerLog.cs` unit 0, guard 0 (source-generated, no coverable lines); `ServiceCollectionExtensions.cs` unit 95, guard 30.
+Per-file targets: `EncinaExceptionHandler.cs` unit 100, guard 60 (null checks plus one handled exception); `ExceptionHandlerLog.cs` unit 0, guard 0 (source-generated, no coverable lines); `ServiceCollectionExtensions.cs` unit 95, guard 30; `Diagnostics/EventIdRanges.cs` (core manifest) unit 95, existing target. Contract: 0 for the handler (its shape is the one the Phase 2 contract test pins).
 
 About 13 files.
 
@@ -307,8 +370,9 @@ REFERENCE FILES: src/Encina.AspNetCore/ProblemDetailsExtensions.cs, ProblemDetai
 1. `src/Encina.AspNetCore/README.md`: RFC 9457 body members, the two options, the exception handler, pipeline order.
 2. One how-to page under `docs/` (via `docs-writer`): configuring problem types and field errors; no changes to figures by hand.
 3. Replace remaining "RFC 7807" wording in `Encina.AspNetCore` XML docs and README.
+4. Justification files `tests/Encina.LoadTests/AspNetCore/ProblemDetails.md` and `tests/Encina.BenchmarkTests/AspNetCore/ProblemDetails.md` (format of `AGENTS.md` §9).
 
-At most 4 files.
+At most 6 files.
 
 </details>
 
@@ -362,7 +426,7 @@ REFERENCE FILES: src/Encina.AspNetCore/README.md, ProblemDetailsExtensions.cs, E
 | Category | Files | Notes |
 |----------|-------|-------|
 | Production (`src/`) | 8 | 2 new, 6 edited (core 3 incl. `EventIdRanges.cs`) |
-| Tests | 6 | unit, guard, integration |
+| Tests | 10 | unit, guard, contract (with csproj), integration, two justification files |
 | PublicAPI, manifest, registry | 5 | |
 | Docs and changelog | 6 | |
 
@@ -405,13 +469,14 @@ REFERENCE FILES: src/Encina.AspNetCore/{ProblemDetailsExtensions,ServiceCollecti
 
 ## Prerequisites & Dependencies
 
-- None blocking. #1922 is closed: the validation code and category exist.
+- #1922 is closed: the validation code and category exist.
+- #3426 (open, decided, not implemented) owns which codes a client may see (ADR-062, "Ownership of related decisions"). The custom `type` of Phase 2 needs its helper; `errorCode` itself is left to #3426.
+- #4827 tracks `Encina.AwsLambda` and `Encina.AzureFunctions` parity.
 - #3415 and #3424 are open; the code read already omits `errorCode` for code-less errors and writes `Retry-After`. Phase 2 adds regression assertions.
 - #3420 owns the provisional status of `FailedPrecondition`; this plan does not change it.
 - Shared files with #190, #193, #192 and #3994 (`ServiceCollectionExtensions.cs`, `PublicAPI.Unshipped.txt`, manifest): merge sequentially.
 
 ## Next Steps
 
-1. Maintainer answers choices 1, 3, 4, 5 and 7 when work starts.
-2. Orchestrator opens a follow-up for `Encina.AwsLambda` and `Encina.AzureFunctions` to adopt the same members (AWS/Azure parity, `AGENTS.md` §5).
-3. Implement Phases 1-4 in order.
+1. Maintainer answers choices 1, 3, 4, 5, 6, 7, 10 and 11 when work starts.
+2. Implement Phases 1-4 in order; implement #3426 before Phase 2's `type`.
