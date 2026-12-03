@@ -2,7 +2,7 @@
 
 > **Issue**: [#645](https://github.com/dlrivada/Encina/issues/645)
 > **Type**: Feature
-> **Complexity**: High (10 database providers, 15 pull requests)
+> **Complexity**: High (10 database providers, 17 pull requests)
 > **Estimated Scope**: ~1,400 lines of production code + ~4,500 lines of tests, in pull requests of at most 15 files and 1500 lines
 > **Related plans** (cited by issue number): #642 (tenant-aware shard routing, merges first for the tenant resolver), #713 (processor lock), #1251 (row claiming), #737 and #760 (tenant column on outbox and inbox rows), #643 (per-shard resilience)
 
@@ -21,9 +21,9 @@ Make the outbox and inbox work when the application database is sharded: the out
 
 **Corrections to the issue text.** The matrix has 10 providers, not 13. #284 and #285 are the bulk operations and soft delete issues, not outbox and inbox. `IInboxStore` has no `HasBeenProcessedAsync`; `InboxOptions` has `MessageRetentionPeriod`, not `DeduplicationWindow`. `AddEncinaSharding<T>` returns `IServiceCollection`, so the `.WithShardedOutbox()` chain cannot exist.
 
-**Not in scope**: scheduled messages, delayed retries and saga timeouts per shard (the combination is refused at startup); cross-shard transactions; moving inbox or outbox rows during resharding or tenant promotion (the #642 migrator owns the copy); CDC-based publishing (#646, done).
+**Not in scope**: scheduled messages and delayed retries per shard (the combination is refused at startup); cross-shard transactions; moving inbox or outbox rows during resharding or tenant promotion (the #642 migrator owns the copy); CDC-based publishing (#646, done).
 
-**Affected packages**: `Encina`, `Encina.Messaging`, `Encina.Tenancy`, `Encina.ADO.*` (3), `Encina.Dapper.*` (3), `Encina.EntityFrameworkCore`, `Encina.MongoDB`.
+**Affected packages**: `Encina`, `Encina.Messaging`, `Encina.AspNetCore`, `Encina.Tenancy`, `Encina.ADO.*` (3), `Encina.Dapper.*` (3), `Encina.EntityFrameworkCore`, `Encina.MongoDB`.
 
 **Provider category**: Database (10): ADO.NET x3, Dapper x3, EF Core x3, MongoDB.
 
@@ -50,6 +50,7 @@ Make the outbox and inbox work when the application database is sharded: the out
 
 - A wins when at-least-once delivery per shard is the goal, which is the issue's reason. B wins when one request must write messages for several shards, which no local transaction can make atomic. C is not valid.
 - The rest of this plan assumes A. Under B the phases 3 to 8 are replaced and the plan is rewritten before the brief.
+- Under A, a scope with no shard gets a connection, context or database that can never open: behaviors resolve their stores when the pipeline is built, so DI resolution cannot be the place that fails. The first use returns `Left` with `encina.sharding.shard_not_bound`.
 
 </details>
 
@@ -62,7 +63,7 @@ Make the outbox and inbox work when the application database is sharded: the out
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) An ambient `ICurrentShard` that the dispatcher binds from `IRequestShardResolver` (default: the request implements `IShardable` and the router maps its key; with #642, else the ambient tenant); a caller may also enter a shard explicitly** | Commands route themselves; entry points (consumers, jobs) can still be explicit | A small hook in the two dispatchers |
+| **A) An ambient `ICurrentShard` that the dispatcher binds from the `IRequestShardResolver`s (the request implements `IShardable` and the router maps its key; with #642, also the ambient tenant); when no resolver applies, the shard a caller entered is used** | Commands route themselves; entry points (consumers, jobs) can still be explicit | A small hook in the two dispatchers |
 | **B) Only the explicit scope: `using (currentShard.Enter(id))` around every call** | No dispatcher change | Every call site must remember it; forgetting it is only found at run time |
 
 ### Chosen Option: **A — resolver plus explicit scope** (recommended, pending the maintainer)
@@ -70,7 +71,8 @@ Make the outbox and inbox work when the application database is sharded: the out
 ### Rationale
 
 - A wins for HTTP and message handlers where the command carries the key. B wins when the application wants no implicit routing.
-- Order: an explicit ambient shard, then the resolvers. Two sources that name different shards return `Left` `encina.sharding.shard_resolution_conflict` (`FailedPrecondition`).
+- A resolver answers with a shard, with "not applicable" (a request that is not `IShardable`; a dispatch with no tenant) or with a `Left` (unknown tenant, unavailable map, router failure), which fails the dispatch. "Not applicable" never fails, so requests that touch no database still run.
+- Order: every resolver is asked; two shards that differ are `encina.sharding.shard_resolution_conflict` (`Forbidden`, ADR-062 R6: a tenant or scope conflict). If none applies, the dispatch uses the ambient shard (entered explicitly or by the enclosing work). A resolver's answer wins over an explicit entry outside a request, because the key says where the data lives; Design Choice 4 governs the inside of a request.
 - The resolver reads only `IShardable`; the issue's `Metadata["shardKey"]` is expressed by a consumer's command implementing `IShardable`.
 
 </details>
@@ -85,15 +87,14 @@ Make the outbox and inbox work when the application database is sharded: the out
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) The scope gets a connection that can never open; the first database use fails and the store returns `Left`** | Nothing is written to a wrong database; requests that touch no database still run | The error surfaces at the first use |
+| **A) Deny: no default shard; a database use without a shard fails** | Nothing is written to a wrong database; requests that touch no database still run | The error surfaces at the first use |
 | **B) A default shard** | Never fails | Messages and entities of one tenant can land on another shard |
 
-### Chosen Option: **A — an unbound connection that refuses to open**
+### Chosen Option: **A — deny, never a default shard**
 
 ### Rationale
 
-- Behaviors resolve their stores when the pipeline is built, so DI resolution cannot be the place that fails; opening the connection is.
-- The exception carries `encina.sharding.shard_not_bound` (`FailedPrecondition`) and no connection string.
+- The rule holds whatever D1 decides. The code is `encina.sharding.shard_not_bound` (`InvalidRequest`, ADR-062 R3: the shard key is missing); it carries no connection string.
 
 </details>
 
@@ -106,14 +107,17 @@ Make the outbox and inbox work when the application database is sharded: the out
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `Left` `encina.sharding.cross_shard_dispatch` (`FailedPrecondition`)** | No silent partial commit across two databases | A handler cannot send a command to another shard; it publishes through the outbox instead |
+| **A) `Left` `encina.sharding.cross_shard_dispatch` (`Conflict`, ADR-062 R2: invalid for the work in progress) when a dispatch nested inside a `Send` or `Stream` lands on another shard** | No silent partial commit across two databases | A command handler cannot send a command to another shard; it publishes through the outbox, and the delivery handler sends it |
 | **B) Allow it: the nested scope uses its own connection and transaction** | Flexible, for example cross-shard reads | The inner shard commits even when the outer transaction rolls back |
 
-### Chosen Option: **A — refuse** (recommended, pending the maintainer)
+### Chosen Option: **A — refuse inside a request** (recommended, pending the maintainer)
 
 ### Rationale
 
-- A wins when handlers write; B wins when nested dispatches are mostly queries. Under B the refusal would apply only to commands.
+- A wins when handlers write; B wins when nested dispatches are mostly queries.
+- Under A the binder keeps, apart from `ICurrentShard`, the shard of the `Send` or `Stream` in progress. Every dispatch nested in it must end up on that shard, whether it came from a resolver or from `ICurrentShard.Enter` called inside the handler, so an explicit entry cannot bypass the rule.
+- A notification delivery is not a request: the outbox processor enters shard A and publishes, and a delivery handler may send a command for shard B, which runs in its own scope and transaction. This is what makes the A workaround real.
+- A handler that creates its own DI scope and uses a database directly is outside dispatch and outside this rule; the documentation says so.
 
 </details>
 
@@ -126,7 +130,7 @@ Make the outbox and inbox work when the application database is sharded: the out
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) One independent loop per active shard inside the one hosted service, with `MaxConcurrentShards` limiting how many run a cycle at once (1 is the multiplexed mode)** | A stalled shard does not stop the others when the limit is above 1; both strategies of the issue with one number | More concurrent database connections |
+| **A) One independent loop per shard of the topology inside the one hosted service, with `MaxConcurrentShards` limiting how many run a cycle at once (1 is the multiplexed mode) and `ShardCycleTimeout` cancelling a cycle that runs too long** | A stalled shard holds a slot only until its timeout; both strategies of the issue with one number | More concurrent database connections |
 | **B) One loop that visits the shards in turn** | Simplest, lowest load | A stalled shard delays every shard |
 | **C) One hosted service per shard** | Isolation | The topology is known at registration only; a new shard needs a restart |
 
@@ -135,7 +139,8 @@ Make the outbox and inbox work when the application database is sharded: the out
 ### Rationale
 
 - A wins on the issue's acceptance criterion "a shard-1 stall does not affect shard-2". B wins for a few shards and a strict connection budget. C wins only with a fixed topology.
-- Each loop reads `IShardTopologyProvider.GetTopology().ActiveShardIds`, so shards that appear or become inactive are picked up. A failure is caught per iteration and logged by code.
+- Independence is bounded, not absolute: with as many stalled shards as slots, the others wait up to `ShardCycleTimeout`. A cycle cancelled by its timeout (not by host stop) is a failed cycle; stores honor the token.
+- Each loop reads `IShardTopologyProvider.GetTopology().AllShardIds`. A shard marked inactive receives no new routing but is still drained, so its pending rows are published; the health check reports it. A failure is caught per iteration and logged by code.
 - Each cycle creates its DI scope inside `ICurrentShard.Enter(shardId)`, so all eight provider processors work through `OutboxProcessorBase` with no edit.
 - With #713, the lock name carries the shard id; whichever merges second adds the suffix. A single-writer guarantee across replicas is #713 and #1251, not this plan.
 
@@ -150,15 +155,15 @@ Make the outbox and inbox work when the application database is sharded: the out
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) The existing `OutboxOptions` and `InboxOptions` apply to every shard; add only `MaxConcurrentShards`; one health check that evaluates the outbox thresholds per shard; no inbox duplicate-rate check** | No configuration nobody asked to tune yet; existing validation is reused | No different batch size or retry policy per shard |
+| **A) The existing `OutboxOptions` and `InboxOptions` apply to every shard; add only the two shard options of Design Choice 5; the existing health checks run once per shard; no lag, stall or inbox duplicate-rate check** | No configuration nobody asked to tune yet; existing validation and checks are reused | No different batch size or retry policy per shard |
 | **B) Per-shard overrides of batch size, interval and retries, plus lag, stall and duplicate-rate checks** | Everything the issue sketches | Large option surface and three more checks without a consumer |
 
-### Chosen Option: **A — one option set, one outbox shard check** (recommended, pending the maintainer)
+### Chosen Option: **A — one option set, existing checks per shard** (recommended, pending the maintainer)
 
 ### Rationale
 
 - A wins while shards are homogeneous; B wins when one shard needs its own pace.
-- Health: `ShardedOutboxHealthCheck` (name `encina-outbox-shards`), unhealthy when any shard exceeds a critical threshold or cannot be queried, with the shard id and counts only.
+- No existing health check is dropped. `PerShardHealthCheck` (`Encina.Messaging`) runs a given check inside a scope of each shard and reports the worst result with shard ids and counts only; it wraps `OutboxHealthCheck`, `InboxHealthCheck`, `SagaHealthCheck` (through the `Encina.AspNetCore` builder methods), the provider connectivity checks of ADO.NET, Dapper and EF Core, and a `PerShardDatabaseHealthMonitor` wraps their `IDatabaseHealthMonitor`. The MongoDB checks ping the singleton client and stay as they are; per-shard reachability remains the sharded health monitor's.
 
 </details>
 
@@ -166,13 +171,13 @@ Make the outbox and inbox work when the application database is sharded: the out
 <summary><strong>7. Messaging patterns that are not shard-aware yet</strong></summary>
 
 **Class:** Settled
-**Settled by:** ADR-050 (a combination that breaks a guarantee is a startup error); `AGENTS.md` section 3 (never report success on a path that cannot work)
+**Settled by:** `AGENTS.md` section 3 (errors are never swallowed in background infrastructure; fail closed on missing context)
 
 ### Options Considered
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Startup error when sharded messaging is on together with a registered `IScheduledMessageStore` (scheduling and delayed retries), or with a provider's database-per-tenant registration (for example `AddEncinaADOWithTenancy`)** | No background processor silently runs unbound | Those features wait for follow-up work |
+| **A) Refuse the combinations that cannot work: a registered `IScheduledMessageStore` (scheduling and delayed retries), the audit retention and break-the-glass purge hosted services, read/write separation, and database-per-tenant registrations (for example `AddEncinaADOWithTenancy`)** | No background processor silently runs unbound or on a central database | Those features wait for follow-up work |
 | **B) Register and let them fail at run time** | Nothing refused | Every cycle fails and scheduled work never runs |
 
 ### Chosen Option: **A — refuse at startup**
@@ -180,7 +185,54 @@ Make the outbox and inbox work when the application database is sharded: the out
 ### Rationale
 
 - Dead letter capture happens in the shard-bound scope, so dead letters are per shard; `DeadLetterCleanupProcessor` joins the shard loop. Operator reads and requeues (`DeadLetterManager`, `OutboxOrchestrator.RequeueExhaustedAsync`) act on the shard the caller entered, which the documentation states.
+- Module isolation is not refused: it keeps working (Design Choice 8).
 - Follow-up issue for sharded scheduling is opened with this plan's first pull request.
+
+</details>
+
+<details>
+<summary><strong>8. The binding keeps module isolation and cannot be bypassed by registration order</strong></summary>
+
+**Class:** Settled
+**Settled by:** `AGENTS.md` section 3 (registration completeness; fail closed) and section 6 (module isolation is a cross-cutting function every feature is checked against)
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Each sharded method is the provider registration with a shard-bound source underneath, and Mongo stores read their database from one scoped context** | Module isolation, interceptors and health registrations stay; no later registration can quietly restore the central database | The application calls the sharded method instead of the plain one |
+| **B) Replace the scoped `IDbConnection`, `DbContext` or store descriptors after the provider registration** | Smaller | Drops the module-aware wrapper; order decides whether writes go to the central database; `AddScoped<IOutboxStore, TStore>` is untouched on MongoDB |
+
+### Chosen Option: **A — bind at the source**
+
+### Rationale
+
+- ADO.NET and Dapper: `AddEncina{ADO|Dapper}ShardedMessaging` calls the existing `Add...(Func<IServiceProvider, IDbConnection>, configure)` overload with a factory that returns the current shard's unopened connection, so `ModuleAwareConnectionFactory` wraps it as today. It throws if an `IDbConnection` is already registered, and the startup check resolves the connection in a scope with no shard and requires the unbound one, which catches a later registration.
+- EF Core: `AddEncinaEFCoreShardedMessaging<TContext>(Action<IServiceProvider, DbContextOptionsBuilder, string> configure)` registers `TContext` with `AddDbContext`, passing the shard's connection string, so the application's interceptors and Encina's stay. It throws if `TContext` is already registered.
+- MongoDB: see Design Choice 9.
+
+</details>
+
+<details>
+<summary><strong>9. MongoDB: one scoped database context for every store</strong></summary>
+
+**Class:** Settled
+**Settled by:** `AGENTS.md` section 5 (providers share the behavior) and section 3 (fail closed); the stores are registered by implementation type (`AddScoped<IOutboxStore, TOutboxStore>` in `MessagingServiceCollectionExtensions`), so a factory registration of the concrete class would never be used
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) `IMongoDatabaseContext { IMongoClient Client; string DatabaseName; }`, scoped, `TryAdd` default from the client and `DatabaseName`; every store, session accessor, unit of work, repository, bulk and module-aware factory reads it; the sharded registration `Replace`s it** | Works in either order; rows cannot reach the default database | Touches every Mongo class that reads `IMongoClient` |
+| **B) Replace the store interface descriptors** | Fewer files | Order dependent; repositories, unit of work and sessions stay on the default database |
+
+### Chosen Option: **A — one context**
+
+### Rationale
+
+- The unbound context throws on first use of `Client` or `DatabaseName`, so stores return `Left`.
+- `MongoDbIndexCreator` creates the indexes (including the unique dead letter source index) in every shard database.
+- Read/write separation is refused (Design Choice 7). A test writes through every bound store and asserts the default database stays empty.
 
 </details>
 
@@ -188,7 +240,7 @@ Make the outbox and inbox work when the application database is sharded: the out
 
 ## Implementation Phases
 
-Fifteen pull requests. Order: Phases 1, 2, 3, then 4 to 8 in any order, then 9, 10 and 11. Phase 8 (tenant resolver) also needs #642 pull requests 1 to 3. Every pull request builds alone.
+Seventeen pull requests. Order: Phases 1, 2, 3, then 4 to 8 in any order (the three MongoDB pull requests of Phase 7 in order), then 9, 10 and 11. Phase 8 (tenant resolver) also needs #642 pull requests 1 to 3. Every pull request builds alone.
 
 ### Phase 1: Shard scope and dispatcher binding (pull request 1)
 
@@ -198,10 +250,11 @@ Fifteen pull requests. Order: Phases 1, 2, 3, then 4 to 8 in any order, then 9, 
 In `Encina`, namespace `Encina.Sharding.Scoping`:
 
 1. `ICurrentShard { string? ShardId { get; } IDisposable Enter(string shardId); }` and `CurrentShard` (`AsyncLocal`, restores the previous value).
-2. `IRequestShardResolver { Either<EncinaError, Option<string>> Resolve(object request, IRequestContext context); }` and `ShardableRequestShardResolver` (`IShardable` plus `IShardRouter`).
-3. Internal `RequestShardBinder`: applies the order and the rules of Design Choices 2 and 4; called by `Encina.RequestDispatcher.cs` and `StreamDispatcher.cs` right after the scope is created and before the handler is resolved. With nothing registered it does nothing.
-4. `ShardingErrorCodes`: `ShardNotBound`, `CrossShardDispatch`, `ShardResolutionConflict`.
-5. `AddEncinaShardScoping()` registration, `PublicAPI.Unshipped.txt`, `Encina.json`, unit tests (binder, resolver, nested dispatch, notification inherits the shard), guard tests, changelog `645-shard-aware-messaging.added.md`. 14 files.
+2. `IRequestShardResolver { Either<EncinaError, Option<string>> Resolve(object request, IRequestContext context); }` (`None` is "not applicable") and `ShardableRequestShardResolver` (`IShardable` plus `IShardRouter`).
+3. Internal `RequestShardBinder`: applies Design Choices 2 and 4, holding the in-progress request's shard in its own `AsyncLocal`; called by `Encina.RequestDispatcher.cs` right after the scope is created and before the handler is resolved. With nothing registered it does nothing. The notification dispatcher is not changed.
+4. `StreamDispatcher.cs` is an async iterator, where a value entered inside does not survive `yield`: the binder re-enters the shard around every `MoveNextAsync` and disposal, as `AmbientRequestContext.Flow` does for the request context.
+5. `ShardingErrorCodes`: `ShardNotBound`, `CrossShardDispatch`, `ShardResolutionConflict`.
+6. `AddEncinaShardScoping()` registration with a startup check that an `IShardRouter` is registered and that only one `ShardTopology` is registered (several `AddEncinaSharding<T>` calls would make binding and processor loops disagree), `PublicAPI.Unshipped.txt`, `Encina.json`, unit tests (binder, resolver, nested dispatch, delivery handler sending to another shard, a nested send from the second stream item), guard tests, changelog `645-shard-aware-messaging.added.md`. 14 files.
 
 </details>
 
@@ -258,16 +311,16 @@ src/Encina/Diagnostics/EventIdRanges.cs, src/Encina.Messaging/Diagnostics/Outbox
 
 Pull request 3:
 
-1. `Encina.Messaging/Sharding/ShardedProcessingOptions` (`MaxConcurrentShards`, default 4, at least 1) and internal `ShardLoopRunner` (one loop per active shard, `TimeProvider`, per-iteration catch, semaphore).
-2. `AddEncinaShardedMessaging(Action<ShardedProcessingOptions>?)` (neutral registration, calls `AddEncinaShardScoping`) and `ShardedMessagingStartupCheck : IHostedService` (Design Choice 7; also fails when no provider binding or no `IShardTopologyProvider` is registered).
+1. `Encina.Messaging/Sharding/ShardedProcessingOptions` (`MaxConcurrentShards`, default 4, at least 1; `ShardCycleTimeout`, default 1 minute, positive) and internal `ShardLoopRunner` (one loop per shard of `AllShardIds`, `TimeProvider`, per-iteration catch, semaphore, linked timeout token).
+2. `AddEncinaShardedMessaging(Action<ShardedProcessingOptions>?)` (neutral registration, calls `AddEncinaShardScoping`) and `ShardedMessagingStartupCheck : IHostedService` (Design Choices 7 and 8; also fails when no provider binding or no `IShardTopologyProvider` is registered).
 3. `OutboxProcessorBase`: when `ShardLoopRunner` is registered, run one cycle per shard inside `ICurrentShard.Enter`; otherwise unchanged.
-4. PublicAPI, manifest, unit, property (every active shard is visited, a failing shard never blocks the others when the limit is above 1), DI and guard tests, and an integration class in `[Collection("Sharding-ADO-PostgreSQL")]` that binds the scoped connection by hand and drains two shards. 12 files.
+4. PublicAPI, manifest, unit, property (every shard is visited; while fewer shards than the limit are stalled the others progress; a stalled cycle releases its slot at the timeout, with `FakeTimeProvider`), DI and guard tests, and an integration class in `[Collection("Sharding-ADO-PostgreSQL")]` that binds the scoped connection by hand and drains two shards. 12 files.
 
 Pull request 4:
 
 1. `MessagePurgeService` and `DeadLetterCleanupProcessor` use the runner.
-2. `Encina.Messaging/Health/ShardedOutboxHealthCheck` and its registration.
-3. PublicAPI, manifest, unit and guard tests, and an integration case purging expired inbox rows on two shards. 11 files.
+2. `Encina.Messaging/Sharding/PerShardHealthCheck` and `PerShardDatabaseHealthMonitor`; `Encina.AspNetCore/Health/HealthCheckBuilderExtensions.cs` wraps the outbox, inbox and saga checks when sharded messaging is registered.
+3. PublicAPI, manifests (`Encina.Messaging`, `Encina.AspNetCore`), unit and guard tests, and an integration case purging expired inbox rows and checking health on two shards. 13 files.
 
 </details>
 
@@ -278,7 +331,7 @@ Pull request 4:
 CONTEXT
 Plan #645, Phases 1 and 2 merged. ResolveOutboxStore is already virtual.
 TASK
-Make the outbox processor, purge, dead letter cleanup and health work per shard, as two pull requests.
+Make the outbox processor, purge, dead letter cleanup and the existing health checks work per shard, as two pull requests.
 KEY RULES
 A Left from a store fails that shard's cycle visibly and never reports success. Cancellation propagates. No Thread.Sleep in tests.
 REFERENCE FILES
@@ -294,8 +347,8 @@ src/Encina.Messaging/Outbox/OutboxProcessorBase.cs, Purge/MessagePurgeService.cs
 
 Per package (`Encina.ADO.SqlServer`, `PostgreSQL`, `MySQL`):
 
-1. `Sharding/ShardedMessagingServiceCollectionExtensions.AddEncinaADOShardedMessaging(...)`: replaces the scoped `IDbConnection` with an unopened connection built from `ShardTopology.GetConnectionString(currentShard.ShardId)`, or `UnboundShardDbConnection`; calls `AddEncinaShardedMessaging`; refuses a second provider binding. It never opens synchronously.
-2. PublicAPI, manifest, unit, guard, DI test (`ValidateOnBuild`, `ValidateScopes`, both registration orders), integration class in `[Collection("Sharding-ADO-{Db}")]`: entity and outbox row commit together on one shard, roll back together, the inbox deduplicates on its shard, the processor drains every shard; changelog. 8 files.
+1. `Sharding/ShardedMessagingServiceCollectionExtensions.AddEncinaADOShardedMessaging(configure, shardOptions)` (Design Choice 8): calls `AddEncinaADO` with a factory returning an unopened connection from `ShardTopology.GetConnectionString(currentShard.ShardId)`, or `UnboundShardDbConnection`; wraps the provider health check and monitor per shard; calls `AddEncinaShardedMessaging`; throws on an existing `IDbConnection` registration. It never opens synchronously.
+2. PublicAPI, manifest, unit, guard, DI test (`ValidateOnBuild`, `ValidateScopes`; a registration before and after is rejected; module isolation on keeps the wrapper), integration class in `[Collection("Sharding-ADO-{Db}")]`: entity and outbox row commit together on one shard, roll back together, the inbox deduplicates on its shard, the processor drains every shard, the health check is healthy; changelog. 8 files.
 
 </details>
 
@@ -346,7 +399,7 @@ src/Encina.Dapper.SqlServer/Sharding/ShardingServiceCollectionExtensions.cs
 <details>
 <summary>Tasks</summary>
 
-1. `Sharding/ShardedMessagingServiceCollectionExtensions.AddEncinaEFCoreShardedMessaging<TContext>()`: the scoped `TContext` and `DbContext` come from `IShardedDbContextFactory<TContext>.CreateContextForShard(currentShard.ShardId)`.
+1. `Sharding/ShardedMessagingServiceCollectionExtensions.AddEncinaEFCoreShardedMessaging<TContext>(configure)` (Design Choice 8): `AddDbContext<TContext>` with the current shard's connection string, `TryAdd` of `DbContext`, the health check and monitor wrapped per shard; interceptors added by the application or by Encina keep working (a test with an interceptor).
 2. `Sharding/UnboundShardConnectionInterceptor : DbConnectionInterceptor`: with no shard, the context fails with `ShardNotBound` before any connection opens.
 3. PublicAPI, manifest, three integration classes (`Sharding-EFCore-SqlServer`, `-PostgreSQL`, `-MySQL`), unit, guard, DI test, changelog. 11 files.
 
@@ -363,19 +416,26 @@ Bind the scoped context to the current shard.
 KEY RULES
 One implementation for the three databases. The unbound case never opens a connection.
 REFERENCE FILES
-src/Encina.EntityFrameworkCore/Sharding/ShardedDbContextFactory.cs, Outbox/OutboxProcessor.cs, ServiceCollectionExtensions.cs
+src/Encina.EntityFrameworkCore/Sharding/ShardingServiceCollectionExtensions.cs, Outbox/OutboxProcessor.cs, ServiceCollectionExtensions.cs
 ```
 
 </details>
 
-### Phase 7: MongoDB (pull request 12)
+### Phase 7: MongoDB (pull requests 12, 13 and 14)
 
 <details>
 <summary>Tasks</summary>
 
-1. `Sharding/ShardedMessagingServiceCollectionExtensions.AddEncinaMongoDBShardedMessaging()`: scoped factory registrations of `OutboxStoreMongoDB`, `InboxStoreMongoDB` and `IMongoSessionAccessor` over the current shard's client and database (one cached client per shard); unbound returns an accessor and stores that return `Left`.
-2. Application-level sharding only; native `mongos` mode is refused at registration (a single endpoint needs no binding).
-3. PublicAPI, manifest, unit, guard, integration (`[Collection("Sharding-MongoDB")]`, replica set), DI test, changelog. 8 files.
+Pull request 12 (12 files): `MongoDB` namespace root gets `IMongoDatabaseContext.cs` with its default; `OutboxStoreMongoDB`, `InboxStoreMongoDB`, `SagaStoreMongoDB`, `DeadLetterStoreMongoDB`, `MongoSessionAccessor`, `UnitOfWorkMongoDB` and `ServiceCollectionExtensions.cs` (repositories, bulk operations, `TryAdd` of the default context) read it; PublicAPI, manifest, unit test, changelog. Behavior is unchanged without sharding.
+
+Pull request 13 (10 files): `AuditLogStoreMongoDB`, `OperationAuditStoreMongoDB`, `ReadAuditStoreMongoDB`, `TokenMappingStoreMongoDB`, `PolicyStoreMongo` and `ModuleAwareMongoCollectionFactory` read the context; PublicAPI, manifest, unit and guard tests. `ScheduledMessageStoreMongoDB` is refused by Design Choice 7. The worker re-greps `IMongoClient` constructors and adds any store registered by `AddEncinaMongoDB` that this list misses.
+
+Pull request 14 (11 files):
+
+1. `Sharding/ShardedMessagingServiceCollectionExtensions.AddEncinaMongoDBShardedMessaging()`: `Replace`s the context with the current shard's client and database (one cached client per shard), refuses native `mongos` mode and read/write separation, calls `AddEncinaShardedMessaging`.
+2. `MongoDbIndexCreator` creates the indexes in every shard database.
+3. `tests/Encina.TestInfrastructure/Fixtures/Sharding/ShardedMongoDbReplicaSetFixture.cs` (one `mongo:7` replica set, three shard databases) and a `Sharding-MongoDB-ReplicaSet` collection in `tests/Encina.IntegrationTests/Sharding/Collections.cs`; the existing `ShardedMongoDbFixture` is a standalone server and cannot run transactions.
+4. PublicAPI, manifest, unit, guard, integration (`[Collection("Sharding-MongoDB-ReplicaSet")]`: atomic commit and rollback, per-shard indexes, nothing written to the default database), DI test (both orders), changelog.
 
 </details>
 
@@ -386,21 +446,21 @@ src/Encina.EntityFrameworkCore/Sharding/ShardedDbContextFactory.cs, Outbox/Outbo
 CONTEXT
 Plan #645. The MongoDB stores take an IMongoClient and database name in their constructors.
 TASK
-Bind the messaging stores and session accessor to the current shard.
+Introduce IMongoDatabaseContext in all stores, then bind it to the current shard (three pull requests).
 KEY RULES
-Do not change the store classes. No client per request: cache one per shard and dispose with the provider.
+No row may reach the default database when sharding is on. No client per request: cache one per shard and dispose with the provider.
 REFERENCE FILES
-src/Encina.MongoDB/Sharding/ShardedMongoCollectionFactory.cs, Outbox/OutboxStoreMongoDB.cs, ServiceCollectionExtensions.cs
+src/Encina.MongoDB/Sharding/ShardedMongoCollectionFactory.cs, Outbox/OutboxStoreMongoDB.cs, MongoDbIndexCreator.cs, ServiceCollectionExtensions.cs
 ```
 
 </details>
 
-### Phase 8: Tenant resolver (pull request 13, after #642)
+### Phase 8: Tenant resolver (pull request 15, after #642)
 
 <details>
 <summary>Tasks</summary>
 
-1. `Encina.Tenancy/Sharding/TenantRequestShardResolver : IRequestShardResolver` over `ITenantShardRouter` and `context.TenantId`; a router `Left` is returned unchanged.
+1. `Encina.Tenancy/Sharding/TenantRequestShardResolver : IRequestShardResolver` over `ITenantShardRouter` and `context.TenantId`; no tenant is "not applicable"; a router `Left` is returned unchanged.
 2. Registration, PublicAPI, manifest, unit, guard, changelog. 7 files.
 
 </details>
@@ -414,14 +474,14 @@ Plan #645; #642 pull requests 1 to 3 are merged.
 TASK
 Add the tenant-based shard resolver.
 KEY RULES
-No tenant and tenant sharding on: Left from the router, never a default shard.
+No tenant: not applicable, so non-database requests run; any database use then fails unbound. Never a default shard.
 REFERENCE FILES
 src/Encina.Tenancy/Sharding/ (from #642), src/Encina/Sharding/Scoping/
 ```
 
 </details>
 
-### Phase 9: Cross-cutting verification (part of pull requests 3 to 13)
+### Phase 9: Cross-cutting verification (part of pull requests 3 to 15)
 
 <details>
 <summary>Tasks</summary>
@@ -429,7 +489,7 @@ src/Encina.Tenancy/Sharding/ (from #642), src/Encina/Sharding/Scoping/
 1. Telemetry: shard id tag on the outbox instruments and spans; the tenant tag stays as ADR-054 D4 defines.
 2. Multi-tenancy: a tenant resolver (Phase 8) and the #737/#760 columns work unchanged on each shard.
 3. Idempotency: the integration classes prove one delivery per shard for the same message id.
-4. Module isolation and audit trail: unchanged behavior, no code.
+4. Module isolation: the ADO.NET, Dapper, EF Core and MongoDB binding tests run with it enabled. Audit trail: unchanged behavior.
 
 </details>
 
@@ -449,7 +509,7 @@ This plan, section Cross-Cutting Integration Matrix
 
 </details>
 
-### Phase 10: Load and benchmark (pull request 14)
+### Phase 10: Load and benchmark (pull request 16)
 
 <details>
 <summary>Tasks</summary>
@@ -475,7 +535,7 @@ tests/Encina.LoadTests, tests/Encina.BenchmarkTests
 
 </details>
 
-### Phase 11: Documentation (pull request 15)
+### Phase 11: Documentation (pull request 17)
 
 <details>
 <summary>Tasks</summary>
@@ -523,24 +583,28 @@ REFERENCE FILES
 | `OutboxProcessorBase.ResolveOutboxStore`, `OutboxBatchProcessor` | `Encina.Messaging` | Per-shard cycles |
 | `IDbTransactionAccessor`, `ITransactionLeaseSource` | `Encina.Messaging/Transactions` | One transaction per shard |
 | `ShardTopology`, `IShardTopologyProvider`, `IShardRouter`, `IShardable` | `Encina/Sharding` | Shard list, routing, request key |
-| `IShardedDbContextFactory<TContext>`, `ShardedMongoCollectionFactory` | providers | Binding |
+| `ShardTopology.GetConnectionString`, the `Func<IServiceProvider, IDbConnection>` overload of `AddEncinaADO` and its Dapper twin, `ShardedMongoCollectionFactory` | core and providers | Binding; the Mongo factory shows how a client per shard is cached |
+| `PerShardHealthCheck` inputs: `OutboxHealthCheck`, `InboxHealthCheck`, `SagaHealthCheck`, `IDatabaseHealthMonitor` | `Encina.Messaging`, providers | Wrapped per shard |
 | `Sharding-*` test collections | `tests/Encina.IntegrationTests/Sharding/Collections.cs` | Real shards |
 
 ### Event ID Allocation
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.Messaging` | new `MessagingSharded` 13050-13099 | Core and messaging area, after `TenancySharding` 13000-13049 claimed by #642; the 12000 block is claimed through 12999. Not used by the registry, `src/`, `docs/plans` or open pull request diffs on 2026-12-03; re-check before registering |
+| `Encina.Messaging` | new `MessagingSharded` 13050-13099 | Core and messaging area. Under the #4790 rule the 12000-12999 tail is filled first; every 50-id slot from 12200 to 12999 is claimed by a plan on `main`; 13000-13049 is `TenancySharding` (#642), so 13050 is the first free slot. No other claim in the registry, `src/`, `docs/plans` or open pull request diffs on 2026-12-03; re-check before registering |
 
 ### Estimated File Count
 
-| Category | Files | Notes |
-|----------|-------|-------|
-| Core (PRs 1-2) | 14, 12 | |
-| Messaging (PRs 3-4) | 12, 11 | |
-| ADO.NET and Dapper (PRs 5-10) | 8 each | |
-| EF Core, MongoDB (PRs 11-12) | 11, 8 | |
-| Tenancy, load and benchmark, docs (PRs 13-15) | 7, 3, 4 | |
+| Pull request | Files | Names |
+|--------------|-------|-------|
+| 1 shard scope | 14 | `ICurrentShard.cs`, `CurrentShard.cs`, `IRequestShardResolver.cs`, `ShardableRequestShardResolver.cs`, `RequestShardBinder.cs`, `ShardScopingServiceCollectionExtensions.cs`, `ShardingErrorCodes.cs`, `Encina.RequestDispatcher.cs`, `StreamDispatcher.cs`, PublicAPI, `Encina.json`, unit tests, guard tests, changelog |
+| 2 unbound and telemetry | 12 | The files of Phase 2 |
+| 3 processor fan-out | 12 | `ShardedProcessingOptions.cs`, `ShardLoopRunner.cs`, `ShardedMessagingServiceCollectionExtensions.cs`, `ShardedMessagingStartupCheck.cs`, `OutboxProcessorBase.cs`, PublicAPI, manifest, unit, property, DI, guard, integration |
+| 4 purge and health | 13 | The files of Phase 3, pull request 4 |
+| 5-10 ADO.NET and Dapper | 8 each | Registration, PublicAPI, manifest, unit, guard, DI, integration, changelog |
+| 11 EF Core | 11 | The files of Phase 6 |
+| 12, 13, 14 MongoDB | 12, 10, 11 | Phase 7 lists |
+| 15, 16, 17 | 7, 3, 4 | Tenant resolver, load and benchmark, documentation |
 
 ### Coverage targets (per file, set in the same pull request)
 
@@ -553,7 +617,15 @@ REFERENCE FILES
 | `OutboxProcessorBase.cs` (modified) | 88 | 20 | 70 | Same numbers as its entry (88 / 20 / 70) |
 | `MessagePurgeService.cs`, `DeadLetterCleanupProcessor.cs` (modified) | 85, 92 | 15, 14 | 75, 0 | Entries: purge unit 85 and integration 75 (guard 15 is added, its constructor checks three arguments); cleanup unit 92 and guard 14, with no database path of its own to prove in integration |
 | `OutboxProcessorMetrics.cs` (modified) | 90 | 0 | 0 | Entry is unit 90; no guard clauses |
-| `ShardLoopRunner.cs`, options, startup check, health check | 95 | 20 | 0 | Pure logic with fakes; package guard target 20 |
+| `ShardLoopRunner.cs`, options, startup check, `PerShardHealthCheck.cs`, `PerShardDatabaseHealthMonitor.cs` | 95 | 20 | 0 | Pure logic with fakes; package guard target 20 |
+| `ShardScopingServiceCollectionExtensions.cs` | 95 | 40 | 0 | Registration and startup check; guard reaches the argument checks |
+| `ShardingErrorCodes.cs` (modified) | 70 | 0 | 0 | No per-file entry; constants only, entry added with unit 70 (package target) |
+| `EventIdRanges.cs` (modified) | 95 | 0 | 0 | Its entry is unit 95; constants only |
+| `HealthCheckBuilderExtensions.cs` (modified) | 80 | 20 | 0 | New sharded branch covered by unit tests; guard reaches the builder argument checks |
+| `OutboxStoreMongoDB.cs`, `InboxStoreMongoDB.cs` (modified) | 100, 92 | 10, 10 | 92, 95 | The numbers of their entries |
+| `SagaStoreMongoDB.cs`, `DeadLetterStoreMongoDB.cs`, `MongoSessionAccessor.cs` (modified) | 92, 100, 95 | 12, 8, 2 | 95, 80, 75 | The numbers of their entries |
+| Mongo `ServiceCollectionExtensions.cs`, `MongoDbIndexCreator.cs` (modified) | 55, 80 | 2, 10 | 20, 0 | The numbers of their entries; the integration class of pull request 14 only adds coverage |
+| `IMongoDatabaseContext.cs` and default | 100 | 10 | 50 | New, two members |
 | `ShardedMessagingLog.cs` | 0 | 0 | 0 | Generated logger code |
 | Provider `ShardedMessagingServiceCollectionExtensions.cs` (ADO, Dapper) | 90 | 40 | 70 | New file proven end to end; existing provider `ServiceCollectionExtensions.cs` files are unit 52-60 |
 | EF Core registration and interceptor | 90 | 40 | 70 | Same shape |
@@ -573,8 +645,8 @@ Encina: .NET 10 mediator and data library, pre-1.0, ROP, 10 database providers, 
 
 IMPLEMENTATION OVERVIEW
 Issue #645, plan docs/plans/shard-aware-outbox-inbox-implementation-plan-645.md. A dispatch scope is bound to a shard; the existing
-outbox and inbox stores work on that shard unchanged; processors, purge, dead letter cleanup and health cover every shard. Fifteen
-pull requests in the order of the plan; the tenant resolver needs #642.
+outbox and inbox stores work on that shard unchanged; processors, purge, dead letter cleanup and the existing health checks cover every
+shard; module isolation keeps working. Seventeen pull requests in the order of the plan; the tenant resolver needs #642.
 
 KEY PATTERNS
 Opt-in; fail closed without a shard; no synchronous open; per-iteration catch in background loops; EventIds 13050-13099 registered first;
@@ -596,14 +668,14 @@ src/Encina/Dispatchers/, src/Encina/Sharding/, src/Encina.Messaging/Outbox/, pro
 | 1 | Caching | ❌ | Write path; no read worth caching |
 | 2 | OpenTelemetry | ✅ | Shard id tag on outbox instruments (Phase 2) |
 | 3 | Structured Logging | ✅ | `ShardedMessagingLog`, range 13050-13099 |
-| 4 | Health Checks | ✅ | `ShardedOutboxHealthCheck`; shard reachability stays with the sharded database health monitor |
+| 4 | Health Checks | ✅ | The existing checks run per shard through `PerShardHealthCheck`; shard reachability stays with the sharded database health monitor |
 | 5 | Validation | ✅ | Options validation and the startup check |
 | 6 | Resilience | ⏭️ | Per-shard circuit breakers are #643 (open); retries per message are unchanged |
 | 7 | Distributed Locks | ⏭️ | #713 and #714 (open) own the processor and inbox locks; the name gains the shard id |
 | 8 | Transactions | ✅ | One local transaction per shard through the existing accessors |
 | 9 | Idempotency | ✅ | The inbox deduplicates on the shard of the message |
 | 10 | Multi-Tenancy | ✅ | Tenant resolver (Phase 8) over #642 |
-| 11 | Module Isolation | ❌ | Shard placement is independent of module boundaries |
+| 11 | Module Isolation | ✅ | The binding sits under the module-aware connection, context and collection factories (Design Choices 8 and 9) |
 | 12 | Audit Trail | ❌ | No configuration or data change that is not already audited by its own pattern |
 
 ---
