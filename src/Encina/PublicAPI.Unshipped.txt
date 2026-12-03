@@ -87,6 +87,7 @@ Encina.IStreamRequestHandler<TRequest, TItem>.Handle(TRequest request, System.Th
 Encina.EncinaError
 Encina.EncinaError.Exception.get -> LanguageExt.Option<System.Exception!>
 Encina.EncinaError.Message.get -> string!
+override sealed Encina.EncinaError.ToString() -> string!
 Encina.EncinaErrorCodes
 Encina.EncinaErrors
 static Encina.EncinaErrors.Create(string! code, string! message, System.Exception? exception = null, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? details = null) -> Encina.EncinaError!
@@ -157,8 +158,8 @@ Encina.EncinaConfiguration.AddStreamPipelineBehavior(System.Type! streamBehavior
 Encina.EncinaConfiguration.AddStreamPipelineBehavior(System.Type! streamBehaviorType, Encina.PipelineStage stage, int order = 0) -> Encina.EncinaConfiguration!
 Encina.EncinaConfiguration.AddStreamPipelineBehavior<TBehavior>() -> Encina.EncinaConfiguration!
 Encina.EncinaConfiguration.AddStreamPipelineBehavior<TBehavior>(Encina.PipelineStage stage, int order = 0) -> Encina.EncinaConfiguration!
-static Encina.EncinaError.implicit operator Encina.EncinaError(string! message) -> Encina.EncinaError!
-static Encina.EncinaError.implicit operator Encina.EncinaError(System.Exception! exception) -> Encina.EncinaError!
+static Encina.EncinaError.implicit operator Encina.EncinaError!(string! message) -> Encina.EncinaError!
+static Encina.EncinaError.implicit operator Encina.EncinaError!(System.Exception! exception) -> Encina.EncinaError!
 static Encina.EncinaError.New(string! message) -> Encina.EncinaError!
 static Encina.EncinaError.New(string! message, System.Exception? exception) -> Encina.EncinaError!
 static Encina.EncinaError.New(System.Exception! exception) -> Encina.EncinaError!
@@ -221,9 +222,9 @@ static Encina.ServiceCollectionExtensions.AddApplicationMessaging(this Microsoft
 static Encina.ServiceCollectionExtensions.AddEncina(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, params System.Reflection.Assembly![]! assemblies) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Encina.ServiceCollectionExtensions.AddEncina(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Encina.EncinaConfiguration!>? configure, params System.Reflection.Assembly![]! assemblies) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 Encina.EncinaErrorExtensions
-static Encina.EncinaErrorExtensions.GetCode(this Encina.EncinaError!error) -> LanguageExt.Option<string!>
-static Encina.EncinaErrorExtensions.GetDetails(this Encina.EncinaError!error) -> System.Collections.Generic.IReadOnlyDictionary<string!, object?>!
-static Encina.EncinaErrorExtensions.GetMetadata(this Encina.EncinaError!error) -> System.Collections.Generic.IReadOnlyDictionary<string!, object?>!
+static Encina.EncinaErrorExtensions.GetCode(this Encina.EncinaError! error) -> LanguageExt.Option<string!>
+static Encina.EncinaErrorExtensions.GetDetails(this Encina.EncinaError! error) -> System.Collections.Generic.IReadOnlyDictionary<string!, object?>!
+static Encina.EncinaErrorExtensions.GetMetadata(this Encina.EncinaError! error) -> System.Collections.Generic.IReadOnlyDictionary<string!, object?>!
 const Encina.EncinaErrorCodes.NotificationMultipleFailures = "encina.notification.multiple_failures" -> string!
 Encina.NotificationDispatchOptions
 Encina.NotificationDispatchOptions.NotificationDispatchOptions() -> void
@@ -446,7 +447,7 @@ Encina.IEncinaPipelineInspector
 Encina.IEncinaPipelineInspector.DescribeAsync<TRequest, TResponse>(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Encina.PipelineStepDescription!>!>
 Encina.IEncinaPipelineInspector.DescribeStreamAsync<TRequest, TItem>(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Encina.PipelineStepDescription!>!>
 Encina.IRequestErrorProcessor<TRequest, TResponse>
-Encina.IRequestErrorProcessor<TRequest, TResponse>.Process(TRequest request, Encina.IRequestContext! context, Encina.EncinaError!failure, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask
+Encina.IRequestErrorProcessor<TRequest, TResponse>.Process(TRequest request, Encina.IRequestContext! context, Encina.EncinaError! failure, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask
 Encina.IRequestPostCommitProcessor<TRequest, TResponse>
 Encina.IRequestPostCommitProcessor<TRequest, TResponse>.Process(TRequest request, Encina.IRequestContext! context, TResponse response, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>
 Encina.Modules.Isolation.ModuleSchemaRegistry.ModuleSchemaRegistry(Encina.Modules.Isolation.ModuleIsolationOptions! options) -> void
@@ -835,7 +836,7 @@ Encina.Sharding.ShardedQueryResult<T>.TotalShardsQueried.get -> int
 Encina.Sharding.ShardFailure
 Encina.Sharding.ShardFailure.Error.get -> Encina.EncinaError!
 Encina.Sharding.ShardFailure.Error.init -> void
-Encina.Sharding.ShardFailure.ShardFailure(string! ShardId, Encina.EncinaError!Error) -> void
+Encina.Sharding.ShardFailure.ShardFailure(string! ShardId, Encina.EncinaError! Error) -> void
 Encina.Sharding.ShardFailure.ShardId.get -> string!
 Encina.Sharding.ShardFailure.ShardId.init -> void
 Encina.Sharding.ShardInfo
@@ -1694,7 +1695,7 @@ Encina.Sharding.Migrations.ShardMigrationStatus.Outcome.get -> Encina.Sharding.M
 Encina.Sharding.Migrations.ShardMigrationStatus.Outcome.init -> void
 Encina.Sharding.Migrations.ShardMigrationStatus.Duration.get -> System.TimeSpan
 Encina.Sharding.Migrations.ShardMigrationStatus.Duration.init -> void
-Encina.Sharding.Migrations.ShardMigrationStatus.Error.get -> Encina.EncinaError!?
+Encina.Sharding.Migrations.ShardMigrationStatus.Error.get -> Encina.EncinaError?
 Encina.Sharding.Migrations.ShardMigrationStatus.Error.init -> void
 Encina.Sharding.Migrations.ShardSchemaDiff
 Encina.Sharding.Migrations.ShardSchemaDiff.ShardSchemaDiff(string! ShardId, string! BaselineShardId, System.Collections.Generic.IReadOnlyList<Encina.Sharding.Migrations.TableDiff!>! TableDiffs) -> void
@@ -2082,7 +2083,7 @@ static readonly Encina.Diagnostics.EventIdRanges.SecuritySecretsAwsSecretsManage
 static readonly Encina.Diagnostics.EventIdRanges.SecuritySecretsHashiCorpVault -> (int Min, int Max)
 static readonly Encina.Diagnostics.EventIdRanges.SecuritySecretsGoogleCloudSecretManager -> (int Min, int Max)
 static readonly Encina.Diagnostics.EventIdRanges.OpenTelemetry -> (int Min, int Max)
-static Encina.EncinaErrorExtensions.GetCause(this Encina.EncinaError!error) -> LanguageExt.Option<System.Exception!>
+static Encina.EncinaErrorExtensions.GetCause(this Encina.EncinaError! error) -> LanguageExt.Option<System.Exception!>
 Encina.IEncina.Send<TResponse>(Encina.IRequest<TResponse>! request, Encina.IRequestContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TResponse>>
 Encina.IEncina.Publish<TNotification>(TNotification notification, Encina.IRequestContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>
 Encina.IEncina.Stream<TItem>(Encina.IStreamRequest<TItem>! request, Encina.IRequestContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<LanguageExt.Either<Encina.EncinaError!, TItem>>!
@@ -2218,17 +2219,17 @@ override Encina.ServiceIdentityDefinition.ToString() -> string!
 Encina.MultiTenancyMarker
 Encina.MultiTenancyMarker.MultiTenancyMarker() -> void
 Encina.Diagnostics.ActivityStatusDescriptions
-static Encina.Diagnostics.ActivityStatusDescriptions.ForError(Encina.EncinaError!error) -> string!
+static Encina.Diagnostics.ActivityStatusDescriptions.ForError(Encina.EncinaError! error) -> string!
 static Encina.Diagnostics.ActivityStatusDescriptions.ForException(System.Exception! exception) -> string!
 Encina.Recoverability.IErrorClassifier
-Encina.Recoverability.IErrorClassifier.Classify(Encina.EncinaError!encinaError, System.Exception? exception) -> Encina.Recoverability.ErrorClassification
+Encina.Recoverability.IErrorClassifier.Classify(Encina.EncinaError! encinaError, System.Exception? exception) -> Encina.Recoverability.ErrorClassification
 Encina.Recoverability.ErrorClassification
 Encina.Recoverability.ErrorClassification.Unknown = 0 -> Encina.Recoverability.ErrorClassification
 Encina.Recoverability.ErrorClassification.Transient = 1 -> Encina.Recoverability.ErrorClassification
 Encina.Recoverability.ErrorClassification.Permanent = 2 -> Encina.Recoverability.ErrorClassification
 Encina.Recoverability.DefaultErrorClassifier
 Encina.Recoverability.DefaultErrorClassifier.DefaultErrorClassifier() -> void
-Encina.Recoverability.DefaultErrorClassifier.Classify(Encina.EncinaError!encinaError, System.Exception? exception) -> Encina.Recoverability.ErrorClassification
+Encina.Recoverability.DefaultErrorClassifier.Classify(Encina.EncinaError! encinaError, System.Exception? exception) -> Encina.Recoverability.ErrorClassification
 Encina.Recoverability.OutboundErrorCodes
 const Encina.Recoverability.OutboundErrorCodes.ClientError = "encina.outbound.client_error" -> string!
 const Encina.Recoverability.OutboundErrorCodes.ServerError = "encina.outbound.server_error" -> string!
@@ -2243,8 +2244,8 @@ const Encina.Recoverability.OutboundErrorMetadataKeys.HttpRetryAfter = "http.ret
 const Encina.Recoverability.OutboundErrorMetadataKeys.Transient = "transient" -> string!
 const Encina.Recoverability.OutboundErrorMetadataKeys.Ambiguous = "outbound.ambiguous" -> string!
 Encina.Recoverability.OutboundRetryRules
-static Encina.Recoverability.OutboundRetryRules.AllowsAutomaticRetry(Encina.EncinaError!error, string? idempotencyKey, bool allowNonIdempotentRetry) -> bool
-static Encina.Recoverability.OutboundRetryRules.GetRetryAfter(Encina.EncinaError!error) -> System.TimeSpan?
+static Encina.Recoverability.OutboundRetryRules.AllowsAutomaticRetry(Encina.EncinaError! error, string? idempotencyKey, bool allowNonIdempotentRetry) -> bool
+static Encina.Recoverability.OutboundRetryRules.GetRetryAfter(Encina.EncinaError! error) -> System.TimeSpan?
 Encina.Recoverability.RetryAfterParser
 static Encina.Recoverability.RetryAfterParser.Parse(System.Net.Http.Headers.RetryConditionHeaderValue? header, System.TimeProvider! timeProvider) -> System.TimeSpan?
 static Encina.Recoverability.RetryAfterParser.Parse(string? value, System.TimeProvider! timeProvider) -> System.TimeSpan?
@@ -2264,9 +2265,9 @@ Encina.AccessElevation.ExpiresAtUtc.init -> void
 Encina.AccessElevation.Scope.get -> string!
 Encina.AccessElevation.Scope.init -> void
 Encina.AccessElevationDenials
-static Encina.AccessElevationDenials.IsOverridable(Encina.EncinaError!denial) -> bool
+static Encina.AccessElevationDenials.IsOverridable(Encina.EncinaError! denial) -> bool
 Encina.IAccessElevationGate
-Encina.IAccessElevationGate.TryElevateAsync<TRequest>(TRequest request, Encina.IRequestContext! context, Encina.EncinaError!denial, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Option<Encina.AccessElevation!>>>
+Encina.IAccessElevationGate.TryElevateAsync<TRequest>(TRequest request, Encina.IRequestContext! context, Encina.EncinaError! denial, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Option<Encina.AccessElevation!>>>
 static readonly Encina.Diagnostics.EventIdRanges.SecurityBreakTheGlass -> (int Min, int Max)
 const Encina.EncinaErrorMetadataKeys.AuthenticateChallenge = "encina.authenticate_challenge" -> string!
 const Encina.EncinaErrorMetadataKeys.RetryAfter = "encina.retry_after" -> string!
@@ -2286,13 +2287,13 @@ Encina.ErrorCategory.Unauthenticated = 3 -> Encina.ErrorCategory
 Encina.ErrorCategory.Unavailable = 10 -> Encina.ErrorCategory
 Encina.ErrorCategory.UpstreamFailure = 12 -> Encina.ErrorCategory
 Encina.ErrorCategory.Validation = 1 -> Encina.ErrorCategory
-static Encina.EncinaErrorExtensions.GetCategory(this Encina.EncinaError!error) -> Encina.ErrorCategory
+static Encina.EncinaErrorExtensions.GetCategory(this Encina.EncinaError! error) -> Encina.ErrorCategory
 static Encina.EncinaErrors.Create(string! code, Encina.ErrorCategory category, string! message, System.Exception? exception = null, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? details = null) -> Encina.EncinaError!
 static Encina.EncinaErrors.FromException(string! code, Encina.ErrorCategory category, System.Exception! exception, string? message = null, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? details = null) -> Encina.EncinaError!
 Encina.ErrorCategoryHttp
 static Encina.ErrorCategoryHttp.GetReasonPhrase(int statusCode) -> string!
-static Encina.ErrorCategoryHttp.GetResponseHeaders(Encina.EncinaError!error, int effectiveStatusCode) -> System.Collections.Generic.IReadOnlyList<System.Collections.Generic.KeyValuePair<string!, string!>>!
-static Encina.ErrorCategoryHttp.GetStatusCode(this Encina.EncinaError!error) -> int
+static Encina.ErrorCategoryHttp.GetResponseHeaders(Encina.EncinaError! error, int effectiveStatusCode) -> System.Collections.Generic.IReadOnlyList<System.Collections.Generic.KeyValuePair<string!, string!>>!
+static Encina.ErrorCategoryHttp.GetStatusCode(this Encina.EncinaError! error) -> int
 static Encina.ErrorCategoryHttp.GetStatusCode(Encina.ErrorCategory category) -> int
 override Encina.Sharding.ShardInfo.ToString() -> string!
 override Encina.Sharding.TimeBased.ShardTierInfo.ToString() -> string!
