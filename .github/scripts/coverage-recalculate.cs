@@ -43,7 +43,7 @@ static (string Before, List<string> Kept)? UpdateEntry(JsonObject entry, JsonNod
 
     var before = entry["coverage"]?.ToJsonString() ?? "?";
     var regenerated = overall["perFlag"] as JsonObject ?? new JsonObject();
-    var publishedPerFlag = entry["perFlag"] as JsonObject;
+    var publishedPerFlag = entry["perFlag"] is JsonObject { Count: > 0 } published ? published : null;
     var perFlag = publishedPerFlag?.DeepClone() as JsonObject ?? new JsonObject();
     IEnumerable<string> expected = publishedPerFlag is null
         ? ["unit", "guard", "contract", "property", "integration"]
@@ -321,11 +321,18 @@ static int Recalculate(string[] args, Func<string, string, (int ExitCode, string
     var maxRuns = "all";
     var repoOwner = "dlrivada/Encina";
 
-    for (int i = 0; i < args.Length; i++)
+    // An unknown or incomplete argument is an error: ignoring it would rewrite the default history.
+    for (int i = 0; i < args.Length; i += 2)
     {
-        if (args[i] == "--runs" && i + 1 < args.Length) maxRuns = args[++i];
-        if (args[i] == "--history" && i + 1 < args.Length) requestedHistory = args[++i];
-        if (args[i] == "--repo" && i + 1 < args.Length) repoOwner = args[++i];
+        var value = i + 1 < args.Length ? args[i + 1] : null;
+        if (args[i] == "--runs" && value is not null && (value == "all" || int.TryParse(value.Replace("last-", ""), out _))) maxRuns = value;
+        else if (args[i] == "--history" && value is not null) requestedHistory = value;
+        else if (args[i] == "--repo" && value is not null) repoOwner = value;
+        else
+        {
+            Console.WriteLine($"ERROR: unknown argument or missing or invalid value: {args[i]} {value}");
+            return 1;
+        }
     }
 
     // ─── Find history.json ─────────────────────────────────────────────────
@@ -496,6 +503,13 @@ static bool RecalculateRun(JsonArray history, int index, long runId, string temp
         return false;
     }
 
+    // coverage-report.cs exits with 0 when a Cobertura file cannot be parsed; its data would be missing.
+    if (reportResult.Stdout.Contains("ERROR parsing ", StringComparison.Ordinal))
+    {
+        Console.WriteLine("  FAILED: coverage-report.cs could not parse a Cobertura file");
+        return false;
+    }
+
     // Read the recalculated summary
     var summaryPath = Path.Combine(outputDir, "encina-coverage-summary.json");
     if (!File.Exists(summaryPath))
@@ -517,6 +531,13 @@ static bool RecalculateRun(JsonArray history, int index, long runId, string temp
     if (UpdateEntry(entry, newOverall) is not var (oldCov, kept))
     {
         Console.WriteLine("  SKIP: the recalculated run measured nothing; the entry is left as published");
+        return true;
+    }
+
+    // UpdateEntry leaves an entry published without perFlag untouched when flags are missing.
+    if (kept.Count > 0 && history[index]!["perFlag"] is not JsonObject { Count: > 0 })
+    {
+        Console.WriteLine($"  SKIP: no data for {string.Join(", ", kept)}; the entry is left as published");
         return true;
     }
 
