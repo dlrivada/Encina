@@ -11,7 +11,7 @@ This document explains **how** Encina measures code coverage — the formulas, r
 1. **Users of Encina** who need to verify that the coverage numbers shown in the dashboard and referenced in documentation are trustworthy and understand what they actually mean.
 2. **Contributors to Encina** who need to add or maintain tests, interpret coverage warnings, or change the formulas and be confident that historical data will remain consistent.
 
-The content of this document is the contract between the coverage infrastructure and everyone who consumes its output. Changes to formulas require a `coverage-recalculate.cs` run against archived artifact data. The run rebuilds `coverage`, `obligations`, `met` and the per-flag figures of the history entries whose raw artifacts GitHub still retains (90 days by default); target attainment and older entries keep their published values (see [Recalculation](#recalculation-how-methodology-changes-propagate-to-history)).
+The content of this document is the contract between the coverage infrastructure and everyone who consumes its output. Changes to formulas require a `coverage-recalculate.cs` run against archived artifact data. The run rebuilds `coverage`, `obligations`, `met` and the per-flag figures of the history entries whose raw artifacts GitHub still retains (90 days by default); target attainment and older entries keep their published values, and so do the combined `coverage`, `obligations` and `met` of an entry whose run lacks a flag the entry had published (see [Recalculation](#recalculation-how-methodology-changes-propagate-to-history)).
 
 ## Why a methodology document exists
 
@@ -618,9 +618,10 @@ A **dangling citation** (an ID that no longer exists, or a field outside the sch
 3. Re-execute `coverage-report.cs` against the freshly downloaded Cobertura XMLs.
 4. Read the regenerated `encina-coverage-summary.json`.
 5. Update the corresponding entry. If the regenerated summary has `obligations` = 0 (the run measured nothing), the entry is skipped and left as published. Otherwise:
-   - `coverage` (an integer, truncated as `coverage-history.cs` does), `obligations` and `met` are rewritten. A value the summary lacks keeps the published one; it is never written as 0.
+   - The combined `coverage` (an integer, truncated as `coverage-history.cs` does), `obligations` and `met` are rewritten only when the summary has every flag the entry had published. A value the summary lacks keeps the published one; it is never written as 0.
    - For each flag in the summary, `perFlag.<flag>` is written as `{ coverage, covered, total }`, plus the per-flag `attainment` the entry was published with, if any (never recomputed). This also applies to a flag that held a bare percentage.
-   - A published flag that the summary lacks keeps its value as it is (object or bare number), and the script prints a `WARNING` naming those flags. **Limitation:** the combined `coverage`, `obligations` and `met` of that entry come from the recalculated run, so they cover only the other flags.
+   - A published flag that the summary lacks keeps its value as it is (object or bare number). The entry then also keeps its published combined `coverage`, `obligations` and `met`, which include that flag's data, and the script prints a `WARNING` naming the missing flags. The combined figures of such an entry therefore do not follow from its rewritten flags.
+   - **Limitation:** only a flag that is wholly missing is detected. If a download is partial (some shards of a flag missing), the flag is present in the summary, so it and the combined figures are rewritten from incomplete data.
    - The entry-level `attainment`, `runId`, `timestamp` and `file` are not touched.
    - `lines`, `covered` and `categories` are not written. A key already in an entry stays as published, so the `lines` that older entries carry may be stale; it is not one of the [history fields](#the-history-file).
 6. Write the whole history back to the same file. The script publishes nothing.
@@ -633,7 +634,7 @@ GitHub Actions retains workflow artifacts for **90 days by default**. Once the a
 
 This is a hard constraint of the platform on the free tier. The performance measurement infrastructure (see ADR-025) addresses this for benchmarks and load tests by archiving raw data in an orphan git branch (`perf-raw`), which has no retention limit. For coverage, the equivalent solution would be to commit the Cobertura XMLs to a `coverage-raw` branch. This is a possible future improvement; it is not currently implemented because the coverage methodology has been stable enough that 90 days of recalculation window has sufficed.
 
-**What this means in practice:** if you change an obligations-related formula today and run `coverage-recalculate.cs`, you will update the values step 5 lists as rewritten, in history entries for runs up to ~90 days old. Older entries keep their pre-change values. The dashboard reads the history on the `dashboard-data` branch, so it changes only if the recalculated file is persisted there, which nothing does automatically. Once persisted, its historical trend graph shows a discontinuity at the 90-day boundary whenever a formula changes — and that discontinuity is visible precisely because the methodology is honest about what could and could not be reprocessed.
+**What this means in practice:** if you change an obligations-related formula today and run `coverage-recalculate.cs`, you will update the values step 5 lists as rewritten, in history entries for runs up to ~90 days old. Older entries keep their pre-change values, and so do the combined figures of an entry whose run lacks a published flag. The dashboard reads the history on the `dashboard-data` branch, so it changes only if the recalculated file is persisted there, which nothing does automatically. Once persisted, its historical trend graph shows a discontinuity at the 90-day boundary whenever a formula changes — and that discontinuity is visible precisely because the methodology is honest about what could and could not be reprocessed.
 
 ## Known limitations and honest disclosures
 
