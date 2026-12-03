@@ -443,7 +443,7 @@ REFERENCE FILES: ABACPipelineBehavior.cs; DecisionAudit/ABACDecisionRecordFactor
 
 ---
 
-### Phase 6: Reading obligation entries, all stores (PR 6, 12 files)
+### Phase 6: Reading obligation entries, all stores (PR 6, 13 files)
 
 <details>
 <summary>Tasks</summary>
@@ -452,7 +452,7 @@ REFERENCE FILES: ABACPipelineBehavior.cs; DecisionAudit/ABACDecisionRecordFactor
 2. `IABACDecisionAuditReader.cs` and `ABACDecisionAuditReader.cs`: `QueryObligationOutcomesAsync(Guid decisionId, string correlationId, CancellationToken)`, query `Action = "ABACObligation"` plus `CorrelationId`, same tenant gate as `QueryAsync`; filter by `abac.decision_id` (or by `EntityId` if choice 9 goes to B); page through `OperationAuditQuery.MaxPageSize`.
 3. `ABACDecisionAuditEntryMapper.cs` read-back; `ABACDecisionAuditJsonContext.cs` if the record is serialized.
 4. `ABACDecisionAuditRoundTripTestsBase.cs`: write a decision with two outcomes and a direct decision, read both back. The existing classes run it on ADO.NET ×3, Dapper ×3, EF Core ×3 and MongoDB through the shared `[Collection]` fixtures (`ADO-SqlServer`, `Dapper-MySQL`, `EFCore-PostgreSQL`, ...), plus Marten.
-5. `PublicAPI.Unshipped.txt`, manifest, changelog fragment, unit test `ABACDecisionAuditReaderTests.cs`, guard test `ABACDecisionAuditStoreGuardTests.cs`, contract test `AuditStoreABACDecisionRecorderContractTests.cs`.
+5. `PublicAPI.Unshipped.txt`, manifest, changelog fragment, unit test `ABACDecisionAuditReaderTests.cs`, guard test `ABACDecisionAuditStoreGuardTests.cs`, contract test `AuditStoreABACDecisionRecorderContractTests.cs`, property test `ABACDecisionAuditRoundTripProperties.cs` (a mapped obligation entry reads back with its decision id, kind, result and code, for generated outcomes).
 
 </details>
 
@@ -487,7 +487,7 @@ REFERENCE FILES: DecisionAudit/ABACDecisionAuditReader.cs; tests/Encina.Integrat
 | `DecisionAudit/ABACObligationOutcome.cs` (new) | unit 100, guard 0 | Records and a list holder with no parameters to validate |
 | `DecisionAudit/ABACDecisionRecord.cs` [unit 95, guard 0] | unit 95, guard 0 | PR 2 model tests read the new member |
 | `DecisionAudit/ABACDecisionAuditRecord.cs` [unit 95, contract 85, property 85, integration 85] | unit 95, contract 85, property 85, integration 85 | PR 2 mapper, contract, property and round-trip tests read it |
-| `DecisionAudit/ABACDecisionAuditEntryMapper.cs` [unit 95, guard 45, contract 80, property 85, integration 90] | unit 95, guard 45, contract 80, property 85, integration 90 | PR 2 has a unit, guard, contract, property and round-trip test of the new method |
+| `DecisionAudit/ABACDecisionAuditEntryMapper.cs` [unit 95, guard 45, contract 80, property 85, integration 90] | unit 95, guard 45, contract 80, property 85, integration 90 | PR 2 has a unit, guard, contract, property and round-trip test of the new method; PR 6 covers the obligation read-back with unit, guard, contract and round-trip tests and the obligation read-back property in `ABACDecisionAuditRoundTripProperties.cs` |
 | `DecisionAudit/AuditStoreABACDecisionRecorder.cs` [unit 95, guard 48, contract 55, property 80, integration 50] | unit 95, guard 48, contract 55, property 80, integration 50 | PR 3 tests the batch method in each of the five flags |
 | `ABACPipelineBehavior.cs` [unit 95, guard 85, contract 85, property 70] | unit 95, guard 85, contract 85, property 70 | PR 4 tests the new paths in the four flags; PR 5 moves code to the writer |
 | `DecisionAudit/ABACDecisionRecordFactory.cs` [unit 95, guard 70] | unit 95, guard 70 | `CreateDirect` is covered by the auditor tests |
@@ -497,7 +497,8 @@ REFERENCE FILES: DecisionAudit/ABACDecisionAuditReader.cs; tests/Encina.Integrat
 | `DecisionAudit/ABACDecisionAuditReader.cs` [unit 95, guard 75, contract 55, integration 75] | unit 95, guard 75, contract 55, integration 75 | PR 6 has the guard, unit, contract and round-trip tests of the new query |
 | `DecisionAudit/ABACObligationAuditRecord.cs` (new) | unit 95, integration 85 | Read-back tests read every member |
 | `DecisionAudit/ABACDecisionAuditJsonContext.cs` [unit 0] | unit 0 | Source-generated metadata |
-| `IABACDecisionRecorder.cs`, `IABACDecisionAuditor.cs`, `IABACDecisionAuditReader.cs`, `ABACDecisionAuditSchema.cs`, `Diagnostics/ABACLogMessages.cs` | unit 0 | No executable lines (the receipt type of PR 5 is covered by the auditor tests) |
+| `DecisionAudit/IABACDecisionAuditor.cs` (new; holds the receipt type of choice 13) | unit 100, guard 0 | PR 5 auditor tests build and read the receipt in every status; it checks no parameter, so the guard suite has nothing to exercise. If choice 13 goes to B there is no receipt type and the target is unit 0 |
+| `IABACDecisionRecorder.cs`, `IABACDecisionAuditReader.cs`, `ABACDecisionAuditSchema.cs`, `Diagnostics/ABACLogMessages.cs` | unit 0 | No executable lines |
 | `Encina/Diagnostics/EventIdRanges.cs` [unit 95] | unit 95 | Comment-only change; the allocation tests read every range |
 
 </details>
