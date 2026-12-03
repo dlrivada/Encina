@@ -237,6 +237,11 @@ public sealed class MiscErrorCategoryTests
         var held = (await BuildRowsAsync()).Where(r => r.Name.Contains("held", StringComparison.Ordinal)).ToList();
 
         held.Count.ShouldBe(5);
-        held.ShouldAllBe(r => r.Category == ErrorCategory.Internal && r.Status == 500);
+        // Read back from the produced error, not from the row's expected values.
+        foreach (var row in held)
+        {
+            row.Error.GetCategory().ShouldBe(ErrorCategory.Internal, row.Name);
+            ErrorCategoryHttp.GetStatusCode(row.Error).ShouldBe(500, row.Name);
+        }
     }
 }
