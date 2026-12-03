@@ -1,0 +1,1369 @@
+// Validating benchmarks:
+// ***** BenchmarkRunner: Start   *****
+// ***** Found 16 benchmark(s) in total *****
+// ***** Building 1 exe(s) in Parallel: Start   *****
+// start dotnet restore gen.csproj /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Caching.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Caching.Benchmarks/.bdn/1
+// command took 1.85 sec and exited with 0
+// start dotnet build gen.csproj -f net11.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Caching.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --no-restore --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Caching.Benchmarks/.bdn/1
+// command took 36.68 sec and exited with 0
+// start dotnet build gen.csproj -f net11.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Caching.Benchmarks/.bdn/1/a --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Caching.Benchmarks/.bdn/1
+// command took 6.04 sec and exited with 0
+// ***** Done, took 00:00:44 (44.82 sec)   *****
+// Found 16 benchmarks:
+//   DistributedLockBenchmarks.AcquireAndReleaseLock: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+//   DistributedLockBenchmarks.TryAcquireAsync_Success: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+//   DistributedLockBenchmarks.IsLockedAsync_NotLocked: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+//   DistributedLockBenchmarks.IsLockedAsync_Locked: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+//   DistributedLockBenchmarks.ExtendLock: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+//   DistributedLockBenchmarks.AcquireAndReleaseLock: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+//   DistributedLockBenchmarks.TryAcquireAsync_Success: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+//   DistributedLockBenchmarks.IsLockedAsync_NotLocked: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+//   DistributedLockBenchmarks.IsLockedAsync_Locked: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+//   DistributedLockBenchmarks.ExtendLock: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+//   DistributedLockBenchmarks.ConcurrentLockContention: Job-YFEFPZ(IterationCount=10, WarmupCount=3) [concurrencyLevel=10]
+//   DistributedLockBenchmarks.ConcurrentLockContention: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [concurrencyLevel=10]
+//   DistributedLockBenchmarks.ConcurrentLockContention: Job-YFEFPZ(IterationCount=10, WarmupCount=3) [concurrencyLevel=50]
+//   DistributedLockBenchmarks.ConcurrentLockContention: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [concurrencyLevel=50]
+//   DistributedLockBenchmarks.ConcurrentLockContention: Job-YFEFPZ(IterationCount=10, WarmupCount=3) [concurrencyLevel=100]
+//   DistributedLockBenchmarks.ConcurrentLockContention: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [concurrencyLevel=100]
+
+// **************************
+// Benchmark: DistributedLockBenchmarks.AcquireAndReleaseLock: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Caching.Benchmarks-gen.dll --ipcPort 32943 --benchmarkName Encina.Caching.Benchmarks.DistributedLockBenchmarks.AcquireAndReleaseLock --job "IterationCount=10, WarmupCount=3" --diagnoserRunMode 3 --benchmarkId 0 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Caching.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX10v1,AVX512 BF16+FP16,AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni,SERIALIZE VectorSize=256
+// Job: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 5891553.00 ns, 5.8916 ms/op
+
+WorkloadPilot    1: 1 op, 29033.00 ns, 29.0330 us/op
+
+WorkloadPilot    1: 16 op, 29397.00 ns, 1.8373 us/op
+WorkloadPilot    2: 32 op, 51079.00 ns, 1.5962 us/op
+WorkloadPilot    3: 64 op, 50985.00 ns, 796.6406 ns/op
+WorkloadPilot    4: 128 op, 106554.00 ns, 832.4531 ns/op
+WorkloadPilot    5: 256 op, 149877.00 ns, 585.4570 ns/op
+WorkloadPilot    6: 512 op, 292712.00 ns, 571.7031 ns/op
+WorkloadPilot    7: 1024 op, 522406.00 ns, 510.1621 ns/op
+WorkloadPilot    8: 2048 op, 982911.00 ns, 479.9370 ns/op
+WorkloadPilot    9: 4096 op, 1967749.00 ns, 480.4075 ns/op
+WorkloadPilot   10: 8192 op, 3894874.00 ns, 475.4485 ns/op
+WorkloadPilot   11: 16384 op, 7243032.00 ns, 442.0796 ns/op
+WorkloadPilot   12: 32768 op, 15685625.00 ns, 478.6873 ns/op
+WorkloadPilot   13: 65536 op, 29670415.00 ns, 452.7346 ns/op
+WorkloadPilot   14: 131072 op, 57942291.00 ns, 442.0646 ns/op
+WorkloadPilot   15: 262144 op, 110448436.00 ns, 421.3273 ns/op
+WorkloadPilot   16: 524288 op, 201416760.00 ns, 384.1720 ns/op
+WorkloadPilot   17: 1048576 op, 402823800.00 ns, 384.1627 ns/op
+WorkloadPilot   18: 2097152 op, 800737140.00 ns, 381.8212 ns/op
+
+WorkloadWarmup   1: 2097152 op, 801726619.00 ns, 382.2930 ns/op
+WorkloadWarmup   2: 2097152 op, 802011397.00 ns, 382.4288 ns/op
+WorkloadWarmup   3: 2097152 op, 802988956.00 ns, 382.8950 ns/op
+
+// BeforeActualRun
+WorkloadActual   1: 2097152 op, 796928727.00 ns, 380.0052 ns/op
+WorkloadActual   2: 2097152 op, 803591790.00 ns, 383.1824 ns/op
+WorkloadActual   3: 2097152 op, 803047521.00 ns, 382.9229 ns/op
+WorkloadActual   4: 2097152 op, 805167037.00 ns, 383.9336 ns/op
+WorkloadActual   5: 2097152 op, 800988783.00 ns, 381.9412 ns/op
+WorkloadActual   6: 2097152 op, 803491779.00 ns, 383.1347 ns/op
+WorkloadActual   7: 2097152 op, 803947886.00 ns, 383.3522 ns/op
+WorkloadActual   8: 2097152 op, 802051820.00 ns, 382.4481 ns/op
+WorkloadActual   9: 2097152 op, 802524456.00 ns, 382.6735 ns/op
+WorkloadActual  10: 2097152 op, 805130433.00 ns, 383.9161 ns/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 2097152 op, 813799737.00 ns, 388.0500 ns/op
+WorkloadResult   1: 2097152 op, 796928727.00 ns, 380.0052 ns/op
+WorkloadResult   2: 2097152 op, 803591790.00 ns, 383.1824 ns/op
+WorkloadResult   3: 2097152 op, 803047521.00 ns, 382.9229 ns/op
+WorkloadResult   4: 2097152 op, 805167037.00 ns, 383.9336 ns/op
+WorkloadResult   5: 2097152 op, 800988783.00 ns, 381.9412 ns/op
+WorkloadResult   6: 2097152 op, 803491779.00 ns, 383.1347 ns/op
+WorkloadResult   7: 2097152 op, 803947886.00 ns, 383.3522 ns/op
+WorkloadResult   8: 2097152 op, 802051820.00 ns, 382.4481 ns/op
+WorkloadResult   9: 2097152 op, 802524456.00 ns, 382.6735 ns/op
+WorkloadResult  10: 2097152 op, 805130433.00 ns, 383.9161 ns/op
+// GC:  9 0 0 822083584 2097152
+
+// AfterAll
+// Benchmark Process 3317 has exited with code 0.
+
+Mean = 382.751 ns, StdErr = 0.362 ns (0.09%), N = 10, StdDev = 1.144 ns
+Min = 380.005 ns, Q1 = 382.504 ns, Median = 383.029 ns, Q3 = 383.310 ns, Max = 383.934 ns
+IQR = 0.805 ns, LowerFence = 381.296 ns, UpperFence = 384.518 ns
+ConfidenceInterval = [381.022 ns; 384.480 ns] (CI 99.9%), Margin = 1.729 ns (0.45% of Mean)
+Skewness = -1.18, Kurtosis = 3.58, MValue = 2
+
+// ** Remained 15 (93.8 %) benchmark(s) to run. Estimated finish 2026-12-03 12:39 (0h 3m from now) **
+// **************************
+// Benchmark: DistributedLockBenchmarks.TryAcquireAsync_Success: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Caching.Benchmarks-gen.dll --ipcPort 46503 --benchmarkName Encina.Caching.Benchmarks.DistributedLockBenchmarks.TryAcquireAsync_Success --job "IterationCount=10, WarmupCount=3" --diagnoserRunMode 3 --benchmarkId 1 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Caching.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX10v1,AVX512 BF16+FP16,AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni,SERIALIZE VectorSize=256
+// Job: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 6243769.00 ns, 6.2438 ms/op
+
+WorkloadPilot    1: 1 op, 34175.00 ns, 34.1750 us/op
+
+WorkloadPilot    1: 16 op, 41066.00 ns, 2.5666 us/op
+WorkloadPilot    2: 32 op, 32347.00 ns, 1.0108 us/op
+WorkloadPilot    3: 64 op, 45073.00 ns, 704.2656 ns/op
+WorkloadPilot    4: 128 op, 97787.00 ns, 763.9609 ns/op
+WorkloadPilot    5: 256 op, 166609.00 ns, 650.8164 ns/op
+WorkloadPilot    6: 512 op, 275309.00 ns, 537.7129 ns/op
+WorkloadPilot    7: 1024 op, 542223.00 ns, 529.5146 ns/op
+WorkloadPilot    8: 2048 op, 1110080.00 ns, 542.0313 ns/op
+WorkloadPilot    9: 4096 op, 2128427.00 ns, 519.6355 ns/op
+WorkloadPilot   10: 8192 op, 4284757.00 ns, 523.0416 ns/op
+WorkloadPilot   11: 16384 op, 7721012.00 ns, 471.2532 ns/op
+WorkloadPilot   12: 32768 op, 17016888.00 ns, 519.3142 ns/op
+WorkloadPilot   13: 65536 op, 31668774.00 ns, 483.2271 ns/op
+WorkloadPilot   14: 131072 op, 61788343.00 ns, 471.4076 ns/op
+WorkloadPilot   15: 262144 op, 117091717.00 ns, 446.6695 ns/op
+WorkloadPilot   16: 524288 op, 213179007.00 ns, 406.6067 ns/op
+WorkloadPilot   17: 1048576 op, 429347359.00 ns, 409.4575 ns/op
+WorkloadPilot   18: 2097152 op, 856976272.00 ns, 408.6381 ns/op
+
+WorkloadWarmup   1: 2097152 op, 860200006.00 ns, 410.1753 ns/op
+WorkloadWarmup   2: 2097152 op, 861017116.00 ns, 410.5650 ns/op
+WorkloadWarmup   3: 2097152 op, 857738515.00 ns, 409.0016 ns/op
+
+// BeforeActualRun
+WorkloadActual   1: 2097152 op, 861829099.00 ns, 410.9521 ns/op
+WorkloadActual   2: 2097152 op, 861219621.00 ns, 410.6615 ns/op
+WorkloadActual   3: 2097152 op, 862751683.00 ns, 411.3921 ns/op
+WorkloadActual   4: 2097152 op, 861400804.00 ns, 410.7479 ns/op
+WorkloadActual   5: 2097152 op, 859834479.00 ns, 410.0010 ns/op
+WorkloadActual   6: 2097152 op, 858682731.00 ns, 409.4518 ns/op
+WorkloadActual   7: 2097152 op, 860742508.00 ns, 410.4340 ns/op
+WorkloadActual   8: 2097152 op, 858093224.00 ns, 409.1707 ns/op
+WorkloadActual   9: 2097152 op, 858298329.00 ns, 409.2685 ns/op
+WorkloadActual  10: 2097152 op, 859897687.00 ns, 410.0312 ns/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 2097152 op, 859047419.00 ns, 409.6257 ns/op
+WorkloadResult   1: 2097152 op, 861829099.00 ns, 410.9521 ns/op
+WorkloadResult   2: 2097152 op, 861219621.00 ns, 410.6615 ns/op
+WorkloadResult   3: 2097152 op, 862751683.00 ns, 411.3921 ns/op
+WorkloadResult   4: 2097152 op, 861400804.00 ns, 410.7479 ns/op
+WorkloadResult   5: 2097152 op, 859834479.00 ns, 410.0010 ns/op
+WorkloadResult   6: 2097152 op, 858682731.00 ns, 409.4518 ns/op
+WorkloadResult   7: 2097152 op, 860742508.00 ns, 410.4340 ns/op
+WorkloadResult   8: 2097152 op, 858093224.00 ns, 409.1707 ns/op
+WorkloadResult   9: 2097152 op, 858298329.00 ns, 409.2685 ns/op
+WorkloadResult  10: 2097152 op, 859897687.00 ns, 410.0312 ns/op
+// GC:  9 0 0 822083584 2097152
+
+// AfterAll
+// Benchmark Process 3332 has exited with code 0.
+
+Mean = 410.211 ns, StdErr = 0.238 ns (0.06%), N = 10, StdDev = 0.753 ns
+Min = 409.171 ns, Q1 = 409.589 ns, Median = 410.233 ns, Q3 = 410.726 ns, Max = 411.392 ns
+IQR = 1.137 ns, LowerFence = 407.883 ns, UpperFence = 412.432 ns
+ConfidenceInterval = [409.072 ns; 411.350 ns] (CI 99.9%), Margin = 1.139 ns (0.28% of Mean)
+Skewness = -0.02, Kurtosis = 1.45, MValue = 2
+
+// ** Remained 14 (87.5 %) benchmark(s) to run. Estimated finish 2026-12-03 12:39 (0h 3m from now) **
+// **************************
+// Benchmark: DistributedLockBenchmarks.IsLockedAsync_NotLocked: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Caching.Benchmarks-gen.dll --ipcPort 38131 --benchmarkName Encina.Caching.Benchmarks.DistributedLockBenchmarks.IsLockedAsync_NotLocked --job "IterationCount=10, WarmupCount=3" --diagnoserRunMode 3 --benchmarkId 2 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Caching.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX10v1,AVX512 BF16+FP16,AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni,SERIALIZE VectorSize=256
+// Job: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 2442977.00 ns, 2.4430 ms/op
+
+WorkloadPilot    1: 1 op, 25301.00 ns, 25.3010 us/op
+
+WorkloadPilot    1: 16 op, 59605.00 ns, 3.7253 us/op
+WorkloadPilot    2: 32 op, 13481.00 ns, 421.2813 ns/op
+WorkloadPilot    3: 64 op, 17931.00 ns, 280.1719 ns/op
+WorkloadPilot    4: 128 op, 30286.00 ns, 236.6094 ns/op
+WorkloadPilot    5: 256 op, 46529.00 ns, 181.7539 ns/op
+WorkloadPilot    6: 512 op, 81863.00 ns, 159.8887 ns/op
+WorkloadPilot    7: 1024 op, 151905.00 ns, 148.3447 ns/op
+WorkloadPilot    8: 2048 op, 299262.00 ns, 146.1240 ns/op
+WorkloadPilot    9: 4096 op, 593212.00 ns, 144.8271 ns/op
+WorkloadPilot   10: 8192 op, 1121379.00 ns, 136.8871 ns/op
+WorkloadPilot   11: 16384 op, 2030274.00 ns, 123.9181 ns/op
+WorkloadPilot   12: 32768 op, 4551148.00 ns, 138.8900 ns/op
+WorkloadPilot   13: 65536 op, 8648276.00 ns, 131.9622 ns/op
+WorkloadPilot   14: 131072 op, 17174248.00 ns, 131.0291 ns/op
+WorkloadPilot   15: 262144 op, 32760844.00 ns, 124.9727 ns/op
+WorkloadPilot   16: 524288 op, 64245058.00 ns, 122.5377 ns/op
+WorkloadPilot   17: 1048576 op, 119407488.00 ns, 113.8759 ns/op
+WorkloadPilot   18: 2097152 op, 224976395.00 ns, 107.2771 ns/op
+WorkloadPilot   19: 4194304 op, 447349534.00 ns, 106.6564 ns/op
+WorkloadPilot   20: 8388608 op, 896415696.00 ns, 106.8611 ns/op
+
+WorkloadWarmup   1: 8388608 op, 895524136.00 ns, 106.7548 ns/op
+WorkloadWarmup   2: 8388608 op, 897255753.00 ns, 106.9612 ns/op
+WorkloadWarmup   3: 8388608 op, 895042540.00 ns, 106.6974 ns/op
+
+// BeforeActualRun
+WorkloadActual   1: 8388608 op, 896782201.00 ns, 106.9048 ns/op
+WorkloadActual   2: 8388608 op, 898061694.00 ns, 107.0573 ns/op
+WorkloadActual   3: 8388608 op, 898623129.00 ns, 107.1242 ns/op
+WorkloadActual   4: 8388608 op, 906934730.00 ns, 108.1150 ns/op
+WorkloadActual   5: 8388608 op, 901807058.00 ns, 107.5038 ns/op
+WorkloadActual   6: 8388608 op, 893406944.00 ns, 106.5024 ns/op
+WorkloadActual   7: 8388608 op, 893555319.00 ns, 106.5201 ns/op
+WorkloadActual   8: 8388608 op, 893334633.00 ns, 106.4938 ns/op
+WorkloadActual   9: 8388608 op, 893258171.00 ns, 106.4847 ns/op
+WorkloadActual  10: 8388608 op, 890548059.00 ns, 106.1616 ns/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 8388608 op, 871299568.00 ns, 103.8670 ns/op
+WorkloadResult   1: 8388608 op, 896782201.00 ns, 106.9048 ns/op
+WorkloadResult   2: 8388608 op, 898061694.00 ns, 107.0573 ns/op
+WorkloadResult   3: 8388608 op, 898623129.00 ns, 107.1242 ns/op
+WorkloadResult   4: 8388608 op, 901807058.00 ns, 107.5038 ns/op
+WorkloadResult   5: 8388608 op, 893406944.00 ns, 106.5024 ns/op
+WorkloadResult   6: 8388608 op, 893555319.00 ns, 106.5201 ns/op
+WorkloadResult   7: 8388608 op, 893334633.00 ns, 106.4938 ns/op
+WorkloadResult   8: 8388608 op, 893258171.00 ns, 106.4847 ns/op
+WorkloadResult   9: 8388608 op, 890548059.00 ns, 106.1616 ns/op
+// GC:  10 0 0 872415232 8388608
+
+// AfterAll
+// Benchmark Process 3348 has exited with code 0.
+
+Mean = 106.750 ns, StdErr = 0.141 ns (0.13%), N = 9, StdDev = 0.422 ns
+Min = 106.162 ns, Q1 = 106.494 ns, Median = 106.520 ns, Q3 = 107.057 ns, Max = 107.504 ns
+IQR = 0.564 ns, LowerFence = 105.649 ns, UpperFence = 107.903 ns
+ConfidenceInterval = [106.042 ns; 107.459 ns] (CI 99.9%), Margin = 0.709 ns (0.66% of Mean)
+Skewness = 0.36, Kurtosis = 1.71, MValue = 2
+
+// ** Remained 13 (81.2 %) benchmark(s) to run. Estimated finish 2026-12-03 12:39 (0h 3m from now) **
+// **************************
+// Benchmark: DistributedLockBenchmarks.IsLockedAsync_Locked: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Caching.Benchmarks-gen.dll --ipcPort 40897 --benchmarkName Encina.Caching.Benchmarks.DistributedLockBenchmarks.IsLockedAsync_Locked --job "IterationCount=10, WarmupCount=3" --diagnoserRunMode 3 --benchmarkId 3 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Caching.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX10v1,AVX512 BF16+FP16,AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni,SERIALIZE VectorSize=256
+// Job: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 6279556.00 ns, 6.2796 ms/op
+
+WorkloadPilot    1: 1 op, 30005.00 ns, 30.0050 us/op
+
+WorkloadPilot    1: 16 op, 34364.00 ns, 2.1478 us/op
+WorkloadPilot    2: 32 op, 48895.00 ns, 1.5280 us/op
+WorkloadPilot    3: 64 op, 67212.00 ns, 1.0502 us/op
+WorkloadPilot    4: 128 op, 99412.00 ns, 776.6563 ns/op
+WorkloadPilot    5: 256 op, 177426.00 ns, 693.0703 ns/op
+WorkloadPilot    6: 512 op, 293708.00 ns, 573.6484 ns/op
+WorkloadPilot    7: 1024 op, 546999.00 ns, 534.1787 ns/op
+WorkloadPilot    8: 2048 op, 1104753.00 ns, 539.4302 ns/op
+WorkloadPilot    9: 4096 op, 2167186.00 ns, 529.0981 ns/op
+WorkloadPilot   10: 8192 op, 4337579.00 ns, 529.4896 ns/op
+WorkloadPilot   11: 16384 op, 8108561.00 ns, 494.9073 ns/op
+WorkloadPilot   12: 32768 op, 17601861.00 ns, 537.1662 ns/op
+WorkloadPilot   13: 65536 op, 33122178.00 ns, 505.4043 ns/op
+WorkloadPilot   14: 131072 op, 64372229.00 ns, 491.1211 ns/op
+WorkloadPilot   15: 262144 op, 122559424.00 ns, 467.5271 ns/op
+WorkloadPilot   16: 524288 op, 232563170.00 ns, 443.5790 ns/op
+WorkloadPilot   17: 1048576 op, 454157204.00 ns, 433.1181 ns/op
+WorkloadPilot   18: 2097152 op, 905713155.00 ns, 431.8777 ns/op
+
+WorkloadWarmup   1: 2097152 op, 906477168.00 ns, 432.2420 ns/op
+WorkloadWarmup   2: 2097152 op, 906448465.00 ns, 432.2283 ns/op
+WorkloadWarmup   3: 2097152 op, 907410494.00 ns, 432.6870 ns/op
+
+// BeforeActualRun
+WorkloadActual   1: 2097152 op, 907397983.00 ns, 432.6811 ns/op
+WorkloadActual   2: 2097152 op, 911981597.00 ns, 434.8667 ns/op
+WorkloadActual   3: 2097152 op, 911870274.00 ns, 434.8136 ns/op
+WorkloadActual   4: 2097152 op, 909255333.00 ns, 433.5667 ns/op
+WorkloadActual   5: 2097152 op, 909762921.00 ns, 433.8088 ns/op
+WorkloadActual   6: 2097152 op, 911688341.00 ns, 434.7269 ns/op
+WorkloadActual   7: 2097152 op, 910527368.00 ns, 434.1733 ns/op
+WorkloadActual   8: 2097152 op, 910369849.00 ns, 434.0982 ns/op
+WorkloadActual   9: 2097152 op, 907503368.00 ns, 432.7313 ns/op
+WorkloadActual  10: 2097152 op, 913658742.00 ns, 435.6664 ns/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 2097152 op, 913451927.00 ns, 435.5678 ns/op
+WorkloadResult   1: 2097152 op, 907397983.00 ns, 432.6811 ns/op
+WorkloadResult   2: 2097152 op, 911981597.00 ns, 434.8667 ns/op
+WorkloadResult   3: 2097152 op, 911870274.00 ns, 434.8136 ns/op
+WorkloadResult   4: 2097152 op, 909255333.00 ns, 433.5667 ns/op
+WorkloadResult   5: 2097152 op, 909762921.00 ns, 433.8088 ns/op
+WorkloadResult   6: 2097152 op, 911688341.00 ns, 434.7269 ns/op
+WorkloadResult   7: 2097152 op, 910527368.00 ns, 434.1733 ns/op
+WorkloadResult   8: 2097152 op, 910369849.00 ns, 434.0982 ns/op
+WorkloadResult   9: 2097152 op, 907503368.00 ns, 432.7313 ns/op
+WorkloadResult  10: 2097152 op, 913658742.00 ns, 435.6664 ns/op
+// GC:  10 0 0 838860800 2097152
+
+// AfterAll
+// Benchmark Process 3360 has exited with code 0.
+
+Mean = 434.113 ns, StdErr = 0.302 ns (0.07%), N = 10, StdDev = 0.955 ns
+Min = 432.681 ns, Q1 = 433.627 ns, Median = 434.136 ns, Q3 = 434.792 ns, Max = 435.666 ns
+IQR = 1.165 ns, LowerFence = 431.880 ns, UpperFence = 436.539 ns
+ConfidenceInterval = [432.670 ns; 435.557 ns] (CI 99.9%), Margin = 1.443 ns (0.33% of Mean)
+Skewness = -0.12, Kurtosis = 1.74, MValue = 2
+
+// ** Remained 12 (75.0 %) benchmark(s) to run. Estimated finish 2026-12-03 12:39 (0h 2m from now) **
+// **************************
+// Benchmark: DistributedLockBenchmarks.ExtendLock: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Caching.Benchmarks-gen.dll --ipcPort 39323 --benchmarkName Encina.Caching.Benchmarks.DistributedLockBenchmarks.ExtendLock --job "IterationCount=10, WarmupCount=3" --diagnoserRunMode 3 --benchmarkId 4 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Caching.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX10v1,AVX512 BF16+FP16,AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni,SERIALIZE VectorSize=256
+// Job: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 6634014.00 ns, 6.6340 ms/op
+
+WorkloadPilot    1: 1 op, 25315.00 ns, 25.3150 us/op
+
+WorkloadPilot    1: 16 op, 34908.00 ns, 2.1818 us/op
+WorkloadPilot    2: 32 op, 37707.00 ns, 1.1783 us/op
+WorkloadPilot    3: 64 op, 59988.00 ns, 937.3125 ns/op
+WorkloadPilot    4: 128 op, 89305.00 ns, 697.6953 ns/op
+WorkloadPilot    5: 256 op, 181964.00 ns, 710.7969 ns/op
+WorkloadPilot    6: 512 op, 349159.00 ns, 681.9512 ns/op
+WorkloadPilot    7: 1024 op, 648297.00 ns, 633.1025 ns/op
+WorkloadPilot    8: 2048 op, 1208330.00 ns, 590.0049 ns/op
+WorkloadPilot    9: 4096 op, 2431443.00 ns, 593.6140 ns/op
+WorkloadPilot   10: 8192 op, 4800940.00 ns, 586.0522 ns/op
+WorkloadPilot   11: 16384 op, 9123228.00 ns, 556.8376 ns/op
+WorkloadPilot   12: 32768 op, 19560767.00 ns, 596.9472 ns/op
+WorkloadPilot   13: 65536 op, 38392473.00 ns, 585.8226 ns/op
+WorkloadPilot   14: 131072 op, 72909338.00 ns, 556.2541 ns/op
+WorkloadPilot   15: 262144 op, 136040446.00 ns, 518.9531 ns/op
+WorkloadPilot   16: 524288 op, 254230293.00 ns, 484.9058 ns/op
+WorkloadPilot   17: 1048576 op, 507661587.00 ns, 484.1438 ns/op
+
+WorkloadWarmup   1: 1048576 op, 508564800.00 ns, 485.0052 ns/op
+WorkloadWarmup   2: 1048576 op, 509034374.00 ns, 485.4530 ns/op
+WorkloadWarmup   3: 1048576 op, 509898381.00 ns, 486.2770 ns/op
+
+// BeforeActualRun
+WorkloadActual   1: 1048576 op, 510190158.00 ns, 486.5553 ns/op
+WorkloadActual   2: 1048576 op, 510254827.00 ns, 486.6169 ns/op
+WorkloadActual   3: 1048576 op, 509984605.00 ns, 486.3592 ns/op
+WorkloadActual   4: 1048576 op, 510436201.00 ns, 486.7899 ns/op
+WorkloadActual   5: 1048576 op, 510251336.00 ns, 486.6136 ns/op
+WorkloadActual   6: 1048576 op, 510430609.00 ns, 486.7846 ns/op
+WorkloadActual   7: 1048576 op, 510732459.00 ns, 487.0724 ns/op
+WorkloadActual   8: 1048576 op, 510815477.00 ns, 487.1516 ns/op
+WorkloadActual   9: 1048576 op, 510434593.00 ns, 486.7884 ns/op
+WorkloadActual  10: 1048576 op, 509337764.00 ns, 485.7423 ns/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1048576 op, 512125735.00 ns, 488.4012 ns/op
+WorkloadResult   1: 1048576 op, 510190158.00 ns, 486.5553 ns/op
+WorkloadResult   2: 1048576 op, 510254827.00 ns, 486.6169 ns/op
+WorkloadResult   3: 1048576 op, 509984605.00 ns, 486.3592 ns/op
+WorkloadResult   4: 1048576 op, 510436201.00 ns, 486.7899 ns/op
+WorkloadResult   5: 1048576 op, 510251336.00 ns, 486.6136 ns/op
+WorkloadResult   6: 1048576 op, 510430609.00 ns, 486.7846 ns/op
+WorkloadResult   7: 1048576 op, 510732459.00 ns, 487.0724 ns/op
+WorkloadResult   8: 1048576 op, 510434593.00 ns, 486.7884 ns/op
+WorkloadResult   9: 1048576 op, 509337764.00 ns, 485.7423 ns/op
+// GC:  5 0 0 452984832 1048576
+
+// AfterAll
+// Benchmark Process 3376 has exited with code 0.
+
+Mean = 486.591 ns, StdErr = 0.125 ns (0.03%), N = 9, StdDev = 0.375 ns
+Min = 485.742 ns, Q1 = 486.555 ns, Median = 486.617 ns, Q3 = 486.788 ns, Max = 487.072 ns
+IQR = 0.233 ns, LowerFence = 486.206 ns, UpperFence = 487.138 ns
+ConfidenceInterval = [485.961 ns; 487.221 ns] (CI 99.9%), Margin = 0.630 ns (0.13% of Mean)
+Skewness = -1.03, Kurtosis = 3.27, MValue = 2
+
+// ** Remained 11 (68.8 %) benchmark(s) to run. Estimated finish 2026-12-03 12:39 (0h 2m from now) **
+// **************************
+// Benchmark: DistributedLockBenchmarks.AcquireAndReleaseLock: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Caching.Benchmarks-gen.dll --ipcPort 46313 --benchmarkName Encina.Caching.Benchmarks.DistributedLockBenchmarks.AcquireAndReleaseLock --job ShortRun --diagnoserRunMode 3 --benchmarkId 5 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Caching.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX10v1,AVX512 BF16+FP16,AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni,SERIALIZE VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 5861739.00 ns, 5.8617 ms/op
+
+WorkloadPilot    1: 1 op, 31975.00 ns, 31.9750 us/op
+
+WorkloadPilot    1: 16 op, 32279.00 ns, 2.0174 us/op
+WorkloadPilot    2: 32 op, 32570.00 ns, 1.0178 us/op
+WorkloadPilot    3: 64 op, 54904.00 ns, 857.8750 ns/op
+WorkloadPilot    4: 128 op, 86502.00 ns, 675.7969 ns/op
+WorkloadPilot    5: 256 op, 164161.00 ns, 641.2539 ns/op
+WorkloadPilot    6: 512 op, 260353.00 ns, 508.5020 ns/op
+WorkloadPilot    7: 1024 op, 495946.00 ns, 484.3223 ns/op
+WorkloadPilot    8: 2048 op, 1000455.00 ns, 488.5034 ns/op
+WorkloadPilot    9: 4096 op, 1957839.00 ns, 477.9880 ns/op
+WorkloadPilot   10: 8192 op, 3894510.00 ns, 475.4041 ns/op
+WorkloadPilot   11: 16384 op, 7821869.00 ns, 477.4090 ns/op
+WorkloadPilot   12: 32768 op, 15900119.00 ns, 485.2331 ns/op
+WorkloadPilot   13: 65536 op, 29873278.00 ns, 455.8300 ns/op
+WorkloadPilot   14: 131072 op, 58597582.00 ns, 447.0641 ns/op
+WorkloadPilot   15: 262144 op, 111522496.00 ns, 425.4246 ns/op
+WorkloadPilot   16: 524288 op, 202778530.00 ns, 386.7694 ns/op
+WorkloadPilot   17: 1048576 op, 407419768.00 ns, 388.5458 ns/op
+WorkloadPilot   18: 2097152 op, 814109607.00 ns, 388.1977 ns/op
+
+WorkloadWarmup   1: 2097152 op, 811976477.00 ns, 387.1806 ns/op
+WorkloadWarmup   2: 2097152 op, 810497972.00 ns, 386.4755 ns/op
+WorkloadWarmup   3: 2097152 op, 809290235.00 ns, 385.8997 ns/op
+
+// BeforeActualRun
+WorkloadActual   1: 2097152 op, 810067530.00 ns, 386.2703 ns/op
+WorkloadActual   2: 2097152 op, 807088645.00 ns, 384.8499 ns/op
+WorkloadActual   3: 2097152 op, 806312088.00 ns, 384.4796 ns/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 2097152 op, 818936076.00 ns, 390.4992 ns/op
+WorkloadResult   1: 2097152 op, 810067530.00 ns, 386.2703 ns/op
+WorkloadResult   2: 2097152 op, 807088645.00 ns, 384.8499 ns/op
+WorkloadResult   3: 2097152 op, 806312088.00 ns, 384.4796 ns/op
+// GC:  9 0 0 822083584 2097152
+
+// AfterAll
+// Benchmark Process 3392 has exited with code 0.
+
+Mean = 385.200 ns, StdErr = 0.546 ns (0.14%), N = 3, StdDev = 0.945 ns
+Min = 384.480 ns, Q1 = 384.665 ns, Median = 384.850 ns, Q3 = 385.560 ns, Max = 386.270 ns
+IQR = 0.895 ns, LowerFence = 383.322 ns, UpperFence = 386.903 ns
+ConfidenceInterval = [367.954 ns; 402.446 ns] (CI 99.9%), Margin = 17.246 ns (4.48% of Mean)
+Skewness = 0.32, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 10 (62.5 %) benchmark(s) to run. Estimated finish 2026-12-03 12:39 (0h 2m from now) **
+// **************************
+// Benchmark: DistributedLockBenchmarks.TryAcquireAsync_Success: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Caching.Benchmarks-gen.dll --ipcPort 37797 --benchmarkName Encina.Caching.Benchmarks.DistributedLockBenchmarks.TryAcquireAsync_Success --job ShortRun --diagnoserRunMode 3 --benchmarkId 6 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Caching.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX10v1,AVX512 BF16+FP16,AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni,SERIALIZE VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 6438792.00 ns, 6.4388 ms/op
+
+WorkloadPilot    1: 1 op, 59163.00 ns, 59.1630 us/op
+
+WorkloadPilot    1: 16 op, 33575.00 ns, 2.0984 us/op
+WorkloadPilot    2: 32 op, 42129.00 ns, 1.3165 us/op
+WorkloadPilot    3: 64 op, 56539.00 ns, 883.4219 ns/op
+WorkloadPilot    4: 128 op, 84793.00 ns, 662.4453 ns/op
+WorkloadPilot    5: 256 op, 150967.00 ns, 589.7148 ns/op
+WorkloadPilot    6: 512 op, 308208.00 ns, 601.9688 ns/op
+WorkloadPilot    7: 1024 op, 561844.00 ns, 548.6758 ns/op
+WorkloadPilot    8: 2048 op, 1026700.00 ns, 501.3184 ns/op
+WorkloadPilot    9: 4096 op, 2507507.00 ns, 612.1843 ns/op
+WorkloadPilot   10: 8192 op, 4678759.00 ns, 571.1376 ns/op
+WorkloadPilot   11: 16384 op, 8186396.00 ns, 499.6580 ns/op
+WorkloadPilot   12: 32768 op, 16394709.00 ns, 500.3268 ns/op
+WorkloadPilot   13: 65536 op, 31287658.00 ns, 477.4118 ns/op
+WorkloadPilot   14: 131072 op, 61238392.00 ns, 467.2119 ns/op
+WorkloadPilot   15: 262144 op, 118188424.00 ns, 450.8531 ns/op
+WorkloadPilot   16: 524288 op, 217675895.00 ns, 415.1838 ns/op
+WorkloadPilot   17: 1048576 op, 434079229.00 ns, 413.9702 ns/op
+WorkloadPilot   18: 2097152 op, 870276584.00 ns, 414.9802 ns/op
+
+WorkloadWarmup   1: 2097152 op, 871974118.00 ns, 415.7897 ns/op
+WorkloadWarmup   2: 2097152 op, 859796643.00 ns, 409.9830 ns/op
+WorkloadWarmup   3: 2097152 op, 871763304.00 ns, 415.6891 ns/op
+
+// BeforeActualRun
+WorkloadActual   1: 2097152 op, 869017133.00 ns, 414.3797 ns/op
+WorkloadActual   2: 2097152 op, 866920931.00 ns, 413.3801 ns/op
+WorkloadActual   3: 2097152 op, 871679954.00 ns, 415.6494 ns/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 2097152 op, 870245910.00 ns, 414.9656 ns/op
+WorkloadResult   1: 2097152 op, 869017133.00 ns, 414.3797 ns/op
+WorkloadResult   2: 2097152 op, 866920931.00 ns, 413.3801 ns/op
+WorkloadResult   3: 2097152 op, 871679954.00 ns, 415.6494 ns/op
+// GC:  9 0 0 822083584 2097152
+
+// AfterAll
+// Benchmark Process 3405 has exited with code 0.
+
+Mean = 414.470 ns, StdErr = 0.657 ns (0.16%), N = 3, StdDev = 1.137 ns
+Min = 413.380 ns, Q1 = 413.880 ns, Median = 414.380 ns, Q3 = 415.015 ns, Max = 415.649 ns
+IQR = 1.135 ns, LowerFence = 412.178 ns, UpperFence = 416.716 ns
+ConfidenceInterval = [393.721 ns; 435.219 ns] (CI 99.9%), Margin = 20.749 ns (5.01% of Mean)
+Skewness = 0.08, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 9 (56.2 %) benchmark(s) to run. Estimated finish 2026-12-03 12:39 (0h 1m from now) **
+// **************************
+// Benchmark: DistributedLockBenchmarks.IsLockedAsync_NotLocked: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Caching.Benchmarks-gen.dll --ipcPort 36129 --benchmarkName Encina.Caching.Benchmarks.DistributedLockBenchmarks.IsLockedAsync_NotLocked --job ShortRun --diagnoserRunMode 3 --benchmarkId 7 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Caching.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX10v1,AVX512 BF16+FP16,AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni,SERIALIZE VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 2382424.00 ns, 2.3824 ms/op
+
+WorkloadPilot    1: 1 op, 16051.00 ns, 16.0510 us/op
+
+WorkloadPilot    1: 16 op, 19530.00 ns, 1.2206 us/op
+WorkloadPilot    2: 32 op, 39673.00 ns, 1.2398 us/op
+WorkloadPilot    3: 64 op, 26103.00 ns, 407.8594 ns/op
+WorkloadPilot    4: 128 op, 32430.00 ns, 253.3594 ns/op
+WorkloadPilot    5: 256 op, 44546.00 ns, 174.0078 ns/op
+WorkloadPilot    6: 512 op, 85717.00 ns, 167.4160 ns/op
+WorkloadPilot    7: 1024 op, 156355.00 ns, 152.6904 ns/op
+WorkloadPilot    8: 2048 op, 272337.00 ns, 132.9771 ns/op
+WorkloadPilot    9: 4096 op, 554947.00 ns, 135.4851 ns/op
+WorkloadPilot   10: 8192 op, 1070918.00 ns, 130.7273 ns/op
+WorkloadPilot   11: 16384 op, 2218651.00 ns, 135.4157 ns/op
+WorkloadPilot   12: 32768 op, 4349513.00 ns, 132.7366 ns/op
+WorkloadPilot   13: 65536 op, 8543403.00 ns, 130.3620 ns/op
+WorkloadPilot   14: 131072 op, 17271031.00 ns, 131.7675 ns/op
+WorkloadPilot   15: 262144 op, 32461061.00 ns, 123.8291 ns/op
+WorkloadPilot   16: 524288 op, 63753006.00 ns, 121.5992 ns/op
+WorkloadPilot   17: 1048576 op, 117961493.00 ns, 112.4968 ns/op
+WorkloadPilot   18: 2097152 op, 221826793.00 ns, 105.7753 ns/op
+WorkloadPilot   19: 4194304 op, 442578580.00 ns, 105.5190 ns/op
+WorkloadPilot   20: 8388608 op, 880731528.00 ns, 104.9914 ns/op
+
+WorkloadWarmup   1: 8388608 op, 878999479.00 ns, 104.7849 ns/op
+WorkloadWarmup   2: 8388608 op, 882281212.00 ns, 105.1761 ns/op
+WorkloadWarmup   3: 8388608 op, 880654638.00 ns, 104.9822 ns/op
+
+// BeforeActualRun
+WorkloadActual   1: 8388608 op, 882383626.00 ns, 105.1883 ns/op
+WorkloadActual   2: 8388608 op, 898513211.00 ns, 107.1111 ns/op
+WorkloadActual   3: 8388608 op, 882579503.00 ns, 105.2117 ns/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 8388608 op, 883698241.00 ns, 105.3450 ns/op
+WorkloadResult   1: 8388608 op, 882383626.00 ns, 105.1883 ns/op
+WorkloadResult   2: 8388608 op, 898513211.00 ns, 107.1111 ns/op
+WorkloadResult   3: 8388608 op, 882579503.00 ns, 105.2117 ns/op
+// GC:  10 0 0 872415232 8388608
+
+// AfterAll
+// Benchmark Process 3417 has exited with code 0.
+
+Mean = 105.837 ns, StdErr = 0.637 ns (0.60%), N = 3, StdDev = 1.103 ns
+Min = 105.188 ns, Q1 = 105.200 ns, Median = 105.212 ns, Q3 = 106.161 ns, Max = 107.111 ns
+IQR = 0.961 ns, LowerFence = 103.758 ns, UpperFence = 107.603 ns
+ConfidenceInterval = [85.706 ns; 125.968 ns] (CI 99.9%), Margin = 20.131 ns (19.02% of Mean)
+Skewness = 0.38, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 8 (50.0 %) benchmark(s) to run. Estimated finish 2026-12-03 12:39 (0h 1m from now) **
+// **************************
+// Benchmark: DistributedLockBenchmarks.IsLockedAsync_Locked: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Caching.Benchmarks-gen.dll --ipcPort 36011 --benchmarkName Encina.Caching.Benchmarks.DistributedLockBenchmarks.IsLockedAsync_Locked --job ShortRun --diagnoserRunMode 3 --benchmarkId 8 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Caching.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX10v1,AVX512 BF16+FP16,AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni,SERIALIZE VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 6305759.00 ns, 6.3058 ms/op
+
+WorkloadPilot    1: 1 op, 34115.00 ns, 34.1150 us/op
+
+WorkloadPilot    1: 16 op, 35166.00 ns, 2.1979 us/op
+WorkloadPilot    2: 32 op, 42444.00 ns, 1.3264 us/op
+WorkloadPilot    3: 64 op, 51739.00 ns, 808.4219 ns/op
+WorkloadPilot    4: 128 op, 113138.00 ns, 883.8906 ns/op
+WorkloadPilot    5: 256 op, 156062.00 ns, 609.6172 ns/op
+WorkloadPilot    6: 512 op, 287775.00 ns, 562.0605 ns/op
+WorkloadPilot    7: 1024 op, 584043.00 ns, 570.3545 ns/op
+WorkloadPilot    8: 2048 op, 1102241.00 ns, 538.2036 ns/op
+WorkloadPilot    9: 4096 op, 2162219.00 ns, 527.8855 ns/op
+WorkloadPilot   10: 8192 op, 4336710.00 ns, 529.3835 ns/op
+WorkloadPilot   11: 16384 op, 8650980.00 ns, 528.0139 ns/op
+WorkloadPilot   12: 32768 op, 17436568.00 ns, 532.1218 ns/op
+WorkloadPilot   13: 65536 op, 33121471.00 ns, 505.3935 ns/op
+WorkloadPilot   14: 131072 op, 65017365.00 ns, 496.0431 ns/op
+WorkloadPilot   15: 262144 op, 123649231.00 ns, 471.6844 ns/op
+WorkloadPilot   16: 524288 op, 227390636.00 ns, 433.7132 ns/op
+WorkloadPilot   17: 1048576 op, 456135508.00 ns, 435.0047 ns/op
+WorkloadPilot   18: 2097152 op, 909776598.00 ns, 433.8153 ns/op
+
+WorkloadWarmup   1: 2097152 op, 909535646.00 ns, 433.7004 ns/op
+WorkloadWarmup   2: 2097152 op, 908186896.00 ns, 433.0573 ns/op
+WorkloadWarmup   3: 2097152 op, 912325562.00 ns, 435.0307 ns/op
+
+// BeforeActualRun
+WorkloadActual   1: 2097152 op, 912512697.00 ns, 435.1200 ns/op
+WorkloadActual   2: 2097152 op, 910716186.00 ns, 434.2633 ns/op
+WorkloadActual   3: 2097152 op, 909757874.00 ns, 433.8064 ns/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 2097152 op, 907496518.00 ns, 432.7281 ns/op
+WorkloadResult   1: 2097152 op, 912512697.00 ns, 435.1200 ns/op
+WorkloadResult   2: 2097152 op, 910716186.00 ns, 434.2633 ns/op
+WorkloadResult   3: 2097152 op, 909757874.00 ns, 433.8064 ns/op
+// GC:  10 0 0 838860800 2097152
+
+// AfterAll
+// Benchmark Process 3429 has exited with code 0.
+
+Mean = 434.397 ns, StdErr = 0.385 ns (0.09%), N = 3, StdDev = 0.667 ns
+Min = 433.806 ns, Q1 = 434.035 ns, Median = 434.263 ns, Q3 = 434.692 ns, Max = 435.120 ns
+IQR = 0.657 ns, LowerFence = 433.050 ns, UpperFence = 435.677 ns
+ConfidenceInterval = [422.231 ns; 446.563 ns] (CI 99.9%), Margin = 12.166 ns (2.80% of Mean)
+Skewness = 0.19, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 7 (43.8 %) benchmark(s) to run. Estimated finish 2026-12-03 12:38 (0h 1m from now) **
+// **************************
+// Benchmark: DistributedLockBenchmarks.ExtendLock: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Caching.Benchmarks-gen.dll --ipcPort 36891 --benchmarkName Encina.Caching.Benchmarks.DistributedLockBenchmarks.ExtendLock --job ShortRun --diagnoserRunMode 3 --benchmarkId 9 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Caching.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX10v1,AVX512 BF16+FP16,AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni,SERIALIZE VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 6539810.00 ns, 6.5398 ms/op
+
+WorkloadPilot    1: 1 op, 24282.00 ns, 24.2820 us/op
+
+WorkloadPilot    1: 16 op, 32759.00 ns, 2.0474 us/op
+WorkloadPilot    2: 32 op, 32317.00 ns, 1.0099 us/op
+WorkloadPilot    3: 64 op, 53791.00 ns, 840.4844 ns/op
+WorkloadPilot    4: 128 op, 86757.00 ns, 677.7891 ns/op
+WorkloadPilot    5: 256 op, 168236.00 ns, 657.1719 ns/op
+WorkloadPilot    6: 512 op, 360069.00 ns, 703.2598 ns/op
+WorkloadPilot    7: 1024 op, 626775.00 ns, 612.0850 ns/op
+WorkloadPilot    8: 2048 op, 1218927.00 ns, 595.1792 ns/op
+WorkloadPilot    9: 4096 op, 2403991.00 ns, 586.9119 ns/op
+WorkloadPilot   10: 8192 op, 4854803.00 ns, 592.6273 ns/op
+WorkloadPilot   11: 16384 op, 9708759.00 ns, 592.5756 ns/op
+WorkloadPilot   12: 32768 op, 19203114.00 ns, 586.0325 ns/op
+WorkloadPilot   13: 65536 op, 36432949.00 ns, 555.9227 ns/op
+WorkloadPilot   14: 131072 op, 72277602.00 ns, 551.4343 ns/op
+WorkloadPilot   15: 262144 op, 135667927.00 ns, 517.5321 ns/op
+WorkloadPilot   16: 524288 op, 254240167.00 ns, 484.9246 ns/op
+WorkloadPilot   17: 1048576 op, 508912605.00 ns, 485.3369 ns/op
+
+WorkloadWarmup   1: 1048576 op, 507262529.00 ns, 483.7632 ns/op
+WorkloadWarmup   2: 1048576 op, 507731795.00 ns, 484.2108 ns/op
+WorkloadWarmup   3: 1048576 op, 505566570.00 ns, 482.1459 ns/op
+
+// BeforeActualRun
+WorkloadActual   1: 1048576 op, 505418682.00 ns, 482.0048 ns/op
+WorkloadActual   2: 1048576 op, 507535787.00 ns, 484.0238 ns/op
+WorkloadActual   3: 1048576 op, 505965130.00 ns, 482.5259 ns/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1048576 op, 513168296.00 ns, 489.3954 ns/op
+WorkloadResult   1: 1048576 op, 505418682.00 ns, 482.0048 ns/op
+WorkloadResult   2: 1048576 op, 507535787.00 ns, 484.0238 ns/op
+WorkloadResult   3: 1048576 op, 505965130.00 ns, 482.5259 ns/op
+// GC:  5 0 0 452984832 1048576
+
+// AfterAll
+// Benchmark Process 3441 has exited with code 0.
+
+Mean = 482.852 ns, StdErr = 0.605 ns (0.13%), N = 3, StdDev = 1.048 ns
+Min = 482.005 ns, Q1 = 482.265 ns, Median = 482.526 ns, Q3 = 483.275 ns, Max = 484.024 ns
+IQR = 1.010 ns, LowerFence = 480.751 ns, UpperFence = 484.789 ns
+ConfidenceInterval = [463.729 ns; 501.974 ns] (CI 99.9%), Margin = 19.122 ns (3.96% of Mean)
+Skewness = 0.28, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 6 (37.5 %) benchmark(s) to run. Estimated finish 2026-12-03 12:38 (0h 1m from now) **
+// **************************
+// Benchmark: DistributedLockBenchmarks.ConcurrentLockContention: Job-YFEFPZ(IterationCount=10, WarmupCount=3) [concurrencyLevel=10]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Caching.Benchmarks-gen.dll --ipcPort 46017 --benchmarkName "Encina.Caching.Benchmarks.DistributedLockBenchmarks.ConcurrentLockContention(concurrencyLevel: 10)" --job "IterationCount=10, WarmupCount=3" --diagnoserRunMode 3 --benchmarkId 10 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Caching.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX10v1,AVX512 BF16+FP16,AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni,SERIALIZE VectorSize=256
+// Job: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 56359641.00 ns, 56.3596 ms/op
+
+WorkloadPilot    1: 1 op, 49394435.00 ns, 49.3944 ms/op
+
+WorkloadPilot    1: 2 op, 103109881.00 ns, 51.5549 ms/op
+WorkloadPilot    2: 3 op, 153888072.00 ns, 51.2960 ms/op
+WorkloadPilot    3: 4 op, 200391702.00 ns, 50.0979 ms/op
+WorkloadPilot    4: 5 op, 255188471.00 ns, 51.0377 ms/op
+WorkloadPilot    5: 6 op, 308733073.00 ns, 51.4555 ms/op
+WorkloadPilot    6: 7 op, 363109836.00 ns, 51.8728 ms/op
+WorkloadPilot    7: 8 op, 409680790.00 ns, 51.2101 ms/op
+WorkloadPilot    8: 9 op, 442592177.00 ns, 49.1769 ms/op
+WorkloadPilot    9: 10 op, 511369520.00 ns, 51.1370 ms/op
+
+WorkloadWarmup   1: 10 op, 511575702.00 ns, 51.1576 ms/op
+WorkloadWarmup   2: 10 op, 506724287.00 ns, 50.6724 ms/op
+WorkloadWarmup   3: 10 op, 507480240.00 ns, 50.7480 ms/op
+
+// BeforeActualRun
+WorkloadActual   1: 10 op, 508242172.00 ns, 50.8242 ms/op
+WorkloadActual   2: 10 op, 512473650.00 ns, 51.2474 ms/op
+WorkloadActual   3: 10 op, 508322637.00 ns, 50.8323 ms/op
+WorkloadActual   4: 10 op, 506132910.00 ns, 50.6133 ms/op
+WorkloadActual   5: 10 op, 501238169.00 ns, 50.1238 ms/op
+WorkloadActual   6: 10 op, 505995257.00 ns, 50.5995 ms/op
+WorkloadActual   7: 10 op, 512175829.00 ns, 51.2176 ms/op
+WorkloadActual   8: 10 op, 506259893.00 ns, 50.6260 ms/op
+WorkloadActual   9: 10 op, 506556926.00 ns, 50.6557 ms/op
+WorkloadActual  10: 10 op, 499374432.00 ns, 49.9374 ms/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 10 op, 502915897.00 ns, 50.2916 ms/op
+WorkloadResult   1: 10 op, 508242172.00 ns, 50.8242 ms/op
+WorkloadResult   2: 10 op, 508322637.00 ns, 50.8323 ms/op
+WorkloadResult   3: 10 op, 506132910.00 ns, 50.6133 ms/op
+WorkloadResult   4: 10 op, 501238169.00 ns, 50.1238 ms/op
+WorkloadResult   5: 10 op, 505995257.00 ns, 50.5995 ms/op
+WorkloadResult   6: 10 op, 506259893.00 ns, 50.6260 ms/op
+WorkloadResult   7: 10 op, 506556926.00 ns, 50.6557 ms/op
+WorkloadResult   8: 10 op, 499374432.00 ns, 49.9374 ms/op
+// GC:  0 0 0 178416 10
+
+// AfterAll
+// Benchmark Process 3453 has exited with code 0.
+
+Mean = 50.527 ms, StdErr = 0.114 ms (0.23%), N = 8, StdDev = 0.323 ms
+Min = 49.937 ms, Q1 = 50.481 ms, Median = 50.620 ms, Q3 = 50.698 ms, Max = 50.832 ms
+IQR = 0.217 ms, LowerFence = 50.155 ms, UpperFence = 51.024 ms
+ConfidenceInterval = [49.909 ms; 51.144 ms] (CI 99.9%), Margin = 0.618 ms (1.22% of Mean)
+Skewness = -0.78, Kurtosis = 1.88, MValue = 2
+
+// ** Remained 5 (31.2 %) benchmark(s) to run. Estimated finish 2026-12-03 12:38 (0h 0m from now) **
+// **************************
+// Benchmark: DistributedLockBenchmarks.ConcurrentLockContention: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [concurrencyLevel=10]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Caching.Benchmarks-gen.dll --ipcPort 33241 --benchmarkName "Encina.Caching.Benchmarks.DistributedLockBenchmarks.ConcurrentLockContention(concurrencyLevel: 10)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 11 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Caching.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX10v1,AVX512 BF16+FP16,AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni,SERIALIZE VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 54336313.00 ns, 54.3363 ms/op
+
+WorkloadPilot    1: 1 op, 27577243.00 ns, 27.5772 ms/op
+
+WorkloadPilot    1: 16 op, 806037539.00 ns, 50.3773 ms/op
+
+WorkloadWarmup   1: 16 op, 806478243.00 ns, 50.4049 ms/op
+WorkloadWarmup   2: 16 op, 806264009.00 ns, 50.3915 ms/op
+WorkloadWarmup   3: 16 op, 800873513.00 ns, 50.0546 ms/op
+
+// BeforeActualRun
+WorkloadActual   1: 16 op, 799442896.00 ns, 49.9652 ms/op
+WorkloadActual   2: 16 op, 803613574.00 ns, 50.2258 ms/op
+WorkloadActual   3: 16 op, 780665890.00 ns, 48.7916 ms/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 16 op, 801478650.00 ns, 50.0924 ms/op
+WorkloadResult   1: 16 op, 799442896.00 ns, 49.9652 ms/op
+WorkloadResult   2: 16 op, 803613574.00 ns, 50.2258 ms/op
+WorkloadResult   3: 16 op, 780665890.00 ns, 48.7916 ms/op
+// GC:  0 0 0 285168 16
+
+// AfterAll
+// Benchmark Process 3467 has exited with code 0.
+
+Mean = 49.661 ms, StdErr = 0.441 ms (0.89%), N = 3, StdDev = 0.764 ms
+Min = 48.792 ms, Q1 = 49.378 ms, Median = 49.965 ms, Q3 = 50.096 ms, Max = 50.226 ms
+IQR = 0.717 ms, LowerFence = 48.303 ms, UpperFence = 51.171 ms
+ConfidenceInterval = [35.723 ms; 63.599 ms] (CI 99.9%), Margin = 13.938 ms (28.07% of Mean)
+Skewness = -0.34, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 4 (25.0 %) benchmark(s) to run. Estimated finish 2026-12-03 12:38 (0h 0m from now) **
+// **************************
+// Benchmark: DistributedLockBenchmarks.ConcurrentLockContention: Job-YFEFPZ(IterationCount=10, WarmupCount=3) [concurrencyLevel=50]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Caching.Benchmarks-gen.dll --ipcPort 43055 --benchmarkName "Encina.Caching.Benchmarks.DistributedLockBenchmarks.ConcurrentLockContention(concurrencyLevel: 50)" --job "IterationCount=10, WarmupCount=3" --diagnoserRunMode 3 --benchmarkId 12 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Caching.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX10v1,AVX512 BF16+FP16,AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni,SERIALIZE VectorSize=256
+// Job: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 110932428.00 ns, 110.9324 ms/op
+
+WorkloadPilot    1: 1 op, 100719080.00 ns, 100.7191 ms/op
+
+WorkloadPilot    1: 2 op, 202353876.00 ns, 101.1769 ms/op
+WorkloadPilot    2: 3 op, 303241408.00 ns, 101.0805 ms/op
+WorkloadPilot    3: 4 op, 402075564.00 ns, 100.5189 ms/op
+WorkloadPilot    4: 5 op, 508002594.00 ns, 101.6005 ms/op
+
+WorkloadWarmup   1: 5 op, 507902820.00 ns, 101.5806 ms/op
+WorkloadWarmup   2: 5 op, 505749591.00 ns, 101.1499 ms/op
+WorkloadWarmup   3: 5 op, 508543737.00 ns, 101.7087 ms/op
+
+// BeforeActualRun
+WorkloadActual   1: 5 op, 509467870.00 ns, 101.8936 ms/op
+WorkloadActual   2: 5 op, 505231918.00 ns, 101.0464 ms/op
+WorkloadActual   3: 5 op, 505627972.00 ns, 101.1256 ms/op
+WorkloadActual   4: 5 op, 506558283.00 ns, 101.3117 ms/op
+WorkloadActual   5: 5 op, 506791910.00 ns, 101.3584 ms/op
+WorkloadActual   6: 5 op, 506460982.00 ns, 101.2922 ms/op
+WorkloadActual   7: 5 op, 506938143.00 ns, 101.3876 ms/op
+WorkloadActual   8: 5 op, 506286262.00 ns, 101.2573 ms/op
+WorkloadActual   9: 5 op, 506933765.00 ns, 101.3868 ms/op
+WorkloadActual  10: 5 op, 507670471.00 ns, 101.5341 ms/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 5 op, 506554221.00 ns, 101.3108 ms/op
+WorkloadResult   1: 5 op, 505231918.00 ns, 101.0464 ms/op
+WorkloadResult   2: 5 op, 505627972.00 ns, 101.1256 ms/op
+WorkloadResult   3: 5 op, 506558283.00 ns, 101.3117 ms/op
+WorkloadResult   4: 5 op, 506791910.00 ns, 101.3584 ms/op
+WorkloadResult   5: 5 op, 506460982.00 ns, 101.2922 ms/op
+WorkloadResult   6: 5 op, 506938143.00 ns, 101.3876 ms/op
+WorkloadResult   7: 5 op, 506286262.00 ns, 101.2573 ms/op
+WorkloadResult   8: 5 op, 506933765.00 ns, 101.3868 ms/op
+WorkloadResult   9: 5 op, 507670471.00 ns, 101.5341 ms/op
+// GC:  0 0 0 952984 5
+
+// AfterAll
+// Benchmark Process 3483 has exited with code 0.
+
+Mean = 101.300 ms, StdErr = 0.049 ms (0.05%), N = 9, StdDev = 0.146 ms
+Min = 101.046 ms, Q1 = 101.257 ms, Median = 101.312 ms, Q3 = 101.387 ms, Max = 101.534 ms
+IQR = 0.130 ms, LowerFence = 101.063 ms, UpperFence = 101.581 ms
+ConfidenceInterval = [101.055 ms; 101.545 ms] (CI 99.9%), Margin = 0.245 ms (0.24% of Mean)
+Skewness = -0.26, Kurtosis = 2.01, MValue = 2
+
+// ** Remained 3 (18.8 %) benchmark(s) to run. Estimated finish 2026-12-03 12:38 (0h 0m from now) **
+// **************************
+// Benchmark: DistributedLockBenchmarks.ConcurrentLockContention: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [concurrencyLevel=50]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Caching.Benchmarks-gen.dll --ipcPort 33455 --benchmarkName "Encina.Caching.Benchmarks.DistributedLockBenchmarks.ConcurrentLockContention(concurrencyLevel: 50)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 13 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Caching.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX10v1,AVX512 BF16+FP16,AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni,SERIALIZE VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 111750940.00 ns, 111.7509 ms/op
+
+WorkloadPilot    1: 1 op, 100857334.00 ns, 100.8573 ms/op
+
+WorkloadPilot    1: 2 op, 202436119.00 ns, 101.2181 ms/op
+WorkloadPilot    2: 3 op, 304271022.00 ns, 101.4237 ms/op
+WorkloadPilot    3: 4 op, 404332982.00 ns, 101.0832 ms/op
+WorkloadPilot    4: 5 op, 506647510.00 ns, 101.3295 ms/op
+
+WorkloadWarmup   1: 5 op, 506957601.00 ns, 101.3915 ms/op
+WorkloadWarmup   2: 5 op, 506150440.00 ns, 101.2301 ms/op
+WorkloadWarmup   3: 5 op, 504092564.00 ns, 100.8185 ms/op
+
+// BeforeActualRun
+WorkloadActual   1: 5 op, 503727109.00 ns, 100.7454 ms/op
+WorkloadActual   2: 5 op, 506350844.00 ns, 101.2702 ms/op
+WorkloadActual   3: 5 op, 509791182.00 ns, 101.9582 ms/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 5 op, 505482178.00 ns, 101.0964 ms/op
+WorkloadResult   1: 5 op, 503727109.00 ns, 100.7454 ms/op
+WorkloadResult   2: 5 op, 506350844.00 ns, 101.2702 ms/op
+WorkloadResult   3: 5 op, 509791182.00 ns, 101.9582 ms/op
+// GC:  0 0 0 965104 5
+
+// AfterAll
+// Benchmark Process 3499 has exited with code 0.
+
+Mean = 101.325 ms, StdErr = 0.351 ms (0.35%), N = 3, StdDev = 0.608 ms
+Min = 100.745 ms, Q1 = 101.008 ms, Median = 101.270 ms, Q3 = 101.614 ms, Max = 101.958 ms
+IQR = 0.606 ms, LowerFence = 100.098 ms, UpperFence = 102.524 ms
+ConfidenceInterval = [90.228 ms; 112.421 ms] (CI 99.9%), Margin = 11.097 ms (10.95% of Mean)
+Skewness = 0.09, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 2 (12.5 %) benchmark(s) to run. Estimated finish 2026-12-03 12:38 (0h 0m from now) **
+// **************************
+// Benchmark: DistributedLockBenchmarks.ConcurrentLockContention: Job-YFEFPZ(IterationCount=10, WarmupCount=3) [concurrencyLevel=100]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Caching.Benchmarks-gen.dll --ipcPort 42903 --benchmarkName "Encina.Caching.Benchmarks.DistributedLockBenchmarks.ConcurrentLockContention(concurrencyLevel: 100)" --job "IterationCount=10, WarmupCount=3" --diagnoserRunMode 3 --benchmarkId 14 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Caching.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX10v1,AVX512 BF16+FP16,AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni,SERIALIZE VectorSize=256
+// Job: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 110965331.00 ns, 110.9653 ms/op
+
+WorkloadPilot    1: 1 op, 100225179.00 ns, 100.2252 ms/op
+
+WorkloadPilot    1: 2 op, 202687949.00 ns, 101.3440 ms/op
+WorkloadPilot    2: 3 op, 302994472.00 ns, 100.9982 ms/op
+WorkloadPilot    3: 4 op, 406543706.00 ns, 101.6359 ms/op
+WorkloadPilot    4: 5 op, 507895036.00 ns, 101.5790 ms/op
+
+WorkloadWarmup   1: 5 op, 506470872.00 ns, 101.2942 ms/op
+WorkloadWarmup   2: 5 op, 504956422.00 ns, 100.9913 ms/op
+WorkloadWarmup   3: 5 op, 506897780.00 ns, 101.3796 ms/op
+
+// BeforeActualRun
+WorkloadActual   1: 5 op, 507051423.00 ns, 101.4103 ms/op
+WorkloadActual   2: 5 op, 505745233.00 ns, 101.1490 ms/op
+WorkloadActual   3: 5 op, 506001584.00 ns, 101.2003 ms/op
+WorkloadActual   4: 5 op, 507058188.00 ns, 101.4116 ms/op
+WorkloadActual   5: 5 op, 506739781.00 ns, 101.3480 ms/op
+WorkloadActual   6: 5 op, 506521860.00 ns, 101.3044 ms/op
+WorkloadActual   7: 5 op, 504050614.00 ns, 100.8101 ms/op
+WorkloadActual   8: 5 op, 505796758.00 ns, 101.1594 ms/op
+WorkloadActual   9: 5 op, 505559846.00 ns, 101.1120 ms/op
+WorkloadActual  10: 5 op, 505036645.00 ns, 101.0073 ms/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 5 op, 504551936.00 ns, 100.9104 ms/op
+WorkloadResult   1: 5 op, 507051423.00 ns, 101.4103 ms/op
+WorkloadResult   2: 5 op, 505745233.00 ns, 101.1490 ms/op
+WorkloadResult   3: 5 op, 506001584.00 ns, 101.2003 ms/op
+WorkloadResult   4: 5 op, 507058188.00 ns, 101.4116 ms/op
+WorkloadResult   5: 5 op, 506739781.00 ns, 101.3480 ms/op
+WorkloadResult   6: 5 op, 506521860.00 ns, 101.3044 ms/op
+WorkloadResult   7: 5 op, 504050614.00 ns, 100.8101 ms/op
+WorkloadResult   8: 5 op, 505796758.00 ns, 101.1594 ms/op
+WorkloadResult   9: 5 op, 505559846.00 ns, 101.1120 ms/op
+WorkloadResult  10: 5 op, 505036645.00 ns, 101.0073 ms/op
+// GC:  0 0 0 2123648 5
+
+// AfterAll
+// Benchmark Process 3517 has exited with code 0.
+
+Mean = 101.191 ms, StdErr = 0.060 ms (0.06%), N = 10, StdDev = 0.189 ms
+Min = 100.810 ms, Q1 = 101.121 ms, Median = 101.180 ms, Q3 = 101.337 ms, Max = 101.412 ms
+IQR = 0.216 ms, LowerFence = 100.798 ms, UpperFence = 101.661 ms
+ConfidenceInterval = [100.905 ms; 101.477 ms] (CI 99.9%), Margin = 0.286 ms (0.28% of Mean)
+Skewness = -0.53, Kurtosis = 2.16, MValue = 2
+
+// ** Remained 1 (6.2 %) benchmark(s) to run. Estimated finish 2026-12-03 12:38 (0h 0m from now) **
+// **************************
+// Benchmark: DistributedLockBenchmarks.ConcurrentLockContention: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [concurrencyLevel=100]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Caching.Benchmarks-gen.dll --ipcPort 44333 --benchmarkName "Encina.Caching.Benchmarks.DistributedLockBenchmarks.ConcurrentLockContention(concurrencyLevel: 100)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 15 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Caching.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX10v1,AVX512 BF16+FP16,AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni,SERIALIZE VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 111831381.00 ns, 111.8314 ms/op
+
+WorkloadPilot    1: 1 op, 102396956.00 ns, 102.3970 ms/op
+
+WorkloadPilot    1: 2 op, 203125355.00 ns, 101.5627 ms/op
+WorkloadPilot    2: 3 op, 306676984.00 ns, 102.2257 ms/op
+WorkloadPilot    3: 4 op, 406113673.00 ns, 101.5284 ms/op
+WorkloadPilot    4: 5 op, 503722730.00 ns, 100.7445 ms/op
+
+WorkloadWarmup   1: 5 op, 507880077.00 ns, 101.5760 ms/op
+WorkloadWarmup   2: 5 op, 509114101.00 ns, 101.8228 ms/op
+WorkloadWarmup   3: 5 op, 507220517.00 ns, 101.4441 ms/op
+
+// BeforeActualRun
+WorkloadActual   1: 5 op, 506695822.00 ns, 101.3392 ms/op
+WorkloadActual   2: 5 op, 508278962.00 ns, 101.6558 ms/op
+WorkloadActual   3: 5 op, 507546840.00 ns, 101.5094 ms/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 5 op, 507745981.00 ns, 101.5492 ms/op
+WorkloadResult   1: 5 op, 506695822.00 ns, 101.3392 ms/op
+WorkloadResult   2: 5 op, 508278962.00 ns, 101.6558 ms/op
+WorkloadResult   3: 5 op, 507546840.00 ns, 101.5094 ms/op
+// GC:  0 0 0 2127224 5
+
+// AfterAll
+// Benchmark Process 3532 has exited with code 0.
+
+Mean = 101.501 ms, StdErr = 0.091 ms (0.09%), N = 3, StdDev = 0.158 ms
+Min = 101.339 ms, Q1 = 101.424 ms, Median = 101.509 ms, Q3 = 101.583 ms, Max = 101.656 ms
+IQR = 0.158 ms, LowerFence = 101.187 ms, UpperFence = 101.820 ms
+ConfidenceInterval = [98.610 ms; 104.392 ms] (CI 99.9%), Margin = 2.891 ms (2.85% of Mean)
+Skewness = -0.05, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 0 (0.0 %) benchmark(s) to run. Estimated finish 2026-12-03 12:38 (0h 0m from now) **
+// ***** BenchmarkRunner: Finish  *****
+
+// * Export *
+  artifacts/performance/Caching/results/Encina.Caching.Benchmarks.DistributedLockBenchmarks-report.csv
+  artifacts/performance/Caching/results/Encina.Caching.Benchmarks.DistributedLockBenchmarks-report-github.md
+  artifacts/performance/Caching/results/Encina.Caching.Benchmarks.DistributedLockBenchmarks-report.html
+  artifacts/performance/Caching/results/Encina.Caching.Benchmarks.DistributedLockBenchmarks-report-full-compressed.json
+
+// * Detailed results *
+DistributedLockBenchmarks.AcquireAndReleaseLock: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 382.751 ns, StdErr = 0.362 ns (0.09%), N = 10, StdDev = 1.144 ns
+Min = 380.005 ns, Q1 = 382.504 ns, Median = 383.029 ns, Q3 = 383.310 ns, Max = 383.934 ns
+IQR = 0.805 ns, LowerFence = 381.296 ns, UpperFence = 384.518 ns
+ConfidenceInterval = [381.022 ns; 384.480 ns] (CI 99.9%), Margin = 1.729 ns (0.45% of Mean)
+Skewness = -1.18, Kurtosis = 3.58, MValue = 2
+-------------------- Histogram --------------------
+[379.308 ns ; 384.630 ns) | @@@@@@@@@@
+---------------------------------------------------
+
+DistributedLockBenchmarks.TryAcquireAsync_Success: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 410.211 ns, StdErr = 0.238 ns (0.06%), N = 10, StdDev = 0.753 ns
+Min = 409.171 ns, Q1 = 409.589 ns, Median = 410.233 ns, Q3 = 410.726 ns, Max = 411.392 ns
+IQR = 1.137 ns, LowerFence = 407.883 ns, UpperFence = 412.432 ns
+ConfidenceInterval = [409.072 ns; 411.350 ns] (CI 99.9%), Margin = 1.139 ns (0.28% of Mean)
+Skewness = -0.02, Kurtosis = 1.45, MValue = 2
+-------------------- Histogram --------------------
+[408.712 ns ; 411.851 ns) | @@@@@@@@@@
+---------------------------------------------------
+
+DistributedLockBenchmarks.IsLockedAsync_NotLocked: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 106.750 ns, StdErr = 0.141 ns (0.13%), N = 9, StdDev = 0.422 ns
+Min = 106.162 ns, Q1 = 106.494 ns, Median = 106.520 ns, Q3 = 107.057 ns, Max = 107.504 ns
+IQR = 0.564 ns, LowerFence = 105.649 ns, UpperFence = 107.903 ns
+ConfidenceInterval = [106.042 ns; 107.459 ns] (CI 99.9%), Margin = 0.709 ns (0.66% of Mean)
+Skewness = 0.36, Kurtosis = 1.71, MValue = 2
+-------------------- Histogram --------------------
+[105.895 ns ; 107.770 ns) | @@@@@@@@@
+---------------------------------------------------
+
+DistributedLockBenchmarks.IsLockedAsync_Locked: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 434.113 ns, StdErr = 0.302 ns (0.07%), N = 10, StdDev = 0.955 ns
+Min = 432.681 ns, Q1 = 433.627 ns, Median = 434.136 ns, Q3 = 434.792 ns, Max = 435.666 ns
+IQR = 1.165 ns, LowerFence = 431.880 ns, UpperFence = 436.539 ns
+ConfidenceInterval = [432.670 ns; 435.557 ns] (CI 99.9%), Margin = 1.443 ns (0.33% of Mean)
+Skewness = -0.12, Kurtosis = 1.74, MValue = 2
+-------------------- Histogram --------------------
+[432.099 ns ; 436.248 ns) | @@@@@@@@@@
+---------------------------------------------------
+
+DistributedLockBenchmarks.ExtendLock: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 486.591 ns, StdErr = 0.125 ns (0.03%), N = 9, StdDev = 0.375 ns
+Min = 485.742 ns, Q1 = 486.555 ns, Median = 486.617 ns, Q3 = 486.788 ns, Max = 487.072 ns
+IQR = 0.233 ns, LowerFence = 486.206 ns, UpperFence = 487.138 ns
+ConfidenceInterval = [485.961 ns; 487.221 ns] (CI 99.9%), Margin = 0.630 ns (0.13% of Mean)
+Skewness = -1.03, Kurtosis = 3.27, MValue = 2
+-------------------- Histogram --------------------
+[485.506 ns ; 487.309 ns) | @@@@@@@@@
+---------------------------------------------------
+
+DistributedLockBenchmarks.AcquireAndReleaseLock: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 385.200 ns, StdErr = 0.546 ns (0.14%), N = 3, StdDev = 0.945 ns
+Min = 384.480 ns, Q1 = 384.665 ns, Median = 384.850 ns, Q3 = 385.560 ns, Max = 386.270 ns
+IQR = 0.895 ns, LowerFence = 383.322 ns, UpperFence = 386.903 ns
+ConfidenceInterval = [367.954 ns; 402.446 ns] (CI 99.9%), Margin = 17.246 ns (4.48% of Mean)
+Skewness = 0.32, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[383.619 ns ; 387.131 ns) | @@@
+---------------------------------------------------
+
+DistributedLockBenchmarks.TryAcquireAsync_Success: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 414.470 ns, StdErr = 0.657 ns (0.16%), N = 3, StdDev = 1.137 ns
+Min = 413.380 ns, Q1 = 413.880 ns, Median = 414.380 ns, Q3 = 415.015 ns, Max = 415.649 ns
+IQR = 1.135 ns, LowerFence = 412.178 ns, UpperFence = 416.716 ns
+ConfidenceInterval = [393.721 ns; 435.219 ns] (CI 99.9%), Margin = 20.749 ns (5.01% of Mean)
+Skewness = 0.08, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[412.345 ns ; 416.685 ns) | @@@
+---------------------------------------------------
+
+DistributedLockBenchmarks.IsLockedAsync_NotLocked: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 105.837 ns, StdErr = 0.637 ns (0.60%), N = 3, StdDev = 1.103 ns
+Min = 105.188 ns, Q1 = 105.200 ns, Median = 105.212 ns, Q3 = 106.161 ns, Max = 107.111 ns
+IQR = 0.961 ns, LowerFence = 103.758 ns, UpperFence = 107.603 ns
+ConfidenceInterval = [85.706 ns; 125.968 ns] (CI 99.9%), Margin = 20.131 ns (19.02% of Mean)
+Skewness = 0.38, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[105.146 ns ; 107.154 ns) | @@@
+---------------------------------------------------
+
+DistributedLockBenchmarks.IsLockedAsync_Locked: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 434.397 ns, StdErr = 0.385 ns (0.09%), N = 3, StdDev = 0.667 ns
+Min = 433.806 ns, Q1 = 434.035 ns, Median = 434.263 ns, Q3 = 434.692 ns, Max = 435.120 ns
+IQR = 0.657 ns, LowerFence = 433.050 ns, UpperFence = 435.677 ns
+ConfidenceInterval = [422.231 ns; 446.563 ns] (CI 99.9%), Margin = 12.166 ns (2.80% of Mean)
+Skewness = 0.19, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[433.199 ns ; 435.727 ns) | @@@
+---------------------------------------------------
+
+DistributedLockBenchmarks.ExtendLock: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 482.852 ns, StdErr = 0.605 ns (0.13%), N = 3, StdDev = 1.048 ns
+Min = 482.005 ns, Q1 = 482.265 ns, Median = 482.526 ns, Q3 = 483.275 ns, Max = 484.024 ns
+IQR = 1.010 ns, LowerFence = 480.751 ns, UpperFence = 484.789 ns
+ConfidenceInterval = [463.729 ns; 501.974 ns] (CI 99.9%), Margin = 19.122 ns (3.96% of Mean)
+Skewness = 0.28, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[481.051 ns ; 484.978 ns) | @@@
+---------------------------------------------------
+
+DistributedLockBenchmarks.ConcurrentLockContention: Job-YFEFPZ(IterationCount=10, WarmupCount=3) [concurrencyLevel=10]
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 50.527 ms, StdErr = 0.114 ms (0.23%), N = 8, StdDev = 0.323 ms
+Min = 49.937 ms, Q1 = 50.481 ms, Median = 50.620 ms, Q3 = 50.698 ms, Max = 50.832 ms
+IQR = 0.217 ms, LowerFence = 50.155 ms, UpperFence = 51.024 ms
+ConfidenceInterval = [49.909 ms; 51.144 ms] (CI 99.9%), Margin = 0.618 ms (1.22% of Mean)
+Skewness = -0.78, Kurtosis = 1.88, MValue = 2
+-------------------- Histogram --------------------
+[49.725 ms ; 51.044 ms) | @@@@@@@@
+---------------------------------------------------
+
+DistributedLockBenchmarks.ConcurrentLockContention: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [concurrencyLevel=10]
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 49.661 ms, StdErr = 0.441 ms (0.89%), N = 3, StdDev = 0.764 ms
+Min = 48.792 ms, Q1 = 49.378 ms, Median = 49.965 ms, Q3 = 50.096 ms, Max = 50.226 ms
+IQR = 0.717 ms, LowerFence = 48.303 ms, UpperFence = 51.171 ms
+ConfidenceInterval = [35.723 ms; 63.599 ms] (CI 99.9%), Margin = 13.938 ms (28.07% of Mean)
+Skewness = -0.34, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[48.096 ms ; 49.400 ms) | @
+[49.400 ms ; 50.921 ms) | @@
+---------------------------------------------------
+
+DistributedLockBenchmarks.ConcurrentLockContention: Job-YFEFPZ(IterationCount=10, WarmupCount=3) [concurrencyLevel=50]
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 101.300 ms, StdErr = 0.049 ms (0.05%), N = 9, StdDev = 0.146 ms
+Min = 101.046 ms, Q1 = 101.257 ms, Median = 101.312 ms, Q3 = 101.387 ms, Max = 101.534 ms
+IQR = 0.130 ms, LowerFence = 101.063 ms, UpperFence = 101.581 ms
+ConfidenceInterval = [101.055 ms; 101.545 ms] (CI 99.9%), Margin = 0.245 ms (0.24% of Mean)
+Skewness = -0.26, Kurtosis = 2.01, MValue = 2
+-------------------- Histogram --------------------
+[100.954 ms ; 101.626 ms) | @@@@@@@@@
+---------------------------------------------------
+
+DistributedLockBenchmarks.ConcurrentLockContention: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [concurrencyLevel=50]
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 101.325 ms, StdErr = 0.351 ms (0.35%), N = 3, StdDev = 0.608 ms
+Min = 100.745 ms, Q1 = 101.008 ms, Median = 101.270 ms, Q3 = 101.614 ms, Max = 101.958 ms
+IQR = 0.606 ms, LowerFence = 100.098 ms, UpperFence = 102.524 ms
+ConfidenceInterval = [90.228 ms; 112.421 ms] (CI 99.9%), Margin = 11.097 ms (10.95% of Mean)
+Skewness = 0.09, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[100.192 ms ; 102.018 ms) | @@@
+---------------------------------------------------
+
+DistributedLockBenchmarks.ConcurrentLockContention: Job-YFEFPZ(IterationCount=10, WarmupCount=3) [concurrencyLevel=100]
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 101.191 ms, StdErr = 0.060 ms (0.06%), N = 10, StdDev = 0.189 ms
+Min = 100.810 ms, Q1 = 101.121 ms, Median = 101.180 ms, Q3 = 101.337 ms, Max = 101.412 ms
+IQR = 0.216 ms, LowerFence = 100.798 ms, UpperFence = 101.661 ms
+ConfidenceInterval = [100.905 ms; 101.477 ms] (CI 99.9%), Margin = 0.286 ms (0.28% of Mean)
+Skewness = -0.53, Kurtosis = 2.16, MValue = 2
+-------------------- Histogram --------------------
+[100.695 ms ; 101.527 ms) | @@@@@@@@@@
+---------------------------------------------------
+
+DistributedLockBenchmarks.ConcurrentLockContention: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [concurrencyLevel=100]
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 101.501 ms, StdErr = 0.091 ms (0.09%), N = 3, StdDev = 0.158 ms
+Min = 101.339 ms, Q1 = 101.424 ms, Median = 101.509 ms, Q3 = 101.583 ms, Max = 101.656 ms
+IQR = 0.158 ms, LowerFence = 101.187 ms, UpperFence = 101.820 ms
+ConfidenceInterval = [98.610 ms; 104.392 ms] (CI 99.9%), Margin = 2.891 ms (2.85% of Mean)
+Skewness = -0.05, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[101.195 ms ; 101.800 ms) | @@@
+---------------------------------------------------
+
+// * Summary *
+
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+Intel Xeon 6975P-C 2.70GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.33 GB Total, 11.75 GB Available
+.NET SDK 11.0.100
+  [Host]     : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  Job-YFEFPZ : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  ShortRun   : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+
+WarmupCount=3  
+
+| Method                   | Job        | IterationCount | LaunchCount | concurrencyLevel | Mean             | Error            | StdDev        | Ratio | RatioSD | Gen0   | Allocated | Alloc Ratio |
+|------------------------- |----------- |--------------- |------------ |----------------- |-----------------:|-----------------:|--------------:|------:|--------:|-------:|----------:|------------:|
+| AcquireAndReleaseLock    | Job-YFEFPZ | 10             | Default     | ?                |         382.8 ns |          1.73 ns |       1.14 ns |  1.00 |    0.00 | 0.0043 |     392 B |        1.00 |
+| TryAcquireAsync_Success  | Job-YFEFPZ | 10             | Default     | ?                |         410.2 ns |          1.14 ns |       0.75 ns |  1.07 |    0.00 | 0.0043 |     392 B |        1.00 |
+| IsLockedAsync_NotLocked  | Job-YFEFPZ | 10             | Default     | ?                |         106.8 ns |          0.71 ns |       0.42 ns |  0.28 |    0.00 | 0.0012 |     104 B |        0.27 |
+| IsLockedAsync_Locked     | Job-YFEFPZ | 10             | Default     | ?                |         434.1 ns |          1.44 ns |       0.95 ns |  1.13 |    0.00 | 0.0048 |     400 B |        1.02 |
+| ExtendLock               | Job-YFEFPZ | 10             | Default     | ?                |         486.6 ns |          0.63 ns |       0.37 ns |  1.27 |    0.00 | 0.0048 |     432 B |        1.10 |
+|                          |            |                |             |                  |                  |                  |               |       |         |        |           |             |
+| AcquireAndReleaseLock    | ShortRun   | 3              | 1           | ?                |         385.2 ns |         17.25 ns |       0.95 ns |  1.00 |    0.00 | 0.0043 |     392 B |        1.00 |
+| TryAcquireAsync_Success  | ShortRun   | 3              | 1           | ?                |         414.5 ns |         20.75 ns |       1.14 ns |  1.08 |    0.00 | 0.0043 |     392 B |        1.00 |
+| IsLockedAsync_NotLocked  | ShortRun   | 3              | 1           | ?                |         105.8 ns |         20.13 ns |       1.10 ns |  0.27 |    0.00 | 0.0012 |     104 B |        0.27 |
+| IsLockedAsync_Locked     | ShortRun   | 3              | 1           | ?                |         434.4 ns |         12.17 ns |       0.67 ns |  1.13 |    0.00 | 0.0048 |     400 B |        1.02 |
+| ExtendLock               | ShortRun   | 3              | 1           | ?                |         482.9 ns |         19.12 ns |       1.05 ns |  1.25 |    0.00 | 0.0048 |     432 B |        1.10 |
+|                          |            |                |             |                  |                  |                  |               |       |         |        |           |             |
+| ConcurrentLockContention | Job-YFEFPZ | 10             | Default     | 10               |  50,526,530.0 ns |    617,745.48 ns | 323,092.83 ns |     ? |       ? |      - |   17842 B |           ? |
+|                          |            |                |             |                  |                  |                  |               |       |         |        |           |             |
+| ConcurrentLockContention | ShortRun   | 3              | 1           | 10               |  49,660,882.5 ns | 13,938,279.10 ns | 764,004.11 ns |     ? |       ? |      - |   17823 B |           ? |
+|                          |            |                |             |                  |                  |                  |               |       |         |        |           |             |
+| ConcurrentLockContention | Job-YFEFPZ | 10             | Default     | 50               | 101,299,993.5 ns |    245,090.28 ns | 145,849.29 ns |     ? |       ? |      - |  190597 B |           ? |
+|                          |            |                |             |                  |                  |                  |               |       |         |        |           |             |
+| ConcurrentLockContention | ShortRun   | 3              | 1           | 50               | 101,324,609.0 ns | 11,096,512.60 ns | 608,237.30 ns |     ? |       ? |      - |  193021 B |           ? |
+|                          |            |                |             |                  |                  |                  |               |       |         |        |           |             |
+| ConcurrentLockContention | Job-YFEFPZ | 10             | Default     | 100              | 101,191,238.6 ns |    286,035.27 ns | 189,194.62 ns |     ? |       ? |      - |  424730 B |           ? |
+|                          |            |                |             |                  |                  |                  |               |       |         |        |           |             |
+| ConcurrentLockContention | ShortRun   | 3              | 1           | 100              | 101,501,441.6 ns |  2,890,950.47 ns | 158,462.75 ns |     ? |       ? |      - |  425445 B |           ? |
+
+// * Warnings *
+BaselineCustomAnalyzer
+  Summary -> A question mark '?' symbol indicates that it was not possible to compute the (Ratio, RatioSD, Alloc Ratio) column(s) because the baseline or benchmark could not be found, or the baseline value is too close to zero.
+
+// * Hints *
+Outliers
+  DistributedLockBenchmarks.AcquireAndReleaseLock: IterationCount=10, WarmupCount=3    -> 1 outlier  was  detected (380.01 ns)
+  DistributedLockBenchmarks.IsLockedAsync_NotLocked: IterationCount=10, WarmupCount=3  -> 1 outlier  was  removed (108.12 ns)
+  DistributedLockBenchmarks.ExtendLock: IterationCount=10, WarmupCount=3               -> 1 outlier  was  removed, 2 outliers were detected (485.74 ns, 487.15 ns)
+  DistributedLockBenchmarks.ConcurrentLockContention: IterationCount=10, WarmupCount=3 -> 2 outliers were removed, 4 outliers were detected (49.94 ms, 50.12 ms, 51.22 ms, 51.25 ms)
+  DistributedLockBenchmarks.ConcurrentLockContention: IterationCount=10, WarmupCount=3 -> 1 outlier  was  removed, 2 outliers were detected (101.05 ms, 101.89 ms)
+
+// * Legends *
+  concurrencyLevel : Value of the 'concurrencyLevel' parameter
+  Mean             : Arithmetic mean of all measurements
+  Error            : Half of 99.9% confidence interval
+  StdDev           : Standard deviation of all measurements
+  Ratio            : Mean of the ratio distribution ([Current]/[Baseline])
+  RatioSD          : Standard deviation of the ratio distribution ([Current]/[Baseline])
+  Gen0             : GC Generation 0 collects per 1000 operations
+  Allocated        : Allocated memory per single operation (managed only, inclusive, 1KB = 1024B)
+  Alloc Ratio      : Allocated memory ratio distribution ([Current]/[Baseline])
+  1 ns             : 1 Nanosecond (0.000000001 sec)
+
+// * Diagnostic Output - MemoryDiagnoser *
+
+
+// ***** BenchmarkRunner: End *****
+Run time: 00:02:28 (148.9 sec), executed benchmarks: 16
+
+Global total time: 00:03:14 (194.07 sec), executed benchmarks: 16
+// * Artifacts cleanup *
+Artifacts cleanup is finished
