@@ -11,7 +11,7 @@ This document explains **how** Encina measures code coverage — the formulas, r
 1. **Users of Encina** who need to verify that the coverage numbers shown in the dashboard and referenced in documentation are trustworthy and understand what they actually mean.
 2. **Contributors to Encina** who need to add or maintain tests, interpret coverage warnings, or change the formulas and be confident that historical data will remain consistent.
 
-The content of this document is the contract between the coverage infrastructure and everyone who consumes its output. Changes to formulas require a `coverage-recalculate.cs` run against archived artifact data so that the dashboard and documentation reflect the new rules uniformly.
+The content of this document is the contract between the coverage infrastructure and everyone who consumes its output. Changes to formulas require a `coverage-recalculate.cs` run against archived artifact data. The run rebuilds `coverage`, `obligations`, `met` and the per-flag figures of the history entries whose raw artifacts GitHub still retains (90 days by default); target attainment and older entries keep their published values, and so do the combined `coverage`, `obligations` and `met` of an entry whose run lacks a flag the entry had published (see [Recalculation](#recalculation-how-methodology-changes-propagate-to-history)).
 
 ## Why a methodology document exists
 
@@ -299,9 +299,9 @@ Target attainment and the obligations figure measure different things and neithe
 - `packages[].attainment`: the same object computed over that package's pairs; absent for a package without pairs.
 - `fileTargets`: one row per pair, furthest from target first, with `package`, `file`, `flag`, `target`, `measured`, `covered`, `total`, `gap`, `attainment`, `linesToCover` and `status` (`met`, `below` or `zero-target`). `measured` is absent when the flag has no data; `covered` and `total` are absent when no flag has a line count for the file (a pair without data but with a borrowed line count has `covered` 0). Absent means omitted from the JSON, which is also how a `null` ratio or mean gap appears.
 
-Each entry of `history.json` also carries the `attainment` object, copied by `coverage-history.cs` (`BuildEntry`) from `overall.attainment`. Entries from before the metric existed do not have it and are not backfilled. A recalculated run keeps the attainment object it was published with; attainment is not recomputed (no backfill, #2542 D8).
+Each entry of `history.json` also carries the `attainment` object, copied by `coverage-history.cs` (`BuildEntry`) from `overall.attainment`. Entries from before the metric existed do not have it and are not backfilled. A recalculated entry keeps the attainment object it was published with; attainment is not recomputed (no backfill, #2542 D8).
 
-Since #3797, `perFlag.<flag>` in a history entry is an object `{ coverage, covered, total, attainment? }`, built by `coverage-history.cs` (`BuildPerFlag`) from `overall.perFlag`. A field the snapshot lacks is omitted, never written as 0. Entries written before that change keep `perFlag.<flag>` as a bare percentage number and publishing does not backfill them; the dashboard reads both shapes. [Recalculation](#recalculation-how-methodology-changes-propagate-to-history) converts the entries it can reprocess to the object shape, without adding any attainment.
+Since #3797, `perFlag.<flag>` in a history entry is an object `{ coverage, covered, total, attainment? }`, built by `coverage-history.cs` (`BuildPerFlag`) from `overall.perFlag`. A field the snapshot lacks is omitted, never written as 0. Entries written before that change keep `perFlag.<flag>` as a bare percentage number and publishing does not backfill them; the dashboard reads both shapes. In the entries it can reprocess, [Recalculation](#recalculation-how-methodology-changes-propagate-to-history) converts the flags that the regenerated summary measured to the object shape, without adding any attainment.
 
 ### Target ratchet
 
@@ -533,7 +533,7 @@ It contains at most **100 entries**. When the 101st entry is appended, the oldes
 | `obligations` | Total obligations in this snapshot |
 | `met` | Met obligations in this snapshot |
 | `runId` *(optional)* | GitHub Actions run ID — enables retroactive recalculation |
-| `perFlag` *(optional)* | Per flag (unit, guard, contract, property, integration), for the trend chart: `{ coverage, covered, total, attainment? }`; a bare percentage number in entries published before #3797 and not recalculated since (see [Fields in the published data](#fields-in-the-published-data)) |
+| `perFlag` *(optional)* | Per flag (unit, guard, contract, property, integration), for the trend chart: `{ coverage, covered, total, attainment? }`; a bare percentage number in entries published before #3797, for the flags no recalculation has rewritten (see [Fields in the published data](#fields-in-the-published-data)) |
 | `attainment` *(optional)* | The [target attainment](#target-attainment) object of the snapshot; absent in entries published before the metric existed |
 
 The 100-entry cap is historically motivated — at one snapshot per successful CI Full run on `main`, it covers several months of history. The archived snapshot files are not retained on Pages beyond the latest one (`pages-dashboard-data.ps1 -Mode Persist` prunes earlier timestamped snapshots on every persist, #1386); for full historical detail beyond `history.json`'s 100 entries, the raw CI artifacts of each run are the source of truth. The lightweight `history.json` exists for fast dashboard loading, not as the primary data store.
@@ -607,23 +607,26 @@ A **dangling citation** (an ID that no longer exists, or a field outside the sch
 
 ## Recalculation: how methodology changes propagate to history
 
-`coverage-recalculate.cs` is the mechanism that keeps historical data consistent with the **current** formulas. When the obligations model changes, when a new flag is added, when exclusion rules are refined, or when per-flag targets are updated, recalculation rebuilds the derived data from the raw CI artifacts of every historical run. Not every value in a history entry is rebuilt: target attainment, `obligations` and `met` keep their published values (see step 5 below).
+`coverage-recalculate.cs` is the mechanism that brings historical data up to the **current** formulas. When the obligations model changes, when a new flag is added or when exclusion rules are refined, it rebuilds the coverage figures from the raw CI artifacts of the historical runs that still have them. Not every value in a history entry is rebuilt (see step 5 below). Target attainment in particular is never recomputed, so a change to per-file targets does not reach history.
 
 ### Process
 
-1. Read `docs/coverage/data/history.json`.
-2. For each entry that has a `runId`, attempt to download the raw artifacts from that GitHub Actions run via `gh run download`:
+1. Read the history file: `--history <path>`, by default `docs/coverage/data/history.json` (that tracked copy [is not current](#the-history-file)).
+2. For each entry that has a `runId` (`--runs <N>` limits the run to the last N of them), attempt to download the raw artifacts from that GitHub Actions run via `gh run download`:
    - First try the consolidated `coverage-raw-{runId}` artifact.
    - If that fails, fall back to downloading the individual `test-results-*` artifacts with `--pattern`.
 3. Re-execute `coverage-report.cs` against the freshly downloaded Cobertura XMLs.
 4. Read the regenerated `encina-coverage-summary.json`.
-5. Update the corresponding entry in `history.json`:
-   - `coverage` is rewritten from the regenerated summary.
-   - For each flag in that summary, `perFlag.<flag>` is written as an object with `coverage`, `covered` and `total`. This also applies to an entry that held a bare percentage.
-   - For those flags, a per-flag `attainment` that the entry was published with is kept and never recomputed. A flag absent from the regenerated summary is removed from the entry's `perFlag`, attainment included.
-   - The entry-level `attainment` is left as it was.
-   - `obligations` and `met` are not rewritten.
-   - The script also writes top-level `lines`, `covered` and `categories` keys, which [the history file](#the-history-file) table does not list. The regenerated summary has no `covered` or `categories` to read, so do not use those two values.
+5. Update the corresponding entry. If the regenerated summary has `obligations` = 0 (the run measured nothing), the entry is skipped and left as published. Otherwise:
+   - The combined `coverage` (an integer, truncated as `coverage-history.cs` does), `obligations` and `met` are rewritten only when the summary has every flag the entry had published. A value the summary lacks keeps the published one; it is never written as 0.
+   - For each flag in the summary, `perFlag.<flag>` is written as `{ coverage, covered, total }`, plus the per-flag `attainment` the entry was published with, if any (never recomputed). This also applies to a flag that held a bare percentage.
+   - A published flag that the summary lacks keeps its value as it is (object or bare number). The entry then also keeps its published combined `coverage`, `obligations` and `met`, which include that flag's data, and the script prints a `WARNING` naming the missing flags. The combined figures of such an entry therefore do not follow from its rewritten flags.
+   - **Limitation:** only a flag that is wholly missing is detected. If a download is partial (some shards of a flag missing), the flag is present in the summary, so it and the combined figures are rewritten from incomplete data.
+   - The entry-level `attainment`, `runId`, `timestamp` and `file` are not touched.
+   - `lines`, `covered` and `categories` are not written. A key already in an entry stays as published, so the `lines` that older entries carry may be stale; it is not one of the [history fields](#the-history-file).
+6. Write the whole history back to the same file. The script publishes nothing.
+
+`dotnet run .github/scripts/coverage-recalculate.cs -- --self-test` checks the entry update rules of step 5.
 
 ### Limitation — the 90-day artifact retention
 
@@ -631,7 +634,7 @@ GitHub Actions retains workflow artifacts for **90 days by default**. Once the a
 
 This is a hard constraint of the platform on the free tier. The performance measurement infrastructure (see ADR-025) addresses this for benchmarks and load tests by archiving raw data in an orphan git branch (`perf-raw`), which has no retention limit. For coverage, the equivalent solution would be to commit the Cobertura XMLs to a `coverage-raw` branch. This is a possible future improvement; it is not currently implemented because the coverage methodology has been stable enough that 90 days of recalculation window has sufficed.
 
-**What this means in practice:** if you change an obligations-related formula today and run `coverage-recalculate.cs`, you will update the values step 5 lists as rewritten, in history entries for runs up to ~90 days old. Older entries keep their pre-change values. The dashboard's historical trend graph therefore shows a discontinuity at the 90-day boundary whenever a formula changes — and that discontinuity is visible precisely because the methodology is honest about what could and could not be reprocessed.
+**What this means in practice:** if you change an obligations-related formula today and run `coverage-recalculate.cs`, you will update the values step 5 lists as rewritten, in history entries for runs up to ~90 days old. Older entries keep their pre-change values, and so do the combined figures of an entry whose run lacks a published flag. The dashboard reads the history on the `dashboard-data` branch, so it changes only if the recalculated file is persisted there, which nothing does automatically. Once persisted, its historical trend graph shows a discontinuity at the 90-day boundary whenever a formula changes — and that discontinuity is visible precisely because the methodology is honest about what could and could not be reprocessed.
 
 ## Known limitations and honest disclosures
 
@@ -822,7 +825,7 @@ The three systems share an architectural lineage — same scripts layout, same d
 Changes to the formulas in this document require:
 
 1. A corresponding change in `.github/scripts/coverage-report.cs` (or the relevant script).
-2. A `coverage-recalculate.cs` run to propagate the change across recent history.
+2. A `coverage-recalculate.cs` run to propagate the change across recent history, within the limits described under [Recalculation](#recalculation-how-methodology-changes-propagate-to-history).
 3. An update to this document explaining what changed and why.
 
 The document is living because the methodology is living. Honesty about what we measure — and what we cannot — is more important than hiding imperfection behind a clean percentage.
