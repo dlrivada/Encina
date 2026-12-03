@@ -394,7 +394,7 @@ Fourteen pull requests (phases 1 to 12, with phase 5b and phase 10 split in two)
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. **Modify** `src/Encina/Diagnostics/EventIdRanges.cs`: `NotificationFanout = (13100, 13149)`.
+1. **Modify** `src/Encina/Diagnostics/EventIdRanges.cs`: `NotificationFanout = (12780, 12789)`.
 2. **Modify** `src/Encina/PublicAPI.Unshipped.txt` (one line), `docs/engineering/eventid-block-registry.md` (field row and block row) and `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs` (add the range to `["Encina"]`).
 
 </details>
@@ -404,10 +404,10 @@ Fourteen pull requests (phases 1 to 12, with phase 5b and phase 10 split in two)
 
 ```
 CONTEXT:
-- Issue #341, plan docs/plans/notification-fanout-implementation-plan-341.md. The range is the 50-id slot 13100-13149 of the current Core and messaging block (13000-13999, ADR-021).
+- Issue #341, plan docs/plans/notification-fanout-implementation-plan-341.md. The 12750-12799 slot is shared by the msg-backpressure family: #144 12750-12759, #153 and #154 12760-12779, #341 12780-12789, #342 12790-12799.
 
 TASK:
-Register EventIdRanges.NotificationFanout (13100, 13149) in the four files.
+Register EventIdRanges.NotificationFanout (12780, 12789) in the four files.
 
 KEY RULES:
 - Re-read the registry and EventIdRanges.cs on origin/main first; if the ids are taken, take the next free 50 slot of the 10000+ zone and say so in the PR.
@@ -459,7 +459,7 @@ REFERENCE FILES:
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. **Create** `src/Encina/Diagnostics/NotificationFanoutDiagnostics.cs` (`Meter` named `Encina`, the two instruments, spans `encina.notification.fanout` and `encina.notification.handler` on `EncinaDiagnostics.ActivitySource`) and `NotificationFanoutLog.cs` (13100 fanout started, 13101 handler failed; later phases add the next ids in order).
+1. **Create** `src/Encina/Diagnostics/NotificationFanoutDiagnostics.cs` (`Meter` named `Encina`, the two instruments, spans `encina.notification.fanout` and `encina.notification.handler` on `EncinaDiagnostics.ActivitySource`) and `NotificationFanoutLog.cs` (12780 fanout started, 12781 handler failed; later phases add the next ids in order).
 2. **Modify** `Encina.NotificationDispatcher.cs`; **test** `tests/Encina.UnitTests/Core/NotificationFanoutDiagnosticsTests.cs` (listeners, tenant tag on and off).
 3. **Modify** manifest and changelog fragment. If #1220 already added a per-handler span, reuse it and do not add a second one.
 
@@ -523,7 +523,7 @@ REFERENCE FILES:
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. **Create** `src/Encina/Notifications/NotificationCapabilitiesAttribute.cs`; **modify** `NotificationFanoutOptions.cs` (required capabilities), its validator, the planner, the dispatcher and `NotificationFanoutLog.cs` (13102 handler skipped, 13103 no handler selected). Skipped handlers are counted `skipped`.
+1. **Create** `src/Encina/Notifications/NotificationCapabilitiesAttribute.cs`; **modify** `NotificationFanoutOptions.cs` (required capabilities), its validator, the planner, the dispatcher and `NotificationFanoutLog.cs` (12782 handler skipped, 12783 no handler selected). Skipped handlers are counted `skipped`.
 2. **Tests:** `tests/Encina.UnitTests/Core/NotificationSelectionTests.cs`, `tests/Encina.GuardTests/Core/NotificationSelectionGuardTests.cs`.
 3. **Modify** manifest, PublicAPI, changelog fragment.
 
@@ -553,7 +553,7 @@ REFERENCE FILES:
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. **Create** `src/Encina/Notifications/NotificationHandlerCandidate.cs` (handler type and request context); **modify** `NotificationFanoutOptions.cs` (`FilterHandlers(Func<NotificationHandlerCandidate, Either<EncinaError, bool>>)`), its validator, the planner, the dispatcher (runs after the capability selection) and `EncinaErrorCodes.cs` (`encina.notification.selection_failed`, `Internal`, for a filter that throws). A `Left` from the filter fails the publish with that error; skipped and empty selections reuse ids 13102 and 13103.
+1. **Create** `src/Encina/Notifications/NotificationHandlerCandidate.cs` (handler type and request context); **modify** `NotificationFanoutOptions.cs` (`FilterHandlers(Func<NotificationHandlerCandidate, Either<EncinaError, bool>>)`), its validator, the planner, the dispatcher (runs after the capability selection) and `EncinaErrorCodes.cs` (`encina.notification.selection_failed`, `Internal`, for a filter that throws). A `Left` from the filter fails the publish with that error; skipped and empty selections reuse ids 12782 and 12783.
 2. **Tests:** `tests/Encina.UnitTests/Core/NotificationHandlerFilterTests.cs` (tenant rule, missing tenant denies, environment captured by the predicate, throwing filter), `tests/Encina.GuardTests/Core/NotificationHandlerFilterGuardTests.cs`.
 3. **Modify** manifest, PublicAPI, changelog fragment.
 
@@ -585,7 +585,7 @@ REFERENCE FILES:
 <summary><strong>Tasks</strong></summary>
 
 1. **Create** `src/Encina/Options/NotificationCompletionMode.cs`, `src/Encina/Dispatchers/Fanout/NotificationCompletionExecutor.cs`.
-2. **Modify** options, validator (quorum at least 1, timeout positive), `src/Encina/Errors/EncinaErrorCodes.cs`, dispatcher (including the zero-handler early return, Dilemma 14), `NotificationFanoutLog.cs` (13104 condition met, 13105 quorum not reached, 13106 quorum timeout) and `NotificationFanoutDiagnostics.cs` (the `cancelled` outcome value, only under Dilemma 4 option A).
+2. **Modify** options, validator (quorum at least 1, timeout positive), `src/Encina/Errors/EncinaErrorCodes.cs`, dispatcher (including the zero-handler early return, Dilemma 14), `NotificationFanoutLog.cs` (12784 condition met, 12785 quorum not reached, 12786 quorum timeout) and `NotificationFanoutDiagnostics.cs` (the `cancelled` outcome value, only under Dilemma 4 option A).
 3. Codes: `encina.notification.quorum_not_reached` (`Internal`), `encina.notification.quorum_timeout` (`Timeout`), `encina.notification.quorum_unreachable` (`Internal`, fewer selected handlers than the quorum); first success with every handler failed reuses `multiple_failures`, created here with `Internal` and without handler messages.
 4. **Tests:** `tests/Encina.UnitTests/Core/NotificationQuorumTests.cs` (`FakeTimeProvider`, a type with no registered handler), `tests/Encina.PropertyTests/Core/NotificationQuorumPropertyTests.cs` (succeeds iff at least N succeed), `tests/Encina.GuardTests/Core/NotificationCompletionGuardTests.cs`.
 5. **Modify** manifest, PublicAPI, changelog fragment.
@@ -619,7 +619,7 @@ REFERENCE FILES:
 <summary><strong>Tasks</strong></summary>
 
 1. **Create** `src/Encina/Notifications/INotificationDeadLetterHandler.cs` (`ValueTask<Either<EncinaError, Unit>> HandleAsync(NotificationFailure failure, CancellationToken cancellationToken = default)`) and `NotificationFailure.cs` (publish identity, tenant id, notification, handler type, error code, exception, first-failed UTC time).
-2. **Modify** options (capture flag, off by default; under Dilemma 15 option A also a read-only `CapturesFailures` property on `NotificationDispatchOptions`), validator (enabling it with no registered handler fails at startup), dispatcher, `NotificationFanoutLog.cs` (13107 capture failed), `EncinaErrorCodes.cs` (`encina.notification.failure_capture_failed`, `Internal`).
+2. **Modify** options (capture flag, off by default; under Dilemma 15 option A also a read-only `CapturesFailures` property on `NotificationDispatchOptions`), validator (enabling it with no registered handler fails at startup), dispatcher, `NotificationFanoutLog.cs` (12787 capture failed), `EncinaErrorCodes.cs` (`encina.notification.failure_capture_failed`, `Internal`).
 3. **Tests:** `tests/Encina.UnitTests/Core/NotificationDeadLetterDispatchTests.cs` (including: caller cancellation captures nothing), `tests/Encina.GuardTests/Core/NotificationFailureGuardTests.cs`. The contract test of the port runs against the real adapter in pull request 8.
 4. **Modify** manifest, PublicAPI, changelog fragment.
 
@@ -717,7 +717,7 @@ REFERENCE FILES:
 <summary><strong>Tasks</strong></summary>
 
 1. Prerequisite: `Encina.Resilience` offers a circuit-state query and the partitioned rate-limit core.
-2. **PR-10a (core):** add the port "may this handler run", apply it in the dispatcher (skipped handlers are counted `skipped`, log id 13108), with `tests/Encina.UnitTests/Core/NotificationHandlerAdmissionTests.cs`, manifest, PublicAPI, fragment.
+2. **PR-10a (core):** add the port "may this handler run", apply it in the dispatcher (skipped handlers are counted `skipped`, log id 12788), with `tests/Encina.UnitTests/Core/NotificationHandlerAdmissionTests.cs`, manifest, PublicAPI, fragment.
 3. **PR-10b (resilience package):** the adapter and its registration, with `tests/Encina.GuardTests/Resilience/NotificationHandlerAdmissionGuardTests.cs`, `tests/Encina.ContractTests/Resilience/NotificationHandlerAdmissionContractTests.cs`, a unit test, manifest, PublicAPI, fragment. If it needs more than 15 files, the circuit query and the limiter are two pull requests.
 
 </details>
@@ -833,9 +833,9 @@ Pull requests 7 and 8 gain a handler column and a handler-filtered replay, follo
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina` (new field `NotificationFanout`) | 13100-13149 | Ids 13100-13108 used, packed; the rest of the slot spare. A 50-id slot of the current Core and messaging block 13000-13999 (ADR-021); 13000-13099 are claimed by other plans |
+| `Encina` (new field `NotificationFanout`) | 12780-12789 | Ids 12780-12788 used, packed; 12789 spare. Family sub-range of the 50-id slot 12750-12799: 12750-12759 #144, 12760-12779 #153 and #154, 12790-12799 #342; 12800 onwards belongs to other plans |
 
-#4790 (open decision) asks whether the tail of 12200-12999 is filled first; if it is, these ids are re-pointed before registration.
+Per #4790 (decided), the 12200-12999 tail is filled first.
 
 ### Estimated File Count
 
@@ -919,7 +919,7 @@ REFERENCE FILES:
 |---|----------|--------|-------|
 | 1 | Caching | ❌ | No data reads; the handler descriptors are an in-memory type cache. |
 | 2 | OpenTelemetry | ✅ | Phase 3: two instruments and two spans. |
-| 3 | Structured Logging | ✅ | Phases 3 to 7: ids 13100-13107; Phase 10: 13108. |
+| 3 | Structured Logging | ✅ | Phases 3 to 7: ids 12780-12787; Phase 10: 12788. |
 | 4 | Health Checks | ❌ | In-process dispatch has no checkable dependency. |
 | 5 | Validation | ❌ | Options are validated at startup (Phase 2); notification validation is #729. |
 | 6 | Resilience | ⏭️ | Circuit awareness and rate limits wait for #4380 (Phase 10). |
