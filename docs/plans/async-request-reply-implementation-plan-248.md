@@ -642,7 +642,7 @@ REFERENCE FILES:
 <details>
 <summary>Tasks</summary>
 
-1. **PR 22 (diagnostics)**: `AsyncReplyDiagnostics.cs` (`ActivitySource` and `Meter` `Encina.Messaging.AsyncReply`; counters `encina.messaging.async_reply.replies` by outcome, histogram `encina.messaging.async_reply.completion.duration` in seconds, tenant tag only with tenancy, ADR-054 D4), `AsyncReplyLog.cs`, `EventIdRanges.cs` (`MessagingAsyncReply` **13250-13299**), allocation test map, registry doc, call sites, manifests, unit test. Ids packed: 13250 request recorded, 13251 request send failed, 13252 reply stored, 13253 second reply discarded, 13254 unknown reply discarded, 13255 wait timed out, 13256 cleanup cycle completed, 13257 cleanup failed (code), 13258 unclaimed reply dead-lettered, 13259 dead-letter add failed, 13260 observer failed, 13261 push skipped (no audience), 13262 reply store write failed.
+1. **PR 22 (diagnostics)**: `AsyncReplyDiagnostics.cs` (`ActivitySource` and `Meter` `Encina.Messaging.AsyncReply`; counters `encina.messaging.async_reply.replies` by outcome, histogram `encina.messaging.async_reply.completion.duration` in seconds, tenant tag only with tenancy, ADR-054 D4), `AsyncReplyLog.cs`, `EventIdRanges.cs` (`MessagingAsyncReply` **13150-13199**), allocation test map, registry doc, call sites, manifests, unit test. Ids packed: 13150 request recorded, 13151 request send failed, 13152 reply stored, 13153 second reply discarded, 13154 unknown reply discarded, 13155 wait timed out, 13156 cleanup cycle completed, 13157 cleanup failed (code), 13158 unclaimed reply dead-lettered, 13159 dead-letter add failed, 13160 observer failed, 13161 push skipped (no audience), 13162 reply store write failed. Per #4790 (decided), the 12200-12999 tail is filled first; it has no free slot, so this plan takes the next free one.
 2. **PR 22b (SignalR)**: `src/Encina.SignalR/AsyncReply/AsyncReplySignalRObserver.cs`, `AddEncinaAsyncReplySignalR<THub>()`, the user captured at send time in the record, ids 4617-4618 in `EventIdRanges.SignalR` (#3367 claims 4615-4616; re-check; #4007 may move the range), PublicAPI, manifest, unit, guard and DI tests.
 
 </details>
@@ -658,7 +658,7 @@ TASK:
 Add the diagnostics and log class, then the SignalR observer.
 
 KEY RULES:
-- Register MessagingAsyncReply = (13250, 13299) first; re-check #4790 and open branches.
+- Register MessagingAsyncReply = (13150, 13199) first; re-check the registry and the open plan branches.
 - Push only call id and status, only to the stored user; no user, no push.
 - Codes and validated ids only in logs; no EncinaError.Message.
 
@@ -775,7 +775,7 @@ REFERENCE FILES:
 | 22b | SignalR observer, registration, log edit, record user field, PublicAPI, manifest, unit, guard, DI | 10 | 700 |
 | 23 | Guide, ADR, ADR index, 3 READMEs, inventory, changelog fragment | 8 | 600 |
 
-Order: #127 pull requests 1 to 5 first; then 1, 2, 3, 4; 5 to 10 each after the #127 adapter of its transport; 11 to 21 after 3 (12 before the other database providers because it adds the configuration flag); 22 and 22b after 4; 23 last. Each builds alone: PR 3 adds a new interface that no existing type must implement, and the InMemory adapter implements it in the same pull request; PR 12 adds a configuration property with a default, so no other provider breaks. Shared files and merge order: `Encina.Messaging` PublicAPI and manifest (1 to 4, 12, 22) and `MessagingConfiguration.cs` (12) are shared with #127 and other plans: the later one rebases; `EventIdRanges.cs`, the registry and allocation test are also edited by #127, #131, #341 and #342; `Encina.SignalR` log by #3367. A pull request over the limits when briefed is split again.
+Order: #127 pull requests 1 to 5 first; then 1, 2, 3, 4; 5 to 10 each after the #127 adapter of its transport; 11 to 21 after 3 (12 before the other database providers because it adds the configuration flag); 22 and 22b after 4; 23 last. Each builds alone: PR 3 adds a new interface that no existing type must implement, and the InMemory adapter implements it in the same pull request; PR 12 adds a configuration property with a default, so no other provider breaks. Shared files and merge order: `Encina.Messaging` PublicAPI and manifest (1 to 4, 12, 22) and `MessagingConfiguration.cs` (12) are shared with #127 and other plans: the later one rebases; `EventIdRanges.cs`, the registry and allocation test are also edited by #127, #131 and other messaging plans; `Encina.SignalR` log by #3367. A pull request over the limits when briefed is split again.
 
 ---
 
@@ -805,7 +805,7 @@ Order: #127 pull requests 1 to 5 first; then 1, 2, 3, 4; 5 to 10 each after the 
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.Messaging` (`MessagingAsyncReply`, new) | 13250-13299, ids 13250-13262 | Current Core block 13000-13999 (ADR-021). Taken: 13000-13099 (#642, #645), 13100-13149 (#341), 13150-13199 (#342), 13200-13249 (#127); no other claim found. Every 50-id slot of 12200-12999 is claimed by a plan on `main`. #4790 (open decision) asks whether the tail of 12200-12999 is filled first; if it is, these ids are re-pointed before registration. |
+| `Encina.Messaging` (`MessagingAsyncReply`, new) | 13150-13199, ids 13150-13162 | Core and messaging block 13000-13999 (ADR-021); 13000-13099 is taken by the plans of #642 and #645, 13100-13149 by #127. Per #4790 (decided), the 12200-12999 tail is filled first; it has no free slot, so this plan takes the next free one. |
 | `Encina.SignalR` | 4617-4618 inside `SignalR` 4600-4649 | Used today 4600-4614; #3367 claims 4615-4616; #4007 may move the range |
 
 ### Estimated File Count
@@ -855,7 +855,7 @@ REFERENCE FILES:
 |---|----------|--------|-------|
 | 1 | Caching | ❌ | Not applicable: the reply store is the record; the Redis store is a store, not a cache of another one |
 | 2 | OpenTelemetry | ✅ | Phase 5 source and meter; tenant tag only with tenancy |
-| 3 | Structured Logging | ✅ | `MessagingAsyncReply` 13250-13299 |
+| 3 | Structured Logging | ✅ | `MessagingAsyncReply` 13150-13199 |
 | 4 | Health Checks | ✅ | `AsyncReplyHealthCheck` (PR 4) |
 | 5 | Validation | ✅ | Options, call ids, reply addresses; requests validate in the responder's pipeline |
 | 6 | Resilience | ⏭️ | Retry and breaker come with the #127 resilience decorator and #4380; the issue adds none of its own |
