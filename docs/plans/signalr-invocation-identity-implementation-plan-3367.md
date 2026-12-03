@@ -14,7 +14,8 @@
 4. GraphQL subscriptions do not exist in `Encina.GraphQL` (`EncinaGraphQLOptions.EnableSubscriptions` only selects a not-implemented error), and Encina has no raw WebSocket endpoint. Both are out of scope; application code already opts in with `HttpContext.CreateInboundRequestInfo()` and `RunInboundAsync`.
 5. `ITenantContext` (issue matrix) does not exist; multi-tenancy is signalled by `MultiTenancyMarker` and the tenant travels in `IRequestContext.TenantId`.
 6. The filter cannot know which request types require a principal or a tenant; it opens the scope and the gates deny.
-7. The issue's span attribute `identity.user` would put personal data in telemetry; only the identity kind is recorded.
+7. The issue's span and metric names (`encina.hub.invocation`, `encina.hub.invocation.count`) are replaced by `encina.signalr.invocation` and `encina.signalr.invocations`, after the package's activity source. Its attributes `identity.user`, `identity.tenant` and `identity.correlation_id` are dropped (identity values stay out of telemetry; the activity id already correlates) and `auth.outcome` becomes the counter tag `outcome`.
+8. #1705 F2 says it "supersedes #1306". #1306 (documentation of `IPrincipalResolver`) is still open; #1705 records it as resolved by deleting that type, with only the GraphQL subscriptions part left for F2. Subscriptions do not exist (point 4), so this plan does not close #1306; the orchestrator checks it.
 
 ---
 
@@ -86,7 +87,7 @@ Settled by: #1705 (`docs/plans/security-context-population-implementation-plan-1
 
 ### Rationale
 
-`UseEncinaContext()` answers the same refusals with 403 or 500 without running the pipeline. A principal that is not authenticated is not a refusal: it opens the anonymous scope and the gates deny.
+`UseEncinaContext()` answers the same refusals with 403 or 500 without running the pipeline. A principal that is not authenticated is not a refusal: it opens the anonymous scope and the gates deny. A cancelled call is not a refusal either: `RunInboundAsync` answers a cancelled token with `RequestCancelled`, which the filter turns into `OperationCanceledException`, never `HubException`. The disconnect callback is the exception of choice 12.
 
 Class: Settled
 Settled by: AGENTS.md section 3 (gates fail closed; `EncinaError.Message` never leaves)
@@ -128,7 +129,7 @@ Settled by: AGENTS.md section 6, function 9 (idempotency); #1705 (one scope per 
 
 ### Rationale
 
-SignalR enumerates the stream after the filter has returned, so the invocation scope is already closed. A `ChannelReader<T>` has its producer started inside the method: the producer outlives the scope and reads anonymous (fail closed); it opens its own scope with `RunInboundAsync`. This limit is documented and pinned by a test.
+SignalR enumerates the stream after the filter has returned, so the invocation scope is already closed. This choice covers `IAsyncEnumerable<T>` only; a `ChannelReader<T>` has a different problem, choice 14.
 
 Class: Settled
 Settled by: #1705 (F2 includes streamed items; `IRequestContextScopeFactory` requires streams to be consumed inside the work delegate)
@@ -163,7 +164,7 @@ Settled by: AGENTS.md section 3; SPEC-002 DEC-006
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Every hub of the application** | A plain `Hub` that injects `IEncina` works too: one rule, no silent anonymous calls | `AddEncinaSignalR` changes the behavior of hubs that do not derive from `EncinaHub` (a refused identity now rejects their calls) |
+| **A) Every hub of the application, framework hubs excepted (choice 13)** | A plain `Hub` that injects `IEncina` works too: one rule, no silent anonymous calls | `AddEncinaSignalR` changes the behavior of hubs that do not derive from `EncinaHub` (a refused identity now rejects their calls); a global filter also reaches framework hubs, so it must recognise and skip them |
 | **B) Only hubs derived from `EncinaHub`** | Third-party hubs are untouched | An application hub that uses `IEncina` without deriving from `EncinaHub` stays anonymous and every gate denies |
 
 ### Chosen Option: **A** (recommended, pending the maintainer)
@@ -184,13 +185,13 @@ Class: Dilemma
 | Option | Pros | Cons |
 |--------|------|------|
 | **A) The filter builds `InboundRequestInfo` itself: principal, correlation, IP address, user agent; the tenant comes from the claim only** | No new package dependency | A deployment whose gateway sets the tenant header gets no tenant on hub calls (tenancy gates deny) |
-| **B) `Encina.SignalR` references `Encina.AspNetCore` and uses `CreateInboundRequestInfo()`** | Same header names and `TrustTenantIdHeader` switch as HTTP | SignalR users pull `Encina.AspNetCore` and its references (DPIA, data residency, ID generation, audit) |
+| **B) `Encina.SignalR` references `Encina.AspNetCore`, uses `CreateInboundRequestInfo()` and strips `IdempotencyKey` and `CorrelationId` from the result** | Same header names and `TrustTenantIdHeader` switch as HTTP | SignalR users pull `Encina.AspNetCore` and its references (DPIA, data residency, ID generation, audit); the stripping is a rule the filter must never lose |
 
 ### Chosen Option: **A** (recommended, pending the maintainer)
 
 ### Rationale
 
-A fails closed in the header-only deployment. Neither option restores a tenant resolved from the route or subdomain, which `CreateInboundRequestInfo` also loses. The tenant header is never copied under A.
+A fails closed in the header-only deployment. Neither option restores a tenant resolved from the route or subdomain, which `CreateInboundRequestInfo` also loses. The tenant header is never copied under A. `CreateInboundRequestInfo()` copies the connection request's idempotency key, correlation header and data region, so B must apply `with { IdempotencyKey = null, CorrelationId = null }` (choice 4, and choice 11 unless it goes to B, which keeps the correlation id), with a test; it keeps the tenant header and the data region as HTTP does.
 
 Class: Dilemma
 
@@ -256,6 +257,69 @@ Class: Dilemma
 
 </details>
 
+<details>
+<summary><strong>12. The disconnect callback is never skipped</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Open its scope with `CancellationToken.None`; if the scope is refused, log it and run the callback with no scope (anonymous)** | Group and presence cleanup always runs; no identity is granted on a refusal, so every gate denies | A protected request inside a refused disconnect is denied |
+| **B) Pass `Context.ConnectionAborted` as for invocations** | One code path | The token is already cancelled at disconnect, `RunInboundAsync` returns `RequestCancelled` and the hub's `OnDisconnectedAsync` never runs |
+| **C) Skip the callback when the scope is refused** | No anonymous execution | The application's cleanup is silently lost |
+
+### Chosen Option: **A**
+
+### Rationale
+
+Applies when choice 9 wraps the callbacks (under 9 B there is no scope to open). That `ConnectionAborted` is already cancelled in `OnDisconnectedAsync` was observed by the plan reviewer's probe, not re-run by the author; the refusal of a cancelled token is in `RequestContextScopeFactory.Precheck`. `OnConnectedAsync` keeps choice 3: a refusal aborts the connection.
+
+Class: Settled
+Settled by: AGENTS.md section 3 (errors are never swallowed; gates fail closed)
+
+</details>
+
+<details>
+<summary><strong>13. Framework hubs are never wrapped</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) The filter calls `next` directly for a hub type declared by a `Microsoft.AspNetCore.*` assembly** | Blazor Server keeps the identity its circuit handler opens | A rule by assembly name |
+| **B) Wrap every hub, `ComponentHub` included** | No special case | The circuit's work would start inside the filter's inbound or user chain, so `RunHostInboundAsync` of `RequestIdentityCircuitHandler` is refused with a scope conflict and the handler masks the activity as anonymous: every Blazor activity loses its identity |
+
+### Chosen Option: **A**
+
+### Rationale
+
+A global filter also applies to Blazor's `ComponentHub` (observed by the plan reviewer's probe of `HubOptions<ComponentHub>`, not re-run by the author). The refusal follows from the code: `RequestContextScopeFactory.CheckChain` refuses when a user or inbound fact is anywhere in the holder chain, ended scopes included, and `RequestIdentityCircuitHandler` masks on that code. That the circuit's activities actually inherit the filter's chain is static reasoning, not observed. The exclusion holds under every option of choice 7.
+
+Class: Settled
+Settled by: #1705 (the circuit handler opens one scope per circuit activity); AGENTS.md section 3
+
+</details>
+
+<details>
+<summary><strong>14. <code>ChannelReader&lt;T&gt;</code> stream producers</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Not supported: documented, pinned by a test; a protected request in the producer is refused; use `IAsyncEnumerable<T>`** | No new API; fail closed | #1705 F2 lists `ChannelReader<T>` items: protected channel streams have no way to run |
+| **B) A public helper that starts the producer with execution-context flow suppressed and opens an inbound scope per item from the invocation's principal** | Existing channel-based hubs can send protected requests | New public API that depends on dropping the identity chain, which the scope API describes as outside its guard; the application must use the helper |
+
+### Chosen Option: **A** (recommended, pending the maintainer)
+
+### Rationale
+
+A producer started inside the method inherits the invocation's chain, so `RunInboundAsync` and every other member of `IRequestContextScopeFactory` refuse it with `scope_conflict` even after the scope has ended; it cannot open its own scope. This follows from the code and the interface remarks; neither the refusal in a hub nor B's mechanism has been run. A narrows the #1705 F2 scope, which only the maintainer can accept.
+
+Class: Dilemma
+
+</details>
+
 ---
 
 ## Implementation Phases
@@ -265,13 +329,13 @@ Class: Dilemma
 <details>
 <summary>Tasks</summary>
 
-1. New `src/Encina.SignalR/EncinaHubIdentityFilter.cs` (internal sealed, `IHubFilter`): constructor `(IRequestContextScopeFactory, ILogger<EncinaHubIdentityFilter>)`; `InvokeMethodAsync` builds `new InboundRequestInfo(invocationContext.Context.User, CorrelationId: null, IpAddress, UserAgent)` (from `Context.GetHttpContext()`, when present) and runs `next` inside `RunInboundAsync` with `Context.ConnectionAborted`; a `Left` throws `HubException(code)`; lifecycle callbacks per choice 9. An exception from the method propagates unchanged. Helpers keep CRAP <= 10.
+1. New `src/Encina.SignalR/EncinaHubIdentityFilter.cs` (internal sealed, `IHubFilter`): constructor `(IRequestContextScopeFactory, ILogger<EncinaHubIdentityFilter>)`; `InvokeMethodAsync` builds `new InboundRequestInfo(invocationContext.Context.User, CorrelationId: null, IpAddress, UserAgent)` (from `Context.GetHttpContext()`, when present) and runs `next` inside `RunInboundAsync` with `Context.ConnectionAborted`; a `Left` throws `HubException(code)`, except `RequestCancelled`, which throws `OperationCanceledException`. Lifecycle callbacks per choice 9: `OnConnectedAsync` like an invocation, `OnDisconnectedAsync` per choice 12 (`CancellationToken.None`, a refusal logs and still calls `next`). Framework hubs go straight to `next` (choice 13, internal `IsFrameworkHub(Type)`). An exception from the method propagates unchanged. Helpers keep CRAP <= 10.
 2. New `src/Encina.SignalR/SignalRDiagnostics.cs`: `ActivitySource` and `Meter` `Encina.SignalR`; span `encina.signalr.invocation` (`hub.name`, `hub.method`, `encina.identity.kind`, `error.type`); counter `encina.signalr.invocations` (tags `outcome`, `encina.identity.kind`).
 3. `Log.cs`: 4615 (Debug, invocation refused: hub, method, code).
-4. `ServiceCollectionExtensions.cs`: `AddEncinaSignalR` calls `services.AddEncinaRequestIdentity()`, `TryAddSingleton<EncinaHubIdentityFilter>()` and `TryAddEnumerable` of an internal `IConfigureOptions<HubOptions>` (in the filter file) that adds the filter first.
+4. `ServiceCollectionExtensions.cs`: `AddEncinaSignalR` calls `services.AddEncinaRequestIdentity()`, `TryAddSingleton<EncinaHubIdentityFilter>()` and `TryAddEnumerable` of an internal `IConfigureOptions<HubOptions>` (in the filter file) that appends the filter with `AddFilter`. Its position cannot be guaranteed: `AddFilter` only appends, so the order follows the registration order of the `IConfigureOptions<HubOptions>`; a filter added by an earlier `AddSignalR(o => o.AddFilter(...))` runs outside the identity scope. The README says so.
 5. `src/Encina.OpenTelemetry/ServiceCollectionExtensions.cs`: `AddSource("Encina.SignalR")`, `AddMeter("Encina.SignalR")`.
 6. New `src/Encina.SignalR/README.md` (the package has none), `.github/coverage-manifest/Encina.SignalR.json`, `Encina.OpenTelemetry.json`, changelog fragment `changelog.d/3367-signalr-identity.security.md`.
-7. Tests: `tests/Encina.UnitTests/SignalR/EncinaHubIdentityFilterTests.cs` (user, anonymous, refused, ambient connection marker, method exception, double registration), `ServiceCollectionExtensionsTests.cs` (`ValidateOnBuild` and `ValidateScopes`, filter registered once), `tests/Encina.GuardTests/SignalR/SignalRGuardTests.cs` (constructor and `InvokeMethodAsync` null arguments, one accepted and one refused call).
+7. Tests: `tests/Encina.UnitTests/SignalR/EncinaHubIdentityFilterTests.cs` (user, anonymous, refused, cancelled token gives `OperationCanceledException`, ambient connection marker, method exception, double registration, disconnect with an already cancelled connection token still calls `next`, refused disconnect still calls `next`, `ComponentHub` type is excluded), `ServiceCollectionExtensionsTests.cs` (`ValidateOnBuild` and `ValidateScopes`, filter registered once), `tests/Encina.GuardTests/SignalR/SignalRGuardTests.cs` (constructor, `InvokeMethodAsync`, `OnConnectedAsync` and `OnDisconnectedAsync` null arguments, one accepted and one refused call, one run of each lifecycle callback).
 
 </details>
 
@@ -281,7 +345,7 @@ Class: Dilemma
 ```text
 CONTEXT: src/Encina.SignalR dispatches hub calls anonymous: UseEncinaContext() runs connection requests under the anonymous connection marker, and nothing opens a per-invocation scope.
 TASK: Add the internal EncinaHubIdentityFilter, SignalRDiagnostics, the idempotent registration in AddEncinaSignalR and the OpenTelemetry source/meter.
-KEY RULES: use IRequestContextScopeFactory.RunInboundAsync, never RunHostInboundAsync; never copy an idempotency key; refusal = HubException(code), method not invoked; no identity values in logs or telemetry; EventId 4615 (EventIdRanges.SignalR); a scope-conflict test with the filter added twice; CRAP <= 10; no new public API.
+KEY RULES: use IRequestContextScopeFactory.RunInboundAsync, never RunHostInboundAsync; never copy an idempotency key; refusal = HubException(code), method not invoked, cancellation = OperationCanceledException; OnDisconnectedAsync uses CancellationToken.None and always calls next; skip Microsoft.AspNetCore.* hub types; no identity values in logs or telemetry; EventId 4615 (EventIdRanges.SignalR); a scope-conflict test with the filter added twice; CRAP <= 10; no new public API.
 REFERENCE FILES: src/Encina/Identity/IRequestContextScopeFactory.cs; InboundRequestInfo.cs; RequestContextScopeFactory.cs; src/Encina.AspNetCore/EncinaContextMiddleware.cs; src/Encina.AspNetCore.Blazor/RequestIdentityCircuitHandler.cs; tests/Encina.UnitTests/AspNetCore/ConnectionFlowIdentityTests.cs.
 ```
 
@@ -295,9 +359,9 @@ REFERENCE FILES: src/Encina/Identity/IRequestContextScopeFactory.cs; InboundRequ
 <summary>Tasks</summary>
 
 1. New `src/Encina.SignalR/HubStreamIdentity.cs` (internal): wraps a returned `IAsyncEnumerable<T>` (the generic wrapper is built once per `T` and cached in a `ConcurrentDictionary`), running each `MoveNextAsync` inside `RunInboundAsync`; a `Left` ends the stream with `HubException(code)`; disposal and cancellation are forwarded.
-2. `EncinaHubIdentityFilter.cs`: apply the wrapper to the result of `next`. `ChannelReader<T>` results pass through.
+2. `EncinaHubIdentityFilter.cs`: apply the wrapper to the result of `next`. `ChannelReader<T>` results pass through (choice 14 A; B adds a helper to this phase).
 3. `Log.cs`: 4616 (Warning, stream item scope refused: code).
-4. Unit tests `HubStreamIdentityTests.cs` (identity per item, refusal, cancellation, disposal, `ChannelReader` producer anonymous), manifest, changelog fragment.
+4. Unit tests `HubStreamIdentityTests.cs` (identity per item, refusal, cancellation, disposal, a `ChannelReader` producer is refused with `scope_conflict`), manifest, changelog fragment.
 
 </details>
 
@@ -321,7 +385,7 @@ REFERENCE FILES: src/Encina.SignalR/EncinaHubIdentityFilter.cs; src/Encina/Ident
 <summary>Tasks</summary>
 
 1. `tests/Encina.IntegrationTests/Encina.IntegrationTests.csproj`: reference `Encina.SignalR` and the `Microsoft.AspNetCore.SignalR.Client` package (already in `Directory.Packages.props`).
-2. New `tests/Encina.IntegrationTests/SignalR/HubIdentityEndToEndTests.cs` (`[Trait("Category", "Integration")]`, real Kestrel host, no Docker, so no database collection): authenticated call to a protected command succeeds with the user and tenant claim; anonymous is denied; conflicting tenant claims are refused; long polling and WebSockets; a streamed query; with and without `UseEncinaContext()`; two invocations get two correlation ids.
+2. New `tests/Encina.IntegrationTests/SignalR/HubIdentityEndToEndTests.cs` (`[Trait("Category", "Integration")]`, real Kestrel host, no Docker, so no database collection): authenticated call to a protected command succeeds with the user and tenant claim; anonymous is denied; conflicting tenant claims are refused; long polling and WebSockets; a streamed query; with and without `UseEncinaContext()`; two invocations get two correlation ids, with and without an activity listener; `OnDisconnectedAsync` runs when the client disconnects; a hub method that calls `RunAsServiceAsync` for an authenticated user is refused with `scope_conflict`.
 3. Via `docs-writer`: `src/Encina.SignalR/README.md` (ordering, `CloseOnAuthenticationExpiration`, `ChannelReader` limit, tenant source), a note in `src/Encina.AspNetCore/README.md` on the connection marker, `docs/features/abac/reference/errors.md` entry-point table.
 4. Add the `integration` targets of the filter and the stream adapter to `.github/coverage-manifest/Encina.SignalR.json`, then measure with `coverage-report.cs`.
 
@@ -329,7 +393,7 @@ REFERENCE FILES: src/Encina.SignalR/EncinaHubIdentityFilter.cs; src/Encina/Ident
 
 | File | Targets after this plan | Justification |
 |------|-------------------------|---------------|
-| `Encina.SignalR/EncinaHubIdentityFilter.cs` (new) | unit 95, guard 70, integration 70 | Unit covers every branch; guard calls the constructor and both invocation paths (`InternalsVisibleTo` for `Encina.GuardTests` exists); the integration suite drives it |
+| `Encina.SignalR/EncinaHubIdentityFilter.cs` (new) | unit 95, guard 70, integration 70 | Unit covers every branch; guard calls the constructor, both invocation paths and both lifecycle callbacks (`InternalsVisibleTo` for `Encina.GuardTests` exists); the integration suite drives it |
 | `Encina.SignalR/HubStreamIdentity.cs` (new) | unit 95, guard 0, integration 60 | Internal generic adapter reached only through the filter; the stream behavior is a unit and integration concern |
 | `Encina.SignalR/SignalRDiagnostics.cs` (new) | unit 90, guard 50 | Listener tests read the span and counter; the guard calls run the recording path |
 | `Encina.SignalR/ServiceCollectionExtensions.cs` [unit 95, guard 80] | unit 95, guard 80 | The new lines run in the existing registration tests |
@@ -401,7 +465,7 @@ PROJECT CONTEXT: Encina, .NET 10 / C# 14. #1705 gives every entry point a Reques
 
 IMPLEMENTATION OVERVIEW: (1) internal IHubFilter that opens RunInboundAsync per invocation, registered once by AddEncinaSignalR, with span, counter and a log; (2) per-item scope for streamed results; (3) Kestrel integration tests and docs. Three PRs.
 
-KEY PATTERNS: fail closed (HubException with the code only); no identity values in logs or telemetry; no idempotency key from the connection; EventIds 4615-4616; per-file targets from Phase 3; choices 7-11 are Dilemmas the maintainer answers before briefing.
+KEY PATTERNS: fail closed (HubException with the code only); no identity values in logs or telemetry; no idempotency key from the connection; EventIds 4615-4616; per-file targets from Phase 3; OnDisconnectedAsync never skipped; framework hubs never wrapped; choices 7-11 and 14 are Dilemmas the maintainer answers before briefing.
 
 REFERENCE FILES: src/Encina.SignalR/*.cs; src/Encina/Identity/*.cs; src/Encina.AspNetCore/EncinaContextMiddleware.cs; src/Encina.AspNetCore.Blazor/RequestIdentityCircuitHandler.cs.
 ```
@@ -435,8 +499,9 @@ REFERENCE FILES: src/Encina.SignalR/*.cs; src/Encina/Identity/*.cs; src/Encina.A
 - #3368 covers identity on bridged gRPC and GraphQL calls; #3366 removes the unread `SignalROptions.AuthorizationPolicy`.
 - #4007 TR-2 may move the EventId block.
 - Risk: an application that already opens its own scope in a hub filter is refused with a scope conflict; the README says to remove it.
+- Behavior change: today a hub method may call `RunAsServiceAsync` over the connection marker with `AllowOverInbound`. After this feature the invocation's chain holds a user for an authenticated caller, which refuses it with `scope_conflict` whatever the option; for an anonymous invocation `AllowOverInbound` is still needed. The README documents it.
 
 ## Next Steps
 
-1. Adversarial review of this plan, then the maintainer answers choices 7-11 when work starts.
+1. Adversarial review of this plan, then the maintainer answers choices 7-11 and 14 when work starts.
 2. Brief PR 1.
