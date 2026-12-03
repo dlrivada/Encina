@@ -28,6 +28,12 @@
 - The builder sample cannot work as written: `DashboardData` is a positional record, so the builder needs a seed instance to apply `with` mappings to (Dilemma 6).
 - A component that uses a `DbContext` does not see uncommitted changes of a caller that composes inside its own transaction, for the same scope reason.
 - `ITenantContext` and `IModuleContext` do not exist.
+- The acceptance criterion asks for a "`Send`/`Compose` entry point on `IEncina` or an extension". The recommended Dilemma 8 option A (an executor service) is neither, so choosing it changes that criterion; option D meets it as written.
+
+### Out of scope
+
+- Caching the whole composite as one unit (the issue calls it a later option). Each component is cached by its own `[Cache]`. A declared composite sent as one request (Dilemma 2 option B or C) would be cached by the existing behavior; with the builder only, this plan does not provide it.
+- A consistent read across components. Under Dilemma 4 option A each component runs in its own scope; only option C would give one.
 
 ### What this plan delivers
 
@@ -201,12 +207,14 @@ The phases follow the recommended options. A phase that rests on a Dilemma is br
 | **A) An injected `IQueryCompositionExecutor` (`ExecuteAsync(composite, ct)` and an overload with `IRequestContext`)** | Plain DI; logging, telemetry and the tenant gate have their services | Not the issue's `encina.Send(composite)` spelling |
 | **B) The composite is an `IRequest<TResult>` sent with `Send`** | One entry point; the composite passes through behaviors | Needs a handler registration per result type, because the open generic shape does not fit `IRequestHandler<,>` |
 | **C) A static extension on `IEncina` with no registered services** | No registration | Cannot read `MultiTenancyMarker`, so it cannot fail closed; excluded by `AGENTS.md` section 3 |
+| **D) A `Compose` member on `IEncina`, implemented by `Encina`** | Meets the acceptance criterion as written; `Encina` can read `MultiTenancyMarker`, so it fails closed; no extra registration | A new member on the public `IEncina` and on every implementation and fake; the composition logic lands in the central class |
 
 ### Chosen Option: **A — executor service** (recommended, pending the maintainer)
 
 ### Rationale
 
-- A wins for a builder at the call site; B wins if Dilemma 2 is answered with the declared composite class. C is listed only to record why it does not qualify.
+- A wins for a builder at the call site and a small `IEncina`; B wins if Dilemma 2 is answered with the declared composite class; D wins when the issue's spelling on the publisher matters. C is listed only to record why it does not qualify.
+- Under D, phase 3 adds the member and the fake support instead of the executor interface and its registration, and its file list is re-checked before the brief.
 
 </details>
 
@@ -261,10 +269,10 @@ The phases follow the recommended options. A phase that rests on a Dilemma is br
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Components run under the caller's context; with `MultiTenancyMarker` registered and no tenant, a coded `Left` before any component is sent** | Fails closed | Tenant-less compositions need a decision (design choice 9) |
+| **A) Components run under the caller's context; with `MultiTenancyMarker` registered and no tenant, the composition is denied by default with a coded `Left` before any component is sent** | Fails closed | Tenant-less compositions need a decision (design choice 9) |
 | **B) Send anyway and let each component decide** | Nothing to add | Fails open for components without their own gate |
 
-### Chosen Option: **A — same context, deny without tenant**
+### Chosen Option: **A — same context, deny by default without tenant**
 
 ### Rationale
 
@@ -276,7 +284,7 @@ The phases follow the recommended options. A phase that rests on a Dilemma is br
 <summary><strong>12. Results, errors and telemetry names</strong></summary>
 
 **Class:** Settled
-**Settled by:** ADR-001, ADR-006, ADR-062 (R4, R5), the issue (Observability Details table), ADR-054 point 4, D3 and D4
+**Settled by:** ADR-001, ADR-006, ADR-062 (R5, and the `Internal` default), the issue (Observability Details table), ADR-054 point 4, D3 and D4
 
 ### Options Considered
 
@@ -289,7 +297,7 @@ The phases follow the recommended options. A phase that rests on a Dilemma is br
 
 ### Rationale
 
-- A caller-supplied assembly delegate that throws becomes `encina.query.composition.mapping_failed` (`Internal`); caller cancellation is `encina.query.composition.cancelled` (`Cancelled`). Instruments: `encina.query.composition.duration` (`s`) and `encina.query.composition.components` (tag `encina.query.composition.outcome`: `succeeded`, `failed`, `skipped`); spans `encina.query.composition` and `encina.query.composition.component`; the tenant id as attribute and tag only when multi-tenancy is on; request type names on spans only.
+- A caller-supplied assembly delegate that throws becomes `encina.query.composition.mapping_failed` (`Internal`: no ADR-062 rule names this case, so it takes the default category); caller cancellation is `encina.query.composition.cancelled` (`Cancelled`). Instruments: `encina.query.composition.duration` (`s`) and `encina.query.composition.components` (tag `encina.query.composition.outcome`: `succeeded`, `failed`, `skipped`); spans `encina.query.composition` and `encina.query.composition.component`; the tenant id as attribute and tag only when multi-tenancy is on; request type names on spans only.
 
 </details>
 
@@ -310,7 +318,75 @@ The phases follow the recommended options. A phase that rests on a Dilemma is br
 
 ### Rationale
 
-- The mechanism follows design choice 8.
+- The mechanism follows design choice 8; under its option D opting in is calling the member.
+
+</details>
+
+<details>
+<summary><strong>14. A component whose Send throws</strong></summary>
+
+**Class:** Dilemma
+
+The request dispatcher turns caller cancellation into a `Left` and lets every other exception propagate, as a bug (`src/Encina/Dispatchers/Encina.RequestDispatcher.cs`). Under every option the composition cancels as design choice 5 says and awaits every started component before it returns or throws.
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) The exception propagates, as from a plain `Send`; the other components are cancelled and awaited first** | One contract for `Send` and composition; a bug is not hidden | An optional component that throws fails the whole composition |
+| **B) The exception is caught as `Left` `encina.query.composition.component_failed` (`Internal`), logged through `ForLogging()`; an optional component then only counts `failed`** | Optional means the page survives | A bug in a handler becomes a result, unlike a plain `Send` |
+
+### Chosen Option: **A — propagate** (recommended, pending the maintainer)
+
+### Rationale
+
+- A wins when composition must behave like the calls it replaces; B wins when optional components must never take the result down.
+
+</details>
+
+<details>
+<summary><strong>15. The caller's idempotency key</strong></summary>
+
+**Class:** Dilemma
+
+When the composition runs at an entry point, or with an explicit context, a `Send` keeps the context's idempotency key; only a nested dispatch drops it (`AmbientRequestContext.Resolve`). All components would then share one key, and the inbox key does not include the request type (#3437).
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Clear it per component (`context.WithIdempotencyKey(null)`), as the #349 plan does per item** | No component receives another's cached response | An idempotency behavior on a component has no key |
+| **B) Pass the context unchanged** | Nothing to add | Components can collide in the idempotency stores |
+| **C) Derive one key per component from the caller's key and the component position** | Keeps idempotency per component | Position-based keys change when the composite changes; a new key format to govern |
+
+### Chosen Option: **A — clear the key** (recommended, pending the maintainer)
+
+### Rationale
+
+- A wins for read-only components, which is what this feature accepts; C wins if a component query must be idempotent across retries; B wins only if no component ever has an idempotency behavior.
+
+</details>
+
+<details>
+<summary><strong>16. The outcome counted for a component cancelled by the first mandatory failure</strong></summary>
+
+**Class:** Dilemma
+
+This choice exists only under design choice 5 option A. A component that has not started is covered by the same answer.
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) `skipped`** | `failed` counts only real failures | `skipped` mixes cancelled and never started components |
+| **B) `failed`** | Every component that gave no result is visible as such | One failure inflates the failure count |
+| **C) Not counted** | No ambiguity in either value | The outcomes no longer add up to the number of components |
+
+### Chosen Option: **A — `skipped`** (recommended, pending the maintainer)
+
+### Rationale
+
+- A wins when `failed` drives alerts; B wins when dashboards count missing data; C wins when only completed work is measured.
 
 </details>
 
@@ -327,7 +403,7 @@ Eight pull requests, merged in this order; each compiles and passes alone, with 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. **Modify** `src/Encina/Diagnostics/EventIdRanges.cs`: `QueryComposition = (12790, 12799)`.
+1. **Modify** `src/Encina/Diagnostics/EventIdRanges.cs`: `QueryComposition = (13150, 13199)`.
 2. **Modify** `src/Encina/PublicAPI.Unshipped.txt`, `docs/engineering/eventid-block-registry.md` (field row and block row), `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs`.
 
 </details>
@@ -337,10 +413,10 @@ Eight pull requests, merged in this order; each compiles and passes alone, with 
 
 ```
 CONTEXT:
-- Issue #342, plan docs/plans/query-composition-implementation-plan-342.md. The 12750-12799 slot is shared by the family: #144 12750-12759, #153 and #154 12760-12779, #341 12780-12789, #342 12790-12799.
+- Issue #342, plan docs/plans/query-composition-implementation-plan-342.md. The range is the 50-id slot 13150-13199 of the current Core and messaging block (13000-13999, ADR-021).
 
 TASK:
-Register EventIdRanges.QueryComposition (12790, 12799) in the four files.
+Register EventIdRanges.QueryComposition (13150, 13199) in the four files.
 
 KEY RULES:
 - Re-read the registry and EventIdRanges.cs on origin/main first; if the ids are taken, take the next free 50 slot of the 10000+ zone and say so in the PR.
@@ -387,10 +463,10 @@ REFERENCE FILES:
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. **Create** `src/Encina/Composition/IQueryCompositionExecutor.cs` (`ValueTask<Either<EncinaError, TResult>> ExecuteAsync<TResult>(CompositeQuery<TResult> composite, CancellationToken cancellationToken = default)` and the overload with `IRequestContext`), `QueryCompositionExecutor.cs` (internal; `IEncina`, `IRequestContextAccessor`, `IServiceProviderIsService`), `QueryCompositionErrorCodes.cs` (`tenant_required`, `cancelled`, `mapping_failed`, categories as in design choices 11 and 12), `QueryCompositionServiceCollectionExtensions.cs` (`AddEncinaQueryComposition()`, `TryAddScoped`).
-2. **Modify** `QueryComponent.cs` (send through `IEncina`; explicit context passed on).
-3. Independent components run with `Task.WhenAll`; the first mandatory failure cancels a linked token and its error is returned unchanged; mappings are applied after completion, in declaration order. Every started task is awaited.
-4. **Tests:** `tests/Encina.UnitTests/Core/QueryCompositionExecutorTests.cs` (real `Encina`, parallelism proven with gates, context and ambient isolation, DI with `ValidateOnBuild` and `ValidateScopes`), `tests/Encina.GuardTests/Core/QueryCompositionExecutorGuardTests.cs`, `tests/Encina.ContractTests/Core/QueryCompositionExecutorContractTests.cs` (the real executor), `tests/Encina.PropertyTests/Core/QueryCompositionPropertyTests.cs` (equals the sequential composition for pure handlers; any mandatory failure is a `Left`).
+1. **Create** `src/Encina/Composition/IQueryCompositionExecutor.cs` (`ValueTask<Either<EncinaError, TResult>> ExecuteAsync<TResult>(CompositeQuery<TResult> composite, CancellationToken cancellationToken = default)` and the overload with `IRequestContext`), `QueryCompositionExecutor.cs` (internal; `IEncina`, `IRequestContextAccessor`, `IServiceProviderIsService`), `QueryCompositionErrorCodes.cs` (`tenant_required`, `cancelled`, `mapping_failed`, categories as in design choices 11 and 12), `QueryCompositionServiceCollectionExtensions.cs` (`AddEncinaQueryComposition()`, `TryAddScoped`; it calls `AddEncinaRequestIdentity()` for the accessor and **requires `AddEncina`** for `IEncina`: without it, `ValidateOnBuild` fails naming `IEncina`, and without validation resolving the executor throws; the XML documentation says so). Under Dilemma 14 option B the codes include `component_failed` (`Internal`).
+2. **Modify** `QueryComponent.cs` (send through `IEncina`; the caller's context, explicit or ambient, passed on with its idempotency key treated as Dilemma 15 says).
+3. Independent components run with `Task.WhenAll`; the first mandatory failure cancels a linked token and its error is returned unchanged; mappings are applied after completion, in declaration order. Every started task is awaited, also when a component throws (Dilemma 14); the cancelled siblings' `Left` is never reported as the failure.
+4. **Tests:** `tests/Encina.UnitTests/Core/QueryCompositionExecutorTests.cs` (real `Encina`, parallelism proven with gates, context and ambient isolation, a throwing component, the idempotency key each component receives, DI with `ValidateOnBuild` and `ValidateScopes` with and without `AddEncina`), `tests/Encina.GuardTests/Core/QueryCompositionExecutorGuardTests.cs`, `tests/Encina.ContractTests/Core/QueryCompositionExecutorContractTests.cs` (the real executor), `tests/Encina.PropertyTests/Core/QueryCompositionPropertyTests.cs` (equals the sequential composition for pure handlers; any mandatory failure is a `Left`).
 5. **Modify** manifest, PublicAPI, changelog fragment.
 
 </details>
@@ -400,7 +476,7 @@ REFERENCE FILES:
 
 ```
 CONTEXT:
-- IEncina is registered scoped and every Send creates its own scope. Dilemmas 4, 5, 8 and 9 (pending; the plan assumes A).
+- IEncina is registered scoped and every Send creates its own scope. Dilemmas 4, 5, 8, 9, 14 and 15 (pending; the plan assumes A).
 
 TASK:
 Execute independent components in parallel and add the registration and the tenant gate.
@@ -452,8 +528,8 @@ REFERENCE FILES:
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. **Create** `src/Encina/Diagnostics/QueryCompositionDiagnostics.cs` (meter `Encina`, instruments and spans of design choice 12) and `QueryCompositionLog.cs` (12790 started, 12791 completed, 12792 failed by error code, 12793 optional component failed, 12794 rejected without tenant; 12795-12799 spare).
-2. **Modify** the executor; **test** `tests/Encina.UnitTests/Core/QueryCompositionDiagnosticsTests.cs` (listeners, tenant tag on and off).
+1. **Create** `src/Encina/Diagnostics/QueryCompositionDiagnostics.cs` (meter `Encina`, instruments and spans of design choice 12) and `QueryCompositionLog.cs` (13150 started, 13151 completed, 13152 failed by error code, 13153 optional component failed, 13154 rejected without tenant; the rest of the range spare).
+2. **Modify** the executor (cancelled siblings counted as Dilemma 16 says); **test** `tests/Encina.UnitTests/Core/QueryCompositionDiagnosticsTests.cs` (listeners, tenant tag on and off, the outcome of a cancelled sibling).
 3. **Modify** manifest and changelog fragment.
 
 </details>
@@ -463,7 +539,7 @@ REFERENCE FILES:
 
 ```
 CONTEXT:
-- ADR-054 point 4, D3, D4; Encina.OpenTelemetry already adds the "Encina" source and meter.
+- ADR-054 point 4, D3, D4; Encina.OpenTelemetry already adds the "Encina" source and meter. Dilemma 16 (pending).
 
 TASK:
 Instrument the executor.
@@ -542,7 +618,8 @@ REFERENCE FILES:
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. Through `docs-writer`: `docs/features/query-composition.md` (usage, an endpoint sample, composing versus batching, scope and transaction behavior), `src/Encina/README.md`, `docs/INVENTORY.md`, `ROADMAP.md`, an ADR for Dilemmas 1, 2 and 4 (ADR number assigned when the ADR pull request opens) and `docs/architecture/adr/index.md`.
+1. Through `docs-writer`: `docs/features/query-composition.md` (usage, an endpoint sample, composing versus batching, scope and transaction behavior), `src/Encina/README.md`, `docs/INVENTORY.md`, `ROADMAP.md`, an ADR for Dilemmas 1, 2, 4, 8, 14 and 15 (ADR number assigned when the ADR pull request opens) and `docs/architecture/adr/index.md`.
+2. Verification: XML documentation (summary, remarks, parameters, returns, example) on every new public API of the earlier phases; `dotnet build Encina.slnx --configuration Release` with 0 errors and 0 warnings; `dotnet test Encina.slnx --configuration Release` passing, with every applicable flag at its manifest target.
 
 </details>
 
@@ -595,7 +672,9 @@ REFERENCE FILES:
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina` (new field `QueryComposition`) | 12790-12799 | Ids 12790-12794 used, packed; the rest spare. Family sub-range of the 50-id slot 12750-12799: 12750-12759 #144, 12760-12779 #153 and #154, 12780-12789 #341; 12800 onwards belongs to other plans |
+| `Encina` (new field `QueryComposition`) | 13150-13199 | Ids 13150-13154 used, packed; the rest spare. A 50-id slot of the current Core and messaging block 13000-13999 (ADR-021); the slots below it are claimed by other plans |
+
+#4790 (open decision) asks whether the tail of 12200-12999 is filled first; if it is, these ids are re-pointed before registration.
 
 ### Estimated File Count
 
@@ -614,17 +693,17 @@ REFERENCE FILES:
 
 | File | Unit | Guard | Property | Contract | Integration | Guard test (PR) | Justification |
 |------|-----:|------:|---------:|---------:|------------:|-----------------|---------------|
-| `Composition/QueryComposer.cs` | 95 | 80 | 0 | 0 | 0 | `QueryComposerGuardTests` (2) | One checked factory method. |
-| `Composition/CompositeQueryBuilder.cs` | 95 | 70 | 0 | 0 | 0 | `QueryComposerGuardTests` (2), `QueryCompositionDependencyGuardTests` (4) | Argument checks on every `Add`; ordering invariants are asserted on the executor. |
-| `Composition/CompositeQuery.cs`, `QueryComponentHandle.cs` | 90 | 40 | 0 | 0 | 0 | `QueryComposerGuardTests` (2) | Small immutable holders reached while building. |
-| `Composition/QueryComponent.cs` | 90 | 40 | 0 | 0 | 0 | `QueryComposerGuardTests` (2) | Internal; constructed by every builder call. |
+| `Composition/QueryComposer.cs` | 95 | 80 | 0 | 0 | 0 | `QueryComposerGuardTests` (2) | One checked factory method; property 0: no invariant of its own; contract 0: implements no interface. |
+| `Composition/CompositeQueryBuilder.cs` | 95 | 70 | 0 | 0 | 0 | `QueryComposerGuardTests` (2), `QueryCompositionDependencyGuardTests` (4) | Argument checks on every `Add`; property 0: ordering invariants are property-tested through the executor, whose file carries that target; contract 0: implements no interface. |
+| `Composition/CompositeQuery.cs`, `QueryComponentHandle.cs` | 90 | 40 | 0 | 0 | 0 | `QueryComposerGuardTests` (2) | Small immutable holders reached while building; property 0: no logic to hold invariants; contract 0: no interface. |
+| `Composition/QueryComponent.cs` | 90 | 40 | 0 | 0 | 0 | `QueryComposerGuardTests` (2) | Internal, constructed by every builder call; property 0: its behavior is observable only through the executor; contract 0: no public interface. |
 | `Composition/IQueryCompositionExecutor.cs` | 0 | 0 | 0 | 0 | 0 | none | Interface with no executable code. |
 | `Composition/QueryCompositionExecutor.cs` | 92 | 40 | 60 | 60 | 0 | `QueryCompositionExecutorGuardTests` (3) | Null arguments and the tenant denial in guard tests; outcomes in unit, property and contract tests. |
 | `Composition/QueryCompositionErrorCodes.cs` | 0 | 0 | 0 | 0 | 0 | none | Constants only. |
-| `Composition/QueryCompositionServiceCollectionExtensions.cs` | 95 | 70 | 0 | 0 | 0 | `QueryCompositionExecutorGuardTests` (3) | Null `services` check and the registration path. |
-| `Composition/QueryCompositionOptions.cs` | 95 | 70 | 0 | 0 | 0 | `QueryCompositionOptionsGuardTests` (7) | Setters reject non-positive timeouts. |
-| `Diagnostics/QueryCompositionDiagnostics.cs`, `QueryCompositionLog.cs` | 80 | 0 | 0 | 0 | 0 | none | Internal recording and generated logging with no argument checks for a guard test to reach. |
-| `Diagnostics/EventIdRanges.cs` | 95 | 0 | 0 | 0 | 0 | none | Constants read by the allocation tests; no parameters. |
+| `Composition/QueryCompositionServiceCollectionExtensions.cs` | 95 | 70 | 0 | 0 | 0 | `QueryCompositionExecutorGuardTests` (3) | Null `services` check and the registration path; property 0: no invariant; contract 0: a static registration class implements no interface. |
+| `Composition/QueryCompositionOptions.cs` | 95 | 70 | 0 | 0 | 0 | `QueryCompositionOptionsGuardTests` (7) | Setters reject non-positive timeouts; property 0: each rule is one comparison covered by unit and guard cases; contract 0: no interface. |
+| `Diagnostics/QueryCompositionDiagnostics.cs`, `QueryCompositionLog.cs` | 80 | 0 | 0 | 0 | 0 | none | Internal recording and generated logging: guard 0, no argument checks to reach; property 0, no invariant; contract 0, no interface. |
+| `Diagnostics/EventIdRanges.cs` | 95 | 0 | 0 | 0 | 0 | none | Constants read by the allocation tests: guard 0, no parameters; property 0 and contract 0, no logic and no interface. |
 
 The integration test of Phase 6 proves behavior (scope safety); no file carries an integration target, because the composer touches no database.
 
@@ -637,7 +716,7 @@ The integration test of Phase 6 proves behavior (scope safety); no file carries 
 
 ```
 PROJECT CONTEXT:
-Encina is a pre-1.0 .NET 10 / C# 14 library; no backward compatibility, no [Obsolete]. Issue #342 adds opt-in composition of queries in core. Dilemmas 1 to 9 are pending the maintainer: do not brief a phase before its Dilemmas are answered.
+Encina is a pre-1.0 .NET 10 / C# 14 library; no backward compatibility, no [Obsolete]. Issue #342 adds opt-in composition of queries in core. Dilemmas 1 to 9 and 14 to 16 are pending the maintainer: do not brief a phase before its Dilemmas are answered.
 
 IMPLEMENTATION OVERVIEW:
 PR-1 range; PR-2 builder; PR-3 executor and tenant gate; PR-4 dependent and optional components; PR-5 observability; PR-6 integration, caching, benchmark; PR-7 timeouts after #4382; PR-8 docs and ADR.
@@ -662,18 +741,18 @@ REFERENCE FILES:
 
 | # | Function | Status | Notes |
 |---|----------|--------|-------|
-| 1 | Caching | ✅ | Per component through `[Cache]` (test in Phase 6); caching the whole composite is not part of this plan. |
+| 1 | Caching | ✅ | Per component through `[Cache]` (test in Phase 6); caching the whole composite is out of scope (see Out of scope). |
 | 2 | OpenTelemetry | ✅ | Phase 5. |
-| 3 | Structured Logging | ✅ | Phase 5: ids 12790-12794. |
+| 3 | Structured Logging | ✅ | Phase 5: ids 13150-13154. |
 | 4 | Health Checks | ❌ | No dependency of its own. |
 | 5 | Validation | ✅ | Each component is validated by its pipeline; the builder checks its own arguments. |
 | 6 | Resilience | ⏭️ | Components keep their own policies; timeouts in Phase 7 (#4382, #4380). |
 | 7 | Distributed Locks | ❌ | Read-only. |
-| 8 | Transactions | ⏭️ | No consistent read across components under Dilemma 4 option A. |
-| 9 | Idempotency | ❌ | Queries only. |
+| 8 | Transactions | ❌ | The composition mutates no data; a consistent read across components is out of scope under Dilemma 4 option A (see Out of scope). |
+| 9 | Idempotency | ❌ | Queries only; the caller's key is handled per Dilemma 15. |
 | 10 | Multi-Tenancy | ✅ | Context propagation, fail-closed gate, tenant tag. |
-| 11 | Module Isolation | ⏭️ | Each component passes its own module behaviors; cross-module rules belong to the module isolation work. |
-| 12 | Audit Trail | ❌ | Each component audits as a request; the composition stores nothing. |
+| 11 | Module Isolation | ❌ | Each component is its own dispatch through its own module behaviors, so the composition adds no module boundary of its own. |
+| 12 | Audit Trail | ❌ | The issue marks it deferred for read audit; no work is needed: the composition reads no data itself, each component audits as a request, and read audit (`IReadAuditStore`, ADR-036) records at the repository each handler reads through. |
 
 ---
 
@@ -690,6 +769,6 @@ REFERENCE FILES:
 
 ## Next Steps
 
-1. The maintainer answers Dilemmas 1 to 9 when work on #342 starts, Dilemma 1 first; the answers go in `## Maintainer Decisions`.
+1. The maintainer answers Dilemmas 1 to 9 and 14 to 16 when work on #342 starts, Dilemma 1 first; the answers go in `## Maintainer Decisions`.
 2. Open the split as sub-issues in the order of the phases and brief pull requests 1 and 2 first.
 3. Agree with the #383 lane which of the two is implemented first.
