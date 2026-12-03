@@ -85,6 +85,7 @@ public static class ProcessorAgreementErrors
     public static EncinaError NotFound(string processorId) =>
         EncinaErrors.Create(
             code: NotFoundCode,
+            category: ErrorCategory.NotFound,
             message: $"Processor '{processorId}' was not found in the registry. "
                 + "Per Article 28(1), only registered processors with sufficient guarantees may be used.",
             details: new Dictionary<string, object?>
@@ -102,6 +103,7 @@ public static class ProcessorAgreementErrors
     public static EncinaError AlreadyExists(string processorId) =>
         EncinaErrors.Create(
             code: AlreadyExistsCode,
+            category: ErrorCategory.AlreadyExists,
             message: $"A processor with ID '{processorId}' already exists in the registry.",
             details: new Dictionary<string, object?>
             {
@@ -119,6 +121,7 @@ public static class ProcessorAgreementErrors
     public static EncinaError DPANotFound(string dpaId) =>
         EncinaErrors.Create(
             code: DPANotFoundCode,
+            category: ErrorCategory.NotFound,
             message: $"Data Processing Agreement '{dpaId}' was not found.",
             details: new Dictionary<string, object?>
             {
@@ -139,6 +142,7 @@ public static class ProcessorAgreementErrors
     public static EncinaError DPAMissing(string processorId) =>
         EncinaErrors.Create(
             code: DPAMissingCode,
+            category: ErrorCategory.Internal, // pending decision (#3734 D25: split by cause in #4716; the service swallows a store Left, see #4728)
             message: $"No active Data Processing Agreement exists for processor '{processorId}'. "
                 + "Per Article 28(3), a binding contract is required before processing can proceed.",
             details: new Dictionary<string, object?>
@@ -162,6 +166,7 @@ public static class ProcessorAgreementErrors
     public static EncinaError DPAExpired(string processorId, string dpaId, DateTimeOffset expiredAtUtc) =>
         EncinaErrors.Create(
             code: DPAExpiredCode,
+            category: ErrorCategory.Internal, // #3420 owns (#3734 D25): FailedPrecondition when the #3420 slice lands
             message: $"Data Processing Agreement '{dpaId}' for processor '{processorId}' expired at {expiredAtUtc:O}. "
                 + "A renewed or new agreement is required per Article 28(3).",
             details: new Dictionary<string, object?>
@@ -186,6 +191,7 @@ public static class ProcessorAgreementErrors
     public static EncinaError DPATerminated(string processorId, string dpaId) =>
         EncinaErrors.Create(
             code: DPATerminatedCode,
+            category: ErrorCategory.Internal, // pending decision (#3734 D30)
             message: $"Data Processing Agreement '{dpaId}' for processor '{processorId}' has been terminated. "
                 + "Per Article 28(3)(g), the processor must delete or return all personal data.",
             details: new Dictionary<string, object?>
@@ -205,6 +211,7 @@ public static class ProcessorAgreementErrors
     public static EncinaError DPAPendingRenewal(string processorId, string dpaId) =>
         EncinaErrors.Create(
             code: DPAPendingRenewalCode,
+            category: ErrorCategory.Internal, // pending decision (#3734 D30)
             message: $"Data Processing Agreement '{dpaId}' for processor '{processorId}' is pending renewal. "
                 + "The agreement should be renewed before it expires to maintain compliance per Article 28(3).",
             details: new Dictionary<string, object?>
@@ -233,6 +240,7 @@ public static class ProcessorAgreementErrors
         IReadOnlyList<string> missingTerms) =>
         EncinaErrors.Create(
             code: DPAIncompleteCode,
+            category: ErrorCategory.Internal, // #3420 owns (#3734 D25): FailedPrecondition when the #3420 slice lands
             message: $"Data Processing Agreement '{dpaId}' for processor '{processorId}' is missing "
                 + $"{missingTerms.Count} mandatory term(s) per Article 28(3): {string.Join(", ", missingTerms)}.",
             details: new Dictionary<string, object?>
@@ -260,6 +268,7 @@ public static class ProcessorAgreementErrors
     public static EncinaError SubProcessorUnauthorized(string processorId, string subProcessorId) =>
         EncinaErrors.Create(
             code: SubProcessorUnauthorizedCode,
+            category: ErrorCategory.Internal, // pending decision (#3734 D30)
             message: $"Sub-processor '{subProcessorId}' is not authorized under processor '{processorId}'. "
                 + "Per Article 28(2), prior written authorisation from the controller is required.",
             details: new Dictionary<string, object?>
@@ -288,6 +297,7 @@ public static class ProcessorAgreementErrors
         int maxDepth) =>
         EncinaErrors.Create(
             code: SubProcessorDepthExceededCode,
+            category: ErrorCategory.Internal, // pending decision (#3734 D30)
             message: $"Registering a sub-processor under '{processorId}' at depth {requestedDepth} "
                 + $"would exceed the configured maximum depth of {maxDepth}. "
                 + "Per Article 28(4), sub-processor chains must remain bounded for compliance oversight.",
@@ -315,6 +325,7 @@ public static class ProcessorAgreementErrors
     public static EncinaError SCCRequired(string processorId, string country) =>
         EncinaErrors.Create(
             code: SCCRequiredCode,
+            category: ErrorCategory.Internal, // pending decision (#3734 D30)
             message: $"Standard Contractual Clauses are required for processor '{processorId}' in '{country}' "
                 + "but are not included in the Data Processing Agreement. "
                 + "Per Articles 46(2)(c)-(d), SCCs are required for cross-border transfers without an adequacy decision.",
@@ -341,6 +352,7 @@ public static class ProcessorAgreementErrors
         Exception? exception = null) =>
         EncinaErrors.Create(
             code: StoreErrorCode,
+            category: ErrorCategory.Internal,
             message: $"Processor agreement store operation '{operation}' failed: {message}",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -384,6 +396,7 @@ public static class ProcessorAgreementErrors
     public static EncinaError ValidationFailed(string processorId, string message) =>
         EncinaErrors.Create(
             code: ValidationFailedCode,
+            category: ErrorCategory.Internal, // pending decision (#3734 D28)
             message: $"Processor agreement validation failed for '{processorId}': {message}",
             details: new Dictionary<string, object?>
             {
