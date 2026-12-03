@@ -29,16 +29,22 @@ An unreadable audit event pauses its Marten projection shard; the audit read mod
 
 ## Design Choices
 
-Choices 1 and 7 are Settled, choices 9 and 10 are Trivial; choices 2, 3, 4, 5, 6 and 8 are Dilemmas left to the maintainer.
+Choices 1, 7 and 11 are Settled, choices 9 and 10 are Trivial; choices 2, 3, 4, 5, 6 and 8 are Dilemmas left to the maintainer.
 
-**How the check fails closed** (applies to every answer to the Dilemmas). A pause notification can be missed: no retry happens with a large `AgentPauseTime` or on a standalone daemon, a shard may have paused before the observer subscribed, and a write can fail while reads still work. So the check never infers health from the absence of a document alone.
+**How the check fails closed.** A pause notification can be missed: no retry happens with a large `AgentPauseTime` or on a standalone daemon, a shard may have paused before the observer subscribed, and a write can fail while reads still work. So the check never infers health from the absence of a document alone (choice 11).
 
-- The watcher polls `IProjectionDaemon.CurrentAgents()` every watch interval and, in one Marten session, refreshes the watch record of each audit shard that has an agent on this node and opens or reopens the pause document for a paused one. The poll is level-triggered, so a lost notification or write is repaired by the next poll.
-- A node with no agent for a shard (a follower, or no coordinator at all) writes nothing about it.
-- The check treats a watch record older than three watch intervals as unknown. A standalone daemon produces no record, so the check reports it as unknown, never Healthy.
-- Residual window: if the notification write is lost, the last `Running` record can be read as fresh for at most three intervals.
-- A pause with no attributable event (`ShardFailure.Event` is null for categories `Other` and `ProgressionOutOfOrder`) gets the document key `{shard}:unattributed`, with no sequence and the shard progress at the time of the pause; it closes when the agent is `Running` and the progress is beyond that value.
-- A new pause reopens a closed document (`ClosedAtUtc` cleared). Documents use Marten optimistic concurrency; a conflicting write is dropped and repeated by the next poll.
+Under every answer to the Dilemmas:
+
+- A watcher on the node polls `IProjectionDaemon.CurrentAgents()` every watch interval and refreshes the watch record of each audit shard that has an agent on this node.
+- A node with no agent for a shard (a follower, or no coordinator at all) writes no watch record for it. So with a standalone daemon there is never a `Running` record and the check is never Healthy.
+- A watch record is fresh only when its time is within three watch intervals of the reader's clock, in the past or in the future. A record older than that, or dated further in the future than that, is unknown.
+- Residual window: after the writer's last write, a `Running` record can be read as fresh for at most three intervals plus the clock skew between writer and reader.
+- A new pause reopens a closed document (`ClosedAtUtc` cleared). Documents use Marten optimistic concurrency.
+
+What writes the pause document depends on choice 3:
+
+- Option A (the watcher): the same poll, in the same Marten session as the watch record, opens or reopens the document of a paused shard. The poll is level-triggered, so a lost notification, a failed write or a concurrency conflict is repaired by the next poll. A pause with no attributable event (`ShardFailure.Event` is null for categories `Other` and `ProgressionOutOfOrder`) gets the document key `{shard}:unattributed`, with no sequence and the shard progress at the time of the pause; it closes when the agent is `Running` and the progress is beyond that value. With a standalone daemon nothing is written and the check reports the shard as unknown.
+- Option B (the projection): the projection writes the document before it throws. With a standalone daemon the check reports a recorded pause as paused, and otherwise unknown. No node has an agent for the shard there, so nothing closes the document and it stays reported as paused after a resume. A write that fails or conflicts is not repeated unless the projection fails again. A pause that the projection does not throw has no document; the watch record still keeps the check from reporting Healthy.
 
 <details>
 <summary><strong>1. Source of the state and interface of the check</strong></summary>
@@ -91,13 +97,13 @@ Choices 1 and 7 are Settled, choices 9 and 10 are Trivial; choices 2, 3, 4, 5, 6
 | Option | Pros | Cons |
 |--------|------|------|
 | **A) A node-local watcher of the host daemon: tracker notifications (`IProjectionDaemon.Tracker`, `ShardAction.Paused`) plus a periodic poll of `CurrentAgents()`, resolved through `Marten.Events.Daemon.Coordination.IProjectionCoordinator.DaemonForMainDatabase()`** | Outside the failed batch; sees `ShardState` and `ShardFailure`; the poll repairs missed notifications | Nothing is written when the application runs a standalone daemon or registers no coordinator (the check then reports unknown) |
-| B) The projection writes through its own independent session before throwing | Works with any daemon | A projection gets only `IDocumentOperations` and constructor values, and a separate session needs the store, which is not built when the projections are registered |
+| B) The projection writes through its own independent session before throwing | Records the pause with any daemon, so a standalone daemon shows as paused instead of only unknown | A standalone daemon is still never Healthy and its document is never closed; a projection gets only `IDocumentOperations` and constructor values, and a separate session needs the store, which is not built when the projections are registered; changes both projections, so the phase file lists are recounted |
 
 ### Chosen Option: **A (recommended, pending the maintainer)**
 
 ### Rationale
 
-- A wins for the hosted daemon, the usual deployment; B wins where the daemon is standalone (register D30 of #3341). A write through `IDocumentOperations` itself is rolled back with the page (measured), so it is not an option. The standalone case is documented and reported as unknown. Deduplication: the document id is derived from shard name and failing sequence (or `unattributed`); `FailureCount` increases on each `Paused` notification, not on each poll.
+- A wins for the hosted daemon, the usual deployment: the watcher repairs lost writes and closes documents. B wins where the daemon is standalone (register D30 of #3341) and the operator needs the check to name the pause and its error code, accepting that the check never turns Healthy there. A write through `IDocumentOperations` itself is rolled back with the page (measured), so it is not an option. Deduplication: the document id is derived from shard name and failing sequence (or `unattributed`); `FailureCount` increases on each `Paused` notification under A and on each projection write under B, not on each poll.
 
 **Class:** Dilemma
 
@@ -157,7 +163,7 @@ Choices 1 and 7 are Settled, choices 9 and 10 are Trivial; choices 2, 3, 4, 5, 6
 
 ### Rationale
 
-- Both options keep the feature opt-in (AGENTS.md section 1). Under HotCold the writer must run on the leader node, so under A every node sets `AddHealthCheck`. A wins when one health switch should cover the whole audit store; B wins when a deployment must keep today's temporal-key check unchanged in its readiness probe while shard tracking is rolled out separately (for example with a standalone daemon, which would report unknown).
+- Both options keep the feature opt-in (AGENTS.md section 1). Under HotCold the writer must run on the leader node, so under A every node sets `AddHealthCheck`. A wins when one health switch should cover the whole audit store; B wins when a deployment must keep today's temporal-key check unchanged in its readiness probe while shard tracking is rolled out separately (for example with a standalone daemon, which would never report Healthy).
 
 **Class:** Dilemma
 
@@ -191,14 +197,14 @@ Choices 1 and 7 are Settled, choices 9 and 10 are Trivial; choices 2, 3, 4, 5, 6
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) The observer only enqueues into a bounded channel; a background loop writes, catches per iteration, logs by code and keeps running; a failed write is repeated by the next poll, and a write that keeps failing lets the watch record go stale, which the check reports as unknown** | The daemon thread is never blocked or broken; every node sees the failure through the stale record | The failure shows only after the staleness window |
+| **A) The observer only enqueues into a bounded channel; a background loop writes, catches per iteration, logs by code and keeps running; a failed write is repeated by the next poll, and a write that keeps failing lets the watch record go stale, which the check reports as unknown** | The daemon thread is never blocked or broken; every node sees the failure through the stale record | The failure shows only after the staleness window plus clock skew |
 | B) A, plus a node-local flag that makes the check on the writing node not Healthy as soon as a write fails | Visible at once on that node | Node-local state, invisible to other nodes |
 
 ### Chosen Option: **A (recommended, pending the maintainer)**
 
 ### Rationale
 
-- A write can fail while reads work (schema, permissions), and not every paused shard notifies again, so the persisted staleness rule, not a retry notification, is what keeps the check from reporting Healthy. A wins where the probe may run on any node; B wins where the probe runs on the daemon node and waiting three intervals is too long.
+- A write can fail while reads work (schema, permissions), and not every paused shard notifies again, so the persisted staleness rule, not a retry notification, is what keeps the check from reporting Healthy. A wins where the probe may run on any node; B wins where the probe runs on the daemon node and waiting three intervals plus clock skew is too long. Under choice 3 option B the write is made by the projection, with no channel or background loop: this choice then covers the watcher's writes, and a failed pause write is logged by code without replacing the projection's exception.
 
 **Class:** Dilemma
 
@@ -232,17 +238,38 @@ Choices 1 and 7 are Settled, choices 9 and 10 are Trivial; choices 2, 3, 4, 5, 6
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Properties `ShardWatchIntervalSeconds` (proposal: default 10, about two daemon health passes) and `ShardNotificationCapacity` (proposal: default 100) on `MartenOperationAuditOptions`, with public default constants and validator rules for positive values; a full channel drops the oldest notification; the staleness window is three intervals** | Follows the shape of `PurgeIntervalHours`; the operator sees and tunes both | Two more public properties |
+| **A) Properties `ShardWatchIntervalSeconds` (proposal: default 10, about two daemon health passes) and `ShardNotificationCapacity` (proposal: default 100) on `MartenOperationAuditOptions`, with public default constants and validator rules for positive values; a full channel drops the oldest notification; the staleness window is three intervals. The interval exists under every Dilemma answer; the capacity is added only if the watcher consumes tracker notifications (choice 3 option A or choice 4 option B)** | Follows the shape of `PurgeIntervalHours`; the operator sees and tunes each setting | Up to two more public properties |
 | B) Internal constants | No new surface | The delay before a closed pause or a stale record shows cannot be changed |
 
 ### Chosen Option: **A**
 
 ### Rationale
 
-- The interval changes what operators see (how long a closed pause stays reported, and how soon a record goes stale). Dropping a notification is safe because the poll repairs it.
+- The interval changes what operators see (how long a closed pause stays reported, and how soon a record goes stale). Where the channel exists, dropping a notification never makes the check Healthy, because Healthy needs a fresh `Running` watch record written by the poll.
 
 **Class:** Trivial
 **Settled by:** convention of `MartenOperationAuditOptions.PurgeIntervalHours` with `DefaultPurgeIntervalHours` and `MartenOperationAuditOptionsValidator` (#3027)
+
+</details>
+
+<details>
+<summary><strong>11. Evidence the check needs to report Healthy</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) A persisted watch record: Healthy only with a fresh `Running` record for both audit shards and no open pause document. Unknown (no record, stale or future-dated record, stopped agent) is never Healthy, so a standalone daemon is permanently not Healthy** | Missing information is never reported as health; works from any node | A second document and a poll; a standalone daemon can never be Healthy |
+| B) Healthy when no pause document is open | No watch record | A missed notification, a failed write, a standalone daemon or no daemon reads as Healthy (fails open) |
+
+### Chosen Option: **A**
+
+### Rationale
+
+- B reports health when the lookup found nothing to judge by. A holds under every answer to the Dilemmas: choice 3 decides only who writes the pause document, and choice 5 only which non-Healthy status is reported.
+
+**Class:** Settled
+**Settled by:** AGENTS.md section 3 (gates fail closed: when context is missing or a lookup fails, the gate denies)
 
 </details>
 
@@ -250,7 +277,7 @@ Choices 1 and 7 are Settled, choices 9 and 10 are Trivial; choices 2, 3, 4, 5, 6
 
 ## Implementation Phases
 
-All names are proposals; the Marten and JasperFx members cited were found in the Marten 9.38.0 and JasperFx.Events 2.73.2 XML documentation.
+The tasks are written for the recommended options. All names are proposals; the Marten and JasperFx members cited were found in the Marten 9.38.0 and JasperFx.Events 2.73.2 XML documentation.
 
 ### Phase 1: Documents, recorder and settings (PR 1)
 
@@ -263,7 +290,7 @@ All names are proposals; the Marten and JasperFx members cited were found in the
 2. `Health/PausedShardWatchDocument.cs` (public): `Id` (shard name), `Status`, `ObservedAtUtc`.
 3. `Health/PausedShardRecorder.cs` (`internal sealed`): `RecordPauseAsync` (opens, or reopens a closed document), `RecordWatchAsync` (the watch record and any pause document in one session), `CloseAsync`, `GetStateAsync`, each returning `Either<EncinaError, T>` with a `CancellationToken`; constructor `(IDocumentStore store, TimeProvider timeProvider)`; store failures become `MartenAuditErrors.StoreUnavailable` (or `ProjectionFailed`) by code.
 4. `Projections/ConfigureMartenOperationAuditProjections.cs`: `Schema.For<>` for both documents, optimistic concurrency, an index on `ClosedAtUtc`.
-5. `MartenOperationAuditOptions.cs` and `MartenOperationAuditOptionsValidator.cs`: the two properties of choice 10.
+5. `MartenOperationAuditOptions.cs` and `MartenOperationAuditOptionsValidator.cs`: the properties of choice 10 (the capacity only under the answers named there).
 6. `PublicAPI.Unshipped.txt`, coverage manifest.
 7. Tests: `tests/Encina.UnitTests/AuditMarten/PausedShardRecorderTests.cs`, `ConfigureMartenOperationAuditProjectionsTests.cs` (extended), `MartenOperationAuditOptionsTests.cs` (extended: defaults and rejected non-positive values), `tests/Encina.GuardTests/AuditMarten/PausedShardGuardTests.cs`, `tests/Encina.IntegrationTests/Infrastructure/Marten/Audit/PausedShardRecorderIntegrationTests.cs` (`[Collection(MartenCollection.Name)]`: open, increment, close, reopen after close, concurrent write conflict, tables exist).
 
@@ -283,7 +310,7 @@ All names are proposals; the Marten and JasperFx members cited were found in the
 
 ```text
 CONTEXT: Issue #3027, plan docs/plans/audit-projection-health-check-implementation-plan-3027.md. Decision (d): Encina persists its own paused-shard document. Apply the maintainer's answer to choice 2 first; if #3341 owns this phase, stop.
-TASK: Add PausedProjectionShardDocument, PausedShardWatchDocument, PausedShardRecorder, the schema registration and the two settings of choice 10 with unit, guard and integration tests and manifest entries.
+TASK: Add PausedProjectionShardDocument, PausedShardWatchDocument, PausedShardRecorder, the schema registration and the settings of choice 10 with unit, guard and integration tests and manifest entries.
 KEY RULES: no exception message, PauseReason or payload is stored; TimeProvider only; Either and CancellationToken; PublicAPI lines; CRAP <= 10; max 15 files and 1500 lines; real Marten integration tests, never a .md justification.
 REFERENCE FILES: src/Encina.Audit.Marten/Crypto/TemporalKeyDocument.cs, src/Encina.Audit.Marten/Projections/ConfigureMartenOperationAuditProjections.cs, src/Encina.Audit.Marten/MartenAuditErrors.cs, tests/Encina.IntegrationTests/Infrastructure/Marten/Audit/AuditResolutionTableIntegrationTests.cs
 ```
@@ -318,7 +345,7 @@ REFERENCE FILES: src/Encina.Audit.Marten/Crypto/TemporalKeyDocument.cs, src/Enci
 
 ```text
 CONTEXT: Issue #3027, plan Phase 2; Phase 1 is merged. A hosted daemon retries a paused shard every health pass and a follower cannot see it (spike #3026).
-TASK: Run the day-1 tracker experiment, register EventIds 12950-12999, add the log class, the two counters and PausedShardTracker (observer, poll and reconciliation per the maintainer's answers to choices 3, 4 and 8), with tests. Never leave a path where the check can read a stale Running state as fresh beyond three intervals.
+TASK: Run the day-1 tracker experiment, register EventIds 12950-12999, add the log class, the two counters and PausedShardTracker (observer, poll and reconciliation per the maintainer's answers to choices 3, 4 and 8), with tests. Never leave a path where the check can read a stale Running state as fresh beyond three intervals plus clock skew.
 KEY RULES: check docs/engineering/eventid-block-registry.md, docs/plans, src and the diffs of open plan PRs for 12950-12999 first; ids packed sequentially; never read PauseReason or failure messages; never throw out of the observer or timer; log codes and exception types only; FakeTimeProvider in tests, no Thread.Sleep; CRAP <= 10; max 15 files and 1500 lines.
 REFERENCE FILES: src/Encina/Diagnostics/EventIdRanges.cs, src/Encina.Audit.Marten/Diagnostics/MartenAuditLog.cs, docs/engineering/paused-shard-spike-3026.md, tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs
 ```
@@ -332,11 +359,11 @@ REFERENCE FILES: src/Encina/Diagnostics/EventIdRanges.cs, src/Encina.Audit.Marte
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `Health/AuditProjectionShardHealthCheck.cs` (`public sealed : EncinaHealthCheck`): `DefaultName = "encina-audit-marten-projections"`, tags `encina`, `audit`, `marten`, `ready`; constructor `(IDocumentStore store, TimeProvider timeProvider, IOptions<MartenOperationAuditOptions> options)`; reads the open pause documents and the watch record of both audit shards; Healthy only when both records are fresh and `Running` and no document is open; data `paused_shard_count`, `unknown_shard_count`, `failures_by_code`, `shards`.
+1. `Health/AuditProjectionShardHealthCheck.cs` (`public sealed : EncinaHealthCheck`): `DefaultName = "encina-audit-marten-projections"`, tags `encina`, `audit`, `marten`, `ready`; constructor `(IDocumentStore store, TimeProvider timeProvider, IOptions<MartenOperationAuditOptions> options)`; reads the open pause documents and the watch record of both audit shards; Healthy only when both records are fresh (within three intervals of the injected clock, past or future) and `Running` and no document is open; data `paused_shard_count`, `unknown_shard_count`, `failures_by_code`, `shards`.
 2. `MartenOperationAuditOptions.cs`: correct the `AddHealthCheck` remarks (no lag detection); add the property of choice 6 option B only if chosen.
 3. `ServiceCollectionExtensions.cs` (`AddOptInServices`): register `PausedShardRecorder`, `AddHostedService<PausedShardTracker>()` and `TryAddEnumerable(ServiceDescriptor.Singleton<IEncinaHealthCheck, AuditProjectionShardHealthCheck>())`. The host exposes it with `AddHealthChecks().AddEncinaHealthChecks()` of `Encina.AspNetCore`.
 4. `PublicAPI.Unshipped.txt`, coverage manifest, `changelog.d/3027-audit-paused-shard-health.added.md`.
-5. Tests: `tests/Encina.UnitTests/AuditMarten/AuditProjectionShardHealthCheckTests.cs` (status mapping, grouping, no watch record is not Healthy, stale record is not Healthy, stopped agent is not Healthy, one shard missing is not Healthy, result carries no message), `ServiceCollectionExtensionsTests.cs` (extended: `ValidateOnBuild`/`ValidateScopes` with and without a coordinator, nothing registered when off, no duplicates), `MartenOperationAuditOptionsTests.cs` (extended), `tests/Encina.GuardTests/AuditMarten/PausedShardGuardTests.cs` (extended), `tests/Encina.ContractTests/AuditMarten/AuditProjectionShardHealthCheckContractTests.cs` (real check behind `IEncinaHealthCheck`), `tests/Encina.IntegrationTests/Infrastructure/Marten/Audit/AuditProjectionShardHealthCheckIntegrationTests.cs` (Healthy only with a running daemon, not Healthy after a real pause, Healthy after resume, not Healthy with a standalone daemon and with no daemon, Unhealthy with an unreachable store).
+5. Tests: `tests/Encina.UnitTests/AuditMarten/AuditProjectionShardHealthCheckTests.cs` (status mapping, grouping, no watch record is not Healthy, stale record is not Healthy, a record dated more than three intervals in the future is unknown, stopped agent is not Healthy, one shard missing is not Healthy, result carries no message), `ServiceCollectionExtensionsTests.cs` (extended: `ValidateOnBuild`/`ValidateScopes` with and without a coordinator, nothing registered when off, no duplicates), `MartenOperationAuditOptionsTests.cs` (extended), `tests/Encina.GuardTests/AuditMarten/PausedShardGuardTests.cs` (extended), `tests/Encina.ContractTests/AuditMarten/AuditProjectionShardHealthCheckContractTests.cs` (real check behind `IEncinaHealthCheck`), `tests/Encina.IntegrationTests/Infrastructure/Marten/Audit/AuditProjectionShardHealthCheckIntegrationTests.cs` (Healthy only with a running daemon, not Healthy after a real pause, Healthy after resume, not Healthy with a standalone daemon and with no daemon, Unhealthy with an unreachable store).
 
 | File | unit | guard | contract | property | integration | Justification |
 |------|------|-------|----------|----------|-------------|---------------|
@@ -470,7 +497,7 @@ REFERENCE FILES: docs/engineering/paused-shard-spike-3026.md, src/Encina.Audit.M
 | #3455 | Open | This design never enables extended progression tracking |
 | #3049 | Open | No code dependency; shared files (`ServiceCollectionExtensions.cs`, PublicAPI, manifest) may conflict |
 
-**Risks**: the tracker and agent API members may differ from the XML documentation (day-1 experiment in phase 2; a pause with no event id or sequence uses the `unattributed` key; if `CurrentAgents()` does not expose the status, stop and report). An application with a standalone daemon records nothing, so the check reports unknown (never Healthy), which the runbook states. Staleness compares times written by one node and read by another, so clock skew beyond the window shows as unknown.
+**Risks**: the tracker and agent API members may differ from the XML documentation (day-1 experiment in phase 2; a pause with no event id or sequence uses the `unattributed` key; if `CurrentAgents()` does not expose the status, stop and report). An application with a standalone daemon never gets a watch record, so the check is never Healthy there: it reports unknown, or under choice 3 option B a recorded pause as paused; the runbook states this. Staleness compares a time written by one node with the clock of another. A writer clock behind the reader's makes records look older (beyond the window, a live writer shows as unknown). A writer clock ahead keeps the last record of a dead node fresh longer, up to three intervals plus the skew; a record dated further in the future than the window is unknown while it stays so, but it enters the window later if the writer wrote nothing newer, still within that bound.
 
 ---
 
