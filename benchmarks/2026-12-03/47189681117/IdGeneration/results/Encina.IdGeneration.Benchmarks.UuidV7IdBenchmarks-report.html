@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.IdGeneration.Benchmarks.UuidV7IdBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+Intel Xeon Platinum 8370C CPU 2.80GHz (Max: 2.78GHz), 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 12.04 GB Available
+.NET SDK 11.0.100
+  [Host]     : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  Job-YFEFPZ : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  ShortRun   : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code>WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method      </th><th>Job </th><th>IterationCount</th><th>LaunchCount</th><th>Mean</th><th>Error</th><th>StdDev</th><th>Ratio</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>Generate_GetValue</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>615.51 ns</td><td>3.878 ns</td><td>2.565 ns</td><td>0.98</td><td>-</td><td>NA</td>
+</tr><tr><td>NewGuid_Comparison</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>59.45 ns</td><td>0.180 ns</td><td>0.119 ns</td><td>0.09</td><td>-</td><td>NA</td>
+</tr><tr><td>Generate</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>626.23 ns</td><td>3.273 ns</td><td>2.165 ns</td><td>1.00</td><td>-</td><td>NA</td>
+</tr><tr><td>Generate_GetValue</td><td>ShortRun</td><td>3</td><td>1</td><td>614.80 ns</td><td>41.152 ns</td><td>2.256 ns</td><td>0.99</td><td>-</td><td>NA</td>
+</tr><tr><td>NewGuid_Comparison</td><td>ShortRun</td><td>3</td><td>1</td><td>60.25 ns</td><td>6.914 ns</td><td>0.379 ns</td><td>0.10</td><td>-</td><td>NA</td>
+</tr><tr><td>Generate</td><td>ShortRun</td><td>3</td><td>1</td><td>621.62 ns</td><td>75.754 ns</td><td>4.152 ns</td><td>1.00</td><td>-</td><td>NA</td>
+</tr></tbody></table>
+</body>
+</html>

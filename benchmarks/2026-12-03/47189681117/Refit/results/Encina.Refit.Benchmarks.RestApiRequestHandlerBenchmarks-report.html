@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Refit.Benchmarks.RestApiRequestHandlerBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+INTEL XEON PLATINUM 8573C 0.80GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 12.08 GB Available
+.NET SDK 11.0.100
+  [Host]   : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  ShortRun : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code>Job=ShortRun  IterationCount=3  LaunchCount=1  
+WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method               </th><th>Mean   </th><th>Error    </th><th>StdDev </th><th>Ratio</th><th>RatioSD</th><th>Rank</th><th>Gen0</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>EncinaRefitCall</td><td>NA</td><td>NA</td><td>NA</td><td>?</td><td>?</td><td>?</td><td>NA</td><td>NA</td><td>?</td>
+</tr><tr><td>EncinaRefitCall_Sequential5</td><td>6.389 μs</td><td>0.7720 μs</td><td>0.0423 μs</td><td>0.000</td><td>0.00</td><td>1</td><td>0.1068</td><td>8.78 KB</td><td>0.93</td>
+</tr><tr><td>EncinaRefitCall_Batch10</td><td>27.445 μs</td><td>1.7084 μs</td><td>0.0936 μs</td><td>0.001</td><td>0.00</td><td>2</td><td>0.2136</td><td>18.4 KB</td><td>1.95</td>
+</tr><tr><td>DirectRefitCall_Batch10</td><td>40,409.401 μs</td><td>12,487.4889 μs</td><td>684.4814 μs</td><td>0.961</td><td>0.02</td><td>3</td><td>-</td><td>95.56 KB</td><td>10.12</td>
+</tr><tr><td>DirectRefitCall_Baseline</td><td>42,069.685 μs</td><td>10,553.4704 μs</td><td>578.4713 μs</td><td>1.000</td><td>0.00</td><td>3</td><td>-</td><td>9.44 KB</td><td>1.00</td>
+</tr><tr><td>DirectRefitCall_Sequential5</td><td>99,311.690 μs</td><td>137,633.5902 μs</td><td>7,544.1615 μs</td><td>2.361</td><td>0.16</td><td>4</td><td>-</td><td>46.73 KB</td><td>4.95</td>
+</tr></tbody></table>
+</body>
+</html>

@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Polly.Benchmarks.RateLimitingBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+Intel Xeon 6975P-C 3.32GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.33 GB Total, 11.56 GB Available
+.NET SDK 11.0.100
+  [Host]     : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  Job-IAMMPO : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  ShortRun   : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code>InvocationCount=1  UnrollFactor=1  
+</code></pre>
+
+<table>
+<thead><tr><th>Method                       </th><th>Job </th><th>IterationCount</th><th>LaunchCount</th><th>WarmupCount</th><th>Mean</th><th>Error </th><th>StdDev</th><th>Median</th><th>Ratio</th><th>RatioSD</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>RecordFailure</td><td>Job-IAMMPO</td><td>15</td><td>Default</td><td>5</td><td>552.2 ns</td><td>233.06 ns</td><td>218.00 ns</td><td>560.0 ns</td><td>0.59</td><td>0.27</td><td>-</td><td>0.00</td>
+</tr><tr><td>GetState</td><td>Job-IAMMPO</td><td>15</td><td>Default</td><td>5</td><td>482.2 ns</td><td>196.58 ns</td><td>164.15 ns</td><td>504.0 ns</td><td>0.52</td><td>0.21</td><td>-</td><td>0.00</td>
+</tr><tr><td>AcquireAndRecordSuccess_Combined</td><td>Job-IAMMPO</td><td>15</td><td>Default</td><td>5</td><td>1,180.2 ns</td><td>536.26 ns</td><td>418.67 ns</td><td>1,036.0 ns</td><td>1.27</td><td>0.53</td><td>336 B</td><td>0.76</td>
+</tr><tr><td>AcquireAndRecordFailure_Combined</td><td>Job-IAMMPO</td><td>15</td><td>Default</td><td>5</td><td>1,182.6 ns</td><td>366.74 ns</td><td>306.25 ns</td><td>1,026.0 ns</td><td>1.27</td><td>0.44</td><td>336 B</td><td>0.76</td>
+</tr><tr><td>AcquireAsync_WithAdaptiveThrottling</td><td>Job-IAMMPO</td><td>15</td><td>Default</td><td>5</td><td>2,486.8 ns</td><td>1,069.24 ns</td><td>892.86 ns</td><td>2,516.0 ns</td><td>2.68</td><td>1.14</td><td>440 B</td><td>1.00</td>
+</tr><tr><td>RecordSuccess</td><td>Job-IAMMPO</td><td>15</td><td>Default</td><td>5</td><td>143.4 ns</td><td>76.58 ns</td><td>67.89 ns</td><td>119.0 ns</td><td>0.15</td><td>0.08</td><td>-</td><td>0.00</td>
+</tr><tr><td>AcquireAsync_SimpleRateLimiting</td><td>Job-IAMMPO</td><td>15</td><td>Default</td><td>5</td><td>994.8 ns</td><td>356.59 ns</td><td>297.77 ns</td><td>863.0 ns</td><td>1.00</td><td>0.00</td><td>440 B</td><td>1.00</td>
+</tr><tr><td>RecordFailure</td><td>ShortRun</td><td>3</td><td>1</td><td>3</td><td>624.7 ns</td><td>8,709.97 ns</td><td>477.42 ns</td><td>471.0 ns</td><td>0.28</td><td>0.32</td><td>-</td><td>0.00</td>
+</tr><tr><td>GetState</td><td>ShortRun</td><td>3</td><td>1</td><td>3</td><td>641.3 ns</td><td>5,682.28 ns</td><td>311.46 ns</td><td>485.0 ns</td><td>0.29</td><td>0.27</td><td>-</td><td>0.00</td>
+</tr><tr><td>AcquireAndRecordSuccess_Combined</td><td>ShortRun</td><td>3</td><td>1</td><td>3</td><td>4,768.3 ns</td><td>50,428.34 ns</td><td>2,764.15 ns</td><td>4,908.0 ns</td><td>2.14</td><td>2.15</td><td>336 B</td><td>0.76</td>
+</tr><tr><td>AcquireAndRecordFailure_Combined</td><td>ShortRun</td><td>3</td><td>1</td><td>3</td><td>5,450.7 ns</td><td>53,215.61 ns</td><td>2,916.93 ns</td><td>4,658.0 ns</td><td>2.45</td><td>2.39</td><td>336 B</td><td>0.76</td>
+</tr><tr><td>AcquireAsync_WithAdaptiveThrottling</td><td>ShortRun</td><td>3</td><td>1</td><td>3</td><td>3,845.0 ns</td><td>52,724.66 ns</td><td>2,890.02 ns</td><td>3,541.0 ns</td><td>1.73</td><td>1.95</td><td>440 B</td><td>1.00</td>
+</tr><tr><td>RecordSuccess</td><td>ShortRun</td><td>3</td><td>1</td><td>3</td><td>1,320.0 ns</td><td>26,590.64 ns</td><td>1,457.52 ns</td><td>481.0 ns</td><td>0.59</td><td>0.85</td><td>-</td><td>0.00</td>
+</tr><tr><td>AcquireAsync_SimpleRateLimiting</td><td>ShortRun</td><td>3</td><td>1</td><td>3</td><td>3,763.7 ns</td><td>50,632.50 ns</td><td>2,775.34 ns</td><td>3,565.0 ns</td><td>1.00</td><td>0.00</td><td>440 B</td><td>1.00</td>
+</tr></tbody></table>
+</body>
+</html>

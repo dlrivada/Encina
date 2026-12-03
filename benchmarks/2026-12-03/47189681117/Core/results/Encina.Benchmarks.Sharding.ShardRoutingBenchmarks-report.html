@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Benchmarks.Sharding.ShardRoutingBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+Intel Xeon 6975P-C 3.15GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.33 GB Total, 10.94 GB Available
+.NET SDK 11.0.100
+  [Host]   : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  ShortRun : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code>Job=ShortRun  InvocationCount=1  IterationCount=3  
+LaunchCount=1  UnrollFactor=1  WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method                    </th><th>ShardCount</th><th>Mean</th><th>Error</th><th>StdDev</th><th>Median</th><th>Ratio</th><th>RatioSD</th><th>Rank</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>&#39;Hash routing&#39;</td><td>3</td><td>6.951 μs</td><td>130.129 μs</td><td>7.133 μs</td><td>3.704 μs</td><td>1.00</td><td>0.00</td><td>2</td><td>56 B</td><td>1.00</td>
+</tr><tr><td>&#39;Range routing&#39;</td><td>3</td><td>6.777 μs</td><td>179.072 μs</td><td>9.816 μs</td><td>1.703 μs</td><td>1.88</td><td>3.06</td><td>1</td><td>48 B</td><td>0.86</td>
+</tr><tr><td>&#39;Directory routing&#39;</td><td>3</td><td>5.689 μs</td><td>136.699 μs</td><td>7.493 μs</td><td>2.065 μs</td><td>1.58</td><td>2.38</td><td>1</td><td>24 B</td><td>0.43</td>
+</tr><tr><td>&#39;Geo routing&#39;</td><td>3</td><td>8.173 μs</td><td>195.363 μs</td><td>10.708 μs</td><td>2.280 μs</td><td>2.26</td><td>3.40</td><td>4</td><td>96 B</td><td>1.71</td>
+</tr><tr><td>&#39;Hash routing (miss → re-route)&#39;</td><td>3</td><td>11.289 μs</td><td>233.990 μs</td><td>12.826 μs</td><td>4.427 μs</td><td>3.13</td><td>4.20</td><td>5</td><td>408 B</td><td>7.29</td>
+</tr><tr><td>GetAllShardIds</td><td>3</td><td>7.403 μs</td><td>136.626 μs</td><td>7.489 μs</td><td>3.200 μs</td><td>2.05</td><td>2.53</td><td>3</td><td>104 B</td><td>1.86</td>
+</tr><tr><td>GetShardConnectionString</td><td>3</td><td>8.108 μs</td><td>145.979 μs</td><td>8.002 μs</td><td>3.569 μs</td><td>2.25</td><td>2.73</td><td>3</td><td>64 B</td><td>1.14</td>
+</tr><tr><td>&#39;Directory add + lookup&#39;</td><td>3</td><td>9.204 μs</td><td>176.418 μs</td><td>9.670 μs</td><td>4.153 μs</td><td>2.55</td><td>3.23</td><td>5</td><td>144 B</td><td>2.57</td>
+</tr><tr><td>&#39;Hash routing&#39;</td><td>50</td><td>7.857 μs</td><td>85.365 μs</td><td>4.679 μs</td><td>7.326 μs</td><td>1.00</td><td>0.00</td><td>2</td><td>56 B</td><td>1.00</td>
+</tr><tr><td>&#39;Range routing&#39;</td><td>50</td><td>5.028 μs</td><td>85.795 μs</td><td>4.703 μs</td><td>2.515 μs</td><td>0.84</td><td>0.91</td><td>1</td><td>48 B</td><td>0.86</td>
+</tr><tr><td>&#39;Directory routing&#39;</td><td>50</td><td>4.825 μs</td><td>84.518 μs</td><td>4.633 μs</td><td>2.398 μs</td><td>0.81</td><td>0.89</td><td>1</td><td>24 B</td><td>0.43</td>
+</tr><tr><td>&#39;Geo routing&#39;</td><td>50</td><td>7.545 μs</td><td>97.777 μs</td><td>5.360 μs</td><td>5.170 μs</td><td>1.27</td><td>1.13</td><td>2</td><td>96 B</td><td>1.71</td>
+</tr><tr><td>&#39;Hash routing (miss → re-route)&#39;</td><td>50</td><td>10.064 μs</td><td>99.110 μs</td><td>5.433 μs</td><td>8.375 μs</td><td>1.69</td><td>1.30</td><td>3</td><td>408 B</td><td>7.29</td>
+</tr><tr><td>GetAllShardIds</td><td>50</td><td>6.463 μs</td><td>110.860 μs</td><td>6.077 μs</td><td>3.487 μs</td><td>1.08</td><td>1.17</td><td>2</td><td>480 B</td><td>8.57</td>
+</tr><tr><td>GetShardConnectionString</td><td>50</td><td>7.107 μs</td><td>107.268 μs</td><td>5.880 μs</td><td>4.676 μs</td><td>1.19</td><td>1.17</td><td>2</td><td>64 B</td><td>1.14</td>
+</tr><tr><td>&#39;Directory add + lookup&#39;</td><td>50</td><td>8.676 μs</td><td>109.469 μs</td><td>6.000 μs</td><td>6.565 μs</td><td>1.46</td><td>1.28</td><td>2</td><td>144 B</td><td>2.57</td>
+</tr></tbody></table>
+</body>
+</html>
