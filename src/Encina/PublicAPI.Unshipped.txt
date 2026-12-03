@@ -28,10 +28,10 @@ const Encina.Validation.ValidationResult.ValidationFailedPrefix = "Validation fa
 override Encina.RequestContext.ToString() -> string!
 Encina.CommandActivityPipelineBehavior<TCommand, TResponse>
 Encina.CommandActivityPipelineBehavior<TCommand, TResponse>.CommandActivityPipelineBehavior(Encina.IFunctionalFailureDetector! failureDetector) -> void
-Encina.CommandActivityPipelineBehavior<TCommand, TResponse>.Handle(TCommand request, Encina.IRequestContext! context, Encina.RequestHandlerCallback<TResponse>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, TResponse>>
+Encina.CommandActivityPipelineBehavior<TCommand, TResponse>.Handle(TCommand request, Encina.IRequestContext! context, Encina.RequestHandlerCallback<TResponse>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TResponse>>
 Encina.CommandMetricsPipelineBehavior<TCommand, TResponse>
 Encina.CommandMetricsPipelineBehavior<TCommand, TResponse>.CommandMetricsPipelineBehavior(Encina.IEncinaMetrics! metrics, Encina.IFunctionalFailureDetector! failureDetector) -> void
-Encina.CommandMetricsPipelineBehavior<TCommand, TResponse>.Handle(TCommand request, Encina.IRequestContext! context, Encina.RequestHandlerCallback<TResponse>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, TResponse>>
+Encina.CommandMetricsPipelineBehavior<TCommand, TResponse>.Handle(TCommand request, Encina.IRequestContext! context, Encina.RequestHandlerCallback<TResponse>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TResponse>>
 Encina.ICommand
 Encina.ICommand<TResponse>
 Encina.ICommandHandler<TCommand, TResponse>
@@ -44,17 +44,17 @@ Encina.IFunctionalFailureDetector
 Encina.IFunctionalFailureDetector.TryExtractFailure(object? response, out string! reason, out object? capturedFailure) -> bool
 Encina.IFunctionalFailureDetector.TryGetErrorCode(object? capturedFailure) -> string?
 Encina.IEncina
-Encina.IEncina.Publish<TNotification>(TNotification notification, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>
-Encina.IEncina.Send<TResponse>(Encina.IRequest<TResponse>! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, TResponse>>
-Encina.IEncina.Stream<TItem>(Encina.IStreamRequest<TItem>! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<LanguageExt.Either<Encina.EncinaError, TItem>>!
+Encina.IEncina.Publish<TNotification>(TNotification notification, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>
+Encina.IEncina.Send<TResponse>(Encina.IRequest<TResponse>! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TResponse>>
+Encina.IEncina.Stream<TItem>(Encina.IStreamRequest<TItem>! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<LanguageExt.Either<Encina.EncinaError!, TItem>>!
 Encina.IEncinaMetrics
 Encina.IEncinaMetrics.TrackFailure(string! requestKind, string! requestName, System.TimeSpan duration, string! reason) -> void
 Encina.IEncinaMetrics.TrackSuccess(string! requestKind, string! requestName, System.TimeSpan duration) -> void
 Encina.INotification
 Encina.INotificationHandler<TNotification>
-Encina.INotificationHandler<TNotification>.Handle(TNotification notification, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
+Encina.INotificationHandler<TNotification>.Handle(TNotification notification, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
 Encina.IPipelineBehavior<TRequest, TResponse>
-Encina.IPipelineBehavior<TRequest, TResponse>.Handle(TRequest request, Encina.IRequestContext! context, Encina.RequestHandlerCallback<TResponse>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, TResponse>>
+Encina.IPipelineBehavior<TRequest, TResponse>.Handle(TRequest request, Encina.IRequestContext! context, Encina.RequestHandlerCallback<TResponse>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TResponse>>
 Encina.IQuery
 Encina.IQuery<TResponse>
 Encina.IQueryHandler<TQuery, TResponse>
@@ -74,34 +74,33 @@ Encina.IRequestContext.WithIdempotencyKey(string? idempotencyKey) -> Encina.IReq
 Encina.IRequestContext.WithMetadata(string! key, object? value) -> Encina.IRequestContext!
 Encina.IRequestContext.WithTenantId(string? tenantId) -> Encina.IRequestContext!
 Encina.IRequestHandler<TRequest, TResponse>
-Encina.IRequestHandler<TRequest, TResponse>.Handle(TRequest request, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, TResponse>>!
+Encina.IRequestHandler<TRequest, TResponse>.Handle(TRequest request, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, TResponse>>!
 Encina.IRequestPostProcessor<TRequest, TResponse>
-Encina.IRequestPostProcessor<TRequest, TResponse>.Process(TRequest request, Encina.IRequestContext! context, TResponse response, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>
+Encina.IRequestPostProcessor<TRequest, TResponse>.Process(TRequest request, Encina.IRequestContext! context, TResponse response, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>
 Encina.IRequestPreProcessor<TRequest>
-Encina.IRequestPreProcessor<TRequest>.Process(TRequest request, Encina.IRequestContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>
+Encina.IRequestPreProcessor<TRequest>.Process(TRequest request, Encina.IRequestContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>
 Encina.IStreamPipelineBehavior<TRequest, TItem>
-Encina.IStreamPipelineBehavior<TRequest, TItem>.Handle(TRequest request, Encina.IRequestContext! context, Encina.StreamHandlerCallback<TItem>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Collections.Generic.IAsyncEnumerable<LanguageExt.Either<Encina.EncinaError, TItem>>!
+Encina.IStreamPipelineBehavior<TRequest, TItem>.Handle(TRequest request, Encina.IRequestContext! context, Encina.StreamHandlerCallback<TItem>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Collections.Generic.IAsyncEnumerable<LanguageExt.Either<Encina.EncinaError!, TItem>>!
 Encina.IStreamRequest<TItem>
 Encina.IStreamRequestHandler<TRequest, TItem>
-Encina.IStreamRequestHandler<TRequest, TItem>.Handle(TRequest request, System.Threading.CancellationToken cancellationToken) -> System.Collections.Generic.IAsyncEnumerable<LanguageExt.Either<Encina.EncinaError, TItem>>!
+Encina.IStreamRequestHandler<TRequest, TItem>.Handle(TRequest request, System.Threading.CancellationToken cancellationToken) -> System.Collections.Generic.IAsyncEnumerable<LanguageExt.Either<Encina.EncinaError!, TItem>>!
 Encina.EncinaError
 Encina.EncinaError.Exception.get -> LanguageExt.Option<System.Exception!>
-Encina.EncinaError.EncinaError() -> void
 Encina.EncinaError.Message.get -> string!
 Encina.EncinaErrorCodes
 Encina.EncinaErrors
-static Encina.EncinaErrors.Create(string! code, string! message, System.Exception? exception = null, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? details = null) -> Encina.EncinaError
-static Encina.EncinaErrors.FromException(string! code, System.Exception! exception, string? message = null, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? details = null) -> Encina.EncinaError
-static Encina.EncinaErrors.Unknown.get -> Encina.EncinaError
+static Encina.EncinaErrors.Create(string! code, string! message, System.Exception? exception = null, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? details = null) -> Encina.EncinaError!
+static Encina.EncinaErrors.FromException(string! code, System.Exception! exception, string? message = null, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? details = null) -> Encina.EncinaError!
+static Encina.EncinaErrors.Unknown.get -> Encina.EncinaError!
 Encina.EncinaMetrics
 Encina.EncinaMetrics.EncinaMetrics() -> void
 Encina.EncinaMetrics.TrackFailure(string! requestKind, string! requestName, System.TimeSpan duration, string! reason) -> void
 Encina.EncinaMetrics.TrackSuccess(string! requestKind, string! requestName, System.TimeSpan duration) -> void
 Encina.QueryActivityPipelineBehavior<TQuery, TResponse>
-Encina.QueryActivityPipelineBehavior<TQuery, TResponse>.Handle(TQuery request, Encina.IRequestContext! context, Encina.RequestHandlerCallback<TResponse>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, TResponse>>
+Encina.QueryActivityPipelineBehavior<TQuery, TResponse>.Handle(TQuery request, Encina.IRequestContext! context, Encina.RequestHandlerCallback<TResponse>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TResponse>>
 Encina.QueryActivityPipelineBehavior<TQuery, TResponse>.QueryActivityPipelineBehavior(Encina.IFunctionalFailureDetector! failureDetector) -> void
 Encina.QueryMetricsPipelineBehavior<TQuery, TResponse>
-Encina.QueryMetricsPipelineBehavior<TQuery, TResponse>.Handle(TQuery request, Encina.IRequestContext! context, Encina.RequestHandlerCallback<TResponse>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, TResponse>>
+Encina.QueryMetricsPipelineBehavior<TQuery, TResponse>.Handle(TQuery request, Encina.IRequestContext! context, Encina.RequestHandlerCallback<TResponse>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TResponse>>
 Encina.QueryMetricsPipelineBehavior<TQuery, TResponse>.QueryMetricsPipelineBehavior(Encina.IEncinaMetrics! metrics, Encina.IFunctionalFailureDetector! failureDetector) -> void
 Encina.RequestContext
 Encina.RequestContext.CausationId.get -> string?
@@ -122,10 +121,10 @@ Encina.RequestContext.WithTenantId(string? tenantId) -> Encina.IRequestContext!
 Encina.RequestHandlerCallback<TResponse>
 Encina.ServiceCollectionExtensions
 Encina.Encina
-Encina.Encina.Publish<TNotification>(TNotification notification, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>
-Encina.Encina.Send<TResponse>(Encina.IRequest<TResponse>! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, TResponse>>
+Encina.Encina.Publish<TNotification>(TNotification notification, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>
+Encina.Encina.Send<TResponse>(Encina.IRequest<TResponse>! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TResponse>>
 Encina.Encina.Encina(Microsoft.Extensions.DependencyInjection.IServiceScopeFactory! scopeFactory, Microsoft.Extensions.Logging.ILogger<Encina.Encina!>? logger = null, Microsoft.Extensions.Options.IOptions<Encina.NotificationDispatchOptions!>? notificationOptions = null, Encina.IRequestContextAccessor? requestContextAccessor = null, System.TimeProvider? timeProvider = null) -> void
-Encina.Encina.Stream<TItem>(Encina.IStreamRequest<TItem>! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<LanguageExt.Either<Encina.EncinaError, TItem>>!
+Encina.Encina.Stream<TItem>(Encina.IStreamRequest<TItem>! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<LanguageExt.Either<Encina.EncinaError!, TItem>>!
 Encina.StreamHandlerCallback<TItem>
 Encina.EncinaConfiguration
 Encina.EncinaConfiguration.AddPipelineBehavior(System.Type! pipelineBehaviorType) -> Encina.EncinaConfiguration!
@@ -158,12 +157,12 @@ Encina.EncinaConfiguration.AddStreamPipelineBehavior(System.Type! streamBehavior
 Encina.EncinaConfiguration.AddStreamPipelineBehavior(System.Type! streamBehaviorType, Encina.PipelineStage stage, int order = 0) -> Encina.EncinaConfiguration!
 Encina.EncinaConfiguration.AddStreamPipelineBehavior<TBehavior>() -> Encina.EncinaConfiguration!
 Encina.EncinaConfiguration.AddStreamPipelineBehavior<TBehavior>(Encina.PipelineStage stage, int order = 0) -> Encina.EncinaConfiguration!
-static Encina.EncinaError.implicit operator Encina.EncinaError(string! message) -> Encina.EncinaError
-static Encina.EncinaError.implicit operator Encina.EncinaError(System.Exception! exception) -> Encina.EncinaError
-static Encina.EncinaError.New(string! message) -> Encina.EncinaError
-static Encina.EncinaError.New(string! message, System.Exception? exception) -> Encina.EncinaError
-static Encina.EncinaError.New(System.Exception! exception) -> Encina.EncinaError
-static Encina.EncinaError.New(System.Exception! exception, string! message) -> Encina.EncinaError
+static Encina.EncinaError.implicit operator Encina.EncinaError(string! message) -> Encina.EncinaError!
+static Encina.EncinaError.implicit operator Encina.EncinaError(System.Exception! exception) -> Encina.EncinaError!
+static Encina.EncinaError.New(string! message) -> Encina.EncinaError!
+static Encina.EncinaError.New(string! message, System.Exception? exception) -> Encina.EncinaError!
+static Encina.EncinaError.New(System.Exception! exception) -> Encina.EncinaError!
+static Encina.EncinaError.New(System.Exception! exception, string! message) -> Encina.EncinaError!
 static Encina.RequestContext.Create(System.TimeProvider? timeProvider = null) -> Encina.IRequestContext!
 static Encina.RequestContext.CreateAnonymousAt(System.DateTimeOffset timestamp, string! correlationId, string? tenantId = null, string? idempotencyKey = null) -> Encina.IRequestContext!
 static Encina.RequestContext.CreateForTest(string? tenantId = null, string? idempotencyKey = null, string? correlationId = null, System.TimeProvider? timeProvider = null) -> Encina.IRequestContext!
@@ -214,7 +213,7 @@ Encina.RequestIdentityOptions.TenantIdClaimTypes.get -> System.Collections.Gener
 Encina.RequestIdentityErrorCodes
 const Encina.RequestIdentityErrorCodes.ScopeConflict = "encina.identity.scope_conflict" -> string!
 Encina.RequestIdentityErrors
-static Encina.RequestIdentityErrors.ScopeConflict(Encina.IdentityKind ambientKind, Encina.IdentityKind requestedKind) -> Encina.EncinaError
+static Encina.RequestIdentityErrors.ScopeConflict(Encina.IdentityKind ambientKind, Encina.IdentityKind requestedKind) -> Encina.EncinaError!
 Encina.RequestIdentityServiceCollectionExtensions
 static Encina.RequestIdentityServiceCollectionExtensions.AddEncinaRequestIdentity(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Encina.RequestIdentityOptions!>? configure = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Encina.ServiceCollectionExtensions.AddApplicationMessaging(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, params System.Reflection.Assembly![]! assemblies) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
@@ -222,9 +221,9 @@ static Encina.ServiceCollectionExtensions.AddApplicationMessaging(this Microsoft
 static Encina.ServiceCollectionExtensions.AddEncina(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, params System.Reflection.Assembly![]! assemblies) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Encina.ServiceCollectionExtensions.AddEncina(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Encina.EncinaConfiguration!>? configure, params System.Reflection.Assembly![]! assemblies) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 Encina.EncinaErrorExtensions
-static Encina.EncinaErrorExtensions.GetCode(this Encina.EncinaError error) -> LanguageExt.Option<string!>
-static Encina.EncinaErrorExtensions.GetDetails(this Encina.EncinaError error) -> System.Collections.Generic.IReadOnlyDictionary<string!, object?>!
-static Encina.EncinaErrorExtensions.GetMetadata(this Encina.EncinaError error) -> System.Collections.Generic.IReadOnlyDictionary<string!, object?>!
+static Encina.EncinaErrorExtensions.GetCode(this Encina.EncinaError!error) -> LanguageExt.Option<string!>
+static Encina.EncinaErrorExtensions.GetDetails(this Encina.EncinaError!error) -> System.Collections.Generic.IReadOnlyDictionary<string!, object?>!
+static Encina.EncinaErrorExtensions.GetMetadata(this Encina.EncinaError!error) -> System.Collections.Generic.IReadOnlyDictionary<string!, object?>!
 const Encina.EncinaErrorCodes.NotificationMultipleFailures = "encina.notification.multiple_failures" -> string!
 Encina.NotificationDispatchOptions
 Encina.NotificationDispatchOptions.NotificationDispatchOptions() -> void
@@ -248,10 +247,10 @@ Encina.Validation.ValidationError.PropertyName.init -> void
 Encina.Validation.ValidationError.ValidationError(string? PropertyName, string! ErrorMessage) -> void
 Encina.Validation.ValidationOrchestrator
 Encina.Validation.ValidationOrchestrator.ValidationOrchestrator(Encina.Validation.IValidationProvider! validationProvider) -> void
-Encina.Validation.ValidationOrchestrator.ValidateAsync<TRequest, TResponse>(TRequest request, Encina.IRequestContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>
+Encina.Validation.ValidationOrchestrator.ValidateAsync<TRequest, TResponse>(TRequest request, Encina.IRequestContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>
 Encina.Validation.ValidationPipelineBehavior<TRequest, TResponse>
 Encina.Validation.ValidationPipelineBehavior<TRequest, TResponse>.ValidationPipelineBehavior(Encina.Validation.ValidationOrchestrator! orchestrator) -> void
-Encina.Validation.ValidationPipelineBehavior<TRequest, TResponse>.Handle(TRequest request, Encina.IRequestContext! context, Encina.RequestHandlerCallback<TResponse>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, TResponse>>
+Encina.Validation.ValidationPipelineBehavior<TRequest, TResponse>.Handle(TRequest request, Encina.IRequestContext! context, Encina.RequestHandlerCallback<TResponse>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TResponse>>
 Encina.Validation.ValidationResult
 Encina.Validation.ValidationResult.Errors.get -> System.Collections.Immutable.ImmutableArray<Encina.Validation.ValidationError!>
 Encina.Validation.ValidationResult.IsInvalid.get -> bool
@@ -293,17 +292,17 @@ const Encina.EncinaErrorCodes.AuthorizationForbidden = "encina.authorization.for
 const Encina.EncinaErrorCodes.AuthorizationPolicyFailed = "encina.authorization.policy_failed" -> string!
 const Encina.EncinaErrorCodes.AuthorizationResourceDenied = "encina.authorization.resource_denied" -> string!
 const Encina.EncinaErrorCodes.ValidationFailed = "encina.validation.failed" -> string!
-static Encina.EncinaErrors.Forbidden(string? policy = null, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? details = null) -> Encina.EncinaError
-static Encina.EncinaErrors.Unauthenticated(System.Collections.Generic.IReadOnlyDictionary<string!, object?>? details = null) -> Encina.EncinaError
-static Encina.EncinaErrors.Unauthorized(System.Collections.Generic.IReadOnlyDictionary<string!, object?>? details = null) -> Encina.EncinaError
-static Encina.EncinaErrors.Validation(string! message, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? details = null) -> Encina.EncinaError
+static Encina.EncinaErrors.Forbidden(string? policy = null, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? details = null) -> Encina.EncinaError!
+static Encina.EncinaErrors.Unauthenticated(System.Collections.Generic.IReadOnlyDictionary<string!, object?>? details = null) -> Encina.EncinaError!
+static Encina.EncinaErrors.Unauthorized(System.Collections.Generic.IReadOnlyDictionary<string!, object?>? details = null) -> Encina.EncinaError!
+static Encina.EncinaErrors.Validation(string! message, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? details = null) -> Encina.EncinaError!
 Encina.Modules.IModuleHandlerRegistry
 Encina.Modules.IModuleHandlerRegistry.BelongsToModule(System.Type! handlerType, string! moduleName) -> bool
 Encina.Modules.IModuleHandlerRegistry.BelongsToModule<TModule>(System.Type! handlerType) -> bool
 Encina.Modules.IModuleHandlerRegistry.GetModule(System.Type! handlerType) -> Encina.Modules.IModule?
 Encina.Modules.IModuleHandlerRegistry.GetModuleName(System.Type! handlerType) -> string?
 Encina.Modules.IModulePipelineBehavior<TModule, TRequest, TResponse>
-Encina.Modules.IModulePipelineBehavior<TModule, TRequest, TResponse>.Handle(TRequest request, Encina.IRequestContext! context, Encina.RequestHandlerCallback<TResponse>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, TResponse>>
+Encina.Modules.IModulePipelineBehavior<TModule, TRequest, TResponse>.Handle(TRequest request, Encina.IRequestContext! context, Encina.RequestHandlerCallback<TResponse>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TResponse>>
 Encina.Modules.ModuleBehaviorServiceCollectionExtensions
 static Encina.Modules.ModuleBehaviorServiceCollectionExtensions.AddEncinaModuleBehavior<TModule, TRequest, TResponse, TBehavior>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Encina.Modules.ModuleBehaviorServiceCollectionExtensions.AddEncinaModuleBehavior<TModule, TRequest, TResponse, TBehavior>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Microsoft.Extensions.DependencyInjection.ServiceLifetime lifetime) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
@@ -368,7 +367,7 @@ Encina.Modules.Isolation.ModuleIsolationViolationException.ModuleIsolationViolat
 Encina.Modules.Isolation.ModuleIsolationViolationException.ModuleIsolationViolationException(string! moduleName, System.Collections.Generic.IEnumerable<string!>! attemptedSchemas, System.Collections.Generic.IEnumerable<string!>! allowedSchemas, string? sqlStatement) -> void
 Encina.Modules.Isolation.ModuleIsolationViolationException.ModuleName.get -> string!
 Encina.Modules.Isolation.ModuleIsolationViolationException.SqlStatement.get -> string?
-Encina.Modules.Isolation.ModuleIsolationViolationException.ToEncinaError() -> Encina.EncinaError
+Encina.Modules.Isolation.ModuleIsolationViolationException.ToEncinaError() -> Encina.EncinaError!
 Encina.Modules.Isolation.ModuleIsolationViolationException.UnauthorizedSchemas.get -> System.Collections.Generic.IReadOnlySet<string!>!
 const Encina.Modules.Isolation.ModuleIsolationViolationException.ErrorCode = "Encina.ModuleIsolationViolation" -> string!
 Encina.Modules.Isolation.ModuleSchemaOptions
@@ -447,9 +446,9 @@ Encina.IEncinaPipelineInspector
 Encina.IEncinaPipelineInspector.DescribeAsync<TRequest, TResponse>(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Encina.PipelineStepDescription!>!>
 Encina.IEncinaPipelineInspector.DescribeStreamAsync<TRequest, TItem>(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Encina.PipelineStepDescription!>!>
 Encina.IRequestErrorProcessor<TRequest, TResponse>
-Encina.IRequestErrorProcessor<TRequest, TResponse>.Process(TRequest request, Encina.IRequestContext! context, Encina.EncinaError failure, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask
+Encina.IRequestErrorProcessor<TRequest, TResponse>.Process(TRequest request, Encina.IRequestContext! context, Encina.EncinaError!failure, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask
 Encina.IRequestPostCommitProcessor<TRequest, TResponse>
-Encina.IRequestPostCommitProcessor<TRequest, TResponse>.Process(TRequest request, Encina.IRequestContext! context, TResponse response, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>
+Encina.IRequestPostCommitProcessor<TRequest, TResponse>.Process(TRequest request, Encina.IRequestContext! context, TResponse response, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>
 Encina.Modules.Isolation.ModuleSchemaRegistry.ModuleSchemaRegistry(Encina.Modules.Isolation.ModuleIsolationOptions! options) -> void
 Encina.Modules.Isolation.ModuleSchemaRegistry.ValidateSqlAccess(string! moduleName, string! sql) -> Encina.Modules.Isolation.SchemaAccessValidationResult
 Encina.Modules.Isolation.PermissionScript
@@ -595,17 +594,17 @@ Encina.Sharding.AggregationResult<T>.ShardsQueried.init -> void
 Encina.Sharding.AggregationResult<T>.Value.get -> T
 Encina.Sharding.AggregationResult<T>.Value.init -> void
 Encina.Sharding.Extensions.ShardedAggregationExtensions
-static Encina.Sharding.Extensions.ShardedAggregationExtensions.CountAcrossShardsAsync<TEntity, TId>(this Encina.Sharding.IFunctionalShardedRepository<TEntity!, TId>! repository, System.Linq.Expressions.Expression<System.Func<TEntity!, bool>!>! predicate, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, Encina.Sharding.AggregationResult<long>!>>!
-static Encina.Sharding.Extensions.ShardedAggregationExtensions.SumAcrossShardsAsync<TEntity, TId, TValue>(this Encina.Sharding.IFunctionalShardedRepository<TEntity!, TId>! repository, System.Linq.Expressions.Expression<System.Func<TEntity!, TValue>!>! selector, System.Linq.Expressions.Expression<System.Func<TEntity!, bool>!>? predicate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, Encina.Sharding.AggregationResult<TValue>!>>!
-static Encina.Sharding.Extensions.ShardedAggregationExtensions.AvgAcrossShardsAsync<TEntity, TId, TValue>(this Encina.Sharding.IFunctionalShardedRepository<TEntity!, TId>! repository, System.Linq.Expressions.Expression<System.Func<TEntity!, TValue>!>! selector, System.Linq.Expressions.Expression<System.Func<TEntity!, bool>!>? predicate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, Encina.Sharding.AggregationResult<TValue>!>>!
-static Encina.Sharding.Extensions.ShardedAggregationExtensions.MinAcrossShardsAsync<TEntity, TId, TValue>(this Encina.Sharding.IFunctionalShardedRepository<TEntity!, TId>! repository, System.Linq.Expressions.Expression<System.Func<TEntity!, TValue>!>! selector, System.Linq.Expressions.Expression<System.Func<TEntity!, bool>!>? predicate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, Encina.Sharding.AggregationResult<TValue?>!>>!
-static Encina.Sharding.Extensions.ShardedAggregationExtensions.MaxAcrossShardsAsync<TEntity, TId, TValue>(this Encina.Sharding.IFunctionalShardedRepository<TEntity!, TId>! repository, System.Linq.Expressions.Expression<System.Func<TEntity!, TValue>!>! selector, System.Linq.Expressions.Expression<System.Func<TEntity!, bool>!>? predicate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, Encina.Sharding.AggregationResult<TValue?>!>>!
+static Encina.Sharding.Extensions.ShardedAggregationExtensions.CountAcrossShardsAsync<TEntity, TId>(this Encina.Sharding.IFunctionalShardedRepository<TEntity!, TId>! repository, System.Linq.Expressions.Expression<System.Func<TEntity!, bool>!>! predicate, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.AggregationResult<long>!>>!
+static Encina.Sharding.Extensions.ShardedAggregationExtensions.SumAcrossShardsAsync<TEntity, TId, TValue>(this Encina.Sharding.IFunctionalShardedRepository<TEntity!, TId>! repository, System.Linq.Expressions.Expression<System.Func<TEntity!, TValue>!>! selector, System.Linq.Expressions.Expression<System.Func<TEntity!, bool>!>? predicate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.AggregationResult<TValue>!>>!
+static Encina.Sharding.Extensions.ShardedAggregationExtensions.AvgAcrossShardsAsync<TEntity, TId, TValue>(this Encina.Sharding.IFunctionalShardedRepository<TEntity!, TId>! repository, System.Linq.Expressions.Expression<System.Func<TEntity!, TValue>!>! selector, System.Linq.Expressions.Expression<System.Func<TEntity!, bool>!>? predicate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.AggregationResult<TValue>!>>!
+static Encina.Sharding.Extensions.ShardedAggregationExtensions.MinAcrossShardsAsync<TEntity, TId, TValue>(this Encina.Sharding.IFunctionalShardedRepository<TEntity!, TId>! repository, System.Linq.Expressions.Expression<System.Func<TEntity!, TValue>!>! selector, System.Linq.Expressions.Expression<System.Func<TEntity!, bool>!>? predicate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.AggregationResult<TValue?>!>>!
+static Encina.Sharding.Extensions.ShardedAggregationExtensions.MaxAcrossShardsAsync<TEntity, TId, TValue>(this Encina.Sharding.IFunctionalShardedRepository<TEntity!, TId>! repository, System.Linq.Expressions.Expression<System.Func<TEntity!, TValue>!>! selector, System.Linq.Expressions.Expression<System.Func<TEntity!, bool>!>? predicate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.AggregationResult<TValue?>!>>!
 Encina.Sharding.IShardedAggregationSupport<TEntity, TId>
-Encina.Sharding.IShardedAggregationSupport<TEntity, TId>.CountAcrossShardsAsync(System.Linq.Expressions.Expression<System.Func<TEntity!, bool>!>! predicate, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, Encina.Sharding.AggregationResult<long>!>>!
-Encina.Sharding.IShardedAggregationSupport<TEntity, TId>.SumAcrossShardsAsync<TValue>(System.Linq.Expressions.Expression<System.Func<TEntity!, TValue>!>! selector, System.Linq.Expressions.Expression<System.Func<TEntity!, bool>!>? predicate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, Encina.Sharding.AggregationResult<TValue>!>>!
-Encina.Sharding.IShardedAggregationSupport<TEntity, TId>.AvgAcrossShardsAsync<TValue>(System.Linq.Expressions.Expression<System.Func<TEntity!, TValue>!>! selector, System.Linq.Expressions.Expression<System.Func<TEntity!, bool>!>? predicate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, Encina.Sharding.AggregationResult<TValue>!>>!
-Encina.Sharding.IShardedAggregationSupport<TEntity, TId>.MinAcrossShardsAsync<TValue>(System.Linq.Expressions.Expression<System.Func<TEntity!, TValue>!>! selector, System.Linq.Expressions.Expression<System.Func<TEntity!, bool>!>? predicate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, Encina.Sharding.AggregationResult<TValue?>!>>!
-Encina.Sharding.IShardedAggregationSupport<TEntity, TId>.MaxAcrossShardsAsync<TValue>(System.Linq.Expressions.Expression<System.Func<TEntity!, TValue>!>! selector, System.Linq.Expressions.Expression<System.Func<TEntity!, bool>!>? predicate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, Encina.Sharding.AggregationResult<TValue?>!>>!
+Encina.Sharding.IShardedAggregationSupport<TEntity, TId>.CountAcrossShardsAsync(System.Linq.Expressions.Expression<System.Func<TEntity!, bool>!>! predicate, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.AggregationResult<long>!>>!
+Encina.Sharding.IShardedAggregationSupport<TEntity, TId>.SumAcrossShardsAsync<TValue>(System.Linq.Expressions.Expression<System.Func<TEntity!, TValue>!>! selector, System.Linq.Expressions.Expression<System.Func<TEntity!, bool>!>? predicate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.AggregationResult<TValue>!>>!
+Encina.Sharding.IShardedAggregationSupport<TEntity, TId>.AvgAcrossShardsAsync<TValue>(System.Linq.Expressions.Expression<System.Func<TEntity!, TValue>!>! selector, System.Linq.Expressions.Expression<System.Func<TEntity!, bool>!>? predicate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.AggregationResult<TValue>!>>!
+Encina.Sharding.IShardedAggregationSupport<TEntity, TId>.MinAcrossShardsAsync<TValue>(System.Linq.Expressions.Expression<System.Func<TEntity!, TValue>!>! selector, System.Linq.Expressions.Expression<System.Func<TEntity!, bool>!>? predicate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.AggregationResult<TValue?>!>>!
+Encina.Sharding.IShardedAggregationSupport<TEntity, TId>.MaxAcrossShardsAsync<TValue>(System.Linq.Expressions.Expression<System.Func<TEntity!, TValue>!>! selector, System.Linq.Expressions.Expression<System.Func<TEntity!, bool>!>? predicate = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.AggregationResult<TValue?>!>>!
 Encina.Sharding.ShardAggregatePartial<TValue>
 Encina.Sharding.ShardAggregatePartial<TValue>.ShardAggregatePartial(string! ShardId, TValue Sum, long Count, TValue? Min, TValue? Max) -> void
 Encina.Sharding.ShardAggregatePartial<TValue>.ShardId.get -> string!
@@ -639,7 +638,7 @@ static Encina.Sharding.CompoundShardKey.operator !=(Encina.Sharding.CompoundShar
 override Encina.Sharding.CompoundShardKey.ToString() -> string!
 static Encina.Sharding.CompoundShardKey.implicit operator Encina.Sharding.CompoundShardKey!(string! singleComponent) -> Encina.Sharding.CompoundShardKey!
 Encina.Sharding.CompoundShardKeyExtractor
-static Encina.Sharding.CompoundShardKeyExtractor.Extract<TEntity>(TEntity entity) -> LanguageExt.Either<Encina.EncinaError, Encina.Sharding.CompoundShardKey!>
+static Encina.Sharding.CompoundShardKeyExtractor.Extract<TEntity>(TEntity entity) -> LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.CompoundShardKey!>
 Encina.Sharding.Configuration.ScatterGatherOptions
 Encina.Sharding.Configuration.ScatterGatherOptions.AllowPartialResults.get -> bool
 Encina.Sharding.Configuration.ScatterGatherOptions.AllowPartialResults.set -> void
@@ -701,27 +700,27 @@ Encina.Sharding.Configuration.TimeBasedShardRouterOptions.InitialShards.get -> S
 Encina.Sharding.Configuration.TimeBasedShardRouterOptions.InitialShards.set -> void
 override Encina.Sharding.Configuration.TimeBasedShardRouterOptions.ToString() -> string!
 Encina.Sharding.IFunctionalShardedRepository<TEntity, TId>
-Encina.Sharding.IFunctionalShardedRepository<TEntity, TId>.AddAsync(TEntity! entity, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, TEntity!>>!
-Encina.Sharding.IFunctionalShardedRepository<TEntity, TId>.DeleteAsync(TId id, string! shardKey, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
-Encina.Sharding.IFunctionalShardedRepository<TEntity, TId>.GetByIdAsync(TId id, string! shardKey, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, TEntity!>>!
-Encina.Sharding.IFunctionalShardedRepository<TEntity, TId>.GetShardIdForEntity(TEntity! entity) -> LanguageExt.Either<Encina.EncinaError, string!>
-Encina.Sharding.IFunctionalShardedRepository<TEntity, TId>.QueryAllShardsAsync(System.Func<string!, System.Threading.CancellationToken, System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, System.Collections.Generic.IReadOnlyList<TEntity!>!>>!>! queryFactory, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, Encina.Sharding.ShardedQueryResult<TEntity!>!>>!
-Encina.Sharding.IFunctionalShardedRepository<TEntity, TId>.QueryShardsAsync(System.Collections.Generic.IEnumerable<string!>! shardIds, System.Func<string!, System.Threading.CancellationToken, System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, System.Collections.Generic.IReadOnlyList<TEntity!>!>>!>! queryFactory, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, Encina.Sharding.ShardedQueryResult<TEntity!>!>>!
-Encina.Sharding.IFunctionalShardedRepository<TEntity, TId>.UpdateAsync(TEntity! entity, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, TEntity!>>!
+Encina.Sharding.IFunctionalShardedRepository<TEntity, TId>.AddAsync(TEntity! entity, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, TEntity!>>!
+Encina.Sharding.IFunctionalShardedRepository<TEntity, TId>.DeleteAsync(TId id, string! shardKey, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
+Encina.Sharding.IFunctionalShardedRepository<TEntity, TId>.GetByIdAsync(TId id, string! shardKey, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, TEntity!>>!
+Encina.Sharding.IFunctionalShardedRepository<TEntity, TId>.GetShardIdForEntity(TEntity! entity) -> LanguageExt.Either<Encina.EncinaError!, string!>
+Encina.Sharding.IFunctionalShardedRepository<TEntity, TId>.QueryAllShardsAsync(System.Func<string!, System.Threading.CancellationToken, System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyList<TEntity!>!>>!>! queryFactory, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.ShardedQueryResult<TEntity!>!>>!
+Encina.Sharding.IFunctionalShardedRepository<TEntity, TId>.QueryShardsAsync(System.Collections.Generic.IEnumerable<string!>! shardIds, System.Func<string!, System.Threading.CancellationToken, System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyList<TEntity!>!>>!>! queryFactory, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.ShardedQueryResult<TEntity!>!>>!
+Encina.Sharding.IFunctionalShardedRepository<TEntity, TId>.UpdateAsync(TEntity! entity, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, TEntity!>>!
 Encina.Sharding.ICompoundShardable
 Encina.Sharding.ICompoundShardable.GetCompoundShardKey() -> Encina.Sharding.CompoundShardKey!
 Encina.Sharding.IShardable
 Encina.Sharding.IShardable.GetShardKey() -> string!
 Encina.Sharding.IShardRouter
 Encina.Sharding.IShardRouter.GetAllShardIds() -> System.Collections.Generic.IReadOnlyList<string!>!
-Encina.Sharding.IShardRouter.GetShardConnectionString(string! shardId) -> LanguageExt.Either<Encina.EncinaError, string!>
-Encina.Sharding.IShardRouter.GetShardId(Encina.Sharding.CompoundShardKey! key) -> LanguageExt.Either<Encina.EncinaError, string!>
-Encina.Sharding.IShardRouter.GetShardId(string! shardKey) -> LanguageExt.Either<Encina.EncinaError, string!>
+Encina.Sharding.IShardRouter.GetShardConnectionString(string! shardId) -> LanguageExt.Either<Encina.EncinaError!, string!>
+Encina.Sharding.IShardRouter.GetShardId(Encina.Sharding.CompoundShardKey! key) -> LanguageExt.Either<Encina.EncinaError!, string!>
+Encina.Sharding.IShardRouter.GetShardId(string! shardKey) -> LanguageExt.Either<Encina.EncinaError!, string!>
 Encina.Sharding.IShardRouter.GetColocationGroup(System.Type! entityType) -> Encina.Sharding.Colocation.IColocationGroup?
-Encina.Sharding.IShardRouter.GetShardIds(Encina.Sharding.CompoundShardKey! partialKey) -> LanguageExt.Either<Encina.EncinaError, System.Collections.Generic.IReadOnlyList<string!>!>
+Encina.Sharding.IShardRouter.GetShardIds(Encina.Sharding.CompoundShardKey! partialKey) -> LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyList<string!>!>
 Encina.Sharding.IShardRouter<TEntity>
-Encina.Sharding.IShardRouter<TEntity>.GetShardId(TEntity entity) -> LanguageExt.Either<Encina.EncinaError, string!>
-Encina.Sharding.IShardRouter<TEntity>.GetShardIds(TEntity entity) -> LanguageExt.Either<Encina.EncinaError, System.Collections.Generic.IReadOnlyList<string!>!>
+Encina.Sharding.IShardRouter<TEntity>.GetShardId(TEntity entity) -> LanguageExt.Either<Encina.EncinaError!, string!>
+Encina.Sharding.IShardRouter<TEntity>.GetShardIds(TEntity entity) -> LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyList<string!>!>
 Encina.Sharding.Routing.AffectedKeyRange
 Encina.Sharding.Routing.AffectedKeyRange.AffectedKeyRange(ulong RingStart, ulong RingEnd, string! PreviousShardId, string! NewShardId) -> void
 Encina.Sharding.Routing.AffectedKeyRange.NewShardId.get -> string!
@@ -736,10 +735,10 @@ Encina.Sharding.Routing.CompoundShardRouter
 Encina.Sharding.Routing.CompoundShardRouter.CompoundShardRouter(Encina.Sharding.ShardTopology! topology, Encina.Sharding.Routing.CompoundShardRouterOptions! options, Encina.Sharding.Colocation.ColocationGroupRegistry? colocationRegistry = null) -> void
 Encina.Sharding.Routing.CompoundShardRouter.GetColocationGroup(System.Type! entityType) -> Encina.Sharding.Colocation.IColocationGroup?
 Encina.Sharding.Routing.CompoundShardRouter.GetAllShardIds() -> System.Collections.Generic.IReadOnlyList<string!>!
-Encina.Sharding.Routing.CompoundShardRouter.GetShardConnectionString(string! shardId) -> LanguageExt.Either<Encina.EncinaError, string!>
-Encina.Sharding.Routing.CompoundShardRouter.GetShardId(Encina.Sharding.CompoundShardKey! key) -> LanguageExt.Either<Encina.EncinaError, string!>
-Encina.Sharding.Routing.CompoundShardRouter.GetShardId(string! shardKey) -> LanguageExt.Either<Encina.EncinaError, string!>
-Encina.Sharding.Routing.CompoundShardRouter.GetShardIds(Encina.Sharding.CompoundShardKey! partialKey) -> LanguageExt.Either<Encina.EncinaError, System.Collections.Generic.IReadOnlyList<string!>!>
+Encina.Sharding.Routing.CompoundShardRouter.GetShardConnectionString(string! shardId) -> LanguageExt.Either<Encina.EncinaError!, string!>
+Encina.Sharding.Routing.CompoundShardRouter.GetShardId(Encina.Sharding.CompoundShardKey! key) -> LanguageExt.Either<Encina.EncinaError!, string!>
+Encina.Sharding.Routing.CompoundShardRouter.GetShardId(string! shardKey) -> LanguageExt.Either<Encina.EncinaError!, string!>
+Encina.Sharding.Routing.CompoundShardRouter.GetShardIds(Encina.Sharding.CompoundShardKey! partialKey) -> LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyList<string!>!>
 Encina.Sharding.Routing.CompoundShardRouterOptions
 Encina.Sharding.Routing.CompoundShardRouterOptions.ComponentRouters.get -> System.Collections.Generic.Dictionary<int, Encina.Sharding.IShardRouter!>!
 Encina.Sharding.Routing.CompoundShardRouterOptions.CompoundShardRouterOptions() -> void
@@ -752,10 +751,10 @@ Encina.Sharding.Routing.DirectoryShardRouter.DirectoryShardRouter(Encina.Shardin
 Encina.Sharding.Routing.DirectoryShardRouter.GetColocationGroup(System.Type! entityType) -> Encina.Sharding.Colocation.IColocationGroup?
 Encina.Sharding.Routing.DirectoryShardRouter.GetAllShardIds() -> System.Collections.Generic.IReadOnlyList<string!>!
 Encina.Sharding.Routing.DirectoryShardRouter.GetMapping(string! key) -> string?
-Encina.Sharding.Routing.DirectoryShardRouter.GetShardConnectionString(string! shardId) -> LanguageExt.Either<Encina.EncinaError, string!>
-Encina.Sharding.Routing.DirectoryShardRouter.GetShardId(Encina.Sharding.CompoundShardKey! key) -> LanguageExt.Either<Encina.EncinaError, string!>
-Encina.Sharding.Routing.DirectoryShardRouter.GetShardId(string! shardKey) -> LanguageExt.Either<Encina.EncinaError, string!>
-Encina.Sharding.Routing.DirectoryShardRouter.GetShardIds(Encina.Sharding.CompoundShardKey! partialKey) -> LanguageExt.Either<Encina.EncinaError, System.Collections.Generic.IReadOnlyList<string!>!>
+Encina.Sharding.Routing.DirectoryShardRouter.GetShardConnectionString(string! shardId) -> LanguageExt.Either<Encina.EncinaError!, string!>
+Encina.Sharding.Routing.DirectoryShardRouter.GetShardId(Encina.Sharding.CompoundShardKey! key) -> LanguageExt.Either<Encina.EncinaError!, string!>
+Encina.Sharding.Routing.DirectoryShardRouter.GetShardId(string! shardKey) -> LanguageExt.Either<Encina.EncinaError!, string!>
+Encina.Sharding.Routing.DirectoryShardRouter.GetShardIds(Encina.Sharding.CompoundShardKey! partialKey) -> LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyList<string!>!>
 Encina.Sharding.Routing.DirectoryShardRouter.RemoveMapping(string! key) -> bool
 Encina.Sharding.Routing.GeoRegion
 Encina.Sharding.Routing.GeoRegion.FallbackRegionCode.get -> string?
@@ -767,10 +766,10 @@ Encina.Sharding.Routing.GeoShardRouter
 Encina.Sharding.Routing.GeoShardRouter.GeoShardRouter(Encina.Sharding.ShardTopology! topology, System.Collections.Generic.IEnumerable<Encina.Sharding.Routing.GeoRegion!>! regions, System.Func<string!, string!>! regionResolver, Encina.Sharding.Routing.GeoShardRouterOptions? options = null, Encina.Sharding.Colocation.ColocationGroupRegistry? colocationRegistry = null) -> void
 Encina.Sharding.Routing.GeoShardRouter.GetColocationGroup(System.Type! entityType) -> Encina.Sharding.Colocation.IColocationGroup?
 Encina.Sharding.Routing.GeoShardRouter.GetAllShardIds() -> System.Collections.Generic.IReadOnlyList<string!>!
-Encina.Sharding.Routing.GeoShardRouter.GetShardConnectionString(string! shardId) -> LanguageExt.Either<Encina.EncinaError, string!>
-Encina.Sharding.Routing.GeoShardRouter.GetShardId(Encina.Sharding.CompoundShardKey! key) -> LanguageExt.Either<Encina.EncinaError, string!>
-Encina.Sharding.Routing.GeoShardRouter.GetShardId(string! shardKey) -> LanguageExt.Either<Encina.EncinaError, string!>
-Encina.Sharding.Routing.GeoShardRouter.GetShardIds(Encina.Sharding.CompoundShardKey! partialKey) -> LanguageExt.Either<Encina.EncinaError, System.Collections.Generic.IReadOnlyList<string!>!>
+Encina.Sharding.Routing.GeoShardRouter.GetShardConnectionString(string! shardId) -> LanguageExt.Either<Encina.EncinaError!, string!>
+Encina.Sharding.Routing.GeoShardRouter.GetShardId(Encina.Sharding.CompoundShardKey! key) -> LanguageExt.Either<Encina.EncinaError!, string!>
+Encina.Sharding.Routing.GeoShardRouter.GetShardId(string! shardKey) -> LanguageExt.Either<Encina.EncinaError!, string!>
+Encina.Sharding.Routing.GeoShardRouter.GetShardIds(Encina.Sharding.CompoundShardKey! partialKey) -> LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyList<string!>!>
 Encina.Sharding.Routing.GeoShardRouterOptions
 Encina.Sharding.Routing.GeoShardRouterOptions.CompoundRegionResolver.get -> System.Func<Encina.Sharding.CompoundShardKey!, string!>?
 Encina.Sharding.Routing.GeoShardRouterOptions.CompoundRegionResolver.set -> void
@@ -782,10 +781,10 @@ Encina.Sharding.Routing.GeoShardRouterOptions.RequireExactMatch.set -> void
 Encina.Sharding.Routing.HashShardRouter
 Encina.Sharding.Routing.HashShardRouter.CalculateAffectedKeyRanges(Encina.Sharding.ShardTopology! oldTopology, Encina.Sharding.ShardTopology! newTopology) -> System.Collections.Generic.IReadOnlyList<Encina.Sharding.Routing.AffectedKeyRange!>!
 Encina.Sharding.Routing.HashShardRouter.GetAllShardIds() -> System.Collections.Generic.IReadOnlyList<string!>!
-Encina.Sharding.Routing.HashShardRouter.GetShardConnectionString(string! shardId) -> LanguageExt.Either<Encina.EncinaError, string!>
-Encina.Sharding.Routing.HashShardRouter.GetShardId(Encina.Sharding.CompoundShardKey! key) -> LanguageExt.Either<Encina.EncinaError, string!>
-Encina.Sharding.Routing.HashShardRouter.GetShardId(string! shardKey) -> LanguageExt.Either<Encina.EncinaError, string!>
-Encina.Sharding.Routing.HashShardRouter.GetShardIds(Encina.Sharding.CompoundShardKey! partialKey) -> LanguageExt.Either<Encina.EncinaError, System.Collections.Generic.IReadOnlyList<string!>!>
+Encina.Sharding.Routing.HashShardRouter.GetShardConnectionString(string! shardId) -> LanguageExt.Either<Encina.EncinaError!, string!>
+Encina.Sharding.Routing.HashShardRouter.GetShardId(Encina.Sharding.CompoundShardKey! key) -> LanguageExt.Either<Encina.EncinaError!, string!>
+Encina.Sharding.Routing.HashShardRouter.GetShardId(string! shardKey) -> LanguageExt.Either<Encina.EncinaError!, string!>
+Encina.Sharding.Routing.HashShardRouter.GetShardIds(Encina.Sharding.CompoundShardKey! partialKey) -> LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyList<string!>!>
 Encina.Sharding.Routing.HashShardRouter.GetColocationGroup(System.Type! entityType) -> Encina.Sharding.Colocation.IColocationGroup?
 Encina.Sharding.Routing.HashShardRouter.HashShardRouter(Encina.Sharding.ShardTopology! topology, Encina.Sharding.Routing.HashShardRouterOptions? options = null, Encina.Sharding.Colocation.ColocationGroupRegistry? colocationRegistry = null) -> void
 Encina.Sharding.Routing.HashShardRouterOptions
@@ -810,10 +809,10 @@ Encina.Sharding.Routing.InMemoryShardDirectoryStore.InMemoryShardDirectoryStore(
 Encina.Sharding.Routing.InMemoryShardDirectoryStore.RemoveMapping(string! key) -> bool
 Encina.Sharding.Routing.RangeShardRouter
 Encina.Sharding.Routing.RangeShardRouter.GetAllShardIds() -> System.Collections.Generic.IReadOnlyList<string!>!
-Encina.Sharding.Routing.RangeShardRouter.GetShardConnectionString(string! shardId) -> LanguageExt.Either<Encina.EncinaError, string!>
-Encina.Sharding.Routing.RangeShardRouter.GetShardId(Encina.Sharding.CompoundShardKey! key) -> LanguageExt.Either<Encina.EncinaError, string!>
-Encina.Sharding.Routing.RangeShardRouter.GetShardId(string! shardKey) -> LanguageExt.Either<Encina.EncinaError, string!>
-Encina.Sharding.Routing.RangeShardRouter.GetShardIds(Encina.Sharding.CompoundShardKey! partialKey) -> LanguageExt.Either<Encina.EncinaError, System.Collections.Generic.IReadOnlyList<string!>!>
+Encina.Sharding.Routing.RangeShardRouter.GetShardConnectionString(string! shardId) -> LanguageExt.Either<Encina.EncinaError!, string!>
+Encina.Sharding.Routing.RangeShardRouter.GetShardId(Encina.Sharding.CompoundShardKey! key) -> LanguageExt.Either<Encina.EncinaError!, string!>
+Encina.Sharding.Routing.RangeShardRouter.GetShardId(string! shardKey) -> LanguageExt.Either<Encina.EncinaError!, string!>
+Encina.Sharding.Routing.RangeShardRouter.GetShardIds(Encina.Sharding.CompoundShardKey! partialKey) -> LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyList<string!>!>
 Encina.Sharding.Routing.RangeShardRouter.GetColocationGroup(System.Type! entityType) -> Encina.Sharding.Colocation.IColocationGroup?
 Encina.Sharding.Routing.RangeShardRouter.RangeShardRouter(Encina.Sharding.ShardTopology! topology, System.Collections.Generic.IEnumerable<Encina.Sharding.Routing.ShardRange!>! ranges, System.StringComparer? comparer = null, Encina.Sharding.Colocation.ColocationGroupRegistry? colocationRegistry = null) -> void
 Encina.Sharding.Routing.ShardRange
@@ -834,9 +833,9 @@ Encina.Sharding.ShardedQueryResult<T>.SuccessfulShards.get -> System.Collections
 Encina.Sharding.ShardedQueryResult<T>.SuccessfulShards.init -> void
 Encina.Sharding.ShardedQueryResult<T>.TotalShardsQueried.get -> int
 Encina.Sharding.ShardFailure
-Encina.Sharding.ShardFailure.Error.get -> Encina.EncinaError
+Encina.Sharding.ShardFailure.Error.get -> Encina.EncinaError!
 Encina.Sharding.ShardFailure.Error.init -> void
-Encina.Sharding.ShardFailure.ShardFailure(string! ShardId, Encina.EncinaError Error) -> void
+Encina.Sharding.ShardFailure.ShardFailure(string! ShardId, Encina.EncinaError!Error) -> void
 Encina.Sharding.ShardFailure.ShardId.get -> string!
 Encina.Sharding.ShardFailure.ShardId.init -> void
 Encina.Sharding.ShardInfo
@@ -866,31 +865,31 @@ Encina.Sharding.ShardTopology.ContainsShard(string! shardId) -> bool
 Encina.Sharding.ShardTopology.Count.get -> int
 Encina.Sharding.ShardTopology.GetActiveShards() -> System.Collections.Generic.IReadOnlyList<Encina.Sharding.ShardInfo!>!
 Encina.Sharding.ShardTopology.GetAllShards() -> System.Collections.Generic.IReadOnlyList<Encina.Sharding.ShardInfo!>!
-Encina.Sharding.ShardTopology.GetConnectionString(string! shardId) -> LanguageExt.Either<Encina.EncinaError, string!>
-Encina.Sharding.ShardTopology.GetShard(string! shardId) -> LanguageExt.Either<Encina.EncinaError, Encina.Sharding.ShardInfo!>
+Encina.Sharding.ShardTopology.GetConnectionString(string! shardId) -> LanguageExt.Either<Encina.EncinaError!, string!>
+Encina.Sharding.ShardTopology.GetShard(string! shardId) -> LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.ShardInfo!>
 Encina.Sharding.ShardTopology.GetColocationGroup(System.Type! entityType) -> Encina.Sharding.Colocation.IColocationGroup?
 Encina.Sharding.ShardTopology.ShardTopology(System.Collections.Generic.IEnumerable<Encina.Sharding.ShardInfo!>! shards) -> void
 Encina.Sharding.ShardTopology.ShardTopology(System.Collections.Generic.IEnumerable<Encina.Sharding.ShardInfo!>! shards, Encina.Sharding.Colocation.ColocationGroupRegistry? colocationRegistry) -> void
 static Encina.Sharding.ShardingServiceCollectionExtensions.AddEncinaSharding<TEntity>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Encina.Sharding.Configuration.ShardingOptions<TEntity>!>! configure) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
-static Encina.Sharding.ShardKeyExtractor.Extract<TEntity>(TEntity entity) -> LanguageExt.Either<Encina.EncinaError, string!>
+static Encina.Sharding.ShardKeyExtractor.Extract<TEntity>(TEntity entity) -> LanguageExt.Either<Encina.EncinaError!, string!>
 Encina.Sharding.Data.IShardedConnectionFactory
-Encina.Sharding.Data.IShardedConnectionFactory.GetAllConnectionsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, System.Collections.Generic.IReadOnlyDictionary<string!, System.Data.IDbConnection!>!>>!
-Encina.Sharding.Data.IShardedConnectionFactory.GetConnectionAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, System.Data.IDbConnection!>>!
-Encina.Sharding.Data.IShardedConnectionFactory.GetConnectionForEntityAsync<TEntity>(TEntity entity, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, System.Data.IDbConnection!>>!
+Encina.Sharding.Data.IShardedConnectionFactory.GetAllConnectionsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyDictionary<string!, System.Data.IDbConnection!>!>>!
+Encina.Sharding.Data.IShardedConnectionFactory.GetConnectionAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, System.Data.IDbConnection!>>!
+Encina.Sharding.Data.IShardedConnectionFactory.GetConnectionForEntityAsync<TEntity>(TEntity entity, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, System.Data.IDbConnection!>>!
 Encina.Sharding.Data.IShardedConnectionFactory<TConnection>
-Encina.Sharding.Data.IShardedConnectionFactory<TConnection>.GetAllConnectionsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, System.Collections.Generic.IReadOnlyDictionary<string!, TConnection!>!>>!
-Encina.Sharding.Data.IShardedConnectionFactory<TConnection>.GetConnectionAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, TConnection!>>!
-Encina.Sharding.Data.IShardedConnectionFactory<TConnection>.GetConnectionForEntityAsync<TEntity>(TEntity entity, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, TConnection!>>!
+Encina.Sharding.Data.IShardedConnectionFactory<TConnection>.GetAllConnectionsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyDictionary<string!, TConnection!>!>>!
+Encina.Sharding.Data.IShardedConnectionFactory<TConnection>.GetConnectionAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, TConnection!>>!
+Encina.Sharding.Data.IShardedConnectionFactory<TConnection>.GetConnectionForEntityAsync<TEntity>(TEntity entity, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, TConnection!>>!
 Encina.Sharding.Data.IShardedDbContextFactory<TContext>
-Encina.Sharding.Data.IShardedDbContextFactory<TContext>.CreateAllContexts() -> LanguageExt.Either<Encina.EncinaError, System.Collections.Generic.IReadOnlyDictionary<string!, TContext!>!>
-Encina.Sharding.Data.IShardedDbContextFactory<TContext>.CreateAllContextsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, System.Collections.Generic.IReadOnlyDictionary<string!, TContext!>!>>
-Encina.Sharding.Data.IShardedDbContextFactory<TContext>.CreateContextForEntity<TEntity>(TEntity entity) -> LanguageExt.Either<Encina.EncinaError, TContext!>
-Encina.Sharding.Data.IShardedDbContextFactory<TContext>.CreateContextForEntityAsync<TEntity>(TEntity entity, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, TContext!>>
-Encina.Sharding.Data.IShardedDbContextFactory<TContext>.CreateContextForShard(string! shardId) -> LanguageExt.Either<Encina.EncinaError, TContext!>
-Encina.Sharding.Data.IShardedDbContextFactory<TContext>.CreateContextForShardAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, TContext!>>
+Encina.Sharding.Data.IShardedDbContextFactory<TContext>.CreateAllContexts() -> LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyDictionary<string!, TContext!>!>
+Encina.Sharding.Data.IShardedDbContextFactory<TContext>.CreateAllContextsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyDictionary<string!, TContext!>!>>
+Encina.Sharding.Data.IShardedDbContextFactory<TContext>.CreateContextForEntity<TEntity>(TEntity entity) -> LanguageExt.Either<Encina.EncinaError!, TContext!>
+Encina.Sharding.Data.IShardedDbContextFactory<TContext>.CreateContextForEntityAsync<TEntity>(TEntity entity, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TContext!>>
+Encina.Sharding.Data.IShardedDbContextFactory<TContext>.CreateContextForShard(string! shardId) -> LanguageExt.Either<Encina.EncinaError!, TContext!>
+Encina.Sharding.Data.IShardedDbContextFactory<TContext>.CreateContextForShardAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TContext!>>
 Encina.Sharding.Execution.ShardedQueryExecutor
-Encina.Sharding.Execution.ShardedQueryExecutor.ExecuteAllAsync<T>(System.Func<string!, System.Threading.CancellationToken, System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, System.Collections.Generic.IReadOnlyList<T>!>>!>! queryFactory, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, Encina.Sharding.ShardedQueryResult<T>!>>!
-Encina.Sharding.Execution.ShardedQueryExecutor.ExecuteAsync<T>(System.Collections.Generic.IEnumerable<string!>! shardIds, System.Func<string!, System.Threading.CancellationToken, System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, System.Collections.Generic.IReadOnlyList<T>!>>!>! queryFactory, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, Encina.Sharding.ShardedQueryResult<T>!>>!
+Encina.Sharding.Execution.ShardedQueryExecutor.ExecuteAllAsync<T>(System.Func<string!, System.Threading.CancellationToken, System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyList<T>!>>!>! queryFactory, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.ShardedQueryResult<T>!>>!
+Encina.Sharding.Execution.ShardedQueryExecutor.ExecuteAsync<T>(System.Collections.Generic.IEnumerable<string!>! shardIds, System.Func<string!, System.Threading.CancellationToken, System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyList<T>!>>!>! queryFactory, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.ShardedQueryResult<T>!>>!
 Encina.Sharding.Execution.ShardedQueryExecutor.ShardedQueryExecutor(Encina.Sharding.ShardTopology! topology, Encina.Sharding.Configuration.ScatterGatherOptions! options, Microsoft.Extensions.Logging.ILogger<Encina.Sharding.Execution.ShardedQueryExecutor!>! logger, Encina.Sharding.Diagnostics.ShardRoutingMetrics? metrics = null) -> void
 Encina.Sharding.Health.IShardedDatabaseHealthMonitor
 Encina.Sharding.Health.IShardedDatabaseHealthMonitor.CheckAllShardsHealthAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Encina.Sharding.Health.ShardedHealthSummary!>!
@@ -932,8 +931,8 @@ Encina.Sharding.DefaultShardTopologyProvider.GetTopology() -> Encina.Sharding.Sh
 Encina.Sharding.IShardTopologyProvider
 Encina.Sharding.IShardTopologyProvider.GetTopology() -> Encina.Sharding.ShardTopology!
 Encina.Sharding.Execution.IShardedQueryExecutor
-Encina.Sharding.Execution.IShardedQueryExecutor.ExecuteAsync<T>(System.Collections.Generic.IEnumerable<string!>! shardIds, System.Func<string!, System.Threading.CancellationToken, System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, System.Collections.Generic.IReadOnlyList<T>!>>!>! queryFactory, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, Encina.Sharding.ShardedQueryResult<T>!>>!
-Encina.Sharding.Execution.IShardedQueryExecutor.ExecuteAllAsync<T>(System.Func<string!, System.Threading.CancellationToken, System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, System.Collections.Generic.IReadOnlyList<T>!>>!>! queryFactory, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, Encina.Sharding.ShardedQueryResult<T>!>>!
+Encina.Sharding.Execution.IShardedQueryExecutor.ExecuteAsync<T>(System.Collections.Generic.IEnumerable<string!>! shardIds, System.Func<string!, System.Threading.CancellationToken, System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyList<T>!>>!>! queryFactory, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.ShardedQueryResult<T>!>>!
+Encina.Sharding.Execution.IShardedQueryExecutor.ExecuteAllAsync<T>(System.Func<string!, System.Threading.CancellationToken, System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyList<T>!>>!>! queryFactory, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.ShardedQueryResult<T>!>>!
 const Encina.Sharding.ShardingErrorCodes.CacheOperationFailed = "encina.sharding.cache_operation_failed" -> string!
 const Encina.Sharding.ShardingErrorCodes.TopologyRefreshFailed = "encina.sharding.topology_refresh_failed" -> string!
 Encina.Sharding.Diagnostics.ShardRoutingMetrics
@@ -1063,7 +1062,7 @@ Encina.Sharding.Colocation.ColocationViolationException.FailedEntityType.get -> 
 Encina.Sharding.Colocation.ColocationViolationException.ExpectedShardKeyType.get -> string?
 Encina.Sharding.Colocation.ColocationViolationException.ActualShardKeyType.get -> string?
 Encina.Sharding.Colocation.ColocationViolationException.Reason.get -> string!
-Encina.Sharding.Colocation.ColocationViolationException.ToEncinaError() -> Encina.EncinaError
+Encina.Sharding.Colocation.ColocationViolationException.ToEncinaError() -> Encina.EncinaError!
 const Encina.Sharding.Colocation.ColocationViolationException.ErrorCode = "Encina.ColocationViolation" -> string!
 Encina.Sharding.Colocation.IColocationGroup
 Encina.Sharding.Colocation.IColocationGroup.RootEntity.get -> System.Type!
@@ -1077,21 +1076,21 @@ const Encina.Sharding.ShardingErrorCodes.ColocationSelfReference = "encina.shard
 Encina.IIdGenerator
 Encina.IIdGenerator.StrategyName.get -> string!
 Encina.IIdGenerator<TId>
-Encina.IIdGenerator<TId>.Generate() -> LanguageExt.Either<Encina.EncinaError, TId>
+Encina.IIdGenerator<TId>.Generate() -> LanguageExt.Either<Encina.EncinaError!, TId>
 Encina.IShardedIdGenerator<TId>
-Encina.IShardedIdGenerator<TId>.Generate(string! shardId) -> LanguageExt.Either<Encina.EncinaError, TId>
-Encina.IShardedIdGenerator<TId>.ExtractShardId(TId id) -> LanguageExt.Either<Encina.EncinaError, string!>
+Encina.IShardedIdGenerator<TId>.Generate(string! shardId) -> LanguageExt.Either<Encina.EncinaError!, TId>
+Encina.IShardedIdGenerator<TId>.ExtractShardId(TId id) -> LanguageExt.Either<Encina.EncinaError!, string!>
 Encina.IdGenerationErrorCodes
 const Encina.IdGenerationErrorCodes.ClockDriftDetected = "encina.idgen.clock_drift_detected" -> string!
 const Encina.IdGenerationErrorCodes.SequenceExhausted = "encina.idgen.sequence_exhausted" -> string!
 const Encina.IdGenerationErrorCodes.InvalidShardId = "encina.idgen.invalid_shard_id" -> string!
 const Encina.IdGenerationErrorCodes.IdParseFailure = "encina.idgen.id_parse_failure" -> string!
 Encina.IdGenerationErrors
-static Encina.IdGenerationErrors.ClockDriftDetected(long driftMilliseconds) -> Encina.EncinaError
-static Encina.IdGenerationErrors.SequenceExhausted(long maxSequence) -> Encina.EncinaError
-static Encina.IdGenerationErrors.InvalidShardId(string? shardId, string! reason) -> Encina.EncinaError
-static Encina.IdGenerationErrors.IdParseFailure(string? value, string! targetType) -> Encina.EncinaError
-static Encina.IdGenerationErrors.IdParseFailure(string? value, string! targetType, System.Exception! exception) -> Encina.EncinaError
+static Encina.IdGenerationErrors.ClockDriftDetected(long driftMilliseconds) -> Encina.EncinaError!
+static Encina.IdGenerationErrors.SequenceExhausted(long maxSequence) -> Encina.EncinaError!
+static Encina.IdGenerationErrors.InvalidShardId(string? shardId, string! reason) -> Encina.EncinaError!
+static Encina.IdGenerationErrors.IdParseFailure(string? value, string! targetType) -> Encina.EncinaError!
+static Encina.IdGenerationErrors.IdParseFailure(string? value, string! targetType, System.Exception! exception) -> Encina.EncinaError!
 const Encina.Sharding.ShardingErrorCodes.NoReplicasConfigured = "encina.sharding.no_replicas_configured" -> string!
 const Encina.Sharding.ShardingErrorCodes.AllReplicasUnhealthy = "encina.sharding.all_replicas_unhealthy" -> string!
 const Encina.Sharding.ShardingErrorCodes.ReplicaConnectionFailed = "encina.sharding.replica_connection_failed" -> string!
@@ -1160,17 +1159,17 @@ Encina.Sharding.ReplicaSelection.ReplicaHealthTracker.GetAllHealthStates(string!
 Encina.Sharding.ReplicaSelection.ReplicaHealthTracker.ReportReplicationLag(string! shardId, string! replicaConnectionString, System.TimeSpan lag) -> void
 Encina.Sharding.ReplicaSelection.ReplicaHealthTracker.GetAvailableReplicas(string! shardId, System.Collections.Generic.IReadOnlyList<string!>! allReplicas, System.TimeSpan? maxAcceptableLag) -> System.Collections.Generic.IReadOnlyList<string!>!
 Encina.Sharding.Data.IShardedReadWriteConnectionFactory
-Encina.Sharding.Data.IShardedReadWriteConnectionFactory.GetReadConnectionAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, System.Data.IDbConnection!>>!
-Encina.Sharding.Data.IShardedReadWriteConnectionFactory.GetWriteConnectionAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, System.Data.IDbConnection!>>!
-Encina.Sharding.Data.IShardedReadWriteConnectionFactory.GetConnectionAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, System.Data.IDbConnection!>>!
-Encina.Sharding.Data.IShardedReadWriteConnectionFactory.GetAllReadConnectionsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, System.Collections.Generic.IReadOnlyDictionary<string!, System.Data.IDbConnection!>!>>!
-Encina.Sharding.Data.IShardedReadWriteConnectionFactory.GetAllWriteConnectionsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, System.Collections.Generic.IReadOnlyDictionary<string!, System.Data.IDbConnection!>!>>!
+Encina.Sharding.Data.IShardedReadWriteConnectionFactory.GetReadConnectionAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, System.Data.IDbConnection!>>!
+Encina.Sharding.Data.IShardedReadWriteConnectionFactory.GetWriteConnectionAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, System.Data.IDbConnection!>>!
+Encina.Sharding.Data.IShardedReadWriteConnectionFactory.GetConnectionAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, System.Data.IDbConnection!>>!
+Encina.Sharding.Data.IShardedReadWriteConnectionFactory.GetAllReadConnectionsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyDictionary<string!, System.Data.IDbConnection!>!>>!
+Encina.Sharding.Data.IShardedReadWriteConnectionFactory.GetAllWriteConnectionsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyDictionary<string!, System.Data.IDbConnection!>!>>!
 Encina.Sharding.Data.IShardedReadWriteConnectionFactory<TConnection>
-Encina.Sharding.Data.IShardedReadWriteConnectionFactory<TConnection>.GetReadConnectionAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, TConnection!>>!
-Encina.Sharding.Data.IShardedReadWriteConnectionFactory<TConnection>.GetWriteConnectionAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, TConnection!>>!
-Encina.Sharding.Data.IShardedReadWriteConnectionFactory<TConnection>.GetConnectionAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, TConnection!>>!
-Encina.Sharding.Data.IShardedReadWriteConnectionFactory<TConnection>.GetAllReadConnectionsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, System.Collections.Generic.IReadOnlyDictionary<string!, TConnection!>!>>!
-Encina.Sharding.Data.IShardedReadWriteConnectionFactory<TConnection>.GetAllWriteConnectionsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, System.Collections.Generic.IReadOnlyDictionary<string!, TConnection!>!>>!
+Encina.Sharding.Data.IShardedReadWriteConnectionFactory<TConnection>.GetReadConnectionAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, TConnection!>>!
+Encina.Sharding.Data.IShardedReadWriteConnectionFactory<TConnection>.GetWriteConnectionAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, TConnection!>>!
+Encina.Sharding.Data.IShardedReadWriteConnectionFactory<TConnection>.GetConnectionAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, TConnection!>>!
+Encina.Sharding.Data.IShardedReadWriteConnectionFactory<TConnection>.GetAllReadConnectionsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyDictionary<string!, TConnection!>!>>!
+Encina.Sharding.Data.IShardedReadWriteConnectionFactory<TConnection>.GetAllWriteConnectionsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyDictionary<string!, TConnection!>!>>!
 Encina.Sharding.ShardedReadWriteOptions
 Encina.Sharding.ShardedReadWriteOptions.ShardedReadWriteOptions() -> void
 Encina.Sharding.ShardedReadWriteOptions.DefaultReplicaStrategy.get -> Encina.Sharding.ReplicaSelection.ReplicaSelectionStrategy
@@ -1185,14 +1184,14 @@ Encina.Sharding.ShardedReadWriteOptions.FallbackToPrimaryWhenNoReplicas.get -> b
 Encina.Sharding.ShardedReadWriteOptions.FallbackToPrimaryWhenNoReplicas.set -> void
 Encina.Sharding.ShardedReadWriteOptions.AddShard(string! shardId, string! primaryConnectionString, System.Collections.Generic.IReadOnlyList<string!>? replicaConnectionStrings = null, Encina.Sharding.ReplicaSelection.ReplicaSelectionStrategy? strategy = null) -> Encina.Sharding.ShardedReadWriteOptions!
 Encina.Sharding.Data.IShardedReadWriteDbContextFactory<TContext>
-Encina.Sharding.Data.IShardedReadWriteDbContextFactory<TContext>.CreateReadContextForShard(string! shardId) -> LanguageExt.Either<Encina.EncinaError, TContext!>
-Encina.Sharding.Data.IShardedReadWriteDbContextFactory<TContext>.CreateWriteContextForShard(string! shardId) -> LanguageExt.Either<Encina.EncinaError, TContext!>
-Encina.Sharding.Data.IShardedReadWriteDbContextFactory<TContext>.CreateContextForShard(string! shardId) -> LanguageExt.Either<Encina.EncinaError, TContext!>
-Encina.Sharding.Data.IShardedReadWriteDbContextFactory<TContext>.CreateAllReadContexts() -> LanguageExt.Either<Encina.EncinaError, System.Collections.Generic.IReadOnlyDictionary<string!, TContext!>!>
-Encina.Sharding.Data.IShardedReadWriteDbContextFactory<TContext>.CreateAllWriteContexts() -> LanguageExt.Either<Encina.EncinaError, System.Collections.Generic.IReadOnlyDictionary<string!, TContext!>!>
-Encina.Sharding.Data.IShardedReadWriteDbContextFactory<TContext>.CreateReadContextForShardAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, TContext!>>
-Encina.Sharding.Data.IShardedReadWriteDbContextFactory<TContext>.CreateWriteContextForShardAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, TContext!>>
-Encina.Sharding.Data.IShardedReadWriteDbContextFactory<TContext>.CreateContextForShardAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, TContext!>>
+Encina.Sharding.Data.IShardedReadWriteDbContextFactory<TContext>.CreateReadContextForShard(string! shardId) -> LanguageExt.Either<Encina.EncinaError!, TContext!>
+Encina.Sharding.Data.IShardedReadWriteDbContextFactory<TContext>.CreateWriteContextForShard(string! shardId) -> LanguageExt.Either<Encina.EncinaError!, TContext!>
+Encina.Sharding.Data.IShardedReadWriteDbContextFactory<TContext>.CreateContextForShard(string! shardId) -> LanguageExt.Either<Encina.EncinaError!, TContext!>
+Encina.Sharding.Data.IShardedReadWriteDbContextFactory<TContext>.CreateAllReadContexts() -> LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyDictionary<string!, TContext!>!>
+Encina.Sharding.Data.IShardedReadWriteDbContextFactory<TContext>.CreateAllWriteContexts() -> LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyDictionary<string!, TContext!>!>
+Encina.Sharding.Data.IShardedReadWriteDbContextFactory<TContext>.CreateReadContextForShardAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TContext!>>
+Encina.Sharding.Data.IShardedReadWriteDbContextFactory<TContext>.CreateWriteContextForShardAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TContext!>>
+Encina.Sharding.Data.IShardedReadWriteDbContextFactory<TContext>.CreateContextForShardAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TContext!>>
 Encina.Sharding.ReplicaSelection.AcceptStaleReadsAttribute
 Encina.Sharding.ReplicaSelection.AcceptStaleReadsAttribute.AcceptStaleReadsAttribute(int maxLagMilliseconds) -> void
 Encina.Sharding.ReplicaSelection.AcceptStaleReadsAttribute.MaxLagMilliseconds.get -> int
@@ -1311,8 +1310,8 @@ Encina.Sharding.ReferenceTables.ShardReplicationResult.RowsUpserted.init -> void
 Encina.Sharding.ReferenceTables.ShardReplicationResult.Duration.get -> System.TimeSpan
 Encina.Sharding.ReferenceTables.ShardReplicationResult.Duration.init -> void
 Encina.Sharding.ReferenceTables.IReferenceTableReplicator
-Encina.Sharding.ReferenceTables.IReferenceTableReplicator.ReplicateAsync<TEntity>(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, Encina.Sharding.ReferenceTables.ReplicationResult!>>!
-Encina.Sharding.ReferenceTables.IReferenceTableReplicator.ReplicateAllAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, Encina.Sharding.ReferenceTables.ReplicationResult!>>!
+Encina.Sharding.ReferenceTables.IReferenceTableReplicator.ReplicateAsync<TEntity>(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.ReferenceTables.ReplicationResult!>>!
+Encina.Sharding.ReferenceTables.IReferenceTableReplicator.ReplicateAllAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.ReferenceTables.ReplicationResult!>>!
 Encina.Sharding.ReferenceTables.IReferenceTableRegistry
 Encina.Sharding.ReferenceTables.IReferenceTableRegistry.IsRegistered<TEntity>() -> bool
 Encina.Sharding.ReferenceTables.IReferenceTableRegistry.IsRegistered(System.Type! entityType) -> bool
@@ -1321,9 +1320,9 @@ Encina.Sharding.ReferenceTables.IReferenceTableRegistry.GetConfiguration(System.
 Encina.Sharding.ReferenceTables.IReferenceTableRegistry.TryGetConfiguration(System.Type! entityType, out Encina.Sharding.ReferenceTables.ReferenceTableConfiguration? configuration) -> bool
 Encina.Sharding.ReferenceTables.IReferenceTableRegistry.GetAllConfigurations() -> System.Collections.Generic.IReadOnlyCollection<Encina.Sharding.ReferenceTables.ReferenceTableConfiguration!>!
 Encina.Sharding.ReferenceTables.IReferenceTableStore
-Encina.Sharding.ReferenceTables.IReferenceTableStore.UpsertAsync<TEntity>(System.Collections.Generic.IEnumerable<TEntity!>! entities, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, int>>!
-Encina.Sharding.ReferenceTables.IReferenceTableStore.GetAllAsync<TEntity>(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, System.Collections.Generic.IReadOnlyList<TEntity!>!>>!
-Encina.Sharding.ReferenceTables.IReferenceTableStore.GetHashAsync<TEntity>(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, string!>>!
+Encina.Sharding.ReferenceTables.IReferenceTableStore.UpsertAsync<TEntity>(System.Collections.Generic.IEnumerable<TEntity!>! entities, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, int>>!
+Encina.Sharding.ReferenceTables.IReferenceTableStore.GetAllAsync<TEntity>(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyList<TEntity!>!>>!
+Encina.Sharding.ReferenceTables.IReferenceTableStore.GetHashAsync<TEntity>(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, string!>>!
 Encina.Sharding.ReferenceTables.ReferenceTableOptions
 Encina.Sharding.ReferenceTables.ReferenceTableOptions.ReferenceTableOptions() -> void
 Encina.Sharding.ReferenceTables.ReferenceTableOptions.RefreshStrategy.get -> Encina.Sharding.ReferenceTables.RefreshStrategy
@@ -1419,25 +1418,25 @@ Encina.Sharding.TimeBased.TierTransition.ToTier.get -> Encina.Sharding.TimeBased
 Encina.Sharding.TimeBased.TierTransition.ToTier.init -> void
 Encina.Sharding.TimeBased.TierTransition.AgeThreshold.get -> System.TimeSpan
 Encina.Sharding.TimeBased.ITimeBasedShardRouter
-Encina.Sharding.TimeBased.ITimeBasedShardRouter.RouteByTimestampAsync(System.DateTime timestamp, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, string!>>!
-Encina.Sharding.TimeBased.ITimeBasedShardRouter.GetShardsInRangeAsync(System.DateTime from, System.DateTime toExclusive, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, System.Collections.Generic.IReadOnlyList<string!>!>>!
-Encina.Sharding.TimeBased.ITimeBasedShardRouter.RouteWriteByTimestampAsync(System.DateTime timestamp, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, string!>>!
-Encina.Sharding.TimeBased.ITimeBasedShardRouter.GetShardTier(string! shardId) -> LanguageExt.Either<Encina.EncinaError, Encina.Sharding.TimeBased.ShardTier>
-Encina.Sharding.TimeBased.ITimeBasedShardRouter.GetShardTierInfo(string! shardId) -> LanguageExt.Either<Encina.EncinaError, Encina.Sharding.TimeBased.ShardTierInfo!>
+Encina.Sharding.TimeBased.ITimeBasedShardRouter.RouteByTimestampAsync(System.DateTime timestamp, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, string!>>!
+Encina.Sharding.TimeBased.ITimeBasedShardRouter.GetShardsInRangeAsync(System.DateTime from, System.DateTime toExclusive, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyList<string!>!>>!
+Encina.Sharding.TimeBased.ITimeBasedShardRouter.RouteWriteByTimestampAsync(System.DateTime timestamp, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, string!>>!
+Encina.Sharding.TimeBased.ITimeBasedShardRouter.GetShardTier(string! shardId) -> LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.TimeBased.ShardTier>
+Encina.Sharding.TimeBased.ITimeBasedShardRouter.GetShardTierInfo(string! shardId) -> LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.TimeBased.ShardTierInfo!>
 Encina.Sharding.TimeBased.TimeBasedShardRouter
 Encina.Sharding.TimeBased.TimeBasedShardRouter.TimeBasedShardRouter(Encina.Sharding.ShardTopology! topology, System.Collections.Generic.IEnumerable<Encina.Sharding.TimeBased.ShardTierInfo!>! tierInfos, Encina.Sharding.TimeBased.ShardPeriod period, System.DayOfWeek weekStart = System.DayOfWeek.Monday, Encina.Sharding.Colocation.ColocationGroupRegistry? colocationRegistry = null, Encina.Sharding.TimeBased.IShardFallbackCreator? fallbackCreator = null) -> void
 Encina.Sharding.TimeBased.TimeBasedShardRouter.Period.get -> Encina.Sharding.TimeBased.ShardPeriod
 Encina.Sharding.TimeBased.TimeBasedShardRouter.WeekStart.get -> System.DayOfWeek
-Encina.Sharding.TimeBased.TimeBasedShardRouter.RouteByTimestampAsync(System.DateTime timestamp, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, string!>>!
-Encina.Sharding.TimeBased.TimeBasedShardRouter.RouteWriteByTimestampAsync(System.DateTime timestamp, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, string!>>!
-Encina.Sharding.TimeBased.TimeBasedShardRouter.GetShardsInRangeAsync(System.DateTime from, System.DateTime toExclusive, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, System.Collections.Generic.IReadOnlyList<string!>!>>!
-Encina.Sharding.TimeBased.TimeBasedShardRouter.GetShardTier(string! shardId) -> LanguageExt.Either<Encina.EncinaError, Encina.Sharding.TimeBased.ShardTier>
-Encina.Sharding.TimeBased.TimeBasedShardRouter.GetShardTierInfo(string! shardId) -> LanguageExt.Either<Encina.EncinaError, Encina.Sharding.TimeBased.ShardTierInfo!>
-Encina.Sharding.TimeBased.TimeBasedShardRouter.GetShardId(string! shardKey) -> LanguageExt.Either<Encina.EncinaError, string!>
-Encina.Sharding.TimeBased.TimeBasedShardRouter.GetShardId(Encina.Sharding.CompoundShardKey! key) -> LanguageExt.Either<Encina.EncinaError, string!>
-Encina.Sharding.TimeBased.TimeBasedShardRouter.GetShardIds(Encina.Sharding.CompoundShardKey! partialKey) -> LanguageExt.Either<Encina.EncinaError, System.Collections.Generic.IReadOnlyList<string!>!>
+Encina.Sharding.TimeBased.TimeBasedShardRouter.RouteByTimestampAsync(System.DateTime timestamp, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, string!>>!
+Encina.Sharding.TimeBased.TimeBasedShardRouter.RouteWriteByTimestampAsync(System.DateTime timestamp, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, string!>>!
+Encina.Sharding.TimeBased.TimeBasedShardRouter.GetShardsInRangeAsync(System.DateTime from, System.DateTime toExclusive, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyList<string!>!>>!
+Encina.Sharding.TimeBased.TimeBasedShardRouter.GetShardTier(string! shardId) -> LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.TimeBased.ShardTier>
+Encina.Sharding.TimeBased.TimeBasedShardRouter.GetShardTierInfo(string! shardId) -> LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.TimeBased.ShardTierInfo!>
+Encina.Sharding.TimeBased.TimeBasedShardRouter.GetShardId(string! shardKey) -> LanguageExt.Either<Encina.EncinaError!, string!>
+Encina.Sharding.TimeBased.TimeBasedShardRouter.GetShardId(Encina.Sharding.CompoundShardKey! key) -> LanguageExt.Either<Encina.EncinaError!, string!>
+Encina.Sharding.TimeBased.TimeBasedShardRouter.GetShardIds(Encina.Sharding.CompoundShardKey! partialKey) -> LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyList<string!>!>
 Encina.Sharding.TimeBased.TimeBasedShardRouter.GetAllShardIds() -> System.Collections.Generic.IReadOnlyList<string!>!
-Encina.Sharding.TimeBased.TimeBasedShardRouter.GetShardConnectionString(string! shardId) -> LanguageExt.Either<Encina.EncinaError, string!>
+Encina.Sharding.TimeBased.TimeBasedShardRouter.GetShardConnectionString(string! shardId) -> LanguageExt.Either<Encina.EncinaError!, string!>
 Encina.Sharding.TimeBased.TimeBasedShardRouter.GetColocationGroup(System.Type! entityType) -> Encina.Sharding.Colocation.IColocationGroup?
 const Encina.Sharding.ShardingErrorCodes.TierTransitionFailed = "encina.sharding.tier_transition_failed" -> string!
 const Encina.Sharding.ShardingErrorCodes.ArchivalFailed = "encina.sharding.archival_failed" -> string!
@@ -1465,18 +1464,18 @@ Encina.Sharding.TimeBased.ArchiveOptions.DeleteAfterArchive.init -> void
 Encina.Sharding.TimeBased.ArchiveOptions.CompressionFormat.get -> string!
 Encina.Sharding.TimeBased.ArchiveOptions.CompressionFormat.init -> void
 Encina.Sharding.TimeBased.IShardArchiver
-Encina.Sharding.TimeBased.IShardArchiver.TransitionTierAsync(string! shardId, Encina.Sharding.TimeBased.ShardTier newTier, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
-Encina.Sharding.TimeBased.IShardArchiver.ArchiveShardAsync(string! shardId, Encina.Sharding.TimeBased.ArchiveOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
-Encina.Sharding.TimeBased.IShardArchiver.EnforceReadOnlyAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
-Encina.Sharding.TimeBased.IShardArchiver.DeleteShardDataAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
+Encina.Sharding.TimeBased.IShardArchiver.TransitionTierAsync(string! shardId, Encina.Sharding.TimeBased.ShardTier newTier, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
+Encina.Sharding.TimeBased.IShardArchiver.ArchiveShardAsync(string! shardId, Encina.Sharding.TimeBased.ArchiveOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
+Encina.Sharding.TimeBased.IShardArchiver.EnforceReadOnlyAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
+Encina.Sharding.TimeBased.IShardArchiver.DeleteShardDataAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
 Encina.Sharding.TimeBased.IReadOnlyEnforcer
-Encina.Sharding.TimeBased.IReadOnlyEnforcer.EnforceReadOnlyAsync(string! shardId, string! connectionString, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
+Encina.Sharding.TimeBased.IReadOnlyEnforcer.EnforceReadOnlyAsync(string! shardId, string! connectionString, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
 Encina.Sharding.TimeBased.ShardArchiver
 Encina.Sharding.TimeBased.ShardArchiver.ShardArchiver(Encina.Sharding.TimeBased.ITierStore! tierStore, Encina.Sharding.IShardTopologyProvider! topologyProvider, Encina.Sharding.TimeBased.IReadOnlyEnforcer? readOnlyEnforcer = null) -> void
-Encina.Sharding.TimeBased.ShardArchiver.TransitionTierAsync(string! shardId, Encina.Sharding.TimeBased.ShardTier newTier, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
-Encina.Sharding.TimeBased.ShardArchiver.ArchiveShardAsync(string! shardId, Encina.Sharding.TimeBased.ArchiveOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
-Encina.Sharding.TimeBased.ShardArchiver.EnforceReadOnlyAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
-Encina.Sharding.TimeBased.ShardArchiver.DeleteShardDataAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
+Encina.Sharding.TimeBased.ShardArchiver.TransitionTierAsync(string! shardId, Encina.Sharding.TimeBased.ShardTier newTier, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
+Encina.Sharding.TimeBased.ShardArchiver.ArchiveShardAsync(string! shardId, Encina.Sharding.TimeBased.ArchiveOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
+Encina.Sharding.TimeBased.ShardArchiver.EnforceReadOnlyAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
+Encina.Sharding.TimeBased.ShardArchiver.DeleteShardDataAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
 const Encina.Sharding.ShardingErrorCodes.ShardCreationFailed = "encina.sharding.shard_creation_failed" -> string!
 Encina.Sharding.TimeBased.TimeBasedShardingOptions
 Encina.Sharding.TimeBased.TimeBasedShardingOptions.TimeBasedShardingOptions() -> void
@@ -1499,7 +1498,7 @@ Encina.Sharding.TimeBased.TimeBasedShardingOptions.ShardIdPrefix.set -> void
 Encina.Sharding.TimeBased.TimeBasedShardingOptions.ConnectionStringTemplate.get -> string?
 Encina.Sharding.TimeBased.TimeBasedShardingOptions.ConnectionStringTemplate.set -> void
 Encina.Sharding.TimeBased.IShardFallbackCreator
-Encina.Sharding.TimeBased.IShardFallbackCreator.CreateShardForTimestampAsync(System.DateTime timestamp, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, Encina.Sharding.TimeBased.ShardTierInfo!>>!
+Encina.Sharding.TimeBased.IShardFallbackCreator.CreateShardForTimestampAsync(System.DateTime timestamp, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.TimeBased.ShardTierInfo!>>!
 Encina.Sharding.TimeBased.TierTransitionScheduler
 Encina.Sharding.TimeBased.TierTransitionScheduler.TierTransitionScheduler(System.IServiceProvider! serviceProvider, Microsoft.Extensions.Options.IOptions<Encina.Sharding.TimeBased.TimeBasedShardingOptions!>! options, Microsoft.Extensions.Logging.ILogger<Encina.Sharding.TimeBased.TierTransitionScheduler!>! logger, System.TimeProvider? timeProvider = null) -> void
 Encina.Sharding.TimeBased.Health.TierTransitionHealthCheckOptions
@@ -1526,8 +1525,8 @@ const Encina.Sharding.ShardingErrorCodes.ShadowRoutingFailed = "encina.sharding.
 Encina.Sharding.Shadow.IShadowShardRouter
 Encina.Sharding.Shadow.IShadowShardRouter.IsShadowEnabled.get -> bool
 Encina.Sharding.Shadow.IShadowShardRouter.ShadowTopology.get -> Encina.Sharding.ShardTopology!
-Encina.Sharding.Shadow.IShadowShardRouter.RouteShadowAsync(string! shardKey, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, string!>>!
-Encina.Sharding.Shadow.IShadowShardRouter.RouteShadowAsync(Encina.Sharding.CompoundShardKey! key, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, string!>>!
+Encina.Sharding.Shadow.IShadowShardRouter.RouteShadowAsync(string! shardKey, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, string!>>!
+Encina.Sharding.Shadow.IShadowShardRouter.RouteShadowAsync(Encina.Sharding.CompoundShardKey! key, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, string!>>!
 Encina.Sharding.Shadow.IShadowShardRouter.CompareAsync(string! shardKey, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<Encina.Sharding.Shadow.ShadowComparisonResult!>!
 Encina.Sharding.Shadow.ShadowComparisonResult
 Encina.Sharding.Shadow.ShadowComparisonResult.ShadowComparisonResult(string! ShardKey, string! ProductionShardId, string! ShadowShardId, bool RoutingMatch, System.TimeSpan ProductionLatency, System.TimeSpan ShadowLatency, bool? ResultsMatch, System.DateTimeOffset ComparedAt) -> void
@@ -1609,11 +1608,11 @@ Encina.Sharding.Migrations.MigrationCoordinationBuilder.WithDriftDetection(Syste
 Encina.Sharding.Migrations.MigrationServiceCollectionExtensions
 static Encina.Sharding.Migrations.MigrationServiceCollectionExtensions.AddEncinaShardMigrationCoordination(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Encina.Sharding.Migrations.MigrationCoordinationBuilder!>? configure = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 Encina.Sharding.Migrations.IShardedMigrationCoordinator
-Encina.Sharding.Migrations.IShardedMigrationCoordinator.ApplyToAllShardsAsync(Encina.Sharding.Migrations.MigrationScript! script, Encina.Sharding.Migrations.MigrationOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, Encina.Sharding.Migrations.MigrationResult!>>!
-Encina.Sharding.Migrations.IShardedMigrationCoordinator.RollbackAsync(Encina.Sharding.Migrations.MigrationResult! result, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
-Encina.Sharding.Migrations.IShardedMigrationCoordinator.DetectDriftAsync(Encina.Sharding.Migrations.DriftDetectionOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, Encina.Sharding.Migrations.SchemaDriftReport!>>!
-Encina.Sharding.Migrations.IShardedMigrationCoordinator.GetProgressAsync(System.Guid migrationId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, Encina.Sharding.Migrations.MigrationProgress!>>!
-Encina.Sharding.Migrations.IShardedMigrationCoordinator.GetAppliedMigrationsAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, System.Collections.Generic.IReadOnlyList<string!>!>>!
+Encina.Sharding.Migrations.IShardedMigrationCoordinator.ApplyToAllShardsAsync(Encina.Sharding.Migrations.MigrationScript! script, Encina.Sharding.Migrations.MigrationOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.Migrations.MigrationResult!>>!
+Encina.Sharding.Migrations.IShardedMigrationCoordinator.RollbackAsync(Encina.Sharding.Migrations.MigrationResult! result, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
+Encina.Sharding.Migrations.IShardedMigrationCoordinator.DetectDriftAsync(Encina.Sharding.Migrations.DriftDetectionOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.Migrations.SchemaDriftReport!>>!
+Encina.Sharding.Migrations.IShardedMigrationCoordinator.GetProgressAsync(System.Guid migrationId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.Migrations.MigrationProgress!>>!
+Encina.Sharding.Migrations.IShardedMigrationCoordinator.GetAppliedMigrationsAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyList<string!>!>>!
 Encina.Sharding.Migrations.MigrationErrorCodes
 const Encina.Sharding.Migrations.MigrationErrorCodes.MigrationFailed = "encina.sharding.migration.migration_failed" -> string!
 const Encina.Sharding.Migrations.MigrationErrorCodes.MigrationTimeout = "encina.sharding.migration.migration_timeout" -> string!
@@ -1695,7 +1694,7 @@ Encina.Sharding.Migrations.ShardMigrationStatus.Outcome.get -> Encina.Sharding.M
 Encina.Sharding.Migrations.ShardMigrationStatus.Outcome.init -> void
 Encina.Sharding.Migrations.ShardMigrationStatus.Duration.get -> System.TimeSpan
 Encina.Sharding.Migrations.ShardMigrationStatus.Duration.init -> void
-Encina.Sharding.Migrations.ShardMigrationStatus.Error.get -> Encina.EncinaError?
+Encina.Sharding.Migrations.ShardMigrationStatus.Error.get -> Encina.EncinaError!?
 Encina.Sharding.Migrations.ShardMigrationStatus.Error.init -> void
 Encina.Sharding.Migrations.ShardSchemaDiff
 Encina.Sharding.Migrations.ShardSchemaDiff.ShardSchemaDiff(string! ShardId, string! BaselineShardId, System.Collections.Generic.IReadOnlyList<Encina.Sharding.Migrations.TableDiff!>! TableDiffs) -> void
@@ -1715,15 +1714,15 @@ Encina.Sharding.Migrations.TableDiffType.Missing = 0 -> Encina.Sharding.Migratio
 Encina.Sharding.Migrations.TableDiffType.Extra = 1 -> Encina.Sharding.Migrations.TableDiffType
 Encina.Sharding.Migrations.TableDiffType.Modified = 2 -> Encina.Sharding.Migrations.TableDiffType
 Encina.Sharding.Migrations.IMigrationExecutor
-Encina.Sharding.Migrations.IMigrationExecutor.ExecuteSqlAsync(Encina.Sharding.ShardInfo! shardInfo, string! sql, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
+Encina.Sharding.Migrations.IMigrationExecutor.ExecuteSqlAsync(Encina.Sharding.ShardInfo! shardInfo, string! sql, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
 Encina.Sharding.Migrations.ISchemaIntrospector
-Encina.Sharding.Migrations.ISchemaIntrospector.CompareAsync(Encina.Sharding.ShardInfo! shard, Encina.Sharding.ShardInfo! baselineShard, bool includeColumnDiffs, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, Encina.Sharding.Migrations.ShardSchemaDiff!>>!
+Encina.Sharding.Migrations.ISchemaIntrospector.CompareAsync(Encina.Sharding.ShardInfo! shard, Encina.Sharding.ShardInfo! baselineShard, bool includeColumnDiffs, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.Migrations.ShardSchemaDiff!>>!
 Encina.Sharding.Migrations.IMigrationHistoryStore
-Encina.Sharding.Migrations.IMigrationHistoryStore.GetAppliedAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, System.Collections.Generic.IReadOnlyList<string!>!>>!
-Encina.Sharding.Migrations.IMigrationHistoryStore.RecordAppliedAsync(string! shardId, Encina.Sharding.Migrations.MigrationScript! script, System.TimeSpan duration, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
-Encina.Sharding.Migrations.IMigrationHistoryStore.RecordRolledBackAsync(string! shardId, string! migrationId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
-Encina.Sharding.Migrations.IMigrationHistoryStore.EnsureHistoryTableExistsAsync(Encina.Sharding.ShardInfo! shardInfo, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
-Encina.Sharding.Migrations.IMigrationHistoryStore.ApplyHistoricalMigrationsAsync(string! shardId, System.Collections.Generic.IReadOnlyList<Encina.Sharding.Migrations.MigrationScript!>! scripts, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
+Encina.Sharding.Migrations.IMigrationHistoryStore.GetAppliedAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyList<string!>!>>!
+Encina.Sharding.Migrations.IMigrationHistoryStore.RecordAppliedAsync(string! shardId, Encina.Sharding.Migrations.MigrationScript! script, System.TimeSpan duration, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
+Encina.Sharding.Migrations.IMigrationHistoryStore.RecordRolledBackAsync(string! shardId, string! migrationId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
+Encina.Sharding.Migrations.IMigrationHistoryStore.EnsureHistoryTableExistsAsync(Encina.Sharding.ShardInfo! shardInfo, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
+Encina.Sharding.Migrations.IMigrationHistoryStore.ApplyHistoricalMigrationsAsync(string! shardId, System.Collections.Generic.IReadOnlyList<Encina.Sharding.Migrations.MigrationScript!>! scripts, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
 Encina.Sharding.Migrations.ColumnSchema
 Encina.Sharding.Migrations.ColumnSchema.ColumnSchema(string! Name, string! DataType, bool IsNullable, string? DefaultValue = null) -> void
 Encina.Sharding.Migrations.ColumnSchema.Name.get -> string!
@@ -1862,15 +1861,15 @@ Encina.Sharding.Resharding.ReshardingState.StartedAtUtc.init -> void
 Encina.Sharding.Resharding.ReshardingState.Checkpoint.get -> Encina.Sharding.Resharding.ReshardingCheckpoint?
 Encina.Sharding.Resharding.ReshardingState.Checkpoint.init -> void
 Encina.Sharding.Resharding.IReshardingOrchestrator
-Encina.Sharding.Resharding.IReshardingOrchestrator.PlanAsync(Encina.Sharding.Resharding.ReshardingRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, Encina.Sharding.Resharding.ReshardingPlan!>>!
-Encina.Sharding.Resharding.IReshardingOrchestrator.ExecuteAsync(Encina.Sharding.Resharding.ReshardingPlan! plan, Encina.Sharding.Resharding.ReshardingOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, Encina.Sharding.Resharding.ReshardingResult!>>!
-Encina.Sharding.Resharding.IReshardingOrchestrator.RollbackAsync(Encina.Sharding.Resharding.ReshardingResult! result, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
-Encina.Sharding.Resharding.IReshardingOrchestrator.GetProgressAsync(System.Guid reshardingId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, Encina.Sharding.Resharding.ReshardingProgress!>>!
+Encina.Sharding.Resharding.IReshardingOrchestrator.PlanAsync(Encina.Sharding.Resharding.ReshardingRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.Resharding.ReshardingPlan!>>!
+Encina.Sharding.Resharding.IReshardingOrchestrator.ExecuteAsync(Encina.Sharding.Resharding.ReshardingPlan! plan, Encina.Sharding.Resharding.ReshardingOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.Resharding.ReshardingResult!>>!
+Encina.Sharding.Resharding.IReshardingOrchestrator.RollbackAsync(Encina.Sharding.Resharding.ReshardingResult! result, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
+Encina.Sharding.Resharding.IReshardingOrchestrator.GetProgressAsync(System.Guid reshardingId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.Resharding.ReshardingProgress!>>!
 Encina.Sharding.Resharding.IReshardingStateStore
-Encina.Sharding.Resharding.IReshardingStateStore.SaveStateAsync(Encina.Sharding.Resharding.ReshardingState! state, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
-Encina.Sharding.Resharding.IReshardingStateStore.GetStateAsync(System.Guid reshardingId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, Encina.Sharding.Resharding.ReshardingState!>>!
-Encina.Sharding.Resharding.IReshardingStateStore.GetActiveReshardingsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, System.Collections.Generic.IReadOnlyList<Encina.Sharding.Resharding.ReshardingState!>!>>!
-Encina.Sharding.Resharding.IReshardingStateStore.DeleteStateAsync(System.Guid reshardingId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
+Encina.Sharding.Resharding.IReshardingStateStore.SaveStateAsync(Encina.Sharding.Resharding.ReshardingState! state, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
+Encina.Sharding.Resharding.IReshardingStateStore.GetStateAsync(System.Guid reshardingId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.Resharding.ReshardingState!>>!
+Encina.Sharding.Resharding.IReshardingStateStore.GetActiveReshardingsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyList<Encina.Sharding.Resharding.ReshardingState!>!>>!
+Encina.Sharding.Resharding.IReshardingStateStore.DeleteStateAsync(System.Guid reshardingId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
 Encina.Sharding.Resharding.ReshardingOptions
 Encina.Sharding.Resharding.ReshardingOptions.ReshardingOptions() -> void
 Encina.Sharding.Resharding.ReshardingOptions.CopyBatchSize.get -> int
@@ -1919,13 +1918,13 @@ const Encina.Sharding.Resharding.ReshardingErrorCodes.InvalidPhaseTransition = "
 const Encina.Sharding.Resharding.ReshardingErrorCodes.StateStoreFailed = "encina.sharding.resharding.state_store_failed" -> string!
 const Encina.Sharding.Resharding.ReshardingErrorCodes.ConcurrentReshardingNotAllowed = "encina.sharding.resharding.concurrent_resharding_not_allowed" -> string!
 Encina.Sharding.Resharding.IReshardingServices
-Encina.Sharding.Resharding.IReshardingServices.CopyBatchAsync(string! sourceShardId, string! targetShardId, Encina.Sharding.Resharding.KeyRange! keyRange, int batchSize, long? lastPosition, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, Encina.Sharding.Resharding.CopyBatchResult!>>!
-Encina.Sharding.Resharding.IReshardingServices.ReplicateChangesAsync(string! sourceShardId, string! targetShardId, Encina.Sharding.Resharding.KeyRange! keyRange, string? cdcPosition, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, Encina.Sharding.Resharding.ReplicationResult!>>!
-Encina.Sharding.Resharding.IReshardingServices.GetReplicationLagAsync(string! sourceShardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, System.TimeSpan>>!
-Encina.Sharding.Resharding.IReshardingServices.VerifyDataConsistencyAsync(string! sourceShardId, string! targetShardId, Encina.Sharding.Resharding.KeyRange! keyRange, Encina.Sharding.Resharding.VerificationMode mode, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, Encina.Sharding.Resharding.VerificationResult!>>!
-Encina.Sharding.Resharding.IReshardingServices.SwapTopologyAsync(Encina.Sharding.ShardTopology! newTopology, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
-Encina.Sharding.Resharding.IReshardingServices.CleanupSourceDataAsync(string! sourceShardId, Encina.Sharding.Resharding.KeyRange! keyRange, int batchSize, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, long>>!
-Encina.Sharding.Resharding.IReshardingServices.EstimateRowCountAsync(string! shardId, Encina.Sharding.Resharding.KeyRange! keyRange, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, long>>!
+Encina.Sharding.Resharding.IReshardingServices.CopyBatchAsync(string! sourceShardId, string! targetShardId, Encina.Sharding.Resharding.KeyRange! keyRange, int batchSize, long? lastPosition, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.Resharding.CopyBatchResult!>>!
+Encina.Sharding.Resharding.IReshardingServices.ReplicateChangesAsync(string! sourceShardId, string! targetShardId, Encina.Sharding.Resharding.KeyRange! keyRange, string? cdcPosition, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.Resharding.ReplicationResult!>>!
+Encina.Sharding.Resharding.IReshardingServices.GetReplicationLagAsync(string! sourceShardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, System.TimeSpan>>!
+Encina.Sharding.Resharding.IReshardingServices.VerifyDataConsistencyAsync(string! sourceShardId, string! targetShardId, Encina.Sharding.Resharding.KeyRange! keyRange, Encina.Sharding.Resharding.VerificationMode mode, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, Encina.Sharding.Resharding.VerificationResult!>>!
+Encina.Sharding.Resharding.IReshardingServices.SwapTopologyAsync(Encina.Sharding.ShardTopology! newTopology, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
+Encina.Sharding.Resharding.IReshardingServices.CleanupSourceDataAsync(string! sourceShardId, Encina.Sharding.Resharding.KeyRange! keyRange, int batchSize, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, long>>!
+Encina.Sharding.Resharding.IReshardingServices.EstimateRowCountAsync(string! shardId, Encina.Sharding.Resharding.KeyRange! keyRange, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, long>>!
 Encina.Sharding.Resharding.CopyBatchResult
 Encina.Sharding.Resharding.CopyBatchResult.CopyBatchResult(long RowsCopied, long NewBatchPosition, bool HasMoreRows) -> void
 Encina.Sharding.Resharding.CopyBatchResult.RowsCopied.get -> long
@@ -1989,10 +1988,10 @@ static Encina.Modules.Diagnostics.ModuleLog.DispatchCompleted(Microsoft.Extensio
 static Encina.Modules.Diagnostics.ModuleLog.ModuleFailed(Microsoft.Extensions.Logging.ILogger! logger, System.Exception! exception, string! moduleName, string! operation) -> void
 
 Encina.EitherHelpers
-static Encina.EitherHelpers.TryAsync(System.Func<System.Threading.Tasks.Task!>! operation, string! errorCode) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
-static Encina.EitherHelpers.TryAsync(System.Func<System.Threading.Tasks.Task!>! operation, string! errorCode, string! message) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
-static Encina.EitherHelpers.TryAsync<T>(System.Func<System.Threading.Tasks.Task<T>!>! operation, string! errorCode) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, T>>!
-static Encina.EitherHelpers.TryAsync<T>(System.Func<System.Threading.Tasks.Task<T>!>! operation, string! errorCode, string! message) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, T>>!
+static Encina.EitherHelpers.TryAsync(System.Func<System.Threading.Tasks.Task!>! operation, string! errorCode) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
+static Encina.EitherHelpers.TryAsync(System.Func<System.Threading.Tasks.Task!>! operation, string! errorCode, string! message) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
+static Encina.EitherHelpers.TryAsync<T>(System.Func<System.Threading.Tasks.Task<T>!>! operation, string! errorCode) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, T>>!
+static Encina.EitherHelpers.TryAsync<T>(System.Func<System.Threading.Tasks.Task<T>!>! operation, string! errorCode, string! message) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, T>>!
 Encina.Diagnostics.EventIdRanges
 static readonly Encina.Diagnostics.EventIdRanges.AuditMarten -> (int Min, int Max)
 static readonly Encina.Diagnostics.EventIdRanges.Marten -> (int Min, int Max)
@@ -2083,13 +2082,13 @@ static readonly Encina.Diagnostics.EventIdRanges.SecuritySecretsAwsSecretsManage
 static readonly Encina.Diagnostics.EventIdRanges.SecuritySecretsHashiCorpVault -> (int Min, int Max)
 static readonly Encina.Diagnostics.EventIdRanges.SecuritySecretsGoogleCloudSecretManager -> (int Min, int Max)
 static readonly Encina.Diagnostics.EventIdRanges.OpenTelemetry -> (int Min, int Max)
-static Encina.EncinaErrorExtensions.GetCause(this Encina.EncinaError error) -> LanguageExt.Option<System.Exception!>
-Encina.IEncina.Send<TResponse>(Encina.IRequest<TResponse>! request, Encina.IRequestContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, TResponse>>
-Encina.IEncina.Publish<TNotification>(TNotification notification, Encina.IRequestContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>
-Encina.IEncina.Stream<TItem>(Encina.IStreamRequest<TItem>! request, Encina.IRequestContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<LanguageExt.Either<Encina.EncinaError, TItem>>!
-Encina.Encina.Send<TResponse>(Encina.IRequest<TResponse>! request, Encina.IRequestContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, TResponse>>
-Encina.Encina.Publish<TNotification>(TNotification notification, Encina.IRequestContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>
-Encina.Encina.Stream<TItem>(Encina.IStreamRequest<TItem>! request, Encina.IRequestContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<LanguageExt.Either<Encina.EncinaError, TItem>>!
+static Encina.EncinaErrorExtensions.GetCause(this Encina.EncinaError!error) -> LanguageExt.Option<System.Exception!>
+Encina.IEncina.Send<TResponse>(Encina.IRequest<TResponse>! request, Encina.IRequestContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TResponse>>
+Encina.IEncina.Publish<TNotification>(TNotification notification, Encina.IRequestContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>
+Encina.IEncina.Stream<TItem>(Encina.IStreamRequest<TItem>! request, Encina.IRequestContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<LanguageExt.Either<Encina.EncinaError!, TItem>>!
+Encina.Encina.Send<TResponse>(Encina.IRequest<TResponse>! request, Encina.IRequestContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TResponse>>
+Encina.Encina.Publish<TNotification>(TNotification notification, Encina.IRequestContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>
+Encina.Encina.Stream<TItem>(Encina.IStreamRequest<TItem>! request, Encina.IRequestContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<LanguageExt.Either<Encina.EncinaError!, TItem>>!
 Encina.IRequestContextAccessor
 Encina.IRequestContextAccessor.RequestContext.get -> Encina.IRequestContext?
 Encina.IRequestContextAccessor.RequestContext.set -> void
@@ -2166,20 +2165,20 @@ const Encina.InboundRequestInfo.MaxUserAgentLength = 512 -> int
 override Encina.InboundRequestInfo.ToString() -> string!
 static Encina.InboundRequestInfo.ForCircuit(System.Security.Claims.ClaimsPrincipal? principal, string! correlationId) -> Encina.InboundRequestInfo!
 Encina.IRequestContextScopeFactory
-Encina.IRequestContextScopeFactory.RunAsPrincipalAsync<T>(System.Security.Claims.ClaimsPrincipal! principal, System.Func<Encina.IRequestContext!, System.Threading.CancellationToken, System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, T>>!>! work, Encina.IdentityScopeOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, T>>!
-Encina.IRequestContextScopeFactory.RunAsServiceAsync<T>(string! serviceId, System.Func<Encina.IRequestContext!, System.Threading.CancellationToken, System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, T>>!>! work, Encina.IdentityScopeOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, T>>!
-Encina.IRequestContextScopeFactory.RunInboundAsync<T>(Encina.InboundRequestInfo! request, System.Func<Encina.IRequestContext!, System.Threading.CancellationToken, System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, T>>!>! work, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, T>>!
-Encina.IRequestContextScopeFactory.RunRestoredAsync<T>(Encina.PersistedRequestIdentity! persisted, Encina.PersistedIdentitySource source, System.Func<Encina.IRequestContext!, System.Threading.CancellationToken, System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, T>>!>! work, string? configuredTenantId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, T>>!
+Encina.IRequestContextScopeFactory.RunAsPrincipalAsync<T>(System.Security.Claims.ClaimsPrincipal! principal, System.Func<Encina.IRequestContext!, System.Threading.CancellationToken, System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, T>>!>! work, Encina.IdentityScopeOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, T>>!
+Encina.IRequestContextScopeFactory.RunAsServiceAsync<T>(string! serviceId, System.Func<Encina.IRequestContext!, System.Threading.CancellationToken, System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, T>>!>! work, Encina.IdentityScopeOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, T>>!
+Encina.IRequestContextScopeFactory.RunInboundAsync<T>(Encina.InboundRequestInfo! request, System.Func<Encina.IRequestContext!, System.Threading.CancellationToken, System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, T>>!>! work, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, T>>!
+Encina.IRequestContextScopeFactory.RunRestoredAsync<T>(Encina.PersistedRequestIdentity! persisted, Encina.PersistedIdentitySource source, System.Func<Encina.IRequestContext!, System.Threading.CancellationToken, System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, T>>!>! work, string? configuredTenantId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, T>>!
 Encina.IServiceIdentityCatalog
 Encina.IServiceIdentityCatalog.TryGet(string! name, out Encina.ServiceIdentityDefinition! definition) -> bool
 Encina.PersistedIdentitySource
 Encina.PersistedIdentitySource.External = 2 -> Encina.PersistedIdentitySource
 Encina.PersistedIdentitySource.Internal = 1 -> Encina.PersistedIdentitySource
 Encina.RequestContextScopeFactoryExtensions
-static Encina.RequestContextScopeFactoryExtensions.RunAsPrincipalAsync(this Encina.IRequestContextScopeFactory! factory, System.Security.Claims.ClaimsPrincipal! principal, System.Func<Encina.IRequestContext!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! work, Encina.IdentityScopeOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
-static Encina.RequestContextScopeFactoryExtensions.RunAsServiceAsync(this Encina.IRequestContextScopeFactory! factory, string! serviceId, System.Func<Encina.IRequestContext!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! work, Encina.IdentityScopeOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
-static Encina.RequestContextScopeFactoryExtensions.RunInboundAsync(this Encina.IRequestContextScopeFactory! factory, Encina.InboundRequestInfo! request, System.Func<Encina.IRequestContext!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! work, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
-static Encina.RequestContextScopeFactoryExtensions.RunRestoredAsync(this Encina.IRequestContextScopeFactory! factory, Encina.PersistedRequestIdentity! persisted, Encina.PersistedIdentitySource source, System.Func<Encina.IRequestContext!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! work, string? configuredTenantId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
+static Encina.RequestContextScopeFactoryExtensions.RunAsPrincipalAsync(this Encina.IRequestContextScopeFactory! factory, System.Security.Claims.ClaimsPrincipal! principal, System.Func<Encina.IRequestContext!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! work, Encina.IdentityScopeOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
+static Encina.RequestContextScopeFactoryExtensions.RunAsServiceAsync(this Encina.IRequestContextScopeFactory! factory, string! serviceId, System.Func<Encina.IRequestContext!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! work, Encina.IdentityScopeOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
+static Encina.RequestContextScopeFactoryExtensions.RunInboundAsync(this Encina.IRequestContextScopeFactory! factory, Encina.InboundRequestInfo! request, System.Func<Encina.IRequestContext!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! work, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
+static Encina.RequestContextScopeFactoryExtensions.RunRestoredAsync(this Encina.IRequestContextScopeFactory! factory, Encina.PersistedRequestIdentity! persisted, Encina.PersistedIdentitySource source, System.Func<Encina.IRequestContext!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! work, string? configuredTenantId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
 const Encina.RequestIdentityErrorCodes.ConflictingSubjectClaims = "encina.identity.conflicting_subject_claims" -> string!
 const Encina.RequestIdentityErrorCodes.ConflictingTenantClaims = "encina.identity.conflicting_tenant_claims" -> string!
 const Encina.RequestIdentityErrorCodes.InboundTenantConflict = "encina.identity.inbound_tenant_conflict" -> string!
@@ -2191,17 +2190,17 @@ const Encina.RequestIdentityErrorCodes.ReservedSubjectClaim = "encina.identity.r
 const Encina.RequestIdentityErrorCodes.TenantConflict = "encina.identity.tenant_conflict" -> string!
 const Encina.RequestIdentityErrorCodes.UnknownServiceIdentity = "encina.identity.unknown_service_identity" -> string!
 const Encina.RequestIdentityErrorCodes.UnsupportedAccessor = "encina.identity.unsupported_accessor" -> string!
-static Encina.RequestIdentityErrors.ConflictingSubjectClaims() -> Encina.EncinaError
-static Encina.RequestIdentityErrors.ConflictingTenantClaims() -> Encina.EncinaError
-static Encina.RequestIdentityErrors.InboundTenantConflict() -> Encina.EncinaError
-static Encina.RequestIdentityErrors.InvalidPersistedIdentity(string! reason) -> Encina.EncinaError
-static Encina.RequestIdentityErrors.MalformedSubjectClaim() -> Encina.EncinaError
-static Encina.RequestIdentityErrors.MissingSubjectClaim() -> Encina.EncinaError
-static Encina.RequestIdentityErrors.ReservedServiceIdentity(string! serviceName) -> Encina.EncinaError
-static Encina.RequestIdentityErrors.ReservedSubjectClaim() -> Encina.EncinaError
-static Encina.RequestIdentityErrors.TenantConflict(Encina.IdentityKind ambientKind, Encina.IdentityKind requestedKind) -> Encina.EncinaError
-static Encina.RequestIdentityErrors.UnknownServiceIdentity(string! serviceName) -> Encina.EncinaError
-static Encina.RequestIdentityErrors.UnsupportedAccessor() -> Encina.EncinaError
+static Encina.RequestIdentityErrors.ConflictingSubjectClaims() -> Encina.EncinaError!
+static Encina.RequestIdentityErrors.ConflictingTenantClaims() -> Encina.EncinaError!
+static Encina.RequestIdentityErrors.InboundTenantConflict() -> Encina.EncinaError!
+static Encina.RequestIdentityErrors.InvalidPersistedIdentity(string! reason) -> Encina.EncinaError!
+static Encina.RequestIdentityErrors.MalformedSubjectClaim() -> Encina.EncinaError!
+static Encina.RequestIdentityErrors.MissingSubjectClaim() -> Encina.EncinaError!
+static Encina.RequestIdentityErrors.ReservedServiceIdentity(string! serviceName) -> Encina.EncinaError!
+static Encina.RequestIdentityErrors.ReservedSubjectClaim() -> Encina.EncinaError!
+static Encina.RequestIdentityErrors.TenantConflict(Encina.IdentityKind ambientKind, Encina.IdentityKind requestedKind) -> Encina.EncinaError!
+static Encina.RequestIdentityErrors.UnknownServiceIdentity(string! serviceName) -> Encina.EncinaError!
+static Encina.RequestIdentityErrors.UnsupportedAccessor() -> Encina.EncinaError!
 Encina.RequestIdentityOptions.PerTokenClaimTypes.get -> System.Collections.Generic.IList<string!>!
 static Encina.RequestIdentityOptions.DefaultPerTokenClaimTypes.get -> System.Collections.Generic.IReadOnlySet<string!>!
 static Encina.RequestIdentityServiceCollectionExtensions.AddEncinaServiceIdentity(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! name, System.Action<Encina.ServiceIdentityBuilder!>? configure = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
@@ -2219,17 +2218,17 @@ override Encina.ServiceIdentityDefinition.ToString() -> string!
 Encina.MultiTenancyMarker
 Encina.MultiTenancyMarker.MultiTenancyMarker() -> void
 Encina.Diagnostics.ActivityStatusDescriptions
-static Encina.Diagnostics.ActivityStatusDescriptions.ForError(Encina.EncinaError error) -> string!
+static Encina.Diagnostics.ActivityStatusDescriptions.ForError(Encina.EncinaError!error) -> string!
 static Encina.Diagnostics.ActivityStatusDescriptions.ForException(System.Exception! exception) -> string!
 Encina.Recoverability.IErrorClassifier
-Encina.Recoverability.IErrorClassifier.Classify(Encina.EncinaError encinaError, System.Exception? exception) -> Encina.Recoverability.ErrorClassification
+Encina.Recoverability.IErrorClassifier.Classify(Encina.EncinaError!encinaError, System.Exception? exception) -> Encina.Recoverability.ErrorClassification
 Encina.Recoverability.ErrorClassification
 Encina.Recoverability.ErrorClassification.Unknown = 0 -> Encina.Recoverability.ErrorClassification
 Encina.Recoverability.ErrorClassification.Transient = 1 -> Encina.Recoverability.ErrorClassification
 Encina.Recoverability.ErrorClassification.Permanent = 2 -> Encina.Recoverability.ErrorClassification
 Encina.Recoverability.DefaultErrorClassifier
 Encina.Recoverability.DefaultErrorClassifier.DefaultErrorClassifier() -> void
-Encina.Recoverability.DefaultErrorClassifier.Classify(Encina.EncinaError encinaError, System.Exception? exception) -> Encina.Recoverability.ErrorClassification
+Encina.Recoverability.DefaultErrorClassifier.Classify(Encina.EncinaError!encinaError, System.Exception? exception) -> Encina.Recoverability.ErrorClassification
 Encina.Recoverability.OutboundErrorCodes
 const Encina.Recoverability.OutboundErrorCodes.ClientError = "encina.outbound.client_error" -> string!
 const Encina.Recoverability.OutboundErrorCodes.ServerError = "encina.outbound.server_error" -> string!
@@ -2244,8 +2243,8 @@ const Encina.Recoverability.OutboundErrorMetadataKeys.HttpRetryAfter = "http.ret
 const Encina.Recoverability.OutboundErrorMetadataKeys.Transient = "transient" -> string!
 const Encina.Recoverability.OutboundErrorMetadataKeys.Ambiguous = "outbound.ambiguous" -> string!
 Encina.Recoverability.OutboundRetryRules
-static Encina.Recoverability.OutboundRetryRules.AllowsAutomaticRetry(Encina.EncinaError error, string? idempotencyKey, bool allowNonIdempotentRetry) -> bool
-static Encina.Recoverability.OutboundRetryRules.GetRetryAfter(Encina.EncinaError error) -> System.TimeSpan?
+static Encina.Recoverability.OutboundRetryRules.AllowsAutomaticRetry(Encina.EncinaError!error, string? idempotencyKey, bool allowNonIdempotentRetry) -> bool
+static Encina.Recoverability.OutboundRetryRules.GetRetryAfter(Encina.EncinaError!error) -> System.TimeSpan?
 Encina.Recoverability.RetryAfterParser
 static Encina.Recoverability.RetryAfterParser.Parse(System.Net.Http.Headers.RetryConditionHeaderValue? header, System.TimeProvider! timeProvider) -> System.TimeSpan?
 static Encina.Recoverability.RetryAfterParser.Parse(string? value, System.TimeProvider! timeProvider) -> System.TimeSpan?
@@ -2265,9 +2264,9 @@ Encina.AccessElevation.ExpiresAtUtc.init -> void
 Encina.AccessElevation.Scope.get -> string!
 Encina.AccessElevation.Scope.init -> void
 Encina.AccessElevationDenials
-static Encina.AccessElevationDenials.IsOverridable(Encina.EncinaError denial) -> bool
+static Encina.AccessElevationDenials.IsOverridable(Encina.EncinaError!denial) -> bool
 Encina.IAccessElevationGate
-Encina.IAccessElevationGate.TryElevateAsync<TRequest>(TRequest request, Encina.IRequestContext! context, Encina.EncinaError denial, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, LanguageExt.Option<Encina.AccessElevation!>>>
+Encina.IAccessElevationGate.TryElevateAsync<TRequest>(TRequest request, Encina.IRequestContext! context, Encina.EncinaError!denial, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Option<Encina.AccessElevation!>>>
 static readonly Encina.Diagnostics.EventIdRanges.SecurityBreakTheGlass -> (int Min, int Max)
 const Encina.EncinaErrorMetadataKeys.AuthenticateChallenge = "encina.authenticate_challenge" -> string!
 const Encina.EncinaErrorMetadataKeys.RetryAfter = "encina.retry_after" -> string!
@@ -2287,13 +2286,13 @@ Encina.ErrorCategory.Unauthenticated = 3 -> Encina.ErrorCategory
 Encina.ErrorCategory.Unavailable = 10 -> Encina.ErrorCategory
 Encina.ErrorCategory.UpstreamFailure = 12 -> Encina.ErrorCategory
 Encina.ErrorCategory.Validation = 1 -> Encina.ErrorCategory
-static Encina.EncinaErrorExtensions.GetCategory(this Encina.EncinaError error) -> Encina.ErrorCategory
-static Encina.EncinaErrors.Create(string! code, Encina.ErrorCategory category, string! message, System.Exception? exception = null, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? details = null) -> Encina.EncinaError
-static Encina.EncinaErrors.FromException(string! code, Encina.ErrorCategory category, System.Exception! exception, string? message = null, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? details = null) -> Encina.EncinaError
+static Encina.EncinaErrorExtensions.GetCategory(this Encina.EncinaError!error) -> Encina.ErrorCategory
+static Encina.EncinaErrors.Create(string! code, Encina.ErrorCategory category, string! message, System.Exception? exception = null, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? details = null) -> Encina.EncinaError!
+static Encina.EncinaErrors.FromException(string! code, Encina.ErrorCategory category, System.Exception! exception, string? message = null, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? details = null) -> Encina.EncinaError!
 Encina.ErrorCategoryHttp
 static Encina.ErrorCategoryHttp.GetReasonPhrase(int statusCode) -> string!
-static Encina.ErrorCategoryHttp.GetResponseHeaders(Encina.EncinaError error, int effectiveStatusCode) -> System.Collections.Generic.IReadOnlyList<System.Collections.Generic.KeyValuePair<string!, string!>>!
-static Encina.ErrorCategoryHttp.GetStatusCode(this Encina.EncinaError error) -> int
+static Encina.ErrorCategoryHttp.GetResponseHeaders(Encina.EncinaError!error, int effectiveStatusCode) -> System.Collections.Generic.IReadOnlyList<System.Collections.Generic.KeyValuePair<string!, string!>>!
+static Encina.ErrorCategoryHttp.GetStatusCode(this Encina.EncinaError!error) -> int
 static Encina.ErrorCategoryHttp.GetStatusCode(Encina.ErrorCategory category) -> int
 override Encina.Sharding.ShardInfo.ToString() -> string!
 override Encina.Sharding.TimeBased.ShardTierInfo.ToString() -> string!
