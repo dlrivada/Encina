@@ -11,7 +11,7 @@ This document explains **how** Encina measures code coverage — the formulas, r
 1. **Users of Encina** who need to verify that the coverage numbers shown in the dashboard and referenced in documentation are trustworthy and understand what they actually mean.
 2. **Contributors to Encina** who need to add or maintain tests, interpret coverage warnings, or change the formulas and be confident that historical data will remain consistent.
 
-The content of this document is the contract between the coverage infrastructure and everyone who consumes its output. Changes to formulas require a `coverage-recalculate.cs` run against archived artifact data. The run rebuilds `coverage`, `obligations`, `met` and the per-flag figures of the history entries whose raw artifacts GitHub still retains (90 days by default); target attainment and older entries keep their published values, and so do the combined `coverage`, `obligations` and `met` of an entry whose run lacks a flag the entry had published (see [Recalculation](#recalculation-how-methodology-changes-propagate-to-history)).
+The content of this document is the contract between the coverage infrastructure and everyone who consumes its output. Changes to formulas require a `coverage-recalculate.cs` run against archived artifact data. The run rebuilds `coverage`, `obligations`, `met` and the per-flag figures of the history entries whose raw artifacts GitHub still retains (90 days by default); target attainment, older entries and the entries of runs that fail (for example on incomplete data) keep their published values, and so do the combined `coverage`, `obligations` and `met` of an entry whose run lacks a flag the entry had published (see [Recalculation](#recalculation-how-methodology-changes-propagate-to-history)).
 
 ## Why a methodology document exists
 
@@ -611,30 +611,42 @@ A **dangling citation** (an ID that no longer exists, or a field outside the sch
 
 ### Process
 
-1. Read the history file: `--history <path>`, by default `docs/coverage/data/history.json` (that tracked copy [is not current](#the-history-file)).
-2. For each entry that has a `runId` (`--runs <N>` limits the run to the last N of them), attempt to download the raw artifacts from that GitHub Actions run via `gh run download`:
+1. Read the history file: `--history <path>`, by default `docs/coverage/data/history.json` (that tracked copy [is not current](#the-history-file)). A `--history` path that does not exist is an error; the repository's own file is not used instead.
+2. For each entry that has a `runId` (`--runs <N>` limits the run to the last N of them), attempt to download the raw artifacts from that GitHub Actions run via `gh run download`, then check that the download is complete:
    - First try the consolidated `coverage-raw-{runId}` artifact.
-   - If that fails, fall back to downloading the individual `test-results-*` artifacts with `--pattern`.
+   - If that fails, empty the download folder and fall back to downloading the individual `test-results-*` artifacts with `--pattern`.
+   - List the run's artifacts with `gh api`. Every `test-results-*` artifact the run lists, expired ones included, must have Cobertura data in the download.
+   - Missing data, a failed listing or a run that lists no `test-results-*` artifact makes that run **fail**: its entry is left as published.
+   - **Limitation** ([#4793](https://github.com/dlrivada/Encina/issues/4793)): the artifact list is the only record of the run's shards. A test job that never uploaded its artifact is not detected as a partial download (the published figures came from the same artifacts). A flag wholly absent from the regenerated summary is handled by the keep-published rules of step 5.
 3. Re-execute `coverage-report.cs` against the freshly downloaded Cobertura XMLs.
 4. Read the regenerated `encina-coverage-summary.json`.
 5. Update the corresponding entry. If the regenerated summary has `obligations` = 0 (the run measured nothing), the entry is skipped and left as published. Otherwise:
    - The combined `coverage` (an integer, truncated as `coverage-history.cs` does), `obligations` and `met` are rewritten only when the summary has every flag the entry had published. A value the summary lacks keeps the published one; it is never written as 0.
    - For each flag in the summary, `perFlag.<flag>` is written as `{ coverage, covered, total }`, plus the per-flag `attainment` the entry was published with, if any (never recomputed). This also applies to a flag that held a bare percentage.
    - A published flag that the summary lacks keeps its value as it is (object or bare number). The entry then also keeps its published combined `coverage`, `obligations` and `met`, which include that flag's data, and the script prints a `WARNING` naming the missing flags. The combined figures of such an entry therefore do not follow from its rewritten flags.
-   - **Limitation:** only a flag that is wholly missing is detected. If a download is partial (some shards of a flag missing), the flag is present in the summary, so it and the combined figures are rewritten from incomplete data.
+   - An entry published without `perFlag` does not say which flags its combined figures include. It is left untouched unless the regenerated summary has all five flags.
+   - **Retired flag:** if a flag is ever retired, the combined `coverage`, `obligations` and `met` of the entries that published it can never be recalculated again, while their other flags are still rewritten; an entry without `perFlag` is then never rewritten at all. Only a `WARNING` on the console reports such a mixed entry; nothing in the history file records it.
    - The entry-level `attainment`, `runId`, `timestamp` and `file` are not touched.
    - `lines`, `covered` and `categories` are not written. A key already in an entry stays as published, so the `lines` that older entries carry may be stale; it is not one of the [history fields](#the-history-file).
 6. Write the whole history back to the same file. The script publishes nothing.
 
-`dotnet run .github/scripts/coverage-recalculate.cs -- --self-test` checks the entry update rules of step 5.
+### Exit code
+
+| Exit code | When |
+| --- | --- |
+| `1` | The history file is missing, empty or not a JSON array, or `coverage-report.cs` is not found. A file that is not valid JSON stops the script with an unhandled error (non-zero). |
+| `1` | Any run failed: download, artifact listing, incomplete data, report failure, missing summary or `overall` section, or an exception. The failed entries are left as published; the others are still recalculated and written. |
+| `0` | Otherwise. A skipped entry (no `runId`, or a run that measured nothing) is not a failure. |
+
+`dotnet run .github/scripts/coverage-recalculate.cs -- --self-test` checks the entry update rules of step 5 and the whole flow (partial downloads, the skip, warning and failure branches, and exit codes), with fake `gh` and `dotnet` calls.
 
 ### Limitation — the 90-day artifact retention
 
-GitHub Actions retains workflow artifacts for **90 days by default**. Once the artifacts for a given run expire, `gh run download` fails and the recalculation script prints `FAILED: Could not download artifacts for run {runId}` and skips that entry. The history entry remains in place with its old values, untouched.
+GitHub Actions retains workflow artifacts for **90 days by default**. Once the artifacts for a given run expire, `gh run download` fails, the recalculation script prints `FAILED: Could not download artifacts for run {runId}` and that run counts as failed. The history entry remains in place with its old values, untouched, and the script ends with [exit code](#exit-code) 1. By default the script processes every run in the history, so a history with runs older than the retention window always ends with 1; use `--runs <N>` to stay inside the window.
 
 This is a hard constraint of the platform on the free tier. The performance measurement infrastructure (see ADR-025) addresses this for benchmarks and load tests by archiving raw data in an orphan git branch (`perf-raw`), which has no retention limit. For coverage, the equivalent solution would be to commit the Cobertura XMLs to a `coverage-raw` branch. This is a possible future improvement; it is not currently implemented because the coverage methodology has been stable enough that 90 days of recalculation window has sufficed.
 
-**What this means in practice:** if you change an obligations-related formula today and run `coverage-recalculate.cs`, you will update the values step 5 lists as rewritten, in history entries for runs up to ~90 days old. Older entries keep their pre-change values, and so do the combined figures of an entry whose run lacks a published flag. The dashboard reads the history on the `dashboard-data` branch, so it changes only if the recalculated file is persisted there, which nothing does automatically. Once persisted, its historical trend graph shows a discontinuity at the 90-day boundary whenever a formula changes — and that discontinuity is visible precisely because the methodology is honest about what could and could not be reprocessed.
+**What this means in practice:** if you change an obligations-related formula today and run `coverage-recalculate.cs`, you will update the values step 5 lists as rewritten, in history entries for runs up to ~90 days old. Older entries keep their pre-change values, as do the entries of runs that failed and the combined figures of an entry whose run lacks a published flag. The dashboard reads the history on the `dashboard-data` branch, so it changes only if the recalculated file is persisted there, which nothing does automatically. Once persisted, its historical trend graph shows a discontinuity at the 90-day boundary whenever a formula changes — and that discontinuity is visible precisely because the methodology is honest about what could and could not be reprocessed.
 
 ## Known limitations and honest disclosures
 
