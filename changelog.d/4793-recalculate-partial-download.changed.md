@@ -1,0 +1,3 @@
+- `coverage-recalculate.cs` now refuses a run whose downloaded data lacks any `test-results-*` artifact the run lists, and leaves that history entry as published (#4793).
+- `coverage-recalculate.cs` now exits with code 1 when `history.json` or `coverage-report.cs` is missing or any run fails (expired artifacts included), and a `--history` path that does not exist is no longer replaced by the repository's own file (#4793).
+- `coverage-recalculate.cs` leaves an entry published without `perFlag` as it is unless the recalculated run has all five flags (#4793).
