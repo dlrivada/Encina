@@ -123,6 +123,39 @@ public class ProjectionGuardTests
                 Substitute.For<IDocumentStore>(), Substitute.For<IServiceProvider>(),
                 NullLogger<MartenProjectionManager>.Instance, null!));
 
+    [Fact]
+    public async Task MartenProjectionManager_NullTimeProvider_StartAndStopRegisteredProjection_ReturnsRight()
+    {
+        var registry = new ProjectionRegistry();
+        registry.Register<TestProjection, TestReadModel>();
+        var manager = new MartenProjectionManager(
+            Substitute.For<IDocumentStore>(), Substitute.For<IServiceProvider>(),
+            NullLogger<MartenProjectionManager>.Instance, registry, timeProvider: null);
+
+        var started = await manager.StartAsync<TestReadModel>();
+        var stopped = await manager.StopAsync<TestReadModel>();
+
+        started.IsRight.ShouldBeTrue();
+        stopped.IsRight.ShouldBeTrue();
+    }
+
+    #endregion
+
+    #region MartenEventMetadataQuery
+
+    [Fact]
+    public async Task MartenEventMetadataQuery_GetEventsByCorrelationIdAsync_NullOptions_PassesGuardsAndReportsStoreFailure()
+    {
+        var store = Substitute.For<IDocumentStore>();
+        store.QuerySession().Returns(_ => throw new InvalidOperationException("store unavailable"));
+        var query = new MartenEventMetadataQuery(store, NullLogger<MartenEventMetadataQuery>.Instance);
+
+        var result = await query.GetEventsByCorrelationIdAsync("correlation", options: null);
+
+        var error = result.Match(Right: _ => throw new InvalidOperationException("Expected Left"), Left: e => e);
+        error.GetCode().IfNone(string.Empty).ShouldBe(MartenErrorCodes.QueryFailed);
+    }
+
     #endregion
 
     #region MartenReadModelRepository
@@ -205,5 +238,10 @@ public class ProjectionGuardTests
     public class TestReadModel : global::Encina.Marten.Projections.IReadModel
     {
         public Guid Id { get; set; }
+    }
+
+    private sealed class TestProjection : global::Encina.Marten.Projections.IProjection<TestReadModel>
+    {
+        public string ProjectionName => "guard-projection";
     }
 }
