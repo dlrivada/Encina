@@ -52,6 +52,14 @@ Make the outbox and inbox work when the application database is sharded: the out
 - The rest of this plan assumes A. Under B the phases 3 to 8 are replaced and the plan is rewritten before the brief.
 - Under A, a scope with no shard gets a connection, context or database that can never open: behaviors resolve their stores when the pipeline is built, so DI resolution cannot be the place that fails. The first use returns `Left` with `encina.sharding.shard_not_bound`.
 
+Mechanism under A (it meets Design Choice 8 and does not exist under another option):
+
+- ADO.NET and Dapper: `AddEncina{ADO|Dapper}ShardedMessaging` calls the existing `Add...(Func<IServiceProvider, IDbConnection>, configure)` overload with a factory that returns the current shard's unopened connection, so `ModuleAwareConnectionFactory` wraps it as today. It throws if an `IDbConnection` is already registered. The startup check resolves the connection in a scope with no shard, calls open on it and requires the `shard_not_bound` failure, which catches a later registration. It does not compare types: in `DevelopmentValidationOnly` mode the module factory returns a `SchemaValidatingConnection` around the unbound one.
+- EF Core: `AddEncinaEFCoreShardedMessaging<TContext>(Action<IServiceProvider, DbContextOptionsBuilder, string> configure)` registers `TContext` with `AddDbContext`, passing the shard's connection string, so the application's interceptors and Encina's stay. It throws if `TContext` is already registered.
+- MongoDB: a scoped `IMongoDatabaseContext { IMongoClient Client; string DatabaseName; }`, `TryAdd` default from the client and `DatabaseName`, which the sharded registration `Replace`s, so either order works. Replacing the store interface descriptors would not do: the stores are registered by implementation type, and repositories, unit of work and sessions would stay on the default database. Every store, session accessor, unit of work, repository, bulk and module-aware factory reads the context.
+- MongoDB constructors: the context is an **optional trailing parameter** (`IMongoDatabaseContext? databaseContext = null`) after the existing ones. When it is null the class builds the default from the client and options it already receives, so existing test and benchmark constructions compile unchanged. DI always passes the registered context; the DI test of pull request 14 proves that every store resolves the replaced one.
+- The unbound MongoDB context throws on first use, so stores return `Left`. `MongoDbIndexCreator` creates the indexes (including the unique dead letter source index) in every shard database.
+
 </details>
 
 <details>
@@ -191,48 +199,24 @@ Make the outbox and inbox work when the application database is sharded: the out
 </details>
 
 <details>
-<summary><strong>8. The binding keeps module isolation and cannot be bypassed by registration order</strong></summary>
+<summary><strong>8. Sharding keeps module isolation and never silently falls back to a central or default database</strong></summary>
 
 **Class:** Settled
-**Settled by:** `AGENTS.md` section 3 (registration completeness; fail closed) and section 6 (module isolation is a cross-cutting function every feature is checked against)
+**Settled by:** `AGENTS.md` section 3 (fail closed; registration completeness) and section 6 (module isolation is a cross-cutting function every feature is checked against)
 
 ### Options Considered
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Each sharded method is the provider registration with a shard-bound source underneath, and Mongo stores read their database from one scoped context** | Module isolation, interceptors and health registrations stay; no later registration can quietly restore the central database | The application calls the sharded method instead of the plain one |
-| **B) Replace the scoped `IDbConnection`, `DbContext` or store descriptors after the provider registration** | Smaller | Drops the module-aware wrapper; order decides whether writes go to the central database; `AddScoped<IOutboxStore, TStore>` is untouched on MongoDB |
+| **A) Module isolation keeps working, and a registration that would drop it or send data to a central or default database is impossible or fails at registration or startup, on every provider** | No silent loss of a boundary or of data placement | Some registration orders are refused |
+| **B) Let sharding replace the existing registrations and accept what they lose** | Smaller | Module validation disappears and rows can reach the default database with no error |
 
-### Chosen Option: **A — bind at the source**
-
-### Rationale
-
-- ADO.NET and Dapper: `AddEncina{ADO|Dapper}ShardedMessaging` calls the existing `Add...(Func<IServiceProvider, IDbConnection>, configure)` overload with a factory that returns the current shard's unopened connection, so `ModuleAwareConnectionFactory` wraps it as today. It throws if an `IDbConnection` is already registered, and the startup check resolves the connection in a scope with no shard and requires the unbound one, which catches a later registration.
-- EF Core: `AddEncinaEFCoreShardedMessaging<TContext>(Action<IServiceProvider, DbContextOptionsBuilder, string> configure)` registers `TContext` with `AddDbContext`, passing the shard's connection string, so the application's interceptors and Encina's stay. It throws if `TContext` is already registered.
-- MongoDB: see Design Choice 9.
-
-</details>
-
-<details>
-<summary><strong>9. MongoDB: one scoped database context for every store</strong></summary>
-
-**Class:** Settled
-**Settled by:** `AGENTS.md` section 5 (providers share the behavior) and section 3 (fail closed); the stores are registered by implementation type (`AddScoped<IOutboxStore, TOutboxStore>` in `MessagingServiceCollectionExtensions`), so a factory registration of the concrete class would never be used
-
-### Options Considered
-
-| Option | Pros | Cons |
-|--------|------|------|
-| **A) `IMongoDatabaseContext { IMongoClient Client; string DatabaseName; }`, scoped, `TryAdd` default from the client and `DatabaseName`; every store, session accessor, unit of work, repository, bulk and module-aware factory reads it; the sharded registration `Replace`s it** | Works in either order; rows cannot reach the default database | Touches every Mongo class that reads `IMongoClient` |
-| **B) Replace the store interface descriptors** | Fewer files | Order dependent; repositories, unit of work and sessions stay on the default database |
-
-### Chosen Option: **A — one context**
+### Chosen Option: **A — keep isolation, never fall back silently**
 
 ### Rationale
 
-- The unbound context throws on first use of `Client` or `DatabaseName`, so stores return `Left`.
-- `MongoDbIndexCreator` creates the indexes (including the unique dead letter source index) in every shard database.
-- Read/write separation is refused (Design Choice 7). A test writes through every bound store and asserts the default database stays empty.
+- The rule holds under every option of Dilemma D1; how it is met depends on D1 (the mechanism under option A is described in Design Choice 1).
+- On every provider a test writes without a bound shard and asserts that nothing reaches the central or default database.
 
 </details>
 
@@ -426,9 +410,11 @@ src/Encina.EntityFrameworkCore/Sharding/ShardingServiceCollectionExtensions.cs, 
 <details>
 <summary>Tasks</summary>
 
-Pull request 12 (12 files): `MongoDB` namespace root gets `IMongoDatabaseContext.cs` with its default; `OutboxStoreMongoDB`, `InboxStoreMongoDB`, `SagaStoreMongoDB`, `DeadLetterStoreMongoDB`, `MongoSessionAccessor`, `UnitOfWorkMongoDB` and `ServiceCollectionExtensions.cs` (repositories, bulk operations, `TryAdd` of the default context) read it; PublicAPI, manifest, unit test, changelog. Behavior is unchanged without sharding.
+All constructor changes add the optional trailing `IMongoDatabaseContext? databaseContext = null` of Design Choice 1, so no existing test or benchmark has to change.
 
-Pull request 13 (10 files): `AuditLogStoreMongoDB`, `OperationAuditStoreMongoDB`, `ReadAuditStoreMongoDB`, `TokenMappingStoreMongoDB`, `PolicyStoreMongo` and `ModuleAwareMongoCollectionFactory` read the context; PublicAPI, manifest, unit and guard tests. `ScheduledMessageStoreMongoDB` is refused by Design Choice 7. The worker re-greps `IMongoClient` constructors and adds any store registered by `AddEncinaMongoDB` that this list misses.
+Pull request 12 (12 files): `IMongoDatabaseContext.cs` (interface and default), `OutboxStoreMongoDB.cs`, `InboxStoreMongoDB.cs`, `SagaStoreMongoDB.cs`, `DeadLetterStoreMongoDB.cs`, `MongoSessionAccessor.cs`, `UnitOfWorkMongoDB.cs`, `ServiceCollectionExtensions.cs` (repositories, bulk operations, `TryAdd` of the default context), `PublicAPI.Unshipped.txt`, `Encina.MongoDB.json`, `MongoDatabaseContextTests.cs`, changelog. Behavior is unchanged without sharding.
+
+Pull request 13 (10 files): `AuditLogStoreMongoDB.cs`, `OperationAuditStoreMongoDB.cs`, `ReadAuditStoreMongoDB.cs`, `TokenMappingStoreMongoDB.cs`, `PolicyStoreMongo.cs`, `ModuleAwareMongoCollectionFactory.cs`, `PublicAPI.Unshipped.txt`, `Encina.MongoDB.json`, `MongoDatabaseContextStoreTests.cs`, `MongoDatabaseContextStoreGuardTests.cs`. `ScheduledMessageStoreMongoDB` is refused by Design Choice 7. The worker re-greps `IMongoClient` constructors; a store registered by `AddEncinaMongoDB` that this list misses is added while the pull request stays at most 15 files, and otherwise gets its own pull request.
 
 Pull request 14 (11 files):
 
@@ -446,7 +432,7 @@ Pull request 14 (11 files):
 CONTEXT
 Plan #645. The MongoDB stores take an IMongoClient and database name in their constructors.
 TASK
-Introduce IMongoDatabaseContext in all stores, then bind it to the current shard (three pull requests).
+Introduce IMongoDatabaseContext in all stores as an optional trailing constructor parameter, then bind it to the current shard (three pull requests).
 KEY RULES
 No row may reach the default database when sharding is on. No client per request: cache one per shard and dispose with the provider.
 REFERENCE FILES
@@ -626,6 +612,11 @@ REFERENCE FILES
 | `SagaStoreMongoDB.cs`, `DeadLetterStoreMongoDB.cs`, `MongoSessionAccessor.cs` (modified) | 92, 100, 95 | 12, 8, 2 | 95, 80, 75 | The numbers of their entries |
 | Mongo `ServiceCollectionExtensions.cs`, `MongoDbIndexCreator.cs` (modified) | 55, 80 | 2, 10 | 20, 0 | The numbers of their entries; the integration class of pull request 14 only adds coverage |
 | `IMongoDatabaseContext.cs` and default | 100 | 10 | 50 | New, two members |
+| `UnitOfWorkMongoDB.cs` (modified) | 85 | 10 | 85 | The numbers of its entry |
+| `AuditLogStoreMongoDB.cs` (modified) | 30 | 10 | 0 | Its entry has only integration 0; the new constructor branch gets the package targets (unit 30, guard 10) |
+| `OperationAuditStoreMongoDB.cs`, `ReadAuditStoreMongoDB.cs` (modified) | 30, 30 | 10, 10 | 80, 85 | Entry integration numbers; unit and guard at the package targets, reached by the pull request 13 tests |
+| `TokenMappingStoreMongoDB.cs` (modified) | 35 | 27 | 40 | The numbers of its entry |
+| `PolicyStoreMongo.cs`, `ModuleAwareMongoCollectionFactory.cs` (modified) | 30, 30 | 10, 10 | 30, 30 | No per-file entry; the package targets (unit 30, guard 10, integration 30) |
 | `ShardedMessagingLog.cs` | 0 | 0 | 0 | Generated logger code |
 | Provider `ShardedMessagingServiceCollectionExtensions.cs` (ADO, Dapper) | 90 | 40 | 70 | New file proven end to end; existing provider `ServiceCollectionExtensions.cs` files are unit 52-60 |
 | EF Core registration and interceptor | 90 | 40 | 70 | Same shape |
@@ -675,7 +666,7 @@ src/Encina/Dispatchers/, src/Encina/Sharding/, src/Encina.Messaging/Outbox/, pro
 | 8 | Transactions | ✅ | One local transaction per shard through the existing accessors |
 | 9 | Idempotency | ✅ | The inbox deduplicates on the shard of the message |
 | 10 | Multi-Tenancy | ✅ | Tenant resolver (Phase 8) over #642 |
-| 11 | Module Isolation | ✅ | The binding sits under the module-aware connection, context and collection factories (Design Choices 8 and 9) |
+| 11 | Module Isolation | ✅ | The binding sits under the module-aware connection, context and collection factories (Design Choices 1 and 8) |
 | 12 | Audit Trail | ❌ | No configuration or data change that is not already audited by its own pattern |
 
 ---
