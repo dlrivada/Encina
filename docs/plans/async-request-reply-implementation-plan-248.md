@@ -3,7 +3,7 @@
 > **Issue**: [#248](https://github.com/dlrivada/Encina/issues/248)
 > **Type**: Feature
 > **Verified against**: origin/main `dbb991983` (2026-12-03)
-> **Complexity**: Very high (7 phases, 24 pull requests: 1 to 23 plus 22b)
+> **Complexity**: Very high (7 phases, 25 pull requests: 1, 1b, 2 to 23 and 22b)
 > **Estimated Scope**: ~4,000 lines of production code + ~5,000 lines of tests
 
 ---
@@ -31,8 +31,10 @@ The issue asks for the request-reply pattern for operations that take seconds or
 
 | Code | `ErrorCategory` | Rule | Meaning |
 |------|-----------------|------|---------|
-| `encina.async_reply.duplicate_request` | `AlreadyExists` | R2 | The call id already has a record |
+| `encina.async_reply.duplicate_request` | `AlreadyExists` | R2 | The tenant already has a record with this request key |
 | `encina.async_reply.not_found` | `NotFound` | R1 (an entity addressed by a caller id) | No record for the call id in this tenant (or it expired) |
+| `encina.async_reply.unclaimed` | `Timeout` | R7 analog | A reply was never read before its expiry (dead-letter entry) |
+| `encina.async_reply.replay_not_supported` | `Conflict` | R2 (invalid transition) | An `AsyncReply` dead-letter entry cannot be replayed (Design Choice 23) |
 | `encina.async_reply.timeout` | `Timeout` | R7 analog | No reply within the wait time |
 | `encina.async_reply.tenant_required` | `InvalidRequest` | R3 | Tenancy is on and there is no tenant |
 | `encina.async_reply.store_failed` | `Internal` | R4 | The store failed |
@@ -40,7 +42,7 @@ The issue asks for the request-reply pattern for operations that take seconds or
 
 Send and remote failures reuse `encina.rpc.send_failed`, `encina.rpc.serialization_failed`, `encina.rpc.upstream_failed` and `encina.rpc.destination_not_configured` of the #127 plan.
 
-**Estimated size**: 24 pull requests (1 to 23 plus 22b) of at most 15 files and 1,500 lines.
+**Estimated size**: 25 pull requests (1, 1b, 2 to 23 and 22b) of at most 15 files and 1,500 lines.
 
 ---
 
@@ -95,7 +97,7 @@ A is the only option that meets the acceptance criterion; B wins if only durable
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) A type-agnostic `IAsyncReplyStore` over records (`AsyncReplyRecord`: call id, tenant, status, response type name, body, error code and category, timestamps) with `Either` results; waiting lives in the service** | One polling loop; stores stay simple like the outbox and inbox stores | Differs from the issue's generic `StoreReplyAsync<T>`, `GetReplyAsync<T>` and `WaitForReplyAsync` on the store |
+| **A) A type-agnostic `IAsyncReplyStore` over records (`AsyncReplyRecord`: call id, request key, tenant, user to notify, status, response type name, body, error code and category, timestamps) with `Either` results; waiting lives in the service** | One polling loop; stores stay simple like the outbox and inbox stores | Differs from the issue's generic `StoreReplyAsync<T>`, `GetReplyAsync<T>` and `WaitForReplyAsync` on the store |
 | **B) The issue's generic members on the store** | Matches the sketch | Serialization and polling repeated in 12 stores |
 
 ### Chosen Option: **A — record store, generic service** (recommended, pending the maintainer)
@@ -163,7 +165,7 @@ A is the only option that meets the criterion; B wins only if the criterion is d
 
 ### Rationale
 
-A wins for minute-long operations; B wins if a lost reply is acceptable; C for operations of seconds only. Per transport: RabbitMQ a durable queue; NATS a JetStream consumer (`UseJetStream` required); Kafka the reply topic with one shared consumer group; Azure Service Bus and SQS a queue; MQTT a persistent session with QoS 1; InMemory a channel (tests, not durable, exempt by name); Redis.PubSub unsupported (`transport_unsupported`), since pub/sub keeps nothing. gRPC and GraphQL are not brokers (#127 choice 4). It is a separate interface, so #127's adapters keep compiling until each adds it. Reply addresses keep the `ReplyPrefix` pattern of #127 choice 19.
+A wins for minute-long operations; B wins if a lost reply is acceptable; C for operations of seconds only. The durable destination is `{ReplyPrefix}.async.{application}`, always distinct from the per-instance reply destinations of #127, so the two consumers never read each other's replies. Per transport: RabbitMQ a durable queue; NATS a JetStream consumer (`UseJetStream` required); Kafka a separate topic of that name with one shared consumer group (not the shared reply topic of #127); Azure Service Bus and SQS a queue; MQTT a persistent session with QoS 1; InMemory a channel (tests, not durable, exempt by name); Redis.PubSub unsupported (`transport_unsupported`), since pub/sub keeps nothing. gRPC and GraphQL are not brokers (#127 choice 4). The six planned transports (#237 to #242) implement `IRpcDurableReplyTransport` in their own delivery. It is a separate interface, so #127's adapters keep compiling until each adds it. Reply addresses keep the `ReplyPrefix` pattern of #127 choice 19.
 
 **Class:** Dilemma
 
@@ -176,34 +178,35 @@ A wins for minute-long operations; B wins if a lost reply is acceptable; C for o
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `ICorrelatedMessage { string? CallId; string? ReplyTo; }`: the caller may supply the id (null means generated) and a reply address (null means the configured one)** | Same string types as #127; an idempotent submit is possible | Differs from the issue's `Guid` members |
-| **B) The issue's `Guid CorrelationId` and `Guid? ReplyTo`** | As sketched | `ReplyTo` is not an address; a second id type next to #127's |
+| **A) `ICorrelatedMessage { string? RequestKey; string? ReplyTo; }`: the caller may supply a per-tenant request key for idempotent submission and a reply address (null means the configured one)** | Same string types as #127; an idempotent submit is possible | Differs from the issue's `Guid` members |
+| **B) The issue's `Guid CorrelationId` (used only as the request key) and `Guid? ReplyTo`** | As sketched | `ReplyTo` is not an address; a second id type next to #127's |
+| **C) No `ICorrelatedMessage` members from the caller beyond a marker** | Smallest | No idempotent submit |
 
-### Chosen Option: **A — strings** (recommended, pending the maintainer)
+### Chosen Option: **A — request key and reply address as strings** (recommended, pending the maintainer)
 
 ### Rationale
 
-Follows #127 choice 7, which is pending; A wins when the two features must share ids; B wins if the maintainer keeps `Guid`. A supplied id is validated (`[A-Za-z0-9_-]`, 8 to 128) and a supplied reply address must match the durable prefix.
+A wins when idempotent submission matters; B wins if the maintainer keeps the `Guid` members; C wins if every submission is new. Under every option the wire call id is generated by the library in the format of #127 choice 7 (32 hexadecimal characters); a caller value is never the correlation key (Design Choice 20). A supplied request key is validated (`[A-Za-z0-9_-]`, 8 to 128) and never leaves the store; a supplied reply address must match the durable prefix.
 
 **Class:** Dilemma
 
 </details>
 
 <details>
-<summary><strong>8. Submitting the same call id twice</strong></summary>
+<summary><strong>8. Submitting the same request key twice</strong></summary>
 
 ### Options Considered
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `Left` `duplicate_request` (`AlreadyExists`); nothing is sent again** | The caller sees the conflict and can wait on the id | The caller must handle it |
-| **B) Return the existing id as success** | Retries are easy | A different request under the same id is silently ignored |
+| **A) `Left` `duplicate_request` (`AlreadyExists`) with the existing call id in the error metadata; nothing is sent again** | The caller sees the conflict and can wait on that call id | The caller must handle it |
+| **B) Return the existing call id as success** | Retries are easy | A different request under the same key is silently ignored |
 
 ### Chosen Option: **A — refuse** (recommended, pending the maintainer)
 
 ### Rationale
 
-A wins when ids are meant to be unique per request (ADR-062 R2 names duplicates `AlreadyExists`); B wins for blind retries with identical payloads. The uniqueness is per tenant: the key is (tenant or the reserved `default` segment, call id), so no two tenant and id pairs map to one record.
+A wins when keys are meant to be unique per request (ADR-062 R2 names duplicates `AlreadyExists`); B wins for blind retries with identical payloads. The key is unique per tenant: (tenant or the reserved `default` segment, request key), so no two tenant and key pairs map to one record; a submission without a key stores the call id as its key, so the unique index never holds a null (SQL Server treats nulls as equal in a unique index).
 
 **Class:** Dilemma
 
@@ -323,7 +326,7 @@ A wins on a shared broker; B only where records may be removed before replies ar
 
 ### Rationale
 
-A wins when a lost result must be recoverable; B wins for personal data that must not be copied. A failed dead-letter add keeps the record and retries next cycle (never swallowed, alternative 7 of the issue). The new source name is `AsyncReply` in `DeadLetterSourcePatterns`.
+A wins when a lost result must be recoverable; B wins for personal data that must not be copied. A failed dead-letter add keeps the record and retries next cycle (never swallowed, alternative 7 of the issue). The new source name is `AsyncReply` in `DeadLetterSourcePatterns`. The entry is added with `DeadLetterOrchestrator.AddSerializedAsync(responseTypeName, body, context)`, where the `DeadLetterContext` carries the error `encina.async_reply.unclaimed`, source pattern `AsyncReply`, the record's tenant (the cleanup loop has no ambient tenant), the call id as `SourceMessageId` and the record's creation time as first failure; replay is Design Choice 23.
 
 **Class:** Dilemma
 
@@ -364,7 +367,7 @@ A wins without a lock provider; B wins with very large batches. A claim older th
 
 ### Rationale
 
-A wins for personal data; B wins for shared dashboards. The result is read through the application's authorized query, which calls `GetStatusAsync`.
+A wins for personal data; B wins for shared dashboards. The result is read through the application's authorized query, which calls `GetStatusAsync`. The user id (`RequestIdentity.UserId`) is a field of `AsyncReplyRecord` from pull request 1, captured in pull request 2 and stored by every store, script and mapping, so no store drops it; it is deleted with the record (expiry plus retention) and is not copied to the dead letter entry.
 
 **Class:** Dilemma
 
@@ -417,7 +420,7 @@ A wins for coherence with the patterns that have stores; B wins if #127 choice 3
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Acknowledge only after the store write succeeds (or the reply is discarded by choice 13)** | A failed write is retried | Redelivery possible; first reply wins |
+| **A) Acknowledge only after the store write succeeds** | A failed write is retried | Redelivery possible; first reply wins |
 | **B) Acknowledge on receipt** | Simple | A store failure loses the reply |
 
 ### Chosen Option: **A — after the write**
@@ -432,20 +435,21 @@ B would report success for a failed store operation.
 </details>
 
 <details>
-<summary><strong>20. Tenant scoping of records</strong></summary>
+<summary><strong>20. Tenant isolation of records and replies</strong></summary>
 
 ### Options Considered
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) The record keeps the tenant of the sender; reads and waits are scoped to the current tenant; with tenancy on and no tenant they fail closed; the reply listener matches by call id and keeps the record's tenant, never the wire header** | No cross-tenant read | A system job needs its tenant context |
-| **B) Reads by call id alone** | Simpler | Another tenant that learns an id reads the result |
+| **A) The call id is generated by the library, globally unique, and the primary key of the record; a reply is matched by that id alone and writes only that record, which keeps the sender's tenant (the wire tenant header is ignored); a caller's request key is a separate per-tenant column never used for correlation; reads and waits are scoped to the current tenant and fail closed without one** | One reply can complete one record only; no cross-tenant read | A system job needs its tenant context |
+| **B) The caller's id as correlation key, unique per tenant** | One id | Two tenants with one id give two records and a reply cannot tell them apart |
+| **C) Reads by call id alone** | Simpler | Another tenant that learns an id reads the result |
 
-### Chosen Option: **A — scoped, fail closed**
+### Chosen Option: **A — library call id, tenant-scoped reads, fail closed**
 
 ### Rationale
 
-Only A satisfies the fail-closed gate rule.
+Only A satisfies the fail-closed gate rule: B can deliver one tenant's result to another tenant and C exposes it. This does not depend on the pending Design Choices 7 and 8, which concern the request key and the reply address. It holds under options A and B of #127 choice 7 (both give a globally unique id); #127 option C (reusing the correlation id) cannot serve this feature.
 
 **Class:** Settled
 **Settled by:** AGENTS.md section 3 (gates fail closed); SPEC-002 DEC-006
@@ -473,6 +477,47 @@ Settled in the issue's alternatives 4 and 5.
 
 </details>
 
+<details>
+<summary><strong>22. Serialization of stored bodies</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) `IMessageSerializer` (`src/Encina.Messaging/Serialization/`), as the outbox, inbox and dead letter do** | The `EncryptingMessageSerializer` of `Encina.Messaging.Encryption` applies to the 12 stores and the dead letter entry | Reader and writer need the same serializer and keys |
+| **B) `System.Text.Json` directly** | No key coupling | Result bodies are plaintext in every store even when message encryption is on |
+
+### Chosen Option: **A — `IMessageSerializer`** (recommended, pending the maintainer)
+
+### Rationale
+
+A wins wherever message encryption is expected to cover stored results; B wins only where the stores are encrypted by other means. `AddEncinaAsyncReply` registers `JsonMessageSerializer` with `TryAddSingleton`; the record body is the serializer's string. It must be answered with #127 choice 25, which covers the same bodies on the broker.
+
+**Class:** Dilemma
+
+</details>
+
+<details>
+<summary><strong>23. Replaying an <code>AsyncReply</code> dead-letter entry</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) `DeadLetterManager` refuses to replay source `AsyncReply` with `replay_not_supported`** | A clear refusal | An edit to the dead letter manager |
+| **B) Also store the request body, so a replay re-submits the request** | The result can be produced again | A second body per record, in every store |
+| **C) Leave replay as it is** | No change | `DeadLetterManager` sends `RequestType` through `IEncina`, and a response type is not a request, so replay fails with an unclear error |
+
+### Chosen Option: **A — refuse** (recommended, pending the maintainer)
+
+### Rationale
+
+A wins when the entry exists to recover the result; B wins if re-running the work is wanted; C only if nobody replays these entries.
+
+**Class:** Dilemma
+
+</details>
+
 ---
 
 ## Implementation Phases
@@ -484,9 +529,10 @@ Settled in the issue's alternatives 4 and 5.
 <details>
 <summary>Tasks</summary>
 
-1. `src/Encina.Messaging/AsyncReply/ICorrelatedMessage.cs`, `IAsyncRequestReply.cs` (`SendRequestAsync(TRequest, ct)` returning `Either<EncinaError, string>`; `WaitForReplyAsync(string callId, TimeSpan timeout, ct)`; `GetStatusAsync(string callId, ct)`; `CompleteAsync(string callId, Either<EncinaError, TResponse>, ct)`; `where TRequest : ICorrelatedMessage, IRequest<TResponse>`).
-2. `AsyncReply/IAsyncReplyStore.cs` (`AddPendingAsync`, `GetAsync(tenantId, callId)`, `TryCompleteAsync` (first wins), `MarkReadAsync`, `ClaimExpiredAsync`, `DeleteAsync`, `SaveChangesAsync`, all `Either`), `AsyncReplyRecord.cs`, `AsyncReplyStatus.cs` (`Pending`, `Completed`, `Failed`, `Read`), `IAsyncReplyObserver.cs`, `AsyncReplyErrors.cs`, `AsyncReplyOptions.cs`.
+1. `src/Encina.Messaging/AsyncReply/ICorrelatedMessage.cs`, `IAsyncRequestReply.cs` (`SendRequestAsync(TRequest, ct)` returning `Either<EncinaError, string>`, the library-generated call id; `WaitForReplyAsync(string callId, TimeSpan timeout, ct)`; `GetStatusAsync(string callId, ct)`; `CompleteAsync(string callId, Either<EncinaError, TResponse>, ct)`; `where TRequest : ICorrelatedMessage, IRequest<TResponse>`).
+2. `AsyncReply/IAsyncReplyStore.cs` (`AddPendingAsync`, `GetAsync(tenantId, callId)`, `TryCompleteAsync` (first wins), `MarkReadAsync`, `ClaimExpiredAsync`, `DeleteAsync`, `SaveChangesAsync`, all `Either`), `AsyncReplyRecord.cs` (`CallId` primary key, `RequestKey`, `TenantId`, `NotifyUserId`, status, body, error code and category, timestamps), `AsyncReplyStatus.cs` (`Pending`, `Completed`, `Failed`, `Read`), `IAsyncReplyObserver.cs`, `AsyncReplyErrors.cs`, `AsyncReplyOptions.cs`.
 3. PublicAPI and manifest lines, unit and guard tests (`AsyncReplyErrorsTests`, `AsyncReplyContractsGuardTests`).
+4. **Pull request 1b (logging)**, before any code that logs: `AsyncReplyLog.cs` (`[LoggerMessage]`), `EventIdRanges.cs` (`MessagingAsyncReply` **13150-13199**), registry row, allocation test map, `Encina` PublicAPI, manifests, unit test with a fake logger. Ids packed: 13150 request recorded, 13151 request send failed, 13152 reply stored, 13153 second reply discarded, 13154 unknown reply discarded, 13155 wait timed out, 13156 cleanup cycle completed, 13157 cleanup failed (code), 13158 unclaimed reply dead-lettered, 13159 dead-letter add failed, 13160 observer failed, 13161 reply store write failed. Per #4790 (decided), the 12200-12999 tail is filled first; it has no free slot. 13000-13149 is taken (#642, #645, and 13100-13149 by #1164, PR #4814), so this plan takes 13150-13199, re-checked before registration.
 
 </details>
 
@@ -521,9 +567,9 @@ REFERENCE FILES:
 <details>
 <summary>Tasks</summary>
 
-1. **PR 2**: `AsyncRequestReply.cs` (internal sealed: record, publish via `IRpcTransport`, wait with `TimeProvider`, observers), `InMemory/AsyncReplyStoreInMemory.cs`, `AsyncReplyServiceCollectionExtensions.cs` (`AddEncinaAsyncReply`, `TryAdd*`), unit tests, guard tests, DI test, property test (every reply completes only its own record; the first reply wins under concurrency).
+1. **PR 2**: `AsyncRequestReply.cs` (internal sealed: generates the call id, captures the user to notify, serializes with `IMessageSerializer`, records, publishes via `IRpcTransport`, waits with `TimeProvider`, observers), `InMemory/AsyncReplyStoreInMemory.cs`, `AsyncReplyServiceCollectionExtensions.cs` (`AddEncinaAsyncReply`, `TryAdd*` including `IMessageSerializer`), unit tests, guard tests, DI test, property test (every reply completes only its own record; the first reply wins under concurrency).
 2. **PR 3**: `IRpcDurableReplyTransport.cs`, `AsyncReplyListener.cs` (hosted service: scope per reply, writes the store, acknowledges per choice 19), the InMemory transport implementation (`Encina.InMemory`), the abstract contract suite `AsyncReplyStoreContract` in `tests/Encina.TestInfrastructure/Messaging/` (shared with the integration tests), its in-memory run in `tests/Encina.ContractTests/Messaging/`, unit and guard tests.
-3. **PR 4**: `AsyncReplyCleanupProcessor.cs` (`BackgroundService`, `PeriodicTimer` with a per-iteration catch, claims, dead letter through `DeadLetterOrchestrator.AddSerializedAsync` with source `AsyncReply`), `DeadLetterSourcePatterns.cs` edit, `AsyncReplyHealthCheck.cs` (listener and cleanup state), tests.
+3. **PR 4**: `AsyncReplyCleanupProcessor.cs` (`BackgroundService`, `PeriodicTimer` with a per-iteration catch, claims, dead letter through `DeadLetterOrchestrator.AddSerializedAsync` with source `AsyncReply`), `DeadLetterSourcePatterns.cs` edit, the `DeadLetterManager.cs` refusal of Design Choice 23, `AsyncReplyHealthCheck.cs` (listener and cleanup state), tests.
 
 </details>
 
@@ -594,8 +640,8 @@ REFERENCE FILES:
 <details>
 <summary>Tasks</summary>
 
-1. **PR 11**: `src/Encina.Caching.Redis/AsyncReply/AsyncReplyStoreRedis.cs` (compare-and-set by a Lua script, key `encina:asyncreply:{tenant or default}:{callId}`, segments percent-encoded; expiry equals the record expiry plus retention) with registration; works for Valkey, KeyDB, Dragonfly and Garnet through the same package; unit, guard, contract (suite of PR 3) and integration tests.
-2. **PRs 12 to 20 (ADO, Dapper, EF Core × SqlServer, PostgreSQL, MySQL)** and **PR 21 (MongoDB)**: `AsyncReply/AsyncReplyStore{ADO|Dapper|EF|MongoDB}.cs`, the table script `0NN_CreateAsyncRepliesTable.sql` (next free number at work start, 030 or later) or the EF configuration or the Mongo index, the registration under `UseAsyncReply`, `UseAsyncReply` and `AsyncReplyOptions` on `MessagingConfiguration` (added by PR 12), PublicAPI, manifest, unit, guard and integration tests with the `[Collection("<Family>-<Db>")]` fixtures. Primary key (TenantId, CallId) with the reserved `default` value when tenancy is off; async database calls with the token; SQL per database (`TOP`/`LIMIT`, `bit`/boolean).
+1. **PR 11**: `src/Encina.Caching.Redis/AsyncReply/AsyncReplyStoreRedis.cs` (compare-and-set by a Lua script, record key `encina:asyncreply:{callId}` with the tenant in the record, plus a request-key index `encina:asyncreply:key:{tenant or default}:{requestKey}` set with `SET NX`, segments percent-encoded; expiry equals the record expiry plus retention) with registration; works for Valkey, KeyDB, Dragonfly and Garnet through the same package; unit, guard, contract (suite of PR 3) and integration tests.
+2. **PRs 12 to 20 (ADO, Dapper, EF Core × SqlServer, PostgreSQL, MySQL)** and **PR 21 (MongoDB)**: `AsyncReply/AsyncReplyStore{ADO|Dapper|EF|MongoDB}.cs`, the table script `0NN_CreateAsyncRepliesTable.sql` (next free number at work start, 031 or later: `030_CreateBreakTheGlassElevationsTable.sql` exists) or the EF configuration or the Mongo index, the registration under `UseAsyncReply`, `UseAsyncReply` and `AsyncReplyOptions` on `MessagingConfiguration` (added by PR 12), PublicAPI, manifest, unit, guard and integration tests with the `[Collection("<Family>-<Db>")]` fixtures. Primary key CallId; unique index (TenantId, RequestKey) with the reserved `default` value when tenancy is off; the `NotifyUserId` column of Design Choice 16; async database calls with the token; SQL per database (`TOP`/`LIMIT`, `bit`/boolean).
 
 Provider matrix:
 
@@ -642,8 +688,8 @@ REFERENCE FILES:
 <details>
 <summary>Tasks</summary>
 
-1. **PR 22 (diagnostics)**: `AsyncReplyDiagnostics.cs` (`ActivitySource` and `Meter` `Encina.Messaging.AsyncReply`; counters `encina.messaging.async_reply.replies` by outcome, histogram `encina.messaging.async_reply.completion.duration` in seconds, tenant tag only with tenancy, ADR-054 D4), `AsyncReplyLog.cs`, `EventIdRanges.cs` (`MessagingAsyncReply` **13150-13199**), allocation test map, registry doc, call sites, manifests, unit test. Ids packed: 13150 request recorded, 13151 request send failed, 13152 reply stored, 13153 second reply discarded, 13154 unknown reply discarded, 13155 wait timed out, 13156 cleanup cycle completed, 13157 cleanup failed (code), 13158 unclaimed reply dead-lettered, 13159 dead-letter add failed, 13160 observer failed, 13161 push skipped (no audience), 13162 reply store write failed. Per #4790 (decided), the 12200-12999 tail is filled first; it has no free slot, so this plan takes the next free one.
-2. **PR 22b (SignalR)**: `src/Encina.SignalR/AsyncReply/AsyncReplySignalRObserver.cs`, `AddEncinaAsyncReplySignalR<THub>()`, the user captured at send time in the record, ids 4617-4618 in `EventIdRanges.SignalR` (#3367 claims 4615-4616; re-check; #4007 may move the range), PublicAPI, manifest, unit, guard and DI tests.
+1. **PR 22 (diagnostics)**: `AsyncReplyDiagnostics.cs` (`ActivitySource` and `Meter` `Encina.Messaging.AsyncReply`; counters `encina.messaging.async_reply.replies` by outcome, histogram `encina.messaging.async_reply.completion.duration` in seconds, tenant tag only with tenancy, ADR-054 D4), call sites, manifest, unit test. The log class and range are in pull request 1b.
+2. **PR 22b (SignalR)**: `src/Encina.SignalR/AsyncReply/AsyncReplySignalRObserver.cs`, `AddEncinaAsyncReplySignalR<THub>()`, reading `NotifyUserId` from the record (stored since pull request 1), two log messages in `Encina.SignalR`'s log class with ids inside `EventIdRanges.SignalR` (4600-4649): 4617 push skipped (record has no user), 4618 push failed (exception type); #3367 claims 4615-4616; re-check, and #4007 may move the range; PublicAPI, manifest, unit, guard and DI tests.
 
 </details>
 
@@ -655,10 +701,10 @@ CONTEXT:
 - Issue #248; service, listener and stores exist.
 
 TASK:
-Add the diagnostics and log class, then the SignalR observer.
+Add the ActivitySource and Meter, then the SignalR observer.
 
 KEY RULES:
-- Register MessagingAsyncReply = (13150, 13199) first; re-check the registry and the open plan branches.
+- The log class and range MessagingAsyncReply = (13150, 13199) exist since pull request 1b; add no new range.
 - Push only call id and status, only to the stored user; no user, no push.
 - Codes and validated ids only in logs; no EncinaError.Message.
 
@@ -685,15 +731,22 @@ Per-file targets (new files; manifest rows land with their tests; existing targe
 |-----------|-----:|------:|---------:|---------:|------------:|---------------|
 | Contracts, record, errors, options (1) | 90 | 0 | 0 | 0 | 0 | Records, constants and interfaces without checked parameters |
 | `AsyncRequestReply.cs` (2) | 90 | 25 | 0 | 80 | 0 | Guard `AsyncReplyServiceGuardTests`; property test of routing |
-| `AsyncReplyStoreInMemory.cs` (2; contract in 3) | 90 | 25 | 90 | 80 | 0 | Contract suite lands in 3 and its target with it |
-| Registration (2) | 90 | 30 | 0 | 0 | 0 | DI test and guard on null services |
+| `AsyncReplyStoreInMemory.cs` (2; contract in 3) | 90 | 25 | 90 | 80 | 0 | Guard `AsyncReplyStoreInMemoryGuardTests`; contract suite lands in 3 and its target with it |
+| Registration (2) | 90 | 30 | 0 | 0 | 0 | DI test; guard `AsyncReplyRegistrationGuardTests` on null services |
+| `AsyncReplyLog.cs` (1b) | 85 | 0 | 0 | 0 | 0 | Generated methods asserted with a fake logger |
+| `EventIdRanges.cs` (1b, edit) | 95 | 0 | 0 | 0 | 0 | Manifest target unchanged; one new field |
+| `DeadLetterSourcePatterns.cs` (4, edit) | 0 | 0 | 0 | 0 | 0 | Manifest target unchanged: a constant, no executable code |
+| `DeadLetterManager.cs` (4, edit) | 97 | 10 | 0 | 0 | 40 | Manifest targets unchanged; the refusal has its unit test |
+| `MessagingConfiguration.cs` (12, edit) | 95 | 0 | 0 | 0 | 0 | Manifest target unchanged |
+| `Encina.SignalR` `Log.cs` (22b, edit) | 0 | 0 | 0 | 0 | 0 | Manifest target unchanged: source-generated methods |
 | `AsyncReplyListener.cs` (3), cleanup, health check (4) | 90 | 25 | 0 | 0 | 0 | Guard `AsyncReplyBackgroundGuardTests` |
-| Transport adapter edits (5 to 10) | keep | keep | keep | 0 | 70 | Broker behavior; existing targets kept or raised; guard `<Transport>DurableReplyGuardTests` |
+| Each #127 `<Transport>RpcTransport.cs` and, for InMemory (3), its adapter (5 to 10, edits) | 60 | 25 | 30 | 0 | 70 | The targets #127 sets for these files, unchanged; guard `<Transport>DurableReplyGuardTests` |
+| Each edited transport `ServiceCollectionExtensions.cs` (5 to 10) | per #127 | per #127 | 0 | 0 | per #127 | The per-file numbers the #127 plan gives each transport (RabbitMQ 95/45, NATS 85/55, Kafka 95/38, Azure Service Bus 95/95/integration 90, SQS 80/30/integration 55, MQTT 80/30), unchanged |
 | `AsyncReplyStoreRedis.cs` (11) | 60 | 25 | 0 | 0 | 80 | Guard `RedisAsyncReplyGuardTests`; the contract suite runs against a container as an integration test, so no contract-project target |
 | `AsyncReplyStoreADO.cs`, `AsyncReplyStoreDapper.cs` (12 to 17) | 0 | 25 | 0 | 0 | 90 | Real SQL only runs on a database; guard `AsyncReplyStore<Family>GuardTests` per provider; the existing inbox stores are at 95 integration |
 | `AsyncReplyStoreEF.cs` (18 to 20) | 60 | 25 | 0 | 0 | 85 | Guard `AsyncReplyStoreEFGuardTests` (PR 18); the contract run is the integration suite |
 | `AsyncReplyStoreMongoDB.cs` (21) | 60 | 25 | 0 | 0 | 85 | Guard `AsyncReplyStoreMongoDBGuardTests` |
-| Diagnostics, log (22) | 85 | 0 | 0 | 0 | 0 | Listener asserts |
+| Diagnostics (22) | 85 | 0 | 0 | 0 | 0 | Listener asserts |
 | `AsyncReplySignalRObserver.cs` (22b) | 90 | 25 | 0 | 0 | 0 | Guard `AsyncReplySignalRGuardTests` |
 
 Contract tests: the `IAsyncReplyStore` suite (PR 3) runs against every store (in memory in `ContractTests`; databases and Redis as integration tests). Integration tests never replaced by a `.md` (AGENTS.md section 9). Load: `Encina.LoadTests` waiter test in PR 2 is justified by `.md` unless the maintainer asks (the poll rate is bounded by `PollingInterval`); benchmark `.md` in PR 12 (store and retrieve), with the reason. Run `crap-gate` and `coverage-report.cs --check-justifications`.
@@ -761,9 +814,10 @@ REFERENCE FILES:
 | PR | Content | Files | Approx. lines |
 |----|---------|------:|--------------:|
 | 1 | Contracts, record, status, observer, errors, options, PublicAPI, manifest, unit and guard tests | 12 | 700 |
+| 1b | `AsyncReplyLog.cs`, `EventIdRanges.cs`, allocation test, registry doc, `Encina` PublicAPI, 2 manifests, unit test | 8 | 300 |
 | 2 | Service, in-memory store, registration, PublicAPI, manifest, 2 unit tests, guard, DI, property test | 11 | 1,300 |
 | 3 | Durable transport interface, listener, InMemory adapter edit, its PublicAPI and manifest, Messaging PublicAPI and manifest, contract suite (`Encina.TestInfrastructure`) and in-memory run, unit, guard, `Encina.ContractTests.csproj` | 12 | 1,100 |
-| 4 | Cleanup processor, health check, `DeadLetterSourcePatterns`, registration edit, PublicAPI, manifest, 2 unit tests, guard | 9 | 1,000 |
+| 4 | Cleanup processor, health check, `DeadLetterSourcePatterns`, `DeadLetterManager`, registration edit, PublicAPI, manifest, 2 unit tests, dead-letter manager test, guard | 11 | 1,100 |
 | 5 to 10 | One transport each: adapter edit, registration, PublicAPI, manifest, unit, guard, integration, README | 8 | 600 to 900 |
 | 11 | Redis store, registration, PublicAPI, manifest, unit, guard, integration, README | 8 | 900 |
 | 12 | `MessagingConfiguration` flag and options, ADO SqlServer store, script, registration, PublicAPI (2), manifests (2), unit, guard, integration, README, benchmark `.md` | 15 | 1,300 |
@@ -771,11 +825,11 @@ REFERENCE FILES:
 | 18 | EF store, configuration, registration, PublicAPI, manifest, unit, guard, integration (SqlServer), README | 9 | 900 |
 | 19, 20 | EF registration and integration for PostgreSQL, MySQL, manifest, README | 5 | 400 |
 | 21 | MongoDB store, index, registration, PublicAPI, manifest, unit, guard, integration, README | 9 | 900 |
-| 22 | Diagnostics, log, call sites (3), `EventIdRanges.cs`, allocation test, registry doc, PublicAPI (2), manifests (2), unit test | 13 | 700 |
-| 22b | SignalR observer, registration, log edit, record user field, PublicAPI, manifest, unit, guard, DI | 10 | 700 |
+| 22 | Diagnostics, call sites (3), manifest, unit test | 6 | 500 |
+| 22b | SignalR observer, registration, log edit, PublicAPI, manifest, unit, guard, DI | 9 | 650 |
 | 23 | Guide, ADR, ADR index, 3 READMEs, inventory, changelog fragment | 8 | 600 |
 
-Order: #127 pull requests 1 to 5 first; then 1, 2, 3, 4; 5 to 10 each after the #127 adapter of its transport; 11 to 21 after 3 (12 before the other database providers because it adds the configuration flag); 22 and 22b after 4; 23 last. Each builds alone: PR 3 adds a new interface that no existing type must implement, and the InMemory adapter implements it in the same pull request; PR 12 adds a configuration property with a default, so no other provider breaks. Shared files and merge order: `Encina.Messaging` PublicAPI and manifest (1 to 4, 12, 22) and `MessagingConfiguration.cs` (12) are shared with #127 and other plans: the later one rebases; `EventIdRanges.cs`, the registry and allocation test are also edited by #127, #131 and other messaging plans; `Encina.SignalR` log by #3367. A pull request over the limits when briefed is split again.
+Order: #127 pull requests 1, 1b and 2 to 5 first; then 1, 1b, 2, 3, 4; 5 to 10 each after the #127 adapter of its transport; 11 to 21 after 3 (12 before the other database providers because it adds the configuration flag); 22 and 22b after 4; 23 last. Each builds alone: PR 3 adds a new interface that no existing type must implement, and the InMemory adapter implements it in the same pull request; PR 12 adds a configuration property with a default, so no other provider breaks. Shared files and merge order: `Encina.Messaging` PublicAPI and manifest (1 to 4, 1b, 12, 22) and `MessagingConfiguration.cs` (12) are shared with #127 and other plans: the later one rebases; `EventIdRanges.cs`, the registry and allocation test are also edited by #127, #131 and other messaging plans; `Encina.SignalR` log by #3367. A pull request over the limits when briefed is split again.
 
 ---
 
@@ -805,8 +859,8 @@ Order: #127 pull requests 1 to 5 first; then 1, 2, 3, 4; 5 to 10 each after the 
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.Messaging` (`MessagingAsyncReply`, new) | 13150-13199, ids 13150-13162 | Core and messaging block 13000-13999 (ADR-021); 13000-13099 is taken by the plans of #642 and #645, 13100-13149 by #127. Per #4790 (decided), the 12200-12999 tail is filled first; it has no free slot, so this plan takes the next free one. |
-| `Encina.SignalR` | 4617-4618 inside `SignalR` 4600-4649 | Used today 4600-4614; #3367 claims 4615-4616; #4007 may move the range |
+| `Encina.Messaging` (`MessagingAsyncReply`, new) | 13150-13199, ids 13150-13161 | Core and messaging block 13000-13999 (ADR-021); 13000-13149 is taken (#642, #645, and 13100-13149 by #1164, PR #4814). Per #4790 (decided), the 12200-12999 tail is filled first; it has no free slot, so this plan takes the next free one. |
+| `Encina.SignalR` | 4617 (push skipped) and 4618 (push failed) inside `SignalR` 4600-4649 | Used today 4600-4614; #3367 claims 4615-4616; #4007 may move the range |
 
 ### Estimated File Count
 
@@ -817,7 +871,7 @@ Order: #127 pull requests 1 to 5 first; then 1, 2, 3, 4; 5 to 10 each after the 
 | PublicAPI, manifests, project references | 45 | Per package |
 | Tests | 80 | Unit, guard, contract, property, integration |
 | Documentation | 20 | Guide, ADR, READMEs, fragment |
-| **Total** | **about 225 file touches over 24 pull requests (1 to 23 plus 22b)** | The split table is the authority |
+| **Total** | **about 230 file touches over 25 pull requests (1, 1b, 2 to 23 and 22b)** | The split table is the authority |
 
 ---
 
@@ -832,7 +886,7 @@ PROJECT CONTEXT:
 - Issue #248: asynchronous request-reply. Plan: docs/plans/async-request-reply-implementation-plan-248.md; builds on #127; follow the Maintainer Decisions of both.
 
 IMPLEMENTATION OVERVIEW:
-1 contracts; 2 service and in-memory store; 3 durable listener and contract suite; 4 cleanup and health; 5-10 durable transports; 11 Redis; 12-21 ten database providers; 22 diagnostics; 22b SignalR; 23 docs.
+1 contracts; 1b log class and EventId range; 2 service and in-memory store; 3 durable listener and contract suite; 4 cleanup and health; 5-10 durable transports; 11 Redis; 12-21 ten database providers; 22 diagnostics; 22b SignalR; 23 docs.
 
 KEY PATTERNS:
 - Reuse #127's correlation, envelopes and adapters; never a second scheme.
@@ -860,8 +914,8 @@ REFERENCE FILES:
 | 5 | Validation | ✅ | Options, call ids, reply addresses; requests validate in the responder's pipeline |
 | 6 | Resilience | ⏭️ | Retry and breaker come with the #127 resilience decorator and #4380; the issue adds none of its own |
 | 7 | Distributed Locks | ❌ | Not applicable: claims are per record (choice 15) |
-| 8 | Transactions | ⏭️ | Writes are single operations; the Outbox variant of choice 9 is option B, recorded there; nothing is atomic across broker and database |
-| 9 | Idempotency | ✅ | Unique (tenant, call id); first reply wins |
+| 8 | Transactions | ❌ | Not applicable: each store write is a single operation and nothing is atomic across broker and database; the Outbox variant is option B of Design Choice 9 |
+| 9 | Idempotency | ✅ | Unique (tenant, request key); one record per library call id; first reply wins |
 | 10 | Multi-Tenancy | ✅ | Choice 20: tenant column, scoped reads, fail closed |
 | 11 | Module Isolation | ⏭️ | `ModuleId` on stored rows follows the convention of #747 (open) when it lands |
 | 12 | Audit Trail | ❌ | Not applicable: the served request is audited by the responder's pipeline |
@@ -870,7 +924,7 @@ REFERENCE FILES:
 
 ## Prerequisites & Dependencies
 
-- #127 pull requests 1 to 5 (contracts, client, responder, diagnostics, InMemory adapter) before pull request 1 or 2 here; each #127 transport adapter before its durable pull request.
+- #127 pull requests 1, 1b and 2 to 5 (contracts, log, client, responder, diagnostics, InMemory adapter) before pull request 1 or 2 here; each #127 transport adapter before its durable pull request.
 - #4380 only through #127's decorator.
 - #747 (module id convention), not blocking.
 - No hard dependency on #4392, #1609 or #2385 under the recommended options.
@@ -879,5 +933,5 @@ REFERENCE FILES:
 
 ## Next Steps
 
-1. The maintainer answers the Dilemmas when work on #248 starts (choices 1 and 7 together with #127); the answers go into `## Maintainer Decisions`.
+1. The maintainer answers the Dilemmas when work on #248 starts (choices 1, 7 and 22 together with #127); the answers go into `## Maintainer Decisions`.
 2. Re-check the EventId slot and the SQL script numbers, then follow the split order.
