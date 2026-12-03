@@ -132,9 +132,18 @@ static int RunSelfTest()
     Check(missing?["perFlag"]?["unit"]?["covered"]?.GetValue<int>() == 7, "the flags the run has are still rewritten");
     Check(missingResult is { } m && m.Kept.SequenceEqual(["guard", "property"]), "the flags kept as published are reported");
 
-    var (fractional, fractionalResult) = Apply("fractional published coverage", """{ "coverage": 39.36 }""", summary);
+    const string everyFlag = """
+        { "coverage": 61.5, "obligations": 10, "met": 6, "perFlag": { "unit": { "coverage": 70 }, "guard": { "coverage": 30 },
+          "contract": { "coverage": 25 }, "property": { "coverage": 20 }, "integration": { "coverage": 40 } } }
+        """;
+    var (fractional, fractionalResult) = Apply("fractional published coverage", """{ "coverage": 39.36 }""", everyFlag);
     Check(fractional?["coverage"]?.GetValue<int>() == 61 && fractionalResult?.Before == "39.36",
         "an entry with a fractional published coverage is read and recalculated");
+
+    var (noPerFlag, noPerFlagResult) = Apply("entry without perFlag", """{ "coverage": 38, "obligations": 100, "met": 38 }""", summary);
+    Check(noPerFlag?["coverage"]?.GetValue<int>() == 38 && noPerFlag["met"]?.GetValue<int>() == 38 && !noPerFlag.ContainsKey("perFlag")
+        && noPerFlagResult is { Kept.Count: > 0 },
+        "an entry without perFlag is left as published when the run lacks a flag");
 
     var (partial, _) = Apply("summary without values", published,
         """{ "perFlag": { "unit": { "coverage": 70 }, "guard": { }, "property": { } } }""");
@@ -151,6 +160,8 @@ static int RunSelfTest()
     var (bare, _) = Apply("entry without values", """{ "timestamp": "t" }""", """{ }""");
     Check(bare is not null && bare.Count == 1, "an empty summary adds no key to the entry");
 
+    SelfTestFlow(Check);
+
     foreach (var failure in failures) Console.WriteLine($"  FAIL: {failure}");
     if (failures.Count > 0)
     {
@@ -159,6 +170,116 @@ static int RunSelfTest()
     }
     Console.WriteLine($"Self-test passed ({passed} checks)");
     return 0;
+}
+
+// Drives Recalculate over a temporary repository, with gh and dotnet replaced by the scenario's answers.
+static void SelfTestFlow(Action<bool, string> check)
+{
+    const string published = """
+        { "timestamp": "t", "runId": 42, "coverage": 38, "obligations": 100, "met": 38,
+          "perFlag": { "unit": { "coverage": 60, "covered": 30, "total": 50 }, "guard": { "coverage": 29, "covered": 29, "total": 100 } } }
+        """;
+    const string summary = """
+        { "overall": { "coverage": 61, "obligations": 10, "met": 6, "perFlag": {
+            "unit": { "coverage": 70, "covered": 7, "total": 10 }, "guard": { "coverage": 30, "covered": 3, "total": 10 } } } }
+        """;
+    string[] all = ["test-results-UnitTests-Data", "test-results-UnitTests-Cloud", "test-results-GuardTests"];
+    string[] some = ["test-results-UnitTests-Data", "test-results-GuardTests"];
+    var complete = new Scenario(all, all, all, summary);
+    var root = Directory.CreateTempSubdirectory("encina-recalc-test-").FullName;
+    var historyFile = Path.Combine(root, "docs", "coverage", "data", "history.json");
+    var reportScript = Path.Combine(root, ".github", "scripts", "coverage-report.cs");
+    Directory.CreateDirectory(Path.GetDirectoryName(historyFile)!);
+    Directory.CreateDirectory(Path.GetDirectoryName(reportScript)!);
+    File.WriteAllText(reportScript, "");
+
+    (int Exit, string Log, JsonArray History) Drive(Scenario s, string? history = null, params string[] args)
+    {
+        File.WriteAllText(historyFile, history ?? $"[{published}]");
+        var console = Console.Out;
+        var log = new StringWriter();
+        Console.SetOut(log);
+        int exit;
+        try { exit = Recalculate(args, (file, arguments) => Fake(s, file, arguments), root, Path.Combine(root, "temp")); }
+        finally { Console.SetOut(console); }
+        return (exit, log.ToString(), JsonNode.Parse(File.ReadAllText(historyFile))!.AsArray());
+    }
+
+    static (int, string, string) Fake(Scenario s, string file, string arguments)
+    {
+        static string Quoted(string text, string option) => text.Split($"{option} \"")[1].Split('"')[0];
+        if (file == "dotnet")
+        {
+            if (s.Summary is not null) File.WriteAllText(Path.Combine(Quoted(arguments, "--output"), "encina-coverage-summary.json"), s.Summary);
+            return (s.ReportExit, "", "report error");
+        }
+        if (arguments.StartsWith("api ", StringComparison.Ordinal))
+            return (s.ListExit, string.Join('\n', [.. s.Listed, "coverage-report", "coverage-raw-42"]), "list error");
+
+        var consolidated = arguments.Contains("--name coverage-raw-", StringComparison.Ordinal);
+        foreach (var name in consolidated ? s.Consolidated : s.Individual)
+        {
+            var dir = Directory.CreateDirectory(Path.Combine(Quoted(arguments, "--dir"), name, "guid")).FullName;
+            File.WriteAllText(Path.Combine(dir, "coverage.cobertura.xml"), "<coverage />");
+        }
+        if (arguments.StartsWith($"run download {s.FailingRun} ", StringComparison.Ordinal)) return (1, "", "download error");
+        return (consolidated ? s.ConsolidatedExit : s.IndividualExit, "", "download error");
+    }
+
+    void Succeeds(string name, Scenario s, bool rewritten, string expectedLog)
+    {
+        var (exit, log, history) = Drive(s);
+        var unchanged = JsonNode.DeepEquals(history[0], JsonNode.Parse(published));
+        check(exit == 0 && unchanged != rewritten && log.Contains(expectedLog, StringComparison.Ordinal), $"{name}: exit {exit}, entry rewritten {!unchanged}");
+    }
+
+    void Fails(string name, Scenario s, string expectedLog)
+    {
+        var (exit, log, history) = Drive(s);
+        var unchanged = JsonNode.DeepEquals(history[0], JsonNode.Parse(published));
+        check(exit == 1, $"{name}: exits with 1, not {exit}");
+        check(unchanged, $"{name}: the entry is not rewritten");
+        check(log.Contains(expectedLog, StringComparison.Ordinal), $"{name}: the log says '{expectedLog}'");
+    }
+
+    try
+    {
+        Succeeds("complete consolidated artifact", complete, rewritten: true, "Updated:");
+        Succeeds("complete test-results fallback", complete with { Consolidated = [], ConsolidatedExit = 1 }, rewritten: true, "Updated:");
+        Fails("partial consolidated artifact", complete with { Consolidated = some }, "incomplete data, missing test-results-UnitTests-Cloud");
+        Fails("partial fallback after a broken consolidated download",
+            complete with { ConsolidatedExit = 1, Individual = some }, "incomplete data, missing test-results-UnitTests-Cloud");
+        Fails("both downloads fail", complete with { ConsolidatedExit = 1, IndividualExit = 1 }, "Could not download artifacts");
+        Fails("artifact list unavailable", complete with { ListExit = 1 }, "Could not list the artifacts");
+        Fails("run without test-results artifacts", complete with { Listed = [] }, "lists no test-results-* artifact");
+        Fails("report fails", complete with { ReportExit = 3 }, "exited with code 3");
+        Fails("no summary", complete with { Summary = null }, "No summary output");
+        Fails("summary without overall", complete with { Summary = "{}" }, "No overall section");
+        Fails("unreadable summary", complete with { Summary = "{" }, "ERROR:");
+        Fails("update throws halfway", complete with { Summary = """{ "overall": { "coverage": 61, "obligations": 10, "met": 6, "perFlag": { "unit": { "coverage": "x" }, "guard": {} } } }""" }, "ERROR:");
+        Succeeds("run that measured nothing", complete with { Summary = """{ "overall": { "obligations": 0 } }""" }, rewritten: false, "SKIP: the recalculated run measured nothing");
+        Succeeds("run lacking a published flag",
+            complete with { Summary = """{ "overall": { "obligations": 10, "perFlag": { "unit": { "coverage": 60, "covered": 30, "total": 50 } } } }""" },
+            rewritten: false, "WARNING: no data for guard");
+
+        var mixed = Drive(complete, $$"""[ { "timestamp": "old" }, {{published.Replace("42", "7")}}, {{published}} ]""", "--runs", "3");
+        check(mixed.Exit == 0 && mixed.Log.Contains("no runId", StringComparison.Ordinal), "an entry without runId is skipped, not failed");
+        var lastOnly = Drive(complete with { ReportExit = 1 }, $"[{published}]", "--runs", "0");
+        check(lastOnly.Exit == 0, "a run that recalculates nothing exits with 0");
+
+        var oneFails = Drive(complete with { FailingRun = 7 }, $"[{published.Replace("42", "7")}, {published}]");
+        check(oneFails.Exit == 1, "one failed entry among two exits with 1");
+        check(oneFails.History[1]?["coverage"]?.GetValue<int>() == 61 && oneFails.History[0]?["coverage"]?.GetValue<int>() == 38,
+            "the other entry is still recalculated and written");
+
+        check(Drive(complete, "[]").Exit == 1, "an empty history exits with 1");
+        var absent = Drive(complete, null, "--history", "absent.json");
+        check(absent.Exit == 1 && absent.Log.Contains("history.json not found", StringComparison.Ordinal)
+            && JsonNode.DeepEquals(absent.History[0], JsonNode.Parse(published)), "a missing --history file exits with 1 and no other history is rewritten");
+        File.Delete(reportScript);
+        check(Drive(complete).Exit == 1, "a missing coverage-report.cs exits with 1");
+    }
+    finally { Directory.Delete(root, recursive: true); }
 }
 
 // The whole recalculation. Relative paths resolve against workingDir and every gh or dotnet call goes
@@ -370,4 +491,15 @@ static (int ExitCode, string Stdout, string Stderr) RunProcess(string fileName, 
     proc.WaitForExit(TimeSpan.FromMinutes(5));
 
     return (proc.ExitCode, stdout, stderr);
+}
+
+// What the fake gh and dotnet of the self-test answer: the artifact names the run lists, the ones each
+// download writes, the exit codes and the summary coverage-report.cs produces (null: none).
+record Scenario(string[] Listed, string[] Consolidated, string[] Individual, string? Summary)
+{
+    public int ListExit { get; init; }
+    public int ConsolidatedExit { get; init; }
+    public int IndividualExit { get; init; }
+    public int ReportExit { get; init; }
+    public long FailingRun { get; init; }
 }
