@@ -2,7 +2,7 @@
 
 > **Issue**: [#1164](https://github.com/dlrivada/Encina/issues/1164)
 > **Type**: Feature (SPEC-002 REQ-015, AC-015, P-50, DEC-011; delivers #737, #739 and #760; tracked by #1186)
-> **Complexity**: High (10 database providers, 4 persisted message shapes, 36 pull requests of at most 15 files and 1500 changed lines)
+> **Complexity**: High (10 database providers, 4 persisted message shapes, 42 pull requests of at most 15 files and 1500 changed lines, plus 12 if Design Choice 10 A is chosen)
 > **Related plans** (cited by issue number): #737, #739 and #760 (tenant column per table), #1220 and #735 (dispatch idempotency), #175 (causation rule and messaging span tags), #176, #132 and #186 (trace context), #2442 (module on the persisted identity), #747 and #761 (module columns), #1200 (purge), #645 (shard-aware outbox and inbox, open PR #4787), #642 (tenant-aware shard routing, open PR #4786)
 > **Decision register**: 14 choices; 7 are Dilemmas, marked "(recommended, pending the maintainer)". None is decided here.
 
@@ -21,9 +21,9 @@ What this plan adds:
 
 **What is stored** (data minimisation, SPEC-002 REQ-015): identity kind, actor id (user id or declared service name), tenant id (location per Design Choice 3), correlation id, causation id. **Never** roles, permissions, claims, tokens, idempotency keys or request metadata. The module (#2442) and `traceparent`/`tracestate` (#176, ADR-054 D1) are added to the same envelope by their own plans.
 
-**Retention and protection**: the envelope lives and dies with its row: the processed-message purge (#1200, SPEC-002 REQ-018, 30 days by default), inbox expiry (`InboxOptions.MessageRetentionPeriod`) and dead letter expiry (`ExpiresAtUtc`). Pending and dead-lettered rows keep it until processed or deleted. The actor id is a direct identifier: it never reaches logs, tags or error messages (`PersistedRequestIdentity.ToString` prints the kind only). Protection at rest is Design Choice 13. Erasure of the actor id on a data subject request is not part of this plan (see Next Steps).
+**Retention and protection**: the envelope lives and dies with its row: the processed-message purge (#1200, SPEC-002 REQ-018, 30 days by default), inbox expiry (`InboxOptions.MessageRetentionPeriod`) and dead letter expiry (`ExpiresAtUtc`). Pending and dead-lettered rows keep it until processed or deleted. The actor id is a direct identifier: it never reaches logs, tags or error messages (`PersistedRequestIdentity.ToString` prints the kind only). Protection at rest is Design Choice 13. Copies outside these tables (CDC dead letter entries of an outbox row, Hangfire and Quartz job storage) are not covered by Encina's purge, and the guide says so. Erasure of the actor id on a data subject request is not part of this plan: #4816.
 
-**Estimated scope**: about 2,300 production lines, 5,000 test lines, 700 documentation lines; about 330 file touches in 36 pull requests.
+**Estimated scope**: about 2,300 production lines, 5,000 test lines, 700 documentation lines; about 430 file touches in 42 pull requests (Design Choice 10 A adds about 100 touches in 12 more).
 
 **Affected packages**: `Encina` (EventId registry only), `Encina.Messaging`, the six ADO.NET and Dapper packages, `Encina.EntityFrameworkCore`, `Encina.MongoDB`, `Encina.Testing.Fakes`, `Encina.Testing.Bogus`, `Encina.Testing.FsCheck`, `Encina.Cdc`, `Encina.Hangfire`, `Encina.Quartz`, `Encina.gRPC`.
 
@@ -92,14 +92,14 @@ The plans of #737 (its decision D4) and #739 (its decision D5) add a typed, inde
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) The typed `TenantId` column is the only copy; the envelope has no tenant and the dispatcher builds `PersistedRequestIdentity` with the column value** | One value that the index, the tenant query and the dispatch read; they cannot disagree | The envelope is not self-contained |
+| **A) On rows with a typed `TenantId` column, the column is the only copy; their envelope has no tenant and the dispatcher builds `PersistedRequestIdentity` with the column value** | One value that the index, the tenant query and the dispatch read; they cannot disagree | The envelope is not self-contained |
 | **B) The envelope carries the tenant and the column is a copy** | The envelope alone rebuilds the context, also where there is no column (CDC row payload, job argument) | Two values for one fact; needs a mismatch rule (`encina.tenancy.tenant_mismatch`) |
 
 ### Chosen Option: **A — the column is the source** (recommended, pending the maintainer)
 
 ### Rationale
 
-A wins for the outbox, scheduled and inbox rows, where the column exists. B wins if the envelope must travel outside the row; the delayed retry JSON and the dead letter row already have their own tenant (`DeadLetterMessages.TenantId`), and CDC rows carry every column. This plan's code reads the tenant through one function (`MessageContextEnvelope.Compose`), so only that function differs. Under A the #737, #739 and #760 provider pull requests must be merged before the dispatch pull requests.
+A wins for the outbox, scheduled, inbox and dead letter rows, which have (`DeadLetterMessages.TenantId` today) or get (#737, #739, #760) a typed column. B wins if the envelope must travel outside the row. Delayed retries are outside this choice: they have no tenant column and `SerializableRecoverabilityContext` has no tenant field today, so **under both options `Originator.TenantId` is persisted in the `ContextContent` JSON**. CDC reads every column of the outbox row. This plan's code reads the tenant through one function (`MessageContextEnvelope.Compose`), so only that function differs. Under A the #737, #739 and #760 provider pull requests must be merged before PR 28 and PRs 32 and 33.
 
 **Class:** Dilemma
 
@@ -241,7 +241,7 @@ A wins when built-in jobs only publish notifications whose handlers need no auth
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `ReplayAsync` from a user flow marks the message for a background replay worker, which restores the originator from a clean flow** | No new identity API; the identity rules stay | Replay becomes asynchronous; needs a new store query and a hosted service |
+| **A) `ReplayAsync` from a user flow marks the message for a background replay worker, which restores the originator from a clean flow** | No new identity API; the identity rules stay; the existing replay claim covers several instances | Replay becomes asynchronous; needs a new column, two store members and a hosted service (12 more pull requests, R1 to R12 in Phase 4); the operator who asked for the replay is logged by correlation id only, not stored |
 | **B) A new internal factory member that permits a restore over a user flow, logging the operator** | Replay stays synchronous | Amends #1705: an operator request can run as a stored service identity with its catalog authority |
 | **C) Replay runs as the operator; the stored envelope is only logged** | Smallest change | Reopens the 2026-10-17 settlement that replay restores the stored context |
 
@@ -307,13 +307,14 @@ A wins when a forgotten context must be a compile error. B wins when application
 | Option | Pros | Cons |
 |--------|------|------|
 | **A) Plaintext column, protected by database access control and bounded by retention** | Readable by CDC and operators; same as the tenant column and today's inbox `Metadata` | A database reader sees user ids |
-| **B) Encrypt the envelope with the message serializer's provider when message encryption is configured** | A database reader cannot read user ids | Key handling on every dispatch; a lost key dead letters every pending message |
+| **B) Encrypt the envelope with the message serializer's provider when message encryption is configured** | A database reader cannot read user ids | Key handling on every dispatch; a lost key dead letters every pending message; needs a protect and unprotect seam in the codec (part of PR 1, or one more pull request on the codec and its registration if decided later) |
+| **C) Leave the envelope to the column-level encryption at rest of SPEC-002 REQ-055 (KMS-wrapped keys, all 10 providers, in 1.0, DEC-011 (e))** | One mechanism for every sensitive column; no envelope-specific key handling | REQ-055 is not built (P-46, related #857); the id stays plaintext until it lands, and how it covers the message tables is that work's design |
 
 ### Chosen Option: **A — plaintext** (recommended, pending the maintainer)
 
 ### Rationale
 
-A wins for operability and when the database is already protected as a whole. B wins for deployments whose threat model includes readers of the message tables (health data, SPEC-002 reference application).
+A wins for operability and when the database is already protected as a whole. B wins for deployments whose threat model includes readers of the message tables (health data, SPEC-002 reference application) and cannot wait for REQ-055. C wins when one column-encryption mechanism should protect every sensitive column and plaintext until it lands is acceptable before 1.0.
 
 **Class:** Dilemma
 
@@ -326,7 +327,7 @@ A wins for operability and when the database is already protected as a whole. B 
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) All 10 database providers** | Complies; AC-015 asks for a test on each | 17 provider pull requests |
+| **A) All 10 database providers** | Complies; AC-015 asks for a test on each | 16 provider pull requests (PRs 3 to 18) |
 | **B) EF Core first** | Fewer files | The other providers would drop the context |
 
 ### Chosen Option: **A — all 10**
@@ -344,19 +345,19 @@ Every store change is provider-dependent.
 
 ## Implementation Phases
 
-Order: Phase 1, then Phase 2 (any order inside it), Phase 3, Phase 4, Phase 5, Phase 6, then testing and documentation. Every pull request builds alone and has at most 15 files (files named below) and 1500 changed lines. The #737, #739 and #760 pull requests edit the same entity, script and store files: whichever lands first, the other rebases.
+Order: Phase 1, Phase 2 (PR 2 first; then any order, except that part A of a package merges before its part B), Phase 3 (PR 22 first, PR 27 before PR 28), Phase 4 (the test sweeps before the processors), Phase 5, Phase 6, Phase 7. Every pull request builds alone and has at most 15 files and 1500 changed lines. Each pull request re-counts its files before opening; one that would exceed 15 is split by test project, never opened over the limit. The #737, #739 and #760 pull requests edit the same entity, script and store files: whichever lands first, the other rebases.
 
 ### Phase 1: Messaging core (pull request 1)
 
 <details>
 <summary>Tasks</summary>
 
-1. `src/Encina.Messaging/ContextPropagation/MessageContextEnvelope.cs` (internal static): `string Serialize(PersistedRequestIdentity identity)`; `Either<EncinaError, PersistedRequestIdentity> Parse(string? envelope, string? columnTenantId)`; `Compose` applies Design Choice 3. A null or unparsable value is `Left` with `RequestIdentityErrorCodes.InvalidPersistedIdentity`, category `Internal` (ADR-062). JSON properties `kind`, `actorId`, `tenantId` (Design Choice 3 B only), `correlationId`, `causationId`. The namespace is `Encina.Messaging.ContextPropagation` (a `RequestContext` segment would collide with the type).
+1. `src/Encina.Messaging/ContextPropagation/MessageContextEnvelope.cs` (internal static): `string Serialize(PersistedRequestIdentity identity)`; `Either<EncinaError, PersistedRequestIdentity> Parse(string? envelope, string? columnTenantId)`; `Compose` applies Design Choice 3. A null or unparsable value is `Left` with `RequestIdentityErrorCodes.InvalidPersistedIdentity`, category `Internal` (ADR-062). JSON properties `kind`, `actorId`, `tenantId` (on rows with a tenant column only under Design Choice 3 B; delayed retries always store `Originator.TenantId`), `correlationId`, `causationId`. The namespace is `Encina.Messaging.ContextPropagation` (a `RequestContext` segment would collide with the type).
 2. `ContextPropagation/MessageContextCapture.cs` (internal): `string Capture(IRequestContextAccessor accessor, TimeProvider timeProvider)`: `RequestIdentity.ToPersisted(tenantId, correlationId, causationId)`; no ambient context gives an `Anonymous` envelope with `RequestContext.Create(timeProvider).CorrelationId`; Design Choice 9 for the `encina.` prefix.
 3. `ContextPropagation/MessageContextRestorer.cs` (internal sealed): constructor `(IRequestContextScopeFactory scopes, ILogger<MessageContextRestorer> logger, MessageContextMetrics metrics)`; `Task<Either<EncinaError, Unit>> RunAsync(string sourcePattern, Guid? messageId, string? envelope, string? columnTenantId, string idempotencyKey, Func<IRequestContext, CancellationToken, Task<Either<EncinaError, Unit>>> work, CancellationToken cancellationToken)`; calls `RunRestoredAsync(identity, PersistedIdentitySource.Internal, (ctx, ct) => work(ctx.WithIdempotencyKey(idempotencyKey), ct), ...)`.
 4. `ContextPropagation/MessageContextMetrics.cs`: `Meter` `Encina.Messaging`, counter `encina.messaging.context.restores` with `source_pattern`, `outcome`, and the tenant tag only when multi-tenancy is on (ADR-054 D4).
-5. `Diagnostics/MessageContextLog.cs` (`[LoggerMessage]`): 13300 envelope missing or unreadable (Warning), 13301 restore refused (Warning, error code), 13302 built-in identity recorded as anonymous (Information; only under Design Choice 9 A, so the ids stay gapless under every option). No actor id, no `EncinaError.Message`.
-6. `src/Encina/Diagnostics/EventIdRanges.cs`: `MessagingContext = (13300, 13349)`; `src/Encina/PublicAPI.Unshipped.txt`; `docs/engineering/eventid-block-registry.md`; `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs`.
+5. `Diagnostics/MessageContextLog.cs` (`[LoggerMessage]`): 13100 envelope missing or unreadable (Warning), 13101 restore refused (Warning, error code), 13102 built-in identity recorded as anonymous (Information; only under Design Choice 9 A, so the ids stay gapless under every option). No actor id, no `EncinaError.Message`.
+6. `src/Encina/Diagnostics/EventIdRanges.cs`: `MessagingContext = (13100, 13149)`; `src/Encina/PublicAPI.Unshipped.txt`; `docs/engineering/eventid-block-registry.md`; `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs`.
 7. `.github/coverage-manifest/Encina.Messaging.json`.
 8. Tests: `tests/Encina.UnitTests/Messaging/ContextPropagation/MessageContextEnvelopeTests.cs`, `MessageContextRestorerTests.cs` (real `RequestContextScopeFactory` from `AddEncina`), `tests/Encina.GuardTests/Messaging/ContextPropagation/MessageContextGuardTests.cs`, `tests/Encina.PropertyTests/Messaging/ContextPropagation/MessageContextEnvelopeProperties.cs`.
 
@@ -371,30 +372,32 @@ Files: 14.
 CONTEXT: Encina has PersistedRequestIdentity and IRequestContextScopeFactory.RunRestoredAsync (src/Encina/Identity/)
 with no production caller. Issue #1164, plan docs/plans/background-request-context-implementation-plan-1164.md.
 TASK: Add the envelope codec, the capture helper, the restorer, its metrics and logs, and register EventIds
-13300-13349 (the 12200-12999 tail is fully claimed by plans, and 13000-13299 by open plan PRs).
+13100-13149 (see the Event ID allocation table of the plan).
 KEY RULES: .NET 10, nullable, ROP; fail closed on a null or bad envelope; never log the actor id or
-EncinaError.Message; ids packed 13300, 13301, 13302; re-read the EventId block registry, docs/plans and open PR diffs first.
+EncinaError.Message; ids packed 13100, 13101, 13102; re-read the EventId block registry, docs/plans and open PR diffs first.
 REFERENCE FILES: src/Encina/Identity/RequestContextScopeFactory.Restore.cs, PersistedRequestIdentity.cs,
 src/Encina.Messaging/DeadLetter/DeadLetterOrchestrator.cs, src/Encina/Diagnostics/EventIdRanges.cs.
 ```
 
 </details>
 
-### Phase 2: Persistence on the 10 providers (pull requests 2 to 19)
+### Phase 2: Persistence on the 10 providers (pull requests 2 to 21)
 
-> Entities, scripts and stores gain the column before any interface changes, so each pull request builds alone (the order #737 recommends).
+> Entities, factories, scripts and stores gain the column before any message interface changes, so each pull request builds alone (the order #737 recommends).
 
 <details>
 <summary>Tasks</summary>
 
-1. **PRs 2 to 13**, two per package of `Encina.{ADO|Dapper}.{SqlServer|PostgreSQL|MySQL}`:
-   - Part A (outbox, inbox): `Outbox/OutboxMessage.cs`, `Inbox/InboxMessage.cs`, `Inbox/InboxMessageFactory.cs` (Design Choice 4), `Outbox/OutboxStore{ADO|Dapper}.cs`, `Inbox/InboxStore{ADO|Dapper}.cs`, `Scripts/001_CreateOutboxMessagesTable.sql`, `Scripts/002_CreateInboxMessagesTable.sql`, `PublicAPI.Unshipped.txt`, the manifest, a changelog fragment, `tests/Encina.IntegrationTests/{ADO|Dapper}/{Db}/Outbox/OutboxStore*Tests.cs` and `Inbox/InboxStore*Tests.cs`, and in the ADO part A of each database `tests/Encina.TestInfrastructure/Schemas/{Db}Schema.cs`. At most 13 files.
-   - Part B (scheduled, dead letter): `Scheduling/ScheduledMessage.cs`, `DeadLetter/DeadLetterMessage.cs`, `Scheduling/ScheduledMessageStore*.cs`, `DeadLetter/DeadLetterStore*.cs`, `Scripts/004_CreateScheduledMessagesTable.sql`, `Scripts/029_CreateDeadLetterMessagesTable.sql`, `PublicAPI.Unshipped.txt`, the manifest, a changelog fragment and the two integration test files. 11 files.
-   - Column type: `NVARCHAR(MAX)` (SQL Server), `TEXT` (PostgreSQL, MySQL), `NULL`.
-2. **PR 14** (`Encina.EntityFrameworkCore`, outbox, scheduled, dead letter): the three entities, their three `*Configuration.cs`, `PublicAPI.Unshipped.txt`, manifest, changelog, `tests/Encina.IntegrationTests/Infrastructure/EntityFrameworkCore/{SqlServer|PostgreSQL|MySQL}/ContextEnvelopeEF*Tests.cs`. 12 files.
-3. **PR 15** (EF Core inbox): `Inbox/InboxMessage.cs`, `InboxMessageConfiguration.cs`, `InboxMessageFactory.cs`, PublicAPI, manifest, changelog and the three inbox test files. 9 files.
-4. **PR 16** (`Encina.MongoDB`): the four document classes, `OutboxStoreMongoDB.cs` and `ScheduledMessageStoreMongoDB.cs` (both copy fields into a new document), `DeadLetterStoreMongoDB.cs`, PublicAPI, manifest, changelog, four integration test files in `tests/Encina.IntegrationTests/Infrastructure/MongoDB/Stores/`. 14 files.
-5. **PR 17** `Encina.Testing.Fakes` (four models, stores that copy fields); **PR 18** `Encina.Testing.Bogus` fakers and `Encina.Testing.FsCheck/ArbitraryMessages.cs`; **PR 19** the test doubles in `tests/` that implement the four message interfaces (a declared identical sweep). Each at most 15 files.
+1. **PR 2** (what every provider pull request needs, merged first): `src/Encina.Messaging/DeadLetter/IDeadLetterMessageFactory.cs` (`DeadLetterData` gains an optional trailing `string? ContextEnvelope = null`), its `PublicAPI.Unshipped.txt`, manifest, changelog fragment and one unit test; the nullable column on the four tables of `tests/Encina.TestInfrastructure/Schemas/{SqlServer|PostgreSql|MySql}Schema.cs`; the same column in the test and benchmark DDL that does not use those schemas: `tests/Encina.UnitTests/Dapper/Messaging/DapperStoreEnlistmentTests.cs`, `tests/Encina.UnitTests/Dapper/{SqlServer|PostgreSQL|MySQL}/DeadLetter/DeadLetterStoreDapperTests.cs`, `AdoSchemaBuilder.cs` and `DapperSchemaBuilder.cs` of the benchmark projects. 14 files.
+2. **PRs 3 to 14**, two per package of `Encina.{ADO|Dapper}.{SqlServer|PostgreSQL|MySQL}`:
+   - Part A (outbox, inbox): `Outbox/OutboxMessage.cs`, `Inbox/InboxMessage.cs`, `Inbox/InboxMessageFactory.cs` (Design Choice 4), `Outbox/OutboxStore{ADO|Dapper}.cs`, `Inbox/InboxStore{ADO|Dapper}.cs`, `Scripts/000_CreateAllTables.sql`, `Scripts/001_CreateOutboxMessagesTable.sql`, `Scripts/002_CreateInboxMessagesTable.sql`, `PublicAPI.Unshipped.txt`, the manifest, a changelog fragment, `tests/Encina.IntegrationTests/{ADO|Dapper}/{Db}/Outbox/OutboxStore*Tests.cs` and `Inbox/InboxStore*Tests.cs`. 13 files; under Design Choice 4 A also the package's `InboxMessageTests.cs` and `InboxMessageFactoryTests.cs` in `tests/Encina.UnitTests` where they read `Metadata`, at most 15.
+   - Part B (scheduled, dead letter): `Scheduling/ScheduledMessage.cs`, `DeadLetter/DeadLetterMessage.cs`, `DeadLetter/DeadLetterMessageFactory.cs` (copies `data.ContextEnvelope`; the factory copies field by field, so without this the envelope is lost), `Scheduling/ScheduledMessageStore*.cs`, `DeadLetter/DeadLetterStore*.cs`, `Scripts/000_CreateAllTables.sql`, `Scripts/004_CreateScheduledMessagesTable.sql`, `Scripts/029_CreateDeadLetterMessagesTable.sql`, `PublicAPI.Unshipped.txt`, the manifest, a changelog fragment and the two integration test files. 13 files.
+   - Column type: `NVARCHAR(MAX)` (SQL Server), `TEXT` (PostgreSQL, MySQL), `NULL`; the PostgreSQL `000`, `001`, `002` and `004` scripts use lower-case names.
+3. **PR 15** (`Encina.EntityFrameworkCore`, outbox, scheduled, dead letter): the three entities, their three `*Configuration.cs`, `DeadLetter/DeadLetterMessageFactory.cs`, `PublicAPI.Unshipped.txt`, manifest, changelog, `tests/Encina.IntegrationTests/Infrastructure/EntityFrameworkCore/{SqlServer|PostgreSQL|MySQL}/ContextEnvelopeEF*Tests.cs`. 13 files.
+4. **PR 16** (EF Core inbox): `Inbox/InboxMessage.cs`, `InboxMessageConfiguration.cs`, `InboxMessageFactory.cs`, PublicAPI, manifest, changelog, the three inbox integration test files and, under Design Choice 4 A, the two EF inbox unit test files. 11 files.
+5. **PR 17** (`Encina.MongoDB`, outbox, inbox): `OutboxMessage.cs`, `InboxMessage.cs`, `OutboxStoreMongoDB.cs` and `InboxStoreMongoDB.cs` (both copy fields into a new document), PublicAPI, manifest, changelog, two integration test files in `tests/Encina.IntegrationTests/Infrastructure/MongoDB/Stores/`. 9 files.
+6. **PR 18** (`Encina.MongoDB`, scheduled, dead letter): `ScheduledMessage.cs`, `DeadLetterMessage.cs`, `DeadLetterMessageFactory.cs`, `ScheduledMessageStoreMongoDB.cs` (copies fields), `DeadLetterStoreMongoDB.cs` (`CopyOf`), PublicAPI, manifest, changelog, two integration test files. 10 files.
+7. **PR 19** `Encina.Testing.Fakes` (four models, stores that copy fields); **PR 20** `Encina.Testing.Bogus` fakers and `Encina.Testing.FsCheck/ArbitraryMessages.cs`; **PR 21** the test doubles in `tests/` that implement the four message interfaces (a declared identical sweep: the two benchmark entity factories, `RetryAfterCeilingProperties.cs`, `DeadLetterOrchestratorTests.cs`, `InboxOrchestratorTests.cs`, `OutboxOrchestratorTests.cs`). Each at most 15 files.
 
 All integration test classes use the shared collections (`ADO-*`, `Dapper-*`, `EFCore-*`, `MongoDB`) with `ClearAllDataAsync` in `InitializeAsync`.
 
@@ -406,8 +409,10 @@ All integration test classes use the shared collections (`ADO-*`, `Dapper-*`, `E
 ```text
 CONTEXT: Issue #1164 plan, Phase 2. Phase 1 merged. IOutboxMessage, IInboxMessage, IScheduledMessage and
 IDeadLetterMessage are NOT changed yet.
-TASK: In ONE package per pull request, add string? ContextEnvelope to the concrete message classes, the column
-to the scripts or entity configuration, and write and read it in every INSERT, SELECT mapping and copy.
+TASK: PR 2 first (DeadLetterData.ContextEnvelope and the test DDL). Then, in ONE package per pull request, add
+string? ContextEnvelope to the concrete message classes, the column to every script (000_CreateAllTables.sql
+included) or entity configuration, and write and read it in every factory, INSERT, SELECT mapping and copy.
+Before opening, grep the package for *MessageFactory.cs and for "new <Message> {" copies.
 Remove the stored inbox Metadata column only if Design Choice 4 A was chosen.
 KEY RULES: identical behavior across providers, only SQL dialect differs; async with CancellationToken; no
 migration scripts; integration tests with shared [Collection] fixtures round-trip the value and a null.
@@ -417,17 +422,18 @@ src/Encina.MongoDB/Outbox/OutboxStoreMongoDB.cs (document copy), tests/Encina.Te
 
 </details>
 
-### Phase 3: Interfaces and writers (pull requests 20 to 25)
+### Phase 3: Interfaces and writers (pull requests 22 to 28)
 
 <details>
 <summary>Tasks</summary>
 
-1. **PR 20**: `string? ContextEnvelope { get; set; }` on `IOutboxMessage`, `IInboxMessage`, `IScheduledMessage`, `IDeadLetterMessage`; PublicAPI, manifest, changelog. 7 files.
-2. **PR 21** (outbox): `OutboxOrchestrator` and `OutboxWriter` take `IRequestContextAccessor` and set the envelope; `MessagingServiceCollectionExtensions.cs`; PublicAPI; manifest; changelog; the test files that construct them (sweep of constructor sites). At most 15 files.
-3. **PR 22** (scheduling): the same for `SchedulerOrchestrator` (both `Create` sites). At most 15 files.
-4. **PR 23** (inbox): `InboxOrchestrator` takes the accessor and sets the envelope on new rows. At most 15 files.
-5. **PR 24** (recoverability): `RecoverabilityContext` gains `PersistedRequestIdentity? Originator { get; init; }`, `FailedMessage` the same; `RecoverabilityPipelineBehavior` sets it from the context; `DelayedRetryScheduler.SerializeContext` writes it into `SerializableRecoverabilityContext`; PublicAPI, manifest, changelog, tests. At most 12 files.
-6. **PR 25** (dead letter): `DeadLetterData` (`IDeadLetterMessageFactory.cs`) and `DeadLetterContext` gain `string? ContextEnvelope`; `DeadLetterOrchestrator` writes it; source captures (`OutboxBatchProcessor`, `SchedulerOrchestrator`, `InboxOrchestrator`, `DeadLetterSourceCapture`) copy the **source row's** envelope and tenant, not the processor's ambient context. At most 14 files.
+1. **PR 22**: `string? ContextEnvelope { get; set; }` on `IOutboxMessage`, `IInboxMessage`, `IScheduledMessage`, `IDeadLetterMessage`; `MessageContextRestorer` and its metrics registered in `MessagingServiceCollectionExtensions.cs` with a DI test; PublicAPI, manifest, changelog. 9 files.
+2. **PR 23** (outbox writer): `OutboxWriter` and the public constructor of `TransactionalOutboxPipelineBehavior` (`TransactionalOutboxPipelineBehavior.cs`, which constructs the writer) take `IRequestContextAccessor`; PublicAPI, manifest, changelog; the five test files that construct the behaviour (unit, guard, contract, property, benchmark). 10 files.
+3. **PR 24** (outbox orchestrator): `OutboxOrchestrator` takes the accessor and sets the envelope; PublicAPI, manifest, changelog, its four test files (guard, unit twice, EF encryption integration) and a DI test. 9 files.
+4. **PR 25** (scheduling): the same for `SchedulerOrchestrator` (both `Create` sites): the class, PublicAPI, manifest, changelog, eight test files and a DI test. 13 files.
+5. **PR 26** (inbox): `InboxOrchestrator` takes the accessor and sets the envelope on new rows: the class, PublicAPI, manifest, changelog, five test files and a DI test. 10 files.
+6. **PR 27** (recoverability): `RecoverabilityContext` gains `PersistedRequestIdentity? Originator { get; init; }`, `FailedMessage` the same, and `CreateFailedMessage` copies it; `RecoverabilityPipelineBehavior` sets it from the context; `DelayedRetryScheduler.SerializeContext` writes it, tenant included, into `SerializableRecoverabilityContext`; **`DelayedRetryProcessor.RestoreContext` copies it back**, so the next delayed retry (`ScheduleNextDelayedRetryAsync`) and the permanent-failure path (`BuildFailedMessage`) keep it; PublicAPI, manifest, changelog, tests (a chain of two delayed retries and a permanent failure keep the originator). At most 13 files.
+7. **PR 28** (dead letter): `DeadLetterContext` gains `string? ContextEnvelope`; `DeadLetterOrchestrator` writes it into `DeadLetterData`. Source captures copy the **source's** envelope and tenant, not the processor's ambient context: `OutboxBatchProcessor`, `SchedulerOrchestrator` and `InboxOrchestrator` from the source row (a null stays null). A recoverability dead letter has no source row: `AddFromFailedMessageAsync` and the `DeadLetterContext` that `DelayedRetryProcessor.CaptureDeadLetterAsync` builds serialize `FailedMessage.Originator` into the envelope and set `TenantId` from `Originator.TenantId` (`DeadLetterSourceCapture` passes both through). Direct additions and saga sources, which have no source envelope, capture the ambient context. Files: those classes, PublicAPI, manifest, changelog and at most five test files; at most 14.
 
 Each registration pull request adds a DI test that builds the provider with `ValidateOnBuild` and `ValidateScopes`.
 
@@ -441,22 +447,38 @@ CONTEXT: Issue #1164 plan, Phase 3. Phases 1 and 2 merged.
 TASK: Add ContextEnvelope to the four interfaces, then make every writer capture it with
 MessageContextCapture, one pull request per writer family.
 KEY RULES: capture from the ambient IRequestContextAccessor; a dead letter copies the source row's
-envelope; no idempotency key, role or claim in the envelope; DI test with ValidateOnBuild.
+envelope, a recoverability dead letter serializes FailedMessage.Originator; DelayedRetryProcessor.RestoreContext
+must copy Originator; no idempotency key, role or claim in the envelope; DI test with ValidateOnBuild.
 REFERENCE FILES: src/Encina.Messaging/Outbox/OutboxOrchestrator.cs, OutboxWriter.cs,
 Scheduling/SchedulerOrchestrator.cs, Inbox/InboxOrchestrator.cs, Recoverability/, DeadLetter/.
 ```
 
 </details>
 
-### Phase 4: Dispatch in Encina.Messaging (pull requests 26 to 29)
+### Phase 4: Dispatch in Encina.Messaging (pull requests 29 to 35, and R1 to R12)
 
 <details>
 <summary>Tasks</summary>
 
-1. **PR 26** (outbox): `OutboxProcessorBase.PublishAsync` runs through `MessageContextRestorer` and calls `encina.Publish(notification, context, ct)`, key = `message.Id.ToString("D")`; the restorer is registered in `MessagingServiceCollectionExtensions.cs`; DI test; manifest; changelog. #1220 Phase 2 adds its marker to the same context. `OutboxOrchestrator.ProcessPendingMessagesAsync` takes a caller callback; its XML documentation states the caller must restore. At most 10 files.
-2. **PR 27** (scheduled; needs #735's dispatcher change, which passes an `IRequestContext` to `IScheduledMessageDispatcher.DispatchAsync`): `ScheduledMessageProcessor` wraps each dispatch in the restorer and passes the restored context with #735's occurrence key. At most 8 files.
-3. **PR 28** (delayed retry): `DelayedRetryProcessor.DispatchRequestAsync` restores from the stored originator, key per Design Choice 7; `RuntimeTypeRequestDispatcher` gains a context overload; at most 9 files.
-4. **PR 29** (dead letter replay, shape per Design Choice 10): `DeadLetterManager.ReplayRequestAsync` restores from the dead letter's envelope and tenant; option A adds the replay worker and its store query and then needs its own provider pull requests before it can start.
+Once a processor restores the context, a hand-built row with no envelope fails. PRs 29 to 31 are declared test-only sweeps that add a valid envelope (or a delayed-retry originator), and the registrations a hand-built service provider needs, before any processor requires them. The file lists come from a search of `tests/`; each sweep confirms its list by running the tests against a local processor change.
+
+1. **PR 29** (sweep, provider outbox processor unit tests): the `OutboxProcessor*Tests.cs` files of ADO, Dapper and EF Core and `OutboxProcessorProvidersTests.cs`. At most 12 files.
+2. **PR 30** (sweep, `Encina.Messaging` unit and property tests): the dead letter runtime and sources capture tests, `ErrorMessageLeakTests.cs`, `StorePayloadEncryptionTests.cs`, the registration equivalence and error-category tests, the outbox orchestrator, batch processor, processor base and retry-ceiling tests, `DelayedRetryProcessorTests.cs`, `DelayedRetryChainTests.cs`, `RetryAfterCeilingProperties.cs`. At most 13 files.
+3. **PR 31** (sweep, integration and guard): `OutboxRetryScenarios.cs`, `OutboxProcessorMongoDBIntegrationTests.cs`, `SchedulerCycleScenarios.cs`, `DeadLetterSourcesEndToEndScenario.cs`, `TransactionalOutboxEncryptionEFPostgreSqlTests.cs`, `OutboxOrchestratorGuardTests.cs`. At most 6 files.
+4. **PR 32** (outbox): `OutboxProcessorBase.PublishAsync` runs through `MessageContextRestorer` and calls `encina.Publish(notification, context, ct)`, key = `message.Id.ToString("D")`; manifest; changelog; new tests. #1220 Phase 2 adds its marker to the same context. `OutboxOrchestrator.ProcessPendingMessagesAsync` takes a caller callback; its XML documentation states the caller must restore. At most 10 files.
+5. **PR 33** (scheduled; needs #735's dispatcher change, which passes an `IRequestContext` to `IScheduledMessageDispatcher.DispatchAsync`): `ScheduledMessageProcessor` wraps each dispatch in the restorer and passes the restored context with #735's occurrence key. At most 8 files.
+6. **PR 34** (delayed retry): `DelayedRetryProcessor.DispatchRequestAsync` restores from the stored originator, key per Design Choice 7; `RuntimeTypeRequestDispatcher` gains a context overload; at most 9 files. **A missing originator is a failure**: `ParseContext` turns unreadable JSON into an empty object, so a null `Originator` fails the dispatch with `encina.identity.invalid_persisted_identity` and never runs as anonymous.
+7. **PR 35** (dead letter replay, shape per Design Choice 10): `DeadLetterManager.ReplayRequestAsync` restores from the dead letter's envelope and tenant; the eight test files that construct the manager get envelopes on their rows. At most 13 files. Under option A this is the path for flows with no user, and R1 to R12 follow it.
+
+**R1 to R12 (only if Design Choice 10 A is chosen).** The manager detects a user flow by the `encina.identity.scope_conflict` that `RunRestoredAsync` returns, records the request and returns a "replay queued" result. The worker runs from a hosted flow and calls the same claim-and-replay path: `TryClaimForReplayAsync` is already atomic with a timeout, so several instances never dispatch a claimed row twice; a crash between dispatch and `MarkAsReplayedAsync` redelivers after the timeout with the same idempotency key, as today. The tenant check runs when the replay is requested; the worker takes the tenant from the row. Providers first, interface after:
+
+- **R1**: the nullable `ReplayRequestedAtUtc` column in the three test schemas and the three Dapper `DeadLetterStoreDapperTests.cs`. 6 files.
+- **R2 to R7**, one per ADO.NET and Dapper package: `DeadLetterMessage.cs`, `DeadLetterStore*.cs` (`RequestReplayAsync`, `GetReplayRequestedAsync`), `000_CreateAllTables.sql`, `029_CreateDeadLetterMessagesTable.sql`, PublicAPI, manifest, changelog, integration test. 8 files each.
+- **R8** (EF Core): message, configuration, store, PublicAPI, manifest, changelog, three integration tests. 9 files.
+- **R9** (MongoDB): message, store, index creator, PublicAPI, manifest, changelog, integration test. 7 files.
+- **R10** (`Encina.Testing.Fakes`): fake store, fake message, PublicAPI, manifest, changelog, test. 6 files.
+- **R11**: `IDeadLetterStore`, `IDeadLetterMessage`, `InstrumentedDeadLetterStore` (`Encina.OpenTelemetry`), the two test doubles, two PublicAPI files, two manifests, changelog. 10 files.
+- **R12** (worker): new `DeadLetterReplayProcessor.cs`, `DeadLetterManager.cs`, `IDeadLetterManager.cs`, `DeadLetterOptions.cs` (interval, batch size), `DeadLetterServiceCollectionExtensions.cs`, `DeadLetterLog.cs`, `DeadLetterErrorCodes.cs`, `Health/DeadLetterHealthCheck.cs` (Degraded when a requested replay is older than a configured age), PublicAPI, manifest, changelog, unit, guard and integration tests. 14 files.
 
 Existing outcome handling is unchanged: a restore `Left` is a failed delivery with its error code.
 
@@ -468,22 +490,24 @@ Existing outcome handling is unchanged: a restore `Left` is a failed delivery wi
 ```text
 CONTEXT: Issue #1164 plan, Phase 4. Writers (Phase 3) merged, so rows carry envelopes.
 TASK: Restore the context around each background dispatch and use the explicit Send/Publish overloads.
-KEY RULES: one restored scope per message; Left fails the message through the existing retry and dead letter
-path; only error codes stored or logged; hosted loops keep their per-iteration catch.
+KEY RULES: merge the test sweeps (PRs 29 to 31) before the processors; one restored scope per message; Left
+fails the message through the existing retry and dead letter path; a delayed retry with no originator fails;
+only error codes stored or logged; hosted loops keep their per-iteration catch. R1 to R12 only under Design
+Choice 10 A.
 REFERENCE FILES: src/Encina.Messaging/Outbox/OutboxProcessorBase.cs, Scheduling/ScheduledMessageProcessor.cs,
 Recoverability/DelayedRetryProcessor.cs, DeadLetter/DeadLetterManager.cs.
 ```
 
 </details>
 
-### Phase 5: CDC, job adapters and gRPC (pull requests 30 to 33)
+### Phase 5: CDC, job adapters and gRPC (pull requests 36 to 39)
 
 <details>
 <summary>Tasks</summary>
 
-1. **PR 30** (`Encina.Cdc`): `OutboxCdcHandler` restores from the row's `ContextEnvelope`/`contextEnvelope` (and tenant property) and publishes with the context; `CdcMessagingBridge` follows Design Choice 11 with a per-table tenant on `CdcMessagingOptions`; PublicAPI, manifest, changelog, tests. At most 9 files.
-2. **PR 31** (`Encina.Hangfire`) and **PR 32** (`Encina.Quartz`): per Design Choice 12; `ServiceCollectionExtensions.cs`, the two adapters or jobs, `QuartzConstants.cs`, PublicAPI, manifest, changelog, tests. At most 10 files each.
-3. **PR 33** (`Encina.gRPC`), **gated on the #3368 result** (maintainer comment on #1164): if host middleware already carries identity and tenant into the bridge, the pull request adds only the proving tests; if not, `GrpcEncinaService` opens one `RunInboundAsync` scope per call from the call headers. The shape of the headers parameter is taken from the spike, and this task is amended then.
+1. **PR 36** (`Encina.Cdc`): `OutboxCdcHandler` restores from the row's `ContextEnvelope`/`contextEnvelope` (and tenant property) and publishes with the context; `CdcMessagingBridge` follows Design Choice 11 with a per-table tenant on `CdcMessagingOptions`; PublicAPI, manifest, changelog, the five test files that use the handler and a bridge test. At most 14 files.
+2. **PR 37** (`Encina.Hangfire`) and **PR 38** (`Encina.Quartz`): per Design Choice 12; `ServiceCollectionExtensions.cs`, the two adapters or jobs, `QuartzConstants.cs`, PublicAPI, manifest, changelog, unit tests and `Encina.GuardTests` tests of every new context parameter. At most 12 files each.
+3. **PR 39** (`Encina.gRPC`), **gated on the #3368 result** (maintainer comment on #1164): if host middleware already carries identity and tenant into the bridge, the pull request adds only the proving tests; if not, `GrpcEncinaService` opens one `RunInboundAsync` scope per call from the call headers. The shape of the headers parameter is taken from the spike, and this task is amended then.
 
 </details>
 
@@ -501,24 +525,24 @@ src/Encina.gRPC/GrpcMediatorService.cs.
 
 </details>
 
-### Phase 6: Cross-Cutting Integration and Testing (pull requests 34 and 35)
+### Phase 6: Cross-Cutting Integration and Testing (pull requests 40 and 41)
 
 <details>
 <summary>Tasks</summary>
 
 1. Each earlier pull request carries its unit, guard, contract and property tests and manifest entries.
-2. **PR 34**: AC-015 end-to-end for the six ADO.NET and Dapper providers (`tests/Encina.IntegrationTests/{ADO|Dapper}/{Db}/ContextPropagationTests.cs` and one shared scenario helper): store a notification as user U under tenant T, dispatch from the processor in a fresh scope, assert that the handler and the audit behaviour see U and T; the same for a scheduled message; the inbox row records U and T; and a row of tenant A is never dispatched as tenant B. 7 files.
-3. **PR 35**: the same for the three EF Core providers and MongoDB (4 test files and the helper). 5 files.
+2. **PR 40**: AC-015 end-to-end for the six ADO.NET and Dapper providers (`tests/Encina.IntegrationTests/{ADO|Dapper}/{Db}/ContextPropagationTests.cs` and one shared scenario helper): store a notification as user U under tenant T, dispatch from the processor in a fresh scope, assert that the handler and the audit behaviour see U and T; the same for a scheduled message; the inbox row records U and T; and a row of tenant A is never dispatched as tenant B. 7 files.
+3. **PR 41**: the same for the three EF Core providers and MongoDB (4 test files and the helper). 5 files.
 4. Load and benchmark: justification files (`tests/Encina.LoadTests/Messaging/ContextPropagation.md`, `tests/Encina.BenchmarkTests/Messaging/ContextPropagation.md`): one JSON serialization per write and one scope per dispatch.
 
 **Coverage targets** (current manifest numbers; reached by the tests of the same pull request; guard tests only in `Encina.GuardTests`):
 
 | File | Targets (unit / guard / other) | Justification |
 |------|-------------------------------|---------------|
-| `ContextPropagation/MessageContextEnvelope.cs` | unit 100, guard 60, property 90 | New; round trip and bad input |
-| `ContextPropagation/MessageContextCapture.cs` | unit 100, guard 80 | New; every capture branch |
-| `ContextPropagation/MessageContextRestorer.cs` | unit 95, guard 60 | New; guard reaches the argument checks and the bad-envelope path |
-| `ContextPropagation/MessageContextMetrics.cs` | unit 95, guard 40 | Counter recording |
+| `ContextPropagation/MessageContextEnvelope.cs` | unit 100, guard 50, property 90 | New; guard reaches the serialize null check and the null, blank and unreadable input branches of `Parse` |
+| `ContextPropagation/MessageContextCapture.cs` | unit 100, guard 30 | New; guard reaches the two null checks, the capture branches are unit-covered |
+| `ContextPropagation/MessageContextRestorer.cs` | unit 95, guard 40 | New; guard reaches the constructor and argument checks and the bad-envelope refusal |
+| `ContextPropagation/MessageContextMetrics.cs` | unit 95, guard 20 | Counter recording; only the constructor is guard-reachable |
 | `Outbox/OutboxStoreADO.cs` (SqlServer, MySQL) | integration 92, guard 7 | Round trip |
 | `Outbox/OutboxStoreADO.cs` (PostgreSQL) | integration 92, guard 9 | Round trip |
 | `Outbox/OutboxStoreDapper.cs` | integration 92, guard 10 | Round trip |
@@ -543,8 +567,12 @@ src/Encina.gRPC/GrpcMediatorService.cs.
 | `DeadLetterSourceCapture.cs` | unit 97, guard 25, integration 70 | Copy |
 | `MessagingServiceCollectionExtensions.cs` | unit 95, guard 60, integration 70 | Registration |
 | `OutboxCdcHandler.cs` | unit 65, guard 15, integration 70 | Restore |
-| `GrpcMediatorService.cs` | unit 95, guard 11 | PR 33 |
-| Hangfire adapters / Quartz jobs | unit 90 / unit 90 | Restore |
+| `GrpcMediatorService.cs` | unit 95, guard 11 | PR 39 |
+| Hangfire adapters / Quartz jobs | unit 90, guard 10 / unit 90, guard 10 | Restore; guard reaches the argument checks |
+| `ServiceCollectionExtensions.cs` of Hangfire / Quartz (no targets today) | unit 90, guard 60 | The helpers gain public context parameters whose null checks guard tests cover |
+| `DeadLetterReplayProcessor.cs` (Design Choice 10 A) | unit 90, guard 20, integration 60 | New hosted worker; guard reaches the constructor checks |
+
+The guard figures of new files are floors estimated before the code exists: the pull request measures them and sets each target to what its guard tests reach, if higher.
 
 A file touched by a pull request that the table does not name gets targets in that pull request, quoting what its manifest has today and what the new tests reach.
 
@@ -565,7 +593,7 @@ Infrastructure/EntityFrameworkCore/Collections.cs.
 
 </details>
 
-### Phase 7: Documentation & Finalization (pull request 36)
+### Phase 7: Documentation & Finalization (pull request 42)
 
 <details>
 <summary>Tasks</summary>
@@ -622,18 +650,19 @@ SPEC-002 REQ-015 and AC-015.
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.Messaging` | new `MessagingContext` 13300-13349, ids 13300-13302 | Core and messaging, current block by option A of #4790: the tail 12200-12999 first, then the next block. On 2026-12-03 the tail is fully claimed by plans on `main` (12200-12949 by feature plans, 12950-12999 by #3027). In 13000-13999, open plan PRs claim 13000-13049 (#4786), 13050-13099 (#4787), 13100-13149 (#4775), 13150-13199 (#4776) and 13200-13299 (#4799, #4800). 13300-13349 is the first slot with no claim in the registry, `docs/plans` or an open PR diff; re-check before Phase 1 |
+| `Encina.Messaging` | new `MessagingContext` 13100-13149, ids 13100-13102 | Core and messaging, current block by option A of #4790: the tail 12200-12999 first, then the next block. On 2026-12-03 the tail is fully claimed by plans on `main` (12200-12949 by feature plans, 12950-12999 by #3027). Claims in 13000-13999: 13000-13049 (#4786), 13050-13099 (#4787), 13200-13299 (#4799, #4800). 13100-13199 was claimed by #4775 and #4776, which moved to the slots of the #144 family (12780-12799). **13100-13149 is assigned to this plan** by agreement between the orchestrator and the other plan lane: the open plan PR #4817 (#127) still claims it and moves to 13750-13799 in its next fix pass. Re-check the registry, `docs/plans` and open PR diffs before Phase 1 |
 
 ### Estimated file count
 
 | Category | Files |
 |----------|:-----:|
-| Provider entities, scripts, stores, factories | about 110 |
-| `Encina.Messaging` | about 30 |
+| Provider entities, scripts, stores, factories | about 125 |
+| `Encina.Messaging` | about 35 |
 | CDC, Hangfire, Quartz, gRPC | about 12 |
 | Testing packages and test doubles | about 25 |
-| Tests | about 110 |
-| Manifests, PublicAPI, changelog, docs | about 45 |
+| Tests (new and swept) | about 170 |
+| Manifests, PublicAPI, changelog, docs | about 60 |
+| Replay worker (Design Choice 10 A only) | about 100 more |
 
 ---
 
@@ -657,7 +686,8 @@ most 15 files and 1500 lines, each building alone. Read the maintainer's answers
 
 KEY PATTERNS
 Fail closed on a missing or invalid envelope; never persist roles, claims or caller keys; never log the actor
-id or EncinaError.Message; capture from IRequestContextAccessor; dead letters copy the source envelope; DI
+id or EncinaError.Message; capture from IRequestContextAccessor; dead letters copy the source envelope
+(recoverability ones serialize FailedMessage.Originator); every factory, script and copy keeps the column; DI
 tests with ValidateOnBuild; TimeProvider.
 
 REFERENCE FILES
@@ -675,11 +705,11 @@ src/Encina.Cdc/Messaging/, src/Encina.Hangfire/, src/Encina.Quartz/, src/Encina.
 |---|----------|--------|-------|
 | 1 | Caching | ❌ N/A | No cached reads; no new lookup |
 | 2 | OpenTelemetry | ✅ | Restore counter (Phase 1); trace fields are #176, span tags #175 |
-| 3 | Structured Logging | ✅ | 13300-13302 |
-| 4 | Health Checks | ❌ N/A | No new dependency |
+| 3 | Structured Logging | ✅ | 13100-13102 |
+| 4 | Health Checks | ✅ | No new dependency; under Design Choice 10 A the existing `DeadLetterHealthCheck` also reports overdue requested replays (R12). Otherwise nothing changes |
 | 5 | Validation | ✅ | The envelope is validated on read by the codec and `RunRestoredAsync` |
 | 6 | Resilience | ❌ N/A | Existing retry and dead letter rules are reused |
-| 7 | Distributed Locks | ❌ N/A | No new shared state (row claiming is #1251) |
+| 7 | Distributed Locks | ❌ N/A | No new lock. Processor row claiming is #1251; under Design Choice 10 A the replay worker uses the existing atomic `TryClaimForReplayAsync` |
 | 8 | Transactions | ✅ | The envelope is part of the message row, written in the same transaction |
 | 9 | Idempotency | ✅ | Design Choice 7 |
 | 10 | Multi-Tenancy | ✅ | Design Choice 3; #737, #739, #760 columns |
@@ -692,16 +722,18 @@ src/Encina.Cdc/Messaging/, src/Encina.Hangfire/, src/Encina.Quartz/, src/Encina.
 
 | Item | Kind | Note |
 |------|------|------|
-| #737, #739, #760 | Sibling, same files | Tenant columns; under Design Choice 3 A they must merge before PR 26 and 27 |
-| #735 | Required for PR 27 | The dispatcher takes an `IRequestContext` and defines the occurrence key |
-| #1220 | Soft | Adds its marker to the outbox context built by PR 26 |
-| #3368 | Required for PR 33 | Decides the gRPC work |
+| #737, #739, #760 | Sibling, same files | Tenant columns; under Design Choice 3 A they must merge before PRs 28, 32 and 33 |
+| #735 | Required for PR 33 | The dispatcher takes an `IRequestContext` and defines the occurrence key |
+| #1220 | Soft | Adds its marker to the outbox context built by PR 32 |
+| #3368 | Required for PR 39 | Decides the gRPC work |
 | #645 (PR #4787) and #642 (PR #4786) | Interaction | #645 binds each processor cycle to a shard and leaves the 10 stores unchanged, so the envelope columns work per shard. Both edit `OutboxProcessorBase`: rebase. The restored tenant is what #642's tenant routing reads during the dispatch. Dead letter replay across shards is not in either plan |
 | #2442, #176, #175, #186, #132 | Later | Extend the same envelope or read from it; ADR-054 requires the envelope before the trace work |
-| #738 | Sibling | The saga row's tenant. ADR-054 also lists the saga row for the envelope, but #1164's text does not include sagas |
+| #738 | Sibling | The saga row's tenant |
+| #4815 | Follow-up | The envelope on saga rows and saga runners: ADR-054 D1 lists the saga row, #1164's text does not |
+| #4816 | Follow-up | Erasure or pseudonymisation of the user id in messaging rows on a data subject request |
 
 ## Next Steps
 
 1. Maintainer: answer the seven Dilemmas (Design Choices 3, 4, 9, 10, 11, 12, 13) when work starts.
-2. Open follow-up issues for: the envelope on saga rows and saga runners (ADR-054 D1); erasure or pseudonymisation of the actor id in pending and dead-lettered rows on a data subject request.
+2. Deferred work is tracked: #4815 (saga rows) and #4816 (erasure of the user id).
 3. Brief pull request 1 first.
