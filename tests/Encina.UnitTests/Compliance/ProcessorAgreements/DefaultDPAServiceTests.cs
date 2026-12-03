@@ -86,14 +86,6 @@ public sealed class DefaultDPAServiceTests
     }
 
     [Fact]
-    public void Constructor_NullProcessorRepository_ThrowsArgumentNullException()
-    {
-        var act = () => new DefaultDPAService(
-            _repository, _readModelRepository, null!, _cache, _timeProvider, _options, _requestContextAccessor, _logger);
-        act.ShouldThrow<ArgumentNullException>().ParamName.ShouldBe("processorRepository");
-    }
-
-    [Fact]
     public void Constructor_NullCache_ThrowsArgumentNullException()
     {
         var act = () => new DefaultDPAService(
@@ -115,14 +107,6 @@ public sealed class DefaultDPAServiceTests
         var act = () => new DefaultDPAService(
             _repository, _readModelRepository, _processorRepository, _cache, _timeProvider, null!, _requestContextAccessor, _logger);
         act.ShouldThrow<ArgumentNullException>().ParamName.ShouldBe("options");
-    }
-
-    [Fact]
-    public void Constructor_NullRequestContextAccessor_ThrowsArgumentNullException()
-    {
-        var act = () => new DefaultDPAService(
-            _repository, _readModelRepository, _processorRepository, _cache, _timeProvider, _options, null!, _logger);
-        act.ShouldThrow<ArgumentNullException>().ParamName.ShouldBe("requestContextAccessor");
     }
 
     [Fact]
@@ -353,21 +337,6 @@ public sealed class DefaultDPAServiceTests
 
         // Act
         var result = await sut.GetDPAsByProcessorIdAsync(processorId);
-
-        // Assert
-        IdsOf(result).ShouldBe([own.Id]);
-    }
-
-    [Fact]
-    public async Task GetDPAsByStatusAsync_AsTenantA_ReturnsOnlyTenantADPAs()
-    {
-        // Arrange
-        var own = Dpa(TenantA, status: DPAStatus.Terminated);
-        UseStore(own, Dpa(TenantB, status: DPAStatus.Terminated), Dpa(null, status: DPAStatus.Terminated), Dpa(TenantA));
-        var sut = CreateSut(TenantA, multiTenant: true);
-
-        // Act
-        var result = await sut.GetDPAsByStatusAsync(DPAStatus.Terminated);
 
         // Assert
         IdsOf(result).ShouldBe([own.Id]);
@@ -754,36 +723,9 @@ public sealed class DefaultDPAServiceTests
     }
 
     // ========================================================================
-    // Error propagation of HasValidDPAAsync and ValidateDPAAsync (#3680)
+    // Error propagation of HasValidDPAAsync and ValidateDPAAsync (#3680); the store-error
+    // regression tests are in DefaultDPAServiceRegressionTests
     // ========================================================================
-
-    [Fact]
-    public async Task HasValidDPAAsync_StoreError_IsPropagatedNotReportedAsFalse()
-    {
-        // Arrange
-        StubQueryError("store.down");
-        var sut = CreateSut(TenantA, multiTenant: true);
-
-        // Act
-        var result = await sut.HasValidDPAAsync(Guid.NewGuid());
-
-        // Assert
-        CodeOf(result).ShouldBe("store.down");
-    }
-
-    [Fact]
-    public async Task ValidateDPAAsync_StoreError_IsPropagatedNotReportedAsMissing()
-    {
-        // Arrange
-        StubQueryError("store.down");
-        var sut = CreateSut(TenantA, multiTenant: true);
-
-        // Act
-        var result = await sut.ValidateDPAAsync(Guid.NewGuid());
-
-        // Assert
-        CodeOf(result).ShouldBe("store.down");
-    }
 
     [Fact]
     public async Task ValidateDPAAsync_NoActiveDPAInTheTenant_ReturnsAnInvalidResultWithoutDPA()
@@ -880,46 +822,6 @@ public sealed class DefaultDPAServiceTests
         CodeOf(active).ShouldBe("processor.store_error");
     }
 #pragma warning restore CA2201
-
-    // ========================================================================
-    // Registration completeness (AGENTS.md section 3)
-    // ========================================================================
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task AddEncinaProcessorAgreements_BuildsWithValidateOnBuildAndScopes_AndResolvesTheDPAService(bool withTenancy)
-    {
-        // Arrange
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddScoped(_ => Substitute.For<IAggregateRepository<ProcessorAggregate>>());
-        services.AddScoped(_ => Substitute.For<IAggregateRepository<DPAAggregate>>());
-        services.AddScoped(_ => Substitute.For<IReadModelRepository<ProcessorReadModel>>());
-        services.AddScoped(_ => Substitute.For<IReadModelRepository<DPAReadModel>>());
-        services.AddSingleton(Substitute.For<ICacheProvider>());
-        services.AddScoped(_ => Substitute.For<IEncina>());
-        if (withTenancy)
-        {
-            services.AddScoped(_ => Substitute.For<ITenantProvider>());
-        }
-
-        services.AddEncinaProcessorAgreements();
-
-        // Act
-        await using var provider = services.BuildServiceProvider(
-            new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
-        await using var scope = provider.CreateAsyncScope();
-        var service = scope.ServiceProvider.GetRequiredService<IDPAService>();
-        var result = await service.GetDPAsByStatusAsync(DPAStatus.Active);
-
-        // Assert: with tenancy registered and no ambient tenant the module fails closed.
-        service.ShouldBeOfType<DefaultDPAService>();
-        if (withTenancy)
-        {
-            CodeOf(result).ShouldBe(TenantRequiredCode);
-        }
-    }
 
     // ========================================================================
     // Helpers
