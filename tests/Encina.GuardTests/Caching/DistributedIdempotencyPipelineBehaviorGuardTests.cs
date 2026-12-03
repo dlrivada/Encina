@@ -95,8 +95,45 @@ public sealed class DistributedIdempotencyPipelineBehaviorGuardTests
         error.GetCategory().ShouldBe(ErrorCategory.InvalidRequest);
     }
 
+    [Fact]
+    public async Task Handle_WhenTheKeyIsMissing_ReturnsTheMissingKeyError()
+    {
+        var sut = CreateEnabledSut();
+        var context = Substitute.For<IRequestContext>();
+        context.IdempotencyKey.Returns((string?)null);
+
+        var result = await sut.Handle(new GuardCommand(), context, NextStep, CancellationToken.None);
+
+        result.ShouldBeErrorWithCode("idempotency.missing_key");
+    }
+
+    [Fact]
+    public async Task Handle_WhenTheHandlerFails_ReturnsTheFailureAndWritesTheInProgressAndTheCompletedEntry()
+    {
+        var sut = CreateEnabledSut();
+        var context = Substitute.For<IRequestContext>();
+        context.IdempotencyKey.Returns("key-1");
+        context.TenantId.Returns("tenant-1");
+        context.CorrelationId.Returns("corr-1");
+
+        var result = await sut.Handle(
+            new GuardCommand(),
+            context,
+            () => ValueTask.FromResult<Either<EncinaError, string>>(EncinaErrors.Create("guard.failure", ErrorCategory.Conflict, "m")),
+            CancellationToken.None);
+
+        result.ShouldBeErrorWithCode("guard.failure");
+        _cacheProvider.ReceivedCalls().Count(call => call.GetMethodInfo().Name == nameof(ICacheProvider.SetAsync)).ShouldBe(2);
+    }
+
     private static ValueTask<Either<EncinaError, string>> NextStep()
         => ValueTask.FromResult<Either<EncinaError, string>>("done");
+
+    private DistributedIdempotencyPipelineBehavior<GuardCommand, string> CreateEnabledSut()
+        => new(
+            _cacheProvider,
+            Options.Create(new CachingOptions { EnableDistributedIdempotency = true }),
+            NullLogger<DistributedIdempotencyPipelineBehavior<GuardCommand, string>>.Instance);
 
     private DistributedIdempotencyPipelineBehavior<GuardCommand, string> CreateSut()
         => new(_cacheProvider, _options, NullLogger<DistributedIdempotencyPipelineBehavior<GuardCommand, string>>.Instance);

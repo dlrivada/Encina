@@ -178,14 +178,9 @@ public sealed partial class DistributedIdempotencyPipelineBehavior<TRequest, TRe
             return existing.Response;
         }
 
-        return ErrorOf(existing);
-    }
-
-    private static EncinaError ErrorOf(IdempotencyEntry<TResponse> existing)
-    {
-        if (existing is { HasError: true, Error: { } error })
+        if (existing.HasError)
         {
-            return error;
+            return existing.Error?.ToEncinaError() ?? EncinaErrors.Unknown;
         }
 
         // Entry exists but no response yet - request is in progress
@@ -205,8 +200,8 @@ public sealed partial class DistributedIdempotencyPipelineBehavior<TRequest, TRe
         try
         {
             var (hasError, errorValue) = result.Match(
-                Right: _ => (false, (EncinaError?)null),
-                Left: e => (true, (EncinaError?)e));
+                Right: _ => (false, (StoredIdempotencyError?)null),
+                Left: e => (true, (StoredIdempotencyError?)StoredIdempotencyError.From(e)));
 
             // Not Match(Left: _ => default): LanguageExt rejects a null result, which a reference-type
             // TResponse yields on the Left branch, so a failed request would never be stored (#4646).
@@ -341,7 +336,42 @@ internal sealed class IdempotencyEntry<TResponse>
     public bool HasError { get; init; }
 
     /// <summary>
-    /// Gets or sets the error (if failed).
+    /// Gets or sets the stored description of the error (if failed): its code and category, never its message.
     /// </summary>
-    public EncinaError? Error { get; init; }
+    public StoredIdempotencyError? Error { get; init; }
+}
+
+/// <summary>
+/// What a distributed idempotency entry keeps of a failed request's <see cref="EncinaError"/>: its code and its
+/// ADR-062 category. The error itself is not a serialization contract (private constructor, internal metadata),
+/// and its message must never reach the cache, which is plaintext storage (#4660).
+/// </summary>
+/// <remarks>
+/// The error details (for example a retry-after hint or a validation field list) are not stored, so a replayed
+/// error carries its code and category only.
+/// </remarks>
+internal sealed record StoredIdempotencyError
+{
+    /// <summary>Gets the error code.</summary>
+    public string? Code { get; init; }
+
+    /// <summary>Gets the protocol-neutral category of the error.</summary>
+    public ErrorCategory Category { get; init; }
+
+    /// <summary>
+    /// Describes <paramref name="error"/> by its code and category.
+    /// </summary>
+    /// <param name="error">The error of the failed request.</param>
+    /// <returns>The description to store.</returns>
+    public static StoredIdempotencyError From(EncinaError error)
+        => new() { Code = error.GetCode().IfNone(string.Empty), Category = error.GetCategory() };
+
+    /// <summary>
+    /// Rebuilds an error from the stored description, with a message that names the code.
+    /// </summary>
+    /// <returns>The error to replay; <see cref="EncinaErrors.Unknown"/> when the entry holds no code.</returns>
+    public EncinaError ToEncinaError()
+        => string.IsNullOrWhiteSpace(Code)
+            ? EncinaErrors.Unknown
+            : EncinaErrors.Create(Code, Category, $"The request failed with error '{Code}' when it was first processed.");
 }

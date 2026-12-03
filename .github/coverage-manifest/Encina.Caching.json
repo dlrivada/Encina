@@ -107,11 +107,13 @@
       "reason": "Mediator pipeline with mockeable next delegate",
       "targets": {
         "unit": 100,
-        "guard": 27
+        "guard": 70,
+        "contract": 80
       },
       "justifications": {
         "unit": "Every line is exercised by the unit tests: the pass-through, replay, in-flight, store and error-swallowing paths, the Left store path for reference responses (#4646) and the JSON round trip of the cached entry (#4558).",
-        "guard": "Constructor and Handle null guards, the valid null TimeProvider case and the rejected null, empty and whitespace idempotency keys are the guard surface (measured 27% in Release); the remaining lines are covered by the unit flag."
+        "guard": "Constructor and Handle null guards, the valid null TimeProvider case and the rejected null, empty and whitespace idempotency keys and the guard tests that drive Handle through its claim and store paths reach most lines (measured 73.74%); the nested-dispatch and cache-error branches are covered by the unit flag.",
+        "contract": "The contract tests drive the behavior through IPipelineBehavior with a real cache: replay of a success and of a failed result's error code, distinct keys, the missing-key error and the opt-out pass-through (measured 85.86%); cache-error swallowing and the nested-dispatch branch are left to the unit flag."
       }
     },
     "Behaviors/QueryCachingPipelineBehavior.cs": {
