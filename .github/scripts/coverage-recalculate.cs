@@ -155,6 +155,8 @@ static int RunSelfTest()
     Check(noPerFlag?["coverage"]?.GetValue<int>() == 38 && noPerFlag["met"]?.GetValue<int>() == 38 && !noPerFlag.ContainsKey("perFlag")
         && noPerFlagResult is { Kept.Count: > 0 },
         "an entry without perFlag is left as published when the run lacks a flag");
+    var (emptyPerFlag, _) = Apply("entry with an empty perFlag", """{ "coverage": 38, "perFlag": {} }""", summary);
+    Check(emptyPerFlag?["coverage"]?.GetValue<int>() == 38, "an empty perFlag counts as no perFlag");
 
     var (partial, _) = Apply("summary without values", published,
         """{ "perFlag": { "unit": { "coverage": 70 }, "guard": { }, "property": { } } }""");
@@ -222,12 +224,18 @@ static void SelfTestFlow(Action<bool, string> check)
         if (file == "dotnet")
         {
             if (s.Summary is not null) File.WriteAllText(Path.Combine(Quoted(arguments, "--output"), "encina-coverage-summary.json"), s.Summary);
-            return (s.ReportExit, "", "report error");
+            return (s.ReportExit, s.ReportOutput, "report error");
         }
+        // A gh command other than the three the script is expected to send fails.
         if (arguments.StartsWith("api ", StringComparison.Ordinal))
-            return (s.ListExit, string.Join('\n', [.. s.Listed, "coverage-report", "coverage-raw-42"]), "list error");
+            return arguments.StartsWith("api \"repos/dlrivada/Encina/actions/runs/", StringComparison.Ordinal)
+                && arguments.EndsWith("/artifacts?per_page=100\" --paginate --jq \".artifacts[].name\"", StringComparison.Ordinal)
+                ? (s.ListExit, string.Join('\n', [.. s.Listed, "coverage-report", "coverage-raw-42"]), "list error")
+                : (1, "", "unexpected gh api call");
 
         var consolidated = arguments.Contains("--name coverage-raw-", StringComparison.Ordinal);
+        if (!consolidated && !arguments.Contains("--pattern \"test-results-*\"", StringComparison.Ordinal))
+            return (1, "", "unexpected gh download");
         foreach (var name in consolidated ? s.Consolidated : s.Individual)
         {
             var dir = Directory.CreateDirectory(Path.Combine(Quoted(arguments, "--dir"), name, "guid")).FullName;
@@ -272,6 +280,18 @@ static void SelfTestFlow(Action<bool, string> check)
         Succeeds("run lacking a published flag",
             complete with { Summary = """{ "overall": { "obligations": 10, "perFlag": { "unit": { "coverage": 60, "covered": 30, "total": 50 } } } }""" },
             rewritten: false, "WARNING: no data for guard");
+        Fails("unparseable Cobertura report",
+            complete with { ReportOutput = "  ERROR parsing test-results-GuardTests/coverage.cobertura.xml: boom" }, "could not parse");
+
+        var untouched = Drive(complete, """[ { "runId": 42, "coverage": 38 } ]""");
+        check(untouched.Exit == 0 && untouched.Log.Contains("SKIP: no data for contract", StringComparison.Ordinal)
+            && !untouched.Log.Contains("Updated:", StringComparison.Ordinal), "an untouched entry without perFlag is not reported as updated");
+
+        foreach (var bad in new string[][] { ["--history"], ["--histroy", "x.json"], ["--runs", "abc"] })
+        {
+            var (exit, _, history) = Drive(complete, null, bad);
+            check(exit == 1 && JsonNode.DeepEquals(history[0], JsonNode.Parse(published)), $"arguments '{string.Join(' ', bad)}' exit with 1 and rewrite nothing");
+        }
 
         var mixed = Drive(complete, $$"""[ { "timestamp": "old" }, {{published.Replace("42", "7")}}, {{published}} ]""", "--runs", "3");
         check(mixed.Exit == 0 && mixed.Log.Contains("no runId", StringComparison.Ordinal), "an entry without runId is skipped, not failed");
@@ -550,5 +570,6 @@ record Scenario(string[] Listed, string[] Consolidated, string[] Individual, str
     public int ConsolidatedExit { get; init; }
     public int IndividualExit { get; init; }
     public int ReportExit { get; init; }
+    public string ReportOutput { get; init; } = "";
     public long FailingRun { get; init; }
 }
