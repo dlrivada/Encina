@@ -37,20 +37,27 @@ for (int i = 0; i < args.Length; i++)
 
 // Applies the "overall" section of a regenerated summary to one published history entry, writing the fields
 // BuildEntry of coverage-history.cs writes (coverage, obligations, met, perFlag). A value the summary lacks
-// keeps the published one and is never written as 0; every other key of the entry is left as published.
-// Returns the published flags the summary lacks (kept as published), or null when the summary measured
-// nothing, in which case the entry is not touched.
-static List<string>? UpdateEntry(JsonObject entry, JsonNode overall)
+// is never written as 0: the combined fields keep the published value, and a regenerated flag omits it.
+// When the summary lacks a published flag, that flag is kept and so are the published combined fields, which
+// include its data: totals over the other flags would not be comparable. Keys not named here are not touched.
+// Returns the published coverage as text (it can be an integer or a fraction) and the flags the summary
+// lacks, or null when the summary measured nothing, in which case the entry is not touched.
+static (string Before, List<string> Kept)? UpdateEntry(JsonObject entry, JsonNode overall)
 {
     if (overall["obligations"]?.GetValue<int>() == 0) return null;
 
-    if (overall["coverage"] is { } coverage) entry["coverage"] = (int)coverage.GetValue<double>();
-    if (overall["obligations"] is { } obligations) entry["obligations"] = obligations.DeepClone();
-    if (overall["met"] is { } met) entry["met"] = met.DeepClone();
-
+    var before = entry["coverage"]?.ToJsonString() ?? "?";
     var regenerated = overall["perFlag"] as JsonObject ?? new JsonObject();
     var perFlag = entry["perFlag"]?.DeepClone() as JsonObject ?? new JsonObject();
     var kept = perFlag.Select(p => p.Key).Where(flag => !regenerated.ContainsKey(flag)).ToList();
+
+    if (kept.Count == 0)
+    {
+        if (overall["coverage"] is { } coverage) entry["coverage"] = (int)coverage.GetValue<double>();
+        if (overall["obligations"] is { } obligations) entry["obligations"] = obligations.DeepClone();
+        if (overall["met"] is { } met) entry["met"] = met.DeepClone();
+    }
+
     foreach (var (flagName, flagNode) in regenerated)
     {
         if (flagNode is not JsonObject source) continue;
@@ -66,7 +73,7 @@ static List<string>? UpdateEntry(JsonObject entry, JsonNode overall)
     }
     if (perFlag.Count > 0) entry["perFlag"] = perFlag;
 
-    return kept;
+    return (before, kept);
 }
 
 static int RunSelfTest()
@@ -81,13 +88,13 @@ static int RunSelfTest()
 
     // Runs UpdateEntry and reads the entry back as it would be stored in history.json. An exception is
     // reported as a failed check.
-    (JsonObject? Stored, List<string>? Kept) Apply(string name, string published, string overall)
+    (JsonObject? Stored, (string Before, List<string> Kept)? Result) Apply(string name, string published, string overall)
     {
         try
         {
             var entry = JsonNode.Parse(published)!.AsObject();
-            var kept = UpdateEntry(entry, JsonNode.Parse(overall)!);
-            return (JsonNode.Parse(entry.ToJsonString())!.AsObject(), kept);
+            var result = UpdateEntry(entry, JsonNode.Parse(overall)!);
+            return (JsonNode.Parse(entry.ToJsonString())!.AsObject(), result);
         }
         catch (Exception ex)
         {
@@ -103,9 +110,14 @@ static int RunSelfTest()
                        "guard": { "coverage": 29.5, "covered": 59, "total": 200, "attainment": {{attainment}} },
                        "property": 18.35 } }
         """;
-    var summary = """{ "coverage": 61.5, "obligations": 10, "met": 6, "lines": 5, "perFlag": { "unit": { "coverage": 70.123, "covered": 7, "total": 10 } } }""";
+    var summary = """
+        { "coverage": 61.5, "obligations": 10, "met": 6, "lines": 5, "perFlag": {
+            "unit": { "coverage": 70.123, "covered": 7, "total": 10 },
+            "guard": { "coverage": 30, "covered": 3, "total": 10 },
+            "property": { "coverage": 20, "covered": 2, "total": 10 } } }
+        """;
 
-    var (stored, kept) = Apply("recalculation", published, summary);
+    var (stored, result) = Apply("recalculation", published, summary);
     Check(stored?["coverage"]?.GetValue<int>() == 61, "coverage is rewritten as an integer");
     Check(stored?["obligations"]?.GetValue<int>() == 10 && stored["met"]?.GetValue<int>() == 6, "obligations and met are rewritten");
     Check(stored is not null && !stored.ContainsKey("covered") && !stored.ContainsKey("categories"), "no covered or categories keys are written");
@@ -115,24 +127,36 @@ static int RunSelfTest()
     Check(unit?["coverage"]?.GetValue<double>() == 70.12 && unit["covered"]?.GetValue<int>() == 7 && unit["total"]?.GetValue<int>() == 10,
         "a regenerated flag is rewritten");
     Check(unit?["attainment"]?["lineWeighted"]?.GetValue<double>() == 0.97, "a regenerated flag keeps its published attainment");
-    var guard = stored?["perFlag"]?["guard"] as JsonObject;
+    var property = stored?["perFlag"]?["property"] as JsonObject;
+    Check(property?["covered"]?.GetValue<int>() == 2 && property["total"]?.GetValue<int>() == 10,
+        "a regenerated flag with a bare published number becomes an object");
+    Check(result is { Kept.Count: 0 }, "a complete run keeps no flag back");
+
+    var (missing, missingResult) = Apply("run missing flags", published,
+        """{ "coverage": 70, "obligations": 10, "met": 7, "perFlag": { "unit": { "coverage": 70, "covered": 7, "total": 10 } } }""");
+    var guard = missing?["perFlag"]?["guard"] as JsonObject;
     Check(guard?["coverage"]?.GetValue<double>() == 29.5 && guard["covered"]?.GetValue<int>() == 59 && guard["total"]?.GetValue<int>() == 200
         && guard["attainment"]?["pairs"]?.GetValue<int>() == 3, "a flag missing from the run keeps its published data and attainment");
-    Check(stored?["perFlag"]?["property"]?.GetValue<double>() == 18.35, "a missing flag with a bare published number keeps it");
-    Check(kept is not null && kept.SequenceEqual(["guard", "property"]), "the flags kept as published are reported");
+    Check(missing?["perFlag"]?["property"]?.GetValue<double>() == 18.35, "a missing flag with a bare published number keeps it");
+    Check(missing?["coverage"]?.GetValue<int>() == 38 && missing["obligations"]?.GetValue<int>() == 100 && missing["met"]?.GetValue<int>() == 38,
+        "a run missing a published flag keeps the published combined fields");
+    Check(missing?["perFlag"]?["unit"]?["covered"]?.GetValue<int>() == 7, "the flags the run has are still rewritten");
+    Check(missingResult is { } m && m.Kept.SequenceEqual(["guard", "property"]), "the flags kept as published are reported");
 
-    var (fractional, _) = Apply("fractional published coverage", """{ "coverage": 39.36 }""", summary);
-    Check(fractional?["coverage"]?.GetValue<int>() == 61, "an entry with a fractional published coverage is recalculated");
+    var (fractional, fractionalResult) = Apply("fractional published coverage", """{ "coverage": 39.36 }""", summary);
+    Check(fractional?["coverage"]?.GetValue<int>() == 61 && fractionalResult?.Before == "39.36",
+        "an entry with a fractional published coverage is read and recalculated");
 
-    var (partial, _) = Apply("summary without values", published, """{ "perFlag": { "unit": { "coverage": 70 } } }""");
+    var (partial, _) = Apply("summary without values", published,
+        """{ "perFlag": { "unit": { "coverage": 70 }, "guard": { }, "property": { } } }""");
     Check(partial?["coverage"]?.GetValue<int>() == 38 && partial["obligations"]?.GetValue<int>() == 100 && partial["met"]?.GetValue<int>() == 38,
         "values the summary lacks keep the published ones, not 0");
     var onlyCoverage = partial?["perFlag"]?["unit"] as JsonObject;
     Check(onlyCoverage is not null && !onlyCoverage.ContainsKey("covered") && !onlyCoverage.ContainsKey("total"),
         "per-flag fields the summary lacks are omitted, not written as 0");
 
-    var (unmeasured, unmeasuredKept) = Apply("nothing measured", published, """{ "coverage": 0, "obligations": 0, "met": 0, "perFlag": {} }""");
-    Check(unmeasuredKept is null && unmeasured?["coverage"]?.GetValue<int>() == 38 && unmeasured["met"]?.GetValue<int>() == 38,
+    var (unmeasured, unmeasuredResult) = Apply("nothing measured", published, """{ "coverage": 0, "obligations": 0, "met": 0, "perFlag": {} }""");
+    Check(unmeasuredResult is null && unmeasured?["coverage"]?.GetValue<int>() == 38 && unmeasured["met"]?.GetValue<int>() == 38,
         "a summary that measured nothing leaves the entry untouched");
 
     var (bare, _) = Apply("entry without values", """{ "timestamp": "t" }""", """{ }""");
@@ -285,18 +309,16 @@ foreach (var (index, runId, timestamp) in entriesToRecalc)
             continue;
         }
 
-        // Update history entry. The published coverage is only printed: it can be an integer or a fraction.
+        // Update history entry
         var entry = history[index]!.AsObject();
-        var oldCov = entry["coverage"]?.ToJsonString() ?? "?";
-        var kept = UpdateEntry(entry, newOverall);
-        if (kept is null)
+        if (UpdateEntry(entry, newOverall) is not var (oldCov, kept))
         {
             Console.WriteLine("  SKIP: the recalculated run measured nothing; the entry is left as published");
             continue;
         }
 
         if (kept.Count > 0)
-            Console.WriteLine($"  WARNING: no data for {string.Join(", ", kept)}; their published values are kept, and the combined figures cover only the other flags");
+            Console.WriteLine($"  WARNING: no data for {string.Join(", ", kept)}; their published values and the published combined figures are kept");
         Console.WriteLine($"  Updated: {oldCov}% → {entry["coverage"]?.ToJsonString() ?? "?"}% ({entry["met"]?.ToJsonString() ?? "?"} / {entry["obligations"]?.ToJsonString() ?? "?"} obligations)");
     }
     catch (Exception ex)
