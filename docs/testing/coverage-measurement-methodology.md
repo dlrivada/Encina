@@ -295,10 +295,13 @@ Target attainment and the obligations figure measure different things and neithe
 `latest.json` (the consolidated summary) carries:
 
 - `overall.attainment`: `pairs`, `met`, `ratio`, `lineWeighted`, `meanGap`, `linesToCover`, `noData`, `unweighted`, `zeroTarget`.
+- `overall.perFlag.<flag>`: `total` (coverable lines), `covered`, `coverage` and `attainment`. The `attainment` object has the same fields as `overall.attainment`, computed over that flag's per-file target pairs only; it is omitted when the flag has no per-file target.
 - `packages[].attainment`: the same object computed over that package's pairs; absent for a package without pairs.
 - `fileTargets`: one row per pair, furthest from target first, with `package`, `file`, `flag`, `target`, `measured`, `covered`, `total`, `gap`, `attainment`, `linesToCover` and `status` (`met`, `below` or `zero-target`). `measured` is absent when the flag has no data; `covered` and `total` are absent when no flag has a line count for the file (a pair without data but with a borrowed line count has `covered` 0). Absent means omitted from the JSON, which is also how a `null` ratio or mean gap appears.
 
 Each entry of `history.json` also carries the `attainment` object, copied by `coverage-history.cs` (`BuildEntry`) from `overall.attainment`. Entries from before the metric existed do not have it and are not backfilled. A recalculated run keeps the attainment object it was published with; attainment is not recomputed (no backfill, #2542 D8).
+
+Since #3797, `perFlag.<flag>` in a history entry is an object `{ coverage, covered, total, attainment? }`, built by `coverage-history.cs` (`BuildPerFlag`) from `overall.perFlag`. A field the snapshot lacks is omitted, never written as 0. Entries written before that change keep `perFlag.<flag>` as a bare percentage number and publishing does not backfill them; the dashboard reads both shapes. [Recalculation](#recalculation-how-methodology-changes-propagate-to-history) converts the entries it can reprocess to the object shape, without adding any attainment.
 
 ### Target ratchet
 
@@ -530,7 +533,7 @@ It contains at most **100 entries**. When the 101st entry is appended, the oldes
 | `obligations` | Total obligations in this snapshot |
 | `met` | Met obligations in this snapshot |
 | `runId` *(optional)* | GitHub Actions run ID — enables retroactive recalculation |
-| `perFlag` *(optional)* | Per-flag overall coverage for trend filtering (unit, guard, contract, property, integration) |
+| `perFlag` *(optional)* | Per flag (unit, guard, contract, property, integration), for the trend chart: `{ coverage, covered, total, attainment? }`; a bare percentage number in entries published before #3797 and not recalculated since (see [Fields in the published data](#fields-in-the-published-data)) |
 | `attainment` *(optional)* | The [target attainment](#target-attainment) object of the snapshot; absent in entries published before the metric existed |
 
 The 100-entry cap is historically motivated — at one snapshot per successful CI Full run on `main`, it covers several months of history. The archived snapshot files are not retained on Pages beyond the latest one (`pages-dashboard-data.ps1 -Mode Persist` prunes earlier timestamped snapshots on every persist, #1386); for full historical detail beyond `history.json`'s 100 entries, the raw CI artifacts of each run are the source of truth. The lightweight `history.json` exists for fast dashboard loading, not as the primary data store.
@@ -604,7 +607,7 @@ A **dangling citation** (an ID that no longer exists, or a field outside the sch
 
 ## Recalculation: how methodology changes propagate to history
 
-`coverage-recalculate.cs` is the mechanism that keeps historical data consistent with the **current** formulas. When the obligations model changes, when a new flag is added, when exclusion rules are refined, or when per-flag targets are updated, recalculation rebuilds the derived data from the raw CI artifacts of every historical run.
+`coverage-recalculate.cs` is the mechanism that keeps historical data consistent with the **current** formulas. When the obligations model changes, when a new flag is added, when exclusion rules are refined, or when per-flag targets are updated, recalculation rebuilds the derived data from the raw CI artifacts of every historical run. Not every value in a history entry is rebuilt: target attainment, `obligations` and `met` keep their published values (see step 5 below).
 
 ### Process
 
@@ -614,7 +617,13 @@ A **dangling citation** (an ID that no longer exists, or a field outside the sch
    - If that fails, fall back to downloading the individual `test-results-*` artifacts with `--pattern`.
 3. Re-execute `coverage-report.cs` against the freshly downloaded Cobertura XMLs.
 4. Read the regenerated `encina-coverage-summary.json`.
-5. Update the corresponding entry in `history.json` with the new `coverage`, `lines`, `covered`, and `perFlag` values.
+5. Update the corresponding entry in `history.json`:
+   - `coverage` is rewritten from the regenerated summary.
+   - For each flag in that summary, `perFlag.<flag>` is written as an object with `coverage`, `covered` and `total`. This also applies to an entry that held a bare percentage.
+   - For those flags, a per-flag `attainment` that the entry was published with is kept and never recomputed. A flag absent from the regenerated summary is removed from the entry's `perFlag`, attainment included.
+   - The entry-level `attainment` is left as it was.
+   - `obligations` and `met` are not rewritten.
+   - The script also writes top-level `lines`, `covered` and `categories` keys, which [the history file](#the-history-file) table does not list. The regenerated summary has no `covered` or `categories` to read, so do not use those two values.
 
 ### Limitation — the 90-day artifact retention
 
@@ -622,7 +631,7 @@ GitHub Actions retains workflow artifacts for **90 days by default**. Once the a
 
 This is a hard constraint of the platform on the free tier. The performance measurement infrastructure (see ADR-025) addresses this for benchmarks and load tests by archiving raw data in an orphan git branch (`perf-raw`), which has no retention limit. For coverage, the equivalent solution would be to commit the Cobertura XMLs to a `coverage-raw` branch. This is a possible future improvement; it is not currently implemented because the coverage methodology has been stable enough that 90 days of recalculation window has sufficed.
 
-**What this means in practice:** if you change an obligations-related formula today and run `coverage-recalculate.cs`, you will update history entries for runs up to ~90 days old. Older entries keep their pre-change values. The dashboard's historical trend graph therefore shows a discontinuity at the 90-day boundary whenever a formula changes — and that discontinuity is visible precisely because the methodology is honest about what could and could not be reprocessed.
+**What this means in practice:** if you change an obligations-related formula today and run `coverage-recalculate.cs`, you will update the values step 5 lists as rewritten, in history entries for runs up to ~90 days old. Older entries keep their pre-change values. The dashboard's historical trend graph therefore shows a discontinuity at the 90-day boundary whenever a formula changes — and that discontinuity is visible precisely because the methodology is honest about what could and could not be reprocessed.
 
 ## Known limitations and honest disclosures
 
@@ -650,6 +659,11 @@ Visit <https://dlrivada.github.io/Encina/coverage/>. Key elements:
 
 - **Headline percentage** at the top with its obligations breakdown and link to the triggering CI run.
 - **Coverage Over Time** chart with toggle between combined and per-flag views, plus a **Targets met** toggle that plots the pairs-met ratio from the `attainment` object of the history entries (entries without it are skipped, so the series starts with the first run after the metric was added).
+  - **Guard** plots guard attainment (the guard flag's `attainment.lineWeighted`, as a percentage), not the raw guard percentage. The raw figure counts every line of each file, while guard tests only execute argument checks, so it stays flat ([#3797](https://github.com/dlrivada/Encina/issues/3797)). Entries without that value are skipped, and the 85% target line is hidden while this series is shown.
+  - The other flag series plot the coverage percentage. Entries without data for the flag are skipped, not plotted as 0.
+  - **Show lines** plots the covered and coverable line counts of each selected flag; for **Combined** it plots obligations met and obligations. Entries without counts are skipped. It has no effect on **Targets met**.
+  - The text under the chart gives the change and the latest value. In every view except the Combined percentage, it also names the series; with several series it describes the first one drawn.
+  - Guard attainment and the per-flag line counts therefore start with the first run published after #3797 (recalculation can add line counts to older entries, but not attainment).
 - **Target Attainment** card (see [Target attainment](#target-attainment)). The large headline is the pairs-met ratio, uncoloured because it has no target. Small text below shows line-weighted attainment, mean gap and lines to cover, and the counts of pairs with no data, without a line count (unweighted) and of which zero-target. Under it, a table of `fileTargets` rows can be filtered by package, flag, status and a text search, and sorted by any column; it opens sorted by gap, descending, and shows 50 rows per page with a button for more. A row's status uses the three-state rule under [Dashboard coloring](#dashboard-coloring) against the row's own target (MET is green; BELOW is amber from 80% of the target, red under it). A target of 0 shows a grey ZERO badge, can be filtered as Zero target, and is listed per package under the counts. A snapshot from before the metric shows "n/a" and a note instead.
 - **Coverage Distribution** (sunburst) showing which packages contribute which portions.
 - **By Package table** with sortable columns for each flag's coverage and target. Package names can be filtered by search or by prefix. A "Show Lines" toggle switches from percentages to raw line counts.
