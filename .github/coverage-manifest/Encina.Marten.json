@@ -237,7 +237,7 @@
         "integration": 75
       },
       "justifications": {
-        "unit": "Unit tests cover the argument validation and the store-failure path of every reader (redacted logging, scope restored); the query bodies run Marten LINQ over a real session, which only the integration flag reaches (measured 49%).",
+        "unit": "Unit tests cover the argument validation and the store-failure path of every reader (redacted logging, scope restored); the query bodies run Marten LINQ over a real session, which only the integration flag reaches (measured 59.2% on 2026-12-03).",
         "guard": "Guard tests cover the null and empty argument checks of the public readers and the store-failure result of the correlation reader called with null options; measured 37.8% on 2026-12-03.",
         "integration": "Real PostgreSQL tests drive by-id, by-correlation, by-causation, ancestor and descendant chains, filters, paging, missing events and the no-decrypt path; the rest is generated error-logging code reached only on store failure (measured 75%)."
       }
@@ -334,10 +334,10 @@
         "integration": 45
       },
       "justifications": {
-        "unit": "Unit tests drive every failure path of the read model repository with a substituted session; measured 83.3% on 2026-11-12.",
+        "unit": "Unit tests drive every failure path of the read model repository with a substituted session; measured 88.0% on 2026-12-03.",
         "guard": "Guard tests cover the null-argument paths of the public methods and the unknown-id result of GetByIdAsync; measured 15.3% on 2026-12-03.",
         "contract": "Contract tests check the argument checks and the behaviour of GetByIdAsync (found and unknown id), StoreAsync and DeleteAsync through the IReadModelRepository contract with a substituted session; measured 24.7% on 2026-12-03.",
-        "integration": "Integration tests run against Marten on PostgreSQL (Testcontainers) for the read model reads and writes; measured 46.8% on 2026-11-12."
+        "integration": "Integration tests run against Marten on PostgreSQL (Testcontainers) for the read model reads and writes; measured 46.0% on 2026-12-03."
       }
     },
     "Projections/ProjectionContext.cs": {
