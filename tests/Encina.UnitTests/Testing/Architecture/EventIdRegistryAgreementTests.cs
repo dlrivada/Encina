@@ -580,6 +580,11 @@ internal static class EventIdBlockRegistry
             var start = areaBase + ((extent + 1 - areaBase) / 1000 * 1000);
             var expected = $"{start}-{start + 999}";
 
+            if (row[3] != (extent + 1).ToString(CultureInfo.InvariantCulture))
+            {
+                violations.Add($"Area '{area}': 'Free from' is {row[3]} but the first free id above the extent is {extent + 1}.");
+            }
+
             if (row[2] != expected)
             {
                 violations.Add(
