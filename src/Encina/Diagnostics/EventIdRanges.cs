@@ -18,7 +18,7 @@ namespace Encina.Diagnostics;
 /// </list>
 /// </para>
 /// <para>
-/// Migration into the 10000+ zone (issue #4007): the ranges below, 91 at the start of the migration, are the historical ranges, and a range that has moved (Core, CM-1; DomainModeling and Tenancy, CM-2; module isolation, messaging stores and IdGeneration, CM-3; messaging core and recoverability, CM-4; messaging encryption and change data capture, CM-5; event sourcing with Marten, CM-6; EF Core soft delete, query cache and core, DB-1) keeps its field but now lies in the zone. They are grouped
+/// Migration into the 10000+ zone (issue #4007): the ranges below, 91 at the start of the migration, are the historical ranges, and a range that has moved (Core, CM-1; DomainModeling and Tenancy, CM-2; module isolation, messaging stores and IdGeneration, CM-3; messaging core and recoverability, CM-4; messaging encryption and change data capture, CM-5; event sourcing with Marten, CM-6; EF Core soft delete, query cache and core, DB-1; Caching, Memory, Redis and Hybrid caching, CA-1) keeps its field but now lies in the zone. They are grouped
 /// by the area and sub-issue that moves them, in the merge order of #4007 (CM-1 to CM-6, DB-1, DB-2, CA-1, CA-2,
 /// TR-1, TR-2, SC-1 to SC-6, OP-1, OP-2, TT-CI). Each field keeps its current value until its sub-issue lands;
 /// the trailing comment names the sub-issue and the range the field moves to. The target extents are reserved in
@@ -168,16 +168,16 @@ public static class EventIdRanges
     // ── CA-1 Caching ───────────────────────────────────────────────────────
 
     /// <summary>Encina.Caching — query caching, invalidation and idempotency behaviors.</summary>
-    public static readonly (int Min, int Max) Caching = (3500, 3549); // moves to 30000-30049 in #4007 CA-1
+    public static readonly (int Min, int Max) Caching = (30000, 30049); // moved from 3500-3549 in #4007 CA-1
 
     /// <summary>Encina.Caching.Memory — in-memory cache, lock and pub/sub providers.</summary>
-    public static readonly (int Min, int Max) CachingMemory = (3550, 3599); // moves to 30050-30099 in #4007 CA-1
+    public static readonly (int Min, int Max) CachingMemory = (30050, 30099); // moved from 3550-3599 in #4007 CA-1
 
     /// <summary>Encina.Caching.Redis — Redis cache, lock and pub/sub providers.</summary>
-    public static readonly (int Min, int Max) CachingRedis = (3600, 3649); // moves to 30100-30149 in #4007 CA-1
+    public static readonly (int Min, int Max) CachingRedis = (30100, 30149); // moved from 3600-3649 in #4007 CA-1
 
     /// <summary>Encina.Caching.Hybrid — HybridCache provider.</summary>
-    public static readonly (int Min, int Max) CachingHybrid = (3650, 3699); // moves to 30150-30199 in #4007 CA-1
+    public static readonly (int Min, int Max) CachingHybrid = (30150, 30199); // moved from 3650-3699 in #4007 CA-1
 
     // ── CA-2 Distributed locks ─────────────────────────────────────────────
 
