@@ -837,6 +837,21 @@ static AttainmentSummary? PackageAttainment(IReadOnlyList<FileTargetRow> rows, s
     return own.Count > 0 ? SummariseAttainment(own) : null;
 }
 
+// latest.json overall.perFlag (#3797): each measured flag's lines and its own target attainment, over the
+// pairs of that flag only. A flag with no per-file target has no attainment (omitted, never 0).
+static Dictionary<string, FlagTotals> SummarisePerFlag(
+    IReadOnlyDictionary<TestType, (int Total, int Covered)> perFlag, IReadOnlyList<FileTargetRow> rows)
+    => perFlag.ToDictionary(
+        kv => kv.Key.ToString().ToLowerInvariant(),
+        kv =>
+        {
+            var flagName = kv.Key.ToString().ToLowerInvariant();
+            var own = rows.Where(r => string.Equals(r.Flag, flagName, StringComparison.OrdinalIgnoreCase)).ToList();
+            return new FlagTotals(kv.Value.Total, kv.Value.Covered,
+                kv.Value.Total > 0 ? Math.Round(kv.Value.Covered * 100.0 / kv.Value.Total, 2) : 0,
+                own.Count > 0 ? SummariseAttainment(own) : null);
+        });
+
 // Options of encina-coverage-summary.json: camelCase, nulls omitted.
 static JsonSerializerOptions SummaryJsonOptions() => new()
 {
@@ -1220,6 +1235,17 @@ int RunSelfTest()
     Check(!JsonSerializer.Serialize(ToFileTargetEntry(new FileTargetRow("Pkg", "Z.cs", "unit", 60, null)), SummaryJsonOptions()).Contains("measured", StringComparison.Ordinal),
         "a pair without data omits measured instead of writing 0");
     Check(OrderByGap([Pair("B.cs", "unit", 80, 200, 190), Pair("A.cs", "unit", 50, 100, 30)])[0].File == "A.cs", "rows are ordered by gap, largest first");
+
+    // --- per-flag totals with their own attainment (#3797) ---
+    var flagTotals = SummarisePerFlag(
+        new Dictionary<TestType, (int Total, int Covered)> { [TestType.Unit] = (300, 220), [TestType.Guard] = (200, 50), [TestType.Property] = (3, 1) },
+        [Pair("A.cs", "unit", 50, 100, 30), Pair("B.cs", "unit", 80, 200, 190), Pair("A.cs", "guard", 40, 200, 50)]);
+    Check(flagTotals["unit"] is { Total: 300, Covered: 220, Coverage: 73.33 }, "per-flag totals keep the counts and the rounded percentage");
+    Check(flagTotals["unit"].Attainment == two, "the unit flag's attainment is over the unit pairs only");
+    Check(flagTotals["guard"].Attainment is { Pairs: 1 } guardOwn && Near(guardOwn.LineWeighted, 50.0 / 80.0), "the guard flag has its own line-weighted attainment");
+    Check(flagTotals["property"].Attainment is null, "a flag without targets has no attainment");
+    Check(Fields(flagTotals["property"]) == "coverage,covered,total", "a flag without targets omits attainment in latest.json");
+    Check(Fields(flagTotals["guard"]) == "attainment,coverage,covered,total", "a flag with targets writes its attainment in latest.json");
 
     // --- pull request comment (#3289) ---
     var touchedList = ParseTouchedFiles([
@@ -2035,10 +2061,7 @@ var jsonData = new
     overall = new {
         coverage = overallPct, obligations = overallObligations, met = overallMet,
         lines = overallTotal,
-        perFlag = overallPerFlag.ToDictionary(
-            kv => kv.Key.ToString().ToLowerInvariant(),
-            kv => new { total = kv.Value.Total, covered = kv.Value.Covered,
-                        coverage = kv.Value.Total > 0 ? Math.Round(kv.Value.Covered * 100.0 / kv.Value.Total, 2) : 0 }),
+        perFlag = SummarisePerFlag(overallPerFlag, fileTargetRows),
         attainment = overallAttainment
     },
     fileTargets = fileTargetRows.Count > 0 ? OrderByGap(fileTargetRows).Select(ToFileTargetEntry).ToList() : null,
@@ -2611,6 +2634,9 @@ record TargetFinding(string Kind, string Subject, string Message);
 // Target attainment aggregates (#2542); the field names are the contract of latest.json overall.attainment.
 record AttainmentSummary(int Pairs, int Met, double? Ratio, double? LineWeighted, double? MeanGap,
     int LinesToCover, int NoData, int Unweighted, int ZeroTarget);
+
+// One flag of latest.json overall.perFlag (#3797); coverage-history.cs copies these fields into history.json.
+record FlagTotals(int Total, int Covered, double Coverage, AttainmentSummary? Attainment);
 
 // A source file whose lines a flag executes although the manifest does not assign the flag to it (#2932).
 record UnassignedFlagFile(string Package, string File, string Flag, int ExecutedLines, int TotalLines, bool HasFileTarget = false);
