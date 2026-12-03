@@ -21,17 +21,19 @@ public sealed class HangfireGuardTests
     [Fact]
     public void NotificationAdapter_NullEncina_Throws()
     {
-        Should.Throw<ArgumentNullException>(() =>
+        var ex = Should.Throw<ArgumentNullException>(() =>
             new HangfireNotificationJobAdapter<TestNotification>(null!,
                 NullLogger<HangfireNotificationJobAdapter<TestNotification>>.Instance));
+        ex.ParamName.ShouldBe("encina");
     }
 
     [Fact]
     public void NotificationAdapter_NullLogger_Throws()
     {
         var encina = Substitute.For<IEncina>();
-        Should.Throw<ArgumentNullException>(() =>
+        var ex = Should.Throw<ArgumentNullException>(() =>
             new HangfireNotificationJobAdapter<TestNotification>(encina, null!));
+        ex.ParamName.ShouldBe("logger");
     }
 
     [Fact]
@@ -50,8 +52,9 @@ public sealed class HangfireGuardTests
         var sut = new HangfireNotificationJobAdapter<TestNotification>(encina,
             NullLogger<HangfireNotificationJobAdapter<TestNotification>>.Instance);
 
-        await Should.ThrowAsync<ArgumentNullException>(
+        var ex = await Should.ThrowAsync<ArgumentNullException>(
             () => sut.PublishAsync(null!));
+        ex.ParamName.ShouldBe("notification");
     }
 
     // ─── HangfireRequestJobAdapter constructor guards ───
@@ -59,17 +62,19 @@ public sealed class HangfireGuardTests
     [Fact]
     public void RequestAdapter_NullEncina_Throws()
     {
-        Should.Throw<ArgumentNullException>(() =>
+        var ex = Should.Throw<ArgumentNullException>(() =>
             new HangfireRequestJobAdapter<TestRequest, TestResponse>(null!,
                 NullLogger<HangfireRequestJobAdapter<TestRequest, TestResponse>>.Instance));
+        ex.ParamName.ShouldBe("encina");
     }
 
     [Fact]
     public void RequestAdapter_NullLogger_Throws()
     {
         var encina = Substitute.For<IEncina>();
-        Should.Throw<ArgumentNullException>(() =>
+        var ex = Should.Throw<ArgumentNullException>(() =>
             new HangfireRequestJobAdapter<TestRequest, TestResponse>(encina, null!));
+        ex.ParamName.ShouldBe("logger");
     }
 
     [Fact]
@@ -88,8 +93,9 @@ public sealed class HangfireGuardTests
         var sut = new HangfireRequestJobAdapter<TestRequest, TestResponse>(encina,
             NullLogger<HangfireRequestJobAdapter<TestRequest, TestResponse>>.Instance);
 
-        await Should.ThrowAsync<ArgumentNullException>(
+        var ex = await Should.ThrowAsync<ArgumentNullException>(
             () => sut.ExecuteAsync(null!));
+        ex.ParamName.ShouldBe("request");
     }
 
     // ─── HangfireHealthCheck ───
