@@ -19,21 +19,10 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-var historyPath = "docs/coverage/data/history.json";
-var maxRuns = "all";
-var repoOwner = "dlrivada/Encina";
-
-for (int i = 0; i < args.Length; i++)
-{
-    if (args[i] == "--runs" && i + 1 < args.Length) maxRuns = args[++i];
-    if (args[i] == "--history" && i + 1 < args.Length) historyPath = args[++i];
-    if (args[i] == "--repo" && i + 1 < args.Length) repoOwner = args[++i];
-    if (args[i] == "--self-test")
-    {
-        Environment.ExitCode = RunSelfTest();
-        return;
-    }
-}
+Environment.ExitCode = args.Contains("--self-test")
+    ? RunSelfTest()
+    : Recalculate(args, RunProcess, Directory.GetCurrentDirectory(), Path.Combine(Path.GetTempPath(), "encina-recalc"));
+return;
 
 // Applies the "overall" section of a regenerated summary to one published history entry, writing the fields
 // BuildEntry of coverage-history.cs writes (coverage, obligations, met, perFlag). A value the summary lacks
@@ -172,179 +161,194 @@ static int RunSelfTest()
     return 0;
 }
 
-// ─── Find history.json ─────────────────────────────────────────────────────
-if (!File.Exists(historyPath))
+// The whole recalculation. Relative paths resolve against workingDir and every gh or dotnet call goes
+// through run, so the self-test can drive each branch without GitHub. Returns the process exit code.
+static int Recalculate(string[] args, Func<string, string, (int ExitCode, string Stdout, string Stderr)> run, string workingDir, string tempBase)
 {
-    var dir = new DirectoryInfo(Directory.GetCurrentDirectory());
-    while (dir is not null)
+    var historyPath = "docs/coverage/data/history.json";
+    var maxRuns = "all";
+    var repoOwner = "dlrivada/Encina";
+
+    for (int i = 0; i < args.Length; i++)
     {
-        var candidate = Path.Combine(dir.FullName, "docs", "coverage", "data", "history.json");
-        if (File.Exists(candidate)) { historyPath = candidate; break; }
-        dir = dir.Parent;
+        if (args[i] == "--runs" && i + 1 < args.Length) maxRuns = args[++i];
+        if (args[i] == "--history" && i + 1 < args.Length) historyPath = args[++i];
+        if (args[i] == "--repo" && i + 1 < args.Length) repoOwner = args[++i];
     }
-}
 
-if (!File.Exists(historyPath))
-{
-    Console.WriteLine($"ERROR: history.json not found at {historyPath}");
-    return;
-}
+    // ─── Find history.json ─────────────────────────────────────────────────
+    historyPath = Path.Combine(workingDir, historyPath);
+    if (!File.Exists(historyPath))
+        historyPath = FindUpwards(workingDir, "docs", "coverage", "data", "history.json") ?? historyPath;
 
-var history = JsonNode.Parse(File.ReadAllText(historyPath)) as JsonArray;
-if (history is null || history.Count == 0)
-{
-    Console.WriteLine("ERROR: history.json is empty or invalid");
-    return;
-}
-
-Console.WriteLine($"Loaded history with {history.Count} entries");
-
-// ─── Identify runs to recalculate ──────────────────────────────────────────
-var entriesToRecalc = new List<(int Index, long RunId, string Timestamp)>();
-
-for (int i = 0; i < history.Count; i++)
-{
-    var entry = history[i];
-    var runId = entry?["runId"]?.GetValue<long>() ?? 0;
-    var timestamp = entry?["timestamp"]?.GetValue<string>() ?? "?";
-
-    if (runId > 0)
-        entriesToRecalc.Add((i, runId, timestamp));
-    else
-        Console.WriteLine($"  SKIP: entry {i} ({timestamp}) — no runId");
-}
-
-if (maxRuns != "all" && int.TryParse(maxRuns.Replace("last-", ""), out var limit))
-    entriesToRecalc = entriesToRecalc.TakeLast(limit).ToList();
-
-Console.WriteLine($"Will recalculate {entriesToRecalc.Count} entries\n");
-
-// ─── Find coverage-report.cs ───────────────────────────────────────────────
-var scriptPath = ".github/scripts/coverage-report.cs";
-if (!File.Exists(scriptPath))
-{
-    var dir = new DirectoryInfo(Directory.GetCurrentDirectory());
-    while (dir is not null)
+    if (!File.Exists(historyPath))
     {
-        var candidate = Path.Combine(dir.FullName, ".github", "scripts", "coverage-report.cs");
-        if (File.Exists(candidate)) { scriptPath = candidate; break; }
-        dir = dir.Parent;
+        Console.WriteLine($"ERROR: history.json not found at {historyPath}");
+        return 0;
     }
+
+    var history = JsonNode.Parse(File.ReadAllText(historyPath)) as JsonArray;
+    if (history is null || history.Count == 0)
+    {
+        Console.WriteLine("ERROR: history.json is empty or invalid");
+        return 0;
+    }
+
+    Console.WriteLine($"Loaded history with {history.Count} entries");
+
+    // ─── Identify runs to recalculate ──────────────────────────────────────
+    var entriesToRecalc = new List<(int Index, long RunId, string Timestamp)>();
+
+    for (int i = 0; i < history.Count; i++)
+    {
+        var entry = history[i];
+        var runId = entry?["runId"]?.GetValue<long>() ?? 0;
+        var timestamp = entry?["timestamp"]?.GetValue<string>() ?? "?";
+
+        if (runId > 0)
+            entriesToRecalc.Add((i, runId, timestamp));
+        else
+            Console.WriteLine($"  SKIP: entry {i} ({timestamp}) — no runId");
+    }
+
+    if (maxRuns != "all" && int.TryParse(maxRuns.Replace("last-", ""), out var limit))
+        entriesToRecalc = entriesToRecalc.TakeLast(limit).ToList();
+
+    Console.WriteLine($"Will recalculate {entriesToRecalc.Count} entries\n");
+
+    // ─── Find coverage-report.cs ───────────────────────────────────────────
+    var scriptPath = FindUpwards(workingDir, ".github", "scripts", "coverage-report.cs");
+    if (scriptPath is null)
+    {
+        Console.WriteLine("ERROR: coverage-report.cs not found");
+        return 0;
+    }
+
+    // ─── Process each run ──────────────────────────────────────────────────
+    Directory.CreateDirectory(tempBase);
+
+    foreach (var (index, runId, timestamp) in entriesToRecalc)
+    {
+        Console.WriteLine($"═══ Recalculating run {runId} ({timestamp}) ═══");
+
+        var tempDir = Path.Combine(tempBase, runId.ToString());
+        try
+        {
+            RecalculateRun(history, index, runId, tempDir, scriptPath, repoOwner, run);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"  ERROR: {ex.Message}");
+        }
+        finally
+        {
+            // Cleanup temp directory for this run
+            try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true); }
+            catch { /* ignore cleanup errors */ }
+        }
+
+        Console.WriteLine();
+    }
+
+    // ─── Write updated history ─────────────────────────────────────────────
+    var jsonOpts = new JsonSerializerOptions { WriteIndented = true };
+    File.WriteAllText(historyPath, history.ToJsonString(jsonOpts));
+    Console.WriteLine($"History updated: {historyPath} ({history.Count} entries)");
+
+    // ─── Cleanup ───────────────────────────────────────────────────────────
+    try { if (Directory.Exists(tempBase)) Directory.Delete(tempBase, recursive: true); }
+    catch { /* ignore */ }
+
+    Console.WriteLine("Done.");
+    return 0;
 }
 
-if (!File.Exists(scriptPath))
+// Downloads the artifacts of one run, regenerates its summary and applies it to history[index].
+static void RecalculateRun(JsonArray history, int index, long runId, string tempDir, string scriptPath, string repoOwner,
+    Func<string, string, (int ExitCode, string Stdout, string Stderr)> run)
 {
-    Console.WriteLine("ERROR: coverage-report.cs not found");
-    return;
-}
-
-// ─── Process each run ──────────────────────────────────────────────────────
-var tempBase = Path.Combine(Path.GetTempPath(), "encina-recalc");
-Directory.CreateDirectory(tempBase);
-
-foreach (var (index, runId, timestamp) in entriesToRecalc)
-{
-    Console.WriteLine($"═══ Recalculating run {runId} ({timestamp}) ═══");
-
-    var tempDir = Path.Combine(tempBase, runId.ToString());
     var inputDir = Path.Combine(tempDir, "test-results");
     var outputDir = Path.Combine(tempDir, "output");
 
-    try
+    // Download raw artifact
+    Directory.CreateDirectory(inputDir);
+    Directory.CreateDirectory(outputDir);
+
+    var artifactName = $"coverage-raw-{runId}";
+    Console.WriteLine($"  Downloading artifact: {artifactName}");
+
+    var dlResult = run("gh", $"run download {runId} --name {artifactName} --dir \"{inputDir}\" --repo {repoOwner}");
+    if (dlResult.ExitCode != 0)
     {
-        // Download raw artifact
-        Directory.CreateDirectory(inputDir);
-        Directory.CreateDirectory(outputDir);
-
-        var artifactName = $"coverage-raw-{runId}";
-        Console.WriteLine($"  Downloading artifact: {artifactName}");
-
-        var dlResult = RunProcess("gh", $"run download {runId} --name {artifactName} --dir \"{inputDir}\" --repo {repoOwner}");
+        // Try downloading individual test-results-* artifacts
+        Console.WriteLine($"  No consolidated artifact. Trying individual test-results-* artifacts...");
+        dlResult = run("gh", $"run download {runId} --pattern \"test-results-*\" --dir \"{inputDir}\" --repo {repoOwner}");
         if (dlResult.ExitCode != 0)
         {
-            // Try downloading individual test-results-* artifacts
-            Console.WriteLine($"  No consolidated artifact. Trying individual test-results-* artifacts...");
-            dlResult = RunProcess("gh", $"run download {runId} --pattern \"test-results-*\" --dir \"{inputDir}\" --repo {repoOwner}");
-            if (dlResult.ExitCode != 0)
-            {
-                Console.WriteLine($"  FAILED: Could not download artifacts for run {runId}: {dlResult.Stderr}");
-                continue;
-            }
+            Console.WriteLine($"  FAILED: Could not download artifacts for run {runId}: {dlResult.Stderr}");
+            return;
         }
-
-        // Count XML files found
-        var xmlFiles = Directory.GetFiles(inputDir, "coverage.cobertura.xml", SearchOption.AllDirectories);
-        Console.WriteLine($"  Found {xmlFiles.Length} Cobertura XML files");
-
-        if (xmlFiles.Length == 0)
-        {
-            Console.WriteLine("  SKIP: No XML files found in artifact");
-            continue;
-        }
-
-        // Run coverage-report.cs on the downloaded data
-        Console.WriteLine("  Running coverage-report.cs...");
-        var reportResult = RunProcess("dotnet", $"run \"{scriptPath}\" -- --input \"{inputDir}\" --output \"{outputDir}\"");
-
-        if (reportResult.ExitCode != 0)
-        {
-            Console.WriteLine($"  FAILED: coverage-report.cs exited with code {reportResult.ExitCode}");
-            Console.WriteLine($"  Stderr: {reportResult.Stderr}");
-            continue;
-        }
-
-        // Read the recalculated summary
-        var summaryPath = Path.Combine(outputDir, "encina-coverage-summary.json");
-        if (!File.Exists(summaryPath))
-        {
-            Console.WriteLine("  FAILED: No summary output generated");
-            continue;
-        }
-
-        var newData = JsonNode.Parse(File.ReadAllText(summaryPath));
-        var newOverall = newData?["overall"];
-        if (newOverall is null)
-        {
-            Console.WriteLine("  FAILED: No overall section in recalculated data");
-            continue;
-        }
-
-        // Update history entry
-        var entry = history[index]!.AsObject();
-        if (UpdateEntry(entry, newOverall) is not var (oldCov, kept))
-        {
-            Console.WriteLine("  SKIP: the recalculated run measured nothing; the entry is left as published");
-            continue;
-        }
-
-        if (kept.Count > 0)
-            Console.WriteLine($"  WARNING: no data for {string.Join(", ", kept)}; their published values and the published combined figures are kept");
-        Console.WriteLine($"  Updated: {oldCov}% → {entry["coverage"]?.ToJsonString() ?? "?"}% ({entry["met"]?.ToJsonString() ?? "?"} / {entry["obligations"]?.ToJsonString() ?? "?"} obligations)");
     }
-    catch (Exception ex)
+
+    // Count XML files found
+    var xmlFiles = Directory.GetFiles(inputDir, "coverage.cobertura.xml", SearchOption.AllDirectories);
+    Console.WriteLine($"  Found {xmlFiles.Length} Cobertura XML files");
+
+    if (xmlFiles.Length == 0)
     {
-        Console.WriteLine($"  ERROR: {ex.Message}");
-    }
-    finally
-    {
-        // Cleanup temp directory for this run
-        try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true); }
-        catch { /* ignore cleanup errors */ }
+        Console.WriteLine("  SKIP: No XML files found in artifact");
+        return;
     }
 
-    Console.WriteLine();
+    // Run coverage-report.cs on the downloaded data
+    Console.WriteLine("  Running coverage-report.cs...");
+    var reportResult = run("dotnet", $"run \"{scriptPath}\" -- --input \"{inputDir}\" --output \"{outputDir}\"");
+
+    if (reportResult.ExitCode != 0)
+    {
+        Console.WriteLine($"  FAILED: coverage-report.cs exited with code {reportResult.ExitCode}");
+        Console.WriteLine($"  Stderr: {reportResult.Stderr}");
+        return;
+    }
+
+    // Read the recalculated summary
+    var summaryPath = Path.Combine(outputDir, "encina-coverage-summary.json");
+    if (!File.Exists(summaryPath))
+    {
+        Console.WriteLine("  FAILED: No summary output generated");
+        return;
+    }
+
+    var newData = JsonNode.Parse(File.ReadAllText(summaryPath));
+    var newOverall = newData?["overall"];
+    if (newOverall is null)
+    {
+        Console.WriteLine("  FAILED: No overall section in recalculated data");
+        return;
+    }
+
+    // Update history entry
+    var entry = history[index]!.AsObject();
+    if (UpdateEntry(entry, newOverall) is not var (oldCov, kept))
+    {
+        Console.WriteLine("  SKIP: the recalculated run measured nothing; the entry is left as published");
+        return;
+    }
+
+    if (kept.Count > 0)
+        Console.WriteLine($"  WARNING: no data for {string.Join(", ", kept)}; their published values and the published combined figures are kept");
+    Console.WriteLine($"  Updated: {oldCov}% → {entry["coverage"]?.ToJsonString() ?? "?"}% ({entry["met"]?.ToJsonString() ?? "?"} / {entry["obligations"]?.ToJsonString() ?? "?"} obligations)");
 }
 
-// ─── Write updated history ─────────────────────────────────────────────────
-var jsonOpts = new JsonSerializerOptions { WriteIndented = true };
-File.WriteAllText(historyPath, history.ToJsonString(jsonOpts));
-Console.WriteLine($"History updated: {historyPath} ({history.Count} entries)");
-
-// ─── Cleanup ────────────────────────────────────────────────────────────────
-try { if (Directory.Exists(tempBase)) Directory.Delete(tempBase, recursive: true); }
-catch { /* ignore */ }
-
-Console.WriteLine("Done.");
+static string? FindUpwards(string startDir, params string[] relative)
+{
+    for (var dir = new DirectoryInfo(startDir); dir is not null; dir = dir.Parent)
+    {
+        var candidate = Path.Combine([dir.FullName, .. relative]);
+        if (File.Exists(candidate)) return candidate;
+    }
+    return null;
+}
 
 // ─── Helper ─────────────────────────────────────────────────────────────────
 
