@@ -403,7 +403,7 @@ Eight pull requests, merged in this order; each compiles and passes alone, with 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. **Modify** `src/Encina/Diagnostics/EventIdRanges.cs`: `QueryComposition = (13150, 13199)`.
+1. **Modify** `src/Encina/Diagnostics/EventIdRanges.cs`: `QueryComposition = (12790, 12799)`.
 2. **Modify** `src/Encina/PublicAPI.Unshipped.txt`, `docs/engineering/eventid-block-registry.md` (field row and block row), `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs`.
 
 </details>
@@ -413,10 +413,10 @@ Eight pull requests, merged in this order; each compiles and passes alone, with 
 
 ```
 CONTEXT:
-- Issue #342, plan docs/plans/query-composition-implementation-plan-342.md. The range is the 50-id slot 13150-13199 of the current Core and messaging block (13000-13999, ADR-021).
+- Issue #342, plan docs/plans/query-composition-implementation-plan-342.md. The 12750-12799 slot is shared by the family: #144 12750-12759, #153 and #154 12760-12779, #341 12780-12789, #342 12790-12799.
 
 TASK:
-Register EventIdRanges.QueryComposition (13150, 13199) in the four files.
+Register EventIdRanges.QueryComposition (12790, 12799) in the four files.
 
 KEY RULES:
 - Re-read the registry and EventIdRanges.cs on origin/main first; if the ids are taken, take the next free 50 slot of the 10000+ zone and say so in the PR.
@@ -528,7 +528,7 @@ REFERENCE FILES:
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. **Create** `src/Encina/Diagnostics/QueryCompositionDiagnostics.cs` (meter `Encina`, instruments and spans of design choice 12) and `QueryCompositionLog.cs` (13150 started, 13151 completed, 13152 failed by error code, 13153 optional component failed, 13154 rejected without tenant; the rest of the range spare).
+1. **Create** `src/Encina/Diagnostics/QueryCompositionDiagnostics.cs` (meter `Encina`, instruments and spans of design choice 12) and `QueryCompositionLog.cs` (12790 started, 12791 completed, 12792 failed by error code, 12793 optional component failed, 12794 rejected without tenant; 12795-12799 spare).
 2. **Modify** the executor (cancelled siblings counted as Dilemma 16 says); **test** `tests/Encina.UnitTests/Core/QueryCompositionDiagnosticsTests.cs` (listeners, tenant tag on and off, the outcome of a cancelled sibling).
 3. **Modify** manifest and changelog fragment.
 
@@ -672,9 +672,9 @@ REFERENCE FILES:
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina` (new field `QueryComposition`) | 13150-13199 | Ids 13150-13154 used, packed; the rest spare. A 50-id slot of the current Core and messaging block 13000-13999 (ADR-021); the slots below it are claimed by other plans |
+| `Encina` (new field `QueryComposition`) | 12790-12799 | Ids 12790-12794 used, packed; the rest spare. Family sub-range of the 50-id slot 12750-12799: 12750-12759 #144, 12760-12779 #153 and #154, 12780-12789 #341; 12800 onwards belongs to other plans |
 
-#4790 (open decision) asks whether the tail of 12200-12999 is filled first; if it is, these ids are re-pointed before registration.
+Per #4790 (decided), the 12200-12999 tail is filled first.
 
 ### Estimated File Count
 
@@ -743,7 +743,7 @@ REFERENCE FILES:
 |---|----------|--------|-------|
 | 1 | Caching | ✅ | Per component through `[Cache]` (test in Phase 6); caching the whole composite is out of scope (see Out of scope). |
 | 2 | OpenTelemetry | ✅ | Phase 5. |
-| 3 | Structured Logging | ✅ | Phase 5: ids 13150-13154. |
+| 3 | Structured Logging | ✅ | Phase 5: ids 12790-12794. |
 | 4 | Health Checks | ❌ | No dependency of its own. |
 | 5 | Validation | ✅ | Each component is validated by its pipeline; the builder checks its own arguments. |
 | 6 | Resilience | ⏭️ | Components keep their own policies; timeouts in Phase 7 (#4382, #4380). |
