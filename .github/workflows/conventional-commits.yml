@@ -1,19 +1,17 @@
 name: Conventional Commits
 
 on:
-    # Use pull_request_target to get proper token permissions for the semantic check
-    # This is safe because this action only reads PR metadata (title), not PR code
-    pull_request_target:
+    # pull_request, never pull_request_target (ADR-063): GitHub blocks pull_request_target on public repositories by default (#4795).
+    pull_request:
         types: [opened, edited, synchronize, reopened]
-
-permissions:
-    pull-requests: write
-    statuses: write
-    contents: read
 
 jobs:
     semantic:
         runs-on: ubuntu-latest
+        permissions:
+            pull-requests: write
+            statuses: write
+            contents: read
         steps:
             - uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.1.4
               with:
