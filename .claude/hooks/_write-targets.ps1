@@ -1061,7 +1061,11 @@ function Test-RoutineScoreRun([string]$Command, [string]$Cwd, [string]$ScriptFul
     $errors = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseInput($Command, [ref]$null, [ref]$errors)
     if ($errors.Count -gt 0 -or $ast.ParamBlock -or $ast.UsingStatements.Count -gt 0 -or $ast.BeginBlock -or
-        $ast.ProcessBlock -or $ast.DynamicParamBlock -or $ast.CleanBlock -or $null -eq $ast.EndBlock -or $ast.EndBlock.Traps) { return $false }
+        $ast.ProcessBlock -or $ast.DynamicParamBlock -or $ast.CleanBlock -or $ast.ScriptRequirements -or $null -eq $ast.EndBlock -or $ast.EndBlock.Traps) { return $false }
+    # A path counts only when its written text is already the resolved path (bar the separator style): Get-FullPath
+    # also rewrites `/d/...`, trailing dots or spaces and `X:\..`, which the shell does not, so a Set-Location that
+    # fails would leave another file of the same relative name to run.
+    $native = { param([string]$p) $p.Replace('\', [IO.Path]::DirectorySeparatorChar).Replace('/', [IO.Path]::DirectorySeparatorChar) }
     $literal = { param($e) $e -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $e.Value -notmatch '[*?\[]' }
     $parameter = { param($e, [string[]]$Names) $e -is [System.Management.Automation.Language.CommandParameterAst] -and
         $null -eq $e.Argument -and $e.ParameterName -in $Names -and $e.Extent.Text -ieq "-$($e.ParameterName)" }
@@ -1083,6 +1087,7 @@ function Test-RoutineScoreRun([string]$Command, [string]$Cwd, [string]$ScriptFul
             if (-not ($elements.Count -eq 2 -or $named) -or -not (& $literal $elements[-1])) { return $false }
             $location = Get-FullPath $elements[-1].Value $location
             if ([string]::IsNullOrEmpty($location) -or -not (Test-Path -LiteralPath $location -PathType Container)) { return $false }
+            if ((& $native $elements[-1].Value).TrimEnd('\', '/') -ine $location.TrimEnd('\', '/')) { return $false }
             continue
         }
         if ($name -notin 'pwsh', 'pwsh.exe') { return $false }
@@ -1090,6 +1095,9 @@ function Test-RoutineScoreRun([string]$Command, [string]$Cwd, [string]$ScriptFul
         while ($i -lt $elements.Count -and (& $parameter $elements[$i] @('NoProfile', 'NoLogo', 'NonInteractive'))) { $i++ }
         if ($i + 1 -ge $elements.Count -or -not (& $parameter $elements[$i] @('File')) -or -not (& $literal $elements[$i + 1])) { return $false }
         $full = Get-FullPath $elements[$i + 1].Value $location
+        $written = & $native $elements[$i + 1].Value
+        $relative = & $native 'tools/ai/priority/score-issues.ps1'
+        if ($written -ine $full -and $written -ine $relative -and $written -ine (& $native "./$relative")) { return $false }
         $script = Get-RepoLocation $full $Layout
         if ($null -eq $script -or $script.Relative -ine 'tools/ai/priority/score-issues.ps1') { return $false }
         if (-not [string]::Equals($location.TrimEnd('\', '/'), $script.Root.TrimEnd('\', '/'), [StringComparison]::OrdinalIgnoreCase)) { return $false }

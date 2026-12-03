@@ -6478,6 +6478,13 @@ The fluent builder chain described in the documentation is fictional. The parame
     }
     Invoke-Score4001 "pwsh -NoProfile -File '$(Join-Path $repo $score4001)' -All" 2 'the real script run from a cwd below the root stays denied' (Join-Path $repo 'tools')
     Invoke-Score4001 "$run4001 -Issue 3973" 2 'the Bash tool keeps the text rule' $repo 'Bash'
+    # Spellings the hook resolves to the root or the real script but the shell does not.
+    Invoke-Score4001 'pwsh -NoProfile -File .\tools\ai\priority\score-issues.ps1 -Issue 3973' 0 'the .\ relative form is allowed'
+    Invoke-Score4001 "cd $(ConvertTo-Msys $repo); $run4001 -All" 2 'a Git Bash style Set-Location stays denied' (Join-Path $repo 'tools')
+    Invoke-Score4001 "pwsh -NoProfile -File $(ConvertTo-Msys $repo)/$score4001 -All" 2 'a Git Bash style -File path stays denied'
+    Invoke-Score4001 "Set-Location '$repo. '; $run4001 -All" 2 'a trailing dot and space in Set-Location stays denied' (Join-Path $repo 'tools')
+    Invoke-Score4001 "Set-Location 'Temp:\..\..'; $run4001 -All" 2 'a drive-qualified .. in Set-Location stays denied' (Join-Path $repo 'tools')
+    Invoke-Score4001 "#requires -Modules evil4001`n$run4001 -All" 2 'a #requires statement stays denied'
 
     # The same name elsewhere, and the checkout-root rule, on the fake checkouts.
     $env:CLAUDE_PROJECT_DIR = $main
