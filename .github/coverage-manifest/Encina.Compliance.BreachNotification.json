@@ -369,11 +369,11 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "guard": 3,
-        "unit": 89
+        "unit": 93
       },
       "justifications": {
         "guard": "Guard tests can only reach the constructor null guards: the command and query methods validate no argument themselves (the aggregate does), so the happy and error paths belong to unit tests (measured 3.9%).",
-        "unit": "Unit tests drive the commands and queries against substituted repositories, including rejected commands and load and save exceptions for each of the six transitions (measured 90%); the remaining lines are query branches and infrastructure catch blocks."
+        "unit": "Unit tests drive each of the six transitions against substituted repositories (success with cache invalidation, save Left, rejected command, and load and save exceptions) (measured 93%); uncovered are GetBreachesByTenantAsync, the service-error catches of RecordBreach and GetBreach, and query predicates that a substituted read-model repository never invokes."
       }
     }
   }

@@ -297,6 +297,45 @@ public sealed class DefaultBreachNotificationServiceTests
         await _repository.DidNotReceive().SaveAsync(Arg.Any<BreachAggregate>(), Arg.Any<CancellationToken>());
     }
 
+    [Theory]
+    [MemberData(nameof(Commands))]
+    public async Task Command_Accepted_SavesAndInvalidatesCache(string command)
+    {
+        var breachId = Guid.NewGuid();
+        _repository
+            .LoadAsync(breachId, Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, BreachAggregate>(CreateAcceptingAggregate(breachId, command)));
+        _repository
+            .SaveAsync(Arg.Any<BreachAggregate>(), Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, Unit>(Unit.Default));
+
+        var result = await InvokeAsync(command, breachId);
+
+        result.IsRight.ShouldBeTrue();
+        await _repository.Received(1).SaveAsync(Arg.Any<BreachAggregate>(), Arg.Any<CancellationToken>());
+        await _cache.Received(1).RemoveAsync($"breach:{breachId}", Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [MemberData(nameof(Commands))]
+    public async Task Command_SaveReturnsLeft_ReturnsStoreErrorUnchanged(string command)
+    {
+        var breachId = Guid.NewGuid();
+        var storeError = EncinaErrors.Create("store.save_failed", "save failed");
+        _repository
+            .LoadAsync(breachId, Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, BreachAggregate>(CreateAcceptingAggregate(breachId, command)));
+        _repository
+            .SaveAsync(Arg.Any<BreachAggregate>(), Arg.Any<CancellationToken>())
+            .Returns(Left<EncinaError, Unit>(storeError));
+
+        var result = await InvokeAsync(command, breachId);
+
+        var error = result.Match(_ => throw new ShouldAssertException("Expected Left"), e => e);
+        error.ShouldBe(storeError);
+        await _cache.DidNotReceive().RemoveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
     private static void ShouldBeServiceError(Either<EncinaError, Unit> result)
     {
         var error = result.Match(_ => throw new ShouldAssertException("Expected Left"), e => e);
