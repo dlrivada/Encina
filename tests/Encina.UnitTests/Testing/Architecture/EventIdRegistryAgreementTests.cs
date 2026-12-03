@@ -43,6 +43,58 @@ public sealed class EventIdRegistryAgreementTests
     }
 
     [Fact]
+    public void CurrentBlocks_OfTheRegistry_AreTheFirstBlockWithFreeIds()
+    {
+        // ADR-021 amendment #4790: the "Current block" of an area is the first 1000 block with free ids after
+        // the area's migration extent, so the unused tail of a partly used block is filled before the next one.
+        var registry = File.ReadAllText(EventIdBlockRegistry.FindRegistryPath());
+
+        var violations = EventIdBlockRegistry.CheckCurrentBlocks(registry, CurrentRanges());
+
+        violations.ShouldBeEmpty(string.Join(Environment.NewLine, violations));
+    }
+
+    [Fact]
+    public void CheckCurrentBlocks_ColumnPointingPastABlockWithFreeIds_NamesTheArea()
+    {
+        var registry = CurrentBlockTable("| Core and messaging | 10000 | 13000-13999 | 12200 |");
+
+        var violations = EventIdBlockRegistry.CheckCurrentBlocks(registry, [("Core", 10000, 12199)]);
+
+        violations.ShouldContain(v => v.Contains("Core and messaging", StringComparison.Ordinal)
+            && v.Contains("12000-12999", StringComparison.Ordinal)
+            && v.Contains("13000-13999", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void CheckCurrentBlocks_ColumnAtTheTailOfThePartlyUsedBlock_HasNoViolationForTheArea()
+    {
+        var registry = CurrentBlockTable("| Core and messaging | 10000 | 12000-12999 | 12200 |");
+
+        var violations = EventIdBlockRegistry.CheckCurrentBlocks(registry, [("Core", 10000, 12199)]);
+
+        violations.ShouldNotContain(v => v.Contains("'Core and messaging'", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void CheckCurrentBlocks_FullBlock_ExpectsTheNextBlock()
+    {
+        var registry = CurrentBlockTable("| Core and messaging | 10000 | 12000-12999 | 12200 |");
+
+        var violations = EventIdBlockRegistry.CheckCurrentBlocks(registry, [("Core", 10000, 12999)]);
+
+        violations.ShouldContain(v => v.Contains("13000-13999", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void CheckCurrentBlocks_RegistryWithoutTheTable_IsReported()
+    {
+        var violations = EventIdBlockRegistry.CheckCurrentBlocks("# Empty page", [("Core", 10000, 12199)]);
+
+        violations.ShouldContain(v => v.Contains("Current block", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Check_RegistryWithRangeMissing_NamesTheRange()
     {
         var registry = Registry(
@@ -266,6 +318,15 @@ public sealed class EventIdRegistryAgreementTests
     private static List<(string Name, int Min, int Max)> CurrentRanges() =>
         [.. EventIdRanges.GetAllRanges().Select(r => (r.Name, r.Min, r.Max))];
 
+    private static string CurrentBlockTable(params string[] rows) =>
+        string.Join(
+            Environment.NewLine,
+            [
+                "| Area | Base | Current block | Free from |",
+                "| --- | --- | --- | --- |",
+                .. rows,
+            ]);
+
     private static string Registry(string[]? registered = null, string[]? blocks = null) =>
         string.Join(
             Environment.NewLine,
@@ -326,6 +387,7 @@ internal static class EventIdBlockRegistry
 
     private static readonly string[] RegisteredHeader = ["Name", "Block", "Area", "Zone"];
     private static readonly string[] BlocksHeader = ["Block", "Area", "Owner", "Status"];
+    private static readonly string[] CurrentBlockHeader = ["Area", "Base", "Current block", "Free from"];
     private static readonly string[] Statuses = ["registered", "reserved", "reserved-pre-zone", "superseded", "free"];
 
     private sealed record RegisteredRow(string Name, int Min, int Max, string Zone);
@@ -432,6 +494,99 @@ internal static class EventIdBlockRegistry
         CheckRegisteredAgainstCode(registered, blocks, codeRanges, violations);
         CheckReservedBlocks(blocks, codeRanges, violations);
         CheckZone(registered, blocks, codeRanges, violations);
+
+        return violations;
+    }
+
+    /// <summary>
+    /// ADR-021 amendment #4790: the "Current block" of each area is the first 1000 block of the area (base,
+    /// base + 1000, ...) with free ids above the area's extent, the highest id of any range of
+    /// <c>EventIdRanges.cs</c> or reserved/registered block row inside the area's ten blocks.
+    /// </summary>
+    internal static List<string> CheckCurrentBlocks(string registryMarkdown, IReadOnlyList<(string Name, int Min, int Max)> codeRanges)
+    {
+        var violations = new List<string>();
+        var expectedBases = new Dictionary<string, int>(StringComparer.Ordinal)
+        {
+            ["Core and messaging"] = 10000,
+            ["Database"] = 20000,
+            ["Caching"] = 30000,
+            ["Transports"] = 40000,
+            ["Security and compliance"] = 50000,
+            ["Observability and platform"] = 60000,
+            ["Testing and tooling"] = 70000,
+            ["Cloud and integration"] = 80000,
+        };
+
+        var blockMaxima = new List<int>();
+        var rows = new List<string[]>();
+        string[]? header = null;
+        foreach (var line in registryMarkdown.Split('\n'))
+        {
+            var text = line.Trim();
+            if (!text.StartsWith('|'))
+            {
+                header = null;
+                continue;
+            }
+
+            var cells = text.Trim('|').Split('|').Select(c => c.Trim()).ToArray();
+            if (cells.All(c => c.Length > 0 && c.All(ch => ch is '-' or ':')))
+            {
+                continue;
+            }
+
+            if (cells.SequenceEqual(CurrentBlockHeader, StringComparer.Ordinal))
+            {
+                header = CurrentBlockHeader;
+            }
+            else if (cells.SequenceEqual(BlocksHeader, StringComparer.Ordinal))
+            {
+                header = BlocksHeader;
+            }
+            else if (header == CurrentBlockHeader && cells.Length == CurrentBlockHeader.Length)
+            {
+                rows.Add(cells);
+            }
+            else if (header == BlocksHeader
+                && cells.Length == BlocksHeader.Length
+                && cells[3] is "registered" or "reserved" or "reserved-pre-zone"
+                && TryParseBlock(cells[0], out _, out var blockMax))
+            {
+                blockMaxima.Add(blockMax);
+            }
+        }
+
+        if (rows.Count == 0)
+        {
+            violations.Add("The registry has no 'Current block' table (header: Area | Base | Current block | Free from).");
+            return violations;
+        }
+
+        foreach (var (area, areaBase) in expectedBases)
+        {
+            var row = rows.FirstOrDefault(r => r[0] == area);
+            if (row is null || !int.TryParse(row[1], NumberStyles.None, CultureInfo.InvariantCulture, out var declaredBase) || declaredBase != areaBase)
+            {
+                violations.Add($"The 'Current block' table has no row for area '{area}' with base {areaBase}.");
+                continue;
+            }
+
+            var limit = areaBase + 9999;
+            var extent = codeRanges.Where(c => c.Min >= areaBase && c.Max <= limit).Select(c => c.Max)
+                .Concat(blockMaxima.Where(m => m >= areaBase && m <= limit))
+                .DefaultIfEmpty(areaBase - 1)
+                .Max();
+            var start = areaBase + ((extent + 1 - areaBase) / 1000 * 1000);
+            var expected = $"{start}-{start + 999}";
+
+            if (row[2] != expected)
+            {
+                violations.Add(
+                    $"Area '{area}': the 'Current block' is {row[2]} but the first 1000 block with free ids above " +
+                    $"the extent {extent} is {expected}.");
+            }
+        }
 
         return violations;
     }
