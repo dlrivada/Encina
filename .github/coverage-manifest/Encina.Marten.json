@@ -238,7 +238,7 @@
       },
       "justifications": {
         "unit": "Unit tests cover the argument validation and the store-failure path of every reader (redacted logging, scope restored); the query bodies run Marten LINQ over a real session, which only the integration flag reaches (measured 49%).",
-        "guard": "Guard tests cover the null and empty argument checks of the public readers (measured 30%).",
+        "guard": "Guard tests cover the null and empty argument checks of the public readers and the store-failure result of the correlation reader called with null options; measured 37.8% on 2026-12-03.",
         "integration": "Real PostgreSQL tests drive by-id, by-correlation, by-causation, ancestor and descendant chains, filters, paging, missing events and the no-decrypt path; the rest is generated error-logging code reached only on store failure (measured 75%)."
       }
     },
@@ -335,7 +335,7 @@
       },
       "justifications": {
         "unit": "Unit tests drive every failure path of the read model repository with a substituted session; measured 83.3% on 2026-11-12.",
-        "guard": "Guard tests cover only the null-argument paths of the public methods; measured 10.2% on 2026-11-12.",
+        "guard": "Guard tests cover the null-argument paths of the public methods and the unknown-id result of GetByIdAsync; measured 15.3% on 2026-12-03.",
         "contract": "Contract tests only instantiate the repository and check the IReadModelRepository contract; measured 10.2% on 2026-11-12.",
         "integration": "Integration tests run against Marten on PostgreSQL (Testcontainers) for the read model reads and writes; measured 46.8% on 2026-11-12."
       }
@@ -442,7 +442,7 @@
         "guard": 7
       },
       "justifications": {
-        "unit": "Unit tests drive every store operation through its failure path and the save and read paths with a substituted session; measured 81.4% on 2026-12-03.",
+        "unit": "Unit tests drive every store operation through its failure path and the save success path with a substituted session; the read success paths are not reached by the unit flag; measured 81.4% on 2026-12-03.",
         "guard": "Guard tests cover only the null-argument paths of the constructor and SaveAsync; measured 7.1% on 2026-12-03."
       }
     },
