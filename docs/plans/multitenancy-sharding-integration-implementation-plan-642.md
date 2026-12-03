@@ -2,7 +2,7 @@
 
 > **Issue**: [#642](https://github.com/dlrivada/Encina/issues/642)
 > **Type**: Feature
-> **Complexity**: High (10 database providers, 15 pull requests)
+> **Complexity**: High (10 database providers, 16 pull requests)
 > **Estimated Scope**: ~1,700 lines of production code + ~4,000 lines of tests, in pull requests of at most 15 files and 1500 lines
 > **Related plans** (cited by issue number): #596 (persistent tenant catalog), #1257 (tenant scope primitive), #711 (tenant connection cache), #752 (tenancy and sharding configuration audit), #643 (per-shard resilience), #645 (shard-aware outbox and inbox, which consumes this plan's router)
 
@@ -71,7 +71,8 @@ Join the two existing subsystems, tenancy (`Encina.Tenancy`) and sharding (`Enci
 ### Rationale
 
 - With B a dedicated tenant's repository writes go to a pooled shard while its factory connections go to the dedicated one. Only A gives one answer.
-- Entities of a tenant-sharded application implement `IShardable` returning `TenantId` (or mark it `[ShardKey]`); for a compound key the tenant is `Components[0]`.
+- Entities of a tenant-sharded application implement `IShardable` returning `TenantId` (or mark it `[ShardKey]`). For a compound key the tenant is `Components[0]`, so the router overrides `GetShardId(CompoundShardKey)` and `GetShardIds(CompoundShardKey)`: the interface defaults would hash `key.ToString()` and return every shard.
+- One tenant router per application, over one topology. Further entity types bind to it with `AddEncinaShardedEntity<TEntity>()` (core), which registers `IShardRouter<TEntity>` over the registered `IShardRouter`. A second `AddEncinaSharding<TOther>` call would hash `TOther` with its own router and ignore dedicated tenants, so startup fails when more than one `ShardTopology` is registered.
 
 </details>
 
@@ -84,7 +85,7 @@ Join the two existing subsystems, tenancy (`Encina.Tenancy`) and sharding (`Enci
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) A new port `ITenantShardAssignmentStore` with its own `TenantShardAssignments` table or collection on the 10 providers; the in-memory implementation is the default** | Independent of #596 (not built yet); only dedicated and migrating tenants have a row; works with any `ITenantStore`, including a custom one | A second tenant table; 10 more store classes |
+| **A) A new optional port `ITenantShardAssignmentStore` with its own `TenantShardAssignments` table or collection on the 10 providers; without a registered store only the configured assignments apply (Design Choice 10)** | Independent of #596 (not built yet); only promoted and migrating tenants have a row; works with any `ITenantStore`, including a custom one | A second tenant table; 10 more store classes |
 | **B) Columns on the `Tenants` catalog of #596** | One tenant table; one store per provider | Cannot start until #596 is implemented; a custom `ITenantStore` cannot carry an assignment |
 | **C) Static configuration only** | No persistence | No runtime promotion without redeployment, which the issue rejects |
 
@@ -93,8 +94,9 @@ Join the two existing subsystems, tenancy (`Encina.Tenancy`) and sharding (`Enci
 ### Rationale
 
 - A wins when the application has its own tenant catalog, or when this feature must ship before #596. B wins when the maintainer wants one tenant record and accepts the dependency. C wins for a fixed set of dedicated tenants that never changes.
-- Under B the port stays, the #596 store classes implement it, and pull requests 6 to 13 become edits of those classes.
-- The port returns `Either` on every member (`AGENTS.md` section 3), and `SaveAsync`/`DeleteAsync` take the expected `Version`, so two nodes cannot both change one assignment.
+- Under B the port stays, the #596 store classes implement it, and pull requests 6 to 14 become edits of those classes.
+- Under C there is no port, no runtime promotion (Design Choice 8 does not apply) and pull requests 5 to 14 are dropped.
+- The port returns `Either` on every member (`AGENTS.md` section 3), and `SaveAsync`/`DeleteAsync` take the expected `Version`, so two nodes cannot both change one assignment. Its contract requires a store that is durable and shared by every replica; Encina ships no in-memory implementation outside the tests.
 - The store connection is a mandatory registration argument (a catalog connection factory), never the request's connection: the router needs the answer before any shard is known.
 
 </details>
@@ -119,6 +121,8 @@ Join the two existing subsystems, tenancy (`Encina.Tenancy`) and sharding (`Enci
 - A wins when assignments change rarely, which is the promotion case. B wins when tenants are provisioned and used within seconds. C is not a valid option.
 - Defaults: `RefreshInterval` 30 seconds, `MaxStaleness` 2 minutes; `MaxStaleness` must be at least `RefreshInterval` (validated at registration). Time comes from `TimeProvider`.
 - A failed refresh keeps the last good snapshot until `MaxStaleness`, is logged by error code and never stops the loop (`AGENTS.md` section 3, background loops).
+- A snapshot is stamped with the time its read started, so a slow read never looks newer than a write made while it ran. The refresh service stamps with the DI `TimeProvider` and the snapshot carries that same clock, so the router (built at registration, outside DI) compares one clock.
+- No snapshot, or one older than `MaxStaleness`, denies with `tenancy.shard_map_unavailable` (`Internal`, ADR-062 R4: the cause is a store failure or a start that has not completed).
 
 </details>
 
@@ -139,7 +143,8 @@ Join the two existing subsystems, tenancy (`Encina.Tenancy`) and sharding (`Enci
 
 ### Rationale
 
-- Codes (ADR-062): no tenant uses `tenancy.tenant_required` (`InvalidRequest`); unknown tenant `tenancy.tenant_not_found` (`NotFound`); no snapshot or snapshot older than `MaxStaleness` `tenancy.shard_map_unavailable` (`Unavailable`); an assignment that names a shard which is not dedicated, or two tenants on one dedicated shard, `tenancy.shard_assignment_invalid` (`FailedPrecondition`) for those tenants.
+- The rule holds whatever Dilemma D2 decides: a lookup that cannot answer denies.
+- Codes (ADR-062): no tenant uses `tenancy.tenant_required` (`InvalidRequest`); unknown tenant `tenancy.tenant_not_found` (`NotFound`); an assignment that names a shard which is not dedicated, or two tenants on one dedicated shard, `tenancy.shard_assignment_invalid` (`Internal`, R1) for those tenants. No code of this plan uses `FailedPrecondition` (R2, until #3420).
 
 </details>
 
@@ -204,7 +209,12 @@ Join the two existing subsystems, tenancy (`Encina.Tenancy`) and sharding (`Enci
 ### Rationale
 
 - A wins when losing or splitting tenant data is unacceptable. B wins when the application replicates data continuously and only flips the pointer. C wins if promotion is a rare manual operation.
-- With no `ITenantShardMigrator` registered, promotion returns `tenancy.shard_migrator_missing` (`FailedPrecondition`) and writes nothing. A migrator `Left` restores the previous assignment. A concurrent change returns `tenancy.shard_assignment_conflict` (`Conflict`).
+- With no durable store registered, promotion and demotion return `tenancy.shard_assignment_store_missing` (`Internal`); with no `ITenantShardMigrator`, `tenancy.shard_migrator_missing` (`Internal`). Neither writes anything, so a move is never recorded only in one process: restarts and other replicas read the same row.
+- A tenant in `Migrating` is denied with `tenancy.tenant_migrating` (`Conflict`, R2: an operation in progress). A target that is not a declared dedicated shard is `tenancy.shard_not_dedicated` (`Internal`). A configured tenant (Design Choice 10) is `tenancy.shard_assignment_static` (`Conflict`).
+- The node that migrates owns a lease: it bumps the row's `Version` and `UpdatedAtUtc` every third of `MigrationLease` and cancels its migrator when a bump conflicts. `ResumeAsync` takes over a `Migrating` row only when `UpdatedAtUtc` is older than `MigrationLease`, by first bumping `Version`; two callers cannot both take it. The migrator must honor cancellation and be idempotent, because a paused node can outlive its lease.
+- A migrator `Left` restores the previous assignment. A concurrent change returns `tenancy.shard_assignment_conflict` (`Conflict`).
+- Every replica must run with the same `MaxStaleness`; the documentation states it.
+- A relies on Dilemma D1 (a store: A or B) and describes D2-A. Under D2-B there is no snapshot and the wait step is dropped.
 - The migrator contract states what it must move: the tenant's entity rows, and its outbox and inbox rows when #645 is in use (pending outbox rows drained or copied, inbox deduplication rows copied).
 
 </details>
@@ -219,7 +229,7 @@ Join the two existing subsystems, tenancy (`Encina.Tenancy`) and sharding (`Enci
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `Left` `tenancy.shard_conflicting_connection` (`FailedPrecondition`) when the tenant has `TenantInfo.HasDedicatedDatabase`** | No silent choice between two databases | A database-per-tenant tenant must be modeled as a dedicated shard |
+| **A) `Left` `tenancy.shard_conflicting_connection` (`Internal`) when the tenant has `TenantInfo.HasDedicatedDatabase`** | No silent choice between two databases | A database-per-tenant tenant must be modeled as a dedicated shard |
 | **B) Prefer the tenant's connection string** | Mixed models work | The shard-routed repositories ignore it: two databases for one tenant |
 
 ### Chosen Option: **A — reject the combination**
@@ -230,11 +240,33 @@ Join the two existing subsystems, tenancy (`Encina.Tenancy`) and sharding (`Enci
 
 </details>
 
+<details>
+<summary><strong>10. Configured dedicated tenants and the stored assignments (Dilemma D4)</strong></summary>
+
+**Class:** Dilemma
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) `AddDedicatedTenant` entries are merged into every snapshot, whatever store is registered; they cannot change at runtime; a stored row that disagrees denies that tenant** | A configured tenant can never fall into the pooled ring because a store is empty or replaced; one source per tenant | Promoting or demoting a configured tenant needs a configuration change |
+| **B) Entries are written to the store at startup as ordinary rows** | Configured tenants can be moved at runtime | Needs a store; after a demotion the entry must be remembered as removed or it comes back on the next start; replicas race to seed |
+
+### Chosen Option: **A — configuration is merged and read-only** (recommended, pending the maintainer)
+
+### Rationale
+
+- A wins when the configured list is the fixed set of premium tenants; B wins when configuration is only the initial state.
+- Under both, a configured shard is a declared dedicated shard. Under A a tenant removed from configuration with no stored row is routed to the pooled ring, so removing an entry is a data move and the runbook says so; a conflicting row is `tenancy.shard_assignment_invalid`.
+- Each provider pull request has an integration case: a configured dedicated tenant with the database store registered and empty lands on its dedicated shard.
+
+</details>
+
 ---
 
 ## Implementation Phases
 
-The ten phases map to 15 pull requests. Order: Phase 1, then Phases 2, 3 and 5 to 8 in any order, then Phases 4, 9 and 10. Phase 4 needs Phase 2. Every pull request builds alone.
+The ten phases map to 16 pull requests. Order: Phase 1, then Phase 2, then Phases 3 and 5 to 8 in any order, then Phases 4, 9 and 10. Within a database, the ADO.NET pull request precedes the Dapper one (it adds the test schema). Every pull request builds alone.
 
 ### Phase 1: Router, map and assignment port (pull request 1)
 
@@ -246,12 +278,12 @@ New in `src/Encina.Tenancy/Sharding/` (namespace `Encina.Tenancy.Sharding`):
 1. `ITenantShardRouter : IShardRouter`: `Either<EncinaError, TenantShardInfo> GetTenantShard(string tenantId)`.
 2. `TenantShardInfo(string TenantId, string ShardId, bool IsDedicated)` (same file as 1).
 3. `TenantShardAssignment(string TenantId, string ShardId, string? TargetShardId, TenantShardAssignmentState State, long Version, DateTime UpdatedAtUtc)` with enum `TenantShardAssignmentState { Active, Migrating }` (same file).
-4. `ITenantShardAssignmentStore`: `GetAllAsync(ct)`, `SaveAsync(assignment, expectedVersion, ct)`, `DeleteAsync(tenantId, expectedVersion, ct)`, all `Task<Either<EncinaError, ...>>`.
-5. `InMemoryTenantShardAssignmentStore`, seeded from `TenantShardingOptions`.
-6. `TenantShardingOptions`: `DedicateShard(shardId)`, `AddDedicatedTenant(tenantId, shardId)`, `PooledRouterFactory`, `RefreshInterval`, `MaxStaleness`.
-7. `TenantShardMap` (snapshot, swapped atomically, `TimeProvider` stamp) and `TenantShardRouter(ShardTopology, TenantShardingOptions, TenantShardMap, TimeProvider? timeProvider = null)`.
-8. `TenantShardingErrors` (the codes of Design Choices 5, 8 and 9).
-9. `PublicAPI.Unshipped.txt`, `Encina.Tenancy.json`, unit tests (router, store), guard tests, FsCheck property tests (determinism; a dedicated shard never receives another tenant), changelog fragment `642-tenant-shard-routing.added.md`. 15 files.
+4. `ITenantShardAssignmentStore`: `GetAllAsync(ct)`, `SaveAsync(assignment, expectedVersion, ct)` (0 inserts), `DeleteAsync(tenantId, expectedVersion, ct)`, all `Task<Either<EncinaError, ...>>`.
+5. `TenantShardingOptions`: `DedicateShard(shardId)`, `AddDedicatedTenant(tenantId, shardId)`, `PooledRouterFactory`, `RefreshInterval`, `MaxStaleness`, `MigrationLease`.
+6. `TenantShardMap`: `Publish(tenants, storedAssignments, TimeProvider clock, DateTimeOffset readStartedAtUtc)` merges the configured entries (Design Choice 10), swaps atomically and keeps the clock; before the first publish it denies.
+7. `TenantShardRouter(ShardTopology, TenantShardingOptions, TenantShardMap)`, with the two compound-key overrides of Design Choice 2.
+8. `TenantShardingErrors` (the codes of Design Choices 4, 5, 8 and 9).
+9. `PublicAPI.Unshipped.txt`, `Encina.Tenancy.json`, unit tests (router, map merge), guard tests, FsCheck property tests (determinism; a dedicated shard never receives another tenant), changelog fragment `642-tenant-shard-routing.added.md`. 14 files.
 
 </details>
 
@@ -263,9 +295,10 @@ CONTEXT
 Issue #642, plan docs/plans/multitenancy-sharding-integration-implementation-plan-642.md. Encina is .NET 10, C# 14, nullable, ROP.
 Sharding lives in src/Encina/Sharding; tenancy in src/Encina.Tenancy.
 TASK
-Implement the Phase 1 task list: ITenantShardRouter, TenantShardRouter, TenantShardMap, the assignment port with its in-memory store, options and errors.
+Implement the Phase 1 task list: ITenantShardRouter, TenantShardRouter, TenantShardMap, the assignment port, options and errors.
 KEY RULES
 Never fall back to a default shard. Dedicated shards are excluded from the pooled ShardTopology.
+Configured dedicated tenants are in every snapshot, whatever the store returns. No FailedPrecondition (ADR-062 R2).
 Errors use EncinaErrors.Create with an ADR-062 category. TimeProvider only. No [Obsolete].
 Guard tests go in tests/Encina.GuardTests. Targets in the manifest as listed in the plan. At most 15 files and 1500 lines.
 REFERENCE FILES
@@ -280,15 +313,15 @@ src/Encina.Tenancy/TenancyErrors.cs, Data/TenantConnectionFactoryBase.cs
 <details>
 <summary>Tasks</summary>
 
-Pull request 2 holds items 4 and 6 with their unit tests, PublicAPI and manifest (9 files). Pull request 3 holds items 1, 2, 3, 5 and 7 (12 files).
+Pull request 2 holds items 4 and 6 with their unit tests, PublicAPI and manifest (10 files). Pull request 3 holds items 1, 2, 3, 5 and 7 (14 files).
 
-1. `Sharding/TenantShardMapRefreshService : BackgroundService` (`PeriodicTimer`, per-iteration catch; first load awaited in `StartAsync`): reads `ITenantStore.GetAllTenantsAsync` and `ITenantShardAssignmentStore.GetAllAsync`, marks tenants with `HasDedicatedDatabase` as conflicting.
-2. `Sharding/TenantShardingServiceCollectionExtensions.AddEncinaTenantSharding<TEntity>(this IServiceCollection, Action<ShardingOptions<TEntity>>, Action<TenantShardingOptions>)`: throws `InvalidOperationException` when an `IShardRouter` is already registered or a routing strategy was set on the sharding options; calls `UseCustomRouting` and `AddEncinaSharding<TEntity>`; registers the map, the router as `ITenantShardRouter` (same instance as `IShardRouter`), the in-memory store with `TryAddSingleton` and the refresh service.
-3. `src/Encina/Sharding/Configuration/ShardingOptions.cs`: public `bool HasRoutingStrategy`.
-4. `Sharding/TenantShardingLog.cs` (`[LoggerMessage]`, 13000-13004), counters and histogram in `TenancyMetrics` (`encina.tenancy.shard.routes` tagged `strategy` and `outcome`, `encina.tenancy.shard.refresh.duration` unit `s`), a span `encina.tenancy.route_to_shard`; the tenant tag follows ADR-054 D4 (the #2676 helper when it has merged).
+1. `Sharding/TenantShardMapRefreshService : BackgroundService` (`PeriodicTimer`, per-iteration catch; first load awaited in `StartAsync`): notes the read start, reads `ITenantStore.GetAllTenantsAsync` and, when registered, `ITenantShardAssignmentStore.GetAllAsync`, marks tenants with `HasDedicatedDatabase` as conflicting, publishes with the injected `TimeProvider`; at start it fails when more than one `ShardTopology` is registered (Design Choice 2).
+2. `Sharding/TenantShardingServiceCollectionExtensions.AddEncinaTenantSharding<TEntity>(this IServiceCollection, Action<ShardingOptions<TEntity>>, Action<TenantShardingOptions>)`: throws `InvalidOperationException` when an `IShardRouter` is already registered or a routing strategy was set on the sharding options; calls `UseCustomRouting` and `AddEncinaSharding<TEntity>`; registers the map, the router as `ITenantShardRouter` (same instance as `IShardRouter`) and the refresh service. It works without a prior `AddEncinaTenancy`: it `TryAdd`s `TenancyOptions`, the in-memory `ITenantStore`, `MultiTenancyMarker`, `IRequestContextAccessor` and `ITenantProvider`.
+3. `src/Encina/Sharding/Configuration/ShardingOptions.cs` (public `bool HasRoutingStrategy`) and `ShardingServiceCollectionExtensions.AddEncinaShardedEntity<TEntity>()`.
+4. `Sharding/TenantShardingLog.cs` (`[LoggerMessage]`, 13000-13004), static instruments in `Sharding/TenantShardingMetrics.cs` on the `Encina` meter (`encina.tenancy.shard.routes` tagged `strategy` and `outcome`, `encina.tenancy.shard.refresh.duration` unit `s`) and a span `encina.tenancy.route_to_shard` in `TenancyActivitySource`; `TenantShardRouter.cs` is edited to record the counter and the span (static, because the router is built outside DI); the tenant tag follows ADR-054 D4 (the #2676 helper when it has merged).
 5. `Sharding/TenantShardMapHealthCheck` (name `encina-tenant-shard-map`, unhealthy when the snapshot is older than `MaxStaleness`, degraded when any assignment is invalid). Shard reachability stays with the existing `IShardedDatabaseHealthMonitor`.
 6. EventId range `TenancySharding = (13000, 13049)` in `EventIdRanges.cs`, the two registry tables and `EncinaEventIdAllocationTests`.
-7. PublicAPI (two packages), manifests (`Encina.Tenancy`, `Encina`), unit tests, DI test (`ValidateOnBuild`, `ValidateScopes`, both registration orders with `AddEncinaTenancy`), guard tests.
+7. PublicAPI (two packages), manifests (`Encina.Tenancy`, `Encina`), unit tests (including two entity types routing one tenant to one shard), DI test (`ValidateOnBuild`, `ValidateScopes`, with and without `AddEncinaTenancy`, in both orders), guard tests.
 
 </details>
 
@@ -306,7 +339,7 @@ A refresh failure keeps the last snapshot, logs the error code only (ForLogging 
 Never log EncinaError.Message or a connection string. A DI test builds the provider with ValidateOnBuild and ValidateScopes.
 REFERENCE FILES
 src/Encina/Sharding/ShardingServiceCollectionExtensions.cs, src/Encina.Tenancy/ServiceCollectionExtensions.cs
-src/Encina.Tenancy/Diagnostics/TenancyMetrics.cs, Health/TenantHealthCheck.cs, src/Encina/Diagnostics/EventIdRanges.cs
+src/Encina.Tenancy/Diagnostics/TenancyActivitySource.cs, Health/TenantHealthCheck.cs, src/Encina/Diagnostics/EventIdRanges.cs
 ```
 
 </details>
@@ -346,8 +379,8 @@ src/Encina.Tenancy/Data/TenantConnectionFactoryBase.cs
 <summary>Tasks</summary>
 
 1. `Sharding/ITenantShardMigrator`: `Task<Either<EncinaError, Unit>> MigrateAsync(string tenantId, string sourceShardId, string targetShardId, CancellationToken)`.
-2. `Sharding/ITenantShardPromotionService` and `TenantShardPromotionService`: `PromoteAsync(tenantId, dedicatedShardId, ct)`, `DemoteAsync(tenantId, ct)`, following Design Choice 8 (wait `MaxStaleness` with `TimeProvider`). A call on an assignment left `Migrating` by a crash resumes it, so the operation is idempotent.
-3. Log ids 13005-13008, counter `encina.tenancy.shard.migrations` (`outcome`), registration, PublicAPI, manifest, unit tests with `FakeTimeProvider`, property test of the state machine, guard tests, changelog. 11 files.
+2. `Sharding/ITenantShardPromotionService` and `TenantShardPromotionService(TenantShardingOptions, TimeProvider, ITenantShardAssignmentStore? store = null, ITenantShardMigrator? migrator = null, ...)`: `PromoteAsync(tenantId, dedicatedShardId, ct)`, `DemoteAsync(tenantId, ct)`, `ResumeAsync(tenantId, ct)`, following Design Choice 8 (wait `MaxStaleness`, lease renewal, both with `TimeProvider`). `PromoteAsync` on a `Migrating` row returns `tenancy.tenant_migrating`.
+3. Log ids 13005-13008, counter `encina.tenancy.shard.migrations` (`outcome`), registration, PublicAPI, manifest, unit tests with `FakeTimeProvider` (missing store, lease loss, two resumers), property test of the state machine, guard tests, changelog. 11 files.
 
 </details>
 
@@ -377,8 +410,9 @@ Per package (`Encina.ADO.SqlServer`, `PostgreSQL`, `MySQL`):
 
 1. `Tenancy/TenantShardAssignmentStoreADO.cs` (namespace `Encina.ADO.{Db}.Tenancy`).
 2. `Scripts/{next free number}_CreateTenantShardAssignmentsTable.sql` and the same table in `000_CreateAllTables.sql`: `TenantId` (primary key, binary collation on SQL Server and MySQL), `ShardId`, `TargetShardId` null, `State`, `Version`, `UpdatedAtUtc`.
-3. `Tenancy/TenantShardingServiceCollectionExtensions.AddEncinaTenantShardAssignmentStoreADO(Func<IServiceProvider, DbConnection> catalogConnectionFactory)`: replaces only the in-memory default, in any order, and never an application registration.
-4. PublicAPI, manifest, unit, guard, integration (`[Collection("ADO-{Db}")]`, conflict on a stale version), end-to-end routing test (`[Collection("Sharding-ADO-{Db}")]`: pooled and dedicated tenant land on different shards), DI test, changelog. 11 files.
+3. `Tenancy/TenantShardingServiceCollectionExtensions.AddEncinaTenantShardAssignmentStoreADO(Func<IServiceProvider, DbConnection> catalogConnectionFactory)`: `TryAdd`, in any order relative to `AddEncinaTenantSharding`, never replacing an application registration.
+4. `tests/Encina.TestInfrastructure/Schemas/{SqlServer|PostgreSql|MySql}Schema.cs`: create and clear the new table.
+5. PublicAPI, manifest, unit, guard, integration (`[Collection("ADO-{Db}")]`, conflict on a stale version), end-to-end routing test (`[Collection("Sharding-ADO-{Db}")]`: pooled, promoted and configured dedicated tenant land on the right shards), DI test, changelog. 13 files.
 
 </details>
 
@@ -405,7 +439,7 @@ tests/Encina.IntegrationTests/Sharding/Collections.cs
 <details>
 <summary>Tasks</summary>
 
-Same shape as Phase 5 in `Encina.Dapper.{Db}`: `Tenancy/TenantShardAssignmentStoreDapper.cs`, script, `AddEncinaTenantShardAssignmentStoreDapper`, tests in `Dapper-{Db}` and `Sharding-Dapper-{Db}`. 11 files each.
+Same shape as Phase 5 in `Encina.Dapper.{Db}`: `Tenancy/TenantShardAssignmentStoreDapper.cs`, script, `AddEncinaTenantShardAssignmentStoreDapper`, tests in `Dapper-{Db}` and `Sharding-Dapper-{Db}`. The test schema comes from the ADO.NET pull request. 12 files each.
 
 </details>
 
@@ -425,14 +459,15 @@ src/Encina.Dapper.SqlServer/DeadLetter/DeadLetterStoreDapper.cs, Sharding/Shardi
 
 </details>
 
-### Phase 7: Assignment store, EF Core (pull request 12)
+### Phase 7: Assignment store, EF Core (pull requests 12 and 13)
 
 <details>
 <summary>Tasks</summary>
 
 1. `Tenancy/TenantShardAssignmentRecord.cs`, `TenantShardAssignmentRecordConfiguration.cs` (`Version` as concurrency token), `TenantShardAssignmentStoreEF.cs`.
 2. `Tenancy/TenantShardingServiceCollectionExtensions.cs`: `AddEncinaTenantShardAssignmentStoreEF<TCatalogContext>()`.
-3. PublicAPI, manifest, three integration classes (`EFCore-SqlServer`, `-PostgreSQL`, `-MySQL`, each with the end-to-end routing case), unit, guard, DI test, changelog. 13 files.
+3. Pull request 12: PublicAPI, manifest, three store integration classes (`EFCore-SqlServer`, `-PostgreSQL`, `-MySQL`), unit, guard, DI test, changelog. 13 files.
+4. Pull request 13: three end-to-end routing classes in `[Collection("Sharding-EFCore-SqlServer")]`, `-PostgreSQL` and `-MySQL`, whose fixtures hold several shards. 3 files.
 
 </details>
 
@@ -452,7 +487,7 @@ src/Encina.EntityFrameworkCore/DeadLetter/DeadLetterStoreEF.cs, DeadLetterMessag
 
 </details>
 
-### Phase 8: MongoDB store and collection factory (pull request 13)
+### Phase 8: MongoDB store and collection factory (pull request 14)
 
 <details>
 <summary>Tasks</summary>
@@ -472,14 +507,14 @@ Plan #642. MongoDB supports application-level sharding (one client per shard) an
 TASK
 Implement the MongoDB store and the tenant collection factory.
 KEY RULES
-Tenant sharding requires application-level mode: native mongos mode returns tenancy.shard_assignment_invalid at registration.
+Tenant sharding requires application-level mode: registration throws InvalidOperationException in native mongos mode.
 REFERENCE FILES
 src/Encina.MongoDB/Sharding/ShardedMongoCollectionFactory.cs, DeadLetter/DeadLetterStoreMongoDB.cs
 ```
 
 </details>
 
-### Phase 9: Load, benchmark and cross-cutting verification (pull request 14)
+### Phase 9: Load, benchmark and cross-cutting verification (pull request 15)
 
 <details>
 <summary>Tasks</summary>
@@ -506,7 +541,7 @@ tests/Encina.LoadTests, tests/Encina.BenchmarkTests
 
 </details>
 
-### Phase 10: Documentation (pull request 15)
+### Phase 10: Documentation (pull request 16)
 
 <details>
 <summary>Tasks</summary>
@@ -564,31 +599,39 @@ REFERENCE FILES
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.Tenancy` | new `TenancySharding` 13000-13049 | Core and messaging area; the 12000 block is claimed through 12999 by merged and open plans. 13000-13004 Phase 2, 13005-13008 Phase 4. Not used by the registry, `src/`, `docs/plans` or open pull request diffs on 2026-12-03; re-check before registering |
+| `Encina.Tenancy` | new `TenancySharding` 13000-13049 | Core and messaging area. Under the #4790 rule the 12000-12999 tail is filled first; every 50-id slot from 12200 to 12999 is claimed by a plan on `main`, so the first free slot is 13000. 13000-13004 Phase 2, 13005-13008 Phase 4. No other claim in the registry, `src/`, `docs/plans` or open pull request diffs on 2026-12-03; re-check before registering |
 
 ### Estimated File Count
 
 | Category | Files | Notes |
 |----------|-------|-------|
-| Core and tenancy (PRs 1-5) | 15, 9, 12, 11, 11 | One PublicAPI and manifest per package |
-| ADO.NET and Dapper (PRs 6-11) | 11 each | Six identical shapes |
-| EF Core (PR 12) | 13 | |
-| MongoDB (PR 13) | 11 | |
-| Load and benchmark (PR 14) | 3 | |
-| Documentation (PR 15) | 5 | |
+| 1 core router | 14 | `ITenantShardRouter.cs`, `TenantShardAssignment.cs`, `ITenantShardAssignmentStore.cs`, `TenantShardingOptions.cs`, `TenantShardMap.cs`, `TenantShardRouter.cs`, `TenantShardingErrors.cs`, `PublicAPI.Unshipped.txt`, `Encina.Tenancy.json`, `TenantShardRouterTests`, `TenantShardMapTests`, `TenantShardRouterGuardTests`, `TenantShardRouterProperties`, changelog |
+| 2 telemetry and EventIds | 10 | `TenantShardingLog.cs`, `TenantShardingMetrics.cs`, `TenancyActivitySource.cs`, `TenantShardRouter.cs`, `EventIdRanges.cs`, registry page, `EncinaEventIdAllocationTests.cs`, `Encina` PublicAPI, `Encina.Tenancy.json`, `TenantShardingTelemetryTests` |
+| 3 registration and refresh | 14 | `TenantShardMapRefreshService.cs`, `TenantShardingServiceCollectionExtensions.cs`, `TenantShardMapHealthCheck.cs`, `ShardingOptions.cs`, `ShardingServiceCollectionExtensions.cs`, two PublicAPI, two manifests, refresh and registration tests, `TenantShardingDiTests`, guard tests |
+| 4 factories | 11 | The files of Phase 3 |
+| 5 promotion | 11 | `ITenantShardMigrator.cs`, `ITenantShardPromotionService.cs`, `TenantShardPromotionService.cs`, registration, log, PublicAPI, manifest, unit, property, guard, changelog |
+| 6-8 ADO.NET | 13 each | Phase 5 list |
+| 9-11 Dapper | 12 each | Phase 6 list |
+| 12, 13 EF Core | 13, 3 | Phase 7 list |
+| 14 MongoDB | 11 | `TenantShardAssignmentStoreMongoDB.cs`, document, `TenantShardMongoCollectionFactory.cs`, registration, PublicAPI, manifest, unit, guard, integration, DI test, changelog |
+| 15 load and benchmark | 3 | |
+| 16 documentation | 5 | |
 
 ### Coverage targets (per file, set in the same pull request)
 
 | File | unit | guard | integration | Justification (manifest numbers on `11eac770c`) |
 |------|------|-------|-------------|---------------------------------------------------|
 | `Encina.Tenancy/Sharding/TenantShardRouter.cs`, `TenantShardMap.cs` | 95 | 25 | n/a | Pure logic; `HashShardRouter` is at unit 98, guard 30. Guard reaches constructors and argument checks |
-| `Sharding/InMemoryTenantShardAssignmentStore.cs`, `TenantShardPromotionService.cs` | 95 | 20 | n/a | Every branch is reachable with fakes; package guard target is 15 |
+| `Sharding/TenantShardPromotionService.cs` | 95 | 20 | n/a | Every branch is reachable with fakes; package guard target is 15 |
+| `Sharding/TenantShardingErrors.cs` | 100 | 0 | n/a | Factory methods with no parameters, as `TenancyErrors.cs` (100 / 0) |
+| `Sharding/TenantShardingMetrics.cs`, `Diagnostics/TenancyActivitySource.cs` (modified) | 90 | 0 | n/a | `TenancyActivitySource.cs` is unit 90; no reference-type parameters to guard in static recorders |
+| `Diagnostics/EventIdRanges.cs` (modified) | 95 | 0 | n/a | Its entry is unit 95; constants only |
 | `Sharding/TenantShardingOptions.cs`, records | 100 | 20 | n/a | Follows `TenantInfo` (100 / 20) |
 | `Sharding/TenantShard*Factory*.cs` | 100 | 20 | n/a | Thin composition |
-| `Sharding/*ServiceCollectionExtensions.cs`, refresh service, health check | 95 | 50 | n/a | `ServiceCollectionExtensions.cs` is at unit 95, guard 70; the loop and health branches are not guard reachable |
+| `Sharding/*ServiceCollectionExtensions.cs` (tenancy and `ShardingServiceCollectionExtensions.cs`) | 95 | 50 | n/a | `ServiceCollectionExtensions.cs` of `Encina.Tenancy` is unit 95, guard 70; registration guard clauses are reachable |
+| `TenantShardMapRefreshService.cs`, `TenantShardMapHealthCheck.cs` | 95 | 15 | n/a | Guard tests reach the constructor checks only; as `DeadLetterCleanupProcessor.cs` (guard 14) |
 | `Sharding/TenantShardingLog.cs` | 0 | 0 | n/a | Generated logger code, as `TenancyLog.cs` (0 / 0) |
 | `ShardingOptions.cs` (modified) | 70 | 20 | n/a | No per-file entry today; the entry is added with the `Encina` package targets (unit 70, guard 20) and the new property is unit tested |
-| `TenancyMetrics.cs` (modified) | 90 | 0 | n/a | No per-file entry today; instruments are exercised by unit tests, no guard clauses |
 | `TenantShardAssignmentStoreADO.cs`, `...Dapper.cs` (x6) | 90 | 8 | 90 | As `DeadLetterStoreADO` / `DeadLetterStoreDapper` (95 / 8 / 92) minus the provider conflict path that only a real database reaches |
 | `TenantShardAssignmentStoreEF.cs`, configuration, record | 95 | 5 | 90 | `DeadLetterStoreEF` is at 100 / 8 / 90 |
 | `TenantShardAssignmentStoreMongoDB.cs`, `TenantShardMongoCollectionFactory.cs` | 90 | 8 | 80 | `DeadLetterStoreMongoDB` is at 100 / 8 / 80 |
@@ -607,13 +650,14 @@ Encina: .NET 10 mediator and data library, pre-1.0, ROP with Either<EncinaError,
 
 IMPLEMENTATION OVERVIEW
 Issue #642, plan docs/plans/multitenancy-sharding-integration-implementation-plan-642.md. Tenant-aware shard routing in Encina.Tenancy.Sharding:
-ITenantShardRouter (an IShardRouter) over a refreshed snapshot, pooled ring plus dedicated shards, assignment port with stores on 10 providers,
-tenant factories composed over the sharded factories, promotion with a Migrating state. Fifteen pull requests, phases 1 to 10 in the plan's order.
+ITenantShardRouter (an IShardRouter) over a refreshed snapshot, pooled ring plus dedicated shards, optional assignment store on 10 providers,
+tenant factories composed over the sharded factories, promotion with a leased Migrating state. Sixteen pull requests, phases 1 to 10 in the plan's order.
 
 KEY PATTERNS
-Fail closed (no default shard); TimeProvider; async database calls; expected-version writes; DB store replaces only the in-memory default;
-EventIds 13000-13049 registered first; no EncinaError.Message in logs; per-file coverage targets from the plan; guard tests in Encina.GuardTests.
-Maintainer Dilemmas D1 (storage), D2 (snapshot) and D3 (promotion) must be answered before the worker brief.
+Fail closed (no default shard); configured dedicated tenants in every snapshot; TimeProvider; async database calls; expected-version writes;
+no in-memory assignment store; no FailedPrecondition; EventIds 13000-13049 registered first; no EncinaError.Message in logs;
+per-file coverage targets from the plan; guard tests in Encina.GuardTests.
+Maintainer Dilemmas D1 (storage), D2 (snapshot), D3 (promotion) and D4 (configured entries) must be answered before the worker brief.
 
 REFERENCE FILES
 src/Encina/Sharding/, src/Encina.Tenancy/, src/Encina.ADO.SqlServer/DeadLetter/, tests/Encina.IntegrationTests/Sharding/Collections.cs
@@ -633,9 +677,9 @@ src/Encina/Sharding/, src/Encina.Tenancy/, src/Encina.ADO.SqlServer/DeadLetter/,
 | 4 | Health Checks | ✅ | `TenantShardMapHealthCheck`; shard reachability reuses `IShardedDatabaseHealthMonitor` |
 | 5 | Validation | ✅ | Options and assignment validation (dedicated shard exists, one tenant per dedicated shard) |
 | 6 | Resilience | ⏭️ | Per-shard resilience is #643 (open) |
-| 7 | Distributed Locks | ❌ | Concurrent assignment changes are resolved by the expected version, one statement |
+| 7 | Distributed Locks | ❌ | Concurrent changes are resolved by the expected version; a running migration holds a lease on its row (Design Choice 8) |
 | 8 | Transactions | ❌ | Each assignment write is a single atomic statement; data movement belongs to the application's migrator |
-| 9 | Idempotency | ✅ | Promotion resumes an assignment left `Migrating` |
+| 9 | Idempotency | ✅ | `ResumeAsync` takes over an expired `Migrating` row; the migrator is idempotent |
 | 10 | Multi-Tenancy | ✅ | The feature itself |
 | 11 | Module Isolation | ❌ | Shard placement is per tenant, not per module |
 | 12 | Audit Trail | ⏭️ | Audit of tenancy and sharding configuration changes is #752 (open); the promotion service is its call site |
@@ -652,6 +696,6 @@ src/Encina/Sharding/, src/Encina.Tenancy/, src/Encina.ADO.SqlServer/DeadLetter/,
 
 ## Next Steps
 
-1. Maintainer answers Dilemmas D1, D2 and D3 when work on #642 starts; add `## Maintainer Decisions`.
+1. Maintainer answers Dilemmas D1 to D4 when work on #642 starts; add `## Maintainer Decisions`.
 2. Adversarial review sets the `Verified` lines of the Settled choices.
 3. Brief one worker per pull request, in the order of Implementation Phases.
