@@ -617,14 +617,14 @@ A **dangling citation** (an ID that no longer exists, or a field outside the sch
    - If that fails, empty the download folder and fall back to downloading the individual `test-results-*` artifacts with `--pattern`.
    - List the run's artifacts with `gh api`. Every `test-results-*` artifact the run lists, expired ones included, must have Cobertura data in the download.
    - Missing data, a failed listing or a run that lists no `test-results-*` artifact makes that run **fail**: its entry is left as published.
-   - **Limitation** ([#4793](https://github.com/dlrivada/Encina/issues/4793)): the artifact list is the only record of the run's shards. A test job that never uploaded its artifact is not detected as a partial download (the published figures came from the same artifacts). A flag wholly absent from the regenerated summary is handled by the keep-published rules of step 5.
-3. Re-execute `coverage-report.cs` against the freshly downloaded Cobertura XMLs.
+   - **Limitation** ([#4793](https://github.com/dlrivada/Encina/issues/4793)): the artifact list is the only record of the run's shards. A test job that never uploaded its artifact is not detected as a partial download (the published figures came from the same artifacts). A flag wholly absent from the regenerated summary is handled by the keep-published rules of step 5. [`publish-coverage.yml`](../../.github/workflows/publish-coverage.yml) publishes automatically only from successful CI Full runs; a manual dispatch does not check the conclusion of a `run_id` it is given, and a successful test job with no result files uploads nothing (`if-no-files-found: ignore`).
+3. Re-execute `coverage-report.cs` against the freshly downloaded Cobertura XMLs. If it prints that it could not parse a Cobertura file, the run **fails**, even though `coverage-report.cs` exits with 0.
 4. Read the regenerated `encina-coverage-summary.json`.
 5. Update the corresponding entry. If the regenerated summary has `obligations` = 0 (the run measured nothing), the entry is skipped and left as published. Otherwise:
    - The combined `coverage` (an integer, truncated as `coverage-history.cs` does), `obligations` and `met` are rewritten only when the summary has every flag the entry had published. A value the summary lacks keeps the published one; it is never written as 0.
    - For each flag in the summary, `perFlag.<flag>` is written as `{ coverage, covered, total }`, plus the per-flag `attainment` the entry was published with, if any (never recomputed). This also applies to a flag that held a bare percentage.
    - A published flag that the summary lacks keeps its value as it is (object or bare number). The entry then also keeps its published combined `coverage`, `obligations` and `met`, which include that flag's data, and the script prints a `WARNING` naming the missing flags. The combined figures of such an entry therefore do not follow from its rewritten flags.
-   - An entry published without `perFlag` does not say which flags its combined figures include. It is left untouched unless the regenerated summary has all five flags.
+   - An entry published without `perFlag` (or with an empty one) does not say which flags its combined figures include. It is left untouched unless the regenerated summary has all five flags; the console then reports `SKIP`, not an update.
    - **Retired flag:** if a flag is ever retired, the combined `coverage`, `obligations` and `met` of the entries that published it can never be recalculated again, while their other flags are still rewritten; an entry without `perFlag` is then never rewritten at all. Only a `WARNING` on the console reports such a mixed entry; nothing in the history file records it.
    - The entry-level `attainment`, `runId`, `timestamp` and `file` are not touched.
    - `lines`, `covered` and `categories` are not written. A key already in an entry stays as published, so the `lines` that older entries carry may be stale; it is not one of the [history fields](#the-history-file).
@@ -634,9 +634,10 @@ A **dangling citation** (an ID that no longer exists, or a field outside the sch
 
 | Exit code | When |
 | --- | --- |
+| `1` | An unknown argument, an argument without its value, or a `--runs` value that is not `all`, a number or `last-<number>`. Nothing is rewritten. |
 | `1` | The history file is missing, empty or not a JSON array, or `coverage-report.cs` is not found. A file that is not valid JSON stops the script with an unhandled error (non-zero). |
-| `1` | Any run failed: download, artifact listing, incomplete data, report failure, missing summary or `overall` section, or an exception. The failed entries are left as published; the others are still recalculated and written. |
-| `0` | Otherwise. A skipped entry (no `runId`, or a run that measured nothing) is not a failure. |
+| `1` | Any run failed: download, artifact listing, incomplete data, report failure, an unparseable Cobertura file, missing summary or `overall` section, or an exception. The failed entries are left as published; the others are still recalculated and written. |
+| `0` | Otherwise. A skipped entry (no `runId`, a run that measured nothing, or an entry without `perFlag` whose run lacks a flag) is not a failure. |
 
 `dotnet run .github/scripts/coverage-recalculate.cs -- --self-test` checks the entry update rules of step 5 and the whole flow (partial downloads, the skip, warning and failure branches, and exit codes), with fake `gh` and `dotnet` calls.
 
