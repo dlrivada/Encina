@@ -55,7 +55,7 @@ public sealed class CdcErrorsTests
     {
         var error = CdcErrors.ConnectionFailed("server unreachable");
 
-        error.ToString().ShouldContain("server unreachable");
+        error.Message.ShouldContain("server unreachable");
         error.ToString().ShouldContain(CdcErrorCodes.ConnectionFailed);
     }
 
@@ -65,7 +65,8 @@ public sealed class CdcErrorsTests
         var ex = new InvalidOperationException("test exception");
         var error = CdcErrors.ConnectionFailed("server down", ex);
 
-        error.ToString().ShouldContain("server down");
+        error.Message.ShouldContain("server down");
+        error.ToString().ShouldContain(nameof(InvalidOperationException));
         error.ToString().ShouldContain(CdcErrorCodes.ConnectionFailed);
     }
 
@@ -75,7 +76,7 @@ public sealed class CdcErrorsTests
         var position = new TestCdcPosition(42);
         var error = CdcErrors.PositionInvalid(position);
 
-        error.ToString().ShouldContain("TestPosition(42)");
+        error.Message.ShouldContain("TestPosition(42)");
         error.ToString().ShouldContain(CdcErrorCodes.PositionInvalid);
     }
 
@@ -86,6 +87,7 @@ public sealed class CdcErrorsTests
         var error = CdcErrors.StreamInterrupted(ex);
 
         error.ToString().ShouldContain(CdcErrorCodes.StreamInterrupted);
+        error.ToString().ShouldContain(nameof(TimeoutException));
     }
 
     [Fact]
@@ -94,7 +96,7 @@ public sealed class CdcErrorsTests
         var ex = new InvalidOperationException("handler error");
         var error = CdcErrors.HandlerFailed("Orders", ex);
 
-        error.ToString().ShouldContain("Orders");
+        error.Message.ShouldContain("Orders");
         error.ToString().ShouldContain(CdcErrorCodes.HandlerFailed);
     }
 
@@ -104,8 +106,8 @@ public sealed class CdcErrorsTests
         var ex = new FormatException("invalid format");
         var error = CdcErrors.DeserializationFailed("Products", typeof(string), ex);
 
-        error.ToString().ShouldContain("Products");
-        error.ToString().ShouldContain("String");
+        error.Message.ShouldContain("Products");
+        error.Message.ShouldContain("String");
         error.ToString().ShouldContain(CdcErrorCodes.DeserializationFailed);
     }
 
@@ -115,7 +117,7 @@ public sealed class CdcErrorsTests
         var ex = new IOException("disk full");
         var error = CdcErrors.PositionStoreFailed("my-connector", ex);
 
-        error.ToString().ShouldContain("my-connector");
+        error.Message.ShouldContain("my-connector");
         error.ToString().ShouldContain(CdcErrorCodes.PositionStoreFailed);
     }
 
