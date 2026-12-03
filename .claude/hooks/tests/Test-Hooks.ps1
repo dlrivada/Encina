@@ -6485,6 +6485,9 @@ The fluent builder chain described in the documentation is fictional. The parame
     Invoke-Score4001 "Set-Location '$repo. '; $run4001 -All" 2 'a trailing dot and space in Set-Location stays denied' (Join-Path $repo 'tools')
     Invoke-Score4001 "Set-Location 'Temp:\..\..'; $run4001 -All" 2 'a drive-qualified .. in Set-Location stays denied' (Join-Path $repo 'tools')
     Invoke-Score4001 "#requires -Modules evil4001`n$run4001 -All" 2 'a #requires statement stays denied'
+    $softHyphen4001 = [char]0x00AD
+    Invoke-Score4001 "Set-Loca${softHyphen4001}tion '$repo'; $run4001 -All" 2 'an invisible character in Set-Location stays denied' (Join-Path $repo 'tools')
+    Invoke-Score4001 "pwsh -NoProfile -File tools/ai/priority/score-iss${softHyphen4001}ues.ps1 -All" 2 'an invisible character in the script path stays denied'
 
     # The same name elsewhere, and the checkout-root rule, on the fake checkouts.
     $env:CLAUDE_PROJECT_DIR = $main

@@ -1057,7 +1057,9 @@ function Test-ScriptIsSanctioned([string]$Full, [string]$RepoRoot) {
 # and runs with that root as the working directory, since its -Root default is the cwd's git top level.
 # Parameters are spelled in full: switches -All, -Resume, -NoCollect, -DryRun; -Issue/-Limit with one integer.
 function Test-RoutineScoreRun([string]$Command, [string]$Cwd, [string]$ScriptFull, $Layout) {
-    if ([string]::IsNullOrEmpty($Cwd) -or $Command.Contains('`')) { return $false }
+    # Printable ASCII only: the culture comparisons below ignore soft hyphens and zero-width characters, which the
+    # shell and the file system do not.
+    if ([string]::IsNullOrEmpty($Cwd) -or $Command.Contains('`') -or $Command -cmatch '[^\x20-\x7E\t\r\n]') { return $false }
     $errors = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseInput($Command, [ref]$null, [ref]$errors)
     if ($errors.Count -gt 0 -or $ast.ParamBlock -or $ast.UsingStatements.Count -gt 0 -or $ast.BeginBlock -or
