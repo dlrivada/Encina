@@ -331,7 +331,7 @@ src/Encina.Messaging/Outbox/OutboxProcessorBase.cs, Purge/MessagePurgeService.cs
 
 Per package (`Encina.ADO.SqlServer`, `PostgreSQL`, `MySQL`):
 
-1. `Sharding/ShardedMessagingServiceCollectionExtensions.AddEncinaADOShardedMessaging(configure, shardOptions)` (Design Choice 8): calls `AddEncinaADO` with a factory returning an unopened connection from `ShardTopology.GetConnectionString(currentShard.ShardId)`, or `UnboundShardDbConnection`; wraps the provider health check and monitor per shard; calls `AddEncinaShardedMessaging`; throws on an existing `IDbConnection` registration. It never opens synchronously.
+1. `Sharding/ShardedMessagingServiceCollectionExtensions.AddEncinaADOShardedMessaging(configure, shardOptions)` (Design Choices 1 and 8): calls `AddEncinaADO` with a factory returning an unopened connection from `ShardTopology.GetConnectionString(currentShard.ShardId)`, or `UnboundShardDbConnection`; wraps the provider health check and monitor per shard; calls `AddEncinaShardedMessaging`; throws on an existing `IDbConnection` registration. It never opens synchronously.
 2. PublicAPI, manifest, unit, guard, DI test (`ValidateOnBuild`, `ValidateScopes`; a registration before and after is rejected; module isolation on keeps the wrapper), integration class in `[Collection("Sharding-ADO-{Db}")]`: entity and outbox row commit together on one shard, roll back together, the inbox deduplicates on its shard, the processor drains every shard, the health check is healthy; changelog. 8 files.
 
 </details>
@@ -383,7 +383,7 @@ src/Encina.Dapper.SqlServer/Sharding/ShardingServiceCollectionExtensions.cs
 <details>
 <summary>Tasks</summary>
 
-1. `Sharding/ShardedMessagingServiceCollectionExtensions.AddEncinaEFCoreShardedMessaging<TContext>(configure)` (Design Choice 8): `AddDbContext<TContext>` with the current shard's connection string, `TryAdd` of `DbContext`, the health check and monitor wrapped per shard; interceptors added by the application or by Encina keep working (a test with an interceptor).
+1. `Sharding/ShardedMessagingServiceCollectionExtensions.AddEncinaEFCoreShardedMessaging<TContext>(configure)` (Design Choices 1 and 8): `AddDbContext<TContext>` with the current shard's connection string, `TryAdd` of `DbContext`, the health check and monitor wrapped per shard; interceptors added by the application or by Encina keep working (a test with an interceptor).
 2. `Sharding/UnboundShardConnectionInterceptor : DbConnectionInterceptor`: with no shard, the context fails with `ShardNotBound` before any connection opens.
 3. PublicAPI, manifest, three integration classes (`Sharding-EFCore-SqlServer`, `-PostgreSQL`, `-MySQL`), unit, guard, DI test, changelog. 11 files.
 
