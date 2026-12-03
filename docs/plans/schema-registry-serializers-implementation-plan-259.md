@@ -193,13 +193,13 @@ A wins for simple evolution; B wins when long-lived topics need transitive check
 | Option | Pros | Cons |
 |--------|------|------|
 | **A) Reuse the engine #231 picks, behind a small internal adapter** | One engine in the repository; payloads validated in process | Waits on #231, whose candidate engine ships under a non-SPDX licence and has unverified AOT support (the same open question in #3999) |
-| **B) A dependency-free approach: derive the schema with `System.Text.Json.Schema` (#4594) and rely on registry-side validation only; no payload validation in process** | No new dependency, nothing waits | No local validation of a payload before it is sent or after it is read |
+| **B) A dependency-free approach: derive the schema with `System.Text.Json.Schema` (#4594) ; no payload validation in process or in the registry** | No new dependency, nothing waits | A payload that parses as `T` but violates its schema is accepted (Schema Registry does not inspect payloads) |
 
 ### Chosen Option: **B - no in-process engine** (recommended, pending the maintainer)
 
 ### Rationale
 
-B wins when the registry is the only authority and #231 has not landed; A wins when payload validation must also happen in process (the `payload_invalid` code is then produced by the Json codec). Under B the code `payload_invalid` is produced only by the Avro and Protobuf codecs, whose libraries validate while writing and reading.
+B is chosen only when unvalidated JSON payloads are acceptable; A when conformance is required (the `payload_invalid` code is then produced by the Json codec). Under B the code `payload_invalid` is produced only by the Avro and Protobuf codecs, whose libraries validate while writing and reading.
 
 **Class:** Dilemma
 
@@ -292,14 +292,14 @@ This choice applies only under Design Choice 2 option B (own codecs). A wins whe
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Cache the pair (subject, schema content) to the registered id and version after `RegisterSchemaAsync` or `FindSchemaAsync` succeeded, in a capped in-process dictionary (the `MaxCachedSchemas` cap of #4594); the id-to-schema lookup on read is the cache of #4594** | No registry call per message; the pair asserts only that this exact schema is registered under the subject, which does not change while the registry runs | After a hard delete and re-register in the registry the process must restart (documented, as in #4594) |
+| **A) Cache the pair (subject, schema content) to the registered id and version after `RegisterSchemaAsync` or `FindSchemaAsync` succeeded, in a capped in-process dictionary (the `MaxCachedSchemas` cap of #4594); the id-to-schema lookup on read is the cache of #4594** | No registry call per message; the pair asserts only that this exact schema is registered under the subject, which changes only by an explicit delete in the registry | After a soft or hard delete (and re-register) in the registry the process must restart (documented; #4594 documents the same for a hard delete) |
 | **B) No cache** | Never stale | One network call per message |
 
 ### Chosen Option: **A - cache the exact pair**
 
 ### Rationale
 
-"Latest" and compatibility answers stay uncached as in #4594; this entry is an exact immutable association, like the cached lookups by id, and it is what the Confluent client does (`CachedSchemaRegistryClient`).
+"Latest" and compatibility answers stay uncached as in #4594; this entry is an exact association that, like the cached lookups by id, does not change in normal operation (a delete is an operator action, see the Cons of A), and it is what the Confluent client does (`CachedSchemaRegistryClient`).
 
 **Class:** Trivial
 **Settled by:** `CachedSchemaRegistryClient` of the Confluent .NET client (caches subject plus schema to id), and the immutable-lookups rule of Design Choice 7 of #4594
@@ -313,7 +313,7 @@ This choice applies only under Design Choice 2 option B (own codecs). A wins whe
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) A `Left` from the registry or a codec fails the publish or the deserialize (retry or dead letter by the caller), never publishes an unframed or unvalidated message** | Honest outcome; fail closed | A registry outage blocks publishing of registered types |
+| **A) A `Left` from the registry or a codec fails the publish or the deserialize (retry or dead letter by the caller), never publishes an unframed message or one its codec rejected** | Honest outcome; fail closed | A registry outage blocks publishing of registered types |
 | **B) Fall back to plain JSON when the registry is unreachable** | Publishing continues | Consumers receive bytes without a schema id: a silent contract break |
 
 ### Chosen Option: **A - fail the operation**
@@ -339,8 +339,8 @@ Only A complies: the rule says a `Left` inside infrastructure fails that operati
 <summary>Tasks</summary>
 
 1. Pull request 1: register `SchemaRegistrySerialization = (12800, 12849)` in `src/Encina/Diagnostics/EventIdRanges.cs` (50 ids, claimed for this plan, packed from 12800), the block row and the row `Kafka | 4178-4179 | #259` of the table "Ids inside existing package ranges" in `docs/engineering/eventid-block-registry.md`, the `AssemblyRanges` entries of `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs` and the PublicAPI line in `src/Encina/PublicAPI.Unshipped.txt` (through `mechanical-fixer`).
-2. Pull request 2: in `Encina.SchemaRegistry` (files of #4594): `ISchemaRegistryProvider.FindSchemaAsync(string subject, SchemaDefinition schema, CancellationToken)` returning `ValueTask<Either<EncinaError, RegisteredSchema>>` (the registered id and version of that exact schema under the subject, `schema_not_registered` when absent) and `GetCompatibilityLevelAsync(string subject, CancellationToken)` returning `ValueTask<Either<EncinaError, SchemaCompatibility>>`; `SchemaCompatibility.cs` (four members, Design Choice 6); `SchemaRegistryErrors.cs` (`SchemaNotRegistered`, `FailedPrecondition`); implementers in the same pull request: `InMemorySchemaRegistryProvider` and `ConfluentCompatibleSchemaRegistryProvider` (`POST /subjects/{subject}` and `GET /config/{subject}`, 404 with the registry's schema-not-found code is `schema_not_registered`, the status mapping stays one `switch`) and the fakes of the #4594 tests (grep `: ISchemaRegistryProvider` in `tests/` when briefed; the native Apicurio provider of #602 implements them in its own pull request, listed there as an implementer).
-3. PublicAPI lines, manifest, unit tests of both implementers, the contract suite cases, one guard test file `tests/Encina.GuardTests/SchemaRegistry/SchemaRegistryLookupGuardTests.cs` for the two new operations of both providers.
+2. Pull request 2: in `Encina.SchemaRegistry` (files of #4594): `ISchemaRegistryProvider.FindSchemaAsync(string subject, SchemaDefinition schema, CancellationToken)` returning `ValueTask<Either<EncinaError, RegisteredSchema>>` (the registered id and version of that exact schema under the subject, `schema_not_registered` when absent) and `GetCompatibilityLevelAsync(string subject, CancellationToken)` returning `ValueTask<Either<EncinaError, SchemaCompatibility>>`; `SchemaCompatibility.cs` (four members, Design Choice 6); `SchemaRegistryErrors.cs` (`SchemaNotRegistered`, `FailedPrecondition`); implementers in the same pull request: `InMemorySchemaRegistryProvider` and `ConfluentCompatibleSchemaRegistryProvider` (`POST /subjects/{subject}` and `GET /config/{subject}?defaultToGlobal=true` (the effective level, with the global fallback for a subject without its own config), 404 with the registry's schema-not-found code is `schema_not_registered`, the status mapping stays one `switch`) and the fakes of the #4594 tests (grep `: ISchemaRegistryProvider` in `tests/` when briefed; the native Apicurio provider of #602 implements them in its own pull request, listed there as an implementer).
+3. PublicAPI lines, manifest, unit tests of both implementers (including a REST-provider case for a subject without subject-level config, which gets the global level), the contract suite cases, one guard test file `tests/Encina.GuardTests/SchemaRegistry/SchemaRegistryLookupGuardTests.cs` for the two new operations of both providers.
 4. Prerequisites of pull request 2: #4594 pull requests 1 to 5, #309 pull request 1 (when built), #602 pull requests 1 and 2 (family merge order below) and the #3420 slice that amends ADR-062 (`FailedPrecondition`).
 
 </details>
@@ -380,8 +380,8 @@ REFERENCE FILES:
 
 1. `src/Encina.Messaging/Serialization/ISchemaSerializer.cs`: `ISchemaSerializer<T>` with `ValueTask<Either<EncinaError, byte[]>> SerializeAsync(T value, CancellationToken)` and `ValueTask<Either<EncinaError, T>> DeserializeAsync(ReadOnlyMemory<byte> data, CancellationToken)`; `T : class`; PublicAPI of `Encina.Messaging` and its manifest edited.
 2. `src/Encina.SchemaRegistry.Serialization/Encina.SchemaRegistry.Serialization.csproj` (net10.0; references `Encina.SchemaRegistry` and `Encina.Messaging`), `PublicAPI.Shipped.txt`, `PublicAPI.Unshipped.txt`, the project in `Encina.slnx`, the manifest `Encina.SchemaRegistry.Serialization.json`.
-3. `ConfluentWireFormat.cs` (internal static): `Write(int schemaId, ReadOnlySpan<int> messageIndexes, ReadOnlySpan<byte> payload)` and `TryRead(ReadOnlyMemory<byte>, out int schemaId, out ReadOnlyMemory<byte> payload)` returning `Either<EncinaError, ...>` (`invalid_wire_format` for a wrong magic byte, a header shorter than 5 bytes or a bad index); the Protobuf message-index path is the Confluent varint array (a single zero byte for the first message).
-4. Tests: project references in `tests/Encina.UnitTests` and `tests/Encina.PropertyTests`, unit tests with the published byte layout (`ConfluentWireFormatTests`), a property test (write then read returns schema id, indexes and payload for any id and payload).
+3. `ConfluentWireFormat.cs` (internal static): `Write(int schemaId, ReadOnlySpan<int> messageIndexes, ReadOnlySpan<byte> payload)` and `TryRead(ReadOnlyMemory<byte> data, bool hasMessageIndexes, out int schemaId, out int[] messageIndexes, out ReadOnlyMemory<byte> payload)` returning `Either<EncinaError, ...>` (`invalid_wire_format` for a wrong magic byte, a header shorter than 5 bytes or a bad index); `hasMessageIndexes` is true for Protobuf only (Avro and Json write an empty `messageIndexes`, which adds no bytes, and read an empty array); the Protobuf message-index path is the Confluent varint array (a single zero byte for the first message).
+4. Tests: project references in `tests/Encina.UnitTests` and `tests/Encina.PropertyTests`, unit tests with the published byte layout (`ConfluentWireFormatTests`), a property test (write then read returns schema id, indexes and payload for any id and payload, with and without message indexes).
 
 </details>
 
@@ -417,7 +417,7 @@ REFERENCE FILES:
 <summary>Tasks</summary>
 
 1. Pull request 4: no new options type (the cap `MaxCachedSchemas`, the subject map and `AutoRegister` are the options of #4594, the policy option arrives in Phase 4); `SchemaSerializationErrors.cs` (`InvalidWireFormat` and `PayloadInvalid`, both `Validation`), `ISchemaPayloadCodec.cs` (`SchemaFormat Format`, `Either<EncinaError, SchemaDefinition> GetWriterSchema()`, `Either<EncinaError, byte[]> Encode(T value)`, `Either<EncinaError, T> Decode(ReadOnlyMemory<byte> payload, SchemaDefinition writerSchema)`; message-index path property for Protobuf), `Json/JsonPayloadCodec.cs` (System.Text.Json, schema through the internal `MessageSchemaGenerator` of #4594), the `InternalsVisibleTo("Encina.SchemaRegistry.Serialization")` edit in `src/Encina.SchemaRegistry/Encina.SchemaRegistry.csproj`, the project reference to the Serialization package in `tests/Encina.GuardTests/Encina.GuardTests.csproj`, unit tests, guard tests of the public constructors (`JsonPayloadCodecGuardTests`), PublicAPI and manifest edits.
-2. Pull request 5: `SchemaSerializer.cs` (public sealed, `ISchemaSerializer<T>`; dependencies `ISchemaRegistryProvider`, `ISchemaPayloadCodec<T>`, `IOptions<SchemaRegistryOptions>`; serialize: subject from the map or `subject_not_mapped`, writer schema, cached exact pair or `RegisterSchemaAsync` when `AutoRegister` is on or `FindSchemaAsync` otherwise, then frame; deserialize: read the frame, `GetSchemaByIdAsync` (cached by id), decode with the writer schema), `ServiceCollectionExtensions.cs` (`AddEncinaSchemaSerialization(this IServiceCollection)` registers the shared services with `TryAdd*`, `AddEncinaJsonSchemaSerializer<T>(this IServiceCollection) where T : class` registers the codec and `ISchemaSerializer<T>`), the project reference to the Serialization package in `tests/Encina.ContractTests/Encina.ContractTests.csproj`, an abstract contract suite `SchemaSerializerContractTests` (round trip, unmapped type, unregistered schema with `AutoRegister` off, truncated frame) run for Json, unit tests with the in-memory provider and a failing fake, guard tests, a DI test with `ValidateOnBuild` and `ValidateScopes`, PublicAPI and manifest edits.
+2. Pull request 5: `SchemaSerializer.cs` (public sealed, `ISchemaSerializer<T>`; dependencies `ISchemaRegistryProvider`, `ISchemaPayloadCodec<T>`, `IOptions<SchemaRegistryOptions>`; serialize: subject from the map or `subject_not_mapped`, writer schema, cached exact pair or `RegisterSchemaAsync` when `AutoRegister` is on or `FindSchemaAsync` otherwise, then frame; deserialize: read the frame (`hasMessageIndexes` true when the codec has a message-index path), `GetSchemaByIdAsync` (cached by id), decode with the writer schema), `ServiceCollectionExtensions.cs` (`AddEncinaSchemaSerialization(this IServiceCollection)` registers the shared services with `TryAdd*`, `AddEncinaJsonSchemaSerializer<T>(this IServiceCollection) where T : class` registers the codec and `ISchemaSerializer<T>`), the project reference to the Serialization package in `tests/Encina.ContractTests/Encina.ContractTests.csproj`, an abstract contract suite `SchemaSerializerContractTests` (round trip, unmapped type, unregistered schema with `AutoRegister` off, truncated frame) run for Json, unit tests with the in-memory provider and a failing fake, guard tests, a DI test with `ValidateOnBuild` and `ValidateScopes`, PublicAPI and manifest edits.
 
 </details>
 
@@ -491,7 +491,7 @@ REFERENCE FILES:
 <summary>Tasks</summary>
 
 1. Pull request 8: `src/Encina.SchemaRegistry.Avro/Encina.SchemaRegistry.Avro.csproj` (references `Encina.SchemaRegistry.Serialization` and the new `Apache.Avro` package), `Directory.Packages.props` (the `Apache.Avro` PackageVersion, chosen at implementation by the repository's LTS-or-stable rule and checked for the NuGet audit), `Encina.slnx`, `AvroPayloadCodec.cs` (`T : class, ISpecificRecord`; writer schema from `ISpecificRecord.Schema`; encode and decode with the library's specific writer and reader; library exceptions mapped to `payload_invalid` for malformed data and `serialization_failed` otherwise), `ServiceCollectionExtensions.cs` (`AddEncinaAvroSchemaSerializer<T>()`), PublicAPI (2 files), manifest, project references of the three test projects, unit tests (codec, registration with a DI test), guard test (`AvroPayloadCodecGuardTests` and `AvroRegistrationGuardTests` in one file), contract-suite run.
-2. Pull request 9: the same shape for `src/Encina.SchemaRegistry.Protobuf` (`T : class, IMessage<T>, new()`, writer schema from the descriptor, the message-index path from the descriptor's containing-type chain, `Google.Protobuf` already in `Directory.Packages.props`), without the central package edit; its guard test file holds `ProtobufPayloadCodecGuardTests` and `ProtobufRegistrationGuardTests`.
+2. Pull request 9: the same shape for `src/Encina.SchemaRegistry.Protobuf` (`T : class, IMessage<T>, new()`, writer schema from the descriptor, the message-index path from the descriptor's containing-type chain, `Google.Protobuf` already in `Directory.Packages.props`), without the central package edit; its guard test file holds `ProtobufPayloadCodecGuardTests` and `ProtobufRegistrationGuardTests`. A message whose `.proto` file imports other `.proto` files needs schema references, whose registration is #602's (`SchemaReference`); until that is delivered, publishing such a message fails with `serialization_failed` (returned by the codec's `GetWriterSchema`, with `AutoRegister` on or off) and a unit test pins it.
 
 </details>
 
@@ -717,7 +717,7 @@ Order: 1, 2, 3, 4, 5, then 6 and 7, then 8 and 9, then 10 (needs 5), then 11 and
 | Reference | What it defines | Use in this feature |
 |-----------|-----------------|---------------------|
 | Confluent Schema Registry wire format | Magic byte 0, four-byte big-endian schema id, payload; Protobuf message-index array | Phase 2 |
-| Confluent Schema Registry REST API (`POST /subjects/{subject}`, `GET /config/{subject}`) | Exact-schema lookup and the configured compatibility level | Phase 1 |
+| Confluent Schema Registry REST API (`POST /subjects/{subject}`, `GET /config/{subject}?defaultToGlobal=true`) | Exact-schema lookup and the configured compatibility level | Phase 1 |
 | Avro specification, Protocol Buffers | Specific record schemas and descriptors | Phase 5 |
 | ADR-062 | Error category contract (R1, R3, R4, R7; R2 bars `FailedPrecondition` until the #3420 slice amends it) | Error contract of the Summary |
 | ADR-054 (D3, D4) | Telemetry names; tenant tags only where multi-tenancy is on | Phase 4 |
@@ -796,7 +796,7 @@ REFERENCE FILES:
 | 2 | OpenTelemetry | ✅ | Phase 4: counter and spans with `format`, `operation`, `outcome`; no tenant tag, schemas are not tenant data (#4594) |
 | 3 | Structured Logging | ✅ | Phase 4: range 12800-12849 claimed; Kafka ids 4178-4179; error codes only |
 | 4 | Health Checks | ❌ | Not applicable: the serializer has no dependency of its own; registry connectivity is the check of #4594 |
-| 5 | Validation | ✅ | Wire format and payload validated (`invalid_wire_format`, `payload_invalid`); options validated on start; payload validation engine per Design Choice 7 |
+| 5 | Validation | ✅ | Wire format validated (`invalid_wire_format`); Avro and Protobuf payloads checked by their codecs (`payload_invalid`); options validated on start; JSON payload validation per Design Choice 7 (none under option B) |
 | 6 | Resilience | ✅ | Registry calls go through the resilience handler of the #4594 client; the Kafka produce path is unchanged |
 | 7 | Distributed Locks | ❌ | Not applicable: no shared mutable state beyond a capped cache; the registry owns concurrency |
 | 8 | Transactions | ❌ | Not applicable: serialization is independent of any unit of work; the outbox publishes through the publisher unchanged |
