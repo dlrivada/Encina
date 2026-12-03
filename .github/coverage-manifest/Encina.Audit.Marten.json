@@ -4,7 +4,13 @@
   "totalFiles": 42,
   "targets": {
     "unit": 40,
-    "guard": 15
+    "guard": 15,
+    "integration": 75,
+    "property": 94
+  },
+  "justifications": {
+    "integration": "Integration tests run the audit stores and projections on a real Marten PostgreSQL store; measured 77.3 % over the 20 files with coverable lines among the 23 that expect the flag on 2026-11-16, target set to the largest multiple of 5 below it (#2871).",
+    "property": "FsCheck properties run the real EncryptedField and EncryptedFieldDecryptionException over generated inputs (94.9 % on the 2026-11-16 dashboard, 100 % in a local run on 2026-11-18); target set to the CI figure floored."
   },
   "files": {
     "AuditEncryptionScope.cs": {
@@ -189,12 +195,14 @@
       }
     },
     "Diagnostics/MartenAuditLog.cs": {
-      "defaultTests": [
-        "unit",
-        "guard"
-      ],
+      "defaultTests": [],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Source-generated [LoggerMessage] delegates, no logic",
+      "targets": { "unit": 0, "guard": 0 },
+      "justifications": {
+        "unit": "Source-generated [LoggerMessage] partials are not measured as hand-written lines (no cobertura class); the call sites are asserted in the Marten unit tests with a fake logger.",
+        "guard": "Source-generated [LoggerMessage] partials have no parameters to guard."
+      }
     },
     "Diagnostics/MartenAuditMeter.cs": {
       "defaultTests": [
@@ -277,11 +285,11 @@
       "reason": "Health check with mockeable service dependencies",
       "targets": {
         "unit": 90,
-        "guard": 0
+        "guard": 95
       },
       "justifications": {
         "unit": "Unit tests run the healthy and unhealthy paths (measured 95%).",
-        "guard": "No guard test executes this class yet; its constructor null checks are asserted by unit tests."
+        "guard": "Guard tests assert the constructor null check and run CheckHealthAsync for a missing key provider, no keys, a Left and a throwing provider (measured 95.2%)."
       }
     },
     "MartenAuditErrors.cs": {
@@ -323,12 +331,12 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 100,
-        "guard": 0,
+        "guard": 100,
         "integration": 100
       },
       "justifications": {
         "unit": "Unit tests cover null, named and blank policy ids (measured 100%).",
-        "guard": "Internal type: the guard test project has no access to it; the null check is asserted by a unit test.",
+        "guard": "Guard tests reach the internal validator through InternalsVisibleTo: null options throw and a null name validates (measured 100%).",
         "integration": "Every integration test builds the options through the validated registration (measured 100%)."
       }
     },
@@ -341,11 +349,11 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 40,
-        "guard": 0
+        "guard": 25
       },
       "justifications": {
         "unit": "Unit tests run the purge cycle with a mocked store (measured 42%); the timer loop needs a running host.",
-        "guard": "The existing guard tests use reflection and execute no package code."
+        "guard": "Guard tests run the four constructor null checks and the valid construction (28.57% measured); the purge cycle is partly covered by the unit flag and the timer loop needs a running host."
       }
     },
     "MartenOperationAuditStore.cs": {
@@ -429,12 +437,12 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 100,
-        "guard": 0,
+        "guard": 75,
         "integration": 80
       },
       "justifications": {
         "unit": "Unit tests drive every branch of the guard with a substituted store and with a real Marten store built by the container (measured 100%).",
-        "guard": "Internal type: the guard test project has no access to it; its constructor null checks and its branches are asserted by unit tests.",
+        "guard": "Guard tests assert the three constructor null checks, SkippingFlags(null) and the lifecycle steps with no skipping flag (measured 76.3%); the violation and opt-out branches are covered by the unit flag.",
         "integration": "Integration tests start the guard against a real Marten store built by the container, with the flags set before and after the audit registration, left at Marten's defaults, and with the explicit opt-out (measured 83.7%); the remaining lines are the unverifiable-options branch, which needs a store whose options are not StoreOptions."
       }
     },
@@ -463,12 +471,12 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 95,
-        "guard": 0,
+        "guard": 100,
         "integration": 100
       },
       "justifications": {
         "unit": "Unit tests run the registration of every projection.",
-        "guard": "No guard test executes this class; its null checks are asserted by unit tests.",
+        "guard": "Guard tests execute the constructor and Configure null checks and a full Configure on a real StoreOptions (100% measured); no code is left for another flag.",
         "integration": "Every integration test builds a store through this configuration, including the fail-closed error policy (measured 100%)."
       }
     },
@@ -535,12 +543,12 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 100,
-        "guard": 0,
+        "guard": 100,
         "integration": 14
       },
       "justifications": {
         "unit": "NewId and IsValid are executed by every id and field-set test (measured 100%).",
-        "guard": "Internal type and the guard test project has no InternalsVisibleTo, so no guard test can execute it.",
+        "guard": "Guard tests reach the internal id factory through InternalsVisibleTo: a null time provider throws and a valid one creates a version 7 id (measured 100%).",
         "integration": "The fresh-store table test calls NewId; the field-set lookup is covered by unit tests (measured 14.8%)."
       }
     },

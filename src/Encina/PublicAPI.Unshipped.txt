@@ -292,9 +292,11 @@ const Encina.EncinaErrorCodes.AuthorizationUnauthenticated = "encina.authorizati
 const Encina.EncinaErrorCodes.AuthorizationForbidden = "encina.authorization.forbidden" -> string!
 const Encina.EncinaErrorCodes.AuthorizationPolicyFailed = "encina.authorization.policy_failed" -> string!
 const Encina.EncinaErrorCodes.AuthorizationResourceDenied = "encina.authorization.resource_denied" -> string!
+const Encina.EncinaErrorCodes.ValidationFailed = "encina.validation.failed" -> string!
 static Encina.EncinaErrors.Forbidden(string? policy = null, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? details = null) -> Encina.EncinaError
 static Encina.EncinaErrors.Unauthenticated(System.Collections.Generic.IReadOnlyDictionary<string!, object?>? details = null) -> Encina.EncinaError
 static Encina.EncinaErrors.Unauthorized(System.Collections.Generic.IReadOnlyDictionary<string!, object?>? details = null) -> Encina.EncinaError
+static Encina.EncinaErrors.Validation(string! message, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? details = null) -> Encina.EncinaError
 Encina.Modules.IModuleHandlerRegistry
 Encina.Modules.IModuleHandlerRegistry.BelongsToModule(System.Type! handlerType, string! moduleName) -> bool
 Encina.Modules.IModuleHandlerRegistry.BelongsToModule<TModule>(System.Type! handlerType) -> bool
@@ -2288,3 +2290,10 @@ Encina.ErrorCategory.Validation = 1 -> Encina.ErrorCategory
 static Encina.EncinaErrorExtensions.GetCategory(this Encina.EncinaError error) -> Encina.ErrorCategory
 static Encina.EncinaErrors.Create(string! code, Encina.ErrorCategory category, string! message, System.Exception? exception = null, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? details = null) -> Encina.EncinaError
 static Encina.EncinaErrors.FromException(string! code, Encina.ErrorCategory category, System.Exception! exception, string? message = null, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? details = null) -> Encina.EncinaError
+Encina.ErrorCategoryHttp
+static Encina.ErrorCategoryHttp.GetReasonPhrase(int statusCode) -> string!
+static Encina.ErrorCategoryHttp.GetResponseHeaders(Encina.EncinaError error, int effectiveStatusCode) -> System.Collections.Generic.IReadOnlyList<System.Collections.Generic.KeyValuePair<string!, string!>>!
+static Encina.ErrorCategoryHttp.GetStatusCode(this Encina.EncinaError error) -> int
+static Encina.ErrorCategoryHttp.GetStatusCode(Encina.ErrorCategory category) -> int
+override Encina.Sharding.ShardInfo.ToString() -> string!
+override Encina.Sharding.TimeBased.ShardTierInfo.ToString() -> string!

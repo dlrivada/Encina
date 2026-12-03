@@ -49,11 +49,11 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 100,
-        "guard": 0
+        "guard": 85
       },
       "justifications": {
         "unit": "Every line of CacheConfiguration key generation is exercised, including the escaped tenant and user segments.",
-        "guard": "GenerateKey has no ArgumentNullException guards; the request is nullable by design, so there is no guard surface in this file."
+        "guard": "Guard tests assert the valid results of GenerateKey for a null request, a custom generator and a tenant segment (measured 85%); the VaryByUser identity branch is covered by the unit flag."
       }
     },
     "Attributes/CacheAttribute.cs": {
@@ -104,7 +104,15 @@
         "contract"
       ],
       "defaultRule": "*PipelineBehavior.cs",
-      "reason": "Mediator pipeline with mockeable next delegate"
+      "reason": "Mediator pipeline with mockeable next delegate",
+      "targets": {
+        "unit": 100,
+        "guard": 17
+      },
+      "justifications": {
+        "unit": "Every line is exercised by the unit tests: the pass-through, replay, in-flight, store and error-swallowing paths, the Left store path for reference responses (#4646) and the JSON round trip of the cached entry (#4558).",
+        "guard": "Constructor and Handle null guards, plus the valid null TimeProvider case, are the only guard surface (measured 17%); the remaining lines are covered by the unit flag."
+      }
     },
     "Behaviors/QueryCachingPipelineBehavior.cs": {
       "defaultTests": [
@@ -117,12 +125,12 @@
       "targets": {
         "unit": 98,
         "guard": 20,
-        "contract": 0
+        "contract": 75
       },
       "justifications": {
         "unit": "Security-relevant bypasses (VaryByUser, missing tenant under multi-tenancy, identity race), key isolation, sliding expiration and cache-error paths are unit tested; the only uncovered line is the rethrow inside the cache-store catch when ThrowOnCacheErrors is set (measured 99%).",
         "guard": "The guard surface is the constructor's four required-parameter null checks and the request, context and nextStep checks in Handle; every other path is behavior, not argument validation, so guard tests reach only those lines.",
-        "contract": "The behavior implements no Encina-owned abstract contract beyond IPipelineBehavior, whose contract is asserted on the core dispatcher; its observable rules (bypass, per-user isolation, identity race) are behavioral and covered by unit tests, so no contract target applies."
+        "contract": "Contract tests run the real behavior as an IPipelineBehavior: a hit skips the next step, a Left is never cached and a disabled or attribute-less request passes through (measured 78.2%); the security bypass paths are covered by the unit flag."
       }
     },
     "Behaviors/IdentityPinnedRequestContext.cs": {
@@ -174,11 +182,11 @@
       "reason": "Static redaction helper used by every cache log site",
       "targets": {
         "unit": 100,
-        "guard": 0
+        "guard": 100
       },
       "justifications": {
         "unit": "Five-line pure function; every branch is a unit test case.",
-        "guard": "The key parameter is nullable by design and the helper returns an empty string, so there is no null-guard throw to cover; the null and empty cases are unit tested."
+        "guard": "Guard tests assert that a null or empty key returns an empty string and that tenant and user segments are masked (measured 100%)."
       }
     },
     "KeyGeneration/CacheUserIdentity.cs": {

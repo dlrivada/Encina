@@ -6,7 +6,11 @@
     "contract": 15,
     "guard": 20,
     "property": 15,
-    "unit": 70
+    "unit": 70,
+    "integration": 65
+  },
+  "justifications": {
+    "integration": "Integration tests exercise the orchestrators, processors and pipeline behaviors of the 26 files that expect the flag against real provider databases; measured 68.8 % on 2026-11-16 (dashboard run), target set to the largest multiple of 5 below it (#2871)."
   },
   "files": {
     "Auditing/AuditingOptions.cs": {
@@ -76,7 +80,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 95,
+        "guard": 5
+      },
+      "justifications": {
+        "unit": "Unit tests drive every route outcome, including the no-match, handler-failure, cancellation, default-route and parallel-evaluation error categories (measured 100%).",
+        "guard": "Guard tests reach only the constructor and RouteAsync argument checks; routing and failure paths are covered by the unit flag (measured 5%)."
+      }
     },
     "ContentRouter/ContentRouterBuilder.cs": {
       "defaultTests": [
@@ -161,11 +173,11 @@
       "reason": "Property bag for dead letter queries",
       "targets": {
         "unit": 95,
-        "guard": 0
+        "guard": 100
       },
       "justifications": {
         "unit": "Unit tests reach the filter through every property combination, since the file is a plain property bag with no branching.",
-        "guard": "The filter is a property bag with no reference-type parameter to guard."
+        "guard": "Guard tests drive CopyWith and every factory method and reach 100% (measured), so no line stays uncovered by the guard flag."
       }
     },
     "DeadLetter/DeadLetterInputs.cs": {
@@ -178,12 +190,12 @@
       "reason": "Input rules (UTC instants, trimmed identity values) the orchestrator and manager apply before any store call",
       "targets": {
         "unit": 95,
-        "guard": 0,
+        "guard": 75,
         "integration": 60
       },
       "justifications": {
         "unit": "Unit tests drive every accepted and rejected input of both rules and the filter validation.",
-        "guard": "Internal static helper with no public surface; its argument handling is exercised through the unit tests.",
+        "guard": "Guard tests assert the ArgumentException and parameter name of RequireUtc, RequireTrimmed and ValidateFilter; the AsUtc kind mapping is covered by the unit flag (measured 77.8%).",
         "integration": "The store contract facts run the rules through the orchestrator against the ten real stores."
       }
     },
@@ -207,12 +219,12 @@
       "defaultRule": "*.cs",
       "reason": "Dead letter manager with capture, replay and cleanup",
       "targets": {
-        "unit": 92,
+        "unit": 97,
         "guard": 10,
         "integration": 40
       },
       "justifications": {
-        "unit": "Unit tests drive every capture, replay and cleanup branch against a mocked store, including the store-error paths.",
+        "unit": "Unit tests drive every capture, replay and cleanup branch against a mocked store, including the store-error paths, and the category tests of #3724 assert the code and category of each error through the real producer.",
         "guard": "Only the constructor and argument checks are reachable by guard tests.",
         "integration": "The end-to-end tests drive capture, replay and cleanup through the real services, which covers the store interaction paths."
       }
@@ -242,12 +254,12 @@
       "defaultRule": "*.cs",
       "reason": "Dead letter orchestrator coordinating capture and replay",
       "targets": {
-        "unit": 92,
+        "unit": 96,
         "guard": 10,
         "integration": 40
       },
       "justifications": {
-        "unit": "Unit tests drive every orchestration branch against mocked collaborators.",
+        "unit": "Unit tests drive every orchestration branch against mocked collaborators, and the category tests of #3724 assert the code and category of each error through the real producer.",
         "guard": "Only the constructor and argument checks are reachable by guard tests.",
         "integration": "The integration tests run the orchestrator through the real services, which reaches its dispatch and replay paths."
       }
@@ -274,12 +286,12 @@
       "defaultRule": "*.cs",
       "reason": "Captures the terminal failures of the built-in sources into the dead letter queue",
       "targets": {
-        "unit": 95,
+        "unit": 97,
         "guard": 25,
         "integration": 70
       },
       "justifications": {
-        "unit": "Unit tests drive every IntegrateWith* flag, the duplicate capture, a store Left, a throwing capture and the caller's cancellation (measured 98%).",
+        "unit": "Unit tests drive every IntegrateWith* flag, the duplicate capture, a store Left, a throwing capture and the caller's cancellation, and the category tests of #3724 assert the code and category of each error through the real producer (measured 98%).",
         "guard": "Only the constructor and the argument checks of the three capture methods are guard-reachable (measured 29%).",
         "integration": "The ten-provider end-to-end tests capture each source through the real store; the thrown-capture and rejected-capture branches (dlq.capture_failed, dlq.capture_rejected) are reached by unit tests only (measured 72%)."
       }
@@ -387,10 +399,10 @@
         "unit"
       ],
       "defaultRule": "*.cs",
-      "reason": "Source-generated LoggerMessage definitions of the purge service (EventIds 2107-2112)",
+      "reason": "Source-generated LoggerMessage definitions of the purge service (EventIds 10907-10912)",
       "targets": { "unit": 0 },
       "justifications": {
-        "unit": "The class is marked ExcludeFromCodeCoverage because the LoggerMessage members are generated boilerplate, so it has no coverable lines; the log calls (2107-2112, including the 2112 no-progress warning) are asserted through the service and cycle tests."
+        "unit": "The class is marked ExcludeFromCodeCoverage because the LoggerMessage members are generated boilerplate, so it has no coverable lines; the log calls (10907-10912, including the 10912 no-progress warning) are asserted through the service and cycle tests."
       }
     },
     "Diagnostics/MessagePurgeMetrics.cs": {
@@ -684,10 +696,10 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Orchestrator with injectable store, factory and serializer",
-      "targets": { "unit": 95, "guard": 15, "integration": 75 },
+      "targets": { "unit": 100, "guard": 30, "integration": 75 },
       "justifications": {
-        "unit": "Pure-logic part covered without a database; the orchestration paths run against a fake store.",
-        "guard": "Only the constructor and argument checks are guard-reachable.",
+        "unit": "The orchestration paths run against a fake store with the real serializer; the round trip of every cached error category, the missing-field and the unknown-value replay of #4247 are asserted through the real orchestrator (measured 100% unit).",
+        "guard": "The constructor and argument checks plus one guard test that replays a cached error through the real orchestrator and serializer with null metadata (measured 34%); the store and retry paths are not guard-reachable.",
         "integration": "Real-database retry contract tests drive the store through the orchestrator; the uncovered lines are provider error branches."
       }
     },
@@ -778,13 +790,13 @@
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
       "targets": {
-        "unit": 98,
+        "unit": 99,
         "guard": 15,
         "integration": 80
       },
       "justifications": {
         "unit": "Unit tests drive delivery, every failure kind, the Retry-After ceiling, exhaustion with and without the dead letter capture, store errors and cancellation (measured 100%).",
-        "guard": "The processor is internal; guard tests reach it only through the orchestrator's argument checks (measured 19%).",
+        "guard": "The processor has no argument checks of its own, so guard tests reach only the lines run through the orchestrator's argument checks (measured 16.38%); delivery and failure paths stay with the unit and integration flags.",
         "integration": "Real outbox stores run the batch to exhaustion and dead-lettering; the cancellation branches stay unit-only (measured 82%)."
       }
     },
@@ -826,13 +838,13 @@
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
       "targets": {
-        "unit": 85,
-        "guard": 10,
+        "unit": 88,
+        "guard": 20,
         "integration": 70
       },
       "justifications": {
-        "unit": "Provider processors run their cycles against fake stores; the host-loop delay and error-logging lines stay uncovered (measured 86%).",
-        "guard": "Only the constructor checks are guard-reachable (measured 13%).",
+        "unit": "Provider processors run their cycles against fake stores; the host-loop delay and error-logging lines stay uncovered.",
+        "guard": "Guard tests reach 24.19% (measured) through the constructor null checks and the MaxRetryDelay/BaseRetryDelay option validation; the processing cycle and host loop stay with the unit and integration flags.",
         "integration": "Provider processor tests run real cycles against the databases (measured 71%)."
       }
     },
@@ -893,8 +905,8 @@
       "reason": "One batched purge cycle over IInboxStore",
       "targets": { "unit": 95, "property": 85, "contract": 85, "integration": 70 },
       "justifications": {
-        "unit": "Unit tests cover the drain loop, the short-batch stop, the no-progress stop on a repeated batch (EventId 2112), each Left branch, SaveChangesAsync after every remove and cancellation.",
-        "property": "FsCheck properties drain any backlog in backlog/batchSize+1 fetches with one save per non-empty batch, stop on the first batch of already-tried ids (EventId 2112) and never while a batch has a new id, and stop at the first Left of the fetch, remove or save on any batch (measured 100%).",
+        "unit": "Unit tests cover the drain loop, the short-batch stop, the no-progress stop on a repeated batch (EventId 10912), each Left branch, SaveChangesAsync after every remove and cancellation.",
+        "property": "FsCheck properties drain any backlog in backlog/batchSize+1 fetches with one save per non-empty batch, stop on the first batch of already-tried ids (EventId 10912) and never while a batch has a new id, and stop at the first Left of the fetch, remove or save on any batch (measured 100%).",
         "contract": "Contract tests pin the IInboxStore contract: fetch with the batch size, remove exactly the ids read, save after every remove, stop at the first Left of each call; the no-progress guard and cancellation are covered by the property and unit flags.",
         "integration": "The same end-to-end purge drives one batch to a short batch against each real inbox store; the Left branches, the no-progress stop and cancellation are covered by unit tests only (measured 76%)."
       }
@@ -1043,11 +1055,11 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Internal ambient marker for a delayed-retry re-dispatch",
-      "targets": { "unit": 95, "property": 95, "guard": 0, "contract": 0 },
+      "targets": { "unit": 95, "property": 95, "guard": 85, "contract": 0 },
       "justifications": {
         "unit": "Chain and marker tests execute every line (measured 100%).",
         "property": "FsCheck properties cover marker binding, reporting and disposal (measured 100%).",
-        "guard": "Internal type; GuardTests has no InternalsVisibleTo for this package and Begin's null check is exercised by the unit tests.",
+        "guard": "Guard tests cover Begin's null check and the marker scope; Report, the struct-value match and the Attempt accessors are covered by the unit and property flags (measured 85%).",
         "contract": "Internal type with no public contract."
       }
     },
@@ -1058,11 +1070,11 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 100, "guard": 0, "contract": 0, "property": 0, "integration": 0 },
+      "targets": { "unit": 100, "guard": 20, "contract": 100, "property": 0, "integration": 0 },
       "justifications": {
         "unit": "Store/factory scheduling and saturation paths are all covered by DelayedRetrySchedulerTests (measured 100%).",
-        "guard": "GuardTests measure 0% on this file: the scheduler's public methods are exercised only through unit tests (measured 0%).",
-        "contract": "No public contract test for this implementation; the IDelayedRetryScheduler contract is exercised via unit tests.",
+        "guard": "Guard tests cover the constructor and ScheduleRetryAsync null checks; the scheduling, serialization and cancel paths need a store and are covered by the unit flag (measured 23%).",
+        "contract": "DelayedRetrySchedulerContractTests drives schedule, saturation and cancel (measured 100%), and store persistence stays with the integration flag.",
         "property": "DelayedRetryChainProperties covers the chain, not this thin scheduler.",
         "integration": "Store persistence is covered per provider by the delayed-retry store integration tests."
       }
@@ -1075,11 +1087,11 @@
       "reason": "Internal hosted startup check of the delayed retry store, factory and IEncina (ADR-050)",
       "targets": {
         "unit": 95,
-        "guard": 0
+        "guard": 95
       },
       "justifications": {
         "unit": "DelayedRetryRegistrationTests start the check with the store, the factory, IEncina, any combination of them missing, with the flag off and with an empty DelayedRetries array, and through a real host (measured 100%).",
-        "guard": "The type is internal and the guard test project has no access to internals; its constructor null checks are asserted in the unit project (DelayedRetryRegistrationTests.StartupCheck_WithNullArguments_Throws)."
+        "guard": "Guard tests reach 97.37% through the constructor null checks (measured), the log definition class is excluded from coverage, and the startup branches stay with the unit flag."
       }
     },
     "Recoverability/RecoverabilityRegistrationCheck.cs": {
@@ -1090,11 +1102,11 @@
       "reason": "Internal hosted startup check that Recoverability is registered once (ADR-050) and the duplicate-detection rule shared with the registration methods",
       "targets": {
         "unit": 95,
-        "guard": 0
+        "guard": 90
       },
       "justifications": {
-        "unit": "RecoverabilityDuplicateRegistrationTests cover the registration-time rule for the behavior, the options instance, the closed and keyed registrations that are not counted, and the hosted check through a real host (clean start, raw duplicate of the behavior or the instance failing the start with EventId 5458).",
-        "guard": "The type is internal and the guard test project has no access to internals; its constructor null checks are asserted in the unit project (RecoverabilityDuplicateRegistrationTests.Check_WithoutAServiceCollection_RejectsNullArguments)."
+        "unit": "RecoverabilityDuplicateRegistrationTests cover the registration-time rule for the behavior, the options instance, the closed and keyed registrations that are not counted, and the hosted check through a real host (clean start, raw duplicate of the behavior or the instance failing the start with EventId 12058).",
+        "guard": "Guard tests reach 94.12% through the constructor null checks (measured), and the duplicate-registration failure path with the behavior stays with the unit flag."
       }
     },
     "Recoverability/FailedMessage.cs": {
@@ -1122,12 +1134,12 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 95, "contract": 70, "property": 45, "guard": 0 },
+      "targets": { "unit": 95, "contract": 70, "property": 45, "guard": 45 },
       "justifications": {
         "unit": "Every line runs through the behavior, processor and chain tests (measured 100%).",
         "contract": "Contract tests exercise the public surface (measured 74%).",
         "property": "A property covers RestoreChain and the delayed counter; the rest is unit-tested (measured 48%).",
-        "guard": "The only public constructor parameter is an optional TimeProvider; RestoreChain is internal, so no guard applies."
+        "guard": "Guard tests cover CreateFailedMessage and AbsorbRedispatch null checks and the optional TimeProvider; the retry counters and history are covered by the unit, contract and property flags (measured 48.7%)."
       }
     },
     "Recoverability/RecoverabilityOptions.cs": {
@@ -1151,9 +1163,9 @@
       ],
       "defaultRule": "*PipelineBehavior.cs",
       "reason": "Mediator pipeline with mockeable next delegate",
-      "targets": { "unit": 95, "guard": 5, "contract": 65 },
+      "targets": { "unit": 98, "guard": 5, "contract": 65 },
       "justifications": {
-        "unit": "Unit tests cover immediate retries, delayed scheduling, permanent failure, the re-dispatch marker and the Retry-After ceiling (measured 100%).",
+        "unit": "Unit tests cover immediate retries, delayed scheduling, permanent failure, the re-dispatch marker and the Retry-After ceiling, and the category tests of #3724 assert the code and category of each error through the real producer (measured 100%).",
         "guard": "Only constructor guards exist (measured 6%); Handle takes the pipeline-supplied arguments.",
         "contract": "Contract tests cover the pipeline behavior contract (measured 67%)."
       }
@@ -1237,7 +1249,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 95,
+        "guard": 70
+      },
+      "justifications": {
+        "unit": "Unit tests run whole slips, steps, compensation and the cancellation and failure error categories; the unreachable Right branch that builds routingslip.step_failed cannot be asserted through a public result, so the completeness static scan is its check (measured 99%).",
+        "guard": "Guard tests reach the constructor and RunAsync argument checks and the runs they start (measured 72%)."
+      }
     },
     "RoutingSlip/RoutingSlipStatus.cs": {
       "defaultTests": [
@@ -1321,7 +1341,7 @@
       "reason": "Default: assume testable with mocks",
       "targets": { "unit": 95, "guard": 10 },
       "justifications": {
-        "unit": "Every failure path is driven through a stateful in-memory saga store: step failure, throwing compensation, orchestrator errors, cancellation and exception handlers.",
+        "unit": "Every failure path is driven through a stateful in-memory saga store: step failure, throwing compensation, orchestrator errors, cancellation and exception handlers. The unreachable Right branch that builds saga.step_failed cannot be asserted through a public result, so the completeness static scan is its check.",
         "guard": "Only the constructor and RunAsync argument checks are guardable; the rest of the runner takes no external arguments."
       }
     },
@@ -1367,12 +1387,12 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 95,
-        "guard": 0,
+        "guard": 20,
         "integration": 65
       },
       "justifications": {
-        "unit": "Unit tests drive pass-through without a handler, handler failure and cancellation, and the dead letter wiring with the flag on and off (measured 100%).",
-        "guard": "The dispatcher is internal and only resolved through DI, so guard tests cannot reach it (measured 0%).",
+        "unit": "Unit tests drive pass-through without a handler, handler failure and cancellation, and the dead letter wiring with the flag on and off (measured 100%). The saga.not_found error embedded in its dead letter record cannot be asserted through a public result, so the completeness static scan is its check.",
+        "guard": "Guard tests cover the constructor and DispatchAsync null checks; handler invocation, dead letter wiring and failure branches are covered by the unit and integration flags (measured 24%).",
         "integration": "The ten-provider saga-not-found scenario dispatches through the registered dispatcher; the failure and cancellation branches are unit-only (measured 70%)."
       }
     },
@@ -1389,7 +1409,7 @@
         "integration": 30
       },
       "justifications": {
-        "unit": "Every lifecycle transition, the not-found and invalid-status paths and the dead letter capture of a failed saga run against a fake store (measured 94%).",
+        "unit": "Every lifecycle transition, the not-found and invalid-status paths and the dead letter capture of a failed saga run against a fake store (measured 94%). The error embedded in the dead letter record of FailAsync cannot be asserted through a public result, so the completeness static scan is its check.",
         "guard": "Guard tests reach the constructor and the argument checks of the public operations (measured 48%).",
         "integration": "The saga store and dead letter end-to-end suites start and fail sagas on real databases; stuck and expired saga queries are covered by the store suites and unit tests (measured 35% in the suites run for this change)."
       }
@@ -1448,7 +1468,15 @@
         "guard"
       ],
       "defaultRule": "*Result.cs",
-      "reason": "Result type"
+      "reason": "Result type",
+      "targets": {
+        "unit": 95,
+        "guard": 70
+      },
+      "justifications": {
+        "unit": "Unit tests build every success and failure result of the scatter handlers (measured 100%).",
+        "guard": "Guard tests cover the Failure error guard and its valid result; the rest of the result type is covered by the unit flag (measured 77%)."
+      }
     },
     "ScatterGather/ScatterGatherBuilder.cs": {
       "defaultTests": [
@@ -1456,7 +1484,15 @@
         "guard"
       ],
       "defaultRule": "*Builder.cs",
-      "reason": "Fluent builder with validation"
+      "reason": "Fluent builder with validation",
+      "targets": {
+        "unit": 95,
+        "guard": 55
+      },
+      "justifications": {
+        "unit": "Unit tests drive every builder method and the TakeFirst, TakeBest and TakeMax gather handlers, including the derived category of all_scatters_failed (measured 98%).",
+        "guard": "Guard tests cover the null and empty argument checks of the fluent methods; the gather handlers are covered by the unit flag (measured 56%)."
+      }
     },
     "ScatterGather/ScatterGatherErrorCodes.cs": {
       "defaultTests": [
@@ -1464,6 +1500,19 @@
       ],
       "defaultRule": "*ErrorCodes.cs",
       "reason": "Error code constants"
+    },
+    "ScatterGather/ScatterGatherFailureCategory.cs": {
+      "defaultTests": [
+        "unit"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Internal helper that derives the category of an aggregate scatter-gather failure (ADR-062, #3723)",
+      "targets": {
+        "unit": 95
+      },
+      "justifications": {
+        "unit": "Unit tests reach it through the real runner and builder: same category, mixed categories, no categories, timeout cut (measured 100%)."
+      }
     },
     "ScatterGather/ScatterGatherLog.cs": {
       "defaultTests": [
@@ -1494,7 +1543,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 90,
+        "guard": 35
+      },
+      "justifications": {
+        "unit": "Unit tests run every strategy, timeout, cancellation and failure path through the real runner, including the derived category of quorum_not_reached and all_scatters_failed (measured 91%).",
+        "guard": "Guard tests reach the constructor and ExecuteAsync argument checks (measured 39%)."
+      }
     },
     "Scheduling/CompiledExpressionScheduledMessageDispatcher.cs": {
       "defaultTests": [
@@ -1502,7 +1559,12 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 95, "guard": 5 },
+      "justifications": {
+        "unit": "Unknown request shape, notification and request dispatch and the delegate cache are driven with a substitute IEncina (measured 100%).",
+        "guard": "Only the constructor and argument null checks are guard-reachable (measured 6.9%)."
+      }
     },
     "Scheduling/ExponentialBackoffRetryPolicy.cs": {
       "defaultTests": [

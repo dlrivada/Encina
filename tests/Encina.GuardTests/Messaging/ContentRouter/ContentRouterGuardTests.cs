@@ -32,9 +32,42 @@ public class ContentRouterGuardTests
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("logger");
     }
 
+    [Fact]
+    public void ContentRouter_NullTimeProvider_UsesSystemDefault()
+    {
+        var act = () => new ContentRouterClass(
+            new ContentRouterOptions(), NullLogger<ContentRouterClass>.Instance, timeProvider: null);
+
+        Should.NotThrow(act);
+    }
+
     #endregion
 
     #region ContentRouter.RouteAsync
+
+    [Fact]
+    public async Task RouteAsync_UnitOverload_NullDefinition_ThrowsArgumentNullException()
+    {
+        var router = CreateRouter();
+
+        var act = async () => await router.RouteAsync<TestMessage>(null!, new TestMessage());
+
+        (await Should.ThrowAsync<ArgumentNullException>(act)).ParamName.ShouldBe("definition");
+    }
+
+    [Fact]
+    public async Task RouteAsync_UnitOverload_NullMessage_ThrowsArgumentNullException()
+    {
+        var router = CreateRouter();
+        var definition = ContentRouterBuilder.Create<TestMessage, Unit>()
+            .When(_ => true)
+            .RouteTo(_ => Either<EncinaError, Unit>.Right(Unit.Default))
+            .Build();
+
+        var act = async () => await router.RouteAsync<TestMessage>(definition, null!);
+
+        (await Should.ThrowAsync<ArgumentNullException>(act)).ParamName.ShouldBe("message");
+    }
 
     [Fact]
     public async Task RouteAsync_NullDefinition_ThrowsArgumentNullException()

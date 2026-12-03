@@ -113,7 +113,9 @@ public sealed class SagaOrchestrator
 
         var sagaId = Guid.NewGuid();
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var serializedData = _messageSerializer.Serialize(data);
+        // The runtime type, not TSagaData, so saga data typed as a base class is stored complete and
+        // encrypted when its concrete type is marked (#3780).
+        var serializedData = _messageSerializer.SerializeAsRuntimeType(data);
 
         var effectiveTimeout = timeout ?? _options.DefaultSagaTimeout;
         var timeoutAtUtc = effectiveTimeout.HasValue ? now.Add(effectiveTimeout.Value) : (DateTime?)null;
@@ -158,38 +160,11 @@ public sealed class SagaOrchestrator
         where TSagaData : class
     {
         var stateResult = await _store.GetAsync(sagaId, cancellationToken).ConfigureAwait(false);
-        if (stateResult.IsLeft)
-            return stateResult.LeftToArray()[0];
+        var advanced = stateResult.Bind(stateOpt => AdvanceState(sagaId, stateOpt, updateData));
+        if (advanced.IsLeft)
+            return advanced.LeftToArray()[0];
 
-        var stateOpt = stateResult.Match(Right: o => o, Left: _ => Option<ISagaState>.None);
-        if (stateOpt.IsNone)
-        {
-            Log.SagaNotFound(_logger, sagaId);
-            return EncinaErrors.Create(SagaErrorCodes.NotFound, $"Saga {sagaId} not found");
-        }
-
-        var state = stateOpt.Match(Some: s => s, None: () => default!);
-
-        if (state.Status != SagaStatus.Running)
-        {
-            Log.SagaNotRunning(_logger, sagaId, state.Status);
-            return EncinaErrors.Create(SagaErrorCodes.InvalidStatus, $"Saga is not running (status: {state.Status})");
-        }
-
-        var data = _messageSerializer.Deserialize<TSagaData>(state.Data);
-        if (data == null)
-        {
-            return EncinaErrors.Create(SagaErrorCodes.DeserializationFailed, "Failed to deserialize saga data");
-        }
-
-        if (updateData != null)
-        {
-            data = updateData(data);
-            state.Data = _messageSerializer.Serialize(data);
-        }
-
-        state.CurrentStep++;
-        state.LastUpdatedAtUtc = _timeProvider.GetUtcNow().UtcDateTime;
+        var (state, data) = advanced.RightToArray()[0];
 
         var updateResult = await _store.UpdateAsync(state, cancellationToken).ConfigureAwait(false);
         if (updateResult.IsLeft)
@@ -198,6 +173,44 @@ public sealed class SagaOrchestrator
         Log.SagaAdvanced(_logger, sagaId, state.CurrentStep);
 
         return new SagaAdvanceResult<TSagaData>(sagaId, state.CurrentStep, data);
+    }
+
+    // The in-memory part of AdvanceAsync: checks the loaded saga, applies the update and moves it one step on.
+    private Either<EncinaError, (ISagaState State, TSagaData Data)> AdvanceState<TSagaData>(
+        Guid sagaId,
+        Option<ISagaState> stateOpt,
+        Func<TSagaData, TSagaData>? updateData)
+        where TSagaData : class
+    {
+        if (stateOpt.Case is not ISagaState state)
+        {
+            Log.SagaNotFound(_logger, sagaId);
+            return EncinaErrors.Create(SagaErrorCodes.NotFound, ErrorCategory.NotFound, $"Saga {sagaId} not found");
+        }
+
+        if (state.Status != SagaStatus.Running)
+        {
+            Log.SagaNotRunning(_logger, sagaId, state.Status);
+            return EncinaErrors.Create(SagaErrorCodes.InvalidStatus, ErrorCategory.Conflict, $"Saga is not running (status: {state.Status})");
+        }
+
+        var data = _messageSerializer.Deserialize<TSagaData>(state.Data);
+        if (data == null)
+        {
+            return EncinaErrors.Create(SagaErrorCodes.DeserializationFailed, ErrorCategory.Internal, "Failed to deserialize saga data");
+        }
+
+        if (updateData != null)
+        {
+            data = updateData(data);
+            // The runtime type, not TSagaData, so updated data of a marked derived type is encrypted (#3780).
+            state.Data = _messageSerializer.SerializeAsRuntimeType(data);
+        }
+
+        state.CurrentStep++;
+        state.LastUpdatedAtUtc = _timeProvider.GetUtcNow().UtcDateTime;
+
+        return (state, data);
     }
 
     /// <summary>
@@ -217,14 +230,14 @@ public sealed class SagaOrchestrator
         var stateOpt = stateResult.Match(Right: o => o, Left: _ => Option<ISagaState>.None);
         if (stateOpt.IsNone)
         {
-            return EncinaErrors.Create(SagaErrorCodes.NotFound, $"Saga {sagaId} not found");
+            return EncinaErrors.Create(SagaErrorCodes.NotFound, ErrorCategory.NotFound, $"Saga {sagaId} not found");
         }
 
         var state = stateOpt.Match(Some: s => s, None: () => default!);
 
         if (state.Status != SagaStatus.Running)
         {
-            return EncinaErrors.Create(SagaErrorCodes.InvalidStatus, $"Saga is not running (status: {state.Status})");
+            return EncinaErrors.Create(SagaErrorCodes.InvalidStatus, ErrorCategory.Conflict, $"Saga is not running (status: {state.Status})");
         }
 
         state.Status = SagaStatus.Completed;
@@ -266,7 +279,7 @@ public sealed class SagaOrchestrator
 
         if (state.Status is not (SagaStatus.Running or SagaStatus.Compensating))
         {
-            return EncinaErrors.Create(SagaErrorCodes.InvalidStatus, $"Cannot compensate saga with status: {state.Status}");
+            return EncinaErrors.Create(SagaErrorCodes.InvalidStatus, ErrorCategory.Conflict, $"Cannot compensate saga with status: {state.Status}");
         }
 
         state.Status = SagaStatus.Compensating;
@@ -291,7 +304,7 @@ public sealed class SagaOrchestrator
         var stateOpt = stateResult.Match(Right: o => o, Left: _ => Option<ISagaState>.None);
         if (stateOpt.IsNone)
         {
-            return EncinaErrors.Create(SagaErrorCodes.NotFound, $"Saga {sagaId} not found");
+            return EncinaErrors.Create(SagaErrorCodes.NotFound, ErrorCategory.NotFound, $"Saga {sagaId} not found");
         }
 
         return Right<EncinaError, ISagaState>(stateOpt.Match(Some: s => s, None: () => default!));
@@ -314,14 +327,14 @@ public sealed class SagaOrchestrator
         var stateOpt = stateResult.Match(Right: o => o, Left: _ => Option<ISagaState>.None);
         if (stateOpt.IsNone)
         {
-            return EncinaErrors.Create(SagaErrorCodes.NotFound, $"Saga {sagaId} not found");
+            return EncinaErrors.Create(SagaErrorCodes.NotFound, ErrorCategory.NotFound, $"Saga {sagaId} not found");
         }
 
         var state = stateOpt.Match(Some: s => s, None: () => default!);
 
         if (state.Status != SagaStatus.Compensating)
         {
-            return EncinaErrors.Create(SagaErrorCodes.InvalidStatus, "Saga is not in compensating state");
+            return EncinaErrors.Create(SagaErrorCodes.InvalidStatus, ErrorCategory.Conflict, "Saga is not in compensating state");
         }
 
         state.CurrentStep--;
@@ -403,7 +416,7 @@ public sealed class SagaOrchestrator
             state.SagaType,
             state.Data,
             new DeadLetterContext(
-                EncinaErrors.Create(errorCode, "Saga failed"),
+                EncinaErrors.Create(errorCode, ErrorCategory.Internal, "Saga failed"),
                 Exception: null,
                 DeadLetterSourcePatterns.Saga,
                 TotalRetryAttempts: 0,
@@ -484,20 +497,14 @@ public sealed class SagaOrchestrator
         if (stateOpt.IsNone)
         {
             Log.SagaNotFound(_logger, sagaId);
-            return EncinaErrors.Create(SagaErrorCodes.NotFound, $"Saga {sagaId} not found");
+            return EncinaErrors.Create(SagaErrorCodes.NotFound, ErrorCategory.NotFound, $"Saga {sagaId} not found");
         }
 
         var state = stateOpt.Match(Some: s => s, None: () => default!);
 
-        if (state.Status is not (SagaStatus.Running or SagaStatus.Compensating))
-        {
-            Log.SagaNotRunning(_logger, sagaId, state.Status);
-            return EncinaErrors.Create(SagaErrorCodes.InvalidStatus, $"Cannot timeout saga with status: {state.Status}");
-        }
-
-        state.Status = SagaStatus.TimedOut;
-        state.ErrorMessage = "Saga exceeded its configured timeout";
-        state.LastUpdatedAtUtc = _timeProvider.GetUtcNow().UtcDateTime;
+        var timedOut = MarkTimedOut(sagaId, state);
+        if (timedOut.IsLeft)
+            return timedOut.LeftToArray()[0];
 
         var updateResult = await _store.UpdateAsync(state, cancellationToken).ConfigureAwait(false);
         if (updateResult.IsLeft)
@@ -506,6 +513,22 @@ public sealed class SagaOrchestrator
         Log.SagaTimedOut(_logger, sagaId, state.CurrentStep);
 
         return state.CurrentStep;
+    }
+
+    // The in-memory part of TimeoutAsync: only a running or compensating saga can time out.
+    private Either<EncinaError, ISagaState> MarkTimedOut(Guid sagaId, ISagaState state)
+    {
+        if (state.Status is not (SagaStatus.Running or SagaStatus.Compensating))
+        {
+            Log.SagaNotRunning(_logger, sagaId, state.Status);
+            return EncinaErrors.Create(SagaErrorCodes.InvalidStatus, ErrorCategory.Conflict, $"Cannot timeout saga with status: {state.Status}");
+        }
+
+        state.Status = SagaStatus.TimedOut;
+        state.ErrorMessage = "Saga exceeded its configured timeout";
+        state.LastUpdatedAtUtc = _timeProvider.GetUtcNow().UtcDateTime;
+
+        return Right<EncinaError, ISagaState>(state);
     }
 
     /// <summary>
@@ -656,67 +679,67 @@ public sealed class SagaOptions
 internal static partial class Log
 {
     [LoggerMessage(
-        EventId = 2904,
+        EventId = 11654,
         Level = LogLevel.Information,
         Message = "Saga {SagaId} started (type: {SagaType})")]
     public static partial void SagaStarted(ILogger logger, Guid sagaId, string sagaType);
 
     [LoggerMessage(
-        EventId = 2905,
+        EventId = 11655,
         Level = LogLevel.Debug,
         Message = "Saga {SagaId} advanced to step {CurrentStep}")]
     public static partial void SagaAdvanced(ILogger logger, Guid sagaId, int currentStep);
 
     [LoggerMessage(
-        EventId = 2906,
+        EventId = 11656,
         Level = LogLevel.Information,
         Message = "Saga {SagaId} completed successfully")]
     public static partial void SagaCompleted(ILogger logger, Guid sagaId);
 
     [LoggerMessage(
-        EventId = 2907,
+        EventId = 11657,
         Level = LogLevel.Warning,
         Message = "Saga {SagaId} starting compensation from step {CurrentStep}: {ErrorCode}")]
     public static partial void SagaCompensating(ILogger logger, Guid sagaId, int currentStep, string errorCode);
 
     [LoggerMessage(
-        EventId = 2908,
+        EventId = 11658,
         Level = LogLevel.Debug,
         Message = "Saga {SagaId} compensation step {CurrentStep}")]
     public static partial void SagaCompensationStep(ILogger logger, Guid sagaId, int currentStep);
 
     [LoggerMessage(
-        EventId = 2909,
+        EventId = 11659,
         Level = LogLevel.Information,
         Message = "Saga {SagaId} compensation completed")]
     public static partial void SagaCompensated(ILogger logger, Guid sagaId);
 
     [LoggerMessage(
-        EventId = 2910,
+        EventId = 11660,
         Level = LogLevel.Error,
         Message = "Saga {SagaId} failed: {ErrorCode}")]
     public static partial void SagaFailed(ILogger logger, Guid sagaId, string errorCode);
 
     [LoggerMessage(
-        EventId = 2911,
+        EventId = 11661,
         Level = LogLevel.Warning,
         Message = "Saga {SagaId} not found")]
     public static partial void SagaNotFound(ILogger logger, Guid sagaId);
 
     [LoggerMessage(
-        EventId = 2912,
+        EventId = 11662,
         Level = LogLevel.Warning,
         Message = "Saga {SagaId} is not running (status: {Status})")]
     public static partial void SagaNotRunning(ILogger logger, Guid sagaId, string status);
 
     [LoggerMessage(
-        EventId = 2913,
+        EventId = 11663,
         Level = LogLevel.Warning,
         Message = "Saga {SagaId} timed out at step {CurrentStep}")]
     public static partial void SagaTimedOut(ILogger logger, Guid sagaId, int currentStep);
 
     [LoggerMessage(
-        EventId = 2914,
+        EventId = 11664,
         Level = LogLevel.Information,
         Message = "Saga {SagaId} started with timeout at {TimeoutAtUtc} (type: {SagaType})")]
     public static partial void SagaStartedWithTimeout(ILogger logger, Guid sagaId, string sagaType, DateTime timeoutAtUtc);

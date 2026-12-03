@@ -85,7 +85,7 @@ internal sealed class ShardedMigrationCoordinator : IShardedMigrationCoordinator
         {
             return Either<EncinaError, MigrationResult>.Left(
                 EncinaErrors.Create(
-                    ShardingErrorCodes.NoActiveShards,
+                    ShardingErrorCodes.NoActiveShards, ErrorCategory.Internal,
                     "No active shards found in the topology."));
         }
 
@@ -194,7 +194,7 @@ internal sealed class ShardedMigrationCoordinator : IShardedMigrationCoordinator
         {
             return Either<EncinaError, Unit>.Left(
                 EncinaErrors.Create(
-                    MigrationErrorCodes.MigrationNotFound,
+                    MigrationErrorCodes.MigrationNotFound, ErrorCategory.NotFound,
                     $"Migration script for migration ID '{result.Id}' was not found. " +
                     "Rollback is only supported for migrations applied by this coordinator instance."));
         }
@@ -269,7 +269,7 @@ internal sealed class ShardedMigrationCoordinator : IShardedMigrationCoordinator
 
             return Either<EncinaError, Unit>.Left(
                 EncinaErrors.Create(
-                    MigrationErrorCodes.RollbackFailed,
+                    MigrationErrorCodes.RollbackFailed, ErrorCategory.Internal,
                     $"Rollback failed on {rollbackErrors.Count} shard(s): {failedShards}."));
         }
 
@@ -297,23 +297,36 @@ internal sealed class ShardedMigrationCoordinator : IShardedMigrationCoordinator
         var includeColumnDiffs = options?.IncludeColumnDiffs ?? true;
 
         // Select baseline shard
-        ShardInfo baselineShard;
+        var baselineResult = SelectBaselineShard(options, activeShards);
+        if (baselineResult.IsLeft)
+        {
+            return Either<EncinaError, SchemaDriftReport>.Left(
+                baselineResult.Match(Right: _ => default, Left: e => e));
+        }
+
+        var baselineShard = baselineResult.Match(Right: s => s, Left: _ => default!);
+
+        return await CompareWithBaselineAsync(activeShards, baselineShard, includeColumnDiffs, cancellationToken);
+    }
+
+    private Either<EncinaError, ShardInfo> SelectBaselineShard(
+        DriftDetectionOptions? options,
+        IReadOnlyList<ShardInfo> activeShards)
+    {
         if (options?.BaselineShardId is not null)
         {
-            var baselineResult = _topology.GetShard(options.BaselineShardId);
-            if (baselineResult.IsLeft)
-            {
-                return Either<EncinaError, SchemaDriftReport>.Left(
-                    baselineResult.Match(Right: _ => default, Left: e => e));
-            }
-
-            baselineShard = baselineResult.Match(Right: s => s, Left: _ => default!);
-        }
-        else
-        {
-            baselineShard = activeShards[0];
+            return _topology.GetShard(options.BaselineShardId);
         }
 
+        return activeShards[0];
+    }
+
+    private async Task<Either<EncinaError, SchemaDriftReport>> CompareWithBaselineAsync(
+        IReadOnlyList<ShardInfo> activeShards,
+        ShardInfo baselineShard,
+        bool includeColumnDiffs,
+        CancellationToken cancellationToken)
+    {
         var diffs = new List<ShardSchemaDiff>();
         var shardsToCompare = activeShards.Where(s => s.ShardId != baselineShard.ShardId).ToList();
 
@@ -340,7 +353,7 @@ internal sealed class ShardedMigrationCoordinator : IShardedMigrationCoordinator
             {
                 return Either<EncinaError, SchemaDriftReport>.Left(
                     EncinaErrors.Create(
-                        MigrationErrorCodes.SchemaComparisonFailed,
+                        MigrationErrorCodes.SchemaComparisonFailed, ErrorCategory.Internal,
                         $"Schema comparison failed for shard '{shard.ShardId}'."));
             }
         }
@@ -374,7 +387,7 @@ internal sealed class ShardedMigrationCoordinator : IShardedMigrationCoordinator
         return Task.FromResult(
             Either<EncinaError, MigrationProgress>.Left(
                 EncinaErrors.Create(
-                    MigrationErrorCodes.MigrationNotFound,
+                    MigrationErrorCodes.MigrationNotFound, ErrorCategory.NotFound,
                     $"Migration '{migrationId}' was not found.")));
     }
 
@@ -389,7 +402,7 @@ internal sealed class ShardedMigrationCoordinator : IShardedMigrationCoordinator
         {
             return Either<EncinaError, IReadOnlyList<string>>.Left(
                 EncinaErrors.Create(
-                    ShardingErrorCodes.ShardNotFound,
+                    ShardingErrorCodes.ShardNotFound, ErrorCategory.Internal,
                     $"Shard '{shardId}' was not found in the topology."));
         }
 

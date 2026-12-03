@@ -1,11 +1,15 @@
 {
   "package": "Encina.Marten",
   "generated": "2026-03-30T00:00:00Z",
-  "totalFiles": 50,
+  "totalFiles": 51,
   "targets": {
     "unit": 38,
     "guard": 7,
-    "contract": 8
+    "contract": 8,
+    "integration": 65
+  },
+  "justifications": {
+    "integration": "Integration tests run the repositories, projection dispatcher and metadata query on a real Marten PostgreSQL store; measured 66.0 % over the 9 files with data on 2026-11-16, target set to the largest multiple of 5 below it (#2871)."
   },
   "files": {
     "CommittedEventCollector.cs": {
@@ -30,7 +34,12 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 95, "guard": 15 },
+      "justifications": {
+        "unit": "Unit tests drive every registration and configure path of the metadata hooks (measured 100%).",
+        "guard": "Guard tests cover the null checks of the constructor and the configure methods; the rest is reached only by the unit flag (measured 17%)."
+      }
     },
     "DocumentSessionFlushExtensions.cs": {
       "defaultTests": [
@@ -69,7 +78,12 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 95, "guard": 20 },
+      "justifications": {
+        "unit": "Unit tests cover the correlation, causation and tenant enrichment paths and the no-context path (measured 100%).",
+        "guard": "Guard tests cover the null checks of the public members; the enrichment bodies are reached only by the unit flag (measured 22%)."
+      }
     },
     "EventMetadataOptions.cs": {
       "defaultTests": [
@@ -156,7 +170,31 @@
     "Log.cs": {
       "defaultTests": [],
       "defaultRule": "Log.cs",
-      "reason": "Source-generated [LoggerMessage] delegates, no logic"
+      "reason": "Source-generated [LoggerMessage] delegates, no logic",
+      "targets": { "unit": 0, "guard": 0 },
+      "justifications": {
+        "unit": "Source-generated [LoggerMessage] partials are not measured as hand-written lines (no cobertura class); the call sites are asserted in the Marten unit tests with a fake logger.",
+        "guard": "Source-generated [LoggerMessage] partials have no parameters to guard."
+      }
+    },
+    "StreamCollisionDetector.cs": {
+      "defaultTests": [
+        "unit"
+      ],
+      "defaultRule": "*Detector.cs",
+      "reason": "Internal static helper used by the aggregate repositories",
+      "targets": {
+        "unit": 100,
+        "guard": 100,
+        "contract": 0,
+        "integration": 60
+      },
+      "justifications": {
+        "unit": "StreamCollisionDetectorTests and the unit tests of MartenAggregateRepository and SnapshotAwareAggregateRepository drive every branch of IsStreamCollision; measured 100.00% on 2026-11-16 after the helper split.",
+        "guard": "Guard tests reach 100% (measured), so no line stays uncovered by the guard flag, and the unit flag drives every IsStreamCollision branch.",
+        "contract": "Internal static helper with no public contract to keep; the repository contract tests do not reach it.",
+        "integration": "Integration tests against Marten on PostgreSQL reach the collision path only for the real stream-collision cases; measured 83.33% on 2026-11-16 after the helper split."
+      }
     },
     "MartenAggregateRepository.cs": {
       "defaultTests": [
@@ -310,12 +348,14 @@
       "reason": "Error code constants"
     },
     "Projections/ProjectionLog.cs": {
-      "defaultTests": [
-        "unit",
-        "guard"
-      ],
+      "defaultTests": [],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Source-generated [LoggerMessage] delegates, no logic",
+      "targets": { "unit": 0, "guard": 0 },
+      "justifications": {
+        "unit": "Source-generated [LoggerMessage] partials are not measured as hand-written lines (no cobertura class); the call sites are asserted in the Marten unit tests with a fake logger.",
+        "guard": "Source-generated [LoggerMessage] partials have no parameters to guard."
+      }
     },
     "Projections/ProjectionOptions.cs": {
       "defaultTests": [
@@ -419,12 +459,14 @@
       "reason": "Error code constants"
     },
     "Snapshots/SnapshotLog.cs": {
-      "defaultTests": [
-        "unit",
-        "guard"
-      ],
+      "defaultTests": [],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Source-generated [LoggerMessage] delegates, no logic",
+      "targets": { "unit": 0, "guard": 0 },
+      "justifications": {
+        "unit": "Source-generated [LoggerMessage] partials are not measured as hand-written lines (no cobertura class); the call sites are asserted in the Marten unit tests with a fake logger.",
+        "guard": "Source-generated [LoggerMessage] partials have no parameters to guard."
+      }
     },
     "Snapshots/SnapshotOptions.cs": {
       "defaultTests": [
@@ -485,12 +527,14 @@
       "reason": "Default: assume testable with mocks"
     },
     "Versioning/VersioningLog.cs": {
-      "defaultTests": [
-        "unit",
-        "guard"
-      ],
+      "defaultTests": [],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Source-generated [LoggerMessage] delegates, no logic",
+      "targets": { "unit": 0, "guard": 0 },
+      "justifications": {
+        "unit": "Source-generated [LoggerMessage] partials are not measured as hand-written lines (no cobertura class); the call sites are asserted in the Marten unit tests with a fake logger.",
+        "guard": "Source-generated [LoggerMessage] partials have no parameters to guard."
+      }
     }
   }
 }

@@ -6,7 +6,11 @@
     "contract": 15,
     "guard": 20,
     "property": 15,
-    "unit": 70
+    "unit": 70,
+    "integration": 65
+  },
+  "justifications": {
+    "integration": "Integration tests run the aggregate, projections, service and erasure executor end to end on a real Marten PostgreSQL store; measured 68.4 % over the 6 files that expect the flag on 2026-11-16, target set to the largest multiple of 5 below it (#2871)."
   },
   "files": {
     "Abstractions/IDataErasureExecutor.cs": {
@@ -352,11 +356,11 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 100,
-        "guard": 0
+        "guard": 40
       },
       "justifications": {
         "unit": "Both extension properties are pure and every enum member is a test case.",
-        "guard": "The extension takes no reference-type argument, so there is no null guard to test."
+        "guard": "Guard tests run the undefined-value and AbusiveIntent cases (measured 41.7%); the per-member legal-basis strings are covered by the unit tests."
       }
     },
     "Model/DSRRequestStatus.cs": {

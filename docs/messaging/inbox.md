@@ -72,7 +72,7 @@ Timeline for `MaxRetries = 3` when the handler throws every time:
 
 Encina uses Railway Oriented Programming: operations return `Either<EncinaError, T>` and a business failure is a `Left`, not an exception ([ADR-001](../architecture/adr/001-railway-oriented-programming.md), [ADR-006](../architecture/adr/006-pure-rop-exception-handling.md)).
 
-- A handler that **returns a `Left`** has finished its work with a business outcome. The inbox caches it as the processed response and does not run the handler again on redelivery. It does not consume attempts. Only the error code is cached, never the error message, because the message can carry personal data. On redelivery the caller receives a `Left` with the code `inbox.cached_error`, whose message is the original error code. A cached `Right` whose value equals `default(T)` (for example `0`, `false` or `Unit`) is still a success: on redelivery it is returned as that `Right`, not as `inbox.cached_error`.
+- A handler that **returns a `Left`** has finished its work with a business outcome. The inbox caches it as the processed response and does not run the handler again on redelivery. It does not consume attempts. Only the error code is cached, never the error message, because the message can carry personal data. On redelivery the caller receives a `Left` with the code `inbox.cached_error`, whose message is the original error code and whose category is the original one, so the replay keeps the HTTP status of the first delivery ([ADR-062](../architecture/adr/062-error-category-contract.md)). The category is stored as its stable numeric value in the `errorCategory` field of the JSON envelope inside the opaque cached response, so no provider schema changes. A row without the field (written before it existed) or with a value that is not a defined `ErrorCategory` replays as `Internal`. A cached `Right` whose value equals `default(T)` (for example `0`, `false` or `Unit`) is still a success: on redelivery it is returned as that `Right`, not as `inbox.cached_error`.
 - A handler that **throws** has failed. The attempt is recorded and counts towards `MaxRetries`. The returned error has the code `inbox.processing_failed`, and only the exception type is stored.
 - A **cancellation requested by the caller's `CancellationToken`** is not a failed attempt: the `OperationCanceledException` is rethrown, nothing is recorded and `RetryCount` does not change. An `OperationCanceledException` that the caller's token did not cause (for example an internal timeout) is treated like any other exception and counts as a failed attempt.
 
@@ -166,10 +166,10 @@ services.AddEncinaEntityFrameworkCore<AppDbContext>(config =>
 | Aspect | Behavior |
 |---|---|
 | Schedule | One cycle after a random start-up pause (1 ms to 30 s), then one every `PurgeInterval`. |
-| Cycle | Deletes in batches of `PurgeBatchSize` until a batch comes back shorter than the batch size. A cycle where the store returns only ids it already tried ends with a warning (EventId 2112, no progress). |
+| Cycle | Deletes in batches of `PurgeBatchSize` until a batch comes back shorter than the batch size. A cycle where the store returns only ids it already tried ends with a warning (EventId 10912, no progress). |
 | Hosts | No distributed lock: the deletes are bounded and idempotent, so several hosts may run the service. It does not depend on any processor being enabled. |
-| Failure | A store `Left` or an exception fails that cycle only. It is logged by error code (2110) or exception type (2111), never by message text, counted in `encina.messaging.purge.cycle_failures_total`, and the next cycle still runs. |
-| Log events | 2107 loop started, 2108 nothing to purge, 2109 messages purged, 2110 cycle failed (error code), 2111 cycle threw (exception type), 2112 no progress. Range `EventIdRanges.MessagingInbox` (2100-2199). |
+| Failure | A store `Left` or an exception fails that cycle only. It is logged by error code (10910) or exception type (10911), never by message text, counted in `encina.messaging.purge.cycle_failures_total`, and the next cycle still runs. |
+| Log events | 10907 loop started, 10908 nothing to purge, 10909 messages purged, 10910 cycle failed (error code), 10911 cycle threw (exception type), 10912 no progress. Range `EventIdRanges.MessagingInbox` (10900-10999). |
 | Metrics | `encina.messaging.purge.messages_deleted_total` (dimension `pattern`) and `encina.messaging.purge.cycle_failures_total` (dimensions `pattern`, `error_code`) on the `Encina` meter. |
 
 MongoDB creates an ordinary index `IX_Inbox_Expires` on `ExpiresAtUtc` and no TTL index, so the purge service is the only thing that deletes expired inbox documents. A database created by an earlier build still has the old TTL index `IX_Inbox_Expires_TTL` on the same key: MongoDB rejects the new index (`IndexOptionsConflict`), the host fails to start with `UseInbox = true` until the old index is dropped by hand, and until then it keeps deleting rows, unprocessed ones included; see the [MongoDB package README](https://github.com/dlrivada/Encina/blob/main/src/Encina.MongoDB/README.md#inbox-indexes-and-purge).
@@ -181,7 +181,7 @@ MongoDB creates an ordinary index `IX_Inbox_Expires` on `ExpiresAtUtc` and no TT
 | `inbox.missing_message_id` | `MissingMessageId` | An `IIdempotentRequest` arrived with no `IdempotencyKey` in its `IRequestContext`. |
 | `inbox.max_retries_exceeded` | `MaxRetriesExceeded` | `RetryCount` reached `MaxRetries`; the handler was not run. |
 | `inbox.deserialization_failed` | `DeserializationFailed` | The cached response could not be deserialized. |
-| `inbox.cached_error` | `CachedError` | Redelivery of a message whose cached response was a `Left`. |
+| `inbox.cached_error` | `CachedError` | Redelivery of a message whose cached response was a `Left`. The error keeps its original `ErrorCategory`; `Internal` when the cached row has no valid category ([ADR-062](../architecture/adr/062-error-category-contract.md)). |
 | `inbox.processing_failed` | none (literal in `InboxOrchestrator`) | The handler threw; the attempt was recorded. |
 
 ## See also

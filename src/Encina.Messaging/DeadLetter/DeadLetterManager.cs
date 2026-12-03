@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Encina.Diagnostics;
 using Encina.Messaging.Diagnostics;
 using Encina.Messaging.Serialization;
@@ -22,7 +23,7 @@ namespace Encina.Messaging.DeadLetter;
 /// Tenancy fails closed: when multi-tenancy is in use (<see cref="MultiTenancyMarker"/> is registered, which
 /// <c>AddEncinaTenancy</c> does) and no tenant is resolved, an operation that names no tenant and does not set
 /// <see cref="DeadLetterFilter.AllTenants"/> is denied with <see cref="DeadLetterErrorCodes.TenantRequired"/>
-/// (an <c>encina.authorization.*</c> code, 403). Operations by message id and
+/// (an <c>encina.authorization.*</c> code of category <see cref="ErrorCategory.InvalidRequest"/>, HTTP 400). Operations by message id and
 /// <see cref="GetStatisticsAsync"/> have no filter to opt out with, so they are denied too. With no tenancy
 /// registered the manager works across the whole queue when there is no ambient tenant.
 /// </para>
@@ -158,7 +159,7 @@ public sealed class DeadLetterManager : IDeadLetterManager
     {
         DeadLetterLog.TenantRequiredDenied(_logger, operation, DeadLetterErrorCodes.TenantRequired);
         return EncinaErrors.Create(
-            DeadLetterErrorCodes.TenantRequired,
+            DeadLetterErrorCodes.TenantRequired, ErrorCategory.InvalidRequest,
             "Multi-tenancy is in use and no tenant is resolved");
     }
 
@@ -204,7 +205,7 @@ public sealed class DeadLetterManager : IDeadLetterManager
     }
 
     private static EncinaError NotFoundError(Guid messageId)
-        => EncinaErrors.Create(DeadLetterErrorCodes.NotFound, $"Dead letter message {messageId} not found");
+        => EncinaErrors.Create(DeadLetterErrorCodes.NotFound, ErrorCategory.NotFound, $"Dead letter message {messageId} not found");
 
     /// <summary>
     /// The outcome of claiming and replaying one message. <c>MessageRejected</c> marks a <c>Left</c> that
@@ -235,7 +236,7 @@ public sealed class DeadLetterManager : IDeadLetterManager
         // Another replay holds the claim: do not dispatch a second time.
         if (!claim.RightToArray()[0])
         {
-            return new ReplayStep(ReplayResult.Failed(messageId, DeadLetterErrorCodes.ReplayInProgress));
+            return new ReplayStep(ReplayResult.Failed(messageId, DeadLetterErrorCodes.ReplayInProgress, _timeProvider));
         }
 
         DeadLetterLog.ReplayingMessage(_logger, messageId, message.RequestType);
@@ -246,21 +247,21 @@ public sealed class DeadLetterManager : IDeadLetterManager
         return await ReplayStoredMessageAsync(message, messageId, cancellationToken).ConfigureAwait(false);
     }
 
-    private static bool IsNotReplayable(IDeadLetterMessage message, Guid messageId, DateTime now, out EncinaError rejection)
+    private static bool IsNotReplayable(IDeadLetterMessage message, Guid messageId, DateTime now, [MaybeNullWhen(false)] out EncinaError rejection)
     {
         if (message.IsReplayed)
         {
-            rejection = EncinaErrors.Create(DeadLetterErrorCodes.AlreadyReplayed, $"Message {messageId} has already been replayed");
+            rejection = EncinaErrors.Create(DeadLetterErrorCodes.AlreadyReplayed, ErrorCategory.Conflict, $"Message {messageId} has already been replayed");
             return true;
         }
 
         if (message.IsExpiredAt(now))
         {
-            rejection = EncinaErrors.Create(DeadLetterErrorCodes.Expired, $"Message {messageId} has expired");
+            rejection = EncinaErrors.Create(DeadLetterErrorCodes.Expired, ErrorCategory.Conflict, $"Message {messageId} has expired");
             return true;
         }
 
-        rejection = default;
+        rejection = default!;
         return false;
     }
 
@@ -303,7 +304,7 @@ public sealed class DeadLetterManager : IDeadLetterManager
             return recorded.LeftToArray()[0];
 
         if (!recorded.RightToArray()[0])
-            return ReplayResult.Failed(messageId, DeadLetterErrorCodes.AlreadyReplayed);
+            return ReplayResult.Failed(messageId, DeadLetterErrorCodes.AlreadyReplayed, _timeProvider);
 
         DeadLetterMetrics.RecordReplayed(result.Success);
         return result;
@@ -322,7 +323,7 @@ public sealed class DeadLetterManager : IDeadLetterManager
                 return new ReplayStep(recorded.LeftToArray()[0]);
 
             DeadLetterMetrics.RecordReplayed(succeeded: false);
-            return new ReplayStep(EncinaErrors.Create(plan.ErrorCode, plan.ErrorText!), MessageRejected: true);
+            return new ReplayStep(EncinaErrors.Create(plan.ErrorCode, ErrorCategory.Internal, plan.ErrorText!), MessageRejected: true);
         }
 
         // Replay through IEncina.Publish (notifications) or IEncina.Send, typed by the runtime type
@@ -400,7 +401,7 @@ public sealed class DeadLetterManager : IDeadLetterManager
             }
 
             DeadLetterLog.MessageReplayedSuccessfully(_logger, messageId);
-            return new ReplayAttempt(ReplayResult.Succeeded(messageId), DeadLetterErrorCodes.ReplaySucceeded);
+            return new ReplayAttempt(ReplayResult.Succeeded(messageId, _timeProvider), DeadLetterErrorCodes.ReplaySucceeded);
         }
         catch (Exception ex) when (!IsCallerCancellation(ex, cancellationToken))
         {
@@ -418,7 +419,7 @@ public sealed class DeadLetterManager : IDeadLetterManager
     private ReplayAttempt FailedAttempt(Guid messageId, string error, string outcomeCode)
     {
         DeadLetterLog.MessageReplayFailed(_logger, messageId, error);
-        return new ReplayAttempt(ReplayResult.Failed(messageId, error), Truncate(outcomeCode));
+        return new ReplayAttempt(ReplayResult.Failed(messageId, error, _timeProvider), Truncate(outcomeCode));
     }
 
     private static string Truncate(string outcomeCode)
@@ -475,7 +476,7 @@ public sealed class DeadLetterManager : IDeadLetterManager
             results.Add(step.Outcome.Match(
                 Right: r => r,
                 // Only the error code: EncinaError.Message can carry personal data (#1259 review).
-                Left: error => ReplayResult.Failed(message.Id, error.GetCode().IfNone(DeadLetterErrorCodes.ReplayFailed))));
+                Left: error => ReplayResult.Failed(message.Id, error.GetCode().IfNone(DeadLetterErrorCodes.ReplayFailed), _timeProvider)));
         }
 
         var batchResult = new BatchReplayResult
@@ -581,7 +582,7 @@ public sealed class DeadLetterManager : IDeadLetterManager
     }
 
     private static EncinaError NotDeletedError(Guid messageId)
-        => EncinaErrors.Create(DeadLetterErrorCodes.DeleteFailed, $"Dead letter message {messageId} not found or could not be deleted");
+        => EncinaErrors.Create(DeadLetterErrorCodes.DeleteFailed, ErrorCategory.NotFound, $"Dead letter message {messageId} not found or could not be deleted");
 
     // True when there is no ambient tenant, the message does not exist (the delete reports that) or the
     // message belongs to the ambient tenant.

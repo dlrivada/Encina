@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Amazon.Lambda.APIGatewayEvents;
+using Amazon.Lambda.CloudWatchEvents;
 using Encina.AwsLambda;
 using LanguageExt;
 using Microsoft.Extensions.DependencyInjection;
@@ -59,7 +60,7 @@ public sealed class ApiGatewayResponseIntegrationTests
     }
 
     [Fact]
-    public async Task ToApiGatewayResponse_ForACommandWithoutAHandler_ReturnsNotFound()
+    public async Task ToApiGatewayResponse_ForACommandWithoutAHandler_ReturnsInternalServerError()
     {
         // Arrange
         await using var provider = CreateServiceProvider();
@@ -70,7 +71,7 @@ public sealed class ApiGatewayResponseIntegrationTests
         var response = (await encina.Send(new UnhandledCommand())).ToApiGatewayResponse();
 
         // Assert
-        response.StatusCode.ShouldBe(404);
+        response.StatusCode.ShouldBe(500);
         response.Headers["Content-Type"].ShouldBe("application/problem+json");
         using var body = JsonDocument.Parse(response.Body);
         body.RootElement.GetProperty("extensions").GetProperty("errorCode").GetString()
@@ -90,7 +91,7 @@ public sealed class ApiGatewayResponseIntegrationTests
 
         // Assert
         response.StatusCode.ShouldBe(422);
-        JsonDocument.Parse(response.Body).RootElement.GetProperty("title").GetString().ShouldBe("An error occurred");
+        JsonElement.Parse(response.Body).GetProperty("title").GetString().ShouldBe("Unprocessable Entity");
     }
 
     [Fact]
@@ -173,27 +174,51 @@ public sealed class ApiGatewayResponseIntegrationTests
         ok.Headers["Content-Type"].ShouldBe("application/json");
         failed.StatusCode.ShouldBe(400);
         failed.Headers["Content-Type"].ShouldBe("application/problem+json");
-        JsonDocument.Parse(failed.Body).RootElement.GetProperty("extensions").GetProperty("errorCode").GetString()
+        JsonElement.Parse(failed.Body).GetProperty("extensions").GetProperty("errorCode").GetString()
             .ShouldBe("validation.invalid_amount");
     }
 
     [Theory]
-    [InlineData("encina.authorization.unauthenticated", 401)]
-    [InlineData("encina.authorization.denied", 403)]
-    [InlineData("encina.guard.validation_failed", 400)]
-    [InlineData("order.missing", 404)]
-    [InlineData("order.duplicate", 409)]
-    [InlineData("anything.else", 500)]
-    public void ToProblemDetailsResponse_MapsEveryErrorFamilyToItsStatus(string code, int expectedStatus)
+    [InlineData(ErrorCategory.Unauthenticated, 401)]
+    [InlineData(ErrorCategory.Forbidden, 403)]
+    [InlineData(ErrorCategory.Validation, 400)]
+    [InlineData(ErrorCategory.NotFound, 404)]
+    [InlineData(ErrorCategory.Conflict, 409)]
+    [InlineData(ErrorCategory.Internal, 500)]
+    public void ToProblemDetailsResponse_MapsEveryErrorCategoryToItsStatus(ErrorCategory category, int expectedStatus)
     {
         // Arrange
-        var error = EncinaErrors.Create(code, "message");
+        var error = EncinaErrors.Create("order.anything", category: category, "message");
 
         // Act
         var response = error.ToProblemDetailsResponse();
 
         // Assert
         response.StatusCode.ShouldBe(expectedStatus);
+    }
+
+    [Fact]
+    public async Task ToApiGatewayResponse_ForACancelledEventBridgeEvent_Answers499AndNeverTheExceptionMessage()
+    {
+        // Arrange
+        var cloudWatchEvent = new CloudWatchEvent<string> { Id = "evt-1", Source = "orders", Detail = "payload" };
+
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        // Act
+        var result = await EventBridgeHandler.ProcessAsync<string, Unit>(
+            cloudWatchEvent,
+            _ => throw new OperationCanceledException("cancelled-secret", cts.Token));
+        var response = result.ToApiGatewayResponse();
+
+        // Assert
+        response.StatusCode.ShouldBe(499);
+        response.Body.ShouldNotContain("cancelled-secret");
+        using var body = JsonDocument.Parse(response.Body);
+        body.RootElement.GetProperty("title").GetString().ShouldBe("Client Closed Request");
+        body.RootElement.GetProperty("extensions").GetProperty("errorCode").GetString()
+            .ShouldBe("eventbridge.processing_cancelled");
     }
 
     [Fact]

@@ -3,7 +3,11 @@
   "generated": "2026-04-13T00:00:00Z",
   "totalFiles": 11,
   "targets": {
-    "unit": 55
+    "unit": 55,
+    "guard": 0
+  },
+  "justifications": {
+    "guard": "No guard test reaches the SignalR hub, registration, start-up check or options yet (0 % measured); the per-file guard targets are 0 and the argument checks are a follow-up for Encina.GuardTests (tracked by #3804)."
   },
   "files": {
     "BroadcastToSignalRAttribute.cs": {
@@ -57,47 +61,50 @@
     },
     "MediatorHub.cs": {
       "defaultTests": [
-        "unit"
+        "unit",
+        "guard"
       ],
       "defaultRule": "*Hub.cs",
-      "reason": "SignalR Hub — constructor has no null guards, depends on DI injection",
+      "reason": "SignalR Hub — the constructor null-checks encina, options and logger with ThrowIfNull; the hub paths are covered by the unit flag",
       "targets": {
         "unit": 95,
-        "guard": 0
+        "guard": 15
       },
       "justifications": {
         "unit": "Unit tests drive every hub path (allowed, denied by name, kind and authentication, deserialization failure, Left and thrown errors) against a substitute IEncina; measured 98.7% (#3677).",
-        "guard": "tests/Encina.GuardTests does not reference Encina.SignalR yet; the ArgumentNullException guards are covered by the unit suite and the guard project reference with its tests is tracked in the follow-up test issue (#3804)."
+        "guard": "Guard tests assert the three constructor null checks of EncinaHub (measured 15%); the hub paths are covered by the unit flag."
       }
     },
     "ServiceCollectionExtensions.cs": {
       "defaultTests": [
-        "unit"
+        "unit",
+        "guard"
       ],
       "defaultRule": "*Extensions.cs",
-      "reason": "DI registration extensions — no ThrowIfNull guards on parameters",
+      "reason": "DI registration extensions — services and configureOptions are checked with ThrowIfNull; the registration lines are covered by the unit flag",
       "targets": {
         "unit": 95,
-        "guard": 0
+        "guard": 80
       },
       "justifications": {
         "unit": "A ValidateOnBuild/ValidateScopes DI test and the descriptor tests execute every registration line; measured 100% (#3677).",
-        "guard": "tests/Encina.GuardTests does not reference Encina.SignalR yet; the ArgumentNullException guards are covered by the unit suite and the guard project reference with its tests is tracked in the follow-up test issue (#3804)."
+        "guard": "Guard tests assert the null services and null configure checks and the registered startup check (measured 81.8%)."
       }
     },
     "SignalRAllowListStartupCheck.cs": {
       "defaultTests": [
-        "unit"
+        "unit",
+        "guard"
       ],
       "defaultRule": "*.cs",
       "reason": "Hosted lifecycle service that freezes the allow-list and logs anonymous entries and the empty-list warning",
       "targets": {
         "unit": 95,
-        "guard": 0
+        "guard": 80
       },
       "justifications": {
         "unit": "Unit tests run every lifecycle method with FakeLogger and in-memory endpoint data sources, with and without a mapped EncinaHub; measured 100% (#3677).",
-        "guard": "tests/Encina.GuardTests does not reference Encina.SignalR yet; the ArgumentNullException guards are covered by the unit suite and the guard project reference with its tests is tracked in the follow-up test issue (#3804)."
+        "guard": "Guard tests assert the three constructor null checks and run every lifecycle step (measured 80.8%)."
       }
     },
     "SignalRNotificationBehavior.cs": {
@@ -122,17 +129,18 @@
     },
     "SignalROptions.cs": {
       "defaultTests": [
-        "unit"
+        "unit",
+        "guard"
       ],
       "defaultRule": "*Options.cs",
-      "reason": "Configuration POCO with defaults — no guard clauses",
+      "reason": "Configuration POCO with defaults — the registration methods check their type arguments with ThrowIfNull; the registration rules are covered by the unit flag",
       "targets": {
         "unit": 95,
-        "guard": 0
+        "guard": 45
       },
       "justifications": {
         "unit": "Unit tests cover every registration rule (kinds, abstract and open generic types, duplicates, freeze) and the frozen lookup; measured 100% (#3677).",
-        "guard": "tests/Encina.GuardTests does not reference Encina.SignalR yet; the ArgumentNullException guards are covered by the unit suite and the guard project reference with its tests is tracked in the follow-up test issue (#3804)."
+        "guard": "Guard tests assert that AllowRequest rejects a null type and registers a query type (measured 48.6%); the other registration rules are covered by the unit flag."
       }
     }
   }

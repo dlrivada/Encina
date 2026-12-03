@@ -305,7 +305,15 @@
         "unit"
       ],
       "defaultRule": "*Errors.cs",
-      "reason": "Static error factory methods"
+      "reason": "Static error factory methods",
+      "targets": {
+        "unit": 100,
+        "guard": 14
+      },
+      "justifications": {
+        "unit": "Unit tests call every error factory and read back code, category and status (measured 100%).",
+        "guard": "Guard tests cover the ThrowIfNull of HoldReleaseIncomplete and HoldPlacementIncomplete, the only factories that validate arguments (measured 14.51% in the Release build)."
+      }
     },
     "RetentionFluentPolicyDescriptor.cs": {
       "defaultTests": [

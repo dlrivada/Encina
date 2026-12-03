@@ -150,11 +150,11 @@
       "defaultRule": "*HealthCheck.cs",
       "reason": "Health check with mockeable service dependencies",
       "targets": {
-        "guard": 0,
+        "guard": 85,
         "contract": 95
       },
       "justifications": {
-        "guard": "Guard tests do not execute the health check because its constructor and CheckHealthAsync have no argument guards; its probe behavior is covered by the contract flag.",
+        "guard": "Guard tests run the healthy and missing-services probes (measured 87.5%); the exception catch stays with the contract flag.",
         "contract": "Contract tests run the real health check for the healthy, missing-services and throwing-provider cases and assert only the exception type reaches the description (measured 100%)."
       }
     },

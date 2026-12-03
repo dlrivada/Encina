@@ -293,7 +293,15 @@
         "guard"
       ],
       "defaultRule": "*Builder.cs",
-      "reason": "Fluent builder with validation"
+      "reason": "Fluent builder with validation",
+      "targets": {
+        "unit": 89,
+        "guard": 63
+      },
+      "justifications": {
+        "unit": "Unit tests drive the builder validation errors and the mapping paths they reach (measured 89%); the MissingColumnMappings branch cannot be reached through the public API because HasId always adds a column mapping.",
+        "guard": "Guard tests exercise the argument checks and chaining of the builder (measured 63%)."
+      }
     },
     "Repository/FunctionalRepositoryDapper.cs": {
       "defaultTests": [
@@ -391,54 +399,57 @@
     },
     "DeadLetter/DeadLetterMessage.cs": {
       "defaultTests": [
+        "unit",
         "guard",
         "integration"
       ],
       "defaultRule": "*.cs",
-      "reason": "Dead letter message container with no logic of its own",
+      "reason": "Dead letter message data holder with expiry and replay-state logic",
       "targets": {
-        "unit": 0,
+        "unit": 100,
         "guard": 75,
         "integration": 90
       },
       "justifications": {
-        "unit": "The message is an auto-property container with no logic of its own, so a unit test would only restate its properties.",
+        "unit": "Unit tests cover every property, the replay state and IsExpiredAt, so the whole file is covered.",
         "guard": "The guard suite covers the argument checks of the message, and the plain property accessors have no guard surface.",
         "integration": "Every integration run persists and reads back messages on a real database, which exercises the full property mapping."
       }
     },
     "DeadLetter/DeadLetterMessageFactory.cs": {
       "defaultTests": [
+        "unit",
         "guard",
         "integration"
       ],
       "defaultRule": "*Factory.cs",
-      "reason": "Dead letter message factory with a single object initializer",
+      "reason": "Dead letter message factory that maps DeadLetterData to a message",
       "targets": {
-        "unit": 0,
+        "unit": 100,
         "guard": 90,
         "integration": 90
       },
       "justifications": {
-        "unit": "The factory is a single object initializer that the guard theory and every integration test already exercise, so a unit test would add no distinct path.",
+        "unit": "Unit tests map every DeadLetterData field and the null check, so the whole file is covered.",
         "guard": "The guard theory covers the argument validation of the factory, which is its only branch surface.",
         "integration": "Every integration test creates dead letter messages through the factory against a real database."
       }
     },
     "DeadLetter/DeadLetterStoreDapper.cs": {
       "defaultTests": [
+        "unit",
         "guard",
         "integration"
       ],
       "defaultRule": "*StoreDapper.cs",
-      "reason": "Dapper dead letter store with raw SQL — needs real database",
+      "reason": "Dapper dead letter store with raw SQL, unit-tested on an SQLite stand-in plus a real-database integration contract",
       "targets": {
-        "unit": 0,
+        "unit": 100,
         "guard": 8,
         "integration": 92
       },
       "justifications": {
-        "unit": "Raw SQL and driver calls would only assert a mock in a unit test, so every statement runs in the shared integration contract on a real database instead.",
+        "unit": "Unit tests run the store on an SQLite stand-in that runs the portable statements and ON CONFLICT DO NOTHING, so the whole file is covered; Npgsql type mapping is also exercised by the integration flag.",
         "guard": "Constructor and argument checks are the only guard-reachable surface of the store.",
         "integration": "The shared contract, the duplicate race and the end-to-end run execute every statement on a real database, and only driver-failure branches remain uncovered."
       }
@@ -479,7 +490,13 @@
         "integration"
       ],
       "defaultRule": "*StoreDapper.cs",
-      "reason": "Dapper store with raw SQL — needs real database"
+      "reason": "Dapper store with raw SQL — needs real database",
+      "targets": {
+        "unit": 87
+      },
+      "justifications": {
+        "unit": "Unit tests cover the failure paths and the empty upsert with a substituted IDbConnection (Dapper async rejects it) (measured 87%); the successful SQL paths need a real database."
+      }
     },
     "Sharding/ReferenceTables/ReferenceTableStoreFactoryDapper.cs": {
       "defaultTests": [
@@ -497,7 +514,15 @@
       "reason": "Creates DB connections internally — guard tests for constructor, integration for logic",
       "override": [
         "integration"
-      ]
+      ],
+      "targets": {
+        "unit": 52,
+        "guard": 15
+      },
+      "justifications": {
+        "unit": "Unit tests run all replica-selection paths of SelectReplicaConnectionString (measured 52%); the connection-opening code needs a real database.",
+        "guard": "Guard tests cover the constructor checks (measured 15%)."
+      }
     },
     "Sharding/ShardingServiceCollectionExtensions.cs": {
       "defaultTests": [
@@ -518,7 +543,15 @@
         "guard"
       ],
       "defaultRule": "*Builder.cs",
-      "reason": "Fluent builder with validation"
+      "reason": "Fluent builder with validation",
+      "targets": {
+        "unit": 49,
+        "guard": 81
+      },
+      "justifications": {
+        "unit": "Unit tests drive the builder error and success paths (measured 49%); the rest of the file is the mapping classes and unused members.",
+        "guard": "Guard tests exercise the argument checks of the builder (measured 81%)."
+      }
     },
     "SoftDelete/SoftDeleteSpecificationSqlBuilder.cs": {
       "defaultTests": [
@@ -541,7 +574,15 @@
         "guard"
       ],
       "defaultRule": "*Builder.cs",
-      "reason": "Fluent builder with validation"
+      "reason": "Fluent builder with validation",
+      "targets": {
+        "unit": 68,
+        "guard": 18
+      },
+      "justifications": {
+        "unit": "Unit tests cover the error and success path of Build (measured 68%); the rest of the file is the mapping class.",
+        "guard": "Guard tests exercise the argument checks of the builder methods (measured 18%); the rest is the mapping class."
+      }
     },
     "Temporal/TemporalRepositoryDapper.cs": {
       "defaultTests": [
@@ -581,11 +622,11 @@
       "reason": "ServiceCollection extensions with conditional registration",
       "targets": {
         "unit": 90,
-        "guard": 0
+        "guard": 25
       },
       "justifications": {
         "unit": "The registration unit tests reach nearly every branch of the tenancy extension, including the wiring of the dead letter tenant column.",
-        "guard": "This file has no separate guard surface, because its only argument checks are reached by the unit registration tests."
+        "guard": "The guard tests reach the null checks of the three public registration methods and the null configureTenancy path of AddEncinaDapperWithTenancy; the registration bodies (tenant connection factory, repository factories, mapping build) are left uncovered and are covered by the unit flag."
       }
     },
     "Tenancy/TenantAwareFunctionalRepositoryDapper.cs": {
@@ -629,7 +670,15 @@
         "guard"
       ],
       "defaultRule": "*Builder.cs",
-      "reason": "Fluent builder with validation"
+      "reason": "Fluent builder with validation",
+      "targets": {
+        "unit": 81,
+        "guard": 60
+      },
+      "justifications": {
+        "unit": "Unit tests drive the builder validation errors and the mapping paths they reach (measured 81%); the MissingColumnMappings branch cannot be reached through the public API because HasId always adds a column mapping.",
+        "guard": "Guard tests exercise the argument checks and chaining of the builder (measured 60%)."
+      }
     },
     "TypeHandlers/ShardPrefixedIdTypeHandler.cs": {
       "defaultTests": [

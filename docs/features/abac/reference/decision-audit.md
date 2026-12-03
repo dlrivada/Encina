@@ -166,7 +166,7 @@ The gate fails closed. It uses the tenant of the request context (`IRequestConte
 |----------------|------------------|------------------------|--------|
 | Present | None, or equal | Any | Query forced to the request tenant |
 | Present | Different | Any | `encina.authorization.abac_audit_tenant_mismatch` (HTTP 403) |
-| None | Any | Registered, `AllowCrossTenantQueries` false | `encina.authorization.abac_audit_tenant_required` (HTTP 403) |
+| None | Any | Registered, `AllowCrossTenantQueries` false | `encina.authorization.abac_audit_tenant_required` (HTTP 400) |
 | None | Any | Registered, `AllowCrossTenantQueries` true | Query runs with the given filter (or none); EventId 9090 (Warning) is logged |
 | None | Any | Not registered (single-tenant application) | Query runs with the given filter (or none) |
 

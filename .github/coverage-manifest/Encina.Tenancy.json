@@ -89,10 +89,10 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 100, "guard": 0 },
+      "targets": { "unit": 100, "guard": 55 },
       "justifications": {
         "unit": "Unit tests drive every branch of the fail-closed resolution: unknown tenant, missing tenant with RequireTenant on and off, known tenant with and without a connection string, store exceptions and the null-argument constructor checks.",
-        "guard": "No guard test derives from this abstract base yet and Encina.GuardTests was outside the #3673 change; its constructor null checks are covered by unit tests, and a guard test is tracked in #3757."
+        "guard": "Guard tests assert the four constructor null checks and the null tenant argument paths (measured 57.5%); connection creation and the default-connection branches stay with the unit flag."
       }
     },
     "Data/TenantConnectionOptions.cs": {
@@ -121,12 +121,14 @@
       }
     },
     "Diagnostics/TenancyLog.cs": {
-      "defaultTests": [
-        "unit",
-        "guard"
-      ],
+      "defaultTests": [],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 0, "guard": 0 },
+      "justifications": {
+        "unit": "Source-generated [LoggerMessage] partials are not measured as hand-written lines; the call sites are asserted with a fake logger in the unit tests.",
+        "guard": "Source-generated [LoggerMessage] partials have no parameters to guard."
+      }
     },
     "Diagnostics/TenancyMetrics.cs": {
       "defaultTests": [

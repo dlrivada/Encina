@@ -62,7 +62,12 @@ public static class EncinaErrors
         string message,
         Exception? exception = null,
         IReadOnlyDictionary<string, object?>? details = null)
-        => EncinaError.FromEncinaException(new EncinaException(code, message, exception, details, category));
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(code);
+        ArgumentNullException.ThrowIfNull(message);
+
+        return EncinaError.FromEncinaException(new EncinaException(code, message, exception, details, category));
+    }
 
     /// <summary>
     /// Creates an authorization forbidden error, optionally referencing the policy that was not satisfied.
@@ -95,6 +100,15 @@ public static class EncinaErrors
     /// <returns>An <see cref="EncinaError"/> with code <see cref="EncinaErrorCodes.AuthorizationUnauthenticated"/>.</returns>
     public static EncinaError Unauthenticated(IReadOnlyDictionary<string, object?>? details = null)
         => Create(EncinaErrorCodes.AuthorizationUnauthenticated, ErrorCategory.Unauthenticated, "Authentication is required.", details: details);
+
+    /// <summary>
+    /// Creates a validation error with code <see cref="EncinaErrorCodes.ValidationFailed"/> and category <see cref="ErrorCategory.Validation"/>.
+    /// </summary>
+    /// <param name="message">The error message.</param>
+    /// <param name="details">Optional structured metadata as a dictionary.</param>
+    /// <returns>An <see cref="EncinaError"/> with code <see cref="EncinaErrorCodes.ValidationFailed"/> and category <see cref="ErrorCategory.Validation"/>.</returns>
+    public static EncinaError Validation(string message, IReadOnlyDictionary<string, object?>? details = null)
+        => Create(EncinaErrorCodes.ValidationFailed, ErrorCategory.Validation, message, details: details);
 
     /// <summary>
     /// Wraps an exception inside a typed error with no category.
@@ -134,7 +148,12 @@ public static class EncinaErrors
         Exception exception,
         string? message = null,
         IReadOnlyDictionary<string, object?>? details = null)
-        => Create(code, category, message ?? exception.Message, exception, details);
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(code);
+        ArgumentNullException.ThrowIfNull(exception);
+
+        return Create(code, category, message ?? exception.Message, exception, details);
+    }
 }
 
 /// <summary>

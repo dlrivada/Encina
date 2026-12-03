@@ -84,11 +84,11 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 80,
-        "guard": 0
+        "guard": 85
       },
       "justifications": {
         "unit": "The mapping tests run the entry-to-document conversions (measured 85%).",
-        "guard": "A document POCO has no parameters to guard."
+        "guard": "Guard tests assert that FromEntry rejects a null entry and that a valid entry round-trips through ToEntry (measured 85.5%)."
       }
     },
     "Auditing/AuditLogDocument.cs": {
@@ -155,54 +155,57 @@
     },
     "DeadLetter/DeadLetterMessage.cs": {
       "defaultTests": [
+        "unit",
         "guard",
         "integration"
       ],
       "defaultRule": "*.cs",
-      "reason": "Dead letter message container with no logic of its own",
+      "reason": "Dead letter message container whose document mapping is covered by unit tests; persistence is covered by integration tests",
       "targets": {
-        "unit": 0,
+        "unit": 100,
         "guard": 75,
         "integration": 90
       },
       "justifications": {
-        "unit": "The message is an auto-property container with no logic of its own, so a unit test would only restate its properties.",
+        "unit": "Unit tests cover every property, the replay and expiry members and the BSON mapping; only persistence against a real server is left to the integration flag.",
         "guard": "The guard suite covers the argument checks of the message, and the plain property accessors have no guard surface.",
         "integration": "Every integration run persists and reads back messages on a real database, which exercises the full property mapping."
       }
     },
     "DeadLetter/DeadLetterMessageFactory.cs": {
       "defaultTests": [
+        "unit",
         "guard",
         "integration"
       ],
       "defaultRule": "*Factory.cs",
       "reason": "Dead letter message factory with a single object initializer",
       "targets": {
-        "unit": 0,
+        "unit": 100,
         "guard": 90,
         "integration": 90
       },
       "justifications": {
-        "unit": "The factory is a single object initializer that the guard theory and every integration test already exercise, so a unit test would add no distinct path.",
+        "unit": "Unit tests cover every field copy and the null guard; only creation against a real database is left to the integration flag.",
         "guard": "The guard theory covers the argument validation of the factory, which is its only branch surface.",
         "integration": "Every integration test creates dead letter messages through the factory against a real database."
       }
     },
     "DeadLetter/DeadLetterStoreMongoDB.cs": {
       "defaultTests": [
+        "unit",
         "guard",
         "integration"
       ],
       "defaultRule": "*StoreMongoDB.cs",
-      "reason": "MongoDB dead letter store — needs real MongoDB",
+      "reason": "MongoDB dead letter store — unit tests cover the document mapping with substituted driver interfaces; indexes and real queries need real MongoDB",
       "targets": {
-        "unit": 0,
+        "unit": 100,
         "guard": 8,
         "integration": 80
       },
       "justifications": {
-        "unit": "The store only forwards calls to the MongoDB driver, so a unit test would assert mocks while the shared contract runs every operation on a real MongoDB instance.",
+        "unit": "Unit tests run every operation against substituted driver interfaces, including each Left path and the duplicate-key branch; only real server behavior (unique index, driver serialization) is left to the integration flag.",
         "guard": "Constructor and argument checks are the only guard-reachable surface of the store.",
         "integration": "The shared contract runs every operation on a real MongoDB instance, and only driver-failure branches remain uncovered."
       }
@@ -351,18 +354,19 @@
     },
     "MongoDbIndexCreator.cs": {
       "defaultTests": [
-        "unit"
+        "unit",
+        "guard"
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 80,
-        "guard": 0,
+        "guard": 10,
         "integration": 0
       },
       "justifications": {
         "unit": "The index creation logic is testable with a mocked collection, which covers its branches without a running database.",
-        "guard": "This internal hosted service has no guard surface, because its only input comes from the container.",
+        "guard": "Guard tests assert the three constructor null checks and start the service with no feature enabled (measured 12.3%); the index creation per feature is covered by the unit flag.",
         "integration": "The hosted service needs a running host to start, so the integration contract creates the same unique index explicitly instead."
       }
     },
@@ -392,15 +396,16 @@
     },
     "Outbox/OutboxStoreMongoDB.cs": {
       "defaultTests": [
-        "integration"
+        "integration",
+        "contract"
       ],
       "defaultRule": "*StoreMongoDB.cs",
       "reason": "MongoDB store — needs real MongoDB",
-      "targets": { "unit": 90, "guard": 10, "contract": 0, "property": 0, "integration": 92 },
+      "targets": { "unit": 100, "guard": 10, "contract": 80, "property": 0, "integration": 92 },
       "justifications": {
-        "unit": "The unit tests drive the store against a mocked collection and cover its branches without a database (measured 95%).",
+        "unit": "OutboxStoreMongoDBTests drive every method and every Left path against a substituted collection and reach every executable line (measured 100%); the integration flag covers the same paths against a real MongoDB.",
         "guard": "Guard tests reject the invalid arguments of MarkAsExhaustedAsync before any driver call (measured 13%).",
-        "contract": "Internal behavior is covered by the integration flag; there is no separate public contract beyond IOutboxStore (a 0 with this reason).",
+        "contract": "Contract tests run the real store over a substituted driver: every operation is a Right on success and a Left on a driver failure (measured 82.3%); the unit flag covers every filter and update.",
         "property": "No numeric invariants beyond the integration scenarios (a 0 with this reason).",
         "integration": "The shared outbox scenarios run every method against a real MongoDB container (measured 98%)."
       }
@@ -421,12 +426,12 @@
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
       "targets": {
-        "unit": 0,
-        "guard": 5
+        "unit": 85,
+        "guard": 10
       },
       "justifications": {
-        "unit": "The constructor creates the MongoClient and an index, so the class cannot be built without a MongoDB server; every method, including the driver-failure branch (Operations_WhenTheDriverThrows_ActivityStatusIsTheExceptionTypeNotTheMessage), is exercised by ProcessingActivityRegistryMongoDBTests (integration).",
-        "guard": "Guard tests only assert argument checks; the remaining lines are driven by unit and integration tests."
+        "unit": "ProcessingActivityRegistryMongoDBTests drive every method through the internal collection seam (measured 87.95%); the public constructor that builds the MongoClient and creates the unique index needs a server and is left to the integration flag.",
+        "guard": "Guard tests reject null arguments of the constructors and of RegisterActivityAsync, UpdateActivityAsync and GetActivityByRequestTypeAsync before any driver call (measured 12%); the remaining lines are driven by the unit and integration flags."
       }
     },
     "ReadWriteSeparation/IReadWriteMongoCollectionFactory.cs": {
@@ -698,7 +703,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 58,
+        "guard": 27
+      },
+      "justifications": {
+        "unit": "Unit tests run the real executor with a malformed command through the catch block and cover the argument checks; the driver RunCommand path needs a live server.",
+        "guard": "Guard tests reach the constructor and ExecuteSqlAsync argument checks only."
+      }
     },
     "Sharding/Migrations/MongoMigrationHistoryStore.cs": {
       "defaultTests": [
@@ -706,7 +719,15 @@
         "guard"
       ],
       "defaultRule": "*Store.cs",
-      "reason": "Abstract/base store with mockeable deps"
+      "reason": "Abstract/base store with mockeable deps",
+      "targets": {
+        "unit": 38,
+        "guard": 12
+      },
+      "justifications": {
+        "unit": "Unit tests drive each of the five operations through a throwing collection factory to cover the error paths; the cursor and index logic needs a live server.",
+        "guard": "Guard tests reach the constructor and the argument checks of the five operations only."
+      }
     },
     "Sharding/Migrations/MongoSchemaIntrospector.cs": {
       "defaultTests": [
@@ -714,7 +735,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 26,
+        "guard": 10
+      },
+      "justifications": {
+        "unit": "Unit tests cover the comparison error path through a throwing collection factory; the collection listing and index mapping need a live server.",
+        "guard": "Guard tests reach the constructor and CompareAsync argument checks only."
+      }
     },
     "Sharding/MongoDbShardingOptions.cs": {
       "defaultTests": [
@@ -736,7 +765,15 @@
         "integration"
       ],
       "defaultRule": "*StoreMongoDB.cs",
-      "reason": "MongoDB store — needs real MongoDB"
+      "reason": "MongoDB store — needs real MongoDB",
+      "targets": {
+        "unit": 78,
+        "guard": 2
+      },
+      "justifications": {
+        "unit": "Unit tests cover upsert success against a mocked collection, the empty list and both error paths; the cursor read of GetAllAsync needs a live server.",
+        "guard": "Only the constructor and UpsertAsync null checks are guard-reachable."
+      }
     },
     "Sharding/ShardedMongoCollectionFactory.cs": {
       "defaultTests": [
@@ -744,7 +781,17 @@
         "guard"
       ],
       "defaultRule": "*Factory.cs",
-      "reason": "Factory with creation logic"
+      "reason": "Factory with creation logic",
+      "targets": {
+        "unit": 55,
+        "guard": 30,
+        "integration": 65
+      },
+      "justifications": {
+        "unit": "The database-name extraction tests and the factory unit tests drive the application-level paths with a lazily connecting MongoClient (measured 57.3%); the rest is the native-mode and GetAllCollections paths.",
+        "guard": "Guard tests cover the constructor and method argument checks (measured 31.1%).",
+        "integration": "The sharded repository integration tests run the factory against a real MongoDB (measured 69.9%)."
+      }
     },
     "Sharding/ShardedMongoDbDatabaseHealthMonitor.cs": {
       "defaultTests": [
@@ -760,7 +807,15 @@
         "guard"
       ],
       "defaultRule": "*Factory.cs",
-      "reason": "Factory with creation logic"
+      "reason": "Factory with creation logic",
+      "targets": {
+        "unit": 58,
+        "guard": 33
+      },
+      "justifications": {
+        "unit": "The database-name extraction tests drive the read, write and shard-resolution paths through a lazily connecting MongoClient (measured 59.9%); the rest is native mode and the read-preference conversion branches.",
+        "guard": "Guard tests cover the constructor and method argument checks (measured 34.3%)."
+      }
     },
     "Sharding/ShardingServiceCollectionExtensions.cs": {
       "defaultTests": [
@@ -788,7 +843,15 @@
         "guard"
       ],
       "defaultRule": "*Builder.cs",
-      "reason": "Fluent builder with validation"
+      "reason": "Fluent builder with validation",
+      "targets": {
+        "unit": 91,
+        "guard": 76
+      },
+      "justifications": {
+        "unit": "Unit tests build the mapping unconfigured, partly and fully configured, covering every validation branch.",
+        "guard": "Guard tests reach the builder's argument checks across its fluent methods."
+      }
     },
     "SoftDelete/SoftDeleteSpecificationFilterBuilder.cs": {
       "defaultTests": [
@@ -888,7 +951,15 @@
         "guard"
       ],
       "defaultRule": "*Builder.cs",
-      "reason": "Fluent builder with validation"
+      "reason": "Fluent builder with validation",
+      "targets": {
+        "unit": 91,
+        "guard": 7
+      },
+      "justifications": {
+        "unit": "Unit tests build the mapping unconfigured and fully configured; the MissingColumnMappings branch is unreachable because HasId always adds a mapping.",
+        "guard": "Guard tests reach only the argument checks of a few fluent methods."
+      }
     },
     "Transactions/IMongoSessionAccessor.cs": {
       "defaultTests": [],
@@ -919,12 +990,12 @@
       "reason": "Internal extension helpers that dispatch to the session or plain collection overloads",
       "targets": {
         "unit": 95,
-        "guard": 0,
+        "guard": 10,
         "integration": 95
       },
       "justifications": {
         "unit": "Unit tests cover the session and plain overloads that the helpers dispatch to (measured 100%).",
-        "guard": "The helpers are internal and only dispatch to the session or plain overload, so their null checks belong to the driver (a 0 with this reason; measured 0%).",
+        "guard": "Guard tests run the insert helper with and without a session (measured 14.3%); the other helpers are covered by the unit flag.",
         "integration": "The integration tests run the helpers against a real replica set (measured 100%)."
       }
     },

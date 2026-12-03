@@ -210,11 +210,11 @@
       "reason": "Internal hosted startup validator",
       "targets": {
         "unit": 100,
-        "guard": 0
+        "guard": 45
       },
       "justifications": {
         "unit": "Unit tests cover missing masker, NullPiiMasker, a real masker, the opt-out warning and every lifecycle hook (measured 100%).",
-        "guard": "The class is internal and the guard test project has no access to it; its constructor null checks are executed by the unit tests."
+        "guard": "Guard tests run the three constructor null checks (47.83% measured); the StartingAsync masker validation and the no-op lifecycle hooks are covered by the unit flag."
       }
     },
     "OperationAuditQuery.cs": {
@@ -226,11 +226,11 @@
       "reason": "Query DTO",
       "targets": {
         "unit": 95,
-        "guard": 0
+        "guard": 95
       },
       "justifications": {
         "unit": "Unit tests run every filter builder and paging helper.",
-        "guard": "The query DTO has no guarded parameters."
+        "guard": "Guard tests run every builder method and Build (measured 96.72%); the record property declarations are not guard-reachable lines."
       }
     },
     "OperationAuditRetentionService.cs": {
@@ -295,12 +295,14 @@
       }
     },
     "Diagnostics/ReadAuditLog.cs": {
-      "defaultTests": [
-        "unit",
-        "guard"
-      ],
+      "defaultTests": [],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 0, "guard": 0 },
+      "justifications": {
+        "unit": "Source-generated [LoggerMessage] partials are not measured as hand-written lines; the call sites are asserted with a fake logger in the unit tests.",
+        "guard": "Source-generated [LoggerMessage] partials have no parameters to guard."
+      }
     },
     "Diagnostics/ReadAuditMeter.cs": {
       "defaultTests": [
@@ -436,13 +438,13 @@
         "unit": 100,
         "guard": 40,
         "property": 90,
-        "contract": 0
+        "contract": 100
       },
       "justifications": {
         "unit": "The read audit context members and their defaults are asserted by the unit tests (measured 100%).",
         "guard": "Guard tests reject the null and blank context arguments (measured 40%).",
         "property": "FsCheck properties over generated contexts check the stored values (measured 90%).",
-        "contract": "Contract tests exercise the read audit store and its interfaces only, not this context type (measured 0%)."
+        "contract": "Contract tests run the real context through IReadAuditContext: purpose, metadata, chaining and scope isolation (measured 100%)."
       }
     },
     "ReadAuditEntry.cs": {

@@ -97,7 +97,7 @@
       "reason": "EF interceptor with mockeable context",
       "targets": { "unit": 70, "guard": 80 },
       "justifications": {
-        "unit": "Field population, audit log entries, the accessor-only source and the 3000 log sentinel are tested; error paths of persistence are not (measured 74%).",
+        "unit": "Field population, audit log entries, the accessor-only source and the 20150 log sentinel are tested; error paths of persistence are not (measured 74%).",
         "guard": "Guard tests drive the save paths with substitutes (measured 87%)."
       }
     },
@@ -440,11 +440,11 @@
       ],
       "defaultRule": "*Interceptor.cs",
       "reason": "EF interceptor with mockeable context",
-      "targets": { "unit": 92, "guard": 9, "contract": 0, "property": 0, "integration": 71 },
+      "targets": { "unit": 92, "guard": 9, "contract": 75, "property": 0, "integration": 71 },
       "justifications": {
         "unit": "The exception shape, its sentinel regression and the interceptor dispatch paths are driven by unit tests (measured 92%).",
         "guard": "The interceptor constructor checks and the DomainEventDispatchException constructor null checks are guard-reachable (measured 9%).",
-        "contract": "The interceptor implements no Encina provider contract shared across implementations, so no contract suite targets it.",
+        "contract": "DomainEventDispatcherInterceptorContractTests drives the async and synchronous save paths, clearing, disabled and non-notification events and the StopOnFirstError failure (measured 78.87%); the uncovered rest is the catch (Exception) branch of a publish that throws, the fallback that collects events from the change tracker when CollectEventsBeforeSave is false, and the exception-wrapping constructor of DomainEventDispatchException, which the unit flag covers.",
         "property": "Dispatch is a fixed sequence over the change tracker with no generated-input invariant to state.",
         "integration": "Integration tests run the interceptor on real SQL Server and PostgreSQL through the shared EF Core fixtures: dispatch after SaveChangesAsync and clearing, a failed save, an explicit transaction that rolls back, a failing handler with and without StopOnFirstError, and several aggregates (measured 73%). The synchronous SavingChanges and SavedChanges overrides, the skip of non-notification events and the exception branch stay with the unit flag."
       }
@@ -481,12 +481,12 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 93,
-        "guard": 0,
+        "guard": 95,
         "integration": 75
       },
       "justifications": {
         "unit": "Unit tests check the expressions built for string, Guid and operator keys in both directions, the composite equality for canonically equivalent and null strings, and the rejection of a nullable string property or field (measured 95.45%); the rest is the unreachable default arm of the member switch.",
-        "guard": "Internal helper with no public argument checks to guard; its callers validate their arguments.",
+        "guard": "Guard tests reach 95.45% (measured), and the unreachable default arm of the member switch stays uncovered.",
         "integration": "The EF Core repository and cursor pagination integration tests run string keysets, Guid keysets and a composite key with tied names through it on real SQL Server and PostgreSQL databases (measured 77.27%); the nullable-member rejection is unit-tested only."
       }
     },
@@ -499,12 +499,12 @@
       "reason": "ServiceCollection extensions with conditional registration",
       "targets": {
         "unit": 91,
-        "guard": 0,
+        "guard": 45,
         "integration": 57
       },
       "justifications": {
         "unit": "Unit tests on the in-memory provider cover the simple, descending, backward, projected and composite cursor paths, including string, Guid, tied and canonically equivalent keys (measured 93.51%); the rest is error branches of cursor decoding.",
-        "guard": "No GuardTests cover these extension methods yet; their argument checks run in the unit tests' guard-clause section.",
+        "guard": "Guard tests reach 48.92% (measured), and the cursor decoding and paging paths stay with the unit flag.",
         "integration": "The EF Core repository integration tests page a Guid key and a composite key with tied names on real SQL Server and PostgreSQL databases (measured 59.74%); the other cursor variants are unit-tested only."
       }
     },
@@ -684,11 +684,11 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 90,
-        "guard": 0
+        "guard": 5
       },
       "justifications": {
         "unit": "Target 90% set for #2134; unit tests drive the registry mapping and the rest is the database-backed query path, which EF Core integration tests cover.",
-        "guard": "Guard tests only assert argument checks; this class has no guarded public surface, so the lines are driven by unit tests."
+        "guard": "Guard tests cover the constructor and the three member null checks (measured 8.14%); the mapping and the database-backed query path are left uncovered, covered by the unit flag and the EF Core integration tests."
       }
     },
     "ReadWriteSeparation/IReadWriteDbContextFactory.cs": {
@@ -835,72 +835,76 @@
     },
     "DeadLetter/DeadLetterMessage.cs": {
       "defaultTests": [
+        "unit",
         "guard",
         "integration"
       ],
       "defaultRule": "*.cs",
       "reason": "Dead letter message container with no logic of its own",
       "targets": {
-        "unit": 0,
+        "unit": 100,
         "guard": 75,
         "integration": 90
       },
       "justifications": {
-        "unit": "The message is an auto-property container with no logic of its own, so a unit test would only restate its properties.",
+        "unit": "DeadLetterMessageTests (new, #2880) cover every property, the replayed flag and the expiry comparison; measured 100 percent of the lines from the unit run, nothing is left uncovered.",
         "guard": "The guard suite covers the argument checks of the message, and the plain property accessors have no guard surface.",
         "integration": "Every integration run persists and reads back messages on a real database, which exercises the full property mapping."
       }
     },
     "DeadLetter/DeadLetterMessageConfiguration.cs": {
       "defaultTests": [
+        "unit",
         "guard",
         "integration"
       ],
       "defaultRule": "*Configuration.cs",
       "reason": "EF Core entity configuration that needs a real provider to build",
       "targets": {
-        "unit": 0,
+        "unit": 100,
         "guard": 5,
         "integration": 95
       },
       "justifications": {
-        "unit": "A model builder needs a real database provider to produce a mapping, so the integration schema creation on three providers is what exercises it.",
+        "unit": "DeadLetterMessageConfigurationTests (new, #2880) build the model on the SQLite provider with a null and with both binary collations and assert table, key, indexes, lengths, nullability and UTC converters, measured 100 percent; only how SQL Server, PostgreSQL and MySQL translate the model stays with the integration schema creation.",
         "guard": "Only the few argument checks of the configuration are reachable by guard tests.",
         "integration": "Schema creation on SQL Server, PostgreSQL and MySQL builds the mapping on each provider, leaving little uncovered."
       }
     },
     "DeadLetter/DeadLetterMessageFactory.cs": {
       "defaultTests": [
+        "unit",
         "guard",
         "integration"
       ],
       "defaultRule": "*Factory.cs",
       "reason": "Dead letter message factory with a single object initializer",
       "targets": {
-        "unit": 0,
+        "unit": 100,
         "guard": 90,
         "integration": 90
       },
       "justifications": {
-        "unit": "The factory is a single object initializer that the guard theory and every integration test already exercise, so a unit test would add no distinct path.",
+        "unit": "DeadLetterMessageFactoryTests (new, #2880) assert every mapped field of Create, measured 100 percent; the argument check is covered by the guard flag.",
         "guard": "The guard theory covers the argument validation of the factory, which is its only branch surface.",
         "integration": "Every integration test creates dead letter messages through the factory against a real database."
       }
     },
     "DeadLetter/DeadLetterStoreEF.cs": {
       "defaultTests": [
+        "unit",
         "guard",
         "integration"
       ],
       "defaultRule": "*StoreEF.cs",
       "reason": "EF Core dead letter store — needs real DbContext",
       "targets": {
-        "unit": 0,
+        "unit": 100,
         "guard": 8,
         "integration": 90
       },
       "justifications": {
-        "unit": "The store is a thin wrapper over a real DbContext, so a unit test would only assert mocks while the shared contract runs it on SQL Server, PostgreSQL and MySQL.",
+        "unit": "DeadLetterStoreEFTests (new, #2880) run every operation on SQLite in memory, including the Left paths, the lost-race detach and cancellation, measured 100 percent; provider-specific SQL translation, collations and transactions are covered by the integration flag on SQL Server, PostgreSQL and MySQL.",
         "guard": "Constructor and argument checks are the only guard-reachable surface of the store.",
         "integration": "The shared contract runs on SQL Server, PostgreSQL and MySQL and covers every query path, and only provider-specific failure branches remain uncovered."
       }
@@ -935,7 +939,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 93,
+        "guard": 27
+      },
+      "justifications": {
+        "unit": "Unit tests drive the provider failure and the factory failure paths and assert the Internal category (measured 93.1%); the two uncovered lines are the relational success path that needs a real provider.",
+        "guard": "Guard tests cover the constructor and ExecuteSqlAsync argument checks (measured 27.6%)."
+      }
     },
     "Sharding/Migrations/EfCoreMigrationHistoryStore.cs": {
       "defaultTests": [
@@ -943,7 +955,15 @@
         "guard"
       ],
       "defaultRule": "*Store.cs",
-      "reason": "Abstract/base store with mockeable deps"
+      "reason": "Abstract/base store with mockeable deps",
+      "targets": {
+        "unit": 93,
+        "guard": 12
+      },
+      "justifications": {
+        "unit": "Unit tests run all five history store methods against an in-memory context so each catch block is reached and its category asserted (measured 93.0%); the success SQL needs a relational provider.",
+        "guard": "Guard tests cover the constructor and the shard id, script and scripts argument checks (measured 12.6%)."
+      }
     },
     "Sharding/Migrations/EfCoreMigrationOptions.cs": {
       "defaultTests": [
@@ -958,7 +978,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 94,
+        "guard": 11
+      },
+      "justifications": {
+        "unit": "Unit tests compare a relational Sqlite model and drive the non-relational failure path asserting the Internal category (measured 94.2%).",
+        "guard": "Guard tests cover the constructor and CompareAsync null checks (measured 11.6%)."
+      }
     },
     "Sharding/Migrations/MigrationServiceCollectionExtensions.cs": {
       "defaultTests": [
@@ -973,7 +1001,17 @@
         "integration"
       ],
       "defaultRule": "*StoreEF.cs",
-      "reason": "EF Core store — needs real DbContext"
+      "reason": "EF Core store — needs real DbContext",
+      "targets": {
+        "unit": 100,
+        "guard": 7,
+        "integration": 0
+      },
+      "justifications": {
+        "unit": "Unit tests cover upsert and read-all success and failure paths against an in-memory context, asserting the Internal category (measured 100%).",
+        "guard": "Guard tests cover the constructor and UpsertAsync null checks (measured 7.8%).",
+        "integration": "The EF Core reference table integration tests are only justification files today, so the measured 0% is a known gap; the zero target is explicit until real-database tests exist."
+      }
     },
     "Sharding/ReferenceTables/ReferenceTableStoreFactoryEF.cs": {
       "defaultTests": [
@@ -997,7 +1035,15 @@
         "guard"
       ],
       "defaultRule": "*Factory.cs",
-      "reason": "Factory with creation logic"
+      "reason": "Factory with creation logic",
+      "targets": {
+        "unit": 97,
+        "guard": 10
+      },
+      "justifications": {
+        "unit": "Unit tests drive every replica selection path, including the NoReplicasConfigured (Internal) and AllReplicasUnhealthy (Unavailable) errors, with real topologies and a substituted health tracker (measured 97.6%).",
+        "guard": "Guard tests cover the constructor null checks (measured 10.4%); the remaining lines are the read/write context creation covered by unit tests."
+      }
     },
     "Sharding/ShardingServiceCollectionExtensions.cs": {
       "defaultTests": [
@@ -1016,7 +1062,7 @@
       "reason": "EF interceptor with mockeable context",
       "targets": { "unit": 85, "guard": 20 },
       "justifications": {
-        "unit": "Soft-delete conversion, deleted-by from the ambient accessor and the 3050 log sentinel are tested; the synchronous override is lightly covered (measured 86%).",
+        "unit": "Soft-delete conversion, deleted-by from the ambient accessor and the 20200 log sentinel are tested; the synchronous override is lightly covered (measured 86%).",
         "guard": "Constructor guards only (measured 20%)."
       }
     },
@@ -1127,11 +1173,11 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 60, "guard": 10, "contract": 0, "property": 0, "integration": 60 },
+      "targets": { "unit": 60, "guard": 10, "contract": 60, "property": 0, "integration": 60 },
       "justifications": {
         "unit": "Unit tests drive the unit-of-work delegation and save paths against substitute contexts.",
         "guard": "Only the constructor and argument checks are guard-reachable.",
-        "contract": "IUnitOfWork has a single EF Core implementation in this package, so there is no cross-implementation contract suite.",
+        "contract": "Contract tests reach 62.24% (measured), and the concurrency-conflict extraction stays with the unit and integration flags.",
         "property": "No pure invariant; the class delegates to the transaction lease.",
         "integration": "Real database runs cover the save and transaction paths."
       }

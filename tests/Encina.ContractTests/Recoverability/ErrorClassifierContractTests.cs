@@ -19,7 +19,7 @@ public sealed class ErrorClassifierContractTests
         { EncinaErrors.Create("encina.outbound.client_error", "m", details: new Dictionary<string, object?> { ["transient"] = false }), null },
         { EncinaErrors.Create("encina.outbound.server_error", "m", details: new Dictionary<string, object?> { ["transient"] = true }), null },
         { EncinaError.New("validation"), new ArgumentException("a") },
-        { default, null },
+        { EncinaError.New("explicit"), null },
         { EncinaError.New("pool"), new InvalidOperationException("max pool size was reached") },
     };
 

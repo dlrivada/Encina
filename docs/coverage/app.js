@@ -35,6 +35,14 @@
     return d.total > 0 ? d.coverage : 0;
   }
 
+  // A perFlag value of history.json is a bare percentage in entries written before #3797 and an object
+  // { coverage, covered, total, attainment? } since; null when the entry has no data for the flag.
+  function histFlag(h, flag) {
+    const v = h.perFlag?.[flag];
+    if (v == null) return null;
+    return typeof v === 'number' ? { coverage: v } : v;
+  }
+
   // Effective target = per-flag targets weighted by each flag's applicable lines (obligations
   // model). 0 when the package has no targets or no applicable lines. Shared by the package
   // table and the Copy to Excel handler so both report the same number.
@@ -261,6 +269,21 @@
 
     if (rows.length === 0) return;
 
+    // Waived pairs (target 0) per package, so each one can be reviewed (#2870).
+    const zeroByPackage = new Map();
+    for (const r of rows.filter(x => x.status === 'zero-target')) {
+      if (!zeroByPackage.has(r.package)) zeroByPackage.set(r.package, []);
+      zeroByPackage.get(r.package).push(`${r.file} (${r.flag})`);
+    }
+    const zeroEl = document.getElementById('att-zero');
+    if (zeroByPackage.size > 0) {
+      zeroEl.innerHTML = '<summary>Zero-target pairs per package</summary>' +
+        [...zeroByPackage.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([pkg, files]) =>
+          `<details class="att-small"><summary>${escapeHtml(pkg)}: ${files.length.toLocaleString()}</summary>` +
+          `<ul>${files.sort().map(f => `<li>${escapeHtml(f)}</li>`).join('')}</ul></details>`).join('');
+      zeroEl.style.display = '';
+    }
+
     const PAGE = 50;
     let shown = PAGE;
     const sort = { column: 'gap', direction: 'desc' };
@@ -284,6 +307,8 @@
 
     function statusHtml(r) {
       if (r.status === 'met') return '<span class="status-pass">MET</span>';
+      // A target of 0 is a declared waiver: neither met nor below (#2870), so it must not reach the BELOW fall-through.
+      if (r.status === 'zero-target') return '<span style="color:var(--text-muted)" title="Target of 0: waived, not counted in the attainment figures">ZERO</span>';
       // Below its own target: warn from 80% of the target (methodology three-state rule), else fail.
       return (r.measured ?? 0) >= r.target * 0.8
         ? '<span class="status-warn">BELOW</span>' : '<span class="status-fail">BELOW</span>';
@@ -907,13 +932,14 @@
 
   // ── Trend chart (coverage over time) ───────────────────────────────
   let historyData = null;
+  let trendSelection = ['combined'];
 
   try {
     const histResp = await fetch('data/history.json');
     if (histResp.ok) {
       historyData = await histResp.json();
       if (historyData.length > 0) {
-        renderTrendChart(historyData, ['combined']);
+        renderTrendChart(historyData, trendSelection);
       } else {
         document.getElementById('trend-info').textContent = 'No history data yet — will populate after the next CI run.';
       }
@@ -921,8 +947,24 @@
   } catch { /* history.json not available yet */ }
 
   setupToggles('trend-toggles', (selected) => {
+    trendSelection = selected;
     if (historyData && historyData.length > 0) renderTrendChart(historyData, selected);
   });
+
+  // "Show lines" is not one of the series toggles: it changes what the selected series plot.
+  document.getElementById('trend-lines')?.addEventListener('click', (event) => {
+    const on = event.currentTarget.classList.toggle('active');
+    event.currentTarget.setAttribute('aria-pressed', String(on));
+    if (historyData && historyData.length > 0) renderTrendChart(historyData, trendSelection);
+  });
+
+  // A grid step of 1, 2 or 5 times a power of ten, for about five lines over a range of line counts.
+  function niceStep(range) {
+    const raw = range / 5;
+    const magnitude = Math.pow(10, Math.floor(Math.log10(raw)));
+    const factor = [1, 2, 5, 10].find(f => f * magnitude >= raw) ?? 10;
+    return Math.max(1, factor * magnitude);
+  }
 
   function renderTrendChart(history, selectedFlags) {
     const canvas = document.getElementById('trend-chart');
@@ -945,46 +987,75 @@
     const isCombined = selectedFlags.includes('combined');
     const isAttainment = selectedFlags.includes('attainment');
 
-    // Build series: one per selected flag
+    // "Targets met" is a ratio of pairs, so there are no line counts to show for it.
+    const linesRequested = document.getElementById('trend-lines')?.classList.contains('active') ?? false;
+    const linesMode = linesRequested && !isAttainment;
+
+    // An entry without the value (written before it was recorded) is skipped, never plotted as 0.
+    const toPoints = (pick) => history
+      .map(h => ({ t: new Date(h.timestamp), v: pick(h) }))
+      .filter(p => p.v != null);
+
+    // Build series: one per selected flag (two in lines mode: covered and coverable)
     const series = [];
     if (isAttainment) {
-      // Share of per-file targets met; entries published before the metric existed have no attainment
-      // object and are skipped, not plotted as 0.
-      const points = history
-        .filter(h => h.attainment?.ratio != null)
-        .map(h => ({ t: new Date(h.timestamp), v: Math.round(h.attainment.ratio * 1000) / 10 }));
-      if (points.length === 0) {
-        ctx.fillStyle = '#0d1117';
-        ctx.fillRect(0, 0, W, H);
-        document.getElementById('trend-info').textContent =
-          'No target attainment history yet — it starts with the first run after this metric was added.';
-        return;
-      }
-      series.push({ flag: 'attainment', color: FLAG_COLORS.attainment, points });
-    } else if (isCombined) {
+      // Share of per-file targets met
       series.push({
-        flag: 'combined',
-        color: FLAG_COLORS.combined,
-        points: history.map(h => ({ t: new Date(h.timestamp), v: h.coverage ?? 0 }))
+        flag: 'attainment',
+        color: FLAG_COLORS.attainment,
+        points: toPoints(h => h.attainment?.ratio != null ? Math.round(h.attainment.ratio * 1000) / 10 : null)
       });
+    } else if (linesMode) {
+      for (const flag of (isCombined ? ['combined'] : selectedFlags)) {
+        const color = FLAG_COLORS[flag] || '#888';
+        // Combined counts obligations (met of total), a flag counts lines (covered of coverable)
+        const covered = flag === 'combined' ? h => h.met ?? null : h => histFlag(h, flag)?.covered ?? null;
+        const total = flag === 'combined' ? h => h.obligations ?? null : h => histFlag(h, flag)?.total ?? null;
+        series.push({ flag: flag === 'combined' ? 'obligations met' : `${flag} covered`, color, points: toPoints(covered) });
+        series.push({ flag: flag === 'combined' ? 'obligations' : `${flag} coverable`, color, dash: [4, 4], points: toPoints(total) });
+      }
+    } else if (isCombined) {
+      series.push({ flag: 'combined', color: FLAG_COLORS.combined, points: toPoints(h => h.coverage ?? null) });
     } else {
       for (const flag of selectedFlags) {
+        // Guard is plotted as attainment against its per-file targets: its denominator is every line of a
+        // file while guard tests only run argument checks, so the raw percentage stays flat (#3797).
+        const isGuard = flag === 'guard';
         series.push({
-          flag,
+          flag: isGuard ? 'guard attainment' : flag,
           color: FLAG_COLORS[flag] || '#888',
-          points: history.map(h => ({
-            t: new Date(h.timestamp),
-            v: h.perFlag?.[flag] ?? 0
-          }))
+          isAttainmentSeries: isGuard,
+          points: toPoints(isGuard
+            ? h => {
+              const weighted = histFlag(h, flag)?.attainment?.lineWeighted;
+              return weighted != null ? Math.round(weighted * 1000) / 10 : null;
+            }
+            : h => histFlag(h, flag)?.coverage ?? null)
         });
       }
     }
 
-    // Compute Y range across all series
-    const allValues = series.flatMap(s => s.points.map(p => p.v));
-    const minV = Math.max(0, Math.min(...allValues) - 5);
-    const maxV = Math.min(100, Math.max(...allValues) + 5);
-    const timestamps = series[0].points.map(p => p.t);
+    const drawn = series.filter(s => s.points.length > 0);
+    const missing = series.filter(s => s.points.length === 0).map(s => s.flag);
+    if (drawn.length === 0) {
+      ctx.fillStyle = '#0d1117';
+      ctx.fillRect(0, 0, W, H);
+      document.getElementById('trend-info').textContent =
+        `No history yet for ${missing.join(', ')} — it starts with the first run that records it.`;
+      return;
+    }
+
+    // Compute Y range across all series: percentages stay within 0-100, line counts do not
+    const allValues = drawn.flatMap(s => s.points.map(p => p.v));
+    const low = Math.min(...allValues);
+    const high = Math.max(...allValues);
+    const margin = linesMode ? Math.max(1, (high - low) * 0.05) : 5;
+    const minV = Math.max(0, low - margin);
+    const maxV = linesMode ? high + margin : Math.min(100, high + margin);
+    // The x axis covers every series: they need not start at the same entry
+    const timestamps = [...new Set(drawn.flatMap(s => s.points.map(p => p.t.getTime())))]
+      .sort((a, b) => a - b)
+      .map(time => new Date(time));
     const minT = timestamps[0].getTime();
     const maxT = timestamps[timestamps.length - 1].getTime();
     const rangeT = maxT - minT || 1;
@@ -1000,7 +1071,8 @@
     // Grid lines
     ctx.strokeStyle = '#21262d';
     ctx.lineWidth = 1;
-    for (let v = Math.ceil(minV / 10) * 10; v <= maxV; v += 10) {
+    const gridStep = linesMode ? niceStep(rangeV) : 10;
+    for (let v = Math.ceil(minV / gridStep) * gridStep; v <= maxV; v += gridStep) {
       ctx.beginPath();
       ctx.moveTo(pad.left, y(v));
       ctx.lineTo(W - pad.right, y(v));
@@ -1009,11 +1081,14 @@
       ctx.font = '10px sans-serif';
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
-      ctx.fillText(v + '%', pad.left - 6, y(v));
+      const label = !linesMode ? v + '%' : (v >= 1000 ? v / 1000 + 'k' : String(v));
+      ctx.fillText(label, pad.left - 6, y(v));
     }
 
-    // Target line at 85% (coverage series only: attainment has no project-wide target; #1656 tracks the line itself)
-    if (!isAttainment && minV <= 85 && maxV >= 85) {
+    // Target line at 85% (coverage series only: attainment has no project-wide target and line counts are not
+    // percentages; #1656 tracks the line itself)
+    const percentageOnly = !isAttainment && !linesMode && !drawn.some(s => s.isAttainmentSeries);
+    if (percentageOnly && minV <= 85 && maxV >= 85) {
       ctx.strokeStyle = '#9e6a03';
       ctx.lineWidth = 1;
       ctx.setLineDash([4, 4]);
@@ -1029,19 +1104,21 @@
     }
 
     // Draw each series
-    for (const s of series) {
-      // Line
+    for (const s of drawn) {
+      // Line (dashed for coverable line counts)
       ctx.strokeStyle = s.color;
       ctx.lineWidth = 2;
+      ctx.setLineDash(s.dash ?? []);
       ctx.beginPath();
       s.points.forEach((p, i) => {
         const px = x(p.t), py = y(p.v);
         if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
       });
       ctx.stroke();
+      ctx.setLineDash([]);
 
       // Fill area (only for single series)
-      if (series.length === 1) {
+      if (drawn.length === 1) {
         ctx.globalAlpha = 0.1;
         ctx.fillStyle = s.color;
         ctx.lineTo(x(s.points[s.points.length - 1].t), pad.top + plotH);
@@ -1062,12 +1139,12 @@
     }
 
     // Legend (when multiple series)
-    if (series.length > 1) {
+    if (drawn.length > 1) {
       let lx = pad.left + 5;
       ctx.font = '10px sans-serif';
       ctx.textBaseline = 'top';
       ctx.textAlign = 'left';
-      for (const s of series) {
+      for (const s of drawn) {
         ctx.fillStyle = s.color;
         ctx.fillRect(lx, 4, 12, 12);
         ctx.fillStyle = '#e6edf3';
@@ -1091,15 +1168,23 @@
       ctx.fillText(last.toLocaleDateString('en', { month: 'short', day: 'numeric' }), x(last), pad.top + plotH + 6);
     }
 
-    // Info text
-    const mainSeries = series[0];
+    // Info text: the dates, change and latest value are those of the first drawn series, which is named when
+    // there are several (series can differ in length)
+    const mainSeries = drawn[0];
     const latest = mainSeries.points[mainSeries.points.length - 1];
     const first = mainSeries.points[0];
-    const rawDelta = latest.v - first.v;
-    const delta = isAttainment ? Math.round(rawDelta * 10) / 10 : rawDelta;
+    const delta = Math.round((latest.v - first.v) * 100) / 100;
     const arrow = delta > 0 ? '\u2191' : (delta < 0 ? '\u2193' : '\u2192');
-    const flagLabel = isCombined ? '' : (isAttainment ? ' (targets met)' : ` (${selectedFlags.join('+')})`);
+    const flagLabel = isAttainment ? ' (targets met)'
+      : (linesMode || !isCombined ? ` (${drawn.map(s => s.flag).join(', ')})` : '');
+    const change = linesMode
+      ? `${delta > 0 ? '+' : ''}${delta.toLocaleString()} ${mainSeries.flag}, latest ${latest.v.toLocaleString()}`
+      : `${delta > 0 ? '+' : ''}${delta}% change${drawn.length > 1 ? ` in ${mainSeries.flag}` : ''}, latest ${latest.v}%`;
+    const notes = [
+      missing.length > 0 ? `no history yet for ${missing.join(', ')}` : null,
+      linesRequested && isAttainment ? 'Targets met has no line counts' : null
+    ].filter(n => n != null).map(n => ` \u2014 ${n}`).join('');
     document.getElementById('trend-info').textContent =
-      `${mainSeries.points.length} data points${flagLabel} \u2014 ${first.t.toLocaleDateString()} to ${latest.t.toLocaleDateString()} \u2014 ${arrow} ${delta > 0 ? '+' : ''}${delta}% change`;
+      `${mainSeries.points.length} data points${flagLabel} \u2014 ${first.t.toLocaleDateString()} to ${latest.t.toLocaleDateString()} \u2014 ${arrow} ${change}${notes}`;
   }
 })();

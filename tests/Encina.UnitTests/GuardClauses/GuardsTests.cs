@@ -18,11 +18,10 @@ public sealed class GuardsTests
         var value = "test";
 
         // Act
-        var result = Guards.TryValidateNotNull(value, nameof(value), out var error);
+        var result = Guards.TryValidateNotNull(value, nameof(value), out _);
 
-        // Assert
+        // Assert (the error is only meaningful when the guard fails)
         result.ShouldBeTrue();
-        error.ShouldBe(default(EncinaError));
     }
 
     [Fact]
@@ -36,9 +35,8 @@ public sealed class GuardsTests
 
         // Assert
         result.ShouldBeFalse();
-        error.ShouldNotBe(default(EncinaError));
-        error.Message.ShouldContain("value");
-        error.Message.ShouldContain("cannot be null");
+        error!.Message.ShouldContain("value");
+        error!.Message.ShouldContain("cannot be null");
     }
 
     [Fact]
@@ -53,7 +51,7 @@ public sealed class GuardsTests
 
         // Assert
         result.ShouldBeFalse();
-        error.Message.ShouldBe(customMessage);
+        error!.Message.ShouldBe(customMessage);
     }
 
     [Fact]
@@ -67,7 +65,7 @@ public sealed class GuardsTests
 
         // Assert
         result.ShouldBeFalse();
-        error.Message.ShouldContain("cannot be null");
+        error!.Message.ShouldContain("cannot be null");
     }
 
     #endregion
@@ -81,11 +79,10 @@ public sealed class GuardsTests
         var value = "test";
 
         // Act
-        var result = Guards.TryValidateNotEmpty(value, nameof(value), out var error);
+        var result = Guards.TryValidateNotEmpty(value, nameof(value), out _);
 
-        // Assert
+        // Assert (the error is only meaningful when the guard fails)
         result.ShouldBeTrue();
-        error.ShouldBe(default(EncinaError));
     }
 
     [Fact]
@@ -99,7 +96,7 @@ public sealed class GuardsTests
 
         // Assert
         result.ShouldBeFalse();
-        error.Message.ShouldContain("cannot be null or empty");
+        error!.Message.ShouldContain("cannot be null or empty");
     }
 
     [Fact]
@@ -113,7 +110,7 @@ public sealed class GuardsTests
 
         // Assert
         result.ShouldBeFalse();
-        error.Message.ShouldContain("cannot be null or empty");
+        error!.Message.ShouldContain("cannot be null or empty");
     }
 
     #endregion
@@ -144,7 +141,7 @@ public sealed class GuardsTests
 
         // Assert
         result.ShouldBeFalse();
-        error.Message.ShouldContain("cannot be null, empty, or whitespace");
+        error!.Message.ShouldContain("cannot be null, empty, or whitespace");
     }
 
     [Fact]
@@ -188,7 +185,7 @@ public sealed class GuardsTests
 
         // Assert
         result.ShouldBeFalse();
-        error.Message.ShouldContain("cannot be null or empty");
+        error!.Message.ShouldContain("cannot be null or empty");
     }
 
     [Fact]
@@ -245,7 +242,7 @@ public sealed class GuardsTests
 
         // Assert
         result.ShouldBeFalse();
-        error.Message.ShouldContain("must be positive");
+        error!.Message.ShouldContain("must be positive");
     }
 
     [Fact]
@@ -259,7 +256,7 @@ public sealed class GuardsTests
 
         // Assert
         result.ShouldBeFalse();
-        error.Message.ShouldContain("must be positive");
+        error!.Message.ShouldContain("must be positive");
     }
 
     [Fact]
@@ -316,7 +313,7 @@ public sealed class GuardsTests
 
         // Assert
         result.ShouldBeFalse();
-        error.Message.ShouldContain("must be negative");
+        error!.Message.ShouldContain("must be negative");
     }
 
     [Fact]
@@ -386,7 +383,7 @@ public sealed class GuardsTests
 
         // Assert
         result.ShouldBeFalse();
-        error.Message.ShouldContain("must be between 1 and 100");
+        error!.Message.ShouldContain("must be between 1 and 100");
     }
 
     [Fact]
@@ -461,7 +458,7 @@ public sealed class GuardsTests
 
         // Assert
         result.ShouldBeFalse();
-        error.Message.ShouldContain("must be a valid email address");
+        error!.Message.ShouldContain("must be a valid email address");
     }
 
     [Fact]
@@ -535,7 +532,7 @@ public sealed class GuardsTests
 
         // Assert
         result.ShouldBeFalse();
-        error.Message.ShouldContain("must be a valid HTTP or HTTPS URL");
+        error!.Message.ShouldContain("must be a valid HTTP or HTTPS URL");
     }
 
     #endregion
@@ -566,7 +563,7 @@ public sealed class GuardsTests
 
         // Assert
         result.ShouldBeFalse();
-        error.Message.ShouldContain("cannot be an empty GUID");
+        error!.Message.ShouldContain("cannot be an empty GUID");
     }
 
     #endregion
@@ -597,7 +594,7 @@ public sealed class GuardsTests
 
         // Assert
         result.ShouldBeFalse();
-        error.Message.ShouldContain("Validation failed");
+        error!.Message.ShouldContain("Validation failed");
     }
 
     [Fact]
@@ -612,7 +609,7 @@ public sealed class GuardsTests
 
         // Assert
         result.ShouldBeFalse();
-        error.Message.ShouldBe(customMessage);
+        error!.Message.ShouldBe(customMessage);
     }
 
     [Fact]
@@ -659,7 +656,7 @@ public sealed class GuardsTests
 
         // Assert
         result.ShouldBeFalse();
-        error.Message.ShouldContain("does not match the required pattern");
+        error!.Message.ShouldContain("does not match the required pattern");
     }
 
     [Fact]

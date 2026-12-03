@@ -337,20 +337,14 @@ public static class EitherCollectionAssertions
         var errors = results.GetErrors();
 
         var validationError = errors
-            .Where(e => e.GetCode().IfNone(string.Empty).StartsWith("encina.validation", StringComparison.OrdinalIgnoreCase))
-            .Where(error =>
-            {
-                var metadata = error.GetMetadata();
-                return error.Message.Contains(propertyName, StringComparison.OrdinalIgnoreCase) ||
-                       metadata.Any(m => m.Key.Equals("PropertyName", StringComparison.OrdinalIgnoreCase) &&
-                                         m.Value?.ToString()?.Equals(propertyName, StringComparison.OrdinalIgnoreCase) is true);
-            })
+            .Where(e => e.GetCategory() == ErrorCategory.Validation)
+            .Where(error => EitherAssertions.ErrorMentionsProperty(error, propertyName))
             .Cast<EncinaError?>()
             .FirstOrDefault();
 
-        if (validationError.HasValue)
+        if (validationError is { } found)
         {
-            return validationError.Value;
+            return found;
         }
 
         Assert.Fail(message ?? $"Expected to find a validation error for property '{propertyName}' but none was found");
@@ -409,9 +403,9 @@ public static class EitherCollectionAssertions
             .Cast<EncinaError?>()
             .FirstOrDefault();
 
-        if (authError.HasValue)
+        if (authError is { } found)
         {
-            return authError.Value;
+            return found;
         }
 
         Assert.Fail(message ?? "Expected to find an authorization error but none was found");

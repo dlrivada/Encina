@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using LanguageExt;
 
@@ -8,7 +9,7 @@ namespace Encina;
 /// </summary>
 internal static class EncinaNotificationGuards
 {
-    public static bool TryValidateHandleMethod(MethodInfo method, Type handlerType, string notificationName, out EncinaError failure)
+    public static bool TryValidateHandleMethod(MethodInfo method, Type handlerType, string notificationName, [MaybeNullWhen(true)] out EncinaError failure)
     {
         var parameters = method.GetParameters();
         if (parameters.Length != 2 || parameters[1].ParameterType != typeof(CancellationToken))
@@ -21,7 +22,7 @@ internal static class EncinaNotificationGuards
                 ["handleMethod"] = method.Name,
                 ["parameterCount"] = parameters.Length
             };
-            failure = EncinaErrors.FromException(EncinaErrorCodes.NotificationInvokeException, exception, $"Error invoking {handlerType.Name}.Handle.", metadata);
+            failure = EncinaErrors.FromException(EncinaErrorCodes.NotificationInvokeException, ErrorCategory.Internal, exception, $"Error invoking {handlerType.Name}.Handle.", metadata);
             return false;
         }
 
@@ -37,11 +38,11 @@ internal static class EncinaNotificationGuards
                 ["expectedReturnType"] = expectedReturnType.FullName,
                 ["actualReturnType"] = method.ReturnType.FullName
             };
-            failure = EncinaErrors.Create(EncinaErrorCodes.NotificationInvalidReturn, message, details: metadata);
+            failure = EncinaErrors.Create(EncinaErrorCodes.NotificationInvalidReturn, ErrorCategory.Internal, message, details: metadata);
             return false;
         }
 
-        failure = default;
+        failure = default!;
         return true;
     }
 }

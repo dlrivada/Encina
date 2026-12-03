@@ -111,7 +111,8 @@ jobs:
         if: steps.guard.outputs.skip != 'true'
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: |
+            11.0.x
 
       - name: Resolve Benchmarks run ID
         id: resolve
@@ -381,4 +382,5 @@ jobs:
       contents: read
       pages: write
       id-token: write
+      actions: read
     uses: ./.github/workflows/docs.yml

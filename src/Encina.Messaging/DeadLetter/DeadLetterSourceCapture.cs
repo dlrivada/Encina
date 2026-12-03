@@ -76,8 +76,12 @@ public sealed class DeadLetterSourceCapture
     /// store this message, so a source records its terminal state instead of trying again);
     /// <see langword="true"/> for any other error, such as a store failure.
     /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="error"/> is <see langword="null"/>.</exception>
     public static bool IsRetryable(EncinaError error)
-        => !string.Equals(error.GetCode().IfNone(string.Empty), DeadLetterErrorCodes.CaptureRejected, StringComparison.Ordinal);
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        return !string.Equals(error.GetCode().IfNone(string.Empty), DeadLetterErrorCodes.CaptureRejected, StringComparison.Ordinal);
+    }
 
     // The IntegrateWith* flag of a built-in source; null for any other pattern.
     // crap-exempt: single-question switch — maps a source pattern to its IntegrateWith* flag.
@@ -192,7 +196,7 @@ public sealed class DeadLetterSourceCapture
             DeadLetterLog.SourceCaptureThrew(_logger, ex.ForLogging(), sourcePattern);
             DeadLetterMetrics.RecordStoreFailure(CaptureOperation, DeadLetterErrorCodes.CaptureFailed);
             return EncinaErrors.Create(
-                DeadLetterErrorCodes.CaptureFailed,
+                DeadLetterErrorCodes.CaptureFailed, ErrorCategory.Internal,
                 $"Capturing the dead letter threw {ex.GetType().FullName}");
         }
     }
@@ -205,7 +209,7 @@ public sealed class DeadLetterSourceCapture
     {
         DeadLetterLog.SourceCaptureRejected(_logger, exception?.ForLogging(), sourcePattern, DeadLetterErrorCodes.CaptureRejected);
         DeadLetterMetrics.RecordStoreFailure(CaptureOperation, DeadLetterErrorCodes.CaptureRejected);
-        return EncinaErrors.Create(DeadLetterErrorCodes.CaptureRejected, text);
+        return EncinaErrors.Create(DeadLetterErrorCodes.CaptureRejected, ErrorCategory.Internal, text);
     }
 
     private Either<EncinaError, Unit> Failed(string sourcePattern, EncinaError error)

@@ -176,9 +176,9 @@ internal static class ReshardingTestBuilders
     /// </summary>
     public static EncinaError ExtractLeft<T>(Either<EncinaError, T> result)
     {
-        EncinaError error = default;
+        EncinaError? error = null;
         _ = result.IfLeft(e => error = e);
-        return error;
+        return error ?? default!;
     }
 
     #endregion

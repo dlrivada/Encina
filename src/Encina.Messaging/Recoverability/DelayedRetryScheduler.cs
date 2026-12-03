@@ -71,11 +71,15 @@ public sealed class DelayedRetryScheduler : IDelayedRetryScheduler
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
 
-        var requestType = typeof(TRequest).AssemblyQualifiedName
-            ?? typeof(TRequest).FullName
-            ?? typeof(TRequest).Name;
+        // The runtime type, not TRequest: a request typed as an interface or base class must still be
+        // stored complete, encrypted when its concrete type is marked, and rebuilt by the processor
+        // from the stored name (#3780).
+        var runtimeType = request.GetType();
+        var requestType = runtimeType.AssemblyQualifiedName
+            ?? runtimeType.FullName
+            ?? runtimeType.Name;
 
-        var requestContent = _messageSerializer.Serialize(request);
+        var requestContent = _messageSerializer.SerializeAsRuntimeType(request);
         var contextContent = SerializeContext(context);
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;
@@ -164,14 +168,14 @@ internal sealed class SerializableRecoverabilityContext
 internal static partial class DelayedRetryLog
 {
     [LoggerMessage(
-        EventId = 2859,
+        EventId = 11609,
         Level = LogLevel.Information,
         Message = "[{CorrelationId}] {RequestType} delayed retry #{Attempt} scheduled for {ExecuteAt:O}")]
     public static partial void RetryScheduled(
         ILogger logger, string correlationId, string requestType, int attempt, DateTime executeAt);
 
     [LoggerMessage(
-        EventId = 2860,
+        EventId = 11610,
         Level = LogLevel.Debug,
         Message = "Delayed retry for context {ContextId} cancelled")]
     public static partial void RetryCancelled(ILogger logger, Guid contextId);

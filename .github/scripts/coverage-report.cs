@@ -1,4 +1,5 @@
 // coverage-report.cs — Encina Weighted Coverage Analysis
+#:package Microsoft.CodeAnalysis.CSharp
 #pragma warning disable CA1305, CA1310, CA1852 // Globalization/sealed warnings not relevant for standalone scripts
 // Reads Cobertura XML reports from multiple test types and generates
 // a weighted coverage report where only applicable test types count per package.
@@ -10,7 +11,28 @@
 //        dotnet run .github/scripts/coverage-report.cs -- --check-unmeasured [--input <dir>] [--output <dir>]
 //        dotnet run .github/scripts/coverage-report.cs -- --check-flag-assignment [--min-lines <n>] [--input <dir>] [--output <dir>]
 //        dotnet run .github/scripts/coverage-report.cs -- --files-from <list> [--input <dir>] [--output <dir>]
+//        dotnet run .github/scripts/coverage-report.cs -- --check-targets [--files-from <list>] [--enforce] [--require-all-flags] [--input <dir>] [--output <dir>]
+//        dotnet run .github/scripts/coverage-report.cs -- --check-zeros [--enforce] [--manifest <dir>] [--output <dir>]
+//        dotnet run .github/scripts/coverage-report.cs -- --classify-zero <source-file> <unit|guard|contract>
 //        dotnet run .github/scripts/coverage-report.cs -- --self-test
+//
+// --check-zeros (#2890) lists every per-file target of 0 on unit, guard or contract whose source file the closed
+// list of constructs (ZeroClassifier below, decided on the issue 2026-10-26) does not exempt, with the construct it
+// found, and writes <output>/check-zeros.json. The classification is a Roslyn SYNTAX pass (no compilation, no
+// coverage data). Report-only (exit 0) unless --enforce is given, which exits 1 when any zero is rejected or
+// unreadable. integration and property zeros are outside the rule. CI runs it with --enforce on every PR (#4343;
+// main has no rejected zero, see docs/testing/coverage-measurement-methodology.md).
+// --classify-zero prints "exempt: <construct>" (exit 0) or "not exempt: <reason>" (exit 1) for one file and flag;
+// a bad argument exits 2. It is the shared code path of the R-ZERO ratchet (#2898).
+//
+// --check-targets (#1651) judges the per-file targets of the manifest against the measured Cobertura data and
+// writes <output>/check-targets.json. It is report-only (prints the findings, exit 0) unless --enforce is given,
+// which exits 1 when there is any finding: (a) a file is below the target of a flag; (b) a target has no data
+// where it is required (the flag ran but has no data for the file; with --require-all-flags, every flag
+// is required, as in the nightly run, otherwise only flags that have a Cobertura file in the run are); (c) a
+// Cobertura file could not be parsed (recorded in every mode); (d) with --files-from, a touched src/ file that
+// still exists has no per-file target in its package manifest, or a touched src/ C# path has characters the
+// check cannot read (dropped-path). --enforce and --require-all-flags need --check-targets.
 //
 // --files-from (#3289) reads a list of repository paths, one per line (the files a pull request touches, from
 // the GitHub API), and also writes <output>/pr-coverage-comment.md: the "Per-file targets" rows of those files
@@ -39,6 +61,9 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Xml.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 // ─── Configuration ───────────────────────────────────────────────────────────
 
@@ -53,11 +78,39 @@ var checkUnmeasured = false;
 var checkFlagAssignment = false;
 var minLines = 5;
 var selfTest = false;
+var checkTargets = false;
+var enforce = false;
+var requireAllFlags = false;
 string? filesFrom = null;
+var checkZeros = false;
+string? classifyFile = null;
+string? classifyFlag = null;
 
 for (int i = 0; i < args.Length; i++)
 {
-    if (args[i] == "--files-from" && i + 1 < args.Length) filesFrom = args[++i];
+    if (args[i] == "--check-zeros") checkZeros = true;
+    if (args[i] == "--classify-zero")
+    {
+        // Both values are required: a missing one must be an argument error, never a silent no-op (#2890).
+        if (i + 2 >= args.Length)
+        {
+            Console.WriteLine("\nERROR: --classify-zero needs a source file and a flag (unit, guard or contract).");
+            Environment.Exit(2);
+        }
+        classifyFile = args[++i];
+        classifyFlag = args[++i];
+        continue;
+    }
+    if (args[i] == "--files-from")
+    {
+        // A missing value must never silently disable the touched-file check of --enforce (#3860).
+        if (i + 1 >= args.Length)
+        {
+            Console.WriteLine("\nERROR: --files-from needs a file path.");
+            Environment.Exit(1);
+        }
+        filesFrom = args[++i];
+    }
     if (args[i] == "--check-flag-assignment") checkFlagAssignment = true;
     if (args[i] == "--min-lines" && (i + 1 >= args.Length || !int.TryParse(args[++i], NumberStyles.None, CultureInfo.InvariantCulture, out minLines) || minLines < 1))
     {
@@ -66,16 +119,36 @@ for (int i = 0; i < args.Length; i++)
     }
     if (args[i] == "--check-justifications") checkJustifications = true;
     if (args[i] == "--self-test") selfTest = true;
+    // A value-taking flag with no value is an argument error, never a silent fall back to the default (#2890).
+    if (args[i] is "--output" or "--input" or "--manifest" && i + 1 >= args.Length)
+    {
+        Console.WriteLine($"\nERROR: {args[i]} needs a value.");
+        Environment.Exit(1);
+    }
     if (args[i] == "--output" && i + 1 < args.Length) outputDir = args[++i];
     if (args[i] == "--input" && i + 1 < args.Length) inputDir = args[++i];
     if (args[i] == "--manifest" && i + 1 < args.Length) { manifestDir = args[++i]; manifestDirExplicit = true; }
     if (args[i] == "--check-stale-manifest") checkStaleManifest = true;
     if (args[i] == "--check-missing-manifest") checkMissingManifest = true;
     if (args[i] == "--check-unmeasured") checkUnmeasured = true;
+    if (args[i] == "--check-targets") checkTargets = true;
+    if (args[i] == "--enforce") enforce = true;
+    if (args[i] == "--require-all-flags") requireAllFlags = true;
 }
 
 if (selfTest)
     Environment.Exit(RunSelfTest());
+
+// --classify-zero (#2890) reads one source file and nothing else, so it runs before any manifest is loaded.
+if (classifyFile is not null)
+{
+    if (checkZeros || checkTargets || checkJustifications || checkStaleManifest || checkMissingManifest || checkUnmeasured || checkFlagAssignment)
+    {
+        Console.WriteLine("\nERROR: --classify-zero cannot be combined with another mode; run it as its own step.");
+        Environment.Exit(2);
+    }
+    Environment.Exit(RunClassifyZero(classifyFile, classifyFlag!));
+}
 
 // Categories removed — all configuration comes from per-package manifests
 
@@ -93,6 +166,8 @@ var manifestParseFailures = new List<string>();
 // Per-file obligations (#1762): fileObligations[package][manifestKey] = (targets, justifications),
 // only for entries that carry at least one of the two.
 var fileObligations = new Dictionary<string, Dictionary<string, ManifestFileEntry>>(StringComparer.OrdinalIgnoreCase);
+// Per package: flag (lower case) -> number of files expecting it (#2876).
+var expectedFlags = new Dictionary<string, Dictionary<string, int>>(StringComparer.OrdinalIgnoreCase);
 
 // Try to find manifest directory. An explicitly passed --manifest that does not exist is a
 // caller error, not a hint to go looking elsewhere: silently falling back to the ancestor
@@ -138,6 +213,7 @@ if (Directory.Exists(manifestDir))
             if (mJson?.Package is null || mJson.Files is null) continue;
 
             var pkgFiles = new Dictionary<string, TestType>(StringComparer.OrdinalIgnoreCase);
+            var pkgExpected = new Dictionary<string, Dictionary<string, int>>(StringComparer.OrdinalIgnoreCase);
             foreach (var (filePath, entry) in mJson.Files)
             {
                 // Override takes precedence over defaultTests
@@ -156,6 +232,7 @@ if (Directory.Exists(manifestDir))
                     };
                 }
                 pkgFiles[filePath] = testType;
+                CountExpectedFlags(entry, pkgExpected, mJson.Package);
 
                 if (entry.Targets is { Count: > 0 } || entry.Justifications is { Count: > 0 })
                 {
@@ -165,6 +242,8 @@ if (Directory.Exists(manifestDir))
                 }
             }
             manifest[mJson.Package] = pkgFiles;
+            // Merged only after the whole file parsed, so a parse failure adds no spurious "no target" lines.
+            foreach (var (pkg, counts) in pkgExpected) expectedFlags[pkg] = counts;
 
             // Store per-flag targets if present
             if (mJson.Targets is { Count: > 0 })
@@ -208,6 +287,37 @@ if (checkFlagAssignment && (checkUnmeasured || checkStaleManifest || checkMissin
     Environment.Exit(1);
 }
 
+// --check-targets (#1651) also needs coverage data and has its own exit code, so it runs alone; its two
+// modifiers mean nothing without it, and a silent no-op --enforce would read as a passing gate.
+if (checkTargets && (checkUnmeasured || checkFlagAssignment || checkStaleManifest || checkMissingManifest || checkJustifications))
+{
+    Console.WriteLine("\nERROR: --check-targets cannot be combined with another --check-* mode; run it as its own step.");
+    Environment.Exit(1);
+}
+
+// --check-zeros (#2890) reads the manifests and the source files only, has its own exit code and runs alone.
+if (checkZeros && (checkTargets || checkUnmeasured || checkFlagAssignment || checkStaleManifest || checkMissingManifest || checkJustifications))
+{
+    Console.WriteLine("\nERROR: --check-zeros cannot be combined with another --check-* mode; run it as its own step.");
+    Environment.Exit(1);
+}
+
+if (requireAllFlags && !checkTargets)
+{
+    Console.WriteLine("\nERROR: --require-all-flags only applies to --check-targets.");
+    Environment.Exit(1);
+}
+
+if (enforce && !checkTargets && !checkZeros)
+{
+    Console.WriteLine("\nERROR: --enforce only applies to --check-targets and --check-zeros.");
+    Environment.Exit(1);
+}
+
+if (checkZeros)
+    Environment.Exit(RunCheckZeros(fileObligations, manifest.Count, manifestParseFailures,
+        Path.GetFullPath(Path.Combine(manifestDir, "..", "..")), enforce, outputDir));
+
 if (checkStaleManifest || checkMissingManifest || checkJustifications)
 {
     // A gate that fails CI when a manifest entry is stale or missing must not pass vacuously
@@ -234,7 +344,7 @@ if (checkStaleManifest || checkMissingManifest || checkJustifications)
     if (checkMissingManifest)
         failed |= RunCheckMissingManifest(manifest, manifestParseFailures, repoRoot, manifestDirFull);
     if (checkJustifications)
-        failed |= RunCheckJustifications(fileObligations, manifestParseFailures);
+        failed |= RunCheckJustifications(fileObligations, manifestParseFailures, expectedFlags, manifestTargets);
 
     if (failed)
         Environment.Exit(1);
@@ -247,9 +357,12 @@ if (checkStaleManifest || checkMissingManifest || checkJustifications)
 // 0-100. Returns true (failed) when there is anything to report.
 bool RunCheckJustifications(
     Dictionary<string, Dictionary<string, ManifestFileEntry>> fileObligations,
-    List<string> manifestParseFailures)
+    List<string> manifestParseFailures,
+    Dictionary<string, Dictionary<string, int>> expectedFlags,
+    Dictionary<string, Dictionary<string, double>> packageTargets)
 {
     var (problems, checkedTargets) = FindJustificationProblems(fileObligations);
+    problems.AddRange(FindMissingPackageTargets(expectedFlags, packageTargets));
 
     if (manifestParseFailures.Count > 0)
     {
@@ -296,6 +409,39 @@ static Dictionary<string, T> NormaliseFlagKeys<T>(Dictionary<string, T>? source,
         if (!result.TryAdd(folded, v)) duplicates.Add(folded);
     }
     return result;
+}
+
+// Adds one to the package's count of every flag this file expects: override ?? defaultTests, plus every
+// per-file target key (a target is an obligation of its own). Flags fold to lower case; a flag counts once per file.
+static void CountExpectedFlags(
+    ManifestFileEntry entry, Dictionary<string, Dictionary<string, int>> expectedFlags, string package)
+{
+    var flags = (entry.Override ?? entry.DefaultTests ?? [])
+        .Concat(entry.Targets?.Keys ?? Enumerable.Empty<string>())
+        .Select(f => f.ToLowerInvariant())
+        .Distinct();
+    if (!expectedFlags.TryGetValue(package, out var counts))
+        expectedFlags[package] = counts = new Dictionary<string, int>(StringComparer.Ordinal);
+    foreach (var flag in flags)
+        counts[flag] = counts.GetValueOrDefault(flag) + 1;
+}
+
+// The closed-world check (#2876): a package with a file expecting a flag must have a package target for
+// it. A package target for a flag no file expects is fine. Manifest data only.
+static List<string> FindMissingPackageTargets(
+    Dictionary<string, Dictionary<string, int>> expectedFlags,
+    Dictionary<string, Dictionary<string, double>> packageTargets)
+{
+    var problems = new List<string>();
+    foreach (var (package, counts) in expectedFlags.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+    {
+        var keys = (packageTargets.TryGetValue(package, out var t) ? t.Keys : Enumerable.Empty<string>())
+            .Select(k => k.ToLowerInvariant()).ToHashSet(StringComparer.Ordinal);
+        foreach (var (flag, count) in counts.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+            if (!keys.Contains(flag))
+                problems.Add($"{package}: flag '{flag}' is expected by {count} file(s) and the package has no target for it");
+    }
+    return problems;
 }
 
 // Every per-file target needs a justification and the reverse; flags are the five known ones (compared
@@ -428,6 +574,200 @@ static FileTargetRow BuildFileTargetRow(
 static bool IsBelowTarget(FileTargetRow row)
     => row.Target > 0 && (row.Measured is null || row.Measured < row.Target);
 
+// The status of one pair in the per-file table, latest.json and the dashboard (#2870): a target of 0 is a
+// declared waiver, not a met obligation, so it has its own status; the aggregates still leave it out.
+static string TargetStatus(FileTargetRow row)
+    => row.Target == 0 ? "zero-target" : IsBelowTarget(row) ? "below" : "met";
+
+// ─── Target check (#1651): --check-targets ───────────────────────────────────────────────────────────
+
+// The finding of one (file, flag) pair with a target, or null when it is met. A pair below its target is
+// always a finding. A pair with no data is one only where the flag is required: it ran in this run, or
+// requireAllFlags says every flag is required (the nightly); otherwise the flag simply did not run here.
+static TargetFinding? CheckTargetRow(FileTargetRow row, IReadOnlyCollection<TestType> flagsInRun, bool requireAllFlags)
+{
+    if (!IsBelowTarget(row)) return null;
+    var subject = $"{row.Package}/{row.File} {row.Flag}";
+    if (row.Measured is { } measured)
+        return new TargetFinding("below-target", subject, $"{FormatMeasured(measured)} is below the target of {row.Target:0}%");
+    if (!requireAllFlags && !flagsInRun.Contains(ParseFlag(row.Flag))) return null;
+    return new TargetFinding("no-data", subject, $"no coverage data for a target of {row.Target:0}%");
+}
+
+// All findings of the check, in a stable order. A touched file counts only while it still exists (a deleted
+// file has nothing to cover); touched is null without --files-from.
+static List<TargetFinding> FindTargetProblems(
+    IReadOnlyList<FileTargetRow> rows, IReadOnlyCollection<TestType> flagsInRun, bool requireAllFlags,
+    IReadOnlyList<string> coverageParseFailures, IReadOnlySet<string>? touched, Func<string, bool> sourceExists,
+    int droppedSrcPaths = 0)
+{
+    var findings = coverageParseFailures.Order(StringComparer.Ordinal)
+        .Select(f => new TargetFinding("parse-error", f, "the Cobertura report could not be parsed, so its flag cannot be vouched for"))
+        .ToList();
+
+    // No flag has a Cobertura report at all (an empty download, only unclassified directories): nothing can be
+    // judged, which must never read as a pass.
+    if (flagsInRun.Count == 0 && rows.Any(r => r.Target > 0))
+        findings.Add(new TargetFinding("no-coverage", "input", "no Cobertura report of a known flag was found, so no target could be checked"));
+
+    findings.AddRange(rows.Select(r => CheckTargetRow(r, flagsInRun, requireAllFlags)).OfType<TargetFinding>()
+        .OrderBy(f => f.Subject, StringComparer.Ordinal));
+
+    if (touched is not null)
+    {
+        var targeted = rows.Select(SourcePathOf).ToHashSet(StringComparer.Ordinal);
+        findings.AddRange(touched.Order(StringComparer.Ordinal)
+            .Where(t => !targeted.Contains(t) && sourceExists(t))
+            .Select(t => new TargetFinding("no-targets", t, "a touched src/ file has no per-file target in its package manifest")));
+    }
+
+    // The path itself is not echoed: it is the very text the character filter refused.
+    if (droppedSrcPaths > 0)
+        findings.Add(new TargetFinding("dropped-path", "touched-files",
+            $"{droppedSrcPaths} touched src/ C# path(s) have characters the check cannot read (only ASCII letters, digits and . / - _ + are accepted), so their targets were not checked"));
+
+    return findings;
+}
+
+// Prints the findings, writes <outputDir>/check-targets.json and returns true (failed) only when enforcing
+// with at least one finding.
+static bool RunCheckTargets(
+    IReadOnlyList<TargetFinding> findings, IReadOnlyList<FileTargetRow> rows, IReadOnlyCollection<TestType> flagsInRun,
+    bool enforce, bool requireAllFlags, string outputDir)
+{
+    var flagNames = flagsInRun.Select(f => f.ToString().ToLowerInvariant()).Order(StringComparer.Ordinal).ToList();
+    Console.WriteLine($"\n--check-targets: {rows.Count(r => r.Target > 0)} target(s) checked; flags with a Cobertura report: {(flagNames.Count > 0 ? string.Join(", ", flagNames) : "none")}{(requireAllFlags ? " (every flag required)" : "")}");
+    foreach (var finding in findings)
+        Console.WriteLine($"  {finding.Kind.ToUpperInvariant()}: {finding.Subject}: {finding.Message}");
+
+    var payload = new
+    {
+        enforce,
+        requireAllFlags,
+        flagsInRun = flagNames,
+        checkedTargets = rows.Count(r => r.Target > 0),
+        passed = findings.Count == 0,
+        findings
+    };
+    Directory.CreateDirectory(outputDir);
+    File.WriteAllText(Path.Combine(outputDir, "check-targets.json"), JsonSerializer.Serialize(payload, SummaryJsonOptions()));
+
+    if (findings.Count == 0)
+    {
+        Console.WriteLine("  No findings.");
+        return false;
+    }
+
+    Console.WriteLine(enforce
+        ? $"  FAIL: {findings.Count} finding(s)."
+        : $"  {findings.Count} finding(s); report-only, pass --enforce to fail the run.");
+    return enforce;
+}
+
+// ─── Zero targets (#2890): --check-zeros and --classify-zero ─────────────────────────────────────────
+
+// Prints the verdict of one source file and flag; 0 exempt, 1 not exempt, 2 bad argument (for #2898).
+static int RunClassifyZero(string file, string flag)
+{
+    if (!File.Exists(file))
+    {
+        Console.WriteLine("ERROR: the source file does not exist.");
+        return 2;
+    }
+    if (!ZeroClassifier.CheckedFlags.Contains(flag.ToLowerInvariant()))
+    {
+        Console.WriteLine("ERROR: the flag must be unit, guard or contract.");
+        return 2;
+    }
+    var verdict = ZeroClassifier.Classify(file, File.ReadAllText(file), flag);
+    Console.WriteLine($"{(verdict.Exempt ? "exempt" : "not exempt")}: {verdict.Construct}");
+    return verdict.Exempt ? 0 : 1;
+}
+
+// The per-file targets of 0 on unit, guard or contract in the manifests (flags folded to lower case),
+// in a stable order: (package, manifest key, flag).
+static List<(string Package, string Key, string Flag)> ZeroTargets(
+    Dictionary<string, Dictionary<string, ManifestFileEntry>> fileObligations)
+{
+    var zeros = new List<(string, string, string)>();
+    foreach (var (package, files) in fileObligations.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+        foreach (var (key, entry) in files.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+            foreach (var (flag, value) in NormaliseFlagKeys(entry.Targets, []).OrderBy(kv => kv.Key, StringComparer.Ordinal))
+                if (value == 0 && ZeroClassifier.CheckedFlags.Contains(flag))
+                    zeros.Add((package, key, flag));
+    return zeros;
+}
+
+// One finding per zero the closed list does not exempt (kind rejected-zero) or whose source file cannot be
+// read from under src/ (kind no-source). The subject is "<package>: <key> <flag>" with control characters
+// replaced, because it comes from a manifest key.
+static (List<TargetFinding> Findings, int Checked) FindRejectedZeros(
+    Dictionary<string, Dictionary<string, ManifestFileEntry>> fileObligations, string repoRoot)
+{
+    var zeros = ZeroTargets(fileObligations);
+    var findings = new List<TargetFinding>();
+    foreach (var (package, key, flag) in zeros)
+    {
+        var subject = ZeroClassifier.Safe($"{package}: {key.Replace('\\', '/')} {flag}");
+        var text = ZeroClassifier.ReadSource(repoRoot, package, key);
+        if (text is null)
+        {
+            findings.Add(new TargetFinding("no-source", subject, "the source file was not found under src/ or cannot be read"));
+            continue;
+        }
+        var verdict = ZeroClassifier.Classify(key, text, flag);
+        if (!verdict.Exempt)
+            findings.Add(new TargetFinding("rejected-zero", subject, verdict.Construct));
+    }
+    return (findings, zeros.Count);
+}
+
+// Prints the findings by package, writes <outputDir>/check-zeros.json (deterministic: no clock, stable order)
+// and returns the exit code: 1 only when enforcing with at least one finding, a manifest that did not parse,
+// or no manifest at all (never a vacuous pass).
+static int RunCheckZeros(
+    Dictionary<string, Dictionary<string, ManifestFileEntry>> fileObligations, int manifestCount,
+    List<string> manifestParseFailures, string repoRoot, bool enforce, string outputDir)
+{
+    var (findings, checkedZeros) = FindRejectedZeros(fileObligations, repoRoot);
+    if (manifestCount == 0 || manifestParseFailures.Count > 0)
+        findings.Add(new TargetFinding("no-manifest", "manifest",
+            manifestParseFailures.Count > 0
+                ? $"{manifestParseFailures.Count} coverage manifest(s) could not be parsed, so their zeros were not checked"
+                : "no coverage manifest was loaded; nothing was checked"));
+
+    var byPackage = findings.Where(f => f.Kind != "no-manifest")
+        .GroupBy(f => f.Subject.Split(':')[0], StringComparer.Ordinal)
+        .OrderBy(g => g.Key, StringComparer.Ordinal)
+        .ToDictionary(g => g.Key, g => g.Count());
+
+    Console.WriteLine($"\n--check-zeros: {checkedZeros} zero target(s) on unit, guard or contract; {findings.Count} finding(s)");
+    foreach (var finding in findings)
+        Console.WriteLine($"  {finding.Kind.ToUpperInvariant()}: {finding.Subject}: {finding.Message}");
+    foreach (var (package, count) in byPackage)
+        Console.WriteLine($"  {package}: {count}");
+
+    var payload = new
+    {
+        enforce,
+        checkedZeros,
+        rejectedZeros = findings.Count(f => f.Kind != "no-manifest"),
+        passed = findings.Count == 0,
+        byPackage,
+        findings
+    };
+    Directory.CreateDirectory(outputDir);
+    File.WriteAllText(Path.Combine(outputDir, "check-zeros.json"), JsonSerializer.Serialize(payload, SummaryJsonOptions()));
+
+    if (findings.Count == 0)
+    {
+        Console.WriteLine("  No findings.");
+        return 0;
+    }
+    Console.WriteLine(enforce ? $"  FAIL: {findings.Count} finding(s)." : $"  {findings.Count} finding(s); report-only, pass --enforce to fail the run.");
+    return enforce ? 1 : 0;
+}
+
 // ─── Target attainment (#2542): how close a (file, flag) pair is to its own target ───────────────────
 
 // Percentage points still missing to the target; no data counts as 0% measured.
@@ -488,7 +828,7 @@ static FileTargetEntry ToFileTargetEntry(FileTargetRow row) => new(
     row.Measured is { } m ? Math.Round(m, 2) : null,
     row.CoveredLines, row.TotalLines,
     Math.Round(GapPoints(row), 2), IsBelowTarget(row) ? Math.Floor(Attainment(row) * 10000 + 1e-9) / 10000 : Math.Round(Attainment(row), 4), LinesToCover(row),
-    IsBelowTarget(row) ? "below" : "met");
+    TargetStatus(row));
 
 // The aggregates of one package's pairs, or null when the package has none.
 static AttainmentSummary? PackageAttainment(IReadOnlyList<FileTargetRow> rows, string package)
@@ -496,6 +836,21 @@ static AttainmentSummary? PackageAttainment(IReadOnlyList<FileTargetRow> rows, s
     var own = rows.Where(r => r.Package == package).ToList();
     return own.Count > 0 ? SummariseAttainment(own) : null;
 }
+
+// latest.json overall.perFlag (#3797): each measured flag's lines and its own target attainment, over the
+// pairs of that flag only. A flag with no per-file target has no attainment (omitted, never 0).
+static Dictionary<string, FlagTotals> SummarisePerFlag(
+    IReadOnlyDictionary<TestType, (int Total, int Covered)> perFlag, IReadOnlyList<FileTargetRow> rows)
+    => perFlag.ToDictionary(
+        kv => kv.Key.ToString().ToLowerInvariant(),
+        kv =>
+        {
+            var flagName = kv.Key.ToString().ToLowerInvariant();
+            var own = rows.Where(r => string.Equals(r.Flag, flagName, StringComparison.OrdinalIgnoreCase)).ToList();
+            return new FlagTotals(kv.Value.Total, kv.Value.Covered,
+                kv.Value.Total > 0 ? Math.Round(kv.Value.Covered * 100.0 / kv.Value.Total, 2) : 0,
+                own.Count > 0 ? SummariseAttainment(own) : null);
+        });
 
 // Options of encina-coverage-summary.json: camelCase, nulls omitted.
 static JsonSerializerOptions SummaryJsonOptions() => new()
@@ -533,14 +888,26 @@ static HashSet<string> ParseTouchedFiles(IEnumerable<string> lines)
     var touched = new HashSet<string>(StringComparer.Ordinal);
     foreach (var raw in lines)
     {
-        var path = raw.Trim().Replace('\\', '/');
-        if (path.StartsWith("src/", StringComparison.Ordinal) && path.EndsWith(".cs", StringComparison.Ordinal) &&
-            !path.Contains("..", StringComparison.Ordinal) &&
-            path.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '/' or '-' or '_' or '+'))
+        var path = NormalizeTouchedLine(raw);
+        if (IsSrcCSharpPath(path) && IsPlainPath(path))
             touched.Add(path);
     }
     return touched;
 }
+
+// How many lines name a src/ C# file that ParseTouchedFiles drops (a space, "$", "(", a non-ASCII letter, ".."
+// ...). Under --check-targets each one is a finding: a file the check cannot read must never escape it (#3860).
+static int CountDroppedSrcPaths(IEnumerable<string> lines)
+    => lines.Select(NormalizeTouchedLine).Count(path => IsSrcCSharpPath(path) && !IsPlainPath(path));
+
+static string NormalizeTouchedLine(string raw) => raw.Trim().Replace('\\', '/');
+
+static bool IsSrcCSharpPath(string path)
+    => path.StartsWith("src/", StringComparison.Ordinal) && path.EndsWith(".cs", StringComparison.Ordinal);
+
+static bool IsPlainPath(string path)
+    => !path.Contains("..", StringComparison.Ordinal) &&
+       path.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '/' or '-' or '_' or '+');
 
 static string SourcePathOf(FileTargetRow row) => $"src/{row.Package}/{row.File}";
 
@@ -578,7 +945,7 @@ static string RenderPullRequestComment(
         sb.AppendLine("|------|:----:|:--------:|:------:|:---:|:--------------:|:------:|");
         var ordered = OrderByGap(rows);
         foreach (var row in ordered.Take(maxRows))
-            sb.AppendLine($"| `{row.Package}/{row.File}` | {row.Flag} | {FormatMeasured(row.Measured)} | {row.Target:0}% | {FormatGap(GapPoints(row))} | {LinesToCover(row)} | {(row.Measured is null && row.Target > 0 ? "no data" : IsBelowTarget(row) ? "below" : "met")} |");
+            sb.AppendLine($"| `{row.Package}/{row.File}` | {row.Flag} | {FormatMeasured(row.Measured)} | {row.Target:0}% | {FormatGap(GapPoints(row))} | {LinesToCover(row)} | {(row.Measured is null && row.Target > 0 ? "no data" : TargetStatus(row))} |");
         if (ordered.Count > maxRows)
             sb.AppendLine($"\n{ordered.Count - maxRows} more rows are in the CI run's coverage report.");
     }
@@ -740,6 +1107,23 @@ int RunSelfTest()
     var duplicateRows = BuildFileTargetRows(One(caseDuplicates), new());
     Check(duplicateRows.Count == 1, "case-duplicate keys give one report row, not two");
 
+    // --- closed-world package targets (#2876) ---
+    static List<string> Missing(ManifestFileEntry[] files, Dictionary<string, double>? pkgTargets)
+    {
+        var expected = new Dictionary<string, Dictionary<string, int>>();
+        foreach (var f in files) CountExpectedFlags(f, expected, "Pkg");
+        var targetsByPkg = new Dictionary<string, Dictionary<string, double>>();
+        if (pkgTargets is not null) targetsByPkg["Pkg"] = pkgTargets;
+        return FindMissingPackageTargets(expected, targetsByPkg);
+    }
+    var missingIntegration = Missing([new() { DefaultTests = ["unit", "integration"] }, new() { Override = ["Integration"], DefaultTests = ["guard"] }], new() { ["unit"] = 80 });
+    Check(missingIntegration.Count == 1 && missingIntegration[0] == "Pkg: flag 'integration' is expected by 2 file(s) and the package has no target for it",
+        "a flag expected by files with no package target is reported with its file count (override wins over defaultTests)");
+    Check(Missing([new() { DefaultTests = ["unit", "integration"] }], new() { ["UNIT"] = 80, ["Integration"] = 70 }).Count == 0, "package keys match flags case-insensitively");
+    Check(Missing([new() { DefaultTests = ["unit"], Targets = new() { ["Property"] = 50 } }], new() { ["unit"] = 80 }).SingleOrDefault()?.Contains("flag 'property' is expected by 1 file(s)") == true, "a per-file target key alone makes the flag expected");
+    Check(Missing([new() { DefaultTests = ["unit"] }], new() { ["unit"] = 80, ["contract"] = 60 }).Count == 0, "a package key for a flag no file expects is not an error");
+    Check(Missing([new() { DefaultTests = ["unit"] }], null).Count == 1, "a package with no targets at all is reported");
+
     // --- measured against target ---
     var lines = new Dictionary<int, int>();
     for (var n = 1; n <= 10_000; n++) lines[n] = n <= 8_996 ? 1 : 0; // 89.96% covered
@@ -806,6 +1190,11 @@ int RunSelfTest()
     var withZero = SummariseAttainment([Pair("A.cs", "unit", 50, 100, 30), Pair("B.cs", "unit", 80, 200, 190), Pair("C.cs", "guard", 0, 50, 0)]);
     Check(withZero.Pairs == 2 && withZero.ZeroTarget == 1 && Near(withZero.Ratio, 0.5) && Near(withZero.MeanGap, 10) && Near(withZero.LineWeighted, 190.0 / 210.0),
         "a zero-target pair leaves the aggregates unchanged and is counted");
+    Check(TargetStatus(Pair("C.cs", "guard", 0, 50, 0)) == "zero-target" && TargetStatus(new FileTargetRow("Pkg", "C.cs", "guard", 0, null)) == "zero-target",
+        "a pair with a target of 0 has status zero-target, with or without data");
+    Check(TargetStatus(Pair("A.cs", "unit", 50, 100, 30)) == "below" && TargetStatus(Pair("B.cs", "unit", 80, 200, 190)) == "met",
+        "a pair with a target above 0 is below or met");
+    Check(ToFileTargetEntry(Pair("C.cs", "guard", 0, 50, 0)).Status == "zero-target", "a zero-target pair is written to latest.json as zero-target");
 
     // A pair with no data (D3) is 0% measured: counted, with the borrowed line count and no borrowed coverage.
     var other = new Dictionary<int, int>();
@@ -846,6 +1235,17 @@ int RunSelfTest()
     Check(!JsonSerializer.Serialize(ToFileTargetEntry(new FileTargetRow("Pkg", "Z.cs", "unit", 60, null)), SummaryJsonOptions()).Contains("measured", StringComparison.Ordinal),
         "a pair without data omits measured instead of writing 0");
     Check(OrderByGap([Pair("B.cs", "unit", 80, 200, 190), Pair("A.cs", "unit", 50, 100, 30)])[0].File == "A.cs", "rows are ordered by gap, largest first");
+
+    // --- per-flag totals with their own attainment (#3797) ---
+    var flagTotals = SummarisePerFlag(
+        new Dictionary<TestType, (int Total, int Covered)> { [TestType.Unit] = (300, 220), [TestType.Guard] = (200, 50), [TestType.Property] = (3, 1) },
+        [Pair("A.cs", "unit", 50, 100, 30), Pair("B.cs", "unit", 80, 200, 190), Pair("A.cs", "guard", 40, 200, 50)]);
+    Check(flagTotals["unit"] is { Total: 300, Covered: 220, Coverage: 73.33 }, "per-flag totals keep the counts and the rounded percentage");
+    Check(flagTotals["unit"].Attainment == two, "the unit flag's attainment is over the unit pairs only");
+    Check(flagTotals["guard"].Attainment is { Pairs: 1 } guardOwn && Near(guardOwn.LineWeighted, 50.0 / 80.0), "the guard flag has its own line-weighted attainment");
+    Check(flagTotals["property"].Attainment is null, "a flag without targets has no attainment");
+    Check(Fields(flagTotals["property"]) == "coverage,covered,total", "a flag without targets omits attainment in latest.json");
+    Check(Fields(flagTotals["guard"]) == "attainment,coverage,covered,total", "a flag with targets writes its attainment in latest.json");
 
     // --- pull request comment (#3289) ---
     var touchedList = ParseTouchedFiles([
@@ -899,6 +1299,57 @@ int RunSelfTest()
     Check(seeded.Sum(p => p.PerFlag.Values.Sum(v => v.Total)) == 20, "a not-measured package adds no obligations to the overall ratios");
     Check(SeedPackages([], seedFiles, seedTargets).Count == 1 && SeedPackages(["Encina.A"], [], seedTargets).Single().Measured == false,
         "no manifest keys give only the measured packages; no data gives only not-measured rows");
+
+    // --- target check (#1651) ---
+    TestType[] unitRan = [TestType.Unit];
+    static string Kinds(List<TargetFinding> found) => string.Join(",", found.Select(f => f.Kind));
+    static List<TargetFinding> Find(IReadOnlyList<FileTargetRow> rows, TestType[] ran, bool all = false, string[]? parseFailures = null,
+        HashSet<string>? touched = null, Func<string, bool>? exists = null)
+        => FindTargetProblems(rows, ran, all, parseFailures ?? [], touched, exists ?? (_ => true));
+
+    Check(Kinds(Find([Pair("A.cs", "unit", 80, 100, 79)], unitRan)) == "below-target", "a pair below its target is a finding");
+    Check(Find([Pair("A.cs", "unit", 80, 100, 80)], unitRan).Count == 0, "a pair exactly on its target is not a finding");
+    Check(Kinds(Find([new FileTargetRow("Pkg", "A.cs", "unit", 80, null)], unitRan)) == "no-data", "a flag that ran with no data for the file is a finding");
+    Check(Find([new FileTargetRow("Pkg", "A.cs", "guard", 50, null)], unitRan).Count == 0, "a flag that did not run is not required on a pull request");
+    Check(Kinds(Find([new FileTargetRow("Pkg", "A.cs", "guard", 50, null)], unitRan, all: true)) == "no-data", "--require-all-flags requires a flag that did not run");
+    Check(Find([new FileTargetRow("Pkg", "A.cs", "guard", 0, null)], unitRan, all: true).Count == 0, "a target of 0 never needs data");
+    Check(Kinds(Find([Pair("A.cs", "guard", 50, 100, 10)], unitRan)) == "below-target", "a pair below its target counts even when its flag is not in the run list");
+    Check(Kinds(Find([], unitRan, parseFailures: ["UnitTests/coverage.cobertura.xml"])) == "parse-error", "a Cobertura parse failure is a finding");
+    Check(Kinds(Find([new FileTargetRow("Pkg", "A.cs", "unit", 80, null)], [])) == "no-coverage", "a run with no flag at all is a finding, not a pass");
+    Check(Find([new FileTargetRow("Pkg", "A.cs", "unit", 0, null)], []).Count == 0, "no flag in the run is fine when no target needs data");
+
+    var touchedSet = new HashSet<string> { "src/Pkg/A.cs", "src/Pkg/New.cs", "src/Pkg/Gone.cs" };
+    var targetedRows = new List<FileTargetRow> { Pair("A.cs", "unit", 80, 100, 90) };
+    var touchedFindings = Find(targetedRows, unitRan, touched: touchedSet, exists: p => p != "src/Pkg/Gone.cs");
+    Check(Kinds(touchedFindings) == "no-targets" && touchedFindings[0].Subject == "src/Pkg/New.cs",
+        "a touched file with no per-file target is a finding; a targeted or deleted file is not");
+    Check(Find(targetedRows, unitRan, touched: null).Count == 0, "without --files-from no touched file is checked");
+
+    // A src/ C# path the character filter drops is a finding, never a silent escape (#3860).
+    string[] oddLines = ["src/Pkg/My File.cs", "src/Pkg/A$.cs", "src/Pkg/../x.cs", "src/Pkg/Ok.cs", "docs/My File.md", "tests/My File.cs", "src/Pkg/Readme.md", ""];
+    Check(CountDroppedSrcPaths(oddLines) == 3, "only src/ C# paths the filter refuses are counted as dropped");
+    Check(CountDroppedSrcPaths(["src/Pkg/A.cs"]) == 0, "a plain path is not counted as dropped");
+    var droppedFindings = FindTargetProblems(targetedRows, unitRan, false, [], touchedSet, _ => true, droppedSrcPaths: 2);
+    Check(droppedFindings.Any(f => f.Kind == "dropped-path" && !f.Message.Contains("My File", StringComparison.Ordinal)),
+        "dropped src paths are a dropped-path finding that does not echo the path");
+    Check(FindTargetProblems(targetedRows, unitRan, false, [], touchedSet, _ => true).All(f => f.Kind != "dropped-path"),
+        "no dropped path, no dropped-path finding");
+
+    var reported = new List<TargetFinding> { new("below-target", "Pkg/A.cs unit", "x") };
+    var reportDir = Path.Combine(Path.GetTempPath(), "coverage-report-selftest-targets-" + Guid.NewGuid().ToString("N"));
+    try
+    {
+        Check(!RunCheckTargets(reported, targetedRows, unitRan, enforce: false, requireAllFlags: false, reportDir), "report-only mode never fails the run");
+        Check(RunCheckTargets(reported, targetedRows, unitRan, enforce: true, requireAllFlags: false, reportDir), "enforce mode fails the run on a finding");
+        Check(!RunCheckTargets([], targetedRows, unitRan, enforce: true, requireAllFlags: false, reportDir), "enforce mode passes with no finding");
+        var written = JsonNode.Parse(File.ReadAllText(Path.Combine(reportDir, "check-targets.json")))!.AsObject();
+        Check(string.Join(",", written.Select(kv => kv.Key).Order(StringComparer.Ordinal)) == "checkedTargets,enforce,findings,flagsInRun,passed,requireAllFlags",
+            "check-targets.json has exactly the documented fields");
+    }
+    finally
+    {
+        if (Directory.Exists(reportDir)) Directory.Delete(reportDir, true);
+    }
 
     // --- flag assignment (#2932) ---
     static Dictionary<int, int> Executed(int executed, int unexecuted)
@@ -968,6 +1419,12 @@ int RunSelfTest()
     {
         if (Directory.Exists(assignOut)) Directory.Delete(assignOut, true);
     }
+
+    // --- zero-target classifier (#2890) ---
+    failures.AddRange(ZeroSelfTest.Run(out var zeroChecks));
+    passed += zeroChecks;
+    failures.AddRange(ZeroSelfTest.CheckFiles(FindRejectedZeros, RunCheckZeros, out var zeroFileChecks));
+    passed += zeroFileChecks;
 
     foreach (var failure in failures) Console.WriteLine($"  FAIL: {failure}");
     if (failures.Count > 0)
@@ -1196,10 +1653,18 @@ if (!Directory.Exists(inputDir))
         "# Encina Coverage Report\n\nNo coverage data available. Run tests with `--collect \"XPlat Code Coverage\"` first.\n");
     // A missing input directory means every manifested package is unmeasured: the check must not pass vacuously.
     if (checkUnmeasured || checkFlagAssignment) Environment.Exit(1);
+    if (checkTargets)
+    {
+        // Always (over)write check-targets.json so a stale file of an earlier run is never read as current (#3860).
+        var missingInput = new List<TargetFinding> { new("no-coverage", "input", $"the input directory '{inputDir}' was not found, so no target could be checked") };
+        if (RunCheckTargets(missingInput, [], [], enforce, requireAllFlags, outputDir)) Environment.Exit(1);
+    }
     return;
 }
 
 var coverageParseFailures = 0;
+// Relative paths of the Cobertura files that failed to parse (#1651), for --check-targets.
+var coverageParseFailureFiles = new List<string>();
 var xmlFiles = Directory.GetFiles(inputDir, "coverage.cobertura.xml", SearchOption.AllDirectories);
 Console.WriteLine($"Found {xmlFiles.Length} coverage report(s)");
 
@@ -1303,6 +1768,7 @@ foreach (var xmlFile in xmlFiles)
     {
         Console.WriteLine($"  ERROR parsing {relPath}: {ex.Message}");
         coverageParseFailures++;
+        coverageParseFailureFiles.Add(relPath.Replace('\\', '/'));
     }
 }
 
@@ -1419,7 +1885,7 @@ foreach (var file in allFiles)
     // Also count obligations for applicable flags that have NO coverage data (0 covered of N lines)
     // These flags are required by manifest but have no XML data at all — they contribute 0 met.
     // We don't add them here because we don't know how many lines they'd have.
-    // The per-flag columns show "?" for these, and they penalize via the flag target check.
+    // The per-flag columns show "?" for these; --check-targets reports a missing flag against a per-file target.
 
     if (totalObligations == 0) continue;
 
@@ -1541,7 +2007,7 @@ if (fileTargetRows.Count > 0)
     md.AppendLine("|------|:----:|:--------:|:------:|:---:|:----------:|:--------------:|:------:|");
     foreach (var row in OrderByGap(fileTargetRows))
     {
-        md.AppendLine($"| {row.Package}/{row.File} | {row.Flag} | {FormatMeasured(row.Measured)} | {row.Target:0}% | {FormatGap(GapPoints(row))} | {FormatAttainment(Attainment(row))} | {LinesToCover(row)} | {(IsBelowTarget(row) ? "below" : "met")} |");
+        md.AppendLine($"| {row.Package}/{row.File} | {row.Flag} | {FormatMeasured(row.Measured)} | {row.Target:0}% | {FormatGap(GapPoints(row))} | {FormatAttainment(Attainment(row))} | {LinesToCover(row)} | {TargetStatus(row)} |");
     }
 }
 
@@ -1595,10 +2061,7 @@ var jsonData = new
     overall = new {
         coverage = overallPct, obligations = overallObligations, met = overallMet,
         lines = overallTotal,
-        perFlag = overallPerFlag.ToDictionary(
-            kv => kv.Key.ToString().ToLowerInvariant(),
-            kv => new { total = kv.Value.Total, covered = kv.Value.Covered,
-                        coverage = kv.Value.Total > 0 ? Math.Round(kv.Value.Covered * 100.0 / kv.Value.Total, 2) : 0 }),
+        perFlag = SummarisePerFlag(overallPerFlag, fileTargetRows),
         attainment = overallAttainment
     },
     fileTargets = fileTargetRows.Count > 0 ? OrderByGap(fileTargetRows).Select(ToFileTargetEntry).ToList() : null,
@@ -1680,6 +2143,28 @@ File.WriteAllText(Path.Combine(outputDir, "index.html"), htmlDashboard);
 Console.WriteLine($"  HTML:     {Path.Combine(outputDir, "index.html")}");
 
 Console.WriteLine("\nDone.");
+
+// --check-targets (#1651): the outputs above are written first; the findings go to check-targets.json and the
+// console, and only --enforce turns them into an exit code.
+if (checkTargets)
+{
+    // <repo>/.github/coverage-manifest -> <repo>; Combine + GetFullPath is safe with a trailing separator.
+    var repoRootForTargets = Path.GetFullPath(Path.Combine(manifestDir, "..", ".."));
+    var touchedLines = filesFrom is not null ? File.ReadAllLines(filesFrom) : null;
+    var touchedForTargets = touchedLines is not null ? ParseTouchedFiles(touchedLines) : null;
+    var droppedForTargets = touchedLines is not null ? CountDroppedSrcPaths(touchedLines) : 0;
+    var flagsInRunForTargets = coverageByFlag.Keys.Where(f => f != TestType.None).ToList();
+    var targetFindings = FindTargetProblems(fileTargetRows, flagsInRunForTargets, requireAllFlags, coverageParseFailureFiles,
+        touchedForTargets, path => File.Exists(Path.Combine(repoRootForTargets, path)), droppedForTargets);
+    // A manifest that is missing or did not parse cannot vouch for anything: never a vacuous pass.
+    if (manifest.Count == 0 || manifestParseFailures.Count > 0)
+        targetFindings.Add(new TargetFinding("no-manifest", manifestDir,
+            manifestParseFailures.Count > 0
+                ? $"{manifestParseFailures.Count} coverage manifest(s) could not be parsed: {string.Join(", ", manifestParseFailures)}"
+                : "no coverage manifest was loaded; nothing was checked"));
+    if (RunCheckTargets(targetFindings, fileTargetRows, flagsInRunForTargets, enforce, requireAllFlags, outputDir))
+        Environment.Exit(1);
+}
 
 // --check-unmeasured (#2827): the outputs above are written first, then the run fails when a
 // manifested package has no measured lines. Not wired into CI yet (#2896).
@@ -2143,9 +2628,15 @@ sealed class MethodCrapInfo(string relFile, string className, string name, strin
 record FileTargetRow(string Package, string File, string Flag, double Target, double? Measured,
     int? TotalLines = null, int? CoveredLines = null);
 
+// One finding of --check-targets (#1651): Kind is below-target, no-data, parse-error, no-targets, dropped-path, no-coverage or no-manifest.
+record TargetFinding(string Kind, string Subject, string Message);
+
 // Target attainment aggregates (#2542); the field names are the contract of latest.json overall.attainment.
 record AttainmentSummary(int Pairs, int Met, double? Ratio, double? LineWeighted, double? MeanGap,
     int LinesToCover, int NoData, int Unweighted, int ZeroTarget);
+
+// One flag of latest.json overall.perFlag (#3797); coverage-history.cs copies these fields into history.json.
+record FlagTotals(int Total, int Covered, double Coverage, AttainmentSummary? Attainment);
 
 // A source file whose lines a flag executes although the manifest does not assign the flag to it (#2932).
 record UnassignedFlagFile(string Package, string File, string Flag, int ExecutedLines, int TotalLines, bool HasFileTarget = false);
@@ -2181,4 +2672,473 @@ record ManifestFileEntry
     public Dictionary<string, double>? Targets { get; init; }
     [JsonPropertyName("justifications")]
     public Dictionary<string, string>? Justifications { get; init; }
+}
+
+// ─── Zero-target classifier (#2890) ──────────────────────────────────────────────────────────────────
+// Decides, by Roslyn SYNTAX analysis only (no compilation, no coverage data), whether a source file may keep a
+// per-file target of 0 on unit, guard or contract. The list of exempt constructs is CLOSED (maintainer decision
+// of 2026-10-26, option D): it is extended only by a reviewed pull request, never by a marker in the source.
+// Per flag, a file is exempt when it has:
+//   unit      no executable code: only interfaces, enums, delegates, body-less records, constants,
+//             auto-properties, abstract members, [LoggerMessage] partial methods and static
+//             Meter / ActivitySource holder fields (any other body or initializer is executable);
+//   guard     no non-private method, constructor or primary constructor with a body that takes a
+//             reference-type parameter;
+//   contract  no public interface with a default-bodied member (one without has no executable line, #4586), no
+//             abstract type, and nothing that implements or extends a type outside the closed list of non-Encina bases.
+// A file generated as *.g.cs is exempt for all three (the methodology excludes it from the obligations).
+
+// The verdict for one file and flag: Exempt, and the construct found (what exempts it, or what rejects it).
+record ZeroVerdict(bool Exempt, string Construct);
+
+// The shapes of FindRejectedZeros and RunCheckZeros (local functions of the script), for the self-test.
+delegate (List<TargetFinding> Findings, int Checked) ZeroFinder(
+    Dictionary<string, Dictionary<string, ManifestFileEntry>> fileObligations, string repoRoot);
+delegate int ZeroRunner(
+    Dictionary<string, Dictionary<string, ManifestFileEntry>> fileObligations, int manifestCount,
+    List<string> manifestParseFailures, string repoRoot, bool enforce, string outputDir);
+
+static class ZeroClassifier
+{
+    public static readonly HashSet<string> CheckedFlags = new(["unit", "guard", "contract"], StringComparer.Ordinal);
+
+    // Value types named by an identifier (the predefined keywords other than string and object are value types
+    // by construction). A name a syntax pass cannot resolve is treated as a reference type: more rejections.
+    static readonly HashSet<string> ValueTypeNames = new(
+    [
+        "DateTime", "DateTimeOffset", "TimeSpan", "Guid", "CancellationToken", "DateOnly", "TimeOnly",
+        "Span", "ReadOnlySpan", "Memory", "ReadOnlyMemory", "ArraySegment", "KeyValuePair", "ValueTask", "Nullable"
+    ], StringComparer.Ordinal);
+
+    // Base types and interfaces that are not Encina-owned contracts (BCL and Microsoft.Extensions); any other name
+    // might be an Encina interface or abstract class, so a type that names one is not exempt for contract.
+    static readonly HashSet<string> NonEncinaBases = new(
+    [
+        "object", "Attribute", "Exception", "ApplicationException", "SystemException", "ArgumentException",
+        "InvalidOperationException", "NotSupportedException", "NotImplementedException", "TimeoutException",
+        "IDisposable", "IAsyncDisposable", "IEquatable", "IComparable", "IComparer", "IEqualityComparer", "IFormattable",
+        "ICloneable", "IConvertible", "IEnumerable", "IEnumerator", "IAsyncEnumerable", "IAsyncEnumerator",
+        "ICollection", "IList", "IReadOnlyList", "IReadOnlyCollection", "IDictionary", "IReadOnlyDictionary",
+        "ISet", "IReadOnlySet", "ISpanFormattable", "IParsable", "IStructuralEquatable", "ValueType", "Enum",
+        "IHostedService", "IHealthCheck", "IValidateOptions", "IConfigureOptions", "IPostConfigureOptions", "JsonConverter"
+    ], StringComparer.Ordinal);
+
+    // The entry point: the verdict for the text of one source file under the given flag.
+    public static ZeroVerdict Classify(string path, string text, string flag)
+    {
+        var lowered = flag.ToLowerInvariant();
+        if (!CheckedFlags.Contains(lowered))
+            return new(false, "the flag is outside the rule (only unit, guard and contract are checked)");
+        if (path.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase))
+            return new(true, "generated file (*.g.cs)");
+
+        var tree = CSharpSyntaxTree.ParseText(text, new CSharpParseOptions(LanguageVersion.Preview));
+        if (tree.GetDiagnostics().Any(d => d.Severity == DiagnosticSeverity.Error))
+            return new(false, "the source does not parse, so no construct could be found");
+
+        var root = tree.GetRoot();
+        // No build symbol is defined here, so the code of an #if branch would be invisible: refuse such a file.
+        if (root.DescendantTrivia(descendIntoTrivia: true).Any(t => t.Kind() is SyntaxKind.IfDirectiveTrivia or SyntaxKind.ElifDirectiveTrivia))
+            return new(false, "the file has conditional compilation (#if), which a syntax pass cannot judge");
+        var verdict = lowered switch
+        {
+            "unit" => ClassifyUnit(root),
+            "guard" => ClassifyGuard(root),
+            _ => ClassifyContract(root)
+        };
+        return verdict with { Construct = Safe(verdict.Construct) };
+    }
+
+    // Replaces control and non-ASCII characters (a manifest key or a source identifier is untrusted text that ends
+    // up on a CI console line) and caps the length.
+    public static string Safe(string value)
+    {
+        var sb = new StringBuilder(Math.Min(value.Length, 240));
+        foreach (var c in value.Take(240))
+            sb.Append(c is >= ' ' and <= '~' ? c : '?');
+        return sb.ToString();
+    }
+
+    // The text of src/<package>/<key>, or null when the file is missing, unreadable or resolves outside src/.
+    public static string? ReadSource(string repoRoot, string package, string key)
+    {
+        var srcRoot = Path.GetFullPath(Path.Combine(repoRoot, "src"));
+        var full = Path.GetFullPath(Path.Combine(srcRoot, package, key.Replace('\\', '/')));
+        if (!full.StartsWith(srcRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal)) return null;
+        try { return File.Exists(full) ? File.ReadAllText(full) : null; }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
+    // ── unit ────────────────────────────────────────────────────────────────────────────────────────
+
+    static ZeroVerdict ClassifyUnit(SyntaxNode root)
+    {
+        var reason = root.DescendantNodes().Select(ExecutableReason).FirstOrDefault(r => r is not null);
+        return reason is not null ? new(false, reason) : new(true, UnitConstructs(root));
+    }
+
+    // Why a node is executable code (a body, an initializer, a primary constructor, a top-level statement), or null.
+    static string? ExecutableReason(SyntaxNode node) => node switch
+    {
+        GlobalStatementSyntax => "top-level statements",
+        PrimaryConstructorBaseTypeSyntax { ArgumentList.Arguments.Count: > 0 } => "base constructor arguments",
+        TypeDeclarationSyntax { ParameterList: not null } t when t.Kind() is SyntaxKind.ClassDeclaration or SyntaxKind.StructDeclaration
+            => $"primary constructor of {t.Identifier.Text}",
+        MethodDeclarationSyntax m => MethodReason(m),
+        BaseMethodDeclarationSyntax m => m is ConstructorDeclarationSyntax || HasBody(m) ? $"{Describe(m)} with a body" : null,
+        BasePropertyDeclarationSyntax p => PropertyReason(p),
+        BaseFieldDeclarationSyntax f => FieldReason(f),
+        _ => null
+    };
+
+    static bool HasBody(BaseMethodDeclarationSyntax m) => m.Body is not null || m.ExpressionBody is not null;
+
+    static string? MethodReason(MethodDeclarationSyntax m)
+    {
+        if (HasBody(m)) return $"{Describe(m)} with a body";
+        if (m.Modifiers.Any(SyntaxKind.PartialKeyword) && !HasLoggerMessage(m))
+            return $"partial method {m.Identifier.Text} without [LoggerMessage]";
+        return null;
+    }
+
+    static string? PropertyReason(BasePropertyDeclarationSyntax p)
+    {
+        if (p is PropertyDeclarationSyntax { ExpressionBody: not null } || p is IndexerDeclarationSyntax { ExpressionBody: not null })
+            return $"{Describe(p)} with an expression body";
+        if (p is PropertyDeclarationSyntax { Initializer: { } init } prop && !IsHolderInitializer(prop, prop.Type, init.Value))
+            return $"{Describe(p)} with an initializer";
+        if (p.AccessorList?.Accessors.Any(a => a.Body is not null || a.ExpressionBody is not null) == true)
+            return $"{Describe(p)} with an accessor body";
+        return null;
+    }
+
+    static string? FieldReason(BaseFieldDeclarationSyntax f)
+    {
+        if (f.Modifiers.Any(SyntaxKind.ConstKeyword)) return null;
+        var isEvent = f is EventFieldDeclarationSyntax;
+        var withInitializer = f.Declaration.Variables.FirstOrDefault(
+            v => v.Initializer is { } i && (isEvent || !IsHolderInitializer(f, f.Declaration.Type, i.Value)));
+        return withInitializer is null ? null : $"{(isEvent ? "event" : "field")} {withInitializer.Identifier.Text} with an initializer";
+    }
+
+    // A static Meter / ActivitySource holder member: `new Meter(...)`, `new ActivitySource(...)` or
+    // `<meter>.Create...(...)` in a static class, with no lambda in it (a callback is code).
+    static bool IsHolderInitializer(MemberDeclarationSyntax member, TypeSyntax declaredType, ExpressionSyntax value)
+    {
+        if (member.Parent is not TypeDeclarationSyntax owner || !owner.Modifiers.Any(SyntaxKind.StaticKeyword)) return false;
+        if (HasNestedCode(value)) return false;
+        return value switch
+        {
+            ObjectCreationExpressionSyntax c => IsHolderType(RightmostName(c.Type)),
+            ImplicitObjectCreationExpressionSyntax => IsHolderType(RightmostName(declaredType)),
+            InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax receiver } a } =>
+                receiver.Identifier.Text.Contains("meter", StringComparison.OrdinalIgnoreCase) && InstrumentFactories.Contains(a.Name.Identifier.Text),
+            _ => false
+        };
+    }
+
+    // The Meter factory methods a holder may call on its own Meter field.
+    static readonly HashSet<string> InstrumentFactories = new(
+        ["CreateCounter", "CreateHistogram", "CreateUpDownCounter", "CreateGauge"], StringComparer.Ordinal);
+
+    // A lambda, a call (other than nameof) or a creation inside the initializer's arguments is code.
+    static bool HasNestedCode(ExpressionSyntax value) => value.DescendantNodes().Any(n =>
+        n is AnonymousFunctionExpressionSyntax or BaseObjectCreationExpressionSyntax
+        || n is InvocationExpressionSyntax { Expression: not IdentifierNameSyntax { Identifier.Text: "nameof" } });
+
+    static bool IsHolderType(string name) => name is "Meter" or "ActivitySource";
+
+    static bool HasLoggerMessage(MethodDeclarationSyntax m)
+        => m.AttributeLists.SelectMany(l => l.Attributes).Any(a => RightmostName(a.Name) is "LoggerMessage" or "LoggerMessageAttribute");
+
+    // The constructs that make a file exempt for unit, sorted, for the report ("no type declarations" when empty).
+    static string UnitConstructs(SyntaxNode root)
+    {
+        var labels = root.DescendantNodes().Select(UnitLabel).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        return labels.Count == 0 ? "no executable members" : string.Join(", ", labels.Order(StringComparer.Ordinal));
+    }
+
+    static string? UnitLabel(SyntaxNode node) => node switch
+    {
+        InterfaceDeclarationSyntax => "interface",
+        EnumDeclarationSyntax => "enum",
+        DelegateDeclarationSyntax => "delegate",
+        RecordDeclarationSyntax { ParameterList: not null, Members.Count: 0 } => "body-less record",
+        FieldDeclarationSyntax f when f.Modifiers.Any(SyntaxKind.ConstKeyword) => "constants",
+        MethodDeclarationSyntax m when m.Modifiers.Any(SyntaxKind.PartialKeyword) && HasLoggerMessage(m) => "[LoggerMessage] partial methods",
+        FieldDeclarationSyntax f when f.Declaration.Variables.Any(v => v.Initializer is not null) => "Meter/ActivitySource holder",
+        PropertyDeclarationSyntax { Initializer: not null } => "Meter/ActivitySource holder",
+        PropertyDeclarationSyntax { Parent: not InterfaceDeclarationSyntax, AccessorList: not null } => "auto-properties",
+        _ => null
+    };
+
+    // ── guard ───────────────────────────────────────────────────────────────────────────────────────
+
+    static ZeroVerdict ClassifyGuard(SyntaxNode root)
+    {
+        var hit = root.DescendantNodes().Select(GuardHit).FirstOrDefault(h => h is not null);
+        return hit is not null ? new(false, hit)
+            : new(true, "no non-private method or constructor with a body takes a reference-type parameter");
+    }
+
+    static string? GuardHit(SyntaxNode node) => node switch
+    {
+        BaseMethodDeclarationSyntax m when !IsPrivateMember(m) && (m is ConstructorDeclarationSyntax || HasBody(m))
+            => ReferenceParameter(m.ParameterList, Describe(m)),
+        IndexerDeclarationSyntax ix when !IsPrivateMember(ix) && (ix.ExpressionBody is not null || ix.AccessorList?.Accessors.Any(a => a.Body is not null || a.ExpressionBody is not null) == true)
+            => ReferenceParameter(ix.ParameterList, Describe(ix)),
+        // A primary constructor, or the receiver of a C# 14 extension block (the only other type with a parameter list).
+        TypeDeclarationSyntax { ParameterList: { } pl } t when t.Kind() == SyntaxKind.ExtensionBlockDeclaration || !IsPrivateMember(t)
+            => ReferenceParameter(pl, t.Kind() == SyntaxKind.ExtensionBlockDeclaration ? "extension block" : $"primary constructor of {t.Identifier.Text}"),
+        _ => null
+    };
+
+    static string? ReferenceParameter(BaseParameterListSyntax list, string owner)
+    {
+        var p = list.Parameters.FirstOrDefault(p => !p.Modifiers.Any(SyntaxKind.OutKeyword) && p.Type is not null && IsReferenceType(p.Type));
+        return p is null ? null : $"{owner} takes the reference-type parameter '{p.Identifier.Text}'";
+    }
+
+    static bool IsReferenceType(TypeSyntax type) => type switch
+    {
+        PredefinedTypeSyntax p => p.Keyword.Text is "string" or "object",
+        NullableTypeSyntax n => IsReferenceType(n.ElementType),
+        RefTypeSyntax r => IsReferenceType(r.Type),
+        _ => !ValueTypeNames.Contains(RightmostName(type))
+    };
+
+    // A member without public, protected or internal is private (inside a type) or public (in an interface);
+    // an explicit interface implementation is reachable through the interface.
+    static bool IsPrivateMember(MemberDeclarationSyntax m)
+    {
+        if (m.Modifiers.Any(k => k.Kind() is SyntaxKind.PublicKeyword or SyntaxKind.ProtectedKeyword or SyntaxKind.InternalKeyword)) return false;
+        if (m is MethodDeclarationSyntax { ExplicitInterfaceSpecifier: not null }) return false;
+        return m.Parent is TypeDeclarationSyntax and not InterfaceDeclarationSyntax;
+    }
+
+    // ── contract ────────────────────────────────────────────────────────────────────────────────────
+
+    static ZeroVerdict ClassifyContract(SyntaxNode root)
+    {
+        var hit = root.DescendantNodes().OfType<BaseTypeDeclarationSyntax>().Where(t => t is not EnumDeclarationSyntax)
+            .Select(ContractHit).FirstOrDefault(h => h is not null);
+        return hit is not null ? new(false, hit)
+            : new(true, "no public interface with a default member, no abstract type, and implements nothing outside the closed non-Encina list");
+    }
+
+    static string? ContractHit(BaseTypeDeclarationSyntax type)
+    {
+        var name = type.Identifier.Text;
+        // A public interface with no default-bodied member has no executable line for the contract flag to reach (#4586);
+        // one with a default member (a body, an accessor body, a static initializer) keeps its target.
+        if (type is InterfaceDeclarationSyntax iface && type.Modifiers.Any(SyntaxKind.PublicKeyword))
+        {
+            var defaultMember = iface.Members.Select(ExecutableReason).FirstOrDefault(r => r is not null);
+            return defaultMember is null ? null : $"public interface {name} with a default member ({defaultMember})";
+        }
+        if (type is not InterfaceDeclarationSyntax && type.Modifiers.Any(SyntaxKind.AbstractKeyword)) return $"abstract type {name}";
+        var contract = type.BaseList?.Types.Select(b => RightmostName(b.Type)).FirstOrDefault(n => !NonEncinaBases.Contains(n));
+        return contract is null ? null : $"{name} implements or extends '{contract}', which may be an Encina-owned contract";
+    }
+
+    // ── shared ──────────────────────────────────────────────────────────────────────────────────────
+
+    static string RightmostName(TypeSyntax type) => type switch
+    {
+        IdentifierNameSyntax i => i.Identifier.Text,
+        GenericNameSyntax g => g.Identifier.Text,
+        QualifiedNameSyntax q => RightmostName(q.Right),
+        AliasQualifiedNameSyntax a => RightmostName(a.Name),
+        PredefinedTypeSyntax p => p.Keyword.Text,
+        NullableTypeSyntax n => RightmostName(n.ElementType),
+        _ => type.ToString()
+    };
+
+    // "method Foo", "constructor Bar", "property Baz": a short name of the member for the finding.
+    static string Describe(MemberDeclarationSyntax m) => m switch
+    {
+        MethodDeclarationSyntax x => $"method {x.Identifier.Text}",
+        ConstructorDeclarationSyntax x => $"constructor {x.Identifier.Text}",
+        PropertyDeclarationSyntax x => $"property {x.Identifier.Text}",
+        IndexerDeclarationSyntax => "indexer",
+        OperatorDeclarationSyntax => "operator",
+        ConversionOperatorDeclarationSyntax => "conversion operator",
+        DestructorDeclarationSyntax => "destructor",
+        EventDeclarationSyntax x => $"event {x.Identifier.Text}",
+        _ => m.Kind().ToString()
+    };
+}
+
+// The self-test of the classifier (#2890): one passing fixture for EACH exempt construct, so that removing the
+// branch that recognises it makes its fixture fail, and a rejected fixture for each way a file leaves the list.
+static class ZeroSelfTest
+{
+    // (name, flag, source): every one must be exempt.
+    static readonly (string Name, string Flag, string Source)[] Exempt =
+    [
+        ("unit: interface", "unit", "public interface IA { string Name { get; } void Run(string a); }"),
+        ("unit: enum", "unit", "public enum E { A = 1, B }"),
+        ("unit: delegate", "unit", "public delegate void D(string a);"),
+        ("unit: constants-only class", "unit", "public static class C { public const int A = 1; public const string B = \"b\"; }"),
+        ("unit: body-less record", "unit", "public sealed record R(int A, string B);"),
+        ("unit: auto-properties", "unit", "public sealed class P { public string A { get; set; } public int B { get; init; } }"),
+        ("unit: abstract members", "unit", "public abstract class B { public abstract void Run(string a); public abstract int X { get; } }"),
+        ("unit: [LoggerMessage] partial", "unit", "internal static partial class L { [LoggerMessage(EventId = 1, Level = LogLevel.Warning, Message = \"m\")] public static partial void Warn(ILogger logger, string a); }"),
+        ("unit: Meter holder", "unit", "internal static class M { internal const string N = \"n\"; internal static readonly Meter Meter = new(N, \"1.0\"); internal static readonly Counter<long> T = Meter.CreateCounter<long>(\"t\"); }"),
+        ("unit: ActivitySource holder", "unit", "internal static class A { internal static readonly ActivitySource Source = new ActivitySource(\"s\", \"1.0\"); }"),
+        ("unit: field-like event and uninitialised field", "unit", "public abstract class B { public event EventHandler Changed; protected int count; }"),
+        ("unit: no types (usings and assembly attribute)", "unit", "using System; [assembly: CLSCompliant(true)]"),
+        ("guard: no parameters", "guard", "public class G { public void Run() { } public G() { } }"),
+        ("guard: value-type parameters only", "guard", "public class G { public int Add(int a, long b, DateTime c, CancellationToken t, int? n) => 1; }"),
+        ("guard: out parameter", "guard", "public static class G { public static bool Try(out string value) { value = null; return false; } }"),
+        ("guard: private method", "guard", "public class G { private void Run(string a) { } void Other(object o) { } }"),
+        ("guard: bodiless interface and abstract members", "guard", "public interface IG { void Run(string a); } public abstract class B { public abstract void Run(string a); }"),
+        ("guard: record with value-type primary constructor", "guard", "public sealed record R(int A, bool B);"),
+        ("contract: static class", "contract", "public static class C { public static void Run(string a) { } }"),
+        ("contract: concrete class with no base", "contract", "public sealed class C { public void Run() { } }"),
+        ("contract: enum", "contract", "public enum E : byte { A }"),
+        ("contract: internal interface", "contract", "internal interface I { void Run(); }"),
+        ("contract: public interface without default members", "contract", "public interface IA { string Name { get; } void Run(string a); event EventHandler E; static abstract IA Create(); }"),
+        ("contract: BCL bases only", "contract", "public sealed class X : Exception, IDisposable, IEquatable<X> { public void Dispose() { } public bool Equals(X o) => true; }"),
+    ];
+
+    // (name, flag, source, fragment of the construct found): every one must be rejected, naming the construct.
+    static readonly (string Name, string Flag, string Source, string Found)[] Rejected =
+    [
+        ("unit: method with a body", "unit", "public class C { public int A() => 1; }", "method A with a body"),
+        ("unit: constructor", "unit", "public class C { public C() { } }", "constructor C with a body"),
+        ("unit: property with an initializer", "unit", "public class C { public string A { get; set; } = string.Empty; }", "property A with an initializer"),
+        ("unit: property with an expression body", "unit", "public class C { public int A => 1; }", "property A with an expression body"),
+        ("unit: property accessor body", "unit", "public class C { int f; public int A { get { return f; } } }", "accessor body"),
+        ("unit: field initializer outside a holder", "unit", "public class C { static readonly string A = \"a\"; }", "field A with an initializer"),
+        ("unit: Meter field in a class that is not static", "unit", "public class C { readonly Meter M = new(\"n\"); }", "field M with an initializer"),
+        ("unit: holder with a callback", "unit", "internal static class M { static readonly Meter Meter = new(\"n\"); static readonly ObservableGauge<int> G = Meter.CreateObservableGauge(\"g\", () => 1); }", "field G with an initializer"),
+        ("unit: partial method without [LoggerMessage]", "unit", "public static partial class L { public static partial void Run(string a); }", "partial method Run without [LoggerMessage]"),
+        ("unit: static factory call that is not a Meter", "unit", "public static class K { public static readonly Order D = OrderFactory.CreateDefault(); }", "field D with an initializer"),
+        ("unit: holder whose arguments call code", "unit", "internal static class M { internal static readonly Meter Meter = new(Name()); }", "field Meter with an initializer"),
+        ("unit: event with an initializer", "unit", "public class C { public event EventHandler E = Make(); }", "event E with an initializer"),
+        ("unit: record with base constructor arguments", "unit", "public record R(int A) : Base(Compute());", "base constructor arguments"),
+        ("unit: conditional compilation", "unit", "#if NET10_0_OR_GREATER\npublic class C { public void A() { } }\n#endif", "conditional compilation"),
+        ("guard: extension block receiver", "guard", "public static class E { extension(IServiceCollection s) { public IServiceCollection AddX() { return s; } } }", "extension block takes the reference-type parameter 's'"),
+        ("unit: primary constructor of a class", "unit", "public class C(string a);", "primary constructor of C"),
+        ("unit: top-level statements", "unit", "System.Console.WriteLine(1);", "top-level statements"),
+        ("unit: default interface method", "unit", "public interface I { int A() => 1; }", "method A with a body"),
+        ("guard: method with a reference-type parameter", "guard", "public class G { public void Run(string a) { } }", "method Run takes the reference-type parameter 'a'"),
+        ("guard: expression-bodied method", "guard", "public static class G { public static int Len(object o) => 1; }", "method Len takes the reference-type parameter 'o'"),
+        ("guard: constructor", "guard", "public class G { public G(IFoo foo) { } }", "constructor G takes the reference-type parameter 'foo'"),
+        ("guard: positional record with a reference-type parameter", "guard", "public sealed record R(string A);", "primary constructor of R takes the reference-type parameter 'A'"),
+        ("guard: internal method", "guard", "internal static class G { internal static void Run(Foo foo) { } }", "method Run takes the reference-type parameter 'foo'"),
+        ("guard: explicit interface implementation", "guard", "class G : IG { void IG.Run(string a) { } }", "method Run takes the reference-type parameter 'a'"),
+        ("guard: indexer", "guard", "public class G { public int this[string k] { get { return 1; } } }", "indexer takes the reference-type parameter 'k'"),
+        ("contract: public interface with a default method", "contract", "public interface IA { int A() => 1; }", "public interface IA with a default member"),
+        ("contract: public interface with a static member with a body", "contract", "public interface IA { static int B() { return 1; } }", "public interface IA with a default member"),
+        ("contract: public interface with a default accessor body", "contract", "public interface IA { int P { get => 1; } }", "public interface IA with a default member"),
+        ("contract: public interface with a static field initializer", "contract", "public interface IA { static readonly string S = \"s\"; }", "public interface IA with a default member"),
+        ("contract: abstract class", "contract", "public abstract class B { }", "abstract type B"),
+        ("contract: class implementing an interface", "contract", "public sealed class S : IOutboxStore { }", "S implements or extends 'IOutboxStore'"),
+        ("contract: generic and qualified base", "contract", "public sealed record Q : Encina.IRequest<int> { }", "Q implements or extends 'IRequest'"),
+        ("contract: derived from an unknown base", "contract", "public class D : SaveChangesInterceptor { }", "D implements or extends 'SaveChangesInterceptor'"),
+        ("a flag outside the rule", "integration", "public enum E { A }", "outside the rule"),
+        ("source that does not parse", "unit", "public class { ", "does not parse"),
+    ];
+
+    // Returns the failed checks; passedChecks is how many held.
+    public static List<string> Run(out int passedChecks)
+    {
+        var failures = new List<string>();
+        var passed = 0;
+        void Check(bool ok, string name) { if (ok) passed++; else failures.Add(name); }
+
+        foreach (var (name, flag, source) in Exempt)
+        {
+            var verdict = ZeroClassifier.Classify("F.cs", source, flag);
+            Check(verdict.Exempt, $"zero classifier exempts: {name} (got: {verdict.Construct})");
+        }
+        foreach (var (name, flag, source, found) in Rejected)
+        {
+            var verdict = ZeroClassifier.Classify("F.cs", source, flag);
+            Check(!verdict.Exempt && verdict.Construct.Contains(found, StringComparison.Ordinal),
+                $"zero classifier rejects: {name} (got: {verdict.Construct})");
+        }
+
+        Check(ZeroClassifier.Classify("Gen.g.cs", "public class C { public void A(string s) { } }", "guard").Exempt, "a generated *.g.cs file is exempt");
+        Check(!ZeroClassifier.Classify("Gen.cs", "public class C { public void A(string s) { } }", "guard").Exempt, "a file that only looks generated is not");
+        Check(ZeroClassifier.Classify("F.cs", "public interface I { }", "UNIT").Exempt, "the flag is case-insensitive");
+        Check(ZeroClassifier.Classify("F.cs", "public enum E { A }", "unit").Construct == "enum", "the construct of an exempt file is named");
+        Check(ZeroClassifier.Safe("a\r\nb\u0001cé") == "a??b?c?", "control and non-ASCII characters are replaced");
+        Check(ZeroClassifier.Safe(new string('x', 500)).Length == 240, "a long text is capped");
+
+        passedChecks = passed;
+        return failures;
+    }
+
+    // ReadSource, FindRejectedZeros and RunCheckZeros against a temporary repository. The two runners are local
+    // functions of the script, so they come in as delegates.
+    public static List<string> CheckFiles(
+        ZeroFinder findRejected, ZeroRunner runCheck, out int passedChecks)
+    {
+        var failures = new List<string>();
+        var passed = 0;
+        void check(bool ok, string name) { if (ok) passed++; else failures.Add(name); }
+        FilesScenario(check, findRejected, runCheck);
+        passedChecks = passed;
+        return failures;
+    }
+
+    static void FilesScenario(Action<bool, string> check, ZeroFinder FindRejectedZeros, ZeroRunner RunCheckZeros)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "coverage-report-selftest-zeros-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var pkg = Directory.CreateDirectory(Path.Combine(root, "src", "Pkg"));
+            File.WriteAllText(Path.Combine(pkg.FullName, "Exempt.cs"), "public enum E { A }");
+            File.WriteAllText(Path.Combine(pkg.FullName, "Code.cs"), "public class C { public void A(string s) { } }");
+            File.WriteAllText(Path.Combine(root, "Outside.cs"), "public enum E { A }");
+
+            check(ZeroClassifier.ReadSource(root, "Pkg", "Exempt.cs") is not null, "a source under src/ is read");
+            check(ZeroClassifier.ReadSource(root, "Pkg", "Missing.cs") is null, "a missing source reads as null");
+            check(ZeroClassifier.ReadSource(root, "Pkg", "../../Outside.cs") is null, "a key that leaves src/ is refused");
+            check(ZeroClassifier.ReadSource(root, "..", "Outside.cs") is null, "a package that leaves src/ is refused");
+
+            static ManifestFileEntry Entry(params (string Flag, double Value)[] targets) => new()
+            {
+                Targets = targets.ToDictionary(t => t.Flag, t => t.Value),
+                Justifications = targets.ToDictionary(t => t.Flag, _ => "x")
+            };
+            var obligations = new Dictionary<string, Dictionary<string, ManifestFileEntry>>
+            {
+                ["Pkg"] = new()
+                {
+                    ["Exempt.cs"] = Entry(("unit", 0), ("guard", 50)),
+                    ["Code.cs"] = Entry(("Guard", 0), ("integration", 0), ("property", 0), ("unit", 80)),
+                    ["Missing.cs"] = Entry(("contract", 0)),
+                    ["../../Outside.cs"] = Entry(("unit", 0))
+                }
+            };
+            var (findings, checkedZeros) = FindRejectedZeros(obligations, root);
+            check(checkedZeros == 4, "only unit, guard and contract zeros are checked (integration, property and non-zero targets are not)");
+            check(findings.Count == 3 && findings.Count(f => f.Kind == "rejected-zero") == 1 && findings.Count(f => f.Kind == "no-source") == 2,
+                "one rejected zero and two unreadable sources are findings; the exempt zero is not");
+            check(findings.Any(f => f.Kind == "rejected-zero" && f.Subject == "Pkg: Code.cs guard" && f.Message.Contains("'s'", StringComparison.Ordinal)),
+                "a rejected zero names the file, the flag and the construct");
+
+            var outDir = Path.Combine(root, "out");
+            check(RunCheckZeros(obligations, 1, [], root, enforce: false, outDir) == 0, "report-only never fails the run");
+            var first = File.ReadAllText(Path.Combine(outDir, "check-zeros.json"));
+            check(RunCheckZeros(obligations, 1, [], root, enforce: true, outDir) == 1, "enforce fails the run on a finding");
+            check(File.ReadAllText(Path.Combine(outDir, "check-zeros.json")).Replace("\"enforce\": true", "\"enforce\": false") == first,
+                "check-zeros.json is deterministic apart from the enforce flag");
+            var written = JsonNode.Parse(first)!.AsObject();
+            check(string.Join(",", written.Select(kv => kv.Key).Order(StringComparer.Ordinal)) == "byPackage,checkedZeros,enforce,findings,passed,rejectedZeros",
+                "check-zeros.json has exactly the documented fields");
+            check(RunCheckZeros([], 1, [], root, enforce: true, outDir) == 0, "enforce passes with no zero");
+            check(RunCheckZeros([], 0, [], root, enforce: true, outDir) == 1, "no manifest at all is a finding, never a pass");
+            check(RunCheckZeros([], 1, ["Broken.json"], root, enforce: true, outDir) == 1, "an unparsed manifest is a finding, never a pass");
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
 }

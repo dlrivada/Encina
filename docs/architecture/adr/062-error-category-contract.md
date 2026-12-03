@@ -13,6 +13,10 @@ grand_parent: Architecture
 
 [AGENTS.md](../../../AGENTS.md) section 8 requires an ADR for architectural decisions; the shape of the error contract that every transport reads is one.
 
+> **Amendment 2026-11-20 ([#4103](https://github.com/dlrivada/Encina/issues/4103), decided by the maintainer on 2026-11-20 for [#3419](https://github.com/dlrivada/Encina/issues/3419), unblocking [#3719](https://github.com/dlrivada/Encina/issues/3719) and [#3723](https://github.com/dlrivada/Encina/issues/3723)):** rule R1 is one rule. A runtime entity addressed by an id the caller supplies is `NotFound` (404), for example a saga looked up by the saga id the caller passes (`saga.not_found`). A configuration or topology entry (shard, region, route, profile, policy, template, key, handler) is `Internal` (500), for example `ShardNotFound`, `PartialKeyRoutingFailed`, `RegionNotFound` and `content_router.no_matching_route`. Range codes where the topology does not cover the key (`KeyOutsideRange`, `TimestampOutsideRange`) are `Internal`.
+>
+> **Amendment 2026-12-01 ([#4695](https://github.com/dlrivada/Encina/issues/4695), [#3732](https://github.com/dlrivada/Encina/issues/3732), decided by the maintainer on 2026-12-01):** the word "policy" in the R1 amendment of 2026-11-20 means the `[RequirePolicy]` lookup, whose code today is `encina.authorization.abac_policy_not_found` (`ABACErrors.RequiredPolicyNotFoundCode`, `Forbidden` 403, [#1984](https://github.com/dlrivada/Encina/issues/1984)). It does not mean the ABAC policy store lookups `abac.policy.not_found` (`ABACErrors.PolicyNotFoundCode`) and `abac.policy_set.not_found` (`ABACErrors.PolicySetNotFoundCode`): those address a stored policy or policy set by an id the caller supplies and stay `NotFound` (decision D34; the D numbers are the decision numbers of #3732). The same day's decisions for the secrets and ABAC audit codes: `secrets.not_found` (`SecretsErrors.NotFoundCode`) changes from `NotFound` to `Internal` (D30); `secrets.provider_unavailable` (`SecretsErrors.ProviderUnavailableCode`) and `secrets.failover_exhausted` (`SecretsErrors.FailoverExhaustedCode`) change from `Internal` to `Unavailable` (D32); `secrets.access_denied` (`SecretsErrors.AccessDeniedCode`) and the ABAC decision recorder store code stay `Internal` (D31, D33).
+
 ## Context
 
 The hosts derive the HTTP status of an error from the text of its code. `MapErrorCodeToStatusCode` is copied in `Encina.AspNetCore`, `Encina.AzureFunctions` and `Encina.AwsLambda` and matches prefixes and suffixes (`.not_found`, `.conflict`, `validation.`). Most code families match no rule, so they answer 500: repository not-found, concurrency conflict and tenant-required errors, `idempotency.in_progress`, the outbound codes and others (the evidence is in #3419). Some internal configuration lookups match `.not_found` and answer 404 by accident.
@@ -53,7 +57,7 @@ The maintainer decided on 2026-11-11 for option (a): the producer sets a protoco
 | `UpstreamFailure` | 502 | `UNAVAILABLE` | `BAD_GATEWAY` |
 | `Cancelled` | 499 | `CANCELLED` | `CANCELLED` |
 
-Each protocol owns its column. HTTP is written once in core as data and consumed by the three hosts (sub-issue S2, then H1-H3). gRPC lives in `Encina.gRPC` and GraphQL in `Encina.GraphQL` ([#3429](https://github.com/dlrivada/Encina/issues/3429)). Each table is an array or a lookup indexed by category, never a large `switch` (the CRAP gate, [AGENTS.md](../../../AGENTS.md) section 9).
+Each protocol owns its column. HTTP is written once in core as data and consumed by the three hosts (sub-issue S2, then H1-H3). gRPC lives in `Encina.gRPC` and GraphQL in `Encina.GraphQL` ([#3429](https://github.com/dlrivada/Encina/issues/3429)). Each table is an array or a lookup indexed by category, never a large `switch` (the CRAP gate, [AGENTS.md](../../../AGENTS.md) section 9). The table, the status-to-reason-phrase lookup for the problem `title` and the header rules below live in one file, `src/Encina/Errors/ErrorCategoryHttp.cs`.
 
 ### Header rules
 
@@ -63,7 +67,7 @@ Each protocol owns its column. HTTP is written once in core as data and consumed
 
 ### Choice rules for producers
 
-- **R1.** `NotFound` only when the request names the missing thing. Server-side configuration or wiring lookups (profile, policy, template, key, handler) are `Internal`.
+- **R1.** `NotFound` only for a runtime entity addressed by an id the caller supplies. A configuration or topology entry (shard, region, route, profile, policy, template, key, handler) is `Internal`, and so is a range code where the topology does not cover the key (see the amendment at the top).
 - **R2.** Duplicates and "exists" are `AlreadyExists`. A version mismatch, an operation in progress and an invalid transition are `Conflict`. Do not use `FailedPrecondition` before #3420.
 - **R3.** Field rules are `Validation`. A missing header, key, id or tenant is `InvalidRequest` (a missing tenant answers 400, the `TenantResolutionMiddleware` precedent).
 - **R4.** Store, serialization, crypto and provider failures, a null request and a missing handler are `Internal`, never 501.
@@ -76,7 +80,7 @@ Also decided: `idempotency.in_progress` is `Conflict` (409), and the two `encina
 ### Staged migration
 
 - **S1** ([#3545](https://github.com/dlrivada/Encina/issues/3545), this ADR) adds the contract, the transitional inference and the completeness scan.
-- **Producer slices**, one package each: `P-<package>`, core `C1`-`C5`, Messaging `M1`-`M2`, EntityFrameworkCore `EF1`-`EF2`, hosts `H1`-`H4`. Each adds the category to its calls and deletes its line in `tests/Encina.UnitTests/Core/ErrorCategoryPending.txt`. Slices that only add a category argument may be bundled by family with the `size-exception-approved` label.
+- **Producer slices**, one package each: `P-<package>`, core `C1`-`C5`, Messaging `M1`-`M2`, EntityFrameworkCore `EF1`-`EF2`, hosts `H1`-`H3`. Each adds the category to its calls and deletes its line in `tests/Encina.UnitTests/Core/ErrorCategoryPending.txt`. Slices that only add a category argument may be bundled by family with the `size-exception-approved` label.
 - **Completeness scan** (`ErrorCategoryCompletenessStaticScanTests`) fails on an uncategorized `EncinaErrors.Create` or `FromException` call in `src/` outside the pending list, on a stale pending entry, and on one code created with two categories. A category passed through a variable must use the named `category:` argument to be recognised.
 - **`LegacyErrorCategoryInference`** (`src/Encina/Errors/LegacyErrorCategoryInference.cs`) holds the hosts' former suffix rules verbatim and returns a category instead of a status: `.already_exists` and `.duplicate` give `AlreadyExists`, `.conflict` gives `Conflict`, both 409 as before, so unmigrated producers keep their status. It is a staged migration step approved by the maintainer on 2026-11-11, not a compatibility layer.
 - **F2 end state**: the inference is deleted, the category-less overloads become internal, a category-less call means `Internal`, the pending file is deleted and the scan stays as a permanent guard.
@@ -108,7 +112,7 @@ Also decided: `idempotency.in_progress` is `Conflict` (409), and the two `encina
 ## Related
 
 - [ADR-001](001-railway-oriented-programming.md) and [ADR-006](006-pure-rop-exception-handling.md), the `Either<EncinaError, T>` error model
-- Issues: [#3419](https://github.com/dlrivada/Encina/issues/3419), [#3545](https://github.com/dlrivada/Encina/issues/3545), [#2982](https://github.com/dlrivada/Encina/issues/2982), [#3429](https://github.com/dlrivada/Encina/issues/3429)
+- Issues: [#3419](https://github.com/dlrivada/Encina/issues/3419), [#3545](https://github.com/dlrivada/Encina/issues/3545), [#2982](https://github.com/dlrivada/Encina/issues/2982), [#3429](https://github.com/dlrivada/Encina/issues/3429), [#3719](https://github.com/dlrivada/Encina/issues/3719), [#3723](https://github.com/dlrivada/Encina/issues/3723), [#4103](https://github.com/dlrivada/Encina/issues/4103), [#4695](https://github.com/dlrivada/Encina/issues/4695), [#3732](https://github.com/dlrivada/Encina/issues/3732), [#1984](https://github.com/dlrivada/Encina/issues/1984)
 
 ## Date
 
