@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Security.Encryption.Benchmarks.AesGcmFieldEncryptorBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 9V74 3.69GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 12.1 GB Available
+.NET SDK 11.0.100
+  [Host]     : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  Job-YFEFPZ : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  ShortRun   : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code>WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method           </th><th>Job </th><th>IterationCount</th><th>LaunchCount</th><th>Mean</th><th>Error</th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Gen0</th><th>Gen1</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>EncryptString_Medium</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>3.170 μs</td><td>0.0243 μs</td><td>0.0145 μs</td><td>0.98</td><td>0.01</td><td>0.0687</td><td>-</td><td>1176 B</td><td>2.58</td>
+</tr><tr><td>EncryptDecryptRoundtrip</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>5.078 μs</td><td>0.0384 μs</td><td>0.0254 μs</td><td>1.57</td><td>0.01</td><td>0.0381</td><td>-</td><td>672 B</td><td>1.47</td>
+</tr><tr><td>EncryptBytes_Short</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>2.975 μs</td><td>0.0236 μs</td><td>0.0156 μs</td><td>0.92</td><td>0.01</td><td>0.0267</td><td>-</td><td>456 B</td><td>1.00</td>
+</tr><tr><td>EncryptBytes_Medium</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>3.103 μs</td><td>0.0218 μs</td><td>0.0130 μs</td><td>0.96</td><td>0.00</td><td>0.0687</td><td>-</td><td>1176 B</td><td>2.58</td>
+</tr><tr><td>DecryptString_Short</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>1.985 μs</td><td>0.0075 μs</td><td>0.0039 μs</td><td>0.61</td><td>0.00</td><td>0.0191</td><td>-</td><td>320 B</td><td>0.70</td>
+</tr><tr><td>EncryptString_Long</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>5.270 μs</td><td>0.0655 μs</td><td>0.0433 μs</td><td>1.63</td><td>0.01</td><td>0.7553</td><td>0.0305</td><td>12696 B</td><td>27.84</td>
+</tr><tr><td>EncryptString_Short</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>3.228 μs</td><td>0.0150 μs</td><td>0.0099 μs</td><td>1.00</td><td>0.00</td><td>0.0267</td><td>-</td><td>456 B</td><td>1.00</td>
+</tr><tr><td>EncryptString_Medium</td><td>ShortRun</td><td>3</td><td>1</td><td>3.273 μs</td><td>1.5992 μs</td><td>0.0877 μs</td><td>1.08</td><td>0.03</td><td>0.0687</td><td>-</td><td>1176 B</td><td>2.58</td>
+</tr><tr><td>EncryptDecryptRoundtrip</td><td>ShortRun</td><td>3</td><td>1</td><td>5.034 μs</td><td>0.3069 μs</td><td>0.0168 μs</td><td>1.66</td><td>0.01</td><td>0.0381</td><td>-</td><td>672 B</td><td>1.47</td>
+</tr><tr><td>EncryptBytes_Short</td><td>ShortRun</td><td>3</td><td>1</td><td>2.971 μs</td><td>0.1764 μs</td><td>0.0097 μs</td><td>0.98</td><td>0.01</td><td>0.0267</td><td>-</td><td>456 B</td><td>1.00</td>
+</tr><tr><td>EncryptBytes_Medium</td><td>ShortRun</td><td>3</td><td>1</td><td>3.383 μs</td><td>0.1200 μs</td><td>0.0066 μs</td><td>1.12</td><td>0.01</td><td>0.0687</td><td>-</td><td>1176 B</td><td>2.58</td>
+</tr><tr><td>DecryptString_Short</td><td>ShortRun</td><td>3</td><td>1</td><td>1.999 μs</td><td>0.0726 μs</td><td>0.0040 μs</td><td>0.66</td><td>0.01</td><td>0.0191</td><td>-</td><td>320 B</td><td>0.70</td>
+</tr><tr><td>EncryptString_Long</td><td>ShortRun</td><td>3</td><td>1</td><td>5.072 μs</td><td>0.6317 μs</td><td>0.0346 μs</td><td>1.68</td><td>0.02</td><td>0.7553</td><td>0.0305</td><td>12696 B</td><td>27.84</td>
+</tr><tr><td>EncryptString_Short</td><td>ShortRun</td><td>3</td><td>1</td><td>3.027 μs</td><td>0.5454 μs</td><td>0.0299 μs</td><td>1.00</td><td>0.00</td><td>0.0267</td><td>-</td><td>456 B</td><td>1.00</td>
+</tr></tbody></table>
+</body>
+</html>
