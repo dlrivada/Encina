@@ -6430,6 +6430,76 @@ The fluent builder chain described in the documentation is fictional. The parame
     Remove-Item -LiteralPath $scan3600, $scanEvil3600, $ps1Artifacts3242, $ps1Src3242, $knowledgeGate3600 -Force -ErrorAction SilentlyContinue
     $env:CLAUDE_PROJECT_DIR = $savedProjectDir3600
     # ---- end #3600 block ----
+
+    # ================================================================================================
+    # #4001: guard-orchestrator-writes sanctions the routine runs of tools/ai/priority/score-issues.ps1
+    # (Test-RoutineScoreRun), and only those: any parameter that can redirect its writes, any other spelling and
+    # any other statement keeps the text rule. The allowed cases run against the REAL script of this checkout
+    # (the hook only reads it), whose text names src/ or tests/.
+    # ================================================================================================
+    $savedProjectDir4001 = $env:CLAUDE_PROJECT_DIR
+    $env:CLAUDE_PROJECT_DIR = $repo
+    $score4001 = 'tools/ai/priority/score-issues.ps1'
+    $run4001 = "pwsh -NoProfile -File $score4001"
+    function Invoke-Score4001([string]$Command, [int]$Expected, [string]$Label, [string]$Cwd = $repo, [string]$Tool = 'PowerShell') {
+        Invoke-HookCase $orchestrator (@{ tool_name = $Tool; cwd = $Cwd; tool_input = @{ command = $Command } } | ConvertTo-Json -Compress) $Expected "#4001 $Label"
+    }
+    Invoke-Score4001 "$run4001 -Issue 3973" 0 '-Issue <n> is allowed'
+    Invoke-Score4001 "$run4001 -All -Resume" 0 '-All -Resume is allowed'
+    Invoke-Score4001 "pwsh -File $score4001 -issue 4771" 0 'without -NoProfile, parameter in lower case, is allowed'
+    Invoke-Score4001 "$run4001 -All -Limit 15 -NoCollect -DryRun 2>&1 | Select-Object -Last 20" 0 'the other safe switches piped into Select-Object are allowed'
+    Invoke-Score4001 "Set-Location '$repo'; $run4001 -Issue 1; $run4001 -Issue 2" 0 'Set-Location to the root then two runs is allowed'
+    Invoke-Score4001 "pwsh -NoProfile -File '$(Join-Path $repo $score4001)' -Issue 3973" 0 'the quoted absolute path is allowed'
+    foreach ($case in @(
+            @("$run4001 -All -ScoresFile src/x.json", '-ScoresFile into src/'),
+            @("$run4001 -All -BoardFile tests/x.json", '-BoardFile into tests/'),
+            @("$run4001 -All -Scores src/x.json", 'the abbreviation -Scores'),
+            @("$run4001 -All -Sc:src/x.json", 'the colon form'),
+            @("$run4001 -Issue:3973", 'the colon form of a safe parameter'),
+            @("$run4001 -Iss 3973", 'an abbreviated safe parameter'),
+            @("$run4001 -All src/x.json", 'a positional argument'),
+            @("$run4001 -All -IssuesFile src/x.json", '-IssuesFile'),
+            @("$run4001 -All -Root src", '-Root'),
+            @("$run4001 -All -RubricFile tests/x.md", '-RubricFile'),
+            @("`$n = 3973; $run4001 -Issue `$n", 'a variable value'),
+            @("$run4001 -Issue `$(3973)", 'a subexpression value'),
+            @("$run4001 -Issue '3973'", 'a quoted value'),
+            @("$run4001 -Issue 3973,3974", 'an array value'),
+            @("$run4001 @params", 'splatting'),
+            @("$run4001 --% -All -ScoresFile src/x.json", 'the stop-parsing token'),
+            @("$run4001 -All ``-ScoresFile src/x.json", 'a backtick'),
+            @("`$env:GIT_WORK_TREE = 'src'; $run4001 -All", 'an environment change before the run'),
+            @("Set-Location src; pwsh -NoProfile -File ../$score4001 -All", 'a cwd below the root'),
+            @("pwsh -NoProfile -WorkingDirectory src -File $score4001 -All", 'another pwsh option'),
+            @("pwsh -NoProfile -Command `"& $score4001 -ScoresFile src/x.json`"", 'a -Command form'),
+            @("$run4001 -All | Set-Content docs/x.log", 'a pipe into another command'),
+            @("$run4001 -All > docs/x.log", 'a file redirection'))) {
+        Invoke-Score4001 $case[0] 2 "$($case[1]) stays denied"
+    }
+    Invoke-Score4001 "pwsh -NoProfile -File '$(Join-Path $repo $score4001)' -All" 2 'the real script run from a cwd below the root stays denied' (Join-Path $repo 'tools')
+    Invoke-Score4001 "$run4001 -Issue 3973" 2 'the Bash tool keeps the text rule' $repo 'Bash'
+
+    # The same name elsewhere, and the checkout-root rule, on the fake checkouts.
+    $env:CLAUDE_PROJECT_DIR = $main
+    $text4001 = "param([string]`$ScoresFile)`n# mentions src/ and tests/`nSet-Content -Path `$ScoresFile -Value x`n"
+    $copies4001 = @($main, $wt, $outside) | ForEach-Object { Join-Path $_ $score4001 }
+    $copies4001 += Join-Path $main 'artifacts\score-issues.ps1'
+    foreach ($copy in $copies4001) {
+        New-Item -ItemType Directory -Force (Split-Path -Parent $copy) | Out-Null
+        Set-Content -LiteralPath $copy -Value $text4001
+    }
+    $createdGit4001 = @($main, $wt | ForEach-Object { Join-Path $_ '.git' } | Where-Object { -not (Test-Path -LiteralPath $_) })
+    foreach ($dotGit in $createdGit4001) { New-Item -ItemType Directory -Force $dotGit | Out-Null }
+    Invoke-Score4001 "$run4001 -Issue 1" 0 'the script of the main checkout is allowed' $main
+    Invoke-Score4001 "$run4001 -Issue 1" 0 'the script of a worktree is allowed from its root' $wt
+    Invoke-Score4001 "pwsh -NoProfile -File '$(Join-Path $wt $score4001)' -Issue 1" 2 'a worktree script run from the main checkout stays denied' $main
+    Invoke-Score4001 "pwsh -NoProfile -File artifacts/score-issues.ps1 -Issue 1" 2 'the same file name at another path stays denied' $main
+    Invoke-Score4001 "pwsh -NoProfile -File '$(Join-Path $outside $score4001)' -Issue 1" 2 'the same relative path outside the checkouts stays denied' $outside
+    Invoke-Score4001 "Set-Content $score4001 -Value 'Set-Content src/x y'; $run4001 -Issue 1" 2 'a script the command overwrites stays denied' $main
+    Remove-Item -LiteralPath $copies4001 -Force
+    if ($createdGit4001) { Remove-Item -LiteralPath $createdGit4001 -Recurse -Force }
+    $env:CLAUDE_PROJECT_DIR = $savedProjectDir4001
+    # ---- end #4001 block ----
 }
 finally {
     Pop-Location
