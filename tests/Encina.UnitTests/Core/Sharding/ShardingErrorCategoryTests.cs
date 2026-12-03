@@ -22,9 +22,9 @@ public sealed class ShardingErrorCategoryTests
     private static EncinaError LeftOf<T>(Either<EncinaError, T> result)
     {
         result.IsLeft.ShouldBeTrue();
-        EncinaError error = default;
+        EncinaError? error = null;
         _ = result.IfLeft(e => error = e);
-        return error;
+        return (EncinaError)error!;
     }
 
     private static void AssertInternal<T>(Either<EncinaError, T> result, string expectedCode) =>

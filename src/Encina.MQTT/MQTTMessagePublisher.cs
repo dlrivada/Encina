@@ -273,33 +273,46 @@ internal sealed class MqttPatternSubscription<TMessage> : IAsyncDisposable
         // Simple implementation - in production, use proper MQTT topic matching
         if (filter.EndsWith('#'))
         {
-            var prefix = filter[..^1];
-            return topic.StartsWith(prefix, StringComparison.Ordinal);
+            return MatchesMultiLevelFilter(topic, filter);
         }
 
         if (filter.Contains('+'))
         {
-            var filterParts = filter.Split('/');
-            var topicParts = topic.Split('/');
-
-            if (filterParts.Length != topicParts.Length)
-            {
-                return false;
-            }
-
-            for (var i = 0; i < filterParts.Length; i++)
-            {
-                if (filterParts[i] != "+" && filterParts[i] != topicParts[i])
-                {
-                    return false;
-                }
-            }
-
-            return true;
+            return MatchesSingleLevelFilter(topic, filter);
         }
 
         return topic == filter;
     }
+
+    private static bool MatchesMultiLevelFilter(string topic, string filter)
+    {
+        var prefix = filter[..^1];
+        return topic.StartsWith(prefix, StringComparison.Ordinal);
+    }
+
+    private static bool MatchesSingleLevelFilter(string topic, string filter)
+    {
+        var filterParts = filter.Split('/');
+        var topicParts = topic.Split('/');
+
+        if (filterParts.Length != topicParts.Length)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < filterParts.Length; i++)
+        {
+            if (!SegmentMatches(filterParts[i], topicParts[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool SegmentMatches(string filterSegment, string topicSegment) =>
+        filterSegment == "+" || filterSegment == topicSegment;
 
     public async ValueTask DisposeAsync()
     {
