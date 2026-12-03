@@ -2,6 +2,7 @@
 // Downloads raw artifacts from GitHub Actions and re-runs coverage-report.cs with current formula.
 //
 // Usage: dotnet run .github/scripts/coverage-recalculate.cs -- [--runs <N|all>] [--history <path>]
+//        dotnet run .github/scripts/coverage-recalculate.cs -- --self-test
 //
 // Prerequisites:
 //   - GitHub CLI (gh) installed and authenticated
@@ -27,6 +28,124 @@ for (int i = 0; i < args.Length; i++)
     if (args[i] == "--runs" && i + 1 < args.Length) maxRuns = args[++i];
     if (args[i] == "--history" && i + 1 < args.Length) historyPath = args[++i];
     if (args[i] == "--repo" && i + 1 < args.Length) repoOwner = args[++i];
+    if (args[i] == "--self-test")
+    {
+        Environment.ExitCode = RunSelfTest();
+        return;
+    }
+}
+
+// Applies the "overall" section of a regenerated summary to one published history entry, writing the fields
+// BuildEntry of coverage-history.cs writes (coverage, obligations, met, perFlag). A value the summary lacks
+// keeps the published one and is never written as 0; every other key of the entry is left as published.
+// Returns the published flags the summary lacks (kept as published), or null when the summary measured
+// nothing, in which case the entry is not touched.
+static List<string>? UpdateEntry(JsonObject entry, JsonNode overall)
+{
+    if (overall["obligations"]?.GetValue<int>() == 0) return null;
+
+    if (overall["coverage"] is { } coverage) entry["coverage"] = (int)coverage.GetValue<double>();
+    if (overall["obligations"] is { } obligations) entry["obligations"] = obligations.DeepClone();
+    if (overall["met"] is { } met) entry["met"] = met.DeepClone();
+
+    var regenerated = overall["perFlag"] as JsonObject ?? new JsonObject();
+    var perFlag = entry["perFlag"]?.DeepClone() as JsonObject ?? new JsonObject();
+    var kept = perFlag.Select(p => p.Key).Where(flag => !regenerated.ContainsKey(flag)).ToList();
+    foreach (var (flagName, flagNode) in regenerated)
+    {
+        if (flagNode is not JsonObject source) continue;
+        var item = new JsonObject();
+        if (source["coverage"] is { } flagCoverage) item["coverage"] = Math.Round(flagCoverage.GetValue<double>(), 2);
+        if (source["covered"] is { } covered) item["covered"] = covered.DeepClone();
+        if (source["total"] is { } total) item["total"] = total.DeepClone();
+        // The published per-flag attainment is kept (#3797): the manifest targets of today are not the
+        // targets of the recalculated run.
+        if ((perFlag[flagName] as JsonObject)?["attainment"] is JsonObject attainment)
+            item["attainment"] = attainment.DeepClone();
+        perFlag[flagName] = item;
+    }
+    if (perFlag.Count > 0) entry["perFlag"] = perFlag;
+
+    return kept;
+}
+
+static int RunSelfTest()
+{
+    var failures = new List<string>();
+    var passed = 0;
+    void Check(bool condition, string name)
+    {
+        if (condition) passed++;
+        else failures.Add(name);
+    }
+
+    // Runs UpdateEntry and reads the entry back as it would be stored in history.json. An exception is
+    // reported as a failed check.
+    (JsonObject? Stored, List<string>? Kept) Apply(string name, string published, string overall)
+    {
+        try
+        {
+            var entry = JsonNode.Parse(published)!.AsObject();
+            var kept = UpdateEntry(entry, JsonNode.Parse(overall)!);
+            return (JsonNode.Parse(entry.ToJsonString())!.AsObject(), kept);
+        }
+        catch (Exception ex)
+        {
+            failures.Add($"{name}: UpdateEntry threw {ex.GetType().Name}: {ex.Message}");
+            return (null, null);
+        }
+    }
+
+    const string attainment = """{ "pairs": 3, "met": 2, "lineWeighted": 0.97 }""";
+    var published = $$"""
+        { "timestamp": "t", "runId": 42, "coverage": 38, "obligations": 100, "met": 38, "lines": 50, "attainment": {{attainment}},
+          "perFlag": { "unit": { "coverage": 60, "covered": 30, "total": 50, "attainment": {{attainment}} },
+                       "guard": { "coverage": 29.5, "covered": 59, "total": 200, "attainment": {{attainment}} },
+                       "property": 18.35 } }
+        """;
+    var summary = """{ "coverage": 61.5, "obligations": 10, "met": 6, "lines": 5, "perFlag": { "unit": { "coverage": 70.123, "covered": 7, "total": 10 } } }""";
+
+    var (stored, kept) = Apply("recalculation", published, summary);
+    Check(stored?["coverage"]?.GetValue<int>() == 61, "coverage is rewritten as an integer");
+    Check(stored?["obligations"]?.GetValue<int>() == 10 && stored["met"]?.GetValue<int>() == 6, "obligations and met are rewritten");
+    Check(stored is not null && !stored.ContainsKey("covered") && !stored.ContainsKey("categories"), "no covered or categories keys are written");
+    Check(stored?["lines"]?.GetValue<int>() == 50 && stored["runId"]?.GetValue<long>() == 42 && stored["attainment"]?["pairs"]?.GetValue<int>() == 3,
+        "keys that BuildEntry does not recompute are left as published");
+    var unit = stored?["perFlag"]?["unit"] as JsonObject;
+    Check(unit?["coverage"]?.GetValue<double>() == 70.12 && unit["covered"]?.GetValue<int>() == 7 && unit["total"]?.GetValue<int>() == 10,
+        "a regenerated flag is rewritten");
+    Check(unit?["attainment"]?["lineWeighted"]?.GetValue<double>() == 0.97, "a regenerated flag keeps its published attainment");
+    var guard = stored?["perFlag"]?["guard"] as JsonObject;
+    Check(guard?["coverage"]?.GetValue<double>() == 29.5 && guard["covered"]?.GetValue<int>() == 59 && guard["total"]?.GetValue<int>() == 200
+        && guard["attainment"]?["pairs"]?.GetValue<int>() == 3, "a flag missing from the run keeps its published data and attainment");
+    Check(stored?["perFlag"]?["property"]?.GetValue<double>() == 18.35, "a missing flag with a bare published number keeps it");
+    Check(kept is not null && kept.SequenceEqual(["guard", "property"]), "the flags kept as published are reported");
+
+    var (fractional, _) = Apply("fractional published coverage", """{ "coverage": 39.36 }""", summary);
+    Check(fractional?["coverage"]?.GetValue<int>() == 61, "an entry with a fractional published coverage is recalculated");
+
+    var (partial, _) = Apply("summary without values", published, """{ "perFlag": { "unit": { "coverage": 70 } } }""");
+    Check(partial?["coverage"]?.GetValue<int>() == 38 && partial["obligations"]?.GetValue<int>() == 100 && partial["met"]?.GetValue<int>() == 38,
+        "values the summary lacks keep the published ones, not 0");
+    var onlyCoverage = partial?["perFlag"]?["unit"] as JsonObject;
+    Check(onlyCoverage is not null && !onlyCoverage.ContainsKey("covered") && !onlyCoverage.ContainsKey("total"),
+        "per-flag fields the summary lacks are omitted, not written as 0");
+
+    var (unmeasured, unmeasuredKept) = Apply("nothing measured", published, """{ "coverage": 0, "obligations": 0, "met": 0, "perFlag": {} }""");
+    Check(unmeasuredKept is null && unmeasured?["coverage"]?.GetValue<int>() == 38 && unmeasured["met"]?.GetValue<int>() == 38,
+        "a summary that measured nothing leaves the entry untouched");
+
+    var (bare, _) = Apply("entry without values", """{ "timestamp": "t" }""", """{ }""");
+    Check(bare is not null && bare.Count == 1, "an empty summary adds no key to the entry");
+
+    foreach (var failure in failures) Console.WriteLine($"  FAIL: {failure}");
+    if (failures.Count > 0)
+    {
+        Console.WriteLine($"Self-test FAILED ({failures.Count} of {passed + failures.Count} checks)");
+        return 1;
+    }
+    Console.WriteLine($"Self-test passed ({passed} checks)");
+    return 0;
 }
 
 // ─── Find history.json ─────────────────────────────────────────────────────
@@ -166,51 +285,19 @@ foreach (var (index, runId, timestamp) in entriesToRecalc)
             continue;
         }
 
-        // Update history entry
-        var entry = history[index]!;
-        var oldCov = entry["coverage"]?.GetValue<int>() ?? 0;
-        var newCov = (int)(newOverall["coverage"]?.GetValue<double>() ?? 0);
-        var newCovered = Math.Round(newOverall["covered"]?.GetValue<double>() ?? 0, 2);
-
-        // Updates only named keys, so a history entry's attainment object (#2542) is kept as written by coverage-history.cs.
-        entry["coverage"] = newCov;
-        entry["lines"] = newOverall["lines"]?.GetValue<int>() ?? 0;
-        entry["covered"] = newCovered;
-
-        // Update per-category
-        var newCats = new JsonObject();
-        if (newData?["categories"] is JsonArray cats)
+        // Update history entry. The published coverage is only printed: it can be an integer or a fraction.
+        var entry = history[index]!.AsObject();
+        var oldCov = entry["coverage"]?.ToJsonString() ?? "?";
+        var kept = UpdateEntry(entry, newOverall);
+        if (kept is null)
         {
-            foreach (var cat in cats)
-            {
-                var name = cat?["name"]?.GetValue<string>();
-                var cov = cat?["coverage"]?.GetValue<double>() ?? 0;
-                if (name is not null) newCats[name] = (int)cov;
-            }
-        }
-        entry["categories"] = newCats;
-
-        // Update per-flag coverage and line counts (for the trend chart). The published per-flag attainment is
-        // kept as written (#3797): the manifest targets of today are not the targets of the recalculated run.
-        var overallPerFlag = newOverall["perFlag"];
-        if (overallPerFlag is JsonObject flagObj)
-        {
-            var published = entry["perFlag"] as JsonObject;
-            var perFlag = new JsonObject();
-            foreach (var (flagName, flagNode) in flagObj)
-            {
-                var item = new JsonObject();
-                if (flagNode?["coverage"] is { } cov) item["coverage"] = Math.Round(cov.GetValue<double>(), 2);
-                if (flagNode?["covered"] is { } covered) item["covered"] = covered.DeepClone();
-                if (flagNode?["total"] is { } total) item["total"] = total.DeepClone();
-                if ((published?[flagName] as JsonObject)?["attainment"] is JsonObject attainment)
-                    item["attainment"] = attainment.DeepClone();
-                perFlag[flagName] = item;
-            }
-            entry["perFlag"] = perFlag;
+            Console.WriteLine("  SKIP: the recalculated run measured nothing; the entry is left as published");
+            continue;
         }
 
-        Console.WriteLine($"  Updated: {oldCov}% → {newCov}% (covered: {newCovered:N1})");
+        if (kept.Count > 0)
+            Console.WriteLine($"  WARNING: no data for {string.Join(", ", kept)}; their published values are kept, and the combined figures cover only the other flags");
+        Console.WriteLine($"  Updated: {oldCov}% → {entry["coverage"]?.ToJsonString() ?? "?"}% ({entry["met"]?.ToJsonString() ?? "?"} / {entry["obligations"]?.ToJsonString() ?? "?"} obligations)");
     }
     catch (Exception ex)
     {
