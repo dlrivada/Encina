@@ -4,7 +4,7 @@
 > **Type**: Feature
 > **Complexity**: High (8 pull requests, 1 new package, no new database store)
 > **Estimated Scope**: ~1,400 lines of production code + ~2,100 lines of tests and documentation
-> **Family**: aspnet-api-3 webhooks. This plan **owns the shared inbound pieces**; the #202 plan (`docs/plans/webhook-support-implementation-plan-202.md`) builds on them and is implemented after it.
+> **Family**: aspnet-api-3 webhooks. This plan owns the inbound pieces. Typed handlers and the outbound sender ([#202](https://github.com/dlrivada/Encina/issues/202)) are not planned here; their planning waits for [#3389](https://github.com/dlrivada/Encina/issues/3389).
 
 ---
 
@@ -30,7 +30,7 @@ Implements the provider-neutral webhook ingestion core of SPEC-002 REQ-036 / AC-
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) New `Encina.Webhooks` package that references `Encina.AspNetCore`; #731 builds the inbound core, #734 closes with its inbox pull request, #202 adds handlers and the sender** | One owner for the webhook boundary; applications that receive no webhooks get no webhook code or AntiTampering reference | A package the original #731 body does not name; it still needs the ASP.NET Core stack |
+| **A) New `Encina.Webhooks` package that references `Encina.AspNetCore`; #731 builds the inbound core, #734 closes with its inbox pull request, #202 can later add handlers and the sender** | One owner for the webhook boundary; applications that receive no webhooks get no webhook code or AntiTampering reference | A package the original #731 body does not name; it still needs the ASP.NET Core stack |
 | **B) Inbound core inside `Encina.AspNetCore`; `Encina.Webhooks` (#202) only for handlers and the sender** | No new package for the v0.14.0 gate; matches the #731 body ("Integrate with `Encina.AspNetCore`") | Every ASP.NET Core user gets the AntiTampering reference; the contract is split between two packages |
 | **C) Verification core with no ASP.NET Core reference plus an ASP.NET Core adapter** | The verifier can be reused by the AWS Lambda and Azure Functions adapters without the ASP.NET Core endpoint code | Two packages now for hosts nobody has asked to support |
 
@@ -40,7 +40,7 @@ Implements the provider-neutral webhook ingestion core of SPEC-002 REQ-036 / AC-
 
 - A wins when webhooks are an opt-in capability (`AGENTS.md` section 1, pay-for-what-you-use); B wins if the v0.14.0 gate must not create a package; C wins if serverless receivers are a 1.0 need.
 - Under B the file paths below move to `src/Encina.AspNetCore/Webhooks/`; the phases keep their content.
-- Ownership under A: this plan owns signature, timestamp, replay, secrets, event id, inbox key, provider presets and the HTTP answer (the whole AC-036). #202 consumes them and adds nothing to verification except one preset.
+- Ownership under A: this plan owns signature, timestamp, replay, secrets, event id, inbox key, provider presets and the HTTP answer (the whole AC-036). Whatever #202 later adds consumes these pieces.
 
 </details>
 
@@ -96,14 +96,16 @@ Implements the provider-neutral webhook ingestion core of SPEC-002 REQ-036 / AC-
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Size, raw body, signature, timestamp window, replay check, parse, validate, dispatch; each step returns a `Left` that stops** | Untrusted input is never parsed or stored before it is authenticated | The body is buffered (bounded) before verification |
+| **A) Size, raw body, signature, timestamp window, event key, replay check, parse, validate, dispatch; each step returns a `Left` that stops** | Untrusted input is not parsed (except the declared bounded read below) or stored before it is authenticated | The body is buffered (bounded) before verification |
 | **B) Parse first, then verify** | Parse errors reported first | Parses unauthenticated input and can store state for it |
 
 ### Chosen Option: **A, authenticate before anything else**
 
 ### Rationale
 
-- `Content-Length` above `MaxBodyBytes` is refused without reading; a chunked body is read through a counting buffer that stops at the limit.
+- **The one declared exception**: a scheme whose key derivation needs a value from the request (the Redsys signed-redirect scheme, whose per-order key needs the order number inside the Base64 parameter field) may do a bounded decode before verification. It runs after the size limit, reads only the fields the scheme declares (parameter field, signature field, derivation field), uses the value only to derive the key, and stores, logs and dispatches nothing. AC-036 requires Redsys-style verification, so this read cannot be avoided; the derivation is confirmed against vendor documentation before the preset ships. The exception never selects a tenant, secret or source.
+- The event key is read only from content that has been verified (choice 14).
+- `Content-Length` above `MaxBodyBytes` (default 1 MiB, 1,048,576 bytes, per the #731 issue sample) is refused without reading; a chunked body is read through a counting buffer that stops at the limit.
 - No signature configured for a source, no secret, no tenant when `MultiTenancyMarker` is registered, or a lookup failure: deny. The only opt-out is `DisablePayloadValidation` (see choice 8), explicit and logged.
 - The timestamp window is symmetric around `TimeProvider.GetUtcNow()`, default 5 minutes. A scheme without a timestamp (Meta, GitHub, Google) has no window and relies on replay refusal.
 
@@ -163,14 +165,14 @@ Implements the provider-neutral webhook ingestion core of SPEC-002 REQ-036 / AC-
 |--------|------|------|
 | **A) A tenant segment in the route; the tenant's own secret must verify the signature** | The claim is authenticated by the secret before anything else; one registration per source | The vendor must be configured with a URL per tenant |
 | **B) One route per tenant declared at startup** | No tenant text from the caller | Tenants added at run time need a restart |
-| **C) Tenant read from a vendor account id in the payload** | One URL for all tenants | Parses unauthenticated input to choose the key |
 
 ### Chosen Option: **A, route segment verified by the tenant secret** (recommended, pending the maintainer)
 
 ### Rationale
 
-- A wins for run-time tenants; B for a fixed tenant list; C only where a vendor allows a single URL per application.
-- A wrong tenant and a bad signature give the same answer, so tenants cannot be enumerated.
+- A wins for run-time tenants; B for a fixed tenant list.
+- Reading the tenant from the unverified payload is not an option: choice 4 forbids parsing unauthenticated input beyond a scheme's key derivation, and the tenant selects whose key is used.
+- **No tenant oracle.** For a tenant taken from the route, any failure to obtain that tenant's secret (unknown tenant, no secret, resolver `Left`) is answered exactly like a bad signature: the same 401, `webhooks.signature_invalid` and body, produced where the error is created. The verifier still runs against a random throw-away secret so the work done is similar (not a timing guarantee). The real cause is logged internally at Error by code (`webhooks.secret_unavailable`), so a broken secret store is visible; the vendor retries a non-2xx answer.
 
 </details>
 
@@ -206,7 +208,7 @@ Implements the provider-neutral webhook ingestion core of SPEC-002 REQ-036 / AC-
 | Option | Pros | Cons |
 |--------|------|------|
 | **A) Check with `ExistsAsync` after verification; record with `TryAddAsync` only after the dispatch returns `Right`** | A failed delivery can be retried by the vendor even when the retry is byte-identical (schemes without a timestamp) | Two concurrent replays both pass the check; only the Inbox claim of #2401 stops the second |
-| **B) Record with `TryAddAsync` right after verification** | One atomic refusal for concurrent replays (with an atomic store) | A failed delivery retried with identical bytes is refused, so the event is lost |
+| **B) Record with `TryAddAsync` right after verification** | One atomic refusal for concurrent replays (with an atomic store) | A failed delivery retried with identical bytes is refused, so the event is lost; an identical redelivery arriving while the first is still running is refused by the nonce store before the Inbox, so the AC-036 in-progress answer cannot be produced |
 | **C) Record at verification and remove on failure** | Both properties | `INonceStore` has no remove; changing it changes every implementation |
 
 ### Chosen Option: **A, record after success** (recommended, pending the maintainer)
@@ -214,7 +216,7 @@ Implements the provider-neutral webhook ingestion core of SPEC-002 REQ-036 / AC-
 ### Rationale
 
 - A wins for schemes whose retries are identical (Meta, GitHub); B wins for timestamped schemes, where every retry carries a new signature; C wins if the maintainer accepts a new `INonceStore` member.
-- Keys are namespaced `webhook:{source}:{tenant}:{value}`, so sources and tenants never collide. Multi-instance hosts need the distributed store and its atomicity fix ([#3432](https://github.com/dlrivada/Encina/issues/3432)).
+- Keys are namespaced `webhook:{source}:{tenant}:{value}`, so sources and tenants never collide; `value` is defined by choice 14 and its lifetime by choice 15. Multi-instance hosts need the distributed store and its atomicity fix ([#3432](https://github.com/dlrivada/Encina/issues/3432)).
 
 </details>
 
@@ -256,7 +258,7 @@ Implements the provider-neutral webhook ingestion core of SPEC-002 REQ-036 / AC-
 ### Rationale
 
 - No error code is parsed, so ADR-062 is respected. B wins if a second host needs the same status.
-- Every other status comes from the category: `Unauthenticated` (401, `WWW-Authenticate`) for a missing or bad signature or stale timestamp, `Validation` and `InvalidRequest` (400), `Internal` (500) for a missing configured secret (ADR-062 R1).
+- Every other status comes from the category: `Unauthenticated` (401, `WWW-Authenticate`) for a missing or bad signature, a stale timestamp, and a route tenant whose secret cannot be obtained (choice 7), `Validation` and `InvalidRequest` (400), `Internal` (500) for a missing configured secret of a source with no route tenant (ADR-062 R1: a configuration lookup).
 
 </details>
 
@@ -302,26 +304,77 @@ Implements the provider-neutral webhook ingestion core of SPEC-002 REQ-036 / AC-
 
 </details>
 
+<details>
+<summary><strong>14. What the replay key and the inbox key derive from</strong></summary>
+
+**Class:** Settled
+**Settled by:** SPEC-002 AC-036 (a replayed nonce or a seen event id is refused) and `AGENTS.md` section 3 (gates fail closed): a key the sender can change without breaking the signature refuses nothing, so an unsigned value cannot be the key.
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Keys derive from verified content only: the nonce is a hash of the signed bytes; the event key is an event id read from the verified content (JSON pointer into the body, or a header that the scheme's canonical form signs) or, when the source declares it, the hash of the signed body** | A captured delivery cannot be made new by editing a header | Sources must declare where the event key comes from |
+| **B) Event id from any header** | Matches how some vendors document delivery ids | A captured body and signature replayed with a new header value runs the handler again |
+
+### Chosen Option: **A, verified content only**
+
+### Rationale
+
+- An unsigned header id (for example a GitHub-style delivery id) may be added to the telemetry or used as an extra key, never as the only one.
+- Each source declares its event key (a pointer, a signed header, or the signed-body hash); startup fails when none is declared, and a delivery without the declared event id is refused (`webhooks.malformed_request`).
+- The nonce value is the SHA-256 of the signed bytes; the inbox key is the SHA-256 of source, tenant and event key. A timestamped vendor retry therefore has a new nonce and the same event key.
+- **Shared-token schemes sign nothing** (Google calendar push, to be confirmed against vendor documentation: empty body, token and identifiers in headers). There the event key is the channel and message-number headers, authenticated only by the token; whoever holds the token can forge them. Such a source must be declared explicitly, logs that it did, and the guide states the residual risk.
+
+</details>
+
+<details>
+<summary><strong>15. How long replay entries live</strong></summary>
+
+**Class:** Dilemma (recommended, pending the maintainer)
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) `ReplayRetention` per source, default equal to `InboxOptions.MessageRetentionPeriod` (30 days today), never below twice the tolerance** | One horizon for both defences; simple to explain | A larger nonce store than a timestamped scheme needs |
+| **B) Default twice the tolerance for timestamped schemes and 30 days for schemes without a timestamp** | Small store where the window already refuses old requests | Two defaults |
+| **C) A very long default (a year) for schemes without a timestamp** | Shrinks the residual window of Meta-style schemes | Large store; the Inbox entry is still purged earlier |
+
+### Chosen Option: **A, retention equal to the Inbox retention** (recommended, pending the maintainer)
+
+### Rationale
+
+- A wins for a single understandable horizon; B for high-volume timestamped sources; C where vendors cannot sign a timestamp and the risk of a very late replay matters.
+- The value is the `expiry` passed to `INonceStore.TryAddAsync`.
+- **Residual window**: once both the nonce entry and the Inbox entry have expired, a captured request of a scheme without a timestamp is accepted again. The guide states it.
+
+</details>
+
 ---
 
 ## Implementation Phases
 
-Each phase is one pull request (at most 15 files and 1,500 lines) that builds alone; there are 8. Phases 1 to 4 need Design Choices 1, 5, 6, 7, 9, 11 and 12 answered; phase 5 also needs [#3437](https://github.com/dlrivada/Encina/issues/3437), [#3440](https://github.com/dlrivada/Encina/issues/3440) and [#2401](https://github.com/dlrivada/Encina/issues/2401).
+Each phase is one pull request (at most 15 files and 1,500 lines) that builds alone; there are 8. Phases 1 to 4 need Design Choices 1, 5, 6, 7, 9, 11, 12 and 15 answered; phase 5 also needs [#3437](https://github.com/dlrivada/Encina/issues/3437), [#3440](https://github.com/dlrivada/Encina/issues/3440), [#2401](https://github.com/dlrivada/Encina/issues/2401) and, for multi-instance replay refusal, [#3432](https://github.com/dlrivada/Encina/issues/3432).
 
 ### Per-file coverage targets
 
 | File (under `src/Encina.Webhooks/`) | unit | guard | contract | property | integration | Justification |
 |---|:-:|:-:|:-:|:-:|:-:|---|
-| `Signatures/WebhookSignatureScheme.cs`, `WebhookSignaturePresets.cs` | 100 | 60 | 0 | 50 | 0 | Data and factories; guards cover factory arguments; property from phase 2 |
-| `Signatures/WebhookSignatureVerifier.cs`, `WebhookKeyDerivation.cs` | 95 | 40 | 0 | 80 | 0 | Pure security logic; guards reach argument checks; invariants over arbitrary bodies |
-| `WebhookErrors.cs` | 100 | 0 | 0 | 0 | 0 | Error factories without checked parameters |
-| `Secrets/*.cs`, `Replay/WebhookReplayGuard.cs` | 95 | 40 | 0 | 0 | 0 | Fail-closed branches; guards reach constructors and arguments |
+| `Signatures/WebhookSignatureScheme.cs`, `Signatures/WebhookSignaturePresets.cs` | 100 | 60 | 0 | 50 (from phase 2a) | 0 | Data and factories; guards cover argument checks; the signature properties build every preset |
+| `Signatures/WebhookSignatureVerifier.cs` | 95 | 40 | 0 | 80 (from phase 2a) | 0 | Security logic; invariants over arbitrary bodies |
+| `WebhookErrors.cs` | 100 | 0 | 0 | 0 | 0 | Factories without checked parameters; each has a test in phase 1 |
+| `Secrets/OptionsWebhookSecretResolver.cs`, `Replay/WebhookReplayGuard.cs`, `Health/WebhookHealthCheck.cs` | 95 | 40 | 0 | 0 | 0 | Fail-closed branches; guards reach constructors |
+| `Secrets/IWebhookSecretResolver.cs` | 0 | 0 | 0 | 0 | 0 | Interface, no coverable lines |
 | `WebhookIngestionOptions.cs`, `WebhookSourceOptions.cs` | 100 | 50 | 0 | 0 | 0 | Options with validated setters |
-| `Ingestion/*.cs` | 95 | 35 | 0 | 40 (`WebhookInboxKey.cs` 100) | 70 (phase 6) | Orchestration; integration exercises the happy path and duplicates |
-| `Hosting/*.cs`, `ServiceCollectionExtensions.cs` | 90 | 30 | 40 (phase 5) | 0 | 60 (phase 6) | TestServer unit tests; guards reach arguments |
+| `Ingestion/WebhookIngestionProcessor.cs` | 95 | 35 | 40 (from phase 5) | 0 | 70 (from phase 6) | The phase 5 contract test runs the processor with the three validation providers |
+| `Ingestion/WebhookRequestData.cs` | 100 | 50 | 0 | 0 | 0 | Records that validate their reference arguments |
+| `Ingestion/WebhookEventIdExtractor.cs` | 95 | 50 | 0 | 0 | 0 | Verified-content extraction |
+| `Ingestion/WebhookInboxKey.cs` | 100 | 50 | 0 | 100 (phase 5) | 0 | Key composition with its own property test |
+| `Hosting/*.cs`, `ServiceCollectionExtensions.cs` | 90 | 30 | 0 | 0 | 60 (from phase 6) | TestServer unit tests; no second implementation to contract-test |
 | `Diagnostics/*.cs` | 90 | 0 | 0 | 0 | 0 | Log and metric wrappers, internal |
 
-Rows without integration tests declare 0 until phase 6 raises them. Guard tests live only in `tests/Encina.GuardTests/Webhooks/`.
+A flag with a later phase is set to 0 in the manifest until that phase raises it; no test of that flag exists before then. Guard tests live only in `tests/Encina.GuardTests/Webhooks/`.
 
 ### Phase 1: Package, signature scheme and verifier
 
@@ -340,7 +393,7 @@ Pull request 1, 15 files:
 8. `Signatures/WebhookSignaturePresets.cs`: `Stripe()`, `Meta()`, `GoogleChannelToken()` (Redsys in phase 2)
 9. `Encina.slnx`
 10. `.github/coverage-manifest/Encina.Webhooks.json`
-11. `tests/Encina.UnitTests/Webhooks/WebhookSignatureVerifierTests.cs` (valid, bad, stale with `FakeTimeProvider`, two active secrets, retired secret)
+11. `tests/Encina.UnitTests/Webhooks/WebhookSignatureVerifierTests.cs` (valid, bad, stale with `FakeTimeProvider`, two active secrets, retired secret, and one test per `WebhookErrors` factory)
 12. `tests/Encina.UnitTests/Encina.UnitTests.csproj`
 13. `tests/Encina.GuardTests/Webhooks/WebhookSignatureGuardTests.cs`
 14. `tests/Encina.GuardTests/Encina.GuardTests.csproj`
@@ -404,19 +457,21 @@ REFERENCE FILES: src/Encina.Webhooks/Signatures/, tests/Encina.PropertyTests.
 <details>
 <summary>Tasks</summary>
 
-Pull request 3, 11 files:
+Pull request 3, 13 files:
 
 1. `Secrets/IWebhookSecretResolver.cs`: `ValueTask<Either<EncinaError, IReadOnlyList<string>>> ResolveAsync(string source, string? tenantId, CancellationToken cancellationToken)`
 2. `Secrets/OptionsWebhookSecretResolver.cs`
-3. `WebhookSourceOptions.cs`: `Name`, `Scheme`, `ActiveSecrets` (`[JsonIgnore]`), `Tolerance`, `MaxBodyBytes`, `CompletedDuplicateStatus`, `InProgressStatus`; overrides `ToString()`
-4. `Replay/WebhookReplayGuard.cs` (uses `INonceStore`, namespaced keys, order per choice 9)
-5. `Encina.Webhooks.csproj` (reference `Encina.Security.AntiTampering`)
-6. `PublicAPI.Unshipped.txt`
-7. `.github/coverage-manifest/Encina.Webhooks.json`
-8. `tests/Encina.UnitTests/Webhooks/WebhookSecretResolverTests.cs`
-9. `tests/Encina.UnitTests/Webhooks/WebhookReplayGuardTests.cs`
-10. `tests/Encina.GuardTests/Webhooks/WebhookSecretsGuardTests.cs`
-11. `changelog.d/731-webhook-secrets-replay.added.md`
+3. `WebhookSourceOptions.cs`: `Name`, `Scheme`, `ActiveSecrets` (`[JsonIgnore]`), event key declaration (choice 14), `Tolerance` (default 5 minutes), `ReplayRetention` (choice 15), `MaxBodyBytes` (default 1,048,576), `CompletedDuplicateStatus`, `InProgressStatus`; overrides `ToString()`
+4. `Replay/WebhookReplayGuard.cs` (uses `INonceStore`, namespaced keys, values per choice 14, order per choice 9)
+5. `Health/WebhookHealthCheck.cs` (`IEncinaHealthCheck`: the nonce store answers a probe `ExistsAsync`; registered in phase 4)
+6. `Encina.Webhooks.csproj` (reference `Encina.Security.AntiTampering`, `Encina.Messaging`)
+7. `PublicAPI.Unshipped.txt`
+8. `.github/coverage-manifest/Encina.Webhooks.json`
+9. `tests/Encina.UnitTests/Webhooks/WebhookSecretResolverTests.cs`
+10. `tests/Encina.UnitTests/Webhooks/WebhookReplayGuardTests.cs` (a changed unsigned header does not change the key)
+11. `tests/Encina.UnitTests/Webhooks/WebhookHealthCheckTests.cs`
+12. `tests/Encina.GuardTests/Webhooks/WebhookSecretsGuardTests.cs`
+13. `changelog.d/731-webhook-secrets-replay.added.md`
 
 </details>
 
@@ -425,10 +480,11 @@ Pull request 3, 11 files:
 
 ```text
 CONTEXT: The scheme and verifier exist.
-TASK: Add IWebhookSecretResolver with its options default, source options and the replay guard over
-Encina.Security.AntiTampering.Abstractions.INonceStore, exactly the 11 files of the phase 2b list.
+TASK: Add IWebhookSecretResolver with its options default, source options, the replay guard over
+Encina.Security.AntiTampering.Abstractions.INonceStore and the health check, exactly the 13 files of the phase 2b list.
 KEY RULES: fail closed (no secret or store failure means deny); secrets [JsonIgnore] and ToString override; keys
-"webhook:{source}:{tenant}:{value}"; record order as answered for Design Choice 9; ArgumentNullException on nulls.
+"webhook:{source}:{tenant}:{value}" with value from verified content only (Design Choice 14); expiry from
+ReplayRetention (Design Choice 15); record order as answered for Design Choice 9; ArgumentNullException on nulls.
 REFERENCE FILES: src/Encina.Security.AntiTampering/Abstractions/INonceStore.cs,
 src/Encina.Security.AntiTampering/Nonce/DistributedCacheNonceStore.cs,
 docs/plans/multitenancy-spec002-implementation-plan-1257.md.
@@ -441,22 +497,25 @@ docs/plans/multitenancy-spec002-implementation-plan-1257.md.
 <details>
 <summary>Tasks</summary>
 
-Pull request 4, 14 files:
+Pull request 4, 15 files:
 
-1. `src/Encina/Diagnostics/EventIdRanges.cs`: `Webhooks = (13200, 13249)`
+1. `src/Encina/Diagnostics/EventIdRanges.cs`: `Webhooks = (60600, 60649)`
 2. `src/Encina/PublicAPI.Unshipped.txt`
 3. `docs/engineering/eventid-block-registry.md` (registered table and blocks table)
 4. `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs` (`["Encina.Webhooks"]`)
-5. `Diagnostics/WebhookLog.cs` (`[LoggerMessage]` 13200-13209: accepted, signature refused, stale, oversize, replay refused, secret unavailable, validation failed, validation disabled, dispatch failed, in progress)
+5. `Diagnostics/WebhookLog.cs` (`[LoggerMessage]` 60600-60610: accepted, signature refused, stale, oversize, replay refused, secret unavailable (Error), validation failed, validation disabled, dispatch failed, in progress, rejection audit failed)
 6. `Diagnostics/WebhookDiagnostics.cs` (`ActivitySource` and `Meter` named `Encina.Webhooks`; counters `encina.webhooks.deliveries` tagged `source` and `outcome`)
 7. `Ingestion/WebhookRequestData.cs` (raw body, headers, form fields, route tenant)
 8. `Ingestion/WebhookEventIdExtractor.cs` (header name or JSON pointer)
-9. `Ingestion/WebhookIngestionProcessor.cs`: `Task<Either<EncinaError, WebhookDelivery<TPayload>>> IngestAsync<TPayload>(WebhookSourceOptions source, WebhookRequestData request, IRequestContext context, CancellationToken cancellationToken)` running size, secret, signature, window, replay, parse, validate
+9. `Ingestion/WebhookIngestionProcessor.cs`: `Task<Either<EncinaError, WebhookDelivery<TPayload>>> IngestAsync<TPayload>(WebhookSourceOptions source, WebhookRequestData request, IRequestContext context, CancellationToken cancellationToken)` running size, secret, signature, window, event key, replay, parse, validate; applies the no-oracle rule of choice 7
 10. `PublicAPI.Unshipped.txt`
 11. `.github/coverage-manifest/Encina.Webhooks.json`
-12. `tests/Encina.UnitTests/Webhooks/WebhookIngestionProcessorTests.cs`
+12. `tests/Encina.UnitTests/Webhooks/WebhookIngestionProcessorTests.cs` (unknown route tenant and bad signature give identical errors; missing event id refused; replay with a changed unsigned header refused)
 13. `tests/Encina.GuardTests/Webhooks/WebhookIngestionGuardTests.cs`
 14. `changelog.d/731-webhook-ingestion.added.md`
+15. `src/Encina.OpenTelemetry/ServiceCollectionExtensions.cs` (add the `Encina.Webhooks` activity source and meter to the explicit lists)
+
+`WebhookRequestData` also carries the query parameters.
 
 </details>
 
@@ -464,11 +523,12 @@ Pull request 4, 14 files:
 <summary>Prompt for AI Agents — Phase 3</summary>
 
 ```text
-CONTEXT: Verifier, secrets and replay guard exist. EventIds 13200-13249 are reserved by this plan.
-TASK: Register EventIdRanges.Webhooks first, then add the log messages, diagnostics, request data, event-id extractor
-and WebhookIngestionProcessor, exactly the 14 files of the phase 3 list.
-KEY RULES: re-check 13200-13249 against the registry, src, docs/plans and open pull request diffs before registering;
-pack ids sequentially; step order of Design Choice 4; oversize stops before the signature; validation through
+CONTEXT: Verifier, secrets and replay guard exist. EventIds 60600-60649 are reserved by this plan.
+TASK: Register EventIdRanges.Webhooks first, then add the log messages, diagnostics, request data, event-id extractor,
+WebhookIngestionProcessor and the OpenTelemetry registration, exactly the 15 files of the phase 3 list.
+KEY RULES: re-check 60600-60649 against the registry, src, docs/plans and open pull request diffs before registering;
+pack ids sequentially; step order of Design Choice 4; keys only from verified content (Design Choice 14); no tenant
+oracle (Design Choice 7); oversize stops before the signature; validation through
 ValidationOrchestrator; never log payloads, secrets, signatures or EncinaError.Message (code or ForLogging only).
 REFERENCE FILES: docs/engineering/eventid-block-registry.md, src/Encina/Validation/ValidationOrchestrator.cs,
 tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs.
@@ -498,7 +558,7 @@ Pull request 5, 14 files:
 13. `changelog.d/731-webhook-endpoint.added.md`
 14. `docs/architecture/adr/050-modules-may-require-modules.md` (add the webhook receiver row, choice 13; `docs-writer`)
 
-Item 3 also refuses the in-memory nonce store outside Development.
+Item 3 also refuses the in-memory nonce store outside Development and a source that declares no event key. Item 4 registers `WebhookHealthCheck`. Item 1 also answers a Meta-style GET verification challenge (verify token compared in constant time) and reads the query parameters a signed redirect may use; both behaviours are confirmed against vendor documentation first, so that those presets work by configuration alone.
 
 `WebhookDelivery<TPayload>` (payload, source, tenant, event id) is declared in `Ingestion/WebhookRequestData.cs` in phase 3.
 
@@ -525,7 +585,7 @@ src/Encina.Messaging/Inbox/InboxPipelineBehavior.cs, src/Encina.AspNetCore/HttpC
 <details>
 <summary>Tasks</summary>
 
-Pull request 6, 11 files. Gate: #3437, #3440 and #2401 merged.
+Pull request 6, 13 files. Gate: #3437, #3440, #2401 and #3432 merged (until #3432, replay refusal on multiple instances is not claimed).
 
 1. `Hosting/WebhookHttpResults.cs` (modify: the #3440 in-progress outcome answered with the source's 200 or 409; completed duplicate per choice 10)
 2. `Hosting/WebhookEndpointExtensions.cs` (modify)
@@ -534,10 +594,12 @@ Pull request 6, 11 files. Gate: #3437, #3440 and #2401 merged.
 5. `.github/coverage-manifest/Encina.Webhooks.json`
 6. `tests/Encina.UnitTests/Webhooks/WebhookDuplicateTests.cs`
 7. `tests/Encina.PropertyTests/Webhooks/WebhookInboxKeyPropertyTests.cs` (distinct triples give distinct keys; length bound)
-8. `tests/Encina.ContractTests/Webhooks/WebhookPayloadValidationContractTests.cs` (same refusals with `AddEncinaFluentValidation`, `AddDataAnnotationsValidation` and `AddMiniValidation`)
+8. `tests/Encina.ContractTests/Webhooks/WebhookPayloadValidationContractTests.cs` (runs `WebhookIngestionProcessor`: same refusals with `AddEncinaFluentValidation`, `AddDataAnnotationsValidation` and `AddMiniValidation`)
 9. `tests/Encina.ContractTests/Encina.ContractTests.csproj`
 10. `tests/Encina.GuardTests/Webhooks/WebhookInboxKeyGuardTests.cs`
 11. `changelog.d/731-webhook-duplicates.added.md`
+12. `Hosting/WebhookRejectionAuditor.cs` (new: when `IOperationAuditStore` is registered, records each refused delivery with source, tenant, outcome and error code, never body or secret; a failed write is logged by code and never turns a refusal into success)
+13. `tests/Encina.UnitTests/Webhooks/WebhookRejectionAuditorTests.cs`
 
 </details>
 
@@ -545,9 +607,9 @@ Pull request 6, 11 files. Gate: #3437, #3440 and #2401 merged.
 <summary>Prompt for AI Agents — Phase 5</summary>
 
 ```text
-CONTEXT: The endpoint dispatches through the Inbox. #3437, #3440 and #2401 are merged.
-TASK: Surface the in-progress and completed duplicate answers and add the validation contract tests, exactly the
-11 files of the phase 5 list.
+CONTEXT: The endpoint dispatches through the Inbox. #3437, #3440, #2401 and #3432 are merged.
+TASK: Surface the in-progress and completed duplicate answers, audit refused deliveries and add the validation
+contract tests, exactly the 13 files of the phase 5 list.
 KEY RULES: never parse error code text to choose a status (ADR-062); use the typed outcome of #3440; the contract test
 runs the three real providers.
 REFERENCE FILES: docs/plans/inbox-in-progress-outcome-implementation-plan-3440.md,
@@ -636,7 +698,7 @@ REFERENCE FILES: .claude/skills/encina-docs/SKILL.md, this plan, SPEC-002 REQ-03
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.Webhooks` | 13200-13249 `Webhooks` | New 10000+ block, Core and messaging area; ids 13200-13209 used, packed. 13000-13099 are claimed by open pull requests #4786 and #4787. No use of 13200-13249 found in the registry, `src/`, `docs/plans` or the open pull request diffs checked on 2026-12-03; re-check before registering. The pre-zone aspnet-api-3 block 6850-6899 is taken by the #383 plan |
+| `Encina.Webhooks` | 60600-60649 `Webhooks` | Observability and platform area: ADR-021 lists ASP.NET Core there, and the package is an ASP.NET Core HTTP receiver (Cloud and integration covers serverless and cloud service integrations, Transports message transports). Tail-first pick (#4790 option A, maintainer decision of 2026-12-03, pull request #4803): free from 60350, with 60350-60549 claimed by merged plans and 60550-60599 by the #192 plan, so 60600 is the next packed 50 slot. Ids 60600-60610 used. No use of 60600-60649 found in the registry, `src/`, `docs/plans`, the remote `docs/plan-*` branches or the open pull request diffs on 2026-12-03; re-check before registering |
 
 ### Estimated File Count
 
@@ -661,7 +723,7 @@ diagnostics and processor; ASP.NET Core endpoint, identity and DI; duplicate out
 database providers; documentation. Maintainer answers to every Dilemma are required before the dependent phase.
 KEY PATTERNS: fail closed; verify before parsing or storing; constant-time comparison; TimeProvider; secrets
 [JsonIgnore] with ToString override; ValidationOrchestrator; Inbox through IIdempotentRequest and an explicit
-idempotency key; EventIds 13200-13249; no payload, secret or EncinaError.Message in logs; per-file numeric targets.
+idempotency key; keys only from verified content; no tenant oracle; EventIds 60600-60649; no payload, secret or EncinaError.Message in logs; per-file numeric targets.
 REFERENCE FILES: src/Encina.Security.AntiTampering/, src/Encina.Messaging/Inbox/, src/Encina/Validation/,
 src/Encina/Identity/, src/Encina.AspNetCore/ProblemDetailsExtensions.cs.
 ```
@@ -676,16 +738,16 @@ src/Encina/Identity/, src/Encina.AspNetCore/ProblemDetailsExtensions.cs.
 |---|----------|--------|-------|
 | 1 | Caching | ❌ | Inbound events are never cached; the nonce store is replay state, not a cache of results |
 | 2 | OpenTelemetry | ✅ | Activity per delivery and counters, phase 3 |
-| 3 | Structured Logging | ✅ | `[LoggerMessage]` 13200-13209, phase 3 |
-| 4 | Health Checks | ⏭️ | Secret resolver and nonce store checks; a follow-up issue needs to be created |
+| 3 | Structured Logging | ✅ | `[LoggerMessage]` 60600-60610, phase 3 |
+| 4 | Health Checks | ✅ | `WebhookHealthCheck` over the nonce store, phases 2b and 4 |
 | 5 | Validation | ✅ | `ValidationOrchestrator`, 3 providers, phases 3 and 5 |
-| 6 | Resilience | ❌ | Inbound only; the vendor retries. Outbound is #202 |
+| 6 | Resilience | ❌ | Inbound only; the vendor retries. Outbound delivery is not part of this plan |
 | 7 | Distributed Locks | ❌ | Concurrent duplicates are the Inbox atomic claim of #2401, not a lock |
-| 8 | Transactions | ❌ | The ingestion core writes no data of its own; the handler's transaction behaviour applies to the dispatched command |
+| 8 | Transactions | ✅ | Per ADR-048 the Inbox processed mark is atomic with the business effect only inside the Transaction pattern; the guide and sample use a command with `ITransactionalCommand` or `[Transaction]`, and the integration scenarios of phase 6 do the same |
 | 9 | Idempotency | ✅ | Inbox with key of source, tenant and event id; nonce store replay refusal |
 | 10 | Multi-Tenancy | ✅ | Per-tenant secrets and keys, fail closed |
 | 11 | Module Isolation | ❌ | Sources are application configuration; the dispatched command belongs to its module and the existing module behaviors apply |
-| 12 | Audit Trail | ✅ | The command runs in the pipeline under the declared identity, so existing audit behaviors record it; refusals before dispatch are logs and metrics, and auditing them is a follow-up to create |
+| 12 | Audit Trail | ✅ | The command runs in the pipeline under the declared identity, so existing audit behaviors record it; refused deliveries are recorded in `IOperationAuditStore` by `WebhookRejectionAuditor`, phase 5 |
 
 ---
 
@@ -696,7 +758,8 @@ src/Encina/Identity/, src/Encina.AspNetCore/ProblemDetailsExtensions.cs.
 | [#3388](https://github.com/dlrivada/Encina/issues/3388) | open | Answers choices 1 and 6 before any code |
 | [#3390](https://github.com/dlrivada/Encina/issues/3390) | open | Proves the identity scope keeps the idempotency key; before phase 4 |
 | [#2401](https://github.com/dlrivada/Encina/issues/2401), [#3437](https://github.com/dlrivada/Encina/issues/3437), [#3440](https://github.com/dlrivada/Encina/issues/3440) | open | Gate phase 5; until then delivery is at-least-once |
-| [#3432](https://github.com/dlrivada/Encina/issues/3432) | open | Needed for multi-instance replay refusal |
+| [#3432](https://github.com/dlrivada/Encina/issues/3432) | open | Gates phase 5: needed for multi-instance replay refusal |
+| [#3389](https://github.com/dlrivada/Encina/issues/3389) | open | Outbound only; no effect on this plan, and #202 planning waits for it |
 | [#3434](https://github.com/dlrivada/Encina/issues/3434) | open | Same ordering rule in the AntiTampering behaviour; not a code dependency |
 | [#734](https://github.com/dlrivada/Encina/issues/734) | open | No plan of its own; phase 5 is recorded as delivering it under choice 1 option A |
 | [#1257](https://github.com/dlrivada/Encina/issues/1257) | open | Later adapter for choice 5 |
@@ -705,7 +768,5 @@ src/Encina/Identity/, src/Encina.AspNetCore/ProblemDetailsExtensions.cs.
 
 ## Next Steps
 
-1. The maintainer answers Design Choices 1, 3, 5, 6, 7, 9, 10, 11 and 12 when work starts.
-2. Run #3390, then phases 1 to 4; phases 5 and 6 after the Inbox issues.
-3. Implement the #202 plan (`docs/plans/webhook-support-implementation-plan-202.md`) after phase 5.
-4. Open the follow-up issues named in the matrix (health check; audit of refused deliveries).
+1. The maintainer answers Design Choices 1, 3, 5, 6, 7, 9, 10, 11, 12 and 15 when work starts.
+2. Run #3390, then phases 1 to 4; phases 5 and 6 after the Inbox issues and #3432.
