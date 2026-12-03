@@ -1,0 +1,86 @@
+using Shouldly;
+
+namespace Encina.UnitTests.Core;
+
+/// <summary>
+/// Unit tests of the sealed-record shape of <see cref="EncinaError"/> (#4567): the text form never prints the
+/// message, and equality stays by value.
+/// </summary>
+public sealed class EncinaErrorShapeTests
+{
+    private const string KnownMessage = "Patient 'Jane Roe' has diagnosis X";
+
+    [Fact]
+    public void ToString_ErrorWithoutCode_NeverContainsMessage()
+    {
+        var error = EncinaError.New(KnownMessage);
+
+        var text = error.ToString();
+
+        text.ShouldNotContain(KnownMessage);
+        text.ShouldNotContain("Jane Roe");
+        text.ShouldContain("Encina.unknown");
+        text.ShouldContain("ExceptionType = none");
+    }
+
+    [Fact]
+    public void ToString_ErrorWithCode_PrintsCodeAndNeverMessage()
+    {
+        var error = EncinaErrors.Create("orders.not_found", ErrorCategory.NotFound, KnownMessage);
+
+        var text = error.ToString();
+
+        text.ShouldContain("orders.not_found");
+        text.ShouldNotContain("Jane Roe");
+        text.ShouldContain("ExceptionType = none");
+    }
+
+    [Fact]
+    public void ToString_ErrorWithCause_PrintsExceptionTypeNotItsMessage()
+    {
+        var error = EncinaErrors.Create("store.failure", ErrorCategory.Internal, KnownMessage, new TimeoutException("secret detail"));
+
+        var text = error.ToString();
+
+        text.ShouldContain("store.failure");
+        text.ShouldContain(nameof(TimeoutException));
+        text.ShouldNotContain("secret detail");
+        text.ShouldNotContain("Jane Roe");
+    }
+
+    [Fact]
+    public void ToString_ErrorFromException_PrintsExceptionTypeAsCodeAndNeverMessage()
+    {
+        EncinaError error = new InvalidOperationException(KnownMessage);
+
+        var text = error.ToString();
+
+        text.ShouldContain(nameof(InvalidOperationException));
+        text.ShouldNotContain("Jane Roe");
+    }
+
+    [Fact]
+    public void Equals_SameMessageAndNoException_AreEqualByValue()
+    {
+        var left = EncinaError.New("same");
+        var right = EncinaError.New("same");
+
+        left.ShouldNotBeSameAs(right);
+        left.ShouldBe(right);
+        (left == right).ShouldBeTrue();
+        left.GetHashCode().ShouldBe(right.GetHashCode());
+    }
+
+    [Fact]
+    public void Equals_DifferentMessage_AreNotEqual()
+    {
+        EncinaError.New("one").ShouldNotBe(EncinaError.New("two"));
+    }
+
+    [Fact]
+    public void Type_IsSealedReferenceType()
+    {
+        typeof(EncinaError).IsClass.ShouldBeTrue();
+        typeof(EncinaError).IsSealed.ShouldBeTrue();
+    }
+}
