@@ -24,7 +24,7 @@ The git-ignored snapshot `artifacts/decisions/plan-batch/eventid-blocks.md` was 
 
 ## How to add a block
 
-1. Pick the next free packed 50 or 100 id slot of your area, starting at the first free id of the tail of its current block ("Free from" in "Current block of each area"; the rule is in the ADR-021 amendments). Open the next 1000 block only when the tail is full, and update that table in the same pull request.
+1. Pick the next free packed 50 or 100 id slot of your area, starting at the first free id of the tail of its current block ("Free from" in "Current block of each area"; the rule is in the ADR-021 amendments). Open the next 1000 block only when the tail is full, and update that table in the same pull request. "Free from" counts only registry rows, so before picking the slot also search `docs/plans` for claims inside the tail and take the first slot that neither the registry nor any plan claims (the search command is under "Current block of each area"; it is required until the plan claims are registered as rows).
 2. Add a row to the "Blocks" table with status `reserved` (a plan) or `registered` (code).
 3. When the code lands, register the range in `EventIdRanges.cs` in the same pull request, add the row to the "Registered ranges" table with Zone `zone`, and set the block row to `registered`.
 4. Run `dotnet test tests\Encina.UnitTests\Encina.UnitTests.csproj --filter "FullyQualifiedName~EventIdRegistryAgreementTests"` and the architecture tests (`EncinaEventIdAllocationTests`).
@@ -43,6 +43,27 @@ The current block of an area is the first 1000 block of the area that still has 
 | Observability and platform | 60000 | 60000-60999 | 60350 |
 | Testing and tooling | 70000 | 70000-70999 | 70050 |
 | Cloud and integration | 80000 | 80000-80999 | 80150 |
+
+"Free from" counts only registry rows, but plans on `main` already claim ids inside the tails (in Core and messaging they claim almost all of 12200-12999, for example the claim of #340 at 12200). So before picking a slot, also search `docs/plans` for claims inside the area's tail and take the first slot that neither the registry nor any plan claims. Until the plan claims are registered as registry rows, that search is required. For Core and messaging:
+
+```powershell
+Get-ChildItem docs/plans -Recurse -Filter *.md | Select-String -Pattern '\b12[2-9]\d\d\b'
+```
+
+Change the pattern to the area's tail:
+
+| Area | Pattern |
+| --- | --- |
+| Core and messaging | `\b12[2-9]\d\d\b` |
+| Database (from 20650) | `\b20[6-9]\d\d\b` |
+| Caching | `\b30[3-9]\d\d\b` |
+| Transports | `\b40[5-9]\d\d\b` |
+| Security and compliance | `\b52[3-9]\d\d\b` |
+| Observability and platform | `\b60[3-9]\d\d\b` |
+| Testing and tooling | `\b700[5-9]\d\b\|\b70[1-9]\d\d\b` |
+| Cloud and integration | `\b80[1-9]\d\d\b` |
+
+A hit of a 5-digit id is a candidate claim to read, not automatically a claim.
 
 ## Registered ranges
 
