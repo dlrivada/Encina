@@ -1,0 +1,363 @@
+# Implementation Plan: Minimal API organization extensions in `Encina.AspNetCore`
+
+> **Issue**: [#193](https://github.com/dlrivada/Encina/issues/193) - [FEATURE] Minimal APIs Organization Extensions
+> **Type**: Feature
+> **Complexity**: Low-medium (3 pull requests, no persistence, no provider matrix)
+> **Estimated Scope**: ~350-450 lines of production code, ~700-900 lines of tests
+
+---
+
+## Summary
+
+Add to `Encina.AspNetCore` a convention for organizing Minimal API endpoints into discoverable endpoint modules, plus verb helpers (`MapPostEncina`, `MapGetEncina`, `MapPutEncina`, `MapDeleteEncina`) that bind a command or query, dispatch it through `IEncina.Send` and turn the `Either` result into an HTTP response through the existing `ToProblemDetails` mapping. None of these types exists in `src/` today.
+
+The result mapping built here is the base that the REPR endpoints of #190 reuse.
+
+**Standards**: ADR-062 (error category to HTTP), RFC 9110 status semantics.
+
+**Affected packages**: `Encina.AspNetCore` (one line in core for the EventId range).
+
+**Provider category**: none (HTTP mapping).
+
+---
+
+## Design Choices
+
+<details>
+<summary><strong>1. Shape of the endpoint module contract</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Standalone `IEncinaEndpointModule { void MapEndpoints(IEndpointRouteBuilder) }`, found by assembly scan only** | Works without the module system; matches the issue sketch | An application using `AddEncinaModules` has two unrelated module notions |
+| **B) `IModuleWithEndpoints : Encina.Modules.IModule`, found through `IModuleRegistry`** | Follows the `IModuleWithHealthChecks : IModule` precedent in this package | Requires `AddEncinaModules` and a `Name` for plain endpoint grouping |
+| **C) A, and `MapEncinaModules` also maps registered `IModule` instances that implement it** | Both styles work; one interface | Needs de-duplication between scan and registry |
+
+### Chosen Option: **C - standalone interface, registry aware** (recommended, pending the maintainer)
+
+### Rationale
+
+Pay-for-what-you-use keeps the interface independent of `AddEncinaModules`, while a modular monolith can put routes on its existing `IModule`. When a type is both registered and scanned, the registered instance is used once.
+
+- Class: Dilemma
+
+</details>
+
+<details>
+<summary><strong>2. How module instances are created</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) `ActivatorUtilities.CreateInstance` inside a startup scope, no registration** | One line in `Program.cs`; constructor injection of singletons works | A scoped dependency captured in a route lambda would be disposed |
+| **B) `AddEncinaEndpointModules(assemblies)` registers modules; `MapEncinaModules` resolves them** | Validated by `ValidateOnBuild`; replaceable by the application | Two calls; easy to forget one |
+
+### Chosen Option: **A - activate at mapping time** (recommended, pending the maintainer)
+
+### Rationale
+
+Routes are declared once at startup; per-request dependencies arrive as handler parameters, which is the Minimal API model. B wins for applications that want module construction checked when the container is built.
+
+- Class: Dilemma
+
+</details>
+
+<details>
+<summary><strong>3. Request binding and route values on body-bound verbs</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) POST/PUT bind the body, GET/DELETE use `[AsParameters]`; a route parameter on POST/PUT needs an overload with `Func<HttpContext, TCommand, TCommand>` or mapping throws** | A route id can never be silently ignored | An extra lambda for the common `PUT /{id}` |
+| **B) Same binding, route parameters ignored** | Shortest call, as in the sketch | The route id and the body id can disagree, and authorization by route is misled |
+| **C) `[AsParameters]` on every verb; the command declares `[FromRoute]`/`[FromBody]` members** | No extra lambda | Puts ASP.NET Core attributes on application messages |
+| **D) Copy route values onto command properties by name** | Sketch works unchanged | Reflection over init-only records; silent mismatches on renames |
+
+### Chosen Option: **A - explicit binder, fail at startup** (recommended, pending the maintainer)
+
+### Rationale
+
+The failure mode of B is a write to the wrong resource. A fails when the application starts, not per request.
+
+- Class: Dilemma
+
+</details>
+
+<details>
+<summary><strong>4. Success status per verb</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) POST 201, others 200, `Unit` always 204; optional `successStatusCode` overrides** | Matches the issue sketch and the creation case | A POST that creates nothing must override |
+| **B) Always 200 (or 204), `successStatusCode` to opt into 201** | Never claims a creation that did not happen | The creation case needs the argument every time |
+
+### Chosen Option: **A - verb convention** (recommended, pending the maintainer)
+
+### Rationale
+
+The sketch declares `Produces<OrderDto>(201)` on the POST. No `Location` header is guessed. The same answer applies to #190.
+
+- Class: Dilemma
+
+</details>
+
+<details>
+<summary><strong>5. Authorization default of the mapped endpoints</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) ASP.NET Core default: anonymous unless the group, endpoint, global option or `FallbackPolicy` says otherwise** | Behaves like every Minimal API | A forgotten `RequireAuthorization` exposes the endpoint (request-level `[Authorize]` behaviors still apply) |
+| **B) Mapping throws unless every Encina endpoint declares authorization or anonymity** | Fail closed at startup | Extra ceremony on public APIs; diverges from the framework |
+
+### Chosen Option: **A - framework default, plus `WithGlobalAuthorization`** (recommended, pending the maintainer)
+
+### Rationale
+
+These are mapping helpers, not a security gate; the pipeline gates keep failing closed on dispatch. A health-data application may want B.
+
+- Class: Dilemma
+
+</details>
+
+<details>
+<summary><strong>6. Result and error mapping</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) `Left` through `ToProblemDetails`; `Right` through one internal `EncinaEndpointResults` helper** | One error contract; reused by #190 | None found |
+| **B) Per-endpoint mapping delegates** | Flexible | Re-creates the divergence ADR-062 removed |
+
+### Chosen Option: **A - existing mapping**
+
+### Rationale
+
+ADR-062 writes the HTTP column once and forbids hosts from deriving status from codes. #191 changes the body behind the same call, so the two issues do not depend on each other.
+
+- Class: Settled
+- Settled by: ADR-062 (`docs/architecture/adr/062-error-category-contract.md`)
+
+</details>
+
+<details>
+<summary><strong>7. Package placement and public names</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) `Encina.AspNetCore`, namespace `Encina.AspNetCore.Endpoints`, names from the issue** | The package already owns the HTTP integration | The package grows |
+| **B) New `Encina.AspNetCore.MinimalApis` package** | Smaller core package | A package for a few files with no extra dependency |
+
+### Chosen Option: **A - existing package**
+
+### Rationale
+
+The issue marks only `Encina.AspNetCore` as affected and its acceptance criteria name the types and methods.
+
+- Class: Settled
+- Settled by: #193 Affected Packages and Acceptance Criteria
+
+</details>
+
+---
+
+## Implementation Phases
+
+Each phase is one pull request and builds alone. Order: 1, 2, 3.
+
+### Phase 1: Verb helpers and result mapping
+
+<details>
+<summary><strong>Tasks</strong></summary>
+
+1. New `src/Encina.AspNetCore/Endpoints/EncinaEndpointResults.cs` (`internal static`): `IResult ToResult<TResponse>(Either<EncinaError, TResponse> result, HttpContext httpContext, int successStatusCode)`; `Unit` answers 204; `Left` calls `error.ToProblemDetails(httpContext)`.
+2. New `src/Encina.AspNetCore/Endpoints/EncinaRouteExtensions.cs` (`public static`), each returning `RouteHandlerBuilder`:
+   - `MapPostEncina<TCommand, TResponse>(this IEndpointRouteBuilder, string pattern, int? successStatusCode = null) where TCommand : ICommand<TResponse>`, and the same with `Func<HttpContext, TCommand, TCommand> bind`;
+   - `MapPutEncina` (same shapes), `MapGetEncina<TQuery, TResponse> where TQuery : IQuery<TResponse>`, `MapDeleteEncina<TCommand, TResponse> where TCommand : ICommand<TResponse>`;
+   - `WithEncinaResponses(this RouteHandlerBuilder)`: `ProducesProblem` for the statuses of the ADR-062 table (400, 401, 403, 404, 409, 429, 500, 502, 503, 504).
+   - Handlers take `IEncina` and `CancellationToken` parameters and call `encina.Send(command, ct)`, so the ambient request identity bound by `UseEncinaContext()` applies.
+   - A route parameter on POST/PUT without a binder throws `InvalidOperationException` at mapping time (choice 3), parsed with `RoutePatternFactory.Parse`.
+3. `PublicAPI.Unshipped.txt`, manifest entries.
+4. Tests: `tests/Encina.UnitTests/AspNetCore/EncinaRouteExtensionsTests.cs` with `TestServer` (each verb, binding, 201/200/204, validation and not-found `Left` to problem responses, startup failure for an unbound route parameter, OpenAPI metadata of `WithEncinaResponses`); `tests/Encina.GuardTests/AspNetCore/EncinaRouteExtensionsGuardTests.cs` (null endpoints, null/blank pattern, null binder, null builder, valid mapping result, `ToResult` with null `HttpContext`).
+5. `changelog.d/193-minimal-api-helpers.added.md`.
+
+| File | Unit | Guard | Justification |
+|------|------|-------|---------------|
+| `Endpoints/EncinaEndpointResults.cs` | 100 | 40 | all branches run through real requests; guard calls it directly for the null context and one success |
+| `Endpoints/EncinaRouteExtensions.cs` | 100 | 50 | guard runs every public method's checks and a valid mapping; request lambdas run only in unit tests |
+
+Contract and property: 0, the files hold no polymorphic contract or invariant over generated data (ContractTests has no reference to this package).
+
+About 7 files.
+
+</details>
+
+<details>
+<summary><strong>Prompt for AI Agents — Phase 1</strong></summary>
+
+```text
+CONTEXT: Encina issue #193. Encina.AspNetCore has ToProblemDetails(EncinaError, HttpContext) returning IResult; IEncina.Send(IRequest<TResponse>, CancellationToken); ICommand<T>/IQuery<T> in src/Encina/Abstractions/CqrsContracts.cs.
+TASK: Add EncinaEndpointResults and EncinaRouteExtensions (Map{Post,Get,Put,Delete}Encina, WithEncinaResponses), PublicAPI and manifest entries, unit and guard tests, changelog fragment. Apply the maintainer's answers to choices 3 and 4.
+KEY RULES: no new error mapping; no EncinaError.Message in logs; fail at startup on an unbindable route parameter; guard tests only in Encina.GuardTests; per-file numeric targets; CRAP <= 10; PR <= 15 files / 1500 lines.
+REFERENCE FILES: src/Encina.AspNetCore/ProblemDetailsExtensions.cs, DPIAEndpointExtensions.cs, src/Encina/Abstractions/IEncina.cs, src/Encina/Errors/ErrorCategoryHttp.cs.
+```
+
+</details>
+
+### Phase 2: Endpoint modules and discovery
+
+<details>
+<summary><strong>Tasks</strong></summary>
+
+1. New `Endpoints/IEncinaEndpointModule.cs`: `void MapEndpoints(IEndpointRouteBuilder endpoints);`.
+2. New `Endpoints/EncinaModuleMappingOptions.cs` (`public sealed`): `FromAssemblies(params Assembly[])`, `WithGlobalPrefix(string)`, `WithGlobalAuthorization(string policyName)`; argument checks on each.
+3. New `Endpoints/EncinaModuleEndpointExtensions.cs`: `RouteGroupBuilder MapEncinaModules(this IEndpointRouteBuilder, params Assembly[] assemblies)` and `MapEncinaModules(this IEndpointRouteBuilder, Action<EncinaModuleMappingOptions> configure)`. Concrete types only, ordered by full name, each mapped once (choices 1, 2). A global policy that is not registered throws at startup, as `MapDPIAEndpoints` does. A scan with no assembly given throws `ArgumentException`.
+4. New `Endpoints/EndpointModuleLog.cs`: 60603 module mapped (Debug, type name only), 60604 no module found in the given assemblies (Warning).
+5. EventIds: register `AspNetCoreWebApi = (60600, 60649)` (core `EventIdRanges.cs` and its `PublicAPI.Unshipped.txt`), both registry tables and the assembly map in `EncinaEventIdAllocationTests.cs`; skip what #191 already did.
+6. AspNetCore `PublicAPI.Unshipped.txt`, manifest entries.
+7. Tests: unit (discovery order, prefix, authorization applied, registry instance used once, both logs); guard (null/empty arguments of the options and extensions, one valid mapping); `tests/Encina.IntegrationTests/AspNetCore/EncinaModulesIntegrationTests.cs` building a `TestServer` host with `ValidateOnBuild` and `ValidateScopes`, `AddEncina`, `AddEncinaAspNetCore`, then `MapEncinaModules` and real requests.
+8. `changelog.d/193-endpoint-modules.added.md`.
+
+| File | Unit | Guard | Justification |
+|------|------|-------|---------------|
+| `Endpoints/IEncinaEndpointModule.cs` | 0 | 0 | interface with no executable code |
+| `Endpoints/EncinaModuleMappingOptions.cs` | 100 | 70 | every method is a check plus an assignment |
+| `Endpoints/EncinaModuleEndpointExtensions.cs` | 100 | 50 | guard covers argument checks and one scan-and-map |
+| `Endpoints/EndpointModuleLog.cs` | 0 | 0 | source-generated, no coverable lines |
+
+About 14 files.
+
+</details>
+
+<details>
+<summary><strong>Prompt for AI Agents — Phase 2</strong></summary>
+
+```text
+CONTEXT: Encina issue #193 after Phase 1. Encina.Modules.IModule and IModuleRegistry exist in core; IModuleWithHealthChecks is the precedent in this package.
+TASK: Add IEncinaEndpointModule, EncinaModuleMappingOptions, MapEncinaModules, EndpointModuleLog with EventIds 60603-60604, registry updates, tests and changelog. Apply the maintainer's answers to choices 1, 2 and 5.
+KEY RULES: re-check the registry, docs/plans and open PR diffs before using the range; take the next free ids sequentially; deterministic discovery; unregistered policy fails at startup; ValidateOnBuild + ValidateScopes test; CRAP <= 10; PR <= 15 files / 1500 lines.
+REFERENCE FILES: src/Encina/Modules/{IModule,IModuleRegistry,ModuleServiceCollectionExtensions}.cs, src/Encina.AspNetCore/Modules/IModuleWithHealthChecks.cs, DPIAEndpointExtensions.cs, src/Encina/Diagnostics/EventIdRanges.cs.
+```
+
+</details>
+
+### Phase 3: Documentation
+
+<details>
+<summary><strong>Tasks</strong></summary>
+
+1. `src/Encina.AspNetCore/README.md`: modules, helpers, binding rules, status conventions.
+2. One how-to page under `docs/` (via `docs-writer`) with best practices (feature folders, group-level authorization).
+
+2 files.
+
+</details>
+
+<details>
+<summary><strong>Prompt for AI Agents — Phase 3</strong></summary>
+
+```text
+CONTEXT: Encina issue #193, Phases 1-2 merged.
+TASK: Document endpoint modules and the verb helpers in the package README and one how-to page.
+KEY RULES: delegate pages to docs-writer; every identifier must exist in src/; English; no hand-typed figures.
+REFERENCE FILES: src/Encina.AspNetCore/Endpoints/, src/Encina.AspNetCore/README.md, .claude/skills/encina-docs/SKILL.md.
+```
+
+</details>
+
+---
+
+## Research
+
+### Relevant Standards & Specifications
+
+| Standard | Section | Use here |
+|----------|---------|----------|
+| ADR-062 | HTTP column | Error status and documented problem statuses |
+| RFC 9110 | 15.3 | 200, 201, 204 |
+| ADR-018 | cross-cutting principle | Matrix below |
+| ADR-064 | ROP carrier | Accepted; code still uses `Either`, whichever lands second adapts |
+
+### Existing Encina Infrastructure to Leverage
+
+| Component | Location | Usage |
+|-----------|----------|-------|
+| `ToProblemDetails` | `src/Encina.AspNetCore/ProblemDetailsExtensions.cs` | `Left` mapping |
+| `IEncina` | `src/Encina/Abstractions/IEncina.cs` | Dispatch |
+| `ICommand<T>`, `IQuery<T>` | `src/Encina/Abstractions/CqrsContracts.cs` | Generic constraints |
+| `IModule`, `IModuleRegistry` | `src/Encina/Modules/` | Choice 1 |
+| `MapDPIAEndpoints` | `src/Encina.AspNetCore/DPIAEndpointExtensions.cs` | Group and policy check pattern |
+| `UseEncinaContext`, `AuthorizationPipelineBehavior` | `src/Encina.AspNetCore/` | Identity and request-level authorization |
+
+### Event ID Allocation
+
+| Package | Range | Notes |
+|---------|-------|-------|
+| `Encina.AspNetCore` (area Observability and platform) | `AspNetCoreWebApi` 60600-60649 | ids 60603-60604, assuming #191 takes 60600-60602 first; otherwise next free ids sequentially |
+| existing `AspNetCore` 200-249 | not used | claims of other plans reach 249 |
+
+### Estimated File Count
+
+| Category | Files | Notes |
+|----------|-------|-------|
+| Production (`src/`) | 7 | 6 new, plus `EventIdRanges.cs` |
+| Tests | 5 | unit, guard, integration |
+| PublicAPI, manifest, registry | 4 | |
+| Docs and changelog | 4 | |
+
+---
+
+## Combined AI Agent Prompts
+
+<details>
+<summary><strong>Full combined prompt</strong></summary>
+
+```text
+PROJECT CONTEXT: Encina, .NET 10 / C# 14, pre-1.0, ROP with Either<EncinaError, T>, Minimal APIs host package Encina.AspNetCore. Rules in AGENTS.md.
+IMPLEMENTATION OVERVIEW: Issue #193 in three pull requests: (1) verb helpers and result mapping, (2) endpoint modules with discovery, logs and DI test, (3) docs. #190 reuses (1).
+KEY PATTERNS: dispatch only through IEncina.Send; errors only through ToProblemDetails; fail at startup on misconfiguration; LoggerMessage source generator; guard tests in Encina.GuardTests; per-file numeric targets; CRAP <= 10; each PR <= 15 files and 1500 lines.
+REFERENCE FILES: src/Encina.AspNetCore/{ProblemDetailsExtensions,DPIAEndpointExtensions,ServiceCollectionExtensions}.cs, src/Encina/Abstractions/{IEncina,CqrsContracts}.cs, src/Encina/Modules/, src/Encina/Diagnostics/EventIdRanges.cs.
+```
+
+</details>
+
+---
+
+## Cross-Cutting Integration Matrix
+
+| # | Function | Status | Notes |
+|---|----------|--------|-------|
+| 1 | Caching | ❌ | Applications add output caching on the returned builder |
+| 2 | OpenTelemetry | ✅ | ASP.NET Core spans each request and the dispatch is already instrumented by the pipeline; the helpers add no source |
+| 3 | Structured Logging | ✅ | 60603-60604 at mapping time (Phase 2) |
+| 4 | Health Checks | ❌ | No dependency; module health checks already exist (`IModuleWithHealthChecks`) |
+| 5 | Validation | ✅ | Requests are validated by the pipeline behavior because dispatch goes through `Send` |
+| 6 | Resilience | ❌ | No external calls |
+| 7 | Distributed Locks | ❌ | No shared state |
+| 8 | Transactions | ❌ | Owned by the pipeline behavior of each request |
+| 9 | Idempotency | ❌ | The existing middleware passes the idempotency key into the request context |
+| 10 | Multi-Tenancy | ❌ | Tenant comes from the request context; the helpers neither read nor store it |
+| 11 | Module Isolation | ❌ | Module behaviors are chosen by handler assembly, not by route; no change needed |
+| 12 | Audit Trail | ❌ | Audit behaviors run on dispatch |
+
+---
+
+## Prerequisites & Dependencies
+
+- None blocking. #191 is independent (same call into `ToProblemDetails`).
+- #190 depends on Phase 1.
+- Shared files with #190, #191, #192, #446 and #3994 (`PublicAPI.Unshipped.txt`, manifest, README): merge sequentially. #192 may later add versioned prefixes on top of `WithGlobalPrefix`.
+
+## Next Steps
+
+1. Maintainer answers choices 1 to 5 when work starts.
+2. Implement Phases 1-3 in order, then start #190.
