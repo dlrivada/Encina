@@ -112,7 +112,7 @@
 
 ### Rationale
 
-- The issue is the persistence half; under A the runtime is a new `[FEATURE]` (opened with its plan) and #1467, #1471 and #1472 keep owning the documentation of the unfinished feature.
+- The issue is the persistence half; under A the runtime stays outside this issue and #1467, #1471 and #1472 keep owning the unfinished feature.
 - Note for that runtime: `IEventHandlerScope.AddCompensation` takes a delegate while the store keeps a string payload, so the runtime has to define how a payload becomes an action.
 - B wins when the maintainer wants choreography usable in one step; C when the contract must not be fixed before a consumer exists.
 
@@ -190,7 +190,7 @@ The members take only a correlation id.
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) The store reads the ambient `IRequestContextAccessor` (or the #1257 scope resolver once merged); with multi-tenancy on and no tenant, every keyed member returns `choreography.tenant_required` and writes nothing** | No signature change; fail closed (`AGENTS.md` section 3) | The store depends on ambient context; background callers must set it |
+| **A) The store reads the ambient `IRequestContextAccessor` and takes an optional `MultiTenancyMarker`; with the marker registered and no tenant, every keyed member returns `choreography.tenant_required` and writes nothing** | No signature change; fail closed (`AGENTS.md` section 3) | The store depends on ambient context; background callers must set it |
 | **B) Explicit `tenantId` parameters on every member** | Visible at each call | Every caller passes it; a wrong argument crosses tenants |
 | **C) No tenant scoping in the store** | Simplest | A tenant can read another tenant's choreography by id: fails open |
 
@@ -198,6 +198,8 @@ The members take only a correlation id.
 
 ### Rationale
 
+- Multi-tenancy is known from `MultiTenancyMarker` (`src/Encina/Abstractions/MultiTenancyMarker.cs`, registered by `AddEncinaTenancy`), the signal `DeadLetterManager` takes. With the marker: no ambient tenant is denied, and an ambient tenant equal to the reserved `default` is denied the same way, so no tenant can share the tenant-less key. Without the marker: the ambient tenant keys the row when there is one, else `default`.
+- `UpdateAsync` builds the key from the ambient tenant, never from `state.TenantId`, and never changes the stored tenant. A non-null `state.TenantId` that differs from the resolved tenant returns `choreography.saga.not_found` and writes nothing, so the answer does not reveal another tenant's row. Ignoring the member instead is the alternative if callers are expected to rebuild states by hand.
 - `ModuleId` is taken from the same context when the state is created, normalized with the #747 helper once it exists; it is recorded, not used to filter keyed reads. B wins if the project prefers explicit scope over ambient scope for stores. C violates the fail-closed rule and is listed only for completeness.
 - The new code has category `InvalidRequest` (ADR-062 R3).
 
@@ -320,7 +322,7 @@ The members take only a correlation id.
 
 ### Rationale
 
-- Only A complies. SQLite is out (ADR-024); no in-memory store is shipped (tests use a fake in `Encina.Testing.Fakes`, the `FakeDeadLetterStore` precedent).
+- Only A complies. SQLite is out (ADR-024). Whether an in-memory store ships is Design Choice 17.
 
 **Class:** Settled
 **Settled by:** AGENTS.md section 3 (TimeProvider, async database calls, EncinaError.Message never in storage), section 4 (naming), section 5 (10 providers), ADR-024
@@ -341,7 +343,7 @@ The members take only a correlation id.
 
 ### Rationale
 
-- The merged #762 plan adds the two members to `IChoreographyState` under both of its options and names this issue's contract suite as their test.
+- The merged #762 plan adds the two members to `IChoreographyState` under both of its options and names this issue's contract suite as their test. Its Design Choice 1 is a pending Dilemma that only decides who adds the routing slip members, so this row holds whatever the answer.
 
 **Class:** Settled
 **Settled by:** the #762 plan (Design Choices 1 and 4, `docs/plans/choreography-routing-slip-tenant-implementation-plan-762.md`)
@@ -366,6 +368,48 @@ The members take only a correlation id.
 
 **Class:** Trivial
 **Settled by:** `DeadLetterStoreLimits` and `029_CreateDeadLetterMessagesTable.sql` (precedent, #583), AGENTS.md section 3 (provider coherence)
+
+</details>
+
+<details>
+<summary><strong>17. Is an in-memory store shipped</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) None; tests use `FakeChoreographyStateStore` in `Encina.Testing.Fakes`** | Nothing non-durable can reach production | A local run needs a database |
+| **B) A Development-only in-memory store in `Encina.Messaging`** | Local runs without a database | A second implementation to keep on the contract, and a startup rule to reject it outside Development |
+
+### Chosen Option: **A — no in-memory store** (recommended, pending the maintainer)
+
+### Rationale
+
+- The #590 plan ships none for routing slips and `FakeDeadLetterStore` is the precedent for the test double. B wins if the runtime of Design Choice 4 is meant to be tried without infrastructure.
+
+**Class:** Dilemma
+
+</details>
+
+<details>
+<summary><strong>18. Resilience row: the issue defers retries, this plan finds none needed</strong></summary>
+
+### Options Considered
+
+The issue's table marks Resilience as deferred with a follow-up still to be opened.
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Not applicable: a failed write returns a `Left`; connection retry is the provider's connection configuration; amend the issue table** | No second retry layer over the application's own | A transient fault reaches the caller |
+| **B) Keep it deferred and open a follow-up issue for database retry of these stores** | Matches the issue as written | A per-store retry that the other messaging stores do not have |
+
+### Chosen Option: **A — not applicable** (recommended, pending the maintainer)
+
+### Rationale
+
+- The other messaging stores add no retry of their own. B wins if the maintainer wants retries inside the stores for all messaging patterns.
+
+**Class:** Dilemma
 
 </details>
 
@@ -396,7 +440,7 @@ All members take a trailing `CancellationToken cancellationToken = default`.
 | `choreography.state.concurrency_conflict` (new) | `Conflict` | Stale `Version` |
 | `choreography.persistence.failed` (existing) | `Internal` | Non-transient driver fault |
 | `choreography.persistence.unavailable` (new) | `Unavailable` | Connection failure where the driver distinguishes it |
-| `choreography.tenant_required` (new) | `InvalidRequest` | Multi-tenancy on, no tenant (R3) |
+| `choreography.tenant_required` (new) | `InvalidRequest` | `MultiTenancyMarker` registered and no usable tenant (R3) |
 
 `FailedPrecondition` is not used (ADR-062 R2, until #3420). Errors are created by one factory, `ChoreographyStoreErrors`, with a `GetCategory` test per row.
 
@@ -412,8 +456,8 @@ All members take a trailing `CancellationToken cancellationToken = default`.
 1. Check that #762 is merged (`TenantId`, `ModuleId` on `IChoreographyState`); if not, stop.
 2. **Modify** `Choreography/IChoreographyStateStore.cs` (the signatures above), `IChoreographyState.cs` (`Version`) and `ChoreographyErrorCodes.cs` (new codes).
 3. **Create** `Choreography/ChoreographyCompensation.cs` (record, rejects blank id or payload), `ChoreographyStoreLimits.cs`, `ChoreographyStoreErrors.cs`.
-4. **Create** `src/Encina.Testing.Fakes/Messaging/FakeChoreographyStateStore.cs` and `FakeChoreographyState.cs` with the same semantics; `PublicAPI.Unshipped.txt` of both packages.
-5. **Create** `tests/Encina.ContractTests/Messaging/Choreography/ChoreographyStateStoreContract.cs` (abstract, like `DeadLetterStoreContract`: round trip including `TenantId`, `ModuleId`, `Version`; tenant isolation; every code of the table; compensation order; stuck selection) and `FakeChoreographyStateStoreContractTests.cs`; property tests `tests/Encina.PropertyTests/Messaging/Choreography/ChoreographyStateStorePropertyTests.cs`.
+4. **Create** `src/Encina.Testing.Fakes/Messaging/FakeChoreographyStateStore.cs` (constructor `(IRequestContextAccessor requestContextAccessor, TimeProvider? timeProvider = null, MultiTenancyMarker? tenancy = null)`) and `FakeChoreographyState.cs` with the same semantics; `PublicAPI.Unshipped.txt` of both packages.
+5. **Create** `tests/Encina.ContractTests/Messaging/Choreography/ChoreographyStateStoreContract.cs` (abstract, like `DeadLetterStoreContract`: round trip including `TenantId`, `ModuleId`, `Version`; tenant isolation; both tenancy modes, with and without `MultiTenancyMarker`, including the denial of a missing and of a `default` ambient tenant and the `UpdateAsync` tenant mismatch; every code of the table; compensation order; stuck selection) and `FakeChoreographyStateStoreContractTests.cs`; property tests `tests/Encina.PropertyTests/Messaging/Choreography/ChoreographyStateStorePropertyTests.cs`. The same pull request (C2) adds the `Compile Include` link of the contract file to `Encina.IntegrationTests.csproj` (the dead letter precedent), so every provider pull request can derive it in any order.
 
 Methods stay small enough for CRAP <= 10 (one validation helper, one status rule).
 
@@ -490,10 +534,10 @@ REFERENCE FILES:
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. Per package `Choreography/ChoreographyStateEntity.cs` and `ChoreographyStateStoreADO.cs : IChoreographyStateStore`, constructor `(IDbConnection connection, IRequestContextAccessor requestContextAccessor, IDbTransactionAccessor? transactionAccessor = null, TimeProvider? timeProvider = null)`.
+1. Per package `Choreography/ChoreographyStateEntity.cs` and `ChoreographyStateStoreADO.cs : IChoreographyStateStore`, constructor `(IDbConnection connection, IRequestContextAccessor requestContextAccessor, IDbTransactionAccessor? transactionAccessor = null, TimeProvider? timeProvider = null, MultiTenancyMarker? tenancy = null)`; the marker is resolved by DI when registered (Design Choice 8).
 2. Per package `Scripts/0NN_CreateChoreographyTables.sql` (next free number at implementation time; #590 and other plans claim numbers too). Time columns `datetime2(7)` / `timestamptz` / `DATETIME(6)`; binary collations on SQL Server and MySQL; `TOP (@n)` or `LIMIT @n` per database.
-3. Schema in `tests/Encina.TestInfrastructure/Schemas/{SqlServer,PostgreSql,MySql}Schema.cs` and the fixtures; the first ADO pull request also links the contract file into `Encina.IntegrationTests.csproj`.
-4. Registration pull request: `ServiceCollectionExtensions.cs`, `Tenancy/TenancyServiceCollectionExtensions.cs`, `Scripts/000_CreateAllTables.sql`.
+3. Schema in `tests/Encina.TestInfrastructure/Schemas/{SqlServer,PostgreSql,MySql}Schema.cs` and the fixtures (the contract link comes from C2).
+4. Registration pull request: `ServiceCollectionExtensions.cs`, `Tenancy/TenancyServiceCollectionExtensions.cs`, `Scripts/000_CreateAllTables.sql`; its DI test covers a host with and without `AddEncinaTenancy`.
 
 </details>
 
@@ -562,7 +606,7 @@ REFERENCE FILES:
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. In `src/Encina.EntityFrameworkCore/Choreography/`: `ChoreographyStateEntity.cs`, `ChoreographyEventEntity.cs`, `ChoreographyCompensationEntity.cs`, `ChoreographyStateConfiguration.cs` (keys, indexes, `Version` concurrency token) and `ChoreographyStateStoreEF.cs : IChoreographyStateStore`.
+1. In `src/Encina.EntityFrameworkCore/Choreography/`: `ChoreographyStateEntity.cs`, `ChoreographyEventEntity.cs`, `ChoreographyCompensationEntity.cs`, `ChoreographyStateConfiguration.cs` (keys, indexes, `Version` concurrency token) and `ChoreographyStateStoreEF.cs : IChoreographyStateStore` (constructor `(DbContext dbContext, IRequestContextAccessor requestContextAccessor, TimeProvider? timeProvider = null, MultiTenancyMarker? tenancy = null)`; the DI test covers both tenancy modes).
 2. `TestEFDbContext` gets the three sets.
 3. `ServiceCollectionExtensions.cs` registration; integration classes for the three EF collections.
 
@@ -598,7 +642,7 @@ REFERENCE FILES:
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `src/Encina.MongoDB/Choreography/ChoreographyStateDocument.cs` (compound `_id`, event and compensation arrays) and `ChoreographyStateStoreMongoDB.cs`.
+1. `src/Encina.MongoDB/Choreography/ChoreographyStateDocument.cs` (compound `_id`, event and compensation arrays) and `ChoreographyStateStoreMongoDB.cs` (it takes `IRequestContextAccessor` and an optional `MultiTenancyMarker` like the other stores; the DI test of M2 covers both tenancy modes).
 2. `EncinaMongoDbOptions.cs` (`UseChoreography`, `ChoreographyOptions`, collection `choreography_states`) and `MongoDbIndexCreator.cs` (index on status and last update). Any log message uses the existing MongoDB range.
 3. Registration pull request: `ServiceCollectionExtensions.cs`.
 
@@ -634,7 +678,7 @@ REFERENCE FILES:
 <summary><strong>Tasks</strong></summary>
 
 1. `src/Encina.OpenTelemetry/MessagingStores/InstrumentedChoreographyStateStore.cs`: `ActivitySource` `Encina.Messaging.Choreography`; spans `encina.choreography.*`; counter `encina.choreography.store.operations` and histogram `encina.choreography.store.duration` (unit `s`), tags operation and outcome (ADR-054 naming and D6).
-2. Tenant attribute and metric tag only when multi-tenancy is on (ADR-054 D4). No correlation id, payload or error text on spans or metrics; the error code only.
+2. Tenant attribute and metric tag only when multi-tenancy is on (`MultiTenancyMarker` registered; the decorator receives it and the request context accessor as optional dependencies; ADR-054 D4). No correlation id, payload or error text on spans or metrics; the error code only.
 3. `ServiceCollectionExtensions.cs`: `DecorateService<IChoreographyStateStore>` and the source registration.
 
 </details>
@@ -681,16 +725,34 @@ Modified files with existing targets keep at least the manifest value (never low
 | `ChoreographyStateStoreEF.cs`, `ChoreographyStateStoreMongoDB.cs` | 95 | 8 | 0 | 0 | 85 | Same reason; fault branches are unit tested |
 | `ChoreographyStateEntity.cs` and EF child entities, `ChoreographyStateDocument.cs` | 100 | 0 | 0 | 0 | 90 | Property bags with no validated parameter |
 | `ChoreographyStateConfiguration.cs` | 90 | 8 | 0 | 0 | 90 | One argument check; the model is built by every EF run |
-| `ChoreographyCompensation.cs`, `ChoreographyStoreErrors.cs` | 100 | 90 | 80 | 0 | 0 | Validated record and factory, no database |
+| `ChoreographyCompensation.cs` | 100 | 90 | 80 | 0 | 0 | The constructor validation is the only executable code and the guard tests reach it |
+| `ChoreographyStoreErrors.cs` | 100 | 30 | 80 | 0 | 0 | A factory: guard tests reach only its argument checks, the codes and categories are asserted by unit and contract tests |
 | `ChoreographyStoreLimits.cs` | 0 | 0 | 0 | 0 | 0 | Constants only, no executable code |
-| `FakeChoreographyStateStore.cs` | 90 | 90 | 90 | 60 | 0 | Contract and property suites run on it |
+| `IChoreographyStateStore.cs`, `IChoreographyState.cs` | 0 | 0 | 0 | 0 | 0 | Interfaces without executable code (the #762 entry) |
+| `ChoreographyErrorCodes.cs` (no targets today) | 0 | 0 | 0 | 0 | 0 | Constants only |
+| `EventIdRanges.cs` | 95 | 0 | 0 | 0 | 0 | Manifest value; the allocation tests read every range |
+| `FakeChoreographyStateStore.cs` | 90 | 25 | 90 | 60 | 0 | Guard tests reach only the argument checks; contract and property suites run the behaviour |
 | `FakeChoreographyState.cs` | 100 | 0 | 60 | 0 | 0 | Property bag |
 | `ChoreographyHealthCheck.cs` | 95 | 8 | 0 | 0 | 0 | Mocked store; only the constructor is a guard |
 | `ChoreographyStateLog.cs` | 60 | 0 | 0 | 0 | 0 | Source-generated logging |
-| `InstrumentedChoreographyStateStore.cs` | 90 | 90 | 0 | 0 | 0 | Decorator over a mocked store |
-| `MessagingConfiguration.cs`, `MessagingServiceCollectionExtensions.cs`, provider `ServiceCollectionExtensions.cs`, tenancy extensions, `EncinaMongoDbOptions.cs`, `MongoDbIndexCreator.cs` | manifest | manifest | manifest | manifest | manifest | New lines are reached by the DI and integration tests, keeping the declared values |
+| `InstrumentedChoreographyStateStore.cs` | 90 | 8 | 0 | 0 | 0 | Like `InstrumentedDeadLetterStore.cs`; only the constructor and argument checks are guard-reachable |
+| `MessagingConfiguration.cs` | 95 | 0 | 0 | 0 | 0 | Manifest value; settings class |
+| `MessagingServiceCollectionExtensions.cs` | 95 | 60 | 0 | 0 | 70 | Manifest values; DI tests reach the new method |
+| ADO.SqlServer `ServiceCollectionExtensions.cs` | 55 | 55 | 0 | 0 | 40 | Manifest values |
+| ADO.PostgreSQL and ADO.MySQL `ServiceCollectionExtensions.cs` | 60 | 55 | 0 | 0 | 40 | Manifest values |
+| ADO `TenancyServiceCollectionExtensions.cs` (3) | 90 | 0 | 0 | 0 | 35 | Manifest values (no guard target) |
+| Dapper.SqlServer `ServiceCollectionExtensions.cs` | 52 | 5 | 0 | 0 | 0 | Manifest values |
+| Dapper.PostgreSQL and Dapper.MySQL `ServiceCollectionExtensions.cs` | 60 | 5 | 0 | 0 | 0 | Manifest values |
+| Dapper `TenancyServiceCollectionExtensions.cs` (3) | 90 | 25 | 0 | 0 | 0 | Manifest values |
+| EF `ServiceCollectionExtensions.cs` | 64 | 60 | 0 | 0 | 40 | Manifest values |
+| MongoDB `ServiceCollectionExtensions.cs` | 55 | 2 | 0 | 0 | 20 | Manifest values |
+| `EncinaMongoDbOptions.cs` | 95 | 65 | 0 | 0 | 85 | Manifest values |
+| `MongoDbIndexCreator.cs` | 80 | 10 | 0 | 0 | 0 | Manifest values |
+| OpenTelemetry `ServiceCollectionExtensions.cs` | 90 | 35 | 0 | 0 | 0 | Manifest values |
 
-Guard tests per pull request (every non-zero guard target has one): `ChoreographyStoreContractGuardTests` (C1), `ChoreographyRegistrationGuardTests` (C3, and extended by each registration pull request for the method it changes), `ChoreographyStateStore{ADO|Dapper|EF|MongoDB}<Database>GuardTests` (each store pull request), `InstrumentedChoreographyStateStoreGuardTests` (T).
+C1 declares the unit and guard targets of the files it creates; C2 adds their contract and property targets to the manifests together with those tests.
+
+Guard tests per pull request (every non-zero guard target has one): `ChoreographyStoreContractGuardTests` (C1: compensation, errors, fake), `ChoreographyRegistrationGuardTests` (C3, and extended by each registration pull request for the files it changes), `ChoreographyStateStore{ADO|Dapper|EF|MongoDB}<Database>GuardTests` (each store pull request; the EF one also covers the configuration, the MongoDB one the options and index creator), `InstrumentedChoreographyStateStoreGuardTests` (T, also its registration extension).
 
 </details>
 
@@ -728,10 +790,10 @@ REFERENCE FILES:
 | PR | Content | Files | Lines (approx.) |
 |----|---------|-------|-----------------|
 | C1 | Contract (6 source), `PublicAPI` ×2, fake (2), unit and guard test files, 2 manifests, fragment | 15 | 1,200 |
-| C2 | Contract suite, fake derivation, property tests, 2 manifests | 5 | 900 |
+| C2 | Contract suite, fake derivation, property tests, contract link in `Encina.IntegrationTests.csproj`, 2 manifests | 6 | 900 |
 | C3 | Configuration, registration, health, log, `EventIdRanges`, 2 `PublicAPI`, block registry, allocation test, unit, DI and guard tests, manifest | 13 | 900 |
-| A-SS-a | ADO SQL Server: entity, store, `PublicAPI` none (RS0016 suppressed), script, test schema, fixture, contract link in the csproj, unit, guard, integration, manifest | 10 | 1,450 |
-| A-PG-a, A-MY-a | Same without the csproj link | 9 each | 1,350 |
+| A-SS-a | ADO SQL Server: entity, store, `PublicAPI` none (RS0016 suppressed), script, test schema, fixture, unit, guard, integration, manifest | 9 | 1,450 |
+| A-PG-a, A-MY-a | Same | 9 each | 1,350 |
 | A-*-b (3) | `ServiceCollectionExtensions`, tenancy, `000_CreateAllTables.sql`, DI test, guard test, schema scripts test, manifest | 7 each | 400 |
 | D-*-a (3) | Entity, store, script, unit, guard, integration, manifest | 7 each | 1,200 |
 | D-*-b (3) | As A-*-b | 6-7 each | 350 |
@@ -861,13 +923,13 @@ REFERENCE FILES:
 | 3 | Structured Logging | ✅ | Range 13300-13349; provider messages in the existing database ranges |
 | 4 | Health Checks | ✅ | `ChoreographyHealthCheck` registered by the helper (Phase 2) |
 | 5 | Validation | ✅ | Argument and limit checks on every public member, with guard tests |
-| 6 | Resilience | ❌ | Not applicable: no external call beyond the application's own database; connection retry is the provider's connection configuration and a failed write returns a `Left` to the caller |
-| 7 | Distributed Locks | ❌ | Not applicable under Design Choice 3 A (optimistic concurrency and row locks); revisit if B is chosen |
+| 6 | Resilience | ❌ | Design Choice 18 (the issue marks it deferred): connection retry is the provider's connection configuration and a failed write returns a `Left` |
+| 7 | Distributed Locks | ⏭️ | As in the issue, follows Design Choice 3: no lock under option A (optimistic concurrency and row locks), one arrives only under option B; tracked by this issue |
 | 8 | Transactions | ✅ | Design Choice 13; multi-statement writes are one transaction |
-| 9 | Idempotency | ⏭️ | Duplicate events cannot be detected without an event id; follow-up issue file `artifacts/issues/choreography-event-deduplication.md` |
+| 9 | Idempotency | ⏭️ | Duplicate events cannot be detected without an event id; follow-up issue "Choreography state store cannot detect a redelivered event" (no number yet: the orchestrator opens it) |
 | 10 | Multi-Tenancy | ✅ | Design Choices 7, 8, 15; tenant isolation facts in the contract |
 | 11 | Module Isolation | ✅ | `ModuleId` persisted from the context (#762 member) |
-| 12 | Audit Trail | ⏭️ | Transition audit follows the pattern of #750; follow-up issue file `artifacts/issues/choreography-transition-audit.md` |
+| 12 | Audit Trail | ⏭️ | Transition audit follows the pattern of #750; follow-up issue "Choreography state transitions have no audit trail" (no number yet: the orchestrator opens it) |
 
 ---
 
@@ -876,16 +938,17 @@ REFERENCE FILES:
 | Prerequisite | Status | Notes |
 |--------------|--------|-------|
 | #762 (`TenantId`, `ModuleId` on `IChoreographyState`) | Open, plan merged | Hard: merge before C1 |
-| #1257 tenant scope resolver and reserved tenant | Open | Design Choices 7 and 8 follow it; without it the store reads the accessor |
+| #1257 reserved tenant id | Open | Design Choice 7 follows it; its resolver is not required (the store reads the accessor and `MultiTenancyMarker`) |
 | #747 module normalizer | Open | Used when present |
 | #593 event-sourced store | Open | Builds on C1 and C2 |
-| #699 cache decorator | Open | Starts after this issue and #1467 |
+| #699 cache decorator | Open | Starts after this issue and #1467; if Design Choice 1 is A, its Settled row that rests on `Task`-returning members must be revisited |
+| Two follow-up issues (matrix rows 9 and 12) | Not opened | The orchestrator opens them before this plan merges and puts their numbers in the matrix |
 | #590, #594 | Open | Share registration, script and test files; not blocking |
 
 ---
 
 ## Next Steps
 
-1. When work starts, the maintainer answers Design Choices 1 to 13; the answers go into `## Maintainer Decisions` and the markers are removed.
-2. If Design Choice 4 is A, the orchestrator opens the runtime `[FEATURE]` with its plan; if the issue's rows 9 and 12 are wanted, it opens the two follow-up issue files.
+1. When work starts, the maintainer answers Design Choices 1 to 13, 17 and 18; the answers go into `## Maintainer Decisions` and the markers are removed. The issue's cross-cutting table is amended to the answers (rows 6, 7, 9 and 12).
+2. If Design Choice 4 is A, the runtime stays with #1467 until the maintainer asks for it as a feature.
 3. Brief C1 after #762 merges.
