@@ -281,7 +281,7 @@ About 6 files.
 
 ```text
 CONTEXT: Encina issue #191. Validation field errors exist only inside EncinaError.Message, so hosts cannot render an errors member. ValidationError(string? PropertyName, string ErrorMessage) is in Encina.Validation; ADR-062 defines EncinaErrorMetadataKeys as the details keys hosts read.
-TASK: Add EncinaErrorMetadataKeys.ValidationErrors and have ValidationOrchestrator put ValidationResult.Errors into the details of its Left. Update PublicAPI.Unshipped.txt, add unit tests and a changelog fragment.
+TASK: Add EncinaErrorMetadataKeys.ValidationErrors and have ValidationOrchestrator put ValidationResult.Errors into the details of its Left. Update PublicAPI.Unshipped.txt, add unit tests and a changelog fragment. Apply the maintainer's answer to choice 6 first.
 KEY RULES: TDD; never log details or EncinaError.Message; code, category and message unchanged; CRAP <= 10; keep the Encina.json targets; PR <= 15 files / 1500 lines.
 REFERENCE FILES: src/Encina/Validation/ValidationOrchestrator.cs, src/Encina/Validation/ValidationResult.cs, src/Encina/Errors/EncinaErrorMetadataKeys.cs, src/Encina/Results/EncinaErrors.cs.
 ```
@@ -303,7 +303,7 @@ REFERENCE FILES: src/Encina/Validation/ValidationOrchestrator.cs, src/Encina/Val
 2. `EncinaAspNetCoreOptions.cs`: `public Uri? ProblemTypeBaseUri { get; set => field = value is null || value.IsAbsoluteUri ? value : throw new ArgumentException(...); }` and `public bool IncludeValidationErrorsInProblemDetails { get; set; } = true;` (default per choice 5).
 3. `ServiceCollectionExtensions.cs`: `services.TryAddSingleton(TimeProvider.System);` in `AddEncinaAspNetCore`.
 4. `PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.AspNetCore.json`.
-5. Tests: new `tests/Encina.UnitTests/AspNetCore/ProblemDetailsRfc9457Tests.cs` (type with and without base URI, code-less error still answers 500 with no custom type, traceId with and without an `Activity`, timestamp from `FakeTimeProvider`, errors grouping including the `""` key, option off, non-validation category with the key ignored, content type `application/problem+json`, `Retry-After` still written); `tests/Encina.GuardTests/AspNetCore/ProblemDetailsGuardTests.cs` (null `httpContext`, valid default context result, relative `ProblemTypeBaseUri` throws, `null` accepted); extend `ServiceCollectionExtensionsTests` with a `ValidateOnBuild` and `ValidateScopes` resolution of `TimeProvider` that keeps an application registration.
+5. Tests: new `tests/Encina.UnitTests/AspNetCore/ProblemDetailsRfc9457Tests.cs` (type with and without base URI, code-less error answers 500 and gets the same `type` as a coded `Internal` error, no internal code in `type`, traceId with and without an `Activity`, timestamp from `FakeTimeProvider`, errors grouping including the `""` key, option off, non-validation category with the key ignored, content type `application/problem+json`, `Retry-After` still written); `tests/Encina.GuardTests/AspNetCore/ProblemDetailsGuardTests.cs` (null `httpContext`, valid default context result, relative `ProblemTypeBaseUri` throws, `null` accepted); extend `ServiceCollectionExtensionsTests` with a `ValidateOnBuild` and `ValidateScopes` resolution of `TimeProvider` that keeps an application registration.
 6. Contract: new `tests/Encina.ContractTests/AspNetCore/ProblemDetailsContractTests.cs` (for every `ErrorCategory`: status, `application/problem+json`, `traceId`, `timestamp`, `errors` only for `Validation`) executing real results against a `DefaultHttpContext`; add the `Microsoft.AspNetCore.App` framework reference and the `Encina.AspNetCore` project reference to `Encina.ContractTests.csproj` unless a sibling plan already did (report any restore warning about its `System.Security.Cryptography.Xml` or DataProtection overrides).
 7. `changelog.d/191-rfc9457-problem-details.changed.md`.
 
@@ -355,7 +355,7 @@ About 13 files.
 
 ```text
 CONTEXT: Encina issue #191, after Phase 2. No IExceptionHandler exists in src/. UseExceptionHandler must be registered before UseAuthentication and UseEncinaContext (see ApplicationBuilderExtensions docs).
-TASK: Add EncinaExceptionHandler, AddEncinaExceptionHandler(), EventIds 60600-60602 in range AspNetCoreWebApi (60600-60649), manifest and PublicAPI lines, unit, guard and TestServer integration tests.
+TASK: Add EncinaExceptionHandler, AddEncinaExceptionHandler(), EventIds 60600-60602 in range AspNetCoreWebApi (60600-60649), manifest and PublicAPI lines, unit, guard and TestServer integration tests. Apply the maintainer's answers to choices 7 and 10.
 KEY RULES: before using the range, re-check the registry, docs/plans and open PR diffs; fail closed (no exception message outside the Development guard); log through ForLogging(); cancellation is not an error; ValidateOnBuild + ValidateScopes DI test; CRAP <= 10; PR <= 15 files / 1500 lines.
 REFERENCE FILES: src/Encina.AspNetCore/ProblemDetailsExtensions.cs, ProblemDetailsStartupLog.cs, ServiceCollectionExtensions.cs, src/Encina/Diagnostics/EventIdRanges.cs, tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs.
 ```
