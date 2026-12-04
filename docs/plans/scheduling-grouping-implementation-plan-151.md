@@ -3,7 +3,7 @@
 > **Issue**: [#151](https://github.com/dlrivada/Encina/issues/151)
 > **Type**: Feature (milestone v0.18.0)
 > **Complexity**: Medium (one new column on all 10 database providers, a group dispatch path in the orchestrator and the processor, no new store query)
-> **Estimated Scope**: about 350 lines of production code and 1,500 lines of tests, documentation and manifests; 11 pull requests, each at most 15 files and 1,500 changed lines
+> **Estimated Scope**: about 350 lines of production code and 1,500 lines of tests, documentation and manifests; 14 pull requests, each at most 15 files and 1,500 changed lines
 > **Family**: scheduling-2 (#151 grouping, #155 conditions, #156 chaining)
 
 ---
@@ -63,15 +63,17 @@ Checked against `origin/main` (`44704e048`, 2026-12-03):
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) One DI scope per group; members dispatched one after another in it** | Scoped services are shared inside the group and released between groups; handlers need no change | One scope per group; more scope creations than today when keys are many |
-| **B) Only reorder the batch so members are contiguous; keep the cycle scope** | Smallest change | No resource boundary at all; an `EnableGrouping` that changes order only |
-| **C) A batch handler contract receiving all requests of a group at once** | Real bulk operations (one SQL statement, one mail session) | A new handler contract that overlaps #302 (batch handlers) and #339 (batch command processing) |
+| **A) One DI scope per group (identity: tenant of the row when it has one, plus key); members dispatched one after another in it** | Scoped services are shared inside the group and released between groups; tenants never share a group scope; handlers need no change | More scope creations than today when keys are many; members share scoped state, including a failed member's unsaved changes (Dilemma 6) |
+| **B) Only reorder the batch so members are contiguous; keep the cycle scope** | Smallest change | No resource or tenant boundary: every message and tenant shares the cycle scope, as today |
+| **C) A batch handler contract receiving all requests of a group at once (same identity as A)** | Real bulk operations (one SQL statement, one mail session) | A new handler contract that overlaps #302 (batch handlers) and #339 (batch command processing) |
 
 ### Chosen Option: **A — a scope per group** (recommended, pending the maintainer)
 
 ### Rationale
 
 - A wins when the shared resource is a scoped service. B wins when only ordering matters. C wins when the work is only worth batching if one handler sees all items; it should then be built on #302.
+- Today the row has no tenant; the grouping identity of A is built in one method, so the tenant column of #739 is added there when it lands.
+- Under A and C handlers no longer share the scheduled store's `DbContext` (the store stays in the cycle scope). Today the batch `SaveChangesAsync` also persists a handler's unsaved tracked changes; in a group scope they are dropped at disposal while the message is still marked processed. The documentation states that handlers save their own changes, and a test pins the behavior.
 
 </details>
 
@@ -125,35 +127,35 @@ Checked against `origin/main` (`44704e048`, 2026-12-03):
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) A `GroupKey` property on the `ScheduleOptions` record of #1222** | One place for per-call settings (key, group, later priority); composes with the delay and `DateTimeOffset` overloads | Waits for #1222 |
+| **A) A `GroupKey` property on the `ScheduleOptions` and `RecurringOptions` records of #1222** | One place for per-call settings (key, group, later priority); composes with the delay and `DateTimeOffset` overloads | Waits for #1222 |
 | **B) `ScheduleWithGroupAsync(request, executeAt, groupKey, ct)` on `SchedulerOrchestrator`** | Independent of #1222; matches the issue text | A second method family; does not combine with other per-call settings |
+| **C) The same method as an extension method (the issue's task)** | Keeps the orchestrator surface small | Needs a public way to set the key before `AddAsync`, so the orchestrator changes anyway |
 
 ### Chosen Option: **A — `ScheduleOptions.GroupKey`** (recommended, pending the maintainer)
 
 ### Rationale
 
-- A wins when several per-call settings are used together; B wins when #151 must ship before #1222. Under B, Phase 4 adds the method to the orchestrator instead of the property.
+- A wins when several per-call settings are used together; B wins when #151 must ship before #1222; C wins if the orchestrator gains a general per-call hook. Under A the acceptance item `ScheduleWithGroupAsync` is not delivered, and #1222's upsert-by-key statements must also write `GroupKey` (whichever of the two merges second adds it, with its test). Under B or C, Phase 5 adds the method instead of the property.
 
 </details>
 
 <details>
-<summary><strong>6. Tenant boundary of a group</strong></summary>
+<summary><strong>6. A failed member and the shared group scope (Dilemma 6)</strong></summary>
 
-**Class:** Settled
-**Settled by:** AGENTS.md section 3 (compliance and security gates fail closed) and section 6 function 10 (multi-tenancy).
+**Class:** Dilemma
 
 ### Options Considered
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) The grouping identity includes the tenant of the row whenever the row has one** | Two tenants using the same key never share a scope or a session | Smaller groups when one key spans tenants |
-| **B) The key alone** | Larger groups | Scoped state of one tenant is visible while another tenant's message runs |
+| **A) Dispose the group scope after a failed member (`Left` or exception) and open a new one for the remaining members** | A failed member's tracked but unsaved changes cannot be committed by the next member's `SaveChanges` | The shared resource is reopened after each failure |
+| **B) Keep the scope and document the risk** | One session per group whatever happens | A failed member's changes can be committed by a later member |
 
-### Chosen Option: **A — tenant is part of the group identity**
+### Chosen Option: **A — a new scope after a failure** (recommended, pending the maintainer)
 
 ### Rationale
 
-- B lets data cross a tenant boundary, which the fail-closed rule excludes under every other choice here. Today the row has no tenant; the grouping identity is built in one method, so the tenant column of #739 is added there when it lands.
+- A wins when handlers write through a tracking `DbContext`. B wins when the shared resource is expensive to open and handlers keep no unit of work. The cycle scope has the same exposure today for every batch; this Dilemma covers only the group path and only applies under Dilemma 2 A or C.
 
 </details>
 
@@ -174,7 +176,7 @@ Checked against `origin/main` (`44704e048`, 2026-12-03):
 
 ### Rationale
 
-- A stored key with grouping off is kept and ignored. The key is at most 128 characters, compared ordinally (binary collation on MySQL and SQL Server). The key can contain personal data, so it is never logged or tagged.
+- A stored key with grouping off is kept and ignored. The key is at most 128 characters and compared ordinally in memory; no query filters on it, so the column needs no special collation. The key can contain personal data, so it is never logged or tagged.
 
 </details>
 
@@ -211,9 +213,12 @@ Checked against `origin/main` (`44704e048`, 2026-12-03):
 | P2, P4, P6 | Dapper.SqlServer, Dapper.PostgreSQL, Dapper.MySQL | 7 | 130 |
 | P7 | EF Core (3 providers) | 8 | 200 |
 | P8 | MongoDB | 5 | 100 |
-| P9 | `IScheduledMessage.GroupKey`, non-provider implementers, store casts removed | 15 | 150 |
-| P10 | Options, orchestrator group path, processor scope, logs, metrics | 14 | 900 |
-| P11 | Documentation, benchmark, changelog | 8 | 350 |
+| P9 | `IScheduledMessage.GroupKey` and non-provider implementers | 13 | 100 |
+| P10 | ADO and MongoDB stores use the interface member instead of the cast | 8 | 60 |
+| P11 | Options, partition, scheduling API, error code | 12 | 450 |
+| P12 | Group execution in orchestrator and processor, log, metric | 12 | 550 |
+| P13 | Cycle scenarios on SqlServer, PostgreSQL and MySQL | 4 | 200 |
+| P14 | Documentation, benchmark, changelog | 8 | 350 |
 
 ### Phase 1: ADO.NET providers (P1, P3, P5)
 
@@ -222,9 +227,9 @@ Checked against `origin/main` (`44704e048`, 2026-12-03):
 
 1. `src/Encina.ADO.{Db}/Scheduling/ScheduledMessage.cs`: `public string? GroupKey { get; set; }`.
 2. `src/Encina.ADO.{Db}/Scripts/004_CreateScheduledMessagesTable.sql` and `000_CreateAllTables.sql`: `GroupKey NVARCHAR(128) NULL` (SqlServer), `groupkey VARCHAR(128) NULL` in the casing the script uses (PostgreSQL), `VARCHAR(128) COLLATE utf8mb4_bin NULL` (MySQL).
-3. `Scheduling/ScheduledMessageStoreADO.cs`: add the parameter to `AddAsync` and the column to the reader mapping. Until P9 adds the interface member, read it with `(message as ScheduledMessage)?.GroupKey`.
+3. `Scheduling/ScheduledMessageStoreADO.cs`: add the column to the `INSERT` and its parameter in `AddAsync`, and the assignment in `MapToScheduledMessage` (all three ADO stores map by hand). `ADO.PostgreSQL` also lists its columns in the due-message `SELECT` of `GetDueMessagesAsync`: add `groupkey` there (SqlServer and MySQL use `SELECT *`). Until P9 adds the interface member, write it with `(message as ScheduledMessage)?.GroupKey`.
 4. Test schema: `tests/Encina.TestInfrastructure/Schemas/{SqlServer|PostgreSql|MySql}Schema.cs` and `tests/Encina.BenchmarkTests/Encina.ADO.Benchmarks/Infrastructure/AdoSchemaBuilder.cs`.
-5. `PublicAPI.Unshipped.txt`, the package coverage manifest, `tests/Encina.IntegrationTests/ADO/{Db}/Scheduling/ScheduledMessageStoreADOTests.cs` (round-trip with key and with null).
+5. `PublicAPI.Unshipped.txt`, the package coverage manifest, `tests/Encina.IntegrationTests/ADO/{Db}/Scheduling/ScheduledMessageStoreADOTests.cs` (with key and with null: add, then read back through `GetDueMessagesAsync`).
 
 </details>
 
@@ -247,8 +252,8 @@ REFERENCE FILES: src/Encina.ADO.SqlServer/Scheduling/ScheduledMessageStoreADO.cs
 
 1. `src/Encina.Dapper.{Db}/Scheduling/ScheduledMessage.cs`: the same property.
 2. `Scripts/004_CreateScheduledMessagesTable.sql` and `000_CreateAllTables.sql`: the same column as Phase 1 for that database.
-3. `Scheduling/ScheduledMessageStoreDapper.cs`: add `GroupKey` to the `INSERT` column and value lists (`SELECT *` already reads it).
-4. `PublicAPI.Unshipped.txt`, manifest, `tests/Encina.IntegrationTests/Dapper/{Db}/Scheduling/ScheduledMessageStoreDapperTests.cs`; the Dapper benchmark schema builder in P2.
+3. `Scheduling/ScheduledMessageStoreDapper.cs`: add `GroupKey` to the `INSERT` column and value lists. SqlServer and MySQL read with `SELECT *`; **Dapper.PostgreSQL lists its columns** in `GetDueMessagesAsync`, so add `groupkey` to that `SELECT` or the key is written and never read.
+4. `PublicAPI.Unshipped.txt`, manifest, `tests/Encina.IntegrationTests/Dapper/{Db}/Scheduling/ScheduledMessageStoreDapperTests.cs` (read back through `GetDueMessagesAsync`); the Dapper benchmark schema builder in P2.
 
 </details>
 
@@ -264,14 +269,15 @@ REFERENCE FILES: src/Encina.Dapper.SqlServer/Scheduling/ScheduledMessageStoreDap
 
 </details>
 
-### Phase 3: EF Core, MongoDB and the interface (P7, P8, P9)
+### Phase 3: EF Core, MongoDB and the interface (P7 to P10)
 
 <details>
 <summary>Tasks</summary>
 
 1. P7: `ScheduledMessage.cs`, `ScheduledMessageConfiguration.cs` (`HasMaxLength(128)`), PublicAPI, manifest, and the three per-database EF tests (`Infrastructure/EntityFrameworkCore/{SqlServer|PostgreSQL|MySQL}/Scheduling/`) plus `tests/Encina.TestInfrastructure/EFCore/ScheduledMessageStoreEFTestsBase.cs`.
-2. P8: `src/Encina.MongoDB/Scheduling/ScheduledMessage.cs`, the copy in `ScheduledMessageStoreMongoDB.AddAsync`, PublicAPI, manifest, `Infrastructure/MongoDB/Stores/ScheduledMessageStoreMongoDBIntegrationTests.cs`.
-3. P9: `string? GroupKey { get; set; }` on `IScheduledMessage`; `FakeScheduledMessage`, the class in `ScheduledMessageFaker.cs`, `ArbitraryScheduledMessage`, the two `BenchmarkEntityFactory.cs` classes; replace the `as ScheduledMessage` reads of P1, P3, P5, P8 with `message.GroupKey`; the factory contract test. If the file count passes 15, the store cleanup is a separate pull request.
+2. P8: `src/Encina.MongoDB/Scheduling/ScheduledMessage.cs`, PublicAPI, manifest, `Infrastructure/MongoDB/Stores/ScheduledMessageStoreMongoDBIntegrationTests.cs` (read back through `GetDueMessagesAsync`).
+3. P9: `string? GroupKey { get; set; }` on `IScheduledMessage`; `FakeScheduledMessage`, the class in `ScheduledMessageFaker.cs`, `ArbitraryScheduledMessage`, the two `BenchmarkEntityFactory.cs` classes; the factory contract test.
+4. P10: replace the `as ScheduledMessage` writes of the three ADO stores with `message.GroupKey`, and add `GroupKey = message.GroupKey` to the field copy in `ScheduledMessageStoreMongoDB.AddAsync`.
 
 </details>
 
@@ -287,19 +293,22 @@ REFERENCE FILES: src/Encina.EntityFrameworkCore/Scheduling/ScheduledMessageConfi
 
 </details>
 
-### Phase 4: Group processing (P10)
+### Phase 4: Group processing (P11, P12, P13)
+
+P11 holds tasks 1 to 3, the `ScheduledMessageGrouping` unit and property tests, the orchestrator scheduling tests, the guard tests and the DI test. P12 holds tasks 4 to 7 with their unit and guard tests. P13 holds the cycle scenarios.
 
 <details>
 <summary>Tasks</summary>
 
 1. `SchedulingOptions`: `bool EnableGrouping` (default `false`), `int MaxMessagesPerGroup` (default 100; values below 1 rejected with `ArgumentOutOfRangeException` by `RegisterScheduling`, before the options singleton is added).
-2. `ScheduleOptions.GroupKey` (Dilemma 5 A): validated in the orchestrator, `Left` `scheduling.invalid_group_key` (`ErrorCategory.Validation`); assigned to the created message.
+2. `ScheduleOptions.GroupKey` and `RecurringOptions.GroupKey` (Dilemma 5 A): validated in the orchestrator, `Left` `scheduling.invalid_group_key` (`ErrorCategory.Validation`); assigned to the created message.
 3. New `Scheduling/ScheduledMessageGrouping.cs` (internal static): `IReadOnlyList<ScheduledGroup> Partition(IReadOnlyList<IScheduledMessage> due, int maxPerGroup)`. Order of groups is the order of their first member in the store result; order inside a group is the store order; messages without a key form no group and keep their position.
 4. New `Scheduling/IScheduledGroupExecution.cs`: public `interface IScheduledGroupExecution : IAsyncDisposable { ValueTask<Either<EncinaError, Unit>> DispatchAsync(IScheduledMessage message, Type requestType, object request, CancellationToken ct); }`.
-5. `SchedulerOrchestrator`: new overload `ProcessDueMessagesAsync(callback, Func<IScheduledGroupExecution> beginGroup, ct)`; it uses `beginGroup` only when `EnableGrouping` is on. Each member still runs through `TryProcessMessageAsync`, so retries, dead letters and recurring rescheduling are unchanged. A failure creating or disposing a group execution fails every member not yet dispatched through `MarkAsFailedAsync`; it is never swallowed. `SaveChangesAsync` still runs once per batch.
-6. `ScheduledMessageProcessor`: implements the group execution with `_serviceProvider.CreateAsyncScope()` and `IScheduledMessageDispatcher` resolved from that scope; the orchestrator and the store stay in the cycle scope.
+5. `SchedulerOrchestrator`: new overload `ProcessDueMessagesAsync(callback, Func<IScheduledGroupExecution> beginGroup, ct)`; it uses `beginGroup` only when `EnableGrouping` is on. Each member still runs through `TryProcessMessageAsync`, so retries, dead letters and recurring rescheduling are unchanged. A failure creating or disposing a group execution fails every member not yet dispatched through `MarkAsFailedAsync`; it is never swallowed. A failed member ends the current execution and the next member gets a new one (Dilemma 6 A). `SaveChangesAsync` still runs once per batch.
+6. `ScheduledMessageProcessor`: implements the group execution with `_serviceProvider.CreateAsyncScope()`; the orchestrator and the store stay in the cycle scope. One private method of the processor runs a message against a given scope's services and is used by both the ungrouped and the grouped path, so that the context restore of #1164 and the conditions of #155 wrap both alike. If #155 merged first, the execution's `DispatchAsync` returns its `ScheduledDispatchOutcome`; if #151 merged first, #155 changes this interface together with the orchestrator callback.
 7. Logs and metrics: `Diagnostics/SchedulingGroupingLog.cs` (11109 `ScheduledGroupStarted`, Debug, member count only; 11110 `ScheduledGroupFailed`, Error, error code or `ForLogging()`), a `encina.scheduling.group.size` histogram on `SchedulingProcessorMetrics`, no key and no tenant tag.
-8. Tests: `ScheduledMessageGroupingTests` (unit and FsCheck: every message appears exactly once, chunk size bound, relative order), orchestrator and processor unit tests with `FakeTimeProvider`, guard tests, a DI test with `ValidateOnBuild` and `ValidateScopes`, `SchedulerCycleScenarios` case that two groups use different `DbContext` instances.
+8. Tests: `ScheduledMessageGroupingTests` (unit and FsCheck: every message appears exactly once, chunk size bound, relative order), orchestrator and processor unit tests with `FakeTimeProvider`, guard tests, a DI test with `ValidateOnBuild` and `ValidateScopes`, a test that a failed member's unsaved tracked change is not committed by the next member.
+9. P13: `SchedulerCycleScenarios` and its three `SchedulerCycleEF{SqlServer,PostgreSql,MySql}Tests.cs` wrappers: two groups use different `DbContext` instances, and the failed-member case on a real database.
 
 </details>
 
@@ -307,7 +316,7 @@ REFERENCE FILES: src/Encina.EntityFrameworkCore/Scheduling/ScheduledMessageConfi
 <summary>Prompt for AI Agents — Phase 4</summary>
 
 ```text
-CONTEXT: Encina issue #151, plan Phase 4. GroupKey exists on the 10 providers and on IScheduledMessage; #1222 provides ScheduleOptions.
+CONTEXT: Encina issue #151, plan Phase 4 (three pull requests, P11 to P13, each at most 15 files). GroupKey exists on the 10 providers and on IScheduledMessage; #1222 provides ScheduleOptions.
 TASK: Add EnableGrouping and MaxMessagesPerGroup, partition the due batch, and dispatch each group in its own DI scope.
 KEY RULES: grouping off keeps today's path byte for byte; a Left is never swallowed; cancellation propagates after saving outcomes; keys are never logged or tagged; EventIds 11109-11110 inside MessagingScheduling; TimeProvider only; CRAP <= 10 (put the group loop in its own methods); compose with the dispatcher signature of #735 and the restorer of #1164 if they are merged.
 REFERENCE FILES: src/Encina.Messaging/Scheduling/SchedulerOrchestrator.cs, ScheduledMessageProcessor.cs, SchedulingOptions.cs, src/Encina.Messaging/MessagingServiceCollectionExtensions.cs, tests/Encina.IntegrationTests/Infrastructure/EntityFrameworkCore/Scheduling/SchedulerCycleScenarios.cs
@@ -315,7 +324,7 @@ REFERENCE FILES: src/Encina.Messaging/Scheduling/SchedulerOrchestrator.cs, Sched
 
 </details>
 
-### Phase 5: Documentation, benchmark and finalization (P11)
+### Phase 5: Documentation, benchmark and finalization (P14)
 
 <details>
 <summary>Tasks</summary>
@@ -347,7 +356,7 @@ REFERENCE FILES: src/Encina.Messaging/README.md, changelog.d/README.md
 | `ScheduledMessageGrouping.cs` | 100 | 30 | - | Pure logic; guard tests pass null and a limit below 1 |
 | `IScheduledGroupExecution.cs` | 0 | 0 | - | Interface only, no executable code |
 | `SchedulerOrchestrator.cs` | 90 | 30 | - | Keeps the manifest targets; guard tests call the new overload with null delegates |
-| `ScheduledMessageProcessor.cs` | 85 | 15 | 70 | The group scope runs in processor unit tests and the cycle scenario |
+| `ScheduledMessageProcessor.cs` | 85 | 15 | - | The group scope runs in processor unit tests; no integration test runs the hosted processor, and the manifest has no integration obligation for it |
 | `SchedulingOptions.cs` | 100 | - | - | Defaults and setters |
 | `Diagnostics/SchedulingGroupingLog.cs` | 90 | 0 | - | Source-generated methods called by the unit tests; internal, not reachable from guard tests |
 | ADO and Dapper `ScheduledMessageStore*.cs` | - | 10 ADO, 9 Dapper | 90 | Keeps the manifest targets; round-trip covers the new column |
@@ -382,7 +391,7 @@ REFERENCE FILES: src/Encina.Messaging/README.md, changelog.d/README.md
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.Messaging` (`MessagingScheduling`, 11100-11199) | **11109-11110** | Used on main: 11100-11106, 11120-11125. #159 holds 11107-11108 (its plan's 2307-2308 after the #4007 move), #1222/#146/#150/#133/#147 hold 11126-11189, #739 holds 11190-11192. #155 takes 11111-11114 and #156 takes 11115-11118. Add the row to `docs/engineering/eventid-block-registry.md` in P10; re-check open plans first |
+| `Encina.Messaging` (`MessagingScheduling`, 11100-11199) | **11109-11110** | Used on main: 11100-11106, 11120-11125. #159 holds 11107-11108 (its plan's 2307-2308 after the #4007 move), #1222/#146/#150/#133/#147 hold 11126-11189, #739 holds 11190-11192. #155 takes 11111-11114 and #156 takes 11115-11118. Add the row to `docs/engineering/eventid-block-registry.md` in P12; re-check open plans first |
 
 ### Estimated File Count
 
@@ -402,8 +411,8 @@ REFERENCE FILES: src/Encina.Messaging/README.md, changelog.d/README.md
 <summary><strong>All phases</strong></summary>
 
 ```text
-PROJECT CONTEXT: Encina, .NET 10, pre-1.0, no backward compatibility. Rules in AGENTS.md. Issue #151, plan docs/plans/scheduling-grouping-implementation-plan-151.md. Confirm the maintainer's answers to Dilemmas 1 to 5 before starting.
-IMPLEMENTATION OVERVIEW: (P1-P6) GroupKey column and property on ADO.NET and Dapper; (P7-P9) EF Core, MongoDB, then IScheduledMessage; (P10) EnableGrouping, MaxMessagesPerGroup, partition and per-group DI scope; (P11) docs and benchmark.
+PROJECT CONTEXT: Encina, .NET 10, pre-1.0, no backward compatibility. Rules in AGENTS.md. Issue #151, plan docs/plans/scheduling-grouping-implementation-plan-151.md. Confirm the maintainer's answers to Dilemmas 1 to 6 before starting.
+IMPLEMENTATION OVERVIEW: (P1-P6) GroupKey column and property on ADO.NET and Dapper (PostgreSQL stores list their SELECT columns); (P7-P10) EF Core, MongoDB, then IScheduledMessage; (P11-P13) options, partition, per-group DI scope, cycle scenarios; (P14) docs and benchmark.
 KEY PATTERNS: Either everywhere; per-message outcomes unchanged; keys never logged; EventIds 11109-11110; both SQL scripts per provider; shared [Collection] fixtures; at most 15 files per pull request.
 REFERENCE FILES: src/Encina.Messaging/Scheduling/, src/Encina.ADO.SqlServer/Scheduling/, tests/Encina.IntegrationTests/Infrastructure/EntityFrameworkCore/Scheduling/
 ```
@@ -425,7 +434,7 @@ REFERENCE FILES: src/Encina.Messaging/Scheduling/, src/Encina.ADO.SqlServer/Sche
 | 7 | Distributed Locks | ⏭️ Defer | The cycle lock of #716 covers groups unchanged |
 | 8 | Transactions | ❌ N/A | A group is not a transaction under Dilemma 3 A; B would add it here |
 | 9 | Idempotency | ⏭️ Defer | #735 gives each member its own key; grouping does not change it |
-| 10 | Multi-Tenancy | ✅ Include | Tenant is part of the group identity (choice 6); the column is #739 |
+| 10 | Multi-Tenancy | ✅ Include | Tenant is part of the group identity (Dilemma 2 A or C); the column is #739 |
 | 11 | Module Isolation | ⏭️ Defer | The row has no `ModuleId`; #747 adds it and then joins the group identity |
 | 12 | Audit Trail | ⏭️ Defer | Processing audit is #749 |
 
@@ -433,14 +442,15 @@ REFERENCE FILES: src/Encina.Messaging/Scheduling/, src/Encina.ADO.SqlServer/Sche
 
 ## Prerequisites & Dependencies
 
-- #1222 (`ScheduleOptions`) for P10 under Dilemma 5 A. P1 to P9 do not need it.
-- Open plans that touch the same files: #1222, #735 (dispatcher signature), #1164 (context envelope and restore in the processor, plan PR #4814), #739, #716, #147/#301 (order of the due fetch). Whoever merges second rebases; the store `INSERT` lists collect each column.
+- #1222 (`ScheduleOptions`) for P11 under Dilemma 5 A. P1 to P10 do not need it.
+- #4858 (a store `Left` on an outcome write still counts as success) should land before P12, which edits the same orchestrator methods; grouping adds no new outcome write.
+- Open plans that touch the same files: #1222, #735 (dispatcher signature), #1164 (context envelope and restore in the processor, plan PR #4814), #739, #716, #147/#301 (order of the due fetch). Whoever merges second rebases; the store `INSERT` and `SELECT` lists collect each column.
 - No dependency on #155 or #156; the three touch `SchedulerOrchestrator.ProcessDueMessagesAsync`, so they are delivered one at a time.
 
 ---
 
 ## Next Steps
 
-1. The maintainer answers Dilemmas 1 to 5 when work starts.
-2. Adversarial review of choices 6 to 8, then the `Verified` lines.
+1. The maintainer answers Dilemmas 1 to 6 when work starts.
+2. Adversarial review of choices 7 and 8, then the `Verified` lines.
 3. Brief P1 once the decisions are recorded.
