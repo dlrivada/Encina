@@ -645,6 +645,19 @@ A **dangling citation** (an ID that no longer exists, or a field outside the sch
 
 GitHub Actions retains workflow artifacts for **90 days by default**. Once the artifacts for a given run expire, `gh run download` fails, the recalculation script prints `FAILED: Could not download artifacts for run {runId}` and that run counts as failed. The history entry remains in place with its old values, untouched, and the script ends with [exit code](#exit-code) 1. By default the script processes every run in the history, so a history with runs older than the retention window always ends with 1; use `--runs <N>` to stay inside the window.
 
+The tracked `docs/coverage/data/history.json` (the default of `--history`) is not current and its entries are all older than the window, so no N of 1 or more works with it: take the history from the `dashboard-data` branch. `--runs <N>` takes the last N entries that have a `runId`, and N is the number of such entries published within the last 90 days.
+
+```powershell
+New-Item -ItemType Directory -Force artifacts | Out-Null
+git fetch origin dashboard-data
+git show origin/dashboard-data:coverage/data/history.json | Set-Content artifacts/coverage-history.json
+$history = Get-Content artifacts/coverage-history.json -Raw | ConvertFrom-Json
+$n = @($history | Where-Object { $_.runId -and [datetime]$_.timestamp -gt (Get-Date).AddDays(-90) }).Count
+dotnet run .github/scripts/coverage-recalculate.cs -- --history artifacts/coverage-history.json --runs $n
+```
+
+The timestamp is the publication time, so an entry published by hand long after its run can still fail to download; lower N if the oldest one does.
+
 This is a hard constraint of the platform on the free tier. The performance measurement infrastructure (see ADR-025) addresses this for benchmarks and load tests by archiving raw data in an orphan git branch (`perf-raw`), which has no retention limit. For coverage, the equivalent solution would be to commit the Cobertura XMLs to a `coverage-raw` branch. This is a possible future improvement; it is not currently implemented because the coverage methodology has been stable enough that 90 days of recalculation window has sufficed.
 
 **What this means in practice:** if you change an obligations-related formula today and run `coverage-recalculate.cs`, you will update the values step 5 lists as rewritten, in history entries for runs up to ~90 days old. Older entries keep their pre-change values, as do the entries of runs that failed and the combined figures of an entry whose run lacks a published flag. The dashboard reads the history on the `dashboard-data` branch, so it changes only if the recalculated file is persisted there, which nothing does automatically. Once persisted, its historical trend graph shows a discontinuity at the 90-day boundary whenever a formula changes — and that discontinuity is visible precisely because the methodology is honest about what could and could not be reprocessed.
