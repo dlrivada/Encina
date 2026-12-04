@@ -2,6 +2,7 @@
 
 using Encina.Compliance.ProcessorAgreements;
 using Encina.Compliance.ProcessorAgreements.Abstractions;
+using Encina.Compliance.ProcessorAgreements.Aggregates;
 using Encina.Compliance.ProcessorAgreements.Events;
 using Encina.Compliance.ProcessorAgreements.Model;
 using Encina.Compliance.ProcessorAgreements.ReadModels;
@@ -359,6 +360,17 @@ public sealed class ProcessorAgreementAdvancedIntegrationTests
         var processorId = ValidDpaPipelineTestCommand.ProcessorId;
         using (var scope = provider.CreateScope())
         {
+            // A DPA is only executed for an existing processor of the caller's tenant (#3680), so the
+            // processor with the attribute's fixed id is registered first when an earlier run has not.
+            var processors = scope.ServiceProvider.GetRequiredService<IAggregateRepository<ProcessorAggregate>>();
+            if ((await processors.LoadAsync(processorId)).IsLeft)
+            {
+                var registered = await processors.CreateAsync(ProcessorAggregate.Register(
+                    processorId, "PipelineProc", "DE", null, null, 0,
+                    SubProcessorAuthorizationType.Specific, DateTimeOffset.UtcNow));
+                registered.IsRight.ShouldBeTrue($"registering the processor should succeed: {registered}");
+            }
+
             var ds = scope.ServiceProvider.GetRequiredService<IDPAService>();
             var executed = await ds.ExecuteDPAAsync(
                 processorId, FullyCompliantTerms(), false,

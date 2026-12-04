@@ -53,8 +53,9 @@ public sealed class QuartzGuardTests
         var sut = new QuartzNotificationJob<TestNotification>(encina,
             NullLogger<QuartzNotificationJob<TestNotification>>.Instance);
 
-        await Should.ThrowAsync<ArgumentNullException>(
+        var ex = await Should.ThrowAsync<ArgumentNullException>(
             () => sut.Execute(null!));
+        ex.ParamName.ShouldBe("context");
     }
 
     // ─── QuartzRequestJob constructor guards ───
@@ -93,8 +94,9 @@ public sealed class QuartzGuardTests
         var sut = new QuartzRequestJob<TestRequest, TestResponse>(encina,
             NullLogger<QuartzRequestJob<TestRequest, TestResponse>>.Instance);
 
-        await Should.ThrowAsync<ArgumentNullException>(
+        var ex = await Should.ThrowAsync<ArgumentNullException>(
             () => sut.Execute(null!));
+        ex.ParamName.ShouldBe("context");
     }
 
     // ─── EncinaQuartzOptions ───
