@@ -107,14 +107,15 @@ A wins when an application that replaced the generator must still be protected. 
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) All of them: the behavior removes `pattern` and also `pattern:d:*`** | A write through one version never leaves stale data in another; works when the write comes from background code with no version | One more pattern removal per attribute |
-| **B) Only the entries of the current version** | Fewer removals | Versions that read the same data serve stale entries until they expire |
+| **A) All of them, from every process: the behavior always removes `pattern` and also `pattern:d:*`** | Works when the writer shares the cache but registers no discriminator (a worker, a second service) or runs with no version | One more pattern removal per attribute, also for applications that use no discriminator |
+| **B) All of them, only where a `CachingOptions` flag is on or a discriminator is registered** | No extra removal elsewhere | Every process that writes to a shared cache must be configured; one that is not leaves `:d:*` entries stale, with no error |
+| **C) Only the entries of the current version** | Fewer removals | Versions that read the same data serve stale entries until they expire |
 
-### Chosen Option: **A — all discriminated entries** (recommended, pending the maintainer)
+### Chosen Option: **A — all discriminated entries, from every process** (recommended, pending the maintainer)
 
 ### Rationale
 
-A wins when versions are different shapes of the same data. B wins only if each version reads its own data store. Without the second removal, an exact template pattern (no `*`) cannot reach a suffixed key, the class of defect filed as #2436 and #3614. The extra removal runs only when at least one discriminator is registered, whatever the current request's version.
+A wins when several processes share a distributed cache, because the discriminator's only implementation lives in the ASP.NET Core versioning package. B wins for a single application where the extra removal is a measurable cost; the guide must then state the requirement and its limit. C wins only if each version reads its own data store. Without the second removal, an exact template pattern (no `*`) cannot reach a suffixed key, the class of defect filed as #2436 and #3614.
 
 **Class:** Dilemma
 
@@ -123,19 +124,31 @@ A wins when versions are different shapes of the same data. B wins only if each 
 <details>
 <summary><strong>5. The version and the idempotency key (Dilemma D5)</strong></summary>
 
+### What happens today when a key is reused against another request type
+
+This is the case of one request type per version (#348 Design Choice 2, option A). Neither key holds the request type: the distributed key is `{prefix}:{tenant}:{key}` and the Inbox key is the raw key. The outcomes below come from reading the code; none was run.
+
+| Store | Outcome |
+|-------|---------|
+| Memory cache provider | The cast `(T?)value` in `MemoryCacheProvider.GetAsync` should throw; the behavior swallows it (`ThrowOnCacheErrors` is false by default), so the handler runs **without idempotency** and the entry is overwritten |
+| Serializing cache providers | The other type's payload is likely deserialized into `TResponse` and replayed in the **wrong shape** |
+| Inbox | The stored response of the first type is deserialized into the second `TResponse` and replayed (#3437) |
+
+None of these fails closed, and no option below may leave them so.
+
 ### Options Considered
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) The version is part of the key identity: another version is another operation** | A response of one version is never replayed to another | A client that upgrades and retries the same key runs the operation twice; a delayed retry has no version and computes a different key unless [#1164](https://github.com/dlrivada/Encina/issues/1164) carries it; the composed Inbox `MessageId` can pass 255 characters; changes both behaviors and their tests on the 10 Inbox providers |
-| **B) The version is an input of the payload fingerprint of #3438: reuse against another version is rejected** | No double execution and no cross-version replay | Exists only if #3438 chooses a fingerprint; the Inbox would need a stored value on 10 providers (decided with #3437) |
-| **C) No version-specific key: request type scoping is #3437's and #3438's job; a request type shared by versions replays the first response** | No double execution; no code; the stored response has the same .NET type the caller expects | A shared type whose handler varies by version replays the older shape; until #3437 and #3438 land, two request types still share a key |
+| **A) The version is part of the key identity: another version is another operation** | A response of one version is never replayed to a request that carries another version | A client that upgrades and retries the same key runs the operation twice; a delayed retry has no version and computes a different key unless [#1164](https://github.com/dlrivada/Encina/issues/1164) carries it; the composed Inbox `MessageId` can pass 255 characters; changes both behaviors and their tests on the 10 Inbox providers; two request types with no version still collide, so reuse across types must be closed as well |
+| **B) The version is an input of the payload fingerprint of #3438: reuse against another version or type is refused** | No double execution and no cross-version replay: fails closed by construction | Exists only if #3438 chooses a fingerprint that covers the request type; the Inbox would need a stored value on 10 providers (decided with #3437) |
+| **C) No version-specific key: a request type shared by versions replays the first response; reuse across request types is closed by #3437 and #3438** | No double execution; no code here; for a shared type the stored response has the .NET type the caller expects | A shared type whose handler varies by version replays the older shape; closes the cross-type cases only if both issues are answered with request type scoping or refusal, which neither guarantees |
 
 ### Chosen Option: **C — no version-specific idempotency key** (recommended, pending the maintainer)
 
 ### Rationale
 
-A key names one intent of the client, so replaying the first result is the idempotent answer and running a payment twice is not. C wins when each contract version has its own request type (#348 Design Choice 2, option A) and the type scoping of #3437 and #3438 lands. B wins for payment style APIs that must refuse any reuse with a changed contract. A wins if versions are unrelated operations that happen to share keys. Under A or B, stop: the idempotency part must be re-planned after #3437 and #3438 are answered.
+A key names one intent of the client, so replaying the first result is the idempotent answer and running a payment twice is not. C wins when each contract version has its own request type and the maintainer answers #3437 and #3438 so that reuse across types is refused or kept separate. That is not given: #3438 option (c) leaves the key unchanged, and none of #3437's options (a), (b) or (c) as written includes the request type. If either answer lacks it, C does not fail closed: stop and re-plan. B wins for payment style APIs that must refuse any reuse with a changed contract. A wins if versions are unrelated operations that happen to share keys. Under A or B, stop: the idempotency part is re-planned after #3437 and #3438 are answered. Under every option, #4845 is not closed and no cross-version safety is claimed until a key reused against another request type is refused or separated in both stores.
 
 **Class:** Dilemma
 
@@ -271,8 +284,8 @@ A wins when the purpose is to contact or find whoever still calls. B wins when t
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `AddEncinaApiVersionCacheKeys()`, `AddEncinaTenantApiVersionPolicy<TPolicy>()`, `AddEncinaDeprecatedApiVersionAudit()`, each registering what it resolves** | No cost until asked for; provable with `ValidateOnBuild` | Three calls |
-| **B) All three switched on by `AddEncinaApiVersioning`** | One call | Behaviour and cost the application did not ask for |
+| **A) Each feature that ships gets its own opt-in registration, registering what it resolves** (under the recommended options: `AddEncinaApiVersionCacheKeys()`, `AddEncinaTenantApiVersionPolicy<TPolicy>()`, `AddEncinaDeprecatedApiVersionAudit()`) | No cost until asked for; provable with `ValidateOnBuild` | One call per feature |
+| **B) All of them switched on by `AddEncinaApiVersioning`** | One call | Behaviour and cost the application did not ask for |
 
 ### Chosen Option: **A — one opt-in registration each**
 
@@ -328,20 +341,20 @@ The purpose of the record is the caller and the version; anything else exceeds i
 </details>
 
 <details>
-<summary><strong>15. The policy contract returns Either</strong></summary>
+<summary><strong>15. Any policy contract Encina ships returns Either</strong></summary>
 
 ### Options Considered
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `ValueTask<Either<EncinaError, bool>>`** | Lookup failures are values with a code and a category | Callers match the result |
-| **B) `ValueTask<bool>` with exceptions for failures** | Shorter signature | Exceptions as control flow |
+| **A) `ValueTask<Either<EncinaError, T>>`, where Design Choice 6 decides `T`** | Lookup failures are values with a code and a category | Callers match the result |
+| **B) `ValueTask<T>` with exceptions for failures** | Shorter signature | Exceptions as control flow |
 
 ### Chosen Option: **A — Either**
 
 ### Rationale
 
-Encina operations return `Either`.
+Encina operations return `Either`. `T` is `bool` under Design Choice 6 option A and a decision value carrying the sunset date under option C.
 
 **Class:** Settled
 **Settled by:** AGENTS.md section 3 (Railway Oriented Programming, ADR-001)
@@ -354,7 +367,7 @@ Encina operations return `Either`.
 
 Each phase is one pull request, builds alone and lands in order. Phase 1 needs nothing from #192. Phases 2 to 5 need the #192 package, `IApiVersionContext`, middleware, diagnostics, the `ApiVersioning` EventId range and the contract and integration test project references (#192 Phases 1 to 3). Before starting each phase, read the maintainer's answers to the Dilemmas it names. Names and paths of the #192 package are those of its plan; if the merged code differs, follow the code.
 
-### Phase 1: Key discriminator in the core and the caching behaviors (pull request 1, 12 files, about 450 lines)
+### Phase 1: Key discriminator in the core and the caching behaviors (pull request 1, 15 files, about 500 lines)
 
 <details>
 <summary>Tasks</summary>
@@ -363,14 +376,17 @@ Each phase is one pull request, builds alone and lands in order. Phase 1 needs n
 2. `src/Encina/PublicAPI.Unshipped.txt`.
 3. `src/Encina.Caching/KeyGeneration/CacheKeyDiscriminator.cs`: `internal static class` with `string Append(string key, Type requestType, IReadOnlyList<IRequestKeyDiscriminator> discriminators)` (non-empty values, sorted ordinally, joined with `,`, escaped with `CacheKeyRedactor.EscapeSegment`, suffix `:d:{values}`; unchanged key when there are none) and `string AllPattern(string pattern)` returning `{pattern}:d:*`.
 4. `src/Encina.Caching/Behaviors/QueryCachingPipelineBehavior.cs`: new optional constructor parameter `IEnumerable<IRequestKeyDiscriminator>? discriminators = null`; append to the generated key before redaction and lookup.
-5. `src/Encina.Caching/Behaviors/CacheInvalidationPipelineBehavior.cs`: the same parameter; when at least one discriminator is registered, remove (and broadcast) `AllPattern(pattern)` after `pattern`, in the immediate and the delayed path.
-6. `src/Encina.Caching/PublicAPI.Unshipped.txt`: the two constructor signatures.
+5. `src/Encina.Caching/Behaviors/CacheInvalidationPipelineBehavior.cs`: always remove (and broadcast) `AllPattern(pattern)` after `pattern`, in the immediate and the delayed path, whether or not a discriminator is registered in this process (D4 option A; no constructor change).
+6. `src/Encina.Caching/PublicAPI.Unshipped.txt`: the changed constructor signature of the query caching behavior.
 7. `.github/coverage-manifest/Encina.Caching.json`.
 8. `.github/coverage-manifest/Encina.json`.
-9. `tests/Encina.UnitTests/Caching/KeyDiscriminatorBehaviorTests.cs`: key suffix, no discriminator keeps today's key, null and empty values ignored, order independence, invalidation removes both patterns, delayed invalidation.
-10. `tests/Encina.GuardTests/Caching/KeyDiscriminatorBehaviorGuardTests.cs`: constructors with null discriminators succeed; one `Handle` of each behavior with and without a discriminator.
+9. `tests/Encina.UnitTests/Caching/KeyDiscriminatorBehaviorTests.cs`: key suffix, no discriminator keeps today's key, null and empty values ignored, order independence, invalidation removes both patterns with no discriminator registered, delayed invalidation.
+10. `tests/Encina.GuardTests/Caching/KeyDiscriminatorBehaviorGuardTests.cs`: the query caching constructor with null discriminators succeeds; one `Handle` with and without a discriminator, and one invalidation.
 11. `tests/Encina.PropertyTests/Caching/CacheKeyDiscriminatorProperties.cs`: every appended key matches `AllPattern` of its base key; different values never give the same key; separator characters in a value cannot forge a segment.
 12. `changelog.d/4845-cache-key-discriminator.added.md`.
+13. `tests/Encina.UnitTests/Caching/CacheInvalidationPipelineBehaviorTests.cs`: expected removals now include the second pattern.
+14. `tests/Encina.UnitTests/Caching/CacheInvalidationBroadcastTests.cs`: the same for broadcasts.
+15. `tests/Encina.UnitTests/Caching/CacheLogRedactionTests.cs`: the same for the logged patterns.
 
 | File | unit | guard | contract | property | integration | Justification |
 |------|------|-------|----------|----------|-------------|---------------|
@@ -387,7 +403,7 @@ Integration targets rise in Phase 2, which holds the integration tests.
 <summary>Prompt for AI Agents — Phase 1</summary>
 
 ```text
-CONTEXT: Encina (.NET 10, nullable). Issue #4845, plan docs/plans/api-versioning-followups-implementation-plan-4845.md. Read the maintainer's answers to D1 to D4. If D2 or D3 is not option A, or D1 is C, stop: re-plan. If D4 is B, drop the second pattern removal.
+CONTEXT: Encina (.NET 10, nullable). Issue #4845, plan docs/plans/api-versioning-followups-implementation-plan-4845.md. Read the maintainer's answers to D1 to D4. If D2 or D3 is not option A, or D1 is C, stop: re-plan. If D4 is B, make the second removal conditional on the flag or a registered discriminator and document the requirement; if D4 is C, stop: re-plan.
 TASK: Execute the "Tasks" list of Phase 1: IRequestKeyDiscriminator in Encina and its use by QueryCachingPipelineBehavior and CacheInvalidationPipelineBehavior.
 KEY RULES: no change to keys when no discriminator is registered; no new log events; the ICacheProvider contract and the 8 providers are unchanged (keys are opaque strings); DI with no discriminator must resolve under ValidateOnBuild and ValidateScopes; PublicAPI files updated; zero warnings; CRAP <= 10 per changed method; at most 15 files. Check whether the #746 pull requests changed these behaviors first.
 REFERENCE FILES: src/Encina.Caching/Behaviors/; src/Encina.Caching/KeyGeneration/; src/Encina.Caching/ServiceCollectionExtensions.cs; .github/coverage-manifest/Encina.Caching.json.
@@ -408,7 +424,7 @@ REFERENCE FILES: src/Encina.Caching/Behaviors/; src/Encina.Caching/KeyGeneration
 6. `tests/Encina.UnitTests/AspNetCore/Versioning/ApiVersionKeyDiscriminatorTests.cs`, including the `ValidateOnBuild` and `ValidateScopes` provider.
 7. `tests/Encina.GuardTests/AspNetCore/Versioning/ApiVersionKeyDiscriminatorGuardTests.cs`: null `services`; the discriminator resolved without a request returns null.
 8. `tests/Encina.ContractTests/AspNetCore/Versioning/RequestKeyDiscriminatorContractTests.cs`: resolved from a real provider, null without a version, stable and non-empty with one, singleton-safe.
-9. `tests/Encina.IntegrationTests/AspNetCore/Versioning/ApiVersionCacheKeyIntegrationTests.cs` (TestHost, memory cache): one request type served by two versions gives two entries; a command invalidates both; with distributed idempotency, the same key and request type under another version replays the stored response (pins D5 option C).
+9. `tests/Encina.IntegrationTests/AspNetCore/Versioning/ApiVersionCacheKeyIntegrationTests.cs` (TestHost, memory cache): one request type served by two versions gives two entries; a command invalidates both; with distributed idempotency, the same key and request type under another version replays the stored response (pins D5 option C for a shared type only; it proves nothing about reuse across request types).
 10. `tests/Encina.IntegrationTests/Infrastructure/Caching/DiscriminatedKeyInvalidationIntegrationTests.cs` (`RedisFixture` collection style of the folder): `pattern:d:*` removes suffixed keys for the Memory, Hybrid and Redis providers and for the Garnet, Valkey, Dragonfly and KeyDB registrations (each resolves `RedisCacheProvider`; same Redis container). Memcached is not implemented ([#277](https://github.com/dlrivada/Encina/issues/277)): record it in the file.
 11. `tests/Encina.IntegrationTests/Encina.IntegrationTests.csproj`: references to the four Redis-compatible packages.
 12. `changelog.d/4845-api-version-cache-keys.added.md`.
@@ -427,7 +443,7 @@ REFERENCE FILES: src/Encina.Caching/Behaviors/; src/Encina.Caching/KeyGeneration
 
 ```text
 CONTEXT: Phase 1 of docs/plans/api-versioning-followups-implementation-plan-4845.md and #192 pull requests 1 to 3 are merged. Read the maintainer's answers to D1 and D5.
-TASK: Execute the "Tasks" list of Phase 2. If D5 is A or B, stop before task 9's idempotency case: the idempotency part must be re-planned. If D1 is B, the discriminator reads the ApiVersionAttribute instances of requestType (cached per type) and returns null when there are fewer than two.
+TASK: Execute the "Tasks" list of Phase 2. If D5 is A or B, stop before task 9's idempotency case: the idempotency part must be re-planned. If #192 D7 is not option A, stop: a request that sends no version would share the unversioned key. If D1 is B, the discriminator reads the ApiVersionAttribute instances of requestType (cached per type) and returns null when there are fewer than two.
 KEY RULES: no change in Encina.Messaging; no provider-specific code; integration tests use the shared collection fixtures; Shouldly through Encina.Testing.Shouldly; [Trait("Category", "Integration")]; at most 15 files. Note #2402 (HybridCacheProvider removes only tracked keys): assert within one instance.
 REFERENCE FILES: src/Encina.AspNetCore.Versioning/; src/Encina.Caching/Behaviors/DistributedIdempotencyPipelineBehavior.cs; tests/Encina.IntegrationTests/Infrastructure/Caching/; src/Encina.Caching.Garnet/ServiceCollectionExtensions.cs.
 ```
@@ -442,7 +458,7 @@ REFERENCE FILES: src/Encina.AspNetCore.Versioning/; src/Encina.Caching/Behaviors
 1. `src/Encina.AspNetCore.Versioning/Tenancy/ITenantApiVersionPolicy.cs`: `ValueTask<Either<EncinaError, bool>> IsAllowedAsync(string tenantId, ApiVersion version, CancellationToken cancellationToken)`.
 2. `Tenancy/TenantApiVersionPolicyOptions.cs`: `bool AllowRequestsWithoutTenant { get; set; }` (default false, the explicit opt-out).
 3. `Tenancy/ApiVersioningErrorCodes.cs`: `encina.versioning.version_not_allowed_for_tenant` (`ErrorCategory.Forbidden`).
-4. `ApiVersioningMiddleware.cs`: when `CurrentVersion` is set and an `ITenantApiVersionPolicy` is registered, read the tenant from `IRequestContextAccessor`; deny (403 problem details, `errorCode` extension) on no tenant (unless the opt-out, logged), on `false` and on `Left`; log codes only. A policy exception is not caught (the request fails). The #192 telemetry still counts the call.
+4. `ApiVersioningMiddleware.cs`: when `CurrentVersion` is set (under #192 D7 option A it is the version that selected the endpoint, so an assumed default is gated too) and an `ITenantApiVersionPolicy` is registered, read the tenant from `IRequestContextAccessor`; deny (403 problem details, `errorCode` extension) on no tenant (unless the opt-out, logged), on `false` and on `Left`; log codes only. A policy exception is not caught (the request fails). The #192 telemetry still counts the call.
 5. `ApiVersioningServiceCollectionExtensions.cs`: `IServiceCollection AddEncinaTenantApiVersionPolicy<TPolicy>(this IServiceCollection services, Action<TenantApiVersionPolicyOptions>? configure = null) where TPolicy : class, ITenantApiVersionPolicy` (`TryAddScoped`, options, and `AddEncinaRequestIdentity()`, which registers `IRequestContextAccessor`).
 6. `Diagnostics/ApiVersioningLogMessages.cs`: 60552 `TenantApiVersionDenied` (Warning), 60553 `TenantApiVersionPolicyFailed` (Error, error code only), 60554 `TenantApiVersionCheckBypassed` (Warning). Inside the `ApiVersioning` range (60550-60599) that #192 registers.
 7. `Diagnostics/ApiVersioningDiagnostics.cs`: `Counter<long> encina.api_versioning.tenant_rejections` tagged with `api.version` only (no tenant tag).
@@ -451,7 +467,7 @@ REFERENCE FILES: src/Encina.AspNetCore.Versioning/; src/Encina.Caching/Behaviors
 10. `tests/Encina.UnitTests/AspNetCore/Versioning/TenantApiVersionPolicyMiddlewareTests.cs`, including the DI validation test and the no-tenant, `Left` and opt-out cases.
 11. `tests/Encina.GuardTests/AspNetCore/Versioning/TenantApiVersionPolicyGuardTests.cs`.
 12. `tests/Encina.ContractTests/AspNetCore/Versioning/TenantApiVersionPolicyContractTests.cs`: the middleware treats `true`, `false` and `Left` from any policy as allow, deny and deny.
-13. `tests/Encina.IntegrationTests/AspNetCore/Versioning/TenantApiVersionPolicyIntegrationTests.cs` (TestHost with `UseEncinaContext` before `UseEncinaApiVersioning`): two tenants, different allowed versions; a version-neutral endpoint is not gated.
+13. `tests/Encina.IntegrationTests/AspNetCore/Versioning/TenantApiVersionPolicyIntegrationTests.cs` (TestHost with `UseEncinaContext` before `UseEncinaApiVersioning`): two tenants, different allowed versions; a restricted tenant that sends no version and is routed to a default it may not use is denied; a version-neutral endpoint is not gated.
 14. `changelog.d/4845-tenant-api-version-policy.added.md`.
 
 | File | unit | guard | contract | property | integration | Justification |
@@ -462,6 +478,7 @@ REFERENCE FILES: src/Encina.AspNetCore.Versioning/; src/Encina.Caching/Behaviors
 | `ApiVersioningMiddleware.cs` | 95 | 70 | 60 | 0 | 85 | Targets of #192, contract and integration raised |
 | `ApiVersioningServiceCollectionExtensions.cs` | 95 | 90 | 60 | 0 | 80 | Existing targets |
 | `Diagnostics/ApiVersioningDiagnostics.cs` | 100 | 0 | 0 | 0 | 80 | No parameters, so no guard test targets it |
+| `Diagnostics/ApiVersioningLogMessages.cs` | 0 | 0 | 0 | 0 | 0 | Source generated, no coverable lines |
 
 </details>
 
@@ -469,7 +486,7 @@ REFERENCE FILES: src/Encina.AspNetCore.Versioning/; src/Encina.Caching/Behaviors
 <summary>Prompt for AI Agents — Phase 3</summary>
 
 ```text
-CONTEXT: Phase 2 of docs/plans/api-versioning-followups-implementation-plan-4845.md is merged. Read the maintainer's answers to D6 and D7. If D6 is B or C, or #192 D4 chose a behavior instead of a middleware, stop: re-plan.
+CONTEXT: Phase 2 of docs/plans/api-versioning-followups-implementation-plan-4845.md is merged. Read the maintainer's answers to D6 and D7. If D6 is B or C, #192 D4 chose a behavior instead of a middleware, or #192 D7 is not option A, stop: re-plan so that the gate uses the version that selected the endpoint, never only the version the client sent.
 TASK: Execute the "Tasks" list of Phase 3. Under D7 option B use ErrorCategory.InvalidRequest and status 400.
 KEY RULES: fail closed (AGENTS.md section 3); EncinaError.Message never reaches logs or tags; EventIds 60552-60554 packed after #192's 60550-60551 (check they are still free); [LoggerMessage]; no tenant id as a metric tag; no exception swallowed; CRAP <= 10 per changed method; at most 15 files.
 REFERENCE FILES: src/Encina.AspNetCore.Versioning/ApiVersioningMiddleware.cs; src/Encina/Abstractions/IRequestContextAccessor.cs; src/Encina.AspNetCore/EncinaContextMiddleware.cs; docs/engineering/eventid-block-registry.md.
@@ -489,7 +506,7 @@ REFERENCE FILES: src/Encina.AspNetCore.Versioning/ApiVersioningMiddleware.cs; sr
 5. `Diagnostics/ApiVersioningLogMessages.cs`: 60555 `DeprecatedApiVersionAuditFailed` (Warning, error code only).
 6. `PublicAPI.Unshipped.txt`.
 7. `.github/coverage-manifest/Encina.AspNetCore.Versioning.json`.
-8. `tests/Encina.UnitTests/AspNetCore/Versioning/DeprecatedApiVersionAuditTests.cs`: entry fields, both failure modes, no entry for a supported version, DI validation and registration order against a store registered before and after.
+8. `tests/Encina.UnitTests/AspNetCore/Versioning/DeprecatedApiVersionAuditTests.cs`: entry fields, both failure modes, an entry when no version is sent and the assumed default is deprecated, no entry for a supported version, DI validation and registration order against a store registered before and after.
 9. `tests/Encina.GuardTests/AspNetCore/Versioning/DeprecatedApiVersionAuditGuardTests.cs`.
 10. `tests/Encina.IntegrationTests/AspNetCore/Versioning/DeprecatedApiVersionAuditIntegrationTests.cs` (TestHost, in-memory store; the persisted stores are unchanged and keep their own tests).
 11. `changelog.d/4845-deprecated-api-version-audit.added.md`.
@@ -499,6 +516,7 @@ REFERENCE FILES: src/Encina.AspNetCore.Versioning/ApiVersioningMiddleware.cs; sr
 | `Audit/DeprecatedApiVersionAuditor.cs` | 95 | 60 | 0 | 0 | 80 | Internal; guard tests drive it through the registration |
 | `ApiVersioningMiddleware.cs` | 95 | 70 | 60 | 0 | 85 | Existing targets |
 | `ApiVersioningServiceCollectionExtensions.cs` | 95 | 90 | 60 | 0 | 80 | Existing targets |
+| `Diagnostics/ApiVersioningLogMessages.cs` | 0 | 0 | 0 | 0 | 0 | Source generated, no coverable lines |
 
 </details>
 
@@ -507,7 +525,7 @@ REFERENCE FILES: src/Encina.AspNetCore.Versioning/ApiVersioningMiddleware.cs; sr
 
 ```text
 CONTEXT: Phase 3 of docs/plans/api-versioning-followups-implementation-plan-4845.md is merged. Read the maintainer's answers to D8 to D11.
-TASK: Execute the "Tasks" list of Phase 4. If D8 is C, drop the phase. If D8 is B, D9 is B or C, or D10 is B, stop: re-plan. Under D11 option B leave IpAddress and UserAgent null.
+TASK: Execute the "Tasks" list of Phase 4. If D8 is C, drop the phase. If D8 is B, D9 is B or C, D10 is B, or #192 D7 is not option A (calls with no version sent would go unrecorded), stop: re-plan. Under D11 option B leave IpAddress and UserAgent null.
 KEY RULES: no payload, path value or query string in the entry; a failed write is never silent; suppress any ambient transaction as AuditPipelineBehavior does; TimeProvider only; DI test with ValidateOnBuild and ValidateScopes; no change to any audit store; EventId 60555 inside the registered range; at most 15 files.
 REFERENCE FILES: src/Encina.Security.Audit/AuditPipelineBehavior.cs; src/Encina.Security.Audit/OperationAuditEntry.cs; src/Encina.Security.Audit/DefaultOperationAuditEntryFactory.cs; src/Encina.Security.Audit/ServiceCollectionExtensions.cs; src/Encina.Security.Audit/OperationAuditStoreRegistration.cs.
 ```
@@ -525,7 +543,7 @@ REFERENCE FILES: src/Encina.Security.Audit/AuditPipelineBehavior.cs; src/Encina.
 4. `tests/Encina.LoadTests/AspNetCore/Versioning/ApiVersioningFollowups.md`: load test justification.
 5. `tests/Encina.BenchmarkTests/AspNetCore/Versioning/ApiVersioningFollowups.md`: benchmark justification.
 
-Pull requests 1 to 4 say `Refs #4845`; this one says `Fixes #4845`.
+Pull requests 1 to 4 say `Refs #4845`. This one says `Fixes #4845` only if, in both idempotency stores, a key reused against another request type is already refused or separated (Design Choice 5); otherwise it says `Refs #4845`, and the guide states the three outcomes of that case as open defects.
 
 </details>
 
@@ -578,10 +596,10 @@ REFERENCE FILES: src/Encina.AspNetCore.Versioning/; src/Encina.Caching/Behaviors
 | Category | Files | Notes |
 |----------|-------|-------|
 | Production code and project files | 18 | Core interface, caching behaviors and helper, versioning package additions |
-| Tests (including test project files) | 16 | unit, guard, contract, property, integration |
+| Tests (including test project files) | 19 | unit, guard, contract, property, integration |
 | Documentation, metadata and justifications | 20 | PublicAPI, manifests, changelog, guide, README, inventory, `.md` justifications |
 
-Counts are per pull request touch: 12, 12, 14, 11 and 5 files.
+Counts are per pull request touch: 15, 12, 14, 11 and 5 files.
 
 ### Test types not implemented
 
@@ -602,7 +620,7 @@ PROJECT CONTEXT: Encina is a pre-1.0 .NET 10 CQRS library with Either<EncinaErro
 
 IMPLEMENTATION OVERVIEW: Phase 1 adds IRequestKeyDiscriminator to the core and applies it in the two caching behaviors. Phase 2 implements it in Encina.AspNetCore.Versioning and proves it on the caching providers. Phase 3 adds the fail-closed tenant version gate (EventIds 60552-60554). Phase 4 records calls to deprecated versions through IOperationAuditStore (EventId 60555). Phase 5 documents. No version-specific idempotency key under the recommended D5. One pull request per phase; read the maintainer's answers to D1 to D11 first.
 
-KEY PATTERNS: opt-in AddEncina* with TryAdd and a ValidateOnBuild and ValidateScopes test; unchanged keys when nothing is registered; fail closed for the tenant gate; error codes, never messages, in logs; per-file per-flag targets as listed; at most 15 files and 1500 changed lines per pull request.
+KEY PATTERNS: opt-in AddEncina* with TryAdd and a ValidateOnBuild and ValidateScopes test; unchanged keys when nothing is registered; invalidation also removes pattern:d:* in every process; fail closed for the tenant gate, including calls that send no version; error codes, never messages, in logs; per-file per-flag targets as listed; at most 15 files and 1500 changed lines per pull request.
 
 REFERENCE FILES: docs/plans/api-versioning-followups-implementation-plan-4845.md; docs/plans/api-versioning-helpers-implementation-plan-192.md; src/Encina.Caching/Behaviors/; src/Encina.Security.Audit/; AGENTS.md.
 ```
@@ -623,7 +641,7 @@ REFERENCE FILES: docs/plans/api-versioning-followups-implementation-plan-4845.md
 | 6 | Resilience | ❌ | Encina calls no external system; resilience of a policy lookup is the application's |
 | 7 | Distributed Locks | ❌ | No shared state under D8 option A (option B would need one) |
 | 8 | Transactions | ✅ | The audit write runs outside any ambient transaction, as `AuditPipelineBehavior` does (Phase 4) |
-| 9 | Idempotency | ✅ | Behaviour across versions decided, documented and pinned by a test (Design Choice 5, Phases 2 and 5); key scoping defects stay in #3437 and #3438 |
+| 9 | Idempotency | ✅ | Behaviour across versions of a shared type documented and pinned by a test (Design Choice 5, Phases 2 and 5); reuse across request types is open until #3437 and #3438 close it, and blocks closing #4845 |
 | 10 | Multi-Tenancy | ✅ | Tenant version gate (Phase 3); tenant segment of cache keys is unchanged; the audit entry carries `TenantId` |
 | 11 | Module Isolation | ❌ | Versions are declared per endpoint; the module segment of cache keys is #746 and composes with the suffix |
 | 12 | Audit Trail | ✅ | Calls to deprecated versions recorded (Phase 4) |
@@ -632,14 +650,14 @@ REFERENCE FILES: docs/plans/api-versioning-followups-implementation-plan-4845.md
 
 ## Prerequisites & Dependencies
 
-- **#192** pull requests 1 to 3 (blocking for Phases 2 to 5) and the maintainer's answers to its D1, D2, D4 and D7: if D1 is "extend `Encina.AspNetCore`", paths move; if D2 is "copy into `IRequestContext.Metadata`", the discriminator reads that instead; if D4 is a pipeline behavior, Phases 3 and 4 are re-planned.
-- **#348**: not blocking. Its D2 option A (one request type per version) is what makes Design Choice 5 option C safe.
-- **#3437** and **#3438** (epic #3452): the request type scoping that Design Choice 5 option C relies on. Until they land, the documentation must not claim cross-version safety for idempotency keys.
+- **#192** pull requests 1 to 3 (blocking for Phases 2 to 5) and the maintainer's answers to its D1, D2, D4 and D7: if D1 is "extend `Encina.AspNetCore`", paths move; if D2 is "copy into `IRequestContext.Metadata`", the discriminator reads that instead; if D4 is a pipeline behavior, Phases 3 and 4 are re-planned; if D7 is not option A (the version that selected the endpoint, including an assumed default), Phases 2 to 4 are re-planned, because a client could skip the tenant gate and the audit, and share cache keys, by sending no version.
+- **#348**: not blocking. Under its D2 option A (one request type per version) a reused idempotency key meets the cross-type outcomes of Design Choice 5.
+- **#3437** and **#3438** (epic #3452): **blocking for closing #4845** and for any claim of cross-version safety. Neither guarantees request type scoping today (both are undecided Dilemmas); Design Choice 5 option C holds only if both answers refuse or separate reuse across request types.
 - **#2452**, **#3439**, **#334**: other changes to the distributed idempotency behavior; this plan changes none of it.
 - **#746**: changes the generators; the suffix of Phase 1 composes with its module segment. **#3614**, **#2436**, **#2402**: existing invalidation defects that apply to suffixed keys as to any key.
 - **#1164**: a version carried with background messages would let background work separate cache entries; not required.
 - **#2620**: records that handler-level versioning was rejected for the CQRS core; this plan adds no version routing and the core interface knows nothing about versions.
-- **Follow-up**: the default cache key uses the simple type name, so two request types with the same name in different namespaces can share an entry (independent of this feature; report filed as a follow-up issue).
+- **#4852** (bug): the default cache key uses the simple type name, so two request types with the same name in different namespaces can share an entry. Independent of this feature, but likely with one request type per version.
 
 ---
 
