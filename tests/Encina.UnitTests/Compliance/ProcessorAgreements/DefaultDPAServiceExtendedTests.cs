@@ -44,9 +44,11 @@ public sealed class DefaultDPAServiceExtendedTests
         _sut = new DefaultDPAService(
             _repository,
             _readModelRepository,
+            Substitute.For<IAggregateRepository<ProcessorAggregate>>(),
             _cache,
             _timeProvider,
             _options,
+            Substitute.For<IRequestContextAccessor>(),
             _logger);
     }
 
