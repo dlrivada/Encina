@@ -16,7 +16,7 @@ Specification keyset pagination (`ApplyKeysetPagination`) accepts one key select
 - **Today**: `QuerySpecification<T>` exposes `KeysetProperty` and `LastKeyValue`. The six `SpecificationSqlBuilder` classes, the EF Core `SpecificationEvaluator` and the MongoDB `SpecificationFilterBuilder` all call the shared `IsKeysetDescending` extension (#3154) and compare one column.
 - **After**: every provider reads one normalized keyset (ordered columns, per-column direction, cursor values, paging direction) from a shared resolver and builds the same compound predicate.
 - **Related work that already exists**: `CursorPaginationHelper` (6 ADO.NET and Dapper packages) and the EF Core and MongoDB cursor extensions page compound keys over raw table or `IQueryable` calls, not over specifications. MongoDB already has `BuildCompoundKeysetFilter`.
-- **Estimated scope**: about 120 file changes and 4,000 lines (mostly tests) across 14 pull requests, each within 15 files and 1,500 lines.
+- **Estimated scope**: about 150 file changes and 10,000 lines (mostly tests) across 14 pull requests, each within 15 files and 1,500 lines.
 - **Affected packages**: `Encina.DomainModeling`, `Encina.ADO.{SqlServer,PostgreSQL,MySQL}`, `Encina.Dapper.{SqlServer,PostgreSQL,MySQL}`, `Encina.EntityFrameworkCore`, `Encina.MongoDB`.
 - **Event IDs**: none (no new logging).
 
@@ -55,7 +55,7 @@ The "Backward page restore" column is the recommendation of Design Choice 2.
 
 We recommend A: the one rule keyset paging needs is that the filter follows the sort order, and A makes that true by construction instead of by a check. B wins when specifications are built from external input (a cursor token decoded into one object) or when the key order must differ from what `ApplyThenBy` can express. C wins when most specifications keep one key and the smallest diff matters.
 
-All three options feed the same normalized keyset (Design Choice 4), so Phases 1 to 6 do not depend on the answer. Only the public method of Phase 7, and the migration of Phases 8 and 9, change.
+**This answer is needed before Phase 1.** The input that Phase 1 adds to `IQuerySpecification<T>` depends on it: positional values read against the ordering (A), a keyset value object (B), or a list of columns checked against the ordering (C). Only the output of the resolver (`SpecificationKeyset<T>`) is the same in the three, so Phases 2 to 6, which read nothing else, do not change. The phases below are written for the recommendation.
 
 </details>
 
@@ -70,7 +70,7 @@ A backward page must be selected with the inverted order, otherwise `LIMIT` retu
 
 | Option | Pros | Cons |
 |---|---|---|
-| **A) Specification order, restored next to the query**: SQL derived table, EF Core subquery, MongoDB reversal in the evaluator | Every caller of the builders and evaluators gets rows in the declared order; one change per builder covers repository, sharded and unit-of-work paths | An extra sort of one page in the database; MongoDB `GetFindFluent` still returns inverted rows and must say so |
+| **A) Specification order, restored next to the query**: SQL derived table, EF Core subquery, MongoDB reversal in the evaluator | Every caller of the builders and evaluators gets rows in the declared order; one change per builder covers the repository and unit-of-work paths and each shard's query | An extra sort of one page in the database; MongoDB `GetFindFluent` still returns inverted rows and must say so; it does not solve the merge across shards (Design Choice 10) |
 | **B) Specification order, reversed in memory at each materialization site** | Simplest SQL; matches `CursorPaginationHelper` | Many sites to change; callers of the builders and of `SpecificationEvaluator.GetQuery` receive inverted rows |
 | **C) Inverted order, documented** | No extra work or cost | The same specification returns rows in an order different from its `OrderBy`; every caller must reverse |
 
@@ -78,7 +78,7 @@ A backward page must be selected with the inverted order, otherwise `LIMIT` retu
 
 ### Rationale
 
-We recommend A because `SpecificationSqlBuilder.BuildSelectStatement` and `SpecificationEvaluator` are the single points all repository paths use. B wins if the derived table proves to defeat an index plan or EF Core cannot translate the composed query on one of the three databases. C wins for a streaming consumer that wants the nearest rows first.
+We recommend A because `SpecificationSqlBuilder.BuildSelectStatement` and `SpecificationEvaluator` are the points the repository paths use (after the prerequisites #4842, #4830 and #4843, which today bypass ordering). B wins if the derived table proves to defeat an index plan or EF Core cannot translate the composed query on one of the three databases. C wins for a streaming consumer that wants the nearest rows first.
 
 </details>
 
@@ -167,7 +167,7 @@ The rule leaves no other option. Oracle and SQLite are out of the matrix (ADR-00
 
 ### Rationale
 
-Rejected shapes: a keyset without an explicit ordering, a number of cursor values different from the number of key columns, a computed key selector, and a key column that is not part of the ordering. Argument errors (`take <= 0`, an empty value list) stay `ArgumentException` at construction, as `ApplyKeysetPagination` already does.
+Rejected shapes, under every answer to Design Choice 1: a keyset without an explicitly declared order, cursor values that do not match the key columns, and a computed key selector. Option-specific mismatches (for C, columns that differ from the ordering) are rejected the same way. Argument errors (`take <= 0`, an empty value list) stay `ArgumentException` at construction, as `ApplyKeysetPagination` already does.
 
 </details>
 
@@ -237,9 +237,34 @@ In Phases 1 to 6 `QuerySpecification` returns `null` and `Forward` for the new m
 
 </details>
 
+<details>
+<summary><strong>10. A keyset page over several shards</strong></summary>
+
+**Class:** Dilemma
+
+The sharded repositories (8) run the specification on each shard and pass the results to `ScatterGatherResultMerger.MergeAndOrder`, which concatenates and re-sorts but never applies the keyset `Take`. A page can hold up to `take` times the number of shards. Going forward the page is the head of that list; going backward, the rows nearest the cursor are its tail.
+
+### Options Considered
+
+| Option | Pros | Cons |
+|---|---|---|
+| **A) The merger trims a keyset page**: first `take` rows when forward, last `take` when backward | The caller gets one correct page, the same size as without sharding | The merger sorts in memory with .NET comparison, so for string keys it can disagree with the database collation and trim the wrong rows; it must compare strings as the database does or reject string keys on sharded queries |
+| **B) Reject keyset specifications on sharded queries** with a `Left` | Nothing can be silently wrong | Removes keyset paging that returns rows today |
+| **C) Keep the untrimmed list and document how to cut it** | No change to the merger | Every caller must cut head or tail by direction; easy to read the wrong end |
+
+### Chosen Option: **A — The merger trims a keyset page** (recommended, pending the maintainer)
+
+### Rationale
+
+We recommend A: each shard returns its `take` rows nearest the cursor, so the global page is inside the union. B wins if the string comparison cannot be matched to the databases. C wins for callers that want to keep per-shard surplus for their next page.
+
+</details>
+
 ---
 
 ## Implementation Phases
+
+Before Phase 1 starts: the maintainer has answered Design Choices 1, 7 and 10 (and 2 and 3 before Phase 2), and the prerequisites #4831, #4830, #4842 and #4843 are merged (see Prerequisites).
 
 Common rules for every phase: .NET 10, nullable enabled, zero warnings, CRAP of changed methods at most 10, public API tracked in `PublicAPI.Unshipped.txt`, per-flag targets in `.github/coverage-manifest/{Package}.json` (never lowered), at most 15 files and 1,500 lines per pull request. Merge order with the plan of #3150 (it edits the same six builders): rebase on whichever lands first.
 
@@ -248,14 +273,15 @@ Common rules for every phase: .NET 10, nullable enabled, zero warnings, CRAP of 
 <details>
 <summary>Tasks</summary>
 
-1. New `src/Encina.DomainModeling/SpecificationKeyset.cs` (namespace `Encina.DomainModeling`):
-   - `public sealed record SpecificationKeysetColumn<T>(Expression<Func<T, object>> Selector, bool Descending, object? LastValue)`
-   - `public sealed record SpecificationKeyset<T>(IReadOnlyList<SpecificationKeysetColumn<T>> Columns, CursorDirection Direction, bool HasCursor)` with `bool UsesGreaterThan(int index)` (`Descending == (Direction == Backward)`) and `bool SortsDescending(int index)` (`Descending != (Direction == Backward)`).
-2. `ISpecification.cs`: add `IReadOnlyList<object>? LastKeyValues { get; }` and `CursorDirection KeysetDirection { get; }` to `IQuerySpecification<T>`. `Specification.cs`: implement both with private setters, always `null` and `Forward` in this phase.
-3. `QuerySpecificationKeysetExtensions.cs`: add `SpecificationKeyset<T>? ResolveKeyset()`. `null` when keyset paging is off. With `KeysetProperty` set: one column, today's rules (#3154), `Forward`. Otherwise: columns from `OrderBy`/`OrderByDescending`, then `ThenByExpressions`, then `ThenByDescendingExpressions` (the order the builders emit), zipped with `LastKeyValues`. Apply the rejections of Design Choices 6 and 7. Split into small methods.
-4. `PublicAPI.Unshipped.txt`, manifest entries, unit tests `tests/Encina.UnitTests/DomainModeling/SpecificationKeysetTests.cs`, guard tests `tests/Encina.GuardTests/DomainModeling/SpecificationKeysetGuardTests.cs`, property cases in `tests/Encina.PropertyTests/Database/Specification/SpecificationPropertyTests.cs` (column order and operator invariants for all direction mixes).
+1. New `src/Encina.DomainModeling/SpecificationKeyset.cs` (namespace `Encina.DomainModeling`), sealed records with explicit validating constructors (`ArgumentNullException` for a null selector or column list, `ArgumentException` for an empty list):
+   - `SpecificationKeysetColumn<T>`: `Expression<Func<T, object>> Selector`, `bool Descending`, `object? LastValue`
+   - `SpecificationKeyset<T>`: `IReadOnlyList<SpecificationKeysetColumn<T>> Columns`, `CursorDirection Direction`, `bool HasCursor`, with `bool UsesGreaterThan(int index)` (`Descending == (Direction == Backward)`) and `bool SortsDescending(int index)` (`Descending != (Direction == Backward)`), both rejecting an index out of range.
+2. `ISpecification.cs`: add the input of the answer to Design Choice 1 to `IQuerySpecification<T>`. For A: `IReadOnlyList<object>? LastKeyValues { get; }` and `CursorDirection KeysetDirection { get; }`. For B: a keyset value object member. For C: a list of columns. `Specification.cs`: implement it with no public way to set it in this phase.
+3. `QuerySpecificationKeysetExtensions.cs`: add `SpecificationKeyset<T>? ResolveKeyset()`. `null` when keyset paging is off. With `KeysetProperty` set: one column with today's rules (#3154), `Forward`; today's acceptance of an unordered specification stays for this shape until #3256 fixes it. Otherwise (for A): columns from `OrderBy`/`OrderByDescending`, then `ThenByExpressions`/`ThenByDescendingExpressions` in the order #4831 gives them, zipped with `LastKeyValues`; an unordered specification is rejected. Apply the rejections of Design Choices 6 and 7. Split into small methods.
+4. `Sharding/ScatterGatherResultMerger.cs`: apply the answer to Design Choice 10 using `ResolveKeyset()` (for A: head of the merged list when forward, tail when backward, after merging in the declared order).
+5. `PublicAPI.Unshipped.txt`, manifest entries, unit tests `tests/Encina.UnitTests/DomainModeling/SpecificationKeysetTests.cs` and `.../Sharding/ScatterGatherResultMergerTests.cs`, guard tests `tests/Encina.GuardTests/DomainModeling/SpecificationKeysetGuardTests.cs`, property cases in `tests/Encina.PropertyTests/Database/Specification/SpecificationPropertyTests.cs` (column order and operator invariants for all direction mixes), contract tests `tests/Encina.ContractTests/DomainModeling/SpecificationKeysetContractTests.cs` that run `ResolveKeyset()` on every shape, so the contract targets hold in this pull request.
 
-Size: 9 files, about 600 lines.
+Size: 12 files, about 900 lines.
 </details>
 
 <details>
@@ -263,7 +289,7 @@ Size: 9 files, about 600 lines.
 
 ```text
 CONTEXT: Encina issue #3200, plan docs/plans/keyset-compound-pagination-implementation-plan-3200.md. Single-column specification keyset paging exists (QuerySpecificationKeysetExtensions.IsKeysetDescending, #3154). This pull request adds the normalized model only.
-TASK: Add SpecificationKeyset<T>, SpecificationKeysetColumn<T>, the two interface members, and ResolveKeyset(), as listed in Phase 1 Tasks, with unit, guard and property tests, PublicAPI lines and manifest entries. Do not add a public method that sets LastKeyValues and do not change any provider.
+TASK: Check that #4831, #4830, #4842 and #4843 are merged and that Design Choices 1, 7 and 10 are answered. Add SpecificationKeyset<T>, SpecificationKeysetColumn<T>, the interface input of Design Choice 1, ResolveKeyset() and the merger change of Design Choice 10, as listed in Phase 1 Tasks, with unit, guard, property and contract tests, PublicAPI lines and manifest entries. Do not add a public method that sets the new input and do not change any provider.
 KEY RULES: .NET 10, nullable, CRAP <= 10, rejections are NotSupportedException; no [Obsolete]; Shouldly through Encina.Testing.Shouldly; follow the maintainer's answers in ## Maintainer Decisions, not the recommendation text.
 REFERENCE FILES: src/Encina.DomainModeling/QuerySpecificationKeysetExtensions.cs, ISpecification.cs, Specification.cs, Pagination/CursorPaginationOptions.cs, tests/Encina.UnitTests/DomainModeling/QuerySpecificationKeysetExtensionsTests.cs.
 ```
@@ -278,10 +304,11 @@ Per package (`Encina.ADO.SqlServer`, then `Encina.Dapper.SqlServer`):
 
 1. `Repository/SpecificationSqlBuilder.cs`: `AppendKeysetFilter` uses `ResolveKeyset()` and emits the predicate of Design Choice 3 in parentheses, one parameter per column (`[a] > @p0 OR ([a] = @p0 AND [b] < @p1)`); `BuildOrderByClause` follows `SortsDescending`; a backward page wraps the select: `SELECT cols FROM (SELECT cols ... ORDER BY inverted OFFSET 0 ROWS FETCH NEXT n ROWS ONLY) AS [page] ORDER BY declared`.
 2. `Tenancy/TenantAwareSpecificationSqlBuilder.cs` and `SoftDelete/SoftDeleteSpecificationSqlBuilder.cs`: they assemble their own `SELECT`, so they call one internal helper of the base builder for ordering, paging and the derived table. The keyset `OR` group stays inside the tenant and soft-delete conditions.
-3. Tests: `SpecificationSqlBuilderKeysetTests.cs` (mixed directions, first page, backward with and without cursor, rejections), a new soft-delete builder unit test, tenant builder test cases (the tenant condition is not escaped by the `OR`), and integration cases in the package's `FunctionalRepository*IntegrationTests` (collections `ADO-SqlServer` / `Dapper-SqlServer`).
-4. Manifest entries.
+3. Unit tests: `SpecificationSqlBuilderKeysetTests.cs` (mixed directions, first page, backward with and without cursor, rejections), a new soft-delete builder unit test, tenant builder cases (the tenant condition is not escaped by the `OR`).
+4. Real-database tests (collections `ADO-SqlServer` / `Dapper-SqlServer`): cases in the package's `FunctionalRepository*IntegrationTests`; tenant repository cases (extending the tests that #4842 adds) with two tenants and tied values, asserting that a compound and a backward page never return another tenant's row and never exceed `take`; soft-delete builder cases that execute the generated SQL and assert deleted rows stay out; one sharded backward page across two shards (shared sharding collection) asserting the merger's page.
+5. Manifest entries.
 
-Size per pull request: about 8 files, 600 lines.
+Size per pull request: about 12 files, 900 lines.
 </details>
 
 <details>
@@ -300,9 +327,9 @@ REFERENCE FILES: src/Encina.ADO.SqlServer/Repository/SpecificationSqlBuilder.cs,
 <details>
 <summary>Tasks</summary>
 
-Same four tasks as Phase 2 for `Encina.ADO.PostgreSQL` then `Encina.Dapper.PostgreSQL`: double-quoted identifiers, `LIMIT n`, derived table `AS "page"`, collections `ADO-PostgreSQL` / `Dapper-PostgreSQL`. If the maintainer chooses option B of Design Choice 3, the row-value form is added here, only when all `SortsDescending` values match.
+Same five tasks as Phase 2, tenant, soft-delete and sharded real-database tests included, for `Encina.ADO.PostgreSQL` then `Encina.Dapper.PostgreSQL`: double-quoted identifiers, `LIMIT n`, derived table `AS "page"`, collections `ADO-PostgreSQL` / `Dapper-PostgreSQL`. If the maintainer chooses option B of Design Choice 3, the row-value form is added here, only when all `SortsDescending` values match.
 
-Size per pull request: about 8 files, 600 lines.
+Size per pull request: about 12 files, 900 lines.
 </details>
 
 <details>
@@ -321,9 +348,9 @@ REFERENCE FILES: src/Encina.ADO.PostgreSQL/Repository/SpecificationSqlBuilder.cs
 <details>
 <summary>Tasks</summary>
 
-Same four tasks as Phase 2 for `Encina.ADO.MySQL` then `Encina.Dapper.MySQL`: backtick identifiers, `LIMIT n`, derived table `` AS `page` ``, collections `ADO-MySQL` / `Dapper-MySQL`. Integration cases include a `bool` key column (`0/1`).
+Same five tasks as Phase 2, tenant, soft-delete and sharded real-database tests included, for `Encina.ADO.MySQL` then `Encina.Dapper.MySQL`: backtick identifiers, `LIMIT n`, derived table `` AS `page` ``, collections `ADO-MySQL` / `Dapper-MySQL`. Integration cases include a `bool` key column (`0/1`).
 
-Size per pull request: about 8 files, 600 lines.
+Size per pull request: about 12 files, 900 lines.
 </details>
 
 <details>
@@ -343,10 +370,10 @@ REFERENCE FILES: src/Encina.ADO.MySQL/Repository/SpecificationSqlBuilder.cs and 
 <summary>Tasks</summary>
 
 1. `Repository/SpecificationEvaluator.cs`: build the predicate from `ResolveKeyset()` with `KeysetComparison.After` and `KeysetComparison.Equal` (string and `Guid` keys, #3201), converting each value to its member type; apply ordering from `SortsDescending`; for a backward page compose `OrderBy(inverted).Take(n)` then re-apply the declared order (Design Choice 2). Extract a small internal `KeysetPredicateBuilder` if the evaluator grows past CRAP 10.
-2. Tests: `SpecificationEvaluatorTests.cs`, guard cases, `FunctionalRepositoryEFIntegrationTests.cs` for SqlServer, PostgreSQL and MySQL (collections `EFCore-SqlServer`, `EFCore-PostgreSQL`, `EFCore-MySQL`; MySQL follows the existing skip of #2086). One integration case asserts the generated SQL translates for the composed backward query.
+2. Tests: `SpecificationEvaluatorTests.cs`, guard cases, `FunctionalRepositoryEFIntegrationTests.cs` for SqlServer, PostgreSQL and MySQL (collections `EFCore-SqlServer`, `EFCore-PostgreSQL`, `EFCore-MySQL`; MySQL follows the existing skip of #2086). One integration case asserts the generated SQL translates for the composed backward query; one asserts, with two tenants, that the tenant query filter stays applied inside the composed backward query; one pages backward across two shards.
 3. Manifest entries.
 
-Size: about 8 files, 700 lines.
+Size: about 10 files, 900 lines.
 </details>
 
 <details>
@@ -367,12 +394,11 @@ REFERENCE FILES: src/Encina.EntityFrameworkCore/Repository/SpecificationEvaluato
 
 1. `Repository/SpecificationFilterBuilder.cs`: `AddKeysetFilter` uses `ResolveKeyset()` and `BuildCompoundKeysetFilter` (field names from the selectors, values converted to member types); `BuildSortDefinition` follows `SortsDescending`.
 2. `Repository/SpecificationEvaluatorMongoDB.cs`: `ToListAsync` reverses a backward page after materialization; `FirstOrDefaultAsync` and `SingleOrDefaultAsync` apply the same rule; the `GetFindFluent` XML docs state that its rows arrive inverted for a backward page.
-3. `Repository/FunctionalRepositoryMongoDB.cs` and `Sharding/FunctionalShardedRepositoryMongoDB.cs`: materialize specifications through the evaluator.
-4. Tests: `SpecificationFilterBuilderTests.cs`, guard cases, `FunctionalRepositoryMongoDBIntegrationTests.cs` (existing MongoDB test collection), manifest entries.
+3. `Repository/FunctionalRepositoryMongoDB.cs` materializes specifications through the evaluator. `Sharding/FunctionalShardedRepositoryMongoDB.cs` already does (`EvaluateSpecificationAsync`) and does not change.
+4. `Tenancy/TenantAwareFunctionalRepositoryMongoDB.cs`, `SoftDelete/SoftDeletableFunctionalRepositoryMongoDB.cs` and `UnitOfWork/UnitOfWorkRepositoryMongoDB.cs`: after #4830 and #4843 they apply filter (keyset included), sort, skip and limit; reverse a backward page there too, with the tenant or soft-delete condition kept.
+5. Tests: `SpecificationFilterBuilderTests.cs`, guard cases, real-database cases (existing MongoDB test collections) in `FunctionalRepositoryMongoDBIntegrationTests.cs`, `TenantAwareRepositoryMongoDBIntegrationTests.cs` (two tenants, compound and backward), the soft-delete and unit-of-work repository tests, and one sharded backward page; manifest entries.
 
-The tenant-aware and soft-delete MongoDB repositories do not apply ordering or limit today (see Prerequisites); they are not part of this phase.
-
-Size: about 9 files, 700 lines.
+Size: about 13 files, 1,000 lines.
 </details>
 
 <details>
@@ -381,8 +407,8 @@ Size: about 9 files, 700 lines.
 ```text
 CONTEXT: Encina issue #3200, plan docs/plans/keyset-compound-pagination-implementation-plan-3200.md. SpecificationFilterBuilder already has BuildCompoundKeysetFilter, unused by specifications.
 TASK: Implement compound and backward keyset paging for specifications in Encina.MongoDB, with unit, guard and integration tests and manifest entries.
-KEY RULES: reverse backward pages where rows are materialized; async only with CancellationToken; shared MongoDB collection fixture; follow ## Maintainer Decisions.
-REFERENCE FILES: src/Encina.MongoDB/Repository/SpecificationFilterBuilder.cs, SpecificationEvaluatorMongoDB.cs, FunctionalRepositoryMongoDB.cs, Sharding/FunctionalShardedRepositoryMongoDB.cs.
+KEY RULES: reverse backward pages where rows are materialized; check that #4830 and #4843 are merged first; the tenant condition stays in every query and is tested on a real MongoDB; async only with CancellationToken; shared MongoDB collection fixture; follow ## Maintainer Decisions.
+REFERENCE FILES: src/Encina.MongoDB/Repository/SpecificationFilterBuilder.cs, SpecificationEvaluatorMongoDB.cs, FunctionalRepositoryMongoDB.cs, Tenancy/TenantAwareFunctionalRepositoryMongoDB.cs, SoftDelete/SoftDeletableFunctionalRepositoryMongoDB.cs, UnitOfWork/UnitOfWorkRepositoryMongoDB.cs.
 ```
 </details>
 
@@ -472,22 +498,24 @@ Per-file targets (existing values are kept, never lowered):
 
 | File | unit | guard | contract | property | integration | Justification |
 |---|---|---|---|---|---|---|
-| `DomainModeling/SpecificationKeyset.cs` (new) | 90 | 20 | 60 | 70 | 0 | Pure logic; guard reaches the argument checks; no database code |
+| `DomainModeling/SpecificationKeyset.cs` (new) | 90 | 20 | 60 | 70 | 0 | Pure logic; guard reaches the constructor and index checks; contract tests land with the file in Phase 1; no database code |
+| `DomainModeling/Sharding/ScatterGatherResultMerger.cs` | 85 | 20 | 0 | 0 | 40 | Unit drives ordering and trimming; guard the argument checks; the integration value is set by Phase 2, when the sharded database cases exist (Phase 1 sets only unit and guard) |
 | `DomainModeling/QuerySpecificationKeysetExtensions.cs` | 90 | 3 | 88 | 84 | 0 | Existing targets kept |
 | `DomainModeling/Specification.cs` | 83 | 14 | 0 | 74 | 0 | Existing targets kept |
 | ADO SqlServer `SpecificationSqlBuilder.cs` | 69 | 17 | 0 | 0 | 68 | Existing targets kept |
 | ADO PostgreSQL / MySQL builders | 62 / 63 | 18 / 18 | 0 | 0 | 66 / 67 | Existing targets kept |
 | Dapper SqlServer / PostgreSQL / MySQL builders | 78 / 72 / 72 | 4 / 4 / 4 | 0 | 0 | 45 / 43 / 43 | Existing targets kept |
-| Six `TenantAwareSpecificationSqlBuilder.cs` | 85 (Dapper SqlServer: 95) | 15 (Dapper SqlServer: 25) | 0 | 0 | 0 | Unit tests drive every overload; guard covers argument checks; no repository integration test is added for tenancy |
-| Six `SoftDeleteSpecificationSqlBuilder.cs` | 70 | 15 | 0 | 0 | 0 | The new unit test drives the overloads; guard tests already exist |
+| Six `TenantAwareSpecificationSqlBuilder.cs` | 85 (Dapper SqlServer: 95) | 15 (Dapper SqlServer: 25) | 0 | 0 | 40 | Unit tests drive every overload; guard covers argument checks; the tenant repository database tests run the specification and plain statements |
+| Six `SoftDeleteSpecificationSqlBuilder.cs` | 70 | 15 | 0 | 0 | 30 | The new unit test drives the overloads; guard tests already exist; no repository uses this builder, so database cases execute its SQL directly |
 | `EF/SpecificationEvaluator.cs` | 70 | 7 | 0 | 0 | 49 | Existing targets kept |
 | `EF/KeysetComparison.cs` | 93 | 95 | 0 | 0 | 75 | Existing targets kept |
 | `MongoDB/SpecificationFilterBuilder.cs` | 75 | 20 | 0 | 0 | 31 | Existing targets kept |
 | `MongoDB/SpecificationEvaluatorMongoDB.cs` | 40 | 20 | 0 | 0 | 55 | Reversal logic is reached by unit tests with a mocked collection and by the repository integration tests |
 | `MongoDB/FunctionalRepositoryMongoDB.cs` | 60 | 8 | 0 | 0 | 37 | Existing targets kept |
-| `MongoDB/FunctionalShardedRepositoryMongoDB.cs` | 30 | 5 | 0 | 0 | 0 | The change is one specification path, reached by unit tests; the phase adds no sharded integration test |
+| `MongoDB/TenantAwareFunctionalRepositoryMongoDB.cs` | 58 | 3 | 0 | 0 | 70 | Existing targets kept |
+| `MongoDB/SoftDeletableFunctionalRepositoryMongoDB.cs` and `UnitOfWorkRepositoryMongoDB.cs` | 40 | 8 | 0 | 0 | 40 | Unit reaches the argument and error paths; the database cases run the specification paths |
 
-A flag shown as 0 has no code reachable by that test kind in this change. Where a manifest already holds a higher value than this table, the manifest wins.
+A flag shown as 0 has no code reachable by that test kind in this change. Where a manifest already holds a higher value than this table, the manifest wins. These are per-file, per-flag targets (`AGENTS.md` section 9); they replace the single 85% figure of the issue's acceptance criteria.
 </details>
 
 <details>
@@ -536,8 +564,8 @@ REFERENCE FILES: docs/features/cursor-pagination.md, src/Encina.DomainModeling/R
 
 | Category | Files | Notes |
 |---|---|---|
-| Production code | about 30 | 18 SQL builder files, 2 EF Core, 4 MongoDB, 4 DomainModeling, plus the new model file |
-| Tests | about 70 | Includes the call-site sweep |
+| Production code | about 33 | 18 SQL builder files, 2 EF Core, 6 MongoDB, 5 DomainModeling, plus the new model file |
+| Tests | about 100 | Includes the call-site sweep and the tenant, soft-delete and sharded database tests |
 | Manifests and PublicAPI | about 12 | One manifest per touched package |
 | Documentation and changelog | about 8 | |
 
@@ -550,7 +578,7 @@ REFERENCE FILES: docs/features/cursor-pagination.md, src/Encina.DomainModeling/R
 
 ```text
 PROJECT CONTEXT: Encina is a pre-1.0 .NET 10 / C# 14 library; breaking changes are expected. Specification keyset paging (issue #3200) supports one column, forward only. All 10 database providers share the specification abstractions in Encina.DomainModeling.
-IMPLEMENTATION OVERVIEW: (1) normalized SpecificationKeyset<T> and ResolveKeyset(); (2-4) SQL Server, PostgreSQL, MySQL builders for ADO.NET and Dapper, one pull request per package; (5) EF Core; (6) MongoDB; (7) public method and contract tests; (8) call-site sweep; (9) remove the replaced members; (10) documentation, ADR, justification files.
+IMPLEMENTATION OVERVIEW: first, #4831, #4830, #4842 and #4843 merged and Design Choices 1, 7 and 10 answered; (1) normalized SpecificationKeyset<T>, ResolveKeyset() and the sharded merger; (2-4) SQL Server, PostgreSQL, MySQL builders for ADO.NET and Dapper, one pull request per package; (5) EF Core; (6) MongoDB; (7) public method and contract tests; (8) call-site sweep; (9) remove the replaced members; (10) documentation, ADR, justification files.
 KEY PATTERNS: operator is greater-than when Descending == Backward; compound predicate (a op @a) OR (a = @a AND b op @b), parenthesized; a backward page is selected with the inverted order; unsupported shapes throw NotSupportedException that repositories return as Left; integration tests only through shared [Collection] fixtures; per-flag targets never go down. The maintainer's answers in ## Maintainer Decisions override every recommendation.
 REFERENCE FILES: src/Encina.DomainModeling/{Specification.cs,ISpecification.cs,QuerySpecificationKeysetExtensions.cs}, src/Encina.ADO.SqlServer/Repository/SpecificationSqlBuilder.cs, src/Encina.EntityFrameworkCore/Repository/SpecificationEvaluator.cs, src/Encina.MongoDB/Repository/SpecificationFilterBuilder.cs, tests/Encina.ContractTests/Database/Repository/KeysetPaginationContractTests.cs, AGENTS.md sections 3, 5, 6, 9, 11.
 ```
@@ -571,7 +599,7 @@ REFERENCE FILES: src/Encina.DomainModeling/{Specification.cs,ISpecification.cs,Q
 | 7 | Distributed Locks | ❌ | Read-only, no shared state |
 | 8 | Transactions | ❌ | One read query; transaction participation is unchanged |
 | 9 | Idempotency | ❌ | Reads are idempotent |
-| 10 | Multi-Tenancy | ✅ | The compound `OR` group must stay inside the tenant condition; tested per tenant builder (Phases 2 to 4). The MongoDB tenant repository gap is a follow-up |
+| 10 | Multi-Tenancy | ✅ | The compound `OR` group must stay inside the tenant condition; real-database tenant tests on every provider (Phases 2 to 6), after #4842 and #4830 make tenant repositories apply ordering and paging |
 | 11 | Module Isolation | ❌ | Specifications carry no module state; existing module filters are unchanged |
 | 12 | Audit Trail | ❌ | No state change |
 
@@ -588,13 +616,15 @@ REFERENCE FILES: src/Encina.DomainModeling/{Specification.cs,ISpecification.cs,Q
 | #3283 (`FirstOrDefaultAsync` ignores ordering) | open | Until fixed, a backward `FirstOrDefaultAsync` is not meaningful on those providers |
 | #3150 (string semantics plan) | open | Edits the same builders; rebase |
 | #3149 (conformance suite) | open | Receives the cases when it exists; not blocking |
-| `ApplyThenBy` / `ApplyThenByDescending` interleaving is lost: every `ThenBy` is applied before every `ThenByDescending` | not yet filed | Recommended before Phase 7: otherwise some column orders cannot be declared (follow-up issue file) |
-| EF Core composite cursor pagination does not invert the order for backward pages | not yet filed | Independent defect found during research (follow-up issue file) |
-| MongoDB tenant-aware and soft-delete repositories drop ordering and limit of a query specification | not yet filed | Compound paging has no effect there until fixed (follow-up issue file) |
+| **#4831** (`ThenBy` and `ThenByDescending` interleaving is lost) | open | **Hard prerequisite of Phase 1**: for declared order A, B descending, C the columns would resolve as A, C, B and each cursor value would be compared with the wrong column, with no error when types match. Its fix covers the 8 query implementations and `ScatterGatherResultMerger` |
+| **#4842** (tenant-aware ADO.NET and Dapper repositories drop ordering, keyset and limit) | open | **Hard prerequisite**: they bind the `Specification<T>` overload, so every tenant row comes back. The fix adds real-database tenant tests on the six providers |
+| **#4830** (MongoDB tenant-aware and soft-delete repositories) | open | **Hard prerequisite**: they build only `BuildFilter(Specification<T>)`, which also drops the keyset filter; the fix must apply keyset filter, sort, skip and limit (the issue text names ordering and paging) with real-database tenant tests |
+| **#4843** (MongoDB unit-of-work repository) | open | **Hard prerequisite**: same defect and same condition as #4830 |
+| #4829 (EF Core composite cursor pagination, backward) | open | A separate API; not a prerequisite |
 
 ## Next Steps
 
 1. Adversarial review of the Settled and Trivial choices (4, 5, 6, 8, 9).
-2. The maintainer answers Design Choices 1, 2, 3 and 7 when work on #3200 starts.
-3. File the three follow-up issues.
+2. The maintainer answers Design Choices 1, 2, 3, 7 and 10 when work on #3200 starts.
+3. Fix #4831, #4842, #4830 and #4843.
 4. Create one sub-issue per pull request of Phases 1 to 10 (`AGENTS.md` section 11) and brief Phase 1.
