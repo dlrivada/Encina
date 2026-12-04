@@ -222,7 +222,7 @@ The members take only a correlation id.
 ### Rationale
 
 - `AGENTS.md` section 3 forbids a swallowed `Left` in background infrastructure, and a silent no-op on an unknown id hides lost writes. Categories: `AlreadyExists` and `Conflict` (ADR-062 R2), `NotFound` for the caller-supplied id (R1). `GetAsync` of an unknown id stays `Right(None)`.
-- `AddEventAsync` has no event id, so a redelivered event is recorded twice (follow-up, matrix row 9). B wins when every producer is at-least-once and never changes a payload.
+- `AddEventAsync` has no event id, so a redelivered event is recorded twice (#4849, matrix row 9). B wins when every producer is at-least-once and never changes a payload.
 
 **Class:** Dilemma
 
@@ -926,10 +926,10 @@ REFERENCE FILES:
 | 6 | Resilience | ❌ | Design Choice 18 (the issue marks it deferred): connection retry is the provider's connection configuration and a failed write returns a `Left` |
 | 7 | Distributed Locks | ⏭️ | As in the issue, follows Design Choice 3: no lock under option A (optimistic concurrency and row locks), one arrives only under option B; tracked by this issue |
 | 8 | Transactions | ✅ | Design Choice 13; multi-statement writes are one transaction |
-| 9 | Idempotency | ⏭️ | Duplicate events cannot be detected without an event id; follow-up issue "Choreography state store cannot detect a redelivered event" (no number yet: the orchestrator opens it) |
+| 9 | Idempotency | ⏭️ | Duplicate events cannot be detected without an event id; deferred to #4849 |
 | 10 | Multi-Tenancy | ✅ | Design Choices 7, 8, 15; tenant isolation facts in the contract |
 | 11 | Module Isolation | ✅ | `ModuleId` persisted from the context (#762 member) |
-| 12 | Audit Trail | ⏭️ | Transition audit follows the pattern of #750; follow-up issue "Choreography state transitions have no audit trail" (no number yet: the orchestrator opens it) |
+| 12 | Audit Trail | ⏭️ | Transition audit follows the pattern of #750; deferred to #4850 |
 
 ---
 
@@ -942,7 +942,7 @@ REFERENCE FILES:
 | #747 module normalizer | Open | Used when present |
 | #593 event-sourced store | Open | Builds on C1 and C2 |
 | #699 cache decorator | Open | Starts after this issue and #1467; if Design Choice 1 is A, its Settled row that rests on `Task`-returning members must be revisited |
-| Two follow-up issues (matrix rows 9 and 12) | Not opened | The orchestrator opens them before this plan merges and puts their numbers in the matrix |
+| #4849 (redelivered events), #4850 (transition audit) | Open | Deferred work of matrix rows 9 and 12; not blocking |
 | #590, #594 | Open | Share registration, script and test files; not blocking |
 
 ---
