@@ -216,6 +216,53 @@ public class ProcessorValidationPipelineBehaviorTests
             .ShouldBe(ProcessorAgreementErrors.DPAIncompleteCode);
     }
 
+    [Fact]
+    public async Task Handle_BlockMode_DetailedValidationFails_ReturnsThatError()
+    {
+        // Arrange
+        var sut = CreateSut<TestCommandWithProcessor, string>(
+            new ProcessorAgreementOptions { EnforcementMode = ProcessorAgreementEnforcementMode.Block });
+        SetupHasValidDPA(false);
+        _dpaService.ValidateDPAAsync(TestProcessorGuid, Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(Left<EncinaError, DPAValidationResult>(EncinaErrors.Create("store.down", "down"))));
+
+        // Act
+        var result = await sut.Handle(new TestCommandWithProcessor(), _context, SuccessNext(), CancellationToken.None);
+
+        // Assert
+        result.Match(Right: _ => "", Left: e => e.GetCode().IfNone("")).ShouldBe("store.down");
+    }
+
+    [Theory]
+    [InlineData("SCCs missing", "SCCs missing")]
+    [InlineData(null, "DPA validation failed")]
+    public async Task Handle_BlockMode_InvalidForNoKnownCause_ReportsValidationFailed(string? warning, string expectedText)
+    {
+        // Arrange
+        var sut = CreateSut<TestCommandWithProcessor, string>(
+            new ProcessorAgreementOptions { EnforcementMode = ProcessorAgreementEnforcementMode.Block });
+        SetupHasValidDPA(false);
+        _dpaService.ValidateDPAAsync(TestProcessorGuid, Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(Right<EncinaError, DPAValidationResult>(new DPAValidationResult
+            {
+                ProcessorId = TestProcessorGuid.ToString(),
+                DPAId = "dpa-1",
+                IsValid = false,
+                Status = DPAStatus.Active,
+                MissingTerms = [],
+                Warnings = warning is null ? [] : [warning],
+                ValidatedAtUtc = DateTimeOffset.UnixEpoch
+            })));
+
+        // Act
+        var result = await sut.Handle(new TestCommandWithProcessor(), _context, SuccessNext(), CancellationToken.None);
+
+        // Assert
+        var error = result.Match(Right: _ => throw new InvalidOperationException("Right"), Left: e => e);
+        error.GetCode().IfNone("").ShouldBe(ProcessorAgreementErrors.ValidationFailedCode);
+        error.Message.ShouldContain(expectedText);
+    }
+
     private void SetupValidation(DPAStatus status, DateTimeOffset now, DateTimeOffset? expiresAtUtc) =>
         _dpaService.ValidateDPAAsync(TestProcessorGuid, Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(Right<EncinaError, DPAValidationResult>(new DPAValidationResult

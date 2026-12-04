@@ -307,8 +307,11 @@ public sealed class ProcessorValidationPipelineBehavior<TRequest, TResponse> : I
             return (EncinaError)detailedResult;
         }
 
-        var validation = (DPAValidationResult)detailedResult;
+        return BuildInvalidDPAError(processorId, (DPAValidationResult)detailedResult);
+    }
 
+    private static EncinaError BuildInvalidDPAError(string processorId, DPAValidationResult validation)
+    {
         // No DPA at all
         if (validation.DPAId is null)
         {
