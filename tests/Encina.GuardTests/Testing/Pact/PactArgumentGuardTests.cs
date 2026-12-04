@@ -19,7 +19,7 @@ public sealed record PactGuardNotification(Guid Id) : INotification;
 public sealed record PactGuardDto(Guid Id);
 
 /// <summary>
-/// Argument guards of the remaining public members of <see cref="EncinaPactConsumerBuilder"/>,
+/// Argument guards of the public members of <see cref="EncinaPactConsumerBuilder"/>,
 /// <see cref="EncinaPactProviderVerifier"/>, <see cref="EncinaPactFixture"/> and <see cref="PactExtensions"/>.
 /// Each test calls the real member with one invalid argument and valid values for the rest.
 /// </summary>
@@ -66,7 +66,8 @@ public sealed class PactArgumentGuardTests : IDisposable
     {
         Should.Throw<ArgumentNullException>(() =>
             _builder.WithCommandExpectation<PactGuardCommand, PactGuardDto>(
-                null!, Either<EncinaError, PactGuardDto>.Right(new PactGuardDto(Id))));
+                null!, Either<EncinaError, PactGuardDto>.Right(new PactGuardDto(Id))))
+            .ParamName.ShouldBe("command");
     }
 
     [Fact]
@@ -74,14 +75,16 @@ public sealed class PactArgumentGuardTests : IDisposable
     {
         Should.Throw<ArgumentNullException>(() =>
             _builder.WithQueryExpectation<PactGuardQuery, PactGuardDto>(
-                null!, Either<EncinaError, PactGuardDto>.Right(new PactGuardDto(Id))));
+                null!, Either<EncinaError, PactGuardDto>.Right(new PactGuardDto(Id))))
+            .ParamName.ShouldBe("query");
     }
 
     [Fact]
     public void ConsumerBuilder_WithNotificationExpectation_NullNotification_Throws()
     {
         Should.Throw<ArgumentNullException>(() =>
-            _builder.WithNotificationExpectation<PactGuardNotification>(null!));
+            _builder.WithNotificationExpectation<PactGuardNotification>(null!))
+            .ParamName.ShouldBe("notification");
     }
 
     [Fact]
@@ -89,7 +92,8 @@ public sealed class PactArgumentGuardTests : IDisposable
     {
         Should.Throw<ArgumentNullException>(() =>
             _builder.WithCommandFailureExpectation<PactGuardCommand, PactGuardDto>(
-                null!, EncinaErrors.Create("encina.validation.invalid", "invalid")));
+                null!, EncinaErrors.Create("encina.validation.invalid", "invalid")))
+            .ParamName.ShouldBe("command");
     }
 
     [Fact]
@@ -97,7 +101,8 @@ public sealed class PactArgumentGuardTests : IDisposable
     {
         Should.Throw<ArgumentNullException>(() =>
             _builder.WithQueryFailureExpectation<PactGuardQuery, PactGuardDto>(
-                null!, EncinaErrors.Create("encina.validation.invalid", "invalid")));
+                null!, EncinaErrors.Create("encina.validation.invalid", "invalid")))
+            .ParamName.ShouldBe("query");
     }
 
     [Fact]
@@ -118,7 +123,8 @@ public sealed class PactArgumentGuardTests : IDisposable
     [InlineData("  ")]
     public void ConsumerBuilder_Constructor_InvalidConsumerName_Throws(string? consumerName)
     {
-        Should.Throw<ArgumentException>(() => new EncinaPactConsumerBuilder(consumerName!, "OrdersApi", _pactDirectory));
+        Should.Throw<ArgumentException>(() => new EncinaPactConsumerBuilder(consumerName!, "OrdersApi", _pactDirectory))
+            .ParamName.ShouldBe("consumerName");
     }
 
     [Theory]
@@ -127,10 +133,27 @@ public sealed class PactArgumentGuardTests : IDisposable
     [InlineData("  ")]
     public void ConsumerBuilder_Constructor_InvalidProviderName_Throws(string? providerName)
     {
-        Should.Throw<ArgumentException>(() => new EncinaPactConsumerBuilder("WebApp", providerName!, _pactDirectory));
+        Should.Throw<ArgumentException>(() => new EncinaPactConsumerBuilder("WebApp", providerName!, _pactDirectory))
+            .ParamName.ShouldBe("providerName");
     }
 
     // EncinaPactProviderVerifier
+
+    [Fact]
+    public void Verifier_Constructor_NullEncina_Throws()
+    {
+        using var services = new ServiceCollection().BuildServiceProvider();
+
+        Should.Throw<ArgumentNullException>(() => new EncinaPactProviderVerifier(null!, services))
+            .ParamName.ShouldBe("encina");
+    }
+
+    [Fact]
+    public void Verifier_WithProviderName_NullName_Throws()
+    {
+        Should.Throw<ArgumentException>(() => _verifier.WithProviderName(null!))
+            .ParamName.ShouldBe("providerName");
+    }
 
     [Theory]
     [InlineData(null)]
@@ -138,7 +161,8 @@ public sealed class PactArgumentGuardTests : IDisposable
     [InlineData("  ")]
     public void Verifier_WithProviderState_AsyncAction_InvalidName_Throws(string? stateName)
     {
-        Should.Throw<ArgumentException>(() => _verifier.WithProviderState(stateName!, () => Task.CompletedTask));
+        Should.Throw<ArgumentException>(() => _verifier.WithProviderState(stateName!, () => Task.CompletedTask))
+            .ParamName.ShouldBe("stateName");
     }
 
     [Theory]
@@ -163,7 +187,8 @@ public sealed class PactArgumentGuardTests : IDisposable
     [Fact]
     public void Verifier_WithProviderState_NullAsyncAction_Throws()
     {
-        Should.Throw<ArgumentNullException>(() => _verifier.WithProviderState("state", (Func<Task>)null!));
+        Should.Throw<ArgumentNullException>(() => _verifier.WithProviderState("state", (Func<Task>)null!))
+            .ParamName.ShouldBe("setupAction");
     }
 
     [Fact]
@@ -176,7 +201,8 @@ public sealed class PactArgumentGuardTests : IDisposable
     [Fact]
     public void Verifier_WithProviderState_NullSyncAction_Throws()
     {
-        Should.Throw<ArgumentNullException>(() => _verifier.WithProviderState("state", (Action)null!));
+        Should.Throw<ArgumentNullException>(() => _verifier.WithProviderState("state", (Action)null!))
+            .ParamName.ShouldBe("setupAction");
     }
 
     [Theory]
@@ -185,10 +211,34 @@ public sealed class PactArgumentGuardTests : IDisposable
     [InlineData("  ")]
     public async Task Verifier_VerifyAsync_InvalidPath_Throws(string? path)
     {
-        await Should.ThrowAsync<ArgumentException>(() => _verifier.VerifyAsync(path!));
+        var ex = await Should.ThrowAsync<ArgumentException>(() => _verifier.VerifyAsync(path!));
+        ex.ParamName.ShouldBe("pactFilePath");
     }
 
     // EncinaPactFixture
+
+    [Fact]
+    public void Fixture_WithEncina_NullEncina_Throws()
+    {
+        using var services = new ServiceCollection().BuildServiceProvider();
+
+        Should.Throw<ArgumentNullException>(() => _fixture.WithEncina(null!, services))
+            .ParamName.ShouldBe("encina");
+    }
+
+    [Fact]
+    public void Fixture_WithEncina_NullServiceProvider_Throws()
+    {
+        Should.Throw<ArgumentNullException>(() => _fixture.WithEncina(Substitute.For<IEncina>(), null!))
+            .ParamName.ShouldBe("serviceProvider");
+    }
+
+    [Fact]
+    public void Fixture_WithServices_NullAction_Throws()
+    {
+        Should.Throw<ArgumentNullException>(() => _fixture.WithServices(null!))
+            .ParamName.ShouldBe("configureServices");
+    }
 
     [Theory]
     [InlineData(null)]
@@ -196,19 +246,22 @@ public sealed class PactArgumentGuardTests : IDisposable
     [InlineData("  ")]
     public void Fixture_CreateVerifier_InvalidProviderName_Throws(string? providerName)
     {
-        Should.Throw<ArgumentException>(() => _fixture.CreateVerifier(providerName!));
+        Should.Throw<ArgumentException>(() => _fixture.CreateVerifier(providerName!))
+            .ParamName.ShouldBe("providerName");
     }
 
     [Fact]
     public async Task Fixture_VerifyAsync_AsyncAction_NullConsumer_Throws()
     {
-        await Should.ThrowAsync<ArgumentNullException>(() => _fixture.VerifyAsync(null!, _ => Task.CompletedTask));
+        var ex = await Should.ThrowAsync<ArgumentNullException>(() => _fixture.VerifyAsync(null!, _ => Task.CompletedTask));
+        ex.ParamName.ShouldBe("consumer");
     }
 
     [Fact]
     public async Task Fixture_VerifyAsync_AsyncAction_NullTestAction_Throws()
     {
-        await Should.ThrowAsync<ArgumentNullException>(() => _fixture.VerifyAsync(_builder, (Func<Uri, Task>)null!));
+        var ex = await Should.ThrowAsync<ArgumentNullException>(() => _fixture.VerifyAsync(_builder, (Func<Uri, Task>)null!));
+        ex.ParamName.ShouldBe("testAction");
     }
 
     [Fact]
@@ -220,7 +273,8 @@ public sealed class PactArgumentGuardTests : IDisposable
     [Fact]
     public async Task Fixture_VerifyAsync_SyncAction_NullTestAction_Throws()
     {
-        await Should.ThrowAsync<ArgumentNullException>(() => _fixture.VerifyAsync(_builder, (Action<Uri>)null!));
+        var ex = await Should.ThrowAsync<ArgumentNullException>(() => _fixture.VerifyAsync(_builder, (Action<Uri>)null!));
+        ex.ParamName.ShouldBe("testAction");
     }
 
     [Theory]
@@ -229,7 +283,8 @@ public sealed class PactArgumentGuardTests : IDisposable
     [InlineData("  ")]
     public async Task Fixture_VerifyProviderAsync_InvalidProviderName_Throws(string? providerName)
     {
-        await Should.ThrowAsync<ArgumentException>(() => _fixture.VerifyProviderAsync(providerName!));
+        var ex = await Should.ThrowAsync<ArgumentException>(() => _fixture.VerifyProviderAsync(providerName!));
+        ex.ParamName.ShouldBe("providerName");
     }
 
     [Theory]
@@ -238,7 +293,8 @@ public sealed class PactArgumentGuardTests : IDisposable
     [InlineData("  ")]
     public void Fixture_CreateConsumer_InvalidConsumerName_Throws(string? consumerName)
     {
-        Should.Throw<ArgumentException>(() => _fixture.CreateConsumer(consumerName!, "OrdersApi"));
+        Should.Throw<ArgumentException>(() => _fixture.CreateConsumer(consumerName!, "OrdersApi"))
+            .ParamName.ShouldBe("consumerName");
     }
 
     [Theory]
@@ -247,7 +303,8 @@ public sealed class PactArgumentGuardTests : IDisposable
     [InlineData("  ")]
     public void Fixture_CreateConsumer_InvalidProviderName_Throws(string? providerName)
     {
-        Should.Throw<ArgumentException>(() => _fixture.CreateConsumer("WebApp", providerName!));
+        Should.Throw<ArgumentException>(() => _fixture.CreateConsumer("WebApp", providerName!))
+            .ParamName.ShouldBe("providerName");
     }
 
     [Fact]
@@ -284,6 +341,13 @@ public sealed class PactArgumentGuardTests : IDisposable
     }
 
     // PactExtensions
+
+    [Fact]
+    public void Extensions_CreatePactHttpClient_NullUri_Throws()
+    {
+        Should.Throw<ArgumentNullException>(() => PactExtensions.CreatePactHttpClient(null!))
+            .ParamName.ShouldBe("mockServerUri");
+    }
 
     [Fact]
     public async Task Extensions_SendCommandAsync_NullClient_Throws()

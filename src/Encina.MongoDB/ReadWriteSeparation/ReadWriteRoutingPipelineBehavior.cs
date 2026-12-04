@@ -146,7 +146,7 @@ public sealed class ReadWriteRoutingPipelineBehavior<TRequest, TResponse> : IPip
 internal static partial class Log
 {
     [LoggerMessage(
-        EventId = 3162,
+        EventId = 20312,
         Level = LogLevel.Debug,
         Message = "[{RequestType}] Setting database intent to {Intent} (CorrelationId: {CorrelationId})")]
     public static partial void SettingDatabaseIntent(
