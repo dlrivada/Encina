@@ -373,5 +373,5 @@ internal sealed record StoredIdempotencyError
     public EncinaError ToEncinaError()
         => string.IsNullOrWhiteSpace(Code)
             ? EncinaErrors.Unknown
-            : EncinaErrors.Create(Code, Category, $"The request failed with error '{Code}' when it was first processed.");
+            : EncinaErrors.Create(Code, category: Category, $"The request failed with error '{Code}' when it was first processed.");
 }
