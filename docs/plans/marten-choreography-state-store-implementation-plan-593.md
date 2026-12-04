@@ -246,7 +246,7 @@ The issue's table marks Idempotency as included ("Idempotent state transition ev
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Cover transitions; leave redelivered events to the contract follow-up; amend the issue row** | Same behaviour as every provider | A redelivered event is recorded twice until the contract has an id |
+| **A) Cover transitions; leave redelivered events to the contract follow-up #4849; amend the issue row** | Same behaviour as every provider | A redelivered event is recorded twice until the contract has an id |
 | **B) Deduplicate events in this store by a hash of type and payload** | Redeliveries are absorbed here | Two legitimate identical events collapse into one; differs from the database stores |
 
 ### Chosen Option: **A — follow the contract** (recommended, pending the maintainer)
@@ -524,10 +524,10 @@ REFERENCE FILES:
 | 6 | Resilience | ❌ | Design Choice 10 (the issue marks it included): the only retry is the revision conflict of Design Choice 6 |
 | 7 | Distributed Locks | ⏭️ | As in the issue, follows #592 Design Choice 3 (tracked by #592): no lock under optimistic revisions |
 | 8 | Transactions | ✅ | Document and lifecycle event commit in one session |
-| 9 | Idempotency | ✅ | State transitions through the `Version` check and the #592 duplicate rules; redelivered events are Design Choice 11 (follow-up issue "Choreography state store cannot detect a redelivered event", no number yet: the orchestrator opens it) |
+| 9 | Idempotency | ✅ | State transitions through the `Version` check and the #592 duplicate rules; redelivered events are Design Choice 11 (deferred to #4849) |
 | 10 | Multi-Tenancy | ✅ | Design Choice 7; isolation facts of the contract suite |
 | 11 | Module Isolation | ✅ | `ModuleId` persisted from the context |
-| 12 | Audit Trail | ✅ | As in the issue, the event history (not under Design Choice 2 B); under C it is content-free. Entries in `IOperationAuditStore` are not part of this issue (matrix row 12 of the #592 plan) |
+| 12 | Audit Trail | ✅ | As in the issue, the event history (not under Design Choice 2 B); under C it is content-free. Entries in `IOperationAuditStore` are not part of this issue (deferred to #4850) |
 
 ---
 
