@@ -254,15 +254,15 @@ The sharded repositories (8) run the specification on each shard and pass the re
 
 ### Cross-shard order by key type
 
-The next cursor is read from the page and compared by each database, so the merged order must be the database order. It applies to every key column, not only the last one. When only one shard returns rows, the merger keeps that list untouched.
+The next cursor is read from the page and compared by each database, so the merged order must be the database order. It applies to every key column, not only the last one. The merger decides which key types it rejects from the declared column types (`ResolveKeyset()`), before it looks at any result, so a query is accepted or rejected the same way whatever the shards return. Only the ordering step is skipped when a single shard returns rows: that list keeps the database order.
 
 | Key type | A | B | C |
 |---|---|---|---|
 | Integer types, `decimal`, `bool`, `DateTime`, `DateOnly`, `TimeOnly`, `TimeSpan`, `DateTimeOffset` | .NET default comparison, each provider proving it with its real-database test; a provider whose stored form orders differently rejects the type | Rejected with the whole query | Same rule as A |
-| `Guid` | No default: the sharded repository passes the comparer of its database. SQL Server `uniqueidentifier` uses `System.Data.SqlTypes.SqlGuid` order, which is not `Guid.CompareTo`. PostgreSQL `uuid`, MySQL `CHAR(36)` and MongoDB standard binary pass `Guid.CompareTo` only after a real-database test proves it; any other or unknown storage passes none and is rejected | Rejected with the whole query | Same rule as A |
+| `Guid` | No default: the sharded repository passes the comparer of its database. SQL Server `uniqueidentifier` uses `System.Data.SqlTypes.SqlGuid` order, which is not `Guid.CompareTo`. `Guid.CompareTo` compares the value's groups as numbers, the order of its text form (not of the mixed-endian `ToByteArray` layout). PostgreSQL `uuid` returned the same order for 200 random values on 2026-12-04. MySQL `CHAR(36)` and MongoDB standard binary store that same text or big-endian byte order, not yet measured. Each repository passes `Guid.CompareTo` only with its real-database test; mixed-endian binary or unknown storage passes none and is rejected | Rejected with the whole query | Same rule as A |
 | `string`, `char` | Rejected on a sharded keyset query: .NET cannot reproduce the column collation | Rejected with the whole query | The list cannot be cut safely: rejected, as in A |
 | `float`, `double`, enums, `byte[]`, any other type | Rejected: `NaN` order, text-stored enums or no comparison can differ | Rejected with the whole query | Rejected, as in A |
-| `NULL` in a key column of a returned row | Rejected: engines sort `NULL` at different ends | Rejected with the whole query | Rejected, as in A |
+| A key column declared nullable (`Nullable<T>`) | Rejected from the declared type: engines sort `NULL` at different ends | Rejected with the whole query | Rejected, as in A |
 
 A value converter that stores a key as another type is invisible to the merger; the XML docs state that sharded keyset paging does not support it.
 
@@ -292,8 +292,9 @@ Common rules for every phase: .NET 10, nullable enabled, zero warnings, CRAP of 
    - `SpecificationKeyset<T>`: `IReadOnlyList<SpecificationKeysetColumn<T>> Columns`, `CursorDirection Direction`, `bool HasCursor`, with `bool UsesGreaterThan(int index)` (`Descending == (Direction == Backward)`) and `bool SortsDescending(int index)` (`Descending != (Direction == Backward)`), both rejecting an index out of range.
 2. `ISpecification.cs`: add the input of the answer to Design Choice 1 to `IQuerySpecification<T>`. For A: `IReadOnlyList<object>? LastKeyValues { get; }` and `CursorDirection KeysetDirection { get; }`. For B: a keyset value object member. For C: a list of columns. `Specification.cs`: implement it with no public way to set it in this phase.
 3. `QuerySpecificationKeysetExtensions.cs`: add `SpecificationKeyset<T>? ResolveKeyset()`. `null` when keyset paging is off. With `KeysetProperty` set: one column with today's rules (#3154), `Forward`; today's acceptance of an unordered specification stays for this shape until #3256 fixes it. Otherwise (for A): columns from `OrderBy`/`OrderByDescending`, then `ThenByExpressions`/`ThenByDescendingExpressions` in the order #4831 gives them, zipped with `LastKeyValues`; an unordered specification is rejected. Apply the rejections of Design Choices 6 and 7. Split into small methods.
-4. `Sharding/ScatterGatherResultMerger.cs`: apply the answer to Design Choice 10 using `ResolveKeyset()` (for A: head of the merged list when forward, tail when backward; `MergeAndOrder` gains an optional `IComparer<Guid>? guidOrder` with no default order, and applies the table of Design Choice 10, rejecting with `NotSupportedException`). Also fix `ApplyOrdering` here: it applies every `ThenBy` before every `ThenByDescending` and #4831 does not name the merger, so this phase makes it follow the declared sequence that #4831 introduces. Until a provider phase passes its comparer, a sharded keyset query with a `Guid` key is rejected.
+4. `Sharding/ScatterGatherResultMerger.cs`: apply the answer to Design Choice 10 using `ResolveKeyset()` (for A: head of the merged list when forward, tail when backward; `MergeAndOrder` gains an optional `IComparer<Guid>? guidOrder` with no default order, and applies the table of Design Choice 10; the type and nullability rejections run in the merger, from the column types of `ResolveKeyset()`, before any result is read, throwing `NotSupportedException`, which the XML docs of this public method state). Also fix `ApplyOrdering` here: it applies every `ThenBy` before every `ThenByDescending` and #4831 does not name the merger, so this phase makes it follow the declared sequence that #4831 introduces. Until a provider phase passes its comparer, a sharded keyset query with a `Guid` key is rejected.
 5. `PublicAPI.Unshipped.txt`, manifest entries, unit tests `tests/Encina.UnitTests/DomainModeling/SpecificationKeysetTests.cs` and `.../Sharding/ScatterGatherResultMergerTests.cs`, guard tests `tests/Encina.GuardTests/DomainModeling/SpecificationKeysetGuardTests.cs`, property cases in `tests/Encina.PropertyTests/Database/Specification/SpecificationPropertyTests.cs` (column order and operator invariants for all direction mixes), contract tests `tests/Encina.ContractTests/DomainModeling/SpecificationKeysetContractTests.cs` that run `ResolveKeyset()` on every shape, so the contract targets hold in this pull request.
+6. Cases of `ScatterGatherResultMergerTests.cs`: head and tail trimming; `A` ascending, `B` descending, `C` ascending (fails on today's `ApplyOrdering`); rejection of `string`, `char`, `float`, `double`, enum, `byte[]`, a custom type and a `Nullable<T>` key column, and of a `Guid` key without a comparer, each with one shard and with two; a supplied `Guid` comparer deciding the order; a single shard keeping its order.
 
 Size: 12 files, about 900 lines.
 </details>
@@ -323,7 +324,7 @@ Per package (`Encina.ADO.SqlServer`, then `Encina.Dapper.SqlServer`):
 5. `Sharding/FunctionalShardedRepository{ADO,Dapper}.cs`: pass the `SqlGuid` comparer to the merger.
 6. Manifest entries.
 
-Size per pull request: about 12 files, 900 lines.
+Files per pull request: the 3 builders and the sharded repository (4 under `src/`); 3 unit test files; 4 integration test files (repository, tenant, soft delete, sharded); 1 guard test file for the sharded repository's constructor where none exists; the package manifest. 13 files (the first pull request also raises the merger's integration target in the `Encina.DomainModeling` manifest: 14), about 900 lines.
 </details>
 
 <details>
@@ -344,7 +345,7 @@ REFERENCE FILES: src/Encina.ADO.SqlServer/Repository/SpecificationSqlBuilder.cs,
 
 Same six tasks as Phase 2, tenant, soft-delete and sharded real-database tests included (the sharded test proves the `uuid` order against `Guid.CompareTo` before the repository passes it), for `Encina.ADO.PostgreSQL` then `Encina.Dapper.PostgreSQL`: double-quoted identifiers, `LIMIT n`, derived table `AS "page"`, collections `ADO-PostgreSQL` / `Dapper-PostgreSQL`. If the maintainer chooses option B of Design Choice 3, the row-value form is added here, only when all `SortsDescending` values match.
 
-Size per pull request: about 12 files, 900 lines.
+Size per pull request: the same file kinds as Phase 2, 13 files, about 900 lines.
 </details>
 
 <details>
@@ -365,7 +366,7 @@ REFERENCE FILES: src/Encina.ADO.PostgreSQL/Repository/SpecificationSqlBuilder.cs
 
 Same six tasks as Phase 2, tenant, soft-delete and sharded real-database tests included (the repository passes a `Guid` comparer only for the storage format its sharded test proves; otherwise `Guid` keys stay rejected), for `Encina.ADO.MySQL` then `Encina.Dapper.MySQL`: backtick identifiers, `LIMIT n`, derived table `` AS `page` ``, collections `ADO-MySQL` / `Dapper-MySQL`. Integration cases include a `bool` key column (`0/1`).
 
-Size per pull request: about 12 files, 900 lines.
+Size per pull request: the same file kinds as Phase 2, at most 13 files (the Dapper sharded guard test already exists: 12), about 900 lines.
 </details>
 
 <details>
@@ -387,9 +388,9 @@ REFERENCE FILES: src/Encina.ADO.MySQL/Repository/SpecificationSqlBuilder.cs and 
 1. `Repository/SpecificationEvaluator.cs`: build the predicate from `ResolveKeyset()` with `KeysetComparison.After` and `KeysetComparison.Equal` (string and `Guid` keys, #3201), converting each value to its member type; apply ordering from `SortsDescending`; for a backward page compose `OrderBy(inverted).Take(n)` then re-apply the declared order (Design Choice 2). Extract a small internal `KeysetPredicateBuilder` if the evaluator grows past CRAP 10.
 2. Tests: `SpecificationEvaluatorTests.cs`, guard cases, `FunctionalRepositoryEFIntegrationTests.cs` for SqlServer, PostgreSQL and MySQL (collections `EFCore-SqlServer`, `EFCore-PostgreSQL`, `EFCore-MySQL`; MySQL follows the existing skip of #2086). One integration case asserts the generated SQL translates for the composed backward query; one asserts, with two tenants, that the tenant query filter stays applied inside the composed backward query; sharded cases walk pages across two shards on each database with a `Guid` tie-breaker.
 3. `Sharding/FunctionalShardedRepositoryEF.cs`: pass the `Guid` comparer of the database in use (`SqlGuid` order for SQL Server; the others as proved in Phases 3 and 4; unknown provider passes none).
-4. Manifest entries.
+4. A guard test file for the sharded repository's constructor, and manifest entries.
 
-Size: about 11 files, 1,000 lines.
+Size: about 12 files, 1,000 lines.
 </details>
 
 <details>
@@ -412,9 +413,16 @@ REFERENCE FILES: src/Encina.EntityFrameworkCore/Repository/SpecificationEvaluato
 2. `Repository/SpecificationEvaluatorMongoDB.cs`: `ToListAsync` reverses a backward page after materialization; `FirstOrDefaultAsync` and `SingleOrDefaultAsync` apply the same rule; the `GetFindFluent` XML docs state that its rows arrive inverted for a backward page.
 3. `Repository/FunctionalRepositoryMongoDB.cs` materializes specifications through the evaluator. `Sharding/FunctionalShardedRepositoryMongoDB.cs` already does (`EvaluateSpecificationAsync`); it changes only to pass the merger a `Guid` comparer for the representation its sharded test proves.
 4. `Tenancy/TenantAwareFunctionalRepositoryMongoDB.cs`, `SoftDelete/SoftDeletableFunctionalRepositoryMongoDB.cs` and `UnitOfWork/UnitOfWorkRepositoryMongoDB.cs`: after #4830 and #4843 they apply filter (keyset included), sort, skip and limit; reverse a backward page there too, with the tenant or soft-delete condition kept.
-5. Tests: `SpecificationFilterBuilderTests.cs`, guard cases, real-database cases (existing MongoDB test collections) in `FunctionalRepositoryMongoDBIntegrationTests.cs`, `TenantAwareRepositoryMongoDBIntegrationTests.cs` (two tenants, compound and backward), the soft-delete and unit-of-work repository tests, and sharded pages with a `Guid` tie-breaker walked both ways; manifest entries.
+5. Tests (no public signature changes, so the existing guard tests stay as they are):
+   - `tests/Encina.UnitTests/MongoDB/Repository/SpecificationFilterBuilderTests.cs`
+   - `tests/Encina.UnitTests/MongoDB/Repository/SpecificationEvaluatorMongoDBTests.cs` (new, reversal with a mocked collection)
+   - `tests/Encina.IntegrationTests/Infrastructure/MongoDB/Repository/FunctionalRepositoryMongoDBIntegrationTests.cs` (repository and unit-of-work cases)
+   - `tests/Encina.IntegrationTests/Infrastructure/MongoDB/Tenancy/TenantAwareRepositoryMongoDBIntegrationTests.cs` (two tenants, compound and backward)
+   - `tests/Encina.IntegrationTests/Infrastructure/MongoDB/SoftDelete/SoftDeleteRepositoryMongoDBIntegrationTests.cs`
+   - `tests/Encina.IntegrationTests/Sharding/MongoDB/ShardedRepositoryScatterGatherTests.cs` (`Guid` tie-breaker, walked both ways)
+6. `.github/coverage-manifest/Encina.MongoDB.json`.
 
-Size: about 14 files, 1,100 lines.
+The 7 `src/Encina.MongoDB` files of tasks 1 to 4, these 6 test files and the manifest are 14 files, about 1,100 lines.
 </details>
 
 <details>
@@ -528,7 +536,14 @@ Per-file targets (existing values are kept, never lowered):
 | `MongoDB/SpecificationFilterBuilder.cs` | 75 | 20 | 0 | 0 | 31 | Existing targets kept |
 | `MongoDB/SpecificationEvaluatorMongoDB.cs` | 40 | 20 | 0 | 0 | 55 | Reversal logic is reached by unit tests with a mocked collection and by the repository integration tests |
 | `MongoDB/FunctionalRepositoryMongoDB.cs` | 60 | 8 | 0 | 0 | 37 | Existing targets kept |
-| Eight `FunctionalShardedRepository*.cs` | 30 | 5 | 0 | 0 | 30 | The change passes the comparer on the specification path, run by the sharded database cases; unit reaches the argument and merge paths |
+| `ADO.SqlServer/Sharding/FunctionalShardedRepositoryADO.cs` | 0 | 5 | 0 | 0 | 30 | No manifest value today. The changed path opens a connection per shard, so the SQL Server sharded cases run it; guard reaches the constructor checks |
+| `ADO.PostgreSQL/Sharding/FunctionalShardedRepositoryADO.cs` | 0 | 5 | 0 | 0 | 30 | No manifest value today. Same path, run by the PostgreSQL sharded cases; guard reaches the constructor checks |
+| `ADO.MySQL/Sharding/FunctionalShardedRepositoryADO.cs` | 0 | 5 | 0 | 0 | 30 | No manifest value today. Same path, run by the MySQL sharded cases; guard reaches the constructor checks |
+| `Dapper.SqlServer/Sharding/FunctionalShardedRepositoryDapper.cs` | 0 | 5 | 0 | 0 | 30 | No manifest value today. Run by the SQL Server sharded cases; guard reaches the constructor checks |
+| `Dapper.PostgreSQL/Sharding/FunctionalShardedRepositoryDapper.cs` | 0 | 5 | 0 | 0 | 30 | No manifest value today. Run by the PostgreSQL sharded cases; guard reaches the constructor checks |
+| `Dapper.MySQL/Sharding/FunctionalShardedRepositoryDapper.cs` | 0 | 5 | 0 | 0 | 30 | No manifest value today. Run by the MySQL sharded cases; its guard tests already exist |
+| `EF/Sharding/FunctionalShardedRepositoryEF.cs` | 0 | 5 | 0 | 0 | 30 | No manifest value today. Run by the EF Core sharded cases; guard reaches the constructor checks |
+| `MongoDB/Sharding/FunctionalShardedRepositoryMongoDB.cs` | 0 | 5 | 0 | 0 | 30 | No manifest value today. Run by the MongoDB scatter-gather cases; `ShardedRepositoryGuardTests` already constructs it |
 | `MongoDB/TenantAwareFunctionalRepositoryMongoDB.cs` | 58 | 3 | 0 | 0 | 70 | Existing targets kept |
 | `MongoDB/SoftDeletableFunctionalRepositoryMongoDB.cs` and `UnitOfWorkRepositoryMongoDB.cs` | 40 | 8 | 0 | 0 | 40 | Unit reaches the argument and error paths; the database cases run the specification paths |
 
@@ -633,7 +648,7 @@ REFERENCE FILES: src/Encina.DomainModeling/{Specification.cs,ISpecification.cs,Q
 | #3283 (`FirstOrDefaultAsync` ignores ordering) | open | Until fixed, a backward `FirstOrDefaultAsync` is not meaningful on those providers |
 | #3150 (string semantics plan) | open | Edits the same builders; rebase |
 | #3149 (conformance suite) | open | Receives the cases when it exists; not blocking |
-| **#4831** (`ThenBy` and `ThenByDescending` interleaving is lost) | open | **Hard prerequisite of Phase 1**: for declared order A, B descending, C the columns would resolve as A, C, B and each cursor value would be compared with the wrong column, with no error when types match. Its issue covers the 8 query implementations only; `ScatterGatherResultMerger.ApplyOrdering` has the same defect and is fixed by Phase 1 task 4 of this plan |
+| **#4831** (`ThenBy` and `ThenByDescending` interleaving is lost) | open | **Hard prerequisite of Phase 1**: for declared order A, B descending, C the columns would resolve as A, C, B and each cursor value would be compared with the wrong column, with no error when types match. Its issue covers the 8 query implementations only; `ScatterGatherResultMerger.ApplyOrdering` has the same defect and is fixed by Phase 1 task 4 of this plan, with its regression case in task 6; the merger is to be added to the scope of #4831 (Next Steps) |
 | **#4842** (tenant-aware ADO.NET and Dapper repositories drop ordering, keyset and limit) | open | **Hard prerequisite**: they bind the `Specification<T>` overload, so every tenant row comes back. The fix adds real-database tenant tests on the six providers |
 | **#4830** (MongoDB tenant-aware and soft-delete repositories) | open | **Hard prerequisite**: they build only `BuildFilter(Specification<T>)`, which also drops the keyset filter; the fix must apply keyset filter, sort, skip and limit (the issue text names ordering and paging) with real-database tenant tests |
 | **#4843** (MongoDB unit-of-work repository) | open | **Hard prerequisite**: same defect and same condition as #4830 |
@@ -643,5 +658,5 @@ REFERENCE FILES: src/Encina.DomainModeling/{Specification.cs,ISpecification.cs,Q
 
 1. Adversarial review of the Settled and Trivial choices (4, 5, 6, 8, 9).
 2. The maintainer answers Design Choices 1, 2, 3, 7 and 10 when work on #3200 starts.
-3. Fix #4831, #4842, #4830 and #4843.
+3. Add `ScatterGatherResultMerger.ApplyOrdering` to the scope of #4831; fix #4831, #4842, #4830 and #4843.
 4. Create one sub-issue per pull request of Phases 1 to 10 (`AGENTS.md` section 11) and brief Phase 1.
