@@ -1,9 +1,13 @@
 using Encina.Compliance.ProcessorAgreements;
 using Encina.Compliance.ProcessorAgreements.Aggregates;
+using Encina.Compliance.ProcessorAgreements.Model;
 using Encina.Compliance.ProcessorAgreements.ReadModels;
 using Encina.Compliance.ProcessorAgreements.Services;
 using Encina.Marten;
 using Encina.Marten.Projections;
+using Encina.Tenancy;
+using LanguageExt;
+using static LanguageExt.Prelude;
 
 namespace Encina.GuardTests.Compliance.ProcessorAgreements;
 
@@ -19,8 +23,9 @@ namespace Encina.GuardTests.Compliance.ProcessorAgreements;
 /// The public methods of <see cref="DefaultDPAService"/> (ExecuteDPAAsync, AmendDPAAsync,
 /// GetDPAAsync, etc.) do NOT use <c>ArgumentNullException.ThrowIfNull</c> on their parameters;
 /// they rely on the constructor-injected dependencies being non-null and use try/catch for
-/// runtime errors. This test class validates that the constructor guards are comprehensive
-/// and documents the absence of method-level guards.
+/// runtime errors. This test class validates that the constructor guards are comprehensive and
+/// that the parameters which accept <c>null</c> (the optional tenant provider, and the tenant and
+/// module of <see cref="DefaultDPAService.ExecuteDPAAsync"/>) give a valid result.
 /// </para>
 /// </remarks>
 public sealed class DefaultDPAServiceMethodGuardTests
@@ -31,9 +36,13 @@ public sealed class DefaultDPAServiceMethodGuardTests
     private readonly IReadModelRepository<DPAReadModel> _readModelRepository =
         Substitute.For<IReadModelRepository<DPAReadModel>>();
 
+    private readonly IAggregateRepository<ProcessorAggregate> _processorRepository =
+        Substitute.For<IAggregateRepository<ProcessorAggregate>>();
+
     private readonly ICacheProvider _cache = Substitute.For<ICacheProvider>();
     private readonly TimeProvider _timeProvider = TimeProvider.System;
     private readonly IOptions<ProcessorAgreementOptions> _options = Options.Create(new ProcessorAgreementOptions());
+    private readonly IRequestContextAccessor _requestContextAccessor = Substitute.For<IRequestContextAccessor>();
 
     private readonly ILogger<DefaultDPAService> _logger =
         NullLogger<DefaultDPAService>.Instance;
@@ -41,54 +50,100 @@ public sealed class DefaultDPAServiceMethodGuardTests
     #region Constructor Guard Completeness
 
     /// <summary>
-    /// Verifies that the constructor accepts all valid non-null parameters without throwing.
+    /// Verifies that the constructor accepts all valid non-null parameters without throwing,
+    /// with and without the optional tenant provider.
     /// </summary>
     [Fact]
     public void Constructor_AllValidParameters_DoesNotThrow()
     {
-        var act = () => new DefaultDPAService(
-            _repository, _readModelRepository, _cache, _timeProvider, _options, _logger);
-
-        Should.NotThrow(act);
+        Should.NotThrow(() => new DefaultDPAService(
+            _repository, _readModelRepository, _processorRepository, _cache, _timeProvider, _options,
+            _requestContextAccessor, _logger));
+        Should.NotThrow(() => new DefaultDPAService(
+            _repository, _readModelRepository, _processorRepository, _cache, _timeProvider, _options,
+            _requestContextAccessor, _logger, Substitute.For<ITenantProvider>()));
     }
 
     /// <summary>
-    /// Verifies that all six constructor parameters are individually guarded by
+    /// Verifies that all eight required constructor parameters are individually guarded by
     /// trying each null permutation and expecting ArgumentNullException.
     /// </summary>
     [Fact]
     public void Constructor_EachParameter_IsGuarded()
     {
-        // repository
         Should.Throw<ArgumentNullException>(
-            () => new DefaultDPAService(null!, _readModelRepository, _cache, _timeProvider, _options, _logger))
+            () => new DefaultDPAService(null!, _readModelRepository, _processorRepository, _cache, _timeProvider, _options, _requestContextAccessor, _logger))
             .ParamName.ShouldBe("repository");
 
-        // readModelRepository
         Should.Throw<ArgumentNullException>(
-            () => new DefaultDPAService(_repository, null!, _cache, _timeProvider, _options, _logger))
+            () => new DefaultDPAService(_repository, null!, _processorRepository, _cache, _timeProvider, _options, _requestContextAccessor, _logger))
             .ParamName.ShouldBe("readModelRepository");
 
-        // cache
         Should.Throw<ArgumentNullException>(
-            () => new DefaultDPAService(_repository, _readModelRepository, null!, _timeProvider, _options, _logger))
+            () => new DefaultDPAService(_repository, _readModelRepository, null!, _cache, _timeProvider, _options, _requestContextAccessor, _logger))
+            .ParamName.ShouldBe("processorRepository");
+
+        Should.Throw<ArgumentNullException>(
+            () => new DefaultDPAService(_repository, _readModelRepository, _processorRepository, null!, _timeProvider, _options, _requestContextAccessor, _logger))
             .ParamName.ShouldBe("cache");
 
-        // timeProvider
         Should.Throw<ArgumentNullException>(
-            () => new DefaultDPAService(_repository, _readModelRepository, _cache, null!, _options, _logger))
+            () => new DefaultDPAService(_repository, _readModelRepository, _processorRepository, _cache, null!, _options, _requestContextAccessor, _logger))
             .ParamName.ShouldBe("timeProvider");
 
-        // options
         Should.Throw<ArgumentNullException>(
-            () => new DefaultDPAService(_repository, _readModelRepository, _cache, _timeProvider, null!, _logger))
+            () => new DefaultDPAService(_repository, _readModelRepository, _processorRepository, _cache, _timeProvider, null!, _requestContextAccessor, _logger))
             .ParamName.ShouldBe("options");
 
-        // logger
         Should.Throw<ArgumentNullException>(
-            () => new DefaultDPAService(_repository, _readModelRepository, _cache, _timeProvider, _options, null!))
+            () => new DefaultDPAService(_repository, _readModelRepository, _processorRepository, _cache, _timeProvider, _options, null!, _logger))
+            .ParamName.ShouldBe("requestContextAccessor");
+
+        Should.Throw<ArgumentNullException>(
+            () => new DefaultDPAService(_repository, _readModelRepository, _processorRepository, _cache, _timeProvider, _options, _requestContextAccessor, null!))
             .ParamName.ShouldBe("logger");
     }
 
     #endregion
+
+    #region Nullable parameters accept null
+
+    /// <summary>
+    /// A null tenant and module on a single-tenant application execute the DPA in the null-tenant
+    /// scope: a valid result, not an exception.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteDPAAsync_NullTenantAndModule_ExecuteInTheNullTenantScope()
+    {
+        var processorId = Guid.NewGuid();
+        _processorRepository.LoadAsync(processorId, Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, ProcessorAggregate>(ProcessorAggregate.Register(
+                processorId, "Processor", "DE", null, null, 0, SubProcessorAuthorizationType.General,
+                _timeProvider.GetUtcNow(), tenantId: null)));
+        _repository.CreateAsync(Arg.Any<DPAAggregate>(), Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, Unit>(Unit.Default));
+        var sut = new DefaultDPAService(
+            _repository, _readModelRepository, _processorRepository, _cache, _timeProvider, _options,
+            _requestContextAccessor, _logger, tenantProvider: null);
+
+        var result = await sut.ExecuteDPAAsync(
+            processorId, Terms(), false, ["analytics"], _timeProvider.GetUtcNow(),
+            expiresAtUtc: null, tenantId: null, moduleId: null);
+
+        result.IsRight.ShouldBeTrue();
+    }
+
+    #endregion
+
+    private static DPAMandatoryTerms Terms() => new()
+    {
+        ProcessOnDocumentedInstructions = true,
+        ConfidentialityObligations = true,
+        SecurityMeasures = true,
+        SubProcessorRequirements = true,
+        DataSubjectRightsAssistance = true,
+        ComplianceAssistance = true,
+        DataDeletionOrReturn = true,
+        AuditRights = true
+    };
 }

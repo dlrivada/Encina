@@ -326,7 +326,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 95,
+        "guard": 18
+      },
+      "justifications": {
+        "unit": "Two-tenant unit tests over an in-memory store cover every query, by-id mutation, processor ownership check, cache key, refusal and error propagation path; only the generic exception catches of three reads stay uncovered (measured 98.0%).",
+        "guard": "Guard tests cover the eight constructor null checks and a null tenant, module and tenant provider executing in the null-tenant scope; method parameters have no guards by design (measured 19.2%)."
+      }
     },
     "Services/DefaultProcessorService.cs": {
       "defaultTests": [
