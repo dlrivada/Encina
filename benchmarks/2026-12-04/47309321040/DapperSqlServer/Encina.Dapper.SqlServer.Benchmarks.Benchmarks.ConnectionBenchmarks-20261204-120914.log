@@ -1,0 +1,157 @@
+// Validating benchmarks:
+// ***** BenchmarkRunner: Start   *****
+// ***** Found 1 benchmark(s) in total *****
+// ***** Building 1 exe(s) in Parallel: Start   *****
+// start dotnet restore gen.csproj /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Dapper.SqlServer.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Dapper.SqlServer.Benchmarks/.bdn/1
+// command took 2.18 sec and exited with 0
+// start dotnet build gen.csproj -f net11.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Dapper.SqlServer.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --no-restore --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Dapper.SqlServer.Benchmarks/.bdn/1
+// command took 119.32 sec and exited with 0
+// start dotnet build gen.csproj -f net11.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Dapper.SqlServer.Benchmarks/.bdn/1/a --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Dapper.SqlServer.Benchmarks/.bdn/1
+// command took 6.08 sec and exited with 0
+// ***** Done, took 00:02:07 (127.85 sec)   *****
+// Found 1 benchmarks:
+//   ConnectionBenchmarks.OpenAndExecuteScalar: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+// **************************
+// Benchmark: ConnectionBenchmarks.OpenAndExecuteScalar: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Dapper.SqlServer.Benchmarks-gen.dll --ipcPort 33799 --benchmarkName Encina.Dapper.SqlServer.Benchmarks.Benchmarks.ConnectionBenchmarks.OpenAndExecuteScalar --job ShortRun --diagnoserRunMode 3 --benchmarkId 0 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Dapper.SqlServer.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+[testcontainers.org 00:00:00.19] Connected to Docker:
+  Host: unix:///var/run/docker.sock
+  Server Version: 29.4.2
+  Kernel Version: 7.0.0-1020-azure
+  API Version: 1.54
+  Operating System: Ubuntu 26.04.1 LTS
+  Total Memory: 15.61 GB
+[testcontainers.org 00:00:00.27] Searching Docker registry credential in CredsStore
+[testcontainers.org 00:00:00.27] Searching Docker registry credential in CredHelpers
+[testcontainers.org 00:00:00.27] Searching Docker registry credential in Auths
+[testcontainers.org 00:00:00.27] Searching Docker registry credential in Auths
+[testcontainers.org 00:00:00.27] Docker registry credential https://index.docker.io/v1/ found
+[testcontainers.org 00:00:01.08] Docker image testcontainers/ryuk:0.14.0@sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0 created
+[testcontainers.org 00:00:01.24] Docker container 67260be50227 created
+[testcontainers.org 00:00:01.31] Start Docker container 67260be50227
+[testcontainers.org 00:00:01.48] Wait for Docker container 67260be50227 to complete readiness checks
+[testcontainers.org 00:00:02.50] Docker container 67260be50227 ready
+[testcontainers.org 00:00:02.53] Searching Docker registry credential in Auths
+[testcontainers.org 00:00:02.53] Searching Docker registry credential in CredHelpers
+[testcontainers.org 00:00:02.53] Searching Docker registry credential in Auths
+[testcontainers.org 00:00:02.53] Searching Docker registry credential in CredsStore
+[testcontainers.org 00:00:02.53] Docker registry credential mcr.microsoft.com not found
+[testcontainers.org 00:00:09.26] Docker image mcr.microsoft.com/mssql/server:2022-latest created
+[testcontainers.org 00:00:16.51] Docker container b61c5aa024d6 created
+[testcontainers.org 00:00:16.51] Start Docker container b61c5aa024d6
+[testcontainers.org 00:00:16.60] Wait for Docker container b61c5aa024d6 to complete readiness checks
+[testcontainers.org 00:00:16.61] Execute "/bin/sh -c find /opt/mssql-tools*/bin/sqlcmd -type f -print -quit" at Docker container b61c5aa024d6
+[testcontainers.org 00:00:16.67] Execute "/opt/mssql-tools18/bin/sqlcmd -C -b -r 1 -d master -Q SELECT 1;" at Docker container b61c5aa024d6
+[testcontainers.org 00:00:19.21] Docker container b61c5aa024d6 ready
+WorkloadJitting  1: 1 op, 667645456.00 ns, 667.6455 ms/op
+
+WorkloadPilot    1: 1 op, 3387758.00 ns, 3.3878 ms/op
+
+WorkloadPilot    1: 16 op, 3855664.00 ns, 240.9790 us/op
+WorkloadPilot    2: 32 op, 6874095.00 ns, 214.8155 us/op
+WorkloadPilot    3: 64 op, 11481755.00 ns, 179.4024 us/op
+WorkloadPilot    4: 128 op, 29556839.00 ns, 230.9128 us/op
+WorkloadPilot    5: 256 op, 56746158.00 ns, 221.6647 us/op
+WorkloadPilot    6: 512 op, 99601672.00 ns, 194.5345 us/op
+WorkloadPilot    7: 1024 op, 188322916.00 ns, 183.9091 us/op
+WorkloadPilot    8: 2048 op, 407866099.00 ns, 199.1534 us/op
+WorkloadPilot    9: 4096 op, 816496162.00 ns, 199.3399 us/op
+
+WorkloadWarmup   1: 4096 op, 792946639.00 ns, 193.5905 us/op
+WorkloadWarmup   2: 4096 op, 814996481.00 ns, 198.9738 us/op
+WorkloadWarmup   3: 4096 op, 803450069.00 ns, 196.1548 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 4096 op, 803655248.00 ns, 196.2049 us/op
+WorkloadActual   2: 4096 op, 812899006.00 ns, 198.4617 us/op
+WorkloadActual   3: 4096 op, 830623869.00 ns, 202.7890 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 4096 op, 804768695.00 ns, 196.4767 us/op
+[testcontainers.org 00:00:27.28] Delete Docker container b61c5aa024d6
+WorkloadResult   1: 4096 op, 803655248.00 ns, 196.2049 us/op
+WorkloadResult   2: 4096 op, 812899006.00 ns, 198.4617 us/op
+WorkloadResult   3: 4096 op, 830623869.00 ns, 202.7890 us/op
+// GC:  1 0 0 24379392 4096
+
+// AfterAll
+// Benchmark Process 3873 has exited with code 0.
+
+Mean = 199.152 μs, StdErr = 1.932 μs (0.97%), N = 3, StdDev = 3.346 μs
+Min = 196.205 μs, Q1 = 197.333 μs, Median = 198.462 μs, Q3 = 200.625 μs, Max = 202.789 μs
+IQR = 3.292 μs, LowerFence = 192.395 μs, UpperFence = 205.563 μs
+ConfidenceInterval = [138.110 μs; 260.193 μs] (CI 99.9%), Margin = 61.042 μs (30.65% of Mean)
+Skewness = 0.2, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 0 (0.0 %) benchmark(s) to run. Estimated finish 2026-12-04 12:11 (0h 0m from now) **
+// ***** BenchmarkRunner: Finish  *****
+
+// * Export *
+  artifacts/performance/DapperSqlServer/results/Encina.Dapper.SqlServer.Benchmarks.Benchmarks.ConnectionBenchmarks-report.csv
+  artifacts/performance/DapperSqlServer/results/Encina.Dapper.SqlServer.Benchmarks.Benchmarks.ConnectionBenchmarks-report-github.md
+  artifacts/performance/DapperSqlServer/results/Encina.Dapper.SqlServer.Benchmarks.Benchmarks.ConnectionBenchmarks-report.html
+  artifacts/performance/DapperSqlServer/results/Encina.Dapper.SqlServer.Benchmarks.Benchmarks.ConnectionBenchmarks-report-full-compressed.json
+
+// * Detailed results *
+ConnectionBenchmarks.OpenAndExecuteScalar: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 199.152 μs, StdErr = 1.932 μs (0.97%), N = 3, StdDev = 3.346 μs
+Min = 196.205 μs, Q1 = 197.333 μs, Median = 198.462 μs, Q3 = 200.625 μs, Max = 202.789 μs
+IQR = 3.292 μs, LowerFence = 192.395 μs, UpperFence = 205.563 μs
+ConfidenceInterval = [138.110 μs; 260.193 μs] (CI 99.9%), Margin = 61.042 μs (30.65% of Mean)
+Skewness = 0.2, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[194.288 μs ; 200.378 μs) | @@
+[200.378 μs ; 205.834 μs) | @
+---------------------------------------------------
+
+// * Summary *
+
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 9V45 4.54GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 8.73 GB Available
+.NET SDK 11.0.100
+  [Host]   : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  ShortRun : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+
+Job=ShortRun  IterationCount=3  LaunchCount=1  
+WarmupCount=3  
+
+| Method               | Mean     | Error    | StdDev  | Ratio | Gen0   | Allocated | Alloc Ratio |
+|--------------------- |---------:|---------:|--------:|------:|-------:|----------:|------------:|
+| OpenAndExecuteScalar | 199.2 μs | 61.04 μs | 3.35 μs |  1.00 | 0.2441 |   5.81 KB |        1.00 |
+
+// * Legends *
+  Mean        : Arithmetic mean of all measurements
+  Error       : Half of 99.9% confidence interval
+  StdDev      : Standard deviation of all measurements
+  Ratio       : Mean of the ratio distribution ([Current]/[Baseline])
+  Gen0        : GC Generation 0 collects per 1000 operations
+  Allocated   : Allocated memory per single operation (managed only, inclusive, 1KB = 1024B)
+  Alloc Ratio : Allocated memory ratio distribution ([Current]/[Baseline])
+  1 μs        : 1 Microsecond (0.000001 sec)
+
+// * Diagnostic Output - MemoryDiagnoser *
+
+
+// ***** BenchmarkRunner: End *****
+Run time: 00:00:27 (27.91 sec), executed benchmarks: 1
+
+Global total time: 00:02:36 (156.02 sec), executed benchmarks: 1
+// * Artifacts cleanup *
+Artifacts cleanup is finished

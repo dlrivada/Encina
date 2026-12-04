@@ -1,0 +1,823 @@
+// Validating benchmarks:
+// ***** BenchmarkRunner: Start   *****
+// ***** Found 10 benchmark(s) in total *****
+// ***** Building 1 exe(s) in Parallel: Start   *****
+// start dotnet restore gen.csproj /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1
+// command took 2.57 sec and exited with 0
+// start dotnet build gen.csproj -f net11.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --no-restore --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1
+// command took 145.43 sec and exited with 0
+// start dotnet build gen.csproj -f net11.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/a --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1
+// command took 7.7 sec and exited with 0
+// ***** Done, took 00:02:36 (156.03 sec)   *****
+// Found 10 benchmarks:
+//   ScatterGatherBenchmarks.'Scatter-gather all shards (sync result)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3]
+//   ScatterGatherBenchmarks.'Scatter-gather subset (3 shards)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3]
+//   ScatterGatherBenchmarks.'Scatter-gather with large results': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3]
+//   ScatterGatherBenchmarks.'Scatter-gather single shard': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3]
+//   ScatterGatherBenchmarks.'Topology lookup all shards': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3]
+//   ScatterGatherBenchmarks.'Scatter-gather all shards (sync result)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25]
+//   ScatterGatherBenchmarks.'Scatter-gather subset (3 shards)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25]
+//   ScatterGatherBenchmarks.'Scatter-gather with large results': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25]
+//   ScatterGatherBenchmarks.'Scatter-gather single shard': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25]
+//   ScatterGatherBenchmarks.'Topology lookup all shards': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25]
+
+// **************************
+// Benchmark: ScatterGatherBenchmarks.'Scatter-gather all shards (sync result)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 43841 --benchmarkName "Encina.Benchmarks.Sharding.ScatterGatherBenchmarks.ScatterGatherAllShards(ShardCount: 3)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 0 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX10v1,AVX512 BF16+FP16,AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni,SERIALIZE VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 25866075.00 ns, 25.8661 ms/op
+
+WorkloadPilot    1: 1 op, 111326.00 ns, 111.3260 us/op
+
+WorkloadPilot    1: 16 op, 105853.00 ns, 6.6158 us/op
+WorkloadPilot    2: 32 op, 165909.00 ns, 5.1847 us/op
+WorkloadPilot    3: 64 op, 253706.00 ns, 3.9642 us/op
+WorkloadPilot    4: 128 op, 611410.00 ns, 4.7766 us/op
+WorkloadPilot    5: 256 op, 930013.00 ns, 3.6329 us/op
+WorkloadPilot    6: 512 op, 1770760.00 ns, 3.4585 us/op
+WorkloadPilot    7: 1024 op, 3588757.00 ns, 3.5046 us/op
+WorkloadPilot    8: 2048 op, 6897714.00 ns, 3.3680 us/op
+WorkloadPilot    9: 4096 op, 13639667.00 ns, 3.3300 us/op
+WorkloadPilot   10: 8192 op, 25299674.00 ns, 3.0883 us/op
+WorkloadPilot   11: 16384 op, 51096485.00 ns, 3.1187 us/op
+WorkloadPilot   12: 32768 op, 90253635.00 ns, 2.7543 us/op
+WorkloadPilot   13: 65536 op, 164130381.00 ns, 2.5044 us/op
+WorkloadPilot   14: 131072 op, 328549252.00 ns, 2.5066 us/op
+WorkloadPilot   15: 262144 op, 657321100.00 ns, 2.5075 us/op
+
+WorkloadWarmup   1: 262144 op, 656427126.00 ns, 2.5041 us/op
+WorkloadWarmup   2: 262144 op, 656297266.00 ns, 2.5036 us/op
+WorkloadWarmup   3: 262144 op, 659137275.00 ns, 2.5144 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 262144 op, 660919708.00 ns, 2.5212 us/op
+WorkloadActual   2: 262144 op, 659510047.00 ns, 2.5158 us/op
+WorkloadActual   3: 262144 op, 659382160.00 ns, 2.5153 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 262144 op, 662253638.00 ns, 2.5263 us/op
+WorkloadResult   1: 262144 op, 660919708.00 ns, 2.5212 us/op
+WorkloadResult   2: 262144 op, 659510047.00 ns, 2.5158 us/op
+WorkloadResult   3: 262144 op, 659382160.00 ns, 2.5153 us/op
+// GC:  11 0 0 947912704 262144
+
+// AfterAll
+// Benchmark Process 4161 has exited with code 0.
+
+Mean = 2.517 μs, StdErr = 0.002 μs (0.07%), N = 3, StdDev = 0.003 μs
+Min = 2.515 μs, Q1 = 2.516 μs, Median = 2.516 μs, Q3 = 2.519 μs, Max = 2.521 μs
+IQR = 0.003 μs, LowerFence = 2.511 μs, UpperFence = 2.523 μs
+ConfidenceInterval = [2.458 μs; 2.577 μs] (CI 99.9%), Margin = 0.059 μs (2.36% of Mean)
+Skewness = 0.38, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 9 (90.0 %) benchmark(s) to run. Estimated finish 2026-12-04 10:41 (0h 0m from now) **
+// **************************
+// Benchmark: ScatterGatherBenchmarks.'Scatter-gather subset (3 shards)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 44545 --benchmarkName "Encina.Benchmarks.Sharding.ScatterGatherBenchmarks.ScatterGatherSubset(ShardCount: 3)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 1 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX10v1,AVX512 BF16+FP16,AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni,SERIALIZE VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 25752905.00 ns, 25.7529 ms/op
+
+WorkloadPilot    1: 1 op, 84867.00 ns, 84.8670 us/op
+
+WorkloadPilot    1: 16 op, 127634.00 ns, 7.9771 us/op
+WorkloadPilot    2: 32 op, 169754.00 ns, 5.3048 us/op
+WorkloadPilot    3: 64 op, 251381.00 ns, 3.9278 us/op
+WorkloadPilot    4: 128 op, 512112.00 ns, 4.0009 us/op
+WorkloadPilot    5: 256 op, 908562.00 ns, 3.5491 us/op
+WorkloadPilot    6: 512 op, 1792103.00 ns, 3.5002 us/op
+WorkloadPilot    7: 1024 op, 3557889.00 ns, 3.4745 us/op
+WorkloadPilot    8: 2048 op, 7284570.00 ns, 3.5569 us/op
+WorkloadPilot    9: 4096 op, 14024104.00 ns, 3.4239 us/op
+WorkloadPilot   10: 8192 op, 28541769.00 ns, 3.4841 us/op
+WorkloadPilot   11: 16384 op, 51244295.00 ns, 3.1277 us/op
+WorkloadPilot   12: 32768 op, 90791304.00 ns, 2.7707 us/op
+WorkloadPilot   13: 65536 op, 165557538.00 ns, 2.5262 us/op
+WorkloadPilot   14: 131072 op, 331676813.00 ns, 2.5305 us/op
+WorkloadPilot   15: 262144 op, 662351010.00 ns, 2.5267 us/op
+
+WorkloadWarmup   1: 262144 op, 660302107.00 ns, 2.5189 us/op
+WorkloadWarmup   2: 262144 op, 666476283.00 ns, 2.5424 us/op
+WorkloadWarmup   3: 262144 op, 668972834.00 ns, 2.5519 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 262144 op, 663505795.00 ns, 2.5311 us/op
+WorkloadActual   2: 262144 op, 663819029.00 ns, 2.5323 us/op
+WorkloadActual   3: 262144 op, 662264775.00 ns, 2.5263 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 262144 op, 661733915.00 ns, 2.5243 us/op
+WorkloadResult   1: 262144 op, 663505795.00 ns, 2.5311 us/op
+WorkloadResult   2: 262144 op, 663819029.00 ns, 2.5323 us/op
+WorkloadResult   3: 262144 op, 662264775.00 ns, 2.5263 us/op
+// GC:  11 0 0 962592768 262144
+
+// AfterAll
+// Benchmark Process 4175 has exited with code 0.
+
+Mean = 2.530 μs, StdErr = 0.002 μs (0.07%), N = 3, StdDev = 0.003 μs
+Min = 2.526 μs, Q1 = 2.529 μs, Median = 2.531 μs, Q3 = 2.532 μs, Max = 2.532 μs
+IQR = 0.003 μs, LowerFence = 2.524 μs, UpperFence = 2.536 μs
+ConfidenceInterval = [2.473 μs; 2.587 μs] (CI 99.9%), Margin = 0.057 μs (2.26% of Mean)
+Skewness = -0.32, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 8 (80.0 %) benchmark(s) to run. Estimated finish 2026-12-04 10:41 (0h 0m from now) **
+// **************************
+// Benchmark: ScatterGatherBenchmarks.'Scatter-gather with large results': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 42027 --benchmarkName "Encina.Benchmarks.Sharding.ScatterGatherBenchmarks.ScatterGatherLargeResults(ShardCount: 3)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 2 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX10v1,AVX512 BF16+FP16,AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni,SERIALIZE VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 26714749.00 ns, 26.7147 ms/op
+
+WorkloadPilot    1: 1 op, 125190.00 ns, 125.1900 us/op
+
+WorkloadPilot    1: 16 op, 452262.00 ns, 28.2664 us/op
+WorkloadPilot    2: 32 op, 798002.00 ns, 24.9376 us/op
+WorkloadPilot    3: 64 op, 1507202.00 ns, 23.5500 us/op
+WorkloadPilot    4: 128 op, 2932312.00 ns, 22.9087 us/op
+WorkloadPilot    5: 256 op, 5936937.00 ns, 23.1912 us/op
+WorkloadPilot    6: 512 op, 11129343.00 ns, 21.7370 us/op
+WorkloadPilot    7: 1024 op, 20455398.00 ns, 19.9760 us/op
+WorkloadPilot    8: 2048 op, 40488153.00 ns, 19.7696 us/op
+WorkloadPilot    9: 4096 op, 72358259.00 ns, 17.6656 us/op
+WorkloadPilot   10: 8192 op, 129655288.00 ns, 15.8271 us/op
+WorkloadPilot   11: 16384 op, 257665866.00 ns, 15.7267 us/op
+WorkloadPilot   12: 32768 op, 517327167.00 ns, 15.7876 us/op
+
+WorkloadWarmup   1: 32768 op, 514925848.00 ns, 15.7143 us/op
+WorkloadWarmup   2: 32768 op, 518968468.00 ns, 15.8377 us/op
+WorkloadWarmup   3: 32768 op, 516548728.00 ns, 15.7638 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 32768 op, 517920749.00 ns, 15.8057 us/op
+WorkloadActual   2: 32768 op, 517053751.00 ns, 15.7792 us/op
+WorkloadActual   3: 32768 op, 516816323.00 ns, 15.7720 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 32768 op, 516724058.00 ns, 15.7692 us/op
+WorkloadResult   1: 32768 op, 517920749.00 ns, 15.8057 us/op
+WorkloadResult   2: 32768 op, 517053751.00 ns, 15.7792 us/op
+WorkloadResult   3: 32768 op, 516816323.00 ns, 15.7720 us/op
+// GC:  11 1 0 938737664 32768
+
+// AfterAll
+// Benchmark Process 4187 has exited with code 0.
+
+Mean = 15.786 μs, StdErr = 0.010 μs (0.06%), N = 3, StdDev = 0.018 μs
+Min = 15.772 μs, Q1 = 15.776 μs, Median = 15.779 μs, Q3 = 15.792 μs, Max = 15.806 μs
+IQR = 0.017 μs, LowerFence = 15.750 μs, UpperFence = 15.818 μs
+ConfidenceInterval = [15.462 μs; 16.109 μs] (CI 99.9%), Margin = 0.324 μs (2.05% of Mean)
+Skewness = 0.31, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 7 (70.0 %) benchmark(s) to run. Estimated finish 2026-12-04 10:41 (0h 0m from now) **
+// **************************
+// Benchmark: ScatterGatherBenchmarks.'Scatter-gather single shard': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 37271 --benchmarkName "Encina.Benchmarks.Sharding.ScatterGatherBenchmarks.ScatterGatherSingleShard(ShardCount: 3)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 3 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX10v1,AVX512 BF16+FP16,AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni,SERIALIZE VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 26266493.00 ns, 26.2665 ms/op
+
+WorkloadPilot    1: 1 op, 103423.00 ns, 103.4230 us/op
+
+WorkloadPilot    1: 16 op, 71338.00 ns, 4.4586 us/op
+WorkloadPilot    2: 32 op, 106709.00 ns, 3.3347 us/op
+WorkloadPilot    3: 64 op, 160528.00 ns, 2.5083 us/op
+WorkloadPilot    4: 128 op, 283268.00 ns, 2.2130 us/op
+WorkloadPilot    5: 256 op, 595340.00 ns, 2.3255 us/op
+WorkloadPilot    6: 512 op, 1091778.00 ns, 2.1324 us/op
+WorkloadPilot    7: 1024 op, 2179441.00 ns, 2.1284 us/op
+WorkloadPilot    8: 2048 op, 4253616.00 ns, 2.0770 us/op
+WorkloadPilot    9: 4096 op, 8628272.00 ns, 2.1065 us/op
+WorkloadPilot   10: 8192 op, 16656765.00 ns, 2.0333 us/op
+WorkloadPilot   11: 16384 op, 30973329.00 ns, 1.8905 us/op
+WorkloadPilot   12: 32768 op, 61691503.00 ns, 1.8827 us/op
+WorkloadPilot   13: 65536 op, 102212700.00 ns, 1.5596 us/op
+WorkloadPilot   14: 131072 op, 198005878.00 ns, 1.5107 us/op
+WorkloadPilot   15: 262144 op, 399308921.00 ns, 1.5232 us/op
+WorkloadPilot   16: 524288 op, 794345148.00 ns, 1.5151 us/op
+
+WorkloadWarmup   1: 524288 op, 796019781.00 ns, 1.5183 us/op
+WorkloadWarmup   2: 524288 op, 795302626.00 ns, 1.5169 us/op
+WorkloadWarmup   3: 524288 op, 803205992.00 ns, 1.5320 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 524288 op, 796005366.00 ns, 1.5183 us/op
+WorkloadActual   2: 524288 op, 794085942.00 ns, 1.5146 us/op
+WorkloadActual   3: 524288 op, 798922428.00 ns, 1.5238 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 524288 op, 796853956.00 ns, 1.5199 us/op
+WorkloadResult   1: 524288 op, 796005366.00 ns, 1.5183 us/op
+WorkloadResult   2: 524288 op, 794085942.00 ns, 1.5146 us/op
+WorkloadResult   3: 524288 op, 798922428.00 ns, 1.5238 us/op
+// GC:  14 0 0 1212153856 524288
+
+// AfterAll
+// Benchmark Process 4199 has exited with code 0.
+
+Mean = 1.519 μs, StdErr = 0.003 μs (0.18%), N = 3, StdDev = 0.005 μs
+Min = 1.515 μs, Q1 = 1.516 μs, Median = 1.518 μs, Q3 = 1.521 μs, Max = 1.524 μs
+IQR = 0.005 μs, LowerFence = 1.510 μs, UpperFence = 1.528 μs
+ConfidenceInterval = [1.434 μs; 1.604 μs] (CI 99.9%), Margin = 0.085 μs (5.58% of Mean)
+Skewness = 0.13, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 6 (60.0 %) benchmark(s) to run. Estimated finish 2026-12-04 10:41 (0h 0m from now) **
+// **************************
+// Benchmark: ScatterGatherBenchmarks.'Topology lookup all shards': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 43595 --benchmarkName "Encina.Benchmarks.Sharding.ScatterGatherBenchmarks.TopologyGetAllShards(ShardCount: 3)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 4 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX10v1,AVX512 BF16+FP16,AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni,SERIALIZE VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 608419.00 ns, 608.4190 us/op
+
+WorkloadPilot    1: 1 op, 21484.00 ns, 21.4840 us/op
+
+WorkloadPilot    1: 16 op, 19920.00 ns, 1.2450 us/op
+WorkloadPilot    2: 32 op, 33477.00 ns, 1.0462 us/op
+WorkloadPilot    3: 64 op, 20829.00 ns, 325.4531 ns/op
+WorkloadPilot    4: 128 op, 29672.00 ns, 231.8125 ns/op
+WorkloadPilot    5: 256 op, 44526.00 ns, 173.9297 ns/op
+WorkloadPilot    6: 512 op, 82795.00 ns, 161.7090 ns/op
+WorkloadPilot    7: 1024 op, 144686.00 ns, 141.2949 ns/op
+WorkloadPilot    8: 2048 op, 237901.00 ns, 116.1626 ns/op
+WorkloadPilot    9: 4096 op, 510781.00 ns, 124.7024 ns/op
+WorkloadPilot   10: 8192 op, 943688.00 ns, 115.1963 ns/op
+WorkloadPilot   11: 16384 op, 1905370.00 ns, 116.2946 ns/op
+WorkloadPilot   12: 32768 op, 3745773.00 ns, 114.3119 ns/op
+WorkloadPilot   13: 65536 op, 7711305.00 ns, 117.6652 ns/op
+WorkloadPilot   14: 131072 op, 15078541.00 ns, 115.0401 ns/op
+WorkloadPilot   15: 262144 op, 28492709.00 ns, 108.6911 ns/op
+WorkloadPilot   16: 524288 op, 56075621.00 ns, 106.9558 ns/op
+WorkloadPilot   17: 1048576 op, 102395246.00 ns, 97.6517 ns/op
+WorkloadPilot   18: 2097152 op, 193224526.00 ns, 92.1366 ns/op
+WorkloadPilot   19: 4194304 op, 377196986.00 ns, 89.9308 ns/op
+WorkloadPilot   20: 8388608 op, 756434265.00 ns, 90.1740 ns/op
+
+WorkloadWarmup   1: 8388608 op, 757463234.00 ns, 90.2967 ns/op
+WorkloadWarmup   2: 8388608 op, 758478611.00 ns, 90.4177 ns/op
+WorkloadWarmup   3: 8388608 op, 758595796.00 ns, 90.4317 ns/op
+
+// BeforeActualRun
+WorkloadActual   1: 8388608 op, 761194778.00 ns, 90.7415 ns/op
+WorkloadActual   2: 8388608 op, 753627112.00 ns, 89.8394 ns/op
+WorkloadActual   3: 8388608 op, 755476633.00 ns, 90.0598 ns/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 8388608 op, 754484266.00 ns, 89.9415 ns/op
+WorkloadResult   1: 8388608 op, 761194778.00 ns, 90.7415 ns/op
+WorkloadResult   2: 8388608 op, 753627112.00 ns, 89.8394 ns/op
+WorkloadResult   3: 8388608 op, 755476633.00 ns, 90.0598 ns/op
+// GC:  10 0 0 872415232 8388608
+
+// AfterAll
+// Benchmark Process 4213 has exited with code 0.
+
+Mean = 90.214 ns, StdErr = 0.272 ns (0.30%), N = 3, StdDev = 0.470 ns
+Min = 89.839 ns, Q1 = 89.950 ns, Median = 90.060 ns, Q3 = 90.401 ns, Max = 90.741 ns
+IQR = 0.451 ns, LowerFence = 89.273 ns, UpperFence = 91.077 ns
+ConfidenceInterval = [81.633 ns; 98.794 ns] (CI 99.9%), Margin = 8.580 ns (9.51% of Mean)
+Skewness = 0.29, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 5 (50.0 %) benchmark(s) to run. Estimated finish 2026-12-04 10:41 (0h 0m from now) **
+// **************************
+// Benchmark: ScatterGatherBenchmarks.'Scatter-gather all shards (sync result)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 32835 --benchmarkName "Encina.Benchmarks.Sharding.ScatterGatherBenchmarks.ScatterGatherAllShards(ShardCount: 25)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 5 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX10v1,AVX512 BF16+FP16,AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni,SERIALIZE VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 25922220.00 ns, 25.9222 ms/op
+
+WorkloadPilot    1: 1 op, 104443.00 ns, 104.4430 us/op
+
+WorkloadPilot    1: 16 op, 315715.00 ns, 19.7322 us/op
+WorkloadPilot    2: 32 op, 580140.00 ns, 18.1294 us/op
+WorkloadPilot    3: 64 op, 1087731.00 ns, 16.9958 us/op
+WorkloadPilot    4: 128 op, 2161208.00 ns, 16.8844 us/op
+WorkloadPilot    5: 256 op, 4216322.00 ns, 16.4700 us/op
+WorkloadPilot    6: 512 op, 8389488.00 ns, 16.3857 us/op
+WorkloadPilot    7: 1024 op, 16124080.00 ns, 15.7462 us/op
+WorkloadPilot    8: 2048 op, 29853499.00 ns, 14.5769 us/op
+WorkloadPilot    9: 4096 op, 59519944.00 ns, 14.5312 us/op
+WorkloadPilot   10: 8192 op, 97638309.00 ns, 11.9187 us/op
+WorkloadPilot   11: 16384 op, 192297594.00 ns, 11.7369 us/op
+WorkloadPilot   12: 32768 op, 383556981.00 ns, 11.7052 us/op
+WorkloadPilot   13: 65536 op, 765963663.00 ns, 11.6877 us/op
+
+WorkloadWarmup   1: 65536 op, 767693473.00 ns, 11.7141 us/op
+WorkloadWarmup   2: 65536 op, 766989746.00 ns, 11.7033 us/op
+WorkloadWarmup   3: 65536 op, 769812025.00 ns, 11.7464 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 65536 op, 772074136.00 ns, 11.7809 us/op
+WorkloadActual   2: 65536 op, 772680035.00 ns, 11.7902 us/op
+WorkloadActual   3: 65536 op, 768607219.00 ns, 11.7280 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 65536 op, 750919493.00 ns, 11.4581 us/op
+WorkloadResult   1: 65536 op, 772074136.00 ns, 11.7809 us/op
+WorkloadResult   2: 65536 op, 772680035.00 ns, 11.7902 us/op
+WorkloadResult   3: 65536 op, 768607219.00 ns, 11.7280 us/op
+// GC:  15 0 0 1261961216 65536
+
+// AfterAll
+// Benchmark Process 4227 has exited with code 0.
+
+Mean = 11.766 μs, StdErr = 0.019 μs (0.16%), N = 3, StdDev = 0.034 μs
+Min = 11.728 μs, Q1 = 11.754 μs, Median = 11.781 μs, Q3 = 11.786 μs, Max = 11.790 μs
+IQR = 0.031 μs, LowerFence = 11.708 μs, UpperFence = 11.832 μs
+ConfidenceInterval = [11.155 μs; 12.378 μs] (CI 99.9%), Margin = 0.612 μs (5.20% of Mean)
+Skewness = -0.35, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 4 (40.0 %) benchmark(s) to run. Estimated finish 2026-12-04 10:41 (0h 0m from now) **
+// **************************
+// Benchmark: ScatterGatherBenchmarks.'Scatter-gather subset (3 shards)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 37365 --benchmarkName "Encina.Benchmarks.Sharding.ScatterGatherBenchmarks.ScatterGatherSubset(ShardCount: 25)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 6 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX10v1,AVX512 BF16+FP16,AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni,SERIALIZE VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 25717737.00 ns, 25.7177 ms/op
+
+WorkloadPilot    1: 1 op, 83771.00 ns, 83.7710 us/op
+
+WorkloadPilot    1: 16 op, 100749.00 ns, 6.2968 us/op
+WorkloadPilot    2: 32 op, 180617.00 ns, 5.6443 us/op
+WorkloadPilot    3: 64 op, 286843.00 ns, 4.4819 us/op
+WorkloadPilot    4: 128 op, 507403.00 ns, 3.9641 us/op
+WorkloadPilot    5: 256 op, 908623.00 ns, 3.5493 us/op
+WorkloadPilot    6: 512 op, 1853276.00 ns, 3.6197 us/op
+WorkloadPilot    7: 1024 op, 3699799.00 ns, 3.6131 us/op
+WorkloadPilot    8: 2048 op, 7306209.00 ns, 3.5675 us/op
+WorkloadPilot    9: 4096 op, 14175704.00 ns, 3.4609 us/op
+WorkloadPilot   10: 8192 op, 25849641.00 ns, 3.1555 us/op
+WorkloadPilot   11: 16384 op, 51430090.00 ns, 3.1390 us/op
+WorkloadPilot   12: 32768 op, 89797823.00 ns, 2.7404 us/op
+WorkloadPilot   13: 65536 op, 165779986.00 ns, 2.5296 us/op
+WorkloadPilot   14: 131072 op, 334829934.00 ns, 2.5545 us/op
+WorkloadPilot   15: 262144 op, 671297017.00 ns, 2.5608 us/op
+
+WorkloadWarmup   1: 262144 op, 667660648.00 ns, 2.5469 us/op
+WorkloadWarmup   2: 262144 op, 669966202.00 ns, 2.5557 us/op
+WorkloadWarmup   3: 262144 op, 669340706.00 ns, 2.5533 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 262144 op, 669541854.00 ns, 2.5541 us/op
+WorkloadActual   2: 262144 op, 673768576.00 ns, 2.5702 us/op
+WorkloadActual   3: 262144 op, 673864534.00 ns, 2.5706 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 262144 op, 670404405.00 ns, 2.5574 us/op
+WorkloadResult   1: 262144 op, 669541854.00 ns, 2.5541 us/op
+WorkloadResult   2: 262144 op, 673768576.00 ns, 2.5702 us/op
+WorkloadResult   3: 262144 op, 673864534.00 ns, 2.5706 us/op
+// GC:  12 0 0 1008730112 262144
+
+// AfterAll
+// Benchmark Process 4238 has exited with code 0.
+
+Mean = 2.565 μs, StdErr = 0.005 μs (0.21%), N = 3, StdDev = 0.009 μs
+Min = 2.554 μs, Q1 = 2.562 μs, Median = 2.570 μs, Q3 = 2.570 μs, Max = 2.571 μs
+IQR = 0.008 μs, LowerFence = 2.550 μs, UpperFence = 2.583 μs
+ConfidenceInterval = [2.393 μs; 2.737 μs] (CI 99.9%), Margin = 0.172 μs (6.70% of Mean)
+Skewness = -0.38, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 3 (30.0 %) benchmark(s) to run. Estimated finish 2026-12-04 10:41 (0h 0m from now) **
+// **************************
+// Benchmark: ScatterGatherBenchmarks.'Scatter-gather with large results': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 33345 --benchmarkName "Encina.Benchmarks.Sharding.ScatterGatherBenchmarks.ScatterGatherLargeResults(ShardCount: 25)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 7 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX10v1,AVX512 BF16+FP16,AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni,SERIALIZE VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 27385121.00 ns, 27.3851 ms/op
+
+WorkloadPilot    1: 1 op, 287916.00 ns, 287.9160 us/op
+
+WorkloadPilot    1: 16 op, 2969347.00 ns, 185.5842 us/op
+WorkloadPilot    2: 32 op, 6146085.00 ns, 192.0652 us/op
+WorkloadPilot    3: 64 op, 10886048.00 ns, 170.0945 us/op
+WorkloadPilot    4: 128 op, 20181343.00 ns, 157.6667 us/op
+WorkloadPilot    5: 256 op, 39267991.00 ns, 153.3906 us/op
+WorkloadPilot    6: 512 op, 69056305.00 ns, 134.8756 us/op
+WorkloadPilot    7: 1024 op, 128686237.00 ns, 125.6702 us/op
+WorkloadPilot    8: 2048 op, 256519466.00 ns, 125.2536 us/op
+WorkloadPilot    9: 4096 op, 516314044.00 ns, 126.0532 us/op
+
+WorkloadWarmup   1: 4096 op, 517999048.00 ns, 126.4646 us/op
+WorkloadWarmup   2: 4096 op, 518583006.00 ns, 126.6072 us/op
+WorkloadWarmup   3: 4096 op, 509506459.00 ns, 124.3912 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 4096 op, 516644025.00 ns, 126.1338 us/op
+WorkloadActual   2: 4096 op, 513052225.00 ns, 125.2569 us/op
+WorkloadActual   3: 4096 op, 513472702.00 ns, 125.3595 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 4096 op, 489598239.00 ns, 119.5308 us/op
+WorkloadResult   1: 4096 op, 516644025.00 ns, 126.1338 us/op
+WorkloadResult   2: 4096 op, 513052225.00 ns, 125.2569 us/op
+WorkloadResult   3: 4096 op, 513472702.00 ns, 125.3595 us/op
+// GC:  11 8 0 993460224 4096
+
+// AfterAll
+// Benchmark Process 4250 has exited with code 0.
+
+Mean = 125.583 μs, StdErr = 0.277 μs (0.22%), N = 3, StdDev = 0.479 μs
+Min = 125.257 μs, Q1 = 125.308 μs, Median = 125.360 μs, Q3 = 125.747 μs, Max = 126.134 μs
+IQR = 0.438 μs, LowerFence = 124.651 μs, UpperFence = 126.404 μs
+ConfidenceInterval = [116.837 μs; 134.329 μs] (CI 99.9%), Margin = 8.746 μs (6.96% of Mean)
+Skewness = 0.37, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 2 (20.0 %) benchmark(s) to run. Estimated finish 2026-12-04 10:41 (0h 0m from now) **
+// **************************
+// Benchmark: ScatterGatherBenchmarks.'Scatter-gather single shard': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 44589 --benchmarkName "Encina.Benchmarks.Sharding.ScatterGatherBenchmarks.ScatterGatherSingleShard(ShardCount: 25)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 8 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX10v1,AVX512 BF16+FP16,AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni,SERIALIZE VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 26142162.00 ns, 26.1422 ms/op
+
+WorkloadPilot    1: 1 op, 93608.00 ns, 93.6080 us/op
+
+WorkloadPilot    1: 16 op, 73311.00 ns, 4.5819 us/op
+WorkloadPilot    2: 32 op, 114751.00 ns, 3.5860 us/op
+WorkloadPilot    3: 64 op, 170783.00 ns, 2.6685 us/op
+WorkloadPilot    4: 128 op, 300278.00 ns, 2.3459 us/op
+WorkloadPilot    5: 256 op, 568177.00 ns, 2.2194 us/op
+WorkloadPilot    6: 512 op, 1127907.00 ns, 2.2029 us/op
+WorkloadPilot    7: 1024 op, 2176035.00 ns, 2.1250 us/op
+WorkloadPilot    8: 2048 op, 4332471.00 ns, 2.1155 us/op
+WorkloadPilot    9: 4096 op, 8893311.00 ns, 2.1712 us/op
+WorkloadPilot   10: 8192 op, 16768024.00 ns, 2.0469 us/op
+WorkloadPilot   11: 16384 op, 31395137.00 ns, 1.9162 us/op
+WorkloadPilot   12: 32768 op, 62412873.00 ns, 1.9047 us/op
+WorkloadPilot   13: 65536 op, 100987500.00 ns, 1.5409 us/op
+WorkloadPilot   14: 131072 op, 202702698.00 ns, 1.5465 us/op
+WorkloadPilot   15: 262144 op, 402382055.00 ns, 1.5350 us/op
+WorkloadPilot   16: 524288 op, 797075659.00 ns, 1.5203 us/op
+
+WorkloadWarmup   1: 524288 op, 797803884.00 ns, 1.5217 us/op
+WorkloadWarmup   2: 524288 op, 801814599.00 ns, 1.5293 us/op
+WorkloadWarmup   3: 524288 op, 800975650.00 ns, 1.5277 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 524288 op, 798022158.00 ns, 1.5221 us/op
+WorkloadActual   2: 524288 op, 805854659.00 ns, 1.5370 us/op
+WorkloadActual   3: 524288 op, 806509492.00 ns, 1.5383 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 524288 op, 806668430.00 ns, 1.5386 us/op
+WorkloadResult   1: 524288 op, 798022158.00 ns, 1.5221 us/op
+WorkloadResult   2: 524288 op, 805854659.00 ns, 1.5370 us/op
+WorkloadResult   3: 524288 op, 806509492.00 ns, 1.5383 us/op
+// GC:  15 0 0 1304428544 524288
+
+// AfterAll
+// Benchmark Process 4262 has exited with code 0.
+
+Mean = 1.532 μs, StdErr = 0.005 μs (0.34%), N = 3, StdDev = 0.009 μs
+Min = 1.522 μs, Q1 = 1.530 μs, Median = 1.537 μs, Q3 = 1.538 μs, Max = 1.538 μs
+IQR = 0.008 μs, LowerFence = 1.517 μs, UpperFence = 1.550 μs
+ConfidenceInterval = [1.368 μs; 1.697 μs] (CI 99.9%), Margin = 0.164 μs (10.72% of Mean)
+Skewness = -0.38, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 1 (10.0 %) benchmark(s) to run. Estimated finish 2026-12-04 10:41 (0h 0m from now) **
+// **************************
+// Benchmark: ScatterGatherBenchmarks.'Topology lookup all shards': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25]
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Benchmarks-gen.dll --ipcPort 40891 --benchmarkName "Encina.Benchmarks.Sharding.ScatterGatherBenchmarks.TopologyGetAllShards(ShardCount: 25)" --job ShortRun --diagnoserRunMode 3 --benchmarkId 9 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX10v1,AVX512 BF16+FP16,AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni,SERIALIZE VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 596602.00 ns, 596.6020 us/op
+
+WorkloadPilot    1: 1 op, 28834.00 ns, 28.8340 us/op
+
+WorkloadPilot    1: 16 op, 22234.00 ns, 1.3896 us/op
+WorkloadPilot    2: 32 op, 31875.00 ns, 996.0938 ns/op
+WorkloadPilot    3: 64 op, 37598.00 ns, 587.4688 ns/op
+WorkloadPilot    4: 128 op, 35086.00 ns, 274.1094 ns/op
+WorkloadPilot    5: 256 op, 64956.00 ns, 253.7344 ns/op
+WorkloadPilot    6: 512 op, 110546.00 ns, 215.9102 ns/op
+WorkloadPilot    7: 1024 op, 193934.00 ns, 189.3887 ns/op
+WorkloadPilot    8: 2048 op, 374191.00 ns, 182.7104 ns/op
+WorkloadPilot    9: 4096 op, 749195.00 ns, 182.9089 ns/op
+WorkloadPilot   10: 8192 op, 1683754.00 ns, 205.5364 ns/op
+WorkloadPilot   11: 16384 op, 3086842.00 ns, 188.4059 ns/op
+WorkloadPilot   12: 32768 op, 5916519.00 ns, 180.5578 ns/op
+WorkloadPilot   13: 65536 op, 11349997.00 ns, 173.1872 ns/op
+WorkloadPilot   14: 131072 op, 20271890.00 ns, 154.6622 ns/op
+WorkloadPilot   15: 262144 op, 41447439.00 ns, 158.1094 ns/op
+WorkloadPilot   16: 524288 op, 64780089.00 ns, 123.5582 ns/op
+WorkloadPilot   17: 1048576 op, 123842292.00 ns, 118.1052 ns/op
+WorkloadPilot   18: 2097152 op, 248084538.00 ns, 118.2959 ns/op
+WorkloadPilot   19: 4194304 op, 488850964.00 ns, 116.5512 ns/op
+WorkloadPilot   20: 8388608 op, 985955467.00 ns, 117.5351 ns/op
+
+WorkloadWarmup   1: 8388608 op, 979787907.00 ns, 116.7998 ns/op
+WorkloadWarmup   2: 8388608 op, 982308184.00 ns, 117.1003 ns/op
+WorkloadWarmup   3: 8388608 op, 984804252.00 ns, 117.3978 ns/op
+
+// BeforeActualRun
+WorkloadActual   1: 8388608 op, 985116967.00 ns, 117.4351 ns/op
+WorkloadActual   2: 8388608 op, 983483635.00 ns, 117.2404 ns/op
+WorkloadActual   3: 8388608 op, 983398918.00 ns, 117.2303 ns/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 8388608 op, 979874220.00 ns, 116.8101 ns/op
+WorkloadResult   1: 8388608 op, 985116967.00 ns, 117.4351 ns/op
+WorkloadResult   2: 8388608 op, 983483635.00 ns, 117.2404 ns/op
+WorkloadResult   3: 8388608 op, 983398918.00 ns, 117.2303 ns/op
+// GC:  28 0 0 2348810240 8388608
+
+// AfterAll
+// Benchmark Process 4275 has exited with code 0.
+
+Mean = 117.302 ns, StdErr = 0.067 ns (0.06%), N = 3, StdDev = 0.115 ns
+Min = 117.230 ns, Q1 = 117.235 ns, Median = 117.240 ns, Q3 = 117.338 ns, Max = 117.435 ns
+IQR = 0.102 ns, LowerFence = 117.082 ns, UpperFence = 117.491 ns
+ConfidenceInterval = [115.196 ns; 119.408 ns] (CI 99.9%), Margin = 2.106 ns (1.80% of Mean)
+Skewness = 0.38, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 0 (0.0 %) benchmark(s) to run. Estimated finish 2026-12-04 10:41 (0h 0m from now) **
+// ***** BenchmarkRunner: Finish  *****
+
+// * Export *
+  artifacts/performance/Core/results/Encina.Benchmarks.Sharding.ScatterGatherBenchmarks-report.csv
+  artifacts/performance/Core/results/Encina.Benchmarks.Sharding.ScatterGatherBenchmarks-report-github.md
+  artifacts/performance/Core/results/Encina.Benchmarks.Sharding.ScatterGatherBenchmarks-report.html
+  artifacts/performance/Core/results/Encina.Benchmarks.Sharding.ScatterGatherBenchmarks-report-full-compressed.json
+  artifacts/performance/Core/results/Encina.Benchmarks.Sharding.ScatterGatherBenchmarks-report-default.md
+
+// * Detailed results *
+ScatterGatherBenchmarks.'Scatter-gather all shards (sync result)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3]
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 2.517 μs, StdErr = 0.002 μs (0.07%), N = 3, StdDev = 0.003 μs
+Min = 2.515 μs, Q1 = 2.516 μs, Median = 2.516 μs, Q3 = 2.519 μs, Max = 2.521 μs
+IQR = 0.003 μs, LowerFence = 2.511 μs, UpperFence = 2.523 μs
+ConfidenceInterval = [2.458 μs; 2.577 μs] (CI 99.9%), Margin = 0.059 μs (2.36% of Mean)
+Skewness = 0.38, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[2.515 μs ; 2.521 μs) | @@@
+---------------------------------------------------
+
+ScatterGatherBenchmarks.'Scatter-gather subset (3 shards)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3]
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 2.530 μs, StdErr = 0.002 μs (0.07%), N = 3, StdDev = 0.003 μs
+Min = 2.526 μs, Q1 = 2.529 μs, Median = 2.531 μs, Q3 = 2.532 μs, Max = 2.532 μs
+IQR = 0.003 μs, LowerFence = 2.524 μs, UpperFence = 2.536 μs
+ConfidenceInterval = [2.473 μs; 2.587 μs] (CI 99.9%), Margin = 0.057 μs (2.26% of Mean)
+Skewness = -0.32, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[2.523 μs ; 2.535 μs) | @@@
+---------------------------------------------------
+
+ScatterGatherBenchmarks.'Scatter-gather with large results': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3]
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 15.786 μs, StdErr = 0.010 μs (0.06%), N = 3, StdDev = 0.018 μs
+Min = 15.772 μs, Q1 = 15.776 μs, Median = 15.779 μs, Q3 = 15.792 μs, Max = 15.806 μs
+IQR = 0.017 μs, LowerFence = 15.750 μs, UpperFence = 15.818 μs
+ConfidenceInterval = [15.462 μs; 16.109 μs] (CI 99.9%), Margin = 0.324 μs (2.05% of Mean)
+Skewness = 0.31, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[15.756 μs ; 15.822 μs) | @@@
+---------------------------------------------------
+
+ScatterGatherBenchmarks.'Scatter-gather single shard': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3]
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 1.519 μs, StdErr = 0.003 μs (0.18%), N = 3, StdDev = 0.005 μs
+Min = 1.515 μs, Q1 = 1.516 μs, Median = 1.518 μs, Q3 = 1.521 μs, Max = 1.524 μs
+IQR = 0.005 μs, LowerFence = 1.510 μs, UpperFence = 1.528 μs
+ConfidenceInterval = [1.434 μs; 1.604 μs] (CI 99.9%), Margin = 0.085 μs (5.58% of Mean)
+Skewness = 0.13, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[1.510 μs ; 1.528 μs) | @@@
+---------------------------------------------------
+
+ScatterGatherBenchmarks.'Topology lookup all shards': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=3]
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 90.214 ns, StdErr = 0.272 ns (0.30%), N = 3, StdDev = 0.470 ns
+Min = 89.839 ns, Q1 = 89.950 ns, Median = 90.060 ns, Q3 = 90.401 ns, Max = 90.741 ns
+IQR = 0.451 ns, LowerFence = 89.273 ns, UpperFence = 91.077 ns
+ConfidenceInterval = [81.633 ns; 98.794 ns] (CI 99.9%), Margin = 8.580 ns (9.51% of Mean)
+Skewness = 0.29, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[89.411 ns ; 91.169 ns) | @@@
+---------------------------------------------------
+
+ScatterGatherBenchmarks.'Scatter-gather all shards (sync result)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25]
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 11.766 μs, StdErr = 0.019 μs (0.16%), N = 3, StdDev = 0.034 μs
+Min = 11.728 μs, Q1 = 11.754 μs, Median = 11.781 μs, Q3 = 11.786 μs, Max = 11.790 μs
+IQR = 0.031 μs, LowerFence = 11.708 μs, UpperFence = 11.832 μs
+ConfidenceInterval = [11.155 μs; 12.378 μs] (CI 99.9%), Margin = 0.612 μs (5.20% of Mean)
+Skewness = -0.35, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[11.698 μs ; 11.821 μs) | @@@
+---------------------------------------------------
+
+ScatterGatherBenchmarks.'Scatter-gather subset (3 shards)': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25]
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 2.565 μs, StdErr = 0.005 μs (0.21%), N = 3, StdDev = 0.009 μs
+Min = 2.554 μs, Q1 = 2.562 μs, Median = 2.570 μs, Q3 = 2.570 μs, Max = 2.571 μs
+IQR = 0.008 μs, LowerFence = 2.550 μs, UpperFence = 2.583 μs
+ConfidenceInterval = [2.393 μs; 2.737 μs] (CI 99.9%), Margin = 0.172 μs (6.70% of Mean)
+Skewness = -0.38, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[2.554 μs ; 2.571 μs) | @@@
+---------------------------------------------------
+
+ScatterGatherBenchmarks.'Scatter-gather with large results': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25]
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 125.583 μs, StdErr = 0.277 μs (0.22%), N = 3, StdDev = 0.479 μs
+Min = 125.257 μs, Q1 = 125.308 μs, Median = 125.360 μs, Q3 = 125.747 μs, Max = 126.134 μs
+IQR = 0.438 μs, LowerFence = 124.651 μs, UpperFence = 126.404 μs
+ConfidenceInterval = [116.837 μs; 134.329 μs] (CI 99.9%), Margin = 8.746 μs (6.96% of Mean)
+Skewness = 0.37, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[124.821 μs ; 126.570 μs) | @@@
+---------------------------------------------------
+
+ScatterGatherBenchmarks.'Scatter-gather single shard': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25]
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 1.532 μs, StdErr = 0.005 μs (0.34%), N = 3, StdDev = 0.009 μs
+Min = 1.522 μs, Q1 = 1.530 μs, Median = 1.537 μs, Q3 = 1.538 μs, Max = 1.538 μs
+IQR = 0.008 μs, LowerFence = 1.517 μs, UpperFence = 1.550 μs
+ConfidenceInterval = [1.368 μs; 1.697 μs] (CI 99.9%), Margin = 0.164 μs (10.72% of Mean)
+Skewness = -0.38, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[1.522 μs ; 1.538 μs) | @@@
+---------------------------------------------------
+
+ScatterGatherBenchmarks.'Topology lookup all shards': ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [ShardCount=25]
+Runtime = .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 117.302 ns, StdErr = 0.067 ns (0.06%), N = 3, StdDev = 0.115 ns
+Min = 117.230 ns, Q1 = 117.235 ns, Median = 117.240 ns, Q3 = 117.338 ns, Max = 117.435 ns
+IQR = 0.102 ns, LowerFence = 117.082 ns, UpperFence = 117.491 ns
+ConfidenceInterval = [115.196 ns; 119.408 ns] (CI 99.9%), Margin = 2.106 ns (1.80% of Mean)
+Skewness = 0.38, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[117.228 ns ; 117.438 ns) | @@@
+---------------------------------------------------
+
+// * Summary *
+
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+Intel Xeon 6975P-C 2.70GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.33 GB Total, 11.06 GB Available
+.NET SDK 11.0.100
+  [Host]   : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  ShortRun : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+
+Job=ShortRun  IterationCount=3  LaunchCount=1  
+WarmupCount=3  
+
+| Method                                    | ShardCount | Mean          | Error        | StdDev     | Ratio  | RatioSD | Rank | Gen0   | Gen1   | Allocated | Alloc Ratio |
+|------------------------------------------ |----------- |--------------:|-------------:|-----------:|-------:|--------:|-----:|-------:|-------:|----------:|------------:|
+| 'Scatter-gather all shards (sync result)' | 3          |   2,517.46 ns |    59.377 ns |   3.255 ns |   1.00 |    0.00 |    3 | 0.0420 |      - |    3616 B |        1.00 |
+| 'Scatter-gather subset (3 shards)'        | 3          |   2,529.89 ns |    57.205 ns |   3.136 ns |   1.00 |    0.00 |    3 | 0.0420 |      - |    3672 B |        1.02 |
+| 'Scatter-gather with large results'       | 3          |  15,785.63 ns |   323.670 ns |  17.741 ns |   6.27 |    0.01 |    4 | 0.3357 | 0.0305 |   28648 B |        7.92 |
+| 'Scatter-gather single shard'             | 3          |   1,518.89 ns |    84.743 ns |   4.645 ns |   0.60 |    0.00 |    2 | 0.0267 |      - |    2312 B |        0.64 |
+| 'Topology lookup all shards'              | 3          |      90.21 ns |     8.580 ns |   0.470 ns |   0.04 |    0.00 |    1 | 0.0012 |      - |     104 B |        0.03 |
+|                                           |            |               |              |            |        |         |      |        |        |           |             |
+| 'Scatter-gather all shards (sync result)' | 25         |  11,766.36 ns |   611.738 ns |  33.531 ns |  1.000 |    0.00 |    4 | 0.2289 |      - |   19256 B |        1.00 |
+| 'Scatter-gather subset (3 shards)'        | 25         |   2,564.97 ns |   171.791 ns |   9.416 ns |  0.218 |    0.00 |    3 | 0.0458 |      - |    3848 B |        0.20 |
+| 'Scatter-gather with large results'       | 25         | 125,583.41 ns | 8,746.086 ns | 479.402 ns | 10.673 |    0.04 |    5 | 2.6855 | 1.9531 |  242544 B |       12.60 |
+| 'Scatter-gather single shard'             | 25         |   1,532.48 ns |   164.329 ns |   9.007 ns |  0.130 |    0.00 |    2 | 0.0286 |      - |    2488 B |        0.13 |
+| 'Topology lookup all shards'              | 25         |     117.30 ns |     2.106 ns |   0.115 ns |  0.010 |    0.00 |    1 | 0.0033 |      - |     280 B |        0.01 |
+
+// * Legends *
+  ShardCount  : Value of the 'ShardCount' parameter
+  Mean        : Arithmetic mean of all measurements
+  Error       : Half of 99.9% confidence interval
+  StdDev      : Standard deviation of all measurements
+  Ratio       : Mean of the ratio distribution ([Current]/[Baseline])
+  RatioSD     : Standard deviation of the ratio distribution ([Current]/[Baseline])
+  Rank        : Relative position of current benchmark mean among all benchmarks (Arabic style)
+  Gen0        : GC Generation 0 collects per 1000 operations
+  Gen1        : GC Generation 1 collects per 1000 operations
+  Allocated   : Allocated memory per single operation (managed only, inclusive, 1KB = 1024B)
+  Alloc Ratio : Allocated memory ratio distribution ([Current]/[Baseline])
+  1 ns        : 1 Nanosecond (0.000000001 sec)
+
+// * Diagnostic Output - MemoryDiagnoser *
+
+
+// ***** BenchmarkRunner: End *****
+Run time: 00:01:07 (67.89 sec), executed benchmarks: 10
+
+Global total time: 00:03:44 (224.28 sec), executed benchmarks: 10
+// * Artifacts cleanup *
+Artifacts cleanup is finished

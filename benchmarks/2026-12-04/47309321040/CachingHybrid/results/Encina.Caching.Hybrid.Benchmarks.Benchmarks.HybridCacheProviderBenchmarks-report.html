@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Caching.Hybrid.Benchmarks.Benchmarks.HybridCacheProviderBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 9V74 2.87GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.95 GB Available
+.NET SDK 11.0.100
+  [Host]   : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v3
+  ShortRun : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v3
+</code></pre>
+<pre><code>Job=ShortRun  IterationCount=3  LaunchCount=1  
+WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method      </th><th>Mean</th><th>Error</th><th>StdDev</th><th>Ratio</th><th>Gen0</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>ExistsAsync_False</td><td>1.354 μs</td><td>0.0746 μs</td><td>0.0041 μs</td><td>0.86</td><td>0.0362</td><td>624 B</td><td>1.24</td>
+</tr><tr><td>ExistsAsync_True</td><td>1.420 μs</td><td>0.0675 μs</td><td>0.0037 μs</td><td>0.90</td><td>0.0362</td><td>624 B</td><td>1.24</td>
+</tr><tr><td>GetAsync_CacheHit</td><td>1.575 μs</td><td>0.1454 μs</td><td>0.0080 μs</td><td>1.00</td><td>0.0286</td><td>504 B</td><td>1.00</td>
+</tr><tr><td>GetAsync_CacheMiss</td><td>1.347 μs</td><td>0.1054 μs</td><td>0.0058 μs</td><td>0.85</td><td>0.0362</td><td>624 B</td><td>1.24</td>
+</tr></tbody></table>
+</body>
+</html>

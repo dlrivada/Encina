@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Caching.Benchmarks.QueryCachingPipelineBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+Intel Xeon 6975P-C 2.70GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.33 GB Total, 11.72 GB Available
+.NET SDK 11.0.100
+  [Host]     : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  Job-YFEFPZ : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  ShortRun   : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code>WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method                       </th><th>Job </th><th>IterationCount</th><th>LaunchCount</th><th>concurrencyLevel</th><th>Mean</th><th>Error  </th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Gen0</th><th>Gen1</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>Pipeline_CacheMiss</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>?</td><td>8.668 μs</td><td>0.4639 μs</td><td>0.2761 μs</td><td>1.00</td><td>0.00</td><td>0.0305</td><td>0.0153</td><td>2.5 KB</td><td>1.00</td>
+</tr><tr><td>Pipeline_CacheHit</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>?</td><td>7.898 μs</td><td>0.0409 μs</td><td>0.0270 μs</td><td>0.91</td><td>0.03</td><td>0.0305</td><td>-</td><td>3.4 KB</td><td>1.36</td>
+</tr><tr><td>Pipeline_SequentialDifferentQueries</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>?</td><td>80.460 μs</td><td>2.6517 μs</td><td>1.5780 μs</td><td>9.29</td><td>0.33</td><td>0.3662</td><td>0.2441</td><td>42.93 KB</td><td>17.17</td>
+</tr><tr><td>Pipeline_SequentialSameQuery</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>?</td><td>37.031 μs</td><td>0.1605 μs</td><td>0.1061 μs</td><td>4.28</td><td>0.13</td><td>0.1831</td><td>-</td><td>16.41 KB</td><td>6.56</td>
+</tr><tr><td>Pipeline_CacheMiss</td><td>ShortRun</td><td>3</td><td>1</td><td>?</td><td>8.721 μs</td><td>1.6749 μs</td><td>0.0918 μs</td><td>1.00</td><td>0.00</td><td>0.0305</td><td>0.0153</td><td>2.5 KB</td><td>1.00</td>
+</tr><tr><td>Pipeline_CacheHit</td><td>ShortRun</td><td>3</td><td>1</td><td>?</td><td>7.761 μs</td><td>1.0982 μs</td><td>0.0602 μs</td><td>0.89</td><td>0.01</td><td>0.0305</td><td>-</td><td>3.4 KB</td><td>1.36</td>
+</tr><tr><td>Pipeline_SequentialDifferentQueries</td><td>ShortRun</td><td>3</td><td>1</td><td>?</td><td>98.153 μs</td><td>571.2299 μs</td><td>31.3110 μs</td><td>11.26</td><td>3.11</td><td>0.2441</td><td>0.1221</td><td>24.22 KB</td><td>9.69</td>
+</tr><tr><td>Pipeline_SequentialSameQuery</td><td>ShortRun</td><td>3</td><td>1</td><td>?</td><td>36.922 μs</td><td>1.2427 μs</td><td>0.0681 μs</td><td>4.23</td><td>0.04</td><td>0.1831</td><td>-</td><td>16.41 KB</td><td>6.56</td>
+</tr><tr><td>Pipeline_ConcurrentAccess</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>10</td><td>63.166 μs</td><td>2.1021 μs</td><td>1.0994 μs</td><td>?</td><td>?</td><td>0.2441</td><td>0.1221</td><td>22.34 KB</td><td>?</td>
+</tr><tr><td>Pipeline_ConcurrentAccess</td><td>ShortRun</td><td>3</td><td>1</td><td>10</td><td>67.117 μs</td><td>154.5069 μs</td><td>8.4690 μs</td><td>?</td><td>?</td><td>0.2441</td><td>0.1221</td><td>22.34 KB</td><td>?</td>
+</tr><tr><td>Pipeline_ConcurrentAccess</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>50</td><td>303.501 μs</td><td>9.3846 μs</td><td>4.9083 μs</td><td>?</td><td>?</td><td>0.9766</td><td>0.4883</td><td>111.1 KB</td><td>?</td>
+</tr><tr><td>Pipeline_ConcurrentAccess</td><td>ShortRun</td><td>3</td><td>1</td><td>50</td><td>350.916 μs</td><td>1,305.0133 μs</td><td>71.5322 μs</td><td>?</td><td>?</td><td>0.9766</td><td>0.4883</td><td>111.1 KB</td><td>?</td>
+</tr><tr><td>Pipeline_ConcurrentAccess</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>100</td><td>599.225 μs</td><td>19.7875 μs</td><td>10.3492 μs</td><td>?</td><td>?</td><td>1.9531</td><td>0.9766</td><td>222.04 KB</td><td>?</td>
+</tr><tr><td>Pipeline_ConcurrentAccess</td><td>ShortRun</td><td>3</td><td>1</td><td>100</td><td>697.070 μs</td><td>2,598.1124 μs</td><td>142.4113 μs</td><td>?</td><td>?</td><td>1.9531</td><td>0.9766</td><td>222.04 KB</td><td>?</td>
+</tr></tbody></table>
+</body>
+</html>
