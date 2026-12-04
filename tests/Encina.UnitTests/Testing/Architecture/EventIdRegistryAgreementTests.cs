@@ -309,8 +309,6 @@ internal static class EventIdBlockRegistry
     {
         "Sanitization", "AspNetCore", "Testing",
         "SecurityAuditRead",
-        "MongoDB", "ADOSqlServer", "ADOPostgreSQL", "ADOMySQL", "DapperSqlServer",
-        "DapperPostgreSQL", "DapperMySQL",
         "DistributedLockInMemory", "DistributedLockRedis", "DistributedLockSqlServer",
         "Polly", "ExtensionsResilience", "Hangfire", "Quartz", "RabbitMQ", "Kafka", "NATS", "MQTT",
         "AzureServiceBus", "AmazonSQS", "RedisPubSub", "InMemory", "GRpc", "GraphQL", "SignalR", "Refit",

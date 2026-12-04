@@ -62,13 +62,13 @@ Every field of `EventIdRanges.cs`. Zone is `historical` below 10000 and `zone` i
 | EntityFrameworkCoreSoftDelete | 20000-20099 | Database | zone |
 | EntityFrameworkCoreQueryCache | 20100-20149 | Database | zone |
 | EntityFrameworkCore | 20150-20249 | Database | zone |
-| MongoDB | 3100-3199 | Database | historical |
-| ADOSqlServer | 3200-3249 | Database | historical |
-| ADOPostgreSQL | 3250-3299 | Database | historical |
-| ADOMySQL | 3300-3349 | Database | historical |
-| DapperSqlServer | 3350-3399 | Database | historical |
-| DapperPostgreSQL | 3400-3449 | Database | historical |
-| DapperMySQL | 3450-3499 | Database | historical |
+| MongoDB | 20250-20349 | Database | zone |
+| ADOSqlServer | 20350-20399 | Database | zone |
+| ADOPostgreSQL | 20400-20449 | Database | zone |
+| ADOMySQL | 20450-20499 | Database | zone |
+| DapperSqlServer | 20500-20549 | Database | zone |
+| DapperPostgreSQL | 20550-20599 | Database | zone |
+| DapperMySQL | 20600-20649 | Database | zone |
 | Caching | 30000-30049 | Caching | zone |
 | CachingMemory | 30050-30099 | Caching | zone |
 | CachingRedis | 30100-30149 | Caching | zone |
@@ -277,7 +277,7 @@ Every block a plan reserved. Blocks below 10000 were recorded before the 10000+ 
 | 7400-7419 | Core and messaging | multitenancy-3: ABAC tenancy (#798) Note: assigned 2026-11-11 | reserved-pre-zone |
 | 7420-7469 | Core and messaging | multitenancy-3: TenantIsolation (#1257) Note: assigned 2026-11-11 | reserved-pre-zone |
 | 7500-7549 | Caching | wave 3: lock-messaging-integration (31): MessagingLocking 7500-7539 (#713 7500-7503, #714 7504, #715 7505, 7506-7539 free), MachineIdLease 7540-7549 (#2394 7540-7546) Note: assigned 2026-11-15; plans written locally (branches docs/plan-713/714/715/716/2394 in worktree pg-a, not pushed) | reserved-pre-zone |
-| 7550-7599 | Caching | wave 3: lock-providers-1 (32): DistributedLockPostgreSQL 7550-7559 (#207 uses 7550-7557), DistributedLockMySQL 7560-7569, DistributedLockAzureBlob 7570-7579, DistributedLockDynamoDB 7580-7589, 7590-7599 spare; #609 MongoDB uses 3190-3198 inside the existing MongoDB range 3100-3199 (3199 spare; 3167-3189 left to the #594/#590 plans) Note: assigned 2026-11-15; plans written locally (pg-a) | reserved-pre-zone |
+| 7550-7599 | Caching | wave 3: lock-providers-1 (32): DistributedLockPostgreSQL 7550-7559 (#207 uses 7550-7557), DistributedLockMySQL 7560-7569, DistributedLockAzureBlob 7570-7579, DistributedLockDynamoDB 7580-7589, 7590-7599 spare; #609 MongoDB uses 20340-20348 inside the existing MongoDB range 20250-20349 (20349 spare; 20317-20339 left to the #594/#590 plans; formerly 3190-3198 inside 3100-3199) Note: assigned 2026-11-15; plans written locally (pg-a) | reserved-pre-zone |
 | 7600-7649 | Core and messaging | wave 3: modules-1 (34) Note: assigned 2026-11-15 | reserved-pre-zone |
 | 7650-7699 | Core and messaging | wave 3: modules-2 (35) Note: assigned 2026-11-15 | reserved-pre-zone |
 | 7700-7749 | Core and messaging | wave 3: modules-3 (36): #761 7700-7702, #2442 7710-7712, #753 7720-7725; #3445 uses Refit 4657-4659 Note: plans written 2026-11-17 | reserved-pre-zone |
@@ -316,13 +316,13 @@ Every block a plan reserved. Blocks below 10000 were recorded before the 10000+ 
 | 20000-20099 | Database | #4007 EntityFrameworkCoreSoftDelete (DB-1) | registered |
 | 20100-20149 | Database | #4007 EntityFrameworkCoreQueryCache (DB-1) | registered |
 | 20150-20249 | Database | #4007 EntityFrameworkCore (DB-1) | registered |
-| 20250-20349 | Database | #4007 MongoDB (DB-2) | reserved |
-| 20350-20399 | Database | #4007 ADOSqlServer (DB-2) | reserved |
-| 20400-20449 | Database | #4007 ADOPostgreSQL (DB-2) | reserved |
-| 20450-20499 | Database | #4007 ADOMySQL (DB-2) | reserved |
-| 20500-20549 | Database | #4007 DapperSqlServer (DB-2) | reserved |
-| 20550-20599 | Database | #4007 DapperPostgreSQL (DB-2) | reserved |
-| 20600-20649 | Database | #4007 DapperMySQL (DB-2) | reserved |
+| 20250-20349 | Database | #4007 MongoDB (DB-2) | registered |
+| 20350-20399 | Database | #4007 ADOSqlServer (DB-2) | registered |
+| 20400-20449 | Database | #4007 ADOPostgreSQL (DB-2) | registered |
+| 20450-20499 | Database | #4007 ADOMySQL (DB-2) | registered |
+| 20500-20549 | Database | #4007 DapperSqlServer (DB-2) | registered |
+| 20550-20599 | Database | #4007 DapperPostgreSQL (DB-2) | registered |
+| 20600-20649 | Database | #4007 DapperMySQL (DB-2) | registered |
 | 30000-30049 | Caching | #4007 Caching (CA-1) | registered |
 | 30050-30099 | Caching | #4007 CachingMemory (CA-1) | registered |
 | 30100-30149 | Caching | #4007 CachingRedis (CA-1) | registered |

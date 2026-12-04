@@ -494,7 +494,7 @@ public sealed class TemporalRepositoryDapper<TEntity, TId> : ITemporalRepository
 internal static partial class Log
 {
     [LoggerMessage(
-        EventId = 3351,
+        EventId = 20501,
         Level = LogLevel.Debug,
         Message = "Temporal query (AsOf): Entity={EntityType}, Id={EntityId}, AsOfUtc={AsOfUtc:O}")]
     public static partial void TemporalQueryAsOf(
@@ -504,7 +504,7 @@ internal static partial class Log
         DateTime asOfUtc);
 
     [LoggerMessage(
-        EventId = 3352,
+        EventId = 20502,
         Level = LogLevel.Debug,
         Message = "Temporal query (History): Entity={EntityType}, Id={EntityId}")]
     public static partial void TemporalQueryHistory(
@@ -513,7 +513,7 @@ internal static partial class Log
         string entityId);
 
     [LoggerMessage(
-        EventId = 3353,
+        EventId = 20503,
         Level = LogLevel.Debug,
         Message = "Temporal query (Between): Entity={EntityType}, FromUtc={FromUtc:O}, ToUtc={ToUtc:O}")]
     public static partial void TemporalQueryBetween(
@@ -523,7 +523,7 @@ internal static partial class Log
         DateTime toUtc);
 
     [LoggerMessage(
-        EventId = 3354,
+        EventId = 20504,
         Level = LogLevel.Debug,
         Message = "Temporal query (ListAsOf): Entity={EntityType}, AsOfUtc={AsOfUtc:O}")]
     public static partial void TemporalQueryListAsOf(

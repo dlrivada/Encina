@@ -18,7 +18,7 @@ namespace Encina.Diagnostics;
 /// </list>
 /// </para>
 /// <para>
-/// Migration into the 10000+ zone (issue #4007): the ranges below, 91 at the start of the migration, are the historical ranges, and a range that has moved (Core, CM-1; DomainModeling and Tenancy, CM-2; module isolation, messaging stores and IdGeneration, CM-3; messaging core and recoverability, CM-4; messaging encryption and change data capture, CM-5; event sourcing with Marten, CM-6; EF Core soft delete, query cache and core, DB-1; Caching, Memory, Redis and Hybrid caching, CA-1) keeps its field but now lies in the zone. They are grouped
+/// Migration into the 10000+ zone (issue #4007): the ranges below, 91 at the start of the migration, are the historical ranges, and a range that has moved (Core, CM-1; DomainModeling and Tenancy, CM-2; module isolation, messaging stores and IdGeneration, CM-3; messaging core and recoverability, CM-4; messaging encryption and change data capture, CM-5; event sourcing with Marten, CM-6; EF Core soft delete, query cache and core, DB-1; MongoDB, ADO.NET and Dapper, DB-2; Caching, Memory, Redis and Hybrid caching, CA-1) keeps its field but now lies in the zone. They are grouped
 /// by the area and sub-issue that moves them, in the merge order of #4007 (CM-1 to CM-6, DB-1, DB-2, CA-1, CA-2,
 /// TR-1, TR-2, SC-1 to SC-6, OP-1, OP-2, TT-CI). Each field keeps its current value until its sub-issue lands;
 /// the trailing comment names the sub-issue and the range the field moves to. The target extents are reserved in
@@ -141,25 +141,25 @@ public static class EventIdRanges
     // ── DB-2 MongoDB, ADO.NET and Dapper ───────────────────────────────────
 
     /// <summary>Encina.MongoDB — messaging stores, auditing, module databases, read/write routing.</summary>
-    public static readonly (int Min, int Max) MongoDB = (3100, 3199); // moves to 20250-20349 in #4007 DB-2
+    public static readonly (int Min, int Max) MongoDB = (20250, 20349); // moved from 3100-3199 in #4007 DB-2
 
     /// <summary>Encina.ADO.SqlServer — temporal repository, read/write routing.</summary>
-    public static readonly (int Min, int Max) ADOSqlServer = (3200, 3249); // moves to 20350-20399 in #4007 DB-2
+    public static readonly (int Min, int Max) ADOSqlServer = (20350, 20399); // moved from 3200-3249 in #4007 DB-2
 
     /// <summary>Encina.ADO.PostgreSQL — temporal repository, read/write routing.</summary>
-    public static readonly (int Min, int Max) ADOPostgreSQL = (3250, 3299); // moves to 20400-20449 in #4007 DB-2
+    public static readonly (int Min, int Max) ADOPostgreSQL = (20400, 20449); // moved from 3250-3299 in #4007 DB-2
 
     /// <summary>Encina.ADO.MySQL — read/write routing.</summary>
-    public static readonly (int Min, int Max) ADOMySQL = (3300, 3349); // moves to 20450-20499 in #4007 DB-2
+    public static readonly (int Min, int Max) ADOMySQL = (20450, 20499); // moved from 3300-3349 in #4007 DB-2
 
     /// <summary>Encina.Dapper.SqlServer — temporal repository, read/write routing.</summary>
-    public static readonly (int Min, int Max) DapperSqlServer = (3350, 3399); // moves to 20500-20549 in #4007 DB-2
+    public static readonly (int Min, int Max) DapperSqlServer = (20500, 20549); // moved from 3350-3399 in #4007 DB-2
 
     /// <summary>Encina.Dapper.PostgreSQL — temporal repository, read/write routing.</summary>
-    public static readonly (int Min, int Max) DapperPostgreSQL = (3400, 3449); // moves to 20550-20599 in #4007 DB-2
+    public static readonly (int Min, int Max) DapperPostgreSQL = (20550, 20599); // moved from 3400-3449 in #4007 DB-2
 
     /// <summary>Encina.Dapper.MySQL — read/write routing.</summary>
-    public static readonly (int Min, int Max) DapperMySQL = (3450, 3499); // moves to 20600-20649 in #4007 DB-2
+    public static readonly (int Min, int Max) DapperMySQL = (20600, 20649); // moved from 3450-3499 in #4007 DB-2
 
     // ═══════════════════════════════════════════════════════════════════════
     // Caching and distributed locks, target extent 30000-30349 (#4007 CA-1, CA-2)
