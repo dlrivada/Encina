@@ -165,7 +165,7 @@ A is the only option that meets the criterion; B wins only if the criterion is d
 
 ### Rationale
 
-A wins for minute-long operations; B wins if a lost reply is acceptable; C for operations of seconds only. The durable destination is `{ReplyPrefix}.async.{application}`, always distinct from the per-instance reply destinations of #127, so the two consumers never read each other's replies. Per transport: RabbitMQ a durable queue; NATS a JetStream consumer (`UseJetStream` required); Kafka a separate topic of that name with one shared consumer group (not the shared reply topic of #127); Azure Service Bus and SQS a queue; MQTT a persistent session with QoS 1; InMemory a channel (tests, not durable, exempt by name); Redis.PubSub unsupported (`transport_unsupported`), since pub/sub keeps nothing. gRPC and GraphQL are not brokers (#127 choice 4). The six planned transports (#237 to #242) implement `IRpcDurableReplyTransport` in their own delivery. It is a separate interface, so #127's adapters keep compiling until each adds it. Reply addresses keep the `ReplyPrefix` pattern of #127 choice 19.
+A wins for minute-long operations; B wins if a lost reply is acceptable; C for operations of seconds only. The durable destination (named by Design Choice 24) is always distinct from the per-instance reply destinations of #127, so the two consumers never read each other's replies. Per transport: RabbitMQ a durable queue; NATS a JetStream consumer (`UseJetStream` required); Kafka a separate topic of that name with one shared consumer group (not the shared reply topic of #127); Azure Service Bus and SQS a queue; MQTT a persistent session with QoS 1; InMemory a channel (tests, not durable, exempt by name); Redis.PubSub unsupported (`transport_unsupported`), since pub/sub keeps nothing. gRPC and GraphQL are not brokers (#127 choice 4). The six planned transports (#237 to #242) implement `IRpcDurableReplyTransport` in their own delivery. It is a separate interface, so #127's adapters keep compiling until each adds it. Reply addresses keep the `ReplyPrefix` pattern of #127 choice 19.
 
 **Class:** Dilemma
 
@@ -484,14 +484,14 @@ Settled in the issue's alternatives 4 and 5.
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `IMessageSerializer` (`src/Encina.Messaging/Serialization/`), as the outbox, inbox and dead letter do** | The `EncryptingMessageSerializer` of `Encina.Messaging.Encryption` applies to the 12 stores and the dead letter entry | Reader and writer need the same serializer and keys |
+| **A) `IMessageSerializer` (`src/Encina.Messaging/Serialization/`), as the outbox, inbox and dead letter do** | The `EncryptingMessageSerializer` of `Encina.Messaging.Encryption` applies, for the types it is configured to encrypt, to the 12 stores and the dead letter entry | Reader and writer need the same serializer and keys |
 | **B) `System.Text.Json` directly** | No key coupling | Result bodies are plaintext in every store even when message encryption is on |
 
 ### Chosen Option: **A — `IMessageSerializer`** (recommended, pending the maintainer)
 
 ### Rationale
 
-A wins wherever message encryption is expected to cover stored results; B wins only where the stores are encrypted by other means. `AddEncinaAsyncReply` registers `JsonMessageSerializer` with `TryAddSingleton`; the record body is the serializer's string. It must be answered with #127 choice 25, which covers the same bodies on the broker.
+A wins wherever message encryption is expected to cover stored results; B wins only where the stores are encrypted by other means. The decorator encrypts only types marked `[EncryptedMessage]` unless `MessageEncryptionOptions.EncryptAllMessages` is on, so a result is stored encrypted only then. `AddEncinaAsyncReply` registers `JsonMessageSerializer` with `TryAddSingleton`; the record body is the serializer's string. It must be answered with #127 choice 25, which covers the same bodies on the broker.
 
 **Class:** Dilemma
 
@@ -518,6 +518,27 @@ A wins when the entry exists to recover the result; B wins if re-running the wor
 
 </details>
 
+<details>
+<summary><strong>24. Name of the durable reply destination</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) `{ReplyPrefix}-async-{ApplicationName}`, with `AsyncReplyOptions.ApplicationName` required when durable replies are on (startup fails without it), limited to `[A-Za-z0-9_-]`, 1 to 40 characters; each adapter replaces characters of the prefix its broker does not allow with `-`** | Stable across deployments and instances; legal on every transport; two names never sanitize to one | One more setting |
+| **B) Derive the application part from the entry assembly name** | No setting | A renamed or shared assembly silently moves or shares the destination; dots need sanitizing |
+| **C) The application gives the full destination name per transport** | Full control | Nothing guarantees it differs from the #127 reply destinations |
+
+### Chosen Option: **A — a required application name** (recommended, pending the maintainer)
+
+### Rationale
+
+A wins when several instances and releases must share one destination; B wins for single-service hosts that never rename; C wins where operators pre-create brokers' objects with their own naming. Amazon SQS queue names allow no dots and at most 80 characters, which is why the separator is `-` and the prefix is sanitized.
+
+**Class:** Dilemma
+
+</details>
+
 ---
 
 ## Implementation Phases
@@ -530,7 +551,7 @@ A wins when the entry exists to recover the result; B wins if re-running the wor
 <summary>Tasks</summary>
 
 1. `src/Encina.Messaging/AsyncReply/ICorrelatedMessage.cs`, `IAsyncRequestReply.cs` (`SendRequestAsync(TRequest, ct)` returning `Either<EncinaError, string>`, the library-generated call id; `WaitForReplyAsync(string callId, TimeSpan timeout, ct)`; `GetStatusAsync(string callId, ct)`; `CompleteAsync(string callId, Either<EncinaError, TResponse>, ct)`; `where TRequest : ICorrelatedMessage, IRequest<TResponse>`).
-2. `AsyncReply/IAsyncReplyStore.cs` (`AddPendingAsync`, `GetAsync(tenantId, callId)`, `TryCompleteAsync` (first wins), `MarkReadAsync`, `ClaimExpiredAsync`, `DeleteAsync`, `SaveChangesAsync`, all `Either`), `AsyncReplyRecord.cs` (`CallId` primary key, `RequestKey`, `TenantId`, `NotifyUserId`, status, body, error code and category, timestamps), `AsyncReplyStatus.cs` (`Pending`, `Completed`, `Failed`, `Read`), `IAsyncReplyObserver.cs`, `AsyncReplyErrors.cs`, `AsyncReplyOptions.cs`.
+2. `AsyncReply/IAsyncReplyStore.cs` (`AddPendingAsync`, `GetAsync(tenantId, callId)`, `TryCompleteAsync` (first wins), `MarkReadAsync`, `ClaimExpiredAsync`, `DeleteAsync`, `SaveChangesAsync`, all `Either`), `AsyncReplyRecord.cs` (`CallId` primary key, `RequestKey`, `TenantId`, `NotifyUserId`, status, body, error code and category, timestamps), `AsyncReplyStatus.cs` (`Pending`, `Completed`, `Failed`, `Read`), `IAsyncReplyObserver.cs`, `AsyncReplyErrors.cs`, `AsyncReplyOptions.cs` (with `ApplicationName`, Design Choice 24).
 3. PublicAPI and manifest lines, unit and guard tests (`AsyncReplyErrorsTests`, `AsyncReplyContractsGuardTests`).
 4. **Pull request 1b (logging)**, before any code that logs: `AsyncReplyLog.cs` (`[LoggerMessage]`), `EventIdRanges.cs` (`MessagingAsyncReply` **13150-13199**), registry row, allocation test map, `Encina` PublicAPI, manifests, unit test with a fake logger. Ids packed: 13150 request recorded, 13151 request send failed, 13152 reply stored, 13153 second reply discarded, 13154 unknown reply discarded, 13155 wait timed out, 13156 cleanup cycle completed, 13157 cleanup failed (code), 13158 unclaimed reply dead-lettered, 13159 dead-letter add failed, 13160 observer failed, 13161 reply store write failed. Per #4790 (decided), the 12200-12999 tail is filled first; it has no free slot. 13000-13149 is taken (#642, #645, and 13100-13149 by #1164, PR #4814), so this plan takes 13150-13199, re-checked before registration.
 
@@ -640,7 +661,7 @@ REFERENCE FILES:
 <details>
 <summary>Tasks</summary>
 
-1. **PR 11**: `src/Encina.Caching.Redis/AsyncReply/AsyncReplyStoreRedis.cs` (compare-and-set by a Lua script, record key `encina:asyncreply:{callId}` with the tenant in the record, plus a request-key index `encina:asyncreply:key:{tenant or default}:{requestKey}` set with `SET NX`, segments percent-encoded; expiry equals the record expiry plus retention) with registration; works for Valkey, KeyDB, Dragonfly and Garnet through the same package; unit, guard, contract (suite of PR 3) and integration tests.
+1. **PR 11**: `src/Encina.Caching.Redis/AsyncReply/AsyncReplyStoreRedis.cs` (compare-and-set by a Lua script, record key `encina:asyncreply:{callId}` with the tenant in the record, plus a request-key index `encina:asyncreply:key:{tenant or default}:{requestKey}` set with `SET NX`, segments percent-encoded; both keys expire at the record expiry plus retention; the two keys may hash to different cluster slots, so no script touches both: the request-key index is set first, then the record) with registration; works for Valkey, KeyDB, Dragonfly and Garnet through the same package; unit, guard, contract (suite of PR 3) and integration tests.
 2. **PRs 12 to 20 (ADO, Dapper, EF Core × SqlServer, PostgreSQL, MySQL)** and **PR 21 (MongoDB)**: `AsyncReply/AsyncReplyStore{ADO|Dapper|EF|MongoDB}.cs`, the table script `0NN_CreateAsyncRepliesTable.sql` (next free number at work start, 031 or later: `030_CreateBreakTheGlassElevationsTable.sql` exists) or the EF configuration or the Mongo index, the registration under `UseAsyncReply`, `UseAsyncReply` and `AsyncReplyOptions` on `MessagingConfiguration` (added by PR 12), PublicAPI, manifest, unit, guard and integration tests with the `[Collection("<Family>-<Db>")]` fixtures. Primary key CallId; unique index (TenantId, RequestKey) with the reserved `default` value when tenancy is off; the `NotifyUserId` column of Design Choice 16; async database calls with the token; SQL per database (`TOP`/`LIMIT`, `bit`/boolean).
 
 Provider matrix:
@@ -740,7 +761,8 @@ Per-file targets (new files; manifest rows land with their tests; existing targe
 | `MessagingConfiguration.cs` (12, edit) | 95 | 0 | 0 | 0 | 0 | Manifest target unchanged |
 | `Encina.SignalR` `Log.cs` (22b, edit) | 0 | 0 | 0 | 0 | 0 | Manifest target unchanged: source-generated methods |
 | `AsyncReplyListener.cs` (3), cleanup, health check (4) | 90 | 25 | 0 | 0 | 0 | Guard `AsyncReplyBackgroundGuardTests` |
-| Each #127 `<Transport>RpcTransport.cs` and, for InMemory (3), its adapter (5 to 10, edits) | 60 | 25 | 30 | 0 | 70 | The targets #127 sets for these files, unchanged; guard `<Transport>DurableReplyGuardTests` |
+| `InMemoryRpcTransport.cs` (3, edit) | 90 | 25 | 80 | 0 | 0 | The targets #127 sets for this file, unchanged; guard `InMemoryDurableReplyGuardTests` |
+| Each broker `<Transport>RpcTransport.cs` of #127 (5 to 10, edits) | 60 | 25 | 30 | 0 | 70 | The targets #127 sets for these files, unchanged; guard `<Transport>DurableReplyGuardTests` |
 | Each edited transport `ServiceCollectionExtensions.cs` (5 to 10) | per #127 | per #127 | 0 | 0 | per #127 | The per-file numbers the #127 plan gives each transport (RabbitMQ 95/45, NATS 85/55, Kafka 95/38, Azure Service Bus 95/95/integration 90, SQS 80/30/integration 55, MQTT 80/30), unchanged |
 | `AsyncReplyStoreRedis.cs` (11) | 60 | 25 | 0 | 0 | 80 | Guard `RedisAsyncReplyGuardTests`; the contract suite runs against a container as an integration test, so no contract-project target |
 | `AsyncReplyStoreADO.cs`, `AsyncReplyStoreDapper.cs` (12 to 17) | 0 | 25 | 0 | 0 | 90 | Real SQL only runs on a database; guard `AsyncReplyStore<Family>GuardTests` per provider; the existing inbox stores are at 95 integration |
