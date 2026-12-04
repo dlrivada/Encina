@@ -3,8 +3,8 @@
 > **Issue**: [#156](https://github.com/dlrivada/Encina/issues/156)
 > **Type**: Feature (milestone v0.18.0)
 > **Complexity**: High (chain model and builder, one new column and one atomic store operation on all 10 database providers)
-> **Estimated Scope**: about 600 lines of production code and 2,400 lines of tests, documentation and manifests; 13 pull requests, each at most 15 files and 1,500 changed lines
-> **Family**: scheduling-2 (#151 grouping, #155 conditions, #156 chaining). Chaining uses the skip outcome of #155 if it is merged.
+> **Estimated Scope**: about 600 lines of production code and 2,400 lines of tests, documentation and manifests; 16 pull requests, each at most 15 files and 1,500 changed lines
+> **Family**: scheduling-2 (#151 grouping, #155 conditions, #156 chaining). #155 owns the skip path and merges first (before P13 here); this plan owns everything a chain does, including a skipped chained step.
 
 ---
 
@@ -16,7 +16,7 @@ Checked against `origin/main` (`44704e048`, 2026-12-03):
 
 - `SchedulerOrchestrator` has `ScheduleAsync` (time or delay), `ScheduleRecurringAsync` and `CancelAsync`. There is no builder, `StartChain` or continuation property.
 - `ScheduleAsync` stores `request.GetType()` and serializes with `IMessageSerializer.SerializeAsRuntimeType`, so encryption decorators apply per request.
-- `CompleteDispatchedMessageAsync` marks a one-shot message processed. A `Left` from that call is only logged and the message still counts as dispatched; this plan does not copy that pattern for chains (see Next Steps).
+- `CompleteDispatchedMessageAsync` marks a one-shot message processed. A `Left` from that call is only logged and the message still counts as dispatched (#4858). This plan does not copy that pattern; #4858 changes the same method and lands before P13.
 - `IScheduledMessageStore` has no operation that writes two messages atomically. `ScheduledMessageStoreEF` defers writes to `SaveChangesAsync`; the ADO and Dapper stores write at once and join the scope transaction when one is active; the MongoDB store uses the session of `IMongoSessionAccessor` when present.
 
 **What is delivered**: a chain builder, a continuation column, `MarkAsProcessedAndContinueAsync` on the 10 providers, orchestrator handling, observability and documentation.
@@ -81,14 +81,14 @@ Checked against `origin/main` (`44704e048`, 2026-12-03):
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) A `Left` from completing a chained step, or an unreadable continuation, fails the step through the retry policy** | The chain is never cut silently | The handler runs again on retry, so handlers must be idempotent |
+| **A) A failure to complete a chained step is returned by the completing store method itself, and neither it nor an unreadable chain counts as success** | The chain is never cut silently | The handler runs again, so handlers must be idempotent; the EF Core method has to save inside the call |
 | **B) Log it and count the step as done** | No re-run | The rest of the chain is lost and reported as success |
 
-### Chosen Option: **A — fail the step**
+### Chosen Option: **A — the step fails**
 
 ### Rationale
 
-- The continuation is decoded before the handler runs, so an unreadable one never causes repeated handler runs.
+- A deferred EF Core write would return `Right` and fail only at the batch save, outside any per-step failure handling; so the method saves before it returns. The chain data is decoded before the handler runs, so unreadable data never causes handler runs.
 
 </details>
 
@@ -122,13 +122,14 @@ Checked against `origin/main` (`44704e048`, 2026-12-03):
 | Option | Pros | Cons |
 |--------|------|------|
 | **A) A skipped step stops the chain** | Matches "continue after success" | Optional steps cannot be expressed |
-| **B) A skipped step schedules the next one** | Optional steps work; each later step can have its own condition | Later steps run although a step they follow never did |
+| **B) A skipped step schedules the next one** | Optional steps work; each later step can have its own condition | Later steps run although a step they follow never did; the store operation must also write the skip reason |
 
 ### Chosen Option: **A — stop** (recommended, pending the maintainer)
 
 ### Rationale
 
 - A wins when later steps depend on earlier effects (payment, then confirmation). B wins when steps are independent notifications.
+- #155 merges first and provides `CompleteSkippedMessageAsync`, the only skip path. P13 edits it: under A it logs that the chain stopped; under B it calls `MarkAsProcessedAndContinueAsync` with a `string? skipReason` parameter, which the store pull requests then include so that skip and successor are one write.
 
 </details>
 
@@ -174,7 +175,27 @@ Checked against `origin/main` (`44704e048`, 2026-12-03):
 </details>
 
 <details>
-<summary><strong>8. Serialization of the steps</strong></summary>
+<summary><strong>8. How a failed completion fails (Dilemma 7)</strong></summary>
+
+**Class:** Dilemma
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) `MarkAsFailedAsync` with the store error code: retry count, next retry and dead letter apply** | Bounded attempts; visible per message | A store outage consumes retries |
+| **B) `ProcessDueMessagesAsync` returns `Left` for the cycle after the other messages ran and were saved** | Retries are not consumed | No limit: the same handler runs every cycle while the write fails |
+
+### Chosen Option: **A — the retry policy** (recommended, pending the maintainer)
+
+### Rationale
+
+- A wins because the handler has already run and unbounded re-runs are costly. B wins when failures are only outages. The answer should match the one given to #4858 and to the skip write of #155.
+
+</details>
+
+<details>
+<summary><strong>9. Serialization of the steps</strong></summary>
 
 **Class:** Settled
 **Settled by:** #3780 (the stored payload uses the runtime type through `IMessageSerializer.SerializeAsRuntimeType`, so encryption applies) and AGENTS.md section 3 (no plaintext leak of sensitive data into logs or tags).
@@ -183,19 +204,19 @@ Checked against `origin/main` (`44704e048`, 2026-12-03):
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Each step is serialized with `IMessageSerializer` at creation; the envelope holds the resulting strings** | Encrypted types stay encrypted inside the envelope and after promotion | The envelope nests serialized strings |
-| **B) Serialize the request objects inside one envelope with `System.Text.Json`** | One serialization | Bypasses the configured serializer and its encryption |
+| **A) Each step is serialized with `IMessageSerializer` at chain creation, and the resulting string is what is stored and later run** | Encrypted types stay encrypted wherever the step is kept | A container of steps nests serialized strings |
+| **B) Serialize the request objects of all steps together with `System.Text.Json`** | One serialization | Bypasses the configured serializer and its encryption |
 
 ### Chosen Option: **A — per step serialization**
 
 ### Rationale
 
-- The successor row's `Content` is the stored string, copied unchanged. When a predecessor row carries a tenant or a persisted context, the successor copies them, so a continuation never runs with less identity than the step that created it.
+- The stored string is the `Content` of the step's row, copied unchanged. Every later step carries the tenant and persisted context of the chain's origin whenever the row has them, so it never runs with less identity than the step before it.
 
 </details>
 
 <details>
-<summary><strong>9. Provider scope and factories</strong></summary>
+<summary><strong>10. Provider scope and factories</strong></summary>
 
 **Class:** Settled
 **Settled by:** AGENTS.md section 5 (every provider-dependent feature on all 10 database providers).
@@ -204,14 +225,14 @@ Checked against `origin/main` (`44704e048`, 2026-12-03):
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Column and operation on all 10 providers** | Coherent | Eight store pull requests |
+| **A) The chain storage and operations on all 10 providers** | Coherent | Store work per provider |
 | **B) EF Core only first** | Faster | Breaks the provider rule |
 
 ### Chosen Option: **A — all 10**
 
 ### Rationale
 
-- `IScheduledMessageFactory.Create` keeps its signature; the orchestrator assigns `ContinuationContent` after creating the message, so no provider factory changes.
+- `IScheduledMessageFactory.Create` keeps its signature; the orchestrator assigns the chain members after creating a message, so no provider factory changes.
 
 </details>
 
@@ -228,10 +249,13 @@ Checked against `origin/main` (`44704e048`, 2026-12-03):
 | P3, P5, P7 | Dapper.SqlServer, Dapper.PostgreSQL, Dapper.MySQL | 8 | 280 |
 | P8 | EF Core (3 providers) | 8 | 300 |
 | P9 | MongoDB | 6 | 250 |
-| P10 | `IScheduledMessage.ContinuationContent` and non-provider implementers | 15 | 200 |
-| P11 | Store interface member, decorator, fake | 10 | 300 |
-| P12 | Builder, orchestrator, logs, metrics | 14 | 1,100 |
-| P13 | Documentation and finalization | 8 | 300 |
+| P10 | `IScheduledMessage.ContinuationContent` and non-provider implementers | 13 | 120 |
+| P11 | ADO and MongoDB stores use the interface member instead of the cast | 8 | 60 |
+| P12 | Store interface member, decorator, fake | 11 | 350 |
+| P13 | Continuation runner, completion and skip handling, logs, metric | 11 | 600 |
+| P14 | Builder, `StartChain`, options, registration | 11 | 500 |
+| P15 | Cycle scenarios on SqlServer, PostgreSQL and MySQL | 5 | 250 |
+| P16 | Documentation and finalization | 8 | 300 |
 
 ### Phase 1: Envelope and codec (P1)
 
@@ -240,8 +264,8 @@ Checked against `origin/main` (`44704e048`, 2026-12-03):
 
 In `src/Encina.Messaging/Scheduling/Chaining/`, namespace `Encina.Messaging.Scheduling`:
 
-1. `ScheduledContinuation.cs`: internal sealed record `(Guid Id, string RequestType, string Content, TimeSpan Delay, ScheduledContinuation? Next)`.
-2. `ScheduledContinuationCodec.cs`: internal static; `string Serialize(ScheduledContinuation step)`; `Either<EncinaError, ScheduledContinuation> Deserialize(string content)`. Failure code `scheduling.invalid_continuation` (`ErrorCategory.Internal`), with a constant message.
+1. `ScheduledContinuation.cs`: internal sealed records `ScheduledContinuationStep(Guid Id, string RequestType, string Content, TimeSpan Delay)` and `ScheduledContinuation(IReadOnlyList<ScheduledContinuationStep> Steps)`: a flat list, so chain length never meets the JSON depth limit.
+2. `ScheduledContinuationCodec.cs`: internal static; `string Serialize(ScheduledContinuation remaining)`; `Either<EncinaError, ScheduledContinuation> Deserialize(string content)`. Failure code `scheduling.invalid_continuation` (`ErrorCategory.Internal`), with a constant message.
 3. `SchedulingErrorCodes`: `InvalidContinuation`, `ChainTooLong` and `InvalidChainDelay` (`Validation`), per ADR-062.
 4. Unit and FsCheck round-trip tests; manifest; PublicAPI.
 
@@ -251,7 +275,7 @@ In `src/Encina.Messaging/Scheduling/Chaining/`, namespace `Encina.Messaging.Sche
 <summary>Prompt for AI Agents — Phase 1</summary>
 
 ```text
-CONTEXT: Encina issue #156, plan docs/plans/scheduling-chaining-implementation-plan-156.md. Confirm Dilemmas 1 to 6 first.
+CONTEXT: Encina issue #156, plan docs/plans/scheduling-chaining-implementation-plan-156.md. Confirm Dilemmas 1 to 7 first.
 TASK: Add the continuation envelope, its codec and the error codes.
 KEY RULES: ROP, never throw for bad stored data; never include payload content in errors or logs; ADR-062 categories; PublicAPI and manifest through mechanical-fixer.
 REFERENCE FILES: src/Encina.Messaging/Scheduling/SchedulerOrchestrator.cs, src/Encina.Messaging/Serialization/
@@ -266,9 +290,9 @@ REFERENCE FILES: src/Encina.Messaging/Scheduling/SchedulerOrchestrator.cs, src/E
 
 1. Provider `Scheduling/ScheduledMessage.cs`: `public string? ContinuationContent { get; set; }`.
 2. `Scripts/004_CreateScheduledMessagesTable.sql` and `000_CreateAllTables.sql`: `ContinuationContent NVARCHAR(MAX) NULL` (SqlServer), `TEXT NULL` (PostgreSQL), `LONGTEXT NULL` (MySQL), casing as each script.
-3. Store: `public async Task<Either<EncinaError, Unit>> MarkAsProcessedAndContinueAsync(Guid completedMessageId, IScheduledMessage successor, CancellationToken cancellationToken = default)`: join the scope transaction when the accessor has one; otherwise `OpenAsync` and `BeginTransactionAsync`, insert the successor, mark the step processed, commit. A duplicate successor id with the step already processed cannot occur under the transaction; any failure rolls back and returns `scheduling.continue_failed`. `AddAsync` and the reader mapping carry the column (until P10 through `(message as ScheduledMessage)?.ContinuationContent`).
+3. Store: `public async Task<Either<EncinaError, Unit>> MarkAsProcessedAndContinueAsync(Guid completedMessageId, IScheduledMessage successor, CancellationToken cancellationToken = default)`: join the scope transaction when the accessor has one; otherwise `OpenAsync` and `BeginTransactionAsync`, insert the successor, mark the step processed, commit. A duplicate successor id with the step already processed cannot occur under the transaction; any failure rolls back and returns `scheduling.continue_failed`. `AddAsync` carries the column (ADO: `(message as ScheduledMessage)?.ContinuationContent` until P11). The read path differs per provider: the three ADO stores add the assignment to `MapToScheduledMessage`; **`ADO.PostgreSQL` and `Dapper.PostgreSQL` list their columns in the due-message `SELECT`**, so both add `continuationcontent` there, otherwise the chain reads as empty and is cut while reporting success; the SqlServer and MySQL stores use `SELECT *`.
 4. ADO pull requests update `tests/Encina.TestInfrastructure/Schemas/` and the benchmark schema builder of their family.
-5. Integration tests with `[Collection("{ADO|Dapper}-{Db}")]`: both writes visible after success; a failing insert (duplicate id) leaves the step unprocessed; inside a rolled-back outer transaction neither write remains. Guard tests; PublicAPI; manifest.
+5. Integration tests with `[Collection("{ADO|Dapper}-{Db}")]`: a message stored with a continuation is read back through `GetDueMessagesAsync` with the same envelope (the same test exists for all 10 providers); both writes visible after success; a failing insert (duplicate id) leaves the step unprocessed; inside a rolled-back outer transaction neither write remains. Guard tests; PublicAPI; manifest.
 
 </details>
 
@@ -289,8 +313,8 @@ REFERENCE FILES: src/Encina.Dapper.SqlServer/Scheduling/ScheduledMessageStoreDap
 <details>
 <summary>Tasks</summary>
 
-1. P8: EF entity and configuration; `ScheduledMessageStoreEF.MarkAsProcessedAndContinueAsync` adds the successor and marks the step in the change tracker, so the batch `SaveChangesAsync` commits both together; integration tests on SqlServer, PostgreSQL and MySQL, including a failed save leaving neither.
-2. P9: MongoDB document property; the method uses the ambient session when it is in a transaction, otherwise starts a session and transaction on the collection's client; a server without a replica set returns `Left`. Integration tests with a replica set (`MongoDbReplicaSetFixture`, through a shared collection) and against the standalone fixture.
+1. P8: EF entity and configuration; `ScheduledMessageStoreEF.MarkAsProcessedAndContinueAsync` adds the successor, marks the step and **calls `SaveChangesAsync` before returning**, so both rows commit together (with any earlier tracked outcomes of the batch). On failure it detaches the successor, restores the step's entry and returns `Left`, so the later failure write for the step can still be saved. Integration tests on SqlServer, PostgreSQL and MySQL: a duplicate successor id returns `Left` from the method, leaves neither change, and a following `MarkAsFailedAsync` plus `SaveChangesAsync` succeeds; the read-back test.
+2. P9: MongoDB document property; the method uses the ambient session when it is in a transaction, otherwise starts a session and transaction on the collection's client; a server without a replica set returns `Left`. Unit tests in `tests/Encina.UnitTests/MongoDB/Transactions/MessagingStoresSessionTests.cs`; integration tests with a replica set (`MongoDbReplicaSetFixture`, through a shared collection) and against the standalone fixture, including the read-back test.
 
 </details>
 
@@ -300,19 +324,20 @@ REFERENCE FILES: src/Encina.Dapper.SqlServer/Scheduling/ScheduledMessageStoreDap
 ```text
 CONTEXT: Encina issue #156, plan Phase 3.
 TASK: Implement the atomic completion in the EF Core and MongoDB stores with their column and property.
-KEY RULES: EF commits only through SaveChangesAsync; MongoDB sessions through IMongoSessionAccessor when present; no synchronous driver calls; shared fixtures.
+KEY RULES: the EF method saves before it returns and cleans the tracker on failure; MongoDB sessions through IMongoSessionAccessor when present; no synchronous driver calls; shared fixtures.
 REFERENCE FILES: src/Encina.EntityFrameworkCore/Scheduling/ScheduledMessageStoreEF.cs, src/Encina.MongoDB/Scheduling/ScheduledMessageStoreMongoDB.cs, tests/Encina.TestInfrastructure/Fixtures/MongoDbReplicaSetFixture.cs
 ```
 
 </details>
 
-### Phase 4: Interfaces (P10, P11)
+### Phase 4: Interfaces (P10, P11, P12)
 
 <details>
 <summary>Tasks</summary>
 
-1. P10: `string? ContinuationContent { get; set; }` on `IScheduledMessage`; `FakeScheduledMessage`, the class in `ScheduledMessageFaker.cs`, `ArbitraryScheduledMessage`, the two `BenchmarkEntityFactory.cs`; remove the `as ScheduledMessage` reads (a separate pull request if over 15 files).
-2. P11: `MarkAsProcessedAndContinueAsync` on `IScheduledMessageStore`, documented as atomic; `InstrumentedScheduledMessageStore` (span `encina.scheduling.continue`) and `FakeScheduledMessageStore`; contract tests.
+1. P10: `string? ContinuationContent { get; set; }` on `IScheduledMessage`; `FakeScheduledMessage`, the class in `ScheduledMessageFaker.cs`, `ArbitraryScheduledMessage`, the two `BenchmarkEntityFactory.cs`.
+2. P11: replace the `as ScheduledMessage` writes of the ADO stores and add `ContinuationContent = message.ContinuationContent` to the field copy in `ScheduledMessageStoreMongoDB.AddAsync`.
+3. P12: `MarkAsProcessedAndContinueAsync` on `IScheduledMessageStore`, documented as atomic and as returning its own failure; `InstrumentedScheduledMessageStore` (span `encina.scheduling.continue`) and `FakeScheduledMessageStore`; unit and guard tests of both new members and contract tests.
 
 </details>
 
@@ -328,17 +353,17 @@ REFERENCE FILES: src/Encina.Messaging/Scheduling/IScheduledMessageStore.cs, src/
 
 </details>
 
-### Phase 5: Builder and orchestrator (P12)
+### Phase 5: Runner, builder and scenarios (P13, P14, P15)
 
 <details>
 <summary>Tasks</summary>
 
-1. `Chaining/ScheduledMessageChainBuilder.cs`: public sealed; internal constructor; `ThenSchedule<TNext>(TNext request, TimeSpan? delay = null) where TNext : class`; `Task<Either<EncinaError, Guid>> ExecuteAsync(CancellationToken ct = default)` returning the first message id. Negative delay and too many steps are returned as `Left` by `ExecuteAsync`; null requests throw `ArgumentNullException`.
-2. `SchedulerOrchestrator.StartChain<TRequest>(TRequest first, TimeSpan? delay = null)`: no delay means due at the next cycle.
-3. `SchedulingOptions.MaxChainLength` (default 10), checked at registration (at least 1).
-4. `Chaining/ScheduledContinuationRunner.cs` (internal, takes store, factory, `TimeProvider`): decodes the row's continuation before dispatch and, on success, builds the successor (fixed id, `now + delay`, next envelope) and calls the store. The orchestrator calls it from `CompleteDispatchedMessageAsync`; a `Left` goes to `MarkAsFailedAsync` with the error code and the message does not count as dispatched. This keeps the orchestrator methods at CRAP 10 or less.
-5. `Diagnostics/SchedulingChainLog.cs`: 11115 continuation scheduled (two ids), 11116 continuation failed (id, error code), 11117 continuation unreadable (id), 11118 chain stopped (id, error code or `skipped`). Counter `encina.scheduling.chain.continuations` tagged by outcome.
-6. Unit tests with `FakeTimeProvider`, guard tests, DI test with `ValidateOnBuild` and `ValidateScopes`, a `SchedulerCycleScenarios` case running a three step chain on a real database, and one with a failing middle step.
+1. P13: `Chaining/ScheduledContinuationRunner.cs` (internal, takes store, factory, `TimeProvider`): decodes the row's continuation before dispatch and, on success, builds the successor (fixed id, `now + delay`, remaining steps) and calls the store. The orchestrator calls it from `CompleteDispatchedMessageAsync`; a `Left` is handled per Dilemma 7 and the message does not count as dispatched. The runner also edits `CompleteSkippedMessageAsync` of #155 (Dilemma 4). This keeps the orchestrator methods at CRAP 10 or less.
+2. P13: `Diagnostics/SchedulingChainLog.cs`: 11115 continuation scheduled (two ids), 11116 continuation failed (id, error code), 11117 continuation unreadable (id), 11118 chain stopped (id, error code or `skipped`). Counter `encina.scheduling.chain.continuations` tagged by outcome. Unit tests with `FakeTimeProvider`, including a failing successor insert through the orchestrator (retry count moves, not counted). P13 is inert until a chain exists.
+3. P14: `Chaining/ScheduledMessageChainBuilder.cs`: public sealed; internal constructor; `ThenSchedule<TNext>(TNext request, TimeSpan? delay = null) where TNext : class`; `Task<Either<EncinaError, Guid>> ExecuteAsync(CancellationToken ct = default)` returning the first message id. Negative delay and too many steps are returned as `Left` by `ExecuteAsync`; null requests throw `ArgumentNullException`.
+4. P14: `SchedulerOrchestrator.StartChain<TRequest>(TRequest first, TimeSpan? delay = null)` (no delay means due at the next cycle); `SchedulingOptions.MaxChainLength` (default 10), checked at registration (1 to 100). Unit and guard tests, DI test with `ValidateOnBuild` and `ValidateScopes`.
+5. P15: `SchedulerCycleScenarios` and its three `SchedulerCycleEF*Tests.cs` wrappers: a three step chain on a real database, and one with a failing middle step.
+6. Identity and other writers: the runner is a third place that creates a message. It copies every identity member that exists when P13 is written; if #739 or #1164 merges later, that change adds its member to the runner. If #1222 merges later, its upsert statements also write `ContinuationContent`. The orchestrator records these on #739, #1164 and #1222 when P13 merges.
 
 </details>
 
@@ -346,15 +371,15 @@ REFERENCE FILES: src/Encina.Messaging/Scheduling/IScheduledMessageStore.cs, src/
 <summary>Prompt for AI Agents — Phase 5</summary>
 
 ```text
-CONTEXT: Encina issue #156, plan Phase 5. Envelope, stores and interfaces are merged.
-TASK: Add StartChain, the builder, the continuation runner, MaxChainLength, logs and the counter.
-KEY RULES: a step is processed only when its successor is persisted; no continuation after a dead letter; no EncinaError.Message or payload in logs; EventIds 11115-11118; TimeProvider only; copy tenant (#739) and context envelope (#1164) to the successor if those members exist; CRAP <= 10.
+CONTEXT: Encina issue #156, plan Phase 5 (P13 to P15). Envelope, stores and interfaces are merged; #4858 and the skip handling of #155 are merged.
+TASK: Add the continuation runner with logs and counter, then StartChain, the builder and MaxChainLength, then the cycle scenarios.
+KEY RULES: a step is processed only when its successor is persisted; no continuation after a dead letter; no EncinaError.Message or payload in logs; EventIds 11115-11118; TimeProvider only; copy tenant and context envelope to the successor if those members exist; at most 15 files per pull request; CRAP <= 10.
 REFERENCE FILES: src/Encina.Messaging/Scheduling/SchedulerOrchestrator.cs, SchedulingOptions.cs, src/Encina.Messaging/MessagingServiceCollectionExtensions.cs
 ```
 
 </details>
 
-### Phase 6: Documentation and finalization (P13)
+### Phase 6: Documentation and finalization (P16)
 
 <details>
 <summary>Tasks</summary>
@@ -392,7 +417,7 @@ REFERENCE FILES: docs/architecture/adr/index.md, src/Encina.Messaging/README.md
 | `ScheduledMessageStoreEF.cs` | - | 5 | - | - | 90 | New method guard tests |
 | `ScheduledMessageStoreMongoDB.cs` | 92 | 10 | - | - | 95 | Keeps the manifest targets |
 | `InstrumentedScheduledMessageStore.cs` | 76 | 71 | - | - | - | Keeps the manifest targets |
-| `FakeScheduledMessageStore.cs` | 80 | 40 | 60 | - | - | Contract tests drive the new member |
+| `FakeScheduledMessageStore.cs` | 80 | 40 | 5 | - | - | Contract tests drive only the new member; no contract test covers the older members today |
 | `MessagingServiceCollectionExtensions.cs` | 95 | 60 | - | - | 70 | Keeps the manifest targets |
 
 ---
@@ -422,7 +447,7 @@ REFERENCE FILES: docs/architecture/adr/index.md, src/Encina.Messaging/README.md
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.Messaging` (`MessagingScheduling`, 11100-11199) | **11115-11118** | Used on main: 11100-11106, 11120-11125. Held by plans: 11107-11108 (#159), 11126-11189 (#1222 family), 11190-11192 (#739). #151 takes 11109-11110, #155 takes 11111-11114. Add the registry row in P12 and re-check open plans first |
+| `Encina.Messaging` (`MessagingScheduling`, 11100-11199) | **11115-11118** | Used on main: 11100-11106, 11120-11125. Held by plans: 11107-11108 (#159), 11126-11189 (#1222 family), 11190-11192 (#739). #151 takes 11109-11110, #155 takes 11111-11114. Add the registry row in P13 and re-check open plans first |
 
 ### Estimated File Count
 
@@ -442,8 +467,8 @@ REFERENCE FILES: docs/architecture/adr/index.md, src/Encina.Messaging/README.md
 <summary><strong>All phases</strong></summary>
 
 ```text
-PROJECT CONTEXT: Encina, .NET 10, pre-1.0, no backward compatibility. Rules in AGENTS.md. Issue #156, plan docs/plans/scheduling-chaining-implementation-plan-156.md. Confirm the maintainer's answers to Dilemmas 1 to 6 before starting.
-IMPLEMENTATION OVERVIEW: (P1) envelope; (P2-P9) column and atomic completion on 10 providers; (P10-P11) interfaces; (P12) builder and orchestrator; (P13) docs and ADR.
+PROJECT CONTEXT: Encina, .NET 10, pre-1.0, no backward compatibility. Rules in AGENTS.md. Issue #156, plan docs/plans/scheduling-chaining-implementation-plan-156.md. Confirm the maintainer's answers to Dilemmas 1 to 7 before starting.
+IMPLEMENTATION OVERVIEW: (P1) envelope; (P2-P9) column and atomic completion on 10 providers (PostgreSQL stores list their SELECT columns; EF saves inside the method); (P10-P12) interfaces; (P13-P15) runner, builder, scenarios; (P16) docs and ADR.
 KEY PATTERNS: success only with the successor persisted; continuation decoded before dispatch; per step serialization; EventIds 11115-11118; both SQL scripts; shared [Collection] fixtures; at most 15 files per pull request.
 REFERENCE FILES: src/Encina.Messaging/Scheduling/, src/Encina.ADO.SqlServer/Scheduling/, src/Encina.EntityFrameworkCore/Scheduling/, src/Encina.MongoDB/Scheduling/
 ```
@@ -473,7 +498,7 @@ REFERENCE FILES: src/Encina.Messaging/Scheduling/, src/Encina.ADO.SqlServer/Sche
 
 ## Prerequisites & Dependencies
 
-- No hard prerequisite. #155 first is preferred, so that Dilemma 4 has a skip path to act on.
+- #4858 and the skip handling of #155 (its P14) merge before P13. P1 to P12 have no prerequisite.
 - Same files as #1222, #735, #739, #1164 (plan PR #4814), #716, #151, #155. Deliver one at a time and rebase.
 - #645 (plan PR #4787) refuses scheduled messages together with sharding; chaining inherits that limit.
 - #158 (compensation) builds on this chain model.
@@ -482,6 +507,5 @@ REFERENCE FILES: src/Encina.Messaging/Scheduling/, src/Encina.ADO.SqlServer/Sche
 
 ## Next Steps
 
-1. The maintainer answers Dilemmas 1 to 6 when work starts.
-2. Adversarial review of choices 3, 8 and 9, then the `Verified` lines.
-3. Open the follow-up for `CompleteDispatchedMessageAsync` counting a message as dispatched when `MarkAsProcessedAsync` returns `Left`.
+1. The maintainer answers Dilemmas 1 to 7 when work starts.
+2. Adversarial review of choices 3, 9 and 10, then the `Verified` lines.
