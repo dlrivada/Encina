@@ -578,7 +578,14 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 95, "property": 40, "guard": 40, "contract": 60 },
+      "justifications": {
+        "unit": "The shape, factories, conversions, the ToString that never prints Message and equality are unit-tested (measured 97% on 2026-12-04, #4567).",
+        "property": "Properties of other packages exercise the factories and the error code accessors, while the shape is pinned by unit tests (measured 45%).",
+        "guard": "Guard tests reach the factories and the null-error guards of the extensions that read the error, while the text form stays with the unit tests (measured 45%).",
+        "contract": "Contract tests build real errors through the factories, while the public API shape stays with the unit tests (measured 67%)."
+      }
     },
     "Errors/EncinaErrorCodes.cs": {
       "defaultTests": [
