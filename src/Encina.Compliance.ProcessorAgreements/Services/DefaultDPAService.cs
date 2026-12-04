@@ -121,7 +121,7 @@ internal sealed class DefaultDPAService : IDPAService
 
         if (!_tenantScope.TryResolveWrite("ExecuteDPA", tenantId, out var effectiveTenantId, out var tenantError))
         {
-            return tenantError!.Value;
+            return (EncinaError)tenantError!;
         }
 
         try
@@ -244,7 +244,7 @@ internal sealed class DefaultDPAService : IDPAService
 
         if (!_tenantScope.TryResolve("GetDPA", out var tenantId, out var tenantError))
         {
-            return tenantError!.Value;
+            return (EncinaError)tenantError!;
         }
 
         var cacheKey = DPACacheKey(dpaId, tenantId);
@@ -290,7 +290,7 @@ internal sealed class DefaultDPAService : IDPAService
 
         if (!_tenantScope.TryResolve("GetDPAsByProcessorId", out var tenantId, out var tenantError))
         {
-            return tenantError!.Value;
+            return (EncinaError)tenantError!;
         }
 
         try
@@ -314,7 +314,7 @@ internal sealed class DefaultDPAService : IDPAService
 
         if (!_tenantScope.TryResolve("GetActiveDPAByProcessorId", out var tenantId, out var tenantError))
         {
-            return tenantError!.Value;
+            return (EncinaError)tenantError!;
         }
 
         try
@@ -336,7 +336,7 @@ internal sealed class DefaultDPAService : IDPAService
 
         if (!_tenantScope.TryResolve("GetDPAsByStatus", out var tenantId, out var tenantError))
         {
-            return tenantError!.Value;
+            return (EncinaError)tenantError!;
         }
 
         try
@@ -363,7 +363,7 @@ internal sealed class DefaultDPAService : IDPAService
 
         if (!_tenantScope.TryResolve("GetExpiringDPAs", out var tenantId, out var tenantError))
         {
-            return tenantError!.Value;
+            return (EncinaError)tenantError!;
         }
 
         try
@@ -405,7 +405,7 @@ internal sealed class DefaultDPAService : IDPAService
 
         if (!_tenantScope.TryResolve("HasValidDPA", out var tenantId, out var tenantError))
         {
-            return tenantError!.Value;
+            return (EncinaError)tenantError!;
         }
 
         try
@@ -437,7 +437,7 @@ internal sealed class DefaultDPAService : IDPAService
 
         if (!_tenantScope.TryResolve("ValidateDPA", out var tenantId, out var tenantError))
         {
-            return tenantError!.Value;
+            return (EncinaError)tenantError!;
         }
 
         try
@@ -485,7 +485,7 @@ internal sealed class DefaultDPAService : IDPAService
     {
         if (!_tenantScope.TryResolve(operation, out var tenantId, out var tenantError))
         {
-            return tenantError!.Value;
+            return (EncinaError)tenantError!;
         }
 
         try
