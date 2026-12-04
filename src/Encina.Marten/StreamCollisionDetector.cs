@@ -25,7 +25,8 @@ internal static class StreamCollisionDetector
     /// <c>mt_streams</c> primary key wrapped by a Marten command exception. Both the SQLSTATE and the constraint
     /// name must match: other errors, such as a lock or statement timeout while waiting on an uncommitted row,
     /// mention the same key in their context and are infrastructure failures, not collisions (#3870). The key name
-    /// is the one of a store without conjoined event tenancy, whose key also carries the tenant column.
+    /// is that of a store without conjoined event tenancy; with it, the key also carries the tenant column and
+    /// is not matched here.
     /// </remarks>
     internal static bool IsStreamCollision(Exception ex)
     {
