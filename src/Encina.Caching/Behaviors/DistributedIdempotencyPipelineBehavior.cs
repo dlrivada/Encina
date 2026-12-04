@@ -99,6 +99,7 @@ public sealed partial class DistributedIdempotencyPipelineBehavior<TRequest, TRe
 
             return EncinaErrors.Create(
                 "idempotency.missing_key",
+                ErrorCategory.InvalidRequest,
                 "Distributed idempotent requests require an IdempotencyKey in the request context");
         }
 
@@ -185,6 +186,7 @@ public sealed partial class DistributedIdempotencyPipelineBehavior<TRequest, TRe
         // Entry exists but no response yet - request is in progress
         return EncinaErrors.Create(
             "idempotency.in_progress",
+            ErrorCategory.Conflict,
             "Request is already being processed");
     }
 
@@ -371,5 +373,5 @@ internal sealed record StoredIdempotencyError
     public EncinaError ToEncinaError()
         => string.IsNullOrWhiteSpace(Code)
             ? EncinaErrors.Unknown
-            : EncinaErrors.Create(Code, Category, $"The request failed with error '{Code}' when it was first processed.");
+            : EncinaErrors.Create(Code, category: Category, $"The request failed with error '{Code}' when it was first processed.");
 }
