@@ -292,7 +292,8 @@ static void SelfTestFlow(Action<bool, string> check)
         check(lastOfTwo.Exit == 0 && lastOfTwo.History[0]?["coverage"]?.GetValue<int>() == 38 && lastOfTwo.History[1]?["coverage"]?.GetValue<int>() == 61,
             "--runs last-1 with --repo recalculates only the last entry from that repository");
 
-        foreach (var bad in new string[][] { ["--history"], ["--histroy", "x.json"], ["--runs", "abc"], ["--runs", "-1"] })
+        foreach (var bad in new string[][] { ["--history"], ["--histroy", "x.json"], ["--runs", "abc"], ["--runs", "-1"],
+            ["--runs", "3000000000"], ["--runs", "last-3000000000"] })
         {
             var (exit, _, history) = Drive(complete, null, bad);
             check(exit == 1 && JsonNode.DeepEquals(history[0], JsonNode.Parse(published)), $"arguments '{string.Join(' ', bad)}' exit with 1 and rewrite nothing");
