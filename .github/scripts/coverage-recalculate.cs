@@ -15,8 +15,8 @@
 //   4. Re-runs coverage-report.cs on each set of XMLs
 //   5. Updates history.json with recalculated values
 //
-// Exit code: 1 when history.json or coverage-report.cs is missing or any run failed (the failed entries
-// are left as published, the others are still written); 0 otherwise.
+// Exit code: 1 on a bad argument, when history.json or coverage-report.cs is missing, or when any run failed
+// (the failed entries are left as published, the others are still written); 0 otherwise.
 #pragma warning disable CA1305, CA1310, CA1852
 
 using System.Diagnostics;
@@ -226,16 +226,17 @@ static void SelfTestFlow(Action<bool, string> check)
             if (s.Summary is not null) File.WriteAllText(Path.Combine(Quoted(arguments, "--output"), "encina-coverage-summary.json"), s.Summary);
             return (s.ReportExit, s.ReportOutput, "report error");
         }
-        // A gh command other than the three the script is expected to send fails.
+        // A gh command other than the three expected for the scenario's repository and runs (42 and 7) fails.
+        string[] runs = ["42", "7"];
         if (arguments.StartsWith("api ", StringComparison.Ordinal))
-            return arguments.StartsWith("api \"repos/dlrivada/Encina/actions/runs/", StringComparison.Ordinal)
-                && arguments.EndsWith("/artifacts?per_page=100\" --paginate --jq \".artifacts[].name\"", StringComparison.Ordinal)
+            return runs.Any(id => arguments == $"api \"repos/{s.Repo}/actions/runs/{id}/artifacts?per_page=100\" --paginate --jq \".artifacts[].name\"")
                 ? (s.ListExit, string.Join('\n', [.. s.Listed, "coverage-report", "coverage-raw-42"]), "list error")
                 : (1, "", "unexpected gh api call");
 
-        var consolidated = arguments.Contains("--name coverage-raw-", StringComparison.Ordinal);
-        if (!consolidated && !arguments.Contains("--pattern \"test-results-*\"", StringComparison.Ordinal))
-            return (1, "", "unexpected gh download");
+        bool Downloads(string what) => arguments.EndsWith($" --repo {s.Repo}", StringComparison.Ordinal)
+            && runs.Any(id => arguments.StartsWith($"run download {id} {what.Replace("{id}", id)} --dir \"", StringComparison.Ordinal));
+        var consolidated = Downloads("--name coverage-raw-{id}");
+        if (!consolidated && !Downloads("--pattern \"test-results-*\"")) return (1, "", "unexpected gh download");
         foreach (var name in consolidated ? s.Consolidated : s.Individual)
         {
             var dir = Directory.CreateDirectory(Path.Combine(Quoted(arguments, "--dir"), name, "guid")).FullName;
@@ -287,7 +288,11 @@ static void SelfTestFlow(Action<bool, string> check)
         check(untouched.Exit == 0 && untouched.Log.Contains("SKIP: no data for contract", StringComparison.Ordinal)
             && !untouched.Log.Contains("Updated:", StringComparison.Ordinal), "an untouched entry without perFlag is not reported as updated");
 
-        foreach (var bad in new string[][] { ["--history"], ["--histroy", "x.json"], ["--runs", "abc"] })
+        var lastOfTwo = Drive(complete with { Repo = "o/r" }, $"[{published.Replace("42", "7")}, {published}]", "--runs", "last-1", "--repo", "o/r");
+        check(lastOfTwo.Exit == 0 && lastOfTwo.History[0]?["coverage"]?.GetValue<int>() == 38 && lastOfTwo.History[1]?["coverage"]?.GetValue<int>() == 61,
+            "--runs last-1 with --repo recalculates only the last entry from that repository");
+
+        foreach (var bad in new string[][] { ["--history"], ["--histroy", "x.json"], ["--runs", "abc"], ["--runs", "-1"] })
         {
             var (exit, _, history) = Drive(complete, null, bad);
             check(exit == 1 && JsonNode.DeepEquals(history[0], JsonNode.Parse(published)), $"arguments '{string.Join(' ', bad)}' exit with 1 and rewrite nothing");
@@ -325,7 +330,7 @@ static int Recalculate(string[] args, Func<string, string, (int ExitCode, string
     for (int i = 0; i < args.Length; i += 2)
     {
         var value = i + 1 < args.Length ? args[i + 1] : null;
-        if (args[i] == "--runs" && value is not null && (value == "all" || int.TryParse(value.Replace("last-", ""), out _))) maxRuns = value;
+        if (args[i] == "--runs" && value is not null && (value == "all" || uint.TryParse(value.Replace("last-", ""), out _))) maxRuns = value;
         else if (args[i] == "--history" && value is not null) requestedHistory = value;
         else if (args[i] == "--repo" && value is not null) repoOwner = value;
         else
@@ -593,4 +598,5 @@ record Scenario(string[] Listed, string[] Consolidated, string[] Individual, str
     public int ReportExit { get; init; }
     public string ReportOutput { get; init; } = "";
     public long FailingRun { get; init; }
+    public string Repo { get; init; } = "dlrivada/Encina";
 }
