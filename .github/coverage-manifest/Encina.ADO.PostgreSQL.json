@@ -287,7 +287,17 @@
         "contract"
       ],
       "defaultRule": "*PipelineBehavior.cs",
-      "reason": "Mediator pipeline with mockeable next delegate"
+      "reason": "Mediator pipeline with mockeable next delegate",
+      "targets": {
+        "unit": 17,
+        "guard": 28,
+        "contract": 92
+      },
+      "justifications": {
+        "unit": "Only the registration tests reach this file today (measured 17%); the SQL Server sibling shows the routing paths can be unit tested.",
+        "guard": "Guard tests reach the constructor guards and the three null checks of Handle (measured 28%).",
+        "contract": "Contract tests drive Handle with real command, query and passthrough requests (measured 92%)."
+      }
     },
     "ReadWriteSeparation/ReadWriteSeparationHealthCheck.cs": {
       "defaultTests": [
@@ -650,7 +660,13 @@
         "integration"
       ],
       "defaultRule": "*RepositoryADO.cs",
-      "reason": "ADO.NET repository — needs real database"
+      "reason": "ADO.NET repository — needs real database",
+      "targets": {
+        "unit": 97
+      },
+      "justifications": {
+        "unit": "TemporalRepositoryADOTests drive the repository over substituted ADO.NET objects (measured 98%)."
+      }
     },
     "Tenancy/ADOTenancyOptions.cs": {
       "defaultTests": [
