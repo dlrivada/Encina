@@ -333,7 +333,7 @@ REFERENCE FILES:
 <summary><strong>Tasks</strong></summary>
 
 1. `src/Encina.Marten/RoutingSlip/RoutingSlipMartenServiceCollectionExtensions.cs`: `AddEncinaRoutingSlipMarten(this IServiceCollection services)`: `AddEncinaMartenStoreOptionsBridge()`, the schema configurator (`TryAddEnumerable`), `TimeProvider` (`TryAddSingleton`), `TryAddScoped<IRoutingSlipStore, RoutingSlipStoreMarten>`.
-2. `AddEncinaRoutingSlipMarten` also registers the #590 routing slip health check with `TryAddEnumerable` (the `AddDeadLetterQueueServices` precedent), so a Marten-only host has it; `InstrumentedRoutingSlipStore` decorates the store. The DI test of task 3 asserts exactly one health check registration.
+2. `AddEncinaRoutingSlipMarten` also registers the #590 routing slip health check with `TryAddEnumerable` (the `AddDeadLetterQueueServices` precedent), so a Marten-only host has it, together with every option type its constructor needs; `InstrumentedRoutingSlipStore` decorates the store. The DI test of task 3 asserts exactly one health check registration.
 3. DI test with `ValidateOnBuild` and `ValidateScopes`, both registration orders; the #590 startup check passes with only this registration.
 
 </details>
@@ -425,9 +425,9 @@ REFERENCE FILES:
 | 4 | Load test, benchmark justification | 2 | 200 |
 | 5 | README, guide, changelog fragment (`Fixes #591`) | 3 | 150 |
 
-Pull request 1 declares unit and guard targets; the integration and property targets enter the manifest with pull request 2. Under Design Choice 6 B, a core pull request (error code, category, contract fact, fake and every database store already merged) comes before pull request 1.
+Pull request 1 declares unit and guard targets; the integration and property targets enter the manifest with pull request 2. Under Design Choice 6 B, a core pull request (error code, category, contract fact, fake and every database store already merged) comes before pull request 1, split into as many pull requests as the limit of 15 files and 1,500 lines requires.
 
-**Merge order**: #762 and #590 P1 first, then 1 to 4 (pull request 3 after #590 P3 so the startup check exists), then 5. `EventIdRanges.cs`, the block registry, the allocation test and `Encina.Marten.json` are shared with #593: merge one at a time.
+**Merge order**: #762 and #590 P1 first, then 1 to 4 (pull request 3 after #590 P11, which brings the health check it registers and follows P3, which brings the startup check), then 5. `EventIdRanges.cs`, the block registry, the allocation test and `Encina.Marten.json` are shared with #593: merge one at a time.
 
 </details>
 
