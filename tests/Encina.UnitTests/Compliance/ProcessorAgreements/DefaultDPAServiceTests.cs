@@ -841,6 +841,215 @@ public sealed class DefaultDPAServiceTests
 #pragma warning restore CA2201
 
     // ========================================================================
+    // Expired and pending-renewal DPAs (#4728)
+    // ========================================================================
+
+    [Fact]
+    public async Task GetActiveDPAByProcessorIdAsync_SeveralExpired_ReportsTheLatestExpiry()
+    {
+        // Arrange
+        var processorId = Guid.NewGuid();
+        var latest = Dpa(TenantA, processorId, expiresAtUtc: _timeProvider.GetUtcNow().AddDays(-1));
+        UseStore(
+            Dpa(TenantA, processorId, expiresAtUtc: _timeProvider.GetUtcNow().AddDays(-30)),
+            latest,
+            Dpa(TenantA, processorId, DPAStatus.Expired));
+        var sut = CreateSut(TenantA, multiTenant: true);
+
+        // Act
+        var result = await sut.GetActiveDPAByProcessorIdAsync(processorId);
+
+        // Assert
+        var error = result.Match(Right: _ => throw new InvalidOperationException("Right"), Left: e => e);
+        error.GetCode().IfNone("").ShouldBe(ProcessorAgreementErrors.DPAExpiredCode);
+        var details = error.GetDetails();
+        details["dpaId"].ShouldBe(latest.Id.ToString());
+        details["expiredAtUtc"].ShouldBe(latest.ExpiresAtUtc);
+    }
+
+    [Theory]
+    [InlineData(DPAStatus.Active, 0)]
+    [InlineData(DPAStatus.PendingRenewal, -1)]
+    [InlineData(DPAStatus.Expired, 10)]
+    public async Task ExpiredDPA_IsExpiredAndNeverValid(DPAStatus status, int expiresInDays)
+    {
+        // Arrange: expiry at exactly now counts as expired; Expired status wins over a future date
+        var processorId = Guid.NewGuid();
+        UseStore(Dpa(TenantA, processorId, status, _timeProvider.GetUtcNow().AddDays(expiresInDays)));
+        var sut = CreateSut(TenantA, multiTenant: true);
+
+        // Act
+        var active = await sut.GetActiveDPAByProcessorIdAsync(processorId);
+        var hasValid = await sut.HasValidDPAAsync(processorId);
+
+        // Assert
+        CodeOf(active).ShouldBe(ProcessorAgreementErrors.DPAExpiredCode);
+        hasValid.Match(Right: v => v, Left: _ => true).ShouldBeFalse();
+        await _cache.DidNotReceive().SetAsync(
+            Arg.Any<string>(), Arg.Any<DPAReadModel>(), Arg.Any<TimeSpan?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task GetActiveDPAByProcessorIdAsync_ExpiredStatusWithoutADate_ReportsTheLookupTime()
+    {
+        // Arrange
+        var processorId = Guid.NewGuid();
+        UseStore(Dpa(TenantA, processorId, DPAStatus.Expired));
+        var sut = CreateSut(TenantA, multiTenant: true);
+
+        // Act
+        var result = await sut.GetActiveDPAByProcessorIdAsync(processorId);
+
+        // Assert
+        var error = result.Match(Right: _ => throw new InvalidOperationException("Right"), Left: e => e);
+        error.GetDetails()["expiredAtUtc"].ShouldBe(_timeProvider.GetUtcNow());
+    }
+
+    [Fact]
+    public async Task GetActiveDPAByProcessorIdAsync_OnlyTerminated_IsMissing()
+    {
+        // Arrange
+        var processorId = Guid.NewGuid();
+        UseStore(Dpa(TenantA, processorId, DPAStatus.Terminated, _timeProvider.GetUtcNow().AddDays(-1)));
+        var sut = CreateSut(TenantA, multiTenant: true);
+
+        // Act
+        var result = await sut.GetActiveDPAByProcessorIdAsync(processorId);
+
+        // Assert
+        CodeOf(result).ShouldBe(ProcessorAgreementErrors.DPAMissingCode);
+    }
+
+    [Fact]
+    public async Task GetActiveDPAByProcessorIdAsync_ValidAndExpired_TheValidOneWins()
+    {
+        // Arrange
+        var processorId = Guid.NewGuid();
+        var valid = Dpa(TenantA, processorId, expiresAtUtc: _timeProvider.GetUtcNow().AddDays(5));
+        UseStore(Dpa(TenantA, processorId, DPAStatus.Expired, _timeProvider.GetUtcNow().AddYears(1)), valid);
+        var sut = CreateSut(TenantA, multiTenant: true);
+
+        // Act
+        var result = await sut.GetActiveDPAByProcessorIdAsync(processorId);
+
+        // Assert
+        result.Match(Right: d => d.Id, Left: _ => Guid.Empty).ShouldBe(valid.Id);
+    }
+
+    [Fact]
+    public async Task HasValidDPAAsync_UnexpiredPendingRenewalWithCompliantTerms_IsTrue()
+    {
+        // Arrange
+        var processorId = Guid.NewGuid();
+        UseStore(Dpa(TenantA, processorId, DPAStatus.PendingRenewal, _timeProvider.GetUtcNow().AddDays(5)));
+        var sut = CreateSut(TenantA, multiTenant: true);
+
+        // Act
+        var result = await sut.HasValidDPAAsync(processorId);
+
+        // Assert
+        result.Match(Right: v => v, Left: _ => false).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task GetActiveDPAByProcessorIdAsync_SeveralValid_PrefersCompliantThenActiveThenLongestTerm()
+    {
+        // Arrange
+        var processorId = Guid.NewGuid();
+        var incomplete = Dpa(TenantA, processorId);
+        incomplete.MandatoryTerms = CreateFullyCompliantTerms() with { AuditRights = false };
+        var pendingRenewal = Dpa(TenantA, processorId, DPAStatus.PendingRenewal);
+        var shortTerm = Dpa(TenantA, processorId, expiresAtUtc: _timeProvider.GetUtcNow().AddDays(5));
+        var indefinite = Dpa(TenantA, processorId);
+        UseStore(incomplete, pendingRenewal, shortTerm, indefinite);
+        var sut = CreateSut(TenantA, multiTenant: true);
+
+        // Act
+        var result = await sut.GetActiveDPAByProcessorIdAsync(processorId);
+
+        // Assert
+        result.Match(Right: d => d.Id, Left: _ => Guid.Empty).ShouldBe(indefinite.Id);
+    }
+
+    [Fact]
+    public async Task ValidateDPAAsync_ExpiredIncompleteDPA_IsInvalidAndCarriesTheDPAAndItsExpiry()
+    {
+        // Arrange
+        var processorId = Guid.NewGuid();
+        var expired = Dpa(TenantA, processorId, expiresAtUtc: _timeProvider.GetUtcNow().AddDays(-3));
+        expired.MandatoryTerms = CreateFullyCompliantTerms() with { AuditRights = false };
+        UseStore(expired);
+        var logger = new FakeLogger<DefaultDPAService>();
+        var sut = CreateSut(TenantA, multiTenant: true, logger: logger);
+
+        // Act
+        var result = await sut.ValidateDPAAsync(processorId);
+
+        // Assert
+        var validation = result.Match(Right: v => v, Left: _ => throw new InvalidOperationException("Left"));
+        validation.IsValid.ShouldBeFalse();
+        validation.DPAId.ShouldBe(expired.Id.ToString());
+        validation.ExpiresAtUtc.ShouldBe(expired.ExpiresAtUtc);
+        validation.DaysUntilExpiration.ShouldBe(-3);
+        validation.MissingTerms.Count.ShouldBe(1);
+        validation.Warnings.ShouldHaveSingleItem().ShouldContain("has expired");
+        logger.Collector.GetSnapshot().ShouldContain(r => r.Message.Contains("Agreement expired"));
+    }
+
+    [Fact]
+    public async Task ValidateDPAAsync_ExpiredCompliantDPA_IsInvalid()
+    {
+        // Arrange
+        var processorId = Guid.NewGuid();
+        UseStore(Dpa(TenantA, processorId, expiresAtUtc: _timeProvider.GetUtcNow().AddMinutes(-1)));
+        var sut = CreateSut(TenantA, multiTenant: true);
+
+        // Act
+        var result = await sut.ValidateDPAAsync(processorId);
+
+        // Assert
+        result.Match(Right: v => v.IsValid, Left: _ => true).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task HasValidDPAAsync_CachedDPAThatHasExpiredSince_IsReReadAndFalse()
+    {
+        // Arrange
+        var processorId = Guid.NewGuid();
+        var own = Dpa(TenantA, processorId, expiresAtUtc: _timeProvider.GetUtcNow().AddMinutes(1));
+        _cache.GetAsync<DPAReadModel>(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(own);
+        UseStore(own);
+        var sut = CreateSut(TenantA, multiTenant: true);
+        var beforeExpiry = await sut.HasValidDPAAsync(processorId);
+
+        // Act
+        _timeProvider.Advance(TimeSpan.FromMinutes(2));
+        var afterExpiry = await sut.HasValidDPAAsync(processorId);
+
+        // Assert
+        beforeExpiry.Match(Right: v => v, Left: _ => false).ShouldBeTrue();
+        afterExpiry.Match(Right: v => v, Left: _ => true).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task GetActiveDPAByProcessorIdAsync_ExpiredCacheEntryAndANewDPA_ReturnsTheNewOne()
+    {
+        // Arrange
+        var processorId = Guid.NewGuid();
+        var expired = Dpa(TenantA, processorId, expiresAtUtc: _timeProvider.GetUtcNow().AddDays(-1));
+        var renewed = Dpa(TenantA, processorId);
+        _cache.GetAsync<DPAReadModel>(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(expired);
+        UseStore(expired, renewed);
+        var sut = CreateSut(TenantA, multiTenant: true);
+
+        // Act
+        var result = await sut.GetActiveDPAByProcessorIdAsync(processorId);
+
+        // Assert
+        result.Match(Right: d => d.Id, Left: _ => Guid.Empty).ShouldBe(renewed.Id);
+    }
+
+    // ========================================================================
     // Helpers
     // ========================================================================
 

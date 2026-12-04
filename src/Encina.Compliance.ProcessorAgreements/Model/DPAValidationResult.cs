@@ -56,6 +56,13 @@ public sealed record DPAValidationResult
     public int? DaysUntilExpiration { get; init; }
 
     /// <summary>
+    /// The UTC expiration date of the validated agreement, or <see langword="null"/> if the agreement
+    /// has no expiration date or does not exist. The agreement is expired when this date is not after
+    /// <see cref="ValidatedAtUtc"/> or <see cref="Status"/> is <see cref="DPAStatus.Expired"/>.
+    /// </summary>
+    public DateTimeOffset? ExpiresAtUtc { get; init; }
+
+    /// <summary>
     /// The UTC timestamp when this validation was performed.
     /// </summary>
     public required DateTimeOffset ValidatedAtUtc { get; init; }

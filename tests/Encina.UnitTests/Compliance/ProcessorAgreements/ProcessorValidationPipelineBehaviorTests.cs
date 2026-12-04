@@ -156,6 +156,81 @@ public class ProcessorValidationPipelineBehaviorTests
         result.IsLeft.ShouldBeTrue();
     }
 
+    [Theory]
+    [InlineData(DPAStatus.Active, -1)]
+    [InlineData(DPAStatus.PendingRenewal, 0)]
+    [InlineData(DPAStatus.Expired, 30)]
+    public async Task Handle_BlockMode_ExpiredDPAWithMissingTerms_ReportsExpiredWithItsExpiryDate(
+        DPAStatus status, int expiresInDays)
+    {
+        // Arrange
+        var now = new DateTimeOffset(2026, 3, 25, 12, 0, 0, TimeSpan.Zero);
+        var expiresAtUtc = now.AddDays(expiresInDays);
+        var sut = CreateSut<TestCommandWithProcessor, string>(
+            new ProcessorAgreementOptions { EnforcementMode = ProcessorAgreementEnforcementMode.Block });
+        SetupHasValidDPA(false);
+        SetupValidation(status, now, expiresAtUtc);
+
+        // Act
+        var result = await sut.Handle(new TestCommandWithProcessor(), _context, SuccessNext(), CancellationToken.None);
+
+        // Assert
+        var error = result.Match(Right: _ => throw new InvalidOperationException("Right"), Left: e => e);
+        error.GetCode().IfNone("").ShouldBe(ProcessorAgreementErrors.DPAExpiredCode);
+        error.GetDetails()["expiredAtUtc"].ShouldBe(expiresAtUtc);
+    }
+
+    [Fact]
+    public async Task Handle_BlockMode_ExpiredStatusWithoutADate_ReportsTheValidationTime()
+    {
+        // Arrange
+        var now = new DateTimeOffset(2026, 3, 25, 12, 0, 0, TimeSpan.Zero);
+        var sut = CreateSut<TestCommandWithProcessor, string>(
+            new ProcessorAgreementOptions { EnforcementMode = ProcessorAgreementEnforcementMode.Block });
+        SetupHasValidDPA(false);
+        SetupValidation(DPAStatus.Expired, now, expiresAtUtc: null);
+
+        // Act
+        var result = await sut.Handle(new TestCommandWithProcessor(), _context, SuccessNext(), CancellationToken.None);
+
+        // Assert
+        var error = result.Match(Right: _ => throw new InvalidOperationException("Right"), Left: e => e);
+        error.GetDetails()["expiredAtUtc"].ShouldBe(now);
+    }
+
+    [Fact]
+    public async Task Handle_BlockMode_IncompleteDPAExpiringInHours_ReportsIncompleteNotExpired()
+    {
+        // Arrange: less than a day left truncates DaysUntilExpiration to 0, which is not expiry
+        var now = new DateTimeOffset(2026, 3, 25, 12, 0, 0, TimeSpan.Zero);
+        var sut = CreateSut<TestCommandWithProcessor, string>(
+            new ProcessorAgreementOptions { EnforcementMode = ProcessorAgreementEnforcementMode.Block });
+        SetupHasValidDPA(false);
+        SetupValidation(DPAStatus.Active, now, now.AddHours(12));
+
+        // Act
+        var result = await sut.Handle(new TestCommandWithProcessor(), _context, SuccessNext(), CancellationToken.None);
+
+        // Assert
+        result.Match(Right: _ => "", Left: e => e.GetCode().IfNone(""))
+            .ShouldBe(ProcessorAgreementErrors.DPAIncompleteCode);
+    }
+
+    private void SetupValidation(DPAStatus status, DateTimeOffset now, DateTimeOffset? expiresAtUtc) =>
+        _dpaService.ValidateDPAAsync(TestProcessorGuid, Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(Right<EncinaError, DPAValidationResult>(new DPAValidationResult
+            {
+                ProcessorId = TestProcessorGuid.ToString(),
+                DPAId = "dpa-1",
+                IsValid = false,
+                Status = status,
+                MissingTerms = ["AuditRights"],
+                Warnings = [],
+                DaysUntilExpiration = expiresAtUtc is { } date ? (int)(date - now).TotalDays : null,
+                ExpiresAtUtc = expiresAtUtc,
+                ValidatedAtUtc = now
+            })));
+
     [Fact]
     public async Task Handle_WarnMode_InvalidDPA_CallsNextStep()
     {
