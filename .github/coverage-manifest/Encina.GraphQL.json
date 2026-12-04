@@ -41,8 +41,16 @@
       "reason": "Record/POCO for Relay Connection type — constructor and property tests"
     },
     "Pagination/ConnectionExtensions.cs": {
-      "defaultTests": ["unit"],
-      "reason": "Pure data transformation (cursor pagination → Relay Connection) — fully testable"
+      "defaultTests": ["unit", "guard"],
+      "reason": "Pure data transformation (cursor pagination → Relay Connection) — fully testable",
+      "targets": {
+        "unit": 95,
+        "guard": 25
+      },
+      "justifications": {
+        "unit": "Unit tests drive every cursor-selection branch of ToConnection and Map through real code; measured 100%.",
+        "guard": "Guard tests only cover the null-argument checks of the public ToConnection overload, a small share of the file; measured about 32%."
+      }
     },
     "Pagination/Edge.cs": {
       "defaultTests": ["unit"],
