@@ -168,7 +168,7 @@ What exists today (verified on `origin/main` `44704e048`):
 
 ### Rationale
 
-- A keeps the contract of #592 (Design Choices 7 and 8, including the missing-tenant `Left`) identical across providers. B wins if the host already uses conjoined tenancy for everything.
+- A keeps the contract of #592 (Design Choices 7 and 8, including the missing-tenant `Left`, taken from `MultiTenancyMarker` as `DeadLetterManager` does) identical across providers. B wins if the host already uses conjoined tenancy for everything.
 
 **Class:** Dilemma
 
@@ -215,9 +215,60 @@ What exists today (verified on `origin/main` `44704e048`):
 
 </details>
 
+<details>
+<summary><strong>10. Resilience row: the issue includes connection retries</strong></summary>
+
+### Options Considered
+
+The issue's table marks Resilience as included ("Retry event store connection failures").
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) No retry in the store beyond the revision conflict of Design Choice 6; connection retry is the host's Marten configuration; amend the issue row** | No second retry layer | A transient connection fault reaches the caller as a `Left` |
+| **B) Retry connection failures inside the store (bounded)** | Matches the issue as written | A retry the database stores of #592 do not have; stacks on the host's own |
+
+### Chosen Option: **A — no store-level connection retry** (recommended, pending the maintainer)
+
+### Rationale
+
+- It keeps the behaviour of #592 across providers. B wins if hosts of this store run without any retry configured and expect the library to absorb faults.
+
+**Class:** Dilemma
+
+</details>
+
+<details>
+<summary><strong>11. Idempotency row: redelivered events</strong></summary>
+
+### Options Considered
+
+The issue's table marks Idempotency as included ("Idempotent state transition events"). State transitions are covered by the `Version` check and the #592 duplicate rules; `AddEventAsync` has no event id.
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Cover transitions; leave redelivered events to the contract follow-up; amend the issue row** | Same behaviour as every provider | A redelivered event is recorded twice until the contract has an id |
+| **B) Deduplicate events in this store by a hash of type and payload** | Redeliveries are absorbed here | Two legitimate identical events collapse into one; differs from the database stores |
+
+### Chosen Option: **A — follow the contract** (recommended, pending the maintainer)
+
+### Rationale
+
+- The fix belongs in the shared contract. B wins only if every event payload is known to be unique.
+
+**Class:** Dilemma
+
+</details>
+
 ---
 
 ## Implementation Phases
+
+### The issue's acceptance criteria under Design Choice 2
+
+The phases below are written for option C. The issue asks for "Event types and aggregate definition" and "Projection for read model (current state)". Under C the document is the read model and there is no aggregate and no projection, so the maintainer's answer must amend those two criteria.
+
+- **Under A**: the events carry the state; add an aggregate, a single-stream projection that builds the read model and its registration in the schema configurator, with at least one integration test that registers the projection with a real store (`AGENTS.md` section 3). Design Choice 6 becomes expected-version appends, and pull request 1 splits into events and aggregate, then projection and store.
+- **Under B**: no `ChoreographyLifecycleEvents.cs`, no stream precondition and no stream id (Design Choice 3 reduces to the document id); the two criteria are dropped.
 
 ### Phase 1: Document, Events, Schema and Store
 
@@ -228,7 +279,7 @@ What exists today (verified on `origin/main` `44704e048`):
 2. `src/Encina.Marten/Choreography/ChoreographyStateDocument.cs`: `IChoreographyState` with the event and compensation lists, `CompensationSequence`, and the id builder of Design Choice 3.
 3. `ChoreographyLifecycleEvents.cs`: `ChoreographyStarted`, `ChoreographyStatusChanged`, `ChoreographyEventRecorded` (event type only), `ChoreographyCompensationRegistered`, `ChoreographyCompensationCompleted` (ids only).
 4. `ChoreographyMartenSchema.cs`: `IConfigureOptions<StoreOptions>` (document, numeric revisions, index on status and last update) and the host precondition check.
-5. `ChoreographyStateStoreMarten.cs : IChoreographyStateStore`, constructor `(IDocumentStore store, IRequestContextAccessor requestContextAccessor, TimeProvider timeProvider, ILogger<ChoreographyStateStoreMarten> logger)`; one private write helper holds the load, retry and save logic so each member stays at CRAP <= 10. `Create` uses `Insert` (an existing id maps to `already_exists`); lifecycle events are appended in the same `SaveChangesAsync`.
+5. `ChoreographyStateStoreMarten.cs : IChoreographyStateStore`, constructor `(IDocumentStore store, IRequestContextAccessor requestContextAccessor, TimeProvider timeProvider, ILogger<ChoreographyStateStoreMarten> logger, MultiTenancyMarker? tenancy = null)` (the marker tells the store that multi-tenancy is on, #592 Design Choice 8; unit tests and the contract facts cover both modes); one private write helper holds the load, retry and save logic so each member stays at CRAP <= 10. `Create` uses `Insert` (an existing id maps to `already_exists`); lifecycle events are appended in the same `SaveChangesAsync`.
 6. `ChoreographyMartenLog.cs` and the range `MartenChoreography = (13350, 13399)` in `EventIdRanges.cs` (13350 store operation failed, 13351 retries exhausted, 13352 host precondition rejected); add it to the `Encina.Marten` entry of `AssemblyRanges`, the block registry and the `Encina` `PublicAPI.Unshipped.txt`.
 
 </details>
@@ -269,7 +320,7 @@ REFERENCE FILES:
 
 1. `src/Encina.Marten/Choreography/ChoreographyMartenServiceCollectionExtensions.cs`: `AddEncinaChoreographyMarten(this IServiceCollection services, Action<ChoreographyOptions>? configure = null)`: registers the schema configurator (`TryAddEnumerable`), `AddEncinaMartenStoreOptionsBridge()` and the #592 helper.
 2. The #592 health check covers the store; the #592 telemetry decorator covers it when registered before `WithEncina`.
-3. DI test with `ValidateOnBuild` and `ValidateScopes`, both registration orders, an application's own store kept.
+3. DI test with `ValidateOnBuild` and `ValidateScopes`, both registration orders, an application's own store kept, with and without `AddEncinaTenancy`.
 
 </details>
 
@@ -300,7 +351,7 @@ REFERENCE FILES:
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. Contract: `ChoreographyStateStoreMartenContractTests` in `Encina.IntegrationTests` derives the #592 `ChoreographyStateStoreContract` (including `TenantId` and `ModuleId` rows) on the `MartenFixture` collection.
+1. Contract: `ChoreographyStateStoreMartenContractTests` in `Encina.IntegrationTests` derives the #592 `ChoreographyStateStoreContract` (including `TenantId` and `ModuleId` rows and both tenancy modes) on the `MartenFixture` collection. The `Compile Include` link of the contract file is added by #592 C2; if it is absent, this pull request adds it to `Encina.IntegrationTests.csproj`.
 2. Integration facts: parallel appends keep both; stale `Version` conflicts; events and document commit together; no payload appears in any stored event; host precondition rejected.
 3. Property tests: the id builder is injective over generated (tenant, correlation id) pairs and the derived `Guid` is stable.
 4. Load test of concurrent appends on one correlation id; benchmark justification file.
@@ -315,8 +366,9 @@ REFERENCE FILES:
 | `ChoreographyMartenSchema.cs` | 95 | 10 | 0 | 0 | 80 | One argument check; applied by every integration store |
 | `ChoreographyMartenServiceCollectionExtensions.cs` | 95 | 90 | 0 | 0 | 0 | Registration, DI test and null checks |
 | `ChoreographyMartenLog.cs` | 0 | 0 | 0 | 0 | 0 | Source-generated logging, as `Log.cs` in the manifest; the generated bodies are not coverage subjects of this package |
+| `EventIdRanges.cs` (`Encina`) | 95 | 0 | 0 | 0 | 0 | Manifest value; the allocation tests read every range |
 
-Guard tests: `ChoreographyStateStoreMartenGuardTests` (pull request 1) and `ChoreographyMartenRegistrationGuardTests` (pull request 3).
+Guard tests: `ChoreographyStateStoreMartenGuardTests` (pull request 1; it covers the store, the document id builder and the schema argument checks) and `ChoreographyMartenRegistrationGuardTests` (pull request 3).
 
 </details>
 
@@ -355,7 +407,7 @@ REFERENCE FILES:
 | PR | Content | Files | Lines (approx.) |
 |----|---------|-------|-----------------|
 | 1 | Document, events, schema, store, log, `EventIdRanges.cs`, `Encina` `PublicAPI`, registry, allocation test, unit tests, guard tests, manifest | 12 | 1,450 |
-| 2 | Contract and integration classes, property test, manifest | 4 | 500 |
+| 2 | Contract and integration classes, property test, manifest, and the csproj link only if #592 C2 did not add it | 4-5 | 500 |
 | 3 | Registration, unit and DI tests, guard test, manifest | 5 | 350 |
 | 4 | Load test, benchmark justification | 2 | 200 |
 | 5 | README, guide, changelog fragment (`Fixes #593`) | 3 | 150 |
@@ -469,13 +521,13 @@ REFERENCE FILES:
 | 3 | Structured Logging | ✅ | Range 13350-13399 |
 | 4 | Health Checks | ✅ | The #592 `ChoreographyHealthCheck` through the helper |
 | 5 | Validation | ✅ | Argument and limit checks of the #592 contract |
-| 6 | Resilience | ❌ | Not applicable: the only retry is the revision conflict of Design Choice 6; connection retry belongs to the host's Marten configuration |
-| 7 | Distributed Locks | ❌ | Not applicable: optimistic revisions replace a lock |
+| 6 | Resilience | ❌ | Design Choice 10 (the issue marks it included): the only retry is the revision conflict of Design Choice 6 |
+| 7 | Distributed Locks | ⏭️ | As in the issue, follows #592 Design Choice 3 (tracked by #592): no lock under optimistic revisions |
 | 8 | Transactions | ✅ | Document and lifecycle event commit in one session |
-| 9 | Idempotency | ⏭️ | Redelivered events cannot be detected by the contract; the follow-up issue file written for #592 (`choreography-event-deduplication`) covers this store |
+| 9 | Idempotency | ✅ | State transitions through the `Version` check and the #592 duplicate rules; redelivered events are Design Choice 11 (follow-up issue "Choreography state store cannot detect a redelivered event", no number yet: the orchestrator opens it) |
 | 10 | Multi-Tenancy | ✅ | Design Choice 7; isolation facts of the contract suite |
 | 11 | Module Isolation | ✅ | `ModuleId` persisted from the context |
-| 12 | Audit Trail | ✅ | The lifecycle events of Design Choice 2 C are the history; transition audit through `IOperationAuditStore` is deferred with #592 (follow-up `choreography-transition-audit`) |
+| 12 | Audit Trail | ✅ | As in the issue, the event history (not under Design Choice 2 B); under C it is content-free. Entries in `IOperationAuditStore` are not part of this issue (matrix row 12 of the #592 plan) |
 
 ---
 
@@ -485,6 +537,7 @@ REFERENCE FILES:
 |--------------|--------|-------|
 | #592 contract (C1 to C3) | Open | Hard |
 | #762 members | Open, plan merged | Hard, through #592 |
+| #592 pull request T (telemetry decorator) | Open | Matrix row 2 holds once it merges |
 | #1467 runtime | Open | Not blocking: the store has no consumer until a runtime exists |
 | #1513 ADR-027 correction | Open | Independent |
 
@@ -492,5 +545,5 @@ REFERENCE FILES:
 
 ## Next Steps
 
-1. When work starts, the maintainer answers Design Choices 1 to 8 (1 together with #576, #585 and #591); the answers go into `## Maintainer Decisions` and the markers are removed.
+1. When work starts, the maintainer answers Design Choices 1 to 8, 10 and 11 (1 together with #576, #585 and #591); the answers go into `## Maintainer Decisions`, the markers are removed and the issue's acceptance criteria and cross-cutting table are amended to match.
 2. Brief pull request 1 after #592 C3 merges.
