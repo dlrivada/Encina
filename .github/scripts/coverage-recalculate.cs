@@ -23,6 +23,9 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
+// What coverage-report.cs prints for a Cobertura file it cannot parse; the self-test checks that it still does.
+const string ParseErrorMarker = "ERROR parsing ";
+
 Environment.ExitCode = args.Contains("--self-test")
     ? RunSelfTest()
     : Recalculate(args, RunProcess, Directory.GetCurrentDirectory(), Path.Combine(Path.GetTempPath(), "encina-recalc"));
@@ -175,6 +178,10 @@ static int RunSelfTest()
 
     SelfTestFlow(Check);
 
+    var report = FindUpwards(Directory.GetCurrentDirectory(), ".github", "scripts", "coverage-report.cs");
+    Check(report is not null && File.ReadAllText(report).Contains($"Console.WriteLine($\"  {ParseErrorMarker}{{relPath}}", StringComparison.Ordinal),
+        "coverage-report.cs (run from the repository) still prints the parse error the recalculation looks for");
+
     foreach (var failure in failures) Console.WriteLine($"  FAIL: {failure}");
     if (failures.Count > 0)
     {
@@ -324,14 +331,15 @@ static void SelfTestFlow(Action<bool, string> check)
 static int Recalculate(string[] args, Func<string, string, (int ExitCode, string Stdout, string Stderr)> run, string workingDir, string tempBase)
 {
     string? requestedHistory = null;
-    var maxRuns = "all";
+    int? limit = null; // --runs: only the last N entries with a runId; null: all
     var repoOwner = "dlrivada/Encina";
 
     // An unknown or incomplete argument is an error: ignoring it would rewrite the default history.
     for (int i = 0; i < args.Length; i += 2)
     {
         var value = i + 1 < args.Length ? args[i + 1] : null;
-        if (args[i] == "--runs" && value is not null && (value == "all" || uint.TryParse(value.Replace("last-", ""), out _))) maxRuns = value;
+        if (args[i] == "--runs" && value == "all") limit = null;
+        else if (args[i] == "--runs" && value is not null && int.TryParse(value.Replace("last-", ""), out var runs) && runs >= 0) limit = runs;
         else if (args[i] == "--history" && value is not null) requestedHistory = value;
         else if (args[i] == "--repo" && value is not null) repoOwner = value;
         else
@@ -378,8 +386,8 @@ static int Recalculate(string[] args, Func<string, string, (int ExitCode, string
             Console.WriteLine($"  SKIP: entry {i} ({timestamp}) — no runId");
     }
 
-    if (maxRuns != "all" && int.TryParse(maxRuns.Replace("last-", ""), out var limit))
-        entriesToRecalc = entriesToRecalc.TakeLast(limit).ToList();
+    if (limit is { } last)
+        entriesToRecalc = entriesToRecalc.TakeLast(last).ToList();
 
     Console.WriteLine($"Will recalculate {entriesToRecalc.Count} entries\n");
 
@@ -510,7 +518,7 @@ static bool RecalculateRun(JsonArray history, int index, long runId, string temp
     }
 
     // coverage-report.cs exits with 0 when a Cobertura file cannot be parsed; its data would be missing.
-    if (reportResult.Stdout.Contains("ERROR parsing ", StringComparison.Ordinal))
+    if (reportResult.Stdout.Contains(ParseErrorMarker, StringComparison.Ordinal))
     {
         Console.WriteLine("  FAILED: coverage-report.cs could not parse a Cobertura file");
         return false;
