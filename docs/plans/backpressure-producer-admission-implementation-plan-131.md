@@ -3,7 +3,7 @@
 > **Issue**: [#131](https://github.com/dlrivada/Encina/issues/131)
 > **Type**: Feature
 > **Verified against**: origin/main `61e36e9c7` (2026-12-03)
-> **Complexity**: High (6 phases, 11 pull requests)
+> **Complexity**: High (6 phases, 12 pull requests)
 > **Estimated Scope**: ~1,600 lines of production code + ~2,800 lines of tests
 
 ---
@@ -41,7 +41,7 @@ The issue asks for backpressure and flow control so that fast producers do not o
 | `encina.backpressure.target_unknown` | `Internal` | R1 (a configuration entry) | No target of that name |
 | `encina.backpressure.signal_failed` | `Internal` | R4 | The depth could not be read |
 
-**Estimated size**: 11 pull requests of at most 15 files and 1,500 lines.
+**Estimated size**: 12 pull requests (1, 1b, 2 to 11) of at most 15 files and 1,500 lines.
 
 ---
 
@@ -102,7 +102,7 @@ The same question is pending in the #144 and #153 plans, which both recommend ow
 
 ### Rationale
 
-A wins unless producer concurrency must follow different signals; then B. Under B a seventh phase with the controller, its options and tests is planned before the work starts.
+A wins unless producer concurrency must follow different signals; then B. Under B a seventh phase with the controller, its options and tests is planned before the work starts. The #139 plan on `main` names #131 as a consumer of `IAdaptiveConcurrencyLimiter`; under option A this plan consumes nothing of it, so #139 must not be read as having this consumer.
 
 **Class:** Dilemma
 
@@ -383,12 +383,13 @@ A wins if #264 ships first; B wins if backpressure ships first and depth must be
 |--------|------|------|
 | **A) `None` and `Low` healthy; `Medium` and `High` degraded; `Critical` unhealthy; a stale signal degraded** | Matches the thresholds | A busy but fine system reports degraded |
 | **B) Never unhealthy, only degraded** | No restarts from load | A stuck consumer is never unhealthy |
+| **C) No health check of its own: rely on the #263 `QueueHealthCheck`** | One check per queue, one set of thresholds | The "health checks for backpressure state" criterion would report queue depth, not the backpressure level or a stale signal |
 
 ### Chosen Option: **A — three states** (recommended, pending the maintainer)
 
 ### Rationale
 
-A wins when probes drive alerts; B wins where a probe restart under load would make it worse.
+A wins when probes drive alerts on the admission state; B wins where a probe restart under load would make it worse; C wins where the #263 check is already on. Under A or B the two checks can disagree on the same queue, because the #263 check maps depth with its own defaults (warning 1000, critical 10000) and this feature with the thresholds of Design Choice 10 (5000 to 10000); the guide says so and tells operators to set them together.
 
 **Class:** Dilemma
 
@@ -506,6 +507,7 @@ REFERENCE FILES:
 
 1. `Backpressure/IBackpressureController.cs` (Design Choice 15), `IBackpressureSignal.cs`, `BackpressureController.cs` (internal singleton: per-target state, manual signals, subscriber buffers), `BackpressureMonitorService.cs` (`BackgroundService`, `PeriodicTimer` on `TimeProvider`, catch per target and per iteration, only cancellation ends it; scoped signals through `IServiceScopeFactory`), `BackpressureHealthCheck.cs` (an `EncinaHealthCheck`), `BackpressureServiceCollectionExtensions.cs` (`AddEncinaBackpressure`, `TryAdd*`, `ValidateOnStart`).
 2. PublicAPI and manifest edits; unit tests (controller, loop with `FakeTimeProvider`, stale signal, health states), `BackpressureControllerContractTests` in `Encina.ContractTests`, guard test, DI test with `ValidateOnBuild` and `ValidateScopes`.
+3. **Pull request 1b (logging)**, before pull request 2, the first code that logs: `Backpressure/BackpressureLog.cs` (`[LoggerMessage]`), range `MessagingBackpressure` **13450-13499**, ids packed: 13450 level changed, 13451 admission refused, 13452 admission delayed, 13453 wait timed out, 13454 signal read failed, 13455 signal stale, 13456 manual signal set, 13457 subscriber dropped events, 13458 evaluation cycle failed; `EventIdRanges.cs`, allocation test map, registry doc, `Encina` PublicAPI, manifests, unit test with a fake logger. Per #4790 (decided), the 12200-12999 tail is filled first; it has no free slot. This slot of the 13000-13999 block was assigned by the orchestrator among concurrent plans; it is not necessarily the lowest free one, and it is re-checked against the registry and the open plan branches before registration.
 
 </details>
 
@@ -514,7 +516,7 @@ REFERENCE FILES:
 
 ```text
 CONTEXT:
-- Issue #131, pull request 2; pull request 1 is merged.
+- Issue #131, pull request 2; pull requests 1 and 1b are merged.
 
 TASK:
 Write the controller, the monitoring loop, the health check and the registration.
@@ -540,7 +542,7 @@ REFERENCE FILES:
 <details>
 <summary>Tasks</summary>
 
-1. **Pull request 3**: `IProducerRateLimiter.cs`, `ProducerAdmission.cs` (level, waited time), `ProducerRateLimiterStatistics.cs`, `ProducerRateLimiter.cs` (internal; the four strategies; waits with `TimeProvider`), registration edit, PublicAPI, manifest, unit and guard tests, `tests/Encina.LoadTests/Messaging/BackpressureProducerLoadTests.cs` (fast producers, slow consumer; concurrent by nature), `tests/Encina.BenchmarkTests/Messaging/BackpressureAdmissionBenchmarks.cs` (admission hot path).
+1. **Pull request 3**: `IProducerRateLimiter.cs`, `ProducerAdmission.cs` (level, waited time), `ProducerRateLimiterStatistics.cs`, `ProducerRateLimiter.cs` (internal; the four strategies; waits with `TimeProvider`), registration edit, PublicAPI, manifest, unit and guard tests, `tests/Encina.LoadTests/Messaging/BackpressureProducerLoadTests.cs` (fast producers, slow consumer; concurrent by nature), `tests/Encina.BenchmarkTests/Encina.Benchmarks/Messaging/BackpressureAdmissionBenchmarks.cs` (admission hot path, in the `Encina.Benchmarks` project, which already references `Encina.Messaging`; run through `BenchmarkSwitcher`, results under `artifacts/performance/`).
 2. **Pull request 4**: `src/Encina.InMemory/InMemoryBackpressureSignal.cs` over `IInMemoryMessageBus.PendingCount`, `AddEncinaInMemoryBackpressureSignal()`, the `Encina.Messaging` reference in `Encina.InMemory.csproj`, the abstract suite `tests/Encina.TestInfrastructure/Messaging/BackpressureSignalContract.cs` with its InMemory run in `Encina.ContractTests`, PublicAPI, manifest, unit, guard and DI tests, the `Encina.InMemory` project reference in `Encina.GuardTests` and `Encina.ContractTests`.
 
 </details>
@@ -577,8 +579,7 @@ REFERENCE FILES:
 <summary>Tasks</summary>
 
 1. `Backpressure/BackpressureDiagnostics.cs` (`Meter` `Encina.Messaging.Backpressure`: observable gauge `encina.messaging.backpressure.level`, counter `encina.messaging.backpressure.admissions` by strategy and outcome, histogram `encina.messaging.backpressure.wait.duration` in seconds; tags of Design Choice 20; target logical name only).
-2. `Backpressure/BackpressureLog.cs` (`[LoggerMessage]`), range `MessagingBackpressure` **13450-13499**, ids packed: 13450 level changed, 13451 admission refused, 13452 admission delayed, 13453 wait timed out, 13454 signal read failed, 13455 signal stale, 13456 manual signal set, 13457 subscriber dropped events, 13458 evaluation cycle failed. Per #4790 (decided), the 12200-12999 tail is filled first; it has no free slot, so this plan takes the next free one.
-3. `EventIdRanges.cs`, allocation test map, registry doc, call sites, `Encina` PublicAPI, manifests, unit test.
+2. The call sites, manifest and PublicAPI lines and a unit test with a meter listener. The log messages and the range are already there (pull request 1b).
 
 </details>
 
@@ -590,10 +591,10 @@ CONTEXT:
 - Issue #131, pull request 5.
 
 TASK:
-Add the instruments and the log class and register the range.
+Add the instruments and their call sites.
 
 KEY RULES:
-- Register MessagingBackpressure = (13450, 13499) first; re-check the registry and open plan branches.
+- The log class and range MessagingBackpressure = (13450, 13499) exist since pull request 1b; add no new range.
 - Instrument names lowercase and dot separated, seconds (ADR-054); logical target names only, never broker destinations.
 
 REFERENCE FILES:
@@ -655,11 +656,21 @@ Per-file targets (new files; rows land with their tests; no existing target is l
 | `BackpressureOptions.cs`, `BackpressureLevelPolicy.cs` (1) | 95 | 25 | 0 | 80 | 0 | Guard `BackpressureGuardTests`; property tests of the policy |
 | `BackpressureController.cs` (2) | 90 | 25 | 80 | 0 | 0 | Guard `BackpressureControllerGuardTests`; contract suite |
 | `BackpressureMonitorService.cs`, `BackpressureHealthCheck.cs`, registration (2) | 90 | 25 | 0 | 0 | 0 | Guard `BackpressureRegistrationGuardTests` |
+| `ProducerAdmission.cs`, `ProducerRateLimiterStatistics.cs` (3) | 90 | 0 | 0 | 0 | 0 | Records without checked parameters, read by the limiter tests |
 | `ProducerRateLimiter.cs` (3) | 95 | 25 | 0 | 0 | 0 | Guard `ProducerRateLimiterGuardTests` |
+| `BackpressureLog.cs` (1b) | 85 | 0 | 0 | 0 | 0 | Generated methods asserted with a fake logger |
+| `EventIdRanges.cs` (1b, edit) | 95 | 0 | 0 | 0 | 0 | Manifest target unchanged; one new field |
 | `InMemoryBackpressureSignal.cs` (4) | 90 | 25 | 80 | 0 | 0 | Guard `InMemoryBackpressureGuardTests`; signal suite |
-| Diagnostics and log (5) | 85 | 0 | 0 | 0 | 0 | Asserted with a listener |
+| Diagnostics (5) | 85 | 0 | 0 | 0 | 0 | Asserted with a listener |
 | `QueueReaderBackpressureSignal.cs` (6) | 90 | 25 | 0 | 0 | 70 | Guard `QueueReaderBackpressureGuardTests`; RabbitMQ run |
-| Transport registration edits (6 to 10) | keep | keep | keep | 0 | keep | Existing targets kept or raised; guard `<Transport>BackpressureGuardTests` |
+| `Encina.InMemory` `ServiceCollectionExtensions.cs` (4, edit) | 80 | 30 | 0 | 0 | 0 | No per-file target today; set with the DI test and `InMemoryBackpressureGuardTests` |
+| RabbitMQ `ServiceCollectionExtensions.cs` (6, edit) | 95 | 45 | 0 | 0 | 0 | Manifest targets unchanged; guard `RabbitMQBackpressureGuardTests` |
+| NATS `ServiceCollectionExtensions.cs` (7, edit) | 85 | 55 | 0 | 0 | 0 | Manifest targets unchanged; guard `NATSBackpressureGuardTests` |
+| Amazon SQS `ServiceCollectionExtensions.cs` (8, edit) | 80 | 30 | 0 | 0 | 55 | Integration target unchanged; unit and guard added (`AmazonSQSBackpressureGuardTests`) |
+| Kafka `ServiceCollectionExtensions.cs` (9, edit) | 95 | 38 | 0 | 0 | 0 | Manifest targets unchanged; guard `KafkaBackpressureGuardTests` |
+| Azure Service Bus `ServiceCollectionExtensions.cs` (10, edit) | 95 | 95 | 0 | 0 | 90 | Manifest targets unchanged; guard `AzureServiceBusBackpressureGuardTests` |
+| `EncinaRabbitMQOptions.cs`, `EncinaNATSOptions.cs`, `EncinaAmazonSQSOptions.cs`, `EncinaKafkaOptions.cs` (6 to 9, edit) | 80 | 0 | 0 | 0 | 0 | No per-file target today; a settable property, no checked parameter |
+| `EncinaAzureServiceBusOptions.cs` (10, edit) | 80 | 0 | 0 | 0 | 85 | Integration target unchanged; the property is unit tested |
 
 Integration: real brokers for 6 to 9; `.md` justification for Azure Service Bus (10); no database feature, so no database test. Load: pull request 3. Benchmark: pull request 3. Run `crap-gate` and `coverage-report.cs --check-justifications`.
 
@@ -695,16 +706,17 @@ REFERENCE FILES:
 | PR | Content | Files | Approx. lines |
 |----|---------|------:|--------------:|
 | 1 | 7 source files, PublicAPI, manifest, unit, guard and property tests | 12 | 900 |
+| 1b | `BackpressureLog.cs`, `EventIdRanges.cs`, allocation test, registry doc, `Encina` PublicAPI, 2 manifests, unit test | 8 | 300 |
 | 2 | Controller interface and class, signal interface, loop, health check, registration, PublicAPI, manifest, unit, contract, guard, DI test | 13 | 1,400 |
 | 3 | Limiter interface and class, admission and statistics records, registration, PublicAPI, manifest, unit, guard, load and benchmark tests | 11 | 1,200 |
 | 4 | InMemory signal, registration, csproj, PublicAPI, manifest, contract suite and run, unit, guard, DI test, 2 test project references | 12 | 700 |
-| 5 | Diagnostics, log, call sites (2), `EventIdRanges.cs`, allocation test, registry doc, PublicAPI (2), manifests (2), unit test | 12 | 600 |
+| 5 | Diagnostics, call sites (2), PublicAPI, manifest, unit test | 6 | 400 |
 | 6 | Reader signal, RabbitMQ options and registration, PublicAPI (2), manifests (2), unit, guard, integration test, README | 11 | 900 |
 | 7 to 9 | One transport each: options, registration, PublicAPI, manifest, unit, guard, integration test, README | 8 | 500 |
 | 10 | Azure Service Bus: options, registration, PublicAPI, manifest, unit, guard, `.md` justification, README | 8 | 400 |
 | 11 | Guide, ADR, ADR index, README, inventory, changelog fragment | 6 | 450 |
 
-Order: 1, 2, 3, 4, 5; then 6 to 10 after the matching #263 reader pull request; 11 last. Each builds alone: nothing in `main` implements a changed interface. Shared files and merge order: `Encina.Messaging` PublicAPI and manifest (1, 2, 3, 5, 6), `EventIdRanges.cs`, the registry and the allocation test (5) are also edited by #127 (13100-13149), #248 (13150-13199) and other plans, and the transport options and registrations by #263, #264, #127 and #4392: the later pull request rebases. A pull request over the limits when briefed is split again.
+Order: 1, 1b, 2, 3, 4, 5; then 6 to 10 after the matching #263 reader pull request; 11 last. Each builds alone: nothing in `main` implements a changed interface. Shared files and merge order: `Encina.Messaging` PublicAPI and manifest (1, 1b, 2, 3, 5, 6), `EventIdRanges.cs`, the registry and the allocation test (1b) are also edited by #127 (13750-13799), #248 (13150-13199), #1164 (13100-13149) and other plans, and the transport options and registrations by #263, #264, #127 and #4392: the later pull request rebases. A pull request over the limits when briefed is split again.
 
 ---
 
@@ -735,7 +747,7 @@ Order: 1, 2, 3, 4, 5; then 6 to 10 after the matching #263 reader pull request; 
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.Messaging` (`MessagingBackpressure`, new) | 13450-13499, ids 13450-13458 | Core and messaging block 13000-13999 (ADR-021). Open branch heads claim 13200-13249 (#731) and 13250-13299 (#202); no claim of 13450-13499 was found on `main` or the open plan heads. Per #4790 (decided), the 12200-12999 tail is filled first; it has no free slot, so this plan takes the next free one. |
+| `Encina.Messaging` (`MessagingBackpressure`, new) | 13450-13499, ids 13450-13458 | Core and messaging block 13000-13999 (ADR-021). Per #4790 (decided), the 12200-12999 tail is filled first; it has no free slot. This slot was assigned by the orchestrator among concurrent plans; it is not necessarily the lowest free one. No claim of 13450-13499 was found on `main` or the open plan heads on 2026-12-04; re-checked before registration. |
 
 ### Estimated File Count
 
@@ -746,7 +758,7 @@ Order: 1, 2, 3, 4, 5; then 6 to 10 after the matching #263 reader pull request; 
 | PublicAPI, manifests, project references | 25 | Per package |
 | Tests | 30 | Unit, guard, contract, property, integration, load, benchmark |
 | Documentation | 8 | Guide, ADR, READMEs, fragment |
-| **Total** | **about 103 file touches over 11 pull requests** | The split table is the authority |
+| **Total** | **about 105 file touches over 12 pull requests (1, 1b, 2 to 11)** | The split table is the authority |
 
 ---
 
@@ -761,7 +773,7 @@ PROJECT CONTEXT:
 - Issue #131, narrowed to a queue-depth controller and producer admission. Plan: docs/plans/backpressure-producer-admission-implementation-plan-131.md; follow its Maintainer Decisions.
 
 IMPLEMENTATION OVERVIEW:
-1 types and policy; 2 controller and health; 3 producer limiter; 4 InMemory signal; 5 diagnostics; 6-10 broker signals over the #263 readers; 11 docs.
+1 types and policy; 1b log class and EventId range; 2 controller and health; 3 producer limiter; 4 InMemory signal; 5 diagnostics; 6-10 broker signals over the #263 readers; 11 docs.
 
 KEY PATTERNS:
 - Do not build channels, adaptive concurrency, shedding, rate limiters or tenant limits: other plans own them.
@@ -784,7 +796,7 @@ REFERENCE FILES:
 |---|----------|--------|-------|
 | 1 | Caching | ❌ | Not applicable: the level is runtime state |
 | 2 | OpenTelemetry | ✅ | Phase 4 meter; tenant tag where a tenant exists |
-| 3 | Structured Logging | ✅ | `MessagingBackpressure` 13450-13499 |
+| 3 | Structured Logging | ✅ | Pull request 1b: `MessagingBackpressure` 13450-13499 |
 | 4 | Health Checks | ✅ | `BackpressureHealthCheck` (pull request 2) |
 | 5 | Validation | ✅ | Options validated at startup (thresholds ordered, intervals positive) |
 | 6 | Resilience | ✅ | This is a flow-control mechanism; retries and breakers stay with #4380 and the core |
