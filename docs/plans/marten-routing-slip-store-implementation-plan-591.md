@@ -139,16 +139,19 @@ What exists today (verified on `origin/main` `3c2a3670e`):
 
 The #590 plan names no code for an `AddAsync` of an existing id.
 
+`routingslip.already_exists` does not exist in `RoutingSlipErrorCodes` and the #590 plan does not mention it, so some pull request has to own it.
+
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `AddAsync` of an existing id returns `routingslip.already_exists` (`AlreadyExists`); `UpdateAsync` of an unknown id returns `routingslip.not_found` (`NotFound`); `GetAsync` of an unknown id is an empty success** | Lost or repeated writes are visible | A redelivered add is an error the caller handles |
-| **B) A repeated add succeeds without change** | Redeliveries are invisible | A different payload under the same id is dropped silently |
+| **A) `AddAsync` of an existing id returns `routingslip.already_exists` (`AlreadyExists`), owned by #590: its plan is amended before #590 P1 is briefed, so P1 adds the code, the category, the contract fact and the fake, and the database stores follow. `UpdateAsync` of an unknown id returns `routingslip.not_found` (`NotFound`); `GetAsync` of an unknown id is an empty success** | Lost or repeated writes are visible; one behaviour from the first store | A redelivered add is an error the caller handles; #590 must be amended |
+| **B) The same behaviour, added by a core pull request of this plan before pull request 1** | #590 unchanged | If #590 stores have merged, that pull request must change each of them too |
+| **C) A repeated add succeeds without change** | Redeliveries are invisible; no new code | A different payload under the same id is dropped silently |
 
-### Chosen Option: **A — report** (recommended, pending the maintainer)
+### Chosen Option: **A — report, owned by #590** (recommended, pending the maintainer)
 
 ### Rationale
 
-- Categories follow ADR-062 R2 and R1. The answer must be the same for the database stores, so the case is added to the contract suite of #590. B wins if callers retry adds blindly.
+- Categories follow ADR-062 R2 and R1. The answer must be the same for the database stores, so the case belongs in the contract of #590 and its `RoutingSlipStoreContractTests`. B wins if #590 P1 has already merged when this is answered; C if callers retry adds blindly.
 
 **Class:** Dilemma
 
@@ -223,7 +226,7 @@ The contract has no delete member and the #590 plan has no purge.
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Implement exactly the contract #590 merges (returns, `Version` conflict, stuck and expired selection, codes); `RoutingSlipStoreMarten`; `TimeProvider`; error codes only in storage and logs; no in-memory store** | One behaviour on every provider | Waits for #590 |
+| **A) Implement exactly what #590 merges; `RoutingSlipStoreMarten`; `TimeProvider`; error codes only in storage and logs; no in-memory store** | One behaviour on every provider | Waits for #590 |
 | **B) A Marten-specific contract** | Free to use Marten features | Breaks provider coherence |
 
 ### Chosen Option: **A — the #590 contract and shared conventions**
@@ -234,6 +237,28 @@ The contract has no delete member and the #590 plan has no purge.
 
 **Class:** Settled
 **Settled by:** #591 (Alternatives Considered, items 5 and 6), ADR-019, AGENTS.md sections 3 and 4 (TimeProvider, error text, naming, no in-memory event-sourced store)
+
+</details>
+
+<details>
+<summary><strong>11. Resilience row: the issue includes connection retries</strong></summary>
+
+### Options Considered
+
+The issue's table marks Resilience as included ("Retry event store connection failures").
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) No retry in the store; connection retry is the host's Marten configuration; amend the issue row** | No second retry layer; same behaviour as the #590 stores | A transient connection fault reaches the caller as a `Left` |
+| **B) Retry connection failures inside the store (bounded)** | Matches the issue as written | A retry the database stores do not have; stacks on the host's own |
+
+### Chosen Option: **A — no store-level retry** (recommended, pending the maintainer)
+
+### Rationale
+
+- The #590 plan marks the function not applicable for the same reason. B wins if hosts run without any retry configured and expect the library to absorb faults.
+
+**Class:** Dilemma
 
 </details>
 
@@ -253,12 +278,19 @@ The store emits no `FailedPrecondition` code (ADR-062 R2, until #3420).
 
 ## Implementation Phases
 
+### The issue's acceptance criteria under Design Choice 2
+
+The phases below are written for option C. The issue asks for "Event types and aggregate" and "Projection for read model". Under C the document is the read model and there is no aggregate and no projection, so the maintainer's answer must amend those two criteria.
+
+- **Under A**: the events carry the state; add an aggregate, a single-stream projection that builds the read model and its registration in the schema configurator, with at least one integration test that registers the projection with a real store (`AGENTS.md` section 3). The store appends events with an expected version, and pull request 1 splits into events and aggregate, then projection and store.
+- **Under B**: no `RoutingSlipLifecycleEvents.cs`, no stream precondition and no property test over derived events; the two criteria are dropped.
+
 ### Phase 1: Document, Events, Schema and Store
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. Check that #590 pull request P1 (contract) is merged and `TenantId`/`ModuleId` exist on `IRoutingSlipState` (#762 or #590); if not, stop.
+1. Check that #590 pull request P1 (contract) is merged and `TenantId`/`ModuleId` exist on `IRoutingSlipState` (#762 or #590); if not, stop. If Design Choice 6 is A or B, check that `routingslip.already_exists` exists; if not, stop.
 2. `src/Encina.Marten/RoutingSlip/RoutingSlipDocument.cs`: `IRoutingSlipState` implementation.
 3. `RoutingSlipLifecycleEvents.cs`: the three content-free records.
 4. `RoutingSlipMartenSchema.cs`: `IConfigureOptions<StoreOptions>` (document, numeric revisions, indexes on status with last update and with timeout) and the host precondition check.
@@ -301,7 +333,7 @@ REFERENCE FILES:
 <summary><strong>Tasks</strong></summary>
 
 1. `src/Encina.Marten/RoutingSlip/RoutingSlipMartenServiceCollectionExtensions.cs`: `AddEncinaRoutingSlipMarten(this IServiceCollection services)`: `AddEncinaMartenStoreOptionsBridge()`, the schema configurator (`TryAddEnumerable`), `TimeProvider` (`TryAddSingleton`), `TryAddScoped<IRoutingSlipStore, RoutingSlipStoreMarten>`.
-2. The #590 health check and `InstrumentedRoutingSlipStore` cover this store; no provider code.
+2. `AddEncinaRoutingSlipMarten` also registers the #590 routing slip health check with `TryAddEnumerable` (the `AddDeadLetterQueueServices` precedent), so a Marten-only host has it; `InstrumentedRoutingSlipStore` decorates the store. The DI test of task 3 asserts exactly one health check registration.
 3. DI test with `ValidateOnBuild` and `ValidateScopes`, both registration orders; the #590 startup check passes with only this registration.
 
 </details>
@@ -348,8 +380,9 @@ REFERENCE FILES:
 | `RoutingSlipMartenSchema.cs` | 95 | 10 | 0 | 0 | 80 | One argument check; applied by every integration store |
 | `RoutingSlipMartenServiceCollectionExtensions.cs` | 95 | 90 | 0 | 0 | 0 | Registration, DI test, null checks |
 | `RoutingSlipMartenLog.cs` | 0 | 0 | 0 | 0 | 0 | Source-generated logging, as `Log.cs` in the manifest |
+| `EventIdRanges.cs` (`Encina`) | 95 | 0 | 0 | 0 | 0 | Manifest value; the allocation tests read every range |
 
-Guard tests: `RoutingSlipStoreMartenGuardTests` (pull request 1) and `RoutingSlipMartenRegistrationGuardTests` (pull request 3).
+Guard tests: `RoutingSlipStoreMartenGuardTests` (pull request 1; it covers the store and the schema argument checks) and `RoutingSlipMartenRegistrationGuardTests` (pull request 3).
 
 </details>
 
@@ -391,6 +424,8 @@ REFERENCE FILES:
 | 3 | Registration, unit and DI tests, guard test, manifest | 5 | 300 |
 | 4 | Load test, benchmark justification | 2 | 200 |
 | 5 | README, guide, changelog fragment (`Fixes #591`) | 3 | 150 |
+
+Pull request 1 declares unit and guard targets; the integration and property targets enter the manifest with pull request 2. Under Design Choice 6 B, a core pull request (error code, category, contract fact, fake and every database store already merged) comes before pull request 1.
 
 **Merge order**: #762 and #590 P1 first, then 1 to 4 (pull request 3 after #590 P3 so the startup check exists), then 5. `EventIdRanges.cs`, the block registry, the allocation test and `Encina.Marten.json` are shared with #593: merge one at a time.
 
@@ -497,13 +532,13 @@ REFERENCE FILES:
 | 3 | Structured Logging | ✅ | Range 13400-13449 |
 | 4 | Health Checks | ✅ | The #590 routing slip health check |
 | 5 | Validation | ✅ | Argument checks of the contract with guard tests |
-| 6 | Resilience | ❌ | Not applicable: no call beyond the host's PostgreSQL; connection retry belongs to the host's Marten configuration |
-| 7 | Distributed Locks | ❌ | Not applicable: optimistic concurrency (follows #590) |
+| 6 | Resilience | ❌ | Design Choice 11 (the issue marks it included) |
+| 7 | Distributed Locks | ⏭️ | As in the issue, follows #590 Design Choice 3 (tracked by #590): no lock under optimistic concurrency |
 | 8 | Transactions | ✅ | Document and events commit in one session |
 | 9 | Idempotency | ✅ | The `Version` check turns a duplicate step update into a conflict (follows #590) |
 | 10 | Multi-Tenancy | ✅ | Design Choice 7 |
 | 11 | Module Isolation | ✅ | `ModuleId` persisted from the state |
-| 12 | Audit Trail | ❌ | Not applicable, as in the #590 plan: the activity log and, under Design Choice 2 A or C, the stream are the step history |
+| 12 | Audit Trail | ✅ | As in the issue, the event history (not under Design Choice 2 B); under C it is content-free, and the `ActivityLog` on the document holds the step detail |
 
 ---
 
@@ -513,12 +548,14 @@ REFERENCE FILES:
 |--------------|--------|-------|
 | #590 contract (P1) and startup check (P3) | Open, plan merged | Hard |
 | #762 members | Open, plan merged | Hard (or through #590 P1) |
-| #590 decorator and health check (P11) | Open | Matrix rows 2 and 4 hold once merged |
+| #590 decorator and health check (P11) | Open | Matrix rows 2 and 4 hold once merged; the health check type must exist before pull request 3 |
+| `routingslip.already_exists` in the #590 contract (Design Choice 6 A) | Not in the #590 plan | Amend that plan before #590 P1 is briefed |
+| #590 plan error categories | Open | It gives `FailedPrecondition` to routing slip codes, which ADR-062 R2 forbids until #3420; to be corrected before #590 P1 is briefed |
 | #1513 ADR-027 correction | Open | Independent |
 
 ---
 
 ## Next Steps
 
-1. When work starts, the maintainer answers Design Choices 1 to 3 and 5 to 9 (1 together with #576, #585 and #593; 6 and 8 together with #590); the answers go into `## Maintainer Decisions` and the markers are removed.
+1. When work starts, the maintainer answers Design Choices 1 to 3, 5 to 9 and 11 (1 together with #576, #585 and #593; 6 and 8 together with #590, and 6 before #590 P1 is briefed); the answers go into `## Maintainer Decisions`, the markers are removed and the issue's acceptance criteria and cross-cutting table are amended to match.
 2. Brief pull request 1 after #590 P1 merges.
