@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Caching.Benchmarks.CacheInvalidationConcurrentBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 9V74 3.69GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 12.07 GB Available
+.NET SDK 11.0.100
+  [Host]    : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  MediumRun : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code>Job=MediumRun  IterationCount=15  LaunchCount=2  
+WarmupCount=10  
+</code></pre>
+
+<table>
+<thead><tr><th>Method                   </th><th>concurrencyLevel</th><th>Mean </th><th>Error</th><th>StdDev</th><th>Median</th><th>Ratio</th><th>RatioSD</th><th>Gen0</th><th>Gen1</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>Invalidation_ConcurrentCommands</td><td>10</td><td>301.52 μs</td><td>1.436 μs</td><td>2.059 μs</td><td>300.90 μs</td><td>?</td><td>?</td><td>10.2539</td><td>-</td><td>174.21 KB</td><td>?</td>
+</tr><tr><td>Invalidation_ConcurrentCommands</td><td>50</td><td>1,505.55 μs</td><td>10.459 μs</td><td>15.330 μs</td><td>1,506.19 μs</td><td>?</td><td>?</td><td>52.7344</td><td>1.9531</td><td>870.42 KB</td><td>?</td>
+</tr><tr><td>Invalidation_NoMatchingKeys</td><td>?</td><td>29.05 μs</td><td>0.502 μs</td><td>0.719 μs</td><td>29.55 μs</td><td>1.00</td><td>0.00</td><td>1.0681</td><td>0.0305</td><td>17.49 KB</td><td>1.00</td>
+</tr></tbody></table>
+</body>
+</html>

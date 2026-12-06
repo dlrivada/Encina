@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Security.Sanitization.Benchmarks.SanitizerBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+Intel Xeon Platinum 8370C CPU 2.80GHz (Max: 2.79GHz), 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 12.12 GB Available
+.NET SDK 11.0.100
+  [Host]     : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  Job-YFEFPZ : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  MediumRun  : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code></code></pre>
+
+<table>
+<thead><tr><th>Method                     </th><th>Job </th><th>IterationCount</th><th>LaunchCount</th><th>WarmupCount</th><th>Mean   </th><th>Error </th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Gen0</th><th>Gen1</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>SanitizeHtml_CleanInput</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>3</td><td>16,163.96 ns</td><td>152.743 ns</td><td>101.030 ns</td><td>1.000</td><td>0.00</td><td>0.5493</td><td>-</td><td>14384 B</td><td>1.000</td>
+</tr><tr><td>SanitizeHtml_MaliciousInput</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>3</td><td>21,597.40 ns</td><td>177.512 ns</td><td>117.413 ns</td><td>1.336</td><td>0.01</td><td>0.5493</td><td>-</td><td>13824 B</td><td>0.961</td>
+</tr><tr><td>SanitizeHtml_ComplexDocument</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>3</td><td>161,934.89 ns</td><td>1,201.180 ns</td><td>628.240 ns</td><td>10.019</td><td>0.07</td><td>2.9297</td><td>0.2441</td><td>76590 B</td><td>5.325</td>
+</tr><tr><td>SanitizeForSql_SimpleInput</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>3</td><td>178.18 ns</td><td>0.466 ns</td><td>0.244 ns</td><td>0.011</td><td>0.00</td><td>0.0076</td><td>-</td><td>192 B</td><td>0.013</td>
+</tr><tr><td>SanitizeForSql_InjectionAttempt</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>3</td><td>292.28 ns</td><td>2.286 ns</td><td>1.512 ns</td><td>0.018</td><td>0.00</td><td>0.0095</td><td>-</td><td>248 B</td><td>0.017</td>
+</tr><tr><td>SanitizeForShell_SimpleInput</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>3</td><td>30.31 ns</td><td>0.103 ns</td><td>0.054 ns</td><td>0.002</td><td>0.00</td><td>0.0019</td><td>-</td><td>48 B</td><td>0.003</td>
+</tr><tr><td>SanitizeForShell_InjectionAttempt</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>3</td><td>30.48 ns</td><td>0.345 ns</td><td>0.228 ns</td><td>0.002</td><td>0.00</td><td>0.0019</td><td>-</td><td>48 B</td><td>0.003</td>
+</tr><tr><td>SanitizeForJson_SimpleInput</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>3</td><td>399.91 ns</td><td>2.150 ns</td><td>1.280 ns</td><td>0.025</td><td>0.00</td><td>0.0081</td><td>-</td><td>208 B</td><td>0.014</td>
+</tr><tr><td>SanitizeForXml_SimpleInput</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>3</td><td>282.98 ns</td><td>3.053 ns</td><td>1.817 ns</td><td>0.018</td><td>0.00</td><td>0.0257</td><td>-</td><td>648 B</td><td>0.045</td>
+</tr><tr><td>SanitizeHtml_CleanInput</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>16,043.79 ns</td><td>82.716 ns</td><td>121.245 ns</td><td>1.000</td><td>0.00</td><td>0.5493</td><td>-</td><td>14384 B</td><td>1.000</td>
+</tr><tr><td>SanitizeHtml_MaliciousInput</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>21,584.54 ns</td><td>78.143 ns</td><td>114.540 ns</td><td>1.345</td><td>0.01</td><td>0.5493</td><td>-</td><td>13824 B</td><td>0.961</td>
+</tr><tr><td>SanitizeHtml_ComplexDocument</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>161,131.17 ns</td><td>587.134 ns</td><td>823.080 ns</td><td>10.044</td><td>0.09</td><td>2.9297</td><td>0.2441</td><td>76590 B</td><td>5.325</td>
+</tr><tr><td>SanitizeForSql_SimpleInput</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>176.68 ns</td><td>0.970 ns</td><td>1.422 ns</td><td>0.011</td><td>0.00</td><td>0.0076</td><td>-</td><td>192 B</td><td>0.013</td>
+</tr><tr><td>SanitizeForSql_InjectionAttempt</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>291.73 ns</td><td>0.638 ns</td><td>0.915 ns</td><td>0.018</td><td>0.00</td><td>0.0095</td><td>-</td><td>248 B</td><td>0.017</td>
+</tr><tr><td>SanitizeForShell_SimpleInput</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>30.83 ns</td><td>0.191 ns</td><td>0.286 ns</td><td>0.002</td><td>0.00</td><td>0.0019</td><td>-</td><td>48 B</td><td>0.003</td>
+</tr><tr><td>SanitizeForShell_InjectionAttempt</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>30.62 ns</td><td>0.238 ns</td><td>0.341 ns</td><td>0.002</td><td>0.00</td><td>0.0019</td><td>-</td><td>48 B</td><td>0.003</td>
+</tr><tr><td>SanitizeForJson_SimpleInput</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>402.76 ns</td><td>1.721 ns</td><td>2.522 ns</td><td>0.025</td><td>0.00</td><td>0.0081</td><td>-</td><td>208 B</td><td>0.014</td>
+</tr><tr><td>SanitizeForXml_SimpleInput</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>286.07 ns</td><td>1.349 ns</td><td>2.020 ns</td><td>0.018</td><td>0.00</td><td>0.0257</td><td>-</td><td>648 B</td><td>0.045</td>
+</tr></tbody></table>
+</body>
+</html>

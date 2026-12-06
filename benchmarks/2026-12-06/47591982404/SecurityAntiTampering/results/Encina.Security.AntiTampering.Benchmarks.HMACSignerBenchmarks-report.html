@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Security.AntiTampering.Benchmarks.HMACSignerBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+INTEL XEON PLATINUM 8573C 0.80GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 12.02 GB Available
+.NET SDK 11.0.100
+  [Host]     : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  Job-YFEFPZ : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  MediumRun  : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code></code></pre>
+
+<table>
+<thead><tr><th>Method              </th><th>Job </th><th>IterationCount</th><th>LaunchCount</th><th>WarmupCount</th><th>Mean</th><th>Error</th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Gen0</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>Sign_SHA256_MediumPayload</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>3</td><td>3.397 μs</td><td>0.0068 μs</td><td>0.0041 μs</td><td>1.25</td><td>0.00</td><td>0.0191</td><td>1.75 KB</td><td>1.00</td>
+</tr><tr><td>Sign_SHA384_SmallPayload</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>3</td><td>3.682 μs</td><td>0.0187 μs</td><td>0.0111 μs</td><td>1.35</td><td>0.00</td><td>0.0191</td><td>1.8 KB</td><td>1.03</td>
+</tr><tr><td>Sign_SHA512_SmallPayload</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>3</td><td>3.672 μs</td><td>0.0105 μs</td><td>0.0069 μs</td><td>1.35</td><td>0.00</td><td>0.0191</td><td>1.87 KB</td><td>1.07</td>
+</tr><tr><td>Sign_SHA256_LargePayload</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>3</td><td>48.152 μs</td><td>0.1030 μs</td><td>0.0681 μs</td><td>17.66</td><td>0.04</td><td>-</td><td>1.75 KB</td><td>1.00</td>
+</tr><tr><td>Sign_SHA256_SmallPayload</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>3</td><td>2.726 μs</td><td>0.0076 μs</td><td>0.0045 μs</td><td>1.00</td><td>0.00</td><td>0.0191</td><td>1.75 KB</td><td>1.00</td>
+</tr><tr><td>SignAndVerify_Roundtrip</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>3</td><td>5.777 μs</td><td>0.0393 μs</td><td>0.0234 μs</td><td>2.12</td><td>0.01</td><td>0.0381</td><td>3.48 KB</td><td>1.99</td>
+</tr><tr><td>Verify_SHA256_SmallPayload</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>3</td><td>3.037 μs</td><td>0.0118 μs</td><td>0.0070 μs</td><td>1.11</td><td>0.00</td><td>0.0191</td><td>1.8 KB</td><td>1.03</td>
+</tr><tr><td>Sign_SHA256_MediumPayload</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>3.381 μs</td><td>0.0152 μs</td><td>0.0208 μs</td><td>1.23</td><td>0.01</td><td>0.0191</td><td>1.75 KB</td><td>1.00</td>
+</tr><tr><td>Sign_SHA384_SmallPayload</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>3.720 μs</td><td>0.0076 μs</td><td>0.0113 μs</td><td>1.35</td><td>0.01</td><td>0.0191</td><td>1.8 KB</td><td>1.03</td>
+</tr><tr><td>Sign_SHA512_SmallPayload</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>3.717 μs</td><td>0.0179 μs</td><td>0.0262 μs</td><td>1.35</td><td>0.01</td><td>0.0191</td><td>1.87 KB</td><td>1.07</td>
+</tr><tr><td>Sign_SHA256_LargePayload</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>48.128 μs</td><td>0.0558 μs</td><td>0.0745 μs</td><td>17.49</td><td>0.11</td><td>-</td><td>1.75 KB</td><td>1.00</td>
+</tr><tr><td>Sign_SHA256_SmallPayload</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>2.752 μs</td><td>0.0115 μs</td><td>0.0164 μs</td><td>1.00</td><td>0.00</td><td>0.0191</td><td>1.75 KB</td><td>1.00</td>
+</tr><tr><td>SignAndVerify_Roundtrip</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>5.791 μs</td><td>0.0104 μs</td><td>0.0153 μs</td><td>2.10</td><td>0.01</td><td>0.0381</td><td>3.48 KB</td><td>1.99</td>
+</tr><tr><td>Verify_SHA256_SmallPayload</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>3.049 μs</td><td>0.0070 μs</td><td>0.0098 μs</td><td>1.11</td><td>0.01</td><td>0.0191</td><td>1.8 KB</td><td>1.03</td>
+</tr></tbody></table>
+</body>
+</html>

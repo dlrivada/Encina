@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Benchmarks.StreamRequestBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 7763 2.45GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.36 GB Available
+.NET SDK 11.0.100
+  [Host]    : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v3
+  MediumRun : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v3
+</code></pre>
+<pre><code>Job=MediumRun  IterationCount=15  LaunchCount=2  
+WarmupCount=10  
+</code></pre>
+
+<table>
+<thead><tr><th>Method                           </th><th>Mean</th><th>Error</th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Gen0</th><th>Gen1</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>Stream_SmallDataset_10Items</td><td>11.329 μs</td><td>0.0959 μs</td><td>0.1435 μs</td><td>1.00</td><td>0.00</td><td>0.7477</td><td>-</td><td>12680 B</td><td>1.00</td>
+</tr><tr><td>Stream_MediumDataset_100Items</td><td>81.009 μs</td><td>1.3890 μs</td><td>2.0360 μs</td><td>7.15</td><td>0.20</td><td>5.0049</td><td>-</td><td>85401 B</td><td>6.74</td>
+</tr><tr><td>Stream_LargeDataset_1000Items</td><td>761.560 μs</td><td>13.6408 μs</td><td>20.4169 μs</td><td>67.23</td><td>1.96</td><td>47.8516</td><td>-</td><td>812611 B</td><td>64.09</td>
+</tr><tr><td>Stream_WithPipelineBehaviors</td><td>65.720 μs</td><td>0.2677 μs</td><td>0.4006 μs</td><td>5.80</td><td>0.08</td><td>2.9297</td><td>-</td><td>50313 B</td><td>3.97</td>
+</tr><tr><td>Stream_MaterializeToList_100Items</td><td>84.355 μs</td><td>1.0712 μs</td><td>1.5363 μs</td><td>7.45</td><td>0.16</td><td>5.6152</td><td>-</td><td>94433 B</td><td>7.45</td>
+</tr><tr><td>Stream_CountOnly_NoMaterialization</td><td>77.686 μs</td><td>1.0574 μs</td><td>1.5827 μs</td><td>6.86</td><td>0.16</td><td>5.0049</td><td>-</td><td>85401 B</td><td>6.74</td>
+</tr><tr><td>Stream_WithCancellation_EarlyExit</td><td>113.407 μs</td><td>0.5205 μs</td><td>0.7630 μs</td><td>10.01</td><td>0.14</td><td>5.9814</td><td>0.1221</td><td>100865 B</td><td>7.95</td>
+</tr><tr><td>Stream_DirectHandlerInvocation_NoEncina</td><td>3.614 μs</td><td>0.0207 μs</td><td>0.0291 μs</td><td>0.32</td><td>0.00</td><td>0.0229</td><td>-</td><td>384 B</td><td>0.03</td>
+</tr></tbody></table>
+</body>
+</html>

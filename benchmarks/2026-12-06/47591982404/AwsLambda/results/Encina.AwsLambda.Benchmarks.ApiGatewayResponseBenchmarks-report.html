@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.AwsLambda.Benchmarks.ApiGatewayResponseBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+Intel Xeon Platinum 8370C CPU 2.80GHz (Max: 3.24GHz), 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 12.08 GB Available
+.NET SDK 11.0.100
+  [Host]     : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  DefaultJob : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  MediumRun  : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code></code></pre>
+
+<table>
+<thead><tr><th>Method                </th><th>Job </th><th>IterationCount</th><th>LaunchCount</th><th>WarmupCount</th><th>Mean </th><th>Error</th><th>StdDev</th><th>Median</th><th>Ratio</th><th>RatioSD</th><th>Gen0</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>ToCreatedResponse_Success</td><td>DefaultJob</td><td>Default</td><td>Default</td><td>Default</td><td>799.20 ns</td><td>6.481 ns</td><td>6.062 ns</td><td>800.76 ns</td><td>1.14</td><td>0.01</td><td>0.0181</td><td>472 B</td><td>0.98</td>
+</tr><tr><td>ToNoContentResponse_Success</td><td>DefaultJob</td><td>Default</td><td>Default</td><td>Default</td><td>17.89 ns</td><td>0.162 ns</td><td>0.152 ns</td><td>17.89 ns</td><td>0.03</td><td>0.00</td><td>0.0019</td><td>48 B</td><td>0.10</td>
+</tr><tr><td>ToHttpApiResponse_Success</td><td>DefaultJob</td><td>Default</td><td>Default</td><td>Default</td><td>693.80 ns</td><td>2.533 ns</td><td>2.369 ns</td><td>693.57 ns</td><td>0.99</td><td>0.01</td><td>0.0191</td><td>480 B</td><td>1.00</td>
+</tr><tr><td>ToHttpApiResponse_Error</td><td>DefaultJob</td><td>Default</td><td>Default</td><td>Default</td><td>1,522.73 ns</td><td>5.274 ns</td><td>4.675 ns</td><td>1,522.38 ns</td><td>2.18</td><td>0.01</td><td>0.0458</td><td>1160 B</td><td>2.42</td>
+</tr><tr><td>ToApiGatewayResponse_Error</td><td>DefaultJob</td><td>Default</td><td>Default</td><td>Default</td><td>1,537.99 ns</td><td>4.889 ns</td><td>4.083 ns</td><td>1,537.44 ns</td><td>2.20</td><td>0.01</td><td>0.0458</td><td>1160 B</td><td>2.42</td>
+</tr><tr><td>ToApiGatewayResponse_Success</td><td>DefaultJob</td><td>Default</td><td>Default</td><td>Default</td><td>699.79 ns</td><td>4.277 ns</td><td>4.001 ns</td><td>698.62 ns</td><td>1.00</td><td>0.00</td><td>0.0191</td><td>480 B</td><td>1.00</td>
+</tr><tr><td>ToCreatedResponse_Success</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>830.51 ns</td><td>11.785 ns</td><td>17.274 ns</td><td>836.62 ns</td><td>1.19</td><td>0.03</td><td>0.0181</td><td>472 B</td><td>0.98</td>
+</tr><tr><td>ToNoContentResponse_Success</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>18.98 ns</td><td>0.125 ns</td><td>0.183 ns</td><td>18.98 ns</td><td>0.03</td><td>0.00</td><td>0.0019</td><td>48 B</td><td>0.10</td>
+</tr><tr><td>ToHttpApiResponse_Success</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>701.28 ns</td><td>8.521 ns</td><td>12.490 ns</td><td>701.61 ns</td><td>1.00</td><td>0.02</td><td>0.0191</td><td>480 B</td><td>1.00</td>
+</tr><tr><td>ToHttpApiResponse_Error</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>1,549.68 ns</td><td>6.905 ns</td><td>10.122 ns</td><td>1,553.48 ns</td><td>2.21</td><td>0.02</td><td>0.0458</td><td>1160 B</td><td>2.42</td>
+</tr><tr><td>ToApiGatewayResponse_Error</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>1,539.61 ns</td><td>18.938 ns</td><td>26.549 ns</td><td>1,558.40 ns</td><td>2.20</td><td>0.04</td><td>0.0458</td><td>1160 B</td><td>2.42</td>
+</tr><tr><td>ToApiGatewayResponse_Success</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>699.78 ns</td><td>2.527 ns</td><td>3.782 ns</td><td>698.38 ns</td><td>1.00</td><td>0.00</td><td>0.0191</td><td>480 B</td><td>1.00</td>
+</tr></tbody></table>
+</body>
+</html>

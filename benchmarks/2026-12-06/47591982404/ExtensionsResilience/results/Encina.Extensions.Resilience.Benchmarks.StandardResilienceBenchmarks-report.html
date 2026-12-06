@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Extensions.Resilience.Benchmarks.StandardResilienceBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+INTEL XEON PLATINUM 8573C 2.90GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 12.05 GB Available
+.NET SDK 11.0.100
+  [Host]    : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  MediumRun : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code>Job=MediumRun  IterationCount=15  LaunchCount=2  
+WarmupCount=10  
+</code></pre>
+
+<table>
+<thead><tr><th>Method                                 </th><th>Mean  </th><th>Error</th><th>StdDev</th><th>Median</th><th>Ratio</th><th>RatioSD</th><th>Rank</th><th>Gen0</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>NoResilience_Baseline</td><td>1.871 μs</td><td>0.0074 μs</td><td>0.0111 μs</td><td>1.870 μs</td><td>1.00</td><td>0.00</td><td>1</td><td>0.0210</td><td>1.82 KB</td><td>1.00</td>
+</tr><tr><td>StandardResilience_Success</td><td>4.313 μs</td><td>0.0158 μs</td><td>0.0227 μs</td><td>4.318 μs</td><td>2.31</td><td>0.02</td><td>2</td><td>0.0229</td><td>2.13 KB</td><td>1.17</td>
+</tr><tr><td>StandardResilience_MultipleSequentialRequests</td><td>42.743 μs</td><td>0.5875 μs</td><td>0.7843 μs</td><td>42.240 μs</td><td>22.85</td><td>0.43</td><td>3</td><td>0.2441</td><td>20.15 KB</td><td>11.07</td>
+</tr><tr><td>StandardResilience_ConcurrentRequests</td><td>43.923 μs</td><td>0.1127 μs</td><td>0.1505 μs</td><td>43.960 μs</td><td>23.48</td><td>0.16</td><td>3</td><td>0.2441</td><td>21.6 KB</td><td>11.87</td>
+</tr><tr><td>StandardResilience_WithRetry</td><td>1,796.680 μs</td><td>27.5827 μs</td><td>39.5582 μs</td><td>1,793.493 μs</td><td>960.46</td><td>21.52</td><td>4</td><td>-</td><td>50.39 KB</td><td>27.68</td>
+</tr></tbody></table>
+</body>
+</html>
