@@ -2,9 +2,9 @@
 
 > **Issue**: [#253](https://github.com/dlrivada/Encina/issues/253)
 > **Type**: Feature
-> **Verified against**: origin/main `d8d526bdd` (2026-12-04)
-> **Complexity**: High (8 phases, 8 pull requests of 7 to 15 files, plus a ninth if Phase 7 must split)
-> **Estimated Scope**: about 900 lines of production code and 2,200 lines of tests
+> **Verified against**: origin/main `83944e21c` (2026-12-07)
+> **Complexity**: High (8 phases, 15 pull requests of 8 to 14 files)
+> **Estimated Scope**: about 1,100 lines of production code and 2,800 lines of tests
 > **Family**: transport batch (#253, #258, #260, #261, #262). This plan owns the delayed delivery contract; #262 may use it later for MassTransit scheduling.
 
 ---
@@ -25,7 +25,9 @@ Scheduling (`SchedulerOrchestrator`, `IScheduledMessageStore`, `ScheduledMessage
 
 **Affected packages**: `Encina.Messaging` (contract, fallback, diagnostics), `Encina.AzureServiceBus`, `Encina.AmazonSQS`, `Encina.RabbitMQ`, `Encina.Kafka`, `Encina.NATS`, `Encina.MQTT`, `Encina.Redis.PubSub`, `Encina.InMemory`.
 
-**Provider category**: Messaging transports (10 existing, 6 planned; `AGENTS.md` section 5). Eight publishers get a defined behaviour; gRPC and GraphQL are not publishers; planned transports adopt the contract when they land (Design Choice 10). The database providers change nothing: the existing `IScheduledMessageStore` of all 10 is reused.
+**Provider category**: Messaging transports (10 existing, 6 planned; `AGENTS.md` section 5). Eight publishers get a defined behaviour; gRPC and GraphQL are not publishers; planned transports adopt the contract when they land (Design Choice 10, #4874). The existing `IScheduledMessageStore` of all 10 database providers is reused; its `CancelAsync` changes only under the recommendation of Design Choice 13.
+
+**What `CancelAsync` returns today** (read on `origin/main`): ADO.NET and Dapper run `DELETE ... WHERE Id = @MessageId` without reading the row count, MongoDB only logs `DeletedCount == 0`, EF Core returns `Right` when the row is absent and only calls `Remove` (the delete waits for `SaveChangesAsync`). No store reports an unknown id or an already processed message, and a processed row is deleted like a pending one.
 
 **How the acceptance criteria are met** (with the recommended options):
 
@@ -36,7 +38,7 @@ Scheduling (`SchedulerOrchestrator`, `IScheduledMessageStore`, `ScheduledMessage
 | SQS with the 15-minute limit | Phase 4 |
 | RabbitMQ delayed message plugin | Design Choice 4 option A, Phase 5 (option B replaces the plugin and the criterion) |
 | Fallback to database scheduling | Design Choices 2 and 6, Phase 2 |
-| Message cancellation | Design Choice 3, Phases 2 to 5 |
+| Message cancellation | Design Choices 3 and 13, Phases 2 to 5 |
 | Test types, coverage, zero warnings | Phases 1 to 8 |
 
 ---
@@ -98,7 +100,7 @@ B wins for transport-only applications and keeps pay-for-what-you-use (`AGENTS.m
 
 ### Rationale
 
-A wins when most delays are never cancelled (retries, reminders that fire anyway); B wins when timeouts that are usually cancelled are the main use. The handle keeps its parts separate (`Transport`, `Scheduler`, `Destination`, `Id`, `DeliverAtUtc`) and is never one concatenated string, so no two messages map to one handle. Cancelling an id the store or broker does not know is `delayed_delivery.not_found` (`NotFound`, ADR-062 R1); cancelling an already delivered message is `Conflict` (R2).
+A wins when most delays are never cancelled (retries, reminders that fire anyway); B wins when timeouts that are usually cancelled are the main use. The handle keeps its parts separate (`Transport`, `Scheduler`, `Destination`, `Id`, `DeliverAtUtc`) and is never one concatenated string, so no two messages map to one handle. What a cancel of an unknown or already delivered message returns is Design Choice 13.
 
 **Class:** Dilemma
 
@@ -180,7 +182,7 @@ A wins when #2385 lands first (it is planned and in v0.18.0, the milestone of th
 
 ### Rationale
 
-B wins when the delayed publish is part of a command handler with a transaction behaviour; A wins for fire-and-schedule calls from background code. The orchestrator never calls `SaveChangesAsync` itself; this plan claims no atomicity.
+B wins when the delayed publish is part of a command handler with a transaction behaviour; A wins for fire-and-schedule calls from background code. The choice covers cancel as well as schedule: EF Core's `AddAsync` and `CancelAsync` change only the context until `SaveChangesAsync`, while ADO.NET, Dapper and MongoDB write at once. The InMemory bus is a singleton and must open its own scope (Phase 7), so under B nothing else could commit that scope: it saves in its own scope even under B. The orchestrator never calls `SaveChangesAsync` itself; this plan claims no atomicity.
 
 **Class:** Dilemma
 
@@ -240,7 +242,7 @@ A wins for coherence with the scheduling pattern; B wins for callers that comput
 
 ### Rationale
 
-A wins until a NATS Server version and `NATS.Net` support are verified; B wins for test suites that need real delay in memory. SQS FIFO queues do not take a per-message delay and SNS publish has no delay (both to be verified against AWS documentation before Phase 4); both follow Design Choice 2. The planned transports adopt the contract when they land (Pulsar and ActiveMQ plans already carry `deliverAt`); an issue file records this.
+A wins until a NATS Server version and `NATS.Net` support are verified; B wins for test suites that need real delay in memory. SQS FIFO queues do not take a per-message delay and SNS publish has no delay (both to be verified against AWS documentation before Phase 4); both follow Design Choice 2. The planned transports adopt the contract when they land (Pulsar and ActiveMQ plans already carry `deliverAt`); #4874 tracks it.
 
 **Class:** Dilemma
 
@@ -267,7 +269,7 @@ A wins for the tenancy rule of `AGENTS.md` section 3 (context missing, gate deni
 </details>
 
 <details>
-<summary><strong>12. How the fallback stores the payload</strong></summary>
+<summary><strong>12. How the fallback stores the payload (Dilemma D12)</strong></summary>
 
 ### Options Considered
 
@@ -276,14 +278,53 @@ A wins for the tenancy rule of `AGENTS.md` section 3 (context missing, gate deni
 | **A) Serialize the payload with `IMessageSerializer.SerializeAsRuntimeType` before wrapping it in the command** | Decorators such as `EncryptingMessageSerializer` act on the payload type, as `SchedulerOrchestrator` does for requests | The command holds a string, not the object |
 | **B) Put the object in the command and let the command be serialized** | Simpler | Attribute-driven encryption looks at the command type, so a marked payload would be stored in plain text |
 
-### Chosen Option: **A, serialize the payload first**
+### Chosen Option: **A, serialize the payload first** (recommended, pending the maintainer)
 
 ### Rationale
 
-Only A keeps a payload marked for encryption encrypted in the scheduling table.
+This choice exists only when Design Choice 6 is A or B, which wrap the payload in a command (under 6 C there is no command), so it rests on a pending Dilemma. A wins when payload types are marked for encryption; B wins only where no payload is ever marked. The orchestrator already serializes a scheduled request by its runtime type for the same reason (`src/Encina.Messaging/Scheduling/SchedulerOrchestrator.cs`; the open bug #3780 records the case).
 
-**Class:** Settled
-**Settled by:** #3780 (a scheduled request is stored and encrypted by its runtime type; `src/Encina.Messaging/Scheduling/SchedulerOrchestrator.cs`) and `AGENTS.md` section 3 (stored data is never weakened by a wrapper)
+**Class:** Dilemma
+
+</details>
+
+<details>
+<summary><strong>13. Cancel of an unknown or already delivered message (Dilemma D13)</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Change `IScheduledMessageStore.CancelAsync` on all 10 providers: it cancels only a pending row and returns `Left` `scheduling.message_not_found` (`NotFound`, ADR-062 R1) or `scheduling.message_already_processed` (`Conflict`, R2); `delayed_delivery` passes them through** | A caller learns whether the message was really stopped | Three extra pull requests; changes cancel for every scheduled message |
+| **B) Keep the stores; `CancelAsync` returning `Right` means only "no row with this id remains"** and the contract promises no `not_found` or `Conflict` | No store change | An already delivered message is deleted and looks cancelled |
+
+### Chosen Option: **A, change the store contract** (recommended, pending the maintainer)
+
+### Rationale
+
+A wins for timeouts and reminders where "was it stopped" matters; B wins when cancel is only a clean-up. Under B the store pull requests of Phase 2 are dropped and the contract base asserts only that a cancel succeeds. For a native broker handle, Azure Service Bus reports whatever the service returns (verify its error for an unknown sequence number before Phase 3); the emulator limit of the manifest still applies.
+
+**Class:** Dilemma
+
+</details>
+
+<details>
+<summary><strong>14. Broker message id on the fallback path (Dilemma D14)</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) The fallback builds an in-memory `IOutboxMessage` whose `Id` is a Guid fixed at schedule time and used as the broker message id (the outbox rule of #2385); a caller `MessageId` that is not a Guid is refused with `delayed_delivery.invalid_message_id` (`Validation`)** | The id is stable across retries and visible in the command | String ids are not accepted on the fallback path |
+| **B) Derive a deterministic Guid from any caller string** | Any id works | The broker id differs from the caller's id |
+
+### Chosen Option: **A, a Guid fixed at schedule time** (recommended, pending the maintainer)
+
+### Rationale
+
+This choice exists only under Design Choice 6 A, because `IOutboxTransportPublisher.PublishAsync(IOutboxMessage message, object payload, OutboxRoute route, ct)` takes an outbox message. A wins when ids are already Guids; B wins when applications use string ids.
+
+**Class:** Dilemma
 
 </details>
 
@@ -291,9 +332,11 @@ Only A keeps a payload marked for encryption encrypted in the scheduling table.
 
 ## Implementation Phases
 
-Phases 1 and 2 are the base; 3 to 7 are independent of each other once 2 is merged; 8 is last. Order of shared files: `Encina.Messaging` `PublicAPI.Unshipped.txt` and `EventIdRanges.cs` are edited only in Phases 1 and 2; each transport `PublicAPI.Unshipped.txt` is edited only in its phase. #252 also changes the publisher interfaces and `Log.cs` files: merge #252 first or rebase after it.
+Phases 1 and 2 are the base; 3 to 7 are independent of each other once 2 is merged; 8 is last. Pull requests: 1; 2a to 2e; 3; 4; 5; 6a and 6b; 7a to 7c; 8. Only `Encina` and `Encina.Messaging` have `PublicAPI` files (the transport packages have none, and no README), and only Phases 1 and 2 edit them. `ContractTests.csproj` references no RabbitMQ, Kafka, NATS, MQTT or InMemory project today, so those phases add the reference. #252 also changes the publisher interfaces and `Log.cs` files: merge #252 first or rebase after it.
 
-### Phase 1: Contract and error codes (pull request 1, 10 files)
+**Lifetimes**: `SchedulingDelayedDelivery` is **scoped** (it depends on the scoped `SchedulerOrchestrator` and its scoped store). Seven publishers are registered scoped and take it as an optional constructor dependency. `IInMemoryMessageBus` is a **singleton** (`src/Encina.InMemory/ServiceCollectionExtensions.cs`), so it takes `IServiceScopeFactory` and resolves the fallback inside a new scope per call; it never captures the scoped service.
+
+### Phase 1: Contract and error codes (pull request 1, 11 files)
 
 <details>
 <summary>Tasks</summary>
@@ -301,13 +344,13 @@ Phases 1 and 2 are the base; 3 to 7 are independent of each other once 2 is merg
 1. `src/Encina.Messaging/Transport/Delayed/IDelayedDeliveryPublisher.cs`: `PublishDelayedAsync<TMessage>(TMessage message, TimeSpan delay, DelayedPublishOptions? options = null, CancellationToken cancellationToken = default)`, `PublishScheduledAsync<TMessage>(TMessage message, DateTimeOffset deliverAt, DelayedPublishOptions? options = null, CancellationToken cancellationToken = default)`, both returning `ValueTask<Either<EncinaError, DelayedDeliveryHandle>>`, and `ValueTask<Either<EncinaError, Unit>> CancelAsync(DelayedDeliveryHandle handle, CancellationToken cancellationToken = default)`.
 2. `DelayedDeliveryHandle.cs` (record: `Transport`, `Scheduler` of enum `DeliveryScheduler { Broker, SchedulingStore }`, `Destination?`, `Id`, `DeliverAtUtc`; constructor rejects empty `Transport` and `Id`).
 3. `DelayedPublishOptions.cs` (`Destination`, `MessageId`, both optional).
-4. `DelayedDeliveryErrorCodes.cs`: the codes of Design Choices 3, 8, 9 and 11.
-5. `DelayedDeliveryTime.cs` (internal static, `InternalsVisibleTo` the transport packages that use it): resolves a delay or an absolute time against `TimeProvider.GetUtcNow()` and applies Design Choice 9.
+4. `DelayedDeliveryErrorCodes.cs`: the codes of Design Choices 3, 8, 9, 11 and 14.
+5. `DelayedDeliveryTime.cs` (internal static): resolves a delay or an absolute time against `TimeProvider.GetUtcNow()` and applies Design Choice 9; `src/Encina.Messaging/Encina.Messaging.csproj` adds `InternalsVisibleTo` for the eight transport packages.
 6. `src/Encina.Messaging/PublicAPI.Unshipped.txt` (through `mechanical-fixer`).
 7. `.github/coverage-manifest/Encina.Messaging.json`: entries for the new files.
 8. `tests/Encina.UnitTests/Messaging/Delayed/DelayedDeliveryContractTypesTests.cs`.
 9. `tests/Encina.GuardTests/Messaging/Delayed/DelayedDeliveryGuardTests.cs`.
-10. `tests/Encina.ContractTests/Messaging/Delayed/DelayedDeliveryContractTestBase.cs`: abstract base each transport subclasses (`Left` on invalid time, handle fields, cancel of unknown id).
+10. `tests/Encina.ContractTests/Messaging/Delayed/DelayedDeliveryContractTestBase.cs`: abstract base each transport subclasses (`Left` on invalid time, handle fields, and the cancel outcomes of Design Choice 13: `Left` for an unknown id under 13 A, nothing asserted beyond success under 13 B).
 
 Targets: `DelayedDeliveryHandle.cs` unit 95, guard 90, property 0 (no invariant beyond the constructor checks); `DelayedDeliveryTime.cs` unit 100, guard 60 (guard test: invalid-time cases); other files are declarations or constants (0).
 
@@ -325,26 +368,31 @@ REFERENCE FILES: src/Encina.Messaging/Scheduling/SchedulerOrchestrator.cs, src/E
 
 </details>
 
-### Phase 2: Scheduling-store fallback and observability (pull request 2, 14 files)
+### Phase 2: Scheduling-store fallback, observability and store cancel (pull requests 2a to 2e: 11, 10, 12, 9 and 11 files)
 
 <details>
 <summary>Tasks</summary>
 
-1. `Transport/Delayed/DelayedTransportPublishCommand.cs` (`ICommand<Unit>`: transport name, destination, message type name, serialized payload, message id) and `DelayedTransportPublishCommandHandler.cs`: resolves the `IOutboxTransportPublisher` by transport name (#2385), rebuilds the payload with `IMessageSerializer`, returns the adapter's `Either` unchanged; an unknown type or transport is a `Left` (`Internal`).
-2. `SchedulingDelayedDelivery.cs`: public sealed, constructor `(SchedulerOrchestrator scheduler, IMessageSerializer serializer, TimeProvider timeProvider, MultiTenancyMarker? tenancy = null)`; `ScheduleAsync(transport, message, deliverAt, options)` returns a handle with `Scheduler = SchedulingStore`; `CancelAsync` calls `SchedulerOrchestrator.CancelAsync`; applies Design Choices 7, 11 and 12.
-3. `DelayedDeliveryFallbackServiceCollectionExtensions.cs`: `AddEncinaDelayedDeliveryFallback()` registers the handler and `SchedulingDelayedDelivery` with `TryAdd*`; it fails at start-up when Scheduling or its store is not registered.
-4. `Diagnostics/DelayedDeliveryMetrics.cs`: counter `encina.messaging.delayed_delivery.published` (tags `messaging.system`, `encina.delayed_delivery.scheduler`, `error.type` on failure) and `encina.messaging.delayed_delivery.cancelled`; no `_total` suffix; the tenant tag only when multi-tenancy is on (ADR-054 D4, through the helper of #2676); spans come from the `TransportTelemetry` of #725.
-5. `Diagnostics/DelayedDeliveryLog.cs`: ids 13500 (fallback scheduled, Debug), 13501 (fallback refused, Warning, error code), 13502 (fallback dispatch failed, Warning, error code), 13503 (cancelled, Debug).
-6. `src/Encina/Diagnostics/EventIdRanges.cs`: `MessagingDelayedDelivery = (13500, 13549)`.
-7. `docs/engineering/eventid-block-registry.md` row (through `docs-writer`).
-8. `PublicAPI.Unshipped.txt` for `Encina` and `Encina.Messaging`.
-9. `.github/coverage-manifest/Encina.Messaging.json`.
-10. `tests/Encina.UnitTests/Messaging/Delayed/SchedulingDelayedDeliveryTests.cs`.
-11. `tests/Encina.UnitTests/Messaging/Delayed/DelayedTransportPublishCommandHandlerTests.cs`.
-12. `tests/Encina.UnitTests/Messaging/Delayed/DelayedDeliveryRegistrationTests.cs` (`ValidateOnBuild` and `ValidateScopes`).
-13. `tests/Encina.GuardTests/Messaging/Delayed/SchedulingDelayedDeliveryGuardTests.cs` (handler, fallback and registration arguments).
+**2a, fallback (11 files)**
 
-Targets: `SchedulingDelayedDelivery.cs` unit 95, guard 40 (guard test: constructor and null arguments); handler unit 95, guard 30; extensions unit 95, guard 60; metrics and log files unit 0 (recorded through the paths above).
+1. `Transport/Delayed/DelayedTransportPublishCommand.cs` (`ICommand<Unit>`: `Transport`, `Destination` (resolved at schedule time from the options or the transport default, never null), `MessageTypeName`, `Payload`, `MessageId` (Guid), `TenantId?`, `CorrelationId?`).
+2. `DelayedTransportPublishCommandHandler.cs`: constructor `(IEnumerable<IOutboxTransportPublisher> publishers, IMessageSerializer serializer, TimeProvider? timeProvider = null)`; builds the `DelayedOutboxMessage` and `OutboxRoute(Transport, Destination, TenantId, CorrelationId)` and calls the adapter of the transport (#2385); its `Either` is returned unchanged; an unknown type or transport is a `Left` (`Internal`).
+3. `DelayedOutboxMessage.cs` (internal `IOutboxMessage`: `Id` = `MessageId`, which is the broker message id, `NotificationType`, `Content`, `CreatedAtUtc`; Design Choice 14).
+4. `SchedulingDelayedDelivery.cs` (scoped): constructor `(SchedulerOrchestrator scheduler, IScheduledMessageStore store, IMessageSerializer serializer, IRequestContextAccessor requestContext, TimeProvider? timeProvider = null, MultiTenancyMarker? tenancy = null)`; `ScheduleAsync` returns a handle with `Scheduler = SchedulingStore`; `CancelAsync` calls `SchedulerOrchestrator.CancelAsync`; applies Design Choices 7, 11, 12 and 14.
+5. `DelayedDeliveryFallbackServiceCollectionExtensions.cs`: `AddEncinaDelayedDeliveryFallback()` registers the handler and the fallback with `TryAdd*` and fails at start-up when Scheduling or its store is not registered.
+6. `PublicAPI.Unshipped.txt` of `Encina.Messaging`, 7. the manifest, 8 to 10. unit tests (fallback, handler, registration with `ValidateOnBuild` and `ValidateScopes`), 11. guard tests (handler, fallback, registration arguments).
+
+Targets: fallback unit 95, guard 40; handler unit 95, guard 30; message type unit 90, guard 0 (no parameters); extensions unit 95, guard 60.
+
+**2b, observability (10 files)**: `Diagnostics/DelayedDeliveryMetrics.cs` (counters `encina.messaging.delayed_delivery.published` and `.cancelled`; tags `messaging.system`, `encina.delayed_delivery.scheduler`, `error.type`; no `_total` suffix; tenant tag only when multi-tenancy is on, ADR-054 D4, through the helper of #2676; spans from the `TransportTelemetry` of #725), `Diagnostics/DelayedDeliveryLog.cs` (13500 fallback scheduled, 13501 refused, 13502 dispatch failed, 13503 cancelled), the edit of the two 2a classes that call them, `src/Encina/Diagnostics/EventIdRanges.cs` (`MessagingDelayedDelivery = (13500, 13549)`), `src/Encina/PublicAPI.Unshipped.txt`, the registry row (`docs-writer`), `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs` (add the range to `AssemblyRanges["Encina.Messaging"]`), the manifest, one unit test file. Targets for the two new files: unit 0 (recorded through the 2a paths and the new test).
+
+**2c to 2e, store cancel contract (only under Design Choice 13 A)**
+
+- 2c (12 files): `IScheduledMessageStore.cs` documentation, the two codes in `SchedulingErrorCodes`, `PublicAPI.Unshipped.txt`, the three ADO.NET stores (`DELETE ... WHERE Id = @MessageId AND ProcessedAtUtc IS NULL`, then a lookup to choose `not_found` or `already_processed` when no row was affected), their three manifests and three integration test files.
+- 2d (9 files): the three Dapper stores, manifests and integration test files.
+- 2e (11 files): `ScheduledMessageStoreEF.cs`, `ScheduledMessageStoreMongoDB.cs`, `src/Encina.Testing.Fakes/Stores/FakeScheduledMessageStore.cs`, their three manifests, four integration test files (three EF Core databases and MongoDB) and one unit test of the fake.
+
+Targets for each changed store: never below its current manifest numbers, integration test of pending, unknown and processed ids on its real database.
 
 </details>
 
@@ -353,26 +401,26 @@ Targets: `SchedulingDelayedDelivery.cs` unit 95, guard 40 (guard test: construct
 
 ```text
 CONTEXT: Phase 1 added the contract. The scheduling pattern dispatches stored requests in process; the fallback must re-publish to a transport through the IOutboxTransportPublisher adapters of #2385.
-TASK: Add the command, handler, SchedulingDelayedDelivery, DI extension, metrics, log messages (EventIds 13500-13503) and their tests.
-KEY RULES: Register MessagingDelayedDelivery (13500, 13549) in EventIdRanges.cs first and re-check docs/plans and open plan branches for a competing claim; never log EncinaError.Message; payload serialized before wrapping; a Left from the adapter is returned, never swallowed; a DI test proves registration.
+TASK: Add the command, handler, SchedulingDelayedDelivery, DI extension, metrics, log messages (EventIds 13500-13503), the store cancel contract (if Design Choice 13 A) and their tests, one pull request each as listed.
+KEY RULES: Register MessagingDelayedDelivery (13500, 13549) in EventIdRanges.cs and in AssemblyRanges first and re-check docs/plans and open plan branches for a competing claim; the fallback is scoped; never log EncinaError.Message; payload serialized before wrapping; a Left from the adapter is returned, never swallowed; database calls async; a DI test proves registration.
 REFERENCE FILES: src/Encina.Messaging/Scheduling/SchedulerOrchestrator.cs, src/Encina.Messaging/Scheduling/ScheduledMessageProcessor.cs, docs/plans/outbox-transport-publisher-implementation-plan-2385.md.
 ```
 
 </details>
 
-### Phase 3: Azure Service Bus (pull request 3, 15 files)
+### Phase 3: Azure Service Bus (pull request 3, 12 files)
 
 <details>
 <summary>Tasks</summary>
 
 1. `IAzureServiceBusMessagePublisher` inherits the contract and drops `ScheduleAsync` and `CancelScheduledAsync` (Design Choices 1 and 5).
 2. `AzureServiceBusMessagePublisher`: `PublishScheduledAsync` uses `ScheduleMessageAsync` on a sender for the destination; the handle `Id` is the sequence number; `CancelAsync` uses `CancelScheduledMessageAsync`; cancellation propagates (it is not turned into a `Left`); the constructor gains optional trailing `TimeProvider?` and `SchedulingDelayedDelivery?`.
-3. `EncinaAzureServiceBusOptions`: `UseNativeDelayedDelivery` and `FallbackToSchedulingStore`, both `false`; `ServiceCollectionExtensions` copies them.
-4. `Log.cs`: ids 4322 and 4323 (existing range, free; 4312 to 4321 are claimed by merged plans).
-5. `Encina.AzureServiceBus.csproj` (`InternalsVisibleTo` is not needed if only public types are used), `PublicAPI.Shipped.txt` and `Unshipped.txt`, `.github/coverage-manifest/Encina.AzureServiceBus.json` (numbers at or above today's: publisher unit 90, guard 15, integration 90, contract 90).
-6. Tests: unit (publisher, error category), guard, contract (subclass of the base), integration (schedule and receive on the emulator; cancel stays skipped because the emulator accepts a cancel and still delivers, as the manifest records), README.
+3. `EncinaAzureServiceBusOptions`: `UseNativeDelayedDelivery` and `FallbackToSchedulingStore`, both `false`; `ServiceCollectionExtensions` copies them and, when the fallback is on, adds a `ValidateOnStart` check that `SchedulingDelayedDelivery` is registered, so a missing `AddEncinaDelayedDeliveryFallback()` fails at start-up, not at the first call.
+4. `Log.cs`: ids 4315 and 4316 (4312 to 4314 are claimed by #252).
+5. `.github/coverage-manifest/Encina.AzureServiceBus.json` (numbers at or above today's: publisher unit 90, guard 15, integration 90, contract 90).
+6. Tests: three existing unit files that use the old members (publisher, message id, error category), the registration unit tests (start-up check), guard, contract (subclass of the base), integration (schedule and receive on the emulator; cancel stays skipped because the emulator accepts a cancel and still delivers, as the manifest records).
 
-Files: publisher, interface, options, SCE, Log, 2 PublicAPI, manifest, 3 unit test files, guard, contract, integration, README (at most 15).
+Files: publisher, interface, options, registration, `Log.cs`, manifest, 3 unit files, guard, contract, integration (12).
 
 </details>
 
@@ -381,22 +429,24 @@ Files: publisher, interface, options, SCE, Log, 2 PublicAPI, manifest, 3 unit te
 
 ```text
 CONTEXT: Azure Service Bus already schedules and cancels through its own members; replace them with IDelayedDeliveryPublisher.
-TASK: Implement the contract natively, remove the old members, add the two options, update every test that calls them and the README.
-KEY RULES: No aliases; ErrorCategory per Design Choice 8; publish failures Internal; TimeProvider; EventIds 4322-4323 only; coverage targets never lowered.
+TASK: Implement the contract natively, remove the old members, add the two options and the start-up check, update every test that calls them.
+KEY RULES: No aliases; ErrorCategory per Design Choice 8; publish failures Internal; TimeProvider; EventIds 4315-4316 only; coverage targets never lowered.
 REFERENCE FILES: src/Encina.AzureServiceBus/AzureServiceBusMessagePublisher.cs, tests/Encina.ContractTests/MessageBrokers/AzureServiceBus/AzureServiceBusPublisherContractTests.cs.
 ```
 
 </details>
 
-### Phase 4: Amazon SQS (pull request 4, 13 files)
+### Phase 4: Amazon SQS (pull request 4, 11 files)
 
 <details>
 <summary>Tasks</summary>
 
 1. `IAmazonSQSMessagePublisher` inherits the contract; the publisher sends with `DelaySeconds` (rounded up to whole seconds, at most 900) to a standard queue; a delay over 900 s, a FIFO destination or `PublishDelayedAsync` aimed at an SNS topic follow Design Choice 2.
 2. The handle `Id` is the SQS message id; `CancelAsync` returns `not_cancellable` for a broker handle (Design Choice 3) and delegates a store handle to the fallback.
-3. Options (both `false`), registration, `Log.cs` ids 4364 and 4365 (4350-4363 in use), PublicAPI files, manifest (publisher unit 95, guard 10, integration 85, contract 75, none lowered).
-4. Tests: unit, guard, contract, integration against LocalStack (verify before writing that LocalStack honours `DelaySeconds`; if not, record the skip with the reason in the manifest justification).
+3. Options (both `false`), registration with the same start-up check as Phase 3, `Log.cs` ids 4364 and 4365 (4350-4363 in use), manifest (publisher unit 95, guard 10, integration 85, contract 75, none lowered).
+4. Tests: unit publisher, unit registration, guard, contract, integration against LocalStack (verify before writing that LocalStack honours `DelaySeconds`; if not, record the skip with the reason in the manifest justification).
+
+Files: interface, publisher, options, registration, `Log.cs`, manifest, 2 unit, guard, contract, integration (11).
 
 </details>
 
@@ -420,8 +470,10 @@ REFERENCE FILES: src/Encina.AmazonSQS/AmazonSQSMessagePublisher.cs, tests/Encina
 1. Verify the plugin README (delay range, `mandatory` behaviour, supported broker versions) and record the result in the pull request.
 2. Interface inherits the contract; publisher declares the delayed exchange once (single-flight, `DelayedExchangeName` default `encina.delayed`, type argument from `x-delayed-type`) and publishes with the `x-delay` header; a delay above the verified maximum follows Design Choice 2.
 3. `CancelAsync`: `not_cancellable` for broker handles.
-4. Options, registration, `Log.cs` ids 4109 and 4110 (4106-4108 are claimed by #252), PublicAPI, manifest (publisher unit 95, guard 20; registration unit 95, guard 45), README.
-5. Tests: unit, guard, contract, integration on a RabbitMQ container with the plugin enabled (a Dockerfile or plugin download under `tests/Encina.TestInfrastructure`; pin the plugin version).
+4. Options, registration with the start-up check, `Log.cs` ids 4109 and 4110 (4106-4108 are claimed by #252), manifest (publisher unit 95, guard 20; registration unit 95, guard 45).
+5. Tests: unit publisher, unit registration, guard, contract (with the `ContractTests.csproj` reference to `Encina.RabbitMQ`), integration on a RabbitMQ container with the plugin enabled (fixture and plugin under `tests/Encina.TestInfrastructure`, pinned version; add the `IntegrationTests.csproj` reference if absent).
+
+Files: interface, publisher, options, registration, `Log.cs`, manifest, 2 unit, guard, contract, `ContractTests.csproj`, integration, fixture, `IntegrationTests.csproj` (14).
 
 </details>
 
@@ -437,14 +489,14 @@ REFERENCE FILES: src/Encina.RabbitMQ/RabbitMQMessagePublisher.cs, src/Encina.Rab
 
 </details>
 
-### Phase 6: Kafka and NATS (pull request 6, 14 files)
+### Phase 6: Kafka and NATS (pull requests 6a and 6b, 10 files each)
 
 <details>
 <summary>Tasks</summary>
 
 1. Each publisher interface inherits the contract; each publisher delegates to `SchedulingDelayedDelivery` when `FallbackToSchedulingStore` is on, otherwise `Left` `delayed_delivery.unsupported`; `CancelAsync` accepts only store handles.
-2. Options per package (`FallbackToSchedulingStore = false`), registration, PublicAPI (2 files), manifests (current targets kept: Kafka publisher unit 95, guard 15; NATS publisher unit 95, guard 15, integration 30).
-3. Tests: one unit file and one guard addition per package, one contract subclass per package.
+2. Options (`FallbackToSchedulingStore = false`), registration with the start-up check of Phase 3, manifest (current targets kept: Kafka publisher unit 95, guard 15; NATS publisher unit 95, guard 15, integration 30).
+3. One pull request per package (6a Kafka, 6b NATS): interface, publisher, options, registration, manifest, unit publisher, unit registration, guard, contract subclass and the `ContractTests.csproj` reference (10).
 
 </details>
 
@@ -460,16 +512,14 @@ REFERENCE FILES: src/Encina.Kafka/KafkaMessagePublisher.cs, src/Encina.NATS/NATS
 
 </details>
 
-### Phase 7: MQTT, Redis.PubSub and InMemory (pull request 7, 15 files)
+### Phase 7: MQTT, Redis.PubSub and InMemory (pull requests 7a to 7c: 10, 10 and 11 files)
 
 <details>
 <summary>Tasks</summary>
 
-1. Same shape as Phase 6 for `IMQTTMessagePublisher`, `IRedisPubSubMessagePublisher` and `IInMemoryMessageBus`.
-2. `Encina.Redis.PubSub.csproj` and `Encina.InMemory.csproj` reference `Encina.Messaging` if #252 has not added it.
-3. Registration and options edits counted in the same files; one contract file covers the three subclasses; PublicAPI and manifests per package; unit and guard tests in one file per package.
-
-If the count passes 15 after rebasing on #252, split InMemory into its own pull request.
+1. One pull request per package, the shape of Phase 6: 7a MQTT (`IMQTTMessagePublisher`, 10 files with the `ContractTests.csproj` reference); 7b Redis Pub/Sub (`IRedisPubSubMessagePublisher`, with `Encina.Redis.PubSub.csproj` referencing `Encina.Messaging` if #252 has not added it; `ContractTests` already references the package: 10 files); 7c InMemory (`IInMemoryMessageBus`, with `Encina.InMemory.csproj` referencing `Encina.Messaging` if absent, and the `ContractTests.csproj` reference: 11 files).
+2. InMemory is a singleton: the bus takes `IServiceScopeFactory` and resolves `SchedulingDelayedDelivery` in a new scope per call, saves in that scope (Design Choice 7), and a unit test builds the provider with `ValidateOnBuild` and `ValidateScopes`.
+3. Manifest targets: current numbers kept (MQTT publisher unit 85, guard 10; Redis publisher unit 70, guard 20, integration 85).
 
 </details>
 
@@ -479,13 +529,13 @@ If the count passes 15 after rebasing on #252, split InMemory into its own pull 
 ```text
 CONTEXT: MQTT, Redis Pub/Sub and the in-memory bus have no broker-side delay here.
 TASK: Implement the contract over the fallback with a Left when it is off.
-KEY RULES: Redis Pub/Sub keeps no message, so the fallback is the only delayed path; the pull request builds alone; at most 15 files.
+KEY RULES: Redis Pub/Sub keeps no message, so the fallback is the only delayed path; InMemory is a singleton and uses IServiceScopeFactory; each pull request builds alone; at most 15 files.
 REFERENCE FILES: src/Encina.MQTT/MQTTMessagePublisher.cs, src/Encina.Redis.PubSub/RedisPubSubMessagePublisher.cs, src/Encina.InMemory/InMemoryMessageBus.cs.
 ```
 
 </details>
 
-### Phase 8: Integration test, documentation and ADR (pull request 8, 7 files)
+### Phase 8: Integration test, documentation and ADR (pull request 8, 8 files)
 
 <details>
 <summary>Tasks</summary>
@@ -493,7 +543,7 @@ REFERENCE FILES: src/Encina.MQTT/MQTTMessagePublisher.cs, src/Encina.Redis.PubSu
 1. `tests/Encina.IntegrationTests/Messaging/Delayed/DelayedDeliveryFallbackIntegrationTests.cs`: store fallback end to end on EF Core PostgreSQL (`[Collection("EFCore-PostgreSQL")]`) with a recording adapter, including a cancel before the due time.
 2. `tests/Encina.LoadTests/Messaging/Delayed.md` and `tests/Encina.BenchmarkTests/Messaging/Delayed.md`: not a hot path, no concurrency of its own.
 3. `docs/messaging/delayed-delivery.md` (configuration guide), `docs/messaging/transports.md` (drop the old Azure members), ADR (number assigned when the ADR pull request opens).
-4. `changelog.d/253-native-delayed-delivery.added.md`.
+4. `changelog.d/253-native-delayed-delivery.added.md`, `docs/INVENTORY.md`.
 
 Documentation is written by `docs-writer`, the fragment by `mechanical-fixer`.
 
@@ -510,8 +560,6 @@ REFERENCE FILES: docs/messaging/transports.md, tests/Encina.IntegrationTests (EF
 ```
 
 </details>
-
-Pull request 9 (only if a Phase 7 split is needed) carries InMemory.
 
 ---
 
@@ -545,8 +593,8 @@ Per #4790 (decided), the 12200-12999 tail is filled first; it has no free 50-id 
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.Messaging` (`MessagingDelayedDelivery`, new) | 13500-13549, ids 13500-13503 | Verified free on 2026-12-04 in `docs/plans` of `origin/main` and the open `docs/plan-*` heads; 13000-13499 and 13750-13799 are claimed by other plans |
-| `Encina.AzureServiceBus` (existing 4300-4349) | 4322-4323 | 4312-4321 claimed by merged plans |
+| `Encina.Messaging` (`MessagingDelayedDelivery`, new) | 13500-13549, ids 13500-13503 | Verified free on 2026-12-07 in `docs/plans` of `origin/main` and the open `docs/plan-*` heads; no 50-id slot of the 12200-12999 tail is free |
+| `Encina.AzureServiceBus` (existing 4300-4349) | 4315-4316 | 4312-4314 claimed by #252 |
 | `Encina.AmazonSQS` (existing 4350-4399) | 4364-4365 | 4350-4363 in use |
 | `Encina.RabbitMQ` (existing 4100-4149) | 4109-4110 | 4106-4108 claimed by #252 |
 
@@ -556,11 +604,12 @@ Re-check each id against the registry and open pull requests before registering.
 
 | Category | Files | Notes |
 |----------|------:|-------|
-| Contract and fallback (`Encina.Messaging`) | 12 | Phases 1 and 2 |
-| Transport implementations | 28 | Interfaces, publishers, options, registration, logs |
-| PublicAPI and manifests | 22 | Per package |
-| Tests | 40 | Unit, guard, contract, integration, justifications |
-| Documentation and changelog | 6 | Phase 8 and READMEs |
+| Contract and fallback (`Encina.Messaging`) | 14 | Phases 1 and 2a, 2b |
+| Store cancel contract | 20 | Pull requests 2c to 2e, under Design Choice 13 A |
+| Transport implementations | 40 | Interfaces, publishers, options, registration, logs, project files |
+| PublicAPI and manifests | 20 | `Encina`, `Encina.Messaging` and per package manifests |
+| Tests | 50 | Unit, guard, contract, integration, justifications |
+| Documentation and changelog | 6 | Phase 8 |
 
 ---
 
@@ -571,8 +620,8 @@ Re-check each id against the registry and open pull requests before registering.
 
 ```text
 PROJECT CONTEXT: Encina is a pre-1.0 .NET 10 library with per-broker publisher interfaces and a database-backed scheduling pattern that dispatches in process.
-IMPLEMENTATION OVERVIEW: PR1 contract; PR2 scheduling-store fallback, metrics, EventIds 13500-13549; PR3 Azure Service Bus; PR4 SQS; PR5 RabbitMQ plugin; PR6 Kafka and NATS; PR7 MQTT, Redis Pub/Sub, InMemory; PR8 integration test, docs, ADR, changelog.
-KEY PATTERNS: Either<EncinaError, T>; TimeProvider; opt-in options (both false); a Left from the broker or store fails the operation; ADR-062 categories; ADR-054 D2 and D4; TryAdd registration with a DI test; PublicAPI and coverage manifest in every pull request.
+IMPLEMENTATION OVERVIEW: PR1 contract; PR2a fallback, PR2b metrics and EventIds 13500-13549, PR2c-2e store cancel contract; PR3 Azure Service Bus; PR4 SQS; PR5 RabbitMQ plugin; PR6a Kafka, PR6b NATS; PR7a MQTT, PR7b Redis Pub/Sub, PR7c InMemory; PR8 integration test, docs, ADR, changelog.
+KEY PATTERNS: Either<EncinaError, T>; TimeProvider; opt-in options (both false) with a start-up check; the fallback is scoped; a Left from the broker or store fails the operation; ADR-062 categories; ADR-054 D2 and D4; TryAdd registration with a DI test; coverage manifest in every pull request.
 REFERENCE FILES: src/Encina.Messaging/Scheduling/, src/Encina.AzureServiceBus/, src/Encina.RabbitMQ/, src/Encina.AmazonSQS/, docs/plans/outbox-transport-publisher-implementation-plan-2385.md.
 ```
 
@@ -606,10 +655,10 @@ REFERENCE FILES: src/Encina.Messaging/Scheduling/, src/Encina.AzureServiceBus/, 
 - **Merge order**: #252 (batch) touches the same publisher interfaces and `Log.cs` files; land it first or rebase.
 - **Related, not blocking**: #3379 (transport contract), #1164 (context envelope), #239 and #241 (their `deliverAt`), #742, #4543.
 - **#1609** is not needed: this feature only publishes.
-- **Follow-up to open**: planned transports (#237-#242, #610-#612) adopt `IDelayedDeliveryPublisher` when they land.
+- **Follow-up**: #4874 (planned transports adopt `IDelayedDeliveryPublisher` when they land).
 
 ## Next Steps
 
-1. The maintainer answers the Dilemmas D1 to D11 when work starts.
+1. The maintainer answers the Dilemmas D1 to D14 when work starts.
 2. Verify the external limits (SQS FIFO and SNS, RabbitMQ plugin, NATS scheduling, emulator support).
 3. Land #252, #2385 and #725, then Phases 1 to 8 in order.
