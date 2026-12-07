@@ -38,7 +38,7 @@ public sealed class ComplianceB1ErrorCategoryTests
         yield return R("GDPR.LawfulBasisNotDeclared", GDPRErrors.LawfulBasisNotDeclared(RequestType), GDPRErrors.LawfulBasisNotDeclaredCode, ErrorCategory.Internal, 500);
         yield return R("GDPR.ConsentNotFound (#3420 owns)", GDPRErrors.ConsentNotFound(RequestType), GDPRErrors.ConsentNotFoundCode, ErrorCategory.Internal, 500);
         yield return R("GDPR.SubjectIdMissing", GDPRErrors.SubjectIdMissing(RequestType), GDPRErrors.SubjectIdMissingCode, ErrorCategory.InvalidRequest, 400);
-        yield return R("GDPR.LIANotFound(Type)",GDPRErrors.LIANotFound(RequestType), GDPRErrors.LIANotFoundCode, ErrorCategory.Internal, 500);
+        yield return R("GDPR.LIANotFound(Type)", GDPRErrors.LIANotFound(RequestType), GDPRErrors.LIANotFoundCode, ErrorCategory.Internal, 500);
         yield return R("GDPR.LIANotApproved(Type) (#3420 owns)", GDPRErrors.LIANotApproved(RequestType, "lia"), GDPRErrors.LIANotApprovedCode, ErrorCategory.Internal, 500);
         yield return R("GDPR.LIANotFound(string)", GDPRErrors.LIANotFound("lia"), GDPRErrors.LIANotFoundCode, ErrorCategory.Internal, 500);
         yield return R("GDPR.LIANotApproved(string) (#3420 owns)", GDPRErrors.LIANotApproved("lia", LIAOutcome.Rejected), GDPRErrors.LIANotApprovedCode, ErrorCategory.Internal, 500);
