@@ -22,7 +22,7 @@ public class GDPRGuardTests
 
     [Fact]
     public void GDPRErrors_SubjectIdMissing_ValidRequestType_DeclaresInvalidRequest() =>
-        GDPRErrors.SubjectIdMissing(typeof(string)).GetCategory().ShouldBe(Encina.ErrorCategory.InvalidRequest);
+        GDPRErrors.SubjectIdMissing(typeof(string)).GetCategory().ShouldBe(ErrorCategory.InvalidRequest);
 
     // -- InMemoryProcessingActivityRegistry --
 
