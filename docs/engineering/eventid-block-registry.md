@@ -8,7 +8,7 @@ nav_exclude: true
 
 This is a reference page (Diátaxis: reference) for a contributor or agent who needs to know which EventId ranges exist, which blocks plans have reserved and where the next block goes. The rule that governs it is the "10000+ zone" amendment of [ADR-021](../architecture/adr/021-eventid-uniqueness-enforcement.md); the summary for day-to-day work is section 7 of [AGENTS.md](../../AGENTS.md).
 
-The page is read by a test. `tests/Encina.UnitTests/Testing/Architecture/EventIdRegistryAgreementTests.cs` parses the two tables whose header rows are `Name | Block | Area | Zone` and `Block | Area | Owner | Status`, and fails when they disagree with `src/Encina/Diagnostics/EventIdRanges.cs`. Keep one row per line and no pipe character inside a cell. Every other table on this page has a different header and is not parsed.
+The page is read by a test. `tests/Encina.UnitTests/Testing/Architecture/EventIdRegistryAgreementTests.cs` parses the two tables whose header rows are `Name | Block | Area | Zone` and `Block | Area | Owner | Status`, and fails when they disagree with `src/Encina/Diagnostics/EventIdRanges.cs`. Keep one row per line and no pipe character inside a cell. The test also parses the table "Current block of each area" (header `Area | Base | Current block | Free from`) and fails when a Current block points past a block with free ids; the extent of an area is the highest id of any range in `EventIdRanges.cs` or of any registered or reserved block row inside the area. Every other table on this page has a different header and is not parsed.
 
 The git-ignored snapshot `artifacts/decisions/plan-batch/eventid-blocks.md` was the source of this registry. It is not the registry any more; this page is.
 
@@ -24,10 +24,46 @@ The git-ignored snapshot `artifacts/decisions/plan-batch/eventid-blocks.md` was 
 
 ## How to add a block
 
-1. Pick the next free 50 or 100 id slot in the current 1000 block of your area (area bases and the pick rule are in the ADR-021 amendment); open the next 1000 block of the area when the current one is full.
+1. Pick the next free packed 50 or 100 id slot of your area, starting at the first free id of the tail of its current block ("Free from" in "Current block of each area"; the rule is in the ADR-021 amendments). Open the next 1000 block only when the tail is full, and update that table in the same pull request. "Free from" counts only registry rows, so before picking the slot also search `docs/plans` for claims inside the tail and take the first slot that neither the registry nor any plan claims (the search command is under "Current block of each area"; it is required until the plan claims are registered as rows).
 2. Add a row to the "Blocks" table with status `reserved` (a plan) or `registered` (code).
 3. When the code lands, register the range in `EventIdRanges.cs` in the same pull request, add the row to the "Registered ranges" table with Zone `zone`, and set the block row to `registered`.
 4. Run `dotnet test tests\Encina.UnitTests\Encina.UnitTests.csproj --filter "FullyQualifiedName~EventIdRegistryAgreementTests"` and the architecture tests (`EncinaEventIdAllocationTests`).
+
+## Current block of each area
+
+The current block of an area is the first 1000 block of the area that still has free ids after the area's #4007 migration extent; the unused tail of a partly used block is filled first (ADR-021 amendment of 2026-12-03, #4790). "Free from" is the first free id of that block. A plan claims the next free packed 50 or 100 id slot starting at "Free from", and opens the next block only when the tail is full, updating this table in the same pull request.
+
+| Area | Base | Current block | Free from |
+| --- | --- | --- | --- |
+| Core and messaging | 10000 | 12000-12999 | 12200 |
+| Database | 20000 | 20000-20999 | 20650 |
+| Caching | 30000 | 30000-30999 | 30350 |
+| Transports | 40000 | 40000-40999 | 40550 |
+| Security and compliance | 50000 | 52000-52999 | 52350 |
+| Observability and platform | 60000 | 60000-60999 | 60350 |
+| Testing and tooling | 70000 | 70000-70999 | 70050 |
+| Cloud and integration | 80000 | 80000-80999 | 80150 |
+
+"Free from" counts only registry rows, but plans on `main` already claim ids inside the tails (in Core and messaging they claim almost all of 12200-12999, for example the claim of #340 at 12200). So before picking a slot, also search `docs/plans` for claims inside the area's tail and take the first slot that neither the registry nor any plan claims. Until the plan claims are registered as registry rows, that search is required. For Core and messaging:
+
+```powershell
+Get-ChildItem docs/plans -Recurse -Filter *.md | Select-String -Pattern '\b12[2-9]\d\d\b'
+```
+
+Change the pattern to the area's tail:
+
+| Area | Pattern |
+| --- | --- |
+| Core and messaging | `\b12[2-9]\d\d\b` |
+| Database (from 20650) | `\b20[6-9]\d\d\b` |
+| Caching | `\b30[3-9]\d\d\b` |
+| Transports | `\b40[5-9]\d\d\b` |
+| Security and compliance | `\b52[3-9]\d\d\b` |
+| Observability and platform | `\b60[3-9]\d\d\b` |
+| Testing and tooling | `\b700[5-9]\d\b\|\b70[1-9]\d\d\b` |
+| Cloud and integration | `\b80[1-9]\d\d\b` |
+
+A hit of a 5-digit id is a candidate claim to read, not automatically a claim.
 
 ## Registered ranges
 
@@ -69,10 +105,10 @@ Every field of `EventIdRanges.cs`. Zone is `historical` below 10000 and `zone` i
 | DapperSqlServer | 20500-20549 | Database | zone |
 | DapperPostgreSQL | 20550-20599 | Database | zone |
 | DapperMySQL | 20600-20649 | Database | zone |
-| Caching | 3500-3549 | Caching | historical |
-| CachingMemory | 3550-3599 | Caching | historical |
-| CachingRedis | 3600-3649 | Caching | historical |
-| CachingHybrid | 3650-3699 | Caching | historical |
+| Caching | 30000-30049 | Caching | zone |
+| CachingMemory | 30050-30099 | Caching | zone |
+| CachingRedis | 30100-30149 | Caching | zone |
+| CachingHybrid | 30150-30199 | Caching | zone |
 | DistributedLockInMemory | 3700-3749 | Caching | historical |
 | DistributedLockRedis | 3750-3799 | Caching | historical |
 | DistributedLockSqlServer | 3800-3849 | Caching | historical |
@@ -323,10 +359,10 @@ Every block a plan reserved. Blocks below 10000 were recorded before the 10000+ 
 | 20500-20549 | Database | #4007 DapperSqlServer (DB-2) | registered |
 | 20550-20599 | Database | #4007 DapperPostgreSQL (DB-2) | registered |
 | 20600-20649 | Database | #4007 DapperMySQL (DB-2) | registered |
-| 30000-30049 | Caching | #4007 Caching (CA-1) | reserved |
-| 30050-30099 | Caching | #4007 CachingMemory (CA-1) | reserved |
-| 30100-30149 | Caching | #4007 CachingRedis (CA-1) | reserved |
-| 30150-30199 | Caching | #4007 CachingHybrid (CA-1) | reserved |
+| 30000-30049 | Caching | #4007 Caching (CA-1) | registered |
+| 30050-30099 | Caching | #4007 CachingMemory (CA-1) | registered |
+| 30100-30149 | Caching | #4007 CachingRedis (CA-1) | registered |
+| 30150-30199 | Caching | #4007 CachingHybrid (CA-1) | registered |
 | 30200-30249 | Caching | #4007 DistributedLockInMemory (CA-2) | reserved |
 | 30250-30299 | Caching | #4007 DistributedLockRedis (CA-2) | reserved |
 | 30300-30349 | Caching | #4007 DistributedLockSqlServer (CA-2) | reserved |

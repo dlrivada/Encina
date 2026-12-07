@@ -122,7 +122,7 @@ public static partial class Guards
             [MetadataKeyStage] = MetadataStageGuardValidation,
             [MetadataKeyGuard] = "NotNull"
         };
-        error = EncinaErrors.Create(GuardValidationFailed, errorMessage, details: metadata);
+        error = EncinaErrors.Create(GuardValidationFailed, ErrorCategory.Validation, errorMessage, details: metadata);
         return false;
     }
 
@@ -156,7 +156,7 @@ public static partial class Guards
             [MetadataKeyStage] = MetadataStageGuardValidation,
             [MetadataKeyGuard] = "NotEmpty"
         };
-        error = EncinaErrors.Create(GuardValidationFailed, errorMessage, details: metadata);
+        error = EncinaErrors.Create(GuardValidationFailed, ErrorCategory.Validation, errorMessage, details: metadata);
         return false;
     }
 
@@ -184,7 +184,7 @@ public static partial class Guards
             [MetadataKeyStage] = MetadataStageGuardValidation,
             [MetadataKeyGuard] = "NotWhiteSpace"
         };
-        error = EncinaErrors.Create(GuardValidationFailed, errorMessage, details: metadata);
+        error = EncinaErrors.Create(GuardValidationFailed, ErrorCategory.Validation, errorMessage, details: metadata);
         return false;
     }
 
@@ -219,7 +219,7 @@ public static partial class Guards
             [MetadataKeyStage] = MetadataStageGuardValidation,
             [MetadataKeyGuard] = "NotEmpty"
         };
-        error = EncinaErrors.Create(GuardValidationFailed, errorMessage, details: metadata);
+        error = EncinaErrors.Create(GuardValidationFailed, ErrorCategory.Validation, errorMessage, details: metadata);
         return false;
     }
 
@@ -257,7 +257,7 @@ public static partial class Guards
             [MetadataKeyStage] = MetadataStageGuardValidation,
             [MetadataKeyGuard] = "Positive"
         };
-        error = EncinaErrors.Create(GuardValidationFailed, errorMessage, details: metadata);
+        error = EncinaErrors.Create(GuardValidationFailed, ErrorCategory.Validation, errorMessage, details: metadata);
         return false;
     }
 
@@ -289,7 +289,7 @@ public static partial class Guards
             [MetadataKeyStage] = MetadataStageGuardValidation,
             [MetadataKeyGuard] = "Negative"
         };
-        error = EncinaErrors.Create(GuardValidationFailed, errorMessage, details: metadata);
+        error = EncinaErrors.Create(GuardValidationFailed, ErrorCategory.Validation, errorMessage, details: metadata);
         return false;
     }
 
@@ -330,7 +330,7 @@ public static partial class Guards
             [MetadataKeyStage] = MetadataStageGuardValidation,
             [MetadataKeyGuard] = "InRange"
         };
-        error = EncinaErrors.Create(GuardValidationFailed, errorMessage, details: metadata);
+        error = EncinaErrors.Create(GuardValidationFailed, ErrorCategory.Validation, errorMessage, details: metadata);
         return false;
     }
 
@@ -364,7 +364,7 @@ public static partial class Guards
             [MetadataKeyStage] = MetadataStageGuardValidation,
             [MetadataKeyGuard] = "ValidEmail"
         };
-        error = EncinaErrors.Create(GuardValidationFailed, errorMessage, details: metadata);
+        error = EncinaErrors.Create(GuardValidationFailed, ErrorCategory.Validation, errorMessage, details: metadata);
         return false;
     }
 
@@ -399,7 +399,7 @@ public static partial class Guards
             [MetadataKeyStage] = MetadataStageGuardValidation,
             [MetadataKeyGuard] = "ValidUrl"
         };
-        error = EncinaErrors.Create(GuardValidationFailed, errorMessage, details: metadata);
+        error = EncinaErrors.Create(GuardValidationFailed, ErrorCategory.Validation, errorMessage, details: metadata);
         return false;
     }
 
@@ -433,7 +433,7 @@ public static partial class Guards
             [MetadataKeyStage] = MetadataStageGuardValidation,
             [MetadataKeyGuard] = "NotEmptyGuid"
         };
-        error = EncinaErrors.Create(GuardValidationFailed, errorMessage, details: metadata);
+        error = EncinaErrors.Create(GuardValidationFailed, ErrorCategory.Validation, errorMessage, details: metadata);
         return false;
     }
 
@@ -467,7 +467,7 @@ public static partial class Guards
             [MetadataKeyStage] = MetadataStageGuardValidation,
             [MetadataKeyGuard] = "Custom"
         };
-        error = EncinaErrors.Create(GuardValidationFailed, errorMessage, details: metadata);
+        error = EncinaErrors.Create(GuardValidationFailed, ErrorCategory.Validation, errorMessage, details: metadata);
         return false;
     }
 
@@ -504,7 +504,7 @@ public static partial class Guards
             [MetadataKeyStage] = MetadataStageGuardValidation,
             [MetadataKeyGuard] = "Pattern"
         };
-        error = EncinaErrors.Create(GuardValidationFailed, errorMessage, details: metadata);
+        error = EncinaErrors.Create(GuardValidationFailed, ErrorCategory.Validation, errorMessage, details: metadata);
         return false;
     }
 }

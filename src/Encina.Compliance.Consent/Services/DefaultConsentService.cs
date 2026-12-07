@@ -418,7 +418,13 @@ internal sealed class DefaultConsentService : IConsentService
                     }
 
                     var occurredAtUtc = _timeProvider.GetUtcNow();
-                    aggregate.Withdraw(withdrawnBy, reason, occurredAtUtc);
+                    var applied = ApplyCommand("WithdrawConsent", "Withdrawn",
+                        () => aggregate.Withdraw(withdrawnBy, reason, occurredAtUtc));
+                    if (applied.IsLeft)
+                    {
+                        return applied;
+                    }
+
                     var saveResult = await _repository.SaveAsync(aggregate, cancellationToken);
 
                     return saveResult.Match<Either<EncinaError, Unit>>(
@@ -432,11 +438,6 @@ internal sealed class DefaultConsentService : IConsentService
                         Left: error => error);
                 },
                 Left: _ => ConsentErrors.ConsentNotFound(consentId));
-        }
-        catch (InvalidOperationException ex)
-        {
-            _logger.ConsentInvalidStateTransition("WithdrawConsent", ex.ForLogging());
-            return ConsentErrors.InvalidStateTransition("current", "Withdrawn");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -476,7 +477,13 @@ internal sealed class DefaultConsentService : IConsentService
                     }
 
                     var occurredAtUtc = _timeProvider.GetUtcNow();
-                    aggregate.Renew(consentVersionId, newExpiresAtUtc, renewedBy, source, occurredAtUtc);
+                    var applied = ApplyCommand("RenewConsent", "Active",
+                        () => aggregate.Renew(consentVersionId, newExpiresAtUtc, renewedBy, source, occurredAtUtc));
+                    if (applied.IsLeft)
+                    {
+                        return applied;
+                    }
+
                     var saveResult = await _repository.SaveAsync(aggregate, cancellationToken);
 
                     return saveResult.Match<Either<EncinaError, Unit>>(
@@ -490,11 +497,6 @@ internal sealed class DefaultConsentService : IConsentService
                         Left: error => error);
                 },
                 Left: _ => ConsentErrors.ConsentNotFound(consentId));
-        }
-        catch (InvalidOperationException ex)
-        {
-            _logger.ConsentInvalidStateTransition("RenewConsent", ex.ForLogging());
-            return ConsentErrors.InvalidStateTransition("current", "Active");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -539,9 +541,14 @@ internal sealed class DefaultConsentService : IConsentService
                     var occurredAtUtc = _timeProvider.GetUtcNow();
                     var effectiveMetadata = metadata ?? new Dictionary<string, object?>();
 
-                    aggregate.ProvideReconsent(
-                        newConsentVersionId, source, ipAddress, proofOfConsent,
-                        effectiveMetadata, expiresAtUtc, grantedBy, occurredAtUtc);
+                    var applied = ApplyCommand("ProvideReconsent", "Active",
+                        () => aggregate.ProvideReconsent(
+                            newConsentVersionId, source, ipAddress, proofOfConsent,
+                            effectiveMetadata, expiresAtUtc, grantedBy, occurredAtUtc));
+                    if (applied.IsLeft)
+                    {
+                        return applied;
+                    }
 
                     var saveResult = await _repository.SaveAsync(aggregate, cancellationToken);
 
@@ -556,11 +563,6 @@ internal sealed class DefaultConsentService : IConsentService
                         Left: error => error);
                 },
                 Left: _ => ConsentErrors.ConsentNotFound(consentId));
-        }
-        catch (InvalidOperationException ex)
-        {
-            _logger.ConsentInvalidStateTransition("ProvideReconsent", ex.ForLogging());
-            return ConsentErrors.InvalidStateTransition("current", "Active");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -825,6 +827,25 @@ internal sealed class DefaultConsentService : IConsentService
     // ========================================================================
     // Private helpers
     // ========================================================================
+
+    /// <summary>
+    /// Runs one aggregate command and nothing else, so that only a command the aggregate rejects is
+    /// reported as an invalid state transition. Load, save and follow-up failures stay outside this
+    /// catch, even when they are thrown as <see cref="InvalidOperationException"/> (#4774).
+    /// </summary>
+    private Either<EncinaError, Unit> ApplyCommand(string operation, string targetState, Action command)
+    {
+        try
+        {
+            command();
+            return Unit.Default;
+        }
+        catch (InvalidOperationException ex)
+        {
+            _logger.ConsentInvalidStateTransition(operation, ex.ForLogging());
+            return ConsentErrors.InvalidStateTransition("current", targetState);
+        }
+    }
 
     private void InvalidateCache(Guid consentId, ConsentAggregate aggregate)
     {

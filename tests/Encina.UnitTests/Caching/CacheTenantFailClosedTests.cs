@@ -82,7 +82,7 @@ public sealed class CacheTenantFailClosedTests : IDisposable
 
         await sut.Handle(new TenantQuery("q"), RequestContext.CreateForTest(), Handler(() => "x", () => { }), CancellationToken.None);
 
-        var record = _queryLogger.Collector.GetSnapshot().Single(r => r.Id.Id == 3513);
+        var record = _queryLogger.Collector.GetSnapshot().Single(r => r.Id.Id == 30013);
         record.Level.ShouldBe(LogLevel.Debug);
         record.Message.ShouldContain(nameof(TenantQuery));
         record.StructuredState!.Select(p => p.Key).ShouldBe(["RequestType", "{OriginalFormat}"], ignoreOrder: true);
@@ -101,7 +101,7 @@ public sealed class CacheTenantFailClosedTests : IDisposable
         again.ShouldBeSuccess().ShouldBe("one");
         other.ShouldBeSuccess().ShouldBe("two");
         calls.ShouldBe(2);
-        _queryLogger.Collector.GetSnapshot().ShouldNotContain(r => r.Id.Id == 3513);
+        _queryLogger.Collector.GetSnapshot().ShouldNotContain(r => r.Id.Id == 30013);
     }
 
     [Fact]
@@ -115,7 +115,7 @@ public sealed class CacheTenantFailClosedTests : IDisposable
 
         second.ShouldBeSuccess().ShouldBe("first");
         calls.ShouldBe(1);
-        _queryLogger.Collector.GetSnapshot().ShouldNotContain(r => r.Id.Id == 3513);
+        _queryLogger.Collector.GetSnapshot().ShouldNotContain(r => r.Id.Id == 30013);
     }
 
     [Fact]
