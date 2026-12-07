@@ -28,8 +28,8 @@ namespace Encina.Compliance.NIS2;
 /// This behavior performs <strong>pre-execution</strong> checks — all NIS2 compliance validations
 /// run before the request handler is invoked. If a check fails in
 /// <see cref="NIS2EnforcementMode.Block"/> mode, the handler is never called and an error is
-/// returned immediately. When the supply chain validator itself returns an error, that error is
-/// returned unchanged; a supplier it reports as not acceptable produces
+/// returned immediately. In that mode, an error returned by the supply chain validator itself is
+/// returned unchanged, and a supplier it reports as not acceptable produces
 /// <c>nis2.pipeline_blocked</c>.
 /// </para>
 /// <para>
