@@ -3,7 +3,7 @@
 > **Issue**: [#157](https://github.com/dlrivada/Encina/issues/157)
 > **Type**: Feature (milestone v0.18.0)
 > **Complexity**: Medium (strategy types and routing are small; honoring a dead letter and per-type limits needs a column and store members on all 10 database providers)
-> **Estimated Scope**: about 700 lines of production code and 2,600 lines of tests, documentation and manifests; 18 pull requests, each at most 15 files and 1,500 changed lines
+> **Estimated Scope**: about 700 lines of production code and 2,600 lines of tests, documentation and manifests; about 23 pull requests, each at most 15 files and 1,500 changed lines
 > **Family**: scheduling-2 (#151 grouping, #155 conditions, #156 chaining, #157 retry strategies, #158 compensation)
 
 ---
@@ -17,7 +17,7 @@ Checked against `origin/main` (`d8d526bdd`, 2026-12-04):
 - A replaceable policy already exists: `IScheduledMessageRetryPolicy.Compute(int retryCount, int maxRetries, DateTime nowUtc)` returns `RetryDecision(DateTime? NextRetryAtUtc, bool IsDeadLettered)`. `ExponentialBackoffRetryPolicy` is registered with `TryAddSingleton`. The issue's "only exponential backoff" is therefore about built-ins and per-type selection, not about extensibility.
 - `Compute` receives no request type, so no policy can vary by type today.
 - `SchedulingOptions` has `MaxRetries` (3, total attempts) and `BaseRetryDelay` (5 s). There is no `AddEncinaScheduling` for the scheduler; scheduling is enabled with `UseScheduling` and configured through `MessagingConfiguration.SchedulingOptions`.
-- `SchedulerOrchestrator.MarkAsFailedAsync` passes `_options.MaxRetries` to `Compute` and writes only `NextRetryAtUtc` through `IScheduledMessageStore.MarkAsFailedAsync`. **`IsDeadLettered` is never persisted.** All 10 stores select due messages with `RetryCount < maxRetries` and treat a null `NextRetryAtUtc` as "due". So a policy that dead-letters early (the existing public extension point) is run again until `SchedulingOptions.MaxRetries`, and a policy with a larger limit is never selected beyond it. By reading, not executed; a bug issue file accompanies this plan.
+- `SchedulerOrchestrator.MarkAsFailedAsync` passes `_options.MaxRetries` to `Compute` and writes only `NextRetryAtUtc` through `IScheduledMessageStore.MarkAsFailedAsync`. **`IsDeadLettered` is never persisted.** All 10 stores select due messages with `RetryCount < maxRetries` and treat a null `NextRetryAtUtc` as "due". So a policy that dead-letters early (the existing public extension point) is run again until `SchedulingOptions.MaxRetries`, and a policy with a larger limit is never selected beyond it. By reading, not executed; filed as #4876.
 - `ExponentialBackoffRetryPolicy` computes `BaseRetryDelay * 2^retryCount` with `DateTime.AddMilliseconds`, which throws for large counts, inside the failure path of the batch.
 
 **What is delivered**: `IRetryStrategy` with five built-ins, per-type selection, a persisted dead letter, saturating delay arithmetic, observability and documentation.
@@ -169,7 +169,7 @@ Checked against `origin/main` (`d8d526bdd`, 2026-12-04):
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Delays saturate at a maximum representable instant (`DateTime.MaxValue`) computed in one shared helper** | No overflow for any count | A huge delay means "never in practice" |
+| **A) Delays saturate at a fixed ceiling every database stores unchanged, computed in one shared helper** | No overflow for any count | A huge delay means "never in practice" |
 | **B) Leave it to `DateTime` arithmetic** | No code | `ArgumentOutOfRangeException` aborts the batch |
 
 ### Chosen Option: **A — saturate**
@@ -231,17 +231,20 @@ Checked against `origin/main` (`d8d526bdd`, 2026-12-04):
 | PR | Content | Files | Lines (est.) |
 | --- | --- | ---: | ---: |
 | P1 | Strategy interface, built-ins, delay helper | 12 | 800 |
-| P2-P7 | ADO and Dapper, one provider each: column, concrete members | 11 ADO, 9 Dapper | 350 |
+| P2-P7 | ADO and Dapper, one provider each: column, concrete members | 12 ADO, 10 Dapper | 350 |
 | P8, P9 | EF Core, MongoDB | 9, 7 | 350 |
-| P10 | Interface members (additive), decorator, fake | 10 | 350 |
-| P11 | Orchestrator, health check and testing helper use the new members | 12 | 600 |
-| P12 | `ScheduledRetryContext`, strategy policy, options, registration, logs | 14 | 1,100 |
-| P13 | Tests switch to the new policy; `ExponentialBackoffRetryPolicy` removed | 14 | 500 |
-| P14 | Remove the old interface members | 10 | 300 |
-| P15, P16 | Remove the old concrete members (ADO and Dapper; EF Core, MongoDB, entities) | at most 15 | 300 |
-| P17 | Documentation and finalization | 8 | 300 |
+| P10 | `DeadLetteredAtUtc` and `IsDeadLettered()` on `IScheduledMessage`, non-provider implementers | 13 | 200 |
+| P11 | Store interface members (additive), decorator, fake store | 11 | 350 |
+| P12 | Orchestrator persists the dead letter (**closes #4876**) | 9 | 400 |
+| P13 | Health check and testing helper use the new query | 9 | 300 |
+| P14 | `Compute(ScheduledRetryContext)` replaces the old signature | 9 | 300 |
+| P15 | Strategy policy, options, registration, logs | 13 | 900 |
+| P16 | Tests switch to the new policy; `ExponentialBackoffRetryPolicy` removed | 14 | 500 |
+| P17, P18 | Remove the old store members, then the old message members, from interfaces and non-providers | 9, 10 | 250 |
+| P19-P22 | Remove the old concrete members: ADO, Dapper, EF Core, MongoDB (split again into stores and entities if over 15) | at most 15 | 300 |
+| P23 | Documentation and finalization | 8 | 300 |
 
-P14 to P16 also drop the unused `maxRetries` parameter of `IsDeadLettered` the same add, switch, remove way, with the non-provider implementers (`FakeScheduledMessage` x2, `ArbitraryScheduledMessage`, two `BenchmarkEntityFactory.cs`) in their own pull request if the 15-file limit is reached (one extra PR).
+**#4876 order.** The early dead letter is issue #4876. It is closed by P2 to P12, after Dilemma 2 is answered, and lands before P14 and before any #158 work. A stand-alone fix before that answer is possible without a schema change: it is option B of choice 3 (a `MarkAsDeadLetteredAsync(id, errorMessage, maxRetries)` member on the 10 stores that raises `RetryCount` to the limit, and the orchestrator calling it); choosing A later replaces it. #4858 (a store `Left` reported as success) merges before P12.
 
 ### Phase 1: Strategies (P1)
 
@@ -251,8 +254,8 @@ P14 to P16 also drop the unused `maxRetries` parameter of `IsDeadLettered` the s
 In `src/Encina.Messaging/Scheduling/Retry/`, namespace `Encina.Messaging.Scheduling`:
 
 1. `IRetryStrategy.cs`: `int MaxRetries { get; }` (total attempts, at least 1); `TimeSpan CalculateDelay(int retryCount)` (`retryCount` = failures so far, 0 for the first).
-2. `ExponentialRetryStrategy(TimeSpan baseDelay, int maxRetries)` (`base * 2^n`, today's formula), `LinearRetryStrategy` (`base * (n+1)`), `ConstantRetryStrategy` (`base`), `FibonacciRetryStrategy` (`base * fib(n+1)`: 1, 1, 2, 3, 5), `NoRetryStrategy` (`MaxRetries` 1). Constructors throw `ArgumentOutOfRangeException` for a non-positive delay or `maxRetries` below 1.
-3. `RetryDelays.cs` (internal): saturating multiply and add on `TimeSpan` and `DateTime`.
+2. `ExponentialRetryStrategy(TimeSpan baseDelay, int maxRetries)` (`base * 2^n`, today's formula; the issue's table shows `2 * base` for retry 1, today's behaviour wins), `LinearRetryStrategy` (`base * (n+1)`), `ConstantRetryStrategy` (`base`), `FibonacciRetryStrategy` (`base * fib(n+1)`: 1, 1, 2, 3, 5), `NoRetryStrategy` (`MaxRetries` 1). Constructors throw `ArgumentOutOfRangeException` for a non-positive delay or `maxRetries` below 1.
+3. `RetryDelays.cs` (internal): saturating multiply and add on `TimeSpan` and `DateTime`, with the ceiling `9999-01-01T00:00:00Z` (below `DateTime.MaxValue`, so no provider rounds or converts it to infinity).
 4. Unit tests (the issue's table), guard, contract (every built-in honors the interface contract) and FsCheck tests (non-negative, non-decreasing, never throws for any `retryCount`); manifest; PublicAPI.
 
 </details>
@@ -276,9 +279,11 @@ REFERENCE FILES: src/Encina.Messaging/Scheduling/ExponentialBackoffRetryPolicy.c
 
 1. `Scheduling/ScheduledMessage.cs`: `public DateTime? DeadLetteredAtUtc { get; set; }` and `public bool IsDeadLettered() => DeadLetteredAtUtc is not null;`.
 2. `Scripts/004_CreateScheduledMessagesTable.sql` and `000_CreateAllTables.sql`: `DeadLetteredAtUtc` nullable timestamp (type and casing as the script).
-3. Store: `public Task<Either<EncinaError, Unit>> MarkAsDeadLetteredAsync(Guid messageId, string errorMessage, CancellationToken cancellationToken = default)` (sets `ErrorMessage`, `RetryCount + 1`, `NextRetryAtUtc = NULL`, `DeadLetteredAtUtc = now`, `LastExecutedAtUtc = now`) and `public Task<...> GetDueMessagesAsync(int batchSize, CancellationToken cancellationToken = default)` (`DeadLetteredAtUtc IS NULL`, no retry count filter, `ProcessedAtUtc IS NULL`). The existing overload also gains `DeadLetteredAtUtc IS NULL`. Reader mapping and `AddAsync` carry the column.
-4. The `(ProcessedAtUtc IS NULL OR IsRecurring = 1)` branch is #1967; if #133's R0a/R0b or the #1967 fix has not merged, do not copy it into the new overload.
-5. ADO pull requests update `tests/Encina.TestInfrastructure/Schemas/` and the benchmark schema builder of their family. Integration tests with `[Collection("{ADO|Dapper}-{Db}")]`: a dead-lettered row is never returned by either overload; a row with `RetryCount` above the default limit and no dead letter is returned by the new one. Guard tests; PublicAPI; manifest.
+3. Store: `public Task<Either<EncinaError, Unit>> MarkAsDeadLetteredAsync(Guid messageId, string errorMessage, CancellationToken cancellationToken = default)` (sets `ErrorMessage`, `RetryCount + 1`, `NextRetryAtUtc = NULL`, `DeadLetteredAtUtc = now`, `LastExecutedAtUtc = now`) and `public Task<...> GetDueMessagesAsync(int batchSize, CancellationToken cancellationToken = default)` (`DeadLetteredAtUtc IS NULL`, no retry count filter, `ProcessedAtUtc IS NULL`). The existing overload also gains `DeadLetteredAtUtc IS NULL`. `RescheduleRecurringMessageAsync` clears the column.
+4. Column lists. SQL Server and MySQL select `*`. **PostgreSQL lists columns**: add `deadletteredatutc` to the existing and the new `SELECT` in `Encina.ADO.PostgreSQL` (and read it in `MapToScheduledMessage`) and in `Encina.Dapper.PostgreSQL` (whose list also has `correlationid, metadata`). The ADO SQL Server and MySQL mappers read the column too.
+5. `AddAsync` does not change: it takes `IScheduledMessage`, which has no such member before P10, and a new row is never dead-lettered (the column defaults to null).
+6. The `(ProcessedAtUtc IS NULL OR IsRecurring = 1)` branch is #1967; if #133's R0a/R0b or the #1967 fix has not merged, do not copy it into the new overload.
+7. ADO pull requests update `tests/Encina.TestInfrastructure/Schemas/` and `AdoSchemaBuilder.cs`; Dapper pull requests update `DapperSchemaBuilder.cs`. Integration tests with `[Collection("{ADO|Dapper}-{Db}")]`: the column holds the instant after `MarkAsDeadLetteredAsync` (raw query); a dead-lettered row is returned by neither overload; both overloads map a live row; a row with `RetryCount` above the default limit and no dead letter is returned by the new one; a saturated `NextRetryAtUtc` round-trips. Guard tests; PublicAPI; manifest.
 
 </details>
 
@@ -288,7 +293,7 @@ REFERENCE FILES: src/Encina.Messaging/Scheduling/ExponentialBackoffRetryPolicy.c
 ```text
 CONTEXT: Encina issue #157, plan Phase 2. One provider per pull request, ADO before Dapper of the same database.
 TASK: Add DeadLetteredAtUtc, MarkAsDeadLetteredAsync and the GetDueMessagesAsync overload without maxRetries.
-KEY RULES: both SQL scripts; async database calls with the CancellationToken; TimeProvider; never log EncinaError.Message; shared collection fixtures; guard tests in Encina.GuardTests.
+KEY RULES: both SQL scripts; PostgreSQL SELECT lists include the column; AddAsync unchanged; async database calls with the CancellationToken; TimeProvider; never log EncinaError.Message; shared collection fixtures; guard tests in Encina.GuardTests.
 REFERENCE FILES: src/Encina.ADO.SqlServer/Scheduling/ScheduledMessageStoreADO.cs, src/Encina.Dapper.SqlServer/Scheduling/ScheduledMessageStoreDapper.cs
 ```
 
@@ -299,8 +304,8 @@ REFERENCE FILES: src/Encina.ADO.SqlServer/Scheduling/ScheduledMessageStoreADO.cs
 <details>
 <summary>Tasks</summary>
 
-1. P8: entity property, `ScheduledMessageConfiguration` mapping, the two members in `ScheduledMessageStoreEF` (the dead letter is committed by the batch `SaveChangesAsync`), `RescheduleRecurringMessageAsync` clears the column; integration tests on SqlServer, PostgreSQL and MySQL.
-2. P9: document property and the two members in `ScheduledMessageStoreMongoDB`, through the session extensions already used; integration tests.
+1. P8: entity property, `ScheduledMessageConfiguration` mapping, the two members in `ScheduledMessageStoreEF` (the dead letter is committed by the batch `SaveChangesAsync`, whose `Left` the batch already returns), `RescheduleRecurringMessageAsync` clears the column; integration tests on SqlServer, PostgreSQL and MySQL, including a saturated `NextRetryAtUtc`.
+2. P9: document property and the two members in `ScheduledMessageStoreMongoDB`, through the session extensions already used; `RescheduleRecurringMessageAsync` clears the field; same integration tests. `AddAsync` (which rebuilds a non-MongoDB message field by field) needs no change: new rows are never dead-lettered.
 
 </details>
 
@@ -316,13 +321,15 @@ REFERENCE FILES: src/Encina.EntityFrameworkCore/Scheduling/ScheduledMessageStore
 
 </details>
 
-### Phase 4: Interfaces and callers (P10, P11)
+### Phase 4: Interfaces and callers (P10 to P13)
 
 <details>
 <summary>Tasks</summary>
 
-1. P10: add the two members to `IScheduledMessageStore`, `DeadLetteredAtUtc` to `IScheduledMessage`, and implement them in `InstrumentedScheduledMessageStore` (span `encina.scheduling.dead_letter`), `FakeScheduledMessageStore` and the model fakes. Contract tests call the fake and the wrapper.
-2. P11: `SchedulerOrchestrator.MarkAsFailedAsync` calls `MarkAsDeadLetteredAsync` when `decision.IsDeadLettered` (after the existing dead letter capture) and `MarkAsFailedAsync` otherwise; a `Left` is logged by code and the message does not count as dispatched. `ProcessDueMessagesAsync`, `GetPendingCountAsync`, `SchedulingHealthCheck` and `SchedulingTestHelper` use the new overload. This fixes the early dead letter; add its regression test (early dead letter is not re-dispatched).
+1. P10: `DeadLetteredAtUtc` and `IsDeadLettered()` on `IScheduledMessage`, implemented by the non-provider types: `Testing.Fakes/Models/FakeScheduledMessage.cs` (including `Clone`), `Testing.Bogus/ScheduledMessageFaker.cs`, `Testing.FsCheck/ArbitraryMessages.cs` and the two `BenchmarkEntityFactory.cs`; their PublicAPI, manifests and tests.
+2. P11: the two members on `IScheduledMessageStore`, implemented in `InstrumentedScheduledMessageStore` (span `encina.scheduling.dead_letter`) and `FakeScheduledMessageStore`. Contract tests call the fake and the wrapper.
+3. P12 (closes #4876): `SchedulerOrchestrator.MarkAsFailedAsync` calls `MarkAsDeadLetteredAsync` when `decision.IsDeadLettered` (after the existing dead letter capture) and `MarkAsFailedAsync` otherwise; `ProcessDueMessagesAsync` and `GetPendingCountAsync` use the new overload. A `Left` from either write is never reported as success: it follows the reporting that the #4858 fix defines, with a test for the dead-letter write returning `Left`. Regression test: an early dead letter is not dispatched again.
+4. P13: `SchedulingHealthCheck` and `SchedulingTestHelper` use the new overload.
 
 </details>
 
@@ -332,22 +339,22 @@ REFERENCE FILES: src/Encina.EntityFrameworkCore/Scheduling/ScheduledMessageStore
 ```text
 CONTEXT: Encina issue #157, plan Phase 4. The 8 store pull requests are merged.
 TASK: Add the interface members and make the orchestrator, health check and testing helper use them.
-KEY RULES: a Left is never swallowed; capture then dead letter, as today; the regression test fails without the fix; at most 15 files per pull request.
+KEY RULES: a Left is never swallowed or reported as success (#4858 merged first); capture then dead letter, as today; the #4876 regression test fails without the fix; at most 15 files per pull request.
 REFERENCE FILES: src/Encina.Messaging/Scheduling/SchedulerOrchestrator.cs, IScheduledMessageStore.cs, src/Encina.Messaging/Health/SchedulingHealthCheck.cs, src/Encina.OpenTelemetry/MessagingStores/InstrumentedScheduledMessageStore.cs
 ```
 
 </details>
 
-### Phase 5: Routing, options and registration (P12, P13)
+### Phase 5: Routing, options and registration (P14 to P16)
 
 <details>
 <summary>Tasks</summary>
 
-1. `ScheduledRetryContext` (public sealed record, choice 1) and `IScheduledMessageRetryPolicy.Compute(ScheduledRetryContext context)`.
-2. `SchedulingOptions`: `IRetryStrategy? DefaultRetryStrategy`; `SchedulingOptions UseRetryStrategy<TRequest>(IRetryStrategy strategy)`; internal read-only map. `StrategyScheduledRetryPolicy` (public sealed, takes `SchedulingOptions`, `ILogger`) resolves the strategy by `context.RequestType`, falls back to the default (built from `MaxRetries` and `BaseRetryDelay` when null), dead-letters when `RetryCount + 1 >= MaxRetries`, saturates the instant, and applies choice 6 on an exception. `OperationCanceledException` propagates.
-3. `RegisterScheduling` registers it with `TryAddSingleton` and validates at registration that every strategy has `MaxRetries` at least 1 (`Validation` category, ADR-062). DI test with `ValidateOnBuild` and `ValidateScopes`.
+1. P14: `ScheduledRetryContext` (public sealed record, choice 1) and `IScheduledMessageRetryPolicy.Compute(ScheduledRetryContext context)` replace the old signature in one pull request: the interface, `ExponentialBackoffRetryPolicy` (the only implementer in the repository), the orchestrator call and the three policy test files (unit, guard, contract), which call `Compute` directly.
+2. P15: `SchedulingOptions`: `IRetryStrategy? DefaultRetryStrategy`; `SchedulingOptions UseRetryStrategy<TRequest>(IRetryStrategy strategy)`; internal read-only map. `StrategyScheduledRetryPolicy` (public sealed, takes `SchedulingOptions`, `ILogger`) resolves the strategy by `context.RequestType`, falls back to the default (built from `MaxRetries` and `BaseRetryDelay` when null), dead-letters when `RetryCount + 1 >= MaxRetries`, saturates the instant, and applies choice 6 on an exception. `OperationCanceledException` propagates.
+3. `RegisterScheduling` registers it with `TryAddSingleton`; `UseRetryStrategy` and registration throw `ArgumentOutOfRangeException` for a strategy whose `MaxRetries` is below 1 (a custom strategy can bypass the built-in constructors). DI test with `ValidateOnBuild` and `ValidateScopes`.
 4. `Diagnostics/SchedulingRetryLog.cs`: 11195 message dead-lettered by its strategy (Warning; message id, attempts, error code), 11196 strategy failed (Error; message id, exception through `ForLogging()`). Counter `encina.scheduling.retry.decisions` tagged `outcome` (`retry`, `dead_letter`) and `strategy` (type name; no request type, no tenant).
-5. P13: replace `ExponentialBackoffRetryPolicy` constructions in the tests with `StrategyScheduledRetryPolicy`, then delete the class and its three test files.
+5. P16: replace the `ExponentialBackoffRetryPolicy` constructions in the eight remaining test files with `StrategyScheduledRetryPolicy`, then delete the class and its three test files.
 
 </details>
 
@@ -363,13 +370,13 @@ REFERENCE FILES: src/Encina.Messaging/MessagingServiceCollectionExtensions.cs, s
 
 </details>
 
-### Phase 6: Removal of the old members (P14 to P16)
+### Phase 6: Removal of the old members (P17 to P22)
 
 <details>
 <summary>Tasks</summary>
 
-1. P14: delete `GetDueMessagesAsync(batchSize, maxRetries, ct)` and the `IsDeadLettered(int)` member from the interfaces, decorator, fake and their tests.
-2. P15 and P16: delete the concrete overloads and update the integration, guard and unit tests that call them.
+1. P17: delete `GetDueMessagesAsync(batchSize, maxRetries, ct)` from `IScheduledMessageStore`, the decorator, the fake store and their tests. P18: delete `IsDeadLettered(int)` from `IScheduledMessage` and the five non-provider implementers.
+2. P19 to P22: delete the concrete overloads and `IsDeadLettered(int)` of the provider entities and update the integration, guard and unit tests that call them, one family per pull request.
 
 </details>
 
@@ -385,13 +392,13 @@ REFERENCE FILES: src/*/Scheduling/ScheduledMessageStore*.cs
 
 </details>
 
-### Phase 7: Documentation and finalization (P17)
+### Phase 7: Documentation and finalization (P23)
 
 <details>
 <summary>Tasks</summary>
 
 1. `docs/features/scheduling-retry-strategies.md` (strategy table, selection, limits, jitter note), `src/Encina.Messaging/README.md`, `docs/INVENTORY.md`, ADR for the dead-letter representation (number assigned when opened).
-2. `changelog.d/157-scheduling-retry-strategies.added.md` (and `157-scheduling-early-dead-letter.fixed.md` in P11).
+2. `changelog.d/157-scheduling-retry-strategies.added.md` (and `4876-scheduling-early-dead-letter.fixed.md` in P12).
 3. `tests/Encina.BenchmarkTests` and load test justification `.md` files.
 
 </details>
@@ -415,7 +422,14 @@ REFERENCE FILES: src/Encina.Messaging/README.md, docs/architecture/adr/index.md
 | `Retry/*Strategy.cs` (five) | 100 | 60 | 60 | 70 | - | Contract and FsCheck tests call every built-in; guards on constructors |
 | `Retry/IRetryStrategy.cs` | 0 | - | - | - | - | Interface, no executable lines |
 | `Retry/RetryDelays.cs` | 100 | 0 | - | 80 | - | Internal; overflow property |
-| `StrategyScheduledRetryPolicy.cs` | 95 | 40 | 50 | - | - | Guards on constructor and context |
+| `StrategyScheduledRetryPolicy.cs` | 95 | 20 | 50 | - | - | Guard tests reach only the argument checks; routing is unit tested |
+| Provider `ScheduledMessage.cs` (8) | 90 | 0 | - | - | - | Properties and parameterless predicates; nothing for guard tests |
+| `ScheduledMessageConfiguration.cs` | 90 | 0 | - | - | - | Mapping run by the model build; no argument check |
+| `FakeScheduledMessage.cs` | 90 | 0 | - | - | - | Properties, `Clone` and predicates; no parameters to guard |
+| `ScheduledMessageFaker.cs` | 95 | 28 | - | - | - | Keeps the manifest targets |
+| `ArbitraryMessages.cs` | 70 | 0 | - | - | - | Only the scheduled message type changes; no parameters in the new members |
+| `Testing/Messaging/SchedulingTestHelper.cs` | 85 | 11 | - | - | - | Keeps the manifest targets |
+| `ExponentialBackoffRetryPolicy.cs` (until P16) | 100 | 60 | 60 | - | - | Existing three test files updated in P14 |
 | `ScheduledRetryContext.cs` | 100 | 50 | - | - | - | Record with validated members |
 | `Diagnostics/SchedulingRetryLog.cs` | 90 | 0 | - | - | - | Internal source-generated methods |
 | `SchedulerOrchestrator.cs` | 90 | 30 | - | - | - | Keeps the manifest targets |
@@ -475,7 +489,7 @@ REFERENCE FILES: src/Encina.Messaging/README.md, docs/architecture/adr/index.md
 
 ```text
 PROJECT CONTEXT: Encina, .NET 10, pre-1.0, no backward compatibility. Rules in AGENTS.md. Issue #157, plan docs/plans/scheduling-retry-strategies-implementation-plan-157.md. Confirm Dilemmas 1 to 5 before starting.
-IMPLEMENTATION OVERVIEW: (P1) strategies; (P2-P9) DeadLetteredAtUtc and members on 10 providers; (P10-P11) interfaces and orchestrator (fixes early dead letter); (P12-P13) routing and removal of the old policy; (P14-P16) removal of old members; (P17) docs.
+IMPLEMENTATION OVERVIEW: (P1) strategies; (P2-P9) DeadLetteredAtUtc and members on 10 providers; (P10-P13) interfaces and orchestrator (P12 closes #4876; #4858 merged first); (P14-P16) signature change, routing and removal of the old policy; (P17-P22) removal of old members; (P23) docs.
 KEY PATTERNS: dead letter is persisted; saturating delays; per-type selection; EventIds 11195-11196; both SQL scripts; shared [Collection] fixtures; at most 15 files per pull request.
 REFERENCE FILES: src/Encina.Messaging/Scheduling/, src/Encina.ADO.SqlServer/Scheduling/, src/Encina.EntityFrameworkCore/Scheduling/, src/Encina.MongoDB/Scheduling/
 ```
@@ -505,7 +519,7 @@ REFERENCE FILES: src/Encina.Messaging/Scheduling/, src/Encina.ADO.SqlServer/Sche
 
 ## Prerequisites & Dependencies
 
-- No hard prerequisite. The bug issue filed with this plan (early dead letter) is fixed by P2 to P11; it can also be delivered alone first.
+- #4876 (early dead letter) is closed by P2 to P12; the stand-alone alternative and the order are stated under "Delivery order". #4858 merges before P12.
 - #1967 and #133 (R0a, R0b) change the same due queries: merge them first or compose. #1251 (row claiming) replaces the query; the dead-letter filter moves into the claim.
 - #146 (reschedule) must also clear `DeadLetteredAtUtc` if it can revive a dead letter. #2138 (health check) benefits: the new query excludes dead letters. #159 (statistics) can count the column. #154 (rate limit) routes rejections through the same failure path.
 - Family: #155 condition failures and #156 chained steps use the strategy of their own request type; #151 groups keep per-member outcomes. #158 builds on the persisted dead letter of this plan.
@@ -516,4 +530,4 @@ REFERENCE FILES: src/Encina.Messaging/Scheduling/, src/Encina.ADO.SqlServer/Sche
 
 1. The maintainer answers Dilemmas 1 to 5 when work starts.
 2. Adversarial review of choices 2, 7, 8 and 9, then the `Verified` lines.
-3. Open the early dead letter bug issue and link it from #157.
+3. Link #4876 from #157.
