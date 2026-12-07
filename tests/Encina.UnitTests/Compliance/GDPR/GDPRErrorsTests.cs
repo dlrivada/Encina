@@ -98,6 +98,25 @@ public class GDPRErrorsTests
     }
 
     [Fact]
+    public void SubjectIdMissing_ShouldDeclareCodeCategoryAndDetails()
+    {
+        var error = GDPRErrors.SubjectIdMissing(typeof(string));
+
+        error.GetCode().IfNone("").ShouldBe("gdpr.subject_id_missing");
+        error.GetCategory().ShouldBe(ErrorCategory.InvalidRequest);
+        error.Message.ShouldContain("String");
+        error.Message.ShouldContain("Article 6(1)(a)");
+        error.Exception.IsNone.ShouldBeTrue();
+
+        var details = error.GetDetails();
+        details["requestType"].ShouldBe(typeof(string).FullName);
+        details["lawfulBasis"].ShouldBe("Consent");
+        details["stage"].ShouldBe("lawful_basis");
+        details["requirement"].ShouldBe("article_6_1_a_consent");
+        details.ContainsKey("subjectId").ShouldBeFalse();
+    }
+
+    [Fact]
     public void LIANotFound_WithType_ShouldContainRequestType()
     {
         var error = GDPRErrors.LIANotFound(typeof(int));
@@ -206,6 +225,7 @@ public class GDPRErrorsTests
     {
         GDPRErrors.LawfulBasisNotDeclaredCode.ShouldBe("gdpr.lawful_basis_not_declared");
         GDPRErrors.ConsentNotFoundCode.ShouldBe("gdpr.consent_not_found");
+        GDPRErrors.SubjectIdMissingCode.ShouldBe("gdpr.subject_id_missing");
         GDPRErrors.LIANotFoundCode.ShouldBe("gdpr.lia_not_found");
         GDPRErrors.LIANotApprovedCode.ShouldBe("gdpr.lia_not_approved");
         GDPRErrors.ConsentProviderNotRegisteredCode.ShouldBe("gdpr.consent_provider_not_registered");

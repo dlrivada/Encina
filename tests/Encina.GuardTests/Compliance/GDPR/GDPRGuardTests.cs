@@ -13,6 +13,17 @@ namespace Encina.GuardTests.Compliance.GDPR;
 /// </summary>
 public class GDPRGuardTests
 {
+    // -- GDPRErrors --
+
+    [Fact]
+    public void GDPRErrors_SubjectIdMissing_NullRequestType_ThrowsArgumentNullException() =>
+        Should.Throw<ArgumentNullException>(() => GDPRErrors.SubjectIdMissing(null!))
+            .ParamName.ShouldBe("requestType");
+
+    [Fact]
+    public void GDPRErrors_SubjectIdMissing_ValidRequestType_DeclaresInvalidRequest() =>
+        GDPRErrors.SubjectIdMissing(typeof(string)).GetCategory().ShouldBe(Encina.ErrorCategory.InvalidRequest);
+
     // -- InMemoryProcessingActivityRegistry --
 
     [Fact]
