@@ -375,7 +375,7 @@ REFERENCE FILES: src/Encina.Messaging/Inbox/InboxOrchestrator.cs, src/Encina/Ide
 
 </details>
 
-### Phase 2: NServiceBus format (pull request 3, 13 files)
+### Phase 2: NServiceBus format (pull request 3, 14 files)
 
 <details>
 <summary>Tasks</summary>
@@ -399,7 +399,7 @@ REFERENCE FILES: src/Encina.Interop/, src/Encina.RabbitMQ/RabbitMQMessagePublish
 
 </details>
 
-### Phase 3: Publishing (pull request 4, 12 files)
+### Phase 3: Publishing (pull request 4, 13 files)
 
 <details>
 <summary>Tasks</summary>
@@ -407,7 +407,7 @@ REFERENCE FILES: src/Encina.Interop/, src/Encina.RabbitMQ/RabbitMQMessagePublish
 1. `INServiceBusPublisher.cs` and `NServiceBusPublisher.cs` (signatures above) on its own confirmed channel from the RabbitMQ `IConnection` (Design Choices 11, 12 and 15).
 2. `ServiceCollectionExtensions.cs` (`AddEncinaNServiceBusInterop`, start-up validation).
 3. `Diagnostics/NServiceBusInteropLog.cs` (13800 published, 13801 publish failed, 13802 reply refused) and `EventIdRanges.cs` (`InteropNServiceBus = (13800, 13849)`), `src/Encina/PublicAPI.Unshipped.txt`, registry row (`docs-writer`), `AssemblyRanges` map.
-4. The package PublicAPI, manifest, unit publisher, unit DI (`ValidateOnBuild`, `ValidateScopes`), guard (12 files).
+4. The package PublicAPI, manifest, unit publisher, unit DI (`ValidateOnBuild`, `ValidateScopes`), guard (13 files).
 
 Targets: publisher unit 95, guard 40; extensions unit 95, guard 60.
 
