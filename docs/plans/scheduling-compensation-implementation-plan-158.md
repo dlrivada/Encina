@@ -280,7 +280,7 @@ Checked against `origin/main` (`d8d526bdd`, 2026-12-04):
 </details>
 
 <details>
-<summary><strong>13. An existing compensation never causes a loop</strong></summary>
+<summary><strong>13. A repeated compensation write succeeds without a duplicate</strong></summary>
 
 **Class:** Settled
 **Settled by:** AGENTS.md sections 3 and 6 (function 9, idempotency: a duplicate must not fail the operation forever).
@@ -289,14 +289,14 @@ Checked against `origin/main` (`d8d526bdd`, 2026-12-04):
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) A compensation row with the fixed id that already exists counts as scheduled; the dead letter is still recorded, conditional on not already dead-lettered** | The operation can be repeated safely | The second attempt adds nothing |
-| **B) A duplicate id is an error that rolls both writes back** | Simple insert | Every later cycle fails the same way and runs the handler again, forever |
+| **A) Repeating the write succeeds: the compensation is made pending once, never twice, and the dead letter is recorded if not already recorded** | The operation can be repeated safely | The second attempt adds nothing |
+| **B) A duplicate is an error that rolls both writes back** | Simple insert | Every later cycle fails the same way and runs the handler again, forever |
 
 ### Chosen Option: **A — idempotent**
 
 ### Rationale
 
-- A repeated write happens after a revived row (#146) or a lost commit acknowledgement. Giving a revived message a second compensation would need a new id and belongs to whatever adds revival.
+- A repeated write happens after a revived row (#146) or a lost commit acknowledgement. What "made pending once" means follows Dilemma 1: under its option A a row with the fixed id that exists counts as scheduled; under B the status is set only if not already set; under C the dormant row is activated if it is still dormant. The phases below describe option A. Giving a revived message a second compensation would need a new id and belongs to whatever adds revival.
 
 </details>
 
@@ -304,20 +304,21 @@ Checked against `origin/main` (`d8d526bdd`, 2026-12-04):
 <summary><strong>14. A compensation is accepted only where it can be delivered</strong></summary>
 
 **Class:** Settled
-**Settled by:** AGENTS.md section 3 (a permanent failure must fail visibly, not be retried as if it could succeed; the handler's side effects must not repeat without end).
+**Settled by:** AGENTS.md section 3 (a `Left` is never swallowed and fails the operation; here the operation that cannot be carried out is the scheduling of the compensation).
 
 ### Options Considered
 
 | Option | Pros | Cons |
 |--------|------|------|
 | **A) `ScheduleWithCompensationAsync` asks the store and returns `Left` when the deployment cannot perform the write** | The problem appears at scheduling, before any side effect | One more store member |
-| **B) Accept it and discover the problem at dead-letter time** | No new member | A permanent failure treated as retryable: the failing handler (a payment, for example) runs on every poll |
+| **B) Accept it and, at dead-letter time, record the dead letter with a durable error code and no compensation (as choice 3 does for an unreadable envelope)** | No new member; no repeated handler runs | Accepts an undo already known to be undeliverable: the caller believes it exists |
+| **C) Accept it and keep retrying the write** | No new member | A permanent failure treated as retryable: the failing handler (a payment, for example) runs on every poll |
 
 ### Chosen Option: **A — refuse at scheduling**
 
 ### Rationale
 
-- With a transaction (Dilemma 2 A) a standalone MongoDB is the deployment that cannot; `MongoSessionAccessor` already classifies it. Without a transaction every deployment can and the check always succeeds.
+- B and C tell the caller that a compensation was scheduled when it cannot be. With a transaction (Dilemma 2 A) a standalone MongoDB is the deployment that cannot; `MongoSessionAccessor` already classifies it. Without a transaction every deployment can and the check always succeeds.
 
 </details>
 
@@ -362,6 +363,14 @@ Checked against `origin/main` (`d8d526bdd`, 2026-12-04):
 
 #157's persisted dead letter (it closes #4876) and the #4858 fix merge before P2.
 
+**Implementers and callers per interface change** (searched in `src/` and `tests/`; test substitutes compile unchanged):
+
+| PR | Change | Must compile or be edited in that PR |
+| --- | --- | --- |
+| P10 | `IScheduledMessage` gains `CompensationContent` | Eight provider entities (property added in P2 to P9); both `FakeScheduledMessage` classes (`Testing.Fakes`, `Testing.Bogus`), `ArbitraryScheduledMessage`, two `BenchmarkScheduledMessage`; no caller changes |
+| P13 | `IScheduledMessageStore` gains two members | Eight provider stores (done), `InstrumentedScheduledMessageStore`, `FakeScheduledMessageStore`; no other implementer exists |
+| P14 | Optional constructor parameter on `SchedulerOrchestrator` | Only the PublicAPI line: the container path and the eight test files that construct it compile unchanged |
+
 ### Phase 1: Envelope and codec (P1)
 
 <details>
@@ -371,7 +380,7 @@ In `src/Encina.Messaging/Scheduling/Compensation/`, namespace `Encina.Messaging.
 
 1. `ScheduledCompensation.cs`: internal sealed record `(Guid Id, string RequestType, string Content)`.
 2. `ScheduledCompensationCodec.cs`: internal static; `string Serialize(ScheduledCompensation value)`; `Either<EncinaError, ScheduledCompensation> Deserialize(string content)`; failure code `scheduling.invalid_compensation` (`ErrorCategory.Internal`) with a constant message. If #156 merged, reuse its envelope helpers instead of a second codec.
-3. `SchedulingErrorCodes`: `InvalidCompensation`, `CompensationFailed` (ADR-062).
+3. `SchedulingErrorCodes`: `InvalidCompensation`, `CompensationFailed`, `CompensationUnavailable` (ADR-062).
 4. Unit and FsCheck round-trip tests; manifest; PublicAPI.
 
 </details>
@@ -467,9 +476,10 @@ REFERENCE FILES: src/Encina.Messaging/Scheduling/IScheduledMessageStore.cs, src/
 <summary>Tasks</summary>
 
 1. `SchedulerOrchestrator.ScheduleWithCompensationAsync<TRequest, TCompensation>(TRequest request, TCompensation compensation, DateTime executeAt, CancellationToken ct = default)` and a `TimeSpan delay` overload, both `where : class`, returning the message id; the compensation id is fixed here. Both first call `EnsureCompensationSupportedAsync` and return its `Left` (choice 14).
-2. `Compensation/ScheduledCompensationRunner.cs` (internal; `IServiceScopeFactory`, factory, `TimeProvider`): on a dead letter of a one-time row with `CompensationContent`, builds the compensation row (fixed id, due now, the copied content), then **in its own scope** calls the member and `SaveChangesAsync`. It logs and counts success only after both return `Right`. `MarkAsFailedAsync` calls it after the dead letter capture; otherwise `MarkAsDeadLetteredAsync` as before. A `Left` is reported as the #4858 fix defines, never as success, and the row is retried per choice 15; an unreadable envelope follows choice 3. This keeps orchestrator methods at CRAP 10 or less.
-3. `Diagnostics/SchedulingCompensationLog.cs`: 11197 compensation scheduled (two ids), 11198 compensation not scheduled (id, error code), 11199 compensation unreadable (id). Counter `encina.scheduling.compensations` tagged `outcome`.
-4. Unit tests with `FakeTimeProvider` (including a failed save with a second message in the batch: the other outcome is kept and no success is logged), guard tests, DI test with `ValidateOnBuild` and `ValidateScopes`, a `SchedulerCycleScenarios` case: fail until dead letter, then the compensation runs.
+2. How the scope factory arrives: `SchedulerOrchestrator` gains an optional last constructor parameter `IServiceScopeFactory? scopeFactory = null`, as `deadLetterCapture` is optional today. The container supplies it (the registration `AddScoped<SchedulerOrchestrator>` is unchanged), and the existing constructions in the eight test files compile unchanged. A required parameter would break them and push P14 over 15 files. **A null factory fails closed**: `ScheduleWithCompensationAsync` returns `Left` (`scheduling.compensation_unavailable`, `ErrorCategory.Internal`), and a due row that carries `CompensationContent` and is about to be dead-lettered is **not** dead-lettered: it stays untouched, 11198 is logged with that code and the failure is reported as for any other compensation `Left`. Only a hand-built orchestrator can reach this. PublicAPI changes the constructor line; unit and guard tests cover both null paths.
+3. `Compensation/ScheduledCompensationRunner.cs` (internal; `IServiceScopeFactory`, factory, `TimeProvider`): on a dead letter of a one-time row with `CompensationContent`, builds the compensation row (fixed id, due now, the copied content), then **in its own scope** calls the member and `SaveChangesAsync`. It logs and counts success only after both return `Right`. `MarkAsFailedAsync` calls it after the dead letter capture; otherwise `MarkAsDeadLetteredAsync` as before. A `Left` is reported as the #4858 fix defines, never as success, and the row is retried per choice 15; an unreadable envelope follows choice 3. This keeps orchestrator methods at CRAP 10 or less.
+4. `Diagnostics/SchedulingCompensationLog.cs`: 11197 compensation scheduled (two ids), 11198 compensation not scheduled (id, error code), 11199 compensation unreadable (id). Counter `encina.scheduling.compensations` tagged `outcome`.
+5. Unit tests with `FakeTimeProvider` (including a failed save with a second message in the batch: the other outcome is kept and no success is logged), guard tests, DI test with `ValidateOnBuild` and `ValidateScopes`, a `SchedulerCycleScenarios` case: fail until dead letter, then the compensation runs.
 
 </details>
 
@@ -479,7 +489,7 @@ REFERENCE FILES: src/Encina.Messaging/Scheduling/IScheduledMessageStore.cs, src/
 ```text
 CONTEXT: Encina issue #158, plan Phase 5. Envelope, stores and interfaces are merged.
 TASK: Add ScheduleWithCompensationAsync, the runner, logs and counter.
-KEY RULES: never a dead letter without the compensation row when it can still be scheduled; success only after the commit, in the runner's own scope (#4858); refuse unsupported deployments; capture before the dead letter; no EncinaError.Message or payload in logs; EventIds 11197-11199; TimeProvider only; CRAP <= 10.
+KEY RULES: never a dead letter without the compensation row when it can still be scheduled; the scope factory is an optional constructor parameter and a null one fails closed; success only after the commit, in the runner's own scope (#4858); refuse unsupported deployments; capture before the dead letter; no EncinaError.Message or payload in logs; EventIds 11197-11199; TimeProvider only; CRAP <= 10.
 REFERENCE FILES: src/Encina.Messaging/Scheduling/SchedulerOrchestrator.cs, src/Encina.Messaging/MessagingServiceCollectionExtensions.cs
 ```
 
@@ -528,7 +538,7 @@ REFERENCE FILES: docs/architecture/adr/index.md, src/Encina.Messaging/README.md
 | `ArbitraryMessages.cs` | 70 | 0 | - | - | - | One property on the scheduled message type |
 | `SchedulingErrorCodes` (in `SchedulerOrchestrator.cs`) | - | - | - | - | - | Constants, covered by the orchestrator row |
 
-No DI registration changes: the runner is created by the orchestrator from services already registered.
+No DI registration changes: the container already supplies `IServiceScopeFactory`, and the orchestrator creates the runner.
 
 ---
 
