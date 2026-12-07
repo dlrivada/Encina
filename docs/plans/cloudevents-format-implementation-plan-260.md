@@ -2,8 +2,8 @@
 
 > **Issue**: [#260](https://github.com/dlrivada/Encina/issues/260)
 > **Type**: Feature
-> **Verified against**: origin/main `d8d526bdd` (2026-12-04)
-> **Complexity**: High (7 phases, 8 pull requests of 11 to 14 files)
+> **Verified against**: origin/main `83944e21c` (2026-12-07)
+> **Complexity**: High (7 phases, 11 pull requests of 7 to 15 files)
 > **Estimated Scope**: about 1,300 lines of production code and 2,600 lines of tests
 > **Family**: transport batch (#253, #258, #260, #261, #262). This plan owns the CloudEvents model and formatter; #261 and #262 come after it in the order of #884 and use the shared interop pieces decided in their own plans.
 
@@ -21,7 +21,7 @@
 
 **Affected packages**: `Encina.Messaging` (abstractions), a new `Encina.CloudEvents` (Design Choice 2), `Encina.RabbitMQ`, `Encina.AzureServiceBus`, `Encina.Kafka`, `Encina.NATS`, `Encina.MQTT`, `Encina.Redis.PubSub`, `Encina.AmazonSQS`.
 
-**Provider category**: Messaging transports (10 existing, 6 planned; `AGENTS.md` section 5). Seven publishers wrap on publish; MQTT and Redis Pub/Sub also unwrap on receive; RabbitMQ, Kafka, NATS, Azure Service Bus and SQS are publish-only (#1609), so unwrapping there arrives with #1609. InMemory passes objects with no wire bytes, and gRPC and GraphQL are request bridges, not publishers: not applicable. Planned transports adopt it when they land.
+**Provider category**: Messaging transports (10 existing, 6 planned; `AGENTS.md` section 5). Seven publishers wrap on publish; MQTT and Redis Pub/Sub also unwrap on receive; RabbitMQ, Kafka, NATS, Azure Service Bus and SQS are publish-only (#1609), so unwrapping there arrives with #1609. InMemory passes objects with no wire bytes, and gRPC and GraphQL are request bridges, not publishers: not applicable. Planned transports adopt it when they land (#4870).
 
 **Attribute mapping** (from the issue, with the open points marked): `id` = the publisher's message id; `source` = a required option; `type` = Design Choice 9; `time` = `TimeProvider.GetUtcNow()`; correlation id = Design Choice 8; trace context = the `traceparent`/`tracestate` extensions (ADR-054, through the propagator of #132); tenant and module = Design Choice 7.
 
@@ -126,14 +126,14 @@ A wins when JSON covers current needs; B wins for Kafka-centric users. No accept
 
 ### Rationale
 
-A wins when #260 is implemented early (the order of #884 puts it before #261, #262, #309 and #310); B wins when those packages ship first. Under A the change to them is an issue file written in Phase 7; their plans are not edited here.
+A wins when #260 is implemented early (the order of #884 puts it before #261, #262, #309 and #310); B wins when those packages ship first. Under A the change to them is #4870; their plans are not edited here.
 
 **Class:** Dilemma
 
 </details>
 
 <details>
-<summary><strong>6. Result shape of the factory and serializer</strong></summary>
+<summary><strong>6. Result shape of event creation and serialization</strong></summary>
 
 ### Options Considered
 
@@ -146,10 +146,10 @@ A wins when #260 is implemented early (the order of #884 puts it before #261, #2
 
 ### Rationale
 
-Only A satisfies the project's rule. Errors: `cloudevents.invalid_event` is `Validation` (ADR-062 R3), `cloudevents.serialization_failed` is `Internal` (R4), `cloudevents.source_required` is `Internal` (R1 configuration).
+Only A satisfies the project's rule, whichever model Design Choice 1 picks. Errors: `cloudevents.invalid_event` is `Validation` (ADR-062 R3), `cloudevents.serialization_failed` is `Internal` (R4), `cloudevents.source_required` is `Internal` (R1 configuration).
 
 **Class:** Settled
-**Settled by:** ADR-001, `AGENTS.md` section 3, and the #260 implicit choice 3
+**Settled by:** ADR-001, ADR-062 (R1, R3, R4), `AGENTS.md` section 3, and the #260 implicit choice 3
 
 </details>
 
@@ -248,7 +248,7 @@ A wins when a service speaks one format; C wins when one service publishes both.
 
 ### Rationale
 
-A wins for interoperability with unknown consumers; B wins when filtering by attributes in SNS matters. A binary configuration on these transports fails at start-up, never silently changes the mode.
+A wins for interoperability with unknown consumers; B wins when filtering by attributes in SNS matters. A binary configuration on these transports fails at start-up, never silently changes the mode. Mechanism: each transport registration adds an `ICloudEventCarrier` descriptor (`Transport`, `SupportsBinary`) with `TryAddEnumerable`, and `AddEncinaCloudEvents` validates the configured mode against the registered descriptors at start-up, in any registration order.
 
 **Class:** Dilemma
 
@@ -268,7 +268,27 @@ A wins for interoperability with unknown consumers; B wins when filtering by att
 
 ### Rationale
 
-A wins when payloads are large; B wins when third-party CloudEvents consumers cannot decompress. It only applies once #258 is implemented.
+A wins when payloads are large; B wins when third-party CloudEvents consumers cannot decompress. It only applies once #258 is implemented. This plan owns the combination and its test (pull request 6d); the #258 plan only provides the codec.
+
+**Class:** Dilemma
+
+</details>
+
+<details>
+<summary><strong>13. Constraint of the data type (Dilemma D13)</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) `where T : class`**, as the transport publishers use | Any published message type can be wrapped | Wraps requests as well as notifications |
+| **B) `where T : INotification`**, as the issue's sketch | CloudEvents describe events, which are notifications | Commands sent through the same publishers cannot be wrapped, so automatic wrapping (Design Choice 10 A) would skip or fail them |
+
+### Chosen Option: **A, `class`** (recommended, pending the maintainer)
+
+### Rationale
+
+A wins when the publishers carry commands too; B wins when only events should ever take the CloudEvents form.
 
 **Class:** Dilemma
 
@@ -278,15 +298,15 @@ A wins when payloads are large; B wins when third-party CloudEvents consumers ca
 
 ## Implementation Phases
 
-Order: 1, 2, 3, then 4 to 6 in any order, 7 last. `Encina.Messaging` public API and manifest are edited only in Phase 1. #252, #253 and #258 edit the same publishers: rebase on whichever lands first. Settled rules in every phase: unreadable or invalid events fail the delivery or publish (`AGENTS.md` section 3); no `Message` text in logs; protocol bindings are followed where one exists (verify the AMQP, Kafka, NATS and MQTT CloudEvents bindings, attribute prefixes included, before Phase 4).
+Order: 1, 2, 3 (3a then 3b), then 4, 5 and 6a to 6c in any order, 6d after #258 and after those, 7 last. `Encina.Messaging` public API and manifest are edited only in Phase 1. The transport packages have no `PublicAPI` files and no README. #252, #253 and #258 edit the same publishers: rebase on whichever lands first. Settled rules in every phase: unreadable or invalid events fail the delivery or publish (`AGENTS.md` section 3); no `Message` text in logs; protocol bindings are followed where one exists (verify the AMQP, Kafka, NATS and MQTT CloudEvents bindings, attribute prefixes included, before Phase 4).
 
-### Phase 1: Abstractions (pull request 1, 12 files)
+### Phase 1: Abstractions (pull request 1, 14 files)
 
 <details>
 <summary>Tasks</summary>
 
 1. `src/Encina.Messaging/CloudEvents/ICloudEvent.cs` and `CloudEvent.cs` (`record CloudEvent<T>`: `SpecVersion` "1.0", `Id`, `Source` (`Uri`), `Type`, `Time`, `DataContentType`, `Subject`, `Data`, `Extensions`; extension names validated as lowercase letters and digits).
-2. `ICloudEventFactory.cs` (`Either<EncinaError, CloudEvent<T>> Create<T>(T data, string? messageId = null)`, constraint `where T : class` because publishers use it) and `ICloudEventSerializer.cs` (`Serialize`, `Deserialize` returning `Either`).
+2. `ICloudEventFactory.cs` (`Either<EncinaError, CloudEvent<T>> Create<T>(T data, string? messageId = null)`, constraint per Design Choice 13), `ICloudEventSerializer.cs` (`Serialize`, `Deserialize` returning `Either`) and `ICloudEventCarrier.cs` (Design Choice 11).
 3. `ICloudEventTransportFormatter.cs`: for a given transport binding, returns body bytes, content type and headers; and reads them back.
 4. `CloudEventErrorCodes.cs`, `CloudEventAttributeNames.cs`.
 5. PublicAPI (through `mechanical-fixer`), `.github/coverage-manifest/Encina.Messaging.json`.
@@ -308,7 +328,7 @@ REFERENCE FILES: docs/plans/amazon-eventbridge-implementation-plan-238.md (attri
 
 </details>
 
-### Phase 2: `Encina.CloudEvents` package (pull request 2, 14 files)
+### Phase 2: `Encina.CloudEvents` package (pull request 2, 15 files)
 
 <details>
 <summary>Tasks</summary>
@@ -317,7 +337,7 @@ REFERENCE FILES: docs/plans/amazon-eventbridge-implementation-plan-238.md (attri
 2. `Encina.slnx`, `Directory.Packages.props`, 2 PublicAPI files, `.github/coverage-manifest/Encina.CloudEvents.json`.
 3. `UnitTests.csproj` and `GuardTests.csproj` references, one unit and one guard test file.
 
-Targets: factory unit 95, guard 50; serializer unit 95, guard 40; options unit 100, guard 50; attribute guard 90 (guard test: empty name), unit 100.
+Targets: factory unit 95, guard 50; serializer unit 95, guard 40 (its contract and property targets arrive with their tests in 3a); options unit 100, guard 50; attribute guard 90 (guard test: empty name), unit 100.
 
 </details>
 
@@ -333,19 +353,16 @@ REFERENCE FILES: src/Encina.Messaging/CloudEvents/, docs/plans/event-mesh-implem
 
 </details>
 
-### Phase 3: Formatter, registration and observability (pull request 3, 14 files)
+### Phase 3: Formatter, registration and observability (pull requests 3a and 3b: 10 and 11 files)
 
 <details>
 <summary>Tasks</summary>
 
-1. `CloudEventTransportFormatter.cs`: structured (`application/cloudevents+json`) and binary encodings per binding; Design Choice 11.
-2. `ServiceCollectionExtensions.cs`: `AddEncinaCloudEvents` with `TryAdd*`, start-up validation (source, mode against the registered transports).
-3. `Diagnostics/CloudEventsLog.cs`: 13600 event wrapped (Debug), 13601 wrap failed (Warning, error code), 13602 event rejected on receive (Warning), 13603 unsupported mode for transport (Error).
-4. `Diagnostics/CloudEventsMetrics.cs`: counter `encina.cloudevents.events` (tags `cloudevents.event_type` only if the type is declared, `encina.cloudevents.mode`, `error.type`, tenant tag only when multi-tenancy is on, ADR-054 D4; never event ids).
-5. `EventIdRanges.cs`: `CloudEvents = (13600, 13649)`; registry row (`docs-writer`); the `AssemblyRanges` map in `EncinaEventIdAllocationTests.cs`.
-6. `ContractTests.csproj` and `PropertyTests.csproj` references; contract subclass; property round-trip test; unit DI test (`ValidateOnBuild`, `ValidateScopes`); PublicAPI; manifest.
+**3a, formatter (10 files)**: `CloudEventTransportFormatter.cs` (structured `application/cloudevents+json` and binary encodings per binding; Design Choice 11), `PublicAPI.Unshipped.txt` of `Encina.CloudEvents`, manifest, `UnitTests/CloudEvents/CloudEventTransportFormatterTests.cs`, `GuardTests/CloudEvents/CloudEventTransportFormatterGuardTests.cs`, `ContractTests/CloudEvents/CloudEventTransportFormatterContractTests.cs`, `ContractTests/CloudEvents/JsonCloudEventSerializerContractTests.cs`, `PropertyTests/CloudEvents/CloudEventRoundTripProperties.cs`, and the `ContractTests.csproj` and `PropertyTests.csproj` references.
 
-Targets: formatter unit 95, guard 40, contract 80, property 80; extensions unit 95, guard 60; log and metrics files 0.
+**3b, registration and observability (11 files)**: `ServiceCollectionExtensions.cs` (`AddEncinaCloudEvents` with `TryAdd*`, start-up validation of source and of the mode against the `ICloudEventCarrier` descriptors), `Diagnostics/CloudEventsLog.cs` (13600 event wrapped, 13601 wrap failed, 13602 event rejected on receive, 13603 unsupported mode for transport), `Diagnostics/CloudEventsMetrics.cs` (counter `encina.cloudevents.events`; tags `cloudevents.event_type` only if declared, `encina.cloudevents.mode`, `error.type`, tenant tag only when multi-tenancy is on, ADR-054 D4; never event ids), `EventIdRanges.cs` (`CloudEvents = (13600, 13649)`), `src/Encina/PublicAPI.Unshipped.txt`, the registry row (`docs-writer`), `EncinaEventIdAllocationTests.cs` (`AssemblyRanges`), the `Encina.CloudEvents` PublicAPI and manifest, `UnitTests/CloudEvents/CloudEventsRegistrationTests.cs` (`ValidateOnBuild`, `ValidateScopes`, mode check) and `GuardTests/CloudEvents/CloudEventsExtensionsGuardTests.cs`.
+
+Targets: formatter unit 95, guard 40, contract 80, property 80; serializer gains contract 80 and property 80 with the 3a tests; extensions unit 95, guard 60; log and metrics files 0.
 
 </details>
 
@@ -354,7 +371,7 @@ Targets: formatter unit 95, guard 40, contract 80, property 80; extensions unit 
 
 ```text
 CONTEXT: The serializer exists; transports need a formatter and registration.
-TASK: Add formatter, DI, logs (EventIds 13600-13603), metrics and the contract and property tests.
+TASK: Pull request 3a adds the formatter with its unit, guard, contract and property tests; 3b adds DI, logs (EventIds 13600-13603), metrics and their unit and guard tests.
 KEY RULES: Register CloudEvents (13600, 13649) first and re-check docs/plans and open plan branches; traceparent through the #132 propagator when present; no baggage (ADR-054 D4); DI test.
 REFERENCE FILES: src/Encina/Diagnostics/EventIdRanges.cs, tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs.
 ```
@@ -366,8 +383,8 @@ REFERENCE FILES: src/Encina/Diagnostics/EventIdRanges.cs, tests/Encina.UnitTests
 <details>
 <summary>Tasks</summary>
 
-1. Publishers gain `ICloudEventTransportFormatter? cloudEvents = null`; all send paths use it when present.
-2. Unit, guard (null formatter accepted), integration (read with the raw client and parse), manifests (RabbitMQ publisher unit 95, guard 20; Azure Service Bus publisher unit 90, guard 15, integration 90, contract 90, none lowered), PublicAPI, READMEs.
+1. Publishers gain `ICloudEventTransportFormatter? cloudEvents = null`; all send paths use it when present. Each registration adds its `ICloudEventCarrier` descriptor.
+2. Unit, guard (null formatter accepted), integration (read with the raw client and parse), the Azure Service Bus contract file, manifests (RabbitMQ publisher unit 95, guard 20; Azure Service Bus publisher unit 90, guard 15, integration 90, contract 90, none lowered). Files: 2 publishers, 2 registrations, 2 manifests, 2 unit, 2 guard, 2 integration, 1 contract (13).
 
 </details>
 
@@ -383,13 +400,13 @@ REFERENCE FILES: src/Encina.RabbitMQ/RabbitMQMessagePublisher.cs, src/Encina.Azu
 
 </details>
 
-### Phase 5: Kafka and NATS (pull request 5, 13 files)
+### Phase 5: Kafka and NATS (pull request 5, 12 files)
 
 <details>
 <summary>Tasks</summary>
 
 1. Same shape: Kafka headers per the Kafka binding (`ce_` prefix, to verify), message key unchanged; NATS headers per the NATS binding; JetStream publish included; `RequestAsync` is unchanged.
-2. Unit, guard, integration tests, manifests (Kafka publisher unit 95, guard 15; NATS unit 95, guard 15, integration 30), PublicAPI, READMEs.
+2. Each registration adds its `ICloudEventCarrier` descriptor; unit, guard, integration tests, manifests (Kafka publisher unit 95, guard 15; NATS unit 95, guard 15, integration 30). Files: 2 publishers, 2 registrations, 2 manifests, 2 unit, 2 guard, 2 integration (12).
 
 </details>
 
@@ -405,14 +422,16 @@ REFERENCE FILES: src/Encina.Kafka/KafkaMessagePublisher.cs, src/Encina.NATS/NATS
 
 </details>
 
-### Phase 6: MQTT, Redis Pub/Sub, SQS and SNS (pull requests 6 and 7: 12 and 11 files)
+### Phase 6: MQTT, Redis Pub/Sub, SQS and SNS, and compression (pull requests 6a to 6d: 8, 8, 7 and 14 files)
 
 <details>
 <summary>Tasks</summary>
 
-1. Pull request 6 (MQTT and Redis): publish wraps; both subscribers unwrap before the handler; invalid or unreadable events are not handed to the handler.
-2. Pull request 7 (SQS, SNS): structured mode (Design Choice 11); all send paths including FIFO and batch.
-3. Unit, guard, contract and integration tests; manifests (MQTT publisher unit 85, guard 10; Redis publisher unit 70, guard 20, integration 85; SQS unit 95, guard 10, integration 85, contract 75, none lowered); PublicAPI; READMEs.
+1. 6a MQTT (8 files): publish wraps, both subscribers unwrap before the handler, invalid or unreadable events are not handed to the handler; publisher, registration with the carrier descriptor, manifest, unit, guard, integration, contract file, `ContractTests.csproj` reference (absent today).
+2. 6b Redis Pub/Sub (8 files): the same behaviour; publisher, registration with the descriptor, `Encina.Redis.PubSub.csproj` referencing `Encina.Messaging` if #252 or #258 has not added it (the package references only `Encina` today), manifest, unit, guard, integration, contract.
+3. 6c SQS and SNS (7 files): structured mode (Design Choice 11), all send paths including FIFO and batch; publisher, registration with the descriptor, manifest, unit, guard, integration, contract.
+4. 6d compression combination (14 files, after #258): the seven publishers format first and then call `MessagePayloadCodec` (MQTT and Redis decompress, then unwrap), and seven unit test files prove that a compressed CloudEvent round-trips and that `content-encoding` is set.
+5. Manifests keep their numbers (MQTT publisher unit 85, guard 10; Redis publisher unit 70, guard 20, integration 85; SQS unit 95, guard 10, integration 85, contract 75, none lowered).
 
 </details>
 
@@ -421,14 +440,14 @@ REFERENCE FILES: src/Encina.Kafka/KafkaMessagePublisher.cs, src/Encina.NATS/NATS
 
 ```text
 CONTEXT: MQTT and Redis are the transports with Encina subscribers.
-TASK: Wrap and unwrap in MQTT and Redis; wrap in SQS and SNS.
+TASK: Wrap and unwrap in MQTT (6a) and Redis (6b); wrap in SQS and SNS (6c); after #258, combine the formatter with the codec (6d).
 KEY RULES: A failed unwrap never reaches the handler and is logged by code; SQS keeps its MessageType and MessageId attributes.
 REFERENCE FILES: src/Encina.MQTT/MQTTMessagePublisher.cs, src/Encina.Redis.PubSub/RedisPubSubMessagePublisher.cs, src/Encina.AmazonSQS/AmazonSQSMessagePublisher.cs.
 ```
 
 </details>
 
-### Phase 7: Documentation, ADR and follow-ups (pull request 8, 6 files)
+### Phase 7: Documentation, ADR and follow-ups (pull request 7, 7 files)
 
 <details>
 <summary>Tasks</summary>
@@ -436,8 +455,8 @@ REFERENCE FILES: src/Encina.MQTT/MQTTMessagePublisher.cs, src/Encina.Redis.PubSu
 1. `docs/messaging/cloudevents.md` (configuration guide), `docs/messaging/transports.md`.
 2. ADR (event model, placement, content mode; number assigned when the ADR pull request opens).
 3. `tests/Encina.BenchmarkTests/Messaging/CloudEvents.md` and `tests/Encina.LoadTests/Messaging/CloudEvents.md` (format conversion is stateless).
-4. `changelog.d/260-cloudevents.added.md`.
-5. Issue files: #238 and #310 adopt `ICloudEventSerializer` (Design Choice 5); planned transports adopt CloudEvents; #1609 consumers unwrap.
+4. `changelog.d/260-cloudevents.added.md`, `docs/INVENTORY.md`.
+5. The adoption by #238 and #310 (Design Choice 5), by the planned transports and by the #1609 consumers is #4870.
 
 </details>
 
@@ -446,7 +465,7 @@ REFERENCE FILES: src/Encina.MQTT/MQTTMessagePublisher.cs, src/Encina.Redis.PubSu
 
 ```text
 CONTEXT: Implementation is complete.
-TASK: Write guide, ADR, justification files, changelog fragment and follow-up issue files.
+TASK: Write guide, ADR, justification files, changelog fragment and the inventory entry.
 KEY RULES: English; no hand-typed figures; docs by docs-writer; never edit CHANGELOG.md.
 REFERENCE FILES: docs/messaging/transports.md, changelog.d/README.md.
 ```
@@ -483,7 +502,7 @@ Per #4790 (decided), the 12200-12999 tail is filled first; it has no free 50-id 
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.CloudEvents` (new) | 13600-13649, ids 13600-13603 | Verified free on 2026-12-04 in `docs/plans` of `origin/main` and the open `docs/plan-*` heads |
+| `Encina.CloudEvents` (new) | 13600-13649, ids 13600-13603 | No 50-id slot of the tail is free; verified free on 2026-12-07 in `docs/plans` of `origin/main` and the open `docs/plan-*` heads |
 | Transport packages | none | The formatter logs |
 
 ### Estimated File Count
@@ -506,7 +525,7 @@ Per #4790 (decided), the 12200-12999 tail is filled first; it has no free 50-id 
 
 ```text
 PROJECT CONTEXT: Encina publishers serialize typed messages themselves; CloudEvents exists only in merged plans (#238, #310, #242).
-IMPLEMENTATION OVERVIEW: PR1 abstractions; PR2 Encina.CloudEvents package over CloudNative.CloudEvents; PR3 formatter, DI, EventIds 13600-13649, metrics; PR4-7 the seven publishers (MQTT and Redis also unwrap); PR8 docs, ADR, changelog.
+IMPLEMENTATION OVERVIEW: PR1 abstractions; PR2 Encina.CloudEvents package over CloudNative.CloudEvents; PR3a formatter, PR3b DI, EventIds 13600-13649 and metrics; PR4, PR5 and PR6a-6c the seven publishers (MQTT and Redis also unwrap); PR6d compression combination; PR7 docs, ADR, changelog.
 KEY PATTERNS: Either results; opt-in registration; a failure never passes through silently; protocol bindings followed; ADR-054 D4 tenant tag; no ids in telemetry; coverage targets never lowered.
 REFERENCE FILES: src/Encina.Messaging/, src/Encina.MQTT/, src/Encina.Redis.PubSub/, docs/plans/amazon-eventbridge-implementation-plan-238.md.
 ```
@@ -536,12 +555,12 @@ REFERENCE FILES: src/Encina.Messaging/, src/Encina.MQTT/, src/Encina.Redis.PubSu
 
 ## Prerequisites & Dependencies
 
-- **#1609** (open, no plan on `main`) is required for consuming on RabbitMQ, Kafka, NATS, Azure Service Bus and SQS; this plan delivers publishing there and consuming on MQTT and Redis. #1609 must call `ICloudEventTransportFormatter` on receive (stated in an issue file).
+- **#1609** (open, no plan on `main`) is required for consuming on RabbitMQ, Kafka, NATS, Azure Service Bus and SQS; this plan delivers publishing there and consuming on MQTT and Redis. #1609 must call `ICloudEventTransportFormatter` on receive (#4870).
 - **#132** for the trace context propagator and **#725** for spans; without them the extensions are omitted and stated in the pull request.
 - **Related**: #4543 (names), #238, #310, #242, #258 (compression order), #1164, #259 (Avro).
 
 ## Next Steps
 
-1. The maintainer answers D1 to D5 and D7 to D12 when work starts.
+1. The maintainer answers D1 to D5 and D7 to D13 when work starts.
 2. Verify the protocol binding documents and the SDK version.
 3. Land Phases 1 to 7; #261 and #262 start after Phase 3.
