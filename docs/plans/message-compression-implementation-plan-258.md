@@ -2,10 +2,10 @@
 
 > **Issue**: [#258](https://github.com/dlrivada/Encina/issues/258)
 > **Type**: Feature
-> **Verified against**: origin/main `d8d526bdd` (2026-12-04)
-> **Complexity**: Medium (7 phases, 9 pull requests of 5 to 14 files)
+> **Verified against**: origin/main `83944e21c` (2026-12-07)
+> **Complexity**: Medium (7 phases, 8 pull requests of 5 to 14 files)
 > **Estimated Scope**: about 900 lines of production code and 2,000 lines of tests
-> **Family**: transport batch (#253, #258, #260, #261, #262). This plan owns `IMessageCompressor` and the payload codec.
+> **Family**: transport batch (#253, #258, #260, #261, #262). This plan owns `IMessageCompressor` and the payload codec. The combination of compression with the CloudEvents envelope (#260 Design Choice 12) is owned and tested by the #260 plan, which calls this codec.
 
 ---
 
@@ -29,7 +29,7 @@ No transport compresses a payload today. State of `origin/main`, read from the p
 
 **Affected packages**: `Encina.Messaging`, a new `Encina.Messaging.Compression.LZ4` (Design Choice 1), `Encina.RabbitMQ`, `Encina.AzureServiceBus`, `Encina.NATS`, `Encina.MQTT`, `Encina.AmazonSQS`, `Encina.Redis.PubSub`.
 
-**Provider category**: Messaging transports (10 existing, 6 planned; `AGENTS.md` section 5). Planned transports adopt the codec when they land (Pulsar and Kafka use native compression under Design Choice 3).
+**Provider category**: Messaging transports (10 existing, 6 planned; `AGENTS.md` section 5). Planned transports adopt the codec when they land (Pulsar and Kafka use native compression under Design Choice 3); #4872 tracks them, Zstd and the receive side of #1609.
 
 **How the acceptance criteria are met** (recommended options):
 
@@ -37,7 +37,7 @@ No transport compresses a payload today. State of `origin/main`, read from the p
 |--------------------|--------|
 | `IMessageCompressor` | Phase 1 |
 | GZip and Brotli | Phase 1 |
-| LZ4 (if library available) | Design Choice 1 option B, Phase 3 (option A defers it) |
+| LZ4 (if library available) | Design Choice 1 option D or B, Phase 3 (option A defers it) |
 | Conditional compression by size | Phase 2 codec |
 | `Content-Encoding` header handling | Design Choice 5, Phases 2 and 4 to 6 |
 | Compression metrics | Phase 2 |
@@ -55,14 +55,15 @@ No transport compresses a payload today. State of `origin/main`, read from the p
 | Option | Pros | Cons |
 |--------|------|------|
 | **A) GZip and Brotli only (built into .NET); LZ4 and Zstd as follow-ups** | No new dependency | The sketch's sample uses LZ4 |
-| **B) GZip and Brotli in `Encina.Messaging`; LZ4 in an opt-in satellite package `Encina.Messaging.Compression.LZ4`; Zstd as a follow-up** | Every criterion; no cost for those who do not opt in | One new package; the `K4os.Compression.LZ4` licence and version are to be verified before it is added |
+| **B) All four, LZ4 and Zstd in opt-in satellite packages** (the issue's option B) | The full table; no cost for those who do not opt in | Two new packages; the Zstd library (native binding or managed port) must be chosen |
 | **C) All four in `Encina.Messaging`** | One package | Every messaging user takes third-party libraries, against `AGENTS.md` section 1 |
+| **D) GZip and Brotli built in, LZ4 in an opt-in satellite `Encina.Messaging.Compression.LZ4`, Zstd later (#4872)** | Every acceptance criterion with one new package; the `K4os.Compression.LZ4` licence and version are to be verified first | Zstd is not delivered here |
 
-### Chosen Option: **B, built-ins plus an LZ4 satellite** (recommended, pending the maintainer)
+### Chosen Option: **D, built-ins plus an LZ4 satellite** (recommended, pending the maintainer)
 
 ### Rationale
 
-B wins when high-throughput users want LZ4; A wins when dependency count matters more than the sample. Zstd needs a library choice (a managed port against a native binding) that no criterion requires, so it goes to a follow-up issue under B and A.
+D wins when LZ4 is wanted now and the Zstd library choice can wait; B wins for high-throughput users who need Zstd from the start (Phase 3 then gains a second satellite of the same shape); A wins when dependency count matters most; C wins only if packaging overhead is judged worse than the dependency.
 
 **Class:** Dilemma
 
@@ -244,7 +245,7 @@ The issue's implicit choice 2 and the project's rule that errors are never swall
 
 ### Rationale
 
-A wins for rolling upgrades; B wins where inbound input must be strictly configured. When no codec is registered at all, a message carrying `content-encoding` fails the delivery (Design Choice 9).
+A wins for rolling upgrades; B wins where inbound input must be strictly configured. When no codec is registered at all, a message carrying `content-encoding` fails the delivery (Design Choice 9): the MQTT and Redis subscribers check the marker even with no codec, so compressed bytes never reach the JSON deserializer.
 
 **Class:** Dilemma
 
@@ -290,13 +291,33 @@ A wins for interoperability; B wins when both ends are .NET. Compression itself 
 
 </details>
 
+<details>
+<summary><strong>13. Error categories (Dilemma D13)</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) All four codes are `Internal`** (serialization and configuration failures, ADR-062 R1 and R4) | One rule; nothing in this feature is the caller's field input | A host cannot tell an oversized payload from a server fault |
+| **B) `size_limit_exceeded` is `Validation` (R3), `unknown_encoding` `InvalidRequest`, the other two `Internal`** | A client that sends bad input learns it | The limit is a setting of this service, not a field rule |
+
+### Chosen Option: **A, all `Internal`** (recommended, pending the maintainer)
+
+### Rationale
+
+A wins for message consumers, where no HTTP caller exists; B wins if the codec is also used on request payloads. Codes: `message_compression.compress_failed`, `.decompress_failed`, `.unknown_encoding`, `.size_limit_exceeded`; `FailedPrecondition` is not used (R2, before #3420).
+
+**Class:** Dilemma
+
+</details>
+
 ---
 
 ## Implementation Phases
 
-Order: Phases 1 and 2 first; Phase 3 (LZ4) any time after 1; Phases 4 to 6 after 2; Phase 7 last. `Encina.Messaging` PublicAPI and manifest are edited only in Phases 1 and 2. #252 and #253 also edit transport publishers: rebase on whichever lands first.
+Order: Phases 1 and 2 first; Phase 3 (LZ4) any time after 1; Phases 4 to 6 after 2; Phase 7 last. `Encina.Messaging` PublicAPI and manifest are edited only in Phases 1 and 2. The transport packages have no `PublicAPI` files and no README, so none is listed for them. #252 and #253 also edit transport publishers: rebase on whichever lands first.
 
-Common error codes (`MessageCompressionErrorCodes`, all `Internal`, ADR-062 R1 and R4): `message_compression.compress_failed`, `.decompress_failed`, `.unknown_encoding`, `.size_limit_exceeded`.
+Error codes and categories: Design Choice 13.
 
 ### Phase 1: Contract and built-in compressors (pull request 1, 12 files)
 
@@ -326,7 +347,7 @@ REFERENCE FILES: src/Encina.Messaging/Serialization/IMessageSerializer.cs, docs/
 
 </details>
 
-### Phase 2: Codec, registration, logging and metrics (pull request 2, 13 files)
+### Phase 2: Codec, registration, logging and metrics (pull request 2, 15 files)
 
 <details>
 <summary>Tasks</summary>
@@ -335,11 +356,12 @@ REFERENCE FILES: src/Encina.Messaging/Serialization/IMessageSerializer.cs, docs/
 2. `Compression/MessageCompressionServiceCollectionExtensions.cs`: `AddEncinaMessageCompression` with `TryAdd*` and validation at start-up (the configured token must have a compressor).
 3. `Diagnostics/MessageCompressionMetrics.cs`: histograms `encina.messaging.compression.duration` (unit `s`) and `encina.messaging.compression.ratio` (unit `1`), counters of original and compressed bytes (unit `By`), tags `encina.compression.encoding`, `encina.compression.operation`, tenant tag only when multi-tenancy is on (ADR-054 D4); no `_total` suffix.
 4. `Diagnostics/MessageCompressionLog.cs`: 13550 payload compressed (Debug), 13551 decompression failed (Warning, error code), 13552 size limit exceeded (Warning), 13553 unknown encoding (Warning, token).
-5. `EventIdRanges.cs`: `MessagingCompression = (13550, 13599)`; registry row through `docs-writer`.
-6. PublicAPI for `Encina` and `Encina.Messaging`, manifest.
-7. Tests: unit codec, unit DI (`ValidateOnBuild`, `ValidateScopes`), guard codec and extensions.
+5. `EventIdRanges.cs`: `MessagingCompression = (13550, 13599)`; registry row through `docs-writer`; `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs`: add the range to `AssemblyRanges["Encina.Messaging"]`.
+6. `Compression/ContentEncodingMarker.cs`: public static helper that tells whether a carrier value marks a compressed payload; subscribers use it even when no codec is registered.
+7. PublicAPI for `Encina` and `Encina.Messaging`, manifest.
+8. Tests: unit codec, unit DI (`ValidateOnBuild`, `ValidateScopes`), guard codec and extensions, `PropertyTests/Messaging/Compression/CodecThresholdProperties.cs` (below, at and above `MinSizeBytes`).
 
-Targets: codec unit 95, guard 50 (guard tests: constructor and null arguments); extensions unit 95, guard 60; metrics and log files 0 (recorded through the codec tests).
+Targets: codec unit 95, guard 50 (guard tests: constructor and null arguments), property 80 (threshold boundary); marker unit 100, guard 50; extensions unit 95, guard 60; metrics and log files 0 (recorded through the codec tests).
 
 </details>
 
@@ -385,7 +407,9 @@ REFERENCE FILES: src/Encina.Messaging/Compression/, an existing satellite packag
 <summary>Tasks</summary>
 
 1. Publishers gain `MessagePayloadCodec? codec = null`; RabbitMQ sets `BasicProperties.ContentEncoding`; Azure Service Bus sets the `content-encoding` application property on send, publish and schedule. A compression failure returns a `Left` and nothing is sent.
-2. Unit tests (publish with and without codec, below threshold, failure), guard tests (null codec is accepted), contract/integration additions, both manifests (RabbitMQ publisher unit 95, guard 20; Azure Service Bus publisher unit 90, guard 15, integration 90, contract 90, none lowered), both READMEs and PublicAPI files.
+2. Unit tests (publish with and without codec, below threshold, failure), guard tests (null codec is accepted), contract and integration additions (with the `ContractTests.csproj` reference to `Encina.RabbitMQ`, absent today), both manifests (RabbitMQ publisher unit 95, guard 20; Azure Service Bus publisher unit 90, guard 15, integration 90, contract 90, none lowered).
+
+Files: 2 publishers, 2 manifests, 2 unit, 2 guard, 2 integration, 2 contract, `ContractTests.csproj` (13).
 
 </details>
 
@@ -395,20 +419,20 @@ REFERENCE FILES: src/Encina.Messaging/Compression/, an existing satellite packag
 ```text
 CONTEXT: The codec is registered by AddEncinaMessageCompression; publishers resolve it optionally.
 TASK: Compress on publish in RabbitMQ and Azure Service Bus, with tests.
-KEY RULES: Nothing changes when no codec is registered; failures are Left; never lower a coverage target; tests execute real publisher code.
+KEY RULES: Publishing is unchanged when no codec is registered (subscribers still reject marked payloads, Phases 5 and 6); failures are Left; never lower a coverage target; tests execute real publisher code.
 REFERENCE FILES: src/Encina.RabbitMQ/RabbitMQMessagePublisher.cs, src/Encina.AzureServiceBus/AzureServiceBusMessagePublisher.cs.
 ```
 
 </details>
 
-### Phase 5: NATS and MQTT (pull request 6, 14 files)
+### Phase 5: NATS and MQTT (pull request 6, 10 files)
 
 <details>
 <summary>Tasks</summary>
 
 1. NATS: compress in `PublishAsync`, `JetStreamPublishAsync` and the request path; decompress the `RequestAsync` reply through the codec; header `content-encoding`.
-2. MQTT: compress in `PublishAsync`; both subscription types decompress before `Deserialize` and fail the delivery per Design Choice 9; user property.
-3. Unit, guard, integration tests (MQTT round trip through a broker), manifests (NATS publisher unit 95, guard 15, integration 30; MQTT publisher unit 85, guard 10, none lowered), READMEs, PublicAPI.
+2. MQTT: compress in `PublishAsync`; both subscription types decompress before `Deserialize` and fail the delivery per Design Choice 9; user property. With no codec registered they check `ContentEncodingMarker` and fail the delivery for a marked message; a unit test covers a marked message with no codec.
+3. Unit, guard, integration tests (MQTT round trip through a broker), manifests (NATS publisher unit 95, guard 15, integration 30; MQTT publisher unit 85, guard 10, none lowered). Files: 2 publishers, 2 manifests, 2 unit, 2 guard, 2 integration (10).
 
 </details>
 
@@ -424,15 +448,15 @@ REFERENCE FILES: src/Encina.NATS/NATSMessagePublisher.cs, src/Encina.MQTT/MQTTMe
 
 </details>
 
-### Phase 6: SQS, SNS and Redis Pub/Sub (pull request 7, 14 files)
+### Phase 6: SQS, SNS and Redis Pub/Sub (pull request 7, 11 files)
 
 <details>
 <summary>Tasks</summary>
 
 1. SQS and SNS: all send paths including batch and FIFO; base64 when smaller (Design Choice 6); attribute `content-encoding`; the SQS attribute limit of 10 per message is checked.
-2. Redis: the wrapper gains an encoding field; both subscribe methods decompress.
-3. Unit, guard, integration (Redis; LocalStack for SQS), manifests (SQS unit 95, guard 10, integration 85, contract 75; Redis unit 70, guard 20, integration 85, none lowered), READMEs, PublicAPI.
-4. `Encina.Redis.PubSub.csproj` references `Encina.Messaging` if not already added.
+2. Redis: the wrapper gains an encoding field; both subscribe methods decompress, and with no codec registered they fail a message whose wrapper is marked (unit test).
+3. Unit, guard, integration (Redis; LocalStack for SQS), manifests (SQS unit 95, guard 10, integration 85, contract 75; Redis unit 70, guard 20, integration 85, none lowered).
+4. `Encina.Redis.PubSub.csproj` references `Encina.Messaging` if not already added. Files: 2 publishers, 1 project file, 2 manifests, 2 unit, 2 guard, 2 integration (11).
 
 </details>
 
@@ -450,15 +474,17 @@ REFERENCE FILES: src/Encina.AmazonSQS/AmazonSQSMessagePublisher.cs, src/Encina.R
 
 ### Phase 7: Benchmarks, documentation and ADR (pull request 8, 7 files)
 
+Files: benchmark, load justification, guide, ADR, `transports.md`, `docs/INVENTORY.md`, changelog fragment.
+
 <details>
 <summary>Tasks</summary>
 
 1. `tests/Encina.BenchmarkTests/Messaging/CompressionBenchmarks.cs` per algorithm and level (`BenchmarkSwitcher`, results in `artifacts/performance/`).
 2. `tests/Encina.LoadTests/Messaging/Compression.md`: stateless compressors.
 3. `docs/messaging/compression.md` (configuration, Kafka and Pulsar native settings, limits), ADR (number assigned when the ADR pull request opens), `docs/messaging/transports.md`, `changelog.d/258-message-compression.added.md`.
-4. Follow-up issue: planned transports adopt the codec; Zstd compressor.
+4. `docs/INVENTORY.md`. Planned transports, Zstd and the #1609 receive side stay in #4872.
 
-Documentation by `docs-writer`, the fragment by `mechanical-fixer`. Pull request 9 is the follow-up split if Phase 6 passes 15 files after rebasing (move Redis out).
+Documentation by `docs-writer`, the fragment by `mechanical-fixer`.
 
 </details>
 
@@ -502,7 +528,7 @@ Per #4790 (decided), the 12200-12999 tail is filled first; it has no free 50-id 
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.Messaging` (`MessagingCompression`, new) | 13550-13599, ids 13550-13553 | Verified free on 2026-12-04 in `docs/plans` of `origin/main` and the open `docs/plan-*` heads; 13500-13549 is #253 |
+| `Encina.Messaging` (`MessagingCompression`, new) | 13550-13599, ids 13550-13553 | No 50-id slot of the tail is free; verified free on 2026-12-07 in `docs/plans` of `origin/main` and the open `docs/plan-*` heads; 13500-13549 is #253 |
 | Transport packages | none | The codec logs; transports add no message |
 
 ### Estimated File Count
@@ -557,12 +583,13 @@ REFERENCE FILES: src/Encina.Messaging/, src/Encina.MQTT/MQTTMessagePublisher.cs,
 
 - **#252** first for `EncinaKafkaOptions.CompressionType` (Design Choice 3) and because it edits the same publishers.
 - **#725** for spans (metrics of this plan stand alone).
-- **#1609** is not a blocker: publish-side compression works for every publisher; receive-side decompression for RabbitMQ, Kafka, NATS, Azure Service Bus and SQS exists only when #1609 adds consumers, which must call the codec (state this in #1609).
+- **#1609** is not a blocker: publish-side compression works for every publisher; receive-side decompression for RabbitMQ, Kafka, NATS, Azure Service Bus and SQS exists only when #1609 adds consumers, which must call the codec (#4872).
+- **#260** uses this codec for compressed CloudEvents and owns that combination (its Design Choice 12).
 - **Related**: #253 (same publishers), #3379, #122, #599, #239.
-- **Follow-ups to open**: planned transports adopt the codec; Zstd compressor.
+- **Follow-up**: #4872 (planned transports, Zstd, #1609 receive side).
 
 ## Next Steps
 
-1. The maintainer answers D1, D2, D3, D5 to D8 and D10 to D12 when work starts.
+1. The maintainer answers D1, D2, D3, D5 to D8 and D10 to D13 when work starts.
 2. Verify the LZ4 library licence and the MQTT user-property support.
 3. Land #252, then Phases 1 to 7.
