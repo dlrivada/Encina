@@ -167,16 +167,26 @@ public sealed class AwsSecretsManagerServiceCollectionExtensionsTests
         return services.BuildServiceProvider().GetRequiredService<IAmazonSecretsManager>();
     }
 
+    // The SDK keeps explicitly supplied credentials in the non-public ExplicitAWSCredentials
+    // property of AmazonServiceClient; it is null when the default credential chain is used.
+    private static AWSCredentials? GetExplicitCredentials(AmazonSecretsManagerClient client) =>
+        (AWSCredentials?)typeof(AmazonServiceClient)
+            .GetProperty("ExplicitAWSCredentials", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)!
+            .GetValue(client);
+
     [Fact]
     public void CreateClient_WithCredentialsAndRegion_UsesRegionOnDefaultConfig()
     {
+        var credentials = new BasicAWSCredentials("fake-access-key", "fake-secret-key");
+
         using var client = (AmazonSecretsManagerClient)ResolveRealClient(aws =>
         {
-            aws.Credentials = new BasicAWSCredentials("fake-access-key", "fake-secret-key");
+            aws.Credentials = credentials;
             aws.Region = RegionEndpoint.EUWest1;
         });
 
         client.Config.RegionEndpoint.ShouldBe(RegionEndpoint.EUWest1);
+        GetExplicitCredentials(client).ShouldBeSameAs(credentials);
     }
 
     [Fact]
@@ -184,12 +194,15 @@ public sealed class AwsSecretsManagerServiceCollectionExtensionsTests
     {
         var config = new AmazonSecretsManagerConfig { ServiceURL = "http://localhost:4566" };
 
+        var credentials = new BasicAWSCredentials("fake-access-key", "fake-secret-key");
+
         using var client = (AmazonSecretsManagerClient)ResolveRealClient(aws =>
         {
-            aws.Credentials = new BasicAWSCredentials("fake-access-key", "fake-secret-key");
+            aws.Credentials = credentials;
             aws.ClientConfig = config;
         });
 
+        GetExplicitCredentials(client).ShouldBeSameAs(credentials);
         client.Config.ShouldBeSameAs(config);
         client.Config.ServiceURL.ShouldBe("http://localhost:4566/");
         client.Config.RegionEndpoint.ShouldBeNull();
@@ -200,13 +213,16 @@ public sealed class AwsSecretsManagerServiceCollectionExtensionsTests
     {
         var config = new AmazonSecretsManagerConfig { ServiceURL = "http://localhost:4566" };
 
+        var credentials = new BasicAWSCredentials("fake-access-key", "fake-secret-key");
+
         using var client = (AmazonSecretsManagerClient)ResolveRealClient(aws =>
         {
-            aws.Credentials = new BasicAWSCredentials("fake-access-key", "fake-secret-key");
+            aws.Credentials = credentials;
             aws.ClientConfig = config;
             aws.Region = RegionEndpoint.USWest2;
         });
 
+        GetExplicitCredentials(client).ShouldBeSameAs(credentials);
         client.Config.ShouldBeSameAs(config);
         config.RegionEndpoint.ShouldBe(RegionEndpoint.USWest2);
     }
@@ -222,6 +238,8 @@ public sealed class AwsSecretsManagerServiceCollectionExtensionsTests
 
         using var client = (AmazonSecretsManagerClient)ResolveRealClient(aws => aws.ClientConfig = config);
 
+        // No explicit credentials are held, so the client resolves them through the default chain.
+        GetExplicitCredentials(client).ShouldBeNull();
         client.Config.ShouldBeSameAs(config);
         client.Config.ServiceURL.ShouldBe("http://localhost:4566/");
     }
