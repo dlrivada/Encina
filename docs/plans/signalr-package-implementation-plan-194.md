@@ -23,6 +23,7 @@
 |--------------|-------|-------|
 | Broadcaster implementation | Exists, delivers to nobody | #3371 (delivery), #3373 (personal data), #3374 (placeholders); push result and targeted sends: **this plan** |
 | `EncinaHub` base class | Exists | Done by #3677; camelCase #3372; client error text #3370; error contract: **this plan** |
+| Per-type authorization of inbound calls | Nothing (only authenticated or anonymous) | #2404 (open; slices #3677 and #3678 are done, this part has no slice issue yet); needs the identity of #3367. Not planned here |
 | Group management with tenant isolation | Nothing | #3376 (spike, `needs-decision`) |
 | `[BroadcastToSignalR]` | Exists | #3371, #3374, #3375 (registration), #3791 |
 | Error handling mapped to `HubException` | Result envelope | **This plan** (choice 5), after #3370 |
@@ -39,14 +40,14 @@ The plan finishes what remains of #194 after the real-time bug and test issues: 
 
 **Scope**: about 350 lines of production code and 700 of tests. **Affected packages**: `Encina.SignalR`, `Encina.OpenTelemetry` (source and meter registration). **Provider category**: none. The database, caching and transport matrices do not apply to the code; how SignalR is classified in `AGENTS.md` section 5 is open in #3379.
 
-**Dependence on #3377 (choice 1)**: no phase is independent of it, because option D (defer after 1.0) cancels all four. The table says what each of the other options does to them.
+**Dependence on #3377 (choice 1)**: no phase is independent of it, because option D (defer after 1.0) cancels all four. The phases of each option, in order:
 
-| Phase | A (harden all) | B (broadcast-only package) | C (remove inbound) | D (defer) |
-|-------|----------------|----------------------------|--------------------|-----------|
-| 1 push result | as written | in the new package | as written | dropped |
-| 2 targeted sends | as written | in the new package | as written | dropped |
-| 3 inbound hub | error contract | no inbound code in the package; replaced by removal | replaced by removal | dropped |
-| 4 tests and docs | as written | without hub calls | without hub calls | dropped |
+| Option | Phases | Notes |
+|--------|--------|-------|
+| A (harden all) | 1, 2, 3 (error contract), 4 | Per-type authorization (#2404) must also land before the inbound hub counts as hardened |
+| B (broadcast-only package) | A package-split PR first, then 1 and 2 in the new package, then 4 for the push side | The plan is re-planned after the decision: package name, file lists and where the inbound code lives are left open. Nothing is deleted on the strength of this plan, and Phase 3 is not run as written |
+| C (remove inbound) | 1, 2, 3 (removal), 4 without hub calls | The inbound dispatch is deleted |
+| D (defer) | none | SPEC-000 amendment instead |
 
 ---
 
@@ -59,7 +60,7 @@ The plan finishes what remains of #194 after the real-time bug and test issues: 
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Harden everything for 1.0**: inbound dispatch and push, with allow-list, identity, tenancy, personal data handling and scale-out guidance | Browser clients call commands and queries through Encina, as #194 describes; the allow-list and authentication gate already exist (#3677) and identity is planned (#3367) | Largest scope (rated XL by the spike); many dependencies |
+| **A) Harden everything for 1.0**: inbound dispatch and push, with allow-list, per-type authorization, identity, tenancy, personal data handling and scale-out guidance | Browser clients call commands and queries through Encina, as #194 describes; the allow-list and authentication gate already exist (#3677) and identity is planned (#3367) | Largest scope (rated XL by the spike); many dependencies |
 | **B) Split a broadcast-only package**, inbound dispatch a later opt-in | Wins when the real need is pushing events to browsers; inbound security work leaves the push package | A second package; inbound is built later or never |
 | **C) Remove the inbound dispatch now**, keep `IHubContext` broadcasting | Wins when the smallest change and least risk matter | The commands-over-WebSocket story of #194 is lost; merged work (#3677) is deleted |
 | **D) Defer the package after 1.0** with an exclusion in SPEC-000 section 6 | Wins when 1.0 capacity is needed elsewhere | Contradicts SPEC-000 DEC-009 unless the spec is amended; the existing package must be shipped or hidden |
@@ -68,7 +69,7 @@ The plan finishes what remains of #194 after the real-time bug and test issues: 
 
 ### Rationale
 
-The most expensive inbound safeguard (deny-all allow-list) is already merged and the identity design is written, so A costs less than when the spike was drafted, and it is the only option that keeps #194's "bidirectional" purpose. B is better if no known application calls commands over the hub.
+The deny-all allow-list is already merged and the identity design is written, so A costs less than when the spike was drafted (per-type authorization, #2404, is still to be built), and it is the only option that keeps #194's "bidirectional" purpose. B is better if no known application calls commands over the hub.
 
 Class: Dilemma
 
@@ -163,17 +164,17 @@ Class: Dilemma
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Host allow-list, deny-all by default, authentication required unless a type opts out and the opt-out is logged** | Already merged (#3677); fails closed | The host lists every type |
+| **A) Host allow-list, deny-all by default, authentication required unless a type opts out and the opt-out is logged, plus per-type authorization** | Fails closed; the allow-list and authentication parts are merged (#3677) | The host lists every type; per-type authorization is not built yet (#2404) and needs #3367 |
 | **B) Execute any type name an anonymous client sends** (the behavior before #3677) | No registration | Eliminated: any caller runs any request |
 
 ### Chosen Option: **A**
 
 ### Rationale
 
-The rules eliminate B under every option of choice 1, including B and C, where there is simply no inbound path. No later work may reintroduce name-based type resolution.
+The rules eliminate B under every option of choice 1; where no inbound path exists, the rule has nothing to apply to. No later work may reintroduce name-based type resolution. Per-type authorization is owned by #2404, not by this plan.
 
 Class: Settled
-Settled by: `AGENTS.md` section 3 (gates fail closed); the elimination comment of 2026-10-17 on #2404
+Settled by: `AGENTS.md` section 3 (gates fail closed); the elimination comment of 2026-10-17 on #2404 (allow-list plus per-type authorization)
 
 </details>
 
@@ -220,7 +221,7 @@ Settled by: `AGENTS.md` section 3 (Railway Oriented Programming; errors never sw
 </details>
 
 <details>
-<summary><strong>9. The client never receives handler error text</strong></summary>
+<summary><strong>9. By default the client receives no handler error text</strong></summary>
 
 ### Options Considered
 
@@ -233,10 +234,36 @@ Settled by: `AGENTS.md` section 3 (Railway Oriented Programming; errors never sw
 
 ### Rationale
 
-Holds under every option (without inbound dispatch there is no response). The fix is #3370; Phase 3 builds on it. Whether a development-only detail opt-in survives is #3370's to settle.
+Holds under every option (without inbound dispatch there is no response). The fix is #3370; Phase 3 builds on it. #3370 expects an explicit development-only opt-in for details; its shape is that issue's work.
 
 Class: Settled
-Settled by: #2649 (closed: the same defect class fixed for the HTTP API template); SPEC-002 DEC-006
+Settled by: #3370 (expected behavior); #2649 (closed: REST precedent, the same defect class fixed for the HTTP API template)
+
+</details>
+
+<details>
+<summary><strong>10. Error categories of the push errors</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) The categorized `EncinaErrors.Create` overload, one category per code** | Hosts map the error without reading the code text | One more value to choose per code |
+| **B) The category-less overload** | Shorter | The category is guessed from the code text and the overload is being removed |
+
+### Chosen Option: **A**
+
+### Rationale
+
+| Code | Category | Why |
+|------|----------|-----|
+| `signalr.push_refused` (no or empty targets) | `Internal` | A wiring or configuration fault of the server |
+| `signalr.hub_unavailable` (no hub context) | `Internal` | A wiring fault |
+| `signalr.serialization_failed` | `Internal` | A serialization failure |
+| `signalr.push_failed` (the send threw) | `Unavailable` | A dependency (connection or backplane) failed |
+
+Class: Trivial
+Settled by: ADR-062 (the category definitions of `ErrorCategory`)
 
 </details>
 
@@ -246,18 +273,20 @@ Settled by: #2649 (closed: the same defect class fixed for the HTTP API template
 
 Common prerequisites for every phase: choices 1 to 3 answered; #3378 (real-host tests) and #3371 (delivery) merged. Every PR stays within 15 files and 1500 changed lines.
 
-### Phase 1: Push result and observability (PR 1, 14 files). Blocked by choices 1 and 2
+### Phase 1: Push result and observability (PR 1, 15 files). Blocked by choices 1 and 2 and by #3371 D-4
 
 <details>
 <summary>Tasks</summary>
 
 1. `src/Encina.SignalR/SignalRNotificationBroadcaster.cs`: `Task<Either<EncinaError, Unit>> BroadcastAsync<TNotification>(TNotification notification, CancellationToken cancellationToken = default) where TNotification : notnull` on the interface and the class. A skipped broadcast (disabled, no attribute, condition false) is `Right`; refused targets, a missing hub context and a send exception are `Left`; `OperationCanceledException` from the caller's token propagates. Add `ArgumentNullException.ThrowIfNull` for the constructor arguments and `notification`. Keep every method at CRAP <= 10.
-2. New `src/Encina.SignalR/SignalRErrorCodes.cs` (public static class): `signalr.push_refused`, `signalr.hub_unavailable`, `signalr.push_failed`. Errors are built with `EncinaErrors.Create` and carry the type name only.
-3. `SignalRNotificationBehavior.cs` (`SignalRBroadcastHandler<TNotification>`): consume the `Either`. Choice 2 A: record and return `Right`; B: return the `Left`; C: this phase is re-planned (storage).
+2. New `src/Encina.SignalR/SignalRErrorCodes.cs` (public static class): `signalr.push_refused`, `signalr.hub_unavailable`, `signalr.serialization_failed`, `signalr.push_failed`. Errors are built with the categorized `EncinaErrors.Create` overload (categories in choice 10) and carry the type name only.
+3. `SignalRNotificationBehavior.cs` (`SignalRBroadcastHandler<TNotification>`): add `ArgumentNullException.ThrowIfNull` for `broadcaster`, `logger` and `notification`; consume the `Either`. Choice 2 A: record and return `Right`; B: return the `Left`; C: this phase is re-planned (storage).
 4. `SignalRDiagnostics.cs` (new, or extended if #3367 created it): `ActivitySource` and `Meter` `Encina.SignalR`; counter `encina.signalr.pushes` with tags `outcome` and `error.code`; span `encina.signalr.push`.
 5. `src/Encina.OpenTelemetry/ServiceCollectionExtensions.cs`: `AddSource("Encina.SignalR")`, `AddMeter("Encina.SignalR")` (skip if #3367 added them).
-6. `PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.SignalR.json`, `Encina.OpenTelemetry.json`, changelog fragment `changelog.d/194-signalr-push-result.changed.md`, and under choice 2 A a new ADR (next free number) recording the exception. `Log.cs` keeps 4601, 4603, 4611 and 4614 and logs through `ForLogging()`.
-7. Tests: `SignalRNotificationBroadcasterTests.cs`, `SignalRBroadcastHandlerTests.cs` (every outcome, cancellation, no target value in any log record), `tests/Encina.GuardTests/SignalR/SignalRGuardTests.cs` (the new checks).
+6. `PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.SignalR.json`, `Encina.OpenTelemetry.json`, changelog fragment `changelog.d/194-signalr-push-result.changed.md`, and under choice 2 A a new ADR (next free number) recording the exception, with its row in `docs/architecture/adr/index.md`. `Log.cs` keeps 4601, 4603, 4611 and 4614 and logs through `ForLogging()`.
+7. Tests: `SignalRNotificationBroadcasterTests.cs`, `SignalRBroadcastHandlerTests.cs` (every outcome, cancellation, no target value in any log record), `tests/Encina.GuardTests/SignalR/SignalRGuardTests.cs` (null `serviceProvider`, `options`, `logger` and `notification` of the broadcaster; null `broadcaster`, `logger` and `notification` of the handler; one valid construction of each and one `BroadcastAsync` of a notification without the attribute).
+
+The 15 files are: the 5 production sources (broadcaster, error codes, handler, diagnostics, `Log.cs`), the OpenTelemetry registration, PublicAPI, 2 manifests, the changelog fragment, the ADR, the ADR index and 3 test files. That is the limit: if another file is needed, move the diagnostics, the OpenTelemetry registration and its manifest into a PR 1b.
 
 **Callers of the changed interface, all in this PR**: `SignalRBroadcastHandler<TNotification>` and the tests above. `SignalRHealthCheck` only resolves the interface. Grep `ISignalRNotificationBroadcaster` again before starting: #248 and #4595 plan work in this package.
 
@@ -277,7 +306,7 @@ REFERENCE FILES: src/Encina.SignalR/SignalRNotificationBroadcaster.cs; SignalRNo
 
 ---
 
-### Phase 2: Targeted sends (PR 2, 7 files). Blocked by choices 1 and 4, #3373 and #3376
+### Phase 2: Targeted sends (PR 2, 7 files). Blocked by choices 1 and 4, #3371 D-4, #3373 and #3376
 
 <details>
 <summary>Tasks</summary>
@@ -305,7 +334,7 @@ REFERENCE FILES: src/Encina.SignalR/SignalRNotificationBroadcaster.cs; Broadcast
 
 ---
 
-### Phase 3: Inbound hub error contract, or its removal (PR 3, 8 files; 13 for removal). Blocked by choices 1 and 5, #3370 and #3367
+### Phase 3: Inbound hub, error contract (option A) or removal (option C) (PR 3, 8 files for A; 14 for C). Blocked by choice 1; option A also by choice 5, #3370 and #3367
 
 <details>
 <summary>Tasks</summary>
@@ -317,7 +346,16 @@ REFERENCE FILES: src/Encina.SignalR/SignalRNotificationBroadcaster.cs; Broadcast
 3. `PublicAPI.Unshipped.txt` (only if a signature changes), manifest, changelog `changelog.d/194-signalr-hub-errors.changed.md`.
 4. Tests: `EncinaHubTests.cs`, `EncinaHubAllowListTests.cs`, `SignalRGuardTests.cs`. Close the `MediatorHub` part of #1796 if it is still open.
 
-**Choice 1 B or C** (removal): delete `MediatorHub.cs`, `HubTypeRegistration.cs`, `SignalRAllowListStartupCheck.cs`; remove `AllowRequest`, `AllowNotification` and `IncludeDetailedErrors` from `SignalROptions.cs`; update `ServiceCollectionExtensions.cs`, `PublicAPI.Unshipped.txt`, the manifest, the affected tests and a `removed` fragment. No `[Obsolete]`, no shim. Option B's new package is planned as its own PR before this one.
+**Choice 1 C** (removal; choice 5 does not apply, #3370 and #3367 are not needed for it):
+
+1. Delete `MediatorHub.cs`, `HubTypeRegistration.cs`, `SignalRAllowListStartupCheck.cs`.
+2. `Log.cs`: remove the hub and allow-list messages (4606-4610, 4612, 4613); two of them take `HubMessageKind`, declared in the deleted file. 4611 stays.
+3. `SignalROptions.cs` (remove `AllowRequest`, `AllowNotification`, `IncludeDetailedErrors`), `ServiceCollectionExtensions.cs`, `PublicAPI.Unshipped.txt`, the manifest, a `removed` fragment.
+4. Tests: `EncinaHubTests.cs`, `EncinaHubAllowListTests.cs`, `ServiceCollectionExtensionsTests.cs`, `SignalROptionsTests.cs`, `SignalRGuardTests.cs`. No `[Obsolete]`, no shim.
+
+Deleting the startup check removes the natural place for the #3791 startup log of `AllowBroadcastToAll`. That opt-out must still be logged (`AGENTS.md` section 3): if #3791 has landed, keep the class reduced to that log instead of deleting it; if not, #3791 needs a new home.
+
+**Choice 1 B**: not run. Where the inbound code goes is decided with B and re-planned then. **Choice 1 D**: not run.
 
 </details>
 
@@ -326,7 +364,7 @@ REFERENCE FILES: src/Encina.SignalR/SignalRNotificationBroadcaster.cs; Broadcast
 
 ```text
 CONTEXT: EncinaHub.PublishNotification discards the Either of IEncina.Publish. #3370 and #3367 are merged. Read the maintainer's answers to choices 1 and 5.
-TASK: Choice 1 A: surface publish failures per choice 5 and add log 4620. Choice 1 B or C: remove the inbound dispatch completely.
+TASK: Choice 1 A: surface publish failures per choice 5 and add log 4620. Choice 1 C: remove the inbound dispatch completely, including its Log.cs messages. Choice 1 B or D: stop; this phase does not run.
 KEY RULES: no handler message or exception text to the client; resolve against the allow-list before deserializing; denied and unknown names answer alike; no [Obsolete]; grep every use of removed types.
 REFERENCE FILES: src/Encina.SignalR/MediatorHub.cs; SignalROptions.cs; Log.cs; tests/Encina.UnitTests/SignalR/EncinaHubTests.cs.
 ```
@@ -366,13 +404,15 @@ Current manifest values in brackets. Each target is reached by tests in the PR t
 
 | File | PR | unit | guard | integration (PR 4) | Justification |
 |------|----|------|-------|--------------------|---------------|
-| `SignalRNotificationBroadcaster.cs` [unit 95] | 1, 2 | 95 | 60 | 60 | Unit covers every outcome; guard calls the constructor and each public method; the real host drives the sends |
-| `SignalRNotificationBehavior.cs` [unit by default] | 1 | 95 | 50 | 50 | Small handler: both outcomes and its guard checks |
+| `SignalRNotificationBroadcaster.cs` [unit 95] | 1, 2 | 95 | 15 | 60 | Argument calls reach the constructor, the argument checks and one skipped broadcast, a small part of the file; the send paths are unit and integration behavior |
+| `SignalRNotificationBehavior.cs` [unit by default] | 1 | 95 | 30 | 50 | Guard calls reach the constructor and the `notification` check added in Phase 1; the outcome handling is unit behavior |
 | `SignalRErrorCodes.cs` (new) | 1 | 0 | 0 | 0 | Constants only, no executable code |
-| `SignalRDiagnostics.cs` (new or from #3367) | 1 | 90 | 50 | 0 | Listener tests read span and counter; internal, reached by guard calls |
+| `SignalRDiagnostics.cs` (new or from #3367) | 1 | 90 | 0 | 0 | Static instruments and recording methods without argument checks: nothing for an argument test to call |
 | `Log.cs` [unit 0] | 1, 2, 3 | 0 | 0 | 0 | Source-generated delegates, excluded from coverage |
 | `MediatorHub.cs` [unit 95, guard 15] | 3 | 95 | 15 | 50 | Unit covers every path; guard covers the constructor |
 | `Encina.OpenTelemetry/ServiceCollectionExtensions.cs` [unit 90, guard 35] | 1 | 90 | 35 | 0 | Two registration lines in an existing method |
+
+The guard values 15 and 30 are estimates, not measurements: each PR measures with `coverage-report.cs` and sets a higher value if its argument calls reach more.
 
 ---
 
@@ -423,7 +463,7 @@ Current manifest values in brackets. Each target is reached by tests in the PR t
 ```text
 PROJECT CONTEXT: Encina, .NET 10 / C# 14, pre-1.0, no compatibility. Encina.SignalR exists; #194 asks for what is left. Blocked by #3377: read the maintainer's answers to choices 1 to 5 first.
 
-IMPLEMENTATION OVERVIEW: (1) BroadcastAsync returns Either and the push is traced and counted; (2) SendToUserAsync and SendToGroupAsync; (3) inbound hub error contract, or removal of inbound dispatch; (4) real-host tests, README, guide with chat example, records. Four pull requests.
+IMPLEMENTATION OVERVIEW (option A or C of choice 1; B is re-planned, D drops all): (1) BroadcastAsync returns Either and the push is traced and counted; (2) SendToUserAsync and SendToGroupAsync; (3) inbound hub error contract (A) or removal of inbound dispatch (C); (4) real-host tests, README, guide with chat example, records. Four pull requests.
 
 KEY PATTERNS: fail closed; explicit audience; no user ids, group names, payloads or error messages in logs, tags or client responses; cancellation propagates; every implementer and caller of a changed interface in the same PR; EventIds 4619-4620; per-file targets of the plan.
 
@@ -455,7 +495,8 @@ REFERENCE FILES: src/Encina.SignalR/*.cs; tests/Encina.UnitTests/SignalR/*.cs; t
 
 ## Prerequisites & Dependencies
 
-- **Blocking**: #3377 (all phases). Phase 2 also #3373 and #3376. Phase 3 also #3370 and #3367. All phases #3378 and #3371 (whose hub-type binding is its own open choice).
+- **Blocking**: #3377 (all phases). Phase 2 also #3373 and #3376. Phase 3 also #3370 and #3367. All phases #3378 and #3371. Under option A, per-type authorization (#2404) must land before the inbound hub counts as hardened.
+- **#3371 D-4 (open, how the broadcaster learns the hub type)**: option (d) drops the declarative broadcaster, so Phases 1 and 2 are dropped or reshaped; option (a), `AddEncinaSignalR<THub>()` with a broadcaster per hub type, changes the registration, the constructor and the DI tests of Phase 1 and makes the targeted sends of Phase 2 per hub; (b) and (c) change the resolution inside the broadcaster.
 - **Advisable before**: #3374, #3375, #3372.
 - **Overlaps to re-check**: #248 (adds a SignalR observer), #4595 (clears the broadcaster caches), #4322 and the #3667 result-union migration (ADR-064: `Either` signatures here may change), #4859 (edits the PublicAPI file), #3379 (classification of the bridge packages).
 - After the maintainer decides #3377, rewrite the body of #194 against these answers.
