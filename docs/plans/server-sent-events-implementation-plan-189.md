@@ -16,12 +16,12 @@ Facts checked on `origin/main` (`6e779becf`):
 - No `IStreamQuery`, `StreamAsync`, `SseItem` or `ServerSentEvents` code exists in `src/`.
 - `EncinaContextMiddleware` binds **no identity** to a GET whose `Accept` lists `text/event-stream` (`ConnectionRequestDetector`); the request runs under the anonymous connection marker. `CreateInboundRequestInfo()` is the documented opt-in.
 - `AmbientRequestContext.Flow` reinstalls the holder of the **first** enumeration step on every later step. A scope opened per item therefore leaves one `IEncina.Stream` dispatch anonymous after its first item; identity lasts only while the scope that saw the first `MoveNextAsync` is alive (#1705 plan, "Streams").
-- No `IStreamPipelineBehavior` ships in `src/`. `AuthorizationPipelineBehavior` and the validation behavior implement `IPipelineBehavior<,>` only, so `[Authorize]` on a stream request type and its validators are **ignored** by `IEncina.Stream` today.
+- No `IStreamPipelineBehavior` ships in `src/`. Every gate behavior (ASP.NET Core and `Encina.Security` authorization, ABAC, consent, NIS2, anti-tampering and the rest) and the validation behavior implement `IPipelineBehavior<,>` only, so their attributes and validators are **ignored** by `IEncina.Stream` today (#4897).
 - Stream responses are not PII-masked (#1840, open).
 
 **Standards**: WHATWG HTML "Server-sent events" (`text/event-stream`, `Last-Event-ID`, `retry`), RFC 9457 for failures before the stream starts, ADR-062 for error categories.
 
-**Affected packages**: `Encina.AspNetCore`; `Encina` (core) only for the EventId range registration.
+**Affected packages**: `Encina.AspNetCore`; `Encina` (core) only for the EventId range registration; `Encina.OpenTelemetry` only to subscribe the new source and meter.
 
 **Provider category**: none (HTTP delivery). Cloud: SSE over AWS Lambda or Azure Functions is not covered; those hosts have their own response models.
 
@@ -60,7 +60,7 @@ A wins when the goal is delivery over HTTP. B wins if the maintainer wants CQRS 
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) One inbound scope around the enumeration of that one dispatch, ended at `MaxConnectionDuration`** (the client reconnects and is authenticated again) | Handlers and behaviors see the caller and tenant for every item; staleness of the principal is bounded | #1705 D2 says "per event or per dispatch, never around the whole stream"; one dispatch here is the whole response, so the maintainer must confirm that reading or amend it |
+| **A) One inbound scope around the enumeration of that one dispatch, ended at `MaxConnectionDuration` or at the authentication ticket's expiry, whichever is first** (the client reconnects and is authenticated again) | Handlers and behaviors see the caller and tenant for every item; staleness of the principal is bounded | #1705 D2 says "per event or per dispatch, never around the whole stream"; one dispatch here is the whole response, so the maintainer must confirm that reading or amend it |
 | **B) The dispatch stays under the anonymous connection marker; the endpoint authorizes at connect and passes the user and tenant as request properties** | Follows #1705 literally; no identity outlives a request | Identity gates, tenancy and audit inside the stream see anonymous; handlers must trust request properties |
 | **C) No `IStreamRequest`: the endpoint sends one `IEncina.Send` per event, each in its own scope** | Follows #1705 literally with live identity per event | Only polling-shaped sources; core streaming is unused |
 
@@ -157,23 +157,32 @@ A wins with a handful of endpoints; B with many streams that share one event env
 </details>
 
 <details>
-<summary><strong>7. Authorization of the endpoint and <code>[Authorize]</code> on a stream request (Dilemma D7)</strong></summary>
+<summary><strong>7. Authorization of the endpoint and gates a stream would skip (Dilemma D7)</strong></summary>
+
+### Rules that hold under every option
+
+`IEncina.Stream` runs none of the `IPipelineBehavior<,>` gates (#4897), so the mapping never silently skips one (AGENTS.md section 3, gates fail closed):
+
+1. The endpoint requires authorization by default; the opt-out is explicit and logged.
+2. **Gate attributes.** The mapping inspects `TRequest`, `TItem` and the public properties of both. Any attribute that implements `IAuthorizeData`, or is declared in an `Encina` assembly, is a gate unless it is on a closed list of attributes that are safe to skip: `Encina.Security.AllowAnonymousAttribute`, `CacheAttribute`, `AcceptStaleReadsAttribute`. A gate that the chosen option does not enforce makes the mapping throw at startup. The rule names no attribute of another package, so a new gate attribute is refused without a change here.
+3. **Auto-applied policies.** With `AuthorizationConfiguration.AutoApplyPolicies`, a stream request would get `DefaultQueryPolicy` (it is not a command). The endpoint never maps with that policy unenforced: a default other than the required-authentication policy is enforced by the chosen option or the mapping throws. The explicit logged `AllowAnonymous` opt-out overrides global require-authentication defaults.
+4. A test per family proves the refusal or enforcement: ASP.NET Core (`[Authorize]`, `[ResourceAuthorize]`); `Encina.Security` (`RequirePermission`, `RequireRole`, `RequireAllRoles`, `RequireClaim`, `RequireOwnership`, `DenyAnonymous`); ABAC (`RequirePolicy`, `RequireCondition`); anti-tampering (`RequireSignature`); NIS2 (`RequireMFA`, `NIS2Critical`); consent and GDPR (`RequireConsent`, `LawfulBasis`, `RestrictProcessing`); other compliance (DPIA, residency and transfer, processor, AI Act, privacy by design); resilience (`RateLimit`); property level (encryption, PII, sanitization); auto-applied policies.
+
+Limit: attributes of the application or of third parties, and gate behaviors that need no attribute, cannot be detected; the guide says so.
 
 ### Options Considered
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `RequireAuthorization()` by default, explicit logged `AllowAnonymous()` opt-out; mapping a request type that carries `[Authorize]` or `[ResourceAuthorize]` throws at startup** | Fails closed; no silently ignored attribute | Attribute-style authorization is unavailable for streams until a stream behavior exists |
-| **B) Same default; copy `[Authorize]` policies and roles to the endpoint metadata; `[ResourceAuthorize]` throws** | Attributes keep working over SSE | A second evaluation path that can drift from the pipeline's (elevation gate, auto-applied policies) |
-| **C) Same default; first deliver an authorization `IStreamPipelineBehavior`, then map attributed types** | One authorization path for every transport | A prerequisite feature that blocks SSE |
+| **A) Enforce nothing but the endpoint requirement: every gate attribute throws, and so does a non-authentication auto-applied policy** | One simple rule; no second evaluation path | Attribute-style gates are unavailable for streams until stream behaviors exist |
+| **B) Copy `[Authorize]` policies and roles, and the auto-applied policy, to the endpoint metadata; every other gate throws** | ASP.NET Core attributes keep working over SSE | A second evaluation path that can drift from the pipeline's (elevation gate) |
+| **C) First deliver stream behaviors for the gate families (#4897), then map the types they cover; the rest throw** | One enforcement path for every transport | A prerequisite that blocks SSE |
 
-Mapping an attributed type and ignoring the attribute is not an option, and neither is an anonymous default: security gates fail closed.
-
-### Chosen Option: **A - refuse attributed types** (recommended, pending the maintainer)
+### Chosen Option: **A - refuse gated types** (recommended, pending the maintainer)
 
 ### Rationale
 
-A is the smallest safe form. B wins if applications already annotate their stream queries; C if stream authorization is wanted outside HTTP too. The gap in core is reported in the follow-up issue file listed in Next Steps. The default requirement and the refusal to ignore hold under every option.
+A is the smallest safe form. B wins if applications already annotate their stream queries with ASP.NET Core attributes; C if stream gates are wanted outside HTTP too. The core gap is #4897.
 
 - Class: Dilemma
 
@@ -186,7 +195,7 @@ A is the smallest safe form. B wins if applications already annotate their strea
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) The endpoint calls `ValidationOrchestrator.ValidateAsync` when one is registered, before dispatch** | Same validators as `Send`; a 400 before any byte is streamed | Validation of streams happens only over this mapping |
+| **A) The endpoint calls `ValidationOrchestrator.ValidateAsync` when one is registered, inside the identity scope and before the first `MoveNextAsync`, with that scope's context** | Same validators as `Send`; a 400 before any byte is streamed | Validation of streams happens only over this mapping |
 | **B) A core stream validation behavior first** | Applies on every transport | Core work that this issue does not otherwise need |
 
 ### Chosen Option: **A - validate in the endpoint** (recommended, pending the maintainer)
@@ -274,19 +283,20 @@ REFERENCE FILES: src/Encina.AspNetCore/{ProblemDetailsExtensions,ServiceCollecti
 
 </details>
 
-### Phase 2: Endpoint mapping, identity and gates (PR 2, 10 files)
+### Phase 2: Endpoint mapping, identity and gates (PR 2, 13 files)
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
 1. `ServerSentEvents/EncinaSseEndpointExtensions.cs`:
    `RouteHandlerBuilder MapEncinaServerSentEvents<TRequest,TItem>(this IEndpointRouteBuilder endpoints, string pattern, Func<HttpContext, string?, TRequest> requestFactory, Action<EncinaSseEndpointOptions<TItem>>? configure = null) where TRequest : IStreamRequest<TItem>`.
-   The second factory argument is `Last-Event-ID` (null when absent or over 256 characters). At mapping time: throw `InvalidOperationException` when `AddEncinaSse` was not called or when `TRequest` carries `[Authorize]` or `[ResourceAuthorize]` (D7); apply `RequireAuthorization()` unless `AllowAnonymous` is set, and log 60705 when it is.
-2. `ServerSentEvents/EncinaSseEndpointOptions.cs`: `EventType` (default `message`), `EventId` selector, `AllowAnonymous`.
-3. `ServerSentEvents/EncinaSseResult.cs`: `internal sealed class : IResult`. Order: validate (D8); if `ConnectionRequestDetector.IsConnectionRequest`, open `IRequestContextScopeFactory.RunInboundAsync(context.CreateInboundRequestInfo(), ...)` and do all of the rest inside `work` (D2); take the first step of `IEncina.Stream` (D3); then execute `TypedResults.ServerSentEvents(...)` inside the same delegate. A refused scope answers 403 for the identity-ambiguity codes and 500 otherwise, as the middleware does, with no claim value. The linked token combines `RequestAborted`, the host stopping token and the maximum duration.
+   The second factory argument is `Last-Event-ID` (null when absent or over 256 characters). At mapping time: throw `InvalidOperationException` when `AddEncinaSse` was not called or when choice 7 rules 2 or 3 refuse the types; apply `RequireAuthorization()` unless `AllowAnonymous` is set. An endpoint convention (`Finally`) logs 60705 whenever the built endpoint carries `IAllowAnonymous`, so a chained `.AllowAnonymous()` is logged too.
+2. `ServerSentEvents/EncinaSseEndpointOptions.cs`: `EventType` (default `message`), `EventId` selector, `AllowAnonymous`. `ServerSentEvents/EncinaSseGateScanner.cs` (internal): choice 7 rules 2 and 3.
+3. `ServerSentEvents/EncinaSseResult.cs`: `internal sealed class : IResult`. Order: if `ConnectionRequestDetector.IsConnectionRequest`, open `IRequestContextScopeFactory.RunInboundAsync(context.CreateInboundRequestInfo(), ...)` and do all of the rest inside `work` (D2); validate (D8) with the context `work` receives (without a new scope, the ambient context of the middleware); take the first step of `IEncina.Stream` (D3); then execute `TypedResults.ServerSentEvents(...)` inside the same delegate. A refused scope answers 403 for the identity-ambiguity codes and 500 otherwise, as the middleware does, with no claim value. The linked token combines `RequestAborted`, the host stopping token and the maximum duration.
 4. `ServerSentEvents/EncinaSseDiagnostics.cs`: `ActivitySource` and `Meter` `Encina.AspNetCore.ServerSentEvents`; counters `encina.sse.streams` (tag `outcome`) and `encina.sse.events`; no identity or payload tags.
+   `src/Encina.OpenTelemetry/ServiceCollectionExtensions.cs` (modify): `AddSource` and `AddMeter` for that name, since sources are subscribed by explicit name.
 5. `PublicAPI.Unshipped.txt`, manifest, changelog fragment `189-server-sent-events.added.md`.
-6. Tests: `EncinaSseEndpointTests.cs` (unit: mapping refusals, scope opened only for connection requests, refused scope), additions to `EncinaSseGuardTests.cs`, and `tests/Encina.IntegrationTests/Web/ServerSentEventsEndpointTests.cs` (TestServer: items and ids; 401 anonymous; user and tenant claim visible on the **third** item; validation 400; first-step `Left` ProblemDetails; mid-stream `error` event without message; `Last-Event-ID`; client abort cancels the handler).
+6. Tests: `EncinaSseGateRefusalTests.cs` (unit: one case per family of choice 7 rule 4, and the closed safe list), `EncinaSseEndpointTests.cs` (unit: mapping, logged anonymous opt-out, scope opened only for connection requests, validator sees the caller and tenant, refused scope), additions to `EncinaSseGuardTests.cs`, and `tests/Encina.IntegrationTests/Web/ServerSentEventsEndpointTests.cs` (TestServer: items and ids; 401 anonymous; user and tenant claim visible on the **third** item; validation 400; first-step `Left` ProblemDetails; mid-stream `error` event without message; `Last-Event-ID`; client abort cancels the handler).
 
 </details>
 
@@ -296,7 +306,7 @@ REFERENCE FILES: src/Encina.AspNetCore/{ProblemDetailsExtensions,ServiceCollecti
 ```text
 CONTEXT: Phase 1 delivered options, the event iterator and logs. A GET with Accept text/event-stream has no identity (ConnectionRequestDetector). AmbientRequestContext.Flow keeps the first step's holder, so identity lives only while that scope is alive.
 TASK: Execute the Phase 2 "Tasks" list.
-KEY RULES: fail closed (authorization by default; attributed request types refuse to map; refused scope never dispatches); enumerate IEncina.Stream entirely inside the scope delegate; never capture HttpContext in the handler; no EncinaError.Message in logs, tags or events beyond the ProblemDetails rule; assert identity on a later item, not only the first.
+KEY RULES: fail closed (authorization by default; apply the four rules of choice 7, with a test per gate family; refused scope never dispatches); validate inside the scope delegate before the first MoveNextAsync; enumerate IEncina.Stream entirely inside the scope delegate; never capture HttpContext in the handler; no EncinaError.Message in logs, tags or events beyond the ProblemDetails rule; assert identity on a later item, not only the first.
 REFERENCE FILES: src/Encina.AspNetCore/{ConnectionRequestDetector,EncinaContextMiddleware,HttpContextInboundRequestExtensions}.cs, src/Encina/Core/AmbientRequestContext.cs, src/Encina/Identity/IRequestContextScopeFactory.cs, src/Encina/Validation/ValidationOrchestrator.cs
 ```
 
@@ -329,19 +339,20 @@ REFERENCE FILES: src/Encina.AspNetCore/README.md, docs/en/guides/TESTING.md, AGE
 
 ### Per-file coverage targets
 
-Added to `.github/coverage-manifest/Encina.AspNetCore.json` (`-` = flag not applicable). Guard tests reach public members only: `Encina.AspNetCore` has no `InternalsVisibleTo` for `Encina.GuardTests`.
+Added to `.github/coverage-manifest/Encina.AspNetCore.json` (`-` = flag not applicable). Internal types are visible to `Encina.GuardTests` (`Properties/AssemblyInfo.cs`); a guard 0 below means the file checks no argument.
 
 | File (`ServerSentEvents/`) | Unit | Guard | Integration | Justification |
 |------|:----:|:-----:|:-----------:|---------------|
-| `EncinaSseOptions.cs` | 90 | 0 | - | Auto-properties with no parameters for a guard to check |
-| `EncinaSseOptionsValidator.cs` | 95 | 0 | - | Internal type, unreachable from guard tests; every branch has a unit case |
-| `EncinaSseServiceCollectionExtensions.cs` | 95 | 60 | - | Registration proven by the DI test; guard covers the null check |
-| `EncinaSseEventStream.cs` | 90 | 0 | 70 | Internal iterator; all outcomes driven with a fake clock |
+| `EncinaSseOptions.cs` | 90 | 0 | - | Auto-properties with no argument checks |
+| `EncinaSseOptionsValidator.cs` | 95 | 0 | - | No argument checks: the options framework always passes the instance |
+| `EncinaSseServiceCollectionExtensions.cs` | 95 | 60 | - | Registration proven by the DI test; guard tests run the null check and a default call |
+| `EncinaSseEventStream.cs` | 90 | 0 | 70 | No argument checks (arguments are checked at the public boundary) |
 | `EncinaSseLog.cs` | 0 | 0 | - | Source-generated `[LoggerMessage]` partials |
-| `EncinaSseEndpointExtensions.cs` | 90 | 60 | 80 | Mapping refusals in unit tests; guard covers arguments |
-| `EncinaSseEndpointOptions.cs` | 90 | 0 | - | Auto-properties only |
-| `EncinaSseResult.cs` | 85 | 0 | 80 | Internal; the disconnect race needs the TestServer path |
-| `EncinaSseDiagnostics.cs` | 90 | 0 | - | Internal instruments read with a meter listener |
+| `EncinaSseEndpointExtensions.cs` | 90 | 25 | 80 | Guard tests reach the argument checks only; the mapping logic is unit and integration work |
+| `EncinaSseGateScanner.cs` | 95 | 0 | - | No argument checks; one unit case per gate family |
+| `EncinaSseEndpointOptions.cs` | 90 | 0 | - | Auto-properties with no argument checks |
+| `EncinaSseResult.cs` | 85 | 0 | 80 | No argument checks; the disconnect race needs the TestServer path |
+| `EncinaSseDiagnostics.cs` | 90 | 0 | - | Instruments with no argument checks |
 
 ---
 
@@ -377,9 +388,9 @@ Added to `.github/coverage-manifest/Encina.AspNetCore.json` (`-` = flag not appl
 
 | Category | Files | Notes |
 |----------|-------|-------|
-| Production (`src/Encina.AspNetCore/ServerSentEvents/`) | 9 | all new |
-| Core and registry | 4 | range, PublicAPI, registry, allocation test |
-| Tests | 4 | unit 2, guard 1, integration 1 |
+| Production (`src/Encina.AspNetCore/ServerSentEvents/`) | 10 | all new |
+| Core, registry and OpenTelemetry | 5 | range, PublicAPI, registry, allocation test, source and meter subscription |
+| Tests | 5 | unit 3, guard 1, integration 1 |
 | PublicAPI, manifest, changelog | 3 | |
 | Docs and justifications | 5 | |
 
@@ -393,7 +404,7 @@ Added to `.github/coverage-manifest/Encina.AspNetCore.json` (`-` = flag not appl
 ```text
 PROJECT CONTEXT: Encina, .NET 10 / C# 14, pre-1.0, Either<EncinaError,T>, host package Encina.AspNetCore. Rules in AGENTS.md. Dilemmas D1, D2, D3, D4, D6, D7, D8, D9 are recommended and pending the maintainer: do not start until answered.
 IMPLEMENTATION OVERVIEW: Issue #189 in three pull requests: (1) options, event iterator, logs, EventIds 60700-60749; (2) MapEncinaServerSentEvents with identity scope, authorization, validation and diagnostics; (3) documentation.
-KEY PATTERNS: build on IStreamRequest; one inbound scope around one stream dispatch with a maximum duration; RequireAuthorization by default; ProblemDetails before the stream, one terminal error event after; TimeProvider for heartbeat and duration; no EncinaError.Message in logs or events outside the Development guard; guard tests in Encina.GuardTests; per-file numeric targets; CRAP <= 10.
+KEY PATTERNS: build on IStreamRequest; one inbound scope around one stream dispatch with a maximum duration; RequireAuthorization by default; every gate the stream would skip refuses the mapping (choice 7, #4897); validate inside the identity scope; ProblemDetails before the stream, one terminal error event after; TimeProvider for heartbeat and duration; no EncinaError.Message in logs or events outside the Development guard; guard tests in Encina.GuardTests; per-file numeric targets; CRAP <= 10.
 REFERENCE FILES: src/Encina.AspNetCore/{ConnectionRequestDetector,EncinaContextMiddleware,HttpContextInboundRequestExtensions,ProblemDetailsExtensions}.cs, src/Encina/Core/{Encina.Stream,AmbientRequestContext}.cs, docs/plans/security-context-population-implementation-plan-1705.md
 ```
 
@@ -416,7 +427,7 @@ REFERENCE FILES: src/Encina.AspNetCore/{ConnectionRequestDetector,EncinaContextM
 | 9 | Idempotency | ❌ | A GET stream; `Last-Event-ID` is resume, not deduplication, and the handler owns it |
 | 10 | Multi-Tenancy | ✅ | Tenant from the claim or trusted header flows through the scope (D2); a tenant resolved from route or subdomain is not available here (documented) |
 | 11 | Module Isolation | ❌ | The stream pipeline is unchanged |
-| 12 | Audit Trail | ⏭️ | Auditing stream dispatches needs a stream audit behavior; part of the issue file of Next Steps item 2 |
+| 12 | Audit Trail | ⏭️ | Auditing stream dispatches needs a stream audit behavior: #4897 |
 
 ---
 
@@ -426,7 +437,8 @@ REFERENCE FILES: src/Encina.AspNetCore/{ConnectionRequestDetector,EncinaContextM
 |--------------|-------|--------|
 | #1705 request identity model | On `main` | Provides the scope factory and the connection marker; D2 asks how its D2 rule reads for a stream dispatch |
 | No SPIKE | - | No open SPIKE or ADR must precede: #3377 is about `Encina.SignalR` only |
-| #1840 stream PII masking | Open | Not blocking; applications that mask PII must not expose such streams until it is fixed |
+| #4897 stream requests skip gates, validation and audit | Open | Not blocking: the mapping refuses what it would skip (choice 7); D7 option C depends on it |
+| #1840 stream PII masking | Open | Not blocking; item types carrying PII attributes are refused (choice 7), masking by other means does not run |
 | #3426 published error codes | Open | The `error` event follows whatever ProblemDetails publishes |
 | #191 problem details | Planned | If it lands first, reuse its builder for the event data |
 
@@ -435,5 +447,5 @@ REFERENCE FILES: src/Encina.AspNetCore/{ConnectionRequestDetector,EncinaContextM
 ## Next Steps
 
 1. The maintainer answers D1, D2, D3, D4, D6, D7, D8 and D9 when work on #189 starts; answers go into `## Maintainer Decisions`.
-2. The orchestrator opens `artifacts/issues/stream-requests-skip-authorization-validation.md` (core gap found by this plan: authorization, validation and audit do not run for stream requests).
+2. #4897 (gates, validation and audit do not run for stream requests) is already open; D7 option C waits for it.
 3. Brief the three pull requests in order after the answers.
