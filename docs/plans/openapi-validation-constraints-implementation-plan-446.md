@@ -3,7 +3,7 @@
 > **Issue**: [#446](https://github.com/dlrivada/Encina/issues/446) - [FEATURE] OpenAPI/Swagger Integration (Encina.OpenApi)
 > **Type**: Feature
 > **Milestone**: v0.18.0 - Integration & Platform Capabilities
-> **Sibling**: [#198](https://github.com/dlrivada/Encina/issues/198) (plan `docs/plans/openapi-error-documentation-implementation-plan-198.md`). **The #198 plan owns every shared piece**: `Encina.AspNetCore.OpenApi`, `AddEncinaOpenApi`, `AddEncinaTransformers`, the problem schema, the error declarations and EventIds 60750-60799. This plan only adds on top.
+> **Sibling**: [#198](https://github.com/dlrivada/Encina/issues/198) (plan `docs/plans/openapi-error-documentation-implementation-plan-198.md`). **The #198 plan owns every shared piece**: `Encina.AspNetCore.OpenApi`, `AddEncinaTransformers` (settled in its register row C9), `AddEncinaOpenApi` (only if its Design Choice 8 answers B; nothing here depends on it), the problem schema, the error declarations and EventIds 60750-60799. This plan only adds on top.
 > **Governing decision**: [#2514](https://github.com/dlrivada/Encina/issues/2514), comment of 2026-10-21
 > **Complexity**: Medium (3 pull requests)
 > **Estimated Scope**: ~300 lines of production code, ~700 lines of tests, ~200 lines of documentation
@@ -42,7 +42,7 @@
 | `Asp.Versioning.OpenApi` | 10.2.3 | MIT; only a `net10.0` group, depending on `Microsoft.OpenApi` `[2.7.5, 3.0.0)`, which conflicts with the 3.x model the `net11.0` framework package uses |
 | `Scalar.AspNetCore` 3.4.3, `Swashbuckle.AspNetCore.SwaggerUI` 11.0.1 | latest | MIT; UI only, named in the how-to |
 
-**Unverified**: the behavior and rule coverage of the MicroElements package; the members of `FluentValidation`'s `IValidatorDescriptor` and rule components needed to detect conditions and rule sets in 12.1.1; how `Microsoft.OpenApi` 3.x represents `ExclusiveMinimum` (expected as a numeric string); how the schema transformer context exposes the JSON property of a CLR member.
+**Unverified**: the behavior and rule coverage of the MicroElements package; the members of `FluentValidation`'s `IValidatorDescriptor` and rule components needed to detect conditions and rule sets in 12.1.1; how `Microsoft.OpenApi` 3.x represents `ExclusiveMinimum` (expected as a numeric string); how the schema transformer context exposes the JSON property of a CLR member, and whether it can tell a root request schema from a nested or response use (if it cannot, an operation and a document transformer do that part).
 
 ---
 
@@ -191,22 +191,27 @@ JSON Schema 2020-12, which OpenAPI 3.1 uses, has numeric `exclusiveMinimum` and 
 
 ### Register of defaults and semantics
 
+Rows C1 to C4, C7 to C9 and Design Choice 6 are acceptance conditions for **both** options of Design Choice 2: under B, the contract and document tests of Phase 2 must pass against the third-party mapper, and B is not acceptable if they cannot.
+
 | Id | Choice | Class | Basis |
 |----|--------|-------|-------|
-| C1 | Only unconditional rules of the default rule set are written; a rule with `When`/`Unless`, a custom or asynchronous predicate, or an unknown validator is skipped and logged at Debug (rule and type names only) | Settled | #446 Motivation 3 (the schema matches the behavior): a conditional constraint stated as unconditional is false |
+| C1 | A rule with `When`/`Unless`, a rule outside the default rule set, a custom or asynchronous predicate or an unknown validator writes no constraint (under choice 2 A each skip is logged at Debug, rule and type names only) | Settled | #446 Motivation 3 (the schema matches the behavior): a conditional constraint stated as unconditional is false |
 | C2 | Severity is ignored: warning rules are written too, because `FluentValidationProvider` turns every failure into a rejection | Settled | #446 Motivation 3; `src/Encina.FluentValidation/FluentValidationProvider.cs` |
-| C3 | Closed list: `NotNull`/`NotEmpty` add `required` (and `minLength: 1` or `minItems: 1`); `Length`, `MinimumLength`, `MaximumLength`; the four comparisons and `InclusiveBetween`/`ExclusiveBetween` with constant numeric values; `Matches` as `pattern` only without regex options; `EmailAddress` as `format: email` | Settled | https://spec.openapis.org/oas/v3.1.0 (keywords exist for these only); register row C1 for the rest |
+| C3 | Rules that must be written correctly (under choice 2 A this is the closed list): `NotNull` adds `required` only; `NotEmpty` adds `required` and, for strings and collections, `minLength: 1` or `minItems: 1`; `Length`, `MinimumLength`, `MaximumLength`; the four comparisons and `InclusiveBetween`/`ExclusiveBetween` with constant numeric values; `Matches` as `pattern` only without regex options and only for the portable subset (literals, bracket classes, `^`, `$`, quantifiers, alternation, plain groups). Inline options, `\A`, `\z`, shorthand classes and other .NET-only constructs write nothing, since JSON Schema reads ECMA-262. The contract test records that .NET `$` also accepts a final newline | Settled | https://spec.openapis.org/oas/v3.1.0 (`pattern` is ECMA-262); #446 Motivation 3 |
 | C4 | Several validators of one type combine to the strictest bound, as all of them run | Settled | `FluentValidationProvider` runs every registered validator |
 | C5 | No new schema customization attribute: the framework's attributes and transformers already customize schemas | Settled | #2514 ("on top of the native transformers"); `AGENTS.md` §3 |
 | C6 | No Swagger UI or Scalar dependency; the how-to shows one | Settled | `AGENTS.md` §1 (pay-for-what-you-use); #446 marks the UI optional |
 | C7 | A validator that cannot be constructed makes the document request fail (logged by exception type, rethrown), never a document silently without constraints | Settled | `AGENTS.md` §3 (errors are never swallowed; `ForLogging()`) |
 | C8 | Validator error messages are never written into the document | Settled | `AGENTS.md` §3 (message text is not published) |
+| C9 | Constraints are written only on root request schemas: a request body, or parameters bound from, a type implementing `IRequest<TResponse>`, because the server runs only the validators of the request type. A nested type with its own standalone validator, a response type and a DTO that is not the request get nothing; child validators wired with `SetValidator` are outside the list of row C3 and write nothing | Settled | `FluentValidationProvider.ValidateAsync<TRequest>` and `ValidationPipelineBehavior`; #446 Motivation 3 |
+| C10 | `EmailAddress`: FluentValidation's default check is much looser than `format: email`. Option A: write no format. Option B: write `format: email` (an annotation in JSON Schema 2020-12) | Dilemma (recommended, pending the maintainer): option A | A never states more than the server checks; B wins when SDK users want the semantic hint |
+| C11 | A request type whose schema component is also used by a response or nested elsewhere (row C9 forbids constraints there). Option A: write no constraints on the shared component and log it. Option B: give the request body its own schema copy with the constraints | Dilemma (recommended, pending the maintainer): option A | A keeps the component names stable for SDKs; B keeps the constraints at the price of a second type |
 
 ---
 
 ## Implementation Phases
 
-Each phase is one pull request. Prerequisite for all: #198 Phase 1 merged; Phase 2 also needs #198 Phase 2 (the range registration pattern and the shared documentation).
+Each phase is one pull request. Prerequisites in the #198 plan: Phase 1 needs its Phase 1; Phase 2 needs its Phase 2; Phase 3 needs its Phase 4, which creates the feature page edited here. `AddEncinaTransformers` exists whatever #198 Design Choice 8 answers.
 
 ### Phase 1: Package and rule mapping
 
@@ -215,17 +220,20 @@ Each phase is one pull request. Prerequisite for all: #198 Phase 1 merged; Phase
 
 1. Create `src/Encina.AspNetCore.OpenApi.FluentValidation/` with the project file (references `Encina.AspNetCore.OpenApi`, `FluentValidation`), `PublicAPI.Shipped.txt`, `PublicAPI.Unshipped.txt`; add to `Encina.slnx`.
 2. `FluentValidationOpenApiExtensions.cs`: `OpenApiOptions AddEncinaFluentValidationConstraints(this OpenApiOptions options)`.
-3. `FluentValidationSchemaTransformer.cs` (internal `IOpenApiSchemaTransformer`): for the schema's CLR type, resolve every `IValidator<T>` from a new scope of the context's services and apply the mapper to the matching JSON properties. Types with no validator are untouched.
+3. `FluentValidationSchemaTransformer.cs` (internal `IOpenApiSchemaTransformer`): for root request schemas only (rows C9 and C11), resolve every `IValidator<T>` of the request type from a new scope of the context's services and apply the mapper to the matching JSON properties. Other schemas and types with no validator are untouched.
 4. `FluentValidationRuleMapper.cs` (internal): register rows C1 to C4 and choice 6, over `IValidatorDescriptor`.
 5. Manifest `.github/coverage-manifest/Encina.AspNetCore.OpenApi.FluentValidation.json`; references from `Encina.UnitTests` and `Encina.GuardTests`.
-6. Tests: `FluentValidationRuleMapperTests.cs` (one case per rule, skipped cases, singleton and scoped validators, a DI test with `ValidateOnBuild` and `ValidateScopes`); `FluentValidationOpenApiExtensionsGuardTests.cs` (null options, one valid call).
+6. Tests: `FluentValidationRuleMapperTests.cs` (one case per rule, skipped cases including non-portable patterns, a nested type with a standalone validator, a request type shared with a response, singleton and scoped validators, a DI test with `ValidateOnBuild` and `ValidateScopes`); `FluentValidationOpenApiExtensionsGuardTests.cs` (null options, one valid call).
 7. `changelog.d/446-openapi-fluentvalidation-constraints.added.md`.
 
-| File | Unit | Guard | Justification |
-|------|------|-------|---------------|
-| `FluentValidationOpenApiExtensions.cs` | 100 | 100 | one check and one registration |
-| `FluentValidationSchemaTransformer.cs` | 95 | 0 | internal, not visible to `Encina.GuardTests` |
-| `FluentValidationRuleMapper.cs` | 95 | 0 | internal; every rule and skip path is a unit case |
+Targets are final; contract, property and integration values enter the manifest in Phase 2 with their tests.
+
+| File | Unit | Guard | Contract | Property | Integration | Justification |
+|------|------|-------|----------|----------|-------------|---------------|
+| `FluentValidationOpenApiExtensions.cs` | 100 | 100 | 50 | 0 | 80 | one check and one registration; no data to vary; the document test registers through it |
+| `FluentValidationSchemaTransformer.cs` | 95 | 0 | 60 | 0 | 70 | internal, not visible to `Encina.GuardTests`; selection of schemas has no generated-data rule |
+| `FluentValidationRuleMapper.cs` | 95 | 0 | 70 | 40 | 40 | internal; property covers the comparison and length families; one document uses a subset of rules |
+| `Diagnostics/FluentValidationOpenApiLogMessages.cs` (Phase 2) | 0 | 0 | 0 | 0 | 0 | source-generated, no coverable lines |
 
 13 files, about 700 lines.
 
@@ -252,10 +260,9 @@ REFERENCE FILES: src/Encina.FluentValidation/{FluentValidationProvider,ServiceCo
 2. `tests/Encina.ContractTests/AspNetCore.OpenApi/FluentValidationConstraintContractTests.cs`: for each supported rule, a value the document allows passes `FluentValidationProvider` and a value just outside is rejected.
 3. `tests/Encina.PropertyTests/AspNetCore.OpenApi/FluentValidationConstraintPropertyTests.cs` (FsCheck): for random bounds and values, validator verdict equals the verdict of the written bound.
 4. `tests/Encina.IntegrationTests/AspNetCore.OpenApi/FluentValidationOpenApiDocumentIntegrationTests.cs` (`TestServer`, no database).
-5. Project references in the three test projects; manifest contract and property targets: mapper contract 70 and property 40 (the comparison and length families), transformer contract 60.
-6. Justification files for load and benchmark tests (`tests/Encina.LoadTests/AspNetCore.OpenApi/FluentValidationConstraints.md`, same under `Encina.BenchmarkTests`).
+5. Project references in the three test projects; raise the manifest to the contract, property and integration targets of the Phase 1 table.
 
-14 files, about 500 lines.
+13 files, about 500 lines.
 
 </details>
 
@@ -264,7 +271,7 @@ REFERENCE FILES: src/Encina.FluentValidation/{FluentValidationProvider,ServiceCo
 
 ```text
 CONTEXT: Encina issue #446, Phase 1 merged.
-TASK: Add logs 60800-60801 with their range, contract, property and TestServer tests, justification files and manifest targets.
+TASK: Add logs 60800-60801 with their range, contract, property and TestServer tests and manifest targets.
 KEY RULES: re-check 60800-60849 against the registry, docs/plans, remote plan branches and open PR diffs; tests run real validators and the real transformer; never log values or validator messages.
 REFERENCE FILES: src/Encina/Diagnostics/EventIdRanges.cs, docs/engineering/eventid-block-registry.md, tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs.
 ```
@@ -279,8 +286,10 @@ REFERENCE FILES: src/Encina/Diagnostics/EventIdRanges.cs, docs/engineering/event
 1. Package `README.md`.
 2. `docs/features/openapi-documentation.md` (created by #198): constraints, authentication (choice 4), versioned documents (choice 5), a UI example (register row C6).
 3. `ROADMAP.md` and `docs/INVENTORY.md`: the #446 entries name the delivered package and where the other criteria went.
+4. Justification files for load and benchmark tests (`tests/Encina.LoadTests/AspNetCore.OpenApi/FluentValidationConstraints.md`, same under `Encina.BenchmarkTests`).
+5. The how-to says that constraints and patterns from validators become public in the document, and that bounds a validator reads from tenant or request data in its constructor are those of the instance built for the document request.
 
-4 files, about 250 lines.
+6 files, about 300 lines.
 
 </details>
 
@@ -289,7 +298,7 @@ REFERENCE FILES: src/Encina/Diagnostics/EventIdRanges.cs, docs/engineering/event
 
 ```text
 CONTEXT: Encina issue #446, Phases 1-2 merged.
-TASK: Document constraints, authentication, versioned documents and the UI option; align ROADMAP and INVENTORY.
+TASK: Document constraints, authentication, versioned documents and the UI option; align ROADMAP and INVENTORY; write the two justification files.
 KEY RULES: pages go to docs-writer; run every snippet or mark it unverified; every identifier must exist in src/.
 REFERENCE FILES: src/Encina.AspNetCore.OpenApi*/, docs/features/openapi-documentation.md.
 ```
@@ -321,7 +330,7 @@ REFERENCE FILES: src/Encina.AspNetCore.OpenApi*/, docs/features/openapi-document
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.AspNetCore.OpenApi.FluentValidation` (`AspNetCoreOpenApiFluentValidation`, area Observability and platform) | 60800-60849; 60800-60801 used | After 60750-60799 of the #198 plan. On 2026-12-07 no claim at 60750 or higher in `docs/plans` on `main`, the registry or open pull request diffs. Under choice 1 B, use ids 60753-60754 of the #198 range instead. Re-check before registering |
+| `Encina.AspNetCore.OpenApi.FluentValidation` (`AspNetCoreOpenApiFluentValidation`, area Observability and platform) | 60800-60849; 60800-60801 used | After 60750-60799 of the #198 plan. On 2026-12-07 no claim at 60750 or higher in `docs/plans` on `main`, the registry or open pull request diffs. Under choice 1 B, use ids 60752-60753 of the #198 range instead. Re-check before registering |
 
 ### Estimated File Count
 
@@ -342,7 +351,7 @@ REFERENCE FILES: src/Encina.AspNetCore.OpenApi*/, docs/features/openapi-document
 ```text
 PROJECT CONTEXT: Encina, net11.0, pre-1.0, validation through IValidationProvider and ValidationPipelineBehavior; OpenAPI documentation lives in Encina.AspNetCore.OpenApi (#198 plan). Rules in AGENTS.md.
 IMPLEMENTATION OVERVIEW: Issue #446 in three pull requests: (1) FluentValidation constraint transformer, (2) logs 60800-60801, contract, property and document tests, (3) how-tos.
-KEY PATTERNS: write only what the server enforces; closed rule list; skip and log the rest; fail the document request on a broken validator; per-file numeric targets; CRAP <= 10; each PR <= 15 files and 1500 lines.
+KEY PATTERNS: write only what the server enforces, on root request schemas only; closed rule list; skip and log the rest; fail the document request on a broken validator; per-file numeric targets; CRAP <= 10; each PR <= 15 files and 1500 lines.
 REFERENCE FILES: src/Encina.FluentValidation/, docs/plans/openapi-error-documentation-implementation-plan-198.md, src/Encina/Diagnostics/EventIdRanges.cs.
 ```
 
@@ -363,7 +372,7 @@ REFERENCE FILES: src/Encina.FluentValidation/, docs/plans/openapi-error-document
 | 7 | Distributed Locks | ❌ | No shared mutable state |
 | 8 | Transactions | ❌ | No data access |
 | 9 | Idempotency | ❌ | Read-only output |
-| 10 | Multi-Tenancy | ❌ | Constraints are read without a tenant; a rule that depends on tenant data is conditional or custom and is skipped (register row C1) |
+| 10 | Multi-Tenancy | ❌ | No tenant variants of the document. A bound that a validator constructor reads from tenant options is an ordinary rule and is written with the value of the instance built for the document request; the how-to says so (Phase 3) |
 | 11 | Module Isolation | ✅ | The transformer is added per named document, so module documents opt in separately |
 | 12 | Audit Trail | ❌ | No mutation |
 
@@ -371,12 +380,12 @@ REFERENCE FILES: src/Encina.FluentValidation/, docs/plans/openapi-error-document
 
 ## Prerequisites & Dependencies
 
-- #198 plan Phase 1 (package and registration) before Phase 1; Phase 2 of that plan before Phase 3 here.
+- #198 plan Phase 1 before Phase 1 here, its Phase 2 before Phase 2, its Phase 4 before Phase 3.
 - #190 and #193 are needed only for the criteria choice 3 hands to them.
 - #231 consumes specifications and is independent.
 - The #2514 ADR and roadmap alignment are in the #198 plan, Phase 4.
 
 ## Next Steps
 
-1. Maintainer answers choices 1, 2, 3, 4, 5 and 7 when work starts, together with the #198 Dilemmas.
+1. Maintainer answers choices 1, 2, 3, 4, 5, 7 and register rows C10 and C11 when work starts, together with the #198 Dilemmas.
 2. Implement Phases 1-3 after the #198 prerequisites.
