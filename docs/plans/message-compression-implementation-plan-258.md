@@ -3,7 +3,7 @@
 > **Issue**: [#258](https://github.com/dlrivada/Encina/issues/258)
 > **Type**: Feature
 > **Verified against**: origin/main `83944e21c` (2026-12-07)
-> **Complexity**: Medium (7 phases, 8 pull requests of 5 to 14 files)
+> **Complexity**: Medium (7 phases, 8 pull requests of 5 to 15 files)
 > **Estimated Scope**: about 900 lines of production code and 2,000 lines of tests
 > **Family**: transport batch (#253, #258, #260, #261, #262). This plan owns `IMessageCompressor` and the payload codec. The combination of compression with the CloudEvents envelope (#260 Design Choice 12) is owned and tested by the #260 plan, which calls this codec.
 
@@ -359,7 +359,7 @@ REFERENCE FILES: src/Encina.Messaging/Serialization/IMessageSerializer.cs, docs/
 5. `EventIdRanges.cs`: `MessagingCompression = (13550, 13599)`; registry row through `docs-writer`; `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs`: add the range to `AssemblyRanges["Encina.Messaging"]`.
 6. `Compression/ContentEncodingMarker.cs`: public static helper that tells whether a carrier value marks a compressed payload; subscribers use it even when no codec is registered.
 7. PublicAPI for `Encina` and `Encina.Messaging`, manifest.
-8. Tests: unit codec, unit DI (`ValidateOnBuild`, `ValidateScopes`), guard codec and extensions, `PropertyTests/Messaging/Compression/CodecThresholdProperties.cs` (below, at and above `MinSizeBytes`).
+8. Tests: unit codec, unit DI (`ValidateOnBuild`, `ValidateScopes`), one guard file for the codec, `ContentEncodingMarker` (its null and empty carrier values) and the extensions, `PropertyTests/Messaging/Compression/CodecThresholdProperties.cs` (below, at and above `MinSizeBytes`).
 
 Targets: codec unit 95, guard 50 (guard tests: constructor and null arguments), property 80 (threshold boundary); marker unit 100, guard 50; extensions unit 95, guard 60; metrics and log files 0 (recorded through the codec tests).
 
