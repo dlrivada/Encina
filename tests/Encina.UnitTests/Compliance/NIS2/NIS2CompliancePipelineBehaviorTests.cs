@@ -242,6 +242,81 @@ public class NIS2CompliancePipelineBehaviorTests
         result.IsRight.ShouldBeTrue();
     }
 
+    [Fact]
+    public async Task Handle_SupplyChainCheck_ValidatorError_BlockMode_ReturnsValidatorErrorAndDoesNotCallHandler()
+    {
+        // Arrange
+        var recorded = new TaskCompletionSource<OperationAuditEntry>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var logger = new SignalingLogger(0);
+        var behavior = CreateSupplyChainBehavior(
+            NIS2EnforcementMode.Block, CreateStore(recorded, Right<EncinaError, Unit>(Unit.Default)), logger);
+        var storeError = EncinaErrors.Create("test.supplier_store_unavailable", "SENTINEL-SUPPLIER-MSG");
+        _supplyChainValidator
+            .ValidateSupplierForOperationAsync("supplier-1", Arg.Any<CancellationToken>())
+            .Returns(Left<EncinaError, bool>(storeError));
+        var handlerCalled = false;
+        RequestHandlerCallback<Unit> next = () =>
+        {
+            handlerCalled = true;
+            return ValueTask.FromResult(Right<EncinaError, Unit>(Unit.Default));
+        };
+
+        // Act
+        var result = await behavior.Handle(
+            new SupplyChainRequest(), RequestContext.CreateForTest(), next, CancellationToken.None);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        var error = (EncinaError)result;
+        error.GetCode().IfNone(string.Empty).ShouldBe("test.supplier_store_unavailable");
+        error.ShouldBe(storeError);
+        handlerCalled.ShouldBeFalse();
+        var entry = await recorded.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        entry.Outcome.ShouldBe(AuditOutcome.Failure);
+        entry.Metadata["nis2.checks_failed"].ShouldBe("SupplyChain:supplier-1");
+        logger.Texts.ShouldContain(t => t.Contains("test.supplier_store_unavailable", StringComparison.Ordinal));
+        logger.Texts.ShouldAllBe(t => !t.Contains("SENTINEL-SUPPLIER-MSG", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Handle_SupplyChainCheck_ValidatorError_WarnMode_PassesThroughAndLogsErrorCode()
+    {
+        // Arrange
+        var recorded = new TaskCompletionSource<OperationAuditEntry>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var logger = new SignalingLogger(0);
+        var behavior = CreateSupplyChainBehavior(
+            NIS2EnforcementMode.Warn, CreateStore(recorded, Right<EncinaError, Unit>(Unit.Default)), logger);
+        _supplyChainValidator
+            .ValidateSupplierForOperationAsync("supplier-1", Arg.Any<CancellationToken>())
+            .Returns(Left<EncinaError, bool>(
+                EncinaErrors.Create("test.supplier_store_unavailable", "SENTINEL-SUPPLIER-MSG")));
+
+        // Act
+        var result = await behavior.Handle(
+            new SupplyChainRequest(), RequestContext.CreateForTest(), NextReturning(Unit.Default), CancellationToken.None);
+
+        // Assert
+        result.IsRight.ShouldBeTrue();
+        var entry = await recorded.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        entry.Outcome.ShouldBe(AuditOutcome.Failure);
+        logger.Texts.ShouldContain(t => t.Contains("test.supplier_store_unavailable", StringComparison.Ordinal));
+        logger.Texts.ShouldAllBe(t => !t.Contains("SENTINEL-SUPPLIER-MSG", StringComparison.Ordinal));
+    }
+
+    private NIS2CompliancePipelineBehavior<SupplyChainRequest, Unit> CreateSupplyChainBehavior(
+        NIS2EnforcementMode mode,
+        IOperationAuditStore store,
+        SignalingLogger logger)
+    {
+        _serviceProvider.GetService(typeof(IOperationAuditStore)).Returns(store);
+        return new(
+            _mfaEnforcer,
+            _supplyChainValidator,
+            Options.Create(CreateOptions(mode)),
+            _serviceProvider,
+            logger);
+    }
+
     #endregion
 
     #region NIS2 Critical
@@ -455,7 +530,9 @@ public class NIS2CompliancePipelineBehaviorTests
     }
 
     /// <summary>Logger that records texts and exceptions and signals when a given EventId is logged.</summary>
-    private sealed class SignalingLogger(int signalEventId) : ILogger<NIS2CompliancePipelineBehavior<MFARequiredRequest, Unit>>
+    private sealed class SignalingLogger(int signalEventId) :
+        ILogger<NIS2CompliancePipelineBehavior<MFARequiredRequest, Unit>>,
+        ILogger<NIS2CompliancePipelineBehavior<SupplyChainRequest, Unit>>
     {
         private readonly object _gate = new();
         private readonly List<string> _texts = [];

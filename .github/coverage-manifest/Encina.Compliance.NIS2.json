@@ -339,7 +339,17 @@
         "contract"
       ],
       "defaultRule": "*PipelineBehavior.cs",
-      "reason": "Mediator pipeline with mockeable next delegate"
+      "reason": "Mediator pipeline with mockeable next delegate",
+      "targets": {
+        "unit": 99,
+        "guard": 5,
+        "contract": 46
+      },
+      "justifications": {
+        "unit": "The pipeline runs with a mocked MFA enforcer, supplier validator, audit store and next delegate, so every branch is reachable.",
+        "guard": "Only the constructor has argument checks; Handle validates no argument, so guard tests reach the constructor lines alone.",
+        "contract": "Contract tests instantiate the behavior and run the pass-through paths; failure branches are behavior owned by the unit tests."
+      }
     },
     "NIS2Errors.cs": {
       "defaultTests": [
