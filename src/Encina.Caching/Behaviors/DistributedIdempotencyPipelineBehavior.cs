@@ -99,6 +99,7 @@ public sealed partial class DistributedIdempotencyPipelineBehavior<TRequest, TRe
 
             return EncinaErrors.Create(
                 "idempotency.missing_key",
+                ErrorCategory.InvalidRequest,
                 "Distributed idempotent requests require an IdempotencyKey in the request context");
         }
 
@@ -185,6 +186,7 @@ public sealed partial class DistributedIdempotencyPipelineBehavior<TRequest, TRe
         // Entry exists but no response yet - request is in progress
         return EncinaErrors.Create(
             "idempotency.in_progress",
+            ErrorCategory.Conflict,
             "Request is already being processed");
     }
 
@@ -234,7 +236,7 @@ public sealed partial class DistributedIdempotencyPipelineBehavior<TRequest, TRe
     }
 
     [LoggerMessage(
-        EventId = 3504,
+        EventId = 30004,
         Level = LogLevel.Warning,
         Message = "Idempotent request {RequestType} received without IdempotencyKey (CorrelationId: {CorrelationId})")]
     private static partial void LogMissingIdempotencyKey(
@@ -243,7 +245,7 @@ public sealed partial class DistributedIdempotencyPipelineBehavior<TRequest, TRe
         string correlationId);
 
     [LoggerMessage(
-        EventId = 3505,
+        EventId = 30005,
         Level = LogLevel.Information,
         Message = "Returning cached response for duplicate idempotent request {RequestType} with key {IdempotencyKey} (CorrelationId: {CorrelationId})")]
     private static partial void LogIdempotentDuplicate(
@@ -253,7 +255,7 @@ public sealed partial class DistributedIdempotencyPipelineBehavior<TRequest, TRe
         string correlationId);
 
     [LoggerMessage(
-        EventId = 3506,
+        EventId = 30006,
         Level = LogLevel.Debug,
         Message = "Stored idempotency result for {RequestType} with key {IdempotencyKey} (CorrelationId: {CorrelationId})")]
     private static partial void LogIdempotencyStored(
@@ -263,7 +265,7 @@ public sealed partial class DistributedIdempotencyPipelineBehavior<TRequest, TRe
         string correlationId);
 
     [LoggerMessage(
-        EventId = 3507,
+        EventId = 30007,
         Level = LogLevel.Warning,
         Message = "Idempotency cache error for {RequestType} with key {IdempotencyKey}")]
     private static partial void LogIdempotencyError(
@@ -371,5 +373,5 @@ internal sealed record StoredIdempotencyError
     public EncinaError ToEncinaError()
         => string.IsNullOrWhiteSpace(Code)
             ? EncinaErrors.Unknown
-            : EncinaErrors.Create(Code, Category, $"The request failed with error '{Code}' when it was first processed.");
+            : EncinaErrors.Create(Code, category: Category, $"The request failed with error '{Code}' when it was first processed.");
 }
