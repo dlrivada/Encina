@@ -116,8 +116,23 @@
       "defaultTests": [
         "unit"
       ],
+      "override": [
+        "unit",
+        "guard",
+        "property"
+      ],
       "defaultRule": "*Errors.cs",
-      "reason": "Static error factory methods"
+      "reason": "Static error factory methods",
+      "targets": {
+        "unit": 100,
+        "guard": 82,
+        "property": 100
+      },
+      "justifications": {
+        "unit": "The unit tests execute every error factory (measured 100% in Release).",
+        "guard": "The factories check no argument, so guard tests prove that null optional arguments still produce categorized errors (measured 82% in Release); KeyNotFound and UnsupportedVersion have no optional argument.",
+        "property": "The FsCheck properties execute every error factory (measured 100% in Release)."
+      }
     },
     "MessageEncryptionOptions.cs": {
       "defaultTests": [

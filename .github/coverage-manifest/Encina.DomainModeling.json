@@ -158,7 +158,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 100
+      },
+      "justifications": {
+        "unit": "The unit tests run the default resolver and its not-implemented path through all 8 lines (measured 100% in Release).",
+        "guard": "The guard tests of the concurrency resolvers execute all 8 lines (measured 100% in Release)."
+      }
     },
     "Diagnostics/AuditActivitySource.cs": {
       "defaultTests": [
@@ -343,7 +351,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 98,
+        "guard": 13
+      },
+      "justifications": {
+        "unit": "The unit tests drive both dispatch methods and the aggregate-error factory (measured 98.5%, 67 of 68 lines in Release).",
+        "guard": "Guard tests reach the constructor and CreateAggregateError null checks and the empty-list result (measured 13% in Release); the dispatch paths take no argument to check and belong to the unit flag."
+      }
     },
     "DomainEventEnvelope.cs": {
       "defaultTests": [
@@ -576,13 +592,19 @@
       "defaultTests": [
         "unit"
       ],
+      "override": [
+        "unit",
+        "guard"
+      ],
       "defaultRule": "*Errors.cs",
       "reason": "Static error factory methods",
       "targets": {
-        "unit": 100
+        "unit": 100,
+        "guard": 7
       },
       "justifications": {
-        "unit": "RepositoryErrorsCoreTests, RepositoryErrorsBulkTests, RepositoryErrorsConcurrencyTests, RepositoryErrorsImmutableTests and the OperationNotSupported tests execute every factory and error-code property; measured 100% with the unit flag (coverlet, 2026-12-01), nothing stays uncovered."
+        "unit": "RepositoryErrorsCoreTests, RepositoryErrorsBulkTests, RepositoryErrorsConcurrencyTests, RepositoryErrorsImmutableTests and the OperationNotSupported tests execute every factory and error-code property; measured 100% with the unit flag (coverlet, 2026-12-01), nothing stays uncovered.",
+        "guard": "Guard tests reach the argument checks of TenantRequired, PersistenceError, ConcurrencyConflict with conflict info and the five Bulk*Failed factories (measured 7% in Release); the factory bodies belong to the unit flag."
       }
     },
     "ResultMapper.cs": {
@@ -647,8 +669,20 @@
       "defaultTests": [
         "unit"
       ],
+      "override": [
+        "unit",
+        "guard"
+      ],
       "defaultRule": "*Errors.cs",
-      "reason": "Static error factory methods"
+      "reason": "Static error factory methods",
+      "targets": {
+        "unit": 100,
+        "guard": 58
+      },
+      "justifications": {
+        "unit": "The unit tests execute every factory and error-code property (measured 100% in Release).",
+        "guard": "Guard tests reach the five exception null checks and the null optional arguments of the SaveChangesFailed overloads (measured 58% in Release); the remaining factories and code properties check no argument."
+      }
     },
     "ValueObject.cs": {
       "defaultTests": [
