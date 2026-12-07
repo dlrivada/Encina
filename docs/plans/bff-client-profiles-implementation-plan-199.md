@@ -2,7 +2,7 @@
 
 > **Issue**: [#199](https://github.com/dlrivada/Encina/issues/199) - [FEATURE] BFF Pattern Support (Backend for Frontend)
 > **Type**: Feature
-> **Complexity**: Medium (3 pull requests, after #383, no database provider)
+> **Complexity**: Medium (4 pull requests, after #383, no database provider)
 > **Estimated Scope**: ~350-450 lines of production code, ~700-900 lines of tests
 
 ---
@@ -59,23 +59,23 @@ This is the question of #383 Dilemma D4 seen from the other issue, and one answe
 </details>
 
 <details>
-<summary><strong>2. Source of the client type (Dilemma D2)</strong></summary>
+<summary><strong>2. Source of the client type</strong></summary>
 
 ### Options Considered
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Only the mapped group (`MapBff("mobile")`), as #383 choice 7** | The caller cannot choose a profile; nothing to detect; no unknown client at run time | One URL space per client type |
-| **B) A claim of the authenticated principal, for a shared URL space** | Trustworthy value set by the issuer | Needs the identity provider to issue it; anonymous routes have none |
-| **C) A pluggable resolver that may read a header or the User-Agent** | What the issue asks; one URL for all | Any caller claims any profile |
+| **A) Only the mapped group (`MapBff("mobile")`)** | The caller cannot choose a profile; nothing to detect; no unknown client at run time | One URL space per client type |
+| **B) Detect it per request from a header, the User-Agent or a claim, as the issue asks** | One URL for all clients | Closed by #383 choice 7; a header lets any caller claim any profile |
 
-### Chosen Option: **A - the mapped group** (recommended, pending the maintainer)
+### Chosen Option: **A - the mapped group**
 
 ### Rationale
 
-A is what the #383 plan already assumes. B wins for a single public URL with several first-party clients. C wins only where profiles are pure presentation. Under B or C a missing or unknown client type is refused with 400 before any backend call, never mapped to a default profile.
+The #383 plan already decided this: the client type comes from the mapping, never from a header, for every answer of its D1 and D5. This plan does not reopen it, so the issue's "client detection" item is met by the mapping. Reopening it (for example for a claim of the authenticated principal) means amending #383 first.
 
-- Class: Dilemma
+- Class: Settled
+- Settled by: #383 plan, design choice 7 (`docs/plans/bff-api-gateway-implementation-plan-383.md`); `EncinaAspNetCoreOptions.TrustTenantIdHeader` (a client-chosen identity hint is refused by default)
 
 </details>
 
@@ -163,7 +163,7 @@ A wins when any aggregator or step may vary by client. C wins if the maintainer 
 </details>
 
 <details>
-<summary><strong>7. A route group naming an unregistered profile</strong></summary>
+<summary><strong>7. A route group naming an unregistered profile (Dilemma D7)</strong></summary>
 
 ### Options Considered
 
@@ -172,14 +172,13 @@ A wins when any aggregator or step may vary by client. C wins if the maintainer 
 | **A) When profiles are used, `MapBff` with an unregistered name throws at startup** | A typo cannot silently drop shaping | Every mapped name must be registered |
 | **B) Fall back to no profile** | Nothing to register | A typo changes the response with no signal |
 
-### Chosen Option: **A**
+### Chosen Option: **A - throw at startup** (recommended, pending the maintainer)
 
 ### Rationale
 
-A configuration that cannot be honoured is an error at startup, in line with #383's rule for a route without an aggregator. Applications that register no profile are unaffected.
+A wins where a typo must not reach production. B wins where only some client groups need a profile and the others are mapped without registration. Shaping is not a security boundary, so no rule decides it. Applications that register no profile are unaffected under both.
 
-- Class: Settled
-- Settled by: AGENTS.md section 3 (fail closed; a missing lookup denies)
+- Class: Dilemma
 
 </details>
 
@@ -229,15 +228,15 @@ Written for the recommended options. Nothing starts before the sub-issues S1 to 
 <summary><strong>Prompt for AI Agents — Phase 1</strong></summary>
 
 ```text
-CONTEXT: Issue #199, client profiles on Encina.BFF (created by #383). Dilemmas D1-D6 must be answered first.
+CONTEXT: Issue #199, client profiles on Encina.BFF (created by #383). Dilemmas D1 and D3-D7 must be answered first.
 TASK: Execute the Phase 1 "Tasks" list.
-KEY RULES: opt-in; the client type comes from the mapped group only; unregistered names fail at startup; guard tests in Encina.GuardTests; CRAP <= 10; at most 15 files and 1500 lines.
+KEY RULES: opt-in; the client type comes from the mapped group only (#383 choice 7); unregistered names fail at startup (D7); guard tests in Encina.GuardTests; CRAP <= 10; at most 15 files and 1500 lines.
 REFERENCE FILES: docs/plans/bff-api-gateway-implementation-plan-383.md, src/Encina.BFF (Routing, BffOptions)
 ```
 
 </details>
 
-### Phase 2: Response transformers (PR 2, up to 13 files)
+### Phase 2: Response transformers (PR 2, 15 files)
 
 <details>
 <summary><strong>Tasks</strong></summary>
@@ -245,11 +244,13 @@ REFERENCE FILES: docs/plans/bff-api-gateway-implementation-plan-383.md, src/Enci
 1. `Clients/IBffResponseTransformer.cs`: `public interface IBffResponseTransformer<in TResponse> { ValueTask<Either<EncinaError, object>> TransformAsync(TResponse response, CancellationToken cancellationToken); }`.
 2. `Clients/BffClientProfile.cs` (modify): `BffClientProfile Transform<TResponse, TTransformer>() where TTransformer : class, IBffResponseTransformer<TResponse>`; one transformer per response type and client, a second registration throws.
 3. `Clients/BffResponseShaper.cs`: `internal sealed class` resolving the transformer from the request scope. `Left` from a transformer returns that error; an exception becomes `encina.bff.transformation_failed` (`Internal`), logged through `ForLogging()`. A registered transformer that cannot be resolved is the same failure, never a pass-through.
-4. `ServiceCollectionExtensions.cs` (modify): registers the shaper and the declared transformers (`TryAddScoped`).
+4. `ServiceCollectionExtensions.cs` (modify): `AddEncinaBFF` runs the `Action<BffOptions>` on an instance at registration time to read the declared transformers (an `IOptions` callback alone runs too late to register services), then registers the shaper and those transformers (`TryAddScoped`).
 5. `Routing/BffEndpointExtensions.cs` (modify): shape a `Right` before writing; `Left` still goes to `ToProblemDetails`.
 6. `BffErrors.cs` (modify): the new code. `Diagnostics/BffLog.cs` (modify): 6859 transformation failed (error code and client type only), 6860 response transformed (Debug). `Diagnostics/BffDiagnostics.cs` (modify): span `encina.bff.transform`, counter `encina.bff.transformations` (tags `client_type`, `outcome`).
 7. `PublicAPI.Unshipped.txt`, manifest, changelog fragment `199-bff-client-profiles.added.md`.
-8. Tests: `BffResponseShaperTests.cs` (unit), `BffResponseTransformerContractTests.cs` (contract), additions to guard and to the #383 TestServer integration test (two client groups, two shapes, a failing transformer).
+8. Tests: `BffResponseShaperTests.cs` (unit, including a `ValidateOnBuild` and `ValidateScopes` registration with a declared transformer), `BffResponseTransformerContractTests.cs` (contract), additions to guard and to the #383 TestServer integration test (two client groups, two shapes, a failing transformer).
+
+The list is exactly 15 files (8 production, `PublicAPI`, manifest, changelog, 4 test files). If one more is needed, `BffDiagnostics.cs` and its span and counter move to Phase 4.
 
 </details>
 
@@ -265,17 +266,14 @@ REFERENCE FILES: src/Encina.AspNetCore/ProblemDetailsExtensions.cs, src/Encina.B
 
 </details>
 
-### Phase 3: Cache separation and documentation (PR 3, up to 12 files)
+### Phase 3: Documentation (PR 3, up to 6 files)
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. Precondition: `IRequestKeyDiscriminator` is on `main` (#4845).
-2. `Clients/BffClientKeyDiscriminator.cs`: `internal sealed class ... : IRequestKeyDiscriminator`; reads `BffClientMetadata` from `IHttpContextAccessor`, returns `bffclient={name}` or null outside a BFF route.
-3. `ServiceCollectionExtensions.cs` (modify): `TryAddEnumerable` of the discriminator when a profile is registered; `AddHttpContextAccessor`.
-4. Tests: unit (value and null), property (distinct client types give distinct keys), integration (`[Cache]` composed query: two client groups produce two entries and two backend calls), manifest.
-5. `src/Encina.BFF/README.md` and the BFF guide of #383 (`docs-writer`): profiles, transformers, that shaping is not authorization, cache separation, compression and size limits as host configuration. `docs/INVENTORY.md` row, `ROADMAP.md` entry for #199.
-6. `tests/Encina.LoadTests/BFF/BffClientProfiles.md` and `tests/Encina.BenchmarkTests/BFF/BffClientProfiles.md`.
+1. `src/Encina.BFF/README.md` and the BFF guide of #383 (`docs-writer`): profiles, transformers, that shaping is not authorization, compression and size limits as host configuration. It warns that until Phase 4 ships, a client-dependent step or aggregator marked `[Cache]` can serve one client type's entry to another, so such requests must not be cached.
+2. `docs/INVENTORY.md` row, `ROADMAP.md` entry for #199.
+3. `tests/Encina.LoadTests/BFF/BffClientProfiles.md` and `tests/Encina.BenchmarkTests/BFF/BffClientProfiles.md`.
 
 </details>
 
@@ -283,9 +281,34 @@ REFERENCE FILES: src/Encina.AspNetCore/ProblemDetailsExtensions.cs, src/Encina.B
 <summary><strong>Prompt for AI Agents — Phase 3</strong></summary>
 
 ```text
-CONTEXT: Profiles and transformers are done. Cache keys must not cross client types.
-TASK: Execute the Phase 3 "Tasks" list. If IRequestKeyDiscriminator is not on main, stop and report.
-KEY RULES: no caching logic in the BFF beyond the discriminator; the discriminator never reads a request header; documentation in English with no hand-typed figures.
+CONTEXT: Profiles and transformers are done. Cache entries are not yet separated per client type.
+TASK: Execute the Phase 3 "Tasks" list.
+KEY RULES: documentation in English with no hand-typed figures; state the caching warning plainly.
+REFERENCE FILES: src/Encina.BFF/README.md, AGENTS.md section 9 (justification file format)
+```
+
+</details>
+
+### Phase 4: Cache separation (PR 4, up to 10 files)
+
+<details>
+<summary><strong>Tasks</strong></summary>
+
+1. Precondition: `IRequestKeyDiscriminator` is on `main` (#4845).
+2. `Clients/BffClientKeyDiscriminator.cs`: `internal sealed class ... : IRequestKeyDiscriminator`; reads `BffClientMetadata` from `IHttpContextAccessor`, returns `bffclient={name}` or null outside a BFF route.
+3. `ServiceCollectionExtensions.cs` (modify): `TryAddEnumerable` of the discriminator when a profile is registered; `AddHttpContextAccessor`.
+4. Tests: unit (value and null), guard, property (distinct client types give distinct keys), integration (`[Cache]` composed query: two client groups produce two entries and two backend calls), manifest.
+5. README and guide (modify, `docs-writer`): describe the separation and remove the Phase 3 warning; changelog fragment.
+
+</details>
+
+<details>
+<summary><strong>Prompt for AI Agents — Phase 4</strong></summary>
+
+```text
+CONTEXT: Profiles, transformers and documentation are done. Cache keys must not cross client types.
+TASK: Execute the Phase 4 "Tasks" list. If IRequestKeyDiscriminator is not on main, stop and report.
+KEY RULES: no caching logic in the BFF beyond the discriminator; the discriminator never reads a request header.
 REFERENCE FILES: docs/plans/api-versioning-followups-implementation-plan-4845.md, src/Encina.Caching/Behaviors/QueryCachingPipelineBehavior.cs
 ```
 
@@ -297,11 +320,13 @@ In `.github/coverage-manifest/Encina.BFF.json` (`-` = flag not applicable). File
 
 | File | Unit | Guard | Contract | Property | Integration | Justification |
 |------|:----:|:-----:|:--------:|:--------:|:-----------:|---------------|
-| `Clients/BffClientProfile.cs` | 95 | 85 | - | - | - | Registration logic with checked arguments |
-| `Clients/BffClientMetadata.cs` | 90 | 0 | - | - | - | Internal record, unreachable from guard tests |
+| `Clients/BffClientProfile.cs` | 95 | 50 | - | - | - | Guard tests reach the name check and the registration entry; duplicate handling is unit work |
+| `Clients/BffClientMetadata.cs` | 90 | 0 | - | - | - | A positional record with no argument checks |
 | `Clients/IBffResponseTransformer.cs` | 0 | 0 | 0 | - | - | Interface with no executable code; contract tests drive implementations through the shaper |
-| `Clients/BffResponseShaper.cs` | 95 | 0 | 80 | - | 70 | Internal; every failure branch has a unit case |
-| `Clients/BffClientKeyDiscriminator.cs` | 95 | 0 | - | 80 | 70 | Internal; value, null and distinct keys |
+| `Clients/BffResponseShaper.cs` | 95 | 20 | 80 | - | 70 | Constructor dependency checks are guard work; every failure branch has a unit case |
+| `Clients/BffClientKeyDiscriminator.cs` | 95 | 20 | - | 80 | 70 | Constructor dependency check only for guard; value, null and distinct keys elsewhere |
+
+Internal types are visible to `Encina.GuardTests`: the #383 plan gives `Encina.BFF` `InternalsVisibleTo` for the five test projects (its Phase 1 task 1).
 
 ---
 
@@ -347,9 +372,9 @@ In `.github/coverage-manifest/Encina.BFF.json` (`-` = flag not applicable). File
 <summary><strong>Full combined prompt for all phases</strong></summary>
 
 ```text
-PROJECT CONTEXT: Encina, .NET 10 / C# 14, pre-1.0, Either<EncinaError,T>. Rules in AGENTS.md. Encina.BFF comes from #383; this work adds client profiles only. Dilemmas D1-D6 are recommended and pending the maintainer.
-IMPLEMENTATION OVERVIEW: (1) client profiles and group metadata; (2) typed response transformers run after Send; (3) cache separation through IRequestKeyDiscriminator and documentation.
-KEY PATTERNS: client type from the mapped group; unregistered name fails at startup; shaping is not authorization; failed transformer fails the request; EventIds 6859-6860 in EventIdRanges.BFF; no EncinaError.Message or payloads in telemetry; guard tests in Encina.GuardTests; contract tests for the public interface; CRAP <= 10.
+PROJECT CONTEXT: Encina, .NET 10 / C# 14, pre-1.0, Either<EncinaError,T>. Rules in AGENTS.md. Encina.BFF comes from #383; this work adds client profiles only. Dilemmas D1 and D3-D7 are recommended and pending the maintainer.
+IMPLEMENTATION OVERVIEW: (1) client profiles and group metadata; (2) typed response transformers run after Send; (3) documentation; (4) cache separation through IRequestKeyDiscriminator, once #4845 is on main.
+KEY PATTERNS: client type from the mapped group (#383 choice 7); unregistered name fails at startup (D7); shaping is not authorization; failed transformer fails the request; EventIds 6859-6860 in EventIdRanges.BFF; no EncinaError.Message or payloads in telemetry; guard tests in Encina.GuardTests; contract tests for the public interface; CRAP <= 10.
 REFERENCE FILES: docs/plans/bff-api-gateway-implementation-plan-383.md, docs/plans/api-versioning-followups-implementation-plan-4845.md, src/Encina.AspNetCore/ProblemDetailsExtensions.cs
 ```
 
@@ -361,7 +386,7 @@ REFERENCE FILES: docs/plans/bff-api-gateway-implementation-plan-383.md, docs/pla
 
 | # | Function | Status | Notes |
 |---|----------|--------|-------|
-| 1 | Caching | ✅ | Entries separated per client type (Phase 3) |
+| 1 | Caching | ✅ | Entries separated per client type (Phase 4) |
 | 2 | OpenTelemetry | ✅ | Transformation span and counter (Phase 2) |
 | 3 | Structured Logging | ✅ | EventIds 6859-6860 (Phase 2) |
 | 4 | Health Checks | ❌ | No new dependency; #383 probes the backends |
@@ -381,7 +406,7 @@ REFERENCE FILES: docs/plans/bff-api-gateway-implementation-plan-383.md, docs/pla
 | Prerequisite | State | Effect |
 |--------------|-------|--------|
 | #383 S1-S5 and its D1, D3, D4, D5 | Not started, pending the maintainer | Hard prerequisite; D4 and D1 of this plan are one decision |
-| #4845 (`IRequestKeyDiscriminator`) | Planned | Phase 3 only |
+| #4845 (`IRequestKeyDiscriminator`) | Planned | Phase 4 only |
 | #3426 published error codes | Open | The new error code follows it |
 | SPIKE or ADR | None needed | #383 already requires an ADR for its D1 |
 
@@ -390,5 +415,5 @@ REFERENCE FILES: docs/plans/bff-api-gateway-implementation-plan-383.md, docs/pla
 ## Next Steps
 
 1. The maintainer answers D1 together with #383 D4; under option C of D1 close #199 and stop.
-2. Answer D2 to D6 when work starts; record them in `## Maintainer Decisions`.
+2. Answer D3 to D7 when work starts; record them in `## Maintainer Decisions`.
 3. Open the sub-issue or rewrite #199 to the client-profile scope, as D1 decides.
