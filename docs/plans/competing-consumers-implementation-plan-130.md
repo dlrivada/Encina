@@ -653,7 +653,7 @@ Add the contracts, settings, errors and the log class with tests.
 
 KEY RULES:
 - No FailedPrecondition; categories per the error table; Either on every fallible member.
-- Do not add group membership, offsets or rebalance types: they are #256's.
+- Do not add group membership, offsets or rebalance types here: offsets and IConsumerGroup are #256's, and membership and rebalancing exist only in the conditional C3.
 - Register the EventId range 13800-13849 before using an id; re-check the registry and open plan branches.
 
 REFERENCE FILES:
@@ -902,7 +902,7 @@ Order: #4392 contracts; 1, 1b, 2, 3; 3b after #4392's decorator; then the #4392 
 |-----------|-----------------|----------|
 | Competing Consumers pattern (Azure Architecture Center, EIP) | Several consumers share one channel | The feature |
 | Kafka consumer groups; Service Bus peek lock; SQS visibility timeout; JetStream ack wait | Per-broker locks | Transport table |
-| ADR-054 D2 and D4 | Trace relation, tenant tag | Phases 3 and 4 |
+| ADR-054 D4 | Tenant tag | Phase 4 |
 | ADR-062 | Error categories | Summary table |
 | AGENTS.md sections 3, 5 and 9 | Fail closed, transport category, tests | Choices 16, 19, Phase 6 |
 
@@ -946,10 +946,10 @@ PROJECT CONTEXT:
 - Issues #130 and #249: competing consumers. Plan: docs/plans/competing-consumers-implementation-plan-130.md; follow its Maintainer Decisions. Builds on the #4392 consumers.
 
 IMPLEMENTATION OVERVIEW:
-1 contracts; 1b log and EventIds; 2 lock renewal; 3 host, registry, registration; 4-10 InMemory, RabbitMQ, Kafka, ASB, SQS, NATS, MQTT; 11 diagnostics and health; 11b resilience decorator; 12 docs; 13-15 remove overlapping settings. Conditional C1, C2, C3.
+1 contracts; 1b log and EventIds; 2 lock renewal; 3 host, registry, registration; 3b resilience decorator; 4-10 InMemory, RabbitMQ, Kafka, ASB, SQS, NATS, MQTT; 11 diagnostics and health; 12 docs; 13-15 remove overlapping settings. Conditional C1, C2, C3.
 
 KEY PATTERNS:
-- Group membership, offsets and rebalancing are #256's; lag gauges are #264's; database processors are #1251's.
+- Offsets and IConsumerGroup are #256's (membership and rebalancing only in C3); lag gauges are #264's; database processors are #1251's.
 - Never acknowledge a lost or released lock; no local buffer; fail startup where a transport cannot compete.
 - Fail closed on tenant; never log bodies, header values or EncinaError.Message.
 
@@ -968,7 +968,7 @@ REFERENCE FILES:
 | # | Function | Status | Notes |
 |---|----------|--------|-------|
 | 1 | Caching | ❌ | Not applicable: consumer state is runtime state |
-| 2 | OpenTelemetry | ✅ | Phase 4 source and meter; tenant tag where a tenant exists |
+| 2 | OpenTelemetry | ✅ | Phase 4 meter; tenant tag where a tenant exists; spans are #725's |
 | 3 | Structured Logging | ✅ | `MessagingCompetingConsumers` 13800-13849 |
 | 4 | Health Checks | ✅ | `CompetingConsumerHealthCheck` (pull request 11) |
 | 5 | Validation | ✅ | Settings validated at startup; consumer ids validated |
