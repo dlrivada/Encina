@@ -155,6 +155,79 @@ public sealed class AwsSecretsManagerServiceCollectionExtensionsTests
 
     #endregion
 
+    #region Client Creation
+
+    private static IAmazonSecretsManager ResolveRealClient(Action<AwsSecretsManagerOptions> configureAws)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(Substitute.For<ICacheProvider>());
+        services.AddAwsSecretsManager(configureAws);
+
+        return services.BuildServiceProvider().GetRequiredService<IAmazonSecretsManager>();
+    }
+
+    [Fact]
+    public void CreateClient_WithCredentialsAndRegion_UsesRegionOnDefaultConfig()
+    {
+        using var client = (AmazonSecretsManagerClient)ResolveRealClient(aws =>
+        {
+            aws.Credentials = new BasicAWSCredentials("fake-access-key", "fake-secret-key");
+            aws.Region = RegionEndpoint.EUWest1;
+        });
+
+        client.Config.RegionEndpoint.ShouldBe(RegionEndpoint.EUWest1);
+    }
+
+    [Fact]
+    public void CreateClient_WithCredentialsAndNoRegion_DoesNotSetRegionOnConfig()
+    {
+        var config = new AmazonSecretsManagerConfig { ServiceURL = "http://localhost:4566" };
+
+        using var client = (AmazonSecretsManagerClient)ResolveRealClient(aws =>
+        {
+            aws.Credentials = new BasicAWSCredentials("fake-access-key", "fake-secret-key");
+            aws.ClientConfig = config;
+        });
+
+        client.Config.ShouldBeSameAs(config);
+        client.Config.ServiceURL.ShouldBe("http://localhost:4566/");
+        client.Config.RegionEndpoint.ShouldBeNull();
+    }
+
+    [Fact]
+    public void CreateClient_WithCustomClientConfigAndRegion_AppliesRegionToProvidedConfig()
+    {
+        var config = new AmazonSecretsManagerConfig { ServiceURL = "http://localhost:4566" };
+
+        using var client = (AmazonSecretsManagerClient)ResolveRealClient(aws =>
+        {
+            aws.Credentials = new BasicAWSCredentials("fake-access-key", "fake-secret-key");
+            aws.ClientConfig = config;
+            aws.Region = RegionEndpoint.USWest2;
+        });
+
+        client.Config.ShouldBeSameAs(config);
+        config.RegionEndpoint.ShouldBe(RegionEndpoint.USWest2);
+    }
+
+    [Fact]
+    public void CreateClient_WithoutCredentials_UsesDefaultCredentialChainWithConfig()
+    {
+        var config = new AmazonSecretsManagerConfig
+        {
+            RegionEndpoint = RegionEndpoint.APSoutheast2,
+            ServiceURL = "http://localhost:4566",
+        };
+
+        using var client = (AmazonSecretsManagerClient)ResolveRealClient(aws => aws.ClientConfig = config);
+
+        client.Config.ShouldBeSameAs(config);
+        client.Config.ServiceURL.ShouldBe("http://localhost:4566/");
+    }
+
+    #endregion
+
     #region Chaining and Idempotency
 
     [Fact]
