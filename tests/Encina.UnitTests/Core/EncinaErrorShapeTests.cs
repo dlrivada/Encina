@@ -78,6 +78,36 @@ public sealed class EncinaErrorShapeTests
     }
 
     [Fact]
+    public void Equals_SameExceptionInstance_AreEqual()
+    {
+        var cause = new TimeoutException("db timeout");
+
+        EncinaError.New("same", cause).ShouldBe(EncinaError.New("same", cause));
+    }
+
+    [Fact]
+    public void Equals_DifferentExceptionInstances_AreNotEqual()
+    {
+        var left = EncinaError.New("same", new TimeoutException("a"));
+        var right = EncinaError.New("same", new TimeoutException("a"));
+
+        left.ShouldNotBe(right);
+    }
+
+    [Fact]
+    public void ContainingRecord_ToString_PrintsNoMessage()
+    {
+        var failure = new Encina.Sharding.ShardFailure("shard-1", EncinaError.New(KnownMessage));
+
+        var text = failure.ToString();
+
+        text.ShouldContain("shard-1");
+        text.ShouldContain("Encina.unknown");
+        text.ShouldNotContain("Jane Roe");
+        text.ShouldNotContain(KnownMessage);
+    }
+
+    [Fact]
     public void Type_IsSealedReferenceType()
     {
         typeof(EncinaError).IsClass.ShouldBeTrue();
