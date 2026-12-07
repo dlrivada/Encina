@@ -1,3 +1,4 @@
+using Encina.Sharding;
 using Shouldly;
 
 namespace Encina.UnitTests.Core;
@@ -97,7 +98,7 @@ public sealed class EncinaErrorShapeTests
     [Fact]
     public void ContainingRecord_ToString_PrintsNoMessage()
     {
-        var failure = new Encina.Sharding.ShardFailure("shard-1", EncinaError.New(KnownMessage));
+        var failure = new ShardFailure("shard-1", EncinaError.New(KnownMessage));
 
         var text = failure.ToString();
 
