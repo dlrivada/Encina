@@ -58,6 +58,9 @@ public sealed class MessageEncryptionDiagnosticsMetricsTests
     [Fact]
     public void RecordOperationMetrics_NoListener_DoesNotThrow()
     {
+        // Proves the early-return branch: with no listener the counter is disabled.
+        MessageEncryptionDiagnostics.OperationsTotal.Enabled.ShouldBeFalse();
+
         var act = () => MessageEncryptionDiagnostics.RecordOperationMetrics(
             "encrypt", "NoListenerMessage", "key-1", 1.5, 10);
 
@@ -106,6 +109,26 @@ public sealed class MessageEncryptionDiagnosticsMetricsTests
         measurements.ShouldContain(m => m.Instrument == "messaging.encryption.operations");
         measurements.ShouldContain(m => m.Instrument == "messaging.encryption.duration");
         measurements.ShouldNotContain(m => m.Instrument == "messaging.encryption.payload_size");
-        measurements.ShouldAllBe(m => Equals(m.Tags[MessageEncryptionDiagnostics.TagOperation], "decrypt"));
+        foreach (var m in measurements)
+        {
+            m.Tags.Count.ShouldBe(4);
+            m.Tags[MessageEncryptionDiagnostics.TagOperation].ShouldBe("decrypt");
+            m.Tags[MessageEncryptionDiagnostics.TagOutcome].ShouldBe("success");
+            m.Tags[MessageEncryptionDiagnostics.TagMessageType].ShouldBe(messageType);
+            m.Tags[MessageEncryptionDiagnostics.TagKeyId].ShouldBe("key-2");
+        }
+    }
+
+    [Fact]
+    public void RecordOperationMetrics_PayloadOfOneByte_RecordsPayloadSizeAtBoundary()
+    {
+        const string messageType = "BoundaryPayloadMessage";
+        var measurements = new List<Measurement>();
+        using var listener = StartListener(messageType, measurements);
+
+        MessageEncryptionDiagnostics.RecordOperationMetrics("encrypt", messageType, "key-3", 1.0, 1);
+
+        measurements.Count.ShouldBe(3);
+        measurements.Single(m => m.Instrument == "messaging.encryption.payload_size").Value.ShouldBe(1);
     }
 }
