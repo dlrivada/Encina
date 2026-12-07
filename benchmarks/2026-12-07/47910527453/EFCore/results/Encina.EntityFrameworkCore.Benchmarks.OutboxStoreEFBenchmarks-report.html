@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.EntityFrameworkCore.Benchmarks.OutboxStoreEFBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 7763 2.45GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.71 GB Available
+.NET SDK 11.0.100
+  [Host]   : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v3
+  ShortRun : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v3
+</code></pre>
+<pre><code>Job=ShortRun  InvocationCount=1  IterationCount=3  
+LaunchCount=1  UnrollFactor=1  WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method                       </th><th>Mean </th><th>Error</th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>&#39;AddAsync single message&#39;</td><td>61.41 μs</td><td>219.67 μs</td><td>12.04 μs</td><td>1.00</td><td>0.00</td><td>2.84 KB</td><td>1.00</td>
+</tr><tr><td>&#39;GetPendingMessagesAsync batch=10&#39;</td><td>689.32 μs</td><td>508.73 μs</td><td>27.89 μs</td><td>11.50</td><td>1.87</td><td>145.13 KB</td><td>51.17</td>
+</tr><tr><td>&#39;GetPendingMessagesAsync batch=100&#39;</td><td>5,127.28 μs</td><td>894.72 μs</td><td>49.04 μs</td><td>85.54</td><td>13.61</td><td>1329.13 KB</td><td>468.67</td>
+</tr><tr><td>MarkAsProcessedAsync</td><td>195.67 μs</td><td>440.01 μs</td><td>24.12 μs</td><td>3.26</td><td>0.63</td><td>11.84 KB</td><td>4.17</td>
+</tr></tbody></table>
+</body>
+</html>
