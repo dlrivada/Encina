@@ -3,7 +3,7 @@
 > **Issue**: [#158](https://github.com/dlrivada/Encina/issues/158)
 > **Type**: Feature (milestone v0.18.0)
 > **Complexity**: High (one envelope column and one atomic store member on all 10 database providers, a new failure branch in the orchestrator)
-> **Estimated Scope**: about 500 lines of production code and 2,300 lines of tests, documentation and manifests; 13 pull requests, each at most 15 files and 1,500 changed lines
+> **Estimated Scope**: about 500 lines of production code and 2,300 lines of tests, documentation and manifests; 15 pull requests, each at most 15 files and 1,500 changed lines
 > **Family**: scheduling-2 (#151 grouping, #155 conditions, #156 chaining, #157 retry strategies, #158 compensation)
 
 ---
@@ -70,12 +70,12 @@ Checked against `origin/main` (`d8d526bdd`, 2026-12-04):
 
 ### Rationale
 
-- A wins when the undo must never race the original. B wins when standalone MongoDB must be supported. Under A a standalone MongoDB returns `Left`, so the original keeps running until it succeeds or the deployment is fixed; the documentation and the log state it. Same question as Dilemma 2 of #156; answer them together.
+- A wins when the undo must never race the original. B wins when standalone MongoDB must be supported. Under A a standalone MongoDB cannot deliver a compensation, so it is refused at scheduling (choice 14). Under B the refusal member of choice 14 is not needed. Same question as Dilemma 2 of #156; answer them together.
 
 </details>
 
 <details>
-<summary><strong>3. A compensation that cannot be scheduled is never dropped</strong></summary>
+<summary><strong>3. A compensation that cannot be scheduled is never lost silently</strong></summary>
 
 **Class:** Settled
 **Settled by:** AGENTS.md section 3 (a `Left` from a store inside an orchestrator fails the operation and is never swallowed).
@@ -84,10 +84,10 @@ Checked against `origin/main` (`d8d526bdd`, 2026-12-04):
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) A retryable `Left` leaves the original not dead-lettered, so the next cycle runs it and tries again; an unreadable envelope (can never succeed) records the dead letter and logs an error** | Nothing is lost silently, following the existing dead letter capture ordering | The handler runs again |
-| **B) Record the dead letter and log the failed compensation** | No re-run | The undo is silently lost |
+| **A) A retryable `Left` never records the dead letter without the compensation and is never reported as success (#4858); an unreadable envelope (can never succeed) records the dead letter with `ErrorMessage` = `scheduling.invalid_compensation` and logs an error** | The loss is either prevented or durably recorded on the row | The write must be tried again (choice 15) |
+| **B) Record the dead letter and only log the failed compensation** | No re-run | The undo is lost without a durable record |
 
-### Chosen Option: **A — keep it due**
+### Chosen Option: **A — never lose it silently**
 
 ### Rationale
 
@@ -279,6 +279,70 @@ Checked against `origin/main` (`d8d526bdd`, 2026-12-04):
 
 </details>
 
+<details>
+<summary><strong>13. An existing compensation never causes a loop</strong></summary>
+
+**Class:** Settled
+**Settled by:** AGENTS.md sections 3 and 6 (function 9, idempotency: a duplicate must not fail the operation forever).
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) A compensation row with the fixed id that already exists counts as scheduled; the dead letter is still recorded, conditional on not already dead-lettered** | The operation can be repeated safely | The second attempt adds nothing |
+| **B) A duplicate id is an error that rolls both writes back** | Simple insert | Every later cycle fails the same way and runs the handler again, forever |
+
+### Chosen Option: **A — idempotent**
+
+### Rationale
+
+- A repeated write happens after a revived row (#146) or a lost commit acknowledgement. Giving a revived message a second compensation would need a new id and belongs to whatever adds revival.
+
+</details>
+
+<details>
+<summary><strong>14. A compensation is accepted only where it can be delivered</strong></summary>
+
+**Class:** Settled
+**Settled by:** AGENTS.md section 3 (a permanent failure must fail visibly, not be retried as if it could succeed; the handler's side effects must not repeat without end).
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) `ScheduleWithCompensationAsync` asks the store and returns `Left` when the deployment cannot perform the write** | The problem appears at scheduling, before any side effect | One more store member |
+| **B) Accept it and discover the problem at dead-letter time** | No new member | A permanent failure treated as retryable: the failing handler (a payment, for example) runs on every poll |
+
+### Chosen Option: **A — refuse at scheduling**
+
+### Rationale
+
+- With a transaction (Dilemma 2 A) a standalone MongoDB is the deployment that cannot; `MongoSessionAccessor` already classifies it. Without a transaction every deployment can and the check always succeeds.
+
+</details>
+
+<details>
+<summary><strong>15. How a failed compensation write is tried again (Dilemma 9)</strong></summary>
+
+**Class:** Dilemma
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Leave the row untouched; it is due again at the next `ProcessingInterval`, as a failed dead letter capture is today** | No new member or state | No growing backoff: the handler runs again every interval while the store keeps failing |
+| **B) Postpone the row with a growing `NextRetryAtUtc` without counting a retry (new store member)** | The handler runs less often during an outage | Ten more implementations; the handler still runs again |
+| **C) Persist "compensation pending" and retry only the write, never the handler (new column and path)** | No repeated side effects | The largest change; a second state machine on the row |
+
+### Chosen Option: **A — next interval** (recommended, pending the maintainer)
+
+### Rationale
+
+- A wins when store failures are short and handlers are idempotent. B wins when outages are long. C wins when the handler's side effects must not repeat. B and C add provider pull requests like Phase 2.
+- The same applies to any store `Left` on the failure path today: there is no backoff.
+
+</details>
+
 ---
 
 ## Implementation Phases
@@ -288,12 +352,15 @@ Checked against `origin/main` (`d8d526bdd`, 2026-12-04):
 | PR | Content | Files | Lines (est.) |
 | --- | --- | ---: | ---: |
 | P1 | Envelope, codec, error codes | 8 | 350 |
-| P2-P7 | ADO and Dapper, one provider each | 10 ADO, 8 Dapper | 320 |
-| P8, P9 | EF Core, MongoDB | 8, 6 | 300 |
-| P10 | `IScheduledMessage.CompensationContent` and non-provider implementers | 12 | 200 |
-| P11 | Store interface member, decorator, fake | 10 | 300 |
-| P12 | API, runner, orchestrator, logs, counter | 14 | 1,100 |
-| P13 | Documentation and finalization | 8 | 300 |
+| P2-P7 | ADO and Dapper, one provider each | 11 ADO, 10 Dapper | 350 |
+| P8, P9 | EF Core, MongoDB | 9, 8 | 350 |
+| P10 | `IScheduledMessage.CompensationContent`, non-provider implementers, fake store copy | 14 | 250 |
+| P11, P12 | `AddAsync` writes through the interface member: ADO and MongoDB, then Dapper | 12, 9 | 200 |
+| P13 | Store interface members, decorator, fake | 11 | 350 |
+| P14 | API, runner, orchestrator, logs, counter | 14 | 1,100 |
+| P15 | Documentation and finalization | 8 | 300 |
+
+#157's persisted dead letter (it closes #4876) and the #4858 fix merge before P2.
 
 ### Phase 1: Envelope and codec (P1)
 
@@ -313,7 +380,7 @@ In `src/Encina.Messaging/Scheduling/Compensation/`, namespace `Encina.Messaging.
 <summary>Prompt for AI Agents — Phase 1</summary>
 
 ```text
-CONTEXT: Encina issue #158, plan docs/plans/scheduling-compensation-implementation-plan-158.md. Confirm Dilemmas 1 to 8 first; the persisted dead letter of #157 must be merged.
+CONTEXT: Encina issue #158, plan docs/plans/scheduling-compensation-implementation-plan-158.md. Confirm Dilemmas 1 to 9 first; the persisted dead letter (#4876) and the #4858 fix must be merged.
 TASK: Add the compensation envelope, its codec and error codes.
 KEY RULES: never throw for bad stored data; never put payload content in errors or logs; ADR-062 categories; PublicAPI and manifest through mechanical-fixer.
 REFERENCE FILES: src/Encina.Messaging/Scheduling/SchedulerOrchestrator.cs, src/Encina.Messaging/Serialization/
@@ -328,9 +395,12 @@ REFERENCE FILES: src/Encina.Messaging/Scheduling/SchedulerOrchestrator.cs, src/E
 
 1. `Scheduling/ScheduledMessage.cs`: `public string? CompensationContent { get; set; }`.
 2. `Scripts/004_CreateScheduledMessagesTable.sql` and `000_CreateAllTables.sql`: `CompensationContent` nullable large text (`NVARCHAR(MAX)`, `TEXT`, `LONGTEXT`, casing as each script).
-3. Store: `public Task<Either<EncinaError, Unit>> MarkAsDeadLetteredAndCompensateAsync(Guid failedMessageId, string errorMessage, IScheduledMessage compensation, CancellationToken cancellationToken = default)`: join the scope transaction when the accessor has one, otherwise `OpenAsync` and `BeginTransactionAsync`; insert the compensation, record the dead letter exactly as `MarkAsDeadLetteredAsync` (#157), commit. A failure rolls back and returns `scheduling.compensation_failed`. `AddAsync` and the reader mapping carry the column.
-4. ADO pull requests update `tests/Encina.TestInfrastructure/Schemas/` and the benchmark schema builder.
-5. Integration tests with `[Collection("{ADO|Dapper}-{Db}")]`: both writes visible after success; a duplicate compensation id leaves the original not dead-lettered; a rolled-back outer transaction keeps neither. Guard tests; PublicAPI; manifest.
+3. Column lists. SQL Server and MySQL select `*`; the ADO mappers read the column. **PostgreSQL lists columns**: add `compensationcontent` to the `SELECT` of `Encina.ADO.PostgreSQL` (and to `MapToScheduledMessage`) and of `Encina.Dapper.PostgreSQL`, in the existing overload and in the #157 overload. A missing column in Dapper is silent and would lose the undo.
+4. `AddAsync` writes the column. Before P10 the interface has no member, so ADO adds the parameter as `(message as ScheduledMessage)?.CompensationContent`; Dapper, which passes `message` itself today, passes an explicit parameter object with the same cast.
+5. Store: `public Task<Either<EncinaError, Unit>> MarkAsDeadLetteredAndCompensateAsync(Guid failedMessageId, string errorMessage, IScheduledMessage compensation, CancellationToken cancellationToken = default)`: when the accessor has a transaction, join it, otherwise `OpenAsync` and `BeginTransactionAsync`. Insert the compensation only if its id is absent (`IF NOT EXISTS` on SQL Server, `ON CONFLICT DO NOTHING` on PostgreSQL, `ON DUPLICATE KEY UPDATE Id = Id` on MySQL), record the dead letter as `MarkAsDeadLetteredAsync` does (#157) only if not already dead-lettered, and commit. On failure return `scheduling.compensation_failed`; roll back only a transaction the store opened (a joined one belongs to its owner and, on PostgreSQL, is unusable until the owner rolls it back).
+6. `public Task<Either<EncinaError, Unit>> EnsureCompensationSupportedAsync(CancellationToken cancellationToken = default)`: success for every SQL provider.
+7. ADO pull requests update `tests/Encina.TestInfrastructure/Schemas/` and `AdoSchemaBuilder.cs`; Dapper pull requests update `DapperSchemaBuilder.cs`.
+8. Integration tests with `[Collection("{ADO|Dapper}-{Db}")]`: **add a message with a compensation, read it with `GetDueMessagesAsync` and find the content**; both writes visible after success; a second call with the same ids succeeds and adds nothing; a rolled-back outer transaction keeps neither. Guard tests; PublicAPI; manifest.
 
 </details>
 
@@ -339,8 +409,8 @@ REFERENCE FILES: src/Encina.Messaging/Scheduling/SchedulerOrchestrator.cs, src/E
 
 ```text
 CONTEXT: Encina issue #158, plan Phase 2. One provider per pull request, ADO before Dapper of the same database.
-TASK: Add the column and a concrete MarkAsDeadLetteredAndCompensateAsync that writes both changes in one transaction.
-KEY RULES: both SQL scripts; only async database calls with the CancellationToken; never dispose a connection or transaction the store does not own; TimeProvider; shared fixtures; guard tests in Encina.GuardTests.
+TASK: Add the column, write and read it, and add concrete MarkAsDeadLetteredAndCompensateAsync and EnsureCompensationSupportedAsync.
+KEY RULES: both SQL scripts; PostgreSQL SELECT lists include the column; the write is idempotent; only async database calls with the CancellationToken; never roll back or dispose what the store does not own; TimeProvider; shared fixtures; guard tests in Encina.GuardTests.
 REFERENCE FILES: src/Encina.Dapper.SqlServer/Scheduling/ScheduledMessageStoreDapper.cs, src/Encina.ADO.SqlServer/Scheduling/ScheduledMessageStoreADO.cs
 ```
 
@@ -351,8 +421,8 @@ REFERENCE FILES: src/Encina.Dapper.SqlServer/Scheduling/ScheduledMessageStoreDap
 <details>
 <summary>Tasks</summary>
 
-1. P8: entity property and mapping; `ScheduledMessageStoreEF.MarkAsDeadLetteredAndCompensateAsync` adds the compensation and changes the original in the tracker, so the batch `SaveChangesAsync` commits both; tests on SqlServer, PostgreSQL and MySQL, including a failed save leaving neither.
-2. P9: document property; the method uses the ambient session when it is in a transaction, otherwise starts one; a server without a replica set returns `Left`. Tests with `MongoDbReplicaSetFixture` and the standalone fixture, through shared collections.
+1. P8: entity property and mapping (`AddAsync` already requires the EF entity). `MarkAsDeadLetteredAndCompensateAsync` adds the compensation if its id is absent and changes the original if not already dead-lettered; one `SaveChangesAsync` commits both atomically. The member alone is not a commit: the caller (the runner of P14) uses it in **its own DI scope**, so its own `DbContext`, and calls `SaveChangesAsync` there. A failed save therefore cannot lose other messages' outcomes or leave a tracked entity in the batch context, and success is reported only after the save returns `Right`. `EnsureCompensationSupportedAsync` succeeds. Tests on SqlServer, PostgreSQL and MySQL: round trip through `GetDueMessagesAsync`; a failed save leaves neither; a second message's pending outcome in another context still saves.
+2. P9: document property; the member takes a lease from `IMongoSessionAccessor.BeginOrJoinAsync`, upserts the compensation with `$setOnInsert` (a duplicate-key error would abort the transaction), records the dead letter, and commits when it owns the lease. `EnsureCompensationSupportedAsync` pings, reads `MongoSessionAccessor.EffectiveClusterType` and returns `Left` (`TransactionErrors.NotSupportedCode`) for a standalone or still unknown deployment. Tests use `[Collection(MongoDbReplicaSetCollection.Name)]` (it exists in `Infrastructure/MongoDB/ReadWriteSeparation/`) and `[Collection("MongoDB")]` for the standalone refusal, plus the round trip.
 
 </details>
 
@@ -362,19 +432,20 @@ REFERENCE FILES: src/Encina.Dapper.SqlServer/Scheduling/ScheduledMessageStoreDap
 ```text
 CONTEXT: Encina issue #158, plan Phase 3.
 TASK: Implement the atomic operation in the EF Core and MongoDB stores with their column and property.
-KEY RULES: EF commits only through SaveChangesAsync; MongoDB sessions through IMongoSessionAccessor when present; shared fixtures.
-REFERENCE FILES: src/Encina.EntityFrameworkCore/Scheduling/ScheduledMessageStoreEF.cs, src/Encina.MongoDB/Scheduling/ScheduledMessageStoreMongoDB.cs, tests/Encina.TestInfrastructure/Fixtures/MongoDbReplicaSetFixture.cs
+KEY RULES: EF commits only through SaveChangesAsync; the write is idempotent; MongoDB transactions through IMongoSessionAccessor; standalone is refused; shared fixtures.
+REFERENCE FILES: src/Encina.EntityFrameworkCore/Scheduling/ScheduledMessageStoreEF.cs, src/Encina.MongoDB/Scheduling/ScheduledMessageStoreMongoDB.cs, src/Encina.MongoDB/ (MongoSessionAccessor.cs), tests/Encina.IntegrationTests/Infrastructure/MongoDB/ReadWriteSeparation/MongoDbReplicaSetCollection.cs
 ```
 
 </details>
 
-### Phase 4: Interfaces (P10, P11)
+### Phase 4: Interfaces (P10 to P13)
 
 <details>
 <summary>Tasks</summary>
 
-1. P10: `string? CompensationContent { get; set; }` on `IScheduledMessage`; the model fakes, `ArbitraryScheduledMessage` and the two `BenchmarkEntityFactory.cs`.
-2. P11: `MarkAsDeadLetteredAndCompensateAsync` on `IScheduledMessageStore`, documented as atomic; `InstrumentedScheduledMessageStore` (span `encina.scheduling.compensate`) and `FakeScheduledMessageStore`; contract tests.
+1. P10: `string? CompensationContent { get; set; }` on `IScheduledMessage`; `FakeScheduledMessage` (including `Clone`), the field-by-field copy in `FakeScheduledMessageStore.AddAsync`, `ScheduledMessageFaker`, `ArbitraryScheduledMessage` and the two `BenchmarkEntityFactory.cs`.
+2. P11 and P12: replace the `as ScheduledMessage` cast in the six ADO and Dapper `AddAsync` with `message.CompensationContent`, and add the field to the copy in `ScheduledMessageStoreMongoDB.AddAsync`; a test adds a foreign `IScheduledMessage` implementation and reads the content back.
+3. P13: `MarkAsDeadLetteredAndCompensateAsync` and `EnsureCompensationSupportedAsync` on `IScheduledMessageStore`, documented (atomic and idempotent; durable only after `SaveChangesAsync`); `InstrumentedScheduledMessageStore` (span `encina.scheduling.compensate`) and `FakeScheduledMessageStore`; contract tests.
 
 </details>
 
@@ -390,15 +461,15 @@ REFERENCE FILES: src/Encina.Messaging/Scheduling/IScheduledMessageStore.cs, src/
 
 </details>
 
-### Phase 5: API and orchestrator (P12)
+### Phase 5: API and orchestrator (P14)
 
 <details>
 <summary>Tasks</summary>
 
-1. `SchedulerOrchestrator.ScheduleWithCompensationAsync<TRequest, TCompensation>(TRequest request, TCompensation compensation, DateTime executeAt, CancellationToken ct = default)` and a `TimeSpan delay` overload, both `where : class`, returning the message id; the compensation id is fixed here.
-2. `Compensation/ScheduledCompensationRunner.cs` (internal; store, factory, `TimeProvider`): on a dead letter of a one-time row with `CompensationContent`, builds the compensation row (fixed id, due now, the copied content) and calls the store. `MarkAsFailedAsync` calls it after the dead letter capture; otherwise `MarkAsDeadLetteredAsync` as before. Handling of `Left` and of an unreadable envelope follows choice 3. This keeps orchestrator methods at CRAP 10 or less.
+1. `SchedulerOrchestrator.ScheduleWithCompensationAsync<TRequest, TCompensation>(TRequest request, TCompensation compensation, DateTime executeAt, CancellationToken ct = default)` and a `TimeSpan delay` overload, both `where : class`, returning the message id; the compensation id is fixed here. Both first call `EnsureCompensationSupportedAsync` and return its `Left` (choice 14).
+2. `Compensation/ScheduledCompensationRunner.cs` (internal; `IServiceScopeFactory`, factory, `TimeProvider`): on a dead letter of a one-time row with `CompensationContent`, builds the compensation row (fixed id, due now, the copied content), then **in its own scope** calls the member and `SaveChangesAsync`. It logs and counts success only after both return `Right`. `MarkAsFailedAsync` calls it after the dead letter capture; otherwise `MarkAsDeadLetteredAsync` as before. A `Left` is reported as the #4858 fix defines, never as success, and the row is retried per choice 15; an unreadable envelope follows choice 3. This keeps orchestrator methods at CRAP 10 or less.
 3. `Diagnostics/SchedulingCompensationLog.cs`: 11197 compensation scheduled (two ids), 11198 compensation not scheduled (id, error code), 11199 compensation unreadable (id). Counter `encina.scheduling.compensations` tagged `outcome`.
-4. Unit tests with `FakeTimeProvider`, guard tests, DI test, a `SchedulerCycleScenarios` case: fail until dead letter, then the compensation runs.
+4. Unit tests with `FakeTimeProvider` (including a failed save with a second message in the batch: the other outcome is kept and no success is logged), guard tests, DI test with `ValidateOnBuild` and `ValidateScopes`, a `SchedulerCycleScenarios` case: fail until dead letter, then the compensation runs.
 
 </details>
 
@@ -408,13 +479,13 @@ REFERENCE FILES: src/Encina.Messaging/Scheduling/IScheduledMessageStore.cs, src/
 ```text
 CONTEXT: Encina issue #158, plan Phase 5. Envelope, stores and interfaces are merged.
 TASK: Add ScheduleWithCompensationAsync, the runner, logs and counter.
-KEY RULES: never a dead letter without the compensation row when it can still be scheduled; capture before the dead letter; no EncinaError.Message or payload in logs; EventIds 11197-11199; TimeProvider only; CRAP <= 10.
+KEY RULES: never a dead letter without the compensation row when it can still be scheduled; success only after the commit, in the runner's own scope (#4858); refuse unsupported deployments; capture before the dead letter; no EncinaError.Message or payload in logs; EventIds 11197-11199; TimeProvider only; CRAP <= 10.
 REFERENCE FILES: src/Encina.Messaging/Scheduling/SchedulerOrchestrator.cs, src/Encina.Messaging/MessagingServiceCollectionExtensions.cs
 ```
 
 </details>
 
-### Phase 6: Documentation and finalization (P13)
+### Phase 6: Documentation and finalization (P15)
 
 <details>
 <summary>Tasks</summary>
@@ -449,7 +520,15 @@ REFERENCE FILES: docs/architecture/adr/index.md, src/Encina.Messaging/README.md
 | `ScheduledMessageStoreEF.cs` | - | 5 | - | - | 90 | New member guard tests |
 | `ScheduledMessageStoreMongoDB.cs` | 92 | 10 | - | - | 95 | Keeps the manifest targets |
 | `InstrumentedScheduledMessageStore.cs` | 76 | 71 | - | - | - | Keeps the manifest targets |
-| `FakeScheduledMessageStore.cs` | 80 | 40 | 60 | - | - | Contract tests drive the new member |
+| `FakeScheduledMessageStore.cs` | 80 | 40 | 60 | - | - | Contract tests drive the new members |
+| Provider `ScheduledMessage.cs` (8) | 90 | 0 | - | - | - | One auto property; nothing for guard tests |
+| `ScheduledMessageConfiguration.cs` | 90 | 0 | - | - | - | Mapping run by the model build; no argument check |
+| `FakeScheduledMessage.cs` | 90 | 0 | - | - | - | Property and `Clone`; no parameters |
+| `ScheduledMessageFaker.cs` | 95 | 28 | - | - | - | Keeps the manifest targets |
+| `ArbitraryMessages.cs` | 70 | 0 | - | - | - | One property on the scheduled message type |
+| `SchedulingErrorCodes` (in `SchedulerOrchestrator.cs`) | - | - | - | - | - | Constants, covered by the orchestrator row |
+
+No DI registration changes: the runner is created by the orchestrator from services already registered.
 
 ---
 
@@ -498,8 +577,8 @@ REFERENCE FILES: docs/architecture/adr/index.md, src/Encina.Messaging/README.md
 <summary><strong>All phases</strong></summary>
 
 ```text
-PROJECT CONTEXT: Encina, .NET 10, pre-1.0, no backward compatibility. Rules in AGENTS.md. Issue #158, plan docs/plans/scheduling-compensation-implementation-plan-158.md. Confirm Dilemmas 1 to 8; the persisted dead letter of #157 is a prerequisite.
-IMPLEMENTATION OVERVIEW: (P1) envelope; (P2-P9) column and atomic operation on 10 providers; (P10-P11) interfaces; (P12) API and orchestrator; (P13) docs and ADR.
+PROJECT CONTEXT: Encina, .NET 10, pre-1.0, no backward compatibility. Rules in AGENTS.md. Issue #158, plan docs/plans/scheduling-compensation-implementation-plan-158.md. Confirm Dilemmas 1 to 9; the persisted dead letter of #157 (closes #4876) and the #4858 fix are prerequisites.
+IMPLEMENTATION OVERVIEW: (P1) envelope; (P2-P9) column and atomic idempotent operation on 10 providers; (P10-P13) interfaces; (P14) API and orchestrator; (P15) docs and ADR.
 KEY PATTERNS: a compensation is scheduled with the dead letter or not dead-lettered yet; per-step serialization; EventIds 11197-11199; both SQL scripts; shared [Collection] fixtures; at most 15 files per pull request.
 REFERENCE FILES: src/Encina.Messaging/Scheduling/, src/Encina.ADO.SqlServer/Scheduling/, src/Encina.EntityFrameworkCore/Scheduling/, src/Encina.MongoDB/Scheduling/
 ```
@@ -529,7 +608,9 @@ REFERENCE FILES: src/Encina.Messaging/Scheduling/, src/Encina.ADO.SqlServer/Sche
 
 ## Prerequisites & Dependencies
 
-- **Hard**: the persisted dead letter of the #157 plan (its P2 to P11, or the early dead letter bug fix). Without it a dead letter is not a one-time event.
+- **Hard**: the persisted dead letter that closes #4876 (the #157 plan's P2 to P12, or its stand-alone alternative). Without it a dead letter is not a one-time event.
+- **Hard**: #4858 (a store `Left` reported as success) is fixed first; the runner follows its reporting.
+- The issue's acceptance items name `CompensationPayload`, `CompensationType` and `CompensationStatus`; they are rewritten once Dilemmas 1 and 7 are answered.
 - #156: a chain stops when a step dead-letters (its Dilemma 3); this feature then runs that step's compensation only. A row may carry both envelopes; the successful path ignores `CompensationContent`. Chain builder support for per-step compensation is a follow-up.
 - #155: a skip never compensates; a failing condition is a failure (choice 5). #151: grouped members keep their own outcome, so each compensates alone.
 - Same files as #1222, #735, #739, #1164 (plan PR #4814), #716, #1967, #4858. Deliver one at a time and rebase.
@@ -539,5 +620,5 @@ REFERENCE FILES: src/Encina.Messaging/Scheduling/, src/Encina.ADO.SqlServer/Sche
 
 ## Next Steps
 
-1. The maintainer answers Dilemmas 1 to 8 when work starts.
-2. Adversarial review of choices 3, 10, 11 and 12, then the `Verified` lines.
+1. The maintainer answers Dilemmas 1 to 9 when work starts, and the issue's acceptance items are updated.
+2. Adversarial review of choices 3 and 10 to 14, then the `Verified` lines.
