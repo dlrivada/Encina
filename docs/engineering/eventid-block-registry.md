@@ -109,9 +109,9 @@ Every field of `EventIdRanges.cs`. Zone is `historical` below 10000 and `zone` i
 | CachingMemory | 30050-30099 | Caching | zone |
 | CachingRedis | 30100-30149 | Caching | zone |
 | CachingHybrid | 30150-30199 | Caching | zone |
-| DistributedLockInMemory | 3700-3749 | Caching | historical |
-| DistributedLockRedis | 3750-3799 | Caching | historical |
-| DistributedLockSqlServer | 3800-3849 | Caching | historical |
+| DistributedLockInMemory | 30200-30249 | Caching | zone |
+| DistributedLockRedis | 30250-30299 | Caching | zone |
+| DistributedLockSqlServer | 30300-30349 | Caching | zone |
 | RabbitMQ | 4100-4149 | Transports | historical |
 | Kafka | 4150-4199 | Transports | historical |
 | NATS | 4200-4249 | Transports | historical |
@@ -363,9 +363,9 @@ Every block a plan reserved. Blocks below 10000 were recorded before the 10000+ 
 | 30050-30099 | Caching | #4007 CachingMemory (CA-1) | registered |
 | 30100-30149 | Caching | #4007 CachingRedis (CA-1) | registered |
 | 30150-30199 | Caching | #4007 CachingHybrid (CA-1) | registered |
-| 30200-30249 | Caching | #4007 DistributedLockInMemory (CA-2) | reserved |
-| 30250-30299 | Caching | #4007 DistributedLockRedis (CA-2) | reserved |
-| 30300-30349 | Caching | #4007 DistributedLockSqlServer (CA-2) | reserved |
+| 30200-30249 | Caching | #4007 DistributedLockInMemory (CA-2) | registered |
+| 30250-30299 | Caching | #4007 DistributedLockRedis (CA-2) | registered |
+| 30300-30349 | Caching | #4007 DistributedLockSqlServer (CA-2) | registered |
 | 40000-40049 | Transports | #4007 RabbitMQ (TR-1) | reserved |
 | 40050-40099 | Transports | #4007 Kafka (TR-1) | reserved |
 | 40100-40149 | Transports | #4007 NATS (TR-1) | reserved |
