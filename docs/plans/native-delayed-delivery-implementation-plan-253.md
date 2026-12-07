@@ -3,7 +3,7 @@
 > **Issue**: [#253](https://github.com/dlrivada/Encina/issues/253)
 > **Type**: Feature
 > **Verified against**: origin/main `83944e21c` (2026-12-07)
-> **Complexity**: High (8 phases, 15 pull requests of 8 to 14 files)
+> **Complexity**: High (8 phases, 15 pull requests of 8 to 15 files)
 > **Estimated Scope**: about 1,100 lines of production code and 2,800 lines of tests
 > **Family**: transport batch (#253, #258, #260, #261, #262). This plan owns the delayed delivery contract; #262 may use it later for MassTransit scheduling.
 
@@ -202,7 +202,7 @@ B wins when the delayed publish is part of a command handler with a transaction 
 
 ### Rationale
 
-B wins when the HTTP status must distinguish an operator problem from a bad request; A wins for a uniform client message. `delayed_delivery.invalid_time` is `Validation` (R3), publish and provider failures are `Internal` (R4), `not_found` is `NotFound` (R1); `FailedPrecondition` is not used (R2, before #3420).
+B wins when the HTTP status must distinguish an operator problem from a bad request; A wins for a uniform client message. `delayed_delivery.invalid_time` is `Validation` (R3), publish and provider failures are `Internal` (R4), a cancel of an unknown id, under Design Choice 13 A, is `scheduling.message_not_found` (`NotFound`, R1); `FailedPrecondition` is not used (R2, before #3420).
 
 **Class:** Dilemma
 
@@ -368,7 +368,7 @@ REFERENCE FILES: src/Encina.Messaging/Scheduling/SchedulerOrchestrator.cs, src/E
 
 </details>
 
-### Phase 2: Scheduling-store fallback, observability and store cancel (pull requests 2a to 2e: 11, 10, 12, 9 and 11 files)
+### Phase 2: Scheduling-store fallback, observability and store cancel (pull requests 2a to 2e: 11, 10, 12, 10 and 15 files)
 
 <details>
 <summary>Tasks</summary>
@@ -389,8 +389,10 @@ Targets: fallback unit 95, guard 40; handler unit 95, guard 30; message type uni
 **2c to 2e, store cancel contract (only under Design Choice 13 A)**
 
 - 2c (12 files): `IScheduledMessageStore.cs` documentation, the two codes in `SchedulingErrorCodes`, `PublicAPI.Unshipped.txt`, the three ADO.NET stores (`DELETE ... WHERE Id = @MessageId AND ProcessedAtUtc IS NULL`, then a lookup to choose `not_found` or `already_processed` when no row was affected), their three manifests and three integration test files.
-- 2d (9 files): the three Dapper stores, manifests and integration test files.
-- 2e (11 files): `ScheduledMessageStoreEF.cs`, `ScheduledMessageStoreMongoDB.cs`, `src/Encina.Testing.Fakes/Stores/FakeScheduledMessageStore.cs`, their three manifests, four integration test files (three EF Core databases and MongoDB) and one unit test of the fake.
+- 2d (10 files): the three Dapper stores, manifests and integration test files, and `tests/Encina.UnitTests/Dapper/Messaging/DapperStoreEnlistmentTests.cs` (it cancels over a substitute connection, which reports no affected row).
+- 2e (15 files): `ScheduledMessageStoreEF.cs`, `ScheduledMessageStoreMongoDB.cs`, `src/Encina.Testing.Fakes/Stores/FakeScheduledMessageStore.cs`, their three manifests, four integration test files (three EF Core databases and MongoDB), one unit test of the fake, and the four existing tests that assert `Right` for a cancel of an unknown or empty id: `ScheduledMessageStoreEFAdditionalTests` and `ScheduledMessageStoreEFTimeProviderTests` (unit), `ScheduledMessageStoreEFDeepGuardTests` (guard) and `MongoDB/Transactions/MessagingStoresSessionTests` (unit).
+
+The ADO.NET and Dapper guard tests and the Dapper store unit tests cancel only an empty Guid and expect `ArgumentException`, which is unchanged. Run every test that calls `CancelAsync` before each of these pull requests and, if one more file must change, move it into the count (split 2e into EF Core and MongoDB plus fake if it passes 15).
 
 Targets for each changed store: never below its current manifest numbers, integration test of pending, unknown and processed ids on its real database.
 
@@ -408,7 +410,7 @@ REFERENCE FILES: src/Encina.Messaging/Scheduling/SchedulerOrchestrator.cs, src/E
 
 </details>
 
-### Phase 3: Azure Service Bus (pull request 3, 12 files)
+### Phase 3: Azure Service Bus (pull request 3, 13 files)
 
 <details>
 <summary>Tasks</summary>
@@ -420,7 +422,7 @@ REFERENCE FILES: src/Encina.Messaging/Scheduling/SchedulerOrchestrator.cs, src/E
 5. `.github/coverage-manifest/Encina.AzureServiceBus.json` (numbers at or above today's: publisher unit 90, guard 15, integration 90, contract 90).
 6. Tests: three existing unit files that use the old members (publisher, message id, error category), the registration unit tests (start-up check), guard, contract (subclass of the base), integration (schedule and receive on the emulator; cancel stays skipped because the emulator accepts a cancel and still delivers, as the manifest records).
 
-Files: publisher, interface, options, registration, `Log.cs`, manifest, 3 unit files, guard, contract, integration (12).
+Files: publisher, interface, options, registration, `Log.cs`, manifest, 3 unit files, the registration unit test file (`ServiceCollectionExtensionsTests`), guard, contract, integration (13).
 
 </details>
 
@@ -605,7 +607,7 @@ Re-check each id against the registry and open pull requests before registering.
 | Category | Files | Notes |
 |----------|------:|-------|
 | Contract and fallback (`Encina.Messaging`) | 14 | Phases 1 and 2a, 2b |
-| Store cancel contract | 20 | Pull requests 2c to 2e, under Design Choice 13 A |
+| Store cancel contract | 37 | Pull requests 2c to 2e, under Design Choice 13 A |
 | Transport implementations | 40 | Interfaces, publishers, options, registration, logs, project files |
 | PublicAPI and manifests | 20 | `Encina`, `Encina.Messaging` and per package manifests |
 | Tests | 50 | Unit, guard, contract, integration, justifications |
