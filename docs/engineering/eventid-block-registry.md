@@ -105,10 +105,10 @@ Every field of `EventIdRanges.cs`. Zone is `historical` below 10000 and `zone` i
 | DapperSqlServer | 20500-20549 | Database | zone |
 | DapperPostgreSQL | 20550-20599 | Database | zone |
 | DapperMySQL | 20600-20649 | Database | zone |
-| Caching | 3500-3549 | Caching | historical |
-| CachingMemory | 3550-3599 | Caching | historical |
-| CachingRedis | 3600-3649 | Caching | historical |
-| CachingHybrid | 3650-3699 | Caching | historical |
+| Caching | 30000-30049 | Caching | zone |
+| CachingMemory | 30050-30099 | Caching | zone |
+| CachingRedis | 30100-30149 | Caching | zone |
+| CachingHybrid | 30150-30199 | Caching | zone |
 | DistributedLockInMemory | 3700-3749 | Caching | historical |
 | DistributedLockRedis | 3750-3799 | Caching | historical |
 | DistributedLockSqlServer | 3800-3849 | Caching | historical |
@@ -359,10 +359,10 @@ Every block a plan reserved. Blocks below 10000 were recorded before the 10000+ 
 | 20500-20549 | Database | #4007 DapperSqlServer (DB-2) | registered |
 | 20550-20599 | Database | #4007 DapperPostgreSQL (DB-2) | registered |
 | 20600-20649 | Database | #4007 DapperMySQL (DB-2) | registered |
-| 30000-30049 | Caching | #4007 Caching (CA-1) | reserved |
-| 30050-30099 | Caching | #4007 CachingMemory (CA-1) | reserved |
-| 30100-30149 | Caching | #4007 CachingRedis (CA-1) | reserved |
-| 30150-30199 | Caching | #4007 CachingHybrid (CA-1) | reserved |
+| 30000-30049 | Caching | #4007 Caching (CA-1) | registered |
+| 30050-30099 | Caching | #4007 CachingMemory (CA-1) | registered |
+| 30100-30149 | Caching | #4007 CachingRedis (CA-1) | registered |
+| 30150-30199 | Caching | #4007 CachingHybrid (CA-1) | registered |
 | 30200-30249 | Caching | #4007 DistributedLockInMemory (CA-2) | reserved |
 | 30250-30299 | Caching | #4007 DistributedLockRedis (CA-2) | reserved |
 | 30300-30349 | Caching | #4007 DistributedLockSqlServer (CA-2) | reserved |
