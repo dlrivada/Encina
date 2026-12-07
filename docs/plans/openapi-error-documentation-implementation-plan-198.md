@@ -25,7 +25,7 @@ A new opt-in package, `Encina.AspNetCore.OpenApi`, of transformers over the nati
 
 1. A shared problem schema component that matches the body `ToProblemDetails` writes.
 2. Per-endpoint error responses: the HTTP status of each declared `ErrorCategory` and the `errorCode` values a client can receive.
-3. Registration: `AddEncinaOpenApi` and an `OpenApiOptions` extension that #446 plugs into.
+3. Registration: an `OpenApiOptions` extension, `AddEncinaTransformers`, that #446 plugs into (register row C9); whether an `AddEncinaOpenApi` service method also exists is Design Choice 8.
 4. The ADR and document alignment #2514 left open, and a how-to for client SDK generation.
 
 **Provider category**: none (HTTP documentation). The validation category (`AGENTS.md` §5) is handled by #446 (FluentValidation); data annotations, which MiniValidator also reads, are mapped by the framework itself (proved by a test in Phase 3).
@@ -44,7 +44,7 @@ A new opt-in package, `Encina.AspNetCore.OpenApi`, of transformers over the nati
 | YAML export support | Framework (`MapOpenApi` with a `.yaml` route); proved by Phase 3 |
 | OpenAPI 3.1 compliance | Phase 3 (Design Choice 4) |
 | Client SDK generation helpers | Design Choice 5 |
-| Security scheme documentation | #446 plan, Design Choice 5 |
+| Security scheme documentation | #446 plan, Design Choice 4 |
 | Unit tests, documentation, warnings, coverage | Phases 1-4 |
 
 **Third-party facts** (checked on 2026-12-07 against `api.nuget.org` nuspec files; nothing was executed)
@@ -132,7 +132,7 @@ The decided scope is documenting what endpoints can return, on top of the framew
 | Option | Pros | Cons |
 |--------|------|------|
 | **A) Leave `OpenApiOptions.OpenApiVersion` to the application; transformers work on the object model; tests assert a 3.1 document** | No hidden override of a framework setting | If the framework default is 3.2, "3.1 compliance" needs one line in the application |
-| **B) `AddEncinaOpenApi` sets 3.1 unless the application sets another value afterwards** | The criterion holds out of the box | Overrides the framework default; the how-to must say so |
+| **B) `AddEncinaTransformers` sets 3.1 unless the application sets another value afterwards** | The criterion holds out of the box | Overrides the framework default; the how-to must say so |
 
 ### Chosen Option: **A - application's setting** (recommended, pending the maintainer)
 
@@ -172,7 +172,7 @@ Generators consume the standard document; the package's work is making that docu
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Add nothing; only declared errors and responses already marked `application/problem+json` get the Encina schema** | The document never claims an error that cannot happen | Undeclared failures (500, 401) are missing |
+| **A) Add nothing; only declared errors are documented** | The document never claims an error that cannot happen | Undeclared failures (500, 401) are missing |
 | **B) Add every ADR-062 status to every endpoint** | Nothing is missing | Noisy; SDK generators create error types that never occur |
 | **C) Option `DefaultErrorCategories`, empty by default** | The application adds its global set once | One more option |
 
@@ -193,7 +193,7 @@ Default behavior equals A, and an application with global authentication states 
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `ErrorCategory` values, plus optional validation error code strings** | Matches what the wire carries; the status comes from `ErrorCategoryHttp` | Non-validation codes are not listed |
+| **A) `ErrorCategory` values, plus validation error code strings (whether they must be exhaustive is register row C7)** | Matches what the wire carries; the status comes from `ErrorCategoryHttp` | Non-validation codes are not listed |
 | **B) Internal error code strings** | One entry per failure | A code alone has no status, and the wire hides it |
 | **C) Error types such as `NotFoundError` (the sketch)** | Strongly typed | Those types do not exist; errors are `EncinaError` values |
 
@@ -201,7 +201,7 @@ Default behavior equals A, and an application with global authentication states 
 
 ### Rationale
 
-`errorCode` carries the category slug for every error and the exact code only for `Validation`. B and C would document values a client never receives. Validation codes given for an endpoint with no `Validation` category are rejected at construction.
+`errorCode` carries the category slug for every error and the exact code only for `Validation`. B and C would document values a client never receives. A declaration that gives validation codes without the `Validation` category throws `ArgumentException` (the `ValidationCodes` setter checks the categories of the constructor). The code strings are published in the document, so the XML documentation and the how-to warn against listing internal code names.
 
 - Class: Settled
 - Settled by: #3426 maintainer decision D2 of 2026-11-30; ADR-062
@@ -215,15 +215,14 @@ Default behavior equals A, and an application with global authentication states 
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Only `OpenApiOptions.AddEncinaTransformers(...)`** | Composes with `AddOpenApi` and several documents | The issues' `AddEncinaOpenApi` does not exist |
-| **B) Only `services.AddEncinaOpenApi(...)`** | Matches the issues | Hides document names; a second document needs a second API |
-| **C) Both: `AddEncinaOpenApi(documentName, configure)` is `AddOpenApi` plus the extension** | One line for the simple case, full control otherwise | Two entry points to document |
+| **A) Only `OpenApiOptions.AddEncinaTransformers(...)`** | One surface; composes with `AddOpenApi` and several documents | The issues' `AddEncinaOpenApi` does not exist |
+| **B) Also `services.AddEncinaOpenApi(documentName, configure)`, which is `AddOpenApi` plus the extension** | The name both issues ask for; one line for the simple case | Two entry points to document |
 
-### Chosen Option: **C - both** (recommended, pending the maintainer)
+### Chosen Option: **B - extension plus service method** (recommended, pending the maintainer)
 
 ### Rationale
 
-The extension is the primitive #446 and versioned documents reuse; the service method is the name both issues ask for. A wins if the maintainer prefers a single surface.
+The extension exists under both options (register row C9); the question is only the extra method. A wins if the maintainer prefers a single surface.
 
 - Class: Dilemma
 
@@ -234,11 +233,15 @@ The extension is the primitive #446 and versioned documents reuse; the service m
 | Id | Choice | Class | Basis |
 |----|--------|-------|-------|
 | C1 | No transformer for `Either<EncinaError, T>`: `Either` is never a wire shape; hosts map `Left` with `ToProblemDetails` and `Right` to the value. The sketch's `EitherSchemaTransformer` is not built | Settled | #2514 scope (documents error responses, schema, constraints); ADR-001 and the existing `ProblemDetailsExtensions` |
-| C2 | The problem schema declares only members the body can carry in production; `detail`, `instance` and `exception` appear as optional and are described as environment or option dependent. No message text or example value from an `EncinaError` is written into the document | Settled | `AGENTS.md` §3 (`EncinaError.Message` never reaches clients by default) |
+| C2 | The problem schema declares every member the body can carry; `detail` and `exception` are optional and described as Development only, `instance` as option dependent. No message text or example value from an `EncinaError` is written into the document | Settled | ADR-062; `ProblemDetailsExtensions.ShouldExposeErrorMessage` (the Development guard) |
 | C3 | The documented media type is `application/problem+json`; `Retry-After` is documented for 429 and 503 and `WWW-Authenticate` for 401 | Settled | RFC 9457; ADR-062 |
 | C4 | XML comments, data annotation constraints and YAML output are the framework's; the package writes none of them again | Settled | #2514 ("on top of the native transformers"); `AGENTS.md` §3 (every line serves a current purpose) |
-| C5 | No own `ActivitySource` or `Meter`: document generation runs inside the request ASP.NET Core already traces. #198 marks tracing as wanted; option B adds a source for the transformers | Dilemma (recommended, pending the maintainer): none | B wins when document generation is slow enough to profile |
-| C6 | A declared category outside the enum or a blank validation code throws `ArgumentException` when the attribute is built; a problem inside a transformer is logged by exception type and rethrown, so the document request fails instead of serving a wrong contract | Settled | `AGENTS.md` §3 (errors are never swallowed; `ForLogging()`) |
+| C5 | Telemetry of document generation. Option A: no own `ActivitySource` or `Meter`, since generation runs inside the request ASP.NET Core already traces. Option B: a source for the transformers, as #198 marks tracing as wanted | Dilemma (recommended, pending the maintainer): option A | A wins while generation is cheap; B wins when it is slow enough to profile |
+| C6 | A declared category outside the enum, a blank validation code, or codes without the `Validation` category throw `ArgumentException`; a problem inside a transformer is logged by exception type and rethrown, so the document request fails instead of serving a wrong contract | Settled | `AGENTS.md` §3 (errors are never swallowed; `ForLogging()`) |
+| C7 | `errorCode` schema of a status that includes `Validation` (400 is shared with `InvalidRequest` and `FailedPrecondition`; the wire carries the exact validation code, never `validation`). Option A: an open string, with declared codes in the description and examples. Option B: require an exhaustive code list and write a closed enum. A status without `Validation` has a closed enum of category slugs under both | Dilemma (recommended, pending the maintainer): option A | A never rejects a real body; B gives SDKs typed codes and breaks when a validator adds one |
+| C8 | The application already declared a `application/problem+json` schema at a status the endpoint also declares through the package. Option A: keep the application's schema. Option B: replace it with the Encina schema | Dilemma (recommended, pending the maintainer): option A | A wins when that response is written by the application (`ProducesValidationProblem`, `Results.Problem`, tenancy); B wins when `ProducesProblem` was only a placeholder for Encina errors, as with `WithEncinaResponses()` of #193 |
+| C9 | The public `OpenApiOptions.AddEncinaTransformers` extension exists whatever Design Choice 8 answers | Settled | #198 acceptance criterion "Document transformers for customization"; #2514 ("on top of the native transformers", which are added on `OpenApiOptions`) |
+| C10 | A response the endpoint did not declare through the package (directly or through the default set) is never rewritten | Settled | #2514 (the package documents the `EncinaError` responses each endpoint can return); other bodies are not those |
 
 ---
 
@@ -253,17 +256,19 @@ Each phase is one pull request and builds alone. Order: 1, 2, 3, 4. Phase 2 star
 
 1. Create `src/Encina.AspNetCore.OpenApi/Encina.AspNetCore.OpenApi.csproj` (reference `Encina.AspNetCore`, `Microsoft.AspNetCore.OpenApi`), `PublicAPI.Shipped.txt`, `PublicAPI.Unshipped.txt`; add the version to `Directory.Packages.props` and the project to `Encina.slnx`.
 2. Create `EncinaOpenApiOptions.cs`: `ISet<ErrorCategory> DefaultErrorCategories` (choice 6).
-3. Create `EncinaOpenApiExtensions.cs`: `OpenApiOptions AddEncinaTransformers(this OpenApiOptions, Action<EncinaOpenApiOptions>? = null)`; `IServiceCollection AddEncinaOpenApi(this IServiceCollection, string documentName = "v1", Action<EncinaOpenApiOptions>? = null)` (choice 8). Per-document options are captured in the closure, so two documents never share settings.
-4. Create `EncinaProblemSchema.cs` (internal: builds the `EncinaProblemDetails` component with `OpenApiSchema` and `JsonSchemaType`, never `Nullable`) and `EncinaProblemDocumentTransformer.cs` (internal `IOpenApiDocumentTransformer`: adds the component once and points every `application/problem+json` response at it).
+3. Create `EncinaOpenApiExtensions.cs`: `OpenApiOptions AddEncinaTransformers(this OpenApiOptions, Action<EncinaOpenApiOptions>? = null)`; under choice 8 B also `IServiceCollection AddEncinaOpenApi(this IServiceCollection, string documentName = "v1", Action<EncinaOpenApiOptions>? = null)`. Per-document options are captured in the closure, so two documents never share settings.
+4. Create `EncinaProblemSchema.cs` (internal: builds the `EncinaProblemDetails` component with `OpenApiSchema` and `JsonSchemaType`, never `Nullable`) and `EncinaProblemDocumentTransformer.cs` (internal `IOpenApiDocumentTransformer`: adds the component once; it rewrites no existing response, register row C10).
 5. Add `.github/coverage-manifest/Encina.AspNetCore.OpenApi.json`; reference the project from `Encina.UnitTests` and `Encina.GuardTests`.
-6. Tests: `tests/Encina.UnitTests/AspNetCore.OpenApi/EncinaProblemDocumentTransformerTests.cs` (component added once, responses rewritten, two documents; a DI test built with `ValidateOnBuild` and `ValidateScopes`); `tests/Encina.GuardTests/AspNetCore.OpenApi/EncinaOpenApiExtensionsGuardTests.cs` (null options and services, null or blank document name, null configure accepted).
+6. Tests: `tests/Encina.UnitTests/AspNetCore.OpenApi/EncinaProblemDocumentTransformerTests.cs` (component added once, application responses left untouched, two documents; a DI test built with `ValidateOnBuild` and `ValidateScopes`); `tests/Encina.GuardTests/AspNetCore.OpenApi/EncinaOpenApiExtensionsGuardTests.cs` (null options, null configure accepted; under choice 8 B null services and null or blank document name).
 7. `changelog.d/198-openapi-package.added.md`.
 
-| File | Unit | Guard | Justification |
-|------|------|-------|---------------|
-| `EncinaOpenApiExtensions.cs` | 100 | 80 | every method is checks plus registration; guard runs each check and one valid call |
-| `EncinaOpenApiOptions.cs` | 100 | 0 | a set property with no argument validation |
-| `EncinaProblemSchema.cs`, `EncinaProblemDocumentTransformer.cs` | 100 | 0 | internal types, not visible to `Encina.GuardTests`; all branches are unit cases |
+Targets are final; the contract and integration values enter the manifest in Phase 3 with their tests. Property is 0 for every file of this plan: the only rule over varied data is category to status, which the contract test enumerates completely.
+
+| File | Unit | Guard | Contract | Property | Integration | Justification |
+|------|------|-------|----------|----------|-------------|---------------|
+| `EncinaOpenApiExtensions.cs` | 100 | 80 | 40 | 0 | 60 | checks plus registration; guard runs each check; the document tests register through it |
+| `EncinaOpenApiOptions.cs` | 100 | 0 | 0 | 0 | 0 | a set property with no argument validation |
+| `EncinaProblemSchema.cs`, `EncinaProblemDocumentTransformer.cs` | 100 | 0 | 60 | 0 | 80 | internal, not visible to `Encina.GuardTests`; every real document runs them |
 
 15 files, about 600 lines.
 
@@ -287,22 +292,22 @@ REFERENCE FILES: src/Encina.AspNetCore/ProblemDetailsExtensions.cs, src/Encina/E
 <summary><strong>Tasks</strong></summary>
 
 1. Create `ProducesEncinaErrorsAttribute.cs` (`public sealed`, targets class and method; `params ErrorCategory[] categories`, `string[] ValidationCodes`).
-2. Create `EncinaErrorsEndpointExtensions.cs`: `TBuilder ProducesEncinaErrors<TBuilder>(this TBuilder builder, params ErrorCategory[] categories) where TBuilder : IEndpointConventionBuilder`, plus an overload with validation codes.
-3. Create `EncinaErrorsOperationTransformer.cs` (internal `IOpenApiOperationTransformer`): collects declarations per choice 2 and the default set; groups categories by `ErrorCategoryHttp.GetStatusCode`; writes one response per status with the problem schema, an `errorCode` enum (category slugs, plus validation codes under `Validation`) and the headers of register row C3. A status the application already declared keeps its description.
+2. Unless choice 2 is B, create `EncinaErrorsEndpointExtensions.cs`: `TBuilder ProducesEncinaErrors<TBuilder>(this TBuilder builder, params ErrorCategory[] categories) where TBuilder : IEndpointConventionBuilder`, plus an overload with validation codes.
+3. Create `EncinaErrorsOperationTransformer.cs` (internal `IOpenApiOperationTransformer`): collects declarations per choice 2 and the default set; groups categories by `ErrorCategoryHttp.GetStatusCode`; writes one response per status with the problem schema, the `errorCode` schema of register row C7 and the headers of row C3. A status the application already declared keeps its description, and its schema follows row C8; other responses are not touched (row C10).
 4. Modify `EncinaOpenApiExtensions.cs` to add the operation transformer.
-5. Create `Diagnostics/OpenApiLogMessages.cs` (60750 declaration applied, Debug; 60751 transformer failure, Error, `ForLogging()`; 60752 validation codes declared with no validation category, Warning). Register `AspNetCoreOpenApi = (60750, 60799)` in `EventIdRanges.cs` (with its line in `src/Encina/PublicAPI.Unshipped.txt`), add the registry row and the assembly map in `EncinaEventIdAllocationTests.cs`.
+5. Create `Diagnostics/OpenApiLogMessages.cs` (60750 declaration applied, Debug; 60751 transformer failure, Error, `ForLogging()`). Register `AspNetCoreOpenApi = (60750, 60799)` in `EventIdRanges.cs` (with its line in `src/Encina/PublicAPI.Unshipped.txt`), add the registry row and the assembly map in `EncinaEventIdAllocationTests.cs`.
 6. Package `PublicAPI.Unshipped.txt`, manifest entries.
-7. Tests: `EncinaErrorsOperationTransformerTests.cs` (unit); `EncinaErrorsEndpointExtensionsGuardTests.cs` (null builder, null categories, undefined category, blank code).
+7. Tests: `EncinaErrorsOperationTransformerTests.cs` (unit); `EncinaErrorsEndpointExtensionsGuardTests.cs` (null builder, null categories, undefined category, blank code, codes without the `Validation` category).
 8. `changelog.d/198-openapi-error-responses.added.md`.
 
-| File | Unit | Guard | Contract | Justification |
-|------|------|-------|----------|---------------|
-| `ProducesEncinaErrorsAttribute.cs` | 100 | 100 | 0 | constructor and setter checks are the whole class; Phase 2 |
-| `EncinaErrorsEndpointExtensions.cs` | 100 | 80 | 0 | every overload is checks plus metadata; guard runs each |
-| `EncinaErrorsOperationTransformer.cs` | 95 | 0 | 0 | internal; all branches are unit cases |
-| `Diagnostics/OpenApiLogMessages.cs` | 0 | 0 | 0 | source-generated, no coverable lines |
+| File | Unit | Guard | Contract | Property | Integration | Justification |
+|------|------|-------|----------|----------|-------------|---------------|
+| `ProducesEncinaErrorsAttribute.cs` | 100 | 100 | 50 | 0 | 50 | constructor and setter checks are the whole class; the document tests build it |
+| `EncinaErrorsEndpointExtensions.cs` | 100 | 80 | 40 | 0 | 40 | checks plus metadata; guard runs each overload, the others map through one |
+| `EncinaErrorsOperationTransformer.cs` | 95 | 0 | 60 | 0 | 70 | internal; the contract test runs the per-category path |
+| `Diagnostics/OpenApiLogMessages.cs` | 0 | 0 | 0 | 0 | 0 | source-generated, no coverable lines |
 
-14 files, about 600 lines. The contract test is in Phase 3 to keep this pull request inside the file limit; contract targets for these files are added there.
+14 files, about 600 lines. The contract test is in Phase 3 to keep this pull request inside the file limit.
 
 </details>
 
@@ -311,8 +316,8 @@ REFERENCE FILES: src/Encina.AspNetCore/ProblemDetailsExtensions.cs, src/Encina/E
 
 ```text
 CONTEXT: Encina issue #198 after Phase 1 and after #3426 (errorCode carries the ADR-062 category slug, exact code only for Validation).
-TASK: Add the attribute, the endpoint extension, the operation transformer, logs 60750-60752 with the range registration, unit and guard tests, changelog.
-KEY RULES: apply choices 2 and 6; slugs come from the helper #3426 adds, never a second table; re-check 60750-60799 against the registry, docs/plans, remote plan branches and open PR diffs; no EncinaError.Message anywhere in the document or logs; CRAP <= 10; PR <= 15 files / 1500 lines.
+TASK: Add the attribute, the endpoint extension, the operation transformer, logs 60750-60751 with the range registration, unit and guard tests, changelog.
+KEY RULES: apply choices 2 and 6 and register rows C7, C8 and C10; slugs come from the helper #3426 adds, never a second table; re-check 60750-60799 against the registry, docs/plans, remote plan branches and open PR diffs; no EncinaError.Message anywhere in the document or logs; CRAP <= 10; PR <= 15 files / 1500 lines.
 REFERENCE FILES: src/Encina/Errors/{ErrorCategory,ErrorCategoryHttp}.cs, src/Encina.AspNetCore/ProblemDetailsExtensions.cs, src/Encina/Diagnostics/EventIdRanges.cs, docs/engineering/eventid-block-registry.md.
 ```
 
@@ -323,12 +328,12 @@ REFERENCE FILES: src/Encina/Errors/{ErrorCategory,ErrorCategoryHttp}.cs, src/Enc
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `tests/Encina.ContractTests/AspNetCore.OpenApi/EncinaProblemSchemaContractTests.cs`: for every category, the body `ToProblemDetails` writes has no member missing from the schema, its status equals the documented one and its `errorCode` is in the enum. Add the project reference to `Encina.ContractTests.csproj`.
+1. `tests/Encina.ContractTests/AspNetCore.OpenApi/EncinaProblemSchemaContractTests.cs`: for every category, the body `ToProblemDetails` writes has no member missing from the schema, its status equals the documented one and its `errorCode` validates against the documented schema (closed enum, or the schema row C7 gives for `Validation`). Add the project reference to `Encina.ContractTests.csproj`.
 2. `tests/Encina.IntegrationTests/AspNetCore.OpenApi/EncinaOpenApiDocumentIntegrationTests.cs` (`TestServer`, no database): fetch the JSON and YAML documents; assert version 3.1, the component, per-status responses, data annotation constraints on a request type, and a real failing call whose body matches the document.
 3. Add the project reference and `Microsoft.AspNetCore.TestHost` to `Encina.IntegrationTests.csproj`.
 4. Justification files `tests/Encina.LoadTests/AspNetCore.OpenApi/OpenApiDocumentation.md` and `tests/Encina.BenchmarkTests/AspNetCore.OpenApi/OpenApiDocumentation.md` (documentation path, no shared mutable state, no hot path).
-5. Raise the contract targets in the manifest: `EncinaErrorsOperationTransformer.cs` contract 60, `EncinaProblemSchema.cs` and `EncinaProblemDocumentTransformer.cs` contract 60, `EncinaErrorsEndpointExtensions.cs` contract 40 (the contract test runs the per-category path and maps through one overload).
-6. Property tests: not planned; the only rule over generated data is category to status, which the contract test enumerates completely.
+5. Raise the contract and integration targets in the manifest to the values of the Phase 1 and Phase 2 tables.
+6. Property tests: not planned (targets 0, reason above Phase 1's table).
 
 7 files, about 350 lines.
 
@@ -397,7 +402,7 @@ REFERENCE FILES: #2514 (Location list), docs/architecture/adr/index.md, .claude/
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.AspNetCore.OpenApi` (`AspNetCoreOpenApi`, area Observability and platform) | 60750-60799; 60750-60752 used | Next packed 50 slot after 60700-60749 (SSE, open pull request #4895). On 2026-12-07 no claim at 60750 or higher in `docs/plans` on `main`, the registry, `EventIdRanges.cs` or open pull request diffs. Re-check before registering |
+| `Encina.AspNetCore.OpenApi` (`AspNetCoreOpenApi`, area Observability and platform) | 60750-60799; 60750-60751 used | Next packed 50 slot after 60700-60749 (SSE, open pull request #4895). On 2026-12-07 no claim at 60750 or higher in `docs/plans` on `main`, the registry, `EventIdRanges.cs` or open pull request diffs. Re-check before registering |
 
 ### Estimated File Count
 
@@ -417,7 +422,7 @@ REFERENCE FILES: #2514 (Location list), docs/architecture/adr/index.md, .claude/
 
 ```text
 PROJECT CONTEXT: Encina, net11.0, pre-1.0, ROP with Either<EncinaError, T>; HTTP failures are written by Encina.AspNetCore ToProblemDetails with ADR-062 statuses. Rules in AGENTS.md.
-IMPLEMENTATION OVERVIEW: Issue #198 in four pull requests: (1) Encina.AspNetCore.OpenApi, registration and problem schema; (2) error declarations, per-endpoint responses, logs 60750-60752 (after #3426); (3) document tests; (4) ADR and docs. This plan owns what #446 builds on.
+IMPLEMENTATION OVERVIEW: Issue #198 in four pull requests: (1) Encina.AspNetCore.OpenApi, registration and problem schema; (2) error declarations, per-endpoint responses, logs 60750-60751 (after #3426); (3) document tests; (4) ADR and docs. This plan owns what #446 builds on.
 KEY PATTERNS: native Microsoft.AspNetCore.OpenApi transformers only; never document what the wire does not carry; contract test ties schema to the real body; guard tests in Encina.GuardTests; per-file numeric targets; CRAP <= 10; each PR <= 15 files and 1500 lines.
 REFERENCE FILES: src/Encina.AspNetCore/ProblemDetailsExtensions.cs, src/Encina/Errors/, src/Encina/Diagnostics/EventIdRanges.cs, docs/plans/openapi-validation-constraints-implementation-plan-446.md.
 ```
@@ -432,7 +437,7 @@ REFERENCE FILES: src/Encina.AspNetCore/ProblemDetailsExtensions.cs, src/Encina/E
 |---|----------|--------|-------|
 | 1 | Caching | ❌ | The application can add output caching to `MapOpenApi`; the how-to says so |
 | 2 | OpenTelemetry | ❌ | The document request is already traced (register row C5) |
-| 3 | Structured Logging | ✅ | 60750-60752, Phase 2 |
+| 3 | Structured Logging | ✅ | 60750-60751, Phase 2 |
 | 4 | Health Checks | ❌ | No dependency to check |
 | 5 | Validation | ✅ | Attribute and registration arguments are checked; data annotation constraints proved in Phase 3; FluentValidation is #446 |
 | 6 | Resilience | ❌ | No external calls |
@@ -455,5 +460,5 @@ REFERENCE FILES: src/Encina.AspNetCore/ProblemDetailsExtensions.cs, src/Encina/E
 
 ## Next Steps
 
-1. Maintainer answers choices 2, 3, 4, 5, 6, 8 and register row C5 when work starts, together with the #446 Dilemmas.
+1. Maintainer answers choices 2, 3, 4, 5, 6, 8 and register rows C5, C7 and C8 when work starts, together with the #446 Dilemmas.
 2. Implement Phases 1-4 in order.
