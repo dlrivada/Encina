@@ -2,10 +2,10 @@
 
 > **Issue**: [#262](https://github.com/dlrivada/Encina/issues/262)
 > **Type**: Feature
-> **Verified against**: origin/main `d8d526bdd` (2026-12-04)
-> **Complexity**: High (6 phases, 6 pull requests of 7 to 15 files; consumption is blocked by #1609)
+> **Verified against**: origin/main `83944e21c` (2026-12-07)
+> **Complexity**: High (6 phases, 9 pull requests of 5 to 15 files; consumption is blocked by #1609)
 > **Estimated Scope**: about 1,300 lines of production code and 2,600 lines of tests
-> **Family**: transport batch (#253, #258, #260, #261, #262). The shared interop pieces are **owned by the #261 plan** (`Encina.Interop`: type map, inbound model, dispatcher, interop metrics, contract base). This plan adds nothing to them. Ordered after #260 by #884 and after #261 Phase 1.
+> **Family**: transport batch (#253, #258, #260, #261, #262). The shared interop pieces are **owned by the #261 plan** (`Encina.Interop`: type map, inbound model, dispatcher, interop metrics, contract base). This plan adds nothing to them. Merge order: #260, #261, then this plan (#884; this plan needs #261 Phase 1).
 
 ---
 
@@ -254,14 +254,14 @@ A wins for event consumption; B wins for request and response estates. The fault
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Confirmed publish (RabbitMQ confirms and `mandatory`; Azure Service Bus send completion); failure is a `Left`** | Success means accepted by the broker | One channel more on RabbitMQ |
+| **A) Confirmed publish (RabbitMQ publisher confirms; Azure Service Bus send completion); failure is a `Left`** | Success means accepted by the broker | One channel more on RabbitMQ |
 | **B) Fire and forget** | Faster | Lost messages look successful |
 
 ### Chosen Option: **A**
 
 ### Rationale
 
-Only A never reports success for a failed send.
+Only A never reports success for a message the broker did not accept. Whether an accepted but unroutable event is a failure is Design Choice 15.
 
 **Class:** Settled
 **Settled by:** `AGENTS.md` section 3 (errors are never swallowed) and #262 implicit choice 2
@@ -289,20 +289,69 @@ The issue's implicit choices 2 and 3 and the project's rules leave one option.
 
 </details>
 
+<details>
+<summary><strong>14. Broker topology owned by the publisher (Dilemma D14)</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Send to the existing endpoint queue and publish to the existing message-type exchange or topic; declare nothing** | No topology changes in a live estate | A missing entity is a failed publish |
+| **B) Declare the exchanges, topics and bindings MassTransit conventions expect** | Works on an empty broker | Encina must copy the conventions exactly (to be verified), and on Azure Service Bus needs manage rights |
+
+### Chosen Option: **A, declare nothing** (recommended, pending the maintainer)
+
+### Rationale
+
+A wins when MassTransit endpoints already exist (the migration case); B wins when Encina starts first. It should match the answer to the same question in #261 Design Choice 11.
+
+**Class:** Dilemma
+
+</details>
+
+<details>
+<summary><strong>15. An accepted publish that nothing receives (Dilemma D15)</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) RabbitMQ `mandatory` for commands and events; a returned message is a `Left`** | A missing binding is noticed | An event with no consumer, which publish and subscribe allows, is an error |
+| **B) `mandatory` for sends to an endpoint queue only** | Matches the two delivery meanings | A wrong event binding is silent |
+
+### Chosen Option: **B, commands only** (recommended, pending the maintainer)
+
+### Rationale
+
+B wins for events with optional consumers; A wins when every event must be consumed during a migration. Azure Service Bus has no return concept: a topic with no subscription accepts the message. It should match #261 Design Choice 15.
+
+**Class:** Dilemma
+
+</details>
+
 ---
 
 ## Implementation Phases
 
-Order: #261 Phase 1 first; then 1, 2, 3 and 4 (in either order), 5 after #1609, 6 last. The errors are those of `InteropErrorCodes` (#261); nothing new is added to it. Coverage manifests are new for every package of this plan.
+Order: merge order of the family is #260, #261, then this plan. #261 Phase 1 (its pull requests 1a to 1c, which include `InteropInboundContractTestBase`) first; then 1, 2, 3 and 4 (3 and 4 in either order), 5 after #1609, 6 last. The errors are those of `InteropErrorCodes` (#261); nothing new is added to it. Coverage manifests are new for every package of this plan.
 
-### Phase 1: Envelope, mapping and options (pull request 1, 14 files)
+**Public surface and constructors**
+
+| Type | Constructor dependencies | Main signature |
+|------|--------------------------|----------------|
+| `IMassTransitPublisher` | implemented by the two broker publishers | `SendAsync<T>(T command, Uri destination, string? messageId, CancellationToken)`, `PublishAsync<T>(T @event, string? messageId, CancellationToken)`, both `ValueTask<Either<EncinaError, Unit>>` |
+| `RabbitMqMassTransitPublisher` (singleton, own channel) | RabbitMQ `IConnection`, `MassTransitEnvelopeSerializer`, `IInteropTypeMap`, `IOptions<MassTransitInteropOptions>`, `ILogger<RabbitMqMassTransitPublisher>`, `TimeProvider? timeProvider = null` | the interface |
+| `ServiceBusMassTransitPublisher` (singleton) | `ServiceBusClient`, serializer, type map, options, logger, `TimeProvider?` | the interface |
+| `MassTransitInboundProcessor` (scoped) | `MassTransitEnvelopeSerializer`, `MassTransitHeaderMapper`, `InteropMessageDispatcher`, `IOptions<MassTransitInteropOptions>`, `ILogger<MassTransitInboundProcessor>` | `ValueTask<Either<EncinaError, Unit>> ProcessAsync(ReadOnlyMemory<byte> envelope, CancellationToken)` |
+
+### Phase 1: Envelope, mapping and options (pull request 1, 15 files)
 
 <details>
 <summary>Tasks</summary>
 
 1. Record the verification of the envelope and type names in the pull request.
 2. `Encina.Interop.MassTransit.csproj` (references `Encina.Interop`), `MassTransitEnvelope.cs`, `MassTransitEnvelopeSerializer.cs` (`System.Text.Json`), `MassTransitHeaderMapper.cs` (to `InboundForeignMessage` and back: message, conversation, correlation ids, addresses, headers), `IMassTransitPublisher.cs`, `MassTransitInteropOptions.cs` (endpoint, tenant rule, type map hooks).
-3. 2 PublicAPI files, `.github/coverage-manifest/Encina.Interop.MassTransit.json`, `Encina.slnx`, `UnitTests.csproj`, `GuardTests.csproj`, unit and guard files.
+3. `README.md`, 2 PublicAPI files, `.github/coverage-manifest/Encina.Interop.MassTransit.json`, `Encina.slnx`, `UnitTests.csproj`, `GuardTests.csproj`, unit and guard files (15 files in all).
 
 Targets: serializer unit 95, guard 50; mapper unit 95, guard 50; options unit 100, guard 60; envelope record unit 90, guard 0 (no checks), interface 0.
 
@@ -320,16 +369,15 @@ REFERENCE FILES: src/Encina.Interop/ (added by #261), docs/plans for the family.
 
 </details>
 
-### Phase 2: Inbound processing (pull request 2, 14 files)
+### Phase 2: Inbound processing (pull requests 2a and 2b: 12 and 5 files)
 
 <details>
 <summary>Tasks</summary>
 
-1. `MassTransitInboundProcessor.cs`: envelope bytes in, `InteropMessageDispatcher` out, `Either<EncinaError, Unit>` back.
-2. `ServiceCollectionExtensions.cs` (`TryAdd*`, start-up validation), `Diagnostics/MassTransitInteropLog.cs` (13700 message read, 13701 envelope rejected), `EventIdRanges.cs` (`InteropMassTransit = (13700, 13719)`), registry row (`docs-writer`), `AssemblyRanges` map.
-3. PublicAPI, manifest, `ContractTests.csproj` and `PropertyTests.csproj` references, the contract subclass of `InteropInboundContractTestBase` (#261), an envelope round-trip property file, unit processor and DI tests, guard.
+1. 2a (12 files): `MassTransitInboundProcessor.cs` (signature above), `ServiceCollectionExtensions.cs` (`TryAdd*`, start-up validation), `Diagnostics/MassTransitInteropLog.cs` (13700 message read, 13701 envelope rejected), `EventIdRanges.cs` (`InteropMassTransit = (13700, 13749)`), `src/Encina/PublicAPI.Unshipped.txt`, registry row (`docs-writer`), `EncinaEventIdAllocationTests.cs`, the package PublicAPI, manifest, unit processor test, unit DI test (`ValidateOnBuild`, `ValidateScopes`), guard.
+2. 2b (5 files): `ContractTests.csproj` and `PropertyTests.csproj` references, the contract subclass of `InteropInboundContractTestBase` (#261 pull request 1c), an envelope round-trip property file, and the manifest edit that adds the contract and property targets.
 
-Targets: processor unit 95, guard 40, contract 75; serializer and mapper gain contract 60 and property 70 here with their tests.
+Targets: processor unit 95, guard 40 (2a), contract 75 (2b); serializer and mapper gain contract 60 and property 70 in 2b with their tests.
 
 </details>
 
@@ -338,22 +386,22 @@ Targets: processor unit 95, guard 40, contract 75; serializer and mapper gain co
 
 ```text
 CONTEXT: The shared dispatcher exists; add the MassTransit inbound adapter.
-TASK: Implement the processor, DI, logs (13700-13701) and tests.
+TASK: Implement the processor, DI, logs (13700-13701) and unit and guard tests (2a); then the contract and property tests (2b).
 KEY RULES: Register the range first and re-check docs/plans and open plan branches; a Left is returned, never swallowed; subclass the shared contract base.
 REFERENCE FILES: src/Encina.Interop/InteropMessageDispatcher.cs, src/Encina.Interop.MassTransit/.
 ```
 
 </details>
 
-### Phase 3: RabbitMQ publisher (pull request 3, 15 files)
+### Phase 3: RabbitMQ publisher (pull requests 3a and 3b: 11 and 11 files)
 
 <details>
 <summary>Tasks</summary>
 
-1. `Encina.Interop.MassTransit.RabbitMQ.csproj`, `RabbitMqMassTransitPublisher.cs` (own confirmed channel; send to endpoint queue and publish to the message-type exchange per the verified convention), `ServiceCollectionExtensions.cs`, `Diagnostics/Log.cs` (13720 published, 13721 publish failed).
-2. `EventIdRanges.cs` (`InteropMassTransitRabbitMQ = (13720, 13734)`), registry, `AssemblyRanges` map, 2 PublicAPI, manifest, `Encina.slnx`, unit and guard test projects and one file each.
+1. 3a (11 files): `Encina.Interop.MassTransit.RabbitMQ.csproj`, `RabbitMqMassTransitPublisher.cs` (own confirmed channel; send to endpoint queue and publish to the message-type exchange per Design Choices 14 and 15), `README.md`, 2 PublicAPI files, manifest, `Encina.slnx`, `UnitTests.csproj`, `GuardTests.csproj`, unit and guard publisher tests.
+2. 3b (11 files): `ServiceCollectionExtensions.cs`, `Diagnostics/Log.cs` (13850 published, 13851 publish failed), the publisher edit that calls it, `EventIdRanges.cs` (`InteropMassTransitRabbitMQ = (13850, 13899)`), `src/Encina/PublicAPI.Unshipped.txt`, registry row, `EncinaEventIdAllocationTests.cs`, package PublicAPI, manifest, unit DI test (`ValidateOnBuild`, `ValidateScopes`), guard of the extensions.
 
-Targets: publisher unit 95, guard 40; extensions unit 95, guard 60.
+Targets: publisher unit 95, guard 40 (3a); extensions unit 95, guard 60 (3b).
 
 </details>
 
@@ -363,19 +411,19 @@ Targets: publisher unit 95, guard 40; extensions unit 95, guard 60.
 ```text
 CONTEXT: MassTransit topology on RabbitMQ is external; verify it first.
 TASK: Implement the confirmed publisher and registration with tests.
-KEY RULES: No topology declaration unless verified as needed; Left on nack or return; TimeProvider for sentTime; EventIds 13720-13721.
+KEY RULES: Topology per Design Choice 14; Left on nack, and on return where Design Choice 15 says mandatory; TimeProvider for sentTime; EventIds 13850-13851.
 REFERENCE FILES: src/Encina.RabbitMQ/ServiceCollectionExtensions.cs.
 ```
 
 </details>
 
-### Phase 4: Azure Service Bus publisher (pull request 4, 15 files)
+### Phase 4: Azure Service Bus publisher (pull requests 4a and 4b: 11 and 11 files)
 
 <details>
 <summary>Tasks</summary>
 
-1. Same shape on `ServiceBusClient`: `ServiceBusMassTransitPublisher.cs`, queue send and topic publish per the verified convention, `ServiceCollectionExtensions.cs`, `Diagnostics/Log.cs` (13735, 13736).
-2. `EventIdRanges.cs` (`InteropMassTransitAzureServiceBus = (13735, 13749)`), registry, map, PublicAPI, manifest, solution, test references and files.
+1. Same two pull requests as Phase 3 on `ServiceBusClient`. 4a: project, `ServiceBusMassTransitPublisher.cs` (queue send and topic publish per Design Choice 14), `README.md`, 2 PublicAPI files, manifest, `Encina.slnx`, both test project references, unit and guard publisher tests (11 files).
+2. 4b: registration, `Diagnostics/Log.cs` (13900 published, 13901 publish failed), the publisher edit, `EventIdRanges.cs` (`InteropMassTransitAzureServiceBus = (13900, 13949)`), `src/Encina/PublicAPI.Unshipped.txt`, registry row, allocation test, package PublicAPI, manifest, unit DI test, guard of the extensions (11 files).
 
 Targets: as Phase 3.
 
@@ -387,7 +435,7 @@ Targets: as Phase 3.
 ```text
 CONTEXT: MassTransit topology on Azure Service Bus is external; verify it first.
 TASK: Implement the publisher and registration with tests.
-KEY RULES: Send completion decides success; no connection strings in logs; EventIds 13735-13736.
+KEY RULES: Send completion decides success; no connection strings in logs; EventIds 13900-13901.
 REFERENCE FILES: src/Encina.AzureServiceBus/AzureServiceBusMessagePublisher.cs.
 ```
 
@@ -424,7 +472,7 @@ REFERENCE FILES: the merged #1609 contract, tests/Encina.IntegrationTests/Messag
 1. `docs/messaging/interop-masstransit.md` (configuration, coexistence); the migration how-to is #3626 and is linked, not repeated.
 2. ADR (dependency and outbox choices; number assigned when the ADR pull request opens), `ROADMAP.md` (relation to the deprecated `Encina.MassTransit` row).
 3. `tests/Encina.LoadTests/Interop/MassTransit.md`, `tests/Encina.BenchmarkTests/Interop/MassTransit.md`.
-4. `changelog.d/262-masstransit-interop.added.md`; issue file for scheduling interop and the interop deferrals.
+4. `changelog.d/262-masstransit-interop.added.md`, `docs/INVENTORY.md`. Scheduling interop and the other interop deferrals are #4875.
 
 </details>
 
@@ -433,7 +481,7 @@ REFERENCE FILES: the merged #1609 contract, tests/Encina.IntegrationTests/Messag
 
 ```text
 CONTEXT: Implementation is complete or Phase 5 is recorded as blocked.
-TASK: Write the guide, ADR, ROADMAP update, justification files, changelog fragment and follow-up issue file.
+TASK: Write the guide, ADR, ROADMAP update, justification files, changelog fragment and inventory entry.
 KEY RULES: English; licence statements only after verification; docs by docs-writer.
 REFERENCE FILES: ROADMAP.md, changelog.d/README.md.
 ```
@@ -468,9 +516,9 @@ Per #4790 (decided), the 12200-12999 tail is filled first; it has no free 50-id 
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.Interop.MassTransit` (new) | 13700-13719, ids 13700-13701 | Slot 13700-13749, verified free on 2026-12-04; 13750-13799 belongs to #127 |
-| `Encina.Interop.MassTransit.RabbitMQ` (new) | 13720-13734, ids 13720-13721 | |
-| `Encina.Interop.MassTransit.AzureServiceBus` (new) | 13735-13749, ids 13735-13736 | |
+| `Encina.Interop.MassTransit` (new) | 13700-13749, ids 13700-13701 | No 50-id slot of the 12200-12999 tail is free; verified free on 2026-12-07 |
+| `Encina.Interop.MassTransit.RabbitMQ` (new) | 13850-13899, ids 13850-13851 | 13750-13799 belongs to #127, 13800-13849 to #261 |
+| `Encina.Interop.MassTransit.AzureServiceBus` (new) | 13900-13949, ids 13900-13901 | Verified free on 2026-12-07 in `docs/plans` of `origin/main` and the open `docs/plan-*` heads |
 
 ### Estimated File Count
 
@@ -491,7 +539,7 @@ Per #4790 (decided), the 12200-12999 tail is filled first; it has no free 50-id 
 
 ```text
 PROJECT CONTEXT: Encina.Interop (from #261) provides the inbound pipeline; MassTransit's wire format is external and verified first.
-IMPLEMENTATION OVERVIEW: PR1 envelope and mapping; PR2 inbound processor (13700-13719); PR3 RabbitMQ publisher (13720-13734); PR4 Azure Service Bus publisher (13735-13749); PR5 subscriptions and end-to-end tests after #1609; PR6 docs and ADR.
+IMPLEMENTATION OVERVIEW: PR1 envelope and mapping; PR2a-2b inbound processor (13700-13749) and its contract and property tests; PR3a-3b RabbitMQ publisher (13850-13899); PR4a-4b Azure Service Bus publisher (13900-13949); PR5 subscriptions and end-to-end tests after #1609; PR6 docs and ADR.
 KEY PATTERNS: no MassTransit dependency; explicit type map; fail closed on tenant; confirmed publish; Either results; no bodies in logs; ADR-054 D4; coverage targets with their tests.
 REFERENCE FILES: src/Encina.Interop/, src/Encina.RabbitMQ/, src/Encina.AzureServiceBus/.
 ```
@@ -506,30 +554,30 @@ REFERENCE FILES: src/Encina.Interop/, src/Encina.RabbitMQ/, src/Encina.AzureServ
 |---|----------|--------|-------|
 | 1 | Caching | ❌ | Nothing is read repeatedly |
 | 2 | OpenTelemetry | ✅ | The `encina.interop.messages` counter of #261 with a `masstransit` source tag; spans with #725 and #132 |
-| 3 | Structured Logging | ✅ | 13700-13736, error codes only |
-| 4 | Health Checks | ❌ | The existing broker health checks cover the dependencies |
+| 3 | Structured Logging | ✅ | 13700-13701, 13850-13851, 13900-13901; error codes only |
+| 4 | Health Checks | ❌ | Changed from "Deferred" in the issue to not applicable: the existing broker health checks cover the dependencies, and an endpoint cannot be probed through the broker |
 | 5 | Validation | ✅ | Envelope, content type and type map validated before dispatch |
 | 6 | Resilience | ✅ | Confirmed publish; consumer retry and dead letter from #1609; publisher retry is #742 |
 | 7 | Distributed Locks | ❌ | The broker delivers; no shared state |
-| 8 | Transactions | ⏭️ | Outbox interop is Design Choice 3; a foreign-format outbox adapter is the follow-up of #261 |
+| 8 | Transactions | ⏭️ | Outbox interop is Design Choice 3; a foreign-format outbox adapter is #4875 |
 | 9 | Idempotency | ✅ | Inbox with the composite key of #261 |
 | 10 | Multi-Tenancy | ✅ | Tenant rule per endpoint, fail closed |
 | 11 | Module Isolation | ❌ | Interop is infrastructure; modules own their handlers |
-| 12 | Audit Trail | ⏭️ | Cross-bus audit, same follow-up issue as #261 |
+| 12 | Audit Trail | ⏭️ | Cross-bus audit, #4875 (shared with #261) |
 
 ---
 
 ## Prerequisites & Dependencies
 
 - **#260 first**, per #884's dependency order. No #260 type is required by this plan's code.
-- **#261 Phase 1** (`Encina.Interop` and its contract base) before Phase 2.
+- **#261 Phase 1** (pull requests 1a to 1c: `Encina.Interop` and its contract base) before Phase 2b, and 1a before Phase 1.
 - **#1609** (open, no plan on `main`): required for Phase 5; until then the consume criterion cannot be closed.
 - **Blocking verifications**: envelope, topology and licence.
 - **Related**: #253 (scheduling follow-up), #3626 (migration guide), #742, #725, #132, #2385.
-- **Follow-up to open**: MassTransit scheduling interop; interop outbox adapter and audit (shared with #261).
+- **Follow-up**: #4875 (MassTransit scheduling interop, interop outbox adapter and audit, shared with #261).
 
 ## Next Steps
 
-1. The maintainer answers D1 to D11 when work starts; D1, D4 and D8 should match #261.
+1. The maintainer answers D1 to D11, D14 and D15 when work starts; D1, D4, D8, D14 and D15 should match #261.
 2. Verify the external facts.
 3. Land #261 Phase 1, then Phases 1 to 4, 5 after #1609, then 6.
