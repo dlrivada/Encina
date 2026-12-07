@@ -51,7 +51,12 @@
         "guard"
       ],
       "defaultRule": "*Extensions.cs",
-      "reason": "ServiceCollection extensions with conditional registration"
+      "reason": "ServiceCollection extensions with conditional registration",
+      "targets": { "unit": 80, "guard": 11 },
+      "justifications": {
+        "unit": "The unit tests drive ReadAsEitherAsync through its success, error-body and exception paths and the client helpers' guards (measured 80% in Release).",
+        "guard": "Guard tests reach every argument null check of the extension methods (measured 11% in Release); the HTTP send and response handling belongs to the unit flag."
+      }
     },
     "XunitOutputAdapter.cs": {
       "defaultTests": [
