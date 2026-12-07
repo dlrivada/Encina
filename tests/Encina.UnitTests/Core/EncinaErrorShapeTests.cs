@@ -87,12 +87,25 @@ public sealed class EncinaErrorShapeTests
     }
 
     [Fact]
-    public void Equals_DifferentExceptionInstances_AreNotEqual()
+    public void Equals_DifferentExceptionMessages_AreNotEqual()
     {
+        var left = EncinaError.New("same", new TimeoutException("a"));
+        var right = EncinaError.New("same", new TimeoutException("b"));
+
+        left.ShouldNotBe(right);
+    }
+
+    [Fact]
+    public void Equals_DistinctInstancesOfSameExceptionShape_AreEqual()
+    {
+        // Equality is the compiler-generated value equality over Message and the two Option<Exception>
+        // members, exactly as on the former readonly record struct. LanguageExt compares the wrapped
+        // exceptions by their message (not by reference or type), so two distinct instances with the
+        // same message are equal.
         var left = EncinaError.New("same", new TimeoutException("a"));
         var right = EncinaError.New("same", new TimeoutException("a"));
 
-        left.ShouldNotBe(right);
+        left.ShouldBe(right);
     }
 
     [Fact]
