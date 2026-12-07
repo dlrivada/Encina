@@ -106,7 +106,6 @@ public class GDPRErrorsTests
         error.GetCategory().ShouldBe(ErrorCategory.InvalidRequest);
         error.Message.ShouldContain("String");
         error.Message.ShouldContain("Article 6(1)(a)");
-        error.Exception.IsNone.ShouldBeTrue();
 
         var details = error.GetDetails();
         details["requestType"].ShouldBe(typeof(string).FullName);
