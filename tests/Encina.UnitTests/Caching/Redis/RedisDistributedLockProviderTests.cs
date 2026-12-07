@@ -197,7 +197,7 @@ public sealed class RedisDistributedLockProviderTests
 
         // Assert - the failure is logged by exception type only, never by its message
         var entry = logger.Collector.GetSnapshot().Single(r => r.Level == LogLevel.Warning);
-        entry.Id.Id.ShouldBe(3615);
+        entry.Id.Id.ShouldBe(30115);
         entry.Message.ShouldContain("resource: resource ");
         entry.Message.ShouldContain(nameof(RedisConnectionException));
         entry.Message.ShouldNotContain("connection lost");

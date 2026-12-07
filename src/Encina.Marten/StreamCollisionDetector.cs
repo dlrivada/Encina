@@ -1,3 +1,5 @@
+using Npgsql;
+
 namespace Encina.Marten;
 
 /// <summary>
@@ -19,9 +21,12 @@ internal static class StreamCollisionDetector
     /// </summary>
     /// <remarks>
     /// Two shapes exist: Marten's own collision exceptions (matched by type name), and, under truly concurrent
-    /// creators of one stream, a <c>PostgresException</c> unique violation on the <c>mt_streams</c> primary key
-    /// (SQLSTATE 23505) wrapped by a Marten command exception. The latter is matched by type name and constraint
-    /// text because this package does not reference Npgsql directly.
+    /// creators of one stream, a <see cref="PostgresException"/> unique violation (SQLSTATE 23505) of the
+    /// <c>mt_streams</c> primary key wrapped by a Marten command exception. Both the SQLSTATE and the constraint
+    /// name must match: other errors, such as a lock or statement timeout while waiting on an uncommitted row,
+    /// mention the same key in their context and are infrastructure failures, not collisions (#3870). The key name
+    /// is that of a store without conjoined event tenancy; with it, the key also carries the tenant column and
+    /// is not matched here.
     /// </remarks>
     internal static bool IsStreamCollision(Exception ex)
     {
@@ -36,19 +41,18 @@ internal static class StreamCollisionDetector
         return false;
     }
 
-    private static bool IsCollisionShape(Exception exception)
-    {
-        var typeName = exception.GetType().Name;
-
-        return IsMartenCollisionType(typeName) || IsStreamPrimaryKeyViolation(typeName, exception);
-    }
+    private static bool IsCollisionShape(Exception exception) =>
+        IsMartenCollisionType(exception.GetType().Name) || IsStreamPrimaryKeyViolation(exception);
 
     private static bool IsMartenCollisionType(string typeName) =>
         Array.Exists(
             MartenCollisionTypeNames,
             name => typeName.Contains(name, StringComparison.OrdinalIgnoreCase));
 
-    private static bool IsStreamPrimaryKeyViolation(string typeName, Exception exception) =>
-        typeName.Equals("PostgresException", StringComparison.Ordinal)
-        && exception.ToString().Contains(StreamPrimaryKeyConstraint, StringComparison.OrdinalIgnoreCase);
+    private static bool IsStreamPrimaryKeyViolation(Exception exception) =>
+        exception is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation,
+            ConstraintName: StreamPrimaryKeyConstraint,
+        };
 }
