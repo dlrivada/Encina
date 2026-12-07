@@ -334,7 +334,7 @@ REFERENCE FILES: src/Encina.SignalR/SignalRNotificationBroadcaster.cs; Broadcast
 
 ---
 
-### Phase 3: Inbound hub, error contract (option A) or removal (option C) (PR 3, 8 files for A; 14 for C). Blocked by choice 1; option A also by choice 5, #3370 and #3367
+### Phase 3: Inbound hub, error contract (option A) or removal (option C) (PR 3, 8 files for A; 15 for C). Blocked by choice 1; option A also by choice 5, #3370 and #3367
 
 <details>
 <summary>Tasks</summary>
@@ -351,7 +351,7 @@ REFERENCE FILES: src/Encina.SignalR/SignalRNotificationBroadcaster.cs; Broadcast
 1. Delete `MediatorHub.cs`, `HubTypeRegistration.cs`, `SignalRAllowListStartupCheck.cs`.
 2. `Log.cs`: remove the hub and allow-list messages (4606-4610, 4612, 4613); two of them take `HubMessageKind`, declared in the deleted file. 4611 stays.
 3. `SignalROptions.cs` (remove `AllowRequest`, `AllowNotification`, `IncludeDetailedErrors`), `ServiceCollectionExtensions.cs`, `PublicAPI.Unshipped.txt`, the manifest, a `removed` fragment.
-4. Tests: `EncinaHubTests.cs`, `EncinaHubAllowListTests.cs`, `ServiceCollectionExtensionsTests.cs`, `SignalROptionsTests.cs`, `SignalRGuardTests.cs`. No `[Obsolete]`, no shim.
+4. Tests: `EncinaHubTests.cs`, `EncinaHubAllowListTests.cs`, `ServiceCollectionExtensionsTests.cs`, `SignalROptionsTests.cs`, `SignalRNotificationBroadcasterTests.cs` (it calls `AllowNotification`), `SignalRGuardTests.cs`. No `[Obsolete]`, no shim.
 
 Deleting the startup check removes the natural place for the #3791 startup log of `AllowBroadcastToAll`. That opt-out must still be logged (`AGENTS.md` section 3): if #3791 has landed, keep the class reduced to that log instead of deleting it; if not, #3791 needs a new home.
 
@@ -363,7 +363,7 @@ Deleting the startup check removes the natural place for the #3791 startup log o
 <summary>Prompt for AI Agents — Phase 3</summary>
 
 ```text
-CONTEXT: EncinaHub.PublishNotification discards the Either of IEncina.Publish. #3370 and #3367 are merged. Read the maintainer's answers to choices 1 and 5.
+CONTEXT: EncinaHub.PublishNotification discards the Either of IEncina.Publish. Under option A, #3370 and #3367 are merged (option C does not need them). Read the maintainer's answers to choices 1 and 5.
 TASK: Choice 1 A: surface publish failures per choice 5 and add log 4620. Choice 1 C: remove the inbound dispatch completely, including its Log.cs messages. Choice 1 B or D: stop; this phase does not run.
 KEY RULES: no handler message or exception text to the client; resolve against the allow-list before deserializing; denied and unknown names answer alike; no [Obsolete]; grep every use of removed types.
 REFERENCE FILES: src/Encina.SignalR/MediatorHub.cs; SignalROptions.cs; Log.cs; tests/Encina.UnitTests/SignalR/EncinaHubTests.cs.
@@ -495,7 +495,7 @@ REFERENCE FILES: src/Encina.SignalR/*.cs; tests/Encina.UnitTests/SignalR/*.cs; t
 
 ## Prerequisites & Dependencies
 
-- **Blocking**: #3377 (all phases). Phase 2 also #3373 and #3376. Phase 3 also #3370 and #3367. All phases #3378 and #3371. Under option A, per-type authorization (#2404) must land before the inbound hub counts as hardened.
+- **Blocking**: #3377 (all phases). Phase 2 also #3373 and #3376. Phase 3 under option A also #3370 and #3367. All phases #3378 and #3371. Under option A, per-type authorization (#2404) must land before the inbound hub counts as hardened.
 - **#3371 D-4 (open, how the broadcaster learns the hub type)**: option (d) drops the declarative broadcaster, so Phases 1 and 2 are dropped or reshaped; option (a), `AddEncinaSignalR<THub>()` with a broadcaster per hub type, changes the registration, the constructor and the DI tests of Phase 1 and makes the targeted sends of Phase 2 per hub; (b) and (c) change the resolution inside the broadcaster.
 - **Advisable before**: #3374, #3375, #3372.
 - **Overlaps to re-check**: #248 (adds a SignalR observer), #4595 (clears the broadcaster caches), #4322 and the #3667 result-union migration (ADR-064: `Either` signatures here may change), #4859 (edits the PublicAPI file), #3379 (classification of the bridge packages).
