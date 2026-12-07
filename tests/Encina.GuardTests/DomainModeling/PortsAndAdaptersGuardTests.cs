@@ -82,7 +82,7 @@ public class PortsAndAdaptersGuardTests
 
     [Fact]
     public void AddPortsFromAssemblies_NullServices_Throws()
-        => Should.Throw<ArgumentNullException>(() => ((IServiceCollection)null!).AddPortsFromAssemblies([ScanTarget]))
+        => Should.Throw<ArgumentNullException>(() => ((IServiceCollection)null!).AddPortsFromAssemblies([]))
             .ParamName.ShouldBe("services");
 
     [Fact]

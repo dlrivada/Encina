@@ -69,7 +69,13 @@ public class ResultMapperGuardTests
 
     [Fact]
     public void TryMap_NullDomain_ReturnsNone()
-        => Substitute.For<IResultMapper<string, int>>().TryMap(null!).IsNone.ShouldBeTrue();
+    {
+        var mapper = Substitute.For<IResultMapper<string, int>>();
+
+        mapper.TryMap(null!).IsNone.ShouldBeTrue();
+
+        mapper.DidNotReceive().Map(Arg.Any<string>());
+    }
 
     [Fact]
     public void AddResultMapper_NullServices_Throws()

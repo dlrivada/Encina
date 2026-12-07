@@ -26,13 +26,13 @@ public class ScatterGatherResultMergerGuardTests
     [Fact]
     public void MergeOrderAndPaginate_NullPerShardItems_Throws()
         => Should.Throw<ArgumentNullException>(
-                () => ScatterGatherResultMerger.MergeOrderAndPaginate(null!, new AllItems(), 1, 1))
+                () => ScatterGatherResultMerger.MergeOrderAndPaginate(null!, new AllItems(), page: 0, pageSize: 1))
             .ParamName.ShouldBe("perShardItems");
 
     [Fact]
     public void MergeOrderAndPaginate_NullSpecification_Throws()
         => Should.Throw<ArgumentNullException>(
-                () => ScatterGatherResultMerger.MergeOrderAndPaginate(Items, null!, 1, 1))
+                () => ScatterGatherResultMerger.MergeOrderAndPaginate(Items, null!, page: 0, pageSize: 1))
             .ParamName.ShouldBe("specification");
 
     [Theory]
