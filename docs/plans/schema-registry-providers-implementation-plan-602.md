@@ -165,7 +165,7 @@ A wins when schema text comes from the caller (Avro and Protobuf files, referenc
 
 ### Rationale
 
-B wins when Avro or Protobuf schemas import one another (a Protobuf file with an `import` cannot be registered without its pinned references); A wins for flat schemas. Whichever the maintainer picks, this plan is the single owner: #309 and #259 consume `SchemaDefinition.References` and add nothing. The parameter is appended to `SchemaDefinition` as an optional last argument, so the type #4594 creates keeps its shape for every caller that passes none.
+B wins when Avro or Protobuf schemas import one another (a Protobuf file with an `import` cannot be registered without its pinned references); A wins for flat schemas. Whichever the maintainer picks, this plan is the single owner: #309 and #259 consume `SchemaDefinition.References` and add nothing to that model (how #259 fills it for Protobuf imports is Design Choice 8). The parameter is appended to `SchemaDefinition` as an optional last argument, so the type #4594 creates keeps its shape for every caller that passes none.
 
 **Class:** Dilemma
 
@@ -196,13 +196,13 @@ A wins when registry writes are owned by review and CI; B wins when an applicati
 
 ### Options Considered
 
-Design Choices 6 and 7 say how a reference is modelled and who registers the referenced subject. Neither says who builds the `References` list of a generated Protobuf message. The plan of #259 (Phase 5) therefore states a limit: a message whose `.proto` file imports other `.proto` files, apart from `google/protobuf/*`, fails with `serialization_failed`. The registry layer of this plan treats schemas as text and references no Protobuf library, so any derivation lives in `Encina.SchemaRegistry.Protobuf` (#259), which holds the descriptor.
+Design Choices 6 and 7 say how a reference is modelled and who registers the referenced subject. Neither says who builds the `References` list of a generated Protobuf message. The plan of #259 (Phase 5) therefore states a limit: a message whose `.proto` file imports other `.proto` files, apart from `google/protobuf/*`, fails with `serialization_failed`. The registry layer of this plan treats schemas as text and references no Protobuf library, so any derivation lives in `Encina.SchemaRegistry.Protobuf` (#259), which holds the descriptor. Options B and C, and the file list below, assume Design Choice 6 option B (the typed list). Under its option A no version can be pinned: option B would declare only a subject per import path, and its signature and its pinned-version advantage would change.
 
 | Option | Pros | Cons |
 |--------|------|------|
 | **A) Nobody for now: the limit of #259 stays and is documented** | No code, no new public parameter | A message with its own imports cannot be published through the serializer, although the registry layer accepts its references |
 | **B) The Protobuf codec reads the direct imports from the message's file descriptor; the caller declares one `SchemaReference(Name = import path, Subject, Version)` per import at registration** | No registry write the caller did not ask for (Design Choice 7 option A); the version is pinned and reviewed; no new type or package | One declaration per import, updated when the imported subject gets a new version |
-| **C) The codec derives the whole list and registers each imported file under a subject named after its import path, taking the version the registry returns** | No declaration | Writes subjects the call did not name (needs Design Choice 7 option B); the content of every imported file must be rebuilt from its descriptor; a subject naming rule becomes public behavior |
+| **C) The codec derives the whole list and registers each imported file under a subject named after its import path, taking the version the registry returns** | No declaration | Departs from both options of Design Choice 7: a new write path in the codec, outside the subject map, for subjects the call did not name; the content of every imported file must be rebuilt from its descriptor; its naming rule becomes public behavior |
 
 ### Chosen Option: **B - imports from the descriptor, subject and version declared** (recommended, pending the maintainer)
 
@@ -219,7 +219,7 @@ B wins when registry writes are owned by review and CI, as in Design Choice 7 op
 - Guard tests in the guard file of pull request 9: a null entry, a duplicate name and an unknown name are refused; a null list is accepted and gives a codec with no references.
 - Integration: one case with an imported file in the Kafka test of #259 pull request 11.
 
-Pull request 9 of #259 keeps its 13 files and grows from about 900 to about 1,050 lines; pull request 11 keeps its 6 files and grows from about 460 to about 520. Both stay within 15 files and 1,500 lines. The plan of #259 needs the matching amendment once the maintainer answers B or C.
+**Size, not proven.** The tests need sample message types: at least an imported message and one that imports it. `tests/` holds no `.proto` file, `Directory.Packages.props` has no protobuf compiler package, and the 13 files #259 counts for pull request 9 list no sample type. With the two samples committed as generated C# files, pull request 9 is at 15 files, the limit; committing their `.proto` sources too makes 17, and adding a compiler package also touches `Directory.Packages.props`. Pull request 11 needs the samples in `Encina.IntegrationTests` as well, so about 8 files instead of 6 if they are not shared. The estimates of about 1,050 lines for pull request 9 and 520 for pull request 11 leave out the generated code, which was not measured. The brief of pull request 9 settles how the samples are produced and measures them; if it exceeds 15 files or 1,500 lines, the import derivation and its samples become a separate pull request after pull request 9. The plan of #259 needs the matching amendment once the maintainer answers B or C.
 
 **Class:** Dilemma
 
