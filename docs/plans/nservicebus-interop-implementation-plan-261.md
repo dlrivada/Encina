@@ -302,7 +302,7 @@ The issue's implicit choices 2 and 3 and the project's rules leave one option.
 | Option | Pros | Cons |
 |--------|------|------|
 | **A) The message fails with `interop.reply_refused` (`Forbidden`, ADR-062 R6); the inbox already holds the handler result, so a redelivery does not run the handler again, and the message ends in dead letter** | The refusal is visible and nothing is lost | The caller's work was done but the message is reported failed |
-| **B) Log (13802), count it and acknowledge the message** | No redelivery for a handled command | A caller waiting for a reply gets none and the refusal is only in logs |
+| **B) Log (13852), count it and acknowledge the message** | No redelivery for a handled command | A caller waiting for a reply gets none and the refusal is only in logs |
 
 ### Chosen Option: **A, fail the message** (recommended, pending the maintainer)
 
@@ -406,7 +406,7 @@ REFERENCE FILES: src/Encina.Interop/, src/Encina.RabbitMQ/RabbitMQMessagePublish
 
 1. `INServiceBusPublisher.cs` and `NServiceBusPublisher.cs` (signatures above) on its own confirmed channel from the RabbitMQ `IConnection` (Design Choices 11, 12 and 15).
 2. `ServiceCollectionExtensions.cs` (`AddEncinaNServiceBusInterop`, start-up validation).
-3. `Diagnostics/NServiceBusInteropLog.cs` (13800 published, 13801 publish failed, 13802 reply refused) and `EventIdRanges.cs` (`InteropNServiceBus = (13800, 13849)`), `src/Encina/PublicAPI.Unshipped.txt`, registry row (`docs-writer`), `AssemblyRanges` map.
+3. `Diagnostics/NServiceBusInteropLog.cs` (13850 published, 13851 publish failed, 13852 reply refused) and `EventIdRanges.cs` (`InteropNServiceBus = (13850, 13899)`), `src/Encina/PublicAPI.Unshipped.txt`, registry row (`docs-writer`), `AssemblyRanges` map.
 4. The package PublicAPI, manifest, unit publisher, unit DI (`ValidateOnBuild`, `ValidateScopes`), guard (13 files).
 
 Targets: publisher unit 95, guard 40; extensions unit 95, guard 60.
@@ -419,7 +419,7 @@ Targets: publisher unit 95, guard 40; extensions unit 95, guard 60.
 ```text
 CONTEXT: IRabbitMQMessagePublisher takes no headers; interop publishes on its own channel.
 TASK: Implement the NServiceBus publisher and registration with tests.
-KEY RULES: Confirmed publish; Left on nack, and on return where Design Choice 15 says mandatory; TimeProvider for NServiceBus.TimeSent; async only; cancellation propagates; EventIds 13800-13802.
+KEY RULES: Confirmed publish; Left on nack, and on return where Design Choice 15 says mandatory; TimeProvider for NServiceBus.TimeSent; async only; cancellation propagates; EventIds 13850-13852.
 REFERENCE FILES: src/Encina.RabbitMQ/ServiceCollectionExtensions.cs, src/Encina.Interop.NServiceBus/.
 ```
 
@@ -526,7 +526,7 @@ Per #4790 (decided), the 12200-12999 tail is filled first; it has no free 50-id 
 | Package | Range | Notes |
 |---------|-------|-------|
 | `Encina.Interop` (new) | 13650-13699, ids 13650-13653 | A full 50-id slot; no 50-id slot of the 12200-12999 tail is free |
-| `Encina.Interop.NServiceBus` (new) | 13800-13849, ids 13800-13802 | Next free slot after 13750-13799 (#127); verified free on 2026-12-07 in `docs/plans` of `origin/main` and the open `docs/plan-*` heads |
+| `Encina.Interop.NServiceBus` (new) | 13850-13899, ids 13850-13852 | Next free slot: 13750-13799 is #127's and 13800-13849 is claimed by the plan of #130; verified free on 2026-12-07 in `docs/plans` of `origin/main` and the open `docs/plan-*` heads |
 
 ### Estimated File Count
 
@@ -547,7 +547,7 @@ Per #4790 (decided), the 12200-12999 tail is filled first; it has no free 50-id 
 
 ```text
 PROJECT CONTEXT: Encina has no interop packages; RabbitMQ is publish-only until #1609.
-IMPLEMENTATION OVERVIEW: PR1a-1c Encina.Interop (type map, dispatcher over the inbox and identity scope, EventIds 13650-13699, contract base); PR3 NServiceBus format; PR4 confirmed publisher (13800-13849); PR5 inbound processor; PR6 queue wiring and end-to-end tests after #1609; PR7 docs and ADR.
+IMPLEMENTATION OVERVIEW: PR1a-1c Encina.Interop (type map, dispatcher over the inbox and identity scope, EventIds 13650-13699, contract base); PR3 NServiceBus format; PR4 confirmed publisher (13850-13899); PR5 inbound processor; PR6 queue wiring and end-to-end tests after #1609; PR7 docs and ADR.
 KEY PATTERNS: explicit type map; fail closed on tenant; length-prefixed inbox key; no NServiceBus dependency; Either results; no bodies in logs; ADR-054 D4.
 REFERENCE FILES: src/Encina.Messaging/Inbox/, src/Encina/Identity/, src/Encina.RabbitMQ/.
 ```
@@ -562,7 +562,7 @@ REFERENCE FILES: src/Encina.Messaging/Inbox/, src/Encina/Identity/, src/Encina.R
 |---|----------|--------|-------|
 | 1 | Caching | ❌ | Nothing is read repeatedly |
 | 2 | OpenTelemetry | ✅ | `encina.interop.messages` counter; spans with #725 and trace headers when #132 lands |
-| 3 | Structured Logging | ✅ | 13650-13653 and 13800-13802, error codes only |
+| 3 | Structured Logging | ✅ | 13650-13653 and 13850-13852, error codes only |
 | 4 | Health Checks | ❌ | Changed from "Deferred" in the issue to not applicable: the existing RabbitMQ health check covers the only dependency, and an endpoint cannot be probed through the broker |
 | 5 | Validation | ✅ | Required headers, content type and type map are validated before dispatch |
 | 6 | Resilience | ✅ | Confirmed publish; retry and dead letter come from the consumer of #1609; publisher retry is #742 |
