@@ -571,13 +571,14 @@ internal sealed class DefaultDPAService : IDPAService
     }
 
     /// <summary>
-    /// Finds the DPA that answers for a processor within the resolved tenant, cache first: a currently
-    /// valid one (<see cref="DPAStatus.Active"/> or <see cref="DPAStatus.PendingRenewal"/>, not expired)
-    /// or, when there is none, the one that expired last. The result may therefore be expired; callers
-    /// decide with <see cref="IsExpired"/>. A terminated DPA is never returned.
+    /// Finds the DPA that answers for a processor within the resolved tenant, cache first: an unexpired
+    /// one (<see cref="DPAStatus.Active"/> or <see cref="DPAStatus.PendingRenewal"/>) or, when there is
+    /// none, the one with the latest expiration date. The result may therefore be expired or lack
+    /// mandatory terms; callers decide with <see cref="IsExpired"/> and the terms. A terminated DPA is
+    /// never returned.
     /// </summary>
     /// <remarks>
-    /// Only a valid DPA is cached. A cached entry of another tenant, or one that has expired since it
+    /// Only an unexpired DPA is cached. A cached entry of another tenant, or one that has expired since it
     /// was cached, is treated as a miss, so a newly signed DPA wins over it.
     /// </remarks>
     private async ValueTask<Either<EncinaError, DPAReadModel>> FindCurrentDPAAsync(
@@ -613,12 +614,12 @@ internal sealed class DefaultDPAService : IDPAService
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        var valid = SelectValidDPA(dpas, now);
-        if (valid is not null)
+        var unexpired = SelectUnexpiredDPA(dpas, now);
+        if (unexpired is not null)
         {
-            await _cache.SetAsync(cacheKey, valid, DefaultCacheTtl, cancellationToken);
+            await _cache.SetAsync(cacheKey, unexpired, DefaultCacheTtl, cancellationToken);
             _logger.ActiveDPARetrieved(processorId.ToString(), true);
-            return valid;
+            return unexpired;
         }
 
         _logger.ActiveDPARetrieved(processorId.ToString(), false);
@@ -629,11 +630,12 @@ internal sealed class DefaultDPAService : IDPAService
     }
 
     /// <summary>
-    /// Picks the valid DPA that answers for the processor, in a deterministic order: fully compliant
+    /// Picks the unexpired DPA that answers for the processor, in a deterministic order: fully compliant
     /// first, then <see cref="DPAStatus.Active"/> before <see cref="DPAStatus.PendingRenewal"/>, then
-    /// the longest remaining term, the latest signature and the identifier.
+    /// the longest remaining term, the latest signature and the identifier. When none is fully compliant,
+    /// the one returned lacks mandatory terms.
     /// </summary>
-    private static DPAReadModel? SelectValidDPA(IReadOnlyList<DPAReadModel> dpas, DateTimeOffset now) =>
+    private static DPAReadModel? SelectUnexpiredDPA(IReadOnlyList<DPAReadModel> dpas, DateTimeOffset now) =>
         dpas.Where(d => !IsExpired(d, now))
             .OrderByDescending(d => d.MandatoryTerms.IsFullyCompliant)
             .ThenBy(d => d.Status)

@@ -138,25 +138,27 @@ public interface IDPAService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Retrieves the currently active DPA for a specific processor.
+    /// Retrieves the unexpired DPA in force for a specific processor.
     /// </summary>
     /// <remarks>
     /// <para>
     /// Returns a DPA in <see cref="DPAStatus.Active"/> or <see cref="DPAStatus.PendingRenewal"/> status
-    /// whose <see cref="DPAReadModel.ExpiresAtUtc"/> is <c>null</c> or still in the future. A valid DPA
-    /// always wins over an expired one.
+    /// whose <see cref="DPAReadModel.ExpiresAtUtc"/> is <c>null</c> or still in the future. An unexpired DPA
+    /// always wins over an expired one, and one with all mandatory terms wins over one without them. The
+    /// returned DPA can still lack mandatory terms, so it is not necessarily valid: use
+    /// <see cref="HasValidDPAAsync"/> or <see cref="ValidateDPAAsync"/> to decide that.
     /// </para>
     /// <para>
-    /// When there is no valid DPA but there is an expired one (<see cref="DPAStatus.Expired"/>, or an
+    /// When there is no unexpired DPA but there is an expired one (<see cref="DPAStatus.Expired"/>, or an
     /// expiration date already reached), returns <see cref="ProcessorAgreementErrors.DPAExpiredCode"/> for
-    /// the one that expired last. When there is neither (including when the only DPAs are terminated),
-    /// returns <see cref="ProcessorAgreementErrors.DPAMissingCode"/>. Other errors (tenant refused, store
-    /// failure) are returned as is.
+    /// the one with the latest expiration date. When there is neither (including when the only DPAs are
+    /// terminated), returns <see cref="ProcessorAgreementErrors.DPAMissingCode"/>. Other errors (tenant
+    /// refused, store failure) are returned as is.
     /// </para>
     /// </remarks>
     /// <param name="processorId">The processor identifier.</param>
     /// <param name="cancellationToken">Optional cancellation token.</param>
-    /// <returns>Either an error (missing, expired or infrastructure) or the valid DPA read model.</returns>
+    /// <returns>Either an error (missing, expired or infrastructure) or the unexpired DPA read model.</returns>
     ValueTask<Either<EncinaError, DPAReadModel>> GetActiveDPAByProcessorIdAsync(
         Guid processorId,
         CancellationToken cancellationToken = default);

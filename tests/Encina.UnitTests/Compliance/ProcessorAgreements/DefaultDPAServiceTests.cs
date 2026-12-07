@@ -1049,6 +1049,88 @@ public sealed class DefaultDPAServiceTests
         result.Match(Right: d => d.Id, Left: _ => Guid.Empty).ShouldBe(renewed.Id);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetActiveDPAByProcessorIdAsync_UnexpiredTie_PrefersTheLatestSignatureThenTheLowestId(
+        bool sameSignature)
+    {
+        // Arrange: the winner is listed last, so the store order does not decide
+        var processorId = Guid.NewGuid();
+        var loser = Dpa(TenantA, processorId);
+        var winner = Dpa(TenantA, processorId);
+        loser.Id = new Guid("00000000-0000-0000-0000-000000000002");
+        winner.Id = new Guid(sameSignature
+            ? "00000000-0000-0000-0000-000000000001"
+            : "00000000-0000-0000-0000-000000000003");
+        if (!sameSignature)
+        {
+            winner.SignedAtUtc = loser.SignedAtUtc.AddDays(1);
+        }
+
+        UseStore(loser, winner);
+        var sut = CreateSut(TenantA, multiTenant: true);
+
+        // Act
+        var result = await sut.GetActiveDPAByProcessorIdAsync(processorId);
+
+        // Assert
+        result.Match(Right: d => d.Id, Left: _ => Guid.Empty).ShouldBe(winner.Id);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetActiveDPAByProcessorIdAsync_ExpiredTie_ReportsTheLatestSignatureThenTheLowestId(
+        bool sameSignature)
+    {
+        // Arrange: same expiry date; the reported one is listed last, so the store order does not decide
+        var processorId = Guid.NewGuid();
+        var expiresAtUtc = _timeProvider.GetUtcNow().AddDays(-1);
+        var other = Dpa(TenantA, processorId, expiresAtUtc: expiresAtUtc);
+        var reported = Dpa(TenantA, processorId, expiresAtUtc: expiresAtUtc);
+        other.Id = new Guid("00000000-0000-0000-0000-000000000002");
+        reported.Id = new Guid(sameSignature
+            ? "00000000-0000-0000-0000-000000000001"
+            : "00000000-0000-0000-0000-000000000003");
+        if (!sameSignature)
+        {
+            reported.SignedAtUtc = other.SignedAtUtc.AddDays(1);
+        }
+
+        UseStore(other, reported);
+        var sut = CreateSut(TenantA, multiTenant: true);
+
+        // Act
+        var result = await sut.GetActiveDPAByProcessorIdAsync(processorId);
+
+        // Assert
+        var error = result.Match(Right: _ => throw new InvalidOperationException("Right"), Left: e => e);
+        error.GetDetails()["dpaId"].ShouldBe(reported.Id.ToString());
+    }
+
+    [Fact]
+    public async Task ExpiredDPAOfAnotherTenant_IsNeverReturned()
+    {
+        // Arrange
+        var processorId = Guid.NewGuid();
+        var yesterday = _timeProvider.GetUtcNow().AddDays(-1);
+        UseStore(
+            Dpa(TenantB, processorId, expiresAtUtc: yesterday),
+            Dpa(null, processorId, DPAStatus.Expired));
+        var sut = CreateSut(TenantA, multiTenant: true);
+
+        // Act
+        var active = await sut.GetActiveDPAByProcessorIdAsync(processorId);
+        var validation = await sut.ValidateDPAAsync(processorId);
+
+        // Assert
+        CodeOf(active).ShouldBe(ProcessorAgreementErrors.DPAMissingCode);
+        var detail = validation.Match(Right: v => v, Left: _ => throw new InvalidOperationException("Left"));
+        detail.DPAId.ShouldBeNull();
+        detail.ExpiresAtUtc.ShouldBeNull();
+    }
+
     // ========================================================================
     // Helpers
     // ========================================================================
