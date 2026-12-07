@@ -399,7 +399,7 @@ REFERENCE FILES: src/Encina.Interop/InteropMessageDispatcher.cs, src/Encina.Inte
 <summary>Tasks</summary>
 
 1. 3a (11 files): `Encina.Interop.MassTransit.RabbitMQ.csproj`, `RabbitMqMassTransitPublisher.cs` (own confirmed channel; send to endpoint queue and publish to the message-type exchange per Design Choices 14 and 15), `README.md`, 2 PublicAPI files, manifest, `Encina.slnx`, `UnitTests.csproj`, `GuardTests.csproj`, unit and guard publisher tests.
-2. 3b (11 files): `ServiceCollectionExtensions.cs`, `Diagnostics/Log.cs` (13850 published, 13851 publish failed), the publisher edit that calls it, `EventIdRanges.cs` (`InteropMassTransitRabbitMQ = (13850, 13899)`), `src/Encina/PublicAPI.Unshipped.txt`, registry row, `EncinaEventIdAllocationTests.cs`, package PublicAPI, manifest, unit DI test (`ValidateOnBuild`, `ValidateScopes`), guard of the extensions.
+2. 3b (11 files): `ServiceCollectionExtensions.cs`, `Diagnostics/Log.cs` (13900 published, 13901 publish failed), the publisher edit that calls it, `EventIdRanges.cs` (`InteropMassTransitRabbitMQ = (13900, 13949)`), `src/Encina/PublicAPI.Unshipped.txt`, registry row, `EncinaEventIdAllocationTests.cs`, package PublicAPI, manifest, unit DI test (`ValidateOnBuild`, `ValidateScopes`), guard of the extensions.
 
 Targets: publisher unit 95, guard 40 (3a); extensions unit 95, guard 60 (3b).
 
@@ -411,7 +411,7 @@ Targets: publisher unit 95, guard 40 (3a); extensions unit 95, guard 60 (3b).
 ```text
 CONTEXT: MassTransit topology on RabbitMQ is external; verify it first.
 TASK: Implement the confirmed publisher and registration with tests.
-KEY RULES: Topology per Design Choice 14; Left on nack, and on return where Design Choice 15 says mandatory; TimeProvider for sentTime; EventIds 13850-13851.
+KEY RULES: Topology per Design Choice 14; Left on nack, and on return where Design Choice 15 says mandatory; TimeProvider for sentTime; EventIds 13900-13901.
 REFERENCE FILES: src/Encina.RabbitMQ/ServiceCollectionExtensions.cs.
 ```
 
@@ -423,7 +423,7 @@ REFERENCE FILES: src/Encina.RabbitMQ/ServiceCollectionExtensions.cs.
 <summary>Tasks</summary>
 
 1. Same two pull requests as Phase 3 on `ServiceBusClient`. 4a: project, `ServiceBusMassTransitPublisher.cs` (queue send and topic publish per Design Choice 14), `README.md`, 2 PublicAPI files, manifest, `Encina.slnx`, both test project references, unit and guard publisher tests (11 files).
-2. 4b: registration, `Diagnostics/Log.cs` (13900 published, 13901 publish failed), the publisher edit, `EventIdRanges.cs` (`InteropMassTransitAzureServiceBus = (13900, 13949)`), `src/Encina/PublicAPI.Unshipped.txt`, registry row, allocation test, package PublicAPI, manifest, unit DI test, guard of the extensions (11 files).
+2. 4b: registration, `Diagnostics/Log.cs` (13950 published, 13951 publish failed), the publisher edit, `EventIdRanges.cs` (`InteropMassTransitAzureServiceBus = (13950, 13999)`), `src/Encina/PublicAPI.Unshipped.txt`, registry row, allocation test, package PublicAPI, manifest, unit DI test, guard of the extensions (11 files).
 
 Targets: as Phase 3.
 
@@ -435,7 +435,7 @@ Targets: as Phase 3.
 ```text
 CONTEXT: MassTransit topology on Azure Service Bus is external; verify it first.
 TASK: Implement the publisher and registration with tests.
-KEY RULES: Send completion decides success; no connection strings in logs; EventIds 13900-13901.
+KEY RULES: Send completion decides success; no connection strings in logs; EventIds 13950-13951.
 REFERENCE FILES: src/Encina.AzureServiceBus/AzureServiceBusMessagePublisher.cs.
 ```
 
@@ -517,8 +517,8 @@ Per #4790 (decided), the 12200-12999 tail is filled first; it has no free 50-id 
 | Package | Range | Notes |
 |---------|-------|-------|
 | `Encina.Interop.MassTransit` (new) | 13700-13749, ids 13700-13701 | No 50-id slot of the 12200-12999 tail is free; verified free on 2026-12-07 |
-| `Encina.Interop.MassTransit.RabbitMQ` (new) | 13850-13899, ids 13850-13851 | 13750-13799 belongs to #127, 13800-13849 to #261 |
-| `Encina.Interop.MassTransit.AzureServiceBus` (new) | 13900-13949, ids 13900-13901 | Verified free on 2026-12-07 in `docs/plans` of `origin/main` and the open `docs/plan-*` heads |
+| `Encina.Interop.MassTransit.RabbitMQ` (new) | 13900-13949, ids 13900-13901 | 13750-13799 is #127's, 13800-13849 is claimed by the plan of #130, 13850-13899 is #261's |
+| `Encina.Interop.MassTransit.AzureServiceBus` (new) | 13950-13999, ids 13950-13951 | Verified free on 2026-12-07 in `docs/plans` of `origin/main` and the open `docs/plan-*` heads |
 
 ### Estimated File Count
 
@@ -539,7 +539,7 @@ Per #4790 (decided), the 12200-12999 tail is filled first; it has no free 50-id 
 
 ```text
 PROJECT CONTEXT: Encina.Interop (from #261) provides the inbound pipeline; MassTransit's wire format is external and verified first.
-IMPLEMENTATION OVERVIEW: PR1 envelope and mapping; PR2a-2b inbound processor (13700-13749) and its contract and property tests; PR3a-3b RabbitMQ publisher (13850-13899); PR4a-4b Azure Service Bus publisher (13900-13949); PR5 subscriptions and end-to-end tests after #1609; PR6 docs and ADR.
+IMPLEMENTATION OVERVIEW: PR1 envelope and mapping; PR2a-2b inbound processor (13700-13749) and its contract and property tests; PR3a-3b RabbitMQ publisher (13900-13949); PR4a-4b Azure Service Bus publisher (13950-13999); PR5 subscriptions and end-to-end tests after #1609; PR6 docs and ADR.
 KEY PATTERNS: no MassTransit dependency; explicit type map; fail closed on tenant; confirmed publish; Either results; no bodies in logs; ADR-054 D4; coverage targets with their tests.
 REFERENCE FILES: src/Encina.Interop/, src/Encina.RabbitMQ/, src/Encina.AzureServiceBus/.
 ```
@@ -554,7 +554,7 @@ REFERENCE FILES: src/Encina.Interop/, src/Encina.RabbitMQ/, src/Encina.AzureServ
 |---|----------|--------|-------|
 | 1 | Caching | ❌ | Nothing is read repeatedly |
 | 2 | OpenTelemetry | ✅ | The `encina.interop.messages` counter of #261 with a `masstransit` source tag; spans with #725 and #132 |
-| 3 | Structured Logging | ✅ | 13700-13701, 13850-13851, 13900-13901; error codes only |
+| 3 | Structured Logging | ✅ | 13700-13701, 13900-13901, 13950-13951; error codes only |
 | 4 | Health Checks | ❌ | Changed from "Deferred" in the issue to not applicable: the existing broker health checks cover the dependencies, and an endpoint cannot be probed through the broker |
 | 5 | Validation | ✅ | Envelope, content type and type map validated before dispatch |
 | 6 | Resilience | ✅ | Confirmed publish; consumer retry and dead letter from #1609; publisher retry is #742 |
