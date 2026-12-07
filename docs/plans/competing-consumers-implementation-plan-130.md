@@ -3,7 +3,7 @@
 > **Issue**: [#130](https://github.com/dlrivada/Encina/issues/130) (Refs [#249](https://github.com/dlrivada/Encina/issues/249))
 > **Type**: Feature
 > **Verified against**: origin/main `e71d9fafd` (2026-12-07)
-> **Complexity**: Very high (6 phases, 13 pull requests, plus 2 conditional)
+> **Complexity**: Very high (6 phases, 17 pull requests, plus 3 conditional)
 > **Estimated Scope**: ~2,200 lines of production code + ~3,500 lines of tests
 
 ---
@@ -26,7 +26,9 @@ State of `origin/main` (read and grepped):
 | Plan or issue | It owns | This plan |
 |---------------|---------|-----------|
 | #4392 (plan on `main`) | `IMessageConsumer`, `IConsumerSubscription`, `ConsumedMessageContext`, `ConsumerHandler<TMessage>`, `ConsumerState`, one consumer per transport, the circuit-breaker decorator, pause; its choices 1, 2 and 7 are pending Dilemmas | Adds concurrency, locks, lifecycle and health on top (Design Choice 5) |
-| #256 (open, no plan) | `IConsumerGroup`: join and leave, members, offsets and checkpoints, rebalancing notifications, member health | Not planned here (Design Choice 1) |
+| #256 (open, no plan) | `IConsumerGroup`: join and leave, members, offsets and checkpoints, rebalancing notifications, member health. It defines no `IConsumerGroupManager`, group status, assignments query or member and rebalance metrics | Not planned here (Design Choice 1) |
+| #1164 (open) and #4363 (open) | Restoring the request context of background messages; inbound tenant and module headers of the transports | Design Choice 19 says how a consumed message gets its context until they land |
+| #725 (plan on `main`) | Transport spans, including the consumer span (ADR-054) | This plan adds no span, only metrics |
 | #455 (plan on `main`) | In-flight request tracking, the shutdown orchestrator, `IShutdownHook` | Consumers stop themselves (Design Choice 17) |
 | #1251 (plan on `main`) | Safe multi-instance outbox and scheduler processors (row claiming) | Not planned here; database-backed messaging competes through it |
 | #264 and #263 (plans on `main`) | Queue depth and consumer-lag gauges, queue health checks | This plan adds no lag gauge |
@@ -53,10 +55,10 @@ State of `origin/main` (read and grepped):
 | Criterion | Met by |
 |-----------|--------|
 | #249: `ICompetingConsumerConfig`, `IMessageLock`, auto-extension, concurrency, graceful shutdown with redelivery, tests, documentation | This plan with the recommended options (Choices 7, 8, 10, 15, 17) |
-| #130: `IConsumerGroupManager`, group status, rebalance monitoring | #256 under Choice 1 option A; this plan under option C |
+| #130: `IConsumerGroupManager`, consumer registration and group status, rebalance monitoring and events | Choice 1 option D or Choice 2 option A (conditional pull request C3). Under Choice 1 option A the criterion is met only if #256 is amended to carry the manager, group status and rebalance events; #256 today defines `IConsumerGroup` only, so otherwise the criterion is dropped or renamed |
 | #130: `IPartitionAssigner` with strategies | Choice 2 option A (conditional pull request C1) |
 | #130: `IScalingEventHandler` | Choice 4 option A (conditional pull request C2) |
-| #130: health checks; metrics for members and rebalances | Local consumers here (Choice 20); group members and rebalances with #256; lag with #264 |
+| #130: health checks; metrics for members and rebalances | Local consumers here (Choice 20); group member and rebalance metrics only with C3 (#256's criteria list none); lag with #264 |
 
 **Error contract (ADR-062)**: constant messages; no `FailedPrecondition`.
 
@@ -65,7 +67,8 @@ State of `origin/main` (read and grepped):
 | `encina.consumer.competing_unsupported` | `Internal` | R1 (configuration) | The transport cannot deliver competing consumption |
 | `encina.consumer.lock_unsupported` | `Internal` | R4 | The transport cannot extend or release this lock |
 | `encina.consumer.lock_lost` | `Conflict` | R2 (invalid transition) | The broker no longer considers the message held |
-| `encina.consumer.lock_extend_failed` | `Internal` | R4 | The broker call failed |
+| `encina.consumer.lock_extend_failed` | `Internal` | R4 | The broker rejected the renewal or release |
+| `encina.consumer.broker_unavailable` | `Unavailable` | R7 (`network_error`), as #4392 maps an unreachable broker | The broker could not be reached during a renewal or release |
 | `encina.consumer.tenant_required` | `InvalidRequest` | R3 | Tenancy is on and the message carries no trusted tenant |
 
 ---
@@ -82,12 +85,13 @@ State of `origin/main` (read and grepped):
 | **A) #130 and #249 are one feature (this plan); #256 stays the group abstraction it consumes** | One owner per type; one consumer story | The group criteria of #130 wait for #256 |
 | **B) Merge all three** | One design pass | Very large scope |
 | **C) Three-way split: #256 membership and offsets, #249 locks and concurrency, #130 assignment, rebalancing and scaling events** | Smaller issues | Needs explicit contracts between three plans |
+| **D) A, and this plan builds `IConsumerGroupManager` (join, leave, status, assignments, rebalance monitoring); #256 keeps `IConsumerGroup` and offsets** | Meets the group criteria of #130 here | Two group-shaped abstractions to reconcile with #256 |
 
 ### Chosen Option: **A — one competing-consumer feature, #256 apart** (recommended, pending the maintainer)
 
 ### Rationale
 
-A wins if one consumer story is wanted; B if all three must ship together; C if #256 is far off and #130's rebalancing is wanted first. Under C, #130's assignment, rebalancing and scaling pull requests (the conditional C1 and C2 plus rebalance events) are added here; membership and offsets stay with #256 either way. The joint plan under #130 was settled by the orchestrator; it does not answer this question.
+A wins if one consumer story is wanted; B if all three must ship together; C if #256 is far off and #130's rebalancing is wanted first; D if #130's group criteria must be met without waiting for #256. Under C, #130's assignment, rebalancing and scaling pull requests (the conditional C1 and C2 plus rebalance events) are added here; membership and offsets stay with #256. Under A the #130 group criteria need an amendment of #256 or are dropped. Under D conditional pull request C3 is added. The joint plan under #130 was settled by the orchestrator; it does not answer this question.
 
 **Class:** Dilemma
 
@@ -107,7 +111,7 @@ A wins if one consumer story is wanted; B if all three must ship together; C if 
 
 ### Rationale
 
-B wins when brokers already assign (Kafka) or need no assignment (queues); A wins if portable assignment over database-backed messaging is a requirement. A adds conditional pull request C1 and depends on #256's membership.
+B wins when brokers already assign (Kafka) or need no assignment (queues); A wins if portable assignment over database-backed messaging is a requirement. A adds conditional pull requests C1 (assigners) and C3 (the group manager that membership and rebalancing need).
 
 **Class:** Dilemma
 
@@ -209,7 +213,7 @@ A wins for coherence with the consumer contracts; B wins if the feature is expec
 
 ### Rationale
 
-A wins for portability; B wins for one-transport applications. Under A, the unused `MaxConcurrentCalls` of Azure Service Bus is removed (pre-1.0), so concurrency has one source.
+A wins for portability; B wins for one-transport applications. How the existing transport settings that overlap relate to this contract is Design Choice 26.
 
 **Class:** Dilemma
 
@@ -337,20 +341,23 @@ A wins when order matters, which is why messages share a partition; B for indepe
 </details>
 
 <details>
-<summary><strong>14. Order of the competing host and the resilience decorator of #4392</strong></summary>
+<summary><strong>14. Composing with the resilience decorator of #4392</strong></summary>
+
+#4392's `ResilientMessageConsumer` implements only `IMessageConsumer`, so wrapping it hides the `ICompetingMessageConsumer` capability: the host would either bypass the breaker or find a transport that "cannot compete".
 
 ### Options Considered
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) The competing handling (concurrency slot, lock renewal) wraps the decorated handler** | The breaker sees handler outcomes only; locks stay renewed while the decorator waits | A paused subscription still holds slots for messages already delivered |
-| **B) The breaker wraps the competing handling** | A breaker opens before work is accepted | Lock renewal failures would count as handler faults |
+| **A) This plan adds a capability-preserving decorator `ResilientCompetingMessageConsumer` in `Encina.Resilience`, used when the inner consumer competes; the host keeps slot and lock renewal outside the decorator's handler wrapper** | The breaker stays on; no change to #4392's types | A second decorator to keep in step with #4392 |
+| **B) #4392 changes its decorator to implement the capability when the inner one does** | One decorator | A change to another plan, and `Encina.Resilience` then depends on this contract |
+| **C) The competing host runs the executor itself and the #4392 decorator is not used for competing consumers** | No decorator work | Acknowledgements and commits bypass the breaker |
 
-### Chosen Option: **A — host outside** (recommended, pending the maintainer)
+### Chosen Option: **A — a capability-preserving decorator** (recommended, pending the maintainer)
 
 ### Rationale
 
-A wins because lock and slot are about the delivery, the breaker about the dependency; B if renewal faults should open the breaker.
+A wins while #4392 is unbuilt and this plan can carry its own decorator; B if #4392 is implemented with this contract in mind; C only if the breaker on broker operations is not wanted. Lock renewal failures never count as handler faults. Under A, pull request 11b adds the decorator and its composition test; the wrap of #4392's registrations must build it through that factory, and if they construct the decorator themselves a follow-up pull request of this plan amends them.
 
 **Class:** Dilemma
 
@@ -404,7 +411,7 @@ A wins for honesty about the broker; B if Redis.PubSub users need competition wi
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) The host is an `IHostedLifecycleService`: `StoppingAsync` stops intake, `StopAsync` waits up to `DrainTimeout` (20 s), then cancels handlers and releases their locks** | No dependency on #455; works under the host's `ShutdownTimeout` | Its drain budget is separate from #455's |
+| **A) The host is an `IHostedLifecycleService`: `StoppingAsync` stops intake, `StopAsync` waits up to `DrainTimeout` (20 s), then cancels handlers and releases their locks; startup fails when `DrainTimeout` is not below `HostOptions.ShutdownTimeout`** | No dependency on #455 | Departs from #455's rule that other drains implement `IShutdownHook`; budgets add up |
 | **B) An `IShutdownHook` of #455** | One shutdown sequence | The package needs `Encina.GracefulShutdown`, which is not built |
 | **C) A hook in `Encina.GracefulShutdown` that calls into the host** | Keeps `Encina.Messaging` free of it | A new contract between the two packages |
 
@@ -412,7 +419,7 @@ A wins for honesty about the broker; B if Redis.PubSub users need competition wi
 
 ### Rationale
 
-A wins now; C once #455 exists and one sequence matters; B if every drain must be a hook. Released messages are redelivered: the criterion "graceful shutdown with redelivery". The generic host calls every `StoppingAsync` before any `StopAsync`.
+A wins now; C once #455 exists and one sequence matters; B if every drain must be a hook, which is what #455's plan states ("any other drain implement `IShutdownHook` in their own plans"): A and C depart from it. With #455 on, its sequence (up to 25 s with the default options) runs in `StoppingAsync` and this host then waits up to 20 s in `StopAsync`, against the default `ShutdownTimeout` of 30 s, so release for redelivery may never run; the guide requires raising `ShutdownTimeout` to cover both, and an unreleased message is redelivered only when its lock expires. Released messages are redelivered: the criterion "graceful shutdown with redelivery". The generic host calls every `StoppingAsync` before any `StopAsync`.
 
 **Class:** Dilemma
 
@@ -445,15 +452,15 @@ A wins for containers and multi-process hosts; B where a stable id matters (stat
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) The host runs each handler in `IRequestContextScopeFactory.RunInboundAsync` with no principal, the message id as idempotency key and the tenant header trusted only when `TrustTenantHeader` is on (default off); with tenancy on and no trusted tenant the handler is not called and the message is left to the broker's dead-letter path** | Fail closed; broker trust is explicit | Multi-tenant users must switch it on; a poisoned message waits for the delivery limit |
+| **A) The host runs each handler in `IRequestContextScopeFactory.RunInboundAsync` with no principal, the message id as idempotency key and the tenant header trusted only when `TrustTenantHeader` is on (default off); with tenancy on and no trusted tenant the handler is not called** | Fail closed; broker trust is explicit | Multi-tenant users must switch it on |
 | **B) Trust the header always** | Works by default | Any publisher chooses the tenant |
-| **C) Dead-letter immediately without redelivery** | No loop | Needs a per-transport dead-letter call this plan does not build |
+| **C) `RunRestoredAsync` with `PersistedIdentitySource.External`: the tenant comes from the consumer's trusted configuration (`configuredTenantId`), never from the message** (the contract documented for an inbox fed by an external broker) | No header trust at all | One tenant per consumer; a multi-tenant queue cannot be served |
 
-### Chosen Option: **A — opt-in trust, deny and leave to the broker** (recommended, pending the maintainer)
+### Chosen Option: **A — opt-in header trust, deny without it** (recommended, pending the maintainer)
 
 ### Rationale
 
-A wins because the gate must deny when context is missing (AGENTS.md section 3) and the opt-out is explicit; B on a private broker; C where redelivery of a denied message is unwanted. #4392 states no component denies such a message today.
+A wins because the gate must deny when context is missing (AGENTS.md section 3) and the opt-out is explicit; B on a private broker; C where each queue belongs to one tenant, and it is what the #1164 plan recommends for externally fed messages. What happens to a denied message is Design Choice 23. #4392 states no component denies such a message today; inbound tenant and module headers belong to #1164 and #4363, and the host adopts their restore path when it lands.
 
 **Class:** Dilemma
 
@@ -521,6 +528,90 @@ Only A follows the rule.
 
 </details>
 
+<details>
+<summary><strong>23. What happens to a denied message</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Use the broker's terminal operation where it exists (Service Bus dead-letter, SQS redrive after its receive limit, RabbitMQ rejection to a configured dead-letter exchange, JetStream terminate); where there is none (Kafka, core NATS, MQTT, InMemory, or no dead-letter target configured) pause the subscription and report unhealthy** | Bounded on every transport; nothing is silently lost | One bad publisher can stop a consumer |
+| **B) The same terminal operation, else acknowledge, count and log (discard)** | The consumer keeps running | The message is lost |
+| **C) Release and let the broker redeliver** | Nothing is lost | Without a broker delivery limit it loops without end (InMemory and Kafka have none) |
+
+### Chosen Option: **A — dead-letter or pause** (recommended, pending the maintainer)
+
+### Rationale
+
+A wins when losing a message is worse than stopping; B for telemetry-like streams; C only where every broker has a delivery limit. This plan adds only the terminal call, not the dead-letter support of #1609.
+
+**Class:** Dilemma
+
+</details>
+
+<details>
+<summary><strong>24. How InMemory consumers compete</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) The InMemory competing consumer subscribes once per message type and distributes round robin among its own competing subscriptions; the bus is not changed; a release re-enqueues the message** | No change to `IInMemoryMessageBus` | Competition exists only among consumers of this consumer type; direct `Subscribe` users still get every message |
+| **B) Add a group parameter to `IInMemoryMessageBus.Subscribe` and make the bus distribute** | Competition at the bus | An interface change, shared with #144, #251, #252 and #725 which also edit the bus |
+
+### Chosen Option: **A — in the consumer** (recommended, pending the maintainer)
+
+### Rationale
+
+A wins because InMemory serves tests and single processes; B if the bus itself must offer groups. Under B, `InMemoryMessageBus.cs` takes the targets of Phase 6.
+
+**Class:** Dilemma
+
+</details>
+
+<details>
+<summary><strong>25. Defaults of <code>Concurrency</code> and <code>ConsumerGroup</code></strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) `Concurrency` 1; `ConsumerGroup` required (startup fails without it)** | No surprising parallelism or shared group | Two settings to write |
+| **B) `Concurrency` equal to the processor count; `ConsumerGroup` derived from the application name** | Works out of the box | Parallel handlers by surprise; two services with one name share a group |
+
+### Chosen Option: **A — one, and an explicit group** (recommended, pending the maintainer)
+
+### Rationale
+
+A wins where order and group identity matter; B for stateless throughput services. `Concurrency` is validated at least 1.
+
+**Class:** Dilemma
+
+</details>
+
+<details>
+<summary><strong>26. Transport settings that overlap the shared contract</strong></summary>
+
+Today `EncinaKafkaOptions.GroupId`, `EncinaNATSOptions.ConsumerName` and the Azure Service Bus `MaxConcurrentCalls` and `MaxAutoLockRenewalDuration` overlap `ConsumerGroup`, `Concurrency` and `MaxLockDuration`; no consumer reads them.
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) The shared contract is the only source (`ConsumerGroup` becomes the Kafka group id and the NATS durable consumer name); remove the four transport settings (pre-1.0)** | One source for each value | Breaking change to three options classes |
+| **B) A transport value wins when set** | No removal | Two places, with a hidden precedence |
+| **C) Startup fails when both are set and differ** | No silent precedence | Two places to keep equal |
+
+### Chosen Option: **A — one source** (recommended, pending the maintainer)
+
+### Rationale
+
+A wins because these settings have no reader today; B or C if the transport settings must stay. Under A, pull requests 13 to 15 remove them.
+
+**Class:** Dilemma
+
+</details>
+
 ---
 
 ## Implementation Phases
@@ -533,7 +624,7 @@ Only A follows the rule.
 <summary>Tasks</summary>
 
 1. **Pull request 1** (after #4392's contracts): `src/Encina.Messaging/Consumers/ICompetingConsumerConfig.cs`, `CompetingConsumerSettings.cs` (record implementing it, with `MaxLockDuration`, `DrainTimeout`, `TrustTenantHeader`), `MessageLockBehavior.cs` (`AutoExtend`, `Manual`), `IMessageLock.cs`, `ICompetingMessageConsumer.cs`, `CompetingConsumerErrors.cs`, the `Lock` property on `ConsumedMessageContext.cs`; PublicAPI, manifest, unit and guard tests (`CompetingConsumerSettingsGuardTests`).
-2. **Pull request 1b**: `Consumers/CompetingConsumerLog.cs` (`[LoggerMessage]`), range `MessagingCompetingConsumers` **13800-13849**, ids packed: 13800 consumer started, 13801 consumer stopped, 13802 lock extended, 13803 lock extension failed, 13804 lock lost, 13805 renewal limit reached, 13806 drain timed out, 13807 message released for redelivery, 13808 tenant missing, 13809 consumer start failed, 13810 capability unavailable on the transport; `EventIdRanges.cs`, allocation test map, registry doc, `Encina` PublicAPI, manifests, unit test. Per AGENTS.md section 7 the 12200-12999 tail is filled first; every 50-id slot from 12200 to 13799 is claimed by plans on `main` and open plan branches, so this is the next free slot.
+2. **Pull request 1b**: `Consumers/CompetingConsumerLog.cs` (`[LoggerMessage]`), range `MessagingCompetingConsumers` **13800-13849**, ids packed: 13800 consumer started, 13801 consumer stopped, 13802 lock extended, 13803 lock extension failed, 13804 lock lost, 13805 renewal limit reached, 13806 drain timed out, 13807 message released for redelivery, 13808 tenant missing, 13809 consumer start failed, 13810 capability unavailable on the transport, 13811 denied message dead-lettered or consumer paused; `EventIdRanges.cs`, allocation test map, registry doc, `Encina` PublicAPI, manifests, unit test. Per AGENTS.md section 7 the 12200-12999 tail is filled first; every 50-id slot from 12200 to 13799 is claimed by plans on `main` and open plan branches, so this is the next free slot.
 
 </details>
 
@@ -585,7 +676,8 @@ TASK:
 Write the renewer, the host, the registry and the registration.
 
 KEY RULES:
-- Release locks on shutdown and on lock loss; never acknowledge a released or lost message.
+- Release locks on shutdown; a lost lock cannot be released, only abandoned to redelivery. Never acknowledge a released or lost message.
+- Startup fails when DrainTimeout is not below HostOptions.ShutdownTimeout; a denied message follows Design Choice 23.
 - Background loops never let an exception escape; OperationCanceledException propagates.
 - No scoped service in a singleton; one DI scope per message.
 - Never log message bodies, header values or EncinaError.Message.
@@ -607,7 +699,7 @@ REFERENCE FILES:
 <details>
 <summary>Tasks</summary>
 
-Each pull request edits the transport's `<Transport>MessageConsumer.cs` (implements the capability, creates the per-delivery `IMessageLock`), adds `<Transport>MessageLock.cs` where the broker has a lock API, registration edits, PublicAPI, manifest, unit, guard and DI tests, the derived contract class, the integration class and the README. Order: InMemory (4, with the abstract suite `tests/Encina.TestInfrastructure/Messaging/CompetingConsumerContract.cs`, its run in `Encina.ContractTests`, and the round-robin change to the bus), RabbitMQ (5), Kafka (6), Azure Service Bus (7), Amazon SQS (8), NATS (9), MQTT (10). Redis.PubSub gets no adapter: pull request 3 makes registration over it fail. Each waits for the #4392 consumer of its transport. Pull request 7 removes `MaxConcurrentCalls` from the Azure Service Bus options (Design Choice 7).
+Each pull request edits the transport's `<Transport>MessageConsumer.cs` (implements the capability, creates the per-delivery `IMessageLock`), adds `<Transport>MessageLock.cs` where the broker has a lock API, registration edits, PublicAPI, manifest, unit, guard and DI tests, the derived contract class, the integration class and the README. Order: InMemory (4, with the abstract suite `tests/Encina.TestInfrastructure/Messaging/CompetingConsumerContract.cs`, its run in `Encina.ContractTests`, and the round-robin change to the bus), RabbitMQ (5), Kafka (6), Azure Service Bus (7), Amazon SQS (8), NATS (9), MQTT (10). Redis.PubSub gets no adapter: pull request 3 makes registration over it fail. Each waits for the #4392 consumer of its transport. Under Design Choice 26 A, three further pull requests remove the overlapping settings after the adapter of that transport: 13 (Kafka `GroupId`), 14 (NATS `ConsumerName`) and 15 (Azure Service Bus `MaxConcurrentCalls` and `MaxAutoLockRenewalDuration`), each with its options and registration edits, tests and a `changelog.d` fragment in the `removed` section. Under Choice 14 A, pull request 11b adds `ResilientCompetingMessageConsumer` in `Encina.Resilience` with its composition test (a competing host over the decorated consumer still sees the capability).
 
 </details>
 
@@ -643,8 +735,9 @@ REFERENCE FILES:
 <details>
 <summary>Tasks</summary>
 
-1. `Consumers/CompetingConsumerDiagnostics.cs` (`ActivitySource` and `Meter` `Encina.Messaging.Consumers`: `encina.messaging.consumers.active`, `encina.messaging.consumers.inflight`, `encina.messaging.consumers.lock_extensions`, `encina.messaging.consumers.lock_lost`; tags of Design Choice 22; per-message span child of the producer span for one-to-one delivery, ADR-054 D2).
+1. `Consumers/CompetingConsumerDiagnostics.cs` (a `Meter` `Encina.Messaging.Consumers`: `encina.messaging.consumers.active`, `encina.messaging.consumers.inflight`, `encina.messaging.consumers.lock_extensions`, `encina.messaging.consumers.lock_lost`; tags of Design Choice 22). No span: transport consumer spans are #725's.
 2. `CompetingConsumerHealthCheck.cs` (an `EncinaHealthCheck` over the registry, Design Choice 20), registration, call sites in the host and renewer, PublicAPI, manifest, unit and guard tests.
+3. `src/Encina.OpenTelemetry/ServiceCollectionExtensions.cs`: add the meter to the subscribed names (`AddMeter` lists explicit names today), with its manifest row and test.
 
 </details>
 
@@ -672,14 +765,15 @@ REFERENCE FILES:
 
 ### Phase 5: Conditional work (only if the maintainer picks it)
 
-> **Goal**: Nothing is built here unless Design Choice 2 A, 4 A or 1 C is answered.
+> **Goal**: Nothing is built here unless Design Choice 2 A, 4 A, 1 C or 1 D is answered.
 
 <details>
 <summary>Tasks</summary>
 
-1. **C1** (choice 2 A): `IPartitionAssigner`, `AssignmentStrategy`, round-robin and cooperative-sticky assigners, `TopicPartition`, property test (every partition assigned exactly once), contract tests, unit and guard tests. Membership comes from #256.
+1. **C1** (choice 2 A): `IPartitionAssigner`, `AssignmentStrategy`, round-robin and cooperative-sticky assigners, `TopicPartition`, property test (every partition assigned exactly once), contract tests, unit and guard tests.
 2. **C2** (choice 4 A): `IScalingEventHandler` and its source of instance counts, designed in a plan amendment first.
-3. Under choice 1 C, rebalance events are added to this plan by amendment before work starts.
+3. **C3** (choice 1 D or 2 A): `IConsumerGroupManager` (`JoinGroupAsync`, `LeaveGroupAsync`, `GetStatusAsync`, `GetAssignmentsAsync`, `MonitorRebalancesAsync`, `Either` results), `ConsumerRegistration`, `ConsumerGroupStatus`, `PartitionAssignment`, the group member and rebalance metrics and the group health; its membership store and heartbeats are designed in a plan amendment before work starts.
+4. Under choice 1 C, rebalance events are added to this plan by amendment before work starts.
 
 </details>
 
@@ -716,20 +810,28 @@ Per-file targets (new files; manifest rows land with their tests; no existing ta
 | File (PR) | Unit | Guard | Contract | Property | Integration | Justification |
 |-----------|-----:|------:|---------:|---------:|------------:|---------------|
 | `ICompetingConsumerConfig.cs`, `IMessageLock.cs`, `ICompetingMessageConsumer.cs`, `MessageLockBehavior.cs` (1) | 0 | 0 | 0 | 0 | 0 | Interfaces and an enum: no executable code |
-| `CompetingConsumerSettings.cs`, `CompetingConsumerErrors.cs` (1) | 95 | 25 | 0 | 0 | 0 | Validation and constants; guard `CompetingConsumerSettingsGuardTests` |
-| `ConsumedMessageContext.cs` (1, edit) | 95 | 40 | 0 | 0 | 0 | The targets #4392 sets, unchanged |
+| `CompetingConsumerSettings.cs` (1) | 95 | 25 | 0 | 0 | 0 | Validation; guard `CompetingConsumerSettingsGuardTests` |
+| `CompetingConsumerErrors.cs` (1) | 95 | 0 | 0 | 0 | 0 | Constants and factories without checked parameters |
+| `ConsumedMessageContext.cs` (1, edit) | 95 | 40 | 0 | 0 | 0 | The targets #4392 sets, unchanged; guard `ConsumedMessageContextGuardTests` |
 | `CompetingConsumerLog.cs` (1b) | 85 | 0 | 0 | 0 | 0 | Generated methods asserted with a fake logger |
 | `EventIdRanges.cs` (1b, edit) | 95 | 0 | 0 | 0 | 0 | Manifest target unchanged |
 | `MessageLockRenewer.cs` (2) | 95 | 25 | 0 | 80 | 0 | Guard `MessageLockRenewerGuardTests`; property tests of the bounds |
 | `CompetingConsumerHostedService.cs` (3) | 90 | 20 | 0 | 0 | 0 | Every stop, denial and unsupported path; guard `CompetingConsumerHostGuardTests` |
 | `CompetingConsumerRegistry.cs`, registration (3) | 90 | 30 | 0 | 0 | 0 | DI test; guard `CompetingConsumerRegistrationGuardTests` |
 | `<Transport>MessageConsumer.cs` (4 to 10, edit) | 90 | 20 | 70 | 0 | 60 (InMemory 0) | The numbers #4392 sets, unchanged; guard `<Transport>CompetingGuardTests` |
-| `<Transport>MessageLock.cs` (4 to 10) | 90 | 25 | 70 | 0 | 60 (InMemory 0) | SDK calls driven by fakes and the broker; guard `<Transport>CompetingGuardTests` |
-| Transport `ServiceCollectionExtensions.cs` (4 to 10, edit) | per #4392 | per #4392 | 0 | 0 | per #4392 | #4392's table: RabbitMQ 95/45, Kafka 95/38, NATS 85/55, ASB 95/95/90, SQS 85/30/55, MQTT 85/30, InMemory 85/30 |
-| `Encina<Transport>Options.cs` (7, Azure Service Bus edit) | 80 | 0 | 0 | 0 | 85 | Integration target unchanged; the removed property needs no guard |
+| RabbitMQ, Kafka, NATS, MQTT, InMemory `<Transport>MessageLock.cs` (4 to 6, 9, 10) | 90 | 25 | 70 | 0 | 60 (InMemory 0) | Contract classes in `Encina.ContractTests` drive the adapter over substituted SDK clients; guard `<Transport>CompetingGuardTests` |
+| Azure Service Bus lock (7) | 90 | 25 | 90 | 0 | 90 | At the package manifest numbers (contract 90, integration 90); guard `AzureServiceBusCompetingGuardTests` |
+| Amazon SQS lock (8) | 90 | 25 | 75 | 0 | 85 | At the package manifest numbers (contract 75, integration 85); guard `AmazonSQSCompetingGuardTests` |
+| Transport `ServiceCollectionExtensions.cs` (4 to 10, edit) | per #4392 | per #4392 | 0 | 0 | per #4392 | #4392's table: RabbitMQ 95/45, Kafka 95/38, NATS 85/55, ASB 95/95/90, SQS 85/30/55, MQTT 85/30, InMemory 85/30; guard `<Transport>CompetingGuardTests` |
+| `InMemoryMessageBus.cs` (only under Choice 24 B) | 80 | 0 | 80 | 0 | 0 | The manifest unit 80 and the contract 80 the #252 plan adds, kept |
+| `EncinaKafkaOptions.cs`, `EncinaNATSOptions.cs` (13, 14, edit) | 80 | 0 | 0 | 0 | 0 | No per-file target today; a removal needs no guard |
+| `EncinaAzureServiceBusOptions.cs` (15, edit) | 80 | 0 | 0 | 0 | 85 | Integration target unchanged |
 | Diagnostics and health check (11) | 90 | 25 | 0 | 0 | 0 | Listener asserts; guard `CompetingConsumerHealthGuardTests` |
+| `Encina.OpenTelemetry` `ServiceCollectionExtensions.cs` (11, edit) | 90 | 35 | 0 | 0 | 0 | Manifest targets unchanged |
+| `ResilientCompetingMessageConsumer.cs` (11b) | 90 | 25 | 0 | 0 | 0 | Composition test; guard `ResilientCompetingGuardTests` |
+| `ConsumerResilienceServiceCollectionExtensions.cs` (11b, edit) | 85 | 40 | 0 | 0 | 0 | The targets #4392 sets, unchanged; guard `ResilientCompetingGuardTests` |
 
-Contract tests: the `ICompetingMessageConsumer` and `IMessageLock` suite per transport (InMemory in `Encina.ContractTests`, brokers as integration). Integration: real brokers for 5 to 10 (Azure Service Bus emulator, LocalStack). Load: pull request 3. Benchmark: a `.md` justification in pull request 3 (the consume path is bounded by the broker round trip). Run `crap-gate` and `coverage-report.cs --check-justifications`.
+Contract tests: the `ICompetingMessageConsumer` and `IMessageLock` suite per transport in `Encina.ContractTests` (InMemory real; brokers over substituted SDK clients, adding the transport project references that #4392's contract classes have not added: only Redis.PubSub, Amazon SQS and Azure Service Bus are referenced today) and again against real brokers as integration. Integration: real brokers for 5 to 10 (Azure Service Bus emulator, LocalStack). Load: pull request 3. Benchmark: a `.md` justification in pull request 3 (the consume path is bounded by the broker round trip). Run `crap-gate` and `coverage-report.cs --check-justifications`.
 
 **Pull request 12 (documentation)**: guide `docs/features/competing-consumers.md` (the per-transport table, what each lock can do, shutdown, what #256, #264 and #1251 cover), XML `<example>`s, package READMEs, `docs/messaging/transports.md`, `docs/INVENTORY.md`, ADR (number assigned when the ADR pull request opens), `changelog.d/130-competing-consumers.added.md`.
 
@@ -765,15 +867,18 @@ REFERENCE FILES:
 | 1 | 6 source files, `ConsumedMessageContext` edit, PublicAPI, manifest, unit and guard tests | 11 | 700 |
 | 1b | Log class, `EventIdRanges.cs`, allocation test, registry doc, `Encina` PublicAPI, 2 manifests, unit test | 8 | 300 |
 | 2 | Renewer, PublicAPI, manifest, unit, guard, property test | 6 | 900 |
-| 3 | Host, registry interface and class, registration, PublicAPI, manifest, 2 unit tests, guard, DI, load test, benchmark `.md` | 12 | 1,400 |
-| 4 | InMemory consumer and bus edits, lock, registration, PublicAPI, manifest, abstract suite and run, unit, guard, DI test, README | 12 | 1,200 |
-| 5, 6, 8, 9, 10 | One transport each: consumer edit, lock, registration, PublicAPI, manifest, unit, guard, DI, contract, integration, README | 11 | 900 to 1,200 |
-| 7 | Azure Service Bus as above plus the options removal and its test | 13 | 1,200 |
-| 11 | Diagnostics, health check, call sites (2), registration, PublicAPI, manifest, unit and guard tests | 10 | 900 |
+| 3 | Host, registry interface and class, registration, PublicAPI, manifest, 2 unit tests, guard, DI, load test, `Encina.LoadTests.csproj` reference, benchmark `.md` | 13 | 1,400 |
+| 4 | InMemory consumer edit, lock, registration, PublicAPI, manifest, abstract suite and run, unit, guard, DI test, README | 11 | 1,100 |
+| 5 to 10 | One transport each: consumer edit, lock, registration, PublicAPI, manifest, unit, guard, DI, contract, integration, README, contract project reference | 12 | 900 to 1,300 |
+| 11 | Diagnostics, health check, call sites (2), registration, PublicAPI, manifest, `Encina.OpenTelemetry` edit, its manifest and test, unit and guard tests | 13 | 950 |
+| 11b | Decorator, registration edit, PublicAPI, manifest, unit, composition test, guard | 7 | 500 |
 | 12 | Guide, ADR, ADR index, READMEs, transports page, inventory, changelog fragment | 8 | 600 |
-| C1, C2 | Conditional (sized when selected) | — | — |
+| 13 | Kafka setting removal: options, registration, PublicAPI, manifest, options test, registration test, guard test, `removed` fragment | 8 | 250 |
+| 14 | NATS setting removal, same file set | 8 | 250 |
+| 15 | Azure Service Bus settings removal: options, registration, PublicAPI, manifest, `EncinaAzureServiceBusOptionsTests`, `ServiceCollectionExtensionsTests`, `removed` fragment | 7 | 300 |
+| C1, C2, C3 | Conditional (sized when selected) | — | — |
 
-Order: #4392 contracts; 1, 1b, 2, 3; #4392 consumer of a transport, then this plan's pull request for it (InMemory first); 11 after 3; 12 last. Each builds alone: `ICompetingMessageConsumer` is new, and the `Lock` property is optional. Shared files and merge order: the transport consumer, `ServiceCollectionExtensions.cs`, PublicAPI and manifest files are also edited by #4392, #127, #248 and #131; `EventIdRanges.cs`, the registry and the allocation test by other messaging plans; the later pull request rebases. Per-file transport targets set by several plans must take the highest number already in the manifest. A pull request over the limits when briefed is split again.
+Order: #4392 contracts; 1, 1b, 2, 3; #4392 consumer of a transport, then this plan's pull request for it (InMemory first); 11 after 3; 11b after #4392's decorator; 12 after the transports; 13 to 15 each after its transport. Each builds alone: `ICompetingMessageConsumer` is new, the `Lock` property is optional, and 13 to 15 remove settings no code reads. Shared files and merge order: the transport consumer, `ServiceCollectionExtensions.cs`, PublicAPI and manifest files are also edited by #4392, #127, #248 and #131; under Choice 24 B the in-memory bus also by #144, #251, #252 and #725; `EventIdRanges.cs`, the registry and the allocation test by other messaging plans; the later pull request rebases. Per-file transport targets set by several plans must take the highest number already in the manifest. A pull request over the limits when briefed is split again.
 
 ---
 
@@ -803,18 +908,18 @@ Order: #4392 contracts; 1, 1b, 2, 3; #4392 consumer of a transport, then this pl
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.Messaging` (`MessagingCompetingConsumers`, new) | 13800-13849, ids 13800-13810 | Core and messaging area, block 13000-13999 (ADR-021, AGENTS.md section 7). Every 50-id slot from 12200 to 13799 is claimed by plans on `main` or open plan branches (checked 2026-12-07); 13800-13849 has no claim there. Re-checked before registration |
+| `Encina.Messaging` (`MessagingCompetingConsumers`, new) | 13800-13849, ids 13800-13811 | Core and messaging area, block 13000-13999 (ADR-021, AGENTS.md section 7). Every 50-id slot from 12200 to 13799 is claimed by plans on `main` or open plan branches (checked 2026-12-07); 13800-13849 has no claim there. Re-checked before registration |
 
 ### Estimated File Count
 
 | Category | Files | Notes |
 |----------|------:|-------|
-| Production (new) | 22 | Core 12, transport locks 7, diagnostics and health 3 |
+| Production (new) | 22 | Core 12, transport locks 7, diagnostics and health 2, resilience decorator 1 |
 | Production (edited) | 20 | Consumers, registrations, bus, options |
 | PublicAPI, manifests, project references | 30 | Per package |
 | Tests | 45 | Unit, guard, contract, property, load, integration |
 | Documentation | 12 | Guide, ADR, READMEs, fragment |
-| **Total** | **about 130 file touches over 13 pull requests (1, 1b, 2 to 12)** | The split table is the authority |
+| **Total** | **about 170 file touches over 17 pull requests (1, 1b, 2 to 11, 11b, 12 to 15)** | The split table is the authority |
 
 ---
 
@@ -829,7 +934,7 @@ PROJECT CONTEXT:
 - Issues #130 and #249: competing consumers. Plan: docs/plans/competing-consumers-implementation-plan-130.md; follow its Maintainer Decisions. Builds on the #4392 consumers.
 
 IMPLEMENTATION OVERVIEW:
-1 contracts; 1b log and EventIds; 2 lock renewal; 3 host, registry, registration; 4-10 InMemory, RabbitMQ, Kafka, ASB, SQS, NATS, MQTT; 11 diagnostics and health; 12 docs. Conditional C1, C2.
+1 contracts; 1b log and EventIds; 2 lock renewal; 3 host, registry, registration; 4-10 InMemory, RabbitMQ, Kafka, ASB, SQS, NATS, MQTT; 11 diagnostics and health; 11b resilience decorator; 12 docs; 13-15 remove overlapping settings. Conditional C1, C2, C3.
 
 KEY PATTERNS:
 - Group membership, offsets and rebalancing are #256's; lag gauges are #264's; database processors are #1251's.
@@ -860,22 +965,22 @@ REFERENCE FILES:
 | 8 | Transactions | ❌ | Not applicable: the handler's own pipeline owns its transaction |
 | 9 | Idempotency | ✅ | At least once; the message id is the idempotency key for the Inbox (#4392 choice 7) |
 | 10 | Multi-Tenancy | ✅ | Design Choice 19: opt-in header trust, fail closed |
-| 11 | Module Isolation | ❌ | Not applicable: a consumer is registered per source and its handler's own module scope applies; no module data is stored |
-| 12 | Audit Trail | ❌ | Not applicable: scaling and lock events are operational; the handler's pipeline audits its work |
+| 11 | Module Isolation | ⏭️ | No component carries a module header on inbound messages yet; owned by #4363 and #1164 (both open), as both issues defer it |
+| 12 | Audit Trail | ⏭️ | Both issues defer it; messaging processing audit is #749 (open). The handler's own pipeline audits its work meanwhile |
 
 ---
 
 ## Prerequisites & Dependencies
 
-- #4392: its contracts before pull request 1, and each transport's consumer before that transport's pull request here. Its pending choices 1, 2 and 7 decide this plan's shape.
+- #4392: its contracts before pull request 1, and each transport's consumer before that transport's pull request here. Its pending choices 1, 2 and 7 decide this plan's shape. #4392 itself waits for #4382, #4380 and the #742 implementation, so this plan waits for them too.
 - #1609 (subscription and dead-letter support of five transports) is not closed by this plan.
 - #455 is not required under Design Choice 17 A.
-- #256 is required only for the conditional work and the group criteria of #130.
-- Related by number: #240, #263, #264, #469, #1251, #4393.
+- #256 is required only for the group criteria of #130 under Choice 1 option A.
+- Related by number: #240, #263, #264, #469, #725, #749, #1164, #1251, #4363, #4393.
 
 ---
 
 ## Next Steps
 
-1. The maintainer answers the Dilemmas when work on #130 starts (choices 1 and 2 for both issues); answers go into `## Maintainer Decisions`.
+1. The maintainer answers every Dilemma when work on #130 starts, choices 1 and 2 first because the others depend on them; answers go into `## Maintainer Decisions`.
 2. Re-check the EventId slot, then follow the split order.
