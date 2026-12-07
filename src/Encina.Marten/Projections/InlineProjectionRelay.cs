@@ -122,6 +122,7 @@ internal sealed class InlineProjectionRelay
             result = Left<EncinaError, Unit>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
                     ProjectionErrorCodes.ApplyFailed,
+                    ErrorCategory.Internal,
                     ex,
                     $"Failed to dispatch inline projections for aggregate {aggregateType} with ID {streamId}."));
         }
