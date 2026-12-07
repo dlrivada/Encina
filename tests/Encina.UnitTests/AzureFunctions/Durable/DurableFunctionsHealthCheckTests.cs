@@ -198,6 +198,65 @@ public class DurableFunctionsHealthCheckTests
     }
 
     [Fact]
+    public async Task CheckHealthAsync_WithZeroMaxRetryInterval_ReturnsDegraded()
+    {
+        var healthCheck = new DurableFunctionsHealthCheck(Options.Create(new DurableFunctionsOptions
+        {
+            DefaultMaxRetryInterval = TimeSpan.Zero
+        }));
+
+        var result = await healthCheck.CheckHealthAsync();
+
+        result.Status.ShouldBe(HealthStatus.Degraded);
+        result.Description!.ShouldContain("DefaultMaxRetryInterval must be positive");
+        ((List<string>)result.Data["issues"]).ShouldBe(["DefaultMaxRetryInterval must be positive"]);
+    }
+
+    [Fact]
+    public async Task CheckHealthAsync_WithAllInvalid_ListsIssuesInOrderInDataAndDescription()
+    {
+        var healthCheck = new DurableFunctionsHealthCheck(Options.Create(new DurableFunctionsOptions
+        {
+            DefaultMaxRetries = -1,
+            DefaultFirstRetryInterval = TimeSpan.Zero,
+            DefaultBackoffCoefficient = 0,
+            DefaultMaxRetryInterval = TimeSpan.Zero,
+            DefaultSagaTimeout = TimeSpan.Zero
+        }));
+
+        var result = await healthCheck.CheckHealthAsync();
+
+        string[] expected =
+        [
+            "DefaultMaxRetries cannot be negative",
+            "DefaultFirstRetryInterval must be positive",
+            "DefaultBackoffCoefficient must be positive",
+            "DefaultMaxRetryInterval must be positive",
+            "DefaultSagaTimeout must be positive if set"
+        ];
+        result.Status.ShouldBe(HealthStatus.Degraded);
+        ((List<string>)result.Data["issues"]).ShouldBe(expected);
+        result.Description.ShouldBe("Durable Functions configuration has issues: " + string.Join("; ", expected));
+    }
+
+    [Fact]
+    public async Task CheckHealthAsync_WithDefaults_ReportsAllDataEntriesAndNoIssues()
+    {
+        var healthCheck = new DurableFunctionsHealthCheck(Options.Create(new DurableFunctionsOptions()));
+
+        var result = await healthCheck.CheckHealthAsync();
+
+        result.Status.ShouldBe(HealthStatus.Healthy);
+        result.Description.ShouldBe("Durable Functions integration is configured and ready");
+        result.Data["defaultMaxRetries"].ShouldBe(3);
+        result.Data["defaultFirstRetryInterval"].ShouldBe(TimeSpan.FromSeconds(5).ToString());
+        result.Data["defaultBackoffCoefficient"].ShouldBe(2.0);
+        result.Data["continueCompensationOnError"].ShouldBe(true);
+        result.Data.ShouldNotContainKey("defaultSagaTimeout");
+        result.Data.ShouldNotContainKey("issues");
+    }
+
+    [Fact]
     public async Task CheckHealthAsync_WithValidSagaTimeout_IncludesInData()
     {
         // Arrange
@@ -213,6 +272,6 @@ public class DurableFunctionsHealthCheckTests
 
         // Assert
         result.Status.ShouldBe(HealthStatus.Healthy);
-        result.Data.ShouldContainKey("defaultSagaTimeout");
+        result.Data["defaultSagaTimeout"].ShouldBe(timeout.ToString());
     }
 }

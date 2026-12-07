@@ -6,6 +6,7 @@ using Marten;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Npgsql;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Shouldly;
@@ -440,7 +441,7 @@ public class MartenAggregateRepositoryTests
         _session.SaveChangesAsync(Arg.Any<CancellationToken>())
             .ThrowsAsync(new OuterCommandException(
                 "command failed",
-                new PostgresException("23505: duplicate key value violates unique constraint \"pkey_mt_streams_id\"")));
+                new PostgresException("duplicate key", "ERROR", "ERROR", "23505", constraintName: "pkey_mt_streams_id")));
 
         var sut = CreateSut();
 
@@ -465,7 +466,7 @@ public class MartenAggregateRepositoryTests
         _session.SaveChangesAsync(Arg.Any<CancellationToken>())
             .ThrowsAsync(new OuterCommandException(
                 "command failed",
-                new PostgresException("23505: duplicate key value violates unique constraint \"other_key\"")));
+                new PostgresException("duplicate key", "ERROR", "ERROR", "23505", constraintName: "other_key")));
 
         var sut = CreateSut();
 
@@ -566,5 +567,4 @@ public class MartenAggregateRepositoryTests
     private sealed class ConcurrencyTestException(string message) : Exception(message);
     private sealed class ExistingStreamTestException(string message) : Exception(message);
     private sealed class OuterCommandException(string message, Exception inner) : Exception(message, inner);
-    private sealed class PostgresException(string message) : Exception(message);
 }

@@ -46,7 +46,7 @@ public sealed class QueryCachingVaryByUserTests
         result.ShouldBeSuccess().ShouldBe("fresh");
         calls.ShouldBe(1);
         cacheProvider.ReceivedCalls().ShouldBeEmpty();
-        var record = _logger.Collector.GetSnapshot().Single(r => r.Id.Id == 3512);
+        var record = _logger.Collector.GetSnapshot().Single(r => r.Id.Id == 30012);
         record.Level.ShouldBe(LogLevel.Debug);
         record.Message.ShouldContain("Anonymous");
     }
@@ -85,7 +85,7 @@ public sealed class QueryCachingVaryByUserTests
 
         alice.ShouldBeSuccess().ShouldBe("alice-data");
         bob.ShouldBeSuccess().ShouldBe("bob-data");
-        _logger.Collector.GetSnapshot().ShouldNotContain(r => r.Id.Id == 3512);
+        _logger.Collector.GetSnapshot().ShouldNotContain(r => r.Id.Id == 30012);
     }
 
     [Fact]
@@ -111,7 +111,7 @@ public sealed class QueryCachingVaryByUserTests
         outcome.ShouldBeSuccess().ShouldBe("fresh");
         calls.ShouldBe(1);
         cacheProvider.ReceivedCalls().ShouldBeEmpty();
-        var record = _logger.Collector.GetSnapshot().Single(r => r.Id.Id == 3512);
+        var record = _logger.Collector.GetSnapshot().Single(r => r.Id.Id == 30012);
         record.Message.ShouldContain("Service");
         record.Message.ShouldNotContain(global::Encina.UnitTests.Core.Identity.ScopeTestHost.Job);
     }
@@ -260,7 +260,7 @@ public sealed class QueryCachingVaryByUserTests
         calls.ShouldBe(1);
         cacheProvider.WrittenKeys.ShouldBeEmpty();
         cacheProvider.ReadKeys.ShouldHaveSingleItem().ShouldContain("u:alice:");
-        _logger.Collector.GetSnapshot().ShouldNotContain(r => r.Id.Id == 3508);
+        _logger.Collector.GetSnapshot().ShouldNotContain(r => r.Id.Id == 30008);
     }
 
     [Fact]
