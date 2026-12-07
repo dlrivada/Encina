@@ -269,10 +269,10 @@ Every `Left` is created with `EncinaErrors.Create(code, category, ...)` and a `G
 What `AddAsync` does with an existing slip id is a Dilemma (recommended, pending the maintainer), stated once in Design Choice 6 of the #591 plan (`docs/plans/marten-routing-slip-store-implementation-plan-591.md`) and applying to every store:
 
 - **A (recommended)**: report it as `routingslip.already_exists`, owned by #590: P1 adds the code, the category, the contract fact and the fake, and the stores follow.
-- **B**: the same behaviour, added by a core pull request of #591 before its pull request 1, which also changes the stores already merged.
+- **B**: the same behaviour, added by a core pull request of #591 before its pull request 1, which also changes the stores already merged; until that pull request, a store treats a duplicate key like any other database fault.
 - **C**: a repeated add succeeds without change; no new code.
 
-Settled here is only that a reported duplicate uses that code with category `AlreadyExists` (ADR-062 R2). The Dilemma is answered before P1 is briefed. Where this plan says "per the duplicate-add answer", it describes option A as the recommended path; under B those items leave this plan's pull requests, and under C a repeat is a success that writes nothing.
+Settled here is only that a reported duplicate uses that code with category `AlreadyExists` (ADR-062 R2). The Dilemma is answered before P1 is briefed, and the answer is recorded in `## Maintainer Decisions` of the #591 plan. Where this plan says "per the duplicate-add answer", it describes option A as the recommended path; under B those items leave this plan's pull requests, and under C a repeat is a success that writes nothing.
 
 ---
 
@@ -280,7 +280,7 @@ Settled here is only that a reported duplicate uses that code with category `Alr
 
 ### Phase 1: Core — Contract, Runner, Registry, Startup Check, Recovery Processor and Split
 
-> **Goal**: Apply the answers to Design Choices 2 to 4 and 6 to 8 in `Encina.Messaging` before any provider work.
+> **Goal**: Apply the answers to Design Choices 2 to 4 and 6 to 8, and to the duplicate-add Dilemma (Design Choice 6 of #591, recorded in `## Maintainer Decisions` of that plan), in `Encina.Messaging` before any provider work.
 
 <details>
 <summary><strong>Tasks</strong></summary>
@@ -318,7 +318,9 @@ Encina (.NET 10, C# 14, pre-1.0, no backward compatibility). RoutingSlipRunner (
 RoutingSlip/RoutingSlipRunner.cs) runs all steps inline and uses no store; IRoutingSlipStore has no
 implementation. Steps are delegates (RoutingSlipStepDefinition<TData>), so only names, serialized data
 and position can be persisted. The maintainer answered Design Choices 1-4 and 6-8 of
-docs/plans/routing-slip-stores-implementation-plan-590.md (apply the recorded answers; build the
+docs/plans/routing-slip-stores-implementation-plan-590.md and the duplicate-add Dilemma (Design Choice 6
+of #591, in ## Maintainer Decisions of docs/plans/marten-routing-slip-store-implementation-plan-591.md);
+if that answer is missing, stop (apply the recorded answers; build the
 pull requests P1-P12 of Phase 1 item 7 one at a time, each with its tests).
 
 TASK:
@@ -389,8 +391,9 @@ TASK:
 
 KEY RULES:
 - Left(EncinaError) on DbException with an error code, never the exception message.
-- A duplicate slip id in AddAsync is never store_failed; it follows the recorded duplicate-add answer
-  (recommended, not decided: routingslip.already_exists).
+- A duplicate slip id in AddAsync follows the recorded duplicate-add answer (recommended, not decided:
+  routingslip.already_exists). Under options A and C it is never store_failed; under option B it is
+  handled like any other database fault until the #591 core pull request.
 - UpdateAsync with a stale Version returns the concurrency Left, not success.
 - Same behavior in all three databases; the contract tests run them side by side.
 
@@ -809,5 +812,5 @@ REFERENCE FILES:
 
 ## Next Steps
 
-1. Link this plan from #590 and ask the maintainer to answer Design Choices 1 to 4 and 6 to 8 when work starts (Design Choice 2 together with #594).
+1. Link this plan from #590 and ask the maintainer to answer Design Choices 1 to 4 and 6 to 8 when work starts (Design Choice 2 together with #594), and the duplicate-add Dilemma (Design Choice 6 of #591, recorded in `## Maintainer Decisions` of that plan) before P1 is briefed.
 2. Implement Phases 1 to 8 as the pull requests P1-P12 of Phase 1 item 7, `Fixes #590` on the last (P12); the startup check lands with the first store family (P3) so main keeps working.

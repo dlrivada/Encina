@@ -143,8 +143,8 @@ The #590 plan names `routingslip.already_exists` for a reported duplicate and le
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `AddAsync` of an existing id returns `routingslip.already_exists` (`AlreadyExists`), owned by #590: its plan is amended before #590 P1 is briefed, so P1 adds the code, the category, the contract fact and the fake, and the database stores follow. `UpdateAsync` of an unknown id returns `routingslip.not_found` (`NotFound`); `GetAsync` of an unknown id is an empty success** | Lost or repeated writes are visible; one behaviour from the first store | A redelivered add is an error the caller handles; #590 must be amended |
-| **B) The same behaviour, added by a core pull request of this plan before pull request 1** | #590 unchanged | If #590 stores have merged, that pull request must change each of them too |
+| **A) `AddAsync` of an existing id returns `routingslip.already_exists` (`AlreadyExists`), owned by #590: its plan already carries the recommended path (amended 2026-12-07), so P1 adds the code, the category, the contract fact and the fake, and the database stores follow. `UpdateAsync` of an unknown id returns `routingslip.not_found` (`NotFound`); `GetAsync` of an unknown id is an empty success** | Lost or repeated writes are visible; one behaviour from the first store | A redelivered add is an error the caller handles |
+| **B) The same behaviour, added by a core pull request of this plan before pull request 1** | #590 pull requests carry no duplicate-add work | If #590 stores have merged, that pull request must change each of them too |
 | **C) A repeated add succeeds without change** | Redeliveries are invisible; no new code | A different payload under the same id is dropped silently |
 
 ### Chosen Option: **A — report, owned by #590** (recommended, pending the maintainer)
