@@ -32,6 +32,9 @@ public static class GDPRErrors
     /// <summary>Error code when consent is required but no consent record was found.</summary>
     public const string ConsentNotFoundCode = "gdpr.consent_not_found";
 
+    /// <summary>Error code when the data subject identifier cannot be determined from the request.</summary>
+    public const string SubjectIdMissingCode = "gdpr.subject_id_missing";
+
     /// <summary>Error code when a Legitimate Interest Assessment (LIA) reference is missing.</summary>
     public const string LIANotFoundCode = "gdpr.lia_not_found";
 
@@ -155,6 +158,34 @@ public static class GDPRErrors
                 [MetadataKeyStage] = MetadataStageLawfulBasis,
                 ["requirement"] = "article_6_1_a_consent"
             });
+
+    /// <summary>
+    /// Creates an error when consent-based processing cannot determine the data subject of a request.
+    /// </summary>
+    /// <param name="requestType">The request type whose data subject identifier could not be determined.</param>
+    /// <returns>An <see cref="ErrorCategory.InvalidRequest"/> error with code <see cref="SubjectIdMissingCode"/>.</returns>
+    /// <remarks>
+    /// This differs from <see cref="ConsentNotFound"/>: no consent lookup took place because there is no
+    /// subject to look up. The message carries no data subject identifier.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="requestType"/> is <c>null</c>.</exception>
+    public static EncinaError SubjectIdMissing(Type requestType)
+    {
+        ArgumentNullException.ThrowIfNull(requestType);
+
+        return EncinaErrors.Create(
+            code: SubjectIdMissingCode,
+            category: ErrorCategory.InvalidRequest,
+            message: $"The data subject of '{requestType.Name}' could not be determined, so consent "
+                + "(Article 6(1)(a)) cannot be verified.",
+            details: new Dictionary<string, object?>
+            {
+                [MetadataKeyRequestType] = requestType.FullName,
+                [MetadataKeyBasis] = nameof(LawfulBasis.Consent),
+                [MetadataKeyStage] = MetadataStageLawfulBasis,
+                ["requirement"] = "article_6_1_a_consent"
+            });
+    }
 
     /// <summary>
     /// Creates an error when a Legitimate Interest Assessment reference is missing.
