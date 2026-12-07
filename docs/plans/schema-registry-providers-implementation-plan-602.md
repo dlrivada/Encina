@@ -1,5 +1,7 @@
 # Implementation Plan: ISchemaRegistryProvider - formats, schema references and the native Apicurio backend
 
+> **Amended 2026-12-07**: Design Choice 8 added (who derives the references of Protobuf imports, a gap found while planning #259), with its row in the ownership table.
+
 > **Issue**: [#602](https://github.com/dlrivada/Encina/issues/602)
 > **Type**: Feature
 > **Complexity**: Medium (8 phases: 4 base pull requests and a conditional chain of 4, each 2 to 13 files)
@@ -20,6 +22,7 @@ State of `origin/main` (`c95c29853`), verified by reading and grep: `src/Encina.
 |-------|-----------|--------|
 | `Encina.SchemaRegistry` package, `ISchemaRegistryProvider`, in-memory and REST backends, verifier, health check, `Json` format | #4594 | all cite it |
 | `SchemaFormat.Avro` and `SchemaFormat.Protobuf` members, the REST `schemaType` mapping, `SchemaReference`, `SchemaDefinition.References`, the code `encina.schemaregistry.invalid_schema` | **this plan (#602)** | #259 builds serializers on them; #309 Dilemma D2 (references) is answered here |
+| Deriving the references of a Protobuf schema from its `import` lines | **this plan (#602)** poses it (Design Choice 8); under the recommended option the code lands in #259 pull request 9 | #259 states the limit that holds until then |
 | Native Apicurio package `Encina.SchemaRegistry.Apicurio` | **this plan (#602)**, only if Design Choices 2 and 4 pick it | none |
 | `ISchemaSerializer<T>`, wire framing, Avro, Protobuf and JSON serializers, Kafka publisher integration, compatibility-level options | #259 | #309 and #602 do not touch them |
 | Event upcasting link, CI compatibility step | #309 | none |
@@ -188,6 +191,40 @@ A wins when registry writes are owned by review and CI; B wins when an applicati
 
 </details>
 
+<details>
+<summary><strong>8. Who derives the references of a Protobuf schema from its imports</strong></summary>
+
+### Options Considered
+
+Design Choices 6 and 7 say how a reference is modelled and who registers the referenced subject. Neither says who builds the `References` list of a generated Protobuf message. The plan of #259 (Phase 5) therefore states a limit: a message whose `.proto` file imports other `.proto` files, apart from `google/protobuf/*`, fails with `serialization_failed`. The registry layer of this plan treats schemas as text and references no Protobuf library, so any derivation lives in `Encina.SchemaRegistry.Protobuf` (#259), which holds the descriptor.
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Nobody for now: the limit of #259 stays and is documented** | No code, no new public parameter | A message with its own imports cannot be published through the serializer, although the registry layer accepts its references |
+| **B) The Protobuf codec reads the direct imports from the message's file descriptor; the caller declares one `SchemaReference(Name = import path, Subject, Version)` per import at registration** | No registry write the caller did not ask for (Design Choice 7 option A); the version is pinned and reviewed; no new type or package | One declaration per import, updated when the imported subject gets a new version |
+| **C) The codec derives the whole list and registers each imported file under a subject named after its import path, taking the version the registry returns** | No declaration | Writes subjects the call did not name (needs Design Choice 7 option B); the content of every imported file must be rebuilt from its descriptor; a subject naming rule becomes public behavior |
+
+### Chosen Option: **B - imports from the descriptor, subject and version declared** (recommended, pending the maintainer)
+
+### Rationale
+
+B wins when registry writes are owned by review and CI, as in Design Choice 7 option A; A wins when messages are self-contained; C wins for a development registry that the application owns and that changes often. Under B and C an import with no reference never publishes: it stays `serialization_failed`, with `AutoRegister` on or off (AGENTS.md section 3, gates fail closed).
+
+**Files, phase and tests under B** (no pull request of this plan changes). The code goes into Phase 5 of #259, pull request 9, in files its split already lists:
+
+- `ProtobufPayloadCodec.cs`: `GetWriterSchema` matches every direct import, except `google/protobuf/*`, to a declared reference and returns them in `SchemaDefinition.References` in import order.
+- `ServiceCollectionExtensions.cs` of the Protobuf package: `AddEncinaProtobufSchemaSerializer<T>()` takes an optional `IReadOnlyList<SchemaReference>? references = null`; a null entry, a duplicate name or a name that matches no import throws `ArgumentException`.
+- `PublicAPI.Unshipped.txt` and the coverage manifest of the package; the per-file targets of #259 for both files stay as they are, none is lowered.
+- Unit tests: all imports declared (references in import order), one import undeclared (`serialization_failed`, replacing the limit test of #259 with the same intent), only well-known imports (no reference needed).
+- Guard tests in the guard file of pull request 9: a null entry, a duplicate name and an unknown name are refused; a null list is accepted and gives a codec with no references.
+- Integration: one case with an imported file in the Kafka test of #259 pull request 11.
+
+Pull request 9 of #259 keeps its 13 files and grows from about 900 to about 1,050 lines; pull request 11 keeps its 6 files and grows from about 460 to about 520. Both stay within 15 files and 1,500 lines. The plan of #259 needs the matching amendment once the maintainer answers B or C.
+
+**Class:** Dilemma
+
+</details>
+
 ---
 
 ## Implementation Phases
@@ -316,7 +353,7 @@ REFERENCE FILES:
 <summary>Tasks</summary>
 
 1. XML docs with `<example>` on `SchemaReference`, `SchemaDefinition.References` and the new enum members (written with the code in pull request 1; this phase adds the guide).
-2. Through `docs-writer`: a section in the schema registry guide and the package README of `Encina.SchemaRegistry` (formats, references, the 422 mapping), the ADR for the answers to Design Choices 1 to 7 (ADR number assigned when the ADR pull request opens), `changelog.d/602-schema-registry-formats.added.md` (through `mechanical-fixer`), the `ROADMAP.md` line only if a milestone line changes.
+2. Through `docs-writer`: a section in the schema registry guide and the package README of `Encina.SchemaRegistry` (formats, references, the 422 mapping), the ADR for the answers to Design Choices 1 to 8 (ADR number assigned when the ADR pull request opens), `changelog.d/602-schema-registry-formats.added.md` (through `mechanical-fixer`), the `ROADMAP.md` line only if a milestone line changes.
 
 </details>
 
@@ -620,5 +657,5 @@ REFERENCE FILES:
 
 ## Next Steps
 
-1. The maintainer answers Design Choices 1 to 7 when work on #602 starts (1 through #4594 D1, the client part of 2 through #4594 D4); the answers go into `## Maintainer Decisions` and the markers are removed.
+1. The maintainer answers Design Choices 1 to 8 when work on #602 starts (1 through #4594 D1, the client part of 2 through #4594 D4); the answers go into `## Maintainer Decisions` and the markers are removed.
 2. Pull requests 1 to 4 in order after the #4594 pull requests they need; the conditional chain only for the answers that require it.
