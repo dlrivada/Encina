@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Benchmarks.Sharding.ScatterGatherBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 7763 3.16GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.37 GB Available
+.NET SDK 11.0.100
+  [Host]   : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v3
+  ShortRun : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v3
+</code></pre>
+<pre><code>Job=ShortRun  IterationCount=3  LaunchCount=1  
+WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method                             </th><th>ShardCount</th><th>Mean  </th><th>Error </th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Rank</th><th>Gen0</th><th>Gen1</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>&#39;Scatter-gather all shards (sync result)&#39;</td><td>3</td><td>3,508.5 ns</td><td>547.58 ns</td><td>30.01 ns</td><td>1.00</td><td>0.00</td><td>3</td><td>0.2136</td><td>-</td><td>3616 B</td><td>1.00</td>
+</tr><tr><td>&#39;Scatter-gather subset (3 shards)&#39;</td><td>3</td><td>3,593.8 ns</td><td>405.37 ns</td><td>22.22 ns</td><td>1.02</td><td>0.01</td><td>3</td><td>0.2174</td><td>-</td><td>3672 B</td><td>1.02</td>
+</tr><tr><td>&#39;Scatter-gather with large results&#39;</td><td>3</td><td>19,562.2 ns</td><td>3,096.12 ns</td><td>169.71 ns</td><td>5.58</td><td>0.06</td><td>4</td><td>1.7090</td><td>0.2136</td><td>28648 B</td><td>7.92</td>
+</tr><tr><td>&#39;Scatter-gather single shard&#39;</td><td>3</td><td>2,287.7 ns</td><td>167.85 ns</td><td>9.20 ns</td><td>0.65</td><td>0.01</td><td>2</td><td>0.1373</td><td>-</td><td>2312 B</td><td>0.64</td>
+</tr><tr><td>&#39;Topology lookup all shards&#39;</td><td>3</td><td>119.7 ns</td><td>6.62 ns</td><td>0.36 ns</td><td>0.03</td><td>0.00</td><td>1</td><td>0.0062</td><td>-</td><td>104 B</td><td>0.03</td>
+</tr><tr><td>&#39;Scatter-gather all shards (sync result)&#39;</td><td>25</td><td>16,454.0 ns</td><td>631.78 ns</td><td>34.63 ns</td><td>1.000</td><td>0.00</td><td>4</td><td>1.1292</td><td>0.0305</td><td>19256 B</td><td>1.00</td>
+</tr><tr><td>&#39;Scatter-gather subset (3 shards)&#39;</td><td>25</td><td>3,674.0 ns</td><td>123.92 ns</td><td>6.79 ns</td><td>0.223</td><td>0.00</td><td>3</td><td>0.2289</td><td>-</td><td>3848 B</td><td>0.20</td>
+</tr><tr><td>&#39;Scatter-gather with large results&#39;</td><td>25</td><td>152,741.0 ns</td><td>11,695.49 ns</td><td>641.07 ns</td><td>9.283</td><td>0.04</td><td>5</td><td>14.4043</td><td>14.1602</td><td>242544 B</td><td>12.60</td>
+</tr><tr><td>&#39;Scatter-gather single shard&#39;</td><td>25</td><td>2,248.6 ns</td><td>468.87 ns</td><td>25.70 ns</td><td>0.137</td><td>0.00</td><td>2</td><td>0.1450</td><td>-</td><td>2488 B</td><td>0.13</td>
+</tr><tr><td>&#39;Topology lookup all shards&#39;</td><td>25</td><td>135.7 ns</td><td>33.08 ns</td><td>1.81 ns</td><td>0.008</td><td>0.00</td><td>1</td><td>0.0167</td><td>-</td><td>280 B</td><td>0.01</td>
+</tr></tbody></table>
+</body>
+</html>
