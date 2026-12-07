@@ -26,7 +26,9 @@ public sealed record DPAValidationResult
     public string? DPAId { get; init; }
 
     /// <summary>
-    /// Whether the processor has a valid, active, and fully compliant Data Processing Agreement.
+    /// Whether the processor has a valid Data Processing Agreement: unexpired, in
+    /// <see cref="DPAStatus.Active"/> or <see cref="DPAStatus.PendingRenewal"/> status, and with all
+    /// mandatory terms.
     /// </summary>
     public required bool IsValid { get; init; }
 
@@ -50,8 +52,9 @@ public sealed record DPAValidationResult
     public required IReadOnlyList<string> Warnings { get; init; }
 
     /// <summary>
-    /// The number of days until the agreement expires, or <see langword="null"/> if the agreement
-    /// has no expiration date or does not exist.
+    /// The whole days until the expiration date, or <see langword="null"/> if the agreement
+    /// has no expiration date or does not exist. Zero or negative once the date has passed, and zero
+    /// also when less than one day remains.
     /// </summary>
     public int? DaysUntilExpiration { get; init; }
 

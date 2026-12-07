@@ -847,9 +847,10 @@ public sealed class DefaultDPAServiceTests
     [Fact]
     public async Task GetActiveDPAByProcessorIdAsync_SeveralExpired_ReportsTheLatestExpiry()
     {
-        // Arrange
+        // Arrange: the latest expiry has the oldest signature, so no later key can pick it
         var processorId = Guid.NewGuid();
         var latest = Dpa(TenantA, processorId, expiresAtUtc: _timeProvider.GetUtcNow().AddDays(-1));
+        latest.SignedAtUtc = latest.SignedAtUtc.AddYears(-1);
         UseStore(
             Dpa(TenantA, processorId, expiresAtUtc: _timeProvider.GetUtcNow().AddDays(-30)),
             latest,
@@ -961,6 +962,9 @@ public sealed class DefaultDPAServiceTests
         var pendingRenewal = Dpa(TenantA, processorId, DPAStatus.PendingRenewal);
         var shortTerm = Dpa(TenantA, processorId, expiresAtUtc: _timeProvider.GetUtcNow().AddDays(5));
         var indefinite = Dpa(TenantA, processorId);
+
+        // The expected one has the oldest signature, so each loser is rejected by its own key only
+        indefinite.SignedAtUtc = indefinite.SignedAtUtc.AddYears(-1);
         UseStore(incomplete, pendingRenewal, shortTerm, indefinite);
         var sut = CreateSut(TenantA, multiTenant: true);
 

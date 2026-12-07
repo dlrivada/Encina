@@ -29,8 +29,8 @@ namespace Encina.Compliance.ProcessorAgreements;
 /// enforcement at the request pipeline level.
 /// </para>
 /// <para>
-/// The behavior checks that a current, active, and fully compliant Data Processing Agreement
-/// exists for the referenced processor <b>before</b> the handler executes.
+/// The behavior checks that a valid Data Processing Agreement (unexpired, active or pending renewal,
+/// with all mandatory terms) exists for the referenced processor <b>before</b> the handler executes.
 /// </para>
 /// <para>
 /// <b>Two-level validation:</b>

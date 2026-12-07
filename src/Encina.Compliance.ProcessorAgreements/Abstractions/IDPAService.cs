@@ -182,7 +182,7 @@ public interface IDPAService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Fast-path check for whether a processor has a valid, active DPA.
+    /// Fast-path check for whether a processor has a valid DPA.
     /// </summary>
     /// <remarks>
     /// This method is optimized for use in the <c>ProcessorValidationPipelineBehavior</c> and uses a
