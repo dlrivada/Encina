@@ -2,8 +2,8 @@
 
 > **Issue**: [#261](https://github.com/dlrivada/Encina/issues/261)
 > **Type**: Feature
-> **Verified against**: origin/main `d8d526bdd` (2026-12-04)
-> **Complexity**: High (6 phases, 7 pull requests of 6 to 13 files; one phase is blocked by #1609)
+> **Verified against**: origin/main `83944e21c` (2026-12-07)
+> **Complexity**: High (6 phases, 9 pull requests of 5 to 15 files; one phase is blocked by #1609)
 > **Estimated Scope**: about 1,100 lines of production code and 2,200 lines of tests
 > **Family**: transport batch (#253, #258, #260, #261, #262). This plan is the **owner of the shared interop pieces** (`Encina.Interop`); the #262 plan reuses them and adds nothing to them. Ordered after #260 by #884.
 
@@ -259,14 +259,14 @@ A wins when NServiceBus endpoints already exist (the migration case); B wins whe
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) On a channel with publisher confirmations and `mandatory`; a nack or return is a `Left`** | Success means the broker accepted and routed it | One more channel |
-| **B) Fire and forget** | Faster | A lost or unroutable message looks successful |
+| **A) On a channel with publisher confirmations; a nack is a `Left`** | Success means the broker accepted the message | One more channel |
+| **B) Fire and forget** | Faster | A lost message looks successful |
 
 ### Chosen Option: **A, confirmed publish**
 
 ### Rationale
 
-Only A never reports success for a failed delivery.
+Only A never reports success for a message the broker did not accept. Whether an accepted but unroutable message is a failure is Design Choice 15.
 
 **Class:** Settled
 **Settled by:** `AGENTS.md` section 3 (errors are never swallowed) and the #261 implicit choice 2
@@ -294,21 +294,72 @@ The issue's implicit choices 2 and 3 and the project's rules leave one option.
 
 </details>
 
+<details>
+<summary><strong>14. A reply address that is not allowed (Dilemma D14)</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) The message fails with `interop.reply_refused` (`Forbidden`, ADR-062 R6); the inbox already holds the handler result, so a redelivery does not run the handler again, and the message ends in dead letter** | The refusal is visible and nothing is lost | The caller's work was done but the message is reported failed |
+| **B) Log (13802), count it and acknowledge the message** | No redelivery for a handled command | A caller waiting for a reply gets none and the refusal is only in logs |
+
+### Chosen Option: **A, fail the message** (recommended, pending the maintainer)
+
+### Rationale
+
+A wins when a refused address points to a wrong allow list or a hostile sender and someone must look; B wins when replies are optional. This applies only when Design Choice 10 is A.
+
+**Class:** Dilemma
+
+</details>
+
+<details>
+<summary><strong>15. An accepted publish that no queue receives (Dilemma D15)</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Publish with `mandatory`; a returned command or event is a `Left` (`interop.publish_failed`)** | A missing binding is noticed | An event with no subscriber, which publish and subscribe allows, is an error |
+| **B) `mandatory` for commands sent to an endpoint queue, not for events** | Matches the two delivery meanings | A mistyped event exchange binding is silent |
+
+### Chosen Option: **B, commands only** (recommended, pending the maintainer)
+
+### Rationale
+
+B wins for event publishing with optional subscribers; A wins when every event must have a consumer during a migration.
+
+**Class:** Dilemma
+
+</details>
+
 ---
 
 ## Implementation Phases
 
-Order: 1 (shared; #262 starts after it), 2, 3, 4; 5 after #1609; 6 last. Coverage manifests are new for both packages. ADR-062 categories: `interop.unknown_type` and `interop.invalid_message` are `Internal` (R1 and R4), `interop.unsupported_content` and `interop.missing_header` and `interop.tenant_missing` are `InvalidRequest` (R3), `interop.publish_failed` is `Internal` (R4).
+Order: 1 (shared, three pull requests; #262 starts after all three), 2, 3, 4; 5 after #1609; 6 last. Merge order of the family: #260, then this plan, then #262. Coverage manifests are new for both packages. ADR-062 categories: `interop.unknown_type` and `interop.invalid_message` are `Internal` (R1 and R4), `interop.unsupported_content`, `interop.missing_header` and `interop.tenant_missing` are `InvalidRequest` (R3), `interop.publish_failed` is `Internal` (R4), `interop.reply_refused` is `Forbidden` (R6).
 
-### Phase 1: Shared `Encina.Interop` (pull requests 1 and 2: 13 and 13 files)
+**Public surface and constructors**
+
+| Type | Constructor dependencies | Main signature |
+|------|--------------------------|----------------|
+| `InteropMessageDispatcher` (scoped) | `IInteropTypeMap`, `IMessageSerializer`, `InboxOrchestrator`, `IEncina`, `IRequestContextScopeFactory`, `ILogger<InteropMessageDispatcher>`, `MultiTenancyMarker? tenancy = null` | `ValueTask<Either<EncinaError, object>> DispatchAsync(InboundForeignMessage message, InteropEndpointRule rule, CancellationToken cancellationToken)` |
+| `NServiceBusPublisher` (singleton, own channel) | RabbitMQ `IConnection`, `IOptions<NServiceBusInteropOptions>`, `IInteropTypeMap`, `ILogger<NServiceBusPublisher>`, `TimeProvider? timeProvider = null` | `SendAsync<T>(T command, string endpoint, string? messageId, CancellationToken)`, `PublishAsync<T>(T @event, string? messageId, CancellationToken)`, both `ValueTask<Either<EncinaError, Unit>>` |
+| `NServiceBusInboundProcessor` (scoped) | `NServiceBusHeaderMapper`, `InteropMessageDispatcher`, `NServiceBusPublisher`, `IOptions<NServiceBusInteropOptions>`, `ILogger<NServiceBusInboundProcessor>` | `ValueTask<Either<EncinaError, Unit>> ProcessAsync(IReadOnlyDictionary<string, string> headers, ReadOnlyMemory<byte> body, CancellationToken)` |
+
+`InteropEndpointRule` (source name, service id, tenant rule) is part of the options model of Phase 1.
+
+### Phase 1: Shared `Encina.Interop` (pull requests 1a, 1b and 1c: 15, 13 and 5 files)
 
 <details>
 <summary>Tasks</summary>
 
-1. Pull request 1: `Encina.Interop.csproj` (references `Encina` and `Encina.Messaging`), `InboundForeignMessage.cs` (source, message id, correlation id, headers, body, content type), `IInteropTypeMap.cs` and `InteropTypeMap.cs`, `InteropErrorCodes.cs`, `README.md`, 2 PublicAPI files, `.github/coverage-manifest/Encina.Interop.json`, `Encina.slnx`, `UnitTests.csproj`, `GuardTests.csproj`, one unit and one guard file (the type map and message checks).
-2. Pull request 2: `InteropMessageDispatcher.cs` (public sealed; resolves the type, deserializes, builds the composite key, runs inside the identity scope of Design Choice 8 and `InboxOrchestrator.ProcessAsync`, then `IEncina.Send` or `Publish`), `ServiceCollectionExtensions.cs` (`TryAdd*`), `Diagnostics/InteropLog.cs` (13650 message dispatched, 13651 message rejected, 13652 dispatch failed, 13653 tenant missing; error code only), `Diagnostics/InteropMetrics.cs` (`encina.interop.messages`, tags `encina.interop.source`, `encina.interop.direction`, `error.type`, tenant tag per ADR-054 D4), `EventIdRanges.cs` (`Interop = (13650, 13669)`), the registry row (`docs-writer`), the `AssemblyRanges` map test, PublicAPI, manifest, unit dispatcher and DI tests, guard.
+1. 1a (15 files): `Encina.Interop.csproj` (references `Encina` and `Encina.Messaging`), `InboundForeignMessage.cs` (source, message id, correlation id, headers, body, content type), `InteropEndpointRule.cs`, `IInteropTypeMap.cs` and `InteropTypeMap.cs`, `InteropErrorCodes.cs`, `README.md`, 2 PublicAPI files, `.github/coverage-manifest/Encina.Interop.json`, `Encina.slnx`, `UnitTests.csproj`, `GuardTests.csproj`, one unit and one guard file. `InteropErrorCodes.cs` holds every code of both plans' shared pipeline, including `interop.reply_refused`.
+2. 1b (13 files): `InteropMessageDispatcher.cs` (signature above; resolves the type, deserializes, builds the composite key, runs inside the identity scope of Design Choice 8 and `InboxOrchestrator.ProcessAsync`, then `IEncina.Send` or `Publish`), `ServiceCollectionExtensions.cs` (`TryAdd*`), `Diagnostics/InteropLog.cs` (13650 message dispatched, 13651 message rejected, 13652 dispatch failed, 13653 tenant missing; error code only), `Diagnostics/InteropMetrics.cs` (`encina.interop.messages`, tags `encina.interop.source`, `encina.interop.direction`, `error.type`, tenant tag per ADR-054 D4), `EventIdRanges.cs` (`Interop = (13650, 13699)`), `src/Encina/PublicAPI.Unshipped.txt`, the registry row (`docs-writer`), `EncinaEventIdAllocationTests.cs` (`AssemblyRanges`), the `Encina.Interop` PublicAPI, manifest, unit dispatcher and DI tests, guard.
+3. 1c (5 files, the shared test pieces that #262 subclasses): `ContractTests/Interop/InteropInboundContractTestBase.cs` (abstract: a subclass supplies the processing function), `PropertyTests/Interop/InteropTypeMapProperties.cs`, the `ContractTests.csproj` and `PropertyTests.csproj` references, and the manifest edit adding the type map property target.
 
-Targets: type map unit 95, guard 80 (guard test: empty names, null types), property 70; dispatcher unit 95, guard 40; extensions unit 95, guard 60; records unit 90, guard 70.
+Targets: type map unit 95, guard 80 (guard test: empty names, null types), property 70 (arrives with its test in 1c); dispatcher unit 95, guard 40; extensions unit 95, guard 60; records unit 90, guard 70.
 
 </details>
 
@@ -317,7 +368,7 @@ Targets: type map unit 95, guard 80 (guard test: empty names, null types), prope
 
 ```text
 CONTEXT: Two interop packages (NServiceBus here, MassTransit in #262) need one inbound pipeline.
-TASK: Create Encina.Interop with the message model, explicit type map, dispatcher over InboxOrchestrator and the identity scope factory, DI, logs (EventIds 13650-13669), metrics and tests.
+TASK: In three pull requests: the message model and explicit type map (1a); the dispatcher over InboxOrchestrator and the identity scope factory, DI, logs (EventIds 13650-13699), metrics and tests (1b); the contract base and type map property test (1c).
 KEY RULES: Register the EventId range first and re-check docs/plans and open plan branches; reject unmapped types; length-prefixed composite key with the reserved default segment; fail closed on missing tenant; Either results; never log bodies or header values.
 REFERENCE FILES: src/Encina.Messaging/Inbox/InboxOrchestrator.cs, src/Encina/Identity/IRequestContextScopeFactory.cs, src/Encina/Abstractions/MultiTenancyMarker.cs.
 ```
@@ -353,10 +404,10 @@ REFERENCE FILES: src/Encina.Interop/, src/Encina.RabbitMQ/RabbitMQMessagePublish
 <details>
 <summary>Tasks</summary>
 
-1. `INServiceBusPublisher.cs` (`SendAsync<T>(T, string endpoint, ...)`, `PublishAsync<T>(T, ...)`) and `NServiceBusPublisher.cs` on its own confirmed channel from the RabbitMQ `IConnection` (Design Choices 11 and 12).
+1. `INServiceBusPublisher.cs` and `NServiceBusPublisher.cs` (signatures above) on its own confirmed channel from the RabbitMQ `IConnection` (Design Choices 11, 12 and 15).
 2. `ServiceCollectionExtensions.cs` (`AddEncinaNServiceBusInterop`, start-up validation).
-3. `Diagnostics/NServiceBusInteropLog.cs` (13670 published, 13671 publish failed, 13672 reply refused) and `EventIdRanges.cs` (`InteropNServiceBus = (13670, 13699)`), registry row (`docs-writer`), `AssemblyRanges` map.
-4. PublicAPI, manifest, unit publisher, unit DI, guard.
+3. `Diagnostics/NServiceBusInteropLog.cs` (13800 published, 13801 publish failed, 13802 reply refused) and `EventIdRanges.cs` (`InteropNServiceBus = (13800, 13849)`), `src/Encina/PublicAPI.Unshipped.txt`, registry row (`docs-writer`), `AssemblyRanges` map.
+4. The package PublicAPI, manifest, unit publisher, unit DI (`ValidateOnBuild`, `ValidateScopes`), guard (12 files).
 
 Targets: publisher unit 95, guard 40; extensions unit 95, guard 60.
 
@@ -368,7 +419,7 @@ Targets: publisher unit 95, guard 40; extensions unit 95, guard 60.
 ```text
 CONTEXT: IRabbitMQMessagePublisher takes no headers; interop publishes on its own channel.
 TASK: Implement the NServiceBus publisher and registration with tests.
-KEY RULES: Confirmed publish with mandatory; Left on nack or return; TimeProvider for NServiceBus.TimeSent; async only; cancellation propagates; EventIds 13670-13672.
+KEY RULES: Confirmed publish; Left on nack, and on return where Design Choice 15 says mandatory; TimeProvider for NServiceBus.TimeSent; async only; cancellation propagates; EventIds 13800-13802.
 REFERENCE FILES: src/Encina.RabbitMQ/ServiceCollectionExtensions.cs, src/Encina.Interop.NServiceBus/.
 ```
 
@@ -379,9 +430,9 @@ REFERENCE FILES: src/Encina.RabbitMQ/ServiceCollectionExtensions.cs, src/Encina.
 <details>
 <summary>Tasks</summary>
 
-1. `NServiceBusInboundProcessor.cs`: headers and body in, `InteropMessageDispatcher` out, reply per Design Choice 10; returns `Either<EncinaError, Unit>` for the consumer to act on.
-2. `ContractTests/Interop/InteropInboundContractTestBase.cs` (owned here; #262 subclasses it), the NServiceBus subclass, `PropertyTests/Interop/NServiceBusHeaderRoundTripProperties.cs`, the two test project references.
-3. Unit, guard, PublicAPI, manifest.
+1. `NServiceBusInboundProcessor.cs`: headers and body in, `InteropMessageDispatcher` out, reply per Design Choices 10 and 14; returns `Either<EncinaError, Unit>` for the consumer to act on. `ServiceCollectionExtensions.cs` registers it (scoped, with `TryAdd*`).
+2. The NServiceBus subclass of the contract base of 1c, `PropertyTests/Interop/NServiceBusHeaderRoundTripProperties.cs`, and the two test project references to the package.
+3. Unit processor, unit DI test of the processor registration (`ValidateOnBuild`, `ValidateScopes`), guard, PublicAPI, manifest (11 files).
 
 Targets: processor unit 95, guard 40, contract 75, property 0 on the processor; mapper gains property 70 and contract 60 with these tests.
 
@@ -430,7 +481,7 @@ REFERENCE FILES: the merged #1609 contract, tests/Encina.IntegrationTests/Messag
 1. `docs/messaging/interop-nservicebus.md` (migration scenarios, limitations: no saga state sharing, no delayed retry interop).
 2. ADR (dependency and test approach; number assigned when the ADR pull request opens), `ROADMAP.md` (relation to the deprecated `Encina.NServiceBus` row).
 3. `tests/Encina.LoadTests/Interop/NServiceBus.md`, `tests/Encina.BenchmarkTests/Interop/NServiceBus.md`.
-4. `changelog.d/261-nservicebus-interop.added.md`; issue file for the deferred integrations below.
+4. `changelog.d/261-nservicebus-interop.added.md`, `docs/INVENTORY.md`. The deferred integrations are #4875.
 
 </details>
 
@@ -439,7 +490,7 @@ REFERENCE FILES: the merged #1609 contract, tests/Encina.IntegrationTests/Messag
 
 ```text
 CONTEXT: Implementation is complete or Phase 5 is recorded as blocked.
-TASK: Write the guide, ADR, ROADMAP update, justification files, changelog fragment and follow-up issue file.
+TASK: Write the guide, ADR, ROADMAP update, justification files, changelog fragment and inventory entry.
 KEY RULES: English; external licence statements are phrased as verified facts only after verification; docs by docs-writer.
 REFERENCE FILES: ROADMAP.md, changelog.d/README.md.
 ```
@@ -474,8 +525,8 @@ Per #4790 (decided), the 12200-12999 tail is filled first; it has no free 50-id 
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.Interop` (new) | 13650-13669, ids 13650-13653 | The shared half of the slot 13650-13699 |
-| `Encina.Interop.NServiceBus` (new) | 13670-13699, ids 13670-13672 | Verified free on 2026-12-04 in `docs/plans` of `origin/main` and the open `docs/plan-*` heads |
+| `Encina.Interop` (new) | 13650-13699, ids 13650-13653 | A full 50-id slot; no 50-id slot of the 12200-12999 tail is free |
+| `Encina.Interop.NServiceBus` (new) | 13800-13849, ids 13800-13802 | Next free slot after 13750-13799 (#127); verified free on 2026-12-07 in `docs/plans` of `origin/main` and the open `docs/plan-*` heads |
 
 ### Estimated File Count
 
@@ -496,7 +547,7 @@ Per #4790 (decided), the 12200-12999 tail is filled first; it has no free 50-id 
 
 ```text
 PROJECT CONTEXT: Encina has no interop packages; RabbitMQ is publish-only until #1609.
-IMPLEMENTATION OVERVIEW: PR1-2 Encina.Interop (type map, dispatcher over the inbox and identity scope, EventIds 13650-13669); PR3 NServiceBus format; PR4 confirmed publisher (13670-13699); PR5 inbound processor and contract base; PR6 queue wiring and end-to-end tests after #1609; PR7 docs and ADR.
+IMPLEMENTATION OVERVIEW: PR1a-1c Encina.Interop (type map, dispatcher over the inbox and identity scope, EventIds 13650-13699, contract base); PR3 NServiceBus format; PR4 confirmed publisher (13800-13849); PR5 inbound processor; PR6 queue wiring and end-to-end tests after #1609; PR7 docs and ADR.
 KEY PATTERNS: explicit type map; fail closed on tenant; length-prefixed inbox key; no NServiceBus dependency; Either results; no bodies in logs; ADR-054 D4.
 REFERENCE FILES: src/Encina.Messaging/Inbox/, src/Encina/Identity/, src/Encina.RabbitMQ/.
 ```
@@ -511,16 +562,16 @@ REFERENCE FILES: src/Encina.Messaging/Inbox/, src/Encina/Identity/, src/Encina.R
 |---|----------|--------|-------|
 | 1 | Caching | ❌ | Nothing is read repeatedly |
 | 2 | OpenTelemetry | ✅ | `encina.interop.messages` counter; spans with #725 and trace headers when #132 lands |
-| 3 | Structured Logging | ✅ | 13650-13672, error codes only |
-| 4 | Health Checks | ❌ | The existing RabbitMQ health check covers the only dependency; an endpoint cannot be probed through the broker |
+| 3 | Structured Logging | ✅ | 13650-13653 and 13800-13802, error codes only |
+| 4 | Health Checks | ❌ | Changed from "Deferred" in the issue to not applicable: the existing RabbitMQ health check covers the only dependency, and an endpoint cannot be probed through the broker |
 | 5 | Validation | ✅ | Required headers, content type and type map are validated before dispatch |
 | 6 | Resilience | ✅ | Confirmed publish; retry and dead letter come from the consumer of #1609; publisher retry is #742 |
 | 7 | Distributed Locks | ❌ | The broker delivers; no shared state |
-| 8 | Transactions | ⏭️ | Publishing through the outbox needs a foreign-format outbox adapter (issue file, with #2385) |
+| 8 | Transactions | ⏭️ | Publishing through the outbox needs a foreign-format outbox adapter (#4875, with #2385) |
 | 9 | Idempotency | ✅ | Inbox with the composite key |
 | 10 | Multi-Tenancy | ✅ | Tenant rule per endpoint, fail closed |
 | 11 | Module Isolation | ❌ | Interop is infrastructure; modules own their handlers |
-| 12 | Audit Trail | ⏭️ | Cross-bus message audit (issue file) |
+| 12 | Audit Trail | ⏭️ | Cross-bus message audit (#4875) |
 
 ---
 
@@ -530,10 +581,10 @@ REFERENCE FILES: src/Encina.Messaging/Inbox/, src/Encina/Identity/, src/Encina.R
 - **#1609** (open, no plan on `main`): required for Phase 5 (consumption, retry, dead letter). Until it lands, the consume criterion cannot be closed.
 - **Blocking verifications**: the wire format, headers and licence terms.
 - **Related**: #262 (consumer of `Encina.Interop`), #725, #742, #132, #2385, #3626 (MassTransit guide, not this one).
-- **Follow-up to open**: interop outbox adapter and cross-bus audit.
+- **Follow-up**: #4875 (interop outbox adapter and cross-bus audit).
 
 ## Next Steps
 
-1. The maintainer answers D1 to D11 when work starts.
+1. The maintainer answers D1 to D11, D14 and D15 when work starts.
 2. Verify the external facts.
 3. Land Phases 1 to 4, then 5 after #1609, then 6.
