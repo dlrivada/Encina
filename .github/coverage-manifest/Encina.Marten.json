@@ -269,11 +269,11 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 95,
-        "guard": 25
+        "guard": 37
       },
       "justifications": {
         "unit": "Unit tests drive ProjectAsync through the relay with a substituted session and dispatcher, including the dispatch failure and the tolerated-failure paths; measured 97.8% on 2026-12-03.",
-        "guard": "Guard tests cover the null-argument paths of the constructor and ProjectAsync; measured 28.3% on 2026-12-03."
+        "guard": "Guard tests cover the null checks of the constructor (session, options, logger) and of ProjectAsync (aggregateType), and the inactive relay with a null dispatcher; measured 39.1% on 2026-12-07."
       }
     },
     "Projections/IProjection.cs": {
@@ -443,7 +443,7 @@
       },
       "justifications": {
         "unit": "Unit tests drive every store operation through its failure path and the save success path with a substituted session; the read success paths are not reached by the unit flag; measured 81.4% on 2026-12-03.",
-        "guard": "Guard tests cover only the null-argument paths of the constructor and SaveAsync; measured 7.1% on 2026-12-03."
+        "guard": "Guard tests cover only the null-argument paths of the constructor and SaveAsync and the negative keepCount check of PruneAsync; measured 7.1% on 2026-12-07."
       }
     },
     "Snapshots/SnapshotAwareAggregateRepository.cs": {

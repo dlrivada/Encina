@@ -93,6 +93,52 @@ public class ProjectionGuardTests
 
     #endregion
 
+    #region InlineProjectionRelay
+
+    [Fact]
+    public void InlineProjectionRelay_NullSession_Throws()
+        => Should.Throw<ArgumentNullException>(() =>
+            new InlineProjectionRelay(null!, null, new ProjectionOptions(), NullLogger.Instance))
+            .ParamName.ShouldBe("session");
+
+    [Fact]
+    public void InlineProjectionRelay_NullOptions_Throws()
+        => Should.Throw<ArgumentNullException>(() =>
+            new InlineProjectionRelay(Substitute.For<IDocumentSession>(), null, null!, NullLogger.Instance))
+            .ParamName.ShouldBe("options");
+
+    [Fact]
+    public void InlineProjectionRelay_NullLogger_Throws()
+        => Should.Throw<ArgumentNullException>(() =>
+            new InlineProjectionRelay(Substitute.For<IDocumentSession>(), null, new ProjectionOptions(), null!))
+            .ParamName.ShouldBe("logger");
+
+    [Fact]
+    public async Task InlineProjectionRelay_ProjectAsync_NullAggregateType_Throws()
+    {
+        var relay = new InlineProjectionRelay(
+            Substitute.For<IDocumentSession>(), null, new ProjectionOptions(), NullLogger.Instance);
+
+        var exception = await Should.ThrowAsync<ArgumentNullException>(async () =>
+            await relay.ProjectAsync(null!, Guid.NewGuid(), 0, CancellationToken.None));
+
+        exception.ParamName.ShouldBe("aggregateType");
+    }
+
+    [Fact]
+    public async Task InlineProjectionRelay_ProjectAsync_NullDispatcher_ReturnsRight()
+    {
+        var relay = new InlineProjectionRelay(
+            Substitute.For<IDocumentSession>(), dispatcher: null, new ProjectionOptions(), NullLogger.Instance);
+
+        var result = await relay.ProjectAsync("Order", Guid.NewGuid(), 0, CancellationToken.None);
+
+        relay.IsActive.ShouldBeFalse();
+        result.IsRight.ShouldBeTrue();
+    }
+
+    #endregion
+
     #region MartenProjectionManager
 
     [Fact]
