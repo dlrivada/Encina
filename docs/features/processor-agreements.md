@@ -391,7 +391,9 @@ Verifies all four services are resolvable from DI: `IDPAValidator`, `IProcessorR
 | `processor.sub_processor_depth_exceeded` | Hierarchy depth limit reached | Art. 28(4) |
 | `processor.scc_required` | SCCs needed for cross-border | Art. 46 |
 | `processor.store_error` | Persistence layer failure | -- |
-| `processor.validation_failed` | General validation failure | -- |
+| `processor.invalid_state_transition` | A processor or DPA rejected the lifecycle transition (for example updating a removed processor or terminating an already terminated DPA); category `Internal`, pending #4689 (target `Conflict`) | -- |
+| `processor.invalid_processor_reference` | A `[RequiresProcessor]` attribute's `ProcessorId` is not a GUID; category `Internal` | -- |
+| `processor.validation_failed` | The DPA is invalid with no more specific cause (pipeline fallback); category `Forbidden` (HTTP 403) | -- |
 
 ## Configuration Reference
 

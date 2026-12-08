@@ -155,7 +155,7 @@ public sealed class ProcessorValidationPipelineBehavior<TRequest, TResponse> : I
         {
             _logger.ProcessorPipelineNoAttribute(requestTypeName);
             return ValueTask.FromResult(Left<EncinaError, TResponse>(
-                ProcessorAgreementErrors.ValidationFailed(processorIdStr, $"ProcessorId '{processorIdStr}' is not a valid GUID.")));
+                ProcessorAgreementErrors.InvalidProcessorReference(processorIdStr)));
         }
 
         return RunTracedCheckAsync(context, requestTypeName, processorIdStr, processorId, nextStep, cancellationToken);
