@@ -28,7 +28,9 @@ namespace Encina.Compliance.NIS2;
 /// This behavior performs <strong>pre-execution</strong> checks — all NIS2 compliance validations
 /// run before the request handler is invoked. If a check fails in
 /// <see cref="NIS2EnforcementMode.Block"/> mode, the handler is never called and an error is
-/// returned immediately.
+/// returned immediately. In that mode, an error returned by the supply chain validator itself is
+/// returned unchanged, and a supplier it reports as not acceptable produces
+/// <c>nis2.pipeline_blocked</c>.
 /// </para>
 /// <para>
 /// <b>Attribute resolution:</b> Each closed generic type resolves its attribute info exactly once
@@ -274,31 +276,48 @@ public sealed class NIS2CompliancePipelineBehavior<TRequest, TResponse> : IPipel
             .ValidateSupplierForOperationAsync(supplierId, cancellationToken)
             .ConfigureAwait(false);
 
-        var isAcceptable = validationResult.Match(
-            Right: ok => ok,
-            Left: _ => false);
+        // The validator could not answer: its error is the outcome, not a supplier denial.
+        if (validationResult.IsLeft)
+        {
+            var error = (EncinaError)validationResult;
+            return FailSupplierCheck(supplierId, run, error,
+                $"Supplier '{supplierId}' validation error: {error.GetCode().IfNone("encina.unknown")}");
+        }
 
-        if (isAcceptable)
+        if ((bool)validationResult)
         {
             return null;
         }
 
+        return FailSupplierCheck(supplierId, run,
+            NIS2Errors.PipelineBlocked(run.RequestTypeName,
+                $"Supply chain check failed for supplier '{supplierId}'."),
+            $"Supplier '{supplierId}' failed validation");
+    }
+
+    /// <summary>
+    /// Records a failed supplier check. Returns <paramref name="blockError"/> in
+    /// <see cref="NIS2EnforcementMode.Block"/> mode, or <c>null</c> in Warn mode.
+    /// </summary>
+    private EncinaError? FailSupplierCheck(
+        string supplierId,
+        PipelineRun run,
+        EncinaError blockError,
+        string logReason)
+    {
         run.ChecksFailed.Add($"SupplyChain:{supplierId}");
 
-        if (_options.EnforcementMode == NIS2EnforcementMode.Block)
+        if (_options.EnforcementMode != NIS2EnforcementMode.Block)
         {
-            run.ActionTaken = $"Blocked: Supply chain check failed for supplier '{supplierId}'";
-            _logger.NIS2PipelineBlocked(run.RequestTypeName, "SupplyChain",
-                $"Supplier '{supplierId}' failed validation");
-            FinishBlocked(run, $"Supply chain: {supplierId}");
-
-            return NIS2Errors.PipelineBlocked(run.RequestTypeName,
-                $"Supply chain check failed for supplier '{supplierId}'.");
+            _logger.NIS2PipelineWarning(run.RequestTypeName, "SupplyChain", logReason);
+            return null;
         }
 
-        _logger.NIS2PipelineWarning(run.RequestTypeName, "SupplyChain",
-            $"Supplier '{supplierId}' failed validation");
-        return null;
+        run.ActionTaken = $"Blocked: Supply chain check failed for supplier '{supplierId}'";
+        _logger.NIS2PipelineBlocked(run.RequestTypeName, "SupplyChain", logReason);
+        FinishBlocked(run, $"Supply chain: {supplierId}");
+
+        return blockError;
     }
 
     private void RecordCriticalOperation(PipelineRun run)

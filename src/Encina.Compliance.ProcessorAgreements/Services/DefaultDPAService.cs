@@ -36,7 +36,8 @@ namespace Encina.Compliance.ProcessorAgreements.Services;
 /// Cache key pattern: <c>"pa:tenant:{tenantId|-}:dpa:{id}"</c> for individual DPA lookup by ID and
 /// <c>"pa:tenant:{tenantId|-}:dpa:active:{processorId}"</c> for active DPA lookup by processor, so a
 /// cached DPA of one tenant is never served to another. A mutation invalidates the keys of the tenant
-/// stored on the aggregate. Cache invalidation is fire-and-forget — cache misses are acceptable.
+/// stored on the aggregate. Cache invalidation is fire-and-forget — cache misses are acceptable. A cached
+/// active DPA is re-checked against <see cref="TimeProvider"/> and discarded once it has expired.
 /// </para>
 /// </remarks>
 internal sealed class DefaultDPAService : IDPAService
@@ -319,7 +320,12 @@ internal sealed class DefaultDPAService : IDPAService
 
         try
         {
-            return await FindActiveDPAAsync(processorId, tenantId, cancellationToken);
+            var now = _timeProvider.GetUtcNow();
+            var currentDpaResult = await FindCurrentDPAAsync(processorId, tenantId, now, cancellationToken);
+
+            return currentDpaResult.Bind<DPAReadModel>(dpa => IsExpired(dpa, now)
+                ? ProcessorAgreementErrors.DPAExpired(processorId.ToString(), dpa.Id.ToString(), dpa.ExpiresAtUtc ?? now)
+                : dpa);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -393,8 +399,8 @@ internal sealed class DefaultDPAService : IDPAService
 
     /// <inheritdoc />
     /// <remarks>
-    /// Only the absence of an active DPA (<see cref="ProcessorAgreementErrors.DPAMissingCode"/>) is a
-    /// <c>false</c> result; every other error (tenant refused, store failure) is returned as is, so the
+    /// No DPA (<see cref="ProcessorAgreementErrors.DPAMissingCode"/>) and an expired DPA are
+    /// <c>false</c> results; every other error (tenant refused, store failure) is returned as is, so the
     /// pipeline never mistakes an infrastructure failure for a normal denial.
     /// </remarks>
     public async ValueTask<Either<EncinaError, bool>> HasValidDPAAsync(
@@ -410,10 +416,11 @@ internal sealed class DefaultDPAService : IDPAService
 
         try
         {
-            var activeDpaResult = await FindActiveDPAAsync(processorId, tenantId, cancellationToken);
+            var now = _timeProvider.GetUtcNow();
+            var currentDpaResult = await FindCurrentDPAAsync(processorId, tenantId, now, cancellationToken);
 
-            return activeDpaResult.Match<Either<EncinaError, bool>>(
-                Right: dpa => dpa.MandatoryTerms.IsFullyCompliant,
+            return currentDpaResult.Match<Either<EncinaError, bool>>(
+                Right: dpa => !IsExpired(dpa, now) && dpa.MandatoryTerms.IsFullyCompliant,
                 Left: error => IsDPAMissing(error) ? false : error);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -425,9 +432,9 @@ internal sealed class DefaultDPAService : IDPAService
 
     /// <inheritdoc />
     /// <remarks>
-    /// Only the absence of an active DPA (<see cref="ProcessorAgreementErrors.DPAMissingCode"/>) becomes
-    /// an invalid <see cref="DPAValidationResult"/>; every other error (tenant refused, store failure) is
-    /// returned as is.
+    /// No DPA (<see cref="ProcessorAgreementErrors.DPAMissingCode"/>) and an expired DPA become an invalid
+    /// <see cref="DPAValidationResult"/>, the latter carrying the DPA and its expiration date; every other
+    /// error (tenant refused, store failure) is returned as is.
     /// </remarks>
     public async ValueTask<Either<EncinaError, DPAValidationResult>> ValidateDPAAsync(
         Guid processorId,
@@ -443,9 +450,9 @@ internal sealed class DefaultDPAService : IDPAService
         try
         {
             var now = _timeProvider.GetUtcNow();
-            var activeDpaResult = await FindActiveDPAAsync(processorId, tenantId, cancellationToken);
+            var currentDpaResult = await FindCurrentDPAAsync(processorId, tenantId, now, cancellationToken);
 
-            return activeDpaResult.Match<Either<EncinaError, DPAValidationResult>>(
+            return currentDpaResult.Match<Either<EncinaError, DPAValidationResult>>(
                 Right: dpa => BuildValidationResult(processorId, dpa, now),
                 Left: error => IsDPAMissing(error) ? BuildMissingDPAResult(processorId, now) : error);
         }
@@ -564,80 +571,105 @@ internal sealed class DefaultDPAService : IDPAService
     }
 
     /// <summary>
-    /// Finds the active, unexpired DPA of a processor within the resolved tenant, cache first. A cached
-    /// entry of another tenant is treated as a miss.
+    /// Finds the DPA that answers for a processor within the resolved tenant, cache first: an unexpired
+    /// one (<see cref="DPAStatus.Active"/> or <see cref="DPAStatus.PendingRenewal"/>) or, when there is
+    /// none, the one with the latest expiration date. The result may therefore be expired or lack
+    /// mandatory terms; callers decide with <see cref="IsExpired"/> and the terms. A terminated DPA is
+    /// never returned.
     /// </summary>
-    private async ValueTask<Either<EncinaError, DPAReadModel>> FindActiveDPAAsync(
-        Guid processorId, string? tenantId, CancellationToken cancellationToken)
+    /// <remarks>
+    /// Only an unexpired DPA is cached. A cached entry of another tenant, or one that has expired since it
+    /// was cached, is treated as a miss, so a newly signed DPA wins over it.
+    /// </remarks>
+    private async ValueTask<Either<EncinaError, DPAReadModel>> FindCurrentDPAAsync(
+        Guid processorId, string? tenantId, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var cacheKey = ActiveDPACacheKey(processorId, tenantId);
 
         var cached = await _cache.GetAsync<DPAReadModel>(cacheKey, cancellationToken);
-        if (cached is not null && ProcessorAgreementTenantScope.Matches(cached.TenantId, tenantId))
+        if (IsUsableCacheEntry(cached, tenantId, now))
         {
             _logger.ActiveDPARetrieved(processorId.ToString(), true);
-            return cached;
+            return cached!;
         }
 
-        var now = _timeProvider.GetUtcNow();
         var result = await _readModelRepository.QueryAsync(
             q => q.Where(d =>
                 d.ProcessorId == processorId
-                && d.Status == DPAStatus.Active
-                && (d.ExpiresAtUtc == null || d.ExpiresAtUtc > now)
+                && (d.Status == DPAStatus.Active
+                    || d.Status == DPAStatus.PendingRenewal
+                    || d.Status == DPAStatus.Expired)
                 && d.TenantId == tenantId),
             cancellationToken);
 
         return await result.MatchAsync<Either<EncinaError, DPAReadModel>>(
-            RightAsync: async dpas =>
-            {
-                if (dpas.Count == 0)
-                {
-                    _logger.ActiveDPARetrieved(processorId.ToString(), false);
-                    return ProcessorAgreementErrors.DPAMissing(processorId.ToString());
-                }
-
-                var activeDpa = dpas[0];
-                await _cache.SetAsync(cacheKey, activeDpa, DefaultCacheTtl, cancellationToken);
-                _logger.ActiveDPARetrieved(processorId.ToString(), true);
-                return activeDpa;
-            },
+            RightAsync: async dpas => await SelectAndCacheDPAAsync(processorId, cacheKey, dpas, now, cancellationToken),
             Left: error => error);
     }
 
+    private async ValueTask<Either<EncinaError, DPAReadModel>> SelectAndCacheDPAAsync(
+        Guid processorId,
+        string cacheKey,
+        IReadOnlyList<DPAReadModel> dpas,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var unexpired = SelectUnexpiredDPA(dpas, now);
+        if (unexpired is not null)
+        {
+            await _cache.SetAsync(cacheKey, unexpired, DefaultCacheTtl, cancellationToken);
+            _logger.ActiveDPARetrieved(processorId.ToString(), true);
+            return unexpired;
+        }
+
+        _logger.ActiveDPARetrieved(processorId.ToString(), false);
+
+        return dpas.Count == 0
+            ? ProcessorAgreementErrors.DPAMissing(processorId.ToString())
+            : SelectLastExpiredDPA(dpas);
+    }
+
+    /// <summary>
+    /// Picks the unexpired DPA that answers for the processor, in a deterministic order: fully compliant
+    /// first, then <see cref="DPAStatus.Active"/> before <see cref="DPAStatus.PendingRenewal"/>, then
+    /// the longest remaining term, the latest signature and the identifier. When none is fully compliant,
+    /// the one returned lacks mandatory terms.
+    /// </summary>
+    private static DPAReadModel? SelectUnexpiredDPA(IReadOnlyList<DPAReadModel> dpas, DateTimeOffset now) =>
+        dpas.Where(d => !IsExpired(d, now))
+            .OrderByDescending(d => d.MandatoryTerms.IsFullyCompliant)
+            .ThenBy(d => d.Status)
+            .ThenByDescending(d => d.ExpiresAtUtc ?? DateTimeOffset.MaxValue)
+            .ThenByDescending(d => d.SignedAtUtc)
+            .ThenBy(d => d.Id)
+            .FirstOrDefault();
+
+    /// <summary>Picks the DPA with the latest expiration date, in a deterministic order.</summary>
+    private static DPAReadModel SelectLastExpiredDPA(IReadOnlyList<DPAReadModel> dpas) =>
+        dpas.OrderByDescending(d => d.ExpiresAtUtc)
+            .ThenByDescending(d => d.SignedAtUtc)
+            .ThenBy(d => d.Id)
+            .First();
+
+    private static bool IsUsableCacheEntry(DPAReadModel? cached, string? tenantId, DateTimeOffset now) =>
+        cached is not null
+        && ProcessorAgreementTenantScope.Matches(cached.TenantId, tenantId)
+        && !IsExpired(cached, now);
+
+    /// <summary>
+    /// A DPA is expired when it is in <see cref="DPAStatus.Expired"/> status or its expiration date
+    /// has been reached, whatever its status says.
+    /// </summary>
+    private static bool IsExpired(DPAReadModel dpa, DateTimeOffset now) =>
+        dpa.Status == DPAStatus.Expired || dpa.ExpiresAtUtc <= now;
+
     private DPAValidationResult BuildValidationResult(Guid processorId, DPAReadModel dpa, DateTimeOffset now)
     {
-        var warningDays = _options.Value.ExpirationWarningDays;
-        var warnings = new List<string>();
-        int? daysUntilExpiration = null;
-
-        if (dpa.ExpiresAtUtc is not null)
-        {
-            var days = (int)(dpa.ExpiresAtUtc.Value - now).TotalDays;
-            daysUntilExpiration = days;
-
-            if (days <= warningDays)
-            {
-                warnings.Add($"Agreement expires in {days} days (threshold: {warningDays} days).");
-            }
-        }
-
-        if (!dpa.HasSCCs)
-        {
-            warnings.Add("Standard Contractual Clauses (SCCs) are not included. Required for non-EEA transfers per Articles 46(2)(c)-(d).");
-        }
-
-        var isValid = dpa.MandatoryTerms.IsFullyCompliant;
+        var isExpired = IsExpired(dpa, now);
+        var isValid = !isExpired && dpa.MandatoryTerms.IsFullyCompliant;
         var missingTerms = dpa.MandatoryTerms.MissingTerms;
 
-        if (isValid)
-        {
-            _logger.ValidationPassed(processorId.ToString());
-        }
-        else
-        {
-            _logger.ValidationFailed(processorId.ToString(), $"Missing {missingTerms.Count} mandatory terms");
-        }
+        LogValidationOutcome(processorId, isValid, isExpired, missingTerms.Count);
 
         return new DPAValidationResult
         {
@@ -646,10 +678,48 @@ internal sealed class DefaultDPAService : IDPAService
             IsValid = isValid,
             Status = dpa.Status,
             MissingTerms = missingTerms,
-            Warnings = warnings,
-            DaysUntilExpiration = daysUntilExpiration,
+            Warnings = BuildWarnings(dpa, isExpired, now),
+            DaysUntilExpiration = DaysUntilExpiration(dpa, now),
+            ExpiresAtUtc = dpa.ExpiresAtUtc,
             ValidatedAtUtc = now
         };
+    }
+
+    private void LogValidationOutcome(Guid processorId, bool isValid, bool isExpired, int missingTermCount)
+    {
+        if (isValid)
+        {
+            _logger.ValidationPassed(processorId.ToString());
+            return;
+        }
+
+        _logger.ValidationFailed(
+            processorId.ToString(),
+            isExpired ? "Agreement expired" : $"Missing {missingTermCount} mandatory terms");
+    }
+
+    private static int? DaysUntilExpiration(DPAReadModel dpa, DateTimeOffset now) =>
+        dpa.ExpiresAtUtc is { } expiresAtUtc ? (int)(expiresAtUtc - now).TotalDays : null;
+
+    private List<string> BuildWarnings(DPAReadModel dpa, bool isExpired, DateTimeOffset now)
+    {
+        var warnings = new List<string>();
+
+        if (isExpired)
+        {
+            warnings.Add("Agreement has expired. A renewed or new agreement is required per Article 28(3).");
+        }
+        else if (DaysUntilExpiration(dpa, now) is { } days && days <= _options.Value.ExpirationWarningDays)
+        {
+            warnings.Add($"Agreement expires in {days} days (threshold: {_options.Value.ExpirationWarningDays} days).");
+        }
+
+        if (!dpa.HasSCCs)
+        {
+            warnings.Add("Standard Contractual Clauses (SCCs) are not included. Required for non-EEA transfers per Articles 46(2)(c)-(d).");
+        }
+
+        return warnings;
     }
 
     private DPAValidationResult BuildMissingDPAResult(Guid processorId, DateTimeOffset now)

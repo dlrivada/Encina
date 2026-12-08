@@ -2,6 +2,7 @@
 const Encina.Compliance.GDPR.Export.RoPAExportErrors.SerializationFailedCode = "gdpr.ropa_export_serialization_failed" -> string!
 const Encina.Compliance.GDPR.GDPRErrors.ComplianceValidationFailedCode = "gdpr.compliance_validation_failed" -> string!
 const Encina.Compliance.GDPR.GDPRErrors.ConsentNotFoundCode = "gdpr.consent_not_found" -> string!
+const Encina.Compliance.GDPR.GDPRErrors.SubjectIdMissingCode = "gdpr.subject_id_missing" -> string!
 const Encina.Compliance.GDPR.GDPRErrors.ConsentProviderNotRegisteredCode = "gdpr.consent_provider_not_registered" -> string!
 const Encina.Compliance.GDPR.GDPRErrors.LawfulBasisNotDeclaredCode = "gdpr.lawful_basis_not_declared" -> string!
 const Encina.Compliance.GDPR.GDPRErrors.LawfulBasisStoreErrorCode = "gdpr.lawful_basis_store_error" -> string!
@@ -253,6 +254,23 @@ static Encina.Compliance.GDPR.GDPRErrors.ProcessingActivityNotFound(string! requ
 static Encina.Compliance.GDPR.GDPRErrors.ProcessingActivityStoreError(string! operation, System.Exception! exception) -> Encina.EncinaError!
 static Encina.Compliance.GDPR.GDPRErrors.RegistryLookupFailed(System.Type! requestType, Encina.EncinaError! innerError) -> Encina.EncinaError!
 static Encina.Compliance.GDPR.GDPRErrors.UnregisteredActivity(System.Type! requestType) -> Encina.EncinaError!
+static Encina.Compliance.GDPR.Export.RoPAExportErrors.SerializationFailed(string! format, string! reason) -> Encina.EncinaError
+static Encina.Compliance.GDPR.GDPRErrors.ComplianceValidationFailed(System.Type! requestType, System.Collections.Generic.IReadOnlyList<string!>! errors) -> Encina.EncinaError
+static Encina.Compliance.GDPR.GDPRErrors.ConsentNotFound(System.Type! requestType, string? subjectId = null) -> Encina.EncinaError
+static Encina.Compliance.GDPR.GDPRErrors.ConsentProviderNotRegistered(System.Type! requestType) -> Encina.EncinaError
+static Encina.Compliance.GDPR.GDPRErrors.LawfulBasisNotDeclared(System.Type! requestType) -> Encina.EncinaError
+static Encina.Compliance.GDPR.GDPRErrors.LawfulBasisStoreError(string! operation, string! message) -> Encina.EncinaError
+static Encina.Compliance.GDPR.GDPRErrors.LIANotApproved(string! liaReference, Encina.Compliance.GDPR.LIAOutcome outcome) -> Encina.EncinaError
+static Encina.Compliance.GDPR.GDPRErrors.LIANotApproved(System.Type! requestType, string! liaReference) -> Encina.EncinaError
+static Encina.Compliance.GDPR.GDPRErrors.LIANotFound(string! liaReference) -> Encina.EncinaError
+static Encina.Compliance.GDPR.GDPRErrors.LIANotFound(System.Type! requestType) -> Encina.EncinaError
+static Encina.Compliance.GDPR.GDPRErrors.LIAStoreError(string! operation, string! message) -> Encina.EncinaError
+static Encina.Compliance.GDPR.GDPRErrors.ProcessingActivityDuplicate(string! requestTypeName) -> Encina.EncinaError
+static Encina.Compliance.GDPR.GDPRErrors.ProcessingActivityNotFound(string! requestTypeName) -> Encina.EncinaError
+static Encina.Compliance.GDPR.GDPRErrors.ProcessingActivityStoreError(string! operation, System.Exception! exception) -> Encina.EncinaError
+static Encina.Compliance.GDPR.GDPRErrors.SubjectIdMissing(System.Type! requestType) -> Encina.EncinaError
+static Encina.Compliance.GDPR.GDPRErrors.RegistryLookupFailed(System.Type! requestType, Encina.EncinaError innerError) -> Encina.EncinaError
+static Encina.Compliance.GDPR.GDPRErrors.UnregisteredActivity(System.Type! requestType) -> Encina.EncinaError
 static Encina.Compliance.GDPR.ProcessingActivityMapper.ToDomain(Encina.Compliance.GDPR.ProcessingActivityEntity! entity) -> Encina.Compliance.GDPR.ProcessingActivity?
 static Encina.Compliance.GDPR.ProcessingActivityMapper.ToEntity(Encina.Compliance.GDPR.ProcessingActivity! activity) -> Encina.Compliance.GDPR.ProcessingActivityEntity!
 static Encina.Compliance.GDPR.ServiceCollectionExtensions.AddEncinaGDPR(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Encina.Compliance.GDPR.GDPROptions!>? configure = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!

@@ -29,8 +29,8 @@ namespace Encina.Compliance.ProcessorAgreements;
 /// enforcement at the request pipeline level.
 /// </para>
 /// <para>
-/// The behavior checks that a current, active, and fully compliant Data Processing Agreement
-/// exists for the referenced processor <b>before</b> the handler executes.
+/// The behavior checks that a valid Data Processing Agreement (unexpired, active or pending renewal,
+/// with all mandatory terms) exists for the referenced processor <b>before</b> the handler executes.
 /// </para>
 /// <para>
 /// <b>Two-level validation:</b>
@@ -307,27 +307,30 @@ public sealed class ProcessorValidationPipelineBehavior<TRequest, TResponse> : I
             return (EncinaError)detailedResult;
         }
 
-        var validation = (DPAValidationResult)detailedResult;
+        return BuildInvalidDPAError(processorId, (DPAValidationResult)detailedResult);
+    }
 
+    private static EncinaError BuildInvalidDPAError(string processorId, DPAValidationResult validation)
+    {
         // No DPA at all
         if (validation.DPAId is null)
         {
             return ProcessorAgreementErrors.DPAMissing(processorId);
         }
 
-        // DPA has missing mandatory terms
-        if (validation.MissingTerms.Count > 0)
-        {
-            return ProcessorAgreementErrors.DPAIncomplete(processorId, validation.DPAId, validation.MissingTerms);
-        }
-
-        // DPA expired (DaysUntilExpiration is negative or zero)
-        if (validation.DaysUntilExpiration is not null && validation.DaysUntilExpiration <= 0)
+        // Expiry comes first: an expired agreement cannot be amended, so its missing terms are moot
+        if (IsExpired(validation))
         {
             return ProcessorAgreementErrors.DPAExpired(
                 processorId,
                 validation.DPAId,
-                validation.ValidatedAtUtc);
+                validation.ExpiresAtUtc ?? validation.ValidatedAtUtc);
+        }
+
+        // DPA has missing mandatory terms
+        if (validation.MissingTerms.Count > 0)
+        {
+            return ProcessorAgreementErrors.DPAIncomplete(processorId, validation.DPAId, validation.MissingTerms);
         }
 
         // Fallback — generic validation failure
@@ -351,18 +354,21 @@ public sealed class ProcessorValidationPipelineBehavior<TRequest, TResponse> : I
             return "dpa_missing";
         }
 
+        if (IsExpired(validation))
+        {
+            return "dpa_expired";
+        }
+
         if (validation.MissingTerms.Count > 0)
         {
             return "dpa_incomplete";
         }
 
-        if (validation.DaysUntilExpiration is not null && validation.DaysUntilExpiration <= 0)
-        {
-            return "dpa_expired";
-        }
-
         return "dpa_invalid";
     }
+
+    private static bool IsExpired(DPAValidationResult validation) =>
+        validation.Status == DPAStatus.Expired || validation.ExpiresAtUtc <= validation.ValidatedAtUtc;
 
     private static void RecordPassed(Activity? activity, long startedAt, string requestTypeName)
     {

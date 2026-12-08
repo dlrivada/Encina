@@ -12,7 +12,13 @@
     "Abstractions/IDPAService.cs": {
       "defaultTests": [],
       "defaultRule": "^I[A-Z].*\\.cs$",
-      "reason": "Interfaces have no implementation to test"
+      "reason": "Interfaces have no implementation to test",
+      "targets": {
+        "unit": 0
+      },
+      "justifications": {
+        "unit": "An interface declaration with no executable code, so no test of any flag can cover a line of it."
+      }
     },
     "Abstractions/IProcessorService.cs": {
       "defaultTests": [],
@@ -115,7 +121,15 @@
         "guard"
       ],
       "defaultRule": "*Result.cs",
-      "reason": "Result type"
+      "reason": "Result type",
+      "targets": {
+        "unit": 95,
+        "guard": 95
+      },
+      "justifications": {
+        "unit": "A record of properties that the service and pipeline tests set and read in full (measured 100%).",
+        "guard": "Guard tests set and read every property, including the null values of the nullable ones (measured 100%)."
+      }
     },
     "Model/Processor.cs": {
       "defaultTests": [
@@ -254,7 +268,17 @@
         "contract"
       ],
       "defaultRule": "*PipelineBehavior.cs",
-      "reason": "Mediator pipeline with mockeable next delegate"
+      "reason": "Mediator pipeline with mockeable next delegate",
+      "targets": {
+        "unit": 95,
+        "guard": 9,
+        "contract": 70
+      },
+      "justifications": {
+        "unit": "Unit tests drive every enforcement mode and every block error, including the expiry cases; only the refusal of a processor id that is not a GUID is uncovered (measured 97.95%).",
+        "guard": "Guard tests reach the constructor and Handle null checks only; everything else needs a DPA service answer and is behaviour (measured 9.6%).",
+        "contract": "Contract tests run the behavior through its enforcement modes as the pipeline contract requires (measured 74.0%)."
+      }
     },
     "ReadModels/DPAProjection.cs": {
       "defaultTests": [
@@ -329,11 +353,11 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 95,
-        "guard": 18
+        "guard": 36
       },
       "justifications": {
-        "unit": "Two-tenant unit tests over an in-memory store cover every query, by-id mutation, processor ownership check, cache key, refusal and error propagation path; only the generic exception catches of three reads stay uncovered (measured 98.0%).",
-        "guard": "Guard tests cover the eight constructor null checks and a null tenant, module and tenant provider executing in the null-tenant scope; method parameters have no guards by design (measured 19.2%)."
+        "unit": "Two-tenant unit tests over an in-memory store cover every query, by-id mutation, processor ownership check, cache key, expiry selection, refusal and error propagation path; only the generic exception catches of three reads stay uncovered (measured 98.1%).",
+        "guard": "Guard tests cover the eight constructor null checks, a null tenant, module and tenant provider executing in the null-tenant scope, and the validation of a DPA with a null expiry; method parameters have no guards by design (measured 36.8%)."
       }
     },
     "Services/DefaultProcessorService.cs": {
