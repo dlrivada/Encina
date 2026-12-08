@@ -215,7 +215,7 @@ public sealed class NIS2ErrorsGuardTests
         var error = NIS2Errors.CheckFailed("TestRequest");
 
         error.Message.ShouldContain("TestRequest");
-        error.Exception.IsNone.ShouldBeTrue();
+        error.GetCode().IfNone(string.Empty).ShouldBe(NIS2Errors.CheckFailedCode);
     }
 
     [Fact]
@@ -225,7 +225,8 @@ public sealed class NIS2ErrorsGuardTests
 
         var error = NIS2Errors.CheckFailed("TestRequest", exception);
 
-        error.Exception.IsSome.ShouldBeTrue();
+        error.Exception.Match(Some: attached => ReferenceEquals(attached, exception), None: () => false)
+            .ShouldBeTrue();
         error.Message.ShouldNotContain("SENTINEL-EXCEPTION-MSG");
     }
 
