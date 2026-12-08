@@ -1,11 +1,15 @@
+using System.Data.Common;
 using Encina.EntityFrameworkCore.DeadLetter;
 using Encina.Messaging.DeadLetter;
 using Encina.Testing.Shouldly;
+using Encina.UnitTests.Messaging.DeadLetter;
 using LanguageExt;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
+using static Encina.UnitTests.Messaging.DeadLetter.DeadLetterStoreAssertions;
 
 namespace Encina.UnitTests.EntityFrameworkCore.DeadLetter;
 
@@ -55,9 +59,6 @@ public sealed class DeadLetterStoreEFTests : IDisposable
         );
     }
 
-    private static async Task<string> LeftCode<T>(Task<Either<EncinaError, T>> call)
-        => (await call).ShouldBeLeft().GetCode().IfNone(string.Empty);
-
     private static DeadLetterMessage NewMessage(
         string source = "src-1",
         string pattern = "Outbox",
@@ -104,13 +105,14 @@ public sealed class DeadLetterStoreEFTests : IDisposable
     {
         var store = new DeadLetterStoreEF(_context);
         var message = (await SeedAsync(NewMessage()))[0];
-        var before = DateTime.UtcNow;
+        var before = TimeProvider.System.GetUtcNow().UtcDateTime;
 
         (await store.TryClaimForReplayAsync(message.Id, before.AddMinutes(-5))).ShouldBeRight().ShouldBeTrue();
 
+        // The claim is stamped between the two readings; the fake clock of the other tests is months away.
+        var after = TimeProvider.System.GetUtcNow().UtcDateTime;
         var claimedAt = (await ReadAsync(message.Id)).ReplayClaimedAtUtc.ShouldNotBeNull();
-        claimedAt.ShouldBeGreaterThanOrEqualTo(before.AddSeconds(-1));
-        claimedAt.ShouldBeLessThanOrEqualTo(DateTime.UtcNow.AddSeconds(1));
+        claimedAt.ShouldBeInRange(before, after);
     }
 
     // ---- AddAsync / SaveChangesAsync ----
@@ -241,7 +243,7 @@ public sealed class DeadLetterStoreEFTests : IDisposable
 
         var option = (await _store.GetAsync(seeded.Id)).ShouldBeRight();
 
-        var message = SomeOf(option);
+        var message = option.ShouldBeSome();
         message.Id.ShouldBe(seeded.Id);
         message.TenantId.ShouldBe("tenant-1");
         message.ExceptionType.ShouldBe("System.Exception");
@@ -262,7 +264,7 @@ public sealed class DeadLetterStoreEFTests : IDisposable
         var seeded = (await SeedAsync(NewMessage(customize: m =>
             m.FirstFailedAtUtc = new DateTime(2026, 3, 15, 8, 0, 0, DateTimeKind.Unspecified))))[0];
 
-        var message = SomeOf((await _store.GetAsync(seeded.Id)).ShouldBeRight());
+        var message = (await _store.GetAsync(seeded.Id)).ShouldBeRight().ShouldBeSome();
 
         message.FirstFailedAtUtc.Kind.ShouldBe(DateTimeKind.Utc);
         message.FirstFailedAtUtc.ShouldBe(new DateTime(2026, 3, 15, 8, 0, 0, DateTimeKind.Utc));
@@ -450,8 +452,14 @@ public sealed class DeadLetterStoreEFTests : IDisposable
     {
         await SeedCatalogAsync();
         var local = Now.AddHours(-3).ToLocalTime();
+        var filter = new DeadLetterFilter { DeadLetteredAfterUtc = local };
 
-        (await SourcesAsync(new DeadLetterFilter { DeadLetteredAfterUtc = local })).ShouldBe(["c", "d", "e"]);
+        (await SourcesAsync(filter)).ShouldBe(["c", "d", "e"]);
+
+        // On a UTC machine (CI) the instant is the same either way, so the Kind sent to the database is what shows it.
+        var sent = await SentInstantsAsync(store => store.GetMessagesAsync(filter));
+        sent.ShouldBe([Now.AddHours(-3)]);
+        sent.ShouldAllBe(instant => instant.Kind == DateTimeKind.Utc);
     }
 
     [Fact]
@@ -605,7 +613,12 @@ public sealed class DeadLetterStoreEFTests : IDisposable
         var message = (await SeedAsync(NewMessage(customize: m => m.ReplayClaimedAtUtc = Now.AddMinutes(-10))))[0];
         var local = Now.AddMinutes(-5).ToLocalTime();
 
-        (await _store.TryClaimForReplayAsync(message.Id, local)).ShouldBeRight().ShouldBeTrue();
+        var sent = await SentInstantsAsync(async store =>
+            (await store.TryClaimForReplayAsync(message.Id, local)).ShouldBeRight().ShouldBeTrue());
+
+        // On a UTC machine (CI) the instant is the same either way, so the Kind sent to the database is what shows it.
+        sent.ShouldContain(Now.AddMinutes(-5));
+        sent.ShouldAllBe(instant => instant.Kind == DateTimeKind.Utc);
     }
 
     [Fact]
@@ -761,20 +774,46 @@ public sealed class DeadLetterStoreEFTests : IDisposable
 
     // ---- helpers ----
 
-    private static T SomeOf<T>(Option<T> option)
+    // Runs an operation on a context that records every DateTime parameter handed to the database.
+    private async Task<IReadOnlyList<DateTime>> SentInstantsAsync(Func<DeadLetterStoreEF, Task> operation)
     {
-        option.IsSome.ShouldBeTrue();
-        return option.Match(value => value, () => throw new InvalidOperationException("Option is None."));
+        var recorder = new InstantRecorder();
+        var options = new DbContextOptionsBuilder<DeadLetterTestDbContext>()
+            .UseSqlite(_connection)
+            .AddInterceptors(recorder)
+            .Options;
+        await using var context = new DeadLetterTestDbContext(options);
+
+        await operation(new DeadLetterStoreEF(context, _time));
+
+        return recorder.Instants;
+    }
+
+    private sealed class InstantRecorder : DbCommandInterceptor
+    {
+        public List<DateTime> Instants { get; } = [];
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Record(command);
+            return ValueTask.FromResult(result);
+        }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            Record(command);
+            return ValueTask.FromResult(result);
+        }
+
+        private void Record(DbCommand command)
+            => Instants.AddRange(command.Parameters.Cast<DbParameter>().Select(p => p.Value).OfType<DateTime>());
     }
 
     private static async Task ShouldThrowCancellation<T>(Func<Task<T>> call)
     {
         var thrown = await Should.ThrowAsync<Exception>(call);
         thrown.ShouldBeAssignableTo<OperationCanceledException>();
-    }
-
-    private sealed class ActionDisposable(Action action) : IDisposable
-    {
-        public void Dispose() => action();
     }
 }
