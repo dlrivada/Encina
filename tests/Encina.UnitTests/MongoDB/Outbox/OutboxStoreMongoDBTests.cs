@@ -1,4 +1,3 @@
-using System.Reflection;
 using Encina.Messaging.Outbox;
 using Encina.MongoDB;
 using Encina.MongoDB.Outbox;
@@ -56,15 +55,19 @@ public sealed class OutboxStoreMongoDBTests
     }
 
     [Fact]
-    public void Constructor_WithoutTimeProvider_UsesTheSystemClock()
+    public async Task Constructor_WithoutTimeProvider_UsesTheSystemClock()
     {
         var store = new OutboxStoreMongoDB(
             _client, Options.Create(new EncinaMongoDbOptions()), Substitute.For<ILogger<OutboxStoreMongoDB>>());
+        var capture = ArrangeUpdate(1);
 
-        var field = typeof(OutboxStoreMongoDB).GetField("_timeProvider", BindingFlags.Instance | BindingFlags.NonPublic);
+        // BSON dates keep milliseconds, so the lower bound is truncated the same way.
+        var before = DateTimeOffset.FromUnixTimeMilliseconds(TimeProvider.System.GetUtcNow().ToUnixTimeMilliseconds());
+        await store.MarkAsProcessedAsync(Guid.NewGuid());
+        var after = TimeProvider.System.GetUtcNow();
 
-        field.ShouldNotBeNull();
-        field.GetValue(store).ShouldBeSameAs(TimeProvider.System);
+        var stamped = Render(capture.Update!)["$set"]["processedAtUtc"].ToUniversalTime();
+        stamped.ShouldBeInRange(before.UtcDateTime, after.UtcDateTime);
     }
 
     #endregion
