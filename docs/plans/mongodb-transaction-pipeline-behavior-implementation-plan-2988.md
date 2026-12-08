@@ -19,6 +19,12 @@ ADO.NET, Dapper and EF Core have a `UseTransactions` option; MongoDB has none. T
 - Who owns: the first participant of a scope that calls `BeginOrJoinAsync` gets the owning lease and is the only one that commits. Later participants (unit of work, `TransactionalOutboxPipelineBehavior<,>`) join; a joiner's rollback makes the owner's commit return `transaction.rollback_only`.
 - Who writes in the session: the outbox, inbox, saga and scheduled-message stores, the unit of work, and a handler that passes `CurrentSession` to the driver. Nothing else (#2987).
 
+**Which lease source wins in a mixed container** (a relational provider and MongoDB in one `IServiceCollection`, for example MongoDB only for an audit or policy store):
+
+- `ITransactionLeaseSource` is registered with `TryAddScoped` by MongoDB (always, whatever its options), by ADO.NET and Dapper (`AddDbTransactionAccessor`) and by EF Core: the first registration wins, so its identity depends on order.
+- A transaction behavior therefore never takes its source from that registration (choice 13): the relational behavior stays on `IDbTransactionAccessor`, EF Core on its own accessor, and the MongoDB behavior takes `IMongoSessionAccessor`, in any registration order.
+- Neutral consumers that exist today (`TransactionalOutboxPipelineBehavior<,>`) still take `ITransactionLeaseSource`. That is a defect on `main` independent of this feature (follow-up issue "[BUG] TransactionalOutboxPipelineBehavior takes the first registered ITransactionLeaseSource, so a mixed container can bind the wrong database"). For MongoDB `UseTransactions`, choice 4 decides what happens when the neutral source is not MongoDB's.
+
 **What it implements**
 
 - `EncinaMongoDbOptions.UseTransactions` (default `false`).
@@ -28,13 +34,13 @@ ADO.NET, Dapper and EF Core have a `UseTransactions` option; MongoDB has none. T
 
 **What it does not do**: no store changes (#2987), no startup validator (#2382), no commit retry, no recoverability on MongoDB (#2826), no tenant tags (#2676).
 
-**Provider category**: database; the other 9 providers already have the option, so only MongoDB is added. **Affected packages**: `Encina.Messaging` (under choice 1 option A), `Encina.MongoDB`.
+**Provider category**: database; the other 9 providers already have the option, so only MongoDB is added. **Affected packages**: `Encina.MongoDB`; `Encina.Messaging` only under choice 1 option B or C.
 
 ---
 
 ## Design Choices
 
-Choices 8 to 12 are Settled or Trivial. Choices 1 to 7 are Dilemmas left to the maintainer; the phases are written for the recommended options.
+Choices 8 to 13 are Settled or Trivial. Choices 1 to 7 are Dilemmas left to the maintainer; the phases are written for the recommended options.
 
 <details>
 <summary><strong>1. Where the behavior lives</strong></summary>
@@ -43,14 +49,15 @@ Choices 8 to 12 are Settled or Trivial. Choices 1 to 7 are Dilemmas left to the 
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Change `Encina.Messaging.TransactionPipelineBehavior<,>` to take `ITransactionLeaseSource`** | One commit and rollback flow; the body already uses only members of the neutral contract (verified); relational tests keep compiling because `IDbTransactionAccessor` extends it | A public constructor changes; the behavior binds whatever registered `ITransactionLeaseSource` first (choice 4) |
-| B) A MongoDB behavior in `Encina.MongoDB` taking `IMongoSessionAccessor` | No change to relational providers; cannot bind another database | Duplicates the flow; #2383 and #2184 must learn a third type |
+| **A) A MongoDB behavior in `Encina.MongoDB` taking `IMongoSessionAccessor`** | No change to relational providers; bound to MongoDB by its type, in any registration order | Duplicates the commit and rollback flow (about 60 lines); #2383 and #2184 must learn a third type |
+| B) Move the flow into a public base class in `Encina.Messaging`; the relational and the MongoDB behaviors derive from it, each passing its own accessor | One flow; each type is still bound to its provider | A new public base class; the relational behavior is refactored |
+| C) `Encina.Messaging.TransactionPipelineBehavior<,>` takes `ITransactionLeaseSource` (the issue's option (a) read literally), with a source-identity check shipped in the same pull request and registered by every provider that registers the behavior | One type | A public constructor changes; an application that registers MongoDB first only for a store, with relational transactions, stops at startup although it works today |
 
 ### Chosen Option: **A (recommended, pending the maintainer)**
 
 ### Rationale
 
-- A wins when one behavior should serve the relational providers and MongoDB, which is why ADR-037 introduced the neutral source. B wins when an application combines MongoDB with a relational provider in one container, or when relational and MongoDB flows are expected to diverge (error labels, choice 7).
+- A wins when the relational providers must not change and mixed containers must keep working. B wins when one flow matters more than a new public type, for example if the flow is expected to grow. C wins when a container is declared to hold one database provider only. Without its check, C loses atomicity silently: MongoDB registers the neutral source whatever its options, so a relational behavior bound to it would open a MongoDB transaction while SQL writes commit one by one. That variant is excluded by choice 13.
 
 **Class:** Dilemma
 
@@ -71,7 +78,7 @@ Choices 8 to 12 are Settled or Trivial. Choices 1 to 7 are Dilemmas left to the 
 
 ### Rationale
 
-- The issue asks for A. A wins where writes must never run outside a transaction; B wins where only a few operations need one and EF Core habits apply; C wins for read-heavy services. B and C cannot be built inside the shared behavior without changing the relational providers, so they imply choice 1 option B.
+- The issue asks for A. A wins where writes must never run outside a transaction; B wins where only a few operations need one and EF Core habits apply; C wins for read-heavy services. B and C are filters in the MongoDB type under choice 1 option A or B; under option C they would change the relational providers too.
 
 **Class:** Dilemma
 
@@ -99,20 +106,20 @@ Choices 8 to 12 are Settled or Trivial. Choices 1 to 7 are Dilemmas left to the 
 </details>
 
 <details>
-<summary><strong>4. Another provider already holds <code>ITransactionLeaseSource</code></strong></summary>
+<summary><strong>4. MongoDB <code>UseTransactions</code> while another provider holds <code>ITransactionLeaseSource</code></strong></summary>
 
 ### Options Considered
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) A startup check, when `UseTransactions` is on, that the scope's `ITransactionLeaseSource` is the scope's `IMongoSessionAccessor`; otherwise the host fails** | Order independent; no silent writes outside the transaction | One hosted service; an application with its own source is rejected |
-| B) Document that one container has one transaction source | No code | With a relational provider registered first, the behavior opens a SQL transaction and MongoDB writes are immediate, with no error |
+| **A) A startup check, when `UseTransactions` is on, that the scope's `ITransactionLeaseSource` is the scope's `IMongoSessionAccessor`; otherwise the host fails** | Order independent; the MongoDB behavior and the neutral consumers of its messaging patterns share one transaction | One hosted service; MongoDB transactions must be registered before any relational provider; an application with its own source is rejected |
+| B) Allow it and document it | Two databases with their own transactions in one container | The MongoDB outbox behavior joins the other provider's source, so its failure and rollback-only semantics no longer follow the MongoDB transaction |
 
 ### Chosen Option: **A (recommended, pending the maintainer)**
 
 ### Rationale
 
-- A wins for applications that mix providers, where B fails open. B wins where a custom or composite source is a supported use. Under choice 1 option B the problem does not arise and no check is added.
+- A wins where MongoDB is the transactional database of the application. B wins where a relational database is the primary one and MongoDB transactions are used for a few documents without MongoDB messaging patterns. The check does not protect a relational behavior; choice 13 does, by never binding it to the neutral source. Under choice 1 option C the check is the one of that option and covers every registrant.
 
 **Class:** Dilemma
 
@@ -166,7 +173,7 @@ Choices 8 to 12 are Settled or Trivial. Choices 1 to 7 are Dilemmas left to the 
 | Option | Pros | Cons |
 |--------|------|------|
 | **A) Keep today's behavior: an exception from the handler rolls back and returns `transaction.failed` with the exception** | Same on every provider | The `TransientTransactionError` label is not exposed as metadata, unlike a commit failure |
-| B) Attach the driver's label to that error too | The caller can decide a retry the same way | Needs a provider seam in a neutral behavior |
+| B) Attach the driver's label to that error too | The caller can decide a retry the same way | MongoDB differs from the other providers; under choice 1 option C it needs a provider seam in a neutral behavior |
 
 ### Chosen Option: **A (recommended, pending the maintainer)**
 
@@ -283,28 +290,51 @@ Choices 8 to 12 are Settled or Trivial. Choices 1 to 7 are Dilemmas left to the 
 
 </details>
 
+<details>
+<summary><strong>13. A transaction behavior runs only on its own provider's lease source</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Each provider's behavior uses its own accessor, or the host fails; registration order never selects the database** | The stores whose writes the behavior covers share its transaction | The binding must be proven by a mixed-registration test in both orders |
+| B) A behavior takes whatever `ITransactionLeaseSource` was registered first | No extra code | In a mixed container SQL writes can commit one by one inside a "transaction" on another database, with no error |
+
+### Chosen Option: **A**
+
+### Rationale
+
+- B loses atomicity silently. How A is built is choice 1.
+
+**Class:** Settled
+**Settled by:** ADR-050 Transactions row (the transaction accessor is shared with the stores); AGENTS.md section 3 (a database store wins in any registration order; gates fail closed)
+
+</details>
+
 ---
 
 ## Implementation Phases
 
-Written for the recommended options. Merge order: PR 1, PR 2, PR 3. If #2184 lands first, PR 1 keeps its `[PipelineStage]` attribute; if #2826 lands first, register recoverability before the transaction behavior.
+Written for the recommended options. Merge order: PR 1, PR 2, PR 3. If #2184 lands first, PR 1 gives the behavior its `[PipelineStage]` attribute; if #2826 lands first, register recoverability before the transaction behavior.
 
 **Error codes**: none new. The existing `transaction.*` codes of `TransactionErrors` and `transaction.failed` are all `Internal` (ADR-062 R4).
 
-### Phase 1: Behavior on the neutral lease source (PR 1)
+### Phase 1: The MongoDB transaction behavior (PR 1)
 
-> **Goal**: The shared behavior works with any lease source. **Size**: 8 files, about 450 lines. `Refs #2988`. Under choice 1 option B this PR is replaced by a MongoDB behavior inside PR 2 and recounted.
+> **Goal**: The behavior exists, bound to `IMongoSessionAccessor`, not yet registered. **Size**: 8 files, about 550 lines. `Refs #2988`.
+>
+> Choice 1 option B adds a pull request before this one (the base class, the relational behavior deriving from it, `PublicAPI.Unshipped.txt`, the Messaging manifest, a changelog fragment and the unit, guard and contract tests: about 8 files). Option C replaces this one with the `Encina.Messaging` constructor change, its source check registered by `AddMessagingServices`, and the mixed-registration tests in both orders in the same pull request (about 12 files).
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `src/Encina.Messaging/TransactionPipelineBehavior.cs`: constructor `(ITransactionLeaseSource transactionSource, ILogger<TransactionPipelineBehavior<TRequest, TResponse>> logger)`; XML documentation names both relational and document sources. Body unchanged.
-2. `src/Encina.Messaging/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Messaging.json`, `changelog.d/2988-transaction-behavior-lease-source.changed.md`.
-3. Tests: `tests/Encina.GuardTests/Messaging/TransactionGuardTests.cs` (constructor nulls, new parameter name), `tests/Encina.ContractTests/Messaging/TransactionPipelineBehaviorContractTests.cs` (same contract over a source that is not an `IDbTransactionAccessor`), `tests/Encina.UnitTests/Messaging/Behaviors/TransactionPipelineBehaviorTests.cs` (a non-relational source: owner, joiner, `Left` from begin), `tests/Encina.PropertyTests/Messaging/Transactions/TransactionPipelineBehaviorPropertyTests.cs` (the real behavior over a recording source: commit if and only if the handler returns `Right` without throwing). The existing relational integration tests, including `ABACDecisionAuditTransactionIsolationTests`, compile unchanged and must stay green; they are the integration flag of this file.
+1. `src/Encina.MongoDB/Transactions/MongoTransactionPipelineBehavior.cs` (`public sealed class MongoTransactionPipelineBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>`), constructor `(IMongoSessionAccessor sessionAccessor, ILogger<MongoTransactionPipelineBehavior<TRequest, TResponse>> logger)`. Same flow as the relational behavior: `Left` from begin is returned, rollback on `Left`, exception or cancellation, commit and rollback with `CancellationToken.None`, `transaction.failed` for an exception, the `MessagingLog` transaction methods.
+2. `src/Encina.MongoDB/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.MongoDB.json`.
+3. Tests: `tests/Encina.UnitTests/MongoDB/Transactions/MongoTransactionPipelineBehaviorTests.cs` (owner, joiner, every outcome), `tests/Encina.GuardTests/MongoDB/Transactions/MongoTransactionPipelineBehaviorGuardTests.cs` (constructor and `Handle` arguments), `tests/Encina.ContractTests/MongoDB/TransactionPipelineBehaviorMongoDBContractTests.cs` (the real accessor over a substituted client: commit, abort, standalone refusal), `tests/Encina.PropertyTests/MongoDB/MongoTransactionPipelineBehaviorPropertyTests.cs` (the real behavior over a recording accessor: commit if and only if the handler returns `Right` without throwing), `tests/Encina.IntegrationTests/Infrastructure/MongoDB/Transactions/TransactionPipelineMongoDBIntegrationTests.cs` (`[Collection("MongoDB-ReplicaSet")]`: the behavior commits and rolls back real writes).
 
 | File | unit | guard | contract | property | integration | Justification |
 |------|------|-------|----------|----------|-------------|---------------|
-| `TransactionPipelineBehavior.cs` | 95 | 25 | 85 | 70 | 80 | The current manifest numbers kept; guard tests in `TransactionGuardTests`; the new property test runs the real behavior over every outcome. |
+| `Transactions/MongoTransactionPipelineBehavior.cs` | 95 | 25 | 85 | 70 | 80 | The unit, guard, contract and integration numbers of the relational sibling `TransactionPipelineBehavior.cs`; property 70 is a new target (the sibling has none), reached by the property test over every outcome. |
 
 </details>
 
@@ -313,9 +343,9 @@ Written for the recommended options. Merge order: PR 1, PR 2, PR 3. If #2184 lan
 
 ```text
 CONTEXT: Issue #2988, plan docs/plans/mongodb-transaction-pipeline-behavior-implementation-plan-2988.md. Apply the maintainer's answer to choice 1 first.
-TASK: Make Encina.Messaging.TransactionPipelineBehavior take ITransactionLeaseSource and add unit, guard, contract and property tests with a non-relational source.
-KEY RULES: no change of behavior for ADO.NET and Dapper; PublicAPI lines; CRAP <= 10; max 15 files and 1500 lines.
-REFERENCE FILES: src/Encina.Messaging/TransactionPipelineBehavior.cs, src/Encina.Messaging/Transactions/ITransactionLeaseSource.cs, src/Encina.Messaging/Outbox/TransactionalOutboxPipelineBehavior.cs
+TASK: Add MongoTransactionPipelineBehavior in Encina.MongoDB, bound to IMongoSessionAccessor, with unit, guard, contract, property and real replica-set tests.
+KEY RULES: never take ITransactionLeaseSource (choice 13); do not change the relational behavior; PublicAPI lines; CRAP <= 10; max 15 files and 1500 lines.
+REFERENCE FILES: src/Encina.Messaging/TransactionPipelineBehavior.cs, src/Encina.MongoDB/Transactions/MongoSessionAccessor.cs, src/Encina.MongoDB/Transactions/IMongoSessionAccessor.cs
 ```
 
 </details>
@@ -328,12 +358,12 @@ REFERENCE FILES: src/Encina.Messaging/TransactionPipelineBehavior.cs, src/Encina
 <summary><strong>Tasks</strong></summary>
 
 1. `src/Encina.MongoDB/EncinaMongoDbOptions.cs`: `UseTransactions`, documented with the replica-set requirement and what joins (choice 5).
-2. `src/Encina.MongoDB/ServiceCollectionExtensions.cs`: in `RegisterCommonServices`, before `RegisterMessagingPatterns`, register `TransactionPipelineBehavior<,>` as scoped `IPipelineBehavior<,>` and the startup check when the option is on.
+2. `src/Encina.MongoDB/ServiceCollectionExtensions.cs`: in `RegisterCommonServices`, before `RegisterMessagingPatterns`, when the option is on, `TryAddEnumerable(ServiceDescriptor.Scoped(typeof(IPipelineBehavior<,>), typeof(MongoTransactionPipelineBehavior<,>)))`, so a second `AddEncinaMongoDB` call does not wrap a request twice, and the startup check.
 3. `src/Encina.MongoDB/Transactions/MongoTransactionSourceStartupCheck.cs` (`internal sealed : IHostedService`, constructor `(IServiceScopeFactory scopes)`): throws `InvalidOperationException` with a fixed message when the scope's `ITransactionLeaseSource` is not its `IMongoSessionAccessor` (choice 4). It opens no connection. Under choice 3 option B the standalone rule goes into this same class, so the file count does not change.
-4. `src/Encina.MongoDB/Health/MongoDbHealthCheck.cs`: transaction support is required when `UseOutbox` or `UseTransactions` is on.
+4. `src/Encina.MongoDB/Health/MongoDbHealthCheck.cs`: transaction support is required when `UseOutbox` or `UseTransactions` is on; its XML documentation names both. `src/Encina.MongoDB/Transactions/MongoSessionAccessor.cs`: the `transaction.not_supported` message and the class remarks stop saying that only outbox messages are at stake.
 5. `src/Encina.MongoDB/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.MongoDB.json`, `changelog.d/2988-mongodb-use-transactions.added.md`.
-6. Tests: `tests/Encina.UnitTests/MongoDB/EncinaMongoDbOptionsTests.cs`, `tests/Encina.UnitTests/MongoDB/Transactions/MongoTransactionRegistrationTests.cs` (both overloads; order before outbox and inbox; nothing when off; `ValidateOnBuild` and `ValidateScopes` and a resolved closed behavior; the startup check passes alone and fails when another source was registered first), `tests/Encina.UnitTests/MongoDB/Health/MongoDbHealthCheckTests.cs`, `tests/Encina.GuardTests/MongoDB/ServiceCollectionExtensionsGuardTests.cs` (registration with the option on; null arguments), `tests/Encina.GuardTests/MongoDB/Health/HealthCheckGuardTests.cs` (check with the option on), `tests/Encina.GuardTests/MongoDB/Transactions/MongoTransactionSourceStartupCheckGuardTests.cs`, `tests/Encina.ContractTests/MongoDB/TransactionPipelineBehaviorMongoDBContractTests.cs` (the real accessor over a substituted client: commit, abort, standalone refusal), `tests/Encina.IntegrationTests/Infrastructure/MongoDB/Transactions/TransactionPipelineMongoDBIntegrationTests.cs`.
-7. The integration file holds `[Collection("MongoDB-ReplicaSet")]` tests: commit and rollback of a request without notifications; the inbox mark commits and rolls back with the business write; one commit with outbox plus transaction behaviors; a unit of work joins; the nested idempotent case of choice 6. A second class in the same file, `[Collection("MongoDB")]` (standalone), asserts `transaction.not_supported`, that the handler did not run, and the `Unhealthy` check.
+6. Tests: `tests/Encina.UnitTests/MongoDB/EncinaMongoDbOptionsTests.cs`, `tests/Encina.UnitTests/MongoDB/Transactions/MongoTransactionRegistrationTests.cs` (both overloads; order before outbox and inbox; nothing when off; one registration after two `AddEncinaMongoDB` calls; `ValidateOnBuild` and `ValidateScopes` and a resolved closed behavior; with a relational provider registered before and after MongoDB, each behavior resolves its own accessor, with MongoDB `UseTransactions` both off and on; the startup check passes alone and fails when another source was registered first), `tests/Encina.UnitTests/MongoDB/Health/MongoDbHealthCheckTests.cs`, `tests/Encina.GuardTests/MongoDB/ServiceCollectionExtensionsGuardTests.cs` (registration with the option on; null arguments), `tests/Encina.GuardTests/MongoDB/Health/HealthCheckGuardTests.cs` (check with the option on), `tests/Encina.GuardTests/MongoDB/Transactions/MongoTransactionSourceStartupCheckGuardTests.cs`, `tests/Encina.IntegrationTests/Infrastructure/MongoDB/Transactions/TransactionPipelineMongoDBIntegrationTests.cs` (extended).
+7. The integration file gains `[Collection("MongoDB-ReplicaSet")]` tests: a real host with the option on starts, and fails to start when another `ITransactionLeaseSource` was registered first; commit and rollback of a request without notifications; the inbox mark commits and rolls back with the business write; one commit with outbox plus transaction behaviors; a unit of work joins; the nested idempotent case of choice 6. A second class in the same file, `[Collection("MongoDB")]` (standalone), asserts `transaction.not_supported`, that the handler did not run, and the `Unhealthy` check.
 
 | File | unit | guard | contract | property | integration | Justification |
 |------|------|-------|----------|----------|-------------|---------------|
@@ -341,7 +371,7 @@ REFERENCE FILES: src/Encina.Messaging/TransactionPipelineBehavior.cs, src/Encina
 | `ServiceCollectionExtensions.cs` | 55 | 2 | 0 | 0 | 20 | The current manifest numbers; the new lines are run by unit, guard and integration tests. |
 | `Health/MongoDbHealthCheck.cs` | 95 | 12 | 0 | 0 | 55 | The current manifest numbers; guard test in `HealthCheckGuardTests`. |
 | `Transactions/MongoTransactionSourceStartupCheck.cs` | 100 | 30 | 0 | 0 | 60 | Unit tests reach both outcomes; guard tests the constructor; internal type with no contract surface; integration starts a real host. |
-| `Transactions/MongoSessionAccessor.cs` | 95 | 2 | 55 | 50 | 75 | The current manifest numbers, unchanged file; listed because the behavior now drives it. |
+| `Transactions/MongoSessionAccessor.cs` | 95 | 2 | 55 | 50 | 75 | The current manifest numbers; only a message and remarks change, covered by the existing accessor tests. |
 
 </details>
 
@@ -350,7 +380,7 @@ REFERENCE FILES: src/Encina.Messaging/TransactionPipelineBehavior.cs, src/Encina
 
 ```text
 CONTEXT: Issue #2988, plan Phase 2; PR 1 is merged. Apply the maintainer's answers to choices 2 to 7 first.
-TASK: Add EncinaMongoDbOptions.UseTransactions, register the transaction behavior before the messaging patterns, add the source startup check, extend the health check, and prove it on a real replica set and a real standalone server.
+TASK: Add EncinaMongoDbOptions.UseTransactions, register MongoTransactionPipelineBehavior with TryAddEnumerable before the messaging patterns, add the source startup check, extend the health check, and prove it on a real replica set and a real standalone server.
 KEY RULES: fail closed on standalone; no commit retry; no store changes (#2987); integration through the shared MongoDB-ReplicaSet and MongoDB collections, never a new per-class fixture and never a .md; never log EncinaError.Message; PublicAPI lines; changelog through mechanical-fixer; CRAP <= 10; max 15 files and 1500 lines.
 REFERENCE FILES: src/Encina.MongoDB/ServiceCollectionExtensions.cs, src/Encina.MongoDB/Transactions/MongoSessionAccessor.cs, src/Encina.MongoDB/Health/MongoDbHealthCheck.cs, tests/Encina.IntegrationTests/Infrastructure/MongoDB/Outbox/OutboxAtomicityMongoDBTests.cs
 ```
@@ -402,7 +432,7 @@ REFERENCE FILES: docs/features/transactional-outbox.md, src/Encina.MongoDB/READM
 | Component | Location | Usage |
 |-----------|----------|-------|
 | `ITransactionLeaseSource`, `ITransactionLease`, `TransactionErrors` | `src/Encina.Messaging/Transactions/` | The contract |
-| `TransactionPipelineBehavior<,>` | `src/Encina.Messaging/TransactionPipelineBehavior.cs` | Commit and rollback flow |
+| `TransactionPipelineBehavior<,>` | `src/Encina.Messaging/TransactionPipelineBehavior.cs` | The commit and rollback flow the MongoDB behavior follows |
 | `MongoSessionAccessor`, `IMongoSessionAccessor` | `src/Encina.MongoDB/Transactions/` | Source and session |
 | `AddOutboxInboxSagaSchedulingServices` | `src/Encina.Messaging/MessagingServiceCollectionExtensions.cs` | Registers outbox and inbox after the transaction behavior |
 | `TransactionActivitySource`, `MessagingLog` transaction methods | `src/Encina.Messaging/` | Telemetry, unchanged |
@@ -418,9 +448,9 @@ REFERENCE FILES: docs/features/transactional-outbox.md, src/Encina.MongoDB/READM
 
 | Category | Files | Notes |
 |----------|-------|-------|
-| Production | 5 | Behavior, options, registration, startup check, health check |
-| Tests | 12 | Four Messaging files, eight MongoDB files |
-| PublicAPI, manifests, changelog | 6 | Two PublicAPI, two manifests, two fragments |
+| Production | 6 | Behavior, options, registration, startup check, health check, accessor message |
+| Tests | 11 | Behavior unit, guard, contract, property and integration; options, registration and health unit; three more guard files |
+| PublicAPI, manifest, changelog | 3 | One of each |
 | Docs and justifications | 6 | MongoDB README, outbox page, two ADRs, two justification files |
 
 Changes per PR: 8, 15, 6.
@@ -434,8 +464,8 @@ Changes per PR: 8, 15, 6.
 
 ```text
 PROJECT CONTEXT: Encina, .NET 10, pre-1.0. Issue #2988: UseTransactions on MongoDB over the shared transaction lease. Plan docs/plans/mongodb-transaction-pipeline-behavior-implementation-plan-2988.md.
-IMPLEMENTATION OVERVIEW: PR 1 behavior on ITransactionLeaseSource; PR 2 MongoDB option, registration, startup and health checks, tests; PR 3 docs and ADR amendments.
-KEY PATTERNS: fail closed on standalone; first participant owns the lease; no commit retry; transaction before outbox and inbox; real replica-set and standalone tests with shared collections; per-flag manifest targets; CRAP <= 10; max 15 files and 1500 lines per PR.
+IMPLEMENTATION OVERVIEW: PR 1 MongoDB behavior on IMongoSessionAccessor; PR 2 MongoDB option, registration, startup and health checks, tests; PR 3 docs and ADR amendments.
+KEY PATTERNS: a behavior runs only on its own provider's source, never the first registered one; fail closed on standalone; first participant owns the lease; no commit retry; transaction before outbox and inbox; real replica-set and standalone tests with shared collections; per-flag manifest targets; CRAP <= 10; max 15 files and 1500 lines per PR.
 REFERENCE FILES: src/Encina.Messaging/TransactionPipelineBehavior.cs, src/Encina.MongoDB/Transactions/MongoSessionAccessor.cs, src/Encina.MongoDB/ServiceCollectionExtensions.cs, docs/architecture/adr/037-transactional-outbox.md
 ```
 
@@ -458,7 +488,7 @@ REFERENCE FILES: src/Encina.Messaging/TransactionPipelineBehavior.cs, src/Encina
 | 9 | Idempotency | ✅ | The inbox processed mark joins the transaction for every request (ADR-048); limit in choice 6. |
 | 10 | Multi-Tenancy | ⏭️ | Tenant database routing is #3676 and #1257; the session comes from the registered client. |
 | 11 | Module Isolation | ❌ | Same client; module databases are reached through the same session. |
-| 12 | Audit Trail | ❌ | No operator action; audit stores stay outside the session on purpose (#2987). |
+| 12 | Audit Trail | ❌ | No operator action. This supersedes the issue's "Deferred (#1934)": #1934 is closed, and which MongoDB audit stores join or stay independent is #2987. |
 
 ---
 
@@ -469,9 +499,10 @@ REFERENCE FILES: src/Encina.Messaging/TransactionPipelineBehavior.cs, src/Encina
 | #718 MongoDB slice | Merged (the issue stays open) | Provides the accessor and the lease |
 | #2987 | Open | Which other stores join (choice 5) |
 | #2382 and its remaining rows | Planned | Later home of the startup rules (choice 3) |
-| #2184 | Planned | Adds `[PipelineStage]` to the behavior |
+| #2184 | Planned | The MongoDB behavior needs the `Transaction` stage attribute |
 | #2826 | Open | Recoverability must be registered outside the transaction |
-| #2383 plan | Planned | Forbids this behavior with Marten; unchanged under choice 1 option A, one more type under B |
+| #2383 plan | Planned | Forbids the transaction behaviors with Marten; the MongoDB type joins its list under choice 1 option A or B |
+| Outbox behavior on the neutral source | Follow-up issue file | Defect on `main` in mixed containers; independent of this feature |
 | #720 plan | Planned | Under its recommended option a saga compensation inside this behavior is refused; the same applies on MongoDB |
 | #2559 | Open | Duplicate deliveries still write outbox rows; unchanged here |
 
