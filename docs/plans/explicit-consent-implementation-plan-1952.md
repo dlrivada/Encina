@@ -655,8 +655,8 @@ event-sourced on Marten. Issue #1952 records explicit consent and enforces it fo
 49(1)(a).
 
 IMPLEMENTATION OVERVIEW:
-Phase 1 model, events, aggregate, projection. Phase 2 service and options. Phase 3 GDPR contract, ground attribute,
-errors. Phase 4 lawful-basis gate and telemetry. Phase 5 end-to-end tests and documentation.
+Phase 1 model, events, aggregate, projection. Phase 2 service; 2b unused option. Phase 3 GDPR contract, ground
+attribute, errors. Phase 4 lawful-basis gate, telemetry and end-to-end test (after #4953). Phase 5 documentation.
 
 KEY PATTERNS:
 - Standard is the default everywhere; explicitness is only ever stated, never inferred.
@@ -703,12 +703,13 @@ REFERENCE FILES:
 | #1196 Art. 9(2) conditions | Open, planned | Blocks the Art. 9(2)(a) part of Phase 4 |
 | #3420 slice (`FailedPrecondition`) | Open, decided | Not blocking; marker rule of Design Choice 8 |
 | #1197, #1199, #1255 | Open, planned | Same files; order the merges |
-| Consent cache invalidation is fire-and-forget (`DefaultConsentService.InvalidateCache`) | Follow-up issue file | A stale cached model can report a downgraded or withdrawn consent for up to its 5-minute TTL when the removal fails. Not introduced here, but it affects this gate |
+| #4953 (consent cache invalidation is discarded) | Open | **Blocks Phase 4.** When the removal fails, a withdrawn or downgraded consent stays cached for up to 5 minutes and the explicit check would pass on it. The #4953 fix must ensure the check cannot pass on that stale model; only logging the failure is not enough for this gate. Phases 1 to 3 do not wait. Order: #1920 and #4953, then Phase 4 |
 
 ---
 
 ## Next Steps
 
-1. Maintainer answers Design Choices 2, 3, 4, 5, 6 and 11 when work starts; record them in a `Maintainer Decisions` section.
-2. Open the follow-up for the cache invalidation.
-3. Brief Phase 1; Phases 1 to 3 do not wait for #1920 or #1196.
+1. Maintainer answers Design Choices 2, 3, 4, 5, 6, 11 and 12 when work starts; record them in a `Maintainer Decisions` section.
+2. Comment on #3420 to add `gdpr.explicit_consent_required` to its `FailedPrecondition` list.
+3. Comment on #1351: the consent cache key also holds the subject id in clear, beyond the escaping it covers.
+4. Brief Phase 1; Phases 1 to 3 do not wait for #1920, #1196 or #4953.
