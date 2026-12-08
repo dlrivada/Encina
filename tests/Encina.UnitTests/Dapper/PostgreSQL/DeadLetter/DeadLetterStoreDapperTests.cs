@@ -4,6 +4,7 @@ using Encina.Dapper.MySQL.TypeHandlers;
 using Encina.Dapper.PostgreSQL.DeadLetter;
 using Encina.Messaging.DeadLetter;
 using Encina.Testing.Shouldly;
+using Encina.UnitTests.Security.Audit.Relational;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Time.Testing;
 
@@ -49,7 +50,7 @@ public sealed class DeadLetterStoreDapperTests : IAsyncDisposable
     private static async Task<string> Code<T>(Task<Either<EncinaError, T>> task) =>
         (await task).Match(_ => string.Empty, error => error.GetCode().IfNone(string.Empty));
 
-    private async Task<DeadLetterStoreDapper> CreateStoreAsync(string tableName = "DeadLetterMessages")
+    private async Task<DeadLetterStoreDapper> CreateStoreAsync()
     {
         await _connection.OpenAsync();
         await using var command = _connection.CreateCommand();
@@ -63,7 +64,7 @@ public sealed class DeadLetterStoreDapperTests : IAsyncDisposable
                 UNIQUE (SourcePattern, SourceMessageId));
             """;
         await command.ExecuteNonQueryAsync();
-        return new DeadLetterStoreDapper(_connection, tableName, _clock);
+        return new DeadLetterStoreDapper(_connection, timeProvider: _clock);
     }
 
     private static DeadLetterMessage NewMessage(
@@ -231,14 +232,25 @@ public sealed class DeadLetterStoreDapperTests : IAsyncDisposable
         Stored(await store.GetAsync(unspecified.Id)).FirstFailedAtUtc.ShouldBe(Start);
     }
 
-    [Fact]
-    public async Task AddAsync_SchemaQualifiedTable_QuotesEveryPart()
+    // SQLite accepts the name quoted or not, so the quoting is asserted on the SQL a recording connection receives.
+    [Theory]
+    [InlineData("DeadLetterMessages", "\"DeadLetterMessages\"")]
+    [InlineData("messaging.DeadLetters", "\"messaging\".\"DeadLetters\"")]
+    [InlineData("[messaging].[DeadLetters]", "\"messaging\".\"DeadLetters\"")]
+    [InlineData("messaging.[DeadLetters]", "\"messaging\".\"DeadLetters\"")]
+    public async Task Statements_TableName_QuotesEveryPart(string tableName, string quoted)
     {
-        var store = await CreateStoreAsync("[main].[DeadLetterMessages]");
-        var message = NewMessage();
+        var connection = new RecordingDbConnection();
+        var store = new DeadLetterStoreDapper(connection, tableName);
 
-        (await store.AddAsync(message)).ShouldBeRight().ShouldBeTrue();
-        Stored(await store.GetAsync(message.Id)).Id.ShouldBe(message.Id);
+        (await store.AddAsync(NewMessage())).ShouldBeRight();
+        (await store.GetAsync(Guid.NewGuid())).ShouldBeRight();
+        (await store.DeleteAsync(Guid.NewGuid())).ShouldBeRight();
+
+        connection.Executed.Count.ShouldBe(3);
+        connection.Executed[0].CommandText.ShouldStartWith($"INSERT INTO {quoted} (\"Id\", ");
+        connection.Executed[1].CommandText.ShouldEndWith($" FROM {quoted} WHERE \"Id\" = @Id");
+        connection.Executed[2].CommandText.ShouldBe($"DELETE FROM {quoted} WHERE \"Id\" = @Id");
     }
 
     [Fact]

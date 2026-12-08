@@ -496,11 +496,14 @@ All providers implement the same `IProcessingActivityRegistry` interface, making
 |------|---------|
 | `gdpr.lawful_basis_not_declared` | Request processes personal data without a declared lawful basis |
 | `gdpr.consent_not_found` | No active consent found for the data subject and purpose |
+| `gdpr.subject_id_missing` | The data subject of a consent-based request could not be determined (`InvalidRequest`, HTTP 400; factory `GDPRErrors.SubjectIdMissing`) |
 | `gdpr.consent_provider_not_registered` | `IConsentStatusProvider` required but not registered |
 | `gdpr.lia_not_found` | Referenced LIA record does not exist |
 | `gdpr.lia_not_approved` | Referenced LIA exists but outcome is not `Approved` |
 | `gdpr.lawful_basis_store_error` | Error accessing the lawful basis registry store |
 | `gdpr.lia_store_error` | Error accessing the LIA store |
+
+`LawfulBasisValidationPipelineBehavior` (package `Encina.Compliance.LawfulBasis`) does not return `gdpr.subject_id_missing` yet: when it cannot extract the subject ID it still returns `gdpr.consent_not_found`, until [#4779](https://github.com/dlrivada/Encina/issues/4779).
 
 ## Custom Implementations
 
