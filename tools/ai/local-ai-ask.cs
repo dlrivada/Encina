@@ -156,7 +156,7 @@ if (!healthy)
 
 var body = new JsonObject
 {
-    ["model"] = "qwen3.8-27b",
+    ["model"] = "muse-glimmer-30b",
     ["messages"] = new JsonArray(
         new JsonObject { ["role"] = "system", ["content"] = systemPrompt },
         new JsonObject { ["role"] = "user", ["content"] = sb.ToString() }),

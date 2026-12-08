@@ -14,9 +14,11 @@ This document is **not permanently normative**. It is a routing hypothesis, to b
 
 ## 2. Local AI setup (reference)
 
-- Models: Qwen 3.6 (fast, ~65–100 tok/s with MTP speculative decoding) and Qwen 3.8 27B (slower, ~60–70 tok/s, but with observably deeper investigation).
+> **Current model (2026-12-08):** Muse Glimmer 30B (`Q4_K_M`, low reasoning strength, DFlash drafter) on the llama.cpp-next build, served by `llama-server` on `127.0.0.1:8080` under the alias `muse-glimmer-30b`. It replaced Qwen 3.8 27B after a blind A/B recorded in [`local-ai-model-selection-2026-12.md`](local-ai-model-selection-2026-12.md). Qwen 3.6, Qwen 3.8 and every Ollama model were deleted. The rest of this section and §2.1 record the earlier Qwen setup and its measured limits (dated 2026-09-22); the limits are still the safe assumption until measured again.
+
+- Models (until 2026-12-08): Qwen 3.6 (fast, ~65–100 tok/s with MTP speculative decoding) and Qwen 3.8 27B (slower, ~60–70 tok/s, but with observably deeper investigation).
 - Engine: `llama-server` (llama.cpp built with CUDA) on a single local consumer GPU, with MTP speculative decoding enabled.
-- Orchestration: opencode, pointing at both Ollama and the local `llama-server` through OpenAI-compatible providers. Role prompts live in `.opencode/agents/`, rule-like knowledge in `.opencode/skills/`.
+- Orchestration: opencode, pointing at the local `llama-server` through an OpenAI-compatible provider (until 2026-12-08 also at Ollama). Role prompts live in `.opencode/agents/`, rule-like knowledge in `.opencode/skills/`.
 - Known limitations, verified empirically (not theoretical):
   - It may skip parts of a multi-point instruction unless the points are enumerated explicitly.
   - On very open-ended research tasks it can enter a re-exploration loop after context compaction. Partially mitigated by opencode ≥ 1.18.31, which recognises the `llama-server` error pattern as a context overflow instead of retrying indefinitely.
