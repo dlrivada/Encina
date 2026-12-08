@@ -520,7 +520,7 @@ internal sealed class DefaultDPAService : IDPAService
         catch (InvalidOperationException ex)
         {
             _logger.DPAUpdateFailed(dpaId.ToString(), ex.GetType().Name);
-            return ProcessorAgreementErrors.ValidationFailed(dpaId.ToString(), ex.Message);
+            return ProcessorAgreementErrors.InvalidStateTransition(dpaId.ToString(), operation);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
