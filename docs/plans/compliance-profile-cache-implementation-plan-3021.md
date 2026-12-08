@@ -192,7 +192,7 @@ Cache keys are visible to operators and monitoring, and a subject id is personal
 
 - The gate fails closed and the cache must never narrow beyond the live answer (AGENTS.md §3, SPEC-002 INV-005). A `Left` from the inner resolver already becomes the full profile in the #686 service (#686 Design Choice 6).
 - A cached entry that cannot be deserialized or has an unknown format version is a miss. Cancellation propagates.
-- A `null` profile, `ComplianceContext` with no tenant, subject and request type (the health-check probe of #686 Phase 8) bypasses the cache, so the probe tests the inner resolver.
+- A `ComplianceContext` with no tenant, subject and request type (the health-check probe of #686 Phase 8) bypasses the cache, so the probe tests the inner resolver.
 
 **Class:** Settled
 **Settled by:** AGENTS.md §3 (compliance gates fail closed); SPEC-002 INV-005; #3021 issue body, Design choice 1
@@ -245,7 +245,7 @@ Cache keys are visible to operators and monitoring, and a subject id is personal
 
 ## Implementation Phases
 
-Every phase waits for #686 phases 1 to 3a and 8. No new `EncinaError` code is introduced, so ADR-062 needs no new category: the inner resolver's errors pass through unchanged.
+Every phase waits for #686 phases 1 to 3a and 8. The inner resolver's errors pass through unchanged. The only new `EncinaError` code is `compliance.profile_cache_invalidation_failed`, category `Internal` (ADR-062 R4), returned by the invalidator.
 
 ### Phase 1: Key Builder, Cached Shape and Options
 
@@ -309,7 +309,7 @@ REFERENCE FILES:
 <summary><strong>Tasks</strong></summary>
 
 1. `Caching/CachingComplianceApplicabilityResolver.cs`: `sealed class : IComplianceApplicabilityResolver` (and `IComplianceContextReader` forwarding the inner `Reads`, so the #686 options validator keeps working). Ctor: `IComplianceApplicabilityResolver inner`, `ICacheProvider cache`, `IOptions<ComplianceApplicabilityOptions>`, `ILogger<...>`. `ResolveAsync`: bypass check → read or create the tenant generation token → build key → `GetAsync<CachedComplianceProfile>` → on miss call inner → `SetAsync` with the TTL only for `Right`.
-2. `Caching/IComplianceProfileCacheInvalidator.cs`: `ValueTask<Either<EncinaError, Unit>> InvalidateTenantAsync(string? tenantId, CancellationToken)`; and `Caching/ComplianceProfileCacheInvalidator.cs` writing a new random token. A cache failure returns `Left` with the existing code pattern of #686 errors and `ErrorCategory.Internal` (ADR-062 R4), so the caller knows the invalidation did not happen. The code is `compliance.profile_cache_invalidation_failed`.
+2. `Caching/IComplianceProfileCacheInvalidator.cs`: `ValueTask<Either<EncinaError, Unit>> InvalidateTenantAsync(string? tenantId, CancellationToken)`; and `Caching/ComplianceProfileCacheInvalidator.cs` writing a new random token. A cache failure returns `Left` `compliance.profile_cache_invalidation_failed` (`ErrorCategory.Internal`), so the caller knows the invalidation did not happen. Design Choice 4 options B or C change or remove this task.
 3. `Diagnostics/ComplianceProfileCacheDiagnostics.cs`: counters `encina.compliance.profile_cache.hits` and `.misses`, `.errors`; activity `encina.compliance.profile_cache.resolve` with `cache.result` (`hit`, `miss`, `bypass`, `error`). `encina.tenant_id` on spans and metrics only when multi-tenancy is on (ADR-054 D4).
 4. Log messages in the #686 log class: cache hit (Debug), cache read failed (Warning, exception through `ForLogging()`), cache write failed (Warning), entry discarded (Warning), tenant invalidated (Information).
 5. `ComplianceApplicabilityOptions.cs`: `CacheResolvedProfiles(Action<ComplianceProfileCacheOptions>?)`.
