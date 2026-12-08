@@ -366,9 +366,9 @@ src/Encina.Security.ABAC/DecisionAudit/AuditStoreABACDecisionRecorder.cs, src/En
 
 | File | Unit | Guard | Contract | Integration | Justification and guard test |
 |------|-----:|------:|---------:|------------:|------------------------------|
-| `SecurityPipelineBehavior.cs` | 90 | 70 | 60 | 0 | Manifest values kept; `SecurityPipelineBehaviorGuardTests` extended |
-| `SecurityErrors.cs` | 95 | 80 | 95 | 0 | Manifest values kept; `SecurityErrorsGuardTests` calls the new factory |
-| `ServiceCollectionExtensions.cs` (Security) | 90 | 80 | 95 | 0 | Manifest values kept; its guard test |
+| `SecurityPipelineBehavior.cs` | 90 | 70 | 60 | 0 | Manifest values kept; `tests/Encina.GuardTests/Security/Core/SecurityCoreGuardTests.cs` extended |
+| `SecurityErrors.cs` | 95 | 80 | 95 | 0 | Manifest values kept; `SecurityCoreGuardTests` calls the new factory |
+| `ServiceCollectionExtensions.cs` (Security) | 90 | 80 | 95 | 0 | Manifest guard and contract values kept; `SecurityCoreGuardTests` |
 | `SecurityOptions.cs` | 100 | 0 | 0 | 0 | Properties only, no guarded parameters |
 | `SecurityDecisionRecord.cs`, failure mode, interface | 100 | 0 | 0 | 0 | No executable guard code |
 | `SecurityDecisionAuditStartupCheck.cs` | 100 | 80 | 0 | 40 | `SecurityDecisionAuditStartupCheckGuardTests` |
