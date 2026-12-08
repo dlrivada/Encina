@@ -155,7 +155,7 @@ Agentic execution, from the run log: `q38-base` used 13 to 19 tools per case in 
 
 `mu-low-dflash` is the only configuration with zero missing facts and zero wrong facts in both agentic suites. It has few omissions there (5 in S and 6 in P; only `q38-base` has fewer in P, with 3), and it is 2 to 3.5 times faster than `q38-base` in the agentic suites (51.2 s against 116.6 s in S, 55.1 s against 190.5 s in P). In writing it is second on missing facts (30, after `q4-think-mtp2` with 14) and ties for fewest wrong facts (18), but it has the most omitted instruction points of the four local configurations (14). `q4-think-mtp2` is the best at writing but collapses in agentic work.
 
-The maintainer chose `mu-low-dflash` on 2026-12-08. Production was switched the same day. The other models (Qwen 3.8, Qwen4, Gemma 4 and the Muse XL quant, about 96 GiB of GGUF files) and every Ollama model were deleted; `model-inventory-before-cleanup.csv` in the archive lists what existed.
+The maintainer chose `mu-low-dflash` on 2026-12-08. Production was switched the same day. The other models (Qwen 3.8, Qwen4, Gemma 4 and the Muse XL quant, about 96 GiB of GGUF files) and every Ollama model were deleted; `model-inventory-before-cleanup.csv` in the archive lists what existed. The Ollama models were listed with `ollama list` and removed with `ollama rm` on 2026-12-08 (qwen36-nothink, encina-qwen3.6, Qwen3.6-27B-MTP, Qwen3.6-35B-A3B coder, qwen3.6, qwen2.5, phi4, qwq, deepseek-r1); `model-inventory-before-cleanup.csv` only covers the GGUF folder.
 
 ### Production command now
 
@@ -165,7 +165,7 @@ It uses the llama.cpp-next build, which supports `draft-dflash`:
 C:\IA\llama.cpp-next\build\bin\Release\llama-server.exe -m <models>\Muse-Glimmer-30B-GGUF\Muse-Glimmer-30B-KQuant-17GB-Q4_K_M.gguf --alias muse-glimmer-30b -ngl 99 -c 32768 -fa on -ctk q8_0 -ctv q8_0 -np 1 --jinja --chat-template-kwargs '{"reasoning_strength":"low"}' --spec-type draft-dflash -md <models>\Muse-Glimmer-30B-GGUF\dflash-Muse-Glimmer-30B-Q4_K_M.gguf -ngld 99 --temp 1.0 --top-p 0.95 --top-k 64 -n 8192 --host 127.0.0.1 --port 8080
 ```
 
-With the context at 32768, `nvidia-smi` read 22,578 MiB of GPU memory in use right after the smoke test on 2026-12-08, about 2.9 GB of which is the desktop's own baseline (see the VRAM row of the incidents table). A smoke test with the old request shape (model `qwen3.8-27b`, `enable_thinking=false`) answered correctly: `llama-server` serves its single model whatever the request names.
+With the context at 32768, `nvidia-smi` read 22,578 MiB of GPU memory in use right after the smoke test on 2026-12-08, about 2.9 GB of which is the desktop's own baseline (see the VRAM row of the incidents table). A smoke test with the old request shape (model `qwen3.8-27b`, `enable_thinking=false`) answered correctly: `llama-server` serves its single model whatever the request names. Both were observed in the orchestrator session that switched production and are not part of the archive.
 
 ## 10. Raw data
 

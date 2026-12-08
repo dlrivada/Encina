@@ -7,7 +7,9 @@
 //                                              [--engine local|standin|auto] [--state-file <file>]
 //
 // - The brief is the user message; each --input file is appended as a fenced block (path + content).
-// - Thinking is disabled per request (chat_template_kwargs.enable_thinking=false), as the maintainer's trials require.
+// - The request sends chat_template_kwargs.enable_thinking=false (honoured by Qwen-family templates). The current model,
+//   Muse Glimmer 30B, always reasons at the strength set on the server (reasoning_strength: low) and ignores that flag,
+//   so callers must leave room for reasoning in --max-tokens.
 // - The reply is written to --out (default artifacts/local-ai/out/<task>.md) and a CSV line is appended to
 //   artifacts/local-ai/ledger.csv: timestampUtc, task, promptTokens, completionTokens, seconds, tokensPerSecond, outFile.
 // - The health check is retried up to --health-attempts times (default 6), --health-wait-seconds apart
