@@ -179,8 +179,8 @@ A wins while BFF hosts normally run operation auditing. B wins if the gateway mu
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `Action` = `Aggregate`, `EntityType` = route template, `EntityId` null, user, tenant, correlation id, times, steps; no IP, user agent or payload** | Minimal personal data; matches "no header values" | No client address for investigations |
-| **B) Also IP address and user agent, as pipeline entries have** | Investigation value | More personal data in a second row |
+| **A) `Action` = `Aggregate`, `EntityType` = route template, `EntityId` null, user, tenant, correlation id, times, the client type in `Metadata["bff.client_type"]` and the steps; no IP, user agent or payload** | Minimal personal data; every field the issue lists; matches "no header values" | No client address for investigations |
+| **B) The fields of A plus IP address and user agent, as pipeline entries have** | Investigation value | More personal data in a second row |
 
 ### Chosen Option: **A - minimal** (recommended, pending the maintainer)
 
@@ -274,7 +274,29 @@ A wins for "which backends were touched", the issue's question. B wins where eve
 </details>
 
 <details>
-<summary><strong>13. Which store, and what never enters it</strong></summary>
+<summary><strong>13. Metric names (Dilemma D13)</strong></summary>
+
+The issue names `encina.bff.aggregations_audited_total` and `encina.bff.audit_failures_total`; ADR-054 decision 4 forbids the `_total` suffix under every option. The issue's span `encina.bff.audit` with the attribute `bff.outcome` is planned as written.
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Two counters, the issue's names without the suffix: `encina.bff.aggregations_audited` and `encina.bff.audit_failures`** | Matches the issue; a failure alert is one metric | Two instruments for one operation |
+| **B) One counter `encina.bff.audits` with the tag `outcome`** | One instrument; ratio from one series | Differs from the names the issue asks for |
+
+### Chosen Option: **A - two counters** (recommended, pending the maintainer)
+
+### Rationale
+
+A wins when dashboards follow the issue. B wins when the meter should stay small.
+
+- Class: Dilemma
+
+</details>
+
+<details>
+<summary><strong>14. Which store, and what never enters it</strong></summary>
 
 ### Options Considered
 
@@ -295,23 +317,44 @@ The issue defines the feature as a record in the operation store, ADR-036 fixes 
 </details>
 
 <details>
-<summary><strong>14. Startup, time and scope of the write</strong></summary>
+<summary><strong>15. Missing store and the clock</strong></summary>
 
 ### Options Considered
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) An enabled gateway audit with no `IOperationAuditStore` fails at startup; times from `TimeProvider`; the store is resolved in a new scope per write and the write ignores the request's cancellation** | Same as the existing behavior; a cancelled request is still recorded | The store owns its own timeout |
-| **B) Skip silently when no store, or inject the store into a singleton and pass the request token** | Simpler | Missing evidence; captive scoped dependency; cancelled requests unrecorded |
+| **A) An enabled gateway audit with no `IOperationAuditStore` fails at startup; times come from `TimeProvider`** | Complies | A host must register a store to use the option |
+| **B) Skip silently when no store; read the system clock** | Simpler | Missing evidence; untestable time |
 
 ### Chosen Option: **A**
 
 ### Rationale
 
-Registration completeness and the injected clock are binding rules, and the write semantics are those of `AuditPipelineBehavior`.
+Registration completeness and the injected clock are binding rules.
 
 - Class: Settled
-- Settled by: AGENTS.md section 3 (registration completeness, `TimeProvider`); ADR-036 (`AuditPipelineBehavior` is the operation audit writer)
+- Settled by: AGENTS.md section 3 (registration completeness, `TimeProvider`)
+
+</details>
+
+<details>
+<summary><strong>16. Scope, cancellation and transaction of the write</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) As `AuditPipelineBehavior` does: the store is resolved in a new scope per write, the write passes `CancellationToken.None`, and an ambient `System.Transactions` transaction is suppressed** | A cancelled or rolled-back request is still recorded | The store owns its own timeout |
+| **B) Inject the store, pass the request token and enlist** | Simpler | Captive scoped dependency; the row is lost with the request |
+
+### Chosen Option: **A**
+
+### Rationale
+
+It is the convention of the existing operation audit writer (`AuditPipelineBehavior.RecordAuditEntryAsync` and `WriteEntryAsync`).
+
+- Class: Trivial
+- Settled by: ADR-036 (the operation audit writers); `src/Encina.Security.Audit/AuditPipelineBehavior.cs` (`WriteEntryAsync`)
 
 </details>
 
@@ -321,17 +364,17 @@ Registration completeness and the injected clock are binding rules, and the writ
 
 Written for the recommended options. A different answer to D1, D2 or D7 changes the file list: re-plan. One pull request per phase, merged in order.
 
-### Phase 1: Entry builder and recorder (PR 1, 10 files)
+### Phase 1: Entry builder and recorder (PR 1, 11 files)
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
 1. `src/Encina.BFF/Encina.BFF.csproj`: reference `Encina.Security.Audit`.
 2. `Audit/BffAuditEntryBuilder.cs`: `internal static class`; `OperationAuditEntry Build(BffAuditSnapshot snapshot)`; `Audit/BffAuditSnapshot.cs`: record of client type, route template, steps (name, outcome), error (code and category), user, tenant, correlation id, start and end.
-3. `Audit/BffAuditRecorder.cs`: `internal sealed class (IServiceScopeFactory, IOptions<OperationAuditOptions>, ILogger<BffAuditRecorder>)`; `Task<Either<EncinaError, Unit>> RecordAsync(BffAuditSnapshot)`; writes with `CancellationToken.None`; a `Left` or exception from the store becomes `OperationAuditErrors.WriteFailed` under `FailClosed` and a logged success under `BestEffort`.
-4. `Diagnostics/BffLog.cs`: 6865 write failed (error code), 6866 write threw (`ForLogging()`). `Diagnostics/BffDiagnostics.cs`: counter `encina.bff.audits` (tag `outcome` = `written` or `failed`; tenant tag only when tenancy is on).
+3. `Audit/BffAuditRecorder.cs`: `internal sealed class (IServiceScopeFactory, IOptions<OperationAuditOptions>, ILogger<BffAuditRecorder>, MultiTenancyMarker? multiTenancy = null)`; `Task<Either<EncinaError, Unit>> RecordAsync(BffAuditSnapshot)`; writes inside `TransactionScope(TransactionScopeOption.Suppress, TransactionScopeAsyncFlowOption.Enabled)`, in a new scope, with `CancellationToken.None`; a `Left` or exception from the store becomes `OperationAuditErrors.WriteFailed` under `FailClosed` and a logged success under `BestEffort`.
+4. `Diagnostics/BffLog.cs`: 6865 write failed (error code), 6866 write threw (`ForLogging()`). `Diagnostics/BffDiagnostics.cs`: the counters of choice 13 and the span `encina.bff.audit` (attribute `bff.outcome`), emitted by the recorder; the tenant tag and attribute only when the marker says tenancy is on.
 5. Manifest.
-6. Tests: `BffAuditEntryBuilderTests.cs`, `BffAuditRecorderTests.cs` (unit; a fake store returning `Left` and throwing, both failure modes), `BffAuditGuardTests.cs`.
+6. Tests: `BffAuditEntryBuilderTests.cs` (unit, asserts `bff.client_type`), `BffAuditRecorderTests.cs` (unit; a fake store returning `Left` and throwing, both failure modes; an ambient transaction that rolls back does not take the entry with it; counters and span through listeners), `BffAuditGuardTests.cs`, `tests/Encina.ContractTests/BFF/BffAuditEntryContractTests.cs` (the real builder and recorder against the real `InMemoryOperationAuditStore`: the entry read back holds every field, including client type and steps).
 
 </details>
 
@@ -339,7 +382,7 @@ Written for the recommended options. A different answer to D1, D2 or D7 changes 
 <summary><strong>Prompt for AI Agents — Phase 1</strong></summary>
 
 ```text
-CONTEXT: Issue #3619 on Encina.BFF (#383). Dilemmas D1-D12 must be answered first.
+CONTEXT: Issue #3619 on Encina.BFF (#383). Dilemmas D1-D13 must be answered first.
 TASK: Execute the Phase 1 "Tasks" list.
 KEY RULES: no message, payload or header value in the entry or logs; resolve the store in a new scope; TimeProvider; guard tests in Encina.GuardTests; CRAP <= 10; at most 15 files and 1500 lines.
 REFERENCE FILES: src/Encina.Security.Audit/AuditPipelineBehavior.cs, src/Encina.Security.Audit/OperationAuditEntry.cs, src/Encina.Security.Audit/OperationAuditErrors.cs
@@ -378,7 +421,7 @@ REFERENCE FILES: docs/plans/bff-api-gateway-implementation-plan-383.md, src/Enci
 <summary><strong>Tasks</strong></summary>
 
 1. `src/Encina.BFF/README.md` and the BFF guide (`docs-writer`): setup, the entry's fields, failure modes, the two-row note, that refusals before the aggregator are not recorded.
-2. Justification files: `tests/Encina.LoadTests/BFF/BffAudit.md`, `tests/Encina.BenchmarkTests/BFF/BffAudit.md`, `tests/Encina.PropertyTests/BFF/BffAudit.md`, `tests/Encina.ContractTests/BFF/BffAudit.md` (no new public interface).
+2. Justification files: `tests/Encina.LoadTests/BFF/BffAudit.md`, `tests/Encina.BenchmarkTests/BFF/BffAudit.md`, `tests/Encina.PropertyTests/BFF/BffAudit.md`. Contract tests are never justified away (AGENTS.md section 9); Phase 1 adds one.
 3. `docs/INVENTORY.md` row.
 
 </details>
@@ -402,8 +445,8 @@ Modified files keep the #383 targets. New files (`-` = not applicable):
 | File | Unit | Guard | Contract | Property | Integration | Justification |
 |------|:----:|:-----:|:--------:|:--------:|:-----------:|---------------|
 | `Audit/BffAuditSnapshot.cs` | 90 | 0 | - | - | - | A positional record with no argument checks |
-| `Audit/BffAuditEntryBuilder.cs` | 100 | 80 | - | - | - | Pure mapping; `BffAuditGuardTests` covers its null check |
-| `Audit/BffAuditRecorder.cs` | 95 | 80 | - | - | 70 | `BffAuditGuardTests` covers constructor and argument checks; the integration row lands in PR 2 |
+| `Audit/BffAuditEntryBuilder.cs` | 100 | 10 | 80 | - | - | A throw-only guard test reaches the null check, not the mapping body; unit and contract tests cover the mapping |
+| `Audit/BffAuditRecorder.cs` | 95 | 20 | 60 | - | 70 | A throw-only guard test reaches constructor and argument checks only; the contract test drives the success path; the integration row lands in PR 2 |
 
 ---
 
@@ -430,14 +473,14 @@ Modified files keep the #383 targets. New files (`-` = not applicable):
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.BFF` | `EventIdRanges.BFF` (6850-6879, registered by #383) | 6865-6866. 6850-6858 #383, 6859-6860 #199, 6861-6864 #3620. No new range; if #3620 has not merged, keep these ids reserved for it or renumber to the next free ids when it will not ship |
+| `Encina.BFF` | `EventIdRanges.BFF` (6850-6879, to be registered by #383) | 6865-6866. 6850-6858 #383, 6859-6860 #199, 6861-6864 #3620. No new range; if #3620 has not merged, keep these ids reserved for it or renumber to the next free ids when it will not ship |
 
 ### Estimated File Count
 
 | Category | Files | Notes |
 |----------|-------|-------|
 | Production | 11 | 3 new, 8 modified |
-| Tests | 9 | unit, guard, integration, 4 justifications |
+| Tests | 9 | unit, guard, contract, integration, 3 justifications |
 | PublicAPI, manifest, changelog, docs | 6 | |
 
 ---
@@ -450,7 +493,7 @@ Modified files keep the #383 targets. New files (`-` = not applicable):
 ```text
 PROJECT CONTEXT: Encina, .NET 10 / C# 14, pre-1.0, Either<EncinaError,T>, rules in AGENTS.md. Encina.BFF comes from #383.
 IMPLEMENTATION OVERVIEW: (1) snapshot, entry builder, recorder; (2) option, startup check, wiring; (3) documentation.
-KEY PATTERNS: Dilemmas D1-D12 pending the maintainer; error codes only; FailureMode of the operation audit; EventIds 6865-6866; guard tests in Encina.GuardTests.
+KEY PATTERNS: Dilemmas D1-D13 pending the maintainer; error codes only; FailureMode of the operation audit; EventIds 6865-6866; guard tests in Encina.GuardTests.
 REFERENCE FILES: docs/plans/bff-api-gateway-implementation-plan-383.md, src/Encina.Security.Audit/AuditPipelineBehavior.cs
 ```
 
@@ -463,13 +506,13 @@ REFERENCE FILES: docs/plans/bff-api-gateway-implementation-plan-383.md, src/Enci
 | # | Function | Status | Notes |
 |---|----------|--------|-------|
 | 1 | Caching | ❌ | An entry is never cached; cache hits of composed queries are design choice 12 |
-| 2 | OpenTelemetry | ✅ | Counter `encina.bff.audits` |
+| 2 | OpenTelemetry | ✅ | Counters of choice 13 and span `encina.bff.audit` |
 | 3 | Structured Logging | ✅ | EventIds 6865-6866 |
 | 4 | Health Checks | ❌ | `OperationAuditStoreHealthCheck` covers the store |
 | 5 | Validation | ✅ | Startup check of option, store and step names |
 | 6 | Resilience | ❌ | The store owns its retries and timeout |
 | 7 | Distributed Locks | ❌ | No shared state |
-| 8 | Transactions | ❌ | The write is outside any request transaction |
+| 8 | Transactions | ❌ | The write suppresses any ambient transaction (choice 16), so it is never part of one |
 | 9 | Idempotency | ❌ | A replayed client request is a new access and is recorded |
 | 10 | Multi-Tenancy | ✅ | `TenantId` from the request context; #383 denies a missing tenant |
 | 11 | Module Isolation | ❌ | The BFF aggregates across modules |
@@ -489,5 +532,5 @@ REFERENCE FILES: docs/plans/bff-api-gateway-implementation-plan-383.md, src/Enci
 
 ## Next Steps
 
-1. The maintainer answers D1-D12 when work starts, including that choice 3 A changes the issue's acceptance line; record them in `## Maintainer Decisions`.
+1. The maintainer answers D1-D13 when work starts, including that choice 3 A changes the issue's acceptance line; record them in `## Maintainer Decisions`.
 2. Open the three sub-issues after #383 merges.
