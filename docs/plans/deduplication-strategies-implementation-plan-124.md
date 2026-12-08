@@ -3,7 +3,7 @@
 > **Issue**: [#124](https://github.com/dlrivada/Encina/issues/124)
 > **Type**: Feature
 > **Verified against**: origin/main `123625a56` (2026-12-07); the repository targets `net11.0` (`Directory.Build.props`)
-> **Complexity**: Medium (6 phases, 10 database providers, 13 pull requests)
+> **Complexity**: Medium (6 phases, 10 database providers, 14 pull requests)
 > **Estimated Scope**: ~500-650 lines of production code + ~1,300-1,600 lines of tests
 
 ---
@@ -138,14 +138,14 @@ C is not viable and is rejected on that ground. A wins for messages with diction
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) The hash input includes the request type name and the tenant; with tenancy on and no tenant the request is refused; derived keys carry a reserved `dedup-sha256:` prefix and a context key with that prefix is refused** | Identical payloads of two tenants or two types never share a row; a caller cannot pre-compute a derived key and send it as its own | One more refusal case |
-| **B) Hash the payload only** | Shortest | Tenant B receives tenant A's cached response for an identical payload |
+| **A) Every derived key (content hash or custom resolver output) is hashed with the request type name and the tenant and carries a reserved `dedup-sha256:` prefix; with tenancy on and no tenant the request is refused; a context key with that prefix is refused on every inbox path that uses the context key, with or without an attribute** | Identical payloads or resolver keys of two tenants or two types never share a row; a caller cannot pre-compute a derived key and send it as its own | One more refusal case; a resolver cannot share a row across types or tenants |
+| **B) Hash the payload only, or store resolver output raw** | Shortest | Tenant B receives tenant A's cached response for an identical payload or business key |
 
 ### Chosen Option: **A — scoped, prefixed keys**
 
 ### Rationale
 
-`MessageId` is the table's only key today and carries no tenant ([#760](https://github.com/dlrivada/Encina/issues/760) adds it), so isolation must be inside the key. Segments are length-prefixed so that no two tuples concatenate to the same input.
+`MessageId` is the table's only key today and carries no tenant ([#760](https://github.com/dlrivada/Encina/issues/760) adds it), so isolation must be inside the key. Segments are length-prefixed so that no two tuples concatenate to the same input. Tenancy "on" means `MultiTenancyMarker` is registered. Raw context keys keep today's unscoped behaviour (#760); `InboxOrchestrator.ProcessAsync` stays callable by application code with any id.
 
 **Class:** Settled
 
@@ -220,15 +220,15 @@ A wins for redelivery protection; B wins to suppress a flapping alert source.
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) New `IInboxStore.ReclaimExpiredAsync`: one conditional update (`ProcessedAtUtc IS NOT NULL AND ExpiresAtUtc <= now`) that resets the row and returns whether this caller won; only for types that declare a window** | Atomic: one of two racing deliveries wins; in-flight rows are untouched | A new method on 8 stores, one fake, one decorator and two test doubles |
-| **B) `RemoveExpiredMessagesAsync` then `AddAsync`** | No contract change | `Remove` deletes by id without re-checking expiry, so a second instance can delete the fresh row and both execute |
+| **A) New `IInboxStore.ReclaimExpiredAsync`: one conditional update (`ProcessedAtUtc IS NOT NULL AND ExpiresAtUtc <= now`) that resets the row and returns whether this caller won; a loser that finds the row unprocessed returns a `Left` without running the handler; only for types that declare a window** | Atomic: one of two racing reclaims wins; in-flight rows are untouched | A new method on 8 stores, one fake, one decorator and two test doubles |
+| **B) `RemoveExpiredMessagesAsync` then `AddAsync`** | No contract change | `Remove` deletes by id without re-checking expiry in the six ADO.NET and Dapper stores and the fake (EF Core and MongoDB re-check), so a second instance can delete the fresh row and both execute |
 | **C) A, applied to every inbox request** | One expiry rule | Changes behaviour of existing idempotent requests: a very late redelivery would execute again |
 
 ### Chosen Option: **A — conditional reclaim for windowed types** (recommended, pending the maintainer)
 
 ### Rationale
 
-A wins on concurrency. B wins only if a single consumer instance is guaranteed. C wins if the maintainer wants "expired means absent" everywhere.
+A wins on concurrency. B wins only if a single consumer instance is guaranteed. C wins if the maintainer wants "expired means absent" everywhere. Under A and C the purge must also stop deleting a just-reclaimed row: the six ADO.NET and Dapper stores and `FakeInboxStore` gain the processed-and-expired predicate in `RemoveExpiredMessagesAsync` (Phase 2). A delivery that reads the row after another one reset it follows the normal unprocessed path, the same concurrency gap as for a new message today (#2401).
 
 **Class:** Dilemma
 
@@ -241,7 +241,7 @@ A wins on concurrency. B wins only if a single consumer instance is guaranteed. 
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `IIdempotentRequest` stays the gate; the attribute only refines it. A content-hash request is also deduplicated when sent from inside another dispatch** | One opt-in; nested content deduplication does what the attribute says | Attribute without marker does nothing unless a startup check reports it |
+| **A) `IIdempotentRequest` stays the gate; the attribute only refines it. A content-hash request is also deduplicated when sent from inside another dispatch** | One opt-in; nested content deduplication does what the attribute says | Attribute without marker does nothing unless it is detected and refused |
 | **B) The attribute alone enables** | Less ceremony | Two ways to opt in |
 | **C) A, but nested dispatch skips deduplication as it does today for a missing context key** | Consistent with the current remark on `InboxPipelineBehavior` | The declared content check silently does not run for nested sends |
 
@@ -249,20 +249,20 @@ A wins on concurrency. B wins only if a single consumer instance is guaranteed. 
 
 ### Rationale
 
-With A, `[Deduplicate]` on a type without the marker is a startup error (fail loudly instead of silently ignoring). C wins when the outer entry already covers all nested work.
+With A, `[Deduplicate]` on a type without the marker is refused with a `Left` on first use (fail loudly instead of silently ignoring; `RegisterInbox` receives no assemblies, so there is no type list to check at startup). C wins when the outer entry already covers all nested work.
 
 **Class:** Dilemma
 
 </details>
 
 <details>
-<summary><strong>12. Opt-in and failure semantics</strong></summary>
+<summary><strong>12. Failure semantics</strong></summary>
 
 ### Options Considered
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Nothing changes without the attribute; every hasher, resolver or store failure is a `Left` and the handler does not run** | Predictable, no silent re-execution | A broken resolver blocks its request type |
+| **A) Every hasher, resolver or store failure is a `Left` and the handler does not run** | Predictable, no silent re-execution | A broken resolver blocks its request type |
 | **B) Run the handler when deduplication fails** | Availability | Duplicates exactly when the protection is needed |
 
 ### Chosen Option: **A**
@@ -273,7 +273,7 @@ Exceptions thrown by an application resolver are turned into `Left` with the cod
 
 **Class:** Settled
 
-**Settled by:** AGENTS.md section 1 (every feature opt-in) and section 3 (errors are never swallowed; `Either<EncinaError, T>`)
+**Settled by:** AGENTS.md section 3 (errors are never swallowed; `Either<EncinaError, T>`)
 
 </details>
 
@@ -319,8 +319,8 @@ src/Encina.Caching/KeyGeneration/DefaultCacheKeyGenerator.cs, src/Encina.Messagi
 
 Signature: `Task<Either<EncinaError, bool>> ReclaimExpiredAsync(IInboxMessage replacement, CancellationToken cancellationToken = default)`. It updates the row of `replacement.MessageId` only while it is processed and `ExpiresAtUtc <= now` (`TimeProvider`), setting `RequestType`, `ReceivedAtUtc`, `ExpiresAtUtc` and the metadata columns the factory fills, clearing `ProcessedAtUtc`, `Response`, `ErrorMessage`, `NextRetryAtUtc` and `RetryCount`; `Right(true)` when one row changed. It is committed on its own, as `AddAsync` is (ADR-048).
 
-1. **B1-B8, one package each** (public method added to the concrete class first, so every PR builds): `InboxStoreADO` ×3, `InboxStoreDapper` ×3 (PostgreSQL columns are lower case and listed explicitly), `InboxStoreEF` (`ExecuteUpdateAsync` in an independent unit of work), `InboxStoreMongoDB` (`UpdateOneAsync` with the same filter). Each PR: store, `PublicAPI.Unshipped.txt`, manifest, one integration test file in the shared `[Collection]` fixture (EF Core: three database classes in one PR).
-2. **PR C, the contract**: `IInboxStore.cs` gains the member; same PR for every other implementer: `src/Encina.Testing.Fakes/Stores/FakeInboxStore.cs` (copies each field by name), `src/Encina.OpenTelemetry/MessagingStores/InstrumentedInboxStore.cs`, `SabotagingInboxStore` in `tests/Encina.IntegrationTests/Messaging/InboxPipelineScenario.cs`, `StatefulInboxStore` in `tests/Encina.UnitTests/Messaging/Inbox/InboxOrchestratorRetryTests.cs`; PublicAPI and manifests; contract test.
+1. **B1-B8, one package each** (public method added to the concrete class first, so every PR builds): `InboxStoreADO` ×3, `InboxStoreDapper` ×3 (PostgreSQL columns are lower case and listed explicitly), `InboxStoreEF` (`ExecuteUpdateAsync` in an independent unit of work), `InboxStoreMongoDB` (`UpdateOneAsync` with the same filter). Each PR: store, `PublicAPI.Unshipped.txt`, manifest, one integration test file in the shared `[Collection]` fixture (EF Core: three database classes in one PR). **B1-B6 also** change `RemoveExpiredMessagesAsync` to delete only rows that are processed and expired (`TimeProvider` now), as EF Core and MongoDB already do, with a test that a reclaimed row survives a removal by its id.
+2. **PR C, the contract**: `IInboxStore.cs` gains the member; same PR for every other implementer: `src/Encina.Testing.Fakes/Stores/FakeInboxStore.cs` (copies each field by name; its `RemoveExpiredMessagesAsync` gains the same predicate), `src/Encina.OpenTelemetry/MessagingStores/InstrumentedInboxStore.cs`, `SabotagingInboxStore` in `tests/Encina.IntegrationTests/Messaging/InboxPipelineScenario.cs`, `StatefulInboxStore` in `tests/Encina.UnitTests/Messaging/Inbox/InboxOrchestratorRetryTests.cs`; PublicAPI and manifests; contract test.
 3. No script, EF configuration, entity or factory change: no column is added, so `000_CreateAllTables.sql` stays as is.
 
 </details>
@@ -334,23 +334,25 @@ TASK: Add ReclaimExpiredAsync to one store package per PR (B1-B8); then add it t
 implementer in one PR (C).
 KEY RULES: one conditional UPDATE, no read-then-write; parameters only; CancellationToken; TimeProvider;
 independent connection or unit of work like AddAsync; integration tests include two concurrent callers
-(exactly one Right(true)), a not-yet-expired row and an unprocessed row (both Right(false)).
+(exactly one Right(true)), a not-yet-expired row and an unprocessed row (both Right(false)), and a reclaimed row that
+survives RemoveExpiredMessagesAsync (ADO.NET, Dapper and the fake need the processed-and-expired predicate).
 REFERENCE FILES: src/Encina.Dapper.PostgreSQL/Inbox/InboxStoreDapper.cs, src/Encina.EntityFrameworkCore/Inbox/InboxStoreEF.cs,
 src/Encina.MongoDB/Inbox/InboxStoreMongoDB.cs, src/Encina.Messaging/Inbox/IInboxStore.cs
 ```
 
 </details>
 
-### Phase 3: Orchestrator, behaviour, configuration and DI (PR D)
+### Phase 3: Orchestrator, behaviour, configuration and DI (PRs D1 and D2)
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
 1. `Inbox/DeduplicationPolicy.cs` (new, internal): static per-generic-type cache of the attribute; computes the key from the source.
-2. `Inbox/InboxPipelineBehavior.cs`: no attribute keeps today's path; otherwise resolve the key, refuse a context key with the reserved prefix, pass the window in `InboxMetadata`. Optional constructor dependencies `IContentHasher` and `IDeduplicationKeyResolver<TRequest>`.
-3. `Inbox/InboxOrchestrator.cs`: `InboxMetadata` gains `TimeSpan? Window`; new rows use `Window ?? MessageRetentionPeriod`; an existing processed row with `ExpiresAtUtc <= now` and a window calls `ReclaimExpiredAsync`: `Right(true)` runs the handler as a new message; `Right(false)` re-reads and handles what is there; `Left` is returned.
-4. `MessagingServiceCollectionExtensions.cs`: `TryAddSingleton<IContentHasher, Sha256ContentHasher>()` inside the `UseInbox` registration; a startup check fails on `[Deduplicate]` without `IIdempotentRequest`, or `Custom` without a registered resolver, in the assemblies Encina scans.
-5. Tests: unit, guard, DI test with `ValidateOnBuild` and `ValidateScopes`, integration scenario with a fake clock on all 10 providers.
+2. `Inbox/InboxPipelineBehavior.cs`: on every path that uses the context key (with or without an attribute) refuse a key with the reserved prefix. Without an attribute nothing else changes (under choice 10 option A). With `ContentHash` or `Custom`, derive the key (the resolver output is passed through `IContentHasher` with the same scope) and pass the window in `InboxMetadata`. A `[Deduplicate]` type without the marker, or `Custom` without a registered resolver, returns a `Left` on first use. Optional constructor dependencies `IContentHasher`, `IDeduplicationKeyResolver<TRequest>` and `MultiTenancyMarker`.
+3. `Inbox/InboxOrchestrator.cs`: `InboxMetadata` gains `TimeSpan? Window`; new rows use `Window ?? MessageRetentionPeriod`; an existing processed row with `ExpiresAtUtc <= now` and a window calls `ReclaimExpiredAsync`. `Right(true)` runs the handler as a new message. `Right(false)` re-reads: a processed row returns its cached response; an unprocessed row (the winner's) returns `Left` `inbox.message_in_progress` (`ErrorCategory.Conflict`) **without running the handler**, never falling into `HandleExistingMessageAsync`'s retry path; the HTTP answer follows #3440. An absent row is added as new. A `Left` is returned.
+4. `MessagingServiceCollectionExtensions.cs`: `TryAddSingleton<IContentHasher, Sha256ContentHasher>()` inside the `UseInbox` registration.
+5. **D1 tests**: unit (including two concurrent deliveries of an expired key through the orchestrator with forced interleaving: the handler runs once), guard, DI test with `ValidateOnBuild` and `ValidateScopes`.
+6. **D2, integration only**: a window and content-hash scenario with a fake clock in `tests/Encina.IntegrationTests/Messaging/InboxPipelineScenario.cs`, called from the 10 provider inbox test classes (11 files).
 
 </details>
 
@@ -359,22 +361,23 @@ src/Encina.MongoDB/Inbox/InboxStoreMongoDB.cs, src/Encina.Messaging/Inbox/IInbox
 
 ```text
 CONTEXT: issue #124 Phase 3, after PRs A and C. InboxPipelineBehavior and InboxOrchestrator as on main.
-TASK: Wire key resolution and the window; add the startup validation and registrations.
-KEY RULES: requests without the attribute behave exactly as before; every store Left fails the operation; fail closed on
-a missing tenant when tenancy is on; CRAP <= 10 on changed methods (extract methods from HandleExistingMessageAsync).
+TASK: D1: wire key resolution, the window, the first-use refusals and registrations. D2: the 10-provider scenario.
+KEY RULES: without the attribute the only change is the refusal of a reserved-prefix context key; a reclaim loser never
+runs the handler; every store Left fails the operation; fail closed on a missing tenant when MultiTenancyMarker is
+registered; CRAP <= 10 on changed methods (extract methods from HandleExistingMessageAsync).
 REFERENCE FILES: src/Encina.Messaging/Inbox/InboxOrchestrator.cs, src/Encina.Messaging/MessagingServiceCollectionExtensions.cs
 ```
 
 </details>
 
-### Phase 4: Cross-cutting integration (inside PR D)
+### Phase 4: Cross-cutting integration (inside PR D1)
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
 1. Multi-tenancy: the tenant segment of Design Choice 6, with a two-tenant test.
 2. Transactions: reclaim is independent; the processed mark stays atomic with the business effect (ADR-048).
-3. Validation: attribute values and resolver output (non-empty, at most 255 characters) are checked; failures are `Left` with `ErrorCategory.InvalidRequest`.
+3. Validation: attribute values and resolver output (non-empty; it is hashed, so its length does not reach the column) are checked; failures are `Left` with `ErrorCategory.InvalidRequest`.
 4. Idempotency of the dead letter capture is unchanged: it stays keyed by the inbox message id.
 
 </details>
@@ -383,7 +386,7 @@ REFERENCE FILES: src/Encina.Messaging/Inbox/InboxOrchestrator.cs, src/Encina.Mes
 <summary><strong>Prompt for AI Agents — Phase 4</strong></summary>
 
 ```text
-CONTEXT: issue #124 Phase 4, part of PR D.
+CONTEXT: issue #124 Phase 4, part of PR D1.
 TASK: Apply the tenancy, transaction and validation items with tests.
 KEY RULES: no key value, payload or EncinaError.Message in logs, tags or errors.
 REFERENCE FILES: docs/architecture/adr/048-inbox-record-vs-business-transaction.md
@@ -461,7 +464,7 @@ REFERENCE FILES: AGENTS.md sections 9 and 11, changelog.d/README.md
 | `InboxPipelineBehavior`, `IIdempotentRequest` | `src/Encina.Messaging/Inbox/InboxPipelineBehavior.cs` | Entry point and opt-in gate |
 | `InboxOrchestrator`, `InboxMetadata` | `src/Encina.Messaging/Inbox/InboxOrchestrator.cs` | Window and reclaim path |
 | `IInboxStore` and 8 stores | provider `Inbox/` folders | New conditional operation |
-| `MessagePurgeService` | `src/Encina.Messaging/Purge/` | Still deletes expired processed rows; unchanged |
+| `MessagePurgeService` | `src/Encina.Messaging/Purge/` | Unchanged; the stores it calls re-check processed and expired when removing (Phase 2) |
 | `DefaultCacheKeyGenerator` | `src/Encina.Caching/KeyGeneration/` | SHA-256 precedent |
 
 ### Event ID Allocation
@@ -485,6 +488,9 @@ REFERENCE FILES: AGENTS.md sections 9 and 11, changelog.d/README.md
 | `InboxStoreEF.cs` | 92 | 80 | 75 | 0 | 84 | Current targets |
 | `InboxStoreMongoDB.cs` | 92 | 10 | 0 | 0 | 95 | Current targets |
 | `FakeInboxStore.cs` | 80 | 40 | 0 | 0 | 0 | Current targets; test double |
+| `MessagingServiceCollectionExtensions.cs` | 95 | 60 | 0 | 0 | 70 | Current targets |
+| `InboxActivitySource.cs` | 85 | 0 | 0 | 0 | 0 | Current target; span wrapper |
+| `EventIdRanges.cs` (`Encina`) | 95 | 0 | 0 | 0 | 0 | Current target; read by the allocation tests |
 | `InstrumentedInboxStore.cs` | 88 | 74 | 0 | 0 | 0 | Current targets |
 | `DeduplicationMetrics.cs` | 90 | 0 | 0 | 0 | 0 | Internal counter wrapper asserted with a meter listener |
 | `DeduplicationLog.cs` | 0 | 0 | 0 | 0 | 0 | Source-generated partials |
@@ -506,8 +512,9 @@ Guard tests (`tests/Encina.GuardTests` only): `Sha256ContentHasher.ComputeKey` n
 |----|---------|-------------|
 | A | Phase 1 | 13 |
 | B1-B8 | One store package each | 6 |
-| C | Contract and remaining implementers | 12 |
-| D | Phases 3 and 4 | 14 |
+| C | Contract and remaining implementers | 14 |
+| D1 | Phases 3 and 4: 4 production files, PublicAPI, manifest, 3 unit, 1 guard, 1 DI test | 11 |
+| D2 | Integration scenario: 1 shared file and 10 provider classes | 11 |
 | E | Phase 5 | 9 |
 | F | Phase 6 | 9 |
 
@@ -529,11 +536,14 @@ other issues.
 IMPLEMENTATION OVERVIEW:
 A: attributes, key source enum, IContentHasher, Sha256ContentHasher, resolver interface.
 B1-B8: ReclaimExpiredAsync per store package. C: IInboxStore member and all other implementers.
-D: behaviour, orchestrator, DI and startup checks. E: EventIds 14000-14049, log, counter, tags. F: benchmark and docs.
+D1: behaviour, orchestrator, DI and first-use checks. D2: 10-provider scenario. E: EventIds 14000-14049, log,
+counter, tags. F: benchmark and docs.
 
 KEY PATTERNS:
-Opt-in by [Deduplicate] on an IIdempotentRequest; derived keys prefixed dedup-sha256: and scoped by type, tenant and
-user; fixed window; one conditional update to reclaim; every failure is a Left; no key or payload in telemetry.
+Opt-in by [Deduplicate] on an IIdempotentRequest; every derived key (content or custom) prefixed dedup-sha256: and
+scoped by type, tenant and user; a reserved-prefix context key is refused on every inbox path; fixed window; one
+conditional update to reclaim, whose loser never runs the handler; purge removes only processed expired rows; every
+failure is a Left; no key or payload in telemetry.
 
 REFERENCE FILES:
 docs/plans/deduplication-strategies-implementation-plan-124.md, src/Encina.Messaging/Inbox/,
@@ -552,9 +562,9 @@ src/Encina.Dapper.PostgreSQL/Inbox/InboxStoreDapper.cs, src/Encina.Testing.Fakes
 | 2 | OpenTelemetry | ✅ | Counter and activity tags, Phase 5 |
 | 3 | Structured Logging | ✅ | EventIds 14000-14003 |
 | 4 | Health Checks | ❌ | No new dependency; `InboxHealthCheck` already covers the store |
-| 5 | Validation | ✅ | Attribute values, resolver output, startup checks |
+| 5 | Validation | ✅ | Attribute values, resolver output, first-use refusals |
 | 6 | Resilience | ❌ | No new external call |
-| 7 | Distributed Locks | ⏭️ | Concurrent first delivery is [#2401](https://github.com/dlrivada/Encina/issues/2401) and [#714](https://github.com/dlrivada/Encina/issues/714); reclaim itself is atomic |
+| 7 | Distributed Locks | ⏭️ | Concurrent first delivery is [#2401](https://github.com/dlrivada/Encina/issues/2401) and [#714](https://github.com/dlrivada/Encina/issues/714); reclaim is atomic and its loser does not run the handler |
 | 8 | Transactions | ✅ | ADR-048 contract kept |
 | 9 | Idempotency | ✅ | This is the idempotency feature |
 | 10 | Multi-Tenancy | ✅ | Tenant in the hash scope; the column is [#760](https://github.com/dlrivada/Encina/issues/760) |
