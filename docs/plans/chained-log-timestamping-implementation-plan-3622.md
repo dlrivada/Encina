@@ -2,7 +2,7 @@
 
 > **Issue**: [#3622](https://github.com/dlrivada/Encina/issues/3622)
 > **Type**: Feature
-> **Complexity**: High (8 phases, 10 database providers, one new package, about 110 files, 14 pull requests)
+> **Complexity**: High (8 phases, 10 database providers, one new package, about 170 files, 16 pull requests)
 > **Estimated Scope**: ~1,400-1,900 lines of production code + ~2,200-2,800 lines of tests
 > **Milestone**: v0.17.0 — Compliance Lifecycle
 > **Parent EPIC**: [#1186](https://github.com/dlrivada/Encina/issues/1186) (SPEC-002)
@@ -29,18 +29,25 @@ Facts read from `origin/main` (`736681995`, 2026-12-08):
 
 | PR | Content | Files |
 |----|---------|------:|
-| 1 | `IChainedLogTimeStampStore`, models, error codes, in-memory implementation, PublicAPI, manifest; unit, guard and contract-suite tests | 11 |
-| 2-4 | ADO.NET on SQL Server, PostgreSQL, MySQL: store, registration, script, `000_CreateAllTables.sql`, PublicAPI, manifest, integration, contract, DI and guard tests | 10 each |
-| 5-7 | Dapper on SQL Server, PostgreSQL, MySQL: same set | 10 each |
-| 8 | EF Core: store, entity, configuration, model builder extension, registration, PublicAPI, manifest, three integration classes, contract, DI, guard | 13 |
-| 9 | MongoDB: store, document, index creation, registration, PublicAPI, manifest, integration, contract, DI, guard | 10 |
-| 10 | Service package skeleton: csproj, `Encina.slnx`, two PublicAPI files, README, manifest, options and validator, errors, verification helper, notification; unit and guard tests | 12 |
-| 11 | Service, registration, diagnostics, log messages, health check, `EventIdRanges.cs`, core `PublicAPI.Unshipped.txt`, `EncinaEventIdAllocationTests`, `eventid-block-registry.md`, package PublicAPI, manifest; unit, guard, contract and DI tests | 15 |
-| 12 | End-to-end integration with a fake authority: one base class and one class per provider | 11 |
-| 13 | Property test, load test and benchmark justification files | 3 |
-| 14 | Documentation: feature page, package READMEs, `docs/INVENTORY.md`, changelog fragment | 6 |
+| 1 | `IChainedLogTimeStampStore`, two model files, `ChainedLogErrors`, in-memory chain store (modify), `AddEncinaChainedLog` registration (modify), PublicAPI, manifest; unit, property, guard, contract-suite and DI tests | 13 |
+| 2-4 | ADO.NET on SQL Server, PostgreSQL, MySQL: store, registration, script, `000_CreateAllTables.sql`, PublicAPI, manifest; unit, guard, contract, DI and integration tests | 11 each |
+| 5-7 | Dapper on SQL Server, PostgreSQL, MySQL: same set | 11 each |
+| 8 | EF Core: store, entity, configuration, model builder extension, registration, PublicAPI, manifest; unit, guard, contract, DI and three integration classes | 14 |
+| 9 | MongoDB: store, document, index creation, registration, PublicAPI, manifest; unit, guard, contract, DI and integration tests | 11 |
+| 10 | Package skeleton: csproj, `Encina.slnx`, two PublicAPI files, README, manifest, options, validator, errors; unit and guard tests; `ProjectReference` in the unit and guard test projects | 13 |
+| 11 | Verifier, notification, PublicAPI, manifest; unit, guard, contract and integration tests; `ProjectReference` in the contract and integration test projects | 10 |
+| 12 | Service, diagnostics, log messages, `EventIdRanges.cs`, core `PublicAPI.Unshipped.txt`, `EncinaEventIdAllocationTests`, `eventid-block-registry.md`, package PublicAPI, manifest; unit, telemetry (in-memory exporter), guard, property and integration tests; `ProjectReference` in the property test project | 15 |
+| 13 | Registration extension, start-up check, health check, PublicAPI, manifest; DI, health, guard and integration tests | 9 |
+| 14 | End-to-end integration with a fake authority: one base class and one class per provider | 11 |
+| 15 | Load and benchmark justification files | 2 |
+| 16 | Documentation: feature page, package READMEs, `docs/INVENTORY.md`, release notes, changelog fragment | 6 |
 
-Merge order: PR 1 after the pull requests of #1240 that create the chain stores; PRs 2 to 9 after PR 1 and the matching #1240 provider pull request; PR 10 after PR 1 and the #1241 pull requests that ship `ITimeStampAuthority` and the chained-log hook; PR 11 after PR 10; PR 12 after PRs 2 to 9 and 11.
+Merge order: PR 1 after the pull requests of #1240 that create the chain stores; PRs 2 to 9 after PR 1 and the matching #1240 provider pull request; PR 10 after PR 1 and the #1241 pull requests that ship `ITimeStampAuthority` and its chained-log hook; then 11, 12, 13; PR 14 after PRs 2 to 9 and 13. A change the #1241 hook turns out to need is its own pull request before PR 12.
+
+**Dependence on the pending Dilemmas of the #1241 plan** (nothing here decides them):
+
+- Its Design Choice 6 option A (hooks in `Encina.Compliance.Evidence`, which then references `Encina.ChainedLog`): the independence argument for option A of this plan's Design Choice 2 does not hold, and option B there costs no new dependency. Its option B (satellite `Encina.Compliance.Evidence.ChainedLog`, the very name proposed here): the service goes into that satellite, PR 10 modifies it instead of creating a package, and PR 10 waits for it. Its option C (hooks inside the primitives): the service package references the hook in `Encina.ChainedLog`.
+- Its Design Choice 4 option B (automatic stamping inside #1241): this plan replaces that work and the explicit hook may not exist; PR 12 then calls `ITimeStampAuthority.RequestAsync` with the digest of Design Choice 9 and PR 10 waits only for the authority.
 
 ---
 
@@ -82,7 +89,8 @@ Merge order: PR 1 after the pull requests of #1240 that create the chain stores;
 
 ### Rationale
 
-- A wins for pay-for-what-you-use. B wins when every user of time-stamping also uses the chain, which is also the question of Design Choice 6 of the #1241 plan (pending). C wins only if stamping is to be a feature of the log itself.
+- A wins for pay-for-what-you-use. B wins when every user of time-stamping also uses the chain. C wins only if stamping is to be a feature of the log itself.
+- The comparison depends on Design Choices 4 and 6 of the #1241 plan, both pending; the Summary states how each answer changes this one.
 
 **Class:** Dilemma
 
@@ -116,7 +124,7 @@ Merge order: PR 1 after the pull requests of #1240 that create the chain stores;
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) The store lists pending chains `(tenant, partition)` across all tenants for the configured partitions; each chain is then processed in its own tenant scope** | No tenant list to maintain; no chain is forgotten | One infrastructure query reads keys of every tenant |
+| **A) The store lists pending chains `(tenant, partition)` across all tenants for the configured partitions, only for a caller running as this feature's declared service identity with no tenant; each chain is then processed in its own tenant scope** | No tenant list to maintain; no chain is forgotten | A public member reads partition keys of every tenant, and a partition key can identify a subject |
 | **B) The application supplies the tenant ids (an option or a callback)** | No query crosses tenants | A tenant missing from the list is silently never stamped |
 
 ### Chosen Option: **A — the store lists pending chains** (recommended, pending the maintainer)
@@ -124,7 +132,7 @@ Merge order: PR 1 after the pull requests of #1240 that create the chain stores;
 ### Rationale
 
 - A wins when tenants are created at runtime. B wins when isolation rules forbid any cross-tenant statement, even over keys only.
-- Under A the listing returns keys, counts and the oldest append time, never digests, references or attributes.
+- Under A the listing returns keys, counts and the oldest append time, never digests, references or attributes. It fails closed: no identity is `Left(chainedlog.timestamp_listing_unauthenticated)` (`Unauthenticated`), any other identity or an ambient tenant is `Left(chainedlog.timestamp_listing_forbidden)` (`Forbidden`, ADR-062 R6). The service and the health check call it inside that service scope. A two-tenant test shows that a caller of tenant A cannot list.
 
 **Class:** Dilemma
 
@@ -147,6 +155,7 @@ Merge order: PR 1 after the pull requests of #1240 that create the chain stores;
 
 - A wins for mixed deployments. B wins when tokens come from a paid qualified authority and a duplicate must not happen by configuration mistake. C wins when the authority is free.
 - The issue marks this Settled, but its text names two alternatives, so it is recorded as open. In every option a second token for an entry is discarded.
+- A lock fault (an exception from `TryAcquireAsync` or `ExtendAsync`; a null handle only means contention) never leads to unlocked work: the chain is skipped, logged and counted. The lease is extended after each entry, so a batch of 100 cannot outlive it; a failed extension stops the chain.
 - The lock resource is `encina:chainedlog-timestamp:{tenant}/{partition}` with each segment percent-encoded; the tenancy-off tenant is the empty segment, which no real tenant can produce (#1240 Design Choice 2), so no two chains share a key.
 
 **Class:** Dilemma
@@ -321,6 +330,26 @@ The verifier does not verify the chain; `IChainedLog.VerifyAsync` does. A `Left`
 
 </details>
 
+<details>
+<summary><strong>14. Name of the service identity the registration declares (Dilemma D8)</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Fixed name `chainedlog-timestamping`** | One name in audit records and documentation | Can collide with an application's own service identity |
+| **B) An option with that default** | The application can avoid a collision or follow its naming | The name in audit records differs between applications |
+
+### Chosen Option: **A — fixed name** (recommended, pending the maintainer)
+
+### Rationale
+
+- A wins when records must be recognisable across applications; B wins when an application governs its identity names. The name is written to records as `service:<name>`; the `encina.` prefix is reserved and not used.
+
+**Class:** Dilemma
+
+</details>
+
 ---
 
 ## Implementation Phases
@@ -333,7 +362,8 @@ The verifier does not verify the chain; `IChainedLog.VerifyAsync` does. A `Left`
 1. `src/Encina.ChainedLog/Abstractions/IChainedLogTimeStampStore.cs`, all `ValueTask<Either<EncinaError, T>>` with a `CancellationToken`: `AttachAsync(StoredTimeStamp)` returning `AttachOutcome` (`Attached`, `AlreadyAttached`); `GetAsync(tenantId, partitionKey, sequence)`; `ListPendingAsync(tenantId, partitionKey, take)` in sequence order; `ListPendingChainsAsync(partitions)` (Design Choice 4) returning tenant, partition, pending count and oldest `AppendedAtUtc`.
 2. `Model/StoredTimeStamp.cs` (`TenantId`, `PartitionKey`, `Sequence`, `Token` bytes, `GenerationTimeUtc`, `AttachedAtUtc`), `Model/PendingChain.cs`.
 3. `ChainedLogErrors` gains, with ADR-062 categories: `chainedlog.timestamp_attach_failed` and `chainedlog.timestamp_read_failed` (`Internal`, R4); `chainedlog.timestamp_entry_not_found` (`NotFound`, R1: attach to a sequence that does not exist); `chainedlog.timestamp_not_found` (`NotFound`, R1). Provider exceptions become `Left` with the exception type only; `OperationCanceledException` propagates.
-4. The in-memory chain store implements the interface; contract suite base class; PublicAPI and manifest rows.
+4. The in-memory chain store implements the interface; `AddEncinaChainedLog` registers it with `TryAdd` as the same instance as the chain store, with the start-up rule of #1240 (the in-memory store fails the host outside development) and a DI test with `ValidateOnBuild` and `ValidateScopes`.
+5. Listing gate of Design Choice 4 with its two error codes and a two-tenant test; contract suite base class; property test (any interleaving of attaches keeps one token per entry); PublicAPI and manifest rows.
 
 </details>
 
@@ -408,7 +438,7 @@ the ChainedLogStore of the same provider, tests of the same collection
 
 </details>
 
-### Phase 4: Service package: options, verifier, notification (PR 10)
+### Phase 4: Service package: options, verifier, notification (PRs 10 and 11)
 
 <details>
 <summary>Tasks</summary>
@@ -435,14 +465,14 @@ src/Encina.Compliance.Evidence, src/Encina.ChainedLog
 
 </details>
 
-### Phase 5: Service, registration and cross-cutting integration (PR 11)
+### Phase 5: Service, registration and cross-cutting integration (PRs 12 and 13)
 
 <details>
 <summary>Tasks</summary>
 
 1. `ChainedLogTimeStampService : BackgroundService` with constructor `(IServiceScopeFactory, IRequestContextScopeFactory, IOptions<ChainedLogTimeStampingOptions>, TimeProvider, ILogger<ChainedLogTimeStampService>)`; scoped stores and publisher are resolved per cycle from a new scope, never injected into the singleton.
 2. Per cycle: list pending chains; per chain take the lock (Design Choice 5), open the tenant scope, list a batch, call the #1241 hook per entry, attach, publish; failure handling per Design Choice 6.
-3. `AddEncinaChainedLogTimeStamping(Action<ChainedLogTimeStampingOptions>)`: options and validator, the service identity (`AddEncinaServiceIdentity`), hosted service, verifier; a start-up check fails when no `ITimeStampAuthority` or no `IChainedLogTimeStampStore` is registered.
+3. `AddEncinaChainedLogTimeStamping(Action<ChainedLogTimeStampingOptions>)`: options and validator, the service identity of Design Choice 14 (`AddEncinaServiceIdentity`), hosted service, verifier; a start-up check fails when no `ITimeStampAuthority` or no `IChainedLogTimeStampStore` is registered.
 4. `ChainedLogTimeStampingHealthCheck`: `Degraded` when the oldest pending entry is older than `DegradedAfter`; `Unhealthy` when the pending listing fails; description carries codes and counts only.
 
 </details>
@@ -463,14 +493,15 @@ src/Encina/Identity/IRequestContextScopeFactory.cs, src/Encina.DistributedLock/I
 
 </details>
 
-### Phase 6: Observability (PR 11)
+### Phase 6: Observability (PR 12)
 
 <details>
 <summary>Tasks</summary>
 
 1. `ActivitySource` and `Meter` named after the package: activity `ChainedLog.TimeStampCycle`; gauge `chainedlog.timestamps.pending`; counter `chainedlog.timestamps.attached.total` (outcome `attached`, `already_attached`, `failed`, `notification_failed`). The tenant is `chainedlog.tenant_id` on spans and metrics when multi-tenancy is on and absent when off (ADR-054 D4); no partition, hash, digest or token.
 2. New range `ChainedLogTimeStamping = (53150, 53199)` in `EventIdRanges.cs`, registry rows, allocation-test map and core PublicAPI line.
-3. `[LoggerMessage]` ids packed from 53150: 53150 cycle failed, 53151 stamp failed (code), 53152 attach failed (code), 53153 scope refused (code), 53154 notification failed (code), 53155 token attached (Debug), 53156 chain skipped because it is locked (Debug).
+3. `[LoggerMessage]` ids packed from 53150: 53150 cycle failed, 53151 stamp failed (code), 53152 attach failed (code), 53153 scope refused (code), 53154 notification failed (code), 53155 token attached (Debug), 53156 chain skipped because it is locked (Debug), 53157 lock provider fault (exception type).
+4. A test with an in-memory exporter shows the cycle activity and both instruments carrying the tenant when multi-tenancy is on and none when off, with no digest, token or partition (SPEC-002 REQ-062, AC-044).
 
 </details>
 
@@ -490,7 +521,7 @@ src/Encina/Diagnostics/EventIdRanges.cs, docs/engineering/eventid-block-registry
 
 </details>
 
-### Phase 7: Testing (every pull request, plus PRs 12 and 13)
+### Phase 7: Testing (every pull request, plus PRs 14 and 15)
 
 <details>
 <summary>Tasks</summary>
@@ -499,19 +530,23 @@ Each pull request ships the tests and manifest rows of its files. Per-file targe
 
 | File | Unit | Guard | Contract | Property | Integration | Justification and guard test |
 |------|-----:|------:|---------:|---------:|------------:|------------------------------|
-| Models and errors (`Encina.ChainedLog`) | 100 | 60 | 0 | 0 | 0 | Every factory asserted; `ChainedLogTimeStampModelGuardTests` |
-| In-memory store (the #1240 target of that file is kept) | 95 | 60 | 90 | 60 | 0 | Contract suite; `InMemoryChainedLogTimeStampStoreGuardTests` |
-| Provider stores (10) | 20 | 15 | 80 | 0 | 85 | SQL paths need a real server; `ChainedLogTimeStampStore<Provider>GuardTests` covers constructor and arguments |
-| Provider `ServiceCollectionExtensions.cs` | baseline | baseline | baseline | baseline | baseline | Manifest values never lowered; provider DI test |
-| Options and validator | 100 | 100 | 0 | 0 | 0 | Pure; `ChainedLogTimeStampingOptionsGuardTests` |
-| Verifier and notification | 95 | 70 | 70 | 0 | 60 | `ChainedLogTimeStampVerifierGuardTests` |
-| Service | 95 | 40 | 60 | 60 | 70 | `ChainedLogTimeStampServiceGuardTests` (constructor); loop branches are unit cases |
-| Registration and health check | 100 | 80 | 60 | 0 | 40 | `ChainedLogTimeStampingRegistrationGuardTests` |
+| Models and errors (`Encina.ChainedLog`) | 100 | 0 | 0 | 0 | 0 | Every factory asserted; no argument checks (errors guard 0 as in #1240) |
+| In-memory store (PR 1; the #1240 values of that file are kept) | 95 | 60 | 90 | 60 | 0 | Contract suite and property test of PR 1; `InMemoryChainedLogTimeStampStoreGuardTests` |
+| Chained-log `ServiceCollectionExtensions.cs` (PR 1) | 100 | 100 | 0 | 0 | 0 | #1240 values kept; DI test of PR 1 and its guard test |
+| Provider stores (10; PRs 2 to 9) | 20 | 15 | 80 | 0 | 85 | Unit test: constructor and argument paths without a server; `ChainedLogTimeStampStore<Provider>GuardTests`; SQL paths need the integration test of the same pull request |
+| `ServiceCollectionExtensions.cs`, ADO.NET (SQL Server; PostgreSQL; MySQL) | 55; 60; 60 | 55 | 0 | 0 | 40 | Manifest values kept; DI test of the same pull request |
+| Same, Dapper (SQL Server; PostgreSQL; MySQL) | 52; 60; 60 | 5 | 0 | 0 | 0 | Manifest values kept (no integration target in the row) |
+| Same, EF Core | 64 | 60 | 0 | 0 | 40 | Manifest values kept |
+| Same, MongoDB | 55 | 2 | 0 | 0 | 20 | Manifest values kept |
+| Options and validator (PR 10) | 100 | 100 | 0 | 0 | 0 | Pure; `ChainedLogTimeStampingOptionsGuardTests` |
+| Verifier and notification (PR 11) | 95 | 30 | 70 | 0 | 60 | Guard reaches constructor and argument checks (`ChainedLogTimeStampVerifierGuardTests`); integration test of PR 11 verifies a stored token over the in-memory store |
+| Service (PR 12) | 95 | 15 | 0 | 60 | 70 | `ChainedLogTimeStampServiceGuardTests` (constructor only); property and integration tests of PR 12 |
+| Registration, start-up and health checks (PR 13) | 100 | 60 | 0 | 0 | 40 | `ChainedLogTimeStampingRegistrationGuardTests`; integration test of PR 13 builds a real host |
 | Diagnostics | 100 | 0 | 0 | 0 | 0 | No parameters to guard |
 | Log messages | 0 | 0 | 0 | 0 | 0 | Source-generated, no executable lines |
 
 - Integration (10 providers, fake authority hosted with `Encina.Testing.WireMock`): append then stamp then verify; restart; rollback leaves nothing pending; two hosts attach once; authority down leaves pending and recovers; two tenants never use each other's endpoint or read each other's token.
-- Property: for any interleaving of appends and failing cycles, every entry ends with at most one token, and all with one once the authority answers.
+- Property (PR 12): for any interleaving of appends and failing cycles, every entry ends with at most one token, and all with one once the authority answers.
 - Load and benchmark: `.md` justifications (background path bounded by the authority's latency).
 
 </details>
@@ -532,13 +567,13 @@ REFERENCE FILES
 
 </details>
 
-### Phase 8: Documentation and finalization (PR 14)
+### Phase 8: Documentation and finalization (PR 16)
 
 <details>
 <summary>Tasks</summary>
 
 1. Feature page and README: opt-in, backlog behaviour, cost warning, failure and health semantics, what a token does and does not prove (no claim of legal qualification).
-2. `docs/INVENTORY.md`, `changelog.d/3622-chained-log-timestamping.added.md`; `ROADMAP.md` only if it lists the item.
+2. `docs/INVENTORY.md`, release notes under `docs/releases/`, `changelog.d/3622-chained-log-timestamping.added.md`; `ROADMAP.md` only if it lists the item.
 3. No ADR; XML documentation and PublicAPI lines land with each pull request.
 4. `dotnet build --configuration Release` with 0 warnings; per-flag measurement.
 
@@ -587,17 +622,17 @@ docs/features, changelog.d/README.md
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| Service package | 53150-53199 (`ChainedLogTimeStamping`, new) | First free slot of the Security and compliance zone after the claims up to 53149 in `docs/plans` and the open plan branches; 53150-53156 used. The ranges of #1240 (6580-6589) and #1241 (6590-6599) have at most one free id |
+| Service package | 53150-53199 (`ChainedLogTimeStamping`, new) | First free slot of the Security and compliance zone after the claims up to 53149 in `docs/plans` and the open plan branches; 53150-53157 used. The ranges of #1240 (6580-6589) and #1241 (6590-6599) have at most one free id |
 | `Encina.ChainedLog` and providers | none | Stores return errors and do not log |
 
 ### Estimated File Count
 
 | Category | Files | Notes |
 |----------|------:|-------|
-| Storage contract and in-memory | 11 | PR 1 |
-| Provider pull requests | 81 | PRs 2 to 9 |
-| Service package | 27 | PRs 10 and 11 |
-| Tests and documentation | 20 | PRs 12 to 14 |
+| Storage contract and in-memory | 13 | PR 1 |
+| Provider pull requests | 91 | PRs 2 to 9 |
+| Service package | 47 | PRs 10 to 13 |
+| Tests and documentation | 19 | PRs 14 to 16 |
 
 ---
 
@@ -610,7 +645,7 @@ docs/features, changelog.d/README.md
 PROJECT CONTEXT
 Encina is pre-1.0, .NET 10 / C# 14, ROP, 10 database providers, per-flag coverage, no compatibility layers. Issue #3622. Prerequisites: #1240 and #1241 shipped.
 IMPLEMENTATION OVERVIEW
-Follow the pull request split of docs/plans/chained-log-timestamping-implementation-plan-3622.md and the maintainer's answers to Design Choices 1 to 7 in its Maintainer Decisions section; do not start without them.
+Follow the pull request split of docs/plans/chained-log-timestamping-implementation-plan-3622.md and the maintainer's answers to Design Choices 1 to 7 and 14 in its Maintainer Decisions section; do not start without them.
 KEY PATTERNS
 Companion store with idempotent attach; background service with a tenant service scope per chain; network outside transactions; fail closed; ADR-062 categories; EventIds 53150-53199; ADR-054 tenant tags.
 REFERENCE FILES
@@ -627,7 +662,7 @@ The plan, AGENTS.md, the #1240 and #1241 plans, src/Encina/Identity, src/Encina.
 |---|----------|--------|-------|
 | 1 | Caching | ❌ | A token is evidence read rarely; nothing to cache |
 | 2 | OpenTelemetry | ✅ | Phase 6 |
-| 3 | Structured Logging | ✅ | Phase 6, ids 53150-53156 |
+| 3 | Structured Logging | ✅ | Phase 6, ids 53150-53157 |
 | 4 | Health Checks | ✅ | Pending age, Phase 5 |
 | 5 | Validation | ✅ | Options and start-up check, Phases 4 and 5 |
 | 6 | Resilience | ✅ | HTTP retries belong to the named client of #1233; the next cycle retries pending entries |
@@ -651,5 +686,6 @@ The plan, AGENTS.md, the #1240 and #1241 plans, src/Encina/Identity, src/Encina.
 ## Next Steps
 
 1. Link this plan from #3622 (already labelled `needs-decision`).
-2. When work starts, re-check the shipped shapes of #1240 and #1241 and ask the maintainer about Design Choices 1 to 7.
-3. Brief the pull requests in the order of the split table.
+2. The orchestrator updates the issue body: it says the digest sent is the entry hash (Design Choice 9 hashes it), proposes members on `IChainedLogStore` (Design Choice 3 is open) and marks the concurrent-hosts line Settled (Design Choice 5 is open).
+3. When work starts, re-check the shipped shapes of #1240 and #1241 and ask the maintainer about Design Choices 1 to 7 and 14.
+4. Brief the pull requests in the order of the split table.
