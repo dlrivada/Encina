@@ -177,10 +177,10 @@ The options become live in phase 1, so their default is chosen then. `MaxExecuti
 ### Chosen Option: **a) Deny by default**
 
 ### Rationale
-b) is eliminated by rule. Identity is never taken from GraphQL arguments. Over plain HTTP `UseEncinaContext()` binds it. It binds **nothing** on a WebSocket upgrade, extended CONNECT or SSE GET (`ConnectionRequestDetector`; anonymous connection marker), so phase 4 opens an inbound scope itself with `IRequestContextScopeFactory.RunInboundAsync` per operation and per delivered event, and denies when it cannot. A notification forwarded to subscribers requires an explicit filter; broadcast is an explicit choice. A tenant is required when multi-tenancy is enabled (`MultiTenancyMarker`), not on single-tenant hosts.
+b) is eliminated by rule. Identity is never taken from GraphQL arguments. Over plain HTTP `UseEncinaContext()` binds it. It binds **nothing** on a WebSocket upgrade, extended CONNECT or SSE GET (`ConnectionRequestDetector`; anonymous connection marker), so phase 4 opens an inbound scope itself with `IRequestContextScopeFactory.RunInboundAsync` per operation and per delivered event, and denies when it cannot. A notification forwarded to subscribers requires an explicit filter; broadcast is an explicit choice. A tenant is required when multi-tenancy is enabled (`MultiTenancyMarker`), not on single-tenant hosts. Whenever the principal comes from ambient credentials (cookie, client certificate, integrated authentication), the connection is refused unless its `Origin` is in a host allow-list (empty by default, a missing `Origin` is refused), because browsers send those credentials on cross-site WebSockets.
 
 **Class**: Settled
-**Settled by**: AGENTS.md §3 (gates fail closed); the #2404 comment of 2026-10-17 (allow-list plus per-type authorization); #1705 (one inbound scope per unit of work on a connection)
+**Settled by**: AGENTS.md §3 (gates fail closed); the #2404 comment of 2026-10-17 (allow-list plus per-type authorization); #1705 (one inbound scope per unit of work on a connection); RFC 6455 section 10.2 (https://www.rfc-editor.org/rfc/rfc6455#section-10.2, origin check)
 
 </details>
 
@@ -228,7 +228,7 @@ The package already references `HotChocolate.AspNetCore`; #3392 handles unused r
 ### Options Considered
 | Option | Pros | Cons |
 |--------|------|------|
-| **a) `HttpContext.User` of the connection request** (cookie or the host's own upgrade authentication) | No token handling in Encina; same source as `CreateInboundRequestInfo()` | Browser WebSockets cannot send an `Authorization` header; wins for cookie-based apps |
+| **a) `HttpContext.User` of the connection request** (cookie or the host's own upgrade authentication) | No token handling in Encina; same source as `CreateInboundRequestInfo()` | Cross-site WebSocket hijacking with ambient cookies, so it needs the `Origin` allow-list of choice 9; browser WebSockets cannot send an `Authorization` header; wins for cookie-based apps |
 | **b) A token in the `connection_init` payload, authenticated by a host-supplied delegate** | Works for bearer-token clients; wins for single-page and mobile apps | A second authentication path; expiry must be rechecked per event |
 
 ### Chosen Option: **a) Connection request principal** (recommended, pending the maintainer)
@@ -317,12 +317,12 @@ REFERENCE FILES: src/Encina.GraphQL/GraphQLMediatorBridge.cs, src/Encina/Abstrac
 
 </details>
 
-### Phase 4: Subscriptions (pull requests G4a and G4b; Dilemmas 5 and 12)
+### Phase 4: Subscriptions (pull requests G4a and G4b; Dilemmas 2, 5 and 12)
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. G4a, identity (7 files): **create** `src/Encina.GraphQL/Subscriptions/SubscriptionScope.cs` (`public sealed class SubscriptionScope`, constructor `(IRequestContextScopeFactory scopes)`): builds the `InboundRequestInfo` from the Dilemma 12 principal and runs `RunInboundAsync` per operation and event; a refused scope denies. Plus `ServiceCollectionExtensions.cs`, `Log.cs`, unit, guard, manifest, changelog. If `CreateInboundRequestInfo()` is used, `Encina.GraphQL.csproj` also references `Encina.AspNetCore`.
+1. G4a, identity (about 9 files): **create** `src/Encina.GraphQL/Subscriptions/SubscriptionScope.cs` (`public sealed class SubscriptionScope`, constructor `(IRequestContextScopeFactory scopes)`): builds the `InboundRequestInfo` from the Dilemma 12 principal and runs `RunInboundAsync` per operation and event; a refused scope denies. Plus `ServiceCollectionExtensions.cs`, `Log.cs`, unit, guard, manifest, changelog. If `CreateInboundRequestInfo()` is used, `Encina.GraphQL.csproj` also references `Encina.AspNetCore`. **Modify** `EncinaGraphQLOptions.cs`: `AllowSubscriptionOrigin(string origin)`; `SubscriptionScope` refuses an ambient-credential connection whose `Origin` is missing or not listed. Test: a foreign `Origin` with a valid cookie principal is refused, as are a missing one and an empty list; a listed one passes. Under Dilemma 2 b) or c), also remove `SubscribeAsync` and `EnableSubscriptions` before G4b, in its own pull request (G4c, about 6 files: both bridge files, options, their tests, manifest, changelog).
 2. G4b: **modify** `GraphQLExposureRegistry.cs`: `ExposeSubscription(Type notificationType, bool allowAnonymous = false, Func<object, IRequestContext, bool>? filter = null, bool broadcast = false)`; no filter and not broadcast is refused.
 3. **Create** `Subscriptions/GraphQLNotificationForwarder.cs` (open generic `INotificationHandler<TNotification>`, constructor `(ITopicEventSender sender)`): topic per type, and per tenant when multi-tenancy is enabled.
 4. **Create** `Subscriptions/SubscriptionFieldModule.cs`: subscription fields, per-event scope, filter and authorization check.
@@ -338,7 +338,7 @@ REFERENCE FILES: src/Encina.GraphQL/GraphQLMediatorBridge.cs, src/Encina/Abstrac
 ```text
 CONTEXT: Phase 2 merged; Dilemmas 5 and 12 answered. UseEncinaContext() gives a connection request no identity.
 TASK: G4a opens an inbound scope per operation and event; G4b adds subscriptions fed by notifications.
-KEY RULES: deny without identity unless allowAnonymous; require a tenant only when multi-tenancy is enabled; never broadcast implicitly; a forwarder failure is a visible failure, not success (AGENTS.md §3); cancellation propagates.
+KEY RULES: deny without identity unless allowAnonymous; require a tenant only when multi-tenancy is enabled; refuse ambient credentials from an unlisted or missing Origin; never broadcast implicitly; a forwarder failure is a visible failure, not success (AGENTS.md §3); cancellation propagates.
 REFERENCE FILES: src/Encina.AspNetCore/ConnectionRequestDetector.cs, src/Encina.AspNetCore/HttpContextInboundRequestExtensions.cs, src/Encina/Identity/IRequestContextScopeFactory.cs, src/Encina.SignalR/SignalRNotificationBroadcaster.cs
 ```
 
@@ -392,7 +392,7 @@ Per-file targets (manifest entries; a figure is a floor, existing figures never 
 
 Documentation (G5): `src/Encina.GraphQL/README.md` (remove `error.Message` samples, with #1396), `docs/features/graphql.md`, `ROADMAP.md`, `docs/INVENTORY.md`, an ADR for the exposure and subscription model, changelog fragments, release notes. Check whether the package has `PublicAPI.*.txt` files (none found on `main`) before writing public symbols. Load and benchmark tests: write justification files (`Encina.LoadTests`, `Encina.BenchmarkTests`): the layer is a thin dispatch over `IEncina.Send`.
 
-Pull request split (each within 15 files and 1,500 lines): G1 about 13 files, G2 about 12, G3 about 7, G4a 7 or 8, G4b at most 13, G5 about 8.
+Pull request split (each within 15 files and 1,500 lines): G1 about 13 files, G2 about 12, G3 about 7, G4a about 9, G4c (only under Dilemma 2 b or c) about 6, G4b at most 13, G5 about 8.
 
 </details>
 
