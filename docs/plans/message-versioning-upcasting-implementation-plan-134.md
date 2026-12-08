@@ -3,7 +3,7 @@
 > **Issue**: [#134](https://github.com/dlrivada/Encina/issues/134)
 > **Type**: Feature
 > **Verified against**: origin/main `736681995` (2026-12-08); the repository targets `net11.0` (`Directory.Build.props`)
-> **Complexity**: Medium (6 phases, tests on all 10 database providers, 5 pull requests, no schema change under the recommendations)
+> **Complexity**: Medium (6 phases, tests on all 10 database providers, 7 pull requests, no schema change under the recommendations)
 > **Estimated Scope**: ~300-420 lines of production code + ~900-1,200 lines of tests
 > **Prerequisite**: [#1221](https://github.com/dlrivada/Encina/issues/1221) (plan `stable-message-type-names-implementation-plan-1221.md`), not implemented today
 
@@ -22,7 +22,7 @@ What this plan adds on top of #1221:
 3. **Cached inbox responses**: the envelope records the response's registry name and an old response is upcast before it is returned to a duplicate (Design Choice 4).
 4. The strategy model of the issue (`VersioningStrategy`, `UnknownVersionHandling`) is settled by what is registered, not by a global enum (Design Choice 3).
 
-Estimated scope: about 40 distinct files. Affected packages: `Encina.Messaging`, `Encina` (`EventIdRanges.cs`). Provider category: Database (10), by test only: the type columns and the inbox `Response` column already exist, so no provider code changes under the recommended options.
+Estimated scope: about 52 distinct files. Affected packages: `Encina.Messaging`, `Encina.Cdc`, `Encina` (`EventIdRanges.cs`, the attribute). Provider category: Database (10), by test only: the type columns and the inbox `Response` column already exist, so no provider code changes under the recommended options.
 
 ---
 
@@ -35,7 +35,7 @@ Estimated scope: about 40 distinct files. Affected packages: `Encina.Messaging`,
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Distinct error code on the existing failure path; the guide prescribes two-step rollout (first deploy readers that know vN+1, then publish vN+1)** | No store change; the operator sees why a message failed; works with the retry and dead-letter semantics of today | Wrong rollout order consumes retries and can dead-letter messages |
+| **A) Distinct error code on the existing failure path; the guide prescribes two-step rollout (first deploy readers that know vN+1, then publish vN+1)** | No store change; the operator sees why a message failed; works with the retry and dead-letter semantics of today | Wrong rollout order consumes outbox and scheduler retries and can dead-letter messages; readers that end a chain at once (delayed retry, dead-letter replay, CDC) are worse hit (Design Choice 8) |
 | **B) Defer: reschedule the row without consuming a retry, up to a configured maximum age, then fail** | Safe with any rollout order | A new `DeferAsync` on `IOutboxStore` and `IScheduledMessageStore`: 8 provider stores each, 2 instrumented decorators, 2 fakes, all in one change per interface; a message can wait unnoticed until the age limit |
 | **C) Tolerant read into the highest known version** | Nothing waits | Fields of the newer version are dropped silently and the handler acts on partial data |
 
@@ -178,6 +178,29 @@ Estimated scope: about 40 distinct files. Affected packages: `Encina.Messaging`,
 
 </details>
 
+<details>
+<summary><strong>8. Readers that end a chain on the first read (delayed retry, dead-letter replay, CDC)</strong></summary>
+
+Today `DelayedRetryProcessor` ends the chain on the first unresolvable type (`FailTerminallyAsync`; the stored name and content go to the dead letter queue only when it is registered). `DeadLetterManager` records a rejected replay as the entry's outcome, so that dead letter cannot be replayed again. `OutboxCdcHandler` returns a `Left`; `CdcProcessor` does not save that event's position, but a later successful event of the same batch saves a later one, so the failed event can be skipped.
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) For `newer_version` only: the delayed retry ends the chain under its own reason (`recoverability.newer_message_version`) with a warning; dead-letter replay returns the `Left` without recording an outcome (the claim expires after `ReplayClaimTimeout`, so an upgraded instance can replay); CDC returns the distinct code** | No store change; the dead letter stays recoverable | Without a dead letter queue the delayed retry is still lost; the CDC event can still be skipped |
+| **B) As A, but the delayed-retry row is left pending for an upgraded instance** | Nothing is lost without a dead letter queue | `IDelayedRetryStore` has no reschedule member, so the row is read again on every cycle and can fill the batch; needs a maximum age |
+| **C) Only the distinct code; keep today's terminal behavior** | Smallest change | An old instance that replays a newer dead letter consumes it |
+
+### Chosen Option: **A — distinct reason, replay not consumed** (recommended, pending the maintainer)
+
+### Rationale
+
+- A wins for hosts with a dead letter queue. B wins for hosts without one. C wins if the rollout order of Design Choice 1 is considered enough protection. The rollout guide states what each reader does under the chosen option.
+
+**Class:** Dilemma
+
+</details>
+
 ---
 
 ## Implementation Phases
@@ -209,15 +232,16 @@ REFERENCE FILES: docs/plans/stable-message-type-names-implementation-plan-1221.m
 
 </details>
 
-### Phase 2: Processor outcomes (PR B)
+### Phase 2: Reader outcomes (PR B1 and B2)
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
 1. `Outbox/OutboxBatchProcessor.cs` and `Outbox/OutboxOrchestrator.cs` (`OutboxErrorCodes`): map `message_type.newer_version` to `outbox.newer_message_version`; the message keeps the normal retry, exhaustion and dead-letter path (Design Choice 1 A).
 2. `Scheduling/SchedulerOrchestrator.cs`: same mapping to `scheduling.newer_message_version`.
-3. A `Left` from the reader or the store is never reported as success; store only the error code.
-4. Unit tests per processor: the stored reason and the recorded counter.
+3. PR B2: `Recoverability/DelayedRetryProcessor.cs`, `DeadLetter/DeadLetterManager.cs` (`PrepareReplayCore`, `ReplayStoredMessageAsync`) and `Encina.Cdc/Messaging/OutboxCdcHandler.cs`, with the outcomes of Design Choice 8; the delayed retry must not end without saying why. These are all the other readers #1221 routes through `IMessagePayloadReader` (re-check at pick-up).
+4. A `Left` from the reader or the store is never reported as success; store only the error code.
+5. Unit tests per reader: the stored reason, the recorded counter, and for replay that no outcome is recorded.
 
 **Only if Design Choice 1 is B** (not part of the base estimate): F1 `DeferAsync` as a concrete member of the ADO.NET and Dapper stores, one pull request per database (3 PRs, outbox and scheduled stores, their column lists are unchanged); F2 EF Core and MongoDB; F3 the two interface members with `InstrumentedOutboxStore`, `InstrumentedScheduledMessageStore`, `FakeOutboxStore`, `FakeScheduledMessageStore`; F4 processors and a `MaxDeferralAge` option; F5 integration scenario. No script changes (it updates `NextRetryAtUtc` only).
 
@@ -227,10 +251,12 @@ REFERENCE FILES: docs/plans/stable-message-type-names-implementation-plan-1221.m
 <summary><strong>Prompt for AI Agents — Phase 2</strong></summary>
 
 ```text
-CONTEXT: issue #134 Phase 2. OutboxBatchProcessor and SchedulerOrchestrator already read through IMessagePayloadReader (#1221).
-TASK: Give the newer-version failure its own error code in each processor.
-KEY RULES: never swallow a Left; record only codes; retry and dead-letter semantics unchanged; keep CRAP <= 10.
-REFERENCE FILES: src/Encina.Messaging/Outbox/OutboxBatchProcessor.cs, src/Encina.Messaging/Scheduling/SchedulerOrchestrator.cs
+CONTEXT: issue #134 Phase 2. The outbox, scheduler, delayed-retry, dead-letter and CDC readers already use IMessagePayloadReader (#1221).
+TASK: Give the newer-version failure its own error code in each reader and apply the decided answer of Design Choice 8.
+KEY RULES: never swallow a Left; record only codes; outbox and scheduler retry semantics unchanged; keep CRAP <= 10.
+REFERENCE FILES: src/Encina.Messaging/Outbox/OutboxBatchProcessor.cs, src/Encina.Messaging/Scheduling/SchedulerOrchestrator.cs,
+src/Encina.Messaging/Recoverability/DelayedRetryProcessor.cs, src/Encina.Messaging/DeadLetter/DeadLetterManager.cs,
+src/Encina.Cdc/Messaging/OutboxCdcHandler.cs
 ```
 
 </details>
@@ -260,14 +286,14 @@ REFERENCE FILES: src/Encina.Messaging/Inbox/InboxOrchestrator.cs, tests/Encina.U
 
 </details>
 
-### Phase 4: Observability and cross-cutting (PR B and C)
+### Phase 4: Observability and cross-cutting (PR B1, used by B2 and C)
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
 1. Register `MessagingVersioning = (14100, 14149)` in `src/Encina/Diagnostics/EventIdRanges.cs`, with its row in `docs/engineering/eventid-block-registry.md`, the `PublicAPI` line and the `AssemblyRanges` entry of `EncinaEventIdAllocationTests`.
 2. `Diagnostics/MessageVersioningLog.cs` (`[LoggerMessage]`): 14100 newer version read (Warning: message id, stored name), 14101 cached response upcast (Debug), 14102 cached response version unsupported (Error: message id, error code).
-3. `Diagnostics/MessageVersioningMetrics.cs`: counter `encina.messaging.payload.newer_version` on meter `Encina.Messaging`, tag `message_kind` (closed set outbox, scheduled, inbox); tenant tag only when multi-tenancy is on (ADR-054 D4). Cached upcasts use #1221's `upcast` counter.
+3. `Diagnostics/MessageVersioningMetrics.cs`: counter `encina.messaging.payload.newer_version` on meter `Encina.Messaging`, tag `message_kind` (closed set outbox, scheduled, inbox, delayed_retry, dead_letter, cdc); tenant tag only when multi-tenancy is on (ADR-054 D4). Cached upcasts use #1221's `upcast` counter.
 4. Multi-tenancy: the registry is global; no tenant data is read or written. Test: the row's `TenantId` is unchanged.
 
 </details>
@@ -284,26 +310,34 @@ REFERENCE FILES: src/Encina/Diagnostics/EventIdRanges.cs, src/Encina.Messaging/D
 
 </details>
 
-### Phase 5: Testing (PR D)
+### Phase 5: Testing (PR D1 and D2)
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. Integration (shared `[Collection]` fixtures, `ClearAllDataAsync` in `InitializeAsync`): scenario `MessageVersioningScenario` on all 10 providers through the existing harnesses (`InboxPipelineHarnesses`): a duplicate whose cached response was written as v1 returns v2; an outbox row named `x.v3` read by a registry knowing v2 records `outbox.newer_message_version`.
-2. Contract: the reader returns the same codes from the outbox, scheduler and inbox paths.
-3. Property: any chain of upcasters yields the current type for every cached version.
-4. Load and benchmark: `.md` justifications (one dictionary lookup per read).
+1. PR D1, integration (shared `[Collection]` fixtures, `ClearAllDataAsync` in `InitializeAsync`): scenario `MessageVersioningScenario` on all 10 providers with its own `MessageVersioningHarnesses` (`InboxPipelineHarnesses` gives inbox access only): a duplicate whose cached response was written as v1 returns v2; an outbox row and a due scheduled row named `x.v3`, read by a registry knowing v2, record `outbox.newer_message_version` and `scheduling.newer_message_version`.
+2. PR D2, contract: the reader returns the same codes to every reading path.
+3. PR D2, property: any chain of upcasters yields the current type for every cached version.
+4. PR D2, load and benchmark: `.md` justifications (one dictionary lookup per read).
+
+Unit and guard targets enter the manifest with the pull request that changes the file; integration targets that need this scenario enter with PR D1.
 
 Per-file targets for `src/` files this plan changes (existing targets never go down):
 
 | File | Unit | Guard | Contract | Property | Integration | Justification |
 |------|-----:|------:|---------:|---------:|------------:|---------------|
-| `TypeNames/MessageTypeRegistry.cs` | 95 | 0 | 0 | 90 | 0 | Internal and without `InternalsVisibleTo` for guard tests; version index and chain rules are unit and property cases. If #1221 shipped a guard target, keep it |
+| `TypeNames/MessageTypeRegistry.cs` | 95 | 100 | 0 | 90 | 0 | Keeps the #1221 plan's targets; version index and chain rules are added to the same suites |
+| `TypeNames/MessageTypeErrorCodes.cs` | 0 | 0 | 0 | 0 | 0 | Constants only, no executable code |
 | `TypeNames/MessagePayloadReader.cs` | 95 | 100 | 100 | 90 | 90 | Keeps the #1221 targets; the newer-version branch is added to the same suites |
 | `Abstractions/MessageTypeAttribute.cs` | 100 | 100 | 0 | 0 | 0 | One constructor and one property |
 | `Inbox/InboxOrchestrator.cs` | 100 | 34 | 0 | 0 | 75 | Unit and integration stay at today's target; guard raised from 30 to the measured baseline plus the new constructor arguments |
 | `Outbox/OutboxBatchProcessor.cs` | 99 | 15 | 0 | 0 | 80 | Existing targets; the mapping branch is unit-tested |
-| `Scheduling/SchedulerOrchestrator.cs` | 90 | 30 | 0 | 0 | 60 | Existing unit and guard stay; integration is new, from the scenario (confirm against the measured baseline) |
+| `Outbox/OutboxOrchestrator.cs` | 95 | 85 | 0 | 0 | 85 | Existing targets; only an error code constant is added |
+| `Scheduling/SchedulerOrchestrator.cs` | 90 | 30 | 0 | 0 | 60 | Existing unit and guard stay; integration is new, from the scheduled row of the scenario (confirm against the measured baseline) |
+| `Recoverability/DelayedRetryProcessor.cs` | 95 | 5 | 0 | 0 | 0 | Existing targets; the new reason is a unit case |
+| `DeadLetter/DeadLetterManager.cs` | 97 | 10 | 0 | 0 | 40 | Existing targets; the not-consumed replay is a unit case |
+| `Encina.Cdc/Messaging/OutboxCdcHandler.cs` | 65 | 15 | 0 | 0 | 70 | Existing targets |
+| Recoverability and dead letter error code files | 0 | 0 | 0 | 0 | 0 | Constants only |
 | `Diagnostics/MessageVersioningLog.cs`, `MessageVersioningMetrics.cs` | 90 | 0 | 0 | 0 | 0 | Internal, observed with a fake logger and a `MeterListener` |
 
 </details>
@@ -366,6 +400,7 @@ REFERENCE FILES: .claude/skills/encina-docs/SKILL.md, changelog.d/README.md
 | #1221 registry, reader, upcast chain | `src/Encina.Messaging/TypeNames/` (planned) | Extended |
 | `InboxOrchestrator.SerializeResponse` / `DeserializeResponse` | `src/Encina.Messaging/Inbox/InboxOrchestrator.cs` | Response name and upcast |
 | `OutboxBatchProcessor.ProcessMessageAsync` | `src/Encina.Messaging/Outbox/` | Failure mapping |
+| `DelayedRetryProcessor`, `DeadLetterManager`, `OutboxCdcHandler` | `src/Encina.Messaging/Recoverability/`, `DeadLetter/`, `src/Encina.Cdc/Messaging/` | Design Choice 8 |
 | `SchedulerOrchestrator.DispatchMessageAsync` | `src/Encina.Messaging/Scheduling/` | Failure mapping |
 | `EventUpcasterRegistry` | `src/Encina.Marten/Versioning/` | Reference only; Marten events are not touched |
 | Inbox integration harnesses | `tests/Encina.IntegrationTests/Messaging/` | Provider matrix |
@@ -380,11 +415,11 @@ REFERENCE FILES: .claude/skills/encina-docs/SKILL.md, changelog.d/README.md
 
 | Category | Files | Notes |
 |----------|-------|-------|
-| Production source | 10 | registry, reader, error codes, attribute, upcast chain, inbox, 2 processors, log, metrics |
-| Registry and metadata | 9 | `EventIdRanges.cs`, registry page, 2 PublicAPI, 2 manifests, allocation map, changelog, INVENTORY |
-| Tests | 18 | unit, guard, contract, property, scenario and harness edits, 2 justification files |
+| Production source | 16 | registry, reader, 3 error code files, attribute, upcast chain, inbox, outbox orchestrator, 4 readers plus CDC handler, log, metrics |
+| Registry and metadata | 10 | `EventIdRanges.cs`, registry page, 2 PublicAPI, 3 manifests, allocation map, changelog, INVENTORY |
+| Tests | 23 | unit, guard, contract, property, scenario, harness, 10 provider files, 2 justification files |
 | Documentation | 3 | guide, ADR, README |
-| **Total** | **~40** | Five pull requests |
+| **Total** | **~52** | Seven pull requests |
 
 ### Pull request split
 
@@ -393,9 +428,11 @@ Each builds alone, at most 15 files and 1,500 lines.
 | PR | Content | Files |
 |----|---------|------:|
 | A | Phase 1: attribute, codes, registry, reader, upcast entry, tests, PublicAPI, manifests | 14 |
-| B | Phases 2 and 4: processor mapping, EventId range, log, counter, tests | 14 |
+| B1 | Phases 2 and 4: `OutboxBatchProcessor`, `OutboxOrchestrator`, `SchedulerOrchestrator`, EventId range, log, counter, registry page, 2 PublicAPI, 2 manifests, allocation map, 3 unit test files | 15 |
+| B2 | Phase 2: delayed retry, dead-letter and CDC readers, 2 error code files, PublicAPI, 2 manifests, 3 unit test files | 11 |
 | C | Phase 3: inbox envelope and upcast, log call, tests, manifest | 8 |
-| D | Phase 5: scenario, harness registrations, contract, property, justifications | 12 |
+| D1 | Scenario, harness, 10 provider test files, manifest | 13 |
+| D2 | Contract, property, 2 justification files, manifest | 5 |
 | E | Phase 6: documentation, ADR, changelog | 6 |
 
 ---
@@ -412,13 +449,13 @@ persisted type names, upcasting), which must be merged first; do not duplicate i
 
 IMPLEMENTATION OVERVIEW:
 1. message_type.newer_version, Retained versions, upcast-by-type entry.
-2. Distinct failure codes in the outbox and scheduler processors.
+2. Distinct failure codes in the outbox, scheduler, delayed-retry, dead-letter and CDC readers (Design Choice 8).
 3. Inbox cached response records its type name and is upcast; failure is a Left, never a re-run.
 4. EventIds 14100-14102 in MessagingVersioning (14100, 14149), counter encina.messaging.payload.newer_version.
 5. Scenario on 10 database providers, contract, property, unit and guard tests; docs and ADR.
 
 KEY PATTERNS:
-- Ask the maintainer the open Dilemmas (1 to 5) before coding; the phases follow the recommended options.
+- Ask the maintainer the open Dilemmas (1 to 5 and 8) before coding; the phases follow the recommended options.
 - ROP; never swallow a Left; only error codes and ids in logs and tags; opt-in; no schema change; CRAP <= 10.
 
 REFERENCE FILES:
@@ -464,6 +501,6 @@ src/Encina/Diagnostics/EventIdRanges.cs
 
 ## Next Steps
 
-1. At pick-up, confirm #1221 is merged and re-read its shipped types; ask the maintainer Dilemmas 1 to 5, record the answers in `## Maintainer Decisions`, run `check-plan.ps1` without `-Draft`.
-2. Re-check that 14100-14149 are free before PR B.
+1. At pick-up, confirm #1221 is merged and re-read its shipped types; ask the maintainer Dilemmas 1 to 5 and 8, record the answers in `## Maintainer Decisions`, run `check-plan.ps1` without `-Draft`.
+2. Re-check that 14100-14149 are free before PR B1.
 3. Measure per-flag coverage and CRAP for each touched file before each pull request.
