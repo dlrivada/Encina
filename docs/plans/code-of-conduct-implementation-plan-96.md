@@ -11,7 +11,7 @@
 
 `CODE_OF_CONDUCT.md` already exists at the repository root, adapted from Contributor Covenant 3.0, with a four-step enforcement ladder and a scope covering all community spaces. `CONTRIBUTING.md` links it. Three things are left:
 
-- `README.md` has no link to it (its `## Contributing` section links only `CONTRIBUTING.md`).
+- `README.md` has no link to it (its `## Contributing` section links `CONTRIBUTING.md`, the contributor onboarding guide and "How Encina is built", but not the Code of Conduct).
 - Reports go to "the project maintainer via GitHub" and private vulnerability reporting (enabled); there is no dedicated e-mail (choice 1).
 - Line 55 is a stray `****` under `## Addressing and Repairing Harm`.
 
