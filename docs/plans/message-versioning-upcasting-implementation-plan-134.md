@@ -323,7 +323,7 @@ Per-file targets for `src/` files this plan changes (existing targets never go d
 | File | Unit | Guard | Contract | Property | Integration | Justification |
 |------|-----:|------:|---------:|---------:|------------:|---------------|
 | `TypeNames/MessageTypeRegistry.cs` | 95 | 100 | 0 | 90 | 0 | Keeps the #1221 plan's targets; version index and chain rules are added to the same suites |
-| `TypeNames/MessageTypeErrorCodes.cs` | 0 | 0 | 0 | 0 | 0 | Constants only, no executable code |
+| `TypeNames/MessageTypeErrorCodes.cs`, `DeadLetter/DeadLetterErrorCodes.cs` | 0 | 0 | 0 | 0 | 0 | Constants only, no executable code |
 | `TypeNames/MessagePayloadReader.cs` | 95 | 100 | 100 | 90 | 90 | Keeps the #1221 targets; the newer-version branch is added to the same suites |
 | `Abstractions/MessageTypeAttribute.cs` | 100 | 100 | 0 | 0 | 0 | One constructor and one property |
 | `Inbox/InboxOrchestrator.cs` | 100 | 34 | 0 | 0 | 75 | Unit and integration stay at today's target; guard raised from 30 to the measured baseline plus the new constructor arguments |
@@ -333,7 +333,7 @@ Per-file targets for `src/` files this plan changes (existing targets never go d
 | `Recoverability/DelayedRetryProcessor.cs` | 95 | 5 | 0 | 0 | 0 | Existing targets; the new reason is a unit case |
 | `DeadLetter/DeadLetterManager.cs` | 97 | 10 | 0 | 0 | 40 | Existing targets; the not-consumed replay is a unit case |
 | `Encina.Cdc/Messaging/OutboxCdcHandler.cs` | 65 | 15 | 0 | 0 | 70 | Existing targets |
-| Recoverability and dead letter error code files | 0 | 0 | 0 | 0 | 0 | Constants only |
+| `Recoverability/RecoverabilityPipelineBehavior.cs` | 98 | 5 | 65 | 0 | 0 | Existing targets: `RecoverabilityErrorCodes` lives in this file, beside the behavior's executable code; only a constant is added |
 | `Diagnostics/MessageVersioningLog.cs`, `MessageVersioningMetrics.cs` | 90 | 0 | 0 | 0 | 0 | Internal, observed with a fake logger and a `MeterListener` |
 
 </details>
