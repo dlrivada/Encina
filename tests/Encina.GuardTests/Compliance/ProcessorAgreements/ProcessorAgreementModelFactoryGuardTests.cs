@@ -226,9 +226,11 @@ public sealed class ProcessorAgreementModelFactoryGuardTests
             MissingTerms = [],
             Warnings = [],
             DaysUntilExpiration = 120,
+            ExpiresAtUtc = Now.AddDays(120),
             ValidatedAtUtc = Now
         };
 
+        result.ExpiresAtUtc.ShouldBe(Now.AddDays(120));
         result.ProcessorId.ShouldBe("proc-200");
         result.DPAId.ShouldBe("dpa-200");
         result.IsValid.ShouldBeTrue();
@@ -263,6 +265,7 @@ public sealed class ProcessorAgreementModelFactoryGuardTests
         result.MissingTerms.Count.ShouldBe(2);
         result.Warnings.Count.ShouldBe(1);
         result.DaysUntilExpiration.ShouldBeNull();
+        result.ExpiresAtUtc.ShouldBeNull();
     }
 
     #endregion

@@ -184,16 +184,19 @@ stateDiagram-v2
 
 **Constraint**: At most one Active DPA per processor at any time.
 
-### DPAValidator (Compliance Engine)
+### DPA Validity (`IDPAService`)
 
-`DefaultDPAValidator` performs multi-step validation:
+A DPA is **valid** when it is in `Active` or `PendingRenewal` status, is unexpired and has all eight mandatory terms. It is expired when its status is `Expired` or `ExpiresAtUtc` has been reached, whatever the status says. Unexpired alone is not valid: `GetActiveDPAByProcessorIdAsync` can return a DPA with missing terms.
 
-1. Verify processor exists in `IProcessorRegistry`
-2. Retrieve active DPA from `IDPAStore`
-3. Check DPA status is Active and not expired
-4. Verify all eight mandatory terms are present
-5. Check SCC requirements for cross-border processors
-6. Return `DPAValidationResult` with detailed findings
+| Processor has | `GetActiveDPAByProcessorIdAsync` | `HasValidDPAAsync` | `ValidateDPAAsync` |
+| --- | --- | --- | --- |
+| An unexpired `Active` or `PendingRenewal` DPA | That DPA | `true` only with all terms | `IsValid` is `true` only with all terms |
+| No such DPA, but an expired one | `processor.dpa_expired` | `false` | Invalid result carrying that DPA |
+| Neither (including only terminated DPAs) | `processor.dpa_missing` | `false` | Invalid result with `DPAId` `null` |
+
+With several expired DPAs, the one with the latest expiration date is reported. Other errors (tenant refused, store failure) propagate from all three methods.
+
+`DPAValidationResult.ExpiresAtUtc` is the expiration date of the validated DPA, or `null` when there is no DPA or it has no expiration date. A cached DPA is re-checked against `TimeProvider` and discarded once it has expired. Missing SCCs add a warning to the result but do not make it invalid.
 
 ## Mandatory Terms (Art. 28(3))
 
@@ -248,10 +251,10 @@ var chain = await registry.GetFullSubProcessorChainAsync("stripe-payments");
 `ProcessorValidationPipelineBehavior` intercepts any request decorated with `[RequiresProcessor]`:
 
 1. Reads `ProcessorId` from the attribute
-2. Calls `IDPAValidator.HasValidDPAAsync(processorId)`
+2. Calls `IDPAService.HasValidDPAAsync(processorId)`
 3. Based on `EnforcementMode`:
-   - **Block**: Returns `ProcessorAgreementErrors.DPAMissing()` if no valid DPA
-   - **Warn**: Logs a warning but allows the request to proceed
+   - **Block**: Rejects the request if there is no valid DPA, with `processor.dpa_missing`, `processor.dpa_expired` or `processor.dpa_incomplete`. Expiry is reported ahead of incomplete terms. A service error is returned as is
+   - **Warn**: Logs a warning but allows the request to proceed, also on a service error
    - **Disabled**: No validation performed
 
 ### Convenience Configuration
@@ -379,8 +382,8 @@ Verifies all four services are resolvable from DI: `IDPAValidator`, `IProcessorR
 | `processor.not_found` | Processor not registered | Art. 28(1) |
 | `processor.already_exists` | Duplicate processor ID | -- |
 | `processor.dpa_not_found` | DPA not found by ID | -- |
-| `processor.dpa_missing` | No active DPA for processor | Art. 28(3) |
-| `processor.dpa_expired` | Agreement past expiration | Art. 28(3) |
+| `processor.dpa_missing` | No unexpired and no expired DPA for processor (terminated DPAs do not count) | Art. 28(3) |
+| `processor.dpa_expired` | No unexpired DPA, but an expired one exists | Art. 28(3) |
 | `processor.dpa_terminated` | Agreement explicitly terminated | Art. 28(3)(g) |
 | `processor.dpa_pending_renewal` | Approaching expiration | Art. 28(3) |
 | `processor.dpa_incomplete` | Missing mandatory terms | Art. 28(3)(a)-(h) |
@@ -447,7 +450,7 @@ For integration tests against real databases, use the provider-specific packages
 A: No. The `IDPAStore` enforces at most one Active DPA per processor. To renew, create a new DPA and the previous one transitions to Expired.
 
 **Q: What happens when a request has `[RequiresProcessor]` but the processor has no DPA?**
-A: In Block mode, the pipeline returns `ProcessorAgreementErrors.DPAMissing()`. In Warn mode, it logs a warning and continues.
+A: In Block mode, the pipeline returns `processor.dpa_missing`, or `processor.dpa_expired` if the only agreement left is an expired one. In Warn mode, it logs a warning and continues.
 
 **Q: How does sub-processor depth work?**
 A: Top-level processors have `Depth = 0`. Each sub-processor level increments by 1. `MaxSubProcessorDepth` (default: 3) prevents unbounded chains.
