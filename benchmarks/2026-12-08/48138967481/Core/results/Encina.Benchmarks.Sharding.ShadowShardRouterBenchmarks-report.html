@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Benchmarks.Sharding.ShadowShardRouterBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 7763 2.45GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 10.82 GB Available
+.NET SDK 11.0.101
+  [Host]   : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+  ShortRun : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+</code></pre>
+<pre><code>Job=ShortRun  InvocationCount=1  IterationCount=3  
+LaunchCount=1  UnrollFactor=1  WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method                            </th><th>ShardCount</th><th>Mean</th><th>Error</th><th>StdDev</th><th>Median</th><th>Ratio</th><th>RatioSD</th><th>Rank</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>&#39;Bare HashRouter&#39;</td><td>3</td><td>10.807 μs</td><td>211.544 μs</td><td>11.595 μs</td><td>4.248 μs</td><td>1.00</td><td>0.00</td><td>2</td><td>56 B</td><td>1.00</td>
+</tr><tr><td>&#39;Decorated GetShardId (production path)&#39;</td><td>3</td><td>12.166 μs</td><td>242.205 μs</td><td>13.276 μs</td><td>4.839 μs</td><td>2.14</td><td>2.61</td><td>3</td><td>56 B</td><td>1.00</td>
+</tr><tr><td>&#39;Decorated CompareAsync&#39;</td><td>3</td><td>11.681 μs</td><td>223.874 μs</td><td>12.271 μs</td><td>5.129 μs</td><td>2.06</td><td>2.44</td><td>3</td><td>312 B</td><td>5.57</td>
+</tr><tr><td>&#39;Decorated GetAllShardIds&#39;</td><td>3</td><td>9.007 μs</td><td>174.363 μs</td><td>9.557 μs</td><td>3.797 μs</td><td>1.59</td><td>1.89</td><td>1</td><td>104 B</td><td>1.86</td>
+</tr><tr><td>&#39;Decorated GetShardConnectionString&#39;</td><td>3</td><td>9.027 μs</td><td>168.556 μs</td><td>9.239 μs</td><td>4.499 μs</td><td>1.59</td><td>1.85</td><td>1</td><td>64 B</td><td>1.14</td>
+</tr><tr><td>&#39;Bare HashRouter&#39;</td><td>50</td><td>9.217 μs</td><td>142.625 μs</td><td>7.818 μs</td><td>5.079 μs</td><td>1.00</td><td>0.00</td><td>2</td><td>56 B</td><td>1.00</td>
+</tr><tr><td>&#39;Decorated GetShardId (production path)&#39;</td><td>50</td><td>7.728 μs</td><td>140.529 μs</td><td>7.703 μs</td><td>3.406 μs</td><td>1.24</td><td>1.34</td><td>1</td><td>56 B</td><td>1.00</td>
+</tr><tr><td>&#39;Decorated CompareAsync&#39;</td><td>50</td><td>11.148 μs</td><td>151.140 μs</td><td>8.285 μs</td><td>6.973 μs</td><td>1.79</td><td>1.56</td><td>3</td><td>312 B</td><td>5.57</td>
+</tr><tr><td>&#39;Decorated GetAllShardIds&#39;</td><td>50</td><td>8.536 μs</td><td>164.476 μs</td><td>9.015 μs</td><td>3.747 μs</td><td>1.37</td><td>1.55</td><td>1</td><td>480 B</td><td>8.57</td>
+</tr><tr><td>&#39;Decorated GetShardConnectionString&#39;</td><td>50</td><td>11.635 μs</td><td>207.033 μs</td><td>11.348 μs</td><td>5.570 μs</td><td>1.87</td><td>1.98</td><td>4</td><td>64 B</td><td>1.14</td>
+</tr></tbody></table>
+</body>
+</html>
