@@ -2,7 +2,7 @@
 
 > **Issue**: [#143](https://github.com/dlrivada/Encina/issues/143)
 > **Type**: Feature (ADR-055 R5, ADR-054)
-> **Complexity**: Medium (4 phases, no database providers, 3 pull requests)
+> **Complexity**: Medium (4 phases, no database providers, 4 pull requests)
 > **Estimated Scope**: ~300-400 lines of production code and ~700-900 lines of tests and benchmarks
 
 ---
@@ -14,14 +14,15 @@ Correlate every resilience event of a request with its trace: a retry attempt, a
 The issue text predates [ADR-055](../architecture/adr/055-resilience-family.md) and has to be read through it:
 
 - The public `ResilienceActivityEnricher` and `ResilienceMetrics` classes, the `encina.resilience.retry.*` and `circuit_breaker.*` instruments and the four `AddEncinaOpenTelemetry` switches are not built (choices 4 and 5).
-- The engine is the planned `Encina.Resilience` package ([#4380](https://github.com/dlrivada/Encina/issues/4380), plan [resilience-foundation](resilience-foundation-implementation-plan-4380.md)), which removes `Encina.Polly` and `Encina.Extensions.Resilience` and states that it creates no instrument and no span.
-- The [#728 plan](resilience-telemetry-implementation-plan-728.md) instruments the two packages that #4380 removes and creates the shared names (`ResilienceTelemetry` in core, its Design Choice 1). It does not wire the new engine. That wiring is what this plan delivers (choice 1).
+- The engine is the planned `Encina.Resilience` package ([#4380](https://github.com/dlrivada/Encina/issues/4380), plan [resilience-foundation](resilience-foundation-implementation-plan-4380.md)), which removes `Encina.Polly` and `Encina.Extensions.Resilience` and states that "this plan creates no instrument".
+- The merged #4380 plan already records an owner for this telemetry, and it is #728, not #143. Its ownership table says "The `Meter` and `ActivitySource` holder, the telemetry enricher | #728 (plan on main) | this plan creates no instrument"; the row of the project, compiler and hooks lists #728 among their users; its cross-cutting matrix defers OpenTelemetry to "#728 (R5)"; and its Phase 8 says "the per-call allocation benchmark is #728 R5".
+- The [#728 plan](resilience-telemetry-implementation-plan-728.md) creates the shared names (`ResilienceTelemetry` in core, its Design Choice 1) but its phases instrument only the two packages that #4380 removes: none of them wires the new engine. Whether #143 or #728 does that wiring is choice 1. The rest of this plan describes the work under the recommended option A, which changes the owner that #4380 records.
 
 What exists today (read on `origin/main` at `0fd4471b2`):
 
 - `src/Encina.Resilience` does not exist, and neither does `src/Encina/Diagnostics/ResilienceTelemetry.cs`.
 - `src/Encina.Polly/Diagnostics/RetryTelemetry.cs` starts an `Encina.Retry` activity; the breaker callbacks only log.
-- `Polly.Core` 8.6.6 exposes `Polly.Telemetry.TelemetryListener` (`Write<TResult,TArgs>(in TelemetryEventArguments<TResult,TArgs>)`) and `MeteringEnricher`; `Polly.Extensions` 8.7.0 exposes `TelemetryOptions.TelemetryListeners`, `MeteringEnrichers`, `LoggerFactory` and `ConfigureTelemetry`.
+- `Polly.Core` 8.6.6 exposes `Polly.Telemetry.TelemetryListener` (`Write<TResult,TArgs>(in TelemetryEventArguments<TResult,TArgs>)`); `Polly.Extensions` 8.7.0 exposes `Polly.Telemetry.MeteringEnricher`, `TelemetryOptions` (`TelemetryListeners`, `MeteringEnrichers`, `LoggerFactory`) and `ConfigureTelemetry`.
 
 - **Affected packages**: `Encina.Resilience` (planned), `Encina` core (`ResilienceTelemetry` additions).
 - **Provider category**: Resilience and Observability (AGENTS.md section 5). No database, caching, transport, lock or validation matrix applies.
@@ -40,16 +41,16 @@ What exists today (read on `origin/main` at `0fd4471b2`):
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) #143 wires correlation into `Encina.Resilience` (spans, events, enricher); #728 keeps the names, the Encina-owned instruments and the current packages** | No telemetry gap when `Encina.Polly` is removed; timeout, hedging and fallback are covered once | Two issues touch the same names; ordering between them |
-| **B) Re-target #728 to `Encina.Resilience` and close #143 as covered** | One owner for all resilience telemetry | The merged #728 plan has to be rewritten; the telemetry of the current packages is dropped |
+| **A) #143 wires correlation into `Encina.Resilience` (spans, events, enricher, allocation benchmark); #728 keeps the names, the Encina-owned instruments and the current packages** | The wiring has an explicit plan with files and targets; timeout, hedging and fallback are covered once | Changes the owner the merged #4380 plan records (its ownership table and Phase 8 name #728), so that plan needs an amendment; two issues touch the same names |
+| **B) Keep the owner #4380 records: re-target #728 to `Encina.Resilience` and close #143 as covered** | Matches the merged #4380 plan; one owner for all resilience telemetry | The merged #728 plan has to be rewritten; the telemetry of the current packages is dropped |
 | **C) #143 adds only the timeout, hedging and fallback events** | Smallest | Retry and breaker events in the new engine have no owner |
 
 ### Chosen Option: **A — #143 wires the new engine** (recommended, pending the maintainer)
 
 ### Rationale
 
-- A wins when #728 ships before `Encina.Resilience` exists and operators need correlation in both. B wins if the maintainer prefers never to instrument the packages that are going to be deleted. C wins if #4380 takes over the retry and breaker events itself.
-- Phases 1 to 4 assume A. Under B the same phases move to #728 unchanged.
+- A wins when #728 ships before `Encina.Resilience` exists and operators need correlation in both. B wins if the maintainer wants the merged #4380 ownership to stand and prefers never to instrument the packages that are going to be deleted. C wins if #4380 takes over the retry and breaker events itself.
+- Phases 1 to 4 assume A. Under B the same phases, the benchmark included, move to #728 unchanged.
 - **Class**: Dilemma.
 
 </details>
@@ -69,7 +70,7 @@ What exists today (read on `origin/main` at `0fd4471b2`):
 ### Rationale
 
 - A wins when strategies are added by several plans and by users (ADR-055 R2 says a user strategy is a Polly strategy). B wins if an attribute is needed that Polly's event arguments do not carry.
-- Rejections that Polly does not report as an event (a call refused by an open circuit) are added by the behavior from the rejection mapper result, under either option.
+- Each rejection is recorded once. Rate-limiter, bulkhead and timeout rejections are Polly events (`OnRateLimiterRejected`, `OnTimeout`), recorded by the listener or the strategy callback. The behavior adds an event only for the outcomes Polly does not report: a call refused by an open circuit (`encina.circuitbreaker.open`) and an unavailable pipeline (`encina.resilience.pipeline_unavailable`), told apart by error code. This holds under either option.
 - **Class**: Dilemma.
 
 </details>
@@ -91,6 +92,7 @@ The #728 plan defines `resilience.policy`, `resilience.outcome` and `resilience.
 
 ### Rationale
 
+- Counter-argument to A: ADR-054 settled point 4 asks for seconds and no unit in the name. That rule is stated for instrument names, not attributes, but it favors B on consistency.
 - A wins when the reader is a developer debugging one trace. B wins when the maintainer wants one naming style across all Encina attributes. C wins if the `resilience.polly.*` metrics are enough.
 - If #728 lands with other spellings, the keys follow the constants of `ResilienceTelemetry`.
 - **Class**: Dilemma.
@@ -144,7 +146,7 @@ The #728 plan defines `resilience.policy`, `resilience.outcome` and `resilience.
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Error code or exception type; tenant through `TenantTelemetry` only when `MultiTenancyMarker` is registered; `TelemetryOptions.LoggerFactory` left at its null default** | No personal data or message text leaves the process | Polly's own log lines are not available |
+| **A) Error code or exception type; tenant through `TenantTelemetry` only when `MultiTenancyMarker` is registered; `TelemetryOptions.LoggerFactory` left at its default, `NullLoggerFactory.Instance`** | No personal data or message text leaves the process | Polly's own log lines are not available |
 | **B) The exception message and Polly's logger** | More detail | Breaks the message rule |
 
 ### Chosen Option: **A — Codes only**
@@ -164,7 +166,7 @@ The #728 plan defines `resilience.policy`, `resilience.outcome` and `resilience.
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) A span from `ActivitySource("Encina.Resilience")` started by the behavior, carried in a `ResiliencePropertyKey<Activity>` of the `ResilienceContext`; the listener writes only to that span** | Events never land on a span Encina does not own; no cost without a listener | One more span per resilient request when subscribed |
+| **A) A span from `ActivitySource("Encina.Resilience")` started by the behavior, carried in a `ResiliencePropertyKey<Activity>` of the `ResilienceContext`; the listener writes only to that span** | Events never land on a span Encina does not own; no cost without a listener | Extra spans per resilient request when subscribed (choice 8) |
 | **B) `Activity.Current`, whatever it is** | No extra span | Writes on a caller's or library's span when the source is not subscribed |
 
 ### Chosen Option: **A — The Encina span**
@@ -177,25 +179,47 @@ The #728 plan defines `resilience.policy`, `resilience.outcome` and `resilience.
 
 </details>
 
+<details>
+<summary><strong>8. Span ownership between the two behaviors</strong></summary>
+
+#4380 has two behaviors, admission and resilience, with other pipeline stages between them, and each runs its own pipeline.
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Each behavior that has a pipeline for the request type owns its own span and puts it in the `ResilienceContext` it executes; a behavior without a pipeline starts none** | No state shared across behaviors; each span's lifetime matches one execution | A request with both pipelines gets two spans from the source, told apart by an attribute with the stage |
+| **B) One span per request: the admission behavior starts and completes it, and the resilience behavior reuses it through a scoped holder** | One span to read per request | Shared scoped state; the span also covers the stages in between; the resilience behavior must start it when there is no admission pipeline |
+
+### Chosen Option: **A — One span per behavior** (recommended, pending the maintainer)
+
+### Rationale
+
+- A wins when the pipelines stay independent and nested dispatches must not share state. B wins when the reader wants every resilience event of a request on a single span.
+- **Class**: Dilemma.
+
+</details>
+
 ---
 
 ## Implementation Phases
 
 | PR | Phases | Content | Files |
 |----|--------|---------|-------|
-| 1 | 1, 2 | Attribute keys and event helper in core, listener, enricher, configuration extension, compiler wiring, their unit, guard and contract tests | at most 15, about 800 lines |
-| 2 | 3 | The two behaviors start and complete the span and record rejections; DI, unit and integration tests; changelog fragment | at most 10, about 500 lines |
-| 3 | 4 | Benchmark project and documentation | at most 8, about 300 lines |
+| 1 | 1 (task 1) | Attribute keys and event helpers in core, with `PublicAPI`, manifest, unit, guard and contract tests | at most 7, about 300 lines |
+| 2 | 1 (tasks 2 to 4), 2 | Listener, enricher, configuration extension, property key, compiler wiring, DI; `PublicAPI`, manifest, unit, guard and registration tests | at most 14, about 700 lines |
+| 3 | 3 | The two behaviors own their spans, gate the tenant and record the unreported rejections; `PublicAPI`, manifest, unit, guard and integration tests; changelog fragment | at most 10, about 500 lines |
+| 4 | 4 | Benchmark project and documentation | at most 8, about 300 lines |
 
 ### Phase 1: Names and Listener
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `src/Encina/Diagnostics/ResilienceTelemetry.cs` (modify; created by #728): add the attribute keys of choice 3 and `AddStrategyEvent(Activity? activity, string eventName, string? policy, int? attempt, double? delayMs, string? breakerState, double? timeoutMs, string? errorCode)`, a no-op for a null activity. Add the lines to `PublicAPI.Unshipped.txt`. Under #728 Design Choice 1 option C the class lives in `Encina.Resilience` and the same edit applies there.
+1. `src/Encina/Diagnostics/ResilienceTelemetry.cs` (modify; created by #728): add the attribute keys of choice 3 and reuse the helpers #728 Phase 1 creates in the same class (`AddRetryEvent`, `AddBreakerStateEvent`, `AddRejectionEvent`). Add only what is missing: the retry delay on `AddRetryEvent` (the signature changes, pre-1.0, no overload kept) and the new `AddTimeoutEvent`, `AddHedgingEvent` and `AddFallbackEvent`, each with at most seven parameters and a no-op for a null activity. Add the lines to `PublicAPI.Unshipped.txt`. Under #728 Design Choice 1 option C the class lives in `Encina.Resilience` and the same edit applies there.
 2. `src/Encina.Resilience/Telemetry/ResilienceTelemetryListener.cs` (`internal sealed class : Polly.Telemetry.TelemetryListener`): reads the span from the context property; returns at once when it is null; maps the Polly events `OnRetry`, `OnCircuitOpened`, `OnCircuitClosed`, `OnCircuitHalfOpened`, `OnTimeout`, `OnHedging`, `OnFallback` and `OnRateLimiterRejected` through small per-family methods (CRAP at most 10). Verify each event name and argument type against the installed Polly before mapping.
 3. `src/Encina.Resilience/Telemetry/ResilienceMeteringEnricher.cs` (`internal sealed class : MeteringEnricher`): request type, error code of a `Left` or exception type, tenant through `TenantTelemetry.ValueFor` (create the helper only if #2676 has not merged, following its plan).
-4. `src/Encina.Resilience/Telemetry/ResilienceTelemetryConfiguration.cs` (`internal static class`): `ConfigureEncinaTelemetry<T>(this ResiliencePipelineBuilder<T> builder, ResilienceTelemetryListener listener, ResilienceMeteringEnricher enricher)`, no logger factory. `ResiliencePropertyKey<Activity>` is declared here.
+4. `src/Encina.Resilience/Telemetry/ResilienceTelemetryConfiguration.cs` (`internal static class`): `ConfigureEncinaTelemetry<T>(this ResiliencePipelineBuilder<T> builder, ResilienceTelemetryListener listener, ResilienceMeteringEnricher enricher)`, `TelemetryOptions.LoggerFactory` left at its default. The `ResiliencePropertyKey<Activity>` for the span is added to `src/Encina.Resilience/ResiliencePropertyKeys.cs`, where #4380 declares the property keys, with its `PublicAPI.Unshipped.txt` line.
 
 </details>
 
@@ -204,7 +228,7 @@ The #728 plan defines `resilience.policy`, `resilience.outcome` and `resilience.
 
 ```text
 CONTEXT: Encina issue #143, plan docs/plans/resilience-correlation-implementation-plan-143.md. Needs #4380 PR-1 to PR-4 and #728 PR-1a merged. ADR-055 R5, ADR-054 D4.
-TASK: Add the attribute keys and the event helper to ResilienceTelemetry, then the internal listener, enricher and configuration extension in src/Encina.Resilience/Telemetry.
+TASK: PR-1: add the attribute keys to ResilienceTelemetry, extend its #728 event helpers and add only the timeout, hedging and fallback ones. PR-2: the internal listener, enricher and configuration extension in src/Encina.Resilience/Telemetry and the span property key in ResiliencePropertyKeys.cs.
 KEY RULES: no instrument is created; no activation switch; tags carry request type, error code or exception type, policy, attempt, delay, state, timeout and tenant (only when multi-tenancy is on), never a message; nothing allocates when the context carries no span; XML docs on public members; PublicAPI lines through mechanical-fixer; confirm the Polly member names in the installed package.
 REFERENCE FILES: docs/architecture/adr/055-resilience-family.md, docs/plans/resilience-telemetry-implementation-plan-728.md, docs/plans/resilience-foundation-implementation-plan-4380.md, docs/plans/tenant-telemetry-tag-implementation-plan-2676.md
 ```
@@ -239,7 +263,7 @@ REFERENCE FILES: src/Encina.Resilience/ResiliencePipelineCompiler.cs, src/Encina
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `AdmissionPipelineBehavior.cs` and `ResiliencePipelineBehavior.cs` (modify): start the span with `ResilienceTelemetry.StartRequestSpan`, put it in the context, complete it with the success flag and error code, and add a rejection event when the rejection mapper produced the result. A `Left` stays a `Left`; cancellation propagates.
+1. `AdmissionPipelineBehavior.cs` and `ResiliencePipelineBehavior.cs` (modify): each gains an optional trailing constructor parameter `MultiTenancyMarker? multiTenancy = null` (with `PublicAPI.Unshipped.txt` lines and, in `Encina.GuardTests`, a test that a null marker is valid and yields no tenant tag). Each starts its own span (choice 8) with `ResilienceTelemetry.StartRequestSpan`, passing `TenantTelemetry.ValueFor(context, multiTenancy is not null)` and never the raw `TenantId` (#728 gates on a non-null id only), puts it in the context, and completes it with the success flag and error code. It adds a rejection event only for the outcomes Polly does not report (choice 2). A `Left` stays a `Left`; cancellation propagates.
 2. `tests/Encina.IntegrationTests/Resilience/ResilienceCorrelationEndToEndTests.cs` (`[Trait("Category", "Integration")]`, no Docker): an `ActivityListener` and a `MeterListener` over a real compiled pipeline with retry, breaker and a raw Polly timeout strategy; asserts event order, attributes, tenant presence and absence, and that no message text appears. `FakeTimeProvider` drives delays.
 3. `changelog.d/143-resilience-correlation.added.md` through `mechanical-fixer`.
 
@@ -249,9 +273,9 @@ REFERENCE FILES: src/Encina.Resilience/ResiliencePipelineCompiler.cs, src/Encina
 <summary><strong>Prompt for AI Agents — Phase 3</strong></summary>
 
 ```text
-CONTEXT: PR-1 merged.
-TASK: Make the two behaviors own the span and prove the correlation end to end.
-KEY RULES: telemetry never changes control flow and never throws; no span when the source has no listener; the timeout strategy of #335 is not required, a raw Polly strategy added by a test factory is enough; FakeTimeProvider, no Thread.Sleep.
+CONTEXT: PR-1 and PR-2 merged.
+TASK: Make each behavior own its span and prove the correlation end to end.
+KEY RULES: the tenant goes to the span only through TenantTelemetry.ValueFor with the optional MultiTenancyMarker; one rejection is recorded once (Polly-reported ones by the listener, open circuit and unavailable pipeline by the behavior); telemetry never changes control flow and never throws; no span when the source has no listener; the timeout strategy of #335 is not required, a raw Polly strategy added by a test factory is enough; FakeTimeProvider, no Thread.Sleep.
 REFERENCE FILES: src/Encina.Resilience/ResiliencePipelineBehavior.cs, src/Encina.Resilience/AdmissionPipelineBehavior.cs, tests/Encina.IntegrationTests/Resilience/ResiliencePipelineEndToEndTests.cs
 ```
 
@@ -272,7 +296,7 @@ REFERENCE FILES: src/Encina.Resilience/ResiliencePipelineBehavior.cs, src/Encina
 <summary><strong>Prompt for AI Agents — Phase 4</strong></summary>
 
 ```text
-CONTEXT: PR-1 and PR-2 merged.
+CONTEXT: PR-1 to PR-3 merged.
 TASK: Add the allocation benchmark and the documentation.
 KEY RULES: BenchmarkSwitcher.FromAssembly(...).Run(args, config); results under artifacts/performance/; documentation through docs-writer with no hand-typed figures; workflows are not edited by the worker.
 REFERENCE FILES: .claude/skills/encina-docs/SKILL.md, tests/Encina.BenchmarkTests, docs/architecture/adr/055-resilience-family.md
@@ -316,24 +340,25 @@ REFERENCE FILES: .claude/skills/encina-docs/SKILL.md, tests/Encina.BenchmarkTest
 | Category | Count |
 |----------|-------|
 | New production files | 3 |
-| Modified production files | 5 |
-| Tests | 7 |
+| Modified production files | 6 |
+| Tests | 9 |
 | Benchmark and solution | 4 |
-| Documentation, PublicAPI, manifests, fragment | 7 |
+| Documentation, PublicAPI, manifests, fragment | 8 |
 
 ### Per-File Coverage Targets (set in the pull request that adds or changes the file, with its tests)
 
 | File (PR) | Unit | Guard | Contract | Integration | Justification |
 |-----------|-----:|------:|---------:|------------:|---------------|
 | `ResilienceTelemetry.cs` (1; keep the higher of this row and #728's) | 95 | 25 | 30 | 0 | Helpers with null-activity branches are unit-driven; the contract test pins the names through them |
-| `ResilienceTelemetryListener.cs` (1) | 95 | 15 | 0 | 60 | Every event family has a unit case; the guard test exercises the nullable marker path |
-| `ResilienceMeteringEnricher.cs` (1) | 95 | 20 | 0 | 60 | Short class: success, `Left`, exception and tenant cases |
-| `ResilienceTelemetryConfiguration.cs` (1) | 90 | 40 | 0 | 60 | Three parameters guarded, about half of the lines |
-| `ResiliencePipelineCompiler.cs` (1) | 95 | 15 | 0 | 0 | Keeps the #4380 row |
-| `ResilienceServiceCollectionExtensions.cs` (1) | 95 | 30 | 0 | 80 | Keeps the #4380 row |
-| `AdmissionPipelineBehavior.cs`, `ResiliencePipelineBehavior.cs` (2) | 90 | 25 | 0 | 70 | Keeps the #4380 row; the new branches are unit and end-to-end driven |
+| `ResilienceTelemetryListener.cs` (2) | 95 | 15 | 0 | 60 | Every event family has a unit case; the guard test constructs it and checks the no-span path |
+| `ResilienceMeteringEnricher.cs` (2) | 95 | 20 | 0 | 60 | Short class: success, `Left`, exception and tenant cases; null marker valid |
+| `ResilienceTelemetryConfiguration.cs` (2) | 90 | 40 | 0 | 60 | Three parameters guarded, about half of the lines |
+| `ResiliencePropertyKeys.cs` (2) | 90 | 0 | 0 | 0 | Keeps the #4380 row: static keys, no parameters to guard |
+| `ResiliencePipelineCompiler.cs` (2) | 95 | 15 | 0 | 0 | Keeps the #4380 row |
+| `ResilienceServiceCollectionExtensions.cs` (2) | 95 | 30 | 0 | 80 | Keeps the #4380 row |
+| `AdmissionPipelineBehavior.cs`, `ResiliencePipelineBehavior.cs` (3) | 90 | 25 | 0 | 70 | Keeps the #4380 row; the new branches are unit and end-to-end driven |
 
-Test files: `Encina.UnitTests/Resilience/Telemetry/` (listener, enricher, configuration, behavior span tests), `Encina.GuardTests/Resilience/ResilienceTelemetryGuardTests.cs` (null builder, listener, enricher; null marker as a valid result), `Encina.ContractTests/Observability/ResilienceEventNamesContractTests.cs`, and the integration test of Phase 3. Property and load tests: a `.md` justification (no invariant or concurrent state). CRAP of every added or changed method at most 10.
+Test files: `Encina.UnitTests/Resilience/Telemetry/` (listener, enricher, configuration, behavior span tests), `Encina.GuardTests/Resilience/ResilienceTelemetryGuardTests.cs` (null builder, listener, enricher; null marker as a valid result; null activity as a no-op), the #4380 `ResilienceBehaviorGuardTests.cs` (null marker valid on both behaviors), `Encina.ContractTests/Observability/ResilienceEventNamesContractTests.cs`, and the integration test of Phase 3. Property and load tests: a `.md` justification (no invariant or concurrent state). CRAP of every added or changed method at most 10.
 
 ---
 
@@ -344,8 +369,8 @@ Test files: `Encina.UnitTests/Resilience/Telemetry/` (listener, enricher, config
 
 ```text
 PROJECT CONTEXT: Encina (pre-1.0, .NET 10, C# 14, ROP). Issue #143 correlates resilience events with request traces in Encina.Resilience (ADR-055 R5, ADR-054). Needs #4380 PR-1 to PR-4 and #728 PR-1a.
-IMPLEMENTATION OVERVIEW: (1) attribute keys and event helper, internal TelemetryListener, MeteringEnricher, configuration extension; (2) compiler wiring and DI; (3) behaviors own the span and record rejections, end-to-end test; (4) benchmark and docs.
-KEY PATTERNS: no switches, no new instruments, events only on the span Encina started, codes never messages, tenant only when multi-tenancy is on, no allocation without a listener, no new EventId. Choices 1 to 3 are recommended and pending the maintainer.
+IMPLEMENTATION OVERVIEW: (1) attribute keys and the missing event helpers next to the #728 ones, internal TelemetryListener, MeteringEnricher, configuration extension; (2) compiler wiring and DI; (3) each behavior owns its span, gates the tenant and records only unreported rejections, end-to-end test; (4) benchmark and docs. Four pull requests.
+KEY PATTERNS: no switches, no new instruments, events only on the span Encina started, codes never messages, tenant only when multi-tenancy is on, no allocation without a listener, no new EventId. Choices 1, 2, 3 and 8 are recommended and pending the maintainer.
 REFERENCE FILES: docs/architecture/adr/055-resilience-family.md, docs/architecture/adr/054-observability-conventions-and-trace-propagation.md, docs/plans/resilience-foundation-implementation-plan-4380.md, docs/plans/resilience-telemetry-implementation-plan-728.md
 ```
 
@@ -387,5 +412,5 @@ REFERENCE FILES: docs/architecture/adr/055-resilience-family.md, docs/architectu
 ## Next Steps
 
 1. Commit the plan, open its PR and link it from #143.
-2. When #143 is picked up, ask the maintainer about choices 1, 2 and 3 and record the answers in a `## Maintainer Decisions` section placed last.
+2. When #143 is picked up, ask the maintainer about choices 1, 2, 3 and 8 and record the answers in a `## Maintainer Decisions` section placed last.
 3. Start PR-1 after #4380 PR-4 and #728 PR-1a; the last pull request references `Fixes #143`.
