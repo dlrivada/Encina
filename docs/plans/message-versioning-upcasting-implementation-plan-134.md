@@ -24,8 +24,6 @@ What this plan adds on top of #1221:
 
 Estimated scope: about 52 distinct files. Affected packages: `Encina.Messaging`, `Encina.Cdc`, `Encina` (`EventIdRanges.cs`, the attribute). Provider category: Database (10), by test only: the type columns and the inbox `Response` column already exist, so no provider code changes under the recommended options.
 
----
-
 ## Design Choices
 
 <details>
@@ -201,8 +199,6 @@ Today `DelayedRetryProcessor` ends the chain on the first unresolvable type (`Fa
 
 </details>
 
----
-
 ## Implementation Phases
 
 ### Phase 1: Version-aware resolution (PR A)
@@ -377,8 +373,6 @@ REFERENCE FILES: .claude/skills/encina-docs/SKILL.md, changelog.d/README.md
 ```
 
 </details>
-
----
 
 ## Research
 
