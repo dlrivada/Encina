@@ -63,6 +63,35 @@ public static class ConsentErrors
     public const string ActInFutureCode = "consent.act_in_future";
 
     /// <summary>
+    /// Error code when a consent change was saved but a cached read model of that consent could not
+    /// be invalidated (#4953). Category <see cref="ErrorCategory.Internal"/>.
+    /// </summary>
+    public const string CacheInvalidationFailedCode = "consent.cache_invalidation_failed";
+
+    /// <summary>
+    /// Creates the error returned when a consent change was saved but at least one cached read
+    /// model of that consent could not be removed from the cache (#4953).
+    /// </summary>
+    /// <param name="operation">The operation that changed the consent (e.g., "WithdrawConsent").</param>
+    /// <param name="consentId">The consent whose cached read models may be stale.</param>
+    /// <returns>
+    /// An error stating that the change is recorded and that cached reads of the consent may be
+    /// stale until the cache entry expires.
+    /// </returns>
+    public static EncinaError CacheInvalidationFailed(string operation, Guid consentId) =>
+        EncinaErrors.Create(
+            code: CacheInvalidationFailedCode,
+            category: ErrorCategory.Internal,
+            message: $"Consent '{consentId}' was changed by '{operation}', but its cached read models "
+                + "could not be invalidated; cached reads of this consent may be stale until they expire.",
+            details: new Dictionary<string, object?>
+            {
+                ["operation"] = operation,
+                ["consentId"] = consentId,
+                [MetadataKeyStage] = MetadataStageConsent
+            });
+
+    /// <summary>
     /// Creates the error returned when the <c>occurredAtUtc</c> of
     /// <c>IConsentService.GrantConsentAsync</c> is later than the current time plus the allowed
     /// clock drift (#3771).

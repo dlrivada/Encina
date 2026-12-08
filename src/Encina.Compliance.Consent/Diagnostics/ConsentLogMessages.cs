@@ -363,6 +363,22 @@ internal static class ConsentLogMessages
     internal static void ConsentGrantConcurrencyRetry(this ILogger logger, string purpose)
         => ConsentGrantConcurrencyRetryDef(logger, purpose, null);
 
+    // -- 8279: Cache invalidation after a consent change failed --
+
+    private static readonly Action<ILogger, string, string, Exception?> ConsentCacheInvalidationFailedDef =
+        LoggerMessage.Define<string, string>(
+            LogLevel.Error,
+            new EventId(8279, nameof(ConsentCacheInvalidationFailed)),
+            "Consent cache invalidation failed; the cached entry may be stale. Operation={Operation}, Entry={Entry}");
+
+    /// <summary>
+    /// Logs that a cached consent read model could not be removed after a consent change (#4953).
+    /// The cache key is not logged: the subject-and-purpose key carries the data subject id.
+    /// Event ID 8279 (see <c>EventIdRanges.ComplianceConsent</c>).
+    /// </summary>
+    internal static void ConsentCacheInvalidationFailed(this ILogger logger, string operation, string entry, Exception? exception)
+        => ConsentCacheInvalidationFailedDef(logger, operation, entry, exception);
+
     // -- 8278: Grant rejected — the act timestamp is in the future --
 
     private static readonly Action<ILogger, string, Exception?> ConsentGrantActInFutureDef =

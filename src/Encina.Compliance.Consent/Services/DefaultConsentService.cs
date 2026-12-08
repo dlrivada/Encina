@@ -314,13 +314,12 @@ internal sealed class DefaultConsentService : IConsentService
                 var transition = RecordTransition(aggregate, act);
                 var saveResult = await _repository.SaveAsync(aggregate, cancellationToken);
 
-                return saveResult.Match<Either<EncinaError, Guid>>(
-                    Right: _ =>
+                return await saveResult.MatchAsync<Either<EncinaError, Guid>>(
+                    RightAsync: async _ =>
                     {
                         _logger.ConsentGrantOnExistingRecorded(purpose, transition.ToString(), appliedToState);
                         RecordGrantMetric(transition, appliedToState);
-                        InvalidateCache(consentId, aggregate);
-                        return consentId;
+                        return await CompleteSavedChangeAsync("GrantConsent", consentId, aggregate, consentId);
                     },
                     Left: error => error);
             },
@@ -427,13 +426,12 @@ internal sealed class DefaultConsentService : IConsentService
 
                     var saveResult = await _repository.SaveAsync(aggregate, cancellationToken);
 
-                    return saveResult.Match<Either<EncinaError, Unit>>(
-                        Right: _ =>
+                    return await saveResult.MatchAsync<Either<EncinaError, Unit>>(
+                        RightAsync: async _ =>
                         {
                             _logger.ConsentWithdrawnService();
                             ConsentDiagnostics.ConsentWithdrawnTotal.Add(1);
-                            InvalidateCache(consentId, aggregate);
-                            return Unit.Default;
+                            return await CompleteSavedChangeAsync("WithdrawConsent", consentId, aggregate, Unit.Default);
                         },
                         Left: error => error);
                 },
@@ -486,13 +484,12 @@ internal sealed class DefaultConsentService : IConsentService
 
                     var saveResult = await _repository.SaveAsync(aggregate, cancellationToken);
 
-                    return saveResult.Match<Either<EncinaError, Unit>>(
-                        Right: _ =>
+                    return await saveResult.MatchAsync<Either<EncinaError, Unit>>(
+                        RightAsync: async _ =>
                         {
                             _logger.ConsentRenewedService(consentVersionId);
                             ConsentDiagnostics.ConsentRenewedTotal.Add(1);
-                            InvalidateCache(consentId, aggregate);
-                            return Unit.Default;
+                            return await CompleteSavedChangeAsync("RenewConsent", consentId, aggregate, Unit.Default);
                         },
                         Left: error => error);
                 },
@@ -552,13 +549,12 @@ internal sealed class DefaultConsentService : IConsentService
 
                     var saveResult = await _repository.SaveAsync(aggregate, cancellationToken);
 
-                    return saveResult.Match<Either<EncinaError, Unit>>(
-                        Right: _ =>
+                    return await saveResult.MatchAsync<Either<EncinaError, Unit>>(
+                        RightAsync: async _ =>
                         {
                             _logger.ReconsentProvidedService(newConsentVersionId);
                             ConsentDiagnostics.ConsentReconsentTotal.Add(1);
-                            InvalidateCache(consentId, aggregate);
-                            return Unit.Default;
+                            return await CompleteSavedChangeAsync("ProvideReconsent", consentId, aggregate, Unit.Default);
                         },
                         Left: error => error);
                 },
@@ -847,14 +843,56 @@ internal sealed class DefaultConsentService : IConsentService
         }
     }
 
-    private void InvalidateCache(Guid consentId, ConsentAggregate aggregate)
+    /// <summary>
+    /// Removes the cached read models of a consent after a saved change and waits for the cache,
+    /// so the change is reported only once the next read can no longer be answered from the old
+    /// entry (#4953). Both entries are attempted; a failed removal is logged and returned as
+    /// <see cref="ConsentErrors.CacheInvalidationFailed"/>, never discarded.
+    /// </summary>
+    private async Task<Either<EncinaError, Unit>> InvalidateCacheAsync(
+        string operation, Guid consentId, ConsentAggregate aggregate)
     {
         var subjectPurposeKey =
             $"consent:tenant:{TenantCacheSegment(aggregate.TenantId)}:subject:{aggregate.DataSubjectId}:purpose:{aggregate.Purpose}";
 
-        // Fire-and-forget cache invalidation — cache misses are acceptable
-        _ = _cache.RemoveAsync($"consent:{consentId}", CancellationToken.None);
-        _ = _cache.RemoveAsync(subjectPurposeKey, CancellationToken.None);
+        // The change is already saved, so the caller's cancellation does not skip the invalidation.
+        var byIdRemoved = await TryRemoveCacheEntryAsync(operation, $"consent:{consentId}", "ById");
+        var bySubjectRemoved = await TryRemoveCacheEntryAsync(operation, subjectPurposeKey, "BySubjectAndPurpose");
+
+        return byIdRemoved && bySubjectRemoved
+            ? Unit.Default
+            : ConsentErrors.CacheInvalidationFailed(operation, consentId);
+    }
+
+    /// <summary>
+    /// Removes one cache entry, logging a failure by entry kind (never the key, which can carry the
+    /// data subject id, nor the exception message).
+    /// </summary>
+    private async Task<bool> TryRemoveCacheEntryAsync(string operation, string cacheKey, string entry)
+    {
+        try
+        {
+            await _cache.RemoveAsync(cacheKey, CancellationToken.None);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            // Any failure, including a cache-side timeout surfacing as a cancellation, leaves the
+            // entry in place and is reported.
+            _logger.ConsentCacheInvalidationFailed(operation, entry, ex.ForLogging());
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Completes a saved consent change: the cached read models are invalidated before the result
+    /// is returned (#4953).
+    /// </summary>
+    private async Task<Either<EncinaError, T>> CompleteSavedChangeAsync<T>(
+        string operation, Guid consentId, ConsentAggregate aggregate, T result)
+    {
+        var invalidation = await InvalidateCacheAsync(operation, consentId, aggregate);
+        return invalidation.Map(_ => result);
     }
 
     /// <summary>
