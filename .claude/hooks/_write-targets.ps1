@@ -1047,6 +1047,79 @@ function Test-ScriptIsSanctioned([string]$Full, [string]$RepoRoot) {
     return $false
 }
 
+# Argument-restricted sanction for the routine runs of tools/ai/priority/score-issues.ps1 (#4001). Its writes go
+# to artifacts/priority/ (and, through local-ai-ask.cs, the fixed ledgers under artifacts/local-ai/) only while
+# no path, -Root or -Repo parameter is passed, so unlike the patterns above this one reads the whole PowerShell
+# command and fails closed: every statement is a Set-Location to a literal path, or
+# `pwsh [-NoProfile|-NoLogo|-NonInteractive] -File <script> [allowed parameters]`, optionally piped into
+# `Select-Object -First/-Last <n>`, and nothing else (no variables, no other statement that could change the
+# environment git and the script read). The script is exactly <checkout root>/tools/ai/priority/score-issues.ps1
+# and runs with that root as the working directory, since its -Root default is the cwd's git top level.
+# Parameters are spelled in full: switches -All, -Resume, -NoCollect, -DryRun; -Issue/-Limit with one integer.
+function Test-RoutineScoreRun([string]$Command, [string]$Cwd, [string]$ScriptFull, $Layout) {
+    # Printable ASCII only: the culture comparisons below ignore soft hyphens and zero-width characters, which the
+    # shell and the file system do not.
+    if ([string]::IsNullOrEmpty($Cwd) -or $Command.Contains('`') -or $Command -cmatch '[^\x20-\x7E\t\r\n]') { return $false }
+    $errors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseInput($Command, [ref]$null, [ref]$errors)
+    if ($errors.Count -gt 0 -or $ast.ParamBlock -or $ast.UsingStatements.Count -gt 0 -or $ast.BeginBlock -or
+        $ast.ProcessBlock -or $ast.DynamicParamBlock -or $ast.CleanBlock -or $ast.ScriptRequirements -or $null -eq $ast.EndBlock -or $ast.EndBlock.Traps) { return $false }
+    # A path counts only when its written text is already the resolved path (bar the separator style): Get-FullPath
+    # also rewrites `/d/...`, trailing dots or spaces and `X:\..`, which the shell does not, so a Set-Location that
+    # fails would leave another file of the same relative name to run.
+    $native = { param([string]$p) $p.Replace('\', [IO.Path]::DirectorySeparatorChar).Replace('/', [IO.Path]::DirectorySeparatorChar) }
+    $literal = { param($e) $e -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $e.Value -notmatch '[*?\[]' }
+    $parameter = { param($e, [string[]]$Names) $e -is [System.Management.Automation.Language.CommandParameterAst] -and
+        $null -eq $e.Argument -and $e.ParameterName -in $Names -and $e.Extent.Text -ieq "-$($e.ParameterName)" }
+    $integer = { param($e) $e -is [System.Management.Automation.Language.ConstantExpressionAst] -and
+        $e.Value -is [int] -and $e.Extent.Text -match '^\d+$' }
+    $location = $Cwd
+    $runs = 0
+    foreach ($statement in $ast.EndBlock.Statements) {
+        if ($statement -isnot [System.Management.Automation.Language.PipelineAst] -or $statement.Background) { return $false }
+        foreach ($c in $statement.PipelineElements) {
+            if ($c -isnot [System.Management.Automation.Language.CommandAst] -or [string]$c.InvocationOperator -ne 'Unknown') { return $false }
+            if (@($c.Redirections | Where-Object { $_ -isnot [System.Management.Automation.Language.MergingRedirectionAst] }).Count -gt 0) { return $false }
+        }
+        $elements = $statement.PipelineElements[0].CommandElements
+        $name = [string]$statement.PipelineElements[0].GetCommandName()
+        if ($name -in 'Set-Location', 'cd', 'sl') {
+            if ($statement.PipelineElements.Count -ne 1) { return $false }
+            $named = $elements.Count -eq 3 -and (& $parameter $elements[1] @('Path', 'LiteralPath'))
+            if (-not ($elements.Count -eq 2 -or $named) -or -not (& $literal $elements[-1])) { return $false }
+            $location = Get-FullPath $elements[-1].Value $location
+            if ([string]::IsNullOrEmpty($location) -or -not (Test-Path -LiteralPath $location -PathType Container)) { return $false }
+            if ((& $native $elements[-1].Value).TrimEnd('\', '/') -ine $location.TrimEnd('\', '/')) { return $false }
+            continue
+        }
+        if ($name -notin 'pwsh', 'pwsh.exe') { return $false }
+        $i = 1
+        while ($i -lt $elements.Count -and (& $parameter $elements[$i] @('NoProfile', 'NoLogo', 'NonInteractive'))) { $i++ }
+        if ($i + 1 -ge $elements.Count -or -not (& $parameter $elements[$i] @('File')) -or -not (& $literal $elements[$i + 1])) { return $false }
+        $full = Get-FullPath $elements[$i + 1].Value $location
+        $written = & $native $elements[$i + 1].Value
+        $relative = & $native 'tools/ai/priority/score-issues.ps1'
+        if ($written -ine $full -and $written -ine $relative -and $written -ine (& $native "./$relative")) { return $false }
+        $script = Get-RepoLocation $full $Layout
+        if ($null -eq $script -or $script.Relative -ine 'tools/ai/priority/score-issues.ps1') { return $false }
+        if (-not [string]::Equals($location.TrimEnd('\', '/'), $script.Root.TrimEnd('\', '/'), [StringComparison]::OrdinalIgnoreCase)) { return $false }
+        if (-not (Test-Path -LiteralPath (Join-Path $script.Root '.git'))) { return $false }
+        if (-not [string]::Equals($full, $ScriptFull, [StringComparison]::OrdinalIgnoreCase)) { return $false }
+        for ($i += 2; $i -lt $elements.Count; $i++) {
+            if (& $parameter $elements[$i] @('All', 'Resume', 'NoCollect', 'DryRun')) { continue }
+            if (-not (& $parameter $elements[$i] @('Issue', 'Limit')) -or $i + 1 -ge $elements.Count -or -not (& $integer $elements[$i + 1])) { return $false }
+            $i++
+        }
+        for ($p = 1; $p -lt $statement.PipelineElements.Count; $p++) {
+            $filter = $statement.PipelineElements[$p].CommandElements
+            if ([string]$statement.PipelineElements[$p].GetCommandName() -ine 'Select-Object' -or $filter.Count -ne 3 -or
+                -not (& $parameter $filter[1] @('First', 'Last')) -or -not (& $integer $filter[2])) { return $false }
+        }
+        $runs++
+    }
+    return $runs -gt 0
+}
+
 # Absolute path of a target token, or $null when it cannot be computed.
 function Resolve-TargetPath($Token, [string]$Base, [bool]$Bash) {
     if ($null -eq $Token -or $Token.Subexpression) { return $null }

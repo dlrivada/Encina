@@ -142,7 +142,7 @@ public static class ProcessorAgreementErrors
     public static EncinaError DPAMissing(string processorId) =>
         EncinaErrors.Create(
             code: DPAMissingCode,
-            category: ErrorCategory.Internal, // pending decision (#3734 D25: split by cause in #4716; the service swallows a store Left, see #4728)
+            category: ErrorCategory.Internal, // pending decision (#3734 D25: split by cause in #4716)
             message: $"No active Data Processing Agreement exists for processor '{processorId}'. "
                 + "Per Article 28(3), a binding contract is required before processing can proceed.",
             details: new Dictionary<string, object?>
