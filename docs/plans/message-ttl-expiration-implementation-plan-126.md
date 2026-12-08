@@ -3,7 +3,7 @@
 > **Issue**: [#126](https://github.com/dlrivada/Encina/issues/126)
 > **Type**: Feature
 > **Verified against**: origin/main `123625a56` (2026-12-07); the repository targets `net11.0` (`Directory.Build.props`)
-> **Complexity**: Medium (6 phases, 10 database providers, 15 pull requests)
+> **Complexity**: Medium (6 phases, 10 database providers, 17 pull requests)
 > **Estimated Scope**: ~550-750 lines of production code + ~1,500-1,900 lines of tests
 
 ---
@@ -175,9 +175,10 @@ A wins for applications without a dead letter queue; B wins where an unsent mess
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) A `MessageExpirationPipelineBehavior` for any `IExpirableMessage` request, enabled by `InboxOptions.RejectExpiredMessages`, registered before the Inbox behaviour; returns `Left` with code `messaging.message_expired`** | No inbox row for a refused message; the caller or consumer decides to acknowledge | A second registration switch |
+| **A) A `MessageExpirationPipelineBehavior` for any `IExpirableMessage` request, enabled by `InboxOptions.RejectExpiredMessages`, registered before the Inbox behaviour; returns `Left` with code `messaging.message_expired`** | No inbox row for a refused message; the caller or consumer decides to acknowledge | A second registration switch; the Inbox must be enabled, because `RegisterInbox` registers `InboxOptions` only then |
 | **B) Inside `InboxPipelineBehavior`, with an `ExpiredAction` of `Acknowledge` (record as processed) or reject** | Matches the issue's `ExpiredAction`; a redelivery is answered from the record | Only for `IIdempotentRequest`; `Acknowledge` has to invent a success response of an arbitrary `TResponse` |
 | **C) No inbound check** | Smallest | The issue's inbox integration is dropped |
+| **D) The behaviour of A with its own switch on the messaging configuration, independent of the Inbox** | Works for applications without the Inbox | The issue's `config.Inbox.RejectExpiredMessages` is not the switch |
 
 ### Chosen Option: **A — separate behaviour** (recommended, pending the maintainer)
 
@@ -259,7 +260,7 @@ B wins when operators can act before expiry (scale out the processor).
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) All 10 providers; `CREATE TABLE` scripts gain the column; no `ALTER` script** | Coherent, no migration code | A development database is recreated or altered by hand (README note) |
+| **A) All 10 providers; whatever schema change is chosen goes into the creation scripts and mappings; no `ALTER` or migration script** | Coherent, no migration code | A development database is recreated or altered by hand (README note) |
 | **B) Migration scripts, or a subset of providers first** | Convenient upgrades | Forbidden |
 
 ### Chosen Option: **A**
@@ -271,6 +272,26 @@ Pre-1.0 has no users to migrate.
 **Class:** Settled
 
 **Settled by:** AGENTS.md section 3 (no migration helpers) and section 5 (all 10 database providers)
+
+</details>
+
+<details>
+<summary><strong>13. Who applies the handling when delivery is CDC only</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) The CDC handler only withholds publication; the handling needs a running outbox processor, stated as a requirement in the documentation** | One place applies the handling; `Encina.Cdc` needs no store or dead letter dependency | With CDC alone an expired row stays pending and is never dead-lettered |
+| **B) The CDC handler applies the configured handling itself** | Complete with CDC alone | `Encina.Cdc` gains the store, the capture and the failure semantics of a second applier, which can race the processor |
+
+### Chosen Option: **A — processor applies** (recommended, pending the maintainer)
+
+### Rationale
+
+A wins when CDC is used alongside the processor; B wins when CDC replaces polling, as `OutboxCdcHandler` documents it can.
+
+**Class:** Dilemma
 
 </details>
 
@@ -286,10 +307,10 @@ Pre-1.0 has no users to migrate.
 Under `src/Encina.Messaging/Expiration/`, namespace `Encina.Messaging.Expiration`:
 
 1. `IExpirableMessage.cs`: `DateTime? ExpiresAtUtc { get; }`.
-2. `TimeToLiveAttribute.cs`: `Seconds`, `Minutes`, `Hours`, `Days` (summed); a negative part throws `ArgumentOutOfRangeException`; a zero total is a startup error.
+2. `TimeToLiveAttribute.cs`: `Seconds`, `Minutes`, `Hours`, `Days` (summed); a negative part throws `ArgumentOutOfRangeException`; a zero total is refused on first use by the resolver (`Left` `messaging.expiration_invalid_ttl`), since `Encina.Messaging` registration receives no assemblies to check at startup.
 3. `ExpiredMessageHandling.cs`: enum of choice 6.
 4. `MessageExpirationResolver.cs` (internal): `Either<EncinaError, DateTime?> Resolve(object message, DateTime createdAtUtc, TimeSpan? defaultTimeToLive)`, precedence of choice 1, attribute cached per type, saturating addition; a value whose `Kind` is not `Utc` is `Left` `messaging.expiration_not_utc`.
-5. `MessageExpirationErrorCodes.cs`: `messaging.message_expired`, `outbox.message_expired`, `messaging.expiration_not_utc`.
+5. `MessageExpirationErrorCodes.cs`: `messaging.message_expired`, `outbox.message_expired`, `messaging.expiration_not_utc`, `messaging.expiration_invalid_ttl`.
 6. PublicAPI, manifest, unit, guard, property tests (precedence; deadline never earlier than creation for attribute and default).
 
 </details>
@@ -313,11 +334,11 @@ REFERENCE FILES: src/Encina.Messaging/Outbox/OutboxOrchestrator.cs, src/Encina.M
 
 Column: `ExpiresAtUtc` nullable, with the type each provider uses for `NextRetryAtUtc` (`expiresatutc` on PostgreSQL). No index: it is read from the fetched row, never filtered.
 
-1. **P1-P3 ADO.NET** (SqlServer, PostgreSQL, MySQL), one PR each: `Outbox/OutboxMessage.cs` (property), `Outbox/OutboxStoreADO.cs` (INSERT column and parameter; the reader that builds `new OutboxMessage` maps the column; PostgreSQL's explicit SELECT list in `GetPendingMessagesAsync` gains it; SqlServer and MySQL use `SELECT *` but still need the reader line), `Scripts/000_CreateAllTables.sql`, `Scripts/001_CreateOutboxMessagesTable.sql`, PublicAPI, manifest, the shared schema file (`tests/Encina.TestInfrastructure/Schemas/{SqlServer,PostgreSql,MySql}Schema.cs`), `tests/Encina.BenchmarkTests/Encina.ADO.Benchmarks/Infrastructure/AdoSchemaBuilder.cs`, the package's `OutboxAtomicityTests.cs` DDL, a round-trip integration test in the shared `[Collection]`; SqlServer also `OutboxStoreADORequeueTransactionTests.cs` DDL. At most 11 files.
-2. **P4-P6 Dapper**, after the ADO PR of the same database: same list with `OutboxStoreDapper.cs` (PostgreSQL lists columns), `DapperSchemaBuilder.cs`; SqlServer also `DapperStoreEnlistmentTests.cs` DDL. Re-check every requeue and fetch query of each store for an explicit column list.
+1. **P1-P3 ADO.NET** (SqlServer, PostgreSQL, MySQL), one PR each: `Outbox/OutboxMessage.cs` (property), `Outbox/OutboxStoreADO.cs` (INSERT column and parameter; the reader that builds `new OutboxMessage` maps the column; PostgreSQL's explicit SELECT list in `GetPendingMessagesAsync` gains it; SqlServer and MySQL use `SELECT *` but still need the reader line), `Scripts/000_CreateAllTables.sql`, `Scripts/001_CreateOutboxMessagesTable.sql`, PublicAPI, manifest, the shared schema file (`tests/Encina.TestInfrastructure/Schemas/{SqlServer,PostgreSql,MySql}Schema.cs`), `tests/Encina.BenchmarkTests/Encina.ADO.Benchmarks/Infrastructure/AdoSchemaBuilder.cs`, the package's `OutboxAtomicityTests.cs` DDL, and the package's `tests/Encina.IntegrationTests/ADO/<Database>/Outbox/OutboxStoreADOTests.cs` (its custom-table `CREATE TABLE {customTableName}` DDL, which fails once the INSERT names the column; the round-trip test goes in this file, shared `[Collection]`); SqlServer also `OutboxStoreADORequeueTransactionTests.cs` DDL. At most 11 files.
+2. **P4-P6 Dapper**, after the ADO PR of the same database: same list with `OutboxStoreDapper.cs` (PostgreSQL lists columns), `DapperSchemaBuilder.cs` and the package's `Dapper/<Database>/Outbox/OutboxStoreDapperTests.cs` (custom-table DDL and round-trip test); SqlServer also `DapperStoreEnlistmentTests.cs` DDL. Re-check every requeue and fetch query of each store for an explicit column list.
 3. **P7 EF Core**: `OutboxMessage.cs`, `OutboxMessageConfiguration.cs`, PublicAPI, manifest, `EFCoreSchema.cs` if it declares the table, integration test for the three databases.
 4. **P8 MongoDB**: `OutboxMessage.cs` (`[BsonIgnoreIfNull]`), `OutboxStoreMongoDB.cs` (`AddAsync` copies fields by name when it converts a foreign message), PublicAPI, manifest, integration test.
-5. **PR C, the contract**: `IOutboxMessage.cs` gains the property; same PR for the other implementers: `FakeOutboxMessage.cs` (and its `Clone`), `FakeOutboxStore.cs` (`AddAsync` copies by name), `FakeOutboxMessageFactory.cs` unchanged, `Encina.Testing.Bogus/OutboxMessageFaker.cs`, `Encina.Testing.FsCheck/ArbitraryMessages.cs`, the test implementers `TestOutboxMessage` (`OutboxOrchestratorTests.cs`), `PendingMessage` (`RetryAfterCeilingProperties.cs`), the two `BenchmarkEntityFactory.cs` files. Files: 10 source and test files plus PublicAPI ×3 and a contract test = 14; manifests move to PR D if the limit is reached. `InstrumentedOutboxStore` passes the message through and is unchanged.
+5. **PR C, the contract**: `IOutboxMessage.cs` gains the property; same PR for the other implementers: `FakeOutboxMessage.cs` (and its `Clone`), `FakeOutboxStore.cs` (`AddAsync` copies by name), `FakeOutboxMessageFactory.cs` unchanged, `Encina.Testing.Bogus/OutboxMessageFaker.cs`, `Encina.Testing.FsCheck/ArbitraryMessages.cs`, the test implementers `TestOutboxMessage` (`OutboxOrchestratorTests.cs`), `PendingMessage` (`RetryAfterCeilingProperties.cs`), the two `BenchmarkEntityFactory.cs` files. Files: 10 source and test files plus PublicAPI ×3 and a contract test = 14; manifests move to PR D1 if the limit is reached. `InstrumentedOutboxStore` passes the message through and is unchanged.
 
 </details>
 
@@ -336,17 +357,27 @@ src/Encina.Testing.Fakes/Stores/FakeOutboxStore.cs, docs/plans/outbox-partition-
 
 </details>
 
-### Phase 3: Write paths, processor and configuration (PR D)
+### Phase 3: Write paths, processor and configuration (PRs D1, D2, D3)
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
+**D1, write paths** (merging it alone stamps deadlines that nothing enforces yet; D2 follows):
+
 1. `OutboxOptions.cs`: `TimeSpan? DefaultTimeToLive` (positive or null), `ExpiredMessageHandling ExpiredMessageHandling`.
-2. `OutboxOrchestrator.AddAsync` and `OutboxWriter.WriteAsync`: resolve and assign after `Create`; a resolver `Left` is returned and nothing is stored. `OutboxWriter` and `TransactionalOutboxPipelineBehavior` receive the options.
-3. `Outbox/OutboxExpiredMessageHandler.cs` (new, internal): capture (for `MoveToDeadLetter`, source `Outbox`, keyed by the message id) then `MarkAsExhaustedAsync`; every `Left` becomes the `StoreError` outcome.
-4. `OutboxBatchProcessor.cs`: check before `Type.GetType`; new `Expired` count in `OutboxBatchResult`; no publish. `OutboxProcessorBase` and the provider processors need no change (they use the shared batch processor).
-5. `MessagingServiceCollectionExtensions.cs`: startup failure for `MoveToDeadLetter` without the dead letter queue and `IntegrateWithOutbox`; DI test with `ValidateOnBuild` and `ValidateScopes`.
-6. Tests: unit with `FakeTimeProvider`, guard, integration scenario on the 10 providers (expired message not published; handled as configured).
+2. `OutboxOrchestrator.AddAsync` and `OutboxWriter.WriteAsync`: resolve and assign after `Create`; a resolver `Left` is returned and nothing is stored. `OutboxWriter` and `TransactionalOutboxPipelineBehavior` receive the options as an **optional** trailing parameter, so the existing `new OutboxWriter(...)` test callers keep compiling.
+
+**D2, processor side**:
+
+3. `Outbox/OutboxExpiredMessageHandler.cs` (new, internal): for `MoveToDeadLetter` capture first (source `Outbox`, keyed by the message id); a capture `Left` for which `DeadLetterSourceCapture.IsRetryable` is true gives the `StoreError` outcome and leaves the row pending; a non-retryable rejection records the terminal state anyway, as `ExhaustAsync` does. A `Left` from `MarkAsExhaustedAsync` gives `StoreError`.
+4. `OutboxBatchProcessor.cs`: check before `Type.GetType`, no publish; `OutboxBatchResult` gains `int Expired = 0` (defaulted, so the existing test constructions compile), included in `Total` and `NotDelivered`. This matters: `OutboxProcessorBase` returns before `SaveChangesAsync` when `Total == 0`, so an all-expired batch would otherwise never be saved on a staging store (EF Core).
+5. `Diagnostics/OutboxProcessorMetrics.cs`: `RecordBatch` records the expired outcome (`RecordUnsavedBatch` uses `Total`).
+6. `MessagingServiceCollectionExtensions.cs`: startup failure for `MoveToDeadLetter` without the dead letter queue and `IntegrateWithOutbox`; DI test with `ValidateOnBuild` and `ValidateScopes`.
+7. Tests: unit with `FakeTimeProvider`, including an all-expired batch through `OutboxProcessorBase` that asserts `SaveChangesAsync` was called, and both capture failure kinds.
+
+**D3, integration only**:
+
+8. One shared scenario (expired message not published, handled as configured, state saved) called from one outbox test class per provider: 11 files.
 
 </details>
 
@@ -355,9 +386,10 @@ src/Encina.Testing.Fakes/Stores/FakeOutboxStore.cs, docs/plans/outbox-partition-
 
 ```text
 CONTEXT: issue #126 Phase 3, after PR C.
-TASK: Resolve at write, check before publish, apply the handling, validate configuration.
-KEY RULES: with no declaration behaviour is unchanged; a Left from a store or capture is never success; CRAP <= 10 on
-changed methods (the handler lives in its own class for that reason); error codes only in ErrorMessage and logs.
+TASK: D1 resolve at write; D2 check before publish, apply the handling, count, validate configuration; D3 scenario.
+KEY RULES: with no declaration behaviour is unchanged; a store Left is never success; a retryable capture Left keeps the
+row pending, a non-retryable one still records the terminal state (DeadLetterSourceCapture.IsRetryable); Expired counts
+in Total; CRAP <= 10 on changed methods (the handler lives in its own class for that reason); error codes only.
 REFERENCE FILES: src/Encina.Messaging/Outbox/OutboxBatchProcessor.cs, src/Encina.Messaging/Outbox/OutboxWriter.cs,
 src/Encina.Messaging/DeadLetter/DeadLetterSourceCapture.cs
 ```
@@ -369,8 +401,8 @@ src/Encina.Messaging/DeadLetter/DeadLetterSourceCapture.cs
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. **PR E, CDC**: `src/Encina.Cdc/Messaging/OutboxCdcHandler.cs` reads `expiresAtUtc` or `ExpiresAtUtc` and does not publish an expired row; optional `TimeProvider` constructor parameter; it returns `Right` and leaves the row to the processor, which applies the handling. An unreadable value is `Left`. `CdcMessagingLog.cs` gains EventId 11854 (re-check it is free). The handler's property lookup is camelCase or PascalCase only: a lower-case PostgreSQL column name is not matched today for `processedAtUtc` either; the PR tests it and files a bug if confirmed.
-2. **PR F, inbound**: `Expiration/MessageExpirationPipelineBehavior.cs` (choice 8), `InboxOptions.RejectExpiredMessages`, registration before `InboxPipelineBehavior`, ordering test, two-tenant test is not needed (the deadline is in the message).
+1. **PR E, CDC**: `src/Encina.Cdc/Messaging/OutboxCdcHandler.cs` reads `expiresAtUtc` or `ExpiresAtUtc` and does not publish an expired row; optional `TimeProvider` constructor parameter; it returns `Right` and leaves the row to the processor, which applies the handling (choice 13; the documentation states the processor is required for it). An unreadable value is `Left`. `CdcMessagingLog.cs` gains EventId 11894 (re-check it is free). The handler's property lookup is camelCase or PascalCase only: a lower-case PostgreSQL column name is not matched today for `processedAtUtc` either; the PR tests it and files a bug if confirmed.
+2. **PR F, inbound**: `Expiration/MessageExpirationPipelineBehavior.cs` (choice 8), `InboxOptions.RejectExpiredMessages` (requires the Inbox under choice 8 option A; documented), registration before `InboxPipelineBehavior`, ordering test, two-tenant test is not needed (the deadline is in the message).
 3. Replay: a dead-lettered expired notification replayed by an operator is published, because the replay does not go through the outbox row; the documentation states it.
 
 </details>
@@ -465,7 +497,7 @@ REFERENCE FILES: AGENTS.md sections 9 and 11
 | Package | Range | Notes |
 |---------|-------|-------|
 | `Encina.Messaging` | `MessagingExpiration` = **14050-14099** (14050-14053 used) | 13000-13999 full; no claim of 14000-14999 found in `EventIdRanges.cs`, the block registry, `docs/plans` or open PR diffs on 2026-12-07. 14000-14049 belongs to the #124 plan |
-| `Encina.Cdc` | **11854** inside `Cdc` (11800-11899) | 11840-11853 are used on main |
+| `Encina.Cdc` | **11894** inside `Cdc` (11800-11899) | Used on main up to 11853; the registry reserves 11854-11891 (#2393, #634, #635, #636 and follow-ups); #3999 holds 11892-11893 (written as 4892-4893); 11894-11899 are spare, no claim found on 2026-12-08 |
 
 ### Per-file coverage targets
 
@@ -488,6 +520,7 @@ REFERENCE FILES: AGENTS.md sections 9 and 11
 | `FakeOutboxStore.cs` | 98 | 38 | 85 | 40 | 0 | Current targets |
 | `OutboxCdcHandler.cs` | 80 | 25 | 0 | 0 | 70 | Raised from 65 and 15 by the new tests |
 | `MessageExpirationPipelineBehavior.cs` | 100 | 80 | 40 | 0 | 60 | Small behaviour with guarded constructor |
+| `OutboxProcessorMetrics.cs` | 90 | 0 | 0 | 0 | 0 | Current target; internal wrapper |
 | `MessageExpirationMetrics.cs` | 90 | 0 | 0 | 0 | 0 | Internal wrapper asserted by a meter listener |
 | `MessageExpirationLog.cs` | 0 | 0 | 0 | 0 | 0 | Source-generated partials |
 
@@ -509,7 +542,9 @@ Guard tests (`tests/Encina.GuardTests` only): `TimeToLiveAttribute` negative par
 | A | Phase 1 | 11 |
 | P1-P8 | One provider package each | 11 |
 | C | Interface member and non-provider implementers | 15 |
-| D | Phase 3 | 14 |
+| D1 | Write paths: 4 production files, PublicAPI, manifest, 2 unit, 1 guard test | 9 |
+| D2 | Processor side: 4 production files, manifest, 3 unit, 1 DI test | 9 |
+| D3 | Integration scenario: 1 shared file and 10 provider classes | 11 |
 | E, F | CDC; inbound behaviour | 8 each |
 | G | Observability | 10 |
 | H | Documentation | 9 |
@@ -530,7 +565,8 @@ It is not the purge of #1200 and not retention.
 
 IMPLEMENTATION OVERVIEW:
 A: IExpirableMessage, [TimeToLive], handling enum, resolver. P1-P8: ExpiresAtUtc column per provider.
-C: IOutboxMessage member and other implementers. D: write paths, processor check, handling, DI validation.
+C: IOutboxMessage member and other implementers. D1: write paths. D2: processor check, handling, counts, DI
+validation. D3: 10-provider scenario.
 E: CDC check. F: inbound behaviour. G: EventIds 14050-14099, metrics. H: docs.
 
 KEY PATTERNS:
@@ -552,7 +588,7 @@ src/Encina.Cdc/Messaging/OutboxCdcHandler.cs
 |---|----------|--------|-------|
 | 1 | Caching | ❌ | The deadline is read from the fetched row; the pending-outbox cache plan (#700) caches rows that carry it |
 | 2 | OpenTelemetry | ✅ | Counter, histogram, activity tag |
-| 3 | Structured Logging | ✅ | EventIds 14050-14053 and 11854 |
+| 3 | Structured Logging | ✅ | EventIds 14050-14053 and 11894 |
 | 4 | Health Checks | ❌ | No new dependency; expired rows appear in the exhausted count the outbox health check already reads |
 | 5 | Validation | ✅ | Attribute values, options, UTC deadlines, startup checks |
 | 6 | Resilience | ✅ | A retry is never published after the deadline; the expired error is non-transient |
@@ -579,7 +615,7 @@ src/Encina.Cdc/Messaging/OutboxCdcHandler.cs
 
 ## Next Steps
 
-1. At pick-up, re-check the choices against today's code and ask the maintainer Dilemmas 1 to 10; record the answers in `## Maintainer Decisions`, then run `check-plan.ps1` without `-Draft`.
+1. At pick-up, re-check the choices against today's code and ask the maintainer Dilemmas 1 to 10 and 13; record the answers in `## Maintainer Decisions`, then run `check-plan.ps1` without `-Draft`.
 2. Agree the merge order with the other outbox column plans.
 3. Start PR A (depends on choices 1 and 6 only).
-4. Re-check ids 14050-14099 and 11854 before PRs E and G.
+4. Re-check ids 14050-14099 and 11894 before PRs E and G.
