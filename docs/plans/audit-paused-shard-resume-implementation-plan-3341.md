@@ -3,7 +3,7 @@
 > **Issue**: [#3341](https://github.com/dlrivada/Encina/issues/3341)
 > **Type**: Feature
 > **Complexity**: Medium-High (5 PRs, one package)
-> **Estimated Scope**: about 3,000 changed lines; 46 file changes across 5 PRs
+> **Estimated Scope**: about 3,000 changed lines; 47 file changes across 5 PRs
 > **Related**: spike [#3026](https://github.com/dlrivada/Encina/issues/3026) (open), health plan [#3027](https://github.com/dlrivada/Encina/issues/3027), resolver [#3049](https://github.com/dlrivada/Encina/issues/3049), command surfaces [#3025](https://github.com/dlrivada/Encina/issues/3025) and [#3024](https://github.com/dlrivada/Encina/issues/3024), command host [#2983](https://github.com/dlrivada/Encina/issues/2983)
 
 ---
@@ -32,7 +32,7 @@ If the maintainer gives the document, writer and closer to this issue (choice 1,
 
 **Spike facts used** ([paused-shard spike](../engineering/paused-shard-spike-3026.md), Marten 9.38.0, JasperFx.Events 2.73.2): a hosted daemon retries a paused shard by itself, a standalone daemon does not; `StartAgentAsync(name)` on a paused agent restarts it from the stored progression; a start on an unresolved event pauses again and skips nothing; a `RewindSubscriptionAsync` floor above the stored progression silently skips events; a follower node does not see the pause, and a start there runs outside the leader election. Shard names are `OperationAuditEntryProjection:All` and `ReadAuditEntryProjection:All`.
 
-**Not verified** (Phase 1 day-1 experiment): `StartAgentAsync` on a `Running` agent or called twice at once; what `DaemonForMainDatabase()` returns when `AddAsyncDaemon` was not called; whether it can start a daemon as a side effect. The plan promises no behaviour of these.
+**Not verified** (Phase 1 day-1 experiment): `StartAgentAsync` on a `Running` agent or called twice at once; which call reads the local agents without side effects (the spike, section 3.5, warns that `DaemonForDatabase` may start a daemon and names `AllDaemonsAsync()`, the candidate here; whether `DaemonForMainDatabase()`, used by the #3027 plan, does the same is open); the spike says `AddMarten` itself registers the coordinator, so in a host without `AddAsyncDaemon` the "no coordinator" error may be unreachable and the "no agent on this node" error is returned instead. The plan promises no behaviour of these.
 
 **Provider category**: event sourcing (Marten primary); none of the database, caching, transport or lock matrices. **Affected packages**: `Encina.Audit.Marten`.
 
@@ -40,7 +40,7 @@ If the maintainer gives the document, writer and closer to this issue (choice 1,
 
 ## Design Choices
 
-Choices 15 to 18 are Settled or Trivial. Choices 1 to 14 are Dilemmas left to the maintainer; the phases are written for the recommended options. The spike #3026 questions are cited by their `D` ids.
+Choices 15 to 19 are Settled or Trivial. Choices 1 to 14 are Dilemmas left to the maintainer; the phases are written for the recommended options. The spike #3026 questions are cited by their `D` ids.
 
 <details>
 <summary><strong>1. Who owns the paused-shard document, its writer and closer, and the seam (issue D34)</strong></summary>
@@ -94,13 +94,14 @@ Choices 15 to 18 are Settled or Trivial. Choices 1 to 14 are Dilemmas left to th
 | **A) The host's `IProjectionCoordinator`; act only when this node holds the audit shard's agent** | Correct for `Solo` and for the leader; no persisted state | On `HotCold` the operator must run it against the leader; a standalone daemon is not covered |
 | B) Build a second daemon (`BuildProjectionDaemonAsync`) | Works where no host daemon exists | Measured: the host agent stays stale and can stop with `ProgressionProgressOutOfOrderException` |
 | C) Persist a resume request that the leader consumes | Works from any node, respects leadership | New document, background consumer, crash states and a delayed result |
+| D) As A, but a node without the agent answers `Conflict` instead of `Unavailable` | Stays inside the ADR-062 rules (R2, the operation does not fit the current state); no hint to retry the same node | A caller behind a load balancer gets no signal that another node could serve it |
 
 ### Chosen Option: **A (recommended, pending the maintainer)**
 
 ### Rationale
 
 - A wins for single-node and leader-addressable deployments. B wins only for a process with no host daemon. C wins when operators cannot choose the node.
-- Under A a node without an agent for the shard returns `audit.marten.resume_agent_not_on_node` (`Unavailable`: another node can serve the request) and never calls `StartAgentAsync` there. Residual window: leadership can move between the check and the start; Marten's progression check keeps the rows correct (spike section 3.5). Several real nodes are not measured, and the documentation says so. No resume state is persisted, so a crash loses nothing (spike section 3.7, keyed read models only).
+- Under A and D a node without an agent for the shard returns `audit.marten.resume_agent_not_on_node` and never calls `StartAgentAsync` there. The category is the only difference. ADR-062 R1 to R7 name no `Unavailable` case for a topology condition, so A's `Unavailable` (503, retry may reach the leader) is a judgement the maintainer confirms; D wins where a retry against the same node must not be invited. Residual window: leadership can move between the check and the start; Marten's progression check keeps the rows correct (spike section 3.5). Several real nodes are not measured, and the documentation says so. No resume state is persisted, so a crash loses nothing (spike section 3.7, keyed read models only).
 
 **Class:** Dilemma
 
@@ -237,14 +238,14 @@ Choices 15 to 18 are Settled or Trivial. Choices 1 to 14 are Dilemmas left to th
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) With `Encina.MultiTenancyMarker` registered, also require the platform-operator permission of #2972 D22 (c)** | A tenant operator cannot restart a shard shared by all tenants | That permission has no delivering issue yet |
-| B) The audit permission alone | Nothing new to wait for | A tenant-scoped grant acts across tenants |
+| **A) With `Encina.MultiTenancyMarker` registered, also require the platform-operator permission of #2972 D22 (c) and a mandatory reason per use** | A tenant operator cannot restart a shard shared by all tenants; the reason D22 (c) asks for is recorded | That permission has no delivering issue yet; the operation takes a reason |
+| B) The audit permission alone, no reason | Nothing new to wait for; a smaller signature | A tenant-scoped grant acts across tenants |
 
 ### Chosen Option: **A (recommended, pending the maintainer)**
 
 ### Rationale
 
-- Both deny without a permission. A wins while operating the audit pipeline is a platform role; B wins in deployments where every holder of the audit permission is a platform operator. This is choice 7 of the #3025 plan; one answer serves both. Under A, if the permission does not exist when PR 2 starts, the PR stops and reports.
+- Both deny without a permission. A wins while operating the audit pipeline is a platform role; B wins in deployments where every holder of the audit permission is a platform operator. This is choice 7 of the #3025 plan; one answer serves both. Under A, if the permission does not exist when PR 2 starts, the PR stops and reports. Under A the reason follows the #3049 handling of operator reasons: trimmed, non-blank, at most `AuditResolutionLimits.ReasonMaxLength` characters, stored only in the `Metadata` of the encrypted requested entry, never logged or traced; with the marker registered, a missing or oversized reason returns `audit.marten.resume_invalid_reason` (`Validation`) and nothing is started; without the marker the reason is optional.
 
 **Class:** Dilemma
 
@@ -380,7 +381,7 @@ Choices 15 to 18 are Settled or Trivial. Choices 1 to 14 are Dilemmas left to th
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `AuditResolutionTrail` (`Operation`, `Read`), mapped to the two shard names** | No unknown shard name can reach Marten; the application's shards are out of reach | A third audit trail would need an enum value |
+| **A) `AuditResolutionTrail` (`Operation`, `Read`), mapped to the two shard names** | No unknown shard name can reach Marten; the caller cannot name an application shard (whether other shards are ever touched is decided by choice 5: under its options A and B they are not, under C all are restarted) | A third audit trail would need an enum value |
 | B) A free shard-name string | Flexible | Reaches any projection of the application, and a wrong name may be silently ignored (measured for a rewind) |
 
 ### Chosen Option: **A**
@@ -415,11 +416,32 @@ Choices 15 to 18 are Settled or Trivial. Choices 1 to 14 are Dilemmas left to th
 
 </details>
 
+<details>
+<summary><strong>19. Instrument and span names</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Counter `encina.audit.marten.shard_resume_attempts`, histogram `encina.audit.marten.shard_paused_duration` (unit `s`), span `AuditMarten.ResumeShard`, attribute `audit.marten.shard`** | Same shape as the package's existing counters (plural), spans (`AuditMarten.{Operation}`) and tag constants (`audit.marten.*`) | Differs from the names the issue proposed |
+| B) The issue's `shard_resume_attempt`, `encina.audit.marten.shard.resume` and `shard.name` | Matches the issue text | A second naming scheme in one package |
+
+### Chosen Option: **A**
+
+### Rationale
+
+- The issue's observability table is illustrative; this row supersedes its names.
+
+**Class:** Trivial
+**Settled by:** convention of `MartenAuditMeter` and `MartenAuditActivitySource` in `src/Encina.Audit.Marten/Diagnostics/`; ADR-054 instrument naming
+
+</details>
+
 ---
 
 ## Implementation Phases
 
-Names are proposals. Merge order: #3049 phase 4c (choice 9 option A), the #3027 plan phases 1 and 2 (they register `AuditMartenShardState`), then PR 1, PR 2, PR 3; PR 4 after #2983 and #3025 PR 1; PR 5 last.
+Names are proposals. Merge order: #3049 phase 4a (`AuditResolutionLimits`, choice 10 option A) and 4c (choice 9 option A), the #3027 plan phases 1 and 2 (they register `AuditMartenShardState`), then PR 1, PR 2, PR 3; PR 4 after #2983 and #3025 PR 1; PR 5 last.
 
 **Error codes** (added to `MartenAuditErrors`, ADR-062):
 
@@ -427,26 +449,27 @@ Names are proposals. Merge order: #3049 phase 4c (choice 9 option A), the #3027 
 |------|----------|------|----------|
 | `audit.marten.resume_invalid_trail` | `Validation` | R3 | PR 1 |
 | `audit.marten.resume_daemon_unavailable` (no coordinator registered) | `Internal` | R1, R4 (host configuration) | PR 1 |
-| `audit.marten.resume_agent_not_on_node` | `Unavailable` | choice 3: another node can serve it | PR 1 |
+| `audit.marten.resume_agent_not_on_node` | `Unavailable` (recommended) or `Conflict` | choice 3, options A and D | PR 1 |
 | `audit.marten.resume_not_paused` | `Conflict` | R2 (invalid transition) | PR 1 |
 | `audit.marten.resume_failed` (a Marten call threw) | `Internal` | R4 | PR 1 |
 | `audit.marten.resume_principal_required` | `Unauthenticated` | R6 | PR 2 |
 | `audit.marten.resume_forbidden` | `Forbidden` | R6 | PR 2 |
+| `audit.marten.resume_invalid_reason` (choice 10 option A) | `Validation` | R3 (field rule), as `invalid_resolution_reason` | PR 2 |
 | `audit.marten.resume_audit_failed` | `Internal` | R4 | PR 2 |
 
 Cancellation propagates as `OperationCanceledException` (AGENTS.md section 3). Exceptions are logged through `ForLogging()`.
 
 ### Phase 1: Daemon-control seam (PR 1)
 
-> **Goal**: Read the local agent of an audit shard and start it. **Size**: 9 files, about 600 lines. `Refs #3341`.
+> **Goal**: Read the local agent of an audit shard and start it. **Size**: 10 files, about 650 lines. `Refs #3341`.
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. First, a day-1 experiment in the integration test: the three unverified points of the Summary, plus what `CurrentAgents()` exposes for a paused audit shard. Report in the PR; if `DaemonForMainDatabase()` can start a daemon as a side effect, stop and report.
+1. First, a day-1 experiment in the integration test: the unverified points of the Summary (including whether `AllDaemonsAsync()` and `DaemonForMainDatabase()` can start a daemon, and whether the coordinator is registered without `AddAsyncDaemon`), plus what `CurrentAgents()` exposes for a paused audit shard. Report in the PR; the seam reads through `AllDaemonsAsync()` unless the experiment shows it is unsuitable, and if every read path can start a daemon, stop and report.
 2. `src/Encina.Audit.Marten/Resume/IAuditProjectionDaemonControl.cs` (`internal`, namespace `Encina.Audit.Marten.Resume`): `ValueTask<Either<EncinaError, AuditShardAgentState>> GetAsync(AuditResolutionTrail trail, CancellationToken ct)` and `StartAsync(AuditResolutionTrail trail, CancellationToken ct)`; the file also declares `internal sealed record AuditShardAgentState(string ShardName, AgentStatus Status, long Position)`.
 3. `Resume/MartenAuditProjectionDaemonControl.cs` (`internal sealed`): constructor `(IEnumerable<Marten.Events.Daemon.Coordination.IProjectionCoordinator> coordinators, ILogger<MartenAuditProjectionDaemonControl> logger)`, so DI validates without a daemon. No coordinator, no local agent, a state other than `Paused` and a thrown call each return their code. Never calls a rewind, rebuild, pause or coordinator-wide method.
-4. `MartenAuditErrors.cs`: the five PR 1 codes. `PublicAPI.Unshipped.txt`, coverage manifest.
+4. `MartenAuditErrors.cs`: the five PR 1 codes. `Diagnostics/AuditShardResumeLog.cs` (new, `[LoggerMessage]`) with the seam's ids 12955 to 12958; a thrown call is logged here through `ForLogging()`. `PublicAPI.Unshipped.txt`, coverage manifest.
 5. Tests: `tests/Encina.UnitTests/AuditMarten/AuditProjectionDaemonControlTests.cs`, `MartenAuditErrorsTests.cs` (extended: code and category), `tests/Encina.GuardTests/AuditMarten/AuditShardResumeGuardTests.cs` (constructor arguments, undefined trail, each new error factory), `tests/Encina.IntegrationTests/Infrastructure/Marten/Audit/AuditShardResumeIntegrationTests.cs` (`[Collection(MartenCollection.Name)]`: pause with a hosted daemon whose `AgentPauseTime` is large, restore the key, start, every event projected; a start without repair pauses again; the sibling shard never stops; a standalone daemon or no daemon gives the code).
 
 | File | unit | guard | contract | property | integration | Justification |
@@ -454,6 +477,7 @@ Cancellation propagates as `OperationCanceledException` (AGENTS.md section 3). E
 | `Resume/IAuditProjectionDaemonControl.cs` | 100 | 0 | 0 | 0 | 100 | A record with generated members; no parameter checks to guard; internal, no contract surface. |
 | `Resume/MartenAuditProjectionDaemonControl.cs` | 95 | 25 | 0 | 0 | 80 | Unit tests reach every `Left`; guard tests the constructor and arguments; internal type; integration drives a real daemon. |
 | `MartenAuditErrors.cs` | 100 | 100 | 0 | 0 | 20 | The current manifest numbers; the new factories are called by the unit and guard tests. |
+| `Diagnostics/AuditShardResumeLog.cs` | 0 | 0 | 0 | 0 | 0 | Source-generated `[LoggerMessage]` partials with no hand-written lines, as `MartenAuditLog`. |
 
 </details>
 
@@ -462,7 +486,7 @@ Cancellation propagates as `OperationCanceledException` (AGENTS.md section 3). E
 
 ```text
 CONTEXT: Issue #3341, plan docs/plans/audit-paused-shard-resume-implementation-plan-3341.md. Apply the maintainer's answers to choices 1, 3, 4, 5 and 11 first. Spike: docs/engineering/paused-shard-spike-3026.md.
-TASK: Run the day-1 experiment, then add the internal seam IAuditProjectionDaemonControl, its Marten implementation and the five error codes with unit, guard and real-daemon integration tests and manifest entries.
+TASK: Run the day-1 experiment, then add the internal seam IAuditProjectionDaemonControl, its Marten implementation, the log class with EventIds 12955-12958 (re-checked as free) and the five error codes with unit, guard and real-daemon integration tests and manifest entries.
 KEY RULES: no sequence or floor parameter; never call RewindSubscriptionAsync, RebuildProjectionAsync or coordinator PauseAsync/ResumeAsync; never start a shard with no local agent; Either and CancellationToken; ADR-062 categories as in the plan; exceptions through ForLogging(); CRAP <= 10; max 15 files and 1500 lines; integration against real PostgreSQL, never a .md.
 REFERENCE FILES: src/Encina.Audit.Marten/MartenAuditErrors.cs, src/Encina.Audit.Marten/Resolution/AuditResolutionTrail.cs, tests/Encina.IntegrationTests/Infrastructure/Marten/Audit/AuditProjectionUnreadableEventIntegrationTests.cs
 ```
@@ -476,12 +500,12 @@ REFERENCE FILES: src/Encina.Audit.Marten/MartenAuditErrors.cs, src/Encina.Audit.
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `Resume/IAuditProjectionResumer.cs` (public): `ValueTask<Either<EncinaError, AuditShardResumeResult>> ResumeAsync(AuditResolutionTrail trail, CancellationToken cancellationToken = default)`.
+1. `Resume/IAuditProjectionResumer.cs` (public): `ValueTask<Either<EncinaError, AuditShardResumeResult>> ResumeAsync(AuditResolutionTrail trail, string? reason = null, CancellationToken cancellationToken = default)`; the `reason` parameter exists under choice 10 option A only.
 2. `Resume/AuditShardResumeResult.cs` (public sealed record): `ShardName`, `PositionBeforeStart`, `StatusAfterStart` (a string, so no Marten type leaks).
-3. `Resume/AuditProjectionResumer.cs` (`internal sealed`): constructor `(IAuditProjectionDaemonControl control, IOperationAuditStore auditStore, IRequestContextAccessor requestContext, IOptions<MartenOperationAuditOptions> options, IServiceProvider services, TimeProvider timeProvider, ILogger<AuditProjectionResumer> logger)`; `services` is used only to detect `MultiTenancyMarker`. Order: identity, permission (and choice 10), trail, state, requested entry, start, outcome entry.
-4. `Diagnostics/AuditShardResumeLog.cs`: ids 12955 to 12961 (Research table).
-5. `MartenAuditErrors.cs`: the three PR 2 codes. `PublicAPI.Unshipped.txt`, coverage manifest. Under choice 9 option B: `MartenOperationAuditOptions.cs`, its validator and `MartenOperationAuditOptionsTests.cs`.
-6. Tests: `tests/Encina.UnitTests/AuditMarten/AuditProjectionResumerTests.cs` (every denial, no start when the requested entry fails, outcome entry failure, no message stored), `MartenAuditErrorsTests.cs` (extended), `tests/Encina.GuardTests/AuditMarten/AuditShardResumeGuardTests.cs` (extended: constructor and error factories), `tests/Encina.ContractTests/AuditMarten/AuditProjectionResumerContractTests.cs` (real resumer behind the interface: never `Right` without identity and permission), `tests/Encina.IntegrationTests/Infrastructure/Marten/Audit/AuditShardResumeIntegrationTests.cs` (extended: entries persisted around a real resume).
+3. `Resume/AuditProjectionResumer.cs` (`internal sealed`): constructor `(IAuditProjectionDaemonControl control, IOperationAuditStore auditStore, IRequestContextAccessor requestContext, IOptions<MartenOperationAuditOptions> options, IServiceProvider services, TimeProvider timeProvider, ILogger<AuditProjectionResumer> logger)`; `services` is used only to detect `MultiTenancyMarker`. Order: identity, permission (and choice 10), reason, trail, state, requested entry, start, outcome entry.
+4. `Diagnostics/AuditShardResumeLog.cs` (from PR 1): add ids 12959 to 12961 (Research table).
+5. `MartenAuditErrors.cs`: the four PR 2 codes (three without choice 10 option A). `PublicAPI.Unshipped.txt`, coverage manifest. Under choice 9 option B: `MartenOperationAuditOptions.cs`, its validator and `MartenOperationAuditOptionsTests.cs`.
+6. Tests: `tests/Encina.UnitTests/AuditMarten/AuditProjectionResumerTests.cs` (every denial, a missing or oversized reason with the marker, a null reason accepted without it, no start when the requested entry fails, outcome entry failure, no message stored, the reason only in the entry metadata), `MartenAuditErrorsTests.cs` (extended), `tests/Encina.GuardTests/AuditMarten/AuditShardResumeGuardTests.cs` (extended: constructor, error factories and the valid result of a null reason without the marker), `tests/Encina.ContractTests/AuditMarten/AuditProjectionResumerContractTests.cs` (real resumer behind the interface: never `Right` without identity and permission), `tests/Encina.IntegrationTests/Infrastructure/Marten/Audit/AuditShardResumeIntegrationTests.cs` (extended: entries persisted around a real resume).
 
 | File | unit | guard | contract | property | integration | Justification |
 |------|------|-------|----------|----------|-------------|---------------|
@@ -498,7 +522,7 @@ REFERENCE FILES: src/Encina.Audit.Marten/MartenAuditErrors.cs, src/Encina.Audit.
 
 ```text
 CONTEXT: Issue #3341, plan Phase 2; PR 1 and the #3027 PR that registers AuditMartenShardState are merged. Apply the maintainer's answers to choices 6, 8, 9, 10, 12 and 13. If the permission needed by choice 9 or 10 does not exist, stop and report.
-TASK: Add IAuditProjectionResumer, its result, implementation, log class (EventIds 12955-12961, re-checked as free) and three error codes, with unit, guard, contract and integration tests.
+TASK: Add IAuditProjectionResumer, its result, implementation, the log ids 12959-12961 in the PR 1 log class and the PR 2 error codes (with the reason of choice 10 option A), with unit, guard, contract and integration tests.
 KEY RULES: fail closed; requested entry written and awaited before the daemon call; entries and logs carry codes and exception types only; TimeProvider; PublicAPI lines; CRAP <= 10; max 15 files and 1500 lines.
 REFERENCE FILES: src/Encina.Audit.Marten/MartenOperationAuditStore.cs, src/Encina.Security.Audit/OperationAuditEntry.cs, src/Encina/Abstractions/IRequestContextAccessor.cs, src/Encina.Audit.Marten/Diagnostics/MartenAuditLog.cs
 ```
@@ -512,12 +536,12 @@ REFERENCE FILES: src/Encina.Audit.Marten/MartenOperationAuditStore.cs, src/Encin
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `ServiceCollectionExtensions.cs`: `TryAddSingleton<IAuditProjectionDaemonControl, MartenAuditProjectionDaemonControl>()`, `TryAddScoped<IAuditProjectionResumer, AuditProjectionResumer>()`.
+1. `ServiceCollectionExtensions.cs`: `TryAddSingleton<IAuditProjectionDaemonControl, MartenAuditProjectionDaemonControl>()`, `TryAddScoped<IAuditProjectionResumer, AuditProjectionResumer>()` and `TryAddSingleton<IRequestContextAccessor, RequestContextAccessor>()` (registration completeness: `AddEncinaAuditMarten` does not register the accessor today, and the #3049 phase that adds it, 4d, is not a dependency here).
 2. `Diagnostics/MartenAuditMeter.cs`: counter `encina.audit.marten.shard_resume_attempts` (tags `shard`, `outcome`, `error_code`) and histogram `encina.audit.marten.shard_paused_duration` (unit `s`, tag `shard`), ADR-054.
 3. `Diagnostics/MartenAuditActivitySource.cs`: span `AuditMarten.ResumeShard`. With multi-tenancy on and an ambient tenant, the tenant id is a span attribute and a tag of the attempts counter (ADR-054 D4); otherwise no tenant tag.
 4. `Resume/AuditProjectionResumer.cs`: emit them. `Health/PausedShardTracker.cs` (from #3027): record the histogram when a pause closes; no tenant tag there, because the shard is global and no request is ambient.
 5. Coverage manifest, `changelog.d/3341-audit-shard-resume.added.md`.
-6. Tests: `tests/Encina.UnitTests/AuditMarten/ServiceCollectionExtensionsTests.cs` (extended: `ValidateOnBuild` and `ValidateScopes`, with and without a daemon, no duplicates), `AuditShardResumeTelemetryTests.cs`, `PausedShardTrackerTests.cs` (extended), `tests/Encina.IntegrationTests/Infrastructure/Marten/Audit/AuditShardResumeIntegrationTests.cs` (extended: resolved from the container).
+6. Tests: `tests/Encina.UnitTests/AuditMarten/ServiceCollectionExtensionsTests.cs` (extended: `ValidateOnBuild` and `ValidateScopes`, with and without a daemon and without any prior request-identity registration, no duplicates), `AuditShardResumeTelemetryTests.cs`, `PausedShardTrackerTests.cs` (extended), `tests/Encina.IntegrationTests/Infrastructure/Marten/Audit/AuditShardResumeIntegrationTests.cs` (extended: resolved from the container).
 
 | File | unit | guard | contract | property | integration | Justification |
 |------|------|-------|----------|----------|-------------|---------------|
@@ -525,6 +549,7 @@ REFERENCE FILES: src/Encina.Audit.Marten/MartenOperationAuditStore.cs, src/Encin
 | `Diagnostics/MartenAuditMeter.cs` | 100 | 0 | 0 | 0 | 60 | The #3027 plan numbers; static initialisers, no parameters. |
 | `Diagnostics/MartenAuditActivitySource.cs` | 75 | 0 | 0 | 0 | 0 | The current manifest number; the starter has no argument checks. |
 | `Health/PausedShardTracker.cs` | 80 | 20 | 0 | 0 | 70 | The #3027 plan numbers, kept; its guard test stays in `PausedShardGuardTests`. |
+| `Resume/AuditProjectionResumer.cs` | 95 | 25 | 40 | 0 | 70 | Unchanged from PR 2; the telemetry lines are run by the telemetry unit and integration tests. |
 
 </details>
 
@@ -547,7 +572,7 @@ REFERENCE FILES: src/Encina.Audit.Marten/ServiceCollectionExtensions.cs, src/Enc
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `src/Encina.Audit.Marten/Commands/AuditShardResumeCommand.cs` (`internal sealed`, implements the #2983 contract): argument `trail`; mutating, so dry run by default (reads the local agent state and writes nothing but what the contract requires for dry runs) and executes only on confirmation; prints shard, position and status, never a message; its dry run uses the same gate as `ResumeAsync` through an internal `PreviewAsync` added to the resumer.
+1. `src/Encina.Audit.Marten/Commands/AuditShardResumeCommand.cs` (`internal sealed`, implements the #2983 contract): arguments `trail` and, under choice 10 option A, `--reason`; mutating, so dry run by default (reads the local agent state and writes nothing but what the contract requires for dry runs) and executes only on confirmation; prints shard, position and status, never a message; its dry run uses the same gate as `ResumeAsync` through an internal `PreviewAsync` added to the resumer.
 2. `ServiceCollectionExtensions.cs`: register it as the #3025 commands are. `Resume/AuditProjectionResumer.cs`: the internal preview.
 3. Coverage manifest; tests `tests/Encina.UnitTests/AuditMarten/AuditShardResumeCommandTests.cs`, `tests/Encina.GuardTests/AuditMarten/AuditShardResumeGuardTests.cs` (extended: command constructor and null input), `tests/Encina.ContractTests/AuditMarten/AuditShardResumeCommandContractTests.cs` (metadata: mutating, declared permission).
 
@@ -557,6 +582,7 @@ The DI assertion goes into the new unit test file and the end-to-end run into th
 |------|------|-------|----------|----------|-------------|---------------|
 | `Commands/AuditShardResumeCommand.cs` | 90 | 25 | 10 | 0 | 0 | Unit tests cover dry run, execute and each `Left`; guard tests the constructor; contract tests read the metadata; the real path is proven through the service. |
 | `Resume/AuditProjectionResumer.cs` | 95 | 25 | 40 | 0 | 70 | Unchanged from PR 2. |
+| `ServiceCollectionExtensions.cs` | 85 | 4 | 0 | 0 | 75 | The current manifest numbers; the command registration is asserted by the new unit tests and the existing guard test of the method's null check holds the guard figure. |
 
 </details>
 
@@ -629,7 +655,7 @@ REFERENCE FILES: docs/features/audit-marten.md, docs/engineering/paused-shard-sp
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.Audit.Marten` | `AuditMartenShardState` 12950-12999 (claimed by the #3027 plan, ids 12950-12954), ids 12955-12961 here | 12955 start requested, 12956 denied, 12957 daemon unavailable, 12958 no agent on this node, 12959 not paused, 12960 start failed, 12961 audit write failed. `AuditMarten` (11300-11349) has only 11349 free. No claim of 12955-12999 outside that range was found in `docs/plans` on `main` or on the `origin/docs/plan-*` heads on 2026-12-07. No new block; re-check before registering |
+| `Encina.Audit.Marten` | `AuditMartenShardState` 12950-12999 (claimed by the #3027 plan, ids 12950-12954), ids 12955-12961 here | PR 1: 12955 daemon unavailable, 12956 no agent on this node, 12957 not paused, 12958 start failed. PR 2: 12959 start requested, 12960 denied, 12961 audit write failed. `AuditMarten` (11300-11349) has only 11349 free. No claim of 12955-12999 outside that range was found in `docs/plans` on `main` or on the `origin/docs/plan-*` heads on 2026-12-07. No new block; re-check before registering |
 
 ### Estimated File Count
 
@@ -640,7 +666,7 @@ REFERENCE FILES: docs/features/audit-marten.md, docs/engineering/paused-shard-sp
 | PublicAPI, manifest, changelog | 3 | One of each |
 | Docs and justifications | 7 | Runbook, README, ADR, index, three justification files |
 
-Changes per PR: 9, 12, 11, 7, 7.
+Changes per PR: 10, 12, 11, 7, 7.
 
 ---
 
@@ -668,8 +694,8 @@ REFERENCE FILES: docs/engineering/paused-shard-spike-3026.md, src/Encina.Audit.M
 | 2 | OpenTelemetry | ✅ | Span, attempts counter, paused-duration histogram (Phase 3). |
 | 3 | Structured Logging | ✅ | EventIds 12955-12961. |
 | 4 | Health Checks | ❌ | The paused-shard check is #3027; this operation adds no dependency to probe. |
-| 5 | Validation | ✅ | The trail value is checked; no free text input. |
-| 6 | Resilience | ❌ | One operator action; an automatic retry would hide the outcome, and Marten has its own retry. |
+| 5 | Validation | ✅ | The trail value is checked; the reason of choice 10 option A is the only free text and is bounded. |
+| 6 | Resilience | ❌ | One operator action; an automatic retry would hide the outcome, and Marten has its own retry. This supersedes the "Deferred" of the issue's matrix: nothing is left to defer. |
 | 7 | Distributed Locks | ❌ | Marten's leader election and progression check cover concurrent starts (choice 3). |
 | 8 | Transactions | ❌ | A daemon call cannot join a database transaction; the write-ahead entry covers it. |
 | 9 | Idempotency | ✅ | A repeated resume is harmless: a start on an unrepaired event pauses again and skips nothing; under choice 11 option A a running shard returns `resume_not_paused`. |
@@ -685,7 +711,7 @@ REFERENCE FILES: docs/engineering/paused-shard-spike-3026.md, src/Encina.Audit.M
 |------|--------|--------|
 | Spike #3026 | Open; report merged | Its questions are choices 1 to 14 here; one answer serves both |
 | #3027 phases 1 and 2 | Planned | Register the EventId range and add the tracker (Phase 3) |
-| #3049 phase 4c | Planned | `ResolutionPermission` (choice 9 option A) |
+| #3049 phases 4a and 4c | Planned | `AuditResolutionLimits` (choice 10 option A) and `ResolutionPermission` (choice 9 option A) |
 | #2983, #3025 PR 1 | Open | Command contract (Phase 4) |
 | Platform-operator permission (#2972 D22) | No delivering issue | Needed under choice 10 option A; the orchestrator assigns it, as the #3025 plan already asks |
 | #2930 | Open | A separate audit store changes which coordinator supplies the daemon; repeat the topology steps if decided |
