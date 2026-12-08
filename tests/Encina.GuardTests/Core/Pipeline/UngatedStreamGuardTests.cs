@@ -1,0 +1,114 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Encina.GuardTests.Core.Pipeline;
+
+/// <summary>
+/// Guard tests for the ungated-stream refusal of #4927: the opt-out, neutral and counterpart attributes, the global
+/// switch and <see cref="UngatedStreamGuard"/>.
+/// </summary>
+public class UngatedStreamGuardTests
+{
+    private sealed record Export : IStreamRequest<int>;
+
+    public static TheoryData<string> BlankReasons => new() { string.Empty, " ", "\t" };
+
+    #region AllowUngatedStreamAttribute
+
+    [Fact]
+    public void AllowUngatedStream_NullReason_ThrowsArgumentNullException()
+        => Should.Throw<ArgumentNullException>(() => new AllowUngatedStreamAttribute(null!)).ParamName.ShouldBe("reason");
+
+    [Theory]
+    [MemberData(nameof(BlankReasons))]
+    public void AllowUngatedStream_BlankReason_ThrowsArgumentException(string reason)
+        => Should.Throw<ArgumentException>(() => new AllowUngatedStreamAttribute(reason)).ParamName.ShouldBe("reason");
+
+    [Fact]
+    public void AllowUngatedStream_ValidReason_KeepsIt()
+        => new AllowUngatedStreamAttribute("public feed").Reason.ShouldBe("public feed");
+
+    #endregion
+
+    #region StreamNeutralAttribute
+
+    [Fact]
+    public void StreamNeutral_NullReason_ThrowsArgumentNullException()
+        => Should.Throw<ArgumentNullException>(() => new StreamNeutralAttribute(null!)).ParamName.ShouldBe("reason");
+
+    [Theory]
+    [MemberData(nameof(BlankReasons))]
+    public void StreamNeutral_BlankReason_ThrowsArgumentException(string reason)
+        => Should.Throw<ArgumentException>(() => new StreamNeutralAttribute(reason)).ParamName.ShouldBe("reason");
+
+    [Fact]
+    public void StreamNeutral_ValidReason_KeepsIt()
+        => new StreamNeutralAttribute("logs only").Reason.ShouldBe("logs only");
+
+    #endregion
+
+    #region StreamCounterpartAttribute
+
+    [Fact]
+    public void StreamCounterpart_NullRequestStepType_ThrowsArgumentNullException()
+        => Should.Throw<ArgumentNullException>(() => new StreamCounterpartAttribute(null!)).ParamName.ShouldBe("requestStepType");
+
+    [Fact]
+    public void StreamCounterpart_ValidType_KeepsIt()
+        => new StreamCounterpartAttribute(typeof(IPipelineBehavior<,>)).RequestStepType.ShouldBe(typeof(IPipelineBehavior<,>));
+
+    #endregion
+
+    #region EncinaConfiguration.AllowUngatedStreams
+
+    [Fact]
+    public void Configuration_AllowUngatedStreams_DefaultsToFalse_AndCanBeSet()
+    {
+        var configuration = new EncinaConfiguration();
+        configuration.AllowUngatedStreams.ShouldBeFalse();
+
+        configuration.AllowUngatedStreams = true;
+
+        configuration.AllowUngatedStreams.ShouldBeTrue();
+    }
+
+    #endregion
+
+    #region UngatedStreamGuard
+
+    [Fact]
+    public void Guard_NullServices_ThrowsArgumentNullException()
+        => Should.Throw<ArgumentNullException>(() => new UngatedStreamGuard(null!)).ParamName.ShouldBe("services");
+
+    [Fact]
+    public void Guard_EmptyCollection_DoesNotRefuse()
+    {
+        var guard = new UngatedStreamGuard(new ServiceCollection());
+
+        guard.TryRefuse(typeof(Export), typeof(int), NullLogger.Instance, out _).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Guard_OpenGenericStep_Refuses()
+    {
+        var services = new ServiceCollection();
+        services.AddScoped(typeof(IRequestPreProcessor<>), typeof(List<>));
+        var guard = new UngatedStreamGuard(services);
+
+        guard.TryRefuse(typeof(Export), typeof(int), NullLogger.Instance, out var error).ShouldBeTrue();
+        error.GetCode().IfNone(string.Empty).ShouldBe(EncinaErrorCodes.StreamUngatedStep);
+    }
+
+    [Fact]
+    public void Guard_GlobalSwitch_DoesNotRefuse()
+    {
+        var services = new ServiceCollection();
+        services.AddScoped(typeof(IRequestPreProcessor<>), typeof(List<>));
+        var guard = new UngatedStreamGuard(services) { AllowUngatedStreams = true };
+
+        guard.TryRefuse(typeof(Export), typeof(int), NullLogger.Instance, out _).ShouldBeFalse();
+        guard.GetVerdict(typeof(Export), typeof(int), NullLogger.Instance).Exemption.ShouldBe(UngatedStreamExemption.GlobalSwitch);
+    }
+
+    #endregion
+}
