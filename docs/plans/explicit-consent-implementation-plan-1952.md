@@ -2,11 +2,11 @@
 
 > **Issue**: [#1952](https://github.com/dlrivada/Encina/issues/1952)
 > **Type**: Feature
-> **Complexity**: Medium (5 pull requests, each at most 15 files and 1500 changed lines)
+> **Complexity**: Medium (6 pull requests, each at most 15 files and 1500 changed lines)
 > **Estimated Scope**: ~500-650 lines of production code + ~1,100-1,400 lines of tests
 > **Milestone**: v0.17.0 — Compliance Lifecycle
 > **Specification**: [SPEC-002](../specifications/SPEC-002-eu-regulatory-readiness.md) REQ-014, DEC-011 (a)
-> **Depends on**: [#1920](https://github.com/dlrivada/Encina/issues/1920) (consent bridge), [#1196](https://github.com/dlrivada/Encina/issues/1196) (Art. 9(2) conditions)
+> **Depends on**: [#1920](https://github.com/dlrivada/Encina/issues/1920) (consent bridge), [#1196](https://github.com/dlrivada/Encina/issues/1196) (Art. 9(2) conditions), [#4953](https://github.com/dlrivada/Encina/issues/4953) (consent cache invalidation, before Phase 4)
 > **State of the code**: verified on `origin/main` `0fd4471b2`
 
 ---
@@ -37,7 +37,7 @@ This plan adds `ConsentExpression` (`Standard`, `Explicit`) with the method the 
 
 ## Design Choices
 
-Eleven choices: five are Settled or Trivial (1, 7, 8, 9, 10) and six are Dilemmas pending the maintainer (2, 3, 4, 5, 6, 11).
+Twelve choices: five are Settled or Trivial (1, 7, 8, 9, 10) and seven are Dilemmas pending the maintainer (2, 3, 4, 5, 6, 11, 12).
 
 <details>
 <summary><strong>1. A Marker on the Consent Record</strong></summary>
@@ -69,7 +69,7 @@ Eleven choices: five are Settled or Trivial (1, 7, 8, 9, 10) and six are Dilemma
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) A record `ConsentExpressionStatement(ConsentExpression Expression, string? Method)`; `Explicit` requires a non-blank method; well-known values as constants (`signed_statement`, `explicit_opt_in`, `two_step_verification`)** | Open to any mechanism; an explicit consent can always be demonstrated | Strings can be misspelled |
+| **A) A record `ConsentExpressionStatement` with get-only `Expression` and `Method`, a private constructor and the factories `Standard` and `Explicit(method)`, which rejects a blank method; well-known values as constants (`signed_statement`, `explicit_opt_in`, `two_step_verification`)** | Open to any mechanism; an explicit consent can always be demonstrated | Strings can be misspelled |
 | **B) A closed enum of methods plus `Other`** | Typed and countable | Every new mechanism is a public API change; `Other` says nothing |
 | **C) Method optional free text** | Least friction | An explicit consent with no account of how it was given cannot be demonstrated (Art. 7(1)) |
 
@@ -78,7 +78,7 @@ Eleven choices: five are Settled or Trivial (1, 7, 8, 9, 10) and six are Dilemma
 ### Rationale
 
 - A wins when applications use their own mechanisms and an auditor must see which. B wins when reports must group by method across applications. C wins when the application keeps the evidence elsewhere (`ProofOfConsent`).
-- One parameter type keeps the invalid state (`Explicit` with a blank method) out of the API.
+- Under A, the private constructor and get-only properties (so no `with` expression can change them) keep `Explicit` with a blank method from ever reaching the service or the aggregate, so no error code is needed for it.
 
 **Class:** Dilemma
 
@@ -181,7 +181,7 @@ Art. 9(2)(a) is declared by #1196 (`SpecialCategoryCondition.ExplicitConsent`). 
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Deny when: no provider, no subject id, no purpose declared, the provider returns `Left`, `HasValidConsent` is false, or any purpose is absent from `ExplicitPurposes`** | The gate never passes on a gap | A request that declares a ground without a purpose is refused until fixed |
+| **A) Deny when: no provider, no subject id, no purpose declared, the lookup fails, there is no valid consent, or explicitness is not positively reported for every purpose** | The check never succeeds on a gap | A request that declares a ground without a purpose is refused until fixed |
 | **B) Treat an empty purpose list as satisfied** | No configuration errors | An explicit ground with no purpose passes with no consent at all |
 
 ### Chosen Option: **A — Fail closed**
@@ -189,6 +189,7 @@ Art. 9(2)(a) is declared by #1196 (`SpecialCategoryCondition.ExplicitConsent`). 
 ### Rationale
 
 - Purposes can be empty today (`[LawfulBasis(LawfulBasis.Consent)]` without `Purpose`), so the empty case must be refused explicitly. Purpose keys are compared ordinally.
+- This holds for the `Block` enforcement mode. `Warn` lets the request continue after a warning, and `Disabled` returns before any check with no log (`LawfulBasisValidationPipelineBehavior.Handle`, step 1). That unlogged opt-out is existing behaviour of every basis, not changed here; it belongs to #3089.
 
 **Class:** Settled
 **Settled by:** AGENTS.md §3 (compliance gates fail closed on missing context or a failed lookup); SPEC-002 DEC-006
@@ -211,10 +212,11 @@ Art. 9(2)(a) is declared by #1196 (`SpecialCategoryCondition.ExplicitConsent`). 
 
 - A missing explicit consent is a missing prerequisite. The same decision covers `consent.missing` and `gdpr.consent_not_found`.
 - ADR-062 R2 forbids `FailedPrecondition` before #3420 is executed: if the slice has not merged when the code is added, the factory uses `Internal` with the marker `// #3420 owns`, as the existing GDPR consent codes do (`GDPRErrors.cs:151`).
-- A configuration gap (no provider, no purpose declared) is `Internal` (ADR-062 R1 and R4).
+- A configuration gap (no provider, no purpose declared) is `Internal` (ADR-062 R4).
+- The #3420 decision lists specific codes and the new code of this plan is not among them. The #3420 list needs it added, so that the slice deletes the marker (Next Steps).
 
 **Class:** Settled
-**Settled by:** [#3420 D4 (c), maintainer, 2026-11-30](https://github.com/dlrivada/Encina/issues/3420) and its 2026-12-02 addition; ADR-062 R1, R2, R4
+**Settled by:** [#3420 D4 (c), maintainer, 2026-11-30](https://github.com/dlrivada/Encina/issues/3420) and its 2026-12-02 addition; ADR-062 R2, R4
 
 </details>
 
@@ -246,14 +248,14 @@ Art. 9(2)(a) is declared by #1196 (`SpecialCategoryCondition.ExplicitConsent`). 
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `ConsentExpression` and the statement in `Encina.Compliance.Consent`; the ground attribute and `ExplicitPurposes` in `Encina.Compliance.GDPR` as strings** | No new project reference; each type sits with its owner | The bridge (#1920) maps between them |
+| **A) No type is shared: the consent types stay in `Encina.Compliance.Consent`, what the gate declares and receives stays in `Encina.Compliance.GDPR`** | No new project reference; each type sits with its owner | The bridge (#1920) maps between them |
 | **B) Move the enum to core `Encina`** | Shared | Core gains a consent type nothing in core uses |
 
 ### Chosen Option: **A — No shared type**
 
 ### Rationale
 
-- The gate needs only which purposes are explicit, so nothing has to be shared.
+- The gate needs to know only whether explicitness was reported for a purpose, which needs no consent type. The shape of that report and of the ground declaration are Design Choices 4 and 5.
 
 **Class:** Trivial
 **Settled by:** AGENTS.md §1 (pay-for-what-you-use) and §3 (provider-agnostic abstractions); current csproj references
@@ -280,11 +282,33 @@ Art. 9(2)(a) is declared by #1196 (`SpecialCategoryCondition.ExplicitConsent`). 
 
 </details>
 
+<details>
+<summary><strong>12. Code and Category of Each Deny Case</strong></summary>
+
+Design Choice 8 settles the category of "no explicit consent". The other deny cases need a code each. Today the Art. 6 consent check returns `gdpr.consent_provider_not_registered` without a provider, `gdpr.consent_not_found` without a subject id, and passes the provider's `Left` through.
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Same codes as the Art. 6 check: provider missing → `gdpr.consent_provider_not_registered` (`Internal`); no subject id → `gdpr.consent_not_found`; provider `Left` → passed through; no purpose → `gdpr.explicit_consent_purpose_missing` (`Internal`); not explicit → `gdpr.explicit_consent_required`** | One behaviour for both consent checks | A missing subject id reads as "no consent", although no lookup happened |
+| **B) As A, but a missing subject id returns a code of its own with category `InvalidRequest`** | Follows ADR-062 R3 (a missing id is `InvalidRequest`); the caller learns the request is incomplete | The two consent checks of one behaviour answer the same gap differently |
+
+### Chosen Option: **B — Own `InvalidRequest` code for a missing subject id** (recommended, pending the maintainer)
+
+### Rationale
+
+- B wins when HTTP clients build the request and can add the missing id. A wins when the subject comes from the authenticated principal, so its absence means no consent can exist for the caller.
+
+**Class:** Dilemma
+
+</details>
+
 ---
 
 ## Implementation Phases
 
-New error codes: `consent.expression_method_required` (`Validation`, ADR-062 R3), `gdpr.explicit_consent_required` (`FailedPrecondition`, Design Choice 8) and `gdpr.explicit_consent_purpose_missing` (`Internal`, R1). #1197, #1199 and #1255 also add optional parameters to `IConsentService`; whichever merges later appends its parameter before the `CancellationToken`.
+New error codes: `gdpr.explicit_consent_required` (`FailedPrecondition`, Design Choice 8), `gdpr.explicit_consent_purpose_missing` (`Internal`, ADR-062 R4) and, if Design Choice 12 takes option B, `gdpr.explicit_consent_subject_missing` (`InvalidRequest`, R3). #1197, #1199 and #1255 also add optional parameters to `IConsentService`; whichever merges later appends its parameter before the `CancellationToken`.
 
 ### Phase 1: Consent Model, Events, Aggregate and Projection
 
@@ -292,14 +316,16 @@ New error codes: `consent.expression_method_required` (`Validation`, ADR-062 R3)
 <summary><strong>Tasks</strong></summary>
 
 1. New `Model/ConsentExpression.cs` (`Standard = 0`, `Explicit = 1`).
-2. New `Model/ConsentExpressionStatement.cs`: record with `static Standard`, `static Explicit(string method)` (throws on blank), well-known method constants.
+2. New `Model/ConsentExpressionStatement.cs`: record with get-only properties, a private constructor, `static Standard`, `static Explicit(string method)` (throws on blank), well-known method constants (Design Choice 2).
 3. `Events/ConsentEvents.cs`: the four grant events gain `ConsentExpression Expression` and `string? ExpressionMethod`.
 4. `Aggregates/ConsentAggregate.cs`: both properties; `Grant`, `ProvideReconsent`, `RenewByGrant`, `Regrant` take `ConsentExpressionStatement? expression = null`; `ApplyRenewed` and `ApplyVersionChanged` follow Design Choice 3.
 5. `ReadModels/ConsentReadModel.cs` and `ReadModels/ConsentProjection.cs`: carry both fields with the same rules.
 6. `PublicAPI.Unshipped.txt`, coverage manifest.
 7. Tests: unit (`ConsentExpressionTests`), guard (`ConsentExpressionStatementGuardTests`), property (`ConsentExpressionProjectionProperties`: aggregate and projection agree for any act sequence; no act without an `Explicit` statement makes a consent explicit).
 
-**Size**: 11 files, about 600 lines.
+8. Existing tests that construct the positional event records and would stop compiling: `tests/Encina.GuardTests/Compliance/Consent/ConsentStreamIdAndProjectionGuardTests.cs`, `tests/Encina.UnitTests/Compliance/Consent/Aggregates/ConsentActOrderingTests.cs`, `tests/Encina.UnitTests/Compliance/Consent/ReadModels/ConsentProjectionTests.cs`.
+
+**Files (14), about 700 lines**: 2 new types, events, aggregate, read model, projection, PublicAPI, manifest, 3 new test files, the 3 existing test files of task 8.
 
 | File | unit | guard | contract | property | integration | Justification |
 |---|---|---|---|---|---|---|
@@ -342,25 +368,22 @@ REFERENCE FILES:
 
 ---
 
-### Phase 2: Consent Service and Options
+### Phase 2: Consent Service
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
 1. `Abstractions/IConsentService.cs` and `Services/DefaultConsentService.cs` (the only implementer): `GrantConsentAsync` and `ProvideReconsentAsync` gain `ConsentExpressionStatement? expression = null` before `CancellationToken`; `GrantAct` carries it, so the grant-on-existing path records it.
-2. `ConsentErrors.cs`: `consent.expression_method_required` for a statement built outside the factories (`Explicit` with a blank method).
-3. `ConsentOptions.cs` and `ConsentOptionsTests.cs`: Design Choice 11.
-4. Callers that pass the token positionally (`grep GrantConsentAsync` and `ProvideReconsentAsync` under `tests/`) are updated.
-5. `PublicAPI.Unshipped.txt`, coverage manifest, package README.
-6. Tests: unit (`DefaultConsentServiceTests`), guard (`DefaultConsentServiceGuardTests`), contract (`IConsentServiceContractTests`), integration (Marten/PostgreSQL round-trip through events, projection and cache).
+2. Callers that pass the token positionally are updated. The other test files that call these two methods are `ConsentFailClosedGuardTests.cs`, `ConsentPiiLeakTests.cs`, `ConsentGrantStreamIdIntegrationTests.cs` and `ConsentPipelineIntegrationTests.cs`.
+3. `PublicAPI.Unshipped.txt`, coverage manifest, package README.
+4. Tests: unit (`DefaultConsentServiceTests`), guard (`DefaultConsentServiceGuardTests`), contract (`IConsentServiceContractTests`), integration (new `ConsentExpressionIntegrationTests`: Marten/PostgreSQL round-trip through events, projection and cache).
 
-**Size**: 12 to 15 files, about 600 lines. The cached read model carries the marker; `InvalidateCache` is unchanged (its fire-and-forget behaviour is a follow-up, see Prerequisites).
+**Files (10 to 14), about 600 lines**: interface, service, PublicAPI, manifest, README, the 4 test files of task 4, and up to 4 callers of task 2. The cached read model carries the marker. `InvalidateCache` is not changed by this plan: it is the open bug #4953, which is fixed before Phase 4 (Prerequisites).
 
 | File | unit | guard | contract | property | integration | Justification |
 |---|---|---|---|---|---|---|
 | `Services/DefaultConsentService.cs` | 85 | 42 | 0 | 0 | 57 | Existing targets kept; the new parameter is exercised by `DefaultConsentServiceGuardTests` and the round-trip test |
-| `ConsentErrors.cs` | 95 | 0 | 0 | 60 | 0 | Existing targets kept; factories have no parameters that guard tests check |
-| `ConsentOptions.cs` | 0 | 0 | 0 | 0 | 0 | The manifest sets no per-file target; only a property is removed |
+| `Abstractions/IConsentService.cs` | 0 | 0 | 0 | 0 | 0 | Interface with no executable code (manifest default) |
 
 </details>
 
@@ -374,7 +397,7 @@ CONTEXT:
 - Phase 1 is merged. DefaultConsentService is the only IConsentService implementation.
 
 TASK:
-Extend the service and interface, apply Design Choice 11, update callers and tests. At most 15 files and 1500 lines.
+Extend the service and interface, update callers and tests. At most 15 files and 1500 lines.
 
 KEY RULES:
 - A grant with no statement is Standard.
@@ -392,6 +415,50 @@ REFERENCE FILES:
 
 ---
 
+### Phase 2b: The Unused Consent Option
+
+<details>
+<summary><strong>Tasks</strong></summary>
+
+1. Apply Design Choice 11 to `ConsentOptions.cs` (under option A, delete `RequireExplicitConsent` and its XML example).
+2. `tests/Encina.UnitTests/Compliance/Consent/ConsentOptionsTests.cs`; guard test `ConsentOptionsGuardTests` (new or extended: `DefinePurpose` rejects a blank purpose).
+3. `docs/features/consent-management.md` (line 365 names the option), package README (line 188), `PublicAPI.Unshipped.txt`, coverage manifest.
+4. Option B adds a refusal in `DefaultConsentService`; the brief then recounts and merges this into Phase 2.
+
+**Files (6 or 7), about 150 lines**.
+
+| File | unit | guard | contract | property | integration | Justification |
+|---|---|---|---|---|---|---|
+| `ConsentOptions.cs` | 95 | 30 | 0 | 0 | 0 | `ConsentOptionsTests` exercises defaults and `DefinePurpose`; `ConsentOptionsGuardTests` reaches its argument check. Under option B the unit target also covers the new rule |
+
+</details>
+
+<details>
+<summary><strong>Prompt for AI Agents — Phase 2b</strong></summary>
+
+```text
+You are implementing Phase 2b of issue #1952: the maintainer's answer on ConsentOptions.RequireExplicitConsent.
+
+CONTEXT:
+- Design Choice 11. The option is read by no production code today.
+
+TASK:
+Apply the answer with its tests and documentation. At most 15 files and 1500 lines.
+
+KEY RULES:
+- No [Obsolete]; a removal is complete (code, XML example, README, feature page, PublicAPI).
+- Coverage targets never go down.
+
+REFERENCE FILES:
+- src/Encina.Compliance.Consent/ConsentOptions.cs
+- tests/Encina.UnitTests/Compliance/Consent/ConsentOptionsTests.cs
+- docs/features/consent-management.md
+```
+
+</details>
+
+---
+
 ### Phase 3: GDPR Contract and Declaration
 
 <details>
@@ -399,7 +466,7 @@ REFERENCE FILES:
 
 1. `Abstractions/IConsentStatusProvider.cs`: `ConsentCheckResult.ExplicitPurposes` (Design Choice 4), XML docs stating that an implementation lists only purposes whose valid consent was stated explicit.
 2. New `Attributes/ExplicitConsentGroundAttribute.cs` and `Model/ExplicitConsentGround.cs` (`SpecialCategories`, `AutomatedDecision`, `ThirdCountryTransfer`) (Design Choice 5).
-3. `GDPRErrors.cs`: `ExplicitConsentRequired(Type, ExplicitConsentGround)` and `ExplicitConsentPurposeMissing(Type, ExplicitConsentGround)`; no subject id in message or details.
+3. `GDPRErrors.cs`: `ExplicitConsentRequired(Type, ExplicitConsentGround)`, `ExplicitConsentPurposeMissing(Type, ExplicitConsentGround)` and, under Design Choice 12 option B, `ExplicitConsentSubjectMissing(Type, ExplicitConsentGround)`; no subject id in message or details.
 4. `PublicAPI.Unshipped.txt`, coverage manifest.
 5. Tests: unit, guard (`ExplicitConsentGroundGuardTests`: error factories and attribute arguments), contract (default `ExplicitPurposes` is empty).
 
@@ -447,14 +514,16 @@ REFERENCE FILES:
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `Pipeline/LawfulBasisValidationPipelineBehavior.cs`: read the grounds in `ResolveAttributeInfo` (static per-type cache), including #1196's `SpecialCategoryCondition.ExplicitConsent`; a request with a ground is no longer skipped even without `[LawfulBasis]`; run one provider call for the union of purposes; apply Design Choices 6 and 7; keep each new method within CRAP 10.
-2. The `IConsentStatusProvider` implementation that #1920 adds in `Encina.Compliance.Consent` fills `ExplicitPurposes` from the read model.
+1. `Pipeline/LawfulBasisValidationPipelineBehavior.cs`: read the grounds in `ResolveAttributeInfo` (static per-type cache), including #1196's `SpecialCategoryCondition.ExplicitConsent`; a request with a ground is no longer skipped even without `[LawfulBasis]`. The explicit check runs **before** the early return for a missing basis (step 4, `HandleNoBasisDeclaredAsync`, which passes when `RequireDeclaredBasis` is false). Run one provider call for the union of purposes; apply Design Choices 6, 7 and 12; keep each new method within CRAP 10.
+2. The `IConsentStatusProvider` implementation that #1920 adds in `Encina.Compliance.Consent` (its name is fixed by #1920) reports a purpose as explicit only when the consent of the current tenant for that subject and purpose is active, not expired at `TimeProvider` time, and has `ConsentExpression.Explicit`. This is the only place explicitness is derived from the read model.
 3. `Diagnostics/LawfulBasisLogMessages.cs`: 8392 `ExplicitConsentMissing` (request type, ground), 8393 `ExplicitConsentPurposeMissing`.
 4. `Diagnostics/LawfulBasisDiagnostics.cs`: tag the existing consent-check counter and span with the ground and outcome; add `encina.tenant_id` when multi-tenancy is on (ADR-054 D4).
 5. Coverage manifest, `PublicAPI.Unshipped.txt` where needed.
-6. Tests: unit (every deny case of Design Choice 7, warn mode, switch off), guard (`LawfulBasisExplicitConsentGuardTests`), contract (a provider that never sets `ExplicitPurposes` is refused), property (passes only when every purpose is listed explicit).
+6. Tests: unit (every deny case of Design Choices 7 and 12, a ground on a request without `[LawfulBasis]`, warn mode, switch off), unit `ConsentStatusProviderExplicitPurposesTests` (active explicit listed; standard, withdrawn, expired, requires-reconsent and other-tenant not listed), guard (`LawfulBasisExplicitConsentGuardTests`), contract (a provider that never reports explicitness is refused), property (passes only when every purpose is reported explicit).
+7. Integration `tests/Encina.IntegrationTests/Compliance/LawfulBasis/ExplicitConsentPipelineTests.cs` (Marten/PostgreSQL, shared collection fixture): standard consent refused, explicit consent passes, withdrawal and standard regrant refused, the same two with an `ICacheProvider` whose `RemoveAsync` fails (relies on the #4953 fix), tenant isolation.
+8. Add the 8392-8393 claim to `docs/engineering/eventid-block-registry.md`.
 
-**Size**: 11 files, about 700 lines.
+**Files (14), about 900 lines**: behavior, #1920 provider, log messages, diagnostics, 2 manifests, registry, 2 unit, guard, contract, property, integration test files, PublicAPI.
 
 | File | unit | guard | contract | property | integration | Justification |
 |---|---|---|---|---|---|---|
@@ -462,7 +531,7 @@ REFERENCE FILES:
 | `Diagnostics/LawfulBasisDiagnostics.cs` | 80 | 0 | 0 | 0 | 0 | No parameters to guard |
 | `Diagnostics/LawfulBasisLogMessages.cs` | 0 | 0 | 0 | 0 | 0 | Source-generated delegates (manifest default) |
 
-The #1920 provider keeps the targets its own plan or manifest sets; they are not lowered.
+| The #1920 provider | 95 | its current target | its current target | its current target | its current target | `ConsentStatusProviderExplicitPurposesTests` covers the new rule; the other targets are those #1920 sets and are not lowered. If #1920 sets a unit target above 95, that one stays |
 
 </details>
 
@@ -473,7 +542,7 @@ The #1920 provider keeps the targets its own plan or manifest sets; they are not
 You are implementing Phase 4 of issue #1952: the lawful-basis behavior enforces explicit consent.
 
 CONTEXT:
-- Phases 1 to 3, #1920 and #1196 are merged. EventIds 8392-8393 in EventIdRanges.ComplianceLawfulBasis
+- Phases 1 to 3, #1920, #1196 and the #4953 fix are merged. EventIds 8392-8393 in EventIdRanges.ComplianceLawfulBasis
   (check that #4007 has not moved the range; if it has, keep the same offsets).
 
 TASK:
@@ -494,17 +563,16 @@ REFERENCE FILES:
 
 ---
 
-### Phase 5: End-to-End Tests and Documentation
+### Phase 5: Documentation and Justifications
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `tests/Encina.IntegrationTests/Compliance/LawfulBasis/ExplicitConsentPipelineTests.cs` (Marten/PostgreSQL): standard consent refused, explicit consent passes, withdrawal and standard regrant refused, tenant isolation.
-2. `.md` justifications for load and benchmark tests (not concurrent; one extra property check on an existing call).
-3. READMEs of the three packages, `docs/features/lawful-basis-validation.md` and the consent feature page, `changelog.d/1952-explicit-consent.added.md`.
-4. Release build with 0 warnings; every flag meets its manifest target.
+1. `.md` justifications for load and benchmark tests (not concurrent; one extra property check on an existing call).
+2. READMEs of the three packages, `docs/features/lawful-basis-validation.md`, `docs/features/consent-management.md`, `docs/INVENTORY.md`, `changelog.d/1952-explicit-consent.added.md`.
+3. Release build with 0 warnings; every flag meets its manifest target.
 
-**Size**: 9 files, about 500 lines.
+**Files (9), about 400 lines**.
 
 </details>
 
@@ -512,16 +580,15 @@ REFERENCE FILES:
 <summary><strong>Prompt for AI Agents — Phase 5</strong></summary>
 
 ```text
-You are implementing Phase 5 of issue #1952: end-to-end tests and documentation.
+You are implementing Phase 5 of issue #1952: documentation and test justifications.
 
 CONTEXT:
 - Phases 1 to 4 are merged.
 
 TASK:
-Write the integration test, the justifications and the documentation. At most 15 files and 1500 lines.
+Write the justifications and the documentation. At most 15 files and 1500 lines.
 
 KEY RULES:
-- Use the shared collection fixture; never a per-class database fixture.
 - Say plainly that Encina records what the application states and does not judge whether a form is explicit.
 - No hand-typed coverage figures.
 
