@@ -29,8 +29,9 @@ namespace Encina.Compliance.NIS2;
 /// run before the request handler is invoked. If a check fails in
 /// <see cref="NIS2EnforcementMode.Block"/> mode, the handler is never called and an error is
 /// returned immediately. In that mode, an error returned by the supply chain validator itself is
-/// returned unchanged, and a supplier it reports as not acceptable produces
-/// <c>nis2.pipeline_blocked</c>.
+/// returned unchanged, a supplier it reports as not acceptable produces
+/// <c>nis2.supply_chain_blocked</c>, and an unexpected exception raised by a check produces
+/// <c>nis2.check_failed</c>.
 /// </para>
 /// <para>
 /// <b>Attribute resolution:</b> Each closed generic type resolves its attribute info exactly once
@@ -290,8 +291,7 @@ public sealed class NIS2CompliancePipelineBehavior<TRequest, TResponse> : IPipel
         }
 
         return FailSupplierCheck(supplierId, run,
-            NIS2Errors.PipelineBlocked(run.RequestTypeName,
-                $"Supply chain check failed for supplier '{supplierId}'."),
+            NIS2Errors.SupplyChainBlocked(run.RequestTypeName, supplierId),
             $"Supplier '{supplierId}' failed validation");
     }
 
@@ -313,7 +313,9 @@ public sealed class NIS2CompliancePipelineBehavior<TRequest, TResponse> : IPipel
             return null;
         }
 
-        run.ActionTaken = $"Blocked: Supply chain check failed for supplier '{supplierId}'";
+        // The code tells a denial apart from a validator fault in the audit trail.
+        run.ActionTaken = $"Blocked: Supply chain check failed for supplier '{supplierId}' "
+            + $"({blockError.GetCode().IfNone("encina.unknown")})";
         _logger.NIS2PipelineBlocked(run.RequestTypeName, "SupplyChain", logReason);
         FinishBlocked(run, $"Supply chain: {supplierId}");
 
@@ -365,8 +367,7 @@ public sealed class NIS2CompliancePipelineBehavior<TRequest, TResponse> : IPipel
         _ = RecordAuditAsync(
             run.Context, run.RequestTypeName, run.ChecksPerformed, run.ChecksFailed, run.ActionTaken);
 
-        return NIS2Errors.PipelineBlocked(run.RequestTypeName,
-            $"Compliance check failed with exception: {ex.GetType().Name}");
+        return NIS2Errors.CheckFailed(run.RequestTypeName, ex);
     }
 
     private void CompleteRun(PipelineRun run)

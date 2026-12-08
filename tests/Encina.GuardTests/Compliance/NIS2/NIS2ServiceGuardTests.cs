@@ -201,11 +201,32 @@ public sealed class NIS2ErrorsGuardTests
     }
 
     [Fact]
-    public void PipelineBlocked_ShouldCreateError()
+    public void SupplyChainBlocked_ShouldCreateError()
     {
-        var error = NIS2Errors.PipelineBlocked("TestRequest", "reason");
+        var error = NIS2Errors.SupplyChainBlocked("TestRequest", "supplier-1");
 
         error.Message.ShouldContain("TestRequest");
+        error.Message.ShouldContain("supplier-1");
+    }
+
+    [Fact]
+    public void CheckFailed_WithoutException_ShouldCreateError()
+    {
+        var error = NIS2Errors.CheckFailed("TestRequest");
+
+        error.Message.ShouldContain("TestRequest");
+        error.Exception.IsNone.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void CheckFailed_WithException_ShouldAttachItAndOmitItsMessage()
+    {
+        var exception = new InvalidOperationException("SENTINEL-EXCEPTION-MSG");
+
+        var error = NIS2Errors.CheckFailed("TestRequest", exception);
+
+        error.Exception.IsSome.ShouldBeTrue();
+        error.Message.ShouldNotContain("SENTINEL-EXCEPTION-MSG");
     }
 
     [Fact]
