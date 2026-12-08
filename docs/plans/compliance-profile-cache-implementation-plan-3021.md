@@ -24,7 +24,7 @@ The cache must never make a compliance gate weaker than the live resolver would 
 **State of the code (verified on `0fd4471b2`).** Nothing of #686 exists in `src/` (no `IComplianceApplicabilityResolver`, no `Encina.Compliance.Applicability` project), so every phase below waits for #686. Two statements of the issue text do not match the code:
 
 - The issue says "invalidation through the existing cache tag invalidation". `ICacheProvider` (`src/Encina.Caching/Abstractions/ICacheProvider.cs:43`) has no tag member. Only the concrete `HybridCacheProvider` has `RemoveByTagAsync` (`src/Encina.Caching.Hybrid/HybridCacheProvider.cs:172`).
-- `RemoveByPatternAsync` is not reliable on every provider: `HybridCacheProvider` removes by glob only the keys it tracked through its tag overload (`HybridCacheProvider.cs:135-170` and `:321`), so a key written with `ICacheProvider.SetAsync` is never removed. This is a defect outside this plan, reported to the orchestrator as a follow-up issue file.
+- `RemoveByPatternAsync` is not reliable on every provider: `HybridCacheProvider` removes by glob only the keys it tracked through its tag overload (`HybridCacheProvider.cs:135-170` and `:321`), so a key written with `ICacheProvider.SetAsync` is never removed. This defect is open as #2402.
 
 **Cache behaviour verified in the providers.** `RedisCacheProvider.GetAsync` (shared by Valkey, Dragonfly, Garnet and KeyDB) returns `default` on a miss, and lets connection errors and `JsonException` propagate. The decorator must therefore treat a `null` result as a miss and catch every exception except cancellation.
 
@@ -497,7 +497,7 @@ REFERENCE FILES:
 |------|-------|--------|
 | #686 | Open, planned | Blocks every phase |
 | #688 | Open | Not required; the main user of the cache. Its resolver implements `ICacheableComplianceResolver` only if its input is the keyed fields |
-| Hybrid `RemoveByPatternAsync` defect | Follow-up issue file | Not required under Design Choice 4 option A |
+| #2402 (Hybrid `RemoveByPatternAsync` removes only tracked keys) | Open | Not required under Design Choice 4 option A; required before option B |
 | #277 | Open | Memcached joins through `ICacheProvider` with no change here |
 
 ---
@@ -505,6 +505,5 @@ REFERENCE FILES:
 ## Next Steps
 
 1. Maintainer answers Design Choices 1 to 6 when work on the issue starts; record them in a `Maintainer Decisions` section.
-2. Open the follow-up for the Hybrid pattern-removal defect.
-3. Correct the issue text: there is no cache tag invalidation on `ICacheProvider`.
-4. Brief Phase 1 after #686 Phase 8 merges.
+2. Correct the issue text: there is no cache tag invalidation on `ICacheProvider`.
+3. Brief Phase 1 after #686 Phase 8 merges.
