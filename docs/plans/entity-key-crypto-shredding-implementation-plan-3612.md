@@ -55,6 +55,8 @@ A wins when erasure is per record; B wins for Art. 17 requests; C wins when one 
 <details>
 <summary><strong>2. Where wrapped keys live, given backups (Dilemma D2)</strong></summary>
 
+The issue asks for destruction in the same transaction as the retention record. Retention records are event-sourced on Marten (PostgreSQL), so no option gives that transaction for the other databases; this changes the issue's row, whatever is chosen.
+
 ### Options Considered
 
 | Option | Pros | Cons |
@@ -123,12 +125,13 @@ A wins on safety. B wins if the number of provider stores matters more.
 |--------|------|------|
 | **A) Refused for ever: the destroyed row stays as a tombstone** | An erased scope cannot silently come back; same as Marten's forgotten marker | A returning data subject needs a new scope id |
 | **B) A later request creates a new key** | Re-registration works | Data written after erasure under the same id looks like a failed erasure |
+| **C) As A, and erasing all categories of a scope id also refuses any new category for it** | A fully erased subject cannot reappear through a new category | A second kind of tombstone to store and check |
 
 ### Chosen Option: **A - tombstone** (recommended, pending the maintainer)
 
 ### Rationale
 
-A wins for erasure evidence. B wins when ids are natural keys that must be reused.
+A wins for erasure evidence per category. B wins when ids are natural keys that must be reused. C wins when erasing a subject must be final; under A a new category of an erased id can still be created.
 
 - Class: Dilemma
 
@@ -141,7 +144,7 @@ A wins for erasure evidence. B wins when ids are natural keys that must be reuse
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Re-wrap only (new key-encryption key, same data key); one row per scope** | No data re-encryption; the unique key makes create and destroy race-free | A leaked data key cannot be replaced |
+| **A) Re-wrap only (new key-encryption key, same data key; the store lists the keys of a KEK and the service re-wraps them in batches); one row per scope** | No data re-encryption; the unique key makes create and destroy race-free | A leaked data key cannot be replaced |
 | **B) Versioned data keys per scope** | A scope key can be replaced | A rotation racing a destruction can leave a live version; needs locking |
 
 ### Chosen Option: **A - re-wrap only** (recommended, pending the maintainer)
@@ -161,7 +164,7 @@ A wins while the exposure to manage is the wrapping key. B wins where policy req
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) A port `IKeyShredGuard` in `Encina.Security.Encryption`; all registered guards must allow; `Encina.Compliance.Retention` ships one over legal holds; a refusal is `entitykeys.destroy_blocked` (`Conflict`)** | Relational apps need Marten only if they use that guard; application guards compose | The shipped guard sees holds by entity id only, so a subject-category scope needs the application to map ids |
+| **A) A port `IKeyShredGuard` in `Encina.Security.Encryption`: each guard names the question it answers (legal hold, retention floor, blocking) and returns allow, refuse or unknown; every question needs a guard and every guard of it must allow; `Encina.Compliance.Retention` ships the legal-hold guard, which answers unknown unless the application maps the scope to entity ids; a refusal is `entitykeys.destroy_blocked` (`Conflict`)** | Relational apps need Marten only if they use that guard; application guards compose; a partial guard cannot satisfy the gate | The application must supply the floor and blocking answers until #1187 and #1189 offer them, and the scope mapping |
 | **B) `Encina.Security.Encryption` calls the Retention module directly** | No port | Every user takes Retention and Marten |
 | **C) As A, but the refusal is `Forbidden`** | Reads as a denial (ADR-062 R6) | Clients cannot tell it from a permission problem |
 
@@ -223,8 +226,8 @@ A wins with an explicit protector (D8 A). B wins for transparent reads.
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Write the intent to `IOperationAuditStore` first and refuse if that write fails; then destroy; then write the outcome** | No irreversible act without evidence | Two entries; `Security.Encryption` references `Security.Audit` |
-| **B) Destroy, then audit; a failed audit write returns `Left` and a retry writes it** | One entry | A window with a destroyed key and no evidence |
+| **A) Write the intent to `IOperationAuditStore` first and refuse if that write fails or no store is registered; then destroy; then write the outcome** | No irreversible act without evidence | Two entries; `Security.Encryption` references `Security.Audit` |
+| **B) Destroy, then audit; a failed audit write returns `Left` and a retry writes it; no registered store fails at startup** | One entry | A window with a destroyed key and no evidence |
 | **C) Only a notification the application audits** | No dependency | Nothing is recorded by default |
 
 ### Chosen Option: **A - intent first** (recommended, pending the maintainer)
@@ -328,7 +331,7 @@ AC-006 states stored keys unwrap only through the wrapper; the algorithm follows
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Outside Development, registration with only the in-memory store fails at startup unless an explicit, logged opt-out is set; a database store replaces the in-memory default in any registration order** | Meets AC-006 | A check this feature carries until #2382 offers a shared one |
+| **A) Outside Development, a host with only the in-memory store never runs silently: startup fails (choice 20 decides whether a logged opt-out exists); a database store replaces the in-memory default in any registration order without replacing the application's own** | Meets AC-006 | A check this feature carries until #2382 offers a shared one |
 | **B) Wait for #2382** | One shared mechanism | AC-006 unmet when this ships |
 
 ### Chosen Option: **A**
@@ -343,23 +346,23 @@ An in-memory key store loses every key on restart, which silently destroys data.
 </details>
 
 <details>
-<summary><strong>16. Tenant isolation and identity</strong></summary>
+<summary><strong>16. Tenant isolation</strong></summary>
 
 ### Options Considered
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Tenant, type, id and category are separate columns with a binary collation; `default` when tenancy is off; tenancy on with no tenant is refused; values with leading or trailing white space are rejected** | Two scopes never map to one key | Per-database collation in the scripts |
-| **B) One concatenated key string with the default collation** | One column | Not injective; SQL Server and MySQL compare case-insensitively |
+| **A) The tenant is part of a key's identity; with tenancy on, the service and the protector refuse a missing tenant (`entitykeys.tenant_required`, `InvalidRequest`) and a scope whose tenant differs from the request tenant (`entitykeys.tenant_mismatch`, `Forbidden`, ADR-062 R6); with tenancy off a fixed default tenant applies; two distinct scopes never resolve to one key** | One tenant cannot read, use or destroy another's key | Cross-tenant operator tasks need that tenant's context |
+| **B) Trust the tenant id the caller puts in the scope, or share keys across tenants** | Simpler | A request of tenant A can destroy tenant B's key |
 
 ### Chosen Option: **A**
 
 ### Rationale
 
-One tenant's key must never decrypt or destroy another's. The AAD of the ciphertext is the length-prefixed scope and field, so a ciphertext cannot be moved between rows of different scopes.
+One tenant's key must never decrypt or destroy another's. The value of the default tenant (choice 22) and the way identity stays injective in each database (choice 23) are separate choices.
 
 - Class: Settled
-- Settled by: SPEC-002 REQ-061 and AC-043; AGENTS.md section 3 (gates fail closed)
+- Settled by: SPEC-002 REQ-061 and AC-043; AGENTS.md section 3 (gates fail closed); ADR-062 R6
 
 </details>
 
@@ -370,38 +373,39 @@ One tenant's key must never decrypt or destroy another's. The AAD of the ciphert
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Destroy is refused while a retention floor or legal hold covers the data, and also when nothing can answer that question unless an explicit, logged opt-out is set; a `Left` is never reported as success; destroying twice succeeds; unwrapped keys are not kept beyond the request** | Fails closed; no instance keeps a destroyed key alive | A KMS call per request that uses a key |
-| **B) Allow when nothing can answer, or cache keys** | Less setup, fewer calls | Shreds held data, or reads shredded data |
+| **A) Destroy proceeds only when three questions are each answered positively: no legal hold covers the data, no retention floor covers it, and blocking has run (or is stated not to apply). An unknown answer, a refusal or a failed lookup refuses, and a question nobody answers never silently allows (choice 21 decides only whether an explicit, logged opt-out exists for it); one positive answer never stands for another question. A `Left` is never reported as success; destroying twice succeeds; unwrapped keys are not kept beyond the request** | Fails closed; no instance keeps a destroyed key alive | Destruction needs three answers; a KMS call per request that uses a key |
+| **B) Allow when some question has no answer, or cache keys** | Less setup, fewer calls | Shreds held, protected or unblocked data, or reads shredded data |
 
 ### Chosen Option: **A**
 
 ### Rationale
 
-REQ-006 forbids shredding under a floor or hold, so an unknown answer is a refusal; the issue forbids caching keys beyond a request and asks for idempotent destruction.
+REQ-006 refuses shredding under a floor or a hold and makes shredding the final step after blocking; destruction cannot be undone, so an unknown answer is a refusal. The issue forbids caching keys beyond a request and asks for idempotent destruction.
 
 - Class: Settled
-- Settled by: SPEC-002 REQ-006; AGENTS.md section 3 (fail closed, errors never swallowed); #3612 (cross-cutting rows 1 and 9)
+- Settled by: SPEC-002 REQ-006 and AC-006; AGENTS.md section 3 (fail closed, errors never swallowed); #3612 (cross-cutting rows 1 and 9)
 
 </details>
 
 <details>
-<summary><strong>18. Telemetry and log content</strong></summary>
+<summary><strong>18. How a scope appears in telemetry (Dilemma D18)</strong></summary>
+
+Under every option: no key material and no direct identifier of a data subject (SPEC-002 REQ-062, AC-044); the tenant is an attribute and a tag only when tenancy is on (ADR-054). The issue's logging row asks for the entity id, which REQ-062 allows only pseudonymized or omitted.
 
 ### Options Considered
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Scope type, category, outcome and error code; tenant as attribute and tag only when tenancy is on; never the scope id or key material** | No direct identifier of a subject | One destruction cannot be found in logs by id (the audit trail does that) |
-| **B) Also the entity id, as the issue's logging row says** | Easier support | A scope id can identify a data subject |
+| **A) Omit the scope id: scope type, category, outcome and error code** | Nothing to protect or rotate | One destruction cannot be found in logs (the audit trail does that) |
+| **B) A keyed pseudonym of the scope id** | Meets the intent of the issue's row; one destruction can be traced | A pseudonym key to manage; still personal data under GDPR |
 
-### Chosen Option: **A**
+### Chosen Option: **A - omit** (recommended, pending the maintainer)
 
 ### Rationale
 
-AC-044 forbids direct identifiers in telemetry, so it overrides the issue's logging note.
+A wins while the audit trail answers "which one". B wins when operators must correlate logs without audit access.
 
-- Class: Settled
-- Settled by: SPEC-002 REQ-062 and AC-044; ADR-054
+- Class: Dilemma
 
 </details>
 
@@ -426,11 +430,136 @@ Database features cover the 10 providers with the naming rule.
 
 </details>
 
+<details>
+<summary><strong>20. An opt-out for the in-memory store outside Development (Dilemma D20)</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) An explicit option `AllowInMemoryStore`, logged at every start** | AC-006 names this form; usable in disposable environments | A production host can lose every key by configuration |
+| **B) No opt-out: only Development runs the in-memory store** | Cannot be misconfigured | Test and staging hosts need a database |
+
+### Chosen Option: **A - logged opt-out** (recommended, pending the maintainer)
+
+### Rationale
+
+A wins for throwaway environments that are not named Development. B wins when losing keys is never acceptable.
+
+- Class: Dilemma
+
+</details>
+
+<details>
+<summary><strong>21. An opt-out for unanswered destruction questions (Dilemma D21)</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) None: an application with no holds, floors or blocking registers its own guard that answers each question** | The statement "nothing applies" is code that can be reviewed and tested | More setup before the first destruction |
+| **B) An explicit option `AllowDestroyWithoutGuard`, logged at every use, that covers only questions with no registered guard** | One line for applications with no such obligations | A configuration slip destroys held data for good |
+
+### Chosen Option: **A - no opt-out** (recommended, pending the maintainer)
+
+### Rationale
+
+A wins because destruction is irreversible. B wins for small applications outside any retention duty. Under either, a refusal or an unknown answer from a registered guard still refuses.
+
+- Class: Dilemma
+
+</details>
+
+<details>
+<summary><strong>22. The default tenant when tenancy is off (Dilemma D22)</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) The reserved id `default`, rejected as a real tenant id** | No null in a unique key; matches the recommendation of #1257's plan and #1250's `DefaultTenantId` | `default` stays in existing keys if tenancy is turned on later |
+| **B) An empty or null sentinel, as the #1189 plan uses** | No reserved name | Null handling in unique keys differs per database |
+
+### Chosen Option: **A - `default`** (recommended, pending the maintainer)
+
+### Rationale
+
+A wins for keyed tables. B wins if the maintainer aligns every compliance store on null.
+
+- Class: Dilemma
+
+</details>
+
+<details>
+<summary><strong>23. Keeping scope identity injective in each database (Dilemma D23)</strong></summary>
+
+SQL Server and MySQL compare case-insensitively by default, and SQL Server ignores trailing spaces.
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Separate columns with a binary collation; values with leading or trailing white space are rejected** | Readable rows | Per-database collation in the scripts |
+| **B) Store each part encoded (base64 of its UTF-8 bytes in a binary-comparable column)** | No collation or trimming rules | Unreadable rows; longer index keys |
+
+### Chosen Option: **A - collation and validation** (recommended, pending the maintainer)
+
+### Rationale
+
+A wins for operability. B wins if values must be accepted exactly as given, spaces included. Under both, the ciphertext's AAD is the length-prefixed scope and field.
+
+- Class: Dilemma
+
+</details>
+
+<details>
+<summary><strong>24. Destructions undone by restoring the key database (Dilemma D24)</strong></summary>
+
+A restore brings back destroyed keys and removes their tombstones.
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) A reconciliation operation that re-applies every destruction recorded in the audit trail since the backup, run before the application serves requests** | Uses the evidence that already exists; testable | The audit store must be backed up separately and keep destruction entries longer than any key backup |
+| **B) A separate append-only destruction ledger outside the key database** | Independent of audit retention | Another store to provide and back up |
+| **C) Document the risk only** | No code | Erased data silently becomes readable after a restore |
+
+### Chosen Option: **A - reconcile from the audit trail** (recommended, pending the maintainer)
+
+### Rationale
+
+A wins while audit retention exceeds key-backup retention. B wins when it does not. C only for deployments that never restore the key database. Re-applying a destruction restores a state that was already approved.
+
+- Class: Dilemma
+
+</details>
+
+<details>
+<summary><strong>25. What identifies the scope in a destruction audit entry (Dilemma D25)</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Tenant, scope type, scope id and category (`EntityType`, `EntityId`, metadata), actor, time and outcome** | Reconciliation and accountability read it directly | The trail holds the identifier of an erased subject |
+| **B) The same with a keyed pseudonym of the scope id** | No identifier retained | Reconciliation must compute the pseudonym of every key; the pseudonym key must outlive the trail |
+
+### Chosen Option: **A - the scope itself** (recommended, pending the maintainer)
+
+### Rationale
+
+A wins where the controller must show which erasure happened. B wins where the trail must not name erased subjects.
+
+- Class: Dilemma
+
+</details>
+
 ---
 
 ## Implementation Phases
 
-Written for the recommended options. One pull request per numbered PR, each building and testing alone, at most 15 files and 1,500 lines. A different answer to D1, D3, D4 or D8 changes the file lists: re-plan.
+Written for the recommended options. One pull request per numbered PR, each building and testing alone, at most 15 files and 1,500 lines. A different answer to D1, D3, D4, D8, D21 or D24 changes the file lists: re-plan.
 
 Core contract (assumes D1 C, D4 A, D6 A):
 
@@ -446,8 +575,24 @@ public interface IEntityKeyStore
     ValueTask<Either<EncinaError, EntityKeyDestruction>> DestroyAsync(EntityKeyScope scope, DateTimeOffset destroyedAtUtc, CancellationToken cancellationToken = default);
     // Updates only a row that is not destroyed; false otherwise.
     ValueTask<Either<EncinaError, bool>> ReplaceWrapAsync(EntityKeyScope scope, WrappedKey wrapped, CancellationToken cancellationToken = default);
+    // Every category of one scope id, destroyed rows included.
+    ValueTask<Either<EncinaError, IReadOnlyList<EntityKeyRecord>>> ListByScopeIdAsync(string tenantId, string scopeType, string scopeId, CancellationToken cancellationToken = default);
+    // Live rows of one tenant still wrapped under a key-encryption key, for re-wrapping in batches.
+    ValueTask<Either<EncinaError, IReadOnlyList<EntityKeyRecord>>> ListByKekAsync(string tenantId, string kekId, int maxCount, CancellationToken cancellationToken = default);
+}
+
+public enum ShredConcern { LegalHold, RetentionFloor, Blocking }
+
+public enum ShredVerdict { Unknown = 0, Allow = 1, Refuse = 2 }
+
+public interface IKeyShredGuard
+{
+    ShredConcern Concern { get; }
+    ValueTask<Either<EncinaError, ShredVerdict>> EvaluateAsync(EntityKeyScope scope, CancellationToken cancellationToken = default);
 }
 ```
+
+Gate rule: for each of the three concerns at least one guard is registered and every guard of that concern returns `Allow`. Anything else, a `Left` included, refuses before any destruction.
 
 `WrappedKey` is the type of #1250 (its pull request 1).
 
@@ -458,12 +603,13 @@ Error codes (ADR-062, category set where the error is created):
 | `entitykeys.destroyed` | `Conflict` | Same as `CryptoShreddingErrors.SubjectForgotten` |
 | `entitykeys.not_found` | `Internal` | R1: a key entry |
 | `entitykeys.tenant_required` | `InvalidRequest` | R3 |
+| `entitykeys.tenant_mismatch` | `Forbidden` | R6 |
 | `entitykeys.scope_invalid` | `Validation` | R3 |
 | `entitykeys.destroy_blocked` | `Conflict` | D7 |
 | `entitykeys.immutable_conflict` | `Conflict` | R2, D12 |
 | `entitykeys.store_failed`, `entitykeys.unwrap_failed`, `entitykeys.decrypt_failed` | `Internal` | R4 |
 
-### Phase 1: Contracts and in-memory store (PR 1, 13 files)
+### Phase 1: Contracts and in-memory store (PR 1, 14 files)
 
 <details>
 <summary><strong>Tasks</strong></summary>
@@ -471,9 +617,11 @@ Error codes (ADR-062, category set where the error is created):
 1. In `src/Encina.Security.Encryption/EntityKeys/`: `EntityKeyScope.cs` (with validation: non-empty, maximum lengths 128/128/256/128, no leading or trailing white space), `EntityKeyRecord.cs` and `EntityKeyDestruction`, `IEntityKeyStore.cs`, `EntityKeyErrors.cs`, `InMemoryEntityKeyStore.cs`.
 2. `PublicAPI.Unshipped.txt`, manifest.
 3. `tests/Encina.TestInfrastructure`: `EntityKeys/EntityKeyStoreScenarios.cs` (one set of scenarios for every store: concurrent first create returns one key, destroy twice, destroy before create, create after destroy refused, two tenants, ids differing only in case, time round-trip at millisecond precision) and its project reference.
-4. Tests: `EntityKeyScopeTests.cs`, `InMemoryEntityKeyStoreTests.cs` (unit), `EntityKeyGuardTests.cs` (guard), `EntityKeyStoreContractTests.cs` (contract, runs the scenarios).
+4. Tests: `EntityKeyScopeTests.cs`, `InMemoryEntityKeyStoreTests.cs` (unit), `EntityKeyScopePropertyTests.cs` (property: accepted values round-trip, rejected shapes are always rejected, two different scopes are never equal), `EntityKeyGuardTests.cs` (guard), `EntityKeyStoreContractTests.cs` (contract, runs the scenarios).
 
-The scenario for a time round-trip allows each store's precision (MongoDB keeps milliseconds).
+The scenarios also include two categories of one scope id (destroying one leaves the other readable, AC-006), listing by scope id and listing by KEK. The scenario for a time round-trip allows each store's precision (MongoDB keeps milliseconds).
+
+The issue asks for the store contract on the 10 providers. The contract flag runs without databases, so it covers the in-memory store; the same scenario class runs on the 10 providers in the integration tests (Phases 5 to 8), which is the substitution.
 
 </details>
 
@@ -481,7 +629,7 @@ The scenario for a time round-trip allows each store's precision (MongoDB keeps 
 <summary><strong>Prompt for AI Agents — Phase 1</strong></summary>
 
 ```text
-CONTEXT: Issue #3612. Dilemmas D1-D13 must be answered first; #1250 pull request 1 (IKeyWrapper, WrappedKey) must be on main.
+CONTEXT: Issue #3612. Dilemmas D1-D13, D18 and D20-D25 must be answered first; #1250 pull request 1 (IKeyWrapper, WrappedKey) must be on main.
 TASK: Execute the Phase 1 "Tasks" list with the contract shown above.
 KEY RULES: Either everywhere; separate scope fields, never a joined string; TimeProvider; guard tests in Encina.GuardTests; CRAP <= 10.
 REFERENCE FILES: docs/plans/column-encryption-implementation-plan-1250.md, src/Encina.Marten.GDPR/Abstractions/ISubjectKeyProvider.cs
@@ -489,16 +637,18 @@ REFERENCE FILES: docs/plans/column-encryption-implementation-plan-1250.md, src/E
 
 </details>
 
-### Phase 2: Key service, guard port and EventIds (PR 2, 12 files)
+### Phase 2: Key service, destruction gate, telemetry and EventIds (PR 2, 14 files)
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `IEntityKeyService.cs`, `EntityKeyService.cs`: `GetOrCreateAsync(scope, isImmutable)`, `GetAsync(scope)`, `DestroyAsync(scope)`; generates 256-bit keys, wraps with `IKeyWrapper`, resolves the tenant through `IRequestContextAccessor` and `MultiTenancyMarker`, returns key bytes the caller zeroes.
-2. `IKeyShredGuard.cs`: `ValueTask<Either<EncinaError, bool>> CanDestroyAsync(EntityKeyScope scope, CancellationToken)`; a `Left` or `false` from any guard refuses.
-3. `Diagnostics/EntityKeyLog.cs`: 53200 created, 53201 destroyed, 53202 destroy blocked, 53203 no guard registered (this pull request always refuses then), 53204 destroy failed, 53205 destroyed key used, 53206 unwrap failed, 53207 immutable conflict.
-4. `src/Encina/Diagnostics/EventIdRanges.cs`: `SecurityEntityKeys = (53200, 53249)`; core `PublicAPI.Unshipped.txt`; `docs/engineering/eventid-block-registry.md` row; `EncinaEventIdAllocationTests.cs`.
-5. Package `PublicAPI.Unshipped.txt`, manifest; `EntityKeyServiceTests.cs` (unit), additions to the guard tests.
+1. `IEntityKeyService.cs`, `EntityKeyService.cs`: `GetOrCreateAsync(scope, isImmutable)`, `GetAsync(scope)`, `DestroyAsync(scope)`, `DestroyScopeIdAsync(tenantId, scopeType, scopeId)` (every category, each through the gate; a partial result is a `Left`), `RewrapAsync(tenantId, oldKekId, newKekId, batchSize)` over `ListByKekAsync` and `ReplaceWrapAsync`; generates 256-bit keys, wraps with `IKeyWrapper`, returns key bytes the caller zeroes. Every method first applies choice 16: tenant from `IRequestContextAccessor` and `MultiTenancyMarker`, missing or different tenant refused.
+2. `IKeyShredGuard.cs` with `ShredConcern` and `ShredVerdict` as above; the service applies the gate rule before any destruction.
+3. `Diagnostics/EntityKeyLog.cs`: 53200 created, 53201 destroyed, 53202 destroy refused by a guard, 53203 destroy unanswered (missing guard or unknown), 53204 destroy failed, 53205 destroyed key used, 53206 unwrap failed, 53207 immutable conflict, 53208 tenant mismatch, 53209 re-wrap batch completed.
+4. `Diagnostics/EntityKeyDiagnostics.cs`: activity `encina.keys.destroy`, counters `encina.keys.destroyed` and `encina.keys.refused`, emitted by the service; tags per D18.
+5. `src/Encina/Diagnostics/EventIdRanges.cs`: `SecurityEntityKeys = (53200, 53249)`; core `PublicAPI.Unshipped.txt`; `docs/engineering/eventid-block-registry.md` (new row, and check the "Current block of each area" table, which `EventIdRegistryAgreementTests` parses); `EncinaEventIdAllocationTests.cs`.
+6. Package `PublicAPI.Unshipped.txt`, manifest.
+7. Tests: `EntityKeyServiceTests.cs` (unit: gate rule with each concern missing, unknown, refusing and failing; tenant mismatch for every method; re-wrap), `EntityKeyTelemetryTests.cs` (AC-044: an in-memory exporter shows the activity and counters with the tenant attribute and no scope id or key material), additions to the guard tests.
 
 </details>
 
@@ -508,21 +658,20 @@ REFERENCE FILES: docs/plans/column-encryption-implementation-plan-1250.md, src/E
 ```text
 CONTEXT: Contracts exist (PR 1). A local key wrapper from #1250 pull request 4 is needed for development use.
 TASK: Execute the Phase 2 "Tasks" list.
-KEY RULES: register the range before using an id; fail closed with no tenant or no guard; never log scope ids or key bytes; no key cache.
+KEY RULES: register the range before using an id; fail closed on a missing or different tenant and on any concern without an Allow; never log scope ids or key bytes; no key cache.
 REFERENCE FILES: src/Encina.Marten.GDPR/CryptoShreddingErrors.cs, src/Encina/Diagnostics/EventIdRanges.cs, tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs
 ```
 
 </details>
 
-### Phase 3: Data protector (PR 3, 9 files)
+### Phase 3: Data protector (PR 3, 8 files)
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `IEntityDataProtector.cs`, `EntityDataProtector.cs`: `ProtectAsync(ReadOnlyMemory<byte> plaintext, EntityKeyScope scope, string field)` and `UnprotectAsync`; format of D13; AAD of choice 16.
-2. `Diagnostics/EntityKeyDiagnostics.cs`: activity `encina.keys.destroy`, counters `encina.keys.destroyed` and `encina.keys.refused`; tags per choice 18.
-3. `PublicAPI.Unshipped.txt`, manifest.
-4. Tests: unit, guard, property (round-trip; after destroy no ciphertext of the scope decrypts; a changed scope or field fails), `tests/Encina.BenchmarkTests/.../EntityDataProtectorBenchmarks.cs`.
+1. `IEntityDataProtector.cs`, `EntityDataProtector.cs`: `ProtectAsync(ReadOnlyMemory<byte> plaintext, EntityKeyScope scope, string field)` and `UnprotectAsync`; format of D13; AAD = length-prefixed scope and field (D23). The protector goes through the key service, so a scope of another tenant is refused before any byte is read or written.
+2. `PublicAPI.Unshipped.txt`, manifest.
+3. Tests: unit (including the tenant mismatch refusal), guard, property (round-trip; after destroy no ciphertext of the scope decrypts; a changed scope or field fails), `tests/Encina.BenchmarkTests/.../EntityDataProtectorBenchmarks.cs`.
 
 </details>
 
@@ -538,16 +687,19 @@ REFERENCE FILES: src/Encina.Security.Encryption/Algorithms/AesGcmFieldEncryptor.
 
 </details>
 
-### Phase 4: Registration, startup checks, health and audit (PR 4, 13 files)
+### Phase 4: Registration, startup checks, health, audit and reconciliation (PR 4, 15 files)
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `ServiceCollectionExtensions.cs`: `AddEncinaEntityKeys(Action<EntityKeyOptions>?)`; `EntityKeyOptions.cs` (`AllowInMemoryStore`, `AllowDestroyWithoutGuard`, both false and logged when used).
-2. `EntityKeyStartupValidator.cs` (choice 15); `Health/EntityKeyStoreHealthCheck.cs` (a `FindAsync` of a reserved probe scope).
-3. `EntityKeyService.cs`: audit as D10 and the guard opt-out; reference `Encina.Security.Audit`. `EntityKeyLog.cs`: 53208 guard opt-out used, 53209 in-memory opt-out.
-4. `PublicAPI.Unshipped.txt`, manifest.
-5. Tests: DI test with `ValidateOnBuild` and `ValidateScopes` in both registration orders, validator and health unit tests, guard additions.
+1. `ServiceCollectionExtensions.cs`: `AddEncinaEntityKeys(Action<EntityKeyOptions>?)`; `EntityKeyOptions.cs` (`AllowInMemoryStore`, D20; false by default, logged when used).
+2. `EntityKeyStoreRegistration.cs`: public `IsInMemoryDefault` and `RemoveInMemoryDefault`, as `OperationAuditStoreRegistration`, so a provider replaces the in-memory default in any order and never the application's own store.
+3. `EntityKeyStartupValidator.cs` (choice 15): also fails when no `IKeyWrapper` is registered, or no `IOperationAuditStore` (D10). `Health/EntityKeyStoreHealthCheck.cs` (a `FindAsync` of a reserved probe scope).
+4. `IEntityKeyService.cs`, `EntityKeyService.cs`: audit as D10 with the entry content of D25; `ReconcileDestructionsAsync(DateTimeOffset since)` (D24) reads the destruction entries and destroys again, idempotently. Reference `Encina.Security.Audit`. `EntityKeyLog.cs`: 53210 in-memory opt-out, 53211 destruction re-applied.
+5. `PublicAPI.Unshipped.txt`, manifest.
+6. Tests: DI test with `ValidateOnBuild` and `ValidateScopes` (both registration orders with a stand-in database store; missing wrapper and missing audit store fail), `EntityKeyStartupAndHealthTests.cs`, `EntityKeyAuditAndReconciliationTests.cs` (audit failure refuses destruction; a restored key is destroyed again), guard additions.
+
+If a sixteenth file appears, reconciliation and its test move to their own pull request.
 
 </details>
 
@@ -563,15 +715,16 @@ REFERENCE FILES: src/Encina.Security.Audit/OperationAuditStoreRegistration.cs, s
 
 </details>
 
-### Phase 5: ADO.NET stores (PRs 5, 6, 7: SqlServer, PostgreSQL, MySQL; about 10 files each)
+### Phase 5: ADO.NET stores (PRs 5, 6, 7: SqlServer, PostgreSQL, MySQL; about 11 files each)
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
 1. `EntityKeys/EntityKeyStoreADO.cs`; script `Scripts/0NN_CreateEntityKeysTable.sql` (next free number) and `000_CreateAllTables.sql`; unique key on the four scope columns.
-2. Registration `AddEncinaEntityKeyStoreADO...` with its own connection factory (D2); the package references `Encina.Security.Encryption`.
+2. Registration `AddEncinaEntityKeyStoreADO...` with its own connection factory (D2): calls `EntityKeyStoreRegistration.RemoveInMemoryDefault`, then `TryAdd`; the package references `Encina.Security.Encryption`.
 3. `PublicAPI.Unshipped.txt`, manifest.
 4. Integration test in the `ADO-<Database>` collection running `EntityKeyStoreScenarios`, with `ClearAllDataAsync` in `InitializeAsync`; the test-infrastructure schema helper runs the script; guard test.
+5. DI test of the new `AddEncina...` method with `ValidateOnBuild` and `ValidateScopes`, in both orders with `AddEncinaEntityKeys`, keeping an application's own store.
 
 Destroy is one upsert per database: `ON CONFLICT ... DO UPDATE` (PostgreSQL), `ON DUPLICATE KEY UPDATE` (MySQL), update then insert with a retry on duplicate key (SQL Server, non-clustered primary key). Collation: `Latin1_General_100_BIN2` (SQL Server), `utf8mb4_0900_bin` (MySQL). Reads go to the primary, never a read replica.
 
@@ -589,15 +742,16 @@ REFERENCE FILES: src/Encina.ADO.SqlServer/Auditing/OperationAuditStoreADO.cs, te
 
 </details>
 
-### Phase 6: Dapper stores (PRs 8, 9, 10; about 9 files each)
+### Phase 6: Dapper stores (PRs 8, 9, 10; about 10 files each)
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
 1. `EntityKeys/EntityKeyStoreDapper.cs`, script, registration, project reference, `PublicAPI.Unshipped.txt`, manifest.
 2. Integration test in the `Dapper-<Database>` collection with the shared scenarios; guard test.
+3. DI test of the new `AddEncina...` method, as in Phase 5.
 
-Same SQL rules as Phase 5.
+Same SQL and registration rules as Phase 5.
 
 </details>
 
@@ -613,13 +767,14 @@ REFERENCE FILES: src/Encina.Dapper.SqlServer/Auditing/OperationAuditStoreDapper.
 
 </details>
 
-### Phase 7: EF Core store (PR 11, about 11 files)
+### Phase 7: EF Core store (PR 11, about 12 files)
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
 1. `EntityKeys/EntityKeyStoreEF.cs`, entity and `IEntityTypeConfiguration` (collation per provider), registration for a dedicated `DbContext` (D2), project reference, `PublicAPI.Unshipped.txt`, manifest.
 2. Integration tests in `EFCore-SqlServer`, `EFCore-PostgreSQL` and `EFCore-MySQL`; the MySQL class is skipped with a reference to #2086 and is not reported as covered; guard test.
+3. DI test of the new `AddEncina...` method, as in Phase 5.
 
 </details>
 
@@ -635,7 +790,7 @@ REFERENCE FILES: src/Encina.EntityFrameworkCore/Auditing/OperationAuditStoreEF.c
 
 </details>
 
-### Phase 8: MongoDB store (PR 12, about 9 files)
+### Phase 8: MongoDB store (PR 12, about 10 files)
 
 <details>
 <summary><strong>Tasks</strong></summary>
@@ -657,14 +812,18 @@ REFERENCE FILES: src/Encina.MongoDB/Auditing/OperationAuditStoreMongoDB.cs
 
 </details>
 
-### Phase 9: Retention guard (PR 13, about 8 files)
+### Phase 9: Legal-hold guard (PR 13, about 9 files)
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `Encina.Compliance.Retention`: `RetentionKeyShredGuard : IKeyShredGuard` over `ILegalHoldService.HasActiveHoldsAsync(scope.ScopeId)`; registration; project reference; `PublicAPI.Unshipped.txt`; manifest.
-2. Tests: unit (hold, no hold, `Left` refuses), guard, integration against Marten.
-3. The guide states that the guard knows holds by entity id only, and that retention floors (#1187) need their own guard until that feature exposes a query.
+1. `Encina.Compliance.Retention`: `IKeyScopeEntityMapper` (application-supplied: `ValueTask<Either<EncinaError, Option<IReadOnlyList<string>>>> MapAsync(EntityKeyScope scope, CancellationToken)`, every entity id whose data the scope's key protects) and `RetentionHoldKeyShredGuard : IKeyShredGuard` with `Concern = LegalHold`.
+   - No mapper registered, `None`, or an empty list: `Unknown` (the gate refuses). The scope id is never assumed to be an entity id.
+   - Any mapped id with an active hold: `Refuse`. A `Left` from the mapper or `ILegalHoldService.HasActiveHoldsAsync` is returned as `Left`.
+   - Only when every mapped id has no hold: `Allow`.
+2. Registration; project reference; `PublicAPI.Unshipped.txt`; manifest.
+3. Tests: unit (each row above), DI test with `ValidateOnBuild` and `ValidateScopes` (it may share the unit test file), guard, integration against Marten.
+4. This guard answers legal holds only. Retention floors (#1187) and blocking (#1189) have no shipped answerer yet, so until the application registers one for each, every destruction is refused. The guide says so.
 
 The soft delete retention eraser of #635 calls `IEntityKeyService.DestroyAsync` when its bridge package exists; the destruction and the retention record are in different stores and are **not** atomic, so the eraser returns the `Left` and a retry succeeds (idempotent destroy).
 
@@ -676,7 +835,7 @@ The soft delete retention eraser of #635 calls `IEntityKeyService.DestroyAsync` 
 ```text
 CONTEXT: Core and stores exist.
 TASK: Execute the Phase 9 "Tasks" list.
-KEY RULES: any failure of the hold lookup refuses; no claim of atomicity.
+KEY RULES: unknown, unmapped, empty or failed lookups never allow; no claim of atomicity.
 REFERENCE FILES: src/Encina.Compliance.Retention/Abstractions/ILegalHoldService.cs, src/Encina.Compliance.Retention/RetentionEnforcementService.cs
 ```
 
@@ -687,7 +846,7 @@ REFERENCE FILES: src/Encina.Compliance.Retention/Abstractions/ILegalHoldService.
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. Package README, `docs/features/entity-key-crypto-shredding.md` (what a backup restore brings back, scope design, guards), ADR for D1 and D2 (ADR number assigned when the ADR pull request opens) (`docs-writer`).
+1. Package README, `docs/features/entity-key-crypto-shredding.md` (what a backup restore brings back and when to run reconciliation, scope design, the three guard questions), ADR for D1 and D2 (ADR number assigned when the ADR pull request opens) (`docs-writer`).
 2. `docs/INVENTORY.md`, `ROADMAP.md`, changelog fragment `3612-entity-keys.added.md`.
 3. `tests/Encina.LoadTests/Security/EntityKeys.md` justification.
 
@@ -711,7 +870,7 @@ REFERENCE FILES: docs/features, changelog.d/README.md
 |------|:----:|:-----:|:--------:|:--------:|:-----------:|---------------|
 | `EntityKeys/EntityKeyScope.cs` | 100 | 90 | - | 90 | - | Validation is pure; `EntityKeyGuardTests` covers every rejected value |
 | `EntityKeys/EntityKeyRecord.cs` | 90 | 0 | - | - | - | Records without argument checks |
-| `EntityKeys/IEntityKeyStore.cs`, `IKeyShredGuard.cs`, service and protector interfaces | 0 | 0 | 0 | - | - | No executable code |
+| `EntityKeys/IEntityKeyStore.cs`, `IKeyShredGuard.cs`, `IKeyScopeEntityMapper.cs`, service and protector interfaces | 0 | 0 | 0 | - | - | No executable code |
 | `EntityKeys/EntityKeyErrors.cs` | 90 | 0 | - | - | - | Internal factories reached through behavior tests |
 | `EntityKeys/InMemoryEntityKeyStore.cs` | 95 | 50 | 85 | - | - | `EntityKeyGuardTests` covers arguments; the contract run drives every method |
 | `EntityKeys/EntityKeyService.cs` | 95 | 40 | - | - | - | Every refusal branch is a unit case; guard covers arguments |
@@ -720,7 +879,8 @@ REFERENCE FILES: docs/features, changelog.d/README.md
 | `EntityKeyStoreADO.cs`, `EntityKeyStoreDapper.cs` (6 packages) | - | 10 | - | - | 85 | Real database runs every statement; guard reaches only argument checks |
 | `EntityKeyStoreEF.cs` | - | 10 | - | - | 80 | SQL Server and PostgreSQL only until #2086 |
 | `EntityKeyStoreMongoDB.cs` | - | 10 | - | - | 85 | As the relational stores |
-| `RetentionKeyShredGuard.cs` | 95 | 50 | - | - | 70 | Three outcomes; guard covers arguments |
+| `RetentionHoldKeyShredGuard.cs` | 100 | 30 | - | - | 70 | Every verdict is a unit case; guard covers arguments only |
+| Each provider's `ServiceCollectionExtensions.cs` (modified, 8 packages) | keeps | keeps | keeps | keeps | keeps | The manifest targets of the file stand; the new method is covered by its DI test and the integration test |
 
 Log and diagnostics files are source-generated or reached through the service tests and carry unit targets only (90). Modified files keep the targets of their manifests. Each non-zero guard target is met by the guard test added in the same pull request, and the integration targets land with the integration test of their package.
 
@@ -732,8 +892,8 @@ Log and diagnostics files are source-generated or reached through the service te
 
 | Standard | Reference | Relevance |
 |----------|-----------|-----------|
-| SPEC-002 REQ-006, AC-006 | Crypto-shredding scope, holds, durable and wrapped keys | Choices 1, 7, 12, 14, 15 |
-| SPEC-002 REQ-061, AC-043 | Tenant isolation of keys | Choice 16 |
+| SPEC-002 REQ-006, AC-006 | Crypto-shredding scope, holds, floors, blocking first, durable and wrapped keys | Choices 1, 7, 12, 14, 15, 17 |
+| SPEC-002 REQ-061, AC-043 | Tenant isolation of keys | Choices 16, 22, 23 |
 | SPEC-002 REQ-062, AC-044 | Telemetry without identifiers | Choice 18 |
 | GDPR Art. 17, 32 | Erasure, security of processing | Purpose |
 | NIST SP 800-88 | Cryptographic erase | Technique and its precondition that no copy of the key survives |
@@ -745,7 +905,7 @@ Log and diagnostics files are source-generated or reached through the service te
 | `ISubjectKeyProvider`, forgotten marker | `src/Encina.Marten.GDPR` | Model for tombstones (D5, D11) |
 | `IKeyWrapper`, `WrappedKey`, local and KMS wrappers | Planned, #1250 | Wrapping |
 | `IRequestContextAccessor`, `MultiTenancyMarker` | `src/Encina/Abstractions` | Tenant, fail closed |
-| `ILegalHoldService` | `src/Encina.Compliance.Retention` | Retention guard |
+| `ILegalHoldService` | `src/Encina.Compliance.Retention` | Legal-hold guard |
 | `IOperationAuditStore` | `src/Encina.Security.Audit` | Destruction evidence |
 | Operation audit stores per provider | provider packages | Store and test patterns |
 
@@ -753,7 +913,7 @@ Log and diagnostics files are source-generated or reached through the service te
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.Security.Encryption` | `SecurityEntityKeys` 53200-53249 (new) | Security and compliance area. Plans on `main` and open plan branches claim up to 53149; this takes the second free 50-id slot (the first, 53150-53199, is left for another writer). 53200-53209 used. Registry row and assembly mapping land in PR 2. Provider packages log nothing and return `Left` |
+| `Encina.Security.Encryption` | `SecurityEntityKeys` 53200-53249 (new) | Security and compliance area. Plans on `main` and open plan branches claim up to 53199 (53150-53199 is `ChainedLogTimeStamping` of the #3622 plan), so this is the first unclaimed 50-id slot. 53200-53211 used. Registry row and assembly mapping land in PR 2. Provider packages log nothing and return `Left` |
 
 ### Estimated File Count
 
@@ -773,8 +933,8 @@ Log and diagnostics files are source-generated or reached through the service te
 
 ```text
 PROJECT CONTEXT: Encina, .NET 10 / C# 14, pre-1.0, Either<EncinaError,T>, 10 database providers, rules in AGENTS.md.
-IMPLEMENTATION OVERVIEW: contracts and in-memory store; key service with guard port; protector; DI, startup, health, audit; ADO.NET, Dapper, EF Core, MongoDB stores; retention guard; documentation.
-KEY PATTERNS: Dilemmas D1-D13 pending the maintainer; keys only wrapped; tombstones; fail closed on tenant and guard; no key cache; binary collation; EventIds 53200-53249; shared [Collection] fixtures; guard tests in Encina.GuardTests.
+IMPLEMENTATION OVERVIEW: contracts and in-memory store; key service with the destruction gate and telemetry; protector; DI, startup, health, audit and reconciliation; ADO.NET, Dapper, EF Core, MongoDB stores; legal-hold guard; documentation.
+KEY PATTERNS: Dilemmas D1-D13, D18 and D20-D25 pending the maintainer; keys only wrapped; tombstones; fail closed on tenant mismatch and on any of hold, floor or blocking without an Allow; no key cache; EventIds 53200-53249; shared [Collection] fixtures; guard tests in Encina.GuardTests.
 REFERENCE FILES: docs/plans/column-encryption-implementation-plan-1250.md, src/Encina.Marten.GDPR, src/Encina.Compliance.Retention
 ```
 
@@ -787,13 +947,13 @@ REFERENCE FILES: docs/plans/column-encryption-implementation-plan-1250.md, src/E
 | # | Function | Status | Notes |
 |---|----------|--------|-------|
 | 1 | Caching | ❌ | Keys are not kept beyond a request (choice 17) |
-| 2 | OpenTelemetry | ✅ | Activity and counters (Phase 3) |
-| 3 | Structured Logging | ✅ | 53200-53209 (Phases 2 and 4) |
+| 2 | OpenTelemetry | ✅ | Activity and counters emitted by the service, with the AC-044 exporter test (Phase 2) |
+| 3 | Structured Logging | ✅ | 53200-53211 (Phases 2 and 4) |
 | 4 | Health Checks | ✅ | `EntityKeyStoreHealthCheck` (Phase 4) |
 | 5 | Validation | ✅ | Scope validation and startup checks (Phases 1 and 4) |
 | 6 | Resilience | ✅ | External wrapper calls use #1250's resilient wrapper decorator when it is registered; stores do not retry |
 | 7 | Distributed Locks | ❌ | The unique key makes create and destroy race-free (D6 A) |
-| 8 | Transactions | ❌ | Each store operation is one statement; no transaction spans keys, data and retention records |
+| 8 | Transactions | ❌ | Differs from the issue's row: retention records live in Marten and keys in the application's database, so no transaction spans them (choice 2); destruction is idempotent and retried |
 | 9 | Idempotency | ✅ | Destroying twice succeeds |
 | 10 | Multi-Tenancy | ✅ | Tenant in the key identity, fail closed (choice 16) |
 | 11 | Module Isolation | ❌ | A data subject's key spans modules |
@@ -807,7 +967,9 @@ REFERENCE FILES: docs/plans/column-encryption-implementation-plan-1250.md, src/E
 |--------------|-------|--------|
 | #1250 pull requests 1 and 4 (`IKeyWrapper`, local wrapper) | Planned, with its own pending Dilemmas | Hard prerequisite of PR 1 and PR 2 |
 | #1191, #1144 | Open | Marten side of REQ-006; not blocking under D11 A |
-| #1257 | Planned | `default` tenant rule; this plan follows REQ-061 |
+| #1257 | Planned | Default tenant value (D22) |
+| #1187 | Planned | Retention floor; until it exposes a query the application answers that question |
+| #1189 | Planned | Blocking (REQ-005); shredding is the final step after it (REQ-006). Until it exposes a query the application answers that question. Its `DestructionMethod.CryptoShred` is a consumer of this feature |
 | #2086 | Open | EF Core MySQL cannot be verified |
 | #2382 | Planned | May later replace the check of choice 15 |
 | #635 | Planned | Consumer of `DestroyAsync` |
@@ -816,5 +978,6 @@ REFERENCE FILES: docs/plans/column-encryption-implementation-plan-1250.md, src/E
 
 ## Next Steps
 
-1. The maintainer answers D1-D13 when work starts; record them in `## Maintainer Decisions`.
-2. Open sub-issues per pull request after #1250's first pull requests merge.
+1. The maintainer answers D1-D13, D18 and D20-D25 when work starts; record them in `## Maintainer Decisions`.
+2. Update the issue where this plan differs from it: no shared transaction with the retention record (cross-cutting row 8), no entity id in logs unless D18 B (row 3), contract coverage of the 10 providers through integration scenarios.
+3. Open sub-issues per pull request after #1250's first pull requests merge.
