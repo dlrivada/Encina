@@ -46,9 +46,10 @@ public static class NIS2Errors
     public const string IncidentReportFailedCode = "nis2.incident_report_failed";
 
     /// <summary>
-    /// Error code when a supply chain assessment of one supplier fails. Distinct from
-    /// <see cref="SupplyChainBlockedCode"/> (the supplier was assessed and is not acceptable) and from
-    /// <see cref="CheckFailedCode"/> (the pipeline behavior caught an exception).
+    /// Error code when a supply chain assessment of one supplier cannot be completed. Distinct from
+    /// <see cref="SupplyChainBlockedCode"/> (the supplier is not acceptable) and from
+    /// <see cref="CheckFailedCode"/> (the pipeline behavior caught an exception). The package itself does not
+    /// emit it; it is available to custom validators.
     /// </summary>
     public const string SupplyChainCheckFailedCode = "nis2.supply_chain_check_failed";
 
@@ -62,8 +63,9 @@ public static class NIS2Errors
 
     /// <summary>
     /// Error code when an unexpected exception stops a NIS2 check in the pipeline behavior. Distinct from
-    /// <see cref="ComplianceCheckFailedCode"/> (a compliance validation that ran and found unsatisfied
-    /// measures) and from <see cref="SupplyChainCheckFailedCode"/> (a failed assessment of one supplier).
+    /// <see cref="ComplianceCheckFailedCode"/> (the compliance validator could not complete an overall
+    /// validation) and from <see cref="SupplyChainCheckFailedCode"/> (a supply chain assessment of one
+    /// supplier that could not be completed).
     /// </summary>
     public const string CheckFailedCode = "nis2.check_failed";
 
@@ -211,7 +213,9 @@ public static class NIS2Errors
             });
 
     /// <summary>
-    /// Creates an error when a supply chain check fails.
+    /// Creates an error when a supply chain assessment of one supplier cannot be completed. A supplier that is
+    /// not acceptable is <see cref="SupplyChainBlocked"/>; an exception caught by the pipeline behavior is
+    /// <see cref="CheckFailed"/>.
     /// </summary>
     /// <param name="supplierId">The identifier of the supplier.</param>
     /// <param name="reason">Description of the failure.</param>
@@ -375,8 +379,8 @@ public static class NIS2Errors
     /// <returns>An error indicating the check could not be completed.</returns>
     /// <remarks>
     /// The message is fixed text and never contains the exception message. This is not
-    /// <see cref="ComplianceCheckFailed"/>, which reports unsatisfied measures, nor
-    /// <see cref="SupplyChainCheckFailed"/>, which reports a failed supplier assessment.
+    /// <see cref="ComplianceCheckFailed"/>, which reports that an overall compliance validation could not
+    /// be completed, nor <see cref="SupplyChainCheckFailed"/>, which is about one supplier's assessment.
     /// </remarks>
     public static EncinaError CheckFailed(string requestType, Exception? exception = null) =>
         EncinaErrors.Create(
