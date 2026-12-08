@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Benchmarks.ReadWriteSeparation.ConcurrentReplicaSelectionBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 7763 3.19GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.42 GB Available
+.NET SDK 11.0.100
+  [Host]   : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v3
+  ShortRun : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v3
+</code></pre>
+<pre><code>Job=ShortRun  IterationCount=3  LaunchCount=1  
+WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method                         </th><th>ThreadCount</th><th>Mean</th><th>Error</th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Gen0</th><th>Completed Work Items</th><th>Lock Contentions</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>&#39;Concurrent LeastConnections (lease)&#39;</td><td>1</td><td>310.238 μs</td><td>46.7383 μs</td><td>2.5619 μs</td><td>35.92</td><td>0.26</td><td>1.9531</td><td>-</td><td>-</td><td>32.7 KB</td><td>22.51</td>
+</tr><tr><td>&#39;Concurrent LeastConnections&#39;</td><td>1</td><td>269.580 μs</td><td>7.0677 μs</td><td>0.3874 μs</td><td>31.21</td><td>0.04</td><td>1.9531</td><td>-</td><td>-</td><td>32.7 KB</td><td>22.51</td>
+</tr><tr><td>&#39;Concurrent Random&#39;</td><td>1</td><td>15.885 μs</td><td>1.3218 μs</td><td>0.0725 μs</td><td>1.84</td><td>0.01</td><td>0.0610</td><td>-</td><td>-</td><td>1.45 KB</td><td>1.00</td>
+</tr><tr><td>&#39;Concurrent RoundRobin&#39;</td><td>1</td><td>8.637 μs</td><td>0.1291 μs</td><td>0.0071 μs</td><td>1.00</td><td>0.00</td><td>0.0763</td><td>-</td><td>-</td><td>1.45 KB</td><td>1.00</td>
+</tr><tr><td>&#39;Concurrent LeastConnections (lease)&#39;</td><td>4</td><td>593.153 μs</td><td>137.6981 μs</td><td>7.5477 μs</td><td>14.50</td><td>0.19</td><td>1.9531</td><td>2.9980</td><td>1.9316</td><td>33.32 KB</td><td>16.50</td>
+</tr><tr><td>&#39;Concurrent LeastConnections&#39;</td><td>4</td><td>531.197 μs</td><td>26.2256 μs</td><td>1.4375 μs</td><td>12.98</td><td>0.10</td><td>1.9531</td><td>2.9961</td><td>11.9629</td><td>33.31 KB</td><td>16.50</td>
+</tr><tr><td>&#39;Concurrent Random&#39;</td><td>4</td><td>10.912 μs</td><td>1.2435 μs</td><td>0.0682 μs</td><td>0.27</td><td>0.00</td><td>0.1221</td><td>2.9270</td><td>-</td><td>2.02 KB</td><td>1.00</td>
+</tr><tr><td>&#39;Concurrent RoundRobin&#39;</td><td>4</td><td>40.919 μs</td><td>6.5160 μs</td><td>0.3572 μs</td><td>1.00</td><td>0.00</td><td>0.1221</td><td>2.9110</td><td>-</td><td>2.02 KB</td><td>1.00</td>
+</tr><tr><td>&#39;Concurrent LeastConnections (lease)&#39;</td><td>8</td><td>634.693 μs</td><td>263.4829 μs</td><td>14.4424 μs</td><td>15.24</td><td>0.37</td><td>1.9531</td><td>5.6904</td><td>2.5889</td><td>33.99 KB</td><td>14.56</td>
+</tr><tr><td>&#39;Concurrent LeastConnections&#39;</td><td>8</td><td>505.546 μs</td><td>34.5677 μs</td><td>1.8948 μs</td><td>12.14</td><td>0.18</td><td>1.9531</td><td>5.7075</td><td>8.2124</td><td>34 KB</td><td>14.57</td>
+</tr><tr><td>&#39;Concurrent Random&#39;</td><td>8</td><td>12.036 μs</td><td>2.7995 μs</td><td>0.1535 μs</td><td>0.29</td><td>0.01</td><td>0.1373</td><td>3.3859</td><td>-</td><td>2.34 KB</td><td>1.00</td>
+</tr><tr><td>&#39;Concurrent RoundRobin&#39;</td><td>8</td><td>41.651 μs</td><td>12.5660 μs</td><td>0.6888 μs</td><td>1.00</td><td>0.00</td><td>0.1221</td><td>3.4813</td><td>-</td><td>2.33 KB</td><td>1.00</td>
+</tr><tr><td>&#39;Concurrent LeastConnections (lease)&#39;</td><td>16</td><td>650.416 μs</td><td>24.9258 μs</td><td>1.3663 μs</td><td>15.36</td><td>0.12</td><td>1.9531</td><td>6.7363</td><td>3.3438</td><td>34.66 KB</td><td>12.20</td>
+</tr><tr><td>&#39;Concurrent LeastConnections&#39;</td><td>16</td><td>514.011 μs</td><td>36.7438 μs</td><td>2.0141 μs</td><td>12.14</td><td>0.10</td><td>1.9531</td><td>7.6084</td><td>9.8838</td><td>34.81 KB</td><td>12.25</td>
+</tr><tr><td>&#39;Concurrent Random&#39;</td><td>16</td><td>13.009 μs</td><td>1.6728 μs</td><td>0.0917 μs</td><td>0.31</td><td>0.00</td><td>0.1678</td><td>3.3083</td><td>-</td><td>2.95 KB</td><td>1.04</td>
+</tr><tr><td>&#39;Concurrent RoundRobin&#39;</td><td>16</td><td>42.340 μs</td><td>6.4808 μs</td><td>0.3552 μs</td><td>1.00</td><td>0.00</td><td>0.1221</td><td>3.4456</td><td>-</td><td>2.84 KB</td><td>1.00</td>
+</tr></tbody></table>
+</body>
+</html>
