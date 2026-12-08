@@ -164,7 +164,7 @@ function Get-CachedModelJudgement {
 function Invoke-PriorityModelCall {
     <# The one place that calls the local model; a seam so tests can stub it. #>
     param([string]$Task, [string]$InputFile, [string]$OutFile, [string]$LedgerFile)
-    $log = & dotnet run $localAiScript -- --task $Task --brief $RubricFile --input $InputFile --out $OutFile --ledger $LedgerFile --max-tokens 1024 2>&1
+    $log = & dotnet run $localAiScript -- --task $Task --brief $RubricFile --input $InputFile --out $OutFile --ledger $LedgerFile --max-tokens 4096 2>&1
     return @{ ExitCode = $LASTEXITCODE; Log = $log }
 }
 
