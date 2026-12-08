@@ -14,10 +14,12 @@ Write one How-to page for a developer who runs an application on MassTransit and
 Facts read from the repository (`origin/main`, 2026-12-07):
 
 - `docs/_config.yml` excludes `migrations/` from the Jekyll build. A page at the path the issue names (`docs/migrations/from-masstransit.md`) would never be published, although the issue asks for a page on the documentation site.
-- The broker transports are publish-only: [#1609](https://github.com/dlrivada/Encina/issues/1609) is open (RabbitMQ, Kafka, NATS, Azure Service Bus and Amazon SQS have no subscription, consumption or dead-letter support). A MassTransit consumer on a broker therefore has no Encina replacement today.
+- Five broker transports are publish-only: [#1609](https://github.com/dlrivada/Encina/issues/1609) is open (RabbitMQ, Kafka, NATS, Azure Service Bus and Amazon SQS have no subscription, consumption or dead-letter support). `Encina.MQTT` and `Encina.Redis.PubSub` expose `SubscribeAsync`. A MassTransit consumer on one of the five therefore has no Encina replacement today.
+- The outbox does not deliver to a broker. `OutboxProcessorBase` dispatches each stored message in process through `encina.Publish` (`src/Encina.Messaging/Outbox/OutboxProcessorBase.cs:183`), and no code outside the transport packages uses `IRabbitMQMessagePublisher` or `IAzureServiceBusMessagePublisher`. A built-in outbox-to-transport publisher is tracked by [#2385](https://github.com/dlrivada/Encina/issues/2385). This is the largest producer-side difference for a MassTransit user.
+- `docs/messaging/transports.md` shows consume samples for APIs that do not exist (recorded in #1609): the guide neither copies nor links those samples.
 - The sibling [#85](https://github.com/dlrivada/Encina/issues/85) plan places its MediatR guide in `docs/guides/` with a "How to" title.
 
-**Affected packages**: none changed. Documented: `Encina`, `Encina.Messaging`, a database provider package, `Encina.RabbitMQ`, `Encina.AzureServiceBus`.
+**Affected packages**: none changed. Documented: `Encina`, `Encina.Messaging`, a database provider package and the transport packages that Design Choice 6 selects.
 
 **Provider category**: documentation only. The page uses one database provider in its samples and states that the messaging patterns exist on the 10 database providers (`AGENTS.md` section 5).
 
@@ -36,6 +38,7 @@ Facts read from the repository (`origin/main`, 2026-12-07):
 |--------|------|------|
 | **A) `docs/guides/how-to-migrate-from-masstransit.md`** | Published; skill-defined home of how-to pages; next to the #85 guide | Differs from the path in the issue text |
 | **B) `docs/migrations/from-masstransit.md` (issue text)** | Matches the issue | The folder is excluded from the site build, so the page is not published |
+| **C) Keep that path and remove `migrations/` from `exclude:`** | Matches the issue | Publishes the other pages of that folder unasked, and it is not the skill's home for how-to pages |
 
 ### Chosen Option: **A — `docs/guides/how-to-migrate-from-masstransit.md`**
 
@@ -56,7 +59,7 @@ The issue requires publication on the documentation site next to the MediatR gui
 | Option | Pros | Cons |
 |--------|------|------|
 | **A) Write after #1609 ships consumption** | The guide covers a full move, consumers included | Waits for an unscheduled debt item |
-| **B) Write now, state that broker consumers cannot move yet and link #1609** | Readers learn the producer side, handlers, outbox, sagas and the gap early | The page must be revised when #1609 lands; a reader may stop at the gap |
+| **B) Write now, state that consumers on the five broker transports cannot move yet and link #1609** | Readers learn handlers, direct publishing, in-process outbox, sagas and the gaps early | The page must be revised when #1609 and #2385 land; a reader may stop at the gaps |
 
 ### Chosen Option: **A — Write after #1609** (recommended, pending the maintainer)
 
@@ -85,7 +88,7 @@ The issue requires publication on the documentation site next to the MediatR gui
 ### Rationale
 
 - A wins when readers run mixed versions. B wins when the guide must track the current release. C wins when samples must build without any licence.
-- The licence of each version is an external fact the worker verifies from its public sources; the plan asserts none. The answer should match the #85 plan's version choice and the verification choice of #262.
+- The licence of each version is an external fact the worker verifies from its public sources; the plan asserts none. The answer should be consistent with the version choice of the #85 plan and with Design Choice 5 of the #262 plan (verification against a real MassTransit endpoint), which is itself an open Dilemma.
 
 **Class:** Dilemma
 
@@ -105,7 +108,7 @@ The issue requires publication on the documentation site next to the MediatR gui
 
 ### Rationale
 
-Rows come from what `src/` lacks when the page is written: broker consumption and dead letter (#1609), a fluent state machine (#297), MassTransit wire interoperability (#262). The table states the gap and links the issue; it promises nothing.
+Rows come from what `src/` lacks on the day the page is written. Candidates today: consumption and dead letter on five broker transports (#1609), outbox-to-transport delivery (#2385), a fluent state machine (#297), MassTransit wire interoperability (#262). A candidate that has shipped by then is mapped in the guide instead of listed. The table states the gap and links the issue; it promises nothing.
 
 **Class:** Settled
 **Settled by:** `.claude/skills/encina-docs/SKILL.md` section 3 rules 3 and 7 and section 4 (no placeholder or "coming soon" content).
@@ -119,17 +122,38 @@ Rows come from what `src/` lacks when the page is written: broker consumption an
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Every Encina identifier copied from `src/` and every sample compiled in a scratch project outside the repository** | The page cannot show code that does not compile | More work per sample |
+| **A) Short samples (a few lines each); every Encina identifier copied from `src/`; every sample compiled in a scratch project outside the repository before commit** | The page cannot show code that does not compile; no sample long enough to need a linked project | More work per sample |
 | **B) Samples written from memory and reviewed by reading** | Faster | Invented API |
 
 ### Chosen Option: **A — Copied and compiled**
 
 ### Rationale
 
-The #85 plan uses the same rule for the same kind of page.
+The skill sends examples longer than a few lines to a compiling project the page links to; the guide keeps every sample below that size, so no such project is added. The #85 plan compiles its samples the same way.
 
 **Class:** Settled
 **Settled by:** `.claude/skills/encina-docs/SKILL.md` section 3 rule 3; issue #3626 acceptance criteria ("Every identifier used exists in `src/`").
+
+</details>
+
+<details>
+<summary><strong>6. Which transports and which database provider the page covers (Dilemma D3)</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) RabbitMQ and Azure Service Bus samples, with a statement that names the other transports and links #1609; one database provider (EF Core on SQL Server) named, with a statement that the patterns exist on the 10 providers** | Short page; matches the two brokers the #262 issue targets | Amazon SQS and Kafka users get only the statement |
+| **B) RabbitMQ, Azure Service Bus, Amazon SQS and Kafka, with the same database statement** | Covers the Encina publishers a MassTransit user is likely to move to | Longer page; more samples to compile and keep true |
+
+### Chosen Option: **A — Two transports, rest stated** (recommended, pending the maintainer)
+
+### Rationale
+
+- A wins when readers use RabbitMQ or Azure Service Bus. B wins when Amazon SQS or Kafka estates are part of the audience.
+- Both satisfy the skill (section 3 rule 5: cover the category or state what is covered and link the issue). Which transports MassTransit itself supports is an external fact to verify.
+
+**Class:** Dilemma
 
 </details>
 
@@ -148,12 +172,16 @@ The #85 plan uses the same rule for the same kind of page.
    - Consumer class to a request or notification handler (`IRequestHandler<,>`, `INotificationHandler<>`), dispatched by `IEncina.Send` and `IEncina.Publish`; handlers return `Either<EncinaError, T>`.
    - Consumer deduplication to `IIdempotentRequest` with `MessagingConfiguration.UseInbox` (`InboxPipelineBehavior<,>`).
    - Transactional outbox to `MessagingConfiguration.UseOutbox` and a database provider registration such as `AddEncinaEntityFrameworkCore<TDbContext>`.
-   - Publish and send to a broker to `IRabbitMQMessagePublisher` (`AddEncinaRabbitMQ`) and `IAzureServiceBusMessagePublisher` (`AddEncinaAzureServiceBus`); read both interfaces and map only the members they declare. State how an outbox message reaches a broker only if the code shows it.
-   - Saga and state machine to `SagaDefinition<TData>`, `SagaOrchestrator` and `MessagingConfiguration.UseSagas`; say that it is step orchestration with compensation, not a state machine.
+   - Publish and send to a broker to the publisher of each transport that Design Choice 6 selects (`IRabbitMQMessagePublisher` with `AddEncinaRabbitMQ`, `IAzureServiceBusMessagePublisher` with `AddEncinaAzureServiceBus`, and under option B `IAmazonSQSMessagePublisher` with `AddEncinaAmazonSQS` and `IKafkaMessagePublisher` with `AddEncinaKafka`); read each interface and map only the members it declares.
+   - Outbox delivery: state that the outbox processor publishes in process only, and show a notification handler that calls the transport publisher, returning its `Left` so the message is retried. If #2385 has shipped, map its publisher instead.
+   - Consumer subscription and dead letter on a broker, following the D1 answer: under option A (written after #1609) map each selected transport's subscription and dead-letter contract as shipped; under option B state that it is not available and put it in the gap table.
+   - Saga and state machine to `SagaDefinition.Create<TData>`, whose built definition runs on `ISagaRunner`, and to `SagaOrchestrator` and `MessagingConfiguration.UseSagas`; say that it is step orchestration with compensation, not a state machine.
    - Retry and error queue to `MessagingConfiguration.UseRecoverability` (`RecoverabilityOptions`) and `UseDeadLetterQueue` (`IDeadLetterStore`); state the difference from a broker error queue.
    - Delayed and recurring messages to `UseScheduling`.
    - Bus registration to `AddEncina(...)` plus the provider and transport registrations.
-4. Ordered steps with a before-and-after sample each: register, handlers, errors as values, publishing through the outbox, idempotency, sagas, retries.
+4. Ordered steps with a short before-and-after sample each: register, handlers, errors as values, publishing through the outbox and a handler that calls the transport publisher, idempotency, sagas, retries; under D1 option A also consumer subscription and dead letter.
+   State at the top of the page which transports and which database provider the samples use (Design Choice 6), name the transports left out and link #1609.
+   External facts to be verified from MassTransit's public sources, not asserted: consumers, saga state machines, its outbox, error queues, its transport list, versions and licence.
 5. "Not available in Encina today" table (Design Choice 4), with each issue state checked with `gh api` on the day of writing.
 6. "See also": the transport and messaging reference pages that exist, ADR-001, the MediatR guide only if it is already merged.
 7. A Mermaid diagram of the outbox flow if it takes more than three steps to explain (skill section 2).
@@ -165,10 +193,10 @@ The #85 plan uses the same rule for the same kind of page.
 
 ```text
 CONTEXT
-Encina is a pre-1.0 .NET 10 library. Worktree: <worktree> (absolute paths only). Plan: docs/plans/masstransit-migration-guide-implementation-plan-3626.md. Check its Design Choices 2 and 3 against its Maintainer Decisions section before writing; do not start without it.
+Encina is a pre-1.0 .NET 10 library. Worktree: <worktree> (absolute paths only). Plan: docs/plans/masstransit-migration-guide-implementation-plan-3626.md. Read the maintainer's answers to Design Choices 2, 3 and 6 in its Maintainer Decisions section before writing; do not start without it. The outbox publishes in process only (OutboxProcessorBase), unless #2385 has shipped.
 
 TASK
-Create docs/guides/how-to-migrate-from-masstransit.md as in Phase 1 of the plan. Read first: src/Encina.Messaging/MessagingConfiguration.cs, the Inbox, Outbox, Sagas, Recoverability and DeadLetter folders of src/Encina.Messaging, the publisher interfaces and ServiceCollectionExtensions of src/Encina.RabbitMQ and src/Encina.AzureServiceBus, src/Encina/Abstractions.
+Create docs/guides/how-to-migrate-from-masstransit.md as in Phase 1 of the plan. Read first: src/Encina.Messaging/MessagingConfiguration.cs, the Inbox, Outbox, Sagas, Recoverability and DeadLetter folders of src/Encina.Messaging, the publisher interfaces and ServiceCollectionExtensions of each transport package Design Choice 6 selects, src/Encina/Abstractions.
 
 KEY RULES
 - One Diataxis quadrant (How-to); English only; no emojis; no hand-typed figures.
@@ -260,7 +288,7 @@ REFERENCE FILES
 | Diátaxis | One quadrant per page | The whole page |
 | [ADR-001](../architecture/adr/001-railway-oriented-programming.md) | Errors are values | Handler and call-site steps |
 | Enterprise Integration Patterns (outbox, idempotent consumer, saga) | Common vocabulary between the two libraries | Mapping table |
-| MassTransit public documentation | The "before" side | Samples and mapping |
+| MassTransit public documentation | The "before" side. To be verified; nothing in this plan asserts it | Samples and mapping |
 
 ### Existing Encina Infrastructure to Leverage
 
@@ -268,7 +296,8 @@ REFERENCE FILES
 |-----------|----------|-----------------------|
 | `MessagingConfiguration` | `src/Encina.Messaging/MessagingConfiguration.cs` | The opt-in flags the guide enables |
 | `InboxPipelineBehavior<,>`, `IIdempotentRequest` | `src/Encina.Messaging/Inbox/` | Consumer deduplication |
-| `SagaDefinition<TData>`, `SagaOrchestrator` | `src/Encina.Messaging/` | Saga mapping |
+| `SagaDefinition.Create<TData>`, `ISagaRunner`, `SagaOrchestrator` | `src/Encina.Messaging/Sagas/` | Saga mapping |
+| `OutboxProcessorBase` | `src/Encina.Messaging/Outbox/OutboxProcessorBase.cs` | Shows that outbox delivery is in process |
 | `AddEncinaRabbitMQ`, `AddEncinaAzureServiceBus` | `src/Encina.RabbitMQ/`, `src/Encina.AzureServiceBus/` | Producer side |
 | `AddEncina` | `src/Encina/` | Handler registration |
 | Guides index | `docs/guides/index.md` | Lists the new page |
@@ -306,11 +335,12 @@ IMPLEMENTATION OVERVIEW
 
 KEY PATTERNS
 - Handlers return Either<EncinaError, T>; messaging patterns are opt-in flags of MessagingConfiguration.
-- Broker consumption does not exist until #1609 is closed; never write as if it did.
-- Follow the maintainer's answers to Design Choices 2 and 3.
+- Follow the maintainer's answers to Design Choices 2, 3 and 6.
+- Check #1609 and #2385 on the day of writing: map what has shipped (with D1 option A, broker subscription and dead letter of #1609); list the rest in the gap table; never write as if unshipped code existed.
+- The outbox publishes in process; a handler calls the transport publisher until #2385 ships.
 
 REFERENCE FILES
-docs/plans/masstransit-migration-guide-implementation-plan-3626.md, src/Encina.Messaging/, src/Encina.RabbitMQ/, src/Encina.AzureServiceBus/, docs/guides/index.md
+docs/plans/masstransit-migration-guide-implementation-plan-3626.md, src/Encina.Messaging/, the selected transport packages under src/, docs/guides/index.md
 ```
 
 </details>
@@ -339,6 +369,7 @@ docs/plans/masstransit-migration-guide-implementation-plan-3626.md, src/Encina.M
 ## Prerequisites & Dependencies
 
 - [#1609](https://github.com/dlrivada/Encina/issues/1609) (broker consumption): prerequisite under Design Choice 2 option A; linked as a gap under option B.
+- [#2385](https://github.com/dlrivada/Encina/issues/2385) (outbox-to-transport publisher): not a prerequisite; the guide shows the handler-based path until it ships.
 - [#85](https://github.com/dlrivada/Encina/issues/85) (MediatR guide): sibling; link it only after it is merged.
 - #262 (MassTransit interoperability): separate feature; the guide does not depend on it.
 
@@ -347,5 +378,6 @@ docs/plans/masstransit-migration-guide-implementation-plan-3626.md, src/Encina.M
 ## Next Steps
 
 1. Link this plan from #3626.
-2. When work starts, ask the maintainer about Design Choices 2 and 3 and record the answers.
-3. Brief a `docs-writer` with the size above.
+2. The orchestrator updates the body of #3626: its acceptance criterion, task and "Location" entry name `docs/migrations/`, which Design Choice 1 replaces with `docs/guides/how-to-migrate-from-masstransit.md`; otherwise the guide pull request fails the linked-issue check.
+3. When work starts, ask the maintainer about Design Choices 2, 3 and 6 and record the answers.
+4. Brief a `docs-writer` with the size above.
