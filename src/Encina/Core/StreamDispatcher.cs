@@ -50,6 +50,14 @@ internal static class StreamDispatcher
             yield break;
         }
 
+        // Deny by default (#4927): a request pipeline step the stream pipeline would skip refuses the stream
+        var guard = scope.ServiceProvider.GetRequiredService<UngatedStreamGuard>();
+        if (guard.TryRefuse(requestType, itemType, Encina._logger, out var refusal))
+        {
+            yield return Left<EncinaError, TItem>(refusal); // NOSONAR S6966: LanguageExt Left is a pure function
+            yield break;
+        }
+
         Encina.Log.ProcessingStreamRequest(Encina._logger, requestType.Name, handler.GetType().Name);
 
         var itemCount = 0;

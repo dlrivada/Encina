@@ -89,6 +89,14 @@ public static class EncinaErrorCodes
     /// <summary>Request post-processor threw an exception.</summary>
     public const string PostProcessorException = "encina.postprocessor.exception";
 
+    /// <summary>
+    /// A stream dispatch was refused because request pipeline steps registered for its request type have no stream
+    /// counterpart and are not declared neutral, so they would be skipped silently (category
+    /// <see cref="ErrorCategory.Internal"/>: a host configuration fault, not a caller without rights). See
+    /// <see cref="AllowUngatedStreamAttribute"/>.
+    /// </summary>
+    public const string StreamUngatedStep = "encina.stream.ungated_step";
+
     /// <summary>Rate limit exceeded for request.</summary>
     public const string RateLimitExceeded = "encina.ratelimit.exceeded";
 

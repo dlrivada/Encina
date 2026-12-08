@@ -61,6 +61,7 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IEncinaMetrics, EncinaMetrics>();
         services.TryAddSingleton<IAccessElevationGate, NoAccessElevationGate>();
         var stageRegistry = GetOrAddStageRegistry(services);
+        GetOrAddStreamGuard(services).AllowUngatedStreams |= configuration.AllowUngatedStreams;
         services.TryAddSingleton(new PipelineRegistrationSnapshot(services));
         services.TryAddSingleton(static provider => new PipelineOrderResolver(
             provider.GetRequiredService<PipelineStageRegistry>(),
@@ -126,6 +127,23 @@ public static class ServiceCollectionExtensions
         }
 
         var created = new PipelineStageRegistry();
+        services.TryAddSingleton(created);
+        return created;
+    }
+
+    /// <summary>
+    /// Returns the single <see cref="UngatedStreamGuard"/> of the collection, adding it on the first call, so the
+    /// global opt-out of every <c>AddEncina</c> call reaches the guard the stream dispatcher resolves.
+    /// </summary>
+    private static UngatedStreamGuard GetOrAddStreamGuard(IServiceCollection services)
+    {
+        var existing = services.FirstOrDefault(static descriptor => descriptor.ServiceType == typeof(UngatedStreamGuard));
+        if (existing?.ImplementationInstance is UngatedStreamGuard registered)
+        {
+            return registered;
+        }
+
+        var created = new UngatedStreamGuard(services);
         services.TryAddSingleton(created);
         return created;
     }
