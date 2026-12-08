@@ -2,7 +2,7 @@
 
 > **Issue**: [#3620](https://github.com/dlrivada/Encina/issues/3620) - [FEATURE] Idempotency for write requests forwarded through the BFF (deferred from #383)
 > **Type**: Feature
-> **Complexity**: Medium (4 pull requests after #383, no database provider)
+> **Complexity**: Medium (5 pull requests after #383, no database provider)
 > **Estimated Scope**: ~300-400 lines of production code, ~900-1,100 lines of tests
 
 ---
@@ -295,7 +295,49 @@ A wins now; B wins if the replay rate is the acceptance signal. The issue's `_to
 </details>
 
 <details>
-<summary><strong>14. Opt-in and no second deduplication store</strong></summary>
+<summary><strong>14. Who deduplicates a declared step (Dilemma D14)</strong></summary>
+
+A key alone deduplicates nothing: `DistributedIdempotencyPipelineBehavior` passes straight through for a request without `IDistributedIdempotentRequest` or when `EnableDistributedIdempotency` is off, and the key still permits automatic retry.
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) A declared step request must implement `IDistributedIdempotentRequest` or `IIdempotentRequest`, with the matching behavior registered and enabled; otherwise startup fails (`encina.bff.idempotency_behavior_missing`, `Internal`, ADR-062 R1)** | The declared protection exists in the BFF process; a retry replays without calling the backend | `Encina.BFF` references `Encina.Caching` (and through it `Encina.Messaging`); a backend that deduplicates alone cannot be declared |
+| **B) Backend-only deduplication is accepted: the BFF forwards the key and checks nothing in-process** | No extra references; the backend owns the rule | Nothing verifies that the backend deduplicates; two retries can run the write twice |
+
+### Chosen Option: **A - require an in-process behavior** (recommended, pending the maintainer)
+
+### Rationale
+
+A wins when the issue's "reach the backend once" must be provable by the BFF. B wins when every backend already enforces the header and the BFF must stay thin. Under B the Phase 3 verifier is dropped and the guide says deduplication is the backend's duty.
+
+- Class: Dilemma
+
+</details>
+
+<details>
+<summary><strong>15. Validating the format of the client key (Dilemma D15)</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Accept what `InboundRequestInfo` keeps (at most 255 characters, usable text); a dropped key is reported as missing or unusable** | One rule for the header in the whole host; the derived key is a hash, so its content cannot corrupt anything | A client with an over-long key is told the key is missing; a weak key such as `1` is accepted |
+| **B) The BFF also requires a minimum length and a character set: `encina.bff.idempotency_key_invalid` (`Validation`)** | Weak keys are refused | A second format rule beside the one #355 plans for the HTTP boundary |
+
+### Chosen Option: **A - the host's rule** (recommended, pending the maintainer)
+
+### Rationale
+
+The issue's cross-cutting row says the key format is validated; under A that validation is the inbound normalizer's, and the error text of `encina.bff.idempotency_key_required` says "missing or unusable". B wins if clients are untrusted to generate keys. If #355's boundary refusal ships, an unusable key is refused before the BFF.
+
+- Class: Dilemma
+
+</details>
+
+<details>
+<summary><strong>16. Opt-in and no second deduplication store</strong></summary>
 
 ### Options Considered
 
@@ -316,7 +358,7 @@ Features are opt-in, and the #383 plan already reuses existing behaviors instead
 </details>
 
 <details>
-<summary><strong>15. What the BFF logs</strong></summary>
+<summary><strong>17. What the BFF logs</strong></summary>
 
 ### Options Considered
 
@@ -360,7 +402,7 @@ Nothing is wired, so no behavior changes.
 <summary><strong>Prompt for AI Agents — Phase 1</strong></summary>
 
 ```text
-CONTEXT: Issue #3620, after #383 is merged. Dilemmas D1-D13 must be answered first.
+CONTEXT: Issue #3620, after #383 is merged. Dilemmas D1-D15 must be answered first.
 TASK: Execute the Phase 1 "Tasks" list.
 KEY RULES: length-prefix every input before hashing; no random salt; never log a key; guard tests in Encina.GuardTests; CRAP <= 10; at most 15 files and 1500 lines.
 REFERENCE FILES: src/Encina/Identity/InboundRequestInfo.cs, src/Encina.Refit/Handlers/OutboundMethodCapture.cs
@@ -392,19 +434,17 @@ REFERENCE FILES: src/Encina/Abstractions/IEncina.cs, src/Encina/Core/AmbientRequ
 
 </details>
 
-### Phase 3: Declaration, checks and wiring (PR 3, 15 files)
+### Phase 3: Deduplication verifier (PR 3, 5 files)
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `BffOptions.cs` (`ForwardIdempotencyKey`, a per-backend forwarding flag) and `BffOptionsValidator.cs`.
-2. `Aggregation/AggregationBuilder.cs`, `AggregationStep.cs`: `Idempotent(string backend)`; combined with `Optional()` it throws at configuration (D10).
-3. `Aggregation/ParallelAggregationExecutor.cs`: before starting any step, check key (D5), user (D6) and backend (D9); then set `BffContext.IdempotencyKey` for declared steps only.
-4. `Routing/BffRouteDiscovery.cs`: a declared step on a `GET` or `HEAD` route, with the option off, or naming a backend without forwarding fails startup.
-5. `ServiceCollectionExtensions.cs`: add the handler to each forwarding backend's named client, with the header name from `EncinaAspNetCoreOptions.IdempotencyKeyHeader`.
-6. `BffErrors.cs` (the two other categorized codes), `Diagnostics/BffLog.cs` (6861-6864).
-7. `PublicAPI.Unshipped.txt`, manifest (integration rows land here), changelog fragment `3620-bff-write-idempotency.added.md`.
-8. Tests: `BffIdempotencyExecutorTests.cs` (unit, plus a `ValidateOnBuild` and `ValidateScopes` registration), additions to `BffIdempotencyGuardTests.cs` (`Idempotent` null and blank), `BffIdempotencyIntegrationTests.cs` (TestServer, WireMock backend, memory cache: two client retries reach the backend once and the header is present; no key and anonymous are refused with zero backend calls).
+1. `src/Encina.BFF/Encina.BFF.csproj`: reference `Encina.Caching`.
+2. `Idempotency/BffDeduplicationVerifier.cs`: `internal sealed class`; for a step's request and response types it returns `Right` only when the request implements `IDistributedIdempotentRequest` with `DistributedIdempotencyPipelineBehavior<,>` among the resolved behaviors and `CachingOptions.EnableDistributedIdempotency` on, or implements `IIdempotentRequest` with `InboxPipelineBehavior<,>` among them. Behaviors are resolved in a new scope.
+3. Manifest.
+4. Tests: `BffDeduplicationVerifierTests.cs` (unit: unmarked request, marked without behavior, flag off, both valid paths) and its cases in `BffIdempotencyGuardTests.cs`.
+
+Nothing calls it yet.
 
 </details>
 
@@ -412,22 +452,31 @@ REFERENCE FILES: src/Encina/Abstractions/IEncina.cs, src/Encina/Core/AmbientRequ
 <summary><strong>Prompt for AI Agents — Phase 3</strong></summary>
 
 ```text
-CONTEXT: Key, handler and adapter exist. #3439 should be merged so a cancelled step does not leave a stuck entry; report if it is not.
+CONTEXT: Key, handler and adapter exist. Design choice 14 decides whether this phase exists.
 TASK: Execute the Phase 3 "Tasks" list.
-KEY RULES: every check runs before any backend call; opt-in; ADR-062 categories at the call site; no key, user id or EncinaError.Message in logs; exactly 15 files, no more.
-REFERENCE FILES: docs/plans/bff-api-gateway-implementation-plan-383.md, src/Encina/Recoverability/OutboundRetryRules.cs, src/Encina.Caching/Behaviors/DistributedIdempotencyPipelineBehavior.cs
+KEY RULES: anything that cannot be verified is a failure; resolve behaviors in a scope; guard tests in Encina.GuardTests.
+REFERENCE FILES: src/Encina.Caching/Behaviors/DistributedIdempotencyPipelineBehavior.cs, src/Encina.Messaging/Inbox/InboxPipelineBehavior.cs, src/Encina.Caching/ServiceCollectionExtensions.cs
 ```
 
 </details>
 
-### Phase 4: Observability and documentation (PR 4, up to 8 files)
+### Phase 4: Declaration, checks and wiring (PR 4, 15 files)
+
+Hard gate: do not start this phase until #3439 is merged. Without it, a retry can reach the backend twice (the claim is not atomic, and cache errors fail open because `ThrowOnCacheErrors` defaults to false), a cancelled or throwing step leaves a stuck in-progress entry for the whole TTL, and a transient failure is cached and replayed for 24 hours.
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `Diagnostics/BffDiagnostics.cs`: counter `encina.bff.idempotent_steps` (tags `step`, `client_type`, `outcome`; tenant tag only when tenancy is on, ADR-054 D4) and span attribute `bff.idempotent`; its unit test; manifest.
-2. `src/Encina.BFF/README.md` and the BFF guide (`docs-writer`): setup, the refusals, that the backend must deduplicate on the header, that cache-based deduplication inherits #3439.
-3. `tests/Encina.LoadTests/BFF/BffIdempotency.md`, `tests/Encina.BenchmarkTests/BFF/BffIdempotency.md`, `docs/INVENTORY.md` row.
+1. `BffOptions.cs` (`ForwardIdempotencyKey`, a per-backend forwarding flag) and `BffOptionsValidator.cs`.
+2. `Aggregation/AggregationBuilder.cs`, `AggregationStep.cs`: `Idempotent(string backend)`; combined with `Optional()` it throws at configuration (D10).
+3. `Aggregation/ParallelAggregationExecutor.cs`: before starting any step, check key (D5), user (D6) and backend (D9); then set `BffContext.IdempotencyKey` for declared steps only.
+4. `Routing/BffRouteDiscovery.cs`: a declared step on a `GET` or `HEAD` route, with the option off, naming a backend without forwarding, or rejected by the verifier of Phase 3 fails startup.
+5. `ServiceCollectionExtensions.cs`: add the handler to each forwarding backend's named client, with the header name from `EncinaAspNetCoreOptions.IdempotencyKeyHeader`.
+6. `BffErrors.cs` (the three other categorized codes), `Diagnostics/BffLog.cs` (6861-6864).
+7. `PublicAPI.Unshipped.txt`, manifest (integration rows land here), changelog fragment `3620-bff-write-idempotency.added.md`.
+8. Tests: `BffIdempotencyExecutorTests.cs` (unit, plus a `ValidateOnBuild` and `ValidateScopes` registration), additions to `BffIdempotencyGuardTests.cs` (`Idempotent` null and blank), `BffIdempotencyIntegrationTests.cs` (TestServer, WireMock backend, memory cache: two client retries reach the backend once and the header is present; no key and anonymous are refused with zero backend calls; an unmarked step request fails startup).
+
+If the per-backend flag needs its own options type, or any other sixteenth file appears, split: first `BffOptions.cs`, its validator, `ServiceCollectionExtensions.cs` and their tests (the option has no effect yet); then the builder, step, executor and discovery.
 
 </details>
 
@@ -435,8 +484,33 @@ REFERENCE FILES: docs/plans/bff-api-gateway-implementation-plan-383.md, src/Enci
 <summary><strong>Prompt for AI Agents — Phase 4</strong></summary>
 
 ```text
-CONTEXT: The feature works.
+CONTEXT: Key, handler, adapter and verifier exist. #3439 must be merged: if it is not, stop and report; do not implement.
 TASK: Execute the Phase 4 "Tasks" list.
+KEY RULES: every check runs before any backend call; opt-in; ADR-062 categories at the call site; no key, user id or EncinaError.Message in logs; exactly 15 files, no more.
+REFERENCE FILES: docs/plans/bff-api-gateway-implementation-plan-383.md, src/Encina/Recoverability/OutboundRetryRules.cs, src/Encina.Caching/Behaviors/DistributedIdempotencyPipelineBehavior.cs
+```
+
+</details>
+
+### Phase 5: Observability and documentation (PR 5, up to 10 files)
+
+<details>
+<summary><strong>Tasks</strong></summary>
+
+1. `Diagnostics/BffDiagnostics.cs`: counter `encina.bff.idempotent_steps` (tags `step`, `client_type`, `outcome` = `keyed` or `refused`; tenant tag only when tenancy is on, ADR-054 D4) and span attribute `bff.idempotent`.
+2. `Aggregation/ParallelAggregationExecutor.cs`: the call sites, where each keyed or refused decision is made.
+3. Unit test with a meter and activity listener driving the real executor; manifest.
+4. `src/Encina.BFF/README.md` and the BFF guide (`docs-writer`): setup, the refusals, who deduplicates (choice 14), that the backend must also deduplicate on the header.
+5. `tests/Encina.LoadTests/BFF/BffIdempotency.md`, `tests/Encina.BenchmarkTests/BFF/BffIdempotency.md`, `docs/INVENTORY.md` row.
+
+</details>
+
+<details>
+<summary><strong>Prompt for AI Agents — Phase 5</strong></summary>
+
+```text
+CONTEXT: The feature works.
+TASK: Execute the Phase 5 "Tasks" list.
 KEY RULES: no hand-typed figures in documentation; justification files follow AGENTS.md section 9.
 REFERENCE FILES: docs/en/guides/TESTING.md, src/Encina.BFF/Diagnostics/BffDiagnostics.cs
 ```
@@ -449,8 +523,17 @@ Modified files keep the targets of the #383 plan. New files (`-` = flag not appl
 
 | File | Unit | Guard | Contract | Property | Integration | Justification |
 |------|:----:|:-----:|:--------:|:--------:|:-----------:|---------------|
-| `Idempotency/BffStepKey.cs` | 100 | 90 | - | 95 | - | Pure function; `BffIdempotencyGuardTests` covers its argument checks |
-| `Idempotency/BffIdempotencyHeaderHandler.cs` | 95 | 80 | - | - | 70 | Constructor checks in `BffIdempotencyGuardTests`; the WireMock test sends through it (row added in PR 3) |
+| `Idempotency/BffStepKey.cs` | 100 | 20 | - | 95 | - | Guard tests only expect a throw, so they reach the argument checks of `BffIdempotencyGuardTests`, not the hashing body; unit and property cover it |
+| `Idempotency/BffIdempotencyHeaderHandler.cs` | 95 | 15 | - | - | 70 | Guard tests reach the constructor checks only, not `SendAsync`; the WireMock test sends through it (row added in PR 4) |
+| `Idempotency/BffDeduplicationVerifier.cs` | 100 | 15 | - | - | 70 | Guard tests reach the argument checks only; every verdict is a unit case (integration row added in PR 4) |
+
+### Acceptance mapping
+
+| Issue criterion | How it is met |
+|-----------------|---------------|
+| Two retries of one client write reach the backend once | The BFF behavior replays the step (choice 14 A), proven by the Phase 4 integration test; requires #3439. Under 14 B the backend alone deduplicates and the BFF cannot prove it |
+| The step key is deterministic and scoped by tenant | Choices 3 and 4; Phase 1 property tests |
+| Off by default | Choices 7 and 16 |
 
 ---
 
@@ -462,7 +545,7 @@ Modified files keep the targets of the #383 plan. New files (`-` = flag not appl
 |----------|-----------|-----------|
 | Idempotency-Key header (IETF draft) | datatracker `draft-ietf-httpapi-idempotency-key-header` | Header semantics; payload mismatch is rejected |
 | RFC 9110 section 9.2 | Safe and idempotent methods | Which routes are writes |
-| ADR-062 | `docs/architecture/adr/062-error-category-contract.md` | R1, R3, R6 for the three codes |
+| ADR-062 | `docs/architecture/adr/062-error-category-contract.md` | R1, R3, R6 for the new codes |
 
 ### Existing Encina Infrastructure to Leverage
 
@@ -479,14 +562,14 @@ Modified files keep the targets of the #383 plan. New files (`-` = flag not appl
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.BFF` | `EventIdRanges.BFF` (6850-6879, registered by #383) | 6861 step keyed, 6862 key missing, 6863 identity missing, 6864 backend unconfigured. 6850-6858 are #383, 6859-6860 #199. No new range. If another BFF work has taken these ids, use the next free ids of the range |
+| `Encina.BFF` | `EventIdRanges.BFF` (6850-6879, to be registered by #383) | 6861 step keyed, 6862 key missing, 6863 identity missing, 6864 backend or deduplication unconfigured. 6850-6858 are #383, 6859-6860 #199. No new range. If another BFF work has taken these ids, use the next free ids of the range |
 
 ### Estimated File Count
 
 | Category | Files | Notes |
 |----------|-------|-------|
-| Production | 12 | 2 new, 10 modified |
-| Tests | 9 | unit, guard, contract, property, integration, 2 justifications |
+| Production | 14 | 3 new, 11 modified |
+| Tests | 11 | unit, guard, contract, property, integration, 2 justifications |
 | PublicAPI, manifest, changelog, docs | 6 | |
 
 ---
@@ -498,8 +581,8 @@ Modified files keep the targets of the #383 plan. New files (`-` = flag not appl
 
 ```text
 PROJECT CONTEXT: Encina, .NET 10 / C# 14, pre-1.0, Either<EncinaError,T>, rules in AGENTS.md. Encina.BFF comes from #383.
-IMPLEMENTATION OVERVIEW: (1) derived key and header handler; (2) adapter sends an explicit context; (3) per-step declaration, checks before any call, DI and integration test; (4) counter and documentation.
-KEY PATTERNS: Dilemmas D1-D13 are pending the maintainer; key = bff1- plus SHA-256 of length-prefixed inputs; a key only where the backend receives it; EventIds 6861-6864; never log keys or EncinaError.Message; guard tests in Encina.GuardTests.
+IMPLEMENTATION OVERVIEW: (1) derived key and header handler; (2) adapter sends an explicit context; (3) deduplication verifier; (4) per-step declaration, checks before any call, DI and integration test, only after #3439; (5) counter at its call sites and documentation.
+KEY PATTERNS: Dilemmas D1-D15 are pending the maintainer; key = bff1- plus SHA-256 of length-prefixed inputs; a key only where the backend receives it; EventIds 6861-6864; never log keys or EncinaError.Message; guard tests in Encina.GuardTests.
 REFERENCE FILES: docs/plans/bff-api-gateway-implementation-plan-383.md, docs/plans/bff-client-profiles-implementation-plan-199.md, src/Encina.Caching/Behaviors/DistributedIdempotencyPipelineBehavior.cs
 ```
 
@@ -512,10 +595,10 @@ REFERENCE FILES: docs/plans/bff-api-gateway-implementation-plan-383.md, docs/pla
 | # | Function | Status | Notes |
 |---|----------|--------|-------|
 | 1 | Caching | ✅ | In-process replay through the existing behavior and `ICacheProvider` (8 caches, no provider code) |
-| 2 | OpenTelemetry | ✅ | Counter and span attribute (Phase 4) |
-| 3 | Structured Logging | ✅ | EventIds 6861-6864 (Phase 3) |
+| 2 | OpenTelemetry | ✅ | Counter and span attribute (Phase 5) |
+| 3 | Structured Logging | ✅ | EventIds 6861-6864 (Phase 4) |
 | 4 | Health Checks | ❌ | No new dependency |
-| 5 | Validation | ✅ | Options and step declarations validated at startup (Phase 3) |
+| 5 | Validation | ✅ | Options, step declarations and the deduplication of each declared step validated at startup (Phase 4); client key format is choice 15 |
 | 6 | Resilience | ✅ | A key allows the existing retry; D9 keeps it safe |
 | 7 | Distributed Locks | ❌ | The claim belongs to the idempotency behaviors (#3439) |
 | 8 | Transactions | ❌ | Each backend owns its write |
@@ -531,7 +614,7 @@ REFERENCE FILES: docs/plans/bff-api-gateway-implementation-plan-383.md, docs/pla
 | Prerequisite | State | Effect |
 |--------------|-------|--------|
 | #383 and its D1, D2, D5, D6, D9 | Not started, pending the maintainer | Hard prerequisite |
-| #3439 | Open | Merge before Phase 3: sibling cancellation can leave a stuck entry |
+| #3439 | Open (blocked by #3432) | Hard gate of Phase 4. Four effects: stuck in-progress entry after an exception or cancellation; non-atomic claim, so concurrent retries both run; fail-open on cache errors; transient failures cached for 24 hours |
 | #3438 | Open, `needs-decision` | Not blocking under D3 A; align the payload rule |
 | #334 | Planned | Only for a replay counter (D13) |
 | #3426 | Open | Which error codes a client sees |
@@ -540,5 +623,5 @@ REFERENCE FILES: docs/plans/bff-api-gateway-implementation-plan-383.md, docs/pla
 
 ## Next Steps
 
-1. The maintainer answers D1-D13 when work starts; record them in `## Maintainer Decisions`.
-2. Open the four sub-issues after #383 merges.
+1. The maintainer answers D1-D15 when work starts; record them in `## Maintainer Decisions`.
+2. Open the five sub-issues after #383 merges.
