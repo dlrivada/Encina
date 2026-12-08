@@ -165,7 +165,7 @@ It uses the llama.cpp-next build, which supports `draft-dflash`:
 C:\IA\llama.cpp-next\build\bin\Release\llama-server.exe -m <models>\Muse-Glimmer-30B-GGUF\Muse-Glimmer-30B-KQuant-17GB-Q4_K_M.gguf --alias muse-glimmer-30b -ngl 99 -c 32768 -fa on -ctk q8_0 -ctv q8_0 -np 1 --jinja --chat-template-kwargs '{"reasoning_strength":"low"}' --spec-type draft-dflash -md <models>\Muse-Glimmer-30B-GGUF\dflash-Muse-Glimmer-30B-Q4_K_M.gguf -ngld 99 --temp 1.0 --top-p 0.95 --top-k 64 -n 8192 --host 127.0.0.1 --port 8080
 ```
 
-It uses about 22.6 GB of VRAM with the context at 32768. A smoke test with the old request shape (model `qwen3.8-27b`, `enable_thinking=false`) answered correctly: `llama-server` serves its single model whatever the request names.
+With the context at 32768, `nvidia-smi` read 22,578 MiB of GPU memory in use right after the smoke test on 2026-12-08, about 2.9 GB of which is the desktop's own baseline (see the VRAM row of the incidents table). A smoke test with the old request shape (model `qwen3.8-27b`, `enable_thinking=false`) answered correctly: `llama-server` serves its single model whatever the request names.
 
 ## 10. Raw data
 
