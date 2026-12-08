@@ -1,0 +1,499 @@
+# Implementation Plan: `Encina.GraphQL` full HotChocolate integration
+
+> **Issue**: [#195](https://github.com/dlrivada/Encina/issues/195)
+> **Type**: Feature
+> **Complexity**: High (6 phases, 1 package, about 45 files)
+> **Estimated Scope**: about 1,100-1,500 lines of production code and 1,500-2,000 lines of tests
+> **Status**: **Blocked by the open spike [#3400](https://github.com/dlrivada/Encina/issues/3400)**. No phase starts until Dilemma 1 is answered, and phases 1 to 6 exist only if that answer builds the full package.
+
+## Summary
+
+`Encina.GraphQL` today is `GraphQLEncinaBridge` (query and mutation calls into `IEncina.Send` with a timeout), `AddEncinaGraphQL`, `EncinaGraphQLOptions` (six of its eight options are read by no code) and the Relay pagination types under `Pagination/`. `SubscribeAsync` returns a not-implemented `Left`. This plan covers what the issue still asks for: schema construction from Encina requests, resolvers that carry identity and authorization, a DataLoader base, subscriptions and the HotChocolate error shape (the latter delivered by [#3429](https://github.com/dlrivada/Encina/issues/3429), not here). Query and mutation bridging and Relay pagination are already done and are reused.
+
+- **Affected packages**: `Encina.GraphQL` (test projects `Encina.UnitTests`, `Encina.GuardTests`, `Encina.IntegrationTests`).
+- **Provider category**: transports (`AGENTS.md` §5), GraphQL row. No database code. Redis appears only as an optional subscription backplane (Dilemma 5).
+- **Delivery**: five pull requests, each at most 15 files and 1,500 changed lines.
+
+## Design Choices
+
+<details>
+<summary><strong>1. Shape of <code>Encina.GraphQL</code> for 1.0 (spike #3400, Dilemma D-1g)</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **a) Thin adapter, fixed** (value types, error mapping, dead options and stubs removed) | Low effort; honest about what ships; wins when the only need is to dispatch from an existing GraphQL host and 1.0 capacity is limited | No schema generation, subscriptions or DataLoader; this plan is closed as not done |
+| **b) Build the real package for 1.0** | First-class GraphQL front door; wins when the 1.0 promise includes it | Largest scope; adapter work done now may be thrown away |
+| **c) Remove from the 1.0 contract** (SPEC-000 §6 amendment) | Frees capacity; wins when capacity is needed elsewhere | A public package is hidden or unshipped; DEC-009 puts it in scope, so it needs the maintainer's amendment; this plan is closed |
+| **d) a) now and b) after 1.0** (with the SPEC-000 amendment) | Something safe ships at 1.0 | Two pieces of work and an amendment; phases below move after 1.0 unchanged |
+
+### Chosen Option: **b) Build the real package** (recommended, pending the maintainer)
+
+### Rationale
+
+DEC-009 puts the package in scope by default, the issue sits in v0.18.0 and the project is pre-1.0, so the better design wins over compatibility with the current adapter. (d) is the fallback if capacity is short. Under (a) or (c) phases 1 to 6 are not executed.
+
+**Class**: Dilemma (owned by #3400; this plan only mirrors it)
+
+</details>
+
+<details>
+<summary><strong>2. The <code>SubscribeAsync</code> stub (spike #3400, Dilemma D-14)</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **a) Remove `SubscribeAsync` from the interface now, re-add with the real design** | No placeholder shape to be reshaped; wins when #195 would redesign it anyway | A later API addition |
+| **b) Keep it and throw `NotSupportedException`** | Callers fail loudly | Public API with no design |
+| **c) Keep as is** | No work; wins only if the full build is imminent | Callers must know to check the not-implemented code |
+
+### Chosen Option: **a) Remove now** (recommended, pending the maintainer)
+
+### Rationale
+
+Phase 4 designs subscriptions on HotChocolate's `[Subscribe]` resolvers, not on a bridge method returning `IAsyncEnumerable`. Under b) or c) phase 4 also removes the member.
+
+**Class**: Dilemma (owned by #3400)
+
+</details>
+
+<details>
+<summary><strong>3. How a request type becomes a GraphQL field</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **a) Host registration only** (`options.ExposeQuery<T>()`, `ExposeMutation<T>()`, same model as `SignalROptions.AllowRequest`) | Nothing is exposed by accident; one list to audit; consistent with the #2404 model; wins in hosts that hold personal data | Boilerplate per type; the issue's attribute sketch is not delivered |
+| **b) `[GraphQLQuery]`/`[GraphQLMutation]` attributes found in assemblies the host passes** | Matches the issue; less registration code; wins when every request of one assembly is public API | Adding an attribute silently publishes a type; cannot mark library types |
+
+### Chosen Option: **a) Host registration** (recommended, pending the maintainer)
+
+### Rationale
+
+#2404 rejected a marker attribute for client-named types because it exposes types by accident. A schema is host-built, so the argument is weaker here, hence a Dilemma. Phases 1 and 2 depend on it.
+
+**Class**: Dilemma
+
+</details>
+
+<details>
+<summary><strong>4. Schema construction</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **a) Runtime type module** built from the exposure list through HotChocolate's type system | No new build tooling; the list is the single source; wins for typical hosts | Reflection at startup; weaker under Native AOT (#3170) |
+| **b) Roslyn source generator** emitting resolver classes | AOT and compile-time errors; wins if #3170 makes AOT a 1.0 value | A generator project to build and test; much larger |
+| **c) No generation; resolver helpers and docs** | Smallest; wins if hosts want hand-written schemas | Does not meet the "auto-generate" acceptance criteria |
+
+### Chosen Option: **a) Runtime type module** (recommended, pending the maintainer)
+
+### Rationale
+
+Smallest design that meets the acceptance criteria. The HotChocolate extension point must be verified against the pinned version 15.1.14 before coding.
+
+**Class**: Dilemma
+
+</details>
+
+<details>
+<summary><strong>5. Source of subscription events</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **a) HotChocolate topics**: an Encina notification handler forwards an exposed `INotification` through `ITopicEventSender`; Redis backplane via HotChocolate's own package | Uses HotChocolate's lifecycle and back-pressure; wins for event fan-out | Extra package for Redis; delivery is not durable |
+| **b) `IStreamRequest<TItem>` run through `IEncina.Stream`** | Reuses handlers and, after #4897, its gates; wins for per-subscriber computed feeds | One handler per subscriber; no fan-out; needs the #4897 fix |
+| **c) Encina `IPubSubProvider` backplane** | One pub/sub configuration for the app | Couples to the caching category; HotChocolate's receiver must be re-implemented |
+
+### Chosen Option: **a) HotChocolate topics** (recommended, pending the maintainer)
+
+### Rationale
+
+The issue asks for "integration with existing pub/sub" and notifications; HotChocolate already owns the transport. Phase 4 depends on this choice; under b) it also depends on #4897.
+
+**Class**: Dilemma
+
+</details>
+
+<details>
+<summary><strong>6. DataLoader support</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **a) `EncinaBatchDataLoader<TKey, TValue, TQuery>` base class** over GreenDonut's batch loader | Error mapping and context in one place; meets the acceptance criterion | One more public type to keep |
+| **b) Documentation of HotChocolate's own data loader generator only** | No code; wins if hosts already use it | Each host rewrites the `Left` handling and may leak `Message` |
+
+### Chosen Option: **a) Base class** (recommended, pending the maintainer)
+
+### Rationale
+
+The hard part is turning a `Left` into a loader error without the message; a base class does it once. Phase 3 depends on it.
+
+**Class**: Dilemma
+
+</details>
+
+<details>
+<summary><strong>7. Filtering and sorting</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **a) Request records carry filter and sort arguments the handler applies**; the package adds docs and keeps `Connection<T>` | Handlers keep control of queries and tenancy; no `IQueryable` escapes the scope | Hosts write the filter code |
+| **b) HotChocolate.Data filtering middleware over an `IQueryable` returned by the handler** | Rich client filtering for free; wins on EF-only read models | The query outlives the handler and its transaction; bypasses pipeline decisions; EF only |
+
+### Chosen Option: **a) Arguments on the request** (recommended, pending the maintainer)
+
+### Rationale
+
+An `IQueryable` response conflicts with the provider-agnostic design (`AGENTS.md` §1), but EF-only hosts have a real case for b), so it stays open. Phase 2 depends on it.
+
+**Class**: Dilemma
+
+</details>
+
+<details>
+<summary><strong>8. Introspection and IDE defaults</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **a) Off by default; the host enables them** | The schema is not published by accident | One extra line in development |
+| **b) Keep today's `true` defaults** (which no code reads yet) | Friendly first run; wins for internal-only services | Wiring the unread options turns the schema public in production |
+
+### Chosen Option: **a) Off by default** (recommended, pending the maintainer)
+
+### Rationale
+
+The options become live in phase 1, so their default is chosen then. `MaxExecutionDepth` is wired at the same time.
+
+**Class**: Dilemma
+
+</details>
+
+<details>
+<summary><strong>9. Authorization, identity and context of every exposed field</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **a) Resolvers send with the ambient `IRequestContext`; an anonymous caller is denied unless the type was exposed with `allowAnonymous: true`** | Fails closed; same model as the SignalR allow-list | Each public query needs an explicit flag |
+| **b) Anonymous by default** | Less ceremony | Breaks the fail-closed rule |
+
+### Chosen Option: **a) Deny by default**
+
+### Rationale
+
+b) is eliminated by rule. Identity comes from the authenticated principal bound by `UseEncinaContext()` (HTTP headers reuse that middleware), never from GraphQL arguments or connection payloads. A subscription over a connection with no bound identity is denied. A notification forwarded to subscribers requires an explicit tenant or subject filter; broadcasting to every subscriber is an explicit choice.
+
+**Class**: Settled
+**Settled by**: AGENTS.md §3 (compliance and security gates fail closed); the #2404 comment of 2026-10-17 (host allow-list plus per-type authorization)
+
+</details>
+
+<details>
+<summary><strong>10. Error shape and message exposure</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **a) Reuse the `ErrorCategory` to `extensions.code` table delivered by #3429; no handler message by default** | One mapping per protocol | Waits for #3429 |
+| **b) This plan writes its own mapping and publishes `error.Message`** | Independent | Second table; leaks personal data |
+
+### Chosen Option: **a) Reuse #3429**
+
+### Rationale
+
+ADR-062 gives GraphQL one column owned by `Encina.GraphQL` and #3429 builds it. #3396 asks for the same work; close it as a duplicate. The issue's `throw new GraphQLException(error.Message)` sketch is not implemented. No handler exception is used for business errors.
+
+**Class**: Settled
+**Settled by**: ADR-062 (the protocol table), #3429, AGENTS.md §3 (Railway Oriented Programming)
+
+</details>
+
+<details>
+<summary><strong>11. Package placement and unread options</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **a) Extend `Encina.GraphQL`; every option is read or deleted** | One package, no dead surface | Larger package |
+| **b) New `Encina.GraphQL.HotChocolate` package** | Keeps the thin adapter small | A second package for one library the package already references |
+
+### Chosen Option: **a) Extend the package**
+
+### Rationale
+
+The package already references `HotChocolate.AspNetCore`; #3392 handles unused references and is coordinated, not duplicated.
+
+**Class**: Trivial
+**Settled by**: AGENTS.md §3 (every line serves a current purpose; no legacy code)
+
+</details>
+
+## Implementation Phases
+
+Gate for every phase: Dilemma 1 answered with (b) or (d), #3429 merged; phase 4 under Dilemma 5 b) also needs the #4897 refusal merged.
+### Phase 1: Exposure list and live options (pull request G1)
+
+<details>
+<summary><strong>Tasks</strong></summary>
+
+1. **Create** `src/Encina.GraphQL/GraphQLExposureRegistry.cs`: `public sealed class GraphQLExposureRegistry` with `ExposeQuery(Type requestType, bool allowAnonymous = false)`, `ExposeMutation(Type, bool)`, frozen after configuration; a type must implement `IRequest<TResponse>`, duplicate field names throw at configuration.
+2. **Modify** `src/Encina.GraphQL/EncinaGraphQLOptions.cs`: add the generic `ExposeQuery<T>()`/`ExposeMutation<T>()`; wire or delete each of `Path`, `EnableGraphQLIDE`, `EnableIntrospection`, `IncludeExceptionDetails`, `MaxExecutionDepth`, `EnablePersistedQueries` (Dilemma 8 sets the defaults).
+3. **Modify** `src/Encina.GraphQL/ServiceCollectionExtensions.cs`: register the registry, validate with `ValidateOnBuild` and `ValidateScopes`.
+4. Tests: unit, guard; manifest; changelog fragment `195-graphql-exposure.added.md`.
+5. Under Dilemma 3 b), replace registration with attribute discovery restricted to assemblies the host passes.
+
+</details>
+
+<details>
+<summary><strong>Prompt for AI Agents — Phase 1</strong></summary>
+
+```text
+CONTEXT: Encina.GraphQL (net11.0, nullable) has GraphQLEncinaBridge and unread options. Issue #195, plan docs/plans/graphql-full-integration-implementation-plan-195.md. Spike #3400 must be answered.
+TASK: add the exposure registry and wire or delete the unread options as listed in Phase 1.
+KEY RULES: deny by default; allowAnonymous is explicit; no [Obsolete]; no unread option left; ArgumentNullException on public parameters; guard tests in Encina.GuardTests.
+REFERENCE FILES: src/Encina.SignalR/SignalROptions.cs (AllowRequest), src/Encina.GraphQL/EncinaGraphQLOptions.cs, src/Encina.GraphQL/ServiceCollectionExtensions.cs, .github/coverage-manifest/Encina.GraphQL.json
+```
+
+</details>
+
+### Phase 2: Schema construction and resolvers (pull request G2)
+
+<details>
+<summary><strong>Tasks</strong></summary>
+
+1. **Create** `src/Encina.GraphQL/Schema/EncinaTypeModule.cs` (`public sealed class EncinaTypeModule`, constructor `(GraphQLExposureRegistry registry)`): one field per exposed type; field name from the type name without `Query`/`Command`; arguments from record properties.
+2. **Create** `src/Encina.GraphQL/Schema/EncinaFieldResolver.cs` (`public sealed class EncinaFieldResolver`, constructor `(IEncina encina, IRequestContextAccessor contextAccessor, IOptions<EncinaGraphQLOptions> options)`): deny when no identity and the type is not anonymous; send through `IGraphQLEncinaBridge`; `Left` goes to the #3429 mapping.
+3. **Create** `src/Encina.GraphQL/Schema/RequestExecutorBuilderExtensions.cs`: `public static IRequestExecutorBuilder AddEncinaOperations(this IRequestExecutorBuilder builder)`.
+4. **Modify** `Log.cs` (4558-4560), `tests/Encina.IntegrationTests/Encina.IntegrationTests.csproj` (add the project reference).
+5. Tests: unit, guard, in-memory schema integration under `tests/Encina.IntegrationTests/Web/GraphQL/`.
+6. Relay `Connection<T>` responses map unchanged; filtering and sorting follow Dilemma 7.
+
+</details>
+
+<details>
+<summary><strong>Prompt for AI Agents — Phase 2</strong></summary>
+
+```text
+CONTEXT: Phase 1 merged. HotChocolate 15.1.14 (Directory.Packages.props); verify its dynamic-schema extension point before writing code.
+TASK: build query and mutation fields from the registry and resolve them through IEncina.
+KEY RULES: fail closed on missing identity; never publish EncinaError.Message (#3429); ForLogging() for exceptions; CancellationToken everywhere; CRAP <= 10 on changed methods.
+REFERENCE FILES: src/Encina.GraphQL/GraphQLMediatorBridge.cs, src/Encina/Abstractions/IRequestContextAccessor.cs, src/Encina.AspNetCore/EncinaContextMiddleware.cs, docs/architecture/adr/062-error-category-contract.md
+```
+
+</details>
+
+### Phase 3: DataLoader base (pull request G3; Dilemma 6 = a)
+
+<details>
+<summary><strong>Tasks</strong></summary>
+
+1. **Create** `src/Encina.GraphQL/DataLoaders/EncinaBatchDataLoader.cs`: `public abstract class EncinaBatchDataLoader<TKey, TValue, TQuery>` over GreenDonut's batch loader; abstract `TQuery CreateQuery(IReadOnlyList<TKey> keys)` and `IReadOnlyDictionary<TKey, TValue> Map(...)`; a `Left` becomes a loader error with the code only.
+2. Registration through the host's `AddDataLoader<T>()`; no assembly scan.
+3. Tests: unit, guard, integration (N+1 counter asserts one `Send`); README.
+
+</details>
+
+<details>
+<summary><strong>Prompt for AI Agents — Phase 3</strong></summary>
+
+```text
+CONTEXT: Phase 2 merged; error mapping from #3429 available.
+TASK: add EncinaBatchDataLoader.
+KEY RULES: one Send per batch; error code only, never the message; scoped IEncina; no sync-over-async.
+REFERENCE FILES: src/Encina.GraphQL/GraphQLMediatorBridge.cs, src/Encina/Abstractions/IEncina.cs
+```
+
+</details>
+
+### Phase 4: Subscriptions (pull request G4; Dilemmas 2 and 5)
+
+<details>
+<summary><strong>Tasks</strong></summary>
+
+1. **Modify** `IGraphQLMediatorBridge.cs` and `GraphQLMediatorBridge.cs`: remove `SubscribeAsync` (Dilemma 2; the file rename belongs to #3392).
+2. **Modify** `GraphQLExposureRegistry.cs`: `ExposeSubscription(Type notificationType, bool allowAnonymous, Func<object, IRequestContext, bool> filter)`; a subscription without a filter is refused unless marked broadcast.
+3. **Create** `src/Encina.GraphQL/Subscriptions/GraphQLNotificationForwarder.cs` (open generic `INotificationHandler<TNotification>`, constructor `(ITopicEventSender sender)`): topic per type and tenant.
+4. **Create** `src/Encina.GraphQL/Subscriptions/SubscriptionFieldModule.cs`: subscription fields with per-event filter and authorization check.
+5. Redis backplane: host calls HotChocolate's own registration; add the package version to `Directory.Packages.props` only if the integration test needs it; no Encina wrapper.
+6. `Log.cs` 4561-4563; unit, guard, integration (WebSocket subscription in-process; denied anonymous and cross-tenant cases).
+7. Under Dilemma 5 b) replace tasks 3 and 4 with a resolver over `IEncina.Stream`, blocked by #4897 (its refusal returns one `Left` of category `Internal` for a gated stream request until stream behaviors exist).
+
+</details>
+
+<details>
+<summary><strong>Prompt for AI Agents — Phase 4</strong></summary>
+
+```text
+CONTEXT: Phase 2 merged; Dilemmas 2 and 5 answered.
+TASK: add subscriptions fed by notifications and remove SubscribeAsync.
+KEY RULES: deny a subscription without identity or tenant; never broadcast implicitly; a forwarder failure is a visible failure, not success (AGENTS.md §3); cancellation propagates.
+REFERENCE FILES: src/Encina.SignalR/SignalRNotificationBroadcaster.cs, src/Encina.GraphQL/IGraphQLMediatorBridge.cs, src/Encina/Abstractions/INotification.cs
+```
+
+</details>
+
+### Phase 5: Observability and cross-cutting (inside G2 and G4)
+
+<details>
+<summary><strong>Tasks</strong></summary>
+
+1. Spans for resolver calls come from the bridge instrumentation of #725 phase 4; do not create a second `ActivitySource` for the same call. Add subscription spans and a `Counter<long>` `encina.graphql.subscription.events` (tags: `result`) on the package source and meter (`Encina.GraphQL`).
+2. Tenant and idempotency: the HTTP headers reach `IRequestContext` through `UseEncinaContext()`; a test asserts the tenant reaches the handler.
+3. Health: GraphQL has no external dependency; the decision whether to add a check is #622 Design Choice 3 (see matrix).
+
+</details>
+
+<details>
+<summary><strong>Prompt for AI Agents — Phase 5</strong></summary>
+
+```text
+CONTEXT: #725 phase 4 owns transport spans for gRPC and GraphQL; check it is merged.
+TASK: add only subscription telemetry and the context propagation tests.
+KEY RULES: error codes and exception types only in tags and logs; EventIds from the GraphQL range; no duplicate spans.
+REFERENCE FILES: docs/plans/transport-opentelemetry-implementation-plan-725.md, src/Encina.GraphQL/Log.cs, docs/architecture/adr/054-observability-conventions-and-trace-propagation.md
+```
+
+</details>
+
+### Phase 6: Testing and documentation (tests ship in G1-G4; documentation is G5)
+
+<details>
+<summary><strong>Tasks</strong></summary>
+
+Per-file targets (manifest entries; a figure is a floor, existing figures never go down). Contract is 0 for all files (one implementation, no interface contract across providers) and property is 0 except the registry (naming invariants).
+
+| File | Unit | Guard | Contract | Property | Integration | Justification |
+|------|-----:|------:|---------:|---------:|------------:|---------------|
+| `GraphQLExposureRegistry.cs` | 95 | 80 | 0 | 60 | 0 | Pure validation logic; guard reaches every public method; field-name derivation is an FsCheck invariant. |
+| `EncinaGraphQLOptions.cs` | 90 | 40 | 0 | 0 | 0 | New generic methods are one line each; guard reaches their checks. |
+| `ServiceCollectionExtensions.cs` | 90 | 50 | 0 | 0 | 50 | DI wiring proven by a `ValidateOnBuild` test. |
+| `Schema/EncinaTypeModule.cs` | 85 | 20 | 0 | 0 | 70 | Needs a real schema; the integration test builds it. |
+| `Schema/EncinaFieldResolver.cs` | 95 | 25 | 0 | 0 | 60 | Authorization and `Left` branches are the security surface. |
+| `Schema/RequestExecutorBuilderExtensions.cs` | 80 | 60 | 0 | 0 | 80 | Short registration method. |
+| `DataLoaders/EncinaBatchDataLoader.cs` | 90 | 30 | 0 | 0 | 60 | Batch and error paths with a substitute `IEncina`. |
+| `Subscriptions/GraphQLNotificationForwarder.cs` | 90 | 50 | 0 | 0 | 60 | Small forwarder. |
+| `Subscriptions/SubscriptionFieldModule.cs` | 85 | 20 | 0 | 0 | 70 | Filter and authorization paths over a real executor. |
+| `GraphQLMediatorBridge.cs` | 95 | 20 | 0 | 0 | 30 | Keeps today's targets after `SubscribeAsync` is removed. |
+
+`IGraphQLMediatorBridge.cs` and `Log.cs` stay at 0 (no executable code of their own).
+
+Documentation (G5): `src/Encina.GraphQL/README.md` (remove `error.Message` samples, with #1396), `docs/features/graphql.md`, `ROADMAP.md`, `docs/INVENTORY.md`, an ADR for the exposure and subscription model, changelog fragments, release notes. Check whether the package has `PublicAPI.*.txt` files (none found on `main`) before writing public symbols. Load and benchmark tests: write justification files (`Encina.LoadTests`, `Encina.BenchmarkTests`): the layer is a thin dispatch over `IEncina.Send`.
+
+Pull request split (each within 15 files and 1,500 lines): G1 about 8 files, G2 about 12, G3 about 7, G4 about 13, G5 about 8.
+
+</details>
+
+<details>
+<summary><strong>Prompt for AI Agents — Phase 6</strong></summary>
+
+```text
+CONTEXT: all code phases merged.
+TASK: finish documentation and justification files; verify per-flag coverage against the manifest.
+KEY RULES: no hand-typed coverage figures in docs; no error.Message in samples; docs-writer owns docs/ and READMEs.
+REFERENCE FILES: docs/testing/coverage-measurement-methodology.md, src/Encina.GraphQL/README.md, changelog.d/README.md
+```
+
+</details>
+
+## Research
+
+### Relevant Standards & Specifications
+
+| Standard | Relevance |
+|----------|-----------|
+| GraphQL specification (October 2021), errors and `extensions` | Error shape and `extensions.code` |
+| `graphql-transport-ws` protocol | Subscription transport; identity per connection |
+| Relay cursor connections specification | Already followed by `Pagination/` |
+| ADR-062 | `ErrorCategory` to `extensions.code` |
+
+### Existing Encina Infrastructure to Leverage
+
+| Component | Location | Usage |
+|-----------|----------|-------|
+| `GraphQLEncinaBridge` | `src/Encina.GraphQL/GraphQLMediatorBridge.cs` | Query and mutation dispatch with timeout |
+| `Connection<T>`, `Edge<T>`, `ConnectionExtensions` | `src/Encina.GraphQL/Pagination/` | Reused unchanged |
+| `UseEncinaContext()` / `IRequestContextAccessor` | `src/Encina.AspNetCore/`, `src/Encina/Abstractions/` | Identity, tenant, idempotency key |
+| `SignalROptions.AllowRequest` | `src/Encina.SignalR/SignalROptions.cs` | Exposure model to copy |
+| `ErrorCategory` | `src/Encina/Errors/ErrorCategory.cs` | Via #3429 |
+| `INotificationHandler<T>`, `IEncina.Publish` | `src/Encina` | Subscription source |
+
+### Event ID Allocation
+
+| Package | Range | Notes |
+|---------|-------|-------|
+| `Encina.GraphQL` | existing `GraphQL` 4550-4599 (`EventIdRanges.GraphQL`) | 4550-4557 used; this plan takes 4558-4563 (confirm at brief time: #622 may claim ids if its Design Choice 3 adds a check). #4007 TR-2 moves the range to 40450-40499; if merged first, use the same offsets there. No new range, so no registry row |
+
+### Estimated File Count
+
+| Category | Files | Notes |
+|----------|------:|-------|
+| Production (new) | 7 | registry, schema, loader, subscriptions |
+| Production (modified) | 6 | options, DI, bridge, log, csproj |
+| Tests and manifest | 20 | unit, guard, property, integration, justifications |
+| Documentation and metadata | 10 | README, feature page, ADR, changelog |
+
+## Combined AI Agent Prompts
+
+<details>
+<summary><strong>Combined prompt for all phases</strong></summary>
+
+```text
+PROJECT CONTEXT: Encina, .NET 11 / C# 14, pre-1.0, Railway Oriented Programming. Issue #195, blocked by spike #3400, #3429 (error mapping) and, for streaming-based subscriptions, #4897.
+IMPLEMENTATION OVERVIEW: (G1) exposure registry and live options; (G2) schema fields and resolvers with identity; (G3) EncinaBatchDataLoader; (G4) subscriptions, remove SubscribeAsync; (G5) documentation. One pull request per group, at most 15 files and 1,500 lines.
+KEY PATTERNS: deny by default; no error.Message in responses; ForLogging() for exceptions; IEncina.Send with the request context; no duplicate spans over #725; guard tests for every public parameter; per-file numeric targets from Phase 6.
+REFERENCE FILES: src/Encina.GraphQL/, src/Encina.SignalR/SignalROptions.cs, docs/architecture/adr/062-error-category-contract.md, docs/plans/transport-opentelemetry-implementation-plan-725.md
+```
+
+</details>
+
+## Cross-Cutting Integration Matrix
+
+| # | Function | Status | Notes |
+|---|----------|--------|-------|
+| 1 | Caching | ❌ | Query caching is applied by the request pipeline behind `Send`; the GraphQL layer adds nothing |
+| 2 | OpenTelemetry | ✅ | Bridge spans from #725; subscription span and counter (Phase 5) |
+| 3 | Structured Logging | ✅ | Ids 4558-4563 (Phase 2 and 4) |
+| 4 | Health Checks | ⏭️ | No external dependency; #622 Design Choice 3 owns whether GraphQL gets a check |
+| 5 | Validation | ✅ | GraphQL type checks plus the request pipeline validators on `Send` |
+| 6 | Resilience | ⏭️ | #745 |
+| 7 | Distributed Locks | ❌ | Stateless request layer |
+| 8 | Transactions | ❌ | The transaction behavior of the request pipeline applies to mutations already |
+| 9 | Idempotency | ✅ | `X-Idempotency-Key` reaches the context through `UseEncinaContext()`; Inbox applies it (test in Phase 5) |
+| 10 | Multi-Tenancy | ✅ | Tenant from the context; subscription topics and filters per tenant (Phase 4) |
+| 11 | Module Isolation | ❌ | Exposure is per type by the host; module scoping happens in the handler pipeline |
+| 12 | Audit Trail | ✅ | Queries and mutations pass the audit behaviors of `Send`; stream-based subscriptions wait for #4897 twins |
+
+## Prerequisites & Dependencies
+
+| Item | State on 2026-12-08 | Effect |
+|------|---------------------|--------|
+| #3400 (shape of the package, `SubscribeAsync`) | Open, `needs-decision` | **Blocks all phases** (Dilemmas 1 and 2) |
+| #3429 (error mapping); #3396 asks for the same | Open | Blocks phases 2 to 4 |
+| #4897 (`IEncina.Stream` skips gates; maintainer decision D3: refuse first, then stream twins) | Open | Blocks Dilemma 5 b) |
+| #725 (transport spans) | Planned | Phase 5 order |
+| #3392, #1396, #3391 | Open | Coordinate file renames, README, package references |
+| #745 (resilience), #622 (health checks) | Open | Deferred items |
+| #3170 (Native AOT) | Open | Input to Dilemma 4 |
+| #257 (bidirectional streaming) | Open | Not needed: GraphQL has no client streaming |
+
+## Next Steps
+
+1. Answer #3400 (Dilemma 1, then 2); answer Dilemmas 3 to 8 when work on #195 starts and record them in a `## Maintainer Decisions` section.
+2. Add a comment on #195 linking this plan and noting that acceptance criterion "RequestContext propagation" is covered by phase 2.
+3. Close #3396 as a duplicate of #3429 when the maintainer agrees.
