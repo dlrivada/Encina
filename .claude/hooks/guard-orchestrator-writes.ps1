@@ -61,6 +61,8 @@
 #     .github/scripts/*.cs), which the orchestrator runs by design and which legitimately mentions src/ or
 #     tests/ in template guidance or search regexes while writing only under artifacts/ or its own temp
 #     workspace (#1368, #1380).
+#     Also exempt, by command shape as well as by path: the routine runs of tools/ai/priority/score-issues.ps1
+#     that pass no parameter able to redirect its writes (Test-RoutineScoreRun in _write-targets.ps1, #4001).
 # The commands of a `pwsh -Command` / `bash -c` wrapper are analysed like the others.
 # A relative script path whose launching base is unknown (an earlier `Set-Location $var`) is resolved against the
 # checkout root of the payload cwd (#3600) and judged on its text, but never sanctioned by path, with its relative
@@ -393,7 +395,8 @@ try {
         # command may run the old text before it rewrites it, or append to it), so each is judged; a script the
         # command writes is never sanctioned, since the sanction covers the repository's own file, not new text.
         $scriptLocation = Get-RepoLocation $s.Full $layout
-        $sanctioned = $own.Count -eq 0 -and -not $fallbackUsed -and $null -ne $scriptLocation -and (Test-ScriptIsSanctioned $s.Full $scriptLocation.Root)
+        $sanctioned = $own.Count -eq 0 -and -not $fallbackUsed -and $null -ne $scriptLocation -and ((Test-ScriptIsSanctioned $s.Full $scriptLocation.Root) -or
+            ($tool -eq 'PowerShell' -and (Test-RoutineScoreRun $command ([string]$payload.cwd) $s.Full $layout)))
         # An append leaves the old text in place, so old and new are judged as one script too (two harmless halves
         # can write src/ together).
         $candidates = [System.Collections.Generic.List[string]]::new()

@@ -137,14 +137,14 @@ What exists today (verified on `origin/main` `3c2a3670e`):
 
 ### Options Considered
 
-The #590 plan names no code for an `AddAsync` of an existing id.
+The #590 plan names `routingslip.already_exists` for a reported duplicate and leaves the behaviour of `AddAsync` on an existing id to this choice.
 
-`routingslip.already_exists` does not exist in `RoutingSlipErrorCodes` and the #590 plan does not mention it, so some pull request has to own it.
+`routingslip.already_exists` does not exist in `RoutingSlipErrorCodes` yet, so some pull request has to own it.
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `AddAsync` of an existing id returns `routingslip.already_exists` (`AlreadyExists`), owned by #590: its plan is amended before #590 P1 is briefed, so P1 adds the code, the category, the contract fact and the fake, and the database stores follow. `UpdateAsync` of an unknown id returns `routingslip.not_found` (`NotFound`); `GetAsync` of an unknown id is an empty success** | Lost or repeated writes are visible; one behaviour from the first store | A redelivered add is an error the caller handles; #590 must be amended |
-| **B) The same behaviour, added by a core pull request of this plan before pull request 1** | #590 unchanged | If #590 stores have merged, that pull request must change each of them too |
+| **A) `AddAsync` of an existing id returns `routingslip.already_exists` (`AlreadyExists`), owned by #590: its plan already carries the recommended path (amended 2026-12-07), so P1 adds the code, the category, the contract fact and the fake, and the database stores follow. `UpdateAsync` of an unknown id returns `routingslip.not_found` (`NotFound`); `GetAsync` of an unknown id is an empty success** | Lost or repeated writes are visible; one behaviour from the first store | A redelivered add is an error the caller handles |
+| **B) The same behaviour, added by a core pull request of this plan before pull request 1** | #590 pull requests carry no duplicate-add work | If #590 stores have merged, that pull request must change each of them too |
 | **C) A repeated add succeeds without change** | Redeliveries are invisible; no new code | A different payload under the same id is dropped silently |
 
 ### Chosen Option: **A — report, owned by #590** (recommended, pending the maintainer)
@@ -549,8 +549,8 @@ REFERENCE FILES:
 | #590 contract (P1) and startup check (P3) | Open, plan merged | Hard |
 | #762 members | Open, plan merged | Hard (or through #590 P1) |
 | #590 decorator and health check (P11) | Open | Matrix rows 2 and 4 hold once merged; the health check type must exist before pull request 3 |
-| `routingslip.already_exists` in the #590 contract (Design Choice 6 A) | Not in the #590 plan | Amend that plan before #590 P1 is briefed |
-| #590 plan error categories | Open | It gives `FailedPrecondition` to routing slip codes, which ADR-062 R2 forbids until #3420; to be corrected before #590 P1 is briefed |
+| `routingslip.already_exists` in the #590 contract (Design Choice 6 A) | Named in the #590 plan, not yet in code | Answer Design Choice 6 before #590 P1 is briefed |
+| #590 plan error categories | Aligned with ADR-062 (amended 2026-12-07) | No routing slip code uses `FailedPrecondition` |
 | #1513 ADR-027 correction | Open | Independent |
 
 ---

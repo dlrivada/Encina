@@ -140,46 +140,122 @@ public sealed class AdoMySqlDeadLetterStoreGuardTests : DeadLetterStoreGuardTest
     public void Constructor_InvalidTableName_Throws() => Should.Throw<ArgumentException>(() => new AdoMySqlStore(new MySqlConnection(), "bad name; drop"));
 }
 
-public sealed class DapperSqlServerDeadLetterStoreGuardTests : DeadLetterStoreGuardTests
+/// <summary>
+/// The Dapper stores additionally pin the <see cref="ArgumentException.ParamName"/> of every argument check.
+/// </summary>
+public abstract class DapperDeadLetterStoreGuardTestsBase : DeadLetterStoreGuardTests
+{
+    /// <summary>Builds the provider's store with the given constructor arguments.</summary>
+    protected abstract IDeadLetterStore Construct(System.Data.IDbConnection connection, string tableName);
+
+    /// <summary>An unopened connection of the provider.</summary>
+    protected abstract System.Data.IDbConnection CreateConnection();
+
+    [Fact]
+    public void Constructor_NullConnection_Throws()
+        => Should.Throw<ArgumentNullException>(() => Construct(null!, "DeadLetterMessages")).ParamName.ShouldBe("connection");
+
+    [Fact]
+    public void Constructor_NonDbConnection_Throws()
+        => Should.Throw<ArgumentException>(() => Construct(Substitute.For<System.Data.IDbConnection>(), "DeadLetterMessages"))
+            .ParamName.ShouldBe("connection");
+
+    [Fact]
+    public void Constructor_NullTableName_Throws()
+        => Should.Throw<ArgumentNullException>(() => Construct(CreateConnection(), null!)).ParamName.ShouldBe("tableName");
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("bad name; drop")]
+    public void Constructor_InvalidTableName_Throws(string tableName)
+        => Should.Throw<ArgumentException>(() => Construct(CreateConnection(), tableName)).ParamName.ShouldBe("tableName");
+
+    [Fact]
+    public async Task AddAsync_NullMessage_NamesTheMessageParameter()
+        => (await Should.ThrowAsync<ArgumentNullException>(() => CreateStore().AddAsync(null!))).ParamName.ShouldBe("message");
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public async Task AddAsync_NullOrEmptySourceMessageId_NamesTheProperty(string? sourceMessageId)
+    {
+        var message = Substitute.For<IDeadLetterMessage>();
+        message.SourceMessageId.Returns(sourceMessageId!);
+
+        var exception = await Should.ThrowAsync<ArgumentException>(() => CreateStore().AddAsync(message));
+
+        exception.ParamName.ShouldBe("message.SourceMessageId");
+    }
+
+    [Fact]
+    public async Task Operations_EmptyMessageId_NameTheMessageIdParameter()
+    {
+        var store = CreateStore();
+        Func<Task>[] operations =
+        [
+            () => store.GetAsync(Guid.Empty),
+            () => store.TryClaimForReplayAsync(Guid.Empty, DateTime.UnixEpoch),
+            () => store.MarkAsReplayedAsync(Guid.Empty, "replay.succeeded"),
+            () => store.DeleteAsync(Guid.Empty)
+        ];
+
+        foreach (var operation in operations)
+        {
+            (await Should.ThrowAsync<ArgumentOutOfRangeException>(operation)).ParamName.ShouldBe("messageId");
+        }
+    }
+
+    [Theory]
+    [InlineData(-1, 10, "skip")]
+    [InlineData(0, 0, "take")]
+    [InlineData(0, -5, "take")]
+    [InlineData(0, DeadLetterStoreLimits.MaxPageSize + 1, "take")]
+    public async Task GetMessagesAsync_SkipOrTakeOutOfRange_NamesTheParameter(int skip, int take, string paramName)
+        => (await Should.ThrowAsync<ArgumentOutOfRangeException>(() => CreateStore().GetMessagesAsync(null, skip, take)))
+            .ParamName.ShouldBe(paramName);
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task MarkAsReplayedAsync_BlankOutcome_NamesTheReplayResultParameter(string? replayResult)
+        => (await Should.ThrowAsync<ArgumentException>(() => CreateStore().MarkAsReplayedAsync(Guid.NewGuid(), replayResult!)))
+            .ParamName.ShouldBe("replayResult");
+
+    [Fact]
+    public async Task DeleteManyAsync_NullFilter_NamesTheFilterParameter()
+        => (await Should.ThrowAsync<ArgumentNullException>(() => CreateStore().DeleteManyAsync(null!))).ParamName.ShouldBe("filter");
+}
+
+public sealed class DapperSqlServerDeadLetterStoreGuardTests : DapperDeadLetterStoreGuardTestsBase
 {
     protected override IDeadLetterStore CreateStore() => new DapperSqlServerStore(new SqlConnection());
 
-    [Fact]
-    public void Constructor_NullConnection_Throws() => Should.Throw<ArgumentNullException>(() => new DapperSqlServerStore(null!));
+    protected override System.Data.IDbConnection CreateConnection() => new SqlConnection();
 
-    [Fact]
-    public void Constructor_NonDbConnection_Throws() => Should.Throw<ArgumentException>(() => new DapperSqlServerStore(Substitute.For<System.Data.IDbConnection>()));
-
-    [Fact]
-    public void Constructor_InvalidTableName_Throws() => Should.Throw<ArgumentException>(() => new DapperSqlServerStore(new SqlConnection(), "bad name; drop"));
+    protected override IDeadLetterStore Construct(System.Data.IDbConnection connection, string tableName)
+        => new DapperSqlServerStore(connection, tableName);
 }
 
-public sealed class DapperPostgreSqlDeadLetterStoreGuardTests : DeadLetterStoreGuardTests
+public sealed class DapperPostgreSqlDeadLetterStoreGuardTests : DapperDeadLetterStoreGuardTestsBase
 {
     protected override IDeadLetterStore CreateStore() => new DapperPostgreSqlStore(new NpgsqlConnection());
 
-    [Fact]
-    public void Constructor_NullConnection_Throws() => Should.Throw<ArgumentNullException>(() => new DapperPostgreSqlStore(null!));
+    protected override System.Data.IDbConnection CreateConnection() => new NpgsqlConnection();
 
-    [Fact]
-    public void Constructor_NonDbConnection_Throws() => Should.Throw<ArgumentException>(() => new DapperPostgreSqlStore(Substitute.For<System.Data.IDbConnection>()));
-
-    [Fact]
-    public void Constructor_InvalidTableName_Throws() => Should.Throw<ArgumentException>(() => new DapperPostgreSqlStore(new NpgsqlConnection(), "bad name; drop"));
+    protected override IDeadLetterStore Construct(System.Data.IDbConnection connection, string tableName)
+        => new DapperPostgreSqlStore(connection, tableName);
 }
 
-public sealed class DapperMySqlDeadLetterStoreGuardTests : DeadLetterStoreGuardTests
+public sealed class DapperMySqlDeadLetterStoreGuardTests : DapperDeadLetterStoreGuardTestsBase
 {
     protected override IDeadLetterStore CreateStore() => new DapperMySqlStore(new MySqlConnection());
 
-    [Fact]
-    public void Constructor_NullConnection_Throws() => Should.Throw<ArgumentNullException>(() => new DapperMySqlStore(null!));
+    protected override System.Data.IDbConnection CreateConnection() => new MySqlConnection();
 
-    [Fact]
-    public void Constructor_NonDbConnection_Throws() => Should.Throw<ArgumentException>(() => new DapperMySqlStore(Substitute.For<System.Data.IDbConnection>()));
-
-    [Fact]
-    public void Constructor_InvalidTableName_Throws() => Should.Throw<ArgumentException>(() => new DapperMySqlStore(new MySqlConnection(), "bad name; drop"));
+    protected override IDeadLetterStore Construct(System.Data.IDbConnection connection, string tableName)
+        => new DapperMySqlStore(connection, tableName);
 }
 
 public sealed class EntityFrameworkDeadLetterStoreGuardTests : DeadLetterStoreGuardTests
@@ -259,6 +335,21 @@ public sealed class DeadLetterMessageFactoryGuardTests
     {
         provider.ShouldNotBeNullOrEmpty();
         Should.Throw<ArgumentNullException>(() => factory.Create(null!));
+    }
+
+    public static TheoryData<string, IDeadLetterMessageFactory> DapperFactories => new()
+    {
+        { "Dapper.SqlServer", new DapperSqlServerFactory() },
+        { "Dapper.PostgreSQL", new DapperPostgreSqlFactory() },
+        { "Dapper.MySQL", new DapperMySqlFactory() }
+    };
+
+    [Theory]
+    [MemberData(nameof(DapperFactories))]
+    public void Create_NullData_NamesTheDataParameter(string provider, IDeadLetterMessageFactory factory)
+    {
+        provider.ShouldNotBeNullOrEmpty();
+        Should.Throw<ArgumentNullException>(() => factory.Create(null!)).ParamName.ShouldBe("data");
     }
 
     [Theory]

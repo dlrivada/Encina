@@ -22,6 +22,7 @@ public class InMemoryAuditLogStoreGuardTests
 
         // Assert
         exception.ParamName.ShouldBe("entry");
+        store.GetTotalCount().ShouldBe(0);
     }
 
     #endregion

@@ -83,11 +83,11 @@
       "reason": "Abstract/base store with mockeable deps",
       "targets": {
         "unit": 80,
-        "guard": 20
+        "guard": 25
       },
       "justifications": {
         "unit": "InMemoryAuditLogStoreTests run every public method and the history ordering by timestamp; the id tiebreak is covered by InMemoryAuditStoresStableOrderTests; the assembly is absent from the local cobertura output so no measured figure exists yet.",
-        "guard": "InMemoryAuditLogStoreGuardTests assert the argument validation of every public method; no local measured figure (assembly absent from the cobertura output)."
+        "guard": "InMemoryAuditLogStoreGuardTests assert every argument check and that a rejected entry stores nothing (measured 29.63% in Release); the append, history ordering and Clear bodies take no further argument check and belong to the unit flag."
       }
     },
     "BoundedContext.cs": {
@@ -335,7 +335,13 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "guard": 25
+      },
+      "justifications": {
+        "guard": "DomainDslGuardTests reach the builder rule checks, the DSL extension checks, the range checks of the value types and the MissingValue and ValidationFailed errors behind the null-value results (measured 27.98% in Release); the BusinessRulesViolated and InvalidState errors, value-type operators and range operations check no argument and stay uncovered."
+      }
     },
     "DomainEventCollector.cs": {
       "defaultTests": [
@@ -557,7 +563,13 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "guard": 15
+      },
+      "justifications": {
+        "guard": "PortsAndAdaptersGuardTests reach the logger, operation and registration null checks (measured 15.31% in Release); the execute try/catch paths, error factories and assembly scanning stay uncovered."
+      }
     },
     "QuerySpecificationKeysetExtensions.cs": {
       "defaultTests": [
@@ -613,7 +625,13 @@
         "guard"
       ],
       "defaultRule": "*Mapper.cs",
-      "reason": "Data mapping logic"
+      "reason": "Data mapping logic",
+      "targets": {
+        "guard": 10
+      },
+      "justifications": {
+        "guard": "ResultMapperGuardTests reach the mapper extension and registration null checks and the TryMap null result (measured 11.11% in Release); the mapping loops, composition, error factories and assembly scanning stay uncovered."
+      }
     },
     "Sharding/IShardedSpecificationSupport.cs": {
       "defaultTests": [
@@ -629,7 +647,13 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "guard": 10
+      },
+      "justifications": {
+        "guard": "ScatterGatherResultMergerGuardTests reach the null and page-range checks of both merge methods (measured 14.63% in Release); merging, ordering and paging check no argument and stay uncovered."
+      }
     },
     "Sharding/ShardedSpecificationExtensions.cs": {
       "defaultTests": [
