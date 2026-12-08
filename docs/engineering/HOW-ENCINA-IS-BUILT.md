@@ -91,7 +91,7 @@ Two models share the work ([`ai-task-routing.md`](ai-task-routing.md) §1 to §3
 
 | | Paid frontier model | Free local model |
 |---|---|---|
-| What | Claude (the maintainer's subscription) | Qwen 3.8 27B served by `llama-server` (llama.cpp, CUDA) on the maintainer's workstation |
+| What | Claude (the maintainer's subscription) | Muse Glimmer 30B served by `llama-server` (llama.cpp, CUDA) on the maintainer's workstation (Qwen 3.8 27B until 2026-12-08, see [the model selection record](local-ai-model-selection-2026-12.md)) |
 | Cost of a token | Paid, budgeted | Zero |
 | Used for | Specifying, deciding, verifying, adversarial review, anything where an error is expensive | Bulk reading, classification, summaries, mechanical fixes, first drafts, coverage tests from a precise brief |
 | Selection rule | Low volume, high cost of error | High volume, low cost of error |
