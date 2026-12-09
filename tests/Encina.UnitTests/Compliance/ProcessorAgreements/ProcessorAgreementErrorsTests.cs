@@ -274,6 +274,45 @@ public class ProcessorAgreementErrorsTests
         error.GetCode().IfNone("").ShouldBe(ProcessorAgreementErrors.ValidationFailedCode);
         error.Message.ShouldContain(processorId);
         error.Message.ShouldContain(message);
+        error.GetCategory().ShouldBe(ErrorCategory.Forbidden);
+    }
+
+    #endregion
+
+    #region InvalidStateTransition
+
+    [Fact]
+    public void InvalidStateTransition_ReturnsInternalErrorWithFixedMessage()
+    {
+        // Act
+        var error = ProcessorAgreementErrors.InvalidStateTransition("rec-1", "TerminateDPA");
+
+        // Assert
+        error.GetCode().IfNone("").ShouldBe(ProcessorAgreementErrors.InvalidStateTransitionCode);
+        error.GetCategory().ShouldBe(ErrorCategory.Internal);
+        error.Message.ShouldContain("rec-1");
+        error.Message.ShouldContain("TerminateDPA");
+        error.Message.ShouldNotContain("invalid", Case.Insensitive);
+        error.Message.ShouldNotContain("validation", Case.Insensitive);
+        error.GetDetails()["recordId"].ShouldBe("rec-1");
+        error.GetDetails()["operation"].ShouldBe("TerminateDPA");
+    }
+
+    #endregion
+
+    #region InvalidProcessorReference
+
+    [Fact]
+    public void InvalidProcessorReference_ReturnsInternalErrorNamingTheReference()
+    {
+        // Act
+        var error = ProcessorAgreementErrors.InvalidProcessorReference("not-a-guid");
+
+        // Assert
+        error.GetCode().IfNone("").ShouldBe(ProcessorAgreementErrors.InvalidProcessorReferenceCode);
+        error.GetCategory().ShouldBe(ErrorCategory.Internal);
+        error.Message.ShouldContain("not-a-guid");
+        error.GetDetails()["processorId"].ShouldBe("not-a-guid");
     }
 
     #endregion
@@ -294,6 +333,8 @@ public class ProcessorAgreementErrorsTests
     [InlineData(nameof(ProcessorAgreementErrors.SCCRequiredCode), "processor.scc_required")]
     [InlineData(nameof(ProcessorAgreementErrors.StoreErrorCode), "processor.store_error")]
     [InlineData(nameof(ProcessorAgreementErrors.ValidationFailedCode), "processor.validation_failed")]
+    [InlineData(nameof(ProcessorAgreementErrors.InvalidStateTransitionCode), "processor.invalid_state_transition")]
+    [InlineData(nameof(ProcessorAgreementErrors.InvalidProcessorReferenceCode), "processor.invalid_processor_reference")]
     public void ErrorCodeConstant_ShouldHaveExpectedValue(string fieldName, string expectedValue)
     {
         // Act

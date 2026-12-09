@@ -71,7 +71,8 @@ public sealed class ComplianceB1ErrorCategoryTests
         yield return R("NIS2.IncidentReportFailed", NIS2Errors.IncidentReportFailed(id, "r", ex), NIS2Errors.IncidentReportFailedCode, ErrorCategory.Internal, 500);
         yield return R("NIS2.AllPhasesComplete (held D30)", NIS2Errors.AllPhasesComplete(id), NIS2Errors.AllPhasesCompleteCode, ErrorCategory.Internal, 500);
         yield return R("NIS2.ManagementAccountabilityMissing", NIS2Errors.ManagementAccountabilityMissing(), NIS2Errors.ManagementAccountabilityMissingCode, ErrorCategory.Internal, 500);
-        yield return R("NIS2.PipelineBlocked (held D28)", NIS2Errors.PipelineBlocked("r", "why"), NIS2Errors.PipelineBlockedCode, ErrorCategory.Internal, 500);
+        yield return R("NIS2.SupplyChainBlocked", NIS2Errors.SupplyChainBlocked("r", "s"), NIS2Errors.SupplyChainBlockedCode, ErrorCategory.Forbidden, 403);
+        yield return R("NIS2.CheckFailed", NIS2Errors.CheckFailed("r", ex), NIS2Errors.CheckFailedCode, ErrorCategory.Internal, 500);
     }
 
     [Fact]
@@ -98,7 +99,8 @@ public sealed class ComplianceB1ErrorCategoryTests
     public void Rows_CoverEveryCategorizedCall()
     {
         // One row per declared call: 35 categorized by #4708 (the 36th call, nis2.mfa_required, stays
-        // uncategorized for #3420) plus gdpr.subject_id_missing (#4777).
-        Rows().Count().ShouldBe(36);
+        // uncategorized for #3420) plus gdpr.subject_id_missing (#4777), plus one for the split of
+        // nis2.pipeline_blocked into two codes (#4781).
+        Rows().Count().ShouldBe(37);
     }
 }
