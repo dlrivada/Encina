@@ -77,7 +77,7 @@ Codes of the modules (`dsr.*`, `breach.*`, `crypto.*`) pass through unchanged; a
 
 ## Design Choices
 
-Choices 1 to 9 are Dilemmas (1 to 5 are the issue's D1 to D5, with the same numbers; 6 to 9 are raised by this plan). Choices 10 to 13 are Settled or Trivial. The phases are written for the recommended options. Every Dilemma is answered by the maintainer when work starts.
+Choices 1 to 9 are Dilemmas (1 to 5 are the issue's D1 to D5, with the same numbers; 6 to 9 are raised by this plan). Choices 10 to 14 are Settled or Trivial. The phases are written for the recommended options. Every Dilemma is answered by the maintainer when work starts.
 
 <details>
 <summary><strong>1. (D1) Which path `gdpr erase` takes</strong></summary>
@@ -349,6 +349,27 @@ Choices 1 to 9 are Dilemmas (1 to 5 are the issue's D1 to D5, with the same numb
 
 </details>
 
+<details>
+<summary><strong>14. Permission names</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) One closed permission per command shaped like `CommandPermissions.PlatformOperator`: `encina.compliance.gdpr.export`, `encina.compliance.gdpr.erase`, `encina.compliance.ropa`, `encina.compliance.breach.timeline`, `encina.compliance.aiact.inventory`** | The contract requires a closed per-command value and rejects a blank one; matches the sibling plans | None |
+| B) One shared permission for the group | Fewer values | The contract is per command |
+
+### Chosen Option: **A**
+
+### Rationale
+
+- A worker does not invent the strings; they are constants of each package's options or descriptors file.
+
+**Class:** Trivial
+**Settled by:** the #2983 plan, "The shared command contract" (closed per-command permission; `CommandPermissions.PlatformOperator`)
+
+</details>
+
 ---
 
 ## Implementation Phases
@@ -382,13 +403,13 @@ REFERENCE FILES: src/Encina/Diagnostics/EventIdRanges.cs; docs/engineering/event
 
 ### Phase 2a: `gdpr export` and the shared DSR command infrastructure (PR 2a)
 
-> **Size**: 13 files (csproj, 4 sources, registration edit, options edit, PublicAPI, manifest, `EncinaEventIdAllocationTests.cs` edit, 3 test classes, changelog), about 900 lines.
+> **Size**: 14 files (csproj, 4 sources, registration edit, options edit, PublicAPI, manifest, `EncinaEventIdAllocationTests.cs` edit, 3 test classes, changelog), about 900 lines.
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
 1. `src/Encina.Compliance.DataSubjectRights/Encina.Compliance.DataSubjectRights.csproj`: references to `Encina.Cli.Abstractions` and `Encina.DistributedLock` (the lock of Dilemma D8; `Encina.DistributedLock` references only `Encina` and `Encina.Messaging`, so there is no cycle; the #2611 plan adds the same reference to `Encina.Marten`).
-2. `Cli/GdprExportCommand.cs` (`IEncinaQueryCommand`; `ExecuteAsync` reads and verifies the request (choice 2, no state change), calls `HandleAccessAsync` and `IDataPortabilityExporter.ExportAsync`, returns rows (counts per category) and one `Sensitive` `CommandDocument`), `Cli/DsrCliDescriptors.cs` (internal: the `CommandDescriptor` values, `Module = "Encina.Compliance.DataSubjectRights"`, `Permission` per command from the module's options (the closed permission names are made when the #2983 Dilemmas are answered), `Tenancy = Tenant`, `Category = CommandCategories.Compliance`, `Irreversible` and `ReadsPersonalData`), `Cli/DsrCliErrors.cs` (internal factories for the DSR codes of this plan, including `request_mismatch`, `lock_unavailable`), `Diagnostics/DsrCliLogMessages.cs` (`[LoggerMessage]`, 70350 to 70354: started, finished with counts, export produced, request refused by code, lock unavailable).
+2. `Cli/GdprExportCommand.cs` (`IEncinaQueryCommand`; `ExecuteAsync` reads and verifies the request (choice 2, no state change), calls `HandleAccessAsync` and `IDataPortabilityExporter.ExportAsync`, returns rows (counts per category) and one `Sensitive` `CommandDocument`), `Cli/DsrCliDescriptors.cs` (internal: the `CommandDescriptor` values, `Module = "Encina.Compliance.DataSubjectRights"`, `Permission` per command from choice 14 (`encina.compliance.gdpr.export`, `encina.compliance.gdpr.erase`), `Tenancy = Tenant`, `Category = CommandCategories.Compliance`, `Irreversible` and `ReadsPersonalData`), `Cli/DsrCliErrors.cs` (internal factories for the DSR codes of this plan, including `request_mismatch`, `lock_unavailable`), `Diagnostics/DsrCliLogMessages.cs` (`[LoggerMessage]`, 70350 to 70354: started, finished with counts, export produced, request refused by code, lock unavailable).
 3. `ServiceCollectionExtensions.cs` (`AddEncinaDataSubjectRights`): `services.AddEncinaCommand<GdprExportCommand>(descriptor)`; `DataSubjectRightsOptions.cs` edit for the permissions; `PublicAPI.Unshipped.txt` (options members only; the commands are `internal sealed`), manifest `.github/coverage-manifest/Encina.Compliance.DataSubjectRights.json`, `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs` (`AssemblyRanges`: `Encina.Compliance.DataSubjectRights` with `CliComplianceDSR`; this PR is the first with EventIds in that range).
 4. Tests: `tests/Encina.UnitTests/Compliance/DataSubjectRights/Cli/GdprExportCommandTests.cs` (request states, mismatch of subject, right and tenant, held lock, no provider registered, text formats only), `tests/Encina.GuardTests/Compliance/DataSubjectRights/DsrCliGuardTests.cs` (null invocation, null service arguments, blank values), `tests/Encina.ContractTests/Compliance/DataSubjectRights/DsrCommandContractTests.cs` (registration with `EnableEncinaCommands`, `ValidateOnBuild` and `ValidateScopes`; descriptor `ReadsPersonalData`). Changelog fragment `changelog.d/2612-gdpr-export-command.added.md`.
 
