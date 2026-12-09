@@ -1,0 +1,697 @@
+# Implementation Plan: Audit events for denied tenant-boundary checks (tenant gate, validation, ownership and the messaging dispatch guard)
+
+> **Issue**: [#4997](https://github.com/dlrivada/Encina/issues/4997)
+> **Type**: Feature (follow-up of the multi-tenancy family: the plans of #346, #338, #304, #125 and #385 defer their "Audit Trail" row to this issue)
+> **Complexity**: Medium (3 phases of code, 1 wiring phase, 1 testing and documentation phase, 6 worker pull requests)
+> **Estimated Scope**: ~9 production files in new code, ~12 edited files of the four controls, ~24 test files, ~8 metadata and documentation files
+> **Related plans** (cited by issue number): #346 (the tenant gate), #338 (existence and status of the tenant), #304 (ownership validation), #125 (messaging dispatch guard), #385 (EF filter and the security guide), #798 (audit and ABAC tenant scoping), #1257 (shared tenant-scope primitive), #3748 (audited platform-operator path), #2676 (tenant telemetry helper)
+
+---
+
+## Summary
+
+#4997 asks for one audit event each time a tenant-boundary control refuses an operation: the tenant gate (#346), the tenant existence and status validation (#338), the ownership validation (#304) and the messaging dispatch guard (#125). The four plans are merged and each one counts and logs its denial and defers the audit event here, because `Encina.Tenancy` and `Encina.Messaging` do not depend on `Encina.Security.Audit` (`IOperationAuditStore`). This plan adds **one small contract in the core assembly, a shared failure-handling helper, an adapter over the existing `IOperationAuditStore`, and the calls from the four controls**, so no control depends on a storage package.
+
+**State of the code on `84323ad86` (current `origin/main`; the cited files were read on it).**
+
+| Piece | State | Evidence |
+|-------|-------|----------|
+| The four controls (`TenantGatePipelineBehavior`, `TenantValidationPipelineBehavior`, `TenantOwnershipPipelineBehavior`, `TenantDispatchGuard`) | **Planned, not in `src/`**: a grep of `src/` for the four class names and for `ITenantScopeResolver` finds nothing | `docs/plans/tenant-pipeline-gate-implementation-plan-346.md`, `tenant-validation-behavior-implementation-plan-338.md`, `tenant-ownership-validation-implementation-plan-304.md`, `tenant-dispatch-guard-implementation-plan-125.md` |
+| `IOperationAuditStore.RecordAsync(OperationAuditEntry, CancellationToken)` returning `ValueTask<Either<EncinaError, Unit>>` | Done; 3 ADO.NET, 3 Dapper, 3 EF Core, MongoDB, Marten and in-memory implementations | `src/Encina.Security.Audit/Abstractions/IOperationAuditStore.cs`; `Auditing/OperationAuditStoreADO.cs` (3 packages), `OperationAuditStoreDapper.cs` (3), `OperationAuditStoreEF.cs`, `OperationAuditStoreMongoDB.cs`, `src/Encina.Audit.Marten/MartenOperationAuditStore.cs`, `InMemoryOperationAuditStore.cs` |
+| `AuditOutcome.Denied` | Done | `src/Encina.Security.Audit/AuditOutcome.cs` |
+| An audit contract that `Encina.Tenancy` and `Encina.Messaging` can call | **Missing: this plan** | `Encina.Tenancy.csproj` references `Encina` and `Encina.Messaging`; `Encina.Messaging.csproj` references `Encina`; `Encina.Security.Audit.csproj` references `Encina`, `Encina.DomainModeling` and `Encina.Messaging`, and neither Tenancy nor Messaging references it |
+| Audit of denied requests today | Only `AuditPipelineBehavior<,>` writes a generic entry for a command that returns `Left` (outcome `Failure`, the error code in `ErrorMessage`); queries are audited only when included, and `Publish` and the messaging processors run no pipeline | `src/Encina.Security.Audit/AuditPipelineBehavior.cs:127-138`, `:158-195`, `:209-232` |
+| Tenant stored on every audit row | Done (`OperationAuditEntry.TenantId`, filtered in every store's `QueryAsync`); the write and read gate is #798 | `src/Encina.Security.Audit/OperationAuditEntry.cs`, `docs/plans/audit-abac-multitenancy-implementation-plan-798.md` |
+
+**What is missing, by reading the code.** A refused request leaves a counter increment and a log line, both without actor, time or correlation, and neither queryable by an auditor ("which requests were refused for crossing a tenant boundary, for which actor and when"). GDPR Art. 5(2) accountability and SPEC-002 REQ-061 / AC-043 (no operation of tenant A reaches a record of tenant B) are served by recording each refused crossing; the specification does not itself require a denial event, and the issue says so.
+
+**Scope.** `ITenantBoundaryAuditSink`, `TenantBoundaryDenial` and `TenantBoundaryControl` in the core assembly; the failure-handling helper `TenantBoundaryAuditExtensions.TryRecordDeniedAsync`; one counter and two log messages in a new EventId range; the adapter `OperationAuditTenantBoundarySink` over `IOperationAuditStore` and its registration; the calls from the three Tenancy behaviors (and their stream twins) and the dispatch guard; tests of every type the issue lists; documentation. **Out of scope**: the four controls themselves (their plans), the audit store gate of #798, the audited platform-operator path (#3748), durable retry of a failed audit write (follow-up issue file `tenant-boundary-audit-durable-retry`), a per-tenant retention of audit rows (#798's follow-up).
+
+**Affected packages**: `Encina` (core contract, helper, counter, log, EventId range), `Encina.Security.Audit` (adapter and registration, subject to Design Choices 1 and 3), `Encina.Tenancy` (the three behaviors and their stream twins call the helper), `Encina.Messaging` (the dispatch guard calls the helper). **Provider category**: Database (10), through the existing `IOperationAuditStore`; no new store and no provider-specific code, so the adapter is proven on all 10 providers by integration tests rather than re-implemented (see the Provider Matrix in Phase 4).
+
+---
+
+## Design Choices
+
+<details>
+<summary><strong>1. Where the adapter lives (Dilemma D1 of the issue)</strong></summary>
+
+**Class:** Dilemma (recommended, pending the maintainer)
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) In `Encina.Security.Audit`, which references only the core assembly that defines the sink interface (no reference to `Encina.Tenancy`)** | The sink works with whichever audit store the host registered; tenancy users take no audit dependency (pay-for-what-you-use); the core gains one public interface; `Encina.Messaging` is not touched by a package it does not reference | The adapter is a tenancy concept inside the audit package (the package learns the word "tenant boundary") |
+| **B) In `Encina.Tenancy`, which would reference `Encina.Security.Audit`** | One place for the tenancy audit logic | Every tenancy user takes an audit dependency; `Encina.Security.Audit` references `Encina.Messaging`, as `Encina.Tenancy` does, so there is no cycle, but the dispatch guard in `Encina.Messaging` still needs the interface from the core, so B gains nothing for it |
+
+### Chosen Option: **A — The adapter lives in `Encina.Security.Audit`** (recommended, pending the maintainer)
+
+### Rationale
+
+- A wins on the issue's own principle (a host that uses tenancy without audit must not take an audit dependency); B wins if the maintainer wants tenancy and audit always installed together, in which case the same adapter class moves to `Encina.Tenancy` and `Encina.Tenancy.csproj` gains one `ProjectReference`; no other file in this plan changes, because the controls depend only on the core interface.
+
+</details>
+
+<details>
+<summary><strong>2. What the record holds about the tenant (Dilemma D2 of the issue)</strong></summary>
+
+**Class:** Dilemma (recommended, pending the maintainer)
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) The tenant id of the request context on every record, verified or not** | The audit is queryable per tenant for every control; a suspended tenant's own auditor sees the attempts made under its id | It writes a client-supplied value: a probe with random tenant ids creates audit rows under attacker-chosen partitions (unbounded cardinality in the tenant index `IX_OperationAuditEntries_TenantId`); the audit row of a refused id is stored under a partition no real tenant owns |
+| **B) The tenant id only when a previous control verified it: `null` for the gate and the validation, the context tenant for the ownership check and the dispatch guard (the issue's recommendation)** | Nothing client-supplied is recorded; the ownership check runs after the gate (Order 5) and the validation (Order 6), so its tenant is verified | A refused unknown or suspended tenant leaves a row with no tenant (readable only through the operator path under #798); an auditor cannot query "attempts against tenant X" |
+| **C) Never record a tenant** | Simplest; no partition question at all | The rows cannot be filtered per tenant even where the tenant is verified; a tenant cannot see the refusals of its own users |
+
+### Chosen Option: **B — Only a tenant a previous control verified** (recommended, pending the maintainer)
+
+### Rationale
+
+- The field is `TenantBoundaryDenial.TenantId`; each control states in its call which value it passes (Phase 5), so the decision lives in the four call sites and the contract is unchanged by the answer. A wins for deployments where per-tenant audit of probes against a known suspended tenant matters more than partition hygiene; C wins where the audit store has no tenant index and the host wants nothing client-supplied in storage at all.
+- B depends on #798. Its write gate resolves the tenant with `ResolveWrite(entry.TenantId, allowTenantless: true)` and stamps the ambient tenant on the entry, so the ambient tenant wins over the `null` this plan passes. For the gate (no ambient tenant) the row stays tenantless, but for `tenant_not_found` and `tenant_suspended` the ambient tenant is the client-supplied id being refused, and the stamp would write it back, defeating B. Under #798 option A of its Design Choice 6 every tenantless gate row also increments its untenanted-writes counter and logs its warning, and under its option B the write fails `tenant_required` and goes through the audit-failure path of Design Choice 8. Making B hold for the validation control therefore needs one of: the sink writing through the audited operator or system path of #3748 and #3271, an explicit caller-asserted "no tenant" opt-out in #798's gate, or restating B as achievable only for the gate. The maintainer's answers to #798 Design Choice 6 and to this choice are read together when work starts.
+
+</details>
+
+<details>
+<summary><strong>3. How the adapter is switched on (Dilemma)</strong></summary>
+
+**Class:** Dilemma (recommended, pending the maintainer)
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) `AddEncinaAudit` registers the adapter with `TryAddSingleton<ITenantBoundaryAuditSink, ...>()`** | A host that registered operation audit gets denial audit with no extra call to forget; nothing is audited that the host did not already choose to audit; the controls resolve it as an optional dependency | A host that audits commands but does not want a denial stream gets one when it also uses tenancy; the opt-out is to register its own sink first (TryAdd) |
+| **B) A separate `AddEncinaTenantBoundaryAudit()` extension** | Explicit; one extra opt-in per host | Compliance-relevant evidence silently missing when the call is forgotten; one more registration to document and test |
+
+### Chosen Option: **A — Registered by `AddEncinaAudit`** (recommended, pending the maintainer)
+
+### Rationale
+
+- A wins on fail-closed defaults for a compliance control (the evidence is on whenever the audit module is); B wins where denial volume must stay out of the audit store unless asked for. The sink stays optional per host in both: without `AddEncinaAudit` and without a custom sink no sink resolves and the controls deny exactly as before (Design Choice 6).
+
+</details>
+
+<details>
+<summary><strong>4. Relation to the generic entry of `AuditPipelineBehavior`</strong></summary>
+
+**Class:** Dilemma (recommended, pending the maintainer)
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Both entries: the generic one that `AuditPipelineBehavior` writes for an audited command that returned `Left` (its outcome comes from `MapErrorToOutcome`, which reads the error message text, so it may be `Denied` or `Failure`; the code goes in `ErrorMessage`) and the boundary entry (action `TenantBoundaryDenied`, outcome `Denied`), sharing the correlation id** | Covers the cases the behavior does not (queries not included, `Publish`, the messaging processors); a query by action `TenantBoundaryDenied` finds only boundary refusals; no coupling between the two packages | A denied audited command produces two rows |
+| **B) Suppress the boundary entry for a request the audit behavior already records** | One row per denied command | The sink must learn the behavior's private `ShouldAudit` cache and options; the saved row is the less specific one; queries and messaging stay covered only by the boundary entry, so the two paths diverge |
+| **C) Drop the generic entry for tenancy codes and keep only the boundary entry** | One specific row | Changes `AuditPipelineBehavior` for one family of codes; its outcome mapping reads `error.Message` text today (`MapErrorToOutcome`), a separate defect this plan does not fix |
+
+### Chosen Option: **A — Two distinct entries** (recommended, pending the maintainer)
+
+### Rationale
+
+- A wins on independence: the two rows answer two questions ("what did this command do" and "which boundary refused it") and join on `CorrelationId`; B or C win if the maintainer counts audit volume per denied command as the cost to avoid. Admission control (`PipelineStage.Admission`, outside `Audit` in `PipelineStage.cs`) is where a flood is stopped before it reaches either writer.
+
+</details>
+
+<details>
+<summary><strong>5. How the messaging dispatch guard records, given that its `Check` is synchronous</strong></summary>
+
+**Class:** Dilemma (recommended, pending the maintainer)
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) `ITenantDispatchGuard.Check` stays a synchronous decision; each of the five call sites (outbox, scheduling, retry, inbox, saga) awaits `TryRecordDeniedAsync` when it gets a `Left`** | The guard keeps no logger-and-sink dependency and stays a pure function | Five call sites repeat the same three lines, and a sixth caller can forget them (the guard of #125 already holds a logger and a counter, so the dependency count is not the difference) |
+| **B) The guard method becomes `ValueTask<Either<EncinaError, Unit>> CheckAsync(...)` and records the denial itself, reading correlation, actor and tenant from `IRequestContextAccessor`** | One place; the call sites only `await` the check; a database-style synchronous call of the audit store is impossible (`AGENTS.md` section 3: asynchronous with a `CancellationToken`) | Changes the public interface and the constructor planned by #125 (its code is not written; pre-1.0 allows it); the guard now needs the request-context accessor |
+| **C) Keep `Check` and add a second method `RecordDeniedAsync` the callers invoke** | Both pure and async paths | The same forgetting risk as A, plus a larger interface |
+
+### Chosen Option: **B — The guard becomes `CheckAsync` and records** (recommended, pending the maintainer)
+
+### Rationale
+
+- A synchronous `Check` cannot call the sink without blocking on a store call, which is forbidden, so the options differ only in who awaits. B wins on one place for the rule (the plan of #125 already puts the guard in one class so five patterns share it); A wins if the maintainer wants the guard to stay a pure synchronous decision reused where awaiting is unwanted. The change touches #125's `ITenantDispatchGuard` before its code exists, so it is one edit of an interface not yet written, listed in Prerequisites.
+
+</details>
+
+<details>
+<summary><strong>6. The sink is optional per host and the denial never depends on it</strong></summary>
+
+**Class:** Settled
+**Settled by:** `AGENTS.md` section 1 (pay-for-what-you-use: every feature opt-in) and section 3 (compliance and security gates fail closed); the carried "Settled" entry of the issue's Alternatives Considered.
+**Verified:** adversarial-reviewer 2026-12-09
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Controls take an optional `ITenantBoundaryAuditSink?` (default `null`); a denial is decided first, and recording is a step after it** | A host without audit pays nothing; the denial cannot be turned into a pass by an audit problem | `null` means no audit event; the host learns it only from the documentation |
+| **B) A required sink, with a no-op default registered by `AddEncina`** | Controls never see `null` | A registered no-op hides the missing audit; code with no purpose beyond avoiding a null check (`AGENTS.md` section 3: every line serves a purpose) |
+
+### Chosen Option: **A — Optional dependency, decide first, then record**
+
+### Rationale
+
+- Only A keeps both rules: nothing is added for hosts that do not audit, and the denial is decided before the sink is touched. The optional constructor parameter resolves in the container with the default when the type is unregistered, so a DI test with `ValidateOnBuild` and `ValidateScopes` covers both states (Phase 4).
+
+</details>
+
+<details>
+<summary><strong>7. No message text and no tenant or resource value in a log or a counter</strong></summary>
+
+**Class:** Settled
+**Settled by:** `AGENTS.md` section 3 (`EncinaError.Message` never reaches logs, activity tags, health-check results or plaintext storage; record only the error code or the exception type); the carried "Settled" entry of the issue.
+**Verified:** adversarial-reviewer 2026-12-09
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Logs and the counter carry the control, the error code, the request type name and the exception type only; the audit row carries the error code in `ErrorMessage` (as `AuditPipelineBehavior` does) and never `EncinaError.Message`** | Complies; no tenant or resource value can leak through diagnostics | The row says which code, not why in words |
+| **B) Record `EncinaError.Message` for a readable row** | Readable | A message can carry a tenant id or a resource id; forbidden by the rule above |
+
+### Chosen Option: **A — Codes and type names only**
+
+### Rationale
+
+- Only A complies. The counter tag `control` takes one of four constants of `TenantBoundaryControl`, so its cardinality is bounded.
+
+</details>
+
+<details>
+<summary><strong>8. The sink contract, the shared helper and what a failed audit write does</strong></summary>
+
+**Class:** Settled
+**Settled by:** `AGENTS.md` section 3 (Railway Oriented Programming: operations return `Either<EncinaError, T>`; errors are never swallowed in background infrastructure; a `Left` from a store fails or is visibly handled, never reports success; an exception passed to a logger goes through `ForLogging()`), ADR-001 and ADR-006, and the issue ("a failure to write the audit entry fails the denied operation visibly (it stays denied) and is logged by code; it is never swallowed and never turns a denial into a pass"); precedent `IOperationAuditStore.RecordAsync` returns `ValueTask<Either<EncinaError, Unit>>`.
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) `ValueTask<Either<EncinaError, Unit>> RecordDeniedAsync(TenantBoundaryDenial, CancellationToken)`, and one extension `TryRecordDeniedAsync(this ITenantBoundaryAuditSink?, TenantBoundaryDenial, ILogger)` in the core that every control calls: it returns when the sink is `null`; on a `Left` it increments `encina.tenancy.boundary_audit.failed` (tag `control`) and logs the code (EventId 53500); on any exception it increments the same counter and logs the exception type through `ForLogging()` (53501); the write uses `CancellationToken.None`, as `AuditPipelineBehavior` does ("a cancelled request is still audited"), so an aborted probe is still recorded and the helper never throws; the control then returns its own denial unchanged** | The failure is visible, the denial stays a denial, four controls share one rule, the write is awaited (no fire-and-forget that would swallow the failure), and a client that aborts the connection cannot erase its own refusal | The write is not cancellable, so a hung store delays the denial; the store's own timeout bounds it |
+| **B) `ValueTask RecordDeniedAsync(...)` as in the issue's sketch; a failure is an exception each control must catch** | Matches the sketch | Exceptions as the failure channel contradicts ROP; four controls repeat a `try`/`catch` |
+| **C) Fire and forget the write** | The denial path is not delayed | The failure is lost; forbidden by the rule above |
+
+### Chosen Option: **A — Either-returning sink and one shared helper**
+
+### Rationale
+
+- The issue's sketch returns `ValueTask`; the plan changes it to `Either` because the rule and the store precedent require it, and says so here so the maintainer sees the difference. The helper holds all branching (null sink, `Left`, exception) so each control stays at one extra line and CRAP stays low. A denied operation never becomes a pass: the helper has no return value that a control could read as permission.
+
+</details>
+
+<details>
+<summary><strong>9. One audit entry per denial</strong></summary>
+
+**Class:** Settled
+**Settled by:** acceptance criterion 1 of #4997 ("a denied gate, validation, ownership check and dispatch guard each produce one audit event when a sink is registered") and `AGENTS.md` section 3 (evidence is not dropped; a flood is stopped by admission control before the audit, `PipelineStage.Admission` sits outside `Audit` in `src/Encina/Pipeline/Ordering/PipelineStage.cs`).
+**Verified:** adversarial-reviewer 2026-12-09
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) One entry per denial** | Each refused attempt has its actor, time and correlation id; matches the criterion | A probe produces one row per request; the counter shows the volume and rate limiting (#740) or load shedding (#4395) bounds it upstream |
+| **B) Coalesce denials per control, actor and time window into one counted row** | Fewer rows during a flood | Per-attempt time and correlation are lost; shared mutable state and a flush timer in a singleton; contradicts the criterion |
+
+### Chosen Option: **A — One entry per denial**
+
+### Rationale
+
+- Only A matches the acceptance criterion; coalescing would be a different feature with its own window and retention questions.
+
+</details>
+
+<details>
+<summary><strong>10. Placement and shape of the contract</strong></summary>
+
+**Class:** Trivial
+**Settled by:** the placement precedent of `MultiTenancyMarker` and of the `[TenantAgnostic]` attribute of the #346 plan, both in the core assembly because `Encina.Tenancy` and `Encina.Messaging` must read them and the messaging package cannot reference tenancy (`src/Encina.Tenancy/Encina.Tenancy.csproj` references `Encina.Messaging`); `OperationAuditEntry` requires `CorrelationId` (`src/Encina.Security.Audit/OperationAuditEntry.cs`).
+**Verified:** adversarial-reviewer 2026-12-09
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) `ITenantBoundaryAuditSink` and `readonly record struct TenantBoundaryDenial(string Control, string ErrorCode, string RequestTypeName, string CorrelationId, string? ActorId, string? TenantId, string? Pattern = null)` in `Encina` (namespace `Encina`)** | Both Tenancy and Messaging reference it; carries the one required audit field the issue's sketch lacks (`CorrelationId`); `Pattern` is set only by the dispatch guard (`outbox`, `inbox`, `scheduling`, `retry`, `saga`) | Seven members on a struct; it is built only on the denial path |
+| **B) The interface in `Encina.Messaging`** | Also visible to Tenancy and Audit | Messaging is not the owner of a tenancy-wide contract |
+
+### Chosen Option: **A — Core assembly, the issue's record extended with `CorrelationId` and `Pattern`**
+
+### Rationale
+
+- The additions are needed to build a valid entry (the correlation id is a required member) and to tell the five messaging patterns apart; they hold no tenant data, resource id or message text. A single static class `TenantBoundaryControl` holds the four control names (`tenant_gate`, `tenant_validation`, `tenant_ownership`, `tenant_dispatch_guard`) as constants.
+
+</details>
+
+<details>
+<summary><strong>11. How a denial maps to an `OperationAuditEntry`</strong></summary>
+
+**Class:** Trivial
+**Settled by:** the precedent of `AuditPipelineBehavior` and `DefaultOperationAuditEntryFactory` (`src/Encina.Security.Audit/AuditPipelineBehavior.cs:127-138`, `DefaultOperationAuditEntryFactory.cs:113-114`): the error code goes to `ErrorMessage`, `UserId` and `TenantId` come from the context, and `AuditOutcome.Denied` exists for refusals.
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) `Action = "TenantBoundaryDenied"`, `EntityType = RequestTypeName`, `EntityId = null`, `Outcome = Denied`, `ErrorMessage = ErrorCode`, `UserId = ActorId`, `TenantId = TenantId`, `Metadata = { control, pattern }`, no payload, no payload hash, no IP address; the three time members come from the adapter's `TimeProvider`** | One stable action name an auditor filters on; no payload means no masking step and no data to leak | The row has no request body (by design) |
+| **B) Reuse `DefaultOperationAuditEntryFactory.Create`** | Same builder | It needs the request, the response and the masker, and may write payload; a denial has none of them |
+
+### Chosen Option: **A — A purpose-built entry without payload**
+
+### Rationale
+
+- The adapter takes a `TimeProvider` (optional, default `TimeProvider.System`) as `AGENTS.md` section 3 requires and never reads `DateTime.UtcNow`.
+
+</details>
+
+<details>
+<summary><strong>12. Which outcomes are audited</strong></summary>
+
+**Class:** Trivial
+**Settled by:** ADR-062 (R3 a missing or invalid tenant is `InvalidRequest`; R6 denials are `Forbidden`) as applied in the plans of #346, #338 and #304; the issue ("each time a tenant-boundary control refuses an operation").
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Audit the refusals: `tenant_required` (gate, and the ownership behavior for a marked request with a blank tenant, #304), `tenant_not_found` and `tenant_suspended` (validation), `ownership_denied` (ownership), and the dispatch guard's `tenant_required` and `tenant_mismatch`; the audited `ErrorCode` is read from the returned error (`error.GetCode()`), so it always equals the code the caller receives, whichever prefix #346 Design Choice 7 settles; not `tenancy.ownership_validator_missing` (an `Internal` configuration defect, already counted and logged by #304)** | Records boundary refusals only | A misconfigured validator is not in the audit stream (it is an error log and a counter) |
+| **B) Audit every `Left` of the four controls** | Complete | Mixes a deployment defect with a boundary crossing |
+
+### Chosen Option: **A — Refusals only**
+
+### Rationale
+
+- The `validator_missing` code is `ErrorCategory.Internal` in the #304 plan, so it is a fault of the host, not a crossing of a boundary.
+
+</details>
+
+---
+
+## Implementation Phases
+
+### Phase 1: Core Abstractions & Models (PR 4997-A)
+
+> **Goal**: the contract that the controls call and that an adapter implements.
+
+<details>
+<summary><strong>Tasks</strong></summary>
+
+1. **Create `src/Encina/Abstractions/ITenantBoundaryAuditSink.cs`** (namespace `Encina`): `public interface ITenantBoundaryAuditSink { ValueTask<Either<EncinaError, Unit>> RecordDeniedAsync(TenantBoundaryDenial denial, CancellationToken cancellationToken); }`. XML docs state the contract of Design Choice 8: the implementation never throws for a store failure (it returns `Left`), never writes `EncinaError.Message` or a tenant or resource value into a log, and may be called from any control, including from a background processor.
+2. **Create `src/Encina/Abstractions/TenantBoundaryDenial.cs`**: `public readonly record struct TenantBoundaryDenial(string Control, string ErrorCode, string RequestTypeName, string CorrelationId, string? ActorId, string? TenantId, string? Pattern = null);` with `<param>` docs: `TenantId` is the verified tenant of the caller or `null` (Design Choice 2), `ActorId` is `IRequestContext.UserId` or `null`.
+3. **Create `src/Encina/Abstractions/TenantBoundaryControl.cs`**: `public static class TenantBoundaryControl` with the four `public const string` names of Design Choice 10.
+4. `PublicAPI.Unshipped.txt` lines of `Encina` for the three types (mechanical-fixer).
+
+</details>
+
+<details>
+<summary><strong>Prompt for AI Agents — Phase 1</strong></summary>
+
+```text
+CONTEXT:
+- Issue #4997, plan tenant-boundary-audit-implementation-plan-4997.md. Encina.Tenancy and Encina.Messaging cannot reference Encina.Security.Audit, so the controls call a contract defined in the core assembly (namespace Encina, folder src/Encina/Abstractions/). Read Design Choices 6, 8 and 10 first.
+
+TASK:
+Create ITenantBoundaryAuditSink, the readonly record struct TenantBoundaryDenial and the constants class TenantBoundaryControl. No existing file is changed in this phase.
+
+KEY RULES:
+- ROP: the sink returns ValueTask<Either<EncinaError, Unit>> (LanguageExt), never throws for a store failure.
+- The record holds no EncinaError.Message, no resource value and no payload (AGENTS.md section 3).
+- XML docs on every public member with an <example>; zero warnings.
+
+REFERENCE FILES:
+- src/Encina.Security.Audit/Abstractions/IOperationAuditStore.cs (return type precedent)
+- src/Encina/Abstractions/MultiTenancyMarker.cs and src/Encina/Abstractions/IRequestContextAccessor.cs (namespace and folder)
+- src/Encina.Security.Audit/OperationAuditEntry.cs (what the adapter must fill)
+```
+
+</details>
+
+### Phase 2: Default Implementation, the shared helper (PR 4997-A)
+
+> **Goal**: one place that handles a missing sink, a `Left` and an exception from a sink.
+
+<details>
+<summary><strong>Tasks</strong></summary>
+
+1. **Create `src/Encina/Diagnostics/TenantBoundaryAuditExtensions.cs`** (public static class, namespace `Encina`): `public static ValueTask TryRecordDeniedAsync(this ITenantBoundaryAuditSink? sink, TenantBoundaryDenial denial, ILogger logger)`. `ArgumentNullException.ThrowIfNull(logger)`. A `null` sink returns a completed task. Otherwise `try { var result = await sink.RecordDeniedAsync(denial, CancellationToken.None); result.IfLeft(error => OnLeft(...)); } catch (Exception ex) when (ex is not OutOfMemoryException) { OnException(...); }` (the caller's token is deliberately not passed, Design Choice 8; the public signature therefore has no token parameter). The method is a non-async wrapper around a private async method, so the `ThrowIfNull(logger)` surfaces at the call. Two private static methods hold the branches (`OnLeft` counts and logs the code, `OnException` counts and logs the exception type and `ex.ForLogging()`), so `TryRecordDeniedAsync` stays at complexity 4 or less and each private method at 2 (CRAP gate).
+2. The helper returns no value: a control cannot read it as permission (Design Choice 8). It does not retry (durable retry is the follow-up issue file).
+3. `PublicAPI.Unshipped.txt` line for the helper (mechanical-fixer).
+
+</details>
+
+<details>
+<summary><strong>Prompt for AI Agents — Phase 2</strong></summary>
+
+```text
+CONTEXT:
+- Phase 1 created the contract. Four controls will call one helper so that a missing sink, a Left and an exception are handled in one place (Design Choice 8).
+
+TASK:
+Create TenantBoundaryAuditExtensions.TryRecordDeniedAsync in src/Encina/Diagnostics/ as specified in the plan.
+
+KEY RULES:
+- Never swallow: a Left and an exception are counted (encina.tenancy.boundary_audit.failed, tag control) and logged by code or exception type; the method returns nothing, so it cannot turn a denial into a pass.
+- The write uses CancellationToken.None (a cancelled request is still audited, as AuditPipelineBehavior does); every exception is handled and the helper never throws. An exception goes to the logger through ForLogging(), never its message.
+- Static counter and log class from Phase 3; no allocation on the null-sink path.
+- XML docs; zero warnings; every method at complexity <= 4.
+
+REFERENCE FILES:
+- src/Encina.Security.Audit/AuditPipelineBehavior.cs (write result handling, Reconcile)
+- src/Encina/Diagnostics/RedactedException.cs (ForLogging)
+- src/Encina.Security.Audit/OperationAuditErrors.cs (error code precedent)
+```
+
+</details>
+
+### Phase 3: Observability (PR 4997-A)
+
+> **Goal**: the EventId range registered first, one counter, two log messages.
+
+<details>
+<summary><strong>Tasks</strong></summary>
+
+1. **Modify `src/Encina/Diagnostics/EventIdRanges.cs`**: `public static readonly (int Min, int Max) TenantBoundaryAudit = (53500, 53549);` with an XML comment naming this plan (53500-53501 used; 53502-53549 spare). The slot 53500-53549 is the one assigned to this plan; the registry's first free id of the area is 52350, so the worker re-reads `docs/engineering/eventid-block-registry.md` on the day the PR starts and keeps the assigned slot only if it is still free (see Event ID Allocation).
+2. **Modify `docs/engineering/eventid-block-registry.md`**: one row in the "Blocks" table (`53500-53549 | Security and compliance | tenant-boundary-audit #4997 | registered`) and the update of the "Current block of each area" row (Free from becomes the extent plus one, which `EventIdRegistryAgreementTests` requires); `EventIdRegistryAgreementTests` must pass (mechanical-fixer).
+3. **Modify `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs`**: add `nameof(EventIdRanges.TenantBoundaryAudit)` to the `Encina` entry of `AssemblyRanges` (currently `Core` and `ModuleIsolation`, line 41).
+4. **Create `src/Encina/Diagnostics/TenantBoundaryAuditLog.cs`** (`internal static partial class`, `[LoggerMessage]`): 53500 `TenantBoundaryAuditWriteFailed(ILogger, string control, string errorCode)` (Error), 53501 `TenantBoundaryAuditSinkThrew(ILogger, string control, string exceptionType, Exception exception)` (Error; the call site passes `ex.ForLogging()`). XML docs name the range. Packed from 53500, no gaps.
+5. **Create `src/Encina/Diagnostics/TenantBoundaryAuditMetrics.cs`** (`internal static`): counter `encina.tenancy.boundary_audit.failed` (`Counter<long>`) on the shared `Meter("Encina", "1.0")` (the same meter `TenancyMetrics` uses), tag `control`; `RecordFailed(string control)`. A static instrument because the helper has no instance to inject into. No tenant tag (ADR-054 D4: the tag helper is #2676) and no span: the write is one store call that the store traces.
+6. `PublicAPI.Unshipped.txt` line of `Encina` for the new range field (mechanical-fixer).
+
+</details>
+
+<details>
+<summary><strong>Prompt for AI Agents — Phase 3</strong></summary>
+
+```text
+CONTEXT:
+- ADR-021: a range is registered in EventIdRanges.cs before any [LoggerMessage] uses it. This plan owns 53500-53549 (Security and compliance zone); confirm it is free in docs/engineering/eventid-block-registry.md first.
+
+TASK:
+Register TenantBoundaryAudit, map the Encina assembly in EncinaEventIdAllocationTests, write TenantBoundaryAuditLog (53500-53501) and TenantBoundaryAuditMetrics, add the registry row, run the architecture tests (EncinaEventIdAllocationTests, EventIdRegistryAgreementTests).
+
+KEY RULES:
+- Pack EventIds sequentially from 53500; no id outside the range; XML docs name the range.
+- Codes, control names and exception type names only in messages: never EncinaError.Message, never a tenant or resource value.
+- Counter naming per ADR-054: lowercase dot-separated, no _total; one tag, control, from the four constants.
+
+REFERENCE FILES:
+- src/Encina/Diagnostics/EventIdRanges.cs
+- docs/engineering/eventid-block-registry.md
+- tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs
+- src/Encina.Tenancy/Diagnostics/TenancyMetrics.cs (meter name and version)
+- src/Encina.Security.Audit/Log.cs (LoggerMessage style)
+```
+
+</details>
+
+### Phase 4: Adapter over `IOperationAuditStore` and registration (PR 4997-B, integration tests PR 4997-C)
+
+> **Goal**: the sink that writes one entry through whichever audit store the host registered, proven on the 10 database providers.
+
+<details>
+<summary><strong>Tasks</strong></summary>
+
+1. **Create `src/Encina.Security.Audit/TenantBoundary/OperationAuditTenantBoundarySink.cs`** (`internal sealed`, implements `ITenantBoundaryAuditSink`; Design Choice 1 A): constructor `(IServiceScopeFactory scopeFactory, TimeProvider? timeProvider = null)` (null checks; `TimeProvider.System` default). `RecordDeniedAsync`: builds the entry of Design Choice 11 (`Id = Guid.NewGuid()`, the three time members from `timeProvider.GetUtcNow()`), then `await using var scope = scopeFactory.CreateAsyncScope()`, resolves `IOperationAuditStore` from the scope (the same way `AuditPipelineBehavior` does, `AuditPipelineBehavior.cs:306-309`, including its `TransactionScope(TransactionScopeOption.Suppress)` so an ambient transaction of the denied request cannot roll the entry back; a database store is scoped while the in-memory default is a singleton), and returns `await store.RecordAsync(entry, cancellationToken)` unchanged. It logs nothing (the helper logs).
+2. **Modify `src/Encina.Security.Audit/ServiceCollectionExtensions.cs`** (`AddEncinaAudit`): `services.TryAddSingleton<ITenantBoundaryAuditSink, OperationAuditTenantBoundarySink>();` (Design Choice 3 A). The sink holds only the singleton scope factory and the time provider, so there is no scoped service in a singleton; a database store still wins over the in-memory default in any registration order because the sink resolves `IOperationAuditStore` at call time (`OperationAuditStoreRegistration`).
+3. **DI test** in `tests/Encina.UnitTests/Security/Audit/` (the existing `AddEncinaAudit` test class): build the provider with `ValidateOnBuild` and `ValidateScopes`; `ITenantBoundaryAuditSink` resolves; a host-registered sink registered before `AddEncinaAudit` wins; with a database store registered after `AddEncinaAudit` the sink writes to it.
+4. **Integration tests (PR 4997-C), one class per provider through the existing collections** under `tests/Encina.IntegrationTests/Security/Audit/` (the folder of the store tests): `[Trait("Category", "Integration")]`, `[Trait("Database", "<Db>")]`, `[Collection("ADO-SqlServer")]` and siblings, fixture injected through the constructor, `ClearAllDataAsync` in `InitializeAsync`: the test builds a service provider with the real store of that provider, writes a denial for each of the four controls, reads the rows back through `GetByCorrelationIdAsync`, and asserts action, outcome `Denied`, `ErrorMessage` equal to the code, the actor, the tenant per Design Choice 2, the metadata keys and the absence of any message text. One shared static scenario class (`TenantBoundaryAuditScenarios`) holds the arrange and assert steps so the ten classes stay small.
+5. `PublicAPI.Unshipped.txt` of `Encina.Security.Audit` is unchanged (the sink is internal; the registration is inside an existing method).
+
+**Provider matrix (the feature adds no store; the adapter is proven on every existing one):**
+
+| Family | Provider | Store | Integration test collection |
+|--------|----------|-------|-----------------------------|
+| ADO.NET | SqlServer, PostgreSQL, MySQL | `OperationAuditStoreADO` (3 packages) | `ADO-SqlServer`, `ADO-PostgreSQL`, `ADO-MySQL` |
+| Dapper | SqlServer, PostgreSQL, MySQL | `OperationAuditStoreDapper` (3 packages) | `Dapper-SqlServer`, `Dapper-PostgreSQL`, `Dapper-MySQL` |
+| EF Core | SqlServer, PostgreSQL, MySQL | `OperationAuditStoreEF` | `EFCore-SqlServer`, `EFCore-PostgreSQL`, `EFCore-MySQL` |
+| MongoDB | MongoDB | `OperationAuditStoreMongoDB` | the MongoDB collection of `tests/Encina.IntegrationTests/Security/Audit/MongoDB/` |
+
+Marten (`MartenOperationAuditStore`) and the in-memory store follow the same interface; the in-memory store is exercised in the unit and contract tests, and Marten is outside the database rule (`AGENTS.md` section 5).
+
+</details>
+
+<details>
+<summary><strong>Prompt for AI Agents — Phase 4</strong></summary>
+
+```text
+CONTEXT:
+- Phases 1-3 are merged. Design Choices 1, 3 and 11 define the adapter. Encina.Security.Audit references Encina, Encina.DomainModeling and Encina.Messaging, not Encina.Tenancy. If the maintainer chose option B of Design Choice 1, the same class goes to Encina.Tenancy (add one ProjectReference) and the registration to AddEncinaTenancy.
+
+TASK:
+Create OperationAuditTenantBoundarySink, register it with TryAddSingleton in AddEncinaAudit, write the DI test, then (PR 4997-C) the ten integration test classes and the shared scenario class.
+
+KEY RULES:
+- Resolve IOperationAuditStore from a new scope per write; return the store's Either unchanged; never read DateTime.UtcNow (TimeProvider).
+- The entry holds the error code in ErrorMessage and never EncinaError.Message; no payload, hash or IP.
+- Registration completeness: build the provider with ValidateOnBuild and ValidateScopes in both registration orders. Integration tests use [Collection("<Family>-<Db>")] shared fixtures, never IClassFixture or a per-class container.
+- Shouldly through Encina.Testing.Shouldly; no Thread.Sleep; no reflection-only tests.
+
+REFERENCE FILES:
+- src/Encina.Security.Audit/AuditPipelineBehavior.cs (scope factory use)
+- src/Encina.Security.Audit/ServiceCollectionExtensions.cs, OperationAuditStoreRegistration.cs
+- tests/Encina.IntegrationTests/Security/Audit/OperationAuditStoreADOSqlServerIntegrationTests.cs (collection, traits, fixture use)
+- tests/Encina.ContractTests/Security/Audit/OperationAuditStoreContractTests.cs
+```
+
+</details>
+
+### Phase 5: Cross-Cutting Integration, the four controls call the helper (PR 4997-D1 Tenancy, PR 4997-D2 Messaging)
+
+> **Goal**: each control records its denial after deciding it, with the value of Design Choice 2.
+
+<details>
+<summary><strong>Tasks</strong></summary>
+
+Each PR starts with a grep on `origin/main` that confirms the control exists (they are planned, not built); a control that has not landed is left to a later pull request.
+
+1. **PR 4997-D1, the Tenancy behaviors** (the files created by the plans of #346, #338, #304, all under `src/Encina.Tenancy/`: `Gate/TenantGatePipelineBehavior.cs`, `Validation/TenantValidationPipelineBehavior.cs`, `Ownership/TenantOwnershipPipelineBehavior.cs` and the three stream twins): each constructor gains the trailing optional parameter `ITenantBoundaryAuditSink? auditSink = null`; each denial branch becomes `await _auditSink.TryRecordDeniedAsync(new TenantBoundaryDenial(control, code, typeof(TRequest).Name, context.CorrelationId, context.UserId, tenant, null), _logger)` followed by the existing `return Left(...)`. The code is read from the error the control returns (`error.GetCode()`), never a literal. Values per Design Choice 2 B: the gate passes `TenantBoundaryControl.Gate`, tenant `null`; the validation passes `Validation` (codes `tenant_not_found` or `tenant_suspended`), tenant `null`; the ownership check passes `Ownership`, tenant `context.TenantId` for `ownership_denied`, and tenant `null` for the `tenant_required` it returns for a marked request with a blank tenant. The `validator_missing` outcome is not audited (Design Choice 12). A stream twin records once, before it yields its single `Left`. The code constants are the `TenancyErrors` constants, not string literals.
+2. **PR 4997-D2, the dispatch guard** (`src/Encina.Messaging/Tenancy/ITenantDispatchGuard.cs` and `TenantDispatchGuard.cs`, planned by #125): under Design Choice 5 B, `Check` becomes `ValueTask<Either<EncinaError, Unit>> CheckAsync(string? rowTenantId, Type messageType, string pattern, CancellationToken cancellationToken)`; the constructor gains `IRequestContextAccessor` (registered by core) and the optional `ITenantBoundaryAuditSink? auditSink = null`; on a `Left` it records `TenantBoundaryControl.DispatchGuard`, the error code (`encina.tenancy.tenant_required` or `encina.tenancy.tenant_mismatch`, the codes of the #125 plan), the message type name, the correlation id and actor of the restored context, the ambient tenant (Design Choice 2 B) and `Pattern = pattern`. Every call site of #125 (`OutboxProcessorBase`, `ScheduledMessageProcessor`, `DelayedRetryProcessor.DispatchRequestAsync`, `InboxOrchestrator`, `SagaOrchestrator`) changes `Check(...)` to `await CheckAsync(..., ct)`; the `PublicAPI.Unshipped.txt` line of the interface changes accordingly (mechanical-fixer). Under Design Choice 5 A the guard keeps `Check`, and the five call sites call `TryRecordDeniedAsync` themselves.
+3. **Unit tests per control**: a fake sink records the calls; a denial calls it exactly once with the expected `Control`, `ErrorCode`, `RequestTypeName`, `CorrelationId`, `ActorId`, `TenantId` and `Pattern`; an allowed request and a `[TenantAgnostic]` request never call it; a sink that returns `Left` leaves the control's `Left` unchanged and increments the failure counter; a sink that throws does the same and logs the exception type; no sink registered leaves the behavior unchanged.
+
+</details>
+
+<details>
+<summary><strong>Prompt for AI Agents — Phase 5</strong></summary>
+
+```text
+CONTEXT:
+- Phases 1-4 are merged; the controls of #346, #338, #304 and #125 are merged and exist in src/ (verify by grep before editing; stop and report if one does not). Design Choices 2, 5, 8 and 12 define what is recorded and how.
+
+TASK:
+Add the optional ITenantBoundaryAuditSink? constructor parameter to each Tenancy behavior and stream twin, call TryRecordDeniedAsync on each refusal with the values of Design Choice 2 B, then the dispatch guard change of Design Choice 5. Extend each control's unit tests.
+
+KEY RULES:
+- Decide the denial first, record second, return the same Left; a failure of the sink never changes the result (AGENTS.md section 3).
+- Pass error codes from TenancyErrors constants and control names from TenantBoundaryControl; never EncinaError.Message, never a tenant or resource value in a log.
+- The tenant of a record is null for the gate and the validation, the verified context tenant for the ownership check and the dispatch guard.
+- Optional parameter last; registration completeness: a DI test builds the provider with ValidateOnBuild and ValidateScopes with and without a registered sink.
+- CRAP <= 10 on changed methods: keep Handle small and delegate to private methods.
+
+REFERENCE FILES:
+- docs/plans/tenant-pipeline-gate-implementation-plan-346.md, tenant-validation-behavior-implementation-plan-338.md, tenant-ownership-validation-implementation-plan-304.md, tenant-dispatch-guard-implementation-plan-125.md
+- src/Encina/Diagnostics/TenantBoundaryAuditExtensions.cs (Phase 2)
+- src/Encina/Abstractions/IRequestContext.cs, src/Encina/Identity/RequestContextIdentityExtensions.cs (UserId)
+```
+
+</details>
+
+### Phase 6: Testing, Documentation & Finalization (tests in each PR; documentation PR 4997-E)
+
+> **Goal**: every flag at its target; the guide says what the code does.
+
+<details>
+<summary><strong>Tasks</strong></summary>
+
+1. **Unit tests** `tests/Encina.UnitTests/Diagnostics/TenantBoundaryAuditExtensionsTests.cs`: a `null` sink returns without effect; a sink that returns `Right` leaves the counter unchanged; a `Left` increments `encina.tenancy.boundary_audit.failed` once with tag `control` (in-memory meter listener) and logs EventId 53500 with the code; an exception increments it and logs 53501 with the exception type and no message text; a cancelled caller token does not prevent the write and nothing is thrown. `tests/Encina.UnitTests/Security/Audit/OperationAuditTenantBoundarySinkTests.cs`: entry fields per Design Choice 11 using `FakeTimeProvider` and the in-memory store; a store that returns `Left` is returned unchanged; each control name maps to one entry; no `Message` text appears in the entry.
+2. **Guard tests** (`tests/Encina.GuardTests/Diagnostics/TenantBoundaryAuditExtensionsGuardTests.cs`, `tests/Encina.GuardTests/Security/Audit/OperationAuditTenantBoundarySinkGuardTests.cs`): the helper rejects a null `logger`; the sink constructor rejects a null scope factory; each wired control's constructor tests (existing guard files of the four controls) accept a null sink and still reject their other null arguments (the nullable-accepts-null case is a valid-result test, not an exception test). The record has no checked parameters.
+3. **Contract tests** (`tests/Encina.ContractTests/Security/Audit/TenantBoundaryAuditSinkContractTests.cs`): the real `OperationAuditTenantBoundarySink` and a recording fake both honor the contract: `Right` when written, `Left` carrying the store's error when the store fails, no exception for a store failure, and a write still happens when the caller's token is already cancelled.
+4. **Property tests**: not required, as in the issue: the helper has three fixed branches, all covered by example tests. Per-file property targets are 0 with that reason.
+5. **Integration tests**: the ten classes of Phase 4 task 4 on the real databases, with no `.md` justification (database feature, `AGENTS.md` section 9).
+6. **Load and benchmark**: justification files `tests/Encina.LoadTests/Tenancy/TenantBoundaryAudit.md` (one write per denial; the sink holds no shared mutable state) and `tests/Encina.BenchmarkTests/Tenancy/TenantBoundaryAudit.md` (off the hot path: it runs only after a refusal), both with the sections of `AGENTS.md` section 9 (mechanical-fixer drafts them from the template, the worker fills them).
+7. **Documentation (PR 4997-E, docs-writer)**: `docs/features/multi-tenancy.md` gains an "Audit of refused requests" section (what is recorded, what never is, how to register a custom sink, the answers to Design Choices 1 to 3); a short section in the `Encina.Security.Audit` README for the adapter; the configuration guide entry the issue lists; XML docs on every public member (Phases 1 and 2); `docs/INVENTORY.md` is updated by the docs-writer if it lists these files. No ADR: the decisions are recorded in this plan's `## Maintainer Decisions` and the guide; an ADR is opened only if the maintainer asks.
+8. **Changelog fragment** `changelog.d/4997-tenant-boundary-audit.added.md` (mechanical-fixer, in PR 4997-E); coverage manifest entries (`Encina.json`, `Encina.Security.Audit.json`, and `Encina.Tenancy.json` and `Encina.Messaging.json` for the touched files) through mechanical-fixer with the targets below.
+9. Build with 0 warnings; every flag at its target (measure per flag from the repository root as `AGENTS.md` section 9 describes).
+
+**Per-file targets** (proposed; measured values replace them and never go down; "new" means no manifest entry yet; the package targets are Encina unit 70 / guard 20 / contract 15 / property 80 / integration 85, Encina.Security.Audit unit 70 / guard 20 / contract 15 / property 8 / integration 52):
+
+| File | Baseline | Flags | Justification |
+|------|----------|-------|---------------|
+| `Encina/Diagnostics/TenantBoundaryAuditExtensions.cs` (new) | new | unit 100, guard 25, property 0 | every branch (null sink, `Right`, `Left`, exception, cancelled caller token) is a unit case; guard reaches only the logger null check and a valid null-sink call, a small share of the lines (to be replaced by the measured value); three fixed branches need no generated inputs. |
+| `Encina/Diagnostics/TenantBoundaryAuditMetrics.cs` (new) | new | unit 100 | one counter read through an in-memory meter listener. |
+| `Encina/Diagnostics/TenantBoundaryAuditLog.cs` (new) | new | unit 0, guard 0 | source-generated `[LoggerMessage]` partials are not measured as hand-written lines (the `Log.cs` precedent of `Encina.Security.Audit`); the two call sites are asserted with a fake logger. |
+| `Encina/Abstractions/ITenantBoundaryAuditSink.cs` (new) | new | unit 0 | an interface has no executable line; the contract test pins it through two implementations. |
+| `Encina/Abstractions/TenantBoundaryDenial.cs`, `TenantBoundaryControl.cs` (new) | new | unit 0 | a positional record and constants with no authored executable line; they are exercised through every control and sink test. |
+| `Encina/Diagnostics/EventIdRanges.cs` | none | unit 0 | one static field with no executable line; the architecture tests scan it. |
+| `Encina.Security.Audit/TenantBoundary/OperationAuditTenantBoundarySink.cs` (new) | new | unit 100, guard 30, contract 90, integration 85 | unit and contract drive entry mapping and the `Left` path with the in-memory store; guard reaches only the constructor checks (to be replaced by the measured value); integration runs the write on every database provider (a failing store is reachable only in unit). |
+| `Encina.Security.Audit/ServiceCollectionExtensions.cs` | unit 92, guard 82 | unchanged | one more registration in an already covered method; the DI test proves it. |
+| the four controls (`TenantGate...`, `TenantValidation...`, `TenantOwnership...`, `TenantDispatchGuard`) | per their plans | each flag unchanged | one trailing optional parameter and one awaited call per denial branch, asserted by the unit cases of Phase 5; targets never go down. |
+
+CRAP gate: `TryRecordDeniedAsync` delegates to two small private methods; each control's `Handle` gains one statement per denial branch and stays at the complexity its own plan sets.
+
+</details>
+
+<details>
+<summary><strong>Prompt for AI Agents — Phase 6</strong></summary>
+
+```text
+CONTEXT:
+- Code phases of the pull request at hand are written. Per-flag coverage is measured separately (AGENTS.md section 9); tests execute real code.
+
+TASK:
+Write the tests of the list for this pull request, delegate manifest entries, PublicAPI lines, justification drafts and the changelog fragment to mechanical-fixer, the pages to docs-writer, then measure per-flag coverage of the files this pull request adds or changes.
+
+KEY RULES:
+- Shared [Collection] fixtures for the database tests; Shouldly through Encina.Testing.Shouldly; no Thread.Sleep; FakeTimeProvider for time; no reflection-only tests.
+- A .md justification only for load and benchmark; unit, guard, contract and integration are never justified away.
+- Never edit CHANGELOG.md; coverage figures in documentation are cited by marker, never typed.
+
+REFERENCE FILES:
+- .github/coverage-manifest/Encina.json, Encina.Security.Audit.json, Encina.Tenancy.json, Encina.Messaging.json
+- tests/Encina.ContractTests/Security/Audit/OperationAuditStoreContractTests.cs
+- tests/Encina.IntegrationTests/Security/Audit/
+- changelog.d/README.md
+```
+
+</details>
+
+---
+
+## Research
+
+### Relevant Standards & Specifications
+
+| Source | Requirement | Use in this feature |
+|--------|-------------|---------------------|
+| GDPR Art. 5(2) (accountability) and Art. 32 (security of processing) | the controller can demonstrate that processing respected its rules | a refused cross-tenant attempt is evidence of the control working |
+| SPEC-002 REQ-061, AC-043, INV-008 | every capability is tenant-aware; no operation of tenant A reaches a record of tenant B; fail closed | the four controls whose refusals are recorded; the specification does not require the denial event itself |
+| `AGENTS.md` section 3 | `EncinaError.Message` never reaches logs or plaintext storage; errors are never swallowed; gates fail closed; time from `TimeProvider` | Design Choices 7, 8, 11 |
+| `AGENTS.md` section 1 | pay-for-what-you-use | Design Choices 3 and 6 |
+| ADR-018 (12 functions), ADR-021 (EventIds) | cross-cutting evaluation; range registered first | matrix, Phase 3 |
+| ADR-036 (read and operation audit stores) | the operation audit store contract | the adapter writes through it |
+| ADR-054 (telemetry naming and tenant tag rule), ADR-062 (error categories R3, R6) | counter naming; `InvalidRequest` for a missing tenant, `Forbidden` for a denial | counter name, audited outcomes (Design Choice 12) |
+| `AuditPipelineBehavior` precedent (`AuditPipelineBehavior.cs:236-241, 306-309`) | a cancelled request is still audited; the write runs under `TransactionScope(Suppress)` | the sink and the helper write with `CancellationToken.None` and suppress the ambient transaction |
+
+### Existing Encina Infrastructure to Leverage
+
+| Component | Location | Usage in this feature |
+| :--- | :--- | :--- |
+| `IOperationAuditStore` | `src/Encina.Security.Audit/Abstractions/IOperationAuditStore.cs` | `RecordAsync` returns `Either<EncinaError, Unit>`; the adapter writes through it, implemented by 3 ADO.NET, 3 Dapper, 3 EF Core stores, MongoDB, Marten and in-memory |
+| `OperationAuditEntry`, `AuditOutcome` | `src/Encina.Security.Audit/OperationAuditEntry.cs`, `AuditOutcome.cs` | the row the adapter fills; `Denied` is the outcome of a refusal |
+| `OperationAuditOptions.FailureMode` | `src/Encina.Security.Audit/OperationAuditOptions.cs` | `FailClosed` by default; not read by the sink, because a denial is already refused |
+| `AuditPipelineBehavior<,>` | `src/Encina.Security.Audit/AuditPipelineBehavior.cs` | pattern for resolving the store from a scope and for recording an error code; the generic entry it writes for a denied command coexists with the boundary entry (Design Choice 4) |
+| `DefaultOperationAuditEntryFactory` | `src/Encina.Security.Audit/DefaultOperationAuditEntryFactory.cs` | shows how `UserId` and `TenantId` come from the request context |
+| `AddEncinaAudit`, `OperationAuditStoreRegistration` | `src/Encina.Security.Audit/ServiceCollectionExtensions.cs`, `OperationAuditStoreRegistration.cs` | registration point; a database store replaces the in-memory default in any order |
+| `IRequestContext`, `IRequestContextAccessor`, `RequestContextIdentityExtensions` | `src/Encina/Abstractions/IRequestContext.cs`, `IRequestContextAccessor.cs`, `src/Encina/Identity/RequestContextIdentityExtensions.cs` | correlation id, tenant and actor (`UserId`) of the denial |
+| `ForLogging` | `src/Encina/Diagnostics/RedactedException.cs` | exceptions reach the logger as type and stack trace only |
+| `TenancyMetrics`, `OperationAuditMeter` | `src/Encina.Tenancy/Diagnostics/TenancyMetrics.cs`, `src/Encina.Security.Audit/Diagnostics/OperationAuditMeter.cs` | meter and instrument naming references; the counter uses the shared `Encina` meter |
+| `PipelineStage` | `src/Encina/Pipeline/Ordering/PipelineStage.cs` | `Admission` outside `Audit`, `Audit` outside the gates (declared; the pipeline builders do not apply it yet, #2184) |
+| `EventIdRanges`, `EncinaEventIdAllocationTests` | `src/Encina/Diagnostics/EventIdRanges.cs`, `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs` | range registration and assembly map |
+| The four controls (planned) | `docs/plans/tenant-pipeline-gate-implementation-plan-346.md`, `tenant-validation-behavior-implementation-plan-338.md`, `tenant-ownership-validation-implementation-plan-304.md`, `tenant-dispatch-guard-implementation-plan-125.md` | not in `src/` yet; Phase 5 edits them once they land |
+| Audit store tenant gate (planned) | `docs/plans/audit-abac-multitenancy-implementation-plan-798.md` | decides what happens to a tenantless or mismatched audit write (Design Choice 2) |
+
+### Event ID Allocation
+
+| Package | Range | Notes |
+|---------|-------|-------|
+| `Encina` (new `TenantBoundaryAudit`) | 53500-53549 (Security and compliance zone) | assigned to this plan; used 53500 (audit write returned `Left`) and 53501 (sink threw); 53502-53549 spare. Checked on `origin/main`: no match for `535xx` in `src/Encina/Diagnostics/EventIdRanges.cs`, `docs/engineering/eventid-block-registry.md` or `docs/plans/`. The registry lists the area's first free id as 52350; PR 4997-A re-reads it on its start day and registers the slot with its block-registry row. |
+| `Encina.Security.Audit` | none | the adapter logs nothing (the helper logs); existing ranges `SecurityAudit` and `SecurityAuditRead` unchanged |
+| `Encina.Tenancy`, `Encina.Messaging` | none | the controls add no log message for the audit; the helper owns both |
+
+### Estimated File Count
+
+| Category | Files | Notes |
+| :--- | :--- | :--- |
+| Production, new (interface, record, constants, helper, metrics, log, adapter) | 7 | PR 4997-A: 6; PR 4997-B: 1 |
+| Production, edited (`EventIdRanges.cs`, `AddEncinaAudit`, 3 Tenancy behaviors, 3 stream twins, dispatch guard interface and class, 5 messaging call sites) | 14 | PR 4997-A: 1; B: 1; D1: 6; D2: up to 7 (counted by grep when it starts; the five call sites may be one base class and four edits) |
+| Tests (unit, guard, contract, DI, allocation test edit, per-control unit edits) | ~12 | across A, B, D1, D2 |
+| Integration tests (ten provider classes and the shared scenario class) | 11 | PR 4997-C |
+| Metadata (manifests, PublicAPI lines, registry row, changelog fragment, justification files) | ~9 | spread across the pull requests |
+| Documentation (`multi-tenancy.md`, Audit README, configuration guide entry) | 3 | PR 4997-E |
+| Total | ~56 | six worker pull requests, each at most 15 files and 1500 lines |
+
+---
+
+## Combined AI Agent Prompts
+
+<details>
+<summary><strong>Combined prompt — all phases</strong></summary>
+
+```text
+PROJECT CONTEXT:
+- Encina, .NET 10 / C# 14, pre-1.0, ROP (Either<EncinaError, T>). Issue #4997: record one audit event each time a tenant-boundary control refuses an operation (the tenant gate #346, the tenant existence and status validation #338, the ownership validation #304, the messaging dispatch guard #125). The four controls are planned and merge before the wiring pull requests of this plan. Encina.Tenancy and Encina.Messaging cannot depend on Encina.Security.Audit, so they call a contract in the core assembly.
+- Provider category: Database (10), through the existing IOperationAuditStore; no new store.
+
+IMPLEMENTATION OVERVIEW:
+1. Core (PR 4997-A): ITenantBoundaryAuditSink, TenantBoundaryDenial, TenantBoundaryControl, the helper TenantBoundaryAuditExtensions.TryRecordDeniedAsync, counter encina.tenancy.boundary_audit.failed, EventIds 53500-53501 (range TenantBoundaryAudit registered first).
+2. Adapter (PR 4997-B): OperationAuditTenantBoundarySink in Encina.Security.Audit over IOperationAuditStore, registered with TryAddSingleton in AddEncinaAudit; integration tests on the 10 database providers (PR 4997-C).
+3. Wiring (PR 4997-D1, D2): optional ITenantBoundaryAuditSink? parameter on the Tenancy behaviors and stream twins; the dispatch guard becomes CheckAsync and records (subject to the maintainer's answers to Design Choices 1, 2, 3 and 5).
+4. Tests of unit, guard, contract and integration types; load and benchmark justifications; manifests and PublicAPI via mechanical-fixer; documentation via docs-writer (PR 4997-E).
+
+KEY PATTERNS:
+- Decide the denial first, record second, return the same Left; a failure of the sink (Left or exception) is counted and logged by code or exception type and never changes the result; the write ignores the caller's cancellation.
+- Never EncinaError.Message, tenant value or resource value in a log or counter; the audit row holds the error code in ErrorMessage; no payload.
+- The record's tenant is null for the gate and the validation, the verified context tenant for the ownership check and the dispatch guard (Design Choice 2 B).
+- TimeProvider for time; optional constructor parameters last; registration completeness proven with ValidateOnBuild and ValidateScopes in both registration orders; shared [Collection] fixtures for database tests.
+
+REFERENCE FILES:
+- src/Encina.Security.Audit/AuditPipelineBehavior.cs, Abstractions/IOperationAuditStore.cs, OperationAuditEntry.cs, ServiceCollectionExtensions.cs
+- src/Encina/Diagnostics/EventIdRanges.cs, RedactedException.cs
+- docs/plans/tenant-pipeline-gate-implementation-plan-346.md, tenant-validation-behavior-implementation-plan-338.md, tenant-ownership-validation-implementation-plan-304.md, tenant-dispatch-guard-implementation-plan-125.md, audit-abac-multitenancy-implementation-plan-798.md
+```
+
+</details>
+
+---
+
+## Cross-Cutting Integration Matrix
+
+| # | Function | Status | Notes |
+|---|----------|--------|-------|
+| 1 | Caching | ❌ | The feature only writes; the denial path reads no cacheable data. |
+| 2 | OpenTelemetry | ✅ | Counter `encina.tenancy.boundary_audit.failed` (tag `control`) on the shared `Encina` meter; the controls keep their own denial counters; no span, the store traces its own write, and there is no tenant tag (ADR-054 D4, #2676). |
+| 3 | Structured Logging | ✅ | `TenantBoundaryAuditLog`, EventIds 53500-53501 in the new `TenantBoundaryAudit` range, codes and exception types only. |
+| 4 | Health Checks | ❌ | The audit store has its own health check (`OperationAuditStoreHealthCheck`); the sink adds no dependency of its own. |
+| 5 | Validation | ❌ | The record is built by trusted internal controls from constants and the request context, not from external input. |
+| 6 | Resilience | ⏭️ | A failed write is counted and logged but not retried; durable retry of a lost boundary audit is the follow-up issue file `tenant-boundary-audit-durable-retry` (artifacts/issues/tenant-boundary-audit-durable-retry.md, opened by the orchestrator). The store applies its own policy meanwhile. |
+| 7 | Distributed Locks | ❌ | No shared state is updated: one append per denial. |
+| 8 | Transactions | ❌ | A denied operation opens no transaction; the audit write is the store's own atomic call. |
+| 9 | Idempotency | ❌ | A refused attempt is an event, not a unit of work: a replay produces a second entry by design (Design Choice 9). |
+| 10 | Multi-Tenancy | ✅ | The subject of the feature; the tenant recorded is only a verified one (Design Choice 2) and the audit store's tenant gate is #798. |
+| 11 | Module Isolation | ❌ | `OperationAuditEntry` has no module member and the four controls are not module scoped (`ModuleId` is #1636). |
+| 12 | Audit Trail | ✅ | The feature: one `IOperationAuditStore` entry per denial. |
+
+---
+
+## Prerequisites & Dependencies
+
+| Prerequisite | State | Effect on this plan |
+|--------------|-------|---------------------|
+| #346, #338, #304, #125 (the four controls) | plans merged, code not started | PRs 4997-A, B and C do not need them; PRs 4997-D1 and D2 do, and each wires only the controls already merged |
+| #125 `ITenantDispatchGuard` shape | planned with a synchronous `Check` | Design Choice 5 B edits that interface. The maintainer answers Design Choice 5 before PR 125-A starts and the #125 plan is amended in the same step; otherwise PR 125-A is built with `Check` and every call site is rewritten later |
+| #798 write gate (stamping of the ambient tenant, untenanted-writes counter and log) | plan merged, code not started | Design Choice 2: the stamp overwrites a `null` tenant for `tenant_not_found` and `tenant_suspended`, and each tenantless gate row would be counted as an untenanted write |
+| Audit write failure retry | not built | follow-up issue file `tenant-boundary-audit-durable-retry`, opened and cited by its number before this plan merges |
+| #798 Design Choice 6 (tenantless audit write) | plan merged, answer pending | decides whether the null-tenant rows of the gate and validation are stored or fail through the audit-failure path (Design Choice 2) |
+| #1257 (`ITenantScopeResolver`) | plan merged, code not started | the controls depend on it, not this plan |
+| #3748 (platform-operator path) | open, `needs-decision` | not a dependency; it will write its own entries through `IOperationAuditStore` |
+| #2184 (stage vocabulary applied by the pipeline builders) | phase note in `PipelineStage.cs` | until applied, the relative order of `AuditPipelineBehavior` and the gates is registration order; this plan does not depend on it |
+
+**Sequencing**: PR 4997-A (contract, helper, range) first; PR 4997-B (adapter) and PR 4997-C (integration tests) next; PR 4997-D1 and D2 after the respective controls merge; PR 4997-E (documentation and fragment) last.
+
+---
+
+## Next Steps
+
+1. Maintainer answers Design Choices 1, 2, 3, 4 and 5 when work on the issue starts (recorded in `## Maintainer Decisions`); the answer to Design Choice 2 is read together with #798 Design Choice 6.
+2. Worker pull requests (counts include tests, manifests, PublicAPI lines and fragments; recount by grep when the worker starts):
+   - **PR 4997-A** (contract, helper, metrics, log, range): `ITenantBoundaryAuditSink.cs`, `TenantBoundaryDenial.cs`, `TenantBoundaryControl.cs`, `TenantBoundaryAuditExtensions.cs`, `TenantBoundaryAuditMetrics.cs`, `TenantBoundaryAuditLog.cs`, `EventIdRanges.cs` (7); `TenantBoundaryAuditExtensionsTests.cs`, `TenantBoundaryAuditExtensionsGuardTests.cs`, `EncinaEventIdAllocationTests.cs` (3); `Encina.json`, `PublicAPI.Unshipped.txt` of `Encina`, `eventid-block-registry.md` (3): 13 files.
+   - **PR 4997-B** (adapter): `OperationAuditTenantBoundarySink.cs`, `ServiceCollectionExtensions.cs` of `Encina.Security.Audit` (2); sink unit, guard and contract tests and the DI test edit (4); `Encina.Security.Audit.json` (1): 7 files.
+   - **PR 4997-C** (integration tests): ten provider classes and `TenantBoundaryAuditScenarios.cs`: 11 files.
+   - **PR 4997-D1a, D1b, D1c** (Tenancy wiring, one pull request per control, each after its control lands: gate, validation, ownership): each is the behavior and its stream twin, their two unit test files, the guard test file and, for the first one, the DI test edit: 5 to 6 files.
+   - **PR 4997-D2a, D2b, D2c** (dispatch guard, after #125 lands): D2a the interface, the guard, their unit and guard tests and the PublicAPI line, plus the outbox call site; D2b the scheduling and retry call sites with tests; D2c the inbox and saga call sites with their tests and fakes. Changing `Check` to `CheckAsync` touches every #125 test and fake guard, so the worker recounts by grep and splits further when a pull request would pass 15 files.
+   - **PR 4997-E** (documentation and the load and benchmark justifications): `multi-tenancy.md`, the Audit README, the configuration guide entry, `TenantBoundaryAudit.md` for load and for benchmark, `4997-tenant-boundary-audit.added.md`: 6 files.
+3. Open the follow-up issue `tenant-boundary-audit-durable-retry` (artifacts/issues/tenant-boundary-audit-durable-retry.md).
+4. Link this plan from #4997.
