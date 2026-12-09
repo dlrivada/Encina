@@ -310,14 +310,14 @@
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
       "targets": {
-        "guard": 42,
-        "unit": 85,
+        "guard": 43,
+        "unit": 90,
         "integration": 57
       },
       "justifications": {
         "guard": "Guard tests check the constructor null guards and drive every tenant-gated operation, including grants on an existing stream, into the fail-closed gate (SPEC-002 DEC-006); the happy and error paths belong to unit tests.",
-        "unit": "Unit tests drive every command and query against a substituted repository, covering grants on an existing stream (renewal, regrant, reconsent), bounded concurrency retries, the deterministic-id create path and cache invalidation; the remaining lines are catch blocks for infrastructure exceptions.",
-        "integration": "The Consent integration tests run grants, renewals, a withdrawal and the tenant-scoped queries against Marten on PostgreSQL; the regrant, reconsent, concurrency retry and cache paths are unit-tested."
+        "unit": "Unit tests drive every command and query against a substituted repository, covering grants on an existing stream (renewal, regrant, reconsent), bounded concurrency retries, the deterministic-id create path and the projection reads (there is no cache, #4953); the remaining lines are catch blocks for infrastructure exceptions.",
+        "integration": "The Consent integration tests run grants, renewals, a withdrawal and the tenant-scoped queries against Marten on PostgreSQL; the regrant, reconsent and concurrency retry paths are unit-tested."
       }
     },
     "SubjectIdConversion.cs": {

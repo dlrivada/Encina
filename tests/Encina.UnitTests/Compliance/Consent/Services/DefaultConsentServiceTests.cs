@@ -458,7 +458,7 @@ public class DefaultConsentServiceTests
     {
         // Arrange
         var sut = new DefaultConsentService(
-            _repository, _readModelRepository,_timeProvider, _requestContextAccessor,
+            _repository, _readModelRepository, _timeProvider, _requestContextAccessor,
             Options.Create(new ConsentOptions { RequireTenantContext = true }),
             NullLogger<DefaultConsentService>.Instance);
 
@@ -560,7 +560,7 @@ public class DefaultConsentServiceTests
         // Arrange — the consent id is a hash of tenant, subject and purpose (#3769, #3771).
         var logger = new FakeLogger<DefaultConsentService>();
         var sut = new DefaultConsentService(
-            _repository, _readModelRepository,_timeProvider, _requestContextAccessor,
+            _repository, _readModelRepository, _timeProvider, _requestContextAccessor,
             Options.Create(new ConsentOptions()), logger);
         var (id, existing) = ArrangeExisting(CreateActiveAggregate);
 

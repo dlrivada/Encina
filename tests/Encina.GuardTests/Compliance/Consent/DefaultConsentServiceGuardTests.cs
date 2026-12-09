@@ -30,7 +30,7 @@ public class DefaultConsentServiceGuardTests
     public void Constructor_NullRepository_ThrowsArgumentNullException()
     {
         var act = () => new DefaultConsentService(
-            null!, _readModelRepository,_timeProvider, _requestContextAccessor, _options, _logger);
+            null!, _readModelRepository, _timeProvider, _requestContextAccessor, _options, _logger);
 
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("repository");
     }
@@ -48,7 +48,7 @@ public class DefaultConsentServiceGuardTests
     public void Constructor_NullTimeProvider_ThrowsArgumentNullException()
     {
         var act = () => new DefaultConsentService(
-            _repository, _readModelRepository,null!, _requestContextAccessor, _options, _logger);
+            _repository, _readModelRepository, null!, _requestContextAccessor, _options, _logger);
 
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("timeProvider");
     }
@@ -57,7 +57,7 @@ public class DefaultConsentServiceGuardTests
     public void Constructor_NullRequestContextAccessor_ThrowsArgumentNullException()
     {
         var act = () => new DefaultConsentService(
-            _repository, _readModelRepository,_timeProvider, null!, _options, _logger);
+            _repository, _readModelRepository, _timeProvider, null!, _options, _logger);
 
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("requestContextAccessor");
     }
@@ -66,7 +66,7 @@ public class DefaultConsentServiceGuardTests
     public void Constructor_NullOptions_ThrowsArgumentNullException()
     {
         var act = () => new DefaultConsentService(
-            _repository, _readModelRepository,_timeProvider, _requestContextAccessor, null!, _logger);
+            _repository, _readModelRepository, _timeProvider, _requestContextAccessor, null!, _logger);
 
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("options");
     }
@@ -75,7 +75,7 @@ public class DefaultConsentServiceGuardTests
     public void Constructor_NullLogger_ThrowsArgumentNullException()
     {
         var act = () => new DefaultConsentService(
-            _repository, _readModelRepository,_timeProvider, _requestContextAccessor, _options, null!);
+            _repository, _readModelRepository, _timeProvider, _requestContextAccessor, _options, null!);
 
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("logger");
     }
@@ -140,7 +140,7 @@ public class DefaultConsentServiceGuardTests
     }
 
     private DefaultConsentService CreateSut() =>
-        new(_repository, _readModelRepository,_timeProvider, _requestContextAccessor, _options, _logger);
+        new(_repository, _readModelRepository, _timeProvider, _requestContextAccessor, _options, _logger);
 
     #endregion
 }
