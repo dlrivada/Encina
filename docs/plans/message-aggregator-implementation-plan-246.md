@@ -53,14 +53,14 @@
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `Either<EncinaError, T>` everywhere; a store `Left` fails the operation; `TimeProvider` for every timestamp (`CreatedAtUtc`, `LastElementAtUtc`, `TimeoutAtUtc`, `CompletedAtUtc`); the shared #243 source and counter (pattern `aggregator`) plus `encina.aggregator.groups` (tag `outcome`: `completed`, `timed_out`, `duplicate`, `late`); no element content, ids or correlation ids in logs or tags; the timeout processor is a `PeriodicTimer` loop that catches per iteration** | Complies with the rules | Depends on #243 T2 |
+| **A) `Either<EncinaError, T>` everywhere; a store `Left` fails the operation; `TimeProvider` for every timestamp (`CreatedAtUtc`, `LastElementAtUtc`, `TimeoutAtUtc`, `CompletedAtUtc`); the shared #243 source and counter (pattern `aggregator`) plus `encina.aggregator.groups` (tag `outcome`); no element content, ids or correlation ids in logs or tags** | Complies with the rules | Depends on #243 T2 |
 | **B) Exceptions, own source, system clock** | Independent | Breaks ROP, fragments telemetry, untestable time |
 
 ### Chosen Option: **A - Rules and shared pieces**
 
 ### Rationale
 
-- The persistent store follows the 10-provider rule and the timeout loop follows the background-loop rule.
+- The persistent store follows the 10-provider rule; the timeout loop, whose behavior depends on Design Choice 3, follows the background-loop rule.
 
 **Class:** Settled
 **Settled by:** `AGENTS.md` section 3 (TimeProvider, errors never swallowed, background loops, privacy, ROP), section 5 (10 database providers) and section 4 (naming); ADR-054; #243 plan (shared pieces)
@@ -94,14 +94,15 @@
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) The caller passes an `elementId` (default `SplitInfo.Sequence` when present); the store enforces uniqueness per group (a duplicate is `Duplicate`, no change); an element for a closed group is `Left` `encina.aggregator.group_closed`; elements are ordered by sequence, then arrival; closed groups are kept for `ClosedGroupRetention` (default 7 days) so late and duplicate detection works, then purged by the processor** | Safe under at-least-once delivery; nothing dropped silently; out-of-order is handled by ordering | One more parameter; closed rows consume storage until purged |
+| **A) The caller passes a required `elementId` (no implicit default; a splitter pipeline passes the sequence number as text); the store enforces uniqueness per group (a duplicate is `Duplicate`, no change); an element for a closed group is `Left` `encina.aggregator.group_closed`; elements are ordered by sequence, then arrival; the deadline is absolute: `TimeoutAtUtc` is set once, from the first element's arrival plus `Timeout`; closed groups are kept for `ClosedGroupRetention` (default 7 days) so late and duplicate detection works, then purged by the processor** | Safe under at-least-once delivery; nothing dropped silently; out-of-order is handled by ordering; a group cannot outlive its deadline | One more parameter; closed rows consume storage until purged |
 | **B) Leave duplicates and ordering to the strategy** | Simplest interface | Every strategy re-implements dedup; a late element after completion is lost silently |
+| **C) As A, but a sliding deadline: each append moves `TimeoutAtUtc`** | Suits slow trickles (inactivity timeout) | A steady trickle never times out |
 
-### Chosen Option: **A - Store-enforced dedup, late is an error** (recommended, pending the maintainer)
+### Chosen Option: **A - Store-enforced dedup, late is an error, absolute deadline** (recommended, pending the maintainer)
 
 ### Rationale
 
-- A wins under at-least-once transports (outbox, inbox, queue consumers); B wins when elements are naturally idempotent and storage must stay minimal. The filed signature gains `elementId` and an `IRequestContext`.
+- A wins under at-least-once transports (outbox, inbox, queue consumers) and gives a bounded wait; B wins when elements are naturally idempotent and storage must stay minimal; C wins when the wait should end only after silence. The filed signature gains `elementId` and an `IRequestContext`.
 
 **Class:** Dilemma
 
@@ -114,7 +115,7 @@
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Criteria composed by `AggregationCompletion`: `AfterCount(n)`, `WhenSplitComplete()` (distinct count equals `SplitInfo.Total`, or last marker at sequence S and count S+1), `WhenStrategyComplete()` (`IAggregationStrategy.IsComplete`); any satisfied criterion completes; timeout is separate (Design Choice 3). `AggregateAsync` returns `Either<EncinaError, AggregationOutcome<TAggregate>>` (`Pending(received)` or `Completed(aggregate)`)** | Covers the four filed strategies; count and split criteria are answered from the store without replay; "last marker" is correct for out-of-order arrival; progress is explicit | Three criteria types; differs from the filed `Either<EncinaError, TAggregate>` |
+| **A) Criteria composed by `AggregationCompletion`: `AfterCount(n)`, `WhenSplitComplete()` (distinct count equals `SplitInfo.Total`, or last marker at sequence S and count S+1; a context without `SplitInfo` is `Left` `encina.aggregator.split_info_missing`, fail closed, never `Pending` forever), `WhenStrategyComplete()` (`IAggregationStrategy.IsComplete`); any satisfied criterion completes; timeout is separate (Design Choice 3). `AggregateAsync` returns `Either<EncinaError, AggregationOutcome<TAggregate>>` (`Pending(received)` or `Completed(aggregate)`)** | Covers the four filed strategies; count and split criteria are answered from the store without replay; "last marker" is correct for out-of-order arrival; progress is explicit | Three criteria types; differs from the filed `Either<EncinaError, TAggregate>` |
 | **B) Only `IAggregationStrategy.IsComplete`, helper base classes for count and marker; `AggregateAsync` returns `Either<EncinaError, Option<TAggregate>>`** | One concept, smallest API | Every completion check replays all elements; `Option` hides how many were received |
 
 ### Chosen Option: **A - Composed criteria, explicit outcome** (recommended, pending the maintainer)
@@ -176,13 +177,11 @@
 | PR | Phase | Content | Files |
 |----|-------|---------|-------|
 | A1 | 1 | Log class, metrics and EventId range | 9 |
-| A2 | 2 | Contracts, in-memory store, shared store contract suite | 14 |
+| A2 | 2 | Contracts, in-memory store, shared store contract suite | 15 |
 | A3 | 3 | Orchestrator, criteria, registration, integration, load | 13 |
-| A4 | 4 | Timeout and purge processor | 6 |
-| P1-P10 | 5 | One provider each (ADO x3, Dapper x3, EF x3, MongoDB) | 8-9 each |
+| A4 | 4 | Timeout and purge processor | 8 |
+| P1-P10 | 5 | One provider each (ADO x3, Dapper x3: 9; EF x3: 11; MongoDB: 8) | 8-11 each |
 | A15 | 6 | Documentation, ADR, load and benchmark justifications | 7 |
-
-A1 needs #243 T2 merged; A3 uses `SplitInfo` from #245 S2 (otherwise criteria `WhenSplitComplete` waits).
 
 ### Phase 1: Logging, Metrics and EventIds (A1)
 
@@ -216,9 +215,9 @@ REFERENCE FILES: src/Encina.Messaging/Diagnostics/, src/Encina/Diagnostics/Event
 <summary><strong>Tasks</strong></summary>
 
 1. **Create** in `src/Encina.Messaging/Aggregation/`: `IAggregationStrategy.cs` (`CreateAggregate()`, `Add(aggregate, element)`, `IsComplete(aggregate)`), `IMessageAggregator.cs` (`ValueTask<Either<EncinaError, AggregationOutcome<TAggregate>>> AggregateAsync(string correlationId, string elementId, TElement element, IRequestContext context, CancellationToken cancellationToken = default)`), `AggregationOutcome.cs`, `AggregatorErrorCodes.cs` (`encina.aggregator.group_closed`, `strategy_failed`, `store_failed`, `timeout_dead_letter_failed`, `deserialization_failed`), `IAggregateStore.cs`, `AggregationRecords.cs` (`AggregationGroupKey(Name, TenantId, CorrelationId)`, `AggregationElementRecord`), `InMemoryAggregateStore.cs`.
-2. `IAggregateStore` (all `Task<Either<EncinaError, ...>>`, token last): `AppendAsync(key, elementId, sequence, payload, timeoutAtUtc, receivedAtUtc)` returning `Added(received)`, `Duplicate` or `Closed` atomically with the status check; `GetElementsAsync(key)` ordered by sequence then arrival; `TryCompleteAsync(key, completedAtUtc)` (Open to Completed, true for exactly one caller); `GetExpiredGroupsAsync(nowUtc, batchSize)`; `TryTimeOutAsync(key, nowUtc)`; `PurgeClosedAsync(olderThanUtc, batchSize)`. Every read names its columns (no `SELECT *`).
+2. `IAggregateStore` (all `Task<Either<EncinaError, ...>>`, token last): `AppendAsync(key, elementId, sequence, payload, timeoutAtUtc, receivedAtUtc)` returning `Added(received)`, `Duplicate` or `Closed`; it serializes against completion by starting with a conditional write on the group row (Phase 5 names it per provider), so an append either commits before a completion flips the status or is refused; `GetElementsAsync(key)` ordered by sequence then arrival; `TryCompleteAsync(key, completedAtUtc)` (Open to Completed, true for exactly one caller); `GetExpiredGroupsAsync(nowUtc, batchSize)`; `TryTimeOutAsync(key, nowUtc)`; `PurgeClosedAsync(olderThanUtc, batchSize)`. Every read names its columns (no `SELECT *`).
 3. `PublicAPI.Unshipped.txt`, manifest, `changelog.d/246-message-aggregator.added.md` through `mechanical-fixer`.
-4. **Create** the abstract provider suite `tests/Encina.TestInfrastructure/Messaging/Aggregation/AggregateStoreContractSuite.cs` (append, duplicate, closed, ordering, exactly-one completion under parallel `TryCompleteAsync`, expiry, purge); tests: `InMemoryAggregateStoreTests.cs` (the suite), `AggregationOutcomeTests.cs`, `tests/Encina.GuardTests/Messaging/Aggregation/InMemoryAggregateStoreGuardTests.cs`, `tests/Encina.ContractTests/Messaging/Aggregation/AggregateStoreContractTests.cs` (the suite against the in-memory store).
+4. **Create** the abstract provider suite `tests/Encina.TestInfrastructure/Messaging/Aggregation/AggregateStoreContractSuite.cs` (append, duplicate, closed, ordering, exactly-one completion under parallel `TryCompleteAsync`, parallel appends racing one completion: every `Added` element is in the winner's re-read and every other append is `Closed`, expiry, purge); tests: `InMemoryAggregateStoreTests.cs` (the suite), `AggregationOutcomeTests.cs`, `tests/Encina.GuardTests/Messaging/Aggregation/InMemoryAggregateStoreGuardTests.cs`, `tests/Encina.ContractTests/Messaging/Aggregation/AggregateStoreContractTests.cs` (the suite against the in-memory store).
 
 </details>
 
@@ -243,10 +242,9 @@ REFERENCE FILES: src/Encina.Messaging/Sagas/ISagaStore.cs, src/Encina.Messaging/
 
 1. **Create** `AggregatorOrchestrator.cs` (implements `IMessageAggregator<TElement, TAggregate>`; constructor `(IAggregateStore store, IMessageSerializer serializer, IAggregationStrategy<TElement, TAggregate> strategy, AggregatorOptions options, TimeProvider timeProvider, ILogger<...> logger)`), `AggregationCompletion.cs` (`AfterCount`, `WhenSplitComplete`, `WhenStrategyComplete`), `AggregatorOptions.cs` (name, completion, `Timeout`, `ClosedGroupRetention`, sweep interval; `ToString()` free of content), `AggregatorServiceCollectionExtensions.cs`.
 2. Flow of `AggregateAsync`: read `SplitInfo.From(context)`; serialize; `AppendAsync` (`Duplicate` returns the current progress as `Pending`; `Closed` returns `group_closed`); evaluate the criteria; when satisfied call `TryCompleteAsync`; only the winner reads the elements again (any append after the transition is refused as `Closed`, so none is lost), replays the strategy and returns `Completed`; the loser returns `Pending`. A strategy exception becomes `strategy_failed`; cancellation propagates; a store `Left` fails the call.
-3. Registration (Design Choice 7): `TryAdd` of the in-memory store, scoped orchestrator, options validated at startup; a name conflict throws.
-4. `PublicAPI.Unshipped.txt`, manifest, `changelog.d/246-message-aggregator-orchestrator.added.md` through `mechanical-fixer`.
-5. Tests: `AggregatorOrchestratorTests.cs` (each criterion, duplicate, late, out-of-order, strategy exception, store `Left`, cancellation, fake clock), `AggregatorRegistrationTests.cs` (`ValidateOnBuild` and `ValidateScopes`; nothing without the call; conflict throws; a provider store wins in either order), `tests/Encina.GuardTests/Messaging/Aggregation/AggregatorOrchestratorGuardTests.cs`, `tests/Encina.PropertyTests/Messaging/Aggregation/AggregatorOrchestratorPropertyTests.cs` (any arrival order and duplicates yield one `Completed` with every distinct element once), `tests/Encina.IntegrationTests/Messaging/Aggregation/SplitterAggregatorIntegrationTests.cs` (real `AddEncina`, in-memory store: #245 split then aggregate), `tests/Encina.LoadTests/Messaging/Aggregation/AggregatorConcurrencyLoadTests.cs` (parallel appends, exactly one `Completed`, no lost element).
-6. Cross-cutting: assert in these tests that span, counters and log events carry no element content, element ids or correlation ids; the integration test validates the completed aggregate when the application sends it ("validate aggregated result"); the key takes `IRequestContext.TenantId` and no tenant tag is emitted until the #2676 helper exists.
+3. Registration (Design Choice 7): `TryAdd` of the in-memory store, scoped orchestrator, options validated at startup; a name conflict throws; `PublicAPI.Unshipped.txt`, manifest, `changelog.d/246-message-aggregator-orchestrator.added.md` through `mechanical-fixer`.
+4. Tests: `AggregatorOrchestratorTests.cs` (each criterion, duplicate, late, out-of-order, strategy exception, store `Left`, cancellation, fake clock), `AggregatorRegistrationTests.cs` (`ValidateOnBuild` and `ValidateScopes`; nothing without the call; conflict throws; a provider store wins in either order), `tests/Encina.GuardTests/Messaging/Aggregation/AggregatorGuardTests.cs` (orchestrator constructor and method, and the extension's null `services`), `tests/Encina.PropertyTests/Messaging/Aggregation/AggregatorOrchestratorPropertyTests.cs` (any arrival order and duplicates yield one `Completed` with every distinct element once), `tests/Encina.IntegrationTests/Messaging/Aggregation/SplitterAggregatorIntegrationTests.cs` (real `AddEncina`, in-memory store: #245 split then aggregate), `tests/Encina.LoadTests/Messaging/Aggregation/AggregatorConcurrencyLoadTests.cs` (parallel appends, exactly one `Completed`, no lost element).
+5. Cross-cutting: assert in these tests that span, counters and log events carry no element content, element ids or correlation ids; the integration test validates the completed aggregate when the application sends it ("validate aggregated result"); the key takes `IRequestContext.TenantId` and no tenant tag is emitted until the #2676 helper exists.
 
 </details>
 
@@ -269,7 +267,7 @@ REFERENCE FILES: src/Encina.Messaging/Sagas/SagaOrchestrator.cs, src/Encina.Mess
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. **Create** `AggregationTimeoutProcessor.cs` (`BackgroundService`, `PeriodicTimer` from the injected `TimeProvider`, catches per iteration and logs 14357; cancellation ends the loop): each sweep takes `GetExpiredGroupsAsync`, dead-letters the partial group through `IDeadLetterStore` (Design Choice 3 A), then calls `TryTimeOutAsync` (atomic, so several instances may sweep without a lock; a dead-letter `Left` skips the group, which stays open and is retried on the next sweep; two instances racing may dead-letter twice, the at-least-once cost stated in the guide) and purges closed groups past `ClosedGroupRetention`. `IAggregationTimeoutHandler<TElement, TAggregate>` is added only under Design Choice 3 B.
+1. **Create** `AggregationTimeoutProcessor.cs` (`BackgroundService`, `PeriodicTimer` from the injected `TimeProvider`, catches per iteration and logs 14357; cancellation ends the loop): each sweep takes `GetExpiredGroupsAsync` and, per group, calls `TryTimeOutAsync` first (conditional update Open to `TimedOut`, so one instance wins without a lock and later appends are `Closed`), then re-reads the elements and dead-letters them (Design Choice 3 A): the message is built with the provider's `IDeadLetterMessageFactory.Create(DeadLetterData)` (serialized partial elements, source pattern `aggregator`, code `encina.aggregator.timeout`, no content in the error) and stored with `IDeadLetterStore.AddAsync`. A dead-letter `Left` is logged by code and leaves the group `TimedOut` and not yet dead-lettered; `GetExpiredGroupsAsync` also returns such groups, so the next sweep retries only the dead-letter step (a `dead_lettered` flag on the group row, set after success). The processor also purges closed groups past `ClosedGroupRetention`. `IAggregationTimeoutHandler<TElement, TAggregate>` is added only under Design Choice 3 B.
 2. Registration only through the aggregator options (`UseTimeoutProcessor`, default off, `AGENTS.md` section 1); `PublicAPI.Unshipped.txt`, manifest, `changelog.d/246-aggregation-timeout.added.md` through `mechanical-fixer`.
 3. Tests: `AggregationTimeoutProcessorTests.cs` (`FakeTimeProvider`, a failing store keeps the loop alive, dead-letter `Left` is logged and retried), `AggregationTimeoutProcessorGuardTests.cs`.
 
@@ -294,8 +292,8 @@ REFERENCE FILES: src/Encina.Messaging/DeadLetter/DeadLetterCleanupProcessor.cs, 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. Per provider, one pull request that runs the shared suite from `tests/Encina.TestInfrastructure/Messaging/Aggregation/AggregateStoreContractSuite.cs`: ADO and Dapper (SqlServer, PostgreSQL, MySQL): `Aggregation/AggregatorStoreADO.cs` or `AggregatorStoreDapper.cs`, a new `Scripts/031_CreateAggregationTables.sql`, the `000_CreateAllTables.sql` edit, the registration edit, `PublicAPI.Unshipped.txt`, manifest, integration test, guard test, changelog = 9 files (the changelog counted). EF Core: `AggregatorStoreEF.cs`, entities, configuration, registration, PublicAPI, manifest, integration, guard, changelog = 9. MongoDB: store, two documents, registration, PublicAPI, manifest, integration, guard, changelog = 8.
-2. Schema: `AggregationGroups` (`AggregatorName`, `TenantId` not null, `CorrelationId`, `Status`, `CreatedAtUtc`, `LastElementAtUtc`, `TimeoutAtUtc`, `CompletedAtUtc`; unique on name, tenant and correlation) and `AggregationElements` (group key, `ElementId`, `SequenceNumber`, `Payload`, `ReceivedAtUtc`; unique on group and element id). Append is one transaction: upsert the group, insert the element, translate the unique violation to `Duplicate`, refuse when the status is not open. `TryCompleteAsync` is a conditional update (`WHERE Status = Open`) whose affected-row count decides the winner. All calls are asynchronous with the token (`AGENTS.md` section 3).
+1. Per provider, one pull request that runs the shared suite from `tests/Encina.TestInfrastructure/Messaging/Aggregation/AggregateStoreContractSuite.cs`: ADO and Dapper (SqlServer, PostgreSQL, MySQL): `Aggregation/AggregatorStoreADO.cs` or `AggregatorStoreDapper.cs`, a new `Scripts/<next free number>_CreateAggregationTables.sql` in the provider's own `Scripts` folder (read on 2026-12-09: `031` for the SqlServer and PostgreSQL packages, whose last script is `030`; `030` for `Encina.ADO.MySQL` and `Encina.Dapper.MySQL`, whose last is `029`; re-check before each PR), the edit of that package's `Scripts/000_CreateAllTables.sql`, the registration edit, `PublicAPI.Unshipped.txt`, manifest, integration test, guard test, changelog = 9 files. EF Core: `AggregatorStoreEF.cs`, two entities, `AggregationGroupConfiguration.cs`, its unit test (the manifest rule `*Configuration.cs` requires one), registration, PublicAPI, manifest, integration, guard, changelog = 11. MongoDB: store, one `AggregationGroupDocument` (elements embedded), registration, PublicAPI, manifest, integration, guard, changelog = 8. Integration tests follow `SagaStore*` placement: `tests/Encina.IntegrationTests/ADO/<Db>/Aggregation/`, `Dapper/<Db>/Aggregation/`, `Infrastructure/EntityFrameworkCore/<Db>/Aggregation/`, `Infrastructure/MongoDB/Stores/`; guard tests under `tests/Encina.GuardTests/` in the same folders as the saga store guard tests.
+2. Schema: `AggregationGroups` (`AggregatorName`, `TenantId` not null, `CorrelationId`, `Status` Open, Completed or TimedOut, `CreatedAtUtc`, `LastElementAtUtc`, `TimeoutAtUtc`, `CompletedAtUtc`, `DeadLetteredAtUtc`; unique on name, tenant and correlation) and `AggregationElements` (group key, `ElementId`, `SequenceNumber`, `Payload`, `ReceivedAtUtc`; unique on group and element id). **Serialization of append against completion** (never a plain read of the status): SQL Server, PostgreSQL and MySQL (ADO, Dapper and EF `ExecuteUpdateAsync`) open a transaction whose first statement is `UPDATE AggregationGroups SET LastElementAtUtc = @now WHERE <key> AND Status = Open`, which takes the row lock `TryCompleteAsync` (`UPDATE ... SET Status = Completed WHERE <key> AND Status = Open`, affected rows decide the winner) must wait for; zero affected rows means no group or a closed one (a second query tells them apart; a missing group is inserted, and a unique-key race retries the update once); then the element is inserted, a unique violation becomes `Duplicate`, and the transaction commits. MongoDB has no cross-document lock and the shared fixture runs standalone (no transactions, see `MongoDbFixture`), so the group document embeds its elements: append is `findOneAndUpdate` with filter `Status = Open` and `Elements.ElementId` not equal to the new id (`$push`; an upsert creates the group), completion is `findOneAndUpdate` on `Status = Open`; single-document atomicity gives the same guarantee, and the 16 MB document limit bounds a group (documented in the guide). All calls are asynchronous with the token (`AGENTS.md` section 3).
 3. Each class uses the provider's registered `IMessageSerializer`; a database store registration wins over the in-memory default in any order. Integration tests use the shared `[Collection("<Family>-<Database>")]` fixtures with `ClearAllDataAsync` and `[Trait("Category", "Integration")]`. One `changelog.d/246-aggregator-store-<provider>.added.md` per pull request through `mechanical-fixer`.
 
 </details>
@@ -368,13 +366,13 @@ REFERENCE FILES: docs/features/, .claude/skills/encina-docs/SKILL.md.
 | PR | New src | Changed src | New tests | Edited tests | Manifest | Other | Files |
 |----|---------|-------------|-----------|--------------|----------|-------|-------|
 | A1 | 2 | 2 (`EventIdRanges.cs`, Encina PublicAPI) | 1 | 1 | 2 | 1 (registry) | 9 |
-| A2 | 7 | 1 (PublicAPI) | 4 (suite counted once) | 0 | 1 | 1 (changelog) | 14 |
+| A2 | 7 | 1 (PublicAPI) | 5 (suite, in-memory, outcome, guard, contract) | 0 | 1 | 1 (changelog) | 15 |
 | A3 | 4 | 1 (PublicAPI) | 6 | 0 | 1 | 1 (changelog) | 13 |
-| A4 | 1 | 1 (PublicAPI) | 2 | 0 | 1 | 1 (changelog) | 6 |
-| P1-P10 | 1-3 | 2 (registration, PublicAPI) | 2 (integration, guard) | 0 | 1 | 2-3 (scripts, changelog) | 8-9 |
+| A4 | 1 | 3 (PublicAPI, options, extensions) | 2 | 0 | 1 | 1 (changelog) | 8 |
+| P1-P10 | 1-4 | 2 (registration, PublicAPI) | 2-3 (integration, guard, EF configuration) | 0 | 1 | 1-3 (scripts, changelog) | 8-11 |
 | A15 | 0 | 0 | 0 | 0 | 0 | 7 (docs 4, ADR 1, justifications 2) | 7 |
 
-Interfaces are new, so no existing implementer or caller changes; `InMemoryAggregateStore` is the test double. Per-file coverage targets (provider rows repeat for each provider; precedents: `Sagas/SagaStoreADO.cs` integration 92 guard 10, `Sagas/SagaStoreDapper.cs` integration 72 guard 8, `Sagas/SagaStoreMongoDB.cs` unit 92 guard 12 integration 95):
+Interfaces are new, so no existing implementer or caller changes; `InMemoryAggregateStore` is the test double (no `Encina.Testing.Fakes` class) and no provider factory is needed because rows are plain records. Per-file coverage targets (provider rows repeat for each provider; precedents: `Sagas/SagaStoreADO.cs` integration 92 guard 10, `Sagas/SagaStoreDapper.cs` integration 72 guard 8, `Sagas/SagaStoreMongoDB.cs` unit 92 guard 12 integration 95):
 
 | File | Unit | Guard | Contract | Property | Integration | Justification |
 |------|------|-------|----------|----------|-------------|---------------|
@@ -383,8 +381,10 @@ Interfaces are new, so no existing implementer or caller changes; `InMemoryAggre
 | `Aggregation/InMemoryAggregateStore.cs` | 95 | 40 | 70 | 0 | 0 | Contract suite plus unit; property 0 because the suite already enumerates the state transitions |
 | `Aggregation/AggregationTimeoutProcessor.cs` | 90 | 40 | 0 | 0 | 0 | Fake clock unit tests; contract and property 0 because a background loop has no public contract to keep stable and no input space |
 | `Aggregation/AggregatorServiceCollectionExtensions.cs` | 90 | 60 | 0 | 0 | 40 | DI tests; guard covers null `services`; contract and property 0 as registration is a fixed sequence of `TryAdd` calls |
-| `Aggregation/AggregatorStore{ADO,Dapper}.cs` (6 files) | 0 | 10 | 0 | 0 | 80 | Real-database suite runs every query; guard covers argument checks; unit 0 because the SQL needs a real database |
-| `Aggregation/AggregatorStoreEF.cs` (3), `AggregatorStoreMongoDB.cs` | 0 | 10 | 0 | 0 | 85 | Real `DbContext` or MongoDB suite; guard covers argument checks; unit 0 because both need a real server |
+| `Aggregation/AggregatorStoreADO.cs` (3) | 0 | 10 | 0 | 0 | 92 | Precedent `SagaStoreADO.cs` (92, 10); the suite runs every query; unit 0 because the SQL needs a real database |
+| `Aggregation/AggregatorStoreDapper.cs` (3) | 0 | 8 | 0 | 0 | 80 | Above the `SagaStoreDapper.cs` precedent (72, 8); the suite runs every query; unit 0 as above |
+| `Aggregation/AggregatorStoreEF.cs` (3), `AggregationGroupConfiguration.cs` | 0 | 10 | 0 | 0 | 85 | Real `DbContext` suite; guard covers argument checks; the configuration also has a unit test as its manifest rule requires |
+| `Aggregation/AggregatorStoreMongoDB.cs` | 0 | 12 | 0 | 0 | 95 | Precedent `SagaStoreMongoDB.cs` (guard 12, integration 95); unit 0 because the atomicity of `findOneAndUpdate` is only observable on a real server, a mocked collection proves nothing |
 | Interfaces, records, `AggregatorErrorCodes.cs`, `AggregationOutcome.cs`, `AggregatorOptions.cs` | 0 | 0 | 0 | 0 | 0 | No executable logic (interfaces, constants, records); options are exercised through the orchestrator |
 | `Diagnostics/AggregatorLog.cs` | 0 | 0 | 0 | 0 | 0 | Source-generated `[LoggerMessage]` delegates; A1 adds the `*Log.cs` rule entry to `Encina.Messaging.json` as #244 does |
 Benchmarks are not required (justification in A15); Load is implemented for the orchestrator in A3.
@@ -425,7 +425,7 @@ src/Encina.Messaging/Sagas/, src/Encina.Messaging/DeadLetter/, src/Encina.Messag
 | 3 | Structured Logging | ✅ Phases 1, 3, 4 | EventIds 14350-14358, codes and counts only |
 | 4 | Health Checks | ⏭️ Deferred | Aggregation store health; no issue exists, the orchestrator opens one (candidate: a combined store health check for the messaging stores) |
 | 5 | Validation | ✅ Phase 6 | The completed aggregate is validated when the application sends it; proved by the integration test |
-| 6 | Resilience | ❌ N/A | Store calls use the provider's own retry; the timeout is a data timeout (Design Choice 3), not a call policy (#742 is about transports) |
+| 6 | Resilience | ❌ N/A | Store calls use the provider's own retry; the timeout is a data deadline (Design Choices 3 and 4), not a call policy |
 | 7 | Distributed Locks | ❌ N/A | Atomic append and conditional completion replace locks; the sweep is safe across instances |
 | 8 | Transactions | ✅ Phase 5 | Append is one transaction per provider; completion is one conditional update |
 | 9 | Idempotency | ✅ Phases 2, 5 | Unique (group, element id) makes at-least-once delivery safe |
