@@ -370,7 +370,6 @@ internal static class EventIdBlockRegistry
     {
         "Sanitization", "AspNetCore", "Testing",
         "SecurityAuditRead",
-        "DistributedLockInMemory", "DistributedLockRedis", "DistributedLockSqlServer",
         "Polly", "ExtensionsResilience", "Hangfire", "Quartz",
         "RedisPubSub", "InMemory", "GRpc", "GraphQL", "SignalR", "Refit",
         "AwsLambda", "AzureFunctions", "SecurityAudit", "SecuritySecrets",
