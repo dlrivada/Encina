@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Benchmarks.Compliance.Retention.RetentionServiceBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 9V74 3.67GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 10.37 GB Available
+.NET SDK 11.0.101
+  [Host]   : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  ShortRun : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code>Job=ShortRun  IterationCount=3  LaunchCount=1  
+WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method                                  </th><th>Mean</th><th>Error</th><th>StdDev</th><th>Ratio</th><th>Rank</th><th>Gen0</th><th>Gen1</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>&#39;Policy: create (fast path)&#39;</td><td>1,590.9 ns</td><td>501.43 ns</td><td>27.49 ns</td><td>1.00</td><td>3</td><td>0.0725</td><td>0.0362</td><td>1216 B</td><td>1.00</td>
+</tr><tr><td>&#39;Policy: get retention period (cached lookup)&#39;</td><td>856.6 ns</td><td>239.65 ns</td><td>13.14 ns</td><td>0.54</td><td>1</td><td>0.0372</td><td>0.0191</td><td>640 B</td><td>0.53</td>
+</tr><tr><td>&#39;Policy: get by ID&#39;</td><td>1,243.0 ns</td><td>95.46 ns</td><td>5.23 ns</td><td>0.78</td><td>2</td><td>0.0496</td><td>0.0248</td><td>832 B</td><td>0.68</td>
+</tr><tr><td>&#39;Policy: deactivate&#39;</td><td>1,054.6 ns</td><td>363.62 ns</td><td>19.93 ns</td><td>0.66</td><td>2</td><td>0.0381</td><td>0.0191</td><td>648 B</td><td>0.53</td>
+</tr></tbody></table>
+</body>
+</html>

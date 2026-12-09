@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Benchmarks.Compliance.Anonymization.AnonymizationServiceBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 7763 2.68GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 10.91 GB Available
+.NET SDK 11.0.101
+  [Host]   : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+  ShortRun : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+</code></pre>
+<pre><code>Job=ShortRun  IterationCount=3  LaunchCount=1  
+WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method                             </th><th>Mean</th><th>Error</th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Rank</th><th>Gen0</th><th>Gen1</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>&#39;Tokenize: UUID format&#39;</td><td>10.768 μs</td><td>2.7317 μs</td><td>0.1497 μs</td><td>1.00</td><td>0.00</td><td>5</td><td>0.1831</td><td>0.0916</td><td>3391 B</td><td>1.00</td>
+</tr><tr><td>&#39;Tokenize: prefixed format&#39;</td><td>11.033 μs</td><td>3.6003 μs</td><td>0.1973 μs</td><td>1.02</td><td>0.02</td><td>5</td><td>0.1678</td><td>0.0763</td><td>2872 B</td><td>0.85</td>
+</tr><tr><td>&#39;Pseudonymize: AES-256-GCM&#39;</td><td>3.437 μs</td><td>2.6656 μs</td><td>0.1461 μs</td><td>0.32</td><td>0.01</td><td>3</td><td>0.0305</td><td>-</td><td>512 B</td><td>0.15</td>
+</tr><tr><td>&#39;Pseudonymize: HMAC-SHA256&#39;</td><td>1.787 μs</td><td>0.0212 μs</td><td>0.0012 μs</td><td>0.17</td><td>0.00</td><td>2</td><td>0.0229</td><td>-</td><td>384 B</td><td>0.11</td>
+</tr><tr><td>&#39;Pseudonymize + Depseudonymize roundtrip&#39;</td><td>6.044 μs</td><td>0.2831 μs</td><td>0.0155 μs</td><td>0.56</td><td>0.01</td><td>4</td><td>0.0610</td><td>-</td><td>1048 B</td><td>0.31</td>
+</tr><tr><td>&#39;Anonymize: data masking (2 fields)&#39;</td><td>1.418 μs</td><td>0.1118 μs</td><td>0.0061 μs</td><td>0.13</td><td>0.00</td><td>1</td><td>0.0534</td><td>-</td><td>920 B</td><td>0.27</td>
+</tr><tr><td>&#39;Risk assessment: 100-record dataset&#39;</td><td>323.420 μs</td><td>54.9263 μs</td><td>3.0107 μs</td><td>30.04</td><td>0.44</td><td>6</td><td>17.0898</td><td>0.4883</td><td>288512 B</td><td>85.08</td>
+</tr></tbody></table>
+</body>
+</html>
