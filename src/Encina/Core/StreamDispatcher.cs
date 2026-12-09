@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using LanguageExt;
 using Microsoft.Extensions.DependencyInjection;
@@ -54,6 +55,8 @@ internal static class StreamDispatcher
         var guard = scope.ServiceProvider.GetRequiredService<UngatedStreamGuard>();
         if (guard.TryRefuse(requestType, itemType, Encina._logger, out var refusal))
         {
+            activity?.SetTag(ActivityTagNames.FailureReason, EncinaErrorCodes.StreamUngatedStep)
+                .SetStatus(ActivityStatusCode.Error, EncinaErrorCodes.StreamUngatedStep);
             yield return Left<EncinaError, TItem>(refusal); // NOSONAR S6966: LanguageExt Left is a pure function
             yield break;
         }

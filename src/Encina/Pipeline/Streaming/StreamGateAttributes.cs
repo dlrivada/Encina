@@ -18,6 +18,11 @@ namespace Encina;
 /// warning, with the reason and the skipped steps, the first time the closed request type is dispatched. The attribute
 /// is not inherited. <see cref="EncinaConfiguration.AllowUngatedStreams"/> is the global opt-out and takes precedence.
 /// </para>
+/// <para>
+/// The check reads the <c>IServiceCollection</c> that <c>AddEncina</c> was called on, at the first dispatch of each
+/// stream request type in each container. A step registered only in a copy of that collection, or natively in a
+/// third-party container, is not seen and does not refuse the stream; register request steps in the same collection.
+/// </para>
 /// </remarks>
 /// <example>
 /// <code>
@@ -101,7 +106,8 @@ public sealed class StreamNeutralAttribute : Attribute
 /// <remarks>
 /// <para>
 /// The request step is named by its implementation type; for an open generic step, pass the generic type definition
-/// (<c>typeof(AuthorizationPipelineBehavior&lt;,&gt;)</c>). A step counts as covered for a stream request only when the
+/// (<c>typeof(AuthorizationPipelineBehavior&lt;,&gt;)</c>), which covers every closing of it; a closed type covers only
+/// a step registered with exactly that closed type, never another closing or the open registration. A step counts as covered for a stream request only when the
 /// annotated stream behavior is registered and closes over that stream request and item type; a stream behavior
 /// registered through a factory delegate has no readable type and covers nothing. The attribute may be repeated when
 /// one stream behavior covers several request steps, and is not inherited.

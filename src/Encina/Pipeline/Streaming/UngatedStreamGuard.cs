@@ -34,6 +34,36 @@ internal sealed record UngatedStreamVerdict(IReadOnlyList<string> UngatedSteps, 
 }
 
 /// <summary>
+/// What every container built from one service collection shares with its <see cref="UngatedStreamGuard"/>: the
+/// collection itself and the global opt-out.
+/// </summary>
+/// <remarks>
+/// One instance is registered per collection by the first <c>AddEncina</c> call; the guard is registered through a
+/// factory, so each container gets its own guard and its own verdict cache.
+/// </remarks>
+internal sealed class UngatedStreamGuardSettings
+{
+    /// <summary>
+    /// Initializes a new instance of the <see cref="UngatedStreamGuardSettings"/> class.
+    /// </summary>
+    /// <param name="services">The service collection the host is built from; read lazily.</param>
+    public UngatedStreamGuardSettings(IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        Services = services;
+    }
+
+    /// <summary>Gets the service collection the host is built from.</summary>
+    public IServiceCollection Services { get; }
+
+    /// <summary>
+    /// Gets or sets the global opt-out, copied from <see cref="EncinaConfiguration.AllowUngatedStreams"/> by every
+    /// <c>AddEncina</c> call (any call that sets it turns it on).
+    /// </summary>
+    public bool AllowUngatedStreams { get; set; }
+}
+
+/// <summary>
 /// Refuses a stream dispatch when a request pipeline step registered for its request type would be skipped silently
 /// (#4927, deny by default).
 /// </summary>
@@ -53,20 +83,25 @@ internal sealed record UngatedStreamVerdict(IReadOnlyList<string> UngatedSteps, 
 /// </para>
 /// <para>
 /// An applicable step is gated when a registered stream behavior that closes over the stream's request and item types
-/// is marked <see cref="StreamCounterpartAttribute"/> for its implementation type, or when the step is neutral
+/// is marked <see cref="StreamCounterpartAttribute"/> for its implementation type (the exact type, or its generic type
+/// definition when the attribute names the definition: an attribute naming one closed type covers no other closing of
+/// it), or when the step is neutral
 /// (<see cref="StreamNeutralAttribute"/>, or one of Encina's own observability steps listed here). A step registered
 /// through a factory has no readable implementation type, so it is never gated. Every other applicable step refuses
 /// the stream unless <see cref="EncinaConfiguration.AllowUngatedStreams"/> (evaluated first) or
 /// <see cref="AllowUngatedStreamAttribute"/> exempts it; both opt-outs are logged as warnings once per closed type.
 /// </para>
 /// <para>
-/// The verdict is cached per closed (request, item) pair for the lifetime of the container, so the service collection
-/// is read once per stream request type. Registrations made outside that collection (the native registrations of a
-/// third-party container, or descriptors added to another collection) are not visible to the guard.
+/// The verdict is cached per closed (request, item) pair for the lifetime of the container (each container has its
+/// own guard), so the service collection is read once per stream request type. Registrations made outside that
+/// collection (the native registrations of a third-party container, or descriptors added to a copy of it) are not
+/// visible to the guard.
 /// </para>
 /// </remarks>
 internal sealed partial class UngatedStreamGuard
 {
+    private const string FactoryRegistrationSuffix = " (factory registration)";
+
     private static readonly System.Collections.Generic.HashSet<Type> RequestStepDefinitions =
     [
         typeof(IPipelineBehavior<,>),
@@ -87,7 +122,7 @@ internal sealed partial class UngatedStreamGuard
         [typeof(ShadowWritePipelineBehavior<,>)] = "Mirrors a successful command write to the shadow topology during a migration; it never rejects or changes the response, and a stream writes nothing to mirror."
     };
 
-    private readonly IServiceCollection _services;
+    private readonly UngatedStreamGuardSettings _settings;
     private readonly PipelineRegistrationSnapshot _snapshot;
     private readonly ConcurrentDictionary<(Type Request, Type Item), UngatedStreamVerdict> _verdicts = new();
     private readonly ConcurrentDictionary<Type, byte> _reportedNeutralSteps = new();
@@ -95,19 +130,13 @@ internal sealed partial class UngatedStreamGuard
     /// <summary>
     /// Initializes a new instance of the <see cref="UngatedStreamGuard"/> class.
     /// </summary>
-    /// <param name="services">The service collection the host is built from; read lazily.</param>
-    public UngatedStreamGuard(IServiceCollection services)
+    /// <param name="settings">The service collection and global opt-out shared by every container built from it.</param>
+    public UngatedStreamGuard(UngatedStreamGuardSettings settings)
     {
-        ArgumentNullException.ThrowIfNull(services);
-        _services = services;
-        _snapshot = new PipelineRegistrationSnapshot(services);
+        ArgumentNullException.ThrowIfNull(settings);
+        _settings = settings;
+        _snapshot = new PipelineRegistrationSnapshot(settings.Services);
     }
-
-    /// <summary>
-    /// Gets or sets the global opt-out, copied from <see cref="EncinaConfiguration.AllowUngatedStreams"/> by every
-    /// <c>AddEncina</c> call (any call that sets it turns it on).
-    /// </summary>
-    public bool AllowUngatedStreams { get; set; }
 
     /// <summary>
     /// Returns whether the stream dispatch of a closed request type must be refused and, if so, the error to yield.
@@ -130,9 +159,7 @@ internal sealed partial class UngatedStreamGuard
         error = EncinaErrors.Create(
             EncinaErrorCodes.StreamUngatedStep,
             ErrorCategory.Internal,
-            $"The stream request {requestType.Name} was refused: request pipeline steps registered for it would not run on "
-                + $"IEncina.Stream ({steps}). Give each step a stream behavior marked [StreamCounterpart], declare it "
-                + "[StreamNeutral] if it only observes, or exempt the request with [AllowUngatedStream].",
+            BuildRefusalMessage(requestType, verdict.UngatedSteps, steps),
             details: new Dictionary<string, object?>
             {
                 ["requestType"] = requestType.FullName,
@@ -142,10 +169,26 @@ internal sealed partial class UngatedStreamGuard
         return true;
     }
 
+    private static string BuildRefusalMessage(Type requestType, IReadOnlyList<string> ungatedSteps, string steps)
+    {
+        var message = $"The stream request {requestType.Name} was refused: request pipeline steps registered for it would not run on "
+            + $"IEncina.Stream ({steps}). Give each step a stream behavior marked [StreamCounterpart], declare it "
+            + "[StreamNeutral] if it only observes, or exempt the request with [AllowUngatedStream].";
+
+        // A factory registration hides its implementation type, so neither declaration can reach it
+        return ungatedSteps.Any(static step => step.EndsWith(FactoryRegistrationSuffix, StringComparison.Ordinal))
+            ? message + " A step registered through a factory delegate cannot be declared: register it by type to declare it, "
+                + "or exempt the request."
+            : message;
+    }
+
     /// <summary>
     /// Returns the cached verdict of a closed stream request type, computing it (and logging an opt-out) on first use.
     /// </summary>
-    /// <remarks>Also the entry point of the startup check of #4928.</remarks>
+    /// <remarks>
+    /// <see cref="Evaluate"/> computes the same verdict without the cache; a startup check (#4928, not built yet) would
+    /// call it once per registered stream handler.
+    /// </remarks>
     internal UngatedStreamVerdict GetVerdict(Type requestType, Type itemType, ILogger logger)
     {
         var key = (requestType, itemType);
@@ -169,21 +212,23 @@ internal sealed partial class UngatedStreamGuard
     internal UngatedStreamVerdict Evaluate(Type requestType, Type itemType, ILogger logger)
     {
         var counterparts = GetStreamCounterparts(requestType, itemType);
-        var ungated = new List<string>();
-        foreach (var descriptor in _services.ToArray())
+        var found = new List<string>();
+        foreach (var descriptor in _settings.Services.ToArray())
         {
             if (AppliesToStream(descriptor, requestType) && !IsGated(descriptor, counterparts, logger))
             {
-                ungated.Add(Describe(descriptor));
+                found.Add(Describe(descriptor));
             }
         }
 
+        // The verdict is cached and shared by every dispatch, so its list must not be writable through a cast
+        var ungated = found.AsReadOnly();
         if (ungated.Count == 0)
         {
             return new UngatedStreamVerdict(ungated, UngatedStreamExemption.None, null);
         }
 
-        if (AllowUngatedStreams)
+        if (_settings.AllowUngatedStreams)
         {
             return new UngatedStreamVerdict(ungated, UngatedStreamExemption.GlobalSwitch, null);
         }
@@ -211,18 +256,22 @@ internal sealed partial class UngatedStreamGuard
 
     private bool IsGated(ServiceDescriptor descriptor, System.Collections.Generic.HashSet<Type> counterparts, ILogger logger)
     {
-        var step = GetStepType(descriptor);
-        if (step is null)
+        var implementation = GetImplementationType(descriptor);
+        if (implementation is null)
         {
             // A factory registration hides its type, so nothing can be declared for it
             return false;
         }
 
-        if (counterparts.Contains(step))
+        // A counterpart names either the exact step type or its generic type definition; naming one closed type
+        // covers no other closing of the same definition
+        var step = Normalize(implementation);
+        if (counterparts.Contains(implementation) || (step != implementation && counterparts.Contains(step)))
         {
             return true;
         }
 
+        // Neutrality is a property of the step's code, so it is read from the generic type definition
         var reason = CoreNeutralSteps.GetValueOrDefault(step) ?? step.GetCustomAttribute<StreamNeutralAttribute>(inherit: false)?.Reason;
         if (reason is not null && _reportedNeutralSteps.TryAdd(step, 0))
         {
@@ -241,24 +290,21 @@ internal sealed partial class UngatedStreamGuard
             var attributes = registration.ImplementationType?.GetCustomAttributes<StreamCounterpartAttribute>(inherit: false) ?? [];
             foreach (var attribute in attributes)
             {
-                counterparts.Add(Normalize(attribute.RequestStepType));
+                counterparts.Add(attribute.RequestStepType);
             }
         }
 
         return counterparts;
     }
 
-    private static Type? GetStepType(ServiceDescriptor descriptor)
-    {
-        var implementation = descriptor.ImplementationType ?? descriptor.ImplementationInstance?.GetType();
-        return implementation is null ? null : Normalize(implementation);
-    }
+    private static Type? GetImplementationType(ServiceDescriptor descriptor)
+        => descriptor.ImplementationType ?? descriptor.ImplementationInstance?.GetType();
 
     private static Type Normalize(Type type)
         => type.IsGenericType && !type.IsGenericTypeDefinition ? type.GetGenericTypeDefinition() : type;
 
     private static string Describe(ServiceDescriptor descriptor)
-        => GetStepType(descriptor)?.ToString() ?? $"{descriptor.ServiceType} (factory registration)";
+        => GetImplementationType(descriptor)?.ToString() ?? $"{descriptor.ServiceType}{FactoryRegistrationSuffix}";
 
     private static void ReportExemption(Type requestType, UngatedStreamVerdict verdict, ILogger logger)
     {

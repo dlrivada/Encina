@@ -61,7 +61,7 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IEncinaMetrics, EncinaMetrics>();
         services.TryAddSingleton<IAccessElevationGate, NoAccessElevationGate>();
         var stageRegistry = GetOrAddStageRegistry(services);
-        GetOrAddStreamGuard(services).AllowUngatedStreams |= configuration.AllowUngatedStreams;
+        GetOrAddStreamGuardSettings(services).AllowUngatedStreams |= configuration.AllowUngatedStreams;
         services.TryAddSingleton(new PipelineRegistrationSnapshot(services));
         services.TryAddSingleton(static provider => new PipelineOrderResolver(
             provider.GetRequiredService<PipelineStageRegistry>(),
@@ -132,19 +132,21 @@ public static class ServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Returns the single <see cref="UngatedStreamGuard"/> of the collection, adding it on the first call, so the
-    /// global opt-out of every <c>AddEncina</c> call reaches the guard the stream dispatcher resolves.
+    /// Returns the single <see cref="UngatedStreamGuardSettings"/> of the collection, adding it and the guard factory on
+    /// the first call, so the global opt-out of every <c>AddEncina</c> call reaches the guard the stream dispatcher
+    /// resolves, while each container built from the collection keeps its own guard and verdict cache.
     /// </summary>
-    private static UngatedStreamGuard GetOrAddStreamGuard(IServiceCollection services)
+    private static UngatedStreamGuardSettings GetOrAddStreamGuardSettings(IServiceCollection services)
     {
-        var existing = services.FirstOrDefault(static descriptor => descriptor.ServiceType == typeof(UngatedStreamGuard));
-        if (existing?.ImplementationInstance is UngatedStreamGuard registered)
+        var existing = services.FirstOrDefault(static descriptor => descriptor.ServiceType == typeof(UngatedStreamGuardSettings));
+        if (existing?.ImplementationInstance is UngatedStreamGuardSettings registered)
         {
             return registered;
         }
 
-        var created = new UngatedStreamGuard(services);
+        var created = new UngatedStreamGuardSettings(services);
         services.TryAddSingleton(created);
+        services.TryAddSingleton(static provider => new UngatedStreamGuard(provider.GetRequiredService<UngatedStreamGuardSettings>()));
         return created;
     }
 

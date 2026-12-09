@@ -1,5 +1,9 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Reflection;
+using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
+using Encina.Modules;
 using Microsoft.Extensions.Logging;
 using static LanguageExt.Prelude;
 
@@ -22,6 +26,18 @@ public sealed class UngatedStreamGuardTests
     /// <summary>A request type that is both a request and a stream request, so closed request steps apply to it.</summary>
     public sealed record DualExport : IRequest<int>, IStreamRequest<int>;
 
+    /// <summary>A second dual request type, for counterparts that name a step closed over another request.</summary>
+    public sealed record OtherDualExport : IRequest<int>, IStreamRequest<int>;
+
+    [AllowUngatedStream(OptOutReason)]
+    public sealed record ExemptDualExport : IRequest<int>, IStreamRequest<int>;
+
+    /// <summary>A stream request no other test dispatches, so its activity can be told apart.</summary>
+    public sealed record TracedExport : IStreamRequest<int>;
+
+    /// <summary>A plain command a stream request is not assignable to.</summary>
+    public sealed record PlainCommand : IRequest<int>;
+
     public interface ISpecialRequest;
 
     private sealed class ExportHandler : Handler<Export>;
@@ -29,6 +45,10 @@ public sealed class UngatedStreamGuardTests
     private sealed class ExemptExportHandler : Handler<ExemptExport>;
 
     private sealed class DualExportHandler : Handler<DualExport>;
+
+    private sealed class ExemptDualExportHandler : Handler<ExemptDualExport>;
+
+    private sealed class TracedExportHandler : Handler<TracedExport>;
 
     // Abstract generic base with closed handlers: assembly scanning of this test project registers closed handlers only
     private abstract class Handler<TRequest> : IStreamRequestHandler<TRequest, int>
@@ -94,6 +114,146 @@ public sealed class UngatedStreamGuardTests
             IRequestContext context,
             StreamHandlerCallback<TItem> nextStep,
             CancellationToken cancellationToken) => nextStep();
+    }
+
+    [StreamCounterpart(typeof(Gate<OtherDualExport, int>))]
+    private sealed class OtherClosedGateStream<TRequest, TItem> : IStreamPipelineBehavior<TRequest, TItem>
+        where TRequest : IStreamRequest<TItem>
+    {
+        public IAsyncEnumerable<Either<EncinaError, TItem>> Handle(
+            TRequest request,
+            IRequestContext context,
+            StreamHandlerCallback<TItem> nextStep,
+            CancellationToken cancellationToken) => nextStep();
+    }
+
+    [StreamCounterpart(typeof(Gate<DualExport, int>))]
+    private sealed class DualClosedGateStream<TRequest, TItem> : IStreamPipelineBehavior<TRequest, TItem>
+        where TRequest : IStreamRequest<TItem>
+    {
+        public IAsyncEnumerable<Either<EncinaError, TItem>> Handle(
+            TRequest request,
+            IRequestContext context,
+            StreamHandlerCallback<TItem> nextStep,
+            CancellationToken cancellationToken) => nextStep();
+    }
+
+    /// <summary>A post-, error- and post-commit processor that may be a gate (nothing declared for it).</summary>
+    private sealed class ProcessorGate<TRequest, TResponse>
+        : IRequestPostProcessor<TRequest, TResponse>, IRequestErrorProcessor<TRequest, TResponse>, IRequestPostCommitProcessor<TRequest, TResponse>
+    {
+        public ValueTask<Either<EncinaError, Unit>> Process(TRequest request, IRequestContext context, TResponse response, CancellationToken cancellationToken)
+            => ValueTask.FromResult(Right<EncinaError, Unit>(unit));
+
+        public ValueTask Process(TRequest request, IRequestContext context, EncinaError failure, CancellationToken cancellationToken)
+            => ValueTask.CompletedTask;
+    }
+
+    [StreamNeutral(NeutralReason)]
+    private sealed class NeutralProcessor<TRequest, TResponse>
+        : IRequestPostProcessor<TRequest, TResponse>, IRequestErrorProcessor<TRequest, TResponse>, IRequestPostCommitProcessor<TRequest, TResponse>
+    {
+        public ValueTask<Either<EncinaError, Unit>> Process(TRequest request, IRequestContext context, TResponse response, CancellationToken cancellationToken)
+            => ValueTask.FromResult(Right<EncinaError, Unit>(unit));
+
+        public ValueTask Process(TRequest request, IRequestContext context, EncinaError failure, CancellationToken cancellationToken)
+            => ValueTask.CompletedTask;
+    }
+
+    [StreamCounterpart(typeof(ProcessorGate<,>))]
+    private sealed class ProcessorGateStream<TRequest, TItem> : IStreamPipelineBehavior<TRequest, TItem>
+        where TRequest : IStreamRequest<TItem>
+    {
+        public IAsyncEnumerable<Either<EncinaError, TItem>> Handle(
+            TRequest request,
+            IRequestContext context,
+            StreamHandlerCallback<TItem> nextStep,
+            CancellationToken cancellationToken) => nextStep();
+    }
+
+    private sealed class TestModule : IModule
+    {
+        public string Name => "Exports";
+
+        public void ConfigureServices(IServiceCollection services)
+        {
+        }
+    }
+
+    private sealed class ModuleGate<TRequest> : IModulePipelineBehavior<TestModule, TRequest, int>
+        where TRequest : IRequest<int>
+    {
+        public ValueTask<Either<EncinaError, int>> Handle(
+            TRequest request,
+            IRequestContext context,
+            RequestHandlerCallback<int> nextStep,
+            CancellationToken cancellationToken) => nextStep();
+    }
+
+    // Public bases the steps emitted into a scanned assembly derive from (the scanner skips nested pipeline behaviors)
+    public abstract class ScannedBehaviorBase : IPipelineBehavior<DualExport, int>
+    {
+        public ValueTask<Either<EncinaError, int>> Handle(
+            DualExport request,
+            IRequestContext context,
+            RequestHandlerCallback<int> nextStep,
+            CancellationToken cancellationToken) => nextStep();
+    }
+
+    public abstract class ScannedPostProcessorBase : IRequestPostProcessor<DualExport, int>
+    {
+        public ValueTask<Either<EncinaError, Unit>> Process(DualExport request, IRequestContext context, int response, CancellationToken cancellationToken)
+            => ValueTask.FromResult(Right<EncinaError, Unit>(unit));
+    }
+
+    public abstract class ScannedStreamBehaviorBase : IStreamPipelineBehavior<DualExport, int>
+    {
+        public IAsyncEnumerable<Either<EncinaError, int>> Handle(
+            DualExport request,
+            IRequestContext context,
+            StreamHandlerCallback<int> nextStep,
+            CancellationToken cancellationToken) => nextStep();
+    }
+
+    public enum ScannedDeclaration
+    {
+        None,
+        Neutral,
+        Counterpart
+    }
+
+    private static int _scannedAssemblyCount;
+
+    /// <summary>
+    /// Emits an assembly with one closed request step for <see cref="DualExport"/> and, for a counterpart, a closed stream
+    /// behavior that names it, so <c>AddEncina</c> registers both by assembly scanning.
+    /// </summary>
+    private static AssemblyBuilder BuildScannedAssembly(Type stepBase, ScannedDeclaration declaration)
+    {
+        var name = $"UngatedStreamScan{Interlocked.Increment(ref _scannedAssemblyCount)}";
+        var assembly = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName(name), AssemblyBuilderAccess.Run);
+        var module = assembly.DefineDynamicModule(name);
+
+        var step = module.DefineType("ScannedStep", TypeAttributes.Public | TypeAttributes.Class | TypeAttributes.Sealed, stepBase);
+        step.DefineDefaultConstructor(MethodAttributes.Public);
+        if (declaration == ScannedDeclaration.Neutral)
+        {
+            step.SetCustomAttribute(new CustomAttributeBuilder(typeof(StreamNeutralAttribute).GetConstructor([typeof(string)])!, [NeutralReason]));
+        }
+
+        var stepType = step.CreateType();
+        if (declaration == ScannedDeclaration.Counterpart)
+        {
+            var stream = module.DefineType(
+                "ScannedStepStream",
+                TypeAttributes.Public | TypeAttributes.Class | TypeAttributes.Sealed,
+                typeof(ScannedStreamBehaviorBase));
+            stream.DefineDefaultConstructor(MethodAttributes.Public);
+            stream.SetCustomAttribute(new CustomAttributeBuilder(typeof(StreamCounterpartAttribute).GetConstructor([typeof(Type)])!, [stepType]));
+            stream.CreateType();
+        }
+
+        return assembly;
     }
 
     private sealed record LogEntry(int EventId, LogLevel Level, string Message);
@@ -162,9 +322,27 @@ public sealed class UngatedStreamGuardTests
         services.AddScoped<IStreamRequestHandler<Export, int>, ExportHandler>();
         services.AddScoped<IStreamRequestHandler<ExemptExport, int>, ExemptExportHandler>();
         services.AddScoped<IStreamRequestHandler<DualExport, int>, DualExportHandler>();
+        services.AddScoped<IStreamRequestHandler<ExemptDualExport, int>, ExemptDualExportHandler>();
+        services.AddScoped<IStreamRequestHandler<TracedExport, int>, TracedExportHandler>();
         register(services);
         return new Host(services, logs);
     }
+
+    private static void ShouldBeRefused(List<Either<EncinaError, int>> results)
+        => SingleError(results).GetCode().IfNone(string.Empty).ShouldBe(EncinaErrorCodes.StreamUngatedStep);
+
+    public static TheoryData<Type> ProcessorServiceTypes => new()
+    {
+        typeof(IRequestPostProcessor<,>),
+        typeof(IRequestErrorProcessor<,>),
+        typeof(IRequestPostCommitProcessor<,>)
+    };
+
+    public static TheoryData<Type> ScannedStepBases => new()
+    {
+        typeof(ScannedBehaviorBase),
+        typeof(ScannedPostProcessorBase)
+    };
 
     private static void AddGate(IServiceCollection services)
         => services.AddScoped(typeof(IPipelineBehavior<,>), typeof(Gate<,>));
@@ -282,6 +460,219 @@ public sealed class UngatedStreamGuardTests
 
         var steps = (IReadOnlyList<string>)error.GetDetails()["ungatedSteps"]!;
         steps.ShouldHaveSingleItem().ShouldContain("(factory registration)");
+        error.Message.ShouldContain("registered through a factory delegate cannot be declared");
+    }
+
+    [Fact]
+    public async Task Refusal_OfTypedStepsOnly_DoesNotMentionFactories()
+    {
+        await using var host = BuildHost(AddGate);
+
+        SingleError(await host.StreamAsync(new Export())).Message.ShouldNotContain("factory");
+    }
+
+    // M1 (#4927 self-review): a counterpart named for one closing of a generic step must not cover another closing
+
+    [Fact]
+    public async Task ClosedCounterpart_NamingAnotherClosing_DoesNotGateTheClosedStep()
+    {
+        await using var host = BuildHost(services =>
+        {
+            services.AddScoped<IPipelineBehavior<DualExport, int>, Gate<DualExport, int>>();
+            services.AddScoped(typeof(IStreamPipelineBehavior<,>), typeof(OtherClosedGateStream<,>));
+        });
+
+        ShouldBeRefused(await host.StreamAsync(new DualExport()));
+    }
+
+    [Fact]
+    public async Task ClosedCounterpart_NamingTheExactClosedStep_GatesIt()
+    {
+        await using var host = BuildHost(services =>
+        {
+            services.AddScoped<IPipelineBehavior<DualExport, int>, Gate<DualExport, int>>();
+            services.AddScoped(typeof(IStreamPipelineBehavior<,>), typeof(DualClosedGateStream<,>));
+        });
+
+        ShouldStream(await host.StreamAsync(new DualExport()));
+    }
+
+    [Fact]
+    public async Task ClosedCounterpart_DoesNotGateTheOpenGenericStep()
+    {
+        await using var host = BuildHost(services =>
+        {
+            AddGate(services);
+            services.AddScoped(typeof(IStreamPipelineBehavior<,>), typeof(DualClosedGateStream<,>));
+        });
+
+        ShouldBeRefused(await host.StreamAsync(new DualExport()));
+    }
+
+    [Fact]
+    public async Task OpenCounterpart_GatesAClosedStepOfTheSameDefinition()
+    {
+        await using var host = BuildHost(services =>
+        {
+            services.AddScoped<IPipelineBehavior<DualExport, int>, Gate<DualExport, int>>();
+            services.AddScoped(typeof(IStreamPipelineBehavior<,>), typeof(GateStream<,>));
+        });
+
+        ShouldStream(await host.StreamAsync(new DualExport()));
+    }
+
+    // M2: every kind of request step, however it was registered
+
+    [Theory]
+    [MemberData(nameof(ProcessorServiceTypes))]
+    public async Task Processor_WithoutCounterpart_IsRefused(Type serviceType)
+    {
+        await using var host = BuildHost(services => services.AddScoped(serviceType, typeof(ProcessorGate<,>)));
+
+        var error = SingleError(await host.StreamAsync(new Export()));
+
+        error.GetCode().IfNone(string.Empty).ShouldBe(EncinaErrorCodes.StreamUngatedStep);
+        ((IReadOnlyList<string>)error.GetDetails()["ungatedSteps"]!).ShouldHaveSingleItem().ShouldContain(nameof(ProcessorGate<,>));
+    }
+
+    [Theory]
+    [MemberData(nameof(ProcessorServiceTypes))]
+    public async Task Processor_WithCounterpart_Streams(Type serviceType)
+    {
+        await using var host = BuildHost(services =>
+        {
+            services.AddScoped(serviceType, typeof(ProcessorGate<,>));
+            services.AddScoped(typeof(IStreamPipelineBehavior<,>), typeof(ProcessorGateStream<,>));
+        });
+
+        ShouldStream(await host.StreamAsync(new Export()));
+    }
+
+    [Theory]
+    [MemberData(nameof(ProcessorServiceTypes))]
+    public async Task Processor_DeclaredNeutral_Streams(Type serviceType)
+    {
+        await using var host = BuildHost(services => services.AddScoped(serviceType, typeof(NeutralProcessor<,>)));
+
+        ShouldStream(await host.StreamAsync(new Export()));
+    }
+
+    [Fact]
+    public async Task ModuleBehavior_ForTheStreamRequest_IsRefusedAsAFactoryStep()
+    {
+        await using var host = BuildHost(services => services.AddEncinaModuleBehavior<TestModule, DualExport, int, ModuleGate<DualExport>>());
+
+        var error = SingleError(await host.StreamAsync(new DualExport()));
+
+        error.GetCode().IfNone(string.Empty).ShouldBe(EncinaErrorCodes.StreamUngatedStep);
+        error.Message.ShouldContain("registered through a factory delegate cannot be declared");
+    }
+
+    [Fact]
+    public async Task ModuleBehavior_ForAnExemptStreamRequest_Streams()
+    {
+        await using var host = BuildHost(services => services.AddEncinaModuleBehavior<TestModule, ExemptDualExport, int, ModuleGate<ExemptDualExport>>());
+
+        ShouldStream(await host.StreamAsync(new ExemptDualExport()));
+    }
+
+    [Fact]
+    public async Task ModuleBehavior_ForAnotherRequestType_DoesNotRefuse()
+    {
+        await using var host = BuildHost(services => services.AddEncinaModuleBehavior<TestModule, PlainCommand, int, ModuleGate<PlainCommand>>());
+
+        ShouldStream(await host.StreamAsync(new DualExport()));
+    }
+
+    [Theory]
+    [MemberData(nameof(ScannedStepBases))]
+    public async Task ScannedStep_WithoutDeclaration_IsRefused(Type stepBase)
+    {
+        var assembly = BuildScannedAssembly(stepBase, ScannedDeclaration.None);
+        await using var host = BuildHost(_ => { }, config => config.RegisterServicesFromAssembly(assembly));
+
+        var error = SingleError(await host.StreamAsync(new DualExport()));
+
+        ((IReadOnlyList<string>)error.GetDetails()["ungatedSteps"]!).ShouldHaveSingleItem().ShouldContain("ScannedStep");
+    }
+
+    [Theory]
+    [MemberData(nameof(ScannedStepBases))]
+    public async Task ScannedStep_DeclaredNeutral_Streams(Type stepBase)
+    {
+        var assembly = BuildScannedAssembly(stepBase, ScannedDeclaration.Neutral);
+        await using var host = BuildHost(_ => { }, config => config.RegisterServicesFromAssembly(assembly));
+
+        ShouldStream(await host.StreamAsync(new DualExport()));
+    }
+
+    [Theory]
+    [MemberData(nameof(ScannedStepBases))]
+    public async Task ScannedStep_WithScannedCounterpart_Streams(Type stepBase)
+    {
+        var assembly = BuildScannedAssembly(stepBase, ScannedDeclaration.Counterpart);
+
+        // The counterpart's Type argument names a type of the emitted assembly, which the runtime can only load by name
+        // through this event
+        ResolveEventHandler resolve = (_, args) => new AssemblyName(args.Name).Name == assembly.GetName().Name ? assembly : null;
+        AppDomain.CurrentDomain.AssemblyResolve += resolve;
+        try
+        {
+            await using var host = BuildHost(_ => { }, config => config.RegisterServicesFromAssembly(assembly));
+
+            ShouldStream(await host.StreamAsync(new DualExport()));
+        }
+        finally
+        {
+            AppDomain.CurrentDomain.AssemblyResolve -= resolve;
+        }
+    }
+
+    // Minors of the #4927 self-review
+
+    [Fact]
+    public async Task Verdict_IsCachedPerContainer_NotPerServiceCollection()
+    {
+        await using var first = BuildHost(_ => { });
+        ShouldStream(await first.StreamAsync(new Export()));
+
+        AddGate(first.Services);
+        await using var second = new Host(first.Services, first.Logs);
+
+        ShouldBeRefused(await second.StreamAsync(new Export()));
+        ShouldStream(await first.StreamAsync(new Export()));
+    }
+
+    [Fact]
+    public async Task Verdict_UngatedSteps_AreReadOnly()
+    {
+        await using var host = BuildHost(AddGate);
+
+        var error = SingleError(await host.StreamAsync(new Export()));
+
+        error.GetDetails()["ungatedSteps"].ShouldBeAssignableTo<ICollection<string>>()!.IsReadOnly.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Refusal_SetsAnErrorStatusOnTheStreamActivity()
+    {
+        var stopped = new ConcurrentQueue<Activity>();
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == "Encina",
+            Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = stopped.Enqueue
+        };
+        ActivitySource.AddActivityListener(listener);
+        await using var host = BuildHost(AddGate);
+
+        ShouldBeRefused(await host.StreamAsync(new TracedExport()));
+
+        var activity = stopped
+            .Where(a => a.OperationName == "Encina.Stream" && (a.GetTagItem("Encina.request_type") as string) == typeof(TracedExport).FullName)
+            .ShouldHaveSingleItem();
+        activity.Status.ShouldBe(ActivityStatusCode.Error);
+        activity.StatusDescription.ShouldBe(EncinaErrorCodes.StreamUngatedStep);
     }
 
     [Fact]

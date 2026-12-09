@@ -77,13 +77,28 @@ public class UngatedStreamGuardTests
     #region UngatedStreamGuard
 
     [Fact]
-    public void Guard_NullServices_ThrowsArgumentNullException()
-        => Should.Throw<ArgumentNullException>(() => new UngatedStreamGuard(null!)).ParamName.ShouldBe("services");
+    public void Settings_NullServices_ThrowsArgumentNullException()
+        => Should.Throw<ArgumentNullException>(() => new UngatedStreamGuardSettings(null!)).ParamName.ShouldBe("services");
+
+    [Fact]
+    public void Settings_ValidServices_KeepsThem_AndTheSwitchIsOff()
+    {
+        var services = new ServiceCollection();
+
+        var settings = new UngatedStreamGuardSettings(services);
+
+        settings.Services.ShouldBeSameAs(services);
+        settings.AllowUngatedStreams.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Guard_NullSettings_ThrowsArgumentNullException()
+        => Should.Throw<ArgumentNullException>(() => new UngatedStreamGuard(null!)).ParamName.ShouldBe("settings");
 
     [Fact]
     public void Guard_EmptyCollection_DoesNotRefuse()
     {
-        var guard = new UngatedStreamGuard(new ServiceCollection());
+        var guard = new UngatedStreamGuard(new UngatedStreamGuardSettings(new ServiceCollection()));
 
         guard.TryRefuse(typeof(Export), typeof(int), NullLogger.Instance, out _).ShouldBeFalse();
     }
@@ -93,10 +108,21 @@ public class UngatedStreamGuardTests
     {
         var services = new ServiceCollection();
         services.AddScoped(typeof(IRequestPreProcessor<>), typeof(List<>));
-        var guard = new UngatedStreamGuard(services);
+        var guard = new UngatedStreamGuard(new UngatedStreamGuardSettings(services));
 
         guard.TryRefuse(typeof(Export), typeof(int), NullLogger.Instance, out var error).ShouldBeTrue();
         error.GetCode().IfNone(string.Empty).ShouldBe(EncinaErrorCodes.StreamUngatedStep);
+    }
+
+    [Fact]
+    public void Guard_FactoryStep_Refuses_AndSaysItCannotBeDeclared()
+    {
+        var services = new ServiceCollection();
+        services.AddScoped<IRequestPreProcessor<Export>>(_ => null!);
+        var guard = new UngatedStreamGuard(new UngatedStreamGuardSettings(services));
+
+        guard.TryRefuse(typeof(Export), typeof(int), NullLogger.Instance, out var error).ShouldBeTrue();
+        error.Message.ShouldContain("factory delegate");
     }
 
     [Fact]
@@ -104,7 +130,7 @@ public class UngatedStreamGuardTests
     {
         var services = new ServiceCollection();
         services.AddScoped(typeof(IRequestPreProcessor<>), typeof(List<>));
-        var guard = new UngatedStreamGuard(services) { AllowUngatedStreams = true };
+        var guard = new UngatedStreamGuard(new UngatedStreamGuardSettings(services) { AllowUngatedStreams = true });
 
         guard.TryRefuse(typeof(Export), typeof(int), NullLogger.Instance, out _).ShouldBeFalse();
         guard.GetVerdict(typeof(Export), typeof(int), NullLogger.Instance).Exemption.ShouldBe(UngatedStreamExemption.GlobalSwitch);

@@ -54,6 +54,10 @@ public sealed class EncinaConfiguration
     /// with the skipped steps, the first time it is dispatched. Prefer the per type attribute, which keeps each exemption
     /// visible in code.
     /// </para>
+    /// <para>
+    /// Detection reads the service collection <c>AddEncina</c> was called on; a step registered only in a copy of it, or
+    /// natively in a third-party container, is not seen.
+    /// </para>
     /// </remarks>
     /// <example>
     /// <code>
