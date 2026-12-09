@@ -5913,7 +5913,7 @@ Basado en investigación exhaustiva de GDPR Articles 5-49, NIS2 Directive (EU 20
 
 - `ConsentAggregate` event-sourced aggregate con `Grant()`, `Withdraw()`, `Expire()`, `Renew()`, `ChangeVersion()`, `ProvideReconsent()`
 - `IConsentService` CQRS service con `GrantConsentAsync`, `WithdrawConsentAsync`, `RenewConsentAsync`, `ProvideReconsentAsync`, `GetConsentAsync`, `GetConsentBySubjectAndPurposeAsync`, `GetAllConsentsAsync`, `HasValidConsentAsync`, `GetConsentHistoryAsync`
-- `DefaultConsentService` implementación con cache-aside pattern via `ICacheProvider`
+- `DefaultConsentService` implementation reading every consent from the Marten inline projection (no cache, #4953)
 - `IConsentValidator` con `ValidateAsync(subjectId, requiredPurposes)` → `ConsentValidationResult` (Valid/Invalid/ValidWithWarnings)
 - 6 domain events: `ConsentGranted`, `ConsentWithdrawn`, `ConsentExpired`, `ConsentRenewed`, `ConsentVersionChanged`, `ConsentReconsentProvided`
 - `ConsentProjection` Marten projection transforming events to `ConsentReadModel`
