@@ -2,10 +2,10 @@
 
 > **Issue**: [#2612](https://github.com/dlrivada/Encina/issues/2612) (parent EPIC [#2614](https://github.com/dlrivada/Encina/issues/2614))
 > **Type**: Feature
-> **Complexity**: High (7 PRs, no new package)
+> **Complexity**: High (8 PRs, no new package)
 > **Estimated Scope**: about 4,300 changed lines (about 1,600 production, 2,700 tests and docs)
 > **Decided by**: [ADR-058](../architecture/adr/058-encina-cli-command-architecture.md) (D2, D7, D8, D10, D13 to D19, D32)
-> **Depends on**: #2983 (command host and contract; its plan is pending, cited here as "the #2983 contract")
+> **Depends on**: #2983 (command host and contract; its plan is merged on `main`, cited here as "the #2983 contract"; only its Dilemmas are pending the maintainer)
 > **Related**: #3112 plan (compliance dry-run, shares the in-app host), #2407 (erasure completion), #2847 (audit erasure recording), #3397 (history queries answer "not available"), #2972 (administration surface)
 > **Code read**: `origin/main` at `87acef00d`
 
@@ -64,6 +64,9 @@ None of the contract types exist in `src/` today (`Encina.Cli` has only `new`, `
 | `cli.compliance.erasure_reason_invalid` | `Validation` | `--erasure-reason` is not a known `ErasureReason` |
 | `cli.compliance.request_not_found` | `NotFound` | Dilemma D2 option (a): no request with that id |
 | `cli.compliance.request_not_verified` | `Conflict` | The request exists but identity is not verified or it is in a closed state (no `FailedPrecondition` before #3420, ADR-062) |
+| `cli.compliance.request_mismatch` | `Forbidden` | The request's subject, right (erasure) or tenant differs from the subject argument or the invocation tenant (ADR-062 R6: identity conflicts are `Forbidden`) |
+| `cli.compliance.erasure_strategy_unsuitable` | `Conflict` | `PlanAsync` finds a location that is not erasable and has no legal retention (for example event data while the active strategy is the hard delete): the plan refuses instead of reporting a partial success |
+| `cli.compliance.lock_unavailable` | `Conflict` | A registered lock provider reports `gdpr:{tenant}:{subject}` held (Dilemma D8) |
 | `cli.compliance.erasure_partial` | `Internal` | Fields failed while others were erased (rows printed, status `Partial`) |
 | `cli.compliance.export_unavailable` | `Internal` | The portability exporter returned `Left` |
 | `cli.compliance.registry_unavailable` | `Internal` | The processing-activity or AI-system registry returned `Left` |
@@ -74,7 +77,7 @@ Codes of the modules (`dsr.*`, `breach.*`, `crypto.*`) pass through unchanged; a
 
 ## Design Choices
 
-Choices 1 to 8 are Dilemmas (1 to 5 are the issue's D1 to D5, with the same numbers; 6 to 8 are raised by this plan). Choices 9 to 11 are Settled or Trivial. The phases are written for the recommended options. Every Dilemma is answered by the maintainer when work starts.
+Choices 1 to 9 are Dilemmas (1 to 5 are the issue's D1 to D5, with the same numbers; 6 to 9 are raised by this plan). Choices 10 to 13 are Settled or Trivial. The phases are written for the recommended options. Every Dilemma is answered by the maintainer when work starts.
 
 <details>
 <summary><strong>1. (D1) Which path `gdpr erase` takes</strong></summary>
@@ -104,7 +107,8 @@ Choices 1 to 8 are Dilemmas (1 to 5 are the issue's D1 to D5, with the same numb
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Require an existing request id with verified identity; the command calls `StartProcessingAsync`, the handler and `CompleteRequestAsync`** | Full evidence for the data protection officer; identity verification stays a separate human step | Today the handler cannot be linked to the id (`ErasureRequest` has none; #2407 adds it), so the link is by sequence only |
+| **A) Require an existing request id with verified identity. `gdpr erase` (mutating) calls `StartProcessingAsync`, the handler and `CompleteRequestAsync`; `gdpr export` (a query command) only reads and verifies the request and changes no state** | Full evidence for the data protection officer; identity verification stays a separate human step; the query command writes nothing, so the host's audit and confirmation guarantees hold | Today the handler cannot be linked to the id (`ErasureRequest` has none; #2407 adds it), so the link is by sequence and by the checks below; completing an access request is a separate step |
+| A2) As A, but `gdpr export` is also a mutating command (plan, confirmation) and completes the request | The access request ends in one step | An export needs a confirmation although it destroys nothing; two mutating commands to confirm |
 | B) The command submits, verifies and completes the request itself | One step | Verification rests on the operator |
 | C) Call the handlers with no request record | Smallest | Only operation and read audit remain; no deadline evidence |
 
@@ -112,7 +116,7 @@ Choices 1 to 8 are Dilemmas (1 to 5 are the issue's D1 to D5, with the same numb
 
 ### Rationale
 
-- A wins for a data protection officer's workflow; B wins when requests arrive by phone and the operator is the verifier; C wins for a development database. Under A the commands take `--request <id>` (parameter type `Identifier`); `PlanAsync` reads the request (`GetRequestAsync`) and returns `cli.compliance.request_not_found` or `cli.compliance.request_not_verified`.
+- A wins for a data protection officer's workflow; A2 wins when the officer wants the request closed by the same command; B wins when requests arrive by phone and the operator is the verifier; C wins for a development database. Under A the commands take `--request <id>` (parameter type `Identifier`). `PlanAsync` of erase and the read step of export call `GetRequestAsync` and fail closed: `cli.compliance.request_not_found`, `cli.compliance.request_not_verified`, and `cli.compliance.request_mismatch` when the request's subject, right (erasure for erase, access for export) or tenant differs from the subject argument or the invocation tenant. A verified request for subject A can therefore never authorise subject B.
 
 **Class:** Dilemma
 
@@ -133,7 +137,7 @@ Choices 1 to 8 are Dilemmas (1 to 5 are the issue's D1 to D5, with the same numb
 
 ### Rationale
 
-- A wins when exports are handed over on a file. B wins for a throwaway development store. C wins when custody (a vault, a secure share) is a legal requirement. The command uses `IDataPortabilityExporter.ExportAsync` (`ExportedData.Content` bytes); the `CommandDocument.Content` is a string, so only text formats are offered (the plan lists the formats of `ExportFormat` at brief time and refuses a binary one with `cli.arguments.invalid`).
+- A wins when exports are handed over on a file. B wins for a throwaway development store. C wins when custody (a vault, a secure share) is a legal requirement. The command uses `IDataPortabilityExporter.ExportAsync` (`ExportedData.Content` bytes); the `CommandDocument.Content` is a string, so only text formats are offered: the formats of `ExportFormat` are read at brief time, and a binary one is refused with `cli.arguments.invalid` (a rule that follows from the contract's string content and is registered in choice 13).
 
 **Class:** Dilemma
 
@@ -169,7 +173,7 @@ Choices 1 to 8 are Dilemmas (1 to 5 are the issue's D1 to D5, with the same numb
 |--------|------|------|
 | A) The common rows output only | One behaviour for all commands | Not a document for a supervisory authority |
 | B) The `IRoPAExporter` document (JSON or CSV) only | Hand-over ready | No quick on-screen view |
-| **C) Rows by default; `--document json\|csv` adds the exporter's document (not `Sensitive`: a record of processing holds categories, not subject data)** | Both uses | One more parameter; exporters need a keyed registration |
+| **C) Rows by default; `--document json\|csv` adds the exporter's document, marked `Sensitive` (written only to `--out`) because the export metadata of choice 6 holds a controller contact email and the registry text is not reviewed for personal data** | Both uses; no contact data on the terminal | One more parameter; `--out` is required with `--document`; exporters need a keyed registration |
 
 ### Chosen Option: **C (recommended, pending the maintainer)**
 
@@ -235,14 +239,34 @@ Choices 1 to 8 are Dilemmas (1 to 5 are the issue's D1 to D5, with the same numb
 
 ### Rationale
 
-- A wins when several operators and nodes are normal; B wins for a small practice and keeps pay-for-what-you-use (`AGENTS.md` section 1). With a provider registered, both commands take the lock `gdpr:{tenant}:{subject}`.
+- A wins when several operators and nodes are normal; B wins for a small practice and keeps pay-for-what-you-use (`AGENTS.md` section 1). The recommendation departs from the issue's row 7 ("Erase and export lock per subject", which holds when a provider is registered) and from the sibling #2611 Dilemma D5 (which recommends refusing for a rebuild that is not idempotent); both options stay open for the maintainer. With a provider registered, both commands take the lock `gdpr:{tenant}:{subject}`, and a held lock returns `cli.compliance.lock_unavailable` (`Conflict`) and changes nothing.
 
 **Class:** Dilemma
 
 </details>
 
 <details>
-<summary><strong>9. Where the five commands live and register</strong></summary>
+<summary><strong>9. (D9) Exit status of `breach timeline` when a breach is overdue</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Status `Failed` (exit 1) when any listed breach is past its deadline; rows still printed** | A scheduled check or a monitoring script fails visibly, as `doctor` does; the Art. 33 deadline is the thing the command exists to watch | An overdue breach makes a read-only command "fail" |
+| B) Always `Ok`, with an `overdue` column | A pure report; exit codes mean only command faults | A script must parse the column to alert |
+
+### Chosen Option: **A (recommended, pending the maintainer)**
+
+### Rationale
+
+- A wins when the command runs on a schedule; B wins when it is only read by a person.
+
+**Class:** Dilemma
+
+</details>
+
+<details>
+<summary><strong>10. Where the five commands live and register</strong></summary>
 
 ### Options Considered
 
@@ -263,7 +287,7 @@ Choices 1 to 8 are Dilemmas (1 to 5 are the issue's D1 to D5, with the same numb
 </details>
 
 <details>
-<summary><strong>10. EventId placement</strong></summary>
+<summary><strong>11. EventId placement</strong></summary>
 
 ### Options Considered
 
@@ -284,7 +308,7 @@ Choices 1 to 8 are Dilemmas (1 to 5 are the issue's D1 to D5, with the same numb
 </details>
 
 <details>
-<summary><strong>11. `gdpr erase` is dry-run by default and irreversible</strong></summary>
+<summary><strong>12. `gdpr erase` is dry-run by default and irreversible</strong></summary>
 
 ### Options Considered
 
@@ -304,22 +328,43 @@ Choices 1 to 8 are Dilemmas (1 to 5 are the issue's D1 to D5, with the same numb
 
 </details>
 
+<details>
+<summary><strong>13. Only text export formats are offered</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Refuse a binary `ExportFormat` with `cli.arguments.invalid`** | `CommandDocument.Content` is a string, so a binary body would be corrupted | A binary format is unavailable from the command |
+| B) Encode binary content as text (for example base64) | Every format works | The document is not the artifact the data subject receives |
+
+### Chosen Option: **A**
+
+### Rationale
+
+- Follows the shape of the contract type.
+
+**Class:** Trivial
+**Settled by:** the #2983 plan, "The shared command contract" (`CommandDocument(string Name, string MediaType, string Content, bool Sensitive)`)
+
+</details>
+
 ---
 
 ## Implementation Phases
 
-Seven pull requests, in order: 1, 2, 3, 4, 5, 6, 7. Each builds and passes alone and needs the #2983 phases 1 and 2 (contract and registration) merged first; running them needs #2983 phases 7a (queries) and 7c (mutations). A flag not listed is 0 only for a file the `--check-zeros --enforce` classifier does not count for that flag. Every new project reference adds the package to the test projects that already reference it.
+Eight pull requests, in order: 1, 2a, 2b, 3, 4, 5, 6, 7. Each builds and passes alone and needs the #2983 phases 1 and 2 (contract and registration) merged first (PR 1 does not); running them needs #2983 phases 7a (queries) and 7c (mutations). A flag not listed is 0 only for a file the `--check-zeros --enforce` classifier does not count for that flag. The test projects already reference the four compliance packages, so `Encina.Cli.Abstractions` reaches them transitively and no test csproj is edited (if the build says otherwise the references are added and the affected PR is re-counted). The four packages already carry `InternalsVisibleTo` attributes for the test projects; the `Encina.GuardTests` entry is confirmed at brief time. Existing files that a PR edits (the four `ServiceCollectionExtensions.cs`, `DataSubjectRightsOptions.cs`, `GDPROptions.cs`) keep their manifest targets: `DataSubjectRights` `ServiceCollectionExtensions.cs` unit 100 and guard 100, `DataSubjectRightsOptions.cs` unit 100, `AIAct` `ServiceCollectionExtensions.cs` guard 90, and the package default for the files without a row (GDPR, BreachNotification); no target is lowered.
 
 ### Phase 1: EventId ranges (PR 1)
 
-> **Size**: 5 files, about 120 lines.
+> **Size**: 3 files, about 70 lines. PRs 1 of the five CLI plans edit the same shared files; their merge order is in Prerequisites.
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `src/Encina/Diagnostics/EventIdRanges.cs`: the four ranges of choice 10 (`public static readonly (int Min, int Max) CliComplianceDSR = (70350, 70364);` and the others).
-2. `src/Encina/PublicAPI.Unshipped.txt` (four fields), `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs` (`AssemblyRanges`: the four assemblies), `docs/engineering/eventid-block-registry.md` (rows, through `docs-writer`).
-3. No new file needs a per-file target; `EventIdRanges.cs` keeps its entry in `.github/coverage-manifest/Encina.json`. The registry-agreement and allocation tests run in `Encina.UnitTests`.
+1. `src/Encina/Diagnostics/EventIdRanges.cs`: the four ranges of choice 11 (`public static readonly (int Min, int Max) CliComplianceDSR = (70350, 70364);` and the others).
+2. `src/Encina/PublicAPI.Unshipped.txt` (four fields), `docs/engineering/eventid-block-registry.md` (rows, through `docs-writer`). The `AssemblyRanges` entries of `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs` are **not** added here: each package's entry arrives in the PR that adds its first `[LoggerMessage]` in that range (2a, 4, 5, 6), so `AssemblyRanges_HasNoStaleEntries` never sees a mapped range without EventIds.
+3. No new file needs a per-file target; `EventIdRanges.cs` keeps its entry in `.github/coverage-manifest/Encina.json` (unit 95, unchanged). The registry-agreement test runs in `Encina.UnitTests`.
 
 </details>
 
@@ -327,7 +372,7 @@ Seven pull requests, in order: 1, 2, 3, 4, 5, 6, 7. Each builds and passes alone
 <summary><strong>Prompt for AI Agents — Phase 1</strong></summary>
 
 ```text
-CONTEXT: Encina (.NET 10, C# 14), issue #2612, plan docs/plans/cli-compliance-commands-implementation-plan-2612.md, choice 10.
+CONTEXT: Encina (.NET 10, C# 14), issue #2612, plan docs/plans/cli-compliance-commands-implementation-plan-2612.md, choice 11.
 TASK: Register the four CliCompliance* EventId ranges (AGENTS.md section 7 workflow) and nothing else.
 KEY RULES: re-check docs/plans and open docs/plan-* heads for claims in 70350-70399 first; PublicAPI and registry rows through mechanical-fixer and docs-writer; run the architecture and registry-agreement tests.
 REFERENCE FILES: src/Encina/Diagnostics/EventIdRanges.cs; docs/engineering/eventid-block-registry.md; tests/Encina.UnitTests/Testing/Architecture/EventIdRegistryAgreementTests.cs.
@@ -335,37 +380,63 @@ REFERENCE FILES: src/Encina/Diagnostics/EventIdRanges.cs; docs/engineering/event
 
 </details>
 
-### Phase 2: `gdpr export` and `gdpr erase` (PR 2)
+### Phase 2a: `gdpr export` and the shared DSR command infrastructure (PR 2a)
 
-> **Size**: 14 files, about 1,300 lines.
+> **Size**: 13 files (csproj, 4 sources, registration edit, options edit, PublicAPI, manifest, `EncinaEventIdAllocationTests.cs` edit, 3 test classes, changelog), about 900 lines.
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `src/Encina.Compliance.DataSubjectRights/Encina.Compliance.DataSubjectRights.csproj`: reference `Encina.Cli.Abstractions`.
-2. `Cli/GdprExportCommand.cs` (`IEncinaQueryCommand`; `ExecuteAsync` reads the request (choice 2), calls `HandleAccessAsync` and `IDataPortabilityExporter.ExportAsync`, returns rows (counts per category) and one `Sensitive` `CommandDocument`), `Cli/GdprEraseCommand.cs` (`IEncinaMutatingCommand`; `PlanAsync` uses `IPersonalDataLocator` for field identifiers and counts, never values; `ExecuteAsync(invocation, plan, ct)` calls `StartProcessingAsync`, `HandleErasureAsync`, `CompleteRequestAsync`; `FieldsFailed > 0` returns status `Partial` with `cli.compliance.erasure_partial` in the rows), `Cli/DsrCliDescriptors.cs` (internal: the two `CommandDescriptor` values, `Permission` from the module's options, `Tenancy = Tenant`, `Category = CommandCategories.Compliance`, `Irreversible` and `ReadsPersonalData`), `Cli/DsrCliErrors.cs` (internal factories for the codes of this plan), `Diagnostics/DsrCliLogMessages.cs` (`[LoggerMessage]`, 70350 to 70354: started, finished with counts, export produced, request refused by code, lock unavailable).
-3. `ServiceCollectionExtensions.cs` (`AddEncinaDataSubjectRights`): `services.AddEncinaCommand<GdprExportCommand>(descriptor)` and the erase twin; options edit for the two permissions (choice of the closed permission names is made when the #2983 contract is answered).
-4. `PublicAPI.Unshipped.txt` (options members only; the commands are `internal sealed`), manifest `.github/coverage-manifest/Encina.Compliance.DataSubjectRights.json`, project references in `Encina.UnitTests`, `Encina.GuardTests`, `Encina.ContractTests`.
-5. Tests: `tests/Encina.UnitTests/Compliance/DataSubjectRights/Cli/GdprExportCommandTests.cs`, `GdprEraseCommandTests.cs` (NSubstitute `IDSRService`; plan lists no values; partial status; request states), `tests/Encina.GuardTests/Compliance/DataSubjectRights/DsrCliGuardTests.cs`, `tests/Encina.ContractTests/Compliance/DataSubjectRights/DsrCommandContractTests.cs` (registration with `EnableEncinaCommands`, `ValidateOnBuild` and `ValidateScopes`; descriptor `Irreversible`/`ReadsPersonalData`). Changelog fragment `changelog.d/2612-gdpr-cli-commands.added.md`.
+1. `src/Encina.Compliance.DataSubjectRights/Encina.Compliance.DataSubjectRights.csproj`: references to `Encina.Cli.Abstractions` and `Encina.DistributedLock` (the lock of Dilemma D8; `Encina.DistributedLock` references only `Encina` and `Encina.Messaging`, so there is no cycle; the #2611 plan adds the same reference to `Encina.Marten`).
+2. `Cli/GdprExportCommand.cs` (`IEncinaQueryCommand`; `ExecuteAsync` reads and verifies the request (choice 2, no state change), calls `HandleAccessAsync` and `IDataPortabilityExporter.ExportAsync`, returns rows (counts per category) and one `Sensitive` `CommandDocument`), `Cli/DsrCliDescriptors.cs` (internal: the `CommandDescriptor` values, `Module = "Encina.Compliance.DataSubjectRights"`, `Permission` per command from the module's options (the closed permission names are made when the #2983 Dilemmas are answered), `Tenancy = Tenant`, `Category = CommandCategories.Compliance`, `Irreversible` and `ReadsPersonalData`), `Cli/DsrCliErrors.cs` (internal factories for the DSR codes of this plan, including `request_mismatch`, `lock_unavailable`), `Diagnostics/DsrCliLogMessages.cs` (`[LoggerMessage]`, 70350 to 70354: started, finished with counts, export produced, request refused by code, lock unavailable).
+3. `ServiceCollectionExtensions.cs` (`AddEncinaDataSubjectRights`): `services.AddEncinaCommand<GdprExportCommand>(descriptor)`; `DataSubjectRightsOptions.cs` edit for the permissions; `PublicAPI.Unshipped.txt` (options members only; the commands are `internal sealed`), manifest `.github/coverage-manifest/Encina.Compliance.DataSubjectRights.json`, `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs` (`AssemblyRanges`: `Encina.Compliance.DataSubjectRights` with `CliComplianceDSR`; this PR is the first with EventIds in that range).
+4. Tests: `tests/Encina.UnitTests/Compliance/DataSubjectRights/Cli/GdprExportCommandTests.cs` (request states, mismatch of subject, right and tenant, held lock, no provider registered, text formats only), `tests/Encina.GuardTests/Compliance/DataSubjectRights/DsrCliGuardTests.cs` (null invocation, null service arguments, blank values), `tests/Encina.ContractTests/Compliance/DataSubjectRights/DsrCommandContractTests.cs` (registration with `EnableEncinaCommands`, `ValidateOnBuild` and `ValidateScopes`; descriptor `ReadsPersonalData`). Changelog fragment `changelog.d/2612-gdpr-export-command.added.md`.
 
 | File | unit | guard | contract | Justification |
 |------|------|-------|----------|---------------|
-| `Cli/GdprExportCommand.cs` | 90 | 25 | 40 | Branches are request states and exporter results; guard tests (`DsrCliGuardTests`) pass null invocation and token; contract test runs it as a module author's command. |
-| `Cli/GdprEraseCommand.cs` | 90 | 25 | 40 | Plan, execute, partial and refused cases; same guard class. |
-| `Cli/DsrCliDescriptors.cs` | 90 | 20 | 40 | Pure factories; `DsrCommandContractTests` builds the descriptors; guard test passes null options. |
-| `Cli/DsrCliErrors.cs` | 90 | 30 | 0 | Internal factories with no interface; guard tests pass blank values; no non-BCL interface implemented. |
-| `Diagnostics/DsrCliLogMessages.cs` | 70 | 20 | 0 | Source-generated bodies; unit tests assert EventIds with a fake logger; guard tests pass null loggers. |
+| `Cli/GdprExportCommand.cs` | 90 | 25 | 40 | Branches are request states, mismatches and exporter results; guard by `DsrCliGuardTests` (null invocation, null services); contract test runs it as a module author's command. |
+| `Cli/DsrCliDescriptors.cs` | 90 | 20 | 40 | Pure factories; `DsrCommandContractTests` builds the descriptors; guard by `DsrCliGuardTests` (null options). |
+| `Cli/DsrCliErrors.cs` | 90 | 30 | 0 | Internal factories with no interface; guard by `DsrCliGuardTests` (blank values). |
+| `Diagnostics/DsrCliLogMessages.cs` | 70 | 20 | 0 | Source-generated bodies; unit tests assert EventIds with a fake logger; guard by `DsrCliGuardTests` (null logger). |
 
 </details>
 
 <details>
-<summary><strong>Prompt for AI Agents — Phase 2</strong></summary>
+<summary><strong>Prompt for AI Agents — Phase 2a</strong></summary>
 
 ```text
-CONTEXT: Encina, issue #2612, plan phase 2, choices 1, 2, 3, 8, 9, 11; #2983 contract (pending) phases 1 and 2 merged; phase 1 merged.
-TASK: Add gdpr export and gdpr erase to Encina.Compliance.DataSubjectRights with unit, guard and contract tests.
-KEY RULES: Either everywhere; error code only in rows and logs; an export is a Sensitive CommandDocument; PlanAsync reads field identifiers, never values; fail closed when tenant or request is missing; TimeProvider; CancellationToken; CRAP <= 10; at most 15 files and 1500 lines; PublicAPI and manifest through mechanical-fixer.
-REFERENCE FILES: src/Encina.Compliance.DataSubjectRights/Abstractions/IDSRService.cs; Erasure/DefaultDataErasureExecutor.cs; Services/DefaultDSRService.cs; the #2983 plan section "The shared command contract".
+CONTEXT: Encina, issue #2612, plan phase 2a, choices 2, 3, 8, 10; the #2983 contract (merged plan) phases 1 and 2 merged; phase 1 merged.
+TASK: Add gdpr export and the shared DSR command infrastructure to Encina.Compliance.DataSubjectRights with unit, guard and contract tests.
+KEY RULES: Either everywhere; error code only in rows and logs; an export is a Sensitive CommandDocument and changes no request state; fail closed when tenant or request is missing or does not match the subject; TimeProvider; CancellationToken; CRAP <= 10; at most 15 files and 1500 lines; PublicAPI and manifest through mechanical-fixer.
+REFERENCE FILES: src/Encina.Compliance.DataSubjectRights/Abstractions/IDSRService.cs; Services/DefaultDSRService.cs; the #2983 plan section "The shared command contract".
+```
+
+</details>
+
+### Phase 2b: `gdpr erase` (PR 2b)
+
+> **Size**: 10 files (erase command, 3 edits of descriptors, errors and log messages, registration edit, manifest, erase unit tests, guard and contract classes extended, changelog), about 800 lines.
+
+<details>
+<summary><strong>Tasks</strong></summary>
+
+1. `Cli/GdprEraseCommand.cs` (`IEncinaMutatingCommand`; `PlanAsync` reads the request and checks subject, right and tenant (choice 2), then uses `IPersonalDataLocator` for field identifiers and counts, never values, and prints the active strategy; it **refuses** with `cli.compliance.erasure_strategy_unsuitable` when a location is not erasable and has no legal retention (for example event data under the hard delete), instead of succeeding with `Partial`; `ExecuteAsync(invocation, plan, ct)` calls `StartProcessingAsync`, `HandleErasureAsync`, `CompleteRequestAsync` under the per-subject lock of choice 8; `FieldsFailed > 0` returns status `Partial` with `cli.compliance.erasure_partial` in the rows), descriptor, error and log edits (`DsrCliDescriptors.cs`, `DsrCliErrors.cs`, `DsrCliLogMessages.cs`, ids 70355 to 70359: erase planned, erase refused by strategy, erase executed with counts), `ServiceCollectionExtensions.cs` registration, manifest.
+2. Tests: `GdprEraseCommandTests.cs` (NSubstitute `IDSRService`; plan lists no values; mismatch of subject, right and tenant; strategy refusal; partial status; held lock), `DsrCliGuardTests.cs` and `DsrCommandContractTests.cs` extended (descriptor `Irreversible`, `ConfirmationSubject`). Changelog fragment `changelog.d/2612-gdpr-erase-command.added.md`.
+
+| File | unit | guard | contract | Justification |
+|------|------|-------|----------|---------------|
+| `Cli/GdprEraseCommand.cs` | 90 | 25 | 40 | Plan, execute, partial, strategy refusal, mismatch and refused cases; guard by `DsrCliGuardTests` (null invocation, null plan, null services). |
+
+</details>
+
+<details>
+<summary><strong>Prompt for AI Agents — Phase 2b</strong></summary>
+
+```text
+CONTEXT: Encina, issue #2612, plan phase 2b, choices 1, 2, 8, 12; PR 2a merged.
+TASK: Add gdpr erase (irreversible, dry-run by the host) to Encina.Compliance.DataSubjectRights.
+KEY RULES: the request must match the subject, the right and the tenant; PlanAsync reads field identifiers, never values, and refuses when a location cannot be erased by the active strategy; ConfirmationSubject is the subject id; fail closed; error codes only; at most 15 files and 1500 lines.
+REFERENCE FILES: src/Encina.Compliance.DataSubjectRights/Erasure/DefaultDataErasureExecutor.cs; Model/PersonalDataLocation.cs; the #2983 plan, choice 6.
 ```
 
 </details>
@@ -383,8 +454,8 @@ REFERENCE FILES: src/Encina.Compliance.DataSubjectRights/Abstractions/IDSRServic
 
 | File | integration | property | Justification |
 |------|-------------|----------|---------------|
-| `Cli/GdprEraseCommand.cs` (PR 2) | 70 | 40 | The Marten test drives `PlanAsync` and `ExecuteAsync` end to end; the property test covers the no-readable-data invariant through the same class. Targets are added to the manifest in this PR. |
-| `Cli/GdprExportCommand.cs` (PR 2) | 70 | 0 | Integration drives export; there is no invariant worth a property test (named: `GdprCommandsIntegrationTests.Export_*`). |
+| `Cli/GdprEraseCommand.cs` (PR 2b) | 70 | 40 | The Marten test drives `PlanAsync` and `ExecuteAsync` end to end; the property test covers the no-readable-data invariant through the same class. Targets are added to the manifest in this PR. |
+| `Cli/GdprExportCommand.cs` (PR 2a) | 70 | 0 | Integration drives export; there is no invariant worth a property test (named: `GdprCommandsIntegrationTests.Export_*`). |
 
 </details>
 
@@ -392,7 +463,7 @@ REFERENCE FILES: src/Encina.Compliance.DataSubjectRights/Abstractions/IDSRServic
 <summary><strong>Prompt for AI Agents — Phase 3</strong></summary>
 
 ```text
-CONTEXT: Encina, issue #2612, plan phase 3; PR 2 merged.
+CONTEXT: Encina, issue #2612, plan phase 3; PRs 2a and 2b merged.
 TASK: Prove gdpr erase and gdpr export against Marten on PostgreSQL (Testcontainers) and add the FsCheck invariant.
 KEY RULES: shared [Collection] fixture, never IClassFixture; ClearAllDataAsync in InitializeAsync; tests execute real command code; Encina.Testing.Shouldly assertions.
 REFERENCE FILES: tests/Encina.IntegrationTests/Infrastructure/Marten/GDPR/DSRIntegrationTests.cs; tests/Encina.IntegrationTests/Infrastructure/Marten/Fixtures/MartenFixture.cs.
@@ -402,22 +473,22 @@ REFERENCE FILES: tests/Encina.IntegrationTests/Infrastructure/Marten/GDPR/DSRInt
 
 ### Phase 4: `compliance ropa` (PR 4)
 
-> **Size**: 12 files, about 800 lines.
+> **Size**: 14 files (csproj, 4 sources, registration edit, `GDPROptions.cs` edit, PublicAPI, manifest, `EncinaEventIdAllocationTests.cs` edit, 3 test classes, changelog), about 800 lines.
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `Encina.Compliance.GDPR.csproj` reference to `Encina.Cli.Abstractions`; `Cli/ComplianceRopaCommand.cs` (`IEncinaQueryCommand`; descriptor `RequiredInitializers = ["gdpr.processing-activities"]`, `Tenancy = None`; rows: activity id, name, lawful basis, retention days, recipient count; with `--document` the exporter output as a non-sensitive `CommandDocument`), `Cli/GdprCliDescriptors.cs`, `Cli/GdprCliErrors.cs`, `Diagnostics/GdprCliLogMessages.cs` (70365 to 70368).
-2. `ServiceCollectionExtensions.cs` (`AddEncinaGDPR`): register the command, and `IRoPAExporter` keyed `json` and `csv` (choice 5), and `GDPROptions.Controller` (choice 6, `ControllerName`, `ControllerEmail`, DPO fields; plain strings, no secret).
-3. `PublicAPI.Unshipped.txt`, manifest `Encina.Compliance.GDPR.json`, test project references.
-4. Tests: `tests/Encina.UnitTests/Compliance/GDPR/Cli/ComplianceRopaCommandTests.cs` (empty registry returns rows empty with status `Ok`, a `Left` registry returns `cli.compliance.registry_unavailable`, document formats), `tests/Encina.GuardTests/Compliance/GDPR/GdprCliGuardTests.cs`, `tests/Encina.ContractTests/Compliance/GDPR/GdprCommandContractTests.cs` (keyed exporters resolve; `ValidateOnBuild`; initializer key present in the descriptor). Changelog fragment `changelog.d/2612-compliance-ropa-command.added.md`.
+1. `Encina.Compliance.GDPR.csproj` reference to `Encina.Cli.Abstractions`; `Cli/ComplianceRopaCommand.cs` (`IEncinaQueryCommand`; descriptor `Module = "Encina.Compliance.GDPR"`, `RequiredInitializers = ["gdpr.processing-activities"]`, `Tenancy = None`; rows: activity id, name, lawful basis, retention days, recipient count; with `--document` the exporter output as a `Sensitive` `CommandDocument` (choice 5), so `--out` is required then), `Cli/GdprCliDescriptors.cs`, `Cli/GdprCliErrors.cs`, `Diagnostics/GdprCliLogMessages.cs` (70365 to 70368).
+2. `ServiceCollectionExtensions.cs` (`AddEncinaGDPR`): register the command, and `IRoPAExporter` keyed `json` and `csv` (choice 5), and `GDPROptions.cs` with `Controller` (choice 6, `ControllerName`, `ControllerEmail`, DPO fields; plain strings, no secret).
+3. `PublicAPI.Unshipped.txt`, manifest `Encina.Compliance.GDPR.json`, `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs` (`AssemblyRanges`: `Encina.Compliance.GDPR` with `CliComplianceGDPR`).
+4. Tests: `tests/Encina.UnitTests/Compliance/GDPR/Cli/ComplianceRopaCommandTests.cs` (empty registry returns rows empty with status `Ok`, a `Left` registry returns `cli.compliance.registry_unavailable`, document formats and the `Sensitive` flag), `tests/Encina.GuardTests/Compliance/GDPR/GdprCliGuardTests.cs`, `tests/Encina.ContractTests/Compliance/GDPR/GdprCommandContractTests.cs` (keyed exporters resolve; `ValidateOnBuild`; initializer key present in the descriptor). Changelog fragment `changelog.d/2612-compliance-ropa-command.added.md`.
 
 | File | unit | guard | contract | Justification |
 |------|------|-------|----------|---------------|
-| `Cli/ComplianceRopaCommand.cs` | 90 | 25 | 40 | Rows, document and registry error branches; guard tests in `GdprCliGuardTests`. |
-| `Cli/GdprCliDescriptors.cs` | 90 | 20 | 40 | Pure factory; contract test builds it. |
-| `Cli/GdprCliErrors.cs` | 90 | 30 | 0 | Internal factories, no interface. |
-| `Diagnostics/GdprCliLogMessages.cs` | 70 | 20 | 0 | Source-generated; EventIds asserted. |
+| `Cli/ComplianceRopaCommand.cs` | 90 | 25 | 40 | Rows, document and registry error branches; guard by `GdprCliGuardTests` (null invocation, null registry). |
+| `Cli/GdprCliDescriptors.cs` | 90 | 20 | 40 | Pure factory; contract test builds it; guard by `GdprCliGuardTests` (null options). |
+| `Cli/GdprCliErrors.cs` | 90 | 30 | 0 | Internal factories, no interface; guard by `GdprCliGuardTests` (blank values). |
+| `Diagnostics/GdprCliLogMessages.cs` | 70 | 20 | 0 | Source-generated; EventIds asserted; guard by `GdprCliGuardTests` (null logger). |
 
 </details>
 
@@ -435,21 +506,21 @@ REFERENCE FILES: src/Encina.Compliance.GDPR/Export/*.cs; Abstractions/IProcessin
 
 ### Phase 5: `breach timeline` (PR 5)
 
-> **Size**: 10 files, about 650 lines.
+> **Size**: 13 files (csproj, 4 sources, registration edit, PublicAPI, manifest, `EncinaEventIdAllocationTests.cs` edit, 3 test classes, changelog), about 650 lines.
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `Encina.Compliance.BreachNotification.csproj` reference; `Cli/BreachTimelineCommand.cs` (`Tenancy = Tenant`; rows per choice 4 with remaining hours computed from `TimeProvider`, `CommandOutputStatus.Failed` when any breach is overdue so a scheduled check exits 1), `Cli/BreachCliDescriptors.cs`, `Cli/BreachCliErrors.cs`, `Diagnostics/BreachCliLogMessages.cs` (70375 to 70377).
-2. `ServiceCollectionExtensions.cs` (`AddEncinaBreachNotification`) registration; PublicAPI; manifest `Encina.Compliance.BreachNotification.json`; references.
+1. `Encina.Compliance.BreachNotification.csproj` reference; `Cli/BreachTimelineCommand.cs` (`Tenancy = Tenant`; rows per choice 4 with remaining hours computed from `TimeProvider`; per Dilemma D9, `CommandOutputStatus.Failed` when any breach is overdue so a scheduled check exits 1), `Cli/BreachCliDescriptors.cs`, `Cli/BreachCliErrors.cs`, `Diagnostics/BreachCliLogMessages.cs` (70375 to 70377).
+2. `ServiceCollectionExtensions.cs` (`AddEncinaBreachNotification`) registration; PublicAPI; manifest `Encina.Compliance.BreachNotification.json`; `EncinaEventIdAllocationTests.cs` (`AssemblyRanges`: `Encina.Compliance.BreachNotification` with `CliComplianceBreach`).
 3. Tests: `BreachTimelineCommandTests.cs` (overdue, approaching, none, `Left`; fake clock), `BreachCliGuardTests.cs`, `BreachCommandContractTests.cs`. Changelog fragment.
 
 | File | unit | guard | contract | Justification |
 |------|------|-------|----------|---------------|
-| `Cli/BreachTimelineCommand.cs` | 90 | 25 | 40 | Deadline arithmetic and the failed-status rule are unit cases. |
-| `Cli/BreachCliDescriptors.cs` | 90 | 20 | 40 | Pure factory. |
-| `Cli/BreachCliErrors.cs` | 90 | 30 | 0 | Internal factories. |
-| `Diagnostics/BreachCliLogMessages.cs` | 70 | 20 | 0 | Source-generated. |
+| `Cli/BreachTimelineCommand.cs` | 90 | 25 | 40 | Deadline arithmetic and the failed-status rule are unit cases; guard by `BreachCliGuardTests` (null invocation, null service). |
+| `Cli/BreachCliDescriptors.cs` | 90 | 20 | 40 | Pure factory; guard by `BreachCliGuardTests` (null options). |
+| `Cli/BreachCliErrors.cs` | 90 | 30 | 0 | Internal factories; guard by `BreachCliGuardTests` (blank values). |
+| `Diagnostics/BreachCliLogMessages.cs` | 70 | 20 | 0 | Source-generated; guard by `BreachCliGuardTests` (null logger). |
 
 </details>
 
@@ -467,20 +538,20 @@ REFERENCE FILES: src/Encina.Compliance.BreachNotification/Services/DefaultBreach
 
 ### Phase 6: `aiact inventory` (PR 6)
 
-> **Size**: 10 files, about 600 lines.
+> **Size**: 13 files (csproj, 4 sources, registration edit, PublicAPI, manifest, `EncinaEventIdAllocationTests.cs` edit, 3 test classes, changelog), about 600 lines.
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `Encina.Compliance.AIAct.csproj` reference; `Cli/AiActInventoryCommand.cs` (`RequiredInitializers = ["aiact.systems"]`, `Tenancy = None`; rows: system id, name, category, risk level, registered at), `Cli/AiActCliDescriptors.cs`, `Cli/AiActCliErrors.cs`, `Diagnostics/AiActCliLogMessages.cs` (70385 to 70387); `AddEncinaAIAct` registration; PublicAPI; manifest `Encina.Compliance.AIAct.json`.
+1. `Encina.Compliance.AIAct.csproj` reference; `Cli/AiActInventoryCommand.cs` (`RequiredInitializers = ["aiact.systems"]`, `Tenancy = None`; rows: system id, name, category, risk level, registered at), `Cli/AiActCliDescriptors.cs`, `Cli/AiActCliErrors.cs`, `Diagnostics/AiActCliLogMessages.cs` (70385 to 70387); `AddEncinaAIAct` registration; PublicAPI; manifest `Encina.Compliance.AIAct.json`; `EncinaEventIdAllocationTests.cs` (`AssemblyRanges`: `Encina.Compliance.AIAct` with `CliComplianceAIAct`).
 2. Tests: `AiActInventoryCommandTests.cs`, `AiActCliGuardTests.cs`, `AiActCommandContractTests.cs`. Changelog fragment.
 
 | File | unit | guard | contract | Justification |
 |------|------|-------|----------|---------------|
-| `Cli/AiActInventoryCommand.cs` | 90 | 25 | 40 | Rows and registry error branches. |
-| `Cli/AiActCliDescriptors.cs` | 90 | 20 | 40 | Pure factory. |
-| `Cli/AiActCliErrors.cs` | 90 | 30 | 0 | Internal factories. |
-| `Diagnostics/AiActCliLogMessages.cs` | 70 | 20 | 0 | Source-generated. |
+| `Cli/AiActInventoryCommand.cs` | 90 | 25 | 40 | Rows and registry error branches; guard by `AiActCliGuardTests` (null invocation, null registry). |
+| `Cli/AiActCliDescriptors.cs` | 90 | 20 | 40 | Pure factory; guard by `AiActCliGuardTests` (null options). |
+| `Cli/AiActCliErrors.cs` | 90 | 30 | 0 | Internal factories; guard by `AiActCliGuardTests` (blank values). |
+| `Diagnostics/AiActCliLogMessages.cs` | 70 | 20 | 0 | Source-generated; guard by `AiActCliGuardTests` (null logger). |
 
 </details>
 
@@ -544,7 +615,7 @@ REFERENCE FILES: this plan; ADR-058; .claude/skills/encina-docs/SKILL.md.
 | `IRoPAExporter`, `IProcessingActivityRegistry` | `src/Encina.Compliance.GDPR/` | RoPA |
 | `IBreachNotificationService`, `BreachReadModel` | `src/Encina.Compliance.BreachNotification/` | Timeline |
 | `IAISystemRegistry` | `src/Encina.Compliance.AIAct/` | Inventory |
-| Command contract, host, audit | #2983 plan (pending) | Registration, gates, audit |
+| Command contract, host, audit | #2983 plan (merged; its Dilemmas pending) | Registration, gates, audit |
 | `MartenFixture`, `DSRIntegrationTests` | `tests/Encina.IntegrationTests/Infrastructure/Marten/` | Integration template |
 
 ### Event ID allocation
@@ -574,7 +645,7 @@ REFERENCE FILES: this plan; ADR-058; .claude/skills/encina-docs/SKILL.md.
 <summary><strong>All phases</strong></summary>
 
 ```text
-PROJECT CONTEXT: Encina, .NET 10, C# 14, nullable, pre-1.0, Either-based errors. Issue #2612 adds five compliance commands on the #2983 command contract (pending): gdpr export, gdpr erase, compliance ropa, breach timeline, aiact inventory.
+PROJECT CONTEXT: Encina, .NET 10, C# 14, nullable, pre-1.0, Either-based errors. Issue #2612 adds five compliance commands on the #2983 command contract: gdpr export, gdpr erase, compliance ropa, breach timeline, aiact inventory.
 IMPLEMENTATION OVERVIEW: 1 EventId ranges; 2 gdpr export and erase; 3 Marten and property tests; 4 compliance ropa; 5 breach timeline; 6 aiact inventory; 7 documentation.
 KEY PATTERNS: apply the maintainer's answers to the Dilemmas first; each command lives in its owning package and registers in its AddEncina* method; erase is Irreversible and dry-run by default; an export is a Sensitive document written only to --out; codes only in output, logs, tags and audit; fail closed; each PR at most 15 files and 1500 lines with its own tests; PublicAPI, manifests and changelog through mechanical-fixer, documentation through docs-writer.
 REFERENCE FILES: docs/plans/cli-compliance-commands-implementation-plan-2612.md; docs/architecture/adr/058-encina-cli-command-architecture.md; src/Encina.Compliance.*; src/Encina.Marten.GDPR/.
@@ -590,15 +661,15 @@ REFERENCE FILES: docs/plans/cli-compliance-commands-implementation-plan-2612.md;
 |---|----------|--------|-------|
 | 1 | Caching | ❌ N/A | Compliance reads must be fresh. |
 | 2 | OpenTelemetry | ✅ | The #2983 host owns the span `encina.cli.command` and the counter `encina.cli.command.executions` (meter `Encina.Cli.Hosting`); the commands add none. The tenant tag is set only when multi-tenancy is enabled (ADR-054 D4). |
-| 3 | Structured Logging | ✅ | Phases 2 and 4 to 6: `[LoggerMessage]` in the four ranges of choice 10; no subject data, no `EncinaError.Message`; exceptions through `ForLogging()`. |
+| 3 | Structured Logging | ✅ | Phases 2 and 4 to 6: `[LoggerMessage]` in the four ranges of choice 11; no subject data, no `EncinaError.Message`; exceptions through `ForLogging()`. |
 | 4 | Health Checks | ❌ N/A | No dependency owned; `doctor` is #2608. |
 | 5 | Validation | ✅ | Subject id, request id and erasure reason validated (`cli.compliance.*` codes) on top of the host's parameter schema. |
 | 6 | Resilience | ❌ N/A | Store calls run once under the host's cancellation token; a retry of an erasure is the operator's choice (idempotent). |
 | 7 | Distributed Locks | ✅ | Per-subject lock when a provider is registered; without one see Dilemma D8. |
-| 8 | Transactions | ❌ N/A | An erase spans several stores and cannot be atomic; a failed field makes the result `Partial` (no claim of atomicity). |
+| 8 | Transactions | ❌ N/A | An erase spans several stores and cannot be atomic; a failed field makes the result `Partial` (no claim of atomicity). This deviates from the issue's row 8 ("Erase atomic across the stores it touches"): the deviation follows from Dilemma D1, whose option C would add a second step and its own partial-failure handling. |
 | 9 | Idempotency | ✅ | Erasing twice is a no-op (crypto-shred and hard delete are idempotent; property test of phase 3). |
 | 10 | Multi-Tenancy | ✅ | `Tenant` for export, erase and timeline; `None` for the two application-wide registries (Dilemma D7); reserved tenant `default` refused by the host. |
-| 11 | Module Isolation | ✅ | A command exists only when its module is registered (choice 9). |
+| 11 | Module Isolation | ✅ | A command exists only when its module is registered (choice 10). |
 | 12 | Audit Trail | ✅ | Host-written operation audit for erase (write-ahead) and read audit for export when enabled; the DSR service writes none today (#2407 and #2847 cover its own erasure recording). |
 
 ---
@@ -608,7 +679,8 @@ REFERENCE FILES: docs/plans/cli-compliance-commands-implementation-plan-2612.md;
 | Item | State | Effect |
 |------|-------|--------|
 | #2605 and ADR-058 | Closed, accepted | Architecture |
-| #2983 (host, contract) | Open; plan pending | Blocks every phase from 2; phases 1 and 2 of #2983 unblock compiling, 7a and 7c unblock running |
+| #2983 (host, contract) | Open; plan merged, its Dilemmas pending | Blocks every phase from 2; phases 1 and 2 of #2983 unblock compiling, 7a and 7c unblock running; PR 1 does not need it |
+| Merge order of the first PR of the five CLI plans (all edit `EventIdRanges.cs`, the `Encina` PublicAPI file and `eventid-block-registry.md`) | #2608, #2609, #2610, #2611, #2612 | The order of their slots (70150, 70200, 70250, 70300, 70350), so the registry stays packed; each later PR rebases on the earlier one's lines |
 | #2407 | Open | Adds the request id to `ErasureRequest`; until then Dilemma D2 option (a) links by sequence |
 | #2847 | Open | Changes the `IDataErasureExecutor.EraseAsync` signature: phase 2 re-reads it at brief time |
 | #3397 | Open | Decides how history is read back; extends `breach timeline` (choice 4) |
@@ -619,7 +691,7 @@ REFERENCE FILES: docs/plans/cli-compliance-commands-implementation-plan-2612.md;
 
 ## Next Steps
 
-1. The maintainer answers the Dilemmas (choices 1 to 8) when work starts.
+1. The maintainer answers the Dilemmas (choices 1 to 9) when work starts.
 2. Re-check the EventId claims before phase 1.
 3. After the #2983 answers, update names and signatures here if a contract shape changes.
 4. Open a follow-up for the optional breach id once #3397 lands.
