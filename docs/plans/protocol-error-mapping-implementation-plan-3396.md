@@ -2,7 +2,7 @@
 
 > **Issue**: [#3396](https://github.com/dlrivada/Encina/issues/3396) (#3429 was closed as its duplicate; this plan covers #3396 only)
 > **Type**: Feature
-> **Complexity**: Medium (4 phases; 2 packages; 3 pull requests of 13, 14 and 3 files)
+> **Complexity**: Medium (4 phases; 2 packages; 3 pull requests of 15, 15 and 3 files)
 > **Estimated Scope**: about 550 lines of production code and 900 lines of tests
 > **Status**: Plan only. Governed by the open spike [#3400](https://github.com/dlrivada/Encina/issues/3400); see Dilemma 1.
 
@@ -14,7 +14,7 @@
 - **Standards**: ADR-062 (category contract, gRPC and GraphQL columns), ADR-001/ADR-006 (ROP), `AGENTS.md` §3 (`EncinaError.Message` rule, fail closed), gRPC status codes, HotChocolate error filters.
 - **Affected packages**: `Encina.gRPC`, `Encina.GraphQL`. `Encina` core is unchanged (`GetCategory` and `ErrorCategory` exist).
 - **Provider category**: transports (`AGENTS.md` §5), gRPC and GraphQL rows. No database code.
-- **Delivery**: two pull requests, one per package (`AGENTS.md` §11: a worker's issue is one package): R1 gRPC (13 files), R2a GraphQL (14 files, builds and tests alone) and R2b the GraphQL integration test (3 files, needs R2a). The issue spans two packages, so the orchestrator splits it into sub-issues before the briefs.
+- **Delivery**: two pull requests, one per package (`AGENTS.md` §11: a worker's issue is one package): R1 gRPC (15 files, including the `docs/messaging/transports.md` gRPC section), R2a GraphQL (15 files, builds and tests alone; the README is one of them) and R2b the GraphQL integration test (3 files, needs R2a). The issue spans two packages, so the orchestrator splits it into sub-issues before the briefs.
 - **Deferred acceptance items of #3396** (to be noted on the issue): the OpenTelemetry error-category tag goes to plan #725 (no span exists in either package); the integration test against a real gRPC server goes to #196 (no gRPC server exists in `Encina.gRPC`); both are Defer rows in the matrix and Phase 4.
 - **Not touched**: `GrpcEncinaService.ExtractEitherResult` and the `dynamic` readers. #4659 split that method (PR #4676) and left its characterization tests; #3383 (value-type response) and #4511 (CRAP backlog, open until a CI Full run confirms it) own it. This plan adds code beside it and never edits it, so it cannot collide with those fixes.
 
@@ -224,10 +224,10 @@ REFERENCE FILES: docs/engineering/eventid-block-registry.md, docs/plans/transpor
 1. **Unit** (`tests/Encina.UnitTests/gRPC/GrpcErrorStatusTests.cs`, `GrpcErrorMapperTests.cs`; `tests/Encina.UnitTests/GraphQL/GraphQLErrorMappingTests.cs`): every category row, a value outside the enum, `default(EncinaError)`; the detail and `Message` never carry the handler text unless the opt-in is set in Development; the opt-in is ignored in Production and with no environment; the filter masks an arbitrary exception and removes the exception from the client error; `ForLogging()` used (a logger test).
 2. **Guard** (modify `tests/Encina.GuardTests/gRPC/GrpcGuardTests.cs` and `GraphQL/GraphQLGuardTests.cs`): null `IOptions`, null logger where the constructor takes one (not `GrpcErrorMapper`), null `IRequestExecutorBuilder`, null `IErrorFilter` input error; `IHostEnvironment?` and `EncinaError` (a struct) get tests of the valid result, not exceptions.
 3. **Contract** (see the file names below): every defined `ErrorCategory` (`Enum.GetValues`) has a non-empty gRPC value and a non-empty GraphQL code, and the pairs match the ADR-062 table; adding a category without a row fails the test.
-   The contract test is one file per package (`tests/Encina.ContractTests/MessageBrokers/GrpcErrorMappingContractTests.cs` in R1, `GraphQLErrorMappingContractTests.cs` in R2a) so each pull request builds alone; the DI test (`ValidateOnBuild`, `ValidateScopes`) lives in the existing `ServiceCollectionExtensionsTests` of each package, counted in the unit files.
+   The contract test is one file per package (`tests/Encina.ContractTests/MessageBrokers/GrpcErrorMappingContractTests.cs` in R1, `GraphQLErrorMappingContractTests.cs` in R2a) so each pull request builds alone; the DI test (`ValidateOnBuild`, `ValidateScopes`) is a modification of the existing `tests/Encina.UnitTests/gRPC/ServiceCollectionExtensionsTests.cs` in R1 and a **new** file `tests/Encina.UnitTests/GraphQL/ServiceCollectionExtensionsTests.cs` in R2a (none exists today).
 4. **Integration** (R2b, 3 files: `tests/Encina.IntegrationTests/GraphQL/EncinaGraphQLErrorFilterIntegrationTests.cs`, `tests/Encina.IntegrationTests/Encina.IntegrationTests.csproj` with the new `Encina.GraphQL` project reference, and the `Encina.GraphQL.json` manifest integration target): a real HotChocolate executor (in process, no container) with a resolver that throws `EncinaGraphQLException`; asserts `extensions.code`, the generic text and the opt-in cases. **Defer** (to #196, note on #3396): the gRPC integration test against a real server, because `Encina.gRPC` has no server (the host or #196 maps the service); until then unit and contract tests cover the mapper. R2a carries the filter's unit target alone; its integration target is set in R2b.
 5. **Property**: not required (a finite function over a closed enum, covered by the contract test). **Load** and **Benchmark**: not required (an array lookup, no I/O).
-6. **Documentation** (`docs-writer`): the GraphQL README (Phase 2), a gRPC section for host authors in `docs/messaging/transports.md` (the sample at line 503 already shows only the code; replace it with the mapper), changelog fragments, `PublicAPI` lines where the packages track them (none today), XML docs with examples.
+6. **Documentation** (`docs-writer`): the GraphQL README (Phase 2, file of R2a), a gRPC section for host authors in `docs/messaging/transports.md` (assigned to R1; the sample at line 503 already shows only the code; replace it with the mapper), changelog fragments, `PublicAPI` lines where the packages track them (none today), XML docs with examples.
 7. Verify: `dotnet build -c Release` with no warnings; `dotnet test` of the five projects; the per-file targets below measured with the `coverage-report.cs` per-file table; `crap-gate` clean.
 
 **Per-file targets (numeric, per flag)**
@@ -284,23 +284,26 @@ REFERENCE FILES: tests/Encina.UnitTests/gRPC/GrpcErrorCategoryTests.cs, tests/En
 | Package | Range | Notes |
 |---------|-------|-------|
 | `Encina.gRPC` | existing `GRpc` 4500-4549 | 4500-4503 used; plan #196 (merged, PR #4946, a6e090faf) claims 4504-4510; this plan takes 4511-4512 so that the two plans cannot collide, leaving no gap once #196 lands. Verified against `docs/engineering/eventid-block-registry.md` (no claim in the inside-range table) and the open plan diffs. Rows are added in R1 |
-| `Encina.GraphQL` | existing `GraphQL` 4550-4599 | 4550-4557 used; plan #195 (open PR #4945) claims 4558-4563; this plan takes 4564-4566. If #4007 TR-2 moves the ranges to 40400-40499 first, use the same offsets there |
+| `Encina.GraphQL` | existing `GraphQL` 4550-4599 | 4550-4557 used; the #195 plan (plan only, PR #4945) claims 4558-4563; this plan takes 4564-4566. If #4007 TR-2 moves the ranges to 40400-40499 first, use the same offsets there |
 
 ### Estimated File Count
 
 | Category | R1 gRPC | R2a GraphQL | R2b integration |
 |----------|--------:|------------:|----------------:|
-| Production (new) | 3 | 3 | 0 |
-| Production (modified) | 3 | 4 (options, DI, Log, README) | 0 |
-| Tests (unit incl. DI test, guard, contract; integration and its csproj in R2b) | 4 | 3 | 2 |
+| Production (new) | 3 (`GrpcErrorStatus`, `GrpcErrorMapper`, `GrpcErrorMessageStartupWarningService`) | 4 (`GraphQLErrorStatus`, `EncinaGraphQLException`, `EncinaGraphQLErrorFilter`, `GraphQLErrorMessageStartupWarningService`) | 0 |
+| Production (modified) | 3 (`EncinaGrpcOptions`, `ServiceCollectionExtensions`, `Log`) | 3 (same three in GraphQL) | 0 |
+| Tests | 5 (`GrpcErrorStatusTests`, `GrpcErrorMapperTests`, `ServiceCollectionExtensionsTests` modified, `GrpcGuardTests` modified, `GrpcErrorMappingContractTests`) | 4 (`GraphQLErrorMappingTests`, `ServiceCollectionExtensionsTests` new, `GraphQLGuardTests` modified, `GraphQLErrorMappingContractTests`) | 2 (integration test, `Encina.IntegrationTests.csproj`) |
 | Manifest, registry, changelog | 3 | 3 | 1 (manifest) |
-| **Total** | **13** | **14** | **3** |
+| Documentation | 1 (`docs/messaging/transports.md`) | 1 (`src/Encina.GraphQL/README.md`) | 0 |
+| **Total** | **15** | **15** | **3** |
+
+Both R1 and R2a sit at the limit of 15 with no margin; if the implementation needs one more file, the extra file moves to a follow-up pull request (the README of R2a or the `transports.md` section of R1 first). `eventid-block-registry.md` is edited by R1 and R2a; the second to merge rebases.
 
 ### Interaction with the open plans #195 and #196
 
 | Plan | Depends on this plan for | What it must not duplicate | Conflict to watch |
 |------|--------------------------|----------------------------|-------------------|
-| #195 GraphQL (PR #4945) | The `ErrorCategory` to `extensions.code` mapping and the single handler-message opt-in (its Dilemma on error shape reuses #3396) | The filter and the opt-in; #195 resolvers throw `EncinaGraphQLException` | #195 deletes `IncludeExceptionDetails` in G1; EventIds 4558-4563 are its own; `EncinaFieldResolver` calls the mapping from here |
+| The #195 plan (merged, plan only, PR #4945) | The `ErrorCategory` to `extensions.code` mapping and the single handler-message opt-in (its Dilemma on error shape reuses #3396) | The filter and the opt-in; #195 resolvers throw `EncinaGraphQLException` | #195 deletes `IncludeExceptionDetails` in G1; EventIds 4558-4563 are its own; `EncinaFieldResolver` calls the mapping from here |
 | #196 gRPC (merged, PR #4946; it already says the mapping belongs to #3396) | The `ErrorCategory` to `StatusCode` mapping (`GrpcErrorMapper`) used by its interceptor and dispatcher | The table and the opt-in; its interceptor calls `GrpcErrorMapper` | #196 phase 2 rewrites the `dynamic` readers of `ExtractEitherResult` (#3383); this plan never edits it; `EncinaGrpcOptions` is edited by both (rebase); #196 deletes or wires the seven dead options and may rename the file `GrpcMediatorService.cs` (#3392) |
 
 If #3400 picks (c), both dependent plans and this one close together.
@@ -347,7 +350,7 @@ REFERENCE FILES: docs/architecture/adr/062-error-category-contract.md, src/Encin
 | #3420 (`FailedPrecondition` owner) | Open | Row exists; no producer uses it |
 | #3731 (categories of the transports) | Open | `GRPC_*` and `GRAPHQL_*` already carry a category (see `GrpcErrorCategoryTests`) |
 | #1396, #1624 | Open | README lines 53, 137, 214-219 (R2 rewrites them); the transports sample compile error is #1624 |
-| #195, #196 | #195 plan open (PR #4945); #196 plan merged (PR #4946) | Consume this work |
+| #195, #196 | #195 plan merged, plan only (PR #4945); #196 plan merged (PR #4946); neither implemented | Consume this work |
 
 ## Next Steps
 
