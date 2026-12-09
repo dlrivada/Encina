@@ -11,7 +11,7 @@ namespace Encina.Security.Diagnostics;
 /// in hot paths. All methods are extension methods on <see cref="ILogger"/> for ergonomic use.
 /// </para>
 /// <para>
-/// Event IDs are allocated in the 50600–50609 range (moved from 8000–8009 in #4007 SC-1) reserved for security core
+/// Event IDs are allocated in the 50600–50649 range (moved from 8000–8009 in #4007 SC-1) reserved for security core
 /// (see <c>EventIdRanges.Security</c>).
 /// </para>
 /// </remarks>
