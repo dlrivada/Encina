@@ -34,6 +34,18 @@ internal static class StreamDispatcher
             static key => CreateStreamHandlerWrapper(key.Request, key.Item));
 
         using var scope = Encina._scopeFactory.CreateScope();
+
+        // Deny by default (#4927): a request pipeline step the stream pipeline would skip refuses the stream. The guard
+        // reads only types, so it runs before the handler is constructed and takes precedence over a missing handler
+        var guard = scope.ServiceProvider.GetRequiredService<UngatedStreamGuard>();
+        if (guard.TryRefuse(requestType, itemType, Encina._logger, out var refusal))
+        {
+            activity?.SetTag(ActivityTagNames.FailureReason, EncinaErrorCodes.StreamUngatedStep)
+                .SetStatus(ActivityStatusCode.Error, EncinaErrorCodes.StreamUngatedStep);
+            yield return Left<EncinaError, TItem>(refusal); // NOSONAR S6966: LanguageExt Left is a pure function
+            yield break;
+        }
+
         var handler = handlerWrapper.ResolveHandler(scope.ServiceProvider);
 
         if (handler is null)
@@ -48,16 +60,6 @@ internal static class StreamDispatcher
                     ["itemType"] = itemType.FullName
                 });
             yield return Left<EncinaError, TItem>(error); // NOSONAR S6966: LanguageExt Left is a pure function
-            yield break;
-        }
-
-        // Deny by default (#4927): a request pipeline step the stream pipeline would skip refuses the stream
-        var guard = scope.ServiceProvider.GetRequiredService<UngatedStreamGuard>();
-        if (guard.TryRefuse(requestType, itemType, Encina._logger, out var refusal))
-        {
-            activity?.SetTag(ActivityTagNames.FailureReason, EncinaErrorCodes.StreamUngatedStep)
-                .SetStatus(ActivityStatusCode.Error, EncinaErrorCodes.StreamUngatedStep);
-            yield return Left<EncinaError, TItem>(refusal); // NOSONAR S6966: LanguageExt Left is a pure function
             yield break;
         }
 

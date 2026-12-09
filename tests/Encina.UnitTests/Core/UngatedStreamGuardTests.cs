@@ -50,6 +50,23 @@ public sealed class UngatedStreamGuardTests
 
     private sealed class TracedExportHandler : Handler<TracedExport>;
 
+    /// <summary>A stream request whose handler constructor throws, to prove a refused stream never builds it.</summary>
+    public sealed record FragileExport : IStreamRequest<int>;
+
+    /// <summary>A stream request with no handler registered.</summary>
+    public sealed record UnhandledExport : IStreamRequest<int>;
+
+    private sealed class FragileExportHandler : Handler<FragileExport>
+    {
+        public static int ConstructorRuns;
+
+        public FragileExportHandler()
+        {
+            Interlocked.Increment(ref ConstructorRuns);
+            throw new InvalidOperationException("The handler must not be constructed for a refused stream.");
+        }
+    }
+
     // Abstract generic base with closed handlers: assembly scanning of this test project registers closed handlers only
     private abstract class Handler<TRequest> : IStreamRequestHandler<TRequest, int>
         where TRequest : IStreamRequest<int>
@@ -626,6 +643,37 @@ public sealed class UngatedStreamGuardTests
         {
             AppDomain.CurrentDomain.AssemblyResolve -= resolve;
         }
+    }
+
+    // Order of the checks: the guard reads only types, so it runs before the handler is resolved
+
+    [Fact]
+    public async Task Refusal_DoesNotConstructTheHandler()
+    {
+        await using var host = BuildHost(services =>
+        {
+            AddGate(services);
+            services.AddScoped<IStreamRequestHandler<FragileExport, int>, FragileExportHandler>();
+        });
+
+        ShouldBeRefused(await host.StreamAsync(new FragileExport()));
+        Volatile.Read(ref FragileExportHandler.ConstructorRuns).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Refusal_TakesPrecedenceOverAMissingHandler()
+    {
+        await using var host = BuildHost(AddGate);
+
+        ShouldBeRefused(await host.StreamAsync(new UnhandledExport()));
+    }
+
+    [Fact]
+    public async Task MissingHandler_WithoutUngatedSteps_StillReportsTheMissingHandler()
+    {
+        await using var host = BuildHost(_ => { });
+
+        SingleError(await host.StreamAsync(new UnhandledExport())).GetCode().IfNone(string.Empty).ShouldBe(EncinaErrorCodes.HandlerMissing);
     }
 
     // Minors of the #4927 self-review
