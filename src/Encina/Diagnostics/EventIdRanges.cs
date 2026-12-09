@@ -18,7 +18,7 @@ namespace Encina.Diagnostics;
 /// </list>
 /// </para>
 /// <para>
-/// Migration into the 10000+ zone (issue #4007): the ranges below, 91 at the start of the migration, are the historical ranges, and a range that has moved (Core, CM-1; DomainModeling and Tenancy, CM-2; module isolation, messaging stores and IdGeneration, CM-3; messaging core and recoverability, CM-4; messaging encryption and change data capture, CM-5; event sourcing with Marten, CM-6; EF Core soft delete, query cache and core, DB-1; MongoDB, ADO.NET and Dapper, DB-2; Caching, Memory, Redis and Hybrid caching, CA-1; InMemory, Redis and SqlServer distributed locks, CA-2) keeps its field but now lies in the zone. They are grouped
+/// Migration into the 10000+ zone (issue #4007): the ranges below, 91 at the start of the migration, are the historical ranges, and a range that has moved (Core, CM-1; DomainModeling and Tenancy, CM-2; module isolation, messaging stores and IdGeneration, CM-3; messaging core and recoverability, CM-4; messaging encryption and change data capture, CM-5; event sourcing with Marten, CM-6; EF Core soft delete, query cache and core, DB-1; MongoDB, ADO.NET and Dapper, DB-2; Caching, Memory, Redis and Hybrid caching, CA-1; InMemory, Redis and SqlServer distributed locks, CA-2; Redis Pub/Sub, InMemory, gRPC, GraphQL and SignalR transports, TR-2) keeps its field but now lies in the zone. They are grouped
 /// by the area and sub-issue that moves them, in the merge order of #4007 (CM-1 to CM-6, DB-1, DB-2, CA-1, CA-2,
 /// TR-1, TR-2, SC-1 to SC-6, OP-1, OP-2, TT-CI). Each field keeps its current value until its sub-issue lands;
 /// the trailing comment names the sub-issue and the range the field moves to. The target extents are reserved in
@@ -217,19 +217,19 @@ public static class EventIdRanges
     // ── TR-2 Pub/sub, in-process and API transports ────────────────────────
 
     /// <summary>Encina.Redis.PubSub — message transport.</summary>
-    public static readonly (int Min, int Max) RedisPubSub = (4400, 4449); // moves to 40300-40349 in #4007 TR-2
+    public static readonly (int Min, int Max) RedisPubSub = (40300, 40349); // moved from 4400-4449 in #4007 TR-2
 
     /// <summary>Encina.InMemory — in-memory message transport.</summary>
-    public static readonly (int Min, int Max) InMemory = (4450, 4499); // moves to 40350-40399 in #4007 TR-2
+    public static readonly (int Min, int Max) InMemory = (40350, 40399); // moved from 4450-4499 in #4007 TR-2
 
     /// <summary>Encina.gRPC — request/response transport.</summary>
-    public static readonly (int Min, int Max) GRpc = (4500, 4549); // moves to 40400-40449 in #4007 TR-2
+    public static readonly (int Min, int Max) GRpc = (40400, 40449); // moved from 4500-4549 in #4007 TR-2
 
     /// <summary>Encina.GraphQL — query and mutation bridge.</summary>
-    public static readonly (int Min, int Max) GraphQL = (4550, 4599); // moves to 40450-40499 in #4007 TR-2
+    public static readonly (int Min, int Max) GraphQL = (40450, 40499); // moved from 4550-4599 in #4007 TR-2
 
     /// <summary>Encina.SignalR — real-time notification broadcasting.</summary>
-    public static readonly (int Min, int Max) SignalR = (4600, 4649); // moves to 40500-40549 in #4007 TR-2
+    public static readonly (int Min, int Max) SignalR = (40500, 40549); // moved from 4600-4649 in #4007 TR-2
 
     // ═══════════════════════════════════════════════════════════════════════
     // Security and compliance, target extent 50000-52349 (#4007 SC-1 to SC-6)

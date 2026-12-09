@@ -371,7 +371,7 @@ internal static class EventIdBlockRegistry
         "Sanitization", "AspNetCore", "Testing",
         "SecurityAuditRead",
         "Polly", "ExtensionsResilience", "Hangfire", "Quartz", "RabbitMQ", "Kafka", "NATS", "MQTT",
-        "AzureServiceBus", "AmazonSQS", "RedisPubSub", "InMemory", "GRpc", "GraphQL", "SignalR", "Refit",
+        "AzureServiceBus", "AmazonSQS", "Refit",
         "AwsLambda", "AzureFunctions", "SecurityAudit", "SecuritySecrets",
         "SecuritySecretsAzureKeyVault", "SecuritySecretsAwsSecretsManager", "SecuritySecretsHashiCorpVault",
         "SecuritySecretsGoogleCloudSecretManager", "OpenTelemetry",
