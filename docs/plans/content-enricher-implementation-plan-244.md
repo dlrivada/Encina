@@ -43,7 +43,7 @@
 
 ### Rationale
 
-- A wins for mutable commands that handlers expect to arrive complete; B wins for immutable messages and boundary integration; C wins only if records must be enriched automatically. A includes B's use because the chain is public.
+- A wins for mutable commands that handlers expect to arrive complete; B wins for immutable messages and boundary integration; C wins only if records must be enriched automatically. A includes B's use because the chain is public. At registration `AddEncinaRequestContentEnrichment` requires `TRequest : class` (a copy of a struct is never the same instance), but an immutable record cannot be recognized there, because only the enricher knows whether it mutates or copies; such a request fails on its first dispatch with `instance_replaced` (a `Left`, logged with EventId 14253) and the Phase 3 tests cover it.
 
 **Class:** Dilemma
 
@@ -358,9 +358,9 @@ Per-file coverage targets:
 |------|------|-------|----------|----------|-------------|---------------|
 | `ContentEnrichment/ContentEnrichmentChain.cs` | 95 | 40 | 60 | 80 | 50 | Every outcome unit tested; guard covers null arguments; properties run the loop |
 | `ContentEnrichment/ContentEnricherPipelineBehavior.cs` | 90 | 50 | 50 | 0 | 60 | Success, `Left` and replaced-instance paths; integration runs the real pipeline |
-| `ContentEnrichment/ContentEnrichmentServiceCollectionExtensions.cs` | 90 | 60 | 0 | 0 | 40 | DI and guard tests drive both methods |
+| `ContentEnrichment/ContentEnrichmentServiceCollectionExtensions.cs` | 90 | 60 | 0 | 0 | 40 | Unit and DI tests drive both methods and the integration test uses them; guard covers the null `services` and a generic constraint cannot be guarded; contract 0 because the file has no interface or abstract type to keep stable (the behavior and chain contract tests cover its output); property 0 because registration has no input space to generate, it is a fixed sequence of `TryAdd` calls |
 | `ContentEnrichment/ContentEnrichmentErrorCodes.cs`, the two interfaces | 0 | 0 | 0 | 0 | 0 | Constants and interfaces, no executable code |
-| `Diagnostics/ContentEnrichmentLog.cs` | 0 | 0 | 0 | 0 | 0 | Source-generated logging, excluded like `ContentRouterLog` |
+| `Diagnostics/ContentEnrichmentLog.cs` | 0 | 0 | 0 | 0 | 0 | Source-generated `[LoggerMessage]` delegates, no logic; E1 adds an entry `Diagnostics/ContentEnrichmentLog.cs` with `defaultRule` `*Log.cs` and the reason "Source-generated [LoggerMessage] delegates, no logic" to `Encina.Messaging.json`, as `Encina.Cdc.json` does for its log files |
 
 `EventIdRanges.cs` keeps its existing targets. Load and Benchmark tests are not required: no shared state, and the cost is the application's lookup.
 
