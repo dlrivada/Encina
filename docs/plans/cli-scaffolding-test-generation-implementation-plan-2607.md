@@ -36,7 +36,7 @@ What the code does today, which shapes this plan:
 
 ## Design Choices
 
-Choices 1, 2 and 3 are Settled or Trivial. Choices 4 to 10 are Dilemmas left to the maintainer; the phases are written for the recommended options.
+Choices 1, 2 and 3 are Settled or Trivial. Choices 4 to 11 are Dilemmas left to the maintainer; the phases are written for the recommended options.
 
 <details>
 <summary><strong>1. Where the command runs</strong></summary>
@@ -129,7 +129,7 @@ Choices 1, 2 and 3 are Settled or Trivial. Choices 4 to 10 are Dilemmas left to 
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) The same options as the generator (`--response`, `--namespace`), nothing read from source** | No parser dependency; predictable | The user repeats what they typed before; a wrong value gives code that does not compile |
+| **A) Options of the generator plus two namespaces: `--type-namespace` (required: the namespace of the type under test, never guessed from the test folder) and `--namespace` (the namespace of the test files; default derived from `--output` by the rule `CodeGenerator` uses); `--response` required for `query`, accepted for `handler`, rejected for `notification` and `saga`; nothing read from source** | No parser dependency; the skeleton always imports the right namespace; predictable | The user repeats what they typed before; a wrong value gives code that does not compile |
 | B) Parse the source file with Roslyn | Exact shape and constructor | A large dependency in the tool; partial and generic types complicate it |
 | C) Minimal skeleton with `TODO` placeholders | Never wrong about the shape | The skeleton does not compile until edited, against the acceptance criterion |
 
@@ -159,7 +159,7 @@ Choices 1, 2 and 3 are Settled or Trivial. Choices 4 to 10 are Dilemmas left to 
 ### Rationale
 
 - A wins when unit and guard tests live in separate projects (the Encina layout). B wins for single-project samples. C wins in a repository with a strict naming convention.
-- The command writes files only and prints the package references the test project needs (`xunit.v3`, `Encina.Testing.Shouldly`); it edits no project file.
+- The command writes files only and prints the package and project references the test project needs; it edits no project file. Printed per kind: `handler`, `query` and `notification` need `xunit.v3`, `Encina.Testing.Shouldly` and a reference to the application project; `saga` also needs `Encina.Messaging`.
 
 **Class:** Dilemma
 
@@ -172,7 +172,7 @@ Choices 1, 2 and 3 are Settled or Trivial. Choices 4 to 10 are Dilemmas left to 
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) The generators add `ArgumentNullException.ThrowIfNull` to the generated handlers' `Handle`, and the skeleton asserts it** | Generated code and test agree and pass; matches the guard rule | Changes four templates; hand-written handlers without the check fail the test |
+| **A) The generators add `ArgumentNullException.ThrowIfNull` to the generated handlers' `Handle`, and the skeleton asserts it** | Generated code and test agree and pass; matches the guard rule | Changes three templates (command, query and notification handlers); hand-written handlers without the check fail the test |
 | B) The skeleton asserts the check and the generators stay as they are | Small change; the failing test asks the author to add the check | A freshly generated pair has a failing test |
 | C) Guard skeleton only for types that already check (none today) | Never fails | The issue asks for a guard skeleton |
 
@@ -229,6 +229,26 @@ Choices 1, 2 and 3 are Settled or Trivial. Choices 4 to 10 are Dilemmas left to 
 </details>
 
 <details>
+<summary><strong>11. Visibility of the new types</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) `public`, like `CodeGenerator` and its option classes today** | Guard, contract and integration tests reach them as for the existing generators; the issue's Test Matrix asks for contract tests | A public surface to document and keep (XML docs, contract target) |
+| B) `internal`, with `InternalsVisibleTo` | No public surface; follows ADR-058 D29 ("the existing scaffolding types stay `internal`", #2539) | No public contract, so the contract test row of the issue has no subject and its contract target is 0 |
+
+### Chosen Option: **A (recommended, pending the maintainer)**
+
+### Rationale
+
+- A wins while the neighbouring generators are public and the issue asks for contract tests. B wins when the tool is meant to expose nothing but commands (the direction of #2539). Under B the contract test file of phase 2 is dropped and the contract target becomes 0.
+
+**Class:** Dilemma
+
+</details>
+
+<details>
 <summary><strong>10. How far "verify `generate notification`" goes</strong></summary>
 
 ### Options Considered
@@ -269,7 +289,7 @@ Four pull requests, in order. Each builds and passes alone. Coverage of `Service
 
 | File | unit | guard | contract | property | integration | Justification |
 |------|------|-------|----------|----------|-------------|---------------|
-| `Services/CodeGenerator.cs` | 100 | 95 | 0 | 0 | 0 | Unchanged from the manifest; the added template text is executed by the existing generation tests. |
+| `Services/CodeGenerator.cs` | 100 | 95 | - | - | 0 | Unchanged from the manifest (unit 100, guard 95, integration 0); the added template text is executed by the existing generation tests. |
 
 </details>
 
@@ -287,23 +307,23 @@ REFERENCE FILES: src/Encina.Cli/Services/CodeGenerator.cs; tests/Encina.UnitTest
 
 ### Phase 2: Skeleton generator and name validation (PR 2)
 
-> **Size**: 8 files, about 700 lines. `Refs #2607`.
+> **Size**: 10 files, about 750 lines. `Refs #2607`.
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
 1. `src/Encina.Cli/Services/IdentifierValidator.cs` (`internal static`; skip if the #2522 fix provides one): identifier and dotted namespace checks, C# keywords rejected.
-2. `src/Encina.Cli/Services/TestSkeletonGenerator.cs` (`public static class`, with `public enum TestSkeletonKind { Handler, Query, Notification, Saga }` and `public sealed class TestSkeletonOptions { Kind, Name, ResponseType = "Unit", Namespace, OutputDirectory, GuardOutputDirectory, Force }`): `public static Task<GenerationResult> GenerateAsync(TestSkeletonOptions options, CancellationToken cancellationToken = default)`. Names `<Name>HandlerTests.cs` and `<Name>HandlerGuardTests.cs` (`<Name>SagaTests.cs` for sagas). One small method per kind selected by a lookup. The `Saga` kind returns an error until phase 3.
+2. `src/Encina.Cli/Services/TestSkeletonGenerator.cs` (`public static class`, with `public enum TestSkeletonKind { Handler, Query, Notification, Saga }` and `public sealed class TestSkeletonOptions { Kind, Name, ResponseType = "Unit", TypeNamespace, Namespace, OutputDirectory, GuardOutputDirectory, Force }`): `public static Task<GenerationResult> GenerateAsync(TestSkeletonOptions options, CancellationToken cancellationToken = default)`. Names `<Name>HandlerTests.cs` and `<Name>HandlerGuardTests.cs` (`<Name>SagaTests.cs` for sagas). One small method per kind selected by a lookup. The `Saga` kind returns an error until phase 3.
 3. `.github/coverage-manifest/Encina.Cli.json` (through `mechanical-fixer`).
 4. `tests/Encina.ContractTests/Encina.ContractTests.csproj` (reference `Encina.Cli`); `tests/Encina.ContractTests/Cli/TestSkeletonGeneratorContractTests.cs` (every kind returns the same `GenerationResult` contract: success lists existing files, failure writes nothing).
 5. `tests/Encina.UnitTests/Cli/Services/TestSkeletonGeneratorTests.cs` (temporary directory; content, existing file, force, invalid names).
-6. `tests/Encina.GuardTests/CLI/TestSkeletonGeneratorGuardTests.cs` (null options, blank name and directory).
-7. `tests/Encina.IntegrationTests/Cli/Services/TestSkeletonCompilationTests.cs`: generate the type with `CodeGenerator`, generate its skeletons, compile all with Roslyn against `xunit.v3` and `Encina.Testing.Shouldly` (both already referenced by `Encina.IntegrationTests.csproj`).
+6. `src/Encina.Cli/Encina.Cli.csproj` (`InternalsVisibleTo Encina.GuardTests`), `tests/Encina.GuardTests/CLI/TestSkeletonGeneratorGuardTests.cs` (null options, blank name and directory, `--response` rules) and `tests/Encina.GuardTests/CLI/IdentifierValidatorGuardTests.cs`.
+7. `tests/Encina.IntegrationTests/Cli/Services/TestSkeletonCompilationTests.cs`: generate the type with `CodeGenerator` into one folder and namespace (for example `src/App/Orders`, `App.Orders`) and its skeletons into another (`tests/App.Tests`, `App.Tests`) with `--type-namespace App.Orders`, so the import is proven rather than shared by accident; compile all with Roslyn against `xunit.v3` and `Encina.Testing.Shouldly` (both already referenced by `Encina.IntegrationTests.csproj`).
 
 | File | unit | guard | contract | property | integration | Justification |
 |------|------|-------|----------|----------|-------------|---------------|
 | `Services/TestSkeletonGenerator.cs` | 100 | 80 | 40 | 0 | 60 | Pure file generation: unit tests reach every branch; guard tests reach the checks and the generation path; contract tests call each kind; the compile test runs the template paths, not the error branches. |
-| `Services/IdentifierValidator.cs` | 100 | 0 | 0 | 0 | 0 | Internal type and `Encina.GuardTests` has no `InternalsVisibleTo` for this assembly; unit tests cover every rule. |
+| `Services/IdentifierValidator.cs` | 100 | 30 | 0 | 0 | 0 | An `internal static` method that takes strings counts for guard, so this PR adds `InternalsVisibleTo Encina.GuardTests` to `Encina.Cli.csproj` (the #2983 plan adds the same entry in its phase 8a; whichever lands first adds it) and `tests/Encina.GuardTests/CLI/IdentifierValidatorGuardTests.cs` passes null and blank values; unit tests cover every rule. |
 
 </details>
 
@@ -326,7 +346,7 @@ REFERENCE FILES: src/Encina.Cli/Services/CodeGenerator.cs; tests/Encina.Integrat
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `src/Encina.Cli/Commands/GenerateTestCommand.cs` (new, `internal static`, `Create()`): `test <kind> <name>` with `--response`/`-r`, `--namespace`/`-n`, `--output`/`-o` (required), `--guard-output`, `--force`; messages escape user text with `Markup.Escape` (#2524 must not be repeated); exit 0 or 1.
+1. `src/Encina.Cli/Commands/GenerateTestCommand.cs` (new, `internal static`, `Create()`): `test <kind> <name>` with `--response`/`-r` (required for `query`, rejected for `notification` and `saga`), `--type-namespace`/`-t` (required), `--namespace`/`-n`, `--output`/`-o` (required), `--guard-output`, `--force`; messages escape user text with `Markup.Escape` (#2524 must not be repeated); exit 0 or 1.
 2. `src/Encina.Cli/Commands/GenerateCommand.cs`: add the subcommand in `Create()`.
 3. `src/Encina.Cli/Services/TestSkeletonGenerator.cs`: the `Saga` kind (the definition's `StepCount`).
 4. `.github/coverage-manifest/Encina.Cli.json` (through `mechanical-fixer`).
@@ -335,8 +355,8 @@ REFERENCE FILES: src/Encina.Cli/Services/CodeGenerator.cs; tests/Encina.Integrat
 
 | File | unit | guard | contract | property | integration | Justification |
 |------|------|-------|----------|----------|-------------|---------------|
-| `Commands/GenerateTestCommand.cs` | 90 | 0 | 0 | 0 | 0 | Unit tests invoke the command; internal type that `Encina.GuardTests` cannot see; file generation itself is compiled through the service. |
-| `Commands/GenerateCommand.cs` | 60 | 0 | 0 | 0 | 0 | The package unit target as a floor until #2531 sets measured ones (use those if merged first); internal type for guard tests; no integration test drives the command factories. |
+| `Commands/GenerateTestCommand.cs` | 90 | 0 | 0 | 0 | 0 | Unit tests invoke the command through the parser; the only non-private member is `Create()`, which takes no parameter, so no guard target applies; file generation itself is compiled through the service. |
+| `Commands/GenerateCommand.cs` | 60 | 0 | 0 | 0 | 0 | The package unit target as a floor until #2531 sets measured ones (use those if merged first); the only non-private member is `Create()` with no parameter, so no guard target applies; no integration test drives the command factories. |
 | `Services/TestSkeletonGenerator.cs` | 100 | 80 | 40 | 0 | 60 | Unchanged from phase 2. |
 
 </details>
@@ -355,13 +375,13 @@ REFERENCE FILES: src/Encina.Cli/Commands/GenerateCommand.cs; tests/Encina.UnitTe
 
 ### Phase 4: Notification end-to-end proof and documentation (PR 4)
 
-> **Size**: 5 files, about 350 lines. `Fixes #2607`.
+> **Size**: 7 files, about 400 lines. `Fixes #2607`.
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
 1. `tests/Encina.IntegrationTests/Cli/Services/NotificationScaffoldingEndToEndTests.cs`: scaffold a console project with `ProjectScaffolder`, add a notification with `CodeGenerator.GenerateNotificationAsync`, compile with Roslyn, load the assembly, call `AddEncina(assembly)`, build with `ValidateOnBuild` and `ValidateScopes`, publish an instance and assert `Right` and that the generated handler is registered. A failure here is a generator or registration defect to fix in this PR if it is in the notification template, otherwise reported.
-2. Through `docs-writer`: `docs/features/cli-scaffolding.md` (usage of `generate test`; if #2528 has created a CLI guide, extend it instead) and `docs/INVENTORY.md`.
+2. Through `docs-writer`: `docs/features/cli-scaffolding.md` (usage of `generate test`; if #2528 has created a CLI guide, extend it instead) `docs/INVENTORY.md` and the package README the issue ticks (`src/Encina.Cli/README.md`; #2528 creates it, so edit it if it exists, otherwise create it here with the scaffolding commands). `ROADMAP.md` is not edited: its CLI rows belong to #2529.
 3. Justification files for load and benchmark (`.md` in the test projects): a one-shot file generator, not concurrent and not a hot path.
 
 No `src/` file changes, so no coverage target changes.
@@ -473,6 +493,6 @@ REFERENCE FILES: docs/plans/cli-scaffolding-test-generation-implementation-plan-
 
 ## Next Steps
 
-1. The maintainer answers the Dilemmas (choices 4 to 10) when work starts.
+1. The maintainer answers the Dilemmas (choices 4 to 11) when work starts.
 2. Fix #2305, then run phases 1 to 4 in order.
 3. Update the issue's acceptance criteria for the per-flag targets and for the `encina add` wording if choice 10 is answered A.
