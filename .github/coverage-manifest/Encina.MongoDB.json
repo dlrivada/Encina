@@ -401,11 +401,11 @@
       ],
       "defaultRule": "*StoreMongoDB.cs",
       "reason": "MongoDB store — needs real MongoDB",
-      "targets": { "unit": 100, "guard": 10, "contract": 80, "property": 0, "integration": 92 },
+      "targets": { "unit": 100, "guard": 14, "contract": 90, "property": 0, "integration": 92 },
       "justifications": {
-        "unit": "OutboxStoreMongoDBTests drive every method and every Left path against a substituted collection and reach every executable line (measured 100%); the integration flag covers the same paths against a real MongoDB.",
-        "guard": "Guard tests reject the invalid arguments of MarkAsExhaustedAsync before any driver call (measured 13%).",
-        "contract": "Contract tests run the real store over a substituted driver: every operation is a Right on success and a Left on a driver failure (measured 82.3%); the unit flag covers every filter and update.",
+        "unit": "OutboxStoreMongoDBTests drive every method and every Left path against a substituted collection and reach every executable line (measured 100%); the integration flag covers the same paths against a real MongoDB. The active-session branch is exercised by MessagingStoresSessionTests.",
+        "guard": "Guard tests reject the invalid arguments of MarkAsExhaustedAsync and a negative maxRetries of the count and requeue methods before any driver call (OutboxStoreExhaustionGuardTests; measured 14.3%).",
+        "contract": "Contract tests run the real store over a substituted driver, including the shared outbox store contract: every operation is a Right on success and a Left with its error code on a driver failure, and cancellation propagates (measured 95.4%); the unit flag covers every filter and update.",
         "property": "No numeric invariants beyond the integration scenarios (a 0 with this reason).",
         "integration": "The shared outbox scenarios run every method against a real MongoDB container (measured 98%)."
       }

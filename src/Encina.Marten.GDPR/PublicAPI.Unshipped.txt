@@ -2,12 +2,12 @@
 Encina.Marten.GDPR.Abstractions.IForgottenSubjectHandler
 Encina.Marten.GDPR.Abstractions.IForgottenSubjectHandler.HandleForgottenSubjectAsync(string! subjectId, string! fieldPath, System.Type! documentType, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 Encina.Marten.GDPR.Abstractions.ISubjectKeyProvider
-Encina.Marten.GDPR.Abstractions.ISubjectKeyProvider.DeleteSubjectKeysAsync(string! subjectId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, Encina.Marten.GDPR.CryptoShreddingResult!>>
-Encina.Marten.GDPR.Abstractions.ISubjectKeyProvider.GetOrCreateSubjectKeyAsync(string! subjectId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, Encina.Marten.GDPR.SubjectEncryptionKey!>>
-Encina.Marten.GDPR.Abstractions.ISubjectKeyProvider.GetSubjectInfoAsync(string! subjectId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, Encina.Marten.GDPR.SubjectEncryptionInfo!>>
-Encina.Marten.GDPR.Abstractions.ISubjectKeyProvider.GetSubjectKeyAsync(string! subjectId, int? version = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, byte[]!>>
-Encina.Marten.GDPR.Abstractions.ISubjectKeyProvider.IsSubjectForgottenAsync(string! subjectId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, bool>>
-Encina.Marten.GDPR.Abstractions.ISubjectKeyProvider.RotateSubjectKeyAsync(string! subjectId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, Encina.Marten.GDPR.KeyRotationResult!>>
+Encina.Marten.GDPR.Abstractions.ISubjectKeyProvider.DeleteSubjectKeysAsync(string! subjectId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, Encina.Marten.GDPR.CryptoShreddingResult!>>
+Encina.Marten.GDPR.Abstractions.ISubjectKeyProvider.GetOrCreateSubjectKeyAsync(string! subjectId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, Encina.Marten.GDPR.SubjectEncryptionKey!>>
+Encina.Marten.GDPR.Abstractions.ISubjectKeyProvider.GetSubjectInfoAsync(string! subjectId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, Encina.Marten.GDPR.SubjectEncryptionInfo!>>
+Encina.Marten.GDPR.Abstractions.ISubjectKeyProvider.GetSubjectKeyAsync(string! subjectId, int? version = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, byte[]!>>
+Encina.Marten.GDPR.Abstractions.ISubjectKeyProvider.IsSubjectForgottenAsync(string! subjectId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, bool>>
+Encina.Marten.GDPR.Abstractions.ISubjectKeyProvider.RotateSubjectKeyAsync(string! subjectId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, Encina.Marten.GDPR.KeyRotationResult!>>
 Encina.Marten.GDPR.CryptoShreddedAttribute
 Encina.Marten.GDPR.CryptoShreddedAttribute.CryptoShreddedAttribute() -> void
 Encina.Marten.GDPR.CryptoShreddedAttribute.SubjectIdProperty.get -> string!
@@ -22,15 +22,15 @@ const Encina.Marten.GDPR.CryptoShreddingErrors.KeyRotationFailedCode = "crypto.k
 const Encina.Marten.GDPR.CryptoShreddingErrors.KeyStoreErrorCode = "crypto.key_store_error" -> string!
 const Encina.Marten.GDPR.CryptoShreddingErrors.SerializationErrorCode = "crypto.serialization_error" -> string!
 const Encina.Marten.GDPR.CryptoShreddingErrors.SubjectForgottenCode = "crypto.subject_forgotten" -> string!
-static Encina.Marten.GDPR.CryptoShreddingErrors.AttributeMisconfigured(string! propertyName, System.Type! declaringType, string! reason) -> Encina.EncinaError
-static Encina.Marten.GDPR.CryptoShreddingErrors.DecryptionFailed(string! subjectId, string! propertyName, System.Exception? exception = null) -> Encina.EncinaError
-static Encina.Marten.GDPR.CryptoShreddingErrors.EncryptionFailed(string! subjectId, string! propertyName, System.Exception? exception = null) -> Encina.EncinaError
-static Encina.Marten.GDPR.CryptoShreddingErrors.InvalidSubjectId(string? subjectId) -> Encina.EncinaError
-static Encina.Marten.GDPR.CryptoShreddingErrors.KeyAlreadyExists(string! subjectId) -> Encina.EncinaError
-static Encina.Marten.GDPR.CryptoShreddingErrors.KeyRotationFailed(string! subjectId, System.Exception? exception = null) -> Encina.EncinaError
-static Encina.Marten.GDPR.CryptoShreddingErrors.KeyStoreError(string! operation, System.Exception? exception = null) -> Encina.EncinaError
-static Encina.Marten.GDPR.CryptoShreddingErrors.SerializationError(System.Type! eventType, System.Exception? exception = null) -> Encina.EncinaError
-static Encina.Marten.GDPR.CryptoShreddingErrors.SubjectForgotten(string! subjectId) -> Encina.EncinaError
+static Encina.Marten.GDPR.CryptoShreddingErrors.AttributeMisconfigured(string! propertyName, System.Type! declaringType, string! reason) -> Encina.EncinaError!
+static Encina.Marten.GDPR.CryptoShreddingErrors.DecryptionFailed(string! subjectId, string! propertyName, System.Exception? exception = null) -> Encina.EncinaError!
+static Encina.Marten.GDPR.CryptoShreddingErrors.EncryptionFailed(string! subjectId, string! propertyName, System.Exception? exception = null) -> Encina.EncinaError!
+static Encina.Marten.GDPR.CryptoShreddingErrors.InvalidSubjectId(string? subjectId) -> Encina.EncinaError!
+static Encina.Marten.GDPR.CryptoShreddingErrors.KeyAlreadyExists(string! subjectId) -> Encina.EncinaError!
+static Encina.Marten.GDPR.CryptoShreddingErrors.KeyRotationFailed(string! subjectId, System.Exception? exception = null) -> Encina.EncinaError!
+static Encina.Marten.GDPR.CryptoShreddingErrors.KeyStoreError(string! operation, System.Exception? exception = null) -> Encina.EncinaError!
+static Encina.Marten.GDPR.CryptoShreddingErrors.SerializationError(System.Type! eventType, System.Exception? exception = null) -> Encina.EncinaError!
+static Encina.Marten.GDPR.CryptoShreddingErrors.SubjectForgotten(string! subjectId) -> Encina.EncinaError!
 Encina.Marten.GDPR.CryptoShreddingEncryptionException
 Encina.Marten.GDPR.CryptoShreddingEncryptionException.CryptoShreddingEncryptionException(System.Type? documentType, System.Type! declaringType, string! propertyName, Encina.Marten.GDPR.CryptoShreddingEncryptionFailureReason reason, string? errorCode = null) -> void
 Encina.Marten.GDPR.CryptoShreddingEncryptionException.DeclaringTypeName.get -> string!
@@ -150,31 +150,31 @@ const Encina.Marten.GDPR.CryptoShredderSerializerFactory.DefaultAnonymizedPlaceh
 static Encina.Marten.GDPR.CryptoShredderSerializerFactory.Apply(Marten.StoreOptions! options, Microsoft.Extensions.DependencyInjection.IServiceScopeFactory! scopeFactory, Microsoft.Extensions.Logging.ILogger<Encina.Marten.GDPR.CryptoShredderSerializer!>! logger, string! anonymizedPlaceholder = "[REDACTED]") -> void
 Encina.Marten.GDPR.CryptoShredErasureStrategy
 Encina.Marten.GDPR.CryptoShredErasureStrategy.CryptoShredErasureStrategy(Encina.Marten.GDPR.Abstractions.ISubjectKeyProvider! subjectKeyProvider, Microsoft.Extensions.Logging.ILogger<Encina.Marten.GDPR.CryptoShredErasureStrategy!>! logger) -> void
-Encina.Marten.GDPR.CryptoShredErasureStrategy.EraseFieldAsync(Encina.Compliance.DataSubjectRights.PersonalDataLocation! location, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>
+Encina.Marten.GDPR.CryptoShredErasureStrategy.EraseFieldAsync(Encina.Compliance.DataSubjectRights.PersonalDataLocation! location, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>
 Encina.Marten.GDPR.DefaultForgottenSubjectHandler
 Encina.Marten.GDPR.DefaultForgottenSubjectHandler.DefaultForgottenSubjectHandler(Microsoft.Extensions.Logging.ILogger<Encina.Marten.GDPR.DefaultForgottenSubjectHandler!>! logger) -> void
 Encina.Marten.GDPR.DefaultForgottenSubjectHandler.HandleForgottenSubjectAsync(string! subjectId, string! fieldPath, System.Type! documentType, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 Encina.Marten.GDPR.InMemorySubjectKeyProvider
 Encina.Marten.GDPR.InMemorySubjectKeyProvider.Clear() -> void
-Encina.Marten.GDPR.InMemorySubjectKeyProvider.DeleteSubjectKeysAsync(string! subjectId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, Encina.Marten.GDPR.CryptoShreddingResult!>>
-Encina.Marten.GDPR.InMemorySubjectKeyProvider.GetOrCreateSubjectKeyAsync(string! subjectId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, Encina.Marten.GDPR.SubjectEncryptionKey!>>
-Encina.Marten.GDPR.InMemorySubjectKeyProvider.GetSubjectInfoAsync(string! subjectId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, Encina.Marten.GDPR.SubjectEncryptionInfo!>>
-Encina.Marten.GDPR.InMemorySubjectKeyProvider.GetSubjectKeyAsync(string! subjectId, int? version = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, byte[]!>>
+Encina.Marten.GDPR.InMemorySubjectKeyProvider.DeleteSubjectKeysAsync(string! subjectId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, Encina.Marten.GDPR.CryptoShreddingResult!>>
+Encina.Marten.GDPR.InMemorySubjectKeyProvider.GetOrCreateSubjectKeyAsync(string! subjectId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, Encina.Marten.GDPR.SubjectEncryptionKey!>>
+Encina.Marten.GDPR.InMemorySubjectKeyProvider.GetSubjectInfoAsync(string! subjectId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, Encina.Marten.GDPR.SubjectEncryptionInfo!>>
+Encina.Marten.GDPR.InMemorySubjectKeyProvider.GetSubjectKeyAsync(string! subjectId, int? version = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, byte[]!>>
 Encina.Marten.GDPR.InMemorySubjectKeyProvider.InMemorySubjectKeyProvider(System.TimeProvider! timeProvider, Microsoft.Extensions.Logging.ILogger<Encina.Marten.GDPR.InMemorySubjectKeyProvider!>! logger) -> void
-Encina.Marten.GDPR.InMemorySubjectKeyProvider.IsSubjectForgottenAsync(string! subjectId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, bool>>
-Encina.Marten.GDPR.InMemorySubjectKeyProvider.RotateSubjectKeyAsync(string! subjectId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, Encina.Marten.GDPR.KeyRotationResult!>>
+Encina.Marten.GDPR.InMemorySubjectKeyProvider.IsSubjectForgottenAsync(string! subjectId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, bool>>
+Encina.Marten.GDPR.InMemorySubjectKeyProvider.RotateSubjectKeyAsync(string! subjectId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, Encina.Marten.GDPR.KeyRotationResult!>>
 Encina.Marten.GDPR.InMemorySubjectKeyProvider.SubjectCount.get -> int
 Encina.Marten.GDPR.MartenEventPersonalDataLocator
-Encina.Marten.GDPR.MartenEventPersonalDataLocator.LocateAllDataAsync(string! subjectId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, System.Collections.Generic.IReadOnlyList<Encina.Compliance.DataSubjectRights.PersonalDataLocation!>!>>
+Encina.Marten.GDPR.MartenEventPersonalDataLocator.LocateAllDataAsync(string! subjectId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyList<Encina.Compliance.DataSubjectRights.PersonalDataLocation!>!>>
 Encina.Marten.GDPR.MartenEventPersonalDataLocator.MartenEventPersonalDataLocator(Marten.IDocumentSession! session, Microsoft.Extensions.Logging.ILogger<Encina.Marten.GDPR.MartenEventPersonalDataLocator!>! logger) -> void
 Encina.Marten.GDPR.PostgreSqlSubjectKeyProvider
-Encina.Marten.GDPR.PostgreSqlSubjectKeyProvider.DeleteSubjectKeysAsync(string! subjectId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, Encina.Marten.GDPR.CryptoShreddingResult!>>
-Encina.Marten.GDPR.PostgreSqlSubjectKeyProvider.GetOrCreateSubjectKeyAsync(string! subjectId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, Encina.Marten.GDPR.SubjectEncryptionKey!>>
-Encina.Marten.GDPR.PostgreSqlSubjectKeyProvider.GetSubjectInfoAsync(string! subjectId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, Encina.Marten.GDPR.SubjectEncryptionInfo!>>
-Encina.Marten.GDPR.PostgreSqlSubjectKeyProvider.GetSubjectKeyAsync(string! subjectId, int? version = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, byte[]!>>
-Encina.Marten.GDPR.PostgreSqlSubjectKeyProvider.IsSubjectForgottenAsync(string! subjectId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, bool>>
+Encina.Marten.GDPR.PostgreSqlSubjectKeyProvider.DeleteSubjectKeysAsync(string! subjectId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, Encina.Marten.GDPR.CryptoShreddingResult!>>
+Encina.Marten.GDPR.PostgreSqlSubjectKeyProvider.GetOrCreateSubjectKeyAsync(string! subjectId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, Encina.Marten.GDPR.SubjectEncryptionKey!>>
+Encina.Marten.GDPR.PostgreSqlSubjectKeyProvider.GetSubjectInfoAsync(string! subjectId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, Encina.Marten.GDPR.SubjectEncryptionInfo!>>
+Encina.Marten.GDPR.PostgreSqlSubjectKeyProvider.GetSubjectKeyAsync(string! subjectId, int? version = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, byte[]!>>
+Encina.Marten.GDPR.PostgreSqlSubjectKeyProvider.IsSubjectForgottenAsync(string! subjectId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, bool>>
 Encina.Marten.GDPR.PostgreSqlSubjectKeyProvider.PostgreSqlSubjectKeyProvider(Marten.IDocumentSession! session, System.TimeProvider! timeProvider, Microsoft.Extensions.Logging.ILogger<Encina.Marten.GDPR.PostgreSqlSubjectKeyProvider!>! logger) -> void
-Encina.Marten.GDPR.PostgreSqlSubjectKeyProvider.RotateSubjectKeyAsync(string! subjectId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, Encina.Marten.GDPR.KeyRotationResult!>>
+Encina.Marten.GDPR.PostgreSqlSubjectKeyProvider.RotateSubjectKeyAsync(string! subjectId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, Encina.Marten.GDPR.KeyRotationResult!>>
 Encina.Marten.GDPR.CryptoShreddingOptions
 Encina.Marten.GDPR.CryptoShreddingOptions.CryptoShreddingOptions() -> void
 Encina.Marten.GDPR.CryptoShreddingOptions.AddHealthCheck.get -> bool
@@ -257,13 +257,13 @@ Encina.Marten.GDPR.CryptoShreddingDecryptionException.ErrorCode.get -> string?
 Encina.Marten.GDPR.CryptoShreddingDecryptionException.PropertyName.get -> string!
 Encina.Marten.GDPR.CryptoShreddingDecryptionException.Reason.get -> Encina.Marten.GDPR.CryptoShreddingDecryptionFailureReason
 const Encina.Marten.GDPR.CryptoShreddingErrors.EnvelopeMalformedCode = "crypto.envelope_malformed" -> string!
-static Encina.Marten.GDPR.CryptoShreddingErrors.EnvelopeMalformed(string! propertyName) -> Encina.EncinaError
+static Encina.Marten.GDPR.CryptoShreddingErrors.EnvelopeMalformed(string! propertyName) -> Encina.EncinaError!
 const Encina.Marten.GDPR.CryptoShreddingErrors.ErasureStrategyMissingCode = "crypto.erasure_strategy_missing" -> string!
-static Encina.Marten.GDPR.CryptoShreddingErrors.ErasureStrategyMissing(System.Type! entityType) -> Encina.EncinaError
+static Encina.Marten.GDPR.CryptoShreddingErrors.ErasureStrategyMissing(System.Type! entityType) -> Encina.EncinaError!
 const Encina.Marten.GDPR.CryptoShreddingErrors.IntegrityCheckFailedCode = "crypto.integrity_check_failed" -> string!
-static Encina.Marten.GDPR.CryptoShreddingErrors.IntegrityCheckFailed(string! propertyName) -> Encina.EncinaError
+static Encina.Marten.GDPR.CryptoShreddingErrors.IntegrityCheckFailed(string! propertyName) -> Encina.EncinaError!
 const Encina.Marten.GDPR.CryptoShreddingErrors.SerializerUnsupportedCode = "crypto.serializer_unsupported" -> string!
-static Encina.Marten.GDPR.CryptoShreddingErrors.SerializerUnsupported(System.Type! serializerType) -> Encina.EncinaError
+static Encina.Marten.GDPR.CryptoShreddingErrors.SerializerUnsupported(System.Type! serializerType) -> Encina.EncinaError!
 Encina.Marten.GDPR.Health.CryptoShreddingHealthCheck
 Encina.Marten.GDPR.Health.CryptoShreddingHealthCheck.CheckHealthAsync(Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckResult>!
 Encina.Marten.GDPR.Health.CryptoShreddingHealthCheck.CryptoShreddingHealthCheck(System.IServiceProvider! serviceProvider, Microsoft.Extensions.Logging.ILogger<Encina.Marten.GDPR.Health.CryptoShreddingHealthCheck!>! logger) -> void

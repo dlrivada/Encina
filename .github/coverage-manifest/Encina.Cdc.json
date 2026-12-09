@@ -244,7 +244,12 @@
         "guard"
       ],
       "defaultRule": "*HealthCheck.cs",
-      "reason": "Health check with constructor null guards and mockeable service dependencies"
+      "reason": "Health check with constructor null guards and mockeable service dependencies",
+      "targets": { "unit": 95, "guard": 12 },
+      "justifications": {
+        "unit": "CdcDeadLetterHealthCheckTests run the real CheckHealthAsync against a substituted dead-letter store for the healthy, warning, critical and store-failure branches (measured 100% on 2026-12-08, #4567).",
+        "guard": "Guard tests run the constructor null checks, while the threshold evaluation stays with the unit flag (measured 12.73% on 2026-12-08)."
+      }
     },
     "Health/CdcHealthCheck.cs": {
       "defaultTests": [
@@ -252,7 +257,12 @@
         "guard"
       ],
       "defaultRule": "*HealthCheck.cs",
-      "reason": "Health check with constructor null guards and mockeable service dependencies"
+      "reason": "Health check with constructor null guards and mockeable service dependencies",
+      "targets": { "unit": 95, "guard": 18 },
+      "justifications": {
+        "unit": "CdcHealthCheckTests run the real CheckHealthAsync over substituted connectors for the healthy, failing and degraded branches, reporting only the error code (measured 100% on 2026-12-08, #4567).",
+        "guard": "Guard tests run the constructor null checks and the base construction of the provider health checks, while the health evaluation body stays with the unit flag (measured 18.52% on 2026-12-08)."
+      }
     },
     "Health/ShardedCdcHealthCheck.cs": {
       "defaultTests": [
@@ -260,7 +270,12 @@
         "guard"
       ],
       "defaultRule": "*HealthCheck.cs",
-      "reason": "Health check with constructor null guards and mockeable service dependencies"
+      "reason": "Health check with constructor null guards and mockeable service dependencies",
+      "targets": { "unit": 95, "guard": 15 },
+      "justifications": {
+        "unit": "ShardedCdcHealthCheckTests run the real CheckHealthAsync over substituted sharded connectors for healthy, partially failing and failing shard sets (measured 100% on 2026-12-08, #4567).",
+        "guard": "Guard tests run the constructor null checks, while the per-shard aggregation stays with the unit flag (measured 15.38% on 2026-12-08)."
+      }
     },
     "Messaging/CdcChangeNotification.cs": {
       "defaultTests": [

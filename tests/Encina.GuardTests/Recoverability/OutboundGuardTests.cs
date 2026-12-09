@@ -43,18 +43,11 @@ public sealed class OutboundGuardTests
     }
 
     [Fact]
-    public void OutboundRetryRules_NullError_ThrowsOnReferenceShapeAndIsNoOpOnValueShape()
+    public void OutboundRetryRules_NullError_Throws()
     {
-        if (typeof(EncinaError).IsValueType)
-        {
-            Should.NotThrow(() => OutboundRetryRules.AllowsAutomaticRetry(default!, null, false));
-            Should.NotThrow(() => OutboundRetryRules.GetRetryAfter(default!));
-            return;
-        }
-
-        Should.Throw<ArgumentNullException>(() => OutboundRetryRules.AllowsAutomaticRetry(default!, null, false))
+        Should.Throw<ArgumentNullException>(() => OutboundRetryRules.AllowsAutomaticRetry(null!, null, false))
             .ParamName.ShouldBe("error");
-        Should.Throw<ArgumentNullException>(() => OutboundRetryRules.GetRetryAfter(default!))
+        Should.Throw<ArgumentNullException>(() => OutboundRetryRules.GetRetryAfter(null!))
             .ParamName.ShouldBe("error");
     }
 
@@ -63,17 +56,11 @@ public sealed class OutboundGuardTests
         new DefaultErrorClassifier().Classify(EncinaError.New("explicit"), null).ShouldBe(ErrorClassification.Unknown);
 
     [Fact]
-    public void DefaultErrorClassifier_Classify_NullError_ThrowsOnReferenceShapeAndIsNoOpOnValueShape()
+    public void DefaultErrorClassifier_Classify_NullError_Throws()
     {
         var classifier = new DefaultErrorClassifier();
 
-        if (typeof(EncinaError).IsValueType)
-        {
-            Should.NotThrow(() => classifier.Classify(default!, null));
-            return;
-        }
-
-        Should.Throw<ArgumentNullException>(() => classifier.Classify(default!, null))
+        Should.Throw<ArgumentNullException>(() => classifier.Classify(null!, null))
             .ParamName.ShouldBe("encinaError");
     }
 }
