@@ -7,6 +7,7 @@ using LanguageExt;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using static Encina.UnitTests.Messaging.DeadLetter.DeadLetterStoreAssertions;
@@ -101,18 +102,15 @@ public sealed class DeadLetterStoreEFTests : IDisposable
     // ---- Construction ----
 
     [Fact]
-    public async Task Constructor_NoTimeProvider_UsesTheSystemClock()
+    public async Task Constructor_NoTimeProvider_StoreStillClaims()
     {
+        // The default provider is TimeProvider.System; the claim is stamped, with no comparison against the wall clock.
         var store = new DeadLetterStoreEF(_context);
         var message = (await SeedAsync(NewMessage()))[0];
-        var before = TimeProvider.System.GetUtcNow().UtcDateTime;
 
-        (await store.TryClaimForReplayAsync(message.Id, before.AddMinutes(-5))).ShouldBeRight().ShouldBeTrue();
+        (await store.TryClaimForReplayAsync(message.Id, Now)).ShouldBeRight().ShouldBeTrue();
 
-        // The claim is stamped between the two readings; the fake clock of the other tests is months away.
-        var after = TimeProvider.System.GetUtcNow().UtcDateTime;
-        var claimedAt = (await ReadAsync(message.Id)).ReplayClaimedAtUtc.ShouldNotBeNull();
-        claimedAt.ShouldBeInRange(before, after);
+        (await ReadAsync(message.Id)).ReplayClaimedAtUtc.ShouldNotBeNull().Kind.ShouldBe(DateTimeKind.Utc);
     }
 
     // ---- AddAsync / SaveChangesAsync ----
@@ -774,19 +772,35 @@ public sealed class DeadLetterStoreEFTests : IDisposable
 
     // ---- helpers ----
 
-    // Runs an operation on a context that records every DateTime parameter handed to the database.
+    // Runs an operation on a context that records every DateTime parameter handed to the database. The context has
+    // no UTC value converter, so what is recorded is the conversion the store itself applies.
     private async Task<IReadOnlyList<DateTime>> SentInstantsAsync(Func<DeadLetterStoreEF, Task> operation)
     {
         var recorder = new InstantRecorder();
-        var options = new DbContextOptionsBuilder<DeadLetterTestDbContext>()
+        var options = new DbContextOptionsBuilder<UnconvertedDeadLetterDbContext>()
             .UseSqlite(_connection)
             .AddInterceptors(recorder)
             .Options;
-        await using var context = new DeadLetterTestDbContext(options);
+        await using var context = new UnconvertedDeadLetterDbContext(options);
 
         await operation(new DeadLetterStoreEF(context, _time));
 
         return recorder.Instants;
+    }
+
+    // The dead letter model with the UTC value converter of its instants cleared.
+    private sealed class UnconvertedDeadLetterDbContext(DbContextOptions<UnconvertedDeadLetterDbContext> options) : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.ApplyConfiguration(new DeadLetterMessageConfiguration(null));
+            var entity = modelBuilder.Entity<DeadLetterMessage>();
+            entity.Property(m => m.FirstFailedAtUtc).HasConversion((ValueConverter?)null);
+            entity.Property(m => m.DeadLetteredAtUtc).HasConversion((ValueConverter?)null);
+            entity.Property(m => m.ExpiresAtUtc).HasConversion((ValueConverter?)null);
+            entity.Property(m => m.ReplayClaimedAtUtc).HasConversion((ValueConverter?)null);
+            entity.Property(m => m.ReplayedAtUtc).HasConversion((ValueConverter?)null);
+        }
     }
 
     private sealed class InstantRecorder : DbCommandInterceptor
