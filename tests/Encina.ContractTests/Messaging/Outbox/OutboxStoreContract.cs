@@ -48,8 +48,8 @@ public abstract class OutboxStoreContract
         var error = await run(CreateStore(fault), CreateMessage());
 
         error.ShouldNotBeNull();
-        error.Value.GetCode().IfNone(string.Empty).ShouldBe(errorCode);
-        error.Value.Exception.IfNone(() => null!).ShouldBeSameAs(fault);
+        error!.GetCode().IfNone(string.Empty).ShouldBe(errorCode);
+        error!.Exception.IfNone(() => null!).ShouldBeSameAs(fault);
     }
 
     [Theory]
