@@ -15,7 +15,7 @@ Encina.Polly.CircuitBreakerAttribute.SamplingDurationSeconds.get -> int
 Encina.Polly.CircuitBreakerAttribute.SamplingDurationSeconds.init -> void
 Encina.Polly.CircuitBreakerPipelineBehavior<TRequest, TResponse>
 Encina.Polly.CircuitBreakerPipelineBehavior<TRequest, TResponse>.CircuitBreakerPipelineBehavior(Microsoft.Extensions.Logging.ILogger<Encina.Polly.CircuitBreakerPipelineBehavior<TRequest, TResponse>>! logger, System.TimeProvider? timeProvider = null) -> void
-Encina.Polly.CircuitBreakerPipelineBehavior<TRequest, TResponse>.Handle(TRequest request, Encina.IRequestContext! context, Encina.RequestHandlerCallback<TResponse>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, TResponse>>
+Encina.Polly.CircuitBreakerPipelineBehavior<TRequest, TResponse>.Handle(TRequest request, Encina.IRequestContext! context, Encina.RequestHandlerCallback<TResponse>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TResponse>>
 Encina.Polly.RetryAttribute
 Encina.Polly.RetryAttribute.BackoffType.get -> Encina.Polly.BackoffType
 Encina.Polly.RetryAttribute.BackoffType.init -> void
@@ -31,7 +31,7 @@ Encina.Polly.RetryAttribute.RetryOnAllExceptions.init -> void
 Encina.Polly.RetryAttribute.RetryNonIdempotent.get -> bool
 Encina.Polly.RetryAttribute.RetryNonIdempotent.init -> void
 Encina.Polly.RetryPipelineBehavior<TRequest, TResponse>
-Encina.Polly.RetryPipelineBehavior<TRequest, TResponse>.Handle(TRequest request, Encina.IRequestContext! context, Encina.RequestHandlerCallback<TResponse>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, TResponse>>
+Encina.Polly.RetryPipelineBehavior<TRequest, TResponse>.Handle(TRequest request, Encina.IRequestContext! context, Encina.RequestHandlerCallback<TResponse>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TResponse>>
 Encina.Polly.RetryPipelineBehavior<TRequest, TResponse>.RetryPipelineBehavior(Microsoft.Extensions.Logging.ILogger<Encina.Polly.RetryPipelineBehavior<TRequest, TResponse>!>! logger, Encina.Recoverability.IErrorClassifier! errorClassifier, System.TimeProvider? timeProvider = null) -> void
 Encina.Polly.EncinaPollyOptions
 Encina.Polly.EncinaPollyOptions.EnableLogging.get -> bool
@@ -94,7 +94,7 @@ Encina.Polly.AdaptiveRateLimiter.GetState(string! key) -> Encina.Polly.RateLimit
 Encina.Polly.AdaptiveRateLimiter.Reset(string! key) -> void
 Encina.Polly.RateLimitingPipelineBehavior<TRequest, TResponse>
 Encina.Polly.RateLimitingPipelineBehavior<TRequest, TResponse>.RateLimitingPipelineBehavior(Microsoft.Extensions.Logging.ILogger<Encina.Polly.RateLimitingPipelineBehavior<TRequest, TResponse>>! logger, Encina.Polly.IRateLimiter! rateLimiter) -> void
-Encina.Polly.RateLimitingPipelineBehavior<TRequest, TResponse>.Handle(TRequest request, Encina.IRequestContext! context, Encina.RequestHandlerCallback<TResponse>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, TResponse>>
+Encina.Polly.RateLimitingPipelineBehavior<TRequest, TResponse>.Handle(TRequest request, Encina.IRequestContext! context, Encina.RequestHandlerCallback<TResponse>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TResponse>>
 Encina.Polly.BulkheadAttribute
 Encina.Polly.BulkheadAttribute.BulkheadAttribute() -> void
 Encina.Polly.BulkheadAttribute.MaxConcurrency.get -> int
@@ -154,12 +154,12 @@ Encina.Polly.BulkheadManager.Reset(string! key) -> void
 Encina.Polly.BulkheadManager.Dispose() -> void
 Encina.Polly.BulkheadPipelineBehavior<TRequest, TResponse>
 Encina.Polly.BulkheadPipelineBehavior<TRequest, TResponse>.BulkheadPipelineBehavior(Microsoft.Extensions.Logging.ILogger<Encina.Polly.BulkheadPipelineBehavior<TRequest, TResponse>>! logger, Encina.Polly.IBulkheadManager! bulkheadManager) -> void
-Encina.Polly.BulkheadPipelineBehavior<TRequest, TResponse>.Handle(TRequest request, Encina.IRequestContext! context, Encina.RequestHandlerCallback<TResponse>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, TResponse>>
+Encina.Polly.BulkheadPipelineBehavior<TRequest, TResponse>.Handle(TRequest request, Encina.IRequestContext! context, Encina.RequestHandlerCallback<TResponse>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TResponse>>
 Encina.Polly.CircuitBreakerAttribute.FailureThreshold.get -> int
 Encina.Polly.CircuitBreakerAttribute.FailureThreshold.init -> void
 Encina.Polly.DatabaseCircuitBreakerPipelineBehavior<TRequest, TResponse>
 Encina.Polly.DatabaseCircuitBreakerPipelineBehavior<TRequest, TResponse>.DatabaseCircuitBreakerPipelineBehavior(Encina.Database.IDatabaseHealthMonitor! healthMonitor, Encina.Database.DatabaseCircuitBreakerOptions! options, Encina.Polly.Predicates.DatabaseTransientErrorPredicate! predicate, Microsoft.Extensions.Logging.ILogger<Encina.Polly.DatabaseCircuitBreakerPipelineBehavior<TRequest, TResponse>>! logger) -> void
-Encina.Polly.DatabaseCircuitBreakerPipelineBehavior<TRequest, TResponse>.Handle(TRequest request, Encina.IRequestContext! context, Encina.RequestHandlerCallback<TResponse>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, TResponse>>
+Encina.Polly.DatabaseCircuitBreakerPipelineBehavior<TRequest, TResponse>.Handle(TRequest request, Encina.IRequestContext! context, Encina.RequestHandlerCallback<TResponse>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TResponse>>
 Encina.Polly.Predicates.DatabaseTransientErrorPredicate
 Encina.Polly.Predicates.DatabaseTransientErrorPredicate.DatabaseTransientErrorPredicate(Encina.Database.DatabaseCircuitBreakerOptions! options) -> void
 Encina.Polly.Predicates.DatabaseTransientErrorPredicate.IsTransient(System.Exception! exception) -> bool

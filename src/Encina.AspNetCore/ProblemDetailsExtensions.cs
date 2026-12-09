@@ -65,6 +65,7 @@ public static class ProblemDetailsExtensions
         HttpContext httpContext,
         int? statusCode = null)
     {
+        ArgumentNullException.ThrowIfNull(error);
         ArgumentNullException.ThrowIfNull(httpContext);
 
         var options = ResolveOptions(httpContext);
@@ -162,6 +163,8 @@ public static class ProblemDetailsExtensions
         HttpContext httpContext,
         int? statusCode = null)
     {
+        ArgumentNullException.ThrowIfNull(error);
+
         var result = error.ToProblemDetails(httpContext, statusCode);
 
         // Convert IResult to IActionResult by executing it

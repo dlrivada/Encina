@@ -86,6 +86,7 @@ public static class HttpResponseDataExtensions
         HttpRequestData request,
         int? statusCode = null)
     {
+        ArgumentNullException.ThrowIfNull(error);
         ArgumentNullException.ThrowIfNull(request);
 
         var effectiveStatusCode = statusCode ?? error.GetStatusCode();

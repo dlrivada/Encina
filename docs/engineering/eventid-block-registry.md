@@ -124,8 +124,8 @@ Every field of `EventIdRanges.cs`. Zone is `historical` below 10000 and `zone` i
 | GraphQL | 4550-4599 | Transports | historical |
 | SignalR | 4600-4649 | Transports | historical |
 | Sanitization | 1-99 | Security and compliance | historical |
-| SecurityAuditRead | 1700-1799 | Security and compliance | historical |
-| SecurityAudit | 5000-5099 | Security and compliance | historical |
+| SecurityAuditRead | 50100-50199 | Security and compliance | zone |
+| SecurityAudit | 50200-50299 | Security and compliance | zone |
 | Security | 8000-8009 | Security and compliance | historical |
 | SecurityPII | 8010-8029 | Security and compliance | historical |
 | SecuritySecrets | 5100-5199 | Security and compliance | historical |
@@ -293,7 +293,7 @@ Every block a plan reserved. Blocks below 10000 were recorded before the 10000+ 
 | 6300-6349 | Core and messaging | lock family: Encina.Http (#1233) Note: assigned 2026-11-11 (was 5600-5649, collided with platform-spec002) | reserved-pre-zone |
 | 6350-6359 | Security and compliance | ComplianceDPIALock (#763: 6350 skipped, 6351 lock-provider presence) Note: proposed in PR #3534 | reserved-pre-zone |
 | 6360-6369 | Security and compliance | AuditMartenErasure (new range, Encina.Audit.Marten): #2847 recorder 6360-6364 Note: claimed 2026-11-12 (AuditMarten 11300-11349 (formerly 2550-2599) is full) | reserved-pre-zone |
-| 6370-6379 | Security and compliance | TenancyConfigurationAudit (new range): #752 ids 6370-6374 Note: claimed 2026-11-14; also #752 Security.Audit 5016-5018, #798 5013-5015 and 7400-7402, #1257 7420-7424 | reserved-pre-zone |
+| 6370-6379 | Security and compliance | TenancyConfigurationAudit (new range): #752 ids 6370-6374 Note: claimed 2026-11-14; also #752 Security.Audit 50216-50218, #798 50213-50215 and 7400-7402, #1257 7420-7424 | reserved-pre-zone |
 | 6400-6549 | Security and compliance | compliance-omnibus: ComplianceDPIACriteria 6400-6429 (#816), ComplianceENISA 6430-6449 (#1942), ComplianceEHDS 6450-6549 (#808) Note: assigned 2026-11-11 (was 9800-9959, collided with NIS2) | reserved-pre-zone |
 | 6550-6599 | Security and compliance | wave 2: compliance-dsr-audit (family 13) Note: assigned 2026-11-11 | reserved-pre-zone |
 | 6600-6649 | Security and compliance | wave 2: compliance-rules (14) Note: assigned | reserved-pre-zone |
@@ -378,8 +378,8 @@ Every block a plan reserved. Blocks below 10000 were recorded before the 10000+ 
 | 40450-40499 | Transports | #4007 GraphQL (TR-2) | reserved |
 | 40500-40549 | Transports | #4007 SignalR (TR-2) | reserved |
 | 50000-50099 | Security and compliance | #4007 Sanitization (SC-1) | reserved |
-| 50100-50199 | Security and compliance | #4007 SecurityAuditRead (SC-1) | reserved |
-| 50200-50299 | Security and compliance | #4007 SecurityAudit (SC-1) | reserved |
+| 50100-50199 | Security and compliance | #4007 SecurityAuditRead (SC-1) | registered |
+| 50200-50299 | Security and compliance | #4007 SecurityAudit (SC-1) | registered |
 | 50300-50399 | Security and compliance | #4007 SecuritySecrets (SC-2) | reserved |
 | 50400-50449 | Security and compliance | #4007 SecuritySecretsAzureKeyVault (SC-2) | reserved |
 | 50450-50499 | Security and compliance | #4007 SecuritySecretsAwsSecretsManager (SC-2) | reserved |
@@ -446,7 +446,7 @@ Plans claim single ids inside a range a package already owns. These claims are n
 | Kafka | 40056-40075 | #587 |
 | Security 8000-8009 | 8005-8007 | #204 |
 | Tenancy | 10605-10610 | #711 |
-| SecurityAuditRead | 1750-1755 | #1194 |
+| SecurityAuditRead | 50150-50155 | #1194 |
 | AspNetCore 200-249 | 226-229 | #454 |
 | AspNetCore 200-249 | 230-231 | #355 |
 | ComplianceAIAct 9500-9599 | 9500-9512 core, 9513-9529 #847, 9530-9547 #842, 9548-9561 #838, 9562-9575 #840, 9576-9587 #841, 9588-9599 #843 (registered 2026-11-17 from the merged plans; #845 uses ComplianceAIActGPAI 5950-5969, not this range) | AI Act family (ADR 068) |
@@ -458,7 +458,7 @@ Plans claim single ids inside a range a package already owns. These claims are n
 | MartenGDPRCryptoShredding 8450-8499 | 8489-8491 | #2457 (8491 only if the UserId warning is chosen) |
 | AuditMarten 11300-11349 | 11343-11348 | #3049 (merged plan); 11349 free |
 | AuditMartenSubjectErasure (new, inside the 7200-7249 es-integrity-crypto block) | range 7200-7224, ids 7200-7207 used | #2903 |
-| SecurityAuditRead 1750-1755 | only 1750-1751 used | #1194 |
+| SecurityAuditRead 50150-50155 | only 50150-50151 used | #1194 |
 | (new range) ComplianceNIS2Governance 7470-7499 | #827 (NIS2 sibling of #822); the #827 plan registers the range and uses ids from 7470 up | assigned 2026-11-13 |
 | DPIA | 8792-8794 #813, 8897-8899 #1243, 8849 free | |
 | LawfulBasis | 8387-8390 #815 | |
@@ -501,7 +501,7 @@ Plans claim single ids inside a range a package already owns. These claims are n
 | Range | Ids | Plan |
 | --- | --- | --- |
 | Marten | 11497 | #764 (merged plan); option B of the pending Dilemma in the #697 plan (Marten 11497-11502) would collide with 11497 if chosen |
-| SecurityAudit 5000-5099 | 5019-5023 | #4384 (merged plan) |
+| SecurityAudit 50200-50299 | 50219-50223 | #4384 (merged plan) |
 | CachingPatterns (block 450-499, cache-patterns-1) | 488-489 | #4396 |
 | CachingPatterns (block 450-499, cache-patterns-1) | 490-493 | #4398 |
 | CachingPatterns (block 450-499, cache-patterns-1) | 494-495 | #4397 |

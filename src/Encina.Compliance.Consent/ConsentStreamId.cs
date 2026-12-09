@@ -18,7 +18,7 @@ namespace Encina.Compliance.Consent;
 /// </para>
 /// <para>
 /// Normalization: a <c>null</c> or empty tenant is the literal <c>"-"</c> (the same "no tenant"
-/// value the consent cache keys and tenant comparisons use); the data subject identifier and the
+/// value the consent tenant comparisons use); the data subject identifier and the
 /// purpose are hashed exactly as given (ordinal, no trimming or case folding), matching the
 /// ordinal equality of the read-side lookups.
 /// </para>
