@@ -118,11 +118,11 @@ Every field of `EventIdRanges.cs`. Zone is `historical` below 10000 and `zone` i
 | MQTT | 4250-4299 | Transports | historical |
 | AzureServiceBus | 4300-4349 | Transports | historical |
 | AmazonSQS | 4350-4399 | Transports | historical |
-| RedisPubSub | 4400-4449 | Transports | historical |
-| InMemory | 4450-4499 | Transports | historical |
-| GRpc | 4500-4549 | Transports | historical |
-| GraphQL | 4550-4599 | Transports | historical |
-| SignalR | 4600-4649 | Transports | historical |
+| RedisPubSub | 40300-40349 | Transports | zone |
+| InMemory | 40350-40399 | Transports | zone |
+| GRpc | 40400-40449 | Transports | zone |
+| GraphQL | 40450-40499 | Transports | zone |
+| SignalR | 40500-40549 | Transports | zone |
 | Sanitization | 1-99 | Security and compliance | historical |
 | SecurityAuditRead | 1700-1799 | Security and compliance | historical |
 | SecurityAudit | 5000-5099 | Security and compliance | historical |
@@ -372,11 +372,11 @@ Every block a plan reserved. Blocks below 10000 were recorded before the 10000+ 
 | 40150-40199 | Transports | #4007 MQTT (TR-1) | reserved |
 | 40200-40249 | Transports | #4007 AzureServiceBus (TR-1) | reserved |
 | 40250-40299 | Transports | #4007 AmazonSQS (TR-1) | reserved |
-| 40300-40349 | Transports | #4007 RedisPubSub (TR-2) | reserved |
-| 40350-40399 | Transports | #4007 InMemory (TR-2) | reserved |
-| 40400-40449 | Transports | #4007 GRpc (TR-2) | reserved |
-| 40450-40499 | Transports | #4007 GraphQL (TR-2) | reserved |
-| 40500-40549 | Transports | #4007 SignalR (TR-2) | reserved |
+| 40300-40349 | Transports | #4007 RedisPubSub (TR-2) | registered |
+| 40350-40399 | Transports | #4007 InMemory (TR-2) | registered |
+| 40400-40449 | Transports | #4007 GRpc (TR-2) | registered |
+| 40450-40499 | Transports | #4007 GraphQL (TR-2) | registered |
+| 40500-40549 | Transports | #4007 SignalR (TR-2) | registered |
 | 50000-50099 | Security and compliance | #4007 Sanitization (SC-1) | reserved |
 | 50100-50199 | Security and compliance | #4007 SecurityAuditRead (SC-1) | reserved |
 | 50200-50299 | Security and compliance | #4007 SecurityAudit (SC-1) | reserved |
@@ -476,8 +476,8 @@ Plans claim single ids inside a range a package already owns. These claims are n
 | RabbitMQ | 4106-4108 | #252 |
 | NATS | 4210-4212 | #252 |
 | MQTT | 4256-4258 | #252 |
-| RedisPubSub | 4406-4408 | #252 |
-| InMemory | 4460-4462 | #252 |
+| RedisPubSub | 40306-40308 | #252 |
+| InMemory | 40360-40362 | #252 |
 | SQS | 4356-4359 (reused) | #252 |
 
 ### multitenancy-2 claims inside existing ranges (2026-11-18)
