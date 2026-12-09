@@ -147,7 +147,7 @@
 - Rules require `Either` results, never swallowed errors, and cancellation to propagate. The error message carries no message content, and logs carry type names and error codes only.
 
 **Class:** Settled
-**Settled by:** `AGENTS.md` section 3 (ROP; errors never swallowed; `EncinaError.Message` never logged); ADR-001; ADR-052 (cancellation is not an error)
+**Settled by:** `AGENTS.md` section 3 (ROP; errors never swallowed; `EncinaError.Message` never logged); ADR-001; ADR-052 (cancellation is not an error); ADR-062 and `src/Encina/Errors/ErrorCategory.cs` (`Internal` is "a server fault: a bug", which is what a thrown translator exception is; a translator that finds malformed legacy input returns its own `Left`, for example `InvalidRequest`, and that code passes through unchanged)
 
 </details>
 
@@ -165,10 +165,51 @@
 
 ### Rationale
 
-- The issue ticks `Encina.Messaging` and names both interfaces in its acceptance criteria; the EIP precedent lives there.
+- The abstractions of the messaging patterns live in `Encina.Messaging` and the closest precedent, `ContentRouter`, is in that package. The plan also touches `Encina` (the EventId range, which section 7 requires to be registered there) and `Encina.OpenTelemetry` (the source subscription), which the issue leaves unticked; both edits are small and listed in the file counts.
 
 **Class:** Settled
-**Settled by:** #243 "Affected Packages" and "Acceptance Criteria"; `AGENTS.md` section 3 (abstractions live in `Encina.Messaging`)
+**Settled by:** `AGENTS.md` section 3 (provider coherence: abstractions and options live in `Encina.Messaging`) and section 7 (ranges registered in `src/Encina/Diagnostics/EventIdRanges.cs`); precedent `src/Encina.Messaging/ContentRouter/`
+
+</details>
+
+<details>
+<summary><strong>8. When registration is validated and what it rejects</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) `AddEncinaRequestTranslation` throws `InvalidOperationException` at registration for: `TSource == TTarget` (endless re-dispatch), a `TSource` that implements `IIdempotentRequest` (one message id would be recorded twice), a pair that closes a cycle, and a second translation for the same `TSource` (the first behavior never calls `nextStep`, so a second one would be silently shadowed, depending on registration order)** | Wiring faults appear at startup, in the DI test, never as a silent skip | Registrations spread over modules fail at the second call, not at first use |
+| **B) Accept every registration and return `Left` `encina.translation.misconfigured` on the first dispatch of an invalid pair** | Never throws while building the container | The fault shows only when that request type is first sent, and a shadowed translation is only found by reading code |
+
+### Chosen Option: **A - Fail at registration** (recommended, pending the maintainer)
+
+### Rationale
+
+- A wins for startup validation and for DI tests; B wins if modules register translations independently and the application wants the container to build whatever the wiring. Registration state is kept in a singleton marker listing the registered pairs; the rule "one translation per `TSource`" holds under both options, and the Phase 3 tests cover each rejection (same type, idempotent source, cycle, `A->B` followed by `A->C`).
+
+**Class:** Dilemma
+
+</details>
+
+<details>
+<summary><strong>9. Lifetime and ownership of the shared telemetry</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Translator registered with `TryAddScoped` as `ContentRouter` is; one family source `Encina.Messaging.Integration` and counter `encina.integration.operations` (tags `pattern`, `outcome`) created by this plan and reused by #244** | One subscription for every EIP pattern; follows the per-pattern sources and `Meter("Encina")` of the other messaging patterns | Later EIP plans depend on this plan's PR T2 |
+| **B) Each pattern owns its own source and counter** | No cross-plan dependency | One more `AddSource` per pattern; no family-level view |
+
+### Chosen Option: **A - Scoped translator, one family source**
+
+### Rationale
+
+- The scoped lifetime lets a translator use scoped dependencies and matches `AddScoped<IContentRouter, ContentRouter>` (`src/Encina.Messaging/MessagingServiceCollectionExtensions.cs`); the naming follows `OutboxActivitySource` (`Encina.Messaging.Outbox`) and `Meter("Encina", "1.0")` of `MessagingStoreMetrics`, and ADR-054 (lowercase dotted names, no personal data in tags).
+
+**Class:** Trivial
+**Settled by:** precedent `src/Encina.Messaging/MessagingServiceCollectionExtensions.cs` (`AddScoped<IContentRouter, ContentRouter>`), `src/Encina.Messaging/Diagnostics/OutboxActivitySource.cs`, `src/Encina.Messaging/Diagnostics/MessagingStoreMetrics.cs`; ADR-054
 
 </details>
 
@@ -180,10 +221,10 @@
 
 | PR | Phase | Content | Files |
 |----|-------|---------|-------|
-| T1 | 1 | Interfaces, composition, error codes | 11 |
+| T1 | 1 | Interfaces, composition, error codes, load and benchmark justifications | 13 |
 | T2 | 2 | Shared diagnostics, log class, EventId range | 12 |
-| T3 | 3, 4 | Behavior, registration, integration test | 10 |
-| T4 | 5 | Documentation | 4 |
+| T3 | 3 | Behavior, registration, telemetry wiring, integration test | 10 |
+| T4 | 4 | Documentation | 4 |
 
 ### Phase 1: Contracts and Composition (T1)
 
@@ -196,6 +237,7 @@
 4. **Create** `MessageTranslationErrorCodes.cs` (`encina.translation.failed`).
 5. `PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Messaging.json` and `changelog.d/243-message-translator.added.md` through `mechanical-fixer`.
 6. Tests: `tests/Encina.UnitTests/Messaging/Translation/MessageTranslatorExtensionsTests.cs`; `tests/Encina.GuardTests/Messaging/Translation/MessageTranslatorExtensionsGuardTests.cs` (null translators); `tests/Encina.ContractTests/Messaging/Translation/MessageTranslatorContractTests.cs` (real implementations: `Left` propagates, cancellation propagates, composed result equals sequential result); `tests/Encina.PropertyTests/Messaging/Translation/TranslatorCompositionPropertyTests.cs` (associativity; first `Left` stops).
+7. **Create** the two justification files required by AGENTS.md section 9 for the skipped test types: `tests/Encina.LoadTests/Messaging/Translation/MessageTranslation.md` and `tests/Encina.BenchmarkTests/Messaging/Translation/MessageTranslation.md`.
 
 </details>
 
@@ -247,11 +289,11 @@ REFERENCE FILES: src/Encina.Messaging/Diagnostics/OutboxActivitySource.cs, Messa
 <summary><strong>Tasks</strong></summary>
 
 1. **Create** `Translation/TranslatorPipelineBehavior.cs`: `public sealed class TranslatorPipelineBehavior<TSource, TTarget, TResponse> : IPipelineBehavior<TSource, TResponse> where TSource : IRequest<TResponse> where TTarget : IRequest<TResponse>`, `[PipelineStage(PipelineStage.InputPreparation)]`, constructor `(IAsyncMessageTranslator<TSource, TTarget> translator, IEncina encina, ILogger<TranslatorPipelineBehavior<TSource, TTarget, TResponse>> logger)`. `Handle`: translate, on `Left` return it, on exception return `encina.translation.failed`, else `encina.Send(target, context, ct)`; `nextStep` is never called.
-2. **Create** `Translation/MessageTranslationServiceCollectionExtensions.cs`: `AddEncinaRequestTranslation<TSource, TTarget, TResponse, TTranslator>(this IServiceCollection services)` with `TTranslator : class, IAsyncMessageTranslator<TSource, TTarget>`; registers the translator (`TryAddScoped`) and `IPipelineBehavior<TSource, TResponse>` with `TryAddEnumerable`. Throws `InvalidOperationException` at registration when `TSource == TTarget` (infinite re-dispatch), when `TSource` implements `IIdempotentRequest`, or when the pair closes a cycle with an earlier registration (a marker singleton records pairs). A sync translator registers through `AsAsync()` in an overload.
-3. Apply the answers to Design Choices 1, 2 and 5 (under 1 B this phase is replaced by documentation of the boundary pattern and T3 has no behavior).
+2. **Create** `Translation/MessageTranslationServiceCollectionExtensions.cs`: `AddEncinaRequestTranslation<TSource, TTarget, TResponse, TTranslator>(this IServiceCollection services)` with `TTranslator : class, IAsyncMessageTranslator<TSource, TTarget>`; registers the translator (`TryAddScoped`) and `IPipelineBehavior<TSource, TResponse>` with `TryAddEnumerable`. Applies Design Choices 8 and 9: throws `InvalidOperationException` at registration when `TSource == TTarget`, when `TSource` implements `IIdempotentRequest`, when the pair closes a cycle with an earlier registration, or when `TSource` already has a translation (a marker singleton records the pairs). A sync translator registers through `AsAsync()` in an overload.
 4. `PublicAPI.Unshipped.txt`, manifest, `changelog.d/243-message-translator-behavior.added.md` through `mechanical-fixer`.
-5. Tests: `tests/Encina.UnitTests/Messaging/Translation/TranslatorPipelineBehaviorTests.cs`; `.../MessageTranslationRegistrationTests.cs` (provider built with `ValidateOnBuild` and `ValidateScopes`; absent without the call; same type, cycle and idempotent source rejected); `tests/Encina.GuardTests/Messaging/Translation/TranslatorPipelineBehaviorGuardTests.cs` (constructor, request, context, nextStep, and null `services` on the registration extension); `tests/Encina.ContractTests/Messaging/Translation/TranslatorBehaviorContractTests.cs` (`nextStep` never invoked).
-6. `tests/Encina.IntegrationTests/Messaging/Translation/MessageTranslationPipelineIntegrationTests.cs` (real `AddEncina`: V1 sent, V2 handler answers; V2 validator runs; no database, so no collection fixture).
+5. Tests: `tests/Encina.UnitTests/Messaging/Translation/TranslatorPipelineBehaviorTests.cs`; `.../MessageTranslationRegistrationTests.cs` (provider built with `ValidateOnBuild` and `ValidateScopes`; absent without the call; same type, cycle, idempotent source and a second translation for the same source `A->B` then `A->C` rejected, the first one still working); `tests/Encina.GuardTests/Messaging/Translation/TranslatorPipelineBehaviorGuardTests.cs` (constructor, request, context, nextStep, and null `services` on the registration extension); `tests/Encina.ContractTests/Messaging/Translation/TranslatorBehaviorContractTests.cs` (`nextStep` never invoked).
+6. `tests/Encina.IntegrationTests/Messaging/Translation/MessageTranslationPipelineIntegrationTests.cs` (real `AddEncina`: V1 sent, V2 handler answers; the V2 validator and authorization behaviors run on the nested dispatch; the correlation id is unchanged; no database, so no collection fixture).
+7. Wire the Phase 2 activity, counter and log calls into the behavior (`pattern` = `translator`; no tenant tag until the #2676 helper exists) and assert them in the behavior tests.
 
 </details>
 
@@ -261,7 +303,7 @@ REFERENCE FILES: src/Encina.Messaging/Diagnostics/OutboxActivitySource.cs, Messa
 ```text
 CONTEXT: issue #243 plan, phase 3. Phases 1 and 2 merged. nextStep has no request parameter, so the behavior re-dispatches with IEncina.Send.
 TASK: TranslatorPipelineBehavior and AddEncinaRequestTranslation with the registration checks, DI test with ValidateOnBuild and ValidateScopes, guard, contract and integration tests.
-KEY RULES: never call nextStep; never swallow a Left; no message content in logs or tags; pass the same IRequestContext to the nested Send; confirm the maintainer's answers to Design Choices 1, 2 and 5.
+KEY RULES: never call nextStep; never swallow a Left; no message content in logs or tags; pass the same IRequestContext to the nested Send; apply the maintainer's answers to Design Choices 1, 2, 5 and 8 (under 1 B there is no behavior and T3 documents the boundary pattern).
 REFERENCE FILES: src/Encina/Abstractions/IEncina.cs, IPipelineBehavior.cs, src/Encina.Messaging/Recoverability/RecoverabilityServiceCollectionExtensions.cs.
 ```
 
@@ -269,14 +311,14 @@ REFERENCE FILES: src/Encina/Abstractions/IEncina.cs, IPipelineBehavior.cs, src/E
 
 ---
 
-### Phase 4: Cross-Cutting Integration (inside T3)
+### Phase 4: Documentation and Finalization (T4)
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. Wire the Phase 2 activity, counter and log calls into the behavior (`pattern` = `translator`).
-2. Prove in the integration test that the target's validator and authorization behaviors run on the nested dispatch and that the correlation id is unchanged.
-3. No other transversal function needs code (see the matrix).
+1. Through `docs-writer`: `docs/features/message-translator.md` (usage, composition, re-dispatch semantics, registration order, what source gates run), `src/Encina.Messaging/README.md`, `docs/INVENTORY.md`, `ROADMAP.md`.
+2. XML docs with examples on every public member (done per phase); no ADR (Design Choice 1 changes no core contract).
+3. `dotnet build --configuration Release` with zero warnings; each flag reaches the per-file targets below.
 
 </details>
 
@@ -284,32 +326,7 @@ REFERENCE FILES: src/Encina/Abstractions/IEncina.cs, IPipelineBehavior.cs, src/E
 <summary><strong>Prompt for AI Agents — Phase 4</strong></summary>
 
 ```text
-CONTEXT: issue #243 plan, phase 4, delivered inside T3.
-TASK: add telemetry calls to the behavior and assert them and the target pipeline in tests.
-KEY RULES: ADR-054; no tenant tag until the #2676 helper exists; no message content.
-REFERENCE FILES: src/Encina.Messaging/Diagnostics/IntegrationPatternActivitySource.cs.
-```
-
-</details>
-
----
-
-### Phase 5: Documentation and Finalization (T4)
-
-<details>
-<summary><strong>Tasks</strong></summary>
-
-1. Through `docs-writer`: `docs/features/message-translator.md` (usage, composition, re-dispatch semantics, registration order, what source gates run), `src/Encina.Messaging/README.md`, `docs/INVENTORY.md`, `ROADMAP.md`.
-2. XML docs with examples on every public member (done per phase); no ADR unless Design Choice 1 changes core (it does not under A or B).
-3. `dotnet build --configuration Release` with zero warnings; each flag reaches the per-file targets below.
-
-</details>
-
-<details>
-<summary><strong>Prompt for AI Agents — Phase 5</strong></summary>
-
-```text
-CONTEXT: issue #243 plan, phase 5.
+CONTEXT: issue #243 plan, phase 4.
 TASK: ask docs-writer for the feature guide, README, INVENTORY and ROADMAP lines; run build and tests; report measured per-file coverage.
 KEY RULES: no hand-typed coverage figures (covref markers).
 REFERENCE FILES: docs/features/, .claude/skills/encina-docs/SKILL.md.
@@ -339,7 +356,6 @@ REFERENCE FILES: docs/features/, .claude/skills/encina-docs/SKILL.md.
 | `IPipelineBehavior`, `IEncina.Send(request, context, ct)` | `src/Encina/Abstractions/` | Re-dispatch behavior |
 | `ContentRouter` | `src/Encina.Messaging/ContentRouter/` | Pattern shape, logging, tests |
 | `MessagingStoreMetrics`, `OutboxActivitySource` | `src/Encina.Messaging/Diagnostics/` | Meter and ActivitySource style |
-| `ExceptionLoggingExtensions.ForLogging` | `src/Encina/Diagnostics/RedactedException.cs` | Exception logging |
 | `PipelineStage` | `src/Encina/Pipeline/Ordering/PipelineStage.cs` | Declared stage |
 
 ### Event ID Allocation
@@ -352,7 +368,7 @@ REFERENCE FILES: docs/features/, .claude/skills/encina-docs/SKILL.md.
 
 | PR | New src | Changed src | New tests | Edited tests | Manifest | Other | Files |
 |----|---------|-------------|-----------|--------------|----------|-------|-------|
-| T1 | 4 | 1 (PublicAPI) | 4 | 0 | 1 | 1 (changelog) | 11 |
+| T1 | 4 | 1 (PublicAPI) | 4 | 0 | 1 | 3 (changelog, load and benchmark justification files) | 13 |
 | T2 | 3 | 3 (`EventIdRanges.cs`, Encina PublicAPI, OpenTelemetry) | 1 | 1 | 3 | 1 (registry) | 12 |
 | T3 | 2 | 1 (PublicAPI) | 5 | 0 | 1 | 1 (changelog) | 10 |
 | T4 | 0 | 0 | 0 | 0 | 0 | 4 (docs) | 4 |
@@ -371,9 +387,7 @@ Per-file coverage targets (new manifest entries; a 0 means the flag cannot reach
 | `Diagnostics/IntegrationPatternActivitySource.cs`, `IntegrationPatternMetrics.cs` | 85 | 0 | 0 | 0 | 0 | Listener tests; internal static, no validated public parameter |
 | `Diagnostics/MessageTranslationLog.cs` | 0 | 0 | 0 | 0 | 0 | Source-generated logging, excluded like `ContentRouterLog` |
 
-The existing entries of `EventIdRanges.cs` and the OpenTelemetry extension file keep their targets.
-
-Test types skipped: Load and Benchmark are not required (stateless, no shared state; the translator is application code), recorded as `.md` justifications under the load and benchmark projects if the reviewer asks.
+Test types skipped: Load and Benchmark (stateless, no shared state; the translator is application code). AGENTS.md section 9 requires the justification files, so PR T1 creates `tests/Encina.LoadTests/Messaging/Translation/MessageTranslation.md` and `tests/Encina.BenchmarkTests/Messaging/Translation/MessageTranslation.md` in the format of section 9 (Status, Justification, Adequate Coverage from Other Test Types, Recommended Alternative, Related Files, Date, Issue).
 
 ---
 
@@ -392,7 +406,7 @@ IMPLEMENTATION OVERVIEW:
 T1 interfaces, composition, codes. T2 shared EIP diagnostics, EventIds 14200-14249, OpenTelemetry source. T3 behavior, registration, tests. T4 docs.
 
 KEY PATTERNS:
-Either<EncinaError, T>; cancellation propagates; no message content in logs or tags; TryAdd; DI test with ValidateOnBuild and ValidateScopes; guard tests for every public parameter. Confirm the maintainer's answers to Design Choices 1 to 5 before T1.
+Either<EncinaError, T>; cancellation propagates; no message content in logs or tags; TryAdd; DI test with ValidateOnBuild and ValidateScopes; guard tests for every public parameter. Confirm the maintainer's answers to Design Choices 1 to 5 and 8 before T1.
 
 REFERENCE FILES:
 src/Encina.Messaging/ContentRouter/, src/Encina/Abstractions/IPipelineBehavior.cs, IEncina.cs, src/Encina.Messaging/Diagnostics/OutboxActivitySource.cs.
@@ -407,8 +421,8 @@ src/Encina.Messaging/ContentRouter/, src/Encina/Abstractions/IPipelineBehavior.c
 | # | Function | Status | Notes |
 |---|----------|--------|-------|
 | 1 | Caching | ❌ N/A | In-memory transformation, nothing to cache |
-| 2 | OpenTelemetry | ✅ Phases 2, 4 | Shared `Encina.Messaging.Integration` source and `encina.integration.operations` counter |
-| 3 | Structured Logging | ✅ Phases 2, 4 | EventIds 14200-14202, type names and codes only |
+| 2 | OpenTelemetry | ✅ Phases 2, 3 | Shared `Encina.Messaging.Integration` source and `encina.integration.operations` counter |
+| 3 | Structured Logging | ✅ Phases 2, 3 | EventIds 14200-14202, type names and codes only |
 | 4 | Health Checks | ❌ N/A | No dependency to check |
 | 5 | Validation | ✅ Phase 3 | The translated request is dispatched, so its registered validators run; proved by the integration test |
 | 6 | Resilience | ❌ N/A | No external call by Encina; an async translator owns its own |
@@ -425,14 +439,12 @@ src/Encina.Messaging/ContentRouter/, src/Encina/Abstractions/IPipelineBehavior.c
 
 | Prerequisite | Status | Notes |
 |--------------|--------|-------|
-| None blocking | - | Builds on `main` today |
-| Pipeline stages applied | #2184 (open) | Until then registration order decides; documented in Phase 5 |
-| #244 | Follows | Reuses the shared diagnostics of T2 |
+| Pipeline stages applied | #2184 (open) | Until then registration order decides; documented in Phase 4 |
+| #244 | Follows T2 | Reuses the shared diagnostics; nothing else blocks, the code builds on `main` today |
 
 ---
 
 ## Next Steps
 
-1. Link this plan from #243 and ask the maintainer to answer Design Choices 1 to 5 when work starts.
+1. Link this plan from #243 and ask the maintainer to answer Design Choices 1 to 5 and 8 when work starts.
 2. Implement T1 to T4 in order; re-check the 14200-14249 claim before T2.
-3. Maintainer action: align the acceptance criteria of #243 with the answers (this plan never comments on an issue).
