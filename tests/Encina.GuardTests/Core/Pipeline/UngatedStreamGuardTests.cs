@@ -11,6 +11,17 @@ public class UngatedStreamGuardTests
 {
     private sealed record Export : IStreamRequest<int>;
 
+    private sealed class ExportHandler : IStreamRequestHandler<Export, int>
+    {
+        public async IAsyncEnumerable<Either<EncinaError, int>> Handle(
+            Export request,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            await Task.Yield();
+            yield return LanguageExt.Prelude.Right<EncinaError, int>(1);
+        }
+    }
+
     public static TheoryData<string> BlankReasons => new() { string.Empty, " ", "\t" };
 
     #region AllowUngatedStreamAttribute
@@ -123,6 +134,26 @@ public class UngatedStreamGuardTests
 
         guard.TryRefuse(typeof(Export), typeof(int), NullLogger.Instance, out var error).ShouldBeTrue();
         error.Message.ShouldContain("factory delegate");
+    }
+
+    [Fact]
+    public async Task Stream_WithAnUngatedStep_ReturnsTheRefusalInsteadOfThrowing()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddEncina();
+        services.AddScoped<IStreamRequestHandler<Export, int>, ExportHandler>();
+        services.AddScoped(typeof(IRequestPreProcessor<>), typeof(List<>));
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+
+        var results = new List<Either<EncinaError, int>>();
+        await foreach (var result in scope.ServiceProvider.GetRequiredService<IEncina>().Stream(new Export(), TestContext.Current.CancellationToken))
+        {
+            results.Add(result);
+        }
+
+        results.ShouldHaveSingleItem().IsLeft.ShouldBeTrue();
     }
 
     [Fact]
