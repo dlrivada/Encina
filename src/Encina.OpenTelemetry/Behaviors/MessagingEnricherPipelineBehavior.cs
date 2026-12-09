@@ -13,6 +13,7 @@ namespace Encina.OpenTelemetry.Behaviors;
 /// </summary>
 /// <typeparam name="TRequest">The request type.</typeparam>
 /// <typeparam name="TResponse">The response type.</typeparam>
+[StreamNeutral("Adds messaging tags to the current OpenTelemetry activity; it never rejects or changes the request or the response.")]
 public sealed class MessagingEnricherPipelineBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
     where TRequest : IRequest<TResponse>
 {
