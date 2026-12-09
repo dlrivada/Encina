@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Benchmarks.Compliance.Anonymization.AnonymizationServiceBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 9V74 3.65GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 10.94 GB Available
+.NET SDK 11.0.101
+  [Host]   : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  ShortRun : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code>Job=ShortRun  IterationCount=3  LaunchCount=1  
+WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method                             </th><th>Mean  </th><th>Error</th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Rank</th><th>Gen0</th><th>Gen1</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>&#39;Tokenize: UUID format&#39;</td><td>8,642.6 ns</td><td>3,197.9 ns</td><td>175.29 ns</td><td>1.00</td><td>0.00</td><td>5</td><td>0.2136</td><td>0.1221</td><td>4000 B</td><td>1.00</td>
+</tr><tr><td>&#39;Tokenize: prefixed format&#39;</td><td>8,829.8 ns</td><td>3,216.7 ns</td><td>176.32 ns</td><td>1.02</td><td>0.03</td><td>5</td><td>0.2136</td><td>0.1221</td><td>4067 B</td><td>1.02</td>
+</tr><tr><td>&#39;Pseudonymize: AES-256-GCM&#39;</td><td>2,682.0 ns</td><td>192.5 ns</td><td>10.55 ns</td><td>0.31</td><td>0.01</td><td>3</td><td>0.0305</td><td>-</td><td>512 B</td><td>0.13</td>
+</tr><tr><td>&#39;Pseudonymize: HMAC-SHA256&#39;</td><td>1,381.5 ns</td><td>511.1 ns</td><td>28.01 ns</td><td>0.16</td><td>0.00</td><td>2</td><td>0.0229</td><td>-</td><td>384 B</td><td>0.10</td>
+</tr><tr><td>&#39;Pseudonymize + Depseudonymize roundtrip&#39;</td><td>5,023.2 ns</td><td>224.2 ns</td><td>12.29 ns</td><td>0.58</td><td>0.01</td><td>4</td><td>0.0610</td><td>-</td><td>1048 B</td><td>0.26</td>
+</tr><tr><td>&#39;Anonymize: data masking (2 fields)&#39;</td><td>952.3 ns</td><td>176.6 ns</td><td>9.68 ns</td><td>0.11</td><td>0.00</td><td>1</td><td>0.0544</td><td>-</td><td>920 B</td><td>0.23</td>
+</tr><tr><td>&#39;Risk assessment: 100-record dataset&#39;</td><td>248,204.6 ns</td><td>23,369.5 ns</td><td>1,280.96 ns</td><td>28.73</td><td>0.52</td><td>6</td><td>17.0898</td><td>0.4883</td><td>288512 B</td><td>72.13</td>
+</tr></tbody></table>
+</body>
+</html>

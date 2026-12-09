@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Caching.Benchmarks.PubSubProviderBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+Intel Xeon 6973P-C 3.60GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.64 GB Available
+.NET SDK 11.0.101
+  [Host]     : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  Job-YFEFPZ : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  ShortRun   : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code>WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method                 </th><th>Job </th><th>IterationCount</th><th>LaunchCount</th><th>subscriberCount</th><th>messageCount</th><th>Mean     </th><th>Error  </th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Gen0</th><th>Gen1</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>PublishAsync_NoSubscriber</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>?</td><td>?</td><td>195.3 ns</td><td>3.03 ns</td><td>2.00 ns</td><td>0.87</td><td>0.02</td><td>0.0019</td><td>-</td><td>168 B</td><td>1.31</td>
+</tr><tr><td>SubscribeAndUnsubscribe</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>?</td><td>?</td><td>1,732.5 ns</td><td>38.28 ns</td><td>25.32 ns</td><td>7.73</td><td>0.16</td><td>0.0076</td><td>0.0057</td><td>776 B</td><td>6.06</td>
+</tr><tr><td>PublishAsync_SingleSubscriber</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>?</td><td>?</td><td>224.2 ns</td><td>5.26 ns</td><td>3.48 ns</td><td>1.00</td><td>0.00</td><td>0.0014</td><td>-</td><td>128 B</td><td>1.00</td>
+</tr><tr><td>PublishAsync_NoSubscriber</td><td>ShortRun</td><td>3</td><td>1</td><td>?</td><td>?</td><td>193.7 ns</td><td>8.29 ns</td><td>0.45 ns</td><td>0.83</td><td>0.03</td><td>0.0019</td><td>-</td><td>168 B</td><td>1.31</td>
+</tr><tr><td>SubscribeAndUnsubscribe</td><td>ShortRun</td><td>3</td><td>1</td><td>?</td><td>?</td><td>1,748.3 ns</td><td>440.39 ns</td><td>24.14 ns</td><td>7.48</td><td>0.28</td><td>0.0076</td><td>0.0057</td><td>776 B</td><td>6.06</td>
+</tr><tr><td>PublishAsync_SingleSubscriber</td><td>ShortRun</td><td>3</td><td>1</td><td>?</td><td>?</td><td>233.9 ns</td><td>177.54 ns</td><td>9.73 ns</td><td>1.00</td><td>0.00</td><td>0.0014</td><td>-</td><td>128 B</td><td>1.00</td>
+</tr><tr><td>MultipleSubscribers</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>5</td><td>?</td><td>10,187,218.3 ns</td><td>22,991.24 ns</td><td>15,207.28 ns</td><td>?</td><td>?</td><td>-</td><td>-</td><td>1792 B</td><td>?</td>
+</tr><tr><td>MultipleSubscribers</td><td>ShortRun</td><td>3</td><td>1</td><td>5</td><td>?</td><td>10,186,088.6 ns</td><td>492,982.21 ns</td><td>27,022.02 ns</td><td>?</td><td>?</td><td>-</td><td>-</td><td>1792 B</td><td>?</td>
+</tr><tr><td>PublishBurst</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>?</td><td>10</td><td>2,737.1 ns</td><td>28.77 ns</td><td>19.03 ns</td><td>?</td><td>?</td><td>0.0191</td><td>-</td><td>1856 B</td><td>?</td>
+</tr><tr><td>MultipleSubscribers</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>10</td><td>?</td><td>10,156,024.7 ns</td><td>26,280.72 ns</td><td>13,745.32 ns</td><td>?</td><td>?</td><td>-</td><td>-</td><td>2392 B</td><td>?</td>
+</tr><tr><td>PublishBurst</td><td>ShortRun</td><td>3</td><td>1</td><td>?</td><td>10</td><td>2,762.4 ns</td><td>117.62 ns</td><td>6.45 ns</td><td>?</td><td>?</td><td>0.0191</td><td>-</td><td>1856 B</td><td>?</td>
+</tr><tr><td>MultipleSubscribers</td><td>ShortRun</td><td>3</td><td>1</td><td>10</td><td>?</td><td>10,194,117.7 ns</td><td>94,524.54 ns</td><td>5,181.21 ns</td><td>?</td><td>?</td><td>-</td><td>-</td><td>2392 B</td><td>?</td>
+</tr><tr><td>MultipleSubscribers</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>20</td><td>?</td><td>10,161,016.6 ns</td><td>31,931.32 ns</td><td>21,120.59 ns</td><td>?</td><td>?</td><td>-</td><td>-</td><td>3592 B</td><td>?</td>
+</tr><tr><td>MultipleSubscribers</td><td>ShortRun</td><td>3</td><td>1</td><td>20</td><td>?</td><td>10,146,024.7 ns</td><td>401,736.38 ns</td><td>22,020.53 ns</td><td>?</td><td>?</td><td>-</td><td>-</td><td>3592 B</td><td>?</td>
+</tr><tr><td>PublishBurst</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>?</td><td>50</td><td>13,641.3 ns</td><td>83.55 ns</td><td>49.72 ns</td><td>?</td><td>?</td><td>0.1068</td><td>-</td><td>9216 B</td><td>?</td>
+</tr><tr><td>PublishBurst</td><td>ShortRun</td><td>3</td><td>1</td><td>?</td><td>50</td><td>14,014.3 ns</td><td>8,726.75 ns</td><td>478.34 ns</td><td>?</td><td>?</td><td>0.1068</td><td>-</td><td>9216 B</td><td>?</td>
+</tr><tr><td>PublishBurst</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>?</td><td>100</td><td>26,970.2 ns</td><td>307.58 ns</td><td>203.45 ns</td><td>?</td><td>?</td><td>0.2136</td><td>-</td><td>18416 B</td><td>?</td>
+</tr><tr><td>PublishBurst</td><td>ShortRun</td><td>3</td><td>1</td><td>?</td><td>100</td><td>27,190.2 ns</td><td>3,668.06 ns</td><td>201.06 ns</td><td>?</td><td>?</td><td>0.2136</td><td>-</td><td>18416 B</td><td>?</td>
+</tr></tbody></table>
+</body>
+</html>

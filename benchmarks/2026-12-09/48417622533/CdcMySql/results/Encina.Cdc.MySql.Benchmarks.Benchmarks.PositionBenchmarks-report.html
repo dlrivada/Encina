@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Cdc.MySql.Benchmarks.Benchmarks.PositionBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 9V74 3.66GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.51 GB Available
+.NET SDK 11.0.101
+  [Host]   : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  ShortRun : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code>Job=ShortRun  IterationCount=3  LaunchCount=1  
+WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method        </th><th>Mean</th><th>Error</th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Gen0</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>CompareFilePositions</td><td>4.172 ns</td><td>0.4435 ns</td><td>0.0243 ns</td><td>0.62</td><td>0.01</td><td>-</td><td>-</td><td>0.00</td>
+</tr><tr><td>CreateGtidPosition</td><td>6.722 ns</td><td>1.0751 ns</td><td>0.0589 ns</td><td>1.00</td><td>0.00</td><td>0.0024</td><td>40 B</td><td>1.00</td>
+</tr><tr><td>FromBytes</td><td>561.226 ns</td><td>81.4731 ns</td><td>4.4658 ns</td><td>83.50</td><td>0.85</td><td>0.0410</td><td>688 B</td><td>17.20</td>
+</tr><tr><td>ToBytes</td><td>783.037 ns</td><td>98.2230 ns</td><td>5.3839 ns</td><td>116.50</td><td>1.12</td><td>0.0296</td><td>504 B</td><td>12.60</td>
+</tr></tbody></table>
+</body>
+</html>
