@@ -343,11 +343,11 @@ Meter: `Encina.Security`
 
 | EventId | Level | Message |
 |---------|-------|---------|
-| 8000 | Debug | Authorization started |
-| 8001 | Information | Authorization allowed |
-| 8002 | Warning | Authorization denied |
-| 8003 | Debug | AllowAnonymous bypass |
-| 8004 | Warning | Missing security context |
+| 50600 | Debug | Authorization started |
+| 50601 | Information | Authorization allowed |
+| 50602 | Warning | Authorization denied |
+| 50603 | Debug | AllowAnonymous bypass |
+| 50604 | Warning | Missing security context |
 
 All log messages use `LoggerMessage.Define` for zero-allocation structured logging.
 

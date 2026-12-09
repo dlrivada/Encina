@@ -1,4 +1,3 @@
-using Encina.Caching;
 using Encina.Compliance.Consent;
 using Encina.Compliance.Consent.Aggregates;
 using Encina.Compliance.Consent.Events;
@@ -28,7 +27,6 @@ public class DefaultConsentServiceTests
 {
     private readonly IAggregateRepository<ConsentAggregate> _repository;
     private readonly IReadModelRepository<ConsentReadModel> _readModelRepository;
-    private readonly ICacheProvider _cache;
     private readonly FakeTimeProvider _timeProvider;
     private readonly IRequestContextAccessor _requestContextAccessor;
     private readonly DefaultConsentService _sut;
@@ -39,14 +37,12 @@ public class DefaultConsentServiceTests
     {
         _repository = Substitute.For<IAggregateRepository<ConsentAggregate>>();
         _readModelRepository = Substitute.For<IReadModelRepository<ConsentReadModel>>();
-        _cache = Substitute.For<ICacheProvider>();
         _timeProvider = new FakeTimeProvider(FixedNow);
         _requestContextAccessor = Substitute.For<IRequestContextAccessor>();
 
         _sut = new DefaultConsentService(
             _repository,
             _readModelRepository,
-            _cache,
             _timeProvider,
             _requestContextAccessor,
             Options.Create(new ConsentOptions()),
@@ -61,7 +57,6 @@ public class DefaultConsentServiceTests
         var act = () => new DefaultConsentService(
             null!,
             _readModelRepository,
-            _cache,
             _timeProvider,
             _requestContextAccessor,
             Options.Create(new ConsentOptions()),
@@ -76,7 +71,6 @@ public class DefaultConsentServiceTests
         var act = () => new DefaultConsentService(
             _repository,
             null!,
-            _cache,
             _timeProvider,
             _requestContextAccessor,
             Options.Create(new ConsentOptions()),
@@ -86,27 +80,11 @@ public class DefaultConsentServiceTests
     }
 
     [Fact]
-    public void Constructor_NullCache_ShouldThrow()
-    {
-        var act = () => new DefaultConsentService(
-            _repository,
-            _readModelRepository,
-            null!,
-            _timeProvider,
-            _requestContextAccessor,
-            Options.Create(new ConsentOptions()),
-            NullLogger<DefaultConsentService>.Instance);
-
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("cache");
-    }
-
-    [Fact]
     public void Constructor_NullTimeProvider_ShouldThrow()
     {
         var act = () => new DefaultConsentService(
             _repository,
             _readModelRepository,
-            _cache,
             null!,
             _requestContextAccessor,
             Options.Create(new ConsentOptions()),
@@ -121,7 +99,6 @@ public class DefaultConsentServiceTests
         var act = () => new DefaultConsentService(
             _repository,
             _readModelRepository,
-            _cache,
             _timeProvider,
             null!,
             Options.Create(new ConsentOptions()),
@@ -136,7 +113,6 @@ public class DefaultConsentServiceTests
         var act = () => new DefaultConsentService(
             _repository,
             _readModelRepository,
-            _cache,
             _timeProvider,
             _requestContextAccessor,
             null!,
@@ -151,7 +127,6 @@ public class DefaultConsentServiceTests
         var act = () => new DefaultConsentService(
             _repository,
             _readModelRepository,
-            _cache,
             _timeProvider,
             _requestContextAccessor,
             Options.Create(new ConsentOptions()),
@@ -348,8 +323,6 @@ public class DefaultConsentServiceTests
         existing.ConsentVersionId.ShouldBe("v2");
         existing.ExpiresAtUtc.ShouldBe(FixedNow.AddYears(1));
         await _repository.Received(1).SaveAsync(existing, Arg.Any<CancellationToken>());
-        await _cache.Received(1).RemoveAsync($"consent:{id}", Arg.Any<CancellationToken>());
-        await _cache.Received(1).RemoveAsync("consent:tenant:-:subject:subject-1:purpose:marketing", Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -407,7 +380,6 @@ public class DefaultConsentServiceTests
         existing.Status.ShouldBe(ConsentStatus.Active);
         existing.WithdrawnAtUtc.ShouldBeNull();
         existing.GivenAtUtc.ShouldBe(FixedNow);
-        await _cache.Received(1).RemoveAsync($"consent:{id}", Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -486,7 +458,7 @@ public class DefaultConsentServiceTests
     {
         // Arrange
         var sut = new DefaultConsentService(
-            _repository, _readModelRepository, _cache, _timeProvider, _requestContextAccessor,
+            _repository, _readModelRepository, _timeProvider, _requestContextAccessor,
             Options.Create(new ConsentOptions { RequireTenantContext = true }),
             NullLogger<DefaultConsentService>.Instance);
 
@@ -546,7 +518,6 @@ public class DefaultConsentServiceTests
             .ShouldBe(MartenErrorCodes.ConcurrencyConflict);
         await _repository.Received(5).LoadAsync(id, Arg.Any<CancellationToken>());
         await _repository.Received(5).SaveAsync(Arg.Any<ConsentAggregate>(), Arg.Any<CancellationToken>());
-        await _cache.DidNotReceive().RemoveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -589,7 +560,7 @@ public class DefaultConsentServiceTests
         // Arrange — the consent id is a hash of tenant, subject and purpose (#3769, #3771).
         var logger = new FakeLogger<DefaultConsentService>();
         var sut = new DefaultConsentService(
-            _repository, _readModelRepository, _cache, _timeProvider, _requestContextAccessor,
+            _repository, _readModelRepository, _timeProvider, _requestContextAccessor,
             Options.Create(new ConsentOptions()), logger);
         var (id, existing) = ArrangeExisting(CreateActiveAggregate);
 
@@ -902,51 +873,23 @@ public class DefaultConsentServiceTests
     #region GetConsentAsync
 
     [Fact]
-    public async Task GetConsentAsync_CacheHit_ShouldReturnCachedModel()
-    {
-        // Arrange
-        var consentId = Guid.NewGuid();
-        var cachedModel = CreateReadModel(consentId, "subject-1", "marketing");
-
-        _cache.GetAsync<ConsentReadModel>($"consent:{consentId}", Arg.Any<CancellationToken>())
-            .Returns(cachedModel);
-
-        // Act
-        var result = await _sut.GetConsentAsync(consentId);
-
-        // Assert
-        result.IsRight.ShouldBeTrue();
-        _ = result.Match(
-            Right: model => model.Id.ShouldBe(consentId),
-            Left: _ => throw new InvalidOperationException("Expected Right"));
-
-        // Should NOT hit the read model repository
-        await _readModelRepository.DidNotReceive()
-            .GetByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task GetConsentAsync_CacheMiss_ShouldQueryRepositoryAndCacheResult()
+    public async Task GetConsentAsync_Found_ShouldReadTheProjectionEveryTime()
     {
         // Arrange
         var consentId = Guid.NewGuid();
         var readModel = CreateReadModel(consentId, "subject-1", "marketing");
 
-        _cache.GetAsync<ConsentReadModel>($"consent:{consentId}", Arg.Any<CancellationToken>())
-            .Returns((ConsentReadModel?)null);
         _readModelRepository.GetByIdAsync(consentId, Arg.Any<CancellationToken>())
             .Returns(Right<EncinaError, ConsentReadModel>(readModel));
 
         // Act
-        var result = await _sut.GetConsentAsync(consentId);
+        var first = await _sut.GetConsentAsync(consentId);
+        var second = await _sut.GetConsentAsync(consentId);
 
         // Assert
-        result.IsRight.ShouldBeTrue();
-        await _cache.Received(1).SetAsync(
-            $"consent:{consentId}",
-            Arg.Any<ConsentReadModel>(),
-            TimeSpan.FromMinutes(5),
-            Arg.Any<CancellationToken>());
+        first.IsRight.ShouldBeTrue();
+        second.IsRight.ShouldBeTrue();
+        await _readModelRepository.Received(2).GetByIdAsync(consentId, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -954,8 +897,6 @@ public class DefaultConsentServiceTests
     {
         // Arrange
         var consentId = Guid.NewGuid();
-        _cache.GetAsync<ConsentReadModel>(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns((ConsentReadModel?)null);
         _readModelRepository.GetByIdAsync(consentId, Arg.Any<CancellationToken>())
             .Returns(Left<EncinaError, ConsentReadModel>(EncinaError.New("not found")));
 
@@ -974,30 +915,10 @@ public class DefaultConsentServiceTests
     #region GetConsentBySubjectAndPurposeAsync
 
     [Fact]
-    public async Task GetConsentBySubjectAndPurposeAsync_CacheHit_ShouldReturnSome()
+    public async Task GetConsentBySubjectAndPurposeAsync_Found_ShouldReturnSome()
     {
         // Arrange
         var model = CreateReadModel(Guid.NewGuid(), "subject-1", "marketing");
-        _cache.GetAsync<ConsentReadModel>("consent:tenant:-:subject:subject-1:purpose:marketing", Arg.Any<CancellationToken>())
-            .Returns(model);
-
-        // Act
-        var result = await _sut.GetConsentBySubjectAndPurposeAsync("subject-1", "marketing");
-
-        // Assert
-        result.IsRight.ShouldBeTrue();
-        _ = result.Match(
-            Right: opt => opt.IsSome.ShouldBeTrue(),
-            Left: _ => throw new InvalidOperationException("Expected Right"));
-    }
-
-    [Fact]
-    public async Task GetConsentBySubjectAndPurposeAsync_CacheMiss_Found_ShouldReturnSomeAndCache()
-    {
-        // Arrange
-        var model = CreateReadModel(Guid.NewGuid(), "subject-1", "marketing");
-        _cache.GetAsync<ConsentReadModel>(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns((ConsentReadModel?)null);
         _readModelRepository.QueryAsync(
                 Arg.Any<Func<IQueryable<ConsentReadModel>, IQueryable<ConsentReadModel>>>(),
                 Arg.Any<CancellationToken>())
@@ -1012,20 +933,12 @@ public class DefaultConsentServiceTests
         _ = result.Match(
             Right: opt => opt.IsSome.ShouldBeTrue(),
             Left: _ => throw new InvalidOperationException("Expected Right"));
-
-        await _cache.Received(1).SetAsync(
-            "consent:tenant:-:subject:subject-1:purpose:marketing",
-            Arg.Any<ConsentReadModel>(),
-            TimeSpan.FromMinutes(5),
-            Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task GetConsentBySubjectAndPurposeAsync_CacheMiss_NotFound_ShouldReturnNone()
+    public async Task GetConsentBySubjectAndPurposeAsync_NotFound_ShouldReturnNone()
     {
         // Arrange
-        _cache.GetAsync<ConsentReadModel>(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns((ConsentReadModel?)null);
         _readModelRepository.QueryAsync(
                 Arg.Any<Func<IQueryable<ConsentReadModel>, IQueryable<ConsentReadModel>>>(),
                 Arg.Any<CancellationToken>())
@@ -1256,32 +1169,23 @@ public class DefaultConsentServiceTests
     }
 
     [Fact]
-    public async Task GetConsentAsync_CachedModelFromDifferentTenant_ShouldBeTreatedAsMiss()
+    public async Task GetConsentAsync_ReadModelFromDifferentTenant_ReturnsNotFound()
     {
         // Arrange
         var sut = CreateServiceWithTenancy(tenantProvider: null, requireTenantContext: null);
         _requestContextAccessor.RequestContext.Returns(RequestContext.CreateForTest(tenantId: "tenant-a"));
 
         var consentId = Guid.NewGuid();
-        var cachedFromOtherTenant = CreateReadModel(consentId, "subject-1", "marketing");
-        cachedFromOtherTenant.TenantId = "tenant-b";
-
-        var freshFromOwnTenant = CreateReadModel(consentId, "subject-1", "marketing");
-        freshFromOwnTenant.TenantId = "tenant-a";
-
-        _cache.GetAsync<ConsentReadModel>($"consent:{consentId}", Arg.Any<CancellationToken>())
-            .Returns(cachedFromOtherTenant);
+        var otherTenant = CreateReadModel(consentId, "subject-1", "marketing");
+        otherTenant.TenantId = "tenant-b";
         _readModelRepository.GetByIdAsync(consentId, Arg.Any<CancellationToken>())
-            .Returns(Right<EncinaError, ConsentReadModel>(freshFromOwnTenant));
+            .Returns(Right<EncinaError, ConsentReadModel>(otherTenant));
 
         // Act
         var result = await sut.GetConsentAsync(consentId);
 
-        // Assert — the mismatched cache entry is never returned; the tenant-scoped read model is.
-        result.IsRight.ShouldBeTrue();
-        _ = result.Match(
-            Right: model => model.TenantId.ShouldBe("tenant-a"),
-            Left: _ => throw new InvalidOperationException("Expected Right"));
+        // Assert — another tenant's record is reported as not found, never returned.
+        result.IsLeft.ShouldBeTrue();
     }
 
     private DefaultConsentService CreateServiceWithTenancy(ITenantProvider? tenantProvider, bool? requireTenantContext)
@@ -1290,7 +1194,6 @@ public class DefaultConsentServiceTests
         return new DefaultConsentService(
             _repository,
             _readModelRepository,
-            _cache,
             _timeProvider,
             _requestContextAccessor,
             Options.Create(options),

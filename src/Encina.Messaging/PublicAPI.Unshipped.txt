@@ -88,10 +88,10 @@ Encina.Messaging.Inbox.InboxMetadata.UserId.get -> string?
 Encina.Messaging.Inbox.InboxMetadata.UserId.set -> void
 Encina.Messaging.Inbox.InboxOrchestrator
 Encina.Messaging.Inbox.InboxOrchestrator.InboxOrchestrator(Encina.Messaging.Inbox.IInboxStore! store, Encina.Messaging.Inbox.InboxOptions! options, Microsoft.Extensions.Logging.ILogger<Encina.Messaging.Inbox.InboxOrchestrator!>! logger, Encina.Messaging.Inbox.IInboxMessageFactory! messageFactory, Encina.Messaging.Serialization.IMessageSerializer! messageSerializer, System.TimeProvider? timeProvider = null, Encina.Messaging.DeadLetter.DeadLetterSourceCapture? deadLetterCapture = null) -> void
-Encina.Messaging.Inbox.InboxOrchestrator.ProcessAsync<TResponse>(object! request, string! messageId, string! requestType, string! correlationId, Encina.Messaging.Inbox.InboxMetadata? metadata, System.Func<System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, TResponse>>>! processCallback, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, TResponse>>
-Encina.Messaging.Inbox.InboxOrchestrator.ValidateMessageId(string? messageId, string! requestType, string! correlationId) -> LanguageExt.Option<Encina.EncinaError>
+Encina.Messaging.Inbox.InboxOrchestrator.ProcessAsync<TResponse>(object! request, string! messageId, string! requestType, string! correlationId, Encina.Messaging.Inbox.InboxMetadata? metadata, System.Func<System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TResponse>>>! processCallback, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TResponse>>
+Encina.Messaging.Inbox.InboxOrchestrator.ValidateMessageId(string? messageId, string! requestType, string! correlationId) -> LanguageExt.Option<Encina.EncinaError!>
 Encina.Messaging.Inbox.InboxPipelineBehavior<TRequest, TResponse>
-Encina.Messaging.Inbox.InboxPipelineBehavior<TRequest, TResponse>.Handle(TRequest request, Encina.IRequestContext! context, Encina.RequestHandlerCallback<TResponse>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, TResponse>>
+Encina.Messaging.Inbox.InboxPipelineBehavior<TRequest, TResponse>.Handle(TRequest request, Encina.IRequestContext! context, Encina.RequestHandlerCallback<TResponse>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TResponse>>
 Encina.Messaging.Inbox.InboxPipelineBehavior<TRequest, TResponse>.InboxPipelineBehavior(Encina.Messaging.Inbox.InboxOrchestrator! orchestrator, Encina.Messaging.Inbox.InboxOptions! options, Microsoft.Extensions.Logging.ILogger<Encina.Messaging.Inbox.InboxPipelineBehavior<TRequest, TResponse>!>! logger) -> void
 const Encina.Messaging.Inbox.InboxErrorCodes.CachedError = "inbox.cached_error" -> string!
 const Encina.Messaging.Inbox.InboxErrorCodes.DeserializationFailed = "inbox.deserialization_failed" -> string!
@@ -104,9 +104,9 @@ Encina.Messaging.Outbox.IOutboxMessageFactory.Create(System.Guid id, string! not
 Encina.Messaging.Outbox.OutboxErrorCodes
 Encina.Messaging.Outbox.OutboxOrchestrator
 Encina.Messaging.Outbox.OutboxOrchestrator.OutboxOrchestrator(Encina.Messaging.Outbox.IOutboxStore! store, Encina.Messaging.Outbox.OutboxOptions! options, Microsoft.Extensions.Logging.ILogger<Encina.Messaging.Outbox.OutboxOrchestrator!>! logger, Encina.Messaging.Outbox.IOutboxMessageFactory! messageFactory, Encina.Messaging.Serialization.IMessageSerializer! messageSerializer, System.TimeProvider? timeProvider = null, Encina.Messaging.DeadLetter.DeadLetterSourceCapture? deadLetterCapture = null) -> void
-Encina.Messaging.Outbox.OutboxOrchestrator.AddAsync<TNotification>(TNotification notification, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
-Encina.Messaging.Outbox.OutboxOrchestrator.ProcessPendingMessagesAsync(System.Func<Encina.Messaging.Outbox.IOutboxMessage!, System.Type!, object!, System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>>! publishCallback, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, int>>!
-Encina.Messaging.Outbox.OutboxOrchestrator.GetPendingCountAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, int>>!
+Encina.Messaging.Outbox.OutboxOrchestrator.AddAsync<TNotification>(TNotification notification, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
+Encina.Messaging.Outbox.OutboxOrchestrator.ProcessPendingMessagesAsync(System.Func<Encina.Messaging.Outbox.IOutboxMessage!, System.Type!, object!, System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>>! publishCallback, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, int>>!
+Encina.Messaging.Outbox.OutboxOrchestrator.GetPendingCountAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, int>>!
 const Encina.Messaging.Outbox.OutboxErrorCodes.DeserializationFailed = "outbox.deserialization_failed" -> string!
 const Encina.Messaging.Outbox.OutboxErrorCodes.MaxRetriesExceeded = "outbox.max_retries_exceeded" -> string!
 const Encina.Messaging.Outbox.OutboxErrorCodes.PublishFailed = "outbox.publish_failed" -> string!
@@ -115,7 +115,7 @@ Encina.Messaging.MessagingConfiguration.SagaOptions.get -> Encina.Messaging.Saga
 Encina.Messaging.Sagas.IHandleSagaNotFound<TMessage>
 Encina.Messaging.Sagas.IHandleSagaNotFound<TMessage>.HandleAsync(TMessage message, Encina.Messaging.Sagas.SagaNotFoundContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 Encina.Messaging.Sagas.ISagaNotFoundDispatcher
-Encina.Messaging.Sagas.ISagaNotFoundDispatcher.DispatchAsync<TMessage>(TMessage message, Encina.Messaging.Sagas.SagaNotFoundContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
+Encina.Messaging.Sagas.ISagaNotFoundDispatcher.DispatchAsync<TMessage>(TMessage message, Encina.Messaging.Sagas.SagaNotFoundContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
 Encina.Messaging.Sagas.SagaNotFoundAction
 Encina.Messaging.Sagas.SagaNotFoundAction.Ignored = 1 -> Encina.Messaging.Sagas.SagaNotFoundAction
 Encina.Messaging.Sagas.SagaNotFoundAction.MovedToDeadLetter = 2 -> Encina.Messaging.Sagas.SagaNotFoundAction
@@ -125,7 +125,7 @@ Encina.Messaging.Sagas.SagaNotFoundContext.Action.get -> Encina.Messaging.Sagas.
 Encina.Messaging.Sagas.SagaNotFoundContext.DeadLetterReason.get -> string?
 Encina.Messaging.Sagas.SagaNotFoundContext.Ignore() -> void
 Encina.Messaging.Sagas.SagaNotFoundContext.MessageType.get -> System.Type!
-Encina.Messaging.Sagas.SagaNotFoundContext.MoveToDeadLetterAsync(string! reason, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>
+Encina.Messaging.Sagas.SagaNotFoundContext.MoveToDeadLetterAsync(string! reason, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>
 Encina.Messaging.Sagas.SagaNotFoundContext.SagaId.get -> System.Guid
 Encina.Messaging.Sagas.SagaNotFoundContext.SourceMessageId.get -> string?
 Encina.Messaging.Sagas.SagaNotFoundContext.SagaNotFoundContext(System.Guid sagaId, string! sagaType, System.Type! messageType, string? sourceMessageId = null) -> void
@@ -155,7 +155,7 @@ static Encina.Messaging.MessagingLog.TransactionCommitted(Microsoft.Extensions.L
 static Encina.Messaging.MessagingLog.TransactionRolledBack(Microsoft.Extensions.Logging.ILogger! logger, string! requestType, string? correlationId) -> void
 Encina.Messaging.TransactionPipelineBehavior<TRequest, TResponse>
 Encina.Messaging.Inbox.IInboxStore.CacheHandlerErrorAsync(string! messageId, string! response, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
-Encina.Messaging.TransactionPipelineBehavior<TRequest, TResponse>.Handle(TRequest request, Encina.IRequestContext! context, Encina.RequestHandlerCallback<TResponse>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, TResponse>>
+Encina.Messaging.TransactionPipelineBehavior<TRequest, TResponse>.Handle(TRequest request, Encina.IRequestContext! context, Encina.RequestHandlerCallback<TResponse>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TResponse>>
 static Encina.Messaging.MessagingServiceCollectionExtensions.AddMessagingServices<TOutboxStore, TOutboxFactory, TInboxStore, TInboxFactory, TSagaStore, TSagaFactory, TScheduledStore, TScheduledFactory, TOutboxProcessor>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Encina.Messaging.MessagingConfiguration! config) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Encina.Messaging.MessagingServiceCollectionExtensions.AddMessagingServicesCore<TOutboxStore, TOutboxFactory, TInboxStore, TInboxFactory, TOutboxProcessor>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Encina.Messaging.MessagingConfiguration! config) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Encina.Messaging.MessagingServiceCollectionExtensions.AddOutboxInboxSagaSchedulingServices<TOutboxStore, TOutboxFactory, TInboxStore, TInboxFactory, TSagaStore, TSagaFactory, TScheduledStore, TScheduledFactory, TOutboxProcessor>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, bool useOutbox, Encina.Messaging.Outbox.OutboxOptions! outboxOptions, bool useInbox, Encina.Messaging.Inbox.InboxOptions! inboxOptions, bool useSagas, Encina.Messaging.Sagas.SagaOptions! sagaOptions, bool useScheduling, Encina.Messaging.Scheduling.SchedulingOptions! schedulingOptions) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
@@ -271,7 +271,7 @@ Encina.Messaging.Recoverability.FailedMessage.Request.get -> object!
 Encina.Messaging.Recoverability.FailedMessage.Request.init -> void
 Encina.Messaging.Recoverability.FailedMessage.RequestType.get -> string!
 Encina.Messaging.Recoverability.FailedMessage.RequestType.init -> void
-Encina.Messaging.Recoverability.FailedMessage.Error.get -> Encina.EncinaError
+Encina.Messaging.Recoverability.FailedMessage.Error.get -> Encina.EncinaError!
 Encina.Messaging.Recoverability.FailedMessage.Error.init -> void
 Encina.Messaging.Recoverability.FailedMessage.Exception.get -> System.Exception?
 Encina.Messaging.Recoverability.FailedMessage.Exception.init -> void
@@ -298,7 +298,7 @@ Encina.Messaging.Recoverability.RetryAttempt.IsImmediate.get -> bool
 Encina.Messaging.Recoverability.RetryAttempt.IsImmediate.init -> void
 Encina.Messaging.Recoverability.RetryAttempt.AttemptedAtUtc.get -> System.DateTime
 Encina.Messaging.Recoverability.RetryAttempt.AttemptedAtUtc.init -> void
-Encina.Messaging.Recoverability.RetryAttempt.Error.get -> Encina.EncinaError
+Encina.Messaging.Recoverability.RetryAttempt.Error.get -> Encina.EncinaError!
 Encina.Messaging.Recoverability.RetryAttempt.Error.init -> void
 Encina.Messaging.Recoverability.RetryAttempt.Exception.get -> System.Exception?
 Encina.Messaging.Recoverability.RetryAttempt.Exception.init -> void
@@ -324,14 +324,14 @@ Encina.Messaging.Recoverability.RecoverabilityContext.IdempotencyKey.init -> voi
 Encina.Messaging.Recoverability.RecoverabilityContext.RequestTypeName.get -> string?
 Encina.Messaging.Recoverability.RecoverabilityContext.RequestTypeName.init -> void
 Encina.Messaging.Recoverability.RecoverabilityContext.RetryHistory.get -> System.Collections.Generic.IReadOnlyList<Encina.Messaging.Recoverability.RetryAttempt!>!
-Encina.Messaging.Recoverability.RecoverabilityContext.RecordFailedAttempt(Encina.EncinaError error, System.Exception? exception, Encina.Recoverability.ErrorClassification classification, System.TimeSpan? duration = null) -> void
+Encina.Messaging.Recoverability.RecoverabilityContext.RecordFailedAttempt(Encina.EncinaError! error, System.Exception? exception, Encina.Recoverability.ErrorClassification classification, System.TimeSpan? duration = null) -> void
 Encina.Messaging.Recoverability.RecoverabilityContext.IncrementImmediateRetry() -> void
 Encina.Messaging.Recoverability.RecoverabilityContext.IncrementDelayedRetry() -> void
 Encina.Messaging.Recoverability.RecoverabilityContext.TransitionToDelayedPhase() -> void
 Encina.Messaging.Recoverability.RecoverabilityContext.CreateFailedMessage(object! request) -> Encina.Messaging.Recoverability.FailedMessage!
 Encina.Messaging.Recoverability.RecoverabilityPipelineBehavior<TRequest, TResponse>
 Encina.Messaging.Recoverability.RecoverabilityPipelineBehavior<TRequest, TResponse>.RecoverabilityPipelineBehavior(Microsoft.Extensions.Options.IOptions<Encina.Messaging.Recoverability.RecoverabilityOptions!>! options, Microsoft.Extensions.Logging.ILogger<Encina.Messaging.Recoverability.RecoverabilityPipelineBehavior<TRequest, TResponse>!>! logger, Encina.Messaging.Recoverability.IDelayedRetryScheduler? delayedRetryScheduler = null, System.TimeProvider? timeProvider = null, Encina.Messaging.DeadLetter.DeadLetterSourceCapture? deadLetterCapture = null, Encina.Recoverability.IErrorClassifier? errorClassifier = null) -> void
-Encina.Messaging.Recoverability.RecoverabilityPipelineBehavior<TRequest, TResponse>.Handle(TRequest request, Encina.IRequestContext! context, Encina.RequestHandlerCallback<TResponse>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, TResponse>>
+Encina.Messaging.Recoverability.RecoverabilityPipelineBehavior<TRequest, TResponse>.Handle(TRequest request, Encina.IRequestContext! context, Encina.RequestHandlerCallback<TResponse>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TResponse>>
 Encina.Messaging.Recoverability.RecoverabilityErrorCodes
 const Encina.Messaging.Recoverability.RecoverabilityErrorCodes.Cancelled = "recoverability.cancelled" -> string!
 const Encina.Messaging.Recoverability.RecoverabilityErrorCodes.ExceptionThrown = "recoverability.exception" -> string!
@@ -340,8 +340,8 @@ const Encina.Messaging.Recoverability.RecoverabilityErrorCodes.PermanentlyFailed
 const Encina.Messaging.Recoverability.RecoverabilityErrorCodes.Unknown = "recoverability.unknown" -> string!
 const Encina.Messaging.Recoverability.RecoverabilityErrorCodes.RetryAfterExceedsCeiling = "recoverability.retry_after_exceeds_ceiling" -> string!
 Encina.Messaging.Recoverability.IDelayedRetryScheduler
-Encina.Messaging.Recoverability.IDelayedRetryScheduler.ScheduleRetryAsync<TRequest>(TRequest request, Encina.Messaging.Recoverability.RecoverabilityContext! context, System.TimeSpan delay, int delayedRetryAttempt, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
-Encina.Messaging.Recoverability.IDelayedRetryScheduler.CancelScheduledRetryAsync(System.Guid recoverabilityContextId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
+Encina.Messaging.Recoverability.IDelayedRetryScheduler.ScheduleRetryAsync<TRequest>(TRequest request, Encina.Messaging.Recoverability.RecoverabilityContext! context, System.TimeSpan delay, int delayedRetryAttempt, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
+Encina.Messaging.Recoverability.IDelayedRetryScheduler.CancelScheduledRetryAsync(System.Guid recoverabilityContextId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
 Encina.Messaging.Recoverability.IDelayedRetryMessage
 Encina.Messaging.Recoverability.IDelayedRetryMessage.Id.get -> System.Guid
 Encina.Messaging.Recoverability.IDelayedRetryMessage.RecoverabilityContextId.get -> System.Guid
@@ -375,8 +375,8 @@ Encina.Messaging.Recoverability.IDelayedRetryStore.MarkAsFailedAsync(System.Guid
 Encina.Messaging.Recoverability.IDelayedRetryStore.DeleteByContextIdAsync(System.Guid recoverabilityContextId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 Encina.Messaging.Recoverability.DelayedRetryScheduler
 Encina.Messaging.Recoverability.DelayedRetryScheduler.DelayedRetryScheduler(Encina.Messaging.Recoverability.IDelayedRetryStore! store, Encina.Messaging.Recoverability.IDelayedRetryMessageFactory! messageFactory, Microsoft.Extensions.Logging.ILogger<Encina.Messaging.Recoverability.DelayedRetryScheduler!>! logger, Encina.Messaging.Serialization.IMessageSerializer! messageSerializer, System.TimeProvider? timeProvider = null) -> void
-Encina.Messaging.Recoverability.DelayedRetryScheduler.ScheduleRetryAsync<TRequest>(TRequest request, Encina.Messaging.Recoverability.RecoverabilityContext! context, System.TimeSpan delay, int delayedRetryAttempt, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
-Encina.Messaging.Recoverability.DelayedRetryScheduler.CancelScheduledRetryAsync(System.Guid recoverabilityContextId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
+Encina.Messaging.Recoverability.DelayedRetryScheduler.ScheduleRetryAsync<TRequest>(TRequest request, Encina.Messaging.Recoverability.RecoverabilityContext! context, System.TimeSpan delay, int delayedRetryAttempt, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
+Encina.Messaging.Recoverability.DelayedRetryScheduler.CancelScheduledRetryAsync(System.Guid recoverabilityContextId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
 Encina.Messaging.Recoverability.DelayedRetryProcessor
 Encina.Messaging.Recoverability.DelayedRetryProcessor.DelayedRetryProcessor(Microsoft.Extensions.DependencyInjection.IServiceScopeFactory! scopeFactory, Microsoft.Extensions.Options.IOptions<Encina.Messaging.Recoverability.RecoverabilityOptions!>! options, Microsoft.Extensions.Logging.ILogger<Encina.Messaging.Recoverability.DelayedRetryProcessor!>! logger, System.TimeProvider? timeProvider = null, Encina.Messaging.DeadLetter.DeadLetterSourceCapture? deadLetterCapture = null) -> void
 Encina.Messaging.Recoverability.DelayedRetryProcessor.ProcessingInterval.get -> System.TimeSpan
@@ -392,8 +392,8 @@ Encina.Messaging.Sagas.LowCeremony.BuiltSagaDefinition<TData>.Steps.get -> Syste
 Encina.Messaging.Sagas.LowCeremony.BuiltSagaDefinition<TData>.Timeout.get -> System.TimeSpan?
 Encina.Messaging.Sagas.LowCeremony.BuiltSagaDefinition<TData>.StepCount.get -> int
 Encina.Messaging.Sagas.LowCeremony.ISagaRunner
-Encina.Messaging.Sagas.LowCeremony.ISagaRunner.RunAsync<TData>(Encina.Messaging.Sagas.LowCeremony.BuiltSagaDefinition<TData>! definition, TData initialData, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, Encina.Messaging.Sagas.LowCeremony.SagaResult<TData>!>>
-Encina.Messaging.Sagas.LowCeremony.ISagaRunner.RunAsync<TData>(Encina.Messaging.Sagas.LowCeremony.BuiltSagaDefinition<TData>! definition, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, Encina.Messaging.Sagas.LowCeremony.SagaResult<TData>!>>
+Encina.Messaging.Sagas.LowCeremony.ISagaRunner.RunAsync<TData>(Encina.Messaging.Sagas.LowCeremony.BuiltSagaDefinition<TData>! definition, TData initialData, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, Encina.Messaging.Sagas.LowCeremony.SagaResult<TData>!>>
+Encina.Messaging.Sagas.LowCeremony.ISagaRunner.RunAsync<TData>(Encina.Messaging.Sagas.LowCeremony.BuiltSagaDefinition<TData>! definition, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, Encina.Messaging.Sagas.LowCeremony.SagaResult<TData>!>>
 Encina.Messaging.Sagas.LowCeremony.SagaDefinition
 Encina.Messaging.Sagas.LowCeremony.SagaDefinition<TData>
 Encina.Messaging.Sagas.LowCeremony.SagaDefinition<TData>.Build() -> Encina.Messaging.Sagas.LowCeremony.BuiltSagaDefinition<TData>!
@@ -405,20 +405,20 @@ Encina.Messaging.Sagas.LowCeremony.SagaResult<TData>.Data.get -> TData
 Encina.Messaging.Sagas.LowCeremony.SagaResult<TData>.SagaId.get -> System.Guid
 Encina.Messaging.Sagas.LowCeremony.SagaResult<TData>.StepsExecuted.get -> int
 Encina.Messaging.Sagas.LowCeremony.SagaRunner
-Encina.Messaging.Sagas.LowCeremony.SagaRunner.RunAsync<TData>(Encina.Messaging.Sagas.LowCeremony.BuiltSagaDefinition<TData>! definition, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, Encina.Messaging.Sagas.LowCeremony.SagaResult<TData>!>>
-Encina.Messaging.Sagas.LowCeremony.SagaRunner.RunAsync<TData>(Encina.Messaging.Sagas.LowCeremony.BuiltSagaDefinition<TData>! definition, TData initialData, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, Encina.Messaging.Sagas.LowCeremony.SagaResult<TData>!>>
+Encina.Messaging.Sagas.LowCeremony.SagaRunner.RunAsync<TData>(Encina.Messaging.Sagas.LowCeremony.BuiltSagaDefinition<TData>! definition, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, Encina.Messaging.Sagas.LowCeremony.SagaResult<TData>!>>
+Encina.Messaging.Sagas.LowCeremony.SagaRunner.RunAsync<TData>(Encina.Messaging.Sagas.LowCeremony.BuiltSagaDefinition<TData>! definition, TData initialData, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, Encina.Messaging.Sagas.LowCeremony.SagaResult<TData>!>>
 Encina.Messaging.Sagas.LowCeremony.SagaRunner.SagaRunner(Encina.Messaging.Sagas.SagaOrchestrator! orchestrator, Encina.IRequestContextAccessor! requestContextAccessor, Microsoft.Extensions.Logging.ILogger<Encina.Messaging.Sagas.LowCeremony.SagaRunner!>! logger) -> void
 Encina.Messaging.Sagas.LowCeremony.SagaStepBuilder<TData>
 Encina.Messaging.Sagas.LowCeremony.SagaStepBuilder<TData>.Build() -> Encina.Messaging.Sagas.LowCeremony.BuiltSagaDefinition<TData>!
 Encina.Messaging.Sagas.LowCeremony.SagaStepBuilder<TData>.Compensate(System.Func<TData, Encina.IRequestContext!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! compensate) -> Encina.Messaging.Sagas.LowCeremony.SagaDefinition<TData>!
 Encina.Messaging.Sagas.LowCeremony.SagaStepBuilder<TData>.Compensate(System.Func<TData, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! compensate) -> Encina.Messaging.Sagas.LowCeremony.SagaDefinition<TData>!
-Encina.Messaging.Sagas.LowCeremony.SagaStepBuilder<TData>.Execute(System.Func<TData, Encina.IRequestContext!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, TData>>>! execute) -> Encina.Messaging.Sagas.LowCeremony.SagaStepBuilder<TData>!
-Encina.Messaging.Sagas.LowCeremony.SagaStepBuilder<TData>.Execute(System.Func<TData, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, TData>>>! execute) -> Encina.Messaging.Sagas.LowCeremony.SagaStepBuilder<TData>!
+Encina.Messaging.Sagas.LowCeremony.SagaStepBuilder<TData>.Execute(System.Func<TData, Encina.IRequestContext!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TData>>>! execute) -> Encina.Messaging.Sagas.LowCeremony.SagaStepBuilder<TData>!
+Encina.Messaging.Sagas.LowCeremony.SagaStepBuilder<TData>.Execute(System.Func<TData, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TData>>>! execute) -> Encina.Messaging.Sagas.LowCeremony.SagaStepBuilder<TData>!
 Encina.Messaging.Sagas.LowCeremony.SagaStepBuilder<TData>.Step(string? stepName = null) -> Encina.Messaging.Sagas.LowCeremony.SagaStepBuilder<TData>!
 Encina.Messaging.Sagas.LowCeremony.SagaStepBuilder<TData>.WithTimeout(System.TimeSpan timeout) -> Encina.Messaging.Sagas.LowCeremony.SagaDefinition<TData>!
 Encina.Messaging.Sagas.LowCeremony.SagaStepDefinition<TData>
 Encina.Messaging.Sagas.LowCeremony.SagaStepDefinition<TData>.Compensate.get -> System.Func<TData, Encina.IRequestContext!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>?
-Encina.Messaging.Sagas.LowCeremony.SagaStepDefinition<TData>.Execute.get -> System.Func<TData, Encina.IRequestContext!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, TData>>>!
+Encina.Messaging.Sagas.LowCeremony.SagaStepDefinition<TData>.Execute.get -> System.Func<TData, Encina.IRequestContext!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TData>>>!
 Encina.Messaging.Sagas.LowCeremony.SagaStepDefinition<TData>.Name.get -> string!
 static Encina.Messaging.Sagas.LowCeremony.SagaDefinition.Create<TData>(string! sagaType) -> Encina.Messaging.Sagas.LowCeremony.SagaDefinition<TData>!
 Encina.Messaging.MessagingConfiguration.UseRoutingSlips.get -> bool
@@ -469,10 +469,10 @@ Encina.Messaging.RoutingSlip.RoutingSlipContext<TData>.ClearRemainingSteps() -> 
 Encina.Messaging.RoutingSlip.RoutingSlipContext<TData>.GetRemainingStepNames() -> System.Collections.Generic.IReadOnlyList<string!>!
 Encina.Messaging.RoutingSlip.RoutingSlipStepDefinition<TData>
 Encina.Messaging.RoutingSlip.RoutingSlipStepDefinition<TData>.Name.get -> string!
-Encina.Messaging.RoutingSlip.RoutingSlipStepDefinition<TData>.Execute.get -> System.Func<TData, Encina.Messaging.RoutingSlip.RoutingSlipContext<TData>!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, TData>>>!
+Encina.Messaging.RoutingSlip.RoutingSlipStepDefinition<TData>.Execute.get -> System.Func<TData, Encina.Messaging.RoutingSlip.RoutingSlipContext<TData>!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TData>>>!
 Encina.Messaging.RoutingSlip.RoutingSlipStepDefinition<TData>.Compensate.get -> System.Func<TData, Encina.Messaging.RoutingSlip.RoutingSlipContext<TData>!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>?
 Encina.Messaging.RoutingSlip.RoutingSlipStepDefinition<TData>.Metadata.get -> System.Collections.Generic.IReadOnlyDictionary<string!, object?>!
-Encina.Messaging.RoutingSlip.RoutingSlipStepDefinition<TData>.RoutingSlipStepDefinition(string! name, System.Func<TData, Encina.Messaging.RoutingSlip.RoutingSlipContext<TData>!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, TData>>>! execute, System.Func<TData, Encina.Messaging.RoutingSlip.RoutingSlipContext<TData>!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? compensate = null, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? metadata = null) -> void
+Encina.Messaging.RoutingSlip.RoutingSlipStepDefinition<TData>.RoutingSlipStepDefinition(string! name, System.Func<TData, Encina.Messaging.RoutingSlip.RoutingSlipContext<TData>!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TData>>>! execute, System.Func<TData, Encina.Messaging.RoutingSlip.RoutingSlipContext<TData>!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? compensate = null, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? metadata = null) -> void
 Encina.Messaging.RoutingSlip.RoutingSlipActivityEntry<TData>
 Encina.Messaging.RoutingSlip.RoutingSlipActivityEntry<TData>.StepName.get -> string!
 Encina.Messaging.RoutingSlip.RoutingSlipActivityEntry<TData>.DataAfterExecution.get -> TData
@@ -505,9 +505,9 @@ Encina.Messaging.RoutingSlip.BuiltRoutingSlipDefinition<TData>.OnCompletion.get 
 Encina.Messaging.RoutingSlip.BuiltRoutingSlipDefinition<TData>.Timeout.get -> System.TimeSpan?
 Encina.Messaging.RoutingSlip.BuiltRoutingSlipDefinition<TData>.InitialStepCount.get -> int
 Encina.Messaging.RoutingSlip.RoutingSlipStepBuilder<TData>
-Encina.Messaging.RoutingSlip.RoutingSlipStepBuilder<TData>.Execute(System.Func<TData, Encina.Messaging.RoutingSlip.RoutingSlipContext<TData>!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, TData>>>! execute) -> Encina.Messaging.RoutingSlip.RoutingSlipStepBuilder<TData>!
-Encina.Messaging.RoutingSlip.RoutingSlipStepBuilder<TData>.Execute(System.Func<TData, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, TData>>>! execute) -> Encina.Messaging.RoutingSlip.RoutingSlipStepBuilder<TData>!
-Encina.Messaging.RoutingSlip.RoutingSlipStepBuilder<TData>.Execute(System.Func<TData, LanguageExt.Either<Encina.EncinaError, TData>>! execute) -> Encina.Messaging.RoutingSlip.RoutingSlipStepBuilder<TData>!
+Encina.Messaging.RoutingSlip.RoutingSlipStepBuilder<TData>.Execute(System.Func<TData, Encina.Messaging.RoutingSlip.RoutingSlipContext<TData>!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TData>>>! execute) -> Encina.Messaging.RoutingSlip.RoutingSlipStepBuilder<TData>!
+Encina.Messaging.RoutingSlip.RoutingSlipStepBuilder<TData>.Execute(System.Func<TData, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TData>>>! execute) -> Encina.Messaging.RoutingSlip.RoutingSlipStepBuilder<TData>!
+Encina.Messaging.RoutingSlip.RoutingSlipStepBuilder<TData>.Execute(System.Func<TData, LanguageExt.Either<Encina.EncinaError!, TData>>! execute) -> Encina.Messaging.RoutingSlip.RoutingSlipStepBuilder<TData>!
 Encina.Messaging.RoutingSlip.RoutingSlipStepBuilder<TData>.Compensate(System.Func<TData, Encina.Messaging.RoutingSlip.RoutingSlipContext<TData>!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! compensate) -> Encina.Messaging.RoutingSlip.RoutingSlipStepBuilder<TData>!
 Encina.Messaging.RoutingSlip.RoutingSlipStepBuilder<TData>.Compensate(System.Func<TData, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! compensate) -> Encina.Messaging.RoutingSlip.RoutingSlipStepBuilder<TData>!
 Encina.Messaging.RoutingSlip.RoutingSlipStepBuilder<TData>.Compensate(System.Action<TData>! compensate) -> Encina.Messaging.RoutingSlip.RoutingSlipStepBuilder<TData>!
@@ -517,12 +517,12 @@ Encina.Messaging.RoutingSlip.RoutingSlipStepBuilder<TData>.OnCompletion(System.F
 Encina.Messaging.RoutingSlip.RoutingSlipStepBuilder<TData>.WithTimeout(System.TimeSpan timeout) -> Encina.Messaging.RoutingSlip.RoutingSlipBuilder<TData>!
 Encina.Messaging.RoutingSlip.RoutingSlipStepBuilder<TData>.Build() -> Encina.Messaging.RoutingSlip.BuiltRoutingSlipDefinition<TData>!
 Encina.Messaging.RoutingSlip.IRoutingSlipRunner
-Encina.Messaging.RoutingSlip.IRoutingSlipRunner.RunAsync<TData>(Encina.Messaging.RoutingSlip.BuiltRoutingSlipDefinition<TData>! definition, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, Encina.Messaging.RoutingSlip.RoutingSlipResult<TData>!>>
-Encina.Messaging.RoutingSlip.IRoutingSlipRunner.RunAsync<TData>(Encina.Messaging.RoutingSlip.BuiltRoutingSlipDefinition<TData>! definition, TData initialData, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, Encina.Messaging.RoutingSlip.RoutingSlipResult<TData>!>>
+Encina.Messaging.RoutingSlip.IRoutingSlipRunner.RunAsync<TData>(Encina.Messaging.RoutingSlip.BuiltRoutingSlipDefinition<TData>! definition, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, Encina.Messaging.RoutingSlip.RoutingSlipResult<TData>!>>
+Encina.Messaging.RoutingSlip.IRoutingSlipRunner.RunAsync<TData>(Encina.Messaging.RoutingSlip.BuiltRoutingSlipDefinition<TData>! definition, TData initialData, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, Encina.Messaging.RoutingSlip.RoutingSlipResult<TData>!>>
 Encina.Messaging.RoutingSlip.RoutingSlipRunner
 Encina.Messaging.RoutingSlip.RoutingSlipRunner.RoutingSlipRunner(Encina.IRequestContextAccessor! requestContextAccessor, Encina.Messaging.RoutingSlip.RoutingSlipOptions! options, Microsoft.Extensions.Logging.ILogger<Encina.Messaging.RoutingSlip.RoutingSlipRunner!>! logger, System.TimeProvider? timeProvider = null) -> void
-Encina.Messaging.RoutingSlip.RoutingSlipRunner.RunAsync<TData>(Encina.Messaging.RoutingSlip.BuiltRoutingSlipDefinition<TData>! definition, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, Encina.Messaging.RoutingSlip.RoutingSlipResult<TData>!>>
-Encina.Messaging.RoutingSlip.RoutingSlipRunner.RunAsync<TData>(Encina.Messaging.RoutingSlip.BuiltRoutingSlipDefinition<TData>! definition, TData initialData, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, Encina.Messaging.RoutingSlip.RoutingSlipResult<TData>!>>
+Encina.Messaging.RoutingSlip.RoutingSlipRunner.RunAsync<TData>(Encina.Messaging.RoutingSlip.BuiltRoutingSlipDefinition<TData>! definition, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, Encina.Messaging.RoutingSlip.RoutingSlipResult<TData>!>>
+Encina.Messaging.RoutingSlip.RoutingSlipRunner.RunAsync<TData>(Encina.Messaging.RoutingSlip.BuiltRoutingSlipDefinition<TData>! definition, TData initialData, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, Encina.Messaging.RoutingSlip.RoutingSlipResult<TData>!>>
 Encina.Messaging.ReadWriteSeparation.DatabaseIntent
 Encina.Messaging.ReadWriteSeparation.DatabaseIntent.ForceWrite = 2 -> Encina.Messaging.ReadWriteSeparation.DatabaseIntent
 Encina.Messaging.ReadWriteSeparation.DatabaseIntent.Read = 1 -> Encina.Messaging.ReadWriteSeparation.DatabaseIntent
@@ -790,10 +790,10 @@ Encina.Messaging.Scheduling.ExponentialBackoffRetryPolicy.ExponentialBackoffRetr
 Encina.Messaging.Scheduling.ExponentialBackoffRetryPolicy.Compute(int retryCount, int maxRetries, System.DateTime nowUtc) -> Encina.Messaging.Scheduling.RetryDecision!
 const Encina.Messaging.Scheduling.SchedulingErrorCodes.UnknownRequestShape = "scheduling.unknown_request_shape" -> string!
 Encina.Messaging.Scheduling.IScheduledMessageDispatcher
-Encina.Messaging.Scheduling.IScheduledMessageDispatcher.DispatchAsync(System.Type! requestType, object! request, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>
+Encina.Messaging.Scheduling.IScheduledMessageDispatcher.DispatchAsync(System.Type! requestType, object! request, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>
 Encina.Messaging.Scheduling.CompiledExpressionScheduledMessageDispatcher
 Encina.Messaging.Scheduling.CompiledExpressionScheduledMessageDispatcher.CompiledExpressionScheduledMessageDispatcher(Encina.IEncina! encina) -> void
-Encina.Messaging.Scheduling.CompiledExpressionScheduledMessageDispatcher.DispatchAsync(System.Type! requestType, object! request, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>
+Encina.Messaging.Scheduling.CompiledExpressionScheduledMessageDispatcher.DispatchAsync(System.Type! requestType, object! request, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>
 Encina.Messaging.Scheduling.ScheduledMessageProcessor
 Encina.Messaging.Scheduling.ScheduledMessageProcessor.ScheduledMessageProcessor(System.IServiceProvider! serviceProvider, Encina.Messaging.Scheduling.SchedulingOptions! options, Microsoft.Extensions.Logging.ILogger<Encina.Messaging.Scheduling.ScheduledMessageProcessor!>! logger, System.TimeProvider? timeProvider = null) -> void
 static Encina.Messaging.MessagingLog.OutboxMessageRetriesExhausted(Microsoft.Extensions.Logging.ILogger! logger, System.Exception? exception, System.Guid messageId, string! notificationType, int retryCount, string! errorCode, string! lastFailureReason) -> void
@@ -813,13 +813,13 @@ Encina.Messaging.Health.OutboxHealthCheckOptions.ExhaustedMessageCriticalThresho
 Encina.Messaging.Health.OutboxHealthCheckOptions.ExhaustedMessageCriticalThreshold.set -> void
 Encina.Messaging.Health.OutboxHealthCheckOptions.ExhaustedMessageWarningThreshold.get -> int
 Encina.Messaging.Health.OutboxHealthCheckOptions.ExhaustedMessageWarningThreshold.set -> void
-Encina.Messaging.Outbox.IOutboxStore.GetExhaustedCountAsync(int maxRetries, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, int>>!
-Encina.Messaging.Outbox.IOutboxStore.GetPendingCountAsync(int maxRetries, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, int>>!
-Encina.Messaging.Outbox.IOutboxStore.RequeueExhaustedAsync(int maxRetries, System.Collections.Generic.IReadOnlyCollection<System.Guid>? messageIds, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, int>>!
-Encina.Messaging.Outbox.IOutboxStore.MarkAsExhaustedAsync(System.Guid messageId, string! errorMessage, int maxRetries, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
-Encina.Messaging.Outbox.OutboxOrchestrator.GetExhaustedCountAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, int>>!
-Encina.Messaging.Outbox.OutboxOrchestrator.RequeueExhaustedAsync(System.Collections.Generic.IEnumerable<System.Guid>! messageIds, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, int>>!
-Encina.Messaging.Outbox.OutboxOrchestrator.RequeueExhaustedAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, int>>!
+Encina.Messaging.Outbox.IOutboxStore.GetExhaustedCountAsync(int maxRetries, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, int>>!
+Encina.Messaging.Outbox.IOutboxStore.GetPendingCountAsync(int maxRetries, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, int>>!
+Encina.Messaging.Outbox.IOutboxStore.RequeueExhaustedAsync(int maxRetries, System.Collections.Generic.IReadOnlyCollection<System.Guid>? messageIds, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, int>>!
+Encina.Messaging.Outbox.IOutboxStore.MarkAsExhaustedAsync(System.Guid messageId, string! errorMessage, int maxRetries, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
+Encina.Messaging.Outbox.OutboxOrchestrator.GetExhaustedCountAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, int>>!
+Encina.Messaging.Outbox.OutboxOrchestrator.RequeueExhaustedAsync(System.Collections.Generic.IEnumerable<System.Guid>! messageIds, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, int>>!
+Encina.Messaging.Outbox.OutboxOrchestrator.RequeueExhaustedAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, int>>!
 static Encina.Messaging.MessagingLog.OutboxExhaustedMessagesRequeued(Microsoft.Extensions.Logging.ILogger! logger, int requeuedCount, string! requeueScope) -> void
 static Encina.Messaging.MessagingLog.OutboxBatchSaveFailed(Microsoft.Extensions.Logging.ILogger! logger, int messageCount, string! errorCode) -> void
 static Encina.Messaging.MessagingLog.OutboxMessageOutcomeNotRecorded(Microsoft.Extensions.Logging.ILogger! logger, string! operation, System.Guid messageId, string! errorCode) -> void
@@ -851,14 +851,14 @@ const Encina.Messaging.DeadLetter.DeadLetterErrorCodes.CaptureFailed = "dlq.capt
 const Encina.Messaging.DeadLetter.DeadLetterErrorCodes.CaptureRejected = "dlq.capture_rejected" -> string!
 const Encina.Messaging.DeadLetter.DeadLetterErrorCodes.NotConfigured = "dlq.not_configured" -> string!
 const Encina.Messaging.DeadLetter.DeadLetterErrorCodes.SourceMessageIdRequired = "dlq.source_message_id_required" -> string!
-Encina.Messaging.DeadLetter.DeadLetterOrchestrator.AddSerializedAsync(string! requestType, string! requestContent, Encina.Messaging.DeadLetter.DeadLetterContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, Encina.Messaging.DeadLetter.IDeadLetterMessage!>>!
+Encina.Messaging.DeadLetter.DeadLetterOrchestrator.AddSerializedAsync(string! requestType, string! requestContent, Encina.Messaging.DeadLetter.DeadLetterContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, Encina.Messaging.DeadLetter.IDeadLetterMessage!>>!
 Encina.Messaging.DeadLetter.DeadLetterSourceCapture
 Encina.Messaging.DeadLetter.DeadLetterSourceCapture.DeadLetterSourceCapture(Microsoft.Extensions.DependencyInjection.IServiceScopeFactory! scopeFactory, Encina.Messaging.DeadLetter.DeadLetterOptions! options, Microsoft.Extensions.Logging.ILogger<Encina.Messaging.DeadLetter.DeadLetterSourceCapture!>! logger) -> void
 Encina.Messaging.DeadLetter.DeadLetterSourceCapture.IsEnabledFor(string! sourcePattern) -> bool
-static Encina.Messaging.DeadLetter.DeadLetterSourceCapture.IsRetryable(Encina.EncinaError error) -> bool
-Encina.Messaging.DeadLetter.DeadLetterSourceCapture.CaptureAsync(object! request, Encina.Messaging.DeadLetter.DeadLetterContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
-Encina.Messaging.DeadLetter.DeadLetterSourceCapture.CaptureSerializedAsync(string! requestType, string! requestContent, Encina.Messaging.DeadLetter.DeadLetterContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
-Encina.Messaging.DeadLetter.DeadLetterSourceCapture.CaptureFailedMessageAsync(Encina.Messaging.Recoverability.FailedMessage! failedMessage, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
+static Encina.Messaging.DeadLetter.DeadLetterSourceCapture.IsRetryable(Encina.EncinaError! error) -> bool
+Encina.Messaging.DeadLetter.DeadLetterSourceCapture.CaptureAsync(object! request, Encina.Messaging.DeadLetter.DeadLetterContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
+Encina.Messaging.DeadLetter.DeadLetterSourceCapture.CaptureSerializedAsync(string! requestType, string! requestContent, Encina.Messaging.DeadLetter.DeadLetterContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
+Encina.Messaging.DeadLetter.DeadLetterSourceCapture.CaptureFailedMessageAsync(Encina.Messaging.Recoverability.FailedMessage! failedMessage, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
 const Encina.Messaging.DeadLetter.DeadLetterErrorCodes.ReplaySucceeded = "success" -> string!
 const Encina.Messaging.DeadLetter.DeadLetterErrorCodes.ClaimFailed = "dlq.claim_failed" -> string!
 const Encina.Messaging.DeadLetter.DeadLetterErrorCodes.GetFailed = "dlq.get_failed" -> string!
@@ -881,8 +881,8 @@ Encina.Messaging.Transactions.DbLease.Transaction.get -> System.Data.IDbTransact
 static Encina.Messaging.Transactions.DbLease.Enlisted(System.Data.IDbConnection! connection, Encina.Messaging.Transactions.IDbTransactionAccessor? accessor) -> Encina.Messaging.Transactions.DbLease!
 static Encina.Messaging.Transactions.DbLease.IndependentAsync(System.Data.IDbConnection! connection, Encina.Messaging.Transactions.IDbTransactionAccessor? accessor, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Encina.Messaging.Transactions.DbLease!>!
 Encina.Messaging.Transactions.DbTransactionAccessor
-Encina.Messaging.Transactions.DbTransactionAccessor.BeginOrJoinAsync(System.Data.IsolationLevel? isolationLevel, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, Encina.Messaging.Transactions.IDbTransactionLease!>>
-Encina.Messaging.Transactions.DbTransactionAccessor.BeginOrJoinAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, Encina.Messaging.Transactions.ITransactionLease!>>
+Encina.Messaging.Transactions.DbTransactionAccessor.BeginOrJoinAsync(System.Data.IsolationLevel? isolationLevel, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, Encina.Messaging.Transactions.IDbTransactionLease!>>
+Encina.Messaging.Transactions.DbTransactionAccessor.BeginOrJoinAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, Encina.Messaging.Transactions.ITransactionLease!>>
 Encina.Messaging.Transactions.DbTransactionAccessor.Connection.get -> System.Data.IDbConnection!
 Encina.Messaging.Transactions.DbTransactionAccessor.Current.get -> System.Data.IDbTransaction?
 Encina.Messaging.Transactions.DbTransactionAccessor.DbTransactionAccessor(System.Data.IDbConnection! connection, Microsoft.Extensions.Logging.ILogger<Encina.Messaging.Transactions.DbTransactionAccessor!>! logger) -> void
@@ -891,17 +891,17 @@ Encina.Messaging.Transactions.DbTransactionAccessor.DisposeAsync() -> System.Thr
 Encina.Messaging.Transactions.DbTransactionAccessor.DbSystem.get -> string!
 Encina.Messaging.Transactions.DbTransactionAccessor.HasActiveTransaction.get -> bool
 Encina.Messaging.Transactions.IDbTransactionAccessor
-Encina.Messaging.Transactions.IDbTransactionAccessor.BeginOrJoinAsync(System.Data.IsolationLevel? isolationLevel, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, Encina.Messaging.Transactions.IDbTransactionLease!>>
+Encina.Messaging.Transactions.IDbTransactionAccessor.BeginOrJoinAsync(System.Data.IsolationLevel? isolationLevel, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, Encina.Messaging.Transactions.IDbTransactionLease!>>
 Encina.Messaging.Transactions.IDbTransactionAccessor.Connection.get -> System.Data.IDbConnection!
 Encina.Messaging.Transactions.IDbTransactionAccessor.Current.get -> System.Data.IDbTransaction?
 Encina.Messaging.Transactions.IDbTransactionLease
 Encina.Messaging.Transactions.IDbTransactionLease.Transaction.get -> System.Data.IDbTransaction!
 Encina.Messaging.Transactions.ITransactionLease
-Encina.Messaging.Transactions.ITransactionLease.CommitAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>
+Encina.Messaging.Transactions.ITransactionLease.CommitAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>
 Encina.Messaging.Transactions.ITransactionLease.IsOwner.get -> bool
 Encina.Messaging.Transactions.ITransactionLease.RollbackAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 Encina.Messaging.Transactions.ITransactionLeaseSource
-Encina.Messaging.Transactions.ITransactionLeaseSource.BeginOrJoinAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, Encina.Messaging.Transactions.ITransactionLease!>>
+Encina.Messaging.Transactions.ITransactionLeaseSource.BeginOrJoinAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, Encina.Messaging.Transactions.ITransactionLease!>>
 Encina.Messaging.Transactions.ITransactionLeaseSource.DbSystem.get -> string!
 Encina.Messaging.Transactions.ITransactionLeaseSource.HasActiveTransaction.get -> bool
 Encina.Messaging.Transactions.TransactionErrors
@@ -912,15 +912,15 @@ const Encina.Messaging.Transactions.TransactionErrors.LeaseDisposedCode = "trans
 const Encina.Messaging.Transactions.TransactionErrors.NotSupportedCode = "transaction.not_supported" -> string!
 const Encina.Messaging.Transactions.TransactionErrors.RollbackOnlyCode = "transaction.rollback_only" -> string!
 const Encina.Messaging.Transactions.TransactionErrors.ErrorLabelDetailKey = "errorLabel" -> string!
-static Encina.Messaging.Transactions.TransactionErrors.BeginFailed(System.Exception! exception) -> Encina.EncinaError
-static Encina.Messaging.Transactions.TransactionErrors.CommitFailed(System.Exception! exception) -> Encina.EncinaError
-static Encina.Messaging.Transactions.TransactionErrors.CommitFailed(System.Exception! exception, string? errorLabel) -> Encina.EncinaError
-static Encina.Messaging.Transactions.TransactionErrors.IsolationLevelMismatch(System.Data.IsolationLevel requested, System.Data.IsolationLevel active) -> Encina.EncinaError
-static Encina.Messaging.Transactions.TransactionErrors.LeaseDisposed() -> Encina.EncinaError
-static Encina.Messaging.Transactions.TransactionErrors.NotSupported(System.Type! connectionType) -> Encina.EncinaError
-static Encina.Messaging.Transactions.TransactionErrors.RollbackOnly() -> Encina.EncinaError
+static Encina.Messaging.Transactions.TransactionErrors.BeginFailed(System.Exception! exception) -> Encina.EncinaError!
+static Encina.Messaging.Transactions.TransactionErrors.CommitFailed(System.Exception! exception) -> Encina.EncinaError!
+static Encina.Messaging.Transactions.TransactionErrors.CommitFailed(System.Exception! exception, string? errorLabel) -> Encina.EncinaError!
+static Encina.Messaging.Transactions.TransactionErrors.IsolationLevelMismatch(System.Data.IsolationLevel requested, System.Data.IsolationLevel active) -> Encina.EncinaError!
+static Encina.Messaging.Transactions.TransactionErrors.LeaseDisposed() -> Encina.EncinaError!
+static Encina.Messaging.Transactions.TransactionErrors.NotSupported(System.Type! connectionType) -> Encina.EncinaError!
+static Encina.Messaging.Transactions.TransactionErrors.RollbackOnly() -> Encina.EncinaError!
 Encina.Messaging.Outbox.TransactionalOutboxPipelineBehavior<TRequest, TResponse>
-Encina.Messaging.Outbox.TransactionalOutboxPipelineBehavior<TRequest, TResponse>.Handle(TRequest request, Encina.IRequestContext! context, Encina.RequestHandlerCallback<TResponse>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, TResponse>>
+Encina.Messaging.Outbox.TransactionalOutboxPipelineBehavior<TRequest, TResponse>.Handle(TRequest request, Encina.IRequestContext! context, Encina.RequestHandlerCallback<TResponse>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TResponse>>
 Encina.Messaging.Outbox.TransactionalOutboxPipelineBehavior<TRequest, TResponse>.TransactionalOutboxPipelineBehavior(Encina.Messaging.Transactions.ITransactionLeaseSource! transactionSource, Encina.Messaging.Outbox.IOutboxStore! outboxStore, Encina.Messaging.Outbox.IOutboxMessageFactory! messageFactory, Encina.Messaging.Serialization.IMessageSerializer! messageSerializer, Microsoft.Extensions.Logging.ILogger<Encina.Messaging.Outbox.TransactionalOutboxPipelineBehavior<TRequest, TResponse>!>! logger, System.TimeProvider? timeProvider = null) -> void
 static Encina.Messaging.MessagingLog.TransactionJoined(Microsoft.Extensions.Logging.ILogger! logger, int joinDepth) -> void
 static Encina.Messaging.MessagingLog.TransactionMarkedRollbackOnly(Microsoft.Extensions.Logging.ILogger! logger) -> void
