@@ -109,6 +109,17 @@ public sealed class EncinaErrorShapeTests
     }
 
     [Fact]
+    public void Equals_SameMessageDifferentExceptionTypes_AreEqualBecauseLanguageExtComparesExceptionsByMessage()
+    {
+        // Pins the observed behaviour: LanguageExt's Option<Exception> compares the wrapped exceptions by
+        // message, so the exception type does not take part in equality.
+        var left = EncinaError.New("same", new TimeoutException("shared"));
+        var right = EncinaError.New("same", new InvalidOperationException("shared"));
+
+        left.ShouldBe(right);
+    }
+
+    [Fact]
     public void ContainingRecord_ToString_PrintsNoMessage()
     {
         var failure = new ShardFailure("shard-1", EncinaError.New(KnownMessage));
