@@ -25,7 +25,7 @@
 
 **What is missing, by reading the code.** A refused request leaves a counter increment and a log line, both without actor, time or correlation, and neither queryable by an auditor ("which requests were refused for crossing a tenant boundary, for which actor and when"). GDPR Art. 5(2) accountability and SPEC-002 REQ-061 / AC-043 (no operation of tenant A reaches a record of tenant B) are served by recording each refused crossing; the specification does not itself require a denial event, and the issue says so.
 
-**Scope.** `ITenantBoundaryAuditSink`, `TenantBoundaryDenial` and `TenantBoundaryControl` in the core assembly; the failure-handling helper `TenantBoundaryAuditExtensions.TryRecordDeniedAsync`; one counter and two log messages in a new EventId range; the adapter `OperationAuditTenantBoundarySink` over `IOperationAuditStore` and its registration; the calls from the three Tenancy behaviors (and their stream twins) and the dispatch guard; tests of every type the issue lists; documentation. **Out of scope**: the four controls themselves (their plans), the audit store gate of #798, the audited platform-operator path (#3748), durable retry of a failed audit write (follow-up issue file `tenant-boundary-audit-durable-retry`), a per-tenant retention of audit rows (#798's follow-up).
+**Scope.** `ITenantBoundaryAuditSink`, `TenantBoundaryDenial` and `TenantBoundaryControl` in the core assembly; the failure-handling helper `TenantBoundaryAuditExtensions.TryRecordDeniedAsync`; one counter and two log messages in a new EventId range; the adapter `OperationAuditTenantBoundarySink` over `IOperationAuditStore` and its registration; the calls from the three Tenancy behaviors (and their stream twins) and the dispatch guard; tests of every type the issue lists; documentation. **Out of scope**: the four controls themselves (their plans), the audit store gate of #798, the audited platform-operator path (#3748), durable retry of a failed audit write (follow-up issue #5009), a per-tenant retention of audit rows (#798's follow-up).
 
 **Affected packages**: `Encina` (core contract, helper, counter, log, EventId range), `Encina.Security.Audit` (adapter and registration, subject to Design Choices 1 and 3), `Encina.Tenancy` (the three behaviors and their stream twins call the helper), `Encina.Messaging` (the dispatch guard calls the helper). **Provider category**: Database (10), through the existing `IOperationAuditStore`; no new store and no provider-specific code, so the adapter is proven on all 10 providers by integration tests rather than re-implemented (see the Provider Matrix in Phase 4).
 
@@ -656,7 +656,7 @@ REFERENCE FILES:
 | 3 | Structured Logging | ✅ | `TenantBoundaryAuditLog`, EventIds 53500-53501 in the new `TenantBoundaryAudit` range, codes and exception types only. |
 | 4 | Health Checks | ❌ | The audit store has its own health check (`OperationAuditStoreHealthCheck`); the sink adds no dependency of its own. |
 | 5 | Validation | ❌ | The record is built by trusted internal controls from constants and the request context, not from external input. |
-| 6 | Resilience | ⏭️ | A failed write is counted and logged but not retried; durable retry of a lost boundary audit is the follow-up issue file `tenant-boundary-audit-durable-retry` (artifacts/issues/tenant-boundary-audit-durable-retry.md, opened by the orchestrator). The store applies its own policy meanwhile. |
+| 6 | Resilience | ⏭️ | A failed write is counted and logged but not retried; durable retry of a lost boundary audit is the follow-up issue #5009. The store applies its own policy meanwhile. |
 | 7 | Distributed Locks | ❌ | No shared state is updated: one append per denial. |
 | 8 | Transactions | ❌ | A denied operation opens no transaction; the audit write is the store's own atomic call. |
 | 9 | Idempotency | ❌ | A refused attempt is an event, not a unit of work: a replay produces a second entry by design (Design Choice 9). |
@@ -673,7 +673,7 @@ REFERENCE FILES:
 | #346, #338, #304, #125 (the four controls) | plans merged, code not started | PRs 4997-A, B and C do not need them; PRs 4997-D1 and D2 do, and each wires only the controls already merged |
 | #125 `ITenantDispatchGuard` shape | planned with a synchronous `Check` | Design Choice 5 B edits that interface. The maintainer answers Design Choice 5 before PR 125-A starts and the #125 plan is amended in the same step; otherwise PR 125-A is built with `Check` and every call site is rewritten later |
 | #798 write gate (stamping of the ambient tenant, untenanted-writes counter and log) | plan merged, code not started | Design Choice 2: the stamp overwrites a `null` tenant for `tenant_not_found` and `tenant_suspended`, and each tenantless gate row would be counted as an untenanted write |
-| Audit write failure retry | not built | follow-up issue file `tenant-boundary-audit-durable-retry`, opened and cited by its number before this plan merges |
+| Audit write failure retry | not built | follow-up issue #5009 |
 | #798 Design Choice 6 (tenantless audit write) | plan merged, answer pending | decides whether the null-tenant rows of the gate and validation are stored or fail through the audit-failure path (Design Choice 2) |
 | #1257 (`ITenantScopeResolver`) | plan merged, code not started | the controls depend on it, not this plan |
 | #3748 (platform-operator path) | open, `needs-decision` | not a dependency; it will write its own entries through `IOperationAuditStore` |
@@ -693,5 +693,5 @@ REFERENCE FILES:
    - **PR 4997-D1a, D1b, D1c** (Tenancy wiring, one pull request per control, each after its control lands: gate, validation, ownership): each is the behavior and its stream twin, their two unit test files, the guard test file and, for the first one, the DI test edit: 5 to 6 files.
    - **PR 4997-D2a, D2b, D2c** (dispatch guard, after #125 lands): D2a the interface, the guard, their unit and guard tests and the PublicAPI line, plus the outbox call site; D2b the scheduling and retry call sites with tests; D2c the inbox and saga call sites with their tests and fakes. Changing `Check` to `CheckAsync` touches every #125 test and fake guard, so the worker recounts by grep and splits further when a pull request would pass 15 files.
    - **PR 4997-E** (documentation and the load and benchmark justifications): `multi-tenancy.md`, the Audit README, the configuration guide entry, `TenantBoundaryAudit.md` for load and for benchmark, `4997-tenant-boundary-audit.added.md`: 6 files.
-3. Open the follow-up issue `tenant-boundary-audit-durable-retry` (artifacts/issues/tenant-boundary-audit-durable-retry.md).
+3. The follow-up issue on durable retry is #5009.
 4. Link this plan from #4997.
