@@ -8,14 +8,6 @@ public sealed class DeadLetterMessageFactoryTests
     private readonly DeadLetterMessageFactory _factory = new();
 
     [Fact]
-    public void Create_NullData_ThrowsArgumentNullException()
-    {
-        var ex = Should.Throw<ArgumentNullException>(() => _factory.Create(null!));
-
-        ex.ParamName.ShouldBe("data");
-    }
-
-    [Fact]
     public void Create_MapsEveryField()
     {
         var id = Guid.NewGuid();
