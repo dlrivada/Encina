@@ -219,7 +219,51 @@ public class NIS2CompliancePipelineBehaviorTests
         // Assert
         result.IsLeft.ShouldBeTrue();
         var error = (EncinaError)result;
-        error.GetCode().IfNone(string.Empty).ShouldBe(NIS2Errors.PipelineBlockedCode);
+        error.GetCode().IfNone(string.Empty).ShouldBe(NIS2Errors.SupplyChainBlockedCode);
+        error.GetCategory().ShouldBe(ErrorCategory.Forbidden);
+    }
+
+    [Fact]
+    public async Task Handle_SupplyChainCheck_RiskySupplier_BlockMode_AuditsTheDenialCode()
+    {
+        // Arrange
+        var recorded = new TaskCompletionSource<OperationAuditEntry>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var behavior = CreateSupplyChainBehavior(
+            NIS2EnforcementMode.Block, CreateStore(recorded, Right<EncinaError, Unit>(Unit.Default)), new SignalingLogger(0));
+        _supplyChainValidator
+            .ValidateSupplierForOperationAsync("supplier-1", Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, bool>(false));
+
+        // Act
+        await behavior.Handle(
+            new SupplyChainRequest(), RequestContext.CreateForTest(), NextReturning(Unit.Default), CancellationToken.None);
+        var entry = await recorded.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        // Assert
+        ((string)entry.Metadata["nis2.action_taken"]!).ShouldContain(NIS2Errors.SupplyChainBlockedCode);
+    }
+
+    [Fact]
+    public async Task Handle_SupplyChainCheck_UnregisteredSupplier_DefaultValidator_ReturnsSupplierNotFound()
+    {
+        // Arrange: the real default validator with no registered supplier
+        var options = CreateOptions(NIS2EnforcementMode.Block);
+        var behavior = new NIS2CompliancePipelineBehavior<SupplyChainRequest, Unit>(
+            _mfaEnforcer,
+            new DefaultSupplyChainSecurityValidator(Options.Create(options), TimeProvider.System),
+            Options.Create(options),
+            _serviceProvider,
+            NullLogger<NIS2CompliancePipelineBehavior<SupplyChainRequest, Unit>>.Instance);
+
+        // Act
+        var result = await behavior.Handle(
+            new SupplyChainRequest(), RequestContext.CreateForTest(), NextReturning(Unit.Default), CancellationToken.None);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        var error = (EncinaError)result;
+        error.GetCode().IfNone(string.Empty).ShouldBe(NIS2Errors.SupplierNotFoundCode);
+        error.GetCategory().ShouldBe(ErrorCategory.Internal);
     }
 
     [Fact]
@@ -360,8 +404,10 @@ public class NIS2CompliancePipelineBehaviorTests
         // Assert
         result.IsLeft.ShouldBeTrue();
         var error = (EncinaError)result;
-        error.GetCode().IfNone(string.Empty).ShouldBe(NIS2Errors.PipelineBlockedCode);
-        error.Message.ShouldContain(nameof(InvalidOperationException));
+        error.GetCode().IfNone(string.Empty).ShouldBe(NIS2Errors.CheckFailedCode);
+        error.GetCategory().ShouldBe(ErrorCategory.Internal);
+        error.Exception.Match(Some: ex => ex.ShouldBeOfType<InvalidOperationException>(), None: () => null!)
+            .ShouldNotBeNull();
         error.Message.ShouldNotContain("MFA service unavailable");
     }
 

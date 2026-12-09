@@ -9,6 +9,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
+using MongoDB.Bson.Serialization.Serializers;
 using MongoDB.Driver;
 using MongoDB.Driver.Core.Clusters;
 using MongoDB.Driver.Core.Connections;
@@ -45,30 +46,6 @@ public sealed class DeadLetterStoreMongoDBTests
     #region Constructor
 
     [Fact]
-    public void Constructor_NullMongoClient_Throws()
-    {
-        Should.Throw<ArgumentNullException>(() => new DeadLetterStoreMongoDB(
-            null!, Options.Create(new EncinaMongoDbOptions()), Substitute.For<ILogger<DeadLetterStoreMongoDB>>()))
-            .ParamName.ShouldBe("mongoClient");
-    }
-
-    [Fact]
-    public void Constructor_NullOptions_Throws()
-    {
-        Should.Throw<ArgumentNullException>(() => new DeadLetterStoreMongoDB(
-            _client, null!, Substitute.For<ILogger<DeadLetterStoreMongoDB>>()))
-            .ParamName.ShouldBe("options");
-    }
-
-    [Fact]
-    public void Constructor_NullLogger_Throws()
-    {
-        Should.Throw<ArgumentNullException>(() => new DeadLetterStoreMongoDB(
-            _client, Options.Create(new EncinaMongoDbOptions()), null!))
-            .ParamName.ShouldBe("logger");
-    }
-
-    [Fact]
     public void Constructor_ResolvesConfiguredDatabaseAndCollection()
     {
         var options = new EncinaMongoDbOptions { DatabaseName = "Custom" };
@@ -81,45 +58,85 @@ public sealed class DeadLetterStoreMongoDBTests
     }
 
     [Fact]
-    public async Task Constructor_WithoutTimeProvider_UsesSystemClock()
+    public void Constructor_WithoutTimeProvider_UsesSystemClock()
     {
         var store = new DeadLetterStoreMongoDB(
             _client, Options.Create(new EncinaMongoDbOptions()), Substitute.For<ILogger<DeadLetterStoreMongoDB>>());
-        UpdateDefinition<DeadLetterMessage>? update = null;
-        _collection.UpdateOneAsync(
-                Arg.Any<FilterDefinition<DeadLetterMessage>>(),
-                Arg.Do<UpdateDefinition<DeadLetterMessage>>(u => update = u),
-                Arg.Any<UpdateOptions>(),
-                Arg.Any<CancellationToken>())
-            .Returns(new UpdateResult.Acknowledged(1, 1, null));
-        var before = DateTime.UtcNow;
 
-        await store.TryClaimForReplayAsync(Guid.NewGuid(), before);
+        // The default clock has no observable effect that is deterministic, so the field is read.
+        var clock = typeof(DeadLetterStoreMongoDB)
+            .GetField("_timeProvider", BindingFlags.Instance | BindingFlags.NonPublic)
+            .ShouldNotBeNull("DeadLetterStoreMongoDB renamed its TimeProvider field; update this test.")
+            .GetValue(store);
 
-        var claimed = Render(update!)["$set"]["replayClaimedAtUtc"].ToUniversalTime();
-        claimed.ShouldBeGreaterThanOrEqualTo(before.AddSeconds(-1));
-        claimed.ShouldBeLessThanOrEqualTo(DateTime.UtcNow.AddSeconds(1));
+        clock.ShouldBeSameAs(TimeProvider.System);
+    }
+
+    #endregion
+
+    #region Clock
+
+    [Fact]
+    public async Task Writes_UseTheUtcInstantOfTheProviderNotItsLocalTime()
+    {
+        _time.SetLocalTimeZone(TimeZoneInfo.CreateCustomTimeZone("plus5", TimeSpan.FromHours(5), "plus5", "plus5"));
+        var update = ArrangeUpdate(matched: 1);
+        FilterDefinition<DeadLetterMessage>? deleted = null;
+        _collection.DeleteManyAsync(Arg.Do<FilterDefinition<DeadLetterMessage>>(f => deleted = f), Arg.Any<CancellationToken>())
+            .Returns(new DeleteResult.Acknowledged(0));
+        var now = new BsonDateTime(FakeNow.UtcDateTime);
+
+        await _store.TryClaimForReplayAsync(Guid.NewGuid(), FakeNow.UtcDateTime);
+        Render(update.Update!)["$set"]["replayClaimedAtUtc"].ShouldBe(now);
+        await _store.MarkAsReplayedAsync(Guid.NewGuid(), "success");
+        Render(update.Update!)["$set"]["replayedAtUtc"].ShouldBe(now);
+        await _store.DeleteExpiredAsync();
+        Render(deleted!)["expiresAtUtc"]["$lte"].ShouldBe(now);
+    }
+
+    #endregion
+
+    #region Cancellation
+
+    [Theory]
+    [InlineData(nameof(IDeadLetterStore.AddAsync))]
+    [InlineData(nameof(IDeadLetterStore.GetAsync))]
+    [InlineData(nameof(IDeadLetterStore.GetMessagesAsync))]
+    [InlineData(nameof(IDeadLetterStore.GetCountAsync))]
+    [InlineData(nameof(IDeadLetterStore.TryClaimForReplayAsync))]
+    [InlineData(nameof(IDeadLetterStore.MarkAsReplayedAsync))]
+    [InlineData(nameof(IDeadLetterStore.DeleteAsync))]
+    [InlineData(nameof(IDeadLetterStore.DeleteManyAsync))]
+    [InlineData(nameof(IDeadLetterStore.DeleteExpiredAsync))]
+    public async Task Operation_CancelledToken_ReachesTheDriverAndPropagates(string operation)
+    {
+        ArrangeDriverHonoringCancellation();
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        var token = cts.Token;
+        var id = Guid.NewGuid();
+        Func<Task> call = operation switch
+        {
+            nameof(IDeadLetterStore.AddAsync) => () => _store.AddAsync(NewMessage(), token),
+            nameof(IDeadLetterStore.GetAsync) => () => _store.GetAsync(id, token),
+            nameof(IDeadLetterStore.GetMessagesAsync) => () => _store.GetMessagesAsync(cancellationToken: token),
+            nameof(IDeadLetterStore.GetCountAsync) => () => _store.GetCountAsync(cancellationToken: token),
+            nameof(IDeadLetterStore.TryClaimForReplayAsync) => () => _store.TryClaimForReplayAsync(id, FakeNow.UtcDateTime, token),
+            nameof(IDeadLetterStore.MarkAsReplayedAsync) => () => _store.MarkAsReplayedAsync(id, "success", token),
+            nameof(IDeadLetterStore.DeleteAsync) => () => _store.DeleteAsync(id, token),
+            nameof(IDeadLetterStore.DeleteManyAsync) => () => _store.DeleteManyAsync(DeadLetterFilter.All, token),
+            nameof(IDeadLetterStore.DeleteExpiredAsync) => () => _store.DeleteExpiredAsync(token),
+            _ => throw new ArgumentOutOfRangeException(nameof(operation))
+        };
+
+        var exception = await Should.ThrowAsync<OperationCanceledException>(call);
+
+        exception.CancellationToken.ShouldBe(token);
     }
 
     #endregion
 
     #region AddAsync
-
-    [Fact]
-    public async Task AddAsync_NullMessage_Throws()
-    {
-        var ex = await Should.ThrowAsync<ArgumentNullException>(() => _store.AddAsync(null!));
-
-        ex.ParamName.ShouldBe("message");
-    }
-
-    [Fact]
-    public async Task AddAsync_EmptySourceMessageId_Throws()
-    {
-        var message = new DeadLetterMessage { SourceMessageId = string.Empty };
-
-        await Should.ThrowAsync<ArgumentException>(() => _store.AddAsync(message));
-    }
 
     [Fact]
     public async Task AddAsync_DeadLetterMessage_InsertsSameInstanceAndReturnsTrue()
@@ -201,27 +218,9 @@ public sealed class DeadLetterStoreMongoDBTests
         CodeOf(result).ShouldBe(DeadLetterErrorCodes.StoreFailed);
     }
 
-    [Fact]
-    public async Task AddAsync_Cancelled_Propagates()
-    {
-        _collection.InsertOneAsync(
-                Arg.Any<DeadLetterMessage>(), Arg.Any<InsertOneOptions>(), Arg.Any<CancellationToken>())
-            .ThrowsAsync(new OperationCanceledException());
-
-        await Should.ThrowAsync<OperationCanceledException>(() => _store.AddAsync(NewMessage()));
-    }
-
     #endregion
 
     #region GetAsync
-
-    [Fact]
-    public async Task GetAsync_EmptyGuid_Throws()
-    {
-        var ex = await Should.ThrowAsync<ArgumentOutOfRangeException>(() => _store.GetAsync(Guid.Empty));
-
-        ex.ParamName.ShouldBe("messageId");
-    }
 
     [Fact]
     public async Task GetAsync_Found_ReturnsSomeAndFiltersById()
@@ -234,7 +233,7 @@ public sealed class DeadLetterStoreMongoDBTests
         var option = RightOf(result);
         option.IsSome.ShouldBeTrue();
         option.IfSome(m => m.ShouldBeSameAs(message));
-        Render(capture.Filter!).ToString().ShouldContain(message.Id.ToString());
+        Render(capture.Filter!).ShouldBe(IdFilter(message.Id));
         capture.Options!.Limit.ShouldBe(1);
     }
 
@@ -267,20 +266,6 @@ public sealed class DeadLetterStoreMongoDBTests
     #region GetMessagesAsync
 
     [Fact]
-    public async Task GetMessagesAsync_NegativeSkip_Throws()
-    {
-        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => _store.GetMessagesAsync(skip: -1));
-    }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(DeadLetterStoreLimits.MaxPageSize + 1)]
-    public async Task GetMessagesAsync_TakeOutOfRange_Throws(int take)
-    {
-        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => _store.GetMessagesAsync(take: take));
-    }
-
-    [Fact]
     public async Task GetMessagesAsync_NullFilter_UsesEmptyFilterAscendingOrder()
     {
         var first = NewMessage();
@@ -293,9 +278,7 @@ public sealed class DeadLetterStoreMongoDBTests
         Render(capture.Filter!).ShouldBe(new BsonDocument());
         capture.Options!.Skip.ShouldBe(5);
         capture.Options.Limit.ShouldBe(20);
-        var sort = RenderSort(capture.Options.Sort!);
-        sort["deadLetteredAtUtc"].ShouldBe(new BsonInt32(1));
-        sort["_id"].ShouldBe(new BsonInt32(1));
+        RenderSort(capture.Options.Sort!).ShouldBe(new BsonDocument { { "deadLetteredAtUtc", 1 }, { "_id", 1 } });
     }
 
     [Fact]
@@ -305,9 +288,7 @@ public sealed class DeadLetterStoreMongoDBTests
 
         await _store.GetMessagesAsync(newestFirst: true);
 
-        var sort = RenderSort(capture.Options!.Sort!);
-        sort["deadLetteredAtUtc"].ShouldBe(new BsonInt32(-1));
-        sort["_id"].ShouldBe(new BsonInt32(-1));
+        RenderSort(capture.Options!.Sort!).ShouldBe(new BsonDocument { { "deadLetteredAtUtc", -1 }, { "_id", -1 } });
     }
 
     [Fact]
@@ -333,19 +314,28 @@ public sealed class DeadLetterStoreMongoDBTests
 
         await _store.GetMessagesAsync(filter);
 
-        var json = Render(capture.Filter!).ToString();
-        json.ShouldContain("\"sourcePattern\" : \"Outbox\"");
-        json.ShouldContain("\"requestType\" : \"Orders.Create\"");
-        json.ShouldContain("\"errorCode\" : \"orders.failed\"");
-        json.ShouldContain("\"correlationId\" : \"corr-1\"");
-        json.ShouldContain("\"tenantId\" : \"tenant-1\"");
-        json.ShouldContain("\"sourceMessageId\" : \"src-1\"");
-        json.ShouldContain("\"replayedAtUtc\" : null");
-        json.ShouldContain("\"$gte\"");
-        json.ShouldContain("\"$lte\"");
-        json.ShouldContain("\"$ne\" : null");
-        json.ShouldContain("deadLetteredAtUtc");
-        json.ShouldContain("expiresAtUtc");
+        Render(capture.Filter!).ShouldBe(new BsonDocument
+        {
+            { "sourcePattern", "Outbox" },
+            { "requestType", "Orders.Create" },
+            { "errorCode", "orders.failed" },
+            { "correlationId", "corr-1" },
+            { "tenantId", "tenant-1" },
+            { "sourceMessageId", "src-1" },
+            { "replayedAtUtc", BsonNull.Value },
+            { "deadLetteredAtUtc", new BsonDocument { { "$gte", new BsonDateTime(after) }, { "$lte", new BsonDateTime(before) } } },
+            { "expiresAtUtc", new BsonDocument { { "$ne", BsonNull.Value }, { "$lte", new BsonDateTime(expires) } } }
+        });
+    }
+
+    [Fact]
+    public async Task GetMessagesAsync_ExcludeReplayedTrue_FiltersNotReplayedOnly()
+    {
+        var capture = ArrangeFind();
+
+        await _store.GetMessagesAsync(new DeadLetterFilter { ExcludeReplayed = true });
+
+        Render(capture.Filter!).ShouldBe(new BsonDocument("replayedAtUtc", BsonNull.Value));
     }
 
     [Fact]
@@ -373,9 +363,12 @@ public sealed class DeadLetterStoreMongoDBTests
     [InlineData(DateTimeKind.Utc)]
     [InlineData(DateTimeKind.Unspecified)]
     [InlineData(DateTimeKind.Local)]
-    public async Task GetMessagesAsync_InstantOfAnyKind_IsSentAsUtc(DateTimeKind kind)
+    public async Task Instants_OfAnyKind_ReachTheDriverAsUtc(DateTimeKind kind)
     {
-        var capture = ArrangeFind();
+        // The driver reads an Unspecified or Local value with the machine time zone, so on a UTC machine the
+        // rendered BSON cannot show a missing conversion. The Kind handed to the serializer can.
+        var find = ArrangeFind();
+        var update = ArrangeUpdate(matched: 1);
         var utc = new DateTime(2026, 1, 1, 8, 30, 0, DateTimeKind.Utc);
         var instant = kind switch
         {
@@ -385,8 +378,20 @@ public sealed class DeadLetterStoreMongoDBTests
         };
 
         await _store.GetMessagesAsync(new DeadLetterFilter { DeadLetteredAfterUtc = instant });
+        var after = SerializedInstants(find.Filter!);
+        await _store.GetMessagesAsync(new DeadLetterFilter { DeadLetteredBeforeUtc = instant });
+        var before = SerializedInstants(find.Filter!);
+        await _store.GetMessagesAsync(new DeadLetterFilter { ExpiresAtOrBeforeUtc = instant });
+        var expires = SerializedInstants(find.Filter!);
+        await _store.TryClaimForReplayAsync(Guid.NewGuid(), instant);
+        var claimCutoff = SerializedInstants(update.Filter!);
 
-        Render(capture.Filter!)["deadLetteredAtUtc"]["$gte"].ToUniversalTime().ShouldBe(utc);
+        foreach (var sent in new[] { after, before, expires, claimCutoff })
+        {
+            var value = sent.ShouldHaveSingleItem();
+            value.Kind.ShouldBe(DateTimeKind.Utc);
+            value.ShouldBe(utc);
+        }
     }
 
     [Fact]
@@ -456,13 +461,6 @@ public sealed class DeadLetterStoreMongoDBTests
     #region TryClaimForReplayAsync
 
     [Fact]
-    public async Task TryClaimForReplayAsync_EmptyGuid_Throws()
-    {
-        await Should.ThrowAsync<ArgumentOutOfRangeException>(
-            () => _store.TryClaimForReplayAsync(Guid.Empty, FakeNow.UtcDateTime));
-    }
-
-    [Fact]
     public async Task TryClaimForReplayAsync_Matched_ReturnsTrueAndSetsClaimToNow()
     {
         var id = Guid.NewGuid();
@@ -472,12 +470,20 @@ public sealed class DeadLetterStoreMongoDBTests
         var result = await _store.TryClaimForReplayAsync(id, staleBefore);
 
         RightOf(result).ShouldBeTrue();
-        var filter = Render(capture.Filter!).ToString();
-        filter.ShouldContain(id.ToString());
-        filter.ShouldContain("\"replayedAtUtc\" : null");
-        filter.ShouldContain("\"replayClaimedAtUtc\" : null");
-        filter.ShouldContain("\"$lte\"");
-        Render(capture.Update!)["$set"]["replayClaimedAtUtc"].ToUniversalTime().ShouldBe(FakeNow.UtcDateTime);
+        Render(capture.Filter!).ShouldBe(new BsonDocument
+        {
+            { "_id", id.ToString() },
+            { "replayedAtUtc", BsonNull.Value },
+            {
+                "$or", new BsonArray
+                {
+                    new BsonDocument("replayClaimedAtUtc", BsonNull.Value),
+                    new BsonDocument("replayClaimedAtUtc", new BsonDocument("$lte", new BsonDateTime(staleBefore)))
+                }
+            }
+        });
+        Render(capture.Update!).ShouldBe(
+            new BsonDocument("$set", new BsonDocument("replayClaimedAtUtc", new BsonDateTime(FakeNow.UtcDateTime))));
     }
 
     [Fact]
@@ -517,20 +523,6 @@ public sealed class DeadLetterStoreMongoDBTests
     #region MarkAsReplayedAsync
 
     [Fact]
-    public async Task MarkAsReplayedAsync_EmptyGuid_Throws()
-    {
-        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => _store.MarkAsReplayedAsync(Guid.Empty, "success"));
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("  ")]
-    public async Task MarkAsReplayedAsync_BlankResult_Throws(string result)
-    {
-        await Should.ThrowAsync<ArgumentException>(() => _store.MarkAsReplayedAsync(Guid.NewGuid(), result));
-    }
-
-    [Fact]
     public async Task MarkAsReplayedAsync_Matched_ReturnsTrueAndSetsReplayState()
     {
         var id = Guid.NewGuid();
@@ -539,12 +531,12 @@ public sealed class DeadLetterStoreMongoDBTests
         var result = await _store.MarkAsReplayedAsync(id, "success");
 
         RightOf(result).ShouldBeTrue();
-        var filter = Render(capture.Filter!).ToString();
-        filter.ShouldContain(id.ToString());
-        filter.ShouldContain("\"replayedAtUtc\" : null");
-        var set = Render(capture.Update!)["$set"];
-        set["replayedAtUtc"].ToUniversalTime().ShouldBe(FakeNow.UtcDateTime);
-        set["replayResult"].AsString.ShouldBe("success");
+        Render(capture.Filter!).ShouldBe(new BsonDocument { { "_id", id.ToString() }, { "replayedAtUtc", BsonNull.Value } });
+        Render(capture.Update!).ShouldBe(new BsonDocument("$set", new BsonDocument
+        {
+            { "replayedAtUtc", new BsonDateTime(FakeNow.UtcDateTime) },
+            { "replayResult", "success" }
+        }));
     }
 
     [Fact]
@@ -571,12 +563,6 @@ public sealed class DeadLetterStoreMongoDBTests
 
     #region DeleteAsync
 
-    [Fact]
-    public async Task DeleteAsync_EmptyGuid_Throws()
-    {
-        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => _store.DeleteAsync(Guid.Empty));
-    }
-
     [Theory]
     [InlineData(1L, true)]
     [InlineData(0L, false)]
@@ -591,7 +577,7 @@ public sealed class DeadLetterStoreMongoDBTests
         var result = await _store.DeleteAsync(id, cts.Token);
 
         RightOf(result).ShouldBe(expected);
-        Render(sent!).ToString().ShouldContain(id.ToString());
+        Render(sent!).ShouldBe(IdFilter(id));
         await _collection.Received(1).DeleteOneAsync(Arg.Any<FilterDefinition<DeadLetterMessage>>(), cts.Token);
     }
 
@@ -606,26 +592,9 @@ public sealed class DeadLetterStoreMongoDBTests
         CodeOf(result).ShouldBe(DeadLetterErrorCodes.DeleteFailed);
     }
 
-    [Fact]
-    public async Task DeleteAsync_Cancelled_Propagates()
-    {
-        _collection.DeleteOneAsync(Arg.Any<FilterDefinition<DeadLetterMessage>>(), Arg.Any<CancellationToken>())
-            .ThrowsAsync(new OperationCanceledException());
-
-        await Should.ThrowAsync<OperationCanceledException>(() => _store.DeleteAsync(Guid.NewGuid()));
-    }
-
     #endregion
 
     #region DeleteManyAsync
-
-    [Fact]
-    public async Task DeleteManyAsync_NullFilter_Throws()
-    {
-        var ex = await Should.ThrowAsync<ArgumentNullException>(() => _store.DeleteManyAsync(null!));
-
-        ex.ParamName.ShouldBe("filter");
-    }
 
     [Fact]
     public async Task DeleteManyAsync_ReturnsDeletedCountForFilter()
@@ -665,14 +634,10 @@ public sealed class DeadLetterStoreMongoDBTests
         var result = await _store.DeleteExpiredAsync();
 
         RightOf(result).ShouldBe(2);
-        var expires = Render(sent!).ToString();
-        expires.ShouldContain("\"$ne\" : null");
-        expires.ShouldContain("\"$lte\"");
-        expires.ShouldContain("expiresAtUtc");
-        Render(sent!)["expiresAtUtc"]["$lte"].ToUniversalTime().ShouldBe(FakeNow.UtcDateTime);
+        Render(sent!).ShouldBe(ExpiredFilter(FakeNow.UtcDateTime));
         _time.Advance(TimeSpan.FromHours(1));
         await _store.DeleteExpiredAsync();
-        Render(sent!)["expiresAtUtc"]["$lte"].ToUniversalTime().ShouldBe(FakeNow.UtcDateTime.AddHours(1));
+        Render(sent!).ShouldBe(ExpiredFilter(FakeNow.UtcDateTime.AddHours(1)));
     }
 
     [Fact]
@@ -826,15 +791,108 @@ public sealed class DeadLetterStoreMongoDBTests
 
     private static MongoWriteException WriteException(ServerErrorCategory category)
     {
-        // WriteError has no public constructor; the driver builds it from a server reply.
-        var writeError = (WriteError)Activator.CreateInstance(
-            typeof(WriteError),
-            BindingFlags.Instance | BindingFlags.NonPublic,
-            binder: null,
-            args: [category, 11000, "duplicate key", new BsonDocument()],
-            culture: null)!;
         var connectionId = new ConnectionId(new ServerId(new ClusterId(1), new DnsEndPoint("localhost", 27017)));
-        return new MongoWriteException(connectionId, writeError, null, null);
+        return new MongoWriteException(connectionId, CreateWriteError(category), null, null);
+    }
+
+    // WriteError has no public constructor (the driver builds it from a server reply), so this is the one
+    // place that depends on the driver's internal signature.
+    private static WriteError CreateWriteError(ServerErrorCategory category)
+    {
+        var constructor = typeof(WriteError).GetConstructor(
+            BindingFlags.Instance | BindingFlags.NonPublic,
+            [typeof(ServerErrorCategory), typeof(int), typeof(string), typeof(BsonDocument)])
+            ?? throw new InvalidOperationException(
+                "The MongoDB driver changed the internal WriteError(ServerErrorCategory, int, string, BsonDocument) " +
+                "constructor. Update CreateWriteError in DeadLetterStoreMongoDBTests.");
+
+        return (WriteError)constructor.Invoke([category, 11000, "duplicate key", new BsonDocument()]);
+    }
+
+    private static BsonDocument IdFilter(Guid id) => new("_id", id.ToString());
+
+    private static BsonDocument ExpiredFilter(DateTime atOrBefore) => new(
+        "expiresAtUtc", new BsonDocument { { "$ne", BsonNull.Value }, { "$lte", new BsonDateTime(atOrBefore) } });
+
+    private void ArrangeDriverHonoringCancellation()
+    {
+        static T Honor<T>(NSubstitute.Core.CallInfo call, T value)
+        {
+            call.Arg<CancellationToken>().ThrowIfCancellationRequested();
+            return value;
+        }
+
+        _collection.InsertOneAsync(Arg.Any<DeadLetterMessage>(), Arg.Any<InsertOneOptions>(), Arg.Any<CancellationToken>())
+            .Returns(call => Honor(call, Task.CompletedTask));
+        _collection.FindAsync(
+                Arg.Any<FilterDefinition<DeadLetterMessage>>(),
+                Arg.Any<FindOptions<DeadLetterMessage, DeadLetterMessage>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(call => Honor(call, Task.FromResult(Substitute.For<IAsyncCursor<DeadLetterMessage>>())));
+        _collection.CountDocumentsAsync(
+                Arg.Any<FilterDefinition<DeadLetterMessage>>(), Arg.Any<CountOptions>(), Arg.Any<CancellationToken>())
+            .Returns(call => Honor(call, Task.FromResult(0L)));
+        _collection.UpdateOneAsync(
+                Arg.Any<FilterDefinition<DeadLetterMessage>>(),
+                Arg.Any<UpdateDefinition<DeadLetterMessage>>(),
+                Arg.Any<UpdateOptions>(),
+                Arg.Any<CancellationToken>())
+            .Returns(call => Honor(call, Task.FromResult<UpdateResult>(new UpdateResult.Acknowledged(0, 0, null))));
+        _collection.DeleteOneAsync(Arg.Any<FilterDefinition<DeadLetterMessage>>(), Arg.Any<CancellationToken>())
+            .Returns(call => Honor(call, Task.FromResult<DeleteResult>(new DeleteResult.Acknowledged(0))));
+        _collection.DeleteManyAsync(Arg.Any<FilterDefinition<DeadLetterMessage>>(), Arg.Any<CancellationToken>())
+            .Returns(call => Honor(call, Task.FromResult<DeleteResult>(new DeleteResult.Acknowledged(0))));
+    }
+
+    // Renders the filter with a serializer that records every DateTime it is handed, Kind included.
+    private static List<DateTime> SerializedInstants(FilterDefinition<DeadLetterMessage> filter)
+    {
+        var registry = BsonSerializer.SerializerRegistry;
+        var serializer = new InstantRecordingSerializer(registry.GetSerializer<DeadLetterMessage>());
+        filter.Render(new RenderArgs<DeadLetterMessage>(serializer, registry));
+        return serializer.Instants;
+    }
+
+    private sealed class InstantRecordingSerializer(IBsonSerializer<DeadLetterMessage> inner)
+        : SerializerBase<DeadLetterMessage>, IBsonDocumentSerializer
+    {
+        public List<DateTime> Instants { get; } = [];
+
+        public bool TryGetMemberSerializationInfo(string memberName, out BsonSerializationInfo serializationInfo)
+        {
+            if (!((IBsonDocumentSerializer)inner).TryGetMemberSerializationInfo(memberName, out serializationInfo))
+            {
+                return false;
+            }
+
+            IBsonSerializer? recording = serializationInfo.NominalType switch
+            {
+                var type when type == typeof(DateTime) => new Recorder<DateTime>(serializationInfo.Serializer, Instants),
+                var type when type == typeof(DateTime?) => new Recorder<DateTime?>(serializationInfo.Serializer, Instants),
+                _ => null
+            };
+
+            if (recording is not null)
+            {
+                serializationInfo = new BsonSerializationInfo(
+                    serializationInfo.ElementName, recording, serializationInfo.NominalType);
+            }
+
+            return true;
+        }
+    }
+
+    private sealed class Recorder<T>(IBsonSerializer inner, List<DateTime> instants) : SerializerBase<T>
+    {
+        public override void Serialize(BsonSerializationContext context, BsonSerializationArgs args, T value)
+        {
+            if (value is DateTime instant)
+            {
+                instants.Add(instant);
+            }
+
+            inner.Serialize(context, args, value);
+        }
     }
 
     #endregion

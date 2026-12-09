@@ -25,6 +25,9 @@ public class ProcessorValidationPipelineBehaviorTests
     [RequiresProcessor(ProcessorId = "00000000-0000-0000-0000-000000000001")]
     private sealed record TestCommandWithProcessor : ICommand<string>;
 
+    [RequiresProcessor(ProcessorId = "not-a-guid")]
+    private sealed record TestCommandWithBadProcessorId : ICommand<string>;
+
     private sealed record TestCommandWithoutProcessor : ICommand<string>;
 
     #region Helpers
@@ -260,7 +263,29 @@ public class ProcessorValidationPipelineBehaviorTests
         // Assert
         var error = result.Match(Right: _ => throw new InvalidOperationException("Right"), Left: e => e);
         error.GetCode().IfNone("").ShouldBe(ProcessorAgreementErrors.ValidationFailedCode);
+        error.GetCategory().ShouldBe(ErrorCategory.Forbidden);
         error.Message.ShouldContain(expectedText);
+    }
+
+    [Theory]
+    [InlineData(ProcessorAgreementEnforcementMode.Block)]
+    [InlineData(ProcessorAgreementEnforcementMode.Warn)]
+    public async Task Handle_InvalidProcessorGuid_ReportsInvalidProcessorReference(
+        ProcessorAgreementEnforcementMode mode)
+    {
+        // Arrange
+        var sut = CreateSut<TestCommandWithBadProcessorId, string>(
+            new ProcessorAgreementOptions { EnforcementMode = mode });
+
+        // Act
+        var result = await sut.Handle(new TestCommandWithBadProcessorId(), _context, SuccessNext(), CancellationToken.None);
+
+        // Assert
+        var error = result.Match(Right: _ => throw new InvalidOperationException("Right"), Left: e => e);
+        error.GetCode().IfNone("").ShouldBe(ProcessorAgreementErrors.InvalidProcessorReferenceCode);
+        error.GetCategory().ShouldBe(ErrorCategory.Internal);
+        error.Message.ShouldContain("not-a-guid");
+        await _dpaService.DidNotReceive().HasValidDPAAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
     }
 
     private void SetupValidation(DPAStatus status, DateTimeOffset now, DateTimeOffset? expiresAtUtc) =>
