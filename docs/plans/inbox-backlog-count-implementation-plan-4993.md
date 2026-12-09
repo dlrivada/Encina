@@ -114,7 +114,7 @@ Provider category: Database (10): ADO.NET x3, Dapper x3, EF Core x3 (one `InboxS
 ### Rationale
 
 - The exhausted rows are the ones for which `InboxOrchestrator` already answers `inbox.max_retries_exceeded` and (with `DeadLetterOptions.IntegrateWithInbox`, default true) captured a dead letter, so the count and the dead letter queue describe the same population.
-- Exhausted rows are never purged (`GetExpiredMessagesAsync` takes processed rows only, #3010) and never requeued; the count therefore only grows until an operator removes them. That is a gap, recorded as the follow-up issue file `artifacts/issues/inbox-exhausted-rows-never-leave.md`, and it is why Design Choice 10 is a Dilemma.
+- Exhausted rows are never purged (`GetExpiredMessagesAsync` takes processed rows only, #3010) and never requeued; the count therefore only grows until an operator removes them. That is a gap, recorded as the follow-up issue file [#5015](https://github.com/dlrivada/Encina/issues/5015), and it is why Design Choice 10 is a Dilemma.
 - **Class:** Settled
 - **Settled by:** `IOutboxStore.cs:90-115` (predicate), `InboxOrchestrator.cs:222` (rejection rule) and AGENTS.md section 5 (provider coherence)
 - **Verified:** adversarial-reviewer 2026-12-09
@@ -236,7 +236,7 @@ Provider category: Database (10): ADO.NET x3, Dapper x3, EF Core x3 (one `InboxS
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) The outbox defaults: pending warning 100 and critical 1000; exhausted warning 1 and critical 100** | Coherent across the two patterns; one documented default; an exhausted message (a handler failed `MaxRetries` times) is a real failure and is reported at once | The inbox has no requeue and never purges exhausted rows, so one poison message keeps the check Degraded until an operator deletes the row (a gap recorded in `inbox-exhausted-rows-never-leave`); in-flight messages count as pending |
+| **A) The outbox defaults: pending warning 100 and critical 1000; exhausted warning 1 and critical 100** | Coherent across the two patterns; one documented default; an exhausted message (a handler failed `MaxRetries` times) is a real failure and is reported at once | The inbox has no requeue and never purges exhausted rows, so one poison message keeps the check Degraded until an operator deletes the row (a gap recorded in [#5015](https://github.com/dlrivada/Encina/issues/5015)); in-flight messages count as pending |
 | **B) Inbox-specific defaults (for example exhausted warning `int.MaxValue`)** | No permanent Degraded state after one dead-lettered message | Hides the failure by default; two default sets to document |
 
 ### Chosen Option: **A — the outbox defaults** (recommended, pending the maintainer)
@@ -264,7 +264,7 @@ Provider category: Database (10): ADO.NET x3, Dapper x3, EF Core x3 (one `InboxS
 
 ### Rationale
 
-- `InboxOptions` already uses `field` setters with `ArgumentOutOfRangeException.ThrowIf*`. The outbox options have no validation; fixing them is outside this issue and is recorded as `artifacts/issues/outbox-health-options-validation.md`.
+- `InboxOptions` already uses `field` setters with `ArgumentOutOfRangeException.ThrowIf*`. The outbox options have no validation; fixing them is outside this issue and is recorded as [#5017](https://github.com/dlrivada/Encina/issues/5017).
 - **Class:** Trivial
 - **Settled by:** `InboxOptions.cs` (`PurgeBatchSize`, `PurgeInterval` setters) and the `OutboxHealthCheckOptions` remarks (`int.MaxValue` as the disable value)
 - **Verified:** adversarial-reviewer 2026-12-09 (the first draft's `Validate()` rule was broken by the review and removed)
@@ -461,11 +461,11 @@ REFERENCE FILES: src/Encina.Messaging/Health/OutboxHealthCheck.cs, src/Encina.As
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. OpenTelemetry: `InstrumentedInboxStore` forwards the two methods (Phase 5). No new `ActivitySource` or `Meter`: the outbox decorator forwards its counts without a span, and the check result already carries both counts in its data. The `encina.outbox.messages_exhausted` gauge (`OutboxProcessorMetrics.SetExhaustedCount`, called by `OutboxHealthCheck`) has no inbox counterpart; the parity gauge is deferred to `artifacts/issues/inbox-exhausted-gauge.md`.
+1. OpenTelemetry: `InstrumentedInboxStore` forwards the two methods (Phase 5). No new `ActivitySource` or `Meter`: the outbox decorator forwards its counts without a span, and the check result already carries both counts in its data. The `encina.outbox.messages_exhausted` gauge (`OutboxProcessorMetrics.SetExhaustedCount`, called by `OutboxHealthCheck`) has no inbox counterpart; the parity gauge is deferred to [#5016](https://github.com/dlrivada/Encina/issues/5016).
 2. Structured logging: none added. The check returns a `HealthCheckResult` and the stores add no log lines for a count; no EventId is allocated. The slot 14600-14649 stays free (not in `src/Encina/Diagnostics/EventIdRanges.cs`, `docs/engineering/eventid-block-registry.md` or any plan on `origin/main`).
 3. Health checks: Phase 6. Validation: Phase 6 (`InboxHealthCheckOptions`). Tags: Design Choice 8.
 4. Evaluated and not applicable (see the matrix): caching, resilience, distributed locks, transactions, idempotency, multi-tenancy, module isolation and audit trail. The inbox stores apply no tenant or module filter (their SQL has no `TenantId` or `ModuleId` predicate; the tenant id travels only in the message metadata), so the counts are store-wide, as the outbox counts are.
-5. Deferred follow-up issue files (written with this plan): `artifacts/issues/inbox-exhausted-rows-never-leave.md`, `artifacts/issues/inbox-exhausted-gauge.md`, `artifacts/issues/outbox-health-options-validation.md`.
+5. Deferred follow-up issue files (written with this plan): [#5015](https://github.com/dlrivada/Encina/issues/5015), [#5016](https://github.com/dlrivada/Encina/issues/5016), [#5017](https://github.com/dlrivada/Encina/issues/5017).
 
 </details>
 
@@ -663,14 +663,14 @@ tests/Encina.IntegrationTests/Messaging/Outbox/OutboxRetryScenarios.cs, docs/arc
 | # | Function | Status | Notes |
 |---|----------|--------|-------|
 | 1 | Caching | ❌ | A health count must be real time; caching it would hide the backlog it reports |
-| 2 | OpenTelemetry | ✅ | `InstrumentedInboxStore` forwards both methods (no span for a read-only count, as the outbox decorator); no new instrument. The inbox counterpart of the `encina.outbox.messages_exhausted` gauge is deferred: `artifacts/issues/inbox-exhausted-gauge.md` (to open after the plan merges) |
+| 2 | OpenTelemetry | ✅ | `InstrumentedInboxStore` forwards both methods (no span for a read-only count, as the outbox decorator); no new instrument. The inbox counterpart of the `encina.outbox.messages_exhausted` gauge is deferred: [#5016](https://github.com/dlrivada/Encina/issues/5016) |
 | 3 | Structured Logging | ❌ | The check returns a `HealthCheckResult`, the stores log nothing for a count; no `[LoggerMessage]`, no EventId |
 | 4 | Health Checks | ✅ | `InboxHealthCheck` thresholds and counts (Phase 6) |
-| 5 | Validation | ✅ | `InboxHealthCheckOptions` setters reject negative values when assigned (Design Choice 11); the Outbox options lack the same validation: `artifacts/issues/outbox-health-options-validation.md` (to open after the plan merges) |
+| 5 | Validation | ✅ | `InboxHealthCheckOptions` setters reject negative values when assigned (Design Choice 11); the Outbox options lack the same validation: [#5017](https://github.com/dlrivada/Encina/issues/5017) |
 | 6 | Resilience | ❌ | A retry would hide a failing store from the probe; a failed count is reported Unhealthy and the framework's own health check timeout applies |
 | 7 | Distributed Locks | ❌ | A read-only count has no shared state to coordinate |
 | 8 | Transactions | ❌ | The counts open no transaction and write nothing; they read with each store's existing isolation (Design Choice 6) |
-| 9 | Idempotency | ❌ | The count reads the inbox and does not change deduplication; the exhausted rows that never leave the table are a separate lifecycle gap: `artifacts/issues/inbox-exhausted-rows-never-leave.md` (to open after the plan merges) |
+| 9 | Idempotency | ❌ | The count reads the inbox and does not change deduplication; the exhausted rows that never leave the table are a separate lifecycle gap: [#5015](https://github.com/dlrivada/Encina/issues/5015) |
 | 10 | Multi-Tenancy | ❌ | The inbox stores apply no tenant filter (the tenant id travels only in the message metadata), so the count is store-wide, as the outbox counts are |
 | 11 | Module Isolation | ❌ | The inbox is not module-scoped; no `ModuleId` participates in the stores' queries |
 | 12 | Audit Trail | ❌ | A count is not an auditable change of state |
@@ -692,7 +692,7 @@ tests/Encina.IntegrationTests/Messaging/Outbox/OutboxRetryScenarios.cs, docs/arc
 
 ## Next Steps
 
-1. Link this plan from [#4993](https://github.com/dlrivada/Encina/issues/4993). Open the three follow-up issues from `artifacts/issues/` after the plan merges: `inbox-exhausted-rows-never-leave.md`, `inbox-exhausted-gauge.md` and `outbox-health-options-validation.md`.
+1. Link this plan from [#4993](https://github.com/dlrivada/Encina/issues/4993). The three follow-up issues are open: [#5015](https://github.com/dlrivada/Encina/issues/5015) (exhausted inbox rows never leave), [#5016](https://github.com/dlrivada/Encina/issues/5016) (inbox exhausted gauge) and [#5017](https://github.com/dlrivada/Encina/issues/5017) (Outbox options validation).
 2. At pick-up: re-check the Design Choices against today's code (in particular whether [#2401](https://github.com/dlrivada/Encina/issues/2401) landed a claimed state that changes what "pending" means), ask the maintainer the Dilemmas 1, 8, 9 and 10 (query shape, the `ready` tag together with #454, the connectivity probe, the default thresholds) and record the answers in `## Maintainer Decisions`; then run `check-plan.ps1` without `-Draft`.
 3. Measure the per-flag baseline of the touched files before A1 (`dotnet test tests\Encina.<Flag>Tests --collect "XPlat Code Coverage" --results-directory artifacts\coverage\<Flag>Tests`, then `coverage-report.cs`) and write the proposed targets of Phase 8 into the manifests in B2.
 4. Land A1, then A2 and A3, then B1, then B2 (Design Choice 3); each pull request reports its measured per-flag coverage and the local CRAP table.
