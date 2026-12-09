@@ -315,7 +315,7 @@ public sealed class EncinaHubAllowListTests
         await check.StoppedAsync(CancellationToken.None);
 
         var records = logger.Collector.GetSnapshot();
-        records.ShouldAllBe(record => record.Id.Id == 40512&& record.Level == LogLevel.Information);
+        records.ShouldAllBe(record => record.Id.Id == 40512 &&record.Level == LogLevel.Information);
         records.Select(record => record.GetStructuredStateValue("TypeName")).Order(StringComparer.Ordinal).ShouldBe(
             new[] { typeof(AllowedNotification).FullName, typeof(AllowedQuery).FullName }.Order(StringComparer.Ordinal));
     }
