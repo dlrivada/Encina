@@ -5,7 +5,7 @@
 > **Complexity**: High (17 PRs, 1 new package, all 10 database provider variants)
 > **Estimated Scope**: about 9,000 changed lines (about 3,300 production, 5,700 tests and docs)
 > **Decided by**: [ADR-058](../architecture/adr/058-encina-cli-command-architecture.md) (D2, D6, D7, D8, D10, D13 to D19, D20, D21, D27, D32)
-> **Depends on**: #2983 (command host and contract; its plan is pending, cited here as "the #2983 contract")
+> **Depends on**: #2983 (command host and contract; its plan is merged on `main`, cited here as "the #2983 contract"; only its Dilemmas are pending the maintainer)
 > **Related**: #2610 plan (shares the administration key and the lock question), #718 (open) and #719 (closed) store changes the DDL must follow, #2972 (administration surface), #2519 (startup project handling)
 > **Code read**: `origin/main` at `87acef00d`
 
@@ -231,7 +231,7 @@ Choices 1 to 6 are the issue's Dilemmas D1 to D6 (same numbers); 7 and 8 are Dil
 
 ### Rationale
 
-- A wins while the renderer is new; B wins afterwards. A follow-up issue (written with this plan) removes the duplicated test DDL in `tests/Encina.TestInfrastructure/Schemas/` and the benchmark schema builders.
+- A wins while the renderer is new; B wins afterwards. The follow-up issue #4992 removes the duplicated test DDL in `tests/Encina.TestInfrastructure/Schemas/` and the benchmark schema builders.
 
 **Class:** Dilemma
 
@@ -352,24 +352,23 @@ REFERENCE FILES: src/Encina/Diagnostics/EventIdRanges.cs; docs/engineering/event
 
 ### Phase 2: Schema description, drift comparer, interface and fake (PR 2)
 
-> **Size**: 13 files, about 1,000 lines.
+> **Size**: 15 files (4 sources, 1 fake, 2 PublicAPI, 2 manifests, 5 test classes, changelog), about 1,000 lines.
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `src/Encina.Messaging/Schema/MessagingSchemaDescription.cs` (public records: `SchemaTable(string Name, IReadOnlyList<SchemaColumn> Columns, IReadOnlyList<SchemaIndex> Indexes)`, `SchemaColumn(string Name, SchemaType Type, bool Nullable, bool PrimaryKey)`, `SchemaType` enum (`Guid`, `Text`, `LongText`, `Int`, `Boolean`, `TimestampUtc`), `SchemaIndex(string Name, IReadOnlyList<string> Columns, bool Unique)`), `Schema/MessagingSchemaCatalog.cs` (internal: builds the expected tables for the enabled patterns with the configured table names; columns taken from the entity interfaces (`IOutboxMessage`, `IInboxMessage`, `ISagaState`, `IScheduledMessage`) and the checked-in scripts at brief time), `Schema/SchemaDriftComparer.cs` (internal static, pure: expected against actual, rules of choice 3), `Schema/IMessagingSchemaAdministration.cs` (`ScriptAsync`, `PlanApplyAsync`, `ApplyAsync(plan)`, `ReadActualAsync`; all `Either`, all with a `CancellationToken`), `Schema/SchemaFinding.cs` (public record: object, kind, expected, actual; never data).
+1. `src/Encina.Messaging/Schema/MessagingSchemaDescription.cs` (public records: `SchemaTable(string Name, IReadOnlyList<SchemaColumn> Columns, IReadOnlyList<SchemaIndex> Indexes)`, `SchemaColumn(string Name, SchemaType Type, bool Nullable, bool PrimaryKey)`, `SchemaType` enum (`Guid`, `Text`, `LongText`, `Int`, `Boolean`, `TimestampUtc`), `SchemaIndex(string Name, IReadOnlyList<string> Columns, bool Unique)`, and `SchemaFinding(string Object, string Kind, string? Expected, string? Actual)`, never data), `Schema/MessagingSchemaCatalog.cs` (internal: builds the expected tables for the enabled patterns with the configured table names; columns taken from the entity interfaces (`IOutboxMessage`, `IInboxMessage`, `ISagaState`, `IScheduledMessage`) and the checked-in scripts at brief time), `Schema/SchemaDriftComparer.cs` (internal static, pure: expected against actual, rules of choice 3), `Schema/IMessagingSchemaAdministration.cs` (`ScriptAsync`, `PlanApplyAsync`, `ApplyAsync(plan)`, `ReadActualAsync`; all `Either`, all with a `CancellationToken`).
 2. `src/Encina.Testing.Fakes/Administration/FakeMessagingSchemaAdministration.cs`.
 3. `PublicAPI.Unshipped.txt` (Messaging, Fakes), manifests `Encina.Messaging.json`, `Encina.Testing.Fakes.json`.
-4. Tests: `tests/Encina.UnitTests/Messaging/Schema/SchemaDriftComparerTests.cs`, `MessagingSchemaCatalogTests.cs`, `tests/Encina.GuardTests/Messaging/Schema/MessagingSchemaGuardTests.cs`, `tests/Encina.ContractTests/Messaging/Schema/MessagingSchemaAdministrationContractBase.cs` (abstract, derived by the provider PRs, run here against the fake), `tests/Encina.PropertyTests/Messaging/Schema/SchemaDriftProperties.cs` (a description compared with itself has no findings; removing any column yields exactly one finding). Changelog fragment `changelog.d/2609-messaging-schema-description.added.md`.
+4. Tests (the test projects already reference `Encina.Messaging` and `Encina.Testing.Fakes`, so no csproj is edited): `tests/Encina.UnitTests/Messaging/Schema/MessagingSchemaTests.cs` (catalog and drift comparer cases, and the fake), `tests/Encina.GuardTests/Messaging/Schema/MessagingSchemaGuardTests.cs` (records, catalog and the fake), `tests/Encina.ContractTests/Messaging/Schema/FakeSchemaAdministrationContractTests.cs` (the interface contract run against the fake), `tests/Encina.IntegrationTests/Messaging/Schema/MessagingSchemaScenarioBase.cs` (an abstract scenario class in the integration project; the provider PRs derive from it), `tests/Encina.PropertyTests/Messaging/Schema/SchemaDriftProperties.cs` (a description compared with itself has no findings; removing any column yields exactly one finding). Changelog fragment `changelog.d/2609-messaging-schema-description.added.md`.
 
 | File | unit | guard | contract | property | Justification |
 |------|------|-------|----------|----------|---------------|
 | `Schema/IMessagingSchemaAdministration.cs` | 0 | 0 | 0 | 0 | Interface with no executable code. |
 | `Schema/MessagingSchemaDescription.cs` | 85 | 40 | 0 | 0 | Records; guard tests (`MessagingSchemaGuardTests`) reach the checked constructors (blank names); no non-BCL interface. |
-| `Schema/MessagingSchemaCatalog.cs` | 95 | 30 | 0 | 0 | Per-pattern branches and configured names; guard tests pass invalid names. |
-| `Schema/SchemaDriftComparer.cs` | 95 | 30 | 0 | 90 | Pure function; the property test is its main proof. |
-| `Schema/SchemaFinding.cs` | 80 | 20 | 0 | 0 | Record. |
-| `FakeMessagingSchemaAdministration.cs` | 90 | 25 | 60 | 0 | The contract base runs against it and later against every provider. |
+| `Schema/MessagingSchemaCatalog.cs` | 95 | 30 | 0 | 0 | Per-pattern branches and configured names; `MessagingSchemaGuardTests` passes invalid names. |
+| `Schema/SchemaDriftComparer.cs` | 95 | 30 | 0 | 90 | Pure function; the property test is its main proof; guard by `MessagingSchemaGuardTests` (null tables). |
+| `FakeMessagingSchemaAdministration.cs` | 90 | 25 | 60 | 0 | Unit by `MessagingSchemaTests`, guard by `MessagingSchemaGuardTests` (null arguments), contract by `FakeSchemaAdministrationContractTests`. |
 
 </details>
 
@@ -378,7 +377,7 @@ REFERENCE FILES: src/Encina/Diagnostics/EventIdRanges.cs; docs/engineering/event
 
 ```text
 CONTEXT: Encina, issue #2609, plan phase 2, choices 1 to 3, 10, 11; phase 1 merged.
-TASK: Add the provider-neutral schema description, the catalog of expected tables, the drift comparer, the administration interface and a fake, with tests.
+TASK: Add the provider-neutral schema description, the catalog of expected tables, the drift comparer, the administration interface and a fake, with tests, and the abstract scenario base in Encina.IntegrationTests that the provider PRs derive from.
 KEY RULES: no provider-specific text in Encina.Messaging; table names validated with SqlIdentifierValidator; findings never carry row data; Either and CancellationToken; XML docs; PublicAPI and manifests through mechanical-fixer; CRAP <= 10 (lookup tables, not large switches); at most 15 files.
 REFERENCE FILES: src/Encina.ADO.SqlServer/Scripts/*.sql; src/Encina.Messaging/Outbox/IOutboxMessage.cs; src/Encina.Messaging/SqlIdentifierValidator.cs.
 ```
@@ -387,23 +386,20 @@ REFERENCE FILES: src/Encina.ADO.SqlServer/Scripts/*.sql; src/Encina.Messaging/Ou
 
 ### Phase 4a: `Encina.Messaging.Schema`, base and SQL Server dialect (PR 4a)
 
-> **Size**: 15 files, about 1,350 lines.
+> **Size**: 15 files (csproj, 3 sources, solution file, 2 PublicAPI, manifest, README, 3 test project references, 3 test classes), about 1,300 lines. The changelog fragment arrives with PR 5a (the package is not usable before a provider registers it).
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `src/Encina.Messaging.Schema/Encina.Messaging.Schema.csproj` (references `Encina.Messaging` and `System.Data.Common` only; `InternalsVisibleTo` the three test projects), `ISqlDialect.cs` (internal: render a table, read actual columns and indexes, lock acquire and release statements), `SqlDialects.cs` (internal: dialect lookup by enum and by EF provider name), `SqlServerDialect.cs`, `SqlSchemaAdministration.cs` (internal: runs `ScriptAsync`, `ReadActualAsync` and `ApplyAsync` for any dialect over a `DbConnection` factory; asynchronous calls only; one transaction per apply where the dialect allows it, lock per choice 5), `Diagnostics/SchemaSqlLogMessages.cs` (70225 to 70231).
-2. `Encina.slnx`, `PublicAPI.Shipped.txt`, `PublicAPI.Unshipped.txt` (public: `AddEncinaMessagingSchema` helper and the dialect enum), manifest `Encina.Messaging.Schema.json`, project references in the three test projects.
-3. Tests: `tests/Encina.UnitTests/Messaging/Schema/Sql/SqlServerDialectTests.cs` (rendered text against `Scripts/*.sql` parity, choice 8), `tests/Encina.GuardTests/Messaging/Schema/Sql/SqlSchemaGuardTests.cs`, `tests/Encina.IntegrationTests/Messaging/Schema/SqlServerSchemaIntegrationTests.cs` (`[Collection("ADO-SqlServer")]`: apply, apply twice, verify clean, drop a column, verify drift, apply reports `differs`). Changelog fragment.
+1. `src/Encina.Messaging.Schema/Encina.Messaging.Schema.csproj` (references `Encina.Messaging` and `System.Data.Common` only; `InternalsVisibleTo` the three test projects), `SqlDialects.cs` (holds the internal `ISqlDialect`: render a table, read actual columns and indexes, lock acquire and release statements; and the internal lookup by enum and by EF provider name), `SqlServerDialect.cs`, `SqlSchemaAdministration.cs` (public sealed, implements `IMessagingSchemaAdministration`: takes a `DbConnection` factory, a public `SchemaDialect` enum value and the configured table names; runs `ScriptAsync`, `ReadActualAsync` and `ApplyAsync` for any dialect; asynchronous calls only; one transaction per apply where the dialect allows it, lock per choice 5). There is no separate registration helper: each provider registers its own thin class (phase 5). Logging (`Diagnostics/SchemaSqlLogMessages.cs`, 70225 onward) arrives in PR 4b.
+2. `Encina.slnx`, `PublicAPI.Shipped.txt`, `PublicAPI.Unshipped.txt` (public: `SqlSchemaAdministration`, `SchemaDialect`), manifest `Encina.Messaging.Schema.json`, `src/Encina.Messaging.Schema/README.md` (through `docs-writer`, `AGENTS.md` section 8), and project references to the new package in `Encina.UnitTests`, `Encina.GuardTests` and `Encina.IntegrationTests`.
+3. Tests: `tests/Encina.UnitTests/Messaging/Schema/Sql/SqlServerDialectTests.cs` (rendered text against `Scripts/*.sql` parity, choice 8; lock refused and connection failed with a fake connection factory), `tests/Encina.GuardTests/Messaging/Schema/Sql/SqlSchemaGuardTests.cs` (null factory, unknown provider name, invalid table names), `tests/Encina.IntegrationTests/Messaging/Schema/SqlServerSchemaIntegrationTests.cs` (`[Collection("ADO-SqlServer")]`: apply, apply twice, verify clean, drop a column, verify drift, apply reports `differs`).
 
 | File | unit | guard | contract | integration | Justification |
 |------|------|-------|----------|-------------|---------------|
-| `SqlServerDialect.cs` | 95 | 25 | 0 | 80 | Pure text plus catalog queries; the integration test runs them on a real container. |
-| `SqlDialects.cs` | 95 | 30 | 0 | 0 | Lookup table; guard tests pass unknown provider names; no database needed. |
-| `SqlSchemaAdministration.cs` | 85 | 25 | 0 | 80 | Branches (lock refused, connection failed) are unit cases with a fake connection factory; real flow in integration. |
-| `Diagnostics/SchemaSqlLogMessages.cs` | 70 | 20 | 0 | 0 | Source-generated; EventIds asserted. |
-
-`ISqlDialect.cs` is an interface with no executable code (all flags 0).
+| `SqlServerDialect.cs` | 95 | 25 | 0 | 80 | Pure text plus catalog queries; `SqlServerDialectTests` and `SqlSchemaGuardTests`; the integration test runs them on a real container. |
+| `SqlDialects.cs` | 95 | 30 | 0 | 0 | Lookup table; `SqlSchemaGuardTests` passes unknown provider names; no database needed (the interface in it has no executable code). |
+| `SqlSchemaAdministration.cs` | 85 | 25 | 0 | 80 | Branches (lock refused, connection failed) are unit cases with a fake connection factory; guard by `SqlSchemaGuardTests`; real flow in integration; contract 0 because the provider PRs' scenario classes run in the integration project. |
 
 </details>
 
@@ -421,16 +417,17 @@ REFERENCE FILES: src/Encina.ADO.SqlServer/Scripts/001_CreateOutboxMessagesTable.
 
 ### Phase 4b: PostgreSQL dialect (PR 4b)
 
-> **Size**: 7 files, about 600 lines.
+> **Size**: 9 files, about 700 lines.
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `PostgreSqlDialect.cs` (`LIMIT`, `true/false`, case-sensitive identifiers quoted, `pg_advisory_lock`), registration in `SqlDialects.cs`, `PostgreSqlDialectTests.cs`, `tests/Encina.IntegrationTests/Messaging/Schema/PostgreSqlSchemaIntegrationTests.cs` (`[Collection("ADO-PostgreSQL")]`), manifest edit, guard test extended. Changelog fragment.
+1. `PostgreSqlDialect.cs` (`LIMIT`, `true/false`, case-sensitive identifiers quoted, `pg_advisory_lock`), registration in `SqlDialects.cs`, `Diagnostics/SchemaSqlLogMessages.cs` (70225 to 70231, used by `SqlSchemaAdministration`, edited), `PostgreSqlDialectTests.cs`, `SchemaSqlLogMessagesTests.cs` (EventIds asserted with a fake logger), `tests/Encina.IntegrationTests/Messaging/Schema/PostgreSqlSchemaIntegrationTests.cs` (`[Collection("ADO-PostgreSQL")]`), manifest edit, `SqlSchemaGuardTests.cs` extended (null logger, PostgreSQL names).
 
 | File | unit | guard | integration | Justification |
 |------|------|-------|-------------|---------------|
-| `PostgreSqlDialect.cs` | 95 | 25 | 80 | Same shape as the SQL Server dialect. |
+| `PostgreSqlDialect.cs` | 95 | 25 | 80 | Same shape as the SQL Server dialect; guard by `SqlSchemaGuardTests`. |
+| `Diagnostics/SchemaSqlLogMessages.cs` | 70 | 20 | 0 | Source-generated bodies; `SchemaSqlLogMessagesTests` asserts the EventIds; guard by `SqlSchemaGuardTests` (null logger). |
 
 </details>
 
@@ -448,16 +445,16 @@ REFERENCE FILES: the phase 4a files; src/Encina.ADO.PostgreSQL/Scripts/.
 
 ### Phase 4c: MySQL dialect (PR 4c)
 
-> **Size**: 7 files, about 600 lines.
+> **Size**: 6 files, about 550 lines.
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `MySqlDialect.cs` (backtick identifiers, `0/1`, `GET_LOCK`), registration, `MySqlDialectTests.cs`, `tests/Encina.IntegrationTests/Messaging/Schema/MySqlSchemaIntegrationTests.cs` (`[Collection("ADO-MySQL")]`), manifest edit, guard test extended. Changelog fragment.
+1. `MySqlDialect.cs` (backtick identifiers, `0/1`, `GET_LOCK`), registration in `SqlDialects.cs`, `MySqlDialectTests.cs`, `tests/Encina.IntegrationTests/Messaging/Schema/MySqlSchemaIntegrationTests.cs` (`[Collection("ADO-MySQL")]`), manifest edit, `SqlSchemaGuardTests.cs` extended.
 
 | File | unit | guard | integration | Justification |
 |------|------|-------|-------------|---------------|
-| `MySqlDialect.cs` | 95 | 25 | 80 | Same shape; the MySQL container runs the real statements. |
+| `MySqlDialect.cs` | 95 | 25 | 80 | Same shape; guard by `SqlSchemaGuardTests`; the MySQL container runs the real statements. |
 
 </details>
 
@@ -475,20 +472,20 @@ REFERENCE FILES: the phase 4a files; src/Encina.ADO.MySQL/Scripts/.
 
 ### Phase 5: Provider implementations (PRs 5a to 5h)
 
-> **Size**: relational PRs about 6 files, about 350 lines; MongoDB about 11 files, about 900 lines. Eight PRs: 5a ADO SqlServer, 5b ADO PostgreSQL, 5c ADO MySQL, 5d Dapper SqlServer, 5e Dapper PostgreSQL, 5f Dapper MySQL, 5g EF Core, 5h MongoDB.
+> **Size**: relational PRs 8 files (class, csproj, registration, PublicAPI, manifest, integration class, guard class, changelog), about 400 lines; MongoDB 10 files (adds the `MongoDbIndexCreator` edit and a unit class), about 900 lines. Gated by #2983 phases 1 and 2 (the registration API and `EncinaAdministrationKey`). Eight PRs: 5a ADO SqlServer, 5b ADO PostgreSQL, 5c ADO MySQL, 5d Dapper SqlServer, 5e Dapper PostgreSQL, 5f Dapper MySQL, 5g EF Core, 5h MongoDB.
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. Relational packages: `Schema/MessagingSchemaAdministration{ADO|Dapper}.cs` (a thin class: connection factory of the package, fixed dialect, configured table names, delegates to `SqlSchemaAdministration`), registration keyed under `EncinaAdministrationKey` inside `AddForEncinaCommands` in `AddEncinaADO` or `AddEncinaDapper`, csproj reference to `Encina.Messaging.Schema`, `PublicAPI.Unshipped.txt`, the package manifest, an integration test class deriving from `MessagingSchemaAdministrationContractBase` in the shared `[Collection]` (`ADO-*`, `Dapper-*`), a guard test (null connection factory, invalid table names), changelog fragment.
+1. Relational packages: `Schema/MessagingSchemaAdministration{ADO|Dapper}.cs` (a thin class: connection factory of the package, fixed dialect, configured table names, delegates to `SqlSchemaAdministration`), the package csproj with `ProjectReference`s to `Encina.Messaging.Schema` and `Encina.Cli.Abstractions` (the latter for `AddForEncinaCommands` and `EncinaAdministrationKey`; if the #2610 plan's provider PRs landed first the reference already exists and is not added again), registration keyed under `EncinaAdministrationKey` inside `AddForEncinaCommands` in `AddEncinaADO` or `AddEncinaDapper`, `PublicAPI.Unshipped.txt`, the package manifest, `tests/Encina.IntegrationTests/{Family}/{Provider}/MessagingSchemaAdministration{Provider}IntegrationTests.cs` (derives from `MessagingSchemaScenarioBase` in the shared `[Collection]` (`ADO-*`, `Dapper-*`), with a DI case under `ValidateOnBuild` where an unkeyed resolve fails), `tests/Encina.GuardTests/{Package}/MessagingSchemaAdministrationGuardTests.cs` (null connection factory, invalid table names), changelog fragment (PR 5a also covers the new package).
 2. EF Core (5g): `MessagingSchemaAdministrationEF.cs` (connection from `DbContext.Database.GetDbConnection()`, dialect from `ProviderName`, `cli.schema.unsupported_dialect` otherwise), integration class run on the three collections `EFCore-SqlServer`, `EFCore-PostgreSQL`, `EFCore-MySQL`.
-3. MongoDB (5h): `Schema/MessagingSchemaAdministrationMongoDB.cs` (expected collections from `EncinaMongoDbOptions.Collections`; indexes by extending `MongoDbIndexCreator` with a describe mode that returns the index specifications instead of creating them; `ScriptAsync` returns a JSON document of collections and indexes; `ReadActualAsync` uses `ListCollections` and `Indexes.List`; `ApplyAsync` creates missing collections and indexes, idempotent, no lock), integration class in the MongoDB collection.
+3. MongoDB (5h): `Schema/MessagingSchemaAdministrationMongoDB.cs` (expected collections from `EncinaMongoDbOptions.Collections`; indexes by extending `MongoDbIndexCreator` with a describe method that returns the index specifications instead of creating them; `ScriptAsync` returns a JSON document of collections and indexes; `ReadActualAsync` uses `ListCollections` and `Indexes.List`; `ApplyAsync` creates missing collections and indexes, idempotent, no lock), `tests/Encina.UnitTests/MongoDB/MessagingSchemaMongoDbTests.cs` (spec building and `MongoDbIndexCreator`'s new describe method, so the changed method is reached and its CRAP reported), integration class in the MongoDB collection.
 
 | File | unit | guard | contract | integration | Justification |
 |------|------|-------|----------|-------------|---------------|
-| `MessagingSchemaAdministration{ADO\|Dapper\|EF}.cs` | 0 | 40 | 60 | 80 | A thin delegate; behavior is proven by `MessagingSchemaAdministration{Provider}IntegrationTests` on the real database; unit is 0 for that reason (the delegate holds no branch); guard tests reach the constructor. |
-| `MessagingSchemaAdministrationMongoDB.cs` | 70 | 40 | 60 | 80 | Spec building is unit-testable; listing and creation run in the MongoDB integration test. |
-| `MongoDbIndexCreator.cs` (edited) | unchanged | unchanged | unchanged | unchanged | The describe mode adds a method; existing targets stay and are not lowered. |
+| `MessagingSchemaAdministration{ADO\|Dapper\|EF}.cs` | 0 | 40 | 0 | 80 | A thin delegate with no branch: behavior is proven by `MessagingSchemaAdministration{Provider}IntegrationTests` on the real database, so unit is 0; guard by `MessagingSchemaAdministrationGuardTests` (constructor); contract is 0 because the shared scenario base runs in `Encina.IntegrationTests`, not in the project the contract classifier counts. |
+| `MessagingSchemaAdministrationMongoDB.cs` | 70 | 40 | 0 | 80 | Spec building is covered by `MessagingSchemaMongoDbTests`; guard by `MessagingSchemaAdministrationGuardTests`; listing and creation run in the MongoDB integration class; contract 0 as above. |
+| `MongoDbIndexCreator.cs` (edited) | unchanged | unchanged | unchanged | unchanged | The describe method is reached by `MessagingSchemaMongoDbTests` and the MongoDB integration class; the existing targets stay and are not lowered. |
 
 </details>
 
@@ -498,7 +495,7 @@ REFERENCE FILES: the phase 4a files; src/Encina.ADO.MySQL/Scripts/.
 ```text
 CONTEXT: Encina, issue #2609, plan phase 5, choices 2, 7, 10, 11; phases 2 and 4a to 4c merged. One provider package per PR.
 TASK: Implement IMessagingSchemaAdministration for one provider package and register it keyed under EncinaAdministrationKey inside AddForEncinaCommands, with integration, guard and DI tests.
-KEY RULES: provider coherence (the shared contract base proves identical behavior); asynchronous database calls with a CancellationToken; shared [Collection] fixtures, never IClassFixture; an unkeyed resolve fails; at most 15 files and 1500 lines.
+KEY RULES: provider coherence (the shared scenario base proves identical behavior); asynchronous database calls with a CancellationToken; shared [Collection] fixtures, never IClassFixture; an unkeyed resolve fails; at most 15 files and 1500 lines.
 REFERENCE FILES: src/Encina.MongoDB/MongoDbIndexCreator.cs; src/Encina.EntityFrameworkCore/Outbox/OutboxMessageConfiguration.cs; tests/Encina.IntegrationTests/Infrastructure/EntityFrameworkCore/Collections.cs.
 ```
 
@@ -511,14 +508,14 @@ REFERENCE FILES: src/Encina.MongoDB/MongoDbIndexCreator.cs; src/Encina.EntityFra
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `Encina.Messaging.csproj`: reference `Encina.Cli.Abstractions`. `Cli/DbScriptCommand.cs` (document `schema.sql` or `schema.json` with media type, never a row), `Cli/SchemaCliDescriptors.cs` (internal; `Category = CommandCategories.Schema`; tenancy factory of choice 6), `Cli/SchemaCliErrors.cs`, `Diagnostics/SchemaCliLogMessages.cs` (70200 to 70209), registration in `AddEncinaMessaging`, `PublicAPI.Unshipped.txt`, manifest, tests `DbScriptCommandTests.cs`, `tests/Encina.GuardTests/Messaging/Cli/SchemaCliGuardTests.cs`, `tests/Encina.ContractTests/Messaging/Cli/SchemaCommandContractTests.cs` (`ValidateOnBuild` and `ValidateScopes`). Changelog fragment.
+1. `Encina.Messaging.csproj`: reference `Encina.Cli.Abstractions` (if the #2610 plan landed first it already exists), and `InternalsVisibleTo` for `Encina.UnitTests`, `Encina.GuardTests` and `Encina.ContractTests` (the commands are `internal sealed`; the test projects reach the new reference through their existing reference to `Encina.Messaging`, so no test csproj is edited). `Cli/DbScriptCommand.cs` (document `schema.sql` or `schema.json` with media type, never a row), `Cli/SchemaCliDescriptors.cs` (internal; `Module = "Encina.Messaging"`, `Category = CommandCategories.Schema`, tenancy factory of choice 6, closed `Permission` per command proposed as `encina.messaging.schema.script`, `.apply` and `.verify`; `db script` takes three parameters: `--format` (`sql` default or `json`; MongoDB is always `json`), `--pattern` (repeatable; outbox, inbox, saga, scheduling, dead letter under Dilemma D1) and `--schema` (the SQL schema name, validated by `SqlIdentifierValidator`)), `Cli/SchemaCliErrors.cs`, `Diagnostics/SchemaCliLogMessages.cs` (70200 to 70209), registration in `AddEncinaMessaging`, `PublicAPI.Unshipped.txt`, manifest, tests `DbScriptCommandTests.cs`, `tests/Encina.GuardTests/Messaging/Cli/SchemaCliGuardTests.cs`, `tests/Encina.ContractTests/Messaging/Cli/SchemaCommandContractTests.cs` (`ValidateOnBuild` and `ValidateScopes`). Changelog fragment.
 
 | File | unit | guard | contract | Justification |
 |------|------|-------|----------|---------------|
-| `Cli/DbScriptCommand.cs` | 90 | 25 | 40 | Document building and unavailable branch. |
-| `Cli/SchemaCliDescriptors.cs` | 90 | 20 | 40 | Factories with and without multi-tenancy. |
-| `Cli/SchemaCliErrors.cs` | 90 | 30 | 0 | Internal factories. |
-| `Diagnostics/SchemaCliLogMessages.cs` | 70 | 20 | 0 | Source-generated. |
+| `Cli/DbScriptCommand.cs` | 90 | 25 | 40 | Document building and unavailable branch; guard by `SchemaCliGuardTests`. |
+| `Cli/SchemaCliDescriptors.cs` | 90 | 20 | 40 | Factories with and without multi-tenancy; guard by `SchemaCliGuardTests`. |
+| `Cli/SchemaCliErrors.cs` | 90 | 30 | 0 | Internal factories; guard by `SchemaCliGuardTests` (blank values). |
+| `Diagnostics/SchemaCliLogMessages.cs` | 70 | 20 | 0 | Source-generated; guard by `SchemaCliGuardTests` (null logger). |
 
 </details>
 
@@ -545,7 +542,7 @@ REFERENCE FILES: the #2983 plan section "The shared command contract"; src/Encin
 
 | File | unit | guard | contract | Justification |
 |------|------|-------|----------|---------------|
-| `Cli/DbVerifyCommand.cs` | 90 | 25 | 40 | Clean, drift and unavailable cases. |
+| `Cli/DbVerifyCommand.cs` | 90 | 25 | 40 | Clean, drift and unavailable cases; guard by `SchemaCliGuardTests`. |
 
 </details>
 
@@ -572,7 +569,7 @@ REFERENCE FILES: the phase 3a files; the #2983 plan, CommandOutputStatus.
 
 | File | unit | guard | contract | Justification |
 |------|------|-------|----------|---------------|
-| `Cli/DbApplyCommand.cs` | 90 | 25 | 40 | Plan, execute, stale plan, differs, unavailable. |
+| `Cli/DbApplyCommand.cs` | 90 | 25 | 40 | Plan, execute, stale plan, differs, unavailable; guard by `SchemaCliGuardTests`. |
 
 </details>
 
@@ -595,7 +592,7 @@ REFERENCE FILES: the phase 3a files; the #2983 plan, choices 5 and 6.
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. Through `docs-writer`: `docs/features/cli-database-schema-commands.md`, `src/Encina.Messaging.Schema/README.md`, `src/Encina.Messaging/README.md`, `docs/INVENTORY.md`.
+1. Through `docs-writer`: `docs/features/cli-database-schema-commands.md`, `src/Encina.Messaging/README.md`, `docs/INVENTORY.md` (the README of `Encina.Messaging.Schema` is created in PR 4a).
 2. Load and benchmark justification `.md` files (one-shot operator commands). Verify the build with zero warnings and every flag at its target.
 
 </details>
@@ -634,7 +631,7 @@ REFERENCE FILES: this plan; ADR-058; .claude/skills/encina-docs/SKILL.md.
 | `MongoDbIndexCreator`, `EncinaMongoDbOptions.Collections` | `src/Encina.MongoDB/` | MongoDB |
 | `SqlIdentifierValidator` | `src/Encina.Messaging/` | Table names |
 | Collection fixtures | `tests/Encina.IntegrationTests/{ADO,Dapper}/Collections.cs`, `Infrastructure/EntityFrameworkCore/Collections.cs`, `Infrastructure/MongoDB/` | Provider tests |
-| Command contract and host | #2983 plan (pending) | Registration, gates, audit |
+| Command contract and host | #2983 plan (merged; its Dilemmas pending) | Registration, gates, audit |
 
 ### Event ID allocation
 
@@ -661,7 +658,7 @@ REFERENCE FILES: this plan; ADR-058; .claude/skills/encina-docs/SKILL.md.
 <summary><strong>All phases</strong></summary>
 
 ```text
-PROJECT CONTEXT: Encina, .NET 10, C# 14, nullable, pre-1.0, Either-based errors. Issue #2609 adds db script, db apply and db verify on the #2983 command contract (pending) for all 10 database provider variants.
+PROJECT CONTEXT: Encina, .NET 10, C# 14, nullable, pre-1.0, Either-based errors. Issue #2609 adds db script, db apply and db verify on the #2983 command contract for all 10 database provider variants.
 IMPLEMENTATION OVERVIEW: 1 EventId ranges 70200-70249; 2 schema description, drift comparer, interface, fake; 4a to 4c the Encina.Messaging.Schema package with three dialects; 5a to 5h provider implementations; 3a to 3c the commands; 6 documentation.
 KEY PATTERNS: apply the maintainer's answers first; one provider-neutral description rendered per dialect; create missing objects only; asynchronous database calls with a CancellationToken; table names validated; findings carry names, never data; provider coherence proven by one shared contract base; each PR at most 15 files and 1500 lines with its own tests; PublicAPI, manifests and changelog through mechanical-fixer, documentation through docs-writer.
 REFERENCE FILES: docs/plans/cli-database-schema-commands-implementation-plan-2609.md; docs/architecture/adr/058-encina-cli-command-architecture.md; src/Encina.*.*/Scripts/; src/Encina.MongoDB/MongoDbIndexCreator.cs.
@@ -695,7 +692,9 @@ REFERENCE FILES: docs/plans/cli-database-schema-commands-implementation-plan-260
 | Item | State | Effect |
 |------|-------|--------|
 | #2605 and ADR-058 | Closed, accepted | Architecture |
-| #2983 | Open; plan pending | Blocks phases 3a onward (compile) and running (phases 7a and 7c) |
+| #2983 | Open; plan merged, its Dilemmas pending | Phases 1 and 2 gate phases 3a to 3c **and** phase 5 (the provider registration uses its API); phases 7a and 7c gate running; phases 1, 2 and 4 do not need it |
+| #2610 plan | Batch sibling | Both plans edit `Encina.Messaging.csproj` (reference to `Encina.Cli.Abstractions`), `MessagingServiceCollectionExtensions.cs`, `EventIdRanges.cs`, `EncinaEventIdAllocationTests.cs` and each provider's `ServiceCollectionExtensions.cs`/csproj; whichever lands second does not re-add the reference |
+| Merge order of the first PR of the five CLI plans (all edit `EventIdRanges.cs`, the `Encina` PublicAPI file, `EncinaEventIdAllocationTests.cs` and `eventid-block-registry.md`) | #2608, #2609, #2610, #2611, #2612 | The order of their slots (70150, 70200, 70250, 70300, 70350), so the registry stays packed; each later PR rebases on the earlier one's lines |
 | #718 | Open | Changes ADO outbox tables; the description is re-read at brief time |
 | #719 | Closed | Settled |
 | #2610 plan | Batch sibling | Shares `EncinaAdministrationKey` and the lock question |
@@ -707,4 +706,4 @@ REFERENCE FILES: docs/plans/cli-database-schema-commands-implementation-plan-260
 
 1. The maintainer answers the Dilemmas (choices 1 to 8) when work starts.
 2. Re-check the EventId claims before phase 1.
-3. A follow-up issue (written beside this plan) removes the duplicated DDL of the test infrastructure.
+3. The follow-up issue #4992 removes the duplicated DDL of the test infrastructure.
