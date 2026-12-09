@@ -68,8 +68,9 @@ The issue body writes names as `("list", "<group>")`; the #2983 contract (`Comma
 | `cli.messaging.filter_invalid` | `Validation` | A filter value is malformed (age, state, take out of range) |
 | `cli.messaging.saga_not_found` | `NotFound` | No saga with that id |
 | `cli.messaging.plan_stale` | `Conflict` | Rows changed between plan and execution (count differs) |
-| `cli.messaging.lock_required` | `InvalidRequest` | Dilemma D7 option (a): no lock provider (no `FailedPrecondition` before #3420, ADR-062) |
-| `cli.messaging.compensation_unavailable` | `Conflict` | `saga compensate` when no component resumes compensating sagas (Dilemma D3) |
+| `cli.messaging.lock_unavailable` | `Conflict` | A registered lock provider reports the lock held; the command changes nothing |
+| `cli.messaging.lock_required` | `Unavailable` | Only if the maintainer chooses Dilemma D7 option (a): no lock provider (conditional; not used under the recommended option; `InvalidRequest` is reserved for missing input and there is no `FailedPrecondition` before #3420, ADR-062) |
+| `cli.messaging.compensation_unavailable` | `Conflict` | After #720, `saga compensate` when the application has not registered the component that resumes compensating sagas (Dilemma D3) |
 
 Store codes (`saga.invalid_status`, `dlq.already_replayed`, `DeadLetterErrorCodes.TenantRequired`) pass through unchanged.
 
@@ -134,7 +135,7 @@ Choices 1 to 7 are the issue's Dilemmas D1 to D7 (same numbers); 8 is a Dilemma 
 
 ### Rationale
 
-- A wins when a component resumes compensating sagas. The plan shows none exists today (`SagaHealthCheck` only reports), so `saga compensate` is delivered last (PR 3e) and only after #720 lands; until then the command returns `cli.messaging.compensation_unavailable`. B wins if the maintainer wants an operator-side compensation and accepts the registry.
+- A wins when a component resumes compensating sagas. The plan shows none exists today (`SagaHealthCheck` only reports), so `saga compensate` is delivered last (PR 3e) and only after #720 lands; it does not exist before then, and afterwards it returns `cli.messaging.compensation_unavailable` for an application that has not registered that component. B wins if the maintainer wants an operator-side compensation and accepts the registry.
 
 **Class:** Dilemma
 
@@ -379,7 +380,7 @@ REFERENCE FILES: src/Encina/Diagnostics/EventIdRanges.cs; docs/engineering/event
 
 ### Phase 2: Administration interfaces and fakes (PR 2)
 
-> **Size**: 14 files, about 900 lines.
+> **Size**: 15 files (2 sources, 4 fakes, 2 PublicAPI, 2 manifests, 4 test classes, changelog), about 900 lines.
 
 <details>
 <summary><strong>Tasks</strong></summary>
@@ -387,13 +388,13 @@ REFERENCE FILES: src/Encina/Diagnostics/EventIdRanges.cs; docs/engineering/event
 1. `src/Encina.Messaging/Administration/MessagingAdministrationModels.cs` (public records: `AdminListQuery(int Take, DateTime? OlderThanUtc, string? State)`, `OutboxAdminEntry(Guid Id, string NotificationType, string State, DateTime CreatedAtUtc, DateTime? ProcessedAtUtc, int RetryCount, DateTime? NextRetryAtUtc)`, `InboxAdminEntry`, `SagaAdminEntry(Guid SagaId, string SagaType, string Status, int CurrentStep, DateTime StartedAtUtc, DateTime LastUpdatedAtUtc, DateTime? CompletedAtUtc, DateTime? TimeoutAtUtc)`, `ScheduleAdminEntry`; none has a text or data member, choice 9), `Administration/IMessagingAdministration.cs` (`IOutboxAdministration` with `ListAsync`, `CountProcessedOlderThanAsync`, `PurgeProcessedAsync(DateTime olderThanUtc, int expectedCount, ct)`; `IInboxAdministration.ListAsync`; `ISagaAdministration` with `ListAsync` and `GetAsync(Guid)`; `IScheduleAdministration.ListAsync`; every method returns `Task<Either<EncinaError, T>>` with a `CancellationToken`).
 2. `src/Encina.Testing.Fakes/Administration/FakeOutboxAdministration.cs`, `FakeInboxAdministration.cs`, `FakeSagaAdministration.cs`, `FakeScheduleAdministration.cs` (backed by the existing fake stores).
 3. `PublicAPI.Unshipped.txt` of `Encina.Messaging` and `Encina.Testing.Fakes`; manifests `Encina.Messaging.json` and `Encina.Testing.Fakes.json`.
-4. Tests: `tests/Encina.UnitTests/Testing/Fakes/Administration/FakeAdministrationTests.cs`, `tests/Encina.GuardTests/Messaging/Administration/AdministrationModelsGuardTests.cs`, `tests/Encina.ContractTests/Messaging/Administration/MessagingAdministrationContractBase.cs` (an abstract contract the provider PRs derive from, run here against the fakes). Changelog fragment `changelog.d/2610-messaging-administration-interfaces.added.md`.
+4. Tests (four classes; the test projects already reference `Encina.Testing.Fakes` and `Encina.Messaging`, so no csproj is edited): `tests/Encina.UnitTests/Testing/Fakes/Administration/FakeAdministrationTests.cs`, `tests/Encina.GuardTests/Messaging/Administration/AdministrationGuardTests.cs` (the checked query constructor of the models and every fake's null arguments), `tests/Encina.ContractTests/Messaging/Administration/FakeAdministrationContractTests.cs` (the contract run against the fakes), and `tests/Encina.IntegrationTests/Messaging/Administration/MessagingAdministrationScenarioBase.cs` (an abstract scenario class in the integration project that the provider PRs derive from; it holds the shared behavior cases). Changelog fragment `changelog.d/2610-messaging-administration-interfaces.added.md`.
 
 | File | unit | guard | contract | Justification |
 |------|------|-------|----------|---------------|
 | `Administration/IMessagingAdministration.cs` | 0 | 0 | 0 | Interfaces with no executable code. |
-| `Administration/MessagingAdministrationModels.cs` | 85 | 40 | 0 | Records; guard tests (`AdministrationModelsGuardTests`) reach the checked query constructor (take range, age); no non-BCL interface. |
-| `Fake*Administration.cs` (four) | 90 | 25 | 60 | Backed by in-memory fakes; the contract base runs against them and later against every provider. |
+| `Administration/MessagingAdministrationModels.cs` | 85 | 40 | 0 | Records; guard tests (`AdministrationGuardTests`) reach the checked query constructor (take range, age); no non-BCL interface. |
+| `Fake*Administration.cs` (four) | 90 | 25 | 60 | Backed by in-memory fakes; unit by `FakeAdministrationTests`, guard by `AdministrationGuardTests` (null arguments), contract by `FakeAdministrationContractTests`. |
 
 </details>
 
@@ -402,31 +403,31 @@ REFERENCE FILES: src/Encina/Diagnostics/EventIdRanges.cs; docs/engineering/event
 
 ```text
 CONTEXT: Encina, issue #2610, plan phase 2, choices 9, 10, 12; ADR-058 D21.
-TASK: Add the four administration interfaces and their models to Encina.Messaging, four fakes to Encina.Testing.Fakes, and the abstract contract tests the provider PRs will derive from.
+TASK: Add the four administration interfaces and their models to Encina.Messaging, four fakes to Encina.Testing.Fakes, the fakes' unit, guard and contract tests, and the abstract scenario base in Encina.IntegrationTests that the provider PRs derive from.
 KEY RULES: no member exposes ErrorMessage or saga Data; Either and CancellationToken everywhere; XML docs; do not touch the existing store interfaces; PublicAPI and manifests through mechanical-fixer; CRAP <= 10; at most 15 files.
 REFERENCE FILES: src/Encina.Messaging/Outbox/IOutboxStore.cs; src/Encina.Testing.Fakes/Stores/FakeOutboxStore.cs; tests/Encina.ContractTests/.
 ```
 
 </details>
 
-### Phase 3a: Command infrastructure, `outbox list`, `inbox list` (PR 3a)
+### Phase 3a: Command infrastructure and `outbox list` (PR 3a)
 
-> **Size**: 14 files, about 1,000 lines.
+> **Size**: 12 files (`Encina.Messaging.csproj`, 4 sources, registration edit, PublicAPI, manifest, 3 test classes, changelog), about 800 lines.
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `Encina.Messaging.csproj`: reference to `Encina.Cli.Abstractions`. `Cli/MessagingCliDescriptors.cs` (internal: descriptors with `Category = CommandCategories.MessagingOperations`, tenancy factory of choice 8), `Cli/MessagingCliErrors.cs`, `Diagnostics/MessagingCliLogMessages.cs` (70250 to 70258), `Cli/OutboxListCommand.cs`, `Cli/InboxListCommand.cs` (rows from the administration entries; `administration_unavailable` when the keyed service is missing).
-2. `MessagingServiceCollectionExtensions.cs`: register the commands for each enabled pattern; `PublicAPI.Unshipped.txt` (options members only), manifest `Encina.Messaging.json`, project references in the three test projects.
-3. Tests: `tests/Encina.UnitTests/Messaging/Cli/OutboxListCommandTests.cs`, `InboxListCommandTests.cs` (fake administration; filters; unavailable), `tests/Encina.GuardTests/Messaging/Cli/MessagingCliGuardTests.cs`, `tests/Encina.ContractTests/Messaging/Cli/MessagingCommandContractTests.cs` (registration with `EnableEncinaCommands` under `ValidateOnBuild` and `ValidateScopes`; a pattern disabled registers no command). Changelog fragment.
+1. `Encina.Messaging.csproj`: reference to `Encina.Cli.Abstractions`, and `InternalsVisibleTo` for `Encina.UnitTests`, `Encina.GuardTests` and `Encina.ContractTests` (the commands are `internal sealed`). The test projects already reference `Encina.Messaging` (and `Encina.Testing.Fakes`), so the new package reaches them transitively and no test csproj is edited; if the build disagrees, the three references are added and `outbox list` moves to PR 3b.
+2. `Cli/MessagingCliDescriptors.cs` (internal: one `CommandDescriptor` per command with `Module = "Encina.Messaging"`, a `Summary`, `Parameters`, `Category = CommandCategories.MessagingOperations`, tenancy factory of choice 8, and a closed `Permission` per command, proposed as `encina.messaging.<group>.<verb>`, for example `encina.messaging.outbox.list`; registration throws on a blank permission), `Cli/MessagingCliErrors.cs`, `Diagnostics/MessagingCliLogMessages.cs` (70250 to 70258), `Cli/OutboxListCommand.cs` (rows from the administration entries; `administration_unavailable` when the keyed service is missing).
+3. `MessagingServiceCollectionExtensions.cs`: register the commands for each enabled pattern; `PublicAPI.Unshipped.txt` (options members only), manifest `Encina.Messaging.json`.
+4. Tests: `tests/Encina.UnitTests/Messaging/Cli/OutboxListCommandTests.cs` (fake administration; filters; unavailable), `tests/Encina.GuardTests/Messaging/Cli/MessagingCliGuardTests.cs` (named in every guard column below), `tests/Encina.ContractTests/Messaging/Cli/MessagingCommandContractTests.cs` (registration with `EnableEncinaCommands` under `ValidateOnBuild` and `ValidateScopes`; a pattern disabled registers no command). Changelog fragment.
 
 | File | unit | guard | contract | Justification |
 |------|------|-------|----------|---------------|
-| `Cli/MessagingCliDescriptors.cs` | 90 | 20 | 40 | Pure factories evaluated with and without multi-tenancy registered. |
-| `Cli/MessagingCliErrors.cs` | 90 | 30 | 0 | Internal factories, no interface. |
-| `Cli/OutboxListCommand.cs` | 90 | 25 | 40 | Filter and unavailable branches. |
-| `Cli/InboxListCommand.cs` | 90 | 25 | 40 | Same shape. |
-| `Diagnostics/MessagingCliLogMessages.cs` | 70 | 20 | 0 | Source-generated; EventIds asserted. |
+| `Cli/MessagingCliDescriptors.cs` | 90 | 20 | 40 | Pure factories evaluated with and without multi-tenancy registered; guard by `MessagingCliGuardTests`. |
+| `Cli/MessagingCliErrors.cs` | 90 | 30 | 0 | Internal factories, no interface; guard by `MessagingCliGuardTests` (blank values). |
+| `Cli/OutboxListCommand.cs` | 90 | 25 | 40 | Filter and unavailable branches; guard by `MessagingCliGuardTests` (null invocation and token). |
+| `Diagnostics/MessagingCliLogMessages.cs` | 70 | 20 | 0 | Source-generated; EventIds asserted; guard by `MessagingCliGuardTests` (null logger). |
 
 </details>
 
@@ -435,27 +436,28 @@ REFERENCE FILES: src/Encina.Messaging/Outbox/IOutboxStore.cs; src/Encina.Testing
 
 ```text
 CONTEXT: Encina, issue #2610, plan phase 3a, choices 8, 9, 11; phase 2 merged; #2983 phases 1 and 2 merged.
-TASK: Add the shared command infrastructure and the two read commands outbox list and inbox list to Encina.Messaging.
+TASK: Add the shared command infrastructure and the read command outbox list to Encina.Messaging.
 KEY RULES: commands resolve the administration interface keyed under EncinaAdministrationKey; error codes only; fail closed; never print ErrorMessage; CRAP <= 10; at most 15 files.
 REFERENCE FILES: src/Encina.Messaging/MessagingServiceCollectionExtensions.cs; the #2983 plan section "The shared command contract".
 ```
 
 </details>
 
-### Phase 3b: `saga list`, `saga inspect`, `schedule list` (PR 3b)
+### Phase 3b: `inbox list`, `saga list`, `saga inspect`, `schedule list` (PR 3b)
 
-> **Size**: 11 files, about 750 lines.
+> **Size**: 14 files (4 commands, descriptor and registration edits, manifest, 3 unit test classes, the extended guard and contract classes, changelog), about 900 lines.
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `Cli/SagaListCommand.cs`, `Cli/SagaInspectCommand.cs` (`saga_not_found`; entry without `Data`), `Cli/ScheduleListCommand.cs`, descriptor and registration edits, manifest, tests `SagaCommandsTests.cs`, `ScheduleListCommandTests.cs`, guard and contract tests extended. Changelog fragment.
+1. `Cli/InboxListCommand.cs`, `Cli/SagaListCommand.cs`, `Cli/SagaInspectCommand.cs` (`saga_not_found`; entry without `Data`), `Cli/ScheduleListCommand.cs`, descriptor and registration edits (each with its `Permission`, `Summary` and `Parameters`), manifest, tests `InboxListCommandTests.cs`, `SagaCommandsTests.cs`, `ScheduleListCommandTests.cs`, `MessagingCliGuardTests.cs` and `MessagingCommandContractTests.cs` extended. Changelog fragment.
 
 | File | unit | guard | contract | Justification |
 |------|------|-------|----------|---------------|
-| `Cli/SagaListCommand.cs` | 90 | 25 | 40 | Status filter and unavailable. |
-| `Cli/SagaInspectCommand.cs` | 90 | 25 | 40 | Found, not found, no `Data`. |
-| `Cli/ScheduleListCommand.cs` | 90 | 25 | 40 | Filter and unavailable. |
+| `Cli/InboxListCommand.cs` | 90 | 25 | 40 | Filter and unavailable; guard by `MessagingCliGuardTests`. |
+| `Cli/SagaListCommand.cs` | 90 | 25 | 40 | Status filter and unavailable; guard by `MessagingCliGuardTests`. |
+| `Cli/SagaInspectCommand.cs` | 90 | 25 | 40 | Found, not found, no `Data`; guard by `MessagingCliGuardTests`. |
+| `Cli/ScheduleListCommand.cs` | 90 | 25 | 40 | Filter and unavailable; guard by `MessagingCliGuardTests`. |
 
 </details>
 
@@ -473,19 +475,19 @@ REFERENCE FILES: the phase 3a files; src/Encina.Messaging/Sagas/ISagaState.cs.
 
 ### Phase 3c: `outbox retry`, `outbox purge`, `schedule cancel` (PR 3c)
 
-> **Size**: 14 files, about 1,200 lines.
+> **Size**: 15 files (4 sources, 3 edits of descriptors, errors and registration, manifest, 3 unit test classes, guard and contract extended, property class, changelog), about 1,200 lines.
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `Cli/OutboxRetryCommand.cs` (`PlanAsync` counts exhausted rows; `ExecuteAsync(invocation, plan, ct)` calls `RequeueExhaustedAsync(maxRetries from the outbox options, ids)` and compares the count; `plan_stale` when different), `Cli/OutboxPurgeCommand.cs` (choice 2), `Cli/ScheduleCancelCommand.cs` (`CancelAsync`; a recurring message is listed as such in the plan), `Cli/MessagingCliLock.cs` (internal: takes `messaging:{pattern}:{command}` when `IDistributedLockProvider` is registered, choice 7), descriptor and error edits, registration, manifest, tests `OutboxRetryCommandTests.cs`, `OutboxPurgeCommandTests.cs`, `ScheduleCancelCommandTests.cs`, guard and contract extended, `tests/Encina.PropertyTests/Messaging/Cli/MessagingAdministrationProperties.cs` (against the fakes: purge never removes an unprocessed or exhausted message; requeue touches only exhausted rows; running twice changes nothing). Changelog fragment.
+1. `Cli/OutboxRetryCommand.cs` (`PlanAsync` counts exhausted rows; `ExecuteAsync(invocation, plan, ct)` calls `OutboxOrchestrator.RequeueExhaustedAsync(ids, ct)` (`OutboxOrchestrator.cs:212-231`, which applies the configured `MaxRetries` before calling the store member) and compares the count; `plan_stale` when different), `Cli/OutboxPurgeCommand.cs` (choice 2), `Cli/ScheduleCancelCommand.cs` (`CancelAsync`; a recurring message is listed as such in the plan), `Cli/MessagingCliLock.cs` (internal: takes `messaging:{pattern}:{command}` when `IDistributedLockProvider` is registered, choice 7; a lock that is registered but held returns `Left` `cli.messaging.lock_unavailable` and the command changes nothing, it never proceeds), descriptor and error edits, registration, manifest, tests `OutboxRetryCommandTests.cs`, `OutboxPurgeCommandTests.cs`, `ScheduleCancelCommandTests.cs`, guard and contract extended, `tests/Encina.PropertyTests/Messaging/Cli/MessagingAdministrationProperties.cs` (against the fakes: purge never removes an unprocessed or exhausted message; requeue touches only exhausted rows; running twice changes nothing). Changelog fragment.
 
 | File | unit | guard | contract | property | Justification |
 |------|------|-------|----------|----------|---------------|
 | `Cli/OutboxRetryCommand.cs` | 90 | 25 | 40 | 40 | Plan, execute, stale plan, id selection; the property covers "only exhausted". |
 | `Cli/OutboxPurgeCommand.cs` | 90 | 25 | 40 | 40 | Cutoff, stale plan; the property covers "never unprocessed". |
 | `Cli/ScheduleCancelCommand.cs` | 90 | 25 | 40 | 0 | One store call; unit cases name the branches (`ScheduleCancelCommandTests`). |
-| `Cli/MessagingCliLock.cs` | 90 | 25 | 0 | 0 | Lock present, absent, contention; no interface. |
+| `Cli/MessagingCliLock.cs` | 90 | 25 | 0 | 0 | Unit cases: lock free, no provider, lock held (`Left` `cli.messaging.lock_unavailable`); guard by `MessagingCliGuardTests`; no interface. |
 
 </details>
 
@@ -530,7 +532,7 @@ REFERENCE FILES: src/Encina.Messaging/DeadLetter/IDeadLetterManager.cs; DeadLett
 
 ### Phase 4: Provider implementations (PRs 4a to 4h)
 
-> **Size**: each PR 11 files, about 750 lines. Order is free after phase 2. Eight PRs: 4a ADO SqlServer, 4b ADO PostgreSQL, 4c ADO MySQL, 4d Dapper SqlServer, 4e Dapper PostgreSQL, 4f Dapper MySQL, 4g EF Core, 4h MongoDB.
+> **Size**: each PR 12 files (4 classes, the package csproj, registration, PublicAPI, manifest, 1 integration class, 1 guard class, changelog), about 800 lines. Order is free after phases 2 and 3a; they are also gated by #2983 phases 1 and 2 (the registration API and `EncinaAdministrationKey`). Eight PRs: 4a ADO SqlServer, 4b ADO PostgreSQL, 4c ADO MySQL, 4d Dapper SqlServer, 4e Dapper PostgreSQL, 4f Dapper MySQL, 4g EF Core, 4h MongoDB.
 
 <details>
 <summary><strong>Tasks</strong></summary>
@@ -538,16 +540,16 @@ REFERENCE FILES: src/Encina.Messaging/DeadLetter/IDeadLetterManager.cs; DeadLett
 Per provider package:
 
 1. `Administration/OutboxAdministration{Provider}.cs`, `InboxAdministration{Provider}.cs`, `SagaAdministration{Provider}.cs`, `ScheduleAdministration{Provider}.cs` (suffix `ADO`, `Dapper`, `EF` or `MongoDB`): constructors take the same table or collection names as the stores and validate them (`SqlIdentifierValidator.ValidateTableName`); asynchronous calls with a `CancellationToken` only; SQL per database (SQL Server `TOP (@n)`, PostgreSQL and MySQL `LIMIT @n`; MySQL backtick identifiers); the entry columns of choice 9 only.
-2. `ServiceCollectionExtensions.cs`: the four classes registered keyed under `EncinaAdministrationKey` inside `AddForEncinaCommands` (`AddEncinaADO`, `AddEncinaDapper`, `AddEncinaEntityFrameworkCore<TDbContext>`, `AddEncinaMongoDB`).
+2. The package csproj: a `ProjectReference` to `Encina.Cli.Abstractions` (the registration API `AddForEncinaCommands` and `EncinaAdministrationKey` are its types). `ServiceCollectionExtensions.cs`: the four classes registered keyed under `EncinaAdministrationKey` inside `AddForEncinaCommands` (`AddEncinaADO`, `AddEncinaDapper`, `AddEncinaEntityFrameworkCore<TDbContext>`, `AddEncinaMongoDB`). If the #2609 plan's provider PRs have landed first, the reference already exists and is not added again.
 3. `PublicAPI.Unshipped.txt`, the package manifest, and a changelog fragment.
-4. Tests: one integration class per provider covering the four classes through the shared `[Collection]` fixture (`ADO-SqlServer`, `ADO-PostgreSQL`, `ADO-MySQL`, `Dapper-*`, `EFCore-SqlServer`, `EFCore-PostgreSQL`, `EFCore-MySQL`, the MongoDB collection) deriving from `MessagingAdministrationContractBase` of phase 2, `ClearAllDataAsync` in `InitializeAsync`; one guard class (`tests/Encina.GuardTests/{Package}/MessagingAdministrationGuardTests.cs`: null and invalid table names, null connection factory); an unkeyed resolve of each interface fails (DI test with `ValidateOnBuild`). The EF PR runs the integration class on three collections.
+4. Tests: one integration class per provider, `tests/Encina.IntegrationTests/{Family}/{Provider}/MessagingAdministration{Provider}IntegrationTests.cs`, deriving from `MessagingAdministrationScenarioBase` of phase 2 and covering the four classes through the shared `[Collection]` fixture (`ADO-SqlServer`, `ADO-PostgreSQL`, `ADO-MySQL`, `Dapper-*`, `EFCore-SqlServer`, `EFCore-PostgreSQL`, `EFCore-MySQL`, the MongoDB collection), `ClearAllDataAsync` in `InitializeAsync`, and a DI case under `ValidateOnBuild` (an unkeyed resolve of each interface fails); one guard class, `tests/Encina.GuardTests/{Package}/MessagingAdministrationGuardTests.cs` (null and invalid table names, null connection factory). The EF PR runs the integration class on three collections. The contract flag of the provider classes is 0: the shared scenario base runs in `Encina.IntegrationTests`, which the contract classifier does not count, and `FakeAdministrationContractTests` (phase 2) covers the interfaces' contract.
 
 | File | unit | guard | contract | integration | Justification |
 |------|------|-------|----------|-------------|---------------|
-| `OutboxAdministration{Provider}.cs` | 0 | 40 | 60 | 80 | SQL needs a real database: `OutboxAdministration{Provider}IntegrationTests` drives it; unit is 0 for that reason; guard tests reach the constructor and table-name checks. |
-| `InboxAdministration{Provider}.cs` | 0 | 40 | 60 | 80 | Same. |
-| `SagaAdministration{Provider}.cs` | 0 | 40 | 60 | 80 | Same. |
-| `ScheduleAdministration{Provider}.cs` | 0 | 40 | 60 | 80 | Same. |
+| `OutboxAdministration{Provider}.cs` | 0 | 40 | 0 | 80 | SQL needs a real database: `MessagingAdministration{Provider}IntegrationTests` drives it; unit is 0 for that reason; guard by `MessagingAdministrationGuardTests` (constructor and table-name checks); contract 0 as stated above. |
+| `InboxAdministration{Provider}.cs` | 0 | 40 | 0 | 80 | Same. |
+| `SagaAdministration{Provider}.cs` | 0 | 40 | 0 | 80 | Same. |
+| `ScheduleAdministration{Provider}.cs` | 0 | 40 | 0 | 80 | Same. |
 
 </details>
 
@@ -697,7 +699,8 @@ REFERENCE FILES: docs/plans/cli-messaging-operations-implementation-plan-2610.md
 | Item | State | Effect |
 |------|-------|--------|
 | #2605 and ADR-058 | Closed, accepted | Architecture |
-| #2983 | Open; plan pending | Blocks phase 3a onward (compile) and running (phases 7a and 7c) |
+| #2983 | Open; plan pending | Phases 1 and 2 gate phases 3a to 3e **and** phase 4 (provider registration uses its API); phases 7a and 7c gate running |
+| #2609 plan | Batch sibling | Both plans edit `Encina.Messaging.csproj` (reference to `Encina.Cli.Abstractions`), `MessagingServiceCollectionExtensions.cs`, `EventIdRanges.cs`, `EncinaEventIdAllocationTests.cs` and each provider's `ServiceCollectionExtensions.cs`/csproj; whichever lands second does not re-add the reference |
 | #719 | Closed | Store changes settled for that issue |
 | #718 | Open | Changes the ADO outbox store; phase 4a to 4c re-read it at brief time |
 | #720, #736 | Open (plans) | Saga compensation recovery and `ISagaState` changes; gate for PR 3e |
