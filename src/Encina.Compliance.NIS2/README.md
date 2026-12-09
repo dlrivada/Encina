@@ -259,7 +259,8 @@ When `IProcessingActivityRegistry` is registered, the `RiskAnalysisEvaluator` en
 | `nis2.incident_report_failed` | Incident reporting failure |
 | `nis2.all_phases_complete` | All notification phases already complete |
 | `nis2.management_accountability_missing` | Management accountability not configured |
-| `nis2.pipeline_blocked` | Request blocked by NIS2 enforcement |
+| `nis2.supply_chain_blocked` | Request denied because a supplier is not acceptable (`Forbidden`, HTTP 403) |
+| `nis2.check_failed` | Unexpected exception stopped a NIS2 check in the pipeline behavior (`Internal`) |
 
 ## Custom Implementations
 

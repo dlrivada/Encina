@@ -1,6 +1,7 @@
 #nullable enable
 const Encina.Compliance.NIS2.Health.NIS2ComplianceHealthCheck.DefaultName = "encina-nis2-compliance" -> string!
 const Encina.Compliance.NIS2.NIS2Errors.AllPhasesCompleteCode = "nis2.all_phases_complete" -> string!
+const Encina.Compliance.NIS2.NIS2Errors.CheckFailedCode = "nis2.check_failed" -> string!
 const Encina.Compliance.NIS2.NIS2Errors.ComplianceCheckFailedCode = "nis2.compliance_check_failed" -> string!
 const Encina.Compliance.NIS2.NIS2Errors.DeadlineExceededCode = "nis2.deadline_exceeded" -> string!
 const Encina.Compliance.NIS2.NIS2Errors.EncryptionRequiredCode = "nis2.encryption_required" -> string!
@@ -9,9 +10,9 @@ const Encina.Compliance.NIS2.NIS2Errors.ManagementAccountabilityMissingCode = "n
 const Encina.Compliance.NIS2.NIS2Errors.MeasureEvaluationFailedCode = "nis2.measure_evaluation_failed" -> string!
 const Encina.Compliance.NIS2.NIS2Errors.MeasureNotSatisfiedCode = "nis2.measure_not_satisfied" -> string!
 const Encina.Compliance.NIS2.NIS2Errors.MFARequiredCode = "nis2.mfa_required" -> string!
-const Encina.Compliance.NIS2.NIS2Errors.PipelineBlockedCode = "nis2.pipeline_blocked" -> string!
 const Encina.Compliance.NIS2.NIS2Errors.SupplierNotFoundCode = "nis2.supplier_not_found" -> string!
 const Encina.Compliance.NIS2.NIS2Errors.SupplierRiskHighCode = "nis2.supplier_risk_high" -> string!
+const Encina.Compliance.NIS2.NIS2Errors.SupplyChainBlockedCode = "nis2.supply_chain_blocked" -> string!
 const Encina.Compliance.NIS2.NIS2Errors.SupplyChainCheckFailedCode = "nis2.supply_chain_check_failed" -> string!
 Encina.Compliance.NIS2.Abstractions.IEncryptionValidator
 Encina.Compliance.NIS2.Abstractions.IEncryptionValidator.IsDataEncryptedAtRestAsync(string! dataCategory, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, bool>>
@@ -270,6 +271,7 @@ static Encina.Compliance.NIS2.Model.NIS2MeasureResult.Satisfied(Encina.Complianc
 static Encina.Compliance.NIS2.Model.SupplierInfo.Create(string! supplierId, string! name, Encina.Compliance.NIS2.Model.SupplierRiskLevel riskLevel) -> Encina.Compliance.NIS2.Model.SupplierInfo!
 static Encina.Compliance.NIS2.Model.SupplyChainAssessment.Create(string! supplierId, Encina.Compliance.NIS2.Model.SupplierRiskLevel overallRisk, System.Collections.Generic.IReadOnlyList<Encina.Compliance.NIS2.Model.SupplierRisk!>! risks, System.DateTimeOffset assessedAtUtc, System.DateTimeOffset nextAssessmentDueAtUtc) -> Encina.Compliance.NIS2.Model.SupplyChainAssessment!
 static Encina.Compliance.NIS2.NIS2Errors.AllPhasesComplete(System.Guid incidentId) -> Encina.EncinaError
+static Encina.Compliance.NIS2.NIS2Errors.CheckFailed(string! requestType, System.Exception? exception = null) -> Encina.EncinaError
 static Encina.Compliance.NIS2.NIS2Errors.ComplianceCheckFailed(int missingCount, System.Exception? exception = null) -> Encina.EncinaError
 static Encina.Compliance.NIS2.NIS2Errors.DeadlineExceeded(Encina.Compliance.NIS2.Model.NIS2NotificationPhase phase, double hoursOverdue) -> Encina.EncinaError
 static Encina.Compliance.NIS2.NIS2Errors.EncryptionRequired(string! context, string! encryptionType) -> Encina.EncinaError
@@ -278,8 +280,8 @@ static Encina.Compliance.NIS2.NIS2Errors.ManagementAccountabilityMissing() -> En
 static Encina.Compliance.NIS2.NIS2Errors.MeasureEvaluationFailed(Encina.Compliance.NIS2.Model.NIS2Measure measure, string! reason, System.Exception? exception = null) -> Encina.EncinaError
 static Encina.Compliance.NIS2.NIS2Errors.MeasureNotSatisfied(Encina.Compliance.NIS2.Model.NIS2Measure measure, string! details) -> Encina.EncinaError
 static Encina.Compliance.NIS2.NIS2Errors.MFARequired(string! requestType, string? userId = null) -> Encina.EncinaError
-static Encina.Compliance.NIS2.NIS2Errors.PipelineBlocked(string! requestType, string! reason) -> Encina.EncinaError
 static Encina.Compliance.NIS2.NIS2Errors.SupplierNotFound(string! supplierId) -> Encina.EncinaError
 static Encina.Compliance.NIS2.NIS2Errors.SupplierRiskHigh(string! supplierId, Encina.Compliance.NIS2.Model.SupplierRiskLevel riskLevel) -> Encina.EncinaError
+static Encina.Compliance.NIS2.NIS2Errors.SupplyChainBlocked(string! requestType, string! supplierId) -> Encina.EncinaError
 static Encina.Compliance.NIS2.NIS2Errors.SupplyChainCheckFailed(string! supplierId, string! reason, System.Exception? exception = null) -> Encina.EncinaError
 static Encina.Compliance.NIS2.ServiceCollectionExtensions.AddEncinaNIS2(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Encina.Compliance.NIS2.NIS2Options!>? configure = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
