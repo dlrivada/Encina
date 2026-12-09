@@ -54,6 +54,10 @@ public sealed class InstrumentedOperationAuditStoreDelegationGuardTests
         inner.LastEntityId.ShouldBeNull();
     }
 
+    // The two PurgeEntriesAsync tests below are delegation tests, not argument checks. They stay in the
+    // guard project on purpose: the guard flag of Audit/InstrumentedOperationAuditStore.cs has a target of
+    // 30 in .github/coverage-manifest/Encina.OpenTelemetry.json, and without them the guard flag measures
+    // 15.32% (a target never goes down). The same behaviour is also covered by the unit tests.
     [Fact]
     public async Task PurgeEntriesAsync_ValidArguments_ReturnsTheInnerResult()
     {

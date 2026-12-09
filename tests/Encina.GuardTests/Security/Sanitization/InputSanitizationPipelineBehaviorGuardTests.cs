@@ -79,6 +79,6 @@ public sealed class InputSanitizationPipelineBehaviorGuardTests
 
         var result = await sut.Handle(new Request("x"), Substitute.For<IRequestContext>(), Next, CancellationToken.None);
 
-        result.IsRight.ShouldBeTrue();
+        result.Match(Right: value => value, Left: _ => "left").ShouldBe("ok");
     }
 }
