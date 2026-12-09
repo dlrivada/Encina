@@ -167,13 +167,12 @@ The options become live in phase 1, so their default is chosen then. `MaxExecuti
 
 ### Chosen Option: **a) Deny by default**
 ### Rationale
-b) is eliminated by rule. Identity is never taken from GraphQL arguments. Over plain HTTP `UseEncinaContext()` binds it. It binds **nothing** on a WebSocket upgrade, extended CONNECT or SSE GET (`ConnectionRequestDetector`; anonymous connection marker), so phase 4 opens an inbound scope itself with `IRequestContextScopeFactory.RunInboundAsync` per operation and per delivered event, and denies when it cannot. A notification forwarded to subscribers requires an explicit filter; broadcast is an explicit choice. A tenant is required when multi-tenancy is enabled (`MultiTenancyMarker`), not on single-tenant hosts. Whenever the principal comes from ambient credentials (cookie, client certificate, integrated authentication), the connection is refused unless its `Origin` is in a host allow-list (empty by default, a missing `Origin` is refused; an entry is matched exactly on scheme, host (case-insensitive) and port, with no wildcards and no implicit same-origin pass), because browsers send those credentials on cross-site WebSockets.
+b) is eliminated by rule. Identity is never taken from GraphQL arguments. Over plain HTTP `UseEncinaContext()` binds it. It binds **nothing** on a WebSocket upgrade, extended CONNECT or SSE GET (`ConnectionRequestDetector`; anonymous connection marker), so phase 4 opens an inbound scope itself with `IRequestContextScopeFactory.RunInboundAsync`: one per delivered event, never nested, and for a stream one around the whole enumeration (`IEncina.Stream` is lazy and refuses an identity whose scope has ended as a stale replay, so the iteration runs inside the scope and feeds a bounded channel); it denies when it cannot. Over plain HTTP no second scope is opened (the request already has one; Dilemma 13). A notification forwarded to subscribers requires an explicit filter; broadcast is an explicit choice. A tenant is required when multi-tenancy is enabled (`MultiTenancyMarker`), not on single-tenant hosts. Whenever the principal comes from ambient credentials (cookie, client certificate, integrated authentication), the connection is refused unless its `Origin` is in a host allow-list (empty by default, a missing `Origin` is refused; an entry is matched exactly on scheme, host (case-insensitive) and port, with no wildcards and no implicit same-origin pass), because browsers send those credentials on cross-site WebSockets.
 
 **Class**: Settled
 **Settled by**: AGENTS.md §3 (gates fail closed); the #2404 comment of 2026-10-17 (allow-list plus per-type authorization); #1705 (one inbound scope per unit of work on a connection); RFC 6455 section 10.2 (https://www.rfc-editor.org/rfc/rfc6455#section-10.2, origin check)
 
 </details>
-
 <details>
 <summary><strong>10. Error shape and message exposure</strong></summary>
 
@@ -191,7 +190,6 @@ ADR-062 gives GraphQL one column owned by `Encina.GraphQL`; #3396 builds the map
 **Settled by**: ADR-062 (the protocol table), #3396, AGENTS.md §3 (Railway Oriented Programming)
 
 </details>
-
 <details>
 <summary><strong>11. Package placement and unread options</strong></summary>
 
@@ -209,7 +207,6 @@ The package already references `HotChocolate.AspNetCore`; #3392 handles unused r
 **Settled by**: AGENTS.md §3 (every line serves a current purpose; no legacy code)
 
 </details>
-
 <details>
 <summary><strong>12. Principal source for a subscription connection</strong></summary>
 
@@ -221,24 +218,23 @@ The package already references `HotChocolate.AspNetCore`; #3392 handles unused r
 
 ### Chosen Option: **a) Connection request principal** (recommended, pending the maintainer)
 ### Rationale
-It adds no authentication code. Either way the scope is opened per operation and event (choice 9), and a connection without a principal is anonymous, so only `allowAnonymous` types pass. Phase 4 depends on it.
+It adds no authentication code. Either way the scope is opened per delivered event, or once around a whole stream enumeration (choice 9), and a connection without a principal is anonymous, so only `allowAnonymous` types pass. Phase 4 depends on it.
 
 **Class**: Dilemma
 
 </details>
-
 <details>
 <summary><strong>13. Idempotency key of a mutation with several idempotent fields</strong></summary>
 
 ### Options Considered
 | Option | Pros | Cons |
 |--------|------|------|
-| **a) A stable key per field**: the resolver opens an inbound scope with `<X-Idempotency-Key>:<response path>` (alias-aware, so a retry of the same document yields the same keys) | Batched mutations stay usable; wins for clients that send several idempotent fields | A key format to document; a retry with a changed document runs the changed fields again |
+| **a) A derived key per field**: `gql:` plus the hex SHA-256 of the request key, the alias-aware response path and the canonical arguments (always 68 characters, so never over the 255 limit); the resolver passes `context.WithIdempotencyKey(derived)` to `IEncina.Send(request, context, ct)`, with no nested scope | Batched mutations stay usable; a retry of the same document yields the same keys; wins for clients that send several idempotent fields | A key format to document; Inbox compares no payload, so reusing a key with changed arguments is a new operation, documented as such |
 | **b) Reject** a mutation document that has more than one idempotent field, with `InvalidRequest` | Nothing to derive; wins when clients send one idempotent field per request | Clients split their batches |
 
 ### Chosen Option: **a) Per-field key** (recommended, pending the maintainer)
 ### Rationale
-Both fields would otherwise inherit the one HTTP key, and `InboxPipelineBehavior` looks a response up by that key alone, so the second field would get the first field's cached result without running (verified in `src/Encina.Messaging/Inbox/InboxPipelineBehavior.cs`). Two fields never share one key under either option. Phase 2 depends on it; its test retries a two-field mutation and asserts each handler ran once and each field got its own result.
+Both fields would otherwise inherit the one HTTP key, and `InboxPipelineBehavior` looks a response up by that key alone, so the second field would get the first field's cached result without running (verified in `src/Encina.Messaging/Inbox/InboxPipelineBehavior.cs`). Two fields never share one key under either option. `UseEncinaContext()` already holds an inbound scope around the HTTP request, and `RequestContextScopeFactory.CheckChain` refuses a nested `RunInboundAsync` with `ScopeConflict` before the mutation runs (verified), so the field context is derived with `WithIdempotencyKey`, never by a nested scope. A request with no key (absent, or over 255 and normalized to null by the middleware) derives no keys. Phase 2 depends on it; tests: a retried two-field mutation runs each handler once with its own result; a key of 250 characters works; the same key and alias with changed arguments runs again; no nested scope is opened.
 
 **Class**: Dilemma
 
@@ -283,7 +279,7 @@ REFERENCE FILES: src/Encina.SignalR/SignalROptions.cs (AllowRequest), src/Encina
 4. **Modify** `Log.cs` (4558-4560), `tests/Encina.IntegrationTests/Encina.IntegrationTests.csproj` (add the project reference).
 5. Tests: unit, guard, in-memory schema integration under `tests/Encina.IntegrationTests/Web/GraphQL/`.
 6. Relay `Connection<T>` responses map unchanged; filtering and sorting follow Dilemma 7.
-7. Idempotent mutations follow Dilemma 13: `EncinaFieldResolver` never lets two fields share the document's `IdempotencyKey`; test: a retried two-field mutation runs each handler once and returns each field's own result.
+7. Idempotent mutations follow Dilemma 13: `EncinaFieldResolver` sends with `context.WithIdempotencyKey(derived)` and opens no nested inbound scope; tests as listed in Dilemma 13 (two fields, 250-character key, changed arguments).
 
 </details>
 
@@ -327,13 +323,13 @@ REFERENCE FILES: src/Encina.GraphQL/GraphQLMediatorBridge.cs, src/Encina/Abstrac
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. G4a, identity (about 9 files): **create** `src/Encina.GraphQL/Subscriptions/SubscriptionScope.cs` (`public sealed class SubscriptionScope`, constructor `(IRequestContextScopeFactory scopes)`): builds the `InboundRequestInfo` from the Dilemma 12 principal and runs `RunInboundAsync` per operation and event; a refused scope denies. Plus `ServiceCollectionExtensions.cs`, `Log.cs`, unit, guard, manifest, changelog. If `CreateInboundRequestInfo()` is used, `Encina.GraphQL.csproj` also references `Encina.AspNetCore`. **Modify** `EncinaGraphQLOptions.cs`: `AllowSubscriptionOrigin(string origin)`; `SubscriptionScope` refuses an ambient-credential connection whose `Origin` is missing or not listed. Test: a foreign `Origin` with a valid cookie principal is refused, as are a missing one and an empty list; a listed one passes. Under Dilemma 2 b) or c), also remove `SubscribeAsync` and `EnableSubscriptions` before G4b, in its own pull request (G4c, about 8 files: both bridge files, `EncinaGraphQLOptions.cs`, `ServiceCollectionExtensions.cs` (line 34 copies `EnableSubscriptions`), their tests, manifest, changelog).
+1. G4a, identity (about 9 files): **create** `src/Encina.GraphQL/Subscriptions/SubscriptionScope.cs` (`public sealed class SubscriptionScope`, constructor `(IRequestContextScopeFactory scopes)`): builds the `InboundRequestInfo` from the Dilemma 12 principal and runs `RunInboundAsync` per delivered event (`RunEventAsync`), or once around a whole stream enumeration that feeds a bounded channel (`RunStreamAsync`, because `IEncina.Stream` is lazy and a returned stream outlives the scope); scopes are never nested; a refused scope denies. Plus `ServiceCollectionExtensions.cs`, `Log.cs`, unit, guard, manifest, changelog. If `CreateInboundRequestInfo()` is used, `Encina.GraphQL.csproj` also references `Encina.AspNetCore`. **Modify** `EncinaGraphQLOptions.cs`: `AllowSubscriptionOrigin(string origin)`; `SubscriptionScope` refuses an ambient-credential connection whose `Origin` is missing or not listed. Test: a foreign `Origin` with a valid cookie principal is refused, as are a missing one and an empty list; a listed one passes. Under Dilemma 2 b) or c), also remove `SubscribeAsync` and `EnableSubscriptions` before G4b, in its own pull request (G4c, about 8 files: both bridge files, `EncinaGraphQLOptions.cs`, `ServiceCollectionExtensions.cs` (line 34 copies `EnableSubscriptions`), their tests, manifest, changelog).
 2. G4b: **modify** `GraphQLExposureRegistry.cs`: `ExposeSubscription(Type notificationType, bool allowAnonymous = false, Func<object, IRequestContext, bool>? filter = null, bool broadcast = false)`; no filter and not broadcast is refused.
 3. **Create** `Subscriptions/GraphQLNotificationForwarder.cs` (open generic `INotificationHandler<TNotification>`, constructor `(ITopicEventSender sender)`): topic per type, and per tenant when multi-tenancy is enabled.
 4. **Create** `Subscriptions/SubscriptionFieldModule.cs`: subscription fields, per-event scope, filter and authorization check.
 5. Redis backplane: host calls HotChocolate's own registration; no Encina wrapper.
 6. G4b files (at most 13): the three above, DI, `Log.cs` (4561-4563), `Directory.Packages.props`, `Encina.IntegrationTests.csproj`, unit, guard, integration, manifest, changelog. Tests: an **authenticated** subscription receives its events with identity and tenant; anonymous and cross-tenant are denied.
-7. Under Dilemma 5 b) replace tasks 2 to 4 with `GraphQLExposureRegistry.ExposeStreamSubscription(Type streamRequestType, bool allowAnonymous = false)` (rejects a type that is not an `IStreamRequest<TItem>`; task 2's notification filter does not apply) and a subscription field per entry whose resolver runs `IEncina.Stream(request, context, ct)` inside the per-event scope; tests cover registration of a stream type, rejection of a non-stream type, anonymous denial and a gated stream request. Blocked by #4897 (refusal of a gated stream request, and startup failure per its decision D5).
+7. Under Dilemma 5 b) replace tasks 2 to 4 with `GraphQLExposureRegistry.ExposeStreamSubscription(Type streamRequestType, bool allowAnonymous = false)` (rejects a type that is not an `IStreamRequest<TItem>`; task 2's notification filter does not apply) and a subscription field per entry whose resolver enumerates `IEncina.Stream(request, context, ct)` inside `RunStreamAsync`; tests cover registration of a stream type, rejection of a non-stream type, anonymous denial, a gated stream request and an authenticated stream of several items (all delivered with identity; cancellation ends the scope). Blocked by #4897 (refusal of a gated stream request, and startup failure per its decision D5).
 
 </details>
 
@@ -342,7 +338,7 @@ REFERENCE FILES: src/Encina.GraphQL/GraphQLMediatorBridge.cs, src/Encina/Abstrac
 
 ```text
 CONTEXT: Phase 2 merged; Dilemmas 5 and 12 answered. UseEncinaContext() gives a connection request no identity.
-TASK: G4a opens an inbound scope per operation and event; G4b adds subscriptions fed by notifications.
+TASK: G4a opens an inbound scope per event or per stream enumeration; G4b adds subscriptions fed by notifications.
 KEY RULES: deny without identity unless allowAnonymous; require a tenant only when multi-tenancy is enabled; refuse ambient credentials from an unlisted or missing Origin; never broadcast implicitly; a forwarder failure is a visible failure, not success (AGENTS.md §3); cancellation propagates.
 REFERENCE FILES: src/Encina.AspNetCore/ConnectionRequestDetector.cs, src/Encina.AspNetCore/HttpContextInboundRequestExtensions.cs, src/Encina/Identity/IRequestContextScopeFactory.cs, src/Encina.SignalR/SignalRNotificationBroadcaster.cs
 ```
