@@ -329,12 +329,12 @@ Seventeen pull requests, in order: 1, 2, 4a, 4b, 4c, 5a to 5h (any order after 4
 
 ### Phase 1: EventId ranges (PR 1)
 
-> **Size**: 5 files, about 110 lines.
+> **Size**: 3 files, about 70 lines. The merge order of the first PR of the five CLI plans is in Prerequisites.
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `src/Encina/Diagnostics/EventIdRanges.cs` (`CliSchema = (70200, 70224)`, `CliSchemaSql = (70225, 70249)`), `src/Encina/PublicAPI.Unshipped.txt`, `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs` (`Encina.Messaging`, `Encina.Messaging.Schema`), `docs/engineering/eventid-block-registry.md` (through `docs-writer`).
+1. `src/Encina/Diagnostics/EventIdRanges.cs` (`CliSchema = (70200, 70224)`, `CliSchemaSql = (70225, 70249)`), `src/Encina/PublicAPI.Unshipped.txt`, `docs/engineering/eventid-block-registry.md` (through `docs-writer`). The `AssemblyRanges` entries of `EncinaEventIdAllocationTests.cs` are **not** added here: `AssemblyRanges_HasNoStaleEntries` fails for a mapped range without EventIds, so `Encina.Messaging` maps `CliSchema` in PR 3a and `Encina.Messaging.Schema` maps `CliSchemaSql` in PR 4b, each with its first `[LoggerMessage]`. `EventIdRanges.cs` keeps its manifest row in `Encina.json` (unit 95, unchanged).
 
 </details>
 
@@ -417,12 +417,12 @@ REFERENCE FILES: src/Encina.ADO.SqlServer/Scripts/001_CreateOutboxMessagesTable.
 
 ### Phase 4b: PostgreSQL dialect (PR 4b)
 
-> **Size**: 9 files, about 700 lines.
+> **Size**: 10 files (dialect, `SqlDialects.cs` edit, log messages, `SqlSchemaAdministration.cs` edit, `EncinaEventIdAllocationTests.cs` edit, manifest, 3 new test classes, guard class extended), about 750 lines.
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `PostgreSqlDialect.cs` (`LIMIT`, `true/false`, case-sensitive identifiers quoted, `pg_advisory_lock`), registration in `SqlDialects.cs`, `Diagnostics/SchemaSqlLogMessages.cs` (70225 to 70231, used by `SqlSchemaAdministration`, edited), `PostgreSqlDialectTests.cs`, `SchemaSqlLogMessagesTests.cs` (EventIds asserted with a fake logger), `tests/Encina.IntegrationTests/Messaging/Schema/PostgreSqlSchemaIntegrationTests.cs` (`[Collection("ADO-PostgreSQL")]`), manifest edit, `SqlSchemaGuardTests.cs` extended (null logger, PostgreSQL names).
+1. `PostgreSqlDialect.cs` (`LIMIT`, `true/false`, case-sensitive identifiers quoted, `pg_advisory_lock`), registration in `SqlDialects.cs`, `Diagnostics/SchemaSqlLogMessages.cs` (70225 to 70231, used by `SqlSchemaAdministration`, edited), `PostgreSqlDialectTests.cs`, `SchemaSqlLogMessagesTests.cs` (EventIds asserted with a fake logger), `tests/Encina.IntegrationTests/Messaging/Schema/PostgreSqlSchemaIntegrationTests.cs` (`[Collection("ADO-PostgreSQL")]`), manifest edit, `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs` (`AssemblyRanges`: `Encina.Messaging.Schema` with `CliSchemaSql`; this PR is the first with EventIds in that range), `SqlSchemaGuardTests.cs` extended (null logger, PostgreSQL names).
 
 | File | unit | guard | integration | Justification |
 |------|------|-------|-------------|---------------|
@@ -503,12 +503,12 @@ REFERENCE FILES: src/Encina.MongoDB/MongoDbIndexCreator.cs; src/Encina.EntityFra
 
 ### Phase 3a: Commands and `db script` (PR 3a)
 
-> **Size**: 12 files, about 850 lines.
+> **Size**: 13 files (`Encina.Messaging.csproj`, 4 sources, registration edit, PublicAPI, manifest, `EncinaEventIdAllocationTests.cs` edit, 3 test classes, changelog), about 850 lines.
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `Encina.Messaging.csproj`: reference `Encina.Cli.Abstractions` (if the #2610 plan landed first it already exists), and `InternalsVisibleTo` for `Encina.UnitTests`, `Encina.GuardTests` and `Encina.ContractTests` (the commands are `internal sealed`; the test projects reach the new reference through their existing reference to `Encina.Messaging`, so no test csproj is edited). `Cli/DbScriptCommand.cs` (document `schema.sql` or `schema.json` with media type, never a row), `Cli/SchemaCliDescriptors.cs` (internal; `Module = "Encina.Messaging"`, `Category = CommandCategories.Schema`, tenancy factory of choice 6, closed `Permission` per command proposed as `encina.messaging.schema.script`, `.apply` and `.verify`; `db script` takes three parameters: `--format` (`sql` default or `json`; MongoDB is always `json`), `--pattern` (repeatable; outbox, inbox, saga, scheduling, dead letter under Dilemma D1) and `--schema` (the SQL schema name, validated by `SqlIdentifierValidator`)), `Cli/SchemaCliErrors.cs`, `Diagnostics/SchemaCliLogMessages.cs` (70200 to 70209), registration in `AddEncinaMessaging`, `PublicAPI.Unshipped.txt`, manifest, tests `DbScriptCommandTests.cs`, `tests/Encina.GuardTests/Messaging/Cli/SchemaCliGuardTests.cs`, `tests/Encina.ContractTests/Messaging/Cli/SchemaCommandContractTests.cs` (`ValidateOnBuild` and `ValidateScopes`). Changelog fragment.
+1. `Encina.Messaging.csproj`: reference `Encina.Cli.Abstractions` (if the #2610 plan landed first it already exists), and `InternalsVisibleTo` for `Encina.UnitTests`, `Encina.GuardTests` and `Encina.ContractTests` (the commands are `internal sealed`; the test projects reach the new reference through their existing reference to `Encina.Messaging`, so no test csproj is edited). `Cli/DbScriptCommand.cs` (document `schema.sql` or `schema.json` with media type, never a row), `Cli/SchemaCliDescriptors.cs` (internal; `Module = "Encina.Messaging"`, `Category = CommandCategories.Schema`, tenancy factory of choice 6, closed `Permission` per command proposed as `encina.messaging.schema.script`, `.apply` and `.verify`; `db script` takes three parameters: `--format` (`sql` default or `json`; MongoDB is always `json`), `--pattern` (repeatable; outbox, inbox, saga, scheduling, dead letter under Dilemma D1) and `--schema` (the SQL schema name, validated by `SqlIdentifierValidator`)), `Cli/SchemaCliErrors.cs`, `Diagnostics/SchemaCliLogMessages.cs` (70200 to 70209), registration in `AddEncinaMessaging`, `PublicAPI.Unshipped.txt`, manifest, `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs` (`AssemblyRanges`: `Encina.Messaging` also maps `CliSchema`), tests `DbScriptCommandTests.cs`, `tests/Encina.GuardTests/Messaging/Cli/SchemaCliGuardTests.cs`, `tests/Encina.ContractTests/Messaging/Cli/SchemaCommandContractTests.cs` (`ValidateOnBuild` and `ValidateScopes`). Changelog fragment.
 
 | File | unit | guard | contract | Justification |
 |------|------|-------|----------|---------------|
