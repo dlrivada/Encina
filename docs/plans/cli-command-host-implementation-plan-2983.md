@@ -1107,7 +1107,7 @@ REFERENCE FILES: docs/plans/cli-command-host-implementation-plan-2983.md; docs/a
 
 ## Next Steps
 
-1. The maintainer answers the Dilemmas (choices 1, 2, 5 to 16, 18, 19) when work starts.
+1. The maintainer answers the Dilemmas (choices 1, 2, 5 to 16 and 18 to 21) when work starts.
 2. Re-check the claim of 70100-70149 before phase 4.
 3. Phases 1 and 2 unblock the command-writing plans (#2608 to #2612, #3025) at compile level; phases 7c and 8 unblock running them.
 4. Update the "shared command contract" section of this plan if an answer changes a signature, before any dependent plan is briefed.
