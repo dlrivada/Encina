@@ -449,11 +449,11 @@
       "reason": "ADO.NET dead letter store with raw SQL — needs real database",
       "targets": {
         "unit": 95,
-        "guard": 8,
+        "guard": 10,
         "integration": 92
       },
       "justifications": {
-        "unit": "The unit tests run every statement on a SQLite stand-in or a throwing connection except the T-SQL OFFSET FETCH paging of GetMessagesAsync and the SqlException duplicate-key catch of AddAsync, which the ADO-SqlServer integration collection covers.",
+        "unit": "The unit tests run every statement on a SQLite stand-in or a throwing connection except the whole success path of GetMessagesAsync (direction, ORDER BY, skip and take binding, filter plus T-SQL OFFSET FETCH paging; only its Left path runs here) and the SqlException duplicate-key catch of AddAsync, which the ADO-SqlServer integration collection covers.",
         "guard": "Constructor and argument checks are the only guard-reachable surface of the store.",
         "integration": "The shared contract, the duplicate race and the end-to-end run execute every statement on a real database, and only driver-failure branches remain uncovered."
       }
