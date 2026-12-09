@@ -1,4 +1,3 @@
-using Encina.Caching;
 using Encina.Compliance.Consent.Abstractions;
 using Encina.Compliance.Consent.Aggregates;
 using Encina.Compliance.Consent.Diagnostics;
@@ -25,15 +24,9 @@ namespace Encina.Compliance.Consent.Services;
 /// (command side), while read operations use the projected read model (query side).
 /// </para>
 /// <para>
-/// Cache key patterns:
-/// <list type="bullet">
-///   <item><description><c>"consent:{id}"</c> — Individual consent lookup by ID</description></item>
-///   <item><description><c>"consent:tenant:{tenantId}:subject:{subjectId}:purpose:{purpose}"</c> —
-///   lookup by subject + purpose, keyed under the ambient tenant (or the literal <c>"-"</c> when
-///   no tenant is present) so that a cached read model from one tenant is never served to
-///   another (#1315)</description></item>
-/// </list>
-/// Cache invalidation is fire-and-forget — cache misses are acceptable.
+/// There is no cache: every read goes to the Marten inline projection, which is consistent with
+/// the aggregate write (read-after-write), so a withdrawal is visible to the next check and a
+/// compliance gate never trusts an entry that is not provably current (#4953).
 /// </para>
 /// <para>
 /// <b>Tenant isolation (#1315):</b> Every query reads the ambient tenant from
@@ -56,7 +49,6 @@ internal sealed class DefaultConsentService : IConsentService
 {
     private readonly IAggregateRepository<ConsentAggregate> _repository;
     private readonly IReadModelRepository<ConsentReadModel> _readModelRepository;
-    private readonly ICacheProvider _cache;
     private readonly TimeProvider _timeProvider;
     private readonly IRequestContextAccessor _requestContextAccessor;
     private readonly ConsentOptions _options;
@@ -68,7 +60,6 @@ internal sealed class DefaultConsentService : IConsentService
     /// </summary>
     /// <param name="repository">The aggregate repository for consent aggregates.</param>
     /// <param name="readModelRepository">The read model repository for consent projections.</param>
-    /// <param name="cache">The cache provider for read model caching.</param>
     /// <param name="timeProvider">The time provider for UTC timestamps.</param>
     /// <param name="requestContextAccessor">Provides the ambient tenant for query scoping (#1315).</param>
     /// <param name="options">Consent configuration options, including tenant enforcement.</param>
@@ -82,7 +73,6 @@ internal sealed class DefaultConsentService : IConsentService
     public DefaultConsentService(
         IAggregateRepository<ConsentAggregate> repository,
         IReadModelRepository<ConsentReadModel> readModelRepository,
-        ICacheProvider cache,
         TimeProvider timeProvider,
         IRequestContextAccessor requestContextAccessor,
         IOptions<ConsentOptions> options,
@@ -91,7 +81,6 @@ internal sealed class DefaultConsentService : IConsentService
     {
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(readModelRepository);
-        ArgumentNullException.ThrowIfNull(cache);
         ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentNullException.ThrowIfNull(requestContextAccessor);
         ArgumentNullException.ThrowIfNull(options);
@@ -99,7 +88,6 @@ internal sealed class DefaultConsentService : IConsentService
 
         _repository = repository;
         _readModelRepository = readModelRepository;
-        _cache = cache;
         _timeProvider = timeProvider;
         _requestContextAccessor = requestContextAccessor;
         _options = options.Value;
@@ -319,7 +307,6 @@ internal sealed class DefaultConsentService : IConsentService
                     {
                         _logger.ConsentGrantOnExistingRecorded(purpose, transition.ToString(), appliedToState);
                         RecordGrantMetric(transition, appliedToState);
-                        InvalidateCache(consentId, aggregate);
                         return consentId;
                     },
                     Left: error => error);
@@ -432,7 +419,6 @@ internal sealed class DefaultConsentService : IConsentService
                         {
                             _logger.ConsentWithdrawnService();
                             ConsentDiagnostics.ConsentWithdrawnTotal.Add(1);
-                            InvalidateCache(consentId, aggregate);
                             return Unit.Default;
                         },
                         Left: error => error);
@@ -491,7 +477,6 @@ internal sealed class DefaultConsentService : IConsentService
                         {
                             _logger.ConsentRenewedService(consentVersionId);
                             ConsentDiagnostics.ConsentRenewedTotal.Add(1);
-                            InvalidateCache(consentId, aggregate);
                             return Unit.Default;
                         },
                         Left: error => error);
@@ -557,7 +542,6 @@ internal sealed class DefaultConsentService : IConsentService
                         {
                             _logger.ReconsentProvidedService(newConsentVersionId);
                             ConsentDiagnostics.ConsentReconsentTotal.Add(1);
-                            InvalidateCache(consentId, aggregate);
                             return Unit.Default;
                         },
                         Left: error => error);
@@ -644,23 +628,12 @@ internal sealed class DefaultConsentService : IConsentService
             return (EncinaError)tenantError!;
         }
 
-        var cacheKey = $"consent:{consentId}";
-
         try
         {
-            var cached = await _cache.GetAsync<ConsentReadModel>(cacheKey, cancellationToken);
-            // A tenant-mismatched cache entry is treated as a miss and re-fetched from the
-            // read model, which applies the tenant filter below (#1315).
-            if (cached is not null && TenantsMatch(cached.TenantId, tenantId))
-            {
-                _logger.ConsentCacheHit(cacheKey, "Consent");
-                return cached;
-            }
-
             var result = await _readModelRepository.GetByIdAsync(consentId, cancellationToken);
 
-            return await result.MatchAsync<Either<EncinaError, ConsentReadModel>>(
-                RightAsync: async readModel =>
+            return result.Match<Either<EncinaError, ConsentReadModel>>(
+                Right: readModel =>
                 {
                     // A consent read by id that belongs to a different tenant is reported as
                     // not found, never returned (#1315).
@@ -669,7 +642,6 @@ internal sealed class DefaultConsentService : IConsentService
                         return ConsentErrors.ConsentNotFound(consentId);
                     }
 
-                    await _cache.SetAsync(cacheKey, readModel, TimeSpan.FromMinutes(5), cancellationToken);
                     return readModel;
                 },
                 Left: _ => ConsentErrors.ConsentNotFound(consentId));
@@ -694,37 +666,16 @@ internal sealed class DefaultConsentService : IConsentService
             return (EncinaError)tenantError!;
         }
 
-        // The cache key is scoped by tenant so a cached read model from one tenant is never
-        // served to another (#1315).
-        var cacheKey = $"consent:tenant:{TenantCacheSegment(tenantId)}:subject:{dataSubjectId}:purpose:{purpose}";
-
         try
         {
-            var cached = await _cache.GetAsync<ConsentReadModel>(cacheKey, cancellationToken);
-            // Re-checked defensively even though the cache key already encodes the tenant, so a
-            // hit can never surface a different tenant's record (#1315).
-            if (cached is not null && TenantsMatch(cached.TenantId, tenantId))
-            {
-                _logger.ConsentCacheHit("consent:subject:purpose", "Consent");
-                return Option<ConsentReadModel>.Some(cached);
-            }
-
             var result = await _readModelRepository.QueryAsync(
                 q => q.Where(c => c.DataSubjectId == dataSubjectId && c.Purpose == purpose && c.TenantId == tenantId),
                 cancellationToken);
 
-            return await result.MatchAsync<Either<EncinaError, Option<ConsentReadModel>>>(
-                RightAsync: async readModels =>
-                {
-                    if (readModels.Count > 0)
-                    {
-                        var match = readModels[0];
-                        await _cache.SetAsync(cacheKey, match, TimeSpan.FromMinutes(5), cancellationToken);
-                        return Option<ConsentReadModel>.Some(match);
-                    }
-
-                    return Option<ConsentReadModel>.None;
-                },
+            return result.Match<Either<EncinaError, Option<ConsentReadModel>>>(
+                Right: readModels => readModels.Count > 0
+                    ? Option<ConsentReadModel>.Some(readModels[0])
+                    : Option<ConsentReadModel>.None,
                 Left: error => error);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -847,29 +798,14 @@ internal sealed class DefaultConsentService : IConsentService
         }
     }
 
-    private void InvalidateCache(Guid consentId, ConsentAggregate aggregate)
-    {
-        var subjectPurposeKey =
-            $"consent:tenant:{TenantCacheSegment(aggregate.TenantId)}:subject:{aggregate.DataSubjectId}:purpose:{aggregate.Purpose}";
-
-        // Fire-and-forget cache invalidation — cache misses are acceptable
-        _ = _cache.RemoveAsync($"consent:{consentId}", CancellationToken.None);
-        _ = _cache.RemoveAsync(subjectPurposeKey, CancellationToken.None);
-    }
-
-    /// <summary>
-    /// Normalizes a tenant id for use in a cache key segment: the literal <c>"-"</c> when no
-    /// tenant is present (whether <c>null</c> or empty), so cache keys are stable regardless of
-    /// how the absence of a tenant is represented (#1315).
-    /// </summary>
-    private static string TenantCacheSegment(string? tenantId) =>
-        string.IsNullOrEmpty(tenantId) ? "-" : tenantId;
-
     /// <summary>
     /// Compares two tenant ids treating <c>null</c> and empty string as the same "no tenant"
     /// value, so a read model whose tenant was never populated is not spuriously rejected against
     /// an ambient ("no tenant") context represented differently (#1315).
     /// </summary>
     private static bool TenantsMatch(string? left, string? right) =>
-        string.Equals(TenantCacheSegment(left), TenantCacheSegment(right), StringComparison.Ordinal);
+        string.Equals(
+            string.IsNullOrEmpty(left) ? "-" : left,
+            string.IsNullOrEmpty(right) ? "-" : right,
+            StringComparison.Ordinal);
 }
