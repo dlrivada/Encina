@@ -127,7 +127,7 @@ Every field of `EventIdRanges.cs`. Zone is `historical` below 10000 and `zone` i
 | SecurityAuditRead | 1700-1799 | Security and compliance | historical |
 | SecurityAudit | 5000-5099 | Security and compliance | historical |
 | Security | 8000-8009 | Security and compliance | historical |
-| SecurityPII | 8010-8029 | Security and compliance | historical |
+| SecurityPII | 50650-50699 | Security and compliance | zone |
 | SecuritySecrets | 5100-5199 | Security and compliance | historical |
 | SecuritySecretsAzureKeyVault | 5200-5249 | Security and compliance | historical |
 | SecuritySecretsAwsSecretsManager | 5250-5299 | Security and compliance | historical |
@@ -386,7 +386,7 @@ Every block a plan reserved. Blocks below 10000 were recorded before the 10000+ 
 | 50500-50549 | Security and compliance | #4007 SecuritySecretsHashiCorpVault (SC-2) | reserved |
 | 50550-50599 | Security and compliance | #4007 SecuritySecretsGoogleCloudSecretManager (SC-2) | reserved |
 | 50600-50649 | Security and compliance | #4007 Security (SC-1) | reserved |
-| 50650-50699 | Security and compliance | #4007 SecurityPII (SC-1) | reserved |
+| 50650-50699 | Security and compliance | #4007 SecurityPII (SC-1) | registered |
 | 50700-50799 | Security and compliance | #4007 ComplianceGDPR (SC-4) | reserved |
 | 50800-50899 | Security and compliance | #4007 ComplianceConsent (SC-4) | reserved |
 | 50900-50949 | Security and compliance | #4007 ComplianceDSR (SC-4) | reserved |
