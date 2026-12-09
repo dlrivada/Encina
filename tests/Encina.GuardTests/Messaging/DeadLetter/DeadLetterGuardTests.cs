@@ -97,6 +97,40 @@ public class DeadLetterGuardTests
 
     #endregion
 
+    #region DeadLetterContext
+
+    [Fact]
+    public void DeadLetterContext_NullError_ThrowsArgumentNullException()
+    {
+        var act = () => new DeadLetterContext(null!, null, "Outbox", 3, DateTime.UtcNow);
+
+        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("Error");
+    }
+
+    [Fact]
+    public void DeadLetterContext_WithNullError_ThrowsArgumentNullException()
+    {
+        var context = new DeadLetterContext(EncinaError.New("err"), null, "Outbox", 3, DateTime.UtcNow);
+
+        var act = () => context with { Error = null! };
+
+        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("Error");
+    }
+
+    [Fact]
+    public void DeadLetterContext_WithValidError_KeepsErrorAndDeconstructs()
+    {
+        var error = EncinaError.New("err");
+        var context = new DeadLetterContext(error, null, "Outbox", 3, DateTime.UtcNow);
+
+        var (deconstructed, _, _, _, _, _, _, _) = context;
+
+        context.Error.ShouldBeSameAs(error);
+        deconstructed.ShouldBeSameAs(error);
+    }
+
+    #endregion
+
     #region DeadLetterOrchestrator.AddAsync
 
     [Fact]

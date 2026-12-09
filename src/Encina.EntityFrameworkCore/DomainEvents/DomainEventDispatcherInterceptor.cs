@@ -433,7 +433,7 @@ public sealed class DomainEventDispatchException : Exception
     /// <param name="domainEvent">The domain event that failed.</param>
     /// <param name="error">The Encina error; only its code and its cause's type name are used.</param>
     public DomainEventDispatchException(IDomainEvent domainEvent, EncinaError error)
-        : base(BuildMessage(RequireEvent(domainEvent), error.GetEncinaCode()), ResolveInnerException(error))
+        : base(BuildMessage(RequireEvent(domainEvent), RequireError(error).GetEncinaCode()), ResolveInnerException(error))
     {
         DomainEvent = domainEvent;
         ErrorCode = error.GetEncinaCode();
@@ -460,6 +460,12 @@ public sealed class DomainEventDispatchException : Exception
     {
         ArgumentNullException.ThrowIfNull(domainEvent);
         return domainEvent;
+    }
+
+    private static EncinaError RequireError(EncinaError error)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        return error;
     }
 
     private static Exception RequireInner(Exception innerException)
