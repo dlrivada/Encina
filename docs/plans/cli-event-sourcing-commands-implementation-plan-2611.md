@@ -297,7 +297,7 @@ Choices 1 to 5 are the issue's Dilemmas D1 to D5 (same numbers); 6 and 7 are Dil
 
 ### Rationale
 
-- A worker does not invent the strings. Under Dilemma D7 option A the rebuild also needs `CommandPermissions.PlatformOperator` when multi-tenancy is registered.
+- A worker does not invent the strings. (Pointer only: Dilemma D7 decides whether the rebuild additionally needs `CommandPermissions.PlatformOperator`; this row does not depend on it.)
 
 **Class:** Trivial
 **Settled by:** the #2983 plan, "The shared command contract" (closed per-command permission; `CommandPermissions.PlatformOperator`)
@@ -311,7 +311,7 @@ Choices 1 to 5 are the issue's Dilemmas D1 to D5 (same numbers); 6 and 7 are Dil
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `MartenCliOptions.RebuildLockLease` (public option), the lock taken with that lease, renewed at half the lease through `ExtendAsync`; a failed renewal cancels the rebuild** | A held lock never outlives a dead process; a lost lock stops the work (fail closed) | The default value is an implementation detail documented in the README |
+| **A) `MartenCliOptions.RebuildLockLease` (public option), the lock taken with that lease, renewed at half the lease through `ExtendAsync`; a failed renewal cancels the rebuild** | A held lock never outlives a dead process; a lost lock stops the work (fail closed) | The default is 5 minutes (renewed every 2.5 minutes), part of the public option and stated in the README |
 | B) A fixed long lease, no renewal | Simplest | A crashed command blocks rebuilds for the whole lease |
 
 ### Chosen Option: **A**
