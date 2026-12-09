@@ -209,17 +209,20 @@
     "Outbox/OutboxStoreDapper.cs": {
       "defaultTests": [
         "integration",
-        "guard"
+        "guard",
+        "contract"
       ],
       "defaultRule": "*StoreDapper.cs",
       "reason": "Dapper store with raw SQL — needs real database",
       "targets": {
         "integration": 92,
-        "guard": 10
+        "guard": 10,
+        "contract": 92
       },
       "justifications": {
         "integration": "The store tests and the outbox atomicity tests on a real database run every query, the enlisted add and the requeue paths; the uncovered lines are provider error branches.",
-        "guard": "Only the argument checks are guard-reachable."
+        "guard": "Only the argument checks are guard-reachable.",
+        "contract": "Contract tests run the real store over a connection that raises on every use: argument checks, the Left with each operation's error code and cancellation are reached (measured 97.1%); the SQL results and the chunked requeue transaction need a real database and belong to the integration flag."
       }
     },
     "Pagination/CursorPaginationHelper.cs": {
