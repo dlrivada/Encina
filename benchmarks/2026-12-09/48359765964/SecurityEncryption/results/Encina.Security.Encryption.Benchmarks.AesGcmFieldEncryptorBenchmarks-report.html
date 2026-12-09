@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Security.Encryption.Benchmarks.AesGcmFieldEncryptorBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+Intel Xeon Platinum 8370C CPU 2.80GHz (Max: 2.79GHz), 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 12.12 GB Available
+.NET SDK 11.0.101
+  [Host]     : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  Job-YFEFPZ : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  ShortRun   : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code>WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method           </th><th>Job </th><th>IterationCount</th><th>LaunchCount</th><th>Mean</th><th>Error</th><th>StdDev</th><th>Ratio</th><th>Gen0</th><th>Gen1</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>EncryptString_Medium</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>3.915 μs</td><td>0.0266 μs</td><td>0.0176 μs</td><td>1.03</td><td>0.0458</td><td>-</td><td>1176 B</td><td>2.58</td>
+</tr><tr><td>EncryptDecryptRoundtrip</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>6.249 μs</td><td>0.0370 μs</td><td>0.0220 μs</td><td>1.65</td><td>0.0229</td><td>-</td><td>672 B</td><td>1.47</td>
+</tr><tr><td>EncryptBytes_Short</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>3.663 μs</td><td>0.0148 μs</td><td>0.0098 μs</td><td>0.97</td><td>0.0153</td><td>-</td><td>456 B</td><td>1.00</td>
+</tr><tr><td>EncryptBytes_Medium</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>3.755 μs</td><td>0.0093 μs</td><td>0.0055 μs</td><td>0.99</td><td>0.0458</td><td>-</td><td>1176 B</td><td>2.58</td>
+</tr><tr><td>DecryptString_Short</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>2.610 μs</td><td>0.0102 μs</td><td>0.0060 μs</td><td>0.69</td><td>0.0114</td><td>-</td><td>320 B</td><td>0.70</td>
+</tr><tr><td>EncryptString_Long</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>5.959 μs</td><td>0.0299 μs</td><td>0.0198 μs</td><td>1.57</td><td>0.5035</td><td>0.0153</td><td>12696 B</td><td>27.84</td>
+</tr><tr><td>EncryptString_Short</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>3.784 μs</td><td>0.0160 μs</td><td>0.0095 μs</td><td>1.00</td><td>0.0153</td><td>-</td><td>456 B</td><td>1.00</td>
+</tr><tr><td>EncryptString_Medium</td><td>ShortRun</td><td>3</td><td>1</td><td>3.932 μs</td><td>0.3039 μs</td><td>0.0167 μs</td><td>1.07</td><td>0.0458</td><td>-</td><td>1176 B</td><td>2.58</td>
+</tr><tr><td>EncryptDecryptRoundtrip</td><td>ShortRun</td><td>3</td><td>1</td><td>6.192 μs</td><td>0.3633 μs</td><td>0.0199 μs</td><td>1.68</td><td>0.0229</td><td>-</td><td>672 B</td><td>1.47</td>
+</tr><tr><td>EncryptBytes_Short</td><td>ShortRun</td><td>3</td><td>1</td><td>3.675 μs</td><td>0.3080 μs</td><td>0.0169 μs</td><td>1.00</td><td>0.0153</td><td>-</td><td>456 B</td><td>1.00</td>
+</tr><tr><td>EncryptBytes_Medium</td><td>ShortRun</td><td>3</td><td>1</td><td>3.750 μs</td><td>0.0544 μs</td><td>0.0030 μs</td><td>1.02</td><td>0.0458</td><td>-</td><td>1176 B</td><td>2.58</td>
+</tr><tr><td>DecryptString_Short</td><td>ShortRun</td><td>3</td><td>1</td><td>2.553 μs</td><td>0.1343 μs</td><td>0.0074 μs</td><td>0.69</td><td>0.0114</td><td>-</td><td>320 B</td><td>0.70</td>
+</tr><tr><td>EncryptString_Long</td><td>ShortRun</td><td>3</td><td>1</td><td>5.974 μs</td><td>0.8708 μs</td><td>0.0477 μs</td><td>1.62</td><td>0.5035</td><td>0.0153</td><td>12696 B</td><td>27.84</td>
+</tr><tr><td>EncryptString_Short</td><td>ShortRun</td><td>3</td><td>1</td><td>3.682 μs</td><td>0.0531 μs</td><td>0.0029 μs</td><td>1.00</td><td>0.0153</td><td>-</td><td>456 B</td><td>1.00</td>
+</tr></tbody></table>
+</body>
+</html>
