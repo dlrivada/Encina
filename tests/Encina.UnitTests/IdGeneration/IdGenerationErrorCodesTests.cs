@@ -33,37 +33,37 @@ public sealed class IdGenerationErrorCodesTests
     public void ClockDriftDetected_Error_ContainsMessage()
     {
         var error = IdGenerationErrors.ClockDriftDetected(100);
-        error.ToString().ShouldContain("100ms");
+        error.Message.ShouldContain("100ms");
     }
 
     [Fact]
     public void SequenceExhausted_Error_ContainsMaxSequence()
     {
         var error = IdGenerationErrors.SequenceExhausted(4095);
-        error.ToString().ShouldContain("4095");
+        error.Message.ShouldContain("4095");
     }
 
     [Fact]
     public void InvalidShardId_Error_ContainsShardId()
     {
         var error = IdGenerationErrors.InvalidShardId("bad-shard", "out of range");
-        error.ToString().ShouldContain("bad-shard");
-        error.ToString().ShouldContain("out of range");
+        error.Message.ShouldContain("bad-shard");
+        error.Message.ShouldContain("out of range");
     }
 
     [Fact]
     public void InvalidShardId_NullShardId_ContainsNullMarker()
     {
         var error = IdGenerationErrors.InvalidShardId(null, "cannot be null");
-        error.ToString().ShouldContain("(null)");
+        error.Message.ShouldContain("(null)");
     }
 
     [Fact]
     public void IdParseFailure_Error_ContainsValueAndType()
     {
         var error = IdGenerationErrors.IdParseFailure("bad-value", "SnowflakeId");
-        error.ToString().ShouldContain("bad-value");
-        error.ToString().ShouldContain("SnowflakeId");
+        error.Message.ShouldContain("bad-value");
+        error.Message.ShouldContain("SnowflakeId");
     }
 
     [Fact]
@@ -71,6 +71,8 @@ public sealed class IdGenerationErrorCodesTests
     {
         var exception = new FormatException("bad format");
         var error = IdGenerationErrors.IdParseFailure("val", "UlidId", exception);
-        error.ToString().ShouldContain("bad format");
+        error.Message.ShouldContain("bad format");
+        error.ToString().ShouldContain(nameof(FormatException));
+        error.ToString().ShouldNotContain("bad format");
     }
 }

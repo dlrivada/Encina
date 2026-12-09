@@ -6,7 +6,11 @@ namespace Encina;
 /// <summary>
 /// Minimal immutable Encina error representation with optional exception metadata.
 /// </summary>
-public readonly record struct EncinaError
+/// <remarks>
+/// A sealed record: equality is by value (<see cref="Message"/> and both exception options). The text form
+/// (<see cref="ToString"/>) never includes <see cref="Message"/>, which may carry personal data.
+/// </remarks>
+public sealed record EncinaError
 {
     private static readonly string DefaultMessage = "An error occurred";
 
@@ -92,6 +96,17 @@ public readonly record struct EncinaError
             EncinaException Encina when Encina.InnerException is { } inner => inner,
             _ => exception
         };
+
+    /// <summary>
+    /// Returns a text form with the error code and the exception type only, never <see cref="Message"/>
+    /// (it may contain personal data; AGENTS.md section 3).
+    /// </summary>
+    /// <returns>For example <c>EncinaError { Code = Encina.unknown, ExceptionType = none }</c>.</returns>
+    public sealed override string ToString()
+    {
+        var exceptionType = this.GetCause().Match(Some: ex => ex.GetType().Name, None: () => "none");
+        return $"EncinaError {{ Code = {this.GetEncinaCode()}, ExceptionType = {exceptionType} }}";
+    }
 
     /// <summary>
     /// Implicit conversion from <see cref="string"/> to <see cref="EncinaError"/>.
