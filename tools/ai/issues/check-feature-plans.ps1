@@ -76,8 +76,14 @@ try {
         $out = & gh api "repos/$Repo/issues/$Number/parent" 2>&1
         $text = ($out | ForEach-Object { "$_" }) -join "`n"
         if ($LASTEXITCODE -eq 0) {
-            try { $info.Parent = [int]($text | ConvertFrom-Json).number }
-            catch { $info.Reason = "parent lookup failed: unreadable response" }
+            try {
+                $parent = $text | ConvertFrom-Json
+                # A parent in another repository must not match a same-numbered plan here: fail closed.
+                if ($parent.repository_url -and $parent.repository_url -notlike "*/repos/$Repo") { $info.Reason = 'parent lookup failed: parent is in another repository' }
+                elseif ([int]$parent.number -gt 0) { $info.Parent = [int]$parent.number }
+                else { $info.Reason = 'parent lookup failed: unreadable response' }
+            }
+            catch { $info.Reason = 'parent lookup failed: unreadable response' }
         }
         elseif ($text -match 'HTTP 404|Not Found') { $info.Reason = 'no parent issue' }
         else { $info.Reason = "parent lookup failed (exit $LASTEXITCODE)" }
@@ -124,9 +130,9 @@ try {
     $summary = "check-feature-plans: $($rows.Count) open [FEATURE] issue(s) since $($Since.ToString('u')); $($missing.Count) without plan; $($overdue.Count) older than $GraceHours h"
     Write-Host $summary
     if ($env:GITHUB_STEP_SUMMARY) {
-        $markdown = @('### Feature plan check', '', $summary, '', '| Issue | Age (h) | Plan | Overdue | Title |', '|---|---|---|---|---|')
+        $markdown = @('### Feature plan check', '', $summary, '', '| Issue | Age (h) | Plan | Overdue | Note | Title |', '|---|---|---|---|---|---|')
         foreach ($row in $rows) {
-            $markdown += "| #$($row.Issue) | $($row.AgeHours) | $($row.Plan) | $($row.Overdue) | $($row.Title.Replace('|', '\|')) |"
+            $markdown += "| #$($row.Issue) | $($row.AgeHours) | $($row.Plan) | $($row.Overdue) | $($row.Note) | $($row.Title.Replace('|', '\|')) |"
         }
         Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $markdown
     }
