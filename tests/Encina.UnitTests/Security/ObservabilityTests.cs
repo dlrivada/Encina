@@ -341,7 +341,7 @@ public class ObservabilityTests
 
             // Assert — AuthorizationAllowed EventId=50601 at Information level
             var records = logger.Collector.GetSnapshot();
-            records.ShouldContain(r => r.Id.Id == 50601&& r.Level == LogLevel.Information);
+            records.ShouldContain(r => r.Id.Id == 50601 && r.Level == LogLevel.Information);
         }
 
         [Fact]
@@ -359,7 +359,7 @@ public class ObservabilityTests
 
             // Assert — AuthorizationDenied EventId=50602 at Warning level
             var records = logger.Collector.GetSnapshot();
-            records.ShouldContain(r => r.Id.Id == 50602&& r.Level == LogLevel.Warning);
+            records.ShouldContain(r => r.Id.Id == 50602 && r.Level == LogLevel.Warning);
         }
 
         [Fact]
@@ -377,7 +377,7 @@ public class ObservabilityTests
 
             // Assert — AuthorizationStarted EventId=50600 at Debug level
             var records = logger.Collector.GetSnapshot();
-            records.ShouldContain(r => r.Id.Id == 50600&& r.Level == LogLevel.Debug);
+            records.ShouldContain(r => r.Id.Id == 50600 && r.Level == LogLevel.Debug);
         }
 
         [Fact]
@@ -402,7 +402,7 @@ public class ObservabilityTests
 
             // Assert — AllowAnonymousBypass EventId=50603 at Debug level
             var records = logger.Collector.GetSnapshot();
-            records.ShouldContain(r => r.Id.Id == 50603&& r.Level == LogLevel.Debug);
+            records.ShouldContain(r => r.Id.Id == 50603 && r.Level == LogLevel.Debug);
         }
 
         [Fact]
@@ -428,7 +428,7 @@ public class ObservabilityTests
 
             // Assert — MissingSecurityContext EventId=50604 at Warning level
             var records = logger.Collector.GetSnapshot();
-            records.ShouldContain(r => r.Id.Id == 50604&& r.Level == LogLevel.Warning);
+            records.ShouldContain(r => r.Id.Id == 50604 && r.Level == LogLevel.Warning);
         }
 
         private static (SecurityPipelineBehavior<DenyAnonymousOnlyCommand, Unit> Behavior, ISecurityContextAccessor Accessor)

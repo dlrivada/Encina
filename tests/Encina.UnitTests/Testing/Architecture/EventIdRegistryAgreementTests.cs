@@ -100,7 +100,7 @@ public sealed class EventIdRegistryAgreementTests
         var registry = Registry(
             registered: ["| AspNetCore | 100-199 | Core and messaging | historical |"]);
 
-        var violations = EventIdBlockRegistry.Check(registry, [("AspNetCore",100, 199), ("Polly", 3900, 3949)]);
+        var violations = EventIdBlockRegistry.Check(registry, [("AspNetCore", 100, 199), ("Polly", 3900, 3949)]);
 
         var violation = violations.ShouldHaveSingleItem();
         violation.ShouldContain("Polly");
@@ -113,7 +113,7 @@ public sealed class EventIdRegistryAgreementTests
         var registry = Registry(
             registered: ["| AspNetCore | 100-198 | Core and messaging | historical |"]);
 
-        var violations = EventIdBlockRegistry.Check(registry, [("AspNetCore",100, 199)]);
+        var violations = EventIdBlockRegistry.Check(registry, [("AspNetCore", 100, 199)]);
 
         violations.ShouldContain(v => v.Contains("'AspNetCore'", StringComparison.Ordinal) && v.Contains("100-198", StringComparison.Ordinal));
     }
@@ -124,7 +124,7 @@ public sealed class EventIdRegistryAgreementTests
         var registry = Registry(
             registered: ["| AspNetCore | 100-199 | Core and messaging | historical |", "| Ghost | 300-349 | Core and messaging | historical |"]);
 
-        var violations = EventIdBlockRegistry.Check(registry, [("AspNetCore",100, 199)]);
+        var violations = EventIdBlockRegistry.Check(registry, [("AspNetCore", 100, 199)]);
 
         var violation = violations.ShouldHaveSingleItem();
         violation.ShouldContain("Ghost");
@@ -137,7 +137,7 @@ public sealed class EventIdRegistryAgreementTests
             registered: ["| AspNetCore | 100-199 | Core and messaging | historical |"],
             blocks: ["| 10000-10049 | Core and messaging | plan #1 | registered |"]);
 
-        var violations = EventIdBlockRegistry.Check(registry, [("AspNetCore",100, 199)]);
+        var violations = EventIdBlockRegistry.Check(registry, [("AspNetCore", 100, 199)]);
 
         var violation = violations.ShouldHaveSingleItem();
         violation.ShouldContain("10000-10049");
@@ -150,7 +150,7 @@ public sealed class EventIdRegistryAgreementTests
             registered: ["| AspNetCore | 100-199 | Core and messaging | historical |"],
             blocks: ["| 150-170 | Core and messaging | plan #1 | reserved-pre-zone |"]);
 
-        var violations = EventIdBlockRegistry.Check(registry, [("AspNetCore",100, 199)]);
+        var violations = EventIdBlockRegistry.Check(registry, [("AspNetCore", 100, 199)]);
 
         var violation = violations.ShouldHaveSingleItem();
         violation.ShouldContain("150-170");
@@ -168,7 +168,7 @@ public sealed class EventIdRegistryAgreementTests
                 "| 10040-10099 | Core and messaging | plan #2 | reserved |",
             ]);
 
-        var violations = EventIdBlockRegistry.Check(registry, [("AspNetCore",100, 199)]);
+        var violations = EventIdBlockRegistry.Check(registry, [("AspNetCore", 100, 199)]);
 
         var violation = violations.ShouldHaveSingleItem();
         violation.ShouldContain("10000-10049");
@@ -182,7 +182,7 @@ public sealed class EventIdRegistryAgreementTests
             registered: ["| AspNetCore | 100-199 | Core and messaging | historical |"],
             blocks: ["| 5500-5549 | Core and messaging | plan #1 | reserved |"]);
 
-        var violations = EventIdBlockRegistry.Check(registry, [("AspNetCore",100, 199)]);
+        var violations = EventIdBlockRegistry.Check(registry, [("AspNetCore", 100, 199)]);
 
         var violation = violations.ShouldHaveSingleItem();
         violation.ShouldContain("5500-5549");
@@ -195,7 +195,7 @@ public sealed class EventIdRegistryAgreementTests
         var registry = Registry(
             registered: ["| AspNetCore | 100-199 | Core and messaging | zone |"]);
 
-        var violations = EventIdBlockRegistry.Check(registry, [("AspNetCore",100, 199)]);
+        var violations = EventIdBlockRegistry.Check(registry, [("AspNetCore", 100, 199)]);
 
         var violation = violations.ShouldHaveSingleItem();
         violation.ShouldContain("'AspNetCore'");
@@ -214,7 +214,7 @@ public sealed class EventIdRegistryAgreementTests
                 "| BrandNewFeature | 5970-5999 | Core and messaging | historical |",
             ]);
 
-        var violations = EventIdBlockRegistry.Check(registry, [("AspNetCore",100, 199), ("BrandNewFeature", 5970, 5999)]);
+        var violations = EventIdBlockRegistry.Check(registry, [("AspNetCore", 100, 199), ("BrandNewFeature", 5970, 5999)]);
 
         var violation = violations.ShouldHaveSingleItem();
         violation.ShouldContain("'BrandNewFeature'");
@@ -249,7 +249,7 @@ public sealed class EventIdRegistryAgreementTests
             registered: ["| AspNetCore | 100-199 | Core and messaging | historical |"],
             blocks: ["| 10000-10049 | Core and messaging | plan #1 | reserved-pre-zone |"]);
 
-        var violations = EventIdBlockRegistry.Check(registry, [("AspNetCore",100, 199)]);
+        var violations = EventIdBlockRegistry.Check(registry, [("AspNetCore", 100, 199)]);
 
         violations.ShouldHaveSingleItem().ShouldContain("10000-10049");
     }
@@ -270,7 +270,7 @@ public sealed class EventIdRegistryAgreementTests
                 "| 20000-20049 | Database | plan #3 | reserved |",
             ]);
 
-        var violations = EventIdBlockRegistry.Check(registry, [("AspNetCore",100, 199), ("MessagingOutbox", 10000, 10049)]);
+        var violations = EventIdBlockRegistry.Check(registry, [("AspNetCore", 100, 199), ("MessagingOutbox", 10000, 10049)]);
 
         violations.ShouldBeEmpty(string.Join(Environment.NewLine, violations));
     }
@@ -278,7 +278,7 @@ public sealed class EventIdRegistryAgreementTests
     [Fact]
     public void Check_RegistryWithoutTheTables_ReportsBoth()
     {
-        var violations = EventIdBlockRegistry.Check("# Empty page", [("AspNetCore",100, 199)]);
+        var violations = EventIdBlockRegistry.Check("# Empty page", [("AspNetCore", 100, 199)]);
 
         violations.ShouldContain(v => v.Contains("registered ranges", StringComparison.Ordinal));
         violations.ShouldContain(v => v.Contains("blocks", StringComparison.Ordinal));
@@ -295,7 +295,7 @@ public sealed class EventIdRegistryAgreementTests
                 "| 10100-10050 | Core and messaging | plan #2 | reserved |",
             ]);
 
-        var violations = EventIdBlockRegistry.Check(registry, [("AspNetCore",100, 199)]);
+        var violations = EventIdBlockRegistry.Check(registry, [("AspNetCore", 100, 199)]);
 
         violations.ShouldContain(v => v.Contains("maybe", StringComparison.Ordinal));
         violations.ShouldContain(v => v.Contains("10100-10050", StringComparison.Ordinal));
