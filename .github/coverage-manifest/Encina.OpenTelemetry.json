@@ -47,7 +47,15 @@
         "contract"
       ],
       "defaultRule": "*PipelineBehavior.cs",
-      "reason": "Mediator pipeline with mockeable next delegate"
+      "reason": "Mediator pipeline with mockeable next delegate",
+      "targets": {
+        "unit": 90,
+        "guard": 0
+      },
+      "justifications": {
+        "unit": "Unit contract tests drive Handle and every enrich branch (measured 100%) and a DI-built stream test covers the neutral declaration.",
+        "guard": "The only public member is Handle, which has no argument checks, so guard tests reach no executable code."
+      }
     },
     "BulkOperations/BulkOperationsMetricsInitializer.cs": {
       "defaultTests": [
