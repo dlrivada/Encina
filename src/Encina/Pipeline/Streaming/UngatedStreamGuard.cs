@@ -223,11 +223,13 @@ internal sealed partial class UngatedStreamGuard
 
         // The verdict is cached and shared by every dispatch, so its list must not be writable through a cast
         var ungated = found.AsReadOnly();
-        if (ungated.Count == 0)
-        {
-            return new UngatedStreamVerdict(ungated, UngatedStreamExemption.None, null);
-        }
+        return ungated.Count == 0
+            ? new UngatedStreamVerdict(ungated, UngatedStreamExemption.None, null)
+            : DecideExemption(requestType, ungated);
+    }
 
+    private UngatedStreamVerdict DecideExemption(Type requestType, IReadOnlyList<string> ungated)
+    {
         if (_settings.AllowUngatedStreams)
         {
             return new UngatedStreamVerdict(ungated, UngatedStreamExemption.GlobalSwitch, null);
@@ -263,23 +265,34 @@ internal sealed partial class UngatedStreamGuard
             return false;
         }
 
-        // A counterpart names either the exact step type or its generic type definition; naming one closed type
-        // covers no other closing of the same definition
         var step = Normalize(implementation);
-        if (counterparts.Contains(implementation) || (step != implementation && counterparts.Contains(step)))
+        return HasCounterpart(implementation, step, counterparts) || IsNeutral(step, logger);
+    }
+
+    // A counterpart names either the exact step type or its generic type definition; naming one closed type covers no
+    // other closing of the same definition
+    private static bool HasCounterpart(Type implementation, Type step, System.Collections.Generic.HashSet<Type> counterparts)
+        => counterparts.Contains(implementation) || (step != implementation && counterparts.Contains(step));
+
+    // Neutrality is a property of the step's code, so it is read from the generic type definition
+    private bool IsNeutral(Type step, ILogger logger)
+    {
+        var reason = GetNeutralReason(step);
+        if (reason is null)
         {
-            return true;
+            return false;
         }
 
-        // Neutrality is a property of the step's code, so it is read from the generic type definition
-        var reason = CoreNeutralSteps.GetValueOrDefault(step) ?? step.GetCustomAttribute<StreamNeutralAttribute>(inherit: false)?.Reason;
-        if (reason is not null && _reportedNeutralSteps.TryAdd(step, 0))
+        if (_reportedNeutralSteps.TryAdd(step, 0))
         {
             Log.NeutralStep(logger, step.ToString(), reason);
         }
 
-        return reason is not null;
+        return true;
     }
+
+    private static string? GetNeutralReason(Type step)
+        => CoreNeutralSteps.GetValueOrDefault(step) ?? step.GetCustomAttribute<StreamNeutralAttribute>(inherit: false)?.Reason;
 
     private System.Collections.Generic.HashSet<Type> GetStreamCounterparts(Type requestType, Type itemType)
     {
