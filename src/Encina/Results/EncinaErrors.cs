@@ -282,7 +282,10 @@ public static class EncinaErrorExtensions
     /// <returns>The error metadata dictionary, or empty if not available.</returns>
     /// <remarks>This is an alias for <see cref="GetDetails"/>.</remarks>
     public static IReadOnlyDictionary<string, object?> GetMetadata(this EncinaError error)
-        => GetDetails(error);
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        return GetDetails(error);
+    }
 
     // Internal method for compatibility
     internal static string GetEncinaCode(this EncinaError error)

@@ -21,7 +21,12 @@ public static class ActivityStatusDescriptions
     /// </summary>
     /// <param name="error">The failure.</param>
     /// <returns>The error code.</returns>
-    public static string ForError(EncinaError error) => error.GetEncinaCode();
+    /// <exception cref="ArgumentNullException"><paramref name="error"/> is <c>null</c>.</exception>
+    public static string ForError(EncinaError error)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        return error.GetEncinaCode();
+    }
 
     /// <summary>
     /// Gets the status description for an exception: its type name. Never the exception message.
