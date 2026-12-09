@@ -5,7 +5,7 @@
 > **Complexity**: High (16 PRs, no new package; 4 new administration interfaces implemented on 8 provider packages serving the 10 provider variants)
 > **Estimated Scope**: about 9,500 changed lines (about 3,600 production, 5,900 tests and docs)
 > **Decided by**: [ADR-058](../architecture/adr/058-encina-cli-command-architecture.md) (D2, D6, D7, D8, D10, D13 to D19, D21, D27, D32)
-> **Depends on**: #2983 (command host and contract; its plan is pending, cited here as "the #2983 contract")
+> **Depends on**: #2983 (command host and contract; its plan is merged on `main`, cited here as "the #2983 contract"; only its Dilemmas are pending the maintainer)
 > **Related**: #2972 (administration surface), #718 (open) and #719 (closed) store changes, #720 and #736 (saga compensation plans), #2229 and #2013 (dead-letter admin API and replay audit plans), #3024 plan (leaves idempotency keys to this plan and #2609), #469 plan (relies on the requeue path)
 > **Code read**: `origin/main` at `87acef00d`
 
@@ -357,12 +357,12 @@ Sixteen pull requests, in order: 1, 2, 3a, 3b, 3c, 3d, 4a to 4h (providers, any 
 
 ### Phase 1: EventId range (PR 1)
 
-> **Size**: 5 files, about 100 lines.
+> **Size**: 3 files, about 60 lines. The merge order of the first PR of the five CLI plans is in Prerequisites.
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `src/Encina/Diagnostics/EventIdRanges.cs` (`CliMessagingOperations = (70250, 70299)`), `src/Encina/PublicAPI.Unshipped.txt`, `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs` (`Encina.Messaging`), `docs/engineering/eventid-block-registry.md` (through `docs-writer`).
+1. `src/Encina/Diagnostics/EventIdRanges.cs` (`CliMessagingOperations = (70250, 70299)`), `src/Encina/PublicAPI.Unshipped.txt`, `docs/engineering/eventid-block-registry.md` (through `docs-writer`). The `AssemblyRanges` entry of `EncinaEventIdAllocationTests.cs` (`Encina.Messaging` also maps the new range) is added in PR 3a with the first `[LoggerMessage]`, because `AssemblyRanges_HasNoStaleEntries` fails for a mapped range without EventIds. `EventIdRanges.cs` keeps its manifest row in `Encina.json` (unit 95, unchanged).
 
 </details>
 
@@ -412,14 +412,14 @@ REFERENCE FILES: src/Encina.Messaging/Outbox/IOutboxStore.cs; src/Encina.Testing
 
 ### Phase 3a: Command infrastructure and `outbox list` (PR 3a)
 
-> **Size**: 12 files (`Encina.Messaging.csproj`, 4 sources, registration edit, PublicAPI, manifest, 3 test classes, changelog), about 800 lines.
+> **Size**: 13 files (`Encina.Messaging.csproj`, 4 sources, registration edit, PublicAPI, manifest, `EncinaEventIdAllocationTests.cs` edit, 3 test classes, changelog), about 800 lines.
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
 1. `Encina.Messaging.csproj`: reference to `Encina.Cli.Abstractions`, and `InternalsVisibleTo` for `Encina.UnitTests`, `Encina.GuardTests` and `Encina.ContractTests` (the commands are `internal sealed`). The test projects already reference `Encina.Messaging` (and `Encina.Testing.Fakes`), so the new package reaches them transitively and no test csproj is edited; if the build disagrees, the three references are added and `outbox list` moves to PR 3b.
 2. `Cli/MessagingCliDescriptors.cs` (internal: one `CommandDescriptor` per command with `Module = "Encina.Messaging"`, a `Summary`, `Parameters`, `Category = CommandCategories.MessagingOperations`, tenancy factory of choice 8, and a closed `Permission` per command, proposed as `encina.messaging.<group>.<verb>`, for example `encina.messaging.outbox.list`; registration throws on a blank permission), `Cli/MessagingCliErrors.cs`, `Diagnostics/MessagingCliLogMessages.cs` (70250 to 70258), `Cli/OutboxListCommand.cs` (rows from the administration entries; `administration_unavailable` when the keyed service is missing).
-3. `MessagingServiceCollectionExtensions.cs`: register the commands for each enabled pattern; `PublicAPI.Unshipped.txt` (options members only), manifest `Encina.Messaging.json`.
+3. `MessagingServiceCollectionExtensions.cs`: register the commands for each enabled pattern; `PublicAPI.Unshipped.txt` (options members only), manifest `Encina.Messaging.json` (existing edited files keep their manifest targets; nothing is lowered), `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs` (`AssemblyRanges`: `Encina.Messaging` also maps `CliMessagingOperations`).
 4. Tests: `tests/Encina.UnitTests/Messaging/Cli/OutboxListCommandTests.cs` (fake administration; filters; unavailable), `tests/Encina.GuardTests/Messaging/Cli/MessagingCliGuardTests.cs` (named in every guard column below), `tests/Encina.ContractTests/Messaging/Cli/MessagingCommandContractTests.cs` (registration with `EnableEncinaCommands` under `ValidateOnBuild` and `ValidateScopes`; a pattern disabled registers no command). Changelog fragment.
 
 | File | unit | guard | contract | Justification |
@@ -638,7 +638,7 @@ REFERENCE FILES: this plan; ADR-058; .claude/skills/encina-docs/SKILL.md.
 | `SqlIdentifierValidator` | `src/Encina.Messaging/SqlIdentifierValidator.cs` | Table names |
 | Fakes | `src/Encina.Testing.Fakes/Stores/` | Phase 2 fakes build on them |
 | Collection fixtures | `tests/Encina.IntegrationTests/{ADO,Dapper}/Collections.cs`, `Infrastructure/EntityFrameworkCore/Collections.cs`, `Infrastructure/MongoDB/` | Provider tests |
-| Command contract and host | #2983 plan (pending) | Registration, gates, audit |
+| Command contract and host | #2983 plan (merged; its Dilemmas pending) | Registration, gates, audit |
 
 ### Event ID allocation
 
@@ -665,7 +665,7 @@ REFERENCE FILES: this plan; ADR-058; .claude/skills/encina-docs/SKILL.md.
 <summary><strong>All phases</strong></summary>
 
 ```text
-PROJECT CONTEXT: Encina, .NET 10, C# 14, nullable, pre-1.0, Either-based errors. Issue #2610 adds ten messaging operation commands on the #2983 command contract (pending) and four administration interfaces implemented on every provider.
+PROJECT CONTEXT: Encina, .NET 10, C# 14, nullable, pre-1.0, Either-based errors. Issue #2610 adds ten messaging operation commands on the #2983 command contract and four administration interfaces implemented on every provider.
 IMPLEMENTATION OVERVIEW: 1 EventId range 70250-70299; 2 interfaces, models, fakes, abstract contract tests; 3a to 3d the commands (reads, mutations, dlq replay); 4a to 4h provider implementations; 3e saga compensate after #720; 5 documentation.
 KEY PATTERNS: apply the maintainer's answers first; commands are written once over the abstractions; administration interfaces are keyed under EncinaAdministrationKey and absent from business code; entries never carry ErrorMessage or saga Data; plans bind confirmation by count; fail closed on tenant; asynchronous database calls with a CancellationToken; each PR at most 15 files and 1500 lines with its own tests; PublicAPI, manifests and changelog through mechanical-fixer, documentation through docs-writer.
 REFERENCE FILES: docs/plans/cli-messaging-operations-implementation-plan-2610.md; docs/architecture/adr/058-encina-cli-command-architecture.md; src/Encina.Messaging/.
@@ -699,7 +699,8 @@ REFERENCE FILES: docs/plans/cli-messaging-operations-implementation-plan-2610.md
 | Item | State | Effect |
 |------|-------|--------|
 | #2605 and ADR-058 | Closed, accepted | Architecture |
-| #2983 | Open; plan pending | Phases 1 and 2 gate phases 3a to 3e **and** phase 4 (provider registration uses its API); phases 7a and 7c gate running |
+| Merge order of the first PR of the five CLI plans (all edit `EventIdRanges.cs`, the `Encina` PublicAPI file and `eventid-block-registry.md`) | #2608, #2609, #2610, #2611, #2612 | The order of their slots (70150, 70200, 70250, 70300, 70350), so the registry stays packed; each later PR rebases on the earlier one's lines |
+| #2983 | Open; plan merged, its Dilemmas pending | Phases 1 and 2 gate phases 3a to 3e **and** phase 4 (provider registration uses its API); phases 7a and 7c gate running |
 | #2609 plan | Batch sibling | Both plans edit `Encina.Messaging.csproj` (reference to `Encina.Cli.Abstractions`), `MessagingServiceCollectionExtensions.cs`, `EventIdRanges.cs`, `EncinaEventIdAllocationTests.cs` and each provider's `ServiceCollectionExtensions.cs`/csproj; whichever lands second does not re-add the reference |
 | #719 | Closed | Store changes settled for that issue |
 | #718 | Open | Changes the ADO outbox store; phase 4a to 4c re-read it at brief time |
