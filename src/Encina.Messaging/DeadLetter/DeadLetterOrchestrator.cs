@@ -148,7 +148,6 @@ public sealed class DeadLetterOrchestrator
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
         ArgumentException.ThrowIfNullOrEmpty(context.SourcePattern);
-        ArgumentNullException.ThrowIfNull(context.Error);
 
         var runtimeType = request.GetType();
         var requestType = runtimeType.AssemblyQualifiedName ?? runtimeType.FullName ?? runtimeType.Name;
@@ -183,7 +182,6 @@ public sealed class DeadLetterOrchestrator
         ArgumentNullException.ThrowIfNull(requestContent);
         ArgumentNullException.ThrowIfNull(context);
         ArgumentException.ThrowIfNullOrEmpty(context.SourcePattern);
-        ArgumentNullException.ThrowIfNull(context.Error);
 
         return await CaptureAsync(NewData(requestType, requestContent, context), cancellationToken).ConfigureAwait(false);
     }

@@ -1,7 +1,6 @@
 using Encina.Messaging.DeadLetter;
 using Encina.Messaging.Recoverability;
 using Encina.Messaging.ScatterGather;
-using Encina.Messaging.Serialization;
 using Encina.Recoverability;
 using Shouldly;
 
@@ -62,37 +61,8 @@ public class ErrorParameterGuardTests
         result.IsFailure.ShouldBeTrue();
     }
 
-    private static DeadLetterOrchestrator CreateOrchestrator() => new(
-        Substitute.For<IDeadLetterStore>(),
-        Substitute.For<IDeadLetterMessageFactory>(),
-        new DeadLetterOptions(),
-        NullLogger<DeadLetterOrchestrator>.Instance,
-        new JsonMessageSerializer(),
-        Substitute.For<IRequestContextAccessor>());
-
-    private static DeadLetterContext ContextWith(EncinaError error)
-        => new(error, null, DeadLetterSourcePatterns.Outbox, 1, DateTime.UtcNow);
-
-    [Fact]
-    public async Task AddAsync_AbsentContextError_Rejects()
-    {
-        var sut = CreateOrchestrator();
-
-        var ex = await Should.ThrowAsync<ArgumentNullException>(
-            () => sut.AddAsync(new object(), ContextWith(AbsentError)));
-        ex.ParamName.ShouldBe("context.Error");
-    }
-
-    [Fact]
-    public async Task AddSerializedAsync_AbsentContextError_Rejects()
-    {
-        var sut = CreateOrchestrator();
-
-        var ex = await Should.ThrowAsync<ArgumentNullException>(
-            () => sut.AddSerializedAsync("T", "{}", ContextWith(AbsentError)));
-        ex.ParamName.ShouldBe("context.Error");
-    }
-
+    // A DeadLetterContext can no longer hold a null error (#4883), so the orchestrator needs no
+    // separate check; the context's own guard is covered in DeadLetterGuardTests.
     [Fact]
     public void IsRetryable_AbsentError_Rejects()
     {
