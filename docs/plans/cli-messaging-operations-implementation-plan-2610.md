@@ -78,7 +78,7 @@ Store codes (`saga.invalid_status`, `dlq.already_replayed`, `DeadLetterErrorCode
 
 ## Design Choices
 
-Choices 1 to 7 are the issue's Dilemmas D1 to D7 (same numbers); 8 is a Dilemma raised by this plan; 9 to 13 are Settled or Trivial. The phases are written for the recommended options. Every Dilemma is answered by the maintainer when work starts.
+Choices 1 to 7 are the issue's Dilemmas D1 to D7 (same numbers); 8 is a Dilemma raised by this plan; 9 to 14 are Settled or Trivial. The phases are written for the recommended options. Every Dilemma is answered by the maintainer when work starts.
 
 <details>
 <summary><strong>1. (D1) Which messages `outbox retry` may requeue</strong></summary>
@@ -349,6 +349,27 @@ Choices 1 to 7 are the issue's Dilemmas D1 to D7 (same numbers); 8 is a Dilemma 
 
 </details>
 
+<details>
+<summary><strong>14. Permission names</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) One closed permission per command, shaped like `CommandPermissions.PlatformOperator`: `encina.messaging.<group>.<verb>` (`encina.messaging.outbox.list`, `.outbox.retry`, `.outbox.purge`, `.inbox.list`, `.dlq.replay`, `.saga.list`, `.saga.inspect`, `.saga.compensate`, `.schedule.list`, `.schedule.cancel`)** | The contract requires a closed per-command value and rejects a blank one | None |
+| B) One permission per group | Fewer values | The contract is per command |
+
+### Chosen Option: **A**
+
+### Rationale
+
+- A worker does not invent the strings.
+
+**Class:** Trivial
+**Settled by:** the #2983 plan, "The shared command contract" (closed per-command permission; `CommandPermissions.PlatformOperator`)
+
+</details>
+
 ---
 
 ## Implementation Phases
@@ -418,7 +439,7 @@ REFERENCE FILES: src/Encina.Messaging/Outbox/IOutboxStore.cs; src/Encina.Testing
 <summary><strong>Tasks</strong></summary>
 
 1. `Encina.Messaging.csproj`: reference to `Encina.Cli.Abstractions`, and `InternalsVisibleTo` for `Encina.UnitTests`, `Encina.GuardTests` and `Encina.ContractTests` (the commands are `internal sealed`). The test projects already reference `Encina.Messaging` (and `Encina.Testing.Fakes`), so the new package reaches them transitively and no test csproj is edited; if the build disagrees, the three references are added and `outbox list` moves to PR 3b.
-2. `Cli/MessagingCliDescriptors.cs` (internal: one `CommandDescriptor` per command with `Module = "Encina.Messaging"`, a `Summary`, `Parameters`, `Category = CommandCategories.MessagingOperations`, tenancy factory of choice 8, and a closed `Permission` per command, proposed as `encina.messaging.<group>.<verb>`, for example `encina.messaging.outbox.list`; registration throws on a blank permission), `Cli/MessagingCliErrors.cs`, `Diagnostics/MessagingCliLogMessages.cs` (70250 to 70258), `Cli/OutboxListCommand.cs` (rows from the administration entries; `administration_unavailable` when the keyed service is missing).
+2. `Cli/MessagingCliDescriptors.cs` (internal: one `CommandDescriptor` per command with `Module = "Encina.Messaging"`, a `Summary`, `Parameters`, `Category = CommandCategories.MessagingOperations`, tenancy factory of choice 8, and a closed `Permission` per command from choice 14, `encina.messaging.<group>.<verb>`, for example `encina.messaging.outbox.list`; registration throws on a blank permission), `Cli/MessagingCliErrors.cs`, `Diagnostics/MessagingCliLogMessages.cs` (70250 to 70258), `Cli/OutboxListCommand.cs` (rows from the administration entries; `administration_unavailable` when the keyed service is missing).
 3. `MessagingServiceCollectionExtensions.cs`: register the commands for each enabled pattern; `PublicAPI.Unshipped.txt` (options members only), manifest `Encina.Messaging.json` (existing edited files keep their manifest targets; nothing is lowered), `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs` (`AssemblyRanges`: `Encina.Messaging` also maps `CliMessagingOperations`).
 4. Tests: `tests/Encina.UnitTests/Messaging/Cli/OutboxListCommandTests.cs` (fake administration; filters; unavailable), `tests/Encina.GuardTests/Messaging/Cli/MessagingCliGuardTests.cs` (named in every guard column below), `tests/Encina.ContractTests/Messaging/Cli/MessagingCommandContractTests.cs` (registration with `EnableEncinaCommands` under `ValidateOnBuild` and `ValidateScopes`; a pattern disabled registers no command). Changelog fragment.
 
