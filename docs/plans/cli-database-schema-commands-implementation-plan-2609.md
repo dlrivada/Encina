@@ -69,7 +69,7 @@ A `verify` with drift is not an error: it returns rows and status `Failed`.
 
 ## Design Choices
 
-Choices 1 to 6 are the issue's Dilemmas D1 to D6 (same numbers); 7 and 8 are Dilemmas raised by this plan; 9 to 12 are Settled or Trivial. The phases are written for the recommended options. Every Dilemma is answered by the maintainer when work starts.
+Choices 1 to 6 are the issue's Dilemmas D1 to D6 (same numbers); 7 and 8 are Dilemmas raised by this plan; 9 to 13 are Settled or Trivial. The phases are written for the recommended options. Every Dilemma is answered by the maintainer when work starts.
 
 <details>
 <summary><strong>1. (D1) Which tables the commands cover</strong></summary>
@@ -321,6 +321,27 @@ Choices 1 to 6 are the issue's Dilemmas D1 to D6 (same numbers); 7 and 8 are Dil
 
 </details>
 
+<details>
+<summary><strong>13. Permission names</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) One closed permission per command shaped like `CommandPermissions.PlatformOperator`: `encina.messaging.schema.script`, `encina.messaging.schema.apply` and `encina.messaging.schema.verify`** | The contract requires a closed per-command value and rejects a blank one | None |
+| B) One shared permission | Fewer values | The contract is per command |
+
+### Chosen Option: **A**
+
+### Rationale
+
+- A worker does not invent the strings.
+
+**Class:** Trivial
+**Settled by:** the #2983 plan, "The shared command contract" (closed per-command permission; `CommandPermissions.PlatformOperator`)
+
+</details>
+
 ---
 
 ## Implementation Phases
@@ -417,7 +438,7 @@ REFERENCE FILES: src/Encina.ADO.SqlServer/Scripts/001_CreateOutboxMessagesTable.
 
 ### Phase 4b: PostgreSQL dialect (PR 4b)
 
-> **Size**: 10 files (dialect, `SqlDialects.cs` edit, log messages, `SqlSchemaAdministration.cs` edit, `EncinaEventIdAllocationTests.cs` edit, manifest, 3 new test classes, guard class extended), about 750 lines.
+> **Size**: 12 files (dialect, `SqlDialects.cs` edit, log messages, `SqlSchemaAdministration.cs` edit, `Encina.Messaging.Schema.csproj` edit for the logging abstractions reference, `PublicAPI.Unshipped.txt` edit for the new public constructor parameter (RS0016/RS0017), `EncinaEventIdAllocationTests.cs` edit, manifest, 3 new test classes, guard class extended), about 780 lines.
 
 <details>
 <summary><strong>Tasks</strong></summary>
@@ -508,7 +529,7 @@ REFERENCE FILES: src/Encina.MongoDB/MongoDbIndexCreator.cs; src/Encina.EntityFra
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `Encina.Messaging.csproj`: reference `Encina.Cli.Abstractions` (if the #2610 plan landed first it already exists), and `InternalsVisibleTo` for `Encina.UnitTests`, `Encina.GuardTests` and `Encina.ContractTests` (the commands are `internal sealed`; the test projects reach the new reference through their existing reference to `Encina.Messaging`, so no test csproj is edited). `Cli/DbScriptCommand.cs` (document `schema.sql` or `schema.json` with media type, never a row), `Cli/SchemaCliDescriptors.cs` (internal; `Module = "Encina.Messaging"`, `Category = CommandCategories.Schema`, tenancy factory of choice 6, closed `Permission` per command proposed as `encina.messaging.schema.script`, `.apply` and `.verify`; `db script` takes three parameters: `--format` (`sql` default or `json`; MongoDB is always `json`), `--pattern` (repeatable; outbox, inbox, saga, scheduling, dead letter under Dilemma D1) and `--schema` (the SQL schema name, validated by `SqlIdentifierValidator`)), `Cli/SchemaCliErrors.cs`, `Diagnostics/SchemaCliLogMessages.cs` (70200 to 70209), registration in `AddEncinaMessaging`, `PublicAPI.Unshipped.txt`, manifest, `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs` (`AssemblyRanges`: `Encina.Messaging` also maps `CliSchema`), tests `DbScriptCommandTests.cs`, `tests/Encina.GuardTests/Messaging/Cli/SchemaCliGuardTests.cs`, `tests/Encina.ContractTests/Messaging/Cli/SchemaCommandContractTests.cs` (`ValidateOnBuild` and `ValidateScopes`). Changelog fragment.
+1. `Encina.Messaging.csproj`: reference `Encina.Cli.Abstractions` (if the #2610 plan landed first it already exists), and `InternalsVisibleTo` for `Encina.UnitTests`, `Encina.GuardTests` and `Encina.ContractTests` (the commands are `internal sealed`; the test projects reach the new reference through their existing reference to `Encina.Messaging`, so no test csproj is edited). `Cli/DbScriptCommand.cs` (document `schema.sql` or `schema.json` with media type, never a row), `Cli/SchemaCliDescriptors.cs` (internal; `Module = "Encina.Messaging"`, `Category = CommandCategories.Schema`, tenancy factory of choice 6, closed `Permission` per command from choice 13: `encina.messaging.schema.script`, `.apply` and `.verify`; `db script` takes three parameters: `--format` (`sql` default or `json`; MongoDB is always `json`), `--pattern` (repeatable; outbox, inbox, saga, scheduling, dead letter under Dilemma D1) and `--schema` (the SQL schema name, validated by `SqlIdentifierValidator`)), `Cli/SchemaCliErrors.cs`, `Diagnostics/SchemaCliLogMessages.cs` (70200 to 70209), registration in `AddEncinaMessaging`, `PublicAPI.Unshipped.txt`, manifest, `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs` (`AssemblyRanges`: `Encina.Messaging` also maps `CliSchema`), tests `DbScriptCommandTests.cs`, `tests/Encina.GuardTests/Messaging/Cli/SchemaCliGuardTests.cs`, `tests/Encina.ContractTests/Messaging/Cli/SchemaCommandContractTests.cs` (`ValidateOnBuild` and `ValidateScopes`). Changelog fragment.
 
 | File | unit | guard | contract | Justification |
 |------|------|-------|----------|---------------|
