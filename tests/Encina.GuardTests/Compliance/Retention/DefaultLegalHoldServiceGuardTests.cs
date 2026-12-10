@@ -134,4 +134,31 @@ public sealed class DefaultLegalHoldServiceGuardTests
     }
 
     #endregion
+
+    #region LiftHoldAsync Guards
+
+    /// <summary>
+    /// Verifies that lifting a hold without naming the releasing user returns an error and loads nothing.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task LiftHoldAsync_MissingReleasedByUserId_ReturnsInvalidParameter(string? releasedByUserId)
+    {
+        var sut = new DefaultLegalHoldService(
+            _repository,
+            _readModelRepository,
+            _recordReadModelRepository,
+            _retentionRecordService,
+            _timeProvider,
+            _logger);
+
+        var result = await sut.LiftHoldAsync(Guid.NewGuid(), releasedByUserId!);
+
+        result.IsLeft.ShouldBeTrue();
+        _repository.ReceivedCalls().ShouldBeEmpty();
+    }
+
+    #endregion
 }
