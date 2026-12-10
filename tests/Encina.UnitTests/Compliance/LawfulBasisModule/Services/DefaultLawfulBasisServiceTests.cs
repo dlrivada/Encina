@@ -602,7 +602,7 @@ public class DefaultLawfulBasisServiceTests
     public async Task RegisterAsync_StoreThrowsArgumentException_ReturnsStoreError()
     {
         _registrationRepository.CreateAsync(Arg.Any<LawfulBasisAggregate>(), Arg.Any<CancellationToken>())
-            .Returns<ValueTask<Either<EncinaError, Unit>>>(_ => throw new ArgumentException("driver"));
+            .Returns<Either<EncinaError, Unit>>(_ => throw new ArgumentException("driver"));
 
         var result = await _sut.RegisterAsync(
             Guid.NewGuid(), "MyApp.Commands.CreateOrder", global::Encina.Compliance.GDPR.LawfulBasis.Contract,
@@ -625,7 +625,7 @@ public class DefaultLawfulBasisServiceTests
     public async Task CreateLIAAsync_StoreThrowsArgumentException_ReturnsStoreError()
     {
         _liaRepository.CreateAsync(Arg.Any<LIAAggregate>(), Arg.Any<CancellationToken>())
-            .Returns<ValueTask<Either<EncinaError, Unit>>>(_ => throw new ArgumentException("driver"));
+            .Returns<Either<EncinaError, Unit>>(_ => throw new ArgumentException("driver"));
 
         var result = await CreateLIAWithReferenceAsync("LIA-2026-FRAUD-001");
 
