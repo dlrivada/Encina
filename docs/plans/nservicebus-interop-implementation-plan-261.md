@@ -3,7 +3,7 @@
 > **Issue**: [#261](https://github.com/dlrivada/Encina/issues/261)
 > **Type**: Feature
 > **Verified against**: origin/main `83944e21c` (2026-12-07)
-> **Complexity**: High (6 phases, 9 pull requests of 5 to 15 files; one phase is blocked by #1609)
+> **Complexity**: High (6 phases, 8 pull requests of 5 to 15 files; one phase is blocked by #1609)
 > **Estimated Scope**: about 1,100 lines of production code and 2,200 lines of tests
 > **Family**: transport batch (#253, #258, #260, #261, #262). This plan is the **owner of the shared interop pieces** (`Encina.Interop`); the #262 plan reuses them and adds nothing to them. Ordered after #260 by #884.
 
@@ -375,7 +375,7 @@ REFERENCE FILES: src/Encina.Messaging/Inbox/InboxOrchestrator.cs, src/Encina/Ide
 
 </details>
 
-### Phase 2: NServiceBus format (pull request 3, 14 files)
+### Phase 2: NServiceBus format (pull request 4, 14 files)
 
 <details>
 <summary>Tasks</summary>
@@ -399,7 +399,7 @@ REFERENCE FILES: src/Encina.Interop/, src/Encina.RabbitMQ/RabbitMQMessagePublish
 
 </details>
 
-### Phase 3: Publishing (pull request 4, 13 files)
+### Phase 3: Publishing (pull request 5, 13 files)
 
 <details>
 <summary>Tasks</summary>
@@ -425,7 +425,7 @@ REFERENCE FILES: src/Encina.RabbitMQ/ServiceCollectionExtensions.cs, src/Encina.
 
 </details>
 
-### Phase 4: Inbound processing and contract (pull request 5, 11 files)
+### Phase 4: Inbound processing and contract (pull request 6, 11 files)
 
 <details>
 <summary>Tasks</summary>
@@ -450,7 +450,7 @@ REFERENCE FILES: src/Encina.Interop/InteropMessageDispatcher.cs, src/Encina.Inte
 
 </details>
 
-### Phase 5: Queue consumption and real-broker tests (pull request 6, 10 files; blocked by #1609)
+### Phase 5: Queue consumption and real-broker tests (pull request 7, 10 files; blocked by #1609)
 
 <details>
 <summary>Tasks</summary>
@@ -473,7 +473,7 @@ REFERENCE FILES: the merged #1609 contract, tests/Encina.IntegrationTests/Messag
 
 </details>
 
-### Phase 6: Documentation and ADR (pull request 7, 6 files)
+### Phase 6: Documentation and ADR (pull request 8, 6 files)
 
 <details>
 <summary>Tasks</summary>
@@ -547,7 +547,7 @@ Per #4790 (decided), the 12200-12999 tail is filled first; it has no free 50-id 
 
 ```text
 PROJECT CONTEXT: Encina has no interop packages; RabbitMQ is publish-only until #1609.
-IMPLEMENTATION OVERVIEW: PR1a-1c Encina.Interop (type map, dispatcher over the inbox and identity scope, EventIds 13650-13699, contract base); PR3 NServiceBus format; PR4 confirmed publisher (13850-13899); PR5 inbound processor; PR6 queue wiring and end-to-end tests after #1609; PR7 docs and ADR.
+IMPLEMENTATION OVERVIEW: PR1a-1c Encina.Interop (type map, dispatcher over the inbox and identity scope, EventIds 13650-13699, contract base); PR4 NServiceBus format; PR5 confirmed publisher (13850-13899); PR6 inbound processor; PR7 queue wiring and end-to-end tests after #1609; PR8 docs and ADR.
 KEY PATTERNS: explicit type map; fail closed on tenant; length-prefixed inbox key; no NServiceBus dependency; Either results; no bodies in logs; ADR-054 D4.
 REFERENCE FILES: src/Encina.Messaging/Inbox/, src/Encina/Identity/, src/Encina.RabbitMQ/.
 ```

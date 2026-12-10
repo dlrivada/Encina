@@ -23,7 +23,7 @@ ADO.NET, Dapper and EF Core have a `UseTransactions` option; MongoDB has none. T
 
 - `ITransactionLeaseSource` is registered with `TryAddScoped` by MongoDB (always, whatever its options), by ADO.NET and Dapper (`AddDbTransactionAccessor`) and by EF Core: the first registration wins, so its identity depends on order.
 - A transaction behavior therefore never takes its source from that registration (choice 13): the relational behavior stays on `IDbTransactionAccessor`, EF Core on its own accessor, and the MongoDB behavior takes `IMongoSessionAccessor`, in any registration order.
-- Neutral consumers that exist today (`TransactionalOutboxPipelineBehavior<,>`) still take `ITransactionLeaseSource`. That is a defect on `main` independent of this feature (follow-up issue "[BUG] TransactionalOutboxPipelineBehavior takes the first registered ITransactionLeaseSource, so a mixed container can bind the wrong database"). For MongoDB `UseTransactions`, choice 4 decides what happens when the neutral source is not MongoDB's.
+- Neutral consumers that exist today (`TransactionalOutboxPipelineBehavior<,>`) still take `ITransactionLeaseSource`. That is a defect on `main` independent of this feature (#4930, "[BUG] TransactionalOutboxPipelineBehavior takes the first registered ITransactionLeaseSource, so a mixed container can bind the wrong database"). For MongoDB `UseTransactions`, choice 4 decides what happens when the neutral source is not MongoDB's.
 
 **What it implements**
 
@@ -113,7 +113,7 @@ Choices 8 to 13 are Settled or Trivial. Choices 1 to 7 are Dilemmas left to the 
 | Option | Pros | Cons |
 |--------|------|------|
 | **A) A startup check, when `UseTransactions` is on, that the scope's `ITransactionLeaseSource` is the scope's `IMongoSessionAccessor`; otherwise the host fails** | Order independent; the MongoDB behavior and the neutral consumers of its messaging patterns share one transaction | One hosted service; MongoDB transactions must be registered before any relational provider; an application with its own source is rejected |
-| B) Allow it and document it | Two databases with their own transactions in one container | The MongoDB outbox behavior joins the other provider's source, so its failure and rollback-only semantics no longer follow the MongoDB transaction |
+| B) Allow it and document it | Two databases with their own transactions in one container | The MongoDB outbox behavior joins the other provider's source, so its failure and rollback-only semantics no longer follow the MongoDB transaction; choice 13 covers the transaction behaviors only, so option B keeps the #4930 outbox binding defect until #4930 is fixed |
 
 ### Chosen Option: **A (recommended, pending the maintainer)**
 
@@ -307,7 +307,7 @@ Choices 8 to 13 are Settled or Trivial. Choices 1 to 7 are Dilemmas left to the 
 - B loses atomicity silently. How A is built is choice 1.
 
 **Class:** Settled
-**Settled by:** ADR-050 Transactions row (the transaction accessor is shared with the stores); AGENTS.md section 3 (a database store wins in any registration order; gates fail closed)
+**Settled by:** ADR-050 Transactions row (the transaction accessor is shared with the stores) and ADR-048 (the mark joins the business transaction)
 
 </details>
 
@@ -502,7 +502,7 @@ REFERENCE FILES: src/Encina.Messaging/TransactionPipelineBehavior.cs, src/Encina
 | #2184 | Planned | The MongoDB behavior needs the `Transaction` stage attribute |
 | #2826 | Open | Recoverability must be registered outside the transaction |
 | #2383 plan | Planned | Forbids the transaction behaviors with Marten; the MongoDB type joins its list under choice 1 option A or B |
-| Outbox behavior on the neutral source | Follow-up issue file | Defect on `main` in mixed containers; independent of this feature |
+| Outbox behavior on the neutral source | #4930 | Defect on `main` in mixed containers; independent of this feature |
 | #720 plan | Planned | Under its recommended option a saga compensation inside this behavior is refused; the same applies on MongoDB |
 | #2559 | Open | Duplicate deliveries still write outbox rows; unchanged here |
 

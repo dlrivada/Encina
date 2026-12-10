@@ -570,7 +570,7 @@ REFERENCE FILES: src/Encina.Interop/, src/Encina.RabbitMQ/, src/Encina.AzureServ
 ## Prerequisites & Dependencies
 
 - **#260 first**, per #884's dependency order. No #260 type is required by this plan's code.
-- **#261 Phase 1** (pull requests 1a to 1c: `Encina.Interop` and its contract base) before Phase 2b, and 1a before Phase 1.
+- **#261 Phase 1** (pull requests 1a to 1c: `Encina.Interop` and its contract base) before Phase 2a and Phase 2b (Phase 2a needs the dispatcher of 1b), and 1a before Phase 1.
 - **#1609** (open, no plan on `main`): required for Phase 5; until then the consume criterion cannot be closed.
 - **Blocking verifications**: envelope, topology and licence.
 - **Related**: #253 (scheduling follow-up), #3626 (migration guide), #742, #725, #132, #2385.
