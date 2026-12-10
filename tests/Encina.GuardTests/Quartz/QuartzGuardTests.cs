@@ -216,6 +216,7 @@ public sealed class QuartzGuardTests
         string paramName, Action<IServiceCollectionQuartzConfigurator> call)
     {
         var services = new ServiceCollection();
+        var asserted = false;
 
         services.AddQuartz(configurator =>
         {
@@ -225,7 +226,10 @@ public sealed class QuartzGuardTests
 
             ex.ParamName.ShouldBe(paramName);
             services.Count.ShouldBe(registrations);
+            asserted = true;
         });
+
+        asserted.ShouldBeTrue();
     }
 
     [Fact]
