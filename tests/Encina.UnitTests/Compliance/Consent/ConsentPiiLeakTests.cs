@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 
-using Encina.Caching;
 using Encina.Compliance.Consent;
 using Encina.Compliance.Consent.Aggregates;
 using Encina.Compliance.Consent.Diagnostics;
@@ -233,7 +232,6 @@ public sealed class ConsentPiiLeakTests
         var service = new DefaultConsentService(
             repository ?? Substitute.For<IAggregateRepository<ConsentAggregate>>(),
             readModelRepository ?? Substitute.For<IReadModelRepository<ConsentReadModel>>(),
-            Substitute.For<ICacheProvider>(),
             new FakeTimeProvider(),
             Substitute.For<IRequestContextAccessor>(),
             Options.Create(new ConsentOptions()),

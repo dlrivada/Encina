@@ -575,10 +575,19 @@
     "Errors/EncinaError.cs": {
       "defaultTests": [
         "unit",
-        "guard"
+        "guard",
+        "contract",
+        "property"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 95, "property": 40, "guard": 40, "contract": 60 },
+      "justifications": {
+        "unit": "The shape, factories, conversions, the ToString that never prints Message and equality are unit-tested (measured 96.97% on 2026-12-08, #4567).",
+        "property": "Properties of other packages exercise the factories and the error code accessors, while the shape is pinned by unit tests (measured 42.42% on 2026-12-08).",
+        "guard": "Guard tests reach the factories and the null-error guards of the extensions that read the error, while the text form stays with the unit tests (measured 45.45% on 2026-12-08).",
+        "contract": "Contract tests build real errors through the factories, while the public API shape stays with the unit tests (measured 66.67% on 2026-12-08)."
+      }
     },
     "Errors/EncinaErrorCodes.cs": {
       "defaultTests": [
@@ -624,12 +633,12 @@
       ],
       "defaultRule": "*.cs",
       "reason": "HTTP column of the error category contract (ADR-062)",
-      "targets": { "unit": 100, "property": 90, "guard": 90, "contract": 0 },
+      "targets": { "unit": 100, "property": 90, "guard": 90, "contract": 55 },
       "justifications": {
         "unit": "Every category, every reason phrase, the Retry-After rounding, zero, negative and non-TimeSpan cases and the challenge fallbacks are unit-tested (measured 100% on 2026-11-13, #3683).",
-        "property": "Properties cover the 400-599 range for every category, the Retry-After gate and rounding, and the challenge fallback (measured 96.1% on 2026-11-13, #3683).",
-        "guard": "Guard tests pin the undefined-category, unknown-status, missing and malformed header metadata fallbacks; the parameters are an enum, an int and a struct with no null check, and the full category and status table stays with the unit and property tests (measured 94.92%).",
-        "contract": "A static class with no interface or abstract type to keep; its statuses are pinned by the unit and property tests."
+        "property": "Properties cover the 400-599 range for every category, the Retry-After gate and rounding, and the challenge fallback (measured 96.67% on 2026-12-08, #3683).",
+        "guard": "Guard tests pin the undefined-category, unknown-status, missing and malformed header metadata fallbacks; the parameters are an enum, an int and a struct with no null check, and the full category and status table stays with the unit and property tests (measured 95%).",
+        "contract": "Contract tests that convert real errors run the category status and reason-phrase lookups (measured 60% on 2026-12-08, #4567); the Retry-After and challenge branches stay with the unit and property tests."
       }
     },
     "Errors/LegacyErrorCategoryInference.cs": {
@@ -1692,11 +1701,11 @@
       "reason": "Static error factory methods",
       "targets": {
         "unit": 90,
-        "guard": 40
+        "guard": 80
       },
       "justifications": {
         "unit": "The static error factories, the categorized Create/FromException overloads and GetCategory are unit-tested on every branch, including the ErrorCategory tests (measured 95.7% on 2026-11-11, #3545); the uncovered lines are internal helpers exercised from other packages.",
-        "guard": "The guard tests exercise the argument checks of the categorized Create and FromException overloads (measured 43% on 2026-11-13, #3800); the remaining lines are the category-less overloads, the authorization factories and the extension methods, which the unit tests cover."
+        "guard": "The guard tests exercise the argument checks of the categorized Create and FromException overloads and the null-error checks of the extension methods (measured 83.93% on 2026-12-08, #4567); the remaining lines are covered by the unit tests."
       }
     },
     "Results/NullFunctionalFailureDetector.cs": {
