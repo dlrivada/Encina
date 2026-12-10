@@ -1,0 +1,1 @@
+- The EventIds of `Encina.Security.Audit` moved into the 10000+ zone: the read audit range 1700-1799 is now 50100-50199 (+48400, 18 ids) and the audit pipeline and retention range 5000-5099 is now 50200-50299 (+45200, 13 ids). Only the numbers change; templates, levels and names stay. Update log filters and alerts that match the old ids (#4007, #4986).
