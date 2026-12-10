@@ -14,7 +14,16 @@
     "Attributes/PIIAttribute.cs": { "defaultTests": ["unit"], "reason": "Attribute — no guards" },
     "Attributes/SensitiveDataAttribute.cs": { "defaultTests": ["unit"], "reason": "Attribute — no guards" },
     "Diagnostics/PIIDiagnostics.cs": { "defaultTests": ["unit"], "reason": "Activity/meter wrapper — no guards" },
-    "Diagnostics/PIILogMessages.cs": { "defaultTests": [], "reason": "Source-generated [LoggerMessage] — no guards" },
+    "Diagnostics/PIILogMessages.cs": {
+      "defaultTests": [],
+      "reason": "Source-generated [LoggerMessage] — no guards",
+      "targets": {
+        "unit": 0
+      },
+      "justifications": {
+        "unit": "The file holds source-generated [LoggerMessage] delegates that Cobertura reports without executable lines (measured: no coverable lines in either flag); the failure and opt-out messages (50655 and 50659 to 50664) are asserted by the PII unit tests through FakeLogger by EventId."
+      }
+    },
     "Health/PIIHealthCheck.cs": { "defaultTests": ["unit"], "reason": "Health check — no constructor guards" },
     "Internal/PIIPropertyScanner.cs": {
       "defaultTests": ["unit", "property"],
@@ -85,7 +94,7 @@
       "reason": "Options validator with a ThrowIfNull guard on Validate",
       "targets": { "unit": 95, "guard": 75 },
       "justifications": {
-        "unit": "Both opt-out warnings (AllowUnkeyedHash and MaskInLogs = false, EventId 8019 and 8024) and their once-per-service-provider behaviour run with a FakeLogger and the real validator (measured 100%).",
+        "unit": "Both opt-out warnings (AllowUnkeyedHash and MaskInLogs = false, EventId 50659 and 50664) and their once-per-service-provider behaviour run with a FakeLogger and the real validator (measured 100%).",
         "guard": "Guard tests execute the ThrowIfNull of Validate and the failure paths up to the log branches (measured 78%); the opt-out logging is behaviour covered by unit tests."
       }
     },

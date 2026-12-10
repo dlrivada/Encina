@@ -80,7 +80,7 @@ public sealed class PIIMaskerLogContextTests : IDisposable
     }
 
     [Fact]
-    public void MaskForLog_HashWithoutKey_FallsBackToRedactAndLogs8020()
+    public void MaskForLog_HashWithoutKey_FallsBackToRedactAndLogs50660()
     {
         var logger = new FakeLogger<PIIMasker>();
         var sut = CreateMasker(new PIIOptions(), logger);
@@ -88,7 +88,7 @@ public sealed class PIIMaskerLogContextTests : IDisposable
         var result = sut.MaskForLog(new HashDto());
 
         result.Id.ShouldBe("[REDACTED]");
-        logger.Collector.GetSnapshot().ShouldContain(r => r.Id.Id == 8020);
+        logger.Collector.GetSnapshot().ShouldContain(r => r.Id.Id == 50660);
     }
 
     [Fact]
@@ -133,7 +133,7 @@ public sealed class PIIMaskerLogContextTests : IDisposable
     }
 
     [Fact]
-    public void MaskForLog_GetOnlyDecoratedProperty_FailsClosedAndLogs8023WithoutTheValue()
+    public void MaskForLog_GetOnlyDecoratedProperty_FailsClosedAndLogs50663WithoutTheValue()
     {
         var logger = new FakeLogger<PIIMasker>();
         var sut = CreateMasker(null, logger);
@@ -141,7 +141,7 @@ public sealed class PIIMaskerLogContextTests : IDisposable
         var act = () => sut.MaskForLog(new GetOnlyLogOnlyDto());
 
         act.ShouldThrow<InvalidOperationException>();
-        var entry = logger.Collector.GetSnapshot().Single(r => r.Id.Id == 8023);
+        var entry = logger.Collector.GetSnapshot().Single(r => r.Id.Id == 50663);
         entry.Level.ShouldBe(LogLevel.Warning);
         entry.Exception.ShouldBeOfType<RedactedException>();
         entry.Message.ShouldNotContain(Sentinel);
@@ -217,7 +217,7 @@ public sealed class PIIMaskerLogContextTests : IDisposable
     }
 
     [Fact]
-    public void MaskForLog_NonStringMaskInLogs_FailsClosedAndLogs8023()
+    public void MaskForLog_NonStringMaskInLogs_FailsClosedAndLogs50663()
     {
         var logger = new FakeLogger<PIIMasker>();
         var sut = CreateMasker(null, logger);
@@ -225,7 +225,7 @@ public sealed class PIIMaskerLogContextTests : IDisposable
         var act = () => sut.MaskForLog(new NonStringCmd(Guid.NewGuid(), "n"));
 
         act.ShouldThrow<InvalidOperationException>();
-        logger.Collector.GetSnapshot().ShouldContain(r => r.Id.Id == 8023);
+        logger.Collector.GetSnapshot().ShouldContain(r => r.Id.Id == 50663);
     }
 
     [Fact]

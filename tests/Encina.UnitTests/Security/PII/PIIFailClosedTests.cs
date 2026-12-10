@@ -132,7 +132,7 @@ public sealed class PIIFailClosedTests : IDisposable
 
         result.ShouldBe(new string('*', ValueSentinel.Length));
         var warning = logger.Collector.GetSnapshot().Single(r => r.Level == LogLevel.Warning);
-        warning.Id.Id.ShouldBe(8021);
+        warning.Id.Id.ShouldBe(50661);
         warning.Message.ShouldContain(pattern.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
         warning.Exception.ShouldBeOfType<RedactedException>();
         AssertNothingSensitiveLogged(logger);
@@ -149,7 +149,7 @@ public sealed class PIIFailClosedTests : IDisposable
         var result = sut.Mask(value, "^(a+)+$");
 
         result.ShouldBe(new string('*', value.Length));
-        logger.Collector.GetSnapshot().Single(r => r.Level == LogLevel.Warning).Id.Id.ShouldBe(8021);
+        logger.Collector.GetSnapshot().Single(r => r.Level == LogLevel.Warning).Id.Id.ShouldBe(50661);
         AssertNothingSensitiveLogged(logger);
     }
 
@@ -229,7 +229,7 @@ public sealed class PIIFailClosedTests : IDisposable
 
         Should.Throw<InvalidOperationException>(() => sut.MaskForAudit(new EmailDto()));
 
-        var warning = logger.Collector.GetSnapshot().Single(r => r.Id.Id == 8022);
+        var warning = logger.Collector.GetSnapshot().Single(r => r.Id.Id == 50662);
         warning.Exception.ShouldBeOfType<RedactedException>();
         AssertNothingSensitiveLogged(logger);
     }
@@ -242,7 +242,7 @@ public sealed class PIIFailClosedTests : IDisposable
 
         Should.Throw<InvalidOperationException>(() => sut.MaskForAudit((object)new EmailDto()));
 
-        logger.Collector.GetSnapshot().Single(r => r.Id.Id == 8022).Exception.ShouldBeOfType<RedactedException>();
+        logger.Collector.GetSnapshot().Single(r => r.Id.Id == 50662).Exception.ShouldBeOfType<RedactedException>();
         AssertNothingSensitiveLogged(logger);
     }
 
@@ -254,7 +254,7 @@ public sealed class PIIFailClosedTests : IDisposable
 
         Should.Throw<JsonException>(() => sut.MaskObject(new UnreadableAttributeDto()));
 
-        logger.Collector.GetSnapshot().Any(r => r.Id.Id == 8015).ShouldBeTrue();
+        logger.Collector.GetSnapshot().Any(r => r.Id.Id == 50655).ShouldBeTrue();
         AssertNothingSensitiveLogged(logger);
     }
 
