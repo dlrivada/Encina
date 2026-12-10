@@ -161,7 +161,7 @@ public sealed class ServiceCollectionExtensionsTests
         _ = provider.GetRequiredService<IOptionsMonitor<EncinaNATSOptions>>().CurrentValue;
 
         // Assert
-        logger.Count(4209, LogLevel.Warning).ShouldBe(1);
+        logger.Count(40109, LogLevel.Warning).ShouldBe(1);
     }
 
     [Fact]
