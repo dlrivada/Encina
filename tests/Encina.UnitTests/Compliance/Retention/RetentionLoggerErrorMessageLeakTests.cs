@@ -1,6 +1,5 @@
 #pragma warning disable CA2012 // Use ValueTasks correctly
 
-using Encina.Caching;
 using Encina.Compliance.Retention;
 using Encina.Compliance.Retention.Abstractions;
 using Encina.Compliance.Retention.Aggregates;
@@ -396,7 +395,6 @@ public sealed class RetentionLoggerErrorMessageLeakTests
             readModelRepository,
             recordReadModelRepository,
             retentionRecordService,
-            Substitute.For<ICacheProvider>(),
             new FakeTimeProvider(Now),
             logger);
 

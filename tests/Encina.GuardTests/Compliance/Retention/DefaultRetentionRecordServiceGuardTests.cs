@@ -17,7 +17,6 @@ public sealed class DefaultRetentionRecordServiceGuardTests
     private readonly IReadModelRepository<RetentionRecordReadModel> _readModelRepository =
         Substitute.For<IReadModelRepository<RetentionRecordReadModel>>();
 
-    private readonly ICacheProvider _cache = Substitute.For<ICacheProvider>();
     private readonly TimeProvider _timeProvider = TimeProvider.System;
 
     private readonly ILogger<DefaultRetentionRecordService> _logger =
@@ -34,7 +33,6 @@ public sealed class DefaultRetentionRecordServiceGuardTests
         var act = () => new DefaultRetentionRecordService(
             null!,
             _readModelRepository,
-            _cache,
             _timeProvider,
             _logger);
 
@@ -50,27 +48,10 @@ public sealed class DefaultRetentionRecordServiceGuardTests
         var act = () => new DefaultRetentionRecordService(
             _repository,
             null!,
-            _cache,
             _timeProvider,
             _logger);
 
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("readModelRepository");
-    }
-
-    /// <summary>
-    /// Verifies that the constructor throws ArgumentNullException when cache is null.
-    /// </summary>
-    [Fact]
-    public void Constructor_NullCache_ThrowsArgumentNullException()
-    {
-        var act = () => new DefaultRetentionRecordService(
-            _repository,
-            _readModelRepository,
-            null!,
-            _timeProvider,
-            _logger);
-
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("cache");
     }
 
     /// <summary>
@@ -82,7 +63,6 @@ public sealed class DefaultRetentionRecordServiceGuardTests
         var act = () => new DefaultRetentionRecordService(
             _repository,
             _readModelRepository,
-            _cache,
             null!,
             _logger);
 
@@ -98,7 +78,6 @@ public sealed class DefaultRetentionRecordServiceGuardTests
         var act = () => new DefaultRetentionRecordService(
             _repository,
             _readModelRepository,
-            _cache,
             _timeProvider,
             null!);
 

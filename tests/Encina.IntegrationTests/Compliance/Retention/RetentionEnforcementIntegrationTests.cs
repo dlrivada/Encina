@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 
-using Encina.Caching;
 using Encina.Compliance.Retention;
 using Encina.Compliance.Retention.Abstractions;
 using Encina.Compliance.Retention.Aggregates;
@@ -10,7 +9,6 @@ using Encina.Compliance.Retention.ReadModels;
 using Encina.DomainModeling;
 using Encina.IntegrationTests.Infrastructure.Marten.Fixtures;
 using Encina.Marten;
-using Encina.Testing.Fakes.Providers;
 
 using LanguageExt;
 
@@ -74,7 +72,6 @@ public sealed class RetentionEnforcementIntegrationTests : IAsyncLifetime
         });
         services.AddRetentionAggregates();
 
-        services.AddSingleton<ICacheProvider>(new FakeCacheProvider());
         services.AddSingleton<IRetentionDataEraser>(_dataEraser);
 
         var requestContext = Substitute.For<IRequestContext>();

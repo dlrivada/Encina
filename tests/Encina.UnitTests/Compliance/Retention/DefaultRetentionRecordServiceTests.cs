@@ -1,4 +1,3 @@
-using Encina.Caching;
 using Encina.Compliance.Retention;
 using Encina.Compliance.Retention.Aggregates;
 using Encina.Compliance.Retention.Events;
@@ -24,7 +23,6 @@ public sealed class DefaultRetentionRecordServiceTests
 {
     private readonly IAggregateRepository<RetentionRecordAggregate> _repository;
     private readonly IReadModelRepository<RetentionRecordReadModel> _readModelRepository;
-    private readonly ICacheProvider _cache;
     private readonly FakeTimeProvider _timeProvider;
     private readonly ILogger<DefaultRetentionRecordService> _logger;
     private readonly DefaultRetentionRecordService _sut;
@@ -33,14 +31,12 @@ public sealed class DefaultRetentionRecordServiceTests
     {
         _repository = Substitute.For<IAggregateRepository<RetentionRecordAggregate>>();
         _readModelRepository = Substitute.For<IReadModelRepository<RetentionRecordReadModel>>();
-        _cache = Substitute.For<ICacheProvider>();
         _timeProvider = new FakeTimeProvider(new DateTimeOffset(2026, 3, 17, 12, 0, 0, TimeSpan.Zero));
         _logger = NullLogger<DefaultRetentionRecordService>.Instance;
 
         _sut = new DefaultRetentionRecordService(
             _repository,
             _readModelRepository,
-            _cache,
             _timeProvider,
             _logger);
     }
@@ -57,7 +53,6 @@ public sealed class DefaultRetentionRecordServiceTests
         var act = () => new DefaultRetentionRecordService(
             null!,
             _readModelRepository,
-            _cache,
             _timeProvider,
             _logger);
 
@@ -70,24 +65,10 @@ public sealed class DefaultRetentionRecordServiceTests
         var act = () => new DefaultRetentionRecordService(
             _repository,
             null!,
-            _cache,
             _timeProvider,
             _logger);
 
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("readModelRepository");
-    }
-
-    [Fact]
-    public void Constructor_NullCache_ThrowsArgumentNullException()
-    {
-        var act = () => new DefaultRetentionRecordService(
-            _repository,
-            _readModelRepository,
-            null!,
-            _timeProvider,
-            _logger);
-
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("cache");
     }
 
     [Fact]
@@ -96,7 +77,6 @@ public sealed class DefaultRetentionRecordServiceTests
         var act = () => new DefaultRetentionRecordService(
             _repository,
             _readModelRepository,
-            _cache,
             null!,
             _logger);
 
@@ -109,7 +89,6 @@ public sealed class DefaultRetentionRecordServiceTests
         var act = () => new DefaultRetentionRecordService(
             _repository,
             _readModelRepository,
-            _cache,
             _timeProvider,
             null!);
 
@@ -525,40 +504,17 @@ public sealed class DefaultRetentionRecordServiceTests
     #endregion
 
     // ========================================================================
-    // GetRecordAsync tests (cache-aside pattern)
+    // GetRecordAsync tests
     // ========================================================================
 
     #region GetRecordAsync
 
     [Fact]
-    public async Task GetRecordByIdAsync_CacheHit_ReturnsCachedValue()
-    {
-        var recordId = Guid.NewGuid();
-        var cachedModel = CreateRecordReadModel(recordId);
-
-        _cache
-            .GetAsync<RetentionRecordReadModel>($"ret:record:{recordId}", Arg.Any<CancellationToken>())
-            .Returns(cachedModel);
-
-        var result = await _sut.GetRecordAsync(recordId);
-
-        result.IsRight.ShouldBeTrue();
-        result.Match(model => model.Id.ShouldBe(recordId), _ => { });
-
-        await _readModelRepository
-            .DidNotReceive()
-            .GetByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task GetRecordByIdAsync_CacheMiss_QueriesReadModel()
+    public async Task GetRecordByIdAsync_Found_ReturnsProjectionReadModel()
     {
         var recordId = Guid.NewGuid();
         var readModel = CreateRecordReadModel(recordId);
 
-        _cache
-            .GetAsync<RetentionRecordReadModel>($"ret:record:{recordId}", Arg.Any<CancellationToken>())
-            .Returns((RetentionRecordReadModel?)null);
         _readModelRepository
             .GetByIdAsync(recordId, Arg.Any<CancellationToken>())
             .Returns(Right<EncinaError, RetentionRecordReadModel>(readModel));
@@ -567,12 +523,6 @@ public sealed class DefaultRetentionRecordServiceTests
 
         result.IsRight.ShouldBeTrue();
         result.Match(model => model.Id.ShouldBe(recordId), _ => { });
-
-        await _cache.Received(1).SetAsync(
-            $"ret:record:{recordId}",
-            readModel,
-            Arg.Any<TimeSpan?>(),
-            Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -580,9 +530,6 @@ public sealed class DefaultRetentionRecordServiceTests
     {
         var recordId = Guid.NewGuid();
 
-        _cache
-            .GetAsync<RetentionRecordReadModel>($"ret:record:{recordId}", Arg.Any<CancellationToken>())
-            .Returns((RetentionRecordReadModel?)null);
         _readModelRepository
             .GetByIdAsync(recordId, Arg.Any<CancellationToken>())
             .Returns(Left<EncinaError, RetentionRecordReadModel>(EncinaError.New("not found")));

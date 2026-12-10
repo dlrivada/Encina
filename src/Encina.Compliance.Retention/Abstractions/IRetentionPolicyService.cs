@@ -12,7 +12,7 @@ namespace Encina.Compliance.Retention.Abstractions;
 /// Provides a clean API for creating, updating, deactivating, and querying retention policies.
 /// The implementation wraps the event-sourced <c>RetentionPolicyAggregate</c> via
 /// <c>IAggregateRepository&lt;RetentionPolicyAggregate&gt;</c>, handling aggregate loading,
-/// command execution, persistence, and cache management.
+/// command execution and persistence. Reads come from the inline projection; there is no cache (#5027).
 /// </para>
 /// <para>
 /// This service replaces the legacy <c>IRetentionPolicyStore</c> and <c>IRetentionPolicy</c>

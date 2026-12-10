@@ -176,20 +176,6 @@ internal static class RetentionDiagnostics
         Meter.CreateCounter<long>("retention.holds.lifted.total",
             description: "Total number of legal holds lifted.");
 
-    /// <summary>
-    /// Total cache hits for retention read models.
-    /// </summary>
-    internal static readonly Counter<long> CacheHitsTotal =
-        Meter.CreateCounter<long>("retention.cache.hits.total",
-            description: "Total number of retention cache hits.");
-
-    /// <summary>
-    /// Total cache misses for retention read models.
-    /// </summary>
-    internal static readonly Counter<long> CacheMissesTotal =
-        Meter.CreateCounter<long>("retention.cache.misses.total",
-            description: "Total number of retention cache misses.");
-
     // ---- Histograms ----
 
     /// <summary>

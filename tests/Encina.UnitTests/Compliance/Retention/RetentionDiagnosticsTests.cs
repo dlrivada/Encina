@@ -316,8 +316,6 @@ public sealed class RetentionDiagnosticsTests : IDisposable
         RetentionDiagnostics.RecordsAnonymizedTotal.ShouldNotBeNull();
         RetentionDiagnostics.HoldsPlacedTotal.ShouldNotBeNull();
         RetentionDiagnostics.HoldsLiftedTotal.ShouldNotBeNull();
-        RetentionDiagnostics.CacheHitsTotal.ShouldNotBeNull();
-        RetentionDiagnostics.CacheMissesTotal.ShouldNotBeNull();
     }
 
     [Fact]
@@ -339,7 +337,6 @@ public sealed class RetentionDiagnosticsTests : IDisposable
             RetentionDiagnostics.RecordsCreatedTotal.Add(1,
                 new KeyValuePair<string, object?>(RetentionDiagnostics.TagDataCategory, "test"));
             RetentionDiagnostics.LegalHoldsAppliedTotal.Add(1);
-            RetentionDiagnostics.CacheHitsTotal.Add(1);
         };
 
         Should.NotThrow(act);

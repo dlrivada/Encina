@@ -392,18 +392,6 @@ public sealed class RetentionDiagnosticsGuardTests
         RetentionDiagnostics.HoldsLiftedTotal.ShouldNotBeNull();
     }
 
-    [Fact]
-    public void CacheHitsTotal_IsInitialized()
-    {
-        RetentionDiagnostics.CacheHitsTotal.ShouldNotBeNull();
-    }
-
-    [Fact]
-    public void CacheMissesTotal_IsInitialized()
-    {
-        RetentionDiagnostics.CacheMissesTotal.ShouldNotBeNull();
-    }
-
     #endregion
 
     #region Histogram Instruments Initialization

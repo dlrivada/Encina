@@ -513,13 +513,6 @@ internal static partial class RetentionLogMessages
         Message = "Retention service error. Operation={Operation}")]
     internal static partial void RetentionServiceError(this ILogger logger, string operation, Exception exception);
 
-    /// <summary>Cache hit for retention entity.</summary>
-    [LoggerMessage(
-        EventId = 8581,
-        Level = LogLevel.Debug,
-        Message = "Retention cache hit. CacheKey={CacheKey}")]
-    internal static partial void RetentionCacheHit(this ILogger logger, string cacheKey);
-
     /// <summary>Legal hold placed via event-sourced service.</summary>
     [LoggerMessage(
         EventId = 8582,
@@ -540,13 +533,6 @@ internal static partial class RetentionLogMessages
         Level = LogLevel.Information,
         Message = "Cross-aggregate cascade completed. EntityId={EntityId}, Operation={Operation}, AffectedRecords={AffectedRecords}")]
     internal static partial void RetentionCrossAggregateCascade(this ILogger logger, string entityId, string operation, int affectedRecords);
-
-    /// <summary>Cache invalidated for retention entity.</summary>
-    [LoggerMessage(
-        EventId = 8585,
-        Level = LogLevel.Debug,
-        Message = "Retention cache invalidated. CacheKey={CacheKey}")]
-    internal static partial void RetentionCacheInvalidated(this ILogger logger, string cacheKey);
 
     // ========================================================================
     // Enforcement lifecycle outcome log messages (8586-8587)

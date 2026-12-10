@@ -1,4 +1,3 @@
-using Encina.Caching;
 using Encina.Compliance.Retention.Abstractions;
 using Encina.Compliance.Retention.Aggregates;
 using Encina.Compliance.Retention.Diagnostics;
@@ -24,8 +23,8 @@ namespace Encina.Compliance.Retention.Services;
 /// (command side), while read operations use the projected read model (query side).
 /// </para>
 /// <para>
-/// Cache key pattern: <c>"ret:record:{id}"</c> for individual record lookup by ID.
-/// Cache invalidation is fire-and-forget — cache misses are acceptable.
+/// Reads come from the inline projection, which is consistent with the write (read-after-write);
+/// there is no cache (#5027).
 /// </para>
 /// <para>
 /// The <see cref="TrackEntityAsync"/> method computes the expiration timestamp as
@@ -35,11 +34,8 @@ namespace Encina.Compliance.Retention.Services;
 /// </remarks>
 internal sealed class DefaultRetentionRecordService : IRetentionRecordService
 {
-    private static readonly TimeSpan DefaultCacheTtl = TimeSpan.FromMinutes(5);
-
     private readonly IAggregateRepository<RetentionRecordAggregate> _repository;
     private readonly IReadModelRepository<RetentionRecordReadModel> _readModelRepository;
-    private readonly ICacheProvider _cache;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<DefaultRetentionRecordService> _logger;
 
@@ -48,25 +44,21 @@ internal sealed class DefaultRetentionRecordService : IRetentionRecordService
     /// </summary>
     /// <param name="repository">The aggregate repository for retention record aggregates.</param>
     /// <param name="readModelRepository">The read model repository for retention record projections.</param>
-    /// <param name="cache">The cache provider for read model caching.</param>
     /// <param name="timeProvider">The time provider for UTC timestamps.</param>
     /// <param name="logger">The logger instance.</param>
     public DefaultRetentionRecordService(
         IAggregateRepository<RetentionRecordAggregate> repository,
         IReadModelRepository<RetentionRecordReadModel> readModelRepository,
-        ICacheProvider cache,
         TimeProvider timeProvider,
         ILogger<DefaultRetentionRecordService> logger)
     {
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(readModelRepository);
-        ArgumentNullException.ThrowIfNull(cache);
         ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentNullException.ThrowIfNull(logger);
 
         _repository = repository;
         _readModelRepository = readModelRepository;
-        _cache = cache;
         _timeProvider = timeProvider;
         _logger = logger;
     }
@@ -139,7 +131,6 @@ internal sealed class DefaultRetentionRecordService : IRetentionRecordService
                         Right: _ =>
                         {
                             _logger.RetentionRecordExpiredES(recordId);
-                            InvalidateCache(recordId);
                             return Unit.Default;
                         },
                         Left: error => error);
@@ -182,7 +173,6 @@ internal sealed class DefaultRetentionRecordService : IRetentionRecordService
                         {
                             _logger.RetentionRecordHeldES(recordId, legalHoldId);
                             RetentionDiagnostics.RecordsHeldTotal.Add(1);
-                            InvalidateCache(recordId);
                             return Unit.Default;
                         },
                         Left: error => error);
@@ -232,7 +222,6 @@ internal sealed class DefaultRetentionRecordService : IRetentionRecordService
                         Right: _ =>
                         {
                             _logger.RetentionRecordReleasedES(recordId);
-                            InvalidateCache(recordId);
                             return Unit.Default;
                         },
                         Left: error => error);
@@ -274,7 +263,6 @@ internal sealed class DefaultRetentionRecordService : IRetentionRecordService
                         {
                             _logger.RetentionDataDeletedES(recordId);
                             RetentionDiagnostics.RecordsDeletedTotal.Add(1);
-                            InvalidateCache(recordId);
                             return Unit.Default;
                         },
                         Left: error => error);
@@ -316,7 +304,6 @@ internal sealed class DefaultRetentionRecordService : IRetentionRecordService
                         {
                             _logger.RetentionDataAnonymizedES(recordId);
                             RetentionDiagnostics.RecordsDeletedTotal.Add(1);
-                            InvalidateCache(recordId);
                             return Unit.Default;
                         },
                         Left: error => error);
@@ -346,25 +333,12 @@ internal sealed class DefaultRetentionRecordService : IRetentionRecordService
     {
         _logger.LogDebug("Getting retention record '{RecordId}'", recordId);
 
-        var cacheKey = $"ret:record:{recordId}";
-
         try
         {
-            var cached = await _cache.GetAsync<RetentionRecordReadModel>(cacheKey, cancellationToken);
-            if (cached is not null)
-            {
-                _logger.RetentionCacheHit(cacheKey);
-                return cached;
-            }
-
             var result = await _readModelRepository.GetByIdAsync(recordId, cancellationToken);
 
-            return await result.MatchAsync<Either<EncinaError, RetentionRecordReadModel>>(
-                RightAsync: async readModel =>
-                {
-                    await _cache.SetAsync(cacheKey, readModel, DefaultCacheTtl, cancellationToken);
-                    return readModel;
-                },
+            return result.Match<Either<EncinaError, RetentionRecordReadModel>>(
+                Right: readModel => readModel,
                 Left: _ => RetentionErrors.RecordNotFound(recordId.ToString()));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -471,17 +445,5 @@ internal sealed class DefaultRetentionRecordService : IRetentionRecordService
         _logger.LogDebug("Event history requested for record '{RecordId}' (not yet available)", recordId);
         return ValueTask.FromResult<Either<EncinaError, IReadOnlyList<object>>>(
             RetentionErrors.EventHistoryUnavailable(recordId));
-    }
-
-    // ========================================================================
-    // Private helpers
-    // ========================================================================
-
-    private void InvalidateCache(Guid recordId)
-    {
-        var cacheKey = $"ret:record:{recordId}";
-        // Fire-and-forget cache invalidation — cache misses are acceptable
-        _ = _cache.RemoveAsync(cacheKey, CancellationToken.None);
-        _logger.RetentionCacheInvalidated(cacheKey);
     }
 }
