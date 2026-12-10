@@ -124,23 +124,10 @@ public readonly record struct ShardPrefixedId : IEquatable<ShardPrefixedId>, ICo
     /// <returns><c>true</c> if parsing succeeded; otherwise, <c>false</c>.</returns>
     public static bool TryParse([NotNullWhen(true)] string? s, out ShardPrefixedId result)
     {
-        if (s is null)
-        {
-            result = default;
-            return false;
-        }
+        result = default;
 
-        var delimiterIndex = s.IndexOf(Delimiter);
-        if (delimiterIndex <= 0 || delimiterIndex == s.Length - 1)
+        if (s is null || !TryFindSingleDelimiter(s, out var delimiterIndex))
         {
-            result = default;
-            return false;
-        }
-
-        // Ensure only one delimiter
-        if (s.IndexOf(Delimiter, delimiterIndex + 1) >= 0)
-        {
-            result = default;
             return false;
         }
 
@@ -149,12 +136,23 @@ public readonly record struct ShardPrefixedId : IEquatable<ShardPrefixedId>, ICo
 
         if (string.IsNullOrWhiteSpace(shardId) || string.IsNullOrWhiteSpace(sequence))
         {
-            result = default;
             return false;
         }
 
         result = new ShardPrefixedId(shardId, sequence);
         return true;
+    }
+
+    private static bool TryFindSingleDelimiter(string s, out int delimiterIndex)
+    {
+        delimiterIndex = s.IndexOf(Delimiter);
+        if (delimiterIndex <= 0 || delimiterIndex == s.Length - 1)
+        {
+            return false;
+        }
+
+        // Ensure only one delimiter
+        return s.IndexOf(Delimiter, delimiterIndex + 1) < 0;
     }
 
     /// <summary>
