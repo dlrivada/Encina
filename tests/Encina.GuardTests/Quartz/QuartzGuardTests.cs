@@ -135,6 +135,8 @@ public sealed class QuartzGuardTests
         services.AddEncinaQuartz(configure: null, configureOptions: null);
 
         services.ShouldContain(d => d.ServiceType == typeof(EncinaQuartzOptions));
+        using var provider = services.BuildServiceProvider();
+        provider.GetRequiredService<IOptions<QuartzHostedServiceOptions>>().Value.WaitForJobsToComplete.ShouldBeTrue();
     }
 
     [Theory]
