@@ -331,7 +331,7 @@ The verifier does not verify the chain; `IChainedLog.VerifyAsync` does. A `Left`
 </details>
 
 <details>
-<summary><strong>14. Name of the service identity the registration declares (Dilemma D8)</strong></summary>
+<summary><strong>14. Name of the service identity the registration declares (Dilemma D14)</strong></summary>
 
 ### Options Considered
 
@@ -645,7 +645,7 @@ docs/features, changelog.d/README.md
 PROJECT CONTEXT
 Encina is pre-1.0, .NET 10 / C# 14, ROP, 10 database providers, per-flag coverage, no compatibility layers. Issue #3622. Prerequisites: #1240 and #1241 shipped.
 IMPLEMENTATION OVERVIEW
-Follow the pull request split of docs/plans/chained-log-timestamping-implementation-plan-3622.md and the maintainer's answers to Design Choices 1 to 7 and 14 in its Maintainer Decisions section; do not start without them.
+Follow the pull request split of docs/plans/chained-log-timestamping-implementation-plan-3622.md and the maintainer's answers to Design Choices 1 to 7 and 14 in its Design Choices section; do not start without them.
 KEY PATTERNS
 Companion store with idempotent attach; background service with a tenant service scope per chain; network outside transactions; fail closed; ADR-062 categories; EventIds 53150-53199; ADR-054 tenant tags.
 REFERENCE FILES
