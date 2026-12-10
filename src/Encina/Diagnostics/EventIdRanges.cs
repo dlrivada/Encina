@@ -18,7 +18,7 @@ namespace Encina.Diagnostics;
 /// </list>
 /// </para>
 /// <para>
-/// Migration into the 10000+ zone (issue #4007): the ranges below, 91 at the start of the migration, are the historical ranges, and a range that has moved (Core, CM-1; DomainModeling and Tenancy, CM-2; module isolation, messaging stores and IdGeneration, CM-3; messaging core and recoverability, CM-4; messaging encryption and change data capture, CM-5; event sourcing with Marten, CM-6; EF Core soft delete, query cache and core, DB-1; MongoDB, ADO.NET and Dapper, DB-2; Caching, Memory, Redis and Hybrid caching, CA-1; InMemory, Redis and SqlServer distributed locks, CA-2; Redis Pub/Sub, InMemory, gRPC, GraphQL and SignalR transports, TR-2) keeps its field but now lies in the zone. They are grouped
+/// Migration into the 10000+ zone (issue #4007): the ranges below, 91 at the start of the migration, are the historical ranges, and a range that has moved (Core, CM-1; DomainModeling and Tenancy, CM-2; module isolation, messaging stores and IdGeneration, CM-3; messaging core and recoverability, CM-4; messaging encryption and change data capture, CM-5; event sourcing with Marten, CM-6; EF Core soft delete, query cache and core, DB-1; MongoDB, ADO.NET and Dapper, DB-2; Caching, Memory, Redis and Hybrid caching, CA-1; InMemory, Redis and SqlServer distributed locks, CA-2; RabbitMQ, Kafka, NATS, MQTT, Azure Service Bus and Amazon SQS transports, TR-1; Redis Pub/Sub, InMemory, gRPC, GraphQL and SignalR transports, TR-2; security audit read and security audit, SC-1c) keeps its field but now lies in the zone. They are grouped
 /// by the area and sub-issue that moves them, in the merge order of #4007 (CM-1 to CM-6, DB-1, DB-2, CA-1, CA-2,
 /// TR-1, TR-2, SC-1 to SC-6, OP-1, OP-2, TT-CI). Each field keeps its current value until its sub-issue lands;
 /// the trailing comment names the sub-issue and the range the field moves to. The target extents are reserved in
@@ -197,22 +197,22 @@ public static class EventIdRanges
     // ── TR-1 Message brokers and cloud queues ──────────────────────────────
 
     /// <summary>Encina.RabbitMQ — message transport.</summary>
-    public static readonly (int Min, int Max) RabbitMQ = (4100, 4149); // moves to 40000-40049 in #4007 TR-1
+    public static readonly (int Min, int Max) RabbitMQ = (40000, 40049); // moved from 4100-4149 in #4007 TR-1
 
     /// <summary>Encina.Kafka — message transport.</summary>
-    public static readonly (int Min, int Max) Kafka = (4150, 4199); // moves to 40050-40099 in #4007 TR-1
+    public static readonly (int Min, int Max) Kafka = (40050, 40099); // moved from 4150-4199 in #4007 TR-1
 
     /// <summary>Encina.NATS — message transport.</summary>
-    public static readonly (int Min, int Max) NATS = (4200, 4249); // moves to 40100-40149 in #4007 TR-1
+    public static readonly (int Min, int Max) NATS = (40100, 40149); // moved from 4200-4249 in #4007 TR-1
 
     /// <summary>Encina.MQTT — message transport.</summary>
-    public static readonly (int Min, int Max) MQTT = (4250, 4299); // moves to 40150-40199 in #4007 TR-1
+    public static readonly (int Min, int Max) MQTT = (40150, 40199); // moved from 4250-4299 in #4007 TR-1
 
     /// <summary>Encina.AzureServiceBus — message transport.</summary>
-    public static readonly (int Min, int Max) AzureServiceBus = (4300, 4349); // moves to 40200-40249 in #4007 TR-1
+    public static readonly (int Min, int Max) AzureServiceBus = (40200, 40249); // moved from 4300-4349 in #4007 TR-1
 
     /// <summary>Encina.AmazonSQS — message transport.</summary>
-    public static readonly (int Min, int Max) AmazonSQS = (4350, 4399); // moves to 40250-40299 in #4007 TR-1
+    public static readonly (int Min, int Max) AmazonSQS = (40250, 40299); // moved from 4350-4399 in #4007 TR-1
 
     // ── TR-2 Pub/sub, in-process and API transports ────────────────────────
 
@@ -241,10 +241,10 @@ public static class EventIdRanges
     public static readonly (int Min, int Max) Sanitization = (1, 99); // moves to 50000-50099 in #4007 SC-1
 
     /// <summary>Encina.Security.Audit — read audit operations.</summary>
-    public static readonly (int Min, int Max) SecurityAuditRead = (1700, 1799); // moves to 50100-50199 in #4007 SC-1
+    public static readonly (int Min, int Max) SecurityAuditRead = (50100, 50199); // moved from 1700-1799 in #4007 SC-1
 
     /// <summary>Encina.Security.Audit — audit pipeline and retention (read audit has <see cref="SecurityAuditRead"/>).</summary>
-    public static readonly (int Min, int Max) SecurityAudit = (5000, 5099); // moves to 50200-50299 in #4007 SC-1
+    public static readonly (int Min, int Max) SecurityAudit = (50200, 50299); // moved from 5000-5099 in #4007 SC-1
 
     /// <summary>Encina.Security — core authorization pipeline.</summary>
     public static readonly (int Min, int Max) Security = (8000, 8009); // moves to 50600-50649 in #4007 SC-1

@@ -2,6 +2,7 @@ using System.Data.Common;
 using Encina.Messaging.DeadLetter;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Time.Testing;
+using static Encina.UnitTests.Messaging.DeadLetter.DeadLetterStoreAssertions;
 using Store = global::Encina.ADO.MySQL.DeadLetter.DeadLetterStoreADO;
 using StoreMessage = global::Encina.ADO.MySQL.DeadLetter.DeadLetterMessage;
 
@@ -303,16 +304,6 @@ public sealed class DeadLetterStoreADOTests : IAsyncDisposable
         CodeOf(await store.GetCountAsync()).ShouldBe(DeadLetterErrorCodes.QueryFailed);
     }
 
-    private static string CodeOf<T>(Either<EncinaError, T> result)
-        => result.Match(
-            Right: _ => throw new InvalidOperationException("Expected a Left result."),
-            Left: error => error.GetCode().IfNone(string.Empty));
-
-    private static T Right<T>(Either<EncinaError, T> result)
-        => result.Match(
-            Right: value => value,
-            Left: error => throw new InvalidOperationException("Expected a Right result: " + error.GetCode().IfNone(string.Empty)));
-
     private static StoreMessage Message(string sourceMessageId, string sourcePattern, DateTime deadLetteredAtUtc) => new()
     {
         Id = Guid.NewGuid(),
@@ -368,10 +359,4 @@ public sealed class DeadLetterStoreADOTests : IAsyncDisposable
 
         return new Store(_connection, tableName, _time);
     }
-}
-
-internal static class OptionTestExtensions
-{
-    public static T ShouldBeSome<T>(this LanguageExt.Option<T> option)
-        => option.Match(Some: value => value, None: () => throw new ShouldAssertException("Expected Some but was None."));
 }

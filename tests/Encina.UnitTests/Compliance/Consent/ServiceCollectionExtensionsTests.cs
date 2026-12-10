@@ -1,4 +1,3 @@
-using Encina.Caching;
 using Encina.Compliance.Consent;
 using Encina.Compliance.Consent.Abstractions;
 using Encina.Compliance.Consent.Aggregates;
@@ -73,15 +72,14 @@ public class ServiceCollectionExtensionsTests
 
     /// <summary>
     /// Registers substitutes for the Marten-backed collaborators (<see cref="IAggregateRepository{TAggregate}"/>,
-    /// <see cref="IReadModelRepository{TReadModel}"/>) and the caching provider, none of which
-    /// <see cref="ServiceCollectionExtensions.AddEncinaConsent"/> registers itself — they come
-    /// from <c>AddConsentAggregates()</c> and a caching package respectively — so this test can
-    /// validate the container without pulling in a real Marten store or cache backend.
+    /// <see cref="IReadModelRepository{TReadModel}"/>), which
+    /// <see cref="ServiceCollectionExtensions.AddEncinaConsent"/> does not register itself — they
+    /// come from <c>AddConsentAggregates()</c> — so this test can validate the container without
+    /// pulling in a real Marten store. No cache provider is registered: the service needs none (#4953).
     /// </summary>
     private static void RegisterMartenSubstitutes(IServiceCollection services)
     {
         services.AddSingleton(Substitute.For<IAggregateRepository<ConsentAggregate>>());
         services.AddSingleton(Substitute.For<IReadModelRepository<ConsentReadModel>>());
-        services.AddSingleton(Substitute.For<ICacheProvider>());
     }
 }

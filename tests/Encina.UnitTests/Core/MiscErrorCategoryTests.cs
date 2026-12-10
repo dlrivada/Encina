@@ -95,8 +95,8 @@ public sealed class MiscErrorCategoryTests
         return await PactErrorAsync<IDisposable>(response);
     }
 
-    private static EncinaError GuardError(bool ok, EncinaError error) =>
-        ok ? throw new InvalidOperationException("guard unexpectedly passed") : error;
+    private static EncinaError GuardError(bool ok, EncinaError? error) =>
+        ok ? throw new InvalidOperationException("guard unexpectedly passed") : error!;
 
     private static async Task<List<Row>> BuildRowsAsync()
     {

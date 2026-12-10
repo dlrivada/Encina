@@ -369,10 +369,8 @@ internal static class EventIdBlockRegistry
     internal static readonly System.Collections.Generic.HashSet<string> HistoricalRangeNames = new(StringComparer.Ordinal)
     {
         "Sanitization", "AspNetCore", "Testing",
-        "SecurityAuditRead",
-        "Polly", "ExtensionsResilience", "Hangfire", "Quartz", "RabbitMQ", "Kafka", "NATS", "MQTT",
-        "AzureServiceBus", "AmazonSQS", "Refit",
-        "AwsLambda", "AzureFunctions", "SecurityAudit", "SecuritySecrets",
+        "Polly", "ExtensionsResilience", "Hangfire", "Quartz", "Refit",
+        "AwsLambda", "AzureFunctions", "SecuritySecrets",
         "SecuritySecretsAzureKeyVault", "SecuritySecretsAwsSecretsManager", "SecuritySecretsHashiCorpVault",
         "SecuritySecretsGoogleCloudSecretManager", "OpenTelemetry",
         "Security", "SecurityPII", "ComplianceGDPR", "ComplianceConsent", "ComplianceDSR",

@@ -116,6 +116,8 @@ public static class ErrorCategoryHttp
     /// </returns>
     public static IReadOnlyList<KeyValuePair<string, string>> GetResponseHeaders(EncinaError error, int effectiveStatusCode)
     {
+        ArgumentNullException.ThrowIfNull(error);
+
         if (effectiveStatusCode == 401)
         {
             return [new(AuthenticateHeader, GetChallenge(error))];

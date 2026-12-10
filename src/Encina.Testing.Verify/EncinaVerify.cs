@@ -90,6 +90,7 @@ public static class EncinaVerify
     {
         return result.Match(
             Right: response => response,
+            // EncinaError.ToString() prints the error code and exception type only, never the Message.
             Left: error => throw new InvalidOperationException(
                 $"Expected success but got error: {error}"));
     }

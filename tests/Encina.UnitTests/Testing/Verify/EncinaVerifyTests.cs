@@ -94,7 +94,9 @@ public class EncinaVerifyTests
 
         // Act & Assert
         var ex = Should.Throw<InvalidOperationException>(() => EncinaVerify.ExtractSuccess(either));
-        ex.Message.ShouldContain("Something went wrong");
+        ex.Message.ShouldContain("Expected success but got error");
+        ex.Message.ShouldContain("Encina.unknown");
+        ex.Message.ShouldNotContain("Something went wrong");
     }
 
     #endregion

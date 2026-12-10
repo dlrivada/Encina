@@ -474,7 +474,7 @@ A wins because the gate must deny when context is missing (AGENTS.md section 3) 
 | Option | Pros | Cons |
 |--------|------|------|
 | **A) A local `ICompetingConsumerRegistry` (id, source, group, concurrency, in flight, state); health degraded when a consumer is paused, unhealthy when it stopped without being asked; metrics `encina.messaging.consumers.active`, in-flight, lock extensions and lock losses** | Works on every transport | Says nothing about other instances' consumers |
-| **B) Group-wide status from the broker** | Real member count | Not available on most brokers; belongs to #256 |
+| **B) Group-wide status from the broker** | Real member count | Not available on most brokers; a group view is built here only in C3 (otherwise #256's) |
 
 ### Chosen Option: **A — local** (recommended, pending the maintainer)
 
@@ -765,7 +765,7 @@ TASK:
 Add the instruments and the health check.
 
 KEY RULES:
-- Instrument names lowercase and dot separated (ADR-054); logical names only; no lag gauge (#264) and no rebalance metric (#256).
+- Instrument names lowercase and dot separated (ADR-054); logical names only; no lag gauge (#264) and no rebalance metric (rebalance metrics come only with C3; #256 lists none).
 
 REFERENCE FILES:
 - src/Encina.Messaging/Health/EncinaHealthCheck.cs
