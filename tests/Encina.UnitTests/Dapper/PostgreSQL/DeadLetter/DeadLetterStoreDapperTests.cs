@@ -157,18 +157,23 @@ public sealed class DeadLetterStoreDapperTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task AddAsync_LocalAndUnspecifiedInstants_AreStoredAsTheSameUtcInstant()
+    public async Task AddAsync_LocalAndUnspecifiedInstants_AreBoundAsTheSameUtcInstant()
     {
-        var store = await CreateStoreAsync();
+        var connection = new RecordingDbConnection();
+        var store = new DeadLetterStoreDapper(connection, timeProvider: _clock);
         var local = NewMessage("local");
         local.FirstFailedAtUtc = Start.ToLocalTime();
         var unspecified = NewMessage("unspecified");
         unspecified.FirstFailedAtUtc = DateTime.SpecifyKind(Start, DateTimeKind.Unspecified);
+
         await store.AddAsync(local);
         await store.AddAsync(unspecified);
 
-        Stored(await store.GetAsync(local.Id)).FirstFailedAtUtc.ShouldBe(Start);
-        Stored(await store.GetAsync(unspecified.Id)).FirstFailedAtUtc.ShouldBe(Start);
+        // On a UTC machine (CI) the values are the same either way, so the Kind bound to the command is what shows
+        // the normalization.
+        var bound = connection.BoundParameters.Where(p => p.Name == "FirstFailedAtUtc").Select(p => (DateTime)p.Value!).ToList();
+        bound.ShouldBe([Start, Start]);
+        bound.ShouldAllBe(instant => instant.Kind == DateTimeKind.Utc);
     }
 
     // SQLite accepts the name quoted or not, so the quoting is asserted on the SQL a recording connection receives.

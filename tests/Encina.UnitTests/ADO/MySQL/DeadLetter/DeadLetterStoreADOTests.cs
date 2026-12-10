@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Encina.Messaging.DeadLetter;
+using Encina.UnitTests.Security.Audit.Relational;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Time.Testing;
 using static Encina.UnitTests.Messaging.DeadLetter.DeadLetterStoreAssertions;
@@ -243,14 +244,18 @@ public sealed class DeadLetterStoreADOTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task AddAsync_LocalTimestamp_IsStoredAsTheUtcInstant()
+    public async Task AddAsync_LocalTimestamp_IsBoundAsTheUtcInstant()
     {
-        var store = await CreateStoreAsync();
-        var message = Message("a", "Outbox", Now.ToLocalTime());
+        // On a UTC machine (CI) a local instant has the same value as the UTC one, so the Kind the store binds
+        // to the command is what shows the conversion.
+        var connection = new RecordingDbConnection();
+        var store = new Store(connection, timeProvider: _time);
 
-        await store.AddAsync(message);
+        Right(await store.AddAsync(Message("a", "Outbox", Now.ToLocalTime()))).ShouldBeTrue();
 
-        Right(await store.GetAsync(message.Id)).ShouldBeSome().DeadLetteredAtUtc.ShouldBe(Now);
+        var instants = connection.BoundParameters.Select(p => p.Value).OfType<DateTime>().ToList();
+        instants.ShouldBe([Now.AddHours(-1), Now]);
+        instants.ShouldAllBe(instant => instant.Kind == DateTimeKind.Utc);
     }
 
     [Fact]

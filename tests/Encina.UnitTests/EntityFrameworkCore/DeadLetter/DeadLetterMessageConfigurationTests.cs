@@ -27,9 +27,19 @@ internal sealed class DeadLetterTestDbContext : DbContext
 }
 
 /// <summary>
+/// Tests that change the time zone of the process, so they never run beside other tests.
+/// </summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class ProcessTimeZoneIsolation
+{
+    public const string Name = "ProcessTimeZone";
+}
+
+/// <summary>
 /// Unit tests for <see cref="DeadLetterMessageConfiguration"/>: the model it builds must keep the schema of the
 /// 029 scripts of the ADO.NET and Dapper providers (table, key, indexes, lengths, required columns).
 /// </summary>
+[Collection(ProcessTimeZoneIsolation.Name)]
 public sealed class DeadLetterMessageConfigurationTests : IDisposable
 {
     private readonly SqliteConnection _connection = new("DataSource=:memory:");
@@ -154,10 +164,36 @@ public sealed class DeadLetterMessageConfigurationTests : IDisposable
             .ShouldNotBeNull().GetValueConverter().ShouldNotBeNull();
         var local = new DateTime(2026, 3, 15, 12, 0, 0, DateTimeKind.Local);
 
+        // On a UTC machine (CI) a local instant equals its UTC one, so the conversion only shows under another zone.
+        using var zone = new ProcessTimeZoneOverride("Asia/Kathmandu");
+        var expected = local.ToUniversalTime();
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.SkipWhen(expected.Ticks == local.Ticks, "Windows ignores TZ and this machine is on UTC.");
+        }
+
+        expected.Ticks.ShouldNotBe(local.Ticks);
+
         var written = (DateTime)converter.ConvertToProvider(local)!;
 
         written.Kind.ShouldBe(DateTimeKind.Utc);
-        written.ShouldBe(local.ToUniversalTime());
+        written.ShouldBe(expected);
+    }
+
+    // Changes the zone of the process through TZ (read by .NET on Linux and macOS) until disposed.
+    private sealed class ProcessTimeZoneOverride : IDisposable
+    {
+        private readonly string? _previous = Environment.GetEnvironmentVariable("TZ");
+
+        public ProcessTimeZoneOverride(string timeZoneId) => Apply(timeZoneId);
+
+        public void Dispose() => Apply(_previous);
+
+        private static void Apply(string? timeZoneId)
+        {
+            Environment.SetEnvironmentVariable("TZ", timeZoneId);
+            TimeZoneInfo.ClearCachedData();
+        }
     }
 
     [Fact]
