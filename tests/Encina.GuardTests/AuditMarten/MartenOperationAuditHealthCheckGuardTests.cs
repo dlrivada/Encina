@@ -7,7 +7,9 @@ public class MartenOperationAuditHealthCheckGuardTests
     [Fact]
     public void Constructor_NullServiceProvider_Throws()
     {
-        Should.Throw<ArgumentNullException>(() =>
+        var ex = Should.Throw<ArgumentNullException>(() =>
             new MartenOperationAuditHealthCheck(null!));
+
+        ex.ParamName.ShouldBe("serviceProvider");
     }
 }
