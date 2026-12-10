@@ -19,6 +19,8 @@ What it implements:
 
 Corrections to the issue found while reading `origin/main` (84323ad86): `tests/Encina.IntegrationTests/Messaging/DeadLetter/DeadLetterSourcesEndToEndScenario.cs` only consumes `IInboxStore` (`InScopeAsync<InboxOrchestrator, IInboxStore>`) and implements nothing, so it does not change; and `Encina.AspNetCore` is affected (the registration `AddEncinaInbox` builds `new InboxHealthCheck(store)`), which the issue's package list leaves unchecked.
 
+Dilemma D15: error-code strings (Design Choice 15). The issue's item 3 says a store failure maps to the existing store error codes with no new `EncinaError` code; the plan recommends two per-operation strings (`inbox.get_pending_count_failed`, `inbox.get_exhausted_count_failed`) with no new error type or category. This departs from the literal wording of the issue; the maintainer decides.
+
 Standards and specifications: AGENTS.md section 5 (provider coherence, all 10 database providers), section 6 (12 functions), section 9 (per-flag obligations, integration tests on real databases); ADR-001/006 (Railway Oriented Programming), ADR-048 (inbox record versus business transaction), ADR-062 (error category), ADR-018 (cross-cutting integration). The semantics mirror `IOutboxStore` (#1150, #1167).
 
 Estimated scope: 58 distinct files (13 modified production files, 2 modified test doubles, 4 metadata files, 7 new and 28 modified test files, 4 documentation files), about 1,400-1,800 changed lines, shipped as six pull requests (A1, A2, A3, B1, B2, C; see "Pull request split"). The EF MySQL integration tests are skipped today ([#2086](https://github.com/dlrivada/Encina/issues/2086)), so "the same counts on all 10 providers" is demonstrated on 9 by the integration scenario; the EF MySQL variant runs through the same `InboxStoreEF` code on SqlServer and PostgreSQL and its skipped fact is added.
@@ -230,6 +232,7 @@ Provider category: Database (10): ADO.NET x3, Dapper x3, EF Core x3 (one `InboxS
 ### Rationale
 
 - The issue's Proposed Solution says "keeping the connectivity probe", and removing a data key is a visible change, so A is the conservative reading.
+- If the probe is kept it runs first, so a store that cannot be reached fails fast on the cheapest query; no convention covers this position, so it is part of this choice (if B, the first query is the pending count).
 - B wins when the probe runs very often against a large inbox (every query counts) or when the outbox's two-query shape is preferred for coherence.
 - **Class:** Dilemma
 
@@ -316,27 +319,28 @@ Provider category: Database (10): ADO.NET x3, Dapper x3, EF Core x3 (one `InboxS
 - Provider and pattern coherence; callers use named arguments or the defaults, and the break is acceptable pre-1.0.
 - **Class:** Trivial
 - **Settled by:** `HealthCheckBuilderExtensions.AddEncinaOutbox` and `AddEncinaSaga` signatures and AGENTS.md section 1 (pre-1.0, breaking changes encouraged)
+- **Verified:** adversarial-reviewer 2026-12-09
 
 </details>
 
 <details>
-<summary><strong>14. Order of the work in <code>CheckHealthCoreAsync</code></strong></summary>
+<summary><strong>14. Order of the two counts in <code>CheckHealthCoreAsync</code></strong></summary>
 
 ### Options Considered
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Probe, then pending, then exhausted; the first `Left` returns `Unhealthy` with the error code only** | The order of `OutboxHealthCheck` (pending then exhausted) with the probe first, so connectivity fails fast | Three queries per probe (Design Choice 9) |
-| **B) Counts first, probe last** | The counts already prove connectivity | A failing probe is reported after two successful queries |
+| **A) Pending, then exhausted; the first `Left` returns `Unhealthy` with the error code only** | The order and the failure handling of `OutboxHealthCheck` | None |
+| **B) Exhausted, then pending** | None | Differs from the outbox for no gain |
 
-### Chosen Option: **A — probe, pending, exhausted**
+### Chosen Option: **A — pending, then exhausted**
 
 ### Rationale
 
-- The order has no observable effect except which error code a doubly failing store reports; the outbox order is the convention.
+- The order has no observable effect except which error code a doubly failing store reports; the outbox order is the convention. Where the connectivity probe runs relative to the counts has no convention to cite, so it is part of Design Choice 9 (probe first if kept).
 - **Class:** Trivial
 - **Settled by:** `OutboxHealthCheck.cs` (`CheckHealthCoreAsync` order and `StoreFailure`)
-- **Conditional:** holds for Design Choice 9 = A (if the probe is dropped, the order is pending then exhausted)
+- **Conditional:** holds for Design Choice 1 = A
 
 </details>
 
@@ -348,16 +352,15 @@ Provider category: Database (10): ADO.NET x3, Dapper x3, EF Core x3 (one `InboxS
 | Option | Pros | Cons |
 |--------|------|------|
 | **A) Two per-operation strings (`inbox.get_pending_count_failed`, `inbox.get_exhausted_count_failed`) through `EitherHelpers.TryAsync`, no new error type or category** | The inbox family already has one string per operation; the outbox counts have theirs; diagnostics tell the two queries apart | Two strings the issue's wording could be read as forbidding |
-| **B) Reuse `inbox.get_expired_failed` for both** | No new string | A wrong code for a different operation; hides which query failed |
+| **B) Reuse an existing inbox store code for both, as the issue's item 3 reads literally ("maps to the existing store error codes; no new `EncinaError` code (ADR-062)")** | No new string; follows the issue text word for word | One code for two different operations and for the expired-message query: a log or a health result cannot tell which query failed |
 
-### Chosen Option: **A — per-operation strings**
+### Chosen Option: **A — per-operation strings** (recommended, pending the maintainer)
 
 ### Rationale
 
-- This reconciles the issue text: "no new `EncinaError` code (ADR-062)" is read as "no new error type or category"; the existing store error shape is reused, and each operation keeps its own code string as every inbox and outbox store method does.
-- **Class:** Trivial
-- **Settled by:** ADR-062 (the category contract is unchanged), `inbox.get_message_failed` and `inbox.get_expired_failed` in the inbox stores, `outbox.get_pending_count_failed` in the outbox stores
-- **Conditional:** holds for Design Choice 1 = A
+- The plan departs from the literal wording of the issue's item 3 and asks the maintainer to confirm: A reads "no new `EncinaError` code" as "no new error type or category" (ADR-062 is unchanged), because every inbox and outbox store method already has its own code string.
+- A wins when an operator reads the health result data or a trace and needs to know which query failed; B wins when the code set must stay frozen (for example a published error-code list or an alert keyed to the existing codes).
+- **Class:** Dilemma
 
 </details>
 
@@ -368,7 +371,7 @@ Provider category: Database (10): ADO.NET x3, Dapper x3, EF Core x3 (one `InboxS
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) The eight provider methods keep their own `<summary>` docs permanently** | A1 to A3 compile without a documented interface member (`<inheritdoc />` would fail before B1); B1 stays at 14 files | The other members of those stores use `<inheritdoc />`, so the two new methods are inconsistent and the text can drift |
+| **A) The eight provider methods keep their own `<summary>` docs permanently** | A1 to A3 compile without a documented interface member (a bare `<inheritdoc />` compiles before B1 but has nothing to inherit and documents nothing, and a `cref` to the missing interface member fails with CS1574); B1 stays at 14 files | The other members of those stores use `<inheritdoc />`, so the two new methods are inconsistent and the text can drift |
 | **B) A mechanical pull request after B1 converts the eight files to `<inheritdoc />`** | Consistent docs | One more pull request of 8 files for no behavior change |
 | **C) Convert inside B1** | One step | B1 would be 22 files, over the limit of AGENTS.md section 11 |
 
@@ -380,6 +383,7 @@ Provider category: Database (10): ADO.NET x3, Dapper x3, EF Core x3 (one `InboxS
 - **Class:** Trivial
 - **Settled by:** AGENTS.md section 11 (at most 15 files per pull request) and Design Choice 3 (the interface lands last)
 - **Conditional:** holds for Design Choice 1 = A
+- **Verified:** adversarial-reviewer 2026-12-09
 
 </details>
 
@@ -608,7 +612,7 @@ src/Encina.OpenTelemetry/MessagingStores/InstrumentedOutboxStore.cs
 4. **Property** (`tests/Encina.PropertyTests/Messaging/Inbox/InboxCountPropertyTests.cs`, FsCheck): for any rows and any `maxRetries >= 0`, pending + exhausted + processed equals the total, pending never counts a processed row, and increasing `maxRetries` never decreases the pending count; run against `FakeInboxStore` and `InboxStoreEF` (in-memory), like `OutboxExhaustionPropertyTests`.
 5. **Integration** (real databases through the shared `[Collection("<Family>-<Database>")]` fixtures; mandatory, never a `.md` justification): the new `tests/Encina.IntegrationTests/Messaging/InboxCountScenario.cs` holds the provider-neutral facts (modeled on `OutboxRetryScenarios.CountsSeparatePendingFromExhaustedAsync`): add rows, fail one `maxRetries` times with `MarkAsFailedAsync`, process one with `MarkAsProcessedAsync`, and assert the exact deltas of both counts; `maxRetries = 0`; a processed row is in neither; the counts do not see another provider's data (`ClearAllDataAsync` in `InitializeAsync`). Called from the 10 provider files: ADO x3, Dapper x3, EF SqlServer and PostgreSQL (the EF MySQL file is skipped today, [#2086](https://github.com/dlrivada/Encina/issues/2086), its fact is added and skipped with it), MongoDB. The scenario takes the two counts as delegates until B1 (Design Choice 3).
 6. **Load and benchmark**: not implemented. A read-only count is not concurrent hot code and runs once per probe interval; justification files `tests/Encina.LoadTests/Messaging/Inbox/InboxCount.md` and `tests/Encina.BenchmarkTests/Messaging/Inbox/InboxCount.md` in the template of AGENTS.md section 9 (numbered reasons, adequate coverage from other test types, recommended alternative, related files, date, issue).
-7. **Per-flag targets** (`.github/coverage-manifest/`, never lowered): the existing store targets stay (`InboxStoreADO` integration 95, `InboxStoreDapper` integration 95 / unit 17 / guard 13, `InboxStoreEF` unit 92 / guard 80 / contract 75 / integration 84, `InboxStoreMongoDB` integration 95 / unit 92 / guard 10, `InstrumentedInboxStore` unit 88 / guard 74, `FakeInboxStore` unit 80 / guard 40) and the new code must keep each flag above them. This is not assumed: before A1, a pick-up step measures the per-flag baseline of the eight store files and the decorator and the fake with the commands of AGENTS.md section 9, and each pull request states which flag each new test lifts (the integration flag reaches the SQL and the filters, the guard flag only the `ThrowIfNegative` lines, the unit flag only the pure parts such as the Dapper and MongoDB paths with mocks, EF in-memory). Where a new method would dilute a flag that cannot reach it (for example `InboxStoreADO` guard 7, `InboxStoreDapper` unit 17 / guard 13, `InboxStoreMongoDB` guard 10), the plan adds the test that reaches it (the MongoDB unit and guard tests of A3, the Dapper and ADO guard cases) so the unchanged target still holds; a target is never lowered. `InboxHealthCheck.cs` and `HealthCheckBuilderExtensions.cs` have no per-flag targets yet and get them in B2, set from the measurement of B2's own tests: `InboxHealthCheck.cs` unit 95 because every branch (healthy, two warnings, two criticals, three `Left`s) is unit-driven, and guard about 15 to 30 (final value from the measurement; the guard flag reaches only the two constructor null checks and the four option setters that throw, a small share of a file that also holds the probe, the counts and `Classify`; `SagaHealthCheck.cs` has guard 4 and the #24 audit measured this file at 2 of 20 lines); the `HealthCheckBuilderExtensions.cs` numbers (unit 90, guard 85) are provisional until measured at pick-up, each with a one-sentence justification.
+7. **Per-flag targets** (`.github/coverage-manifest/`, never lowered): the existing store targets stay (`InboxStoreADO` integration 95, `InboxStoreDapper` integration 95 / unit 17 / guard 13, `InboxStoreEF` unit 92 / guard 80 / contract 75 / integration 84, `InboxStoreMongoDB` integration 95 / unit 92 / guard 10, `InstrumentedInboxStore` unit 88 / guard 74, `FakeInboxStore` unit 80 / guard 40) and the new code must keep each flag above them. This is not assumed: before A1, a pick-up step measures the per-flag baseline of the eight store files and the decorator and the fake with the commands of AGENTS.md section 9, and each pull request states which flag each new test lifts (the integration flag reaches the SQL and the filters, the guard flag only the `ThrowIfNegative` lines, the unit flag only what it can reach without a database: the MongoDB paths against the mocked collection and the EF paths on the in-memory provider). Where a new method would dilute a flag, the plan adds the test that reaches it for the guard flag of ADO, Dapper, EF and MongoDB (the negative `maxRetries` cases) and the MongoDB unit flag (the unit test of A3). It does not claim to protect the Dapper unit flag (`InboxStoreDapper` unit 17): the Dapper `ExecuteScalarAsync` path cannot be reached without a database, so the pick-up measurement decides whether the unchanged target still holds, and if it would fall the plan adds a Dapper unit test to A2 (10 files, still within the limit) at that point; a target is never lowered. `InboxHealthCheck.cs` and `HealthCheckBuilderExtensions.cs` have no per-flag targets yet and get them in B2, set from the measurement of B2's own tests: `InboxHealthCheck.cs` unit 95 because every branch (healthy, two warnings, two criticals, three `Left`s) is unit-driven, and guard about 15 to 30 (final value from the measurement; the guard flag reaches only the two constructor null checks and the four option setters that throw, a small share of a file that also holds the probe, the counts and `Classify`; `SagaHealthCheck.cs` has guard 4 and the #24 audit measured this file at 2 of 20 lines); the `HealthCheckBuilderExtensions.cs` numbers (unit 90, guard 85) are provisional until measured at pick-up, each with a one-sentence justification.
 8. **CRAP**: the new `Classify`, `CheckHealthCoreAsync` and the 8 count methods stay at complexity below 8 with every branch tested; measure the local crap-gate table before pushing each pull request.
 
 </details>
@@ -638,7 +642,7 @@ tests/Encina.ContractTests/MongoDB/OutboxStoreMongoDBContractTests.cs, tests/Enc
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. XML doc comments on every new public member (`<summary>`, `<remarks>`, `<param>`, `<returns>`, `<exception>`); the class remarks of `InboxHealthCheck` state what the counts mean, the in-flight caveat, the thresholds and the missing `ready` tag.
+1. XML doc comments on every new public member (`<summary>`, `<remarks>`, `<param>`, `<returns>`, `<exception>`); the class remarks of `InboxHealthCheck` state what the counts mean, the in-flight caveat, the thresholds and, if Design Choice 8 is answered A, the missing `ready` tag.
 2. `changelog.d/4993-inbox-backlog-count.added.md` (a fragment; written by `mechanical-fixer`; never `CHANGELOG.md`): the two store members, the check and its options, and the `AddEncinaInbox` signature change. The `ready` tag goes into a `changed` fragment (`changelog.d/4993-inbox-health-ready-tag.changed.md`) only if Design Choice 8 is answered A; the text follows the maintainer's answer and never states the removal before it is decided.
 3. `docs/guides/health-checks.md` (the health guide of [#907](https://github.com/dlrivada/Encina/issues/907), written by `docs-writer`): the inbox section gains the counts, the thresholds table, the in-flight caveat and the opt-in `ready` tag; `docs/INVENTORY.md` line mentioning `InboxHealthCheck` ("backlog size, failed count") is checked and rewritten to the real behavior.
 4. `PublicAPI.Unshipped.txt` of `Encina.Messaging` and `Encina.AspNetCore`; ROADMAP, package READMEs and an ADR are not needed (no new package, no architectural decision beyond the cited ones).
@@ -809,6 +813,6 @@ tests/Encina.IntegrationTests/Messaging/Outbox/OutboxRetryScenarios.cs, docs/arc
 ## Next Steps
 
 1. Link this plan from [#4993](https://github.com/dlrivada/Encina/issues/4993). The three follow-up issues are open: [#5015](https://github.com/dlrivada/Encina/issues/5015) (exhausted inbox rows never leave), [#5016](https://github.com/dlrivada/Encina/issues/5016) (inbox exhausted gauge) and [#5017](https://github.com/dlrivada/Encina/issues/5017) (Outbox options validation).
-2. At pick-up: re-check the Design Choices against today's code (in particular whether [#2401](https://github.com/dlrivada/Encina/issues/2401) landed a claimed state that changes what "pending" means), ask the maintainer the Dilemmas 1, 8, 9 and 10 (query shape, the `ready` tag together with #454, the connectivity probe, the default thresholds) and record the answers in `## Maintainer Decisions`; then run `check-plan.ps1` without `-Draft`.
+2. At pick-up: re-check the Design Choices against today's code (in particular whether [#2401](https://github.com/dlrivada/Encina/issues/2401) landed a claimed state that changes what "pending" means), ask the maintainer the Dilemmas 1, 8, 9, 10 and 15 (query shape, the `ready` tag together with #454, the connectivity probe, the default thresholds, the error-code strings against the issue's wording) and record the answers in `## Maintainer Decisions`; then run `check-plan.ps1` without `-Draft`.
 3. Measure the per-flag baseline of the touched files before A1 (`dotnet test tests\Encina.<Flag>Tests --collect "XPlat Code Coverage" --results-directory artifacts\coverage\<Flag>Tests`, then `coverage-report.cs`) and write the proposed targets of Phase 8 into the manifests in B2.
 4. Land A1, then A2 and A3, then B1, then B2 (Design Choice 3); each pull request reports its measured per-flag coverage and the local CRAP table.
