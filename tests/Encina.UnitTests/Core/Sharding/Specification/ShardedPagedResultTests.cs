@@ -168,7 +168,7 @@ public sealed class ShardedPagedResultTests
     public void IsPartial_SomeFailedShards_ReturnsTrue()
     {
         // Arrange
-        var failure = new ShardFailure("shard-2", default!);
+        var failure = new ShardFailure("shard-2", EncinaErrors.Create("test.code", ErrorCategory.NotFound, "message"));
         var result = new ShardedPagedResult<string>(
             Items: ["item1"],
             TotalCount: 25,
@@ -190,7 +190,7 @@ public sealed class ShardedPagedResultTests
     public void ShardsQueried_ReturnsSumOfSuccessAndFailed()
     {
         // Arrange
-        var failure = new ShardFailure("shard-3", default!);
+        var failure = new ShardFailure("shard-3", EncinaErrors.Create("test.code", ErrorCategory.NotFound, "message"));
         var result = new ShardedPagedResult<string>(
             Items: ["item1"],
             TotalCount: 50,

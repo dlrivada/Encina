@@ -35,7 +35,7 @@ public sealed class ShardedSpecificationResultTests
     public void IsPartial_SomeFailedShards_ReturnsTrue()
     {
         // Arrange
-        var failure = new ShardFailure("shard-2", default!);
+        var failure = new ShardFailure("shard-2", EncinaErrors.Create("test.code", ErrorCategory.NotFound, "message"));
         var result = new ShardedSpecificationResult<string>(
             Items: ["item1"],
             ItemsPerShard: new Dictionary<string, int> { ["shard-1"] = 1 },
@@ -55,7 +55,7 @@ public sealed class ShardedSpecificationResultTests
     public void IsPartial_AllFailed_ReturnsFalse()
     {
         // Arrange
-        var failure = new ShardFailure("shard-1", default!);
+        var failure = new ShardFailure("shard-1", EncinaErrors.Create("test.code", ErrorCategory.NotFound, "message"));
         var result = new ShardedSpecificationResult<string>(
             Items: [],
             ItemsPerShard: new Dictionary<string, int>(),
@@ -76,7 +76,7 @@ public sealed class ShardedSpecificationResultTests
     public void ShardsQueried_ReturnsSumOfSuccessAndFailed()
     {
         // Arrange
-        var failure = new ShardFailure("shard-3", default!);
+        var failure = new ShardFailure("shard-3", EncinaErrors.Create("test.code", ErrorCategory.NotFound, "message"));
         var result = new ShardedSpecificationResult<string>(
             Items: ["item1", "item2"],
             ItemsPerShard: new Dictionary<string, int> { ["shard-1"] = 1, ["shard-2"] = 1 },

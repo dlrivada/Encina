@@ -40,5 +40,9 @@ public sealed record ShardFailure(string ShardId, EncinaError Error)
     /// <summary>
     /// The error that occurred.
     /// </summary>
-    public EncinaError Error { get; init; } = Error ?? throw new ArgumentNullException(nameof(Error));
+    public EncinaError Error
+    {
+        get;
+        init => field = value ?? throw new ArgumentNullException(nameof(Error));
+    } = Error ?? throw new ArgumentNullException(nameof(Error));
 }

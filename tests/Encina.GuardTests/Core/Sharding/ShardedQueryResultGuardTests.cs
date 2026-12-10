@@ -16,6 +16,16 @@ public class ShardedQueryResultGuardTests
     }
 
     [Fact]
+    public void ShardFailure_WithNullError_ThrowsArgumentNullException()
+    {
+        var failure = new ShardFailure("shard-1", EncinaErrors.Create("test.code", ErrorCategory.NotFound, "message"));
+
+        Func<ShardFailure> act = () => failure with { Error = null! };
+
+        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("Error");
+    }
+
+    [Fact]
     public void ShardFailure_ValidError_KeepsPositionalShapeAndDeconstructs()
     {
         var error = EncinaErrors.Create("test.code", ErrorCategory.NotFound, "message");

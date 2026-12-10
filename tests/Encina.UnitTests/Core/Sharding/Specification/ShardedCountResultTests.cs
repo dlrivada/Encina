@@ -29,7 +29,7 @@ public sealed class ShardedCountResultTests
     public void IsPartial_SomeFailedShards_ReturnsTrue()
     {
         // Arrange
-        var failure = new ShardFailure("shard-2", default!);
+        var failure = new ShardFailure("shard-2", EncinaErrors.Create("test.code", ErrorCategory.NotFound, "message"));
         var result = new ShardedCountResult(
             TotalCount: 80,
             CountPerShard: new Dictionary<string, long> { ["shard-1"] = 80 },
@@ -44,7 +44,7 @@ public sealed class ShardedCountResultTests
     public void IsPartial_AllFailed_ReturnsFalse()
     {
         // Arrange
-        var failure = new ShardFailure("shard-1", default!);
+        var failure = new ShardFailure("shard-1", EncinaErrors.Create("test.code", ErrorCategory.NotFound, "message"));
         var result = new ShardedCountResult(
             TotalCount: 0,
             CountPerShard: new Dictionary<string, long>(),
@@ -63,7 +63,7 @@ public sealed class ShardedCountResultTests
     public void ShardsQueried_ReturnsSumOfSuccessAndFailed()
     {
         // Arrange
-        var failure = new ShardFailure("shard-3", default!);
+        var failure = new ShardFailure("shard-3", EncinaErrors.Create("test.code", ErrorCategory.NotFound, "message"));
         var result = new ShardedCountResult(
             TotalCount: 150,
             CountPerShard: new Dictionary<string, long> { ["shard-1"] = 80, ["shard-2"] = 70 },
