@@ -33,7 +33,7 @@
 - Eight probe implementations, one per package of the provider matrix: six ADO.NET and Dapper probes sharing one internal base (`ConnectionTenantDatabaseProbe`: open if closed, `SELECT 1`), one EF Core probe (`CanConnectAsync`), one MongoDB probe (`ping`), each with its registration extension in its package.
 - Provider category: **Database (10)**. ADO.NET x3, Dapper x3, EF Core x3 (one package, three databases; the SQL Server and PostgreSQL integration tests run, the MySQL one is skipped repo-wide until Pomelo supports EF Core 10, #2086) and MongoDB are all in the matrix; MongoDB's implementation level is Design Choice 3.
 - Affected packages: `Encina.Tenancy` (new files; the issue lists it as read only, the plan adds files to it because the probe contract and the check must live where all providers can reach them), the six ADO.NET and Dapper packages, `Encina.EntityFrameworkCore`, `Encina.MongoDB`. `Encina` core, `Encina.Messaging`, `Encina.AspNetCore` and `Encina.Tenancy.AspNetCore` are not touched.
-- Not delivered, with an issue file each (listed in Next Steps): paged or filtered tenant enumeration (the check reads the full list every run), failing-tenant logging, the `Encina.Tenancy.AspNetCore` builder extension, a per-tenant `IMongoClient`.
+- Not delivered, with an issue each (#5072 to #5075, listed in Next Steps): paged or filtered tenant enumeration (the check reads the full list every run), failing-tenant logging, the `Encina.Tenancy.AspNetCore` builder extension, a per-tenant `IMongoClient`.
 
 ---
 
@@ -100,7 +100,7 @@ The window rule, exact for A and C: the window always has `min(MaxTenantsPerProb
 ### Rationale
 
 - The matrix rule and the fail-closed rule both point at A; the limit of the signal is written in the XML docs and the guide so nobody reads it as more than it is (the cluster answers; the tenant is routed to its own database by configuration; nothing about the database itself). The MongoDB routing rule lives here: the probe returns false without connecting when the tenant is unknown, its `Strategy` is not `DatabasePerTenant`, or `EnableDatabasePerTenant` is off (a connection string is not required, because the factory routes to the pattern-named database, `TenantAwareMongoCollectionFactory.cs:142-153`).
-- B wins when all tenants share one cluster and the maintainer prefers no weak signal; C wins when tenants live on different clusters, which the connection string allows in principle and the factory ignores today (follow-up issue file `mongodb-tenant-client-per-tenant`).
+- B wins when all tenants share one cluster and the maintainer prefers no weak signal; C wins when tenants live on different clusters, which the connection string allows in principle and the factory ignores today (follow-up #5072, "[DEBT] MongoDB TenantAwareMongoCollectionFactory ignores the host and credentials of a tenant connection string").
 - **Class:** Dilemma
 
 </details>
@@ -390,7 +390,7 @@ REFERENCE FILES: src/Encina.Tenancy/Health/TenantHealthCheck.cs; src/Encina.Mess
 3. Contract tests (`tests/Encina.ContractTests/Database/Tenancy/`): abstract `TenantDatabaseProbeContractTests` (unknown tenant is false and does not throw; tenant that does not route to its own database is false; a blank `tenantId` throws `ArgumentException`; a cancelled token propagates) with one derived class per provider, resolving `ITenantDatabaseProbe` from the real registration, so no internal type is named.
 4. Integration tests `tests/Encina.IntegrationTests/ADO/<Db>/Tenancy/`: `[Collection("ADO-<Db>")]` shared fixtures; a real tenant database that answers (true), a stopped or wrong-credential tenant (false), a closed connection returned by a factory (opened by the base).
 5. Per package: `PublicAPI.Unshipped.txt`, coverage manifest (`mechanical-fixer`). Pull request split: H2 = base + ADO.SqlServer + contract base; H3 = ADO.PostgreSQL; H4 = ADO.MySQL.
-6. Known defect, not fixed here: the ADO.NET factories create the connection with `new SqlConnection(cs)` (`NpgsqlConnection`, `MySqlConnection`) and never dispose it when `OpenAsync` throws (`src/Encina.ADO.SqlServer/Tenancy/TenantConnectionFactory.cs:121-123`, `:93-95`; the same lines in the PostgreSQL and MySQL packages). A permanently down tenant database would leak one connection object per probe run until finalization, and the probe cannot dispose a connection it never receives. It is a separate bug, opened as an issue file (`ado-tenant-connection-factory-leaks-on-open-failure`); the plan only notes it.
+6. Known defect, not fixed here: the ADO.NET factories create the connection with `new SqlConnection(cs)` (`NpgsqlConnection`, `MySqlConnection`) and never dispose it when `OpenAsync` throws (`src/Encina.ADO.SqlServer/Tenancy/TenantConnectionFactory.cs:121-123`, `:93-95`; the same lines in the PostgreSQL and MySQL packages). A permanently down tenant database would leak one connection object per probe run until finalization, and the probe cannot dispose a connection it never receives. It is a separate bug, #5067, "[BUG] ADO.NET TenantConnectionFactory does not dispose the connection when OpenAsync fails"; the plan only notes it.
 
 </details>
 
@@ -495,7 +495,7 @@ REFERENCE FILES: src/Encina.MongoDB/Tenancy/TenantAwareMongoCollectionFactory.cs
 1. Health checks (function 4) and Multi-Tenancy (function 10) are delivered by Phases 1 to 6. Validation (function 5) is the options validator and the guard clauses of Phase 1 and 2. Resilience (function 6) is the per-tenant timeout of Phase 2.
 2. Observability: no `ActivitySource`, no `Meter` and no `[LoggerMessage]`; the check emits counts in its result only (the cardinality risk of tenant tags, ADR-054 D4 and #906, does not arise). No EventId is allocated by this plan; the slot found free for the follow-up logging is `60950-60999` (Event ID Allocation).
 3. The check reports `FailureStatus` for an unreadable tenant list and counts a tenant that does not route to its own database as failed through its probe (the fail-closed rules), proven in the Phase 2 tests.
-4. Open the four issue files of Next Steps with `open-issue` when the plan merges (orchestrator).
+4. The follow-ups of Next Steps are already open as issues (#5067, #5072 to #5075).
 
 </details>
 
@@ -504,7 +504,7 @@ REFERENCE FILES: src/Encina.MongoDB/Tenancy/TenantAwareMongoCollectionFactory.cs
 
 ```text
 CONTEXT: Issue #5011, plan docs/plans/tenant-database-health-implementation-plan-5011.md, Cross-Cutting Integration Matrix. Phases 1 to 6 are merged.
-TASK: Verify, with the merged code, that every row of the matrix marked Include is implemented and tested, and that no tenant id, connection string, EncinaError.Message or exception message can reach the health result, the data dictionary or a log. Report each gap as an issue file; do not widen the pull requests.
+TASK: Verify, with the merged code, that every row of the matrix marked Include is implemented and tested, and that no tenant id, connection string, EncinaError.Message or exception message can reach the health result, the data dictionary or a log. Report each gap as an issue; do not widen the pull requests.
 KEY RULES: No new Meter, ActivitySource or EventId in this feature (the follow-up issue owns them). Counts only in the data dictionary. A deferral is an issue, never a TODO.
 REFERENCE FILES: docs/plans/tenant-database-health-implementation-plan-5011.md (matrix); docs/architecture/adr/054-observability-conventions-and-trace-propagation.md; docs/engineering/eventid-block-registry.md
 ```
@@ -691,7 +691,7 @@ REFERENCE FILES:
 |---|----------|--------|-------|
 | 1 | Caching | ❌ N/A | A health result is real time; caching a probe would hide a failure. |
 | 2 | OpenTelemetry | ❌ N/A | No span and no metric of its own: the result carries counts, and a tenant id as a metric tag carries the cardinality risk ADR-054 D4 documents. |
-| 3 | Structured Logging | ⏭️ Defer | The aggregate cannot name the failing tenant (Design Choice 1), so an operator has no way to find it; a follow-up logs each failed tenant (id as a log property, never a metric tag; exception type through `ForLogging()`) with EventIds in the free slot `60950-60999`. The issue marks this N/A; the plan differs and asks for the issue file `tenant-database-health-failure-logging`. |
+| 3 | Structured Logging | ⏭️ Defer | The aggregate cannot name the failing tenant (Design Choice 1), so an operator has no way to find it; a follow-up logs each failed tenant (id as a log property, never a metric tag; exception type through `ForLogging()`) with EventIds in the free slot `60950-60999`. The issue marks this N/A; the plan differs and defers it to #5074, "[DEBT] Tenant database health check does not log which tenant database fails". |
 | 4 | Health Checks | ✅ Include | This is the feature: Phases 1 and 2, the eight probes of Phases 3 to 6. |
 | 5 | Validation | ✅ Include | The options validator (`MaxTenantsPerProbe` positive, `Timeout` positive, `FailureStatus` not Healthy, probe, store and tenant provider registered) with `ValidateOnStart`, and guard clauses (Phases 1 and 2). |
 | 6 | Resilience | ✅ Include | A per-tenant timeout; no retry, because a probe must report what is true now. |
@@ -702,7 +702,7 @@ REFERENCE FILES:
 | 11 | Module Isolation | ❌ N/A | Not module-scoped: tenants are cross-module. |
 | 12 | Audit Trail | ❌ N/A | An infrastructure probe that changes no state and reads no personal data. |
 
-Follow-ups of deferred or discovered items: (a) paged or filtered tenant enumeration (`ITenantStore.GetAllTenantsAsync` reads the full list on every run; with the persistent store of #596 that is a table read), issue file `tenant-store-filtered-enumeration`; (b) failing-tenant logging, `tenant-database-health-failure-logging` (row 3); (c) the `Encina.Tenancy.AspNetCore` builder extension, `tenant-databases-health-aspnetcore-extension`, for a named per-check registration like `AddEncinaTenancy`; (d) a per-tenant `IMongoClient`, `mongodb-tenant-client-per-tenant` (Design Choice 3); (e) a bug found while reading the ADO.NET factories, `ado-tenant-connection-factory-leaks-on-open-failure` (a failed `OpenAsync` leaves the new connection undisposed; Phase 3 task 6).
+Follow-ups of deferred or discovered items: (a) paged or filtered tenant enumeration (`ITenantStore.GetAllTenantsAsync` reads the full list on every run; with the persistent store of #596 that is a table read), #5073, "[DEBT] ITenantStore has no filtered or paged enumeration; every tenant probe reads the full tenant list"; (b) failing-tenant logging, #5074, "[DEBT] Tenant database health check does not log which tenant database fails" (row 3); (c) the `Encina.Tenancy.AspNetCore` builder extension, #5075, "[DEBT] Encina.Tenancy.AspNetCore has no builder extension for the tenant databases health check", for a named per-check registration like `AddEncinaTenancy`; (d) a per-tenant `IMongoClient`, #5072, "[DEBT] MongoDB TenantAwareMongoCollectionFactory ignores the host and credentials of a tenant connection string" (Design Choice 3); (e) a bug found while reading the ADO.NET factories, #5067, "[BUG] ADO.NET TenantConnectionFactory does not dispose the connection when OpenAsync fails" (a failed `OpenAsync` leaves the new connection undisposed; Phase 3 task 6).
 
 ---
 
@@ -728,7 +728,7 @@ Follow-ups of deferred or discovered items: (a) paged or filtered tenant enumera
 
 ## Next Steps
 
-1. The orchestrator opens the five issue files (`tenant-store-filtered-enumeration`, `tenant-database-health-failure-logging`, `tenant-databases-health-aspnetcore-extension`, `mongodb-tenant-client-per-tenant` and the bug `ado-tenant-connection-factory-leaks-on-open-failure`) when the plan merges.
+1. The five follow-ups are open: #5067 "[BUG] ADO.NET TenantConnectionFactory does not dispose the connection when OpenAsync fails", #5072 "[DEBT] MongoDB TenantAwareMongoCollectionFactory ignores the host and credentials of a tenant connection string", #5073 "[DEBT] ITenantStore has no filtered or paged enumeration; every tenant probe reads the full tenant list", #5074 "[DEBT] Tenant database health check does not log which tenant database fails" and #5075 "[DEBT] Encina.Tenancy.AspNetCore has no builder extension for the tenant databases health check".
 2. When work on #5011 starts, the orchestrator re-checks every Design Choice against `origin/main`, runs `adversarial-reviewer` on the Settled and Trivial entries (6, 7, 9, 11, 12), and asks the maintainer the Dilemmas (1 to 5, 8, 10 and 13); the answers go into a `## Maintainer Decisions` section placed last, and `needs-decision` is removed.
 3. Brief and run H1a, then H1b, then H2 (it unblocks H3 to H7 and H9); H8 depends only on H1a and H1b; H11 after H2.
 4. After H10, close #5011 with the measured per-flag coverage of every new file against its target.
