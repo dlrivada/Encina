@@ -1,0 +1,1 @@
+- **The `Encina.Security.Secrets` EventIds moved from 5100-5199 to 50300-50399** (`EventIdRanges.SecuritySecrets`), each id shifted by +45200, so dashboards and alerts that match the old numbers must use the new ones (#4126, #4007).
