@@ -12,7 +12,7 @@ The issue asks for `CachingRoutingSlipStoreDecorator`: a cache-aside `GetAsync(r
 
 Re-checked against `origin/main` (04ff8106a), this is a **wait plan**:
 
-1. **There is nothing to decorate.** `IRoutingSlipStore` (`src/Encina.Messaging/RoutingSlip/IRoutingSlipStore.cs`) has no implementation and no registration in `src/`; `RegisterRoutingSlips` adds only `RoutingSlipOptions` and `IRoutingSlipRunner`. The stores are #590 (the 10 database providers) and #591 (Marten), both open and planned. #590 changes the interface (its Design Choice 2, `Either`), adds `Version`, `TenantId` and `ModuleId` to the state (also #762) and wires the runner to the store. **No pull request of this plan starts before #590 is merged**, and member names, files and counts are re-verified then.
+1. **There is nothing to decorate.** `IRoutingSlipStore` (`src/Encina.Messaging/RoutingSlip/IRoutingSlipStore.cs`) has no implementation and no registration in `src/`; `RegisterRoutingSlips` adds only `RoutingSlipOptions` and `IRoutingSlipRunner`. The stores are #590 (the 10 database providers) and #591 (Marten), both open and planned. #590 changes the interface (its Design Choice 2, `Either`), adds `Version`, `TenantId` and `ModuleId` to the state (also #762) and wires the runner to the store. **No pull request of this plan starts before #590 is merged**, and member names, files and counts are re-verified then. If #590 is answered with option B of its Design Choice 6 (reuse `ISagaStore`, message headers or a workflow engine), `IRoutingSlipStore` goes away and #701 is closed or re-planned.
 2. **The premise "each step reads current state" is false.** `RoutingSlipRunner` runs all steps inline in one call and holds the state in memory; under the #590 plan it writes through the store and reads nothing back, and its recovery processor uses `GetStuckAsync` and `GetExpiredAsync`, which must never be cached. The only repeated reader of `GetAsync` is a status view (dashboard, support endpoint) of the application.
 3. **A write-path decorator is unsafe.** A cached state handed to a mutating caller is a shared or detached object; an EF Core store accepts only its own tracked entity.
 
@@ -45,13 +45,13 @@ The plan therefore applies the pattern of the sibling plans #696 and #699: a rea
 ### Options Considered
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) An internal immutable `CachedRoutingSlipEntry` of plain values; a hit returns a fresh `CachedRoutingSlipState : IRoutingSlipState`; only a found state is cached ("not found" never is)** | No shared instance; serializer independent | One more copy type |
+| **A) An internal immutable `CachedRoutingSlipEntry` of plain values; a hit returns a fresh `CachedRoutingSlipState : IRoutingSlipState`** | No shared instance; serializer independent | One more copy type |
 | **B) Cache the store's state object** | No copy type | A provider type (an EF tracking entity) in a shared cache, mutated by concurrent callers |
 ### Chosen Option: **A - copy-on-read entry**
 ### Rationale
 - The port returns what `IRoutingSlipStore.GetAsync` returns (an `Either` with an `Option` under the #590 recommendation, a nullable `Task` otherwise), so this choice holds under every answer to the #590 Dilemmas.
 - **Class:** Settled
-- **Settled by:** AGENTS.md section 3, "Provider coherence": abstractions carry no provider-specific code; `IRoutingSlipState.cs` has settable members, so a shared instance would be mutated by callers.
+- **Settled by:** AGENTS.md section 3, "Provider coherence": abstractions carry no provider-specific code, so a store's state type cannot go into the shared cache; `src/Encina.Messaging/RoutingSlip/IRoutingSlipState.cs` has settable members, so a shared instance would be mutated by callers.
 </details>
 <details>
 <summary><strong>3. What is never cached</strong></summary>
@@ -59,7 +59,7 @@ The plan therefore applies the pattern of the sibling plans #696 and #699: a rea
 ### Options Considered
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `GetStuckAsync`, `GetExpiredAsync` and the decorator's own `GetAsync` pass through** | The recovery processor never acts on a stale list or state | Only the status port gains from the cache |
+| **A) `GetStuckAsync` and `GetExpiredAsync` pass through** | The recovery processor never acts on a stale list | Every scan reaches the store |
 | **B) Cache the stuck and expired lists with a short TTL** | Fewer scans | A slip already taken over is resumed or compensated again |
 ### Chosen Option: **A - pass through**
 ### Rationale
@@ -72,12 +72,12 @@ The plan therefore applies the pattern of the sibling plans #696 and #699: a rea
 ### Options Considered
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `Duration` 5 s, `TerminalDuration` 1 h for `Completed` and `Compensated` only; the non-terminal TTL capped by `TimeoutAtUtc` minus now; `MaxCachedStateLength` 65536 characters (`Data` + `Itinerary` + `ActivityLog`, above it the entry is skipped); evict after a `Right` from `AddAsync` and `UpdateAsync`, and again after a `Right` from `SaveChangesAsync` for the ids the scope touched** | The values of #696; the second point covers a #590 answer where the runner commits with `SaveChangesAsync` | A commit outside the decorated store evicts nothing; the bound is then the TTL |
+| **A) `Duration` 5 s, `TerminalDuration` 1 h for `Completed` and `Compensated` only; the non-terminal TTL capped by `TimeoutAtUtc` minus now; `MaxCachedStateLength` 65536 characters (`Data` + `Itinerary` + `ActivityLog`, above it the entry is skipped); a "not found" result is not cached; evict after a `Right` from `AddAsync` and `UpdateAsync`, and again after a `Right` from `SaveChangesAsync` for the ids the scope touched** | The durations and size of #696; the second point covers a #590 answer where the runner commits with `SaveChangesAsync` | A commit outside the decorated store evicts nothing; the bound is then the TTL |
 | **B) One short TTL for every status** | Smallest staleness | A finished slip is re-read every few seconds |
 | **C) Pub/sub eviction across instances** | Fast convergence for Memory and Hybrid | A new channel per store, not offered by every provider |
-### Chosen Option: **A - the defaults of #696** (recommended, pending the maintainer)
+### Chosen Option: **A - the durations of #696, timeout cap on non-terminal states only** (recommended, pending the maintainer)
 ### Rationale
-- Time comes from the injected `TimeProvider`. `Failed`, `TimedOut` and `Compensating` use the short TTL (a recovery pass can still change them). A cap at or below zero skips the write.
+- Time comes from the injected `TimeProvider`. `Failed`, `TimedOut` and `Compensating` use the short TTL (a recovery pass can still change them). A cap at or below zero skips the write. Unlike #696, which caps both TTLs by `TimeoutAtUtc`, a terminal slip stays cached past its timeout. Caching "not found" briefly wins when unknown ids are polled heavily.
 - Memory and Hybrid (L1) hold entries per process: an eviction on instance A does not clear instance B, so there the staleness bound is the TTL. The documentation states this.
 - B wins when terminal views are rare; C wins when views must converge in under a second. Asked together with #696 Design Choice 3.
 - Class: Dilemma
@@ -88,13 +88,13 @@ The plan therefore applies the pattern of the sibling plans #696 and #699: a rea
 ### Options Considered
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Key qualified by the ambient tenant (`IRequestContextAccessor`) and, if #590 gives a module source, module; `StoreCacheKey` with kind `routing-slip`; a state is cached only when its `TenantId` (and `ModuleId`) equals the ambient value (both absent counts as equal), else it is returned uncached (`skipped`, `tenant_mismatch`); writes evict the key built from the written state's own values** | A hit never serves another tenant's state, also with a missing context; the eviction key is exact whatever context the writer runs in | A cross-tenant admin view is never cached |
+| **A) Key qualified by the ambient tenant (`IRequestContextAccessor`) and, if #590 gives a module source, module; `StoreCacheKey` with kind `routing-slip`; a state is cached only when its `TenantId` (and `ModuleId`) equals the ambient value (both absent counts as equal only without tenancy), else it is returned uncached (`skipped`, `tenant_mismatch`); when tenancy is enabled and no tenant resolves, the reader skips the cache (`skipped`, `no_tenant`), reads the store and never builds a tenant-less key, as in #699; writes evict the key built from the written state's own values** | A hit never serves another tenant's state, also with a missing context; the eviction key is exact whatever context the writer runs in | A cross-tenant admin view is never cached |
 | **B) Key by the slip id only (a `Guid` is unique)** | Simple | The cache serves any tenant that knows an id, and keys are outside the `{prefix}:t:{tenant}:` namespace that a tenant purge removes |
 | **C) Do not cache when tenancy is enabled** | No key work | Useless in multi-tenant applications |
 ### Chosen Option: **A - tenant- and module-qualified key** (recommended, pending the maintainer)
 ### Rationale
 - B wins if the maintainer judges that the cache should mirror exactly what the store returns (#590 does not filter `GetAsync` by tenant); C wins if the context dependency is unwanted. Asked together with #699 Design Choice 6.
-- The recovery processor restores the tenant from the row (#590 Design Choice 9), so its writes evict the same key.
+- The recovery processor restores the tenant from the row (#590 Design Choice 9), so its writes evict the same key. How "tenancy is enabled" is detected follows what #590 uses for its "tenancy on" (settled at pick-up).
 - Class: Dilemma
 </details>
 <details>
@@ -121,6 +121,7 @@ The plan therefore applies the pattern of the sibling plans #696 and #699: a rea
 | **C) A per-key generation checked by the fill** | Closes the race | A generation per key and an extra cache call per read |
 ### Chosen Option: **A - never fail a committed write** (recommended, pending the maintainer)
 ### Rationale
+- Under A the eviction runs with `CancellationToken.None`: a caller token cancelled after the commit neither skips the eviction nor makes the write look failed.
 - B wins for an application with idempotent steps that prefers a loud failure; C wins when views must never show a state older than the last write. Asked together with #699 Design Choice 9.
 - Class: Dilemma
 </details>
@@ -130,7 +131,7 @@ The plan therefore applies the pattern of the sibling plans #696 and #699: a rea
 ### Options Considered
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Cache the state as the row holds it (`Data`, `Itinerary`, `ActivityLog`, `ErrorMessage`); document that slips with personal data must not use the cache and that a copy can outlive an erasure by up to the TTL; follow-up for eviction by data subject** | The view equals the store | Plaintext personal data and error text in a shared cache for up to an hour |
+| **A) Cache the state as the row holds it (`Data`, `Itinerary`, `ActivityLog`, `ErrorMessage`); document that slips with personal data must not use the cache and that a copy can outlive an erasure by up to the TTL; eviction by data subject in the follow-up issue (cache erasure, linked to #2407)** | The view equals the store | Plaintext personal data and error text in a shared cache for up to an hour |
 | **B) Cache status fields only and read the payloads from the store** | No payload in the cache | The database read remains; two reads per snapshot |
 | **C) A per-`SlipType` exclusion list** | Mixed applications cache only safe slips | A list the application must keep correct |
 ### Chosen Option: **A - cache as stored, documented, with the erasure follow-up** (recommended, pending the maintainer)
@@ -213,9 +214,9 @@ PR 2 holds exactly these 13 files:
 Tasks:
 
 1. **Reader** (`inner`, `ICacheProvider`, `IRequestContextAccessor`, options, `CachingOptions`, `TimeProvider`, `StoreCacheTelemetry`, logger): hit returns a fresh copy; miss calls the inner reader, returns `Left` and `None` untouched, and caches a found state under the rules of Design Choices 4 and 5.
-2. **Decorator** (`: IRoutingSlipStore`): every member delegates; writes evict as in Design Choices 4 and 7; `Left` is returned unchanged and evicts nothing; `GetAsync`, `GetStuckAsync`, `GetExpiredAsync` make no cache call; the caller's state object is passed to the store as it is.
+2. **Decorator** (`: IRoutingSlipStore`): every member delegates; writes evict as in Design Choices 4 and 7; `Left` is returned unchanged and evicts nothing; `GetStuckAsync`, `GetExpiredAsync` (Design Choice 3) and `GetAsync` (Design Choice 1) make no cache call; the caller's state object is passed to the store as it is.
 3. **Options** with positive-value setters. **Extension**: guards `services`; `TryAddSingleton` of `StoreCacheTelemetry`, `TimeProvider.System` and `IRequestContextAccessor` (`RequestContextAccessor`); `Decorate` for the store and the port; throws when no store is registered. `ICacheProvider` is a documented prerequisite.
-4. **Unit tests**: hit, miss, TTL per status, `TimeoutAtUtc` cap and skipped write; `None`, `Left`, oversized never cached; copy independent; `System.Text.Json` round trip of the entry; tenant and module match and mismatch, missing context, two tenants give two keys; every write evicts (also after `SaveChangesAsync`), not after `Left`; concurrency `Left` returned unchanged; failing eviction never fails the write (also strict); throwing cache falls through, strict returns `Left`; interleaved miss and write asserts the answer to Design Choice 7.
+4. **Unit tests**: hit, miss, TTL per status, `TimeoutAtUtc` cap and skipped write; `None`, `Left`, oversized never cached; copy independent; `System.Text.Json` round trip of the entry; tenant and module match and mismatch, missing context, tenancy on with no tenant makes no cache call, two tenants give two keys; eviction runs although the caller token is cancelled after the write; every write evicts (also after `SaveChangesAsync`), not after `Left`; concurrency `Left` returned unchanged; failing eviction never fails the write (also strict); throwing cache falls through, strict returns `Left`; interleaved miss and write asserts the answer to Design Choice 7.
 5. **Guard tests**: null `services` throws, null `configure` is valid, options setters. Internal decorators have guard target 0.
 
 </details>
@@ -270,7 +271,7 @@ REFERENCE FILES: the store tests of #590, tests/Encina.IntegrationTests/Messagin
 <summary><strong>Tasks</strong></summary>
 
 1. **Telemetry**: the shared `StoreCacheTelemetry` of #695 with `store=routing_slip` (`hit`, `miss`, `skipped`, `failure`, evictions); spans come from `InstrumentedCacheProvider`. No id, key or state in a tag; tenant tag only per ADR-054 D4.
-2. **Logs**: the shared ids 350-353 of `CachingStores` (350-389, the family's reserved block); **no new EventId** and no range change. If #4007 or #695 moves the family before this work, the ids follow it. Skip reasons `too_large`, `no_retention_left`, `tenant_mismatch`. Error code: shared `store_cache.failed`.
+2. **Logs**: the shared ids 350-353 of `CachingStores` (350-389, the family's reserved block); **no new EventId** and no range change. If #4007 or #695 moves the family before this work, the ids follow it. Skip reasons `too_large`, `no_retention_left`, `tenant_mismatch`, `no_tenant`. Error code: shared `store_cache.failed`.
 3. **Coverage targets** (percent; property 0 everywhere: no invariant beyond the unit cases, `StoreCacheKey` injectivity is property tested in #695; contract targets only for the public port's implementations). Precedents: `Encina.Caching.json` `Behaviors/CacheInvalidationPipelineBehavior.cs` (unit 100, guard 28) and `Behaviors/QueryCachingPipelineBehavior.cs` (98, 20, contract 75), `Encina.Messaging.json` `Inbox/InboxOptions.cs` (100, 100).
 
 PR 1 (`Encina.Messaging.json`):
@@ -360,16 +361,16 @@ REFERENCE FILES: docs/messaging/sagas.md, changelog.d/README.md.
 ### Event ID Allocation
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.Caching` (`CachingStores`, #695) | 350-389 | Reuses 350-353; no id added; no slot of 14650-14699 is taken |
+| `Encina.Caching` (`CachingStores`, #695) | 350-389 | Reuses 350-353; no id added |
 
 ### Estimated File Count
 | Category | New | Modified | Notes |
 |----------|-----|----------|-------|
 | Production code | 6 | 2 | Port, default, reader, decorator, entry, options; registration files |
-| Tests | 18 | 1 | PR 1 3, PR 2 4, PR 3 12; guard tests modified |
+| Tests | 19 | 1 | PR 1 3, PR 2 4, PR 3 12; guard tests modified |
 | Documentation | 0 | 3 | Guide, README, INVENTORY |
 | Configuration | 1 | 4 | Fragment; two PublicAPI, two manifests (each touched twice) |
-| **Total** | **25** | **10** | 4 pull requests: 8, 13, 14 and 3 files |
+| **Total** | **26** | **10** | 4 pull requests: 8, 13, 14 and 3 files |
 
 ## Combined AI Agent Prompts
 
@@ -402,7 +403,7 @@ REFERENCE FILES: src/Encina.Messaging/RoutingSlip, src/Encina.Caching, the plans
 | 11 | Module Isolation | ✅ Include | Module segment when #590 names a source (Design Choice 5) |
 | 12 | Audit Trail | ❌ N/A | A status read is not an audit event |
 
-**Deferred items:** one follow-up to be opened: erasure or exclusion of cached routing slip state holding personal data (Design Choice 8), the same gap as the saga and choreography caches.
+**Deferred items:** follow-up issue (cache erasure, linked to #2407): erasure or exclusion of cached routing slip state holding personal data (Design Choice 8), the same gap as the saga and choreography caches.
 
 ## Prerequisites & Dependencies
 
