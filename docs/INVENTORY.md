@@ -6025,13 +6025,13 @@ Basado en investigación exhaustiva de GDPR Articles 5-49, NIS2 Directive (EU 20
 - ✅ 14 error codes via `RetentionErrors` (policy_not_found, record_not_found, hold_already_active, enforcement_failed, etc.)
 - ✅ `RetentionOptions` con DefaultRetentionPeriod, AlertBeforeExpirationDays, EnforcementMode (Block/Warn/Disabled), fluent `AddPolicy()` API
 - ✅ `RetentionMartenExtensions.AddRetentionAggregates()` — registro Marten DI
-- ✅ OpenTelemetry: ActivitySource + Meter (20 counters + 3 histograms) + 84 structured log events (EventId 8500–8599)
+- ✅ OpenTelemetry: ActivitySource + Meter (counters and histograms) + structured log events (EventId 8500–8599)
 - ✅ `RetentionHealthCheck` con Healthy/Degraded/Unhealthy states based on service availability (preservado)
 - ✅ `services.AddEncinaRetention()` with `TryAdd` semantics and `Action<RetentionOptions>` configuration
 - ✅ ~358 tests: 298 unit (aggregates + projections + services), 46 guard (aggregates + services), 14 property (aggregates)
 - ❌ Eliminados: `IRetentionPolicyStore`, `IRetentionRecordStore`, `ILegalHoldStore`, `IRetentionAuditStore`, `IRetentionPolicy`, `IRetentionEnforcer`, `ILegalHoldManager`, `DefaultRetentionPolicy`, `DefaultRetentionEnforcer`, `DefaultLegalHoldManager`, InMemory stores (4), entities (4), mappers (4), 13-provider satellite store implementations
 - **Paquete**: `Encina.Compliance.Retention`
-- **Dependencias**: `Encina.Marten`, `Encina.Caching`
+- **Dependencias**: `Encina.Marten`
 - Labels: `area-compliance`, `area-gdpr`, `eu-regulation`, `area-data-protection`, `area-pipeline`, `industry-best-practice`, `area-archival`
 - Referencias: [GDPR Article 5](https://gdpr-info.eu/art-5-gdpr/), [NIST Data Retention](https://csrc.nist.gov/glossary/term/data_retention)
 
