@@ -1,7 +1,8 @@
-# tools/ai/priority/_priority-lib.ps1 — pure, gh-free and model-free functions for the #1552
-# priority pipeline. Dot-source this file from collect-issues.ps1, score-issues.ps1 and
-# Test-Priority.ps1 so the deterministic rules are defined exactly once and unit-testable without
-# a network call.
+# tools/ai/priority/_priority-lib.ps1 — model-free functions for the #1552 priority pipeline.
+# Dot-source this file from collect-issues.ps1, score-issues.ps1 and Test-Priority.ps1 so the
+# deterministic rules are defined exactly once and unit-testable without a network call. Since #5040
+# it also holds the fingerprint, the UTF-8 gh helper (Invoke-PriorityGh, the one gh entry point), the
+# adjustments reader and the judgement store (judgements.json, saved under a named mutex).
 
 # Weights are exactly #1552's table: Unblocking, Importance, Regulatory, Transversality, Method,
 # Effort (inverse), Fit with 1.0, Age.
@@ -300,4 +301,190 @@ function Test-PriorityModelScores {
         if ($d -lt 0 -or $d -gt 100) { return $false }
     }
     return $true
+}
+
+function Get-PriorityFingerprint {
+    <#
+        .SYNOPSIS
+        The identity of what the model judges for one issue (#5040): uppercase SHA-256 hex of the UTF-8 bytes of
+        title + LF + the first 4000 body characters, after NFC normalization and CRLF/CR -> LF (the body is cut
+        after normalizing). Labels, milestone, age, dependents and the rubric are not part of it.
+    #>
+    param([AllowNull()][AllowEmptyString()][string]$Title, [AllowNull()][AllowEmptyString()][string]$Body)
+    $normalize = { param([string]$t) $t.Normalize([Text.NormalizationForm]::FormC).Replace("`r`n", "`n").Replace("`r", "`n") }
+    $b = & $normalize $Body
+    if ($b.Length -gt 4000) { $b = $b.Substring(0, 4000) }
+    $bytes = [Text.Encoding]::UTF8.GetBytes((& $normalize $Title) + "`n" + $b)
+    return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
+}
+
+function Get-PriorityCp850Mojibake {
+    <#
+        .SYNOPSIS
+        The text a console on code page 850 made of UTF-8 output before #5040: the UTF-8 bytes of $Text decoded as
+        cp850. Used only by the one-time migration to recognize hashes and titles stored from such output.
+    #>
+    param([AllowNull()][AllowEmptyString()][string]$Text)
+    return [Text.Encoding]::GetEncoding(850).GetString([Text.Encoding]::UTF8.GetBytes([string]$Text))
+}
+
+function Invoke-PriorityGh {
+    <#
+        .SYNOPSIS
+        Runs gh (or -FilePath, for tests) with the console output encoding set to UTF-8, so its output is decoded
+        the same whatever code page the console has (#5040, #2377), and restores the previous encoding. Returns
+        @{ Output = stdout text; Error = stderr text; ExitCode }.
+    #>
+    param([Parameter(Mandatory)][string[]]$Arguments, [string]$FilePath = 'gh')
+    $previous = [Console]::OutputEncoding
+    try {
+        [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+        $raw = @(& $FilePath @Arguments 2>&1)
+        $code = $LASTEXITCODE
+    }
+    finally { [Console]::OutputEncoding = $previous }
+    $isError = { param($l) $l -is [System.Management.Automation.ErrorRecord] }
+    return @{
+        Output   = (@($raw | Where-Object { -not (& $isError $_) } | ForEach-Object { [string]$_ }) -join "`n")
+        Error    = (@($raw | Where-Object { & $isError $_ } | ForEach-Object { [string]$_ }) -join "`n")
+        ExitCode = $code
+    }
+}
+
+function Write-PriorityJsonFile {
+    <# Writes $Json to $Path through a temporary file in the same folder and a rename, so a reader never sees half a file. #>
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$Json)
+    $dir = Split-Path -Parent $Path
+    if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+    $temp = Join-Path $dir ('.' + (Split-Path -Leaf $Path) + '.' + [guid]::NewGuid().ToString('N') + '.tmp')
+    Set-Content -Path $temp -Value $Json -Encoding utf8
+    Move-Item -Path $temp -Destination $Path -Force
+}
+
+function Read-PriorityAdjustments {
+    <#
+        .SYNOPSIS
+        Reads and validates tools/ai/priority/adjustments.json (#5040): a JSON array of
+        { issue (positive integer), delta (number), reason (non-empty string), by (string), atUtc (ISO date) }.
+        The scripts only read this file. A missing file means no adjustments; any invalid entry throws, naming its
+        index, so the run stops before any scoring.
+    #>
+    param([Parameter(Mandatory)][string]$Path)
+    if (-not (Test-Path $Path)) { return @() }
+    $raw = Get-Content $Path -Raw
+    if ([string]::IsNullOrWhiteSpace($raw)) { return @() }
+    try { $parsed = ConvertFrom-Json -InputObject $raw -DateKind String -NoEnumerate -ErrorAction Stop }
+    catch { throw "adjustments file '$Path' is not valid JSON: $($_.Exception.Message)" }
+    if ($parsed -isnot [array]) { throw "adjustments file '$Path' must hold a JSON array of entries" }
+    $numeric = { param($v) $v -is [int] -or $v -is [long] -or $v -is [double] -or $v -is [decimal] }
+    $when = [datetimeoffset]::MinValue
+    for ($i = 0; $i -lt $parsed.Count; $i++) {
+        $e = $parsed[$i]
+        $problem = if ($e -isnot [System.Management.Automation.PSCustomObject]) { 'is not an object' }
+        elseif (-not ($e.issue -is [int] -or $e.issue -is [long]) -or $e.issue -le 0) { "has no positive integer 'issue'" }
+        elseif (-not (& $numeric $e.delta)) { "has no numeric 'delta'" }
+        elseif ($e.reason -isnot [string] -or [string]::IsNullOrWhiteSpace($e.reason)) { "has no non-empty 'reason'" }
+        elseif ($e.by -isnot [string]) { "has no 'by' string" }
+        elseif ($e.atUtc -isnot [string] -or -not [datetimeoffset]::TryParse($e.atUtc, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$when)) { "has no ISO date 'atUtc'" }
+        if ($problem) { throw "adjustments file '$Path': entry $i $problem; fix the entry (the run made no change)" }
+    }
+    return , $parsed
+}
+
+function Merge-PriorityAdjustments {
+    <#
+        .SYNOPSIS
+        Returns @{ Delta = sum of the deltas; Applied = the entries } of the adjustments for one issue (#5040).
+    #>
+    param([Parameter(Mandatory)][int]$IssueNumber, [array]$Adjustments)
+    $applied = @(@($Adjustments) | Where-Object { $null -ne $_ -and [int]$_.issue -eq $IssueNumber })
+    $sum = 0.0
+    foreach ($a in $applied) { $sum += [double]$a.delta }
+    return @{ Delta = $sum; Applied = $applied }
+}
+
+function Set-PriorityEntryAdjustment {
+    <#
+        .SYNOPSIS
+        Sets 'adjustment', 'adjustments', the flag 'adjusted' and 'total' of one ranked entry (a hashtable) from the
+        current adjustments: total = round(baseTotal + label bonus + adjustment, 1), the label bonus taken from the
+        entry's urgent/p0Mandatory fields (#5040). An entry without baseTotal keeps its total.
+    #>
+    param([Parameter(Mandatory)][System.Collections.IDictionary]$Entry, [array]$Adjustments)
+    $m = Merge-PriorityAdjustments -IssueNumber ([int]$Entry.number) -Adjustments $Adjustments
+    $flags = @(@($Entry.flags) | Where-Object { $null -ne $_ -and $_ -ne 'adjusted' })
+    if ($m.Applied.Count -gt 0) { $flags += 'adjusted' }
+    $Entry.flags = $flags
+    $Entry.adjustment = [Math]::Round($m.Delta, 1)
+    $Entry.adjustments = @($m.Applied | ForEach-Object { [ordered]@{ delta = $_.delta; reason = $_.reason; by = $_.by; atUtc = $_.atUtc } })
+    if ($null -eq $Entry.baseTotal) { return }
+    $urgent = if ($Entry.urgent) { $script:PriorityUrgentBonus } else { 0 }
+    $p0 = if ($Entry.p0Mandatory) { $script:PriorityP0Bonus } else { 0 }
+    $Entry.total = [Math]::Round([double]$Entry.baseTotal + [Math]::Max($urgent, $p0) + $m.Delta, 1)
+}
+
+function ConvertTo-PriorityUtcText {
+    <# An ISO-8601 UTC text ('yyyy-MM-ddTHH:mm:ssZ') of a [datetime] or a date string, or $null. #>
+    param($Value)
+    if ($null -eq $Value -or [string]::IsNullOrWhiteSpace([string]$Value)) { return $null }
+    if ($Value -is [datetime]) { return $Value.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }
+    $styles = [Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal
+    return [datetimeoffset]::Parse([string]$Value, [Globalization.CultureInfo]::InvariantCulture, $styles).UtcDateTime.ToString('yyyy-MM-ddTHH:mm:ssZ')
+}
+
+function Read-PriorityJudgements {
+    <#
+        .SYNOPSIS
+        Reads artifacts/priority/judgements.json (#5040) as @{ schema; rubricHash; issues = @{ '<n>' = record } }.
+        Returns $null only when neither the file nor its .bak exists (the one case where the migration may run).
+        An unparseable file, or a .bak left without the file, throws: the run stops and nothing is re-judged.
+    #>
+    param([Parameter(Mandatory)][string]$Path)
+    if (-not (Test-Path $Path)) {
+        if (Test-Path "$Path.bak") { throw "'$Path' is missing but '$Path.bak' exists; restore it from the .bak before scoring" }
+        return $null
+    }
+    try { $data = Get-Content $Path -Raw | ConvertFrom-Json -AsHashtable -DateKind String -ErrorAction Stop }
+    catch { throw "'$Path' cannot be parsed ($($_.Exception.Message)); fix or restore it from '$Path.bak' before scoring" }
+    if ($data -isnot [hashtable] -or $data.issues -isnot [hashtable]) { throw "'$Path' has no 'issues' object; fix or restore it from '$Path.bak' before scoring" }
+    return $data
+}
+
+function Save-PriorityJudgements {
+    <#
+        .SYNOPSIS
+        Saves judgement records (#5040 decision 9, C3, C9). Under the named mutex Global\EncinaPriorityJudgements it
+        re-reads the file, merges (union; per issue the later judgedAtUtc wins, a tie keeps $Issues), writes a temp
+        file and swaps it in keeping judgements.json.bak. An unparseable file on disk throws and is never
+        overwritten. Returns the merged records.
+    #>
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][hashtable]$Issues, [string]$RubricHash)
+    $mutex = [System.Threading.Mutex]::new($false, 'Global\EncinaPriorityJudgements')
+    $owned = $false
+    try {
+        try { $owned = $mutex.WaitOne([TimeSpan]::FromMinutes(2)) } catch [System.Threading.AbandonedMutexException] { $owned = $true }
+        if (-not $owned) { throw "timed out waiting for the judgements lock to save '$Path'" }
+        $merged = @{}
+        $onDisk = Read-PriorityJudgements -Path $Path
+        if ($onDisk) { foreach ($k in $onDisk.issues.Keys) { $merged[[string]$k] = $onDisk.issues[$k] } }
+        foreach ($k in $Issues.Keys) {
+            $mine = $Issues[$k]
+            $theirs = $merged[[string]$k]
+            if ($null -ne $theirs -and (ConvertTo-PriorityUtcText $theirs.judgedAtUtc) -gt (ConvertTo-PriorityUtcText $mine.judgedAtUtc)) { continue }
+            $merged[[string]$k] = $mine
+        }
+        $ordered = [ordered]@{}
+        foreach ($k in @($merged.Keys | Sort-Object { [int]$_ })) { $ordered[$k] = $merged[$k] }
+        $json = [ordered]@{ schema = 1; rubricHash = $RubricHash; issues = $ordered } | ConvertTo-Json -Depth 8
+        $dir = Split-Path -Parent $Path
+        if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+        $temp = "$Path.$([guid]::NewGuid().ToString('N')).tmp"
+        Set-Content -Path $temp -Value $json -Encoding utf8
+        if (Test-Path $Path) { [IO.File]::Replace($temp, $Path, "$Path.bak") } else { [IO.File]::Move($temp, $Path) }
+        return $merged
+    }
+    finally {
+        if ($owned) { $mutex.ReleaseMutex() }
+        $mutex.Dispose()
+    }
 }
