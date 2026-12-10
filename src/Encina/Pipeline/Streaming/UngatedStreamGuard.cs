@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Encina.Sharding.Shadow.Behaviors;
 using Microsoft.Extensions.DependencyInjection;
@@ -145,12 +146,12 @@ internal sealed partial class UngatedStreamGuard
     /// <param name="itemType">Item type of the stream.</param>
     /// <param name="logger">Logger of the dispatcher.</param>
     /// <param name="error">The refusal error when the method returns <see langword="true"/>.</param>
-    public bool TryRefuse(Type requestType, Type itemType, ILogger logger, out EncinaError error)
+    public bool TryRefuse(Type requestType, Type itemType, ILogger logger, [NotNullWhen(true)] out EncinaError? error)
     {
         var verdict = GetVerdict(requestType, itemType, logger);
         if (!verdict.IsRefused)
         {
-            error = default;
+            error = null;
             return false;
         }
 

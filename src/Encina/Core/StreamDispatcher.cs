@@ -71,7 +71,7 @@ internal static class StreamDispatcher
         Type itemType,
         Activity? activity,
         [NotNullWhen(false)] out object? handler,
-        out EncinaError rejection)
+        [NotNullWhen(true)] out EncinaError? rejection)
     {
         handler = null;
         var guard = provider.GetRequiredService<UngatedStreamGuard>();
