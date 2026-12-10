@@ -44,7 +44,7 @@ Write the package README and one how-to page for `Encina.SignalR`: setup, declar
 
 ### Rationale
 
-#194 is blocked by #3377 (`needs-decision`), while the package already ships without a README. Under A this plan is dropped and #905 is closed; under C only PR 1 runs here.
+#194 is blocked by #3377 (`needs-decision`), while the package already ships without a README. Under A this plan is dropped and #905 is closed; under C only PR 1 runs here, and the delivery sections and the "Scaling guidance included" criterion move to #194.
 
 Class: Dilemma
 
@@ -64,7 +64,7 @@ Class: Dilemma
 
 ### Rationale
 
-The encina-docs skill requires one Diátaxis quadrant per page, and `AGENTS.md` section 8 requires a README for each satellite package.
+The encina-docs skill requires one Diátaxis quadrant per page, and `AGENTS.md` section 8 requires a README for each satellite package. The skill puts how-to guides under `docs/guides/`; the path `docs/features/signalr.md` is kept because #905 and the #194 plan name it, and `docs/features/` is where the other feature pages live.
 
 Class: Trivial
 Settled by: `AGENTS.md` section 8 (package README) and section 12 (encina-docs skill); #905
@@ -144,13 +144,15 @@ Settled by: #905; #3380 (the broken sample); `AGENTS.md` section 3 (gates fail c
 <summary>Tasks</summary>
 
 1. New `src/Encina.SignalR/README.md`: what the package adds, installation, the three registrations (`AddSignalR()`, `AddEncinaSignalR()`, `AddSignalRBroadcasting()`), hub mapping, a link to the page, a "Current limits" list.
-2. New `docs/features/signalr.md` (just-the-docs front matter, `parent: "Features"`): setup; declaring a broadcast; inbound calls (`EncinaHub` in `MediatorHub.cs`: `SendCommand`, `SendQuery`, `PublishNotification`, `AllowRequest`, `AllowNotification`, `allowAnonymous`); error handling as it is today (the `{ success, data / error }` envelope, `PublishNotification` ignoring a `Left`); a "Current limits" table: delivery #3371, camelCase binding #3372, personal data #3373, placeholders #3374, double registration #3375, tenancy #3376, health check #3413, identity #3367, per-type authorization #2404. Check each issue's state and remove the rows that are closed.
-3. `docs/features/index.md`: a link to the page.
-4. `README.md`: one link to the page in the SignalR section. The sample itself belongs to #3380.
-5. `changelog.d/905-signalr-docs.added.md`.
-6. `docs/plans/signalr-package-implementation-plan-194.md`: remove the README and page creation from Phase 4 and say that #194 adds sections to the page of #905.
+2. New `docs/features/signalr.md` (just-the-docs front matter, `title: "Real-time notifications with SignalR"`, `parent: "Features"`). Reader: a .NET developer who wants to push Encina notifications to browser clients. Sections: setup; declaring a broadcast; inbound calls (`EncinaHub` in `MediatorHub.cs`: `SendCommand`, `SendQuery`, `PublishNotification`, `AllowRequest`, `AllowNotification`, `allowAnonymous`); error handling as it is today (the `{ success, data / error }` envelope, `PublishNotification` ignoring a `Left`). The page does not call `error.message` safe to show to users (#3370). A sideways link to the ADR or the reference that explains each choice (encina-docs skill section 2). The page has two complete code examples: the registration and hub of a host, and a notification with `[BroadcastToSignalR(Method = "OrderUpdated", TargetUsers = "{CustomerId}")]` allowed for inbound publish.
+3. The "Current limits" table, on the page and in the README: delivery #3371, camelCase binding #3372, personal data #3373, placeholders #3374, double registration #3375, tenancy #3376, health check #3413, identity #3367, per-type authorization #2404, handler error and exception text sent to clients #3370, `ExcludeCaller` declared but never read #5051, `PublishNotification` ignoring a `Left` #194 (Phase 3 of its plan, under #3377). Check each issue's state and remove the rows that are closed. No sample or option table presents `ExcludeCaller` as working.
+4. `docs/features/index.md`: a link to the page.
+5. `README.md`: one link to the page in the SignalR section. The sample itself belongs to #3380.
+6. `changelog.d/905-signalr-docs.added.md`.
+7. `docs/plans/signalr-package-implementation-plan-194.md`: remove the README and page creation from Phase 4 and say that #194 adds sections to the page of #905. Update its ownership row "Documentation with chat example", the Phase 4 file count ("9 files"), the Phase 4 prompt and the combined prompt to match.
+8. Verification (encina-docs skill section 5), from the repository root: `lychee --offline --config .github/lychee.toml 'docs/**/*.md' 'README.md'`, `npx --yes markdownlint-cli2 "docs/**/*.md" "#docs/INVENTORY.md"` and `dotnet run .github/scripts/cov-docs-render.cs -- --check-dangling --docs-root docs --scan-roots src --manifest-dir .github/coverage-manifest --src-root src`. Report any tool that is not installed and check relative links with `Test-Path`.
 
-Under choice 1 C the same files are written without step 6.
+Under choice 1 C the same files are written, and step 7 changes Phase 4 of the #194 plan to say it extends the page and README instead of writing them; the criterion "Scaling guidance included" and the delivery sections then move to #194.
 
 </details>
 
@@ -159,8 +161,8 @@ Under choice 1 C the same files are written without step 6.
 
 ```text
 CONTEXT: Encina, .NET 10, pre-1.0. Encina.SignalR ships without a README or a docs page. The maintainer's answer to choice 1 of docs/plans/signalr-docs-implementation-plan-905.md must be B or C.
-TASK: Write src/Encina.SignalR/README.md and docs/features/signalr.md as the plan lists, add the index and root README links and the changelog fragment; under B edit Phase 4 of the #194 plan.
-KEY RULES: one how-to page (encina-docs skill); verify every identifier in src/; no targeting-delivery, wire format or scale-out sections yet; samples use Method = "..." with explicit targets; every limit names its issue; no hand-typed figures; no emojis.
+TASK: Write src/Encina.SignalR/README.md and docs/features/signalr.md as the plan lists, with the two named examples and the "Current limits" table, add the index and root README links and the changelog fragment; update the #194 plan as step 7 says (remove under B, "extend" under C); run the verification of step 8.
+KEY RULES: one how-to page (encina-docs skill); verify every identifier in src/; no targeting-delivery, wire format or scale-out sections yet; samples use Method = "..." with explicit targets; every limit names its issue, including #3370 and #5051; never present ExcludeCaller as working; do not call error.message safe to show; no hand-typed figures; no emojis.
 REFERENCE FILES: src/Encina.SignalR/ServiceCollectionExtensions.cs; MediatorHub.cs; SignalROptions.cs; BroadcastToSignalRAttribute.cs; SignalRNotificationBroadcaster.cs; docs/features/database-resilience.md (front matter).
 ```
 
@@ -173,9 +175,9 @@ REFERENCE FILES: src/Encina.SignalR/ServiceCollectionExtensions.cs; MediatorHub.
 <details>
 <summary>Tasks</summary>
 
-1. `docs/features/signalr.md`: add the targeting section (`TargetUsers`, `TargetGroups`, placeholders, `ConditionalProperty`; `ExcludeCaller` only if the code honours it, which the broadcaster does not today), group management as the code of the day offers it, the wire format (one JSON string argument, PascalCase unless `SignalROptions.JsonSerializerOptions` is set; confirm against #3371's host test), and the scale-out section that matches #3377. Drop the closed rows of the limits table.
+1. `docs/features/signalr.md`: add the targeting section (`TargetUsers`, `TargetGroups`, placeholders, `ConditionalProperty`). State that `TargetGroups` is ignored when `TargetUsers` is also set, and that a missing or non-bool `ConditionalProperty` broadcasts anyway (`SignalRNotificationBroadcaster.cs`, `ShouldBroadcast`; issue file `signalr-conditionalproperty-fails-open.md`, recheck the code). Link #5051 for `ExcludeCaller` and do not document it as working unless #5051 is closed. Then group management as the code of the day offers it, the wire format (one JSON string argument, PascalCase unless `SignalROptions.JsonSerializerOptions` is set; confirm against #3371's host test), and the scale-out section that matches #3377. Drop the closed rows of the limits table.
 2. `src/Encina.SignalR/README.md`: align the limits list.
-3. If `ExcludeCaller` is still ignored, write a `[BUG]` issue file and do not document it as working.
+3. If `ExcludeCaller` is still ignored, link #5051 (open); write no new issue.
 
 The third file is a changelog fragment only if the section changes what a user does; otherwise 2 files.
 
@@ -187,7 +189,7 @@ The third file is a changelog fragment only if the section changes what a user d
 ```text
 CONTEXT: Phase 1 merged; #3371 fixed with a real-host test; #3377 answered.
 TASK: Add targeting, wire format and scale-out sections to docs/features/signalr.md and align the package README.
-KEY RULES: write the wire format only from a delivered frame or from the host test of #3371; the scale-out text states the #3377 answer and nothing more; verify ExcludeCaller in the broadcaster before mentioning it.
+KEY RULES: write the wire format only from a delivered frame or from the host test of #3371; the scale-out text states the #3377 answer and nothing more; ExcludeCaller is #5051, never presented as working; state that TargetUsers wins over TargetGroups and that a missing or non-bool ConditionalProperty broadcasts.
 REFERENCE FILES: src/Encina.SignalR/SignalRNotificationBroadcaster.cs; BroadcastToSignalRAttribute.cs; docs/features/signalr.md.
 ```
 
