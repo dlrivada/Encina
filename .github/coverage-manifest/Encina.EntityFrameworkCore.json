@@ -901,12 +901,12 @@
       "reason": "EF Core dead letter store — needs real DbContext",
       "targets": {
         "unit": 100,
-        "guard": 8,
+        "guard": 10,
         "integration": 90
       },
       "justifications": {
         "unit": "DeadLetterStoreEFTests (new, #2880) run every operation on SQLite in memory, including the Left paths, the lost-race detach and cancellation, measured 100 percent; provider-specific SQL translation, collations and transactions are covered by the integration flag on SQL Server, PostgreSQL and MySQL.",
-        "guard": "Constructor and argument checks are the only guard-reachable surface of the store.",
+        "guard": "Constructor and argument checks are the only guard-reachable surface of the store; the dead letter guard tests reach 10.43 percent (measured 2026-12-10, #4962).",
         "integration": "The shared contract runs on SQL Server, PostgreSQL and MySQL and covers every query path, and only provider-specific failure branches remain uncovered."
       }
     },
