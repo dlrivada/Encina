@@ -24,6 +24,10 @@ public sealed class MessagingEnricherPipelineBehavior<TRequest, TResponse> : IPi
         RequestHandlerCallback<TResponse> nextStep,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(nextStep);
+
         var activity = Activity.Current;
         if (activity is not null)
         {
