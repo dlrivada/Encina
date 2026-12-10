@@ -97,10 +97,16 @@
     },
     "ServiceCollectionExtensions.cs": {
       "defaultTests": [
-        "unit"
+        "unit",
+        "guard"
       ],
       "defaultRule": "*Extensions.cs",
-      "reason": "DI registration extensions — no ThrowIfNull guards on parameters"
+      "reason": "DI registration and scheduling extensions with argument null checks on every required parameter",
+      "targets": { "unit": 50, "guard": 100 },
+      "justifications": {
+        "unit": "Unit tests cover the registration and IScheduler extensions; AddRequestJob and AddNotificationJob are not called by them and are covered by the guard tests.",
+        "guard": "Guard tests call every public method with each required argument null and once with valid arguments."
+      }
     }
   }
 }

@@ -110,7 +110,12 @@
         "guard"
       ],
       "defaultRule": "*Extensions.cs",
-      "reason": "ServiceCollection extensions — no ThrowIfNull guard on services parameter but exercises registration logic"
+      "reason": "ServiceCollection, enqueue and schedule extensions with argument null checks on every required parameter",
+      "targets": { "unit": 90, "guard": 100 },
+      "justifications": {
+        "unit": "Unit tests cover the registration and scheduling extensions except EnqueueRequestWithResult, which the guard and integration tests call.",
+        "guard": "Guard tests call every public method with each required argument null and once with valid arguments."
+      }
     }
   }
 }
