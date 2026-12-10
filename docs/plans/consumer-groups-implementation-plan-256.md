@@ -131,14 +131,14 @@ No brief is written before #130's choices are answered. If they differ: under 1 
 | T2 | Every operation returns `Either<EncinaError, T>` | Settled | AGENTS.md section 3, ADR-001 |
 | T3 | Times come from `TimeProvider`, end in `AtUtc`; `JoinedAtUtc` is nullable (brokers report no join time for other members) | Settled | AGENTS.md sections 3 and 4 |
 | T4 | What a transport cannot do fails visibly (startup or `Left`), never broadcasts or ignores | Settled | AGENTS.md section 3 (never swallowed, fail closed), ADR-062 R4 |
-| T5 | With tenancy on, a delivery for which the gate finds no tenant never reaches a group handler; groups use the same runner as competing consumers, never a weaker gate | Settled | AGENTS.md section 3 (compliance and security gates fail closed) |
+| T5 | With tenancy on, a delivery for which no tenant is found never reaches a group handler | Settled | AGENTS.md section 3 (compliance and security gates fail closed) |
 | T6 | `EnableAutoCommit = true` with a group registration fails startup | Settled | AGENTS.md section 3: a handler `Left` could not hold the offset back |
 | T7 | The application joins by calling `JoinAsync` with its handler; no auto-join | Trivial | The issue's `IConsumerGroup.JoinAsync` |
 | T8 | Lag gauges are not built here (#264) | Trivial | #130 plan boundaries table |
 | D2 | `MessageOffset(Source, int? Partition, string Position)` with an opaque token | Dilemma (recommended: A, pending the maintainer) | B) the issue's `long Offset`; wins if the abstraction is Kafka-first (cannot hold a Redis id) |
 | D3 | One interface with `Capabilities` flags; an unsupported call is a `Left` | Dilemma (recommended: A, pending the maintainer) | B) capability interfaces; unsupported calls do not compile, at the price of casts |
 | D5 | The Redis Streams adapter is P7 of this plan | Dilemma (recommended: A, pending the maintainer) | B) move the criterion into #4393; #256 closes sooner |
-| D9 | Where a group message's tenant comes from, and what happens to a denied message | Dilemma (recommended: A, pending the maintainer) | A) follow #130 choices 19 and 23, whatever is answered there (its recommendations: header trusted only when switched on; dead-letter or stop receiving), through the shared runner. B) answer both separately for groups; wins if group sources need another trust or failure policy than competing consumers |
+| D9 | Where a group message's tenant comes from, and what happens to a denied message | Dilemma (recommended: A, pending the maintainer) | A) groups use the same runner and gate as competing consumers and follow #130 choices 19 and 23, whatever is answered there (its recommendations: header trusted only when switched on; dead-letter or stop receiving). B) answer both separately for groups, with their own gate settings; wins if group sources need another trust or failure policy than competing consumers |
 
 ## Implementation Phases
 
