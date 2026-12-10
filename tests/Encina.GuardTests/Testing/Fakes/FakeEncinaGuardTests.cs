@@ -13,6 +13,40 @@ public class FakeEncinaGuardTests
     private sealed class TestStreamRequest : IStreamRequest<int> { }
 
     [Fact]
+    public void SetupError_NullError_ThrowsArgumentNullException()
+    {
+        var sut = new FakeEncina();
+
+        Should.Throw<ArgumentNullException>(() => sut.SetupError<TestRequest, string>(null!))
+            .ParamName.ShouldBe("error");
+    }
+
+    [Fact]
+    public void SetupPublishError_NullError_ThrowsArgumentNullException()
+    {
+        var sut = new FakeEncina();
+
+        Should.Throw<ArgumentNullException>(() => sut.SetupPublishError<TestNotification>(null!))
+            .ParamName.ShouldBe("error");
+    }
+
+    [Fact]
+    public void SetupError_ValidError_ReturnsSameInstance()
+    {
+        var sut = new FakeEncina();
+
+        sut.SetupError<TestRequest, string>(EncinaErrors.Create("test.code", "failure")).ShouldBeSameAs(sut);
+    }
+
+    [Fact]
+    public void SetupPublishError_ValidError_ReturnsSameInstance()
+    {
+        var sut = new FakeEncina();
+
+        sut.SetupPublishError<TestNotification>(EncinaErrors.Create("test.code", "failure")).ShouldBeSameAs(sut);
+    }
+
+    [Fact]
     public async Task Send_ExplicitContext_NullContext_ThrowsArgumentNullException()
     {
         var sut = new FakeEncina();

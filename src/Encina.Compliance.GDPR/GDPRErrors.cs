@@ -102,8 +102,11 @@ public static class GDPRErrors
     /// <param name="requestType">The request type whose registry lookup failed.</param>
     /// <param name="innerError">The underlying error from the registry.</param>
     /// <returns>An error indicating registry lookup failure.</returns>
-    public static EncinaError RegistryLookupFailed(Type requestType, EncinaError innerError) =>
-        EncinaErrors.Create(
+    public static EncinaError RegistryLookupFailed(Type requestType, EncinaError innerError)
+    {
+        ArgumentNullException.ThrowIfNull(innerError);
+
+        return EncinaErrors.Create(
             code: RegistryLookupFailedCode,
             category: ErrorCategory.Internal,
             message: $"Failed to look up processing activity for '{requestType.Name}': {innerError.Message}",
@@ -114,6 +117,7 @@ public static class GDPRErrors
                 ["requirement"] = "registry_access",
                 ["innerError"] = innerError.Message
             });
+    }
 
     // --- Lawful Basis errors (Article 6) ---
 

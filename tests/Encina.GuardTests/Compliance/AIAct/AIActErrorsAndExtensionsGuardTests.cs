@@ -22,6 +22,22 @@ public sealed class AIActErrorsAndExtensionsGuardTests
     }
 
     [Fact]
+    public void ValidatorError_NullInnerError_ThrowsArgumentNullException()
+    {
+        var act = () => AIActErrors.ValidatorError(typeof(string), null!);
+
+        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("innerError");
+    }
+
+    [Fact]
+    public void ValidatorError_ValidInnerError_ReturnsErrorWithValidatorErrorCode()
+    {
+        var error = AIActErrors.ValidatorError(typeof(string), EncinaErrors.Create("inner.code", "inner failure"));
+
+        error.GetCode().IfSome(code => code.ShouldBe(AIActErrors.ValidatorErrorCode));
+    }
+
+    [Fact]
     public void GetArticlePoint_UndefinedValue_ThrowsArgumentOutOfRangeException()
     {
         var act = () => ((ProhibitedPractice)int.MaxValue).GetArticlePoint();
