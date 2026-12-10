@@ -31,6 +31,27 @@ public class LawfulBasisPipelineBehaviorGuardTests
             NullLogger<LawfulBasisValidationPipelineBehavior<GuardRequest, string>>.Instance);
     }
 
+    [LawfulBasis(GDPRLawfulBasis.Consent, Purpose = "Marketing")]
+    public sealed record GuardConsentRequest : IRequest<string>;
+
+    [Fact]
+    public async Task Handle_ConsentRequestWithoutSubjectId_ReturnsSubjectIdMissing()
+    {
+        var behavior = new LawfulBasisValidationPipelineBehavior<GuardConsentRequest, string>(
+            Substitute.For<ILawfulBasisService>(),
+            Substitute.For<ILawfulBasisSubjectIdExtractor>(),
+            Options.Create(new LawfulBasisOptions()),
+            NullLogger<LawfulBasisValidationPipelineBehavior<GuardConsentRequest, string>>.Instance,
+            Substitute.For<IConsentStatusProvider>());
+        RequestHandlerCallback<string> next = () =>
+            new ValueTask<Either<EncinaError, string>>(Right<EncinaError, string>("ok"));
+
+        var result = await behavior.Handle(
+            new GuardConsentRequest(), Substitute.For<IRequestContext>(), next, CancellationToken.None);
+
+        ((EncinaError)result).GetCode().IfNone(string.Empty).ShouldBe(GDPRErrors.SubjectIdMissingCode);
+    }
+
     [Fact]
     public async Task Handle_NullRequest_ThrowsArgumentNullException()
     {

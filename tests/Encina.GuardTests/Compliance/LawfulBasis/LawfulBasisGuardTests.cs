@@ -32,6 +32,24 @@ public class LawfulBasisGuardTests
 
     #region DefaultLawfulBasisService Guards
 
+    [Fact]
+    public async Task DefaultLawfulBasisService_BlankRequiredArguments_ReturnInvalidParameter()
+    {
+        var sut = new DefaultLawfulBasisService(
+            _registrationRepository, _liaRepository, _registrationReadModels, _liaReadModels,
+            _cache, _timeProvider, _serviceLogger);
+
+        var register = await sut.RegisterAsync(
+            Guid.NewGuid(), " ", GDPRLawfulBasis.Contract, null, null, null, null);
+        var createLia = await sut.CreateLIAAsync(
+            Guid.NewGuid(), " ", "name", "purpose", "interest", "benefits", "consequences",
+            "necessity", ["alternative"], "minimisation", "data", "expectations", "impact",
+            ["safeguard"], "DPO", dpoInvolvement: true);
+
+        ((EncinaError)register).GetCode().IfNone(string.Empty).ShouldBe("lawfulbasis.invalid_parameter");
+        ((EncinaError)createLia).GetCode().IfNone(string.Empty).ShouldBe("lawfulbasis.invalid_parameter");
+    }
+
     private readonly IAggregateRepository<global::Encina.Compliance.LawfulBasis.Aggregates.LawfulBasisAggregate> _registrationRepository =
         Substitute.For<IAggregateRepository<global::Encina.Compliance.LawfulBasis.Aggregates.LawfulBasisAggregate>>();
 

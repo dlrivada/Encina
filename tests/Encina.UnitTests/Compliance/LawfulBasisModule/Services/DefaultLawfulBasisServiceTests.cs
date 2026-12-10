@@ -724,6 +724,77 @@ public class DefaultLawfulBasisServiceTests
         ShouldFailWith(result, LawfulBasisErrors.StoreErrorCode, ErrorCategory.Internal);
     }
 
+    [Fact]
+    public async Task Commands_AggregateRejectsTransition_ReturnItsTransitionError()
+    {
+        var registrationId = Guid.NewGuid();
+        var registration = CreateActiveRegistration(registrationId);
+        registration.Revoke("done", FixedNow);
+        GivenRegistration(registrationId, registration);
+        var liaId = Guid.NewGuid();
+        var lia = CreatePendingLIA(liaId);
+        lia.Approve("Favors controller", "dpo@example.com", FixedNow);
+        GivenLIA(liaId, lia);
+
+        var change = await _sut.ChangeBasisAsync(
+            registrationId, global::Encina.Compliance.GDPR.LawfulBasis.Consent, null, null, null, null);
+        var revoke = await _sut.RevokeAsync(registrationId, "again");
+        var approve = await _sut.ApproveLIAAsync(liaId, "again", "dpo@example.com");
+        var reject = await _sut.RejectLIAAsync(liaId, "again", "dpo@example.com");
+
+        ShouldFailWith(change, LawfulBasisErrors.RegistrationAlreadyRevokedCode, ErrorCategory.Internal);
+        ShouldFailWith(revoke, LawfulBasisErrors.RegistrationAlreadyRevokedCode, ErrorCategory.Internal);
+        ShouldFailWith(approve, LawfulBasisErrors.LIAAlreadyDecidedCode, ErrorCategory.Internal);
+        ShouldFailWith(reject, LawfulBasisErrors.LIAAlreadyDecidedCode, ErrorCategory.Internal);
+    }
+
+    [Fact]
+    public async Task Queries_StoreThrows_ReturnStoreError()
+    {
+        _cache.GetAsync<LawfulBasisReadModel>(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns<LawfulBasisReadModel?>(_ => throw new TimeoutException("cache"));
+        _cache.GetAsync<LIAReadModel>(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns<LIAReadModel?>(_ => throw new TimeoutException("cache"));
+        _registrationReadModels.QueryAsync(
+                Arg.Any<Func<IQueryable<LawfulBasisReadModel>, IQueryable<LawfulBasisReadModel>>>(),
+                Arg.Any<CancellationToken>())
+            .Returns<Either<EncinaError, IReadOnlyList<LawfulBasisReadModel>>>(_ => throw new TimeoutException("db"));
+        _liaReadModels.QueryAsync(
+                Arg.Any<Func<IQueryable<LIAReadModel>, IQueryable<LIAReadModel>>>(),
+                Arg.Any<CancellationToken>())
+            .Returns<Either<EncinaError, IReadOnlyList<LIAReadModel>>>(_ => throw new TimeoutException("db"));
+
+        const string code = LawfulBasisErrors.StoreErrorCode;
+        ShouldFailWith(await _sut.GetRegistrationAsync(Guid.NewGuid()), code, ErrorCategory.Internal);
+        ShouldFailWith(await _sut.GetRegistrationByRequestTypeAsync("t"), code, ErrorCategory.Internal);
+        ShouldFailWith(await _sut.GetAllRegistrationsAsync(), code, ErrorCategory.Internal);
+        ShouldFailWith(await _sut.GetLIAAsync(Guid.NewGuid()), code, ErrorCategory.Internal);
+        ShouldFailWith(await _sut.GetLIAByReferenceAsync("r"), code, ErrorCategory.Internal);
+        ShouldFailWith(await _sut.GetPendingLIAReviewsAsync(), code, ErrorCategory.Internal);
+    }
+
+    [Fact]
+    public async Task Queries_ReadModelsAnswer_ReturnThem()
+    {
+        var registration = CreateRegistrationReadModel(Guid.NewGuid());
+        var lia = CreateLIAReadModel(Guid.NewGuid(), "r", global::Encina.Compliance.GDPR.LIAOutcome.RequiresReview);
+        _registrationReadModels.QueryAsync(
+                Arg.Any<Func<IQueryable<LawfulBasisReadModel>, IQueryable<LawfulBasisReadModel>>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, IReadOnlyList<LawfulBasisReadModel>>([registration]));
+        _liaReadModels.GetByIdAsync(lia.Id, Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, LIAReadModel>(lia));
+        _liaReadModels.QueryAsync(
+                Arg.Any<Func<IQueryable<LIAReadModel>, IQueryable<LIAReadModel>>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, IReadOnlyList<LIAReadModel>>([lia]));
+
+        (await _sut.GetRegistrationByRequestTypeAsync(registration.RequestTypeName)).IsRight.ShouldBeTrue();
+        (await _sut.GetAllRegistrationsAsync()).IsRight.ShouldBeTrue();
+        (await _sut.GetLIAAsync(lia.Id)).IsRight.ShouldBeTrue();
+        (await _sut.GetPendingLIAReviewsAsync()).IsRight.ShouldBeTrue();
+    }
+
     private static void ShouldFailWith<T>(Either<EncinaError, T> result, string code, ErrorCategory category)
     {
         result.IsLeft.ShouldBeTrue();
