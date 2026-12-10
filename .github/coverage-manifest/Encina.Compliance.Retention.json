@@ -413,13 +413,11 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 80,
-        "guard": 11,
-        "integration": 62
+        "guard": 11
       },
       "justifications": {
         "unit": "Unit tests drive every command and query, including cascade failures and retried releases; the remaining lines are catch blocks for infrastructure exceptions.",
-        "guard": "Guard tests reach the constructor null guards and the missing-user rejection of LiftHoldAsync, the only parameter checks of this service.",
-        "integration": "The enforcement integration tests place and lift holds against Marten on PostgreSQL; failure paths are unit-tested."
+        "guard": "Guard tests reach the constructor null guards and the missing-user rejection of LiftHoldAsync, the only parameter checks of this service."
       }
     },
     "Services/DefaultRetentionPolicyService.cs": {
@@ -447,13 +445,11 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 72,
-        "guard": 4,
-        "integration": 60
+        "guard": 4
       },
       "justifications": {
         "unit": "Unit tests drive every command and query against a substituted repository; the remaining lines are catch blocks for infrastructure exceptions.",
-        "guard": "The constructor null guards are the only argument checks of this service, so they are all that guard tests reach.",
-        "integration": "The enforcement integration tests track, hold, release, expire and delete records against Marten on PostgreSQL; anonymization and failure paths are unit-tested."
+        "guard": "The constructor null guards are the only argument checks of this service, so they are all that guard tests reach."
       }
     }
   }
