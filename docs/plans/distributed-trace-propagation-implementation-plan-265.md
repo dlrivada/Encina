@@ -1,137 +1,162 @@
 # Implementation Plan: Cross-Service Trace Context Propagation
 
 > **Issue**: [#265](https://github.com/dlrivada/Encina/issues/265)
-> **Type**: Feature (observability, verification only)
-> **Complexity**: Low (one pull request, no `src/` change)
-> **Estimated Scope**: 4 files, about 550 lines
+> **Type**: Feature (observability)
+> **Complexity**: Medium (nine pull requests, last in a chain of open issues)
+> **Estimated Scope**: about 50 files, 1,800 lines
 > **Milestone**: v0.19.0
-
----
 
 ## Summary
 
-Issue #265 asks for W3C `traceparent` and `tracestate` to cross service boundaries. Every production piece already has an owner, and the issue says no package is changed by the issue itself. This plan delivers the one thing no sibling plan owns: **a proof that a trace survives the whole chain** (request, outbox row, processor, transport publish, broker, consumer) and that no baggage leaves the process on the way. It then lets the maintainer close #265.
+Issue #265 asks for W3C `traceparent` and `tracestate` to cross service boundaries. Sibling plans own most of it, but not all. This plan builds the seams nobody owns, proves the whole chain (request, outbox row, processor, transport publish, broker, consumer) and documents the carriers. Closing #265 as covered by #132 and #725 alone is not viable while the seams are open.
 
-**Verified on `origin/main` (2026-12-10)**: `src/` contains no `traceparent`, `ActivityContext` (other than the unrelated Blazor `CircuitInboundActivityContext`), `TextMapPropagator` or `DistributedContextPropagator` use. Nothing in this chain works yet.
+**Verified on `origin/main` (2026-12-10)**: `src/` contains no `traceparent`, `TextMapPropagator` or `DistributedContextPropagator` use. Nothing in this chain works yet.
 
-**Provider category**: none for this plan. The chain it observes spans the database category (the stored trace, owned by #1164 and #176) and the transport category (owned by #725 and #2385).
+### Unowned seams
 
-**Affected packages**: none (`tests/Encina.IntegrationTests`, `tests/Encina.LoadTests`, `tests/Encina.BenchmarkTests`).
+| Seam | Why nobody owns it |
+|---|---|
+| The stored row carries the trace | #1164 `:22` leaves the two envelope fields to #176; #176 leaves "envelope fields" to #1164; #132 assigns them to #176. #176 says #1164's pull request calls `MessageTraceCapture`, which #1164's plan never names, and #176 phase 1 needs the #1164 envelope first |
+| The processor restores it | #176 consumes `restoredContext.TraceContext` "that #1164 restores"; #1164 restores identity, tenant, correlation and causation only |
+| The processor span covers the transport branch | #176 wraps `encina.Publish`; #2385 turns that call into a route branch; neither names the other's change |
+| Inbound context of RabbitMQ, Kafka, NATS, AzureServiceBus, AmazonSQS | #725 hands the consumer side to #1609; #1609 lists metadata propagation, `traceparent` included, under "Not covered here" |
 
-### Owners of the issue's items
+**Provider category**: transport (Phase 3: the five publish-only packages). No database provider code changes: the envelope is one opaque JSON string that #1164 adds to the 10 providers, so the two fields need no column, script or SELECT change.
+
+**Affected packages**: `Encina.Messaging`, `Encina.RabbitMQ`, `Encina.Kafka`, `Encina.NATS`, `Encina.AzureServiceBus`, `Encina.AmazonSQS`, tests, one guide page.
+
+### Owners of the other items
 
 | Item | Owner (plan under `docs/plans/`) |
 |---|---|
 | `IContextPropagator`, `TraceContextConsumer` | #132 (`trace-context-propagation-implementation-plan-132.md`) |
 | `RequestTraceContext` on `IRequestContext` | #186 (`request-context-trace-context-implementation-plan-186.md`) |
-| Persisted envelope on the 10 database providers | #1164 (`background-request-context-implementation-plan-1164.md`) |
-| Capture of the trace, restore in the outbox and scheduled processors | #176 (`messaging-trace-restore-implementation-plan-176.md`) |
-| Inject and extract on the transports, spans, instruments | #725 (`transport-opentelemetry-implementation-plan-725.md`) |
+| Envelope column and identity restore on the 10 providers | #1164 (`background-request-context-implementation-plan-1164.md`) |
+| `MessageTraceCapture`, `MessagingTraceDispatch`, processor consumer span | #176 (`messaging-trace-restore-implementation-plan-176.md`) |
+| Outbound injection on the transports; inbound on MQTT, Redis.PubSub, InMemory | #725 (`transport-opentelemetry-implementation-plan-725.md`) |
 | Outbox to broker route | #2385 (`outbox-transport-publisher-implementation-plan-2385.md`) |
 | Constants, tenant tag | #177, #2676 |
-| Consumers of the five publish-only transports | #1609 |
+| Subscriptions and dead letter of the publish-only transports | #1609 (not their trace context) |
+| Carrier guidance per transport | This plan, Phase 5 |
+
+The trace restore of saga steps, delayed retry and dead letter replay is left by #176 to an issue file (`trace-restore-saga-retry-replay.md`); no such issue was found on GitHub by title search. It is outside the transport acceptance of #265.
 
 ### How the context travels, per transport
 
-All entries are delivered by the owners above; this plan adds no carrier.
-
 | Transport | Carrier | Outbound | Inbound |
 |---|---|---|---|
-| RabbitMQ | `BasicProperties.Headers` | #725 | #1609 |
-| Kafka | Record headers (`byte[]`) | #725 | #1609 |
-| AzureServiceBus | Application properties | #725 | #1609 |
-| AmazonSQS | Message attributes | #725 | #1609 |
-| NATS | Message headers | #725 | #1609 |
+| RabbitMQ | `BasicProperties.Headers` | #725 | Phase 3 |
+| Kafka | Record headers (`byte[]`) | #725 | Phase 3 |
+| AzureServiceBus | Application properties | #725 | Phase 3 |
+| AmazonSQS | Message attributes | #725 | Phase 3 |
+| NATS | Message headers | #725 | Phase 3 |
 | MQTT | User properties | #725 | #725 |
 | Redis.PubSub | `RedisMessageWrapper<TMessage>` JSON fields | #725 | #725 |
 | InMemory | In process, with the queued item | #725 | #725 |
 | gRPC, GraphQL | HTTP headers | ASP.NET Core | ASP.NET Core; #725 adds a child span |
-| GoogleCloudPubSub, AmazonEventBridge, Pulsar, Redis.Streams, ActiveMQ, Dapr (planned) | Message attributes, properties, stream fields or CloudEvents attributes | Plans of #237, #238, #239, #240, #241, #242 | Same plans |
+| GoogleCloudPubSub, AmazonEventBridge, Pulsar, Redis.Streams, ActiveMQ, Dapr (planned) | Attributes, properties, stream fields or CloudEvents attributes | Plans of #237 to #242 | Same plans |
 
-The plans of the six planned transports carry the trace with their own instrumentation, each behind its own pending Dilemma about sharing #725's design. This plan neither depends on that answer nor drives those transports.
-
----
+The six planned transports carry the trace with their own instrumentation, each behind its own pending Dilemma about sharing #725's design.
 
 ## Design Choices
 
 <details>
-<summary><strong>1. What #265 still delivers</strong></summary>
+<summary><strong>1. Who builds the store-side seams (envelope fields, capture call, restore, transport branch)</strong></summary>
 
 ### Options Considered
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) One test pull request that proves the whole chain, then close the issue** | The issue's title ("cross-service") is proven by an executed test; each sibling proves only its own hop | One more pull request, last in a chain of seven open issues |
-| **B) No code: close #265 once #132 and #725 are merged (the maintainer action in the #132 plan)** | Zero cost | #132 and #725 do not drive the outbox, the processor and a consumer together; a broken seam between them goes unnoticed |
+| **A) This plan (Phases 1 and 2)** | Written once, against the merged shapes of #1164, #176 and #2385, and proven by Phase 4 | #265 gains production code that reads like #176's title |
+| **B) Amend the #176 plan to own them** | One issue owns "capture and restore" | #176's phases and its `restoredContext` premise must be rewritten, and it still needs #2385 for the branch |
 
 **Chosen Option**: A (recommended, pending the maintainer)
 
 ### Rationale
 
-#176 tests its processors with unit tests, #725 tests each transport's own publish and delivery, and #2385 tests that a message reaches the broker without looking at its trace. No plan asserts that the trace id written by the request is reachable from the span of the consumer. B wins if the maintainer prefers that the last of those plans carry this assertion instead.
+#265 is the issue whose acceptance needs the chain to work. B wins if the maintainer wants every store-side trace change under one issue; then Phases 1 and 2 move to #176 unchanged.
 
 **Class**: Dilemma
 
 </details>
 
 <details>
-<summary><strong>2. Breadth of the chain proof</strong></summary>
+<summary><strong>2. Inbound context of the five publish-only transports</strong></summary>
 
 ### Options Considered
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) One database provider (ADO.NET PostgreSQL), Redis.PubSub (has a consumer) and RabbitMQ (publish-only)** | Covers both consumer situations; per-provider and per-transport behaviour is already proven by #1164 and #725 | A seam bug that only appears in another adapter or store is not caught here |
-| **B) Every outbox adapter of #2385 and all 10 database providers** | Full matrix | Repeats the matrices of #1164, #725 and #2385; about 80 combinations, several containers and two emulators |
+| **A) One public extraction method per package over the native message type; the application consumes with the native client and applies `TraceContextConsumer` (Phase 3)** | All 10 transports can honour ADR-054 D2 now; #1609's subscriptions call the same methods | Public API before Encina has a consumer in those packages |
+| **B) Extend #1609 (or a follow-up) with trace extraction; #265 stays open until it ships** | No API without a built-in caller | The criterion "all 10 transports" waits for a large open item that excludes it today |
 
 **Chosen Option**: A (recommended, pending the maintainer)
 
 ### Rationale
 
-The seam under test (processor span, publish injection, delivery extraction) is shared code, so one representative per shape exercises it. B wins if the maintainer wants a release evidence record per broker.
+Applications of these five consume with the native client, so the method has a caller. B wins if the maintainer wants no inbound surface until Encina subscriptions exist.
 
 **Class**: Dilemma
 
 </details>
 
 <details>
-<summary><strong>3. How two services are simulated, and which fixtures are used</strong></summary>
+<summary><strong>3. Breadth of the chain proof</strong></summary>
 
 ### Options Considered
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) One test process; the consumer subscription is created under `ExecutionContext.SuppressFlow()`, so only the broker bytes carry the context; `[Collection("ADO-PostgreSQL")]` plus class fixtures for Redis and RabbitMQ** | Deterministic; reuses the shared database container | Does not prove two operating-system processes |
-| **B) Two hosted processes** | Closer to production | Process management in the test, slow and flaky |
-| **C) A new collection that owns all three fixtures** | One attribute | Starts a second PostgreSQL container |
+| **A) One database provider (ADO.NET PostgreSQL), Redis.PubSub (built-in consumer) and RabbitMQ (native consumer)** | Covers both consumer shapes; per-provider and per-transport behaviour is proven by #1164 and #725 | A seam bug in another adapter or store is not caught here |
+| **B) Every outbox adapter of #2385 and all 10 database providers** | Full matrix | Repeats the matrices of #1164, #725 and #2385; several containers and two emulators |
+
+**Chosen Option**: A (recommended, pending the maintainer)
+
+### Rationale
+
+The seams are shared code, so one representative per shape exercises them. B wins if the maintainer wants release evidence per broker.
+
+**Class**: Dilemma
+
+</details>
+
+<details>
+<summary><strong>4. How the processor gets the stored trace</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) `MessageContextEnvelope.ParseTrace(string?)`, internal, never fails, called before the span starts** | No change to `IRequestContext` or its implementers; the context built inside the span already snapshots `Activity.Current` (#186) | The envelope is parsed twice per message |
+| **B) A new member that sets the trace on the restored context** | One parse | New public surface only for this |
 
 **Chosen Option**: A
 
 ### Rationale
 
-`Activity.Current` is the only way a context could leak between the two sides, and suppressing the flow removes it. `AGENTS.md` section 9 forbids `IClassFixture` for database fixtures only, and PostgreSQL stays in its shared collection.
+#186 fills `TraceContext` from `Activity.Current`, so a span started around the restore gives the right value with no new member.
 
 **Class**: Trivial
 
-**Settled by**: `AGENTS.md` section 9 (integration test fixtures, deterministic tests)
+**Settled by**: the #186 plan (`TraceContext` snapshots `Activity.Current`); `AGENTS.md` section 3 (every line serves a current purpose)
 
 </details>
 
 <details>
-<summary><strong>4. Baggage and personal data</strong></summary>
+<summary><strong>5. Baggage and personal data</strong></summary>
 
 ### Options Considered
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) The test sets a baggage item that looks like personal data on the producer span and asserts it is absent from the broker message, the stored outbox row and every captured span tag** | Guards the data-minimisation rule at the real boundary | One more test |
-| **B) Rely on the unit tests of #132** | No cost | They cannot see a transport SDK or a store adding baggage on its own |
+| **A) Store and carry only `traceparent` and `tracestate`; the chain test sets a personal-looking baggage item and asserts it is absent from row, wire and span tags** | Checks data minimisation at the real boundary | One more test |
+| **B) Rely on the unit tests of #132** | No cost | They cannot see a store or SDK adding baggage |
 
 **Chosen Option**: A
 
 ### Rationale
 
-Baggage can carry personal data, so Encina neither propagates nor persists it. The proof reads the real wire bytes. The test never writes the item to a log.
+Baggage can carry personal data. Neither the values nor the headers are ever logged.
 
 **Class**: Settled
 
@@ -139,52 +164,21 @@ Baggage can carry personal data, so Encina neither propagates nor persists it. T
 
 </details>
 
-<details>
-<summary><strong>5. What happens when the chain test finds a missing piece</strong></summary>
-
-### Options Considered
-
-| Option | Pros | Cons |
-|--------|------|------|
-| **A) Stop; open a `[BUG]` or comment on the owning issue; fix it there with its regression test** | Ownership and per-pull-request limits hold | #265 waits |
-| **B) Fix it inside the #265 pull request** | One round trip | Production code in a test-only pull request, with no manifest targets planned |
-
-**Chosen Option**: A
-
-### Rationale
-
-The seams belong to #176, #725 and #2385. One known risk is listed under Prerequisites: the wiring of #176's capture into #1164's envelope builder.
-
-**Class**: Trivial
-
-**Settled by**: `AGENTS.md` section 11 (one issue is one pull request; an identified problem gets an issue)
-
-</details>
-
----
-
 ## Implementation Phases
 
-### Phase 1: Chain proof and justification files (one pull request)
+Order: Phases 1 to 3 are independent of each other; 4 needs all three; 5 needs 3 and 4.
 
-> **Goal**: a trace started by one service is reachable from the consumer span of another, through the outbox and a real broker, with no baggage.
+### Phase 1: Envelope fields and capture call (pull request 1)
+
+> **Goal**: an outbox, inbox, scheduled or dead letter row holds the writer's trace. Needs #1164 (envelope and writers), #176 phase 1, #186.
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. **Create** `tests/Encina.IntegrationTests/Observability/Tracing/CrossServiceTraceHarness.cs`: builds the producer host (`AddEncina*` with the ADO.NET PostgreSQL outbox, an integration event, and the #2385 route and adapter of one transport), an `ActivityListener` for `Encina*` sources plus the test's own source that records stopped spans and completes a `TaskCompletionSource` per awaited span, and a helper that reads the outbox row. Spans are filtered by the test's trace ids because listeners are process-wide.
-2. **Create** `tests/Encina.IntegrationTests/Observability/Tracing/CrossServiceTracePropagationIntegrationTests.cs`: `[Collection("ADO-PostgreSQL")]`, `[Trait("Category", "Integration")]`, `[Trait("Database", "PostgreSQL")]`, `IClassFixture<RedisFixture>`, `IClassFixture<RabbitMqFixture>`, `ClearAllDataAsync()` in `InitializeAsync()`. Tests:
-   - `OutboxPublish_ThroughRedis_ConsumerSpanLinksBackToTheRequestTrace`: request span R writes the row; the processor span is in a new trace T and links to a span of R's trace; the publish span is in T; the consumer span is in a third trace and links to the publish span (ADR-054 D2).
-   - `OutboxPublish_ThroughRabbitMq_BrokerMessageCarriesThePublishSpanContext`: a raw client reads the message; header `traceparent` equals the publish span's context.
-   - `OutboxPublish_WithTraceState_PreservesItOnTheWire`: a `tracestate` set on R arrives unchanged.
-   - `OutboxPublish_WithoutActiveSpan_DeliversWithoutFailure`: no listener-visible request span; the message is delivered and marked processed.
-   - `OutboxPublish_WithBaggageOnRequestSpan_NeverReachesRowBrokerOrSpanTags` (Design Choice 4), run on both transports.
-3. **Create** `tests/Encina.LoadTests/Observability/CrossServiceTracePropagation.md` (`# LoadTests - Cross-Service Trace Propagation`, `## Status: Not Implemented`): no code of its own; broker and database round trips dominate; hot paths belong to #132 and #725.
-4. **Create** `tests/Encina.BenchmarkTests/Observability/CrossServiceTracePropagation.md` (same format).
-5. No `csproj` change (`Encina.IntegrationTests` already references `Encina.Messaging`, `Encina.ADO.PostgreSQL`, `Encina.RabbitMQ` and `Encina.Redis.PubSub`). No changelog fragment: tests only, nothing user-visible (the covering issues ship theirs).
-6. After merge: comment on #265 with the owner table and the test names, then the maintainer closes it.
-
-Waiting rules: no `Thread.Sleep`; await the span completion sources with a timeout token.
+1. **Modify** `src/Encina.Messaging/ContextPropagation/MessageContextEnvelope.cs`: optional JSON properties `traceParent` and `traceState`; `Serialize(PersistedRequestIdentity identity, RequestTraceContext trace = default)`; `static RequestTraceContext ParseTrace(string? envelope)` (null, unreadable or invalid gives `RequestTraceContext.None` through `RequestTraceContext.TryParse`; never throws). Identity `Parse` is unchanged.
+2. **Modify** `ContextPropagation/MessageContextCapture.cs`: pass `MessageTraceCapture.Capture(context)` to `Serialize`; with no ambient context use `RequestTraceContext.FromActivity(Activity.Current)`. Every writer of #1164 calls this one function, so no writer changes.
+3. **Modify** `.github/coverage-manifest/Encina.Messaging.json`; changelog `265-trace-in-message-envelope.added.md` (through `mechanical-fixer`).
+4. Tests: `tests/Encina.UnitTests/Messaging/ContextPropagation/MessageContextEnvelopeTests.cs` (round trip, absent, invalid, no `baggage` property), a new `MessageContextCaptureTests.cs` beside it, `tests/Encina.PropertyTests/Messaging/ContextPropagation/MessageContextEnvelopeProperties.cs`, `tests/Encina.GuardTests/Messaging/ContextPropagation/MessageContextGuardTests.cs` (`ParseTrace(null)` returns `None`). 8 files.
 
 </details>
 
@@ -192,34 +186,132 @@ Waiting rules: no `Thread.Sleep`; await the span completion sources with a timeo
 <summary><strong>Prompt for AI Agents — Phase 1</strong></summary>
 
 ```text
-CONTEXT:
-Encina (.NET 10, C# 14, pre-1.0). Issue #265, plan docs/plans/distributed-trace-propagation-implementation-plan-265.md.
-#186, #132, #1164, #176 (both phases), #725 (core helper, RabbitMQ, Redis.PubSub) and #2385 (core, RabbitMQ and
-Redis.PubSub adapters) are merged. ADR-054: W3C traceparent and tracestate; a published or batch consumer span is a
-new trace with a link; no baggage.
-
-TASK:
-1. Check the start gate in "Prerequisites & Dependencies"; stop and report if it fails.
-2. Add the harness and the integration tests listed in Phase 1 (names verbatim).
-3. Add the LoadTests and BenchmarkTests justification files.
-4. Run: dotnet test tests\Encina.IntegrationTests --filter "FullyQualifiedName~CrossServiceTracePropagation"
-
-KEY RULES:
-- No src/ change. A failing seam is reported to the owning issue, never patched or worked around in the test.
-- Use the real registration methods of the merged packages; never a hand-built substitute for a processor or adapter.
-- Only broker bytes may carry context between producer and consumer (ExecutionContext.SuppressFlow on subscribe).
-- Never log header values or baggage. No Thread.Sleep. ADO-PostgreSQL stays a collection fixture.
-
-REFERENCE FILES:
-- docs/architecture/adr/054-observability-conventions-and-trace-propagation.md
-- tests/Encina.TestInfrastructure/Fixtures/RedisFixture.cs, RabbitMqFixture.cs, PostgreSqlFixture.cs
-- tests/Encina.IntegrationTests/ADO/Collections.cs
-- plans of #1164, #176, #725, #2385
+CONTEXT: Encina (.NET 10, pre-1.0), issue #265, plan docs/plans/distributed-trace-propagation-implementation-plan-265.md.
+#1164, #176 phase 1 and #186 are merged. ADR-054 D1: the trace lives in the envelope; D4: no baggage.
+TASK: Add the two trace properties and ParseTrace to MessageContextEnvelope and call MessageTraceCapture from
+MessageContextCapture, with the tests, manifest and changelog of Phase 1.
+KEY RULES: No new column, interface member or EventId. A bad stored value never throws. Never log stored values.
+REFERENCE FILES: src/Encina.Messaging/ContextPropagation/, Diagnostics/MessageTraceCapture.cs, ADR-054
 ```
 
 </details>
 
----
+### Phase 2: Restore and the transport branch (pull request 2)
+
+> **Goal**: the processor span starts from the stored trace and covers both dispatch branches. Needs Phase 1, #176 phase 2, #1164's outbox and scheduled dispatch, #2385's processor change.
+
+<details>
+<summary><strong>Tasks</strong></summary>
+
+1. **Modify** `src/Encina.Messaging/Outbox/OutboxProcessorBase.cs`: pass `MessageContextEnvelope.ParseTrace(message.ContextEnvelope)` to `MessagingTraceDispatch.StartConsumer(..., TraceDispatchKind.Publish, ...)`, with the `using` span around the whole dispatch (the restore and both the in-process and transport branches of #2385).
+2. **Modify** `src/Encina.Messaging/Scheduling/ScheduledMessageProcessor.cs` the same way (`Scheduled`).
+3. With no listener on the source, `StartConsumer` returns null and no `traceparent` is forwarded (ADR-054 settled point 7).
+4. **Modify** `.github/coverage-manifest/Encina.Messaging.json`; changelog `265-trace-restore-from-envelope.added.md` (`mechanical-fixer`).
+5. Tests: `tests/Encina.UnitTests/Messaging/Outbox/OutboxTraceRestoreTests.cs` (a stored trace gives a linked span; the fake transport publisher sees that span as `Activity.Current`), `tests/Encina.UnitTests/Messaging/Scheduling/ScheduledTraceRestoreTests.cs`. 6 files.
+
+</details>
+
+<details>
+<summary><strong>Prompt for AI Agents — Phase 2</strong></summary>
+
+```text
+CONTEXT: Issue #265 plan, phase 2. Phase 1, #176 phase 2, #1164 and #2385's OutboxProcessorBase change are merged.
+TASK: Feed the processor spans from MessageContextEnvelope.ParseTrace and keep the span open around every branch.
+KEY RULES: A Left from the transport still fails the delivery. ADR-054 D2: new trace with a link. CRAP 10 or less.
+REFERENCE FILES: src/Encina.Messaging/Outbox/OutboxProcessorBase.cs, Scheduling/ScheduledMessageProcessor.cs,
+docs/plans/outbox-transport-publisher-implementation-plan-2385.md
+```
+
+</details>
+
+### Phase 3: Inbound extraction for the publish-only transports (pull requests 3 to 7, one package each)
+
+> **Goal**: a native consumer of each broker reads the context in one call. Needs #132, #186, #725's outbound for the same package. Dropped under Design Choice 2 B.
+
+<details>
+<summary><strong>Tasks</strong></summary>
+
+Each method has the shape `public static RequestTraceContext ExtractTraceContext(this <native> message, IContextPropagator propagator)` and delegates to `IContextPropagator.Extract` with a getter. A null message or propagator throws; absent or invalid headers give `RequestTraceContext.None`. The application passes the result to `TraceContextConsumer.StartConsumer` with the dispatch kind.
+
+| PR | New file | Native type | Note |
+|---|---|---|---|
+| 3 | `src/Encina.RabbitMQ/RabbitMQTraceContextExtensions.cs` | `IReadOnlyBasicProperties` | Header values arrive as `byte[]` |
+| 4 | `src/Encina.Kafka/KafkaTraceContextExtensions.cs` | `Confluent.Kafka.Headers` | Last value wins |
+| 5 | `src/Encina.NATS/NATSTraceContextExtensions.cs` | `NatsHeaders?` | No headers is valid: `None` |
+| 6 | `src/Encina.AzureServiceBus/AzureServiceBusTraceContextExtensions.cs` | `ServiceBusReceivedMessage` | Application properties |
+| 7 | `src/Encina.AmazonSQS/AmazonSQSTraceContextExtensions.cs` | `Amazon.SQS.Model.Message` | XML docs: the receive request must ask for both names, and SNS delivery needs raw message delivery |
+
+Each pull request: the file, `.github/coverage-manifest/Encina.<T>.json`, changelog `265-<t>-trace-extraction.added.md`, and `<T>TraceContextExtensionsTests.cs` (UnitTests), `<T>TraceContextExtensionsGuardTests.cs` (GuardTests: both nulls plus a valid call), `<T>TraceContextExtensionsContractTests.cs` (ContractTests: reads the carrier the publisher of #725 writes). These packages have no PublicAPI files. 6 files each; #725 adds the ContractTests project references.
+
+</details>
+
+<details>
+<summary><strong>Prompt for AI Agents — Phase 3</strong></summary>
+
+```text
+CONTEXT: Issue #265 plan, phase 3, one package per pull request. #132, #186 and #725's outbound are merged.
+TASK: Add ExtractTraceContext for the package's native received type, with unit, guard and contract tests.
+KEY RULES: Header names come from TraceContextHeaders of #132. No baggage. Nothing is logged.
+REFERENCE FILES: src/Encina/Tracing/IContextPropagator.cs, the package's publisher, the plan of #725
+```
+
+</details>
+
+### Phase 4: Chain proof (pull request 8)
+
+> **Goal**: a trace started by one service is reachable from the consumer span of another, with no baggage.
+
+<details>
+<summary><strong>Tasks</strong></summary>
+
+1. **Create** `tests/Encina.IntegrationTests/Observability/Tracing/CrossServiceTraceHarness.cs`: producer host (ADO.NET PostgreSQL outbox, an integration event, the #2385 route and adapter) and an `ActivityListener` for `Encina*` and the test's source with a `TaskCompletionSource` per awaited span, filtered by the test's trace ids.
+2. **Create** `CrossServiceTracePropagationIntegrationTests.cs` beside it: `[Collection("ADO-PostgreSQL")]`, `[Trait("Category", "Integration")]`, `[Trait("Database", "PostgreSQL")]`, `IClassFixture<RedisFixture>` (the one in `tests/Encina.TestInfrastructure/Fixtures/`), `IClassFixture<RabbitMqFixture>`, `ClearAllDataAsync()` in `InitializeAsync()`. The consumer is created under `ExecutionContext.SuppressFlow()`, so only broker bytes carry context. Tests:
+   - `OutboxPublish_ThroughRedis_ConsumerSpanLinksBackToTheRequestTrace`: the row holds the request trace; the processor span is a new trace linked to it; publish is its child; the consumer span links to publish.
+   - `OutboxPublish_ThroughRabbitMq_NativeConsumerLinksToThePublishSpan`: raw client read, `ExtractTraceContext`, `TraceContextConsumer`.
+   - `OutboxPublish_WithTraceState_PreservesItOnTheWire`.
+   - `OutboxPublish_WithoutActiveSpan_DeliversWithoutFailure`.
+   - `OutboxPublish_WithBaggageOnRequestSpan_NeverReachesRowBrokerOrSpanTags`.
+3. **Create** `tests/Encina.LoadTests/Observability/CrossServiceTracePropagation.md` and `tests/Encina.BenchmarkTests/Observability/CrossServiceTracePropagation.md` (`## Status: Not Implemented`: broker and database round trips dominate).
+4. No `csproj` change; no changelog (tests only). 4 files. No `Thread.Sleep`.
+
+</details>
+
+<details>
+<summary><strong>Prompt for AI Agents — Phase 4</strong></summary>
+
+```text
+CONTEXT: Issue #265 plan, phase 4. Phases 1 to 3 (RabbitMQ), #725 (RabbitMQ, Redis.PubSub) and #2385 (both) are merged.
+TASK: Add the harness, the five tests and the two justification files.
+KEY RULES: No src/ change. A failing seam of this plan goes back to its phase, a sibling's to its issue. Use the real
+registration methods. Never log header values.
+REFERENCE FILES: tests/Encina.IntegrationTests/ADO/Collections.cs, tests/Encina.TestInfrastructure/Fixtures/, ADR-054
+```
+
+</details>
+
+### Phase 5: Carrier guidance (pull request 9)
+
+> **Goal**: the guidance #265 lists in its Documentation section exists.
+
+<details>
+<summary><strong>Tasks</strong></summary>
+
+1. `docs-writer` creates `docs/en/guides/TRACE_PROPAGATION.md` (how-to): the carrier table with the shipped names, how a native consumer of the five uses `ExtractTraceContext` and the D2 rule, what the stores keep, and that baggage is not propagated. The observability guide of #906 links it.
+2. Comment on #265 with the owner table and the test names; the maintainer closes it. 1 file.
+
+</details>
+
+<details>
+<summary><strong>Prompt for AI Agents — Phase 5</strong></summary>
+
+```text
+CONTEXT: Issue #265 plan, phase 5. Phases 3 and 4 are merged.
+TASK: Write the trace propagation how-to with the encina-docs skill.
+KEY RULES: Every identifier exists in src/. No hand-typed figures. Link ADR-054.
+REFERENCE FILES: docs/plans/distributed-trace-propagation-implementation-plan-265.md, .claude/skills/encina-docs/SKILL.md
+```
+
+</details>
 
 ## Research
 
@@ -227,39 +319,45 @@ REFERENCE FILES:
 
 | Standard | Content | Use |
 |---|---|---|
-| W3C Trace Context | `traceparent`, `tracestate` | Values asserted on the wire |
-| ADR-054 D1, D2, D4, D5 | Envelope storage, child or link rule, no baggage, release scope | Expected span topology and negative assertions |
-| OpenTelemetry messaging conventions | Producer and consumer spans | Names are owned by #177 and #725; the tests match on trace and span ids, not on names |
-| GDPR Art. 5(1)(c), Art. 25 | Data minimisation | Baggage assertion |
+| W3C Trace Context | `traceparent`, `tracestate` | Stored and wire values |
+| ADR-054 D1, D2, D4, D5 | Envelope storage, child or link rule, no baggage, release scope | Design and assertions |
+| GDPR Art. 5(1)(c), Art. 25 | Data minimisation | Two fields only |
 
 ### Existing Encina Infrastructure to Leverage
 
 | Component | Location | Usage |
 |---|---|---|
-| `PostgreSqlFixture` and the `ADO-PostgreSQL` collection | `tests/Encina.TestInfrastructure`, `tests/Encina.IntegrationTests/ADO/Collections.cs` | Outbox store |
-| `RedisFixture`, `RabbitMqFixture` | `tests/Encina.TestInfrastructure/Fixtures/` | Real brokers |
-| `OutboxProcessorBase` | `src/Encina.Messaging` | Drives the dispatch (after #176 and #2385) |
-| `RedisPubSubMessagePublisher`, `RabbitMQMessagePublisher` | transport packages | Publish and subscribe (after #725) |
+| Envelope, capture, restorer (after #1164) | `src/Encina.Messaging/ContextPropagation/` | Phase 1 |
+| `OutboxProcessorBase`, `ScheduledMessageProcessor` | `src/Encina.Messaging` | Phase 2 |
+| `IContextPropagator`, `TraceContextConsumer` (after #132) | `src/Encina/Tracing/` | Phase 3 |
+| `ADO-PostgreSQL` collection, `RedisFixture`, `RabbitMqFixture` | `tests/Encina.IntegrationTests/ADO/Collections.cs`, `tests/Encina.TestInfrastructure/Fixtures/` | Phase 4 |
 
 ### Event ID Allocation
 
 | Package | Range | Notes |
 |---|---|---|
-| None | None | No production code and no `[LoggerMessage]`; no range is registered or consumed |
+| None | None | No new `[LoggerMessage]`; Phase 2 keeps #176's 2977 and 2978 |
 
 ### Estimated File Count
 
 | Category | Files | Notes |
 |---|---|---|
-| Integration tests | 2 | About 450 lines |
-| Justification files | 2 | About 80 lines |
-| **Total** | **4** | Under the 15-file and 1500-line limits |
+| Phases 1 and 2 | 14 | 8 and 6 |
+| Phase 3 | 30 | 5 pull requests of 6 |
+| Phases 4 and 5 | 5 | Tests, justifications, guide |
+| **Total** | **49** | Each pull request under 15 files and 1500 lines |
 
 ### Coverage targets
 
-No file under `src/` is created or modified, so no manifest entry in `.github/coverage-manifest/` is added, changed or lowered, and no per-file per-flag figure applies. The per-file targets of the code the chain executes belong to the plans of #176, #725 and #2385. Unit, guard, contract and property tests are not added: there is no new method, interface or logic here, and the owners test their own.
+Manifest entries are written in the same pull request. Existing targets and those set by #1164 and #176 are kept, never lowered.
 
----
+| File | Unit | Guard | Contract | Property | Integration | Reason for each 0 |
+|---|---|---|---|---|---|---|
+| `ContextPropagation/MessageContextEnvelope.cs` | 100 | 50 | 0 | 90 | 0 | Internal type, no contract; no I/O (store tests are #1164's) |
+| `ContextPropagation/MessageContextCapture.cs` | 100 | 30 | 0 | 0 | 0 | As above; no invariant beyond the envelope's |
+| `Outbox/OutboxProcessorBase.cs` | 88 | 20 | 0 | 0 | 70 | No new interface or invariant |
+| `Scheduling/ScheduledMessageProcessor.cs` | 85 | 15 | 0 | 0 | 70 | As above |
+| Each `*TraceContextExtensions.cs` (5) | 100 | 90 | 80 | 0 | 0 | No invariant beyond #132's round trip; the same pull request needs no broker (Phase 4 exercises RabbitMQ) |
 
 ## Combined AI Agent Prompts
 
@@ -267,61 +365,42 @@ No file under `src/` is created or modified, so no manifest entry in `.github/co
 <summary><strong>Complete implementation prompt for all phases</strong></summary>
 
 ```text
-PROJECT CONTEXT:
-Encina is a pre-1.0 .NET 10 library; rules in AGENTS.md. ADR-054 governs trace propagation.
-
-IMPLEMENTATION OVERVIEW:
-Issue #265, one test-only pull request: prove that a trace crosses request, outbox row, processor, transport,
-broker and consumer, over Redis.PubSub and RabbitMQ with the ADO.NET PostgreSQL outbox, and that baggage never
-leaves the process. Add LoadTests and BenchmarkTests justification files. Requires #186, #132, #1164, #176, #725
-and #2385 merged.
-
-KEY PATTERNS:
-- Shared ADO-PostgreSQL collection; class fixtures only for non-database brokers.
-- ActivityListener filtered by the test's trace ids; TaskCompletionSource instead of sleeps.
-- Only broker bytes carry context between the two sides.
-- A missing seam is reported to its owning issue.
-
-REFERENCE FILES:
-docs/plans/distributed-trace-propagation-implementation-plan-265.md and the plans it names.
+PROJECT CONTEXT: Encina is a pre-1.0 .NET 10 library; rules in AGENTS.md. ADR-054 governs trace propagation.
+IMPLEMENTATION OVERVIEW: Issue #265: store the trace in the #1164 envelope, restore it around every processor
+dispatch, add native-message extraction for the five publish-only transports, prove the chain over Redis.PubSub and
+RabbitMQ with the ADO.NET PostgreSQL outbox, and write the carrier how-to. Sibling plans own the rest.
+KEY PATTERNS: Telemetry never fails a message; a Left still fails the delivery. Only traceparent and tracestate, never
+baggage, never logged. A missing sibling piece is reported to its owning issue.
+REFERENCE FILES: docs/plans/distributed-trace-propagation-implementation-plan-265.md and the plans it names.
 ```
 
 </details>
-
----
 
 ## Cross-Cutting Integration Matrix
 
 | # | Function | Status | Notes |
 |---|----------|--------|-------|
-| 1 | Caching | ❌ | Trace context is per request; nothing to cache |
-| 2 | OpenTelemetry | ✅ | The subject of the Phase 1 proof; spans themselves are delivered by #132, #176, #725 |
-| 3 | Structured Logging | ❌ | No production code; trace ids in log scopes follow `Activity` and belong to the covering issues |
+| 1 | Caching | ❌ | Trace context is per message |
+| 2 | OpenTelemetry | ✅ | The subject of Phases 1 to 4 |
+| 3 | Structured Logging | ❌ | No new events; #176's reason-code logs remain |
 | 4 | Health Checks | ❌ | No new dependency; transport health checks are #263 |
-| 5 | Validation | ❌ | Parsing an inbound `traceparent` is #132's; no input surface here |
-| 6 | Resilience | ❌ | Tracing is best effort and adds no external call |
+| 5 | Validation | ✅ | Stored and inbound values are parsed defensively (Phases 1 and 3) |
+| 6 | Resilience | ❌ | No new external call |
 | 7 | Distributed Locks | ❌ | No shared state |
-| 8 | Transactions | ❌ | The trace is written with the outbox row inside #1164's envelope write |
+| 8 | Transactions | ❌ | The trace is part of the row #1164's writers already persist atomically |
 | 9 | Idempotency | ❌ | A trace is not a deduplication key |
-| 10 | Multi-Tenancy | ⏭️ | Tenant span tag is #2676, applied to transports by #725 phase 5 |
+| 10 | Multi-Tenancy | ⏭️ | Tenant span tag is #2676, applied by #725 phase 5 |
 | 11 | Module Isolation | ❌ | No module scoping of trace context; persisted module identity is #2442 |
 | 12 | Audit Trail | ❌ | Tracing is not an audited operation |
 
----
-
 ## Prerequisites & Dependencies
 
-All open on 2026-12-10, in this order: #177, #186 and #132; #1164; #176; #725 (core helper, RabbitMQ and Redis.PubSub pull requests); #2385 (core, RabbitMQ and Redis.PubSub adapters). This plan is last.
+All open on 2026-12-10: #177, #186 and #132; #1164; #176; #725; #2385. Each phase names what it needs. #1609 is not a prerequisite.
 
-**Start gate** (run on the branch before writing tests):
-
-1. #1164's envelope must carry the trace. Its plan says `traceparent` and `tracestate` are added by #176's own plan, while the #176 plan says the call to its capture function is part of #1164's pull request. Check that an outbox row written inside an activity holds that activity's `traceparent`. If it does not, comment on #176 and #1164 and stop (Design Choice 5).
-2. `OutboxProcessorBase` starts the linked consumer span (#176 phase 2) on the same path that calls the transport adapter of #2385.
-3. The Redis.PubSub delivery of #725 reads the wrapper fields and creates a linked span for a published message.
-
----
+**Start gate**: on the branch, check the member names this plan assumes (`MessageContextEnvelope`, `MessageContextCapture`, `MessageTraceCapture`, `MessagingTraceDispatch`, `ContextEnvelope`, `IContextPropagator`). If a sibling shipped a seam of the Summary itself, drop that task here. If a sibling's own piece is missing, comment on its issue or open a `[BUG]` and stop (`AGENTS.md` section 11).
 
 ## Next Steps
 
-1. Maintainer answers Design Choices 1 and 2 when work on #265 starts. If 1 is answered B, only the closing comment remains.
-2. Check the start gate, then implement Phase 1 in one pull request that closes #265.
+1. When the plan merges, comment on #176, #1609 and #2385 with the seam table, so no sibling pull request assumes another one covers it.
+2. The maintainer answers Design Choices 1, 2 and 3 when work on #265 starts.
+3. Implement Phases 1 to 5; Phase 5 closes #265.
