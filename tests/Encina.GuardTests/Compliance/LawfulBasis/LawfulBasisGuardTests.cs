@@ -18,6 +18,18 @@ namespace Encina.GuardTests.Compliance.LawfulBasis;
 /// </summary>
 public class LawfulBasisGuardTests
 {
+    #region LawfulBasisErrors Guards
+
+    [Fact]
+    public void LawfulBasisErrors_InvalidParameter_ReturnsErrorWithItsCode()
+    {
+        var error = global::Encina.Compliance.LawfulBasis.Errors.LawfulBasisErrors.InvalidParameter("reason", "Revoke");
+
+        error.GetCode().IfNone(string.Empty).ShouldBe("lawfulbasis.invalid_parameter");
+    }
+
+    #endregion
+
     #region DefaultLawfulBasisService Guards
 
     private readonly IAggregateRepository<global::Encina.Compliance.LawfulBasis.Aggregates.LawfulBasisAggregate> _registrationRepository =

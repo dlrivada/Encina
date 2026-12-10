@@ -692,6 +692,38 @@ public class DefaultLawfulBasisServiceTests
         ShouldFailWith(result, LawfulBasisErrors.InvalidStateTransitionCode, ErrorCategory.Internal);
     }
 
+    [Theory]
+    [InlineData("Revoke")]
+    [InlineData("ApproveLIA")]
+    [InlineData("RejectLIA")]
+    [InlineData("ScheduleLIAReview")]
+    public async Task Commands_StoreThrowsArgumentExceptionOnSave_ReturnStoreError(string command)
+    {
+        var id = Guid.NewGuid();
+        var lia = CreatePendingLIA(id);
+        if (command == "ScheduleLIAReview")
+        {
+            lia.Approve("Favors controller", "dpo@example.com", FixedNow);
+        }
+
+        GivenRegistration(id, CreateActiveRegistration(id));
+        GivenLIA(id, lia);
+        _registrationRepository.SaveAsync(Arg.Any<LawfulBasisAggregate>(), Arg.Any<CancellationToken>())
+            .Returns<Either<EncinaError, Unit>>(_ => throw new ArgumentException("driver"));
+        _liaRepository.SaveAsync(Arg.Any<LIAAggregate>(), Arg.Any<CancellationToken>())
+            .Returns<Either<EncinaError, Unit>>(_ => throw new ArgumentException("driver"));
+
+        var result = command switch
+        {
+            "Revoke" => await _sut.RevokeAsync(id, "No longer needed"),
+            "ApproveLIA" => await _sut.ApproveLIAAsync(id, "Favors controller", "dpo@example.com"),
+            "RejectLIA" => await _sut.RejectLIAAsync(id, "Rights override", "dpo@example.com"),
+            _ => await _sut.ScheduleLIAReviewAsync(id, FixedNow.AddYears(1), "dpo@example.com")
+        };
+
+        ShouldFailWith(result, LawfulBasisErrors.StoreErrorCode, ErrorCategory.Internal);
+    }
+
     private static void ShouldFailWith<T>(Either<EncinaError, T> result, string code, ErrorCategory category)
     {
         result.IsLeft.ShouldBeTrue();
