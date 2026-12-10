@@ -34,7 +34,8 @@ namespace Encina.GuardTests.Messaging.DeadLetter;
 /// <summary>
 /// Argument rules every persistent <see cref="IDeadLetterStore"/> enforces before any I/O, with the
 /// <see cref="ArgumentException.ParamName"/> of each check. The stores are built over unopened connections,
-/// so a violation that reached the database would fail differently.
+/// so a violation that reached the database would fail differently. The MongoDB store does not derive from
+/// this class: <c>DeadLetterStoreMongoDBGuardTests</c> holds its copy of these rules, with no-driver-call asserts.
 /// </summary>
 public abstract class DeadLetterStoreGuardTests
 {
