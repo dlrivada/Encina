@@ -233,7 +233,7 @@ Settled by: ADR-055 R7; #643 (Alternatives Considered, item 5)
 
 ### Rationale
 
-A shard breaker blocks every caller of the shard, so a false positive costs more than a late opening. The predicate covers the guard's own timeout rejections as well.
+A shard breaker blocks every caller of the shard, so a false positive costs more than a late opening. The predicate covers the guard's own timeout rejections as well. `SqlException` of `Microsoft.Data.SqlClient` 7.0.0 declares no `IsTransient` (read from the assembly metadata), while `NpgsqlException`, `PostgresException` and `MySqlException` do, so SQL Server needs choice 13 under this option.
 
 Class: Dilemma
 
@@ -281,6 +281,28 @@ Class: Dilemma
 
 </details>
 
+<details>
+<summary><strong>13. How a transient SQL Server fault is recognised (D13)</strong></summary>
+
+`SqlException.IsTransient` is never set, and the repositories return the exception inside a `Left`. Without a rule of its own, a SQL Server outage opens no circuit under choice 10 B.
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) A core `IShardFaultClassifier` that the ADO, Dapper and EF Core SQL Server registrations add; it reads `SqlException.Number` against a documented list of transient numbers** | Precise: syntax and constraint errors open nothing | A new core interface and three small classes; the list needs upkeep |
+| **B) Count every `SqlException` (by type name, as `DatabaseTransientErrorPredicate` of `Encina.Polly` does) after the category exclusions of choice 10** | No new type; no provider change | A programming error on SQL Server can open a shard's circuit |
+
+### Chosen Option: **A** (recommended, pending the maintainer)
+
+### Rationale
+
+It keeps the rule of choice 10 B ("a programming error never opens a circuit") for SQL Server too.
+
+Class: Dilemma
+
+</details>
+
 Settled in the issue and not repeated here: the engine is Polly v8 inside `Encina.Resilience` (ADR-055 R1, R7), the strategy order is ADR-055 R2, and the pipeline is off unless registered (`AGENTS.md` section 1). The SDK's own retry is disabled by the host where Encina retries (R7); the guide states it per provider.
 
 ---
@@ -289,13 +311,13 @@ Settled in the issue and not repeated here: the engine is Polly v8 inside `Encin
 
 Prerequisites: #4380's project, `ResilienceErrorCodes` and the retry, circuit breaker and bulkhead option types (its PR-1, PR-5, PR-8 and PR-11), and for PR 2 the meter holder and enricher of #728. The guard builds its own Polly strategies (`AddConcurrencyLimiter`, `AddRetry`, `AddCircuitBreaker`, `AddTimeout`) and maps their rejections itself, so it needs neither the factories of #4380 nor #335. Every pull request stays within 15 files and 1500 changed lines and builds alone.
 
-### Phase 1: Core seam and options (PR 1, 10 files)
+### Phase 1: Core seam and options (PR 1, 11 files)
 
 <details>
 <summary>Tasks</summary>
 
 1. `src/Encina/Sharding/Execution/IShardOperationGuard.cs`: `ValueTask<Either<EncinaError, T>> ExecuteAsync<T>(string shardId, ShardOperationKind kind, Func<CancellationToken, ValueTask<Either<EncinaError, T>>> operation, CancellationToken cancellationToken = default)`.
-2. `src/Encina/Sharding/Execution/ShardOperationKind.cs`: `Read = 0`, `Write = 1`.
+2. `src/Encina/Sharding/Execution/ShardOperationKind.cs`: `Read = 0`, `Write = 1`. Under choice 13 A also `IShardFaultClassifier.cs` (`bool? IsTransient(Exception exception)`, `null` when it does not know the exception).
 3. `src/Encina.Resilience/Sharding/ShardResilienceOptions.cs`: `Default` settings plus `ForShard(string shardId, ...)` overrides (retry, breaker, bulkhead with queue limit, `TimeSpan Timeout`). Defaults from the issue: breaker threshold 5, break 30 s, sampling 60 s; 3 retries, exponential with jitter; 10 concurrent, 20 queued; timeout 5 s per attempt.
 4. `ShardResilienceOptionsValidator.cs` (`IValidateOptions<ShardResilienceOptions>`, run at startup).
 5. Core and Resilience `PublicAPI.Unshipped.txt`, `Encina.json` and `Encina.Resilience.json` rows.
@@ -323,13 +345,13 @@ REFERENCE FILES: src/Encina/Sharding/Execution/IShardedQueryExecutor.cs; src/Enc
 <summary>Tasks</summary>
 
 1. `Sharding/ShardPipelineKey.cs` (internal record), `Sharding/ShardResilienceErrorCodes.cs`.
-2. `Sharding/ShardFailurePredicate.cs` (internal static): the rule of choice 10 over `Either` outcomes and `TimeoutRejectedException`; skips the caller's cancellation.
-3. `Sharding/ShardOperationGuard.cs` (internal sealed, singleton): `ResiliencePipelineRegistry<ShardPipelineKey>`; per shard, a read pipeline (bulkhead, retry, breaker, per-attempt timeout, in the ADR-055 R2 order) and a write pipeline without retry that shares the breaker and the bulkhead. The inner delegate converts exceptions as in choice 6 and lets `OperationCanceledException` propagate, so the timeout strategy can turn its own cancellation into `TimeoutRejectedException`. Rejections map to `encina.circuitbreaker.open` (`Unavailable`), `encina.timeout` (`Timeout`) and `encina.bulkhead.full` (the category #4380 gives it). The repositories already turn cancellation into a `Left`, so the guard checks the caller's token before counting an outcome. The executor's scatter-gather timeout reaches the guard as the caller's token and counts nothing.
-4. `Sharding/Diagnostics/ShardResilienceTelemetry.cs`: each pipeline builder calls `ConfigureTelemetry(TelemetryOptions)` with the #728 `MeteringEnricher` (adding the `shard.id` tag) and no logger factory, as #728 choice 7 requires; without it a private registry emits no `resilience.polly.*` metric. The span or events of choice 12 are written here.
+2. `Sharding/ShardFailurePredicate.cs` (internal static): the rule of choice 10 over `Either` outcomes and `TimeoutRejectedException`, consulting every registered `IShardFaultClassifier` (choice 13 A) first; skips the caller's cancellation.
+3. `Sharding/ShardOperationGuard.cs` (internal sealed, singleton): `ResiliencePipelineRegistry<ShardPipelineKey>`; per shard, a read pipeline (bulkhead, retry, breaker, per-attempt timeout, in the ADR-055 R2 order) and a write pipeline without retry that shares the breaker and the bulkhead. The inner delegate converts exceptions as in choice 6 and lets `OperationCanceledException` propagate. The repositories catch cancellation themselves and return a `Left`, which Polly's timeout would pass through, so after the operation returns a `Left` the delegate calls `ThrowIfCancellationRequested` on the attempt token. The timeout strategy then raises `TimeoutRejectedException` when the attempt timed out, and the caller's cancellation still propagates as cancellation. Rejections map to `encina.circuitbreaker.open` (`Unavailable`), `encina.timeout` (`Timeout`) and `encina.bulkhead.full` (the category #4380 gives it). The repositories already turn cancellation into a `Left`, so the guard checks the caller's token before counting an outcome. The executor's scatter-gather timeout reaches the guard as the caller's token and counts nothing.
+4. `Sharding/Diagnostics/ShardResilienceTelemetry.cs`: each pipeline builder calls `ConfigureTelemetry(TelemetryOptions)` with the #728 `MeteringEnricher` and a second enricher of its own in this file that adds the `shard.id` tag (#728's enricher adds request type, error code and tenant, and is not edited), and no logger factory, as #728 choice 7 requires; without it a private registry emits no `resilience.polly.*` metric. The span or events of choice 12 are written here.
 5. `Sharding/Diagnostics/ShardResilienceLogMessages.cs`: 3936 `ShardOperationRefused` (Warning: shard id, error code; covers an open circuit and a full bulkhead), 3937 `ShardOperationFaulted` (Warning: shard id, error code; exception through `ForLogging()`), 3938 `ShardCircuitOpened` (Warning: shard id, failure ratio, break duration, last error code), 3939 `ShardCircuitHalfOpened` (Information), 3940 `ShardCircuitClosed` (Information), 3941 `ShardRetryAttempt` (Debug: shard id, attempt, delay, exception type). Polly logs nothing, because no logger factory is given, so these are the only logs.
 6. `Sharding/ShardResilienceServiceCollectionExtensions.cs`: `AddEncinaShardResilience(Action<ShardResilienceOptions>? configure = null)`, `TryAddSingleton<IShardOperationGuard, ShardOperationGuard>()`, validator, `ValidateOnStart` and the dependencies the guard resolves.
 7. `PublicAPI.Unshipped.txt`, manifest.
-8. Tests: `ShardOperationGuardTests.cs` (unit, `FakeTimeProvider`: breaker opens per shard only, half-open, retry only reads, bulkhead rejection, cancellation, and N reads of a missing id leave the circuit closed with one call each), `ShardResilienceRegistrationTests.cs` (`ValidateOnBuild`, `ValidateScopes`), `ShardOperationGuardGuardTests.cs` (guard arguments and a null `services` for the registration), `ShardOperationGuardContractTests.cs` (the result is unchanged on `Right`), `ShardResiliencePropertyTests.cs` (same outcome sequence gives the same circuit state; one shard never changes another), `Encina.PropertyTests.csproj` reference.
+8. Tests: `ShardOperationGuardTests.cs` (unit, `FakeTimeProvider`: breaker opens per shard only, half-open, retry only reads, bulkhead rejection, cancellation, N reads of a missing id leave the circuit closed with one call each, and a repository-shaped delegate that swallows cancellation and returns a `Left` still ends in `encina.timeout` and counts), `ShardResilienceRegistrationTests.cs` (`ValidateOnBuild`, `ValidateScopes`), `ShardOperationGuardGuardTests.cs` (guard arguments, a null `services` for the registration, and the null arguments of `ShardFailurePredicate` and `ShardResilienceTelemetry`, visible to `Encina.GuardTests` through the `InternalsVisibleTo` of `Encina.Resilience`), `ShardOperationGuardContractTests.cs` (the result is unchanged on `Right`), `ShardResiliencePropertyTests.cs` (same outcome sequence gives the same circuit state; one shard never changes another), `Encina.PropertyTests.csproj` reference.
 
 </details>
 
@@ -339,7 +361,7 @@ REFERENCE FILES: src/Encina/Sharding/Execution/IShardedQueryExecutor.cs; src/Enc
 ```text
 CONTEXT: PR-1 merged; #728 enricher exists. Read the maintainer's answers to choices 5, 10, 11 and 12.
 TASK: Implement ShardOperationGuard, ShardFailurePredicate, telemetry, logs, error codes and registration, with the tests of the plan.
-KEY RULES: state per container, never static; reads retried, writes never; NotFound, Conflict, AlreadyExists, Validation outcomes never count or retry; caller cancellation propagates; ConfigureTelemetry on every builder, never a logger factory; constant error messages; EventIds 3936-3941 only (inside the registered Polly range; re-grep for claims first); CRAP <= 10.
+KEY RULES: state per container, never static; reads retried, writes never; NotFound, Conflict, AlreadyExists, Validation outcomes never count or retry; after a Left, throw if the attempt token is cancelled so the timeout fires; consult IShardFaultClassifier (choice 13); caller cancellation propagates; ConfigureTelemetry on every builder, never a logger factory; constant error messages; EventIds 3936-3941 only (inside the registered Polly range; re-grep for claims first); CRAP <= 10.
 REFERENCE FILES: docs/plans/resilience-telemetry-implementation-plan-728.md (choice 7); src/Encina/Recoverability/IErrorClassifier.cs; src/Encina.DomainModeling/RepositoryErrors.cs; src/Encina/Sharding/Execution/ShardedQueryExecutor.cs.
 ```
 
@@ -373,14 +395,15 @@ REFERENCE FILES: src/Encina.Caching/Sharding/ShardingCacheServiceCollectionExten
 
 ---
 
-### Phase 4: Repository seam, ADO.NET (PR 4, 14 files). Only under choice 4 option C
+### Phase 4: Repository seam, ADO.NET (PR 4, 15 files). Only under choice 4 option C
 
 <details>
 <summary>Tasks</summary>
 
 1. `FunctionalShardedRepositoryADO.cs` of SqlServer, PostgreSQL and MySQL: optional constructor parameter `IShardOperationGuard? operationGuard = null` (last); `GetByIdAsync` as `Read`, `AddAsync`, `UpdateAsync`, `DeleteAsync` as `Write`, through one private helper that calls the operation directly when the guard is null. The helper includes the connection opening. Aggregations already go through the executor.
 2. The three `ShardingServiceCollectionExtensions.cs`: pass `sp.GetService<IShardOperationGuard>()` (resolved at run time, so any registration order works).
-3. Three `PublicAPI.Unshipped.txt`, three manifests, one unit test and one guard test for the three repositories.
+3. Under choice 13 A, `SqlServerShardFaultClassifier.cs` in `Encina.ADO.SqlServer`, added with `TryAddEnumerable` by its registration.
+4. Three `PublicAPI.Unshipped.txt`, three manifests, and two test files. `ShardedRepositoryGuardSeamTests.cs` (unit): for each provider, `AddEncina...Sharding` with a fake guard resolves a repository that calls it for the four single-shard methods (router and connection factory mocked), and the classifier's numbers are covered. `ShardedRepositoryGuardSeamGuardTests.cs`: null arguments of the constructors and single-shard methods, null `services` of the registration, null exception of the classifier.
 
 </details>
 
@@ -398,12 +421,12 @@ REFERENCE FILES: src/Encina.ADO.SqlServer/Sharding/FunctionalShardedRepositoryAD
 
 ---
 
-### Phase 5: Repository seam, Dapper (PR 5, 14 files)
+### Phase 5: Repository seam, Dapper (PR 5, 15 files)
 
 <details>
 <summary>Tasks</summary>
 
-1. The same change in the three `FunctionalShardedRepositoryDapper.cs`, their registrations, PublicAPI and manifests, with one unit and one guard test.
+1. The same change in the three `FunctionalShardedRepositoryDapper.cs`, their registrations, PublicAPI and manifests, `SqlServerShardFaultClassifier.cs` in `Encina.Dapper.SqlServer` (choice 13 A), and the two test files with the same cases as Phase 4.
 
 </details>
 
@@ -421,12 +444,12 @@ REFERENCE FILES: src/Encina.Dapper.SqlServer/Sharding/FunctionalShardedRepositor
 
 ---
 
-### Phase 6: Repository seam, EF Core and MongoDB (PR 6, 10 files)
+### Phase 6: Repository seam, EF Core and MongoDB (PR 6, 11 files)
 
 <details>
 <summary>Tasks</summary>
 
-1. `FunctionalShardedRepositoryEF.cs` (one class for SqlServer, PostgreSQL and MySQL) and `FunctionalShardedRepositoryMongoDB.cs` (the application-level constructor; native sharding mode has no client-side shard id and is not guarded), their registrations, PublicAPI and manifests, one unit and one guard test.
+1. `FunctionalShardedRepositoryEF.cs` (one class for SqlServer, PostgreSQL and MySQL) and `FunctionalShardedRepositoryMongoDB.cs` (the application-level constructor; native sharding mode has no client-side shard id and is not guarded), their registrations, PublicAPI and manifests, the two test files with the same cases as Phase 4, and (choice 13 A) `SqlServerShardFaultClassifier.cs` in `Encina.EntityFrameworkCore`, added by `AddEncinaEFCoreShardingSqlServer`.
 2. Document that EF Core's `EnableRetryOnFailure` must stay off for shard contexts when the guard retries reads.
 
 </details>
@@ -578,15 +601,17 @@ Each number is set in the pull request that carries its tests; where integration
 | `ShardResilienceOptions.cs` | 1 | 95 | 40 | 0 | 0 | 0 | The argument checks are most of what guard calls reach |
 | `ShardResilienceOptionsValidator.cs` | 1 | 95 | 15 | 0 | 0 | 0 | One null check; the branches are unit behaviour |
 | `ShardPipelineKey.cs`, `ShardResilienceErrorCodes.cs`, `ShardResilienceLogMessages.cs` | 2 | 0 | 0 | 0 | 0 | 0 | Record, constants and source-generated code |
-| `ShardFailurePredicate.cs` | 2 | 95 | 15 | 0 | 0 | 0 | Pure rules over outcomes; unit-driven, guard on its entry check |
-| `ShardResilienceTelemetry.cs` | 2 | 90 | 15 | 0 | 0 | 0 | Builder wiring; guard on its argument checks |
+| `ShardFailurePredicate.cs` | 2 | 95 | 15 | 0 | 0 | 0 | Pure rules over outcomes; `ShardOperationGuardGuardTests.cs` calls its argument checks |
+| `ShardResilienceTelemetry.cs` | 2 | 90 | 15 | 0 | 0 | 0 | Builder wiring; the same guard file calls its argument checks |
+| `IShardFaultClassifier.cs` | 1 | 0 | 0 | 0 | 0 | 0 | Interface only |
+| `SqlServerShardFaultClassifier.cs` (3) | 4, 5, 6 | 90 | 40 | 0 | 0 | 0 | A short lookup; the unit file of each PR covers the numbers, the guard file the null exception |
 | `ShardOperationGuard.cs` | 2, 3 | 95 | 25 | 30 | 40 | 75 (PR 3) | Unit covers the strategies; contract and property tests drive `ExecuteAsync`; integration arrives with PR 3 |
 | `ShardResilienceServiceCollectionExtensions.cs` | 2, 3 | 95 | 30 | 0 | 0 | 80 (PR 3) | Registration tests in PR 2; the integration run in PR 3 |
 | `ResilientShardedQueryExecutor.cs` | 3 | 95 | 30 | 30 | 0 | 80 | Guard reaches the constructor and null delegates; the PR carries the integration test |
 | `ShardResilienceMetrics.cs` | 9 | 90 | 15 | 0 | 0 | 0 | Constructor check; callbacks are unit behaviour |
 | `Shard*HealthCheck.cs` and their registration | 10 | 95 | 30 | 0 | 0 | 0 | Constructor checks and one healthy result |
-| The eight `FunctionalShardedRepository*` | 4 to 6; integration in 7 and 8 | 30 | 10 | 0 | 0 | 60 | The package defaults for unit and guard (EF Core's unit default is 40 and applies there); the CRUD paths are proven against real databases |
-| The eight `ShardingServiceCollectionExtensions.cs` | 4 to 6 | 30 | 10 | 0 | 0 | 0 | One added resolution line; the package defaults |
+| The eight `FunctionalShardedRepository*` | 4 to 6; integration in 7 and 8 | 10 | 10 | 0 | 0 | 60 | The unit tests mock the router and factory and reach the four single-shard paths and the helper, a small part of files that also hold aggregation and specification methods; these are proven against real databases. The PR measures and raises the number if its tests reach more |
+| The eight `ShardingServiceCollectionExtensions.cs` | 4 to 6 | 30 | 10 | 0 | 0 | 0 | The seam test resolves the repository through each registration; the guard file passes null `services` |
 
 ---
 
@@ -646,7 +671,7 @@ Each number is set in the pull request that carries its tests; where integration
 <summary>Full combined prompt for all phases</summary>
 
 ```text
-PROJECT CONTEXT: Encina, .NET 10 / C# 14, pre-1.0. #643 adds per-shard resilience on Encina.Resilience (#4380, prerequisite). Read the maintainer's answers to choices 1 to 5 and 10 to 12 first.
+PROJECT CONTEXT: Encina, .NET 10 / C# 14, pre-1.0. #643 adds per-shard resilience on Encina.Resilience (#4380, prerequisite). Read the maintainer's answers to choices 1 to 5 and 10 to 13 first.
 
 IMPLEMENTATION OVERVIEW: (1) core seam and options; (2) guard, failure predicate, telemetry and logs; (3) executor decorator; (4-6) seam in the eight repositories of the ten providers; (7-8) database, load and benchmark tests; (9) state and instruments; (10) health checks; (11) docs.
 
@@ -693,5 +718,5 @@ REFERENCE FILES: src/Encina/Sharding/Execution/; src/Encina.ADO.SqlServer/Shardi
 ## Next Steps
 
 1. Adversarial review of this plan.
-2. The maintainer answers choices 1 to 5 and 10 to 12.
+2. The maintainer answers choices 1 to 5 and 10 to 13.
 3. Brief PR 1 after #4380 has its option types.
