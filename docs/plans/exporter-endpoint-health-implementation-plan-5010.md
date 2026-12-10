@@ -2,8 +2,8 @@
 
 > **Issue**: [#5010](https://github.com/dlrivada/Encina/issues/5010)
 > **Type**: Feature (observability, health checks)
-> **Complexity**: Low-medium (one shared check extracted from the probe of #1049, three registrations, four pull requests of 9 to 14 files)
-> **Estimated Scope**: ~330 lines of production code + ~900 lines of tests, documentation and manifests, in four pull requests (H1 to H4)
+> **Complexity**: Low-medium (one shared check extracted from the probe of #1049, three registrations, five pull requests of 9 to 12 files)
+> **Estimated Scope**: ~330 lines of production code + ~1700 lines of tests, documentation and manifests, in five pull requests (H1a, H1b, H2, H3 and H4)
 > **Specification**: ADR-054 (settled points 1 and 2); ADR-062; `AGENTS.md` sections 3, 6 and 9
 > **Depends on**: [#1049](https://github.com/dlrivada/Encina/issues/1049) (the probe; plan on `main`, no code), [#613](https://github.com/dlrivada/Encina/issues/613) (Jaeger), [#614](https://github.com/dlrivada/Encina/issues/614) (Zipkin), [#182](https://github.com/dlrivada/Encina/issues/182) (Serilog sink); every plan is on `main` and no code of any of them is
 > **Related**: [#1043](https://github.com/dlrivada/Encina/issues/1043), [#622](https://github.com/dlrivada/Encina/issues/622), [#906](https://github.com/dlrivada/Encina/issues/906), [#180](https://github.com/dlrivada/Encina/issues/180)
@@ -15,13 +15,13 @@
 A failed export is silent: the OpenTelemetry SDK drops the batch and reports only through its self-diagnostics, so a dead collector or a firewall change shows up as "no traces in Jaeger". The plan of #1049 adds a reachability check for the one endpoint of `EncinaOpenTelemetryOptions`. The plans of #613, #614 and #182 add three more endpoints (the Jaeger OTLP exporter, the Zipkin exporter and the Serilog OTLP sink) that no check covers. This plan makes the probe of #1049 reusable and registers one check per configured exporter endpoint: `encina-jaeger-exporter`, `encina-zipkin-exporter` and `encina-serilog-otlp`.
 
 1. **One shared check, no copy.** `ExporterEndpointHealthCheck : IEncinaHealthCheck` takes a name, an already resolved `Uri` and `ExporterEndpointHealthCheckOptions` (`Timeout` 2 s, `DegradedThreshold` 500 ms, `FailureStatus`), opens a bounded TCP connection with a timeout from `TimeProvider`, and maps the outcome. The connect, timeout and outcome mapping move out of `OtlpExporterHealthCheck` (#1049) into one internal probe that both classes call: a behavior-preserving extraction proven by the tests of #1049 (Phase 1).
-2. **Three opt-in registrations.** `JaegerOptions`, `ZipkinOptions` and, for the Serilog sink, a registration method of its own, each gain `AddHealthCheck` (default `false`) and `ConfigureHealthCheck`. The endpoint is resolved through the same code path that configures the exporter, so the check probes the endpoint the exporter really uses, including a `ConfigureExporter` override and the SDK environment variables (Phases 2 to 4).
-3. **No telemetry of its own.** A result carries a fixed reason and the latency, never the endpoint (a URI can carry credentials). The per-check gauge is the publisher of #622.
+2. **Three opt-in registrations.** `JaegerOptions`, `ZipkinOptions` and, for the Serilog sink, a registration method of its own, each gain `AddHealthCheck` (default `false`) and `ConfigureHealthCheck`. The endpoint is resolved through the same code path that configures the exporter, so the check probes the endpoint the exporter really uses, including a `ConfigureExporter` override and the SDK environment variables (Phases 2 to 4). The flag is read at registration time by running the host's `configure` delegate once on a fresh options object (register row C14).
+3. **No telemetry of its own.** A result carries a fixed reason and the latency, never the endpoint (a URI can carry credentials). The shared check logs nothing (it lives in an assembly whose EventId range it cannot use, Phase 6); the per-check gauge is the publisher of #622.
 4. **What differs from the issue text.** The issue says the checks derive from `EncinaHealthCheck`; that base turns a caller's cancellation into `Unhealthy` (`src/Encina.Messaging/Health/EncinaHealthCheck.cs:81-83`), which the plan of #1049 avoids by implementing the interface directly (Design Choice 5). The three checks share one implementation type, and `TryAddEnumerable` deduplicates by implementation type, so a naive registration would silently drop two of them (register row C8).
 
 **Standards**: OTLP receiver ports (4317 gRPC, 4318 HTTP); Zipkin v2 span endpoint; `AGENTS.md` section 3 (credentials never printed, `EncinaError.Message` never reaches logs, registration completeness).
 
-**Estimated scope**: 4 pull requests, about 42 files in total (the per-pull-request table is in Research); every pull request builds and passes alone and stays under 15 files and 1500 lines.
+**Estimated scope**: 5 pull requests, about 53 files in total (the per-pull-request table is in Research, with every test file, manifest and changelog fragment counted); every pull request builds and passes alone and stays at 12 files or fewer and under 1500 lines.
 
 **Affected packages**: `Encina.Messaging` or `Encina.OpenTelemetry` (Design Choice 3), `Encina.OpenTelemetry` (Jaeger, folder `Jaeger/`, under the recommended Design Choice 1 of #613), `Encina.OpenTelemetry.Zipkin` (new package of #614), `Encina.Serilog.OpenTelemetry` (new package of #182).
 
@@ -29,10 +29,10 @@ A failed export is silent: the OpenTelemetry SDK drops the batch and reports onl
 
 **Not delivered, with the reason**: an HTTP probe of the backend health path (Design Choice 2, option B); a check for the Prometheus scrape endpoint of #180 (Prometheus pulls from the application, so there is no exporter endpoint to probe); per-signal `OTEL_EXPORTER_OTLP_*_ENDPOINT` variables (the plan of #1049 does not read them either).
 
-**What the code does today** (`origin/main` at `f482b2d36`):
+**What the code does today** (`origin/main` at `04ff8106a`):
 
 - `IEncinaHealthCheck` (`src/Encina.Messaging/Health/IEncinaHealthCheck.cs`) has `Name`, `Tags` (`IReadOnlyCollection<string>`) and `CheckHealthAsync(CancellationToken)`; `HealthStatus` orders `Unhealthy = 0`, `Degraded = 1`, `Healthy = 2` (`HealthCheckResult.cs`).
-- `AddEncinaHealthChecks` (`src/Encina.AspNetCore/Health/HealthCheckBuilderExtensions.cs:79-89`) adds one registration named `encina`, tagged `encina` and `ready` (`:32`), that wraps `GetServices<IEncinaHealthCheck>()` in `CompositeEncinaHealthCheck`; the composite takes the worst status (`CompositeEncinaHealthCheck.cs:63`) and maps `Degraded` and `Unhealthy` separately (`:87-91`). Inner `Tags` are not read by the composite, so what keeps an instance in rotation is the status the check returns, not its tags (Design Choice 1).
+- `AddEncinaHealthChecks` (`src/Encina.AspNetCore/Health/HealthCheckBuilderExtensions.cs:81-89`) adds one registration named `encina`, tagged `encina` and `ready` (`:32`), that wraps `GetServices<IEncinaHealthCheck>()` in `CompositeEncinaHealthCheck`; the composite takes the worst status (`CompositeEncinaHealthCheck.cs:63`) and maps `Degraded` and `Unhealthy` separately (`:87-92`). Inner `Tags` are not read by the composite, so what keeps an instance in rotation is the status the check returns, not its tags (Design Choice 1). The composite awaits its inner checks one after the other, so with the OTLP check and the three of this plan enabled and a dead network one readiness request costs up to four times `Timeout` (8 s at the default); the READMEs say so and a host can lower `Timeout` (Phase 8).
 - `AddEncinaOutbox` (`HealthCheckBuilderExtensions.cs:108-131`) is the precedent for a check that must not affect readiness (`CombineTagsWithoutReady`, `DefaultTagsWithoutReady` at `:38`).
 - `Encina.OpenTelemetry` has no `IEncinaHealthCheck` implementation today (its two checks are `IHealthCheck`) and no Jaeger, Zipkin or Serilog code; `Encina.Messaging` references only `Encina` and three Microsoft abstraction packages (`src/Encina.Messaging/Encina.Messaging.csproj`).
 - `tests/Encina.UnitTests/Messaging/Health/HealthCheckExceptionMessageLeakStaticScanTests.cs` scans checks for exception messages that reach results; the new check must pass it.
@@ -48,14 +48,14 @@ A failed export is silent: the OpenTelemetry SDK drops the batch and reports onl
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `Degraded` by default; `FailureStatus` on the options makes it `Unhealthy` per deployment** | Lost telemetry never takes an instance out of rotation: the composite is tagged `ready` and the worst status wins (`CompositeEncinaHealthCheck.cs:63`), so one `Unhealthy` inner check turns the whole `encina` registration `Unhealthy` | Differs on purpose from the OTLP check of #1049, which reports `Unhealthy` on a refusal, a DNS failure or a timeout; an operator who wants an alarm must alert on `Degraded` or set the option |
+| **A) `Degraded` by default; `FailureStatus` on the options makes it `Unhealthy` per deployment** | Lost telemetry never takes an instance out of rotation: the composite is tagged `ready` and the worst status wins (`CompositeEncinaHealthCheck.cs:63`), so one `Unhealthy` inner check turns the whole `encina` registration `Unhealthy` | Differs on purpose from the OTLP check of #1049, whose refusal, DNS failure and timeout are fixed `Unhealthy` (its register row C4 and Phase 3 task 4), unless the maintainer extends `FailureStatus` to it; an operator who wants an alarm must alert on `Degraded` or set the option |
 | **B) `Unhealthy` by default** | One rule for all four exporter checks; a missing backend is loud | A dead Jaeger or Zipkin, which is observability and not the product, can drain every pod behind a readiness probe |
 
 ### Chosen Option: **A — `Degraded` default** (recommended, pending the maintainer)
 
 ### Rationale
 
-- A wins for a typical deployment where the trace backend is not part of the service level; B wins where missing traces is an incident (a regulated environment that must prove its audit trail is exported) and the platform restarts or removes an instance on `Unhealthy`. The property exists either way, so the answer changes only the default; the plan of #1049 asks the maintainer the same question for the OTLP check, and the two answers should be given together.
+- A wins for a typical deployment where the trace backend is not part of the service level; B wins where missing traces is an incident (a regulated environment that must prove its audit trail is exported) and the platform restarts or removes an instance on `Unhealthy`. The property exists either way, so the answer changes only the default. The plan of #1049 does not ask this question (its OTLP check is `Unhealthy`, fixed), so this choice also decides whether the OTLP check gets the same `FailureStatus` property: without it the four exporter checks have two defaults (three `Degraded`, one `Unhealthy`); with it the answer applies to all four and #1049 gains one option when its code is written.
 
 **Class:** Dilemma
 
@@ -131,7 +131,7 @@ A failed export is silent: the OpenTelemetry SDK drops the batch and reports onl
 | Option | Pros | Cons |
 |--------|------|------|
 | **A) `IEncinaHealthCheck`, implemented directly (the issue's registration through `AddEncinaHealthChecks` still works)** | A caller's cancellation propagates and only the probe's own timeout is a failure (register row C4 of #1049); no extra code | Does not use the base class the issue names; differs from the 14 checks that derive from it |
-| **B) Derive from `EncinaHealthCheck`** (the issue text) | Name and tag handling and the exception-type-only result for free (`EncinaHealthCheck.cs:84-93`) | The base returns `Unhealthy` for a cancelled call (`:81-83`), so a shutdown or a client abort reads as an exporter failure, and ignores `FailureStatus` |
+| **B) Derive from `EncinaHealthCheck`** (the issue text) | Name and tag handling and the exception-type-only result for free (`EncinaHealthCheck.cs:85-93`) | The base returns `Unhealthy` for a cancelled call (`:81-83`), so a shutdown or a client abort reads as an exporter failure, and ignores `FailureStatus` |
 | **C) Microsoft `IHealthCheck` registered by the host** | Plain `AddHealthChecks()` works | The flags cannot register the checks; the issue says `IEncinaHealthCheck` |
 
 ### Chosen Option: **A — direct `IEncinaHealthCheck`** (recommended, pending the maintainer)
@@ -144,45 +144,68 @@ A failed export is silent: the OpenTelemetry SDK drops the batch and reports onl
 
 </details>
 
+<details>
+<summary><strong>6. The options type of the shared check</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) A new public `ExporterEndpointHealthCheckOptions` (`Timeout`, `DegradedThreshold`, `FailureStatus`) next to the shared check, with the defaults and rules of `OtlpHealthCheckOptions`** | The shared check in `Encina.Messaging` (Design Choice 3, option B) can use it, because `Encina.Messaging` cannot reference `Encina.OpenTelemetry`; `FailureStatus` has a place without touching the OTLP options | A second public options type with two identical properties in two packages, and a deviation from the issue text, which says the timeout and thresholds come from `OtlpHealthCheckOptions` |
+| **B) Reuse `OtlpHealthCheckOptions` of #1049 as the issue says, adding `FailureStatus` to it** | One options type for all four checks; the issue text is followed | The type is planned in `Encina.OpenTelemetry`; under Design Choice 3 option B it would have to move to `Encina.Messaging` (changing the planned home of #1049's type) or the shared check would move to `Encina.OpenTelemetry` (Design Choice 3 option A); `ProbeHttpEndpoint` of that type means nothing for Jaeger, Zipkin and the sink |
+
+### Chosen Option: **A — a new options type** (recommended, pending the maintainer)
+
+### Rationale
+
+- A wins when the shared check lives in `Encina.Messaging`; B wins when the maintainer picks Design Choice 3 option A and wants a single options type, in which case `ProbeHttpEndpoint` is documented as OTLP-only. The two choices are answered together.
+
+**Class:** Dilemma
+
+</details>
+
 ### Register of defaults and semantics
 
 | Id | Choice | Class | Settled by | Verified |
 |----|--------|-------|------------|----------|
-| C1 | Names are the lowercase kebab-case constants `encina-jaeger-exporter`, `encina-zipkin-exporter` and `encina-serilog-otlp`; `Tags` is the static array `["encina", "observability"]` (no `ready`, because the composite ignores inner tags: the status carries the readiness effect, Design Choice 1) | Trivial | `src/Encina.Messaging/Health/IEncinaHealthCheck.cs` (the `Name` documentation asks for kebab-case); issue #5010, Alternatives Considered 4 | |
-| C2 | No new `EncinaError` code and no ADR-062 `ErrorCategory`: the check returns a `HealthCheckResult` | Settled | ADR-062 (a category is chosen where an error is created); issue #5010, Alternatives Considered 3 | |
-| C3 | The endpoint is never put in the result data, the description, a tag or a log: a URI can carry user information or a token in its query; a result carries the fixed reason (`refused`, `dns`, `timeout`, `endpoint`, `error`) and the latency in milliseconds | Settled | `AGENTS.md` section 3 (credentials never printed; `EncinaError.Message` and exception messages never reach results); ADR-054 settled point 2; plan #1049 register row C3 | |
-| C4 | An exception inside the probe becomes the failure status with only `ex.GetType().Name`; nothing else of it is attached | Settled | `AGENTS.md` section 3 (`EncinaError.Message` and exception messages never reach health-check results); `tests/Encina.UnitTests/Messaging/Health/HealthCheckExceptionMessageLeakStaticScanTests.cs` | |
-| C5 | Opt-in: `AddHealthCheck` is `false` by default on `JaegerOptions`, `ZipkinOptions` and the Serilog registration; nothing is probed unless a host asks | Trivial | `AGENTS.md` section 1 (pay-for-what-you-use, every feature opt-in); plan #1049 Summary item 3 (`AddOtlpHealthCheck` default `false`) | |
-| C6 | The endpoint is resolved once, through the same code that configures the exporter (a fresh `OtlpExporterOptions`, `ZipkinExporterOptions` or `BatchedOpenTelemetrySinkOptions` passed through the protocol defaults and then `ConfigureExporter` or `ConfigureSink`), so the check probes what the exporter uses; the factory of a singleton runs once, which caches it | Trivial | Plan #1049 register row C7 (resolve once and cache); plans #613 Phase 1 task 3 and #614 Phase 1 task 2 (the configuration lambda is the single place that sets the endpoint) | |
-| C7 | An endpoint that cannot be resolved or parsed (no host, a scheme without a port) returns the failure status with reason `endpoint`, never `Healthy`; the startup validators of the three helpers already reject relative URIs and user info, so this path is the environment-variable edge | Trivial | Plan #1049 Phase 3 task 4 (an unresolvable endpoint is a failure, never `Healthy`); issue #5010 acceptance criterion 1 | |
-| C8 | The three checks do not share a concrete registered type: each helper declares an `internal sealed` subclass (`JaegerEndpointHealthCheck`, `ZipkinEndpointHealthCheck`, `SerilogSinkEndpointHealthCheck`) and registers it through the shared `AddEncinaExporterEndpointHealthCheck<TCheck>`, which does `TryAddEnumerable(ServiceDescriptor.Singleton<IEncinaHealthCheck, TCheck>(factory))` (the typed descriptor); `TryAddEnumerable` deduplicates by service type and implementation type, so three registrations of one implementation type would keep only the first, and a second call of a helper must add nothing | Trivial | `AGENTS.md` section 3 (registration completeness); plan #1049 register row C8 (the typed descriptor and `TryAddEnumerable`) | |
-| C9 | The timeout and thresholds use the defaults and the validation rules of `OtlpHealthCheckOptions` of #1049 (`Timeout` 2 s, `DegradedThreshold` 500 ms, `DegradedThreshold` less than `Timeout`, both positive), in a new `ExporterEndpointHealthCheckOptions` because the new `FailureStatus` has no place in the OTLP options (whose failure is `Unhealthy`); an internal `IValidateOptions` validator with `ValidateOnStart` is the startup gate | Trivial | Issue #5010, Proposed Solution (the timeout and thresholds come from the options of #1049, not from `ProviderHealthCheckOptions`); plan #1049 register row C11 | |
-| C10 | The registration lives in each helper, not in `Encina.AspNetCore`: `AddEncinaHealthChecks` already surfaces every registered `IEncinaHealthCheck` through the composite, so `Encina.AspNetCore` does not change | Settled | `src/Encina.AspNetCore/Health/HealthCheckBuilderExtensions.cs:79-89` | |
-| C11 | No tenant tag and no tenant-qualified id: the checks are infrastructure-wide and carry no tenant data | Settled | ADR-054 D4 (a tenant tag exists only where tenant data exists); plan #1049 register row C9 | |
+| C1 | Names are the lowercase kebab-case constants `encina-jaeger-exporter`, `encina-zipkin-exporter` and `encina-serilog-otlp`; `Tags` is the static array `["encina", "observability"]` (no `ready`, because the composite ignores inner tags: the status carries the readiness effect, Design Choice 1) | Trivial | `src/Encina.Messaging/Health/IEncinaHealthCheck.cs` (the `Name` documentation asks for kebab-case); issue #5010, Alternatives Considered 4 | **Verified:** adversarial-reviewer 2026-12-10 |
+| C2 | No new `EncinaError` code and no ADR-062 `ErrorCategory`: the check returns a `HealthCheckResult` | Settled | ADR-062 (a category is chosen where an error is created); issue #5010, Alternatives Considered 3 | **Verified:** adversarial-reviewer 2026-12-10 |
+| C3 | The endpoint is never put in the result data or the description (the check sets no tag and logs nothing): a URI can carry user information or a token in its query; a result carries the fixed reason (`refused`, `dns`, `timeout`, `endpoint`, `error`) and the latency in milliseconds | Trivial | Plan #1049 register row C3 (the endpoint is never reported); `AGENTS.md` section 3 (credentials never printed) | |
+| C4 | An exception inside the probe, other than the caller's cancellation, becomes the failure status with reason `error`; neither the exception message nor its type name is put in the result data or the description | Settled | `AGENTS.md` section 3 (`EncinaError.Message` and exception messages never reach health-check results); `tests/Encina.UnitTests/Messaging/Health/HealthCheckExceptionMessageLeakStaticScanTests.cs` | **Verified:** adversarial-reviewer 2026-12-10 |
+| C5 | Opt-in: `AddHealthCheck` is `false` by default on `JaegerOptions`, `ZipkinOptions` and the Serilog registration; nothing is probed unless a host asks | Trivial | `AGENTS.md` section 1 (pay-for-what-you-use, every feature opt-in); plan #1049 Summary item 3 (`AddOtlpHealthCheck` default `false`) | **Verified:** adversarial-reviewer 2026-12-10 |
+| C6 | The endpoint is resolved once, through the same code that configures the exporter (a fresh `OtlpExporterOptions`, `ZipkinExporterOptions` or `BatchedOpenTelemetrySinkOptions` passed through the protocol defaults and then `ConfigureExporter` or `ConfigureSink`), so the check probes what the exporter uses; the factory of a singleton runs once, which caches it; whether the check is registered at all is decided by C14 | Trivial | Plan #1049 register row C7 (resolve once and cache); plans #613 Phase 1 task 3 and #614 Phase 1 task 2 (the configuration lambda is the single place that sets the endpoint) | |
+| C7 | An endpoint that cannot be probed (not absolute, an empty `DnsSafeHost`, a scheme other than `http` or `https`, for which `Uri.Port` is -1) returns the failure status with reason `endpoint`, never `Healthy`; for `http` and `https` the `Uri` supplies the default port (80 and 443), so a missing port is not an error; the probe is given `Uri.DnsSafeHost` (not `Host`, which brackets an IPv6 literal) and `Uri.Port`; the startup validators of the three helpers already reject relative URIs and user info, so this path is the environment-variable edge | Trivial | Plan #1049 Phase 3 task 4 (an unresolvable endpoint is a failure, never `Healthy`); issue #5010 acceptance criterion 1 | **Verified:** adversarial-reviewer 2026-12-10 |
+| C8 | The three checks do not share a concrete registered type: each helper declares an `internal sealed` subclass (`JaegerEndpointHealthCheck`, `ZipkinEndpointHealthCheck`, `SerilogSinkEndpointHealthCheck`) and registers it through the shared `AddEncinaExporterEndpointHealthCheck<TCheck>`, which does `TryAddEnumerable(ServiceDescriptor.Singleton<IEncinaHealthCheck, TCheck>(factory))` (the typed descriptor); `TryAddEnumerable` deduplicates by service type and implementation type, so three registrations of one implementation type would keep only the first, and a second call of a helper must add nothing | Trivial | `AGENTS.md` section 3 (registration completeness); plan #1049 register row C8 (the typed descriptor and `TryAddEnumerable`) | **Verified:** adversarial-reviewer 2026-12-10 |
+| C9 | The defaults and validation rules are those of `OtlpHealthCheckOptions` of #1049 (`Timeout` 2 s, `DegradedThreshold` 500 ms, both positive, `DegradedThreshold` less than `Timeout`) plus `FailureStatus` of `Unhealthy` or `Degraded`; an internal `IValidateOptions` validator with `ValidateOnStart` is the startup gate and the check's constructor repeats the range checks; which options type carries them is Design Choice 6 | Trivial | Plan #1049 register row C11 (the same rules and gate); issue #5010, Proposed Solution (the timeout and thresholds come from the options of #1049, not from `ProviderHealthCheckOptions`) | |
+| C10 | The registration lives in each helper, not in `Encina.AspNetCore`: `AddEncinaHealthChecks` already surfaces every registered `IEncinaHealthCheck` through the composite, so `Encina.AspNetCore` does not change | Settled | `src/Encina.AspNetCore/Health/HealthCheckBuilderExtensions.cs:81-89` | **Verified:** adversarial-reviewer 2026-12-10 |
+| C11 | No tenant tag and no tenant-qualified id: the checks are infrastructure-wide and carry no tenant data | Settled | ADR-054 D4 (a tenant tag exists only where tenant data exists); plan #1049 register row C9 | **Verified:** adversarial-reviewer 2026-12-10 |
+| C13 | Under Design Choice 3 option B, `ExporterEndpointProbe` stays `internal static` in `Encina.Messaging` and `Encina.OpenTelemetry` is added to the `InternalsVisibleTo` list of `Encina.Messaging.csproj` (which today names only the test projects and the store provider assemblies), so `OtlpExporterHealthCheck` can call it; the Zipkin and Serilog packages use the public check and need no access; under option A the probe is internal to `Encina.OpenTelemetry` and nothing is added | Trivial | `src/Encina.Messaging/Encina.Messaging.csproj` (the existing `InternalsVisibleTo` entries are the precedent for friend assemblies) | |
+| C14 | `AddHealthCheck` is a registration-time decision, but `AddEncinaJaeger` and `AddEncinaZipkin` read their validated options lazily from the service provider: each helper invokes the host's `configure` delegate once on a fresh options object at registration time to read the flag (the same delegate is also passed to `services.Configure`), so it runs twice and must be free of side effects, which the XML documentation of the delegate parameter states; with the flag off nothing is registered, and a test asserts the delegate runs exactly twice with the flag on and off | Trivial | Plan #182 Phase 2 task 4 (`AddEncinaSerilog` invokes `configure` once on fresh options at registration time to read `EnableRequestLogging`, the action being side-effect free) | |
 | C12 | New public names: `ExporterEndpointHealthCheck`, `ExporterEndpointHealthCheckOptions`, `AddEncinaExporterEndpointHealthCheck`, the `AddHealthCheck` and `ConfigureHealthCheck` properties of `JaegerOptions` and `ZipkinOptions`, and `AddEncinaSerilogSinkHealthCheck` | Dilemma (recommended, pending the maintainer) | Public surface; the names follow `AddOtlpHealthCheck` and `ConfigureOtlpHealthCheck` of #1049; the alternative is one `WithEncinaExporterHealthChecks` on `OpenTelemetryBuilder` | |
 
 ---
 
 ## Implementation Phases
 
-Four pull requests, in order: **H1** (Phase 1, after the code of #1049), **H2** (Phase 2, after H1 and the code of #613), **H3** (Phase 3, after H1 and the code of #614) and **H4** (Phase 4, after H1 and the code of #182 S4). Phases 5 to 8 are carried by each pull request: its cross-cutting checks, observability change, tests and documentation. Each pull request stays under 15 files and 1500 lines.
+Five pull requests, in order: **H1a** (Phase 1, the check and the probe, after the code of #1049), **H1b** (Phase 1, options validation and the registration extension, after H1a), **H2** (Phase 2, after H1b and the code of #613), **H3** (Phase 3, after H1b and the code of #614) and **H4** (Phase 4, after H1b and the code of #182 S4). Phases 5 to 8 are carried by each pull request: its cross-cutting checks, tests and documentation (Phase 6 changes no code). Each pull request stays at 12 files or fewer and under 1500 lines; the file counts include every test file, manifest and changelog fragment (Research).
 
-### Phase 1: The Shared Check, Options and Probe (pull request H1)
+### Phase 1: The Shared Check, Options and Probe (pull requests H1a and H1b)
 
-> **Goal**: One reusable check and one probe; `OtlpExporterHealthCheck` calls the same probe, with its behavior unchanged.
+> **Goal**: One reusable check and one probe; `OtlpExporterHealthCheck` calls the same probe, with its behavior unchanged. H1a: tasks 1 to 6 and 9. H1b: tasks 7, 8 and 10.
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
 1. **Gate**: confirm `OtlpExporterHealthCheck`, `OtlpHealthCheckOptions` and the probe delegate of #1049 exist on `main`; if not, stop and report
-2. **`src/Encina.Messaging/Health/ExporterEndpointProbe.cs`** (new, `internal static`; Design Choice 3, option B) — the connect, timeout and outcome mapping moved out of `OtlpExporterHealthCheck`: `Task<ProbeOutcome> ProbeAsync(string host, int port, TimeSpan timeout, TimeProvider timeProvider, CancellationToken cancellationToken)`; a linked token from `timeProvider.CreateCancellationTokenSource(timeout)`; latency from `GetTimestamp` and `GetElapsedTime`; `SocketError` mapped to `refused`, `dns` or `error`; the caller's cancellation rethrown, the probe's own timeout mapped to `timeout`; `InternalsVisibleTo` for the three test assemblies exists on the project
-3. **`ExporterEndpointHealthCheckOptions.cs`** (new, public sealed) — `TimeSpan Timeout = 2 s`, `TimeSpan DegradedThreshold = 500 ms`, `HealthStatus FailureStatus = HealthStatus.Degraded` (Design Choice 1); XML docs
-4. **`ExporterEndpointHealthCheckOptionsValidator.cs`** (new, `internal sealed`, `IValidateOptions<ExporterEndpointHealthCheckOptions>`) — the rules of C9; messages name the property, never a value; `FailureStatus` must be `Unhealthy` or `Degraded` (a `Healthy` failure status would hide the failure)
-5. **`ExporterEndpointHealthCheck.cs`** (new, public non-sealed, `IEncinaHealthCheck`) — constructor `(string name, Uri endpoint, ExporterEndpointHealthCheckOptions options, TimeProvider? timeProvider = null, ILogger? logger = null)` with `ArgumentException.ThrowIfNullOrWhiteSpace(name)`, `ArgumentNullException.ThrowIfNull` for `endpoint` and `options`, the range checks of C9 (`ArgumentOutOfRangeException`); `Name`, `Tags` (the static array of C1, instance property); `CheckHealthAsync(CancellationToken)` split into `ResolveTarget`, `ProbeAsync` and `Classify` so each method stays at CRAP 10 or below; reachable within the threshold is `Healthy`, slower is `Degraded`, refused, DNS, timeout and an unusable endpoint are `FailureStatus` (C7); the result data holds `reason` and `latencyMs` only (C3)
+2. **`src/Encina.Messaging/Health/ExporterEndpointProbe.cs`** (new, `internal static`; Design Choice 3, option B) — the connect, timeout and outcome mapping moved out of `OtlpExporterHealthCheck`: `Task<ProbeOutcome> ProbeAsync(string host, int port, TimeSpan timeout, TimeProvider timeProvider, CancellationToken cancellationToken)`, called with `Uri.DnsSafeHost` and `Uri.Port` (C7); a linked token from `timeProvider.CreateCancellationTokenSource(timeout)`; latency from `GetTimestamp` and `GetElapsedTime`; `SocketError` mapped to `refused`, `dns` or `error`; the caller's cancellation rethrown, the probe's own timeout mapped to `timeout`; the project already grants `InternalsVisibleTo` to the three test assemblies, and **`Encina.Messaging.csproj`** gains an `InternalsVisibleTo` entry for `Encina.OpenTelemetry` so that `OtlpExporterHealthCheck` can call the probe (C13)
+3. **`ExporterEndpointHealthCheckOptions.cs`** (new, public sealed; Design Choice 6, option A) — `TimeSpan Timeout = 2 s`, `TimeSpan DegradedThreshold = 500 ms`, `HealthStatus FailureStatus = HealthStatus.Degraded` (Design Choice 1); XML docs
+4. **`ExporterEndpointHealthCheckOptionsValidator.cs`** (new in H1b, `internal sealed`, `IValidateOptions<ExporterEndpointHealthCheckOptions>`) — the rules of C9; messages name the property, never a value; `FailureStatus` must be `Unhealthy` or `Degraded` (a `Healthy` failure status would hide the failure)
+5. **`ExporterEndpointHealthCheck.cs`** (new, public non-sealed, `IEncinaHealthCheck`) — constructor `(string name, Uri endpoint, ExporterEndpointHealthCheckOptions options, TimeProvider? timeProvider = null)` (no logger: the check logs nothing, Phase 6) with `ArgumentException.ThrowIfNullOrWhiteSpace(name)`, `ArgumentNullException.ThrowIfNull` for `endpoint` and `options`, the range checks of C9 (`ArgumentOutOfRangeException`); `Name`, `Tags` (the static array of C1, instance property); `CheckHealthAsync(CancellationToken)` split into `ResolveTarget`, `ProbeAsync` and `Classify` so each method stays at CRAP 10 or below; reachable within the threshold is `Healthy`, slower is `Degraded`, refused, DNS, timeout and an unusable endpoint are `FailureStatus` (C7); the result data holds `reason` and `latencyMs` only (C3)
 6. **`src/Encina.OpenTelemetry/Health/OtlpExporterHealthCheck.cs`** (modify, the file of #1049) — delegate to `ExporterEndpointProbe`; the tests of #1049 must pass unchanged
-7. **`ExporterEndpointHealthCheckServiceCollectionExtensions.cs`** (new, public static; the three helpers live in other assemblies, so the registration cannot be internal) — `AddEncinaExporterEndpointHealthCheck<TCheck>(this IServiceCollection services, string name, Action<ExporterEndpointHealthCheckOptions>? configure, Func<IServiceProvider, ExporterEndpointHealthCheckOptions, TCheck> factory) where TCheck : ExporterEndpointHealthCheck`: `ArgumentNullException.ThrowIfNull` for `services` and `factory`, `ArgumentException.ThrowIfNullOrWhiteSpace(name)`; named options (`AddOptions<ExporterEndpointHealthCheckOptions>(name).Configure(...)`, one instance per check so Jaeger and Zipkin keep their own thresholds) with the internal validator and `ValidateOnStart`; the typed `TryAddEnumerable(ServiceDescriptor.Singleton<IEncinaHealthCheck, TCheck>(sp => factory(sp, options)))` of C8, the options read from `IOptionsMonitor<ExporterEndpointHealthCheckOptions>.Get(name)`
-8. **`Encina.Messaging.csproj`** (modify) — `Microsoft.Extensions.Options` `PackageReference` for the validator (the version is pinned in `Directory.Packages.props`); **`PublicAPI.Unshipped.txt`** and **`.github/coverage-manifest/Encina.Messaging.json`** through `mechanical-fixer`
-9. **Tests**: see Phase 7
+7. **`ExporterEndpointHealthCheckServiceCollectionExtensions.cs`** (new in H1b, public static; the three helpers live in other assemblies, so the registration cannot be internal) — `AddEncinaExporterEndpointHealthCheck<TCheck>(this IServiceCollection services, string name, Action<ExporterEndpointHealthCheckOptions>? configure, Func<IServiceProvider, ExporterEndpointHealthCheckOptions, TCheck> factory) where TCheck : ExporterEndpointHealthCheck`: `ArgumentNullException.ThrowIfNull` for `services` and `factory`, `ArgumentException.ThrowIfNullOrWhiteSpace(name)`; named options (`AddOptions<ExporterEndpointHealthCheckOptions>(name).Configure(...)`, one instance per check so Jaeger and Zipkin keep their own thresholds) with the internal validator and `ValidateOnStart`; the typed `TryAddEnumerable(ServiceDescriptor.Singleton<IEncinaHealthCheck, TCheck>(sp => factory(sp, options)))` of C8, the options read from `IOptionsMonitor<ExporterEndpointHealthCheckOptions>.Get(name)`
+8. **`Encina.Messaging.csproj`** (modify in H1b) — `Microsoft.Extensions.Options` `PackageReference` for the validator and the registration (the version is pinned in `Directory.Packages.props`)
+9. **PublicAPI** (`src/Encina.Messaging/PublicAPI.Unshipped.txt`), **manifest** (`.github/coverage-manifest/Encina.Messaging.json`), and the load and benchmark justification files, in each pull request for the members it adds, through `mechanical-fixer` (the justification files in H1a)
+10. **Tests**: see Phase 7; neither pull request carries a changelog fragment, because nothing is user-visible until H2 registers a check
 
 </details>
 
@@ -197,9 +220,9 @@ with a TCP probe; this phase extracts that probe so the Jaeger, Zipkin and Seril
 
 TASK:
 1. Move the connect, timeout and outcome mapping of OtlpExporterHealthCheck into internal static ExporterEndpointProbe; the OTLP check calls it and its tests pass unchanged.
-2. Add ExporterEndpointHealthCheckOptions (Timeout 2 s, DegradedThreshold 500 ms, FailureStatus Degraded), its internal validator, ExporterEndpointHealthCheck
-   (constructor name, Uri, options, TimeProvider?, ILogger?) and the public AddEncinaExporterEndpointHealthCheck<TCheck> registration (named options, ValidateOnStart,
-   typed TryAddEnumerable descriptor).
+2. Add ExporterEndpointHealthCheckOptions (Timeout 2 s, DegradedThreshold 500 ms, FailureStatus Degraded) and ExporterEndpointHealthCheck (constructor name, Uri, options,
+   TimeProvider?; no logger) in H1a; in H1b add the internal validator and the public AddEncinaExporterEndpointHealthCheck<TCheck> registration (named options,
+   ValidateOnStart, typed TryAddEnumerable descriptor). Add Encina.OpenTelemetry to the InternalsVisibleTo list of Encina.Messaging.csproj (H1a).
 3. Reachable and fast is Healthy, slower than DegradedThreshold is Degraded, refused, DNS, timeout and an unusable endpoint return FailureStatus.
 
 KEY RULES:
@@ -224,9 +247,9 @@ REFERENCE FILES:
 <summary><strong>Tasks</strong></summary>
 
 1. **Gate**: `AddEncinaJaeger`, `JaegerOptions` and `JaegerDefaults` of #613 are on `main`
-2. **`JaegerOptions.cs`** (modify) — `bool AddHealthCheck { get; set; } = false` and `Action<ExporterEndpointHealthCheckOptions>? ConfigureHealthCheck { get; set; }` with XML docs
-3. **`JaegerServiceCollectionExtensions.cs`** (modify) — extract the lambda that sets `Endpoint`, `Protocol` and runs `ConfigureExporter` into one `internal static void ApplyExporterOptions(JaegerOptions, OtlpExporterOptions)` used by the exporter registration and by the check (C6); when `AddHealthCheck`, call `AddEncinaExporterEndpointHealthCheck<JaegerEndpointHealthCheck>` (name `encina-jaeger-exporter`, `internal sealed class JaegerEndpointHealthCheck : ExporterEndpointHealthCheck`), whose factory builds the check from the validated `JaegerOptions` and a fresh `OtlpExporterOptions` passed through `ApplyExporterOptions`
-4. **PublicAPI** and **manifest** through `mechanical-fixer`; **changelog** `changelog.d/5010-jaeger-exporter-health-check.added.md` through `mechanical-fixer`
+2. **`JaegerOptions.cs`** (modify) — `bool AddHealthCheck { get; set; } = false` and `Action<ExporterEndpointHealthCheckOptions>? ConfigureHealthCheck { get; set; }` with XML docs; **`JaegerEndpointHealthCheck.cs`** (new, `internal sealed class JaegerEndpointHealthCheck : ExporterEndpointHealthCheck`, name `encina-jaeger-exporter`, C8)
+3. **`JaegerServiceCollectionExtensions.cs`** (modify) — read the flag at registration time by invoking `configure` once on a fresh `JaegerOptions` (C14; the XML documentation of `configure` says it must be free of side effects); extract the lambda that sets `Endpoint`, `Protocol` and runs `ConfigureExporter` into one `internal static void ApplyExporterOptions(JaegerOptions, OtlpExporterOptions)` used by the exporter registration and by the check (C6); when `AddHealthCheck`, call `AddEncinaExporterEndpointHealthCheck<JaegerEndpointHealthCheck>` (name `encina-jaeger-exporter`, `internal sealed class JaegerEndpointHealthCheck : ExporterEndpointHealthCheck`), whose factory builds the check from the validated `JaegerOptions` and a fresh `OtlpExporterOptions` passed through `ApplyExporterOptions`
+4. **PublicAPI**, **manifest** (`Encina.OpenTelemetry.json`; and `Encina.Messaging.json`, where the integration target of `Health/ExporterEndpointHealthCheck.cs` is raised to 50 now that a real-container test exists, never lowered) through `mechanical-fixer`; **changelog** `changelog.d/5010-jaeger-exporter-health-check.added.md` through `mechanical-fixer`
 5. **Tests**: see Phase 7
 
 </details>
@@ -236,7 +259,7 @@ REFERENCE FILES:
 
 ```text
 CONTEXT:
-Issue #5010 plan docs/plans/exporter-endpoint-health-implementation-plan-5010.md, phase 2. H1 added ExporterEndpointHealthCheck and its options.
+Issue #5010 plan docs/plans/exporter-endpoint-health-implementation-plan-5010.md, phase 2. H1a and H1b added ExporterEndpointHealthCheck, its options and the registration extension.
 AddEncinaJaeger (#613) registers a traces-only OTLP exporter under the name EncinaJaeger, with a default endpoint per protocol and a ConfigureExporter escape hatch.
 
 TASK:
@@ -264,8 +287,8 @@ REFERENCE FILES:
 <summary><strong>Tasks</strong></summary>
 
 1. **Gate**: `AddEncinaZipkin` and `ZipkinOptions` of #614 are on `main`
-2. **`ZipkinOptions.cs`** (modify) — `AddHealthCheck` and `ConfigureHealthCheck` as in Phase 2
-3. **`ServiceCollectionExtensions.cs`** of `Encina.OpenTelemetry.Zipkin` (modify) — one internal `ApplyExporterOptions(ZipkinOptions, ZipkinExporterOptions)` shared by the exporter and the check; the check resolves `ZipkinExporterOptions.Endpoint` from a fresh options object, which keeps the SDK default and the environment variable `OTEL_EXPORTER_ZIPKIN_ENDPOINT` when `ZipkinOptions.Endpoint` is null (a unit test sets the variable and asserts the probed endpoint, because the environment read in the options constructor is assumed here and not verified); register `internal sealed class ZipkinEndpointHealthCheck` (name `encina-zipkin-exporter`) through `AddEncinaExporterEndpointHealthCheck<ZipkinEndpointHealthCheck>` as in C8
+2. **`ZipkinOptions.cs`** (modify) — `AddHealthCheck` and `ConfigureHealthCheck` as in Phase 2; **`ZipkinEndpointHealthCheck.cs`** (new, internal, C8)
+3. **`ServiceCollectionExtensions.cs`** of `Encina.OpenTelemetry.Zipkin` (modify) — read the flag by invoking `configure` once on a fresh `ZipkinOptions` (C14); one internal `ApplyExporterOptions(ZipkinOptions, ZipkinExporterOptions)` shared by the exporter and the check; the check resolves `ZipkinExporterOptions.Endpoint` from a fresh options object, which keeps the SDK default and the environment variable `OTEL_EXPORTER_ZIPKIN_ENDPOINT` when `ZipkinOptions.Endpoint` is null (a unit test sets the variable and asserts the probed endpoint, because the environment read in the options constructor is assumed here and not verified); register `ZipkinEndpointHealthCheck` (name `encina-zipkin-exporter`) through `AddEncinaExporterEndpointHealthCheck<ZipkinEndpointHealthCheck>` as in C8
 4. **PublicAPI**, **manifest** (`.github/coverage-manifest/Encina.OpenTelemetry.Zipkin.json`) and **changelog** `changelog.d/5010-zipkin-exporter-health-check.added.md` through `mechanical-fixer`
 5. **Tests**: see Phase 7
 
@@ -276,7 +299,7 @@ REFERENCE FILES:
 
 ```text
 CONTEXT:
-Issue #5010 plan docs/plans/exporter-endpoint-health-implementation-plan-5010.md, phase 3. H1 added the shared check; H2 did the same for Jaeger.
+Issue #5010 plan docs/plans/exporter-endpoint-health-implementation-plan-5010.md, phase 3. H1a and H1b added the shared check; H2 did the same for Jaeger.
 AddEncinaZipkin (#614) registers a traces-only Zipkin exporter under the name EncinaZipkin; a null Endpoint keeps the SDK default and OTEL_EXPORTER_ZIPKIN_ENDPOINT.
 
 TASK:
@@ -304,7 +327,7 @@ REFERENCE FILES:
 <summary><strong>Tasks</strong></summary>
 
 1. **Gate**: `EncinaOtlpSinkOptions`, `WriteTo.EncinaOpenTelemetry` and the sink mapping of #182 S4 are on `main`; if #182 Design Choice 4 picked option B (no sink), stop: this phase is void
-2. **`src/Encina.Serilog.OpenTelemetry/ServiceCollectionExtensions.cs`** (modify) — `public static IServiceCollection AddEncinaSerilogSinkHealthCheck(this IServiceCollection services, Action<EncinaOtlpSinkOptions>? configureSink = null, Action<ExporterEndpointHealthCheckOptions>? configureHealthCheck = null)`: `ArgumentNullException.ThrowIfNull(services)`; the nullable delegates are valid (null means the sink defaults); the endpoint is resolved by running `configureSink` over fresh `EncinaOtlpSinkOptions`, then the same mapping that `WriteTo.EncinaOpenTelemetry` uses into `BatchedOpenTelemetrySinkOptions` (one internal method shared by the sink helper and the check, C6), reading its `Endpoint` (the default of the sink package is read from a fresh options object, not hard-coded)
+2. **`src/Encina.Serilog.OpenTelemetry/ServiceCollectionExtensions.cs`** (modify) and **`LoggerSinkConfigurationExtensions.cs`** (modify, the file of #182 S4: the sink-options-to-`BatchedOpenTelemetrySinkOptions` mapping becomes the internal method both the sink and the check call) — `public static IServiceCollection AddEncinaSerilogSinkHealthCheck(this IServiceCollection services, Action<EncinaOtlpSinkOptions>? configureSink = null, Action<ExporterEndpointHealthCheckOptions>? configureHealthCheck = null)`: `ArgumentNullException.ThrowIfNull(services)`; the nullable delegates are valid (null means the sink defaults); the endpoint is resolved by running `configureSink` over fresh `EncinaOtlpSinkOptions`, then the same mapping that `WriteTo.EncinaOpenTelemetry` uses into `BatchedOpenTelemetrySinkOptions` (one internal method shared by the sink helper and the check, C6), reading its `Endpoint` (the default of the sink package is read from a fresh options object, not hard-coded)
 3. **`SerilogSinkEndpointHealthCheck.cs`** (new, `internal sealed`, derives `ExporterEndpointHealthCheck`, name `encina-serilog-otlp`) registered through `AddEncinaExporterEndpointHealthCheck<SerilogSinkEndpointHealthCheck>` (C8)
 4. **`Encina.Serilog.OpenTelemetry.csproj`** (modify) — `ProjectReference` to `Encina.Messaging` (for `IEncinaHealthCheck` and the shared check; under Design Choice 3 option A it references `Encina.OpenTelemetry` instead)
 5. **PublicAPI**, **manifest** and **changelog** `changelog.d/5010-serilog-sink-health-check.added.md` through `mechanical-fixer`
@@ -344,7 +367,7 @@ REFERENCE FILES:
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. **Health Checks (4)**: Phases 1 to 4; the checks appear through `AddEncinaHealthChecks` with no change to `Encina.AspNetCore` (C10); one test builds a provider with a stub `IEncinaHealthCheck` set and runs `CompositeEncinaHealthCheck` through the ASP.NET registration to assert that a `Degraded` exporter check leaves the composite `Degraded`, not `Unhealthy`
+1. **Health Checks (4)**: Phases 1 to 4; the checks appear through `AddEncinaHealthChecks` with no change to `Encina.AspNetCore` (C10); one test (`tests/Encina.UnitTests/AspNetCore/Health/ExporterEndpointCompositeTests.cs`, in H1b) builds a provider with a stub `IEncinaHealthCheck` set and runs `CompositeEncinaHealthCheck` through the ASP.NET registration to assert that a `Degraded` exporter check leaves the composite `Degraded`, not `Unhealthy`
 2. **Validation (5)**: the options validator of C9 with `ValidateOnStart`, and a host-start test with an invalid threshold asserting an `OptionsValidationException`
 3. **Resilience (6)**: the bounded probe timeout; no retry or circuit breaker (the probe is the dependency check)
 4. **Fail visibly**: an unreachable or unresolvable endpoint returns `FailureStatus`, never `Healthy` (C7)
@@ -356,7 +379,7 @@ REFERENCE FILES:
 
 ```text
 CONTEXT:
-Issue #5010 plan docs/plans/exporter-endpoint-health-implementation-plan-5010.md, phase 5: cross-cutting verification across H1 to H4.
+Issue #5010 plan docs/plans/exporter-endpoint-health-implementation-plan-5010.md, phase 5: cross-cutting verification across H1a to H4.
 
 TASK:
 1. Add the composite test: a Degraded exporter check yields a Degraded aggregate, an Unhealthy one an Unhealthy aggregate (HealthCheckBuilderExtensions.AddEncinaHealthChecks).
@@ -375,14 +398,14 @@ REFERENCE FILES:
 
 ### Phase 6: Observability
 
-> **Goal**: No new telemetry; the transition log messages of #1049 name the check.
+> **Goal**: No new telemetry and no logging in the shared check; no code changes in this phase.
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
 1. No `ActivitySource`, `Meter` or EventId of its own: the check emits nothing beyond its result, and the per-check gauge is the publisher of #622
-2. If the plan of #1049 keeps its Design Choice 5 option A (transition logging, EventIds 7016 and 7017 of the registered range `OpenTelemetry = (7000, 7099)`), the two messages in `OtlpHealthCheckLogMessages.cs` gain a `checkName` argument (one of the four constants, never the endpoint) and `ExporterEndpointHealthCheck` calls them with its name; the ids do not change and no range is registered; otherwise nothing is logged
-3. The `EventIdUniquenessRule` and `EncinaEventIdAllocationTests` architecture tests are run in H1
+2. The shared check takes no `ILogger` and logs nothing. The transition messages 7016 and 7017 of #1049 (if its Design Choice 5 keeps option A) sit in `Encina.OpenTelemetry`, inside the range `OpenTelemetry = (7000, 7099)` that `EncinaEventIdAllocationTests.AssemblyRanges` maps to that assembly, and `Encina.Messaging` does not reference it; an id of that range emitted from `Encina.Messaging` would also break `AGENTS.md` section 7 (never an EventId outside the package's range). `OtlpExporterHealthCheck` keeps logging its own transitions in its own assembly, unchanged. If the maintainer later wants transition logs for the other three checks, the slot 60900-60949 of the Observability and platform block (free on `origin/main` when this plan was written; re-check `docs/engineering/eventid-block-registry.md` then) is registered for the assembly that logs, as its own change
+3. The architecture tests `EncinaEventIdAllocationTests` and `EventIdRegistryAgreementTests` are run in H1a and H1b to prove nothing changed
 
 </details>
 
@@ -391,15 +414,16 @@ REFERENCE FILES:
 
 ```text
 CONTEXT:
-Issue #5010 plan docs/plans/exporter-endpoint-health-implementation-plan-5010.md, phase 6. The plan of #1049 (Design Choice 5) may log health transitions with EventIds 7016-7017.
+Issue #5010 plan docs/plans/exporter-endpoint-health-implementation-plan-5010.md, phase 6. The shared check lives in Encina.Messaging; the transition messages of #1049 (EventIds 7016-7017)
+belong to the Encina.OpenTelemetry range and cannot be emitted from another assembly.
 
 TASK:
-1. If those messages exist on main, add a bounded checkName argument and use them from ExporterEndpointHealthCheck on status transitions only; if they do not, add no logging.
+1. Make sure ExporterEndpointHealthCheck has no ILogger parameter and logs nothing; leave OtlpExporterHealthCheck's own logging as #1049 wrote it.
 2. Run tests/Encina.UnitTests EncinaEventIdAllocationTests and EventIdRegistryAgreementTests.
 
 KEY RULES:
-- Never log the endpoint, EncinaError.Message or an exception message; an exception passes through ForLogging().
-- No new EventId and no new range.
+- No new EventId and no new range; never use an EventId outside the emitting package's registered range.
+- Never put the endpoint, EncinaError.Message or an exception message in a result.
 
 REFERENCE FILES:
 - docs/plans/otlp-health-check-implementation-plan-1049.md (Phase 4)
@@ -415,13 +439,14 @@ REFERENCE FILES:
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. **Unit** (`tests/Encina.UnitTests/Messaging/Health/ExporterEndpointHealthCheckTests.cs`, `ExporterEndpointProbeTests.cs`): reachable and fast is `Healthy`; reachable and slower than the threshold (a delegate that advances a `FakeTimeProvider`) is `Degraded`; a closed loopback port and a timeout return `FailureStatus` (both `Degraded` and `Unhealthy`); an unusable endpoint returns reason `endpoint`; a cancelled caller token throws and is not a failure result; the result data never contains the endpoint or an exception message
-2. **Unit, registrations** (`tests/Encina.UnitTests/OpenTelemetry/Jaeger/JaegerHealthCheckRegistrationTests.cs`, `.../Zipkin/ZipkinHealthCheckRegistrationTests.cs`, `.../Serilog/SerilogSinkHealthCheckRegistrationTests.cs`): the provider is built with `ValidateOnBuild` and `ValidateScopes`; flag off registers nothing; flag on resolves one check with the expected name; a second helper call adds nothing; Jaeger, Zipkin and Serilog together give three distinct checks (C8); the probed endpoint equals the exporter's effective endpoint for a default, an explicit `Endpoint`, a `ConfigureExporter` override and (Zipkin) the environment variable
-3. **Guard** (`tests/Encina.GuardTests/Messaging/Health/ExporterEndpointHealthCheckGuardTests.cs`, plus the Jaeger, Zipkin and Serilog guard files): null `endpoint`, null `options`, blank `name` throw; `Timeout` zero or negative and `DegradedThreshold` not less than `Timeout` throw `ArgumentOutOfRangeException`; the nullable `timeProvider`, `logger`, `configureSink` and `configureHealthCheck` accept `null` (a test of the valid result); null `services` throws
+1. **Unit, H1a** (`tests/Encina.UnitTests/Messaging/Health/ExporterEndpointHealthCheckTests.cs`, `ExporterEndpointProbeTests.cs`): reachable and fast is `Healthy`; reachable and slower than the threshold (a delegate that advances a `FakeTimeProvider`) is `Degraded`; a closed loopback port and a timeout return `FailureStatus` (both `Degraded` and `Unhealthy`); an unusable endpoint returns reason `endpoint`; a cancelled caller token throws and is not a failure result; the result data never contains the endpoint or an exception message; an IPv6 literal endpoint and an `https` endpoint without a port reach the probe with `DnsSafeHost` and the default port (C7)
+1b. **Unit, H1b** (`tests/Encina.UnitTests/Messaging/Health/ExporterEndpointHealthCheckOptionsValidatorTests.cs`, `ExporterEndpointRegistrationTests.cs`, `tests/Encina.UnitTests/AspNetCore/Health/ExporterEndpointCompositeTests.cs`): one test per validator rule and the valid case; the registration extension with `ValidateOnBuild` and `ValidateScopes`, two checks of different types coexisting, a second call adding nothing, an invalid threshold failing host start with an `OptionsValidationException`; the composite test of Phase 5
+2. **Unit, registrations** (`tests/Encina.UnitTests/OpenTelemetry/Jaeger/JaegerHealthCheckRegistrationTests.cs`, `.../Zipkin/ZipkinHealthCheckRegistrationTests.cs`, `.../Serilog/SerilogSinkHealthCheckRegistrationTests.cs`): the provider is built with `ValidateOnBuild` and `ValidateScopes`; flag off registers nothing; flag on resolves one check with the expected name; the host's `configure` delegate runs exactly twice with the flag on and with it off (C14); a second helper call adds nothing; Jaeger, Zipkin and Serilog together give three distinct checks (C8); the probed endpoint equals the exporter's effective endpoint for a default, an explicit `Endpoint`, a `ConfigureExporter` override and (Zipkin) the environment variable
+3. **Guard** (`tests/Encina.GuardTests/Messaging/Health/ExporterEndpointHealthCheckGuardTests.cs`, plus the Jaeger, Zipkin and Serilog guard files): null `endpoint`, null `options`, blank `name` throw; `Timeout` zero or negative and `DegradedThreshold` not less than `Timeout` throw `ArgumentOutOfRangeException`; the nullable `timeProvider`, `configureSink`, `configureHealthCheck` and `configure` accept `null` (a test of the valid result); null `services` throws
 4. **Contract, property**: not applicable (the contract is the existing interface; no complex invariant)
-5. **Integration** (`tests/Encina.IntegrationTests/Observability/OpenTelemetry/`): extend the Jaeger and Zipkin tests of #613 and #614 with their shared `[Collection]` fixtures: the check is `Healthy` against the mapped OTLP or span port of the real container and returns `FailureStatus` for a freshly released loopback port; the Serilog test of #182 S4 (in-process receiver, no Docker) adds the same two assertions; no per-class container
-6. **Load, benchmark**: justified in `tests/Encina.LoadTests/Observability/ExporterEndpointHealthCheck.md` and `tests/Encina.BenchmarkTests/Observability/ExporterEndpointHealthCheck.md` (a probe is not a concurrent hot path), written in H1
-7. **Targets** (manifest, written by `mechanical-fixer`, measured by each pull request; the table is in Research)
+5. **Integration, H2 to H4** (`tests/Encina.IntegrationTests/Observability/OpenTelemetry/`): extend the Jaeger (H2) and Zipkin (H3) tests of #613 and #614 with their shared `[Collection]` fixtures: the check is `Healthy` against the mapped OTLP or span port of the real container and returns `FailureStatus` for a freshly released loopback port; the Serilog test of #182 S4 (H4; in-process receiver, no Docker) adds the same two assertions; no per-class container. H1a and H1b have no integration test, so their files carry integration target 0 and the target of the shared check is raised in H2
+6. **Load, benchmark**: justified in `tests/Encina.LoadTests/Observability/ExporterEndpointHealthCheck.md` and `tests/Encina.BenchmarkTests/Observability/ExporterEndpointHealthCheck.md` (a probe is not a concurrent hot path), written in H1a
+7. **Targets** (manifest, written by `mechanical-fixer`, measured by each pull request against the files it touches; the table is in Research)
 
 </details>
 
@@ -430,7 +455,7 @@ REFERENCE FILES:
 
 ```text
 CONTEXT:
-Issue #5010 plan docs/plans/exporter-endpoint-health-implementation-plan-5010.md, phase 7: the tests of H1 to H4. Coverage is per flag against the manifests;
+Issue #5010 plan docs/plans/exporter-endpoint-health-implementation-plan-5010.md, phase 7: the tests of H1a to H4. Coverage is per flag against the manifests;
 a target never goes down; tests execute the real check; Shouldly through Encina.Testing.Shouldly; FakeTimeProvider for time.
 
 TASK:
@@ -458,7 +483,7 @@ REFERENCE FILES:
 <summary><strong>Tasks</strong></summary>
 
 1. XML documentation on every new public type and member, with an `<example>` on `ExporterEndpointHealthCheck`
-2. Through `docs-writer`: a "Health checks" section in `src/Encina.OpenTelemetry/README.md`, `src/Encina.OpenTelemetry.Zipkin/README.md` and `src/Encina.Serilog.OpenTelemetry/README.md` (the flag, the status meaning, `FailureStatus`, that a TCP connect proves a listener and not an accepting backend, that the endpoint is never reported), and the observability guide of #906 when it exists
+2. Through `docs-writer`: a "Health checks" section in `src/Encina.OpenTelemetry/README.md`, `src/Encina.OpenTelemetry.Zipkin/README.md` and `src/Encina.Serilog.OpenTelemetry/README.md` (the flag, the status meaning, `FailureStatus`, that a TCP connect proves a listener and not an accepting backend, that the endpoint is never reported, and that the composite awaits its checks one after the other, so with the four exporter checks enabled and a dead network one readiness request can take up to four times `Timeout`; lower `Timeout` when that matters), and the observability guide of #906 when it exists
 3. Changelog fragments (one per pull request, written by `mechanical-fixer`), `PublicAPI.Unshipped.txt` lines and manifests through `mechanical-fixer`
 4. `dotnet build --configuration Release` with 0 warnings; `dotnet test`; every flag at its target; CRAP of changed methods at 10 or below
 
@@ -525,31 +550,37 @@ REFERENCE FILES:
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| none | none | No new EventId and no new range. If the plan of #1049 keeps transition logging, its ids 7016-7017 inside the registered `OpenTelemetry = (7000, 7099)` are reused and gain a `checkName` argument (Phase 6). The slot 60900-60949 suggested for this feature is not claimed |
+| none | none | No new EventId and no new range: the shared check lives in `Encina.Messaging` and logs nothing (Phase 6). The ids 7016-7017 of #1049, if kept, stay in `Encina.OpenTelemetry` and are not used by this feature. The slot 60900-60949 of the Observability and platform block is not claimed; it is the slot to register if transition logs for the three checks are wanted later |
 
 ### Estimated File Count
 
 | Pull request | Content | Files | Lines (est.) |
 |---|---|---:|---:|
-| H1 (Phase 1) | Probe, options, validator, check, registration extension, edit of `OtlpExporterHealthCheck.cs`, `Encina.Messaging.csproj`, PublicAPI, manifest, two unit test files, guard tests, two justification files | 14 | ~1000 |
-| H2 (Phase 2) | `JaegerOptions.cs`, `JaegerServiceCollectionExtensions.cs`, PublicAPI, manifest, registration and guard tests, integration test edit, README section, changelog fragment | 9 | ~450 |
-| H3 (Phase 3) | `ZipkinOptions.cs`, `ServiceCollectionExtensions.cs`, PublicAPI, manifest, registration and guard tests, integration test edit, README section, changelog fragment | 9 | ~450 |
-| H4 (Phase 4) | `ServiceCollectionExtensions.cs`, `SerilogSinkEndpointHealthCheck.cs`, project file, PublicAPI, manifest, registration and guard tests, integration test edit, README section, changelog fragment | 10 | ~500 |
-| **Total** | | **42** | **~2400** |
+| H1a (Phase 1) | `ExporterEndpointProbe.cs`, `ExporterEndpointHealthCheckOptions.cs`, `ExporterEndpointHealthCheck.cs`, edit of `OtlpExporterHealthCheck.cs`, `Encina.Messaging.csproj` (`InternalsVisibleTo`), `PublicAPI.Unshipped.txt`, `Encina.Messaging.json`, `ExporterEndpointHealthCheckTests.cs`, `ExporterEndpointProbeTests.cs`, `ExporterEndpointHealthCheckGuardTests.cs`, the load and the benchmark justification files; no changelog fragment | 12 | ~750 |
+| H1b (Phase 1) | `ExporterEndpointHealthCheckOptionsValidator.cs`, `ExporterEndpointHealthCheckServiceCollectionExtensions.cs`, `Encina.Messaging.csproj` (`Microsoft.Extensions.Options`), `PublicAPI.Unshipped.txt`, `Encina.Messaging.json`, `ExporterEndpointHealthCheckOptionsValidatorTests.cs`, `ExporterEndpointRegistrationTests.cs`, `ExporterEndpointCompositeTests.cs`, `ExporterEndpointRegistrationGuardTests.cs`; no changelog fragment | 9 | ~550 |
+| H2 (Phase 2) | `JaegerOptions.cs`, `JaegerEndpointHealthCheck.cs`, `JaegerServiceCollectionExtensions.cs`, `PublicAPI.Unshipped.txt`, `Encina.OpenTelemetry.json`, `Encina.Messaging.json` (integration target), `JaegerHealthCheckRegistrationTests.cs`, `JaegerGuardTests.cs` (edit), `JaegerExporterIntegrationTests.cs` (edit), README section, changelog fragment | 11 | ~550 |
+| H3 (Phase 3) | `ZipkinOptions.cs`, `ZipkinEndpointHealthCheck.cs`, `ServiceCollectionExtensions.cs`, `PublicAPI.Unshipped.txt`, `Encina.OpenTelemetry.Zipkin.json`, `ZipkinHealthCheckRegistrationTests.cs`, `ZipkinGuardTests.cs` (edit), Zipkin integration test (edit), README section, changelog fragment | 10 | ~500 |
+| H4 (Phase 4) | `ServiceCollectionExtensions.cs`, `LoggerSinkConfigurationExtensions.cs`, `SerilogSinkEndpointHealthCheck.cs`, `Encina.Serilog.OpenTelemetry.csproj`, `PublicAPI.Unshipped.txt`, `Encina.Serilog.OpenTelemetry.json`, `SerilogSinkHealthCheckRegistrationTests.cs`, `EncinaSerilogGuardTests.cs` (edit), `SerilogOtlpSinkIntegrationTests.cs` (edit), README section, changelog fragment | 11 | ~600 |
+| **Total** | | **53** | **~2950** |
 
-Per-file coverage targets (per flag, one sentence each), written to the package manifests by `mechanical-fixer` and measured by each pull request; no existing target is lowered:
+Per-file coverage targets (per flag, one sentence each), written to the package manifests by `mechanical-fixer` and measured by the pull request named in the first column; no existing target is lowered. The integration column of a file is non-zero only from the pull request that adds an integration test that executes it:
 
 | File | Unit | Guard | Contract | Property | Integration | Justification |
 |------|-----:|------:|---------:|---------:|------------:|---------------|
-| `Encina.Messaging/Health/ExporterEndpointHealthCheck.cs` | 90 | 15 | 0 | 0 | 50 | Loopback sockets and the probe delegate drive every branch; guard reaches the constructor checks; the integration flag covers the healthy and refused paths against the real containers |
-| `Encina.Messaging/Health/ExporterEndpointProbe.cs` | 95 | 0 | 0 | 0 | 0 | Loopback sockets and a fake clock drive connect, timeout and each `SocketError`; the class has no argument checks of its own, the public constructor validates |
-| `Encina.Messaging/Health/ExporterEndpointHealthCheckOptions.cs` | 100 | 0 | 0 | 0 | 0 | Auto-properties with no parameters and no invariants of their own |
-| `Encina.Messaging/Health/ExporterEndpointHealthCheckOptionsValidator.cs` | 100 | 40 | 0 | 0 | 0 | One test per rule plus the valid case; guard covers the null options argument |
-| `Encina.Messaging/Health/ExporterEndpointHealthCheckServiceCollectionExtensions.cs` | 90 | 85 | 0 | 0 | 0 | The registration tests build the provider with `ValidateOnBuild` and `ValidateScopes`; guard covers null `services`, null `factory`, a blank `name` and the nullable `configure` |
-| `Encina.OpenTelemetry/Jaeger/JaegerServiceCollectionExtensions.cs` | 90 | 85 | 0 | 0 | 70 | Existing targets of #613 kept; the new branch is covered by the registration test and the real-container health assertion |
-| `Encina.OpenTelemetry.Zipkin/ServiceCollectionExtensions.cs` | 90 | 85 | 0 | 0 | 70 | As for Jaeger; the environment-variable path has its own unit test |
-| `Encina.Serilog.OpenTelemetry/ServiceCollectionExtensions.cs` | 90 | 85 | 0 | 0 | 0 | The registration test builds the provider; the sink integration test of #182 holds the integration flag |
-| `Jaeger/JaegerOptions.cs`, `ZipkinOptions.cs` | 90 | 0 | 0 | 0 | 0 | Two new auto-properties with defaults read by the registration tests; no parameters to guard |
+| H1a `Encina.Messaging/Health/ExporterEndpointHealthCheck.cs` | 90 | 15 | 0 | 0 | 0 | Loopback sockets and the probe delegate drive every branch; guard reaches the constructor checks; no integration test exists in H1a, and H2 raises the integration target to 50 (the healthy and refused paths against the real Jaeger container) |
+| H1a `Encina.Messaging/Health/ExporterEndpointProbe.cs` | 95 | 0 | 0 | 0 | 0 | Loopback sockets and a fake clock drive connect, timeout and each `SocketError`; the class has no argument checks of its own, the public constructor validates |
+| H1a `Encina.Messaging/Health/ExporterEndpointHealthCheckOptions.cs` | 100 | 0 | 0 | 0 | 0 | Auto-properties with no parameters and no invariants of their own |
+| H1b `Encina.Messaging/Health/ExporterEndpointHealthCheckOptionsValidator.cs` | 100 | 40 | 0 | 0 | 0 | One test per rule plus the valid case; guard covers the null options argument |
+| H1b `Encina.Messaging/Health/ExporterEndpointHealthCheckServiceCollectionExtensions.cs` | 90 | 85 | 0 | 0 | 0 | The registration tests build the provider with `ValidateOnBuild` and `ValidateScopes`; guard covers null `services`, null `factory`, a blank `name` and the nullable `configure`; no integration test of this file exists before H2, where the Jaeger one executes it but its target stays 0 because the unit flag already drives every line |
+| H2 `Encina.OpenTelemetry/Jaeger/JaegerOptions.cs` | 90 | 0 | 0 | 0 | 0 | Two new auto-properties with defaults read by the registration tests; no parameters to guard |
+| H2 `Encina.OpenTelemetry/Jaeger/JaegerEndpointHealthCheck.cs` | 90 | 0 | 0 | 0 | 50 | A constructor-only subclass driven through the registration tests; the real-container assertion of H2 builds it; no argument checks of its own |
+| H2 `Encina.OpenTelemetry/Jaeger/JaegerServiceCollectionExtensions.cs` | 90 | 85 | 0 | 0 | 70 | Existing targets of #613 kept; the new branch is covered by the registration test and the real-container health assertion |
+| H3 `Encina.OpenTelemetry.Zipkin/ZipkinOptions.cs` | 90 | 0 | 0 | 0 | 0 | As for `JaegerOptions.cs`, in the manifest of the Zipkin package |
+| H3 `Encina.OpenTelemetry.Zipkin/ZipkinEndpointHealthCheck.cs` | 90 | 0 | 0 | 0 | 50 | As for the Jaeger subclass, with the real Zipkin container |
+| H3 `Encina.OpenTelemetry.Zipkin/ServiceCollectionExtensions.cs` | 90 | 85 | 0 | 0 | 70 | As for Jaeger; the environment-variable path has its own unit test |
+| H4 `Encina.Serilog.OpenTelemetry/SerilogSinkEndpointHealthCheck.cs` | 90 | 0 | 0 | 0 | 50 | A constructor-only subclass; the in-process receiver test of Phase 7 task 5 builds and runs it |
+| H4 `Encina.Serilog.OpenTelemetry/ServiceCollectionExtensions.cs` | 90 | 85 | 0 | 0 | 50 | The registration test builds the provider; the in-process sink integration test of Phase 7 task 5 registers and runs the check, so the integration flag is measured here |
+| H4 `Encina.Serilog.OpenTelemetry/LoggerSinkConfigurationExtensions.cs` | 85 | 85 | 0 | 0 | 80 | The targets of #182 S4 are carried unchanged; the shared mapping method is driven by both the sink tests and the check tests |
 
 ---
 
@@ -559,7 +590,7 @@ Per-file coverage targets (per flag, one sentence each), written to the package 
 <summary><strong>Full combined prompt for all phases</strong></summary>
 
 ```text
-You are implementing issue #5010: reachability health checks for the Jaeger, Zipkin and Serilog OTLP exporter endpoints, in four pull requests (H1 to H4).
+You are implementing issue #5010: reachability health checks for the Jaeger, Zipkin and Serilog OTLP exporter endpoints, in five pull requests (H1a, H1b, H2, H3 and H4).
 
 PROJECT CONTEXT:
 - .NET 10 / C# 14, nullable enabled, pre-1.0: best solution first, no compatibility layers, no [Obsolete]. Edit source only with the Edit/Write tools; PublicAPI lines,
@@ -567,10 +598,10 @@ PROJECT CONTEXT:
 - Starts after the code of #1049 (the OTLP probe), #613 (Jaeger), #614 (Zipkin) and #182 (Serilog sink) is on main. IEncinaHealthCheck lives in Encina.Messaging.Health.
 
 IMPLEMENTATION OVERVIEW:
-1. H1: extract the probe of OtlpExporterHealthCheck into ExporterEndpointProbe; add ExporterEndpointHealthCheck (name, Uri, options, TimeProvider?, ILogger?),
-   ExporterEndpointHealthCheckOptions (Timeout 2 s, DegradedThreshold 500 ms, FailureStatus Degraded) and an options validator.
-2. H2 and H3: AddHealthCheck (default false) and ConfigureHealthCheck on JaegerOptions and ZipkinOptions; resolve the endpoint through the code that configures the exporter;
-   register an internal sealed subclass with TryAddEnumerable and the typed descriptor.
+1. H1a: extract the probe of OtlpExporterHealthCheck into ExporterEndpointProbe (internal, visible to Encina.OpenTelemetry); add ExporterEndpointHealthCheck (name, Uri, options, TimeProvider?;
+   no logger) and ExporterEndpointHealthCheckOptions (Timeout 2 s, DegradedThreshold 500 ms, FailureStatus Degraded). H1b: the options validator and AddEncinaExporterEndpointHealthCheck<TCheck>.
+2. H2 and H3: AddHealthCheck (default false) and ConfigureHealthCheck on JaegerOptions and ZipkinOptions, the flag read by invoking configure once on fresh options at registration time;
+   resolve the endpoint through the code that configures the exporter; register an internal sealed subclass with TryAddEnumerable and the typed descriptor.
 3. H4: AddEncinaSerilogSinkHealthCheck(services, configureSink, configureHealthCheck) for the sink configured outside DI.
 4. Tests: loopback sockets, FakeTimeProvider, DI with ValidateOnBuild and ValidateScopes, guard tests, real-container integration through the shared fixtures.
 
@@ -597,7 +628,7 @@ REFERENCE FILES:
 |---|----------|--------|-------|
 | 1 | Caching | ❌ N/A | A health result must be current; nothing is cached across probes. |
 | 2 | OpenTelemetry | ❌ N/A | No span or metric of its own; the health publisher of #622 emits the per-check gauge. |
-| 3 | Structured Logging | ❌ N/A | No new EventId; transition messages, if #1049 keeps them, are reused with a bounded check name (Phase 6). |
+| 3 | Structured Logging | ❌ N/A | The shared check lives in `Encina.Messaging` and cannot use the EventId range of `Encina.OpenTelemetry`, so it logs nothing and adds no EventId (Phase 6); the result and the #622 gauge are the signal. |
 | 4 | Health Checks | ✅ Phases 1-4 | This is the feature; the checks reach `AddEncinaHealthChecks` with no change to `Encina.AspNetCore`. |
 | 5 | Validation | ✅ Phase 1 | The options validator of the thresholds and the failure status runs at startup; the endpoints are validated by the validators of #613, #614 and #182. |
 | 6 | Resilience | ✅ Phase 1 | A bounded probe timeout from `TimeProvider`; no retry or circuit breaker, because the probe is the dependency check. |
@@ -616,8 +647,8 @@ No row is deferred, so no follow-up issue is needed.
 
 | Item | State | Effect on this plan |
 |------|-------|---------------------|
-| [#1049](https://github.com/dlrivada/Encina/issues/1049) — OTLP collector reachability check | Open; plan on `main`, no code | H1 gate: the probe is extracted from its code; its Dilemma 1 and this plan's Design Choice 5 are answered together, and its Dilemma 5 decides whether Phase 6 changes anything |
-| [#613](https://github.com/dlrivada/Encina/issues/613) — Jaeger helper | Open; plan on `main`, no code | H2 gate; its Design Choice 1 decides only the folder or package of the helper |
+| [#1049](https://github.com/dlrivada/Encina/issues/1049) — OTLP collector reachability check | Open; plan on `main`, no code | H1a gate: the probe is extracted from its code; its Dilemma 1 and this plan's Design Choice 5 are answered together; this plan's Design Choice 1 also decides whether its OTLP check gets `FailureStatus` |
+| [#613](https://github.com/dlrivada/Encina/issues/613) — Jaeger helper | Open; plan on `main`, no code | H2 gate (after H1b); its Design Choice 1 decides only the folder or package of the helper |
 | [#614](https://github.com/dlrivada/Encina/issues/614) — Zipkin package | Open; plan on `main`, no code | H3 gate |
 | [#182](https://github.com/dlrivada/Encina/issues/182) — Serilog sink | Open; plan on `main`, no code | H4 gate; void if its Design Choice 4 picks option B (no sink) |
 | [#622](https://github.com/dlrivada/Encina/issues/622) — health publisher | Open; plan on `main` | Owns the per-check gauge; independent |
@@ -627,6 +658,6 @@ No row is deferred, so no follow-up issue is needed.
 
 ## Next Steps
 
-1. Link this plan from #5010; the worker brief for H1 follows once the code of #1049 is on `main`, and H2 to H4 follow their prerequisites.
-2. When work on the issue starts, ask the maintainer to answer Design Choices 1 to 5 and register row C12 (failure status default, probe kind, where the shared check lives, the Serilog route, the contract; the answers to 1 and 5 go together with the same questions of #1049), record them in a `## Maintainer Decisions` section placed last, and have the adversarial-reviewer verify the Settled and Trivial choices of the register.
+1. Link this plan from #5010; the worker brief for H1a follows once the code of #1049 is on `main`, and H2 to H4 follow their prerequisites.
+2. When work on the issue starts, ask the maintainer to answer Design Choices 1 to 6 and register row C12 (failure status default, probe kind, where the shared check lives, the Serilog route, the contract, the options type; the answers to 1, 3, 5 and 6 go together with the questions of #1049 and Design Choice 3 decides the home of the types of H1a and H1b), record them in a `## Maintainer Decisions` section placed last, and have the adversarial-reviewer verify the Settled and Trivial choices of the register.
 3. One commit per phase; the last pull request references `Fixes #5010`.
