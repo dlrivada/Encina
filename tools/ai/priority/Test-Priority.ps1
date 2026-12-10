@@ -520,6 +520,35 @@ Invoke-TestBlock 'migration' {
     Assert-Equal (Get-PriorityFingerprint -Title $accentTitle -Body $emojiBody) $store.issues['7001'].fingerprint 'migration: the seeded record has the fingerprint of the current text'
 }
 
+# --- -Issue mode (#5040 C3, C6): upserts its judgement and re-applies adjustments.json to every entry --------
+# A fake gh.cmd first on PATH answers the REST read, so no GitHub call is made.
+Invoke-TestBlock '-Issue mode' {
+    if (-not $IsWindows) { return }
+    $dir = New-TestDir
+    $adjFile = Join-Path $dir 'adjustments.json'
+    Set-Content $adjFile '[]'
+    Write-TestIssues $dir @((New-TestIssue 6101 '[DEBT] Ranked before' 'body one'))
+    $null = Invoke-TestScorer @('-All', '-NoCollect', '-Root', $dir, '-AdjustmentsFile', $adjFile)
+    $base = (Get-TestEntry $dir 6101).baseTotal
+    $bin = Join-Path $dir 'bin'
+    New-Item -ItemType Directory -Force -Path $bin | Out-Null
+    Set-Content (Join-Path $bin 'issue.json') '{"number":6102,"title":"[BUG] New one","labels":[{"name":"bug"}],"milestone":{"title":"v0.15.0"},"created_at":"2026-12-09T00:00:00Z","updated_at":"2026-12-09T00:00:00Z","body":"new body"}'
+    Set-Content (Join-Path $bin 'gh.cmd') '@type "%~dp0issue.json"'
+    Set-Content $adjFile '[{"issue":6101,"delta":30,"reason":"boost","by":"m","atUtc":"2026-12-10T10:00:00Z"}]'
+    $savedPath = $env:PATH
+    try {
+        $env:PATH = "$bin;$savedPath"
+        $first = Invoke-TestScorer @('-Issue', '6102', '-Root', $dir, '-AdjustmentsFile', $adjFile)
+        $second = Invoke-TestScorer @('-Issue', '6102', '-Root', $dir, '-AdjustmentsFile', $adjFile)
+    }
+    finally { $env:PATH = $savedPath }
+    Assert-True ($first.Code -eq 0 -and $first.Calls -eq 1 -and $first.Out -match 'rank \d+ of 2') "-Issue: the new issue is judged once and ranked (exit $($first.Code), calls $($first.Calls))"
+    Assert-Equal 0 $second.Calls '-Issue: a second run reuses the upserted judgement'
+    $store = Get-Content (Join-Path $dir 'artifacts/priority/judgements.json') -Raw | ConvertFrom-Json -AsHashtable
+    Assert-Equal '6101,6102' (@($store.issues.Keys | Sort-Object) -join ',') '-Issue: the judgement is upserted next to the existing records'
+    Assert-Equal ([Math]::Round($base + 30, 1)) (Get-TestEntry $dir 6101).total '-Issue: the current adjustments apply to the other ranked entries'
+}
+
 # --- Incremental collection (#5040 decision 7, correction C7): the GraphQL fetch is stubbed ----------------
 Invoke-TestBlock 'incremental collect' {
     $collector = Join-Path $PSScriptRoot 'collect-issues.ps1'
