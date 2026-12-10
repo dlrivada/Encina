@@ -329,6 +329,8 @@ try {
     # #3898: the next flag is never taken as the value of a value-taking flag.
     Assert-Run '23a. --files-from --enforce is an argument error' (@(Get-TargetsArgs $good) + @('--files-from', '--enforce')) 1 '--files-from needs a file path'
     Assert-Run '23b. --input --enforce is an argument error, not a report-only run' @('--check-targets', '--manifest', $good.Manifest, '--output', $good.Output, '--input', '--enforce') 1 '--input needs a value'
+    Assert-Run '23c. --output --enforce is an argument error' @('--check-targets', '--manifest', $good.Manifest, '--input', $good.Input, '--output', '--enforce') 1 '--output needs a value'
+    Assert-Run '23d. --manifest --enforce is an argument error' @('--check-targets', '--input', $good.Input, '--output', $good.Output, '--manifest', '--enforce') 1 '--manifest needs a value'
 
     Assert-Run '12a. --enforce without --check-targets or --check-zeros is rejected' @('--enforce', '--manifest', $good.Manifest, '--input', $good.Input, '--output', $good.Output) 1 'only applies to --check-targets and --check-zeros'
     Assert-Run '12b. --check-targets cannot be combined with --check-justifications' @('--check-targets', '--check-justifications', '--manifest', $good.Manifest) 1 'cannot be combined'

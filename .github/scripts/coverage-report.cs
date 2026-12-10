@@ -1670,7 +1670,7 @@ var methodsByFlag = new Dictionary<TestType, Dictionary<string, MethodRaw>>();
 Console.WriteLine($"Scanning {inputDir} for coverage reports...");
 
 // With --files-from, only this run may leave a pull request comment: a file of an earlier run is removed before
-// any exit, including a missing input directory or a list with no src/ file (#3898).
+// the input is read, so it does not survive a missing input directory or a list with no src/ file (#3898).
 if (filesFrom is not null && File.Exists(Path.Combine(outputDir, "pr-coverage-comment.md")))
     File.Delete(Path.Combine(outputDir, "pr-coverage-comment.md"));
 
