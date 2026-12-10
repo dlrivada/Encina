@@ -14,7 +14,16 @@
     "Attributes/PIIAttribute.cs": { "defaultTests": ["unit"], "reason": "Attribute — no guards" },
     "Attributes/SensitiveDataAttribute.cs": { "defaultTests": ["unit"], "reason": "Attribute — no guards" },
     "Diagnostics/PIIDiagnostics.cs": { "defaultTests": ["unit"], "reason": "Activity/meter wrapper — no guards" },
-    "Diagnostics/PIILogMessages.cs": { "defaultTests": [], "reason": "Source-generated [LoggerMessage] — no guards" },
+    "Diagnostics/PIILogMessages.cs": {
+      "defaultTests": [],
+      "reason": "Source-generated [LoggerMessage] — no guards",
+      "targets": {
+        "unit": 0
+      },
+      "justifications": {
+        "unit": "The file holds source-generated [LoggerMessage] delegates that Cobertura reports without executable lines (measured: no coverable lines in either flag); the 15 messages are asserted by the PII unit tests through FakeLogger by EventId (50650-50664)."
+      }
+    },
     "Health/PIIHealthCheck.cs": { "defaultTests": ["unit"], "reason": "Health check — no constructor guards" },
     "Internal/PIIPropertyScanner.cs": {
       "defaultTests": ["unit", "property"],
