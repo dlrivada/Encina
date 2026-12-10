@@ -375,7 +375,7 @@ internal static class EventIdBlockRegistry
         "AwsLambda", "AzureFunctions", "SecurityAudit", "SecuritySecrets",
         "SecuritySecretsAzureKeyVault", "SecuritySecretsAwsSecretsManager", "SecuritySecretsHashiCorpVault",
         "SecuritySecretsGoogleCloudSecretManager", "OpenTelemetry",
-        "Security", "SecurityPII", "ComplianceGDPR", "ComplianceConsent", "ComplianceDSR",
+        "Security", "ComplianceGDPR", "ComplianceConsent", "ComplianceDSR",
         "ComplianceLawfulBasis", "ComplianceAnonymization", "MartenGDPRCryptoShredding", "ComplianceRetention",
         "ComplianceDataResidency", "ComplianceBreachNotification", "ComplianceDPIA", "CompliancePrivacyByDesign",
         "SecurityABAC", "SecurityAntiTampering", "ComplianceNIS2", "ComplianceCrossBorderTransfer",
