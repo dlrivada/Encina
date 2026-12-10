@@ -503,7 +503,7 @@ All providers implement the same `IProcessingActivityRegistry` interface, making
 | `gdpr.lawful_basis_store_error` | Error accessing the lawful basis registry store |
 | `gdpr.lia_store_error` | Error accessing the LIA store |
 
-`LawfulBasisValidationPipelineBehavior` (package `Encina.Compliance.LawfulBasis`) does not return `gdpr.subject_id_missing` yet: when it cannot extract the subject ID it still returns `gdpr.consent_not_found`, until [#4779](https://github.com/dlrivada/Encina/issues/4779).
+`LawfulBasisValidationPipelineBehavior` (package `Encina.Compliance.LawfulBasis`) returns `gdpr.subject_id_missing` when it cannot extract the subject ID of a consent-based request in `Block` mode; in `Warn` mode it logs the code and lets the request proceed.
 
 ## Custom Implementations
 
