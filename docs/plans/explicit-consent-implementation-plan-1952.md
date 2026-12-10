@@ -530,7 +530,6 @@ REFERENCE FILES:
 | `Pipeline/LawfulBasisValidationPipelineBehavior.cs` | 90 | 20 | 15 | 15 | 40 | Guard (`LawfulBasisExplicitConsentGuardTests`), contract and property meet the package targets; integration drives the real pipeline |
 | `Diagnostics/LawfulBasisDiagnostics.cs` | 80 | 0 | 0 | 0 | 0 | No parameters to guard |
 | `Diagnostics/LawfulBasisLogMessages.cs` | 0 | 0 | 0 | 0 | 0 | Source-generated delegates (manifest default) |
-
 | The #1920 provider | 95 | its current target | its current target | its current target | its current target | `ConsentStatusProviderExplicitPurposesTests` covers the new rule; the other targets are those #1920 sets and are not lowered. If #1920 sets a unit target above 95, that one stays |
 
 </details>
