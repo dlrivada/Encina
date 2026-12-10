@@ -112,12 +112,12 @@ Every field of `EventIdRanges.cs`. Zone is `historical` below 10000 and `zone` i
 | DistributedLockInMemory | 30200-30249 | Caching | zone |
 | DistributedLockRedis | 30250-30299 | Caching | zone |
 | DistributedLockSqlServer | 30300-30349 | Caching | zone |
-| RabbitMQ | 4100-4149 | Transports | historical |
-| Kafka | 4150-4199 | Transports | historical |
-| NATS | 4200-4249 | Transports | historical |
-| MQTT | 4250-4299 | Transports | historical |
-| AzureServiceBus | 4300-4349 | Transports | historical |
-| AmazonSQS | 4350-4399 | Transports | historical |
+| RabbitMQ | 40000-40049 | Transports | zone |
+| Kafka | 40050-40099 | Transports | zone |
+| NATS | 40100-40149 | Transports | zone |
+| MQTT | 40150-40199 | Transports | zone |
+| AzureServiceBus | 40200-40249 | Transports | zone |
+| AmazonSQS | 40250-40299 | Transports | zone |
 | RedisPubSub | 4400-4449 | Transports | historical |
 | InMemory | 4450-4499 | Transports | historical |
 | GRpc | 4500-4549 | Transports | historical |
@@ -366,12 +366,12 @@ Every block a plan reserved. Blocks below 10000 were recorded before the 10000+ 
 | 30200-30249 | Caching | #4007 DistributedLockInMemory (CA-2) | registered |
 | 30250-30299 | Caching | #4007 DistributedLockRedis (CA-2) | registered |
 | 30300-30349 | Caching | #4007 DistributedLockSqlServer (CA-2) | registered |
-| 40000-40049 | Transports | #4007 RabbitMQ (TR-1) | reserved |
-| 40050-40099 | Transports | #4007 Kafka (TR-1) | reserved |
-| 40100-40149 | Transports | #4007 NATS (TR-1) | reserved |
-| 40150-40199 | Transports | #4007 MQTT (TR-1) | reserved |
-| 40200-40249 | Transports | #4007 AzureServiceBus (TR-1) | reserved |
-| 40250-40299 | Transports | #4007 AmazonSQS (TR-1) | reserved |
+| 40000-40049 | Transports | #4007 RabbitMQ (TR-1) | registered |
+| 40050-40099 | Transports | #4007 Kafka (TR-1) | registered |
+| 40100-40149 | Transports | #4007 NATS (TR-1) | registered |
+| 40150-40199 | Transports | #4007 MQTT (TR-1) | registered |
+| 40200-40249 | Transports | #4007 AzureServiceBus (TR-1) | registered |
+| 40250-40299 | Transports | #4007 AmazonSQS (TR-1) | registered |
 | 40300-40349 | Transports | #4007 RedisPubSub (TR-2) | reserved |
 | 40350-40399 | Transports | #4007 InMemory (TR-2) | reserved |
 | 40400-40449 | Transports | #4007 GRpc (TR-2) | reserved |
@@ -443,7 +443,7 @@ Plans claim single ids inside a range a package already owns. These claims are n
 | Marten | 11471-11480 | #2384 |
 | Marten | 11481-11495 | #584 (if D2 keeps it in Encina.Marten) |
 | Cdc 11800-11899 | 11854-11891 | #2393, #634, #635, #636 |
-| Kafka | 4156-4175 | #587 |
+| Kafka | 40056-40075 | #587 |
 | Security 50600-50649 | 50605-50607 | #204 |
 | Tenancy | 10605-10610 | #711 |
 | SecurityAuditRead | 50150-50155 | #1194 |
@@ -471,14 +471,14 @@ Plans claim single ids inside a range a package already owns. These claims are n
 | Range | Ids | Plan |
 | --- | --- | --- |
 | Messaging | 11723-11726 | #121 |
-| Kafka | 4176-4177 | #252 |
-| AzureServiceBus | 4312-4314 | #252 |
-| RabbitMQ | 4106-4108 | #252 |
-| NATS | 4210-4212 | #252 |
-| MQTT | 4256-4258 | #252 |
+| Kafka | 40076-40077 | #252 |
+| AzureServiceBus | 40212-40214 | #252 |
+| RabbitMQ | 40006-40008 | #252 |
+| NATS | 40110-40112 | #252 |
+| MQTT | 40156-40158 | #252 |
 | RedisPubSub | 4406-4408 | #252 |
 | InMemory | 4460-4462 | #252 |
-| SQS | 4356-4359 (reused) | #252 |
+| SQS | 40256-40259 (reused) | #252 |
 
 ### multitenancy-2 claims inside existing ranges (2026-11-18)
 
