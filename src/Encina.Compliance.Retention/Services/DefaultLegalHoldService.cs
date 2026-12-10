@@ -28,8 +28,8 @@ namespace Encina.Compliance.Retention.Services;
 /// it cascades <c>Release</c> operations to restore normal lifecycle processing.
 /// </para>
 /// <para>
-/// Reads come from the inline projection, which is consistent with the write (read-after-write);
-/// there is no cache (#5027).
+/// Reads come from the projection, updated inline after the write; there is no cache (#5027).
+/// A projection that fails after the commit is only logged by default (#2153).
 /// </para>
 /// </remarks>
 internal sealed class DefaultLegalHoldService : ILegalHoldService

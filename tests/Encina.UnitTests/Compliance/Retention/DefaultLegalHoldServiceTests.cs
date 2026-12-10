@@ -832,6 +832,56 @@ public sealed class DefaultLegalHoldServiceTests
                 Arg.Any<CancellationToken>())
             .Returns(Right<EncinaError, IReadOnlyList<RetentionRecordReadModel>>(records));
 
+    [Fact]
+    public async Task GetAllActiveHoldsAsync_QueriesOnlyActiveHolds()
+    {
+        var active = CreateHoldReadModel(Guid.NewGuid(), "customer-42");
+        var lifted = CreateHoldReadModel(Guid.NewGuid(), "customer-42");
+        lifted.IsActive = false;
+        GivenHoldsInProjection(active, lifted);
+
+        var result = await _sut.GetAllActiveHoldsAsync();
+
+        result.Match(holds => holds.ShouldBe([active]), error => throw new InvalidOperationException(error.Message));
+    }
+
+    [Theory]
+    [InlineData("customer-42", true)]
+    [InlineData("customer-99", false)]
+    public async Task HasActiveHoldsAsync_ReflectsTheProjection(string entityId, bool expected)
+    {
+        GivenHoldsInProjection(CreateHoldReadModel(Guid.NewGuid(), "customer-42"));
+
+        var result = await _sut.HasActiveHoldsAsync(entityId);
+
+        result.Match(has => has.ShouldBe(expected), error => throw new InvalidOperationException(error.Message));
+    }
+
+    [Fact]
+    public async Task LiftHoldAsync_SaveFails_ReturnsTheErrorAndReleasesNothing()
+    {
+        var holdId = Guid.NewGuid();
+        GivenHoldLoads(CreateHoldAggregate(holdId, "customer-42"));
+        _repository
+            .SaveAsync(Arg.Any<LegalHoldAggregate>(), Arg.Any<CancellationToken>())
+            .Returns(Left<EncinaError, Unit>(EncinaError.New("event store down")));
+
+        var result = await _sut.LiftHoldAsync(holdId, releasedByUserId: "legal-counsel-1");
+
+        result.IsLeft.ShouldBeTrue();
+        await _retentionRecordService.DidNotReceive()
+            .ReleaseRecordAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+    }
+
+    private void GivenHoldsInProjection(params LegalHoldReadModel[] holds) =>
+        _readModelRepository
+            .QueryAsync(
+                Arg.Any<Func<IQueryable<LegalHoldReadModel>, IQueryable<LegalHoldReadModel>>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(call => Right<EncinaError, IReadOnlyList<LegalHoldReadModel>>(
+                call.Arg<Func<IQueryable<LegalHoldReadModel>, IQueryable<LegalHoldReadModel>>>()(holds.AsQueryable())
+                    .ToList()));
+
     private static string[] FailedRecordIds(EncinaError error) =>
         (string[])error.GetDetails()["failedRecordIds"]!;
 

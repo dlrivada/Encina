@@ -436,6 +436,25 @@ public sealed class DefaultRetentionPolicyServiceTests
 
     #endregion
 
+    [Fact]
+    public async Task GetActivePoliciesAsync_QueriesOnlyActivePolicies()
+    {
+        var active = CreatePolicyReadModel(Guid.NewGuid());
+        var inactive = CreatePolicyReadModel(Guid.NewGuid());
+        inactive.IsActive = false;
+        _readModelRepository
+            .QueryAsync(
+                Arg.Any<Func<IQueryable<RetentionPolicyReadModel>, IQueryable<RetentionPolicyReadModel>>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(call => Right<EncinaError, IReadOnlyList<RetentionPolicyReadModel>>(
+                call.Arg<Func<IQueryable<RetentionPolicyReadModel>, IQueryable<RetentionPolicyReadModel>>>()(
+                    new[] { active, inactive }.AsQueryable()).ToList()));
+
+        var result = await _sut.GetActivePoliciesAsync();
+
+        result.Match(policies => policies.ShouldBe([active]), error => throw new InvalidOperationException(error.Message));
+    }
+
     // ========================================================================
     // Helpers
     // ========================================================================

@@ -561,6 +561,53 @@ public sealed class DefaultRetentionRecordServiceTests
 
     #endregion
 
+    [Fact]
+    public async Task GetRecordsByEntityAsync_ReturnsOnlyThatEntitysRecords()
+    {
+        var mine = CreateRecordReadModel(Guid.NewGuid());
+        var other = CreateRecordReadModel(Guid.NewGuid());
+        other.EntityId = "customer-99";
+        GivenRecordsInProjection(mine, other);
+
+        var result = await _sut.GetRecordsByEntityAsync("customer-42");
+
+        result.Match(records => records.ShouldBe([mine]), error => throw new InvalidOperationException(error.Message));
+    }
+
+    [Fact]
+    public async Task GetRecordsByStatusAsync_ReturnsOnlyThatStatus()
+    {
+        var active = CreateRecordReadModel(Guid.NewGuid());
+        var held = CreateRecordReadModel(Guid.NewGuid());
+        held.Status = RetentionStatus.UnderLegalHold;
+        GivenRecordsInProjection(active, held);
+
+        var result = await _sut.GetRecordsByStatusAsync(RetentionStatus.UnderLegalHold);
+
+        result.Match(records => records.ShouldBe([held]), error => throw new InvalidOperationException(error.Message));
+    }
+
+    [Fact]
+    public async Task GetRecordsByPolicyAsync_ReturnsOnlyThatPolicysRecords()
+    {
+        var mine = CreateRecordReadModel(Guid.NewGuid());
+        var other = CreateRecordReadModel(Guid.NewGuid());
+        GivenRecordsInProjection(mine, other);
+
+        var result = await _sut.GetRecordsByPolicyAsync(mine.PolicyId);
+
+        result.Match(records => records.ShouldBe([mine]), error => throw new InvalidOperationException(error.Message));
+    }
+
+    private void GivenRecordsInProjection(params RetentionRecordReadModel[] records) =>
+        _readModelRepository
+            .QueryAsync(
+                Arg.Any<Func<IQueryable<RetentionRecordReadModel>, IQueryable<RetentionRecordReadModel>>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(call => Right<EncinaError, IReadOnlyList<RetentionRecordReadModel>>(
+                call.Arg<Func<IQueryable<RetentionRecordReadModel>, IQueryable<RetentionRecordReadModel>>>()(
+                    records.AsQueryable()).ToList()));
+
     // ========================================================================
     // Helpers
     // ========================================================================
