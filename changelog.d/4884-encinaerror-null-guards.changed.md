@@ -1,0 +1,1 @@
+- `AIActErrors.ValidatorError`, `GDPRErrors.RegistryLookupFailed`, `FakeEncina.SetupError`, `FakeEncina.SetupPublishError`, `EncinaProperties.BindToFailureProducesLeft` and `EncinaProperties.ErrorHasNonEmptyMessage` now throw `ArgumentNullException` when their `EncinaError` argument is null (#4884).
