@@ -273,7 +273,7 @@ The outcome recorded is the enforced one; a later feature that turns a denial in
 </details>
 
 <details>
-<summary><strong>12. Name of the error code for a denied unrecorded allowance (Dilemma D7)</strong></summary>
+<summary><strong>12. Name of the error code for a denied unrecorded allowance (Dilemma D12)</strong></summary>
 
 ### Options Considered
 
@@ -331,8 +331,8 @@ src/Encina.Security.ABAC/DecisionAudit/IABACDecisionRecorder.cs, src/Encina.Secu
 
 1. `SecurityOptions`: `AuditDecisions`, `AuditAllowances`, `AuditFailureMode` (new `SecurityDecisionAuditFailureMode`: `FailClosed`, `BestEffort`), `AuditWriteTimeout` (5 s, positive).
 2. `SecurityPipelineBehavior`: optional constructor parameters `ISecurityDecisionAuditor? auditor = null` and `TimeProvider? timeProvider = null`; small private methods build and write the record so no changed method exceeds CRAP 10. A null auditor with the option on counts as a failed write.
-3. PR 3: `SecurityOptionsValidator : IValidateOptions<SecurityOptions>` (`AuditAllowances` requires `AuditDecisions`; positive timeout) and `SecurityDecisionAuditStartupCheck : IHostedService`, both registered by `AddEncinaSecurity`; the check also logs the `BestEffort` opt-out.
    Authorization telemetry (counters, activity outcome, allowed or denied log) is emitted after the write and follows the enforced outcome, so a request denied for a failed record is never reported as allowed.
+3. PR 3: `SecurityOptionsValidator : IValidateOptions<SecurityOptions>` (`AuditAllowances` requires `AuditDecisions`; positive timeout) and `SecurityDecisionAuditStartupCheck : IHostedService`, both registered by `AddEncinaSecurity`; the check also logs the `BestEffort` opt-out.
 4. Counters `security.authorization.audited` (tag `security.outcome`) and `security.authorization.audit_failed` (tag error code), with the tenant tag when a tenant exists (ADR-054 D4); child activity `Security.DecisionAudit`. No user id or request value in tags.
 5. `[LoggerMessage]` in the `Security` range: 8008 decision audit write failed (request type, outcome, error code), 8009 audit failure mode is `BestEffort`. If #4007 has moved the range, use the same offsets in the new one. Add the claims row to `docs/engineering/eventid-block-registry.md`.
 

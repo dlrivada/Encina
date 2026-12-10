@@ -13,7 +13,7 @@ Write one How-to page for a developer who runs an application on MassTransit and
 
 Facts read from the repository (`origin/main`, 2026-12-07):
 
-- `docs/_config.yml` excludes `migrations/` from the Jekyll build. A page at the path the issue names (`docs/migrations/from-masstransit.md`) would never be published, although the issue asks for a page on the documentation site.
+- `docs/_config.yml` excludes `migrations/` from the Jekyll build. A page at the path the issue first named (`docs/migrations/from-masstransit.md`; the issue body was corrected on 2026-12-08 to `docs/guides/`) would never be published, although the issue asks for a page on the documentation site.
 - Five broker transports are publish-only: [#1609](https://github.com/dlrivada/Encina/issues/1609) is open (RabbitMQ, Kafka, NATS, Azure Service Bus and Amazon SQS have no subscription, consumption or dead-letter support). `Encina.MQTT` and `Encina.Redis.PubSub` expose `SubscribeAsync`. A MassTransit consumer on one of the five therefore has no Encina replacement today.
 - The outbox does not deliver to a broker. `OutboxProcessorBase` dispatches each stored message in process through `encina.Publish` (`src/Encina.Messaging/Outbox/OutboxProcessorBase.cs:183`), and no code outside the transport packages uses `IRabbitMQMessagePublisher` or `IAzureServiceBusMessagePublisher`. A built-in outbox-to-transport publisher is tracked by [#2385](https://github.com/dlrivada/Encina/issues/2385). This is the largest producer-side difference for a MassTransit user.
 - `docs/messaging/transports.md` shows consume samples for APIs that do not exist (recorded in #1609): the guide neither copies nor links those samples.
@@ -36,15 +36,15 @@ Facts read from the repository (`origin/main`, 2026-12-07):
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `docs/guides/how-to-migrate-from-masstransit.md`** | Published; skill-defined home of how-to pages; next to the #85 guide | Differs from the path in the issue text |
-| **B) `docs/migrations/from-masstransit.md` (issue text)** | Matches the issue | The folder is excluded from the site build, so the page is not published |
+| **A) `docs/guides/how-to-migrate-from-masstransit.md`** | Published; skill-defined home of how-to pages; next to the #85 guide | Matches the corrected body of the issue |
+| **B) `docs/migrations/from-masstransit.md` (the original path of the issue)** | Matches the original issue text | The folder is excluded from the site build, so the page is not published |
 | **C) Keep that path and remove `migrations/` from `exclude:`** | Matches the issue | Publishes the other pages of that folder unasked, and it is not the skill's home for how-to pages |
 
 ### Chosen Option: **A — `docs/guides/how-to-migrate-from-masstransit.md`**
 
 ### Rationale
 
-The issue requires publication on the documentation site next to the MediatR guide. Only A publishes the page. The issue's own "Location `docs/migrations/`" entry is superseded by this fact.
+The issue requires publication on the documentation site next to the MediatR guide. Only A publishes the page. The issue's original "Location `docs/migrations/`" entry was superseded by this fact and the body was corrected to `docs/guides/` on 2026-12-08.
 
 **Class:** Settled
 **Settled by:** `.claude/skills/encina-docs/SKILL.md` section 1 (how-to guides in `docs/guides/`, title "How to"); `docs/_config.yml` `exclude:` list (`migrations/`).
@@ -378,6 +378,6 @@ docs/plans/masstransit-migration-guide-implementation-plan-3626.md, src/Encina.M
 ## Next Steps
 
 1. Link this plan from #3626.
-2. The orchestrator updates the body of #3626: its acceptance criterion, task and "Location" entry name `docs/migrations/`, which Design Choice 1 replaces with `docs/guides/how-to-migrate-from-masstransit.md`; otherwise the guide pull request fails the linked-issue check.
+2. The body of #3626 lists D1 and D2 only; the orchestrator records Design Choice 6 (D3, transports and database provider) on the issue.
 3. When work starts, ask the maintainer about Design Choices 2, 3 and 6 and record the answers.
 4. Brief a `docs-writer` with the size above.

@@ -231,10 +231,10 @@
       ],
       "defaultRule": "*Extensions.cs",
       "reason": "Error mapper converting EncinaError to ProblemDetails; unit tests cover all code paths, guard tests cover null-parameter checks",
-      "targets": { "unit": 100, "guard": 25 },
+      "targets": { "unit": 100, "guard": 60 },
       "justifications": {
         "unit": "Status, title, Retry-After and WWW-Authenticate headers and the ToActionResult wrapper all come from the category table, and every branch is executed through the real ToProblemDetails in unit tests.",
-        "guard": "Only the httpContext null guards of ToProblemDetails and ToActionResult need guard tests, since the rest of the mapping is covered by the unit flag."
+        "guard": "Guard tests run the null httpContext and null error checks of ToProblemDetails and ToActionResult and one valid-context conversion that executes the mapping body once, while the full category table stays with the unit flag (measured 62.69% on 2026-12-08, #4567)."
       }
     },
     "ProblemDetailsStartupLog.cs": {

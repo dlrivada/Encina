@@ -229,26 +229,6 @@ Choices 1, 2 and 3 are Settled or Trivial. Choices 4 to 11 are Dilemmas left to 
 </details>
 
 <details>
-<summary><strong>11. Visibility of the new types</strong></summary>
-
-### Options Considered
-
-| Option | Pros | Cons |
-|--------|------|------|
-| **A) `public`, like `CodeGenerator` and its option classes today** | Guard, contract and integration tests reach them as for the existing generators; the issue's Test Matrix asks for contract tests | A public surface to document and keep (XML docs, contract target) |
-| B) `internal`, with `InternalsVisibleTo` | No public surface; follows ADR-058 D29 ("the existing scaffolding types stay `internal`", #2539) | No public contract, so the contract test row of the issue has no subject and its contract target is 0 |
-
-### Chosen Option: **A (recommended, pending the maintainer)**
-
-### Rationale
-
-- A wins while the neighbouring generators are public and the issue asks for contract tests. B wins when the tool is meant to expose nothing but commands (the direction of #2539). Under B the contract test file of phase 2 is dropped and the contract target becomes 0.
-
-**Class:** Dilemma
-
-</details>
-
-<details>
 <summary><strong>10. How far "verify `generate notification`" goes</strong></summary>
 
 ### Options Considered
@@ -264,6 +244,26 @@ Choices 1, 2 and 3 are Settled or Trivial. Choices 4 to 11 are Dilemmas left to 
 ### Rationale
 
 - A wins because a notification handler needs no per-package registration: the assembly scan registers it. B wins if `add` is expected to change how handlers are registered. C wins if the maintainer wants one delivery for the scaffolding experience.
+
+**Class:** Dilemma
+
+</details>
+
+<details>
+<summary><strong>11. Visibility of the new types</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) `public`, like `CodeGenerator` and its option classes today** | Guard, contract and integration tests reach them as for the existing generators; the issue's Test Matrix asks for contract tests | A public surface to document and keep (XML docs, contract target) |
+| B) `internal`, with `InternalsVisibleTo` | No public surface; follows ADR-058 D29 ("the existing scaffolding types stay `internal`", #2539) | No public contract, so the contract test row of the issue has no subject and its contract target is 0 |
+
+### Chosen Option: **A (recommended, pending the maintainer)**
+
+### Rationale
+
+- A wins while the neighbouring generators are public and the issue asks for contract tests. B wins when the tool is meant to expose nothing but commands (the direction of #2539). Under B the contract test file of phase 2 is dropped and the contract target becomes 0.
 
 **Class:** Dilemma
 
