@@ -131,7 +131,7 @@ The plan therefore applies the pattern of the sibling plans #696 and #699: a rea
 ### Options Considered
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Cache the state as the row holds it (`Data`, `Itinerary`, `ActivityLog`, `ErrorMessage`); document that slips with personal data must not use the cache and that a copy can outlive an erasure by up to the TTL; eviction by data subject in the follow-up issue (cache erasure, linked to #2407)** | The view equals the store | Plaintext personal data and error text in a shared cache for up to an hour |
+| **A) Cache the state as the row holds it (`Data`, `Itinerary`, `ActivityLog`, `ErrorMessage`); document that slips with personal data must not use the cache and that a copy can outlive an erasure by up to the TTL; eviction by data subject in #5056 (linked to #2407)** | The view equals the store | Plaintext personal data and error text in a shared cache for up to an hour |
 | **B) Cache status fields only and read the payloads from the store** | No payload in the cache | The database read remains; two reads per snapshot |
 | **C) A per-`SlipType` exclusion list** | Mixed applications cache only safe slips | A list the application must keep correct |
 ### Chosen Option: **A - cache as stored, documented, with the erasure follow-up** (recommended, pending the maintainer)
@@ -403,7 +403,7 @@ REFERENCE FILES: src/Encina.Messaging/RoutingSlip, src/Encina.Caching, the plans
 | 11 | Module Isolation | ✅ Include | Module segment when #590 names a source (Design Choice 5) |
 | 12 | Audit Trail | ❌ N/A | A status read is not an audit event |
 
-**Deferred items:** follow-up issue (cache erasure, linked to #2407): erasure or exclusion of cached routing slip state holding personal data (Design Choice 8), the same gap as the saga and choreography caches.
+**Deferred items:** #5056 (linked to #2407): erasure or exclusion of cached routing slip state holding personal data (Design Choice 8), the same gap as the saga and choreography caches.
 
 ## Prerequisites & Dependencies
 
