@@ -6017,7 +6017,7 @@ Basado en investigación exhaustiva de GDPR Articles 5-49, NIS2 Directive (EU 20
 - ✅ `IRetentionPolicyService` — CQRS service interface (3 commands + 4 queries) via `IAggregateRepository` + `IReadModelRepository`
 - ✅ `IRetentionRecordService` — CQRS service interface (5 commands + 4 queries) with hold cascade support
 - ✅ `ILegalHoldService` — CQRS service interface (2 commands + 5 queries) with cross-aggregate coordination
-- ✅ `DefaultRetentionPolicyService`, `DefaultRetentionRecordService`, `DefaultLegalHoldService` — cache-aside pattern con `ICacheProvider`, ROP `Either<EncinaError, T>`
+- ✅ `DefaultRetentionPolicyService`, `DefaultRetentionRecordService`, `DefaultLegalHoldService` — read every record from the Marten inline projection (no cache, #5027), ROP `Either<EncinaError, T>`
 - ✅ `[RetentionPeriod(Days/Years)]` attribute with AutoDelete, DataCategory, Reason — class/property level (preservado)
 - ✅ `RetentionValidationPipelineBehavior<TRequest, TResponse>` — automatic retention record creation with attribute caching (preservado)
 - ✅ `RetentionEnforcementService` (`BackgroundService`) — periodic enforcement with `PeriodicTimer`, immediate first cycle (preservado, rewired to services)

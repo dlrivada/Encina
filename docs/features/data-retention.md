@@ -625,7 +625,7 @@ Log events using `[LoggerMessage]` source generator for zero-allocation structur
 | 8540-8549 | Legal hold management | Hold applied/released/already active/not found, hold status cascaded, deletion skipped |
 | 8550-8559 | Retention policy | Period resolved (from policy/default), no policy for category, expiration checked, record status recalculated, erasure failed |
 | 8560-8569 | Audit trail | Entry recorded/failed, notification failed, enforcement cancelled, expiring data found/check failed |
-| 8570-8585 | Event-sourced services | Service error, cache hit/invalidated, hold placed/lifted, cross-aggregate cascade |
+| 8570-8585 | Event-sourced services | Service error, hold placed/lifted, cross-aggregate cascade |
 | 8586-8587 | Enforcement lifecycle | Legal hold check failed (fail closed), record state transition failed |
 | 8588-8590 | Legal hold release | Record release failed, other-holds check failed (fail closed), release retried on an already lifted hold |
 | 8591-8593 | Sibling records | Erasure deferred by a retained record of the same category, sibling lookup failed (fail closed), record already released |
