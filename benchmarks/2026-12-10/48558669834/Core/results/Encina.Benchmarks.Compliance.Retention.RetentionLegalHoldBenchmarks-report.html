@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Benchmarks.Compliance.Retention.RetentionLegalHoldBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 7763 2.45GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 10.83 GB Available
+.NET SDK 11.0.101
+  [Host]   : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+  ShortRun : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+</code></pre>
+<pre><code>Job=ShortRun  IterationCount=3  LaunchCount=1  
+WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method                              </th><th>Mean</th><th>Error</th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Rank</th><th>Gen0</th><th>Gen1</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>&#39;Legal hold: place (cross-aggregate)&#39;</td><td>1.470 μs</td><td>0.1919 μs</td><td>0.0105 μs</td><td>1.00</td><td>0.00</td><td>2</td><td>0.0553</td><td>0.0267</td><td>928 B</td><td>1.00</td>
+</tr><tr><td>&#39;Legal hold: lift&#39;</td><td>1.347 μs</td><td>0.1466 μs</td><td>0.0080 μs</td><td>0.92</td><td>0.01</td><td>2</td><td>0.0381</td><td>0.0191</td><td>648 B</td><td>0.70</td>
+</tr><tr><td>&#39;Legal hold: has active holds (read-only)&#39;</td><td>1.073 μs</td><td>0.7728 μs</td><td>0.0424 μs</td><td>0.73</td><td>0.03</td><td>1</td><td>0.0324</td><td>0.0153</td><td>544 B</td><td>0.59</td>
+</tr></tbody></table>
+</body>
+</html>

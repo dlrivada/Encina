@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Refit.Benchmarks.RestApiRequestHandlerBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 9V74 2.87GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.63 GB Available
+.NET SDK 11.0.101
+  [Host]   : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+  ShortRun : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+</code></pre>
+<pre><code>Job=ShortRun  IterationCount=3  LaunchCount=1  
+WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method               </th><th>Mean    </th><th>Error   </th><th>StdDev </th><th>Ratio</th><th>RatioSD</th><th>Rank</th><th>Gen0</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>EncinaRefitCall</td><td>NA</td><td>NA</td><td>NA</td><td>?</td><td>?</td><td>?</td><td>NA</td><td>NA</td><td>?</td>
+</tr><tr><td>EncinaRefitCall_Sequential5</td><td>7.877 μs</td><td>0.7277 μs</td><td>0.0399 μs</td><td>0.000</td><td>0.00</td><td>1</td><td>0.5341</td><td>8.9 KB</td><td>0.96</td>
+</tr><tr><td>EncinaRefitCall_Batch10</td><td>28.382 μs</td><td>5.7532 μs</td><td>0.3154 μs</td><td>0.001</td><td>0.00</td><td>2</td><td>1.1292</td><td>18.62 KB</td><td>2.02</td>
+</tr><tr><td>DirectRefitCall_Baseline</td><td>31,599.415 μs</td><td>17,609.2359 μs</td><td>965.2216 μs</td><td>1.000</td><td>0.00</td><td>3</td><td>-</td><td>9.24 KB</td><td>1.00</td>
+</tr><tr><td>DirectRefitCall_Batch10</td><td>40,044.332 μs</td><td>28,720.6671 μs</td><td>1,574.2767 μs</td><td>1.268</td><td>0.05</td><td>4</td><td>-</td><td>95.5 KB</td><td>10.34</td>
+</tr><tr><td>DirectRefitCall_Sequential5</td><td>164,511.979 μs</td><td>39,583.1140 μs</td><td>2,169.6841 μs</td><td>5.209</td><td>0.15</td><td>5</td><td>-</td><td>54.92 KB</td><td>5.95</td>
+</tr></tbody></table>
+</body>
+</html>
