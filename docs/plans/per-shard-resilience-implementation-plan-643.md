@@ -403,7 +403,7 @@ REFERENCE FILES: src/Encina.Caching/Sharding/ShardingCacheServiceCollectionExten
 1. `FunctionalShardedRepositoryADO.cs` of SqlServer, PostgreSQL and MySQL: optional constructor parameter `IShardOperationGuard? operationGuard = null` (last); `GetByIdAsync` as `Read`, `AddAsync`, `UpdateAsync`, `DeleteAsync` as `Write`, through one private helper that calls the operation directly when the guard is null. The helper includes the connection opening. Aggregations already go through the executor.
 2. The three `ShardingServiceCollectionExtensions.cs`: pass `sp.GetService<IShardOperationGuard>()` (resolved at run time, so any registration order works).
 3. Under choice 13 A, `SqlServerShardFaultClassifier.cs` in `Encina.ADO.SqlServer`, added with `TryAddEnumerable` by its registration.
-4. Three `PublicAPI.Unshipped.txt`, three manifests, and two test files. `ShardedRepositoryGuardSeamTests.cs` (unit): for each provider, `AddEncina...Sharding` with a fake guard resolves a repository that calls it for the four single-shard methods (router and connection factory mocked), and the classifier's numbers are covered. `ShardedRepositoryGuardSeamGuardTests.cs`: null arguments of the constructors and single-shard methods, null `services` of the registration, null exception of the classifier.
+4. Three `PublicAPI.Unshipped.txt`, three manifests, and two test files. `ShardedRepositoryGuardSeamTests.cs` (unit): for each provider, `AddEncina...Sharding` with a fake guard resolves a repository that calls it for the four single-shard methods (router and connection factory mocked), runs the cross-shard aggregation, query and shard-id methods against a mocked `IShardedQueryExecutor` that returns results and failures, and covers the classifier's numbers. `ShardedRepositoryGuardSeamGuardTests.cs`: null arguments of the constructors and single-shard methods, null `services` of the registration, null exception of the classifier.
 
 </details>
 
@@ -599,19 +599,19 @@ Each number is set in the pull request that carries its tests; where integration
 |------|----|------|-------|----------|----------|-------------|---------------|
 | `IShardOperationGuard.cs`, `ShardOperationKind.cs`, `IShardResilienceStateProvider.cs` | 1, 9 | 0 | 0 | 0 | 0 | 0 | Interfaces, an enum and a record with no logic |
 | `ShardResilienceOptions.cs` | 1 | 95 | 40 | 0 | 0 | 0 | The argument checks are most of what guard calls reach |
-| `ShardResilienceOptionsValidator.cs` | 1 | 95 | 15 | 0 | 0 | 0 | One null check; the branches are unit behaviour |
+| `ShardResilienceOptionsValidator.cs` | 1 | 95 | 20 | 0 | 0 | 0 | One null check; the branches are unit behaviour |
 | `ShardPipelineKey.cs`, `ShardResilienceErrorCodes.cs`, `ShardResilienceLogMessages.cs` | 2 | 0 | 0 | 0 | 0 | 0 | Record, constants and source-generated code |
-| `ShardFailurePredicate.cs` | 2 | 95 | 15 | 0 | 0 | 0 | Pure rules over outcomes; `ShardOperationGuardGuardTests.cs` calls its argument checks |
-| `ShardResilienceTelemetry.cs` | 2 | 90 | 15 | 0 | 0 | 0 | Builder wiring; the same guard file calls its argument checks |
+| `ShardFailurePredicate.cs` | 2 | 95 | 20 | 0 | 0 | 0 | Pure rules over outcomes; `ShardOperationGuardGuardTests.cs` calls its argument checks |
+| `ShardResilienceTelemetry.cs` | 2 | 90 | 20 | 0 | 0 | 0 | Builder wiring; the same guard file calls its argument checks |
 | `IShardFaultClassifier.cs` | 1 | 0 | 0 | 0 | 0 | 0 | Interface only |
 | `SqlServerShardFaultClassifier.cs` (3) | 4, 5, 6 | 90 | 40 | 0 | 0 | 0 | A short lookup; the unit file of each PR covers the numbers, the guard file the null exception |
 | `ShardOperationGuard.cs` | 2, 3 | 95 | 25 | 30 | 40 | 75 (PR 3) | Unit covers the strategies; contract and property tests drive `ExecuteAsync`; integration arrives with PR 3 |
 | `ShardResilienceServiceCollectionExtensions.cs` | 2, 3 | 95 | 30 | 0 | 0 | 80 (PR 3) | Registration tests in PR 2; the integration run in PR 3 |
 | `ResilientShardedQueryExecutor.cs` | 3 | 95 | 30 | 30 | 0 | 80 | Guard reaches the constructor and null delegates; the PR carries the integration test |
-| `ShardResilienceMetrics.cs` | 9 | 90 | 15 | 0 | 0 | 0 | Constructor check; callbacks are unit behaviour |
+| `ShardResilienceMetrics.cs` | 9 | 90 | 20 | 0 | 0 | 0 | Constructor check; callbacks are unit behaviour |
 | `Shard*HealthCheck.cs` and their registration | 10 | 95 | 30 | 0 | 0 | 0 | Constructor checks and one healthy result |
-| The eight `FunctionalShardedRepository*` | 4 to 6; integration in 7 and 8 | 10 | 10 | 0 | 0 | 60 | The unit tests mock the router and factory and reach the four single-shard paths and the helper, a small part of files that also hold aggregation and specification methods; these are proven against real databases. The PR measures and raises the number if its tests reach more |
-| The eight `ShardingServiceCollectionExtensions.cs` | 4 to 6 | 30 | 10 | 0 | 0 | 0 | The seam test resolves the repository through each registration; the guard file passes null `services` |
+| The eight `FunctionalShardedRepository*` | 4 to 6; integration in 7 and 8 | 30 (EF Core 40) | 10 | 0 | 0 | 60 | Each target is the package target of its manifest or above. The unit tests mock the router, the factory and the executor and reach the single-shard paths, the helper and the aggregation methods' result mapping; the SQL inside the shard delegates is proven against real databases |
+| The eight `ShardingServiceCollectionExtensions.cs` | 4 to 6 | 30 (EF Core 40) | 10 | 0 | 0 | 0 | The package targets; the seam test resolves the repository through each registration; the guard file passes null `services` |
 
 ---
 
