@@ -30,6 +30,32 @@ public class LawfulBasisGuardTests
 
     #endregion
 
+    #region LawfulBasisValidationPipelineBehavior Guards
+
+    [global::Encina.Compliance.GDPR.LawfulBasis(GDPRLawfulBasis.Consent, Purpose = "Marketing")]
+    public sealed record GuardConsentRequest : IRequest<string>;
+
+    [Fact]
+    public async Task Handle_ConsentRequestWithoutSubjectId_ReturnsSubjectIdMissing()
+    {
+        var behavior = new LawfulBasisValidationPipelineBehavior<GuardConsentRequest, string>(
+            Substitute.For<ILawfulBasisService>(),
+            Substitute.For<ILawfulBasisSubjectIdExtractor>(),
+            Microsoft.Extensions.Options.Options.Create(new LawfulBasisOptions()),
+            NullLogger<LawfulBasisValidationPipelineBehavior<GuardConsentRequest, string>>.Instance,
+            Substitute.For<IConsentStatusProvider>());
+        RequestHandlerCallback<string> next = () =>
+            new ValueTask<LanguageExt.Either<EncinaError, string>>(
+                LanguageExt.Prelude.Right<EncinaError, string>("ok"));
+
+        var result = await behavior.Handle(
+            new GuardConsentRequest(), Substitute.For<IRequestContext>(), next, CancellationToken.None);
+
+        ((EncinaError)result).GetCode().IfNone(string.Empty).ShouldBe(GDPRErrors.SubjectIdMissingCode);
+    }
+
+    #endregion
+
     #region DefaultLawfulBasisService Guards
 
     [Fact]
