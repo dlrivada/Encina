@@ -2,7 +2,7 @@
 
 > **Issue**: [#255](https://github.com/dlrivada/Encina/issues/255)
 > **Type**: Feature
-> **Complexity**: Medium (6 phases, 7 existing transports plus the InMemory bus, 72 file changes, 9 pull requests of at most 15 files and 1500 lines)
+> **Complexity**: Medium (6 phases, 7 existing transports plus the InMemory bus, 74 file changes, 9 pull requests of at most 15 files and 1500 lines)
 > **Estimated Scope**: about 400 lines of production code + about 1,400 lines of tests, documentation and manifests
 > **Family**: message priority and partitioning (#123, #251, #301, #469, #1254). `IPartitionedMessage` and the outbox `PartitionKey` column are OWNED by [#1254](outbox-partition-key-implementation-plan-1254.md); ordered outbox dispatch is [#469](partitioned-sequential-messaging-implementation-plan-469.md); this plan only carries the key to the brokers.
 
@@ -14,7 +14,8 @@ Facts verified on `origin/main` (2026-12-10):
 
 - **There is no shared transport abstraction** (`IMessageTransport` does not exist). Each transport has its own publisher interface and the transports only publish, so partition assignment, rebalancing and consumer groups have no code to attach to (#256).
 - `KafkaMessagePublisher` already takes `key` (`ProduceAsync`, `ProduceWithHeadersAsync`, the `ProduceBatchAsync` tuple); with a null key it sends a random GUID.
-- `AmazonSQSMessagePublisher.SendToFifoQueueAsync` takes a required `messageGroupId`; `SendToQueueAsync`, `PublishToTopicAsync` and `SendBatchAsync` set none. Log event 4360 logs the group id.
+- `AmazonSQSMessagePublisher.SendToFifoQueueAsync` takes a required `messageGroupId`; `SendToQueueAsync`, `PublishToTopicAsync` and `SendBatchAsync` set none. Log event 40260 logs the group id.
+- `RabbitMQMessagePublisher.PublishAsync` logs the effective routing key (event 40000); no other publisher log template carries an argument that would hold a partition key.
 - `AzureServiceBusMessagePublisher` never sets `SessionId`; `EncinaAzureServiceBusOptions.UseSessions` is copied by DI and read by nothing.
 - RabbitMQ, NATS, MQTT, Redis.PubSub and InMemory publishers have no key at all. `Encina.InMemory` and `Encina.Redis.PubSub` do not reference `Encina.Messaging`; the other six do.
 - The outbox does not publish to transports today (#2385). **No database work is in this plan**: the nullable key column on all 10 providers is #1254.
@@ -48,7 +49,7 @@ Planned 1.0 transports (notes only; each adopts the rule in its own plan):
 | ActiveMQ (#241) | message group id (`JMSXGroupID`) if the chosen client exposes it, else `Left` |
 | Dapr (#242) | `partitionKey` publish metadata only where the component honours it; the publisher cannot verify this, so its plan decides how a component is declared |
 
-Azure Event Hubs is not one of the six: [#611](azure-event-hubs-implementation-plan-611.md) already takes `partitionKey`, as does #612 (Kinesis).
+Azure Event Hubs is not one of the six. #255 asks for it; whether that criterion moves into [#611](azure-event-hubs-implementation-plan-611.md), whose plan already takes `partitionKey`, is entry T5.
 
 ## Design Choices
 
@@ -65,7 +66,7 @@ Azure Event Hubs is not one of the six: [#611](azure-event-hubs-implementation-p
 
 **Chosen Option:** A, the interface only (recommended, pending the maintainer)
 **Rationale**
-A wins when the key derives from content (SPEC-002 scenarios S3 and S9); B for message types that should hold no code; C when the caller owns the key. Under A the `PartitionKeyAttribute` acceptance bullet is dropped (Next Steps).
+A wins when the key derives from content (SPEC-002 scenarios S3 and S9); B for message types that should hold no code; C when the caller owns the key. Under A the `PartitionKeyAttribute` acceptance bullet is dropped (Next Steps). `IPartitionedMessage` exists only if #1254's pending choice 1 is A or C; if it is B, this choice is answered again.
 **Class:** Dilemma
 </details>
 
@@ -158,14 +159,14 @@ A wins for a test and single-process bus; B if InMemory carries real load; C if 
 
 | Option | Pros | Cons |
 | --- | --- | --- |
-| **A) No key in any log, error message, tag or metric; remove the group id from event 4360** | A customer or tenant id never leaves through telemetry | The group is not visible in logs |
+| **A) No key in any log, error message, tag or metric: event 40260 loses the group id, and a keyed RabbitMQ publish logs a fixed placeholder as the routing key in event 40000** | A customer or tenant id never leaves through telemetry | The group is not visible in logs |
 | **B) Log it at Debug** | Easier debugging | Data keys in telemetry |
 
 **Chosen Option:** A
 **Rationale**
 A key is a data value; B is what the cited rule forbids.
 **Class:** Settled
-**Settled by:** ADR-054 D6.3 (Encina never emits keys or values that carry data) and GDPR Art. 5(1)(c).
+**Settled by:** GDPR Art. 5(1)(c) and ADR-054 D6.3 applied by analogy (it names cache keys, values and query text).
 </details>
 
 ### Decision register (choices not covered above)
@@ -175,13 +176,14 @@ A key is a data value; B is what the cited rule forbids.
 | T1 | No `IPartitioningConfig` or `PartitioningStrategy`; the broker hashes the key and owns partition counts; Encina provisions nothing | Dilemma (recommended: A, pending the maintainer) | B) the issue's types, with Encina choosing the partition number; wins when producers must place records on chosen partitions. Under A the "multiple strategies" bullet is not built |
 | T2 | A message without a key behaves as today on every transport | Dilemma (recommended: A, pending the maintainer) | B) an option that requires a key; wins for a topic where every record must be ordered |
 | T3 | Producer side only; consumption is #256 | Dilemma (recommended: A, pending the maintainer) | B) build consumers here; wins if #256 is folded into this issue |
-| T4 | A public static `TransportPartitionKey` in `Encina.Messaging` reusing #1254's validation, no DI registration; InMemory and Redis.PubSub gain the project reference | Trivial | Settled by: #1254 plan (`IPartitionedMessage` lives in `Encina.Messaging`) and the existing reference of six transport projects |
+| T4 | A public static `TransportPartitionKey` in `Encina.Messaging` sharing #1254's key check, no DI registration; InMemory and Redis.PubSub gain the project reference | Trivial | Settled by: the existing `Encina.Messaging` reference of six transport projects |
+| T5 | The issue's Event Hubs criterion moves into #611 | Dilemma (recommended: A, pending the maintainer) | A) move it into #611, whose plan already takes `partitionKey`; wins when #255 should close with the existing transports. B) keep it in #255 and wait for #611; wins when Event Hubs must be proven against the shared rule before #255 closes |
 
 ## Implementation Phases
 
 | PR | Content | Files |
 | --- | --- | ---: |
-| P1 | Resolver and error codes: 1 source, unit, guard and property tests, PublicAPI, manifest, Load and Benchmark `.md` | 8 |
+| P1 | Resolver and error codes: `TransportPartitionKey.cs`, `OutboxPartitionKey.cs`, unit, guard and property tests, PublicAPI, manifest, Load and Benchmark `.md` | 9 |
 | P2 | Kafka: publisher, interface docs, unit, contract, integration, manifest, README | 7 |
 | P3 | SQS/SNS: publisher, interface docs, `Log.cs`, unit, contract, integration, manifest, README | 8 |
 | P4 | Service Bus: publisher, interface docs, options docs, unit, contract, integration, `ServiceBusEmulatorFixture`, manifest, README | 9 |
@@ -189,8 +191,8 @@ A key is a data value; B is what the cited rule forbids.
 | P6 | NATS and MQTT, declared identical sweep: 2 publishers, 2 unit, 2 contract, 2 manifests, 2 READMEs | 10 |
 | P7 | Redis.PubSub: csproj, publisher, unit, contract, integration, manifest, README | 7 |
 | P8 | InMemory: csproj, bus, unit, property, contract, load test, benchmark `.md`, manifest, README | 9 |
-| P9 | Guide, ADR, INVENTORY, changelog fragment | 4 |
-| **Total** | | **72** |
+| P9 | Guide, ADR, ADR index, INVENTORY, changelog fragment | 5 |
+| **Total** | | **74** |
 
 P1 needs #1254's P1 merged. P2 to P8 need P1, in any order. P9 is last.
 
@@ -199,8 +201,8 @@ P1 needs #1254's P1 merged. P2 to P8 need P1, in any order. P9 is last.
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. New `src/Encina.Messaging/Transport/TransportPartitionKey.cs`, `public static class TransportPartitionKey`: `Either<EncinaError, string?> Resolve(object message, string? explicitKey = null)` (reuses `OutboxPartitionKey.Resolve`; the explicit key follows the same rules; differing values are a `Left`) and `Either<EncinaError, Unit> Unsupported(object message, string transport)` (`Right` when there is no key).
-2. Error codes in the same file: `transport.partition_key_unsupported` (`ErrorCategory.FailedPrecondition`), `transport.partition_key_conflict` and `transport.partition_key_invalid` (`Validation`), via `EncinaErrors.Create`; no key value in any message.
+1. New `src/Encina.Messaging/Transport/TransportPartitionKey.cs`, `public static class TransportPartitionKey`: `Either<EncinaError, string?> Resolve(object message, string? explicitKey = null)` (both keys pass the same string check, extracted from `OutboxPartitionKey.Resolve` into an internal `OutboxPartitionKey.IsValid(string)`, and fail with the transport code, not `outbox.invalid_partition_key`; differing values are a `Left`) and `Either<EncinaError, Unit> Unsupported(object message, string transport)` (`Right` when there is no key).
+2. Error codes in the same file: `transport.partition_key_unsupported` (`ErrorCategory.InvalidRequest`: the request cannot be served there, as #252's `SQS_FIFO_BATCH_UNSUPPORTED`; ADR-062 R2 bars `FailedPrecondition` before #3420), `transport.partition_key_conflict` and `transport.partition_key_invalid` (`Validation`, R3), via `EncinaErrors.Create`; no key value in any message.
 3. Tests: unit (every branch), guard (null message, null transport name), property (any valid key resolves unchanged); Load and Benchmark `.md` (a type test and a length check).
 4. `PublicAPI.Unshipped.txt` and the manifest entry through `mechanical-fixer`.
 
@@ -223,14 +225,14 @@ REFERENCE FILES: src/Encina.Messaging/Outbox/OutboxPartitionKey.cs (from #1254),
 <summary><strong>Tasks</strong></summary>
 
 Kafka (P2):
-1. `ProduceAsync` and `ProduceWithHeadersAsync`: `Resolve(message, key)` before building the record; a `Left` returns without calling the producer; no key keeps today's random key. `ProduceBatchAsync` goes through `ProduceAsync` and stops at the first `Left`.
+1. `ProduceAsync` and `ProduceWithHeadersAsync`: `Resolve(message, key)` before building the record; a `Left` returns without calling the producer; no key keeps today's random key. `ProduceBatchAsync` materializes the input and resolves every key before the first produce, so a bad key sends nothing; a broker failure mid-batch stays partial, as today.
 2. Correct the `key` documentation (a null key is random, not round-robin). New contract test and integration test on `KafkaFixture` (two records with one key land in one partition in order).
 
 SQS and SNS (P3):
 1. `SendToQueueAsync`, `PublishToTopicAsync`: a keyed message on a `.fifo` destination sets `MessageGroupId` and the deduplication id from `messageId` (the rule of `SendToFifoQueueAsync`); any other destination is unsupported.
 2. `SendToFifoQueueAsync`: `Resolve(message, messageGroupId)`, so a differing message key is a conflict; apply the broker id rules.
 3. `SendBatchAsync`: any keyed message is a `Left` before the call. #252 replaces the method with `PublishBatchAsync`; whichever merges second refuses keyed items.
-4. `Log.cs`: drop the group argument of the FIFO send event (4360 today; #4122 renumbers it). LocalStack tests: order within a group, `Left` on a standard queue.
+4. `Log.cs`: drop the group argument of the FIFO send event (40260). LocalStack tests: order within a group, `Left` on a standard queue.
 
 Service Bus (P4):
 1. `SendToQueueAsync`, `PublishToTopicAsync`, `ScheduleAsync`: with `UseSessions` set `SessionId`, otherwise unsupported; enforce the session id limit; document the option.
@@ -255,7 +257,7 @@ REFERENCE FILES: src/Encina.Kafka/KafkaMessagePublisher.cs, src/Encina.AmazonSQS
 <summary><strong>Tasks</strong></summary>
 
 1. `EncinaRabbitMQOptions.ConsistentHashExchange` (bool, false) and its copy line in `AddEncinaRabbitMQ` (the method copies property by property), with a DI test that the option reaches the publisher.
-2. `PublishAsync`: with the option the key is the routing key and a different explicit `routingKey` is a conflict; without it a key is unsupported. `SendToQueueAsync`: a key is unsupported.
+2. `PublishAsync`: with the option the key is the routing key and a different explicit `routingKey` is a conflict; without it a key is unsupported. A keyed publish passes the fixed text `(partition key)` to event 40000 instead of the routing key; a test asserts the key is in no log entry. `SendToQueueAsync`: a key is unsupported.
 3. Enable `rabbitmq_consistent_hash_exchange` in `RabbitMqFixture`; declare an `x-consistent-hash` exchange with two queues and assert one key reaches one queue in order.
 
 </details>
@@ -265,7 +267,7 @@ REFERENCE FILES: src/Encina.Kafka/KafkaMessagePublisher.cs, src/Encina.AmazonSQS
 ```text
 CONTEXT: PublishAsync uses routingKey ?? type name on ExchangeName; SendToQueueAsync uses the default exchange. Encina declares no topology.
 TASK: Implement Phase 3 Tasks 1 to 3.
-KEY RULES: Left before BasicPublishAsync; secrets stay [JsonIgnore] with ToString; confirm plugin behaviour in RabbitMQ documentation.
+KEY RULES: Left before BasicPublishAsync; the partition key never reaches a log (event 40000 included); secrets stay [JsonIgnore] with ToString; confirm plugin behaviour in RabbitMQ documentation.
 REFERENCE FILES: src/Encina.RabbitMQ/RabbitMQMessagePublisher.cs, ServiceCollectionExtensions.cs, tests/Encina.TestInfrastructure/Fixtures/RabbitMqFixture.cs.
 ```
 
@@ -320,7 +322,7 @@ REFERENCE FILES: src/Encina.InMemory/InMemoryMessageBus.cs, EncinaInMemoryOption
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `docs-writer`: guide "Partition keys on message transports" with the verified table and the limits of ordering (a retried message can arrive late; no personal data in keys a broker console shows); INVENTORY; an ADR (number assigned when the PR opens) recording choices 1 to 6 and entries T1 to T3.
+1. `docs-writer`: guide "Partition keys on message transports" with the verified table and the limits of ordering (a retried message can arrive late; no personal data in keys a broker console shows); INVENTORY; an ADR (number assigned when the PR opens) with its `docs/architecture/adr/index.md` row, recording choices 1 to 6 and entries T1 to T3 and T5.
 2. `changelog.d/255-message-partitioning.added.md` (`mechanical-fixer`). Release build with zero warnings; every flag at its target.
 
 </details>
@@ -346,7 +348,12 @@ REFERENCE FILES: changelog.d/README.md, docs/architecture/adr/index.md.
 | `KafkaMessagePublisher.cs` | P2 | unit 95, guard 15, contract 75, integration 30 | Unit and guard existing; contract and integration new (precedents: SQS contract 75, NATS integration 30) |
 | `AmazonSQSMessagePublisher.cs` | P3 | unit 95, guard 10, contract 75, integration 85 | Existing |
 | `AzureServiceBusMessagePublisher.cs` | P4 | unit 90, guard 15, contract 90, integration 90 | Existing |
-| `RabbitMQMessagePublisher.cs` | P5 | unit 95, guard 20, contract 75, integration 30 | Unit and guard existing; new real-broker publish |
+| `RabbitMQMessagePublisher.cs` | P5 | unit 95, guard 20, contract 75, integration 30 | Unit and guard existing; contract 75 as the SQS publisher (the new test drives every `Right` and `Left` of publish and send); integration 30 as NATS (one real-broker routing test) |
+| `EncinaRabbitMQOptions.cs` | P5 | unit 100 | Auto-properties; the DI test sets and reads the new one |
+| `OutboxPartitionKey.cs` | P1 | #1254's targets | The extracted check stays covered by its tests |
+| `Encina.AmazonSQS/Log.cs` | P3 | 0 | Source-generated `[LoggerMessage]`, no logic |
+| `IKafkaMessagePublisher.cs`, `IAmazonSQSMessagePublisher.cs`, `IAzureServiceBusMessagePublisher.cs` | P2 to P4 | 0 | Documentation-only edits to declarations |
+| `EncinaAzureServiceBusOptions.cs` | P4 | integration 85 | Existing; documentation-only edit |
 | RabbitMQ `ServiceCollectionExtensions.cs` | P5 | unit 95, guard 45 | Existing |
 | `NATSMessagePublisher.cs` | P6 | unit 95, guard 15, contract 40, integration 30 | The contract test drives only the refusals |
 | `MQTTMessagePublisher.cs` | P6 | unit 85, guard 10, contract 20 | Same; the file is large |
@@ -381,17 +388,18 @@ REFERENCE FILES: changelog.d/README.md, docs/architecture/adr/index.md.
 | Package | Range | Notes |
 | --- | --- | --- |
 | All | none new | A refusal returns a `Left` and logs nothing; no range is claimed (14500-14549 stays free, 14450-14499 is #254's) |
-| `Encina.AmazonSQS` | existing event 4360 | Template loses the group id; #4122 renumbers the range |
+| `Encina.AmazonSQS` | existing event 40260 | Template loses the group id |
+| `Encina.RabbitMQ` | existing event 40000 | Template unchanged; a keyed publish passes a placeholder |
 
 ### Estimated File Count
 
 | Category | Files | Notes |
 | --- | ---: | --- |
-| Source and csproj | 18 | P1 1, P2 2, P3 3, P4 3, P5 3, P6 2, P7 2, P8 2 |
+| Source and csproj | 19 | P1 2, P2 2, P3 3, P4 3, P5 3, P6 2, P7 2, P8 2 |
 | Tests, fixtures, justifications | 31 | P1 5, P2 3, P3 3, P4 4, P5 4, P6 4, P7 3, P8 5 |
 | PublicAPI and manifests | 11 | P1 2, P2 1, P3 1, P4 1, P5 2, P6 2, P7 1, P8 1 |
-| READMEs, guide, ADR, INVENTORY, changelog | 12 | P2 to P8 8, P9 4 |
-| **Total** | **72** | Equals the PR table |
+| READMEs, guide, ADR, INVENTORY, changelog | 13 | P2 to P8 8, P9 5 |
+| **Total** | **74** | Equals the PR table |
 
 ## Combined AI Agent Prompts
 
@@ -413,7 +421,7 @@ REFERENCE FILES: src/Encina.Kafka/KafkaMessagePublisher.cs, src/Encina.AmazonSQS
 |---|----------|--------|-------|
 | 1 | Caching | ❌ | Publishing reads no cacheable data |
 | 2 | OpenTelemetry | ⏭️ | Transport publish spans are #725 (open); this plan adds no tag, and never the key |
-| 3 | Structured Logging | ✅ | Phase 2 removes the group id from the existing FIFO event; no new event |
+| 3 | Structured Logging | ✅ | Phase 2 removes the group id from the FIFO event, Phase 3 keeps the key out of the RabbitMQ routing-key log; no new event |
 | 4 | Health Checks | ❌ | No new dependency; broker health checks exist |
 | 5 | Validation | ✅ | Key rules and broker limits checked before any broker call (Phases 1 to 5) |
 | 6 | Resilience | ❌ | No new external call; broker failures keep today's `Left` (#742) |
@@ -426,12 +434,12 @@ REFERENCE FILES: src/Encina.Kafka/KafkaMessagePublisher.cs, src/Encina.AmazonSQS
 
 ## Prerequisites & Dependencies
 
-- #1254's first pull request (`IPartitionedMessage`, `OutboxPartitionKey`) before P1.
-- Coordination, not blocking: #251 edits the same publishers; #252 replaces the batch methods; #4122 renumbers transport EventIds; #2385 will publish outbox rows to brokers and gets the key from the rehydrated message.
+- #1254's first pull request (`IPartitionedMessage`, `OutboxPartitionKey`) before P1; it assumes #1254's pending choice 1 is answered A or C.
+- Coordination, not blocking: #251 edits the same publishers; #252 replaces the batch methods; #2385 will publish outbox rows to brokers and gets the key from the rehydrated message.
 - #3400 decides gRPC and GraphQL; until then "every transport" is not complete for them.
 
 ## Next Steps
 
-1. Maintainer answers choices 1 to 6 and entries T1 to T3 when work starts.
-2. Orchestrator updates #255 to the answered scope: under the recommendations there is no `PartitionKeyAttribute`, `IPartitioningConfig` or `PartitioningStrategy`; Event Hubs moves to #611; consumption moves to #256.
+1. Maintainer answers choices 1 to 6 and entries T1 to T3 and T5 when work starts.
+2. Orchestrator updates #255 to the answered scope: under the recommendations there is no `PartitionKeyAttribute`, `IPartitioningConfig` or `PartitioningStrategy`; Event Hubs moves to #611 (T5); consumption moves to #256.
 3. Worker briefs per pull request (P1 to P9) after #1254's first pull request merges.
