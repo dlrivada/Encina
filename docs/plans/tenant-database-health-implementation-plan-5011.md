@@ -1,0 +1,695 @@
+# Implementation Plan: Health check for the databases of tenants that have their own database
+
+> **Issue**: [#5011](https://github.com/dlrivada/Encina/issues/5011)
+> **Type**: Feature (observability, multi-tenancy, 10 database providers)
+> **Related**: #181 (plan `docs/plans/encina-healthchecks-implementation-plan-181.md`, Design Choice 3: the plan that defers this feature), #622 (health checks umbrella), #454 (Kubernetes probes), #2676 and ADR-054 D4 (tenant ids on telemetry are unbounded cardinality), #907 (health-check documentation, plan `docs/plans/health-checks-docs-implementation-plan-907.md`), #596 (persistent tenant store, plan `docs/plans/tenant-store-persistent-implementation-plan-596.md`), ADR-018 (cross-cutting), ADR-062 (error category contract)
+> **Complexity**: Medium (one small check, a probe contract and eight probe implementations; the risk is in the traps of the existing connection routing, not in the check itself)
+> **Estimated Scope**: ~700 lines of production code + ~1,900 lines of tests, in ten pull requests of at most 15 files each
+> **Milestone**: none set on the issue (labels `area-multitenancy`, `area-health-checks`, `p1-recommended`, `needs-decision`)
+
+---
+
+## Summary
+
+### What exists today (read on 2026-12-10, `origin/main` `c9b62403b`)
+
+- `Encina.Tenancy` has everything the issue names. `ITenantStore.GetAllTenantsAsync` (`src/Encina.Tenancy/Abstractions/ITenantStore.cs:84`) returns the whole list: no filter, no order, no paging. `TenantInfo` (`Abstractions/TenantInfo.cs:68`) carries `Strategy` and a `[JsonIgnore]` `ConnectionString`; `HasDedicatedDatabase` (`:90`) is true only for `DatabasePerTenant` **with** a non-blank connection string. `TenantHealthCheck` (`Health/TenantHealthCheck.cs`) only proves that tenant resolution works. `Encina.Tenancy` already references `Encina.Messaging`, so `EncinaHealthCheck` is available without a new dependency, and its `InternalsVisibleTo` list already names the six ADO.NET and Dapper packages, `Encina.EntityFrameworkCore` and `Encina.MongoDB`.
+- Every provider routes a tenant to its database through a factory registered by the provider's tenancy method. ADO.NET (3 packages): a provider-local `ITenantConnectionFactory.CreateConnectionForTenantAsync(tenantId, ct)` that returns an **opened** connection (`src/Encina.ADO.SqlServer/Tenancy/TenantConnectionFactory.cs:104-126`). Dapper (3): the same interface, but the connection is **not opened** (`src/Encina.Dapper.SqlServer/Tenancy/TenantConnectionFactory.cs:77-92`). Both are scoped (`TryAddScoped`, `TenancyServiceCollectionExtensions.cs:64-68` in each package). EF Core (one package for three databases): `TenantDbContextFactory<TContext>.CreateDbContextForTenantAsync` (`src/Encina.EntityFrameworkCore/Tenancy/TenantDbContextFactory.cs:96`), scoped, registered when `UseTenancy` is on (`ServiceCollectionExtensions.cs:288`). MongoDB: `TenantAwareMongoCollectionFactory` (`src/Encina.MongoDB/Tenancy/TenantAwareMongoCollectionFactory.cs:45`) over **one shared** `IMongoClient`.
+- The core generic `ITenantConnectionFactory<TConnection>` and `TenantConnectionFactoryBase` (`src/Encina.Tenancy/Data/`) are implemented by **no** provider on `origin/main`; the probes cannot use them.
+- The existing health checks are one per component, not per tenant: `EntityFrameworkCoreHealthCheck` (`src/Encina.EntityFrameworkCore/Health/EntityFrameworkCoreHealthCheck.cs:10`, registered at `ServiceCollectionExtensions.cs:589`) checks one `DbContext` with a timeout; the plan of #181 (Design Choice 3, option A, pending the maintainer) leaves the tenant case to this issue.
+- `EncinaHealthCheck` (`src/Encina.Messaging/Health/EncinaHealthCheck.cs:33`) turns an exception into `Unhealthy` with the exception type only (`:85-96`) and also turns the caller's own cancellation into `Unhealthy("Health check was cancelled")` (`:81`). Typed `IEncinaHealthCheck` singletons reach ASP.NET only through the composite entry `encina` (`src/Encina.AspNetCore/Health/HealthCheckBuilderExtensions.cs:70-92`), which keys the per-check results by `Name`.
+
+### The traps found while reading the code (they shape the design)
+
+1. **A false Healthy.** Every connection route falls back to the **default** database when a `DatabasePerTenant` tenant has no connection string and a default is configured (`TenancyOptions.DefaultConnectionString`): ADO.NET (`TenantConnectionFactory.cs:150-162`, the same lines in the three packages), Dapper (`:118-129`, the same in the three packages), EF Core (`TenantDbContextFactory.cs:175-188`) and MongoDB (`TenantAwareMongoCollectionFactory.cs:123-157`, which also falls back when the tenant is unknown or `EnableDatabasePerTenant` is false). A probe that trusts the factory would report such a tenant Healthy because the default database answers. The check therefore counts a `DatabasePerTenant` tenant that is not `HasDedicatedDatabase` as **failed, without probing** (Design Choice 7).
+2. **MongoDB cannot reach a tenant's own server.** The factory uses one shared client and only takes the database **name** from the tenant connection string (`ExtractDatabaseNameFromConnectionString`, `:171-203`). A ping through it proves that the cluster answers, not that the tenant's database exists (Design Choice 3).
+3. **EF Core contexts have no provider by default.** The factory takes its options delegate as an optional constructor parameter that DI never supplies (`TenantDbContextFactory.cs:59-64`), so the registered factory builds contexts with empty options unless the application registers the factory with its own delegate. The probe then fails closed (`CanConnectAsync` throws, the check reports the tenant failed) and the guide documents the prerequisite.
+4. **Dapper connections come back closed**, ADO.NET ones open: the shared probe opens a closed connection with `OpenAsync` and never calls the synchronous `Open()` (`AGENTS.md` section 3).
+
+### What this plan delivers
+
+- `TenantDatabasesHealthCheck : EncinaHealthCheck` in `Encina.Tenancy` (`Health/`): enumerates the tenants with `Strategy == DatabasePerTenant` through `ITenantStore.GetAllTenantsAsync`, sorts them by `TenantId` (ordinal), probes at most `MaxTenantsPerProbe` of them per run (a rotating window whose cursor is the last probed `TenantId`), and reports **one** aggregated result: Healthy when every probed tenant answers, Degraded with counts when some fail, `FailureStatus` (default Unhealthy) when all fail or when the tenant list cannot be read. The data dictionary carries counts only; no tenant id, no connection string, no `EncinaError.Message` and no exception message reaches the result.
+- `ITenantDatabaseProbe` (public, one method) and `TenantDatabasesHealthCheckOptions` with its validator, plus `AddEncinaTenantDatabasesHealthCheck`.
+- Eight probe implementations, one per package of the provider matrix: six ADO.NET and Dapper probes sharing one internal base (`ConnectionTenantDatabaseProbe`: open if closed, `SELECT 1`), one EF Core probe (`CanConnectAsync`), one MongoDB probe (`ping`), each with its registration extension in its package.
+- Provider category: **Database (10)**. ADO.NET x3, Dapper x3, EF Core x3 (one package, three databases covered by integration tests) and MongoDB are all in the matrix; MongoDB's implementation level is Design Choice 3.
+- Affected packages: `Encina.Tenancy` (new files; the issue lists it as read only, the plan adds files to it because the probe contract and the check must live where all providers can reach them), the six ADO.NET and Dapper packages, `Encina.EntityFrameworkCore`, `Encina.MongoDB`. `Encina` core, `Encina.Messaging`, `Encina.AspNetCore` and `Encina.Tenancy.AspNetCore` are not touched.
+- Not delivered, with an issue file each (listed in Next Steps): paged or filtered tenant enumeration (the check reads the full list every run), failing-tenant logging, the `Encina.Tenancy.AspNetCore` builder extension, a per-tenant `IMongoClient`.
+
+---
+
+## Design Choices
+
+<details>
+<summary><strong>1. Aggregation: one result or one entry per tenant (Dilemma D1 of the issue)</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) One aggregated result with counts** | Bounded output; no tenant id in the data dictionary (ADR-054 D4); one entry in the composite `encina` result regardless of the tenant count | The result does not say which tenant fails |
+| **B) One entry per tenant** | The operator sees the failing tenant in the health endpoint | Entries and tenant ids are unbounded; the `IEncinaHealthCheck` contract is one result per check, so B needs one registered check per tenant or a new composite type |
+
+### Chosen Option: **A — one aggregated result with counts** (recommended, pending the maintainer)
+
+### Rationale
+
+- The issue recommends A and ADR-054 D4 names the cardinality problem. The aggregate is what a readiness probe and an alert need.
+- B wins for a small, fixed set of tenant databases (a handful of enterprise tenants) where the endpoint is read by a person who must see which customer is down; the failing-tenant logging of the follow-up (Cross-Cutting row 3) is the middle road that keeps the endpoint bounded.
+- **Class:** Dilemma
+
+</details>
+
+<details>
+<summary><strong>2. Probe window: a rotating window or every tenant on every run (Dilemma D2 of the issue)</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) A rotating window of `MaxTenantsPerProbe` tenants per run, cursor = last probed `TenantId`, tenants sorted ordinally** | Cost per run is bounded whatever the tenant count; a cursor on the id (not an index) survives tenants being added or removed without skipping a tenant systematically | A failing tenant can wait `ceil(N / MaxTenantsPerProbe)` runs to be seen; the cursor lives in the singleton, so every instance and every restart rotates on its own |
+| **B) Every tenant on every run** | Complete on every run | Cost grows with the tenant count; a probe that opens N connections can itself take a deployment down (the argument of the #181 plan) |
+
+### Chosen Option: **A — rotating window** (recommended, pending the maintainer)
+
+### Rationale
+
+- The issue recommends A. With the default `MaxTenantsPerProbe` of 25 and a probe every 30 seconds, 1,000 tenants are all seen within 20 minutes.
+- B wins with a few dozen tenants (the window covers all of them anyway, so B is the same as A with `MaxTenantsPerProbe` at or above the tenant count); the plan keeps one code path: setting the option high gives B.
+- The result reports `probed` and `tenants_with_own_database`, so the operator can compute how long a full rotation takes.
+- **Class:** Dilemma
+
+</details>
+
+<details>
+<summary><strong>3. MongoDB: what the probe can honestly prove (a Dilemma the plan raises)</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) A probe through `IMongoCollectionFactory`: resolve the tenant collection, run `ping` on its database, and fail closed when the tenant does not resolve to its own database** (tenant unknown, no dedicated database, or `MongoDbTenancyOptions.EnableDatabasePerTenant` false) | All 10 providers have a probe; catches the misconfiguration of trap 1; no change to the factory | The ping proves the cluster answers and the database name resolves, not that the tenant's own server is up (trap 2); with `EnableDatabasePerTenant` false every tenant is reported failed, which is honest but is a visible change from "requests silently use the default database" |
+| **B) MongoDB not applicable, documented** | No misleading signal | The provider matrix of `AGENTS.md` section 5 asks for all 10; the `MongoDbHealthCheck` already pings the cluster, so the tenant-specific value that is lost is the misconfiguration check |
+| **C) Add a per-tenant `IMongoClient` factory so the probe reaches the tenant's own server** | The only option whose result means what the issue says | A change to the shared-client design of `TenantAwareMongoCollectionFactory` and to every tenant-aware repository that uses it: a feature of its own |
+
+### Chosen Option: **A — ping through the factory, fail closed on misrouting** (recommended, pending the maintainer)
+
+### Rationale
+
+- The matrix rule and the fail-closed rule both point at A; the limit of the signal is written in the XML docs and the guide so nobody reads it as more than it is (cluster reachable, database name resolved, tenant routed to its own database).
+- B wins when all tenants share one cluster and the maintainer prefers no weak signal; C wins when tenants live on different clusters, which the connection string allows in principle and the factory ignores today (follow-up issue file `mongodb-tenant-client-per-tenant`).
+- **Class:** Dilemma
+
+</details>
+
+<details>
+<summary><strong>4. Probing concurrency inside a window</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Concurrent: all tenants of the window are probed together, each with its own timeout** | The run takes about one `Timeout` whatever the window size; a slow tenant does not delay the others | Up to `MaxTenantsPerProbe` connections open at once (each tenant has its own pool and usually its own server, but tenants on one server open that many logins together) |
+| **B) Sequential, with one total deadline for the run** | At most one extra connection at a time; gentle on a shared server | Worst case `MaxTenantsPerProbe x Timeout` (25 x 5 s = 125 s) unless a total deadline cuts the window, which makes the window size depend on the speed of the databases and hides tenants at the end of the list |
+
+### Chosen Option: **A — concurrent probes, each bounded by its own timeout** (recommended, pending the maintainer)
+
+### Rationale
+
+- A health endpoint must answer in seconds (Kubernetes probes default to one second; ASP.NET health timeouts are short); only A bounds the run by `Timeout` and keeps the rotation fair.
+- B wins when many tenants share one database server with a low login limit, or the host runs on a very small thread pool; the window size (`MaxTenantsPerProbe`) is the knob that bounds the concurrency under A.
+- **Class:** Dilemma
+
+</details>
+
+<details>
+<summary><strong>5. The probe contract: a public interface or none (a deviation from the issue)</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) A public `ITenantDatabaseProbe` in `Encina.Tenancy`, one implementation per provider package** | One check, eight implementations, selected by DI; an application with its own connection logic can register its own probe; testable through the public API (contract tests, guard tests) | A new public interface, against the issue's statement "No new public interface" (which made contract tests not required) |
+| **B) An `internal` interface reached through `InternalsVisibleTo`** | No new public API | `Encina.Tenancy` grants `InternalsVisibleTo` to the provider packages and to `Encina.UnitTests`, `Encina.ContractTests`, `Encina.PropertyTests` and `Encina.IntegrationTests`, but not to `Encina.GuardTests`; an application cannot supply a probe; provider packages still need public registration methods |
+| **C) No interface: the check takes one delegate per provider** | Smallest surface | The delegate type is the interface in disguise, and its XML contract has nowhere to live |
+
+### Chosen Option: **A — a public `ITenantDatabaseProbe`** (recommended, pending the maintainer)
+
+### Rationale
+
+- The contract (reachable or not, never throws on a bad tenant, never carries data) must be written down and tested across eight implementations; that is the job of a public interface plus a contract test base, so the issue's test matrix changes: **ContractTests become required**.
+- B wins when the maintainer wants zero new public surface before 1.0 and accepts that no application can bring its own probe.
+- The issue asks for no new error code; the interface returns `bool`, not `Either<EncinaError, T>`, because a health probe has one question and the check never shows the reason (Design Choice 9).
+- **Class:** Dilemma
+
+</details>
+
+<details>
+<summary><strong>6. How a probe reaches the tenant database</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Through the provider's own factory (`ITenantConnectionFactory`, `TenantDbContextFactory<TContext>`, `IMongoCollectionFactory`)** | The probe tests exactly the route the application uses; no second copy of the connection-string and fallback rules; the connection string never leaves the factory | The factories re-read the tenant from the store (one more read per probed tenant) |
+| **B) Open a connection from `TenantInfo.ConnectionString` in the probe** | One read less | A second copy of the routing, and a connection string handled by a health check |
+
+### Chosen Option: **A — through the existing factories**
+
+### Rationale
+
+- The issue says "Connections are resolved through the tenancy connection factories (`ITenantConnectionFactory`) and never held by the singleton check"; the factories are scoped, so the check opens one `IServiceScope` per probed tenant and disposes the connection or context at the end of the probe.
+- **Class:** Trivial
+- **Settled by:** issue #5011 (Proposed Solution); `AGENTS.md` section 5 (provider-dependent code stays in the provider package); the existing probe of the same shape, `EntityFrameworkCoreHealthCheck` (`src/Encina.EntityFrameworkCore/Health/EntityFrameworkCoreHealthCheck.cs:47-50`, one scope per run)
+
+</details>
+
+<details>
+<summary><strong>7. A tenant with its own database but no connection string</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Count it as failed, do not probe it** | Fail closed: the factories would answer from the default database (trap 1) | The tenant is "failed" until its connection string is set, even if requests work today by falling back |
+| **B) Probe it through the factory** | No special case | Reports Healthy for a tenant whose own database does not exist |
+
+### Chosen Option: **A — failed without probing**
+
+### Rationale
+
+- A tenant for which `Strategy == DatabasePerTenant` but `HasDedicatedDatabase` is false is a misconfiguration; reporting it healthy is a false Healthy. It is part of `failed` and of `tenants_with_own_database`, and the guide names the symptom.
+- **Class:** Settled
+- **Settled by:** `AGENTS.md` section 3 (gates fail closed when context is missing); the fallbacks quoted in Summary, trap 1
+
+</details>
+
+<details>
+<summary><strong>8. Tags</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) `encina`, `database`, `tenancy`, `ready` (the issue)** | Same set as `EntityFrameworkCoreHealthCheck.DefaultTags` (`:20`) plus `tenancy`; `ProviderHealthCheckOptions.Tags` defaults to `encina`, `database`, `ready` | When every probed tenant fails the check is Unhealthy and a readiness probe takes the pod out of rotation (the host can lower this with `FailureStatus` or its own tags) |
+| **B) No `ready` tag** | Never affects readiness | Departs from the issue and from the other database checks |
+
+### Chosen Option: **A — `encina`, `database`, `tenancy`, `ready`**
+
+### Rationale
+
+- All-fail means no tenant of this node can be served from its own database; leaving the pod in rotation would not help. A partial failure is Degraded, which ASP.NET maps to 200 by default.
+- **Class:** Trivial
+- **Settled by:** issue #5011 (Alternatives Considered, item 3); `src/Encina.EntityFrameworkCore/Health/EntityFrameworkCoreHealthCheck.cs:20`; `EncinaHealthCheck.MergeTags` (`src/Encina.Messaging/Health/EncinaHealthCheck.cs:113`)
+
+</details>
+
+<details>
+<summary><strong>9. Result type and what the result may carry</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) `HealthCheckResult` with counts only; no new `EncinaError` code; the probe returns `bool`** | Matches the issue; nothing sensitive can leak; no new error category to assign (ADR-062) | The reason for a failure is not visible (the follow-up logging records the exception type) |
+| **B) A new `tenancy.database_unreachable` error with an `ErrorCategory`, returned by the probe as `Either<EncinaError, Unit>`** | ROP-shaped | A code and a category nobody consumes: the check turns every failure into a count |
+
+### Chosen Option: **A — counts only, no new error code**
+
+### Rationale
+
+- The data dictionary keys are fixed: `tenants_with_own_database`, `probed`, `succeeded`, `failed`, `timed_out`, `max_tenants_per_probe`. The description is a fixed sentence with counts. A probe exception is caught by the check and counted; only the caller's own cancellation propagates (the base class reports it).
+- **Class:** Settled
+- **Settled by:** `AGENTS.md` section 3 (`EncinaError.Message` never reaches health results; errors in background infrastructure are not swallowed: a failure fails the operation visibly); issue #5011 (Alternatives Considered, item 4, ADR-062)
+
+</details>
+
+<details>
+<summary><strong>10. Options and their validation</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Own `TenantDatabasesHealthCheckOptions` (`MaxTenantsPerProbe` default 25, `Timeout` default 5 s, `Name`, `Tags`, `FailureStatus`) validated by an `IValidateOptions` with `ValidateOnStart`** | A bad value fails at startup; no clash with the `ProviderHealthCheckOptions` singleton that each provider package already registers (`ServiceCollectionExtensions.cs:588` in EF Core) | A second options class with the same property names |
+| **B) Reuse `ProviderHealthCheckOptions` plus a constant window size** | One options class | `AddSingleton(config.ProviderHealthCheck)` is already taken by the provider packages, `Enabled` would be an option that does nothing, and the window size has no home |
+
+### Chosen Option: **A — own options class and validator**
+
+### Rationale
+
+- The validator rejects `MaxTenantsPerProbe < 1`, `Timeout <= TimeSpan.Zero`, `FailureStatus == Healthy` (a failure reported as Healthy is fail-open) and, through `IServiceProviderIsService`, a missing `ITenantDatabaseProbe` or `ITenantStore` registration, so the order of registration does not matter (the pattern of `src/Encina.Security.ABAC/ServiceCollectionExtensions.cs:278`). The default timeout equals the shared default (5 seconds).
+- **Class:** Settled
+- **Settled by:** `AGENTS.md` section 3 (registration completeness, proven by a DI test with `ValidateOnBuild` and `ValidateScopes`); the validators registered with `ValidateOnStart` in `src/Encina.Cdc.MySql/ServiceCollectionExtensions.cs:47`
+
+</details>
+
+<details>
+<summary><strong>11. Time, timeout and scope per probe</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) `new CancellationTokenSource(timeout, timeProvider)` per tenant, linked to the caller's token; one `IServiceScope` per tenant; `TimeProvider` as an optional constructor parameter defaulting to `TimeProvider.System`** | Testable with `FakeTimeProvider`; a failing scope does not affect the others | A scope per tenant |
+| **B) `CancelAfter` on a linked source; one scope for the whole run** | Fewer scopes | Reads the system clock (untestable) and shares a failed `DbContext` or connection across tenants |
+
+### Chosen Option: **A — `TimeProvider`-based timeout, scope per tenant**
+
+### Rationale
+
+- A timeout is an expected failure of the probe, counted as `timed_out` and `failed`; a cancellation that comes from the caller's token is not an error and propagates.
+- **Class:** Settled
+- **Settled by:** `AGENTS.md` section 3 (time comes from `TimeProvider`; database calls are asynchronous with a `CancellationToken`); the factories' scoped registration (`TenancyServiceCollectionExtensions.cs:64-68`)
+
+</details>
+
+<details>
+<summary><strong>12. Where the code lives and how it is registered</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Check, options, probe contract and shared base in `Encina.Tenancy/Health/`; each probe and its `Add...TenantDatabaseProbe` extension in the provider package's `Health/` folder; typed `TryAddEnumerable` registration of the check** | Follows `TenantHealthCheck` and the provider health folders; the check is provider-agnostic (`AGENTS.md` section 3, provider coherence) | Eight small registration methods |
+| **B) A new package `Encina.Tenancy.Health`** | Isolates the check | A package for 4 files; every provider package would reference it |
+
+### Chosen Option: **A — in `Encina.Tenancy` and the provider packages**
+
+### Rationale
+
+- Names follow the existing tenancy registrations (`AddEncinaADOWithTenancy`, `AddEncinaADOPostgreSQLWithTenancy`, `AddEncinaADOMySQLWithTenancy`, `AddEncinaDapperWithTenancy` in three namespaces): `AddEncinaADOTenantDatabaseProbe`, `AddEncinaADOPostgreSQLTenantDatabaseProbe`, `AddEncinaADOMySQLTenantDatabaseProbe`, `AddEncinaDapperTenantDatabaseProbe` (three namespaces), `AddEncinaEntityFrameworkCoreTenantDatabaseProbe<TDbContext>`, `AddEncinaMongoDBTenantDatabaseProbe`. Each uses `TryAddScoped<ITenantDatabaseProbe, ...>` and also `TryAddScoped` of the factory it resolves.
+- The core method is `AddEncinaTenantDatabasesHealthCheck(Action<TenantDatabasesHealthCheckOptions>? configure = null)`: options, validator, `TryAddEnumerable(ServiceDescriptor.Singleton<IEncinaHealthCheck, TenantDatabasesHealthCheck>())` (a type-based descriptor; a factory descriptor throws in `TryAddEnumerable`), so a second call adds nothing. There is no in-memory default probe to override, so the registration-order rule for database stores does not arise; `TryAddScoped` keeps the application's own probe if it registered one first.
+- **Class:** Trivial
+- **Settled by:** `src/Encina.Tenancy/Health/TenantHealthCheck.cs` (folder and `DefaultName` convention); `AGENTS.md` section 4 (feature folders) and section 3 (registration completeness)
+
+</details>
+
+---
+
+## Implementation Phases
+
+### Phase 1: Core Abstractions, Options and Window Selection (pull request H1, part 1)
+
+> **Goal**: The probe contract, the options with their validator and the pure rotation logic, with no database in sight.
+
+<details>
+<summary>Tasks</summary>
+
+1. `src/Encina.Tenancy/Health/ITenantDatabaseProbe.cs` (public interface, namespace `Encina.Tenancy.Health`): `ValueTask<bool> IsReachableAsync(string tenantId, CancellationToken cancellationToken = default)`. XML contract: true only when the tenant's **own** database answered; false for an unknown tenant, a tenant with no dedicated database, an error, or a closed connection; never throws for those; honors the token; never logs or returns data.
+2. `src/Encina.Tenancy/Health/TenantDatabasesHealthCheckOptions.cs` (public sealed): `int MaxTenantsPerProbe = 25`, `TimeSpan Timeout = TimeSpan.FromSeconds(5)`, `string? Name`, `IReadOnlyCollection<string> Tags = ["encina", "database", "tenancy", "ready"]`, `HealthStatus FailureStatus = HealthStatus.Unhealthy` (`Encina.Messaging.Health.HealthStatus`).
+3. `src/Encina.Tenancy/Health/TenantDatabasesHealthCheckOptionsValidator.cs` (internal sealed, `IValidateOptions<TenantDatabasesHealthCheckOptions>`; constructor `IServiceProviderIsService`): the rules of Design Choice 10, each failure a fixed message.
+4. `src/Encina.Tenancy/Health/TenantProbeWindow.cs` (internal static): `Select(IReadOnlyList<TenantInfo> tenants, string? afterTenantId, int max)` returns the tenants with `Strategy == DatabasePerTenant`, ordered by `TenantId` with `StringComparer.Ordinal`, the window of up to `max` entries that follow `afterTenantId` (wrapping to the start), the total, and the new cursor (the last `TenantId` of the window).
+5. `PublicAPI.Unshipped.txt` lines for the interface and the options (through `mechanical-fixer`).
+
+</details>
+
+<details>
+<summary>Prompt for AI Agents — Phase 1</summary>
+
+```text
+CONTEXT: Issue #5011, plan docs/plans/tenant-database-health-implementation-plan-5011.md. Encina is a .NET 10 / C# 14 library, pre-1.0, no backward compatibility. Encina.Tenancy already references Encina.Messaging (EncinaHealthCheck, HealthStatus). This phase adds the probe contract, the options, the validator and the rotation logic only.
+TASK: Create ITenantDatabaseProbe, TenantDatabasesHealthCheckOptions, TenantDatabasesHealthCheckOptionsValidator and TenantProbeWindow in src/Encina.Tenancy/Health/ exactly as the Tasks list of Phase 1 says. Unit tests (tests/Encina.UnitTests/Tenancy/): window rotation (wrap, cursor on id, tenant removed, tenant added, empty, max larger than the list, non-DatabasePerTenant filtered), validator (each rule, a valid set). Guard tests only where a public parameter exists.
+KEY RULES: Edit source only with the Edit/Write tools; PublicAPI.Unshipped.txt, coverage manifests and the changelog fragment through mechanical-fixer. Time never comes from DateTime.UtcNow. Options carry no secret, so no [JsonIgnore]/ToString rule applies. Validation messages are fixed strings (never a tenant id, never an exception message). XML docs on every public member. Zero warnings.
+REFERENCE FILES: src/Encina.Tenancy/Abstractions/TenantInfo.cs; src/Encina.Messaging/Health/ProviderHealthCheckOptions.cs; src/Encina.Cdc.MySql/MySqlCdcOptionsValidator.cs; src/Encina.Security.ABAC/ServiceCollectionExtensions.cs (IServiceProviderIsService at :278)
+```
+
+</details>
+
+### Phase 2: The Check, Registration and the DI Proof (pull request H1, part 2)
+
+> **Goal**: The check and `AddEncinaTenantDatabasesHealthCheck`, proven with fake probes; pull request H1 merges alone.
+
+<details>
+<summary>Tasks</summary>
+
+1. `src/Encina.Tenancy/Health/TenantDatabasesHealthCheck.cs` (public sealed, `: EncinaHealthCheck`): `public const string DefaultName = "encina-tenant-databases"`; constructor `(IServiceScopeFactory scopeFactory, IOptions<TenantDatabasesHealthCheckOptions> options, TimeProvider? timeProvider = null)`; `base(options.Value.Name ?? DefaultName, MergeTags(options.Value.Tags, DefaultTags))`. `CheckHealthCoreAsync`:
+   1. Open a scope, resolve `ITenantStore`, read `GetAllTenantsAsync`. A store exception (not the caller's cancellation) returns `FailureStatus` with the fixed description "The tenant list could not be read" and the exception **type** nowhere in the data (counts absent).
+   2. `TenantProbeWindow.Select` with the cursor held in a `private string? _cursor` read and written with `Volatile`/`Interlocked.Exchange` (two concurrent runs may probe the same window; that is harmless).
+   3. For each tenant of the window: a tenant that is not `HasDedicatedDatabase` is failed without a probe (Design Choice 7); every other tenant is probed concurrently (`Task.WhenAll`), each in its own scope with `ITenantDatabaseProbe` resolved from it, bounded by a `CancellationTokenSource(options.Timeout, timeProvider)` linked to the caller's token. A probe returning false, throwing, or timing out counts as failed (timed out also counts in `timed_out`); the caller's cancellation rethrows.
+   4. Status: no tenant with its own database, or every probe succeeded: Healthy; some failed: Degraded; all failed: `FailureStatus`. Data keys: `tenants_with_own_database`, `probed`, `succeeded`, `failed`, `timed_out`, `max_tenants_per_probe`.
+2. `src/Encina.Tenancy/Health/TenantDatabasesHealthCheckServiceCollectionExtensions.cs` (public static, `AddEncinaTenantDatabasesHealthCheck(this IServiceCollection services, Action<TenantDatabasesHealthCheckOptions>? configure = null)`): `ArgumentNullException.ThrowIfNull(services)`; `AddOptions<TenantDatabasesHealthCheckOptions>().Configure(...).ValidateOnStart()`; `TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<TenantDatabasesHealthCheckOptions>, TenantDatabasesHealthCheckOptionsValidator>())`; `TryAddEnumerable(ServiceDescriptor.Singleton<IEncinaHealthCheck, TenantDatabasesHealthCheck>())`. A nullable `configure` that accepts null gets a valid-result test.
+3. Tests: unit (`FakeTimeProvider`, substitute store and probe: all-pass, some-fail, all-fail, none-with-database, misconfigured tenant, store throws, probe throws, probe times out, caller cancels, window advances across runs), property (FsCheck: the status is a function of the counts; counts add up; the data dictionary never contains a tenant id, for generated tenant ids), guard (null services, null options in the constructor), DI test (the provider builds with `ValidateOnBuild` and `ValidateScopes`, with a fake probe registered; and fails at start without one).
+4. Coverage manifest entries for the new files, `PublicAPI.Unshipped.txt`, the changelog fragment `changelog.d/5011-tenant-databases-health-check.added.md` (all through `mechanical-fixer`).
+
+</details>
+
+<details>
+<summary>Prompt for AI Agents — Phase 2</summary>
+
+```text
+CONTEXT: Issue #5011, plan docs/plans/tenant-database-health-implementation-plan-5011.md, Design Choices 1, 2, 4, 7, 9, 10, 11 as the maintainer answered them (read the Maintainer Decisions section first). Phase 1 types exist. EncinaHealthCheck turns an exception into Unhealthy with the exception type only and turns caller cancellation into Unhealthy("Health check was cancelled").
+TASK: Implement TenantDatabasesHealthCheck and AddEncinaTenantDatabasesHealthCheck as the Tasks list of Phase 2 says, with their unit, property, guard and DI tests. Pull request H1 must pass alone with fake probes.
+KEY RULES: The result carries counts only: never a tenant id, a connection string, an EncinaError.Message or an exception message (AGENTS.md section 3). Fail closed: an unreadable tenant list reports FailureStatus; a DatabasePerTenant tenant without a connection string is failed without probing. The timeout uses TimeProvider (new CancellationTokenSource(timeout, timeProvider)); production code never reads DateTime.UtcNow. Nothing in this check runs in the background (it is called by the health endpoint), so the timer rules of AGENTS.md do not apply. Use TryAddEnumerable with a type-based descriptor. XML docs with an example on every public member. Tests: Shouldly through Encina.Testing.Shouldly, FakeTimeProvider, no Thread.Sleep.
+REFERENCE FILES: src/Encina.Tenancy/Health/TenantHealthCheck.cs; src/Encina.Messaging/Health/EncinaHealthCheck.cs; src/Encina.EntityFrameworkCore/Health/EntityFrameworkCoreHealthCheck.cs (timeout pattern); tests/Encina.UnitTests/Tenancy/TenantHealthCheckTests.cs; tests/Encina.UnitTests/Tenancy/ServiceCollectionExtensionsTests.cs
+```
+
+</details>
+
+### Phase 3: Shared Connection Probe and the ADO.NET Providers (pull requests H2 to H4)
+
+> **Goal**: `ConnectionTenantDatabaseProbe` and the three ADO.NET probes, the contract test base and the first integration test.
+
+<details>
+<summary>Tasks</summary>
+
+1. `src/Encina.Tenancy/Health/ConnectionTenantDatabaseProbe.cs` (internal abstract, `: ITenantDatabaseProbe`): abstract `ValueTask<Either<EncinaError, IDbConnection>> CreateConnectionAsync(string tenantId, CancellationToken ct)`; `IsReachableAsync` guards `tenantId` with `ArgumentException.ThrowIfNullOrWhiteSpace`, returns false on `Left`, disposes the connection (`using`), casts it to `DbConnection` (anything else returns false), opens it with `OpenAsync(ct)` when its state is not `Open`, runs `SELECT 1` through `ExecuteScalarAsync(ct)` and returns true. It never calls `Open()`.
+2. Per package `src/Encina.ADO.<Provider>/Health/TenantDatabaseProbe.cs` (internal sealed, derives from the base; constructor takes the provider's `ITenantConnectionFactory`; `CreateConnectionAsync` calls `CreateConnectionForTenantAsync`) and `TenantDatabaseProbeServiceCollectionExtensions.cs` (public static): `AddEncinaADOTenantDatabaseProbe` (SqlServer), `AddEncinaADOPostgreSQLTenantDatabaseProbe`, `AddEncinaADOMySQLTenantDatabaseProbe`; each `TryAddScoped<ITenantConnectionFactory, TenantConnectionFactory>()` and `TryAddScoped<ITenantDatabaseProbe, TenantDatabaseProbe>()`.
+3. Contract tests (`tests/Encina.ContractTests/Database/Tenancy/`): abstract `TenantDatabaseProbeContractTests` (unknown tenant is false and does not throw; tenant without a dedicated database is false; a cancelled token propagates) with one derived class per provider, resolving `ITenantDatabaseProbe` from the real registration, so no internal type is named.
+4. Integration tests `tests/Encina.IntegrationTests/ADO/<Db>/Tenancy/`: `[Collection("ADO-<Db>")]` shared fixtures; a real tenant database that answers (true), a stopped or wrong-credential tenant (false), a closed connection returned by a factory (opened by the base).
+5. Per package: `PublicAPI.Unshipped.txt`, coverage manifest (`mechanical-fixer`). Pull request split: H2 = base + ADO.SqlServer + contract base; H3 = ADO.PostgreSQL; H4 = ADO.MySQL.
+
+</details>
+
+<details>
+<summary>Prompt for AI Agents — Phase 3</summary>
+
+```text
+CONTEXT: Issue #5011, plan docs/plans/tenant-database-health-implementation-plan-5011.md, Design Choices 5, 6 and 12. Phase 2 merged: ITenantDatabaseProbe, the check and AddEncinaTenantDatabasesHealthCheck exist. The ADO.NET TenantConnectionFactory returns an opened connection; Dapper (Phase 4) returns a closed one, so the shared base opens a closed connection.
+TASK: Implement ConnectionTenantDatabaseProbe in Encina.Tenancy, then the probe and registration extension of the package your pull request names (H2 ADO.SqlServer with the base and the contract test base, H3 ADO.PostgreSQL, H4 ADO.MySQL), with unit, guard, contract and integration tests.
+KEY RULES: Asynchronous database calls with a CancellationToken only (OpenAsync, ExecuteScalarAsync); never IDbConnection.Open() (AGENTS.md section 3). The probe returns false for every failure and never logs or returns a message, a connection string or a tenant id. Each provider is implemented identically except for the factory type (provider coherence, AGENTS.md section 5). Integration tests use the shared [Collection] fixtures (ADO-SqlServer, ADO-PostgreSQL, ADO-MySQL), ClearAllDataAsync in InitializeAsync, [Trait("Category", "Integration")] and [Trait("Database", "<Db>")]; never a per-class fixture. Public API in PublicAPI.Unshipped.txt, manifest entries and the changelog fragment through mechanical-fixer.
+REFERENCE FILES: src/Encina.ADO.SqlServer/Tenancy/TenantConnectionFactory.cs; src/Encina.ADO.SqlServer/Tenancy/TenancyServiceCollectionExtensions.cs; src/Encina.ADO.SqlServer/Health/SqlServerHealthCheck.cs; src/Encina.Messaging/Health/DatabaseHealthCheck.cs; tests/Encina.ContractTests/Database/Tenancy/TenancyContractTests.cs; tests/Encina.IntegrationTests/ADO/SqlServer/Tenancy/
+```
+
+</details>
+
+### Phase 4: The Dapper Providers (pull requests H5 to H7)
+
+> **Goal**: The three Dapper probes; the same shape as Phase 3 with a different factory.
+
+<details>
+<summary>Tasks</summary>
+
+1. Per package `src/Encina.Dapper.<Provider>/Health/TenantDatabaseProbe.cs` (internal sealed, derives from `ConnectionTenantDatabaseProbe`; constructor takes the package's `ITenantConnectionFactory`) and `TenantDatabaseProbeServiceCollectionExtensions.cs`: `AddEncinaDapperTenantDatabaseProbe` in `Encina.Dapper.SqlServer`, `Encina.Dapper.PostgreSQL` and `Encina.Dapper.MySQL` (the same method name in three namespaces, like `AddEncinaDapperWithTenancy`).
+2. Derived contract test class and integration test per package (`[Collection("Dapper-<Db>")]`): the factory returns a **closed** connection, so the integration test is the proof that the base opens it.
+3. `PublicAPI.Unshipped.txt` and manifest per package (`mechanical-fixer`); H5 = Dapper.SqlServer, H6 = Dapper.PostgreSQL, H7 = Dapper.MySQL.
+
+</details>
+
+<details>
+<summary>Prompt for AI Agents — Phase 4</summary>
+
+```text
+CONTEXT: Issue #5011, plan docs/plans/tenant-database-health-implementation-plan-5011.md, Phase 3 merged (ConnectionTenantDatabaseProbe, the contract test base). The Dapper TenantConnectionFactory.CreateConnectionForTenantAsync returns a connection that is not opened.
+TASK: Add the probe, its registration extension, the derived contract test, the unit and guard tests and the integration test for the Dapper package of your pull request (H5 Dapper.SqlServer, H6 Dapper.PostgreSQL, H7 Dapper.MySQL).
+KEY RULES: Same as Phase 3. The base opens the connection with OpenAsync; do not open it in the probe. Do not reference the ADO.NET package for the probe: Encina.Dapper.PostgreSQL references Encina.ADO.PostgreSQL, so name the Dapper ITenantConnectionFactory with its namespace. Integration tests use [Collection("Dapper-<Db>")] shared fixtures.
+REFERENCE FILES: src/Encina.Dapper.SqlServer/Tenancy/TenantConnectionFactory.cs; src/Encina.Dapper.SqlServer/Tenancy/TenancyServiceCollectionExtensions.cs; src/Encina.Dapper.SqlServer/Health/SqlServerHealthCheck.cs; the Phase 3 probe of the matching ADO.NET package
+```
+
+</details>
+
+### Phase 5: EF Core (pull request H8)
+
+> **Goal**: One generic probe that serves the SQL Server, PostgreSQL and MySQL contexts.
+
+<details>
+<summary>Tasks</summary>
+
+1. `src/Encina.EntityFrameworkCore/Health/TenantDatabaseProbe.cs` (internal sealed generic `TenantDatabaseProbe<TDbContext> where TDbContext : DbContext`, `: ITenantDatabaseProbe`; constructor `TenantDbContextFactory<TDbContext>`): `CreateDbContextForTenantAsync(tenantId, ct)`; `Left` returns false; `await using` the context; `Database.CanConnectAsync(ct)` (EF Core returns false on a failed connection; a context with no provider throws, which the check counts as failed).
+2. `TenantDatabaseProbeServiceCollectionExtensions.cs` (public static): `AddEncinaEntityFrameworkCoreTenantDatabaseProbe<TDbContext>(this IServiceCollection)`: `TryAddScoped<TenantDbContextFactory<TDbContext>>()` and `TryAddScoped<ITenantDatabaseProbe, TenantDatabaseProbe<TDbContext>>()`.
+3. Tests: unit with the EF Core in-memory provider and a failing factory; guard; contract (DI-resolved probe); integration in `tests/Encina.IntegrationTests/Infrastructure/EntityFrameworkCore/{SqlServer,PostgreSQL,MySQL}/Tenancy/` with `[Collection("EFCore-<Db>")]` and the factory registered **with an options delegate** that calls the provider's `UseSqlServer`/`UseNpgsql`/`UseMySql` on the tenant connection string (the documented prerequisite of trap 3).
+4. `PublicAPI.Unshipped.txt` and manifest (`mechanical-fixer`).
+
+</details>
+
+<details>
+<summary>Prompt for AI Agents — Phase 5</summary>
+
+```text
+CONTEXT: Issue #5011, plan docs/plans/tenant-database-health-implementation-plan-5011.md, Phases 1 to 3 merged. TenantDbContextFactory<TContext> builds a context through ActivatorUtilities and an optional options delegate that DI never supplies, so the registered factory creates contexts with no provider unless the application passes its own delegate.
+TASK: Implement the EF Core probe and its registration extension, with unit, guard, contract and three integration test classes (SqlServer, PostgreSQL, MySQL).
+KEY RULES: CanConnectAsync with the token; await using the context; no synchronous call. Do not change TenantDbContextFactory. The integration tests register the factory with a delegate and use the shared EFCore-<Db> collection fixtures; assert both a reachable tenant database (true) and an unreachable one (false). The probe never reports a connection string.
+REFERENCE FILES: src/Encina.EntityFrameworkCore/Tenancy/TenantDbContextFactory.cs; src/Encina.EntityFrameworkCore/Health/EntityFrameworkCoreHealthCheck.cs; src/Encina.EntityFrameworkCore/ServiceCollectionExtensions.cs (RegisterTenancy, :265-289); tests/Encina.UnitTests/EntityFrameworkCore/Tenancy/TenantDbContextFactoryTests.cs
+```
+
+</details>
+
+### Phase 6: MongoDB (pull request H9)
+
+> **Goal**: The MongoDB probe at the level the maintainer chooses in Design Choice 3 (option A below).
+
+<details>
+<summary>Tasks</summary>
+
+1. `src/Encina.MongoDB/Health/TenantDatabaseProbe.cs` (internal sealed): constructor `(ITenantStore store, IMongoCollectionFactory factory, IOptions<MongoDbTenancyOptions> tenancy)`. `IsReachableAsync`: false when `EnableDatabasePerTenant` is false; read the tenant from the store, false when it is null or not `HasDedicatedDatabase`; `factory.GetCollectionForTenantAsync<BsonDocument>("encina_tenant_probe", tenantId, ct)`, then `collection.Database.RunCommandAsync<BsonDocument>(new BsonDocument("ping", 1), cancellationToken: ct)` (the call `MongoDbHealthCheck` makes at `:56-57`); true on success.
+2. `TenantDatabaseProbeServiceCollectionExtensions.cs` (public static): `AddEncinaMongoDBTenantDatabaseProbe(this IServiceCollection)`: `TryAddScoped<IMongoCollectionFactory, TenantAwareMongoCollectionFactory>()`, `TryAddScoped<ITenantDatabaseProbe, TenantDatabaseProbe>()`.
+3. Tests: unit (substitute store, factory, collection and database), guard, contract, integration `tests/Encina.IntegrationTests/Infrastructure/MongoDB/Tenancy/` with `MongoDbTestCollection.Name` (true for a tenant database on the container; false with `EnableDatabasePerTenant` off).
+4. `PublicAPI.Unshipped.txt`, manifest, and the XML docs naming the limit of the signal (`mechanical-fixer` for the files; the docs sentence is written in the XML comment).
+5. If the maintainer picks option B of Design Choice 3, this phase becomes one `.md` justification file under the MongoDB test folders and a sentence in the guide; if option C, it waits for the per-tenant client issue.
+
+</details>
+
+<details>
+<summary>Prompt for AI Agents — Phase 6</summary>
+
+```text
+CONTEXT: Issue #5011, plan docs/plans/tenant-database-health-implementation-plan-5011.md, Design Choice 3 as the maintainer answered it. TenantAwareMongoCollectionFactory uses one shared IMongoClient and falls back to the default database when the tenant is unknown or EnableDatabasePerTenant is false, so a ping through it proves only that the cluster answers.
+TASK: Implement the MongoDB probe and its registration extension as the Tasks list of Phase 6 says, with unit, guard, contract and integration tests.
+KEY RULES: Fail closed on misrouting (unknown tenant, no dedicated database, EnableDatabasePerTenant false). The XML docs state exactly what a true result means. No tenant id, connection string or exception message in any result. Integration test uses the shared Mongo collection fixture, never a per-class container.
+REFERENCE FILES: src/Encina.MongoDB/Tenancy/TenantAwareMongoCollectionFactory.cs; src/Encina.MongoDB/Tenancy/TenancyServiceCollectionExtensions.cs; src/Encina.MongoDB/Health/MongoDbHealthCheck.cs; tests/Encina.IntegrationTests/Infrastructure/MongoDB/Tenancy/
+```
+
+</details>
+
+### Phase 7: Cross-Cutting Integration and Observability
+
+> **Goal**: Prove that the integration decisions of the matrix hold in the code, and open the deferrals as issues.
+
+<details>
+<summary>Tasks</summary>
+
+1. Health checks (function 4) and Multi-Tenancy (function 10) are delivered by Phases 1 to 6. Validation (function 5) is the options validator and the guard clauses of Phase 1 and 2. Resilience (function 6) is the per-tenant timeout of Phase 2.
+2. Observability: no `ActivitySource`, no `Meter` and no `[LoggerMessage]`; the check emits counts in its result only (ADR-054 D4). No EventId is allocated by this plan; the slot found free for the follow-up logging is `60950-60999` (Event ID Allocation).
+3. The check reports `FailureStatus` for an unreadable tenant list and counts a tenant without a dedicated database as failed (the fail-closed rules), proven in the Phase 2 tests.
+4. Open the four issue files of Next Steps with `open-issue` when the plan merges (orchestrator).
+
+</details>
+
+<details>
+<summary>Prompt for AI Agents — Phase 7</summary>
+
+```text
+CONTEXT: Issue #5011, plan docs/plans/tenant-database-health-implementation-plan-5011.md, Cross-Cutting Integration Matrix. Phases 1 to 6 are merged.
+TASK: Verify, with the merged code, that every row of the matrix marked Include is implemented and tested, and that no tenant id, connection string, EncinaError.Message or exception message can reach the health result, the data dictionary or a log. Report each gap as an issue file; do not widen the pull requests.
+KEY RULES: No new Meter, ActivitySource or EventId in this feature (the follow-up issue owns them). Counts only in the data dictionary. A deferral is an issue, never a TODO.
+REFERENCE FILES: docs/plans/tenant-database-health-implementation-plan-5011.md (matrix); docs/architecture/adr/054-observability-conventions-and-trace-propagation.md; docs/engineering/eventid-block-registry.md
+```
+
+</details>
+
+### Phase 8: Testing
+
+> **Goal**: Every flag reaches its target for every new file, for all 10 providers.
+
+<details>
+<summary>Tasks</summary>
+
+1. **Unit** (`tests/Encina.UnitTests/Tenancy/`, `.../<Provider>/Health/`): the check, the window, the validator, the registration, the base probe (with a fake `DbConnection`) and each provider probe's `Left` path.
+2. **Guard** (`tests/Encina.GuardTests/Tenancy/`, `.../EntityFrameworkCore/`, `.../MongoDB/`): null `services`, null constructor arguments of the public check and options; blank `tenantId` through the registered probe; the nullable `configure` accepted. Internal types (window, validator, base probe) have no `InternalsVisibleTo` for `Encina.GuardTests`, so their guard target is 0 with that reason.
+3. **Contract** (`tests/Encina.ContractTests/Database/Tenancy/`): `TenantDatabaseProbeContractTests` run for all 8 implementations through the real registrations (required because Design Choice 5 adds a public interface).
+4. **Property** (`tests/Encina.PropertyTests/Infrastructure/Tenancy/`): status as a function of the counts; the window visits every tenant within `ceil(N / max)` runs for any tenant set; no tenant id in the result.
+5. **Integration** (`tests/Encina.IntegrationTests`): 3 ADO.NET, 3 Dapper, 3 EF Core and 1 MongoDB test classes on the shared `[Collection]` fixtures, plus one end-to-end test of the check over a real tenant database per family (SQL Server) with a second tenant pointing at a stopped database, expecting Degraded. Never a `.md` justification for these (`AGENTS.md` section 9).
+6. **Load and benchmark**: not implemented, with `.md` justification files (`tests/Encina.LoadTests/Tenancy/TenantDatabasesHealthCheck.md`, `tests/Encina.BenchmarkTests/Tenancy/TenantDatabasesHealthCheck.md`): a health check runs on a probe interval, is bounded by `MaxTenantsPerProbe` and has no hot path.
+7. The DI proof (`ValidateOnBuild`, `ValidateScopes`) per provider registration method.
+
+</details>
+
+<details>
+<summary>Prompt for AI Agents — Phase 8</summary>
+
+```text
+CONTEXT: Issue #5011, plan docs/plans/tenant-database-health-implementation-plan-5011.md, Estimated File Count (per-flag targets). Each pull request carries the tests of its own files; this phase is the checklist that the whole feature is covered for all 10 providers.
+TASK: Before each pull request is pushed, run the flags of its package and compare with the manifest: dotnet test tests\Encina.<Flag>Tests --collect "XPlat Code Coverage" --results-directory artifacts\coverage\<Flag>Tests, then dotnet run --file .github/scripts/coverage-report.cs -- --input artifacts/coverage --output artifacts/coverage-report and --check-justifications. Run the crap-gate table locally for the changed methods.
+KEY RULES: Tests execute real package code (no reflection-only tests). Shouldly through Encina.Testing.Shouldly; builders for test data; no Thread.Sleep; FakeTimeProvider for the clock. Integration tests: shared [Collection] fixtures only, [Trait("Category", "Integration")], [Trait("Database", "<Db>")], ClearAllDataAsync in InitializeAsync. A bug-free feature carries no regression test, but every fail-closed rule has one test that fails when the rule is removed.
+REFERENCE FILES: tests/Encina.UnitTests/Tenancy/TenantHealthCheckTests.cs; tests/Encina.ContractTests/Database/Tenancy/TenancyContractTests.cs; tests/Encina.IntegrationTests/ADO/SqlServer/Tenancy/; .github/coverage-manifest/Encina.Tenancy.json
+```
+
+</details>
+
+### Phase 9: Documentation and Finalization (pull request H10)
+
+> **Goal**: The guide, the feature page and the finishing checks.
+
+<details>
+<summary>Tasks</summary>
+
+1. XML doc comments with `<summary>`, `<remarks>`, `<param>`, `<returns>` and `<example>` on every new public API (written with the code, Phases 1 to 6).
+2. `changelog.d/5011-tenant-databases-health-check.added.md`: the new check and the eight probes (created in H1 and extended in later pull requests, `mechanical-fixer`).
+3. `docs/guides/health-checks.md`: the tenant databases check (registration, options, the aggregate and its counts, the rotating window, the meaning of Degraded, the misconfigured-tenant rule, the EF Core delegate prerequisite, the MongoDB limit) and `docs/features/multi-tenancy.md`: a short section linking to it (`docs-writer`, which runs `docs-reviewer`). Reconcile with the #907 plan so the guide is edited once.
+4. No `ROADMAP.md` change (no milestone moves), no `docs/INVENTORY.md` change (no new package), no package README (`src/Encina.Tenancy` has none), no ADR (no new architectural pattern; the decisions live in this plan).
+5. Build verification: `dotnet build --configuration Release` with 0 errors and 0 warnings; test verification: `dotnet test`; every flag reaches its target in `.github/coverage-manifest/{Package}.json`.
+
+</details>
+
+<details>
+<summary>Prompt for AI Agents — Phase 9</summary>
+
+```text
+CONTEXT: Issue #5011, plan docs/plans/tenant-database-health-implementation-plan-5011.md. Phases 1 to 6 are merged; the code and the public API are final.
+TASK: Document the tenant databases health check in docs/guides/health-checks.md and docs/features/multi-tenancy.md with the encina-docs skill: one Diataxis quadrant per page, junior-readable English, identifiers verified in src/, no hand-typed coverage figures, a short example of registration (AddEncinaTenancy, the provider's WithTenancy method, AddEncinaADOTenantDatabaseProbe or the provider's equivalent, AddEncinaTenantDatabasesHealthCheck).
+KEY RULES: Only docs-writer edits pages under docs/. State the limits plainly: counts only, a window not every tenant, MongoDB proves the cluster only, EF Core needs the options delegate. No emojis; links to the plan and ADR-054.
+REFERENCE FILES: docs/guides/health-checks.md; docs/features/multi-tenancy.md; docs/plans/health-checks-docs-implementation-plan-907.md; .claude/skills/encina-docs/SKILL.md
+```
+
+</details>
+
+---
+
+## Research
+
+### Relevant Standards & Specifications
+
+| Source | Provision | Use in this feature |
+|--------|-----------|---------------------|
+| `AGENTS.md` section 3 | Fail closed; `EncinaError.Message` never reaches health results; asynchronous database calls with a token; `TimeProvider`; registration completeness with `ValidateOnBuild`; errors not swallowed in background infrastructure | Design Choices 7, 9, 10, 11 |
+| `AGENTS.md` section 5 | All 10 database providers; provider coherence | Provider matrix, Design Choices 3, 5, 12 |
+| ADR-018 | The 12 cross-cutting functions | Cross-Cutting Integration Matrix |
+| ADR-054 D4 | Tenant ids on telemetry are unbounded cardinality | Design Choice 1; counts only |
+| ADR-062 | An `ErrorCategory` is chosen where an `EncinaError` is created | Design Choice 9 (no new error) |
+| ADR-021 and `docs/engineering/eventid-block-registry.md` | EventIds registered first, 10000+ zone | Event ID Allocation (none used) |
+| Kubernetes probes (#454) | Readiness probes consume Unhealthy, not Degraded | Design Choice 8 |
+
+### Existing Encina Infrastructure to Leverage
+
+| Component | Location | Usage in this feature |
+|-----------|----------|-----------------------|
+| `EncinaHealthCheck` | `src/Encina.Messaging/Health/EncinaHealthCheck.cs:33` | The check derives from it: an exception becomes Unhealthy with the exception type only; `MergeTags` keeps custom tags and `encina` |
+| `HealthCheckResult`, `HealthStatus` (Unhealthy 0, Degraded 1, Healthy 2) | `src/Encina.Messaging/Health/HealthCheckResult.cs` | The aggregated result with a counts-only data dictionary |
+| `ProviderHealthCheckOptions` | `src/Encina.Messaging/Health/ProviderHealthCheckOptions.cs` | Model for `Timeout` (5 s), `Name`, `Tags`, `FailureStatus`; not reused as a type (Design Choice 10) |
+| Composite `encina` entry | `src/Encina.AspNetCore/Health/HealthCheckBuilderExtensions.cs:70`, `CompositeEncinaHealthCheck.cs` | How the typed singleton reaches ASP.NET |
+| `TenantHealthCheck` and its `AddEncinaTenancy` bridge | `src/Encina.Tenancy/Health/TenantHealthCheck.cs`; `src/Encina.Tenancy.AspNetCore/Health/HealthCheckBuilderExtensions.cs:36` | Sibling check; same folder and `DefaultName` style; the bridge is the follow-up of Next Steps |
+| `ITenantStore.GetAllTenantsAsync` | `src/Encina.Tenancy/Abstractions/ITenantStore.cs:84` | Tenant enumeration (no paging, no ordering, no filter) |
+| `TenantInfo` | `src/Encina.Tenancy/Abstractions/TenantInfo.cs:68,90` | Filter on `Strategy`; `HasDedicatedDatabase` separates a misconfigured tenant |
+| `AddEncinaTenancy`, `MultiTenancyMarker` | `src/Encina.Tenancy/ServiceCollectionExtensions.cs` | Registers the store; the validator requires the store |
+| ADO.NET and Dapper `ITenantConnectionFactory` | `src/Encina.ADO.<P>/Tenancy/TenantConnectionFactory.cs:104`; `src/Encina.Dapper.<P>/Tenancy/TenantConnectionFactory.cs:77` | Connection source for six probes; registered by the `With Tenancy` methods |
+| `TenantDbContextFactory<TContext>` | `src/Encina.EntityFrameworkCore/Tenancy/TenantDbContextFactory.cs:96` | Context source of the EF Core probe |
+| `TenantAwareMongoCollectionFactory`, `IMongoCollectionFactory` | `src/Encina.MongoDB/Tenancy/TenantAwareMongoCollectionFactory.cs:95`; `Tenancy/TenancyServiceCollectionExtensions.cs:80` | Collection source of the MongoDB probe |
+| `DatabaseHealthCheck`, `EntityFrameworkCoreHealthCheck`, `MongoDbHealthCheck` | `src/Encina.Messaging/Health/DatabaseHealthCheck.cs:97`; `src/Encina.EntityFrameworkCore/Health/EntityFrameworkCoreHealthCheck.cs:42`; `src/Encina.MongoDB/Health/MongoDbHealthCheck.cs:56` | `SELECT 1`, `CanConnectAsync` and `ping` patterns with a timeout |
+| Options validators with `ValidateOnStart` | `src/Encina.Cdc.MySql/ServiceCollectionExtensions.cs:47`; `MySqlCdcOptionsValidator.cs` | Validator pattern |
+| `IServiceProviderIsService` startup check | `src/Encina.Security.ABAC/ServiceCollectionExtensions.cs:278`; `src/Encina.Messaging/Recoverability/DelayedRetryStartupCheck.cs` | Registration-order independent check that the probe and the store exist |
+| Persistent tenant store plan | `docs/plans/tenant-store-persistent-implementation-plan-596.md` | A database-backed `ITenantStore` makes the full-list read per run a real query (follow-up 1) |
+
+### Event ID Allocation
+
+| Package | Range | Notes |
+|---------|-------|-------|
+| `Encina.Tenancy` | none under this plan | No `[LoggerMessage]` in this feature (Cross-Cutting row 3, deferred). Free slot recorded for the follow-up: `60950-60999` of the Observability and platform block (60000-60999), checked on 2026-12-10: absent from `src/Encina/Diagnostics/EventIdRanges.cs` and `docs/engineering/eventid-block-registry.md` on `origin/main`, and not claimed by any plan on `main` or on any `origin/docs/*` branch (the highest claim found is `60900-60949` in the plan of #5010 on its branch). Re-check right before the code pull request of the follow-up |
+
+### Estimated File Count
+
+| Category | Files | Notes |
+|----------|-------|-------|
+| New source | 23 | `Encina.Tenancy` 7 (interface, check, options, validator, window, base probe, registration); 8 provider packages x 2 (probe, registration extension) = 16 |
+| New tests | 39 | Unit 11, guard 5, contract 9 (base + 8), property 1, integration 11 (3 ADO.NET, 3 Dapper, 3 EF Core, 1 MongoDB, 1 end-to-end of the check), justification files 2 |
+| `PublicAPI.Unshipped.txt`, manifests, changelog | 19 | 9 packages x (`PublicAPI.Unshipped.txt` + manifest) = 18 (`Encina.Tenancy` and the 8 provider packages), plus 1 changelog fragment; all through `mechanical-fixer` |
+| Documentation | 2 | `docs/guides/health-checks.md`, `docs/features/multi-tenancy.md` (`docs-writer`) |
+
+| PR | Content | Files | Lines (est.) |
+|----|---------|-------|--------------|
+| H1 | Phases 1 and 2: contract, options, validator, window, check, registration, unit, property, guard and DI tests, `PublicAPI`, manifest, changelog | 14 | ~900 |
+| H2 | Base probe, ADO.SqlServer probe and registration, contract base and derived class, unit, guard, integration, `PublicAPI`, 2 manifests | 13 | ~650 |
+| H3, H4 | ADO.PostgreSQL, ADO.MySQL (one pull request each) | 8 each | ~330 each |
+| H5 to H7 | Dapper.SqlServer, Dapper.PostgreSQL, Dapper.MySQL (one pull request each) | 8 each | ~330 each |
+| H8 | EF Core probe, registration, unit, guard, contract, 3 integration classes, `PublicAPI`, manifest | 11 | ~600 |
+| H9 | MongoDB probe, registration, unit, guard, contract, integration, `PublicAPI`, manifest | 8 | ~350 |
+| H10 | Documentation and the two justification files | 4 | ~250 |
+
+Every pull request builds and passes alone and stays under 15 files and 1,500 lines; the pull request of this plan is one file. H3 to H7 have the same shape but each adds new logic per package, so they are not a declared identical sweep. Per-file coverage targets (per flag, written to the package manifests; the changed methods reach full line coverage for the CRAP gate; the exact figures are set against the measured baseline of each pull request, which is zero for new files):
+
+| File | Unit | Guard | Contract | Property | Integration | Justification |
+|------|------|-------|----------|----------|-------------|---------------|
+| `Encina.Tenancy/Health/TenantDatabasesHealthCheck.cs` | 95 | 20 | 0 | 40 | 55 | Every status branch, the failure paths and the window advance run with fake probes and `FakeTimeProvider`; guard reaches only the constructor lines; the property test covers the aggregation; integration runs the check over real databases; the class adds no interface of its own to pin |
+| `Encina.Tenancy/Health/TenantDatabasesHealthCheckOptions.cs` | 100 | 40 | 0 | 0 | 0 | Defaults are read in unit tests; the properties have no guard clause |
+| `Encina.Tenancy/Health/TenantDatabasesHealthCheckOptionsValidator.cs` | 100 | 0 | 0 | 0 | 0 | Every rule is a unit test; the type is internal and `Encina.Tenancy` grants no `InternalsVisibleTo` to `Encina.GuardTests` |
+| `Encina.Tenancy/Health/TenantProbeWindow.cs` | 100 | 0 | 0 | 70 | 0 | Pure logic with unit and property tests; internal type without `InternalsVisibleTo` for `Encina.GuardTests` |
+| `Encina.Tenancy/Health/ITenantDatabaseProbe.cs` | 0 | 0 | 0 | 0 | 0 | An interface with no executable code; its contract is tested through the eight implementations |
+| `Encina.Tenancy/Health/ConnectionTenantDatabaseProbe.cs` | 95 | 0 | 60 | 0 | 80 | A fake `DbConnection` drives open, closed, failing and cancelled paths; contract and integration reach it through six probes; internal, so no guard target |
+| `Encina.Tenancy/Health/TenantDatabasesHealthCheckServiceCollectionExtensions.cs` | 100 | 100 | 0 | 0 | 0 | The DI test builds the provider with `ValidateOnBuild` and `ValidateScopes`; guard covers null `services` and the nullable `configure` |
+| Each `Health/TenantDatabaseProbe.cs` (6 ADO.NET and Dapper, EF Core, MongoDB) | 40 | 0 | 60 | 0 | 85 | The `Left` path and the constructor run in unit tests; connection success needs a real database (integration); internal type with no `InternalsVisibleTo` for `Encina.GuardTests` except EF Core and MongoDB, which have it and add a guard target of 80 for their constructors |
+| Each `TenantDatabaseProbeServiceCollectionExtensions.cs` (8) | 100 | 100 | 0 | 0 | 0 | Registration and `ValidateOnBuild` DI test; guard covers null `services` |
+
+---
+
+## Combined AI Agent Prompts
+
+<details>
+<summary><strong>Full combined prompt for all phases</strong></summary>
+
+```text
+You are implementing issue #5011 - a health check for the databases of tenants that have their own database - in ten small pull requests (H1 to H10). Read the maintainer's answers to Design Choices 1 to 5 in the Maintainer Decisions section first; the plan is docs/plans/tenant-database-health-implementation-plan-5011.md.
+
+PROJECT CONTEXT:
+- Encina is a .NET 10 / C# 14 library; pre-1.0, no backward compatibility, best solution always. Edit source only with the Edit/Write tools; PublicAPI.Unshipped.txt, coverage manifests and changelog fragments through mechanical-fixer; documentation through docs-writer.
+- The feature is provider-dependent: ADO.NET x3, Dapper x3, EF Core x3 (one package), MongoDB. Every provider must have a probe (AGENTS.md section 5).
+- Fail closed (AGENTS.md section 3): an unreadable tenant list reports FailureStatus; a DatabasePerTenant tenant without a connection string is failed without probing; a result never carries a tenant id, a connection string, an EncinaError.Message or an exception message.
+
+IMPLEMENTATION OVERVIEW:
+1. H1 (Encina.Tenancy): ITenantDatabaseProbe, TenantDatabasesHealthCheckOptions and validator, TenantProbeWindow, TenantDatabasesHealthCheck, AddEncinaTenantDatabasesHealthCheck, tests with fake probes.
+2. H2 to H4: ConnectionTenantDatabaseProbe (open if closed, SELECT 1) and the ADO.NET probes; contract test base.
+3. H5 to H7: the Dapper probes (the factory returns a closed connection).
+4. H8: the generic EF Core probe (CanConnectAsync). H9: the MongoDB probe (ping, fail closed on misrouting). H10: the guide.
+
+KEY PATTERNS:
+- One IServiceScope per probed tenant (the factories are scoped); the check is a singleton holding IServiceScopeFactory and TimeProvider.
+- Timeout: new CancellationTokenSource(timeout, timeProvider) linked to the caller's token; caller cancellation propagates, a timeout is a failed probe.
+- TryAddEnumerable(ServiceDescriptor.Singleton<IEncinaHealthCheck, T>()) with a type-based descriptor; TryAddScoped for probes and the factories they resolve; IValidateOptions with ValidateOnStart and IServiceProviderIsService.
+- Tests execute real package code: contract tests resolve the probe from the real registration; integration tests use shared [Collection] fixtures; DI test with ValidateOnBuild and ValidateScopes.
+
+REFERENCE FILES:
+- src/Encina.Tenancy/Health/TenantHealthCheck.cs, Abstractions/ITenantStore.cs, Abstractions/TenantInfo.cs
+- src/Encina.Messaging/Health/EncinaHealthCheck.cs, DatabaseHealthCheck.cs
+- src/Encina.ADO.SqlServer/Tenancy/TenantConnectionFactory.cs, src/Encina.Dapper.SqlServer/Tenancy/TenantConnectionFactory.cs
+- src/Encina.EntityFrameworkCore/Tenancy/TenantDbContextFactory.cs, src/Encina.MongoDB/Tenancy/TenantAwareMongoCollectionFactory.cs, src/Encina.MongoDB/Health/MongoDbHealthCheck.cs
+- tests/Encina.ContractTests/Database/Tenancy/TenancyContractTests.cs
+```
+
+</details>
+
+---
+
+## Cross-Cutting Integration Matrix
+
+| # | Function | Status | Notes |
+|---|----------|--------|-------|
+| 1 | Caching | ❌ N/A | A health result is real time; caching a probe would hide a failure. |
+| 2 | OpenTelemetry | ❌ N/A | No span and no metric of its own: the result carries counts, and a tenant id as a tag would be unbounded cardinality (ADR-054 D4). |
+| 3 | Structured Logging | ⏭️ Defer | The aggregate cannot name the failing tenant (Design Choice 1), so an operator has no way to find it; a follow-up logs each failed tenant (id as a log property, never a metric tag; exception type through `ForLogging()`) with EventIds in the free slot `60950-60999`. The issue marks this N/A; the plan differs and asks for the issue file `tenant-database-health-failure-logging`. |
+| 4 | Health Checks | ✅ Include | This is the feature: Phases 1 and 2, the eight probes of Phases 3 to 6. |
+| 5 | Validation | ✅ Include | The options validator (`MaxTenantsPerProbe` positive, `Timeout` positive, `FailureStatus` not Healthy, probe and store registered) with `ValidateOnStart`, and guard clauses (Phases 1 and 2). |
+| 6 | Resilience | ✅ Include | A per-tenant timeout; no retry, because a probe must report what is true now. |
+| 7 | Distributed Locks | ❌ N/A | Each instance probes on its own, the cursor is per instance, and no shared state is written. |
+| 8 | Transactions | ❌ N/A | A connectivity check; nothing is written. |
+| 9 | Idempotency | ❌ N/A | A probe is read-only and repeatable. |
+| 10 | Multi-Tenancy | ✅ Include | This is a tenant feature: it enumerates the store, filters on the isolation strategy and routes through the tenant factories (Phases 1 to 6). |
+| 11 | Module Isolation | ❌ N/A | Not module-scoped: tenants are cross-module. |
+| 12 | Audit Trail | ❌ N/A | An infrastructure probe that changes no state and reads no personal data. |
+
+Follow-ups of deferred or discovered items: (a) paged or filtered tenant enumeration (`ITenantStore.GetAllTenantsAsync` reads the full list on every run; with the persistent store of #596 that is a table read), issue file `tenant-store-filtered-enumeration`; (b) failing-tenant logging, `tenant-database-health-failure-logging` (row 3); (c) the `Encina.Tenancy.AspNetCore` builder extension, `tenant-databases-health-aspnetcore-extension`, for a named per-check registration like `AddEncinaTenancy`; (d) a per-tenant `IMongoClient`, `mongodb-tenant-client-per-tenant` (Design Choice 3).
+
+---
+
+## Prerequisites & Dependencies
+
+### Required Prerequisites
+
+| Prerequisite | Status | Notes |
+|--------------|--------|-------|
+| `Encina.Tenancy` store, `TenantInfo`, `TenantIsolationStrategy` | Merged | The enumeration and the filter |
+| The provider tenancy factories (ADO.NET x3, Dapper x3, `TenantDbContextFactory`, `TenantAwareMongoCollectionFactory`) | Merged | The probes use them unchanged |
+| `EncinaHealthCheck`, `HealthCheckResult`, `IEncinaHealthCheck` | Merged | `Encina.Messaging` |
+
+### Recommended (Not Blocking)
+
+| Item | Notes |
+|------|-------|
+| #181 | Its plan defers this feature (Design Choice 3); no code dependency |
+| #907 | The guide page `docs/guides/health-checks.md` may be restructured there; H10 follows whatever is merged |
+| #596 | A persistent `ITenantStore` raises the value of the filtered-enumeration follow-up |
+
+---
+
+## Next Steps
+
+1. The orchestrator opens the four issue files (`tenant-store-filtered-enumeration`, `tenant-database-health-failure-logging`, `tenant-databases-health-aspnetcore-extension`, `mongodb-tenant-client-per-tenant`) when the plan merges.
+2. When work on #5011 starts, the orchestrator re-checks every Design Choice against `origin/main`, runs `adversarial-reviewer` on the Settled and Trivial entries, and asks the maintainer the five Dilemmas (1 to 5); the answers go into a `## Maintainer Decisions` section placed last, and `needs-decision` is removed.
+3. Brief and run H1, then H2 (it unblocks H3 to H7 and H9); H8 depends only on H1.
+4. After H10, close #5011 with the measured per-flag coverage of every new file against its target.
