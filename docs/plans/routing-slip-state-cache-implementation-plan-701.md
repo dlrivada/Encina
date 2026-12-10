@@ -77,7 +77,7 @@ The plan therefore applies the pattern of the sibling plans #696 and #699: a rea
 | **C) Pub/sub eviction across instances** | Fast convergence for Memory and Hybrid | A new channel per store, not offered by every provider |
 ### Chosen Option: **A - the durations of #696, timeout cap on non-terminal states only** (recommended, pending the maintainer)
 ### Rationale
-- Time comes from the injected `TimeProvider`. `Failed`, `TimedOut` and `Compensating` use the short TTL (a recovery pass can still change them). A cap at or below zero skips the write. Unlike #696, which caps both TTLs by `TimeoutAtUtc`, a terminal slip stays cached past its timeout. Caching "not found" briefly wins when unknown ids are polled heavily.
+- Time comes from the injected `TimeProvider`. `Failed`, `TimedOut` and `Compensating` use the short TTL (a recovery pass can still change them). A cap at or below zero skips the write. Unlike #696, which caps both TTLs by `TimeoutAtUtc`, a terminal slip stays cached past its timeout. A "not found" result is not cached because the slip may be added a moment later.
 - Memory and Hybrid (L1) hold entries per process: an eviction on instance A does not clear instance B, so there the staleness bound is the TTL. The documentation states this.
 - B wins when terminal views are rare; C wins when views must converge in under a second. Asked together with #696 Design Choice 3.
 - Class: Dilemma
@@ -94,7 +94,7 @@ The plan therefore applies the pattern of the sibling plans #696 and #699: a rea
 ### Chosen Option: **A - tenant- and module-qualified key** (recommended, pending the maintainer)
 ### Rationale
 - B wins if the maintainer judges that the cache should mirror exactly what the store returns (#590 does not filter `GetAsync` by tenant); C wins if the context dependency is unwanted. Asked together with #699 Design Choice 6.
-- The recovery processor restores the tenant from the row (#590 Design Choice 9), so its writes evict the same key. How "tenancy is enabled" is detected follows what #590 uses for its "tenancy on" (settled at pick-up).
+- The recovery processor restores the tenant from the row (#590 Design Choice 9), so its writes evict the same key. "Tenancy is enabled" means the `MultiTenancyMarker` registered by `AddEncinaTenancy` is present (optional constructor parameter of the reader), the test `QueryCachingPipelineBehavior` already uses.
 - Class: Dilemma
 </details>
 <details>
@@ -121,7 +121,7 @@ The plan therefore applies the pattern of the sibling plans #696 and #699: a rea
 | **C) A per-key generation checked by the fill** | Closes the race | A generation per key and an extra cache call per read |
 ### Chosen Option: **A - never fail a committed write** (recommended, pending the maintainer)
 ### Rationale
-- Under A the eviction runs with `CancellationToken.None`: a caller token cancelled after the commit neither skips the eviction nor makes the write look failed.
+- Under A the eviction does not use the caller's token, so a cancellation after the commit neither skips it nor makes the write look failed. It has its own timeout token (`EvictionTimeout`, default 2 s, from `TimeProvider`), and the wait is bounded by the same time even if the provider ignores the token; a timeout counts as an eviction failure.
 - B wins for an application with idempotent steps that prefers a loud failure; C wins when views must never show a state older than the last write. Asked together with #699 Design Choice 9.
 - Class: Dilemma
 </details>
