@@ -6492,9 +6492,9 @@ The fluent builder chain described in the documentation is fictional. The parame
     # #4968: a general-purpose subagent is judged like the main session. The literal run is sanctioned; the
     # command the subagent actually ran added an Out-String pipe, which is outside the sanctioned filter.
     foreach ($case in @(
-            @("$run4001 -Issue 329", 0, 'the literal run of a general-purpose subagent is allowed'),
-            @("Set-Location '$repo'; $run4001 -Issue 329 2>&1 | Out-String -Width 4000", 2, 'the same subagent piping into Out-String stays denied'))) {
-        Invoke-HookCase $orchestrator (@{ tool_name = 'PowerShell'; cwd = $repo; agent_id = 'a4968'; agent_type = 'general-purpose'; tool_input = @{ command = $case[0] } } | ConvertTo-Json -Compress) $case[1] "#4968 $($case[2])"
+            @("$run4001 -Issue 329", 0, 'the literal run of a general-purpose subagent is allowed', ''),
+            @("Set-Location '$repo'; $run4001 -Issue 329 2>&1 | Out-String -Width 4000", 2, 'the same subagent piping into Out-String stays denied', 'cannot resolve'))) {
+        Invoke-HookCase $orchestrator (@{ tool_name = 'PowerShell'; cwd = $repo; agent_id = 'a4968'; agent_type = 'general-purpose'; tool_input = @{ command = $case[0] } } | ConvertTo-Json -Compress) $case[1] "#4968 $($case[2])" '' '' 0 $case[3]
     }
 
     # The same name elsewhere, and the checkout-root rule, on the fake checkouts.
