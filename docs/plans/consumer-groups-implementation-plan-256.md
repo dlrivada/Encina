@@ -131,13 +131,14 @@ No brief is written before #130's choices are answered. If they differ: under 1 
 | T2 | Every operation returns `Either<EncinaError, T>` | Settled | AGENTS.md section 3, ADR-001 |
 | T3 | Times come from `TimeProvider`, end in `AtUtc`; `JoinedAtUtc` is nullable (brokers report no join time for other members) | Settled | AGENTS.md sections 3 and 4 |
 | T4 | What a transport cannot do fails visibly (startup or `Left`), never broadcasts or ignores | Settled | AGENTS.md section 3 (never swallowed, fail closed), ADR-062 R4 |
-| T5 | Group handlers run through the same scope and tenant gate as competing consumers | Settled | AGENTS.md section 3 (gates fail closed) |
+| T5 | With tenancy on, a delivery for which the gate finds no tenant never reaches a group handler; groups use the same runner as competing consumers, never a weaker gate | Settled | AGENTS.md section 3 (compliance and security gates fail closed) |
 | T6 | `EnableAutoCommit = true` with a group registration fails startup | Settled | AGENTS.md section 3: a handler `Left` could not hold the offset back |
 | T7 | The application joins by calling `JoinAsync` with its handler; no auto-join | Trivial | The issue's `IConsumerGroup.JoinAsync` |
 | T8 | Lag gauges are not built here (#264) | Trivial | #130 plan boundaries table |
 | D2 | `MessageOffset(Source, int? Partition, string Position)` with an opaque token | Dilemma (recommended: A, pending the maintainer) | B) the issue's `long Offset`; wins if the abstraction is Kafka-first (cannot hold a Redis id) |
 | D3 | One interface with `Capabilities` flags; an unsupported call is a `Left` | Dilemma (recommended: A, pending the maintainer) | B) capability interfaces; unsupported calls do not compile, at the price of casts |
 | D5 | The Redis Streams adapter is P7 of this plan | Dilemma (recommended: A, pending the maintainer) | B) move the criterion into #4393; #256 closes sooner |
+| D9 | Where a group message's tenant comes from, and what happens to a denied message | Dilemma (recommended: A, pending the maintainer) | A) follow #130 choices 19 and 23, whatever is answered there (its recommendations: header trusted only when switched on; dead-letter or stop receiving), through the shared runner. B) answer both separately for groups; wins if group sources need another trust or failure policy than competing consumers |
 
 ## Implementation Phases
 
@@ -196,8 +197,8 @@ REFERENCE FILES: src/Encina/Errors/ErrorCategory.cs, docs/plans/competing-consum
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. Extract, without changing behaviour, what `CompetingConsumerHostedService` does around each handler call (DI scope, `IRequestContextScopeFactory.RunInboundAsync`, `TrustTenantHeader`, the tenant gate of #130 choice 19, the denied-message handling of choice 23) into the internal `InboundDeliveryRunner`; the host calls it.
-2. Tests: with tenancy on and no trusted tenant the handler is not called; the host's tests keep passing. Whatever #130 answers for choices 19 and 23 lives here once.
+1. Extract, without changing behaviour, what `CompetingConsumerHostedService` does around each handler call (DI scope, `IRequestContextScopeFactory.RunInboundAsync`, the tenant source and gate of #130 choice 19, the denied-message handling of its choice 23) into the internal `InboundDeliveryRunner`; the host calls it.
+2. Tests: with tenancy on and no tenant from that source the handler is not called; the host's tests keep passing. Whatever #130 answers for choices 19 and 23 lives here once (D9).
 
 </details>
 <details>
@@ -242,9 +243,9 @@ REFERENCE FILES: docs/plans/competing-consumers-implementation-plan-130.md (Phas
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `ConsumerGroupLogMessages` (`[LoggerMessage]`, EventIds from 14550): joined, left, join failed, commit failed, faulted, partitions assigned, revoked, lost. `ConsumerGroupDecorator` emits them from its own `JoinAsync`, `LeaveAsync`, `CommitAsync` and listener wrapper, so providers in other packages need no log class. Logical names only; errors by code or `ForLogging()`.
+1. `ConsumerGroupLogMessages` (`[LoggerMessage]`, EventIds from 14500): joined, left, join failed, commit failed, faulted, partitions assigned, revoked, lost. `ConsumerGroupDecorator` emits them from its own `JoinAsync`, `LeaveAsync`, `CommitAsync` and listener wrapper, so providers in other packages need no log class. Logical names only; errors by code or `ForLogging()`.
 2. `ConsumerGroupMetrics`: `encina.messaging.consumer_group.rebalances` and `.commit.failures` (ADR-054), recorded by the same hooks.
-3. `EventIdRanges.MessagingConsumerGroups = (14550, 14599)`, the registry row, the allocation test; Load and Benchmark `.md`.
+3. `EventIdRanges.MessagingConsumerGroups = (14500, 14549)`, the registry row, the allocation test; Load and Benchmark `.md`.
 
 </details>
 <details>
@@ -252,7 +253,7 @@ REFERENCE FILES: docs/plans/competing-consumers-implementation-plan-130.md (Phas
 
 ```text
 CONTEXT: P3 added the decorator. EventIds are registered before use (ADR-021).
-TASK: Implement Phase 4; re-check that 14550-14599 is still free in the registry, docs/plans and open PRs.
+TASK: Implement Phase 4; re-check that 14500-14549 is still free in the registry, docs/plans and open PRs.
 KEY RULES: no payload, key or EncinaError.Message in logs or tags; sequential ids.
 REFERENCE FILES: src/Encina/Diagnostics/EventIdRanges.cs, docs/engineering/eventid-block-registry.md.
 ```
@@ -265,7 +266,7 @@ REFERENCE FILES: src/Encina/Diagnostics/EventIdRanges.cs, docs/engineering/event
 <summary><strong>Tasks</strong></summary>
 
 1. Contract classes for RabbitMQ, NATS, MQTT, Azure Service Bus, SQS and InMemory; one for Redis.PubSub asserting the failure.
-2. Integration classes for the five brokers that drive `IConsumerGroup` from `AddEncinaConsumerGroup` on the shared collection fixtures: two members share one source, each message handled once, leave redelivers, a message without trusted tenant is not handled. Raise the integration targets in the manifest.
+2. Integration classes for the five brokers that drive `IConsumerGroup` from `AddEncinaConsumerGroup` on the shared collection fixtures: two members share one source, each message handled once, leave redelivers, a delivery for which the gate finds no tenant is not handled. Raise the integration targets in the manifest.
 3. `AzureServiceBusMessageConsumer`: with `UseSessions` true and no session receiver, subscribe returns a `Left` (nothing if #4392 already receives sessions).
 
 </details>
@@ -369,7 +370,7 @@ Other touched files keep their current values, which never go down. Precedents (
 
 | Package | Range | Notes |
 | --- | --- | --- |
-| `Encina.Messaging` | 14550-14599 `MessagingConsumerGroups` | 14500-14549 is held for #255; no registry row or claim in `docs/plans` on `origin/main`; P4 re-checks open branches |
+| `Encina.Messaging` | 14500-14549 `MessagingConsumerGroups` | First slot after #254's 14450-14499; #255 claims no id there. No registry row or plan claim on `origin/main` or the `origin/docs/*` branches (2026-12-10); P4 re-checks |
 | `Encina.Kafka`, `Encina.Redis.Streams` | none new | Group events are logged by the decorator |
 
 ### Estimated File Count
@@ -389,7 +390,7 @@ Other touched files keep their current values, which never go down. Precedents (
 
 ```text
 PROJECT CONTEXT: Encina, pre-1.0, .NET 10 / C# 14. Issue #256, plan docs/plans/consumer-groups-implementation-plan-256.md. Read AGENTS.md first. #4392 and #130 provide consumers, competing consumption and its host; their choices must be answered first.
-IMPLEMENTATION OVERVIEW: P1 contracts; P2 shared delivery runner; P3 decorator, competing adapter, DI, health; P4 logs, metrics, EventIds 14550-14599; P5 queue transport tests; P6 Kafka; P7 Redis Streams after #240 and #4393; P8 documentation.
+IMPLEMENTATION OVERVIEW: P1 contracts; P2 shared delivery runner; P3 decorator, competing adapter, DI, health; P4 logs, metrics, EventIds 14500-14549; P5 queue transport tests; P6 Kafka; P7 Redis Streams after #240 and #4393; P8 documentation.
 KEY PATTERNS: Either<EncinaError, T>; every group handler goes through the runner (fail-closed tenant gate); unsupported is a Left or a startup failure; never commit past a failed message; no swallowed Left; no payload or error message in logs.
 REFERENCE FILES: docs/plans/transport-consumer-resilience-implementation-plan-4392.md, docs/plans/competing-consumers-implementation-plan-130.md, docs/plans/redis-streams-implementation-plan-240.md.
 ```
@@ -409,7 +410,7 @@ REFERENCE FILES: docs/plans/transport-consumer-resilience-implementation-plan-43
 | 7 | Distributed Locks | ❌ | The broker assigns work to members |
 | 8 | Transactions | ❌ | Commit is not atomic with a database; use the Inbox |
 | 9 | Idempotency | ✅ | #130's runner sets the message id as idempotency key; the Inbox deduplicates |
-| 10 | Multi-Tenancy | ✅ | Group handlers run through #130's fail-closed tenant gate (Phase 2); header restore is #1164 and #4363 |
+| 10 | Multi-Tenancy | ✅ | Group handlers run through the fail-closed gate (T5, Phase 2); tenant source and denied messages are conditional on #130 choices 19 and 23 (D9); header restore is #1164 and #4363 |
 | 11 | Module Isolation | ⏭️ | Inbound module headers are #4363 |
 | 12 | Audit Trail | ❌ | Membership changes are operational, logged only |
 
@@ -421,6 +422,6 @@ REFERENCE FILES: docs/plans/transport-consumer-resilience-implementation-plan-43
 
 ## Next Steps
 
-1. Maintainer answers choices 1 to 5 and D2, D3 and D5 when work starts.
+1. Maintainer answers choices 1 to 5 and D2, D3, D5 and D9 when work starts.
 2. Orchestrator updates #256: lag moves to #264; signatures follow the answers; brokers report no per-member health, so "member health" is the local group's check.
 3. Worker briefs per pull request after the prerequisites merge.
