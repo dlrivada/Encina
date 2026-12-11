@@ -31,7 +31,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 0,
+        "guard": 0
+      },
+      "justifications": {
+        "unit": "Interface declaration with no executable code, so no test of any flag can cover a line.",
+        "guard": "Interface declaration with no executable code, so no test of any flag can cover a line."
+      }
     },
     "Abstractions/IRetentionRecordService.cs": {
       "defaultTests": [
@@ -386,7 +394,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 80,
+        "guard": 7
+      },
+      "justifications": {
+        "unit": "Unit tests drive the commands and queries against substituted repositories; the uncovered lines are the catch blocks for infrastructure exceptions and invalid state transitions, and query lambdas that a substituted repository does not invoke.",
+        "guard": "The constructor null guards are the only argument checks of this service, so they are all that guard tests reach."
+      }
     },
     "Services/DefaultRetentionRecordService.cs": {
       "defaultTests": [

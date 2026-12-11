@@ -18,8 +18,6 @@ public sealed class DefaultRetentionPolicyServiceGuardTests
     private readonly IReadModelRepository<RetentionPolicyReadModel> _readModelRepository =
         Substitute.For<IReadModelRepository<RetentionPolicyReadModel>>();
 
-    private readonly ICacheProvider _cache = Substitute.For<ICacheProvider>();
-
     private readonly IOptions<RetentionOptions> _options =
         Substitute.For<IOptions<RetentionOptions>>();
 
@@ -39,7 +37,6 @@ public sealed class DefaultRetentionPolicyServiceGuardTests
         var act = () => new DefaultRetentionPolicyService(
             null!,
             _readModelRepository,
-            _cache,
             _options,
             _timeProvider,
             _logger);
@@ -56,29 +53,11 @@ public sealed class DefaultRetentionPolicyServiceGuardTests
         var act = () => new DefaultRetentionPolicyService(
             _repository,
             null!,
-            _cache,
             _options,
             _timeProvider,
             _logger);
 
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("readModelRepository");
-    }
-
-    /// <summary>
-    /// Verifies that the constructor throws ArgumentNullException when cache is null.
-    /// </summary>
-    [Fact]
-    public void Constructor_NullCache_ThrowsArgumentNullException()
-    {
-        var act = () => new DefaultRetentionPolicyService(
-            _repository,
-            _readModelRepository,
-            null!,
-            _options,
-            _timeProvider,
-            _logger);
-
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("cache");
     }
 
     /// <summary>
@@ -90,7 +69,6 @@ public sealed class DefaultRetentionPolicyServiceGuardTests
         var act = () => new DefaultRetentionPolicyService(
             _repository,
             _readModelRepository,
-            _cache,
             null!,
             _timeProvider,
             _logger);
@@ -107,7 +85,6 @@ public sealed class DefaultRetentionPolicyServiceGuardTests
         var act = () => new DefaultRetentionPolicyService(
             _repository,
             _readModelRepository,
-            _cache,
             _options,
             null!,
             _logger);
@@ -124,7 +101,6 @@ public sealed class DefaultRetentionPolicyServiceGuardTests
         var act = () => new DefaultRetentionPolicyService(
             _repository,
             _readModelRepository,
-            _cache,
             _options,
             _timeProvider,
             null!);

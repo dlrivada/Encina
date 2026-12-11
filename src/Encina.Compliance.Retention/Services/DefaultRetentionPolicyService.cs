@@ -1,4 +1,3 @@
-using Encina.Caching;
 using Encina.Compliance.Retention.Abstractions;
 using Encina.Compliance.Retention.Aggregates;
 using Encina.Compliance.Retention.Diagnostics;
@@ -25,8 +24,8 @@ namespace Encina.Compliance.Retention.Services;
 /// (command side), while read operations use the projected read model (query side).
 /// </para>
 /// <para>
-/// Cache key pattern: <c>"ret:policy:{id}"</c> for individual policy lookup by ID.
-/// Cache invalidation is fire-and-forget — cache misses are acceptable.
+/// Reads come from the projection, updated inline after the write; there is no cache (#5027).
+/// A projection that fails after the commit is only logged by default (#2153).
 /// </para>
 /// <para>
 /// The <see cref="GetRetentionPeriodAsync"/> method implements a fallback strategy:
@@ -36,11 +35,8 @@ namespace Encina.Compliance.Retention.Services;
 /// </remarks>
 internal sealed class DefaultRetentionPolicyService : IRetentionPolicyService
 {
-    private static readonly TimeSpan DefaultCacheTtl = TimeSpan.FromMinutes(5);
-
     private readonly IAggregateRepository<RetentionPolicyAggregate> _repository;
     private readonly IReadModelRepository<RetentionPolicyReadModel> _readModelRepository;
-    private readonly ICacheProvider _cache;
     private readonly IOptions<RetentionOptions> _options;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<DefaultRetentionPolicyService> _logger;
@@ -50,28 +46,24 @@ internal sealed class DefaultRetentionPolicyService : IRetentionPolicyService
     /// </summary>
     /// <param name="repository">The aggregate repository for retention policy aggregates.</param>
     /// <param name="readModelRepository">The read model repository for retention policy projections.</param>
-    /// <param name="cache">The cache provider for read model caching.</param>
     /// <param name="options">The retention module configuration options.</param>
     /// <param name="timeProvider">The time provider for UTC timestamps.</param>
     /// <param name="logger">The logger instance.</param>
     public DefaultRetentionPolicyService(
         IAggregateRepository<RetentionPolicyAggregate> repository,
         IReadModelRepository<RetentionPolicyReadModel> readModelRepository,
-        ICacheProvider cache,
         IOptions<RetentionOptions> options,
         TimeProvider timeProvider,
         ILogger<DefaultRetentionPolicyService> logger)
     {
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(readModelRepository);
-        ArgumentNullException.ThrowIfNull(cache);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentNullException.ThrowIfNull(logger);
 
         _repository = repository;
         _readModelRepository = readModelRepository;
-        _cache = cache;
         _options = options;
         _timeProvider = timeProvider;
         _logger = logger;
@@ -150,7 +142,6 @@ internal sealed class DefaultRetentionPolicyService : IRetentionPolicyService
                         Right: _ =>
                         {
                             _logger.RetentionPolicyUpdatedES(policyId, retentionPeriod);
-                            InvalidateCache(policyId);
                             return Unit.Default;
                         },
                         Left: error => error);
@@ -192,7 +183,6 @@ internal sealed class DefaultRetentionPolicyService : IRetentionPolicyService
                         Right: _ =>
                         {
                             _logger.RetentionPolicyDeactivatedES(policyId, reason);
-                            InvalidateCache(policyId);
                             return Unit.Default;
                         },
                         Left: error => error);
@@ -222,25 +212,12 @@ internal sealed class DefaultRetentionPolicyService : IRetentionPolicyService
     {
         _logger.LogDebug("Getting retention policy '{PolicyId}'", policyId);
 
-        var cacheKey = $"ret:policy:{policyId}";
-
         try
         {
-            var cached = await _cache.GetAsync<RetentionPolicyReadModel>(cacheKey, cancellationToken);
-            if (cached is not null)
-            {
-                _logger.RetentionCacheHit(cacheKey);
-                return cached;
-            }
-
             var result = await _readModelRepository.GetByIdAsync(policyId, cancellationToken);
 
-            return await result.MatchAsync<Either<EncinaError, RetentionPolicyReadModel>>(
-                RightAsync: async readModel =>
-                {
-                    await _cache.SetAsync(cacheKey, readModel, DefaultCacheTtl, cancellationToken);
-                    return readModel;
-                },
+            return result.Match<Either<EncinaError, RetentionPolicyReadModel>>(
+                Right: readModel => readModel,
                 Left: _ => RetentionErrors.PolicyNotFound(policyId.ToString()));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -344,17 +321,5 @@ internal sealed class DefaultRetentionPolicyService : IRetentionPolicyService
         _logger.LogDebug("Event history requested for policy '{PolicyId}' (not yet available)", policyId);
         return ValueTask.FromResult<Either<EncinaError, IReadOnlyList<object>>>(
             RetentionErrors.EventHistoryUnavailable(policyId));
-    }
-
-    // ========================================================================
-    // Private helpers
-    // ========================================================================
-
-    private void InvalidateCache(Guid policyId)
-    {
-        var cacheKey = $"ret:policy:{policyId}";
-        // Fire-and-forget cache invalidation — cache misses are acceptable
-        _ = _cache.RemoveAsync(cacheKey, CancellationToken.None);
-        _logger.RetentionCacheInvalidated(cacheKey);
     }
 }
