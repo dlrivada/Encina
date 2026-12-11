@@ -370,6 +370,63 @@ $cases = @(
     @($publish, 'PowerShell', 'git archive HEAD; git push origin x', 2, 'git push after git archive is denied (#2009)')
 )
 
+# #4967 block-worker-publish: agent_type ('-' omits it), tool, command, expected, label
+$graphQlQuery = 'gh api graphql -f query=''{repository(owner:"o",name:"r"){pullRequest(number:1){reviewThreads(first:20){nodes{isResolved}}}}}'''
+$publishAgentCases = @(
+    @('pr-reviewer', 'PowerShell', 'git for-each-ref refs/tmp', 0, 'for-each-ref is allowed (#4967)'),
+    @('issue-worker', 'PowerShell', 'git -C D:\x for-each-ref --format="%(refname)" refs/heads', 0, 'issue-worker: git -C for-each-ref is allowed (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'git update-ref -d refs/tmp/pr4982', 0, 'update-ref -d refs/tmp/<name> is allowed (#4967)'),
+    @('issue-worker', 'PowerShell', 'git -C D:\x update-ref -d refs/tmp/a/b.c', 0, 'git -C dir update-ref -d refs/tmp/a/b.c is allowed (#4967)'),
+    @('pr-reviewer', 'Bash', 'git -C "/d/x y" update-ref -d refs/tmp/pr1', 0, 'Bash update-ref -d refs/tmp is allowed (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'git update-ref refs/tmp/x HEAD', 2, 'update-ref without -d is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'git update-ref -d refs/heads/main', 2, 'update-ref -d outside refs/tmp is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'git update-ref -d refs/tmp/../heads/main', 2, 'update-ref -d with .. is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'git update-ref -d refs/tmp//x', 2, 'update-ref -d with an empty component is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'git update-ref -d refs/tmp', 2, 'update-ref -d of refs/tmp itself is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'git update-ref -d refs/tmp\..\heads\main', 2, 'update-ref -d with backslashes is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'git update-ref --stdin', 2, 'update-ref --stdin is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'git update-ref -z --stdin', 2, 'update-ref -z is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'git update-ref -d refs/tmp/x abc123', 2, 'update-ref -d with an old value is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'git update-ref --no-deref -d refs/tmp/x', 2, 'update-ref with an extra option is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'git update-ref -d $ref', 2, 'update-ref -d of a variable is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'git update-ref -d "refs/tmp/$name"', 2, 'update-ref -d with a variable in the ref is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'git -C $dir update-ref -d refs/tmp/x', 2, 'update-ref with a variable -C is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'git -C .,push,origin update-ref -d refs/tmp/x', 2, 'update-ref with an array -C value is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'git -c core.hooksPath=x update-ref -d refs/tmp/x', 2, 'update-ref with -c is denied (#4967)'),
+    @('pr-reviewer', 'Bash', 'git update-ref -d refs/tmp/x{,/../../heads/main}', 2, 'update-ref with Bash brace expansion is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'git update-ref -d refs/tmp/x; git push', 2, 'git push after an allowed update-ref is denied (#4967)'),
+
+    @('pr-reviewer', 'PowerShell', $graphQlQuery, 0, 'pr-reviewer: graphql read query is allowed (#4967)'),
+    @('adversarial-reviewer', 'PowerShell', $graphQlQuery, 0, 'adversarial-reviewer: graphql read query is allowed (#4967)'),
+    @('docs-reviewer', 'PowerShell', 'gh api graphql --raw-field query=''query($n:Int!){repository(owner:"o",name:"r"){pullRequest(number:$n){id}}}'' -F n=1 -f owner=o --jq ''.data'' --paginate', 0, 'docs-reviewer: graphql query with literal variables and --jq is allowed (#4967)'),
+    @('issue-worker', 'PowerShell', $graphQlQuery, 2, 'issue-worker: graphql read query stays denied (#4967)'),
+    @('-', 'PowerShell', $graphQlQuery, 2, 'no agent_type: graphql read query is denied (#4967)'),
+    @('PR-Reviewer', 'PowerShell', $graphQlQuery, 2, 'agent_type is case-sensitive (#4967)'),
+    @('pr-reviewer', 'Bash', $graphQlQuery, 2, 'Bash graphql query is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''mutation{resolveReviewThread(input:{threadId:"x"}){clientMutationId}}''', 2, 'graphql mutation is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''query A{a} mutation B{b}'' -f operationName=B', 2, 'graphql mutation after a query is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''{a} MUTATION{b}''', 2, 'graphql mutation keyword is matched case-insensitively (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''subscription{a}''', 2, 'graphql subscription is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -F query=@q.graphql', 2, 'graphql query from a file is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=@q.graphql', 2, 'graphql query starting with @ is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -F query=''{a}''', 2, 'graphql query through -F is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''{a}'' -F x=@secrets.txt', 2, 'graphql field reading a file is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql --input body.json', 2, 'graphql --input is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''{a}'' --input body.json', 2, 'graphql query next to --input is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=$q', 2, 'graphql query from a variable is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query="{a(n:$n)}"', 2, 'graphql query with an interpolated variable is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=(Get-Content q.graphql -Raw)', 2, 'graphql query from a subexpression is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''{a}'' -f query=''{b}''', 2, 'graphql with two query fields is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f x=1', 2, 'graphql without a query field is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''{a}'' --jq .a,-f,query=mutation{b}', 2, 'graphql with an array argument is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''{a}'' @extra', 2, 'graphql with a splat is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''{a}'' -X POST', 2, 'graphql with -X POST is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''{a}'' -if query=''mutation{b}''', 2, 'graphql with a flag cluster is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', '$PSNativeCommandArgumentPassing = ''Legacy''; gh api graphql -f query=''{a}''', 2, 'graphql after another statement is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'pwsh -Command "gh api graphql -f query=''{a}''"', 2, 'graphql inside a wrapper is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api repos/o/r/issues -f query=''{a}''', 2, 'query field on a REST endpoint is denied (#4967)')
+)
+
 # -Agent argument, payload agent_type, subagent_type, expected, label
 $spawnCases = @(
     @('issue-worker', $null, 'issue-worker', 2, 'issue-worker: issue-worker is blocked'),
@@ -1363,6 +1420,12 @@ try {
         $hook, $tool, $command, $expected, $label = $case
         $json = if ($command -eq 'not json') { 'not json' } else { @{ tool_name = $tool; cwd = $work; tool_input = @{ command = $command } } | ConvertTo-Json -Compress }
         Invoke-HookCase $hook $json $expected $label
+    }
+    foreach ($case in $publishAgentCases) {
+        $agentType, $tool, $command, $expected, $label = $case
+        $payload = @{ tool_name = $tool; cwd = $work; tool_input = @{ command = $command } }
+        if ($agentType -ne '-') { $payload.agent_type = $agentType; $payload.agent_id = 'a1' }
+        Invoke-HookCase $publish ($payload | ConvertTo-Json -Compress) $expected $label
     }
     # #2470: the fake gh served only the table's gh issue edit cases.
     Remove-Item Env:ENCINA_ISSUE_GH -ErrorAction SilentlyContinue
