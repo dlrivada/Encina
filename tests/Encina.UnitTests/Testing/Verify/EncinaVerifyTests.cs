@@ -1,6 +1,6 @@
+using System.Text.Json;
 using Encina.Testing.Fakes.Models;
 using Encina.Testing.Verify;
-using System.Text.Json;
 using LanguageExt;
 using Shouldly;
 using VerifyXunit;
