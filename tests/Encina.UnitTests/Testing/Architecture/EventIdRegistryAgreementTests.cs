@@ -371,7 +371,7 @@ internal static class EventIdBlockRegistry
         "AspNetCore", "Testing",
         "Polly", "ExtensionsResilience", "Hangfire", "Quartz",
         "RedisPubSub", "InMemory", "GRpc", "GraphQL", "SignalR", "Refit",
-        "AwsLambda", "AzureFunctions", "SecuritySecrets",
+        "AwsLambda", "AzureFunctions",
         "SecuritySecretsAzureKeyVault", "SecuritySecretsAwsSecretsManager", "SecuritySecretsHashiCorpVault",
         "SecuritySecretsGoogleCloudSecretManager", "OpenTelemetry",
         "SecurityPII", "ComplianceGDPR", "ComplianceConsent", "ComplianceDSR",

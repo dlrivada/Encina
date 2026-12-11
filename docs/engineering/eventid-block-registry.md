@@ -128,7 +128,7 @@ Every field of `EventIdRanges.cs`. Zone is `historical` below 10000 and `zone` i
 | SecurityAudit | 50200-50299 | Security and compliance | zone |
 | Security | 50600-50649 | Security and compliance | zone |
 | SecurityPII | 8010-8029 | Security and compliance | historical |
-| SecuritySecrets | 5100-5199 | Security and compliance | historical |
+| SecuritySecrets | 50300-50399 | Security and compliance | zone |
 | SecuritySecretsAzureKeyVault | 5200-5249 | Security and compliance | historical |
 | SecuritySecretsAwsSecretsManager | 5250-5299 | Security and compliance | historical |
 | SecuritySecretsHashiCorpVault | 5300-5349 | Security and compliance | historical |
@@ -380,7 +380,7 @@ Every block a plan reserved. Blocks below 10000 were recorded before the 10000+ 
 | 50000-50099 | Security and compliance | #4007 Sanitization (SC-1) | registered |
 | 50100-50199 | Security and compliance | #4007 SecurityAuditRead (SC-1) | registered |
 | 50200-50299 | Security and compliance | #4007 SecurityAudit (SC-1) | registered |
-| 50300-50399 | Security and compliance | #4007 SecuritySecrets (SC-2) | reserved |
+| 50300-50399 | Security and compliance | #4007 SecuritySecrets (SC-2) | registered |
 | 50400-50449 | Security and compliance | #4007 SecuritySecretsAzureKeyVault (SC-2) | reserved |
 | 50450-50499 | Security and compliance | #4007 SecuritySecretsAwsSecretsManager (SC-2) | reserved |
 | 50500-50549 | Security and compliance | #4007 SecuritySecretsHashiCorpVault (SC-2) | reserved |
@@ -452,7 +452,7 @@ Plans claim single ids inside a range a package already owns. These claims are n
 | ComplianceAIAct 9500-9599 | 9500-9512 core, 9513-9529 #847, 9530-9547 #842, 9548-9561 #838, 9562-9575 #840, 9576-9587 #841, 9588-9599 #843 (registered 2026-11-17 from the merged plans; #845 uses ComplianceAIActGPAI 5950-5969, not this range) | AI Act family (ADR 068) |
 | Consent | #811 8269-8274, #1197 8275-8276, #810 8277-8280, #1199 8281-8289, #1255 8290-8295; 8296-8299 free | 2026-11-11 |
 | ProcessorAgreements | 9486-9493 #1198 | |
-| SecuritySecrets 5100-5199 | 5151-5170 | #1246 (tenant-aware secrets) |
+| SecuritySecrets 50300-50399 | 50351-50370 | #1246 (tenant-aware secrets) |
 | Marten | 11496 | #1118 |
 | MartenGDPRCryptoShredding 8450-8499 | 8485-8488 | #2455 (merged plan) |
 | MartenGDPRCryptoShredding 8450-8499 | 8489-8491 | #2457 (8491 only if the UserId warning is chosen) |

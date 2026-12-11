@@ -18,7 +18,7 @@ namespace Encina.Diagnostics;
 /// </list>
 /// </para>
 /// <para>
-/// Migration into the 10000+ zone (issue #4007): the ranges below, 91 at the start of the migration, are the historical ranges, and a range that has moved (Core, CM-1; DomainModeling and Tenancy, CM-2; module isolation, messaging stores and IdGeneration, CM-3; messaging core and recoverability, CM-4; messaging encryption and change data capture, CM-5; event sourcing with Marten, CM-6; EF Core soft delete, query cache and core, DB-1; MongoDB, ADO.NET and Dapper, DB-2; Caching, Memory, Redis and Hybrid caching, CA-1; InMemory, Redis and SqlServer distributed locks, CA-2; RabbitMQ, Kafka, NATS, MQTT, Azure Service Bus and Amazon SQS transports, TR-1; security audit read and security audit, SC-1c; Sanitization and Security core, SC-1) keeps its field but now lies in the zone. They are grouped
+/// Migration into the 10000+ zone (issue #4007): the ranges below, 91 at the start of the migration, are the historical ranges, and a range that has moved (Core, CM-1; DomainModeling and Tenancy, CM-2; module isolation, messaging stores and IdGeneration, CM-3; messaging core and recoverability, CM-4; messaging encryption and change data capture, CM-5; event sourcing with Marten, CM-6; EF Core soft delete, query cache and core, DB-1; MongoDB, ADO.NET and Dapper, DB-2; Caching, Memory, Redis and Hybrid caching, CA-1; InMemory, Redis and SqlServer distributed locks, CA-2; RabbitMQ, Kafka, NATS, MQTT, Azure Service Bus and Amazon SQS transports, TR-1; security audit read and security audit, SC-1c; Sanitization and Security core, SC-1; security secrets, SC-2a) keeps its field but now lies in the zone. They are grouped
 /// by the area and sub-issue that moves them, in the merge order of #4007 (CM-1 to CM-6, DB-1, DB-2, CA-1, CA-2,
 /// TR-1, TR-2, SC-1 to SC-6, OP-1, OP-2, TT-CI). Each field keeps its current value until its sub-issue lands;
 /// the trailing comment names the sub-issue and the range the field moves to. The target extents are reserved in
@@ -255,7 +255,7 @@ public static class EventIdRanges
     // ── SC-2 Secrets ───────────────────────────────────────────────────────
 
     /// <summary>Encina.Security.Secrets — secret readers, injection, rotation, caching, failover and health checks.</summary>
-    public static readonly (int Min, int Max) SecuritySecrets = (5100, 5199); // moves to 50300-50399 in #4007 SC-2
+    public static readonly (int Min, int Max) SecuritySecrets = (50300, 50399); // moved from 5100-5199 in #4007 SC-2
 
     /// <summary>Encina.Security.Secrets.AzureKeyVault — Azure Key Vault secret provider.</summary>
     public static readonly (int Min, int Max) SecuritySecretsAzureKeyVault = (5200, 5249); // moves to 50400-50449 in #4007 SC-2
