@@ -11,7 +11,7 @@ namespace Encina.Compliance.Retention.Abstractions;
 /// Provides a clean API for placing, lifting, and querying legal holds. The implementation
 /// wraps the event-sourced <c>LegalHoldAggregate</c> via
 /// <c>IAggregateRepository&lt;LegalHoldAggregate&gt;</c>, handling aggregate loading,
-/// command execution, persistence, and cache management.
+/// command execution and persistence. Reads come from the inline projection; there is no cache (#5027).
 /// </para>
 /// <para>
 /// This service replaces the legacy <c>ILegalHoldManager</c> and <c>ILegalHoldStore</c>
