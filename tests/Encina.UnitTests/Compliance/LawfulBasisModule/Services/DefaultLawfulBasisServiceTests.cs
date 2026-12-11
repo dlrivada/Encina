@@ -584,6 +584,241 @@ public class DefaultLawfulBasisServiceTests
 
     #endregion
 
+    #region Error causes
+
+    [Fact]
+    public async Task RegisterAsync_BlankRequestTypeName_ReturnsInvalidParameter()
+    {
+        var result = await _sut.RegisterAsync(
+            Guid.NewGuid(), " ", global::Encina.Compliance.GDPR.LawfulBasis.Contract,
+            purpose: null, liaReference: null, legalReference: null, contractReference: null);
+
+        ShouldFailWith(result, LawfulBasisErrors.InvalidParameterCode, ErrorCategory.Validation);
+        await _registrationRepository.DidNotReceive()
+            .CreateAsync(Arg.Any<LawfulBasisAggregate>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RegisterAsync_StoreThrowsArgumentException_ReturnsStoreError()
+    {
+        _registrationRepository.CreateAsync(Arg.Any<LawfulBasisAggregate>(), Arg.Any<CancellationToken>())
+            .Returns<Either<EncinaError, Unit>>(_ => throw new ArgumentException("driver"));
+
+        var result = await _sut.RegisterAsync(
+            Guid.NewGuid(), "MyApp.Commands.CreateOrder", global::Encina.Compliance.GDPR.LawfulBasis.Contract,
+            purpose: null, liaReference: null, legalReference: null, contractReference: null);
+
+        ShouldFailWith(result, LawfulBasisErrors.StoreErrorCode, ErrorCategory.Internal);
+    }
+
+    [Fact]
+    public async Task CreateLIAAsync_BlankReference_ReturnsInvalidParameter()
+    {
+        var result = await CreateLIAWithReferenceAsync(" ");
+
+        ShouldFailWith(result, LawfulBasisErrors.InvalidParameterCode, ErrorCategory.Validation);
+        await _liaRepository.DidNotReceive()
+            .CreateAsync(Arg.Any<LIAAggregate>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task CreateLIAAsync_StoreThrowsArgumentException_ReturnsStoreError()
+    {
+        _liaRepository.CreateAsync(Arg.Any<LIAAggregate>(), Arg.Any<CancellationToken>())
+            .Returns<Either<EncinaError, Unit>>(_ => throw new ArgumentException("driver"));
+
+        var result = await CreateLIAWithReferenceAsync("LIA-2026-FRAUD-001");
+
+        ShouldFailWith(result, LawfulBasisErrors.StoreErrorCode, ErrorCategory.Internal);
+    }
+
+    [Fact]
+    public async Task RevokeAsync_BlankReason_ReturnsInvalidParameter()
+    {
+        var id = Guid.NewGuid();
+        GivenRegistration(id, CreateActiveRegistration(id));
+
+        var result = await _sut.RevokeAsync(id, " ");
+
+        ShouldFailWith(result, LawfulBasisErrors.InvalidParameterCode, ErrorCategory.Validation);
+        await _registrationRepository.DidNotReceive()
+            .SaveAsync(Arg.Any<LawfulBasisAggregate>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ApproveLIAAsync_BlankConclusion_ReturnsInvalidParameter()
+    {
+        var id = Guid.NewGuid();
+        GivenLIA(id, CreatePendingLIA(id));
+
+        var result = await _sut.ApproveLIAAsync(id, " ", "dpo@example.com");
+
+        ShouldFailWith(result, LawfulBasisErrors.InvalidParameterCode, ErrorCategory.Validation);
+    }
+
+    [Fact]
+    public async Task RejectLIAAsync_BlankRejectedBy_ReturnsInvalidParameter()
+    {
+        var id = Guid.NewGuid();
+        GivenLIA(id, CreatePendingLIA(id));
+
+        var result = await _sut.RejectLIAAsync(id, "Rights override", " ");
+
+        ShouldFailWith(result, LawfulBasisErrors.InvalidParameterCode, ErrorCategory.Validation);
+    }
+
+    [Fact]
+    public async Task ScheduleLIAReviewAsync_BlankScheduledBy_ReturnsInvalidParameter()
+    {
+        var id = Guid.NewGuid();
+        var aggregate = CreatePendingLIA(id);
+        aggregate.Approve("Favors controller", "dpo@example.com", FixedNow);
+        GivenLIA(id, aggregate);
+
+        var result = await _sut.ScheduleLIAReviewAsync(id, FixedNow.AddYears(1), " ");
+
+        ShouldFailWith(result, LawfulBasisErrors.InvalidParameterCode, ErrorCategory.Validation);
+    }
+
+    [Fact]
+    public async Task ScheduleLIAReviewAsync_AggregateRejectsTransition_ReturnsInvalidStateTransition()
+    {
+        var id = Guid.NewGuid();
+        GivenLIA(id, CreatePendingLIA(id));
+
+        var result = await _sut.ScheduleLIAReviewAsync(id, FixedNow.AddYears(1), "dpo@example.com");
+
+        // Internal until #4689 narrows the InvalidOperationException catch (#3734 D15).
+        ShouldFailWith(result, LawfulBasisErrors.InvalidStateTransitionCode, ErrorCategory.Internal);
+    }
+
+    [Theory]
+    [InlineData("Revoke")]
+    [InlineData("ApproveLIA")]
+    [InlineData("RejectLIA")]
+    [InlineData("ScheduleLIAReview")]
+    public async Task Commands_StoreThrowsArgumentExceptionOnSave_ReturnStoreError(string command)
+    {
+        var id = Guid.NewGuid();
+        var lia = CreatePendingLIA(id);
+        if (command == "ScheduleLIAReview")
+        {
+            lia.Approve("Favors controller", "dpo@example.com", FixedNow);
+        }
+
+        GivenRegistration(id, CreateActiveRegistration(id));
+        GivenLIA(id, lia);
+        _registrationRepository.SaveAsync(Arg.Any<LawfulBasisAggregate>(), Arg.Any<CancellationToken>())
+            .Returns<Either<EncinaError, Unit>>(_ => throw new ArgumentException("driver"));
+        _liaRepository.SaveAsync(Arg.Any<LIAAggregate>(), Arg.Any<CancellationToken>())
+            .Returns<Either<EncinaError, Unit>>(_ => throw new ArgumentException("driver"));
+
+        var result = command switch
+        {
+            "Revoke" => await _sut.RevokeAsync(id, "No longer needed"),
+            "ApproveLIA" => await _sut.ApproveLIAAsync(id, "Favors controller", "dpo@example.com"),
+            "RejectLIA" => await _sut.RejectLIAAsync(id, "Rights override", "dpo@example.com"),
+            _ => await _sut.ScheduleLIAReviewAsync(id, FixedNow.AddYears(1), "dpo@example.com")
+        };
+
+        ShouldFailWith(result, LawfulBasisErrors.StoreErrorCode, ErrorCategory.Internal);
+    }
+
+    [Fact]
+    public async Task Commands_AggregateRejectsTransition_ReturnItsTransitionError()
+    {
+        var registrationId = Guid.NewGuid();
+        var registration = CreateActiveRegistration(registrationId);
+        registration.Revoke("done", FixedNow);
+        GivenRegistration(registrationId, registration);
+        var liaId = Guid.NewGuid();
+        var lia = CreatePendingLIA(liaId);
+        lia.Approve("Favors controller", "dpo@example.com", FixedNow);
+        GivenLIA(liaId, lia);
+
+        var change = await _sut.ChangeBasisAsync(
+            registrationId, global::Encina.Compliance.GDPR.LawfulBasis.Consent, null, null, null, null);
+        var revoke = await _sut.RevokeAsync(registrationId, "again");
+        var approve = await _sut.ApproveLIAAsync(liaId, "again", "dpo@example.com");
+        var reject = await _sut.RejectLIAAsync(liaId, "again", "dpo@example.com");
+
+        ShouldFailWith(change, LawfulBasisErrors.RegistrationAlreadyRevokedCode, ErrorCategory.Internal);
+        ShouldFailWith(revoke, LawfulBasisErrors.RegistrationAlreadyRevokedCode, ErrorCategory.Internal);
+        ShouldFailWith(approve, LawfulBasisErrors.LIAAlreadyDecidedCode, ErrorCategory.Internal);
+        ShouldFailWith(reject, LawfulBasisErrors.LIAAlreadyDecidedCode, ErrorCategory.Internal);
+    }
+
+    [Fact]
+    public async Task Queries_StoreThrows_ReturnStoreError()
+    {
+        _cache.GetAsync<LawfulBasisReadModel>(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns<LawfulBasisReadModel?>(_ => throw new TimeoutException("cache"));
+        _cache.GetAsync<LIAReadModel>(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns<LIAReadModel?>(_ => throw new TimeoutException("cache"));
+        _registrationReadModels.QueryAsync(
+                Arg.Any<Func<IQueryable<LawfulBasisReadModel>, IQueryable<LawfulBasisReadModel>>>(),
+                Arg.Any<CancellationToken>())
+            .Returns<Either<EncinaError, IReadOnlyList<LawfulBasisReadModel>>>(_ => throw new TimeoutException("db"));
+        _liaReadModels.QueryAsync(
+                Arg.Any<Func<IQueryable<LIAReadModel>, IQueryable<LIAReadModel>>>(),
+                Arg.Any<CancellationToken>())
+            .Returns<Either<EncinaError, IReadOnlyList<LIAReadModel>>>(_ => throw new TimeoutException("db"));
+
+        const string code = LawfulBasisErrors.StoreErrorCode;
+        ShouldFailWith(await _sut.GetRegistrationAsync(Guid.NewGuid()), code, ErrorCategory.Internal);
+        ShouldFailWith(await _sut.GetRegistrationByRequestTypeAsync("t"), code, ErrorCategory.Internal);
+        ShouldFailWith(await _sut.GetAllRegistrationsAsync(), code, ErrorCategory.Internal);
+        ShouldFailWith(await _sut.GetLIAAsync(Guid.NewGuid()), code, ErrorCategory.Internal);
+        ShouldFailWith(await _sut.GetLIAByReferenceAsync("r"), code, ErrorCategory.Internal);
+        ShouldFailWith(await _sut.GetPendingLIAReviewsAsync(), code, ErrorCategory.Internal);
+    }
+
+    [Fact]
+    public async Task Queries_ReadModelsAnswer_ReturnThem()
+    {
+        var registration = CreateRegistrationReadModel(Guid.NewGuid());
+        var lia = CreateLIAReadModel(Guid.NewGuid(), "r", global::Encina.Compliance.GDPR.LIAOutcome.RequiresReview);
+        _registrationReadModels.QueryAsync(
+                Arg.Any<Func<IQueryable<LawfulBasisReadModel>, IQueryable<LawfulBasisReadModel>>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, IReadOnlyList<LawfulBasisReadModel>>([registration]));
+        _liaReadModels.GetByIdAsync(lia.Id, Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, LIAReadModel>(lia));
+        _liaReadModels.QueryAsync(
+                Arg.Any<Func<IQueryable<LIAReadModel>, IQueryable<LIAReadModel>>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, IReadOnlyList<LIAReadModel>>([lia]));
+
+        (await _sut.GetRegistrationByRequestTypeAsync(registration.RequestTypeName)).IsRight.ShouldBeTrue();
+        (await _sut.GetAllRegistrationsAsync()).IsRight.ShouldBeTrue();
+        (await _sut.GetLIAAsync(lia.Id)).IsRight.ShouldBeTrue();
+        (await _sut.GetPendingLIAReviewsAsync()).IsRight.ShouldBeTrue();
+    }
+
+    private static void ShouldFailWith<T>(Either<EncinaError, T> result, string code, ErrorCategory category)
+    {
+        result.IsLeft.ShouldBeTrue();
+        var error = (EncinaError)result;
+        error.GetCode().IfNone(string.Empty).ShouldBe(code);
+        error.GetCategory().ShouldBe(category);
+    }
+
+    private void GivenRegistration(Guid id, LawfulBasisAggregate aggregate) =>
+        _registrationRepository.LoadAsync(id, Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, LawfulBasisAggregate>(aggregate));
+
+    private void GivenLIA(Guid id, LIAAggregate aggregate) =>
+        _liaRepository.LoadAsync(id, Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, LIAAggregate>(aggregate));
+
+    private ValueTask<Either<EncinaError, Guid>> CreateLIAWithReferenceAsync(string reference) =>
+        _sut.CreateLIAAsync(
+            Guid.NewGuid(), reference, "name", "purpose", "interest", "benefits", "consequences",
+            "necessity", ["alternative"], "minimisation", "data", "expectations", "impact",
+            ["safeguard"], "DPO", dpoInvolvement: true);
+
+    #endregion
+
     #region Helpers
 
     private static LawfulBasisAggregate CreateActiveRegistration(Guid id)

@@ -237,8 +237,11 @@ var pending = await service.GetPendingLIAReviewsAsync();
 | `lawfulbasis.lia_not_found` | LIA aggregate not found by ID |
 | `lawfulbasis.lia_not_found_by_reference` | LIA not found by reference string |
 | `lawfulbasis.lia_already_decided` | LIA already approved or rejected |
-| `lawfulbasis.invalid_state_transition` | Invalid aggregate state transition |
+| `lawfulbasis.invalid_parameter` | An argument the aggregate rejects (`ErrorCategory.Validation`) |
+| `lawfulbasis.invalid_state_transition` | A state transition the aggregate rejects |
 | `lawfulbasis.store_error` | Internal store/repository error |
+
+The validation pipeline also returns `gdpr.*` codes. For a consent-based request whose data subject ID cannot be extracted, it returns `gdpr.subject_id_missing` in `Block` mode; in `Warn` mode it logs the code and lets the request proceed.
 
 ## Custom Implementations
 

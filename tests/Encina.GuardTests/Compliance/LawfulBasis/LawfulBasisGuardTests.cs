@@ -18,7 +18,63 @@ namespace Encina.GuardTests.Compliance.LawfulBasis;
 /// </summary>
 public class LawfulBasisGuardTests
 {
+    #region LawfulBasisErrors Guards
+
+    [Fact]
+    public void LawfulBasisErrors_InvalidParameter_ReturnsErrorWithItsCode()
+    {
+        var error = global::Encina.Compliance.LawfulBasis.Errors.LawfulBasisErrors.InvalidParameter("reason", "Revoke");
+
+        error.GetCode().IfNone(string.Empty).ShouldBe("lawfulbasis.invalid_parameter");
+    }
+
+    #endregion
+
+    #region LawfulBasisValidationPipelineBehavior Guards
+
+    [global::Encina.Compliance.GDPR.LawfulBasis(GDPRLawfulBasis.Consent, Purpose = "Marketing")]
+    public sealed record GuardConsentRequest : IRequest<string>;
+
+    [Fact]
+    public async Task Handle_ConsentRequestWithoutSubjectId_ReturnsSubjectIdMissing()
+    {
+        var behavior = new LawfulBasisValidationPipelineBehavior<GuardConsentRequest, string>(
+            Substitute.For<ILawfulBasisService>(),
+            Substitute.For<ILawfulBasisSubjectIdExtractor>(),
+            Microsoft.Extensions.Options.Options.Create(new LawfulBasisOptions()),
+            NullLogger<LawfulBasisValidationPipelineBehavior<GuardConsentRequest, string>>.Instance,
+            Substitute.For<IConsentStatusProvider>());
+        RequestHandlerCallback<string> next = () =>
+            new ValueTask<LanguageExt.Either<EncinaError, string>>(
+                LanguageExt.Prelude.Right<EncinaError, string>("ok"));
+
+        var result = await behavior.Handle(
+            new GuardConsentRequest(), Substitute.For<IRequestContext>(), next, CancellationToken.None);
+
+        ((EncinaError)result).GetCode().IfNone(string.Empty).ShouldBe(GDPRErrors.SubjectIdMissingCode);
+    }
+
+    #endregion
+
     #region DefaultLawfulBasisService Guards
+
+    [Fact]
+    public async Task DefaultLawfulBasisService_BlankRequiredArguments_ReturnInvalidParameter()
+    {
+        var sut = new DefaultLawfulBasisService(
+            _registrationRepository, _liaRepository, _registrationReadModels, _liaReadModels,
+            _cache, _timeProvider, _serviceLogger);
+
+        var register = await sut.RegisterAsync(
+            Guid.NewGuid(), " ", GDPRLawfulBasis.Contract, null, null, null, null);
+        var createLia = await sut.CreateLIAAsync(
+            Guid.NewGuid(), " ", "name", "purpose", "interest", "benefits", "consequences",
+            "necessity", ["alternative"], "minimisation", "data", "expectations", "impact",
+            ["safeguard"], "DPO", dpoInvolvement: true);
+
+        ((EncinaError)register).GetCode().IfNone(string.Empty).ShouldBe("lawfulbasis.invalid_parameter");
+        ((EncinaError)createLia).GetCode().IfNone(string.Empty).ShouldBe("lawfulbasis.invalid_parameter");
+    }
 
     private readonly IAggregateRepository<global::Encina.Compliance.LawfulBasis.Aggregates.LawfulBasisAggregate> _registrationRepository =
         Substitute.For<IAggregateRepository<global::Encina.Compliance.LawfulBasis.Aggregates.LawfulBasisAggregate>>();
