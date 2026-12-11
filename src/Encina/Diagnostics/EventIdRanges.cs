@@ -18,7 +18,7 @@ namespace Encina.Diagnostics;
 /// </list>
 /// </para>
 /// <para>
-/// Migration into the 10000+ zone (issue #4007): the ranges below, 91 at the start of the migration, are the historical ranges, and a range that has moved (Core, CM-1; DomainModeling and Tenancy, CM-2; module isolation, messaging stores and IdGeneration, CM-3; messaging core and recoverability, CM-4; messaging encryption and change data capture, CM-5; event sourcing with Marten, CM-6; EF Core soft delete, query cache and core, DB-1; MongoDB, ADO.NET and Dapper, DB-2; Caching, Memory, Redis and Hybrid caching, CA-1; InMemory, Redis and SqlServer distributed locks, CA-2; RabbitMQ, Kafka, NATS, MQTT, Azure Service Bus and Amazon SQS transports, TR-1; security audit read and security audit, SC-1c, security secrets, SC-2a) keeps its field but now lies in the zone. They are grouped
+/// Migration into the 10000+ zone (issue #4007): the ranges below, 91 at the start of the migration, are the historical ranges, and a range that has moved (Core, CM-1; DomainModeling and Tenancy, CM-2; module isolation, messaging stores and IdGeneration, CM-3; messaging core and recoverability, CM-4; messaging encryption and change data capture, CM-5; event sourcing with Marten, CM-6; EF Core soft delete, query cache and core, DB-1; MongoDB, ADO.NET and Dapper, DB-2; Caching, Memory, Redis and Hybrid caching, CA-1; InMemory, Redis and SqlServer distributed locks, CA-2; RabbitMQ, Kafka, NATS, MQTT, Azure Service Bus and Amazon SQS transports, TR-1; security audit read and security audit, SC-1c, security secrets, SC-2a; ABAC, SC-3a) keeps its field but now lies in the zone. They are grouped
 /// by the area and sub-issue that moves them, in the merge order of #4007 (CM-1 to CM-6, DB-1, DB-2, CA-1, CA-2,
 /// TR-1, TR-2, SC-1 to SC-6, OP-1, OP-2, TT-CI). Each field keeps its current value until its sub-issue lands;
 /// the trailing comment names the sub-issue and the range the field moves to. The target extents are reserved in
@@ -273,12 +273,12 @@ public static class EventIdRanges
 
     /// <summary>
     /// Encina.Security.ABAC — attribute-based access control.
-    /// The ABAC [LoggerMessage] ids are allocated inside 9000-9099 (see ABACLogMessages.cs, PersistentPolicyAdministrationPoint.cs and ABACPolicySeedingHostedService.cs).
-    /// Unused ids to reuse first: 9007, 9016-9019, 9023-9029, 9041-9049, 9056-9057, 9090 (freed by #3271).
-    /// Used: 9006 by the break-the-glass gate integration of #1244 (ABAC enforcement overridden by an emergency elevation).
-    /// Used: 9079-9089 by the decision audit of #751 (9084, 9086 and 9087 are its startup check).
+    /// The ABAC [LoggerMessage] ids are allocated inside 51550-51649 (see ABACLogMessages.cs, PersistentPolicyAdministrationPoint.cs and ABACPolicySeedingHostedService.cs).
+    /// Unused ids to reuse first: 51557, 51566-51569, 51573-51579, 51591-51599, 51606-51607, 51640 (freed by #3271).
+    /// Used: 51556 by the break-the-glass gate integration of #1244 (ABAC enforcement overridden by an emergency elevation).
+    /// Used: 51629-51639 by the decision audit of #751 (51634, 51636 and 51637 are its startup check).
     /// </summary>
-    public static readonly (int Min, int Max) SecurityABAC = (9000, 9099); // moves to 51550-51649 in #4007 SC-3
+    public static readonly (int Min, int Max) SecurityABAC = (51550, 51649); // moved from 9000-9099 in #4007 SC-3
 
     /// <summary>Encina.Security.AntiTampering — signature validation.</summary>
     public static readonly (int Min, int Max) SecurityAntiTampering = (9100, 9199); // moves to 51650-51749 in #4007 SC-3

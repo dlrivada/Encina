@@ -642,7 +642,7 @@ public sealed class ABACPipelineDecisionAuditTests
 
         next.ShouldBeTrue();
         result.IsRight.ShouldBeTrue();
-        logger.Collector.GetSnapshot().ShouldContain(r => r.Id.Id == 9081);
+        logger.Collector.GetSnapshot().ShouldContain(r => r.Id.Id == 51631);
     }
 
     [Fact]
@@ -655,7 +655,7 @@ public sealed class ABACPipelineDecisionAuditTests
 
         next.ShouldBeFalse();
         Code(result).ShouldBe(ABACErrors.AccessDeniedCode);
-        logger.Collector.GetSnapshot().ShouldContain(r => r.Id.Id == 9082);
+        logger.Collector.GetSnapshot().ShouldContain(r => r.Id.Id == 51632);
     }
 
     [Fact]
@@ -772,7 +772,7 @@ public sealed class ABACPipelineDecisionAuditTests
 
         next.ShouldBeTrue();
         result.IsRight.ShouldBeTrue();
-        logger.Collector.GetSnapshot().ShouldContain(r => r.Id.Id == 9081);
+        logger.Collector.GetSnapshot().ShouldContain(r => r.Id.Id == 51631);
     }
 
     [Theory]
@@ -787,7 +787,7 @@ public sealed class ABACPipelineDecisionAuditTests
 
         next.ShouldBeFalse();
         Code(result).ShouldBe(ABACErrors.AccessDeniedCode);
-        logger.Collector.GetSnapshot().ShouldContain(r => r.Id.Id == 9082);
+        logger.Collector.GetSnapshot().ShouldContain(r => r.Id.Id == 51632);
     }
 
     [Fact]
@@ -817,8 +817,8 @@ public sealed class ABACPipelineDecisionAuditTests
         });
 
         var records = logger.Collector.GetSnapshot();
-        records.ShouldContain(r => r.Id.Id == 9083);
-        records.ShouldContain(r => r.Id.Id == 9080);
+        records.ShouldContain(r => r.Id.Id == 51633);
+        records.ShouldContain(r => r.Id.Id == 51630);
         records.ShouldAllBe(r => !r.Message.Contains("secret") && (r.Exception == null || !r.Exception.ToString().Contains("secret")));
         statuses.ShouldAllBe(status => status == null || !status.Contains("secret"));
     }

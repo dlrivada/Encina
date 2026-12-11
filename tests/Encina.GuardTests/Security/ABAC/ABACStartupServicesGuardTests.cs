@@ -9,7 +9,7 @@ namespace Encina.GuardTests.Security.ABAC;
 /// <summary>
 /// Guard clause tests for the ABAC startup hosted services added or changed by #1705 Phase 4:
 /// <see cref="ABACPolicySeedingHostedService"/> (now taking the internal scope factory) and
-/// <see cref="ABACEnforcementModeStartupCheck"/> (Warning 9085).
+/// <see cref="ABACEnforcementModeStartupCheck"/> (Warning 51635).
 /// </summary>
 public class ABACStartupServicesGuardTests
 {
