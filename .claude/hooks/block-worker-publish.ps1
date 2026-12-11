@@ -18,6 +18,8 @@
 # close|ready` and `gh issue create|edit|comment|close|reopen` statement; and every `gh api` statement that
 # either names a mutating -X/--method (POST/PATCH/PUT/DELETE) or supplies a data field (-f/-F/--raw-field/
 # --field/--input) without an explicit -X GET/--method GET (gh defaults to POST once a field is supplied).
+# A statement that runs tools/ai/gh-post.ps1 (#5079, the orchestrator's posting script) is blocked too: the
+# gh calls it makes are inside the script, where this hook does not see them.
 # Exit code 2 blocks the call and shows stderr to Claude; any failure of the hook itself allows the call
 # (fail open).
 
@@ -52,6 +54,17 @@ try {
     )
 
     foreach ($tokens in $statements) {
+        # Running gh-post.ps1 (directly or as a pwsh argument) publishes; reading or committing it does not.
+        $k = Resolve-Executable $tokens
+        if ($k -ge 0) {
+            $runner = (Get-ExecutableName $tokens[$k].Value) -in 'pwsh', 'powershell', 'pwsh-preview'
+            $runs = if ($runner) { @($tokens | Select-Object -Skip ($k + 1)) } else { @($tokens[$k]) }
+            if (@($runs | Where-Object { $_.Value -match '(^|[\\/:])gh-post(\.ps1)?$' }).Count -gt 0) {
+                [Console]::Error.WriteLine("Blocked: $who never runs tools/ai/gh-post.ps1 (#5079): it posts comments, labels and closes on GitHub (see .claude/agents/issue-worker.md, Protocol). Report the text to the orchestrator, which posts it.")
+                exit 2
+            }
+        }
+
         # git [-C dir] [-c k=v] [--opt[=v]] ... <subcommand>: only a subcommand from $allowedGitSubcommands may
         # run, and no statement may define a git alias (which could stand in for a blocked subcommand).
         $k = Resolve-Executable $tokens
