@@ -16,9 +16,9 @@
 - **The dispatcher spans carry no creation-time attribute.** `EncinaDiagnostics.StartActivity` (`src/Encina/Diagnostics/EncinaDiagnostics.cs:21-37`) calls `ActivitySource.StartActivity(name, ActivityKind.Internal)` and sets every tag afterwards; `Encina.Publish` is started the same way (`src/Encina/Dispatchers/Encina.NotificationDispatcher.cs:55`) and so is the stream span (`src/Encina/Core/StreamDispatcher.cs:29`). A sampler sees only creation-time attributes, so the tenant cannot be read today. #183 phase 1 adds the request-name attribute at creation; this plan adds the tenant next to it.
 - **The tenant is known before the span starts.** Every dispatch resolves its context first (`AmbientRequestContext.Resolve`, `src/Encina/Core/Encina.cs:93` and `:108`) and enters it as the ambient context (`AmbientRequestContext.Enter`, `src/Encina/Dispatchers/Encina.RequestDispatcher.cs:46`) before `EncinaDiagnostics.SendStarted` (`:58`). `IRequestContext.TenantId` (`src/Encina/Abstractions/IRequestContext.cs:125`) is available as the `context` argument of the three dispatcher entry points. A nested dispatch inherits the outer tenant (`AmbientRequestContext.Resolve` remarks, `ForNestedDispatch`).
 - **`ITenantContext` does not exist** (the #2676 plan found the same: the issue text names a type that is not in `src`). "Multi-tenancy is on" is the `MultiTenancyMarker` in the container (`src/Encina/Abstractions/MultiTenancyMarker.cs`, registered by `AddEncinaTenancy`, `src/Encina.Tenancy/ServiceCollectionExtensions.cs:109`), checked elsewhere through `IServiceProviderIsService` (`src/Encina.Security.ABAC/DecisionAudit/ABACDecisionAuditReader.cs:191`) or an optional constructor parameter (`src/Encina.Caching/Behaviors/QueryCachingPipelineBehavior.cs:74`).
-- **The core class cannot see the container.** `Encina` is built from an `IServiceScopeFactory` plus optional services (`src/Encina/Core/Encina.cs:36-51`); it has no `IServiceProvider` and no marker. A flag must be read through a scope (Design Choice 2, register row C6).
+- **The core class has no marker today.** `Encina` is built from an `IServiceScopeFactory` plus optional services (`src/Encina/Core/Encina.cs:36-51`) and is registered scoped (`src/Encina/Core/ServiceCollectionExtensions.cs:59`, `TryAddScoped<IEncina, Encina>()`), so any per-instance cache is a per-scope cache. How the flag reaches it is register row C6 (a Dilemma).
 - **`EncinaOpenTelemetryOptions` has no `Sampling` member today** (`src/Encina.OpenTelemetry/EncinaOpenTelemetryOptions.cs`: `ServiceName`, `ServiceVersion`, `EnableMessagingEnrichers`); #183 phase 2 adds it.
-- **The ASP.NET Core server span is the root of an HTTP trace.** `ParentBasedSampler` (#183 Design Choice 6, Settled) consults the Encina sampler only for a span with no parent. In an ASP.NET Core application the root is `Microsoft.AspNetCore.Hosting.HttpRequestIn`, started before any tenant middleware runs, so a tenant rule cannot reach it. Tenant rules apply to traces that Encina roots: background processors, message consumers, console and worker hosts, and any `Send` outside an inbound HTTP span. This limit is real and is documented (phase 4) and tracked (follow-up issue file `artifacts/issues/aspnetcore-tenant-sampling-root.md`).
+- **The ASP.NET Core server span is the root of an HTTP trace.** `ParentBasedSampler` (#183 Design Choice 6, Settled) consults the Encina sampler only for a span with no parent. In an ASP.NET Core application the root is `Microsoft.AspNetCore.Hosting.HttpRequestIn`, started before any tenant middleware runs, so a tenant rule cannot reach it. Tenant rules apply only to traces that Encina roots: a `Send`, `Publish` or `Stream` with no parent span whose context carries a tenant (for example a worker or console host that sets the tenant on the context, or a `Publish` that starts a trace). Not every background root has a tenant: the outbox and delayed-retry processors have no tenant source (#2676 plan, summary, `tenantId: null`), and an outbox `Send` consumer span is a child (ADR-054 D2). In a multi-tenant ASP.NET Core application, the main case, the feature is inert until the follow-up exists, so the value of this issue depends on it. The limit is documented (phase 4) and tracked (follow-up issue file `artifacts/issues/aspnetcore-tenant-sampling-root.md`).
 
 ### What the issue proposes and what this plan changes
 
@@ -26,7 +26,7 @@ The issue proposes an immutable list of tenant rules on `SamplingConfiguration`,
 
 ### What this plan delivers
 
-- Core (`Encina`): the three dispatcher spans (`Encina.Send`, `Encina.Publish`, `Encina.Stream`) start with the tenant attribute `TenantTelemetry.AttributeName` next to the #183 request-name attribute, only when multi-tenancy is on and the tenant is non-blank; the multi-tenancy flag is read once per `Encina` instance from a scope. No public API changes in core.
+- Core (`Encina`): the three dispatcher spans (`Encina.Send`, `Encina.Publish`, `Encina.Stream`) start with the tenant attribute `TenantTelemetry.AttributeName` next to the #183 request-name attribute, only when multi-tenancy is on and the tenant is non-blank; the flag reaches `Encina` as in register row C6 (recommended: an optional trailing `MultiTenancyMarker?` constructor parameter, one PublicAPI line).
 - `Encina.OpenTelemetry`: `TenantSamplingRule(string TenantId, double Rate)`, `SamplingConfiguration.TenantRules` (an init member, default empty), validation (rate finite and within 0 to 1, tenant id non-blank and at most 128 characters, no duplicate tenant, at most 256 tenant rules), the lookup in the matcher, and the combination rule of Design Choice 1 in `EncinaSampler`.
 - Documentation: the #183 guide (`docs/features/trace-sampling.md`) gains the tenant section and the ASP.NET Core limit; a benchmark justification file.
 - Shared pieces and owner: #183 owns `SamplingConfiguration`, `EncinaSampler`, the matcher, the validator and the creation-tag call; #2676 owns the key, `ValueFor` and the on/off rule; this plan owns `TenantSamplingRule`, `TenantRules` and the tenant lookup.
@@ -67,7 +67,7 @@ The issue proposes an immutable list of tenant rules on `SamplingConfiguration`,
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) A creation-time attribute `TenantTelemetry.AttributeName` passed to `StartActivity` by the three dispatcher spans (the issue's text)** | The only per-span input a sampler is given; the same key and rule as #2676, so one tag stays on the finished span for the backend; no dependency from the sampler on the container | A tag array is allocated for a span that has a tenant (the no-tenant path reuses the #183 shared array) |
+| **A) A creation-time attribute `TenantTelemetry.AttributeName` passed to `StartActivity` by the three dispatcher spans (the issue's text)** | The only per-span input a sampler is given; the same key and rule as #2676, so one tag stays on the finished span for the backend; no dependency from the sampler on the container | A tenant span's creation-tag array has one more element than #183's (about 24 bytes) |
 | **B) The sampler reads the ambient request context** | No tag array and no change to the span start | The sampler would need the accessor (internal state of core, `AsyncLocal`) and would depend on dispatch order; it cannot serve any other source of a sampling decision; the tenant is still absent on the span unless set separately |
 | **C) Put the tenant in `TraceState` or a link** | Visible to a downstream sampler | A tenant id would travel to every downstream service in `tracestate`, which is the propagation ADR-054 D4 rejects ("no baggage") |
 
@@ -76,7 +76,7 @@ The issue proposes an immutable list of tenant rules on `SamplingConfiguration`,
 ### Rationale
 
 - A wins because it is the sampling API's own input and it keeps tenant propagation inside the process (ADR-054 D4). B wins for a host with one very hot tenant path where even one small array per span matters; C wins for a system that wants every service of a trace to apply the same tenant policy, a propagation ADR-054 D4 declined.
-- Cost: when no tenant applies (multi-tenancy off, or a blank tenant) the span reuses #183's static, per-request-type tag array: no new allocation. When a tenant applies, one two-element `KeyValuePair<string, object?>[]` (about 70 bytes) is allocated, and only inside the existing `HasListeners()` branch (ADR-054 settled point 7). Phase 1 pins both with an allocation test (`GC.GetAllocatedBytesForCurrentThread`).
+- Cost: #183 phase 1 allocates a one-element tag array per span, inside the `HasListeners()` branch (its register row C6); it does not cache arrays. When no tenant applies (multi-tenancy off, or a blank tenant) this plan adds nothing to that. When a tenant applies, the array has two elements instead of one: one extra `KeyValuePair<string, object?>` (about 24 bytes on 64-bit) and no extra object. Phase 1 pins both with an allocation test (`GC.GetAllocatedBytesForCurrentThread`: equal bytes without a tenant, at most the one-element delta with one). A per-type static array cache would remove even the #183 allocation, but it is #183's decision, not made here.
 
 **Class:** Dilemma
 
@@ -90,18 +90,17 @@ The issue proposes an immutable list of tenant rules on `SamplingConfiguration`,
 | Option | Pros | Cons |
 |--------|------|------|
 | **A) No tenant tag is passed; tenant rules do not match; the request-name rule and the default rate apply as in #183** | Telemetry is not a gate: a missing tenant never changes what runs, only the rate; the same rule as #2676 (blank means no tenant) | A request with a lost tenant is sampled at the default rate |
-| **B) A blank tenant gets a configurable "unknown tenant" rate** | Lets a host sample anonymous traffic differently | A new configuration member and a placeholder identity that #2676 forbids ("never an invented fallback") |
-| **C) Deny the sampling decision (drop) when multi-tenancy is on and the tenant is missing** | Fail closed in the compliance sense | Sampling is not a compliance or security gate (`AGENTS.md` section 3 limits fail-closed to those gates); dropping every span of a system request would blind operators |
+| **B) A configurable "no tenant" rate (a new `NoTenantRate` member) used when multi-tenancy is on and the tenant is blank** | Lets a host sample system or anonymous traffic, often the highest-volume source, differently; with the lower-of-two rule of Design Choice 1 it also keeps a lost tenant under a cap | A new configuration member; the issue says a request with no tenant uses the default and request rules |
+| **C) Drop the span when multi-tenancy is on and the tenant is missing** | Fail closed in the compliance sense | Sampling is not a compliance or security gate (`AGENTS.md` section 3 limits fail-closed to those gates); dropping every span of a system request would blind operators |
 
-### Chosen Option: **A — Default behavior, no tenant rule**
+### Chosen Option: **A — Default behavior, no tenant rule** (recommended, pending the maintainer)
 
 ### Rationale
 
-- The brief of fail-closed gates in `AGENTS.md` section 3 covers compliance and security decisions; a sampling rate denies nothing. #2676 register rows C1 and C4 already settled the same question for the tag: no tag when multi-tenancy is off or the tenant is blank, and a missing tenant never denies or changes an operation.
-- With multi-tenancy off no tenant tag exists, so the tenant rule list is inert and the issue's acceptance criterion holds by construction; a host that configures `TenantRules` without enabling multi-tenancy gets a startup log line with the count, not a failure (register row C5).
+- A wins because a sampling rate denies nothing and the issue states the rule (with multi-tenancy off, or no tenant, the default and request rules apply). B wins for a deployment where system or anonymous traffic dominates volume: it needs `NoTenantRate`, which can be added later without breaking `TenantRules`. C is not a valid reading of fail-closed (`AGENTS.md` section 3 covers compliance and security gates).
+- Whether the tag is emitted for a blank tenant is settled elsewhere (ADR-054 D4; #2676 register rows C1 and C4); this choice is only the rate offered to tenant-less traffic. With multi-tenancy off no tenant tag exists, so the rule list is inert (register row C5, a Dilemma).
 
-**Class:** Settled
-**Settled by:** ADR-054 D4 (the tenant tag only when multi-tenancy is on); #2676 plan register rows C1 and C4 (no tag for a blank tenant, telemetry is not a gate); `AGENTS.md` section 3 (fail-closed applies to compliance and security gates)
+**Class:** Dilemma
 
 </details>
 
@@ -116,14 +115,13 @@ The issue proposes an immutable list of tenant rules on `SamplingConfiguration`,
 | **B) The same wildcard matcher as request names** | Group tenants by prefix | A tenant id is not a name with structure; two matching patterns need a precedence rule across both dimensions; cost grows with the pattern count |
 | **C) A per-tenant rate service called by the sampler (store or cache lookup)** | Unbounded tenants, rates changed without a deploy | An I/O or lock call inside a sampler on the hot path; a sampler must never block |
 
-### Chosen Option: **A — Exact match, bounded list**
+### Chosen Option: **A — Exact match, bounded list** (recommended, pending the maintainer)
 
 ### Rationale
 
-- The bounds and the comparison follow #183 (register rows C2 and C7, Design Choice 5: ordinal, case-sensitive, at most 256 rules and 128 characters; the compiled snapshot is read through one `Volatile` reference and swapped by `Update`). The brief for this feature requires bounded per-tenant configuration; the issue says "matched by exact tenant id". A host that needs more tenants or live rates swaps the snapshot through `EncinaSampler.Update` (#183 Design Choice 7) from its own source.
+- A wins because tenant ids are opaque and the issue says "matched by exact tenant id". The bounds (256 tenant rules, 128 characters) are a configuration-size guard, not a match-cost bound (a dictionary read is constant): they keep the snapshot and its startup log small and reject a mistaken bulk load. They mirror #183's caps, which are themselves pending there. A SaaS with 300 high-volume tenants out of 1,000 would hit 256: the cap value is part of what the maintainer decides, and `EncinaSampler.Update` (#183 Design Choice 7) lets a host swap the snapshot from its own source. B wins for hierarchical tenant naming; C wins for a host with unbounded tenants and live rates that accepts a lookup inside the sampler.
 
-**Class:** Trivial
-**Settled by:** #183 plan register rows C2 and C7 and Design Choice 5 (ordinal comparison, 256 rules, 128 characters, compiled snapshot); issue #5077 Proposed Solution (exact tenant id)
+**Class:** Dilemma
 
 </details>
 
@@ -135,16 +133,16 @@ The issue proposes an immutable list of tenant rules on `SamplingConfiguration`,
 | Option | Pros | Cons |
 |--------|------|------|
 | **A) The sampler checks `parameters.Tags` for `KeyValuePair<string, object?>[]` first and loops by index; any other `IEnumerable` falls back to its enumerator** | The dispatcher always passes an array, so the sampler's common path allocates nothing; the fallback keeps a foreign caller correct | Two loops to test |
-| **B) Always `foreach` over `IEnumerable`** | One loop | An interface enumeration allocates an enumerator on every span, which the hot path of the brief forbids |
+| **B) Always `foreach` over `IEnumerable`** | One loop | An interface enumeration allocates an enumerator on every span, which a sampler on the span-start path should avoid |
 
 ### Chosen Option: **A — Array fast path with an enumerator fallback**
 
 ### Rationale
 
-- The sampler runs once per root span, so the cost is small, but the requirement is "no allocation per span beyond today". Phase 3 asserts zero bytes allocated in `ShouldSample` for an array-backed tag list, with a tenant, a request rule and neither.
+- The sampler runs once per root span, so the cost is small, but the sampler must add no allocation per span. Phase 3 asserts zero bytes allocated in `ShouldSample` for an array-backed tag list, with a tenant, a request rule and neither, and tests the enumerator fallback and a `null` tag list separately. Whether the SDK hands the creation array through unchanged is proven by the same test, not assumed.
 
 **Class:** Trivial
-**Settled by:** #183 plan register rows C6 and C7 (zero cost without a listener, immutable snapshot in a hot path); ADR-054 settled point 7 (zero cost when nobody listens)
+**Settled by:** ADR-054 settled point 7 (hot-path code costs nothing it does not need) and the .NET rule that enumerating an interface-typed array allocates an enumerator, so the array check is the convention for allocation-free reads
 
 </details>
 
@@ -152,16 +150,16 @@ The issue proposes an immutable list of tenant rules on `SamplingConfiguration`,
 
 | Id | Choice | Class | Basis |
 |----|--------|-------|-------|
-| C1 | A tenant with no rule, no tenant, or multi-tenancy off: the request-side rate (matching request-name rule, else the default rate) is used unchanged | Settled | ADR-054 D4; #2676 register rows C1 and C4; Design Choice 3 |
-| C2 | The `encina.sampling.decisions` counter gains no tenant attribute: a tenant id is unbounded (ADR-054 D4 "the cardinality risk of the tenant metric tag is documented", #906) and a sampling rate counter is read per service, not per tenant | Settled | #183 plan register row C5; ADR-054 D4 |
-| C3 | No per-span log line; the configuration events keep their ids: 7013 (configured) gains the tenant rule count as one numeric parameter, 7015 (update rejected) gains the reason codes of the new checks. No new EventId and no new range: the slot 61050-61099 considered for this feature is not used, and 7013-7015 stay inside `EventIdRanges.OpenTelemetry` 7000-7099 (moves in #4007) | Settled | #183 plan register row C4; `AGENTS.md` section 7 (EventIds inside the registered range, packed) |
-| C4 | Tenant rule validation at `WithEncina()` and `Update`: rate finite and within 0 to 1 (NaN and infinity rejected), tenant id non-blank and at most 128 characters, no duplicate tenant id, at most 256 tenant rules, `TenantRules` not null. The failure mode (a startup `InvalidOperationException`, and `Update` returning `false` with the old snapshot kept) is #183's register row C2, which is still a Dilemma there; this plan follows whatever #183 settles. No `EncinaError` is created, so no ADR-062 `ErrorCategory` | Trivial | #183 plan register row C2 (the checks); the failure mode is a dependency, not a decision here |
-| C5 | `TenantRules` configured while multi-tenancy is off: accepted, never matches, and 7013 reports the count so an operator sees it. It is not an error: the host may enable tenancy by environment | Dilemma (recommended, pending the maintainer) | The alternative is to reject the configuration at startup, which wins for a team that treats an inert rule as a mistake; the recommendation keeps one configuration valid across environments |
-| C6 | Core reads the multi-tenancy flag once per `Encina` instance: `scope.ServiceProvider.GetService<IServiceProviderIsService>()?.IsService(typeof(MultiTenancyMarker))`, cached in a field, false when the service is absent. The core class takes no new constructor parameter and no `IServiceProvider` | Trivial | `MultiTenancyMarker` remarks ("check it with `IServiceProviderIsService`", `src/Encina/Abstractions/MultiTenancyMarker.cs:9-11`); precedent `ABACDecisionAuditReader.cs:191`; #2676 register row C5 (never a scoped service resolved from a singleton) |
+| C1 | A tenant with no rule: the request-side rate (matching request-name rule, else the default rate) is used unchanged. No tenant and multi-tenancy off follow Design Choice 3 | Trivial | Issue #5077 Proposed Solution (default and request rules apply when no tenant rule matches); Design Choice 3 |
+| C2 | The `encina.sampling.decisions` counter gains no tenant attribute (the issue's own item 4). Alternative: tag the counter only for tenants that have a rule (bounded by the 256 cap), so an operator can verify a tenant's effective rate; ADR-054 D4 puts the tenant on metrics when multi-tenancy is on, and #906 documents the cardinality | Dilemma (recommended, pending the maintainer) | The recommendation follows #183 row C5 and the issue; the alternative wins for a deployment that must prove per-tenant rates from metrics |
+| C3 | No per-span log line; the configuration events keep their ids: 7013 (configured) gains the tenant rule count as one numeric parameter, 7015 (update rejected) gains the reason codes of the new checks. No new EventId and no new range: the slot 61050-61099 considered for this feature is not used, and 7013-7015 stay inside `EventIdRanges.OpenTelemetry` 7000-7099 (moves in #4007) | Settled | #183 plan register row C4; `AGENTS.md` section 7 (EventIds inside the registered range, packed). **Verified:** adversarial-reviewer 2026-12-11 |
+| C4 | Tenant rule validation at `WithEncina()` and `Update`: rate finite and within 0 to 1 (NaN and infinity rejected), tenant id non-blank and at most 128 characters, no duplicate tenant id, at most 256 tenant rules (the cap value is Design Choice 4), `TenantRules` not null (the validator owns the null and blank checks; the records and the `init` member do not throw, so guard tests cover only the validator entry points and valid empty input). The failure mode (a startup `InvalidOperationException`, and `Update` returning `false` with the old snapshot kept) is #183's register row C2, which is still a Dilemma there; this plan follows whatever #183 settles. No `EncinaError` is created, so no ADR-062 `ErrorCategory` | Trivial | #183 plan register row C2 (the checks); the failure mode is a dependency, not a decision here. The cap values are not settled here (Design Choice 4) |
+| C5 | `TenantRules` configured while multi-tenancy is off: accepted, never matches, and 7013 reports the count so an operator sees it. It is not an error: the host may enable tenancy by environment | Dilemma (recommended, pending the maintainer) | The alternative is to reject the configuration at startup, which wins for a team that treats an inert rule as a mistake; the recommendation keeps one configuration valid across environments. 7013 therefore also carries a multi-tenancy-on flag (the sampler is told by `WithEncina` through the marker check) so the operator can see an inert rule |
+| C6 | How core learns that multi-tenancy is on. A) an optional trailing constructor parameter `MultiTenancyMarker? multiTenancy = null` on `Encina`, stored in an `internal readonly bool` (read by `StreamDispatcher` too, which is a separate class); costs nothing per dispatch, adds one `src/Encina/PublicAPI.Unshipped.txt` line, and `Encina` is scoped so DI fills it. B) a scope read per dispatch (`IServiceProviderIsService`); no API change, a cost on every dispatch (the stream span starts before its scope). C) a cached lazy read from a scope; per scope, so no real saving | Dilemma (recommended: A, pending the maintainer) | Precedent for A: `QueryCachingPipelineBehavior.cs:74` and #2676 Design Choice 1 option A and row C5 (the marker is read by the constructor, never resolved from a scope); B wins for a team that refuses any public constructor change |
 | C7 | The tenant attribute is passed on every dispatcher span of the three kinds (`Encina.Send`, `Encina.Publish`, `Encina.Stream`), nested or not. The alternative, only spans that can be a root (no `Activity.Current`), saves one small allocation on nested dispatches but leaves nested dispatcher spans without the attribute ADR-054 D4 asks for | Dilemma (recommended, pending the maintainer) | ADR-054 D4 puts the tenant on spans "in every package"; B wins for a deployment where nested dispatches dominate and the allocation shows in a profile |
-| C8 | The sampler reads the tenant only from the key `TenantTelemetry.AttributeName`, never a literal; a value that is not a non-blank `string` is ignored | Trivial | #2676 plan Design Choice 2 (one key, no alias) and register row C1 |
+| C8 | The sampler reads the tenant only from the key `TenantTelemetry.AttributeName`, never a literal; a value that is not a non-blank `string` is ignored | Trivial | #2676 plan Design Choice 2 (one key, no alias) and register row C1. **Verified:** adversarial-reviewer 2026-12-11 |
 | C9 | Public names: `Encina.OpenTelemetry.Sampling.TenantSamplingRule` (record `(string TenantId, double Rate)`) and the member `SamplingConfiguration.TenantRules` (`IReadOnlyList<TenantSamplingRule>`, `init`, default empty). They follow the namespace of #183's C8, which is a Dilemma there | Dilemma (recommended, pending the maintainer) | Alternatives are `TenantRate` or a dictionary `IReadOnlyDictionary<string, double>`; a list keeps duplicate detection explicit and the shape of `SamplingRule` |
-| C10 | Time and persistence: no `TimeProvider` (the decision is a function of the trace id and the snapshot), no store, no `Task` | Settled | `AGENTS.md` section 3 (time through `TimeProvider` only where time is read) |
+| C10 | Time and persistence: no `TimeProvider` (the decision is a function of the trace id and the snapshot), no store, no `Task` | Settled | `AGENTS.md` section 3 (time through `TimeProvider` only where time is read). **Verified:** adversarial-reviewer 2026-12-11 |
 
 ---
 
@@ -175,10 +173,10 @@ The issue proposes an immutable list of tenant rules on `SamplingConfiguration`,
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. **Modify** `src/Encina/Core/Encina.cs`: add a private `bool IsMultiTenant` computed once (a `volatile` tri-state field: unknown, off, on) from a short scope as register row C6 says; it is read at span start and never changes the flow of a dispatch.
-2. **Modify** `src/Encina/Diagnostics/EncinaDiagnostics.cs`: `SendStarted` and `StartStreamActivity` gain the context and the flag (`SendStarted(Type requestType, Type responseType, string requestKind, IRequestContext context, bool multiTenant)`); the private `StartActivity` builds the creation tags from the #183 shared array when `TenantTelemetry.ValueFor(context, multiTenant)` is `null`, else a new two-element array with the request-name attribute and `TenantTelemetry.AttributeName`; the `Activity.Current` parent must be kept (the #183 phase 1 test pins it). **Modify** `src/Encina/Dispatchers/Encina.RequestDispatcher.cs` (line 58, passes `context` and the flag), `src/Encina/Dispatchers/Encina.NotificationDispatcher.cs` (line 55) and `src/Encina/Core/StreamDispatcher.cs` (line 29).
-3. **Edit** `.github/coverage-manifest/Encina.json` (per-file targets for `EncinaDiagnostics.cs` and `Encina.RequestDispatcher.cs`, which have none today, and the unchanged targets of `Encina.cs`, `StreamDispatcher.cs`, `Encina.NotificationDispatcher.cs`) and add `changelog.d/5077-tenant-span-creation-tag.added.md`, both through `mechanical-fixer`. No `PublicAPI.Unshipped.txt` line: every changed member is `internal` or `private`.
-4. Tests (new): `tests/Encina.UnitTests/Diagnostics/TenantSpanCreationTagTests.cs`: an `ActivityListener` whose `Sample` callback records `options.Tags` sees `encina.tenant_id` with the tenant for `Send`, `Publish` and `Stream` when the marker is registered; no tenant tag with the marker absent, with a `null`, empty or whitespace tenant, and with the literal tenant `default` present verbatim when the marker is registered; a nested `Send` inherits the outer tenant; the request-name attribute of #183 is still present; the span is still a child of `Activity.Current`; allocation: the no-tenant path allocates no more bytes than the #183 baseline and the tenant path allocates at most one array (measured with `GC.GetAllocatedBytesForCurrentThread` over 1,000 dispatches against a listener that returns `AllDataAndRecorded`); with no listener no tag array is built.
+1. **Modify** `src/Encina/Core/Encina.cs`: per register row C6 (recommended option A) add the optional trailing constructor parameter `MultiTenancyMarker? multiTenancy = null` and an `internal readonly bool _multiTenant` (internal, because `StreamDispatcher` is a separate class); it is read at span start and never changes the flow of a dispatch. Existing `new Encina(` sites keep compiling (count them before the change and list the number in the pull request).
+2. **Modify** `src/Encina/Diagnostics/EncinaDiagnostics.cs`: `SendStarted` and `StartStreamActivity` gain the context and the flag (`SendStarted(Type requestType, Type responseType, string requestKind, IRequestContext context, bool multiTenant)`); the private `StartActivity` builds the #183 creation tags unchanged when `TenantTelemetry.ValueFor(context, multiTenant)` is `null`, else a two-element array with the request-name attribute and `TenantTelemetry.AttributeName`; the `Activity.Current` parent must be kept (the #183 phase 1 test pins it). **Modify** `src/Encina/Dispatchers/Encina.RequestDispatcher.cs` (line 58, passes `context` and the flag), `src/Encina/Dispatchers/Encina.NotificationDispatcher.cs` (line 55) and `src/Encina/Core/StreamDispatcher.cs` (line 29).
+3. **Edit** `.github/coverage-manifest/Encina.json` (per-file targets for `EncinaDiagnostics.cs` and `Encina.RequestDispatcher.cs`, which have none today, and the unchanged targets of `Encina.cs`, `StreamDispatcher.cs`, `Encina.NotificationDispatcher.cs`) and add `changelog.d/5077-tenant-span-creation-tag.added.md`, both through `mechanical-fixer`. Also `src/Encina/PublicAPI.Unshipped.txt` (the changed public `Encina` constructor line) through `mechanical-fixer`.
+4. Tests (new): `tests/Encina.UnitTests/Diagnostics/TenantSpanCreationTagTests.cs`: an `ActivityListener` whose `Sample` callback records `options.Tags` sees `encina.tenant_id` with the tenant for `Send`, `Publish` and `Stream` when the marker is registered; no tenant tag with the marker absent, with a `null`, empty or whitespace tenant, and with the literal tenant `default` present verbatim when the marker is registered; a nested `Send` inherits the outer tenant; the request-name attribute of #183 is still present; the span is still a child of `Activity.Current`; allocation: the no-tenant path allocates the same bytes as the #183 baseline and the tenant path at most one `KeyValuePair` more (measured with `GC.GetAllocatedBytesForCurrentThread` over 1,000 dispatches against a listener that returns `AllDataAndRecorded`); with no listener no tag array is built.
 
 </details>
 
@@ -193,10 +191,11 @@ A sampler sees only creation-time attributes. The dispatcher knows the tenant (I
 "Multi-tenancy is on" is the MultiTenancyMarker in the container; the Encina class has only an IServiceScopeFactory.
 
 TASK:
-1. Encina.cs: cache the flag once per instance from a scope (IServiceProviderIsService.IsService(typeof(MultiTenancyMarker))).
+1. Encina.cs: optional trailing MultiTenancyMarker? multiTenancy = null constructor parameter stored in an internal readonly bool (register row C6 option A,
+   unless the maintainer chose another); PublicAPI line through mechanical-fixer.
 2. EncinaDiagnostics.SendStarted, StartStreamActivity and the Publish and stream call sites pass the context and the flag; add the tenant
    attribute (TenantTelemetry.AttributeName, value from TenantTelemetry.ValueFor(context, flag)) to the creation tags only when it is non-null,
-   inside the existing HasListeners() guard; reuse the #183 shared array otherwise.
+   inside the existing HasListeners() guard; otherwise keep the #183 one-element array unchanged.
 3. TenantSpanCreationTagTests with a real ActivityListener and a real service provider with and without MultiTenancyMarker; coverage manifest and changelog through mechanical-fixer.
 
 KEY RULES:
@@ -302,7 +301,7 @@ REFERENCE FILES:
 <summary><strong>Tasks</strong></summary>
 
 1. `docs/features/trace-sampling.md` (created by #183 phase 4) through `docs-writer`: a "Per-tenant rates" section (configuration line of the issue, how the tenant reaches the sampler, the chosen combination rule with one worked example, what happens with no tenant and with multi-tenancy off, the root-span limit and the ASP.NET Core server span, the cardinality note linking #906, `EncinaSampler.Update` for live changes).
-2. **Create** `tests/Encina.BenchmarkTests/OpenTelemetry/Sampling/TenantSamplingRate.md` (justification file: `# Benchmark Tests - OpenTelemetry TenantSamplingRate`; the decision is one dictionary read and one comparison per root span, zero allocation is asserted by a unit test, and the dispatcher-side tag array is bounded by the allocation test of phase 1).
+2. **Create** `tests/Encina.BenchmarkTests/OpenTelemetry/Sampling/TenantSamplingRate.md` (justification file: `# Benchmark Tests - OpenTelemetry TenantSamplingRate`; the sampler runs once per root span and costs one dictionary read and one comparison; zero allocation is asserted by a unit test, and the dispatcher-side tag cost is bounded by the allocation test of phase 1; a span-start benchmark belongs to #183's sampler work).
 
 </details>
 
@@ -353,7 +352,7 @@ REFERENCE FILES:
 | `IRequestContext.TenantId` | `src/Encina/Abstractions/IRequestContext.cs:125` | The tenant of the dispatch, read at span creation |
 | `AmbientRequestContext.Enter` | `src/Encina/Core/AmbientRequestContext.cs:295` | Makes the context ambient before the span starts |
 | `EncinaOpenTelemetryOptions` | `src/Encina.OpenTelemetry/EncinaOpenTelemetryOptions.cs` | Will hold `Sampling` (#183 phase 2) |
-| `WithEncina` | `src/Encina.OpenTelemetry/ServiceCollectionExtensions.cs:158` | Applies the sampler (#183 phase 3) |
+| `WithEncina` | `src/Encina.OpenTelemetry/ServiceCollectionExtensions.cs:166` | Applies the sampler (#183 phase 3) |
 | `EventIdRanges.OpenTelemetry` | `src/Encina/Diagnostics/EventIdRanges.cs:353` | Range 7000-7099; ids 7013-7015 reused, no new range |
 | `TenantTelemetry` (#2676, not on main) | `src/Encina/Diagnostics/TenantTelemetry.cs` after #2676 phase 1 | Key `AttributeName` and `ValueFor` |
 | `EncinaSampler`, `SamplingConfiguration` (#183, not on main) | `src/Encina.OpenTelemetry/Sampling/` after #183 phases 2 and 3 | Extended, not replaced |
@@ -370,13 +369,13 @@ Every count includes tests, the coverage manifest, PublicAPI and the changelog f
 
 | PR | Content | New src | Changed src | New tests | Edited tests | Manifest | Other | Files | Lines (est.) |
 |----|---------|---------|-------------|-----------|--------------|----------|-------|-------|--------------|
-| TS1 | Tenant attribute at span creation | 0 | 5 (`Encina.cs`, `EncinaDiagnostics.cs`, `Encina.RequestDispatcher.cs`, `Encina.NotificationDispatcher.cs`, `StreamDispatcher.cs`) | 1 | 0 | 1 | 1 (changelog) | 8 | ~330 |
+| TS1 | Tenant attribute at span creation | 0 | 5 (`Encina.cs`, `EncinaDiagnostics.cs`, `Encina.RequestDispatcher.cs`, `Encina.NotificationDispatcher.cs`, `StreamDispatcher.cs`) | 1 | 0 | 1 | 2 (PublicAPI, changelog) | 9 | ~340 |
 | TS2 | Tenant rules, validation, lookup | 1 | 3 (`SamplingConfiguration.cs`, `SamplingConfigurationValidator.cs`, `SamplingRuleMatcher.cs`) | 0 | 4 | 1 | 2 (PublicAPI, changelog) | 11 | ~420 |
 | TS3 | The sampler reads the tenant | 0 | 2 (`EncinaSampler.cs`, `SamplingLog.cs`) | 1 | 3 | 1 | 1 (changelog) | 8 | ~520 |
 | TD1 | Documentation | 0 | 0 | 0 | 0 | 0 | 2 (guide section, benchmark justification) | 2 | ~120 |
-| **Total** | | **1** | **10** | **2** | **7** | **3** | **6** | **29** | **~1,390** |
+| **Total** | | **1** | **10** | **2** | **7** | **3** | **7** | **30** | **~1,400** |
 
-The columns sum to the total (1 + 10 + 2 + 7 + 3 + 6 = 29; 8 + 11 + 8 + 2 = 29). The pull request of this plan itself is one file. Per-file coverage targets (per flag, one sentence each; none is lowered, `target-ratchet`), to be written to the package manifests; the #183 files take the targets #183 gives them, raised here where a row says so:
+The columns sum to the total (1 + 10 + 2 + 7 + 3 + 7 = 30; 9 + 11 + 8 + 2 = 30). CRAP: `EncinaSampler.ShouldSample` and the validator can exceed complexity 10, so each TS PR runs the local CRAP table (`AGENTS.md` section 9) and keeps those methods near full line coverage or splits them. The pull request of this plan itself is one file. Per-file coverage targets (per flag, one sentence each; none is lowered, `target-ratchet`), to be written to the package manifests; the #183 files take the targets #183 gives them, raised here where a row says so:
 
 | File | Unit | Guard | Contract | Property | Justification |
 |------|------|-------|----------|----------|---------------|
@@ -475,6 +474,6 @@ REFERENCE FILES:
 
 ## Next Steps
 
-1. Link this plan from #5077 and ask the maintainer to answer Design Choices 1 and 2 and register rows C5, C7 and C9 when work starts; the choices of #183 and #2676 named in "Prerequisites and Dependencies" are asked in their own plans.
+1. Link this plan from #5077 and ask the maintainer to answer Design Choices 1, 2, 3 and 4 and register rows C2, C5, C6, C7 and C9 when work starts, and whether to build this before the ASP.NET Core server-span follow-up exists (without it the feature is inert in an HTTP-rooted multi-tenant application); the choices of #183 and #2676 named in "Prerequisites and Dependencies" are asked in their own plans.
 2. Implement TS1 and TS2 once their prerequisites are on `main`, then TS3, then TD1. Do not start before #183 phases 1 to 3 and #2676 phase 1 are merged.
 3. Open the follow-up issue for the ASP.NET Core server span (`artifacts/issues/aspnetcore-tenant-sampling-root.md`) together with its plan, per `AGENTS.md` section 11.
