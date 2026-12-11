@@ -1,7 +1,9 @@
 using Encina.Messaging.Health;
 using Encina.Quartz;
 
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 using NSubstitute;
 
@@ -113,6 +115,139 @@ public sealed class QuartzGuardTests
         options.ProviderHealthCheck.Name.ShouldBeNull();
         options.ProviderHealthCheck.Tags.ShouldBe(["encina", "database", "ready"]);
         options.ProviderHealthCheck.FailureStatus.ShouldBe(HealthStatus.Unhealthy);
+    }
+
+    // ─── ServiceCollectionExtensions guards ───
+
+    [Fact]
+    public void AddEncinaQuartz_NullServices_Throws()
+    {
+        var ex = Should.Throw<ArgumentNullException>(() =>
+            ((IServiceCollection)null!).AddEncinaQuartz());
+        ex.ParamName.ShouldBe("services");
+    }
+
+    [Fact]
+    public void AddEncinaQuartz_NullDelegates_RegistersOptions()
+    {
+        var services = new ServiceCollection();
+
+        services.AddEncinaQuartz(configure: null, configureOptions: null);
+
+        services.ShouldContain(d => d.ServiceType == typeof(EncinaQuartzOptions));
+        using var provider = services.BuildServiceProvider();
+        provider.GetRequiredService<IOptions<QuartzHostedServiceOptions>>().Value.WaitForJobsToComplete.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("scheduler")]
+    [InlineData("request")]
+    [InlineData("trigger")]
+    public async Task ScheduleRequest_NullArgument_Throws(string paramName)
+    {
+        var scheduler = Substitute.For<IScheduler>();
+
+        var ex = await Should.ThrowAsync<ArgumentNullException>(() =>
+            (paramName == "scheduler" ? null! : scheduler).ScheduleRequest<TestRequest, TestResponse>(
+                paramName == "request" ? null! : new TestRequest(),
+                paramName == "trigger" ? null! : Substitute.For<ITrigger>()));
+
+        ex.ParamName.ShouldBe(paramName);
+        scheduler.ReceivedCalls().ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("scheduler")]
+    [InlineData("notification")]
+    [InlineData("trigger")]
+    public async Task ScheduleNotification_NullArgument_Throws(string paramName)
+    {
+        var scheduler = Substitute.For<IScheduler>();
+
+        var ex = await Should.ThrowAsync<ArgumentNullException>(() =>
+            (paramName == "scheduler" ? null! : scheduler).ScheduleNotification(
+                paramName == "notification" ? null! : new TestNotification(),
+                paramName == "trigger" ? null! : Substitute.For<ITrigger>()));
+
+        ex.ParamName.ShouldBe(paramName);
+        scheduler.ReceivedCalls().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Schedule_NullJobKey_SchedulesBothJobs()
+    {
+        var scheduler = Substitute.For<IScheduler>();
+        var trigger = TriggerBuilder.Create().WithIdentity("t").StartNow().Build();
+
+        var requestKey = await scheduler.ScheduleRequest<TestRequest, TestResponse>(new TestRequest(), trigger, jobKey: null);
+        var notificationKey = await scheduler.ScheduleNotification(new TestNotification(), trigger, jobKey: null);
+
+        requestKey.ShouldBe(trigger.Key);
+        notificationKey.ShouldBe(trigger.Key);
+        scheduler.ReceivedCalls().Count().ShouldBe(2);
+    }
+
+    [Theory]
+    [InlineData("configurator")]
+    [InlineData("request")]
+    [InlineData("configureTrigger")]
+    public void AddRequestJob_NullArgument_Throws(string paramName)
+    {
+        AssertRejectedBeforeRegistering(paramName, configurator =>
+            (paramName == "configurator" ? null! : configurator).AddRequestJob<TestRequest, TestResponse>(
+                paramName == "request" ? null! : new TestRequest(),
+                paramName == "configureTrigger" ? null! : _ => { }));
+    }
+
+    [Theory]
+    [InlineData("configurator")]
+    [InlineData("notification")]
+    [InlineData("configureTrigger")]
+    public void AddNotificationJob_NullArgument_Throws(string paramName)
+    {
+        AssertRejectedBeforeRegistering(paramName, configurator =>
+            (paramName == "configurator" ? null! : configurator).AddNotificationJob(
+                paramName == "notification" ? null! : new TestNotification(),
+                paramName == "configureTrigger" ? null! : _ => { }));
+    }
+
+    // The configurator cannot be substituted (it has internal members), so the real one is used.
+    private static void AssertRejectedBeforeRegistering(
+        string paramName, Action<IServiceCollectionQuartzConfigurator> call)
+    {
+        var services = new ServiceCollection();
+        var asserted = false;
+
+        services.AddQuartz(configurator =>
+        {
+            var registrations = services.Count;
+
+            var ex = Should.Throw<ArgumentNullException>(() => call(configurator));
+
+            ex.ParamName.ShouldBe(paramName);
+            services.Count.ShouldBe(registrations);
+            asserted = true;
+        });
+
+        asserted.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void AddJobs_NullJobKey_RegistersBothJobsAndTriggers()
+    {
+        var services = new ServiceCollection();
+        var triggers = 0;
+
+        services.AddQuartz(quartz =>
+        {
+            quartz.AddRequestJob<TestRequest, TestResponse>(new TestRequest(), _ => triggers++, jobKey: null);
+            quartz.AddNotificationJob(new TestNotification(), _ => triggers++, jobKey: null);
+        });
+        using var provider = services.BuildServiceProvider();
+        var options = provider.GetRequiredService<IOptions<QuartzOptions>>().Value;
+
+        options.JobDetails.Count.ShouldBe(2);
+        triggers.ShouldBe(2);
     }
 
     public sealed record TestNotification : INotification;
