@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 
-using Encina.Caching;
 using Encina.Compliance.DataSubjectRights;
 using Encina.Compliance.DataSubjectRights.Aggregates;
 using Encina.Compliance.DataSubjectRights.Diagnostics;
@@ -139,7 +138,6 @@ public sealed class DataSubjectRightsDenyTelemetryTests
             Substitute.For<IDataErasureExecutor>(),
             Substitute.For<IDataPortabilityExporter>(),
             Substitute.For<IProcessingActivityRegistry>(),
-            Substitute.For<ICacheProvider>(),
             Options.Create(new DataSubjectRightsOptions()),
             new FakeTimeProvider(),
             accessor,

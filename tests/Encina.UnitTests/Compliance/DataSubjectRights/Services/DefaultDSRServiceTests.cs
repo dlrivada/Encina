@@ -1,4 +1,3 @@
-using Encina.Caching;
 using Encina.Compliance.DataSubjectRights;
 using Encina.Compliance.DataSubjectRights.Abstractions;
 using Encina.Compliance.DataSubjectRights.Aggregates;
@@ -33,7 +32,6 @@ public class DefaultDSRServiceTests
     private readonly IDataErasureExecutor _erasureExecutor;
     private readonly IDataPortabilityExporter _portabilityExporter;
     private readonly IProcessingActivityRegistry _processingActivityRegistry;
-    private readonly ICacheProvider _cache;
     private readonly FakeTimeProvider _timeProvider;
     private readonly ILogger<DefaultDSRService> _logger;
     private readonly IEncina _encina;
@@ -50,7 +48,6 @@ public class DefaultDSRServiceTests
         _erasureExecutor = Substitute.For<IDataErasureExecutor>();
         _portabilityExporter = Substitute.For<IDataPortabilityExporter>();
         _processingActivityRegistry = Substitute.For<IProcessingActivityRegistry>();
-        _cache = Substitute.For<ICacheProvider>();
         _timeProvider = new FakeTimeProvider(Now);
         _logger = NullLogger<DefaultDSRService>.Instance;
         _encina = Substitute.For<IEncina>();
@@ -68,7 +65,6 @@ public class DefaultDSRServiceTests
             _erasureExecutor,
             _portabilityExporter,
             _processingActivityRegistry,
-            _cache,
             options,
             _timeProvider,
             new RequestContextAccessor(),
@@ -82,7 +78,7 @@ public class DefaultDSRServiceTests
     {
         Should.Throw<ArgumentNullException>(() => new DefaultDSRService(
             null!, _readModelRepository, _locator, _erasureExecutor,
-            _portabilityExporter, _processingActivityRegistry, _cache,
+            _portabilityExporter, _processingActivityRegistry,
             _optionsAccessor, _timeProvider, new RequestContextAccessor(), _logger))
             .ParamName.ShouldBe("repository");
     }
@@ -92,7 +88,7 @@ public class DefaultDSRServiceTests
     {
         Should.Throw<ArgumentNullException>(() => new DefaultDSRService(
             _repository, null!, _locator, _erasureExecutor,
-            _portabilityExporter, _processingActivityRegistry, _cache,
+            _portabilityExporter, _processingActivityRegistry,
             _optionsAccessor, _timeProvider, new RequestContextAccessor(), _logger))
             .ParamName.ShouldBe("readModelRepository");
     }
@@ -102,7 +98,7 @@ public class DefaultDSRServiceTests
     {
         Should.Throw<ArgumentNullException>(() => new DefaultDSRService(
             _repository, _readModelRepository, null!, _erasureExecutor,
-            _portabilityExporter, _processingActivityRegistry, _cache,
+            _portabilityExporter, _processingActivityRegistry,
             _optionsAccessor, _timeProvider, new RequestContextAccessor(), _logger))
             .ParamName.ShouldBe("locator");
     }
@@ -112,7 +108,7 @@ public class DefaultDSRServiceTests
     {
         Should.NotThrow(() => new DefaultDSRService(
             _repository, _readModelRepository, _locator, _erasureExecutor,
-            _portabilityExporter, _processingActivityRegistry, _cache,
+            _portabilityExporter, _processingActivityRegistry,
             _optionsAccessor, _timeProvider, new RequestContextAccessor(), _logger, encina: null));
     }
 

@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 
-using Encina.Caching;
 using Encina.Compliance.DataSubjectRights;
 using Encina.Compliance.DataSubjectRights.Abstractions;
 using Encina.Compliance.DataSubjectRights.Aggregates;
@@ -58,7 +57,6 @@ public sealed class DataSubjectRightsExceptionMessageLeakTests
             Substitute.For<IDataErasureExecutor>(),
             Substitute.For<IDataPortabilityExporter>(),
             Substitute.For<IProcessingActivityRegistry>(),
-            Substitute.For<ICacheProvider>(),
             Microsoft.Extensions.Options.Options.Create(new DataSubjectRightsOptions()),
             new FakeTimeProvider(),
             new RequestContextAccessor(),

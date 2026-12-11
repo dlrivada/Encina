@@ -1,6 +1,5 @@
 #pragma warning disable CA2012 // Use ValueTasks correctly
 
-using Encina.Caching;
 using Encina.Compliance.DataSubjectRights;
 using Encina.Compliance.DataSubjectRights.Abstractions;
 using Encina.Compliance.DataSubjectRights.Aggregates;
@@ -327,7 +326,6 @@ public sealed class DSRLoggerErrorMessageLeakTests
             Substitute.For<IDataErasureExecutor>(),
             Substitute.For<IDataPortabilityExporter>(),
             registry ?? Substitute.For<IProcessingActivityRegistry>(),
-            Substitute.For<ICacheProvider>(),
             Microsoft.Extensions.Options.Options.Create(new DataSubjectRightsOptions()),
             new FakeTimeProvider(),
             new RequestContextAccessor(),

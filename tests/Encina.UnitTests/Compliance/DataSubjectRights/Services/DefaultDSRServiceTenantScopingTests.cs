@@ -1,4 +1,3 @@
-using Encina.Caching;
 using Encina.Compliance.DataSubjectRights;
 using Encina.Compliance.DataSubjectRights.Abstractions;
 using Encina.Compliance.DataSubjectRights.Aggregates;
@@ -27,7 +26,7 @@ namespace Encina.UnitTests.Compliance.DataSubjectRights.Services;
 
 /// <summary>
 /// Tenant isolation rules of <see cref="DefaultDSRService"/> (#1963): ambient-tenant query filters,
-/// not-found-never-mutated for another tenant's request, tenant-scoped cache keys, the
+/// not-found-never-mutated for another tenant's request, the
 /// <see cref="DataSubjectRightsOptions.RequireTenantContext"/> auto-detect and logged opt-out, and the
 /// ambient-tenant handling of <see cref="IDSRService.SubmitRequestAsync"/>.
 /// </summary>
@@ -39,7 +38,6 @@ public class DefaultDSRServiceTenantScopingTests
         Substitute.For<IAggregateRepository<DSRRequestAggregate>>();
     private readonly IReadModelRepository<DSRRequestReadModel> _readModels =
         Substitute.For<IReadModelRepository<DSRRequestReadModel>>();
-    private readonly ICacheProvider _cache = Substitute.For<ICacheProvider>();
     private readonly FakeTimeProvider _time = new(Now);
     private readonly IRequestContextAccessor _accessor = Substitute.For<IRequestContextAccessor>();
     private readonly List<DSRRequestReadModel> _store = [];
@@ -71,7 +69,6 @@ public class DefaultDSRServiceTenantScopingTests
             Substitute.For<IDataErasureExecutor>(),
             Substitute.For<IDataPortabilityExporter>(),
             Substitute.For<IProcessingActivityRegistry>(),
-            _cache,
             Options.Create(new DataSubjectRightsOptions { RequireTenantContext = requireTenantContext }),
             _time,
             _accessor,
@@ -163,28 +160,18 @@ public class DefaultDSRServiceTenantScopingTests
     }
 
     [Fact]
-    public async Task HasActiveRestriction_CacheKey_IsScopedByTenant()
+    public async Task HasActiveRestriction_NoTenant_SingleTenantApp_IgnoresTenantedRows()
     {
-        SetTenant("tenant-a");
-        var subjectId = "subject-1";
-
-        await CreateService().HasActiveRestrictionAsync(subjectId);
-
-        await _cache.Received(1).GetAsync<bool?>($"dsr:tenant:tenant-a:restriction:{subjectId}", Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task HasActiveRestriction_NoTenant_UsesDashSegment()
-    {
+        Row("tenant-a");
         SetTenant(null);
 
-        await CreateService(multiTenant: false).HasActiveRestrictionAsync("subject-1");
+        var result = await CreateService(multiTenant: false).HasActiveRestrictionAsync("subject-1");
 
-        await _cache.Received(1).GetAsync<bool?>("dsr:tenant:-:restriction:subject-1", Arg.Any<CancellationToken>());
+        result.ShouldBeSuccess(active => active.ShouldBeFalse());
     }
 
     [Fact]
-    public async Task GetRequest_OtherTenantsRequest_IsNotFoundAndNotCached()
+    public async Task GetRequest_OtherTenantsRequest_IsNotFound()
     {
         var other = Row("tenant-a");
         _readModels.GetByIdAsync(other.Id, Arg.Any<CancellationToken>())
@@ -194,12 +181,10 @@ public class DefaultDSRServiceTenantScopingTests
         var result = await CreateService().GetRequestAsync(other.Id);
 
         result.ShouldBeErrorWithCode(DSRErrors.RequestNotFoundCode);
-        await _cache.DidNotReceive().SetAsync(
-            Arg.Any<string>(), Arg.Any<DSRRequestReadModel>(), Arg.Any<TimeSpan?>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task GetRequest_OwnTenantsRequest_IsReturnedAndCachedUnderTenantKey()
+    public async Task GetRequest_OwnTenantsRequest_IsReturned()
     {
         var own = Row("tenant-a");
         _readModels.GetByIdAsync(own.Id, Arg.Any<CancellationToken>())
@@ -208,24 +193,7 @@ public class DefaultDSRServiceTenantScopingTests
 
         var result = await CreateService().GetRequestAsync(own.Id);
 
-        result.IsRight.ShouldBeTrue();
-        await _cache.Received(1).SetAsync(
-            $"dsr:tenant:tenant-a:request:{own.Id}", own, Arg.Any<TimeSpan?>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task GetRequest_CachedEntryOfOtherTenant_IsTreatedAsMiss()
-    {
-        var other = Row("tenant-a");
-        SetTenant("tenant-b");
-        _cache.GetAsync<DSRRequestReadModel>($"dsr:tenant:tenant-b:request:{other.Id}", Arg.Any<CancellationToken>())
-            .Returns(other);
-        _readModels.GetByIdAsync(other.Id, Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(Right<EncinaError, DSRRequestReadModel>(other)));
-
-        var result = await CreateService().GetRequestAsync(other.Id);
-
-        result.ShouldBeErrorWithCode(DSRErrors.RequestNotFoundCode);
+        result.ShouldBeSuccess(model => model.ShouldBeSameAs(own));
     }
 
     [Fact]
@@ -295,7 +263,7 @@ public class DefaultDSRServiceTenantScopingTests
     }
 
     [Fact]
-    public async Task VerifyIdentity_OwnTenantsRequest_IsSavedAndCacheKeyedByTenant()
+    public async Task VerifyIdentity_OwnTenantsRequest_IsSaved()
     {
         var aggregate = Aggregate("tenant-a");
         SetTenant("tenant-a");
@@ -304,18 +272,6 @@ public class DefaultDSRServiceTenantScopingTests
 
         result.IsRight.ShouldBeTrue();
         await _repository.Received(1).SaveAsync(aggregate, Arg.Any<CancellationToken>());
-        await _cache.Received(1).RemoveAsync($"dsr:tenant:tenant-a:request:{aggregate.Id}", Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task ExpireRequest_OwnTenantsRequest_InvalidatesTenantScopedRestrictionKey()
-    {
-        var aggregate = Aggregate("tenant-a");
-        SetTenant("tenant-a");
-
-        (await CreateService().ExpireRequestAsync(aggregate.Id)).IsRight.ShouldBeTrue();
-
-        await _cache.Received(1).RemoveAsync("dsr:tenant:tenant-a:restriction:subject-1", Arg.Any<CancellationToken>());
     }
 
     // ---------------------------------------------------------------- RequireTenantContext
@@ -395,7 +351,7 @@ public class DefaultDSRServiceTenantScopingTests
         Should.Throw<ArgumentNullException>(() => new DefaultDSRService(
                 _repository, _readModels, Substitute.For<IPersonalDataLocator>(),
                 Substitute.For<IDataErasureExecutor>(), Substitute.For<IDataPortabilityExporter>(),
-                Substitute.For<IProcessingActivityRegistry>(), _cache,
+                Substitute.For<IProcessingActivityRegistry>(),
                 Options.Create(new DataSubjectRightsOptions()), _time, null!,
                 NullLogger<DefaultDSRService>.Instance))
             .ParamName.ShouldBe("requestContextAccessor");
@@ -496,7 +452,7 @@ public class DefaultDSRServiceTenantScopingTests
     }
 
     [Fact]
-    public async Task HandleRestriction_RecordsRestrictionUnderAmbientTenantAndInvalidatesTenantKey()
+    public async Task HandleRestriction_RecordsRestrictionUnderAmbientTenant()
     {
         CaptureCreate();
         SetTenant("tenant-a");
@@ -506,7 +462,6 @@ public class DefaultDSRServiceTenantScopingTests
 
         result.IsRight.ShouldBeTrue();
         Captured!.TenantId.ShouldBe("tenant-a");
-        await _cache.Received(1).RemoveAsync("dsr:tenant:tenant-a:restriction:subject-1", Arg.Any<CancellationToken>());
     }
 
     [Fact]

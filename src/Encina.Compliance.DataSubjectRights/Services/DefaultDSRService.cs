@@ -1,6 +1,5 @@
 using System.Diagnostics;
 
-using Encina.Caching;
 using Encina.Compliance.DataSubjectRights.Abstractions;
 using Encina.Compliance.DataSubjectRights.Aggregates;
 using Encina.Compliance.DataSubjectRights.Diagnostics;
@@ -36,14 +35,9 @@ namespace Encina.Compliance.DataSubjectRights.Services;
 /// <see cref="IDataErasureExecutor"/>, <see cref="IDataPortabilityExporter"/>).
 /// </para>
 /// <para>
-/// Cache key patterns:
-/// <list type="bullet">
-///   <item><description><c>"dsr:tenant:{tenantId|-}:request:{id}"</c> — Individual request lookup by ID</description></item>
-///   <item><description><c>"dsr:tenant:{tenantId|-}:restriction:{subjectId}"</c> — Active restriction check by subject</description></item>
-/// </list>
-/// Keys are scoped by the ambient tenant (the literal <c>"-"</c> when none is present) so a cached
-/// answer from one tenant is never served to another (#1963).
-/// Cache invalidation is fire-and-forget — cache misses are acceptable.
+/// Reads are never cached: every query goes to the Marten inline projection, which is updated in the
+/// same transaction as the events, so a restriction that is added or lifted is seen by the next
+/// check (#5089).
 /// </para>
 /// <para>
 /// <b>Tenant isolation (#1963):</b> Every query reads the ambient tenant from
@@ -64,7 +58,6 @@ internal sealed class DefaultDSRService : IDSRService
     private readonly IDataErasureExecutor _erasureExecutor;
     private readonly IDataPortabilityExporter _portabilityExporter;
     private readonly IProcessingActivityRegistry _processingActivityRegistry;
-    private readonly ICacheProvider _cache;
     private readonly DataSubjectRightsOptions _options;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<DefaultDSRService> _logger;
@@ -88,7 +81,6 @@ internal sealed class DefaultDSRService : IDSRService
         IDataErasureExecutor erasureExecutor,
         IDataPortabilityExporter portabilityExporter,
         IProcessingActivityRegistry processingActivityRegistry,
-        ICacheProvider cache,
         IOptions<DataSubjectRightsOptions> options,
         TimeProvider timeProvider,
         IRequestContextAccessor requestContextAccessor,
@@ -102,7 +94,6 @@ internal sealed class DefaultDSRService : IDSRService
         ArgumentNullException.ThrowIfNull(erasureExecutor);
         ArgumentNullException.ThrowIfNull(portabilityExporter);
         ArgumentNullException.ThrowIfNull(processingActivityRegistry);
-        ArgumentNullException.ThrowIfNull(cache);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentNullException.ThrowIfNull(requestContextAccessor);
@@ -114,7 +105,6 @@ internal sealed class DefaultDSRService : IDSRService
         _erasureExecutor = erasureExecutor;
         _portabilityExporter = portabilityExporter;
         _processingActivityRegistry = processingActivityRegistry;
-        _cache = cache;
         _options = options.Value;
         _timeProvider = timeProvider;
         _logger = logger;
@@ -219,11 +209,7 @@ internal sealed class DefaultDSRService : IDSRService
                     var saveResult = await _repository.SaveAsync(aggregate, cancellationToken);
 
                     return saveResult.Match<Either<EncinaError, Unit>>(
-                        Right: _ =>
-                        {
-                            InvalidateRequestCache(requestId);
-                            return Unit.Default;
-                        },
+                        Right: _ => Unit.Default,
                         Left: error => error);
                 },
                 Left: _ => DSRErrors.RequestNotFound(requestId.ToString()));
@@ -265,11 +251,7 @@ internal sealed class DefaultDSRService : IDSRService
                     var saveResult = await _repository.SaveAsync(aggregate, cancellationToken);
 
                     return saveResult.Match<Either<EncinaError, Unit>>(
-                        Right: _ =>
-                        {
-                            InvalidateRequestCache(requestId);
-                            return Unit.Default;
-                        },
+                        Right: _ => Unit.Default,
                         Left: error => error);
                 },
                 Left: _ => DSRErrors.RequestNotFound(requestId.ToString()));
@@ -313,8 +295,6 @@ internal sealed class DefaultDSRService : IDSRService
                         Right: _ =>
                         {
                             _logger.DSRRequestCompleted(aggregate.RightType.ToString());
-                            InvalidateRequestCache(requestId);
-                            InvalidateRestrictionCache(aggregate.SubjectId);
                             return Unit.Default;
                         },
                         Left: error => error);
@@ -431,8 +411,6 @@ internal sealed class DefaultDSRService : IDSRService
 
         DataSubjectRightsDiagnostics.RecordDenied(rejectionReason, aggregate.RightType);
         _logger.DSRRequestDenied(aggregate.RightType.ToString(), rejectionReason.ToString());
-        InvalidateRequestCache(aggregate.Id);
-        InvalidateRestrictionCache(aggregate.SubjectId);
     }
 
     /// <inheritdoc />
@@ -460,11 +438,7 @@ internal sealed class DefaultDSRService : IDSRService
                     var saveResult = await _repository.SaveAsync(aggregate, cancellationToken);
 
                     return saveResult.Match<Either<EncinaError, Unit>>(
-                        Right: _ =>
-                        {
-                            InvalidateRequestCache(requestId);
-                            return Unit.Default;
-                        },
+                        Right: _ => Unit.Default,
                         Left: error => error);
                 },
                 Left: _ => DSRErrors.RequestNotFound(requestId.ToString()));
@@ -505,12 +479,7 @@ internal sealed class DefaultDSRService : IDSRService
                     var saveResult = await _repository.SaveAsync(aggregate, cancellationToken);
 
                     return saveResult.Match<Either<EncinaError, Unit>>(
-                        Right: _ =>
-                        {
-                            InvalidateRequestCache(requestId);
-                            InvalidateRestrictionCache(aggregate.SubjectId);
-                            return Unit.Default;
-                        },
+                        Right: _ => Unit.Default,
                         Left: error => error);
                 },
                 Left: _ => DSRErrors.RequestNotFound(requestId.ToString()));
@@ -718,7 +687,6 @@ internal sealed class DefaultDSRService : IDSRService
                     _logger.RestrictionApplied(request.Reason);
                     _logger.DSRRequestCompleted(rightType.ToString());
                     RecordSuccess(activity, stopwatch, rightType);
-                    InvalidateRestrictionCache(request.SubjectId);
 
                     return Right<EncinaError, Unit>(unit);
                 },
@@ -811,33 +779,16 @@ internal sealed class DefaultDSRService : IDSRService
             return (EncinaError)tenantError!;
         }
 
-        var cacheKey = RequestCacheKey(requestId, tenantId);
-
         try
         {
-            var cached = await _cache.GetAsync<DSRRequestReadModel>(cacheKey, cancellationToken);
-            // A tenant-mismatched cache entry is treated as a miss and re-fetched from the read
-            // model, which applies the tenant check below (#1963).
-            if (cached is not null && TenantsMatch(cached.TenantId, tenantId))
-            {
-                return cached;
-            }
-
             var result = await _readModelRepository.GetByIdAsync(requestId, cancellationToken);
 
-            return await result.MatchAsync<Either<EncinaError, DSRRequestReadModel>>(
-                RightAsync: async readModel =>
-                {
-                    // A request read by id that belongs to a different tenant is reported as not
-                    // found, never returned (#1963).
-                    if (!TenantsMatch(readModel.TenantId, tenantId))
-                    {
-                        return DSRErrors.RequestNotFound(requestId.ToString());
-                    }
-
-                    await _cache.SetAsync(cacheKey, readModel, TimeSpan.FromMinutes(5), cancellationToken);
-                    return readModel;
-                },
+            // A request read by id that belongs to a different tenant is reported as not found,
+            // never returned (#1963).
+            return result.Match<Either<EncinaError, DSRRequestReadModel>>(
+                Right: readModel => TenantsMatch(readModel.TenantId, tenantId)
+                    ? readModel
+                    : DSRErrors.RequestNotFound(requestId.ToString()),
                 Left: _ => DSRErrors.RequestNotFound(requestId.ToString()));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -954,18 +905,8 @@ internal sealed class DefaultDSRService : IDSRService
             return (EncinaError)tenantError!;
         }
 
-        // The cache key is scoped by tenant so one tenant's restriction answer is never served to
-        // another (#1963).
-        var cacheKey = RestrictionCacheKey(subjectId, tenantId);
-
         try
         {
-            var cached = await _cache.GetAsync<bool?>(cacheKey, cancellationToken);
-            if (cached.HasValue)
-            {
-                return cached.Value;
-            }
-
             var result = await _readModelRepository.QueryAsync(
                 q => q.Where(r =>
                     r.SubjectId == subjectId
@@ -977,15 +918,7 @@ internal sealed class DefaultDSRService : IDSRService
                 cancellationToken);
 
             return result.Match<Either<EncinaError, bool>>(
-                Right: readModels =>
-                {
-                    var hasRestriction = readModels.Count > 0;
-
-                    // Cache restriction check for 1 minute (lightweight, frequently called)
-                    _ = _cache.SetAsync(cacheKey, (bool?)hasRestriction, TimeSpan.FromMinutes(1), cancellationToken);
-
-                    return hasRestriction;
-                },
+                Right: readModels => readModels.Count > 0,
                 Left: error => error);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -1034,29 +967,11 @@ internal sealed class DefaultDSRService : IDSRService
             new KeyValuePair<string, object?>(DataSubjectRightsDiagnostics.TagRightType, rightType.ToString()));
     }
 
-    // A mutation only proceeds after the loaded request matched the ambient tenant, so the
-    // ambient tenant names exactly the cache entries the mutation made stale (#1963).
-    private void InvalidateRequestCache(Guid requestId)
-    {
-        _ = _cache.RemoveAsync(RequestCacheKey(requestId, CurrentTenantId), CancellationToken.None);
-    }
-
-    private void InvalidateRestrictionCache(string subjectId)
-    {
-        _ = _cache.RemoveAsync(RestrictionCacheKey(subjectId, CurrentTenantId), CancellationToken.None);
-    }
-
-    private static string RequestCacheKey(Guid requestId, string? tenantId) =>
-        $"dsr:tenant:{TenantCacheSegment(tenantId)}:request:{requestId}";
-
-    private static string RestrictionCacheKey(string subjectId, string? tenantId) =>
-        $"dsr:tenant:{TenantCacheSegment(tenantId)}:restriction:{subjectId}";
-
     /// <summary>
-    /// Renders a tenant id for use inside a cache key: the tenant itself, or the literal
-    /// <c>"-"</c> when no tenant is present.
+    /// Renders a tenant id for comparison: the tenant itself, or the literal <c>"-"</c> when no
+    /// tenant is present.
     /// </summary>
-    private static string TenantCacheSegment(string? tenantId) =>
+    private static string TenantOrNone(string? tenantId) =>
         string.IsNullOrEmpty(tenantId) ? "-" : tenantId;
 
     /// <summary>
@@ -1064,7 +979,7 @@ internal sealed class DefaultDSRService : IDSRService
     /// value.
     /// </summary>
     private static bool TenantsMatch(string? left, string? right) =>
-        string.Equals(TenantCacheSegment(left), TenantCacheSegment(right), StringComparison.Ordinal);
+        string.Equals(TenantOrNone(left), TenantOrNone(right), StringComparison.Ordinal);
 
     /// <summary>
     /// Resolves the ambient tenant for a query or lifecycle command, failing closed when tenant

@@ -1,4 +1,3 @@
-using Encina.Caching;
 using Encina.Compliance.DataSubjectRights;
 using Encina.Compliance.DataSubjectRights.Abstractions;
 using Encina.Compliance.DataSubjectRights.Aggregates;
@@ -60,7 +59,6 @@ public class ServiceCollectionExtensionsTests
         services.AddSingleton(Substitute.For<IReadModelRepository<DSRRequestReadModel>>());
         services.AddSingleton(Substitute.For<IPersonalDataLocator>());
         services.AddSingleton(Substitute.For<IProcessingActivityRegistry>());
-        services.AddSingleton(Substitute.For<ICacheProvider>());
 
         services.AddEncinaDataSubjectRights(options => options.EnableOmnibusArticle12RefusalGrounds = true);
 
@@ -85,7 +83,6 @@ public class ServiceCollectionExtensionsTests
         services.AddSingleton(Substitute.For<IReadModelRepository<DSRRequestReadModel>>());
         services.AddSingleton(Substitute.For<IPersonalDataLocator>());
         services.AddSingleton(Substitute.For<IProcessingActivityRegistry>());
-        services.AddSingleton(Substitute.For<ICacheProvider>());
         services.AddSingleton(Substitute.For<global::Encina.Tenancy.ITenantProvider>());
 
         services.AddEncinaDataSubjectRights();

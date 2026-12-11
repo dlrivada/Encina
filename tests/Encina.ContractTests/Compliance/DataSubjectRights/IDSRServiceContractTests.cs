@@ -1,4 +1,3 @@
-using Encina.Caching;
 using Encina.Compliance.DataSubjectRights;
 using Encina.Compliance.DataSubjectRights.Abstractions;
 using Encina.Compliance.DataSubjectRights.Aggregates;
@@ -205,7 +204,6 @@ public sealed class DefaultDSRServiceContractTests : DSRServiceContractTestsBase
             Substitute.For<IDataErasureExecutor>(),
             Substitute.For<IDataPortabilityExporter>(),
             Substitute.For<IProcessingActivityRegistry>(),
-            Substitute.For<ICacheProvider>(),
             Options.Create(new DataSubjectRightsOptions()),
             TimeProvider.System,
             new RequestContextAccessor(),
