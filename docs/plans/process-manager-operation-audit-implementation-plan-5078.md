@@ -2,7 +2,7 @@
 
 > **Issue**: [#5078](https://github.com/dlrivada/Encina/issues/5078)
 > **Type**: Feature
-> **Complexity**: Medium (7 phases, no database provider of its own, about 24 files in 4 pull requests)
+> **Complexity**: Medium (7 phases, no database provider of its own, about 31 files in 4 pull requests)
 > **Estimated Scope**: ~650 lines of production code + ~1,400 lines of tests
 
 ---
@@ -15,12 +15,12 @@ Write one operation audit entry (`IOperationAuditStore`, ADR-036 decision 2) for
 
 - There is no `Encina.ProcessManager` package and no `ProcessManager` type in `src/` (`git grep -il ProcessManager origin/main -- src` returns nothing). The package is designed by plans #392 (core), #317 (Marten and commands) and #296 (decision-driven definitions), all merged as plans, none implemented. This feature is **blocked by #392** (its issue says so): every Process Manager name below (`ProcessStatus`, `ProcessId`, `ProcessManagerRoutingHandler<TEvent>`, `ProcessManagerOptions`, `IProcessManagerStore.SaveAsync`) is the name that plan fixes, not code that can be read today. Phase 2 starts by re-reading the merged code.
 - `IOperationAuditStore` (`src/Encina.Security.Audit/Abstractions/IOperationAuditStore.cs`) has `RecordAsync(OperationAuditEntry, CancellationToken)` returning `ValueTask<Either<EncinaError, Unit>>`, and the queries `GetByEntityAsync`, `GetByUserAsync`, `GetByCorrelationIdAsync`, `QueryAsync` and `PurgeEntriesAsync`. Implementations exist for the database providers: `OperationAuditStoreADO` (SqlServer, PostgreSQL, MySQL), `OperationAuditStoreDapper` (same three), `OperationAuditStoreEF`, `OperationAuditStoreMongoDB`, plus `InMemoryOperationAuditStore` (`src/Encina.ADO.*/Auditing/`, `src/Encina.Dapper.*/Auditing/`, `src/Encina.EntityFrameworkCore/Auditing/`, `src/Encina.MongoDB/Auditing/`).
-- **The dependency direction is the same problem as the saga audit (#750)**: `Encina.Security.Audit` references `Encina.Messaging`, `Encina.DomainModeling` and `Encina` (`src/Encina.Security.Audit/Encina.Security.Audit.csproj`), and `Encina.ProcessManager` references only `Encina` core (plan #392, Phase 1 task 1). `Encina.ProcessManager` cannot reference `Encina.Security.Audit` without pulling the messaging and domain-modeling assemblies into every host that uses a process manager, so the package owns a small sink (`IProcessLifecycleAuditSink`) with a no-op default and an adapter writes through `IOperationAuditStore` (Design Choice 2 decides where the adapter lives). The saga precedent is `docs/plans/saga-audit-implementation-plan-750.md` (merged); this plan reuses its facts and cites them where they apply.
+- **The dependency direction is the same problem as the saga audit (#750)**: `Encina.Security.Audit` references `Encina.Messaging`, `Encina.DomainModeling` and `Encina` (`src/Encina.Security.Audit/Encina.Security.Audit.csproj`), and `Encina.ProcessManager` references only `Encina` core (plan #392, Phase 1 task 1). `Encina.ProcessManager` cannot reference `Encina.Security.Audit` without pulling the messaging and domain-modeling assemblies into every host that uses a process manager, so the package owns a small sink (`IProcessLifecycleAuditSink`, resolved optionally) and an adapter writes through `IOperationAuditStore` (Design Choice 2 decides where the adapter lives). The saga precedent is `docs/plans/saga-audit-implementation-plan-750.md` (merged); this plan reuses its facts and cites them where they apply.
 - The audit stores are **not idempotent on a duplicate id**: `InMemoryOperationAuditStore.RecordAsync` upserts (`_entries.TryAdd`, else `_entries[entry.Id] = entry`), but the ADO.NET store runs a plain `INSERT INTO` (`src/Encina.ADO.PostgreSQL/Auditing/OperationAuditStoreADO.cs` line 61) and the MongoDB store `InsertOneAsync` (`src/Encina.MongoDB/Auditing/OperationAuditStoreMongoDB.cs` line 66); plan #750 (Design Choice 7) verified the same for Dapper and EF Core. The interface only says implementations "should handle duplicate IDs gracefully (e.g., update or reject)". A deterministic entry id therefore does not by itself make a repeated write one entry; Design Choice 3 is about this.
 
 **Correction to the issue text**: the issue says "`IOperationAuditStore.RecordAsync` documents that implementations handle duplicate ids gracefully (update or reject)". The documentation says "should", and eight of the nine stores reject a duplicate with the same generic store error as any other failure, so the adapter cannot tell a duplicate from a real failure (above).
 
-**Scope**: the sink contract and a no-op default, the option `AuditLifecycle` and its startup validation, the emission in the routing handler, the adapter and its registration, one counter, four log messages, tests, documentation. **Not in scope**: the process's own step list (plan #392), the read audit of the dashboard, the entity-change history (`IAuditLogStore`, #1778), module scoping (#747).
+**Scope**: the sink contract, the option `AuditLifecycle` and its startup check, the shared auditor called by the routing handler, the adapter and its registration, one counter, four log messages, tests, documentation. **Not in scope**: the process's own step list (plan #392), the read audit of the dashboard, the entity-change history (`IAuditLogStore`, #1778), module scoping (#747).
 
 **Affected packages**: `Encina.ProcessManager` (sink, event record, option, validation, emission), `Encina.Security.Audit` (adapter and registration, where Design Choice 2 puts it), `Encina` (the `EventIdRanges.cs` registration only).
 
@@ -42,7 +42,7 @@ Evidence: `IProcessManagerStore.SaveAsync` commits by itself on every provider (
 | Option | Pros | Cons |
 |--------|------|------|
 | **A) Write ahead and await, then save** | Every applied status change has an entry: no change goes unaudited | A version conflict (`processmanager.concurrency_conflict`) or a failed save after the write leaves an entry for a change that did not happen; the publisher's retry writes the entry again |
-| **B) Save, then write and await** | An entry never describes a change that was not saved | If the process stops between the two, the change is applied and unaudited; the redelivery cannot tell a duplicate save from a first one, so it writes the entry again |
+| **B) Save, then write and await** | An entry never describes a change that was not saved | If the process stops between the two, the change is applied and unaudited, and stays so: a redelivery loads the already changed process, sees no status change and writes nothing (an unlisted cost of B) |
 
 ### Chosen Option: **A — Write ahead, then save** (recommended, pending the maintainer)
 
@@ -73,7 +73,7 @@ The issue says the answer follows the maintainer's answer to Dilemma D1 of plan 
 ### Rationale
 
 - A wins on the same ground as #750: a single answer for the family, the least new surface, and `AddEncinaAudit()` as the one call that turns audit on. C wins if the maintainer prefers that `Encina.Security.Audit` never references a pattern package (when several patterns, such as the outbox of #749 and the DLQ adapter of #2013, would each add a reference). B is the weakest: it removes the property that makes the sink necessary.
-- The sink contract and the no-op default are the same in all three options, so Phases 1 and 2 do not depend on the answer; only Phase 3's project placement does.
+- The sink contract and the optional resolution are the same in all three options, so Phases 1 and 2 do not depend on the answer; only Phase 3's project placement does.
 - **Class:** Dilemma
 
 </details>
@@ -98,6 +98,9 @@ The issue wants one entry per change through a deterministic id derived from pro
 - B wins because it is correct with the stores as they are and gives one entry per change; the extra read is rare (lifecycle changes, not events). A wins where the audit store cannot be read by the process's identity or its latency matters more than duplicates (it is the #750 recommendation; the maintainer's answer there should be one answer for both patterns). C wins if the maintainer wants insert-or-ignore as the audit contract and accepts the eight-store change.
 - Cost of the recommendation in the losing scenario: a read permission on the audit store for the adapter; a pseudonymous id derived from the correlation key.
 - Timestamps come from the event, which takes them from `TimeProvider` (`AGENTS.md` section 3).
+- **What B guarantees, per store**: on the eight stores with a primary key (ADO.NET 3, Dapper 3, EF Core, MongoDB) one entry per change, with the key as the backstop for a race. `Encina.Audit.Marten` (`src/Encina.Audit.Marten/MartenOperationAuditStore.cs`, a tenth `IOperationAuditStore`) appends to an entity stream with no id uniqueness and reads async-projected read models that may lag, so there the guarantee is at-least-once: a redelivery right after the first write can append a duplicate, and consumers deduplicate on the metadata. The in-memory store upserts, so it is exactly-once.
+- **The discriminator of the Started entry**: a terminal change loads `StartedAtUtc` from the store, so its id is stable across retries; a start builds a new snapshot (plan #392 Phase 3 task 2), so `StartedAtUtc` can differ between a failed attempt and its retry. The id of a Started entry therefore uses the event's idempotency key when there is one, else the snapshot's `StartedAtUtc`; without a key a conflicted write-ahead retry (D1 A) can leave two Started entries, an accepted residual duplicate that the metadata exposes.
+- The metadata comparison of the read-before-write converts `process_started_at` to a string first (the ADO.NET stores return a `JsonElement`, the in-memory store the original string).
 - **Class:** Dilemma
 
 </details>
@@ -141,7 +144,7 @@ The issue forbids the correlation key in an entry, and an `OperationAuditEntry` 
 
 - **Class:** Settled
 - **Settled by:** `AGENTS.md` section 6, function 12 (`IOperationAuditStore`, `IEntityChangeAuditStore`, `IReadAuditStore`); ADR-036 decision 2 (operation audit); the issue itself.
-- Mapping to `OperationAuditEntry` (`src/Encina.Security.Audit/OperationAuditEntry.cs`): `Action` = `ProcessManager.<Started|Completed|Failed|Cancelled>`, `EntityType` = `ProcessManager`, `EntityId` = the reference of Design Choice 4, `TenantId` = the tenant of the process id (null when it is the reserved `default` segment of a single-tenant host), `CorrelationId` = `IRequestContext.CorrelationId` of the ambient context, or the reference when there is none (a stuck-process sweep has no request), `Outcome` = `Success` for Started, Completed and Cancelled and `Failure` for Failed (`AuditOutcome` has `Success`, `Failure`, `Denied`, `Error`), `UserId` = the context's user id or null, `Metadata` = `process_type`, `previous_status`, `new_status`, `process_started_at` (ISO 8601 `O`), `error_code` or `exception_type` (never both).
+- Mapping to `OperationAuditEntry` (`src/Encina.Security.Audit/OperationAuditEntry.cs`): `Action` = `ProcessManager.<Started|Completed|Failed|Cancelled>`, `EntityType` = `ProcessManager`, `EntityId` = the reference of Design Choice 4, `TenantId` = the tenant of the process id (null when it is the reserved `default` segment of a single-tenant host), `CorrelationId` = `IRequestContext.CorrelationId` of the ambient context, or the reference when there is none (an event handled outside a request), `Outcome` = `Success` for Started, Completed and Cancelled and `Failure` for Failed (`AuditOutcome` has `Success`, `Failure`, `Denied`, `Error`), `UserId` = the context's user id or null, `Metadata` = `process_type`, `previous_status`, `new_status`, `process_started_at` (ISO 8601 `O`), `error_code` or `exception_type` (never both).
 - The required members: `Id` (Design Choice 3), `TimestampUtc` = `OccurredAtUtc.UtcDateTime`, `StartedAtUtc` and `CompletedAtUtc` = `OccurredAtUtc` (a change is instantaneous), all from the event. `ErrorMessage`, `IpAddress`, `UserAgent`, `RequestPayload`, `ResponsePayload` and `RequestPayloadHash` stay null; the process state (`StateJson`) is never copied.
 
 </details>
@@ -214,7 +217,7 @@ Plan #4997 (Design Choices 9 and 13) asks the maintainer whether denial rows, wh
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) No separate bound: the status machine bounds the rows** | A process emits at most one Started and one terminal entry (a change on a terminal process returns `processmanager.invalid_status`, plan #392 Phase 1 task 5), so rows grow with processes, not with events or attempts; nothing to configure or flush | A host that starts millions of processes writes up to two millions of rows; retention of the audit store (`OperationAuditRetentionService`) is the control |
+| **A) No separate bound: the status machine bounds the rows** | A process applies at most one Started and one terminal change (a change on a terminal process returns `processmanager.invalid_status`, plan #392 Phase 1 task 5); under D1 A a conflicted attempt can add a phantom entry, still at most a few per process, so rows grow with processes, not with events or attempts; nothing to configure or flush | A host that starts millions of processes writes up to two millions of rows; retention of the audit store (`OperationAuditRetentionService`) is the control |
 | **B) Rate limit or aggregate the entries** | A hard ceiling | Shared mutable state and a flush timer (the timer rules of `AGENTS.md` section 3); aggregation loses the per-process evidence the issue asks for |
 
 ### Chosen Option: **A — No separate bound**
@@ -234,16 +237,17 @@ Plan #4997 (Design Choices 9 and 13) asks the maintainer whether denial rows, wh
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `ProcessManagerRoutingHandler<TEvent>` compares the snapshot's status before and after the handler call and records one entry when it changed, around its one `SaveAsync` call (order per Design Choice 1)** | One place; #317 (commands) and #296 (decisions) change status through the same handler and save, so they inherit it | The handler gains a step; with no sink nothing is allocated |
+| **A) An internal `ProcessLifecycleAuditor` (status compare, event build, sink call, counter, log) called at every site that saves a status change: `ProcessManagerRoutingHandler<TEvent>` around its `SaveAsync` (order per Design Choice 1), and the saves of #296 (the decision engine saves `Decision.Complete`/`Decision.Fail` itself, plan #296 lines 258-260) and #317 (the post-save step)** | One implementation of the rule; every writer of a status goes through it, so no terminal change goes unaudited | The #296 and #317 implementations must call it (Prerequisites); the handler gains a step; with no sink nothing is allocated |
+| **A2) Only the routing handler records** | Smallest change | A terminal status saved by the #296 engine or the #317 post-save step is never audited, so "every lifecycle change writes one entry" fails for those flows |
 | **B) `ProcessManagerBase<TState>.Start/Complete/Fail/Cancel` call the sink** | Closest to the change | The base class has no store, no async and no tenant context; a manager would call the sink before the process is saved |
 | **C) A decorator over `IProcessManagerStore`** | Covers every writer of the store | The store sees snapshots, not the previous status or the request context; the adapter would diff them |
 
-### Chosen Option: **A — The routing handler**
+### Chosen Option: **A — One internal auditor, called at every save site**
 
 ### Rationale
 
 - **Class:** Trivial
-- **Settled by:** the handler design of plan #392 (Phase 3 task 2: it loads, handles, saves and returns every `Left`) and the single-emission-point precedent of plan #750 (Design Choice 4: the orchestrator is the single place that persists transitions).
+- **Settled by:** the handler design of plan #392 (Phase 3 task 2: it loads, handles, saves and returns every `Left`), the decision engine's own saves in plan #296 (lines 258-260), and the single-emission-point precedent of plan #750 (Design Choice 4); one shared helper keeps the single place when there are several save sites.
 - Events: Started (`NotStarted` to `InProgress`), Completed, Failed, Cancelled (`ProcessStatus` has `NotStarted`, `InProgress`, `Completed`, `Failed`, `Cancelled`). A step that changes no status writes nothing. A process created and completed by one event writes two entries (Started then Completed) in the order of Design Choice 1.
 
 </details>
@@ -255,7 +259,7 @@ Plan #4997 (Design Choices 9 and 13) asks the maintainer whether denial rows, wh
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `ProcessManagerOptions.AuditLifecycle` (default false), validated at startup: true with only the no-op sink registered fails with a clear message** | The name in the issue and the example `AddEncinaProcessManager(o => o.AuditLifecycle = true)`; fails fast (registration completeness) | The check inspects the registered sink type |
+| **A) `ProcessManagerOptions.AuditLifecycle` (default false), checked by an order-independent startup check (an `IHostedService` that throws in `StartAsync`, as ADR-050 lines 100-106 prescribe): true while no `IProcessLifecycleAuditSink` is resolvable fails with a clear message. No default sink is registered; the auditor resolves the sink optionally** | The name in the issue and the example `AddEncinaProcessManager(o => o.AuditLifecycle = true)`; works in either registration order (a `TryAdd` default would block the adapter); fails fast | The requirement is the adapter (`AddEncinaAudit()`), not just a store: an application with its own `IOperationAuditStore` and no `AddEncinaAudit()` must register its own sink |
 | **B) `MessagingConfiguration.UseProcessLifecycleAudit`** | Same naming as `UseSagaAudit` of #750 | `Encina.ProcessManager` has no `MessagingConfiguration`; the options class is where its switches live |
 
 ### Chosen Option: **A — `AuditLifecycle` on `ProcessManagerOptions`**
@@ -263,7 +267,7 @@ Plan #4997 (Design Choices 9 and 13) asks the maintainer whether denial rows, wh
 ### Rationale
 
 - **Class:** Trivial
-- **Settled by:** `AGENTS.md` section 3 (every pattern optional, disabled by default; registration completeness with a `ValidateOnBuild` DI test); ADR-050 (requirements between modules are enforced by startup validation and the closed list is amended; this plan adds a row "Process Manager lifecycle audit requires an operation audit store"); the options of plan #392 Phase 2 (`ProcessManagerOptions` with `Validate()`).
+- **Settled by:** `AGENTS.md` section 3 (every pattern optional, disabled by default; registration completeness with a `ValidateOnBuild` DI test); ADR-050 (requirements between modules are enforced by an order-independent startup check, and a `TryAdd` default never counts as satisfying the requirement; the closed list is amended with a row "Process Manager lifecycle audit requires an operation audit sink"); the options of plan #392 Phase 2 (`ProcessManagerOptions`).
 - The in-memory audit store outside Development is already rejected by the audit-store row of the ADR-050 table, so this plan adds no second check for it.
 
 </details>
@@ -275,10 +279,10 @@ Plan #4997 (Design Choices 9 and 13) asks the maintainer whether denial rows, wh
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) A new field `ProcessManagerAudit = (14600, 14649)`, ids 14600-14603** | The slot is free (absent from `EventIdRanges.cs`, `docs/engineering/eventid-block-registry.md` and every plan on `origin/main` and the open plan branches that claim ids: the only claims near it are #307 at 14650-14699 and a "stays free" statement in plan #4993) | A second range for `Encina.ProcessManager` (the assembly map takes a list) |
+| **A) A new field `ProcessManagerAudit = (14650, 14699)`, ids 14650-14653** | The slot is free on 2026-12-11 (absent from `EventIdRanges.cs`, `docs/engineering/eventid-block-registry.md`, `docs/plans` on `origin/main` and on every `origin/docs/plan-*` branch); plan #307 holds 14600-14649 (moved there from 14650-14699 on 2026-12-11), which is why this plan takes the next slot | A second range for `Encina.ProcessManager` (the assembly map takes a list) |
 | **B) The spare 12290-12299 of the Process Manager family (plan #392)** | One family block | Ten ids shared with two sibling plans' growth; the issue text names it, but the issue predates the slot assignment |
 
-### Chosen Option: **A — 14600-14649**
+### Chosen Option: **A — 14650-14699**
 
 ### Rationale
 
@@ -301,8 +305,8 @@ Plan #4997 (Design Choices 9 and 13) asks the maintainer whether denial rows, wh
 
 1. `ProcessLifecycleAuditEvent` (sealed record, `src/Encina.ProcessManager/Auditing/`): `ProcessId ProcessId`, `ProcessStatus PreviousStatus`, `ProcessStatus NewStatus`, `DateTime ProcessStartedAtUtc`, `string? ErrorCode`, `string? ExceptionType`, `DateTimeOffset OccurredAtUtc`, `string? CorrelationId`, `string? UserId`. No correlation key outside `ProcessId` (the adapter hashes it; nothing logs it).
 2. `IProcessLifecycleAuditSink`: `ValueTask<Either<EncinaError, Unit>> RecordAsync(ProcessLifecycleAuditEvent lifecycleEvent, CancellationToken cancellationToken = default)`.
-3. `NullProcessLifecycleAuditSink` (internal, the no-op default; `TryAddSingleton` in `AddEncinaProcessManager`).
-4. `ProcessManagerOptions.AuditLifecycle` (default false) and its `Validate()` rule: true while the registered sink is the no-op fails with `processmanager.audit_sink_missing` (`ErrorCategory.FailedPrecondition`).
+3. No default sink is registered (a `TryAdd` default would block the adapter in one registration order); the auditor resolves `IProcessLifecycleAuditSink?` optionally and does nothing when `AuditLifecycle` is false.
+4. `ProcessManagerOptions.AuditLifecycle` (default false) and `ProcessLifecycleAuditStartupCheck` (an `IHostedService`, registered by `AddEncinaProcessManager`): in `StartAsync` it throws when `AuditLifecycle` is true and no sink is resolvable, with `processmanager.audit_sink_missing` (`ErrorCategory.FailedPrecondition`); it is order-independent. `ErrorCode` of an event is checked by the auditor: it must match `^[a-z0-9_.-]{1,100}$` (a code, not a message), else the auditor records `processmanager.invalid_error_code` in its place; it comes from the `Fail(string errorCode)` argument held by the snapshot's last step (`ProcessStep.ErrorCode`), and `ExceptionType` only when the manager's handler threw and the handler converted it (plan #392 returns `Left`, so it is normally null).
 5. `processmanager.audit_failed` and `processmanager.audit_sink_missing` in `ProcessManagerErrors.cs`.
 6. `PublicAPI.Unshipped.txt` of `Encina.ProcessManager`.
 
@@ -317,7 +321,7 @@ CONTEXT:
 - Encina.ProcessManager (plan #392) references only Encina core; Encina.Security.Audit cannot be referenced from it.
 
 TASK:
-Create the event record, the sink interface, the no-op default, the option and the two error codes.
+Create the event record, the sink interface, the option, the startup check and the error codes (no default sink is registered).
 
 KEY RULES:
 - Sealed records, XML docs, nullable enabled; the event carries an error code or exception type only.
@@ -342,10 +346,10 @@ REFERENCE FILES:
 <details>
 <summary>Tasks</summary>
 
-1. `ProcessManagerRoutingHandler<TEvent>`: take `IProcessLifecycleAuditSink` as a constructor dependency (the no-op default is always registered, so it is never null); when `AuditLifecycle` is false do not build an event. After the manager handled the event and the snapshot's status differs from the loaded one, build a `ProcessLifecycleAuditEvent` (time from the injected `TimeProvider`, correlation id and user id from `IRequestContext`) and call the sink before `SaveAsync` (D1 A) or after it (D1 B); a `Left` is returned (Design Choice 6). A process created and completed by one event records Started then Completed.
-2. No change of `IProcessManagerStore`; #317 and #296 reach the sink through the same handler.
-3. `ProcessLifecycleAuditLog` (`internal static partial`, `src/Encina.ProcessManager/Diagnostics/`): `[LoggerMessage]` entries 14600 (entry recorded, Debug, process type and new status), 14601 (audit write failed, Error, process type and error code), 14602 (entry already recorded, Debug), 14603 (audit enabled for a process type at the first change, Information, once per type); exceptions go through `ForLogging()`.
-4. Register `ProcessManagerAudit = (14600, 14649)` in `src/Encina/Diagnostics/EventIdRanges.cs`, the registry page row, `src/Encina/PublicAPI.Unshipped.txt`, and add the range name to the `Encina.ProcessManager` entry of `AssemblyRanges` in `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs`, all BEFORE the first `[LoggerMessage]`.
+1. `ProcessLifecycleAuditor` (internal, `src/Encina.ProcessManager/Auditing/`): the one place that compares statuses, builds the event, calls the sink, counts and logs; `ProcessManagerRoutingHandler<TEvent>` calls it, and the #296 engine and the #317 post-save step call it at their saves when they are implemented (Prerequisites). When `AuditLifecycle` is false do not build an event. In the handler, after the manager handled the event and the snapshot's status differs from the loaded one, build a `ProcessLifecycleAuditEvent` (time from the injected `TimeProvider`, correlation id and user id from `IRequestContext`) and call the sink before `SaveAsync` (D1 A) or after it (D1 B); a `Left` is returned (Design Choice 6). A process created and completed by one event records Started then Completed.
+2. No change of `IProcessManagerStore`; #317 and #296 reach the sink through `ProcessLifecycleAuditor`.
+3. `ProcessLifecycleAuditLog` (`internal static partial`, `src/Encina.ProcessManager/Diagnostics/`): `[LoggerMessage]` entries 14650 (entry recorded, Debug, process type and new status), 14651 (audit write failed, Error, process type and error code), 14652 (entry already recorded, Debug), 14653 (audit enabled for a process type at the first change, Information, once per type); exceptions go through `ForLogging()`.
+4. Register `ProcessManagerAudit = (14650, 14699)` in `src/Encina/Diagnostics/EventIdRanges.cs`, the registry page row, `src/Encina/PublicAPI.Unshipped.txt`, and add the range name to the `Encina.ProcessManager` entry of `AssemblyRanges` in `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs`, all BEFORE the first `[LoggerMessage]`.
 
 </details>
 
@@ -360,7 +364,7 @@ TASK:
 Emit the events from the routing handler around its one SaveAsync call and add the log class and its EventId range.
 
 KEY RULES:
-- Register the range in EventIdRanges.cs, the registry page, PublicAPI.Unshipped.txt and AssemblyRanges BEFORE the first [LoggerMessage]; ids packed from 14600 without gaps.
+- Register the range in EventIdRanges.cs, the registry page, PublicAPI.Unshipped.txt and AssemblyRanges BEFORE the first [LoggerMessage]; ids packed from 14650 without gaps.
 - Record only when the snapshot's status changed; return the sink's Left to the caller, never swallow it.
 - Log the process type and the error code only, never the correlation key or EncinaError.Message.
 - Time from the injected TimeProvider.
@@ -385,7 +389,7 @@ REFERENCE FILES:
 
 1. `ProcessLifecycleAuditSink` (internal, `src/Encina.Security.Audit/ProcessManager/`; project placement per Design Choice 2): maps `ProcessLifecycleAuditEvent` to `OperationAuditEntry` (Design Choice 5), derives the reference (Design Choice 4) and the id (Design Choice 3, option B) from the length-prefixed process id and `ProcessStartedAtUtc`, reads `GetByEntityAsync("ProcessManager", reference)` and returns `Right(Unit)` without a write when an entry has the same action and `process_started_at`, otherwise calls `RecordAsync`. Any `Left` becomes `processmanager.audit_failed` (code of the store error kept in the log, not the message). Dependencies: `IOperationAuditStore`.
 2. `AddEncinaAudit()` (`src/Encina.Security.Audit/ServiceCollectionExtensions.cs`, line 79, beside the `TryAddSingleton<IOperationAuditStore, InMemoryOperationAuditStore>()` at line 96) registers `IProcessLifecycleAuditSink` with `TryAddScoped`, so an application sink wins and a database store registered earlier or later wins over the in-memory one without overriding the application's registration.
-3. DI test with `ValidateOnBuild` and `ValidateScopes`: `AuditLifecycle = true` with and without `AddEncinaAudit()` (the second fails at startup with `processmanager.audit_sink_missing`), in either registration order of the process manager and the audit package.
+3. DI test with `ValidateOnBuild` and `ValidateScopes`: `AuditLifecycle = true` with and without `AddEncinaAudit()` (the second fails when the host starts, `processmanager.audit_sink_missing`), in either registration order of the process manager and the audit package, and with an application sink registered first.
 4. `PublicAPI.Unshipped.txt` and the `Encina.Security.Audit` manifest entry.
 
 </details>
@@ -494,9 +498,9 @@ REFERENCE FILES:
 
 1. **Unit**: each of the four changes is emitted at its point; opt-out emits nothing; a sink `Left` is returned; the order of D1; mapping to `OperationAuditEntry` (action, outcome, metadata keys, required timestamps, user id or null, no payload, no `ErrorMessage`, no correlation key anywhere in the entry's serialized form); the deterministic id is stable for the same process and status and differs after `StartedAtUtc` changes; a repeated delivery (the adapter finds the entry) writes nothing; an event with no idempotency key still writes once; a duplicate-key `Left` from the store is returned as `processmanager.audit_failed`.
 2. **Guard**: every new public member with parameters (event record, options, extension).
-3. **Contract**: `IProcessLifecycleAuditSink` implemented by the no-op default, the adapter and a fake.
-4. **Property (FsCheck)**: any sequence of valid status changes of one process yields at most one Started and one terminal entry, in order, with consistent previous and new status.
-5. **Integration**: the adapter against `OperationAuditStoreADO` on one real database through `[Collection("ADO-PostgreSQL")]` (the adapter has no provider-specific code; the stores have their own integration tests), including a second delivery of the same change leaving one row.
+3. **Contract**: `IProcessLifecycleAuditSink` implemented by the adapter and a fake.
+4. **Property (FsCheck)**: any sequence of valid status changes of one process applied once each yields one Started and one terminal entry, in order, with consistent previous and new status; the same sequence delivered twice yields the same entries (in-memory and fake store).
+5. **Integration**: the adapter against `OperationAuditStoreADO` on one real database through `[Collection("ADO-PostgreSQL")]` and against `OperationAuditStoreMongoDB` through its collection (two families, because the read-before-write depends on each store's duplicate-key behavior; the adapter has no provider-specific code and the other stores have their own integration tests), including a second delivery of the same change leaving one row, and a documented at-least-once case for `Encina.Audit.Marten`.
 6. **Load and Benchmark**: justification files `tests/Encina.LoadTests/ProcessManager/ProcessLifecycleAudit.md` and `tests/Encina.BenchmarkTests/ProcessManager/ProcessLifecycleAudit.md` (one write per lifecycle change, not a hot path).
 7. **Per-file targets** in `.github/coverage-manifest/Encina.ProcessManager.json` and `Encina.Security.Audit.json`, each with a one-sentence justification written in the manifest (a target never goes down, `AGENTS.md` section 9). Starting values:
 
@@ -504,7 +508,7 @@ REFERENCE FILES:
    |---|---|---|---|---|---|---|
    | `ProcessManagerRoutingHandler` (changed emission code) | 90 | 90 | 0 | 60 | 0 | Every change kind, the order and the `Left` return are testable with fake stores and sinks; the property flag checks the one-start-one-terminal invariant; its other flags are owned by #392 |
    | `ProcessLifecycleAuditSink` (adapter, mapping, id, read-before-write) | 95 | 90 | 80 | 0 | 70 | Pure mapping plus one read and one write; the real operation audit store proves the entry is written once |
-   | Event record, sink interface, no-op default | 0 | 90 | 80 | 0 | 0 | Declarations; the guard flag covers members with parameters; the contract covers the no-op default |
+   | Event record, sink interface, auditor, startup check | 90 | 90 | 80 | 0 | 0 | The auditor and the check are small and fully reachable with fakes; the guard flag covers members with parameters; the contract covers the sink implementations |
    | `ProcessLifecycleAuditLog`, counter | 90 | 0 | 0 | 0 | 0 | Source-generated messages and one instrument, reached through the handler tests; no parameters to guard |
    | Registration and startup check | 95 | 90 | 0 | 0 | 0 | Fully covered by the DI test with and without `AddEncinaAudit()` |
 
@@ -614,7 +618,7 @@ REFERENCE FILES:
 | Package | Range | Notes |
 |---------|-------|-------|
 | `Encina.ProcessManager` (plan #392) | 12270-12289 | `ProcessManager`: #392 12270-12277, #317 12278-12283, #296 12284-12289; family spare 12290-12299 untouched |
-| **This plan (#5078)** | **14600-14649** | **New field `ProcessManagerAudit`; ids 14600-14603 used (recorded, failed, already recorded, enabled), 14604-14649 free; the slot is verified free on `origin/main` (absent from `EventIdRanges.cs`, the registry page and `docs/plans`; #307 holds 14650-14699)** |
+| **This plan (#5078)** | **14650-14699** | **New field `ProcessManagerAudit`; ids 14650-14653 used (recorded, failed, already recorded, enabled), 14654-14699 free; verified free on 2026-12-11 on `origin/main` and every `origin/docs/plan-*` branch; #307 holds 14600-14649** |
 | `Encina.Security.Audit` | 50200-50299, 50100-50199 | Existing; the adapter logs nothing, the handler logs |
 
 ### Provider Matrix
@@ -628,12 +632,12 @@ REFERENCE FILES:
 
 | Category | Files | Notes |
 |----------|-------|-------|
-| Process Manager | ~8 | Event, sink, no-op, option change, errors, log, handler change, meter change |
+| Process Manager | ~8 | Event, sink, auditor, startup check, option change, errors, log, handler change, meter change |
 | Security.Audit | ~3 | Adapter, registration, csproj reference |
 | Registry and manifests | ~5 | `EventIdRanges.cs`, registry page, `AssemblyRanges` test, two manifests |
 | Tests | ~10 | Unit, guard, contract, property, integration, DI, two justifications |
 | Documentation | ~5 | Changelog fragment, guide, ADR-050 amendment, two README notes |
-| **Total** | **~31 across 4 pull requests** | Equals the sum of the split table |
+| **Total** | **~31 files** | Categories overlap with the split table below (about 33 file touches in 4 pull requests, some files change in two) |
 
 ---
 
@@ -648,8 +652,8 @@ PROJECT CONTEXT:
 - Issue #5078: opt-in audit of Process Manager lifecycle changes (started, completed, failed, cancelled) through IOperationAuditStore. Encina.ProcessManager references only Encina core and Encina.Security.Audit references Encina.Messaging, so the package owns a sink interface with a no-op default. Plan: docs/plans/process-manager-operation-audit-implementation-plan-5078.md; Dilemmas D1-D4 are recommended, pending the maintainer. Blocked by #392.
 
 IMPLEMENTATION OVERVIEW:
-1. Event record, sink, no-op default, AuditLifecycle option, error codes (Phase 1).
-2. Emission from ProcessManagerRoutingHandler around its one SaveAsync, EventId range 14600-14649 registered first (Phase 2).
+1. Event record, sink, AuditLifecycle option, order-independent startup check, error codes (Phase 1).
+2. Emission from ProcessManagerRoutingHandler around its one SaveAsync, EventId range 14650-14699 registered first (Phase 2).
 3. Adapter and registration in Encina.Security.Audit (Phase 3).
 4. Cross-cutting, observability, tests, documentation (Phases 4-7).
 
@@ -675,7 +679,7 @@ REFERENCE FILES:
 |---|----------|--------|-------|
 | 1 | Caching | ❌ | Not applicable: write-only path |
 | 2 | OpenTelemetry | ✅ | Phase 4 and 5: counter `encina.process_manager.audit_entries` (process type, status, outcome) and a span tag; tenant tag only when multi-tenancy is on (ADR-054 D4) |
-| 3 | Structured Logging | ✅ | Phase 2: messages in 14600-14603, process type and error code only |
+| 3 | Structured Logging | ✅ | Phase 2: messages in 14650-14653, process type and error code only |
 | 4 | Health Checks | ❌ | Not applicable: the audit store has its own `OperationAuditStoreHealthCheck`; the sink holds no dependency of its own |
 | 5 | Validation | ❌ | Not applicable: no external input; the startup check of `AuditLifecycle` and the sink is registration completeness (Phase 1 and 3) |
 | 6 | Resilience | ❌ | Not applicable: the handler makes no retry of its own; a failed write is returned as a `Left` and the publisher retries it (Design Choice 6); the audit store owns the resilience of its connection |
@@ -692,6 +696,8 @@ REFERENCE FILES:
 
 - #392 (Process Manager core) must land first: this plan adds to its routing handler, options, errors, meter and activity source. #317 and #296 add status changes through the same handler and need no change here.
 - The maintainer's answers to D1 to D4 (D2 and D3 are the same questions as Dilemmas D1 and D3 of plan #750; one answer for both patterns).
+- The #296 and #317 implementations must call `ProcessLifecycleAuditor` at each save that changes a status (Design Choice 10); the orchestrator adds one line to each of their briefs, and their plans need no edit beyond that note.
+- `Encina.Audit.Marten` dedups only at-least-once (Design Choice 3); no change to it is planned here.
 - #1581 (saga runner discards `Left`) is a saga item and does not apply: the routing handler returns every `Left` by design (plan #392, Design Choice 7).
 
 ---
