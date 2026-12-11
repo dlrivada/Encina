@@ -3,8 +3,8 @@
 > **Issue**: [#319](https://github.com/dlrivada/Encina/issues/319)
 > **Type**: Feature
 > **Verified against**: origin/main `04ff8106a` (2026-12-10)
-> **Complexity**: Low-Medium (3 phases, 3 pull requests of at most 12 files)
-> **Estimated Scope**: about 300 lines of production code and 700 lines of tests and documentation
+> **Complexity**: Low-Medium (4 phases, 4 pull requests of at most 12 files)
+> **Estimated Scope**: about 350 lines of production code and 900 lines of tests and documentation
 
 ---
 
@@ -64,6 +64,7 @@ Provider category: none new. Keys are computed in process and stored by the exis
 ### Rationale
 
 - A wins when keys must never expose values. Under Dilemma D1 A the stored key is the #124 hash of the resolver output, so a composite format would never be visible in the Inbox; B wins when keys are also read outside the Inbox. C wins when an external system requires a UUID.
+- The issue's `IIdempotencyKeyStrategy`, `IdempotencyKeyContext` and `HashBasedKeyStrategy`, `CompositeKeyStrategy` and `UuidV5KeyStrategy` exist to switch between formats, so they follow this answer: under A none is added (one format needs no strategy), and under B or C the plan is amended before any brief. The issue's contract tests apply to the generator.
 - **Class:** Dilemma
 
 </details>
@@ -154,16 +155,17 @@ Provider category: none new. Keys are computed in process and stored by the exis
 
 | Option | Pros | Cons |
 | --- | --- | --- |
-| **A) The pipeline key is scoped by tenant (hashed with the tenant by #124); with tenancy on and no tenant the request is refused** | No tenant ever receives another's cached response | One refusal case |
+| **A) A derived key is scoped by tenant; with tenancy on and no tenant the request is refused** | No tenant ever receives another's cached response | One refusal case |
 | **B) Hash the properties only** | Shorter | Tenant B gets tenant A's response for the same business key |
 
 ### Chosen Option: **A — tenant-scoped**
 
 ### Rationale
 
-- B discloses one tenant's response to another. Whether the user is also part of the scope is decided in #124 (its Dilemma D7). The public generator is a pure function: a caller who sets the context key from it owns the scoping, like any raw context key (#760).
+- B discloses one tenant's response to another. How the scope is applied depends on Dilemma D1: under D1 A, #124 hashes the resolver output with the request type and the tenant (and the user as decided in its Dilemma D7); under D1 B the derived key is a raw context key, which #124 leaves unscoped, so option B would have to put the tenant into the key itself.
+- The public generator is a pure function and does not know the tenant. A producer-set context key is tenant-scoped only when the consumer's type declares the derivation under D1 A (the resolver returns it and #124 hashes it); on any other consumer it is a raw context key with no scope (#760), so the documentation does not recommend setting it by hand there.
 - **Class:** Settled
-- **Settled by:** AGENTS.md section 3 (security gates fail closed); #124 plan design choice 6
+- **Settled by:** issue #319 implicit choice 3 (a derived key is scoped by tenant); AGENTS.md section 3 (security gates fail closed)
 
 </details>
 
@@ -174,16 +176,15 @@ Provider category: none new. Keys are computed in process and stored by the exis
 
 | Option | Pros | Cons |
 | --- | --- | --- |
-| **A) Keys are never logged** | No personal data leaks through composite keys | Debugging needs the database |
-| **B) Log generated keys for debugging** | The issue's original text | Personal data in logs |
+| **A) Encina logs no key** | No personal data leaks through composite keys | Debugging needs the database |
+| **B) An opt-in debug log of generated keys, off by default** | Debugging without database access | A switch that puts personal data in logs |
 
-### Chosen Option: **A — never logged**
+### Chosen Option: **A — never logged** (recommended, pending the maintainer)
 
 ### Rationale
 
-- Composite keys can contain personal data.
-- **Class:** Settled
-- **Settled by:** AGENTS.md section 3 (no sensitive data in logs); issue #319 implicit choice 4
+- A wins while keys can carry personal data; B wins for operators who debug derivation of non-personal keys. The issue already rejects logging by default (its implicit choice 4).
+- **Class:** Dilemma
 
 </details>
 
@@ -203,7 +204,7 @@ Provider category: none new. Keys are computed in process and stored by the exis
 
 - The same rule that keeps the #124 scope injective.
 - **Class:** Settled
-- **Settled by:** AGENTS.md section 3 (fail closed on ambiguity); #124 plan design choice 6 (segments are length-prefixed)
+- **Settled by:** #124 plan design choice 6 (segments are length-prefixed so that no two tuples concatenate to the same input)
 
 </details>
 
@@ -221,7 +222,68 @@ Provider category: none new. Keys are computed in process and stored by the exis
 
 ### Rationale
 
-- B wins when producers outside the pipeline need the same key as the consumer; A wins when only the pipeline derives keys. `GenerateWithNamespace` is a parameter of `GenerateFromParts`, not a third method.
+- B wins when producers outside the pipeline need the same key as the consumer (see choice 7 for what scopes it); A wins when only the pipeline derives keys. `GenerateWithNamespace` is a parameter of `GenerateFromParts`, not a third method.
+- **Class:** Dilemma
+
+</details>
+
+<details>
+<summary><strong>11. What the key of a request type includes</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+| --- | --- | --- |
+| **A) The request type full name is always the first segment of `Generate<TRequest>`; `Namespace` adds a segment** | Two types with the same property values never share a key | A rename of the type changes its keys |
+| **B) The property values only, with `Namespace` optional** | Keys survive a rename | `PlaceOrder(OrderId)` and `CancelOrder(OrderId)` give one key, so the second command receives the first one's cached response |
+
+### Chosen Option: **A — type name included**
+
+### Rationale
+
+- Derived keys of two types never share a row. `GenerateFromParts` takes no type, so its caller puts whatever scopes the key into the parts or the namespace.
+- **Class:** Settled
+- **Settled by:** #124 plan design choice 6 (keys of two types never share a row)
+
+</details>
+
+<details>
+<summary><strong>12. Which property types can be part of a key</strong></summary>
+
+A collection, a dictionary or a class without its own text form prints its type name, so different requests would deduplicate against each other.
+
+### Options Considered
+
+| Option | Pros | Cons |
+| --- | --- | --- |
+| **A) A closed list with an exact format each; any other type fails at registration** | No two different values can print alike | A strongly typed identifier needs a property that exposes its value |
+| **B) The closed list plus an application-registered formatter per type** | Value-object identifiers work directly | A new public type, and a formatter can reintroduce collisions |
+
+### Chosen Option: **A — closed list** (recommended, pending the maintainer)
+
+### Rationale
+
+- The list: `string`, `bool`, the integer types, `float` and `double` (`R`), `decimal` (`G29`, so `1.0` and `1.00` are equal), `Guid` (`D`), `DateTime` (`O`), `DateTimeOffset` (converted to UTC, then `O`), `DateOnly` and `TimeOnly` (`O`), `TimeSpan` (`c`), enums (numeric value), and their nullable forms, all with invariant culture.
+- A wins while identifiers are primitives; B wins in a code base built on strongly typed identifiers.
+- **Class:** Dilemma
+
+</details>
+
+<details>
+<summary><strong>13. Whether <code>IIdempotentRequest</code> changes</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+| --- | --- | --- |
+| **A) The marker stays as it is; the attributes drive derivation** | No change for existing request types | The issue's "Enhance `IIdempotentRequest`" task is dropped |
+| **B) A default-implemented member on the marker returns the key parts** | A type can compute its parts in code | A second way to declare a key, beside the attribute |
+
+### Chosen Option: **A — unchanged** (recommended, pending the maintainer)
+
+### Rationale
+
+- A wins while keys come from declared properties; B wins when a key needs computed parts. Under A the issue is amended for the dropped task; under B the plan is amended before any brief. The issue's "update `InboxPipelineBehavior`" task is met under D1 A by the #124 resolver seam.
 - **Class:** Dilemma
 
 </details>
@@ -237,14 +299,14 @@ Provider category: none new. Keys are computed in process and stored by the exis
 
 All in `src/Encina.Messaging/Inbox/Idempotency/`, namespace `Encina.Messaging.Inbox`:
 
-1. `IdempotencyKeyAttribute.cs`: `[AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, Inherited = false)] public sealed class IdempotencyKeyAttribute(params string[] properties) : Attribute` with `IReadOnlyList<string> Properties` and `string? Namespace`; empty or whitespace names throw `ArgumentException`.
+1. `IdempotencyKeyAttribute.cs`: `[AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, Inherited = false)] public sealed class IdempotencyKeyAttribute(params string[] properties) : Attribute` with `IReadOnlyList<string> Properties` and `string? Namespace`; zero names, or an empty or whitespace name, throw `ArgumentException`.
 2. `IIdempotencyKeyGenerator.cs`: `Either<EncinaError, string> Generate<TRequest>(TRequest request)`, `Either<EncinaError, string> GenerateFromParts(string? @namespace, params object?[] parts)`.
-3. `IdempotencyKeyGenerator.cs`: hash format only (`idk:` plus 64 hex characters of SHA-256 over the length-prefixed segments of Design Choice 9; fits the 255-character column); per-type accessors compiled once and cached.
+3. `IdempotencyKeyGenerator.cs`: hash format only (`idk:` plus 64 hex characters of SHA-256 over the length-prefixed segments of Design Choice 9; fits the 255-character column). `Generate<TRequest>` starts with the request type full name, then the namespace and the declared values (choice 11), each formatted per choice 12; an unsupported property or part type is a `Left` with `inbox.idempotency_property_invalid`. Per-type accessors are compiled once and cached.
 4. `IdempotencyKeyErrorCodes.cs`: the two codes of Design Choice 6.
 5. `PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Messaging.json`, `changelog.d/319-idempotency-keys.added.md`.
-6. Tests: `tests/Encina.UnitTests/Messaging/Inbox/IdempotencyKeyGeneratorTests.cs`, `tests/Encina.GuardTests/Messaging/Inbox/IdempotencyKeyGeneratorGuardTests.cs` (attribute names, null request), `tests/Encina.PropertyTests/Messaging/IdempotencyKeyPropertyTests.cs` (determinism; different parts give different keys), `tests/Encina.ContractTests/Messaging/IdempotencyKeyGeneratorContractTests.cs`.
+6. Tests: `tests/Encina.UnitTests/Messaging/Inbox/IdempotencyKeyGeneratorTests.cs`, `tests/Encina.GuardTests/Messaging/Inbox/IdempotencyKeyGeneratorGuardTests.cs` (attribute names, null request), `tests/Encina.PropertyTests/Messaging/IdempotencyKeyPropertyTests.cs` (determinism; different values of every supported type, including two dates that differ only in fractions of a second, give different keys; two types with equal values give different keys), `tests/Encina.ContractTests/Messaging/IdempotencyKeyGeneratorContractTests.cs`.
 
-Targets: `IdempotencyKeyGenerator.cs` unit 100, guard 40, property 70, contract 60; `IdempotencyKeyAttribute.cs` unit 100, guard 100; interface and constants 0 (no executable lines).
+This pull request is 11 files. Targets: `IdempotencyKeyGenerator.cs` unit 100, guard 20 (null argument checks and one valid call), property 70, contract 60; `IdempotencyKeyAttribute.cs` unit 100, guard 100; interface and constants unit 0, guard 0 (no executable lines).
 
 </details>
 
@@ -255,7 +317,9 @@ Targets: `IdempotencyKeyGenerator.cs` unit 100, guard 40, property 70, contract 
 CONTEXT: Encina.Messaging, .NET 10 / C# 14, nullable, Railway Oriented Programming. Issue #319 derives idempotency
 keys from declared request properties; docs/plans/idempotency-key-generator-implementation-plan-319.md.
 TASK: Add IdempotencyKeyAttribute, IIdempotencyKeyGenerator, IdempotencyKeyGenerator and the two error codes.
-KEY RULES: length-prefixed invariant-culture encoding; SHA-256; a bad property name is an error, never skipped; no
+Read the maintainer's answers to D2 and choices 8, 12 and 13 first.
+KEY RULES: length-prefixed invariant-culture encoding with the type name first; only the types of choice 12;
+SHA-256; a bad property name or type is an error, never skipped; zero names throw; no
 key, value or property content in any log; ADR-062 category on every new code; per-type reflection cached once.
 REFERENCE FILES: src/Encina.Messaging/Inbox/InboxPipelineBehavior.cs, src/Encina/Errors/ErrorCategory.cs,
 docs/plans/deduplication-strategies-implementation-plan-124.md
@@ -269,10 +333,10 @@ docs/plans/deduplication-strategies-implementation-plan-124.md
 <summary><strong>Tasks</strong></summary>
 
 1. `PropertyDeduplicationKeyResolver.cs`: `public sealed class PropertyDeduplicationKeyResolver<TRequest>(IIdempotencyKeyGenerator generator) : IDeduplicationKeyResolver<TRequest>`; returns the context key when present (Design Choice 3), otherwise the generated key; a null part is a `Left`.
-2. `IdempotencyKeyServiceCollectionExtensions.cs`: `AddEncinaPropertyIdempotencyKey<TRequest>(this IServiceCollection services)` and `AddEncinaPropertyIdempotencyKeys(this IServiceCollection services, params Assembly[] assemblies)`; validates attribute property names at registration; `TryAddSingleton` of the generator, `TryAddScoped` of the resolver.
-3. PublicAPI, manifest, changelog, `src/Encina.Messaging/README.md`, unit tests (including a DI test with `ValidateOnBuild` and `ValidateScopes`), guard test `tests/Encina.GuardTests/Messaging/Inbox/PropertyDeduplicationKeyResolverGuardTests.cs`.
+2. `IdempotencyKeyServiceCollectionExtensions.cs`: `AddEncinaPropertyIdempotencyKey<TRequest>(this IServiceCollection services)` and `AddEncinaPropertyIdempotencyKeys(this IServiceCollection services, params Assembly[] assemblies)`; validates attribute property names and types at registration, and under choice 4 A throws `InvalidOperationException` for a type with `[IdempotencyKey]` and no `[Deduplicate(Source = Custom)]`; `TryAddSingleton` of the generator, `TryAddScoped` of the resolver.
+3. PublicAPI, manifest, changelog, `src/Encina.Messaging/README.md`, unit tests (including a DI test with `ValidateOnBuild` and `ValidateScopes`, and one for each registration error), guard test `tests/Encina.GuardTests/Messaging/Inbox/PropertyDeduplicationKeyResolverGuardTests.cs`.
 
-Targets: the resolver unit 100, guard 30; the registration unit 100, guard 60.
+This pull request is 8 files. Targets: the resolver unit 100, guard 30; the registration unit 100, guard 30 (null arguments and one valid registration).
 
 </details>
 
@@ -312,6 +376,30 @@ REFERENCE FILES: tests/Encina.IntegrationTests/Messaging/InboxPipelineScenario.c
 
 </details>
 
+### Phase 4: Documentation (pull request 4, after Phase 2)
+
+<details>
+<summary><strong>Tasks</strong></summary>
+
+1. Via `docs-writer`: `docs/features/idempotency-keys.md` (the two attributes, supported property types, which key wins, tenant scope and when a producer-set key has none, with examples), its link in `docs/features/index.md`, and `docs/INVENTORY.md`.
+2. No ADR: the issue does not tick one and the decisions stay in this plan.
+
+This pull request is 3 files and touches no `src/` file.
+
+</details>
+
+<details>
+<summary><strong>Prompt for AI Agents — Phase 4</strong></summary>
+
+```text
+CONTEXT: issue #319 Phase 4; Phase 2 merged.
+TASK: Write the guide, link it, and update the inventory.
+KEY RULES: one Diataxis quadrant per page; every identifier verified in src/; no hand-typed figures.
+REFERENCE FILES: docs/features/index.md, docs/INVENTORY.md
+```
+
+</details>
+
 ---
 
 ## Research
@@ -347,7 +435,7 @@ REFERENCE FILES: tests/Encina.IntegrationTests/Messaging/InboxPipelineScenario.c
 | Production, new | 6 | Attribute, generator, codes, resolver, registration |
 | Production, modified | 0 | No existing behavior changes |
 | Tests | 16 | Unit, guard, property, contract, 11 integration files |
-| Docs and metadata | 6 | PublicAPI, manifest, changelog, README |
+| Docs and metadata | 9 | PublicAPI, manifest, changelog, README, guide, feature index, inventory |
 
 ---
 
@@ -361,9 +449,10 @@ PROJECT CONTEXT: Encina, .NET 10 / C# 14, pre-1.0, Railway Oriented Programming;
 IRequestContext.IdempotencyKey. #124 adds the custom key resolver seam.
 
 IMPLEMENTATION OVERVIEW: PR1 attribute and generator, PR2 resolver on the #124 seam and registration, PR3 the
-derived-key scenario on the 10 database providers.
+derived-key scenario on the 10 database providers, PR4 the guide.
 
-KEY PATTERNS: fail closed on a missing property or tenant; length-prefixed SHA-256; keys never logged; opt-in.
+KEY PATTERNS: fail closed on a missing property or tenant; length-prefixed SHA-256 with the type name; closed list
+of property types; keys never logged; opt-in.
 
 REFERENCE FILES: src/Encina.Messaging/Inbox/InboxPipelineBehavior.cs,
 docs/plans/deduplication-strategies-implementation-plan-124.md
@@ -387,7 +476,7 @@ docs/plans/deduplication-strategies-implementation-plan-124.md
 | 8 | Transactions | ❌ | No data change |
 | 9 | Idempotency | ✅ | Core purpose |
 | 10 | Multi-Tenancy | ✅ | Tenant in the hashed scope through #124 |
-| 11 | Module Isolation | ❌ | Module-scoped message ids are #761 |
+| 11 | Module Isolation | ⏭️ | Deferred by the issue; module-scoped message ids are #761 |
 | 12 | Audit Trail | ❌ | No compliance event |
 
 ## Prerequisites & Dependencies
@@ -400,5 +489,5 @@ docs/plans/deduplication-strategies-implementation-plan-124.md
 
 ## Next Steps
 
-1. The maintainer answers D1 to D3 and the pending choices 4 and 10.
+1. The maintainer answers D1 to D3 and the pending choices 4, 8, 10, 12 and 13.
 2. Open pull request 1; it does not wait for #124.
