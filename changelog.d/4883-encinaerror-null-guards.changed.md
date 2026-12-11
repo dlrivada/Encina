@@ -1,0 +1,2 @@
+- DomainEventDispatchError, DeadLetterContext, DomainEventDispatchException and the Hangfire EncinaJobFailedException and EncinaJobPermanentFailureException now reject a null EncinaError with ArgumentNullException (#4883).
+- DeadLetterOrchestrator no longer checks context.Error for null, because a DeadLetterContext can no longer hold a null error (#4883).

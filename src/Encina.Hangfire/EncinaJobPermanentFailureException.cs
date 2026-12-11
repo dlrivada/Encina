@@ -88,7 +88,12 @@ public sealed class EncinaJobPermanentFailureException : Exception
     /// </summary>
     public string ErrorCode { get; }
 
-    private static string ResolveCode(EncinaError error) => error.GetCode().IfNone(UnknownCode);
+    // Runs first in the base(...) call, so a null error surfaces as ArgumentNullException("error").
+    private static string ResolveCode(EncinaError error)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        return error.GetCode().IfNone(UnknownCode);
+    }
 
     // Only the cause's type travels: Hangfire's FailedState persists the full exception chain
     // (including every inner exception's Message) in its own storage as ExceptionDetails, and
