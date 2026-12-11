@@ -3,7 +3,6 @@ using System.Reflection;
 using Encina.Messaging.DeadLetter;
 using Encina.MongoDB;
 using Encina.MongoDB.DeadLetter;
-using LanguageExt;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -16,6 +15,7 @@ using MongoDB.Driver.Core.Connections;
 using MongoDB.Driver.Core.Servers;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
+using static Encina.UnitTests.Messaging.DeadLetter.DeadLetterStoreAssertions;
 
 namespace Encina.UnitTests.MongoDB.DeadLetter;
 
@@ -79,7 +79,7 @@ public sealed class DeadLetterStoreMongoDBTests
     [Fact]
     public async Task Writes_UseTheUtcInstantOfTheProviderNotItsLocalTime()
     {
-        _time.SetLocalTimeZone(TimeZoneInfo.CreateCustomTimeZone("plus5", TimeSpan.FromHours(5), "plus5", "plus5"));
+        _time.SetLocalTimeZone(TimeZoneInfo.CreateCustomTimeZone("plus0517", new TimeSpan(5, 17, 0), "plus0517", "plus0517"));
         var update = ArrangeUpdate(matched: 1);
         FilterDefinition<DeadLetterMessage>? deleted = null;
         _collection.DeleteManyAsync(Arg.Do<FilterDefinition<DeadLetterMessage>>(f => deleted = f), Arg.Any<CancellationToken>())
@@ -132,6 +132,8 @@ public sealed class DeadLetterStoreMongoDBTests
         var exception = await Should.ThrowAsync<OperationCanceledException>(call);
 
         exception.CancellationToken.ShouldBe(token);
+        // The cancellation came from the driver call, not from a check in front of it.
+        _collection.ReceivedCalls().ShouldHaveSingleItem();
     }
 
     #endregion
@@ -152,7 +154,7 @@ public sealed class DeadLetterStoreMongoDBTests
 
         var result = await _store.AddAsync(message, cts.Token);
 
-        RightOf(result).ShouldBeTrue();
+        Right(result).ShouldBeTrue();
         inserted.ShouldBeSameAs(message);
         await _collection.Received(1).InsertOneAsync(
             message, Arg.Any<InsertOneOptions>(), cts.Token);
@@ -176,7 +178,7 @@ public sealed class DeadLetterStoreMongoDBTests
 
         var result = await _store.AddAsync(foreign);
 
-        RightOf(result).ShouldBeTrue();
+        Right(result).ShouldBeTrue();
         inserted.ShouldNotBeNull();
         inserted.ShouldNotBeSameAs(source);
         inserted.ToBsonDocument().ShouldBe(source.ToBsonDocument());
@@ -191,7 +193,7 @@ public sealed class DeadLetterStoreMongoDBTests
 
         var result = await _store.AddAsync(NewMessage());
 
-        RightOf(result).ShouldBeFalse();
+        Right(result).ShouldBeFalse();
     }
 
     [Fact]
@@ -230,7 +232,7 @@ public sealed class DeadLetterStoreMongoDBTests
 
         var result = await _store.GetAsync(message.Id);
 
-        var option = RightOf(result);
+        var option = Right(result);
         option.IsSome.ShouldBeTrue();
         option.IfSome(m => m.ShouldBeSameAs(message));
         Render(capture.Filter!).ShouldBe(IdFilter(message.Id));
@@ -244,7 +246,7 @@ public sealed class DeadLetterStoreMongoDBTests
 
         var result = await _store.GetAsync(Guid.NewGuid());
 
-        RightOf(result).IsNone.ShouldBeTrue();
+        Right(result).IsNone.ShouldBeTrue();
     }
 
     [Fact]
@@ -274,7 +276,7 @@ public sealed class DeadLetterStoreMongoDBTests
 
         var result = await _store.GetMessagesAsync(skip: 5, take: 20);
 
-        RightOf(result).ToList().ShouldBe([first, second]);
+        Right(result).ToList().ShouldBe([first, second]);
         Render(capture.Filter!).ShouldBe(new BsonDocument());
         capture.Options!.Skip.ShouldBe(5);
         capture.Options.Limit.ShouldBe(20);
@@ -424,7 +426,7 @@ public sealed class DeadLetterStoreMongoDBTests
 
         var result = await _store.GetCountAsync(new DeadLetterFilter { SourcePattern = "Inbox" });
 
-        RightOf(result).ShouldBe(7);
+        Right(result).ShouldBe(7);
         Render(sent!).ShouldBe(new BsonDocument("sourcePattern", "Inbox"));
     }
 
@@ -440,7 +442,7 @@ public sealed class DeadLetterStoreMongoDBTests
 
         var result = await _store.GetCountAsync();
 
-        RightOf(result).ShouldBe(0);
+        Right(result).ShouldBe(0);
         Render(sent!).ShouldBe(new BsonDocument());
     }
 
@@ -469,7 +471,7 @@ public sealed class DeadLetterStoreMongoDBTests
 
         var result = await _store.TryClaimForReplayAsync(id, staleBefore);
 
-        RightOf(result).ShouldBeTrue();
+        Right(result).ShouldBeTrue();
         Render(capture.Filter!).ShouldBe(new BsonDocument
         {
             { "_id", id.ToString() },
@@ -505,7 +507,7 @@ public sealed class DeadLetterStoreMongoDBTests
 
         var result = await _store.TryClaimForReplayAsync(Guid.NewGuid(), FakeNow.UtcDateTime);
 
-        RightOf(result).ShouldBeFalse();
+        Right(result).ShouldBeFalse();
     }
 
     [Fact]
@@ -530,7 +532,7 @@ public sealed class DeadLetterStoreMongoDBTests
 
         var result = await _store.MarkAsReplayedAsync(id, "success");
 
-        RightOf(result).ShouldBeTrue();
+        Right(result).ShouldBeTrue();
         Render(capture.Filter!).ShouldBe(new BsonDocument { { "_id", id.ToString() }, { "replayedAtUtc", BsonNull.Value } });
         Render(capture.Update!).ShouldBe(new BsonDocument("$set", new BsonDocument
         {
@@ -546,7 +548,7 @@ public sealed class DeadLetterStoreMongoDBTests
 
         var result = await _store.MarkAsReplayedAsync(Guid.NewGuid(), "success");
 
-        RightOf(result).ShouldBeFalse();
+        Right(result).ShouldBeFalse();
     }
 
     [Fact]
@@ -576,7 +578,7 @@ public sealed class DeadLetterStoreMongoDBTests
 
         var result = await _store.DeleteAsync(id, cts.Token);
 
-        RightOf(result).ShouldBe(expected);
+        Right(result).ShouldBe(expected);
         Render(sent!).ShouldBe(IdFilter(id));
         await _collection.Received(1).DeleteOneAsync(Arg.Any<FilterDefinition<DeadLetterMessage>>(), cts.Token);
     }
@@ -605,7 +607,7 @@ public sealed class DeadLetterStoreMongoDBTests
 
         var result = await _store.DeleteManyAsync(new DeadLetterFilter { ErrorCode = "x" });
 
-        RightOf(result).ShouldBe(3);
+        Right(result).ShouldBe(3);
         Render(sent!).ShouldBe(new BsonDocument("errorCode", "x"));
     }
 
@@ -633,7 +635,7 @@ public sealed class DeadLetterStoreMongoDBTests
 
         var result = await _store.DeleteExpiredAsync();
 
-        RightOf(result).ShouldBe(2);
+        Right(result).ShouldBe(2);
         Render(sent!).ShouldBe(ExpiredFilter(FakeNow.UtcDateTime));
         _time.Advance(TimeSpan.FromHours(1));
         await _store.DeleteExpiredAsync();
@@ -778,14 +780,6 @@ public sealed class DeadLetterStoreMongoDBTests
         var registry = BsonSerializer.SerializerRegistry;
         return sort.Render(new RenderArgs<DeadLetterMessage>(registry.GetSerializer<DeadLetterMessage>(), registry));
     }
-
-    private static T RightOf<T>(Either<EncinaError, T> result)
-        => result.Match(Right: value => value, Left: error => throw new InvalidOperationException($"Expected Right, got {error.GetCode()}"));
-
-    private static string CodeOf<T>(Either<EncinaError, T> result)
-        => result.Match(
-            Right: _ => throw new InvalidOperationException("Expected Left, got Right"),
-            Left: error => error.GetCode().IfNone(string.Empty));
 
     private static MongoWriteException DuplicateKeyException() => WriteException(ServerErrorCategory.DuplicateKey);
 

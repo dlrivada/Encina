@@ -9,8 +9,9 @@ using Shouldly;
 namespace Encina.GuardTests.MongoDB.DeadLetter;
 
 /// <summary>
-/// Pins the <see cref="ArgumentException.ParamName"/> of every argument check of the MongoDB dead letter store
-/// and factory. A violation must be rejected before any driver call.
+/// Pins the <see cref="ArgumentException.ParamName"/> of every argument check of the MongoDB dead letter store.
+/// A violation must be rejected before any driver call. The factory check is in
+/// <c>DeadLetterMessageFactoryGuardTests</c>.
 /// </summary>
 public sealed class DeadLetterStoreMongoDBGuardTests
 {
@@ -52,12 +53,21 @@ public sealed class DeadLetterStoreMongoDBGuardTests
         _collection.ReceivedCalls().ShouldBeEmpty();
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    public async Task AddAsync_NullOrEmptySourceMessageId_NamesTheProperty(string? sourceMessageId)
+    [Fact]
+    public async Task AddAsync_NullSourceMessageId_NamesTheProperty()
     {
-        var message = new DeadLetterMessage { SourceMessageId = sourceMessageId! };
+        var message = new DeadLetterMessage { SourceMessageId = null! };
+
+        (await Should.ThrowAsync<ArgumentNullException>(() => _store.AddAsync(message)))
+            .ParamName.ShouldBe("message.SourceMessageId");
+
+        _collection.ReceivedCalls().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AddAsync_EmptySourceMessageId_NamesTheProperty()
+    {
+        var message = new DeadLetterMessage { SourceMessageId = string.Empty };
 
         (await Should.ThrowAsync<ArgumentException>(() => _store.AddAsync(message)))
             .ParamName.ShouldBe("message.SourceMessageId");
@@ -87,6 +97,7 @@ public sealed class DeadLetterStoreMongoDBGuardTests
     [Theory]
     [InlineData(-1, 10, "skip")]
     [InlineData(0, 0, "take")]
+    [InlineData(0, -5, "take")]
     [InlineData(0, DeadLetterStoreLimits.MaxPageSize + 1, "take")]
     public async Task GetMessagesAsync_SkipOrTakeOutOfRange_NamesTheParameter(int skip, int take, string paramName)
     {
@@ -96,13 +107,21 @@ public sealed class DeadLetterStoreMongoDBGuardTests
         _collection.ReceivedCalls().ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task MarkAsReplayedAsync_NullResult_NamesTheParameter()
+    {
+        (await Should.ThrowAsync<ArgumentNullException>(() => _store.MarkAsReplayedAsync(Guid.NewGuid(), null!)))
+            .ParamName.ShouldBe("replayResult");
+
+        _collection.ReceivedCalls().ShouldBeEmpty();
+    }
+
     [Theory]
-    [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public async Task MarkAsReplayedAsync_BlankResult_NamesTheParameter(string? replayResult)
+    public async Task MarkAsReplayedAsync_BlankResult_NamesTheParameter(string replayResult)
     {
-        (await Should.ThrowAsync<ArgumentException>(() => _store.MarkAsReplayedAsync(Guid.NewGuid(), replayResult!)))
+        (await Should.ThrowAsync<ArgumentException>(() => _store.MarkAsReplayedAsync(Guid.NewGuid(), replayResult)))
             .ParamName.ShouldBe("replayResult");
 
         _collection.ReceivedCalls().ShouldBeEmpty();
@@ -115,8 +134,4 @@ public sealed class DeadLetterStoreMongoDBGuardTests
 
         _collection.ReceivedCalls().ShouldBeEmpty();
     }
-
-    [Fact]
-    public void FactoryCreate_NullData_NamesTheParameter()
-        => Should.Throw<ArgumentNullException>(() => new DeadLetterMessageFactory().Create(null!)).ParamName.ShouldBe("data");
 }
