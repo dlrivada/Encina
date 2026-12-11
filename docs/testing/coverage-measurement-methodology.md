@@ -194,15 +194,15 @@ The per-file targets are summarised as target attainment (next subsection) and s
 `--check-targets` (#1651) judges the per-file targets of the package manifests against the measured Cobertura data and tells you which targets a run does not meet. Two workflows call it, report-only: `ci-full.yml` runs `--check-targets --require-all-flags` after the weighted report on the full run (findings in the job summary, `check-targets.json` uploaded with the coverage-report artifact), and `ci.yml` runs a diff-aware `coverage-targets` job (`--check-targets --files-from <files the PR touches>`) on PRs that touch `src/`. Neither uses `--enforce` yet and the job is not part of `ci-result`; flipping to `--enforce` and adding the job to `ci-result` is the planned follow-up tracked by #1651. Run it locally after the measurement commands above, from the repository root.
 
 ```powershell
-dotnet run --file .github/scripts/coverage-report.cs -- --check-targets [--files-from <list>] [--enforce] [--require-all-flags] [--input <dir>] [--output <dir>]
+dotnet run --file .github/scripts/coverage-report.cs -- --check-targets [--files-from <list>] [--enforce] [--require-all-flags] [--input <dir>] [--output <dir>] [--manifest <dir>]
 ```
 
 | Argument | Effect |
-|---|---|
+| --- | --- |
 | `--enforce` | Exit 1 when there is any finding. Without it the mode is report-only: it prints the findings and exits 0. |
 | `--require-all-flags` | Every flag is required to have data for each target, as in the nightly run. Without it, only flags that have a Cobertura file in the run are required, so a pull request that ran only the unit tests is not failed for the guard targets. |
-| `--files-from <list>` | A text file with one repository path per line (the files a pull request touches). Adds the touched-file checks (`no-targets`, `dropped-path`) and writes `<output>/pr-coverage-comment.md` with the "Per-file targets" rows of the touched `src/` files. Given without a value, the script prints an error and exits 1, so the touched-file check can never be switched off by accident. |
-| `--input <dir>`, `--output <dir>` | The Cobertura folder (default `artifacts/test-results`) and the output folder (default `artifacts/coverage`), as in the report mode. |
+| `--files-from <list>` | A text file with one repository path per line (the files a pull request touches). Adds the touched-file checks (`no-targets`, `dropped-path`) and writes `<output>/pr-coverage-comment.md` with the "Per-file targets" rows of the touched `src/` files, only when the input directory exists and the list has at least one `src/` C# path the filter can read. Given without a value, or with a value that starts with `--`, the script prints an error and exits 1, so the touched-file check can never be switched off by accident. Once the arguments are accepted, a `pr-coverage-comment.md` left in the output folder by an earlier run is removed, so it is never read as current. |
+| `--input <dir>`, `--output <dir>` | The Cobertura folder (default `artifacts/test-results`) and the output folder (default `artifacts/coverage`), as in the report mode. The next flag is never taken as the value: given without one, the script prints an error and exits 1. The same applies to `--manifest <dir>`. |
 
 Rules of the mode:
 
@@ -214,14 +214,14 @@ Rules of the mode:
 Finding kinds:
 
 | Kind | Meaning | Emitted when |
-|---|---|---|
+| --- | --- | --- |
 | `below-target` | A file is below the target of a flag. | The measured value is lower than the target, whether or not the flag is in the run list. |
 | `no-data` | A target has no coverage data. | The flag has a Cobertura file in the run but none for the file, or `--require-all-flags` is set and the flag has no data. A target of 0 never needs data. |
 | `parse-error` | A Cobertura file could not be read. | The file failed to parse; recorded in every mode, because the flag it belongs to cannot be vouched for. |
 | `no-targets` | A touched file has no per-file target. | With `--files-from`, a touched `src/` file that still exists has no entry in the `targets` of its package manifest. A deleted file is not reported. |
-| `dropped-path` | A touched path could not be checked. | With `--files-from`, a touched `src/` C# path contains characters other than ASCII letters, digits and `. / - _ +`, so the filter drops it. The finding gives the number of such paths and never echoes them. |
-| `no-manifest` | The manifests cannot vouch for anything. | No manifest was loaded, or at least one did not parse. |
-| `no-coverage` | There is nothing to judge. | No Cobertura file of a known flag was found while targets exist, or the input directory is missing. |
+| `dropped-path` | A touched path could not be checked. | With `--files-from`, a line names a `src/` C# file in a form the filter cannot read: quoted, with a leading `./` or `/`, with an upper-case `.CS` or `SRC/`, containing `..`, or, in a path that starts with `src/` and ends in `.cs`, with characters other than ASCII letters, digits and `. / - _ +`. Surrounding spaces are trimmed and backslashes read as `/` first. The finding gives the 1-based line numbers in the touched-file list and never echoes the paths. |
+| `no-manifest` | The manifests cannot vouch for anything. | No manifest was loaded, or at least one did not parse. A manifest whose `package` or `files` is missing or `null`, or that is the JSON literal `null`, counts as one that did not parse. |
+| `no-coverage` | There is nothing to judge. | No Cobertura file of a known flag was found while targets exist, or the input directory is missing. A missing input directory gives this as the only finding. |
 
 To verify the script's own logic without repository data, run `dotnet run --file .github/scripts/coverage-report.cs -- --self-test`; it asserts the finding rules and the exact fields of `check-targets.json`. To exercise the modes end to end against fixture manifests and Cobertura files (the finding kinds, the exit codes and the rewrite of a stale `check-targets.json`), run the fixture self-test (`ci.yml` runs it in the `coverage-citations` job):
 
