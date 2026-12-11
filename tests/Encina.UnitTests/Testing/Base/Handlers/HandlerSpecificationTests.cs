@@ -1,5 +1,5 @@
 using Encina.Testing.Handlers;
-using Encina.UnitTests.Testing.Base.TestFixtures;
+using Encina.UnitTests.Testing.TestFixtures;
 using static LanguageExt.Prelude;
 
 namespace Encina.UnitTests.Testing.Base.Handlers;
