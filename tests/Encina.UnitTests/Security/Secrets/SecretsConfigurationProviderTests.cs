@@ -375,8 +375,8 @@ public sealed class SecretsConfigurationProviderTests : IDisposable
         // Act: the failing reload must not escape the timer callback
         Should.NotThrow(() => clock.Advance(ReloadInterval));
 
-        // Assert: logged once with EventId 5151, message redacted, previous data kept
-        var record = logs.Collector.GetSnapshot().Where(r => r.Id.Id == 5151).ShouldHaveSingleItem();
+        // Assert: logged once with EventId 50351, message redacted, previous data kept
+        var record = logs.Collector.GetSnapshot().Where(r => r.Id.Id == 50351).ShouldHaveSingleItem();
         record.Level.ShouldBe(LogLevel.Error);
         var logged = record.Exception.ShouldBeOfType<RedactedException>();
         logged.ToString().ShouldContain(nameof(InvalidOperationException));
@@ -489,7 +489,7 @@ public sealed class SecretsConfigurationProviderTests : IDisposable
         Should.NotThrow(() => clock.Advance(ReloadInterval));
 
         // Assert
-        logs.Collector.GetSnapshot().Where(r => r.Id.Id == 5151).ShouldHaveSingleItem();
+        logs.Collector.GetSnapshot().Where(r => r.Id.Id == 50351).ShouldHaveSingleItem();
     }
 
     [Fact]
