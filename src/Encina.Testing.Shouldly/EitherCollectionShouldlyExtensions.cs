@@ -44,24 +44,53 @@ public static class EitherCollectionShouldlyExtensions
         string? customMessage = null)
     {
         var resultList = results.ToList();
-        var errors = resultList
-            .Select((r, i) => (Index: i, Result: r))
-            .Where(x => x.Result.IsLeft)
-            .ToList();
+        var errors = IndexedWhere(resultList, static r => r.IsLeft);
 
         if (errors.Count > 0)
         {
-            var errorDetails = string.Join(", ", errors.Select(e =>
-                $"[{e.Index}]: {e.Result.Match(Right: _ => "", Left: err => err?.ToString() ?? "null")}"));
+            var errorDetails = DescribeIndexed(errors, static r => DescribeLeft(r));
 
             throw new ShouldAssertException(
                 customMessage ?? $"Expected all results to be success but {errors.Count} of {resultList.Count} were errors: {errorDetails}");
         }
 
-        return resultList.Select(r => r.Match(
-            Right: v => v,
-            Left: _ => throw new InvalidOperationException(UnreachableMessage))).ToList();
+        return UnwrapRights(resultList);
     }
+
+    private static List<(int Index, Either<TLeft, TRight> Result)> IndexedWhere<TLeft, TRight>(
+        List<Either<TLeft, TRight>> resultList,
+        Func<Either<TLeft, TRight>, bool> predicate)
+        => resultList
+            .Select((r, i) => (Index: i, Result: r))
+            .Where(x => predicate(x.Result))
+            .ToList();
+
+    private static string DescribeIndexed<TLeft, TRight>(
+        List<(int Index, Either<TLeft, TRight> Result)> items,
+        Func<Either<TLeft, TRight>, string> describe)
+        => string.Join(", ", items.Select(x => $"[{x.Index}]: {describe(x.Result)}"));
+
+    private static string DescribeLeft<TLeft, TRight>(Either<TLeft, TRight> either)
+        => either.Match(Right: _ => "", Left: err => err?.ToString() ?? "null");
+
+    private static string DescribeRight<TLeft, TRight>(Either<TLeft, TRight> either)
+        => either.Match(Right: v => v?.ToString() ?? "null", Left: _ => "");
+
+    private static TRight UnwrapRight<TLeft, TRight>(Either<TLeft, TRight> either)
+        => either.Match(
+            Right: v => v,
+            Left: _ => throw new InvalidOperationException(UnreachableMessage));
+
+    private static TLeft UnwrapLeft<TLeft, TRight>(Either<TLeft, TRight> either)
+        => either.Match(
+            Right: _ => throw new InvalidOperationException(UnreachableMessage),
+            Left: e => e);
+
+    private static List<TRight> UnwrapRights<TLeft, TRight>(IEnumerable<Either<TLeft, TRight>> items)
+        => items.Select(static r => UnwrapRight(r)).ToList();
+
+    private static List<TLeft> UnwrapLefts<TLeft, TRight>(IEnumerable<Either<TLeft, TRight>> items)
+        => items.Select(static r => UnwrapLeft(r)).ToList();
 
     /// <summary>
     /// Asserts that all results in the collection are successes (Right).
@@ -90,23 +119,17 @@ public static class EitherCollectionShouldlyExtensions
         string? customMessage = null)
     {
         var resultList = results.ToList();
-        var successes = resultList
-            .Select((r, i) => (Index: i, Result: r))
-            .Where(x => x.Result.IsRight)
-            .ToList();
+        var successes = IndexedWhere(resultList, static r => r.IsRight);
 
         if (successes.Count > 0)
         {
-            var successDetails = string.Join(", ", successes.Select(s =>
-                $"[{s.Index}]: {s.Result.Match(Right: v => v?.ToString() ?? "null", Left: _ => "")}"));
+            var successDetails = DescribeIndexed(successes, static r => DescribeRight(r));
 
             throw new ShouldAssertException(
                 customMessage ?? $"Expected all results to be errors but {successes.Count} of {resultList.Count} were successes: {successDetails}");
         }
 
-        return resultList.Select(r => r.Match(
-            Right: _ => throw new InvalidOperationException(UnreachableMessage),
-            Left: e => e)).ToList();
+        return UnwrapLefts(resultList);
     }
 
     /// <summary>
@@ -126,9 +149,7 @@ public static class EitherCollectionShouldlyExtensions
 
         if (success.IsRight)
         {
-            return success.Match(
-                Right: v => v,
-                Left: _ => throw new InvalidOperationException(UnreachableMessage));
+            return UnwrapRight(success);
         }
 
         throw new ShouldAssertException(
@@ -152,9 +173,7 @@ public static class EitherCollectionShouldlyExtensions
 
         if (error.IsLeft)
         {
-            return error.Match(
-                Right: _ => throw new InvalidOperationException(UnreachableMessage),
-                Left: e => e);
+            return UnwrapLeft(error);
         }
 
         throw new ShouldAssertException(
@@ -182,9 +201,7 @@ public static class EitherCollectionShouldlyExtensions
         actualCount.ShouldBe(expectedCount,
             customMessage ?? $"Expected {expectedCount} successes but found {actualCount} (of {resultList.Count} total)");
 
-        return successResults.Select(r => r.Match(
-            Right: v => v,
-            Left: _ => throw new InvalidOperationException(UnreachableMessage))).ToList();
+        return UnwrapRights(successResults);
     }
 
     /// <summary>
@@ -208,9 +225,7 @@ public static class EitherCollectionShouldlyExtensions
         actualCount.ShouldBe(expectedCount,
             customMessage ?? $"Expected {expectedCount} errors but found {actualCount} (of {resultList.Count} total)");
 
-        return errorResults.Select(r => r.Match(
-            Right: _ => throw new InvalidOperationException(UnreachableMessage),
-            Left: e => e)).ToList();
+        return UnwrapLefts(errorResults);
     }
 
     /// <summary>
@@ -223,12 +238,7 @@ public static class EitherCollectionShouldlyExtensions
     public static IReadOnlyList<TRight> GetSuccesses<TLeft, TRight>(
         this IEnumerable<Either<TLeft, TRight>> results)
     {
-        return results
-            .Where(r => r.IsRight)
-            .Select(r => r.Match(
-                Right: v => v,
-                Left: _ => throw new InvalidOperationException(UnreachableMessage)))
-            .ToList();
+        return UnwrapRights(results.Where(static r => r.IsRight));
     }
 
     /// <summary>
@@ -241,11 +251,6 @@ public static class EitherCollectionShouldlyExtensions
     public static IReadOnlyList<TLeft> GetErrors<TLeft, TRight>(
         this IEnumerable<Either<TLeft, TRight>> results)
     {
-        return results
-            .Where(r => r.IsLeft)
-            .Select(r => r.Match(
-                Right: _ => throw new InvalidOperationException(UnreachableMessage),
-                Left: e => e))
-            .ToList();
+        return UnwrapLefts(results.Where(static r => r.IsLeft));
     }
 }

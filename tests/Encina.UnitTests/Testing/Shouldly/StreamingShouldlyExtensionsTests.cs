@@ -345,6 +345,259 @@ public sealed class StreamingShouldlyExtensionsTests
 
     #endregion
 
+    #region Authorization Error Tests
+
+    private static EncinaError AuthError(string message = "denied") =>
+        EncinaErrors.Create("encina.authorization.denied", message);
+
+    private static EncinaError OtherError(string message = "other") =>
+        EncinaErrors.Create("orders.failed", message);
+
+    [Fact]
+    public async Task ShouldNotContainAuthorizationErrorsAsync_WhenNoAuthorizationErrors_Completes()
+    {
+        var stream = CreateStream(
+            Either<EncinaError, int>.Right(1),
+            Either<EncinaError, int>.Left(OtherError()));
+
+        await stream.ShouldNotContainAuthorizationErrorsAsync();
+    }
+
+    [Fact]
+    public async Task ShouldNotContainAuthorizationErrorsAsync_WhenAuthorizationError_ThrowsWithDetails()
+    {
+        var stream = CreateStream(
+            Either<EncinaError, int>.Left(AuthError("no access")));
+
+        var ex = await Assert.ThrowsAsync<ShouldAssertException>(
+            async () => await stream.ShouldNotContainAuthorizationErrorsAsync());
+
+        ex.Message.ShouldContain("Expected no authorization errors but found 1");
+        ex.Message.ShouldContain("no access");
+    }
+
+    [Fact]
+    public async Task ShouldNotContainAuthorizationErrorsAsync_WithCustomMessage_UsesMessage()
+    {
+        var stream = CreateStream(Either<EncinaError, int>.Left(AuthError()));
+
+        var ex = await Assert.ThrowsAsync<ShouldAssertException>(
+            async () => await stream.ShouldNotContainAuthorizationErrorsAsync("custom auth"));
+
+        ex.Message.ShouldContain("custom auth");
+    }
+
+    [Fact]
+    public async Task ShouldContainAuthorizationErrorAsync_WhenPresent_ReturnsFirst()
+    {
+        var auth = AuthError("first");
+        var stream = CreateStream(
+            Either<EncinaError, int>.Left(OtherError()),
+            Either<EncinaError, int>.Left(auth),
+            Either<EncinaError, int>.Left(AuthError("second")));
+
+        var error = await stream.ShouldContainAuthorizationErrorAsync();
+
+        error.ShouldBe(auth);
+    }
+
+    [Fact]
+    public async Task ShouldContainAuthorizationErrorAsync_WhenAbsent_Throws()
+    {
+        var stream = CreateStream(Either<EncinaError, int>.Left(OtherError()));
+
+        var ex = await Assert.ThrowsAsync<ShouldAssertException>(
+            async () => await stream.ShouldContainAuthorizationErrorAsync());
+
+        ex.Message.ShouldContain("Expected to find an authorization error but none was found");
+    }
+
+    [Fact]
+    public async Task ShouldContainAuthorizationErrorAsync_WithCustomMessage_UsesMessage()
+    {
+        var stream = CreateStream(Either<EncinaError, int>.Right(1));
+
+        var ex = await Assert.ThrowsAsync<ShouldAssertException>(
+            async () => await stream.ShouldContainAuthorizationErrorAsync("custom"));
+
+        ex.Message.ShouldContain("custom");
+    }
+
+    #endregion
+
+    #region ShouldContainValidationErrorForAsync Extra Tests
+
+    [Fact]
+    public async Task ShouldContainValidationErrorForAsync_WhenMetadataHasPropertyName_ReturnsError()
+    {
+        var error = EncinaErrors.Create(
+            "validation.failed",
+            ErrorCategory.Validation,
+            "Something is wrong",
+            details: new Dictionary<string, object?> { ["PropertyName"] = "Email" });
+        var stream = CreateStream(Either<EncinaError, int>.Left(error));
+
+        var found = await stream.ShouldContainValidationErrorForAsync("email");
+
+        found.ShouldBe(error);
+    }
+
+    [Fact]
+    public async Task ShouldContainValidationErrorForAsync_WhenNoMatch_ThrowsWithPropertyName()
+    {
+        var stream = CreateStream(Either<EncinaError, int>.Right(1));
+
+        var ex = await Assert.ThrowsAsync<ShouldAssertException>(
+            async () => await stream.ShouldContainValidationErrorForAsync("Email"));
+
+        ex.Message.ShouldContain("validation error for property 'Email'");
+    }
+
+    #endregion
+
+    #region ShouldAllHaveErrorCodeAsync Tests
+
+    [Fact]
+    public async Task ShouldAllHaveErrorCodeAsync_WhenAllMatch_ReturnsErrors()
+    {
+        var stream = CreateStream(
+            Either<EncinaError, int>.Left(OtherError("a")),
+            Either<EncinaError, int>.Left(OtherError("b")));
+
+        var errors = await stream.ShouldAllHaveErrorCodeAsync("orders.failed");
+
+        errors.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task ShouldAllHaveErrorCodeAsync_WhenCodeDiffers_Throws()
+    {
+        var stream = CreateStream(
+            Either<EncinaError, int>.Left(OtherError()),
+            Either<EncinaError, int>.Left(AuthError()));
+
+        await Assert.ThrowsAsync<ShouldAssertException>(
+            async () => await stream.ShouldAllHaveErrorCodeAsync("orders.failed"));
+    }
+
+    [Fact]
+    public async Task ShouldAllHaveErrorCodeAsync_WhenNotAllErrors_Throws()
+    {
+        var stream = CreateStream(Either<EncinaError, int>.Right(1));
+
+        await Assert.ThrowsAsync<ShouldAssertException>(
+            async () => await stream.ShouldAllHaveErrorCodeAsync("orders.failed"));
+    }
+
+    #endregion
+
+    #region First Item Tests
+
+    [Fact]
+    public async Task FirstShouldBeSuccessAsync_WhenFirstIsSuccess_ReturnsValue()
+    {
+        var stream = CreateStream(Either<string, int>.Right(5), Either<string, int>.Left("x"));
+
+        (await stream.FirstShouldBeSuccessAsync()).ShouldBe(5);
+    }
+
+    [Fact]
+    public async Task FirstShouldBeSuccessAsync_WhenFirstIsError_Throws()
+    {
+        var stream = CreateStream(Either<string, int>.Left("x"), Either<string, int>.Right(5));
+
+        await Assert.ThrowsAsync<ShouldAssertException>(
+            async () => await stream.FirstShouldBeSuccessAsync());
+    }
+
+    [Fact]
+    public async Task FirstShouldBeSuccessAsync_WhenEmpty_Throws()
+    {
+        var stream = CreateStream<string, int>();
+
+        var ex = await Assert.ThrowsAsync<ShouldAssertException>(
+            async () => await stream.FirstShouldBeSuccessAsync());
+
+        ex.Message.ShouldContain("the stream was empty");
+    }
+
+    [Fact]
+    public async Task FirstShouldBeErrorAsync_WhenFirstIsError_ReturnsError()
+    {
+        var stream = CreateStream(Either<string, int>.Left("boom"), Either<string, int>.Right(1));
+
+        (await stream.FirstShouldBeErrorAsync()).ShouldBe("boom");
+    }
+
+    [Fact]
+    public async Task FirstShouldBeErrorAsync_WhenFirstIsSuccess_Throws()
+    {
+        var stream = CreateStream(Either<string, int>.Right(1));
+
+        await Assert.ThrowsAsync<ShouldAssertException>(
+            async () => await stream.FirstShouldBeErrorAsync());
+    }
+
+    [Fact]
+    public async Task FirstShouldBeErrorAsync_WhenEmpty_ThrowsWithCustomMessage()
+    {
+        var stream = CreateStream<string, int>();
+
+        var ex = await Assert.ThrowsAsync<ShouldAssertException>(
+            async () => await stream.FirstShouldBeErrorAsync("custom empty"));
+
+        ex.Message.ShouldContain("custom empty");
+    }
+
+    #endregion
+
+    #region Empty Tests
+
+    [Fact]
+    public async Task ShouldBeEmptyAsync_WhenEmpty_Completes()
+    {
+        await CreateStream<string, int>().ShouldBeEmptyAsync();
+    }
+
+    [Fact]
+    public async Task ShouldBeEmptyAsync_WhenItems_ThrowsWithCount()
+    {
+        var stream = CreateStream(Either<string, int>.Right(1), Either<string, int>.Right(2));
+
+        var ex = await Assert.ThrowsAsync<ShouldAssertException>(
+            async () => await stream.ShouldBeEmptyAsync());
+
+        ex.Message.ShouldContain("Expected empty stream but found 2 items");
+    }
+
+    [Fact]
+    public async Task ShouldNotBeEmptyAsync_WhenItems_ReturnsThem()
+    {
+        var stream = CreateStream(Either<string, int>.Right(1));
+
+        (await stream.ShouldNotBeEmptyAsync()).Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ShouldNotBeEmptyAsync_WhenEmpty_Throws()
+    {
+        var ex = await Assert.ThrowsAsync<ShouldAssertException>(
+            async () => await CreateStream<string, int>().ShouldNotBeEmptyAsync());
+
+        ex.Message.ShouldContain("Expected non-empty stream but it was empty");
+    }
+
+    [Fact]
+    public async Task ShouldNotBeEmptyAsync_WhenEmptyWithCustomMessage_UsesMessage()
+    {
+        var ex = await Assert.ThrowsAsync<ShouldAssertException>(
+            async () => await CreateStream<string, int>().ShouldNotBeEmptyAsync("custom"));
+
+        ex.Message.ShouldContain("custom");
+    }
+
+    #endregion
+
     #region Helpers
 
     private static async IAsyncEnumerable<Either<TLeft, TRight>> CreateStream<TLeft, TRight>(

@@ -42,16 +42,32 @@ public static class EitherShouldlyExtensions
         this Either<TLeft, TRight> either,
         string? customMessage = null)
     {
-        var errorMessage = either.Match(
-            Right: _ => string.Empty,
-            Left: e => e?.ToString() ?? "null");
+        var errorMessage = DescribeLeft(either);
 
         either.IsRight.ShouldBeTrue(customMessage ?? $"Expected success (Right) but got error (Left): {errorMessage}");
 
-        return either.Match(
+        return UnwrapRight(either);
+    }
+
+    private static string DescribeLeft<TLeft, TRight>(Either<TLeft, TRight> either)
+        => either.Match(
+            Right: _ => string.Empty,
+            Left: e => e?.ToString() ?? "null");
+
+    private static string DescribeRight<TLeft, TRight>(Either<TLeft, TRight> either)
+        => either.Match(
+            Right: v => v?.ToString() ?? "null",
+            Left: _ => string.Empty);
+
+    private static TRight UnwrapRight<TLeft, TRight>(Either<TLeft, TRight> either)
+        => either.Match(
             Right: value => value,
             Left: _ => throw new InvalidOperationException("Unreachable"));
-    }
+
+    private static TLeft UnwrapLeft<TLeft, TRight>(Either<TLeft, TRight> either)
+        => either.Match(
+            Right: _ => throw new InvalidOperationException("Unreachable"),
+            Left: error => error);
 
     /// <summary>
     /// Asserts that the result is a success (Right) with the expected value.
@@ -152,15 +168,11 @@ public static class EitherShouldlyExtensions
         this Either<TLeft, TRight> either,
         string? customMessage = null)
     {
-        var successMessage = either.Match(
-            Right: v => v?.ToString() ?? "null",
-            Left: _ => string.Empty);
+        var successMessage = DescribeRight(either);
 
         either.IsLeft.ShouldBeTrue(customMessage ?? $"Expected error (Left) but got success (Right): {successMessage}");
 
-        return either.Match(
-            Right: _ => throw new InvalidOperationException("Unreachable"),
-            Left: error => error);
+        return UnwrapLeft(either);
     }
 
     /// <summary>
