@@ -427,12 +427,16 @@ function Invoke-PriorityJudgementMigration {
         elseif ($ModelOutDir -and (Test-Path (Join-Path $ModelOutDir "$($e.number).json")) -and (Test-Path (Join-Path $ModelOutDir "$($e.number).meta.json"))) {
             # Only an output made for this very input counts (its sidecar inputHash is that of the current text, or
             # of the same text as cp850 mojibake); otherwise a stale output could seed a wrong effort.
-            $meta = Get-Content (Join-Path $ModelOutDir "$($e.number).meta.json") -Raw | ConvertFrom-Json
-            $inputText = Get-JudgeInputText -IssueRecord $i
-            if ([string]$meta.inputHash -in @((Get-BodyHash -Body $inputText), (Get-BodyHash -Body (Get-PriorityCp850Mojibake -Text $inputText)))) {
-                $parsed = ConvertFrom-PriorityModelJson -Text (Get-Content (Join-Path $ModelOutDir "$($e.number).json") -Raw)
-                if (Test-PriorityModelScores -Parsed $parsed) { $modelEffort = [ordered]@{ score = [double]$parsed.effort.score; why = [string]$parsed.effort.why } }
+            # An unreadable sidecar or output (a run killed mid-write) leaves the effort null instead of stopping the run.
+            try {
+                $meta = Get-Content (Join-Path $ModelOutDir "$($e.number).meta.json") -Raw | ConvertFrom-Json
+                $inputText = Get-JudgeInputText -IssueRecord $i
+                if ([string]$meta.inputHash -in @((Get-BodyHash -Body $inputText), (Get-BodyHash -Body (Get-PriorityCp850Mojibake -Text $inputText)))) {
+                    $parsed = ConvertFrom-PriorityModelJson -Text (Get-Content (Join-Path $ModelOutDir "$($e.number).json") -Raw)
+                    if (Test-PriorityModelScores -Parsed $parsed) { $modelEffort = [ordered]@{ score = [double]$parsed.effort.score; why = [string]$parsed.effort.why } }
+                }
             }
+            catch { $modelEffort = $null }
         }
         $scores = [ordered]@{}; $why = [ordered]@{}; $source = [ordered]@{}
         foreach ($k in 'importance', 'regulatory', 'transversality', 'method', 'effort') {
