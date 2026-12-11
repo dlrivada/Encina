@@ -72,17 +72,21 @@ The table above routes *roles* between the local model and Claude. Within the Cl
 
 | Agent | Model / effort | Role | Writes? |
 |---|---|---|---|
-| `pr-watcher` | Haiku 4.5 / low | Watches a PR and reports each failed check, bot review and the merge as they happen. Superseded for routine watching by `tools/ai/watch-pr-events.ps1` run as a background monitor, which costs no model tokens; keep the agent for PRs whose events need judgement to triage | No |
+| `pr-watcher` | Haiku 4.5 / low | Judgement only: spawned for a PR whose events need triage, and then reports each failed check, bot review and the merge. Routine watching is `tools/ai/watch-pr-events.ps1` run as a background monitor, which costs no model tokens | No |
 | `ci-diagnoser` | Sonnet 5 / medium | Root-causes one failed job or test and proposes the minimal fix | No |
-| `site-steward` | Haiku 4.5 / low | Checks every published site and feed in `tools/ai/sites.json`, prepares the control board's `dash/*`/`stats/*` snapshots, and drafts a tracking-issue comment or a new issue file for each failure | Yes (only `artifacts/site-health/**`) |
-| `mechanical-fixer` | Sonnet 5 / low | Executes an already-decided change in a given worktree, verifies, commits | Yes (in its worktree) |
+| `site-steward` | Haiku 4.5 / low | Checks every published site and feed in `tools/ai/sites.json` with scripts, prepares the control board's `dash/*`/`stats/*` snapshots, and has the local model draft a tracking-issue comment or a new issue file for each failure | Yes (only `artifacts/site-health/**`) |
+| `mechanical-fixer` | Haiku 4.5 / low | Executes an already-decided change in a given worktree, verifies, commits | Yes (in its worktree) |
 | `adversarial-reviewer` | Opus 5 / high | SDD Adversarial Reviewer: verified findings against spec, providers, cross-cutting rule, tests, API and claims | No |
 | `decision-extractor` | Sonnet 5 / high | Read-only extractor of every implicit choice in one issue (and its plan): defaults, error semantics, storage, public names, behaviour on missing context, dependencies, ordering, retention. Writes the decision register `artifacts/decisions/<issue>.md` with each choice classed Trivial, Settled (with a verifiable citation) or Dilemma, and never decides a Dilemma (#2470) | Yes (only `artifacts/decisions/<issue>.md`, never pushes/comments/opens) |
 | `pr-reviewer` | Sonnet 5 / high (Opus only for security, personal-data or unusually large-diff PRs, passed by the orchestrator) | CodeRabbit-style review of a *published* PR against `AGENTS.md`, `CLAUDE.md`, the `path_instructions` of `.coderabbit.yaml` and its linked issue's acceptance criteria; fallback for when CodeRabbit is unavailable or rate-limited (#1447). Distinct from `adversarial-reviewer`, which reviews a pre-push diff against a closed brief | Yes (only `artifacts/pr-review/**`, never pushes/comments/opens) |
 | `remediation-drafter` | Sonnet / high | Remediation stage of the SPEC-003 audit pipeline (#1572): writes one remediation issue draft per non-duplicate finding group from the manifest `audit-draft-remediation.ps1 -Prepare` produced, and `stages/remediation.md` | Yes (the remediation drafts and its stage file, never code) |
 | `issue-worker` | Sonnet 5 / medium (Opus when the root cause is unknown) | Implements one issue from the orchestrator's brief in a pre-created worktree, verifies, reports | Yes (in its worktree, never pushes) |
 
-Decided mechanical edits go to the local model (`local-ai-task` skill) when they are bulk/low-risk drafts, and to `mechanical-fixer` when they must be applied and verified in a worktree.
+Since 2026-12-11 (maintainer order, [#5079](https://github.com/dlrivada/Encina/issues/5079)) small work is routed as follows, within the reliability rule of §3:
+
+- **Text work** goes to the free local model by default, not to Claude Haiku: drafts, digests, summaries, classification, board assessments, and comment and issue bodies (`local-ai-task` skill).
+- **A decided step that only needs a command** (post an approved comment from a body file, add a label, close an issue or pull request with a comment) runs through the deterministic script `tools/ai/gh-post.ps1`, which calls no model: `-Action comment|add-label|close-with-comment`, with `-WhatIf` to print the requests without sending them. It uses REST only, its repository is fixed to `dlrivada/Encina`, and it refuses the labels reserved for the maintainer. In a session marked as orchestrator, the delegation guard's messages for a denied `gh` comment or close point to it; the agents that carry the `block-worker-publish` hook are blocked from running it.
+- **Claude exceptions**, because the local model cannot run tools: `mechanical-fixer` (an already-decided edit that must be applied and verified in a worktree), `site-steward` (the checks are scripts and the local model writes the drafts) and `pr-watcher` (judgement only). While the local model is switched off, the stand-in route of §8 drafts on Haiku.
 
 ---
 

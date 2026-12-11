@@ -136,10 +136,12 @@ The paid tier is itself layered. The main session runs on the most capable model
 
 | Agent | Model / effort | Role | Writes? |
 |---|---|---|---|
-| `pr-watcher` | Haiku, low | Reports each failed check, bot review and the merge of a pull request as they happen | No |
+| `pr-watcher` | Haiku, low | Judgement only: triages a pull request's failed checks and bot findings when a script's one-line events are not enough | No |
 | `ci-diagnoser` | Sonnet, medium | Root-causes one failed job or test and proposes the minimal fix | No |
-| `mechanical-fixer` | Sonnet, low | Executes an already-decided change in its own worktree, verifies, commits | Yes, own worktree only |
+| `mechanical-fixer` | Haiku, low | Executes an already-decided change in its own worktree, verifies, commits | Yes, own worktree only |
 | `adversarial-reviewer` | Opus, high | The Adversarial Reviewer of section 2.2 | No |
+
+Text work does not go to these agents by default: since 2026-12-11 the free local model drafts it, and a decided comment, label or close is posted by the script `tools/ai/gh-post.ps1`, which uses no model ([#5079](https://github.com/dlrivada/Encina/issues/5079), [`ai-task-routing.md`](ai-task-routing.md) §4).
 
 Below all of them sits a watcher that costs no model tokens at all: a script that polls GitHub and emits one line per event (a failed check, a bot reply, a merge), which the main session reacts to (section 6.2).
 
@@ -210,7 +212,7 @@ Almost none of that wall time was spent writing code. It was CI (about 40 minute
 
 ### 6.2 Watch by events, never by reports
 
-The first pull-request watcher was an Opus agent asked to "watch and report at the end". It cost 125,000 tokens for 35 minutes of polling and reported a failing check and a bot review after the maintainer had already seen both on the screen (agent usage recorded in the session; the resulting rule is stated in [`.claude/agents/README.md`](../../.claude/agents/README.md)). The replacement is now three versioned scripts under `tools/ai/`, none costing a model token: `watch-pr-events.ps1` polls one named pull request and emits one line per event (`CHECK-FAIL`, `REVIEW-COMMENT`, `ISSUE-COMMENT`, `REVIEW`, `CHECKS-DONE`, `PR-MERGED`/`PR-CLOSED`); `watch-open-prs.ps1` polls every open pull request of the repository and emits `PR #n CHECK-FAIL`, `PR #n NEW-THREAD` and `PR #n MERGED`/`CLOSED`; `watch-worktrees.ps1` polls the worktrees under `.claude/worktrees/` and emits `STALLED`, `RESUMED` and `REMOVED` when one stops changing. The main session reacts to each event within minutes; model-backed agents are used only when a log needs a diagnosis. A second Opus watcher used for the rest of the day consumed 168,000 tokens for two hours; the same job now goes to the Haiku `pr-watcher` (#1099).
+The first pull-request watcher was an Opus agent asked to "watch and report at the end". It cost 125,000 tokens for 35 minutes of polling and reported a failing check and a bot review after the maintainer had already seen both on the screen (agent usage recorded in the session; the resulting rule is stated in [`.claude/agents/README.md`](../../.claude/agents/README.md)). The replacement is now three versioned scripts under `tools/ai/`, none costing a model token: `watch-pr-events.ps1` polls one named pull request and emits one line per event (`CHECK-FAIL`, `REVIEW-COMMENT`, `ISSUE-COMMENT`, `REVIEW`, `CHECKS-DONE`, `PR-MERGED`/`PR-CLOSED`); `watch-open-prs.ps1` polls every open pull request of the repository and emits `PR #n CHECK-FAIL`, `PR #n NEW-THREAD` and `PR #n MERGED`/`CLOSED`; `watch-worktrees.ps1` polls the worktrees under `.claude/worktrees/` and emits `STALLED`, `RESUMED` and `REMOVED` when one stops changing. The main session reacts to each event within minutes; model-backed agents are used only when a log needs a diagnosis. A second Opus watcher used for the rest of the day consumed 168,000 tokens for two hours; the job then moved to a Haiku `pr-watcher` (#1099). Today routine watching is the `watch-pr-events.ps1` script, and `pr-watcher` is spawned only when a pull request's events need judgement ([#5079](https://github.com/dlrivada/Encina/issues/5079)).
 
 ### 6.3 What the free model actually saves
 

@@ -811,7 +811,7 @@ A review of the 2026-09-22 and 2026-09-23 sessions (about 20 PRs and 40 issues r
 The maintainer approved these defaults to keep the cost of the agent system low and measurable:
 
 - Workers (`issue-worker`, `docs-writer`) run on Sonnet; Opus only when the brief carries a one-line justification (an unknown root cause, a design-heavy task). `adversarial-reviewer` runs on Sonnet too, and the orchestrator passes Opus only for security, personal-data or design-changing PRs. `mechanical-fixer` and `pr-watcher` run on Haiku. Each model now has a stated effort; see the routing note below.
-- The local model (llama-server, which the orchestrator starts at the beginning of a session) takes drafts, classification and summaries through the `local-ai-task` skill, but only where it is reliable (standing rule 4 below).
+- The local model (llama-server, which the orchestrator starts at the beginning of a session) takes drafts, classification and summaries through the `local-ai-task` skill, but only where it is reliable (standing rule 4 below). Since 2026-12-11 (#5079) it, not Claude Haiku, is the default for the text work listed in the routing update below, where it is reliable.
 - Briefs stay small: the fixed part of the `worker-brief` skill plus a closed variable part, so a worker finishes within its turn limit; a resume re-reads the whole context it had already paid for.
 - Since #2734 the `record-agent-usage` SubagentStop hook (`.claude/hooks/record-agent-usage.ps1`, wired in `.claude/settings.json`) appends one line per stopped subagent, of any session or worktree, to the main checkout's `artifacts/agent-usage/ledger.csv` with the same columns (`timestampUtc,agent,task,model,subagentTokens,notes`); agents no longer write it by hand, and the main session's own usage is not a subagent and is not recorded. The ledger measures the savings of delegation and model choice, so the effect of these choices shows in the numbers.
 
@@ -829,6 +829,14 @@ The maintainer approved these defaults to keep the cost of the agent system low 
 | `adversarial-reviewer`, `issue-auditor`, `audit-verifier` | Sonnet | high |
 
 The orchestrator may raise the model or the effort for one spawn through the per-spawn `effort` parameter (Claude Code 2.1.292 or later). The agent definitions set the default with the frontmatter key `effort` (`low`, `medium`, `high`, `xhigh` or `max`), and the environment variable `CLAUDE_CODE_EFFORT_LEVEL` overrides both.
+
+**Routing update (2026-12-11, [#5079](https://github.com/dlrivada/Encina/issues/5079)).** The maintainer ordered the free local model, not Claude Haiku, to be the default for text work. The Haiku rows above stay for the cases that need tools or judgement:
+
+- Drafts, digests, summaries, classification, board assessments, and comment and issue bodies go to the local model.
+- A decided step that only needs a command (post an approved comment from a body file, add a label, close an issue or pull request with a comment) runs through the deterministic script `tools/ai/gh-post.ps1`, with no model: `-Action comment|add-label|close-with-comment` (`-WhatIf` only prints the requests), REST only, repository fixed to `dlrivada/Encina`, maintainer-only labels refused. In a session marked as orchestrator, the delegation guard's messages for a denied `gh` comment or close point to it; the agents that carry the `block-worker-publish` hook are blocked from running it.
+- The local model cannot run tools, so the documented Claude exceptions are `mechanical-fixer` (already-decided edits), `site-steward` (checks are scripts, drafts by the local model) and `pr-watcher` (judgement only; routine watching is `tools/ai/watch-pr-events.ps1`). While the local model is switched off, the stand-in route drafts on Haiku ([`ai-task-routing.md`](ai-task-routing.md) §8).
+
+The current routing is described in [`ai-task-routing.md`](ai-task-routing.md) §4.
 
 ### Standing rules from the maintainer (2026-09 and 2026-10)
 
