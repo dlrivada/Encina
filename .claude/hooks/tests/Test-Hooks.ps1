@@ -6445,7 +6445,10 @@ The fluent builder chain described in the documentation is fictional. The parame
         Invoke-HookCase $orchestrator (@{ tool_name = $Tool; cwd = $Cwd; tool_input = @{ command = $Command } } | ConvertTo-Json -Compress) $Expected "#4001 $Label"
     }
     Invoke-Score4001 "$run4001 -Issue 3973" 0 '-Issue <n> is allowed'
-    Invoke-Score4001 "$run4001 -All -Resume" 0 '-All -Resume is allowed'
+    Invoke-Score4001 "$run4001 -All -FullCollect" 0 '-All -FullCollect is allowed'
+    # #5040: a full re-judge is not a routine run; the text rule decides, and it denies this script.
+    Invoke-Score4001 "$run4001 -All -RejudgeAll -Force" 2 '-All -RejudgeAll -Force is not sanctioned (text rule)'
+    Invoke-Score4001 "$run4001 -All -Resume" 2 'the removed -Resume is not sanctioned (text rule)'
     Invoke-Score4001 "pwsh -File $score4001 -issue 4771" 0 'without -NoProfile, parameter in lower case, is allowed'
     Invoke-Score4001 "$run4001 -All -Limit 15 -NoCollect -DryRun 2>&1 | Select-Object -Last 20" 0 'the other safe switches piped into Select-Object are allowed'
     Invoke-Score4001 "Set-Location '$repo'; $run4001 -Issue 1; $run4001 -Issue 2" 0 'Set-Location to the root then two runs is allowed'
