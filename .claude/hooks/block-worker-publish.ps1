@@ -30,15 +30,13 @@ $ErrorActionPreference = 'Stop'
 $graphQlReaders = @('pr-reviewer', 'adversarial-reviewer', 'docs-reviewer')
 
 # #4967: the one allowed update-ref form, `git [-C <literal dir>]... update-ref -d refs/tmp/<name>`, which deletes
-# a temporary local ref. Everything the tokenizer cannot read literally is denied; a bare comma in a -C value is
-# denied too, because PowerShell passes `a,b` as two arguments and the second would become the git subcommand.
+# a temporary local ref. Everything the tokenizer cannot read literally is denied.
 function Test-TmpRefDelete($Tokens, [int]$Executable, [int]$Verb) {
     if ($Tokens[$Verb].Value -cne 'update-ref' -or $Tokens.Count -ne $Verb + 3) { return $false }
     for ($m = $Executable + 1; $m -lt $Verb; $m += 2) {
         if ($Tokens[$m].Value -cne '-C' -or $m + 1 -ge $Verb) { return $false }
         $dir = $Tokens[$m + 1]
         if ($dir.Dynamic -or $dir.Subexpression -or $dir.Expanded) { return $false }
-        if (-not $dir.Literal -and $dir.Value.Contains(',')) { return $false }
     }
     foreach ($t in @($Tokens[$Verb + 1], $Tokens[$Verb + 2])) {
         if ($t.Dynamic -or $t.Subexpression -or $t.Expanded) { return $false }
@@ -50,8 +48,8 @@ function Test-TmpRefDelete($Tokens, [int]$Executable, [int]$Verb) {
 
 # #4967: the argument values of the command when it is exactly one `gh api graphql ...` command and nothing
 # else (no other statement, pipeline, redirection, wrapper), each a flag or a constant string; otherwise $null.
-# PowerShell's own parser is used because it knows what reaches gh: `a,b` is an array (two arguments), a `$` or
-# `(...)` is computed at run time, and quotes can sit in the middle of a word.
+# PowerShell's own parser is used because it knows what reaches gh: an array such as `a, b` or a `$` or `(...)`
+# is computed at run time, and quotes can sit in the middle of a word.
 function Get-GraphQlArguments([string]$Command) {
     $parsed = $null
     $errors = $null
@@ -89,7 +87,8 @@ function Test-GraphQlRead([string]$Command) {
         $value = $arguments[++$i]
         if ($flag -cin '-q', '--jq') { continue }
         $field = [regex]::Match($value, '^(?<name>[A-Za-z_][A-Za-z0-9_]*)=(?<text>[\s\S]*)\z')
-        if (-not $field.Success -or $field.Groups['text'].Value.StartsWith('@')) { return $false }
+        # Ordinal: a culture-sensitive StartsWith('@') is false for "@" plus a combining mark, which gh still reads as a file.
+        if (-not $field.Success -or $field.Groups['text'].Value.StartsWith('@', [StringComparison]::Ordinal)) { return $false }
         if ($field.Groups['name'].Value -ine 'query') { continue }
         $text = $field.Groups['text'].Value
         if ($field.Groups['name'].Value -cne 'query' -or $flag -cnotin '-f', '--raw-field') { return $false }

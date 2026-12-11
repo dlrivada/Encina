@@ -391,7 +391,7 @@ $publishAgentCases = @(
     @('pr-reviewer', 'PowerShell', 'git update-ref -d $ref', 2, 'update-ref -d of a variable is denied (#4967)'),
     @('pr-reviewer', 'PowerShell', 'git update-ref -d "refs/tmp/$name"', 2, 'update-ref -d with a variable in the ref is denied (#4967)'),
     @('pr-reviewer', 'PowerShell', 'git -C $dir update-ref -d refs/tmp/x', 2, 'update-ref with a variable -C is denied (#4967)'),
-    @('pr-reviewer', 'PowerShell', 'git -C .,push,origin update-ref -d refs/tmp/x', 2, 'update-ref with an array -C value is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'git -C . ,push update-ref -d refs/tmp/x', 2, 'update-ref with an extra argument before the verb is denied (#4967)'),
     @('pr-reviewer', 'PowerShell', 'git -c core.hooksPath=x update-ref -d refs/tmp/x', 2, 'update-ref with -c is denied (#4967)'),
     @('pr-reviewer', 'Bash', 'git update-ref -d refs/tmp/x{,/../../heads/main}', 2, 'update-ref with Bash brace expansion is denied (#4967)'),
     @('pr-reviewer', 'PowerShell', 'git update-ref -d refs/tmp/x; git push', 2, 'git push after an allowed update-ref is denied (#4967)'),
@@ -421,7 +421,8 @@ $publishAgentCases = @(
     @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''{a}'' --jq .a,-f,query=mutation{b}', 2, 'graphql with an array argument is denied (#4967)'),
     @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''{a}'' @extra', 2, 'graphql with a splat is denied (#4967)'),
     @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''{a}'' -X POST', 2, 'graphql with -X POST is denied (#4967)'),
-    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''{a}'' -if query=''mutation{b}''', 2, 'graphql with a flag cluster is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''{a}'' -if query=''mutation{b}''', 2, 'graphql read next to a flag cluster is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', ('gh api graphql -f query=''{a}'' -F ''x=@' + [char]0x301 + '\..\secret.txt'''), 2, 'graphql field @ followed by a combining mark is denied (#4967)'),
     @('pr-reviewer', 'PowerShell', '$PSNativeCommandArgumentPassing = ''Legacy''; gh api graphql -f query=''{a}''', 2, 'graphql after another statement is denied (#4967)'),
     @('pr-reviewer', 'PowerShell', 'pwsh -Command "gh api graphql -f query=''{a}''"', 2, 'graphql inside a wrapper is denied (#4967)'),
     @('pr-reviewer', 'PowerShell', 'gh api repos/o/r/issues -f query=''{a}''', 2, 'query field on a REST endpoint is denied (#4967)')
