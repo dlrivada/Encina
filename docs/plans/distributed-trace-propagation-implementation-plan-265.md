@@ -87,7 +87,7 @@ The six planned transports carry the trace with their own instrumentation, each 
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) One public extraction method per package over the native message type; the application consumes with the native client and applies `TraceContextConsumer` (Phase 3)** | All 10 transports can honour ADR-054 D2 now; #1609's subscriptions call the same methods | Public API before Encina has a consumer in those packages |
+| **A) One public extraction method per package over the native message type; the application consumes with the native client and applies `TraceContextConsumer` (Phase 3)** | All 10 transports can honour [ADR-054](../architecture/adr/054-observability-conventions-and-trace-propagation.md) D2 now; #1609's subscriptions call the same methods | Public API before Encina has a consumer in those packages |
 | **B) Extend #1609 (or a follow-up) with trace extraction; #265 stays open until it ships** | No API without a built-in caller | The criterion "all 10 transports" waits for a large open item that excludes it today |
 
 **Chosen Option**: A (recommended, pending the maintainer)
@@ -160,7 +160,29 @@ Baggage can carry personal data. Neither the values nor the headers are ever log
 
 **Class**: Settled
 
-**Settled by**: ADR-054 D4 (no baggage propagation or persistence); `AGENTS.md` section 3
+**Settled by**: [ADR-054](../architecture/adr/054-observability-conventions-and-trace-propagation.md) D4 (no baggage propagation or persistence); `AGENTS.md` section 3
+
+</details>
+
+<details>
+<summary><strong>6. Trace of a recoverability dead letter</strong></summary>
+
+### Options Considered
+
+A recoverability dead letter has no source row. The #1164 plan serializes `FailedMessage.Originator` into its envelope without calling `MessageContextCapture`, and `Originator` (`PersistedRequestIdentity`) holds no trace.
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Recoverability dead letters carry no trace; the Phase 1 goal excludes them, and the gap joins the delayed retry and replay restore that #176 leaves to an issue file** | No change to the recoverability types of #1164; the delayed retry path restores no trace to capture today | An operator cannot follow such a dead letter back to its trace |
+| **B) Keep a `RequestTraceContext` beside `Originator` in `RecoverabilityContext`, `FailedMessage` and `SerializableRecoverabilityContext`, and pass it to `Serialize` in `AddFromFailedMessageAsync` and in the `DeadLetterContext` of `DelayedRetryProcessor.CaptureDeadLetterAsync`** | Every dead letter row holds the originating trace, including after delayed retries | More public members and files than Phase 1, in code #1164 changes |
+
+**Chosen Option**: A (recommended, pending the maintainer)
+
+### Rationale
+
+#265 accepts on the transport chain, which does not pass through a recoverability dead letter. B wins if dead letters must be traceable in the first release.
+
+**Class**: Dilemma
 
 </details>
 
@@ -170,13 +192,13 @@ Order: Phases 1 to 3 are independent of each other; 4 needs all three; 5 needs 3
 
 ### Phase 1: Envelope fields and capture call (pull request 1)
 
-> **Goal**: an outbox, inbox, scheduled or dead letter row holds the writer's trace. Needs #1164 (envelope and writers), #176 phase 1, #186.
+> **Goal**: an outbox, inbox or scheduled row, and a dead letter row that is added directly or copied from a source row, holds the writer's trace. A recoverability dead letter does not (Design Choice 6). Needs #1164 (envelope and writers), #176 phase 1, #186.
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
 1. **Modify** `src/Encina.Messaging/ContextPropagation/MessageContextEnvelope.cs`: optional JSON properties `traceParent` and `traceState`; `Serialize(PersistedRequestIdentity identity, RequestTraceContext trace = default)`; `static RequestTraceContext ParseTrace(string? envelope)` (null, unreadable or invalid gives `RequestTraceContext.None` through `RequestTraceContext.TryParse`; never throws). Identity `Parse` is unchanged.
-2. **Modify** `ContextPropagation/MessageContextCapture.cs`: pass `MessageTraceCapture.Capture(context)` to `Serialize`; with no ambient context use `RequestTraceContext.FromActivity(Activity.Current)`. Every writer of #1164 calls this one function, so no writer changes.
+2. **Modify** `ContextPropagation/MessageContextCapture.cs`: pass `MessageTraceCapture.Capture(context)` to `Serialize`; with no ambient context use `RequestTraceContext.FromActivity(Activity.Current)`. The writers of #1164 that capture the ambient context call this one function, so they do not change; dead letters copied from a source row keep that row's envelope and its trace. The recoverability dead letter writer serializes `FailedMessage.Originator` instead and passes no trace (Design Choice 6).
 3. **Modify** `.github/coverage-manifest/Encina.Messaging.json`; changelog `265-trace-in-message-envelope.added.md` (through `mechanical-fixer`).
 4. Tests: `tests/Encina.UnitTests/Messaging/ContextPropagation/MessageContextEnvelopeTests.cs` (round trip, absent, invalid, no `baggage` property), a new `MessageContextCaptureTests.cs` beside it, `tests/Encina.PropertyTests/Messaging/ContextPropagation/MessageContextEnvelopeProperties.cs`, `tests/Encina.GuardTests/Messaging/ContextPropagation/MessageContextGuardTests.cs` (`ParseTrace(null)` returns `None`). 8 files.
 
@@ -188,6 +210,7 @@ Order: Phases 1 to 3 are independent of each other; 4 needs all three; 5 needs 3
 ```text
 CONTEXT: Encina (.NET 10, pre-1.0), issue #265, plan docs/plans/distributed-trace-propagation-implementation-plan-265.md.
 #1164, #176 phase 1 and #186 are merged. ADR-054 D1: the trace lives in the envelope; D4: no baggage.
+Recoverability dead letters carry no trace (Design Choice 6, unless the maintainer chose B).
 TASK: Add the two trace properties and ParseTrace to MessageContextEnvelope and call MessageTraceCapture from
 MessageContextCapture, with the tests, manifest and changelog of Phase 1.
 KEY RULES: No new column, interface member or EventId. A bad stored value never throws. Never log stored values.
@@ -205,9 +228,10 @@ REFERENCE FILES: src/Encina.Messaging/ContextPropagation/, Diagnostics/MessageTr
 
 1. **Modify** `src/Encina.Messaging/Outbox/OutboxProcessorBase.cs`: pass `MessageContextEnvelope.ParseTrace(message.ContextEnvelope)` to `MessagingTraceDispatch.StartConsumer(..., TraceDispatchKind.Publish, ...)`, with the `using` span around the whole dispatch (the restore and both the in-process and transport branches of #2385).
 2. **Modify** `src/Encina.Messaging/Scheduling/ScheduledMessageProcessor.cs` the same way (`Scheduled`).
-3. With no listener on the source, `StartConsumer` returns null and no `traceparent` is forwarded (ADR-054 settled point 7).
-4. **Modify** `.github/coverage-manifest/Encina.Messaging.json`; changelog `265-trace-restore-from-envelope.added.md` (`mechanical-fixer`).
-5. Tests: `tests/Encina.UnitTests/Messaging/Outbox/OutboxTraceRestoreTests.cs` (a stored trace gives a linked span; the fake transport publisher sees that span as `Activity.Current`), `tests/Encina.UnitTests/Messaging/Scheduling/ScheduledTraceRestoreTests.cs`. 6 files.
+3. With no listener on the source, `StartConsumer` returns null and no `traceparent` is forwarded ([ADR-054](../architecture/adr/054-observability-conventions-and-trace-propagation.md) settled point 7).
+4. **Modify** `src/Encina.Messaging/Diagnostics/MessagingTraceDispatch.cs`: when the stored context is valid, set the returned span's `TraceStateString` to its `TraceState`. The `ActivityLink` alone does not carry `tracestate` to the new trace, and with no ambient parent the span has none, so the injectors, which read `Activity.Current`, would drop it. Child spans such as the publish span inherit the value.
+5. **Modify** `.github/coverage-manifest/Encina.Messaging.json`; changelog `265-trace-restore-from-envelope.added.md` (`mechanical-fixer`).
+6. Tests: `tests/Encina.UnitTests/Messaging/Outbox/OutboxTraceRestoreTests.cs` (a stored trace gives a linked span; with no ambient parent, the fake transport publisher sees that span as `Activity.Current`, with the stored `tracestate`), `tests/Encina.UnitTests/Messaging/Scheduling/ScheduledTraceRestoreTests.cs`. 7 files.
 
 </details>
 
@@ -217,8 +241,10 @@ REFERENCE FILES: src/Encina.Messaging/ContextPropagation/, Diagnostics/MessageTr
 ```text
 CONTEXT: Issue #265 plan, phase 2. Phase 1, #176 phase 2, #1164 and #2385's OutboxProcessorBase change are merged.
 TASK: Feed the processor spans from MessageContextEnvelope.ParseTrace and keep the span open around every branch.
-KEY RULES: A Left from the transport still fails the delivery. ADR-054 D2: new trace with a link. CRAP 10 or less.
+KEY RULES: A Left from the transport still fails the delivery. ADR-054 D2: new trace with a link. The consumer
+span gets the stored tracestate as its TraceStateString (set in MessagingTraceDispatch). CRAP 10 or less.
 REFERENCE FILES: src/Encina.Messaging/Outbox/OutboxProcessorBase.cs, Scheduling/ScheduledMessageProcessor.cs,
+Diagnostics/MessagingTraceDispatch.cs,
 docs/plans/outbox-transport-publisher-implementation-plan-2385.md
 ```
 
@@ -231,17 +257,17 @@ docs/plans/outbox-transport-publisher-implementation-plan-2385.md
 <details>
 <summary><strong>Tasks</strong></summary>
 
-Each method has the shape `public static RequestTraceContext ExtractTraceContext(this <native> message, IContextPropagator propagator)` and delegates to `IContextPropagator.Extract` with a getter. A null message or propagator throws; absent or invalid headers give `RequestTraceContext.None`. The application passes the result to `TraceContextConsumer.StartConsumer` with the dispatch kind.
+Each method has the shape `public static RequestTraceContext ExtractTraceContext(this <native> message, IContextPropagator propagator)` and delegates to `IContextPropagator.Extract` with a getter. A null message or propagator throws; absent or invalid headers give `RequestTraceContext.None`. NATS is the one exception to the null-argument guard rule: its first argument is `NatsHeaders?`, where null means a message without headers, so it returns `None` and only a null propagator throws. The application passes the result to `TraceContextConsumer.StartConsumer` with the dispatch kind.
 
 | PR | New file | Native type | Note |
 |---|---|---|---|
 | 3 | `src/Encina.RabbitMQ/RabbitMQTraceContextExtensions.cs` | `IReadOnlyBasicProperties` | Header values arrive as `byte[]` |
 | 4 | `src/Encina.Kafka/KafkaTraceContextExtensions.cs` | `Confluent.Kafka.Headers` | Last value wins |
-| 5 | `src/Encina.NATS/NATSTraceContextExtensions.cs` | `NatsHeaders?` | No headers is valid: `None` |
+| 5 | `src/Encina.NATS/NATSTraceContextExtensions.cs` | `NatsHeaders?` | Null headers are valid and give `None` |
 | 6 | `src/Encina.AzureServiceBus/AzureServiceBusTraceContextExtensions.cs` | `ServiceBusReceivedMessage` | Application properties |
 | 7 | `src/Encina.AmazonSQS/AmazonSQSTraceContextExtensions.cs` | `Amazon.SQS.Model.Message` | XML docs: the receive request must ask for both names, and SNS delivery needs raw message delivery |
 
-Each pull request: the file, `.github/coverage-manifest/Encina.<T>.json`, changelog `265-<t>-trace-extraction.added.md`, and `<T>TraceContextExtensionsTests.cs` (UnitTests), `<T>TraceContextExtensionsGuardTests.cs` (GuardTests: both nulls plus a valid call), `<T>TraceContextExtensionsContractTests.cs` (ContractTests: reads the carrier the publisher of #725 writes). These packages have no PublicAPI files. 6 files each; #725 adds the ContractTests project references.
+Each pull request: the file, `.github/coverage-manifest/Encina.<T>.json`, changelog `265-<t>-trace-extraction.added.md`, and `<T>TraceContextExtensionsTests.cs` (UnitTests), `<T>TraceContextExtensionsGuardTests.cs` (GuardTests: both nulls plus a valid call; for NATS, null headers return `None` without throwing and a null propagator throws, with null and with non-null headers), `<T>TraceContextExtensionsContractTests.cs` (ContractTests: reads the carrier the publisher of #725 writes). These packages have no PublicAPI files. 6 files each; #725 adds the ContractTests project references.
 
 </details>
 
@@ -251,7 +277,8 @@ Each pull request: the file, `.github/coverage-manifest/Encina.<T>.json`, change
 ```text
 CONTEXT: Issue #265 plan, phase 3, one package per pull request. #132, #186 and #725's outbound are merged.
 TASK: Add ExtractTraceContext for the package's native received type, with unit, guard and contract tests.
-KEY RULES: Header names come from TraceContextHeaders of #132. No baggage. Nothing is logged.
+KEY RULES: Header names come from TraceContextHeaders of #132. No baggage. Nothing is logged. Null arguments throw,
+except NATS headers: null NatsHeaders? gives None (a null propagator still throws).
 REFERENCE FILES: src/Encina/Tracing/IContextPropagator.cs, the package's publisher, the plan of #725
 ```
 
@@ -268,7 +295,7 @@ REFERENCE FILES: src/Encina/Tracing/IContextPropagator.cs, the package's publish
 2. **Create** `CrossServiceTracePropagationIntegrationTests.cs` beside it: `[Collection("ADO-PostgreSQL")]`, `[Trait("Category", "Integration")]`, `[Trait("Database", "PostgreSQL")]`, `IClassFixture<RedisFixture>` (the one in `tests/Encina.TestInfrastructure/Fixtures/`), `IClassFixture<RabbitMqFixture>`, `ClearAllDataAsync()` in `InitializeAsync()`. The consumer is created under `ExecutionContext.SuppressFlow()`, so only broker bytes carry context. Tests:
    - `OutboxPublish_ThroughRedis_ConsumerSpanLinksBackToTheRequestTrace`: the row holds the request trace; the processor span is a new trace linked to it; publish is its child; the consumer span links to publish.
    - `OutboxPublish_ThroughRabbitMq_NativeConsumerLinksToThePublishSpan`: raw client read, `ExtractTraceContext`, `TraceContextConsumer`.
-   - `OutboxPublish_WithTraceState_PreservesItOnTheWire`.
+   - `OutboxPublish_WithTraceState_PreservesItOnTheWire`: the `tracestate` set on the request span reaches the broker header although the processor has no ambient parent (Phase 2, task 4).
    - `OutboxPublish_WithoutActiveSpan_DeliversWithoutFailure`.
    - `OutboxPublish_WithBaggageOnRequestSpan_NeverReachesRowBrokerOrSpanTags`.
 3. **Create** `tests/Encina.LoadTests/Observability/CrossServiceTracePropagation.md` and `tests/Encina.BenchmarkTests/Observability/CrossServiceTracePropagation.md` (`## Status: Not Implemented`: broker and database round trips dominate).
@@ -320,7 +347,7 @@ REFERENCE FILES: docs/plans/distributed-trace-propagation-implementation-plan-26
 | Standard | Content | Use |
 |---|---|---|
 | W3C Trace Context | `traceparent`, `tracestate` | Stored and wire values |
-| ADR-054 D1, D2, D4, D5 | Envelope storage, child or link rule, no baggage, release scope | Design and assertions |
+| [ADR-054](../architecture/adr/054-observability-conventions-and-trace-propagation.md) D1, D2, D4, D5 | Envelope storage, child or link rule, no baggage, release scope | Design and assertions |
 | GDPR Art. 5(1)(c), Art. 25 | Data minimisation | Two fields only |
 
 ### Existing Encina Infrastructure to Leverage
@@ -342,10 +369,10 @@ REFERENCE FILES: docs/plans/distributed-trace-propagation-implementation-plan-26
 
 | Category | Files | Notes |
 |---|---|---|
-| Phases 1 and 2 | 14 | 8 and 6 |
+| Phases 1 and 2 | 15 | 8 and 7 |
 | Phase 3 | 30 | 5 pull requests of 6 |
 | Phases 4 and 5 | 5 | Tests, justifications, guide |
-| **Total** | **49** | Each pull request under 15 files and 1500 lines |
+| **Total** | **50** | Each pull request under 15 files and 1500 lines |
 
 ### Coverage targets
 
@@ -357,6 +384,7 @@ Manifest entries are written in the same pull request. Existing targets and thos
 | `ContextPropagation/MessageContextCapture.cs` | 100 | 30 | 0 | 0 | 0 | As above; no invariant beyond the envelope's |
 | `Outbox/OutboxProcessorBase.cs` | 88 | 20 | 0 | 0 | 70 | No new interface or invariant |
 | `Scheduling/ScheduledMessageProcessor.cs` | 85 | 15 | 0 | 0 | 70 | As above |
+| `Diagnostics/MessagingTraceDispatch.cs` | 95 | 0 | 0 | 0 | 70 | Targets of #176 kept (internal type, no guard or contract surface, no invariant); integration is reached by the `tracestate` test of Phase 4 |
 | Each `*TraceContextExtensions.cs` (5) | 100 | 90 | 80 | 0 | 0 | No invariant beyond #132's round trip; the same pull request needs no broker (Phase 4 exercises RabbitMQ) |
 
 ## Combined AI Agent Prompts
@@ -402,5 +430,5 @@ All open on 2026-12-10: #177, #186 and #132; #1164; #176; #725; #2385. Each phas
 ## Next Steps
 
 1. When the plan merges, comment on #176, #1609 and #2385 with the seam table, so no sibling pull request assumes another one covers it.
-2. The maintainer answers Design Choices 1, 2 and 3 when work on #265 starts.
+2. The maintainer answers Design Choices 1, 2, 3 and 6 when work on #265 starts.
 3. Implement Phases 1 to 5; Phase 5 closes #265.
