@@ -391,8 +391,11 @@ function Invoke-TestScorer([string[]]$Arguments) {
 function New-TestIssue([int]$Number, [string]$Title, [string]$Body, [string[]]$Labels = @(), [string]$Milestone = 'v0.15.0') {
     return [ordered]@{ number = $Number; title = $Title; labels = @($Labels); milestone = $Milestone; createdAt = '2026-01-01T00:00:00Z'; updatedAt = '2026-12-01T00:00:00Z'; body = $Body; dependents = @() }
 }
-function Write-TestIssues([string]$Dir, [array]$Issues) {
-    [ordered]@{ issues = $Issues } | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $Dir 'artifacts/priority/issues.json') -Encoding utf8
+function Write-TestIssues([string]$Dir, [array]$Issues, [switch]$NoWatermark) {
+    # The watermark marks a cache written by the UTF-8 collect; the migration seeds only from such a cache (#5040).
+    $cache = [ordered]@{ issues = $Issues }
+    if (-not $NoWatermark) { $cache.collectWatermarkUtc = '2026-12-01T00:00:00Z' }
+    $cache | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $Dir 'artifacts/priority/issues.json') -Encoding utf8
 }
 function Get-TestEntry([string]$Dir, [int]$Number) {
     $s = Get-Content (Join-Path $Dir 'artifacts/priority/scores.json') -Raw | ConvertFrom-Json -DateKind String
@@ -518,6 +521,90 @@ Invoke-TestBlock 'migration' {
     Assert-True ($r.Out -match 'issue #7001: reused-fingerprint') 'migration: the seeded entry is reused by fingerprint'
     $store = Get-Content (Join-Path $prio 'judgements.json') -Raw | ConvertFrom-Json -AsHashtable -DateKind String
     Assert-Equal (Get-PriorityFingerprint -Title $accentTitle -Body $emojiBody) $store.issues['7001'].fingerprint 'migration: the seeded record has the fingerprint of the current text'
+}
+
+# --- Migration waits for a cache collected with the UTF-8 method (#5040 pre-PR review, finding 1) ------------
+Invoke-TestBlock 'migration needs the watermark' {
+    $adjDir = New-TestDir
+    $adjFile = Join-Path $adjDir 'adjustments.json'
+    Set-Content $adjFile '[]'
+    $body = "## Description`n`nPlain body.`n"
+    $sha = { param([string]$s) [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($s))) }
+    $scoresJson = [ordered]@{ ranked = @([ordered]@{
+                number = 7101; title = '[DEBT] Seedable'; bodyHash = (& $sha $body); judgedAtUtc = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+                scores = @{ importance = 77; regulatory = 11; transversality = 22; method = 33; effort = 44 }
+                why    = @{ importance = 'i'; regulatory = 'r'; transversality = 't'; method = 'm'; effort = 'e' }
+                source = @{ importance = 'model'; regulatory = 'model'; transversality = 'model'; method = 'model'; effort = 'model' }
+            }) } | ConvertTo-Json -Depth 8
+    foreach ($withWatermark in $false, $true) {
+        $dir = New-TestDir
+        $prio = Join-Path $dir 'artifacts/priority'
+        $common = @('-All', '-NoCollect', '-Root', $dir, '-AdjustmentsFile', $adjFile)
+        if ($withWatermark) { Write-TestIssues $dir @((New-TestIssue 7101 '[DEBT] Seedable' $body)) }
+        else { Write-TestIssues $dir @((New-TestIssue 7101 '[DEBT] Seedable' $body)) -NoWatermark }
+        Set-Content (Join-Path $prio 'scores.json') $scoresJson -Encoding utf8
+        $r = Invoke-TestScorer $common
+        $label = if ($withWatermark) { 'with the watermark' } else { 'without the watermark' }
+        if ($withWatermark) {
+            Assert-True ($r.Out -match 'migrated 1 of 1 scored entries' -and $r.Calls -eq 0) "migration: a cache $label is seeded, no model call"
+            Assert-True (Test-Path (Join-Path $prio 'judgements.json')) "migration: a cache $label writes judgements.json"
+        }
+        else {
+            Assert-True ($r.Out -notmatch 'migrated' -and $r.Out -match 'migration[^\r\n]*waits for a collection with the new method' -and $r.Calls -eq 1) "migration: a cache $label is not seeded and the issue is judged (calls $($r.Calls))"
+            Assert-True (-not (Test-Path (Join-Path $prio 'judgements.json'))) "migration: a cache $label creates no judgements.json"
+            Assert-True (-not (Test-Path (Join-Path $prio 'judgements.json.bak'))) "migration: a cache $label creates no judgements.json.bak"
+            $dry = Invoke-TestScorer ($common + '-DryRun')
+            Assert-True ($dry.Code -eq 0 -and -not (Test-Path (Join-Path $prio 'judgements.json'))) 'migration: -DryRun without the watermark writes no judgements.json'
+        }
+    }
+}
+
+# --- Migration bookkeeping and the model effort of checkbox entries (#5040 pre-PR review, findings 3 and 4) ----
+Invoke-TestBlock 'migration counts and checkbox effort' {
+    $dir = New-TestDir
+    $prio = Join-Path $dir 'artifacts/priority'
+    $adjFile = Join-Path $dir 'adjustments.json'
+    Set-Content $adjFile '[]'
+    $sha = { param([string]$s) [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($s))) }
+    $ticked = "## Effort Estimate`n- [x] Large`n"
+    $issue1 = New-TestIssue 7201 '[DEBT] Checkbox effort, fresh output' $ticked
+    $issue2 = New-TestIssue 7202 '[DEBT] Checkbox effort, stale output' $ticked
+    Write-TestIssues $dir @($issue1, $issue2)
+    $judgedAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+    $entry = {
+        param([int]$n, [string]$title)
+        [ordered]@{
+            number = $n; title = $title; bodyHash = (& $sha $ticked); judgedAtUtc = $judgedAt
+            scores = @{ importance = 77; regulatory = 11; transversality = 22; method = 33; effort = 100 }
+            why    = @{ importance = 'i'; regulatory = 'r'; transversality = 't'; method = 'm'; effort = 'Effort Estimate checkbox ticked' }
+            source = @{ importance = 'model'; regulatory = 'model'; transversality = 'model'; method = 'model'; effort = 'checkbox' }
+        }
+    }
+    [ordered]@{ ranked = @((& $entry 7201 $issue1.title), (& $entry 7202 $issue2.title), (& $entry 7203 '[DEBT] Gone from the cache')) } |
+        ConvertTo-Json -Depth 8 | Set-Content (Join-Path $prio 'scores.json') -Encoding utf8
+    $outDir = Join-Path $prio 'model-out'
+    New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+    foreach ($n in 7201, 7202) { Set-Content (Join-Path $outDir "$n.json") (Get-Content $stubReply -Raw) }
+    $inputText = "Title: $($issue1.title)`nLabels: `nMilestone: v0.15.0`n`nBody (first 4000 chars):`n$ticked"
+    $text2 = "Title: some other title`nLabels: `nMilestone: v0.15.0`n`nBody (first 4000 chars):`n$ticked"
+    Set-Content (Join-Path $outDir '7201.meta.json') ([ordered]@{ inputHash = (& $sha $inputText); rubricHash = 'x' } | ConvertTo-Json)
+    Set-Content (Join-Path $outDir '7202.meta.json') ([ordered]@{ inputHash = (& $sha $text2); rubricHash = 'x' } | ConvertTo-Json)
+    $r = Invoke-TestScorer @('-All', '-NoCollect', '-Root', $dir, '-AdjustmentsFile', $adjFile)
+    Assert-True ($r.Out -match 'migrated 2 of 3 scored entries; 0 left for judgement, 1 not in the cache') "migration: the log counts the entries missing from the cache (got: $(($r.Out -split "`n" | Where-Object { $_ -match 'migrated' }) -join ' '))"
+    $store = Get-Content (Join-Path $prio 'judgements.json') -Raw | ConvertFrom-Json -AsHashtable -DateKind String
+    Assert-Equal 60 $store.issues['7201'].modelEffort.score 'migration: a checkbox entry takes modelEffort from a model-out file whose inputHash matches'
+    Assert-True ($null -eq $store.issues['7202'].modelEffort) 'migration: a checkbox entry ignores a model-out file whose inputHash differs'
+}
+
+# --- -Force needs -RejudgeAll (#5040 pre-PR review, finding 2) -----------------------------------------------
+Invoke-TestBlock '-Force without -RejudgeAll' {
+    $dir = New-TestDir
+    $adjFile = Join-Path $dir 'adjustments.json'
+    Set-Content $adjFile '[]'
+    Write-TestIssues $dir @((New-TestIssue 7301 '[DEBT] Anything' 'body'))
+    $r = Invoke-TestScorer @('-All', '-NoCollect', '-Force', '-Root', $dir, '-AdjustmentsFile', $adjFile)
+    Assert-True ($r.Code -ne 0 -and $r.Out -match '-Force[^\r\n]*-RejudgeAll' -and $r.Calls -eq 0) '-Force: without -RejudgeAll the run stops with a clear message'
+    Assert-True (-not (Test-Path (Join-Path $dir 'artifacts/priority/scores.json'))) '-Force: the rejected run writes nothing'
 }
 
 # --- -Issue mode (#5040 C3, C6): upserts its judgement and re-applies adjustments.json to every entry --------
@@ -752,7 +839,7 @@ Assert-Equal 1 $script:modelCalls 'cache: a legacy output older than the rubric 
 $e2eRoot = Join-Path ([IO.Path]::GetTempPath()) ("priority-e2e-" + [guid]::NewGuid().ToString('N'))
 $e2ePrio = Join-Path $e2eRoot 'artifacts/priority'
 New-Item -ItemType Directory -Force -Path (Join-Path $e2ePrio 'model-out'), (Join-Path $e2ePrio 'model-in') | Out-Null
-[ordered]@{ issues = @($cacheIssue) } | ConvertTo-Json -Depth 6 | Set-Content (Join-Path $e2ePrio 'issues.json') -Encoding utf8
+[ordered]@{ collectWatermarkUtc = '2026-12-01T00:00:00Z'; issues = @($cacheIssue) } | ConvertTo-Json -Depth 6 | Set-Content (Join-Path $e2ePrio 'issues.json') -Encoding utf8
 Set-Content (Join-Path $e2ePrio 'model-out/5001.json') -Value $cacheJson -Encoding utf8
 Set-Content (Join-Path $e2ePrio 'model-in/5001.md') -Value $cacheIn -Encoding utf8
 [ordered]@{ inputHash = $inHash; rubricHash = $rubricHash } | ConvertTo-Json | Set-Content (Join-Path $e2ePrio 'model-out/5001.meta.json') -Encoding utf8

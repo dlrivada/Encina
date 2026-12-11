@@ -35,7 +35,12 @@
 # One-time migration: when neither judgements.json nor its .bak exists, the records are seeded from the ranked
 # entries of scores.json without any model call. An entry is seeded when its four non-effort criteria have
 # source 'model', its bodyHash and title match the current issue (directly or as the cp850 mojibake that #5040
-# found) and it was judged after the rubric's last commit. It also runs in -Issue mode.
+# found) and it was judged after the rubric's last commit. It also runs in -Issue mode. It runs only when
+# issues.json has collectWatermarkUtc (written by the UTF-8 collect), so fingerprints are never taken from mojibake
+# text; otherwise -All, -Issue and -DryRun skip it, create and save no judgements.json (the judgements stay in
+# model-out) and print that the migration waits for a collection with the new method.
+# For a checkbox-sourced entry, modelEffort comes from model-out/<n>.json only when its meta inputHash matches.
+# -Force without -RejudgeAll is rejected.
 #
 # Manual adjustments (#5040): tools/ai/priority/adjustments.json (-AdjustmentsFile), versioned in git and only
 # read here, holds { issue, delta, reason, by, atUtc } entries. total = round(baseTotal + label bonus +
@@ -392,11 +397,13 @@ function Invoke-PriorityJudgementMigration {
     <#
         .SYNOPSIS
         Seeds judgement records from the ranked entries of an existing scores.json, without any model call
-        (#5040 decision 8, C8). Returns @{ Issues = @{ '<n>' = record }; Migrated; Considered }.
+        (#5040 decision 8, C8). Returns @{ Issues = @{ '<n>' = record }; Migrated; Considered; NotInCache }.
+        The caller runs it only for a cache written by the UTF-8 collect (it has collectWatermarkUtc).
     #>
     param([Parameter(Mandatory)][string]$Path, [array]$Issues, $RubricChangedUtc, [string]$RubricHash, [string]$ModelOutDir)
     $records = @{}
-    if (-not (Test-Path $Path)) { return @{ Issues = $records; Migrated = 0; Considered = 0 } }
+    $notInCache = 0
+    if (-not (Test-Path $Path)) { return @{ Issues = $records; Migrated = 0; Considered = 0; NotInCache = 0 } }
     $data = Get-Content $Path -Raw | ConvertFrom-Json -DateKind String
     $current = @{}
     foreach ($i in @($Issues)) { if ($null -ne $i) { $current[[int]$i.number] = $i } }
@@ -406,7 +413,7 @@ function Invoke-PriorityJudgementMigration {
         if ($null -eq $e -or $e.unscored) { continue }
         $considered++
         $i = $current[[int]$e.number]
-        if ($null -eq $i) { continue }
+        if ($null -eq $i) { $notInCache++; continue }
         if (@('importance', 'regulatory', 'transversality', 'method' | Where-Object { [string]$e.source.$_ -ne 'model' }).Count -gt 0) { continue }
         $body = [string]$i.body
         $title = [string]$i.title
@@ -417,9 +424,15 @@ function Invoke-PriorityJudgementMigration {
         if (-not $judgedAt -or ($rubricChanged -and $judgedAt -le $rubricChanged)) { continue }
         $modelEffort = $null
         if ([string]$e.source.effort -eq 'model') { $modelEffort = [ordered]@{ score = [double]$e.scores.effort; why = [string]$e.why.effort } }
-        elseif ($ModelOutDir -and (Test-Path (Join-Path $ModelOutDir "$($e.number).json"))) {
-            $parsed = ConvertFrom-PriorityModelJson -Text (Get-Content (Join-Path $ModelOutDir "$($e.number).json") -Raw)
-            if (Test-PriorityModelScores -Parsed $parsed) { $modelEffort = [ordered]@{ score = [double]$parsed.effort.score; why = [string]$parsed.effort.why } }
+        elseif ($ModelOutDir -and (Test-Path (Join-Path $ModelOutDir "$($e.number).json")) -and (Test-Path (Join-Path $ModelOutDir "$($e.number).meta.json"))) {
+            # Only an output made for this very input counts (its sidecar inputHash is that of the current text, or
+            # of the same text as cp850 mojibake); otherwise a stale output could seed a wrong effort.
+            $meta = Get-Content (Join-Path $ModelOutDir "$($e.number).meta.json") -Raw | ConvertFrom-Json
+            $inputText = Get-JudgeInputText -IssueRecord $i
+            if ([string]$meta.inputHash -in @((Get-BodyHash -Body $inputText), (Get-BodyHash -Body (Get-PriorityCp850Mojibake -Text $inputText)))) {
+                $parsed = ConvertFrom-PriorityModelJson -Text (Get-Content (Join-Path $ModelOutDir "$($e.number).json") -Raw)
+                if (Test-PriorityModelScores -Parsed $parsed) { $modelEffort = [ordered]@{ score = [double]$parsed.effort.score; why = [string]$parsed.effort.why } }
+            }
         }
         $scores = [ordered]@{}; $why = [ordered]@{}; $source = [ordered]@{}
         foreach ($k in 'importance', 'regulatory', 'transversality', 'method', 'effort') {
@@ -436,8 +449,20 @@ function Invoke-PriorityJudgementMigration {
             lastSeenUpdatedAt = ConvertTo-PriorityUtcText $i.updatedAt
         }
     }
-    return @{ Issues = $records; Migrated = $records.Count; Considered = $considered }
+    return @{ Issues = $records; Migrated = $records.Count; Considered = $considered; NotInCache = $notInCache }
 }
+
+function Test-PriorityCacheMigratable($CacheData) {
+    <# True for an issues.json written by the UTF-8 collect (it carries collectWatermarkUtc); older caches may hold cp850 mojibake text. #>
+    return $null -ne $CacheData -and -not [string]::IsNullOrWhiteSpace([string]$CacheData.collectWatermarkUtc)
+}
+
+function Format-PriorityMigrationLog($Migration) {
+    $left = $Migration.Considered - $Migration.Migrated - $Migration.NotInCache
+    return "migrated $($Migration.Migrated) of $($Migration.Considered) scored entries; $left left for judgement, $($Migration.NotInCache) not in the cache"
+}
+
+$script:PriorityMigrationWaitsText = 'migration of the existing scores waits for a collection with the new method (run -All without -NoCollect); judgements.json is not created and the judgements are kept only in model-out'
 
 function ConvertTo-BoardEntry([hashtable]$Entry) {
     $trimmedWhy = @{}
@@ -498,6 +523,8 @@ function Write-PriorityAdjustmentWarning([array]$Adjustments, [int[]]$RankedNumb
 # for its function definitions alone -- Test-Priority.ps1 does this to exercise New-ScoredEntry's
 # reuse logic (#1560, #5040) without a gh call, a collect-issues.ps1 refresh, or a local-model call.
 if ($MyInvocation.InvocationName -eq '.') { return }
+
+if ($Force -and -not $RejudgeAll) { throw '-Force only confirms -RejudgeAll; use -All -RejudgeAll -Force to re-judge every ranked issue.' }
 
 $previewRejudge = $RejudgeAll -and -not $Force
 if ($DryRun -or $previewRejudge) { $NoCollect = [switch]::new($true) }
@@ -562,11 +589,19 @@ if ($PSCmdlet.ParameterSetName -eq 'All') {
 
     # The record of what is already judged; an unparseable file stops the run here (#5040 C9).
     $store = Read-PriorityJudgements -Path $JudgementsFile
+    # Without the file the migration seeds it, but only from a cache collected with the UTF-8 method (it has the
+    # watermark); otherwise nothing is migrated or saved and the run's judgements stay in model-out only.
+    $persist = $true
     if ($null -ne $store) { $judgements = $store.issues }
+    elseif (-not (Test-PriorityCacheMigratable $data)) {
+        $judgements = @{}
+        $persist = $false
+        Write-Output "warning: $script:PriorityMigrationWaitsText"
+    }
     else {
         $migration = Invoke-PriorityJudgementMigration -Path $previousScoresFile -Issues $allIssues -RubricChangedUtc (Get-RubricChangedUtc -Path $RubricFile) -RubricHash $rubricHash -ModelOutDir $modelOutDir
         $judgements = $migration.Issues
-        Write-Output "migrated $($migration.Migrated) of $($migration.Considered) scored entries; $($migration.Considered - $migration.Migrated) left for judgement"
+        Write-Output (Format-PriorityMigrationLog $migration)
     }
 
     if (-not $RejudgeAll) {
@@ -619,7 +654,7 @@ if ($PSCmdlet.ParameterSetName -eq 'All') {
                 Write-Output "issue #$num`: $($result.Outcome) total=$($entry.total)"
             }
             if ($result.Outcome -eq 'judged') { $judgedSinceSave++ }
-            if ($judgedSinceSave -ge 10) {
+            if ($persist -and $judgedSinceSave -ge 10) {
                 $judgements = Save-PriorityJudgements -Path $JudgementsFile -Issues $judgements -RubricHash $rubricHash
                 $judgedSinceSave = 0
             }
@@ -627,7 +662,7 @@ if ($PSCmdlet.ParameterSetName -eq 'All') {
     }
     finally {
         # Saved at the end and also when the run is stopped, so no model judgement is ever lost (#5040 decision 9).
-        $judgements = Save-PriorityJudgements -Path $JudgementsFile -Issues $judgements -RubricHash $rubricHash
+        if ($persist) { $judgements = Save-PriorityJudgements -Path $JudgementsFile -Issues $judgements -RubricHash $rubricHash }
     }
 
     # .ToArray(), not @($ranked): wrapping a List[object] of hashtables with the @() array
@@ -647,7 +682,8 @@ else {
     if ($gh.ExitCode -ne 0) { throw "gh api issues/$Issue failed: $($gh.Output) $($gh.Error)" }
     $restIssue = $gh.Output | ConvertFrom-Json -DateKind String
 
-    $cachedIssues = if (Test-Path $IssuesFile) { @((Get-Content $IssuesFile -Raw | ConvertFrom-Json -DateKind String).issues) } else { $null }
+    $cacheData = if (Test-Path $IssuesFile) { Get-Content $IssuesFile -Raw | ConvertFrom-Json -DateKind String } else { $null }
+    $cachedIssues = if ($null -ne $cacheData) { @($cacheData.issues) } else { $null }
     $cachedSelf = @($cachedIssues | Where-Object { $null -ne $_ -and [int]$_.number -eq $Issue }) | Select-Object -First 1
     $issueRecord = [ordered]@{
         number     = $restIssue.number
@@ -671,15 +707,15 @@ else {
     $store = Read-PriorityJudgements -Path $JudgementsFile
     $canSave = $true
     if ($null -ne $store) { $judgements = $store.issues }
-    elseif ($null -eq $cachedIssues) {
+    elseif (-not (Test-PriorityCacheMigratable $cacheData)) {
         $judgements = @{}
         $canSave = $false
-        Write-Output "warning: no issues.json to migrate the existing scores from; judgements.json is not created (run -All first)"
+        Write-Output "warning: $script:PriorityMigrationWaitsText"
     }
     else {
         $migration = Invoke-PriorityJudgementMigration -Path $ScoresFile -Issues $cachedIssues -RubricChangedUtc (Get-RubricChangedUtc -Path $RubricFile) -RubricHash $rubricHash -ModelOutDir $modelOutDir
         $judgements = $migration.Issues
-        Write-Output "migrated $($migration.Migrated) of $($migration.Considered) scored entries; $($migration.Considered - $migration.Migrated) left for judgement"
+        Write-Output (Format-PriorityMigrationLog $migration)
     }
 
     $result = New-ScoredEntry -IssueRecord $issueRecord -Overrides $overrides -Adjustments $adjustments -Judgement $judgements[[string]$Issue] -UseModelCache
