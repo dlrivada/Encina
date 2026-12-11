@@ -240,7 +240,7 @@
       "targets": { "unit": 100, "guard": 100, "property": 100 },
       "justifications": {
         "unit": "Every denial reason and its code are asserted by the unit tests (measured 100%).",
-        "guard": "Guard tests run IsOverridable for an overridable code, an ABAC literal, an unrelated code and an error without a code; the struct parameter has no null check (measured 100%).",
+        "guard": "Guard tests run IsOverridable for a null denial (ParamName denial), an overridable code, an ABAC literal, an unrelated code and an error without a code (measured 100%).",
         "property": "Covered incidentally by the FsCheck gate property BreakTheGlassGateProperties, which uses a fixed Forbidden denial; no generated denials are checked here (measured 100%)."
       }
     },
@@ -441,7 +441,7 @@
       },
       "justifications": {
         "unit": "Unit tests call every public status description directly and check each returned text.",
-        "guard": "Guard tests cover the argument checks of the helper; the remaining lines are driven by unit tests."
+        "guard": "Guard tests cover the null-argument checks of ForError and ForException; the remaining lines are driven by unit tests."
       }
     },
     "Diagnostics/ActivityTagNames.cs": {
@@ -637,7 +637,7 @@
       "justifications": {
         "unit": "Every category, every reason phrase, the Retry-After rounding, zero, negative and non-TimeSpan cases and the challenge fallbacks are unit-tested (measured 100% on 2026-11-13, #3683).",
         "property": "Properties cover the 400-599 range for every category, the Retry-After gate and rounding, and the challenge fallback (measured 96.67% on 2026-12-08, #3683).",
-        "guard": "Guard tests pin the undefined-category, unknown-status, missing and malformed header metadata fallbacks; the parameters are an enum, an int and a struct with no null check, and the full category and status table stays with the unit and property tests (measured 95%).",
+        "guard": "Guard tests pin the undefined-category, unknown-status, missing and malformed header metadata fallbacks; the null-error checks of GetStatusCode and GetResponseHeaders are asserted by the extension guard tests, and the full category and status table stays with the unit and property tests (measured 93.8% on 2026-12-09, #4881).",
         "contract": "Contract tests that convert real errors run the category status and reason-phrase lookups (measured 60% on 2026-12-08, #4567); the Retry-After and challenge branches stay with the unit and property tests."
       }
     },
@@ -3032,7 +3032,11 @@
         "guard"
       ],
       "defaultRule": "*Result.cs",
-      "reason": "Result type"
+      "reason": "Result type",
+      "targets": { "guard": 55 },
+      "justifications": {
+        "guard": "Guard tests pin the null-error check of the ShardFailure record's validated initialization and its positional shape; the ShardedQueryResult properties and the remaining lines stay with the unit tests (measured 55.6% on 2026-12-09, #4881)."
+      }
     },
     "Sharding/ShardedReadWriteOptions.cs": {
       "defaultTests": [

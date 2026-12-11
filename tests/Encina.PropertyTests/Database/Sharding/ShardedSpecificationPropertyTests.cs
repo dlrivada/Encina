@@ -123,7 +123,7 @@ public sealed class ShardedSpecificationPropertyTests
         var failedShards = new List<ShardFailure>();
         for (var i = 0; i < failures; i++)
         {
-            failedShards.Add(new ShardFailure($"failed-{i}", default!));
+            failedShards.Add(new ShardFailure($"failed-{i}", EncinaErrors.Create("test.code", ErrorCategory.NotFound, "message")));
         }
 
         var result = new ShardedPagedResult<int>(
@@ -264,7 +264,7 @@ public sealed class ShardedSpecificationPropertyTests
         var failedShards = new List<ShardFailure>();
         for (var i = 0; i < failures; i++)
         {
-            failedShards.Add(new ShardFailure($"failed-{i}", default!));
+            failedShards.Add(new ShardFailure($"failed-{i}", EncinaErrors.Create("test.code", ErrorCategory.NotFound, "message")));
         }
 
         var result = new ShardedCountResult(
@@ -290,7 +290,7 @@ public sealed class ShardedSpecificationPropertyTests
         var failedShards = new List<ShardFailure>();
         for (var i = 0; i < failures; i++)
         {
-            failedShards.Add(new ShardFailure($"failed-{i}", default!));
+            failedShards.Add(new ShardFailure($"failed-{i}", EncinaErrors.Create("test.code", ErrorCategory.NotFound, "message")));
         }
 
         var result = new ShardedCountResult(
@@ -317,7 +317,7 @@ public sealed class ShardedSpecificationPropertyTests
         var failedShards = new List<ShardFailure>();
         for (var i = 0; i < failures; i++)
         {
-            failedShards.Add(new ShardFailure($"failed-{i}", default!));
+            failedShards.Add(new ShardFailure($"failed-{i}", EncinaErrors.Create("test.code", ErrorCategory.NotFound, "message")));
         }
 
         var result = new ShardedCountResult(

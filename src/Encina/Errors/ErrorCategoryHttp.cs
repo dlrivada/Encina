@@ -93,7 +93,12 @@ public static class ErrorCategoryHttp
     /// </summary>
     /// <param name="error">The error.</param>
     /// <returns>The HTTP status, between 400 and 599.</returns>
-    public static int GetStatusCode(this EncinaError error) => GetStatusCode(error.GetCategory());
+    /// <exception cref="ArgumentNullException"><paramref name="error"/> is <c>null</c>.</exception>
+    public static int GetStatusCode(this EncinaError error)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        return GetStatusCode(error.GetCategory());
+    }
 
     /// <summary>
     /// Returns the reason phrase of an HTTP status, for the <c>title</c> of a problem body.
