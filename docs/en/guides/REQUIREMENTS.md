@@ -31,7 +31,7 @@ Last updated: 2025-12-08
 
 ## Traceability Overview
 
-- **Unit & property suites** – execute via `dotnet test Encina.slnx --configuration Release`. Coverage results must stay ≥90% line coverage (see `docs/en/guides/TESTING.md`).
+- **Unit & property suites** – execute via `dotnet test Encina.slnx --configuration Release`. Coverage is measured per test type (flag: unit, guard, contract, property, integration) against the package and per-file targets in `.github/coverage-manifest/`, not against a single project-wide percentage (see [Coverage measurement methodology](../../testing/coverage-measurement-methodology.md)).
 - **Mutation testing** – run `dotnet run --file .github/scripts/run-stryker.cs`; refresh the badge with `.github/scripts/update-mutation-summary.cs`. CI enforces the 93.74% baseline.
 - **Zero Exceptions policy** – unit suites in `tests/Encina.Tests` (for example, `EncinaTests` and `PipelineBehaviorsTests`) assert Encina operations return functional results instead of throwing for expected failures; property suites reuse the same result patterns when exploring pipeline invariants.
 - **Benchmarks** – launch `.github/scripts/run-benchmarks.cs`, then fail builds if `.github/scripts/check-benchmarks.cs` detects regressions against the baseline snapshots.
@@ -49,7 +49,7 @@ Last updated: 2025-12-08
 
 | Area | Command / Script | Threshold |
 |------|------------------|-----------|
-| Coverage | `dotnet test` + reportgenerator | ≥90% line coverage |
+| Coverage | `.github/scripts/coverage-report.cs` | Per-flag package and per-file targets, reported on each PR ([methodology](../../testing/coverage-measurement-methodology.md)); blocking: `target-ratchet`, `crap-gate` |
 | Mutation | `.github/scripts/run-stryker.cs` | ≥93.74% mutation score |
 | Benchmarks | `.github/scripts/check-benchmarks.cs` | ≤15% latency regression, ≤25% allocation regression |
 | Load (console) | `.github/scripts/check-load-metrics.cs -- --config ci/load-thresholds.json` | CPU ≤3%, peak working set ≤160 MB, send/publish throughput ≥ configured mins |
