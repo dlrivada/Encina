@@ -239,7 +239,7 @@ public sealed class HashiCorpVaultServiceCollectionExtensionsTests
         _ = provider.GetRequiredService<HashiCorpVaultOptions>();
         _ = provider.GetRequiredService<IOptionsMonitor<HashiCorpVaultOptions>>().CurrentValue;
 
-        logger.Count(5308, LogLevel.Warning).ShouldBe(1);
+        logger.Count(50508, LogLevel.Warning).ShouldBe(1);
     }
 
     [Fact]

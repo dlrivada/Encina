@@ -73,7 +73,7 @@ public sealed class HashiCorpVaultOptionsValidatorTests
         sut.Validate(null, options);
         sut.Validate("secondary", options);
 
-        logs.Count(5308, LogLevel.Warning).ShouldBe(2);
+        logs.Count(50508, LogLevel.Warning).ShouldBe(2);
     }
 
     [Fact]
@@ -85,6 +85,6 @@ public sealed class HashiCorpVaultOptionsValidatorTests
 
         sut.Validate(null, Options("https://vault.example.com"));
 
-        logs.Count(5308, LogLevel.Warning).ShouldBe(0);
+        logs.Count(50508, LogLevel.Warning).ShouldBe(0);
     }
 }
