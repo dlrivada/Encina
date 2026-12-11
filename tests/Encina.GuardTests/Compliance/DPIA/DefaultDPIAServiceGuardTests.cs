@@ -27,9 +27,6 @@ public class DefaultDPIAServiceGuardTests
     private readonly IDocumentSession _session =
         Substitute.For<IDocumentSession>();
 
-    private readonly ICacheProvider _cache =
-        Substitute.For<ICacheProvider>();
-
     private readonly TimeProvider _timeProvider = TimeProvider.System;
 
     private readonly IOptions<DPIAOptions> _options =
@@ -45,7 +42,7 @@ public class DefaultDPIAServiceGuardTests
     {
         var act = () => new DefaultDPIAService(
             null!, _readModelRepository, _assessmentEngine, _session,
-            _cache, _timeProvider, _options, _logger);
+            _timeProvider, _options, _logger);
 
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("aggregateRepository");
     }
@@ -55,7 +52,7 @@ public class DefaultDPIAServiceGuardTests
     {
         var act = () => new DefaultDPIAService(
             _aggregateRepository, null!, _assessmentEngine, _session,
-            _cache, _timeProvider, _options, _logger);
+            _timeProvider, _options, _logger);
 
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("readModelRepository");
     }
@@ -65,7 +62,7 @@ public class DefaultDPIAServiceGuardTests
     {
         var act = () => new DefaultDPIAService(
             _aggregateRepository, _readModelRepository, null!, _session,
-            _cache, _timeProvider, _options, _logger);
+            _timeProvider, _options, _logger);
 
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("assessmentEngine");
     }
@@ -75,19 +72,9 @@ public class DefaultDPIAServiceGuardTests
     {
         var act = () => new DefaultDPIAService(
             _aggregateRepository, _readModelRepository, _assessmentEngine, null!,
-            _cache, _timeProvider, _options, _logger);
+            _timeProvider, _options, _logger);
 
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("session");
-    }
-
-    [Fact]
-    public void Constructor_NullCache_ThrowsArgumentNullException()
-    {
-        var act = () => new DefaultDPIAService(
-            _aggregateRepository, _readModelRepository, _assessmentEngine, _session,
-            null!, _timeProvider, _options, _logger);
-
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("cache");
     }
 
     [Fact]
@@ -95,7 +82,7 @@ public class DefaultDPIAServiceGuardTests
     {
         var act = () => new DefaultDPIAService(
             _aggregateRepository, _readModelRepository, _assessmentEngine, _session,
-            _cache, null!, _options, _logger);
+            null!, _options, _logger);
 
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("timeProvider");
     }
@@ -105,7 +92,7 @@ public class DefaultDPIAServiceGuardTests
     {
         var act = () => new DefaultDPIAService(
             _aggregateRepository, _readModelRepository, _assessmentEngine, _session,
-            _cache, _timeProvider, null!, _logger);
+            _timeProvider, null!, _logger);
 
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("options");
     }
@@ -115,7 +102,7 @@ public class DefaultDPIAServiceGuardTests
     {
         var act = () => new DefaultDPIAService(
             _aggregateRepository, _readModelRepository, _assessmentEngine, _session,
-            _cache, _timeProvider, _options, null!);
+            _timeProvider, _options, null!);
 
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("logger");
     }

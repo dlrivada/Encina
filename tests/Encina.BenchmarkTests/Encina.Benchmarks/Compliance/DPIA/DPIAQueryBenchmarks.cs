@@ -23,7 +23,7 @@ namespace Encina.Benchmarks.Compliance.DPIA;
 [RankColumn]
 public class DPIAQueryBenchmarks : DPIABenchmarkBase
 {
-    [Benchmark(Baseline = true, Description = "Get assessment by ID (cached)")]
+    [Benchmark(Baseline = true, Description = "Get assessment by ID")]
     public async Task<DPIAReadModel?> GetAssessmentById()
     {
         var result = await Service.GetAssessmentAsync(ExistingAssessmentId);

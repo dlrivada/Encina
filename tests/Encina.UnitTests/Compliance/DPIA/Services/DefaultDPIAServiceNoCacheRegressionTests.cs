@@ -24,7 +24,7 @@ namespace Encina.UnitTests.Compliance.DPIA.Services;
 /// <summary>
 /// Regression tests for #5090: <see cref="DefaultDPIAService"/> used to serve DPIA reads from an
 /// <see cref="ICacheProvider"/> and invalidate it fire-and-forget, so a failed removal kept the
-/// enforcement gate answering "approved" after a revision request. The cache is gone; every read
+/// enforcement gate answering "approved" after the assessment expired. The cache is gone; every read
 /// must come from the projection.
 /// </summary>
 /// <remarks>
@@ -36,7 +36,7 @@ public class DefaultDPIAServiceNoCacheRegressionTests
     private static readonly DateTimeOffset FixedNow = new(2026, 3, 16, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task RequestRevisionThenRead_StaleCacheWithFailingRemoval_ReadsAndGateSeeTheNewState()
+    public async Task ExpireThenRead_StaleCacheWithFailingRemoval_ReadsAndGateSeeTheNewState()
     {
         // Arrange: a cache that still holds the Approved assessment and whose removal always fails.
         var id = Guid.NewGuid();
@@ -67,15 +67,15 @@ public class DefaultDPIAServiceNoCacheRegressionTests
         repository.SaveAsync(Arg.Any<DPIAAggregate>(), Arg.Any<CancellationToken>())
             .Returns(Right<EncinaError, Unit>(Unit.Default));
 
-        // The inline projection is read-after-write: after the revision request it reports RequiresRevision.
-        var revised = ReadModel(id, requestTypeName, DPIAAssessmentStatus.RequiresRevision);
+        // The inline projection is read-after-write: after the expiration it reports Expired.
+        var expired = ReadModel(id, requestTypeName, DPIAAssessmentStatus.Expired);
         var readModels = Substitute.For<IReadModelRepository<DPIAReadModel>>();
         readModels.GetByIdAsync(id, Arg.Any<CancellationToken>())
-            .Returns(Right<EncinaError, DPIAReadModel>(revised));
+            .Returns(Right<EncinaError, DPIAReadModel>(expired));
         readModels.QueryAsync(
                 Arg.Any<Func<IQueryable<DPIAReadModel>, IQueryable<DPIAReadModel>>>(),
                 Arg.Any<CancellationToken>())
-            .Returns(Right<EncinaError, IReadOnlyList<DPIAReadModel>>(new List<DPIAReadModel> { revised }));
+            .Returns(Right<EncinaError, IReadOnlyList<DPIAReadModel>>(new List<DPIAReadModel> { expired }));
 
         var options = Options.Create(new DPIAOptions { EnforcementMode = DPIAEnforcementMode.Block });
         var time = new FakeTimeProvider(FixedNow);
@@ -95,7 +95,7 @@ public class DefaultDPIAServiceNoCacheRegressionTests
         var handlerRan = false;
 
         // Act
-        (await sut.RequestRevisionAsync(id, "admin", "New processing activity")).IsRight.ShouldBeTrue();
+        (await sut.ExpireAssessmentAsync(id)).IsRight.ShouldBeTrue();
         var byType = await sut.GetAssessmentByRequestTypeAsync(requestTypeName);
         var byId = await sut.GetAssessmentAsync(id);
         var gated = await gate.Handle(
@@ -110,10 +110,10 @@ public class DefaultDPIAServiceNoCacheRegressionTests
 
         // Assert: reads and gate see the new state, never the stale Approved entry.
         _ = byType.Match(
-            Right: model => model.Status.ShouldBe(DPIAAssessmentStatus.RequiresRevision),
+            Right: model => model.Status.ShouldBe(DPIAAssessmentStatus.Expired),
             Left: _ => throw new InvalidOperationException("Expected Right"));
         _ = byId.Match(
-            Right: model => model.Status.ShouldBe(DPIAAssessmentStatus.RequiresRevision),
+            Right: model => model.Status.ShouldBe(DPIAAssessmentStatus.Expired),
             Left: _ => throw new InvalidOperationException("Expected Right"));
         gated.IsLeft.ShouldBeTrue();
         handlerRan.ShouldBeFalse();

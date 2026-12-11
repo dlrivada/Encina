@@ -1,4 +1,3 @@
-using Encina.Caching;
 using Encina.Compliance.DPIA.Abstractions;
 using Encina.Compliance.DPIA.Aggregates;
 using Encina.Compliance.DPIA.Diagnostics;
@@ -26,8 +25,9 @@ namespace Encina.Compliance.DPIA.Services;
 /// handle query operations.
 /// </para>
 /// <para>
-/// Cache key pattern: <c>"dpia:{id}"</c> for individual lookups,
-/// <c>"dpia:type:{requestTypeName}"</c> for request-type-based lookups.
+/// Reads go to the Marten inline projection, which is updated in the same transaction as the
+/// events. There is no cache, so the enforcement gate sees a revocation or expiry on the very next
+/// request (#5090).
 /// </para>
 /// </remarks>
 internal sealed class DefaultDPIAService : IDPIAService
@@ -36,7 +36,6 @@ internal sealed class DefaultDPIAService : IDPIAService
     private readonly IReadModelRepository<DPIAReadModel> _readModelRepository;
     private readonly IDPIAAssessmentEngine _assessmentEngine;
     private readonly IDocumentSession _session;
-    private readonly ICacheProvider _cache;
     private readonly TimeProvider _timeProvider;
     private readonly DPIAOptions _options;
     private readonly ILogger<DefaultDPIAService> _logger;
@@ -49,7 +48,6 @@ internal sealed class DefaultDPIAService : IDPIAService
         IReadModelRepository<DPIAReadModel> readModelRepository,
         IDPIAAssessmentEngine assessmentEngine,
         IDocumentSession session,
-        ICacheProvider cache,
         TimeProvider timeProvider,
         IOptions<DPIAOptions> options,
         ILogger<DefaultDPIAService> logger)
@@ -58,7 +56,6 @@ internal sealed class DefaultDPIAService : IDPIAService
         ArgumentNullException.ThrowIfNull(readModelRepository);
         ArgumentNullException.ThrowIfNull(assessmentEngine);
         ArgumentNullException.ThrowIfNull(session);
-        ArgumentNullException.ThrowIfNull(cache);
         ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(logger);
@@ -67,7 +64,6 @@ internal sealed class DefaultDPIAService : IDPIAService
         _readModelRepository = readModelRepository;
         _assessmentEngine = assessmentEngine;
         _session = session;
-        _cache = cache;
         _timeProvider = timeProvider;
         _options = options.Value;
         _logger = logger;
@@ -104,7 +100,6 @@ internal sealed class DefaultDPIAService : IDPIAService
                 {
                     _logger.AssessmentCreated(id, requestTypeName);
                     DPIADiagnostics.ServiceAssessmentCreated.Add(1);
-                    InvalidateRequestTypeCache(requestTypeName, cancellationToken);
                     return id;
                 },
                 Left: error => error);
@@ -154,7 +149,6 @@ internal sealed class DefaultDPIAService : IDPIAService
                                 {
                                     _logger.AssessmentEvaluated(assessmentId, dpiaResult.OverallRisk.ToString());
                                     DPIADiagnostics.ServiceAssessmentEvaluated.Add(1);
-                                    InvalidateAssessmentCache(assessmentId, aggregate.RequestTypeName, cancellationToken);
                                     return dpiaResult;
                                 },
                                 Left: error => error);
@@ -214,7 +208,6 @@ internal sealed class DefaultDPIAService : IDPIAService
                         {
                             _logger.DPOConsultationCreated(assessmentId, consultationId);
                             DPIADiagnostics.DPOConsultationTotal.Add(1);
-                            InvalidateAssessmentCache(assessmentId, aggregate.RequestTypeName, cancellationToken);
                             return consultationId;
                         },
                         Left: error => error);
@@ -263,7 +256,6 @@ internal sealed class DefaultDPIAService : IDPIAService
                         Right: _ =>
                         {
                             _logger.DPOResponseRecorded(assessmentId, consultationId, decision.ToString());
-                            InvalidateAssessmentCache(assessmentId, aggregate.RequestTypeName, cancellationToken);
                             return Unit.Default;
                         },
                         Left: error => error);
@@ -310,7 +302,6 @@ internal sealed class DefaultDPIAService : IDPIAService
                         {
                             _logger.AssessmentApproved(assessmentId);
                             DPIADiagnostics.ServiceAssessmentApproved.Add(1);
-                            InvalidateAssessmentCache(assessmentId, aggregate.RequestTypeName, cancellationToken);
                             return Unit.Default;
                         },
                         Left: error => error);
@@ -356,7 +347,6 @@ internal sealed class DefaultDPIAService : IDPIAService
                         {
                             _logger.AssessmentRejected(assessmentId);
                             DPIADiagnostics.ServiceAssessmentRejected.Add(1);
-                            InvalidateAssessmentCache(assessmentId, aggregate.RequestTypeName, cancellationToken);
                             return Unit.Default;
                         },
                         Left: error => error);
@@ -404,7 +394,6 @@ internal sealed class DefaultDPIAService : IDPIAService
                         {
                             _logger.AssessmentRevisionRequested(assessmentId, requestedBy);
                             DPIADiagnostics.ServiceRevisionRequested.Add(1);
-                            InvalidateAssessmentCache(assessmentId, aggregate.RequestTypeName, cancellationToken);
                             return Unit.Default;
                         },
                         Left: error => error);
@@ -450,7 +439,6 @@ internal sealed class DefaultDPIAService : IDPIAService
                         {
                             _logger.AssessmentExpired(assessmentId);
                             DPIADiagnostics.ServiceAssessmentExpired.Add(1);
-                            InvalidateAssessmentCache(assessmentId, aggregate.RequestTypeName, cancellationToken);
                             return Unit.Default;
                         },
                         Left: error => error);
@@ -480,26 +468,14 @@ internal sealed class DefaultDPIAService : IDPIAService
         Guid assessmentId,
         CancellationToken cancellationToken = default)
     {
-        var cacheKey = $"dpia:{assessmentId}";
-
         _logger.LogDebug("Getting DPIA assessment '{AssessmentId}'", assessmentId);
 
         try
         {
-            var cached = await _cache.GetAsync<DPIAReadModel>(cacheKey, cancellationToken);
-            if (cached is not null)
-            {
-                return cached;
-            }
-
             var result = await _readModelRepository.GetByIdAsync(assessmentId, cancellationToken);
 
             return result.Match<Either<EncinaError, DPIAReadModel>>(
-                Right: readModel =>
-                {
-                    _ = _cache.SetAsync(cacheKey, readModel, null, cancellationToken);
-                    return readModel;
-                },
+                Right: readModel => readModel,
                 Left: _ => DPIAErrors.AssessmentNotFound(assessmentId));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -515,20 +491,12 @@ internal sealed class DefaultDPIAService : IDPIAService
         string requestTypeName,
         CancellationToken cancellationToken = default)
     {
-        var cacheKey = $"dpia:type:{requestTypeName}";
-
         _logger.LogDebug(
             "Getting DPIA assessment for request type '{RequestType}'",
             requestTypeName);
 
         try
         {
-            var cached = await _cache.GetAsync<DPIAReadModel>(cacheKey, cancellationToken);
-            if (cached is not null)
-            {
-                return cached;
-            }
-
             var result = await _readModelRepository.QueryAsync(
                 q => q.Where(rm => rm.RequestTypeName == requestTypeName)
                       .OrderByDescending(rm => rm.LastModifiedAtUtc)
@@ -543,9 +511,7 @@ internal sealed class DefaultDPIAService : IDPIAService
                         return DPIAErrors.AssessmentNotFoundByRequestType(requestTypeName);
                     }
 
-                    var readModel = readModels[0];
-                    _ = _cache.SetAsync(cacheKey, readModel, null, cancellationToken);
-                    return readModel;
+                    return readModels[0];
                 },
                 Left: error => error);
         }
@@ -634,20 +600,4 @@ internal sealed class DefaultDPIAService : IDPIAService
             return DPIAErrors.StoreError("GetAssessmentHistory", ex.Message, ex);
         }
     }
-
-    // ========================================================================
-    // Cache invalidation helpers
-    // ========================================================================
-
-    private void InvalidateAssessmentCache(Guid assessmentId, string requestTypeName, CancellationToken cancellationToken)
-    {
-        _ = _cache.RemoveAsync($"dpia:{assessmentId}", cancellationToken);
-        InvalidateRequestTypeCache(requestTypeName, cancellationToken);
-    }
-
-    private void InvalidateRequestTypeCache(string requestTypeName, CancellationToken cancellationToken)
-    {
-        _ = _cache.RemoveAsync($"dpia:type:{requestTypeName}", cancellationToken);
-    }
-
 }

@@ -300,13 +300,6 @@ internal static partial class DPIALogMessages
         Message = "DPIA event history retrieved. AssessmentId={AssessmentId}, EventCount={EventCount}")]
     internal static partial void EventHistoryRetrieved(this ILogger logger, Guid assessmentId, int eventCount);
 
-    /// <summary>Read model cache invalidated for a request type.</summary>
-    [LoggerMessage(
-        EventId = 8863,
-        Level = LogLevel.Debug,
-        Message = "DPIA read model cache invalidated. RequestType={RequestType}")]
-    internal static partial void CacheInvalidated(this ILogger logger, string requestType);
-
     // ========================================================================
     // Service operation log messages (8870-8879)
     // ========================================================================
