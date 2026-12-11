@@ -31,18 +31,18 @@ public static class LambdaContextExtensions
     {
         ArgumentNullException.ThrowIfNull(context);
 
+        return ReadCorrelationHeader(request?.Headers, options) ?? context.AwsRequestId;
+    }
+
+    private static string? ReadCorrelationHeader(IDictionary<string, string>? headers, EncinaAwsLambdaOptions? options)
+    {
         var headerName = options?.CorrelationIdHeader ?? "X-Correlation-ID";
 
-        // Try to get from API Gateway request headers
-        if (request?.Headers is not null &&
-            request.Headers.TryGetValue(headerName, out var correlationId) &&
-            !string.IsNullOrEmpty(correlationId))
-        {
-            return correlationId;
-        }
-
-        // Fall back to AWS Request ID
-        return context.AwsRequestId;
+        return headers is not null &&
+               headers.TryGetValue(headerName, out var correlationId) &&
+               !string.IsNullOrEmpty(correlationId)
+            ? correlationId
+            : null;
     }
 
     /// <summary>
@@ -59,18 +59,7 @@ public static class LambdaContextExtensions
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        var headerName = options?.CorrelationIdHeader ?? "X-Correlation-ID";
-
-        // Try to get from API Gateway HTTP API request headers
-        if (request?.Headers is not null &&
-            request.Headers.TryGetValue(headerName, out var correlationId) &&
-            !string.IsNullOrEmpty(correlationId))
-        {
-            return correlationId;
-        }
-
-        // Fall back to AWS Request ID
-        return context.AwsRequestId;
+        return ReadCorrelationHeader(request?.Headers, options) ?? context.AwsRequestId;
     }
 
     /// <summary>
@@ -256,34 +245,41 @@ public static class LambdaContextExtensions
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        if (request is null) return null;
+        return request is null
+            ? null
+            : ReadUserId(request.RequestContext?.Authorizer, options?.UserIdClaimType ?? "sub");
+    }
 
-        var claimType = options?.UserIdClaimType ?? "sub";
+    private static string? ReadUserId(APIGatewayCustomAuthorizerContext? authorizer, string claimType)
+    {
+        if (authorizer is null) return null;
 
-        // Try to get from authorizer claims (API Gateway authorizer)
-        if (request.RequestContext?.Authorizer?.TryGetValue("claims", out var claimsObj) is true &&
+        // Authorizer claims object first (it wins even when its value is null), then the
+        // authorizer entry itself, then principalId.
+        return TryReadUserClaim(authorizer, claimType, out var fromClaims)
+            ? fromClaims
+            : ReadAuthorizerString(authorizer, claimType) ?? ReadAuthorizerString(authorizer, "principalId");
+    }
+
+    private static bool TryReadUserClaim(
+        APIGatewayCustomAuthorizerContext authorizer,
+        string claimType,
+        out string? userId)
+    {
+        userId = null;
+        if (authorizer.TryGetValue("claims", out var claimsObj) &&
             claimsObj is JsonElement claims &&
             claims.TryGetProperty(claimType, out var userClaim))
         {
-            return userClaim.GetString();
+            userId = userClaim.GetString();
+            return true;
         }
 
-        // Try to get from authorizer claims as dictionary
-        if (request.RequestContext?.Authorizer?.TryGetValue(claimType, out var userFromAuth) is true &&
-            userFromAuth is string userStr)
-        {
-            return userStr;
-        }
-
-        // Try principalId from authorizer
-        if (request.RequestContext?.Authorizer?.TryGetValue("principalId", out var principalId) is true &&
-            principalId is string principal)
-        {
-            return principal;
-        }
-
-        return null;
+        return false;
     }
+
+    private static string? ReadAuthorizerString(APIGatewayCustomAuthorizerContext authorizer, string key) =>
+        authorizer.TryGetValue(key, out var value) && value is string text ? text : null;
 
     /// <summary>
     /// Gets the AWS Request ID from the Lambda context.
