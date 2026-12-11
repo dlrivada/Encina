@@ -314,8 +314,8 @@
       "reason": "Registration-time configuration of discovery, behaviors, processors and pipeline stage declarations",
       "targets": { "unit": 97, "guard": 71 },
       "justifications": {
-        "unit": "Every stage-aware and stage-less overload, the interface checks, the declaration copy into the registry and the registrations are executed by PipelineStageConfigurationTests and AddEncinaServiceGraphTests (measured 97.0%); the three unreached lines are the abstract-type throw in AddStep (executed by the guard run), the null-candidate return of IsAssignableFromGeneric and its non-interface branch, which no caller in this file can reach because every call passes a generic interface and a non-null type.",
-        "guard": "PipelineStageConfigurationGuardTests and EncinaConfigurationGuardTests execute the null, abstract and wrong-interface checks of every overload (measured 71.0%); the remaining lines are the declaration, copy and registration code that only the unit run exercises."
+        "unit": "Every stage-aware and stage-less overload, the interface checks, the declaration copy into the registry and the registrations are executed by PipelineStageConfigurationTests and AddEncinaServiceGraphTests (measured 97.03%); the three unreached lines are the abstract-type throw in AddStep (executed by the guard run), the null-candidate return of IsAssignableFromGeneric and its non-interface branch, which no caller in this file can reach because every call passes a generic interface and a non-null type.",
+        "guard": "PipelineStageConfigurationGuardTests and EncinaConfigurationGuardTests execute the null, abstract and wrong-interface checks of every overload (measured 71.29%); the remaining lines are the declaration, copy and registration code that only the unit run exercises."
       }
     },
     "Core/IDecoratedServiceFactory.cs": {
@@ -369,11 +369,11 @@
       ],
       "defaultRule": "*Extensions.cs",
       "reason": "ServiceCollection extensions with conditional registration",
-      "targets": { "unit": 96, "guard": 86, "contract": 92 },
+      "targets": { "unit": 97, "guard": 90, "contract": 93 },
       "justifications": {
-        "unit": "AddEncina registration, the stage registry, snapshot, resolver and inspector registration, the scanned error and post-commit processors and the graph checks are exercised by AddEncinaServiceGraphTests and PipelineStageConfigurationTests (measured 96.9%); the registry-without-instance guard is covered by a unit test and a guard test.",
-        "guard": "Guard tests run AddEncina with its argument validation, the registration paths and the registry-without-instance guard (measured 86.5%).",
-        "contract": "Contract tests build providers through AddEncina and Send through the registered pipeline (measured 92.7%, previously described as 92%)."
+        "unit": "AddEncina registration, the stage registry, the stream guard settings and factory, snapshot, resolver and inspector registration, the scanned error and post-commit processors and the graph checks are exercised by AddEncinaServiceGraphTests, PipelineStageConfigurationTests and UngatedStreamGuardTests (measured 97.14%); the registry-without-instance guard is covered by a unit test and a guard test.",
+        "guard": "Guard tests run AddEncina with its argument validation, the registration paths, the stream guard settings and the registry-without-instance guard (measured 92.38%).",
+        "contract": "Contract tests build providers through AddEncina and Send and Stream through the registered pipeline (measured 93.33%)."
       }
     },
     "Core/StreamDispatcher.cs": {
@@ -383,11 +383,11 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 100, "guard": 60, "contract": 76 },
+      "targets": { "unit": 100, "guard": 68, "contract": 80 },
       "justifications": {
-        "unit": "Stream dispatch, the missing-handler path and the staged stream behaviors are exercised by StagedPipelineExecutionTests (measured 100%).",
-        "guard": "Guard tests stream an unhandled request and a null request through IEncina.Stream; the handler pipeline path is left to the unit and contract tests (measured 63.41%).",
-        "contract": "Contract tests stream a request through the handler wrapper (measured 76%); the missing-handler path is covered by unit tests."
+        "unit": "Stream dispatch, the missing-handler path, the ungated-stream refusal with its activity error status and the staged stream behaviors are exercised by StagedPipelineExecutionTests and UngatedStreamGuardTests (measured 100%).",
+        "guard": "Guard tests stream an unhandled request, a null request and a request refused by the ungated-stream guard through IEncina.Stream; the handler pipeline path is left to the unit and contract tests (measured 68.00%).",
+        "contract": "Contract tests stream a request through the handler wrapper and a request refused by the ungated-stream guard (measured 80.00%); the missing-handler path is covered by unit tests."
       }
     },
     "Database/ConnectionPoolStats.cs": {
@@ -1550,6 +1550,34 @@
         "unit": "Abort on Left, continue on Right and the cancellation mapping are exercised by ProcessorSemanticsTests and StagedPipelineExecutionTests (measured 100%).",
         "guard": "Guard tests run the step for success, a processor Left and a cancelled processor; the constructor checks no processor (measured 100%).",
         "contract": "Contract tests run the step through IPipelineBehavior: a Right continues, a Left aborts, a cancelled processor maps to its error code, and the identity is reported (measured 100%)."
+      }
+    },
+    "Pipeline/Streaming/StreamGateAttributes.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Public attributes that declare stream counterparts, neutral steps and the per type opt-out of the ungated-stream refusal (#4927)",
+      "targets": { "unit": 100, "guard": 100, "contract": 30 },
+      "justifications": {
+        "unit": "UngatedStreamGuardTests construct every attribute through the stream dispatch and read each reason and step type (measured 100%).",
+        "guard": "UngatedStreamGuardTests (GuardTests) execute the null and blank checks of the three constructors and their valid paths (measured 100%).",
+        "contract": "StreamRefusalContractTests reach only the StreamNeutral constructor and its reason through a neutral step (measured 33.3%); the other two attributes are not part of that contract."
+      }
+    },
+    "Pipeline/Streaming/UngatedStreamGuard.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Deny-by-default check that refuses a stream request whose request pipeline steps would be skipped (#4927)",
+      "targets": { "unit": 100, "guard": 95, "contract": 92 },
+      "justifications": {
+        "unit": "UngatedStreamGuardTests drive every step kind, counterpart matching, neutral declarations, both opt-outs, the factory message, the per container cache and the read-only verdict (measured 100%).",
+        "guard": "The guard tests construct the settings and the guard with null and valid arguments, refuse open generic and factory steps, apply the global switch and stream a refused request through IEncina, and every guard-test AddEncina host evaluates the core neutral steps (measured 96.36%).",
+        "contract": "StreamRefusalContractTests stream a refused and a neutral-step request through IEncina.Stream, which runs the whole evaluation; the opt-out log paths are not part of that contract (measured 93.64%)."
       }
     },
     "Pipeline/StreamPipelineBuilder.cs": {
