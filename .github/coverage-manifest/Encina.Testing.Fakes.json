@@ -30,11 +30,11 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 19,
-        "guard": 25
+        "guard": 31
       },
       "justifications": {
         "unit": "The unit tests reach only the unconfigured-request path and the calls the CDC encryption tests and the service registration tests make through the fake (measured 19.8% in Release); the setup, stream and query members have no dedicated test class, which #2097 tracks together with raising this target.",
-        "guard": "Guard tests reach the null checks of the implicit and explicit-context Send, Publish and Stream overloads and the unconfigured-request result (measured 25% in Release); the setup and verification members check no argument."
+        "guard": "Guard tests reach the null checks of the implicit and explicit-context Send, Publish and Stream overloads, the SetupError and SetupPublishError error null checks and the unconfigured-request result (measured 31.6% in Release); the setup members now check their error argument, and the verification members check no argument."
       }
     },
     "Models/FakeDeadLetterMessage.cs": {

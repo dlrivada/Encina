@@ -21,6 +21,29 @@ public sealed class FsCheckGuardTests
 {
     private static readonly Func<int, string> IntToString = x => x.ToString(CultureInfo.InvariantCulture);
 
+    // ─── EncinaProperties EncinaError guards ───
+
+    [Fact]
+    public void BindToFailureProducesLeft_NullError_ThrowsArgumentNullException()
+    {
+        Should.Throw<ArgumentNullException>(() =>
+            EncinaProperties.BindToFailureProducesLeft<int, string>(Prelude.Right<EncinaError, int>(1), null!))
+            .ParamName.ShouldBe("error");
+    }
+
+    [Fact]
+    public void ErrorHasNonEmptyMessage_NullError_ThrowsArgumentNullException()
+    {
+        Should.Throw<ArgumentNullException>(() => EncinaProperties.ErrorHasNonEmptyMessage(null!))
+            .ParamName.ShouldBe("error");
+    }
+
+    [Fact]
+    public void ErrorHasNonEmptyMessage_ValidError_ReturnsProperty()
+    {
+        EncinaProperties.ErrorHasNonEmptyMessage(EncinaErrors.Create("test.code", "failure")).ShouldNotBeNull();
+    }
+
     // ─── GenExtensions null guards ───
 
     [Fact]
