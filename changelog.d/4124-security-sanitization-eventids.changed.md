@@ -1,0 +1,1 @@
+- The `Sanitization` (now 50000-50099) and `Security` (now 50600-50649) EventId ranges moved into the 10000+ zone, and the 14 literal ids of `SanitizationLogMessages` and `SecurityLogMessages` moved with them by a fixed offset (#4124, #4007 SC-1); the log message templates are unchanged.

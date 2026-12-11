@@ -387,15 +387,15 @@ When `EnableMetrics = true`, instruments are emitted via the `Encina.Security.Sa
 
 | EventId | Level | Message |
 |---------|-------|---------|
-| 1 | Debug | Input sanitization started |
-| 2 | Debug | Input sanitization completed |
-| 3 | Warning | Input sanitization property failed |
-| 4 | Debug | Output encoding started |
-| 5 | Debug | Output encoding completed |
-| 6 | Warning | Output encoding property failed |
-| 7 | Debug | Input sanitization skipped (no properties) |
-| 8 | Debug | Output encoding skipped (no properties) |
-| 9 | Debug | Auto-sanitization started |
+| 50000 | Debug | Input sanitization started |
+| 50001 | Debug | Input sanitization completed |
+| 50002 | Warning | Input sanitization property failed |
+| 50003 | Debug | Output encoding started |
+| 50004 | Debug | Output encoding completed |
+| 50005 | Warning | Output encoding property failed |
+| 50006 | Debug | Input sanitization skipped (no properties) |
+| 50007 | Debug | Output encoding skipped (no properties) |
+| 50008 | Debug | Auto-sanitization started |
 
 ---
 

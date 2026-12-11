@@ -123,10 +123,10 @@ Every field of `EventIdRanges.cs`. Zone is `historical` below 10000 and `zone` i
 | GRpc | 4500-4549 | Transports | historical |
 | GraphQL | 4550-4599 | Transports | historical |
 | SignalR | 4600-4649 | Transports | historical |
-| Sanitization | 1-99 | Security and compliance | historical |
+| Sanitization | 50000-50099 | Security and compliance | zone |
 | SecurityAuditRead | 50100-50199 | Security and compliance | zone |
 | SecurityAudit | 50200-50299 | Security and compliance | zone |
-| Security | 8000-8009 | Security and compliance | historical |
+| Security | 50600-50649 | Security and compliance | zone |
 | SecurityPII | 8010-8029 | Security and compliance | historical |
 | SecuritySecrets | 50300-50399 | Security and compliance | zone |
 | SecuritySecretsAzureKeyVault | 5200-5249 | Security and compliance | historical |
@@ -377,7 +377,7 @@ Every block a plan reserved. Blocks below 10000 were recorded before the 10000+ 
 | 40400-40449 | Transports | #4007 GRpc (TR-2) | reserved |
 | 40450-40499 | Transports | #4007 GraphQL (TR-2) | reserved |
 | 40500-40549 | Transports | #4007 SignalR (TR-2) | reserved |
-| 50000-50099 | Security and compliance | #4007 Sanitization (SC-1) | reserved |
+| 50000-50099 | Security and compliance | #4007 Sanitization (SC-1) | registered |
 | 50100-50199 | Security and compliance | #4007 SecurityAuditRead (SC-1) | registered |
 | 50200-50299 | Security and compliance | #4007 SecurityAudit (SC-1) | registered |
 | 50300-50399 | Security and compliance | #4007 SecuritySecrets (SC-2) | registered |
@@ -385,7 +385,7 @@ Every block a plan reserved. Blocks below 10000 were recorded before the 10000+ 
 | 50450-50499 | Security and compliance | #4007 SecuritySecretsAwsSecretsManager (SC-2) | reserved |
 | 50500-50549 | Security and compliance | #4007 SecuritySecretsHashiCorpVault (SC-2) | reserved |
 | 50550-50599 | Security and compliance | #4007 SecuritySecretsGoogleCloudSecretManager (SC-2) | reserved |
-| 50600-50649 | Security and compliance | #4007 Security (SC-1) | reserved |
+| 50600-50649 | Security and compliance | #4007 Security (SC-1) | registered |
 | 50650-50699 | Security and compliance | #4007 SecurityPII (SC-1) | reserved |
 | 50700-50799 | Security and compliance | #4007 ComplianceGDPR (SC-4) | reserved |
 | 50800-50899 | Security and compliance | #4007 ComplianceConsent (SC-4) | reserved |
@@ -444,7 +444,7 @@ Plans claim single ids inside a range a package already owns. These claims are n
 | Marten | 11481-11495 | #584 (if D2 keeps it in Encina.Marten) |
 | Cdc 11800-11899 | 11854-11891 | #2393, #634, #635, #636 |
 | Kafka | 40056-40075 | #587 |
-| Security 8000-8009 | 8005-8007 | #204 |
+| Security 50600-50649 | 50605-50607 | #204 |
 | Tenancy | 10605-10610 | #711 |
 | SecurityAuditRead | 50150-50155 | #1194 |
 | AspNetCore 200-249 | 226-229 | #454 |

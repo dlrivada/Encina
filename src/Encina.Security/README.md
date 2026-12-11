@@ -103,7 +103,7 @@ services.AddEncinaSecurity(); // Won't override your registration
 
 - **Tracing**: `Encina.Security` ActivitySource with outcome/denial tags
 - **Metrics**: `security.authorization.total`, `.allowed`, `.denied` (counters), `.duration` (histogram)
-- **Logging**: EventId 8000-8004 via `LoggerMessage.Define` (zero-allocation)
+- **Logging**: EventId 50600-50604 via `LoggerMessage.Define` (zero-allocation)
 
 ## Documentation
 
