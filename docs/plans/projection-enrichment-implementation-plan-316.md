@@ -381,7 +381,7 @@ src/Encina.OpenTelemetry/ServiceCollectionExtensions.cs
 2. `tests/Encina.LoadTests/Marten/ProjectionEnrichment.md`: load-test justification (the hook holds no shared state and adds no concurrency).
 3. Via `docs-writer`: `docs/features/projection-enrichment.md` (setup, one enricher per read model, tenant handling, failure behavior, personal data), its link in `docs/features/index.md`, and `docs/INVENTORY.md`.
 
-This pull request is 5 files. No `src/` file changes, so no coverage targets change.
+This pull request is 6 files. No `src/` file changes, so no coverage targets change.
 
 </details>
 
