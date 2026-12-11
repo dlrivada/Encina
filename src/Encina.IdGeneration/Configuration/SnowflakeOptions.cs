@@ -105,6 +105,12 @@ public sealed class SnowflakeOptions
     /// <exception cref="ArgumentException">Thrown when the options are invalid.</exception>
     internal void Validate()
     {
+        ValidateBitAllocation();
+        ValidateMachineId();
+    }
+
+    private void ValidateBitAllocation()
+    {
         if (TimestampBits + ShardBits + SequenceBits != 63)
         {
             throw new ArgumentException(
@@ -117,7 +123,10 @@ public sealed class SnowflakeOptions
             throw new ArgumentException(
                 "TimestampBits and SequenceBits must be >= 1, ShardBits must be >= 0.");
         }
+    }
 
+    private void ValidateMachineId()
+    {
         if (MachineId < 0 || MachineId > MaxMachineId)
         {
             throw new ArgumentException(
