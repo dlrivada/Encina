@@ -15,7 +15,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 0,
+        "guard": 0
+      },
+      "justifications": {
+        "unit": "Interface declaration with no executable code, so no test of any flag can cover a line.",
+        "guard": "Interface declaration with no executable code, so no test of any flag can cover a line."
+      }
     },
     "Abstractions/IRetentionDataEraser.cs": {
       "defaultTests": [
@@ -378,7 +386,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 86,
+        "guard": 11
+      },
+      "justifications": {
+        "unit": "Unit tests drive the commands and queries against substituted repositories; the uncovered lines are the catch blocks for infrastructure exceptions and invalid state transitions, and query lambdas that a substituted repository does not invoke.",
+        "guard": "Guard tests reach the constructor null guards and the missing-user rejection of LiftHoldAsync, the only parameter checks of this service."
+      }
     },
     "Services/DefaultRetentionPolicyService.cs": {
       "defaultTests": [

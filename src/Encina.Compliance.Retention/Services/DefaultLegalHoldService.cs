@@ -1,4 +1,3 @@
-using Encina.Caching;
 using Encina.Compliance.Retention.Abstractions;
 using Encina.Compliance.Retention.Aggregates;
 using Encina.Compliance.Retention.Diagnostics;
@@ -29,19 +28,16 @@ namespace Encina.Compliance.Retention.Services;
 /// it cascades <c>Release</c> operations to restore normal lifecycle processing.
 /// </para>
 /// <para>
-/// Cache key pattern: <c>"ret:hold:{id}"</c> for individual hold lookup by ID.
-/// Cache invalidation is fire-and-forget — cache misses are acceptable.
+/// Reads come from the projection, updated inline after the write; there is no cache (#5027).
+/// A projection that fails after the commit is only logged by default (#2153).
 /// </para>
 /// </remarks>
 internal sealed class DefaultLegalHoldService : ILegalHoldService
 {
-    private static readonly TimeSpan DefaultCacheTtl = TimeSpan.FromMinutes(5);
-
     private readonly IAggregateRepository<LegalHoldAggregate> _repository;
     private readonly IReadModelRepository<LegalHoldReadModel> _readModelRepository;
     private readonly IReadModelRepository<RetentionRecordReadModel> _recordReadModelRepository;
     private readonly IRetentionRecordService _retentionRecordService;
-    private readonly ICacheProvider _cache;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<DefaultLegalHoldService> _logger;
 
@@ -52,7 +48,6 @@ internal sealed class DefaultLegalHoldService : ILegalHoldService
     /// <param name="readModelRepository">The read model repository for legal hold projections.</param>
     /// <param name="recordReadModelRepository">The read model repository for retention record projections (for cross-aggregate queries).</param>
     /// <param name="retentionRecordService">The retention record service for cascading hold/release operations.</param>
-    /// <param name="cache">The cache provider for read model caching.</param>
     /// <param name="timeProvider">The time provider for UTC timestamps.</param>
     /// <param name="logger">The logger instance.</param>
     public DefaultLegalHoldService(
@@ -60,7 +55,6 @@ internal sealed class DefaultLegalHoldService : ILegalHoldService
         IReadModelRepository<LegalHoldReadModel> readModelRepository,
         IReadModelRepository<RetentionRecordReadModel> recordReadModelRepository,
         IRetentionRecordService retentionRecordService,
-        ICacheProvider cache,
         TimeProvider timeProvider,
         ILogger<DefaultLegalHoldService> logger)
     {
@@ -68,7 +62,6 @@ internal sealed class DefaultLegalHoldService : ILegalHoldService
         ArgumentNullException.ThrowIfNull(readModelRepository);
         ArgumentNullException.ThrowIfNull(recordReadModelRepository);
         ArgumentNullException.ThrowIfNull(retentionRecordService);
-        ArgumentNullException.ThrowIfNull(cache);
         ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentNullException.ThrowIfNull(logger);
 
@@ -76,7 +69,6 @@ internal sealed class DefaultLegalHoldService : ILegalHoldService
         _readModelRepository = readModelRepository;
         _recordReadModelRepository = recordReadModelRepository;
         _retentionRecordService = retentionRecordService;
-        _cache = cache;
         _timeProvider = timeProvider;
         _logger = logger;
     }
@@ -173,7 +165,6 @@ internal sealed class DefaultLegalHoldService : ILegalHoldService
 
                 _logger.LegalHoldLiftedES(holdId, releasedByUserId);
                 RetentionDiagnostics.LegalHoldsReleasedTotal.Add(1);
-                InvalidateCache(holdId);
             }
             else
             {
@@ -211,25 +202,12 @@ internal sealed class DefaultLegalHoldService : ILegalHoldService
     {
         _logger.LogDebug("Getting legal hold '{HoldId}'", holdId);
 
-        var cacheKey = $"ret:hold:{holdId}";
-
         try
         {
-            var cached = await _cache.GetAsync<LegalHoldReadModel>(cacheKey, cancellationToken);
-            if (cached is not null)
-            {
-                _logger.RetentionCacheHit(cacheKey);
-                return cached;
-            }
-
             var result = await _readModelRepository.GetByIdAsync(holdId, cancellationToken);
 
-            return await result.MatchAsync<Either<EncinaError, LegalHoldReadModel>>(
-                RightAsync: async readModel =>
-                {
-                    await _cache.SetAsync(cacheKey, readModel, DefaultCacheTtl, cancellationToken);
-                    return readModel;
-                },
+            return result.Match<Either<EncinaError, LegalHoldReadModel>>(
+                Right: readModel => readModel,
                 Left: _ => RetentionErrors.HoldNotFound(holdId.ToString()));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -573,17 +551,5 @@ internal sealed class DefaultLegalHoldService : ILegalHoldService
         {
             return RetentionErrors.ServiceError("GetHeldRecords", ex);
         }
-    }
-
-    // ========================================================================
-    // Private helpers
-    // ========================================================================
-
-    private void InvalidateCache(Guid holdId)
-    {
-        var cacheKey = $"ret:hold:{holdId}";
-        // Fire-and-forget cache invalidation — cache misses are acceptable
-        _ = _cache.RemoveAsync(cacheKey, CancellationToken.None);
-        _logger.RetentionCacheInvalidated(cacheKey);
     }
 }
