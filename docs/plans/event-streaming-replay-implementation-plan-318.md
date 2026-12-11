@@ -320,7 +320,7 @@ No plan covers **reading from a chosen start position** (beginning, offset, time
 
 ### Rationale
 
-- A wins when replays are short or can be restarted; B wins for replays of large logs.
+- A wins when replays are short or can be restarted; B wins for replays of large logs. The refusal is `encina.consumer.replay_group_exists` (`ErrorCategory.AlreadyExists`, ADR-062 R2).
 - **Class:** Dilemma
 
 </details>
@@ -341,10 +341,10 @@ In `src/Encina.Messaging/Consumers/Replay/`, namespace `Encina.Messaging.Consume
 3. `IReplayTransport.cs` (internal): the seam the transport consumers implement.
 4. `GatedReplayableMessageConsumer.cs` (internal): implements `IReplayableMessageConsumer` over an `IReplayTransport`, running every handler through `InboundDeliveryRunner`.
 5. `MessageConsumerReplayExtensions.cs`: `SubscribeFromAsync` over any `IMessageConsumer`; returns `replay_unsupported` when the instance is not replayable.
-6. `ReplayServiceCollectionExtensions.cs`: `AddEncinaMessageReplay(this IServiceCollection services, string providerKey)` replaces the keyed `IMessageConsumer` registration with the gating decorator; a provider whose consumer is not an `IReplayTransport` fails the host start. The gate stays innermost, so the resilience decorator of #4392 wraps it in either registration order.
-7. `ReplayErrorCodes.cs`: `encina.consumer.replay_unsupported` (`Internal`), `encina.consumer.replay_position_invalid` (`InvalidRequest`: an offset of another source, a partition without an offset, a malformed position or a group that already has offsets or members).
+6. `ReplayServiceCollectionExtensions.cs`: `AddEncinaMessageReplay(this IServiceCollection services, string providerKey)` replaces the keyed `IMessageConsumer` registration with the gating decorator; a provider whose consumer is not an `IReplayTransport` fails the host start. The gate stays innermost because the resilience decorator of #4392 composes after it: `AddEncinaMessageReplay` is called before consumer resilience is added, and calling it afterwards fails the host start, since the registered consumer is then not an `IReplayTransport`.
+7. `ReplayErrorCodes.cs`: `encina.consumer.replay_unsupported` (`Internal`), `encina.consumer.replay_position_invalid` (`Validation`, ADR-062 R3: an offset of another source, a partition without an offset or a malformed position), `encina.consumer.replay_group_exists` (`AlreadyExists`, ADR-062 R2: the group already has offsets or members).
 8. `Encina.Messaging.csproj`: `InternalsVisibleTo` for `Encina.Kafka` and `Encina.Redis.Streams`. `PublicAPI.Unshipped.txt`, manifest, `changelog.d/318-consumer-replay.added.md`.
-9. Tests: `tests/Encina.UnitTests/Messaging/Consumers/MessageConsumerReplayTests.cs` (extension, decorator with a fake transport and tenancy on and off, DI with `ValidateOnBuild` and `ValidateScopes`), `tests/Encina.GuardTests/Messaging/Consumers/ReplayGuardTests.cs` (null and valid calls of the extension and registration, null or blank source and group, null start and handler, empty `FromOffsets`), `tests/Encina.ContractTests/Messaging/Consumers/ReplayableConsumerContractBase.cs` (abstract suite: inclusive positions, failure never success, tenant gate, existing group refused).
+9. Tests: `tests/Encina.UnitTests/Messaging/Consumers/MessageConsumerReplayTests.cs` (extension, decorator with a fake transport and tenancy on and off, DI with `ValidateOnBuild` and `ValidateScopes`), `tests/Encina.GuardTests/Messaging/Consumers/ReplayGuardTests.cs` (null and valid calls of the extension and registration, null or blank source and group, null start and handler, empty `FromOffsets`), `tests/Encina.ContractTests/Messaging/Consumers/ReplayableConsumerContractBase.cs` (abstract suite: inclusive positions, failure never success, tenant gate, existing group refused with `replay_group_exists`).
 
 This pull request is 14 files.
 
@@ -378,7 +378,7 @@ The #4392 decorator `ResilientMessageConsumer` implements only `IMessageConsumer
 1. `src/Encina.Resilience/ResilientReplayableMessageConsumer.cs`: extends the decoration to `IReplayableMessageConsumer`, wrapping the replay subscription in the same pause and resume behavior.
 2. The #4392 registration (`ConsumerResilienceServiceCollectionExtensions.cs`) picks this class when the inner consumer is `IReplayableMessageConsumer`.
 3. PublicAPI, manifest of `Encina.Resilience`, `changelog.d/318-replay-resilience.added.md`.
-4. Tests: unit and DI tests (replay and resilience registered in both orders stay replayable and gated), guard additions.
+4. Tests: unit and DI tests (replay then resilience stays replayable and gated; resilience then replay fails the host start), guard additions.
 
 This pull request is 8 files. Targets: `ResilientReplayableMessageConsumer.cs` unit 90, guard 20, contract 70 (the values #4392 sets for its decorator and transports).
 
@@ -389,7 +389,8 @@ This pull request is 8 files. Targets: `ResilientReplayableMessageConsumer.cs` u
 
 ```text
 CONTEXT: issue #318 Phase 2; Phase 1 and the #4392 resilience decorator merged.
-TASK: Keep the replay capability through the resilience decorator, with a DI test in both registration orders.
+TASK: Keep the replay capability through the resilience decorator, with a DI test of each registration order (replay
+first works; resilience first fails the host start).
 KEY RULES: the gate stays innermost; a replay through resilience still returns a Left when unsupported.
 REFERENCE FILES: src/Encina.Resilience (after #4392), docs/plans/transport-consumer-resilience-implementation-plan-4392.md
 ```
@@ -401,7 +402,7 @@ REFERENCE FILES: src/Encina.Resilience (after #4392), docs/plans/transport-consu
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `src/Encina.Kafka/KafkaMessageConsumer.cs` (from #4392): implement `IReplayTransport`. A replay creates a consumer with the caller's group and assigns the partitions at the requested position (`Offset.Beginning`, `Offset.End`, `OffsetsForTimes` for a timestamp, the offsets of `FromOffsets`). Before assigning it asks the admin client for the group's committed offsets and members and refuses a group that has any (choice 15 A). It commits to its own group only after a `Right`. The check is not atomic: two instances started at once with one new group name both read the range, which the Inbox covers; the XML docs say so.
+1. `src/Encina.Kafka/KafkaMessageConsumer.cs` (from #4392): implement `IReplayTransport`. A replay creates a consumer with the caller's group and assigns the partitions at the requested position (`Offset.Beginning`, `Offset.End`, `OffsetsForTimes` for a timestamp, the offsets of `FromOffsets`). Before assigning it asks the admin client for the group's committed offsets and members and refuses a group that has any with `replay_group_exists` (choice 15 A). It commits to its own group only after a `Right`. The check is not atomic: two instances started at once with one new group name both read the range, which the Inbox covers; the XML docs say so.
 2. Kafka `Log.cs`: 40078 replay started (Information: source, group, position kind), 40079 replay refused (Warning, error code). The claim row for 40078-40079 is added to `docs/engineering/eventid-block-registry.md` (40056-40075 are claimed by #587, 40076-40077 by #252).
 3. `PublicAPI.Unshipped.txt`, manifest, `changelog.d/318-kafka-replay.added.md`, `src/Encina.Kafka/README.md`.
 4. Tests: unit over a substituted consumer and admin client, guard additions, the contract subclass, and an integration test on a Kafka container (from beginning, from a timestamp, from offsets, a `Left` handler does not commit, a group with offsets is refused).
@@ -429,7 +430,7 @@ REFERENCE FILES: src/Encina.Kafka/KafkaMessageConsumer.cs, src/Encina.Kafka/Log.
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. The Redis Streams consumer of #4393 implements `IReplayTransport`: it creates the caller's group with `XGROUP CREATE`. Redis ids passed to it are exclusive, so the inclusive rule uses the predecessor id: `0` for the beginning, `$` for the end, the predecessor of the requested entry id, or `<ms - 1>-18446744073709551615` for a timestamp. `BUSYGROUP` (the group exists) is a `Left` `replay_position_invalid` (choice 15 A), so a restarted replay uses a new group.
+1. The Redis Streams consumer of #4393 implements `IReplayTransport`: it creates the caller's group with `XGROUP CREATE`. Redis ids passed to it are exclusive, so the inclusive rule uses the predecessor id: `0` for the beginning, `$` for the end, the predecessor of the requested entry id, or `<ms - 1>-18446744073709551615` for a timestamp. `BUSYGROUP` (the group exists) is a `Left` `replay_group_exists` (choice 15 A), so a restarted replay uses a new group.
 2. The operations seam of #240 (`IRedisStreamOperations` and its `RedisStreamOperations` adapter) gets a "create group at id" member, with its test doubles.
 3. PublicAPI, manifest, changelog, README, unit tests over the seam, the contract subclass and a Redis integration test. No new log ids: the #240 range `RedisStreams` is fully planned and subscription logs cover the replay.
 
