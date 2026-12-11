@@ -245,12 +245,14 @@ public static class LambdaContextExtensions
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        if (request is null) return null;
+        return request is null
+            ? null
+            : ReadUserId(request.RequestContext?.Authorizer, options?.UserIdClaimType ?? "sub");
+    }
 
-        var authorizer = request.RequestContext?.Authorizer;
+    private static string? ReadUserId(APIGatewayCustomAuthorizerContext? authorizer, string claimType)
+    {
         if (authorizer is null) return null;
-
-        var claimType = options?.UserIdClaimType ?? "sub";
 
         // Authorizer claims object first (it wins even when its value is null), then the
         // authorizer entry itself, then principalId.
