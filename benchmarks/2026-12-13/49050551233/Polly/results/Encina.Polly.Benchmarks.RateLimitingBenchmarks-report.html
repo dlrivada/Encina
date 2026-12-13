@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Polly.Benchmarks.RateLimitingBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+Intel Xeon 6975P-C 2.70GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.33 GB Total, 11.09 GB Available
+.NET SDK 11.0.101
+  [Host]     : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  Job-IAMMPO : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  MediumRun  : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code>InvocationCount=1  IterationCount=15  UnrollFactor=1  
+</code></pre>
+
+<table>
+<thead><tr><th>Method                       </th><th>Job </th><th>LaunchCount</th><th>WarmupCount</th><th>Mean</th><th>Error</th><th>StdDev</th><th>Median</th><th>Ratio</th><th>RatioSD</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>RecordFailure</td><td>Job-IAMMPO</td><td>Default</td><td>5</td><td>555.3 ns</td><td>376.28 ns</td><td>351.97 ns</td><td>432.0 ns</td><td>0.33</td><td>0.22</td><td>-</td><td>0.00</td>
+</tr><tr><td>GetState</td><td>Job-IAMMPO</td><td>Default</td><td>5</td><td>380.8 ns</td><td>159.02 ns</td><td>148.75 ns</td><td>391.0 ns</td><td>0.22</td><td>0.10</td><td>-</td><td>0.00</td>
+</tr><tr><td>AcquireAndRecordSuccess_Combined</td><td>Job-IAMMPO</td><td>Default</td><td>5</td><td>1,167.8 ns</td><td>317.17 ns</td><td>264.85 ns</td><td>1,041.0 ns</td><td>0.69</td><td>0.23</td><td>336 B</td><td>0.76</td>
+</tr><tr><td>AcquireAndRecordFailure_Combined</td><td>Job-IAMMPO</td><td>Default</td><td>5</td><td>1,226.5 ns</td><td>430.95 ns</td><td>359.87 ns</td><td>1,085.0 ns</td><td>0.72</td><td>0.27</td><td>336 B</td><td>0.76</td>
+</tr><tr><td>AcquireAsync_WithAdaptiveThrottling</td><td>Job-IAMMPO</td><td>Default</td><td>5</td><td>2,245.8 ns</td><td>757.71 ns</td><td>591.57 ns</td><td>2,351.0 ns</td><td>1.32</td><td>0.47</td><td>440 B</td><td>1.00</td>
+</tr><tr><td>RecordSuccess</td><td>Job-IAMMPO</td><td>Default</td><td>5</td><td>131.4 ns</td><td>75.91 ns</td><td>67.30 ns</td><td>112.5 ns</td><td>0.08</td><td>0.04</td><td>-</td><td>0.00</td>
+</tr><tr><td>AcquireAsync_SimpleRateLimiting</td><td>Job-IAMMPO</td><td>Default</td><td>5</td><td>1,811.8 ns</td><td>635.73 ns</td><td>496.34 ns</td><td>1,617.0 ns</td><td>1.00</td><td>0.00</td><td>440 B</td><td>1.00</td>
+</tr><tr><td>RecordFailure</td><td>MediumRun</td><td>2</td><td>10</td><td>451.9 ns</td><td>143.55 ns</td><td>210.42 ns</td><td>440.0 ns</td><td>0.45</td><td>0.22</td><td>-</td><td>0.00</td>
+</tr><tr><td>GetState</td><td>MediumRun</td><td>2</td><td>10</td><td>289.2 ns</td><td>142.72 ns</td><td>200.08 ns</td><td>206.0 ns</td><td>0.29</td><td>0.21</td><td>-</td><td>0.00</td>
+</tr><tr><td>AcquireAndRecordSuccess_Combined</td><td>MediumRun</td><td>2</td><td>10</td><td>1,719.2 ns</td><td>510.75 ns</td><td>681.83 ns</td><td>1,682.0 ns</td><td>1.72</td><td>0.74</td><td>336 B</td><td>0.76</td>
+</tr><tr><td>AcquireAndRecordFailure_Combined</td><td>MediumRun</td><td>2</td><td>10</td><td>1,107.1 ns</td><td>178.47 ns</td><td>244.30 ns</td><td>1,032.0 ns</td><td>1.11</td><td>0.31</td><td>336 B</td><td>0.76</td>
+</tr><tr><td>AcquireAsync_WithAdaptiveThrottling</td><td>MediumRun</td><td>2</td><td>10</td><td>1,933.1 ns</td><td>616.80 ns</td><td>864.66 ns</td><td>1,752.0 ns</td><td>1.93</td><td>0.93</td><td>440 B</td><td>1.00</td>
+</tr><tr><td>RecordSuccess</td><td>MediumRun</td><td>2</td><td>10</td><td>363.4 ns</td><td>171.38 ns</td><td>251.20 ns</td><td>327.0 ns</td><td>0.36</td><td>0.26</td><td>-</td><td>0.00</td>
+</tr><tr><td>AcquireAsync_SimpleRateLimiting</td><td>MediumRun</td><td>2</td><td>10</td><td>1,037.0 ns</td><td>154.35 ns</td><td>211.28 ns</td><td>1,024.0 ns</td><td>1.00</td><td>0.00</td><td>440 B</td><td>1.00</td>
+</tr></tbody></table>
+</body>
+</html>

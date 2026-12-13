@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.IdGeneration.Benchmarks.ShardPrefixedIdBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 7763 2.68GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.78 GB Available
+.NET SDK 11.0.101
+  [Host]     : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+  Job-YFEFPZ : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+  MediumRun  : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+</code></pre>
+<pre><code></code></pre>
+
+<table>
+<thead><tr><th>Method                  </th><th>Job </th><th>IterationCount</th><th>LaunchCount</th><th>WarmupCount</th><th>Mean</th><th>Error</th><th>StdDev</th><th>Median</th><th>Ratio</th><th>RatioSD</th><th>Gen0</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>Generate_TimestampRandomFormat</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>3</td><td>1,019.1 ns</td><td>5.68 ns</td><td>3.38 ns</td><td>1,018.2 ns</td><td>1.10</td><td>0.01</td><td>0.0076</td><td>151 B</td><td>1.26</td>
+</tr><tr><td>Generate_ToString</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>3</td><td>1,001.6 ns</td><td>10.21 ns</td><td>6.75 ns</td><td>998.8 ns</td><td>1.08</td><td>0.01</td><td>0.0114</td><td>216 B</td><td>1.80</td>
+</tr><tr><td>Generate_UlidFormat</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>3</td><td>925.3 ns</td><td>7.70 ns</td><td>4.58 ns</td><td>924.6 ns</td><td>1.00</td><td>0.00</td><td>0.0067</td><td>120 B</td><td>1.00</td>
+</tr><tr><td>Generate_UuidV7Format</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>3</td><td>867.2 ns</td><td>4.28 ns</td><td>2.83 ns</td><td>867.2 ns</td><td>0.94</td><td>0.01</td><td>0.0057</td><td>96 B</td><td>0.80</td>
+</tr><tr><td>ExtractShardId_Ulid</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>3</td><td>971.7 ns</td><td>4.49 ns</td><td>2.35 ns</td><td>972.2 ns</td><td>1.05</td><td>0.01</td><td>0.0057</td><td>120 B</td><td>1.00</td>
+</tr><tr><td>Generate_TimestampRandomFormat</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>1,030.5 ns</td><td>9.92 ns</td><td>13.90 ns</td><td>1,024.9 ns</td><td>1.10</td><td>0.02</td><td>0.0076</td><td>151 B</td><td>1.26</td>
+</tr><tr><td>Generate_ToString</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>1,005.0 ns</td><td>5.27 ns</td><td>7.56 ns</td><td>1,002.0 ns</td><td>1.07</td><td>0.02</td><td>0.0114</td><td>216 B</td><td>1.80</td>
+</tr><tr><td>Generate_UlidFormat</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>936.8 ns</td><td>11.73 ns</td><td>16.82 ns</td><td>948.5 ns</td><td>1.00</td><td>0.00</td><td>0.0067</td><td>120 B</td><td>1.00</td>
+</tr><tr><td>Generate_UuidV7Format</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>891.9 ns</td><td>16.81 ns</td><td>24.12 ns</td><td>905.8 ns</td><td>0.95</td><td>0.03</td><td>0.0057</td><td>96 B</td><td>0.80</td>
+</tr><tr><td>ExtractShardId_Ulid</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>933.2 ns</td><td>2.56 ns</td><td>3.59 ns</td><td>934.2 ns</td><td>1.00</td><td>0.02</td><td>0.0067</td><td>120 B</td><td>1.00</td>
+</tr></tbody></table>
+</body>
+</html>

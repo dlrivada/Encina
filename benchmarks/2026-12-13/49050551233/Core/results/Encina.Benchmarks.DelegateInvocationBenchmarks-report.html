@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Benchmarks.DelegateInvocationBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 7763 3.17GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.03 GB Available
+.NET SDK 11.0.101
+  [Host]    : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+  MediumRun : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+</code></pre>
+<pre><code>Job=MediumRun  IterationCount=15  LaunchCount=2  
+WarmupCount=10  
+</code></pre>
+
+<table>
+<thead><tr><th>Method           </th><th>Mean  </th><th>Error</th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Gen0</th><th>Gen1</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>CompiledDelegate</td><td>28.51 ns</td><td>0.277 ns</td><td>0.415 ns</td><td>1.35</td><td>0.04</td><td>0.0048</td><td>-</td><td>80 B</td><td>1.00</td>
+</tr><tr><td>DirectCall</td><td>21.07 ns</td><td>0.420 ns</td><td>0.629 ns</td><td>1.00</td><td>0.00</td><td>0.0048</td><td>-</td><td>80 B</td><td>1.00</td>
+</tr><tr><td>ExpressionCompilation</td><td>95,780.74 ns</td><td>362.477 ns</td><td>531.314 ns</td><td>4,549.61</td><td>136.91</td><td>0.2441</td><td>0.1221</td><td>5283 B</td><td>66.04</td>
+</tr><tr><td>GenericTypeConstruction</td><td>115.88 ns</td><td>1.019 ns</td><td>1.525 ns</td><td>5.50</td><td>0.18</td><td>0.0086</td><td>-</td><td>144 B</td><td>1.80</td>
+</tr><tr><td>MethodInfoInvoke</td><td>71.45 ns</td><td>0.854 ns</td><td>1.252 ns</td><td>3.39</td><td>0.12</td><td>0.0086</td><td>-</td><td>144 B</td><td>1.80</td>
+</tr></tbody></table>
+</body>
+</html>
