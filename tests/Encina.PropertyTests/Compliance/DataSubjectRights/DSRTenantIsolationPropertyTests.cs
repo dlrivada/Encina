@@ -1,4 +1,3 @@
-using Encina.Caching;
 using Encina.Compliance.DataSubjectRights;
 using Encina.Compliance.DataSubjectRights.Abstractions;
 using Encina.Compliance.DataSubjectRights.Aggregates;
@@ -25,19 +24,18 @@ namespace Encina.PropertyTests.Compliance.DataSubjectRights;
 
 /// <summary>
 /// Property-based proof of the tenant isolation invariant of <see cref="DefaultDSRService"/>
-/// (#1963): for any two distinct tenants, nothing recorded by tenant A is visible to, cacheable
-/// for, or mutable by tenant B, whatever the tenant and subject identifiers are.
+/// (#1963): for any two distinct tenants, nothing recorded by tenant A is visible to or mutable by
+/// tenant B, whatever the tenant and subject identifiers are.
 /// </summary>
 public class DSRTenantIsolationPropertyTests
 {
     private static readonly DateTimeOffset Now = new(2026, 3, 15, 10, 0, 0, TimeSpan.Zero);
 
-    /// <summary>Two services over one shared store and one shared cache, one per tenant.</summary>
+    /// <summary>Two services over one shared store, one per tenant.</summary>
     private sealed class World
     {
         private readonly List<DSRRequestReadModel> _rows = [];
         private readonly Dictionary<Guid, DSRRequestAggregate> _aggregates = [];
-        private readonly Dictionary<string, object?> _cache = new(StringComparer.Ordinal);
 
         public World(string tenantA, string tenantB)
         {
@@ -50,8 +48,6 @@ public class DSRTenantIsolationPropertyTests
         public DefaultDSRService B { get; }
 
         public int SavedAggregates { get; private set; }
-
-        public IReadOnlyCollection<string> CacheKeys => _cache.Keys;
 
         /// <summary>Seeds a restriction request of tenant A (aggregate and read model).</summary>
         public Guid SeedRestriction(string tenantId, string subjectId)
@@ -103,24 +99,6 @@ public class DSRTenantIsolationPropertyTests
                     return Task.FromResult(Right<EncinaError, IReadOnlyList<DSRRequestReadModel>>(result));
                 });
 
-            var cache = Substitute.For<ICacheProvider>();
-            cache.GetAsync<DSRRequestReadModel>(Arg.Any<string>(), Arg.Any<CancellationToken>())
-                .Returns(call => Task.FromResult(_cache.TryGetValue(call.Arg<string>(), out var v) ? v as DSRRequestReadModel : null));
-            cache.GetAsync<bool?>(Arg.Any<string>(), Arg.Any<CancellationToken>())
-                .Returns(call => Task.FromResult(_cache.TryGetValue(call.Arg<string>(), out var v) ? v as bool? : null));
-            cache.SetAsync(Arg.Any<string>(), Arg.Any<DSRRequestReadModel>(), Arg.Any<TimeSpan?>(), Arg.Any<CancellationToken>())
-                .Returns(call =>
-                {
-                    _cache[call.Arg<string>()] = call.Arg<DSRRequestReadModel>();
-                    return Task.CompletedTask;
-                });
-            cache.SetAsync(Arg.Any<string>(), Arg.Any<bool?>(), Arg.Any<TimeSpan?>(), Arg.Any<CancellationToken>())
-                .Returns(call =>
-                {
-                    _cache[call.Arg<string>()] = call.Arg<bool?>();
-                    return Task.CompletedTask;
-                });
-
             var accessor = Substitute.For<IRequestContextAccessor>();
             accessor.RequestContext.Returns(RequestContext.CreateForTest(tenantId: tenantId));
 
@@ -131,7 +109,6 @@ public class DSRTenantIsolationPropertyTests
                 Substitute.For<IDataErasureExecutor>(),
                 Substitute.For<IDataPortabilityExporter>(),
                 Substitute.For<IProcessingActivityRegistry>(),
-                cache,
                 Options.Create(new DataSubjectRightsOptions()),
                 new FixedTimeProvider(Now),
                 accessor,
@@ -169,26 +146,6 @@ public class DSRTenantIsolationPropertyTests
             && pending.Match(rows => rows.All(r => r.Id != id), _ => false)
             && overdue.Match(rows => rows.All(r => r.Id != id), _ => false)
             && byId.Match(_ => false, e => e.GetCode().IfNone(string.Empty) == DSRErrors.RequestNotFoundCode);
-    }
-
-    [Property(MaxTest = 50)]
-    public bool TenantB_CacheHitsNeverCrossTenants(NonEmptyString tenant, NonEmptyString subject)
-    {
-        var (tenantA, tenantB, subjectId) = Ids(tenant, subject);
-        var world = new World(tenantA, tenantB);
-        var id = world.SeedRestriction(tenantA, subjectId);
-
-        // Tenant A warms every cache entry, then tenant B asks for the same keys' subjects.
-        _ = world.A.GetRequestAsync(id).AsTask().Result;
-        _ = world.A.HasActiveRestrictionAsync(subjectId).AsTask().Result;
-        var restrictedForB = world.B.HasActiveRestrictionAsync(subjectId).AsTask().Result;
-        var byIdForB = world.B.GetRequestAsync(id).AsTask().Result;
-
-        return world.CacheKeys.All(k => k.StartsWith($"dsr:tenant:{tenantA}:", StringComparison.Ordinal)
-                || k.StartsWith($"dsr:tenant:{tenantB}:", StringComparison.Ordinal))
-            && !world.CacheKeys.Contains($"dsr:tenant:{tenantB}:request:{id}")
-            && restrictedForB.Match(active => !active, _ => false)
-            && byIdForB.IsLeft;
     }
 
     [Property(MaxTest = 50)]

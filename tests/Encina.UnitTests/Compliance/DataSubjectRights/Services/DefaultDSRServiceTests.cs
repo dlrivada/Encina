@@ -579,32 +579,12 @@ public class DefaultDSRServiceTests
     #region GetRequestAsync
 
     [Fact]
-    public async Task GetRequestAsync_Cached_ShouldReturnFromCache()
+    public async Task GetRequestAsync_ShouldQueryRepository()
     {
         // Arrange
         var requestId = Guid.NewGuid();
         var readModel = CreateReadModel(requestId);
 
-        _cache.GetAsync<DSRRequestReadModel>($"dsr:tenant:-:request:{requestId}", Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<DSRRequestReadModel?>(readModel));
-
-        // Act
-        var result = await _sut.GetRequestAsync(requestId);
-
-        // Assert
-        result.IsRight.ShouldBeTrue();
-        await _readModelRepository.DidNotReceive().GetByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task GetRequestAsync_NotCached_ShouldQueryRepository()
-    {
-        // Arrange
-        var requestId = Guid.NewGuid();
-        var readModel = CreateReadModel(requestId);
-
-        _cache.GetAsync<DSRRequestReadModel>(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<DSRRequestReadModel?>(null));
         _readModelRepository.GetByIdAsync(requestId, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Right<EncinaError, DSRRequestReadModel>(readModel)));
 
@@ -621,8 +601,6 @@ public class DefaultDSRServiceTests
         // Arrange
         var requestId = Guid.NewGuid();
 
-        _cache.GetAsync<DSRRequestReadModel>(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<DSRRequestReadModel?>(null));
         _readModelRepository.GetByIdAsync(requestId, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Left<EncinaError, DSRRequestReadModel>(EncinaError.New("Not found"))));
 
@@ -638,27 +616,9 @@ public class DefaultDSRServiceTests
     #region HasActiveRestrictionAsync
 
     [Fact]
-    public async Task HasActiveRestrictionAsync_CachedTrue_ShouldReturnTrue()
+    public async Task HasActiveRestrictionAsync_WithRestrictions_ShouldReturnTrue()
     {
         // Arrange
-        _cache.GetAsync<bool?>("dsr:tenant:-:restriction:subject-1", Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<bool?>(true));
-
-        // Act
-        var result = await _sut.HasActiveRestrictionAsync("subject-1");
-
-        // Assert
-        result.IsRight.ShouldBeTrue();
-        result.Match(value => value.ShouldBeTrue(), _ => { });
-    }
-
-    [Fact]
-    public async Task HasActiveRestrictionAsync_NotCached_WithRestrictions_ShouldReturnTrue()
-    {
-        // Arrange
-        _cache.GetAsync<bool?>(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<bool?>(null));
-
         var readModels = new List<DSRRequestReadModel>
         {
             CreateReadModel(Guid.NewGuid(), DSRRequestStatus.Received, DataSubjectRight.Restriction)
@@ -680,12 +640,9 @@ public class DefaultDSRServiceTests
     }
 
     [Fact]
-    public async Task HasActiveRestrictionAsync_NotCached_WithoutRestrictions_ShouldReturnFalse()
+    public async Task HasActiveRestrictionAsync_WithoutRestrictions_ShouldReturnFalse()
     {
         // Arrange
-        _cache.GetAsync<bool?>(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<bool?>(null));
-
         _readModelRepository.QueryAsync(
                 Arg.Any<Func<IQueryable<DSRRequestReadModel>, IQueryable<DSRRequestReadModel>>>(),
                 Arg.Any<CancellationToken>())

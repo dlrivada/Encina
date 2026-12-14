@@ -1,4 +1,3 @@
-using Encina.Caching;
 using Encina.Compliance.DataSubjectRights;
 using Encina.Compliance.DataSubjectRights.Aggregates;
 using Encina.Compliance.DataSubjectRights.Projections;
@@ -35,7 +34,6 @@ public sealed class DefaultDSRServiceLifecycleTests
         Substitute.For<IAggregateRepository<DSRRequestAggregate>>();
     private readonly IReadModelRepository<DSRRequestReadModel> _readModels =
         Substitute.For<IReadModelRepository<DSRRequestReadModel>>();
-    private readonly ICacheProvider _cache = Substitute.For<ICacheProvider>();
     private readonly FakeTimeProvider _time = new(Now);
     private readonly DefaultDSRService _sut;
 
@@ -48,7 +46,6 @@ public sealed class DefaultDSRServiceLifecycleTests
             Substitute.For<IDataErasureExecutor>(),
             Substitute.For<IDataPortabilityExporter>(),
             Substitute.For<IProcessingActivityRegistry>(),
-            _cache,
             Options.Create(new DataSubjectRightsOptions()),
             _time,
             new RequestContextAccessor(),
@@ -259,8 +256,6 @@ public sealed class DefaultDSRServiceLifecycleTests
     [Fact]
     public async Task HasActiveRestrictionAsync_QueryFails_ReturnsTheError()
     {
-        _cache.GetAsync<bool?>(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<bool?>(null));
         ArrangeQueryFailure();
 
         var result = await _sut.HasActiveRestrictionAsync("subject-1");
@@ -284,8 +279,6 @@ public sealed class DefaultDSRServiceLifecycleTests
     public async Task Query_StoreThrows_ReturnsServiceError(Query query)
     {
         ArrangeQueryThrows();
-        _cache.GetAsync<bool?>(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<bool?>(null));
         _readModels.GetByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Throws(new InvalidCastException("boom"));
 
         var error = query switch

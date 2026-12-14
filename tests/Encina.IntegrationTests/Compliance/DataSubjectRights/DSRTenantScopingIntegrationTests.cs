@@ -1,4 +1,3 @@
-using Encina.Caching;
 using Encina.Compliance.DataSubjectRights;
 using Encina.Compliance.DataSubjectRights.Abstractions;
 using Encina.Compliance.DataSubjectRights.Aggregates;
@@ -25,9 +24,8 @@ namespace Encina.IntegrationTests.Compliance.DataSubjectRights;
 
 /// <summary>
 /// Proves against a real PostgreSQL/Marten event store (event-sourced module: no InMemory store)
-/// that the requests and processing restrictions of one tenant can never be read, cached, mutated
-/// or listed by another tenant through <see cref="DefaultDSRService"/> (#1963). A cache shared by
-/// both tenants' services makes a cache-key leak observable.
+/// that the requests and processing restrictions of one tenant can never be read, mutated or listed
+/// by another tenant through <see cref="DefaultDSRService"/> (#1963).
 /// </summary>
 [Collection(MartenCollection.Name)]
 [Trait("Category", "Integration")]
@@ -35,7 +33,6 @@ namespace Encina.IntegrationTests.Compliance.DataSubjectRights;
 public sealed class DSRTenantScopingIntegrationTests : IAsyncLifetime
 {
     private readonly MartenFixture _fixture;
-    private readonly SharedCache _cache = new();
 
     public DSRTenantScopingIntegrationTests(MartenFixture fixture)
     {
@@ -51,7 +48,7 @@ public sealed class DSRTenantScopingIntegrationTests : IAsyncLifetime
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     [Fact]
-    public async Task TwoTenants_SameSubject_NeverSeeEachOthersRequestsRestrictionsOrCacheEntries()
+    public async Task TwoTenants_SameSubject_NeverSeeEachOthersRequestsOrRestrictions()
     {
         await using var provider = BuildServiceProvider();
         using var scope = provider.CreateScope();
@@ -64,25 +61,19 @@ public sealed class DSRTenantScopingIntegrationTests : IAsyncLifetime
         var idA = (await tenantA.SubmitRequestAsync(subjectId, DataSubjectRight.Restriction))
             .Match(id => id, _ => throw new InvalidOperationException("Submit failed"));
 
-        // Tenant A sees its own request, its restriction, and warms the caches.
+        // Tenant A sees its own request and its restriction.
         (await tenantA.HasActiveRestrictionAsync(subjectId)).ShouldBeSuccess(active => active.ShouldBeTrue());
         (await tenantA.GetRequestAsync(idA)).IsRight.ShouldBeTrue();
         (await tenantA.GetRequestsBySubjectAsync(subjectId)).ShouldBeSuccess(rows => rows.Select(r => r.Id).ShouldBe([idA]));
 
-        // Tenant B, same subject id: no restriction (not even from the shared cache), no request by
-        // id, no listing, nothing pending or overdue.
+        // Tenant B, same subject id: no restriction, no request by id, no listing, nothing pending
+        // or overdue.
         (await tenantB.HasActiveRestrictionAsync(subjectId)).ShouldBeSuccess(active => active.ShouldBeFalse());
         (await tenantB.GetRequestAsync(idA)).ShouldBeErrorWithCode(DSRErrors.RequestNotFoundCode);
         (await tenantB.GetRequestsBySubjectAsync(subjectId)).ShouldBeSuccess(rows => rows.ShouldBeEmpty());
         (await tenantB.GetPendingRequestsAsync()).ShouldBeSuccess(rows => rows.ShouldNotContain(r => r.Id == idA));
         (await tenantB.GetOverdueRequestsAsync()).ShouldBeSuccess(rows => rows.ShouldNotContain(r => r.Id == idA));
         (await tenantA.GetPendingRequestsAsync()).ShouldBeSuccess(rows => rows.ShouldContain(r => r.Id == idA));
-
-        // The cache holds tenant-scoped keys only.
-        _cache.Keys.ShouldNotContain(key => key == $"dsr:request:{idA}" || key == $"dsr:restriction:{subjectId}");
-        _cache.Keys.ShouldContain($"dsr:tenant:tenant-a:request:{idA}");
-        _cache.Keys.ShouldContain($"dsr:tenant:tenant-a:restriction:{subjectId}");
-        _cache.Keys.ShouldNotContain($"dsr:tenant:tenant-b:request:{idA}");
     }
 
     [Fact]
@@ -189,7 +180,7 @@ public sealed class DSRTenantScopingIntegrationTests : IAsyncLifetime
     /// Builds a service whose ambient request context carries <paramref name="tenantId"/> in an
     /// application that registered Encina.Tenancy (auto-detect: fails closed without a tenant).
     /// </summary>
-    private DefaultDSRService CreateService(IServiceScope scope, string? tenantId)
+    private static DefaultDSRService CreateService(IServiceScope scope, string? tenantId)
     {
         var accessor = Substitute.For<IRequestContextAccessor>();
         accessor.RequestContext.Returns(tenantId is null ? null : RequestContext.CreateForTest(tenantId: tenantId));
@@ -201,50 +192,12 @@ public sealed class DSRTenantScopingIntegrationTests : IAsyncLifetime
             Substitute.For<IDataErasureExecutor>(),
             Substitute.For<IDataPortabilityExporter>(),
             Substitute.For<IProcessingActivityRegistry>(),
-            _cache,
             Options.Create(new DataSubjectRightsOptions()),
             TimeProvider.System,
             accessor,
             NullLogger<DefaultDSRService>.Instance,
             encina: null,
             tenantProvider: Substitute.For<ITenantProvider>());
-    }
-
-    private sealed class SharedCache : ICacheProvider
-    {
-        private readonly Dictionary<string, object?> _entries = new(StringComparer.Ordinal);
-
-        public IReadOnlyCollection<string> Keys => _entries.Keys;
-
-        public Task<T?> GetAsync<T>(string key, CancellationToken cancellationToken) =>
-            Task.FromResult(_entries.TryGetValue(key, out var value) ? (T?)value : default);
-
-        public Task SetAsync<T>(string key, T value, TimeSpan? expiration, CancellationToken cancellationToken)
-        {
-            _entries[key] = value;
-            return Task.CompletedTask;
-        }
-
-        public Task SetWithSlidingExpirationAsync<T>(
-            string key, T value, TimeSpan slidingExpiration, TimeSpan? absoluteExpiration, CancellationToken cancellationToken) =>
-            SetAsync(key, value, slidingExpiration, cancellationToken);
-
-        public Task RemoveAsync(string key, CancellationToken cancellationToken)
-        {
-            _entries.Remove(key);
-            return Task.CompletedTask;
-        }
-
-        public Task RemoveByPatternAsync(string pattern, CancellationToken cancellationToken) => Task.CompletedTask;
-
-        public Task<bool> ExistsAsync(string key, CancellationToken cancellationToken) =>
-            Task.FromResult(_entries.ContainsKey(key));
-
-        public Task<T> GetOrSetAsync<T>(
-            string key, Func<CancellationToken, Task<T>> factory, TimeSpan? expiration, CancellationToken cancellationToken) =>
-            factory(cancellationToken);
-
-        public Task<bool> RefreshAsync(string key, CancellationToken cancellationToken) => Task.FromResult(true);
     }
 }
 

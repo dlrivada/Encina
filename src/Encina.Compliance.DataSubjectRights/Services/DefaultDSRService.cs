@@ -35,9 +35,10 @@ namespace Encina.Compliance.DataSubjectRights.Services;
 /// <see cref="IDataErasureExecutor"/>, <see cref="IDataPortabilityExporter"/>).
 /// </para>
 /// <para>
-/// Reads are never cached: every query goes to the Marten inline projection, which is updated in the
-/// same transaction as the events, so a restriction that is added or lifted is seen by the next
-/// check (#5089).
+/// Reads are never cached: every query goes to the read model, so a restriction that is added or
+/// lifted is seen by the next check once its projection has been applied (#5089). The projection
+/// runs after the events are committed, and its failures are governed by
+/// <c>ProjectionOptions.ThrowOnProjectionError</c> in Encina.Marten.
 /// </para>
 /// <para>
 /// <b>Tenant isolation (#1963):</b> Every query reads the ambient tenant from
