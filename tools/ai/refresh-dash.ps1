@@ -24,10 +24,10 @@ function Test-Below([string]$Path, [string]$Root) {
     return $Path.StartsWith($Root.TrimEnd($separator) + $separator, $comparison)
 }
 
-# A link or junction below the allowed root would carry a write elsewhere.
+# A link or junction (artifacts/ itself included) or a hard-linked file would carry a write elsewhere.
 function Assert-NoLink([string]$Path) {
     $item = Get-Item -LiteralPath $Path -Force -ErrorAction Ignore
-    if ($null -ne $item -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    if ($null -ne $item -and (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.LinkType -eq 'HardLink')) {
         throw "refresh-dash: '$Path' is a link or junction; nothing was written."
     }
 }
@@ -47,6 +47,7 @@ function Resolve-OutputFolder([string]$Folder) {
     if ($null -eq $allowedRoot) {
         throw "refresh-dash: -Sp '$full' is not below '$artifacts' or the temp root; nothing was written."
     }
+    if ($allowedRoot -eq $artifacts) { Assert-NoLink $artifacts }
     $current = $full
     while (Test-Below $current $allowedRoot) {
         Assert-NoLink $current
