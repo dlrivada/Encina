@@ -27,7 +27,7 @@ What each answer to D1 delivers:
 | Option | Delivers | Code | Files / lines |
 |---|---|---|---|
 | **A** close as moot | #708 closed with a reason; #3400, #196, #2404 and #3383 own the work | None | 0 |
-| **B** typed per-type registrations | No per-call method lookup, interface search or `MakeGenericMethod`; a table bounded by the allow-list | After #2404 and #3383 | about 14 / 450 |
+| **B** typed per-type registrations | No per-call method lookup, interface search or `MakeGenericMethod`; a table bounded by the allow-list | After #2404 and #3383 | about 15 / 500 |
 | **C** cache today's code | No repeated lookups or closings; `Invoke` and `dynamic` remain, and so does #3383 | After #2404 (see Design Choice 2) | about 8 / 250 |
 
 - **Affected package**: `Encina.gRPC` only. No new package.
@@ -47,7 +47,7 @@ What each answer to D1 delivers:
 |---|---|---|
 | **A) Close as moot** | No code that a removal would delete; wins when #3400 and #196 remove the string-typed bridge before 1.0 (#196 Design Choice 6 a) | The per-call cost stays until the bridge is removed |
 | **B) Narrow to typed per-type registrations, with #2404 and #3383** | Removes the per-call reflection, not only memoizes it; wins when the string bridge stays behind an allow-list (#196 Design Choice 6 b) | Waits for #2404 and #3383; deleted if the bridge is removed later |
-| **C) Add the three caches to today's code, keyed by `Type`** | Smallest change to the existing paths; wins when the bridge's removal is far off and the per-call cost matters | Work that may be deleted; keeps `dynamic`, `Invoke` and #3383 |
+| **C) Add the three caches to today's code, keyed by `Type`** | Smallest change to the existing paths; wins when the bridge's removal is far off and the per-call cost matters | Work that may be deleted; keeps `dynamic`, `Invoke` and #3383; waits for #2404 too (Design Choice 2), so the issue's "add the caches now" is not immediate |
 
 ### Chosen Option: **A) Close as moot** (recommended, pending the maintainer)
 
@@ -103,20 +103,22 @@ The entries are runtime objects, not application data. The caching provider cate
 </details>
 
 <details>
-<summary><strong>4. Behaviour and surface stay the same</strong></summary>
+<summary><strong>4. No new surface; error codes change only where they become unreachable</strong></summary>
 
 ### Options Considered
 
 | Option | Pros | Cons |
 |---|---|---|
-| **a) Same error codes, same response-type rule, no new public type, option or log event** | A pure optimization; nothing to document for users | Keeps today's rule of taking the first `IRequest<>` interface |
+| **a) No new public type, option or log event; same response-type rule; a code goes only when no path can return it** | Nothing new to document or observe | Keeps today's rule of taking the first `IRequest<>` interface |
 | **b) Add options, metrics or events for the cache** | Visibility | Surface with no operational question behind it |
 
-### Chosen Option: **a) Unchanged behaviour and surface**
+### Chosen Option: **a) No new surface**
 
 ### Rationale
 
-A table lookup has nothing to configure or observe. Error codes are the ones pinned by the characterization tests of #4659. Under A nothing changes at all.
+A table lookup has nothing to configure or observe. Under A nothing changes and under C every error code stays. Under B a type without `IRequest<>` fails at registration (`ArgumentException`) instead of at call time, so an allowed type can no longer reach `GRPC_RESPONSE_TYPE_NOT_FOUND`, and the two `*_METHOD_NOT_FOUND` codes lose their lookup: the three are deleted and the tests that assert the first one (`GrpcErrorCategoryTests.cs:42`, `GrpcEncinaServiceTests.cs:201`) change with them.
+
+D13 of #3731 (recorded in `docs/knowledge/issues/4703.md`) leaves the category of `GRPC_TYPE_NOT_FOUND` and `GRPC_RESPONSE_TYPE_NOT_FOUND` to be settled together with #2404, both becoming `InvalidRequest` if decided before the allow-list lands. B keeps whatever category #2404 delivers for `GRPC_TYPE_NOT_FOUND` (the code an unregistered type returns) and does not decide it; only the other code disappears.
 
 **Class**: Trivial
 **Settled by**: AGENTS.md §3 (every line serves a current purpose), #708
@@ -128,6 +130,8 @@ A table lookup has nothing to configure or observe. Error codes are the ones pin
 ## Implementation Phases
 
 Run **one** phase, the one that matches the answer to D1.
+
+The gates of Phases 2 and 3 assume #3400 D-3 b) (the #196 plan, Design Choice 2: the allow-list is built in #2404). Under D-3 a), #2404 delivers only a deny-all `ITypeResolver`, so there is no registry to build on: B and C then wait for #196 Phase 1, which creates it, and are moot if #196 removes the bridge.
 
 ### Phase 1: Option A, close as moot
 
@@ -168,7 +172,9 @@ Gates: the gRPC half of #2404 merged (registry, named `GrpcExposureRegistry` in 
 7. **Create** `tests/Encina.BenchmarkTests/Encina.Benchmarks/GrpcDispatchBenchmarks.cs` and **modify** `Encina.Benchmarks.csproj` (project reference). Measure one `SendAsync` before and after on the same machine.
 8. **Modify** `.github/coverage-manifest/Encina.gRPC.json` and **create** `changelog.d/708-grpc-dispatch-plans.changed.md`.
 
-That is at most 14 files. A new file name the registry or its tests require counts toward the limit of 15. The PublicAPI step is empty: the package has no `PublicAPI.*.txt`.
+9. **Create** `tests/Encina.PropertyTests/Web/GrpcExposureRegistryPropertyTests.cs`, or extend the file #2404 delivered under that role: for any set of allowed types, each has a plan and no other type does.
+
+That is at most 15 files, the limit. If the registry needs one more file, split the pull request. The PublicAPI step is empty: the package has no `PublicAPI.*.txt`.
 
 Per-file targets (floors; existing figures never go down):
 
@@ -191,7 +197,7 @@ The gRPC allow-list of #2404 and the value-type fix of #3383 are merged; read bo
 TASK: close Send and Publish once per allowed type at registration and dispatch through the stored delegate.
 KEY RULES: the key is a host-registered Type, never a caller string; an unregistered type behaves like an
 unknown one and adds nothing; no per-call GetMethods, GetInterfaces or MakeGenericMethod; no dynamic;
-no new public type, option, log event or error code; EncinaError.Message never logged; CRAP at most 10;
+no new public type, option, log event or error code (delete only the codes that become unreachable); EncinaError.Message never logged; CRAP at most 10;
 at most 15 files; guard tests in Encina.GuardTests; per-flag targets of the manifest.
 REFERENCE FILES: src/Encina.gRPC/GrpcMediatorService.cs, src/Encina.gRPC/ServiceCollectionExtensions.cs,
 src/Encina.Messaging/RuntimeTypeRequestDispatcher.cs, src/Encina.SignalR/SignalROptions.cs
@@ -233,7 +239,7 @@ REFERENCE FILES: src/Encina.gRPC/GrpcMediatorService.cs, tests/Encina.UnitTests/
 
 </details>
 
-Testing obligations under B and C: unit and guard as listed; contract and property tests are not required (no new public contract); integration tests are not applicable (no external system); load tests get a justification file `tests/Encina.LoadTests/gRPC/GrpcDispatch.md` (a read of a filled table has no contention to measure), counted within the 15-file limit; the benchmark is implemented because dispatch runs on every call.
+Testing obligations under B and C: unit and guard as listed; contract tests are not required (no new public contract); property tests only under B (Phase 2, step 9); integration tests are not applicable (no external system); load tests get a justification file `tests/Encina.LoadTests/gRPC/GrpcDispatch.md` (a read of a filled table has no contention to measure), counted within the 15-file limit; the benchmark is implemented because dispatch runs on every call.
 
 Documentation under B and C: the changelog fragment is enough. No public API, README, ADR, ROADMAP or INVENTORY change. Verify with `dotnet build Encina.slnx --configuration Release` (0 warnings) and the unit, guard and benchmark (`--list flat`) projects.
 
@@ -271,10 +277,10 @@ Documentation under B and C: the changelog fragment is enough. No public API, RE
 | Category | Option A | Option B | Option C |
 |---|--:|--:|--:|
 | Source and csproj | 0 | 4 | 2 |
-| Tests (unit, guard) | 0 | 5 | 1 |
+| Tests (unit, guard, property) | 0 | 6 | 1 |
 | Benchmark | 0 | 2 | 2 |
 | Manifest, changelog, load justification | 0 | 3 | 3 |
-| **Total** | **0** | **14** | **8** |
+| **Total** | **0** | **15** | **8** |
 
 ---
 
