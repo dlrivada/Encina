@@ -187,7 +187,7 @@ Pull request A1, 9 files, about 400 lines. Gate: #4380 and the #742 executor are
 1. **Modify** `src/Encina.Resilience/Providers/ProviderResilienceOptions.cs`: `int? MaxConcurrency` (null: no limit; a queue bound only under choice 6 b) and `bool BreakerEnabled` if #742 has none; the policies of `grpc` and `graphql` start with retry and breaker off.
 2. **Modify** `ProviderResilienceOptionsValidator.cs` (`MaxConcurrency` > 0; retry or breaker enabled for `grpc` or `graphql` fails startup, choice 3) and `ProviderResilience.cs` (limiter step, first in the pipeline, from the foundation's bulkhead strategy; rejection as its coded `Left`).
 3. **Modify** `ProviderResilienceLogMessages.cs`: 981 `ProviderCallRejectedByLimit` (Warning: provider, operation). 970-975 are #742's and 976-980 are claimed by #4392.
-4. **Modify** `PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Resilience.json`, `tests/Encina.UnitTests/Resilience/Providers/ProviderResilienceTests.cs` and the #742 property test under `tests/Encina.PropertyTests/Resilience/`; add the claim of 981 by #745 to "Plan claims inside existing ranges and blocks" in `docs/engineering/eventid-block-registry.md` if it is not there.
+4. **Modify** `PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Resilience.json`, `tests/Encina.UnitTests/Resilience/Providers/ProviderResilienceTests.cs` and the #742 property test under `tests/Encina.PropertyTests/Resilience/`; **modify** `docs/engineering/eventid-block-registry.md` (the claim of 981 by #745 under "Plan claims inside existing ranges and blocks"; the range itself is registered by #742).
 </details>
 <details>
 <summary>Prompt for AI Agents — Phase 3</summary>
