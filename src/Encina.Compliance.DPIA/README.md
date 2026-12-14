@@ -209,7 +209,7 @@ This package uses **Marten event sourcing** (PostgreSQL) for persistence. The ev
 - Immutable event stream as audit trail (Art. 5(2))
 - Full assessment history via `GetAssessmentHistoryAsync()`
 - CQRS read model (`DPIAReadModel`) projected inline from events
-- Cache-aside pattern via `ICacheProvider` for read performance
+- Reads go straight to the inline projection with no cache, so the enforcement gate sees an expiry, rejection or revision request on the next request (#5090)
 
 ## Observability
 
