@@ -54,7 +54,7 @@ Under D1 option A the Azure Blob and S3 packages that #122 lists in its choice 3
 
 ## Design Choices
 
-D1 to D5 are the Dilemmas of the issue and keep its numbers. D6 and D7 were found while planning.
+D1 to D5 are the Dilemmas of the issue and keep its numbers. D6 to D8 were found while planning.
 
 <details>
 <summary><strong>D1. Dedicated claim check packages, or the adapter over <code>IBlobStore</code> of #122</strong></summary>
@@ -188,7 +188,28 @@ D1 to D5 are the Dilemmas of the issue and keep its numbers. D6 and D7 were foun
 
 </details>
 
-Taken from the cited rules, with no further choice: `Either` results, a missing object is `Left(claimcheck.not_found)` and deleting a missing id is `Right` (AGENTS.md §3); names `ClaimCheckStoreAzureBlob` and `ClaimCheckStoreS3` in a `ClaimCheck/` folder (AGENTS.md §4); `TimeProvider`; secrets `[JsonIgnore]` with `ToString()` redaction (AGENTS.md §3); registration complete and winning over the in-memory default (AGENTS.md §3); `ClaimCheckMetadata` tags that are not valid provider metadata keys are refused, never dropped.
+<details>
+<summary><strong>D8. Where <code>ClaimCheckMetadata.Tags</code> go, and what an invalid or reserved key does</strong></summary>
+
+The issue sketch writes S3 object tags (`TagSet`). The expiry of D3 A also needs a key of its own, `encinaexpiresatutc`, which a caller's tag could overwrite.
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Object metadata; a key that is not a valid provider metadata key, or that equals `encinaexpiresatutc` ignoring case, is refused with `Left(claimcheck.store_failed)` before anything is uploaded** | One shape on both providers; written with the object; nothing is dropped or overwritten | Lifecycle rules cannot filter on metadata; the code does not say that the input was at fault |
+| **B) Provider object tags (S3 object tags, Azure blob index tags), as the issue sketch** | Lifecycle rules and queries can filter on them | Lower count and character limits; extra permissions; Azurite and LocalStack support must be verified |
+| **C) Object metadata with a reversible encoding of keys** | No caller key is refused | Stored keys are unreadable outside Encina; an encoding to specify and test |
+
+### Chosen Option: **A — metadata, refuse invalid and reserved keys** (recommended, pending the maintainer)
+
+### Rationale
+
+**Class:** Dilemma. A wins when tags are only carried with the object. B wins when operations filters or expires objects by tag (with D3 B). C wins when callers cannot control their key names. Under A, a distinct input code would be a new `claimcheck.*` code owned by #599; this plan adds none.
+
+</details>
+
+Taken from the cited rules, with no further choice: `Either` results, a missing object is `Left(claimcheck.not_found)` and deleting a missing id is `Right` (AGENTS.md §3); names `ClaimCheckStoreAzureBlob` and `ClaimCheckStoreS3` in a `ClaimCheck/` folder (AGENTS.md §4); `TimeProvider`; secrets `[JsonIgnore]` with `ToString()` redaction (AGENTS.md §3); registration complete and winning over the in-memory default (AGENTS.md §3).
 
 ---
 
@@ -204,7 +225,7 @@ Each phase is one pull request that compiles and passes alone, at most 15 files 
 | 4 | S3: package skeleton and options | 11 | ~550 |
 | 5 | S3: store and log | 12 | ~1,300 |
 | 6 | S3: registration, health check, integration | 12 | ~950 |
-| 7 | Documentation and justifications | 6 | ~350 |
+| 7 | Documentation and justifications | 7 | ~400 |
 
 ### Phase 1: Azure Blob package, options and EventIds (PR 1)
 
@@ -259,7 +280,7 @@ docs/engineering/eventid-block-registry.md, tests/Encina.UnitTests/Testing/Archi
 
 Files (13):
 
-1. `ROOT/ClaimCheck/ClaimCheckStoreAzureBlob.cs`: `public sealed class ClaimCheckStoreAzureBlob : IClaimCheckStore, IExpiringClaimCheckStore`, constructor `(BlobContainerClient container, IOptions<ClaimCheckOptions> claimCheckOptions, IOptions<AzureBlobClaimCheckOptions> options, TimeProvider timeProvider, ILogger<ClaimCheckStoreAzureBlob> logger)`. `StoreAsync` (bytes and stream) streams through a counting SHA-256 wrapper that stops above `MaxPayloadBytes` (`claimcheck.payload_too_large`, partial object deleted); content type and tags become blob headers and metadata; expiry is the metadata entry `encinaexpiresatutc`. `RetrieveAsync` and `RetrieveStreamAsync` map a 404 to `claimcheck.not_found`; `DeleteAsync` uses `DeleteIfExistsAsync`; `ExistsAsync`; `PurgeExpiredAsync` pages `GetBlobsAsync` with metadata and deletes expired blobs up to `batchSize` (D3)
+1. `ROOT/ClaimCheck/ClaimCheckStoreAzureBlob.cs`: `public sealed class ClaimCheckStoreAzureBlob : IClaimCheckStore, IExpiringClaimCheckStore`, constructor `(BlobContainerClient container, IOptions<ClaimCheckOptions> claimCheckOptions, IOptions<AzureBlobClaimCheckOptions> options, TimeProvider timeProvider, ILogger<ClaimCheckStoreAzureBlob> logger)`. `StoreAsync` (bytes and stream) streams through a counting SHA-256 wrapper that stops above `MaxPayloadBytes` (`claimcheck.payload_too_large`, partial object deleted); content type and tags become blob headers and metadata (D8: an invalid or reserved key is `Left(claimcheck.store_failed)`, with a unit test for each); expiry is the reserved metadata entry `encinaexpiresatutc`. `RetrieveAsync` and `RetrieveStreamAsync` map a 404 to `claimcheck.not_found`; `DeleteAsync` uses `DeleteIfExistsAsync`; `ExistsAsync`; `PurgeExpiredAsync` pages `GetBlobsAsync` with metadata and deletes expired blobs up to `batchSize` (D3)
 2. `ROOT/Diagnostics/ClaimCheckAzureBlobLog.cs` (from 80700: store failed, retrieve failed, delete failed, purge failed; codes and exception type only)
 3. `ROOT/PublicAPI.Unshipped.txt`
 4. `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs`
@@ -372,7 +393,7 @@ REFERENCE FILES: src/Encina.ClaimCheck.AzureBlob/, src/Encina.Security.Secrets.A
 <details>
 <summary><strong>Tasks</strong></summary>
 
-Files (12): `ROOT/ClaimCheck/ClaimCheckStoreS3.cs` (`IClaimCheckStore, IExpiringClaimCheckStore`, constructor `(IAmazonS3, IOptions<ClaimCheckOptions>, IOptions<S3ClaimCheckOptions>, TimeProvider, ILogger<ClaimCheckStoreS3>)`; bytes and streams go through `TransferUtility`, which switches to multipart upload for large and unseekable payloads and aborts a failed multipart upload; the same counting SHA-256 wrapper and cap as Azure; tags and expiry in object metadata, keys validated; `NoSuchKey` to `claimcheck.not_found`; purge pages `ListObjectsV2` and reads each expiry with `GetObjectMetadata`), `ROOT/Diagnostics/ClaimCheckS3Log.cs` (ids continue after the Azure ones, packed), `PublicAPI.Unshipped.txt`, `EncinaEventIdAllocationTests.cs`, unit test, `FakeAmazonS3.cs`, `Encina.GuardTests.csproj`, guard test, `Encina.ContractTests.csproj`, contract test, the manifest, `README.md`.
+Files (12): `ROOT/ClaimCheck/ClaimCheckStoreS3.cs` (`IClaimCheckStore, IExpiringClaimCheckStore`, constructor `(IAmazonS3, IOptions<ClaimCheckOptions>, IOptions<S3ClaimCheckOptions>, TimeProvider, ILogger<ClaimCheckStoreS3>)`; bytes and streams go through `TransferUtility`, which switches to multipart upload for large and unseekable payloads and aborts a failed multipart upload; the same counting SHA-256 wrapper and cap as Azure; tags and expiry in object metadata, with the D8 refusal of invalid and reserved keys; `NoSuchKey` to `claimcheck.not_found`; purge pages `ListObjectsV2` and reads each expiry with `GetObjectMetadata`), `ROOT/Diagnostics/ClaimCheckS3Log.cs` (ids continue after the Azure ones, packed), `PublicAPI.Unshipped.txt`, `EncinaEventIdAllocationTests.cs`, unit test, `FakeAmazonS3.cs`, `Encina.GuardTests.csproj`, guard test, `Encina.ContractTests.csproj`, contract test, the manifest, `README.md`.
 
 | File | unit | guard | contract | Justification |
 |------|:----:|:-----:|:--------:|---------------|
@@ -401,7 +422,7 @@ REFERENCE FILES: src/Encina.ClaimCheck.AzureBlob/, src/Encina.AmazonSQS/, tests/
 <details>
 <summary><strong>Tasks</strong></summary>
 
-Files (12): `ServiceCollectionExtensions.cs` (`AddEncinaClaimCheckS3(..., string key = "default")`, same rules as PR 3), `Health/S3ClaimCheckHealthCheck.cs` (bucket probe, verify the SDK call at implementation), `PublicAPI.Unshipped.txt`, `README.md`, registration and health unit tests (2), registration guard test, `tests/Encina.TestInfrastructure/Fixtures/LocalStackFixture.cs` (add an S3 client, skipped if #1239 added it), `Encina.IntegrationTests.csproj`, `tests/Encina.IntegrationTests/ClaimCheck/ClaimCheckStoreS3IntegrationTests.cs` (`[Collection("Cloud-LocalStack")]`: contract, multipart payload above 16 MiB, purge, two-tenant ids), the manifest, the changelog fragment.
+Files (12): `ServiceCollectionExtensions.cs` (`AddEncinaClaimCheckS3(..., string key = "default")`, same rules as PR 3), `Health/S3ClaimCheckHealthCheck.cs` (bucket probe, verify the SDK call at implementation), `PublicAPI.Unshipped.txt`, `README.md`, registration and health unit tests (2), `ClaimCheckS3RegistrationGuardTests.cs` (registration and health check constructor), `tests/Encina.TestInfrastructure/Fixtures/LocalStackFixture.cs` (add an S3 client, skipped if #1239 added it), `Encina.IntegrationTests.csproj`, `tests/Encina.IntegrationTests/ClaimCheck/ClaimCheckStoreS3IntegrationTests.cs` (`[Collection("Cloud-LocalStack")]`: contract, multipart payload above 16 MiB, purge, two-tenant ids), the manifest, the changelog fragment.
 
 | File | unit | guard | integration | Justification |
 |------|:----:|:-----:|:-----------:|---------------|
@@ -431,7 +452,7 @@ REFERENCE FILES: src/Encina.ClaimCheck.AzureBlob/ServiceCollectionExtensions.cs,
 <details>
 <summary><strong>Tasks</strong></summary>
 
-Files (6): `docs/features/claim-check.md` (cloud section: options, permissions, expiry, tenant layout, optional lifecycle rule; thresholds), `docs/INVENTORY.md`, `ROADMAP.md`, and the justification files `tests/Encina.PropertyTests/ClaimCheck/CloudBlobStores.md`, `tests/Encina.LoadTests/ClaimCheck/CloudBlobStores.md`, `tests/Encina.BenchmarkTests/ClaimCheck/CloudBlobStores.md` (AGENTS.md §9). The ADR is #122's; D1, D3 and D5 are recorded there.
+Files (7): the ADR that #122 writes, under `docs/architecture/adr/` (add the dedicated packages: D1, D3 and the tenant layout of D5, which the content list of #122 does not include; this pull request waits for that ADR), `docs/features/claim-check.md` (cloud section: options, permissions, expiry, tenant layout, optional lifecycle rule; thresholds), `docs/INVENTORY.md`, `ROADMAP.md`, and the justification files `tests/Encina.PropertyTests/ClaimCheck/CloudBlobStores.md`, `tests/Encina.LoadTests/ClaimCheck/CloudBlobStores.md`, `tests/Encina.BenchmarkTests/ClaimCheck/CloudBlobStores.md` (AGENTS.md §9).
 
 </details>
 
@@ -493,7 +514,7 @@ The claim check family block 6000-6249 is not used: new blocks are born only in 
 | Unit, guard, contract, integration tests | ~20 | Including two fakes |
 | Shared files | 8 | Solution, package versions, EventId ranges, registry, project references, fixture |
 | Coverage manifests | 3 | Two packages and `Encina.json` |
-| Documentation and justifications | 7 | Feature guide, inventory, roadmap, three justifications, changelog fragment |
+| Documentation and justifications | 8 | ADR edit, feature guide, inventory, roadmap, three justifications, changelog fragment |
 
 ---
 
@@ -529,7 +550,7 @@ src/Encina.Security.Secrets.AzureKeyVault/, tests/Encina.TestInfrastructure/Fixt
 
 | # | Function | Status | Notes |
 |---|----------|--------|-------|
-| 1 | Caching | ⏭️ | Caching of retrieved payloads belongs to the follow-up issue the #599 plan asks the orchestrator to open; its number is written on #600 when it exists |
+| 1 | Caching | ⏭️ | Deferred to the follow-up the #599 plan asks for: issue file `claim-check-payload-caching`, handed to the orchestrator; no open issue covers it (searched 2026-12-14) |
 | 2 | OpenTelemetry | ✅ | Inherited: `ClaimCheckService` (#599) emits the spans and counters around every store call; direct store use is not traced |
 | 3 | Structured Logging | ✅ | `ClaimCheckAzureBlobLog`, `ClaimCheckS3Log` in `ClaimCheckCloudStores` |
 | 4 | Health Checks | ✅ | One backend check per package (Phases 3 and 6) |
@@ -540,7 +561,7 @@ src/Encina.Security.Secrets.AzureKeyVault/, tests/Encina.TestInfrastructure/Fixt
 | 9 | Idempotency | ✅ | Re-upload under the same id overwrites; deleting a missing id is `Right` |
 | 10 | Multi-Tenancy | ✅ | Tenant segment in the claim id (#599), mismatch refused by #122; layout per D5 |
 | 11 | Module Isolation | ❌ | Claim check is cross-cutting; module scoping stays with #747 |
-| 12 | Audit Trail | ⏭️ | Payload access audit is the follow-up issue the #599 plan asks the orchestrator to open; payloads may hold personal data |
+| 12 | Audit Trail | ⏭️ | Payloads may hold personal data. Deferred to the follow-up the #599 plan asks for: issue file `claim-check-payload-access-audit`, handed to the orchestrator; no open issue covers it (searched 2026-12-14) |
 
 ---
 
@@ -552,6 +573,7 @@ src/Encina.Security.Secrets.AzureKeyVault/, tests/Encina.TestInfrastructure/Fixt
 
 ## Next Steps
 
-1. The maintainer answers D1 (with #122 choice 3 and #601 D1), then D2 to D7.
-2. Under D1 option B: decide each residue row (issue on #1239, or dropped), link the adapter pull request and close #600 with it.
-3. Under D1 option A: fix the #599 id contract gap, then implement PR 1 to PR 7 in order.
+1. The maintainer answers D1 (with #122 choice 3 and #601 D1), then D2 to D8.
+2. The orchestrator opens the two issue files of the matrix (rows 1 and 12) and writes their numbers there.
+3. Under D1 option B: decide each residue row (issue on #1239, or dropped), link the adapter pull request and close #600 with it.
+4. Under D1 option A: fix the #599 id contract gap, then implement PR 1 to PR 7 in order.
