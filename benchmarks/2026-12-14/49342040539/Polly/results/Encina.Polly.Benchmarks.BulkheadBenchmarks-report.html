@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Polly.Benchmarks.BulkheadBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 7763 2.45GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.65 GB Available
+.NET SDK 11.0.101
+  [Host]     : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+  Job-IAMMPO : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+  ShortRun   : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+</code></pre>
+<pre><code>InvocationCount=1  UnrollFactor=1  
+</code></pre>
+
+<table>
+<thead><tr><th>Method                  </th><th>Job </th><th>IterationCount</th><th>LaunchCount</th><th>WarmupCount</th><th>Mean </th><th>Error </th><th>StdDev</th><th>Median</th><th>Ratio</th><th>RatioSD</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>TryAcquireAsync_HighLimit</td><td>Job-IAMMPO</td><td>15</td><td>Default</td><td>5</td><td>6,267.8 ns</td><td>176.03 ns</td><td>146.99 ns</td><td>6,242.0 ns</td><td>1.00</td><td>0.00</td><td>776 B</td><td>1.00</td>
+</tr><tr><td>TryAcquireAsync_SmallLimit</td><td>Job-IAMMPO</td><td>15</td><td>Default</td><td>5</td><td>5,853.3 ns</td><td>119.91 ns</td><td>100.13 ns</td><td>5,862.0 ns</td><td>0.93</td><td>0.03</td><td>776 B</td><td>1.00</td>
+</tr><tr><td>GetMetrics</td><td>Job-IAMMPO</td><td>15</td><td>Default</td><td>5</td><td>609.1 ns</td><td>44.35 ns</td><td>39.31 ns</td><td>601.5 ns</td><td>0.10</td><td>0.01</td><td>-</td><td>0.00</td>
+</tr><tr><td>AcquireAndRelease_Cycle</td><td>Job-IAMMPO</td><td>15</td><td>Default</td><td>5</td><td>5,832.5 ns</td><td>154.70 ns</td><td>129.18 ns</td><td>5,841.0 ns</td><td>0.93</td><td>0.03</td><td>664 B</td><td>0.86</td>
+</tr><tr><td>AcquireMultiple_ThenReleaseAll</td><td>Job-IAMMPO</td><td>15</td><td>Default</td><td>5</td><td>9,825.2 ns</td><td>150.61 ns</td><td>117.59 ns</td><td>9,838.5 ns</td><td>1.57</td><td>0.04</td><td>5448 B</td><td>7.02</td>
+</tr><tr><td>TryAcquireAsync_HighLimit</td><td>ShortRun</td><td>3</td><td>1</td><td>3</td><td>8,355.7 ns</td><td>61,898.35 ns</td><td>3,392.86 ns</td><td>6,903.0 ns</td><td>1.00</td><td>0.00</td><td>776 B</td><td>1.00</td>
+</tr><tr><td>TryAcquireAsync_SmallLimit</td><td>ShortRun</td><td>3</td><td>1</td><td>3</td><td>8,152.0 ns</td><td>70,330.73 ns</td><td>3,855.06 ns</td><td>6,182.0 ns</td><td>1.07</td><td>0.56</td><td>776 B</td><td>1.00</td>
+</tr><tr><td>GetMetrics</td><td>ShortRun</td><td>3</td><td>1</td><td>3</td><td>627.7 ns</td><td>1,463.29 ns</td><td>80.21 ns</td><td>621.0 ns</td><td>0.08</td><td>0.03</td><td>-</td><td>0.00</td>
+</tr><tr><td>AcquireAndRelease_Cycle</td><td>ShortRun</td><td>3</td><td>1</td><td>3</td><td>9,378.0 ns</td><td>80,397.37 ns</td><td>4,406.85 ns</td><td>7,094.0 ns</td><td>1.24</td><td>0.64</td><td>664 B</td><td>0.86</td>
+</tr><tr><td>AcquireMultiple_ThenReleaseAll</td><td>ShortRun</td><td>3</td><td>1</td><td>3</td><td>12,346.3 ns</td><td>68,394.72 ns</td><td>3,748.95 ns</td><td>10,960.0 ns</td><td>1.63</td><td>0.65</td><td>5448 B</td><td>7.02</td>
+</tr></tbody></table>
+</body>
+</html>
