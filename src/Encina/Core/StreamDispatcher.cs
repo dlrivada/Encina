@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using LanguageExt;
 using Microsoft.Extensions.DependencyInjection;
@@ -33,20 +35,10 @@ internal static class StreamDispatcher
             static key => CreateStreamHandlerWrapper(key.Request, key.Item));
 
         using var scope = Encina._scopeFactory.CreateScope();
-        var handler = handlerWrapper.ResolveHandler(scope.ServiceProvider);
 
-        if (handler is null)
+        if (TryReject(Encina, scope.ServiceProvider, handlerWrapper, requestType, itemType, activity, out var handler, out var rejection))
         {
-            Encina.Log.StreamHandlerMissing(Encina._logger, requestType.Name, itemType.Name);
-            var error = EncinaErrors.Create(
-                EncinaErrorCodes.HandlerMissing,
-                $"No handler registered for {requestType.Name} -> IAsyncEnumerable<{itemType.Name}>.",
-                details: new Dictionary<string, object?>
-                {
-                    ["requestType"] = requestType.FullName,
-                    ["itemType"] = itemType.FullName
-                });
-            yield return Left<EncinaError, TItem>(error); // NOSONAR S6966: LanguageExt Left is a pure function
+            yield return Left<EncinaError, TItem>(rejection); // NOSONAR S6966: LanguageExt Left is a pure function
             yield break;
         }
 
@@ -62,6 +54,50 @@ internal static class StreamDispatcher
 
         Encina.Log.StreamCompleted(Encina._logger, requestType.Name, handler.GetType().Name, itemCount);
         EncinaDiagnostics.RecordStreamItemCount(activity, itemCount);
+    }
+
+    /// <summary>
+    /// Returns whether the stream is rejected before any item is produced and, if not, the resolved handler.
+    /// </summary>
+    /// <remarks>
+    /// Deny by default (#4927): a request pipeline step the stream pipeline would skip refuses the stream. The guard
+    /// reads only types, so it runs before the handler is constructed and takes precedence over a missing handler.
+    /// </remarks>
+    private static bool TryReject(
+        Encina encina,
+        IServiceProvider provider,
+        StreamRequestHandlerBase handlerWrapper,
+        Type requestType,
+        Type itemType,
+        Activity? activity,
+        [NotNullWhen(false)] out object? handler,
+        [NotNullWhen(true)] out EncinaError? rejection)
+    {
+        handler = null;
+        var guard = provider.GetRequiredService<UngatedStreamGuard>();
+        if (guard.TryRefuse(requestType, itemType, encina._logger, out rejection))
+        {
+            activity?.SetTag(ActivityTagNames.FailureReason, EncinaErrorCodes.StreamUngatedStep)
+                .SetStatus(ActivityStatusCode.Error, EncinaErrorCodes.StreamUngatedStep);
+            return true;
+        }
+
+        handler = handlerWrapper.ResolveHandler(provider);
+        if (handler is not null)
+        {
+            return false;
+        }
+
+        Encina.Log.StreamHandlerMissing(encina._logger, requestType.Name, itemType.Name);
+        rejection = EncinaErrors.Create(
+            EncinaErrorCodes.HandlerMissing,
+            $"No handler registered for {requestType.Name} -> IAsyncEnumerable<{itemType.Name}>.",
+            details: new Dictionary<string, object?>
+            {
+                ["requestType"] = requestType.FullName,
+                ["itemType"] = itemType.FullName
+            });
+        return true;
     }
 
     private static StreamRequestHandlerBase CreateStreamHandlerWrapper(Type requestType, Type itemType)
