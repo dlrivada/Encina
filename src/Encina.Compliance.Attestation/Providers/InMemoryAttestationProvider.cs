@@ -123,16 +123,31 @@ public sealed class InMemoryAttestationProvider : IAuditAttestationProvider, IAt
 
         var now = _timeProvider.GetUtcNow();
 
+        AttestationVerification verification;
         if (!_records.TryGetValue(receipt.AuditRecordId, out var originalRecord) ||
             !_receipts.TryGetValue(receipt.AuditRecordId, out var storedReceipt))
         {
             AttestationDiagnostics.RecordFailure(activity, "Record not found");
-            activity?.Dispose();
-
-            return ValueTask.FromResult(Right<EncinaError, AttestationVerification>(
-                BuildVerification(false, now, "Original audit record not found in this provider.", receipt.AttestationId)));
+            verification = BuildVerification(
+                false, now, "Original audit record not found in this provider.", receipt.AttestationId);
+        }
+        else
+        {
+            verification = VerifyStored(receipt, originalRecord, storedReceipt, now, activity);
         }
 
+        activity?.Dispose();
+
+        return ValueTask.FromResult(Right<EncinaError, AttestationVerification>(verification));
+    }
+
+    private AttestationVerification VerifyStored(
+        AttestationReceipt receipt,
+        AuditRecord originalRecord,
+        AttestationReceipt storedReceipt,
+        DateTimeOffset now,
+        Activity? activity)
+    {
         var (isValid, failureReason) = Evaluate(receipt, originalRecord, storedReceipt);
 
         AttestationLogMessages.VerificationCompleted(_logger, receipt.AuditRecordId, isValid, ProviderName);
@@ -142,10 +157,7 @@ public sealed class InMemoryAttestationProvider : IAuditAttestationProvider, IAt
         else
             AttestationDiagnostics.RecordFailure(activity, failureReason ?? "Verification failed");
 
-        activity?.Dispose();
-
-        return ValueTask.FromResult(Right<EncinaError, AttestationVerification>(
-            BuildVerification(isValid, now, failureReason, storedReceipt.AttestationId)));
+        return BuildVerification(isValid, now, failureReason, storedReceipt.AttestationId);
     }
 
     private static (bool IsValid, string? FailureReason) Evaluate(
