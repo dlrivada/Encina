@@ -407,7 +407,25 @@ $cases = @(
     @($issue, 'PowerShell', ('gh issue create -et "No prefix" --body-file debt-ok.md' + $hm), 2, 'cluster: -et title is judged (#5104)'),
     @($issue, 'PowerShell', ('gh issue create --title "[DEBT] x" -eF debt-ok.md' + $hm), 0, 'cluster: -eF with a conforming body (#5104)'),
     @($issue, 'PowerShell', "gh api repos/dlrivada/Encina/issues -if 'title=x'", 2, 'cluster: REST creation through -if is judged (#5104)'),
-    @($issue, 'PowerShell', "gh api -iX POST repos/dlrivada/Encina/issues -f 'title=x'", 2, 'cluster: REST creation with -iX POST is judged (#5104)')
+    @($issue, 'PowerShell', "gh api -iX POST repos/dlrivada/Encina/issues -f 'title=x'", 2, 'cluster: REST creation with -iX POST is judged (#5104)'),
+    # A cluster with an attached value or only switches must not take the endpoint as its value.
+    @($issue, 'PowerShell', "gh api -iXPOST repos/dlrivada/Encina/issues -f 'title=x'", 2, 'cluster: -iXPOST before the endpoint (#5104)'),
+    @($issue, 'PowerShell', "gh api -ii repos/dlrivada/Encina/issues -f 'title=x'", 2, 'cluster: switches before the endpoint (#5104)'),
+    @($issue, 'PowerShell', "gh api -iHAccept:x repos/dlrivada/Encina/issues -f 'title=x'", 2, 'cluster: -iH<value> before the endpoint (#5104)'),
+    @($issue, 'PowerShell', "gh api -ii graphql -f query='mutation{createIssue(input:{})}'", 2, 'cluster: switches before graphql createIssue (#5104)'),
+    # gh takes flags before and between the command words, and `new` is its alias of `create`.
+    @($publish, 'PowerShell', 'gh -XPUT api repos/o/r/pulls/1/merge', 2, 'flag before api: -XPUT (#5104)'),
+    @($publish, 'PowerShell', 'gh -iXPUT api repos/o/r/pulls/1/merge', 2, 'flag before api: -iXPUT (#5104)'),
+    @($publish, 'PowerShell', 'gh -X PUT api repos/o/r/pulls/1/merge', 2, 'flag before api: -X PUT (#5104)'),
+    @($publish, 'PowerShell', 'gh --method=PUT api repos/o/r/pulls/1/merge', 2, 'flag before api: --method=PUT (#5104)'),
+    @($publish, 'PowerShell', 'gh -R o/r pr merge 5', 2, 'flag before pr merge (#5104)'),
+    @($publish, 'PowerShell', 'gh pr -R o/r merge 5', 2, 'flag between pr and merge (#5104)'),
+    @($publish, 'PowerShell', 'gh issue --repo o/r close 5', 2, 'flag between issue and close (#5104)'),
+    @($publish, 'PowerShell', 'gh pr new -t x -b y', 2, 'gh pr new, alias of create (#5104)'),
+    @($publish, 'PowerShell', 'gh issue new -t x -b y', 2, 'gh issue new, alias of create (#5104)'),
+    @($publish, 'PowerShell', 'gh -R o/r pr view 5', 0, 'read with a flag before pr view (#5104)'),
+    @($publish, 'PowerShell', 'gh pr -R o/r checks 5', 0, 'read with a flag between pr and checks (#5104)'),
+    @($publish, 'PowerShell', 'gh --hostname=github.com api repos/o/r/pulls/5', 0, 'read with a flag before api (#5104)')
 )
 
 # -Agent argument, payload agent_type, subagent_type, expected, label

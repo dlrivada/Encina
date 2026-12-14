@@ -35,8 +35,38 @@ try {
 
     $statements = Split-CommandStatements -Text $command -Bash:($payload.tool_name -eq 'Bash')
 
-    $prVerbs = @('create', 'edit', 'merge', 'comment', 'review', 'close', 'ready')
-    $issueVerbs = @('create', 'edit', 'comment', 'close', 'reopen')
+    # `new` is gh's alias of `create` (#5104).
+    $prVerbs = @('create', 'new', 'edit', 'merge', 'comment', 'review', 'close', 'ready')
+    $issueVerbs = @('create', 'new', 'edit', 'comment', 'close', 'reopen')
+
+    # gh (cobra) accepts flags before and between the command words (`gh -XPUT api ...`, `gh pr -R o/r merge`).
+    # Returns the statement with those flags moved after the command words, their order kept, so the verb checks and
+    # the option parsing see them (#5104). As cobra does, a two-character or `--name` flag without `=` takes the next
+    # token as its value; a longer short-flag token stands alone.
+    function Move-GhLeadingFlags($Tokens) {
+        $k = Resolve-Executable $Tokens
+        if ($k -lt 0 -or (Get-ExecutableName $Tokens[$k].Value) -ne 'gh') { return , $Tokens }
+        $words = [System.Collections.Generic.List[object]]::new()
+        $flags = [System.Collections.Generic.List[object]]::new()
+        $wanted = 2
+        for ($i = $k + 1; $i -lt $Tokens.Count -and $words.Count -lt $wanted; $i++) {
+            $v = $Tokens[$i].Value
+            if (-not $v.StartsWith('-')) {
+                $words.Add($Tokens[$i])
+                if ($words.Count -eq 1 -and $v -eq 'api') { $wanted = 1 }
+                continue
+            }
+            $flags.Add($Tokens[$i])
+            $takesNext = -not $v.Contains('=') -and ($v.Length -eq 2 -or $v.StartsWith('--')) -and $v -cnotin '--help', '--version'
+            if ($takesNext -and $i + 1 -lt $Tokens.Count) { $i++; $flags.Add($Tokens[$i]) }
+        }
+        $moved = [System.Collections.Generic.List[object]]::new()
+        for ($m = 0; $m -le $k; $m++) { $moved.Add($Tokens[$m]) }
+        $moved.AddRange($words)
+        $moved.AddRange($flags)
+        for ($m = $i; $m -lt $Tokens.Count; $m++) { $moved.Add($Tokens[$m]) }
+        return , $moved
+    }
     # Every value-taking flag of `gh api`: a missing one would let `-p -XGET` read its value as a method (#5104).
     $apiValueOptions = @('-X', '--method', '-H', '--header', '-f', '--raw-field', '-F', '--field', '-q', '--jq', '-t', '--template', '-p', '--preview', '--input', '--hostname', '--cache')
     $apiDataOptions = @('-f', '--raw-field', '-F', '--field', '--input')
@@ -147,17 +177,19 @@ try {
             }
         }
 
-        # gh pr create|edit|merge|comment|review|close|ready
+        $ghTokens = Move-GhLeadingFlags $tokens
+
+        # gh pr create|new|edit|merge|comment|review|close|ready
         foreach ($verb in $prVerbs) {
-            if ((Find-Invocation $tokens 'gh' @('pr', $verb)) -ge 0) {
+            if ((Find-Invocation $ghTokens 'gh' @('pr', $verb)) -ge 0) {
                 [Console]::Error.WriteLine("Blocked: $who never runs 'gh pr $verb' (see .claude/agents/issue-worker.md, Protocol). Report to the orchestrator, which runs the pr-cycle skill.")
                 exit 2
             }
         }
 
-        # gh issue create|edit|comment|close|reopen
+        # gh issue create|new|edit|comment|close|reopen
         foreach ($verb in $issueVerbs) {
-            if ((Find-Invocation $tokens 'gh' @('issue', $verb)) -ge 0) {
+            if ((Find-Invocation $ghTokens 'gh' @('issue', $verb)) -ge 0) {
                 [Console]::Error.WriteLine("Blocked: $who never runs 'gh issue $verb' (see .claude/agents/issue-worker.md, Protocol). Describe the follow-up in the report instead; the orchestrator opens it.")
                 exit 2
             }
@@ -165,9 +197,9 @@ try {
 
         # gh api ... -X/--method POST|PATCH|PUT|DELETE, or any data field (-f/-F/--raw-field/--field/--input)
         # without an explicit -X GET/--method GET — gh defaults to POST once a field is supplied.
-        $at = Find-Invocation $tokens 'gh' @('api')
+        $at = Find-Invocation $ghTokens 'gh' @('api')
         if ($at -ge 0) {
-            $options = Get-CommandOptions $tokens $at $apiValueOptions
+            $options = Get-CommandOptions $ghTokens $at $apiValueOptions
             $explicitMethod = $null
             foreach ($m in (Get-OptionValues $options @('-X', '--method'))) {
                 if (-not $m.Dynamic) { $explicitMethod = $m.Value.ToUpperInvariant() }
