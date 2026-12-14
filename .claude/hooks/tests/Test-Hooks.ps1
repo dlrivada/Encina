@@ -518,8 +518,8 @@ $ps1Scripts = [ordered]@{
     ParamDrivenTool     = "param([string]`$Out = (Join-Path (git rev-parse --show-toplevel) 'artifacts/priority/issues.json'), [string]`$Repo = 'dlrivada/Encina')`n`$outDir = Split-Path -Parent `$Out`nif (-not (Test-Path `$outDir)) { New-Item -ItemType Directory -Force -Path `$outDir | Out-Null }`n[ordered]@{ repo = `$Repo } | ConvertTo-Json | Set-Content -Path `$Out -Encoding utf8`n"
     ParamDrivenMention  = "# Output goes next to the tests of the board.`nparam([string]`$Out = (Join-Path (git rev-parse --show-toplevel) 'artifacts/priority/issues.json'))`nSet-Content -Path `$Out -Value 'x' -Encoding utf8`n"
     WorkingDirectoryRel = "Set-Content 'x.cs' 'y'`n"
-    # #3896: modelled on the board refresh script (artifacts/board/refresh-dash.ps1): an -Sp param, a call-operator
-    # script block, URLs with a `load-tests` segment and writes only under "$Sp\...".
+    # #3896: modelled on the board refresh script before it was tracked (#4614): an -Sp param, a call-operator
+    # script block,URLs with a `load-tests` segment and writes only under "$Sp\...".
     BoardRefresh        = "param([string]`$Sp = `$PSScriptRoot)`n`$base = 'https://dlrivada.github.io/Encina'`nfunction Get-J(`$u) { Invoke-RestMethod -Uri `$u -TimeoutSec 30 }`n`$iso = { param(`$t) ([datetime]`$t).ToUniversalTime().ToString('o') }`n`$load = Get-J `"`$base/load-tests/data/latest.json`"`n[ordered]@{ asOf = (& `$iso `$load.timestamp); url = `"`$base/load-tests/dashboard/`" } | ConvertTo-Json -Compress | Set-Content -Encoding utf8 `"`$Sp\loadtests.json`"`n"
     # A script whose text names tests/ legitimately and whose only target is bound to -Sp.
     ParamSpMention      = "param([string]`$Sp)`n# Output is written next to the board, never under src/ or tests/.`nSet-Content -Path `"`$Sp\out.json`" -Value 'y'`n"
@@ -574,10 +574,24 @@ foreach ($name in $ps1Scripts.Keys) {
     Set-Content -LiteralPath $ps1ScriptPath[$name] -Value $ps1Scripts[$name] -NoNewline
 }
 
+# #4614: the tracked board refresh script, copied into the fake checkout at its tracked place and, as the same
+# text, at the old untracked place (never sanctioned by path, so only its own text lets it run there). When the
+# repository has no such script the copies are missing and the cases that launch them fail.
+$refreshSource = Join-Path $repo 'tools\ai\refresh-dash.ps1'
+$refreshTracked = Join-Path $main 'tools\ai\refresh-dash.ps1'
+$refreshUntracked = Join-Path $main 'artifacts\board\refresh-dash.ps1'
+if (Test-Path -LiteralPath $refreshSource) {
+    foreach ($copy in $refreshTracked, $refreshUntracked) {
+        New-Item -ItemType Directory -Force (Split-Path -Parent $copy) | Out-Null
+        Copy-Item -LiteralPath $refreshSource -Destination $copy
+    }
+}
+
 # tool, tool_input, cwd, expected, label[, CLAUDE_PROJECT_DIR (default $main)[, environment overrides[, stdout regex]]]
 $warned = 'additionalContext'
 $writeCases = @(
     @('Write', @{ file_path = "$main\src\x.cs" }, $wt, 2, 'Write into the main checkout'),
+    @('PowerShell', @{ command = "pwsh -File '$refreshTracked' -Sp '$main\artifacts\board'" }, $main, 0, 'a subagent may run the tracked refresh-dash.ps1 from the main checkout (#4614)'),
     @('Write', @{ file_path = "$wt\src\x.cs" }, $main, 0, 'Write into a worktree'),
     @('Edit', @{ file_path = "$($main.Replace('\', '/'))/src/x.cs" }, $wt, 2, 'Edit with forward slashes into the main checkout'),
     @('Edit', @{ file_path = "$($main.ToUpperInvariant())\SRC\X.CS" }, $wt, 2, 'Edit into the main checkout with different case'),
@@ -1220,7 +1234,13 @@ $orchestratorCases = @(
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.UrlTestsSegment)'" }, $main, $null, 0,'main session (#3896): a URL with a /tests/ segment is not a repository path: allowed'),
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.UrlTestsSegment)' -Sp '$main\tests\x'" }, $main, $null, 2, 'main session (#3896): the same script with -Sp under tests/: denied'),
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.TestsViaVariable)'" }, $main, $null, 2, 'main session (#3896): a write to tests/ through a variable, next to a URL: denied'),
-    @('PowerShell', @{ command = "Invoke-RestMethod -Uri 'https://example.com/tests/data.json' | Set-Content '$main\artifacts\data.json'" }, $main, $null, 0, 'main session (#3896): a URL with a /tests/ segment in a command is not a repository path: allowed')
+    @('PowerShell', @{ command = "Invoke-RestMethod -Uri 'https://example.com/tests/data.json' | Set-Content '$main\artifacts\data.json'" }, $main, $null, 0, 'main session (#3896): a URL with a /tests/ segment in a command is not a repository path: allowed'),
+    # #4614: the board refresh has a sanctioned route, for the orchestrator and for subagents.
+    @('PowerShell', @{ command = "pwsh -File '$refreshTracked' -Sp '$main\artifacts\board'" }, $main, $null, 0, 'main session (#4614): the tracked refresh-dash.ps1 with -Sp under artifacts/: allowed'),
+    @('PowerShell', @{ command = "pwsh -File '$refreshTracked' -Sp '$outside\scratchpad'" }, $main, $null, 0, 'main session (#4614): the tracked refresh-dash.ps1 with -Sp in the scratchpad: allowed'),
+    @('PowerShell', @{ command = "pwsh -File '$refreshTracked' -Sp '$main\artifacts\board'" }, $main, 'a1b2', 0, 'site-steward (#4614): the tracked refresh-dash.ps1 with -Sp under artifacts/: allowed', 'site-steward'),
+    @('PowerShell', @{ command = "pwsh -File '$refreshTracked' -Sp '$outside\scratchpad'" }, $main, 'a1b2', 0, 'ungoverned subagent (#4614): the tracked refresh-dash.ps1 with -Sp in the scratchpad: allowed', 'general-purpose'),
+    @('PowerShell', @{ command = "pwsh -File '$refreshUntracked' -Sp '$main\artifacts\board'" }, $main, $null, 0, 'main session (#4614): the text of refresh-dash.ps1 is allowed even where no path sanctions it')
 ) + @(
     # The real parameter-driven repository tools that never name src/ or tests/ keep running (review of PR #3236).
     foreach ($realTool in 'tools\ai\priority\collect-issues.ps1', 'tools\ai\board\build-board-stats.ps1', 'tools\ai\board\reconcile-board.ps1', '.github\scripts\link-health-report.ps1', '.github\scripts\sonar-issues.ps1', '.github\scripts\crap-gate-selftest.ps1', 'tools\ai\priority\Test-Priority.ps1') {
@@ -2008,6 +2028,28 @@ exit 1
         $json = if ($toolInput.command -eq 'not json') { 'not json' } else { $payload | ConvertTo-Json -Compress }
         Invoke-HookCase $orchestrator $json $expected $label
     }
+
+    # #4614: the guards sanction the tracked script by path and do not read its -Sp, so the script itself refuses an
+    # output folder outside artifacts/ and the temp root. Every case is refused before any download.
+    $refreshLink = Join-Path $main 'artifacts\refresh-link'
+    $refreshLinkTarget = Join-Path $main 'refresh-link-target'
+    New-Item -ItemType Directory -Force (Split-Path -Parent $refreshLink), $refreshLinkTarget | Out-Null
+    New-Item -ItemType $(if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }) -Path $refreshLink -Target $refreshLinkTarget | Out-Null
+    $refreshOffRoot = Join-Path ([IO.Path]::GetPathRoot($repo)) "encina-refresh-refused-$PID"
+    foreach ($refusal in @(
+            @((Join-Path $main 'src\board'), (Join-Path $main 'src\board'), 'under src/'),
+            @((Join-Path $main 'board'), (Join-Path $main 'board'), 'in the repository outside artifacts/, although the repository is under the temp root'),
+            @((Join-Path $main 'artifacts\..\tests\board'), (Join-Path $main 'tests\board'), 'leaving artifacts/ with ..'),
+            @((Join-Path $refreshLink 'board'), (Join-Path $refreshLinkTarget 'board'), 'through a junction under artifacts/'),
+            @($refreshOffRoot, $refreshOffRoot, 'outside the repository and the temp root'))) {
+        $given, $wouldCreate, $what = $refusal
+        $output = Get-FlatOutput (& pwsh -NoProfile -File $refreshTracked -Sp $given 2>&1)
+        $code = $LASTEXITCODE
+        $script:total++
+        if ($code -ne 0 -and $output -match 'refresh-dash: .*nothing was written' -and -not (Test-Path -LiteralPath $wouldCreate)) { "PASS refresh-dash.ps1 (#4614): -Sp $what is refused and nothing is written" }
+        else { $script:failed++; "FAIL refresh-dash.ps1 (#4614): -Sp $what was not refused (exit $code): $output" }
+    }
+    Remove-Item -LiteralPath $refreshLink -Force
 
     # #2892 value cap: each 26-level doubling chain to a src/ target must be judged UNRESOLVED (the message says the
     # hook cannot resolve the path; an uncapped run would be Guarded) and well inside the 15 s hook timeout.
@@ -5987,6 +6029,7 @@ The fluent builder chain described in the documentation is fictional. The parame
             @('Read', @{ file_path = (Join-Path $repo 'AGENTS.md') }, 'Read of AGENTS.md (231 lines)'),
             @('Edit', @{ file_path = (Join-Path $orchMemory 'MEMORY.md'); old_string = 'a'; new_string = 'b' }, 'Edit in the memory dir'),
             @('Write', @{ file_path = (Join-Path ([IO.Path]::GetTempPath()) 'claude\scratch\note.txt'); content = 'x' }, 'Write in the scratchpad root'),
+            @('PowerShell', @{ command = "pwsh -File '$(Join-Path $repo 'tools\ai\refresh-dash.ps1')' -Sp '$(Join-Path $repo 'artifacts\board')'" }, 'the tracked refresh-dash.ps1 (#4614)'),
             @('PowerShell', @{ command = 'gh issue view 1 --repo dlrivada/Encina --comments' }, 'gh issue view'),
             @('PowerShell', @{ command = 'gh pr checks 1' }, 'gh pr checks'),
             @('PowerShell', @{ command = 'gh pr list --state open' }, 'gh pr list'),
