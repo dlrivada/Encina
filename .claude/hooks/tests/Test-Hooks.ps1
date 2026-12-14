@@ -425,7 +425,12 @@ $publishAgentCases = @(
     @('pr-reviewer', 'PowerShell', ('gh api graphql -f query=''{a}'' -F ''x=@' + [char]0x301 + '\..\secret.txt'''), 2, 'graphql field @ followed by a combining mark is denied (#4967)'),
     @('pr-reviewer', 'PowerShell', '$PSNativeCommandArgumentPassing = ''Legacy''; gh api graphql -f query=''{a}''', 2, 'graphql after another statement is denied (#4967)'),
     @('pr-reviewer', 'PowerShell', 'pwsh -Command "gh api graphql -f query=''{a}''"', 2, 'graphql inside a wrapper is denied (#4967)'),
-    @('pr-reviewer', 'PowerShell', 'gh api repos/o/r/issues -f query=''{a}''', 2, 'query field on a REST endpoint is denied (#4967)')
+    @('pr-reviewer', 'PowerShell', 'gh api repos/o/r/issues -f query=''{a}''', 2, 'query field on a REST endpoint is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''{a}'' > out.json', 2, 'graphql read redirected to a file is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''{a}'' | ConvertFrom-Json', 2, 'graphql read piped is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''{a}'' && git status', 2, 'graphql read chained with && is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''{a}'' &', 2, 'graphql read followed by a background & is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''{a}'' --% -f x=1', 2, 'graphql read using --% is denied (#4967)')
 )
 
 # -Agent argument, payload agent_type, subagent_type, expected, label

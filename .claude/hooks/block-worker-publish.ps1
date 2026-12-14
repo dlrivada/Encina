@@ -252,7 +252,11 @@ try {
             }
             if ($explicitMethod -ne 'GET' -and (Test-OptionPresent $options $apiDataOptions)) {
                 $reader = [string]$payload.agent_type -cin $graphQlReaders
-                if ($reader -and $payload.tool_name -ceq 'PowerShell' -and (Test-GraphQlRead $command)) { continue }
+                if ($reader -and $payload.tool_name -ceq 'PowerShell') {
+                    # Fail closed: the outer catch allows the call, so a failure of this check must not reach it.
+                    try { $isRead = Test-GraphQlRead $command } catch { $isRead = $false }
+                    if ($isRead) { continue }
+                }
                 $hint = if ($reader) { " A GraphQL read is allowed only as the whole PowerShell command: gh api graphql -f query='query ...' (or '{...}'), literal -f/-F name=value variables, --jq '<literal>', --paginate." } else { '' }
                 [Console]::Error.WriteLine("Blocked: $who never calls 'gh api' with data fields and no explicit GET method (gh defaults to POST) (see .claude/agents/issue-worker.md, Protocol). Report the needed API call to the orchestrator instead.$hint")
                 exit 2
