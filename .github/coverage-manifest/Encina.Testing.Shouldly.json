@@ -21,7 +21,12 @@
         "guard"
       ],
       "defaultRule": "*Extensions.cs",
-      "reason": "ServiceCollection extensions with conditional registration"
+      "reason": "ServiceCollection extensions with conditional registration",
+      "targets": { "unit": 90, "guard": 7 },
+      "justifications": {
+        "unit": "Unit tests drive every collection assertion (all/contains/count, success and failure paths with their messages) through real Either values; only defensive unreachable branches stay uncovered.",
+        "guard": "The guard flag reaches only the shared helper paths through the category guard tests; the assertion bodies run in the unit flag."
+      }
     },
     "EitherShouldlyExtensions.cs": {
       "defaultTests": [
