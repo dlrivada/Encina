@@ -250,12 +250,23 @@ public sealed class IdTypeParsingGuardTests
     [InlineData("missing-sequence:")]
     [InlineData("two:de:limiters")]
     [InlineData(" :seq")]
+    [InlineData("shard: ")]
     public void ShardPrefixedId_TryParse_InvalidInput_ReturnsFalseAndEmpty(string? text)
     {
         var parsed = ShardPrefixedId.TryParse(text, out var result);
 
         parsed.ShouldBeFalse();
         result.IsEmpty.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void ShardPrefixedId_TryParse_ValidInput_ReturnsTrueAndParts()
+    {
+        var parsed = ShardPrefixedId.TryParse("shard-01:abc", out var result);
+
+        parsed.ShouldBeTrue();
+        result.ShardId.ShouldBe("shard-01");
+        result.Sequence.ShouldBe("abc");
     }
 
     [Theory]
