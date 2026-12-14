@@ -5,6 +5,7 @@
 > **Complexity**: Medium-High (new contract in `Encina.Messaging`, outbox integration, opt-in registration, observability; 7 pull requests)
 > **Estimated Scope**: ~1,100-1,500 lines of production code + ~1,800-2,300 lines of tests
 > **Sibling plan**: #122 (attribute, compression, cleanup, transports, stores, ADR)
+> **Amended 2026-12-14** ([#5145](https://github.com/dlrivada/Encina/issues/5145)): claim id contract (choice 11), ADR-062 categories (Phase 1 task 3, choice 12) and `tenancy.tenant_required` ([#4971](https://github.com/dlrivada/Encina/issues/4971)).
 
 ---
 
@@ -221,7 +222,7 @@ Nothing of #599 or #122 exists: `src/` has no type or package named `ClaimCheck`
 
 - All three values are options, validated by `ClaimCheckOptions.Validate` (`ThresholdBytes > 0`, `MaxPayloadBytes >= ThresholdBytes`) and `InMemoryClaimCheckStoreOptions` (`MaxTotalBytes > 0`).
 - The in-memory cap only protects tests and local development: the in-memory store is never a production default (choice 6).
-- A payload above `MaxPayloadBytes` is `Left(claimcheck.payload_too_large)`, never truncated.
+- A payload above `MaxPayloadBytes` is `Left(claimcheck.payload_too_large)`, never truncated. A full in-memory store (`MaxTotalBytes`) is a store failure, not this code (choice 12).
 
 </details>
 
@@ -250,7 +251,7 @@ Nothing of #599 or #122 exists: `src/` has no type or package named `ClaimCheck`
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Fail closed: `Left(claimcheck.tenant_required)` from `OffloadAsync`, so `AddAsync` fails** | No payload is stored outside a tenant scope by accident; same behavior as `DeadLetterManager` (`TenantMissing()`) | A system publish (a background job without a request context) of a payload above the threshold fails while tenancy is on; such a job must set the tenant in the request context or the payload must stay below the threshold |
+| **A) Fail closed: `Left(tenancy.tenant_required)` from `OffloadAsync`, so `AddAsync` fails** | No payload is stored outside a tenant scope by accident; same behavior as `DeadLetterManager` (`TenantMissing()`) | A system publish (a background job without a request context) of a payload above the threshold fails while tenancy is on; such a job must set the tenant in the request context or the payload must stay below the threshold |
 | **B) Store under an explicit system scope when no tenant resolves** | System publishes keep working | A request that lost its tenant by mistake stores the payload in the shared scope instead of failing, which is the fail-open behavior AGENTS.md §3 forbids for security gates |
 
 ### Chosen Option: **A — fail closed** (recommended, pending the maintainer)
@@ -260,7 +261,59 @@ Nothing of #599 or #122 exists: `src/` has no type or package named `ClaimCheck`
 **Class:** Dilemma. AGENTS.md §3 makes compliance and security gates fail closed; the tenant segment of a claim id is an isolation boundary, but whether a size-based offload is a gate is a judgement, and option B with an explicit, logged system scope is the "explicit opt-out" the same rule allows. Option A wins when every message must belong to a tenant; option B wins when tenant-less system messages are a normal part of the application.
 
 - With tenancy off (no `MultiTenancyMarker`) no tenant segment is added and no tenant is required.
-- The tenant segment is the URL-safe Base64 (no padding) of the UTF-8 tenant id followed by `.`; the Base64 alphabet contains neither `.` nor `:`, so the prefix is injective (no two tenants share a prefix) and never breaks the `:`-separated envelope.
+- The tenant segment is the URL-safe Base64 (no padding) of the UTF-8 tenant id followed by `.`; the Base64 alphabet contains neither `.` nor `:`, so the prefix is injective (no two tenants share a prefix) and never breaks the `:`-separated envelope. How the prefix reaches the store is choice 11.
+- The missing-tenant condition has one core code, `tenancy.tenant_required` (`InvalidRequest`, ADR-062 rule R3; #4971), so this plan adds no `claimcheck.*` code for it.
+
+</details>
+
+<details>
+<summary><strong>11. Who builds the tenant-prefixed claim id</strong></summary>
+
+`ClaimCheckService` knows the tenant and the store creates the claim (choice 2), so the contract has to say how the tenant segment of choice 10 gets into the id that `StoreAsync` returns.
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) `ClaimCheckMetadata.IdPrefix`: the service passes the segment, the store appends a unique part and returns the whole id** | `StoreAsync` keeps the signature of choice 2; the store still owns uniqueness and the format of its own part; the tenant encoding lives in one place; a store can name or partition by the prefix | Every store must honour the prefix; only the contract suite enforces it |
+| **B) The service builds the whole id and `StoreAsync` takes it** | Stores generate nothing; one id format everywhere | Changes the signature of choice 2; a direct caller of `IClaimCheckStore` must invent ids; the contract needs a rule for an id that already exists |
+| **C) `ClaimCheckMetadata.TenantId`: each store builds the segment** | The store receives the tenant as a value | Every store repeats the encoding; one that differs breaks the tenant check of the #122 plan |
+
+### Chosen Option: **A — the service passes a prefix, the store completes the id** (recommended, pending the maintainer)
+
+### Rationale
+
+**Class:** Dilemma. Option A wins when stores should keep control of their own ids and the signature should not change. Option B wins when one id format must hold across every store. Option C wins when stores need the tenant as a value, for instance to pick a connection per tenant.
+
+The contract under option A, which the phases below follow:
+
+- The service sets `ClaimCheckMetadata.IdPrefix` to the tenant segment (choice 10) when tenancy is on, and leaves it `null` when tenancy is off.
+- `StoreAsync`, both overloads, returns a `ClaimCheckReference` whose `Id` is `IdPrefix` (or nothing) followed by a unique part that the store generates and that contains neither `.` nor `:`. The store treats the prefix as opaque text and keeps the payload under the whole id.
+- `RetrieveAsync`, `RetrieveStreamAsync`, `DeleteAsync` and `ExistsAsync` take that whole id.
+- `IdPrefix` must not contain `:`, the envelope separator.
+- `ClaimCheckStoreContract` asserts the prefixed round trip for both overloads: the returned id starts with the prefix and has a non-empty unique part, and retrieve, exists and delete succeed with it.
+
+</details>
+
+<details>
+<summary><strong>12. Category of <code>claimcheck.payload_too_large</code></strong></summary>
+
+Phase 1 task 3 gives the other codes the category that an ADR-062 rule fixes. No rule names a size limit, so this one is a choice. One code has one category (the ADR-062 completeness scan).
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) `Validation` (400), for the per-payload limit only; a full in-memory store returns `claimcheck.store_failed`** | The caller sent a payload over a stated limit, which reads as a field rule (R3); capacity of a store stays a store failure (R4) | A background offload has no client to answer, so the 400 matters only on request paths |
+| **B) `Internal` (500), for every size refusal** | Matches `attestation.http_response_too_large`, a limit on a payload received from a provider; one code covers both conditions | An oversized input from a caller answers as a server fault |
+
+### Chosen Option: **A — `Validation`** (recommended, pending the maintainer)
+
+### Rationale
+
+**Class:** Dilemma. Option A wins when payload size is part of what a caller must respect. Option B wins when the limit is an operational setting that a caller cannot know.
+
+- Under option B, only the category changes and the in-memory cap may keep `claimcheck.payload_too_large`.
 
 </details>
 
@@ -292,8 +345,19 @@ Phase 7 (diagnostics) lands before Phase 3 (service) so the service logs through
 <summary><strong>Tasks</strong></summary>
 
 1. **`src/Encina.Messaging/ClaimCheck/ClaimCheckReference.cs`**: `public sealed record ClaimCheckReference(string Id, long SizeBytes, DateTime CreatedAtUtc, DateTime? ExpiresAtUtc, string Sha256)`.
-2. **`ClaimCheckMetadata.cs`**: `public sealed record ClaimCheckMetadata(string? ContentType = null, string? CorrelationId = null, TimeSpan? TimeToLive = null, IReadOnlyDictionary<string, string>? Tags = null)`. Tags never carry payload text or personal data (XML doc).
-3. **`ClaimCheckErrors.cs`**: codes `claimcheck.not_found`, `claimcheck.store_failed`, `claimcheck.retrieve_failed`, `claimcheck.integrity_failed`, `claimcheck.payload_too_large`, `claimcheck.invalid_envelope`, `claimcheck.tenant_required`; factory methods returning `EncinaError` (pattern: `SecretsErrors` in `src/Encina.Security.Secrets/SecretsErrors.cs`).
+2. **`ClaimCheckMetadata.cs`**: `public sealed record ClaimCheckMetadata(string? ContentType = null, string? CorrelationId = null, TimeSpan? TimeToLive = null, IReadOnlyDictionary<string, string>? Tags = null, string? IdPrefix = null)`. Tags never carry payload text or personal data (XML doc). `IdPrefix` follows the contract of choice 11.
+3. **`ClaimCheckErrors.cs`**: factory methods returning `EncinaError` (pattern: `SecretsErrors` in `src/Encina.Security.Secrets/SecretsErrors.cs`), each created with its ADR-062 category (`docs/architecture/adr/062-error-category-contract.md`):
+
+   | Code | Category | Fixed by |
+   |------|----------|----------|
+   | `claimcheck.not_found` | `NotFound` | R1: a runtime entry addressed by the id the caller supplies |
+   | `claimcheck.store_failed` | `Internal` | R4: store failure |
+   | `claimcheck.retrieve_failed` | `Internal` | R4: store failure |
+   | `claimcheck.integrity_failed` | `Internal` | R4: store and serialization failures |
+   | `claimcheck.invalid_envelope` | `Internal` | R4: serialization failure |
+   | `claimcheck.payload_too_large` | `Validation` | choice 12 (pending) |
+
+   The missing-tenant condition is not in this list: it is `tenancy.tenant_required` (`InvalidRequest`, R3; #4971). Its constant lives today in `src/Encina.Tenancy/TenancyErrors.cs`, which `Encina.Messaging` cannot reference (choice 9), so PR 4 uses the definition that #5039 makes reachable from `Encina.Messaging`.
 4. **`ClaimCheckEnvelope.cs`**: `internal static` formatter and parser: `string Format(string storeKey, string flags, ClaimCheckReference reference)` and `bool TryParse(string content, out ClaimCheckEnvelopeData data)`. Prefix `CLC:v1:`; fields separated by `:`; the id may not contain `:` (validated). Parsing is allocation-light and never throws.
 5. **`PublicAPI.Unshipped.txt`** lines for the public types.
 
@@ -317,7 +381,7 @@ with XML docs on every public member and unit tests (round trip, malformed input
 KEY RULES:
 - Timestamps end in AtUtc; no DateTime.UtcNow.
 - TryParse never throws and passes non-envelope content through as "not an envelope".
-- Error codes use the claimcheck.* prefix; no EncinaError.Message in logs.
+- Error codes use the claimcheck.* prefix, each with the ADR-062 category of task 3; no EncinaError.Message in logs.
 - Add the public symbols to PublicAPI.Unshipped.txt; zero warnings.
 
 REFERENCE FILES:
@@ -338,7 +402,7 @@ REFERENCE FILES:
 <summary><strong>Tasks</strong></summary>
 
 1. **`IClaimCheckStore.cs`**: the six methods of choice 2: `StoreAsync(ReadOnlyMemory<byte>, ClaimCheckMetadata, CancellationToken)`, `StoreAsync(Stream, ...)`, `RetrieveAsync(string, ...)`, `RetrieveStreamAsync(string, ...)`, `DeleteAsync(string, ...)` (idempotent: deleting a missing id is `Right`), `ExistsAsync(string, ...)`, each returning `ValueTask<Either<EncinaError, T>>`.
-2. **`InMemoryClaimCheckStore.cs`**: `ConcurrentDictionary<string, Entry>`; constructor takes `TimeProvider` (default `TimeProvider.System`) and `IOptions<InMemoryClaimCheckStoreOptions>` (`MaxTotalBytes`, default 256 MiB per choice 8, `Left(payload_too_large)` beyond it). Entries with an `ExpiresAtUtc` are evicted lazily on access once expired; entries without one (the default, choice 7) stay until `DeleteAsync`. The id is a new `Guid` in `"N"` format. SHA-256 is computed on store.
+2. **`InMemoryClaimCheckStore.cs`**: `ConcurrentDictionary<string, Entry>`; constructor takes `TimeProvider` (default `TimeProvider.System`) and `IOptions<InMemoryClaimCheckStoreOptions>` (`MaxTotalBytes`, default 256 MiB per choice 8, `Left(store_failed)` beyond it, choice 12). Entries with an `ExpiresAtUtc` are evicted lazily on access once expired; entries without one (the default, choice 7) stay until `DeleteAsync`. The id is `metadata.IdPrefix` (when set) followed by a new `Guid` in `"N"` format (choice 11). SHA-256 is computed on store.
 3. **`InMemoryClaimCheckStoreOptions.cs`**.
 4. XML docs state: "for tests and local development; not a production default" (registration is explicit, choice 6).
 
@@ -362,7 +426,9 @@ KEY RULES:
 - Time comes from TimeProvider injected through the constructor; tests use FakeTimeProvider.
 - DeleteAsync of a missing id is Right (idempotent); RetrieveAsync of an expired entry is Left(not_found).
 - The store is thread safe; no static state; Stream overloads copy into a pooled buffer and respect the cancellation token.
-- Add an abstract ClaimCheckStoreContract test base (store/retrieve/delete/exists/not_found/ttl) that Phase 8 and the #122 stores reuse.
+- The claim id is metadata.IdPrefix (when set) plus a unique part without '.' or ':' (choice 11).
+- Add an abstract ClaimCheckStoreContract test base (store/retrieve/delete/exists/not_found/ttl, and the prefixed round trip of
+  choice 11 for both StoreAsync overloads) that Phase 8 and the #122 stores reuse.
 
 REFERENCE FILES:
 - src/Encina.Messaging/Outbox/IOutboxStore.cs (store contract style)
@@ -386,7 +452,7 @@ REFERENCE FILES:
    - `ValueTask<Either<EncinaError, string>> OffloadAsync(string content, ClaimCheckRequest request, CancellationToken)` returns the content unchanged below the threshold, the envelope above it.
    - `ValueTask<Either<EncinaError, string>> ResolveAsync(string content, CancellationToken)` returns non-envelope content unchanged, otherwise the original string.
    - `ClaimCheckRequest(string TypeName, int? ThresholdBytes = null, ClaimCheckMode Mode = ClaimCheckMode.Conditional)`. The enum `ClaimCheckMode { Conditional, Always, Never }` is created here and used by #122.
-3. **`ClaimCheckService.cs`**: UTF-8 encodes the content, compares with the threshold, stores through the store resolved by the store key (keyed service; `DefaultStoreKey`), builds the envelope, and on resolve retrieves, verifies SHA-256 (`claimcheck.integrity_failed` on mismatch) and decodes. Tenant (choices 9 and 10): the tenant is `IRequestContextAccessor.RequestContext?.TenantId`, as in `DeadLetterManager`; when `MultiTenancyMarker` is registered and no tenant resolves at offload time, returns `Left(claimcheck.tenant_required)` (fail closed, recommended in choice 10); the store id is prefixed with the tenant segment (URL-safe Base64 of the tenant id, then `.`). With tenancy off no prefix is added. Resolve needs no ambient tenant: the processor runs without a request context and the id already carries the segment.
+3. **`ClaimCheckService.cs`**: UTF-8 encodes the content, compares with the threshold, stores through the store resolved by the store key (keyed service; `DefaultStoreKey`), builds the envelope, and on resolve retrieves, verifies SHA-256 (`claimcheck.integrity_failed` on mismatch) and decodes. Tenant (choices 9 and 10): the tenant is `IRequestContextAccessor.RequestContext?.TenantId`, as in `DeadLetterManager`; when `MultiTenancyMarker` is registered and no tenant resolves at offload time, returns `Left(tenancy.tenant_required)` (fail closed, recommended in choice 10); the service passes the tenant segment (URL-safe Base64 of the tenant id, then `.`) as `ClaimCheckMetadata.IdPrefix` and takes the claim id from the returned reference (choice 11). With tenancy off no prefix is passed. Resolve needs no ambient tenant: the processor runs without a request context and the id already carries the segment.
 4. Constructor: `IServiceProvider` (keyed store lookup), `IOptions<ClaimCheckOptions>`, `TimeProvider`, `ILogger<ClaimCheckService>`, `IRequestContextAccessor`, optional `MultiTenancyMarker?`. All of them live in `Encina` or `Encina.Messaging`; no new project reference (choice 9).
 
 </details>
@@ -406,7 +472,8 @@ CONTEXT:
 
 TASK:
 Implement the options (with Validate), the service interface and the service as described, with unit tests for: below/above the
-threshold, Always/Never modes, integrity failure, store Left propagated, tenant fail-closed and tenant prefix, envelope pass-through.
+threshold, Always/Never modes, integrity failure, store Left propagated, tenant fail-closed (tenancy.tenant_required) and tenant
+segment passed as ClaimCheckMetadata.IdPrefix (choice 11), envelope pass-through.
 
 KEY RULES:
 - Either results only; no exceptions for business failures; a store Left is returned, never logged-and-swallowed.
@@ -773,8 +840,10 @@ slice of the Claim Check pattern in Encina.Messaging. Issue #122 owns the rest o
 transports, stores, ADR); see the plan linked from #122. Rules: AGENTS.md.
 
 IMPLEMENTATION OVERVIEW:
-1. ClaimCheckReference, ClaimCheckMetadata, ClaimCheckErrors, ClaimCheckEnvelope (CLC:v1:{storeKey}:{flags}:{size}:{sha256}:{id}, flags "-" in this plan).
-2. IClaimCheckStore (bytes/Stream, Either) and InMemoryClaimCheckStore with TimeProvider TTL.
+1. ClaimCheckReference, ClaimCheckMetadata, ClaimCheckErrors (ADR-062 category per code, Phase 1 task 3), ClaimCheckEnvelope
+   (CLC:v1:{storeKey}:{flags}:{size}:{sha256}:{id}, flags "-" in this plan).
+2. IClaimCheckStore (bytes/Stream, Either) and InMemoryClaimCheckStore with TimeProvider TTL; the claim id is
+   metadata.IdPrefix plus a unique part generated by the store (choice 11).
 3. ClaimCheckOptions (no default TTL, 256 KiB threshold, 100 MiB cap), IClaimCheckService/ClaimCheckService (threshold in UTF-8
    bytes, SHA-256 verification, tenant from IRequestContextAccessor + MultiTenancyMarker, fail-closed; never ITenantProvider).
 4. UseClaimCheck, RegisterClaimCheck, AddEncinaClaimCheckInMemory, start-up check for the missing store.
@@ -816,7 +885,7 @@ REFERENCE FILES:
 | 7 | Distributed Locks | ❌ | Each claim id is written once and never updated; no shared mutable state |
 | 8 | Transactions | ⏭️ | The payload write and the outbox row write are two systems; a crash between them leaves an orphan payload that the #122 cleanup (or an explicit TTL, choice 7) reclaims. Atomicity is not offered; recorded in the ADR of #122 |
 | 9 | Idempotency | ❌ | Offload is not a request entry point; a retried `AddAsync` creates a new claim and the earlier one is an orphan reclaimed by the #122 cleanup |
-| 10 | Multi-Tenancy | ✅ | Phase 3: tenant segment in the claim id, `Left(claimcheck.tenant_required)` when tenancy is on and no tenant resolves |
+| 10 | Multi-Tenancy | ✅ | Phase 3: tenant segment in the claim id (choice 11), `Left(tenancy.tenant_required)` when tenancy is on and no tenant resolves |
 | 11 | Module Isolation | ⏭️ | Module-scoped claim namespaces are not needed by SPEC-002 (REQ-061 requires no module scoping); `ModuleId` in messaging stays with #747 |
 | 12 | Audit Trail | ⏭️ | Payload access audit for compliance; payloads may hold personal data. Follow-up issue to be opened by the orchestrator before the first worker brief and referenced here (see Next Steps) |
 
@@ -826,7 +895,7 @@ REFERENCE FILES:
 
 ### Advisable before or with this work
 
-- None blocks the abstraction slice. The decisions of choices 1, 2, 4 and 5 are shared with #122; the maintainer answers them once.
+- None blocks PR 1 to PR 3. PR 4 needs `tenancy.tenant_required` reachable from `Encina.Messaging` (#5039, Phase 1 task 3). The decisions of choices 1, 2, 4 and 5 are shared with #122; the maintainer answers them once.
 - #2382 (the startup validator for ADR-050): `ClaimCheckStartupCheck` migrates into it when it exists.
 
 ### Parallel and follow-up work
@@ -839,7 +908,7 @@ REFERENCE FILES:
 
 ## Next Steps
 
-1. The maintainer reviews the Dilemmas (choices 1, 2, 4 and 5, shared with the #122 plan; choices 7, 8 and 10 of this plan) and records the answers once; the orchestrator then adds the Maintainer Decisions section to both plans.
+1. The maintainer reviews the Dilemmas (choices 1, 2, 4 and 5, shared with the #122 plan; choices 7, 8, 10, 11 and 12 of this plan) and records the answers once; the orchestrator then adds the Maintainer Decisions section to both plans.
 2. Before the first worker brief the orchestrator opens two follow-up issues from the matrix, caching of retrieved payloads (function 1) and payload access audit (function 12), and writes their numbers into the matrix.
 3. Link this plan from #599 and the #122 plan from #122 before any worker is briefed.
 4. Implement PR 1 to PR 7 in the order of the pull request cut, each with its own tests and measured per-flag coverage.
