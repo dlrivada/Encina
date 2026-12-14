@@ -287,11 +287,11 @@ Nothing of #599 or #122 exists: `src/` has no type or package named `ClaimCheck`
 
 The contract under option A, which the phases below follow:
 
-- The service sets `ClaimCheckMetadata.IdPrefix` to the tenant segment (choice 10) when tenancy is on, and leaves it `null` when tenancy is off.
-- `StoreAsync`, both overloads, returns a `ClaimCheckReference` whose `Id` is `IdPrefix` (or nothing) followed by a unique part that the store generates and that contains neither `.` nor `:`. The store treats the prefix as opaque text and keeps the payload under the whole id.
+- `ClaimCheckMetadata.IdPrefix` is either `null` or a tenant segment ending in `.` (choice 10). The service sets the segment when tenancy is on and leaves it `null` when tenancy is off.
+- `StoreAsync`, both overloads, returns a `ClaimCheckReference` whose `Id` is `IdPrefix` (or nothing) followed by a unique part that the store generates and that contains neither `.` nor `:`. A store need not parse the prefix: it keeps the payload under the whole id, or maps the whole id to a partition and a name, as long as every operation round-trips by the whole id.
 - `RetrieveAsync`, `RetrieveStreamAsync`, `DeleteAsync` and `ExistsAsync` take that whole id.
-- `IdPrefix` must not contain `:`, the envelope separator.
-- `ClaimCheckStoreContract` asserts the prefixed round trip for both overloads: the returned id starts with the prefix and has a non-empty unique part, and retrieve, exists and delete succeed with it.
+- `IdPrefix` never contains `:`, the envelope separator; a backend that parses the segment and cannot returns `Left(claimcheck.invalid_envelope)`.
+- `ClaimCheckStoreContract` asserts the prefixed round trip for both overloads with a well-formed segment (URL-safe Base64 of a tenant id, then `.`): the returned id starts with the prefix and has a non-empty unique part, and retrieve, exists and delete succeed with it.
 
 </details>
 
@@ -314,6 +314,7 @@ Phase 1 task 3 gives the other codes the category that an ADR-062 rule fixes. No
 **Class:** Dilemma. Option A wins when payload size is part of what a caller must respect. Option B wins when the limit is an operational setting that a caller cannot know.
 
 - Under option B, only the category changes and the in-memory cap may keep `claimcheck.payload_too_large`.
+- Under option A, the decompression guard of the #122 plan (a stored payload that inflates above `MaxPayloadBytes`) returns `claimcheck.integrity_failed`, not this code: the fault is in the stored payload, not in the caller's input.
 
 </details>
 
@@ -357,7 +358,7 @@ Phase 7 (diagnostics) lands before Phase 3 (service) so the service logs through
    | `claimcheck.invalid_envelope` | `Internal` | R4: serialization failure |
    | `claimcheck.payload_too_large` | `Validation` | choice 12 (pending) |
 
-   The missing-tenant condition is not in this list: it is `tenancy.tenant_required` (`InvalidRequest`, R3; #4971). Its constant lives today in `src/Encina.Tenancy/TenancyErrors.cs`, which `Encina.Messaging` cannot reference (choice 9), so PR 4 uses the definition that #5039 makes reachable from `Encina.Messaging`.
+   The missing-tenant condition is not in this list: it is `tenancy.tenant_required` (`InvalidRequest`, R3; #4971). Its constant lives today in `src/Encina.Tenancy/TenancyErrors.cs`, which `Encina.Messaging` cannot reference (choice 9), so PR 4 needs that definition in core `Encina`. #5039 moves this package to the core code but does not yet say where the constant goes; that requirement has to be added to #5039. The #122 plan adds `claimcheck.store_not_found` and `claimcheck.tenant_mismatch`, with their categories there.
 4. **`ClaimCheckEnvelope.cs`**: `internal static` formatter and parser: `string Format(string storeKey, string flags, ClaimCheckReference reference)` and `bool TryParse(string content, out ClaimCheckEnvelopeData data)`. Prefix `CLC:v1:`; fields separated by `:`; the id may not contain `:` (validated). Parsing is allocation-light and never throws.
 5. **`PublicAPI.Unshipped.txt`** lines for the public types.
 
@@ -895,7 +896,7 @@ REFERENCE FILES:
 
 ### Advisable before or with this work
 
-- None blocks PR 1 to PR 3. PR 4 needs `tenancy.tenant_required` reachable from `Encina.Messaging` (#5039, Phase 1 task 3). The decisions of choices 1, 2, 4 and 5 are shared with #122; the maintainer answers them once.
+- None blocks PR 1 to PR 3. PR 4 needs `tenancy.tenant_required` defined in core `Encina` (Phase 1 task 3; #5039 does not state this yet). The decisions of choices 1, 2, 4 and 5 are shared with #122; the maintainer answers them once.
 - #2382 (the startup validator for ADR-050): `ClaimCheckStartupCheck` migrates into it when it exists.
 
 ### Parallel and follow-up work
