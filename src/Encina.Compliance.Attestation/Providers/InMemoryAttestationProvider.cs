@@ -130,36 +130,10 @@ public sealed class InMemoryAttestationProvider : IAuditAttestationProvider, IAt
             activity?.Dispose();
 
             return ValueTask.FromResult(Right<EncinaError, AttestationVerification>(
-                new AttestationVerification
-                {
-                    IsValid = false,
-                    VerifiedAtUtc = now,
-                    FailureReason = "Original audit record not found in this provider.",
-                    AttestationId = receipt.AttestationId,
-                    ProviderName = ProviderName
-                }));
+                BuildVerification(false, now, "Original audit record not found in this provider.", receipt.AttestationId)));
         }
 
-        // Verify the receipt matches the stored receipt (prevents forged receipts)
-        var signaturesMatch = SignaturesEqual(receipt.Signature, storedReceipt.Signature);
-        var receiptMatchesStored = receipt.AttestationId == storedReceipt.AttestationId
-            && signaturesMatch
-            && receipt.ContentHash == storedReceipt.ContentHash
-            && receipt.AttestedAtUtc == storedReceipt.AttestedAtUtc
-            && receipt.ProviderName == storedReceipt.ProviderName
-            && ProofMetadataEquals(receipt.ProofMetadata, storedReceipt.ProofMetadata);
-
-        // Verify content integrity: recompute hash from stored record
-        var currentHash = ContentHasher.ComputeSha256(originalRecord.SerializedContent);
-        var contentIntact = currentHash == storedReceipt.ContentHash;
-
-        var isValid = receiptMatchesStored && contentIntact;
-
-        string? failureReason = null;
-        if (!receiptMatchesStored)
-            failureReason = "Receipt does not match stored attestation — possible forgery.";
-        else if (!contentIntact)
-            failureReason = "Content hash mismatch — audit record may have been tampered with.";
+        var (isValid, failureReason) = Evaluate(receipt, originalRecord, storedReceipt);
 
         AttestationLogMessages.VerificationCompleted(_logger, receipt.AuditRecordId, isValid, ProviderName);
 
@@ -171,15 +145,38 @@ public sealed class InMemoryAttestationProvider : IAuditAttestationProvider, IAt
         activity?.Dispose();
 
         return ValueTask.FromResult(Right<EncinaError, AttestationVerification>(
-            new AttestationVerification
-            {
-                IsValid = isValid,
-                VerifiedAtUtc = now,
-                FailureReason = failureReason,
-                AttestationId = storedReceipt.AttestationId,
-                ProviderName = ProviderName
-            }));
+            BuildVerification(isValid, now, failureReason, storedReceipt.AttestationId)));
     }
+
+    private static (bool IsValid, string? FailureReason) Evaluate(
+        AttestationReceipt receipt, AuditRecord originalRecord, AttestationReceipt storedReceipt)
+    {
+        // Verify the receipt matches the stored receipt (prevents forged receipts)
+        var receiptMatchesStored = ReceiptComparison.MatchesStored(receipt, storedReceipt);
+
+        // Verify content integrity: recompute hash from stored record
+        var currentHash = ContentHasher.ComputeSha256(originalRecord.SerializedContent);
+        var contentIntact = currentHash == storedReceipt.ContentHash;
+
+        if (!receiptMatchesStored)
+            return (false, "Receipt does not match stored attestation — possible forgery.");
+
+        if (!contentIntact)
+            return (false, "Content hash mismatch — audit record may have been tampered with.");
+
+        return (true, null);
+    }
+
+    private AttestationVerification BuildVerification(
+        bool isValid, DateTimeOffset now, string? failureReason, Guid attestationId) =>
+        new()
+        {
+            IsValid = isValid,
+            VerifiedAtUtc = now,
+            FailureReason = failureReason,
+            AttestationId = attestationId,
+            ProviderName = ProviderName
+        };
 
     /// <inheritdoc />
     public ValueTask<Either<EncinaError, AttestationReceipt>> GetReceiptAsync(
@@ -243,29 +240,5 @@ public sealed class InMemoryAttestationProvider : IAuditAttestationProvider, IAt
         using var hmac = new HMACSHA256(key);
         var bytes = hmac.ComputeHash(Encoding.UTF8.GetBytes(content));
         return Convert.ToHexStringLower(bytes);
-    }
-
-    private static bool SignaturesEqual(string a, string b)
-    {
-        var bytesA = Encoding.UTF8.GetBytes(a);
-        var bytesB = Encoding.UTF8.GetBytes(b);
-        return CryptographicOperations.FixedTimeEquals(bytesA, bytesB);
-    }
-
-    private static bool ProofMetadataEquals(
-        FrozenDictionary<string, string>? left,
-        FrozenDictionary<string, string>? right)
-    {
-        if (ReferenceEquals(left, right)) return true;
-        if (left is null || right is null) return false;
-        if (left.Count != right.Count) return false;
-
-        foreach (var kvp in left)
-        {
-            if (!right.TryGetValue(kvp.Key, out var value) || value != kvp.Value)
-                return false;
-        }
-
-        return true;
     }
 }
