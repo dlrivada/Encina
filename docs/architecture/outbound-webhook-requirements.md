@@ -6,7 +6,7 @@ parent: "Architecture"
 
 # Outbound webhook security requirements
 
-This page is for contributors who plan or review the outbound webhook features ([#202](https://github.com/dlrivada/Encina/issues/202), [#160](https://github.com/dlrivada/Encina/issues/160)): it lists what an implementation must satisfy and how to test it. None of it is implemented today. The reasons and the open choices D1 to D11 are in [ADR-065](adr/065-outbound-webhook-security.md). A requirement or test that names a Dilemma takes its final form from that decision.
+This page is for contributors who plan or review the outbound webhook features ([#202](https://github.com/dlrivada/Encina/issues/202), [#160](https://github.com/dlrivada/Encina/issues/160)): it lists what an implementation must satisfy and how to test it. None of it is implemented today. The reasons, which rules come from existing policy, and the open choices D1 to D17 are in [ADR-065](adr/065-outbound-webhook-security.md). A requirement or test that names a Dilemma takes its final form from that decision.
 
 ## Terms
 
@@ -23,12 +23,12 @@ This page is for contributors who plan or review the outbound webhook features (
 
 | Id | Requirement |
 | --- | --- |
-| OWH-R01 | A destination is an absolute `https` URI without user information. Plain `http` needs an explicit, logged opt-out |
+| OWH-R01 | A destination is an absolute `https` URI without user information. Plain `http` is refused unless D12 allows an exception |
 | OWH-R02 | Only globally reachable unicast addresses are allowed (IANA [IPv4](https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry.xhtml) and [IPv6](https://www.iana.org/assignments/iana-ipv6-special-registry/iana-ipv6-special-registry.xhtml) special-purpose registries). This includes denying loopback, private, CGNAT `100.64.0.0/10`, unique local, multicast, broadcast, reserved, documentation and benchmarking ranges |
-| OWH-R03 | IPv6 forms that carry an IPv4 address (mapped, compatible, translated, NAT64, 6to4, Teredo) are judged by that address, as `EndpointValidator.ClassifyAddress` does |
-| OWH-R04 | Link-local, cloud metadata and unspecified addresses are always denied. Loopback and private addresses (which here, as in `EndpointValidator`, include RFC 1918, CGNAT, unique local and site-local) need an explicit, logged opt-out scoped to a destination. No other range denied by R02 has an opt-out |
-| OWH-R05 | On every new connection the resolved `A` and `AAAA` addresses are checked and the socket connects only to a checked address. In .NET this is `SocketsHttpHandler.ConnectCallback`: resolve, check, connect to the `IPAddress`; TLS still validates the host name, and certificate validation is never disabled |
-| OWH-R06 | Connections that bypass `ConnectCallback` are not used: the sender stays on HTTP/1.1 or HTTP/2 (HTTP/3 uses QUIC). Destinations with different address opt-outs do not share a connection pool |
+| OWH-R03 | IPv6 forms that carry an IPv4 address (mapped, compatible, translated, the well-known NAT64 prefix `64:ff9b::/96`) are judged by that address. The local-use prefix `64:ff9b:1::/48` is denied. Network-specific NAT64 prefixes follow D14; 6to4 and Teredo follow D15, which overrides R02 for them. `EndpointValidator.ClassifyAddress` does not cover `64:ff9b:1::/48` or network-specific prefixes |
+| OWH-R04 | Never reachable, whatever is configured: unspecified; link-local (`169.254.0.0/16`, `fe80::/10`, which holds `169.254.169.254` and the AWS task and pod credential addresses); and the metadata addresses `100.100.100.200`, `168.63.129.16`, `192.0.0.192`, `fd00:ec2::/32`, `fd20:ce::254` and the metadata host names of `EndpointValidator`. `fd20:ce::254` and the AWS pod address `fd00:ec2::23` are unverified. Today `ClassifyAddress` calls both `Private`. Exceptions for loopback and private addresses (RFC 1918, CGNAT, unique local, site-local) exist only as D12 decides, only from application configuration, never from a message, a send option or tenant data, and are logged; missing configuration denies |
+| OWH-R05 | On every new connection all resolved `A` and `AAAA` addresses are checked; if any one is forbidden the whole name is denied; the socket connects only to a checked address. In .NET this is `SocketsHttpHandler.ConnectCallback`: resolve, check, connect to the `IPAddress`; TLS still validates the host name, and certificate validation is never disabled |
+| OWH-R06 | Connections that bypass `ConnectCallback` are not used: requests are HTTP/1.1 or HTTP/2 with a version policy that never upgrades to HTTP/3 (never `RequestVersionOrHigher`). Destinations with different exceptions do not share a connection pool |
 | OWH-R07 | `AllowAutoRedirect` is `false`, so no redirect is followed unchecked. Under D10 (a) a 3xx answer is a failed delivery; under D10 (b) every hop passes R01 to R05 and R09 |
 | OWH-R08 | The environment proxy is never used. Only if D6 (b) is chosen may the application configure a proxy explicitly; `ConnectCallback` then sees the proxy, so R05 does not apply to that route, the proxy must enforce R02 to R05 and the configuration is logged |
 | OWH-R09 | The egress policy of D1 is evaluated on every attempt. An allow-list matches the whole host (no suffix or substring match unless written as a subdomain rule) and the port, and never lifts R04 or R05 |
@@ -39,9 +39,9 @@ This page is for contributors who plan or review the outbound webhook features (
 
 | Id | Requirement |
 | --- | --- |
-| OWH-R12 | A signed attempt (D9 says which are) uses the scheme of D3 with SHA-256 or stronger over a fresh timestamp and the exact bytes sent; every attempt of a delivery carries the same delivery id |
+| OWH-R12 | A signed attempt (D9 says which are) uses the scheme of D3 with SHA-256 or stronger over the delivery id, a fresh timestamp and the exact bytes sent; every attempt of a delivery carries the same delivery id |
 | OWH-R13 | The receiver contract is documented: tolerance window on the timestamp, constant-time comparison, deduplication by delivery id |
-| OWH-R14 | Several secrets can be active at once so rotation loses no delivery (how they are resolved: D7) |
+| OWH-R14 | A receiver of one destination or tenant can never verify or forge a delivery meant for another (key design: D13). Several secrets can be active at once so rotation loses no delivery (how they are resolved: D7) |
 | OWH-R15 | Caller-supplied headers cannot set `Host`, signature headers, framing headers or hop-by-hop headers, and reject CR and LF |
 | OWH-R16 | A payload over the limit (D4) returns `Left` before signing or sending |
 | OWH-R17 | Each attempt has a total deadline covering DNS, connect, TLS, send and response headers (D4). Response headers and body are bounded; the body is not needed for the outcome and is never stored, logged or returned |
@@ -56,14 +56,26 @@ This page is for contributors who plan or review the outbound webhook features (
 | OWH-R21 | A failed webhook never re-runs or fails the business message that triggered it, and the trigger is recorded atomically with that message's outcome |
 | OWH-R22 | Delivery is at least once; concurrent processors may send twice with the same delivery id |
 
+R20 to R22 apply to enqueued deliveries; what `SendAsync` does is D17, and R21 applies when a business message triggered the delivery.
+
 ### Secrets, data and observability
 
 | Id | Requirement |
 | --- | --- |
-| OWH-R23 | Signing secrets and destinations are resolved per tenant ([SPEC-002](../specifications/SPEC-002-eu-regulatory-readiness.md) REQ-061), signing secrets as D7 decides; a single-tenant application needs no tenant configuration |
+| OWH-R23 | The tenant is stored with each delivery, restored from it in the background (never from an ambient context), and must own the destination and the secret ([SPEC-002](../specifications/SPEC-002-eu-regulatory-readiness.md) REQ-061; secrets as D7 decides). Single-tenant mode is an explicit setting, never inferred from a missing registration; outside it a delivery without a tenant is denied |
 | OWH-R24 | An options or record type holding a secret, token or credential marks it `[JsonIgnore]` and overrides `ToString()` |
 | OWH-R25 | URLs, headers, payloads and secrets are treated as secrets in logs, activity tags, metrics and health results. A URL path or query can be a token, so the default `IHttpClientFactory` loggers are removed and built-in HTTP instrumentation is checked for `url.full` |
 | OWH-R26 | The payload is minimal. It never carries `EncinaError.Message`, exception messages or stack traces (failure detail per D8), and no CLR assembly-qualified type names |
+| OWH-R27 | No destination URL, caller header or credential is stored in plaintext in any outbox, delivery, scheduled or dead letter row: a reference (D2) or encryption at rest. `EncinaError.Message` is never stored in plaintext either |
+
+### Isolation and policy changes
+
+| Id | Requirement |
+| --- | --- |
+| OWH-R28 | Concurrency and attempt rate, retries included, are limited per tenant and per destination, with finite defaults |
+| OWH-R29 | A receiver that holds every attempt to its deadline delays neither other tenants' deliveries nor business outbox messages |
+| OWH-R30 | A change of policy or exception takes effect on the next attempt: no connection opened under the old policy is reused |
+| OWH-R31 | Ports and the sender's own interface addresses follow D16 |
 
 ## SSRF and abuse test cases
 
@@ -74,13 +86,13 @@ Every row is a test that expects no request to reach the forbidden target. DNS a
 | T01 | `https://127.0.0.1/`, `https://localhost/`, `https://[::1]/`, `https://a.localhost/` | Denied |
 | T02 | `https://2130706433/`, `https://0x7f000001/`, `https://0177.0.0.1/` | Denied |
 | T03 | `10.0.0.1`, `172.16.0.1`, `192.168.1.1`, `100.64.0.1`, `[fd00::1]` | Denied |
-| T04 | `169.254.169.254`, `100.100.100.200`, `168.63.129.16`, `[fd00:ec2::254]`, `metadata.google.internal` | Denied, with every opt-out enabled too |
+| T04 | `169.254.169.254`, `169.254.170.23`, `100.100.100.200`, `168.63.129.16`, `192.0.0.192`, `[fd00:ec2::254]`, `[fd00:ec2::23]`, `[fd20:ce::254]`, `metadata.google.internal` | Denied, with every exception enabled too |
 | T05 | `0.0.0.0`, `[::]`, `[fe80::1]` | Denied |
-| T06 | `[::ffff:127.0.0.1]`, `[64:ff9b::a9fe:a9fe]`, `[2002:7f00:1::]`, a Teredo address carrying a private client | Denied |
+| T06 | `[::ffff:127.0.0.1]`, `[64:ff9b::a9fe:a9fe]`, `[64:ff9b:1::a00:5]`, `[2002:7f00:1::]`, a Teredo address carrying a private client, a private address under the configured NAT64 prefix | Denied |
 | T07 | `224.0.0.1`, `255.255.255.255`, `240.0.0.1`, `198.18.0.1`, `192.0.2.1`, `[ff02::1]` | Denied |
 | T08 | A public name that resolves to a private address, over `A` and over `AAAA` | Denied at connect |
 | T09 | DNS rebinding: public answer at acceptance, private answer at connect | Denied at connect |
-| T10 | A name with one public and one private address | Never connects to the private one |
+| T10 | A name with one forbidden and one public-looking address, including a private `A` with its DNS64 `AAAA` | No connection at all |
 | T11 | 301, 302, 303, 307, 308 to a private or metadata address, and to a public one | Private and metadata targets are never reached. The public one: per D10 |
 | T12 | `HTTP_PROXY` and `HTTPS_PROXY` set, no proxy configured | Proxy receives nothing |
 | T13 | `https://user:pass@host/`, `http://host/`, `file://`, a relative URI | Denied |
@@ -88,14 +100,24 @@ Every row is a test that expects no request to reach the forbidden target. DNS a
 | T15 | Header value with CR LF; caller header `Host` or a signature header | Denied |
 | T16 | Oversized payload; receiver that never answers, drips headers, or returns a huge body | `Left` within the limits |
 | T17 | Tenant A sends with tenant B's endpoint id; no tenant in a multi-tenant application | Denied |
-| T18 | Retry and dead letter replay after the destination became forbidden | Denied again |
+| T18 | Retry and dead letter replay after the destination became forbidden, including after an exception is removed while a pooled connection is open | Denied again |
 | T19 | Log, trace and metric capture during success and failure with a token in the URL | No token, secret, payload or error message |
+| T20 | A response with `Alt-Svc: h3` naming a private authority, followed by another attempt | No QUIC connection; the private target is never reached |
+| T21 | A message, send option or tenant registration that asks for a private or plain HTTP exception | Ignored or rejected; denied |
+| T22 | A signed delivery for destination A verified with destination B's (or another tenant's) key | Rejected |
+| T23 | Change the delivery id, timestamp or one body byte of a signed delivery | Verification fails |
+| T24 | A batch with deliveries of two tenants, and no ambient tenant in the processor | Each uses its own destination and secret |
+| T25 | One receiver never answers while another tenant and the business outbox have work | They are not delayed; rate and concurrency limits hold |
+| T26 | Read the outbox, delivery and dead letter rows of a delivery with a token in URL and header | No token in plaintext |
+| T27 | Serialize and `ToString()` every secret-bearing type; inspect a failure payload | No secret; no error message, stack trace or CLR type name |
+| T28 | Rotation with two active secrets; oversized response headers | Both verify; `Left` within the limits |
 
 ## Acceptance criteria to copy to #202
 
-- [ ] ADR-065 Dilemmas D1 to D11 are decided before the plan is approved.
-- [ ] The sender meets OWH-R01 to OWH-R26 of `docs/architecture/outbound-webhook-requirements.md`, as resolved by D1 to D11.
-- [ ] Tests T01 to T19 exist and pass.
+- [ ] ADR-065 Dilemmas D1 to D17 are decided before the plan is approved.
+- [ ] The sender meets OWH-R01 to OWH-R31 of `docs/architecture/outbound-webhook-requirements.md`, as resolved by D1 to D17, and each has a named test.
+- [ ] Tests T01 to T28 exist and pass.
+- [ ] No destination, caller header or credential is readable in the outbox, delivery or dead letter rows (T26).
 - [ ] Integration tests cover durable retry and dead letter on the 10 database providers.
 - [ ] Every row of the cross-cutting table is implemented or has its linked issue.
 
@@ -115,7 +137,7 @@ The twelve functions are those of [ADR-018](adr/018-cross-cutting-integration-pr
 
 | # | Function | Verdict |
 | --- | --- | --- |
-| 1 | Caching | Not applicable: caching resolved addresses would defeat OWH-R05, and secret caching belongs to the secret provider |
+| 1 | Caching | Not applicable: the policy is evaluated on every attempt (OWH-R09, R30), and secret caching belongs to the secret provider |
 | 2 | OpenTelemetry | Integrate: spans and metrics per attempt, without URL or payload |
 | 3 | Structured logging | Integrate: `[LoggerMessage]` with a registered EventId range; codes only |
 | 4 | Health checks | Integrate: delivery backlog, dead letters and secret provider; no probe of caller-supplied URLs |

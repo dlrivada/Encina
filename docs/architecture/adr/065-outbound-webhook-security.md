@@ -11,7 +11,7 @@ This record is for contributors who plan the webhook sender ([#202](https://gith
 
 ## Status
 
-**Proposed**. Written for spike [#3389](https://github.com/dlrivada/Encina/issues/3389). The fixed parts have only one option that complies with the cited rules; the Dilemmas D1 to D11 are not decided. Encina is pre-1.0: no outbound webhook API exists in `src/`. Inbound ingestion, its home and caller identity belong to [#3388](https://github.com/dlrivada/Encina/issues/3388) and are out of scope.
+**Proposed**. Written for spike [#3389](https://github.com/dlrivada/Encina/issues/3389). The fixed parts have only one option that complies with the cited rules; the further rules under "Proposed by this record" are its own and bind only if it is accepted; the Dilemmas D1 to D17 are not decided. Encina is pre-1.0: no outbound webhook API exists in `src/`. Inbound ingestion, its home and caller identity belong to [#3388](https://github.com/dlrivada/Encina/issues/3388) and are out of scope.
 
 ## Context
 
@@ -28,6 +28,8 @@ What the code has today:
 | Dead letter queue ([ADR-046](046-persistent-dead-letter-queue.md)) | `IDeadLetterStore`; `DeadLetterSourcePatterns.cs` | No webhook source |
 | Secrets | `ISecretReader.GetSecretAsync(string, CancellationToken)` | No tenant parameter; [#1257](https://github.com/dlrivada/Encina/issues/1257) is open |
 | Response size cap precedent | `src/Encina.Compliance.Attestation/ServiceCollectionExtensions.cs:147-149` | Applies to one configured endpoint |
+| Outbox dispatch | `Outbox/OutboxBatchProcessor.cs:121-128` publishes a batch one message at a time | A slow handler delays every message behind it, for all tenants |
+| NAT64 and metadata classification | `EndpointValidator.cs:319-351` knows the `64:ff9b::/96` prefix only; `:304` names one IPv6 metadata address | Other NAT64 prefixes classify as `Public` or `Private`; other IPv6 metadata addresses in `fc00::/7` classify as `Private` |
 
 No `SocketsHttpHandler` connect-time check exists for attestation or for any sender.
 
@@ -37,17 +39,34 @@ No `SocketsHttpHandler` connect-time check exists for attestation or for any sen
 
 | Question | Fixed rule | Source |
 | --- | --- | --- |
-| Destinations (OWH-R01 to R04) | HTTPS without user information; only globally reachable addresses. Explicit, logged opt-outs exist for plain HTTP, loopback and private addresses only | [AGENTS.md](../../../AGENTS.md) section 3 (gates fail closed); OWASP SSRF Prevention Cheat Sheet |
-| Validation at send time (OWH-R05, R11) | Every new connection checks the resolved addresses and is bound to a checked one; a dead letter replay is a new attempt. Validating only when the destination is accepted is not enough (D11 asks whether to add it) | OWASP SSRF Prevention Cheat Sheet (DNS pinning); `AGENTS.md` section 3 |
-| Proxies (OWH-R08) | A proxy is never taken from the environment implicitly | `AGENTS.md` section 3: an implicit proxy disables the address check without a trace |
-| Limits (OWH-R16, R17) | Payload size, attempt duration and response reading are finite and on by default | `AGENTS.md` section 3; [OWASP API Security Top 10, API4](https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/) |
-| Delivery (OWH-R18, R20) | A retried delivery survives a restart; exhaustion ends in the dead letter queue; only 2xx is success | `AGENTS.md` section 3 (background failures); [ADR-046](046-persistent-dead-letter-queue.md) |
-| Tenant secrets (OWH-R23) | Signing secrets and destinations are keyed per tenant; in a multi-tenant application a missing tenant or secret denies the send | [SPEC-002](../../specifications/SPEC-002-eu-regulatory-readiness.md) REQ-061, DEC-009 (b); see below |
-| Error message (OWH-R26) | `EncinaError.Message` is never sent | `AGENTS.md` section 3: the delivery is persisted, so this is plaintext storage |
+| Public destinations (OWH-R02) | By default only globally reachable addresses are reached (D12 asks whether any exception exists) | [AGENTS.md](../../../AGENTS.md) section 3 (gates fail closed); OWASP SSRF Prevention Cheat Sheet (public-address verification of webhook targets) |
+| Never unlocked (OWH-R04) | Link-local, cloud metadata and unspecified addresses have no opt-out | `EndpointPolicy` remarks ([#852](https://github.com/dlrivada/Encina/issues/852)) |
+| Connect-time check (OWH-R05, R11) | The client connects only to addresses that were checked, on every new connection | OWASP SSRF Prevention Cheat Sheet (domain allow-lists do not stop DNS rebinding) |
+| Failures (OWH-R18) | A failed delivery is never reported as success | `AGENTS.md` section 3 (background errors are never swallowed) |
+| Secret-bearing types (OWH-R24) | `[JsonIgnore]` and a `ToString()` override | `AGENTS.md` section 3 |
+| Error message (OWH-R25, R27) | `EncinaError.Message` never reaches logs, activity tags, health results or plaintext storage | `AGENTS.md` section 3 |
 
-A single-tenant application needs no tenant configuration. REQ-061 and DEC-009 (b) are written for SPEC-002 capabilities; this record applies them to the sender because a secret shared by tenants lets one tenant's receiver forge another's deliveries, which fails the fail-closed rule.
+### Proposed by this record
 
-No existing rule covers exception messages or stack traces in an outbound payload. Excluding them (OWH-R26) is this record's own proposed rule, because they can carry the same text as `EncinaError.Message` and internal details.
+No existing rule requires the following. They are the record's own proposal, to be accepted or changed with it.
+
+| Rule | Reason |
+| --- | --- |
+| `https` without user information by default (OWH-R01) | Credentials and payloads cross public networks |
+| Only the operator, through application configuration, can relax a destination rule; never a message, a send option or tenant data (OWH-R04) | An opt-out that the untrusted party sets is no gate |
+| One forbidden address in a DNS answer denies the whole name (OWH-R05) | DNS64 synthesizes a public-looking `AAAA` from a private `A` record; filtering would connect to it |
+| The environment proxy is never used (OWH-R08) | An implicit proxy moves the address check out of the sender without a trace |
+| Finite size, time and response limits by default (OWH-R16, R17) | Bounds resource use; see [OWASP API4](https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/) |
+| Retries survive a restart and end in the dead letter queue ([ADR-046](046-persistent-dead-letter-queue.md)); only 2xx is success (OWH-R18, R20) | Standard Webhooks treats every other status as a failure |
+| The delivery id is inside the signed content (OWH-R12) | Receivers deduplicate by it, so an unsigned id allows replay under a new id |
+| No signing key lets one destination or tenant forge deliveries to another (OWH-R14, D13) | A shared symmetric key allows exactly that |
+| Tenant and destination rules of [SPEC-002](../../specifications/SPEC-002-eu-regulatory-readiness.md) REQ-061 and DEC-009 (b) apply to the sender; the tenant travels with the delivery; single-tenant mode is an explicit setting (OWH-R23) | REQ-061 is written for SPEC-002 capabilities; a mode inferred from a missing registration is an implicit opt-out |
+| Payloads carry no `EncinaError.Message`, exception message or stack trace (OWH-R26) | They carry internal and personal data to a third party |
+| URLs and caller headers are not stored in plaintext (OWH-R27) | A token in a path, query or header is a credential |
+| Per-tenant and per-destination limits, and no slow receiver delays other traffic (OWH-R28, R29) | A tarpit receiver stalls a shared sequential loop, and retries can flood a third party |
+| A policy change takes effect on the next attempt, pooled connections included (OWH-R30) | A pooled connection skips the connect-time check |
+
+SPEC-002 says a single-tenant application needs no tenant configuration. An explicit single-tenant setting is one switch and not tenant configuration, but the maintainer should confirm that reading.
 
 ### Open
 
@@ -67,7 +86,7 @@ Recommendation: (b).
 
 | Option | Pros | Cons | Wins when |
 | --- | --- | --- | --- |
-| (a) Raw URL and headers per message (#160 as written) | No registry; ad hoc callbacks | A URL that carries a token is a secret stored on each row; policy changes do not reach stored rows until they run | Each message has a distinct callback |
+| (a) Raw URL and headers per message (#160 as written) | No registry; ad hoc callbacks | Each row needs encryption at rest; no endpoint identity to key a secret on, so D13 (a) needs a key provisioned per URL | Each message has a distinct callback |
 | (b) Registered endpoint per tenant; messages store its id | One place to validate, rotate, disable and protect | A new store, on the 10 providers if persisted | Receivers are few and long-lived |
 
 Recommendation: (b).
@@ -76,10 +95,10 @@ Recommendation: (b).
 
 | Option | Pros | Cons | Wins when |
 | --- | --- | --- | --- |
-| (a) Standard Webhooks (`webhook-id`, `webhook-timestamp`, `webhook-signature`; HMAC-SHA256 symmetric) | Published format with receiver libraries; several signatures for rotation | A second canonical form in Encina; destination not signed, so secrets must be per endpoint | Receivers are third parties |
+| (a) Standard Webhooks (`webhook-id`, `webhook-timestamp`, `webhook-signature`; HMAC-SHA256 symmetric) | Published format with receiver libraries; several signatures for rotation | A second canonical form in Encina; destination not signed in the symmetric form (see D13) | Receivers are third parties |
 | (b) AntiTampering canonical form | Reuses `IRequestSigner`; Encina receivers verify it today | Receivers need Encina's format; host not signed; a stable id used as nonce makes the receiver refuse a retry | Sender and receiver are both Encina applications |
 | (c) HTTP Message Signatures ([RFC 9421](https://www.rfc-editor.org/rfc/rfc9421)) | IETF standard; signs authority and chosen headers | No implementation in Encina; many parameters to get wrong | A receiver requires it |
-| (d) Stripe-style `timestamp.body` header | Simple; familiar to many receivers | No delivery id in the signed content, so deduplication relies on the body | Receivers already verify this shape |
+| (d) Stripe-style `timestamp.body` header, with the delivery id as a body field | Simple; familiar to many receivers | Meets OWH-R12 only if the payload always carries the id | Receivers already verify this shape |
 
 Every option uses SHA-256 or stronger. Recommendation: (a). An asymmetric variant wins when receivers must not hold a key that can forge; it is not proposed now.
 
@@ -97,10 +116,10 @@ Recommendation: (a), configurable application-wide within finite bounds.
 
 | Option | Pros | Cons | Wins when |
 | --- | --- | --- | --- |
-| (a) A delivery notification through the existing outbox | Retry, backoff, dead letter and 10 providers exist; enqueue is atomic with state | Shares the outbox retry budget and batch; one handler per delivery or a retry repeats the others; no attempt history | The first release needs delivery only |
-| (b) A dedicated delivery store and processor | Per-endpoint pacing, history, disable on 410 | Schema, processor and tests on the 10 providers | Operators need delivery logs and per-receiver control |
+| (a) A delivery notification through the existing outbox | Retry, backoff, dead letter and 10 providers exist; enqueue is atomic with state | The batch is sequential, so it cannot meet OWH-R29 without an outbox change; shares the retry budget; one handler per delivery or a retry repeats the others; no attempt history | Receivers are few and trusted, and the outbox gains isolation |
+| (b) A dedicated delivery store and processor | Isolation, per-endpoint pacing, history, disable on 410 | Schema, processor and tests on the 10 providers | Tenants register receivers; operators need delivery logs |
 
-Recommendation: (a).
+Recommendation: (b), because of OWH-R28 and R29.
 
 #### D6: Explicit proxy support
 
@@ -161,13 +180,75 @@ Recommendation: (a).
 
 Recommendation: (b).
 
+#### D12: Exceptions for loopback, private and plain HTTP
+
+Under every option the default denies them and metadata stays unreachable.
+
+| Option | Pros | Cons | Wins when |
+| --- | --- | --- | --- |
+| (a) No exception | Nothing to misconfigure | Internal and local development receivers are impossible | Tenants register receivers freely |
+| (b) Operator exception per host or address range, logged | Reaches named internal receivers only | Configuration to maintain | Some receivers are internal |
+| (c) Operator exception for the whole application, logged | One switch, as in `EndpointPolicy` | Opens every destination at once | Development, or a closed network |
+
+Recommendation: (b).
+
+#### D13: How signing keys separate destinations
+
+| Option | Pros | Cons | Wins when |
+| --- | --- | --- | --- |
+| (a) One symmetric key per tenant and destination | Works with every D3 option | Many keys to provision and rotate | Receivers expect a shared secret |
+| (b) Asymmetric key with the destination id inside the signed content | One key pair for many destinations; receivers cannot forge | Needs a D3 form that supports it (Standard Webhooks asymmetric, RFC 9421) | Many destinations, capable receivers |
+
+Recommendation: (a).
+
+#### D14: How network-specific NAT64 prefixes are known
+
+The well-known and local-use (`64:ff9b:1::/48`, RFC 8215) prefixes are covered by OWH-R02 and R03. Other prefixes (RFC 6052) cannot be recognized from the address.
+
+| Option | Pros | Cons | Wins when |
+| --- | --- | --- | --- |
+| (a) Operator configures the prefix | Explicit, testable | A forgotten setting leaves literal addresses under the prefix unchecked | The network team knows the prefix |
+| (b) Discovery (RFC 7050) | No setting | Trusts the resolver; discovery can fail | Platforms where the prefix changes |
+
+Recommendation: (a).
+
+#### D15: 6to4 and Teredo addresses
+
+| Option | Pros | Cons | Wins when |
+| --- | --- | --- | --- |
+| (a) Deny both ranges | No decoding to get wrong; IANA does not mark them globally reachable as a range | Rejects the rare real receiver | Receivers use ordinary addresses |
+| (b) Judge by the embedded IPv4, as `ClassifyAddress` does | Accepts them when the IPv4 is public | More paths to test | Some receiver is only reachable that way |
+
+Recommendation: (a).
+
+#### D16: Ports and the sender's own addresses
+
+| Option | Pros | Cons | Wins when |
+| --- | --- | --- | --- |
+| (a) Port 443 and operator-listed ports only; the host's own interface addresses denied | Removes port scanning and calls back to local services | Receivers on other ports need configuration | Destinations are untrusted |
+| (b) Any port; the host's own addresses denied | No port setup | Delivery status reveals open ports on public hosts | Receivers use varied ports |
+| (c) No extra restriction | Nothing to build | Host services exposed on a public interface are reachable | A network firewall already covers both |
+
+Recommendation: (a).
+
+#### D17: What `SendAsync` does
+
+| Option | Pros | Cons | Wins when |
+| --- | --- | --- | --- |
+| (a) Enqueues and returns a delivery id | Retry, dead letter and isolation apply to every send | The caller does not learn the outcome in the call; differs from #202 | Deliveries must not be lost |
+| (b) One synchronous attempt, returning the result | Matches #202 | No retry or dead letter | Interactive test or ping sends |
+| (c) Both, as separate members | Serves both uses | Two paths to secure and test | Both uses exist |
+
+Recommendation: (a).
+
 ## Consequences
 
 - A string URL handed to a default `HttpClient` follows redirects, resolves DNS unchecked and may use an environment proxy, so #202 and #160 need these rules before a plan.
 - The fixed rules need a connect-time check that does not exist yet; `EndpointValidator.ClassifyAddress` is public and is the place to start, with a stricter rule for caller-supplied destinations.
-- Some internal receivers need an explicit opt-out.
+- Internal receivers are reachable only if D12 allows an exception.
+- The cloud metadata addresses `fd20:ce::254` (GCP) and `fd00:ec2::23` (EKS Pod Identity) come from vendor knowledge and were not verified against vendor documentation; a plan must verify the set.
 - [SPEC-002](../../specifications/SPEC-002-eu-regulatory-readiness.md) REQ-036 and AC-036 cover inbound webhooks only, and no requirement or acceptance criterion covers the outbound sender, its signing secrets or its destinations. An amendment that adds them is recommended; spike #3389 does not edit the specification.
-- Accepting this ADR requires D1 to D11 to be decided and recorded here.
+- Accepting this ADR requires D1 to D17 to be decided and recorded here.
 
 ## Date
 
