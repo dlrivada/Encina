@@ -4,7 +4,7 @@
 > **Type**: Feature (observability and health of the startup requirements validator)
 > **Related**: #2382 (the validator and its plan `docs/plans/startup-requirements-validator-implementation-plan-2382.md`, Design Choice 9), #2396 (processor liveness health), #2678 (instrument renames, ADR-054), #1787 (subscription by wildcard), ADR-050, ADR-054, ADR-018, SPEC-002 DEC-006
 > **Complexity**: Low to medium (one counter, one span, one health entry, but three packages: each pull request touches one)
-> **Estimated Scope**: ~450 lines of production code + ~1,800 lines of tests and documentation, in 5 pull requests of at most 15 files and 1,500 lines each
+> **Estimated Scope**: ~450 lines of production code + ~2,000 lines of tests and documentation, in 5 pull requests of at most 15 files and 1,500 lines each
 
 ---
 
@@ -13,10 +13,11 @@
 ### What exists today (read on 2026-12-11, main `149a32876`)
 
 - The validator of #2382 is **not in `src`**: a search for `IEncinaModuleRequirements`, `EncinaStartupValidator` and `requirement_violations` over `src/**/*.cs` finds nothing. Its plan is on main; its pull requests S1 and S2 are a **prerequisite** of every phase below, and this plan is written against the types that plan names (`EncinaStartupValidator`, `StartupRequirementEvaluator`, `StartupViolation`, `StartupSeverity`, `EncinaStartupOptions`, `AddEncinaModuleRequirements<T>`).
-- The 2382 plan names its log events 177-183 "of `EventIdRanges.Core` (100-199)". `EventIdRanges.Core` is now `(10000, 10099)` (`src/Encina/Diagnostics/EventIdRanges.cs:38`, moved by #4007 CM-1) and ids 10000-10076 are used, so the first free id is 10077. This plan refers to those events by meaning (the warning event, the opt-out event), never by number; the follow-up issue file `plan-2382-stale-core-eventids` records the correction.
+- The 2382 plan names its log events 177-183 "of `EventIdRanges.Core` (100-199)". `EventIdRanges.Core` is now `(10000, 10099)` (`src/Encina/Diagnostics/EventIdRanges.cs:38`, moved by #4007 CM-1); ids 10000-10080 are used in `src` (`UngatedStreamGuard.cs` took 10077-10080), `docs/engineering/eventid-block-registry.md` still reserves "Core 10077-10083 | #2382", and the plan of #333 claims 10086-10089. This plan refers to the #2382 events by meaning (the warning event, the opt-out event), never by number; the follow-up issue file `plan-2382-stale-core-eventids` records the correction (checked again on `origin/main` on 2026-12-14).
+- The `Meter` and `ActivitySource` of `StartupTelemetry` will be static, as in `ShardingActivitySource`, so every listener in the process sees every emission of every host (this drives the test design of Phase 2).
 - Core has no `Meter` of its own for startup and no health abstraction. It has the sources `Encina` (`src/Encina/Diagnostics/EncinaDiagnostics.cs:10`) and `Encina.Sharding` (`src/Encina/Sharding/Diagnostics/ShardingActivitySource.cs`, an `internal static` class), and `DatabasePoolMetrics` on the meter `Encina` (`src/Encina/Diagnostics/DatabasePoolMetrics.cs:40`).
-- `WithEncina()` (`src/Encina.OpenTelemetry/ServiceCollectionExtensions.cs:166-214`) subscribes every tracing source **by literal name** (`AddSource("Encina.Sharding")` and the rest, lines 181-197) and only one meter, `AddMeter("Encina")` (line 213). A new source or a new meter named `Encina.Startup` is therefore invisible to an application that uses `WithEncina()` until it is added there (the wildcard subscription is #1787, not delivered).
-- `IEncinaHealthCheck` (`src/Encina.Messaging/Health/IEncinaHealthCheck.cs`) lives in `Encina.Messaging` together with its own `HealthCheckResult` and `HealthStatus` (`src/Encina.Messaging/Health/HealthCheckResult.cs`) and the base class `EncinaHealthCheck` (adds the tag `encina`). 49 classes in `src` derive from it or implement it, and 129 files in `src` mention `IEncinaHealthCheck` or the namespace `Encina.Messaging.Health` (`git grep -l`). Messaging registers its entries with `TryAddEnumerable(ServiceDescriptor.Scoped<IEncinaHealthCheck, DeadLetterHealthCheck>())` (`src/Encina.Messaging/MessagingServiceCollectionExtensions.cs:528`). `Encina.AspNetCore` references `Encina.Messaging` (`Encina.AspNetCore.csproj`), adapts every `IEncinaHealthCheck` into one ASP.NET Core registration named `encina` (`HealthCheckBuilderExtensions.AddEncinaHealthChecks`, which resolves `sp.GetServices<IEncinaHealthCheck>()`), and core already exposes `InternalsVisibleTo` to `Encina.AspNetCore` but not to `Encina.Messaging` or `Encina.OpenTelemetry` (`src/Encina/Encina.csproj`).
+- `WithEncina()` (`src/Encina.OpenTelemetry/ServiceCollectionExtensions.cs:166-214`) subscribes every tracing source **by name** (`AddSource("Encina.Sharding")` and the rest, lines 181-208; a few through constants such as `MigrationActivitySource.SourceName`) and only one meter, `AddMeter("Encina")` (line 213). A new source or a new meter named `Encina.Startup` is therefore invisible to an application that uses `WithEncina()` until it is added there (the wildcard subscription is #1787, not delivered).
+- `IEncinaHealthCheck` (`src/Encina.Messaging/Health/IEncinaHealthCheck.cs`) lives in `Encina.Messaging` together with its own `HealthCheckResult` and `HealthStatus` (`src/Encina.Messaging/Health/HealthCheckResult.cs`) and the base class `EncinaHealthCheck` (adds the tag `encina`). about 50 classes in `src` derive from it or implement it (48 declarations by regex), and 129 files in `src` (115 of them `.cs`) mention `IEncinaHealthCheck` or the namespace `Encina.Messaging.Health` (`git grep -l`). Messaging registers its entries with `TryAddEnumerable(ServiceDescriptor.Scoped<IEncinaHealthCheck, DeadLetterHealthCheck>())` (`src/Encina.Messaging/MessagingServiceCollectionExtensions.cs:528`). `Encina.AspNetCore` references `Encina.Messaging` (`Encina.AspNetCore.csproj`), adapts every `IEncinaHealthCheck` into one ASP.NET Core registration named `encina` (`HealthCheckBuilderExtensions.AddEncinaHealthChecks`, which resolves `sp.GetServices<IEncinaHealthCheck>()`), and core already exposes `InternalsVisibleTo` to `Encina.AspNetCore` but not to `Encina.Messaging` or `Encina.OpenTelemetry` (`src/Encina/Encina.csproj`).
 - Precedent for a core abstraction read by a Messaging health check: `IDatabaseHealthMonitor` (`src/Encina/Database/IDatabaseHealthMonitor.cs`), consumed by `DatabasePoolHealthCheck` (`src/Encina.Messaging/Health/DatabasePoolHealthCheck.cs:46`).
 
 ### What this plan delivers
@@ -25,6 +26,9 @@ The telemetry and the health entry that Design Choice 9 of the 2382 plan defers:
 
 - Affected packages: `Encina` (core: telemetry, status, validator wiring), `Encina.OpenTelemetry` (subscription), `Encina.AspNetCore` (the recommended home of the health entry, Design Choice 1; `Encina.Messaging` under the issue's first option), documentation under `docs/`. The issue also lists `Encina.Messaging`; Design Choice 1 is the maintainer's to answer.
 - Provider category: none. No database, cache, transport, lock or validation provider code is touched (`AGENTS.md` section 5), so there is no provider matrix.
+- Contract of the status (Design Choice 6): whether the health entry reads a public `IStartupValidationStatus`, an internal status through `InternalsVisibleTo`, or a status that lives with the health abstraction depends on where the entry lives (Design Choice 1); the recommendation is the public interface, pending the maintainer.
+- Failure of the telemetry itself (Design Choice 8): a listener callback can throw out of `Counter.Add` or `StartActivity`; the plan catches it, logs it by exception type and keeps the host starting, which needs one log event (slot 14700-14749, Research).
+- Documentation: `docs/features/observability.md`, the page the issue's "Observability guide entry" assumes, does not exist (it belongs to #906, open at the 2026-12-11 review), so the instrument is documented in `src/Encina.OpenTelemetry/README.md` (exists) and the entry in `docs/guides/health-checks.md` (exists); the page of #906 gets the entry when it lands (Phase 5).
 - Delivery: the issue spans three packages, so before any worker brief it is decomposed into the sub-issues T1, T2, O1, H1 and D1 of the phases below (`AGENTS.md` section 11: one package per pull request, at most 15 files and 1,500 lines).
 - Not in this plan: the validator and its requirement rows (#2382, #2412), the renames of the existing 27 plain `"Encina"` meters (#2678), the wildcard subscription (#1787), processor liveness health (#2396).
 
@@ -40,14 +44,14 @@ The telemetry and the health entry that Design Choice 9 of the 2382 plan defers:
 | Option | Pros | Cons |
 |--------|------|------|
 | **A) An `IEncinaHealthCheck` registered by `Encina.Messaging`, reading the status object that core publishes (the issue's first option)** | No abstraction move; the smallest change; follows `DeadLetterHealthCheck` and its registration at `MessagingServiceCollectionExtensions.cs:528` | The entry exists only when an `AddEncina*Messaging` method ran, so a host that never registers messaging sees nothing even if it references the package |
-| **B) Move `IEncinaHealthCheck`, `EncinaHealthCheck`, `HealthCheckResult` and `HealthStatus` to core so the validator registers its own entry (the issue's second option)** | Every host sees the entry whatever it references; one health abstraction for all of Encina | A namespace move touching 49 implementing classes and 129 files in `src` (plus tests and docs), far over the 15-file limit, so it is its own sweep issue (`size-exception-approved` or a declared identical sweep); breaks every consumer namespace before 1.0 |
+| **B) Move `IEncinaHealthCheck`, `EncinaHealthCheck`, `HealthCheckResult` and `HealthStatus` to core so the validator registers its own entry (the issue's second option)** | Every host sees the entry whatever it references; one health abstraction for all of Encina | A namespace move touching about 50 implementing classes and 129 files in `src` (plus tests and docs), far over the 15-file limit, so it is its own sweep issue (`size-exception-approved` or a declared identical sweep); breaks every consumer namespace before 1.0 |
 | **C) The same `IEncinaHealthCheck` class, registered by `Encina.AspNetCore` from `AddEncinaHealthChecks`, which already collects every `IEncinaHealthCheck` into the ASP.NET Core `encina` registration** | Every host that exposes ASP.NET Core health checks sees the entry, with or without messaging; no abstraction move; core already has `InternalsVisibleTo` for the package; one extra `TryAddEnumerable` | The entry is absent from a host that has no ASP.NET Core health endpoint (it has no endpoint to show it in either); the issue named `Encina.Messaging` as the package |
 
 ### Chosen Option: **C — Registered by `Encina.AspNetCore`** (recommended, pending the maintainer)
 
 ### Rationale
 
-- A wins when the maintainer wants the entry next to the other messaging entries and accepts that it needs a messaging registration; B wins when every host, including one with no ASP.NET Core and no messaging package, must report it, and the maintainer accepts a sweep over 49 classes before 1.0; C wins when the goal is "every host that can show a health report shows the entry" at the size of A.
+- A wins when the maintainer wants the entry next to the other messaging entries and accepts that it needs a messaging registration; B wins when every host, including one with no ASP.NET Core and no messaging package, must report it, and the maintainer accepts a sweep over about 50 classes before 1.0; C wins when the goal is "every host that can show a health report shows the entry" at the size of A.
 - A health entry is only visible through a health endpoint, and the adapter that publishes `IEncinaHealthCheck` results lives in `Encina.AspNetCore`; C attaches the entry to the place that publishes it. If the maintainer chooses A, the same class moves to `src/Encina.Messaging/Health/` and its `TryAddEnumerable` to the registration method that Messaging calls; Phase 4 names both places.
 - If the maintainer chooses B, the move is a separate sweep issue (an issue file would be opened then) and this plan's Phase 4 becomes a one-line registration in `AddEncinaModuleRequirements`.
 
@@ -97,7 +101,8 @@ The telemetry and the health entry that Design Choice 9 of the 2382 plan defers:
 - #2678 renames the existing plain `"Encina"` meters; this meter is born with its final name and is not part of that rename.
 
 **Class:** Trivial
-**Settled by:** `src/Encina/Sharding/Diagnostics/ShardingActivitySource.cs` (a feature-named source in core), `src/Encina.OpenTelemetry/ServiceCollectionExtensions.cs:181-197` (explicit literals) and ADR-054 D3 (names are PascalCase `Encina.*`; one root `Encina` rejected as option 3c)
+**Settled by:** `src/Encina/Sharding/Diagnostics/ShardingActivitySource.cs` (a feature-named source `Encina.Sharding` inside core, subscribed as the literal at `src/Encina.OpenTelemetry/ServiceCollectionExtensions.cs:182`), the issue text (both named `Encina.Startup`) and ADR-054 D3 (names are PascalCase `Encina.*`; one root `Encina` rejected as option 3c); the ADR's "one per package" is met by the precedent, not by D3 alone
+**Verified:** adversarial-reviewer 2026-12-11
 
 </details>
 
@@ -152,16 +157,17 @@ The telemetry and the health entry that Design Choice 9 of the 2382 plan defers:
 | Option | Pros | Cons |
 |--------|------|------|
 | **A) A public read-only interface `IStartupValidationStatus` plus an internal singleton `StartupValidationStatus`, registered by `AddEncinaModuleRequirements<T>` with `TryAddSingleton`** | Any package or application can read the outcome; same shape as `IDatabaseHealthMonitor`; testable with a fake | One public interface to document and track in `PublicAPI.Unshipped.txt` |
-| **B) An internal status class and `InternalsVisibleTo` for the consumer** | No public surface | Core has no `InternalsVisibleTo` for `Encina.Messaging` (it has one for `Encina.AspNetCore`), so it fails Design Choice 1 option A and B, and an application cannot inspect it |
+| **B) An internal status class read through the existing `InternalsVisibleTo` of `Encina.AspNetCore`** | No public surface; no `PublicAPI` line | Valid only if Design Choice 1 is answered C; fails option A (core has no `InternalsVisibleTo` for `Encina.Messaging`); an application cannot inspect the status |
+| **C) The status type lives next to the moved health abstraction in core** | One home for status and health | Valid only if Design Choice 1 is answered B, and then it is part of that sweep |
 
-### Chosen Option: **A — Public `IStartupValidationStatus`**
+### Chosen Option: **A — Public `IStartupValidationStatus`** (recommended, pending the maintainer)
 
 ### Rationale
 
-- Members: `bool HasCompleted`, `DateTimeOffset? CompletedAtUtc`, `int WarningCount`, `int OptOutCount` and `IReadOnlyCollection<string> Modules` (distinct, sorted, code constants). `StartupOptOut` is internal (Design Choice 5), so the interface exposes counts and module names, never the records. The snapshot is immutable: it is created once and swapped with one `Volatile.Write`.
+- A wins in every answer of Design Choice 1 and lets an application read the outcome for its own readiness logic; B wins if the maintainer answers C to Design Choice 1 and wants no new public type; C wins only inside option B of Design Choice 1.
+- Members: `bool HasCompleted`, `DateTimeOffset? CompletedAtUtc`, `int WarningCount`, `int OptOutCount` and `IReadOnlyCollection<string> Modules` (distinct, sorted, code constants). `StartupOptOut` is internal (Design Choice 5), so the interface exposes counts and module names, never the records. The snapshot is immutable: it is created once and swapped with one `Volatile.Write`. Precedent for A: `src/Encina/Database/IDatabaseHealthMonitor.cs` read by `src/Encina.Messaging/Health/DatabasePoolHealthCheck.cs:46`.
 
-**Class:** Trivial
-**Settled by:** `src/Encina/Database/IDatabaseHealthMonitor.cs` read by `src/Encina.Messaging/Health/DatabasePoolHealthCheck.cs:46` (a public core interface behind a health check) and `src/Encina/Encina.csproj` (no `InternalsVisibleTo` for Messaging or OpenTelemetry)
+**Class:** Dilemma
 
 </details>
 
@@ -172,18 +178,40 @@ The telemetry and the health entry that Design Choice 9 of the 2382 plan defers:
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `Healthy` with no active warning or opt-out; `Degraded` while any is active; never `Unhealthy`; `Healthy` with "not configured" when no status is registered; `Degraded` when a status exists but the validation has not completed** | Matches the issue ("Degraded while any warning or opt-out is active"); an `Error` already aborted the host, so `Unhealthy` would never be seen; follows the dead-letter check | Two non-obvious defaults |
+| **A) `Healthy` with no active warning or opt-out; `Degraded` while any is active; never `Unhealthy`** | Matches the issue ("Degraded while any warning or opt-out is active"); an `Error` already aborted the host, so `Unhealthy` would never be seen; follows the dead-letter check | None beyond the default of register row R7 |
 | **B) `Unhealthy` for an opt-out in production** | Louder | Takes an instance out of rotation for a deliberate, logged exception; SPEC-002 DEC-006 allows the opt-out |
 
 ### Chosen Option: **A — Healthy, Degraded, never Unhealthy**
 
 ### Rationale
 
-- The entry is named `startup-requirements` (`DefaultName` const), carries the tags `encina` (added by `EncinaHealthCheck`) and `startup`, and its `Data` holds only the counts, the module names (code constants) and `completedAtUtc`. It never carries a violation description, a fix text or a resolved value (`AGENTS.md` section 3: nothing but codes reaches a health-check result).
-- `Degraded` maps to HTTP 200 in the ASP.NET Core health endpoint by default, so it does not remove an instance from rotation.
+- The entry is named `startup-requirements` (`DefaultName` const), and its `Data` holds only the counts, the module names (code constants) and `completedAtUtc`. It never carries a violation description, a fix text or a resolved value (`AGENTS.md` section 3: nothing but codes reaches a health-check result).
+- Visibility: `AddEncinaHealthChecks` registers one composite ASP.NET Core check `encina` (tags `encina`, `ready`) and puts every `IEncinaHealthCheck` result in its `data` (`CompositeEncinaHealthCheck.cs:55-60`), taking the worst status (lines 63-66). The entry's own name and tags are therefore not visible to ASP.NET Core, and an active warning makes the whole `encina` check `Degraded` until restart; `Degraded` maps to HTTP 200 by default, so no instance leaves rotation.
 
 **Class:** Trivial
 **Settled by:** `src/Encina.Messaging/Health/DeadLetterHealthCheck.cs:105` (`Degraded` for a non-fatal condition), `AGENTS.md` section 3 (`EncinaError.Message` never reaches health-check results) and the issue text ("reports `Degraded` while any warning or opt-out is active")
+**Verified:** adversarial-reviewer 2026-12-11
+
+</details>
+
+<details>
+<summary><strong>8. What happens when emitting the telemetry fails</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Emit inside a `try`; catch every exception except `OperationCanceledException`, log it once with one `[LoggerMessage]` (exception type and stack trace through `ForLogging()`, never its message) and let the host keep starting** | A faulty listener (a callback of `MeterListener` or `ActivityListener` can throw out of `Counter.Add` or `StartActivity`; the runtime is not known to catch it, to be shown by the Phase 2 test) cannot abort startup; the failure is visible; the validator's own outcome (status, abort on error) is unchanged | One new log event and an EventId range to register (Research) |
+| **B) No `catch`: the emission code calls only `Counter.Add` and `Activity` setters with constant strings, so it is assumed not to throw** | No log event; smallest code | A throwing listener escapes `StartedAsync` and stops the host, which `AGENTS.md` section 3 forbids for background code; the planned faulty-listener test would fail |
+
+### Chosen Option: **A — Catch, log by exception type, keep starting** (recommended, pending the maintainer)
+
+### Rationale
+
+- A wins because observability must not decide whether the application starts, and the failure is neither swallowed (it is logged by type) nor reported as success; B wins only if the maintainer accepts that a listener bug can abort the host, in which case the test and the log event are dropped and the slot of the Research table is not claimed.
+- The event is one id of a registered range (Research: slot 14700-14749, id 14700), `Level = Warning`, parameters: exception type only.
+
+**Class:** Dilemma
 
 </details>
 
@@ -191,12 +219,13 @@ The telemetry and the health entry that Design Choice 9 of the 2382 plan defers:
 
 | Id | Choice | Class | Basis |
 |----|--------|-------|-------|
-| R1 | The counter is named `encina.startup.requirement_violations`, with no `_total` suffix; its unit `{violation}` is metadata, not part of the name | Settled | ADR-054 settled point 4 (`docs/architecture/adr/054-observability-conventions-and-trace-propagation.md:22`) |
-| R2 | No tenant tag or attribute is emitted: the validator runs before any tenant exists and multi-tenancy is not consulted | Settled | ADR-054 D4 (tenant tag only when multi-tenancy is on) and the 2382 plan register row C5 |
-| R3 | The `module` value is the ADR-050 row name chosen by the requirements class in code, never request or user input, so the tag is bounded by the closed list | Trivial | the 2382 plan register row C7 (the `Module` string is the name of the ADR-050 row) |
-| R4 | No new `[LoggerMessage]` is added: logging is delivered by #2382; no EventId slot is claimed (the slot 14700-14749 was verified free and is left unclaimed) | Trivial | the issue's matrix row 3 ("already delivered by #2382"); `docs/engineering/eventid-block-registry.md` |
-| R5 | The emission code calls only `Counter<long>.Add` and `Activity` setters with constant strings and counts, so it throws nothing and has no `catch`; a test with a faulty listener asserts that a listener failure does not stop `StartedAsync` | Trivial | `AGENTS.md` section 3 (background code never lets an exception escape; nothing is swallowed because nothing can fail) |
-| R6 | The status is created by the registration of the validator (`AddEncinaModuleRequirements<T>`), so a host that registers requirements always has a status, and a host with none has no health entry content ("not configured") | Settled | `AGENTS.md` section 3 "Registration completeness" |
+| R1 | The counter is named `encina.startup.requirement_violations`, with no `_total` suffix; its unit `{violation}` is metadata, not part of the name | Settled | ADR-054 settled point 4 (`docs/architecture/adr/054-observability-conventions-and-trace-propagation.md:22`); Verified: adversarial-reviewer 2026-12-11 |
+| R2 | No tenant tag or attribute is emitted: the validator runs before any tenant exists and multi-tenancy is not consulted | Settled | ADR-054 D4 (tenant tag only when multi-tenancy is on) and the 2382 plan register row C5; Verified: adversarial-reviewer 2026-12-11 |
+| R3 | The `module` value is a string constant chosen in code by the requirements class (the ADR-050 row name), never request or user input | Trivial | the 2382 plan register row C7 (the `Module` string is the name of the ADR-050 row); Verified: adversarial-reviewer 2026-12-11 |
+| R4 | The only new `[LoggerMessage]` is the listener-failure event of Design Choice 8; nothing else is logged, because the warning and the opt-out are already logged by #2382 | Trivial | the issue's matrix row 3 ("already delivered by #2382") and Design Choice 8 |
+| R5 | The status is created by the registration of the validator (`AddEncinaModuleRequirements<T>`), so a host that registers requirements always has a status | Settled | `AGENTS.md` section 3 "Registration completeness"; Verified: adversarial-reviewer 2026-12-11 |
+| R6 | The span `encina.startup.validate` is emitted on **every** validation run that reaches `StartedAsync`, with `violations` = 0 when clean; the counter changes only when there is a warning or an opt-out to count. This follows the issue's span table ("one span per validation run") and lets an operator see that validation ran | Trivial | the issue's "Observability Details" span table |
+| R7 | With no status registered, or one not yet published, the entry reports `Healthy` ("not configured"); a "not completed" state is practically unreachable because the validator publishes in `StartingAsync`, before any endpoint can serve | Trivial | informational check, not a gate (`AGENTS.md` section 3 fail-closed applies to gates); `src/Encina.Messaging/Health/TierTransitionHealthCheck.cs:71` (`Healthy` when nothing is registered) |
 
 ---
 
@@ -210,7 +239,7 @@ The telemetry and the health entry that Design Choice 9 of the 2382 plan defers:
 <summary><strong>Tasks</strong></summary>
 
 1. **Create** in `src/Encina/Startup/`: `IStartupValidationStatus.cs` (`public interface`; `bool HasCompleted`, `DateTimeOffset? CompletedAtUtc`, `int WarningCount`, `int OptOutCount`, `IReadOnlyCollection<string> Modules`); `StartupValidationStatus.cs` (`internal sealed class : IStartupValidationStatus`; `Publish(StartupEvaluation evaluation, DateTimeOffset completedAtUtc)` swaps an immutable snapshot with `Volatile.Write`; reads use `Volatile.Read`; before `Publish`, `HasCompleted` is `false` and the counts are `0`); `StartupEvaluation.cs` (`internal sealed record StartupEvaluation(IReadOnlyList<StartupViolation> Violations, IReadOnlyList<StartupOptOut> OptOuts)` and `internal sealed record StartupOptOut(string Module, string Id, string Adr)`).
-2. **Modify** `StartupRequirementEvaluator.Evaluate` to return `StartupEvaluation` (the opt-out allowed by `AllowTestOnlyImplementations` becomes a `StartupOptOut` instead of a log-only fact) and `EncinaStartupValidator` to: take `TimeProvider` (the constructor of #2382 S2 gains one parameter; guard test updated), record `startedAtUtc` at the start of `StartingAsync`, publish the status after the evaluation and before throwing, keep logging the opt-out and the warning as #2382 does, and keep one field with the evaluation and the two times for T2.
+2. **Modify** `StartupRequirementEvaluator.Evaluate` to return `StartupEvaluation` (the 2382 plan does not say how the opt-out of event "allowed by the opt-out, one per implementation" is carried: its evaluator returns `IReadOnlyList<StartupViolation>` only, line 274 of that plan, so this contract is defined here; the opt-out allowed by `AllowTestOnlyImplementations` becomes a `StartupOptOut` instead of a log-only fact). CRAP: each changed method stays at complexity 5 or less and is covered by the tests above; the worker runs the local crap-gate table and `EncinaStartupValidator` to: take `TimeProvider` and the internal `StartupValidationStatus` (the constructor of #2382 S2 gains two parameters; its guard test gains the two null cases), record `startedAtUtc` at the start of `StartingAsync`, publish the status after the evaluation and before throwing, keep logging the opt-out and the warning as #2382 does, and keep one field with the evaluation and the two times for T2.
 3. **Modify** `EncinaStartupServiceCollectionExtensions.AddEncinaModuleRequirements<T>` to add `services.TryAddSingleton<StartupValidationStatus>()` and `services.TryAddSingleton<IStartupValidationStatus>(sp => sp.GetRequiredService<StartupValidationStatus>())` and `TryAddSingleton(TimeProvider.System)` (idempotent, the application's own registration wins).
 4. **Modify** `src/Encina/PublicAPI.Unshipped.txt` and `.github/coverage-manifest/Encina.json` (targets in Research) through `mechanical-fixer`.
 5. Tests: new `tests/Encina.UnitTests/Startup/StartupValidationStatusTests.cs` (before and after `Publish`, immutable snapshot, modules distinct and sorted), `tests/Encina.GuardTests/Startup/StartupValidationStatusGuardTests.cs` (null evaluation, null module name), `tests/Encina.ContractTests/Startup/StartupValidationStatusContractTests.cs` (the real class keeps the interface contract: zero counts before publish, counts match the published evaluation); edited `StartupRequirementEvaluatorTests.cs` (the opt-out is returned, not only logged), `EncinaStartupValidatorTests.cs` (a real `HostBuilder` resolves `IStartupValidationStatus` and sees the counts after `StartAsync`; the status is published even when an error aborts), `EncinaStartupRegistrationGuardTests.cs` (null `TimeProvider`). The registration is proven by the host test with `ValidateOnBuild` and `ValidateScopes` that #2382 S2 already has, extended with the status.
@@ -251,15 +280,17 @@ REFERENCE FILES:
 
 ### Phase 2: Telemetry — the Counter and the Span (pull request T2, `Encina`)
 
-> **Goal**: When a warning or an opt-out is active, the counter and the span reach a listener (Design Choices 2, 3 and 4).
+> **Goal**: When a warning or an opt-out is active, the counter reaches a listener, and every validation run emits its span (Design Choices 2, 3, 4 and 8, register row R6).
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. **Create** `src/Encina/Startup/StartupTelemetry.cs` (`internal static class`): `SourceName` and `MeterName` constants `"Encina.Startup"`, `ViolationsCounterName` `"encina.startup.requirement_violations"`, `SpanName` `"encina.startup.validate"`, the tag keys `module`, `outcome`, `violations`, `warnings`, `opt_outs` in one place, `ActivitySource Source = new(SourceName, "1.0")`, `Meter Meter = new(MeterName, "1.0")`, `Counter<long> Violations = Meter.CreateCounter<long>(ViolationsCounterName, unit: "{violation}", description: "...")`, and `static void Record(StartupEvaluation evaluation, DateTimeOffset startedAtUtc, DateTimeOffset completedAtUtc)` that: adds `1` to the counter per warning (`module`, `outcome=warning`) and per opt-out (`module`, `outcome=opted_out`); when `Source.HasListeners()` and the run has a warning or an opt-out, starts the span with `StartActivity(SpanName, ActivityKind.Internal, default(ActivityContext), tags, null, startedAtUtc)`, sets `violations` (total), `warnings`, `opt_outs` and the distinct `module` array, calls `SetEndTime(completedAtUtc.UtcDateTime)` and disposes it. No tenant tag, no exception text.
-2. **Modify** `EncinaStartupValidator.StartedAsync` to call `StartupTelemetry.Record` with the evaluation and times kept by T1 (nothing is recorded when the run had no warning or opt-out, and an aborted host never reaches `StartedAsync`).
-3. **Modify** `.github/coverage-manifest/Encina.json` (targets in Research) and add `changelog.d/5092-startup-telemetry.added.md` through `mechanical-fixer`. No `PublicAPI` line: the class is `internal`.
-4. Tests: new `tests/Encina.UnitTests/Startup/StartupTelemetryTests.cs` (a `MeterListener` and an `ActivityListener`, no package needed: one warning gives one measurement with `module` and `outcome=warning`; an opt-out gives `outcome=opted_out`; no violation gives no measurement and no span; the span carries `violations`, `module` and the recorded start and end times; the counter name has no `_total`; no tenant key is present; a listener that throws does not stop `StartedAsync`, register row R5); `tests/Encina.GuardTests/Startup/StartupTelemetryGuardTests.cs` (null evaluation); edited `EncinaStartupValidatorTests.cs` (a real `HostBuilder` with an `ActivityListener` and a `MeterListener` registered before `StartAsync`: the signals are seen after `StartedAsync`; with a hosted service whose `StartAsync` builds a provider late, as the OpenTelemetry hosting integration does, the signal is still seen, which is the evidence for Design Choice 2). Justification files for the non-database test types: `tests/Encina.IntegrationTests/Startup/StartupTelemetry.md`, `tests/Encina.LoadTests/Startup/StartupTelemetry.md`, `tests/Encina.BenchmarkTests/Startup/StartupTelemetry.md` (startup-only, no database, no concurrency).
+1. **Create** `src/Encina/Startup/StartupTelemetry.cs` (`internal static class`): `SourceName` and `MeterName` constants `"Encina.Startup"`, `ViolationsCounterName` `"encina.startup.requirement_violations"`, `SpanName` `"encina.startup.validate"`, the tag keys `module`, `outcome`, `violations`, `warnings`, `opt_outs` in one place, `ActivitySource Source = new(SourceName, "1.0")`, `Meter Meter = new(MeterName, "1.0")`, `Counter<long> Violations = Meter.CreateCounter<long>(ViolationsCounterName, unit: "{violation}", description: "...")`, and `static void Record(StartupEvaluation evaluation, DateTimeOffset startedAtUtc, DateTimeOffset completedAtUtc)` that: adds `1` to the counter per warning (`module`, `outcome=warning`) and per opt-out (`module`, `outcome=opted_out`); when `Source.HasListeners()`, starts the span on every run (register row R6) with `StartActivity(SpanName, ActivityKind.Internal, default(ActivityContext), tags, null, startedAtUtc)`, sets `violations` (total, 0 when clean), `warnings`, `opt_outs` and the distinct `module` array (omitted when empty), calls `SetEndTime(completedAtUtc.UtcDateTime)` and disposes it. The method takes the `ILogger` and wraps the whole emission in one `try`; `catch (Exception ex) when (ex is not OperationCanceledException)` logs event 14700 with `ex.ForLogging()` and returns (Design Choice 8; `RedactedException.ForLogging`, `src/Encina/Diagnostics/RedactedException.cs`). No tenant tag, no exception text. Note: `Activity.Stop` replaces the end time with the clock when the duration is zero, so a span whose start equals its end gets a real duration; the tests advance the fake clock by a non-zero amount between the two recorded times.
+2. **Create** `src/Encina/Startup/StartupTelemetryLog.cs` (`[LoggerMessage]`, `internal static partial class`; one event, 14700, `Warning`, parameter: the exception type name; XML text "Event IDs: 14700-14749 (see EventIdRanges.StartupTelemetry)"); **modify** `src/Encina/Diagnostics/EventIdRanges.cs` (field `StartupTelemetry = (14700, 14749)`), `src/Encina/PublicAPI.Unshipped.txt` (the new field) and `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs` (add `nameof(EventIdRanges.StartupTelemetry)` to the `["Encina"]` entry of `AssemblyRanges`, line 41); the row in the block registry `docs/engineering/eventid-block-registry.md` goes through `docs-writer`. Run the architecture tests and `EventIdRegistryAgreementTests`.
+3. **Modify** `EncinaStartupValidator.StartedAsync` to call `StartupTelemetry.Record` with the evaluation, the times kept by T1 and its `ILogger` (an aborted host never reaches `StartedAsync`).
+4. **Modify** `.github/coverage-manifest/Encina.json` (targets in Research) and add `changelog.d/5092-startup-telemetry.added.md` through `mechanical-fixer`.
+5. Tests, with a deterministic design for static instruments (every listener in the process sees every emission): each test uses a **unique module name** (a fresh `Guid` in the name) and its listeners **filter on that module** (tag `module` of the measurement; the `module` array of the span), so a concurrent test cannot satisfy or break an assertion; the one test that installs a throwing listener runs in a `[Collection("StartupTelemetry")]` serialized collection and its listener throws only for its own module. New `tests/Encina.UnitTests/Startup/StartupTelemetryTests.cs` (a `MeterListener` and an `ActivityListener`, no package needed: one warning gives one measurement with `module` and `outcome=warning`; an opt-out gives `outcome=opted_out`; a clean run gives no measurement and one span with `violations` 0; the span carries `module` and the recorded start and end times; the counter name has no `_total`; no tenant key is present; a throwing listener for the test's module does not stop `StartedAsync` and logs 14700 with the exception type and no message, the evidence for Design Choice 8, and if the runtime turns out to catch listener exceptions the test is kept as the guard of the `catch`); `tests/Encina.GuardTests/Startup/StartupTelemetryGuardTests.cs` (null evaluation, null logger); edited `EncinaStartupValidatorTests.cs` (a real `HostBuilder` with listeners registered before `StartAsync`: the signals are seen after `StartedAsync`; with a hosted service whose `StartAsync` builds a provider late, the signal is still seen, which is the evidence for Design Choice 2). Justification files for the non-database test types: `tests/Encina.IntegrationTests/Startup/StartupTelemetry.md`, `tests/Encina.LoadTests/Startup/StartupTelemetry.md`, `tests/Encina.BenchmarkTests/Startup/StartupTelemetry.md` (startup-only, no database, no concurrency).
+6. CRAP (`AGENTS.md` section 9): `Record` is split into `RecordCounter` and `RecordSpan` plus the guarded caller, each with complexity at most 5, and the worker runs the local crap-gate table before the pull request.
 
 </details>
 
@@ -275,14 +306,19 @@ TASK:
 1. Create StartupTelemetry (internal static) in src/Encina/Startup/: ActivitySource and Meter both named "Encina.Startup",
    Counter<long> "encina.startup.requirement_violations" (unit "{violation}", tags module and outcome), span
    "encina.startup.validate" with violations, warnings, opt_outs and a module array.
-2. Call it from EncinaStartupValidator.StartedAsync, never from StartingAsync (providers exist only after StartAsync).
-3. Tests with a MeterListener and an ActivityListener and a real HostBuilder; a test where a provider is built in a later
-   StartAsync; three .md justification files. Manifest and changelog through mechanical-fixer.
+2. Call it from EncinaStartupValidator.StartedAsync, not from StartingAsync (the providers of the OpenTelemetry hosting
+   integration are believed to exist only after StartAsync; the host test proves it). Wrap the emission in a try; catch
+   (Exception ex) when ex is not OperationCanceledException logs event 14700 (StartupTelemetryLog, range StartupTelemetry
+   14700-14749 registered in EventIdRanges.cs and in the AssemblyRanges map) with ex.ForLogging(), never the message.
+3. Tests with a MeterListener and an ActivityListener and a real HostBuilder; unique module name per test and listeners that
+   filter on it; the throwing-listener test in a serialized [Collection]; advance the fake clock between the recorded times;
+   a test where a provider is built in a later StartAsync; three .md justification files. Manifest and changelog through
+   mechanical-fixer; the registry row through docs-writer.
 
 KEY RULES:
 - No _total suffix, no tenant tag, no exception text or error message in a tag. Tag keys in one constants block.
 - Guard StartActivity and the span work behind HasListeners(). Time from the recorded TimeProvider values.
-- The emission code throws nothing and has no catch.
+- Never log an exception message; the span is emitted on every run, the counter only per warning or opt-out; the emission is wrapped in one try with a logged catch (event 14700).
 
 REFERENCE FILES:
 - src/Encina/Sharding/Diagnostics/ShardingActivitySource.cs, src/Encina/Diagnostics/DatabasePoolMetrics.cs
@@ -300,8 +336,8 @@ REFERENCE FILES:
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. **Modify** `src/Encina.OpenTelemetry/ServiceCollectionExtensions.cs`: in `WithEncina`, add `tracing.AddSource("Encina.Startup")` next to the other core sources (after line 182) and `metrics.AddMeter("Encina.Startup")` next to `AddMeter("Encina")` (line 213). Update the XML remarks that list the subscribed sources.
-2. Tests: new `tests/Encina.UnitTests/OpenTelemetry/WithEncinaStartupTelemetryTests.cs` (builds a provider through `WithEncina()` with a small capturing processor and a capturing metric reader defined in the test, since no in-memory exporter package is referenced; emits through the real `StartupTelemetry` and asserts both arrive; asserts that without the two calls nothing arrives, which fails with the change reverted); edited `ServiceCollectionExtensionsTests.cs` if it lists the sources. No manifest change: the file keeps its existing targets (the ratchet never lowers them). The changelog fragment of T2 covers it.
+1. **Modify** `src/Encina.OpenTelemetry/ServiceCollectionExtensions.cs`: in `WithEncina`, add `tracing.AddSource("Encina.Startup")` next to the other core sources (after line 182) and `metrics.AddMeter("Encina.Startup")` next to `AddMeter("Encina")` (line 213). `WithEncina` has no remarks list of sources, so there is nothing else to update.
+2. Tests: new `tests/Encina.UnitTests/OpenTelemetry/WithEncinaStartupTelemetryTests.cs` (builds a provider through `WithEncina()` with a small capturing processor and a capturing metric reader defined in the test, since no in-memory exporter package is referenced; emits through the real `StartupTelemetry` with a unique module name and filters on it (static instruments are shared by every test in the process), and asserts both arrive; asserts that without the two calls nothing arrives, which fails with the change reverted); edited `ServiceCollectionExtensionsTests.cs` if it lists the sources. No manifest change: the file keeps its existing targets (the ratchet never lowers them). The changelog fragment of T2 covers it.
 
 </details>
 
@@ -338,10 +374,10 @@ REFERENCE FILES:
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. **Create** `src/Encina.AspNetCore/Health/StartupValidationHealthCheck.cs` (`public sealed class StartupValidationHealthCheck : EncinaHealthCheck`; `public const string DefaultName = "startup-requirements"`; `private static readonly string[] DefaultTags = ["startup"]`; constructor `(IServiceProvider services)`, which reads `IStartupValidationStatus` with `GetService` at check time; `CheckHealthAsync` returns `Healthy("not configured")` when no status is registered, `Degraded("not completed")` while `HasCompleted` is false, `Degraded` with the counts when `WarningCount + OptOutCount > 0`, else `Healthy`; `Data` has `warnings`, `optOuts`, `modules` (comma-joined, code constants) and `completedAtUtc`). The class needs no scope: the status is a singleton, so it is registered `Singleton`, not `Scoped` like the entries that read stores.
+1. **Create** `src/Encina.AspNetCore/Health/StartupValidationHealthCheck.cs` (`public sealed class StartupValidationHealthCheck : EncinaHealthCheck`; `public const string DefaultName = "startup-requirements"`; `private static readonly string[] DefaultTags = ["startup"]`; constructor `(IServiceProvider services) : base(DefaultName, DefaultTags)` (the base class takes `(name, tags)` and adds the tag `encina`); it overrides `CheckHealthCoreAsync` (the protected abstract method; `CheckHealthAsync` is final in `EncinaHealthCheck.cs:75`) and reads `IStartupValidationStatus` with `GetService` at check time: `Healthy("not configured")` when no status is registered or it has not completed (register row R7), `Degraded` with the counts when `WarningCount + OptOutCount > 0`, else `Healthy`; `Data` has `warnings`, `optOuts`, `modules` (comma-joined, code constants) and `completedAtUtc`). The class needs no scope: the status is a singleton, so it is registered `Singleton`, not `Scoped` like the entries that read stores. Its name and tags are not visible to ASP.NET Core (Design Choice 7); the entry appears in the `data` of the `encina` check.
 2. **Modify** `HealthCheckBuilderExtensions.AddEncinaHealthChecks` to add `builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IEncinaHealthCheck, StartupValidationHealthCheck>())` before the registration of the composite check (idempotent, any order).
 3. **Modify** `src/Encina.AspNetCore/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.AspNetCore.json` and add `changelog.d/5092-startup-health-entry.added.md` through `mechanical-fixer`. If Design Choice 1 is answered A, the class and its registration move to `src/Encina.Messaging/Health/` and `MessagingServiceCollectionExtensions.cs`, with the Messaging PublicAPI and manifest; if B, this phase is replaced by the sweep issue plus one registration line.
-4. Tests: new `tests/Encina.UnitTests/AspNetCore/Health/StartupValidationHealthCheckTests.cs` (no status gives Healthy, an unpublished status gives Degraded, a published status with a warning or an opt-out gives Degraded with the counts, none gives Healthy, the result carries no violation text, a real `ServiceCollection` built with `ValidateOnBuild` and `ValidateScopes` resolves the entry through `AddEncinaHealthChecks`, calling it twice registers one entry); `tests/Encina.GuardTests/AspNetCore/Health/StartupValidationHealthCheckGuardTests.cs` (null `IServiceProvider`, null builder for `AddEncinaHealthChecks`); `tests/Encina.ContractTests/AspNetCore/Health/StartupValidationHealthCheckContractTests.cs` (the entry keeps the `IEncinaHealthCheck` contract: non-empty name, tags contain `encina` and `startup`, never throws).
+4. Tests: new `tests/Encina.UnitTests/AspNetCore/Health/StartupValidationHealthCheckTests.cs` (no status or an unpublished status gives Healthy, a published status with a warning or an opt-out gives Degraded with the counts, none gives Healthy, the result carries no violation text, a real `ServiceCollection` built with `ValidateOnBuild` and `ValidateScopes` resolves the entry through `AddEncinaHealthChecks`, calling it twice registers one entry); `tests/Encina.GuardTests/AspNetCore/Health/StartupValidationHealthCheckGuardTests.cs` (null `IServiceProvider` only: the null-builder test of `AddEncinaHealthChecks` already exists at `tests/Encina.GuardTests/AspNetCore/AspNetCoreGuardTests.cs:22`); `tests/Encina.ContractTests/AspNetCore/Health/StartupValidationHealthCheckContractTests.cs` (the entry keeps the `IEncinaHealthCheck` contract: non-empty name, tags contain `encina` and `startup`, never throws). `tests/Encina.ContractTests/Encina.ContractTests.csproj` has no reference to `Encina.AspNetCore` and no `Microsoft.AspNetCore.App` framework reference (GuardTests has both), so H1 also edits that `.csproj` to add them. CRAP: `CheckHealthCoreAsync` has complexity at most 4, covered by the unit tests; the worker runs the local crap-gate table.
 
 </details>
 
@@ -382,7 +418,7 @@ REFERENCE FILES:
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `docs/features/observability.md` through `docs-writer`: the instrument `encina.startup.requirement_violations` (unit, tags `module` and `outcome`, bounded), the span `encina.startup.validate` and its attributes, the source and meter `Encina.Startup`, that `WithEncina()` subscribes both, and that nothing is emitted when the host aborts on an error.
+1. `src/Encina.OpenTelemetry/README.md` through `docs-writer` (the "What Gets Instrumented?" sections "Tracing" and "Metrics"): the instrument `encina.startup.requirement_violations` (unit, tags `module` and `outcome`, bounded), the span `encina.startup.validate` and its attributes, the source and meter `Encina.Startup`, that `WithEncina()` subscribes both, and that nothing is emitted when the host aborts on an error. The issue's "Observability guide entry" assumes `docs/features/observability.md`, which does not exist on main: it is the page of #906 (open when this plan was reviewed, 2026-12-11). When #906 lands, D1 adds the same entry there; until then the README is the page that exists, and this dependency is stated in the pull request.
 2. `docs/guides/health-checks.md` through `docs-writer`: the entry `startup-requirements`, its statuses and that `Degraded` does not remove an instance from rotation.
 3. XML docs of every new public member are written in the phases above (`IStartupValidationStatus`, `StartupValidationHealthCheck`). `ROADMAP.md` and `docs/INVENTORY.md` are not edited (no milestone or package change). The changelog fragments are in T2 and H1. The tests and the build: `dotnet build --configuration Release` with 0 warnings; `dotnet test` per flag; per-file targets met (Research).
 
@@ -397,7 +433,7 @@ Issue #5092 plan docs/plans/startup-validator-telemetry-implementation-plan-5092
 merged. Use the encina-docs skill.
 
 TASK:
-1. Add the instrument, the span and the Encina.Startup source and meter to docs/features/observability.md.
+1. Add the instrument, the span and the Encina.Startup source and meter to src/Encina.OpenTelemetry/README.md (docs/features/observability.md does not exist yet: it belongs to #906).
 2. Add the startup-requirements entry to docs/guides/health-checks.md.
 3. Verify every identifier exists in src/ and every link resolves.
 
@@ -405,7 +441,7 @@ KEY RULES:
 - Never type coverage figures by hand; no emojis; one Diataxis quadrant per page.
 
 REFERENCE FILES:
-- docs/features/observability.md, docs/guides/health-checks.md
+- src/Encina.OpenTelemetry/README.md, docs/guides/health-checks.md
 - src/Encina/Startup/StartupTelemetry.cs, src/Encina.AspNetCore/Health/StartupValidationHealthCheck.cs
 ```
 
@@ -423,7 +459,7 @@ REFERENCE FILES:
 | ADR-050 | Closed list of module requirements; in-memory outside Development is an error; the only escape is an explicit, logged opt-out | What an active warning and an active opt-out are |
 | SPEC-002 DEC-006 | Gates fail closed; the only opt-out is explicit and logged | Why the opt-out is `Degraded` and not `Unhealthy`, and still visible |
 | ADR-018 | The 12 cross-cutting functions | The matrix below |
-| ADR-021 | EventIds registered before use | No new EventId (register row R4) |
+| ADR-021 | EventIds registered before use | One new range for the listener-failure event (Design Choice 8, Research "Event ID Allocation") |
 | OpenTelemetry semantic conventions | Instrument names are lowercase, dot-separated; units in UCUM braces for counts | `{violation}` as the unit |
 
 ### Existing Encina Infrastructure to Leverage
@@ -438,13 +474,14 @@ REFERENCE FILES:
 | `DeadLetterHealthCheck` and its registration | `src/Encina.Messaging/Health/DeadLetterHealthCheck.cs`, `MessagingServiceCollectionExtensions.cs:528` | `Degraded` mapping and `TryAddEnumerable` registration |
 | `AddEncinaHealthChecks`, `CompositeEncinaHealthCheck` | `src/Encina.AspNetCore/Health/` | The adapter that publishes every `IEncinaHealthCheck`; the registration point of the recommended option |
 | `IDatabaseHealthMonitor` | `src/Encina/Database/IDatabaseHealthMonitor.cs` | A public core contract read by a Messaging health check |
-| `docs/features/observability.md`, `docs/guides/health-checks.md` | `docs/` | The pages that list the instrument and the entry |
+| `src/Encina.OpenTelemetry/README.md`, `docs/guides/health-checks.md` | package and `docs/` | The pages that list the instrument and the entry (`docs/features/observability.md` is #906, absent) |
 
 ### Event ID Allocation
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina` (core) | none new | Logging is delivered by #2382 inside `EventIdRanges.Core` (10000-10099, first free id 10077). The slot 14700-14749 of Core and messaging was checked free on `origin/main` (`src/Encina/Diagnostics/EventIdRanges.cs`, `docs/engineering/eventid-block-registry.md`, `docs/plans`) and on every `origin/docs/*` branch, and is left unclaimed because this plan adds no `[LoggerMessage]` |
+| `Encina` (core), new field `EventIdRanges.StartupTelemetry` | 14700-14749 (Core and messaging area, the 14xxx block); id 14700 used, 14701-14749 free for later telemetry events | 14700: a listener or an emission failure while recording the startup telemetry (Warning, exception type only; Design Choice 8). Verified on 2026-12-14: no id of 14700-14749 appears on `origin/main` in `src`, `docs/engineering/eventid-block-registry.md`, `docs/plans` or `tests`, nor on any of the 19 `origin/docs/*` branches in `docs/plans`, `docs/engineering` or `src` (the only hit is this plan's own branch); 14650-14699 is claimed by the plan of #5078. Registered in `EventIdRanges.cs` first, then in the `AssemblyRanges` map and the block registry (Phase 2). If Design Choice 8 is answered B, no slot is claimed |
+| `Encina` (core), #2382 events | none by this plan | Logging of the validator is delivered by #2382 inside `EventIdRanges.Core` (10000-10099; ids 10000-10080 used in `src`, 10077-10083 reserved for #2382 in the registry, 10086-10089 claimed by #333); the correction is the follow-up issue file `plan-2382-stale-core-eventids` |
 | `Encina.OpenTelemetry`, `Encina.AspNetCore` | none new | Instrument subscription and a health entry log nothing |
 
 ### Estimated File Count
@@ -453,14 +490,14 @@ Every count includes tests, the coverage manifest, PublicAPI, the changelog frag
 
 | PR | Content | New src | Changed src | New tests | Edited tests | Manifest | Other | Files | Lines (est.) |
 |----|---------|---------|-------------|-----------|--------------|----------|-------|-------|--------------|
-| T1 | Status, evaluation result, validator wiring | 3 | 3 (evaluator, validator, extensions) + 1 (PublicAPI) | 3 (unit, guard, contract) | 3 | 1 | 0 | 14 | ~850 |
-| T2 | Counter and span | 1 | 1 (validator) | 2 (unit, guard) | 1 | 1 | 4 (changelog, 3 `.md` justifications) | 10 | ~600 |
+| T1 | Status, evaluation result, validator wiring | 3 | 3 (evaluator, validator, extensions) + 1 (PublicAPI) | 3 (unit, guard, contract) | 3 (evaluator, validator, registration guard) | 1 | 0 | 14 | ~850 |
+| T2 | Counter, span, listener-failure log | 2 (telemetry, log) | 3 (validator, `EventIdRanges.cs`, PublicAPI) | 2 (unit, guard) | 2 (validator tests, `EncinaEventIdAllocationTests`) | 1 | 5 (changelog, 3 `.md` justifications, registry row) | 15 | ~750 |
 | O1 | Subscription in `WithEncina()` | 0 | 1 | 1 | 0 | 0 | 0 | 2 | ~150 |
-| H1 | Health entry | 1 | 1 + 1 (PublicAPI) | 3 (unit, guard, contract) | 0 | 1 | 1 (changelog) | 8 | ~550 |
-| D1 | Documentation | 0 | 0 | 0 | 0 | 0 | 2 (observability page, health-checks guide) | 2 | ~100 |
-| **Total** | | **5** | **8** | **9** | **4** | **3** | **7** | **36** | **~2,250** |
+| H1 | Health entry | 1 | 1 + 1 (PublicAPI) | 3 (unit, guard, contract) | 1 (`Encina.ContractTests.csproj`) | 1 | 1 (changelog) | 9 | ~600 |
+| D1 | Documentation | 0 | 0 | 0 | 0 | 0 | 2 (OpenTelemetry README, health-checks guide) | 2 | ~100 |
+| **Total** | | **6** | **10** | **9** | **6** | **3** | **8** | **42** | **~2,450** |
 
-The five rows sum to the total (14 + 10 + 2 + 8 + 2 = 36 files). Every pull request is at most 15 files and 1,500 lines (the largest, T1, has 14 files and about 850 lines and no slack: if it grows, the evaluator change of Design Choice 5 moves to its own pull request).
+The five rows sum to the total (14 + 15 + 2 + 9 + 2 = 42 files; 6 + 10 + 9 + 6 + 3 + 8 = 42). Every pull request is at most 15 files and 1,500 lines. T2 is at the limit of 15 files: if it grows, the log event (Design Choice 8: `StartupTelemetryLog.cs`, the range, the map, the registry row) moves to its own pull request. T1 has 14 files and no slack: if it grows, the evaluator change of Design Choice 5 moves to its own pull request.
 
 Per-file coverage targets (per flag, one sentence each), written to the package manifest by the pull request that adds the file; files changed by #2382 keep their targets and the pull requests add tests, never lower a target:
 
@@ -469,7 +506,9 @@ Per-file coverage targets (per flag, one sentence each), written to the package 
 | `Encina/Startup/IStartupValidationStatus.cs` | 0 | 0 | 0 | 0 | An interface has no executable code; its contract is exercised through the implementation |
 | `Encina/Startup/StartupValidationStatus.cs` | 95 | 80 | 80 | 0 | Every branch (unpublished, published, repeated publish) is reachable with plain evaluations; the guard test reaches the argument checks; the contract test runs the real class; no invariant needs a property test |
 | `Encina/Startup/StartupEvaluation.cs` | 80 | 0 | 0 | 0 | Two records with no validation code: the evaluator tests construct and read them; there is no guard to test |
-| `Encina/Startup/StartupTelemetry.cs` | 95 | 70 | 0 | 0 | A `MeterListener` and an `ActivityListener` reach every line; guard reaches the null checks of `Record` through `InternalsVisibleTo`; no contract or property applies to a static emitter |
+| `Encina/Startup/StartupTelemetry.cs` | 95 | 70 | 0 | 0 | A `MeterListener` and an `ActivityListener` reach every line, including the catch through a throwing listener; guard reaches the null checks of `Record` through `InternalsVisibleTo`; no contract or property applies to a static emitter |
+| `Encina/Startup/StartupTelemetryLog.cs` | 80 | 0 | 0 | 0 | The generated log method is executed by the throwing-listener test; it has no validated parameter, so there is no guard test |
+| `Encina/Startup/StartupRequirementEvaluator.cs`, `EncinaStartupValidator.cs`, `EncinaStartupServiceCollectionExtensions.cs` (changed by T1 and T2) | existing | existing | existing | existing | These files are created by #2382 with their own targets in `Encina.json`; this plan only adds tests and never lowers a target (the ratchet); the validator gains `TimeProvider` and `StartupValidationStatus` as constructor parameters (it already takes an `ILogger`), so its guard test gains the matching null cases |
 | `AspNetCore/Health/StartupValidationHealthCheck.cs` | 95 | 85 | 80 | 0 | Four status branches are reachable with a fake status; guard reaches the constructor and the extension; the contract test runs the real entry |
 | `AspNetCore/Health/HealthCheckBuilderExtensions.cs` (changed) and `OpenTelemetry/ServiceCollectionExtensions.cs` (changed) | existing | existing | existing | existing | Existing targets stay (the ratchet never lowers them); the new lines are covered by the registration and subscription tests |
 
@@ -499,11 +538,11 @@ IMPLEMENTATION OVERVIEW:
 3. O1 (Encina.OpenTelemetry): WithEncina() subscribes AddSource and AddMeter "Encina.Startup".
 4. H1 (Encina.AspNetCore, or Encina.Messaging if the maintainer chooses): StartupValidationHealthCheck, Degraded while a
    warning or an opt-out is active, registered by AddEncinaHealthChecks with TryAddEnumerable.
-5. D1: docs/features/observability.md and docs/guides/health-checks.md through docs-writer.
+5. D1: src/Encina.OpenTelemetry/README.md and docs/guides/health-checks.md through docs-writer.
 
 KEY PATTERNS:
 - Nothing but module names, ids and counts reaches a tag, a span attribute or a health result; never an EncinaError message.
-- The emission code throws nothing and has no catch. Idempotent registration; the application's own registration wins.
+- Never log an exception message; the span is emitted on every run, the counter only per warning or opt-out; the emission is wrapped in one try with a logged catch (event 14700). Idempotent registration; the application's own registration wins.
 - Guard tests for every new public constructor and method; a DI test with ValidateOnBuild and ValidateScopes.
 - PublicAPI, manifests and changelog fragments through mechanical-fixer; documentation through docs-writer.
 
@@ -523,7 +562,7 @@ REFERENCE FILES:
 |---|----------|--------|-------|
 | 1 | Caching | ❌ N/A | Nothing is read repeatedly; the status is one in-memory snapshot written once at startup |
 | 2 | OpenTelemetry | ✅ Phases 2-3 | The counter, the span, the source and meter `Encina.Startup` and their subscription in `WithEncina()` |
-| 3 | Structured Logging | ❌ N/A | The warning and the opt-out are already logged by #2382; this plan adds no `[LoggerMessage]` (register row R4) |
+| 3 | Structured Logging | ✅ Phase 2 | One `[LoggerMessage]`, id 14700 of the new range `EventIdRanges.StartupTelemetry` 14700-14749, for a telemetry emission failure (Design Choice 8); the warning and the opt-out are already logged by #2382 |
 | 4 | Health Checks | ✅ Phase 4 | `StartupValidationHealthCheck`, `Degraded` while a warning or an opt-out is active (Design Choices 1 and 7) |
 | 5 | Validation | ❌ N/A | No input is received; the plan reads the result of validation |
 | 6 | Resilience | ❌ N/A | No external call |
@@ -543,7 +582,7 @@ REFERENCE FILES:
 | Prerequisite | Status | Notes |
 |-------------|--------|-------|
 | The validator of #2382, pull requests S1 and S2 | Not on main (verified 2026-12-11: no `IEncinaModuleRequirements` or `EncinaStartupValidator` in `src`) | Every phase of this plan edits or extends its types; T1 may be folded into S1 and S2 (Design Choice 5) |
-| #2382 plan EventIds renumbered to 10077-10083 | Open (follow-up issue file `plan-2382-stale-core-eventids`) | This plan does not use the numbers; the validator author must |
+| #2382 plan EventIds moved off the retired range 177-183 into free ids of `EventIdRanges.Core` | Open (follow-up issue file `plan-2382-stale-core-eventids`; 10077-10080 are now used in `src`) | This plan does not use the numbers; the validator author must |
 | ADR-054 accepted | On main | Conventions of the instruments |
 
 ### Recommended (Not Blocking)
@@ -558,6 +597,6 @@ REFERENCE FILES:
 
 ## Next Steps
 
-1. Link this plan from #5092 and ask the maintainer to answer Design Choices 1, 2, 4 and 5 when work starts. Settled and Trivial entries are not asked.
+1. Link this plan from #5092 and ask the maintainer to answer the Dilemmas, Design Choices 1, 2, 4, 5, 6 and 8, when work starts (DC6, the public `IStartupValidationStatus`, depends on the answer to DC1; DC8, the catch and its log event, decides whether the range 14700-14749 is claimed). Settled and Trivial entries are not asked.
 2. Wait for #2382 S1 and S2, or fold T1 into them. Decompose #5092 into the sub-issues T1, T2, O1, H1 and D1 before any worker brief (one package per pull request, `AGENTS.md` section 11). T1 then T2; O1 and H1 can run in parallel after T1 and T2; D1 last.
 3. Open the follow-up issue file `plan-2382-stale-core-eventids` (the 2382 plan uses the retired Core range).
