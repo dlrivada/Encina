@@ -3,7 +3,7 @@
 > **Issue**: [#5078](https://github.com/dlrivada/Encina/issues/5078)
 > **Type**: Feature
 > **Complexity**: Medium (7 phases, no database provider of its own, 41 distinct files in 5 pull requests of at most 13 files each)
-> **Estimated Scope**: ~700 lines of production code + ~1,600 lines of tests + ~500 lines of manifests, registry and documentation (about 2,800 lines in total)
+> **Estimated Scope**: ~700 lines of production code + ~1,600 lines of tests + ~500 lines of manifests, registry and documentation (about 3,300 lines in total, the sum of the pull request table)
 
 ---
 
@@ -22,7 +22,7 @@ Write one operation audit entry (`IOperationAuditStore`, ADR-036 decision 2) for
 
 **Scope**: the sink contract, the option `AuditLifecycle` and its startup check, the shared auditor called by the routing handler, the adapter and its registration, one counter, four log messages, tests, documentation. **Not in scope**: the process's own step list (plan #392), the read audit of the dashboard, the entity-change history (`IAuditLogStore`, #1778), module scoping (#747).
 
-**Open Dilemmas for the maintainer** (all recommended, pending): D1 write order versus the save, D2 where the adapter lives, D3 entry identity and repeated writes, D4 how the entry names the process, D5 the audit outcome of a cancelled process (`Success` recommended; `Failure` wins where an auditor reads failures as "did not reach its goal"), D6 the EventId slot (14650-14699 recommended; the family spare 12290-12299 is the alternative).
+**Open Dilemmas for the maintainer** (all recommended, pending): D1 write order versus the save, D2 where the adapter lives, D3 entry identity and repeated writes, D4 how the entry names the process, D5 the audit outcome of a cancelled process (`Success` recommended; `Failure` wins where an auditor reads failures as "did not reach its goal").
 
 **Affected packages**: `Encina.ProcessManager` (sink, event record, option, validation, emission), `Encina.Security.Audit` (adapter and registration, where Design Choice 2 puts it), `Encina` (the `EventIdRanges.cs` registration only).
 
@@ -279,21 +279,21 @@ Plan #4997 (Design Choices 9 and 13) asks the maintainer whether denial rows, wh
 </details>
 
 <details>
-<summary><strong>12. EventId slot (Dilemma D6)</strong></summary>
+<summary><strong>12. EventId slot</strong></summary>
 
 ### Options Considered
 
 | Option | Pros | Cons |
 |--------|------|------|
 | **A) A new field `ProcessManagerAudit = (14650, 14699)`, ids 14650-14653** | The slot is free on 2026-12-11 (absent from `EventIdRanges.cs`, `docs/engineering/eventid-block-registry.md`, `docs/plans` on `origin/main` and on every `origin/docs/plan-*` branch); plan #307 holds 14600-14649 (moved there from 14650-14699 on 2026-12-11), which is why this plan takes the next slot | A second range for `Encina.ProcessManager` (the assembly map takes a list) |
-| **B) A second field `ProcessManagerAudit = (12290, 12299)` in the spare of the Process Manager family (plan #392; plan #296 line 35 says the next consumer of the family takes it, plan #128 lists it as spare)** | One family block; the issue text names it; four ids fit | Uses the family's only growth room (#317 and #296 each hold six ids with no reserve) |
+| **B) A second field `ProcessManagerAudit = (12290, 12299)` in the spare of the Process Manager family (a 10-id remainder, not a 50-id slot; plan #392; plan #296 line 35 says the next consumer of the family takes it, plan #128 lists it as spare)** | One family block; the issue text names it; four ids fit | Uses the family's only growth room (#317 and #296 each hold six ids with no reserve) |
 
-### Chosen Option: **A — 14650-14699** (recommended, pending the maintainer)
+### Chosen Option: **A — 14650-14699**
 
 ### Rationale
 
-- **Class:** Dilemma
-- Both options comply with `AGENTS.md` section 7 (new blocks are born in the 10000+ zone, the next free 50-id slot; the registry is `docs/engineering/eventid-block-registry.md`, kept in agreement with `EventIdRanges.cs` by `EventIdRegistryAgreementTests`; `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs` maps an assembly to a list of ranges, `["Encina.Messaging"]` has six), so the choice is the maintainer's: A leaves the family spare for the growth of #317 and #296, which hold six ids each with no reserve, and keeps the audit messages in the newest Core and messaging block. B wins if the maintainer wants every Process Manager message in the family block.
+- **Class:** Settled
+- **Settled by:** `AGENTS.md` section 7 (the next free 50-id slot of the area's current block; fill the unused tail first) and step 1 of `docs/engineering/eventid-block-registry.md` (take the first slot that neither the registry nor any plan claims; the registry page also says to search `docs/plans` for claims first). On 2026-12-14 every 50-id slot of 12200-13999 and of 14000-14649 is claimed by a plan on `origin/main` or an `origin/docs/plan-*` branch, so 14650-14699 is the first free one. The family spare 12290-12299 is a 10-id remainder inside a block four plans already claim, not a 50 or 100 id slot, so the procedure does not offer it. `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs` maps an assembly to a list of ranges (`["Encina.Messaging"]` has six), so a second range for `Encina.ProcessManager` is allowed.
 - Re-verify the slot when Phase 2 starts (the first phase that registers it) and take the next free 50-id slot if it was claimed meanwhile.
 
 </details>
@@ -352,7 +352,7 @@ Plan #4997 (Design Choices 9 and 13) asks the maintainer whether denial rows, wh
 1. `ProcessLifecycleAuditEvent` (sealed record, `src/Encina.ProcessManager/Auditing/`): `ProcessId ProcessId`, `ProcessStatus PreviousStatus`, `ProcessStatus NewStatus`, `DateTime ProcessStartedAtUtc`, `string? IdempotencyKey` (the retry discriminator of Design Choice 3; hashed by the adapter, never stored raw), `string? ErrorCode`, `string? ExceptionType`, `DateTimeOffset OccurredAtUtc`, `string? CorrelationId`, `string? UserId`. No correlation key outside `ProcessId` (the adapter hashes it; nothing logs it).
 2. `IProcessLifecycleAuditSink`: `ValueTask<Either<EncinaError, Unit>> RecordAsync(ProcessLifecycleAuditEvent lifecycleEvent, CancellationToken cancellationToken = default)`.
 3. No default sink is registered (a `TryAdd` default would block the adapter in one registration order); the auditor resolves `IProcessLifecycleAuditSink?` optionally and does nothing when `AuditLifecycle` is false.
-4. `ProcessManagerOptions.AuditLifecycle` (default false) and `ProcessLifecycleAuditStartupCheck` (an `IHostedService`, registered by `AddEncinaProcessManager`): in `StartAsync` it resolves the sink inside `CreateScope()` (the adapter is scoped, and resolving it from the root provider throws under `ValidateScopes`) and throws when `AuditLifecycle` is true and none is resolvable, with `processmanager.audit_sink_missing` (`ErrorCategory.FailedPrecondition`); it is order-independent. `ErrorCode` of an event is checked by the auditor for shape only: it must match `^[a-z0-9_.-]{1,100}$`, or when it contains the process's correlation key (ordinal containment, the same guard as the ambient `CorrelationId` of Design Choice 5), else the auditor records the constant `processmanager.invalid_error_code` in its place; the guard does not catch a value derived from the key (stated in the guide). The code comes from the step the handler builds for `SaveAsync` (`ProcessStep.ErrorCode`, from the `Fail(string errorCode)` argument; `ProcessSnapshot` carries no step and `Fail` stores nothing itself, plan #392 Phase 1 tasks 5 and 6), and `ExceptionType` only when the handler converted a thrown exception (plan #392 returns `Left`, so it is normally null).
+4. `ProcessManagerOptions.AuditLifecycle` (default false) and `ProcessLifecycleAuditStartupCheck` (an `IHostedService`, registered by `AddEncinaProcessManager`): in `StartAsync` it resolves the sink inside `CreateScope()` (the adapter is scoped, and resolving it from the root provider throws under `ValidateScopes`) and throws when `AuditLifecycle` is true and none is resolvable, with `processmanager.audit_sink_missing` (`ErrorCategory.FailedPrecondition`); it is order-independent. `ErrorCode` of an event is checked by the auditor: it must match `^[a-z0-9_.-]{1,100}$` and must not contain the process's correlation key (ordinal containment, the same guard as the ambient `CorrelationId` of Design Choice 5); otherwise the auditor records the constant `processmanager.invalid_error_code` in its place; the guard does not catch a value derived from the key (stated in the guide). The code comes from the step the handler builds for `SaveAsync` (`ProcessStep.ErrorCode`, from the `Fail(string errorCode)` argument; `ProcessSnapshot` carries no step and `Fail` stores nothing itself, plan #392 Phase 1 tasks 5 and 6), and `ExceptionType` only when the handler converted a thrown exception (plan #392 returns `Left`, so it is normally null).
 5. `processmanager.audit_failed` (`Unavailable`), `processmanager.audit_sink_missing` (`FailedPrecondition`) and the constant `processmanager.invalid_error_code` (`InvalidRequest`; recorded as the value of `error_code`, never returned as an error) in `ProcessManagerErrors.cs`.
 6. `PublicAPI.Unshipped.txt` of `Encina.ProcessManager`, the manifest entries of this pull request's files in `.github/coverage-manifest/Encina.ProcessManager.json` (Phase 6 table), and the tests of Phase 6 for these files.
 
@@ -363,7 +363,7 @@ Plan #4997 (Design Choices 9 and 13) asks the maintainer whether denial rows, wh
 
 ```
 CONTEXT:
-- Issue #5078; plan docs/plans/process-manager-operation-audit-implementation-plan-5078.md. Dilemmas D1-D6 are recommended, pending the maintainer: follow the Maintainer Decisions section if it exists.
+- Issue #5078; plan docs/plans/process-manager-operation-audit-implementation-plan-5078.md. Dilemmas D1-D5 are recommended, pending the maintainer: follow the Maintainer Decisions section if it exists.
 - Encina.ProcessManager (plan #392) references only Encina core; Encina.Security.Audit cannot be referenced from it.
 
 TASK:
@@ -615,7 +615,7 @@ Write the documentation set.
 
 KEY RULES:
 - Pages go through the docs-writer agent; coverage figures only with covref markers.
-- The guide states the order of D1, the duplicate behavior of D3, that the correlation key is never stored (and that the containment guard on the ambient correlation id is a guard, not a guarantee for derived values), that the containment guard on the error code is a guard too, and that a very short process key (one character such as `7`) is a substring of most ambient correlation ids, so most entries of that process carry the opaque reference instead of the ambient id: this fails safe (no leak) but `GetByCorrelationIdAsync` then no longer joins those entries to the request's other audit entries; a minimum key length would make the guard leak, so none is imposed.
+- The guide states the order of D1, the duplicate behavior of D3, that the correlation key is never stored (and that the containment guard on the ambient correlation id is a guard, not a guarantee for derived values), that the containment guard on the error code is a guard too, and that a very short process key (one character such as `7`) is a substring of most ambient correlation ids, so most entries of that process carry the opaque reference instead of the ambient id, and most error codes that contain that character are replaced by `processmanager.invalid_error_code`: this fails safe (no leak) but `GetByCorrelationIdAsync` then no longer joins those entries to the request's other audit entries; a minimum key length would make the guard leak, so none is imposed.
 
 REFERENCE FILES:
 - changelog.d/README.md
@@ -707,7 +707,7 @@ File entries: 11 + 13 + 8 + 7 + 5 = 44, 41 distinct (`Encina.ProcessManager.json
 ```
 PROJECT CONTEXT:
 - Encina is a pre-1.0 .NET 10 / C# 14 library; Either<EncinaError, T>; no [Obsolete]; XML docs; zero warnings.
-- Issue #5078: opt-in audit of Process Manager lifecycle changes (started, completed, failed, cancelled) through IOperationAuditStore. Encina.ProcessManager references only Encina core and Encina.Security.Audit references Encina.Messaging, so the package owns a sink interface with no registered default; the auditor resolves it optionally. Plan: docs/plans/process-manager-operation-audit-implementation-plan-5078.md; Dilemmas D1-D6 are recommended, pending the maintainer. Blocked by #392.
+- Issue #5078: opt-in audit of Process Manager lifecycle changes (started, completed, failed, cancelled) through IOperationAuditStore. Encina.ProcessManager references only Encina core and Encina.Security.Audit references Encina.Messaging, so the package owns a sink interface with no registered default; the auditor resolves it optionally. Plan: docs/plans/process-manager-operation-audit-implementation-plan-5078.md; Dilemmas D1-D5 are recommended, pending the maintainer. Blocked by #392.
 
 IMPLEMENTATION OVERVIEW:
 1. Event record, sink, AuditLifecycle option, order-independent startup check, error codes (Phase 1).
@@ -753,7 +753,7 @@ REFERENCE FILES:
 ## Prerequisites & Dependencies
 
 - #392 (Process Manager core) must land first: this plan adds to its routing handler, options, errors, meter and activity source. #317 and #296 add status changes through their own saves and call the auditor there (below).
-- The maintainer's answers to D1 to D6 (D1 write order, D2 adapter location, D3 entry identity, D4 process reference, D5 outcome of a cancelled process, D6 EventId slot; D2 and D3 are the same questions as Dilemmas D1 and D3 of plan #750; one answer for both patterns).
+- The maintainer's answers to D1 to D5 (D1 write order, D2 adapter location, D3 entry identity, D4 process reference, D5 outcome of a cancelled process; D2 and D3 are the same questions as Dilemmas D1 and D3 of plan #750; one answer for both patterns).
 - The #296 and #317 implementations must call `ProcessLifecycleAuditor` at each save that changes a status (Design Choice 10); the orchestrator adds one line to each of their briefs, and their plans need no edit beyond that note.
 - `Encina.Audit.Marten` dedups only at-least-once (Design Choice 3); no change to it is planned here.
 - #1581 (saga runner discards `Left`) is a saga item and does not apply: the routing handler returns every `Left` by design (plan #392, Design Choice 7).
@@ -762,6 +762,6 @@ REFERENCE FILES:
 
 ## Next Steps
 
-1. The maintainer answers D1 to D6 (including D5, the audit outcome of a cancelled process, and D6, the EventId slot) when work on #5078 starts; the answers go into `## Maintainer Decisions` and the markers are removed.
+1. The maintainer answers D1 to D5 (including D5, the audit outcome of a cancelled process) when work on #5078 starts; the answers go into `## Maintainer Decisions` and the markers are removed.
 2. Wait for #392 pull request 4 (routing handler and registration), then brief pull request 1 of this plan.
 3. Open the deferred-transactions issue from `artifacts/issues/operation-audit-store-transaction-enlistment.md`.
