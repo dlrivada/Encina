@@ -1,7 +1,7 @@
 {
   "package": "Encina.Testing.Shouldly",
   "generated": "2026-03-27T12:05:17Z",
-  "totalFiles": 4,
+  "totalFiles": 5,
   "targets": {
     "guard": 15,
     "unit": 60
@@ -28,6 +28,18 @@
         "guard": "The guard flag reaches only the shared helper paths through the category guard tests; the assertion bodies run in the unit flag."
       }
     },
+    "EitherDescriptions.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "reason": "Internal message and unwrap helpers shared by the Either assertion extensions",
+      "targets": { "unit": 90, "guard": 0 },
+      "justifications": {
+        "unit": "The helpers run through every Either and collection assertion in the unit tests, so nearly every line is covered; only the unreachable-state throws stay uncovered.",
+        "guard": "The helpers are an internal type without InternalsVisibleTo for Encina.GuardTests and take no validated arguments, so guard tests cannot reach them directly."
+      }
+    },
     "EitherShouldlyExtensions.cs": {
       "defaultTests": [
         "unit",
@@ -48,9 +60,9 @@
       ],
       "defaultRule": "*Extensions.cs",
       "reason": "ServiceCollection extensions with conditional registration",
-      "targets": { "unit": 30, "guard": 15 },
+      "targets": { "unit": 75, "guard": 15 },
       "justifications": {
-        "unit": "Unit tests drive the streaming success/error assertions and the category-based ShouldContainValidationErrorForAsync; left uncovered are the cancellation and timing branches of the remaining streaming assertions.",
+        "unit": "Unit tests drive every streaming assertion (all/contains/count, authorization, validation, error-code, first-item and empty checks) through real async streams, including failure messages; left uncovered are the cancellation and timing branches of a few streaming helpers.",
         "guard": "The guard flag reaches only the nullable custom-message path of ShouldContainValidationErrorForAsync; the other bodies run in the unit flag."
       }
     }
