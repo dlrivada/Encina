@@ -88,32 +88,49 @@ function Read-AnsiCString([string]$Text, [int]$Start) {
 }
 
 # The offsets where PowerShell's own parser starts a comment (`#` or `<#`) in $Text. A `<#` or `#` elsewhere is
-# literal text (`a<#`, `$x<#`, `--% <#`, a smart-quoted '<#'), so what follows it runs (#5105). Empty when the
-# parser cannot tell, so nothing is removed: a parse error, or a text too long to parse safely (the parser is
-# quadratic on some inputs and cannot be interrupted by the budget).
+# literal text (`a<#`, `$x<#`, `--% <#`, a smart-quoted '<#'), so what follows it runs (#5105). $null when the
+# parser cannot tell: a parse error, or a text too long to parse in time (the parser is quadratic on some inputs
+# and cannot be interrupted by the budget).
 function Get-PowerShellCommentOffsets([string]$Text) {
     $offsets = [System.Collections.Generic.HashSet[int]]::new()
-    if ($Text.Length -gt 20000 -or $Text.IndexOf('#') -lt 0) { return , $offsets }
+    if ($Text.IndexOf('#') -lt 0) { return , $offsets }
+    if ($Text.Length -gt 8000) { return $null }
+    $known = $false
     try {
         $tokens = $null
         $errors = $null
         [void][System.Management.Automation.Language.Parser]::ParseInput($Text, [ref]$tokens, [ref]$errors)
         if ($errors.Count -eq 0) {
             foreach ($t in $tokens) { if ($t.Kind -eq 'Comment') { [void]$offsets.Add($t.Extent.StartOffset) } }
+            $known = $true
         }
     }
-    catch { $offsets.Clear() }
+    catch { $known = $false }
     Assert-CommandBudget
+    if (-not $known) { return $null }
     return , $offsets
+}
+
+# The texts a hook inspects once comments are removed. No single reading is safe: removing too much hides
+# statements, and keeping a comment's text lets a quote in it swallow the statements after it. So there is a
+# loose reading and, when it differs, the reading of the shell, and a hook checks both (#5105). The loose one
+# comes first: it decides what the hook already denied.
+function Get-CommandCommentViews([string]$Text, [switch]$Bash) {
+    $loose = Remove-CommandComments -Text $Text -Bash:$Bash
+    if ($Text.IndexOf('#') -lt 0) { return , @($loose) }
+    $strict = Remove-CommandComments -Text $Text -Bash:$Bash -AsShell
+    if ([string]::Equals($loose, $strict, [StringComparison]::Ordinal)) { return , @($loose) }
+    return , @($loose, $strict)
 }
 
 # Removes comments outside quotes, here-strings and heredocs: `#` at the start of a word up to the end of the
 # line (both shells; not Bash `${#x}` or `$#`), and PowerShell `<# ... #>` blocks. A `#` inside a word
-# (`a#b`) or inside quotes is kept. In PowerShell a comment is removed only where its parser also reads one; in
-# Bash, which has no block comments, a `#` after an escaped character, `{`, `}`, `)`, a carriage return or a
-# non-ASCII space is inside a word. The text of a $( ... ) inside double quotes is copied as is.
+# (`a#b`) or inside quotes is kept. The text of a $( ... ) inside double quotes is copied as is.
+# -AsShell is the strict reading: in PowerShell a comment is removed only where its parser also reads one (when
+# it cannot tell, only `#` comments are removed, never `<#`); in Bash a `#` starts a comment only after a blank
+# or a metacharacter that is not escaped, and `)` is not counted (`$(x)#` is one word).
 function Remove-CommandComments {
-    param([string]$Text, [switch]$Bash)
+    param([string]$Text, [switch]$Bash, [switch]$AsShell)
 
     # A hook that calls this directly (no Split-CommandStatements before it) has no budget yet: start one here and
     # clear it on return, so a huge command cannot run past the hook timeout (#3984). A call nested under
@@ -125,7 +142,8 @@ function Remove-CommandComments {
     $n = $Text.Length
     $i = 0
     $tick = 0
-    $comments = if ($Bash) { $null } else { Get-PowerShellCommentOffsets $Text }
+    $comments = $null
+    if ($AsShell -and -not $Bash) { $comments = Get-PowerShellCommentOffsets $Text }
     # The index of the last character a Bash backslash escaped: a `#` right after it does not start a word.
     $escaped = -1
     while ($i -lt $n) {
@@ -189,18 +207,17 @@ function Remove-CommandComments {
             continue
         }
 
-        if (-not $Bash -and $c -eq '<' -and $i + 1 -lt $n -and $Text[$i + 1] -eq '#' -and $comments.Contains($i)) {
+        if (-not $Bash -and $c -eq '<' -and $i + 1 -lt $n -and $Text[$i + 1] -eq '#' -and (-not $AsShell -or ($null -ne $comments -and $comments.Contains($i)))) {
             $close = $Text.IndexOf('#>', $i + 2)
             $i = if ($close -lt 0) { $n } else { $close + 2 }
             [void]$sb.Append(' ')
             continue
         }
 
-        if ($c -eq '#' -and ($Bash -or $comments.Contains($i))) {
+        if ($c -eq '#' -and ($null -eq $comments -or $comments.Contains($i))) {
             $prev = if ($i -gt 0) { $Text[$i - 1] } else { ' ' }
             $prevCode = [int]$prev
-            $wordStart = if ($Bash) {
-                # Only a blank or a metacharacter ends a Bash word; an escaped one does not.
+            $wordStart = if ($Bash -and $AsShell) {
                 $prevCode -in 9, 10, 32, 38, 40, 59, 124 -and ($i -eq 0 -or $i - 1 -ne $escaped)
             }
             else { (Test-CommandWhitespace $prev) -or $prevCode -in 10, 13, 59, 124, 38, 40, 41, 123, 125 }
@@ -262,9 +279,22 @@ function Test-LineContinuation([string]$Text, [int]$At, [bool]$Bash) {
 }
 
 function Split-CommandStatements {
+    param([string]$Text, [switch]$Bash)
+
+    Start-CommandBudget
+    $all = [System.Collections.Generic.List[object]]::new()
+    foreach ($view in (Get-CommandCommentViews $Text -Bash:$Bash)) {
+        foreach ($s in (Split-CommandViewStatements -Text $view -Bash:$Bash)) { $all.Add($s) }
+    }
+    # The budget belongs to this call: a later direct Remove-CommandComments must not trip on a stale watch.
+    $script:CommandBudget = $null
+    return , $all
+}
+
+# The statements of one text whose comments are already removed.
+function Split-CommandViewStatements {
     param([string]$Text, [switch]$Bash, [int]$Depth = 0)
 
-    if ($Depth -eq 0) { Start-CommandBudget; $Text = Remove-CommandComments -Text $Text -Bash:$Bash }
     $statements = [System.Collections.Generic.List[object]]::new()
     $current = [System.Collections.Generic.List[object]]::new()
     $inner = [System.Collections.Generic.List[string]]::new()
@@ -476,8 +506,9 @@ function Split-CommandStatements {
             $expanded.Add($s)
             $wrapped = Get-WrappedCommand $s
             if ($null -eq $wrapped -or $wrapped.Encoded -or [string]::IsNullOrWhiteSpace($wrapped.Text)) { continue }
-            $innerText = Remove-CommandComments -Text $wrapped.Text -Bash:$wrapped.Bash
-            foreach ($x in (Split-CommandStatements -Text $innerText -Bash:$wrapped.Bash -Depth ($Depth + 1))) { $expanded.Add($x) }
+            foreach ($view in (Get-CommandCommentViews $wrapped.Text -Bash:$wrapped.Bash)) {
+                foreach ($x in (Split-CommandViewStatements -Text $view -Bash:$wrapped.Bash -Depth ($Depth + 1))) { $expanded.Add($x) }
+            }
         }
         $statements = $expanded
     }
@@ -485,11 +516,9 @@ function Split-CommandStatements {
     # Commands inside subexpressions run too: `$r = (gh issue create ...)`, `"$(git commit ...)"`.
     if ($Depth -lt 4) {
         foreach ($text in $inner) {
-            foreach ($s in (Split-CommandStatements -Text $text -Bash:$Bash -Depth ($Depth + 1))) { $statements.Add($s) }
+            foreach ($s in (Split-CommandViewStatements -Text $text -Bash:$Bash -Depth ($Depth + 1))) { $statements.Add($s) }
         }
     }
-    # The budget belongs to this call: a later direct Remove-CommandComments must not trip on a stale watch.
-    if ($Depth -eq 0) { $script:CommandBudget = $null }
     return , $statements
 }
 

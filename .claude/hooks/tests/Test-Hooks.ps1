@@ -6538,7 +6538,17 @@ The fluent builder chain described in the documentation is fictional. The parame
     Invoke-Comment5105 "echo `$(date)#; $push5105" 2 '# after a substitution is inside a Bash word' 'Bash'
     Invoke-Comment5105 "echo a$([char]0x00A0)#; $push5105" 2 '# after a non-breaking space is inside a Bash word' 'Bash'
     Invoke-Comment5105 "git status <#; $push5105" 2 'an unterminated block comment is not removed'
-    Invoke-Comment5105 "git status $('x' * 20001) a<#; $push5105 #>" 2 'a command too long to parse keeps its text'
+    Invoke-Comment5105 "git status $('x' * 8001) a<#; $push5105 #>" 2 'a command too long to parse hides nothing'
+    Invoke-Comment5105 "# it's`ngit status a<#; $push5105 #> $('x' * 8001)" 2 'a long command with a quote in a comment and a mid-word <#'
+    # A quote in text that one reading keeps must not swallow the statements after it.
+    Invoke-Comment5105 "# it's`n$push5105`n# $('x' * 8001)" 2 'a long command with a quote in a comment'
+    Invoke-Comment5105 "cmd /c echo --% # '`n$push5105" 2 'a quote after the stop-parsing token'
+    Invoke-Comment5105 "Write-Output $([char]0x201C)fix # don't$([char]0x201D)`n$push5105" 2 'a quote after # inside a smart-quoted string'
+    Invoke-Comment5105 "(true)# don't`n$push5105" 2 'a Bash comment after ) with a quote' 'Bash'
+    Invoke-Comment5105 "echo a \`n# don't`n$push5105" 2 'a Bash comment after a line continuation with a quote' 'Bash'
+    Invoke-Comment5105 "pwsh -c `"`$null`$null # don't`n$push5105`"" 2 'a quote in a comment of a wrapper the hook cannot parse' 'Bash'
+    Invoke-HookCase $prohibited (@{ tool_name = 'Bash'; tool_input = @{ command = 'echo a{# $(date)' } } | ConvertTo-Json -Compress) 2 '#5105 a Bash substitution after a mid-word # is seen'
+    Invoke-HookCase $prohibited (@{ tool_name = 'Bash'; tool_input = @{ command = 'git status # $(date)' } } | ConvertTo-Json -Compress) 0 '#5105 a Bash substitution inside a comment is still ignored'
 
     Invoke-Comment5105 "<# $push5105 #> git status" 0 'a block comment at the start is still removed'
     Invoke-Comment5105 "git status <# $push5105 #>" 0 'a block comment after a space is still removed'
