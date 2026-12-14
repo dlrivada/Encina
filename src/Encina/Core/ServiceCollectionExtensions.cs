@@ -2,6 +2,7 @@ using System.Reflection;
 using Encina.Modules;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -147,6 +148,7 @@ public static class ServiceCollectionExtensions
         var created = new UngatedStreamGuardSettings(services);
         services.TryAddSingleton(created);
         services.TryAddSingleton(static provider => new UngatedStreamGuard(provider.GetRequiredService<UngatedStreamGuardSettings>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, UngatedStreamStartupCheck>());
         return created;
     }
 

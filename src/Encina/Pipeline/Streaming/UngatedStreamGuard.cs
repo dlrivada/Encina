@@ -101,7 +101,7 @@ internal sealed class UngatedStreamGuardSettings
 /// </remarks>
 internal sealed partial class UngatedStreamGuard
 {
-    private const string FactoryRegistrationSuffix = " (factory registration)";
+    internal const string FactoryRegistrationSuffix = " (factory registration)";
 
     private static readonly System.Collections.Generic.HashSet<Type> RequestStepDefinitions =
     [
@@ -187,8 +187,8 @@ internal sealed partial class UngatedStreamGuard
     /// Returns the cached verdict of a closed stream request type, computing it (and logging an opt-out) on first use.
     /// </summary>
     /// <remarks>
-    /// <see cref="Evaluate"/> computes the same verdict without the cache; a startup check (#4928, not built yet) would
-    /// call it once per registered stream handler.
+    /// <see cref="Evaluate"/> computes the same verdict without the cache; <see cref="UngatedStreamStartupCheck"/> calls
+    /// it once per registered closed stream handler.
     /// </remarks>
     internal UngatedStreamVerdict GetVerdict(Type requestType, Type itemType, ILogger logger)
     {
@@ -213,30 +213,54 @@ internal sealed partial class UngatedStreamGuard
     internal UngatedStreamVerdict Evaluate(Type requestType, Type itemType, ILogger logger)
     {
         var counterparts = GetStreamCounterparts(requestType, itemType);
-        var found = new List<string>();
-        foreach (var descriptor in _settings.Services.ToArray())
-        {
-            if (AppliesToStream(descriptor, requestType) && !IsGated(descriptor, counterparts, logger))
-            {
-                found.Add(Describe(descriptor));
-            }
-        }
-
-        // The verdict is cached and shared by every dispatch, so its list must not be writable through a cast
-        var ungated = found.AsReadOnly();
+        var ungated = FindUngated(descriptor => AppliesToStream(descriptor, requestType), counterparts, logger);
         return ungated.Count == 0
             ? new UngatedStreamVerdict(ungated, UngatedStreamExemption.None, null)
             : DecideExemption(requestType, ungated);
     }
 
-    private UngatedStreamVerdict DecideExemption(Type requestType, IReadOnlyList<string> ungated)
+    /// <summary>
+    /// Computes the verdict shared by every stream request an open generic stream handler can serve, whose types are not
+    /// known before the dispatch: every open generic request step applies, and only an open generic stream behavior
+    /// covers it.
+    /// </summary>
+    /// <remarks>
+    /// Only the global switch can exempt it, since there is no request type to read an attribute from.
+    /// </remarks>
+    internal UngatedStreamVerdict EvaluateOpenHandlers(ILogger logger)
+    {
+        var ungated = FindUngated(IsOpenRequestStep, GetOpenStreamCounterparts(), logger);
+        return ungated.Count == 0
+            ? new UngatedStreamVerdict(ungated, UngatedStreamExemption.None, null)
+            : DecideExemption(requestType: null, ungated);
+    }
+
+    private System.Collections.ObjectModel.ReadOnlyCollection<string> FindUngated(
+        Func<ServiceDescriptor, bool> applies,
+        System.Collections.Generic.HashSet<Type> counterparts,
+        ILogger logger)
+    {
+        var found = new List<string>();
+        foreach (var descriptor in _settings.Services.ToArray())
+        {
+            if (applies(descriptor) && !IsGated(descriptor, counterparts, logger))
+            {
+                found.Add(Describe(descriptor));
+            }
+        }
+
+        // A verdict is cached and shared by every dispatch, so its list must not be writable through a cast
+        return found.AsReadOnly();
+    }
+
+    private UngatedStreamVerdict DecideExemption(Type? requestType, IReadOnlyList<string> ungated)
     {
         if (_settings.AllowUngatedStreams)
         {
             return new UngatedStreamVerdict(ungated, UngatedStreamExemption.GlobalSwitch, null);
         }
 
-        var optOut = requestType.GetCustomAttribute<AllowUngatedStreamAttribute>(inherit: false);
+        var optOut = requestType?.GetCustomAttribute<AllowUngatedStreamAttribute>(inherit: false);
         return optOut is null
             ? new UngatedStreamVerdict(ungated, UngatedStreamExemption.None, null)
             : new UngatedStreamVerdict(ungated, UngatedStreamExemption.RequestAttribute, optOut.Reason);
@@ -247,15 +271,26 @@ internal sealed partial class UngatedStreamGuard
     /// </summary>
     internal static bool AppliesToStream(ServiceDescriptor descriptor, Type requestType)
     {
-        var serviceType = descriptor.ServiceType;
-        if (descriptor.IsKeyedService || !serviceType.IsGenericType || !RequestStepDefinitions.Contains(serviceType.GetGenericTypeDefinition()))
+        if (!IsRequestStep(descriptor))
         {
             return false;
         }
 
         // An open generic step runs for every request it can close over; a closed one only for its own request type
+        var serviceType = descriptor.ServiceType;
         return serviceType.IsGenericTypeDefinition || serviceType.GenericTypeArguments[0].IsAssignableFrom(requestType);
     }
+
+    /// <summary>
+    /// Returns whether a registration is a request pipeline step, open generic or closed.
+    /// </summary>
+    internal static bool IsRequestStep(ServiceDescriptor descriptor)
+        => !descriptor.IsKeyedService
+            && descriptor.ServiceType.IsGenericType
+            && RequestStepDefinitions.Contains(descriptor.ServiceType.GetGenericTypeDefinition());
+
+    private static bool IsOpenRequestStep(ServiceDescriptor descriptor)
+        => IsRequestStep(descriptor) && descriptor.ServiceType.IsGenericTypeDefinition;
 
     private bool IsGated(ServiceDescriptor descriptor, System.Collections.Generic.HashSet<Type> counterparts, ILogger logger)
     {
@@ -297,11 +332,22 @@ internal sealed partial class UngatedStreamGuard
 
     private System.Collections.Generic.HashSet<Type> GetStreamCounterparts(Type requestType, Type itemType)
     {
-        var counterparts = new System.Collections.Generic.HashSet<Type>();
         var streamBehaviorType = typeof(IStreamPipelineBehavior<,>).MakeGenericType(requestType, itemType);
-        foreach (var registration in _snapshot.GetRegistrations(streamBehaviorType))
+        return ReadCounterparts(_snapshot.GetRegistrations(streamBehaviorType).Select(static r => r.ImplementationType));
+    }
+
+    private System.Collections.Generic.HashSet<Type> GetOpenStreamCounterparts()
+        => ReadCounterparts(_settings.Services
+            .ToArray()
+            .Where(static d => !d.IsKeyedService && d.ServiceType == typeof(IStreamPipelineBehavior<,>))
+            .Select(GetImplementationType));
+
+    private static System.Collections.Generic.HashSet<Type> ReadCounterparts(IEnumerable<Type?> streamBehaviorTypes)
+    {
+        var counterparts = new System.Collections.Generic.HashSet<Type>();
+        foreach (var type in streamBehaviorTypes)
         {
-            var attributes = registration.ImplementationType?.GetCustomAttributes<StreamCounterpartAttribute>(inherit: false) ?? [];
+            var attributes = type?.GetCustomAttributes<StreamCounterpartAttribute>(inherit: false) ?? [];
             foreach (var attribute in attributes)
             {
                 counterparts.Add(attribute.RequestStepType);
