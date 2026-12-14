@@ -103,22 +103,20 @@ The entries are runtime objects, not application data. The caching provider cate
 </details>
 
 <details>
-<summary><strong>4. No new surface; error codes change only where they become unreachable</strong></summary>
+<summary><strong>4. No new surface; callers see the same errors at the same time</strong></summary>
 
 ### Options Considered
 
 | Option | Pros | Cons |
 |---|---|---|
-| **a) No new public type, option or log event; same response-type rule; a code goes only when no path can return it** | Nothing new to document or observe | Keeps today's rule of taking the first `IRequest<>` interface |
+| **a) No new public type, option or log event; same response-type rule; same reachable error codes and failure times** | Nothing new to document or observe | Keeps today's rule of taking the first `IRequest<>` interface |
 | **b) Add options, metrics or events for the cache** | Visibility | Surface with no operational question behind it |
 
 ### Chosen Option: **a) No new surface**
 
 ### Rationale
 
-A table lookup has nothing to configure or observe. Under A nothing changes and under C every error code stays. Under B a type without `IRequest<>` fails at registration (`ArgumentException`) instead of at call time, so an allowed type can no longer reach `GRPC_RESPONSE_TYPE_NOT_FOUND`, and the two `*_METHOD_NOT_FOUND` codes lose their lookup: the three are deleted and the tests that assert the first one (`GrpcErrorCategoryTests.cs:42`, `GrpcEncinaServiceTests.cs:201`) change with them.
-
-D13 of #3731 (recorded in `docs/knowledge/issues/4703.md`) leaves the category of `GRPC_TYPE_NOT_FOUND` and `GRPC_RESPONSE_TYPE_NOT_FOUND` to be settled together with #2404, both becoming `InvalidRequest` if decided before the allow-list lands. B keeps whatever category #2404 delivers for `GRPC_TYPE_NOT_FOUND` (the code an unregistered type returns) and does not decide it; only the other code disappears.
+A table lookup has nothing to configure or observe. This holds under every answer to D1: A changes nothing, and B and C keep every error a caller can receive, including `GRPC_RESPONSE_TYPE_NOT_FOUND` at call time for a type without `IRequest<>`. D13 of #3731 (recorded in `docs/knowledge/issues/4703.md`, marked pending at lines 187 and 232 of `GrpcMediatorService.cs`) covers the category of that code and of `GRPC_TYPE_NOT_FOUND`; no option here decides it, deletes either code or moves its failure to startup.
 
 **Class**: Trivial
 **Settled by**: AGENTS.md §3 (every line serves a current purpose), #708
@@ -161,18 +159,18 @@ REFERENCE FILES: docs/plans/grpc-reflection-method-cache-implementation-plan-708
 <details>
 <summary><strong>Tasks</strong></summary>
 
-Gates: the gRPC half of #2404 merged (registry, named `GrpcExposureRegistry` in the #196 plan) and #3383 fixed with its regression test. Use the names those pull requests delivered.
+Gates: the gRPC half of #2404 merged and #3383 fixed with its regression test. The registry is `src/Encina.gRPC/GrpcExposureRegistry.cs`, the name in the #196 plan; if #2404 delivered it under another path, substitute that one file.
 
-1. **Create** `src/Encina.gRPC/GrpcDispatchPlan.cs`: `internal sealed class GrpcDispatchPlan`, holding the request type, the response type and a typed delegate `Func<IEncina, object, CancellationToken, ValueTask<Either<EncinaError, byte[]>>> Dispatch`. Factories close a private static generic helper once: `ForRequest(Type requestType)` and `ForNotification(Type notificationType)`. `ForRequest` throws `ArgumentException` at registration when the type implements no `IRequest<>` (fail closed).
-2. **Modify** the registry: each allow call stores the plan next to its authorization flag; `internal bool TryGetPlan(Type type, out GrpcDispatchPlan plan)`. Entries are written during configuration only.
-3. **Modify** `GrpcMediatorService.cs`: the constructor also takes the registry (if #2404 did not already); resolve the type, then `TryGetPlan`; an absent plan returns the same `GRPC_TYPE_NOT_FOUND` as an unknown type, so a replaced `ITypeResolver` cannot bypass the list. Delete `FindGenericMethod`, `ResolveResponseType`, `InvokeGeneric`, `AwaitEitherMethod` and whatever #3383 left unused. The codes `GRPC_SEND_METHOD_NOT_FOUND`, `GRPC_PUBLISH_METHOD_NOT_FOUND` and `GRPC_RESPONSE_TYPE_NOT_FOUND` become unreachable and are deleted.
+1. **Create** `src/Encina.gRPC/GrpcDispatchPlan.cs`: `internal sealed class GrpcDispatchPlan`, holding the request type, the response type and a typed delegate `Func<IEncina, object, CancellationToken, ValueTask<Either<EncinaError, byte[]>>> Dispatch`. Factories close a private static generic helper once: `ForRequest(Type requestType)` and `ForNotification(Type notificationType)`. For a type with no `IRequest<>`, `ForRequest` returns a plan without response type or delegate, so the call keeps failing as today (Design Choice 4).
+2. **Modify** `GrpcExposureRegistry.cs`: each allow call stores the plan next to its authorization flag; `internal bool TryGetPlan(Type type, out GrpcDispatchPlan plan)`. Entries are written during configuration only.
+3. **Modify** `GrpcMediatorService.cs`: the constructor also takes the registry (if #2404 did not already); resolve the type, then `TryGetPlan`; an absent plan returns the same `GRPC_TYPE_NOT_FOUND` as an unknown type, so a replaced `ITypeResolver` cannot bypass the list; a plan without a delegate returns `GRPC_RESPONSE_TYPE_NOT_FOUND`. Delete `FindGenericMethod`, `ResolveResponseType`, `InvokeGeneric`, `AwaitEitherMethod` and whatever #3383 left unused. The codes `GRPC_SEND_METHOD_NOT_FOUND` and `GRPC_PUBLISH_METHOD_NOT_FOUND` go with the lookup: no path can return them with the real `IEncina` (`GrpcErrorCategoryTests.cs`, lines 15-17), and D13 does not cover them.
 4. **Modify** `Encina.gRPC.csproj`: `InternalsVisibleTo` for `Encina.UnitTests` only.
 5. **Modify** the unit tests `GrpcEncinaServiceTests.cs`, `GrpcEncinaServiceDispatchTests.cs`, `GrpcEncinaServiceResponseExtractionTests.cs`, `GrpcErrorCategoryTests.cs` (under `tests/Encina.UnitTests/gRPC/`): constructor change; the same plan instance is returned on repeated lookups; a `Unit` and an `int` response succeed; an unregistered name creates no entry.
 6. **Modify** `tests/Encina.GuardTests/gRPC/GrpcGuardTests.cs`: the registry constructor argument and the registration arguments.
 7. **Create** `tests/Encina.BenchmarkTests/Encina.Benchmarks/GrpcDispatchBenchmarks.cs` and **modify** `Encina.Benchmarks.csproj` (project reference). Measure one `SendAsync` before and after on the same machine.
 8. **Modify** `.github/coverage-manifest/Encina.gRPC.json` and **create** `changelog.d/708-grpc-dispatch-plans.changed.md`.
 
-9. **Create** `tests/Encina.PropertyTests/Web/GrpcExposureRegistryPropertyTests.cs`, or extend the file #2404 delivered under that role: for any set of allowed types, each has a plan and no other type does.
+9. **Create** `tests/Encina.PropertyTests/Web/GrpcExposureRegistryPropertyTests.cs` (**modify** it if #2404 already delivered it): for any set of allowed types, each has a plan and no other type does.
 
 That is at most 15 files, the limit. If the registry needs one more file, split the pull request. The PublicAPI step is empty: the package has no `PublicAPI.*.txt`.
 
@@ -181,7 +179,7 @@ Per-file targets (floors; existing figures never go down):
 | File | Unit | Guard | Contract | Property | Integration | Justification |
 |---|--:|--:|--:|--:|--:|---|
 | `GrpcDispatchPlan.cs` | 95 | 0 | 0 | 0 | 0 | Unit drives both factories and the delegates; guard 0 because the type is internal without `InternalsVisibleTo` for `Encina.GuardTests`; contract 0 (no interface); property 0 (no invariant over generated input); integration 0 (no external system). |
-| Registry file of #2404 | 95 | 80 | 0 | 60 | 0 | Keeps the figures of the #196 plan; precedent `SignalRAllowListStartupCheck.cs` (95/80). Contract 0 (one implementation); integration 0 (in process). |
+| `GrpcExposureRegistry.cs` | 95 | 80 | 0 | 60 | 0 | Keeps the figures of the #196 plan; precedent `SignalRAllowListStartupCheck.cs` (95/80). Contract 0 (one implementation); integration 0 (in process). |
 | `GrpcMediatorService.cs` | 95 | 11 | 0 | 0 | 0 | Today's manifest figures; contract, property and integration 0: no second implementation, no invariant, no server host. |
 
 `Encina.gRPC.csproj` and the manifest hold no coverable code.
@@ -197,7 +195,8 @@ The gRPC allow-list of #2404 and the value-type fix of #3383 are merged; read bo
 TASK: close Send and Publish once per allowed type at registration and dispatch through the stored delegate.
 KEY RULES: the key is a host-registered Type, never a caller string; an unregistered type behaves like an
 unknown one and adds nothing; no per-call GetMethods, GetInterfaces or MakeGenericMethod; no dynamic;
-no new public type, option, log event or error code (delete only the codes that become unreachable); EncinaError.Message never logged; CRAP at most 10;
+no new public type, option, log event or error code; keep GRPC_TYPE_NOT_FOUND and
+GRPC_RESPONSE_TYPE_NOT_FOUND at call time (#3731 D13); EncinaError.Message never logged; CRAP at most 10;
 at most 15 files; guard tests in Encina.GuardTests; per-flag targets of the manifest.
 REFERENCE FILES: src/Encina.gRPC/GrpcMediatorService.cs, src/Encina.gRPC/ServiceCollectionExtensions.cs,
 src/Encina.Messaging/RuntimeTypeRequestDispatcher.cs, src/Encina.SignalR/SignalROptions.cs
