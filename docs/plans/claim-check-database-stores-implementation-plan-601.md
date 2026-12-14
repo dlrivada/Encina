@@ -42,7 +42,7 @@ No open pull request plans claim check database stores (checked with `gh pr list
 
 ## Design Choices
 
-D1 to D5 are the Dilemmas of the issue and keep its numbers. D6 is a further choice found while planning.
+D1 to D5 are the Dilemmas of the issue and keep its numbers. D6 to D8 are further choices found while planning.
 
 <details>
 <summary><strong>D1. Do database stores ship in 1.0, or do the parent plan and <code>IBlobStore</code> already cover the need</strong></summary>
@@ -96,7 +96,7 @@ If the answer is A: the store becomes scoped and takes `IDbConnection`, `IMongoC
 
 ### Rationale
 
-**Class:** Dilemma. A wins for moderate payloads. B wins for payloads near the server limits or when memory must stay bounded. Under A, a payload above `MaxPayloadBytes` is `Left(claimcheck.payload_too_large)`, and a payload above a server limit is `Left(claimcheck.store_failed)`; MySQL's default `max_allowed_packet` (64 MB) is below the 100 MiB default of #599 choice 8, so the README states the setting.
+**Class:** Dilemma. A wins for moderate payloads. B wins for payloads near the server limits or when memory must stay bounded. A departs from the issue's implicit choice 6 ("stream in and out; no full buffering in the store", which cites #599 choice 2, itself pending): under A, `ClaimCheckPayload.ReadAsync` buffers the whole payload, bounded by `MaxPayloadBytes`, in the nine relational stores, so choosing A accepts that departure (MongoDB does not buffer). Under A, a payload above `MaxPayloadBytes` is `Left(claimcheck.payload_too_large)`, and a payload above a server limit is `Left(claimcheck.store_failed)`; MySQL's default `max_allowed_packet` (64 MB) is below the 100 MiB default of #599 choice 8, so the README states the setting.
 
 </details>
 
@@ -154,6 +154,56 @@ If the answer is A: the store becomes scoped and takes `IDbConnection`, `IMongoC
 
 </details>
 
+<details>
+<summary><strong>D7. Can a database store be a named store</strong></summary>
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) The extensions take an optional `string? storeKey` (null means the default store)** | `[ClaimCheck(Store = "x")]` of #122 Phase 6 can select a database store | One more parameter on seven extensions |
+| **B) Default store only** | Smaller surface | A database store cannot be a named store |
+
+### Chosen Option: **A — optional store key** (recommended, pending the maintainer)
+
+### Rationale
+
+**Class:** Dilemma. A wins when an application keeps some message types in the database and others elsewhere. B wins when one store per application is enough. The phases below describe A; under B the parameter is dropped.
+
+</details>
+
+<details>
+<summary><strong>D8. Database-per-tenant connections under D2 B</strong></summary>
+
+A store that opens its own scope takes the connection the application registers. The outbox processor and the cleanup processor run with no ambient tenant, so a connection factory that routes by tenant gives them the default database, while a claim written on a request was stored in the tenant's: the processor gets `claimcheck.not_found` and the purge never reaches the tenant's rows.
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Not supported: the claim table must be in one database that the registered connection resolves with or without a tenant; the README says so and an integration test pins the behaviour** | No new contract | Database-per-tenant applications cannot use the database stores |
+| **B) The store restores the tenant from the claim id segment to resolve the connection, and purge takes each tenant from a tenant source (the shape of #122 choice 11)** | Supports database-per-tenant | A tenant source, a connection resolution per provider family and more tests in every store pull request |
+
+### Chosen Option: **A — not supported, stated and tested** (recommended, pending the maintainer)
+
+### Rationale
+
+**Class:** Dilemma. A wins when claims are kept in a shared database. B wins when database-per-tenant applications must use these stores. MongoDB takes its database from `EncinaMongoDbOptions` and is not affected. The phases below describe A; under B each store pull request is re-planned.
+
+</details>
+
+### If a Dilemma is answered otherwise
+
+The phases below describe D2 B, D3 A, D4 A, D5 A, D7 A and D8 A. D2 A is described under D2, D7 B drops the `storeKey` parameter and D8 B re-plans every store pull request.
+
+| Answer | Files | Pull requests |
+|--------|-------|---------------|
+| D3 B (chunk table) | The `ClaimCheckChunks` table goes in the same script and test schema as `ClaimChecks`; EF Core adds a chunk entity and its configuration (2 files). MongoDB is unchanged (GridFS chunks) | PRs 2, 4 and 6 grow by about 300 lines and stay under 1,500. PR 8 would exceed 15 files and is split: 8a (production, unit and guard tests, manifest, PublicAPI) and 8b (contract, property and integration tests, changelog) |
+| D4 B (tenant and module columns) | No new file: two columns and an index in the same scripts, schemas, EF entity and configuration; two metadata fields and an index in the Mongo store and initializer | Same pull requests, about 100 lines more each |
+| D5 B (MongoDB TTL index) | The initializer creates a TTL index on `{bucket}.files` and the Mongo store does not implement `IExpiringClaimCheckStore`; the chunks the TTL leaves need an orphan sweeper (new hosted service and its test, 2 files) | PR 9 goes to 14 files; the others are unchanged |
+
+### Fixed by the cited rules
+
 Taken from the cited rules, with no further choice: `Either` results with a missing payload as `Left(claimcheck.not_found)` and delete of a missing id as `Right` (AGENTS.md §3); asynchronous database calls with a `CancellationToken`; `TimeProvider`; names `ClaimCheckStoreADO`, `ClaimCheckStoreDapper`, `ClaimCheckStoreEF`, `ClaimCheckStoreMongoDB` in a `ClaimCheck/` folder (AGENTS.md §4); shared `[Collection]` fixtures (AGENTS.md §9). Streaming and the stored SHA-256 follow #599 choice 2 and the integrity rule of its service, whatever the maintainer answers there.
 
 ---
@@ -164,16 +214,16 @@ Each phase is one pull request that compiles and passes alone, with at most 15 f
 
 | PR | Content | Files | Est. lines |
 |----|---------|-------|-----------|
-| 1 | Shared helpers in `Encina.Messaging` | 9 | ~550 |
-| 2 | ADO.NET SQL Server | 14 | ~1,100 |
+| 1 | Shared helpers in `Encina.Messaging` | 9 | ~600 |
+| 2 | ADO.NET SQL Server | 15 | ~1,150 |
 | 3 | Dapper SQL Server | 12 | ~900 |
-| 4 | ADO.NET PostgreSQL | 14 | ~1,100 |
+| 4 | ADO.NET PostgreSQL | 15 | ~1,150 |
 | 5 | Dapper PostgreSQL | 12 | ~900 |
-| 6 | ADO.NET MySQL | 14 | ~1,100 |
+| 6 | ADO.NET MySQL | 15 | ~1,150 |
 | 7 | Dapper MySQL | 12 | ~900 |
 | 8 | EF Core (one package, three databases) | 15 | ~1,200 |
-| 9 | MongoDB GridFS | 12 | ~900 |
-| 10 | Documentation and justifications | 4 | ~300 |
+| 9 | MongoDB GridFS | 12 | ~1,000 |
+| 10 | Documentation and justifications | 6 | ~330 |
 
 ### Phase 1: Shared registration and payload helpers (PR 1)
 
@@ -183,10 +233,10 @@ Each phase is one pull request that compiles and passes alone, with at most 15 f
 Files (9):
 
 1. `src/Encina.Messaging/ClaimCheck/ClaimCheckPayload.cs`: `public static ValueTask<Either<EncinaError, ClaimCheckPayloadBuffer>> ReadAsync(Stream payload, int maxBytes, CancellationToken cancellationToken)`; the buffer holds the bytes and the lower-case hex SHA-256; above `maxBytes` it returns `claimcheck.payload_too_large` without reading further; an `OperationCanceledException` propagates (ADR-052). One place for the cap and the hash instead of ten.
-2. `src/Encina.Messaging/ClaimCheck/ClaimCheckStoreRegistration.cs`: `public static IServiceCollection AddEncinaClaimCheckStore<TStore>(this IServiceCollection services) where TStore : class, IClaimCheckStore`. Removes only a keyed `"default"` descriptor whose implementation type is `InMemoryClaimCheckStore`, then `TryAddKeyedSingleton`; also forwards `IExpiringClaimCheckStore` when `TStore` implements it, in the way the #122 registration resolves it.
+2. `src/Encina.Messaging/ClaimCheck/ClaimCheckStoreRegistration.cs`: `public static IServiceCollection AddEncinaClaimCheckStore<TStore>(this IServiceCollection services, string? storeKey = null) where TStore : class, IClaimCheckStore` (D7). For the default key it removes only a keyed `"default"` descriptor whose implementation type is `InMemoryClaimCheckStore`; then `TryAddKeyedSingleton`. It registers everything it needs itself (AGENTS.md §3): `TryAddSingleton(TimeProvider.System)`, `AddOptions<ClaimCheckOptions>()` and, when `TStore` implements `IExpiringClaimCheckStore`, `TryAddEnumerable` of `IExpiringClaimCheckStore` to `TStore` and of `IHostedService` to `ClaimCheckCleanupProcessor`. It must not depend on `RegisterClaimCheck`: the #122 plan registers the processor inside `AddEncinaMessaging` only when a store is already registered, and the issue's example adds the database store after that call, so nothing would ever expire.
 3. `src/Encina.Messaging/PublicAPI.Unshipped.txt`.
-4. `tests/Encina.UnitTests/Messaging/ClaimCheck/ClaimCheckStoreRegistrationTests.cs`: database store before and after the in-memory registration; an application registration wins; `ValidateOnBuild` and `ValidateScopes`.
-5. `tests/Encina.GuardTests/Messaging/ClaimCheck/ClaimCheckStoreSupportGuardTests.cs`: null `services`, null `payload`, `maxBytes` of zero or less.
+4. `tests/Encina.UnitTests/Messaging/ClaimCheck/ClaimCheckStoreRegistrationTests.cs`: database store before and after the in-memory registration and, in both orders relative to `AddEncinaMessaging` with `UseClaimCheck`, exactly one `ClaimCheckCleanupProcessor` that purges the database store (`FakeTimeProvider`); an application registration wins; a named store; `ValidateOnBuild` and `ValidateScopes`.
+5. `tests/Encina.GuardTests/Messaging/ClaimCheck/ClaimCheckStoreSupportGuardTests.cs`: null `services`, null `storeKey` accepted, empty or blank `storeKey`, null `payload`, `maxBytes` of zero or less.
 6. `tests/Encina.IntegrationTests/Encina.IntegrationTests.csproj`: `Compile Include` of the #599 `ClaimCheckStoreContract.cs`, as the dead letter and break-the-glass contracts are linked today.
 7. `.github/coverage-manifest/Encina.Messaging.json`.
 8. `changelog.d/601-claim-check-database-stores.added.md`.
@@ -195,7 +245,9 @@ Files (9):
 | File | unit | guard | property | Justification |
 |------|:----:|:-----:|:--------:|---------------|
 | `ClaimCheck/ClaimCheckPayload.cs` | 95 | 40 | 80 | Pure stream logic reachable without a database; the property test runs random payloads |
-| `ClaimCheck/ClaimCheckStoreRegistration.cs` | 100 | 30 | 0 | Registration only; guard covers the null check; no invariant to generate |
+| `ClaimCheck/ClaimCheckStoreRegistration.cs` | 100 | 30 | 0 | Registration only; guard covers the argument checks; no invariant to generate |
+
+Requirement handed to the #122 pull request that adds `ClaimCheckCleanupProcessor`: the processor purges every registered `IExpiringClaimCheckStore` (it takes the enumerable) and is registered with the type-based descriptor `ServiceDescriptor.Singleton<IHostedService, ClaimCheckCleanupProcessor>()`, so that `TryAddEnumerable` from here never adds a second one. A database store is stateless, so a second instance behind `IExpiringClaimCheckStore` is harmless. If #122 has merged with a single-store shape, this pull request changes the processor to that shape and adds its files to the list.
 
 </details>
 
@@ -207,8 +259,9 @@ CONTEXT: Encina issue #601. #599 added src/Encina.Messaging/ClaimCheck/ (IClaimC
 InMemoryClaimCheckStore registered as keyed "default" with TryAdd).
 TASK: Add ClaimCheckPayload.ReadAsync (bounded read plus SHA-256) and AddEncinaClaimCheckStore<TStore>, with the
 tests, PublicAPI lines, manifest targets, changelog fragment and the contract Compile Include listed in the plan.
-KEY RULES: Either results; cancellation propagates; never remove an application's own registration; DI test with
-ValidateOnBuild and ValidateScopes; zero warnings.
+KEY RULES: Either results; cancellation propagates; never remove an application's own registration; the helper
+registers the cleanup processor itself (TryAddEnumerable), so the database store expires when it is added after
+AddEncinaMessaging; DI test in both orders with ValidateOnBuild and ValidateScopes; zero warnings.
 REFERENCE FILES: src/Encina.Messaging/MessagingServiceCollectionExtensions.cs;
 tests/Encina.IntegrationTests/Encina.IntegrationTests.csproj (linked contracts);
 docs/plans/claim-check-database-stores-implementation-plan-601.md.
@@ -221,10 +274,10 @@ docs/plans/claim-check-database-stores-implementation-plan-601.md.
 <details>
 <summary><strong>Tasks</strong></summary>
 
-Files per pull request (14), for provider `P`:
+Files per pull request (15), for provider `P`:
 
 1. `src/Encina.ADO.P/ClaimCheck/ClaimCheckStoreADO.cs`: `public sealed class ClaimCheckStoreADO : IClaimCheckStore, IExpiringClaimCheckStore`; constructor `(IServiceScopeFactory scopeFactory, IOptions<ClaimCheckOptions> options, TimeProvider timeProvider)`. Each operation creates an async scope, resolves `IDbConnection`, opens it with `OpenAsync` and disposes the scope (D2 B).
-2. `src/Encina.ADO.P/ClaimCheck/ClaimCheckServiceCollectionExtensions.cs`: `AddEncinaClaimCheckStoreADO{P}()`.
+2. `src/Encina.ADO.P/ClaimCheck/ClaimCheckServiceCollectionExtensions.cs`: `AddEncinaClaimCheckStoreADO{P}(string? storeKey = null)`, over the Phase 1 helper.
 3. `src/Encina.ADO.P/Scripts/NNN_CreateClaimChecksTable.sql`, `NNN` being the next free number at implementation time (031 is already claimed by three open plans).
 4. `src/Encina.ADO.P/PublicAPI.Unshipped.txt`.
 5. `.github/coverage-manifest/Encina.ADO.P.json`.
@@ -232,11 +285,12 @@ Files per pull request (14), for provider `P`:
 7. `tests/Encina.GuardTests/ADO/P/ClaimCheck/ClaimCheckStoreADOGuardTests.cs`: constructor, extension and every method argument.
 8. `tests/Encina.ContractTests/ADO/P/ClaimCheck/ClaimCheckStoreADOContractTests.cs`: contract behaviour reachable with a faulting connection (as the outbox store contract tests do).
 9. `tests/Encina.PropertyTests/ADO/P/ClaimCheck/ClaimCheckStoreADOProperties.cs`: for any payload and metadata, the bound parameters carry the same bytes, size and SHA-256.
-10. `tests/Encina.IntegrationTests/ADO/P/ClaimCheck/ClaimCheckStoreADOTests.cs`: `[Collection("ADO-P")]`, `[Trait("Category", "Integration")]`, `[Trait("Database", "P")]`, `ClearAllDataAsync()` in `InitializeAsync()`; the full `ClaimCheckStoreContract`, expiry and purge, a payload above the cap, two tenants.
-11. `tests/Encina.TestInfrastructure/Schemas/{P}Schema.cs`: create and clear `ClaimChecks`.
-12. `tests/Encina.TestInfrastructure/Fixtures/{P}Fixture.cs`: call the schema method.
-13. `src/Encina.ADO.P/README.md`.
-14. `changelog.d/601-claim-check-database-stores.added.md`.
+10. `tests/Encina.IntegrationTests/ADO/P/ClaimCheck/ClaimCheckStoreADOTests.cs`: `[Collection("ADO-P")]`, `[Trait("Category", "Integration")]`, `[Trait("Database", "P")]`, `ClearAllDataAsync()` in `InitializeAsync()`; the full `ClaimCheckStoreContract`, expiry and purge, a payload above the cap, two tenants, `ClaimCheckHealthCheck` (#599) healthy against the registered store, and the D8 behaviour with a tenant-routed connection.
+11. `tests/Encina.TestInfrastructure/Schemas/{P}Schema.cs`: create `ClaimChecks`; clear it only when it exists (the guarded delete already used there for tables the base schema may not create), under both the script name and the EF name on PostgreSQL.
+12. `tests/Encina.TestInfrastructure/Fixtures/{P}Fixture.cs`: call the schema method unless the new internal constructor flag `includeClaimCheckSchema` is `false` (the `includeDeadLetterSchema` pattern of `PostgreSqlFixture`).
+13. `tests/Encina.TestInfrastructure/Fixtures/EntityFrameworkCore/EFCore{P}Fixture.cs`: pass `includeClaimCheckSchema: false`. The EF fixtures wrap the same fixtures, and `EFCoreSchema.CreateTablesAsync` treats "already exists" as success, so otherwise the EF tests of Phase 4 would run against the table of the ADO.NET script.
+14. `src/Encina.ADO.P/README.md`.
+15. `changelog.d/601-claim-check-database-stores.added.md`.
 
 SQL per database:
 
@@ -249,7 +303,7 @@ SQL per database:
 
 Columns: `Id`, `Payload`, `ContentType`, `CorrelationId`, `SizeBytes`, `Sha256`, `CreatedAtUtc`, `ExpiresAtUtc`, with indexes on `CorrelationId` and `ExpiresAtUtc`; the tags of `ClaimCheckMetadata` are not stored unless #599's contract returns them. The id column is 450 characters, not the 64 of the issue's sketch: the #599 tenant segment is the Base64 of the tenant id, so 450 holds a tenant id of up to 312 UTF-8 bytes; a longer one is `Left(claimcheck.store_failed)`, never truncated.
 
-Behaviour: retrieve and exists filter on `ExpiresAtUtc IS NULL OR ExpiresAtUtc > @now`, `@now` from `TimeProvider`; a missing or expired row is `claimcheck.not_found`; every driver exception maps to `claimcheck.store_failed` or `claimcheck.retrieve_failed` carrying the exception type only. The connection is the one the application registers; database-per-tenant routing and module permissions (`ModuleAwareConnectionFactory`) apply to it as they do to the outbox, and the README says the table needs the same grants.
+Behaviour: retrieve and exists filter on `ExpiresAtUtc IS NULL OR ExpiresAtUtc > @now`, `@now` from `TimeProvider`; a missing or expired row is `claimcheck.not_found`; every driver exception maps to `claimcheck.store_failed` or `claimcheck.retrieve_failed` carrying the exception type only. The connection is the one the application registers; module permissions (`ModuleAwareConnectionFactory`) apply to it as they do to the outbox, and the README says the table needs the same grants. Database-per-tenant routing is not supported (D8 A), and the README says so.
 
 Per-file targets (new store file):
 
@@ -283,7 +337,7 @@ ServiceCollectionExtensions.cs; tests/Encina.ContractTests/Messaging/Outbox/Outb
 <details>
 <summary><strong>Tasks</strong></summary>
 
-Each Dapper pull request follows the ADO.NET one of the same database and reuses its table, SQL shape and test schema, so it has 12 files: `ClaimCheckStoreDapper.cs` (`IClaimCheckStore`, `IExpiringClaimCheckStore`, `CommandDefinition` with the `CancellationToken`), the registration extension (`AddEncinaClaimCheckStoreDapper{P}()`), the same-numbered DDL script, PublicAPI, manifest, unit, guard, contract, property and integration tests under `Dapper/P/ClaimCheck/` (`[Collection("Dapper-P")]`), README and changelog bullet. Targets and justifications as in Phase 2.
+Each Dapper pull request follows the ADO.NET one of the same database and reuses its table, SQL shape and test schema, so it has 12 files: `ClaimCheckStoreDapper.cs` (`IClaimCheckStore`, `IExpiringClaimCheckStore`, `CommandDefinition` with the `CancellationToken`), the registration extension (`AddEncinaClaimCheckStoreDapper{P}(string? storeKey = null)`), the same-numbered DDL script, PublicAPI, manifest, unit, guard, contract, property and integration tests under `Dapper/P/ClaimCheck/` (`[Collection("Dapper-P")]`), README and changelog bullet. The integration tests include the health-check and tenant-routing tests of Phase 2. Targets and justifications as in Phase 2.
 
 </details>
 
@@ -307,12 +361,12 @@ REFERENCE FILES: src/Encina.Dapper.SqlServer/Outbox/OutboxStoreDapper.cs and the
 Files (15), under `src/Encina.EntityFrameworkCore/ClaimCheck/` and tests:
 
 1. `ClaimCheckEntry.cs` (entity).
-2. `ClaimCheckEntryConfiguration.cs : IEntityTypeConfiguration<ClaimCheckEntry>` (as `OutboxMessageConfiguration`; the library ships no migration, the application adds it to its own context).
+2. `ClaimCheckEntryConfiguration.cs : IEntityTypeConfiguration<ClaimCheckEntry>`, `ToTable("ClaimChecks")` (as `OutboxMessageConfiguration`; the library ships no migration, the application adds it to its own context).
 3. `ClaimCheckStoreEF.cs`: scope per operation resolving `DbContext`, `AsNoTracking` reads, `ExecuteDeleteAsync` for delete and purge. EF Core materializes the `byte[]`, bounded by `MaxPayloadBytes` (D3 A).
-4. `ClaimCheckServiceCollectionExtensions.cs`: `AddEncinaClaimCheckStoreEntityFrameworkCore()`.
+4. `ClaimCheckServiceCollectionExtensions.cs`: `AddEncinaClaimCheckStoreEntityFrameworkCore(string? storeKey = null)`.
 5. `PublicAPI.Unshipped.txt`; 6. `.github/coverage-manifest/Encina.EntityFrameworkCore.json`.
 7. Unit tests; 8. Guard tests (store, configuration, extension); 9. Contract tests; 10. Property tests.
-11. A shared integration test base with its test `DbContext`; 12. to 14. one class per database in `[Collection("EFCore-SqlServer")]`, `[Collection("EFCore-PostgreSQL")]`, `[Collection("EFCore-MySQL")]`, creating the table through `EnsureSchemaCreatedAsync<TContext>()` and deleting its rows in `InitializeAsync()`.
+11. A shared integration test base with its test `DbContext`; 12. to 14. one class per database in `[Collection("EFCore-SqlServer")]`, `[Collection("EFCore-PostgreSQL")]`, `[Collection("EFCore-MySQL")]`, creating the table from the EF model through `EnsureSchemaCreatedAsync<TContext>()` (the test `DbContext` holds only `ClaimCheckEntry`, and Phase 2 keeps the table out of the EF fixtures' base schema) and calling `_fixture.ClearAllDataAsync()` in `InitializeAsync()`; the same health-check and tenant-routing tests as Phase 2. The `EFCore-MySQL` class is skipped while `EFCoreMySqlFixture.IsAvailable` is `false` (no Pomelo release for EF Core 10).
 15. `changelog.d` fragment. The package README moves to PR 10.
 
 | File | unit | guard | contract | property | integration | Justification |
@@ -343,11 +397,14 @@ tests/Encina.TestInfrastructure/Fixtures/EntityFrameworkCore/EFCoreSchema.cs.
 <details>
 <summary><strong>Tasks</strong></summary>
 
-Files (12): `src/Encina.MongoDB/ClaimCheck/ClaimCheckStoreMongoDB.cs`; `ClaimCheckServiceCollectionExtensions.cs` (`AddEncinaClaimCheckStoreMongoDB(bucketName)`, default bucket `claimchecks`, database from `EncinaMongoDbOptions`, singleton `IMongoClient`); PublicAPI; manifest; unit, guard, contract and property tests; integration test with the existing MongoDB collection fixture; README; changelog bullet; `Encina.MongoDB` index setup for `metadata.expiresAtUtc` in `MongoDbIndexCreator.cs`.
+Files (12): `src/Encina.MongoDB/ClaimCheck/ClaimCheckStoreMongoDB.cs`; `ClaimCheckServiceCollectionExtensions.cs` (`AddEncinaClaimCheckStoreMongoDB(string bucketName = "claimchecks", string? storeKey = null)`, database from `EncinaMongoDbOptions`, singleton `IMongoClient`); PublicAPI; manifest; unit, guard, contract and property tests; integration test with the existing MongoDB collection fixture; README; changelog bullet; `ClaimCheck/ClaimCheckIndexInitializer.cs`.
 
 - The claim id is the GridFS file id (`IGridFSBucket<string>`; verify the overloads of MongoDB.Driver 3.12.0 at implementation).
-- Upload streams through `UploadFromStreamAsync`; content type, correlation id, SHA-256 and `expiresAtUtc` go in the file metadata.
+- Upload does not buffer and does not use `UploadFromStreamAsync`, because the hash is unknown before the source is read and the cap must stop the copy. The store opens an upload stream with `OpenUploadStreamAsync` (metadata: content type, correlation id, `expiresAtUtc`), copies the source in chunks, adding each to an `IncrementalHash` SHA-256 and to a byte count. A chunk that takes the count above `MaxPayloadBytes` is not written: the store calls `AbortAsync`, which removes the chunks, and returns `Left(claimcheck.payload_too_large)`. A failure or cancellation also aborts (with `CancellationToken.None`) before the `Left` or the propagation. On success it closes the stream and then sets `metadata.sha256` on the files document with `UpdateOneAsync` on `{bucket}.files`.
+- A file without `metadata.sha256` (a process that stopped between close and update) is `claimcheck.not_found`; its claim id was never returned, and the purge removes it at expiry. Chunks left by a process that stopped mid-upload have no files document and are not reclaimed; the README says so.
 - A missing or expired file is `claimcheck.not_found`; delete of a missing id is `Right`.
+- `ClaimCheckIndexInitializer` is an internal `IHostedService` that the extension registers: it knows the `bucketName`, and when `EncinaMongoDbOptions.CreateIndexes` is set it creates the `metadata.expiresAtUtc` index on `{bucket}.files`; a failure propagates and fails start-up, as `MongoDbIndexCreator` does. `MongoDbIndexCreator` is not changed: it creates index sets only behind `Use*` flags and cannot know the bucket.
+- Tests include a payload above the cap that leaves no files document and no chunks, the health check and a DI test with the index initializer.
 - Purge selects expired file ids up to `batchSize` and calls `DeleteAsync` on each, which removes the chunks (D5 A).
 - Targets: unit 50, guard 10, contract 40, property 15, integration 85 (the driver calls need a real server); extension unit 100, guard 30.
 
@@ -359,8 +416,9 @@ Files (12): `src/Encina.MongoDB/ClaimCheck/ClaimCheckStoreMongoDB.cs`; `ClaimChe
 ```
 CONTEXT: Encina issue #601, Encina.MongoDB.
 TASK: Add ClaimCheckStoreMongoDB over GridFS with the registration, index and tests of Phase 5.
-KEY RULES: stream, do not buffer; TimeProvider; CancellationToken; shared MongoDB collection fixture.
-REFERENCE FILES: src/Encina.MongoDB/Outbox/OutboxStoreMongoDB.cs, MongoDbIndexCreator.cs.
+KEY RULES: stream, do not buffer; hash and cap while copying, abort the upload above MaxPayloadBytes, set the
+SHA-256 on the files document after close; TimeProvider; CancellationToken; shared MongoDB collection fixture.
+REFERENCE FILES: src/Encina.MongoDB/Outbox/OutboxStoreMongoDB.cs, MongoDbIndexCreator.cs (start-up failure shape).
 ```
 
 </details>
@@ -370,7 +428,7 @@ REFERENCE FILES: src/Encina.MongoDB/Outbox/OutboxStoreMongoDB.cs, MongoDbIndexCr
 <details>
 <summary><strong>Tasks</strong></summary>
 
-Files (4): `docs/features/claim-check.md` (database stores section: registration, scripts, `max_allowed_packet`, expiry; written by `docs-writer`); `src/Encina.EntityFrameworkCore/README.md`; `tests/Encina.LoadTests/ClaimCheck/DatabaseClaimCheckStores.md` and `tests/Encina.BenchmarkTests/ClaimCheck/DatabaseClaimCheckStores.md` (justifications: each claim id is written once and throughput is bound by the driver). The D1 and D2 answers are recorded in the ADR that #122 owns; its number is assigned when the ADR pull request opens.
+Files (6): `docs/features/claim-check.md` (database stores section: registration, scripts, `max_allowed_packet`, expiry, the database-per-tenant limitation; written by `docs-writer`); `docs/INVENTORY.md`; `ROADMAP.md`; `src/Encina.EntityFrameworkCore/README.md`; `tests/Encina.LoadTests/ClaimCheck/DatabaseClaimCheckStores.md` and `tests/Encina.BenchmarkTests/ClaimCheck/DatabaseClaimCheckStores.md` (justifications: each claim id is written once and throughput is bound by the driver). The D1 and D2 answers are recorded in the ADR that #122 owns; its number is assigned when the ADR pull request opens.
 
 </details>
 
@@ -424,7 +482,7 @@ REFERENCE FILES: docs/features/claim-check.md, AGENTS.md section 9 (justificatio
 | Production C# | ~20 |
 | SQL scripts | 6 |
 | Tests (unit, guard, contract, property, integration) | ~45 |
-| Test support (schemas, fixtures, csproj) | ~13 |
+| Test support (schemas, fixtures, csproj) | ~10 |
 | Manifests, PublicAPI, README, changelog, docs | ~30 edits across the pull requests |
 
 ---
@@ -440,11 +498,12 @@ IMPLEMENTATION OVERVIEW: issue #601, only if D1 is answered with database stores
 Encina.Messaging; phases 2 and 3 one ADO.NET and one Dapper pull request per database; phase 4 EF Core; phase 5
 MongoDB GridFS; phase 6 documentation. #599 owns the contract, service, telemetry and health check; #122 owns
 IExpiringClaimCheckStore, the cleanup processor and the ADR.
-KEY PATTERNS: AddEncinaClaimCheckStore<TStore>; singleton store with a scope per operation; TimeProvider; async
-calls with CancellationToken; shared [Collection] fixtures; no new EventId, error code or health check.
+KEY PATTERNS: AddEncinaClaimCheckStore<TStore> registers the cleanup processor itself; singleton store with a scope
+per operation; EF tests create their table from the EF model; TimeProvider; async calls with CancellationToken; shared
+[Collection] fixtures; no new EventId, error code or health check.
 REFERENCE FILES: docs/plans/claim-check-database-stores-implementation-plan-601.md,
 docs/plans/claim-check-implementation-plan-599.md, docs/plans/claim-check-implementation-plan-122.md.
-Read the issue and the maintainer's answers to D1-D5 before starting.
+Read the issue and the maintainer's answers to D1-D5, D7 and D8 before starting.
 ```
 
 </details>
@@ -455,23 +514,24 @@ Read the issue and the maintainer's answers to D1-D5 before starting.
 
 | # | Function | Status | Notes |
 |---|----------|--------|-------|
-| 1 | Caching | ⏭️ | Follow-up opened by the orchestrator per the plans of #599 and #122; no store caches |
+| 1 | Caching | ⏭️ | No store caches. Follow-up "caching of retrieved claim check payloads", to be opened by the orchestrator (Next Steps of #599 and of this plan); no issue number exists yet |
 | 2 | OpenTelemetry | ✅ | #599's spans and counters wrap the store calls; database instrumentation stays with #721-#728 |
 | 3 | Structured Logging | ✅ | #599's log messages record the `claimcheck.*` code; no new ids |
 | 4 | Health Checks | ✅ | `ClaimCheckHealthCheck` (#599) probes the registered database store; integration test per provider |
 | 5 | Validation | ✅ | Argument guards and the `MaxPayloadBytes` cap; payload content stays opaque |
-| 6 | Resilience | ❌ | A failed store call is a `Left` that the outbox retry already handles; no second retry loop in the store |
+| 6 | Resilience | ⏭️ | Deferred as the issue marks it: retry on transient database and GridFS failures. The `ResilientClaimCheckStore` decorator of #122 covers only Redis. Until the follow-up, a failed store call is a `Left` that fails the operation visibly. Follow-up "resilience for the database claim check stores", to be opened by the orchestrator; no issue number exists yet |
 | 7 | Distributed Locks | ❌ | A claim id is written once and purge is an idempotent delete |
 | 8 | Transactions | ✅ | None under D2 B (orphans expire); D2 A changes Phase 2 to 5 as stated there |
 | 9 | Idempotency | ❌ | Each store call creates a new id; delete is idempotent |
-| 10 | Multi-Tenancy | ✅ | #599 tenant segment in the id, tenant required fail-closed by the service; two-tenant integration test; columns only under D4 B |
+| 10 | Multi-Tenancy | ✅ | #599 tenant segment in the id; the service refuses an offload with no tenant under #599 choice 10 A (a pending Dilemma); two-tenant integration test; database-per-tenant routing is D8; columns only under D4 B |
 | 11 | Module Isolation | ❌ | SPEC-002 requires no module scoping of claim checks; `ModuleId` stays with #747 (columns only under D4 B) |
-| 12 | Audit Trail | ⏭️ | Follow-up opened by the orchestrator per the plans of #599 and #122 |
+| 12 | Audit Trail | ⏭️ | Follow-up "audit of claim check payload access", to be opened by the orchestrator (Next Steps of #599 and of this plan); no issue number exists yet |
 
 ---
 
 ## Next Steps
 
 1. The maintainer answers D1; with option A, close #601.
-2. With option B, answer D2 to D5 and record them under `## Maintainer Decisions`.
-3. Merge the prerequisites of #599 and #122, then PR 1 to PR 10 in order.
+2. With option B, answer D2 to D5, D7 and D8 and record them under `## Maintainer Decisions`.
+3. With option B, before the first worker brief the orchestrator opens the follow-ups of matrix rows 1, 6 and 12 (caching and audit are the ones #599's Next Steps names) and writes their numbers into the matrix.
+4. Merge the prerequisites of #599 and #122, then PR 1 to PR 10 in order.
