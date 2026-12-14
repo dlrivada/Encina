@@ -44,21 +44,10 @@ public sealed class UngatedStreamStartupCheckTests
         }
     }
 
-    // Abstract so that assembly scanning skips it; the closed-over subclass is only registered by hand, open generic
-    private abstract class OpenHandlerBase<TRequest, TItem> : IStreamRequestHandler<TRequest, TItem>
-        where TRequest : IStreamRequest<TItem>
-    {
-        public async IAsyncEnumerable<Either<EncinaError, TItem>> Handle(
-            TRequest request,
-            [EnumeratorCancellation] CancellationToken cancellationToken)
-        {
-            await Task.Yield();
-            yield break;
-        }
-    }
-
-    private sealed class OpenHandler<TRequest, TItem> : OpenHandlerBase<TRequest, TItem>
-        where TRequest : IStreamRequest<TItem>;
+    // Stands for an open generic stream handler. The check reads registrations only, and the container accepts an
+    // open generic implementation by arity without resolving it. It deliberately does not implement the handler
+    // interface: assembly scanning of this test project would register it and break every container that scans it
+    private sealed class OpenHandler<TRequest, TItem>;
 
     private sealed class Gate<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
         where TRequest : IRequest<TResponse>
