@@ -7,7 +7,7 @@ grand_parent: Architecture
 
 # ADR-065: Security Boundary of Outbound Webhooks (Proposed)
 
-This record is for contributors who plan the webhook sender ([#202](https://github.com/dlrivada/Encina/issues/202)) or scheduled message notifications ([#160](https://github.com/dlrivada/Encina/issues/160)), and for the maintainer who decides the open choices. It records why the sender needs a boundary of its own, what is already fixed by existing rules, and which choices are still open. The testable requirements are in [outbound webhook requirements](../../security/outbound-webhook-requirements.md).
+This record is for contributors who plan the webhook sender ([#202](https://github.com/dlrivada/Encina/issues/202)) or scheduled message notifications ([#160](https://github.com/dlrivada/Encina/issues/160)), and for the maintainer who decides the open choices. It records why the sender needs a boundary of its own, what is already fixed by existing rules, and which choices are still open. The testable requirements (OWH-R ids) are in [outbound webhook requirements](../outbound-webhook-requirements.md).
 
 ## Status
 
@@ -15,7 +15,7 @@ This record is for contributors who plan the webhook sender ([#202](https://gith
 
 ## Context
 
-Issue #202 proposes `SendAsync(string webhookUrl, ...)`, and #160 stores a URL and headers on each scheduled message and sends a payload with `ErrorMessage`. In both, data chosen outside the process decides where the server connects. That is server-side request forgery (SSRF), described for webhooks in the OWASP SSRF Prevention Cheat Sheet and in the Standard Webhooks specification.
+Issue #202 proposes `SendAsync(string webhookUrl, ...)`, and #160 proposes to store a URL and headers on each scheduled message and to send a payload with `ErrorMessage`. In both, data chosen outside the process decides where the server connects. That is server-side request forgery (SSRF), described for webhooks in the [OWASP SSRF Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html) and in the [Standard Webhooks specification](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md).
 
 What the code has today:
 
@@ -37,13 +37,17 @@ No `SocketsHttpHandler` connect-time check exists for attestation or for any sen
 
 | Question | Fixed rule | Source |
 | --- | --- | --- |
-| Destinations | HTTPS only; no user information in the URL; destinations that are not globally reachable are denied. Link-local, cloud metadata and unspecified addresses have no opt-out. Loopback, private and plain HTTP have only an explicit, logged opt-out | `AGENTS.md` section 3 (gates fail closed); OWASP SSRF Prevention Cheat Sheet; `EndpointPolicy` |
-| Validation at send time | Every new connection checks the resolved addresses and is bound to a checked one; a dead letter replay is a new attempt. Validating only when the destination is accepted is not enough (D11 asks whether to add it) | OWASP SSRF Prevention Cheat Sheet (DNS pinning); `AGENTS.md` section 3 |
-| Proxies | A proxy is never taken from the environment implicitly | `AGENTS.md` section 3: an implicit proxy disables the address check without a trace |
-| Limits | Payload size, attempt duration and response reading are finite and on by default | `AGENTS.md` section 3; OWASP API Security Top 10, API4 |
-| Delivery | A retried delivery survives a restart; exhaustion ends in the dead letter queue; only 2xx is success | `AGENTS.md` section 3 (background failures); [ADR-046](046-persistent-dead-letter-queue.md) |
-| Tenant secrets | In a multi-tenant application, signing secrets and destinations are keyed per tenant, and a missing tenant or secret denies the send. A single-tenant application needs no tenant configuration | [SPEC-002](../../specifications/SPEC-002-eu-regulatory-readiness.md) REQ-061, DEC-009 (b), written for SPEC-002 capabilities and applied here to the sender because a secret shared by tenants lets one tenant's receiver forge another's deliveries (`AGENTS.md` section 3, fail closed) |
-| Error detail | `EncinaError.Message`, exception messages and stack traces are never sent | `AGENTS.md` section 3 (the delivery is persisted, so this is plaintext storage); SPEC-002 REQ-034 |
+| Destinations (OWH-R01 to R04) | HTTPS without user information; only globally reachable addresses. Explicit, logged opt-outs exist for plain HTTP, loopback and private addresses only | [AGENTS.md](../../../AGENTS.md) section 3 (gates fail closed); OWASP SSRF Prevention Cheat Sheet |
+| Validation at send time (OWH-R05, R11) | Every new connection checks the resolved addresses and is bound to a checked one; a dead letter replay is a new attempt. Validating only when the destination is accepted is not enough (D11 asks whether to add it) | OWASP SSRF Prevention Cheat Sheet (DNS pinning); `AGENTS.md` section 3 |
+| Proxies (OWH-R08) | A proxy is never taken from the environment implicitly | `AGENTS.md` section 3: an implicit proxy disables the address check without a trace |
+| Limits (OWH-R16, R17) | Payload size, attempt duration and response reading are finite and on by default | `AGENTS.md` section 3; [OWASP API Security Top 10, API4](https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/) |
+| Delivery (OWH-R18, R20) | A retried delivery survives a restart; exhaustion ends in the dead letter queue; only 2xx is success | `AGENTS.md` section 3 (background failures); [ADR-046](046-persistent-dead-letter-queue.md) |
+| Tenant secrets (OWH-R23) | Signing secrets and destinations are keyed per tenant; in a multi-tenant application a missing tenant or secret denies the send | [SPEC-002](../../specifications/SPEC-002-eu-regulatory-readiness.md) REQ-061, DEC-009 (b); see below |
+| Error message (OWH-R26) | `EncinaError.Message` is never sent | `AGENTS.md` section 3: the delivery is persisted, so this is plaintext storage |
+
+A single-tenant application needs no tenant configuration. REQ-061 and DEC-009 (b) are written for SPEC-002 capabilities; this record applies them to the sender because a secret shared by tenants lets one tenant's receiver forge another's deliveries, which fails the fail-closed rule.
+
+No existing rule covers exception messages or stack traces in an outbound payload. Excluding them (OWH-R26) is this record's own proposed rule, because they can carry the same text as `EncinaError.Message` and internal details.
 
 ### Open
 
@@ -74,7 +78,7 @@ Recommendation: (b).
 | --- | --- | --- | --- |
 | (a) Standard Webhooks (`webhook-id`, `webhook-timestamp`, `webhook-signature`; HMAC-SHA256 symmetric) | Published format with receiver libraries; several signatures for rotation | A second canonical form in Encina; destination not signed, so secrets must be per endpoint | Receivers are third parties |
 | (b) AntiTampering canonical form | Reuses `IRequestSigner`; Encina receivers verify it today | Receivers need Encina's format; host not signed; a stable id used as nonce makes the receiver refuse a retry | Sender and receiver are both Encina applications |
-| (c) HTTP Message Signatures (RFC 9421) | IETF standard; signs authority and chosen headers | No implementation in Encina; many parameters to get wrong | A receiver requires it |
+| (c) HTTP Message Signatures ([RFC 9421](https://www.rfc-editor.org/rfc/rfc9421)) | IETF standard; signs authority and chosen headers | No implementation in Encina; many parameters to get wrong | A receiver requires it |
 | (d) Stripe-style `timestamp.body` header | Simple; familiar to many receivers | No delivery id in the signed content, so deduplication relies on the body | Receivers already verify this shape |
 
 Every option uses SHA-256 or stronger. Recommendation: (a). An asymmetric variant wins when receivers must not hold a key that can forge; it is not proposed now.
@@ -162,6 +166,7 @@ Recommendation: (b).
 - A string URL handed to a default `HttpClient` follows redirects, resolves DNS unchecked and may use an environment proxy, so #202 and #160 need these rules before a plan.
 - The fixed rules need a connect-time check that does not exist yet; `EndpointValidator.ClassifyAddress` is public and is the place to start, with a stricter rule for caller-supplied destinations.
 - Some internal receivers need an explicit opt-out.
+- [SPEC-002](../../specifications/SPEC-002-eu-regulatory-readiness.md) REQ-036 and AC-036 cover inbound webhooks only, and no requirement or acceptance criterion covers the outbound sender, its signing secrets or its destinations. An amendment that adds them is recommended; spike #3389 does not edit the specification.
 - Accepting this ADR requires D1 to D11 to be decided and recorded here.
 
 ## Date

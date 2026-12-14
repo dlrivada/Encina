@@ -1,11 +1,21 @@
 ---
 title: "Outbound webhook security requirements"
 layout: default
+parent: "Architecture"
 ---
 
 # Outbound webhook security requirements
 
-This page is for contributors who plan or review the outbound webhook features ([#202](https://github.com/dlrivada/Encina/issues/202), [#160](https://github.com/dlrivada/Encina/issues/160)): it lists what an implementation must satisfy and how to test it. None of it is implemented today. The reasons and the open choices D1 to D11 are in [ADR-065](../architecture/adr/065-outbound-webhook-security.md). A requirement or test that names a Dilemma takes its final form from that decision.
+This page is for contributors who plan or review the outbound webhook features ([#202](https://github.com/dlrivada/Encina/issues/202), [#160](https://github.com/dlrivada/Encina/issues/160)): it lists what an implementation must satisfy and how to test it. None of it is implemented today. The reasons and the open choices D1 to D11 are in [ADR-065](adr/065-outbound-webhook-security.md). A requirement or test that names a Dilemma takes its final form from that decision.
+
+## Terms
+
+| Term | Meaning |
+| --- | --- |
+| SSRF | Server-side request forgery: someone outside the process makes the server connect where it should not |
+| CGNAT | The shared carrier-grade NAT range `100.64.0.0/10` |
+| NAT64, 6to4, Teredo | IPv6 transition forms that carry an IPv4 address inside an IPv6 address |
+| Coded `Left` | The failure side of `Either<EncinaError, T>`, with an error code |
 
 ## Requirements
 
@@ -14,9 +24,9 @@ This page is for contributors who plan or review the outbound webhook features (
 | Id | Requirement |
 | --- | --- |
 | OWH-R01 | A destination is an absolute `https` URI without user information. Plain `http` needs an explicit, logged opt-out |
-| OWH-R02 | Only globally reachable unicast addresses are allowed (IANA IPv4 and IPv6 special-purpose registries). This includes denying loopback, private, CGNAT `100.64.0.0/10`, unique local, multicast, broadcast, reserved, documentation and benchmarking ranges |
+| OWH-R02 | Only globally reachable unicast addresses are allowed (IANA [IPv4](https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry.xhtml) and [IPv6](https://www.iana.org/assignments/iana-ipv6-special-registry/iana-ipv6-special-registry.xhtml) special-purpose registries). This includes denying loopback, private, CGNAT `100.64.0.0/10`, unique local, multicast, broadcast, reserved, documentation and benchmarking ranges |
 | OWH-R03 | IPv6 forms that carry an IPv4 address (mapped, compatible, translated, NAT64, 6to4, Teredo) are judged by that address, as `EndpointValidator.ClassifyAddress` does |
-| OWH-R04 | Link-local, cloud metadata and unspecified addresses are always denied. Loopback and private need an explicit, logged opt-out scoped to a destination |
+| OWH-R04 | Link-local, cloud metadata and unspecified addresses are always denied. Loopback and private addresses (which here, as in `EndpointValidator`, include RFC 1918, CGNAT, unique local and site-local) need an explicit, logged opt-out scoped to a destination. No other range denied by R02 has an opt-out |
 | OWH-R05 | On every new connection the resolved `A` and `AAAA` addresses are checked and the socket connects only to a checked address. In .NET this is `SocketsHttpHandler.ConnectCallback`: resolve, check, connect to the `IPAddress`; TLS still validates the host name, and certificate validation is never disabled |
 | OWH-R06 | Connections that bypass `ConnectCallback` are not used: the sender stays on HTTP/1.1 or HTTP/2 (HTTP/3 uses QUIC). Destinations with different address opt-outs do not share a connection pool |
 | OWH-R07 | `AllowAutoRedirect` is `false`, so no redirect is followed unchecked. Under D10 (a) a 3xx answer is a failed delivery; under D10 (b) every hop passes R01 to R05 and R09 |
@@ -31,7 +41,7 @@ This page is for contributors who plan or review the outbound webhook features (
 | --- | --- |
 | OWH-R12 | A signed attempt (D9 says which are) uses the scheme of D3 with SHA-256 or stronger over a fresh timestamp and the exact bytes sent; every attempt of a delivery carries the same delivery id |
 | OWH-R13 | The receiver contract is documented: tolerance window on the timestamp, constant-time comparison, deduplication by delivery id |
-| OWH-R14 | Several secrets can be active at once so rotation loses no delivery |
+| OWH-R14 | Several secrets can be active at once so rotation loses no delivery (how they are resolved: D7) |
 | OWH-R15 | Caller-supplied headers cannot set `Host`, signature headers, framing headers or hop-by-hop headers, and reject CR and LF |
 | OWH-R16 | A payload over the limit (D4) returns `Left` before signing or sending |
 | OWH-R17 | Each attempt has a total deadline covering DNS, connect, TLS, send and response headers (D4). Response headers and body are bounded; the body is not needed for the outcome and is never stored, logged or returned |
@@ -50,7 +60,7 @@ This page is for contributors who plan or review the outbound webhook features (
 
 | Id | Requirement |
 | --- | --- |
-| OWH-R23 | Signing secrets and destinations are resolved per tenant (SPEC-002 REQ-061); a single-tenant application needs no tenant configuration |
+| OWH-R23 | Signing secrets and destinations are resolved per tenant ([SPEC-002](../specifications/SPEC-002-eu-regulatory-readiness.md) REQ-061), signing secrets as D7 decides; a single-tenant application needs no tenant configuration |
 | OWH-R24 | An options or record type holding a secret, token or credential marks it `[JsonIgnore]` and overrides `ToString()` |
 | OWH-R25 | URLs, headers, payloads and secrets are treated as secrets in logs, activity tags, metrics and health results. A URL path or query can be a token, so the default `IHttpClientFactory` loggers are removed and built-in HTTP instrumentation is checked for `url.full` |
 | OWH-R26 | The payload is minimal. It never carries `EncinaError.Message`, exception messages or stack traces (failure detail per D8), and no CLR assembly-qualified type names |
@@ -84,7 +94,7 @@ Every row is a test that expects no request to reach the forbidden target. DNS a
 ## Acceptance criteria to copy to #202
 
 - [ ] ADR-065 Dilemmas D1 to D11 are decided before the plan is approved.
-- [ ] The sender meets OWH-R01 to OWH-R26 of `docs/security/outbound-webhook-requirements.md`, as resolved by D1 to D11.
+- [ ] The sender meets OWH-R01 to OWH-R26 of `docs/architecture/outbound-webhook-requirements.md`, as resolved by D1 to D11.
 - [ ] Tests T01 to T19 exist and pass.
 - [ ] Integration tests cover durable retry and dead letter on the 10 database providers.
 - [ ] Every row of the cross-cutting table is implemented or has its linked issue.
@@ -101,6 +111,8 @@ Every row is a test that expects no request to reach the forbidden target. DNS a
 
 ## Cross-cutting functions (ADR-018)
 
+The twelve functions are those of [ADR-018](adr/018-cross-cutting-integration-principle.md) and [AGENTS.md](../../AGENTS.md) section 6.
+
 | # | Function | Verdict |
 | --- | --- | --- |
 | 1 | Caching | Not applicable: caching resolved addresses would defeat OWH-R05, and secret caching belongs to the secret provider |
@@ -115,7 +127,3 @@ Every row is a test that expects no request to reach the forbidden target. DNS a
 | 10 | Multi-tenancy | Integrate: OWH-R23; shared pieces in [#1257](https://github.com/dlrivada/Encina/issues/1257) |
 | 11 | Module isolation | Defer: [#747](https://github.com/dlrivada/Encina/issues/747) adds `ModuleId` to messaging entities |
 | 12 | Audit trail | Integrate: destination changes, opt-outs, denials and delivery outcomes |
-
-## Specification gap
-
-[SPEC-002](../specifications/SPEC-002-eu-regulatory-readiness.md) REQ-036 and AC-036 cover inbound webhooks only. REQ-061 names webhook secrets under REQ-036, so it does not name outbound signing secrets or destinations, and no requirement or acceptance criterion covers the outbound sender. An amendment that adds them is recommended; this spike does not edit the specification. ADR-065 applies REQ-061 and DEC-009 (b) to outbound secrets in the meantime.
