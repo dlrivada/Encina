@@ -56,7 +56,7 @@ D1 and D2 are the Dilemmas of the issue and keep its numbers. D3 to D5 apply to 
 
 ### Rationale
 
-**Class:** Dilemma. A wins when replaying the cached response is the only duplicate outcome wanted. B wins when the outcome belongs on `[Deduplicate]` in the same change. C wins when #124 should stay at its planned size; #734 also needs a way to tell a completed duplicate apart (see its plan), which favours keeping the outcome.
+**Class:** Dilemma. A wins when replaying the cached response is the only duplicate outcome wanted. B wins when the outcome belongs on `[Deduplicate]` in the same change. C wins when #124 should stay at its planned size; the webhook plan of #734 uses the rejection only under its D8 option C, which it does not recommend.
 
 </details>
 
