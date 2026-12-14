@@ -1055,7 +1055,8 @@ function Test-ScriptIsSanctioned([string]$Full, [string]$RepoRoot) {
 # `Select-Object -First/-Last <n>`, and nothing else (no variables, no other statement that could change the
 # environment git and the script read). The script is exactly <checkout root>/tools/ai/priority/score-issues.ps1
 # and runs with that root as the working directory, since its -Root default is the cwd's git top level.
-# Parameters are spelled in full: switches -All, -Resume, -NoCollect, -DryRun; -Issue/-Limit with one integer.
+# Parameters are spelled in full: switches -All, -FullCollect, -NoCollect, -DryRun; -Issue/-Limit with one integer.
+# -RejudgeAll and -Force are not sanctioned (#5040): a full re-judge keeps the text rule.
 function Test-RoutineScoreRun([string]$Command, [string]$Cwd, [string]$ScriptFull, $Layout) {
     # Printable ASCII only: the culture comparisons below ignore soft hyphens and zero-width characters, which the
     # shell and the file system do not.
@@ -1106,7 +1107,7 @@ function Test-RoutineScoreRun([string]$Command, [string]$Cwd, [string]$ScriptFul
         if (-not (Test-Path -LiteralPath (Join-Path $script.Root '.git'))) { return $false }
         if (-not [string]::Equals($full, $ScriptFull, [StringComparison]::OrdinalIgnoreCase)) { return $false }
         for ($i += 2; $i -lt $elements.Count; $i++) {
-            if (& $parameter $elements[$i] @('All', 'Resume', 'NoCollect', 'DryRun')) { continue }
+            if (& $parameter $elements[$i] @('All', 'FullCollect', 'NoCollect', 'DryRun')) { continue }
             if (-not (& $parameter $elements[$i] @('Issue', 'Limit')) -or $i + 1 -ge $elements.Count -or -not (& $integer $elements[$i + 1])) { return $false }
             $i++
         }
