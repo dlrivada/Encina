@@ -1428,7 +1428,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 60,
+        "guard": 65
+      },
+      "justifications": {
+        "unit": "Unit tests run the cache-aside reads, saves, invalidation and the pub/sub publish paths (measured 63.3%).",
+        "guard": "Guard tests run the constructor guards and the write, delete and invalidation paths (measured 68%)."
+      }
     },
     "Persistence/DefaultPolicySerializer.cs": {
       "defaultTests": [
@@ -1481,7 +1489,13 @@
         "guard"
       ],
       "defaultRule": "*HostedService.cs",
-      "reason": "Hosted service — StartAsync/StopAsync testable with mocks"
+      "reason": "Hosted service — StartAsync/StopAsync testable with mocks",
+      "targets": {
+        "unit": 70
+      },
+      "justifications": {
+        "unit": "Unit tests run the invalidation message handling and the start path (measured 72.7%); stop is not yet covered."
+      }
     },
     "Persistence/PolicyEntity.cs": {
       "defaultTests": [
