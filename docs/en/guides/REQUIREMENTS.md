@@ -49,7 +49,7 @@ Last updated: 2025-12-08
 
 | Area | Command / Script | Threshold |
 |------|------------------|-----------|
-| Coverage | `.github/scripts/coverage-report.cs` | Per-flag package and per-file targets, reported on each PR ([methodology](../../testing/coverage-measurement-methodology.md)); blocking: `target-ratchet`, `crap-gate` |
+| Coverage | `.github/scripts/coverage-report.cs` | Per-flag package and per-file targets in `.github/coverage-manifest/` ([methodology](../../testing/coverage-measurement-methodology.md)); each PR comment reports the per-file targets of the source files it touches (docs-only PRs get none); blocking gates: `target-ratchet`, `crap-gate` |
 | Mutation | `.github/scripts/run-stryker.cs` | ≥93.74% mutation score |
 | Benchmarks | `.github/scripts/check-benchmarks.cs` | ≤15% latency regression, ≤25% allocation regression |
 | Load (console) | `.github/scripts/check-load-metrics.cs -- --config ci/load-thresholds.json` | CPU ≤3%, peak working set ≤160 MB, send/publish throughput ≥ configured mins |
