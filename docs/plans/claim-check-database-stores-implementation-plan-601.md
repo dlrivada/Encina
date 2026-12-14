@@ -408,7 +408,7 @@ Files (12): `src/Encina.MongoDB/ClaimCheck/ClaimCheckStoreMongoDB.cs`; `ClaimChe
 - Tests include a payload above the cap that leaves no files document and no chunks, the health check, and a DI test with two keys and two buckets: each store writes to its bucket, and both buckets are indexed and purged (real server, `FakeTimeProvider`).
 - Purge selects expired file ids up to `batchSize` and calls `DeleteAsync` on each, which removes the chunks (D5 A).
 - Targets: unit 50, guard 10, contract 40, property 15, integration 85 (the driver calls need a real server); extension unit 100, guard 30.
-- Targets of `ClaimCheckIndexInitializer.cs`: unit 40 (the option check and the constructor), guard 0 (internal type, and `Encina.GuardTests` is not given access to it for this), integration 90 (index creation needs a real server), contract and property 0 (no contract, no invariant).
+- Targets of `ClaimCheckIndexInitializer.cs`: unit 40 (the option check and the constructor), guard 30 (the constructor null checks, tested in the guard test file of this pull request through `InternalsVisibleTo`), integration 90 (index creation needs a real server), contract and property 0 (no contract, no invariant).
 
 </details>
 
