@@ -35,6 +35,7 @@ public sealed class AddEncinaServiceGraphTests
         typeof(IInternalRequestContextScopeFactory),
         typeof(IServiceIdentityCatalog),
         typeof(PipelineOrderResolver),
+        typeof(UngatedStreamGuard), // resolved by every stream dispatch (#4927)
         typeof(IEncinaPipelineInspector),
         typeof(IAccessElevationGate),
     ];
