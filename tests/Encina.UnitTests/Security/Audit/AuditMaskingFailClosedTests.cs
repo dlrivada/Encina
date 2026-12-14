@@ -276,7 +276,7 @@ public sealed class AuditMaskingFailClosedTests
         result.Match(Right: _ => string.Empty, Left: e => e.Message).ShouldNotContain(Sentinel);
         store.Count.ShouldBe(0);
         var warning = logger.Collector.GetSnapshot().Single(r => r.Level == LogLevel.Warning);
-        warning.Id.Id.ShouldBe(5012);
+        warning.Id.Id.ShouldBe(50212);
         warning.Message.ShouldContain(OperationAuditErrors.MaskingFailedCode);
         warning.Message.ShouldContain(nameof(InvalidOperationException));
         RedactedExceptionLogAssert.NeverLoggedRaw(logger, Sentinel);
@@ -359,7 +359,7 @@ public sealed class AuditMaskingFailClosedTests
         var result = await sut.Handle(new OtherCommand(), Context, Ok, CancellationToken.None);
 
         result.Match(Right: _ => string.Empty, Left: e => e.GetCode().IfNone(string.Empty)).ShouldBe("custom.factory_failed");
-        logger.Collector.GetSnapshot().ShouldContain(r => r.Id.Id == 5012);
+        logger.Collector.GetSnapshot().ShouldContain(r => r.Id.Id == 50212);
         count.ShouldBe(0);
     }
 
@@ -398,7 +398,7 @@ public sealed class AuditMaskingFailClosedTests
 
         result.IsRight.ShouldBeTrue();
         store.Count.ShouldBe(0);
-        logger.Collector.GetSnapshot().ShouldContain(r => r.Id.Id == 5012 && r.Level == LogLevel.Warning);
+        logger.Collector.GetSnapshot().ShouldContain(r => r.Id.Id == 50212 && r.Level == LogLevel.Warning);
         RedactedExceptionLogAssert.NeverLoggedRaw(logger, Sentinel);
     }
 
@@ -509,7 +509,7 @@ public sealed class AuditMaskingFailClosedTests
 
         var warning = logger.Collector.GetSnapshot().Single();
         warning.Level.ShouldBe(LogLevel.Warning);
-        warning.Id.Id.ShouldBe(5011);
+        warning.Id.Id.ShouldBe(50211);
 
         using var scope = provider.CreateScope();
         var entry = scope.ServiceProvider.GetRequiredService<IOperationAuditEntryFactory>()

@@ -189,6 +189,7 @@ public sealed class MartenInlineProjectionDispatcher : IInlineProjectionDispatch
             return Left<EncinaError, Unit>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
                     ProjectionErrorCodes.ApplyFailed,
+                    ErrorCategory.Internal,
                     ex,
                     $"Failed to apply event {eventType.Name} to projection {registration.ProjectionName}."));
         }

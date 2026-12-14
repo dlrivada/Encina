@@ -83,11 +83,11 @@
       "reason": "Abstract/base store with mockeable deps",
       "targets": {
         "unit": 80,
-        "guard": 20
+        "guard": 25
       },
       "justifications": {
         "unit": "InMemoryAuditLogStoreTests run every public method and the history ordering by timestamp; the id tiebreak is covered by InMemoryAuditStoresStableOrderTests; the assembly is absent from the local cobertura output so no measured figure exists yet.",
-        "guard": "InMemoryAuditLogStoreGuardTests assert the argument validation of every public method; no local measured figure (assembly absent from the cobertura output)."
+        "guard": "InMemoryAuditLogStoreGuardTests assert every argument check and that a rejected entry stores nothing (measured 29.63% in Release); the append, history ordering and Clear bodies take no further argument check and belong to the unit flag."
       }
     },
     "BoundedContext.cs": {
@@ -158,7 +158,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 100
+      },
+      "justifications": {
+        "unit": "The unit tests run the default resolver and its not-implemented path through all 8 lines (measured 100% in Release).",
+        "guard": "The guard tests of the concurrency resolvers execute all 8 lines (measured 100% in Release)."
+      }
     },
     "Diagnostics/AuditActivitySource.cs": {
       "defaultTests": [
@@ -276,7 +284,13 @@
         "unit"
       ],
       "defaultRule": "*ActivitySource.cs",
-      "reason": "Activity/span wrapper — verify creation and tags"
+      "reason": "Activity/span wrapper — verify creation and tags",
+      "targets": {
+        "unit": 100
+      },
+      "justifications": {
+        "unit": "SpecificationActivitySourceTests runs EnrichWithSpecification, the only method, with a null activity, with and without a criteria count and with a count of zero; measured 100% with the unit flag (coverlet, 2026-12-08), nothing stays uncovered."
+      }
     },
     "Diagnostics/SpecificationLog.cs": {
       "defaultTests": [],
@@ -327,7 +341,13 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "guard": 25
+      },
+      "justifications": {
+        "guard": "DomainDslGuardTests reach the builder rule checks, the DSL extension checks, the range checks of the value types and the MissingValue and ValidationFailed errors behind the null-value results (measured 27.98% in Release); the BusinessRulesViolated and InvalidState errors, value-type operators and range operations check no argument and stay uncovered."
+      }
     },
     "DomainEventCollector.cs": {
       "defaultTests": [
@@ -343,7 +363,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 98,
+        "guard": 13
+      },
+      "justifications": {
+        "unit": "The unit tests drive both dispatch methods and the aggregate-error factory (measured 98.5%, 67 of 68 lines in Release).",
+        "guard": "Guard tests reach the constructor and CreateAggregateError null checks and the empty-list result (measured 13% in Release); the dispatch paths take no argument to check and belong to the unit flag."
+      }
     },
     "DomainEventEnvelope.cs": {
       "defaultTests": [
@@ -541,7 +569,13 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "guard": 15
+      },
+      "justifications": {
+        "guard": "PortsAndAdaptersGuardTests reach the logger, operation and registration null checks (measured 15.31% in Release); the execute try/catch paths, error factories and assembly scanning stay uncovered."
+      }
     },
     "QuerySpecificationKeysetExtensions.cs": {
       "defaultTests": [
@@ -576,13 +610,19 @@
       "defaultTests": [
         "unit"
       ],
+      "override": [
+        "unit",
+        "guard"
+      ],
       "defaultRule": "*Errors.cs",
       "reason": "Static error factory methods",
       "targets": {
-        "unit": 100
+        "unit": 100,
+        "guard": 7
       },
       "justifications": {
-        "unit": "RepositoryErrorsCoreTests, RepositoryErrorsBulkTests, RepositoryErrorsConcurrencyTests, RepositoryErrorsImmutableTests and the OperationNotSupported tests execute every factory and error-code property; measured 100% with the unit flag (coverlet, 2026-12-01), nothing stays uncovered."
+        "unit": "RepositoryErrorsCoreTests, RepositoryErrorsBulkTests, RepositoryErrorsConcurrencyTests, RepositoryErrorsImmutableTests and the OperationNotSupported tests execute every factory and error-code property; measured 100% with the unit flag (coverlet, 2026-12-01), nothing stays uncovered.",
+        "guard": "Guard tests reach the argument checks of TenantRequired, PersistenceError, ConcurrencyConflict with conflict info and the five Bulk*Failed factories (measured 7% in Release); the factory bodies belong to the unit flag."
       }
     },
     "ResultMapper.cs": {
@@ -591,7 +631,13 @@
         "guard"
       ],
       "defaultRule": "*Mapper.cs",
-      "reason": "Data mapping logic"
+      "reason": "Data mapping logic",
+      "targets": {
+        "guard": 10
+      },
+      "justifications": {
+        "guard": "ResultMapperGuardTests reach the mapper extension and registration null checks and the TryMap null result (measured 11.11% in Release); the mapping loops, composition, error factories and assembly scanning stay uncovered."
+      }
     },
     "Sharding/IShardedSpecificationSupport.cs": {
       "defaultTests": [
@@ -607,7 +653,13 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "guard": 10
+      },
+      "justifications": {
+        "guard": "ScatterGatherResultMergerGuardTests reach the null and page-range checks of both merge methods (measured 14.63% in Release); merging, ordering and paging check no argument and stay uncovered."
+      }
     },
     "Sharding/ShardedSpecificationExtensions.cs": {
       "defaultTests": [
@@ -647,8 +699,20 @@
       "defaultTests": [
         "unit"
       ],
+      "override": [
+        "unit",
+        "guard"
+      ],
       "defaultRule": "*Errors.cs",
-      "reason": "Static error factory methods"
+      "reason": "Static error factory methods",
+      "targets": {
+        "unit": 100,
+        "guard": 58
+      },
+      "justifications": {
+        "unit": "The unit tests execute every factory and error-code property (measured 100% in Release).",
+        "guard": "Guard tests reach the five exception null checks and the null optional arguments of the SaveChangesFailed overloads (measured 58% in Release); the remaining factories and code properties check no argument."
+      }
     },
     "ValueObject.cs": {
       "defaultTests": [

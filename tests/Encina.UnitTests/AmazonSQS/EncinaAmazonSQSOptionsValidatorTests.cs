@@ -54,7 +54,7 @@ public sealed class EncinaAmazonSQSOptionsValidatorTests
         sut.Validate(null, options).Succeeded.ShouldBeTrue();
         sut.Validate(null, options).Succeeded.ShouldBeTrue();
 
-        logs.Count(4363, LogLevel.Warning).ShouldBe(1);
+        logs.Count(40263, LogLevel.Warning).ShouldBe(1);
     }
 
     [Fact]

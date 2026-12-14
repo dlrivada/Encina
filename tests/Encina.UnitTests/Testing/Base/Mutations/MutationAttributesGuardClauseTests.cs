@@ -6,113 +6,11 @@ using Xunit;
 namespace Encina.UnitTests.Testing.Base.Mutations;
 
 /// <summary>
-/// Guard clause tests for <see cref="NeedsMutationCoverageAttribute"/> and <see cref="MutationKillerAttribute"/>.
-/// Verifies that null, empty, and whitespace inputs are properly rejected.
+/// Edge cases for the values <see cref="NeedsMutationCoverageAttribute"/> and <see cref="MutationKillerAttribute"/>
+/// accept and preserve. The rejected arguments are covered in <c>Encina.GuardTests</c>.
 /// </summary>
 public sealed class MutationAttributesGuardClauseTests
 {
-    #region NeedsMutationCoverageAttribute Guard Clauses
-
-    [Fact]
-    public void NeedsMutationCoverageAttribute_NullReason_ShouldThrowArgumentNullException()
-    {
-        // Arrange & Act
-        var act = () => new NeedsMutationCoverageAttribute(null!);
-
-        // Assert
-        var ex = Should.Throw<ArgumentNullException>(act);
-        ex.ParamName.ShouldBe("reason");
-    }
-
-    [Fact]
-    public void NeedsMutationCoverageAttribute_EmptyReason_ShouldThrowArgumentException()
-    {
-        // Arrange & Act
-        var act = () => new NeedsMutationCoverageAttribute(string.Empty);
-
-        // Assert
-        var ex = Should.Throw<ArgumentException>(act);
-        ex.ParamName.ShouldBe("reason");
-    }
-
-    [Fact]
-    public void NeedsMutationCoverageAttribute_WhitespaceReason_ShouldThrowArgumentException()
-    {
-        // Arrange & Act
-        var act = () => new NeedsMutationCoverageAttribute("   ");
-
-        // Assert
-        var ex = Should.Throw<ArgumentException>(act);
-        ex.ParamName.ShouldBe("reason");
-    }
-
-    [Theory]
-    [InlineData("\t")]
-    [InlineData("\n")]
-    [InlineData("\r\n")]
-    [InlineData("  \t  ")]
-    public void NeedsMutationCoverageAttribute_VariousWhitespace_ShouldThrowArgumentException(string whitespace)
-    {
-        // Arrange & Act
-        var act = () => new NeedsMutationCoverageAttribute(whitespace);
-
-        // Assert
-        Should.Throw<ArgumentException>(act);
-    }
-
-    #endregion
-
-    #region MutationKillerAttribute Guard Clauses
-
-    [Fact]
-    public void MutationKillerAttribute_NullMutationType_ShouldThrowArgumentNullException()
-    {
-        // Arrange & Act
-        var act = () => new MutationKillerAttribute(null!);
-
-        // Assert
-        var ex = Should.Throw<ArgumentNullException>(act);
-        ex.ParamName.ShouldBe("mutationType");
-    }
-
-    [Fact]
-    public void MutationKillerAttribute_EmptyMutationType_ShouldThrowArgumentException()
-    {
-        // Arrange & Act
-        var act = () => new MutationKillerAttribute(string.Empty);
-
-        // Assert
-        var ex = Should.Throw<ArgumentException>(act);
-        ex.ParamName.ShouldBe("mutationType");
-    }
-
-    [Fact]
-    public void MutationKillerAttribute_WhitespaceMutationType_ShouldThrowArgumentException()
-    {
-        // Arrange & Act
-        var act = () => new MutationKillerAttribute("   ");
-
-        // Assert
-        var ex = Should.Throw<ArgumentException>(act);
-        ex.ParamName.ShouldBe("mutationType");
-    }
-
-    [Theory]
-    [InlineData("\t")]
-    [InlineData("\n")]
-    [InlineData("\r\n")]
-    [InlineData("  \t  ")]
-    public void MutationKillerAttribute_VariousWhitespace_ShouldThrowArgumentException(string whitespace)
-    {
-        // Arrange & Act
-        var act = () => new MutationKillerAttribute(whitespace);
-
-        // Assert
-        Should.Throw<ArgumentException>(act);
-    }
-
-    #endregion
-
     #region Edge Cases
 
     [Fact]

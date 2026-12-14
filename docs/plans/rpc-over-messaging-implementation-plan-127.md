@@ -844,9 +844,9 @@ Per-file targets (new files, no baseline; manifest rows are written in the pull 
 | NATS `ServiceCollectionExtensions.cs` (7) | 85 | 55 | 0 | 0 | 0 | Manifest targets unchanged; guard `NATSRpcGuardTests` |
 | Kafka `ServiceCollectionExtensions.cs` (8) | 95 | 38 | 0 | 0 | 0 | Manifest targets unchanged; guard `KafkaRpcGuardTests` |
 | Azure Service Bus `ServiceCollectionExtensions.cs` (9) | 95 | 95 | 0 | 0 | 90 | Manifest targets unchanged; guard `AzureServiceBusRpcGuardTests` |
-| Amazon SQS `ServiceCollectionExtensions.cs` (10) | 80 | 30 | 0 | 0 | 55 | Integration target unchanged; unit and guard added for the new method (`AmazonSQSRpcGuardTests`) |
+| Amazon SQS `ServiceCollectionExtensions.cs` (10) | 85 | 30 | 0 | 0 | 55 | Integration target unchanged; unit and guard added for the new method (`AmazonSQSRpcGuardTests`) |
 | Redis.PubSub `ServiceCollectionExtensions.cs` (11) | 80 | 4 | 0 | 0 | 95 | Manifest targets unchanged; guard `RedisPubSubRpcGuardTests` |
-| MQTT and InMemory `ServiceCollectionExtensions.cs` (12, 5) | 80 | 30 | 0 | 0 | 0 | No per-file target today; set here with the DI test and guard `MQTTRpcGuardTests`, `InMemoryRpcGuardTests` |
+| MQTT and InMemory `ServiceCollectionExtensions.cs` (12, 5) | 85 | 30 | 0 | 0 | 0 | No per-file target today; set here with the DI test and guard `MQTTRpcGuardTests`, `InMemoryRpcGuardTests` |
 | `RabbitMQMessagePublisher.cs` (15, edit) | 95 | 20 | 0 | 0 | 0 | Manifest targets unchanged after the stub is removed |
 | `NATSMessagePublisher.cs` (16, edit) | 95 | 15 | 0 | 0 | 30 | Manifest targets unchanged after the method is removed |
 | `ResilientMessageRpcClient.cs` (13) | 90 | 25 | 0 | 0 | 0 | Guard `ResilientRpcGuardTests` |

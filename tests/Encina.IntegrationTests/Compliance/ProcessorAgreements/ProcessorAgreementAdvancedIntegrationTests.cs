@@ -320,6 +320,39 @@ public sealed class ProcessorAgreementAdvancedIntegrationTests
 
     #endregion
 
+    #region Expired DPAs (#4728)
+
+    [Fact]
+    public async Task DPAService_ExpiredDPAInMarten_IsReportedAsExpiredUntilAValidOneIsSigned()
+    {
+        // Arrange: the lookup query runs against the real read model store
+        using var provider = BuildServiceProvider(ambientTenantId: "t-expired");
+        using var scope = provider.CreateScope();
+        var processors = scope.ServiceProvider.GetRequiredService<IProcessorService>();
+        var registered = await processors.RegisterProcessorAsync(
+            "ExpiredProc", "DE", null, null, 0, SubProcessorAuthorizationType.Specific, "t-expired");
+        var processorId = registered.Match(id => id, _ => throw new InvalidOperationException("Register failed"));
+        var dpas = scope.ServiceProvider.GetRequiredService<IDPAService>();
+        (await dpas.ExecuteDPAAsync(
+            processorId, FullyCompliantTerms(), true, ["processing"],
+            DateTimeOffset.UtcNow.AddYears(-2), DateTimeOffset.UtcNow.AddDays(-1))).IsRight.ShouldBeTrue();
+
+        // Act
+        var active = await dpas.GetActiveDPAByProcessorIdAsync(processorId);
+        var hasValid = await dpas.HasValidDPAAsync(processorId);
+        (await dpas.ExecuteDPAAsync(
+            processorId, FullyCompliantTerms(), true, ["processing"],
+            DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddYears(1))).IsRight.ShouldBeTrue();
+        var hasValidAfterSigning = await dpas.HasValidDPAAsync(processorId);
+
+        // Assert
+        active.Match(_ => "<right>", e => e.GetCode().IfNone("")).ShouldBe(ProcessorAgreementErrors.DPAExpiredCode);
+        hasValid.Match(valid => valid, _ => true).ShouldBeFalse();
+        hasValidAfterSigning.Match(valid => valid, _ => false).ShouldBeTrue();
+    }
+
+    #endregion
+
     #region ProcessorValidationPipelineBehavior with Real Services
 
     [Fact]

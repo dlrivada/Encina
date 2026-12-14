@@ -9,31 +9,18 @@ namespace Encina.GuardTests.Messaging;
 
 /// <summary>
 /// Guard tests for the public non-nullable <see cref="EncinaError"/> parameters of Encina.Messaging (#4561).
-/// <c>default(EncinaError)</c> is an empty value while <see cref="EncinaError"/> is a value type, so the guard
-/// only has something to reject once it is a reference type: each test asserts the throw for a reference
-/// type and the accepted empty value for a value type, so it holds on both shapes.
+/// <see cref="EncinaError"/> is a reference type, so a null error is rejected with an
+/// <see cref="ArgumentNullException"/> naming the parameter.
 /// </summary>
 public class ErrorParameterGuardTests
 {
-    private static readonly bool ErrorIsReferenceType = !typeof(EncinaError).IsValueType;
-
-    // A null error on the reference shape; the empty value on the value-type shape.
-    private static EncinaError AbsentError => default!;
+    private static EncinaError AbsentError => null!;
 
     private static void AssertRejectsAbsentError(Action act, string paramName)
-    {
-        if (ErrorIsReferenceType)
-        {
-            Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe(paramName);
-        }
-        else
-        {
-            Should.NotThrow(act);
-        }
-    }
+        => Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe(paramName);
 
     [Fact]
-    public void RecordFailedAttempt_AbsentError_RejectsOnReferenceType()
+    public void RecordFailedAttempt_AbsentError_Rejects()
     {
         var context = new RecoverabilityContext();
 
@@ -55,7 +42,7 @@ public class ErrorParameterGuardTests
     }
 
     [Fact]
-    public void ScatterExecutionResultFailure_AbsentError_RejectsOnReferenceType()
+    public void ScatterExecutionResultFailure_AbsentError_Rejects()
     {
         var now = DateTime.UtcNow;
 
@@ -87,59 +74,27 @@ public class ErrorParameterGuardTests
         => new(error, null, DeadLetterSourcePatterns.Outbox, 1, DateTime.UtcNow);
 
     [Fact]
-    public async Task AddAsync_AbsentContextError_RejectsOnReferenceType()
+    public async Task AddAsync_AbsentContextError_Rejects()
     {
         var sut = CreateOrchestrator();
 
-        if (ErrorIsReferenceType)
-        {
-            var ex = await Should.ThrowAsync<ArgumentNullException>(
-                () => sut.AddAsync(new object(), ContextWith(AbsentError)));
-            ex.ParamName.ShouldBe("context.Error");
-        }
-        else
-        {
-            // A default struct is a valid empty error: the guard does not reject it (the unconfigured store
-            // substitute may fail later, which is not the guard).
-            await AssertNotRejectedByGuard(() => sut.AddAsync(new object(), ContextWith(AbsentError)));
-        }
+        var ex = await Should.ThrowAsync<ArgumentNullException>(
+            () => sut.AddAsync(new object(), ContextWith(AbsentError)));
+        ex.ParamName.ShouldBe("context.Error");
     }
 
     [Fact]
-    public async Task AddSerializedAsync_AbsentContextError_RejectsOnReferenceType()
+    public async Task AddSerializedAsync_AbsentContextError_Rejects()
     {
         var sut = CreateOrchestrator();
 
-        if (ErrorIsReferenceType)
-        {
-            var ex = await Should.ThrowAsync<ArgumentNullException>(
-                () => sut.AddSerializedAsync("T", "{}", ContextWith(AbsentError)));
-            ex.ParamName.ShouldBe("context.Error");
-        }
-        else
-        {
-            await AssertNotRejectedByGuard(() => sut.AddSerializedAsync("T", "{}", ContextWith(AbsentError)));
-        }
-    }
-
-    private static async Task AssertNotRejectedByGuard(Func<Task> act)
-    {
-        try
-        {
-            await act();
-        }
-        catch (ArgumentNullException ex)
-        {
-            ex.ParamName.ShouldNotBe("Error");
-        }
-        catch (Exception)
-        {
-            // Any other failure comes from the unconfigured substitutes, past the guard.
-        }
+        var ex = await Should.ThrowAsync<ArgumentNullException>(
+            () => sut.AddSerializedAsync("T", "{}", ContextWith(AbsentError)));
+        ex.ParamName.ShouldBe("context.Error");
     }
 
     [Fact]
-    public void IsRetryable_AbsentError_RejectsOnReferenceType()
+    public void IsRetryable_AbsentError_Rejects()
     {
         AssertRejectsAbsentError(() => DeadLetterSourceCapture.IsRetryable(AbsentError), "error");
     }

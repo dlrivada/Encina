@@ -157,21 +157,21 @@ Working rules that make the cost predictable: the main session specifies, decide
 
 ## 6. The local AI
 
-Reference setup: llama.cpp `llama-server` serving Qwen 3.8 27B (Unsloth `UD-Q4_K_XL` GGUF, about 16 GB) with CUDA; opencode as the agent orchestrator; a small C# script for direct calls. Verified on Windows 11 with an RTX 4090; the limits below were measured, not assumed (`ai-task-routing.md` §2.1).
+Reference setup: llama.cpp `llama-server` (the llama.cpp-next build, which supports DFlash speculative decoding) serving Muse Glimmer 30B (`Q4_K_M` GGUF, about 16 GB, plus a 1.5 GB DFlash drafter) with CUDA; opencode as the agent orchestrator; a small C# script for direct calls. Verified on Windows 11 with an RTX 4090. The model was chosen by a blind A/B on 2026-12-08, recorded in [`local-ai-model-selection-2026-12.md`](local-ai-model-selection-2026-12.md); the limits below were measured on the previous model, Qwen 3.8 27B, and are still the safe assumption (`ai-task-routing.md` §2.1).
 
 ### 6.1 Server (1 to 3 h, dominated by build and download)
 
-1. Get llama.cpp: build from source with CUDA (`cmake -B build -DGGML_CUDA=ON && cmake --build build --config Release`) or download a CUDA release build. On Windows the CUDA runtime DLLs must be on `PATH`; a `STATUS_DLL_NOT_FOUND` exit means they are not.
+1. Get llama.cpp. The current model needs DFlash support: the selection run used llama.cpp master of 2026-12-07, commit `8387d233a5c1024f236c53ce6d9dea8087deb535` (build 13063) or later; check that `llama-server --help` lists `--spec-type draft-dflash`. Build from source with CUDA (`cmake -B build -DGGML_CUDA=ON && cmake --build build --config Release`) or download a CUDA release build. On Windows the CUDA runtime DLLs must be on `PATH`; a `STATUS_DLL_NOT_FOUND` exit means they are not.
 2. Download the GGUF manually (the `-hf` downloader needs an OpenSSL build). Put it under a models folder.
 3. Start the server from a terminal you can watch (tokens per second and per-request token counts are printed there):
 
 ```powershell
-.\llama-server.exe -m <models>\Qwen3.8-27B-UD-Q4_K_XL.gguf --alias qwen3.8-27b --no-mmproj -c 49152 -fa on -ctk q8_0 -ctv q8_0 -b 256 -ub 128 -np 1 --spec-type draft-mtp --spec-draft-n-max 4 --jinja --no-reasoning-preserve --temp 1.0 --top-k 20 --top-p 0.95 --min-p 0.0 -n 8192 --host 127.0.0.1 --port 8080
+.\llama-server.exe -m <models>\Muse-Glimmer-30B-GGUF\Muse-Glimmer-30B-KQuant-17GB-Q4_K_M.gguf --alias muse-glimmer-30b -ngl 99 -c 32768 -fa on -ctk q8_0 -ctv q8_0 -np 1 --jinja --chat-template-kwargs '{"reasoning_strength":"low"}' --spec-type draft-dflash -md <models>\Muse-Glimmer-30B-GGUF\dflash-Muse-Glimmer-30B-Q4_K_M.gguf -ngld 99 --temp 1.0 --top-p 0.95 --top-k 64 -n 8192 --host 127.0.0.1 --port 8080
 ```
 
-Flags that matter: `-c 49152` is the safe context for 24 GB; `-np 1` means one request at a time (scripts must not run in parallel); `--spec-draft-n-max 4` was the measured optimum for MTP speculative decoding (roughly 1.8× to 2× generation speed); the q8_0 KV cache showed no quality loss. Done when `Invoke-RestMethod http://127.0.0.1:8080/health` returns `status: ok`.
+Flags that matter: `-c 32768` with the q8_0 KV cache and the drafter uses about 22.6 GB of VRAM on a 24 GB card; `-np 1` means one request at a time (scripts must not run in parallel); `--spec-type draft-dflash` with `-md` and `-ngld 99` loads the DFlash drafter, which needs a llama.cpp build that supports it; `--chat-template-kwargs '{"reasoning_strength":"low"}'` keeps the reasoning short. Done when `Invoke-RestMethod http://127.0.0.1:8080/health` returns `status: ok`.
 
-4. Disable "thinking" per request, not in the template: the direct-call script sends `chat_template_kwargs: { enable_thinking: false }`; in opencode set `extraBody.chat_template_kwargs.enable_thinking=false` on the provider. Reasoning blocks otherwise consume the context in agentic use.
+4. Muse Glimmer always reasons: its thinking cannot be switched off, only reduced with `reasoning_strength`, and `-n 8192` leaves room for it (a small `max_tokens` can return an empty `content`). The direct-call script still sends `chat_template_kwargs: { enable_thinking: false }`, which the model ignores harmlessly, and `llama-server` answers with its single model whatever name the request carries.
 
 ### 6.2 Direct calls with a usage ledger (10 min)
 
@@ -185,10 +185,10 @@ Keep `artifacts/local-ai/ledger.csv` (written by the script) and a `ledger-notes
 
 ### 6.3 Agentic runs with opencode (30 min)
 
-Install opencode 1.18.31 or later (older versions loop on context overflow). Configure a provider for the server (OpenAI-compatible, base URL `http://127.0.0.1:8080/v1`, no key, model `qwen3.8-27b`) in your global opencode config; the repository ships `opencode.json` (default model), `.opencode/agents/` (`encina-docs`, `encina-review`, `encina-test`) and `.opencode/skills/` (`cross-cutting-check`, `eventid-allocation`, `provider-coherence`, `release-checklist`, `test-workflow`). Launch a bounded task on its own worktree:
+Install opencode 1.18.31 or later (older versions loop on context overflow). Configure a provider for the server (OpenAI-compatible, base URL `http://127.0.0.1:8080/v1`, no key, model `muse-glimmer-30b`) in your global opencode config; the repository ships `opencode.json` (the same provider and the default model `llamacpp/muse-glimmer-30b`), `.opencode/agents/` (`encina-docs`, `encina-review`, `encina-test`) and `.opencode/skills/` (`cross-cutting-check`, `eventid-allocation`, `provider-coherence`, `release-checklist`, `test-workflow`). Launch a bounded task on its own worktree:
 
 ```powershell
-opencode run -m llamacpp/qwen3.8-27b --agent encina-test --dir <worktree> "<one-line instruction>" -f <brief.md>
+opencode run -m llamacpp/muse-glimmer-30b --agent encina-test --dir <worktree> "<one-line instruction>" -f <brief.md>
 ```
 
 The message goes before `-f` or it is swallowed. On Windows launch it through `cmd /c opencode.cmd …` when you need it detached, and kill leftover `opencode` processes after the run.

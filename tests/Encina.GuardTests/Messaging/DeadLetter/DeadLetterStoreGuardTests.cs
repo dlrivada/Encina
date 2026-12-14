@@ -38,8 +38,9 @@ using MongoStore = Encina.MongoDB.DeadLetter.DeadLetterStoreMongoDB;
 namespace Encina.GuardTests.Messaging.DeadLetter;
 
 /// <summary>
-/// Argument rules every persistent <see cref="IDeadLetterStore"/> enforces before any I/O. The stores are
-/// built over unopened connections, so a violation that reached the database would fail differently.
+/// Argument rules every persistent <see cref="IDeadLetterStore"/> enforces before any I/O, with the
+/// <see cref="ArgumentException.ParamName"/> of each check. The stores are built over unopened connections,
+/// so a violation that reached the database would fail differently.
 /// </summary>
 public abstract class DeadLetterStoreGuardTests
 {
@@ -48,42 +49,67 @@ public abstract class DeadLetterStoreGuardTests
 
     [Fact]
     public async Task AddAsync_NullMessage_ThrowsArgumentNullException()
-        => await Should.ThrowAsync<ArgumentNullException>(() => CreateStore().AddAsync(null!));
+        => (await Should.ThrowAsync<ArgumentNullException>(() => CreateStore().AddAsync(null!))).ParamName.ShouldBe("message");
 
     [Fact]
-    public async Task GetAsync_EmptyId_ThrowsArgumentException()
-        => await Should.ThrowAsync<ArgumentException>(() => CreateStore().GetAsync(Guid.Empty));
+    public async Task AddAsync_NullSourceMessageId_ThrowsArgumentNullException()
+        => (await Should.ThrowAsync<ArgumentNullException>(() => CreateStore().AddAsync(MessageWithSource(null))))
+            .ParamName.ShouldBe("message.SourceMessageId");
+
+    [Fact]
+    public async Task AddAsync_EmptySourceMessageId_ThrowsArgumentException()
+        => (await Should.ThrowAsync<ArgumentException>(() => CreateStore().AddAsync(MessageWithSource(string.Empty))))
+            .ParamName.ShouldBe("message.SourceMessageId");
+
+    [Fact]
+    public async Task Operations_EmptyMessageId_ThrowArgumentOutOfRangeException()
+    {
+        var store = CreateStore();
+        Func<Task>[] operations =
+        [
+            () => store.GetAsync(Guid.Empty),
+            () => store.TryClaimForReplayAsync(Guid.Empty, DateTime.UnixEpoch),
+            () => store.MarkAsReplayedAsync(Guid.Empty, "replay.succeeded"),
+            () => store.DeleteAsync(Guid.Empty)
+        ];
+
+        foreach (var operation in operations)
+        {
+            (await Should.ThrowAsync<ArgumentOutOfRangeException>(operation)).ParamName.ShouldBe("messageId");
+        }
+    }
 
     [Theory]
-    [InlineData(-1, 10)]
-    [InlineData(0, 0)]
-    [InlineData(0, -5)]
-    [InlineData(0, DeadLetterStoreLimits.MaxPageSize + 1)]
-    public async Task GetMessagesAsync_SkipOrTakeOutOfRange_ThrowsArgumentOutOfRangeException(int skip, int take)
-        => await Should.ThrowAsync<ArgumentOutOfRangeException>(() => CreateStore().GetMessagesAsync(null, skip, take));
+    [InlineData(-1, 10, "skip")]
+    [InlineData(0, 0, "take")]
+    [InlineData(0, -5, "take")]
+    [InlineData(0, DeadLetterStoreLimits.MaxPageSize + 1, "take")]
+    public async Task GetMessagesAsync_SkipOrTakeOutOfRange_ThrowsArgumentOutOfRangeException(int skip, int take, string paramName)
+        => (await Should.ThrowAsync<ArgumentOutOfRangeException>(() => CreateStore().GetMessagesAsync(null, skip, take)))
+            .ParamName.ShouldBe(paramName);
 
     [Fact]
-    public async Task TryClaimForReplayAsync_EmptyId_ThrowsArgumentException()
-        => await Should.ThrowAsync<ArgumentException>(() => CreateStore().TryClaimForReplayAsync(Guid.Empty, DateTime.UtcNow));
-
-    [Fact]
-    public async Task MarkAsReplayedAsync_EmptyId_ThrowsArgumentException()
-        => await Should.ThrowAsync<ArgumentException>(() => CreateStore().MarkAsReplayedAsync(Guid.Empty, "replay.succeeded"));
+    public async Task MarkAsReplayedAsync_NullOutcome_ThrowsArgumentNullException()
+        => (await Should.ThrowAsync<ArgumentNullException>(() => CreateStore().MarkAsReplayedAsync(Guid.NewGuid(), null!)))
+            .ParamName.ShouldBe("replayResult");
 
     [Theory]
-    [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public async Task MarkAsReplayedAsync_BlankOutcome_ThrowsArgumentException(string? replayResult)
-        => await Should.ThrowAsync<ArgumentException>(() => CreateStore().MarkAsReplayedAsync(Guid.NewGuid(), replayResult!));
-
-    [Fact]
-    public async Task DeleteAsync_EmptyId_ThrowsArgumentException()
-        => await Should.ThrowAsync<ArgumentException>(() => CreateStore().DeleteAsync(Guid.Empty));
+    public async Task MarkAsReplayedAsync_BlankOutcome_ThrowsArgumentException(string replayResult)
+        => (await Should.ThrowAsync<ArgumentException>(() => CreateStore().MarkAsReplayedAsync(Guid.NewGuid(), replayResult)))
+            .ParamName.ShouldBe("replayResult");
 
     [Fact]
     public async Task DeleteManyAsync_NullFilter_ThrowsArgumentNullException()
-        => await Should.ThrowAsync<ArgumentNullException>(() => CreateStore().DeleteManyAsync(null!));
+        => (await Should.ThrowAsync<ArgumentNullException>(() => CreateStore().DeleteManyAsync(null!))).ParamName.ShouldBe("filter");
+
+    private static IDeadLetterMessage MessageWithSource(string? sourceMessageId)
+    {
+        var message = Substitute.For<IDeadLetterMessage>();
+        message.SourceMessageId.Returns(sourceMessageId!);
+        return message;
+    }
 
     internal static DeadLetterData SampleData() => new(
         Id: Guid.NewGuid(),
@@ -98,88 +124,84 @@ public abstract class DeadLetterStoreGuardTests
         ExpiresAtUtc: null);
 }
 
-public sealed class AdoSqlServerDeadLetterStoreGuardTests : DeadLetterStoreGuardTests
+/// <summary>The ADO.NET and Dapper stores share the constructor checks of the connection and the table name.</summary>
+public abstract class SqlDeadLetterStoreGuardTests : DeadLetterStoreGuardTests
 {
-    protected override IDeadLetterStore CreateStore() => new AdoSqlServerStore(new SqlConnection());
+    /// <summary>Builds the provider's store with the given constructor arguments.</summary>
+    protected abstract IDeadLetterStore Construct(System.Data.IDbConnection connection, string tableName);
+
+    /// <summary>An unopened connection of the provider.</summary>
+    protected abstract System.Data.IDbConnection CreateConnection();
+
+    protected override IDeadLetterStore CreateStore() => Construct(CreateConnection(), "DeadLetterMessages");
 
     [Fact]
-    public void Constructor_NullConnection_Throws() => Should.Throw<ArgumentNullException>(() => new AdoSqlServerStore(null!));
+    public void Constructor_NullConnection_Throws()
+        => Should.Throw<ArgumentNullException>(() => Construct(null!, "DeadLetterMessages")).ParamName.ShouldBe("connection");
 
     [Fact]
-    public void Constructor_NonDbConnection_Throws() => Should.Throw<ArgumentException>(() => new AdoSqlServerStore(Substitute.For<System.Data.IDbConnection>()));
+    public void Constructor_NonDbConnection_Throws()
+        => Should.Throw<ArgumentException>(() => Construct(Substitute.For<System.Data.IDbConnection>(), "DeadLetterMessages"))
+            .ParamName.ShouldBe("connection");
 
     [Fact]
-    public void Constructor_InvalidTableName_Throws() => Should.Throw<ArgumentException>(() => new AdoSqlServerStore(new SqlConnection(), "bad name; drop"));
+    public void Constructor_NullTableName_Throws()
+        => Should.Throw<ArgumentNullException>(() => Construct(CreateConnection(), null!)).ParamName.ShouldBe("tableName");
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("bad name; drop")]
+    public void Constructor_InvalidTableName_Throws(string tableName)
+        => Should.Throw<ArgumentException>(() => Construct(CreateConnection(), tableName)).ParamName.ShouldBe("tableName");
 }
 
-public sealed class AdoPostgreSqlDeadLetterStoreGuardTests : DeadLetterStoreGuardTests
+public sealed class AdoSqlServerDeadLetterStoreGuardTests : SqlDeadLetterStoreGuardTests
 {
-    protected override IDeadLetterStore CreateStore() => new AdoPostgreSqlStore(new NpgsqlConnection());
+    protected override System.Data.IDbConnection CreateConnection() => new SqlConnection();
 
-    [Fact]
-    public void Constructor_NullConnection_Throws() => Should.Throw<ArgumentNullException>(() => new AdoPostgreSqlStore(null!));
-
-    [Fact]
-    public void Constructor_NonDbConnection_Throws() => Should.Throw<ArgumentException>(() => new AdoPostgreSqlStore(Substitute.For<System.Data.IDbConnection>()));
-
-    [Fact]
-    public void Constructor_InvalidTableName_Throws() => Should.Throw<ArgumentException>(() => new AdoPostgreSqlStore(new NpgsqlConnection(), "bad name; drop"));
+    protected override IDeadLetterStore Construct(System.Data.IDbConnection connection, string tableName)
+        => new AdoSqlServerStore(connection, tableName);
 }
 
-public sealed class AdoMySqlDeadLetterStoreGuardTests : DeadLetterStoreGuardTests
+public sealed class AdoPostgreSqlDeadLetterStoreGuardTests : SqlDeadLetterStoreGuardTests
 {
-    protected override IDeadLetterStore CreateStore() => new AdoMySqlStore(new MySqlConnection());
+    protected override System.Data.IDbConnection CreateConnection() => new NpgsqlConnection();
 
-    [Fact]
-    public void Constructor_NullConnection_Throws() => Should.Throw<ArgumentNullException>(() => new AdoMySqlStore(null!));
-
-    [Fact]
-    public void Constructor_NonDbConnection_Throws() => Should.Throw<ArgumentException>(() => new AdoMySqlStore(Substitute.For<System.Data.IDbConnection>()));
-
-    [Fact]
-    public void Constructor_InvalidTableName_Throws() => Should.Throw<ArgumentException>(() => new AdoMySqlStore(new MySqlConnection(), "bad name; drop"));
+    protected override IDeadLetterStore Construct(System.Data.IDbConnection connection, string tableName)
+        => new AdoPostgreSqlStore(connection, tableName);
 }
 
-public sealed class DapperSqlServerDeadLetterStoreGuardTests : DeadLetterStoreGuardTests
+public sealed class AdoMySqlDeadLetterStoreGuardTests : SqlDeadLetterStoreGuardTests
 {
-    protected override IDeadLetterStore CreateStore() => new DapperSqlServerStore(new SqlConnection());
+    protected override System.Data.IDbConnection CreateConnection() => new MySqlConnection();
 
-    [Fact]
-    public void Constructor_NullConnection_Throws() => Should.Throw<ArgumentNullException>(() => new DapperSqlServerStore(null!));
-
-    [Fact]
-    public void Constructor_NonDbConnection_Throws() => Should.Throw<ArgumentException>(() => new DapperSqlServerStore(Substitute.For<System.Data.IDbConnection>()));
-
-    [Fact]
-    public void Constructor_InvalidTableName_Throws() => Should.Throw<ArgumentException>(() => new DapperSqlServerStore(new SqlConnection(), "bad name; drop"));
+    protected override IDeadLetterStore Construct(System.Data.IDbConnection connection, string tableName)
+        => new AdoMySqlStore(connection, tableName);
 }
 
-public sealed class DapperPostgreSqlDeadLetterStoreGuardTests : DeadLetterStoreGuardTests
+public sealed class DapperSqlServerDeadLetterStoreGuardTests : SqlDeadLetterStoreGuardTests
 {
-    protected override IDeadLetterStore CreateStore() => new DapperPostgreSqlStore(new NpgsqlConnection());
+    protected override System.Data.IDbConnection CreateConnection() => new SqlConnection();
 
-    [Fact]
-    public void Constructor_NullConnection_Throws() => Should.Throw<ArgumentNullException>(() => new DapperPostgreSqlStore(null!));
-
-    [Fact]
-    public void Constructor_NonDbConnection_Throws() => Should.Throw<ArgumentException>(() => new DapperPostgreSqlStore(Substitute.For<System.Data.IDbConnection>()));
-
-    [Fact]
-    public void Constructor_InvalidTableName_Throws() => Should.Throw<ArgumentException>(() => new DapperPostgreSqlStore(new NpgsqlConnection(), "bad name; drop"));
+    protected override IDeadLetterStore Construct(System.Data.IDbConnection connection, string tableName)
+        => new DapperSqlServerStore(connection, tableName);
 }
 
-public sealed class DapperMySqlDeadLetterStoreGuardTests : DeadLetterStoreGuardTests
+public sealed class DapperPostgreSqlDeadLetterStoreGuardTests : SqlDeadLetterStoreGuardTests
 {
-    protected override IDeadLetterStore CreateStore() => new DapperMySqlStore(new MySqlConnection());
+    protected override System.Data.IDbConnection CreateConnection() => new NpgsqlConnection();
 
-    [Fact]
-    public void Constructor_NullConnection_Throws() => Should.Throw<ArgumentNullException>(() => new DapperMySqlStore(null!));
+    protected override IDeadLetterStore Construct(System.Data.IDbConnection connection, string tableName)
+        => new DapperPostgreSqlStore(connection, tableName);
+}
 
-    [Fact]
-    public void Constructor_NonDbConnection_Throws() => Should.Throw<ArgumentException>(() => new DapperMySqlStore(Substitute.For<System.Data.IDbConnection>()));
+public sealed class DapperMySqlDeadLetterStoreGuardTests : SqlDeadLetterStoreGuardTests
+{
+    protected override System.Data.IDbConnection CreateConnection() => new MySqlConnection();
 
-    [Fact]
-    public void Constructor_InvalidTableName_Throws() => Should.Throw<ArgumentException>(() => new DapperMySqlStore(new MySqlConnection(), "bad name; drop"));
+    protected override IDeadLetterStore Construct(System.Data.IDbConnection connection, string tableName)
+        => new DapperMySqlStore(connection, tableName);
 }
 
 public sealed class EntityFrameworkDeadLetterStoreGuardTests : DeadLetterStoreGuardTests
@@ -187,10 +209,12 @@ public sealed class EntityFrameworkDeadLetterStoreGuardTests : DeadLetterStoreGu
     protected override IDeadLetterStore CreateStore() => new EfStore(new DbContext(new DbContextOptions<DbContext>()));
 
     [Fact]
-    public void Constructor_NullDbContext_Throws() => Should.Throw<ArgumentNullException>(() => new EfStore(null!));
+    public void Constructor_NullDbContext_Throws()
+        => Should.Throw<ArgumentNullException>(() => new EfStore(null!)).ParamName.ShouldBe("dbContext");
 
     [Fact]
-    public void Configuration_NullBuilder_Throws() => Should.Throw<ArgumentNullException>(() => new EfConfiguration(null).Configure(null!));
+    public void Configuration_NullBuilder_Throws()
+        => Should.Throw<ArgumentNullException>(() => new EfConfiguration(null).Configure(null!)).ParamName.ShouldBe("builder");
 }
 
 public sealed class MongoDbDeadLetterStoreGuardTests : DeadLetterStoreGuardTests
@@ -204,15 +228,18 @@ public sealed class MongoDbDeadLetterStoreGuardTests : DeadLetterStoreGuardTests
 
     [Fact]
     public void Constructor_NullClient_Throws()
-        => Should.Throw<ArgumentNullException>(() => new MongoStore(null!, Options.Create(new EncinaMongoDbOptions()), NullLogger<MongoStore>.Instance));
+        => Should.Throw<ArgumentNullException>(() => new MongoStore(null!, Options.Create(new EncinaMongoDbOptions()), NullLogger<MongoStore>.Instance))
+            .ParamName.ShouldBe("mongoClient");
 
     [Fact]
     public void Constructor_NullOptions_Throws()
-        => Should.Throw<ArgumentNullException>(() => new MongoStore(Substitute.For<IMongoClient>(), null!, NullLogger<MongoStore>.Instance));
+        => Should.Throw<ArgumentNullException>(() => new MongoStore(Substitute.For<IMongoClient>(), null!, NullLogger<MongoStore>.Instance))
+            .ParamName.ShouldBe("options");
 
     [Fact]
     public void Constructor_NullLogger_Throws()
-        => Should.Throw<ArgumentNullException>(() => new MongoStore(Substitute.For<IMongoClient>(), Options.Create(new EncinaMongoDbOptions()), null!));
+        => Should.Throw<ArgumentNullException>(() => new MongoStore(Substitute.For<IMongoClient>(), Options.Create(new EncinaMongoDbOptions()), null!))
+            .ParamName.ShouldBe("logger");
 }
 
 /// <summary>The dead letter health check rejects a null store and answers for a healthy empty queue.</summary>
@@ -258,7 +285,7 @@ public sealed class DeadLetterMessageFactoryGuardTests
     public void Create_NullData_ThrowsArgumentNullException(string provider, IDeadLetterMessageFactory factory)
     {
         provider.ShouldNotBeNullOrEmpty();
-        Should.Throw<ArgumentNullException>(() => factory.Create(null!));
+        Should.Throw<ArgumentNullException>(() => factory.Create(null!)).ParamName.ShouldBe("data");
     }
 
     [Theory]

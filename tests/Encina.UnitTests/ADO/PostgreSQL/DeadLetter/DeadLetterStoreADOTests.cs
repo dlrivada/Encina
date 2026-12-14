@@ -2,6 +2,7 @@ using System.Data.Common;
 using Encina.Messaging.DeadLetter;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Time.Testing;
+using static Encina.UnitTests.Messaging.DeadLetter.DeadLetterStoreAssertions;
 using Store = global::Encina.ADO.PostgreSQL.DeadLetter.DeadLetterStoreADO;
 using StoreMessage = global::Encina.ADO.PostgreSQL.DeadLetter.DeadLetterMessage;
 
@@ -77,16 +78,20 @@ public sealed class DeadLetterStoreADOTests : IAsyncDisposable
         stored.ReplayResult.ShouldBeNull();
     }
 
-    [Fact]
-    public async Task AddAsync_CustomTableName_UsesThatTable()
+    // "Order" is a reserved word: a store that did not quote "main.Order" would send a statement that does not
+    // parse, and one that did not trim the brackets of "[main].[Order]" would name a table that does not exist.
+    [Theory]
+    [InlineData("main.Order")]
+    [InlineData("[main].[Order]")]
+    public async Task AddAsync_CustomTableName_QuotesEveryPart(string tableName)
     {
-        var store = await CreateStoreAsync(tableName: "main.CustomLetters");
+        var store = await CreateStoreAsync(tableName: tableName);
         var message = Message("a", "Outbox", Now);
 
         Right(await store.AddAsync(message)).ShouldBeTrue();
 
         await using var count = _connection.CreateCommand();
-        count.CommandText = "SELECT COUNT(*) FROM CustomLetters";
+        count.CommandText = "SELECT COUNT(*) FROM \"Order\"";
         ((long)(await count.ExecuteScalarAsync())!).ShouldBe(1);
     }
 
@@ -318,16 +323,6 @@ public sealed class DeadLetterStoreADOTests : IAsyncDisposable
         CodeOf(await store.GetCountAsync()).ShouldBe(DeadLetterErrorCodes.QueryFailed);
     }
 
-    private static string CodeOf<T>(Either<EncinaError, T> result)
-        => result.Match(
-            Right: _ => throw new InvalidOperationException("Expected a Left result."),
-            Left: error => error.GetCode().IfNone(string.Empty));
-
-    private static T Right<T>(Either<EncinaError, T> result)
-        => result.Match(
-            Right: value => value,
-            Left: error => throw new InvalidOperationException("Expected a Right result: " + error.GetCode().IfNone(string.Empty)));
-
     private static StoreMessage Message(string sourceMessageId, string sourcePattern, DateTime deadLetteredAtUtc) => new()
     {
         Id = Guid.NewGuid(),
@@ -372,7 +367,7 @@ public sealed class DeadLetterStoreADOTests : IAsyncDisposable
         }
 
         await using var create = _connection.CreateCommand();
-        create.CommandText = $@"CREATE TABLE IF NOT EXISTS {tableName.Split('.')[^1]} (
+        create.CommandText = $@"CREATE TABLE IF NOT EXISTS ""{tableName.Split('.')[^1].Trim('[', ']')}"" (
             Id TEXT PRIMARY KEY, RequestType TEXT NOT NULL, RequestContent TEXT NOT NULL, ErrorCode TEXT NOT NULL,
             ExceptionType TEXT NULL, ExceptionStackTrace TEXT NULL, CorrelationId TEXT NULL,
             SourcePattern TEXT NOT NULL, SourceMessageId TEXT NOT NULL, TenantId TEXT NULL,
@@ -383,10 +378,4 @@ public sealed class DeadLetterStoreADOTests : IAsyncDisposable
 
         return new Store(_connection, tableName, _time);
     }
-}
-
-internal static class OptionTestExtensions
-{
-    public static T ShouldBeSome<T>(this LanguageExt.Option<T> option)
-        => option.Match(Some: value => value, None: () => throw new ShouldAssertException("Expected Some but was None."));
 }

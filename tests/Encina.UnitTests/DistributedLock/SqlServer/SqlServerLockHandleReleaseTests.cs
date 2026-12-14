@@ -33,7 +33,7 @@ public sealed class SqlServerLockHandleReleaseTests
         // Assert
         handle.IsReleased.ShouldBeTrue();
         var entry = logger.Collector.GetSnapshot().Single(r => r.Level == LogLevel.Warning);
-        entry.Id.Id.ShouldBe(3804);
+        entry.Id.Id.ShouldBe(30304);
         entry.Message.ShouldContain("resource: resource ");
         entry.Message.ShouldContain(nameof(InvalidOperationException));
         entry.Exception.ShouldNotBeNull();

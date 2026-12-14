@@ -89,6 +89,28 @@ public sealed class DefaultDPAServiceRegressionTests
         CodeOf(result).ShouldBe("store.down");
     }
 
+    /// <summary>
+    /// Regression test of #4728: an expired DPA used to be filtered out by the query and reported as
+    /// <c>processor.dpa_missing</c>. The store stub applies the service's own query predicate.
+    /// </summary>
+    [Fact]
+    public async Task ExpiredDPA_IsReportedAsExpiredNotMissingAndIsNeverValid()
+    {
+        // Arrange
+        var expired = Dpa(TenantA);
+        expired.ExpiresAtUtc = DateTimeOffset.UnixEpoch.AddDays(1);
+        UseStore(expired);
+        var service = Resolve(TenantA, withTenancy: true);
+
+        // Act
+        var active = await service.GetActiveDPAByProcessorIdAsync(expired.ProcessorId);
+        var hasValid = await service.HasValidDPAAsync(expired.ProcessorId);
+
+        // Assert
+        CodeOf(active).ShouldBe(ProcessorAgreementErrors.DPAExpiredCode);
+        hasValid.Match(Right: valid => valid, Left: _ => true).ShouldBeFalse();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -663,10 +663,10 @@ Per-file targets (new files; rows land with their tests; no existing target is l
 | `InMemoryBackpressureSignal.cs` (4) | 90 | 25 | 80 | 0 | 0 | Guard `InMemoryBackpressureGuardTests`; signal suite |
 | Diagnostics (5) | 85 | 0 | 0 | 0 | 0 | Asserted with a listener |
 | `QueueReaderBackpressureSignal.cs` (6) | 90 | 25 | 0 | 0 | 70 | Guard `QueueReaderBackpressureGuardTests`; RabbitMQ run |
-| `Encina.InMemory` `ServiceCollectionExtensions.cs` (4, edit) | 80 | 30 | 0 | 0 | 0 | No per-file target today; set with the DI test and `InMemoryBackpressureGuardTests` |
+| `Encina.InMemory` `ServiceCollectionExtensions.cs` (4, edit) | 85 | 30 | 0 | 0 | 0 | No per-file target today; set with the DI test and `InMemoryBackpressureGuardTests` |
 | RabbitMQ `ServiceCollectionExtensions.cs` (6, edit) | 95 | 45 | 0 | 0 | 0 | Manifest targets unchanged; guard `RabbitMQBackpressureGuardTests` |
 | NATS `ServiceCollectionExtensions.cs` (7, edit) | 85 | 55 | 0 | 0 | 0 | Manifest targets unchanged; guard `NATSBackpressureGuardTests` |
-| Amazon SQS `ServiceCollectionExtensions.cs` (8, edit) | 80 | 30 | 0 | 0 | 55 | Integration target unchanged; unit and guard added (`AmazonSQSBackpressureGuardTests`) |
+| Amazon SQS `ServiceCollectionExtensions.cs` (8, edit) | 85 | 30 | 0 | 0 | 55 | Integration target unchanged; unit and guard added (`AmazonSQSBackpressureGuardTests`) |
 | Kafka `ServiceCollectionExtensions.cs` (9, edit) | 95 | 38 | 0 | 0 | 0 | Manifest targets unchanged; guard `KafkaBackpressureGuardTests` |
 | Azure Service Bus `ServiceCollectionExtensions.cs` (10, edit) | 95 | 95 | 0 | 0 | 90 | Manifest targets unchanged; guard `AzureServiceBusBackpressureGuardTests` |
 | `EncinaRabbitMQOptions.cs`, `EncinaNATSOptions.cs`, `EncinaAmazonSQSOptions.cs`, `EncinaKafkaOptions.cs` (6 to 9, edit) | 80 | 0 | 0 | 0 | 0 | No per-file target today; a settable property, no checked parameter |

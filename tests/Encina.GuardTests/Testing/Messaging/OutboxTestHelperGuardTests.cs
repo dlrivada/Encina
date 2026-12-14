@@ -16,14 +16,14 @@ public class OutboxTestHelperGuardTests : IDisposable
         public void NullStore_Throws()
         {
             Should.Throw<ArgumentNullException>(() =>
-                new OutboxTestHelper(null!, new FakeTimeProvider()));
+                new OutboxTestHelper(null!, new FakeTimeProvider())).ParamName.ShouldBe("store");
         }
 
         [Fact]
         public void NullTimeProvider_Throws()
         {
             Should.Throw<ArgumentNullException>(() =>
-                new OutboxTestHelper(new FakeOutboxStore(), null!));
+                new OutboxTestHelper(new FakeOutboxStore(), null!)).ParamName.ShouldBe("timeProvider");
         }
     }
 
@@ -33,14 +33,14 @@ public class OutboxTestHelperGuardTests : IDisposable
         public void GivenMessages_NullArray_Throws()
         {
             Should.Throw<ArgumentNullException>(() =>
-                _sut.GivenMessages(null!));
+                _sut.GivenMessages(null!)).ParamName.ShouldBe("messages");
         }
 
         [Fact]
         public void GivenPendingMessage_NullNotification_Throws()
         {
             Should.Throw<ArgumentNullException>(() =>
-                _sut.GivenPendingMessage<TestNotification>(null!));
+                _sut.GivenPendingMessage<TestNotification>(null!)).ParamName.ShouldBe("notification");
         }
 
         [Fact]
@@ -64,21 +64,21 @@ public class OutboxTestHelperGuardTests : IDisposable
         public void WhenMessageAdded_NullNotification_Throws()
         {
             Should.Throw<ArgumentNullException>(() =>
-                _sut.WhenMessageAdded<TestNotification>(null!));
+                _sut.WhenMessageAdded<TestNotification>(null!)).ParamName.ShouldBe("notification");
         }
 
         [Fact]
         public void When_NullAction_Throws()
         {
             Should.Throw<ArgumentNullException>(() =>
-                _sut.When((Action<FakeOutboxStore>)null!));
+                _sut.When((Action<FakeOutboxStore>)null!)).ParamName.ShouldBe("action");
         }
 
         [Fact]
         public void WhenAsync_NullAction_Throws()
         {
             Should.Throw<ArgumentNullException>(() =>
-                _sut.WhenAsync(null!));
+                _sut.WhenAsync(null!)).ParamName.ShouldBe("action");
         }
     }
 
@@ -91,7 +91,7 @@ public class OutboxTestHelperGuardTests : IDisposable
                 .WhenMessageAdded(new TestNotification());
 
             Should.Throw<ArgumentNullException>(() =>
-                _sut.ThenOutboxContains<TestNotification>(null!));
+                _sut.ThenOutboxContains<TestNotification>(null!)).ParamName.ShouldBe("predicate");
         }
     }
 

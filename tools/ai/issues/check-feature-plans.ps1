@@ -3,7 +3,9 @@
 # AGENTS.md section 11: a [FEATURE] issue is opened together with its implementation plan. This lists every OPEN
 # [FEATURE] issue created after -Since (default 2026-11-24T00:00Z, the day the rule started) that has
 #   - no docs/plans/*-<issue>.md on origin/main, and
-#   - no open pull request whose files include such a plan.
+#   - no open pull request whose files include such a plan, and
+#   - no parent issue (REST .../issues/<n>/parent, direct parent only) with either of those. A child of a planned
+#     parent is accepted and reported "accepted via parent #<p>"; a missing parent or a failed lookup stays MISSING (#5004).
 # Exit 0 when none is missing or every missing one is still inside the grace period; exit 1 when any is older than
 # -GraceHours (default 24); exit 2 when gh itself fails (nothing was checked).
 #
@@ -65,15 +67,51 @@ try {
         if ($entry.path -match '^docs/plans/[^/]+-implementation-plan-(\d+)\.md$') { $planNumbers[[int]$Matches[1]] = $entry.path }
     }
 
+    # Direct parent of an issue (#5004), once per distinct issue. Returns @{ Parent = <n or $null>; Reason = <text or $null> }.
+    # A 404 means the issue has no parent; any other failure is a failed lookup. Either way the caller reports MISSING.
+    $parentCache = @{}
+    function Get-ParentInfo([int]$Number) {
+        if ($parentCache.ContainsKey($Number)) { return $parentCache[$Number] }
+        $info = @{ Parent = $null; Reason = $null }
+        $out = & gh api "repos/$Repo/issues/$Number/parent" 2>&1
+        $text = ($out | ForEach-Object { "$_" }) -join "`n"
+        if ($LASTEXITCODE -eq 0) {
+            try {
+                $parent = $text | ConvertFrom-Json
+                # A parent in another repository must not match a same-numbered plan here: fail closed.
+                if ($parent.repository_url -and $parent.repository_url -notlike "*/repos/$Repo") { $info.Reason = 'parent lookup failed: parent is in another repository' }
+                elseif ([int]$parent.number -gt 0) { $info.Parent = [int]$parent.number }
+                else { $info.Reason = 'parent lookup failed: unreadable response' }
+            }
+            catch { $info.Reason = 'parent lookup failed: unreadable response' }
+        }
+        elseif ($text -match 'HTTP 404|Not Found') { $info.Reason = 'no parent issue' }
+        else { $info.Reason = "parent lookup failed (exit $LASTEXITCODE)" }
+        $parentCache[$Number] = $info
+        return $info
+    }
+
     $now = [datetime]::UtcNow
     $rows = foreach ($issue in ($features | Sort-Object number)) {
         $n = [int]$issue.number
         $status = $null
+        $note = ''
         if ($planNumbers.ContainsKey($n)) {
             $status = "plan on main ($($planNumbers[$n]))"
         }
         elseif ($planPrByIssue.ContainsKey($n)) {
             $status = "open plan PR #$($planPrByIssue[$n])"
+        }
+        else {
+            # Only the direct parent counts; its plan is looked up by the parent's number, whatever the parent's type.
+            $info = Get-ParentInfo $n
+            if ($info.Parent) {
+                $p = $info.Parent
+                if ($planNumbers.ContainsKey($p)) { $status = "accepted via parent #$p (plan on main $($planNumbers[$p]))" }
+                elseif ($planPrByIssue.ContainsKey($p)) { $status = "accepted via parent #$p (open plan PR #$($planPrByIssue[$p]))" }
+                else { $note = "parent #$p has no plan" }
+            }
+            else { $note = $info.Reason }
         }
         $elapsedHours = ($now - ([datetime]$issue.created_at).ToUniversalTime()).TotalHours
         [pscustomobject]@{
@@ -81,19 +119,20 @@ try {
             AgeHours = [math]::Round($elapsedHours, 1)
             Plan     = if ($status) { $status } else { 'MISSING' }
             Overdue  = (-not $status) -and ($elapsedHours -gt $GraceHours)
+            Note     = $note
             Title    = $issue.title
         }
     }
 
-    $rows | Format-Table Issue, AgeHours, Plan, Overdue, Title -AutoSize | Out-String -Width 240 | Write-Host
+    $rows | Format-Table Issue, AgeHours, Plan, Overdue, Note, Title -AutoSize | Out-String -Width 240 | Write-Host
     $missing = @($rows | Where-Object { $_.Plan -eq 'MISSING' })
     $overdue = @($rows | Where-Object { $_.Overdue })
     $summary = "check-feature-plans: $($rows.Count) open [FEATURE] issue(s) since $($Since.ToString('u')); $($missing.Count) without plan; $($overdue.Count) older than $GraceHours h"
     Write-Host $summary
     if ($env:GITHUB_STEP_SUMMARY) {
-        $markdown = @('### Feature plan check', '', $summary, '', '| Issue | Age (h) | Plan | Overdue | Title |', '|---|---|---|---|---|')
+        $markdown = @('### Feature plan check', '', $summary, '', '| Issue | Age (h) | Plan | Overdue | Note | Title |', '|---|---|---|---|---|---|')
         foreach ($row in $rows) {
-            $markdown += "| #$($row.Issue) | $($row.AgeHours) | $($row.Plan) | $($row.Overdue) | $($row.Title.Replace('|', '\|')) |"
+            $markdown += "| #$($row.Issue) | $($row.AgeHours) | $($row.Plan) | $($row.Overdue) | $($row.Note) | $($row.Title.Replace('|', '\|')) |"
         }
         Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $markdown
     }

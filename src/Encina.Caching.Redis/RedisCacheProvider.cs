@@ -267,37 +267,37 @@ public sealed partial class RedisCacheProvider : ICacheProvider
     }
 
     [LoggerMessage(
-        EventId = 3600,
+        EventId = 30100,
         Level = LogLevel.Debug,
         Message = "Cache hit for key: {Key}")]
     private static partial void LogCacheHit(ILogger logger, string key);
 
     [LoggerMessage(
-        EventId = 3601,
+        EventId = 30101,
         Level = LogLevel.Debug,
         Message = "Cache miss for key: {Key}")]
     private static partial void LogCacheMiss(ILogger logger, string key);
 
     [LoggerMessage(
-        EventId = 3602,
+        EventId = 30102,
         Level = LogLevel.Debug,
         Message = "Cache set for key: {Key} with expiration: {Expiration}")]
     private static partial void LogCacheSet(ILogger logger, string key, TimeSpan expiration);
 
     [LoggerMessage(
-        EventId = 3603,
+        EventId = 30103,
         Level = LogLevel.Debug,
         Message = "Cache set for key: {Key} with sliding expiration: {SlidingExpiration}, absolute: {AbsoluteExpiration}")]
     private static partial void LogCacheSetSliding(ILogger logger, string key, TimeSpan slidingExpiration, TimeSpan? absoluteExpiration);
 
     [LoggerMessage(
-        EventId = 3604,
+        EventId = 30104,
         Level = LogLevel.Debug,
         Message = "Cache remove for key: {Key}")]
     private static partial void LogCacheRemove(ILogger logger, string key);
 
     [LoggerMessage(
-        EventId = 3605,
+        EventId = 30105,
         Level = LogLevel.Debug,
         Message = "Cache remove by pattern: {Pattern}, removed {Count} keys")]
     private static partial void LogCacheRemovePattern(ILogger logger, string pattern, int count);

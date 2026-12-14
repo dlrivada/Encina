@@ -191,7 +191,7 @@ internal sealed class DefaultProcessorService : IProcessorService
         catch (InvalidOperationException ex)
         {
             _logger.ProcessorUpdateFailed(processorId.ToString(), ex.GetType().Name);
-            return ProcessorAgreementErrors.ValidationFailed(processorId.ToString(), ex.Message);
+            return ProcessorAgreementErrors.InvalidStateTransition(processorId.ToString(), "UpdateProcessor");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -239,7 +239,7 @@ internal sealed class DefaultProcessorService : IProcessorService
         catch (InvalidOperationException ex)
         {
             _logger.ProcessorRemovalFailed(processorId.ToString(), ex.GetType().Name);
-            return ProcessorAgreementErrors.ValidationFailed(processorId.ToString(), ex.Message);
+            return ProcessorAgreementErrors.InvalidStateTransition(processorId.ToString(), "RemoveProcessor");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

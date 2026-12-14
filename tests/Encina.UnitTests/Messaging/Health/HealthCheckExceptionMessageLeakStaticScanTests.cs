@@ -23,7 +23,7 @@ public sealed partial class HealthCheckExceptionMessageLeakStaticScanTests
     /// Any member access named <c>Message</c> (exception, <c>EncinaError</c> or lookalike), also through
     /// <c>?.</c>, plus the other members that print an exception's or an error's text: <c>InnerException</c>,
     /// <c>StackTrace</c>, <c>Error.Reason</c> (a free-text driver message) and <c>.ToString()</c> on an
-    /// exception or error identifier (the generated <c>EncinaError.ToString()</c> prints its message).
+    /// exception or error identifier (an exception's <c>ToString()</c> prints its message).
     /// </summary>
     [GeneratedRegex(
         @"\b\w+[!?]{0,2}\.(Message|InnerException|StackTrace)\b|\)[!?]{0,2}\.(Message|StackTrace)\b|\.Error\.Reason\b|\b(ex|exception|err|error|\w*Error|\w*Exception)\??\.ToString\(")]
@@ -31,7 +31,7 @@ public sealed partial class HealthCheckExceptionMessageLeakStaticScanTests
 
     /// <summary>
     /// An <c>EncinaError</c> interpolated whole through a member named <c>Error</c> (<c>{ex.Error}</c>,
-    /// <c>{result.Error}</c>): the generated <c>EncinaError.ToString()</c> prints its message. A bare
+    /// <c>{result.Error}</c>): kept as a guard even though <c>EncinaError.ToString()</c> omits the message. A bare
     /// <c>{error}</c> is not matched because in health files that name holds string error codes; that and
     /// aliasing through a local variable are what a text scan cannot see.
     /// </summary>

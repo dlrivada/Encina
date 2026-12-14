@@ -105,30 +105,30 @@ Every field of `EventIdRanges.cs`. Zone is `historical` below 10000 and `zone` i
 | DapperSqlServer | 20500-20549 | Database | zone |
 | DapperPostgreSQL | 20550-20599 | Database | zone |
 | DapperMySQL | 20600-20649 | Database | zone |
-| Caching | 3500-3549 | Caching | historical |
-| CachingMemory | 3550-3599 | Caching | historical |
-| CachingRedis | 3600-3649 | Caching | historical |
-| CachingHybrid | 3650-3699 | Caching | historical |
-| DistributedLockInMemory | 3700-3749 | Caching | historical |
-| DistributedLockRedis | 3750-3799 | Caching | historical |
-| DistributedLockSqlServer | 3800-3849 | Caching | historical |
-| RabbitMQ | 4100-4149 | Transports | historical |
-| Kafka | 4150-4199 | Transports | historical |
-| NATS | 4200-4249 | Transports | historical |
-| MQTT | 4250-4299 | Transports | historical |
-| AzureServiceBus | 4300-4349 | Transports | historical |
-| AmazonSQS | 4350-4399 | Transports | historical |
+| Caching | 30000-30049 | Caching | zone |
+| CachingMemory | 30050-30099 | Caching | zone |
+| CachingRedis | 30100-30149 | Caching | zone |
+| CachingHybrid | 30150-30199 | Caching | zone |
+| DistributedLockInMemory | 30200-30249 | Caching | zone |
+| DistributedLockRedis | 30250-30299 | Caching | zone |
+| DistributedLockSqlServer | 30300-30349 | Caching | zone |
+| RabbitMQ | 40000-40049 | Transports | zone |
+| Kafka | 40050-40099 | Transports | zone |
+| NATS | 40100-40149 | Transports | zone |
+| MQTT | 40150-40199 | Transports | zone |
+| AzureServiceBus | 40200-40249 | Transports | zone |
+| AmazonSQS | 40250-40299 | Transports | zone |
 | RedisPubSub | 4400-4449 | Transports | historical |
 | InMemory | 4450-4499 | Transports | historical |
 | GRpc | 4500-4549 | Transports | historical |
 | GraphQL | 4550-4599 | Transports | historical |
 | SignalR | 4600-4649 | Transports | historical |
 | Sanitization | 1-99 | Security and compliance | historical |
-| SecurityAuditRead | 1700-1799 | Security and compliance | historical |
-| SecurityAudit | 5000-5099 | Security and compliance | historical |
+| SecurityAuditRead | 50100-50199 | Security and compliance | zone |
+| SecurityAudit | 50200-50299 | Security and compliance | zone |
 | Security | 8000-8009 | Security and compliance | historical |
 | SecurityPII | 8010-8029 | Security and compliance | historical |
-| SecuritySecrets | 5100-5199 | Security and compliance | historical |
+| SecuritySecrets | 50300-50399 | Security and compliance | zone |
 | SecuritySecretsAzureKeyVault | 5200-5249 | Security and compliance | historical |
 | SecuritySecretsAwsSecretsManager | 5250-5299 | Security and compliance | historical |
 | SecuritySecretsHashiCorpVault | 5300-5349 | Security and compliance | historical |
@@ -293,7 +293,7 @@ Every block a plan reserved. Blocks below 10000 were recorded before the 10000+ 
 | 6300-6349 | Core and messaging | lock family: Encina.Http (#1233) Note: assigned 2026-11-11 (was 5600-5649, collided with platform-spec002) | reserved-pre-zone |
 | 6350-6359 | Security and compliance | ComplianceDPIALock (#763: 6350 skipped, 6351 lock-provider presence) Note: proposed in PR #3534 | reserved-pre-zone |
 | 6360-6369 | Security and compliance | AuditMartenErasure (new range, Encina.Audit.Marten): #2847 recorder 6360-6364 Note: claimed 2026-11-12 (AuditMarten 11300-11349 (formerly 2550-2599) is full) | reserved-pre-zone |
-| 6370-6379 | Security and compliance | TenancyConfigurationAudit (new range): #752 ids 6370-6374 Note: claimed 2026-11-14; also #752 Security.Audit 5016-5018, #798 5013-5015 and 7400-7402, #1257 7420-7424 | reserved-pre-zone |
+| 6370-6379 | Security and compliance | TenancyConfigurationAudit (new range): #752 ids 6370-6374 Note: claimed 2026-11-14; also #752 Security.Audit 50216-50218, #798 50213-50215 and 7400-7402, #1257 7420-7424 | reserved-pre-zone |
 | 6400-6549 | Security and compliance | compliance-omnibus: ComplianceDPIACriteria 6400-6429 (#816), ComplianceENISA 6430-6449 (#1942), ComplianceEHDS 6450-6549 (#808) Note: assigned 2026-11-11 (was 9800-9959, collided with NIS2) | reserved-pre-zone |
 | 6550-6599 | Security and compliance | wave 2: compliance-dsr-audit (family 13) Note: assigned 2026-11-11 | reserved-pre-zone |
 | 6600-6649 | Security and compliance | wave 2: compliance-rules (14) Note: assigned | reserved-pre-zone |
@@ -359,28 +359,28 @@ Every block a plan reserved. Blocks below 10000 were recorded before the 10000+ 
 | 20500-20549 | Database | #4007 DapperSqlServer (DB-2) | registered |
 | 20550-20599 | Database | #4007 DapperPostgreSQL (DB-2) | registered |
 | 20600-20649 | Database | #4007 DapperMySQL (DB-2) | registered |
-| 30000-30049 | Caching | #4007 Caching (CA-1) | reserved |
-| 30050-30099 | Caching | #4007 CachingMemory (CA-1) | reserved |
-| 30100-30149 | Caching | #4007 CachingRedis (CA-1) | reserved |
-| 30150-30199 | Caching | #4007 CachingHybrid (CA-1) | reserved |
-| 30200-30249 | Caching | #4007 DistributedLockInMemory (CA-2) | reserved |
-| 30250-30299 | Caching | #4007 DistributedLockRedis (CA-2) | reserved |
-| 30300-30349 | Caching | #4007 DistributedLockSqlServer (CA-2) | reserved |
-| 40000-40049 | Transports | #4007 RabbitMQ (TR-1) | reserved |
-| 40050-40099 | Transports | #4007 Kafka (TR-1) | reserved |
-| 40100-40149 | Transports | #4007 NATS (TR-1) | reserved |
-| 40150-40199 | Transports | #4007 MQTT (TR-1) | reserved |
-| 40200-40249 | Transports | #4007 AzureServiceBus (TR-1) | reserved |
-| 40250-40299 | Transports | #4007 AmazonSQS (TR-1) | reserved |
+| 30000-30049 | Caching | #4007 Caching (CA-1) | registered |
+| 30050-30099 | Caching | #4007 CachingMemory (CA-1) | registered |
+| 30100-30149 | Caching | #4007 CachingRedis (CA-1) | registered |
+| 30150-30199 | Caching | #4007 CachingHybrid (CA-1) | registered |
+| 30200-30249 | Caching | #4007 DistributedLockInMemory (CA-2) | registered |
+| 30250-30299 | Caching | #4007 DistributedLockRedis (CA-2) | registered |
+| 30300-30349 | Caching | #4007 DistributedLockSqlServer (CA-2) | registered |
+| 40000-40049 | Transports | #4007 RabbitMQ (TR-1) | registered |
+| 40050-40099 | Transports | #4007 Kafka (TR-1) | registered |
+| 40100-40149 | Transports | #4007 NATS (TR-1) | registered |
+| 40150-40199 | Transports | #4007 MQTT (TR-1) | registered |
+| 40200-40249 | Transports | #4007 AzureServiceBus (TR-1) | registered |
+| 40250-40299 | Transports | #4007 AmazonSQS (TR-1) | registered |
 | 40300-40349 | Transports | #4007 RedisPubSub (TR-2) | reserved |
 | 40350-40399 | Transports | #4007 InMemory (TR-2) | reserved |
 | 40400-40449 | Transports | #4007 GRpc (TR-2) | reserved |
 | 40450-40499 | Transports | #4007 GraphQL (TR-2) | reserved |
 | 40500-40549 | Transports | #4007 SignalR (TR-2) | reserved |
 | 50000-50099 | Security and compliance | #4007 Sanitization (SC-1) | reserved |
-| 50100-50199 | Security and compliance | #4007 SecurityAuditRead (SC-1) | reserved |
-| 50200-50299 | Security and compliance | #4007 SecurityAudit (SC-1) | reserved |
-| 50300-50399 | Security and compliance | #4007 SecuritySecrets (SC-2) | reserved |
+| 50100-50199 | Security and compliance | #4007 SecurityAuditRead (SC-1) | registered |
+| 50200-50299 | Security and compliance | #4007 SecurityAudit (SC-1) | registered |
+| 50300-50399 | Security and compliance | #4007 SecuritySecrets (SC-2) | registered |
 | 50400-50449 | Security and compliance | #4007 SecuritySecretsAzureKeyVault (SC-2) | reserved |
 | 50450-50499 | Security and compliance | #4007 SecuritySecretsAwsSecretsManager (SC-2) | reserved |
 | 50500-50549 | Security and compliance | #4007 SecuritySecretsHashiCorpVault (SC-2) | reserved |
@@ -443,22 +443,22 @@ Plans claim single ids inside a range a package already owns. These claims are n
 | Marten | 11471-11480 | #2384 |
 | Marten | 11481-11495 | #584 (if D2 keeps it in Encina.Marten) |
 | Cdc 11800-11899 | 11854-11891 | #2393, #634, #635, #636 |
-| Kafka | 4156-4175 | #587 |
+| Kafka | 40056-40075 | #587 |
 | Security 8000-8009 | 8005-8007 | #204 |
 | Tenancy | 10605-10610 | #711 |
-| SecurityAuditRead | 1750-1755 | #1194 |
+| SecurityAuditRead | 50150-50155 | #1194 |
 | AspNetCore 200-249 | 226-229 | #454 |
 | AspNetCore 200-249 | 230-231 | #355 |
 | ComplianceAIAct 9500-9599 | 9500-9512 core, 9513-9529 #847, 9530-9547 #842, 9548-9561 #838, 9562-9575 #840, 9576-9587 #841, 9588-9599 #843 (registered 2026-11-17 from the merged plans; #845 uses ComplianceAIActGPAI 5950-5969, not this range) | AI Act family (ADR 068) |
 | Consent | #811 8269-8274, #1197 8275-8276, #810 8277-8280, #1199 8281-8289, #1255 8290-8295; 8296-8299 free | 2026-11-11 |
 | ProcessorAgreements | 9486-9493 #1198 | |
-| SecuritySecrets 5100-5199 | 5151-5170 | #1246 (tenant-aware secrets) |
+| SecuritySecrets 50300-50399 | 50351-50370 | #1246 (tenant-aware secrets) |
 | Marten | 11496 | #1118 |
 | MartenGDPRCryptoShredding 8450-8499 | 8485-8488 | #2455 (merged plan) |
 | MartenGDPRCryptoShredding 8450-8499 | 8489-8491 | #2457 (8491 only if the UserId warning is chosen) |
 | AuditMarten 11300-11349 | 11343-11348 | #3049 (merged plan); 11349 free |
 | AuditMartenSubjectErasure (new, inside the 7200-7249 es-integrity-crypto block) | range 7200-7224, ids 7200-7207 used | #2903 |
-| SecurityAuditRead 1750-1755 | only 1750-1751 used | #1194 |
+| SecurityAuditRead 50150-50155 | only 50150-50151 used | #1194 |
 | (new range) ComplianceNIS2Governance 7470-7499 | #827 (NIS2 sibling of #822); the #827 plan registers the range and uses ids from 7470 up | assigned 2026-11-13 |
 | DPIA | 8792-8794 #813, 8897-8899 #1243, 8849 free | |
 | LawfulBasis | 8387-8390 #815 | |
@@ -471,14 +471,14 @@ Plans claim single ids inside a range a package already owns. These claims are n
 | Range | Ids | Plan |
 | --- | --- | --- |
 | Messaging | 11723-11726 | #121 |
-| Kafka | 4176-4177 | #252 |
-| AzureServiceBus | 4312-4314 | #252 |
-| RabbitMQ | 4106-4108 | #252 |
-| NATS | 4210-4212 | #252 |
-| MQTT | 4256-4258 | #252 |
+| Kafka | 40076-40077 | #252 |
+| AzureServiceBus | 40212-40214 | #252 |
+| RabbitMQ | 40006-40008 | #252 |
+| NATS | 40110-40112 | #252 |
+| MQTT | 40156-40158 | #252 |
 | RedisPubSub | 4406-4408 | #252 |
 | InMemory | 4460-4462 | #252 |
-| SQS | 4356-4359 (reused) | #252 |
+| SQS | 40256-40259 (reused) | #252 |
 
 ### multitenancy-2 claims inside existing ranges (2026-11-18)
 
@@ -501,7 +501,7 @@ Plans claim single ids inside a range a package already owns. These claims are n
 | Range | Ids | Plan |
 | --- | --- | --- |
 | Marten | 11497 | #764 (merged plan); option B of the pending Dilemma in the #697 plan (Marten 11497-11502) would collide with 11497 if chosen |
-| SecurityAudit 5000-5099 | 5019-5023 | #4384 (merged plan) |
+| SecurityAudit 50200-50299 | 50219-50223 | #4384 (merged plan) |
 | CachingPatterns (block 450-499, cache-patterns-1) | 488-489 | #4396 |
 | CachingPatterns (block 450-499, cache-patterns-1) | 490-493 | #4398 |
 | CachingPatterns (block 450-499, cache-patterns-1) | 494-495 | #4397 |

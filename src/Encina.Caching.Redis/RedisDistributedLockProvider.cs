@@ -176,31 +176,31 @@ public sealed partial class RedisDistributedLockProvider : IDistributedLockProvi
     }
 
     [LoggerMessage(
-        EventId = 3606,
+        EventId = 30106,
         Level = LogLevel.Debug,
         Message = "Lock acquired on resource: {Resource} with lockId: {LockId}")]
     private static partial void LogLockAcquired(ILogger logger, string resource, string lockId);
 
     [LoggerMessage(
-        EventId = 3607,
+        EventId = 30107,
         Level = LogLevel.Debug,
         Message = "Lock released on resource: {Resource} with lockId: {LockId}")]
     private static partial void LogLockReleased(ILogger logger, string resource, string lockId);
 
     [LoggerMessage(
-        EventId = 3608,
+        EventId = 30108,
         Level = LogLevel.Debug,
         Message = "Lock extended on resource: {Resource} by {Extension}")]
     private static partial void LogLockExtended(ILogger logger, string resource, TimeSpan extension);
 
     [LoggerMessage(
-        EventId = 3609,
+        EventId = 30109,
         Level = LogLevel.Debug,
         Message = "Failed to acquire lock on resource: {Resource}")]
     private static partial void LogLockFailed(ILogger logger, string resource);
 
     [LoggerMessage(
-        EventId = 3615,
+        EventId = 30115,
         Level = LogLevel.Warning,
         Message = "Failed to release lock on resource: {Resource} ({ExceptionType}); the key expires with its TTL")]
     private static partial void LogLockReleaseFailed(ILogger logger, string resource, string exceptionType, Exception exception);

@@ -189,6 +189,24 @@ public sealed class PactExtensionsMassiveTests
         result.IsLeft.ShouldBeTrue();
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task ReadAsEitherAsync_ErrorResponseWithBlankCode_ReturnsLeftWithPactError(string remoteCode)
+    {
+        var errorJson = JsonSerializer.Serialize(new { errorCode = remoteCode, errorMessage = "m" }, CamelCaseOptions);
+        using var response = new HttpResponseMessage(HttpStatusCode.BadRequest)
+        {
+            Content = new StringContent(errorJson, Encoding.UTF8, "application/json")
+        };
+
+        var result = await response.ReadAsEitherAsync<string>();
+
+        var error = result.Match<EncinaError>(_ => throw new InvalidOperationException("expected an error"), e => e);
+        error.GetCode().IfNone("<none>").ShouldBe("pact.error");
+        error.Message.ShouldBe("m");
+    }
+
     #endregion
 
     #region PactSuccessResponse

@@ -16,14 +16,14 @@ public class SagaTestHelperGuardTests : IDisposable
         public void NullStore_Throws()
         {
             Should.Throw<ArgumentNullException>(() =>
-                new SagaTestHelper(null!, new FakeTimeProvider()));
+                new SagaTestHelper(null!, new FakeTimeProvider())).ParamName.ShouldBe("store");
         }
 
         [Fact]
         public void NullTimeProvider_Throws()
         {
             Should.Throw<ArgumentNullException>(() =>
-                new SagaTestHelper(new FakeSagaStore(), null!));
+                new SagaTestHelper(new FakeSagaStore(), null!)).ParamName.ShouldBe("timeProvider");
         }
     }
 
@@ -33,7 +33,7 @@ public class SagaTestHelperGuardTests : IDisposable
         public void GivenNewSaga_NullData_Throws()
         {
             Should.Throw<ArgumentNullException>(() =>
-                _sut.GivenNewSaga<TestSaga, TestSagaData>(Guid.NewGuid(), null!));
+                _sut.GivenNewSaga<TestSaga, TestSagaData>(Guid.NewGuid(), null!)).ParamName.ShouldBe("data");
         }
 
         [Fact]
@@ -71,21 +71,21 @@ public class SagaTestHelperGuardTests : IDisposable
         public void WhenSagaStarts_NullData_Throws()
         {
             Should.Throw<ArgumentNullException>(() =>
-                _sut.WhenSagaStarts<TestSaga, TestSagaData>(Guid.NewGuid(), null!));
+                _sut.WhenSagaStarts<TestSaga, TestSagaData>(Guid.NewGuid(), null!)).ParamName.ShouldBe("data");
         }
 
         [Fact]
         public void WhenSagaDataUpdated_NullData_Throws()
         {
             Should.Throw<ArgumentNullException>(() =>
-                _sut.WhenSagaDataUpdated<TestSagaData>(Guid.NewGuid(), null!));
+                _sut.WhenSagaDataUpdated<TestSagaData>(Guid.NewGuid(), null!)).ParamName.ShouldBe("data");
         }
 
         [Fact]
         public void When_NullAction_Throws()
         {
             Should.Throw<ArgumentNullException>(() =>
-                _sut.When((Action<FakeSagaStore>)null!));
+                _sut.When((Action<FakeSagaStore>)null!)).ParamName.ShouldBe("action");
         }
 
         [Fact]
@@ -106,7 +106,7 @@ public class SagaTestHelperGuardTests : IDisposable
                 .WhenSagaCompletes(sagaId);
 
             Should.Throw<ArgumentNullException>(() =>
-                _sut.ThenSagaData<TestSagaData>(sagaId, null!));
+                _sut.ThenSagaData<TestSagaData>(sagaId, null!)).ParamName.ShouldBe("predicate");
         }
     }
 

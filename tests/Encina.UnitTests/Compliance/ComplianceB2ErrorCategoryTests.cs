@@ -53,7 +53,9 @@ public sealed class ComplianceB2ErrorCategoryTests
         yield return R("Processor.SubProcessorDepthExceeded (held D30)", ProcessorAgreementErrors.SubProcessorDepthExceeded("p", 3, 2), ProcessorAgreementErrors.SubProcessorDepthExceededCode, ErrorCategory.Internal, 500);
         yield return R("Processor.SCCRequired (held D30)", ProcessorAgreementErrors.SCCRequired("p", "US"), ProcessorAgreementErrors.SCCRequiredCode, ErrorCategory.Internal, 500);
         yield return R("Processor.StoreError", ProcessorAgreementErrors.StoreError("op", "m", ex), ProcessorAgreementErrors.StoreErrorCode, ErrorCategory.Internal, 500);
-        yield return R("Processor.ValidationFailed (held D28)", ProcessorAgreementErrors.ValidationFailed("p", "m"), ProcessorAgreementErrors.ValidationFailedCode, ErrorCategory.Internal, 500);
+        yield return R("Processor.ValidationFailed (D6)", ProcessorAgreementErrors.ValidationFailed("p", "m"), ProcessorAgreementErrors.ValidationFailedCode, ErrorCategory.Forbidden, 403);
+        yield return R("Processor.InvalidStateTransition (D15 pending)", ProcessorAgreementErrors.InvalidStateTransition("p", "op"), ProcessorAgreementErrors.InvalidStateTransitionCode, ErrorCategory.Internal, 500);
+        yield return R("Processor.InvalidProcessorReference", ProcessorAgreementErrors.InvalidProcessorReference("p"), ProcessorAgreementErrors.InvalidProcessorReferenceCode, ErrorCategory.Internal, 500);
 
         // Retention
         yield return R("Retention.PolicyNotFound", RetentionErrors.PolicyNotFound("p"), RetentionErrors.PolicyNotFoundCode, ErrorCategory.NotFound, 404);
@@ -100,8 +102,9 @@ public sealed class ComplianceB2ErrorCategoryTests
     [Fact]
     public void Rows_CoverEveryCategorizedCall()
     {
-        // 40 categorized calls here, plus the two overload rows of PurposeNotFound and DuplicatePurpose;
+        // 42 categorized calls here (the two processor cause-split factories of #4780 included), plus the
+        // two overload rows of PurposeNotFound and DuplicatePurpose;
         // processor.tenant_required was categorized earlier and is not re-asserted.
-        Rows().Count().ShouldBe(42);
+        Rows().Count().ShouldBe(44);
     }
 }

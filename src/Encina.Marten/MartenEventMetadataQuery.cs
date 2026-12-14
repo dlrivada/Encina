@@ -49,7 +49,7 @@ internal sealed partial class MartenEventMetadataQuery : IEventMetadataQuery
         {
             return Left<EncinaError, EventQueryResult>(
                 EncinaErrors.Create(
-                    MartenErrorCodes.InvalidQuery,
+                    MartenErrorCodes.InvalidQuery, ErrorCategory.Validation,
                     "Correlation ID cannot be null or empty."));
         }
 
@@ -67,7 +67,7 @@ internal sealed partial class MartenEventMetadataQuery : IEventMetadataQuery
             Log.QueryFailed(_logger, ex.ForLogging(), "CorrelationId", correlationId);
             return Left<EncinaError, EventQueryResult>(
                 EncinaErrors.FromException(
-                    MartenErrorCodes.QueryFailed,
+                    MartenErrorCodes.QueryFailed, ErrorCategory.Internal,
                     ex,
                     $"Failed to query events by correlation ID: {correlationId}"));
         }
@@ -83,7 +83,7 @@ internal sealed partial class MartenEventMetadataQuery : IEventMetadataQuery
         {
             return Left<EncinaError, EventQueryResult>(
                 EncinaErrors.Create(
-                    MartenErrorCodes.InvalidQuery,
+                    MartenErrorCodes.InvalidQuery, ErrorCategory.Validation,
                     "Causation ID cannot be null or empty."));
         }
 
@@ -101,7 +101,7 @@ internal sealed partial class MartenEventMetadataQuery : IEventMetadataQuery
             Log.QueryFailed(_logger, ex.ForLogging(), "CausationId", causationId);
             return Left<EncinaError, EventQueryResult>(
                 EncinaErrors.FromException(
-                    MartenErrorCodes.QueryFailed,
+                    MartenErrorCodes.QueryFailed, ErrorCategory.Internal,
                     ex,
                     $"Failed to query events by causation ID: {causationId}"));
         }
@@ -118,7 +118,7 @@ internal sealed partial class MartenEventMetadataQuery : IEventMetadataQuery
         {
             return Left<EncinaError, IReadOnlyList<EventWithMetadata>>(
                 EncinaErrors.Create(
-                    MartenErrorCodes.InvalidQuery,
+                    MartenErrorCodes.InvalidQuery, ErrorCategory.Validation,
                     "Event ID cannot be empty."));
         }
 
@@ -126,7 +126,7 @@ internal sealed partial class MartenEventMetadataQuery : IEventMetadataQuery
         {
             return Left<EncinaError, IReadOnlyList<EventWithMetadata>>(
                 EncinaErrors.Create(
-                    MartenErrorCodes.InvalidQuery,
+                    MartenErrorCodes.InvalidQuery, ErrorCategory.Validation,
                     "Max depth must be between 1 and 1000."));
         }
 
@@ -144,7 +144,7 @@ internal sealed partial class MartenEventMetadataQuery : IEventMetadataQuery
             Log.CausalChainQueryFailed(_logger, ex.ForLogging(), eventId);
             return Left<EncinaError, IReadOnlyList<EventWithMetadata>>(
                 EncinaErrors.FromException(
-                    MartenErrorCodes.QueryFailed,
+                    MartenErrorCodes.QueryFailed, ErrorCategory.Internal,
                     ex,
                     $"Failed to get causal chain for event: {eventId}"));
         }
@@ -159,7 +159,7 @@ internal sealed partial class MartenEventMetadataQuery : IEventMetadataQuery
         {
             return Left<EncinaError, EventWithMetadata>(
                 EncinaErrors.Create(
-                    MartenErrorCodes.InvalidQuery,
+                    MartenErrorCodes.InvalidQuery, ErrorCategory.Validation,
                     "Event ID cannot be empty."));
         }
 
@@ -173,25 +173,31 @@ internal sealed partial class MartenEventMetadataQuery : IEventMetadataQuery
                 .FirstOrDefaultAsync(cancellationToken)
                 .ConfigureAwait(false);
 
-            if (eventData is null)
-            {
-                return Left<EncinaError, EventWithMetadata>(
-                    EncinaErrors.Create(
-                        MartenErrorCodes.EventNotFound,
-                        $"Event with ID {eventId} was not found."));
-            }
-
-            return Right<EncinaError, EventWithMetadata>(MapToEventWithMetadata(eventData));
+            return ToEventResult(eventData, eventId);
         }
         catch (Exception ex)
         {
             Log.QueryFailed(_logger, ex.ForLogging(), "EventId", eventId.ToString());
             return Left<EncinaError, EventWithMetadata>(
                 EncinaErrors.FromException(
-                    MartenErrorCodes.QueryFailed,
+                    MartenErrorCodes.QueryFailed, ErrorCategory.Internal,
                     ex,
                     $"Failed to get event by ID: {eventId}"));
         }
+    }
+
+    // Internal so unit tests can drive the not-found result without a Marten LINQ provider.
+    internal static Either<EncinaError, EventWithMetadata> ToEventResult(IEvent? eventData, Guid eventId)
+    {
+        if (eventData is null)
+        {
+            return Left<EncinaError, EventWithMetadata>(
+                EncinaErrors.Create(
+                    MartenErrorCodes.EventNotFound, ErrorCategory.NotFound,
+                    $"Event with ID {eventId} was not found."));
+        }
+
+        return Right<EncinaError, EventWithMetadata>(MapToEventWithMetadata(eventData));
     }
 
     private async Task<Either<EncinaError, EventQueryResult>> QueryEventsByMetadataAsync(

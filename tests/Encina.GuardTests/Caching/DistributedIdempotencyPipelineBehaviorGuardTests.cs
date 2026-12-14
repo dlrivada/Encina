@@ -76,6 +76,25 @@ public sealed class DistributedIdempotencyPipelineBehaviorGuardTests
         ex.ParamName.ShouldBe("nextStep");
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task Handle_BlankIdempotencyKey_ReturnsMissingKeyError(string? idempotencyKey)
+    {
+        var options = Options.Create(new CachingOptions { EnableDistributedIdempotency = true });
+        var sut = new DistributedIdempotencyPipelineBehavior<GuardCommand, string>(
+            _cacheProvider, options, NullLogger<DistributedIdempotencyPipelineBehavior<GuardCommand, string>>.Instance);
+        var context = Substitute.For<IRequestContext>();
+        context.IdempotencyKey.Returns(idempotencyKey);
+
+        var result = await sut.Handle(new GuardCommand(), context, NextStep, CancellationToken.None);
+
+        var error = result.Match<EncinaError>(_ => throw new InvalidOperationException("expected an error"), e => e);
+        error.GetCode().IfNone("<none>").ShouldBe("idempotency.missing_key");
+        error.GetCategory().ShouldBe(ErrorCategory.InvalidRequest);
+    }
+
     [Fact]
     public async Task Handle_WhenTheKeyIsMissing_ReturnsTheMissingKeyError()
     {

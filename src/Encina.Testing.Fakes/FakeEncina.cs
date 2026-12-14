@@ -177,7 +177,7 @@ public sealed class FakeEncina : IEncina
 
         // No setup found - return a default error
         return new ValueTask<Either<EncinaError, TResponse>>(
-            EncinaErrors.Create(EncinaErrorCodes.HandlerMissing, $"No handler configured for request type '{requestType.Name}'"));
+            EncinaErrors.Create(EncinaErrorCodes.HandlerMissing, ErrorCategory.Internal, $"No handler configured for request type '{requestType.Name}'"));
     }
 
     /// <inheritdoc />

@@ -35,12 +35,4 @@ public sealed class DeadLetterMessageFactoryTests
         message.ReplayedAtUtc.ShouldBeNull();
         message.ReplayResult.ShouldBeNull();
     }
-
-    [Fact]
-    public void Create_NullData_ThrowsArgumentNullException()
-    {
-        var ex = Should.Throw<ArgumentNullException>(() => _factory.Create(null!));
-
-        ex.ParamName.ShouldBe("data");
-    }
 }

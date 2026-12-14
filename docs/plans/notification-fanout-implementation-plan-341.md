@@ -410,7 +410,7 @@ TASK:
 Register EventIdRanges.NotificationFanout (12780, 12789) in the four files.
 
 KEY RULES:
-- Re-read the registry and EventIdRanges.cs on origin/main first; if the ids are taken, take the next free 50 slot of the 10000+ zone and say so in the PR.
+- Re-read the registry and EventIdRanges.cs on origin/main first; if the ids are taken, take the next free 50 slot of the area's current block (fill its unused tail first, per AGENTS.md section 7; open the next 1000 block only when it is full) and say so in the PR.
 
 REFERENCE FILES:
 - src/Encina/Diagnostics/EventIdRanges.cs

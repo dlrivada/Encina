@@ -118,20 +118,18 @@ public sealed class DefaultDPAServiceExtendedTests
     }
 
     [Fact]
-    public async Task AmendDPAAsync_WhenInvalidOperationThrown_ShouldReturnValidationError()
+    public async Task AmendDPAAsync_WhenAggregateRejectsTransition_ShouldReturnInvalidStateTransition()
     {
         // Arrange
         var dpaId = Guid.NewGuid();
-        _repository.LoadAsync(dpaId, Arg.Any<CancellationToken>())
-            .Throws(new InvalidOperationException("Cannot amend terminated DPA"));
+        StubTerminatedDPA(dpaId);
 
         // Act
         var result = await _sut.AmendDPAAsync(
             dpaId, CreateFullyCompliantTerms(), true, ["analytics"], "Reason");
 
         // Assert
-        result.IsLeft.ShouldBeTrue();
-        result.Match(Right: _ => "", Left: e => e.GetCode().IfNone("")).ShouldBe("processor.validation_failed");
+        AssertInvalidStateTransition(result);
     }
 
     // ========================================================================
@@ -195,19 +193,17 @@ public sealed class DefaultDPAServiceExtendedTests
     }
 
     [Fact]
-    public async Task AuditDPAAsync_WhenInvalidOperationThrown_ShouldReturnValidationError()
+    public async Task AuditDPAAsync_WhenAggregateRejectsTransition_ShouldReturnInvalidStateTransition()
     {
         // Arrange
         var dpaId = Guid.NewGuid();
-        _repository.LoadAsync(dpaId, Arg.Any<CancellationToken>())
-            .Throws(new InvalidOperationException("Cannot audit terminated DPA"));
+        StubTerminatedDPA(dpaId);
 
         // Act
         var result = await _sut.AuditDPAAsync(dpaId, "auditor-001", "Findings");
 
         // Assert
-        result.IsLeft.ShouldBeTrue();
-        result.Match(Right: _ => "", Left: e => e.GetCode().IfNone("")).ShouldBe("processor.validation_failed");
+        AssertInvalidStateTransition(result);
     }
 
     // ========================================================================
@@ -272,19 +268,17 @@ public sealed class DefaultDPAServiceExtendedTests
     }
 
     [Fact]
-    public async Task RenewDPAAsync_WhenInvalidOperationThrown_ShouldReturnValidationError()
+    public async Task RenewDPAAsync_WhenAggregateRejectsTransition_ShouldReturnInvalidStateTransition()
     {
         // Arrange
         var dpaId = Guid.NewGuid();
-        _repository.LoadAsync(dpaId, Arg.Any<CancellationToken>())
-            .Throws(new InvalidOperationException("Cannot renew terminated DPA"));
+        StubTerminatedDPA(dpaId);
 
         // Act
         var result = await _sut.RenewDPAAsync(dpaId, _timeProvider.GetUtcNow().AddYears(1));
 
         // Assert
-        result.IsLeft.ShouldBeTrue();
-        result.Match(Right: _ => "", Left: e => e.GetCode().IfNone("")).ShouldBe("processor.validation_failed");
+        AssertInvalidStateTransition(result);
     }
 
     // ========================================================================
@@ -348,21 +342,39 @@ public sealed class DefaultDPAServiceExtendedTests
     }
 
     [Fact]
-    public async Task TerminateDPAAsync_WhenInvalidOperationThrown_ShouldReturnValidationError()
+    public async Task TerminateDPAAsync_WhenAggregateRejectsTransition_ShouldReturnInvalidStateTransition()
     {
         // Arrange
         var dpaId = Guid.NewGuid();
-        _repository.LoadAsync(dpaId, Arg.Any<CancellationToken>())
-            .Throws(new InvalidOperationException("Already terminated"));
+        StubTerminatedDPA(dpaId);
 
         // Act
         var result = await _sut.TerminateDPAAsync(dpaId, "Reason");
 
         // Assert
-        result.IsLeft.ShouldBeTrue();
-        result.Match(Right: _ => "", Left: e => e.GetCode().IfNone("")).ShouldBe("processor.validation_failed");
+        AssertInvalidStateTransition(result);
     }
 #pragma warning restore CA2012
+
+    private void StubTerminatedDPA(Guid dpaId)
+    {
+        var aggregate = CreateActiveDPAAggregate(dpaId);
+        aggregate.Terminate("Already terminated", _timeProvider.GetUtcNow());
+        _repository.LoadAsync(dpaId, Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, DPAAggregate>(aggregate));
+    }
+
+    private static void AssertInvalidStateTransition(Either<EncinaError, Unit> result)
+    {
+        result.IsLeft.ShouldBeTrue();
+        var error = result.Match(Right: _ => throw new InvalidOperationException("Right"), Left: e => e);
+        error.GetCode().IfNone("").ShouldBe(ProcessorAgreementErrors.InvalidStateTransitionCode);
+        error.GetCategory().ShouldBe(ErrorCategory.Internal);
+        error.Message.ShouldNotContain("already", Case.Insensitive);
+        error.Message.ShouldNotContain("cannot", Case.Insensitive);
+        error.Message.ShouldNotContain("invalid", Case.Insensitive);
+        error.Message.ShouldNotContain("validation", Case.Insensitive);
+    }
 
     // ========================================================================
     // Helpers

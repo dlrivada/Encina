@@ -134,7 +134,13 @@ internal sealed class DefaultBreachNotificationService : IBreachNotificationServ
                 RightAsync: async aggregate =>
                 {
                     var assessedAtUtc = _timeProvider.GetUtcNow();
-                    aggregate.Assess(updatedSeverity, updatedAffectedSubjects, assessmentSummary, assessedByUserId, assessedAtUtc);
+                    var applied = ApplyCommand(breachId, "AssessBreach",
+                        () => aggregate.Assess(updatedSeverity, updatedAffectedSubjects, assessmentSummary, assessedByUserId, assessedAtUtc));
+                    if (applied.IsLeft)
+                    {
+                        return applied;
+                    }
+
                     var saveResult = await _repository.SaveAsync(aggregate, cancellationToken);
 
                     return saveResult.Match<Either<EncinaError, Unit>>(
@@ -148,11 +154,6 @@ internal sealed class DefaultBreachNotificationService : IBreachNotificationServ
                         Left: error => error);
                 },
                 Left: _ => BreachNotificationErrors.NotFound(breachId.ToString()));
-        }
-        catch (InvalidOperationException ex)
-        {
-            _logger.BreachInvalidStateTransition(breachId.ToString(), "AssessBreach", ex.ForLogging());
-            return BreachNotificationErrors.InvalidStateTransition(breachId, "AssessBreach");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -180,7 +181,13 @@ internal sealed class DefaultBreachNotificationService : IBreachNotificationServ
                 RightAsync: async aggregate =>
                 {
                     var reportedAtUtc = _timeProvider.GetUtcNow();
-                    aggregate.ReportToDPA(authorityName, authorityContactInfo, reportSummary, reportedByUserId, reportedAtUtc);
+                    var applied = ApplyCommand(breachId, "ReportToDPA",
+                        () => aggregate.ReportToDPA(authorityName, authorityContactInfo, reportSummary, reportedByUserId, reportedAtUtc));
+                    if (applied.IsLeft)
+                    {
+                        return applied;
+                    }
+
                     var saveResult = await _repository.SaveAsync(aggregate, cancellationToken);
 
                     return saveResult.Match<Either<EncinaError, Unit>>(
@@ -194,11 +201,6 @@ internal sealed class DefaultBreachNotificationService : IBreachNotificationServ
                         Left: error => error);
                 },
                 Left: _ => BreachNotificationErrors.NotFound(breachId.ToString()));
-        }
-        catch (InvalidOperationException ex)
-        {
-            _logger.BreachInvalidStateTransition(breachId.ToString(), "ReportToDPA", ex.ForLogging());
-            return BreachNotificationErrors.InvalidStateTransition(breachId, "ReportToDPA");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -226,7 +228,13 @@ internal sealed class DefaultBreachNotificationService : IBreachNotificationServ
                 RightAsync: async aggregate =>
                 {
                     var notifiedAtUtc = _timeProvider.GetUtcNow();
-                    aggregate.NotifySubjects(subjectCount, communicationMethod, exemption, notifiedByUserId, notifiedAtUtc);
+                    var applied = ApplyCommand(breachId, "NotifySubjects",
+                        () => aggregate.NotifySubjects(subjectCount, communicationMethod, exemption, notifiedByUserId, notifiedAtUtc));
+                    if (applied.IsLeft)
+                    {
+                        return applied;
+                    }
+
                     var saveResult = await _repository.SaveAsync(aggregate, cancellationToken);
 
                     return saveResult.Match<Either<EncinaError, Unit>>(
@@ -240,11 +248,6 @@ internal sealed class DefaultBreachNotificationService : IBreachNotificationServ
                         Left: error => error);
                 },
                 Left: _ => BreachNotificationErrors.NotFound(breachId.ToString()));
-        }
-        catch (InvalidOperationException ex)
-        {
-            _logger.BreachInvalidStateTransition(breachId.ToString(), "NotifySubjects", ex.ForLogging());
-            return BreachNotificationErrors.InvalidStateTransition(breachId, "NotifySubjects");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -270,7 +273,13 @@ internal sealed class DefaultBreachNotificationService : IBreachNotificationServ
                 RightAsync: async aggregate =>
                 {
                     var submittedAtUtc = _timeProvider.GetUtcNow();
-                    aggregate.AddPhasedReport(reportContent, submittedByUserId, submittedAtUtc);
+                    var applied = ApplyCommand(breachId, "AddPhasedReport",
+                        () => aggregate.AddPhasedReport(reportContent, submittedByUserId, submittedAtUtc));
+                    if (applied.IsLeft)
+                    {
+                        return applied;
+                    }
+
                     var saveResult = await _repository.SaveAsync(aggregate, cancellationToken);
 
                     return saveResult.Match<Either<EncinaError, Unit>>(
@@ -284,11 +293,6 @@ internal sealed class DefaultBreachNotificationService : IBreachNotificationServ
                         Left: error => error);
                 },
                 Left: _ => BreachNotificationErrors.NotFound(breachId.ToString()));
-        }
-        catch (InvalidOperationException ex)
-        {
-            _logger.BreachInvalidStateTransition(breachId.ToString(), "AddPhasedReport", ex.ForLogging());
-            return BreachNotificationErrors.InvalidStateTransition(breachId, "AddPhasedReport");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -314,7 +318,13 @@ internal sealed class DefaultBreachNotificationService : IBreachNotificationServ
                 RightAsync: async aggregate =>
                 {
                     var containedAtUtc = _timeProvider.GetUtcNow();
-                    aggregate.Contain(containmentMeasures, containedByUserId, containedAtUtc);
+                    var applied = ApplyCommand(breachId, "ContainBreach",
+                        () => aggregate.Contain(containmentMeasures, containedByUserId, containedAtUtc));
+                    if (applied.IsLeft)
+                    {
+                        return applied;
+                    }
+
                     var saveResult = await _repository.SaveAsync(aggregate, cancellationToken);
 
                     return saveResult.Match<Either<EncinaError, Unit>>(
@@ -328,11 +338,6 @@ internal sealed class DefaultBreachNotificationService : IBreachNotificationServ
                         Left: error => error);
                 },
                 Left: _ => BreachNotificationErrors.NotFound(breachId.ToString()));
-        }
-        catch (InvalidOperationException ex)
-        {
-            _logger.BreachInvalidStateTransition(breachId.ToString(), "ContainBreach", ex.ForLogging());
-            return BreachNotificationErrors.InvalidStateTransition(breachId, "ContainBreach");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -358,7 +363,13 @@ internal sealed class DefaultBreachNotificationService : IBreachNotificationServ
                 RightAsync: async aggregate =>
                 {
                     var closedAtUtc = _timeProvider.GetUtcNow();
-                    aggregate.Close(resolutionSummary, closedByUserId, closedAtUtc);
+                    var applied = ApplyCommand(breachId, "CloseBreach",
+                        () => aggregate.Close(resolutionSummary, closedByUserId, closedAtUtc));
+                    if (applied.IsLeft)
+                    {
+                        return applied;
+                    }
+
                     var saveResult = await _repository.SaveAsync(aggregate, cancellationToken);
 
                     return saveResult.Match<Either<EncinaError, Unit>>(
@@ -372,11 +383,6 @@ internal sealed class DefaultBreachNotificationService : IBreachNotificationServ
                         Left: error => error);
                 },
                 Left: _ => BreachNotificationErrors.NotFound(breachId.ToString()));
-        }
-        catch (InvalidOperationException ex)
-        {
-            _logger.BreachInvalidStateTransition(breachId.ToString(), "CloseBreach", ex.ForLogging());
-            return BreachNotificationErrors.InvalidStateTransition(breachId, "CloseBreach");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -505,6 +511,25 @@ internal sealed class DefaultBreachNotificationService : IBreachNotificationServ
     // ========================================================================
     // Private helpers
     // ========================================================================
+
+    /// <summary>
+    /// Runs one aggregate command and nothing else, so that only a command the aggregate rejects is
+    /// reported as an invalid state transition. Load, save and follow-up failures stay outside this
+    /// catch, even when they are thrown as <see cref="InvalidOperationException"/> (#4774).
+    /// </summary>
+    private Either<EncinaError, Unit> ApplyCommand(Guid breachId, string operation, Action command)
+    {
+        try
+        {
+            command();
+            return Unit.Default;
+        }
+        catch (InvalidOperationException ex)
+        {
+            _logger.BreachInvalidStateTransition(breachId.ToString(), operation, ex.ForLogging());
+            return BreachNotificationErrors.InvalidStateTransition(breachId, operation);
+        }
+    }
 
     private void InvalidateCache(Guid breachId)
     {

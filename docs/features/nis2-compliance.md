@@ -436,14 +436,18 @@ All operations return `Either<EncinaError, T>`. Error codes follow the `nis2.*` 
 
 | Code | Article | Meaning |
 |------|---------|---------|
-| `nis2.compliance_check_failed` | 21(2) | Overall compliance validation failed |
+| `nis2.compliance_check_failed` | 21(2) | The compliance validator could not complete an overall validation |
 | `nis2.measure_not_satisfied` | 21(2) | Specific measure not satisfied |
 | `nis2.mfa_required` | 21(2)(j) | MFA not enabled for decorated request |
 | `nis2.encryption_required` | 21(2)(h) | Encryption requirements not met |
 | `nis2.supplier_risk_high` | 21(2)(d) | Supplier risk exceeds threshold |
 | `nis2.deadline_exceeded` | 23(4) | Notification deadline exceeded |
 | `nis2.management_accountability_missing` | 20 | Management accountability not configured |
-| `nis2.pipeline_blocked` | — | Request blocked by enforcement |
+| `nis2.supplier_not_found` | 21(2)(d) | Supplier not in the configured registry |
+| `nis2.supply_chain_blocked` | 21(2)(d) | Request denied because a supplier is not acceptable (`Forbidden`, HTTP 403) |
+| `nis2.check_failed` | — | Unexpected exception stopped a NIS2 check in the pipeline behavior (`Internal`) |
+
+In `Block` mode, when the supply chain validator returns a `Left`, that error reaches the caller unchanged (for example `nis2.supplier_not_found` from the default validator), not as `nis2.supply_chain_blocked`.
 
 ---
 

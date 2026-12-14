@@ -2,6 +2,7 @@ using System.Data.Common;
 using Encina.Messaging.DeadLetter;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Time.Testing;
+using static Encina.UnitTests.Messaging.DeadLetter.DeadLetterStoreAssertions;
 using Store = global::Encina.ADO.SqlServer.DeadLetter.DeadLetterStoreADO;
 using StoreMessage = global::Encina.ADO.SqlServer.DeadLetter.DeadLetterMessage;
 
@@ -10,8 +11,10 @@ namespace Encina.UnitTests.ADO.SqlServer.DeadLetter;
 /// <summary>
 /// Runs the SQL Server ADO.NET dead letter store over a SQLite in-memory stand-in for the statements that are
 /// portable, and over a connection that throws for the <c>Left</c> paths. SQLite is a relational stand-in only:
-/// the T-SQL <c>OFFSET ... FETCH</c> paging of <c>GetMessagesAsync</c> and the <c>SqlException</c> duplicate-key
-/// catch of <c>AddAsync</c> cannot run on it and are covered by the ADO-SqlServer integration collection.
+/// the T-SQL <c>OFFSET ... FETCH</c> paging keeps the whole success path of <c>GetMessagesAsync</c> (direction,
+/// <c>ORDER BY</c>, skip and take binding, filter plus paging) off it, as does the <c>SqlException</c> duplicate-key
+/// catch of <c>AddAsync</c>; both are covered by the ADO-SqlServer integration collection. Only the <c>Left</c>
+/// path of <c>GetMessagesAsync</c> runs here.
 /// </summary>
 public sealed class DeadLetterStoreADOTests : IAsyncDisposable
 {
@@ -268,16 +271,6 @@ public sealed class DeadLetterStoreADOTests : IAsyncDisposable
         CodeOf(await store.GetCountAsync()).ShouldBe(DeadLetterErrorCodes.QueryFailed);
     }
 
-    private static string CodeOf<T>(Either<EncinaError, T> result)
-        => result.Match(
-            Right: _ => throw new InvalidOperationException("Expected a Left result."),
-            Left: error => error.GetCode().IfNone(string.Empty));
-
-    private static T Right<T>(Either<EncinaError, T> result)
-        => result.Match(
-            Right: value => value,
-            Left: error => throw new InvalidOperationException("Expected a Right result: " + error.GetCode().IfNone(string.Empty)));
-
     private static StoreMessage Message(string sourceMessageId, string sourcePattern, DateTime deadLetteredAtUtc) => new()
     {
         Id = Guid.NewGuid(),
@@ -333,10 +326,4 @@ public sealed class DeadLetterStoreADOTests : IAsyncDisposable
 
         return new Store(_connection, tableName, _time);
     }
-}
-
-internal static class OptionTestExtensions
-{
-    public static T ShouldBeSome<T>(this LanguageExt.Option<T> option)
-        => option.Match(Some: value => value, None: () => throw new ShouldAssertException("Expected Some but was None."));
 }

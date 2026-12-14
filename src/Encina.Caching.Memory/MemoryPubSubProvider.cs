@@ -222,31 +222,31 @@ public sealed partial class MemoryPubSubProvider : IPubSubProvider
     }
 
     [LoggerMessage(
-        EventId = 3560,
+        EventId = 30060,
         Level = LogLevel.Debug,
         Message = "Publishing to channel {Channel}")]
     private static partial void LogPublish(ILogger logger, string channel);
 
     [LoggerMessage(
-        EventId = 3561,
+        EventId = 30061,
         Level = LogLevel.Debug,
         Message = "Subscribed to channel: {Channel}")]
     private static partial void LogSubscribe(ILogger logger, string channel);
 
     [LoggerMessage(
-        EventId = 3562,
+        EventId = 30062,
         Level = LogLevel.Debug,
         Message = "Subscribed to pattern: {Pattern}")]
     private static partial void LogSubscribePattern(ILogger logger, string pattern);
 
     [LoggerMessage(
-        EventId = 3563,
+        EventId = 30063,
         Level = LogLevel.Debug,
         Message = "Unsubscribed from channel: {Channel}")]
     private static partial void LogUnsubscribe(ILogger logger, string channel);
 
     [LoggerMessage(
-        EventId = 3564,
+        EventId = 30064,
         Level = LogLevel.Debug,
         Message = "Unsubscribed from pattern: {Pattern}")]
     private static partial void LogUnsubscribePattern(ILogger logger, string pattern);

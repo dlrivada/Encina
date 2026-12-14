@@ -2,4 +2,4 @@
 - **`ReadAuditLog.EntryLogFailed`, `QueryFailed` and `PurgeFailed` take an `errorCode` instead of an `errorMessage`** (#1557).
 - **A static scan test (`LoggerExceptionLeakStaticScanTests`) fails the build when a logger call under `src/` passes a raw exception, a message or an exception rendered to text** (#1557).
 - **Stored values no longer carry messages:** `AuditEntry.ErrorMessage` written by `AuditPipelineBehavior` holds the error code or exception type, CDC dead-letter entries hold the exception type, and secret audit entries hold the error code (#1557).
-- **`Encina.Security.Secrets` logs an audit-store write failure as `AuditEntryStoreFailed` under EventId 5126** (previously `AuditEntryFailed`, 5135) (#1557).
+- **`Encina.Security.Secrets` logs an audit-store write failure as `AuditEntryStoreFailed` under EventId 50326** (previously `AuditEntryFailed`, 50335) (#1557).

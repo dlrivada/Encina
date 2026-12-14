@@ -133,6 +133,37 @@ public sealed class DefaultDPAServiceMethodGuardTests
         result.IsRight.ShouldBeTrue();
     }
 
+    /// <summary>
+    /// A DPA with a null expiry and tenant is indefinite and in the null-tenant scope: the validation
+    /// succeeds with a null <see cref="DPAValidationResult.ExpiresAtUtc"/> (#4728).
+    /// </summary>
+    [Fact]
+    public async Task ValidateDPAAsync_DPAWithNullExpiry_IsValidWithoutAnExpiryDate()
+    {
+        var dpa = new DPAReadModel
+        {
+            Id = Guid.NewGuid(),
+            ProcessorId = Guid.NewGuid(),
+            Status = DPAStatus.Active,
+            MandatoryTerms = Terms(),
+            ProcessingPurposes = ["analytics"],
+            ExpiresAtUtc = null,
+            TenantId = null
+        };
+        _readModelRepository.QueryAsync(
+                Arg.Any<Func<IQueryable<DPAReadModel>, IQueryable<DPAReadModel>>>(), Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, IReadOnlyList<DPAReadModel>>([dpa]));
+        var sut = new DefaultDPAService(
+            _repository, _readModelRepository, _processorRepository, _cache, _timeProvider, _options,
+            _requestContextAccessor, _logger, tenantProvider: null);
+
+        var result = await sut.ValidateDPAAsync(dpa.ProcessorId);
+
+        var validation = result.Match(Right: v => v, Left: _ => throw new InvalidOperationException("Left"));
+        validation.IsValid.ShouldBeTrue();
+        validation.ExpiresAtUtc.ShouldBeNull();
+    }
+
     #endregion
 
     private static DPAMandatoryTerms Terms() => new()
