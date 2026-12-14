@@ -1,5 +1,6 @@
 using LanguageExt;
 using Shouldly;
+using static Encina.Testing.Shouldly.EitherDescriptions;
 
 namespace Encina.Testing.Shouldly;
 
@@ -48,26 +49,6 @@ public static class EitherShouldlyExtensions
 
         return UnwrapRight(either);
     }
-
-    private static string DescribeLeft<TLeft, TRight>(Either<TLeft, TRight> either)
-        => either.Match(
-            Right: _ => string.Empty,
-            Left: e => e?.ToString() ?? "null");
-
-    private static string DescribeRight<TLeft, TRight>(Either<TLeft, TRight> either)
-        => either.Match(
-            Right: v => v?.ToString() ?? "null",
-            Left: _ => string.Empty);
-
-    private static TRight UnwrapRight<TLeft, TRight>(Either<TLeft, TRight> either)
-        => either.Match(
-            Right: value => value,
-            Left: _ => throw new InvalidOperationException("Unreachable"));
-
-    private static TLeft UnwrapLeft<TLeft, TRight>(Either<TLeft, TRight> either)
-        => either.Match(
-            Right: _ => throw new InvalidOperationException("Unreachable"),
-            Left: error => error);
 
     /// <summary>
     /// Asserts that the result is a success (Right) with the expected value.

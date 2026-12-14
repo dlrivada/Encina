@@ -476,8 +476,10 @@ public sealed class StreamingShouldlyExtensionsTests
             Either<EncinaError, int>.Left(OtherError()),
             Either<EncinaError, int>.Left(AuthError()));
 
-        await Assert.ThrowsAsync<ShouldAssertException>(
+        var ex = await Assert.ThrowsAsync<ShouldAssertException>(
             async () => await stream.ShouldAllHaveErrorCodeAsync("orders.failed"));
+
+        ex.Message.ShouldContain("Expected error code 'orders.failed' but got 'encina.authorization.denied'");
     }
 
     [Fact]
@@ -485,8 +487,10 @@ public sealed class StreamingShouldlyExtensionsTests
     {
         var stream = CreateStream(Either<EncinaError, int>.Right(1));
 
-        await Assert.ThrowsAsync<ShouldAssertException>(
+        var ex = await Assert.ThrowsAsync<ShouldAssertException>(
             async () => await stream.ShouldAllHaveErrorCodeAsync("orders.failed"));
+
+        ex.Message.ShouldContain("Expected all results to be errors but 1 of 1 were successes");
     }
 
     #endregion

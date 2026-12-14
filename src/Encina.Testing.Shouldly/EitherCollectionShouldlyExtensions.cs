@@ -1,5 +1,6 @@
 using LanguageExt;
 using Shouldly;
+using static Encina.Testing.Shouldly.EitherDescriptions;
 
 namespace Encina.Testing.Shouldly;
 
@@ -29,8 +30,6 @@ namespace Encina.Testing.Shouldly;
 /// </example>
 public static class EitherCollectionShouldlyExtensions
 {
-    private const string UnreachableMessage = "Unreachable";
-
     /// <summary>
     /// Asserts that all results in the collection are successes (Right).
     /// </summary>
@@ -69,22 +68,6 @@ public static class EitherCollectionShouldlyExtensions
         List<(int Index, Either<TLeft, TRight> Result)> items,
         Func<Either<TLeft, TRight>, string> describe)
         => string.Join(", ", items.Select(x => $"[{x.Index}]: {describe(x.Result)}"));
-
-    private static string DescribeLeft<TLeft, TRight>(Either<TLeft, TRight> either)
-        => either.Match(Right: _ => "", Left: err => err?.ToString() ?? "null");
-
-    private static string DescribeRight<TLeft, TRight>(Either<TLeft, TRight> either)
-        => either.Match(Right: v => v?.ToString() ?? "null", Left: _ => "");
-
-    private static TRight UnwrapRight<TLeft, TRight>(Either<TLeft, TRight> either)
-        => either.Match(
-            Right: v => v,
-            Left: _ => throw new InvalidOperationException(UnreachableMessage));
-
-    private static TLeft UnwrapLeft<TLeft, TRight>(Either<TLeft, TRight> either)
-        => either.Match(
-            Right: _ => throw new InvalidOperationException(UnreachableMessage),
-            Left: e => e);
 
     private static List<TRight> UnwrapRights<TLeft, TRight>(IEnumerable<Either<TLeft, TRight>> items)
         => items.Select(static r => UnwrapRight(r)).ToList();
