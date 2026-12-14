@@ -37,7 +37,8 @@ try {
 
     $prVerbs = @('create', 'edit', 'merge', 'comment', 'review', 'close', 'ready')
     $issueVerbs = @('create', 'edit', 'comment', 'close', 'reopen')
-    $apiValueOptions = @('-X', '--method', '-H', '--header', '-f', '--raw-field', '-F', '--field', '-q', '--jq', '-t', '--template', '--input', '--hostname', '--cache', '--paginate-lookahead')
+    # Every value-taking flag of `gh api`: a missing one would let `-p -XGET` read its value as a method (#5104).
+    $apiValueOptions = @('-X', '--method', '-H', '--header', '-f', '--raw-field', '-F', '--field', '-q', '--jq', '-t', '--template', '-p', '--preview', '--input', '--hostname', '--cache')
     $apiDataOptions = @('-f', '--raw-field', '-F', '--field', '--input')
 
     # Everything a worker may do locally: inspection, staging, committing, branching, local history rewrite.
