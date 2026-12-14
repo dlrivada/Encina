@@ -29,6 +29,12 @@ function Assert-True([bool]$Condition, [string]$Label) {
     else { $script:failCount++; Write-Output "FAIL: $Label" }
 }
 
+function Invoke-TestBlock([string]$Label, [scriptblock]$Body) {
+    # A block that throws (a function missing on unfixed code, an unexpected error) counts as one failure; the
+    # remaining blocks still run.
+    try { & $Body } catch { $script:failCount++; Write-Output "FAIL: $Label threw: $($_.Exception.Message)" }
+}
+
 # --- Age cap logic ---------------------------------------------------------------------------
 $now = [datetime]::Parse('2026-09-28T00:00:00Z').ToUniversalTime()
 Assert-Equal 0 (Get-PriorityAgeScore -CreatedAtUtc $now -NowUtc $now) 'age: 0 days open scores 0'
@@ -164,78 +170,523 @@ $scoresUntouched = @{ importance = 20 }
 Merge-PriorityOverrides -Scores $scoresUntouched -IssueNumber 999 -Overrides $overrides | Out-Null
 Assert-Equal 20 $scoresUntouched['importance'] 'override: an issue with no matching override is left untouched'
 
-# --- New-ScoredEntry -Resume logic (#1560): only the judged criteria are reused ----------------
+# --- Fingerprint (#5040): title + first 4000 body characters, independent of line endings and normalization ---
+Invoke-TestBlock 'fingerprint' {
+    $fp = Get-PriorityFingerprint -Title 'T' -Body "a`r`nb"
+    Assert-Equal $fp (Get-PriorityFingerprint -Title 'T' -Body "a`nb") 'fingerprint: CRLF and LF give the same fingerprint'
+    Assert-True ($fp -cmatch '^[0-9A-F]{64}$') 'fingerprint: uppercase SHA-256 hex'
+    Assert-Equal (Get-PriorityFingerprint -Title "Cafe$([char]0x0301)" -Body '') (Get-PriorityFingerprint -Title "Caf$([char]0xE9)" -Body '') 'fingerprint: NFD and NFC text give the same fingerprint'
+    $long = 'x' * 4000
+    Assert-Equal (Get-PriorityFingerprint -Title 'T' -Body "$long tail one") (Get-PriorityFingerprint -Title 'T' -Body "$long tail two") 'fingerprint: a change after the first 4000 body characters is ignored'
+    Assert-True ((Get-PriorityFingerprint -Title 'T2' -Body "a`nb") -ne $fp) 'fingerprint: a title change changes it'
+    Assert-True ((Get-PriorityFingerprint -Title 'T' -Body "a`nc") -ne $fp) 'fingerprint: a body change changes it'
+}
+
+# --- gh output decoding (#5040, #2377): the same body decodes the same whatever the console code page ---------
+Invoke-TestBlock 'gh decoding' {
+    $sample = "Caf$([char]0xE9) $([char]0x2014) na$([char]0xEF)ve $([char]::ConvertFromUtf32(0x1F642)) $([char]0xD1)and$([char]0xFA)"
+    $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($sample))
+    # A native process this test controls writes the raw UTF-8 bytes to stdout, as gh does.
+    $writer = "`$b = [Convert]::FromBase64String('$b64'); `$o = [Console]::OpenStandardOutput(); `$o.Write(`$b, 0, `$b.Length); `$o.Flush()"
+    $pwshExe = (Get-Command pwsh).Source
+    $saved = [Console]::OutputEncoding
+    try {
+        [Console]::OutputEncoding = [Text.Encoding]::GetEncoding(850)
+        $direct = (& $pwshExe -NoProfile -Command $writer) -join "`n"
+        $viaCp850 = Invoke-PriorityGh -FilePath $pwshExe -Arguments @('-NoProfile', '-Command', $writer)
+        $after = [Console]::OutputEncoding.CodePage
+        [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+        $viaUtf8 = Invoke-PriorityGh -FilePath $pwshExe -Arguments @('-NoProfile', '-Command', $writer)
+    }
+    finally { [Console]::OutputEncoding = $saved }
+    Assert-True ($direct -ne $sample) 'gh decoding: control, a plain native call under cp850 returns mojibake'
+    Assert-Equal $sample $viaCp850.Output 'gh decoding: under cp850 the helper returns the original text'
+    Assert-Equal $sample $viaUtf8.Output 'gh decoding: under UTF-8 the helper returns the original text'
+    Assert-Equal 0 $viaCp850.ExitCode 'gh decoding: the exit code is returned'
+    Assert-Equal 850 $after 'gh decoding: the previous console encoding is restored'
+    Assert-Equal (Get-PriorityFingerprint -Title 'T' -Body $viaCp850.Output) (Get-PriorityFingerprint -Title 'T' -Body $viaUtf8.Output) 'gh decoding: the same body has the same fingerprint under both code pages'
+}
+
+$script:tempRoots = New-Object System.Collections.Generic.List[string]
+function New-TestDir {
+    $d = Join-Path ([IO.Path]::GetTempPath()) ('priority-5040-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Force -Path (Join-Path $d 'artifacts/priority') | Out-Null
+    $script:tempRoots.Add($d)
+    return $d
+}
+
+# --- Manual adjustments (#5040): validated, summed per issue, re-applied after the label bonus ---------------
+Invoke-TestBlock 'adjustments' {
+    $file = Join-Path (New-TestDir) 'adjustments.json'
+    Set-Content $file '[{"issue":42,"delta":100,"reason":"boost","by":"maintainer","atUtc":"2026-12-10T10:00:00Z"},{"issue":42,"delta":-20.5,"reason":"trim","by":"maintainer","atUtc":"2026-12-10T11:00:00Z"},{"issue":7,"delta":5,"reason":"x","by":"m","atUtc":"2026-12-10T11:00:00Z"}]'
+    $adj = Read-PriorityAdjustments -Path $file
+    $m = Merge-PriorityAdjustments -IssueNumber 42 -Adjustments $adj
+    Assert-Equal 79.5 $m.Delta 'adjustments: the deltas of one issue are summed'
+    Assert-Equal 2 @($m.Applied).Count 'adjustments: only the entries of that issue are applied'
+    Assert-Equal 0 (Merge-PriorityAdjustments -IssueNumber 1 -Adjustments $adj).Delta 'adjustments: an issue without entries gets 0'
+    Assert-Equal 0 @(Read-PriorityAdjustments -Path "$file.missing").Count 'adjustments: a missing file means no adjustments'
+    $ok = '{"issue":1,"delta":1,"reason":"ok","by":"m","atUtc":"2026-12-10T10:00:00Z"}'
+    foreach ($bad in @(
+            @("[$ok,{`"delta`":1,`"reason`":`"x`",`"by`":`"m`",`"atUtc`":`"2026-12-10T10:00:00Z`"}]", 'entry 1', 'a missing issue'),
+            @('[{"issue":1,"delta":"abc","reason":"x","by":"m","atUtc":"2026-12-10T10:00:00Z"}]', 'entry 0', 'a non-numeric delta'),
+            @('[{"issue":1,"delta":1,"reason":" ","by":"m","atUtc":"2026-12-10T10:00:00Z"}]', 'entry 0', 'an empty reason'),
+            @('[{"issue":1,"delta":1,"reason":"x","by":"m","atUtc":"not a date"}]', 'entry 0', 'an invalid atUtc'),
+            @('{"issue":1}', 'array', 'a top-level object'))) {
+        Set-Content $file $bad[0]
+        $msg = try { $null = Read-PriorityAdjustments -Path $file; '' } catch { $_.Exception.Message }
+        Assert-True ($msg -match [regex]::Escape($bad[1])) "adjustments: $($bad[2]) throws naming '$($bad[1])' (got '$msg')"
+    }
+    # The -Issue path re-applies the current file to every ranked entry: baseTotal + label bonus + adjustment.
+    $entry = @{ number = 42; baseTotal = 40.0; urgent = $true; p0Mandatory = $false; total = 140.0; flags = @('urgent') }
+    Set-PriorityEntryAdjustment -Entry $entry -Adjustments $adj
+    Assert-Equal 219.5 $entry.total 'adjustments: a re-applied total is baseTotal + label bonus + adjustment'
+    Assert-True ($entry.flags -contains 'adjusted' -and $entry.flags -contains 'urgent') 'adjustments: the adjusted flag is added, the others kept'
+    Assert-Equal 2 @($entry.adjustments).Count 'adjustments: the entry lists the applied adjustments'
+    Set-PriorityEntryAdjustment -Entry $entry -Adjustments @()
+    Assert-True ($entry.total -eq 140.0 -and $entry.flags -notcontains 'adjusted') 'adjustments: a removed adjustment leaves the entry'
+}
+
+# --- The judgement store (#5040 decisions 3 and 9, corrections C3 and C9) ----------------------------------
+Invoke-TestBlock 'judgement store' {
+    $jf = Join-Path (New-TestDir) 'judgements.json'
+    Assert-True ($null -eq (Read-PriorityJudgements -Path $jf)) 'judgements: no file and no .bak reads as null (the migration may run)'
+    Set-Content $jf '{"schema":1,"rubricHash":"R","issues":{"1":{"fingerprint":"DISK","judgedAtUtc":"2026-12-10T12:00:00Z"},"2":{"fingerprint":"OTHER","judgedAtUtc":"2026-12-10T10:00:00Z"}}}'
+    $mine = @{ '1' = @{ fingerprint = 'MINE-OLDER'; judgedAtUtc = '2026-12-10T11:00:00Z' }; '3' = @{ fingerprint = 'NEW'; judgedAtUtc = '2026-12-10T11:00:00Z' } }
+    $merged = Save-PriorityJudgements -Path $jf -Issues $mine -RubricHash 'R2'
+    $back = Read-PriorityJudgements -Path $jf
+    Assert-Equal '1,2,3' (@($back.issues.Keys | Sort-Object { [int]$_ }) -join ',') 'judgements: a save keeps the records another run wrote meanwhile'
+    Assert-Equal 'DISK' $back.issues['1'].fingerprint 'judgements: per issue the later judgedAtUtc wins'
+    Assert-Equal 'NEW' $back.issues['3'].fingerprint 'judgements: a new record is added'
+    Assert-Equal 'DISK' $merged['1'].fingerprint 'judgements: the save returns the merged records'
+    Assert-True (Test-Path "$jf.bak") 'judgements: the previous file is kept as judgements.json.bak'
+    Set-Content $jf 'not json {'
+    $msg = try { $null = Read-PriorityJudgements -Path $jf; '' } catch { $_.Exception.Message }
+    Assert-True ($msg -ne '') 'judgements: an unparseable file throws'
+    $msg = try { $null = Save-PriorityJudgements -Path $jf -Issues $mine -RubricHash 'R'; '' } catch { $_.Exception.Message }
+    Assert-True ($msg -ne '' -and (Get-Content $jf -Raw).Trim() -eq 'not json {') 'judgements: a save never overwrites an unparseable file'
+    Remove-Item $jf
+    $msg = try { $null = Read-PriorityJudgements -Path $jf; '' } catch { $_.Exception.Message }
+    Assert-True ($msg -match '\.bak') 'judgements: a missing file with a .bak left throws instead of allowing the migration'
+}
+
+# --- New-ScoredEntry reuse (#1560, #5040): a matching fingerprint reuses the judged criteria ----------------
 # score-issues.ps1 is dot-sourced (invocation name '.') purely for its function definitions —
 # the script itself detects that and returns before the -All/-Issue body runs, so this triggers
-# no gh call, no collect-issues.ps1 refresh and no local-model call.
+# no gh call, no collect-issues.ps1 refresh and no local-model call (the model call is stubbed below).
 . (Join-Path $PSScriptRoot 'score-issues.ps1')
 
+$cacheJson = '{"importance":{"score":80,"why":"x"},"regulatory":{"score":10,"why":"x"},"transversality":{"score":50,"why":"x"},"method":{"score":30,"why":"x"},"effort":{"score":60,"why":"x"}}'
+$cacheRoot = New-TestDir
+$modelOutDir = Join-Path $cacheRoot 'artifacts/priority/model-out'
+$modelInDir = Join-Path $cacheRoot 'artifacts/priority/model-in'
+New-Item -ItemType Directory -Force -Path $modelOutDir, $modelInDir | Out-Null
+$RubricFile = Join-Path $PSScriptRoot 'rubric.md'
+$Root = $cacheRoot
+$script:modelCalls = 0
+function Invoke-PriorityModelCall {
+    param([string]$Task, [string]$InputFile, [string]$OutFile, [string]$LedgerFile)
+    $script:modelCalls++
+    Set-Content -Path $OutFile -Value $cacheJson -Encoding utf8
+    return @{ ExitCode = 0; Log = 'stub' }
+}
+
+function New-TestJudgement([string]$Title, [string]$Body, $ModelEffort = @{ score = 45; why = 'previous effort why' }) {
+    return @{
+        fingerprint       = Get-PriorityFingerprint -Title $Title -Body $Body
+        rubricHash        = 'test'
+        scores            = @{ importance = 70; regulatory = 20; transversality = 40; method = 55; effort = 45 }
+        why               = @{ importance = 'previous importance why'; regulatory = 'previous regulatory why'; transversality = 'previous transversality why'; method = 'previous method why'; effort = 'previous effort why' }
+        source            = @{ importance = 'model'; regulatory = 'model'; transversality = 'model'; method = 'model'; effort = 'model' }
+        modelEffort       = $ModelEffort
+        judgedAtUtc       = '2026-01-01T12:00:00Z'
+        lastSeenUpdatedAt = '2026-01-01T12:00:00Z'
+    }
+}
+
 $resumeBody = "## Description`n`nSome debt.`n`n## Effort Estimate`n`n- [ ] Small (< 1 hour)`n- [ ] Medium (1-4 hours)`n- [ ] Large (> 4 hours)`n"
-$previousEntryRaw = [ordered]@{
-    number       = 1600
-    title        = '[DEBT] Old title before resume'
-    milestone    = $null
-    createdAtUtc = '2026-01-01T00:00:00Z'
-    flags        = @('needs-milestone')
-    total        = 42.0
-    scores       = @{ unblocking = 0; importance = 70; regulatory = 20; transversality = 40; method = 55; effort = 45; fit = 40; age = 10 }
-    why          = @{ importance = 'previous importance why'; regulatory = 'previous regulatory why'; transversality = 'previous transversality why'; method = 'previous method why'; effort = 'previous effort why' }
-    source       = @{ unblocking = 'deterministic'; importance = 'model'; regulatory = 'model'; transversality = 'model'; method = 'model'; effort = 'model'; fit = 'deterministic'; age = 'deterministic' }
-    bodyHash     = 'irrelevant-to-New-ScoredEntry-the-caller-checks-the-hash'
-    scoredAtUtc  = '2026-01-01T12:00:00Z'
-    judgedAtUtc  = '2026-01-01T12:00:00Z'
-}
-# Round-trip through JSON so nested property access matches the real scores.json shape
-# (PSCustomObject, not Hashtable) that the -All loop reads back into $previous.
-$previousEntry = $previousEntryRaw | ConvertTo-Json -Depth 8 | ConvertFrom-Json
-
-$freshIssue = [ordered]@{
-    number     = 1600
-    title      = '[DEBT] Fresh title after milestone assigned'
-    milestone  = 'v0.15.0'
-    createdAt  = '2026-06-01T00:00:00Z'
-    body       = $resumeBody
-    dependents = @(10, 11, 12)
-}
-$resumed = New-ScoredEntry -IssueRecord $freshIssue -Overrides @() -PreviousJudged $previousEntry
-Assert-Equal 'v0.15.0' $resumed.milestone 'resume: fresh milestone replaces the previous (stale) one'
-Assert-Equal '[DEBT] Fresh title after milestone assigned' $resumed.title 'resume: title is recomputed from the fresh record'
-Assert-Equal 90 $resumed.scores.fit 'resume: fit is recomputed from the fresh milestone'
-Assert-Equal 75 $resumed.scores.unblocking 'resume: unblocking is recomputed from the fresh dependents (3 x 25)'
-Assert-Equal 0 $resumed.flags.Count 'resume: needs-milestone flag drops once a fresh milestone exists'
-Assert-Equal 70 $resumed.scores.importance 'resume: importance is reused from the previous judged entry'
-Assert-Equal 'previous importance why' $resumed.why.importance 'resume: importance why is reused from the previous judged entry'
-Assert-Equal 'model' $resumed.source.importance 'resume: importance source is reused from the previous judged entry'
-Assert-Equal 20 $resumed.scores.regulatory 'resume: regulatory is reused from the previous judged entry'
-Assert-Equal 40 $resumed.scores.transversality 'resume: transversality is reused from the previous judged entry'
-Assert-Equal 55 $resumed.scores.method 'resume: method is reused from the previous judged entry'
-Assert-Equal 45 $resumed.scores.effort 'resume: effort is reused from the previous judged entry when its source was model and the checkbox is unticked'
-Assert-Equal 'previous effort why' $resumed.why.effort 'resume: effort why is reused with the score'
-Assert-Equal '2026-01-01T12:00:00Z' $resumed.judgedAtUtc 'resume: judgedAtUtc keeps the previous judged timestamp'
-Assert-True ($resumed.scoredAtUtc -ne '2026-01-01T12:00:00Z') 'resume: scoredAtUtc is always stamped fresh, never reused'
-
-# A now-ticked effort checkbox wins over the previous judged effort score.
 $tickedBody = "## Description`n`nSome debt.`n`n## Effort Estimate`n`n- [x] Small (< 1 hour)`n- [ ] Medium (1-4 hours)`n- [ ] Large (> 4 hours)`n"
-$tickedIssue = [ordered]@{
-    number     = 1600
-    title      = '[DEBT] Fresh title, effort now ticked'
-    milestone  = 'v0.15.0'
-    createdAt  = '2026-06-01T00:00:00Z'
-    body       = $tickedBody
-    dependents = @()
-}
-$resumedTicked = New-ScoredEntry -IssueRecord $tickedIssue -Overrides @() -PreviousJudged $previousEntry
-Assert-Equal 100 $resumedTicked.scores.effort 'resume: a newly ticked effort checkbox overrides the previous judged effort score'
-Assert-Equal 'Effort Estimate checkbox ticked' $resumedTicked.why.effort 'resume: checkbox effort why replaces the previous judged why'
-Assert-Equal 'checkbox' $resumedTicked.source.effort 'resume: checkbox effort source replaces the previous model source'
-Assert-Equal 70 $resumedTicked.scores.importance 'resume: importance is still reused even when effort switches to the checkbox'
+$urgentBase = [ordered]@{ number = 1700; title = '[BUG] x'; milestone = 'v0.15.0'; createdAt = '2026-06-01T00:00:00Z'; body = $tickedBody; dependents = @() }
 
-# An override is still re-applied on top of the resumed judged scores.
-$resumeOverrides = @([pscustomobject]@{ issue = 1600; criterion = 'importance'; score = 5; reason = 'maintainer call: deprioritize on resume' })
-$resumedOverridden = New-ScoredEntry -IssueRecord $freshIssue -Overrides $resumeOverrides -PreviousJudged $previousEntry
-Assert-Equal 5 $resumedOverridden.scores.importance 'resume: an override still applies on top of a resumed judged score'
-Assert-Equal 'maintainer call: deprioritize on resume' $resumedOverridden.why.importance 'resume: override why replaces the resumed why'
-Assert-Equal 'override' $resumedOverridden.source.importance 'resume: override source replaces the resumed model source'
+Invoke-TestBlock 'reuse' {
+    $freshIssue = [ordered]@{
+        number     = 1600
+        title      = '[DEBT] Fresh title after milestone assigned'
+        milestone  = 'v0.15.0'
+        createdAt  = '2026-06-01T00:00:00Z'
+        updatedAt  = '2026-12-01T00:00:00Z'
+        body       = $resumeBody
+        dependents = @(10, 11, 12)
+    }
+    $script:modelCalls = 0
+    $r = New-ScoredEntry -IssueRecord $freshIssue -Overrides @() -Judgement (New-TestJudgement $freshIssue.title $resumeBody)
+    $resumed = $r.Entry
+    Assert-Equal 0 $script:modelCalls 'reuse: a matching fingerprint makes no model call'
+    Assert-Equal 'reused-fingerprint' $r.Outcome 'reuse: the outcome names the fingerprint reuse'
+    Assert-Equal 'v0.15.0' $resumed.milestone 'reuse: fresh milestone replaces the previous (stale) one'
+    Assert-Equal '[DEBT] Fresh title after milestone assigned' $resumed.title 'reuse: title is recomputed from the fresh record'
+    Assert-Equal 90 $resumed.scores.fit 'reuse: fit is recomputed from the fresh milestone'
+    Assert-Equal 75 $resumed.scores.unblocking 'reuse: unblocking is recomputed from the fresh dependents (3 x 25)'
+    Assert-Equal 0 $resumed.flags.Count 'reuse: needs-milestone flag drops once a fresh milestone exists'
+    Assert-Equal 70 $resumed.scores.importance 'reuse: importance is reused from the judgement record'
+    Assert-Equal 'previous importance why' $resumed.why.importance 'reuse: importance why is reused from the judgement record'
+    Assert-Equal 'model' $resumed.source.importance 'reuse: importance source is reused from the judgement record'
+    Assert-Equal 20 $resumed.scores.regulatory 'reuse: regulatory is reused from the judgement record'
+    Assert-Equal 40 $resumed.scores.transversality 'reuse: transversality is reused from the judgement record'
+    Assert-Equal 55 $resumed.scores.method 'reuse: method is reused from the judgement record'
+    Assert-Equal 45 $resumed.scores.effort 'reuse: effort is the recorded model effort when the checkbox is unticked'
+    Assert-Equal 'previous effort why' $resumed.why.effort 'reuse: effort why is reused with the score'
+    Assert-Equal '2026-01-01T12:00:00Z' $resumed.judgedAtUtc 'reuse: judgedAtUtc keeps the recorded judged timestamp'
+    Assert-True ($resumed.scoredAtUtc -ne '2026-01-01T12:00:00Z') 'reuse: scoredAtUtc is always stamped fresh, never reused'
+    Assert-Equal '2026-12-01T00:00:00Z' $r.Judgement.lastSeenUpdatedAt 'reuse: the record notes the updatedAt it saw'
+    Assert-True (-not $resumed.Contains('bodyHash')) 'reuse: entries carry no encoding-dependent bodyHash'
+
+    # A ticked effort checkbox wins over the recorded model effort.
+    $tickedIssue = [ordered]@{ number = 1600; title = '[DEBT] Fresh title, effort now ticked'; milestone = 'v0.15.0'; createdAt = '2026-06-01T00:00:00Z'; body = $tickedBody; dependents = @() }
+    $resumedTicked = (New-ScoredEntry -IssueRecord $tickedIssue -Overrides @() -Judgement (New-TestJudgement $tickedIssue.title $tickedBody)).Entry
+    Assert-Equal 100 $resumedTicked.scores.effort 'reuse: a ticked effort checkbox overrides the recorded model effort'
+    Assert-Equal 'Effort Estimate checkbox ticked' $resumedTicked.why.effort 'reuse: checkbox effort why replaces the recorded why'
+    Assert-Equal 'checkbox' $resumedTicked.source.effort 'reuse: checkbox effort source replaces the model source'
+    Assert-Equal 70 $resumedTicked.scores.importance 'reuse: importance is still reused when effort comes from the checkbox'
+    $null = New-ScoredEntry -IssueRecord $tickedIssue -Overrides @() -Judgement (New-TestJudgement $tickedIssue.title $tickedBody $null)
+    Assert-Equal 0 $script:modelCalls 'reuse: a ticked checkbox needs no model effort'
+
+    # An override is still re-applied on top of the reused judged scores.
+    $resumeOverrides = @([pscustomobject]@{ issue = 1600; criterion = 'importance'; score = 5; reason = 'maintainer call: deprioritize on resume' })
+    $resumedOverridden = (New-ScoredEntry -IssueRecord $freshIssue -Overrides $resumeOverrides -Judgement (New-TestJudgement $freshIssue.title $resumeBody)).Entry
+    Assert-Equal 5 $resumedOverridden.scores.importance 'reuse: an override still applies on top of a reused judged score'
+    Assert-Equal 'maintainer call: deprioritize on resume' $resumedOverridden.why.importance 'reuse: override why replaces the reused why'
+    Assert-Equal 'override' $resumedOverridden.source.importance 'reuse: override source replaces the reused model source'
+
+    # A changed title or body calls the model once and records the new fingerprint and the raw model effort.
+    $r = New-ScoredEntry -IssueRecord $freshIssue -Overrides @() -Judgement (New-TestJudgement 'an older title' $resumeBody)
+    Assert-Equal 1 $script:modelCalls 'reuse: a fingerprint mismatch calls the model once'
+    Assert-Equal 'judged' $r.Outcome 'reuse: the outcome names the model judgement'
+    Assert-Equal 80 $r.Entry.scores.importance 'reuse: the judged entry takes the model reply'
+    Assert-Equal (Get-PriorityFingerprint -Title $freshIssue.title -Body $resumeBody) $r.Judgement.fingerprint 'reuse: the new record stores the current fingerprint'
+    Assert-Equal 60 $r.Judgement.modelEffort.score 'reuse: the new record keeps the raw model effort'
+
+    # A record without a model effort and an unticked checkbox: one call, for effort; the four criteria stay.
+    $script:modelCalls = 0
+    $r = New-ScoredEntry -IssueRecord $freshIssue -Overrides @() -Judgement (New-TestJudgement $freshIssue.title $resumeBody $null)
+    Assert-Equal 1 $script:modelCalls 'reuse: a missing model effort with no ticked checkbox calls the model'
+    Assert-Equal 70 $r.Entry.scores.importance 'reuse: the effort-only call keeps the recorded importance'
+    Assert-Equal 60 $r.Entry.scores.effort 'reuse: the effort-only call takes the model effort'
+    Assert-Equal 60 $r.Judgement.modelEffort.score 'reuse: the effort-only call records the model effort'
+}
+
+# --- End to end through the script (#5040): temp roots and a stubbed model only ------------------------------
+# ENCINA_PRIORITY_MODEL_STUB makes score-issues.ps1 copy this reply instead of calling the local model and log
+# one line per call in <stub>.calls. Every run passes -NoCollect (or -DryRun / -RejudgeAll without -Force).
+$scorer = Join-Path $PSScriptRoot 'score-issues.ps1'
+$stubReply = Join-Path (New-TestDir) 'stub-reply.json'
+Set-Content $stubReply $cacheJson
+$env:ENCINA_PRIORITY_MODEL_STUB = $stubReply
+function Invoke-TestScorer([string[]]$Arguments) {
+    Remove-Item "$stubReply.calls" -Force -ErrorAction SilentlyContinue
+    $out = & pwsh -NoProfile -File $scorer @Arguments 2>&1 | Out-String
+    $code = $LASTEXITCODE
+    $calls = if (Test-Path "$stubReply.calls") { @(Get-Content "$stubReply.calls").Count } else { 0 }
+    return @{ Out = $out; Code = $code; Calls = $calls }
+}
+function New-TestIssue([int]$Number, [string]$Title, [string]$Body, [string[]]$Labels = @(), [string]$Milestone = 'v0.15.0') {
+    return [ordered]@{ number = $Number; title = $Title; labels = @($Labels); milestone = $Milestone; createdAt = '2026-01-01T00:00:00Z'; updatedAt = '2026-12-01T00:00:00Z'; body = $Body; dependents = @() }
+}
+function Write-TestIssues([string]$Dir, [array]$Issues, [switch]$NoWatermark) {
+    # The watermark marks a cache written by the UTF-8 collect; the migration seeds only from such a cache (#5040).
+    $cache = [ordered]@{ issues = $Issues }
+    if (-not $NoWatermark) { $cache.collectWatermarkUtc = '2026-12-01T00:00:00Z' }
+    $cache | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $Dir 'artifacts/priority/issues.json') -Encoding utf8
+}
+function Get-TestEntry([string]$Dir, [int]$Number) {
+    $s = Get-Content (Join-Path $Dir 'artifacts/priority/scores.json') -Raw | ConvertFrom-Json -DateKind String
+    return @($s.ranked) | Where-Object { [int]$_.number -eq $Number } | Select-Object -First 1
+}
+
+Invoke-TestBlock 'incremental rescore' {
+    $dir = New-TestDir
+    $prio = Join-Path $dir 'artifacts/priority'
+    $rubric = Join-Path $dir 'rubric.md'
+    Copy-Item (Join-Path $PSScriptRoot 'rubric.md') $rubric
+    $adjFile = Join-Path $dir 'adjustments.json'
+    Set-Content $adjFile '[]'
+    $a = New-TestIssue 6001 '[DEBT] Alpha' "## Description`n`nAlpha body.`n" @('technical-debt')
+    $b = New-TestIssue 6002 '[BUG] Beta' "## Description`n`nBeta body.`n" @('bug') 'v0.16.0'
+    Write-TestIssues $dir @($a, $b)
+    $common = @('-All', '-NoCollect', '-Root', $dir, '-RubricFile', $rubric, '-AdjustmentsFile', $adjFile)
+    $r = Invoke-TestScorer $common
+    Assert-True ($r.Code -eq 0 -and $r.Calls -eq 2) "e2e: the first run judges both issues (exit $($r.Code), calls $($r.Calls))"
+    $base = (Get-TestEntry $dir 6001).baseTotal
+
+    # (b) An adjustment adds to the total, survives every later run and costs no model call.
+    Set-Content $adjFile '[{"issue":6001,"delta":100,"reason":"maintainer boost","by":"maintainer","atUtc":"2026-12-10T10:00:00Z"}]'
+    foreach ($run in 2, 3) {
+        $r = Invoke-TestScorer $common
+        $e = Get-TestEntry $dir 6001
+        Assert-Equal 0 $r.Calls "e2e: run $run of an unchanged list makes zero model calls"
+        Assert-Equal ([Math]::Round($base + 100, 1)) $e.total "e2e: run $run total = base + adjustment 100"
+        Assert-True ($e.adjustment -eq 100 -and $e.flags -contains 'adjusted' -and @($e.adjustments).Count -eq 1) "e2e: run $run entry carries the adjustment"
+    }
+    Assert-True ($r.Out -match 'issue #6001: reused-fingerprint') 'e2e: the log names the fingerprint reuse'
+
+    # (c) Labels and milestone recompute the deterministic fields only; a title or body change costs one call.
+    $a.labels = @('technical-debt', 'urgent'); $a.milestone = 'v0.14.0'
+    Write-TestIssues $dir @($a, $b)
+    $r = Invoke-TestScorer $common
+    $e = Get-TestEntry $dir 6001
+    Assert-Equal 0 $r.Calls 'e2e: a label and milestone change makes zero model calls'
+    Assert-Equal 100 $e.scores.fit 'e2e: fit is recomputed from the new milestone'
+    Assert-True ($e.urgent -and $e.flags -contains 'urgent') 'e2e: the urgent flag follows the new label'
+    Assert-Equal ([Math]::Round($e.baseTotal + 200, 1)) $e.total 'e2e: the urgent bonus and the adjustment both add'
+    $b.body = "## Description`n`nBeta body, edited.`n"
+    Write-TestIssues $dir @($a, $b)
+    $r = Invoke-TestScorer $common
+    Assert-True ($r.Calls -eq 1 -and $r.Out -match 'issue #6002: judged') "e2e: a body change makes exactly one model call (calls $($r.Calls))"
+    $a.title = '[DEBT] Alpha renamed'
+    Write-TestIssues $dir @($a, $b)
+    Assert-Equal 1 (Invoke-TestScorer $common).Calls 'e2e: a title change makes exactly one model call'
+
+    # (C6) An adjustment for an issue not ranked warns; a malformed one stops the run before any scoring.
+    Set-Content $adjFile '[{"issue":9999,"delta":5,"reason":"closed meanwhile","by":"m","atUtc":"2026-12-10T10:00:00Z"}]'
+    $r = Invoke-TestScorer $common
+    Assert-True ($r.Code -eq 0 -and $r.Out -match 'not ranked[^\r\n]*#9999') 'e2e: an adjustment for an issue not ranked only warns'
+    $scoresHash = (Get-FileHash (Join-Path $prio 'scores.json')).Hash
+    Set-Content $adjFile '[{"issue":6001,"delta":"lots","reason":"x","by":"m","atUtc":"2026-12-10T10:00:00Z"}]'
+    $r = Invoke-TestScorer $common
+    Assert-True ($r.Code -ne 0 -and $r.Out -match 'entry 0' -and $r.Calls -eq 0) 'e2e: a malformed adjustment stops the run, naming the entry'
+    Assert-Equal $scoresHash (Get-FileHash (Join-Path $prio 'scores.json')).Hash 'e2e: a malformed adjustment writes nothing'
+    Set-Content $adjFile '[]'
+
+    # (C1) A rubric edit keeps reusing and warns once with the count and the -RejudgeAll -Force hint.
+    Add-Content $rubric "`nA typo fix."
+    $r = Invoke-TestScorer $common
+    Assert-True ($r.Calls -eq 0 -and $r.Out -match '2 judgements[^\r\n]*different rubric[^\r\n]*-RejudgeAll -Force') "e2e: a rubric change reuses every judgement and warns (calls $($r.Calls))"
+
+    # (f) -RejudgeAll alone prints the cost and changes nothing; with -Force every candidate is judged.
+    $hashes = { @('scores.json', 'judgements.json') | ForEach-Object { (Get-FileHash (Join-Path $prio $_)).Hash } }
+    $before = (& $hashes) -join ','
+    $r = Invoke-TestScorer ($common + '-RejudgeAll')
+    Assert-True ($r.Code -eq 0 -and $r.Calls -eq 0 -and $r.Out -match 'RejudgeAll would send 2 ranked issues' -and $r.Out -match '-RejudgeAll -Force') 'e2e: -RejudgeAll without -Force prints the cost'
+    Assert-Equal $before ((& $hashes) -join ',') 'e2e: -RejudgeAll without -Force writes nothing'
+    Assert-Equal 2 (Invoke-TestScorer ($common + @('-RejudgeAll', '-Force'))).Calls 'e2e: -RejudgeAll -Force judges every candidate'
+}
+
+# --- One-time migration from scores.json (#5040 decision 8, corrections C8 and C9) -------------------------
+Invoke-TestBlock 'migration' {
+    $dir = New-TestDir
+    $prio = Join-Path $dir 'artifacts/priority'
+    $adjFile = Join-Path $dir 'adjustments.json'
+    Set-Content $adjFile '[]'
+    $cp850 = [Text.Encoding]::GetEncoding(850)
+    $mojibake = { param([string]$s) $cp850.GetString([Text.Encoding]::UTF8.GetBytes($s)) }
+    $sha = { param([string]$s) [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($s))) }
+    $accentTitle = "[DEBT] Caf$([char]0xE9) $([char]0x2014) d$([char]0xE9)j$([char]0xE0) vu"
+    $emojiBody = "## Description`n`nNa$([char]0xEF)ve $([char]::ConvertFromUtf32(0x1F642)) body.`n"
+    Write-TestIssues $dir @(
+        (New-TestIssue 7001 $accentTitle $emojiBody),
+        (New-TestIssue 7002 '[DEBT] Body changed' 'new body'),
+        (New-TestIssue 7003 '[DEBT] Title now' 'same body'),
+        (New-TestIssue 7004 '[DEBT] Judged before the rubric' 'old body'))
+    $recent = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+    $entry = {
+        param([int]$n, [string]$title, [string]$bodyHash, [string]$judgedAt)
+        [ordered]@{
+            number = $n; title = $title; bodyHash = $bodyHash; judgedAtUtc = $judgedAt; scoredAtUtc = $judgedAt
+            scores = @{ importance = 77; regulatory = 11; transversality = 22; method = 33; effort = 44 }
+            why    = @{ importance = 'i'; regulatory = 'r'; transversality = 't'; method = 'm'; effort = 'e' }
+            source = @{ importance = 'model'; regulatory = 'model'; transversality = 'model'; method = 'model'; effort = 'model' }
+        }
+    }
+    [ordered]@{ ranked = @(
+            (& $entry 7001 (& $mojibake $accentTitle) (& $sha (& $mojibake $emojiBody)) $recent),
+            (& $entry 7002 '[DEBT] Body changed' (& $sha 'old body') $recent),
+            (& $entry 7003 '[DEBT] Title before' (& $sha 'same body') $recent),
+            (& $entry 7004 '[DEBT] Judged before the rubric' (& $sha 'old body') '2020-01-01T00:00:00Z'))
+    } | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $prio 'scores.json') -Encoding utf8
+    $common = @('-All', '-NoCollect', '-Root', $dir, '-AdjustmentsFile', $adjFile)
+
+    # (C9) An unparseable judgements.json stops the run: no migration, no model call, the file is left as is.
+    Set-Content (Join-Path $prio 'judgements.json') 'not json {'
+    $r = Invoke-TestScorer $common
+    Assert-True ($r.Code -ne 0 -and $r.Calls -eq 0 -and $r.Out -notmatch 'migrated') 'migration: an unparseable judgements.json stops the run'
+    Assert-Equal 'not json {' (Get-Content (Join-Path $prio 'judgements.json') -Raw).Trim() 'migration: the unparseable file is not overwritten'
+    Remove-Item (Join-Path $prio 'judgements.json')
+
+    # (e) The cp850-mojibake entry is seeded; a changed body (e), a changed title (C8) and a judgement older
+    # than the rubric (C8) are not, and only those reach the model.
+    $r = Invoke-TestScorer $common
+    Assert-True ($r.Out -match 'migrated 1 of 4 scored entries; 3 left for judgement') 'migration: one entry of four is seeded'
+    Assert-Equal 3 $r.Calls 'migration: only the entries not seeded reach the model'
+    Assert-Equal 77 (Get-TestEntry $dir 7001).scores.importance 'migration: the seeded mojibake entry keeps its judged scores'
+    Assert-Equal 44 (Get-TestEntry $dir 7001).scores.effort 'migration: the seeded entry keeps its model effort'
+    Assert-True ($r.Out -match 'issue #7001: reused-fingerprint') 'migration: the seeded entry is reused by fingerprint'
+    $store = Get-Content (Join-Path $prio 'judgements.json') -Raw | ConvertFrom-Json -AsHashtable -DateKind String
+    Assert-Equal (Get-PriorityFingerprint -Title $accentTitle -Body $emojiBody) $store.issues['7001'].fingerprint 'migration: the seeded record has the fingerprint of the current text'
+}
+
+# --- Migration waits for a cache collected with the UTF-8 method (#5040 pre-PR review, finding 1) ------------
+Invoke-TestBlock 'migration needs the watermark' {
+    $adjDir = New-TestDir
+    $adjFile = Join-Path $adjDir 'adjustments.json'
+    Set-Content $adjFile '[]'
+    $body = "## Description`n`nPlain body.`n"
+    $sha = { param([string]$s) [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($s))) }
+    $scoresJson = [ordered]@{ ranked = @([ordered]@{
+                number = 7101; title = '[DEBT] Seedable'; bodyHash = (& $sha $body); judgedAtUtc = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+                scores = @{ importance = 77; regulatory = 11; transversality = 22; method = 33; effort = 44 }
+                why    = @{ importance = 'i'; regulatory = 'r'; transversality = 't'; method = 'm'; effort = 'e' }
+                source = @{ importance = 'model'; regulatory = 'model'; transversality = 'model'; method = 'model'; effort = 'model' }
+            }) } | ConvertTo-Json -Depth 8
+    foreach ($withWatermark in $false, $true) {
+        $dir = New-TestDir
+        $prio = Join-Path $dir 'artifacts/priority'
+        $common = @('-All', '-NoCollect', '-Root', $dir, '-AdjustmentsFile', $adjFile)
+        if ($withWatermark) { Write-TestIssues $dir @((New-TestIssue 7101 '[DEBT] Seedable' $body)) }
+        else { Write-TestIssues $dir @((New-TestIssue 7101 '[DEBT] Seedable' $body)) -NoWatermark }
+        Set-Content (Join-Path $prio 'scores.json') $scoresJson -Encoding utf8
+        $r = Invoke-TestScorer $common
+        $label = if ($withWatermark) { 'with the watermark' } else { 'without the watermark' }
+        if ($withWatermark) {
+            Assert-True ($r.Out -match 'migrated 1 of 1 scored entries' -and $r.Calls -eq 0) "migration: a cache $label is seeded, no model call"
+            Assert-True (Test-Path (Join-Path $prio 'judgements.json')) "migration: a cache $label writes judgements.json"
+        }
+        else {
+            Assert-True ($r.Out -notmatch 'migrated' -and $r.Out -match 'migration[^\r\n]*waits for a collection with the new method' -and $r.Calls -eq 1) "migration: a cache $label is not seeded and the issue is judged (calls $($r.Calls))"
+            Assert-True (-not (Test-Path (Join-Path $prio 'judgements.json'))) "migration: a cache $label creates no judgements.json"
+            Assert-True (-not (Test-Path (Join-Path $prio 'judgements.json.bak'))) "migration: a cache $label creates no judgements.json.bak"
+            $dry = Invoke-TestScorer ($common + '-DryRun')
+            Assert-True ($dry.Code -eq 0 -and -not (Test-Path (Join-Path $prio 'judgements.json'))) 'migration: -DryRun without the watermark writes no judgements.json'
+        }
+    }
+}
+
+# --- Migration bookkeeping and the model effort of checkbox entries (#5040 pre-PR review, findings 3 and 4) ----
+Invoke-TestBlock 'migration counts and checkbox effort' {
+    $dir = New-TestDir
+    $prio = Join-Path $dir 'artifacts/priority'
+    $adjFile = Join-Path $dir 'adjustments.json'
+    Set-Content $adjFile '[]'
+    $sha = { param([string]$s) [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($s))) }
+    $ticked = "## Effort Estimate`n- [x] Large`n"
+    $issue1 = New-TestIssue 7201 '[DEBT] Checkbox effort, fresh output' $ticked
+    $issue2 = New-TestIssue 7202 '[DEBT] Checkbox effort, stale output' $ticked
+    Write-TestIssues $dir @($issue1, $issue2)
+    $judgedAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+    $entry = {
+        param([int]$n, [string]$title)
+        [ordered]@{
+            number = $n; title = $title; bodyHash = (& $sha $ticked); judgedAtUtc = $judgedAt
+            scores = @{ importance = 77; regulatory = 11; transversality = 22; method = 33; effort = 100 }
+            why    = @{ importance = 'i'; regulatory = 'r'; transversality = 't'; method = 'm'; effort = 'Effort Estimate checkbox ticked' }
+            source = @{ importance = 'model'; regulatory = 'model'; transversality = 'model'; method = 'model'; effort = 'checkbox' }
+        }
+    }
+    [ordered]@{ ranked = @((& $entry 7201 $issue1.title), (& $entry 7202 $issue2.title), (& $entry 7203 '[DEBT] Gone from the cache')) } |
+        ConvertTo-Json -Depth 8 | Set-Content (Join-Path $prio 'scores.json') -Encoding utf8
+    $outDir = Join-Path $prio 'model-out'
+    New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+    foreach ($n in 7201, 7202) { Set-Content (Join-Path $outDir "$n.json") (Get-Content $stubReply -Raw) }
+    $inputText = "Title: $($issue1.title)`nLabels: `nMilestone: v0.15.0`n`nBody (first 4000 chars):`n$ticked"
+    $text2 = "Title: some other title`nLabels: `nMilestone: v0.15.0`n`nBody (first 4000 chars):`n$ticked"
+    Set-Content (Join-Path $outDir '7201.meta.json') ([ordered]@{ inputHash = (& $sha $inputText); rubricHash = 'x' } | ConvertTo-Json)
+    Set-Content (Join-Path $outDir '7202.meta.json') ([ordered]@{ inputHash = (& $sha $text2); rubricHash = 'x' } | ConvertTo-Json)
+    $r = Invoke-TestScorer @('-All', '-NoCollect', '-Root', $dir, '-AdjustmentsFile', $adjFile)
+    Assert-True ($r.Out -match 'migrated 2 of 3 scored entries; 0 left for judgement, 1 not in the cache') "migration: the log counts the entries missing from the cache (got: $(($r.Out -split "`n" | Where-Object { $_ -match 'migrated' }) -join ' '))"
+    $store = Get-Content (Join-Path $prio 'judgements.json') -Raw | ConvertFrom-Json -AsHashtable -DateKind String
+    Assert-Equal 60 $store.issues['7201'].modelEffort.score 'migration: a checkbox entry takes modelEffort from a model-out file whose inputHash matches'
+    Assert-True ($null -eq $store.issues['7202'].modelEffort) 'migration: a checkbox entry ignores a model-out file whose inputHash differs'
+}
+
+# --- -Force needs -RejudgeAll (#5040 pre-PR review, finding 2) -----------------------------------------------
+Invoke-TestBlock '-Force without -RejudgeAll' {
+    $dir = New-TestDir
+    $adjFile = Join-Path $dir 'adjustments.json'
+    Set-Content $adjFile '[]'
+    Write-TestIssues $dir @((New-TestIssue 7301 '[DEBT] Anything' 'body'))
+    $r = Invoke-TestScorer @('-All', '-NoCollect', '-Force', '-Root', $dir, '-AdjustmentsFile', $adjFile)
+    Assert-True ($r.Code -ne 0 -and $r.Out -match '-Force[^\r\n]*-RejudgeAll' -and $r.Calls -eq 0) '-Force: without -RejudgeAll the run stops with a clear message'
+    Assert-True (-not (Test-Path (Join-Path $dir 'artifacts/priority/scores.json'))) '-Force: the rejected run writes nothing'
+}
+
+# --- -Issue mode (#5040 C3, C6): upserts its judgement and re-applies adjustments.json to every entry --------
+# A fake gh.cmd first on PATH answers the REST read, so no GitHub call is made.
+Invoke-TestBlock '-Issue mode' {
+    if (-not $IsWindows) { return }
+    $dir = New-TestDir
+    $adjFile = Join-Path $dir 'adjustments.json'
+    Set-Content $adjFile '[]'
+    Write-TestIssues $dir @((New-TestIssue 6101 '[DEBT] Ranked before' 'body one'))
+    $null = Invoke-TestScorer @('-All', '-NoCollect', '-Root', $dir, '-AdjustmentsFile', $adjFile)
+    $base = (Get-TestEntry $dir 6101).baseTotal
+    $bin = Join-Path $dir 'bin'
+    New-Item -ItemType Directory -Force -Path $bin | Out-Null
+    Set-Content (Join-Path $bin 'issue.json') '{"number":6102,"title":"[BUG] New one","labels":[{"name":"bug"}],"milestone":{"title":"v0.15.0"},"created_at":"2026-12-09T00:00:00Z","updated_at":"2026-12-09T00:00:00Z","body":"new body"}'
+    Set-Content (Join-Path $bin 'gh.cmd') '@type "%~dp0issue.json"'
+    Set-Content $adjFile '[{"issue":6101,"delta":30,"reason":"boost","by":"m","atUtc":"2026-12-10T10:00:00Z"}]'
+    $savedPath = $env:PATH
+    try {
+        $env:PATH = "$bin;$savedPath"
+        $first = Invoke-TestScorer @('-Issue', '6102', '-Root', $dir, '-AdjustmentsFile', $adjFile)
+        $second = Invoke-TestScorer @('-Issue', '6102', '-Root', $dir, '-AdjustmentsFile', $adjFile)
+    }
+    finally { $env:PATH = $savedPath }
+    Assert-True ($first.Code -eq 0 -and $first.Calls -eq 1 -and $first.Out -match 'rank \d+ of 2') "-Issue: the new issue is judged once and ranked (exit $($first.Code), calls $($first.Calls))"
+    Assert-Equal 0 $second.Calls '-Issue: a second run reuses the upserted judgement'
+    $store = Get-Content (Join-Path $dir 'artifacts/priority/judgements.json') -Raw | ConvertFrom-Json -AsHashtable
+    Assert-Equal '6101,6102' (@($store.issues.Keys | Sort-Object) -join ',') '-Issue: the judgement is upserted next to the existing records'
+    Assert-Equal ([Math]::Round($base + 30, 1)) (Get-TestEntry $dir 6101).total '-Issue: the current adjustments apply to the other ranked entries'
+}
+
+# --- Incremental collection (#5040 decision 7, correction C7): the GraphQL fetch is stubbed ----------------
+Invoke-TestBlock 'incremental collect' {
+    $collector = Join-Path $PSScriptRoot 'collect-issues.ps1'
+    # Dot-source only when the script returns before collecting, so a red run never reaches the real gh.
+    $guarded = (Get-Content $collector -Raw) -match "InvocationName -eq '\.'"
+    Assert-True $guarded 'collect: the script can be dot-sourced without collecting'
+    if (-not $guarded) { return }
+    . $collector
+    $tNode = { param([int]$n, [string]$title, [string]$body) [pscustomobject]@{ number = $n; title = $title; createdAt = '2026-01-01T00:00:00Z'; updatedAt = '2026-12-05T00:00:00Z'; body = $body; milestone = [pscustomobject]@{ title = 'v0.15.0' }; labels = [pscustomobject]@{ nodes = @([pscustomobject]@{ name = 'bug' }) } } }
+    $script:queries = New-Object System.Collections.Generic.List[string]
+    function Invoke-PriorityIssuesQuery {
+        param([string]$Kind, [string]$Owner, [string]$Name, [string]$Since, [int]$PageSize)
+        $script:queries.Add("$Kind|$Since")
+        switch ($Kind) {
+            'open-since' { return @((& $tNode 2 'Two v2' 'two, edited'), (& $tNode 5 'Five' 'Blocked by #1.')) }
+            'closed-since' { return @([pscustomobject]@{ number = 3 }) }
+            'open-numbers' { return @(1, 2, 5 | ForEach-Object { [pscustomobject]@{ number = $_ } }) }
+            default { return @((& $tNode 1 'One' 'Requires #2.'), (& $tNode 2 'Two' 'two')) }
+        }
+    }
+    $tOut = Join-Path (New-TestDir) 'issues.json'
+    $tCached = { param([int]$n, [string]$title, [string]$body) [ordered]@{ number = $n; title = $title; labels = @('bug'); milestone = 'v0.15.0'; createdAt = '2026-01-01T00:00:00Z'; updatedAt = '2026-11-20T00:00:00Z'; body = $body; dependents = @() } }
+    $oneTitle = "One $([char]0x2014) caf$([char]0xE9)"
+    $writeCache = {
+        param([bool]$WithWatermark)
+        $c = [ordered]@{ collectedAtUtc = '2026-12-01T00:00:00Z'; repo = 'o/n'; count = 4; issues = @((& $tCached 1 $oneTitle 'Requires #2.'), (& $tCached 2 'Two' 'two'), (& $tCached 3 'Three' 'three'), (& $tCached 4 'Four' 'deleted')) }
+        if ($WithWatermark) { $c.collectWatermarkUtc = '2026-12-01T00:00:00Z' }
+        $c | ConvertTo-Json -Depth 8 | Set-Content $tOut -Encoding utf8
+    }
+    & $writeCache $true
+    $log = Invoke-PriorityCollect -Out $tOut -Repo 'o/n' -PageSize 100 | Out-String
+    $back = Get-Content $tOut -Raw | ConvertFrom-Json -DateKind String
+    $byNumber = @{}; foreach ($i in $back.issues) { $byNumber[[int]$i.number] = $i }
+    Assert-Equal '1,2,5' (@($back.issues | ForEach-Object { $_.number }) -join ',') 'collect: a closed and a deleted issue are dropped, a new one added'
+    Assert-Equal 'Two v2' $byNumber[2].title 'collect: a delta replaces the cached issue'
+    Assert-True ($byNumber[1].title -ceq $oneTitle -and $byNumber[1].body -ceq 'Requires #2.') 'collect: an untouched issue keeps its title and body'
+    Assert-Equal '5' (@($byNumber[1].dependents) -join ',') 'collect: dependents are recomputed from the merged bodies (new issue)'
+    Assert-Equal '1' (@($byNumber[2].dependents) -join ',') 'collect: dependents are recomputed from the merged bodies (cached issue)'
+    Assert-Equal '2026-12-05T00:00:00Z' $byNumber[5].updatedAt 'collect: updatedAt is stored'
+    Assert-True ($log -match 'incremental: \+2 changed/new, -2 closed, 3 total') "collect: the incremental summary line ($($log.Trim()))"
+    $expected = @('open-since|2026-11-30T23:55:00Z', 'closed-since|2026-11-30T23:55:00Z', 'open-numbers|')
+    Assert-True ($script:queries.Count -eq 3 -and @($expected | Where-Object { $script:queries -notcontains $_ }).Count -eq 0) "collect: the delta is read since the watermark minus 5 minutes ($($script:queries -join ', '))"
+    Assert-True ([string]$back.collectWatermarkUtc -gt '2026-12-01T00:00:00Z') 'collect: the watermark moves to this collection start'
+    # -FullCollect over a valid cache, and a cache without a watermark (the first run after #5040), collect in full.
+    foreach ($full in $true, $false) {
+        & $writeCache $full
+        $script:queries.Clear()
+        $log = Invoke-PriorityCollect -Out $tOut -Repo 'o/n' -PageSize 100 -FullCollect:$full | Out-String
+        Assert-True ($log -match 'full: 2 total' -and ($script:queries -join ',') -eq 'open-full|') "collect: full collection (FullCollect=$full)"
+    }
+}
 
 # --- Urgent label bonus (#2483) ------------------------------------------------------------------
 Assert-Equal 100 (Get-PriorityUrgentBonus -Labels @('bug', 'urgent')) 'urgent: label urgent gives the 100 bonus'
@@ -246,16 +697,19 @@ Assert-Equal 0 (Get-PriorityUrgentBonus -Labels @('urgent-ish', 'not-urgent')) '
 Assert-Equal 0 (Get-PriorityUrgentBonus -Labels $null) 'urgent: null labels give no bonus'
 Assert-Equal 0 (Get-PriorityUrgentBonus -Labels @()) 'urgent: empty labels give no bonus'
 
-$urgentBase = [ordered]@{ number = 1700; title = '[BUG] x'; milestone = 'v0.15.0'; createdAt = '2026-06-01T00:00:00Z'; body = $tickedBody; dependents = @() }
+$urgentJudgement = New-TestJudgement '[BUG] x' $tickedBody
 $plainIssue = [ordered]@{} + $urgentBase
 $plainIssue.labels = @('bug', 'priority-critical')
 $urgentIssue = [ordered]@{} + $urgentBase
 $urgentIssue.labels = @('bug', 'Urgent')
 $noLabelsIssue = [ordered]@{} + $urgentBase
 
-$plainEntry = New-ScoredEntry -IssueRecord $plainIssue -Overrides @() -PreviousJudged $previousEntry
-$urgentEntry = New-ScoredEntry -IssueRecord $urgentIssue -Overrides @() -PreviousJudged $previousEntry
-$noLabelsEntry = New-ScoredEntry -IssueRecord $noLabelsIssue -Overrides @() -PreviousJudged $previousEntry
+# Labels are not in the fingerprint (#5040): every label variant reuses the same judgement record.
+$script:modelCalls = 0
+$plainEntry = (New-ScoredEntry -IssueRecord $plainIssue -Overrides @() -Judgement $urgentJudgement).Entry
+$urgentEntry = (New-ScoredEntry -IssueRecord $urgentIssue -Overrides @() -Judgement $urgentJudgement).Entry
+$noLabelsEntry = (New-ScoredEntry -IssueRecord $noLabelsIssue -Overrides @() -Judgement $urgentJudgement).Entry
+Assert-Equal 0 $script:modelCalls 'urgent: label variants of one title and body make no model call'
 Assert-Equal $plainEntry.total $noLabelsEntry.total 'urgent: an issue record without labels scores like a non-urgent one'
 Assert-True ($plainEntry.urgent -eq $false) 'urgent: priority-critical issue is not urgent'
 Assert-True ($plainEntry.flags -notcontains 'urgent') 'urgent: non-urgent entry has no urgent flag'
@@ -271,16 +725,16 @@ $lowUrgent = @{ Total = [Math]::Round(10.0 + $script:PriorityUrgentBonus, 1); Cr
 $rankedUrgent = Get-PriorityRankedList -Items @($highBase, $lowUrgent)
 Assert-Equal 'low-urgent' $rankedUrgent[0].Id 'urgent: low-base urgent issue ranks above a higher-base non-urgent issue'
 
-# -Resume: urgency follows the labels now, never the previous entry.
-$prevUrgent = $previousEntryRaw | ConvertTo-Json -Depth 8 | ConvertFrom-Json
-$prevUrgent | Add-Member -NotePropertyName urgent -NotePropertyValue $true
+# Reuse: urgency follows the labels now, never a stale field of the judgement record.
+$prevUrgent = New-TestJudgement '[BUG] x' $tickedBody
+$prevUrgent.urgent = $true
 $prevUrgent.flags = @('urgent')
-$labelRemoved = New-ScoredEntry -IssueRecord $plainIssue -Overrides @() -PreviousJudged $prevUrgent
-Assert-True ($labelRemoved.urgent -eq $false) 'resume: urgent label removed since the previous entry drops urgency'
-Assert-True ($labelRemoved.flags -notcontains 'urgent') 'resume: urgent flag is not carried from the previous entry'
-$labelAdded = New-ScoredEntry -IssueRecord $urgentIssue -Overrides @() -PreviousJudged $previousEntry
-Assert-True ($labelAdded.urgent -eq $true) 'resume: urgent label added since the previous entry sets urgency'
-Assert-Equal ($labelAdded.baseTotal + 100) $labelAdded.total 'resume: added urgent label adds 100 to the resumed total'
+$labelRemoved = (New-ScoredEntry -IssueRecord $plainIssue -Overrides @() -Judgement $prevUrgent).Entry
+Assert-True ($labelRemoved.urgent -eq $false) 'reuse: urgent label removed since the record drops urgency'
+Assert-True ($labelRemoved.flags -notcontains 'urgent') 'reuse: urgent flag is not carried from the record'
+$labelAdded = (New-ScoredEntry -IssueRecord $urgentIssue -Overrides @() -Judgement $urgentJudgement).Entry
+Assert-True ($labelAdded.urgent -eq $true) 'reuse: urgent label added since the record sets urgency'
+Assert-Equal ($labelAdded.baseTotal + 100) $labelAdded.total 'reuse: added urgent label adds 100 to the reused total'
 # --- p0-mandatory label bonus (#3386) ------------------------------------------------------------
 Assert-Equal 50 (Get-PriorityP0Bonus -Labels @('bug', 'p0-mandatory')) 'p0: label p0-mandatory gives the 50 bonus'
 Assert-Equal 50 (Get-PriorityP0Bonus -Labels 'P0-Mandatory') 'p0: match is case-insensitive and a single string works'
@@ -295,8 +749,8 @@ $p0Issue = [ordered]@{} + $urgentBase
 $p0Issue.labels = @('bug', 'p0-mandatory')
 $bothIssue = [ordered]@{} + $urgentBase
 $bothIssue.labels = @('p0-mandatory', 'urgent')
-$p0Entry = New-ScoredEntry -IssueRecord $p0Issue -Overrides @() -PreviousJudged $previousEntry
-$bothEntry = New-ScoredEntry -IssueRecord $bothIssue -Overrides @() -PreviousJudged $previousEntry
+$p0Entry = (New-ScoredEntry -IssueRecord $p0Issue -Overrides @() -Judgement $urgentJudgement).Entry
+$bothEntry = (New-ScoredEntry -IssueRecord $bothIssue -Overrides @() -Judgement $urgentJudgement).Entry
 Assert-Equal ($plainEntry.baseTotal + 50) $p0Entry.total 'p0: total = base + 50'
 Assert-True ($p0Entry.p0Mandatory -eq $true -and $p0Entry.urgent -eq $false) 'p0: p0Mandatory set, urgent not'
 Assert-True ($p0Entry.flags -contains 'p0-mandatory' -and $p0Entry.flags -notcontains 'urgent') 'p0: flag p0-mandatory added, no urgent flag'
@@ -307,26 +761,11 @@ Assert-Equal $plainEntry.baseTotal $p0Entry.baseTotal 'p0: baseTotal is the comp
 
 $boardUrgent = ConvertTo-BoardEntry ([hashtable]$urgentEntry)
 Assert-True ($boardUrgent.urgent -eq $true -and $boardUrgent.baseTotal -eq $urgentEntry.baseTotal) 'urgent: the board entry keeps urgent and baseTotal'
+Assert-True (-not $boardUrgent.Contains('fingerprint')) 'board: the entry drops the fingerprint'
 
 # --- Model-out cache, sample runs and backups (#2233) -------------------------------------------
 # Everything runs in a temp directory with a stubbed model call: no gh, no model, nothing under the
 # real artifacts/priority.
-$cacheJson = '{"importance":{"score":80,"why":"x"},"regulatory":{"score":10,"why":"x"},"transversality":{"score":50,"why":"x"},"method":{"score":30,"why":"x"},"effort":{"score":60,"why":"x"}}'
-$cacheRoot = Join-Path ([IO.Path]::GetTempPath()) ("priority-test-" + [guid]::NewGuid().ToString('N'))
-$modelOutDir = Join-Path $cacheRoot 'artifacts/priority/model-out'
-$modelInDir = Join-Path $cacheRoot 'artifacts/priority/model-in'
-New-Item -ItemType Directory -Force -Path $modelOutDir, $modelInDir | Out-Null
-$RubricFile = Join-Path $PSScriptRoot 'rubric.md'
-$Root = $cacheRoot
-
-$script:modelCalls = 0
-function Invoke-PriorityModelCall {
-    param([string]$Task, [string]$InputFile, [string]$OutFile, [string]$LedgerFile)
-    $script:modelCalls++
-    Set-Content -Path $OutFile -Value $cacheJson -Encoding utf8
-    return @{ ExitCode = 0; Log = 'stub' }
-}
-
 $cacheIssue = [pscustomobject]@{
     number = 5001; title = '[DEBT] Cached'; labels = @('technical-debt'); milestone = 'v0.15.0'
     createdAt = '2026-01-01T00:00:00Z'; body = "## Description`n`nBody A.`n"; dependents = @()
@@ -353,7 +792,7 @@ Assert-Equal 80 ([double]$j.Parsed.importance.score) 'cache: matching hashes ret
 # Without -UseModelCache the model is always called, and a sidecar is written for next time.
 $script:modelCalls = 0
 $null = Invoke-JudgedScores -IssueRecord $cacheIssue
-Assert-Equal 1 $script:modelCalls 'cache: without -Resume the cached output is ignored'
+Assert-Equal 1 $script:modelCalls 'cache: without -UseModelCache the cached output is ignored'
 Assert-True (Test-Path (Join-Path $modelOutDir '5001.meta.json')) 'cache: a fresh model call writes the sidecar'
 $script:modelCalls = 0
 $null = Invoke-JudgedScores -IssueRecord $cacheIssue -UseModelCache
@@ -400,7 +839,7 @@ Assert-Equal 1 $script:modelCalls 'cache: a legacy output older than the rubric 
 $e2eRoot = Join-Path ([IO.Path]::GetTempPath()) ("priority-e2e-" + [guid]::NewGuid().ToString('N'))
 $e2ePrio = Join-Path $e2eRoot 'artifacts/priority'
 New-Item -ItemType Directory -Force -Path (Join-Path $e2ePrio 'model-out'), (Join-Path $e2ePrio 'model-in') | Out-Null
-[ordered]@{ issues = @($cacheIssue) } | ConvertTo-Json -Depth 6 | Set-Content (Join-Path $e2ePrio 'issues.json') -Encoding utf8
+[ordered]@{ collectWatermarkUtc = '2026-12-01T00:00:00Z'; issues = @($cacheIssue) } | ConvertTo-Json -Depth 6 | Set-Content (Join-Path $e2ePrio 'issues.json') -Encoding utf8
 Set-Content (Join-Path $e2ePrio 'model-out/5001.json') -Value $cacheJson -Encoding utf8
 Set-Content (Join-Path $e2ePrio 'model-in/5001.md') -Value $cacheIn -Encoding utf8
 [ordered]@{ inputHash = $inHash; rubricHash = $rubricHash } | ConvertTo-Json | Set-Content (Join-Path $e2ePrio 'model-out/5001.meta.json') -Encoding utf8
@@ -408,17 +847,17 @@ Set-Content (Join-Path $e2ePrio 'model-in/5001.md') -Value $cacheIn -Encoding ut
 [IO.File]::WriteAllBytes((Join-Path $e2ePrio 'board.json'), [Text.Encoding]::UTF8.GetBytes('{"ranked":[],"sentinel":"board"}'))
 $scoresBefore = (Get-FileHash (Join-Path $e2ePrio 'scores.json')).Hash
 $boardBefore = (Get-FileHash (Join-Path $e2ePrio 'board.json')).Hash
-$scorer = Join-Path $PSScriptRoot 'score-issues.ps1'
 
-$null = pwsh -NoProfile -File $scorer -All -Limit 1 -Resume -NoCollect -Root $e2eRoot 2>&1
+$null = pwsh -NoProfile -File $scorer -All -Limit 1 -NoCollect -Root $e2eRoot 2>&1
 Assert-Equal 0 $LASTEXITCODE 'sample run: exits 0'
+Assert-True (Test-Path (Join-Path $e2ePrio 'judgements.json')) 'sample run: the judgements it made are saved (#5040)'
 Assert-Equal $scoresBefore (Get-FileHash (Join-Path $e2ePrio 'scores.json')).Hash 'sample run: scores.json is byte-identical'
 Assert-Equal $boardBefore (Get-FileHash (Join-Path $e2ePrio 'board.json')).Hash 'sample run: board.json is byte-identical'
 Assert-True (Test-Path (Join-Path $e2ePrio 'scores.sample.json')) 'sample run: scores.sample.json is written'
 Assert-True (Test-Path (Join-Path $e2ePrio 'board.sample.json')) 'sample run: board.sample.json is written'
 Assert-Equal 0 @(Get-ChildItem $e2ePrio -Filter 'scores.2*.json').Count 'sample run: no backup is made'
 
-$null = pwsh -NoProfile -File $scorer -All -Resume -NoCollect -Root $e2eRoot 2>&1
+$null = pwsh -NoProfile -File $scorer -All -NoCollect -Root $e2eRoot 2>&1
 Assert-Equal 0 $LASTEXITCODE 'full run: exits 0'
 $backups = @(Get-ChildItem $e2ePrio -Filter 'scores.2*.json')
 Assert-Equal 1 $backups.Count 'full run: one timestamped backup of the previous scores.json'
@@ -428,14 +867,15 @@ if ($backups.Count -eq 1) {
 }
 Assert-True ((Get-Content (Join-Path $e2ePrio 'scores.json') -Raw) -match '"number": 5001') 'full run: scores.json holds the newly scored issue'
 
-$dry = pwsh -NoProfile -File $scorer -All -Resume -DryRun -Root $e2eRoot 2>&1 | Out-String
-Assert-True ($dry -match 'reuse from cached model-out: 0') 'dry run: the issue already in scores.json is not counted as a model-out reuse'
-
-Remove-Item (Join-Path $e2ePrio 'scores.json') -Force
-$dry = pwsh -NoProfile -File $scorer -All -Resume -DryRun -Root $e2eRoot 2>&1 | Out-String
-Assert-True ($dry -match 'reuse from cached model-out: 1') 'dry run: a valid cached output without a scores.json entry is counted'
 $dry = pwsh -NoProfile -File $scorer -All -DryRun -Root $e2eRoot 2>&1 | Out-String
-Assert-True ($dry -match 'reuse from cached model-out: 0') 'dry run: without -Resume nothing is reusable'
+Assert-True ($dry -match 'reused-fingerprint: 1' -and $dry -match 'reused-cache: 0') 'dry run: the issue already judged is reused by fingerprint, not counted as a model-out reuse'
+
+Remove-Item (Join-Path $e2ePrio 'scores.json'), (Join-Path $e2ePrio 'judgements.json*') -Force
+$dry = pwsh -NoProfile -File $scorer -All -DryRun -Root $e2eRoot 2>&1 | Out-String
+Assert-True ($dry -match 'reused-cache: 1') 'dry run: a valid cached output without a judgement record is counted'
+Assert-True (-not (Test-Path (Join-Path $e2ePrio 'judgements.json'))) 'dry run: nothing is written'
+$dry = pwsh -NoProfile -File $scorer -All -DryRun -RejudgeAll -Force -Root $e2eRoot 2>&1 | Out-String
+Assert-True ($dry -match 'reused-cache: 0' -and $dry -match 'would-judge: 1') 'dry run: with -RejudgeAll -Force nothing is reusable'
 
 # A failed model call must not leave the old output paired with the new input.
 function Invoke-PriorityModelCall {
@@ -448,7 +888,8 @@ $null = Invoke-JudgedScores -IssueRecord $failIssue -UseModelCache
 $stale = Get-CachedModelJudgement -IssueRecord $failIssue -ModelOutDir $modelOutDir -ModelInDir $modelInDir -RubricHash $rubricHash -RubricChangedUtc ([datetime]'2020-01-01')
 Assert-True ($null -eq $stale) 'cache: after a failed re-score the old output is not reusable for the changed body'
 
-Remove-Item $cacheRoot, $e2eRoot -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item (@($e2eRoot) + $script:tempRoots.ToArray()) -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item Env:ENCINA_PRIORITY_MODEL_STUB -ErrorAction SilentlyContinue
 
 # --- Invalid model JSON handling (#1552 decision 4/8) ------------------------------------------
 $validJson = '{"importance":{"score":80,"why":"x"},"regulatory":{"score":10,"why":"x"},"transversality":{"score":50,"why":"x"},"method":{"score":30,"why":"x"},"effort":{"score":60,"why":"x"}}'
