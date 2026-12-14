@@ -21,12 +21,12 @@ Most of #313 is delivered by #321 or planned by #175 and #1164. One piece is own
 | `IEventMetadata` interface | Delivered under another name, for domain events | `IDomainEventMetadata`, `DomainEventMetadata` (`src/Encina.DomainModeling/DomainEventEnvelope.cs`): correlation, causation, user, tenant, additional metadata. Differences from the sketch: string ids, no event id (it is `IDomainEvent.EventId`), no timestamp on the metadata (`OccurredAtUtc`, `EnvelopeCreatedAtUtc`) |
 | `EventEnvelope<TEvent>` | Delivered for `IDomainEvent`, not for every `INotification` | `DomainEventEnvelope<TEvent>` |
 | `IEventMetadataAccessor`: current, create for a new event, create for a caused event | **Residue** | The ambient context is read through `IRequestContextAccessor`; nothing turns it into event metadata |
-| `EventCorrelationPipelineBehavior`, automatic propagation | Covered without a new behavior | The context carries both ids through the pipeline; the rule "the message under dispatch is the cause" is #175 (its Design Choice 3 and phase 2) |
+| `EventCorrelationPipelineBehavior`, automatic propagation | Covered without a new behavior for the two ids on the context; the causation rule is **pending** | The context carries both ids through the pipeline; the rule "the message under dispatch is the cause" is #175 Design Choice 3, a pending Dilemma (its phase 2 implements the recommendation) |
 | Integration with `IRequestContext` | Delivered for Marten; residue for the envelope | `src/Encina.Marten/EventMetadataEnrichmentService.cs` |
 | Outbox, inbox and scheduled message enrichment | Planned | #1164 (`ContextEnvelope` on the 10 database providers) |
 | OpenTelemetry span enrichment | Planned for messaging; delivered names for events | #175 phases 1 and 3; `ActivityTagNames.EventMetadata` (`event.message_id` is the sketch's `event.id`) |
 | Causation chain query | Delivered | #321: `src/Encina.Marten/IEventMetadataQuery.cs` |
-| Ids in the log scope | Owned by an open choice | #175 Design Choice 5 |
+| Ids in the log scope | **Pending**; delivered by nobody under the current recommendation | #175 Design Choice 5 is a pending Dilemma and recommends no log scope; if it keeps that recommendation, the issue's item is dropped |
 | Transport publishers propagate the ids in headers | **Not planned anywhere** | Publishers send message type and id only (for example `src/Encina.Kafka/KafkaMessagePublisher.cs`); #132 carries `traceparent` and `tracestate`; consumption is missing on five transports (#1609). Design Choice 1 option B |
 | Tenant in metadata | Delivered and planned | Marten metadata, `IDomainEventMetadata.TenantId`, #1164 |
 | Source module in metadata | Planned | #2442 puts the module on the persisted identity |
@@ -156,7 +156,9 @@ A wins under data minimisation; B wins when the application treats the context m
 <details>
 <summary><strong>Tasks</strong></summary>
 
-Eight files:
+**Ordering with #5107.** #5107 (open) reports that `DomainEventEnvelope.cs` (line 116) and the `DomainEvent` record read `TimeProvider.System`, and proposes a `TimeProvider?` parameter on both `Create` overloads and `WithCorrelation`. It edits the same file and the same factories that this phase tests. #5107 merges first; this phase starts from a `main` that contains it, writes its guard tests and targets against the resulting signatures, and leaves every clock read to #5107. `FromRequestContext` reads no clock.
+
+Eleven files:
 
 1. `src/Encina.DomainModeling/DomainEventEnvelope.cs`: on `DomainEventMetadata`, add `public static DomainEventMetadata FromRequestContext(IRequestContext context, Guid? causationEventId = null)`. `ArgumentNullException.ThrowIfNull(context)`; `CorrelationId = context.CorrelationId`; `CausationId = causationEventId?.ToString() ?? context.CausationId`; `UserId = context.UserId`; `TenantId = context.TenantId`. XML docs with the caused-event example.
 2. `src/Encina.DomainModeling/PublicAPI.Unshipped.txt`
@@ -166,14 +168,19 @@ Eight files:
 6. `docs/features/event-metadata-tracking.md`: section for the envelope without Marten (`docs-writer`)
 7. `src/Encina.DomainModeling/README.md` (`docs-writer`)
 8. `changelog.d/313-domain-event-metadata-from-context.added.md`
+9. `tests/Encina.IntegrationTests/DomainModeling/DomainEventMetadata.md`: justification (a field copy with no database, transport or other infrastructure; the unit tests run the real types)
+10. `tests/Encina.LoadTests/DomainModeling/DomainEventMetadata.md`: justification (a pure static factory with no shared state or concurrency)
+11. `tests/Encina.BenchmarkTests/DomainModeling/DomainEventMetadata.md`: justification (one record allocation per explicit call, not a hot path of the library)
+
+Contract tests apply to transports only under D1 B, and property tests are not added: the factory has no logic beyond a field copy and one null fallback, which the unit tests cover.
 
 Per-file coverage targets:
 
 | File | Unit | Guard | Contract | Property | Integration | Justification |
 |---|--:|--:|--:|--:|--:|---|
-| `DomainEventEnvelope.cs` | 95 | 40 | 0 | 0 | 0 | Unit tests run the factories and the mapping; the guard tests of file 5 reach the argument checks; there is no interface to contract-test, no invariant beyond a field copy and no infrastructure |
+| `DomainEventEnvelope.cs` | 95 | 20 | 0 | 0 | 0 | Unit tests run the factories and the mapping; the guard tests of file 5 reach only the argument checks and the extensions that forward to them; the factory implements no interface member, and there is no invariant beyond a field copy and no infrastructure |
 
-Package targets of the manifest are not changed.
+The guard figure is an estimate, equal to the package guard target; the worker measures it and raises it to what the guard tests reach. Package targets of the manifest are not changed.
 
 </details>
 
@@ -185,7 +192,9 @@ CONTEXT: Encina issue #313, plan docs/plans/event-correlation-causation-implemen
 IDomainEventMetadata and DomainEventEnvelope<TEvent> exist; nothing builds them from IRequestContext. Start only if the
 maintainer chose option C of Design Choice 1; Design Choices 2 to 4 must be answered.
 TASK: Add DomainEventMetadata.FromRequestContext with unit and guard tests, per-file targets, documentation and a
-changelog fragment: exactly the eight files of the task list.
+changelog fragment: exactly the eleven files of the task list.
+ORDER: #5107 (clock reads of DomainEvent and DomainEventEnvelope) merges first. Stop if it has not; do not change the
+clock reads here.
 KEY RULES: no new interface or registration; copy only correlation, causation, user and tenant; no logging of ids;
 XML docs; PublicAPI line; guard tests in Encina.GuardTests; CRAP at most 10 on changed methods; docs through
 docs-writer; manifest, PublicAPI and changelog through mechanical-fixer.
@@ -227,9 +236,10 @@ src/Encina/Identity/RequestContextIdentityExtensions.cs, docs/features/event-met
 |---|---|
 | Production | 1 |
 | Tests | 2 |
+| Test justifications | 3 |
 | Metadata (PublicAPI, manifest, changelog) | 3 |
 | Documentation | 2 |
-| **Total (one pull request)** | **8** |
+| **Total (one pull request)** | **11** |
 
 ---
 
@@ -244,6 +254,7 @@ IMPLEMENTATION OVERVIEW: one pull request for #313 under Design Choice 1 option 
 DomainEventMetadata.FromRequestContext(context, causationEventId), tests, per-file targets, docs, changelog.
 KEY PATTERNS: no second metadata model on message rows (#1164); the causing event id wins over the context cause;
 only correlation, causation, user and tenant are copied; no new interface, registration or EventId.
+ORDER: after #5107 merges; the clock reads belong to #5107.
 REFERENCE FILES: docs/plans/event-correlation-causation-implementation-plan-313.md,
 src/Encina.DomainModeling/DomainEventEnvelope.cs, src/Encina/Abstractions/IRequestContext.cs
 ```
@@ -258,7 +269,7 @@ src/Encina.DomainModeling/DomainEventEnvelope.cs, src/Encina/Abstractions/IReque
 |---|----------|--------|-------|
 | 1 | Caching | ❌ N/A | A field copy, nothing read |
 | 2 | OpenTelemetry | ❌ N/A | Span tags for the ids are #175 |
-| 3 | Structured Logging | ❌ N/A | Nothing to report |
+| 3 | Structured Logging | ⏭️ Pending (#175) | This phase logs nothing. The issue's "ids in the log scope" is #175 Design Choice 5, a pending Dilemma; if it keeps its recommendation (no log scope), the item is dropped and nobody delivers it |
 | 4 | Health Checks | ❌ N/A | No dependency |
 | 5 | Validation | ❌ N/A | The context values are already bounded on entry (`InboundRequestNormalizer`); the argument is null-checked |
 | 6 | Resilience | ❌ N/A | No external call |
@@ -275,6 +286,8 @@ src/Encina.DomainModeling/DomainEventEnvelope.cs, src/Encina/Abstractions/IReque
 
 | Issue | Relation | Notes |
 |---|---|---|
+| #5107 | Merges before phase 1 | Clock reads in `DomainEventEnvelope.cs` and `DomainEvent`; same file and factories |
+| #5108 | Related, no ordering | Same clock rule in the inbox and scheduled message entities; touches no file of this plan |
 | #175 | Related | Sets the cause for persisted dispatch; no code dependency |
 | #1164 | Related | Persists the ids; no code dependency |
 | #2442 | Related | Module on the context |
@@ -285,4 +298,4 @@ src/Encina.DomainModeling/DomainEventEnvelope.cs, src/Encina/Abstractions/IReque
 ## Next Steps
 
 1. At pick-up, ask the maintainer Design Choices 1 to 4 and record the answers in `## Maintainer Decisions`.
-2. Under D1 A, close #313 with the coverage table above as the closing comment; under C, run phase 1.
+2. Under D1 A, close #313 with the coverage table above as the closing comment; under C, run phase 1 after #5107 has merged.
