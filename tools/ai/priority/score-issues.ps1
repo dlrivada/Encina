@@ -1,30 +1,63 @@
-# tools/ai/priority/score-issues.ps1 (#1552)
+# tools/ai/priority/score-issues.ps1 (#1552, #5040)
 #
 # Scores every ranked open issue against the 8 weighted criteria and writes
 # artifacts/priority/scores.json (full) and artifacts/priority/board.json (trimmed, for the
 # control board). Two modes:
 #
-#   -All                Full recompute: refreshes artifacts/priority/issues.json via
-#                        collect-issues.ps1 (unless -NoCollect), scores every 'ranked' issue, and
-#                        replaces scores.json/board.json. Before replacing, the previous scores.json
-#                        is copied to scores.<yyyyMMddTHHmmssZ>.json (#2233).
-#   -Issue <n>           Single-issue mode for a newly opened issue: fetches issue <n> with gh,
-#                        scores it alone, and merges/re-ranks it into the existing scores.json
-#                        (which must already exist from a previous -All run).
+#   -All                Incremental rescore; the weekly Friday run is
+#                         pwsh -NoProfile -File tools/ai/priority/score-issues.ps1 -All
+#                        It refreshes artifacts/priority/issues.json through collect-issues.ps1 (incremental by
+#                        updatedAt; -FullCollect forces a full collection; -NoCollect skips it), scores every
+#                        'ranked' issue and replaces scores.json/board.json through a temp file and a rename. The
+#                        previous scores.json is copied to scores.<yyyyMMddTHHmmssZ>.json first (#2233).
+#   -Issue <n>           Single-issue mode for a newly opened issue: reads issue <n> with gh (REST), scores it,
+#                        records its judgement and merges/re-ranks it into the existing scores.json (which must
+#                        already exist from a previous -All run), re-applying adjustments.json to every entry.
+#
+# Reuse (#5040). artifacts/priority/judgements.json (-JudgementsFile) is the only record of "already scored":
+# one record per issue with the fingerprint (Get-PriorityFingerprint: title + the first 4000 body characters,
+# NFC, LF), the five judged criteria (score, why, source), the model's raw effort (modelEffort, may be null),
+# the rubric hash, judgedAtUtc and lastSeenUpdatedAt. scores.json is output only. For each ranked issue:
+#   1. the record's fingerprint matches: reuse it, no model call (logged "reused-fingerprint");
+#   2. else a valid model-out/<n>.json for the same model input and rubric (sidecar <n>.meta.json; outputs from
+#      before #2233 are matched against the saved model-in/<n>.md): reuse it ("reused-cache");
+#   3. else call the local model ("judged").
+# Effort: a ticked Effort Estimate checkbox wins; else the record's modelEffort; when that is null the model is
+# called. Labels, milestone, age, dependents, flags and bonuses are always recomputed from the fresh issue, so
+# they never reach the model. Labels and milestone are model input but not part of the fingerprint: after such
+# a change the judged criteria stay as they were until the title or body changes or -RejudgeAll -Force runs.
+# A rubric change re-judges nothing: -All keeps reusing and warns once with the count of records judged with
+# another rubric. judgements.json is saved every 10 model judgements, at the end and when the run is stopped
+# (finally), under a named mutex as a read-merge-write (per issue the later judgedAtUtc wins) through a temp
+# file and a rename that keeps judgements.json.bak, so a stopped run or an -Issue run meanwhile loses nothing.
+# An unparseable judgements.json stops the run.
+#
+# One-time migration: when neither judgements.json nor its .bak exists, the records are seeded from the ranked
+# entries of scores.json without any model call. An entry is seeded when its four non-effort criteria have
+# source 'model', its bodyHash and title match the current issue (directly or as the cp850 mojibake that #5040
+# found) and it was judged after the rubric's last commit. It also runs in -Issue mode. It runs only when
+# issues.json has collectWatermarkUtc (written by the UTF-8 collect), so fingerprints are never taken from mojibake
+# text; otherwise -All, -Issue and -DryRun skip it, create and save no judgements.json (the judgements stay in
+# model-out) and print that the migration waits for a collection with the new method.
+# For a checkbox-sourced entry, modelEffort comes from model-out/<n>.json only when its meta inputHash matches.
+# -Force without -RejudgeAll is rejected.
+#
+# Manual adjustments (#5040): tools/ai/priority/adjustments.json (-AdjustmentsFile), versioned in git and only
+# read here, holds { issue, delta, reason, by, atUtc } entries. total = round(baseTotal + label bonus +
+# sum(delta), 1); the entry carries 'adjustment', 'adjustments' and the flag 'adjusted'. A malformed entry stops
+# the run before any scoring; an entry for an issue not ranked in the run is kept and reported in one warning.
+# overrides.json still replaces single criteria before baseTotal.
 #
 # Other switches:
-#   -Resume              Skip re-scoring an issue whose body hash matches its previous scores.json
-#                         entry; carry the previous scores forward instead. Also reuses a valid
-#                         cached artifacts/priority/model-out/<n>.json produced for the same model
-#                         input and rubric (sidecar <n>.meta.json holds the hashes; outputs from
-#                         before #2233 are matched against the saved model-in/<n>.md), so only
-#                         issues without a valid cached judgement reach the model.
-#   -DryRun              With -All: read-only. Prints how many ranked issues -Resume would reuse
-#                         (from scores.json, from model-out) and how many it would score; writes
-#                         nothing and calls no model. Implies -NoCollect.
+#   -FullCollect         With -All: passed to collect-issues.ps1 (repair path: collect every open issue again).
+#   -RejudgeAll          With -All: prints how many ranked issues would reach the local model and an estimate of
+#                         the time, then exits with no write and no model call. -RejudgeAll -Force ignores the
+#                         records and the model-out cache and judges every ranked issue (rubric or model change).
+#   -DryRun              With -All: read-only. Prints the counts reused-fingerprint / reused-cache / would-judge;
+#                         writes nothing and calls no model. Implies -NoCollect.
 #   -Limit <k>            Score only the first k ranked issues (collection order) — for samples.
-#                         Writes scores.sample.json / board.sample.json and never touches
-#                         scores.json / board.json (#2233); -Resume still reads scores.json.
+#                         Writes scores.sample.json / board.sample.json and never touches scores.json /
+#                         board.json (#2233); the judgements it makes are real and are saved.
 #   -NoCollect            Skip the collect-issues.ps1 refresh in -All mode; reuse the cached
 #                         issues.json (for tests and repeated sample runs against the same data).
 #
@@ -32,14 +65,15 @@
 # audit blocker, defect blocking other fronts) gets total = computed total + 100, so it ranks above
 # every non-urgent issue in the single Priority list. The entry keeps 'baseTotal' (the computed
 # value), 'urgent' (bool) and the flag 'urgent'. Urgency is recomputed from the issue's labels on
-# every run of the issue being scored, -Resume included (-Issue refreshes only that issue; -All the rest). The label 'priority-critical' is a star rating, not urgency.
+# every run of the issue being scored (-Issue refreshes only that issue; -All the rest). The label 'priority-critical' is a star rating, not urgency.
 # p0-mandatory (#3386): the label 'p0-mandatory' adds +50 (flag 'p0-mandatory', field 'p0Mandatory'); with
 # both labels the larger bonus applies (urgent, +100), never the sum. 'baseTotal' stays the computed value.
 # Freshness: the ranking (scores.json generatedAtUtc) must be less than 24 h old when a front is
-# picked; if older, run -All -Resume first (only new or changed issues reach the model).
+# picked; if older, run -All first (only new or changed issues reach the model).
+# Tests: ENCINA_PRIORITY_MODEL_STUB names a reply file that is copied instead of calling the local model.
 #
 # Usage:
-#   pwsh -NoProfile -File tools/ai/priority/score-issues.ps1 -All [-Limit 15] [-Resume] [-NoCollect] [-DryRun]
+#   pwsh -NoProfile -File tools/ai/priority/score-issues.ps1 -All [-Limit 15] [-NoCollect] [-FullCollect] [-DryRun] [-RejudgeAll [-Force]]
 #   pwsh -NoProfile -File tools/ai/priority/score-issues.ps1 -Issue 1552
 
 [CmdletBinding(DefaultParameterSetName = 'All')]
@@ -51,16 +85,22 @@ param(
     [int]$Issue,
 
     [Parameter(ParameterSetName = 'All')]
-    [switch]$Resume,
-
-    [Parameter(ParameterSetName = 'All')]
     [int]$Limit = 0,
 
     [Parameter(ParameterSetName = 'All')]
     [switch]$NoCollect,
 
     [Parameter(ParameterSetName = 'All')]
+    [switch]$FullCollect,
+
+    [Parameter(ParameterSetName = 'All')]
     [switch]$DryRun,
+
+    [Parameter(ParameterSetName = 'All')]
+    [switch]$RejudgeAll,
+
+    [Parameter(ParameterSetName = 'All')]
+    [switch]$Force,
 
     [string]$Repo = 'dlrivada/Encina',
     [string]$Root = (git rev-parse --show-toplevel),
@@ -68,11 +108,16 @@ param(
     [string]$ScoresFile,
     [string]$BoardFile,
     [string]$OverridesFile,
-    [string]$RubricFile
+    [string]$RubricFile,
+    [string]$AdjustmentsFile,
+    [string]$JudgementsFile
 )
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '_priority-lib.ps1')
+
+# A rough local-model time per issue, only for the -RejudgeAll cost estimate.
+$script:PrioritySecondsPerJudgement = 20
 
 function Get-BodyHash([string]$Body) {
     $bytes = [System.Text.Encoding]::UTF8.GetBytes([string]$Body)
@@ -105,6 +150,15 @@ function Get-RubricHash {
     return Get-BodyHash -Body (Get-Content $Path -Raw)
 }
 
+function Get-CurrentRubricHash {
+    <# The hash of $RubricFile, read once per run and stored in every new judgement record. #>
+    if ($script:PriorityRubricHashPath -ne $RubricFile) {
+        $script:PriorityRubricHash = Get-RubricHash -Path $RubricFile
+        $script:PriorityRubricHashPath = $RubricFile
+    }
+    return $script:PriorityRubricHash
+}
+
 function Get-RubricChangedUtc {
     <# Last commit time of the rubric (file time when git has no history for it). #>
     param([Parameter(Mandatory)][string]$Path)
@@ -126,8 +180,7 @@ function Get-CachedModelJudgement {
             current model input text and its rubricHash the current rubric hash;
           - without a sidecar (outputs of runs before #2233): the saved model-in/<n>.md must equal
             the current input text byte for byte, and the output file must be newer than the last
-            change of the rubric. (issues.json carries no updatedAt, and the saved input is a
-            stronger proof than a timestamp.)
+            change of the rubric.
     #>
     param(
         [Parameter(Mandatory)]$IssueRecord,
@@ -164,6 +217,12 @@ function Get-CachedModelJudgement {
 function Invoke-PriorityModelCall {
     <# The one place that calls the local model; a seam so tests can stub it. #>
     param([string]$Task, [string]$InputFile, [string]$OutFile, [string]$LedgerFile)
+    if ($env:ENCINA_PRIORITY_MODEL_STUB) {
+        # Test seam (#5040): the stub reply stands for the model's answer and each call is logged in <stub>.calls.
+        Copy-Item -Path $env:ENCINA_PRIORITY_MODEL_STUB -Destination $OutFile -Force
+        Add-Content -Path "$($env:ENCINA_PRIORITY_MODEL_STUB).calls" -Value $Task
+        return @{ ExitCode = 0; Log = 'stub' }
+    }
     $log = & dotnet run $localAiScript -- --task $Task --brief $RubricFile --input $InputFile --out $OutFile --ledger $LedgerFile --max-tokens 4096 2>&1
     return @{ ExitCode = $LASTEXITCODE; Log = $log }
 }
@@ -232,164 +291,87 @@ function Invoke-JudgedScores {
 function New-ScoredEntry {
     <#
         .SYNOPSIS
-        Builds one scored entry from a fresh issue record. Every field is recomputed from
-        $IssueRecord (title, milestone, flags, unblocking, fit, age, the effort checkbox and
-        overrides) except the five model-judged criteria, which are taken from $PreviousJudged
-        when it is supplied (#1560's -Resume fix).
+        Scores one issue (#1560, #5040). Returns @{ Entry; Judgement; Outcome }: Outcome is reused-fingerprint,
+        reused-cache, judged or unscored; Judgement is the record to keep for the issue (the given one when
+        nothing new was judged, $null when there is none).
 
-        .PARAMETER PreviousJudged
-        The previous scores.json entry for this same issue number, only when its bodyHash matched
-        the current body and it was not itself 'unscored' (the caller decides that; this function
-        does not compare hashes). When supplied: importance/regulatory/transversality/method are
-        always reused verbatim (score, why, source) — no model call for them. Effort is reused only
-        when $PreviousJudged.source.effort is 'model'; the effort checkbox (recomputed fresh below)
-        still wins over any reused value; and if effort is neither ticked nor previously model-
-        sourced (it was 'override' or 'checkbox'), the pre-override/pre-checkbox model value is not
-        retained anywhere in the previous entry, so a fresh model call is needed for effort alone.
-        Pass $null (the default) to always score from the model, matching the pre-#1560 behavior.
+        Every entry field is recomputed from $IssueRecord (title, milestone, flags, unblocking, fit, age, the
+        effort checkbox, overrides and adjustments). The four non-effort judged criteria come from $Judgement
+        when its fingerprint equals the issue's current one, else from the model (or its valid model-out cache
+        with -UseModelCache). Effort: a ticked checkbox wins, else the model's raw effort (the record's
+        modelEffort when the fingerprint matches; a model call when that is null). Pass $Judgement = $null to
+        ignore the record (-RejudgeAll -Force).
     #>
     param(
         [Parameter(Mandatory)]$IssueRecord,
         [array]$Overrides,
-        $PreviousJudged,
+        [array]$Adjustments,
+        $Judgement,
         [switch]$UseModelCache
     )
     $flags = @()
     if (-not $IssueRecord.milestone) { $flags += 'needs-milestone' }
-    # Urgency is recomputed from the fresh labels on every run, -Resume included (#2483).
-    $urgentBonus = Get-PriorityUrgentBonus -Labels $IssueRecord.labels
-    $isUrgent = $urgentBonus -gt 0
+    # Urgency is recomputed from the fresh labels on every run, a reused judgement included (#2483).
+    $isUrgent = (Get-PriorityUrgentBonus -Labels $IssueRecord.labels) -gt 0
     if ($isUrgent) { $flags += 'urgent' }
     # p0-mandatory (#3386): +50, smaller than urgent; with both labels the larger bonus (urgent, 100) applies, not the sum.
     $isP0 = (Get-PriorityP0Bonus -Labels $IssueRecord.labels) -gt 0
     if ($isP0) { $flags += 'p0-mandatory' }
-    $labelBonus = Get-PriorityLabelBonus -Labels $IssueRecord.labels
 
     $effortCk = Get-PriorityEffortCheckboxScore -Body $IssueRecord.body
-
-    # A model call is needed unless every judged criterion can come from $PreviousJudged: the four
-    # non-effort criteria always can when $PreviousJudged is given; effort can only when the
-    # checkbox is unticked AND the previous entry's effort was itself model-sourced.
-    $needsModel = $true
-    if ($PreviousJudged) {
-        $needsModel = (-not $effortCk.Ticked) -and ([string]$PreviousJudged.source.effort -ne 'model')
-    }
-
+    $fingerprint = Get-PriorityFingerprint -Title $IssueRecord.title -Body $IssueRecord.body
+    $reuse = $null -ne $Judgement -and [string]$Judgement.fingerprint -eq $fingerprint
+    $modelEffort = if ($reuse) { $Judgement.modelEffort } else { $null }
+    $outcome = 'reused-fingerprint'
     $judged = $null
-    if ($needsModel) {
+    if (-not $reuse -or (-not $effortCk.Ticked -and $null -eq $modelEffort)) {
         $judged = Invoke-JudgedScores -IssueRecord $IssueRecord -UseModelCache:$UseModelCache
         if ($null -eq $judged.Parsed) {
-            return [ordered]@{
-                number   = $IssueRecord.number
-                title    = $IssueRecord.title
-                milestone = $IssueRecord.milestone
-                flags    = $flags
-                error    = $judged.Error
-                unscored = $true
-            }
+            $failed = [ordered]@{ number = $IssueRecord.number; title = $IssueRecord.title; milestone = $IssueRecord.milestone; flags = $flags; error = $judged.Error; unscored = $true }
+            return @{ Entry = $failed; Judgement = $Judgement; Outcome = 'unscored' }
         }
+        $outcome = if ($judged.FromCache) { 'reused-cache' } else { 'judged' }
+        $modelEffort = [ordered]@{ score = [double]$judged.Parsed.effort.score; why = [string]$judged.Parsed.effort.why }
     }
 
-    if ($PreviousJudged) {
-        $importanceScore = [double]$PreviousJudged.scores.importance
-        $importanceWhy = [string]$PreviousJudged.why.importance
-        $importanceSrc = [string]$PreviousJudged.source.importance
-        $regulatoryScore = [double]$PreviousJudged.scores.regulatory
-        $regulatoryWhy = [string]$PreviousJudged.why.regulatory
-        $regulatorySrc = [string]$PreviousJudged.source.regulatory
-        $transversalityScore = [double]$PreviousJudged.scores.transversality
-        $transversalityWhy = [string]$PreviousJudged.why.transversality
-        $transversalitySrc = [string]$PreviousJudged.source.transversality
-        $methodScore = [double]$PreviousJudged.scores.method
-        $methodWhy = [string]$PreviousJudged.why.method
-        $methodSrc = [string]$PreviousJudged.source.method
+    $judgedScores = [ordered]@{}; $why = [ordered]@{}; $source = [ordered]@{}
+    foreach ($k in 'importance', 'regulatory', 'transversality', 'method') {
+        if ($reuse) { $judgedScores[$k] = [double]$Judgement.scores.$k; $why[$k] = [string]$Judgement.why.$k; $source[$k] = [string]$Judgement.source.$k }
+        else { $judgedScores[$k] = [double]$judged.Parsed.$k.score; $why[$k] = [string]$judged.Parsed.$k.why; $source[$k] = 'model' }
     }
-    else {
-        $importanceScore = [double]$judged.Parsed.importance.score
-        $importanceWhy = [string]$judged.Parsed.importance.why
-        $importanceSrc = 'model'
-        $regulatoryScore = [double]$judged.Parsed.regulatory.score
-        $regulatoryWhy = [string]$judged.Parsed.regulatory.why
-        $regulatorySrc = 'model'
-        $transversalityScore = [double]$judged.Parsed.transversality.score
-        $transversalityWhy = [string]$judged.Parsed.transversality.why
-        $transversalitySrc = 'model'
-        $methodScore = [double]$judged.Parsed.method.score
-        $methodWhy = [string]$judged.Parsed.method.why
-        $methodSrc = 'model'
-    }
+    if ($effortCk.Ticked) { $judgedScores.effort = [double]$effortCk.Score; $why.effort = 'Effort Estimate checkbox ticked'; $source.effort = 'checkbox' }
+    else { $judgedScores.effort = [double]$modelEffort.score; $why.effort = [string]$modelEffort.why; $source.effort = 'model' }
 
-    if ($effortCk.Ticked) {
-        $effortScore = [double]$effortCk.Score
-        $effortWhy = 'Effort Estimate checkbox ticked'
-        $effortSrc = 'checkbox'
-    }
-    elseif ($PreviousJudged -and [string]$PreviousJudged.source.effort -eq 'model') {
-        $effortScore = [double]$PreviousJudged.scores.effort
-        $effortWhy = [string]$PreviousJudged.why.effort
-        $effortSrc = 'model'
-    }
-    else {
-        $effortScore = [double]$judged.Parsed.effort.score
-        $effortWhy = [string]$judged.Parsed.effort.why
-        $effortSrc = 'model'
-    }
-
-    # judgedAtUtc records when the five model-judged criteria were last actually produced (by the
-    # model, independent of the effort checkbox/override path above), as opposed to scoredAtUtc
-    # below, which always reflects this run. A resumed entry keeps the previous judgedAtUtc; a
-    # freshly-judged one (no previous entry, or the effort-only re-judge branch above) stamps now.
-    # ConvertFrom-Json (reading scores.json back for -Resume) auto-parses an ISO-8601-looking
-    # string into a [datetime], so this re-formats through [datetime] regardless of whether the
-    # source value arrived as that type or as a plain string (e.g. in this function's own tests).
-    $judgedAtUtc = if ($PreviousJudged -and $PreviousJudged.judgedAtUtc) {
-        ([datetime]$PreviousJudged.judgedAtUtc).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
-    }
-    elseif ($PreviousJudged -and $PreviousJudged.scoredAtUtc) {
-        # Entries scored before #1560 added judgedAtUtc have no such field; scoredAtUtc is the
-        # closest approximation available for them.
-        ([datetime]$PreviousJudged.scoredAtUtc).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
-    }
-    else {
-        (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+    # judgedAtUtc records when the judged criteria were last produced (by the model or its cache); a reused
+    # record keeps its own, whereas scoredAtUtc always reflects this run.
+    $now = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+    $judgedAtUtc = if ($null -eq $judged) { (ConvertTo-PriorityUtcText $Judgement.judgedAtUtc) ?? $now } else { $now }
+    $record = [ordered]@{
+        fingerprint       = $fingerprint
+        rubricHash        = if ($reuse) { [string]$Judgement.rubricHash } else { Get-CurrentRubricHash }
+        scores            = [ordered]@{} + $judgedScores
+        why               = [ordered]@{} + $why
+        source            = [ordered]@{} + $source
+        modelEffort       = $modelEffort
+        judgedAtUtc       = $judgedAtUtc
+        lastSeenUpdatedAt = ConvertTo-PriorityUtcText $IssueRecord.updatedAt
     }
 
     $scores = @{
-        unblocking     = Get-PriorityUnblockingScore -DependentCount ($IssueRecord.dependents.Count)
-        importance     = $importanceScore
-        regulatory     = $regulatoryScore
-        transversality = $transversalityScore
-        method         = $methodScore
-        effort         = $effortScore
-        fit            = Get-PriorityMilestoneFitScore -MilestoneTitle $IssueRecord.milestone
-        age            = Get-PriorityAgeScore -CreatedAtUtc ([datetime]$IssueRecord.createdAt)
+        unblocking = Get-PriorityUnblockingScore -DependentCount ($IssueRecord.dependents.Count)
+        fit        = Get-PriorityMilestoneFitScore -MilestoneTitle $IssueRecord.milestone
+        age        = Get-PriorityAgeScore -CreatedAtUtc ([datetime]$IssueRecord.createdAt)
     }
-    $why = @{
-        importance     = $importanceWhy
-        regulatory     = $regulatoryWhy
-        transversality = $transversalityWhy
-        method         = $methodWhy
-        effort         = $effortWhy
-    }
-    $source = @{
-        unblocking     = 'deterministic'
-        importance     = $importanceSrc
-        regulatory     = $regulatorySrc
-        transversality = $transversalitySrc
-        method         = $methodSrc
-        effort         = $effortSrc
-        fit            = 'deterministic'
-        age            = 'deterministic'
-    }
+    $entryWhy = @{}; $entrySource = @{ unblocking = 'deterministic'; fit = 'deterministic'; age = 'deterministic' }
+    foreach ($k in $judgedScores.Keys) { $scores[$k] = $judgedScores[$k]; $entryWhy[$k] = $why[$k]; $entrySource[$k] = $source[$k] }
 
     $applied = Merge-PriorityOverrides -Scores $scores -IssueNumber $IssueRecord.number -Overrides $Overrides
     foreach ($o in $applied) {
-        $why[[string]$o.criterion] = [string]$o.reason
-        $source[[string]$o.criterion] = 'override'
+        $entryWhy[[string]$o.criterion] = [string]$o.reason
+        $entrySource[[string]$o.criterion] = 'override'
     }
 
-    $baseTotal = Get-PriorityTotal -Scores $scores
-    return [ordered]@{
+    $entry = [ordered]@{
         number       = $IssueRecord.number
         title        = $IssueRecord.title
         milestone    = $IssueRecord.milestone
@@ -397,16 +379,94 @@ function New-ScoredEntry {
         flags        = $flags
         urgent       = $isUrgent
         p0Mandatory  = $isP0
-        baseTotal    = $baseTotal
-        total        = [Math]::Round($baseTotal + $labelBonus, 1)
+        baseTotal    = Get-PriorityTotal -Scores $scores
+        total        = $null
         scores       = $scores
-        why          = $why
-        source       = $source
-        bodyHash     = Get-BodyHash -Body $IssueRecord.body
-        scoredAtUtc  = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+        why          = $entryWhy
+        source       = $entrySource
+        fingerprint  = $fingerprint
+        scoredAtUtc  = $now
         judgedAtUtc  = $judgedAtUtc
     }
+    # total = round(baseTotal + label bonus + adjustment, 1), with the adjustment fields and the 'adjusted' flag.
+    Set-PriorityEntryAdjustment -Entry $entry -Adjustments $Adjustments
+    return @{ Entry = $entry; Judgement = $record; Outcome = $outcome }
 }
+
+function Invoke-PriorityJudgementMigration {
+    <#
+        .SYNOPSIS
+        Seeds judgement records from the ranked entries of an existing scores.json, without any model call
+        (#5040 decision 8, C8). Returns @{ Issues = @{ '<n>' = record }; Migrated; Considered; NotInCache }.
+        The caller runs it only for a cache written by the UTF-8 collect (it has collectWatermarkUtc).
+    #>
+    param([Parameter(Mandatory)][string]$Path, [array]$Issues, $RubricChangedUtc, [string]$RubricHash, [string]$ModelOutDir)
+    $records = @{}
+    $notInCache = 0
+    if (-not (Test-Path $Path)) { return @{ Issues = $records; Migrated = 0; Considered = 0; NotInCache = 0 } }
+    $data = Get-Content $Path -Raw | ConvertFrom-Json -DateKind String
+    $current = @{}
+    foreach ($i in @($Issues)) { if ($null -ne $i) { $current[[int]$i.number] = $i } }
+    $rubricChanged = ConvertTo-PriorityUtcText $RubricChangedUtc
+    $considered = 0
+    foreach ($e in @($data.ranked)) {
+        if ($null -eq $e -or $e.unscored) { continue }
+        $considered++
+        $i = $current[[int]$e.number]
+        if ($null -eq $i) { $notInCache++; continue }
+        if (@('importance', 'regulatory', 'transversality', 'method' | Where-Object { [string]$e.source.$_ -ne 'model' }).Count -gt 0) { continue }
+        $body = [string]$i.body
+        $title = [string]$i.title
+        # The stored hash and title are of the text as collected: UTF-8, or the cp850 mojibake of #5040.
+        if ([string]$e.bodyHash -notin @((Get-BodyHash -Body $body), (Get-BodyHash -Body (Get-PriorityCp850Mojibake -Text $body)))) { continue }
+        if ([string]$e.title -cnotin @($title, (Get-PriorityCp850Mojibake -Text $title))) { continue }
+        $judgedAt = ConvertTo-PriorityUtcText ($e.judgedAtUtc ?? $e.scoredAtUtc)
+        if (-not $judgedAt -or ($rubricChanged -and $judgedAt -le $rubricChanged)) { continue }
+        $modelEffort = $null
+        if ([string]$e.source.effort -eq 'model') { $modelEffort = [ordered]@{ score = [double]$e.scores.effort; why = [string]$e.why.effort } }
+        elseif ($ModelOutDir -and (Test-Path (Join-Path $ModelOutDir "$($e.number).json")) -and (Test-Path (Join-Path $ModelOutDir "$($e.number).meta.json"))) {
+            # Only an output made for this very input counts (its sidecar inputHash is that of the current text, or
+            # of the same text as cp850 mojibake); otherwise a stale output could seed a wrong effort.
+            # An unreadable sidecar or output (a run killed mid-write) leaves the effort null instead of stopping the run.
+            try {
+                $meta = Get-Content (Join-Path $ModelOutDir "$($e.number).meta.json") -Raw | ConvertFrom-Json
+                $inputText = Get-JudgeInputText -IssueRecord $i
+                if ([string]$meta.inputHash -in @((Get-BodyHash -Body $inputText), (Get-BodyHash -Body (Get-PriorityCp850Mojibake -Text $inputText)))) {
+                    $parsed = ConvertFrom-PriorityModelJson -Text (Get-Content (Join-Path $ModelOutDir "$($e.number).json") -Raw)
+                    if (Test-PriorityModelScores -Parsed $parsed) { $modelEffort = [ordered]@{ score = [double]$parsed.effort.score; why = [string]$parsed.effort.why } }
+                }
+            }
+            catch { $modelEffort = $null }
+        }
+        $scores = [ordered]@{}; $why = [ordered]@{}; $source = [ordered]@{}
+        foreach ($k in 'importance', 'regulatory', 'transversality', 'method', 'effort') {
+            $scores[$k] = [double]$e.scores.$k; $why[$k] = [string]$e.why.$k; $source[$k] = [string]$e.source.$k
+        }
+        $records[[string]$e.number] = [ordered]@{
+            fingerprint       = Get-PriorityFingerprint -Title $title -Body $body
+            rubricHash        = $RubricHash
+            scores            = $scores
+            why               = $why
+            source            = $source
+            modelEffort       = $modelEffort
+            judgedAtUtc       = $judgedAt
+            lastSeenUpdatedAt = ConvertTo-PriorityUtcText $i.updatedAt
+        }
+    }
+    return @{ Issues = $records; Migrated = $records.Count; Considered = $considered; NotInCache = $notInCache }
+}
+
+function Test-PriorityCacheMigratable($CacheData) {
+    <# True for an issues.json written by the UTF-8 collect (it carries collectWatermarkUtc); older caches may hold cp850 mojibake text. #>
+    return $null -ne $CacheData -and -not [string]::IsNullOrWhiteSpace([string]$CacheData.collectWatermarkUtc)
+}
+
+function Format-PriorityMigrationLog($Migration) {
+    $left = $Migration.Considered - $Migration.Migrated - $Migration.NotInCache
+    return "migrated $($Migration.Migrated) of $($Migration.Considered) scored entries; $left left for judgement, $($Migration.NotInCache) not in the cache"
+}
+
+$script:PriorityMigrationWaitsText = 'migration of the existing scores waits for a collection with the new method (run -All without -NoCollect); judgements.json is not created and the judgements are kept only in model-out'
 
 function ConvertTo-BoardEntry([hashtable]$Entry) {
     $trimmedWhy = @{}
@@ -420,6 +480,7 @@ function ConvertTo-BoardEntry([hashtable]$Entry) {
     $copy = $Entry.Clone()
     $copy.why = $trimmedWhy
     $copy.Remove('bodyHash')
+    $copy.Remove('fingerprint')
     return $copy
 }
 
@@ -431,45 +492,79 @@ function Get-TopCriteria([hashtable]$Scores, [int]$Take = 2) {
     return @($weighted | Sort-Object Contribution -Descending | Select-Object -First $Take | ForEach-Object { $_.Criterion })
 }
 
+function Write-PriorityRanking {
+    <# Writes scores.json and board.json through a temp file and a rename; -Backup copies the previous scores.json first (#2233). #>
+    param([array]$Ranked, [array]$Epics, [array]$Post10, [array]$Unscored, [switch]$Backup)
+    $scoresOut = [ordered]@{
+        generatedAtUtc = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+        weights        = $script:PriorityWeights
+        ranked         = $Ranked
+        epics          = $Epics
+        post10         = $Post10
+        unscored       = $Unscored
+    }
+    if ($Backup -and (Test-Path $ScoresFile)) {
+        $backupFile = Join-Path (Split-Path -Parent $ScoresFile) "scores.$((Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ')).json"
+        Copy-Item -Path $ScoresFile -Destination $backupFile
+        Write-Output "previous $(Split-Path -Leaf $ScoresFile) backed up to $backupFile"
+    }
+    Write-PriorityJsonFile -Path $ScoresFile -Json ($scoresOut | ConvertTo-Json -Depth 8)
+    $boardOut = [ordered]@{} + $scoresOut
+    $boardOut.ranked = @($Ranked | ForEach-Object { ConvertTo-BoardEntry ([hashtable]$_) })
+    Write-PriorityJsonFile -Path $BoardFile -Json ($boardOut | ConvertTo-Json -Depth 8)
+}
+
+function Write-PriorityAdjustmentWarning([array]$Adjustments, [int[]]$RankedNumbers) {
+    # An adjustment for an issue not ranked in this run (closed, epic, post-1.0, outside -Limit) is kept in the
+    # file and reported, never dropped (#5040 C6).
+    $missing = @(@($Adjustments | ForEach-Object { [int]$_.issue }) | Where-Object { $_ -notin $RankedNumbers } | Sort-Object -Unique)
+    if ($missing.Count -gt 0) {
+        Write-Output "warning: adjustments.json has entries for issues not ranked in this run (kept in the file): $(($missing | ForEach-Object { "#$_" }) -join ', ')"
+    }
+}
+
 # Guards the -All/-Issue execution below so this script can be dot-sourced (invocation name '.')
 # for its function definitions alone -- Test-Priority.ps1 does this to exercise New-ScoredEntry's
-# -Resume logic (#1560) without a gh call, a collect-issues.ps1 refresh, or a local-model call.
+# reuse logic (#1560, #5040) without a gh call, a collect-issues.ps1 refresh, or a local-model call.
 if ($MyInvocation.InvocationName -eq '.') { return }
 
-if ($DryRun) { $NoCollect = [switch]::new($true) }
+if ($Force -and -not $RejudgeAll) { throw '-Force only confirms -RejudgeAll; use -All -RejudgeAll -Force to re-judge every ranked issue.' }
+
+$previewRejudge = $RejudgeAll -and -not $Force
+if ($DryRun -or $previewRejudge) { $NoCollect = [switch]::new($true) }
 $sampleRun = ($PSCmdlet.ParameterSetName -eq 'All') -and ($Limit -gt 0)
 if (-not $IssuesFile) { $IssuesFile = Join-Path $Root 'artifacts/priority/issues.json' }
 $canonicalScores = Join-Path $Root 'artifacts/priority/scores.json'
 # A sample run (-Limit) writes *.sample.json and never touches scores.json / board.json (#2233);
-# -Resume still reads the real scores.json as its source of previous judgements.
+# the migration still reads the real scores.json.
 $previousScoresFile = if ($ScoresFile) { $ScoresFile } else { $canonicalScores }
 if (-not $ScoresFile) { $ScoresFile = if ($sampleRun) { Join-Path $Root 'artifacts/priority/scores.sample.json' } else { $canonicalScores } }
 if (-not $BoardFile) { $BoardFile = Join-Path $Root $(if ($sampleRun) { 'artifacts/priority/board.sample.json' } else { 'artifacts/priority/board.json' }) }
 if (-not $OverridesFile) { $OverridesFile = Join-Path $PSScriptRoot 'overrides.json' }
 if (-not $RubricFile) { $RubricFile = Join-Path $PSScriptRoot 'rubric.md' }
+if (-not $AdjustmentsFile) { $AdjustmentsFile = Join-Path $PSScriptRoot 'adjustments.json' }
+if (-not $JudgementsFile) { $JudgementsFile = Join-Path $Root 'artifacts/priority/judgements.json' }
 $localAiScript = Join-Path $Root 'tools/ai/local-ai-ask.cs'
 $modelOutDir = Join-Path $Root 'artifacts/priority/model-out'
 $modelInDir = Join-Path $Root 'artifacts/priority/model-in'
-if (-not $DryRun) {
+
+# Validated first: a malformed adjustment stops the run before any collection, model call or write (#5040 C6).
+$adjustments = @(Read-PriorityAdjustments -Path $AdjustmentsFile)
+$overrides = Get-PriorityOverrides
+$rubricHash = Get-CurrentRubricHash
+
+if (-not $DryRun -and -not $previewRejudge) {
     New-Item -ItemType Directory -Force -Path $modelOutDir | Out-Null
     New-Item -ItemType Directory -Force -Path $modelInDir | Out-Null
 }
 
-$overrides = Get-PriorityOverrides
-
 if ($PSCmdlet.ParameterSetName -eq 'All') {
     if (-not $NoCollect) {
-        & (Join-Path $PSScriptRoot 'collect-issues.ps1') -Out $IssuesFile -Repo $Repo | Write-Output
+        & (Join-Path $PSScriptRoot 'collect-issues.ps1') -Out $IssuesFile -Repo $Repo -FullCollect:$FullCollect | Write-Output
     }
     if (-not (Test-Path $IssuesFile)) { throw "No issues file at '$IssuesFile'; run without -NoCollect first." }
-    $data = Get-Content $IssuesFile -Raw | ConvertFrom-Json
+    $data = Get-Content $IssuesFile -Raw | ConvertFrom-Json -DateKind String
     $allIssues = @($data.issues)
-
-    $previous = @{}
-    if ($Resume -and (Test-Path $previousScoresFile)) {
-        $prevData = Get-Content $previousScoresFile -Raw | ConvertFrom-Json
-        foreach ($r in @($prevData.ranked)) { $previous[[int]$r.number] = $r }
-    }
 
     $epics = New-Object System.Collections.Generic.List[object]
     $post10 = New-Object System.Collections.Generic.List[object]
@@ -488,119 +583,121 @@ if ($PSCmdlet.ParameterSetName -eq 'All') {
 
     if ($Limit -gt 0) { $rankedCandidates = @($rankedCandidates | Select-Object -First $Limit) }
 
-    if ($DryRun) {
-        $rubricHash = Get-RubricHash -Path $RubricFile
-        $rubricChanged = Get-RubricChangedUtc -Path $RubricFile
-        $fromScores = 0; $fromCache = 0; $toScore = 0
-        foreach ($i in $rankedCandidates) {
-            $num = [int]$i.number
-            if ($previous.ContainsKey($num) -and $previous[$num].bodyHash -eq (Get-BodyHash -Body $i.body) -and -not $previous[$num].unscored) { $fromScores++ }
-            elseif ($Resume -and (Get-CachedModelJudgement -IssueRecord $i -ModelOutDir $modelOutDir -ModelInDir $modelInDir -RubricHash $rubricHash -RubricChangedUtc $rubricChanged)) { $fromCache++ }
-            else { $toScore++ }
-        }
-        Write-Output "dry run (no writes, no model calls): $($rankedCandidates.Count) ranked candidates; reuse from scores.json: $fromScores; reuse from cached model-out: $fromCache; would score with the model: $toScore"
+    if ($previewRejudge) {
+        # .Count, not @(...).Count: wrapping the List[object] with @() throws "Argument types do not match".
+        $count = $rankedCandidates.Count
+        $minutes = [Math]::Ceiling($count * $script:PrioritySecondsPerJudgement / 60.0)
+        Write-Output "RejudgeAll would send $count ranked issues to the local model (estimated ~$minutes min at ~$($script:PrioritySecondsPerJudgement) s per issue); re-run with -RejudgeAll -Force to start"
         return
     }
 
-    foreach ($i in $rankedCandidates) {
-        $num = [int]$i.number
-        $hash = Get-BodyHash -Body $i.body
-        $previousJudged = $null
-        if ($Resume -and $previous.ContainsKey($num) -and $previous[$num].bodyHash -eq $hash -and -not $previous[$num].unscored) {
-            $previousJudged = $previous[$num]
+    # The record of what is already judged; an unparseable file stops the run here (#5040 C9).
+    $store = Read-PriorityJudgements -Path $JudgementsFile
+    # Without the file the migration seeds it, but only from a cache collected with the UTF-8 method (it has the
+    # watermark); otherwise nothing is migrated or saved and the run's judgements stay in model-out only.
+    $persist = $true
+    if ($null -ne $store) { $judgements = $store.issues }
+    elseif (-not (Test-PriorityCacheMigratable $data)) {
+        $judgements = @{}
+        $persist = $false
+        Write-Output "warning: $script:PriorityMigrationWaitsText"
+    }
+    else {
+        $migration = Invoke-PriorityJudgementMigration -Path $previousScoresFile -Issues $allIssues -RubricChangedUtc (Get-RubricChangedUtc -Path $RubricFile) -RubricHash $rubricHash -ModelOutDir $modelOutDir
+        $judgements = $migration.Issues
+        Write-Output (Format-PriorityMigrationLog $migration)
+    }
+
+    if (-not $RejudgeAll) {
+        $otherRubric = @($rankedCandidates | Where-Object { $rec = $judgements[[string]$_.number]; $null -ne $rec -and [string]$rec.rubricHash -ne $rubricHash }).Count
+        if ($otherRubric -gt 0) {
+            Write-Output "warning: $otherRubric judgements were made with a different rubric (rubric.md changed since); they are reused as they are. Run -All -RejudgeAll -Force to re-judge them."
         }
-        # New-ScoredEntry already turns a bad model reply into an 'unscored' entry (see
-        # Invoke-JudgedScores above); this catches anything else in the per-issue path (a
-        # deterministic-score helper throwing on an unexpected value, disk I/O, ...) so one bad
-        # issue never aborts the rest of the -All batch.
-        try {
-            $entry = New-ScoredEntry -IssueRecord $i -Overrides $overrides -PreviousJudged $previousJudged -UseModelCache:$Resume
+    }
+
+    if ($DryRun) {
+        $rubricChanged = Get-RubricChangedUtc -Path $RubricFile
+        $fromRecord = 0; $fromCache = 0; $toJudge = 0
+        foreach ($i in $rankedCandidates) {
+            $rec = if ($RejudgeAll) { $null } else { $judgements[[string]$i.number] }
+            $effortKnown = (Get-PriorityEffortCheckboxScore -Body $i.body).Ticked -or ($null -ne $rec -and $null -ne $rec.modelEffort)
+            if ($null -ne $rec -and [string]$rec.fingerprint -eq (Get-PriorityFingerprint -Title $i.title -Body $i.body) -and $effortKnown) { $fromRecord++ }
+            elseif (-not $RejudgeAll -and (Get-CachedModelJudgement -IssueRecord $i -ModelOutDir $modelOutDir -ModelInDir $modelInDir -RubricHash $rubricHash -RubricChangedUtc $rubricChanged)) { $fromCache++ }
+            else { $toJudge++ }
         }
-        catch {
-            $entry = [ordered]@{
-                number    = $num
-                title     = $i.title
-                milestone = $i.milestone
-                flags     = @()
-                error     = "unhandled exception scoring this issue: $($_.Exception.Message)"
-                unscored  = $true
+        Write-Output "dry run (no writes, no model calls): $($rankedCandidates.Count) ranked candidates; reused-fingerprint: $fromRecord; reused-cache: $fromCache; would-judge: $toJudge"
+        return
+    }
+
+    $counts = [ordered]@{ 'reused-fingerprint' = 0; 'reused-cache' = 0; judged = 0; unscored = 0 }
+    $judgedSinceSave = 0
+    try {
+        foreach ($i in $rankedCandidates) {
+            $num = [int]$i.number
+            $record = if ($RejudgeAll) { $null } else { $judgements[[string]$num] }
+            # New-ScoredEntry already turns a bad model reply into an 'unscored' entry (see
+            # Invoke-JudgedScores above); this catches anything else in the per-issue path (a
+            # deterministic-score helper throwing on an unexpected value, disk I/O, ...) so one bad
+            # issue never aborts the rest of the -All batch.
+            try {
+                $result = New-ScoredEntry -IssueRecord $i -Overrides $overrides -Adjustments $adjustments -Judgement $record -UseModelCache:(-not $RejudgeAll)
+            }
+            catch {
+                $failed = [ordered]@{ number = $num; title = $i.title; milestone = $i.milestone; flags = @(); error = "unhandled exception scoring this issue: $($_.Exception.Message)"; unscored = $true }
+                $result = @{ Entry = $failed; Judgement = $record; Outcome = 'unscored' }
+            }
+            if ($null -ne $result.Judgement) { $judgements[[string]$num] = $result.Judgement }
+            $counts[$result.Outcome]++
+            $entry = $result.Entry
+            if ($entry.unscored) {
+                $unscored.Add($entry)
+                Write-Output "issue #$num`: UNSCORED ($($entry.error))"
+            }
+            else {
+                $ranked.Add($entry)
+                Write-Output "issue #$num`: $($result.Outcome) total=$($entry.total)"
+            }
+            if ($result.Outcome -eq 'judged') { $judgedSinceSave++ }
+            if ($persist -and $judgedSinceSave -ge 10) {
+                $judgements = Save-PriorityJudgements -Path $JudgementsFile -Issues $judgements -RubricHash $rubricHash
+                $judgedSinceSave = 0
             }
         }
-        if ($entry.unscored) {
-            $unscored.Add($entry)
-            Write-Output "issue #$num`: UNSCORED ($($entry.error))"
-        }
-        else {
-            $ranked.Add($entry)
-            $resumedNote = if ($previousJudged) { ', resumed judged scores' } else { '' }
-            Write-Output "issue #$num`: total=$($entry.total)$resumedNote"
-        }
+    }
+    finally {
+        # Saved at the end and also when the run is stopped, so no model judgement is ever lost (#5040 decision 9).
+        if ($persist) { $judgements = Save-PriorityJudgements -Path $JudgementsFile -Issues $judgements -RubricHash $rubricHash }
     }
 
     # .ToArray(), not @($ranked): wrapping a List[object] of hashtables with the @() array
     # subexpression operator throws "Argument types do not match" in this PowerShell version.
     $rankedArr = Get-PriorityRankedList -Items $ranked.ToArray()
-
-    $scoresOut = [ordered]@{
-        generatedAtUtc = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
-        weights        = $script:PriorityWeights
-        ranked         = $rankedArr
-        epics          = $epics.ToArray()
-        post10         = $post10.ToArray()
-        unscored       = $unscored.ToArray()
-    }
-    $outDir = Split-Path -Parent $ScoresFile
-    if (-not (Test-Path $outDir)) { New-Item -ItemType Directory -Force -Path $outDir | Out-Null }
-    if (-not $sampleRun -and (Test-Path $ScoresFile)) {
-        $stamp = (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ')
-        $backup = Join-Path $outDir "scores.$stamp.json"
-        Copy-Item -Path $ScoresFile -Destination $backup
-        Write-Output "previous $(Split-Path -Leaf $ScoresFile) backed up to $backup"
-    }
-    $scoresOut | ConvertTo-Json -Depth 8 | Set-Content -Path $ScoresFile -Encoding utf8
-
-    $boardOut = [ordered]@{
-        generatedAtUtc = $scoresOut.generatedAtUtc
-        weights        = $scoresOut.weights
-        ranked         = @($rankedArr | ForEach-Object { ConvertTo-BoardEntry ([hashtable]$_) })
-        epics          = $scoresOut.epics
-        post10         = $scoresOut.post10
-        unscored       = $scoresOut.unscored
-    }
-    $boardOut | ConvertTo-Json -Depth 8 | Set-Content -Path $BoardFile -Encoding utf8
-
+    Write-PriorityAdjustmentWarning -Adjustments $adjustments -RankedNumbers @($rankedArr | ForEach-Object { [int]$_.number })
+    Write-PriorityRanking -Ranked $rankedArr -Epics $epics.ToArray() -Post10 $post10.ToArray() -Unscored $unscored.ToArray() -Backup:(-not $sampleRun)
+    Write-Output "outcomes: $(($counts.Keys | ForEach-Object { "$_ $($counts[$_])" }) -join ', ')"
     Write-Output "scored $($rankedArr.Count) ranked, $($epics.Count) epics, $($post10.Count) post-1.0, $($unscored.Count) unscored -> $ScoresFile"
 }
 else {
     # -Issue <n>: single-issue mode for a newly opened issue.
     if (-not (Test-Path $ScoresFile)) { throw "No scores.json at '$ScoresFile'; run -All first." }
-    # REST read (#2568): the GraphQL-backed `issue view` fails when the GraphQL quota is exhausted.
-    $ghJson = gh api "repos/$Repo/issues/$Issue" 2>&1
-    if ($LASTEXITCODE -ne 0) { throw "gh api issues/$Issue failed: $ghJson" }
-    $restIssue = $ghJson | ConvertFrom-Json
-    $ghIssue = [pscustomobject]@{
-        number    = $restIssue.number
-        title     = $restIssue.title
-        labels    = @($restIssue.labels)
-        milestone = $restIssue.milestone
-        createdAt = $restIssue.created_at
-        body      = $restIssue.body
-    }
+    # REST read (#2568): the GraphQL-backed `issue view` fails when the GraphQL quota is exhausted. Decoded as
+    # UTF-8 whatever the console code page (#5040).
+    $gh = Invoke-PriorityGh -Arguments @('api', "repos/$Repo/issues/$Issue")
+    if ($gh.ExitCode -ne 0) { throw "gh api issues/$Issue failed: $($gh.Output) $($gh.Error)" }
+    $restIssue = $gh.Output | ConvertFrom-Json -DateKind String
 
-    $dependents = @()
-    if (Test-Path $IssuesFile) {
-        $cached = (Get-Content $IssuesFile -Raw | ConvertFrom-Json).issues | Where-Object { [int]$_.number -eq $Issue }
-        if ($cached) { $dependents = @($cached.dependents) }
-    }
-
+    $cacheData = if (Test-Path $IssuesFile) { Get-Content $IssuesFile -Raw | ConvertFrom-Json -DateKind String } else { $null }
+    $cachedIssues = if ($null -ne $cacheData) { @($cacheData.issues) } else { $null }
+    $cachedSelf = @($cachedIssues | Where-Object { $null -ne $_ -and [int]$_.number -eq $Issue }) | Select-Object -First 1
     $issueRecord = [ordered]@{
-        number     = $ghIssue.number
-        title      = $ghIssue.title
-        labels     = @($ghIssue.labels | ForEach-Object { $_.name })
-        milestone  = if ($ghIssue.milestone) { $ghIssue.milestone.title } else { $null }
-        createdAt  = $ghIssue.createdAt
-        body       = $ghIssue.body
-        dependents = $dependents
+        number     = $restIssue.number
+        title      = $restIssue.title
+        labels     = @($restIssue.labels | ForEach-Object { $_.name })
+        milestone  = if ($restIssue.milestone) { $restIssue.milestone.title } else { $null }
+        createdAt  = $restIssue.created_at
+        updatedAt  = $restIssue.updated_at
+        body       = $restIssue.body
+        dependents = if ($cachedSelf) { @($cachedSelf.dependents) } else { @() }
     }
 
     $class = Get-PriorityIssueClass -Title $issueRecord.title -MilestoneTitle $issueRecord.milestone
@@ -609,22 +706,44 @@ else {
         return
     }
 
-    $entry = New-ScoredEntry -IssueRecord $issueRecord -Overrides $overrides
-    $scoresData = Get-Content $ScoresFile -Raw | ConvertFrom-Json
+    # The judgement is upserted into judgements.json. Without the file the migration runs first, so a first -Issue
+    # run after #5040 never skips it; without issues.json there is nothing to migrate from, so nothing is saved.
+    $store = Read-PriorityJudgements -Path $JudgementsFile
+    $canSave = $true
+    if ($null -ne $store) { $judgements = $store.issues }
+    elseif (-not (Test-PriorityCacheMigratable $cacheData)) {
+        $judgements = @{}
+        $canSave = $false
+        Write-Output "warning: $script:PriorityMigrationWaitsText"
+    }
+    else {
+        $migration = Invoke-PriorityJudgementMigration -Path $ScoresFile -Issues $cachedIssues -RubricChangedUtc (Get-RubricChangedUtc -Path $RubricFile) -RubricHash $rubricHash -ModelOutDir $modelOutDir
+        $judgements = $migration.Issues
+        Write-Output (Format-PriorityMigrationLog $migration)
+    }
+
+    $result = New-ScoredEntry -IssueRecord $issueRecord -Overrides $overrides -Adjustments $adjustments -Judgement $judgements[[string]$Issue] -UseModelCache
+    if ($canSave) {
+        if ($null -ne $result.Judgement) { $judgements[[string]$Issue] = $result.Judgement }
+        $null = Save-PriorityJudgements -Path $JudgementsFile -Issues $judgements -RubricHash $rubricHash
+    }
+    $entry = $result.Entry
+
+    $scoresData = Get-Content $ScoresFile -Raw | ConvertFrom-Json -DateKind String
     $rankedList = New-Object System.Collections.Generic.List[object]
     foreach ($r in @($scoresData.ranked)) {
-        if ([int]$r.number -ne $Issue) {
-            $h = @{}
-            $r.psobject.Properties | ForEach-Object { $h[$_.Name] = $_.Value }
-            $rankedList.Add($h)
-        }
+        if ($null -eq $r -or [int]$r.number -eq $Issue) { continue }
+        $h = @{}
+        $r.psobject.Properties | ForEach-Object { $h[$_.Name] = $_.Value }
+        $h.Remove('bodyHash')
+        # The current adjustments.json applies to every ranked entry, not only to the issue scored now (#5040 C6).
+        Set-PriorityEntryAdjustment -Entry $h -Adjustments $adjustments
+        $rankedList.Add($h)
     }
+    $unscoredArr = @(@($scoresData.unscored) | Where-Object { $null -ne $_ -and [int]$_.number -ne $Issue })
     if ($entry.unscored) {
         Write-Output "issue #$Issue`: UNSCORED ($($entry.error))"
-        $unscoredList = New-Object System.Collections.Generic.List[object]
-        foreach ($u in @($scoresData.unscored)) { $unscoredList.Add($u) }
-        $unscoredList.Add($entry)
-        $scoresData | Add-Member -NotePropertyName unscored -NotePropertyValue $unscoredList.ToArray() -Force
+        $unscoredArr += $entry
     }
     else {
         $rankedList.Add($entry)
@@ -632,29 +751,12 @@ else {
 
     # .ToArray(), not @($rankedList): see the -All branch's identical note above.
     $rankedArr = Get-PriorityRankedList -Items $rankedList.ToArray()
-    $scoresOut = [ordered]@{
-        generatedAtUtc = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
-        weights        = $script:PriorityWeights
-        ranked         = $rankedArr
-        epics          = @($scoresData.epics)
-        post10         = @($scoresData.post10)
-        unscored       = @($scoresData.unscored)
-    }
-    $scoresOut | ConvertTo-Json -Depth 8 | Set-Content -Path $ScoresFile -Encoding utf8
-
-    $boardOut = [ordered]@{
-        generatedAtUtc = $scoresOut.generatedAtUtc
-        weights        = $scoresOut.weights
-        ranked         = @($rankedArr | ForEach-Object { ConvertTo-BoardEntry ([hashtable]$_) })
-        epics          = $scoresOut.epics
-        post10         = $scoresOut.post10
-        unscored       = $scoresOut.unscored
-    }
-    $boardOut | ConvertTo-Json -Depth 8 | Set-Content -Path $BoardFile -Encoding utf8
+    Write-PriorityAdjustmentWarning -Adjustments $adjustments -RankedNumbers @($rankedArr | ForEach-Object { [int]$_.number })
+    Write-PriorityRanking -Ranked $rankedArr -Epics @($scoresData.epics) -Post10 @($scoresData.post10) -Unscored $unscoredArr
 
     if (-not $entry.unscored) {
         $mine = $rankedArr | Where-Object { [int]$_.number -eq $Issue }
         $top = Get-TopCriteria -Scores ([hashtable]$mine.scores) -Take 2
-        Write-Output "issue #$Issue`: rank $($mine.Rank) of $($rankedArr.Count), total $($mine.Total) (top criteria: $($top -join ', '))"
+        Write-Output "issue #$Issue`: $($result.Outcome), rank $($mine.Rank) of $($rankedArr.Count), total $($mine.Total) (top criteria: $($top -join ', '))"
     }
 }
