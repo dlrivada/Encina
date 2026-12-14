@@ -896,7 +896,9 @@ try {
 
     $GraphQlMessage = "Blocked: a GraphQL createIssue mutation through gh api graphql skips the issue checks (local-draft evidence #1410, template headers, milestone and labels #1926; #2823), and its labels and milestone are node ids that cannot be checked. Create the issue with gh issue create, or, when the GraphQL quota is exhausted, with the REST route that gets the same checks: gh api repos/dlrivada/Encina/issues -X POST -f 'title=[PREFIX] ...' -F body=@<drafted file> -f 'labels[]=<label>' -F milestone=<number>."
 
+    $startCwd = $cwd
     foreach ($tokens in $statements) {
+        if ($tokens[0].NewReading) { $cwd = $startCwd }
         $cwd = Update-WorkingDirectory $tokens $cwd
 
         # #2470: `gh issue edit <n> --add-label needs-decision` is judged on the body the issue will have: the

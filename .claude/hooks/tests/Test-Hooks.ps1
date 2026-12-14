@@ -6563,6 +6563,23 @@ The fluent builder chain described in the documentation is fictional. The parame
     Invoke-Comment5105 "git status # $push5105" 0 'a Bash line comment is still removed' 'Bash'
     Invoke-Comment5105 "git status;# $push5105" 0 'a Bash line comment after ; is still removed' 'Bash'
     Invoke-Comment5105 "pwsh -c 'git status <# $push5105 #>'" 0 'a block comment in a pwsh wrapper is still removed' 'Bash'
+
+    # The two readings are never mixed: a directory change of one does not move the statements of the other, or
+    # the statements after a wrapper.
+    $savedProjectDir5105 = $env:CLAUDE_PROJECT_DIR
+    $env:CLAUDE_PROJECT_DIR = $main
+    function Invoke-Directory5105([string]$Hook, [string]$Command, [int]$Expected, [string]$Label) {
+        Invoke-HookCase $Hook (@{ tool_name = 'PowerShell'; cwd = $main; tool_input = @{ command = $Command } } | ConvertTo-Json -Compress) $Expected "#5105 $Label"
+    }
+    Invoke-Directory5105 $mainCheckout "pwsh -c 'echo a<#; cd $wt'; git commit -m x" 2 'a cd in the strict reading of a wrapper does not move the statements after it'
+    Invoke-Directory5105 $mainCheckout "echo a<#; git commit -m x; <# z #>; cd $wt" 2 'a cd at the end of one reading does not move the start of the other'
+    Invoke-Directory5105 $mainCheckout "<# z #> Set-Location $wt; git commit -m x" 0 'a commit in the worktree after a real block comment is allowed'
+    $attribution5105 = Join-Path $hooks 'block-ai-attribution.ps1'
+    $message5105 = Join-Path $main 'message5105.txt'
+    Set-Content -LiteralPath $message5105 -Value 'x noreply@anthropic.com'
+    Invoke-Directory5105 $attribution5105 "echo a<#; git commit -F message5105.txt; <# z #>; cd $outside" 2 'the message file is found from the directory of its own reading'
+    Remove-Item -LiteralPath $message5105 -Force
+    $env:CLAUDE_PROJECT_DIR = $savedProjectDir5105
     # ---- end #5105 block ----
 }
 finally {

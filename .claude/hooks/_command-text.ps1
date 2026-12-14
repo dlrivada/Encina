@@ -282,18 +282,37 @@ function Split-CommandStatements {
     param([string]$Text, [switch]$Bash)
 
     Start-CommandBudget
+    # The statements of the loose reading, wrappers included, then, when any text of the command has two
+    # readings, the statements of the strict one. The two are never mixed: the first token of the second list is
+    # marked NewReading, and a hook that follows the working directory restarts it there (#5105).
+    $script:CommentReadingsDiffer = $false
     $all = [System.Collections.Generic.List[object]]::new()
-    foreach ($view in (Get-CommandCommentViews $Text -Bash:$Bash)) {
-        foreach ($s in (Split-CommandViewStatements -Text $view -Bash:$Bash)) { $all.Add($s) }
+    $first = Get-CommentReading $Text -Bash:$Bash
+    foreach ($s in (Split-CommandViewStatements -Text $first -Bash:$Bash)) { $all.Add($s) }
+    if ($script:CommentReadingsDiffer) {
+        $strict = Get-CommentReading $Text -Bash:$Bash -AsShell
+        $second = Split-CommandViewStatements -Text $strict -Bash:$Bash -AsShell
+        if ($second.Count -gt 0) {
+            Add-Member -InputObject $second[0][0] -NotePropertyName NewReading -NotePropertyValue $true
+            foreach ($s in $second) { $all.Add($s) }
+        }
     }
     # The budget belongs to this call: a later direct Remove-CommandComments must not trip on a stale watch.
     $script:CommandBudget = $null
     return , $all
 }
 
-# The statements of one text whose comments are already removed.
+# $Text without comments, in the loose or the strict (-AsShell) reading; records that the two differ.
+function Get-CommentReading([string]$Text, [switch]$Bash, [switch]$AsShell) {
+    $views = Get-CommandCommentViews $Text -Bash:$Bash
+    if ($views.Count -eq 1) { return $views[0] }
+    $script:CommentReadingsDiffer = $true
+    return $views[[int]$AsShell.IsPresent]
+}
+
+# The statements of one reading: $Text has its comments removed; wrapped texts are read the same way.
 function Split-CommandViewStatements {
-    param([string]$Text, [switch]$Bash, [int]$Depth = 0)
+    param([string]$Text, [switch]$Bash, [int]$Depth = 0, [switch]$AsShell)
 
     $statements = [System.Collections.Generic.List[object]]::new()
     $current = [System.Collections.Generic.List[object]]::new()
@@ -506,9 +525,8 @@ function Split-CommandViewStatements {
             $expanded.Add($s)
             $wrapped = Get-WrappedCommand $s
             if ($null -eq $wrapped -or $wrapped.Encoded -or [string]::IsNullOrWhiteSpace($wrapped.Text)) { continue }
-            foreach ($view in (Get-CommandCommentViews $wrapped.Text -Bash:$wrapped.Bash)) {
-                foreach ($x in (Split-CommandViewStatements -Text $view -Bash:$wrapped.Bash -Depth ($Depth + 1))) { $expanded.Add($x) }
-            }
+            $innerText = Get-CommentReading $wrapped.Text -Bash:$wrapped.Bash -AsShell:$AsShell
+            foreach ($x in (Split-CommandViewStatements -Text $innerText -Bash:$wrapped.Bash -Depth ($Depth + 1) -AsShell:$AsShell)) { $expanded.Add($x) }
         }
         $statements = $expanded
     }
@@ -516,7 +534,7 @@ function Split-CommandViewStatements {
     # Commands inside subexpressions run too: `$r = (gh issue create ...)`, `"$(git commit ...)"`.
     if ($Depth -lt 4) {
         foreach ($text in $inner) {
-            foreach ($s in (Split-CommandViewStatements -Text $text -Bash:$Bash -Depth ($Depth + 1))) { $statements.Add($s) }
+            foreach ($s in (Split-CommandViewStatements -Text $text -Bash:$Bash -Depth ($Depth + 1) -AsShell:$AsShell)) { $statements.Add($s) }
         }
     }
     return , $statements
