@@ -39,7 +39,7 @@ Most of #390 is already planned by #124 or exists today. The one requirement nob
 
 ## Design Choices
 
-D1 and D2 are the Dilemmas of the issue and keep its numbers. D3 and D4 apply to the residue.
+D1 and D2 are the Dilemmas of the issue and keep its numbers. D3 to D5 apply to the residue.
 
 <details>
 <summary><strong>D1. Close as covered by #124, or deliver the residue</strong></summary>
@@ -111,7 +111,29 @@ D1 and D2 are the Dilemmas of the issue and keep its numbers. D3 and D4 apply to
 
 ### Rationale
 
-**Class:** Settled. **Settled by:** ADR-062 (the producer sets the category and `AlreadyExists` is the category of an entity that already exists, which a processed record is; a host never parses the code).
+**Class:** Settled. **Settled by:** ADR-062 R2 ("Duplicates and "exists" are `AlreadyExists`").
+
+This settles only the category, and only applies if the pending D2 is answered B or C; under D2 A there is no rejection error.
+
+</details>
+
+<details>
+<summary><strong>D5. Under <code>Reject</code>, what a duplicate of a failed business outcome returns</strong></summary>
+
+The Inbox caches a handler `Left` as the processed result (ADR-001). A duplicate of such a delivery gets that `Left` back today.
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Reject every processed duplicate, whatever was cached** | One rule; the cached response is not deserialized | The caller loses the original business error and sees only `inbox.duplicate_rejected` |
+| **B) Reject only duplicates of a successful result; a cached `Left` is replayed** | The caller keeps the business error of the first delivery | The cached response must be read to know which case it is; a duplicate of a failed delivery is not visible as a rejection |
+
+### Chosen Option: **B — reject successful duplicates, replay a cached `Left`** (recommended, pending the maintainer)
+
+### Rationale
+
+**Class:** Dilemma. A wins when the producer must learn that it sent twice, whatever happened first. B wins when the caller acts on the business error (a retried order that was refused should still say why). Phase 1 describes B; under A the cached response is not read.
 
 </details>
 
@@ -119,7 +141,7 @@ D1 and D2 are the Dilemmas of the issue and keep its numbers. D3 and D4 apply to
 
 ## Implementation Phases
 
-Each phase is one pull request that compiles and passes alone, at most 15 files and 1,500 changed lines. Both need #124 pull requests A, C and D1 merged.
+Each phase is one pull request that compiles and passes alone, at most 15 files and 1,500 changed lines. Both need #124 pull requests A, C, D1 and E merged: E (its Phase 5) creates `DeduplicationLog.cs`, the `MessagingDeduplication` range and the duplicate counter that PR 1 extends. PR 2 also needs #124 D2, which creates the scenario it extends. PR 1 says `Refs #390`; PR 2 says `Fixes #390` after the criteria rewrite of Next Steps.
 
 | PR | Content | Files | Est. lines |
 |----|---------|-------|-----------|
@@ -137,11 +159,11 @@ Files (14):
 2. `src/Encina.Messaging/Inbox/DeduplicateAttribute.cs`: `DuplicateOutcome DuplicateOutcome { get; set; }`; an undefined value throws `ArgumentOutOfRangeException`
 3. `src/Encina.Messaging/Inbox/DeduplicationPolicy.cs`: carry the outcome
 4. `src/Encina.Messaging/Inbox/InboxPipelineBehavior.cs`: pass it in `InboxMetadata`
-5. `src/Encina.Messaging/Inbox/InboxOrchestrator.cs`: `InboxMetadata` gains `DuplicateOutcome`; on a processed record, `Reject` returns `Left(inbox.duplicate_rejected)` without deserializing the cached response; `InboxErrorCodes.DuplicateRejected`. An in-progress record, a reclaimed expired record and a failed store call are unchanged
+5. `src/Encina.Messaging/Inbox/InboxOrchestrator.cs`: `InboxMetadata` gains `DuplicateOutcome`; on a processed record, `Reject` reads the cached response and returns `Left(inbox.duplicate_rejected)` when it is a success and the cached `Left` when it is a failure (D5 B; a response that cannot be deserialized keeps today's `Left`); `InboxErrorCodes.DuplicateRejected`. An in-progress record, a reclaimed expired record and a failed store call are unchanged
 6. `src/Encina.Messaging/Diagnostics/DeduplicationLog.cs`: 14004 duplicate rejected (message id omitted when derived from content)
 7. `src/Encina.Messaging/PublicAPI.Unshipped.txt`
 8. `.github/coverage-manifest/Encina.Messaging.json`
-9. `tests/Encina.UnitTests/Messaging/Inbox/InboxDuplicateOutcomeTests.cs` (both outcomes, direct `ProcessAsync` callers keep the replay default, a cached handler `Left` is also rejected under `Reject`)
+9. `tests/Encina.UnitTests/Messaging/Inbox/InboxDuplicateOutcomeTests.cs` (both outcomes, direct `ProcessAsync` callers keep the replay default, a cached handler `Left` is replayed under `Reject` as D5 answers)
 10. `tests/Encina.GuardTests/Messaging/Inbox/DeduplicateAttributeOutcomeGuardTests.cs`
 11. `docs/features/deduplication.md` (created by #124 Phase 6; if #124 has not reached it, this PR waits)
 12. `src/Encina.Messaging/README.md`
@@ -166,10 +188,10 @@ The duplicate counter of #124 gains the `outcome` value `rejected`; it is a tag 
 
 ```
 CONTEXT: Encina issue #390, plan docs/plans/enhanced-message-deduplication-implementation-plan-390.md. Build only if Dilemma D1
-is answered B or C. #124 pull requests A, C and D1 are merged.
+is answered B or C. #124 pull requests A, C, D1 and E are merged.
 TASK: Add DuplicateOutcome to [Deduplicate] and the Reject branch in InboxOrchestrator with unit and guard tests.
-KEY RULES: the default replays as today; a Reject returns Left(inbox.duplicate_rejected) with ErrorCategory.AlreadyExists; a
-store Left still fails; no payload, key derived from content or EncinaError.Message in logs; EventId 14004 inside
+KEY RULES: the default replays as today; a Reject of a successful result returns Left(inbox.duplicate_rejected) with
+ErrorCategory.AlreadyExists; a cached Left is replayed (Design Choice D5, as the maintainer answers it); a store Left still fails; no payload, key derived from content or EncinaError.Message in logs; EventId 14004 inside
 MessagingDeduplication (re-check it is free); CRAP <= 10 (extract a method if HandleExistingMessageAsync grows).
 REFERENCE FILES: src/Encina.Messaging/Inbox/InboxOrchestrator.cs, docs/plans/deduplication-strategies-implementation-plan-124.md.
 ```
@@ -191,7 +213,7 @@ Files (11): `tests/Encina.IntegrationTests/Messaging/InboxPipelineScenario.cs` (
 <summary><strong>Prompt for AI Agents — Phase 2</strong></summary>
 
 ```
-CONTEXT: Encina issue #390, PR 2. PR 1 is merged; #124 added the window scenario to InboxPipelineScenario.
+CONTEXT: Encina issue #390, PR 2. PR 1 and #124 pull request D2 are merged; D2 added the window scenario to InboxPipelineScenario.
 TASK: Add the Reject scenario and call it from the 10 provider inbox test classes.
 KEY RULES: shared [Collection] fixtures, ClearAllDataAsync, assert the handler ran exactly once, no Thread.Sleep.
 REFERENCE FILES: tests/Encina.IntegrationTests/Messaging/InboxPipelineScenario.cs, docs/testing/integration-tests.md.
@@ -273,7 +295,7 @@ docs/plans/deduplication-strategies-implementation-plan-124.md, src/Encina.Messa
 | 5 | Validation | ✅ | Attribute value validated |
 | 6 | Resilience | ❌ | No new external call |
 | 7 | Distributed Locks | ⏭️ | Concurrent first delivery is #2401 |
-| 8 | Transactions | ❌ | A rejection writes nothing |
+| 8 | Transactions | ✅ | As the issue marks it: the duplicate check stays under the ADR-048 contract of the Inbox; a rejection adds no write |
 | 9 | Idempotency | ✅ | This is the feature |
 | 10 | Multi-Tenancy | ✅ | Keys are tenant-scoped by #124 (and #760 for the column) |
 | 11 | Module Isolation | ⏭️ | #761 |
@@ -283,10 +305,11 @@ docs/plans/deduplication-strategies-implementation-plan-124.md, src/Encina.Messa
 
 ## Prerequisites & Dependencies
 
-- #124 pull requests A, C and D1 (and F for the feature page).
+- #124 pull requests A, C, D1 and E (PR 1); D2 (PR 2); F for the feature page PR 1 edits.
 - #2401 for concurrent first deliveries; #3440 for the in-progress outcome (the rejection applies only to processed records).
 
 ## Next Steps
 
 1. The maintainer answers D1; with A, close #390 as a duplicate of #124 and add nothing.
-2. With B or C, answer D2 and D3, implement after #124, and note on the #124 issue that `[Deduplicate]` gains the property.
+2. With B or C, answer D2, D3 and D5, implement after #124, and note on the #124 issue that `[Deduplicate]` gains the property.
+3. With B or C, before any pull request says `Fixes #390`, the maintainer rewrites on #390 the acceptance criteria that name types this plan never builds: `IDeduplicationKeyGenerator<T>` (becomes `IDeduplicationKeyResolver<TRequest>`), `IEnhancedInboxStore` (becomes `IInboxStore`) and `EnhancedDeduplicationPipelineBehavior` (becomes `InboxPipelineBehavior`).
