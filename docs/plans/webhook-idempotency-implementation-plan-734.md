@@ -2,8 +2,8 @@
 
 > **Issue**: [#734](https://github.com/dlrivada/Encina/issues/734) (`[FEATURE] Add idempotency for inbound webhook processing`)
 > **Type**: Feature
-> **Complexity**: Low to Medium (tests on 10 database providers, one optional pull request)
-> **Estimated Scope**: ~0 to 80 lines of production code, ~550 lines of tests
+> **Complexity**: Low to Medium (a replay-guard change and tests on 10 database providers, two pull requests)
+> **Estimated Scope**: ~80 lines of production code, ~750 lines of tests
 > **Owning plan**: `docs/plans/webhook-payload-validation-implementation-plan-731.md` (#731, open), phase 5 (pull request 6) and phase 6 (pull request 7)
 
 ---
@@ -17,18 +17,19 @@ The maintainer decided on 2026-12-08 that #734 stays open, scoped to phase 5 of 
 | Requirement or acceptance criterion of #734 | Owner and evidence | Residue |
 |---------------------------------------------|--------------------|---------|
 | Inbox key of source, tenant and verified event id | #731 phase 4 item 1 (idempotency key) and phase 5 item 3 (`Ingestion/WebhookInboxKey.cs`); choice 14 (Settled) | none |
-| Already processed delivery acknowledged, not re-processed (200 unless D2) | #731 phase 5 items 1 and 2; choice 10; the Inbox replays the cached response | a configured 409 reaches only byte-identical replays (D8) |
+| Already processed delivery acknowledged, not re-processed (200 unless D2) | #731 phase 5 items 1 and 2; choice 10; the Inbox replays the cached response | a configured 409 for a re-signed retry depends on D8 |
+| AC-036: "a replayed nonce or an event id already seen is refused through `INonceStore`" | Replayed nonce: #731 replay guard (phase 2b, choices 9 and 14). Seen event id: the #731 text does not say the event key is recorded there | **the event-id half** (D8; Phase 1) |
 | In-progress duplicate answered 200 or 409, processed once | #731 phase 5 item 1 with the typed outcome of #3440 and the claim of #2401 | none |
 | Two tenants with one event id are both processed | #731 phase 5 item 7 (property test), phase 6 scenario item 1 | none |
 | New delivery processed and recorded | #731 phase 4 (dispatch of an `IIdempotentRequest` through the Inbox) | none |
 | All 10 database providers, integration tests | #731 phase 6 (pull request 7), which also tests signatures and scenario S5 | **placement**: not in phase 5 (D7) |
 | Unit tests for duplicate detection; guard and property tests | #731 phase 5 items 6, 7, 10, 13, 14 | none |
-| Contract tests for new public API | #731 phase 5 item 8 covers payload validation, not the duplicate answers or the inbox key | contract test of the key in Phase 1 |
+| Contract tests for new public API | #731 phase 5 item 8 covers payload validation, not the duplicate answers or the inbox key | contract test of the key in Phase 2 |
 | Load and benchmark justification files | #731 phase 6 items 14 and 15 | none |
 | Metrics, spans, health check, rejection audit | #731 phases 3, 2b and 5 | none |
 | XML docs, README, configuration guide, changelog | #731 phases 5 and 7 | none |
 | AC-036 "#731 and #734 closed" | the phase that carries `Fixes #734` | D7 |
-| Coverage targets and zero warnings | each phase's manifest | Phase 1 integration targets |
+| Coverage targets and zero warnings | each phase's manifest | Phase 2 integration targets |
 
 ---
 
@@ -167,26 +168,30 @@ The decision of 2026-12-08 says both that #734 closes with the phase-5 pull requ
 
 **Class:** Dilemma. A wins when the maintainer reads "phase 5" as the duplicate work wherever it lands. B wins when the criterion must be met by the pull request that closes the issue. C is not recommended.
 
+B overrides one sentence of the maintainer comment of 2026-12-08 ("that pull request must use `Fixes #734`", said of the phase-5 pull request), so it needs the maintainer's explicit answer; without it, `Fixes #734` stays on the phase-5 pull request.
+
 </details>
 
 <details>
-<summary><strong>D8. How a configured 409 reaches a completed duplicate with a new signature</strong></summary>
+<summary><strong>D8. Is a seen event id refused through <code>INonceStore</code> (AC-036)</strong></summary>
 
-A timestamped vendor retry carries a new signature, so a new nonce (#731 choice 14). The nonce check does not match it, the Inbox returns the cached success, and the #3440 plan (its choice 1, option D) does not return a replay outcome. The endpoint therefore cannot answer 409 for it.
+SPEC-002 AC-036 requires that "a replayed nonce or an event id already seen is refused through `INonceStore`". In the #731 plan the nonce is a hash of the signed bytes (choice 14), so a timestamped vendor retry carries a new nonce and the same event key. The plan's "values per choice 14" does not say that the event key is recorded in `INonceStore` too. If it is not, such a retry reaches the Inbox, gets the cached success, and cannot be answered 409 because the #3440 plan (its choice 1, option D) returns no replay outcome.
 
 ### Options Considered
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) The duplicate rejection of #390 (`[Deduplicate(DuplicateOutcome = Reject)]`): the `Left` of category `AlreadyExists` travels through `IEncina.Send`** | Works through the pipeline without a new contract | Depends on #124 and #390 (v0.18.0) for a v0.14.0 gate; the application must declare it on the command |
-| **B) A replay outcome carried out of the pipeline (a new contract on #3440)** | No attribute on the command | `Send` returns only the response; needs an accessor or a new result type, rejected by #3440 choices A and C for lack of a consumer |
-| **C) State the limit: the configured status applies to byte-identical replays; a re-signed redelivery of a processed event is answered 200 from the cached response** | No new code; the handler never runs twice; meets "acknowledged, 200 unless D2 decides otherwise" for the default | A source configured 409 does not get it for re-signed retries |
+| **A) Record the nonce and the event key in `INonceStore` (two namespaced entries), and check both** | Meets the AC-036 clause as written; a re-signed retry gets the source's configured status with no dispatch and no new contract | A second entry per delivery; the guarantee on several instances needs #3432 |
+| **B) Record the nonce only; the Inbox answers a re-signed retry with 200 from its cache** | No extra entry | A seen event id is not refused through `INonceStore`, so AC-036 is met only by reading; a configured 409 reaches byte-identical replays only |
+| **C) As B, plus the duplicate rejection of #390 (`[Deduplicate(DuplicateOutcome = Reject)]`), whose `AlreadyExists` `Left` travels through `IEncina.Send`** | A configured 409 reaches re-signed retries | The refusal is the Inbox's, not `INonceStore`'s; depends on #124 and #390 (v0.18.0) for a v0.14.0 gate; the application must declare it on the command |
 
-### Chosen Option: **C — state the limit** (recommended, pending the maintainer)
+### Chosen Option: **A — record the event key too** (recommended, pending the maintainer)
 
 ### Rationale
 
-**Class:** Dilemma. A wins when 409 matters and #390 is delivered; B wins when the maintainer wants the outcome without an attribute; C wins when the default 200 is enough, which is the v0.14.0 case. Under C the phase 7 guide of #731 states the limit, and Phase 1 pins it with a test.
+**Class:** Dilemma. A wins when AC-036 is read as written. B wins when the maintainer reads the Inbox key as the event-id refusal and accepts the limit on 409. C wins when 409 is wanted and the nonce store must hold one entry per delivery.
+
+- Under A the event key `webhook:{source}:{tenant}:event:{value}` is recorded only after a successful dispatch, whatever D4 answers: recording it earlier would refuse the retry of a failed delivery. An in-progress retry therefore still reaches the Inbox and gets the D3 answer. Its lifetime follows D5.
 
 </details>
 
@@ -194,35 +199,36 @@ A timestamped vendor retry carries a new signature, so a new nonce (#731 choice 
 
 ## Implementation Phases
 
-Phase 1 applies under D7 option B; Phase 2 only under D8 option A. Each is one pull request that compiles and passes alone, at most 15 files and 1,500 lines. Both need #731 pull requests 1 to 6 and the gates of its phase 5 (#2401, #3437, #3440, #3432).
+Phase 1 applies under D8 option A, and only if the #731 pull requests did not already record the event key. Phase 2 applies under D7 option B. Each is one pull request that compiles and passes alone, at most 15 files and 1,500 lines. Both need #731 pull requests 1 to 6 and the gates of its phase 5 (#2401, #3437, #3440, #3432). Order: 5b, then 5c, then #731 pull request 7.
 
 | PR | Content | Files | Est. lines |
 |----|---------|-------|-----------|
-| 5b | 10-provider duplicate scenario and inbox-key contract | 14 | ~550 |
-| 5c | 409 for re-signed completed duplicates (D8 A only) | 7 | ~150 |
+| 5b | Event key recorded and refused through `INonceStore` (D8 A) | 10 | ~250 |
+| 5c | 10-provider duplicate scenario and inbox-key contract | 15 | ~600 |
 
-### Phase 1: 10-provider duplicate scenario (pull request 5b, `Fixes #734`)
+### Phase 1: Refuse a seen event id through `INonceStore` (pull request 5b)
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-Files (14):
+Files (10):
 
-1. `tests/Encina.IntegrationTests/Webhooks/WebhookDuplicateScenarioBase.cs`: through the mapped endpoint on a test host and a fake clock: a new delivery runs the handler once; a byte-identical completed duplicate gets the source's status and no second run; a re-signed redelivery of the same event id runs nothing (D8 C: status 200); an in-flight redelivery gets the configured 409 and, on a second source, 200, and the handler runs once; two tenants with one event id are both processed
-2. to 11. `tests/Encina.IntegrationTests/Webhooks/WebhookDuplicate{AdoSqlServer,AdoPostgreSql,AdoMySql,DapperSqlServer,DapperPostgreSql,DapperMySql,EfSqlServer,EfPostgreSql,EfMySql,MongoDb}Tests.cs` (shared `[Collection]` fixtures, `ClearAllDataAsync` in `InitializeAsync`)
-12. `tests/Encina.IntegrationTests/Encina.IntegrationTests.csproj` (reference `Encina.Webhooks`)
-13. `tests/Encina.ContractTests/Webhooks/WebhookInboxKeyContractTests.cs` (same triple gives the same key, any change of source, tenant or event id gives another, key length within `InboundRequestInfo.MaxIdempotencyKeyLength`)
-14. `.github/coverage-manifest/Encina.Webhooks.json`
+1. `src/Encina.Webhooks/Replay/WebhookReplayGuard.cs`: check the event key `webhook:{source}:{tenant}:event:{value}` next to the nonce; record it with `TryAddAsync` and the `ReplayRetention` of the source
+2. `src/Encina.Webhooks/Ingestion/WebhookIngestionProcessor.cs`: a seen event key is the completed-duplicate result, before parsing and dispatch
+3. `src/Encina.Webhooks/Hosting/WebhookEndpointExtensions.cs`: record the event key only after `Send` returns `Right`; a `Left` from the store fails the delivery and is never answered as success
+4. `src/Encina.Webhooks/PublicAPI.Unshipped.txt`
+5. `.github/coverage-manifest/Encina.Webhooks.json`
+6. `tests/Encina.UnitTests/Webhooks/WebhookReplayGuardTests.cs` (a re-signed redelivery of a recorded event id is refused; a failed dispatch records nothing; two tenants do not collide)
+7. `tests/Encina.UnitTests/Webhooks/WebhookDuplicateTests.cs` (the configured 200 or 409)
+8. `tests/Encina.GuardTests/Webhooks/WebhookSecretsGuardTests.cs` (arguments of the new replay guard members)
+9. `src/Encina.Webhooks/README.md`
+10. `changelog.d/734-webhook-event-id-replay.added.md`
 
-Phase 6 of #731 then keeps only the signature, staleness and S5 cases, and its provider classes reuse this base.
-
-| File | integration | contract | Justification |
-|------|:-----------:|:--------:|---------------|
-| `Hosting/WebhookEndpointExtensions.cs` | 50 | 0 | The scenario goes through the endpoint; phase 6 raises it to the #731 value of 60 |
-| `Ingestion/WebhookIngestionProcessor.cs` | 60 | 40 | Duplicate paths on real inbox stores; phase 6 raises integration to 70 |
-| `Ingestion/WebhookInboxKey.cs` | 0 | 80 | Pure key composition; the contract test calls it directly |
-
-No production file changes, so no unit, guard or property target moves.
+| File | unit | guard | contract | integration | Justification |
+|------|:----:|:-----:|:--------:|:-----------:|---------------|
+| `Replay/WebhookReplayGuard.cs` | 95 | 40 | 0 | 0 | #731 targets kept |
+| `Ingestion/WebhookIngestionProcessor.cs` | 95 | 35 | 40 | 0 | #731 targets kept; integration arrives with 5c |
+| `Hosting/WebhookEndpointExtensions.cs` | 90 | 30 | 0 | 0 | #731 targets kept; integration arrives with 5c |
 
 </details>
 
@@ -230,30 +236,41 @@ No production file changes, so no unit, guard or property target moves.
 <summary><strong>Prompt for AI Agents — Phase 1</strong></summary>
 
 ```
-CONTEXT: Encina issue #734, plan docs/plans/webhook-idempotency-implementation-plan-734.md. #731 pull requests 1 to 6 and
-#2401, #3437, #3440, #3432 are merged. Start only if D7 is answered "deliver the residue".
-TASK: Add the duplicate scenario base, the 10 provider classes and the inbox key contract test.
-KEY RULES: shared [Collection] fixtures, never a per-class fixture; [Trait("Category", "Integration")]; assert the handler ran
-exactly once; no Thread.Sleep (use a gate to hold the first delivery); a test never swallows an exception; no justification file
-instead of a database integration test.
-REFERENCE FILES: docs/plans/webhook-payload-validation-implementation-plan-731.md (phase 6), the Collections.cs files of
-tests/Encina.IntegrationTests, docs/testing/integration-tests.md.
+CONTEXT: Encina issue #734, plan docs/plans/webhook-idempotency-implementation-plan-734.md, pull request 5b. Only if Design
+Choice D8 is answered A. #731 pull requests 1 to 6 are merged; read WebhookReplayGuard first and stop if the event key is
+already recorded.
+TASK: Record the event key in INonceStore after a successful dispatch and refuse a seen one with the source's
+completed-duplicate status, with unit and guard tests.
+KEY RULES: fail closed on a store failure; the event key comes from verified content only (#731 choice 14; shared-token
+sources, choice 16); never record it before the dispatch succeeds; TimeProvider; no payload or secret in logs.
+REFERENCE FILES: src/Encina.Webhooks/Replay/WebhookReplayGuard.cs, src/Encina.Security.AntiTampering/Abstractions/INonceStore.cs.
 ```
 
 </details>
 
 ---
 
-### Phase 2: 409 for re-signed completed duplicates (pull request 5c, only under D8 A)
+### Phase 2: 10-provider duplicate scenario (pull request 5c, `Fixes #734`)
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-Files (7): `src/Encina.Webhooks/Hosting/WebhookHttpResults.cs` (a `Left` of category `AlreadyExists` from dispatch is answered with the source's `CompletedDuplicateStatus`, chosen by category, never by code), `src/Encina.Webhooks/README.md` (declare `DuplicateOutcome = Reject` on the command), `tests/Encina.UnitTests/Webhooks/WebhookDuplicateTests.cs`, `tests/Encina.IntegrationTests/Webhooks/WebhookDuplicateScenarioBase.cs` (the re-signed case expects the configured status), `.github/coverage-manifest/Encina.Webhooks.json`, `src/Encina.Webhooks/PublicAPI.Unshipped.txt` (unchanged entries expected; remove if no symbol moves), `changelog.d/734-webhook-duplicate-status.added.md`. Needs #124 and #390 merged.
+Files (15):
 
-| File | unit | guard | integration | Justification |
-|------|:----:|:-----:|:-----------:|---------------|
-| `Hosting/WebhookHttpResults.cs` | 90 | 30 | 60 | #731 targets kept; guard tests of #731 phase 4 cover the checks |
+1. `tests/Encina.IntegrationTests/Webhooks/WebhookInboxScenarioBase.cs`: through the mapped endpoint on a test host and a fake clock: a new delivery runs the handler once; a byte-identical completed duplicate gets the source's status and no second run; a re-signed redelivery of the same event id runs nothing and gets the status that D8 gives it; an in-flight redelivery gets the configured 409 and, on a second source, 200, and the handler runs once; two tenants with one event id are both processed
+2. to 11. `tests/Encina.IntegrationTests/Webhooks/WebhookInbox{AdoSqlServer,AdoPostgreSql,AdoMySql,DapperSqlServer,DapperPostgreSql,DapperMySql,EfSqlServer,EfPostgreSql,EfMySql,MongoDb}Tests.cs` (shared `[Collection]` fixtures, `ClearAllDataAsync` in `InitializeAsync`)
+12. `tests/Encina.IntegrationTests/Encina.IntegrationTests.csproj` (reference `Encina.Webhooks`)
+13. `tests/Encina.ContractTests/Webhooks/WebhookInboxKeyContractTests.cs` (same triple gives the same key, any change of source, tenant or event id gives another, key length within `InboundRequestInfo.MaxIdempotencyKeyLength`)
+14. `.github/coverage-manifest/Encina.Webhooks.json`
+15. `docs/plans/webhook-payload-validation-implementation-plan-731.md`: rewrite its phase 6 so that the base and the 10 classes already exist and pull request 7 only adds the signature, staleness and S5 cases to the base, with its two justification files; this pull request owns that edit, so the classes are not written twice
+
+| File | integration | contract | Justification |
+|------|:-----------:|:--------:|---------------|
+| `Hosting/WebhookEndpointExtensions.cs` | 60 | 0 | The #731 phase 6 value; the scenario goes through the endpoint |
+| `Ingestion/WebhookIngestionProcessor.cs` | 70 | 40 | The #731 values; if the duplicate cases do not reach 70, add the rejection cases, never lower it |
+| `Ingestion/WebhookInboxKey.cs` | 0 | 80 | Pure key composition; the contract test calls it directly |
+
+No production file changes, so no unit, guard or property target moves. Pull request 5c merges before #731 pull request 7.
 
 </details>
 
@@ -261,10 +278,16 @@ Files (7): `src/Encina.Webhooks/Hosting/WebhookHttpResults.cs` (a `Left` of cate
 <summary><strong>Prompt for AI Agents — Phase 2</strong></summary>
 
 ```
-CONTEXT: Encina issue #734, pull request 5c, only if D8 is answered A. #124 and #390 are merged.
-TASK: Map the AlreadyExists Left from the Inbox rejection to the source's completed-duplicate status, with tests.
-KEY RULES: choose the status by ErrorCategory (ADR-062), never by code text; a Left is never answered as success by mistake.
-REFERENCE FILES: src/Encina.Webhooks/Hosting/WebhookHttpResults.cs, src/Encina.AspNetCore/ProblemDetailsExtensions.cs.
+CONTEXT: Encina issue #734, plan docs/plans/webhook-idempotency-implementation-plan-734.md, pull request 5c. #731 pull
+requests 1 to 6 and #2401, #3437, #3440, #3432 are merged, and 5b if Design Choice D8 is A. #731 pull request 7 is not
+merged. Start only if D7 is answered "deliver the residue".
+TASK: Add the duplicate scenario base, the 10 provider classes and the inbox key contract test, and rewrite phase 6 of the
+#731 plan so it reuses them.
+KEY RULES: shared [Collection] fixtures, never a per-class fixture; [Trait("Category", "Integration")]; assert the handler ran
+exactly once; no Thread.Sleep (use a gate to hold the first delivery); a test never swallows an exception; no justification file
+instead of a database integration test.
+REFERENCE FILES: docs/plans/webhook-payload-validation-implementation-plan-731.md (phase 6), the Collections.cs files of
+tests/Encina.IntegrationTests, docs/testing/integration-tests.md.
 ```
 
 </details>
@@ -287,7 +310,7 @@ REFERENCE FILES: src/Encina.Webhooks/Hosting/WebhookHttpResults.cs, src/Encina.A
 | Component | Location | Usage |
 |-----------|----------|-------|
 | `InboxPipelineBehavior`, `IIdempotentRequest` | `src/Encina.Messaging/Inbox/` | Idempotent dispatch |
-| `INonceStore` | `src/Encina.Security.AntiTampering/Abstractions/INonceStore.cs` | Replay check for identical bytes |
+| `INonceStore` | `src/Encina.Security.AntiTampering/Abstractions/INonceStore.cs` | Replay check of the nonce and, under D8 A, of the event key |
 | Shared `[Collection]` fixtures | `tests/Encina.IntegrationTests/**/Collections.cs` | 10-provider scenario |
 | `Encina.Webhooks` | planned by #731 | Endpoint and key under test |
 
@@ -301,10 +324,10 @@ REFERENCE FILES: src/Encina.Webhooks/Hosting/WebhookHttpResults.cs, src/Encina.A
 
 | Category | Files | Notes |
 |----------|-------|-------|
+| Replay-guard change (D8 A) | 10 | Pull request 5b |
 | Integration tests | 12 | Base, 10 classes, project file |
 | Contract tests | 1 | Inbox key |
-| Manifest | 1 | |
-| Optional production and docs (D8 A) | 7 | Pull request 5c |
+| Manifest and #731 plan edit | 2 | Pull request 5c |
 
 ---
 
@@ -318,8 +341,8 @@ PROJECT CONTEXT:
 Encina (.NET 10, ROP, pre-1.0). Issue #734 residue after phase 5 of the #731 plan.
 
 IMPLEMENTATION OVERVIEW:
-Pull request 5b: 10-provider duplicate scenario and inbox key contract (Fixes #734, D7 B). Pull request 5c: configured status
-for re-signed completed duplicates (only D8 A).
+Pull request 5b: record and refuse the event key through INonceStore (D8 A). Pull request 5c: 10-provider duplicate scenario
+and inbox key contract (Fixes #734, D7 B), before #731 pull request 7.
 
 KEY PATTERNS:
 Shared collections; handler runs once; status from ErrorCategory; two tenants never share a key; fail closed.
@@ -345,7 +368,7 @@ src/Encina.Messaging/Inbox/.
 | 6 | Resilience | ❌ | Inbound only; the vendor retries |
 | 7 | Distributed Locks | ❌ | Concurrent duplicates are the Inbox claim of #2401 |
 | 8 | Transactions | ✅ | The scenario uses a transactional command so the mark is atomic (ADR-048) |
-| 9 | Idempotency | ✅ | The subject: duplicates proven on 10 providers |
+| 9 | Idempotency | ✅ | The subject: seen event ids refused (D8) and duplicates proven on 10 providers |
 | 10 | Multi-Tenancy | ✅ | Two tenants with one event id are asserted |
 | 11 | Module Isolation | ❌ | The dispatched command belongs to its module |
 | 12 | Audit Trail | ❌ | Rejection audit is #731 phase 5 |
@@ -359,13 +382,15 @@ src/Encina.Messaging/Inbox/.
 | #731 (pull requests 1 to 6), #3388 | The package, endpoint and duplicate answers |
 | #2401, #3437, #3440, #3432 | Gates of phase 5 (`needs-decision` items are answered there) |
 | #3390 | Proves the identity scope keeps the idempotency key |
-| #390, #124 | Only under D8 A |
+| #390, #124 | Only under D8 C |
 
 ## Next Steps
 
 1. The maintainer answers D7 (and D8) with D1 to D5 when phase 5 of #731 is briefed.
-2. Under D7 B, brief pull request 5b after #731 pull request 6, and trim phase 6 of #731 accordingly.
-3. Under D7 A, the phase-6 pull request carries `Fixes #734` and this plan ends.
+2. D8 is best answered before #731 pull request 3 (the replay guard) is briefed; if that pull request then records the event key, pull request 5b is not needed.
+3. Under D7 B, brief pull request 5c after #731 pull request 6 and before #731 pull request 7.
+4. Under D7 A, the phase-6 pull request carries `Fixes #734` and Phase 2 is dropped.
+5. Under D8 C, the status mapping of the `AlreadyExists` `Left` is a small pull request after #390, briefed from that plan.
 
 ## Maintainer Decisions
 
