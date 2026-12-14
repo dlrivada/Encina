@@ -621,7 +621,7 @@ services.AddEncinaDataSubjectRights(options =>
 | `SubmitRequestAsync` | Uses the ambient tenant when `tenantId` is `null`; a `tenantId` that contradicts it is refused with `dsr.tenant_required` |
 | `HandleRestrictionAsync` | Records the restriction under the ambient tenant |
 
-Cache keys are tenant-scoped: `dsr:tenant:{tenantId|-}:request:{id}` and `dsr:tenant:{tenantId|-}:restriction:{subjectId}` (`-` when there is no tenant).
+Reads are not cached: every query reads the Marten read model. With inline projections (the default), a successfully projected restriction change is seen by the next check. A failed projection leaves the read model behind; it is only logged unless `ProjectionOptions.ThrowOnProjectionError` is `true`.
 
 `DataSubjectRightsOptions.RequireTenantContext` controls a missing ambient tenant:
 

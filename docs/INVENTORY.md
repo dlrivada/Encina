@@ -5942,7 +5942,7 @@ Basado en investigación exhaustiva de GDPR Articles 5-49, NIS2 Directive (EU 20
   - `DSRRequestProjection` — Marten projection transforming events to `DSRRequestReadModel` for query-side reads
   - `DSRRequestReadModel` con 17 properties, `IsOverdue()` method, `HasActiveRestriction` computed property
   - `IDSRService` con 20 methods (7 lifecycle + 6 handlers + 4 queries + 3 restriction/history) — CQRS service via `IAggregateRepository<DSRRequestAggregate>` y `IReadModelRepository<DSRRequestReadModel>`
-  - `DefaultDSRService` — implementation with cache-aside pattern (`ICacheProvider`), 10 constructor dependencies
+  - `DefaultDSRService` — implementation that reads the Marten inline projection on every query (no caching), 12 constructor parameters (10 required, 2 optional)
   - `DSRMartenExtensions.AddDSRRequestAggregates()` — registers aggregate + projection with Marten DI
   - Audit trail inherent in event stream (no separate `IDSRAuditStore` needed)
 - **Preserved (Not Store-Dependent)**:

@@ -20,7 +20,7 @@ GDPR Data Subject Rights management for Encina. Provides declarative processing 
 - **Audit Trail via Event Stream** -- Full audit history inherent in the Marten event stream (no separate audit store needed)
 - **Domain Notifications** -- `DataErasedNotification`, `DataRectifiedNotification`, `ProcessingRestrictedNotification`, `RestrictionLiftedNotification`
 - **Railway Oriented Programming** -- All operations return `Either<EncinaError, T>`, no exceptions
-- **Cache-Aside Pattern** -- `ICacheProvider` integration with fire-and-forget invalidation
+- **Uncached Reads** -- Every query reads the Marten read model; with inline projections (the default), a successfully projected restriction change is seen by the next check
 - **Marten Projections** -- `DSRRequestProjection` transforms events to `DSRRequestReadModel` for efficient querying
 - **Full Observability** -- OpenTelemetry tracing, structured logging (EventId 8300-8349), counters and histograms, health check
 - **PostgreSQL via Marten** -- Event store + document DB for event sourcing and projections
@@ -128,7 +128,7 @@ When a data subject has an active processing restriction and `RestrictionEnforce
 ### 6. Query DSR State
 
 ```csharp
-// Get a specific request (cached)
+// Get a specific request
 var request = await dsrService.GetRequestAsync(requestId);
 
 // Check if subject has active restriction
@@ -245,7 +245,6 @@ Encina only records `Excessive`; the controller judges repetition from the reque
 - The queries `GetRequestsBySubjectAsync`, `GetPendingRequestsAsync`, `GetOverdueRequestsAsync` and `HasActiveRestrictionAsync` filter `DSRRequestReadModel.TenantId` by the ambient tenant.
 - `GetRequestAsync` and the lifecycle commands (`VerifyIdentityAsync`, `StartProcessingAsync`, `CompleteRequestAsync`, `DenyRequestAsync`, `ExtendDeadlineAsync`, `ExpireRequestAsync`) treat another tenant's request as not found (`dsr.request_not_found`) and never change it.
 - `SubmitRequestAsync` records the request under the ambient tenant when `tenantId` is `null`, and refuses a `tenantId` that contradicts it with `dsr.tenant_required`. `HandleRestrictionAsync` records the restriction under the ambient tenant.
-- Cache keys are tenant-scoped: `dsr:tenant:{tenantId|-}:request:{id}` and `dsr:tenant:{tenantId|-}:restriction:{subjectId}` (`-` when there is no tenant).
 
 `DataSubjectRightsOptions.RequireTenantContext` (`bool?`, default `null`) decides what happens when the ambient tenant is missing:
 
@@ -308,16 +307,23 @@ services.AddEncinaDataSubjectRights(options =>
 
 ### Unit Tests (Mock Dependencies)
 
+`DefaultDSRService` is `internal`: in your application tests, substitute the public `IDSRService`. Encina's own test projects, which have access to internals, construct it like this:
+
 ```csharp
-// Mock the Marten repositories for unit testing
+// Mock the Marten repositories and the other dependencies
 var repository = Substitute.For<IAggregateRepository<DSRRequestAggregate>>();
 var readModelRepository = Substitute.For<IReadModelRepository<DSRRequestReadModel>>();
-var cache = Substitute.For<ICacheProvider>();
+var locator = Substitute.For<IPersonalDataLocator>();
+var erasureExecutor = Substitute.For<IDataErasureExecutor>();
+var portabilityExporter = Substitute.For<IDataPortabilityExporter>();
+var processingActivityRegistry = Substitute.For<IProcessingActivityRegistry>();
+var requestContextAccessor = Substitute.For<IRequestContextAccessor>();
 
 var service = new DefaultDSRService(
     repository, readModelRepository, locator, erasureExecutor,
-    portabilityExporter, processingActivityRegistry, cache,
-    TimeProvider.System, NullLogger<DefaultDSRService>.Instance);
+    portabilityExporter, processingActivityRegistry,
+    Options.Create(new DataSubjectRightsOptions()), TimeProvider.System,
+    requestContextAccessor, NullLogger<DefaultDSRService>.Instance);
 ```
 
 ### Integration Tests (Docker + Marten)
