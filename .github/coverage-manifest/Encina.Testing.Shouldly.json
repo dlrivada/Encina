@@ -22,10 +22,10 @@
       ],
       "defaultRule": "*Extensions.cs",
       "reason": "ServiceCollection extensions with conditional registration",
-      "targets": { "unit": 90, "guard": 7 },
+      "targets": { "unit": 90, "guard": 70 },
       "justifications": {
         "unit": "Unit tests drive every collection assertion (all/contains/count, success and failure paths with their messages) through real Either values; only defensive unreachable branches stay uncovered.",
-        "guard": "The guard flag reaches only the shared helper paths through the category guard tests; the assertion bodies run in the unit flag."
+        "guard": "Guard tests call every collection assertion with a null collection and a null custom message and check the returned values (measured 75% of lines); the failure-message branches run in the unit flag."
       }
     },
     "EitherDescriptions.cs": {
@@ -34,10 +34,10 @@
         "guard"
       ],
       "reason": "Internal message and unwrap helpers shared by the Either assertion extensions",
-      "targets": { "unit": 90, "guard": 25 },
+      "targets": { "unit": 90, "guard": 50 },
       "justifications": {
         "unit": "The helpers run through every Either and collection assertion in the unit tests, so nearly every line is covered; only the unreachable-state throws stay uncovered.",
-        "guard": "The guard tests reach about a third of the helper lines through the category assertions' public paths (measured 4 of 12 lines); the remaining lines run in the unit flag."
+        "guard": "The guard tests reach most helper lines through the collection assertions' public paths (measured 58%); the unreachable-state throws run in no flag."
       }
     },
     "EitherShouldlyExtensions.cs": {
