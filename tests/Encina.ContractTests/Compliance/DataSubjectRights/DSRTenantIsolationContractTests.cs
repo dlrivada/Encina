@@ -32,6 +32,7 @@ public sealed class DSRTenantIsolationContractTests
     private static readonly DateTimeOffset Now = new(2026, 3, 15, 10, 0, 0, TimeSpan.Zero);
 
     private readonly Dictionary<Guid, DSRRequestAggregate> _aggregates = [];
+    private readonly List<DSRRequestReadModel> _rows = [];
     private int _saves;
 
     private DefaultDSRService CreateService(string? tenantId)
@@ -62,7 +63,11 @@ public sealed class DSRTenantIsolationContractTests
         readModels.QueryAsync(
                 Arg.Any<Func<IQueryable<DSRRequestReadModel>, IQueryable<DSRRequestReadModel>>>(),
                 Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(Right<EncinaError, IReadOnlyList<DSRRequestReadModel>>([])));
+            .Returns(call =>
+            {
+                var query = call.Arg<Func<IQueryable<DSRRequestReadModel>, IQueryable<DSRRequestReadModel>>>();
+                return Task.FromResult(Right<EncinaError, IReadOnlyList<DSRRequestReadModel>>(query(_rows.AsQueryable()).ToList()));
+            });
 
         var accessor = Substitute.For<IRequestContextAccessor>();
         accessor.RequestContext.Returns(tenantId is null ? null : RequestContext.CreateForTest(tenantId: tenantId));
@@ -164,6 +169,30 @@ public sealed class DSRTenantIsolationContractTests
         (await sut.DenyRequestAsync(Seed("tenant-a"), DSRRejectionReason.Other, "reason")).ShouldBeSuccess();
         (await sut.ExpireRequestAsync(Seed("tenant-a"))).ShouldBeSuccess();
         _saves.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Contract_RestrictionCheck_ReflectsTheCurrentReadModelOnEveryCall()
+    {
+        var sut = CreateService("tenant-a");
+
+        (await sut.HandleRestrictionAsync(new RestrictionRequest("subject-1", "accuracy contested", null))).ShouldBeSuccess();
+        (await sut.HasActiveRestrictionAsync("subject-1")).ShouldBeSuccess(active => active.ShouldBeFalse());
+
+        _rows.Add(new DSRRequestReadModel
+        {
+            Id = Guid.NewGuid(),
+            SubjectId = "subject-1",
+            RightType = DataSubjectRight.Restriction,
+            Status = DSRRequestStatus.Received,
+            TenantId = "tenant-a",
+            ReceivedAtUtc = Now,
+            DeadlineAtUtc = Now.AddDays(30)
+        });
+        (await sut.HasActiveRestrictionAsync("subject-1")).ShouldBeSuccess(active => active.ShouldBeTrue());
+
+        _rows.Clear();
+        (await sut.HasActiveRestrictionAsync("subject-1")).ShouldBeSuccess(active => active.ShouldBeFalse());
     }
 
     [Fact]

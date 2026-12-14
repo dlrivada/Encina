@@ -149,6 +149,23 @@ public class DSRTenantIsolationPropertyTests
     }
 
     [Property(MaxTest = 50)]
+    public bool TenantA_DrivesItsOwnRequestToCompletion(NonEmptyString tenant, NonEmptyString subject)
+    {
+        var (tenantA, tenantB, subjectId) = Ids(tenant, subject);
+        var world = new World(tenantA, tenantB);
+        var id = world.SeedRestriction(tenantA, subjectId);
+
+        var results = new[]
+        {
+            world.A.VerifyIdentityAsync(id, "x").AsTask().Result,
+            world.A.StartProcessingAsync(id).AsTask().Result,
+            world.A.CompleteRequestAsync(id).AsTask().Result
+        };
+
+        return world.SavedAggregates == 3 && results.All(r => r.IsRight);
+    }
+
+    [Property(MaxTest = 50)]
     public bool TenantB_CannotMutateTenantAsRequest(NonEmptyString tenant, NonEmptyString subject)
     {
         var (tenantA, tenantB, subjectId) = Ids(tenant, subject);

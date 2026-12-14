@@ -146,6 +146,36 @@ public sealed class DSRTenantScopingIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task DeniedRestriction_IsSeenByTheNextCheck()
+    {
+        await using var provider = BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var tenantA = CreateService(scope, "tenant-a");
+        var subjectId = $"subject-{Guid.NewGuid():N}";
+        var id = (await tenantA.SubmitRequestAsync(subjectId, DataSubjectRight.Restriction))
+            .Match(i => i, _ => throw new InvalidOperationException("Submit failed"));
+        (await tenantA.HasActiveRestrictionAsync(subjectId)).ShouldBeSuccess(active => active.ShouldBeTrue());
+
+        (await tenantA.DenyRequestAsync(id, DSRRejectionReason.Other, "not applicable")).ShouldBeSuccess();
+
+        (await tenantA.HasActiveRestrictionAsync(subjectId)).ShouldBeSuccess(active => active.ShouldBeFalse());
+    }
+
+    [Fact]
+    public async Task RectificationAndObjection_SucceedOnTheMartenBackedService()
+    {
+        await using var provider = BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var tenantA = CreateService(scope, "tenant-a");
+        var subjectId = $"subject-{Guid.NewGuid():N}";
+
+        (await tenantA.HandleRectificationAsync(new RectificationRequest(subjectId, "Email", "new@example.com", null, null)))
+            .ShouldBeSuccess();
+        (await tenantA.HandleObjectionAsync(new ObjectionRequest(subjectId, "marketing", "no longer wanted")))
+            .ShouldBeSuccess();
+    }
+
+    [Fact]
     public async Task MultiTenantApplication_NoAmbientTenant_FailsClosed()
     {
         await using var provider = BuildServiceProvider();
