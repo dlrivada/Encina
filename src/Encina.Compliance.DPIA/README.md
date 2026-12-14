@@ -209,7 +209,7 @@ This package uses **Marten event sourcing** (PostgreSQL) for persistence. The ev
 - Immutable event stream as audit trail (Art. 5(2))
 - Full assessment history via `GetAssessmentHistoryAsync()`
 - CQRS read model (`DPIAReadModel`) projected inline from events
-- Reads go straight to the inline projection with no cache, so the enforcement gate sees an expiry, rejection or revision request on the next request (#5090)
+- Reads go straight to the inline projection with no cache, so the enforcement gate sees an expiry, rejection or revision request as soon as the projection is written (#5090). The projection is written after the events are committed; if that write fails, the read model stays stale, and the failure is only logged unless `ProjectionOptions.ThrowOnProjectionError` is `true` (default `false`)
 
 ## Observability
 
