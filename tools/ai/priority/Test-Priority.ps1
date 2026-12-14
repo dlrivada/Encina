@@ -688,6 +688,89 @@ Invoke-TestBlock 'incremental collect' {
     }
 }
 
+# --- The real Invoke-PriorityIssuesQuery (#5113): only gh and the quota helpers are stubbed --------------
+# The block above replaces Invoke-PriorityIssuesQuery itself with a flat list, which hid a wrapped-array return.
+Invoke-TestBlock 'real issues query' {
+    . (Join-Path $PSScriptRoot 'collect-issues.ps1')
+    # Defined after the dot-source so these replace the real helpers inside this block only.
+    function Wait-GhGraphQLQuota { param([string]$Caller, [int]$MinRemaining) return $null }
+    function Write-GhQuotaUsage { param([string]$Caller, [string]$Operation) }
+    $script:ghPages = @{}
+    $script:ghCalls = New-Object System.Collections.Generic.List[string]
+    function Invoke-PriorityGh {
+        param([string[]]$Arguments, [string]$FilePath = 'gh')
+        $queryText = [string]($Arguments | Where-Object { $_ -like 'query=*' } | Select-Object -First 1)
+        $cursorArg = [string]($Arguments | Where-Object { $_ -like 'cursor=*' } | Select-Object -First 1)
+        $kind = if ($queryText -match 'states: CLOSED') { 'closed-since' } elseif ($queryText -match 'filterBy') { 'open-since' } elseif ($queryText -match 'updatedAt body') { 'open-full' } else { 'open-numbers' }
+        $page = if ($cursorArg -eq 'cursor=null') { 0 } else { [int]($cursorArg -replace '\D', '') }
+        $script:ghCalls.Add("$kind|$page")
+        $nodes = @($script:ghPages[$kind][$page])
+        $hasNext = $script:ghPages[$kind].ContainsKey($page + 1)
+        $json = @{ data = @{ repository = @{ issues = @{ pageInfo = @{ hasNextPage = $hasNext; endCursor = "c$($page + 1)" }; nodes = $nodes } } } } | ConvertTo-Json -Depth 10
+        return @{ Output = $json; Error = ''; ExitCode = 0 }
+    }
+    $node = { param([int]$n, [string]$title, [string]$body, [string]$updated = '2026-12-05T00:00:00Z') @{ number = $n; title = $title; createdAt = '2026-01-01T00:00:00Z'; updatedAt = $updated; body = $body; milestone = @{ title = 'v0.15.0' }; labels = @{ nodes = @(@{ name = 'bug' }) } } }
+    $num = { param([int[]]$n) @($n | ForEach-Object { @{ number = $_ } }) }
+
+    # (a) two pages, three issues in total: the result is one element per issue, not one wrapped array.
+    $script:ghPages = @{ 'open-full' = @{ 0 = @((& $node 1 'One' 'a'), (& $node 2 'Two' 'b')); 1 = @((& $node 3 'Three' 'c')) } }
+    $r = @(Invoke-PriorityIssuesQuery -Kind 'open-full' -Owner 'o' -Name 'n')
+    Assert-Equal 3 $r.Count 'query: two pages yield one element per issue'
+    Assert-Equal '1,2,3' (($r | ForEach-Object { $_.number }) -join ',') 'query: the numbers come back in page order'
+    Assert-Equal 'open-full|0,open-full|1' ($script:ghCalls -join ',') 'query: the second page is requested after hasNextPage'
+    # (b) one node.
+    $script:ghPages = @{ 'open-full' = @{ 0 = @(, (& $node 7 'Solo' 'x')) } }
+    $r = @(Invoke-PriorityIssuesQuery -Kind 'open-full' -Owner 'o' -Name 'n')
+    Assert-True ($r.Count -eq 1 -and $r[0].number -eq 7) 'query: one node yields one element'
+    # (c) zero nodes.
+    $script:ghPages = @{ 'open-full' = @{ 0 = @() } }
+    $r = @(Invoke-PriorityIssuesQuery -Kind 'open-full' -Owner 'o' -Name 'n')
+    Assert-Equal 0 $r.Count 'query: zero nodes yield an empty result'
+
+    # (d) a full collection through Invoke-PriorityCollect, with the real query function.
+    $dir = New-TestDir
+    $out = Join-Path $dir 'issues.json'
+    $script:ghPages = @{ 'open-full' = @{ 0 = @((& $node 1 'One' 'Requires #2.'), (& $node 2 'Two' 'two')); 1 = @((& $node 3 'Three' 'Blocked by #2.')) } }
+    $null = Invoke-PriorityCollect -Out $out -Repo 'o/n' -PageSize 2 | Out-String
+    $c = Get-Content $out -Raw | ConvertFrom-Json -DateKind String
+    Assert-Equal 3 $c.count 'collect real: count is the number of issues'
+    Assert-Equal 3 @($c.issues).Count 'collect real: one record per issue'
+    Assert-True ([bool]$c.collectWatermarkUtc) 'collect real: the watermark is written'
+    $one = $c.issues | Where-Object { $_.number -eq 1 }
+    Assert-True ($one.title -ceq 'One' -and $one.body -ceq 'Requires #2.' -and $one.milestone -eq 'v0.15.0' -and $one.updatedAt -eq '2026-12-05T00:00:00Z' -and (@($one.labels) -join ',') -eq 'bug') 'collect real: a record carries title, body, milestone, labels and updatedAt'
+    Assert-Equal '1,3' (@(($c.issues | Where-Object { $_.number -eq 2 }).dependents) -join ',') 'collect real: dependents are recomputed'
+
+    # (e) an incremental run: 2 changed, 4 new, 3 closed, 1 missing from open-numbers (deleted).
+    $cacheIssues = @(
+        [ordered]@{ number = 1; title = 'One'; labels = @('bug'); milestone = 'v0.15.0'; createdAt = '2026-01-01T00:00:00Z'; updatedAt = '2026-11-20T00:00:00Z'; body = 'Requires #2.'; dependents = @() }
+        [ordered]@{ number = 2; title = 'Two'; labels = @('bug'); milestone = 'v0.15.0'; createdAt = '2026-01-01T00:00:00Z'; updatedAt = '2026-11-20T00:00:00Z'; body = 'two'; dependents = @() }
+        [ordered]@{ number = 3; title = 'Three'; labels = @('bug'); milestone = 'v0.15.0'; createdAt = '2026-01-01T00:00:00Z'; updatedAt = '2026-11-20T00:00:00Z'; body = 'three'; dependents = @() }
+        [ordered]@{ number = 4; title = 'Four'; labels = @('bug'); milestone = 'v0.15.0'; createdAt = '2026-01-01T00:00:00Z'; updatedAt = '2026-11-20T00:00:00Z'; body = 'gone'; dependents = @() })
+    $writeCache = { [ordered]@{ collectedAtUtc = '2026-12-01T00:00:00Z'; collectWatermarkUtc = '2026-12-01T00:00:00Z'; repo = 'o/n'; count = 4; issues = $cacheIssues } | ConvertTo-Json -Depth 8 | Set-Content $out -Encoding utf8 }
+    & $writeCache
+    $script:ghCalls.Clear()
+    $script:ghPages = @{
+        'open-since'   = @{ 0 = @((& $node 2 'Two v2' 'two, edited'), (& $node 5 'Five' 'Blocked by #1.')) }
+        'closed-since' = @{ 0 = (& $num 3) }
+        'open-numbers' = @{ 0 = (& $num 1, 2, 5) }
+    }
+    $log = Invoke-PriorityCollect -Out $out -Repo 'o/n' -PageSize 100 | Out-String
+    $c = Get-Content $out -Raw | ConvertFrom-Json -DateKind String
+    Assert-Equal '1,2,5' (@($c.issues | ForEach-Object { $_.number }) -join ',') 'collect real incremental: changed and new join, closed and missing leave'
+    Assert-Equal 'Two v2' ($c.issues | Where-Object { $_.number -eq 2 }).title 'collect real incremental: a changed issue is replaced'
+    Assert-Equal '5' (@(($c.issues | Where-Object { $_.number -eq 1 }).dependents) -join ',') 'collect real incremental: dependents are recomputed'
+    Assert-True ($log -match 'incremental: \+2 changed/new, -2 closed, 3 total') "collect real incremental: the summary line ($($log.Trim()))"
+    Assert-Equal 'open-since|0,closed-since|0,open-numbers|0' ($script:ghCalls -join ',') 'collect real incremental: the three queries run'
+
+    # (f) an incremental run where open-since and closed-since return zero nodes.
+    & $writeCache
+    $script:ghPages = @{ 'open-since' = @{ 0 = @() }; 'closed-since' = @{ 0 = @() }; 'open-numbers' = @{ 0 = (& $num 1, 2, 3, 4) } }
+    $log = Invoke-PriorityCollect -Out $out -Repo 'o/n' -PageSize 100 | Out-String
+    $c = Get-Content $out -Raw | ConvertFrom-Json -DateKind String
+    Assert-Equal '1,2,3,4' (@($c.issues | ForEach-Object { $_.number }) -join ',') 'collect real incremental: zero deltas keep every cached issue'
+    Assert-True ($log -match 'incremental: \+0 changed/new, -0 closed, 4 total') "collect real incremental: zero-delta summary ($($log.Trim()))"
+}
+
 # --- Urgent label bonus (#2483) ------------------------------------------------------------------
 Assert-Equal 100 (Get-PriorityUrgentBonus -Labels @('bug', 'urgent')) 'urgent: label urgent gives the 100 bonus'
 Assert-Equal 100 (Get-PriorityUrgentBonus -Labels @('URGENT')) 'urgent: label match is case-insensitive'

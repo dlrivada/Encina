@@ -76,7 +76,9 @@ function Invoke-PriorityIssuesQuery {
         $cursor = $conn.pageInfo.endCursor
         Write-Host "$Kind page $page`: +$(@($conn.nodes).Count) issues (total $($nodes.Count))"
     }
-    return , $nodes.ToArray()
+    # No unary comma: every caller wraps the call in @(...), which covers zero and one result. ', $array' would
+    # wrap the array in one more element and the callers would loop once over the whole list (#5113).
+    return $nodes.ToArray()
 }
 
 function ConvertTo-PriorityIssueRecord($Issue) {
