@@ -470,6 +470,57 @@ Invoke-TestBlock 'incremental rescore' {
     Assert-Equal 2 (Invoke-TestScorer ($common + @('-RejudgeAll', '-Force'))).Calls 'e2e: -RejudgeAll -Force judges every candidate'
 }
 
+# --- Adjustments read the way score-issues.ps1 reads them (#5130) ----------------------------------------
+# score-issues.ps1 wraps the call in @(...); a wrapped return made two or more entries one element.
+Invoke-TestBlock 'adjustments call pattern' {
+    $file = Join-Path (New-TestDir) 'adjustments.json'
+    $e1 = '{"issue":11,"delta":10,"reason":"a","by":"m","atUtc":"2026-12-10T10:00:00Z"}'
+    $e2 = '{"issue":12,"delta":20,"reason":"b","by":"m","atUtc":"2026-12-10T10:00:00Z"}'
+    $e3 = '{"issue":11,"delta":-3,"reason":"c","by":"m","atUtc":"2026-12-10T11:00:00Z"}'
+    Set-Content $file "[$e1,$e2]"
+    $adj = @(Read-PriorityAdjustments -Path $file)
+    Assert-Equal 2 $adj.Count 'adjustments call: two entries stay two elements'
+    Assert-True ($adj[0] -isnot [array]) 'adjustments call: an element is an entry, not a wrapped array'
+    Assert-Equal 10 (Merge-PriorityAdjustments -IssueNumber 11 -Adjustments $adj).Delta 'adjustments call: the first issue gets its delta'
+    Assert-Equal 20 (Merge-PriorityAdjustments -IssueNumber 12 -Adjustments $adj).Delta 'adjustments call: the second issue gets its delta'
+    Set-Content $file "[$e1,$e3]"
+    $adj = @(Read-PriorityAdjustments -Path $file)
+    $m = Merge-PriorityAdjustments -IssueNumber 11 -Adjustments $adj
+    Assert-True ($adj.Count -eq 2 -and $m.Delta -eq 7 -and @($m.Applied).Count -eq 2) 'adjustments call: two entries for one issue are both summed'
+    Set-Content $file "[$e2]"
+    $adj = @(Read-PriorityAdjustments -Path $file)
+    Assert-True ($adj.Count -eq 1 -and $adj[0] -isnot [array] -and (Merge-PriorityAdjustments -IssueNumber 12 -Adjustments $adj).Delta -eq 20) 'adjustments call: one entry stays one element'
+    Set-Content $file '[]'
+    $adj = @(Read-PriorityAdjustments -Path $file)
+    Assert-Equal 0 $adj.Count 'adjustments call: an empty file gives no entries'
+    Assert-Equal 0 (Merge-PriorityAdjustments -IssueNumber 11 -Adjustments $adj).Delta 'adjustments call: no entries add nothing'
+}
+
+Invoke-TestBlock 'adjustments end to end' {
+    $dir = New-TestDir
+    $rubric = Join-Path $dir 'rubric.md'
+    Copy-Item (Join-Path $PSScriptRoot 'rubric.md') $rubric
+    $adjFile = Join-Path $dir 'adjustments.json'
+    Set-Content $adjFile '[]'
+    $a = New-TestIssue 6201 '[DEBT] Gamma' "## Description`n`nGamma body.`n" @('technical-debt')
+    $b = New-TestIssue 6202 '[BUG] Delta' "## Description`n`nDelta body.`n" @('bug', 'urgent') 'v0.16.0'
+    Write-TestIssues $dir @($a, $b)
+    $common = @('-All', '-NoCollect', '-Root', $dir, '-RubricFile', $rubric, '-AdjustmentsFile', $adjFile)
+    $r = Invoke-TestScorer $common
+    Assert-Equal 0 $r.Code "adjustments e2e: the first run with an empty file exits 0 ($($r.Out.Trim()))"
+    $baseA = (Get-TestEntry $dir 6201).baseTotal
+    $baseB = (Get-TestEntry $dir 6202).baseTotal
+    Set-Content $adjFile '[{"issue":6201,"delta":40,"reason":"boost","by":"m","atUtc":"2026-12-10T10:00:00Z"},{"issue":6202,"delta":-5,"reason":"trim","by":"m","atUtc":"2026-12-10T10:00:00Z"}]'
+    $r = Invoke-TestScorer $common
+    Assert-True ($r.Code -eq 0 -and $r.Calls -eq 0) "adjustments e2e: two adjustments for two issues score with zero model calls (exit $($r.Code), calls $($r.Calls))"
+    Assert-Equal ([Math]::Round($baseA + 40, 1)) (Get-TestEntry $dir 6201).total 'adjustments e2e: the first total = base + delta'
+    Assert-Equal ([Math]::Round($baseB + 100 - 5, 1)) (Get-TestEntry $dir 6202).total 'adjustments e2e: the second total = base + label bonus + delta'
+    Set-Content $adjFile '[{"issue":6201,"delta":40,"reason":"boost","by":"m","atUtc":"2026-12-10T10:00:00Z"}]'
+    $null = Invoke-TestScorer $common
+    Assert-Equal ([Math]::Round($baseA + 40, 1)) (Get-TestEntry $dir 6201).total 'adjustments e2e: one adjustment still applies'
+    Assert-Equal ([Math]::Round($baseB + 100, 1)) (Get-TestEntry $dir 6202).total 'adjustments e2e: an issue left without an entry drops back to base + label bonus'
+}
+
 # --- One-time migration from scores.json (#5040 decision 8, corrections C8 and C9) -------------------------
 Invoke-TestBlock 'migration' {
     $dir = New-TestDir
