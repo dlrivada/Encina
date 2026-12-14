@@ -46,7 +46,7 @@ GraphQL already cancels after `EncinaGraphQLOptions.ExecutionTimeout` (30 s by d
 | Option | Pros | Cons |
 |--------|------|------|
 | **a) The limit only; each package keeps its own timeout option** | One timeout per bridge, on by default as today; smallest change | The timeout is outside the `Encina.Resilience` options model, without `encina.timeout` or Polly telemetry |
-| **b) The provider pipeline supplies the timeout; `ExecutionTimeout` and `DefaultDeadline` are removed** | One options model and one telemetry (R3, R5) | Resilience is opt-in, so a host that does not opt in loses today's 30 s GraphQL timeout and the gRPC deadline default; two more pull requests |
+| **b) The provider pipeline supplies the timeout; `ExecutionTimeout` and `DefaultDeadline` are removed** | One options model and one telemetry (R3, R5) | Resilience is opt-in, so a host that does not opt in loses today's 30 s GraphQL timeout and the gRPC deadline default; `Timeout` is null by default in #742, so a host that opts in has none unless it sets one; two more pull requests |
 ### Chosen Option: **a — Existing timeouts stay** (recommended, pending the maintainer)
 ### Rationale
 - a wins when a safe default without opt-in matters; b wins when operators tune all resilience in one place. Keeping both timeouts is not offered: the shorter one would win silently.
@@ -64,7 +64,7 @@ GraphQL already cancels after `EncinaGraphQLOptions.ExecutionTimeout` (30 s by d
 | **b) Retry or breaker around `IEncina.Send`** | Looks like the text of #745 | A second retry layer on the same request |
 ### Chosen Option: **a — Neither**
 ### Rationale
-The #742 options default to 3 attempts and a breaker after 5 failures, and an application's `ForProvider` call overrides a registration default. So the choice is enforced, not assumed: the A2 and A3 registrations set retry and breaker off for the keys `graphql` and `grpc`, and the validator A1 adds fails startup when either is enabled for those keys. Tests: both registration orders, the startup failure, and one handler invocation on a retryable `Left`. It says nothing about outbound calls (option B).
+The #742 options default to 3 attempts and a breaker after 5 failures. So the choice is enforced, not assumed: A1 makes retry and breaker off the built-in default of the keys `graphql` and `grpc` (configured or not), and its validator fails startup when either is enabled for them. No registration sets them, so an application's `ForProvider` call that enables one fails startup whether it comes before or after the registration. Tests: both orders, each failing, and one handler invocation on a retryable `Left`. It says nothing about outbound calls (option B).
 
 **Class**: Settled
 **Settled by**: ADR-055, settled point "Several retry layers on the same request are a registration error" (ADR-050 resilience row), for retry; for the breaker, the definition of option A in the body of #745 ("no transient-status retry or endpoint breaker").
@@ -109,7 +109,7 @@ The rejection code and category are #4380 Dilemma 5 (pending) and the bulkhead i
 | Option | Pros | Cons |
 |--------|------|------|
 | **a) Rejected at once** | No hidden wait; the caller learns it immediately | Short bursts are refused |
-| **b) Queued up to a configured bound** | Absorbs bursts | The wait happens before the bridge starts `ExecutionTimeout`, so the total time of a call is not bounded by it |
+| **b) Queued up to a configured bound** | Absorbs bursts | The wait is outside the timeout: before `ExecutionTimeout` starts (choice 2 a), and before the pipeline timeout, since ADR-055 R2 puts the limiter first (2 b) |
 ### Chosen Option: **a — Reject at once** (recommended, pending the maintainer)
 ### Rationale
 - a wins when callers have their own deadlines and retry; b wins for bursty, short calls from callers that do not retry.
@@ -125,11 +125,11 @@ The rejection code and category are #4380 Dilemma 5 (pending) and the bulkhead i
 ### Options Considered
 | Option | Pros | Cons |
 |--------|------|------|
-| **a) The dispatcher takes an optional `IProviderResilience` and runs its `IEncina.Send` through it, after the exposure and authorization checks** | `Send` returns `Either`, so the executor fits; rejected callers hold no permit | A call inside the dispatcher, not a decorator as R7 words it |
+| **a) The dispatcher takes an optional `IProviderResilience` keyed `grpc`, registered only by the gRPC opt-in, and runs its `IEncina.Send` through it, after the exposure and authorization checks** | `Send` returns `Either`, so the executor fits; rejected callers hold no permit | A call inside the dispatcher, not a decorator as R7 words it |
 | **b) Ask #196 for a dispatcher interface returning `Either`, and decorate it** | Keeps R7's shape | Changes a sibling plan; authorization must move in front of the decorator |
 ### Chosen Option: **a — Call inside the dispatcher** (recommended, pending the maintainer)
 ### Rationale
-- a wins when #196 is built as planned; b wins when #196 is re-planned anyway and a decorator for every transport matters. Both paths are covered if #196 choice 6 b keeps `IGrpcEncinaService`: it returns `Either` and is decorated too (Phase 5).
+- a wins when #196 is built as planned; b wins when #196 is re-planned anyway and a decorator for every transport matters. Both paths are covered if #196 choice 6 b keeps `IGrpcEncinaService`: it returns `Either` and is decorated too (Phase 5). Under a, the service is keyed because any other transport's opt-in registers the unkeyed executor, which would limit gRPC without its opt-in (keyed services have precedent in `Encina.Marten.GDPR`; no new public type).
 
 **Class**: Dilemma
 </details>
@@ -182,12 +182,12 @@ REFERENCE FILES: src/Encina.gRPC/Encina.gRPC.csproj, docs/architecture/adr/055-r
 <details>
 <summary>Tasks</summary>
 
-Pull request A1, 8 files, about 400 lines. Gate: #4380 and the #742 executor are on `main`.
+Pull request A1, 9 files, about 400 lines. Gate: #4380 and the #742 executor are on `main`.
 
-1. **Modify** `src/Encina.Resilience/Providers/ProviderResilienceOptions.cs`: `int? MaxConcurrency` (null: no limit; a queue bound only under choice 6 b) and `bool BreakerEnabled` if #742 has none.
-2. **Modify** `ProviderResilienceOptionsValidator.cs` (`MaxConcurrency` > 0; retry or breaker enabled for `grpc` or `graphql` fails startup, choice 3) and `ProviderResilience.cs` (limiter step from the foundation's bulkhead strategy; rejection as its coded `Left`).
+1. **Modify** `src/Encina.Resilience/Providers/ProviderResilienceOptions.cs`: `int? MaxConcurrency` (null: no limit; a queue bound only under choice 6 b) and `bool BreakerEnabled` if #742 has none; the policies of `grpc` and `graphql` start with retry and breaker off.
+2. **Modify** `ProviderResilienceOptionsValidator.cs` (`MaxConcurrency` > 0; retry or breaker enabled for `grpc` or `graphql` fails startup, choice 3) and `ProviderResilience.cs` (limiter step, first in the pipeline, from the foundation's bulkhead strategy; rejection as its coded `Left`).
 3. **Modify** `ProviderResilienceLogMessages.cs`: 981 `ProviderCallRejectedByLimit` (Warning: provider, operation). 970-975 are #742's and 976-980 are claimed by #4392.
-4. **Modify** `PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Resilience.json`, `tests/Encina.UnitTests/Resilience/Providers/ProviderResilienceTests.cs` and the #742 property test under `tests/Encina.PropertyTests/Resilience/`.
+4. **Modify** `PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Resilience.json`, `tests/Encina.UnitTests/Resilience/Providers/ProviderResilienceTests.cs` and the #742 property test under `tests/Encina.PropertyTests/Resilience/`; add the claim of 981 by #745 to "Plan claims inside existing ranges and blocks" in `docs/engineering/eventid-block-registry.md` if it is not there.
 </details>
 <details>
 <summary>Prompt for AI Agents — Phase 3</summary>
@@ -207,7 +207,7 @@ REFERENCE FILES: docs/plans/transport-resilience-implementation-plan-742.md, src
 Pull request A2, 14 files, about 550 lines. Gate: A1.
 
 1. **Create** `src/Encina.GraphQL/ResilientGraphQLEncinaBridge.cs`: `public sealed`, implements `IGraphQLEncinaBridge`, constructor `(IGraphQLEncinaBridge inner, IProviderResilience resilience)`, both null-checked; `QueryAsync` and `MutateAsync` run through `ExecuteAsync("graphql", ...)`; `SubscribeAsync` forwards. Behavior change, noted in the README: caller cancellation today returns `Left` (`GRAPHQL_QUERY_FAILED`); through the executor it throws `OperationCanceledException`.
-2. **Create** `src/Encina.GraphQL/ResilienceServiceCollectionExtensions.cs` (`AddEncinaGraphQLResilience`: retry and breaker off for `graphql`). **Modify** `ServiceCollectionExtensions.cs`, the `.csproj`, `README.md`, `PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.GraphQL.json`.
+2. **Create** `src/Encina.GraphQL/ResilienceServiceCollectionExtensions.cs` (`AddEncinaGraphQLResilience`; it sets no retry or breaker value, A1's default applies). **Modify** `ServiceCollectionExtensions.cs`, the `.csproj`, `README.md`, `PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.GraphQL.json`.
 3. **Tests**: `tests/Encina.UnitTests/GraphQL/ResilientGraphQLEncinaBridgeTests.cs` (the choice 3 tests; DI with `ValidateOnBuild` and `ValidateScopes`); **modify** `tests/Encina.GuardTests/GraphQL/GraphQLGuardTests.cs`; its own `tests/Encina.ContractTests/GraphQL/ResilientGraphQLBridgeContractTests.cs` (limit, rejection, forwarding, one attempt; not the #742 publisher suite, which asserts retries); the project reference in `Encina.ContractTests.csproj`.
 4. **Add** `tests/Encina.LoadTests/GraphQL/ResilientGraphQLBridge.md`, `tests/Encina.BenchmarkTests/GraphQL/ResilientGraphQLBridge.md`, `changelog.d/745-graphql-resilience.added.md`.
 
@@ -230,12 +230,12 @@ REFERENCE FILES: src/Encina.GraphQL/GraphQLMediatorBridge.cs, src/Encina.GraphQL
 
 Pull request A3, 14 files, about 500 lines. Gate: A1 and #196 phases S2a (dispatcher) and S3 (interceptor, which wires `DefaultDeadline`, so gRPC keeps a timeout under choice 2 a). The file list is for choice 7 a. Server streaming (#196 S4) is not limited here.
 
-1. **Modify** `src/Encina.gRPC/Services/GrpcDispatcher.cs`: optional `IProviderResilience? resilience = null`; after its exposure and authorization checks, `Send` runs through `ExecuteAsync("grpc", ...)`; the `Left` reaches the #3396 mapping.
-2. **Create** `src/Encina.gRPC/ResilienceServiceCollectionExtensions.cs` (`AddEncinaGrpcResilience`: retry and breaker off for `grpc`). **Modify** `ServiceCollectionExtensions.cs`, the `.csproj`, `PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.gRPC.json`; **create** `src/Encina.gRPC/README.md` (or modify it if #196 added one).
-3. **Tests**: `tests/Encina.UnitTests/gRPC/ResilientGrpcDispatchTests.cs`, `GrpcGuardTests.cs` (modify; a null executor is valid), `tests/Encina.ContractTests/gRPC/ResilientGrpcDispatchContractTests.cs`, the reference in `Encina.ContractTests.csproj`.
+1. **Modify** `src/Encina.gRPC/Services/GrpcDispatcher.cs`: optional `[FromKeyedServices("grpc")] IProviderResilience? resilience = null`; after its exposure and authorization checks, `Send` runs through `ExecuteAsync("grpc", ...)`; the `Left` reaches the #3396 mapping.
+2. **Create** `src/Encina.gRPC/ResilienceServiceCollectionExtensions.cs` (`AddEncinaGrpcResilience`: the only registration of the `IProviderResilience` keyed `grpc`, a factory over the shared executor; it sets no retry or breaker value). **Modify** `ServiceCollectionExtensions.cs`, the `.csproj`, `PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.gRPC.json`; **create** `src/Encina.gRPC/README.md` (or modify it if #196 added one).
+3. **Tests**: `tests/Encina.UnitTests/gRPC/ResilientGrpcDispatchTests.cs` (including: executor registered by another transport, no gRPC opt-in, the dispatcher gets none and the handler runs once on a retryable `Left`), `GrpcGuardTests.cs` (modify; a null executor is valid), `tests/Encina.ContractTests/gRPC/ResilientGrpcDispatchContractTests.cs`, the reference in `Encina.ContractTests.csproj`.
 4. **Add** `tests/Encina.LoadTests/gRPC/ResilientGrpcDispatch.md`, `tests/Encina.BenchmarkTests/gRPC/ResilientGrpcDispatch.md`, `changelog.d/745-grpc-resilience.added.md`.
 
-If #196 choice 6 b keeps the bridge, pull request A3c (6 files): `ResilientGrpcEncinaService.cs` (decorator), its unit test, `GrpcGuardTests.cs`, `PublicAPI.Unshipped.txt`, manifest, changelog.
+If #196 choice 6 b keeps the bridge, pull request A3c (8 files): `ResilientGrpcEncinaService.cs` (decorator), `ResilienceServiceCollectionExtensions.cs` (`AddEncinaGrpcResilience` also wraps the bridge), its unit test (with the DI test), `tests/Encina.ContractTests/gRPC/ResilientGrpcEncinaServiceContractTests.cs` (the project reference comes from A3), `GrpcGuardTests.cs`, `PublicAPI.Unshipped.txt`, manifest, changelog.
 
 Under choice 2 b, pull request A3b (11 files): remove `DefaultDeadline` from `EncinaGrpcOptions.cs`, `ServiceCollectionExtensions.cs`, the #196 `EncinaGrpcInterceptor.cs` and its unit test, `EncinaGrpcOptionsTests.cs`, gRPC `ServiceCollectionExtensionsTests.cs`, `GrpcGuardTests.cs`; with `README.md`, `PublicAPI.Unshipped.txt`, manifest, a `changed` fragment.
 </details>
@@ -335,7 +335,7 @@ Unit / guard / contract / property / integration. Precedents: `GrpcMediatorServi
 | Category | Files | Notes |
 |----------|-------|-------|
 | Option C | 3 | csproj, ADR, fragment |
-| Option A production, metadata and tests | 36; 57 under 2 b | A1 8, A2 14, A3 14; A2b 10, A3b 11. A3c adds 6 |
+| Option A production, metadata and tests | 37; 58 under 2 b | A1 9, A2 14, A3 14; A2b 10, A3b 11. A3c adds 8 |
 | Option A documentation | 4 | Phase 7 |
 | Option B, later | about 21 | B1 12, B2 5, documentation 4; re-planned with the client |
 
@@ -347,7 +347,7 @@ Unit / guard / contract / property / integration. Precedents: `GrpcMediatorServi
 ```text
 PROJECT CONTEXT: Encina, .NET 10 / C# 14, pre-1.0, Railway Oriented Programming. Issue #745; plan docs/plans/grpc-graphql-resilience-implementation-plan-745.md.
 IMPLEMENTATION OVERVIEW: Read the maintainer's answer to #3384 first; without it, stop. C: remove Grpc.Net.Client from Encina.gRPC and amend ADR-055. A: limit-only policy in the #742 provider pipeline, a GraphQL decorator and a call inside the #196 gRPC dispatcher. B: wait for a client, then re-plan.
-KEY PATTERNS: constant keys grpc and graphql; retry and breaker off and rejected at startup; coded Left; log 981; ValidateOnBuild and ValidateScopes DI test; real code in tests.
+KEY PATTERNS: constant keys grpc and graphql; retry and breaker off and rejected at startup; the gRPC dispatcher takes only the executor keyed grpc; coded Left; log 981; ValidateOnBuild and ValidateScopes DI test; real code in tests.
 REFERENCE FILES: src/Encina.GraphQL/GraphQLMediatorBridge.cs, src/Encina.gRPC/GrpcMediatorService.cs, docs/architecture/adr/055-resilience-family.md, the #742 and #196 plans
 ```
 </details>

@@ -513,6 +513,7 @@ Plans claim single ids inside a range a package already owns. These claims are n
 | cache-patterns-2 block 500-549 | 538-541 | #4417; 542-549 free |
 | ResilienceLoadShedding 912-923 | 917-919 | #4395 |
 | ResilienceProvider 970-984 (#742 range) | 976-980 | #4392 |
+| ResilienceProvider 970-984 (#742 range) | 981 | #745 (only under option A of #3384) |
 | Resilience timeouts block 950-999 | 955-957 | #4391 |
 | Polly 3900-3949 | 3925-3930 | #4380 (the #3976 plan also claims 3925-3927; the owner is settled in #4548) |
 
