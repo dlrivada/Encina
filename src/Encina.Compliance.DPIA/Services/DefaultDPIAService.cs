@@ -25,9 +25,11 @@ namespace Encina.Compliance.DPIA.Services;
 /// handle query operations.
 /// </para>
 /// <para>
-/// Reads go to the Marten inline projection, which is updated in the same transaction as the
-/// events. There is no cache, so the enforcement gate sees a revocation or expiry on the very next
-/// request (#5090).
+/// Reads go to the Marten inline projection with no cache, so the enforcement gate sees a
+/// revocation or expiry on the next request once the projection is written (#5090). The
+/// projection is written after the events are committed; with
+/// <c>ProjectionOptions.ThrowOnProjectionError</c> <c>false</c> (the default) a failed write is
+/// only logged and the read model stays behind (#2153).
 /// </para>
 /// </remarks>
 internal sealed class DefaultDPIAService : IDPIAService
