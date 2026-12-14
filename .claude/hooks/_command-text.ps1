@@ -87,9 +87,31 @@ function Read-AnsiCString([string]$Text, [int]$Start) {
     return [pscustomobject]@{ Value = $sb.ToString(); End = [Math]::Min($j + 1, $n) }
 }
 
+# The offsets where PowerShell's own parser starts a comment (`#` or `<#`) in $Text. A `<#` or `#` elsewhere is
+# literal text (`a<#`, `$x<#`, `--% <#`, a smart-quoted '<#'), so what follows it runs (#5105). Empty when the
+# parser cannot tell, so nothing is removed: a parse error, or a text too long to parse safely (the parser is
+# quadratic on some inputs and cannot be interrupted by the budget).
+function Get-PowerShellCommentOffsets([string]$Text) {
+    $offsets = [System.Collections.Generic.HashSet[int]]::new()
+    if ($Text.Length -gt 20000 -or $Text.IndexOf('#') -lt 0) { return , $offsets }
+    try {
+        $tokens = $null
+        $errors = $null
+        [void][System.Management.Automation.Language.Parser]::ParseInput($Text, [ref]$tokens, [ref]$errors)
+        if ($errors.Count -eq 0) {
+            foreach ($t in $tokens) { if ($t.Kind -eq 'Comment') { [void]$offsets.Add($t.Extent.StartOffset) } }
+        }
+    }
+    catch { $offsets.Clear() }
+    Assert-CommandBudget
+    return , $offsets
+}
+
 # Removes comments outside quotes, here-strings and heredocs: `#` at the start of a word up to the end of the
 # line (both shells; not Bash `${#x}` or `$#`), and PowerShell `<# ... #>` blocks. A `#` inside a word
-# (`a#b`) or inside quotes is kept. The text of a $( ... ) inside double quotes is copied as is.
+# (`a#b`) or inside quotes is kept. In PowerShell a comment is removed only where its parser also reads one; in
+# Bash, which has no block comments, a `#` after an escaped character, `{`, `}`, `)`, a carriage return or a
+# non-ASCII space is inside a word. The text of a $( ... ) inside double quotes is copied as is.
 function Remove-CommandComments {
     param([string]$Text, [switch]$Bash)
 
@@ -103,6 +125,9 @@ function Remove-CommandComments {
     $n = $Text.Length
     $i = 0
     $tick = 0
+    $comments = if ($Bash) { $null } else { Get-PowerShellCommentOffsets $Text }
+    # The index of the last character a Bash backslash escaped: a `#` right after it does not start a word.
+    $escaped = -1
     while ($i -lt $n) {
         if ((++$tick -band 63) -eq 0) { Assert-CommandBudget }
         $c = $Text[$i]
@@ -159,21 +184,26 @@ function Remove-CommandComments {
 
         if ((($c -eq '`' -and -not $Bash) -or ($c -eq '\' -and $Bash)) -and $i + 1 -lt $n) {
             [void]$sb.Append($Text, $i, 2)
+            $escaped = $i + 1
             $i += 2
             continue
         }
 
-        if (-not $Bash -and $c -eq '<' -and $i + 1 -lt $n -and $Text[$i + 1] -eq '#') {
+        if (-not $Bash -and $c -eq '<' -and $i + 1 -lt $n -and $Text[$i + 1] -eq '#' -and $comments.Contains($i)) {
             $close = $Text.IndexOf('#>', $i + 2)
             $i = if ($close -lt 0) { $n } else { $close + 2 }
             [void]$sb.Append(' ')
             continue
         }
 
-        if ($c -eq '#') {
+        if ($c -eq '#' -and ($Bash -or $comments.Contains($i))) {
             $prev = if ($i -gt 0) { $Text[$i - 1] } else { ' ' }
             $prevCode = [int]$prev
-            $wordStart = (Test-CommandWhitespace $prev) -or $prevCode -in 10, 13, 59, 124, 38, 40, 41, 123, 125
+            $wordStart = if ($Bash) {
+                # Only a blank or a metacharacter ends a Bash word; an escaped one does not.
+                $prevCode -in 9, 10, 32, 38, 40, 59, 124 -and ($i -eq 0 -or $i - 1 -ne $escaped)
+            }
+            else { (Test-CommandWhitespace $prev) -or $prevCode -in 10, 13, 59, 124, 38, 40, 41, 123, 125 }
             if ($prev -eq '{' -and $i -ge 2 -and $Text[$i - 2] -eq '$') { $wordStart = $false }
             if ($wordStart) {
                 while ($i -lt $n -and $Text[$i] -notin "`r", "`n") { $i++ }

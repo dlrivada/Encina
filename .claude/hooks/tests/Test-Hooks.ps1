@@ -6513,6 +6513,47 @@ The fluent builder chain described in the documentation is fictional. The parame
     if ($createdGit4001) { Remove-Item -LiteralPath $createdGit4001 -Recurse -Force }
     $env:CLAUDE_PROJECT_DIR = $savedProjectDir4001
     # ---- end #4001 block ----
+
+    # ================================================================================================
+    # #5105: a comment is removed only where the shell reads one. A `<#` or `#` inside a word is literal
+    # text, so the statements after it run and every hook must see them.
+    # ================================================================================================
+    function Invoke-Comment5105([string]$Command, [int]$Expected, [string]$Label, [string]$Tool = 'PowerShell') {
+        Invoke-HookCase $publish (@{ tool_name = $Tool; tool_input = @{ command = $Command } } | ConvertTo-Json -Compress) $Expected "#5105 $Label"
+    }
+    $push5105 = 'git push origin main'
+    Invoke-Comment5105 "git status a<#; $push5105 #>" 2 '<# in the middle of a word hides nothing'
+    Invoke-Comment5105 "git status `$x<#; $push5105 #>" 2 '<# after a variable in an argument hides nothing'
+    Invoke-Comment5105 "git status a=<#; $push5105 #>" 2 '<# after = in an argument hides nothing'
+    Invoke-Comment5105 "cmd --% <#`n$push5105 #>" 2 '<# after the stop-parsing token hides nothing'
+    $open5105 = [char]0x2018
+    $close5105 = [char]0x2019
+    Invoke-Comment5105 "echo ${open5105}<#${close5105}; $push5105 #>" 2 '<# inside smart quotes hides nothing'
+    Invoke-Comment5105 "pwsh -c 'git status a<#; $push5105 #>'" 2 '<# in the middle of a word of a pwsh wrapper hides nothing' 'Bash'
+    Invoke-Comment5105 "git status a<#; $push5105 #>" 2 'Bash has no block comments' 'Bash'
+    Invoke-Comment5105 "echo a``;#; $push5105" 2 '# after an escaped ; hides nothing'
+    Invoke-Comment5105 "echo a\;#; $push5105" 2 '# after an escaped ; hides nothing in Bash' 'Bash'
+    Invoke-Comment5105 "echo a{#; $push5105" 2 '# after { is inside a Bash word' 'Bash'
+    Invoke-Comment5105 "echo a}#; $push5105" 2 '# after } is inside a Bash word' 'Bash'
+    Invoke-Comment5105 "echo `$(date)#; $push5105" 2 '# after a substitution is inside a Bash word' 'Bash'
+    Invoke-Comment5105 "echo a$([char]0x00A0)#; $push5105" 2 '# after a non-breaking space is inside a Bash word' 'Bash'
+    Invoke-Comment5105 "git status <#; $push5105" 2 'an unterminated block comment is not removed'
+    Invoke-Comment5105 "git status $('x' * 20001) a<#; $push5105 #>" 2 'a command too long to parse keeps its text'
+
+    Invoke-Comment5105 "<# $push5105 #> git status" 0 'a block comment at the start is still removed'
+    Invoke-Comment5105 "git status <# $push5105 #>" 0 'a block comment after a space is still removed'
+    Invoke-Comment5105 "git status;<# $push5105 #>" 0 'a block comment after ; is still removed'
+    Invoke-Comment5105 "git status |`n<# $push5105 #> Out-String" 0 'a block comment after | is still removed'
+    Invoke-Comment5105 "(<# $push5105 #> git status)" 0 'a block comment after ( is still removed'
+    Invoke-Comment5105 "if (`$true) {<# $push5105 #> git status }" 0 'a block comment after { is still removed'
+    Invoke-Comment5105 "`$x=<# $push5105 #>1" 0 'a block comment after an assignment is still removed'
+    Invoke-Comment5105 "`$x<# $push5105 #>" 0 'a block comment after a variable expression is still removed'
+    Invoke-Comment5105 "git commit -m `"a`"<# $push5105 #>" 0 'a block comment after a closing quote is still removed'
+    Invoke-Comment5105 "git status # $push5105" 0 'a line comment is still removed'
+    Invoke-Comment5105 "git status # $push5105" 0 'a Bash line comment is still removed' 'Bash'
+    Invoke-Comment5105 "git status;# $push5105" 0 'a Bash line comment after ; is still removed' 'Bash'
+    Invoke-Comment5105 "pwsh -c 'git status <# $push5105 #>'" 0 'a block comment in a pwsh wrapper is still removed' 'Bash'
+    # ---- end #5105 block ----
 }
 finally {
     Pop-Location
