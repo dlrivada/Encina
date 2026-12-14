@@ -721,7 +721,7 @@ Invoke-TestBlock 'real issues query' {
     # (b) one node.
     $script:ghPages = @{ 'open-full' = @{ 0 = @(, (& $node 7 'Solo' 'x')) } }
     $r = @(Invoke-PriorityIssuesQuery -Kind 'open-full' -Owner 'o' -Name 'n')
-    Assert-True ($r.Count -eq 1 -and $r[0].number -eq 7) 'query: one node yields one element'
+    Assert-True ($r.Count -eq 1 -and $r[0] -isnot [array] -and $r[0].number -eq 7) 'query: one node yields one element'
     # (c) zero nodes.
     $script:ghPages = @{ 'open-full' = @{ 0 = @() } }
     $r = @(Invoke-PriorityIssuesQuery -Kind 'open-full' -Owner 'o' -Name 'n')
