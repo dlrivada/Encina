@@ -2032,6 +2032,8 @@ exit 1
 
     # #4614: the guards sanction the tracked script by path and do not read its -Sp, so the script itself refuses an
     # output folder outside artifacts/ and the temp root. Every case is refused before any download.
+    # PowerShell wraps the refusal message with colour codes and `|` gutters; drop them before matching.
+    $errorGutter = '\x1b\[[0-9;]*m|\|'
     $refreshLink = Join-Path $main 'artifacts\refresh-link'
     $refreshLinkTarget = Join-Path $main 'refresh-link-target'
     New-Item -ItemType Directory -Force (Split-Path -Parent $refreshLink), $refreshLinkTarget | Out-Null
@@ -2044,7 +2046,7 @@ exit 1
             @((Join-Path $refreshLink 'board'), (Join-Path $refreshLinkTarget 'board'), 'through a junction under artifacts/'),
             @($refreshOffRoot, $refreshOffRoot, 'outside the repository and the temp root'))) {
         $given, $wouldCreate, $what = $refusal
-        $output = Get-FlatOutput (& pwsh -NoProfile -File $refreshTracked -Sp $given 2>&1)
+        $output = (Get-FlatOutput (& pwsh -NoProfile -File $refreshTracked -Sp $given 2>&1)) -replace $errorGutter, ' ' -replace '\s+', ' '
         $code = $LASTEXITCODE
         $script:total++
         if ($code -ne 0 -and $output -match 'refresh-dash: .*nothing was written' -and -not (Test-Path -LiteralPath $wouldCreate)) { "PASS refresh-dash.ps1 (#4614): -Sp $what is refused and nothing is written" }
@@ -2056,7 +2058,7 @@ exit 1
     New-Item -ItemType Directory -Force $refreshHard | Out-Null
     Set-Content -LiteralPath $refreshVictim -Value 'keep'
     New-Item -ItemType HardLink -Path (Join-Path $refreshHard 'coverage.json') -Target $refreshVictim | Out-Null
-    $output = Get-FlatOutput (& pwsh -NoProfile -File $refreshTracked -Sp $refreshHard 2>&1)
+    $output = (Get-FlatOutput (& pwsh -NoProfile -File $refreshTracked -Sp $refreshHard 2>&1)) -replace $errorGutter, ' ' -replace '\s+', ' '
     $code = $LASTEXITCODE
     $script:total++
     if ($code -ne 0 -and $output -match 'refresh-dash: .*nothing was written' -and (Get-Content -LiteralPath $refreshVictim -Raw).Trim() -eq 'keep') { 'PASS refresh-dash.ps1 (#4614): a hard-linked output file is refused' }
@@ -2067,7 +2069,7 @@ exit 1
     New-Item -ItemType Directory -Force (Split-Path -Parent $refreshJunctionScript) | Out-Null
     if (Test-Path -LiteralPath $refreshTracked) { Copy-Item -LiteralPath $refreshTracked -Destination $refreshJunctionScript }
     New-Item -ItemType $(if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }) -Path (Join-Path $refreshJunctionRepo 'artifacts') -Target $refreshLinkTarget | Out-Null
-    $output = Get-FlatOutput (& pwsh -NoProfile -File $refreshJunctionScript -Sp (Join-Path $refreshJunctionRepo 'artifacts\board') 2>&1)
+    $output = (Get-FlatOutput (& pwsh -NoProfile -File $refreshJunctionScript -Sp (Join-Path $refreshJunctionRepo 'artifacts\board') 2>&1)) -replace $errorGutter, ' ' -replace '\s+', ' '
     $code = $LASTEXITCODE
     $script:total++
     if ($code -ne 0 -and $output -match 'refresh-dash: .*nothing was written' -and -not (Test-Path -LiteralPath (Join-Path $refreshLinkTarget 'board'))) { 'PASS refresh-dash.ps1 (#4614): an artifacts/ that is a junction is refused' }
