@@ -15,6 +15,7 @@
     },
     {
       "id": "g-3240-param-src-deny",
+      "messageContains": ["which writes to src/ or tests/"],
       "hook": "guard-orchestrator-writes.ps1",
       "agent": "orchestrator",
       "tool": "PowerShell",
@@ -39,6 +40,7 @@
     },
     {
       "id": "g-3241-generator-src-deny",
+      "messageContains": ["The orchestrator does not edit src/ or tests/", "(pwsh -File)"],
       "hook": "guard-orchestrator-writes.ps1",
       "agent": "orchestrator",
       "tool": "PowerShell",
@@ -84,6 +86,7 @@
     },
     {
       "id": "g-3932-scriptblock-writes-src-deny",
+      "messageContains": ["The orchestrator does not edit src/ or tests/", "(set-content)"],
       "hook": "guard-orchestrator-writes.ps1",
       "agent": "orchestrator",
       "tool": "PowerShell",
@@ -163,6 +166,7 @@
     },
     {
       "id": "g-3242-relative-src-deny",
+      "messageContains": ["does not edit src/ or tests/", "src\\file.cs (set-content)"],
       "hook": "guard-orchestrator-writes.ps1",
       "agent": "adversarial-reviewer",
       "tool": "PowerShell",
@@ -244,6 +248,7 @@
     },
     {
       "id": "g-3239-move-item-src-deny",
+      "messageContains": ["does not edit src/ or tests/", "(move-item)"],
       "hook": "guard-orchestrator-writes.ps1",
       "agent": "orchestrator",
       "tool": "PowerShell",
@@ -255,6 +260,7 @@
     },
     {
       "id": "g-3239-expand-archive-checkout-root-deny",
+      "messageContains": ["does not edit src/ or tests/", "(expand-archive)"],
       "hook": "guard-orchestrator-writes.ps1",
       "agent": "orchestrator",
       "tool": "PowerShell",
@@ -370,6 +376,7 @@
 
     {
       "id": "p-5104-cluster-if-graphql-deny",
+      "messageContains": ["never calls 'gh api' with data fields"],
       "hook": "block-worker-publish.ps1",
       "agent": "mechanical-fixer",
       "tool": "PowerShell",
@@ -381,6 +388,7 @@
     },
     {
       "id": "p-5104-cluster-if-issue-title-deny",
+      "messageContains": ["never calls 'gh api' with data fields"],
       "hook": "block-worker-publish.ps1",
       "agent": "mechanical-fixer",
       "tool": "PowerShell",
@@ -392,6 +400,7 @@
     },
     {
       "id": "p-5104-cluster-iXPUT-deny",
+      "messageContains": ["never calls 'gh api' with a mutating method (PUT)"],
       "hook": "block-worker-publish.ps1",
       "agent": "mechanical-fixer",
       "tool": "PowerShell",
@@ -414,6 +423,7 @@
     },
     {
       "id": "p-5105-mid-word-block-comment-deny",
+      "messageContains": ["may only run these git subcommands"],
       "hook": "block-worker-publish.ps1",
       "agent": "mechanical-fixer",
       "tool": "PowerShell",
@@ -425,6 +435,7 @@
     },
     {
       "id": "p-5105-bash-mid-word-brace-hash-deny",
+      "messageContains": ["may only run these git subcommands"],
       "hook": "block-worker-publish.ps1",
       "agent": "mechanical-fixer",
       "tool": "Bash",
@@ -682,6 +693,7 @@
     },
     {
       "id": "c-worker-gh-pr-comment-deny",
+      "messageContains": ["never runs 'gh pr comment'"],
       "hook": "block-worker-publish.ps1",
       "agent": "mechanical-fixer",
       "tool": "PowerShell",
@@ -704,6 +716,7 @@
     },
     {
       "id": "c-orchestrator-gh-issue-edit-deny",
+      "messageContains": ["Blocked (orchestrator mode", "'gh issue comment/edit'"],
       "hook": "orchestrator-delegation-guard.ps1",
       "agent": "orchestrator",
       "tool": "PowerShell",
@@ -738,6 +751,7 @@
     },
     {
       "id": "r-5105-bash-substitution-after-mid-word-hash-deny",
+      "messageContains": ["Bash command substitution $( ... ) is prohibited"],
       "hook": "block-prohibited-commands.ps1",
       "agent": "mechanical-fixer",
       "tool": "Bash",

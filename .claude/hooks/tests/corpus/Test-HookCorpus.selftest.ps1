@@ -13,12 +13,15 @@ New-Item -ItemType Directory -Force $stubHooks | Out-Null
 # The stub denies (exit 2) a payload that contains DENYME and says so on stderr; anything else is allowed.
 Set-Content -LiteralPath (Join-Path $stubHooks 'stub.ps1') -Value @'
 $text = [Console]::In.ReadToEnd()
+if ($text -match 'STDERRME') { [Console]::Error.WriteLine('internal error'); exit 0 }
+if ($text -match 'BUDGETME') { [Console]::Error.WriteLine('Blocked: stub analysis budget exceeded'); exit 2 }
 if ($text -match 'DENYME') { [Console]::Error.WriteLine('Blocked: use tools/ai/gh-post.ps1 instead'); exit 2 }
 exit 0
 '@
 
 function New-Row([string]$Id, [string]$Command, [string]$Expect, $Pending = $null, [string[]]$Contains = $null, [string[]]$Excludes = $null) {
     $row = [ordered]@{ id = $Id; hook = 'stub.ps1'; agent = 'orchestrator'; tool = 'PowerShell'; command = $Command; expect = $Expect; source = '#1'; pending = $Pending; note = 'self-test row' }
+    if (-not $Contains -and $Expect -eq 'deny' -and -not $Pending) { $Contains = @('Blocked') }
     if ($Contains) { $row.messageContains = $Contains }
     if ($Excludes) { $row.messageExcludes = $Excludes }
     return [pscustomobject]$row
@@ -70,6 +73,34 @@ Assert-Run 'a row that crashes in the runner is a FAIL, not a lost row' @(
     (New-Row 'good-row' 'ok' 'allow'),
     ([pscustomobject]@{ id = 'crash-row'; hook = 'stub.ps1'; agent = 'orchestrator'; tool = 'PowerShell'; command = 'ok'; files = [pscustomobject]@{ '{work}\a|b?.txt' = 'x' }; expect = 'allow'; source = '#1'; pending = $null; note = 'self-test row' })
 ) 1 @('FAIL\s+crash-row: runner error', 'PASS\s+good-row')
+
+Assert-Run 'stderr on an allow fails the row' @(
+    (New-Row 'alive' 'DENYME' 'deny'),
+    (New-Row 'crashed-allow' 'STDERRME' 'allow')
+) 1 @('FAIL\s+crashed-allow: stderr output on an allow', 'PASS\s+alive')
+
+Assert-Run 'a budget denial is not an accepted reason' @(
+    (New-Row 'alive' 'DENYME' 'deny'),
+    (New-Row 'budget-deny' 'BUDGETME' 'deny' $null @('Blocked'))
+) 1 @('FAIL\s+budget-deny: denied by the analysis budget')
+
+Assert-Run 'a non-pending deny row without messageContains is malformed' @(
+    ([pscustomobject][ordered]@{ id = 'no-reason'; hook = 'stub.ps1'; agent = 'orchestrator'; tool = 'PowerShell'; command = 'DENYME'; expect = 'deny'; source = '#1'; pending = $null; note = 'self-test row' })
+) 1 @('MALFORMED no-reason', 'needs .messageContains')
+
+Assert-Run 'a files key outside {work} is malformed' @(
+    (New-Row 'alive' 'DENYME' 'deny'),
+    ([pscustomobject][ordered]@{ id = 'escape'; hook = 'stub.ps1'; agent = 'orchestrator'; tool = 'PowerShell'; command = 'ok'; files = [pscustomobject]@{ 'C:\Windows\Temp\x.txt' = 'x' }; expect = 'allow'; source = '#1'; pending = $null; note = 'self-test row' })
+) 1 @('MALFORMED escape', 'must start with \{work\}')
+
+Assert-Run 'a hook with no passing non-pending deny row fails the liveness check' @(
+    (New-Row 'allow-only' 'ok' 'allow')
+) 1 @('FAIL\s+\(liveness stub\.ps1\)')
+
+$measurePath = Join-Path $work 'measure.json'
+[IO.File]::WriteAllText($measurePath, (@{ version = 1; rows = @((New-Row 'alive' 'DENYME' 'deny')) } | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+$measureOutput = (& pwsh -NoProfile -File $runner -CorpusPath $measurePath -HooksPath $stubHooks -MeasurePending 2>&1 | Out-String)
+if ($LASTEXITCODE -eq 1 -and $measureOutput -match 'NOT FOR CI') { 'PASS -MeasurePending always exits 1 and says it is not for CI' } else { $script:failures++; "FAIL -MeasurePending: exit $LASTEXITCODE`n$measureOutput" }
 
 Assert-Run 'an empty corpus fails the run' @() 1 @('no row was run')
 
