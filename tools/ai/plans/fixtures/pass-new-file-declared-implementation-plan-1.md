@@ -19,93 +19,11 @@ New files: `src/Encina.Example/Example.cs`
 
 ## Design Choices
 
-<details>
-<summary><strong>1. Package Placement — New package</strong></summary>
+No open design choices. Every choice below is Settled or Trivial, each with its citation and the adversarial mark.
 
-### Options Considered
-
-| Option | Pros | Cons |
-|--------|------|------|
-| **A) New package** | Clean separation | One more package |
-| **B) Extend core** | No new package | Bloats core |
-
-### Chosen Option: **A — New package**
-
-### Rationale
-
-- Every feature is opt-in.
-
-**Class:** Settled
-**Settled by:** AGENTS.md section 1 (pay-for-what-you-use)
-**Verified:** adversarial-reviewer 2026-10-17
-
-</details>
-
-<details>
-<summary><strong>2. Domain Model — Records</strong></summary>
-
-### Options Considered
-
-| Option | Pros | Cons |
-|--------|------|------|
-| **A) Sealed records** | Immutable | No inheritance |
-| **B) Classes** | Flexible | Mutable |
-
-### Chosen Option: **A — Sealed records**
-
-### Rationale
-
-- Entities are named per the naming rules.
-
-Class: Trivial
-Settled by: AGENTS.md section 4 (naming)
-Verified: adversarial-reviewer 2026-10-17
-
-</details>
-
-<details>
-<summary><strong>3. Configuration — Options class</strong></summary>
-
-### Options Considered
-
-| Option | Pros | Cons |
-|--------|------|------|
-| **A) Options class** | Standard | More types |
-| **B) Fluent only** | Short | Hard to bind |
-
-### Chosen Option: **A — Options class**
-
-### Rationale
-
-- Binds from configuration.
-
-**Class:** Settled
-**Settled by:** ADR-018 (cross-cutting integration)
-**Verified:** adversarial-reviewer 2026-10-17
-
-</details>
-
-<details>
-<summary><strong>4. Registration — Extension method</strong></summary>
-
-### Options Considered
-
-| Option | Pros | Cons |
-|--------|------|------|
-| **A) AddEncinaExample** | Discoverable | One more method |
-| **B) Manual registration** | No method | Error-prone |
-
-### Chosen Option: **A — AddEncinaExample**
-
-### Rationale
-
-- Registration completeness is proven by a DI test.
-
-**Class:** Settled
-**Settled by:** AGENTS.md section 3 (registration completeness)
-**Verified:** adversarial-reviewer 2026-10-17
-
-</details>
+| Id | Choice | Class | Settled by | Verified |
+|----|--------|-------|------------|----------|
+| D1 | New package instead of extending core | Settled | AGENTS.md section 1 (pay-for-what-you-use) | adversarial-reviewer 2026-10-17 |
 
 ---
 
@@ -126,8 +44,6 @@ Verified: adversarial-reviewer 2026-10-17
 <summary><strong>Prompt for AI Agents — Phase 1</strong></summary>
 
 ```
-You are implementing Phase 1 of Encina.Example (Issue #1).
-
 CONTEXT:
 - New package src/Encina.Example/
 
