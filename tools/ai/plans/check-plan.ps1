@@ -708,8 +708,8 @@ function Get-PlanDeclarations($L) {
         $isTypes = $L[$i].Text -match '^\s*(?:[-*+]\s+)?\**\s*New types?\s*\**\s*:'
         $isFiles = $L[$i].Text -match '^\s*(?:[-*+]\s+)?\**\s*New files?\s*\**\s*:'
         if (-not ($isTypes -or $isFiles)) { continue }
-        # The label line and the lines that follow it up to the next blank line.
-        for ($j = $i; $j -lt $L.Count -and $L[$j].Kind -eq 'text' -and $L[$j].Text.Trim() -ne ''; $j++) {
+        # The label line and its indented continuation lines (a wrapped list); an unindented line ends it.
+        for ($j = $i; $j -lt $L.Count -and $L[$j].Kind -eq 'text' -and $L[$j].Text.Trim() -ne '' -and ($j -eq $i -or $L[$j].Text -match '^\s+\S'); $j++) {
             if ($isTypes) { & $add $types $L[$j].Text $true } else { & $add $files $L[$j].Text $false }
         }
     }
