@@ -76,6 +76,18 @@ Resolve a thread only after its point is fixed or answered.
 
 Changing a PR's base (for example after the PR it was stacked on merges) **drops auto-merge**. Arm it again with the command above once the reviews still say merge.
 
+### Merge train
+
+When many reviewed PRs wait, the orchestrator lands them with `tools/ai/merge/` instead of one generated script per PR (#5163; flags, the state file and the self-test are in `tools/ai/merge/README.md`). Orchestrator only: workers never run these, and the scripts refuse inside `.claude/worktrees` (only `-WhatIf`, a read-only dry run, and the self-test's fake `gh` run there).
+
+- `merge-when-green.ps1 -Pr <n> -Sha <40 hex>`: one PR. `merge-chain.ps1 -Queue <file> -StateFile <file>`: a live queue of `pr:headPrefix` lines (`#` comments; re-read on every pass, so lines can be added or reordered). `merge-plans-queue.ps1`: the same format for plans-only PRs (every file under `docs/plans/`, merged without updating them with main). `build-merge-train.ps1` then `land-merge-train.ps1`: origin/main plus the reviewed heads in a `ci/<name>` worktree, one CI run, then the PRs merged without repeating their CI.
+- Invariants: the squash merge is pinned to the reviewed head; a moved head, a failed check, a missing or unsuccessful `ci-result`, an empty check list, an unresolved review thread (all pages are read) or a base other than `main` stops it; a failed, empty or unparsable GitHub answer waits and then stops, it never merges; `update-branch` is accepted only when the new head is a merge of main onto the reviewed head (at most 5 times); a PR behind main only in `docs/plans/` is not updated.
+- Prerequisites are those of section 3 and the tooling does not check them: only queue or train a PR whose reviews say merge on that exact head (a re-pushed head needs its delta review first), whose review threads are resolved, and that needs no maintainer decision; the `pr:headPrefix` line is the record of the head that was reviewed.
+- A train is landed only if main holds, before every merge call, nothing but the squash commits of this train's PRs and commits that touch the allowed paths (`docs/plans/*`); `ci/<name>` holds only the listed PR heads and their merge commits, each with exactly the tree a plain merge of its parents gives; `origin` is the repository; the CI run owns the `ci-result` of the train head; and no PR is `blocked` or `dirty`. A PR already merged with its reviewed head (a crash after the merge call) is recognised on resume.
+- External fork PRs are refused by the tooling: the maintainer merges those.
+- State and resume: each script writes its `-StateFile` (items with `pr`, `head`, `state`, a heartbeat at least every minute while waiting). Start it again with the same file and merged items are skipped; `merge-chain.ps1 -StateFile <file> -Status` prints `dead run` when the heartbeat is older than 10 minutes. A `stopped` item stays stopped for that head: add the PR again with its new head, or pass `-RetryStopped`.
+- Before trusting a change to these scripts run `pwsh tools/ai/merge/merge-selftest.ps1` (offline, fake `gh`); try a real queue first with `-WhatIf`.
+
 ## 4. After the merge
 
 - Remove the worktree and the local branch: `git worktree remove .claude/worktrees/<name>` then `git branch -D <branch>`. If a file lock keeps the directory, remove it later and note it.
