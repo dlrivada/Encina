@@ -8,7 +8,7 @@
 param([string]$Script = (Join-Path $PSScriptRoot 'gh-post.ps1'))
 
 $ErrorActionPreference = 'Stop'
-$tmp = Join-Path ([IO.Path]::GetTempPath()) ("ghpost-selftest-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ("gh-post-selftest-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory -Force $tmp | Out-Null
 $log = Join-Path $tmp 'gh.log'
 $failures = [System.Collections.Generic.List[string]]::new()
@@ -98,6 +98,35 @@ try {
         Assert-That 'a body file under artifacts/ is accepted' ($r.Exit -eq 0 -and $r.Calls.Count -eq 1) "$($r.Exit) $($r.Text)"
     }
     finally { Remove-Item -LiteralPath $artifacts -Recurse -Force -ErrorAction SilentlyContinue }
+    $tempRoot = [IO.Path]::GetTempPath()
+    $guid = [guid]::NewGuid().ToString('N').Substring(0, 8)
+    foreach ($private in @('handoff', 'design')) {
+        $privateDir = Join-Path $repoRoot "artifacts\$private"
+        New-Item -ItemType Directory -Force $privateDir | Out-Null
+        $privateFile = Join-Path $privateDir "gh-post-selftest-$guid.md"
+        try {
+            [IO.File]::WriteAllText($privateFile, 'private note')
+            $r = Invoke-Post "-Action comment -Number 12 -BodyFile $(ConvertTo-Literal $privateFile)"
+            Assert-That "refused: a private note under artifacts/$private" ($r.Exit -eq 1 -and $r.Calls.Count -eq 0) "$($r.Exit) $($r.Text)"
+        }
+        finally { Remove-Item -LiteralPath $privateFile -Force -ErrorAction SilentlyContinue }
+    }
+    $directInTemp = Join-Path $tempRoot "gh-post-selftest-direct-$guid.md"
+    try {
+        [IO.File]::WriteAllText($directInTemp, 'ok')
+        $r = Invoke-Post "-Action comment -Number 12 -BodyFile $(ConvertTo-Literal $directInTemp)"
+        Assert-That 'refused: a file directly in the temp folder' ($r.Exit -eq 1 -and $r.Calls.Count -eq 0) "$($r.Exit) $($r.Text)"
+    }
+    finally { Remove-Item -LiteralPath $directInTemp -Force -ErrorAction SilentlyContinue }
+    $claudeScratch = Join-Path $tempRoot "claude\gh-post-selftest-$guid"
+    New-Item -ItemType Directory -Force $claudeScratch | Out-Null
+    try {
+        $inClaude = Join-Path $claudeScratch 'body.md'
+        [IO.File]::WriteAllText($inClaude, 'ok')
+        $r = Invoke-Post "-Action comment -Number 12 -BodyFile $(ConvertTo-Literal $inClaude)"
+        Assert-That 'a body file under temp\claude is accepted' ($r.Exit -eq 0 -and $r.Calls.Count -eq 1) "$($r.Exit) $($r.Text)"
+    }
+    finally { Remove-Item -LiteralPath $claudeScratch -Recurse -Force -ErrorAction SilentlyContinue }
     $r = Invoke-Post "-Action comment -Number 12 -BodyFile $b" 'issues/12/comments'
     Assert-That 'a failed gh call exits 1' ($r.Exit -eq 1 -and $r.Text -match 'failed') $r.Text
 

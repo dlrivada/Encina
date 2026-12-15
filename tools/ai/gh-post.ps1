@@ -8,7 +8,8 @@
 # only parameters are an action, a positive issue/PR number, a body file and a label name. There are no
 # pass-through gh arguments. `add-label` only applies a label that already exists and refuses the labels the
 # repository reserves for the maintainer. `-WhatIf` prints the requests and sends nothing.
-# -BodyFile must live under artifacts/ of this checkout or under the temp folder, with no junction or symlink on
+# -BodyFile must live under artifacts/ of this checkout (never artifacts/handoff or artifacts/design, the maintainer's
+# private notes) or under a claude folder or a gh-post-* folder of the temp folder, with no junction or symlink on
 # the way; any other path is refused. When close-with-comment posts the comment and the close then
 # fails, the message says the comment was posted.
 # Exit code: 0 on success, 1 on a refused input or a failed gh call.
@@ -42,26 +43,42 @@ function Test-UnderFolder([string]$Path, [string]$Folder) {
     return [IO.Path]::GetFullPath($Path).StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)
 }
 
-# A body file is accepted only when it lives under artifacts/ of this checkout or under the temp folder, with no
-# junction or symlink on the way (UNC and \\?\ forms are refused). Every other path is refused, so a wrong path
-# cannot publish a repository file, neither of this checkout nor of the main checkout. A hard link inside those
-# folders is not detected.
+# A body file is accepted only when it lives under artifacts/ of this checkout, except the maintainer's private notes
+# (artifacts/handoff and artifacts/design), or under the temp folder in a claude folder (the session scratchpads) or
+# under a gh-post-* folder, with no junction or symlink on the way (UNC and \\?\ forms are refused). Every other path
+# is refused, so a wrong path cannot publish a repository file, neither of this checkout nor of the main checkout,
+# nor a private note. A hard link inside those folders is not detected.
 function Test-BodyFileAllowed([string]$FullPath) {
     # UNC and \\?\ forms hide the real location from the lexical comparison.
     if ($FullPath.StartsWith('\\') -or $FullPath.StartsWith('//')) { return $false }
+    $full = [IO.Path]::GetFullPath($FullPath)
     $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
-    foreach ($root in @((Join-Path $repoRoot 'artifacts'), [IO.Path]::GetTempPath())) {
-        if (-not (Test-UnderFolder $FullPath $root)) { continue }
-        # A junction or symlink between the root and the file could lead into a tracked folder.
-        $stop = [IO.Path]::GetFullPath($root).TrimEnd('\', '/')
-        $item = $FullPath
-        while ($item -and $item.TrimEnd('\', '/') -ne $stop) {
-            if (([IO.File]::GetAttributes($item) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { return $false }
-            $item = [IO.Path]::GetDirectoryName($item)
-        }
-        return $true
+    $artifacts = Join-Path $repoRoot 'artifacts'
+    foreach ($private in @('handoff', 'design')) {
+        if (Test-UnderFolder $full (Join-Path $artifacts $private)) { return $false }
     }
-    return $false
+    $temp = [IO.Path]::GetTempPath()
+    if (Test-UnderFolder $full $artifacts) {
+        $root = $artifacts
+    }
+    elseif (Test-UnderFolder $full $temp) {
+        # Only a session scratchpad (<temp>\claude\...) or a gh-post-* folder of the temp folder; a file directly in
+        # the temp folder has no folder and is refused.
+        $root = [IO.Path]::GetFullPath($temp).TrimEnd('\', '/')
+        $folders = @($full.Substring($root.Length + 1).Split([char[]]@('\', '/')) | Select-Object -SkipLast 1)
+        if ($folders.Count -eq 0) { return $false }
+        $inGhPost = @($folders | Where-Object { $_ -like 'gh-post-*' }).Count -gt 0
+        if (-not ($folders[0] -ieq 'claude' -or $inGhPost)) { return $false }
+    }
+    else { return $false }
+    # A junction or symlink between the root and the file could lead into a tracked folder.
+    $stop = [IO.Path]::GetFullPath($root).TrimEnd('\', '/')
+    $item = $full
+    while ($item -and $item.TrimEnd('\', '/') -ne $stop) {
+        if (([IO.File]::GetAttributes($item) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { return $false }
+        $item = [IO.Path]::GetDirectoryName($item)
+    }
+    return $true
 }
 
 function Read-Body([string]$Path) {
