@@ -914,6 +914,23 @@ function Invoke-SelfTest {
         @{ Name = 'allow-list matches dsr-404'; Ok = (Test-IsExempt 'dsr-implementation-plan-404.md') }
         @{ Name = 'allow-list excludes 1705'; Ok = -not (Test-IsExempt 'security-context-population-implementation-plan-1705.md') }
     )
+    # 'ADR-054 D4' is that ADR's own decision id, not this plan's pending Dilemma 4 (#5160 review).
+    # Four choices: 1 cites the given source, 2 and 3 are Settled, 4 is a Dilemma with no Maintainer Decisions entry.
+    $newRegister = {
+        param([string]$Citation)
+        $raw = @('## Design Choices', '')
+        for ($k = 1; $k -le 4; $k++) {
+            $cls = if ($k -eq 4) { 'Dilemma' } else { 'Settled' }
+            $by = if ($k -eq 1) { $Citation } else { 'AGENTS.md section 1' }
+            $raw += @('<details>', "<summary>$k. Choice</summary>", "Class: $cls", "Settled by: $by", 'Verified: adversarial-reviewer 2026-10-17', '</details>', '')
+        }
+        $l = ConvertTo-PlanLines $raw
+        $sec = [pscustomobject]@{ Name = 'Design Choices'; Index = 0; Line = 1; End = $l.Count - 1 }
+        return @(Test-SettledVsDilemma $l $null $sec).Count
+    }
+    $units += @{ Name = 'ADR-054 D4 next to a pending Dilemma 4 is not settled-pending'; Ok = ((& $newRegister 'ADR-054 D4') -eq 0) }
+    $units += @{ Name = 'a bare D4 with no ADR next to a pending Dilemma 4 is settled-pending'; Ok = ((& $newRegister 'AGENTS.md section 1 and D4') -eq 1) }
+    $units += @{ Name = 'Dilemma 4 next to ADR-054 is settled-pending'; Ok = ((& $newRegister 'ADR-054 and Dilemma 4') -eq 1) }
     foreach ($u in $units) {
         if ($u.Ok) { Write-Output "SELFTEST ok   $($u.Name)" } else { Write-Output "SELFTEST FAIL $($u.Name)"; $bad++ }
     }
