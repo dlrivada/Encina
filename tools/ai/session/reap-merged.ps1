@@ -84,7 +84,8 @@ function Get-Decision {
         $res.Decision = 'keep: stash'; return $res
     }
 
-    $lookup = Get-PullRequestsOfBranch -Repo $Repo -Branch $Branch -FixtureFile $PrFixture
+    $lookup = $script:prCache[$Branch]
+    if (-not $lookup) { $lookup = Get-PullRequestsOfBranch -Repo $Repo -Branch $Branch -FixtureFile $PrFixture }
     if (-not $lookup.Ok) { $res.Decision = 'keep: lookup failed'; return $res }
     $prs = @($lookup.Prs)
     if ($prs.Count -eq 0) { $res.Decision = 'keep: no PR'; return $res }
@@ -102,6 +103,18 @@ function Get-Decision {
     if (-not $pr['merged_at']) { $res.Decision = 'keep: PR closed unmerged'; return $res }
     $res.Decision = 'reap'
     return $res
+}
+
+# Prefetch the REST lookups of every local branch in parallel (about 1300 branches); the answers feed Get-Decision.
+$script:prCache = @{}
+if (-not $PrFixture) {
+    $libPath = Join-Path $PSScriptRoot '_session-lib.ps1'
+    $names = @((Invoke-GitText -Path $mainPath -GitArgs @('for-each-ref', 'refs/heads', '--format=%(refname:short)')).Out -split "`n" | Where-Object { $_ -and $_ -notin 'main', 'master' })
+    $fetched = $names | ForEach-Object -ThrottleLimit 8 -Parallel {
+        . $using:libPath
+        [pscustomobject]@{ Name = $_; Lookup = (Get-PullRequestsOfBranch -Repo $using:Repo -Branch $_) }
+    }
+    foreach ($f in $fetched) { $script:prCache[$f.Name] = $f.Lookup }
 }
 
 $rows = New-Object System.Collections.Generic.List[object]
