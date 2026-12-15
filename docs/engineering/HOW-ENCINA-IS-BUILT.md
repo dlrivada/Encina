@@ -139,7 +139,9 @@ The paid tier is itself layered. The main session runs on the most capable model
 | `pr-watcher` | Haiku, low | Judgement only: triages a pull request's failed checks and bot findings when a script's one-line events are not enough | No |
 | `ci-diagnoser` | Sonnet, medium | Root-causes one failed job or test and proposes the minimal fix | No |
 | `mechanical-fixer` | Haiku, low | Executes an already-decided change in its own worktree, verifies, commits | Yes, own worktree only |
-| `adversarial-reviewer` | Opus, high | The Adversarial Reviewer of section 2.2 | No |
+| `adversarial-reviewer` | Sonnet, high (Opus only for design-changing PRs, passed by the orchestrator) | The Adversarial Reviewer of section 2.2 | No |
+| `security-reviewer` | Opus, high | Adversarial security review of one pull request, plan or specification that touches security, personal data or compliance; adds to `adversarial-reviewer`, never replaces it (#5158) | No |
+| `design-architect` | Opus, high | Prepares one hard design (an ADR, a spike, a cross-package or multi-Dilemma feature plan): verifies the code, lays out the real options and recommends, never deciding a Dilemma (#5158) | Yes, only `artifacts/design/` |
 
 Text work does not go to these agents by default: since 2026-12-11 the free local model drafts it, and a decided comment, label or close is posted by the script `tools/ai/gh-post.ps1`, which uses no model ([#5079](https://github.com/dlrivada/Encina/issues/5079), [`ai-task-routing.md`](ai-task-routing.md) §4).
 

@@ -367,7 +367,65 @@ $cases = @(
     @($publish, 'PowerShell', 'git config tar.x.command', 0, 'git config <key> alone is a read (#2009 review)'),
     @($publish, 'PowerShell', 'git config --unset-all tar.x.command', 0, 'git config --unset-all tar.* only removes (#2009 review)'),
     @($publish, 'PowerShell', 'git push', 2, 'git push is still denied next to archive (#2009)'),
-    @($publish, 'PowerShell', 'git archive HEAD; git push origin x', 2, 'git push after git archive is denied (#2009)')
+    @($publish, 'PowerShell', 'git archive HEAD; git push origin x', 2, 'git push after git archive is denied (#2009)'),
+
+    # #5104: gh reads flags with pflag, so short flags cluster (-if = -i -f) and take attached values (-iXPUT).
+    @($publish, 'PowerShell', "gh api graphql -if query='mutation{x}'", 2, 'cluster: -if query= is a data field (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/issues -if title=x', 2, 'cluster: -if title= (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/issues -iF title=x', 2, 'cluster: -iF title= (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/issues -iftitle=x', 2, 'cluster: -if with an attached field (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/issues -if=title=x', 2, 'cluster: -if=key=value (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/issues -ftitle=x', 2, 'attached -f value (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/pulls/1/merge -iXPUT', 2, 'cluster: -iXPUT (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/pulls/1/merge -iXput', 2, 'cluster: -iXput, method case-insensitive (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/pulls/1/merge -Xput', 2, 'attached -X value (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/pulls/1/merge -iX PUT', 2, 'cluster: -iX takes the next token (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/pulls/1/merge -X=PUT', 2, '-X=PUT, pflag strips the = (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/pulls/1/merge -iX=DELETE', 2, 'cluster: -iX=DELETE (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/pulls/1/merge --method=PUT', 2, '--method=PUT (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/pulls/1/merge "-iXPUT"', 2, 'cluster: quoted -iXPUT (#5104)'),
+    @($publish, 'Bash', 'gh api repos/o/r/git/refs/heads/x -iXDELETE', 2, 'cluster: -iXDELETE in Bash (#5104)'),
+    @($publish, 'PowerShell', 'pwsh -c "gh api repos/o/r/issues -if title=x"', 2, 'cluster inside pwsh -c (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/pulls/1/merge -XGET -iXPUT', 2, 'cluster: the last method counts (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/issues -f a=b -p -XGET', 2, '-p takes -XGET as its value, the call is a POST (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/issues -ip -XGET -f a=b', 2, 'cluster: -ip takes -XGET as its value (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/pulls/5 -i --jq .number', 0, 'read with -i --jq (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/pulls/5 -iq .number', 0, 'cluster: -iq is a read (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/pulls/5 -qif', 0, 'cluster: -q takes the rest, no data field (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/pulls/5 -i=true', 0, 'a switch with =true is a read (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/pulls -iXGET -f state=open', 0, 'cluster: explicit GET with fields (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/pulls -X=GET -f state=open', 0, '-X=GET with fields (#5104)'),
+    @($attribution, 'PowerShell', 'git commit -aF msg-bad.txt', 2, 'cluster: git commit -aF reads the file (#5104)'),
+    @($attribution, 'PowerShell', 'git commit -am "fix: plain"', 0, 'cluster: clean git commit -am (#5104)'),
+    @($attribution, 'PowerShell', 'git commit -Sm -F msg-bad.txt', 2, 'git -S takes only an attached value, -F is still read (#5104)'),
+    @($attribution, 'PowerShell', 'gh pr create -t t -dF msg-bad.txt', 2, 'cluster: gh pr create -dF (#5104)'),
+    @($attribution, 'PowerShell', 'gh pr create -t t -F=msg-bad.txt', 2, 'gh pr create -F=<file> (#5104)'),
+    @($attribution, 'PowerShell', 'gh pr merge 5 -dm -F msg-bad.txt', 2, 'gh pr merge -m is a switch, -F is read in a cluster (#5104)'),
+    @($attribution, 'PowerShell', 'gh pr merge 5 -m -F msg-bad.txt', 2, 'gh pr merge -m is a switch (#5104)'),
+    @($issue, 'PowerShell', ('gh issue create --title "[DEBT] x" -F=free.md' + $hm), 2, '-F=<file> body is judged (#5104)'),
+    @($issue, 'PowerShell', ('gh issue create --title "[DEBT] x" -eF free.md' + $hm), 2, 'cluster: -eF body is judged (#5104)'),
+    @($issue, 'PowerShell', ('gh issue create -et "No prefix" --body-file debt-ok.md' + $hm), 2, 'cluster: -et title is judged (#5104)'),
+    @($issue, 'PowerShell', ('gh issue create --title "[DEBT] x" -eF debt-ok.md' + $hm), 0, 'cluster: -eF with a conforming body (#5104)'),
+    @($issue, 'PowerShell', "gh api repos/dlrivada/Encina/issues -if 'title=x'", 2, 'cluster: REST creation through -if is judged (#5104)'),
+    @($issue, 'PowerShell', "gh api -iX POST repos/dlrivada/Encina/issues -f 'title=x'", 2, 'cluster: REST creation with -iX POST is judged (#5104)'),
+    # A cluster with an attached value or only switches must not take the endpoint as its value.
+    @($issue, 'PowerShell', "gh api -iXPOST repos/dlrivada/Encina/issues -f 'title=x'", 2, 'cluster: -iXPOST before the endpoint (#5104)'),
+    @($issue, 'PowerShell', "gh api -ii repos/dlrivada/Encina/issues -f 'title=x'", 2, 'cluster: switches before the endpoint (#5104)'),
+    @($issue, 'PowerShell', "gh api -iHAccept:x repos/dlrivada/Encina/issues -f 'title=x'", 2, 'cluster: -iH<value> before the endpoint (#5104)'),
+    @($issue, 'PowerShell', "gh api -ii graphql -f query='mutation{createIssue(input:{})}'", 2, 'cluster: switches before graphql createIssue (#5104)'),
+    # gh takes flags before and between the command words, and `new` is its alias of `create`.
+    @($publish, 'PowerShell', 'gh -XPUT api repos/o/r/pulls/1/merge', 2, 'flag before api: -XPUT (#5104)'),
+    @($publish, 'PowerShell', 'gh -iXPUT api repos/o/r/pulls/1/merge', 2, 'flag before api: -iXPUT (#5104)'),
+    @($publish, 'PowerShell', 'gh -X PUT api repos/o/r/pulls/1/merge', 2, 'flag before api: -X PUT (#5104)'),
+    @($publish, 'PowerShell', 'gh --method=PUT api repos/o/r/pulls/1/merge', 2, 'flag before api: --method=PUT (#5104)'),
+    @($publish, 'PowerShell', 'gh -R o/r pr merge 5', 2, 'flag before pr merge (#5104)'),
+    @($publish, 'PowerShell', 'gh pr -R o/r merge 5', 2, 'flag between pr and merge (#5104)'),
+    @($publish, 'PowerShell', 'gh issue --repo o/r close 5', 2, 'flag between issue and close (#5104)'),
+    @($publish, 'PowerShell', 'gh pr new -t x -b y', 2, 'gh pr new, alias of create (#5104)'),
+    @($publish, 'PowerShell', 'gh issue new -t x -b y', 2, 'gh issue new, alias of create (#5104)'),
+    @($publish, 'PowerShell', 'gh -R o/r pr view 5', 0, 'read with a flag before pr view (#5104)'),
+    @($publish, 'PowerShell', 'gh pr -R o/r checks 5', 0, 'read with a flag between pr and checks (#5104)'),
+    @($publish, 'PowerShell', 'gh --hostname=github.com api repos/o/r/pulls/5', 0, 'read with a flag before api (#5104)')
 )
 
 # -Agent argument, payload agent_type, subagent_type, expected, label
@@ -435,6 +493,23 @@ $spawnCases = @(
     @('orchestrator', $null, 'decision-extractor', 0, 'orchestrator: decision-extractor is allowed (#2470)'),
     @('issue-worker', $null, 'decision-extractor', 2, 'issue-worker: decision-extractor is blocked (#2470)'),
     @('decision-extractor', $null, 'Explore', 2, 'decision-extractor: the extractor never delegates (#2470)'),
+    # #5158: security-reviewer and design-architect are spawned by the orchestrator only.
+    @('orchestrator', $null, 'security-reviewer', 0, 'orchestrator: security-reviewer is allowed (#5158)'),
+    @('orchestrator', $null, 'design-architect', 0, 'orchestrator: design-architect is allowed (#5158)'),
+    @('issue-worker', $null, 'security-reviewer', 2, 'issue-worker: security-reviewer is blocked (#5158)'),
+    @('issue-worker', $null, 'design-architect', 2, 'issue-worker: design-architect is blocked (#5158)'),
+    @('docs-writer', $null, 'design-architect', 2, 'docs-writer: design-architect is blocked (#5158)'),
+    @('security-reviewer', $null, 'Explore', 2, 'security-reviewer: the reviewer never delegates (#5158)'),
+    @('security-reviewer', $null, 'mechanical-fixer', 2, 'security-reviewer: delegating is blocked (#5158)'),
+    @('design-architect', $null, 'Explore', 0, 'design-architect: Explore is allowed (#5158)'),
+    @('design-architect', $null, 'mechanical-fixer', 2, 'design-architect: mechanical-fixer is blocked (#5158)'),
+    # #5158 review: a subagent with no allowlist entry (general-purpose) falls back to the orchestrator list, which
+    # must not reach the two Opus specialists; the other targets keep today's behaviour.
+    @('orchestrator', 'general-purpose', 'security-reviewer', 2, 'general-purpose caller: security-reviewer is blocked (#5158)'),
+    @('orchestrator', 'general-purpose', 'design-architect', 2, 'general-purpose caller: design-architect is blocked (#5158)'),
+    @('orchestrator', 'general-purpose', 'Explore', 0, 'general-purpose caller: Explore stays allowed through the fallback'),
+    @('orchestrator', 'general-purpose', 'adversarial-reviewer', 0, 'general-purpose caller: adversarial-reviewer stays allowed through the fallback'),
+    @('orchestrator', 'general-purpose', 'issue-worker', 0, 'general-purpose caller: issue-worker stays allowed through the fallback'),
     @('orchestrator', $null, 'general-purpose', 0, 'orchestrator: general-purpose is allowed (covered by guard-orchestrator-writes)'),
     @('orchestrator', $null, $null, 0, 'orchestrator: missing subagent_type is general-purpose, allowed'),
     @('orchestrator', $null, 'claude', 2, 'orchestrator: claude is blocked'),
@@ -979,7 +1054,23 @@ $ownershipCases = @(
     # #2470: decision-extractor writes only artifacts/decisions/<issue>.md.
     @('decision-extractor', 'Write', "$wt\artifacts\decisions\2470.md", $wt, 0, 'decision-extractor: its register under artifacts/decisions'),
     @('decision-extractor', 'Write', "$wt\src\Encina\x.cs", $wt, 2, 'decision-extractor: a repo source file is denied'),
-    @('decision-extractor', 'Write', "$wt\artifacts\pr-review\1.md", $wt, 2, 'decision-extractor: another artifacts/ subfolder is denied')
+    @('decision-extractor', 'Write', "$wt\artifacts\pr-review\1.md", $wt, 2, 'decision-extractor: another artifacts/ subfolder is denied'),
+    # #5158: design-architect writes only artifacts/design/<issue>.md or <issue>-<slug>.md.
+    @('design-architect', 'Write', "$wt\artifacts\design\5158.md", $wt, 0, 'design-architect: its design under artifacts/design'),
+    @('design-architect', 'Write', "$wt\artifacts\design\5158-opus-agents.md", $wt, 0, 'design-architect: its design with a slug under artifacts/design'),
+    @('design-architect', 'Write', "$wt\src\Encina\x.cs", $wt, 2, 'design-architect: a repo source file is denied'),
+    @('design-architect', 'Write', "$wt\artifacts\decisions\5158.md", $wt, 2, 'design-architect: another artifacts/ subfolder is denied'),
+    @('design-architect', 'Write', "$wt\artifacts\design\notes.md", $wt, 2, 'design-architect: a name without an issue number is denied'),
+    @('design-architect', 'Write', "$wt\artifacts\design\sub\5158.md", $wt, 2, 'design-architect: a nested folder is denied'),
+    @('design-architect', 'Edit', "$wt\docs\plans\x-plan-5158.md", $wt, 2, 'design-architect: docs/plans is denied'),
+    # #5158 review: security-reviewer writes nothing inside the repository, whatever the path.
+    @('security-reviewer', 'Write', "$wt\AGENTS.md", $wt, 2, 'security-reviewer: a repo file is denied'),
+    @('security-reviewer', 'Edit', "$wt\src\Encina\X.cs", $wt, 2, 'security-reviewer: a source file is denied'),
+    @('security-reviewer', 'Write', "$wt\artifacts\pr-review\1.md", $wt, 2, 'security-reviewer: even an artifacts/ file is denied'),
+    @('security-reviewer', 'Write', "$main\AGENTS.md", $main, 2, 'security-reviewer: a main checkout file is denied'),
+    @('security-reviewer', 'Write', "$outside\scratch.md", $wt, 0, 'security-reviewer: outside the repository (scratchpad) is not restricted'),
+    @('security-reviewer', 'Write', "\\server\share\x.md", $wt, 2, 'security-reviewer: a UNC path cannot be resolved and is denied (fail closed)'),
+    @('security-reviewer', 'Edit', "$wt\AGENTS.md", $wt, 0, 'security-reviewer hook inherited by another agent: allowed', 'mechanical-fixer')
 )
 
 # agent_type (payload), agent_id, subagent_type, run_in_background, expected, label[, -Agent (hook CLI arg)]
@@ -1761,6 +1852,29 @@ exit 1
         Invoke-HookCase $ownership ($payload | ConvertTo-Json -Compress) $expected $label $hookAgent
     }
     Invoke-HookCase $ownership 'not json' 0 'malformed payload' 'issue-worker'
+
+    # #5158 review: security-reviewer through the shell. A write to a repository file is denied, a target it cannot
+    # resolve is denied (fail closed), and the read-only commands it needs stay allowed.
+    # command, expected, label
+    $securityShellCases = @(
+        @("Set-Content -LiteralPath '$wt\AGENTS.md' -Value 'x'", 2, 'security-reviewer: Set-Content on a repo file is denied'),
+        @("'x' | Out-File -FilePath '$wt\src\Encina\X.cs'", 2, 'security-reviewer: Out-File on a source file is denied'),
+        @("gh pr diff 5159 > '$wt\diff.patch'", 2, 'security-reviewer: a redirection into the repository is denied'),
+        @('Set-Content -LiteralPath $unknownPath -Value x', 2, 'security-reviewer: a write target it cannot resolve is denied (fail closed)'),
+        @("Set-Content -LiteralPath '$outside\scratch.txt' -Value 'x'", 0, 'security-reviewer: Set-Content outside the repository is allowed'),
+        @('git diff origin/main...HEAD', 0, 'security-reviewer: git diff is allowed'),
+        @('gh pr diff 5159', 0, 'security-reviewer: gh pr diff is allowed'),
+        @('gh api repos/dlrivada/Encina/issues/5158', 0, 'security-reviewer: a gh api GET is allowed'),
+        @('dotnet test tests/Encina.UnitTests --no-build', 0, 'security-reviewer: dotnet test is allowed'),
+        @('dotnet build Encina.slnx', 0, 'security-reviewer: dotnet build is allowed'),
+        @('Select-String -Path src/Encina/*.cs -Pattern TODO', 0, 'security-reviewer: Select-String is allowed'),
+        @('git diff origin/main...HEAD 2>&1', 0, 'security-reviewer: stderr redirection to stdout is allowed'),
+        @('git log --oneline -5 2>$null', 0, 'security-reviewer: a redirection to $null is allowed')
+    )
+    foreach ($case in $securityShellCases) {
+        $command, $expected, $label = $case
+        Invoke-HookCase $ownership (@{ tool_name = 'PowerShell'; cwd = $wt; tool_input = @{ command = $command } } | ConvertTo-Json -Compress) $expected $label 'security-reviewer'
+    }
 
     # #1572: the open audit's remediation drafts (the MAIN checkout's artifacts/knowledge/remediation/<n>-*.md,
     # <n> from artifacts/knowledge/current-audit.json) belong to remediation-drafter alone; the script's own
@@ -6513,6 +6627,74 @@ The fluent builder chain described in the documentation is fictional. The parame
     if ($createdGit4001) { Remove-Item -LiteralPath $createdGit4001 -Recurse -Force }
     $env:CLAUDE_PROJECT_DIR = $savedProjectDir4001
     # ---- end #4001 block ----
+
+    # ================================================================================================
+    # #5105: a comment is removed only where the shell reads one. A `<#` or `#` inside a word is literal
+    # text, so the statements after it run and every hook must see them.
+    # ================================================================================================
+    function Invoke-Comment5105([string]$Command, [int]$Expected, [string]$Label, [string]$Tool = 'PowerShell') {
+        Invoke-HookCase $publish (@{ tool_name = $Tool; tool_input = @{ command = $Command } } | ConvertTo-Json -Compress) $Expected "#5105 $Label"
+    }
+    $push5105 = 'git push origin main'
+    Invoke-Comment5105 "git status a<#; $push5105 #>" 2 '<# in the middle of a word hides nothing'
+    Invoke-Comment5105 "git status `$x<#; $push5105 #>" 2 '<# after a variable in an argument hides nothing'
+    Invoke-Comment5105 "git status a=<#; $push5105 #>" 2 '<# after = in an argument hides nothing'
+    Invoke-Comment5105 "cmd --% <#`n$push5105 #>" 2 '<# after the stop-parsing token hides nothing'
+    $open5105 = [char]0x2018
+    $close5105 = [char]0x2019
+    Invoke-Comment5105 "echo ${open5105}<#${close5105}; $push5105 #>" 2 '<# inside smart quotes hides nothing'
+    Invoke-Comment5105 "pwsh -c 'git status a<#; $push5105 #>'" 2 '<# in the middle of a word of a pwsh wrapper hides nothing' 'Bash'
+    Invoke-Comment5105 "git status a<#; $push5105 #>" 2 'Bash has no block comments' 'Bash'
+    Invoke-Comment5105 "echo a``;#; $push5105" 2 '# after an escaped ; hides nothing'
+    Invoke-Comment5105 "echo a\;#; $push5105" 2 '# after an escaped ; hides nothing in Bash' 'Bash'
+    Invoke-Comment5105 "echo a{#; $push5105" 2 '# after { is inside a Bash word' 'Bash'
+    Invoke-Comment5105 "echo a}#; $push5105" 2 '# after } is inside a Bash word' 'Bash'
+    Invoke-Comment5105 "echo `$(date)#; $push5105" 2 '# after a substitution is inside a Bash word' 'Bash'
+    Invoke-Comment5105 "echo a$([char]0x00A0)#; $push5105" 2 '# after a non-breaking space is inside a Bash word' 'Bash'
+    Invoke-Comment5105 "git status <#; $push5105" 2 'an unterminated block comment is not removed'
+    Invoke-Comment5105 "git status $('x' * 8001) a<#; $push5105 #>" 2 'a command too long to parse hides nothing'
+    Invoke-Comment5105 "# it's`ngit status a<#; $push5105 #> $('x' * 8001)" 2 'a long command with a quote in a comment and a mid-word <#'
+    # A quote in text that one reading keeps must not swallow the statements after it.
+    Invoke-Comment5105 "# it's`n$push5105`n# $('x' * 8001)" 2 'a long command with a quote in a comment'
+    Invoke-Comment5105 "cmd /c echo --% # '`n$push5105" 2 'a quote after the stop-parsing token'
+    Invoke-Comment5105 "Write-Output $([char]0x201C)fix # don't$([char]0x201D)`n$push5105" 2 'a quote after # inside a smart-quoted string'
+    Invoke-Comment5105 "(true)# don't`n$push5105" 2 'a Bash comment after ) with a quote' 'Bash'
+    Invoke-Comment5105 "echo a \`n# don't`n$push5105" 2 'a Bash comment after a line continuation with a quote' 'Bash'
+    Invoke-Comment5105 "pwsh -c `"`$null`$null # don't`n$push5105`"" 2 'a quote in a comment of a wrapper the hook cannot parse' 'Bash'
+    Invoke-HookCase $prohibited (@{ tool_name = 'Bash'; tool_input = @{ command = 'echo a{# $(date)' } } | ConvertTo-Json -Compress) 2 '#5105 a Bash substitution after a mid-word # is seen'
+    Invoke-HookCase $prohibited (@{ tool_name = 'Bash'; tool_input = @{ command = 'git status # $(date)' } } | ConvertTo-Json -Compress) 0 '#5105 a Bash substitution inside a comment is still ignored'
+
+    Invoke-Comment5105 "<# $push5105 #> git status" 0 'a block comment at the start is still removed'
+    Invoke-Comment5105 "git status <# $push5105 #>" 0 'a block comment after a space is still removed'
+    Invoke-Comment5105 "git status;<# $push5105 #>" 0 'a block comment after ; is still removed'
+    Invoke-Comment5105 "git status |`n<# $push5105 #> Out-String" 0 'a block comment after | is still removed'
+    Invoke-Comment5105 "(<# $push5105 #> git status)" 0 'a block comment after ( is still removed'
+    Invoke-Comment5105 "if (`$true) {<# $push5105 #> git status }" 0 'a block comment after { is still removed'
+    Invoke-Comment5105 "`$x=<# $push5105 #>1" 0 'a block comment after an assignment is still removed'
+    Invoke-Comment5105 "`$x<# $push5105 #>" 0 'a block comment after a variable expression is still removed'
+    Invoke-Comment5105 "git commit -m `"a`"<# $push5105 #>" 0 'a block comment after a closing quote is still removed'
+    Invoke-Comment5105 "git status # $push5105" 0 'a line comment is still removed'
+    Invoke-Comment5105 "git status # $push5105" 0 'a Bash line comment is still removed' 'Bash'
+    Invoke-Comment5105 "git status;# $push5105" 0 'a Bash line comment after ; is still removed' 'Bash'
+    Invoke-Comment5105 "pwsh -c 'git status <# $push5105 #>'" 0 'a block comment in a pwsh wrapper is still removed' 'Bash'
+
+    # The two readings are never mixed: a directory change of one does not move the statements of the other, or
+    # the statements after a wrapper.
+    $savedProjectDir5105 = $env:CLAUDE_PROJECT_DIR
+    $env:CLAUDE_PROJECT_DIR = $main
+    function Invoke-Directory5105([string]$Hook, [string]$Command, [int]$Expected, [string]$Label) {
+        Invoke-HookCase $Hook (@{ tool_name = 'PowerShell'; cwd = $main; tool_input = @{ command = $Command } } | ConvertTo-Json -Compress) $Expected "#5105 $Label"
+    }
+    Invoke-Directory5105 $mainCheckout "pwsh -c 'echo a<#; cd $wt'; git commit -m x" 2 'a cd in the strict reading of a wrapper does not move the statements after it'
+    Invoke-Directory5105 $mainCheckout "echo a<#; git commit -m x; <# z #>; cd $wt" 2 'a cd at the end of one reading does not move the start of the other'
+    Invoke-Directory5105 $mainCheckout "<# z #> Set-Location $wt; git commit -m x" 0 'a commit in the worktree after a real block comment is allowed'
+    $attribution5105 = Join-Path $hooks 'block-ai-attribution.ps1'
+    $message5105 = Join-Path $main 'message5105.txt'
+    Set-Content -LiteralPath $message5105 -Value 'x noreply@anthropic.com'
+    Invoke-Directory5105 $attribution5105 "echo a<#; git commit -F message5105.txt; <# z #>; cd $outside" 2 'the message file is found from the directory of its own reading'
+    Remove-Item -LiteralPath $message5105 -Force
+    $env:CLAUDE_PROJECT_DIR = $savedProjectDir5105
+    # ---- end #5105 block ----
 }
 finally {
     Pop-Location

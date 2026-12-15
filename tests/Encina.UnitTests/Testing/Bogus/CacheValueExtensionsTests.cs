@@ -55,6 +55,30 @@ public sealed class CacheValueExtensionsTests
     }
 
     [Fact]
+    public void CacheJsonValue_ShouldProduceEveryValueKindAndKeepKeysUnique()
+    {
+        // Arrange: value kinds and key collisions are drawn at random, so the seed is fixed (#4894).
+        var faker = new Faker { Random = new Randomizer(12345) };
+
+        // Act
+        using var doc = JsonDocument.Parse(faker.CacheJsonValue(50));
+        var properties = doc.RootElement.EnumerateObject().ToList();
+
+        // Assert
+        properties.Select(p => p.Name).Distinct().Count().ShouldBe(50);
+        properties.ShouldContain(p => p.Name.Contains('_'), "a repeated word gets an index suffix");
+        properties.ShouldContain(p => p.Value.ValueKind == JsonValueKind.String);
+        properties.ShouldContain(p => p.Value.ValueKind == JsonValueKind.True || p.Value.ValueKind == JsonValueKind.False);
+
+        var numbers = properties
+            .Where(p => p.Value.ValueKind == JsonValueKind.Number)
+            .Select(p => p.Value.GetDecimal())
+            .ToList();
+        numbers.ShouldContain(n => n == decimal.Truncate(n), "integer values are generated");
+        numbers.ShouldContain(n => n != decimal.Truncate(n), "decimal values are generated");
+    }
+
+    [Fact]
     public void CacheStringListValue_ShouldReturnCorrectCount()
     {
         var list = _faker.CacheStringListValue(4);

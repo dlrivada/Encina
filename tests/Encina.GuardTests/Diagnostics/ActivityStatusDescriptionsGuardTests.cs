@@ -9,6 +9,14 @@ namespace Encina.GuardTests.Diagnostics;
 public sealed class ActivityStatusDescriptionsGuardTests
 {
     [Fact]
+    public void ForError_NullError_ThrowsArgumentNullException()
+    {
+        var act = () => ActivityStatusDescriptions.ForError(null!);
+
+        act.ShouldThrow<ArgumentNullException>().ParamName.ShouldBe("error");
+    }
+
+    [Fact]
     public void ForException_NullException_ThrowsArgumentNullException()
     {
         var act = () => ActivityStatusDescriptions.ForException(null!);
