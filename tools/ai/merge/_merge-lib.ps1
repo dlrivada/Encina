@@ -186,10 +186,11 @@ function Find-MergeItem { param($Ctx, [int]$Pr, [string]$Prefix) @($Ctx.State.it
 
 # One item per PR and queue prefix: the head is updated when the branch moved (update-branch) so the item stays findable.
 function Set-MergeItem {
-    param($Ctx, [int]$Pr, [string]$Head, [string]$State, [string]$Prefix = '')
+    param($Ctx, [int]$Pr, [string]$Head, [string]$State, [string]$Prefix = '', [string]$MergeSha = '')
     $item = if ($Prefix) { Find-MergeItem $Ctx $Pr $Prefix } else { @($Ctx.State.items | Where-Object { $_.pr -eq $Pr -and $_.head -eq $Head }) | Select-Object -First 1 }
     if (-not $item) { $item = [pscustomobject]@{ pr = $Pr; head = $Head; prefix = $Prefix; state = $State; atUtc = $null }; [void]$Ctx.State.items.Add($item) }
     $item.head = $Head; $item.state = $State; $item.atUtc = (& $Ctx.Now).ToString('o')
+    if ($MergeSha) { $item | Add-Member -NotePropertyName mergeSha -NotePropertyValue $MergeSha -Force }
     Save-MergeState $Ctx
 }
 
@@ -246,6 +247,8 @@ function Get-MergeDecision {
     if ($ci.Count -eq 0) { return New-Decision Wait 'ci-result not present on the head' }
     if (@($ci | Where-Object { $_.conclusion -ne 'success' }).Count -gt 0) { return New-Decision Stop 'ci-result is not successful' }
 
+    if ($Mode -eq 'Train' -and "$($p.mergeable_state)" -in 'blocked', 'dirty') { return New-Decision Stop "mergeable_state is $($p.mergeable_state)" }
+
     if ($Mode -eq 'Plans') {
         if (@($runs | Where-Object { $_.name -eq 'Analyze' -and $_.conclusion -in 'success', 'skipped' }).Count -eq 0) { return New-Decision Wait 'Analyze not green yet' }
         $files = Get-PullFiles $Ctx $Pr
@@ -285,7 +288,8 @@ function Invoke-MergePut {
     $w = Invoke-GhWrite $Ctx @('api', '-X', 'PUT', "repos/$($Ctx.Repository)/pulls/$Pr/merge", '-f', "sha=$Sha", '-f', 'merge_method=squash')
     $merged = $false
     if ($w.Ok) { $merged = ($w.Text -match '"merged"\s*:\s*true') }  # text, not JSON: stderr may be mixed into the answer
-    [pscustomobject]@{ Merged = $merged; Dry = $w.Dry; Text = $w.Text }
+    $ms = if ($merged -and $w.Text -match '"sha"\s*:\s*"([0-9a-f]{40})"') { $Matches[1] } else { $null }
+    [pscustomobject]@{ Merged = $merged; Dry = $w.Dry; Text = $w.Text; MergeSha = $ms }
 }
 
 # update-branch, accepted only when the new head is a merge commit whose first parent is the reviewed head and whose
@@ -478,6 +482,26 @@ function Invoke-BuildTrain {
 # Lands a train: merges its PRs one after another without repeating their CI, only if the train's CI run succeeded on
 # the train head, main moved only in AllowedOnMain since Base, and every PR still has the reviewed head, is in the
 # train, is green and has no unresolved thread. At the end main's tree must equal the train's apart from AllowedOnMain.
+# $null when main holds, since Base, only the squash commits this train's PRs produced (recorded in the state file) and
+# commits that touch AllowedOnMain paths only; otherwise the reason. Fetches first, so it is run before every merge call.
+function Test-MainAsExpected {
+    param($Ctx, [string]$Base)
+    if ($null -eq (Invoke-GitRead @('fetch', '-q', 'origin', $Ctx.BaseBranch))) { return 'git fetch failed' }
+    $revs = Invoke-GitRead @('rev-list', '--parents', "$Base..origin/$($Ctx.BaseBranch)")
+    if ($null -eq $revs) { return 'cannot list the commits of main' }
+    $known = @($Ctx.State.items | Where-Object { $_.mergeSha } | ForEach-Object { $_.mergeSha })
+    foreach ($line in $revs) {
+        $parts = @("$line".Trim() -split '\s+' | Where-Object { $_ })
+        if ($parts.Count -eq 0 -or $parts[0] -in $known) { continue }
+        if ($parts.Count -gt 2) { return "main holds the merge commit $($parts[0]) that is not from this train" }
+        $files = Invoke-GitRead @('diff-tree', '--no-commit-id', '--name-only', '-r', $parts[0])
+        if ($null -eq $files) { return "cannot read the files of $($parts[0])" }
+        $foreign = @($files | Where-Object { $_ -and -not (Test-PathAllowed $_ $Ctx.AllowedOnMain) })
+        if ($foreign.Count -gt 0) { return "main moved: $($parts[0]) changed $($foreign -join ', ')" }
+    }
+    return $null
+}
+
 function Invoke-LandTrain {
     param($Ctx, [string]$Name, [long]$RunId, [string]$Base, [string]$Items, [int]$MergeRetries = 6, [int]$RetrySeconds = 15)
     if ($Name -notmatch '^[\w.-]+$') { throw "Invalid train name '$Name'." }
@@ -485,6 +509,8 @@ function Invoke-LandTrain {
     $list = @(Read-ItemList $Items)
     Initialize-MergeState $Ctx -Context "land:$Name`:$RunId`:$Base"
     $stop = { param($m) Write-MergeLog $Ctx "TRAIN not landed: $m"; Close-MergeState $Ctx; return $false }
+    $origin = Invoke-GitRead @('remote', 'get-url', 'origin')
+    if (-not $origin -or "$($origin[0])" -notmatch "[:/]$([regex]::Escape($Ctx.Repository))(\.git)?/?$") { return (& $stop "origin is not $($Ctx.Repository)") }
     if ($null -eq (Invoke-GitRead @('fetch', '-q', 'origin', $Ctx.BaseBranch, "ci/$Name"))) { return (& $stop 'git fetch failed') }
     $t = Invoke-GitRead @('rev-parse', "origin/ci/$Name")
     if (-not $t) { return (& $stop 'train branch unreadable') }
@@ -498,30 +524,36 @@ function Invoke-LandTrain {
     if (-not $run -or $run.Data.status -ne 'completed' -or $run.Data.conclusion -ne 'success' -or $run.Data.head_sha -ne $train) { return (& $stop "CI run $RunId is not a success on the train head $train") }
     # Any green workflow run on that sha is not enough: the train head itself needs a successful ci-result and no failed check.
     $tr = Get-CheckRuns $Ctx $train
+    $owner = @($tr | Where-Object { $_.name -eq 'ci-result' -and "$($_.details_url)" -match "/actions/runs/$RunId(/|$)" })
+    if ($null -ne $tr -and $owner.Count -eq 0) { return (& $stop "run $RunId does not own the ci-result of the train head $train") }
     if ($null -eq $tr -or @($tr | Where-Object { $_.name -eq 'ci-result' -and $_.status -eq 'completed' -and $_.conclusion -eq 'success' }).Count -eq 0 -or @($tr | Where-Object { $_.status -eq 'completed' -and $_.conclusion -notin 'success', 'neutral', 'skipped' }).Count -gt 0) { return (& $stop "no successful ci-result (or a failed check) on the train head $train") }
-    $allowed = @($Ctx.AllowedOnMain)
-    $resuming = @($Ctx.State.items | Where-Object { $_.state -eq 'merged' }).Count -gt 0
-    if ($resuming) {
-        $own = Invoke-GitRead @('diff', '--name-only', $Base, $train)
-        if ($null -eq $own) { return (& $stop 'cannot diff base and train') }
-        $allowed += @($own)
-    }
-    $moved = Invoke-GitRead @('diff', '--name-only', $Base, "origin/$($Ctx.BaseBranch)")
-    if ($null -eq $moved) { return (& $stop 'cannot diff base and main') }
-    $foreign = @($moved | Where-Object { $_ -and -not (Test-PathAllowed $_ $allowed) })
-    if ($foreign.Count -gt 0) { return (& $stop "main moved in $($foreign -join ', ')") }
-    $todo = @()
+    $todo = @(); $heads = @()
     foreach ($it in $list) {
-        if (Test-ItemFinished $Ctx $it.Pr $it.Prefix -RetryStopped) { continue }  # a stopped PR is verified again in full
+        $fin = Find-MergeItem $Ctx $it.Pr $it.Prefix
+        if ($fin -and (Test-ItemFinished $Ctx $it.Pr $it.Prefix -RetryStopped)) { $heads += $fin.head; continue }
         $p = Get-PullRequest $Ctx $it.Pr
         if (-not $p -or -not "$($p.head.sha)".StartsWith($it.Prefix, [StringComparison]::OrdinalIgnoreCase)) { return (& $stop "$($it.Pr) unreadable or head is not the reviewed one") }
+        $heads += $p.head.sha
+        if ($p.state -ne 'open') {
+            # A crash between the merge call and the state write: the PR is merged with the reviewed head, go on.
+            if ($p.merged -eq $true -and "$($p.merge_commit_sha)" -match '^[0-9a-f]{40}$') { Set-MergeItem $Ctx $it.Pr $p.head.sha 'merged' -Prefix $it.Prefix -MergeSha $p.merge_commit_sha; Write-MergeLog $Ctx "PR $($it.Pr) was already merged as $($p.merge_commit_sha); recorded"; continue }
+            return (& $stop "$($it.Pr) is closed and was not merged with the reviewed head")
+        }
         $global:LASTEXITCODE = 0; & git merge-base --is-ancestor $p.head.sha $train 2>$null
         if ($LASTEXITCODE -ne 0) { return (& $stop "$($it.Pr) head $($p.head.sha) is not in the train") }
         $d = Get-MergeDecision $Ctx $it.Pr $p.head.sha 'Train'
         if ($d.Action -ne 'Merge') { return (& $stop "$($it.Pr) $($d.Action): $($d.Reason)") }
         $todo += [pscustomobject]@{ Pr = $it.Pr; Sha = $p.head.sha; Prefix = $it.Prefix }
     }
+    # The train holds nothing but the listed PR heads and the merge commits that joined them.
+    $only = Invoke-GitRead (@('log', '--format=%P|%s', "$Base..$train") + @($heads | ForEach-Object { "^$_" }))
+    if ($null -eq $only) { return (& $stop 'cannot list the commits of the train') }
+    $nums = @($list | ForEach-Object { $_.Pr })
+    $alien = @($only | Where-Object { $_ -and -not ($_ -match '^\S+ \S+.*\|Merge PR (\d+) into the train$' -and [int]$Matches[1] -in $nums) })
+    if ($alien.Count -gt 0) { return (& $stop "the train holds commits that belong to no PR of it: $($alien -join '; ')") }
     foreach ($x in $todo) {
+        $why = Test-MainAsExpected $Ctx $Base
+        if ($why) { return (& $stop "before $($x.Pr): $why") }
         $m = $null
         for ($i = 0; $i -lt $MergeRetries -and -not ($m -and ($m.Merged -or $m.Dry)); $i++) {  # GitHub recomputes mergeability after each merge
             if ($i -gt 0) { Wait-Merge $Ctx $RetrySeconds }
@@ -529,7 +561,10 @@ function Invoke-LandTrain {
         }
         Write-MergeLog $Ctx "RESULT $($x.Pr) merged=$($m.Merged) $($m.Text)"
         if (-not $m.Merged) { if ($m.Dry) { continue }; Set-MergeItem $Ctx $x.Pr $x.Sha 'stopped' -Prefix $x.Prefix; return (& $stop "stopped at $($x.Pr)") }
-        Set-MergeItem $Ctx $x.Pr $x.Sha 'merged' -Prefix $x.Prefix
+        $ms = $m.MergeSha
+        if (-not $ms) { $after = Get-PullRequest $Ctx $x.Pr; $ms = "$($after.merge_commit_sha)" }
+        Set-MergeItem $Ctx $x.Pr $x.Sha 'merged' -Prefix $x.Prefix -MergeSha $ms
+        if ($ms -notmatch '^[0-9a-f]{40}$') { return (& $stop "the merge commit of $($x.Pr) is unknown, so main cannot be checked against it") }
     }
     if ($Ctx.WhatIf) { Write-MergeLog $Ctx "WHATIF train $train would land $($todo.Count) PR(s)"; return $true }
     if ($null -eq (Invoke-GitRead @('fetch', '-q', 'origin', $Ctx.BaseBranch))) { return (& $stop 'final fetch failed') }

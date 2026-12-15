@@ -104,9 +104,12 @@ The decision for one PR is made on the exact reviewed head, in this order. The f
 | Plans queue: files answer failed or empty | Wait (5 in a row: stop) |
 | Plans queue: a file outside `docs/plans/` (a renamed file counts both its new and its old path) | Stop |
 | Compare with main failed or unparsable (single PR and chain) | Wait (5 in a row: stop) |
-| Behind main, and main moved outside `-AllowedOnMain` (single PR and chain) | Update the branch, see below |
+| Behind main, and main moved outside `-AllowedOnMain` (single PR and chain), with the review-thread query failed or fewer threads read than `totalCount` | Wait (5 in a row: stop); no update commit is pushed |
+| Behind main, and main moved outside `-AllowedOnMain` (single PR and chain), with one or more unresolved review threads | Stop; no update commit is pushed |
+| Behind main, and main moved outside `-AllowedOnMain` (single PR and chain), threads clear | Update the branch, see below |
 | Review-thread query failed, or fewer threads read than `totalCount` | Wait (5 in a row: stop) |
 | One or more unresolved review threads | Stop |
+| Landing only: `mergeable_state` is `blocked` or `dirty` | Stop |
 | None of the above | Merge, squash, pinned to the reviewed head |
 
 Two holes of the old scripts are closed:
@@ -118,6 +121,7 @@ Other details:
 
 - Review threads are read page by page with a cursor, and check runs and PR files are paged too. A count that does not reach `totalCount` (or `total_count`) fails closed.
 - The train mode (`land-merge-train.ps1`) skips the compare-with-main step, because the train's own CI covered the combination; it checks main's movement itself (see [section 5](#5-the-state-file)).
+- For a PR behind main the review threads are checked before `update-branch`: an unresolved thread stops it, a failed thread query waits, and no update commit is pushed to a branch the threads would block anyway.
 - Update with main (`update-branch`): the call is pinned to the reviewed head and is accepted only if the new head is a merge commit whose first parent is the reviewed head and whose second parent is on the base branch. At most 5 updates per PR. The plans queue never updates.
 - The merge call counts as success only when the call succeeded and its answer text contains `"merged": true` (the text is matched, not parsed as JSON, because error output may be mixed into it).
 
@@ -132,10 +136,13 @@ Other details:
   "startedUtc": "2026-12-14T20:00:00.0000000Z",
   "heartbeatUtc": "2026-12-14T20:03:30.0000000Z",
   "endedUtc": null,
+  "endReason": null,
   "pid": 12345,
-  "items": [ { "pr": 5159, "head": "<40 hex>", "prefix": "a1b2c3d4e", "state": "merged", "atUtc": "2026-12-14T20:01:10.0000000Z" } ]
+  "items": [ { "pr": 5159, "head": "<40 hex>", "prefix": "a1b2c3d4e", "state": "merged", "mergeSha": "<40 hex>", "atUtc": "2026-12-14T20:01:10.0000000Z" } ]
 }
 ```
+
+`endReason` is set when the run ends (together with `endedUtc`): `finished` for a normal end, `timed out` when the run hit its time limit (`-MaxMinutes`). `mergeSha` is the sha of the squash commit that the merge produced; a landing records it for every PR it merged (see below).
 
 The `context` field names the job the file belongs to: `chain`, `plans`, `wg` (`merge-when-green`) or `land:<name>:<runId>:<base>` (a landing). A state file of another context is refused with an error, so a reused file can never count as a resume of another job. Each item carries `prefix`, the queue prefix it was read from. There is one item per PR and prefix; its `head` is updated when `update-branch` moves the head, so the item stays findable.
 
@@ -153,11 +160,18 @@ Behaviour to know:
 - The heartbeat is written at least every minute while waiting (the wait sleeps in slices of at most 30 seconds).
 - **Resume** by starting the same command with the same file: finished items are skipped. This applies to the chain, the plans queue and the landing; `merge-when-green` always re-evaluates its PR.
 - For `skipped` items (and a PR unreadable 5 times) the `head` field holds the queue prefix, not 40 hex.
-- `merge-chain.ps1 -StateFile <file> -Status` prints `running`, `finished`, `dead run` or `no state`, then the items. It prints `dead run` and exits with code 2 when the run has not ended and the heartbeat is older than 10 minutes.
+- `merge-chain.ps1 -StateFile <file> -Status` prints `running`, `finished`, `timed out` (the run ended with `endReason` `timed out`), `dead run` or `no state`, then the items. It prints `dead run` and exits with code 2 when the run has not ended and the heartbeat is older than 10 minutes.
 - A second start is refused while another live process owns the file (its pid is alive, the run has not ended and the heartbeat is under 10 minutes old); under `-WhatIf` this check is skipped.
 - An unreadable or wrong-version state file stops the run with an error and is never overwritten.
-- `land-merge-train.ps1` on resume (when some item is already `merged`) allows main to differ in the files the train itself touches, because the PRs already landed changed main. It also verifies every PR that is not yet merged again in full, even a `stopped` one.
-- Before it merges anything, `land-merge-train.ps1` requires: the CI run `-RunId` is completed and successful on the train head, and the train head itself has a successful `ci-result` and no failed check (a green run of some other workflow is not enough).
+- `land-merge-train.ps1` verifies every PR that is not yet merged again in full on resume, even a `stopped` one. A PR that is already merged with its reviewed head and a `merge_commit_sha` (a crash after the merge call, before the state write) is recognised on resume and recorded as `merged` with that sha.
+- Before it merges anything, `land-merge-train.ps1` requires:
+  - `origin` is the repository (`-Repository`);
+  - the CI run `-RunId` is completed and successful on the train head, and it is the run that owns the `ci-result` check run of the train head (the check run's details URL names the run);
+  - the train head itself has a successful `ci-result` and no failed check (a green run of some other workflow is not enough);
+  - each PR has the reviewed head, is in the train, passes the decision rules and has a `mergeable_state` that is not `blocked` or `dirty`;
+  - `ci/<name>` (`-Base` to the train head) holds nothing but the listed PR heads and the `Merge PR <n> into the train` commits of listed PRs.
+- Before every merge call, `land-merge-train.ps1` fetches and requires that main since `-Base` holds only the squash commits recorded for this train's PRs (the item field `mergeSha`) and commits that touch only `-AllowedOnMain` paths. An unknown merge commit or a foreign commit stops the landing, also on resume, so a foreign edit to a file of the train stops a resumed landing.
+- A merge answer without the merge commit sha does not stop the landing at once: the PR's `merge_commit_sha` is used instead. If that is not a 40-hex sha either, the landing stops, because main cannot be checked against the merge.
 - At the end of a landing, main's tree must equal the train's tree, apart from `-AllowedOnMain`; otherwise the script reports "LANDED but main differs from the tested tree".
 
 State, queue and log files belong under `artifacts/` (for example `artifacts/merge/`), which is git-ignored. Never commit them.

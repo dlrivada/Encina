@@ -24,7 +24,7 @@ $script:Mutations = [System.Collections.Generic.List[string]]::new()
 $script:GitCalls = [System.Collections.Generic.List[string]]::new()
 
 function New-Pr([int]$N, [string]$Sha) { @{ number = $N; state = 'open'; merged = $false; draft = $false; head = @{ sha = $Sha; repo = @{ full_name = $repo } }; base = @{ ref = 'main' } } }
-function New-Checks([string[]]$Names = @('build', 'ci-result')) { , @($Names | ForEach-Object { @{ name = $_; status = 'completed'; conclusion = 'success' } }) }
+function New-Checks([string[]]$Names = @('build', 'ci-result')) { , @($Names | ForEach-Object { @{ name = $_; status = 'completed'; conclusion = 'success'; details_url = "https://ci.invalid/actions/runs/77/job/$_" } }) }
 function New-World {
     @{
         Pulls = @{ 100 = (New-Pr 100 $S) }; Checks = @{ $S = (New-Checks) }; Behind = @{ $S = 0 }; Delta = @{}; ParentBehind = @{}; Commits = @{}
@@ -56,7 +56,14 @@ function gh {
     switch -Regex ($p) {
         '^pulls/(\d+)/merge$' {
             $mode = if ($w.MergeFailPr -eq [int]$Matches[1]) { 'notmerged' } else { $w.Merge }
-            if ($mode -eq 'fail') { & $fail } elseif ($mode -eq 'ok') { '{"merged":true}' } else { '{"merged":false,"message":"nope"}' }; return }
+            if ($mode -eq 'ok') {
+                $script:MergeCounter++; $ms = ('{0:x}' -f $script:MergeCounter).PadLeft(40, '0'); $script:Git.MainCommits += $ms
+                if ($w.ForeignAfterMerge) { $fc = 'ee' * 20; $script:Git.MainCommits += $fc; $script:Git.CommitFiles[$fc] = @('src/evil.cs') }
+                if ($w.NoSha) { '{"merged":true}' } else { "{`"merged`":true,`"sha`":`"$ms`"}" }
+            }
+            elseif ($mode -eq 'fail') { & $fail } else { '{"merged":false,"message":"nope"}' }
+            return
+        }
         '^pulls/(\d+)/update-branch$' { if ($w.UpdateTo) { $w.Pulls[[int]$Matches[1]].head.sha = $w.UpdateTo }; '{"message":"queued"}'; return }
         '^pulls/(\d+)/files' { $n = [int]$Matches[1]; if ($null -eq $w.Files[$n]) { & $fail } else { ConvertTo-Json -InputObject @($w.Files[$n] | ForEach-Object { @{ filename = $_ } }) }; return }
         '^pulls/(\d+)$' { $x = $w.Pulls[[int]$Matches[1]]; if ($null -eq $x) { & $fail } else { $x | ConvertTo-Json -Depth 6 }; return }
@@ -79,7 +86,7 @@ function gh {
 }
 
 # ---- fake git ---------------------------------------------------------------------------------------------------
-function New-GitWorld { @{ Train = $TRAIN; Base = '1234567'; Moved = @(); TrainFiles = @('src/a.cs'); Final = @(); InTrain = @($S, $S2, '1234567'); Conflicts = @(); Fetched = @{}; DiffFail = $false; LastFetch = 0 } }
+function New-GitWorld { @{ Train = $TRAIN; Base = '1234567'; MainCommits = @(); CommitFiles = @{}; TrainLog = @('p1 p2|Merge PR 100 into the train', 'p1 p2|Merge PR 101 into the train'); Origin = "https://github.com/$repo.git"; Final = @(); InTrain = @($S, $S2, '1234567'); Conflicts = @(); Fetched = @{}; DiffFail = $false; LastFetch = 0 } }
 function git {
     $a = @($args); $script:GitCalls.Add(($a -join ' ')); $global:LASTEXITCODE = 0
     if ($a[0] -eq '-C') { $a = $a[2..($a.Count - 1)] }
@@ -87,10 +94,11 @@ function git {
     switch ($a[0]) {
         'fetch' { if ($a[-1] -match 'pull/(\d+)/head') { $g.LastFetch = [int]$Matches[1] }; return }
         'rev-parse' { switch ($a[1]) { 'origin/main' { 'mainsha0000000000' } '--show-toplevel' { 'C:/fake' } 'FETCH_HEAD' { $g.Fetched[$g.LastFetch] } default { $g.Train } }; return }
-        'diff' {
-            if ($g.DiffFail) { $global:LASTEXITCODE = 1; return }
-            if ($a[2] -eq $g.Base) { $g.Moved } elseif ($a[2] -eq $g.Train) { $g.Final } else { $g.TrainFiles }; return
-        }
+        'diff' { if ($g.DiffFail) { $global:LASTEXITCODE = 1; return }; $g.Final; return }
+        'rev-list' { if ($g.DiffFail) { $global:LASTEXITCODE = 1; return }; $g.MainCommits; return }
+        'diff-tree' { if ($g.DiffFail) { $global:LASTEXITCODE = 1; return }; $g.CommitFiles[$a[-1]]; return }
+        'log' { $g.TrainLog; return }
+        'remote' { $g.Origin; return }
         'merge-base' { if ($g.InTrain -notcontains $a[2]) { $global:LASTEXITCODE = 1 }; return }
         'merge' { if ($a[1] -ne '--abort' -and $g.Conflicts -contains $a[-1]) { $global:LASTEXITCODE = 1 }; return }
         default { return }
@@ -263,14 +271,20 @@ Test 'plans queue refuses a PR that mixes docs/plans with another path' {
 $script:RunOk = @{ status = 'completed'; conclusion = 'success'; head_sha = $TRAIN }
 function Run-Land($c) { Invoke-LandTrain $c -Name 'train-1' -RunId 77 -Base '1234567' -Items '100:aaaaaaaaa,101:bbbbbbbbb' -RetrySeconds 1 6>$null }
 function New-TrainCase { param([switch]$WhatIf) $c = New-Case -State -WhatIf:$WhatIf; Add-Pr 101 $S2; $script:World.Run = $script:RunOk; $script:World.Checks[$TRAIN] = (New-Checks); $c }
+function New-ResumeCase($first) {
+    $mc = $script:Git.MainCommits; $cf = $script:Git.CommitFiles
+    $c2 = New-Case; $c2.StateFile = $first.StateFile; $script:World = New-World; Add-Pr 101 $S2; $script:World.Run = $script:RunOk; $script:World.Checks[$TRAIN] = (New-Checks)
+    $script:Git.MainCommits = $mc; $script:Git.CommitFiles = $cf; $script:Mutations.Clear(); $c2
+}
 Test 'train lands both PRs in order and the final tree check passes' {
     $c = New-TrainCase; $ok = Run-Land $c; $m = @($script:Mutations | Where-Object { $_ -like 'PUT pulls/*/merge *' })
     $ok -eq $true -and $m.Count -eq 2 -and $m[0] -like '*pulls/100/*' -and $m[1] -like '*pulls/101/*'
 }
 Test 'train: a failed CI run on the train head lands nothing' { $c = New-TrainCase; $script:World.Run = @{ status = 'completed'; conclusion = 'failure'; head_sha = $TRAIN }; (Run-Land $c) -ne $true -and (Merges) -eq 0 }
 Test 'train: a CI run for another head lands nothing' { $c = New-TrainCase; $script:World.Run = @{ status = 'completed'; conclusion = 'success'; head_sha = ('9' * 40) }; (Run-Land $c) -ne $true -and (Merges) -eq 0 }
-Test 'train: main moved outside the allowed paths lands nothing' { $c = New-TrainCase; $script:Git.Moved = @('src/other.cs'); (Run-Land $c) -ne $true -and (Merges) -eq 0 }
-Test 'train: main moved only in docs/plans still lands' { $c = New-TrainCase; $script:Git.Moved = @('docs/plans/p.md'); (Run-Land $c) -eq $true }
+Test 'train: main moved outside the allowed paths lands nothing' { $c = New-TrainCase; $fc = '88' * 20; $script:Git.MainCommits += $fc; $script:Git.CommitFiles[$fc] = @('src/other.cs'); (Run-Land $c) -ne $true -and (Merges) -eq 0 }
+Test 'train: main moved only in docs/plans still lands' { $c = New-TrainCase; $fc = '88' * 20; $script:Git.MainCommits += $fc; $script:Git.CommitFiles[$fc] = @('docs/plans/p.md'); (Run-Land $c) -eq $true }
+Test 'train: an unknown merge commit on main stops it' { $c = New-TrainCase; $fc = '77' * 20; $script:Git.MainCommits += "$fc p1 p2"; (Run-Land $c) -ne $true -and (Merges) -eq 0 }
 Test 'train: a failed git diff is not read as "main did not move"' { $c = New-TrainCase; $script:Git.DiffFail = $true; (Run-Land $c) -ne $true -and (Merges) -eq 0 }
 Test 'train: a PR head that is not in the train lands nothing (even the PRs before it)' { $c = New-TrainCase; $script:Git.InTrain = @($S); (Run-Land $c) -ne $true -and (Merges) -eq 0 }
 Test 'train: HOLE 1: a PR with an empty check list lands nothing' { $c = New-TrainCase; $script:World.Checks[$S2] = @(); (Run-Land $c) -ne $true -and (Merges) -eq 0 }
@@ -279,10 +293,30 @@ Test 'train: a fork PR lands nothing' { $c = New-TrainCase; $script:World.Pulls[
 Test 'train: the final tree differing from the train is reported, not hidden' { $c = New-TrainCase; $script:Git.Final = @('src/surprise.cs'); (Run-Land $c) -ne $true -and ($c.Lines -join "`n") -like '*main differs*' }
 Test 'train: a merge that stops midway is resumed without repeating the merged PR' {
     $c = New-TrainCase; $script:World.MergeFailPr = 101; $first = Run-Land $c; $firstMerged = ($script:Mutations -like 'PUT pulls/100/merge *').Count
-    $sf = $c.StateFile; $c2 = New-Case; $c2.StateFile = $sf; $script:World = New-World; Add-Pr 101 $S2; $script:World.Run = $script:RunOk; $script:World.Checks[$TRAIN] = (New-Checks); $script:Mutations.Clear()
-    $c2.Now = { $script:Clock }; $script:Git.Moved = @('src/a.cs'); $second = Run-Land $c2
+    $c2 = New-ResumeCase $c; $second = Run-Land $c2
     $first -ne $true -and $firstMerged -eq 1 -and $second -eq $true -and (Merges) -eq 1 -and ($script:Mutations -like 'PUT pulls/101/merge *').Count -eq 1
 }
+Test 'train: on resume a foreign edit to a file of the train stops it' {
+    $c = New-TrainCase; $script:World.MergeFailPr = 101; [void](Run-Land $c)
+    $c2 = New-ResumeCase $c; $fc = '99' * 20; $script:Git.MainCommits += $fc; $script:Git.CommitFiles[$fc] = @('src/a.cs')
+    (Run-Land $c2) -ne $true -and (Merges) -eq 0
+}
+Test 'train: main moving between two merges stops before the second' { $c = New-TrainCase; $script:World.ForeignAfterMerge = $true; (Run-Land $c) -ne $true -and (Merges) -eq 1 }
+Test 'train: a commit on ci/<name> that belongs to no PR refuses before the first merge' { $c = New-TrainCase; $script:Git.TrainLog += 'p1|sneaky commit'; (Run-Land $c) -ne $true -and (Merges) -eq 0 }
+Test 'train: a merge commit of a PR outside the list refuses before the first merge' { $c = New-TrainCase; $script:Git.TrainLog += 'p1 p2|Merge PR 999 into the train'; (Run-Land $c) -ne $true -and (Merges) -eq 0 }
+Test 'train: a crash between the merge call and the state write is recognised on resume' {
+    $c = New-TrainCase; $mc = 'c' * 40; $script:World.Pulls[100].state = 'closed'; $script:World.Pulls[100].merged = $true; $script:World.Pulls[100].merge_commit_sha = $mc
+    $script:Git.MainCommits += $mc; $script:Git.CommitFiles[$mc] = @('src/a.cs')
+    (Run-Land $c) -eq $true -and (Merges) -eq 1 -and ($script:Mutations -like 'PUT pulls/101/merge *').Count -eq 1
+}
+Test 'train: a closed, unmerged PR stops the landing' { $c = New-TrainCase; $script:World.Pulls[100].state = 'closed'; (Run-Land $c) -ne $true -and (Merges) -eq 0 }
+Test 'train: an origin that is not the repository stops it' { $c = New-TrainCase; $script:Git.Origin = 'https://example.invalid/other/repo.git'; (Run-Land $c) -ne $true -and (Merges) -eq 0 }
+Test 'train: a run that does not own the ci-result of the train head stops it' { $c = New-TrainCase; $script:World.Run = $script:RunOk; [void](New-Checks); $script:World.Checks[$TRAIN] = @(@{ name = 'ci-result'; status = 'completed'; conclusion = 'success'; details_url = 'https://ci.invalid/actions/runs/5/job/x' }); (Run-Land $c) -ne $true -and (Merges) -eq 0 }
+Test 'train: a PR whose mergeable_state is blocked or dirty stops it' {
+    $c = New-TrainCase; $script:World.Pulls[101].mergeable_state = 'dirty'; $a = (Run-Land $c) -ne $true -and (Merges) -eq 0
+    $c = New-TrainCase; $script:World.Pulls[100].mergeable_state = 'blocked'; $a -and (Run-Land $c) -ne $true -and (Merges) -eq 0
+}
+Test 'train: a merge answer without the merge commit stops it' { $c = New-TrainCase; $script:World.NoSha = $true; (Run-Land $c) -ne $true -and (Merges) -eq 1 }
 Test 'train: a base that is not an ancestor of the train lands nothing' { $c = New-TrainCase; $script:Git.InTrain = @($S, $S2); (Run-Land $c) -ne $true -and (Merges) -eq 0 }
 Test 'train: a base that is not a commit sha is refused' { $c = New-TrainCase; $threw = $false; try { [void](Invoke-LandTrain $c -Name 'train-1' -RunId 77 -Base 'main' -Items '100:aaaaaaaaa') } catch { $threw = $true }; $threw -and (Merges) -eq 0 }
 Test 'train: a green run without a successful ci-result on the train head lands nothing' { $c = New-TrainCase; $script:World.Checks[$TRAIN] = (New-Checks @('build')); (Run-Land $c) -ne $true -and (Merges) -eq 0 }
