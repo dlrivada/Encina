@@ -518,7 +518,10 @@ function Test-SettledVsDilemma($L, $Section, $DesignSection) {
     foreach ($c in $choices) {
         $cls = if ([string]::IsNullOrWhiteSpace($c.Class)) { '' } else { ($c.Class -split '[\s:(\-]')[0].ToLowerInvariant() }
         if ($cls -notin 'settled', 'trivial' -or [string]::IsNullOrWhiteSpace($c.SettledBy)) { continue }
-        foreach ($m in [regex]::Matches($c.SettledBy, '\b(?:Dilemma\s+|D)(\d{1,3})\b')) {
+        # 'Dilemma 2' always; a bare 'D2' only when the citation names no ADR, SPEC, DEC or issue (there 'D4'
+        # is that source's own decision id, as in 'ADR-054 D4').
+        $idPattern = if ($c.SettledBy -match '(?i)\bADR-?\d+|\bSPEC-\d+|\bDEC-\d+|#\d+') { '\bDilemma\s+(\d{1,3})\b' } else { '\b(?:Dilemma\s+|D)(\d{1,3})\b' }
+        foreach ($m in [regex]::Matches($c.SettledBy, $idPattern, 'IgnoreCase')) {
             $n = [int]$m.Groups[1].Value
             $target = $choices | Where-Object { $_.Number -eq $n } | Select-Object -First 1
             if ($null -eq $target) { continue }
@@ -544,7 +547,7 @@ function Test-PrFiles($L, [bool]$IsNew) {
     $table = $null
     foreach ($t in (Get-Tables $L 0 ($L.Count - 1))) {
         $h = @($t.Header | ForEach-Object { Format-Key $_ })
-        if (($h -contains 'pr') -and ($h -contains 'files') -and ($h -contains 'lines')) { $table = $t; break }
+        if (($h -contains 'pr') -and ($h -contains 'files') -and (@($h | Where-Object { $_ -like 'lines*' }).Count -gt 0)) { $table = $t; break }
     }
     if ($null -eq $table) {
         if ($IsNew) {
@@ -554,14 +557,18 @@ function Test-PrFiles($L, [bool]$IsNew) {
         return $gaps
     }
     $h = @($table.Header | ForEach-Object { Format-Key $_ })
-    $ip = $h.IndexOf('pr'); $if = $h.IndexOf('files'); $il = $h.IndexOf('lines')
+    $ip = $h.IndexOf('pr'); $if = $h.IndexOf('files'); $il = 0
+    for ($k = 0; $k -lt $h.Count; $k++) { if ($h[$k] -like 'lines*') { $il = $k; break } }
     $exception = (@($L | Where-Object { $_.Kind -eq 'text' -and $_.Text -match 'size-exception-approved' }).Count -gt 0)
     foreach ($r in $table.Rows) {
         $cells = @($r.Cells) + @(1..([Math]::Max(0, $h.Count - @($r.Cells).Count)) | ForEach-Object { '' })
         $pr = $cells[$ip]
+        # A total or summary row is not a pull request.
+        if ((Format-Key $pr) -match '^(total|sum|grand)') { continue }
         $paths = @([regex]::Matches($cells[$if], '`([^`]+)`') | ForEach-Object { $_.Groups[1].Value.Trim() } | Sort-Object -Unique)
         if ($paths.Count -eq 0) {
-            $gaps.Add((New-Gap 'pr-files' $r.Line "PR table row '$pr' lists no backticked file paths in the Files column"))
+            # Existing plans laid the table out as counts or prose; only a new plan is held to the path list.
+            if ($IsNew) { $gaps.Add((New-Gap 'pr-files' $r.Line "PR table row '$pr' lists no backticked file paths in the Files column")) }
         }
         elseif ($paths.Count -gt $MaxPrFiles -and -not $exception) {
             $gaps.Add((New-Gap 'pr-files' $r.Line "PR table row '$pr' lists $($paths.Count) distinct files; the limit is $MaxPrFiles (AGENTS.md section 11; the csproj, DI registration, PublicAPI, coverage manifest, tests, docs and plan count too). Split the PR or name size-exception-approved"))
@@ -572,7 +579,7 @@ function Test-PrFiles($L, [bool]$IsNew) {
                 $gaps.Add((New-Gap 'pr-files' $r.Line "PR table row '$pr' declares $lines lines; the limit is $MaxPrLines (AGENTS.md section 11). Split the PR or name size-exception-approved"))
             }
         }
-        else {
+        elseif ($IsNew) {
             $gaps.Add((New-Gap 'pr-files' $r.Line "PR table row '$pr' declares no line count in the Lines column"))
         }
     }
@@ -768,6 +775,7 @@ function Test-Issue([string]$FileName) {
 
 function Test-Plan([string]$File, [switch]$SkipIssue, [switch]$Draft, [switch]$New) {
     $script:PrTableMissing = $false
+    $script:LegacyFindings = 0
     $name = Split-Path -Leaf $File
     $gaps = [System.Collections.Generic.List[object]]::new()
     foreach ($g in (Test-FileName $name)) { $gaps.Add($g) }
@@ -788,9 +796,13 @@ function Test-Plan([string]$File, [switch]$SkipIssue, [switch]$Draft, [switch]$N
         if ($null -ne $sec) { foreach ($g in (& $c.Fn $L $sec)) { $gaps.Add($g) } }
     }
     # These two run under -Draft too: CI always passes -Draft.
-    foreach ($g in (Test-PrFiles $L ([bool]$New))) { $gaps.Add($g) }
+    # A plan that already exists is never made to fail by them (about 25 merged plans cite a pending Dilemma or
+    # exceed the split limits): its findings are counted as notices; a plan added by the pull request fails.
     $dsec = Find-Section $sections 'Design Choices'
-    foreach ($g in (Test-SettledVsDilemma $L (Find-Section $sections 'Maintainer Decisions') $dsec)) { $gaps.Add($g) }
+    $newChecks = @(Test-PrFiles $L ([bool]$New)) + @(Test-SettledVsDilemma $L (Find-Section $sections 'Maintainer Decisions') $dsec)
+    foreach ($g in $newChecks) {
+        if ($New) { $gaps.Add($g) } else { $script:LegacyFindings++ }
+    }
     if (-not $Draft) {
         foreach ($g in (Test-Decisions $L (Find-Section $sections 'Maintainer Decisions') $dsec)) { $gaps.Add($g) }
     }
@@ -809,6 +821,7 @@ function Invoke-PlanFiles([string[]]$Files) {
     $exempt = 0
     $passed = 0
     $noTable = 0
+    $legacy = 0
     foreach ($f in $Files) {
         $name = Split-Path -Leaf $f
         if (-not $NoExempt -and (Test-IsExempt $name)) {
@@ -822,9 +835,14 @@ function Invoke-PlanFiles([string[]]$Files) {
             $noTable++
             if (-not $All) { Write-Output "NOTICE $name has no PR | Files | Lines table (not a gap: the plan already existed)" }
         }
+        if ($script:LegacyFindings -gt 0) {
+            $legacy++
+            if (-not $All) { Write-Output "NOTICE $name has $($script:LegacyFindings) pr-files or settled-pending finding(s) (not a gap: the plan already existed)" }
+        }
         if ($gaps.Count -eq 0) { Write-Output "PASS $name"; $passed++ }
         else { Write-Gaps $name $gaps; Write-Output "FAIL $name ($($gaps.Count) gap(s))"; $failed++ }
     }
+    Write-Output "NOTICE $legacy plan(s) already carry pr-files or settled-pending findings (a notice only; a plan added by the pull request fails on them)"
     Write-Output "NOTICE $noTable plan(s) carry no PR | Files | Lines table (a notice only; a plan added by the pull request must have it)"
     Write-Output "SUMMARY $($Files.Count) plan(s): $passed pass, $exempt exempt, $failed fail"
     $script:Failures = $failed
@@ -871,7 +889,10 @@ function Invoke-SelfTest {
         @{ File = 'pass-mixed-implementation-plan-1.md'; Fails = @('pr-files'); New = $true }
         @{ File = 'pass-settled-cites-decided-dilemma-implementation-plan-1.md'; Fails = @(); Draft = $true }
         @{ File = 'pass-settled-cites-decided-dilemma-implementation-plan-1.md'; Fails = @() }
-        @{ File = 'fail-settled-cites-pending-dilemma-implementation-plan-1.md'; Fails = @('settled-pending'); Draft = $true }
+        @{ File = 'fail-settled-cites-pending-dilemma-implementation-plan-1.md'; Fails = @('pr-files', 'settled-pending'); Draft = $true; New = $true }   # no PR table: a new plan needs it too
+        # An existing plan is never made to fail by the two checks: notices only.
+        @{ File = 'fail-settled-cites-pending-dilemma-implementation-plan-1.md'; Fails = @(); Draft = $true }
+        @{ File = 'fail-pr-files-over-limit-implementation-plan-1.md'; Fails = @(); Draft = $true }
     )
     $bad = 0
     foreach ($c in $cases) {
@@ -941,7 +962,7 @@ else {
         if ($LASTEXITCODE -ne 0) { Stop-Usage "base ref '$BaseRef' not found (fetch it: git fetch origin main)" }
         $base = 'main'
     }
-    $script:AddedPlans = @(git -C $repoRoot diff --name-only --diff-filter=A "$base...HEAD" -- docs/plans | ForEach-Object { Split-Path -Leaf $_ })
+    $script:AddedPlans = @(git -C $repoRoot diff --name-only --no-renames --diff-filter=A "$base...HEAD" -- docs/plans | ForEach-Object { Split-Path -Leaf $_ })
     $names = @(git -C $repoRoot diff --name-only --diff-filter=ACMR "$base...HEAD" -- docs/plans)
     $files = @($names | Where-Object { $_ -match '^docs/plans/[^/]*-implementation-plan-[^/]*\.md$' } |
             ForEach-Object { Join-Path $repoRoot $_ } | Where-Object { Test-Path -LiteralPath $_ })
