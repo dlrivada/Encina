@@ -36,7 +36,7 @@ function Test-IsNumber($Value) {
 }
 
 function Test-StateSchema($S) {
-    $allowed = 'schema', 'date', 'budget', 'openPrs', 'fronts', 'pendingDecisions', 'fragments', 'fragmentMaxAgeDays'
+    $allowed = 'schema', 'date', 'budget', 'openPrs', 'fronts', 'pendingDecisions', 'fragments', 'fragmentMaxAgeDays', 'stateLine', 'lanes'
     foreach ($p in $S.PSObject.Properties.Name) {
         if ($p -notin $allowed) { throw "state: unknown key '$p' (the state file holds only data; allowed: $($allowed -join ', '))" }
     }
@@ -47,6 +47,7 @@ function Test-StateSchema($S) {
     foreach ($b in 'weeklyPercentStart', 'capPercent', 'stopPercent') {
         if ($null -eq $S.budget.PSObject.Properties[$b] -or -not (Test-IsNumber $S.budget.$b) -or $S.budget.$b -lt 0 -or $S.budget.$b -gt 100) { throw "state: budget.$b must be a number from 0 to 100" }
     }
+    if ($S.budget.capPercent -lt $S.budget.stopPercent) { throw "state: budget.capPercent ($($S.budget.capPercent)) is below budget.stopPercent ($($S.budget.stopPercent)); the stop order lies below the cap" }
     foreach ($pr in @($S.openPrs)) {
         if (-not (Test-IsInt $pr.number) -or $pr.number -lt 1 -or -not (Test-IsText $pr.head) -or $pr.head.Contains([char]96) -or -not (Test-IsText $pr.waitsFor)) {
             throw "state: every openPrs entry needs number (positive integer), head (text without a backtick) and waitsFor (text)"
@@ -55,6 +56,15 @@ function Test-StateSchema($S) {
     foreach ($f in @($S.fronts)) {
         if (-not (Test-IsText $f.name) -or -not (Test-IsInt $f.issue) -or $f.issue -lt 1 -or -not (Test-IsText $f.status)) {
             throw "state: every fronts entry needs name (text), issue (positive integer) and status (text)"
+        }
+    }
+    if ($null -ne $S.PSObject.Properties['stateLine'] -and -not (Test-IsText $S.stateLine)) { throw "state: stateLine must be one line of text" }
+    if ($null -ne $S.PSObject.Properties['lanes']) {
+        foreach ($l in @($S.lanes)) {
+            if (-not (Test-IsText $l.name) -or -not (Test-IsText $l.status) -or -not (Test-IsText $l.next) -or
+                "$($l.name)$($l.status)$($l.next)".Contains('|')) {
+                throw "state: every lanes entry needs name, status and next (one line of text each, without a pipe)"
+            }
         }
     }
     foreach ($d in @($S.pendingDecisions)) {
@@ -76,8 +86,18 @@ function Test-UnderPath([string]$Path, [string]$Folder) {
     return $p.StartsWith($f, [StringComparison]::OrdinalIgnoreCase)
 }
 
+# Private means outside the repository, or inside it but git-ignored and not tracked (decided by git, not by a folder name).
+function Test-IsPrivatePath([string]$Path) {
+    if (-not (Test-UnderPath $Path $root)) { return $true }
+    & git -C $root check-ignore -q -- $Path 2>$null
+    if ($LASTEXITCODE -ne 0) { return $false }
+    & git -C $root ls-files --error-unmatch -- $Path 2>$null | Out-Null
+    return ($LASTEXITCODE -ne 0)
+}
+
 try {
-    $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
+    $root =[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
+    if ($root -match '[\\/]\.claude[\\/]worktrees[\\/]') { throw "run the generator from the main checkout, not from a worktree: the reaper deletes worktrees together with their artifacts folder" }
     $allowedOut = Join-Path (Join-Path $root 'artifacts') 'handoff'
     if (-not $OutDir) { $OutDir = $allowedOut }
     $outFull = [IO.Path]::GetFullPath($OutDir)
@@ -86,12 +106,15 @@ try {
     if (-not (Test-Path -LiteralPath $State -PathType Leaf)) { throw "state file not found: $State" }
     $stateFull = (Resolve-Path -LiteralPath $State).ProviderPath
     $stateDir = Split-Path -Parent $stateFull
-    $s = Get-Content -LiteralPath $stateFull -Raw | ConvertFrom-Json
+    if (-not (Test-IsPrivatePath $stateFull)) { throw "state file '$stateFull' lies inside the repository and is tracked or not git-ignored; keep it outside tracked folders" }
+    $s =Get-Content -LiteralPath $stateFull -Raw | ConvertFrom-Json
     Test-StateSchema $s
 
     if ($s.date -is [datetime] -and $s.date.TimeOfDay.Ticks -ne 0) { throw "state: date must be a plain yyyy-MM-dd day, not a date with a time" }
     $day = if ($Date) { $Date } elseif ($s.date -is [datetime]) { $s.date.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture) } else { [string]$s.date }
     if ($day -notmatch '^\d{4}-\d{2}-\d{2}$') { throw "date '$day' is not yyyy-MM-dd" }
+    $stateDay = if ($s.date -is [datetime]) { $s.date.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture) } else { [string]$s.date }
+    if ($stateDay -ne $day) { Write-Warning "-Date $day differs from the date in the state file ($stateDay); check the state is for this day" }
     $parsed = [datetime]::MinValue
     if (-not [datetime]::TryParseExact($day, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture, 'None', [ref]$parsed)) { throw "date '$day' is not a real date" }
 
@@ -117,6 +140,8 @@ try {
         budget            = "Weekly budget: started at $($s.budget.weeklyPercentStart)%, cap $($s.budget.capPercent)%, stop at $($s.budget.stopPercent)%."
         open_prs          = $(if (@($s.openPrs).Count -eq 0) { '- none' } else { (@($s.openPrs) | ForEach-Object { "- #$($_.number) (head $([char]96)$($_.head)$([char]96)): waits for $($_.waitsFor)" }) -join "`n" })
         fronts            = $(if (@($s.fronts).Count -eq 0) { '- none' } else { (@($s.fronts) | ForEach-Object { "- $($_.name) (#$($_.issue)): $($_.status)" }) -join "`n" })
+        state_line        = $(if ($null -ne $s.PSObject.Properties['stateLine']) { [string]$s.stateLine } else { '' })
+        lanes             = $(if ($null -eq $s.PSObject.Properties['lanes'] -or @($s.lanes).Count -eq 0) { '- none' } else { ((@('| Lane | Status | Next |', '| --- | --- | --- |') + @($s.lanes | ForEach-Object { "| $($_.name) | $($_.status) | $($_.next) |" })) -join "`n") })
         pending_decisions = $(if (@($s.pendingDecisions).Count -eq 0) { '- none' } else { (@($s.pendingDecisions) | ForEach-Object { "- #$_" }) -join "`n" })
     }
 
@@ -129,8 +154,8 @@ try {
         $path = if ([IO.Path]::IsPathRooted($raw)) { $raw } else { Join-Path $stateDir $raw }
         $path = [IO.Path]::GetFullPath($path)
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "include '$Key': fragment file not found: $path" }
-        if ((Test-UnderPath $path $root) -and -not (Test-UnderPath $path (Join-Path $root 'artifacts'))) {
-            throw "include '$Key': fragment '$path' lies inside the repository outside the artifacts folder; private text must stay outside tracked folders"
+        if (-not (Test-IsPrivatePath $path)) {
+            throw "include '$Key': fragment '$path' lies inside the repository and is tracked or not git-ignored; private text must stay outside tracked folders"
         }
         $ageDays = [int][math]::Floor(([datetime]::UtcNow - (Get-Item -LiteralPath $path).LastWriteTimeUtc).TotalDays)
         if ($ageDays -gt $maxAge) { Write-Warning "fragment '$Key' ($path) was last written $ageDays days ago (limit $maxAge); check it is not stale" }
@@ -194,16 +219,29 @@ try {
         Remove-Item -LiteralPath ($targets.Keys | Select-Object -First 2 | ForEach-Object { "$_.tmp" }) -Force -ErrorAction SilentlyContinue
         throw
     }
-    foreach ($path in $targets.Keys) {
-        if (Test-Path -LiteralPath $path) {
-            # Never overwrite an earlier backup: use the first free .bak, .bak1, .bak2, ...
-            $bak = "$path.bak"; $i = 0
-            while (Test-Path -LiteralPath $bak) { $i++; $bak = "$path.bak$i" }
-            Copy-Item -LiteralPath $path -Destination $bak
+    $done = @()
+    try {
+        foreach ($path in $targets.Keys) {
+            $bak = $null
+            if (Test-Path -LiteralPath $path) {
+                # Never overwrite an earlier backup: use the first free .bak, .bak1, .bak2, ...
+                $bak = "$path.bak"; $i = 0
+                while (Test-Path -LiteralPath $bak) { $i++; $bak = "$path.bak$i" }
+                Copy-Item -LiteralPath $path -Destination $bak
+            }
+            Move-Item -LiteralPath "$path.tmp" -Destination $path -Force
+            $done += , @($path, $bak)
         }
-        Move-Item -LiteralPath "$path.tmp" -Destination $path -Force
-        Write-Host "wrote $path"
     }
+    catch {
+        # Roll back: restore the files already replaced and drop the staged ones.
+        foreach ($d in $done) {
+            if ($d[1]) { Move-Item -LiteralPath $d[1] -Destination $d[0] -Force } else { Remove-Item -LiteralPath $d[0] -Force }
+        }
+        foreach ($path in $targets.Keys) { Remove-Item -LiteralPath "$path.tmp" -Force -ErrorAction SilentlyContinue }
+        throw
+    }
+    foreach ($path in $targets.Keys) { Write-Host "wrote $path" }
     exit 0
 }
 catch {

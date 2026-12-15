@@ -6,6 +6,8 @@
 
 This session starts on {{date}}. Read this prompt and the handoff note of the previous session, then continue from where it stopped.
 
+{{include: opening}}
+
 ## Role
 
 {{include: role}}
@@ -50,6 +52,20 @@ This session starts on {{date}}. Read this prompt and the handoff note of the pr
 <!-- part: note -->
 # Handoff note for {{date}}
 
+{{state_line}}
+
+## Budget
+
+{{budget}}
+
+## Standing instructions from the maintainer
+
+{{include: standing}}
+
+## First actions
+
+{{include: first_actions}}
+
 ## Open pull requests
 
 {{open_prs}}
@@ -61,6 +77,14 @@ This session starts on {{date}}. Read this prompt and the handoff note of the pr
 ## Decisions pending
 
 {{pending_decisions}}
+
+## Lanes
+
+{{lanes}}
+
+## Board and reports
+
+{{include: board}}
 
 ## Notes for the next session
 

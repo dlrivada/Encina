@@ -24,7 +24,9 @@ try {
     $bin = Join-Path $root 'tools/ai/handoff'
     $out = Join-Path $root 'artifacts/handoff'
     $priv = Join-Path $tmp 'private'
-    New-Item -ItemType Directory -Force -Path $bin, $priv | Out-Null
+    New-Item -ItemType Directory -Force -Path $bin, $priv, (Join-Path $root 'artifacts') | Out-Null
+    & git init -q -b main $root 2>&1 | Out-Null
+    Write-Fixture (Join-Path $root '.gitignore') ("artifacts" + "/`n")
     Copy-Item (Join-Path $src 'new-handoff.ps1') $bin
     Copy-Item (Join-Path $src 'handoff-template.md') $bin
     $gen = Join-Path $bin 'new-handoff.ps1'
@@ -158,6 +160,48 @@ try {
     $r = Invoke-Gen @('-State', $st, '-Date', '2026-13-45')
     Assert-That ($r.Code -ne 0 -and $r.Text -match 'date') 'an invalid date fails the run'
 
+    # 8b. Privacy is decided by git (ignored and untracked), the budget order, the date warning, the worktree refusal.
+    Write-Host 'git-based privacy, budget, date warning, worktree'
+    Copy-Item $st (Join-Path $root 'tools/state-inside.json')
+    $r = Invoke-Gen @('-State', (Join-Path $root 'tools/state-inside.json'))
+    Assert-That ($r.Code -ne 0 -and $r.Text -match 'state file .* inside the repository') 'a state file inside a tracked folder is refused'
+    $art = Join-Path $root 'artifacts'
+    Write-Fixture (Join-Path $art 'ok.md') "OK`n"
+    $stIgnored = New-State @{ role = (Join-Path $art 'ok.md'); extra = (Join-Path $art 'ok.md') }
+    Copy-Item $stIgnored (Join-Path $art 'state-ok.json') -Force
+    Clear-Out
+    $r = Invoke-Gen @('-State', (Join-Path $art 'state-ok.json'))
+    Assert-That ($r.Code -eq 0) "a git-ignored state file and fragments inside the repository are accepted (got $($r.Code): $($r.Text))"
+    Write-Fixture (Join-Path $art 'forced.md') "FORCED`n"
+    & git -C $root add -f (Join-Path $art 'forced.md') 2>&1 | Out-Null
+    $stForced = New-State @{ role = (Join-Path $art 'forced.md'); extra = (Join-Path $priv 'extra.md') }
+    $r = Invoke-Gen @('-State', $stForced)
+    Assert-That ($r.Code -ne 0 -and $r.Text -match 'tracked or not git-ignored') 'a force-added file under artifacts is refused as a fragment'
+    $stBudget = New-State @{ role = (Join-Path $priv 'role.md'); extra = (Join-Path $priv 'extra.md') } @{ budget = @{ weeklyPercentStart = 40; capPercent = 50; stopPercent = 53 } }
+    $r = Invoke-Gen @('-State', $stBudget)
+    Assert-That ($r.Code -ne 0 -and $r.Text -match 'capPercent .* below budget.stopPercent') 'capPercent below stopPercent is rejected'
+    Clear-Out
+    $r = Invoke-Gen @('-State', $st, '-Date', '2026-12-17')
+    Assert-That ($r.Code -eq 0 -and $r.Text -match 'differs from the date in the state file') '-Date different from the state date warns'
+    $wtBin = Join-Path $tmp 'wt/.claude/worktrees/x/tools/ai/handoff'
+    New-Item -ItemType Directory -Force -Path $wtBin | Out-Null
+    Copy-Item (Join-Path $bin 'new-handoff.ps1') $wtBin
+    Copy-Item (Join-Path $bin 'handoff-template.md') $wtBin
+    $o = & pwsh -NoProfile -File (Join-Path $wtBin 'new-handoff.ps1') -State $st 2>&1
+    Assert-That ($LASTEXITCODE -ne 0 -and (($o | ForEach-Object { "$_" }) -join "`n") -match 'not from a worktree') 'running from a worktree is refused'
+
+    # Rollback: when the second replacement fails, the first file is restored (needs an exclusive lock: Windows only).
+    if ($IsWindows) {
+        Clear-Out
+        $null = Invoke-Gen @('-State', $st)
+        Write-Fixture "$out/prompt-2026-12-16.md" "KEEP1`n"
+        $lock = [IO.File]::Open("$out/next-session-2026-12-16.md", 'Open', 'Read', 'None')
+        try { $r = Invoke-Gen @('-State', $st, '-Force') } finally { $lock.Dispose() }
+        Assert-That ($r.Code -ne 0) 'a failing second replacement fails the run'
+        Assert-That ((Read-Fixture "$out/prompt-2026-12-16.md") -ceq "KEEP1`n") 'the first file is rolled back to its previous content'
+        Assert-That (@(Get-ChildItem $out -Filter '*.tmp').Count -eq 0) 'no staged .tmp file is left behind'
+    }
+
     # 9. The real template renders from the committed example state with fixture fragments.
     Write-Host 'real template and example state'
     Write-Fixture $tplPath $realTemplate
@@ -179,6 +223,8 @@ try {
         Assert-That ($pt -match $stamp -and $nt -match $stamp) 'both outputs start with the template version stamp'
         Assert-That ($pt -notmatch '\{\{[a-z]' -and $nt -notmatch '\{\{[a-z]') 'no placeholder is left in the outputs'
         Assert-That ($pt -match '#1001' -and $pt -match '#1002') 'state values reach the prompt'
+        Assert-That ($nt -match '(?m)^\| Lane \| Status \| Next \|$' -and $nt -match '(?m)^\| example-lane \| stopped \| #1003, #1004 \|$') 'the lanes table is rendered in the note'
+        Assert-That ($nt -match 'State at the orderly stop') 'stateLine reaches the note'
     }
 
     # 10. No personal data in the committed files: no e-mail address, no handle mention other than the bot, no artifacts path
