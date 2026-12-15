@@ -34,6 +34,11 @@ rule. The collector is `tools/ai/retro/collect-weekly.ps1`; its sources, limits 
 5. Hand the record's `automate` rows to the `open-issue` skill and keep the `rule` and `discard` rows in the record. The week
    is done when no pattern is `pending`.
 
+Privacy: the output keeps only hook names and normalised denial messages (local absolute paths are replaced, ledger task text is
+not copied), but review a pattern key before it goes into a public issue or a committed file: it is derived from local
+transcripts and must carry no name, handle, e-mail address or private project name. Run `git fetch origin` before the collector
+so `-Ref` is current; the output records the sha and date of the ref it read.
+
 ## The three outcomes
 
 Every pattern gets one, never two and never none.

@@ -22,7 +22,9 @@ Set-Content -LiteralPath "$tr\s1.jsonl" -Encoding utf8 -Value @(
     (New-ResultLine '2026-12-10T09:00:00.000Z' 't3' $hookB)
     (New-ResultLine '2026-12-05T09:00:00.000Z' 't4' ($hookA + '789 must state its size.'))
     (New-ResultLine '2026-12-11T09:00:00.000Z' 't5' 'PreToolUse:Bash hook error: [pwsh x.ps1]: crashed with a stack trace')
-    (New-ResultLine '2026-12-11T10:00:00.000Z' 't7' ($hookA + '1 mentioned in output.') $false))
+    (New-ResultLine '2026-12-11T10:00:00.000Z' 't7' ($hookA + '1 mentioned in output.') $false)
+    (New-ResultLine '2026-12-11T11:00:00.000Z' 't8' 'PreToolUse:Write hook error: [pwsh -File "$CLAUDE_PROJECT_DIR/.claude/hooks/path-hook.ps1"]: Blocked: cannot write C:\Users\someone\repo\a.cs or /home/someone/b.cs or $w\tools\c.ps1 or ~/d.txt here')
+    '{this is not json, hook error: truncated')
 Set-Content -LiteralPath "$tr\sub\agent-x.jsonl" -Encoding utf8 -Value @((New-ResultLine '2026-12-12T09:00:00.000Z' 't6' $hookB))
 
 # Ledger: ids live in notes. aaaaaa1 and cccccc3 have two rows in the week (multi-row, both issue-worker); issue-worker/issue-1
@@ -92,8 +94,11 @@ function Test-Case([string]$Name, [scriptblock]$Check) {
 }
 function Assert-Equal($Expected, $Actual, [string]$What) { if ("$Expected" -ne "$Actual") { throw "$What : expected '$Expected', got '$Actual'" } }
 
-function Invoke-Collector([string[]]$Extra) {
-    & pwsh -NoProfile -File $script -RepoRoot $repo -DataRoot $data -TranscriptRoot $tr -OutDir $out -Ref HEAD -GhFixtureDir $gh @Extra *> $null
+function Invoke-Collector([string[]]$Extra, [hashtable]$Override = @{}) {
+    $p = @{ RepoRoot = $repo; DataRoot = $data; TranscriptRoot = $tr; OutDir = $out; Ref = 'HEAD'; GhFixtureDir = $gh }
+    foreach ($k in $Override.Keys) { $p[$k] = $Override[$k] }
+    $a = foreach ($k in $p.Keys) { "-$k"; $p[$k] }
+    & pwsh -NoProfile -File $script @a @Extra *> $null
     return $LASTEXITCODE
 }
 
@@ -106,9 +111,9 @@ Test-Case 'closed week exits 0 and writes only the week file' {
     Assert-Equal '2026-12-07 00:00:00Z' $r.fromUtc 'week start'
 }
 Test-Case 'hook denials counted by hook and normalised message, unparsed reported' {
-    Assert-Equal 4 $r.counts.hookDenials 'denials'
+    Assert-Equal 5 $r.counts.hookDenials 'denials'
     Assert-Equal 1 $r.counts.hookDenialsUnparsed 'unparsed'
-    Assert-Equal 2 @($r.hookDenials.byMessage).Count 'message groups'
+    Assert-Equal 3 @($r.hookDenials.byMessage).Count 'message groups'
     Assert-Equal 2 (@($r.hookDenials.byHook | Where-Object key -eq 'check-target-issue-template')[0].count) 'hook A'
 }
 Test-Case 'review findings counted inside the week only' {
@@ -149,6 +154,37 @@ Test-Case 'a running week is refused' {
 }
 Test-Case 'a malformed week is refused' {
     Assert-Equal 2 (Invoke-Collector @('-Week', '2026-50', '-Now', '2026-12-15T00:00:00Z')) 'exit code'
+}
+
+$week = @('-Week', '2026-W50', '-Now', '2026-12-15T00:00:00Z')
+Test-Case 'sources report what was read' {
+    Assert-Equal 2 $r.sources.transcripts.filesScanned 'transcript files'
+    Assert-Equal 1 $r.sources.transcripts.linesUnparsed 'unparsable transcript lines'
+    Assert-Equal 8 $r.sources.ledger.rowsRead 'ledger rows read'
+    Assert-Equal 2 $r.sources.reviews.filesInWeek 'review files'
+    Assert-Equal 9 $r.sources.actionsRuns.fetched 'runs fetched'
+    Assert-Equal 9 $r.sources.actionsRuns.totalCount 'runs total'
+}
+Test-Case 'the ref sha and date are recorded' {
+    Assert-Equal ((& git -C $repo rev-parse HEAD).Trim()) $r.ref.sha 'ref sha'
+    if (-not $r.ref.commitDateUtc) { throw 'no commit date' }
+}
+Test-Case 'local absolute paths never reach a message and the ledger task text is dropped' {
+    $msg = (@($r.hookDenials.byMessage | Where-Object hook -eq 'path-hook')[0]).message
+    foreach ($bad in 'Users', 'someone', ':\', '/home', '$w', '~/') { if ($msg.Contains($bad)) { throw "message still contains '$bad': $msg" } }
+    if ((Get-Content "$out\2026-W50.json" -Raw) -match 'issue-1|issue-2') { throw 'a ledger task text reached the output' }
+}
+Test-Case 'a missing transcript folder is exit 2, not zero' { Assert-Equal 2 (Invoke-Collector $week @{ TranscriptRoot = "$work\nope" }) 'exit code' }
+Test-Case 'a missing ledger is exit 2, not zero' { Assert-Equal 2 (Invoke-Collector $week @{ DataRoot = "$work\emptydata" }) 'exit code' }
+Test-Case 'a missing review folder is exit 2, not zero' {
+    $d = Join-Path $work 'noreview'; New-Item -ItemType Directory -Force -Path "$d\artifacts\agent-usage" | Out-Null
+    Copy-Item "$data\artifacts\agent-usage\ledger.csv" "$d\artifacts\agent-usage\ledger.csv"
+    Assert-Equal 2 (Invoke-Collector $week @{ DataRoot = $d }) 'exit code'
+}
+Test-Case 'fewer runs read than total_count is exit 2' {
+    $g = Join-Path $work 'gh-short'; Copy-Item $gh $g -Recurse
+    Set-Content -LiteralPath "$g\runs-total.txt" -Value '3000'
+    Assert-Equal 2 (Invoke-Collector $week @{ GhFixtureDir = $g }) 'exit code'
 }
 
 Remove-Item -LiteralPath $work -Recurse -Force

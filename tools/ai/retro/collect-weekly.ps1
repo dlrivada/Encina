@@ -83,11 +83,35 @@ function Invoke-GhGet([string]$Path) {
     }
     throw "gh api $Path failed after 3 tries (exit $LASTEXITCODE)"
 }
+# The runs endpoint returns at most 1000 results per query, so a range whose total_count is above 1000 is split in halves
+# until every part fits; the fetched count is compared with total_count and a shortfall stops the run (exit 2).
+$script:runsFetched = 0
+$script:runsTotal = 0
+function Get-GhRunsRange([datetime]$A, [datetime]$B) {
+    $range = "$($A.ToString('yyyy-MM-ddTHH:mm:ssZ'))..$($B.AddSeconds(-1).ToString('yyyy-MM-ddTHH:mm:ssZ'))"
+    $pages = @(("$((Invoke-GhGet "repos/$Repo/actions/runs?branch=$Branch&created=$range&per_page=100") -join "`n")" | ConvertFrom-Json))
+    $total = [int]$pages[0].total_count
+    if ($total -gt 1000 -and ($B - $A).TotalMinutes -gt 2) {
+        $mid = $A.AddSeconds([math]::Floor(($B - $A).TotalSeconds / 2))
+        return @(Get-GhRunsRange $A $mid) + @(Get-GhRunsRange $mid $B)
+    }
+    $script:runsTotal += $total
+    $got = @($pages | ForEach-Object { $_.workflow_runs } | ForEach-Object { $_ })
+    if ($got.Count -lt $total) { throw "read $($got.Count) of $total runs for $range; the Actions API cannot return more" }
+    return $got
+}
 function Get-GhRuns {
-    if ($GhFixtureDir) { return @(Get-Content -LiteralPath (Join-Path $GhFixtureDir 'runs.json') -Raw | ConvertFrom-Json) }
-    $range = "$($from.ToString('yyyy-MM-ddTHH:mm:ssZ'))..$($to.AddSeconds(-1).ToString('yyyy-MM-ddTHH:mm:ssZ'))"
-    $out = Invoke-GhGet "repos/$Repo/actions/runs?branch=$Branch&created=$range&per_page=100"
-    return @(("$($out -join "`n")" | ConvertFrom-Json) | ForEach-Object { $_.workflow_runs } | ForEach-Object { $_ })
+    if ($GhFixtureDir) {
+        $fixture = @(Get-Content -LiteralPath (Join-Path $GhFixtureDir 'runs.json') -Raw | ConvertFrom-Json)
+        $totalFile = Join-Path $GhFixtureDir 'runs-total.txt'
+        $script:runsTotal = if (Test-Path -LiteralPath $totalFile) { [int](Get-Content -LiteralPath $totalFile -Raw) } else { $fixture.Count }
+        $script:runsFetched = $fixture.Count
+        if ($script:runsFetched -lt $script:runsTotal) { throw "read $($script:runsFetched) of $($script:runsTotal) runs" }
+        return $fixture
+    }
+    $all = @(Get-GhRunsRange $from $to | Sort-Object { [long]$_.id } -Unique)
+    $script:runsFetched = $all.Count
+    return $all
 }
 function Get-GhJobs([long]$RunId, [int]$Attempt) {
     if ($GhFixtureDir) {
@@ -108,10 +132,21 @@ try {
     # --- 1. hook denials from transcripts ---------------------------------------------------------------------------------
     $denials = [System.Collections.Generic.Dictionary[string, object]]::new()
     $unparsed = 0
-    if (Test-Path -LiteralPath $TranscriptRoot) {
+    $transcriptFiles = 0
+    $transcriptLinesUnparsed = 0
+    # A missing source is never read as zero: the run stops (exit 2) so the week is not reported as clean by accident.
+    if (-not (Test-Path -LiteralPath $TranscriptRoot)) { Stop-Retro "the transcript folder was not found ($TranscriptRoot); pass -TranscriptRoot" }
+    if (-not (Test-Path -LiteralPath (Join-Path $DataRoot 'artifacts/agent-usage/ledger.csv'))) { Stop-Retro 'the agent-usage ledger was not found under -DataRoot' }
+    if (-not (Test-Path -LiteralPath (Join-Path $DataRoot 'artifacts/pr-review'))) { Stop-Retro 'the artifacts/pr-review folder was not found under -DataRoot' }
+    $refSha = (& git -C $RepoRoot rev-parse --verify "$Ref^{commit}" 2>$null)
+    if ($LASTEXITCODE -ne 0 -or -not $refSha) { Stop-Retro "-Ref $Ref does not resolve; run 'git fetch origin' first" }
+    $refSha = "$refSha".Trim()
+    $refDate = (ConvertTo-Utc ((& git -C $RepoRoot log -1 --format=%cI $refSha) | Select-Object -First 1)).ToString('u')
+    if ($true) {
         foreach ($file in Get-ChildItem -LiteralPath $TranscriptRoot -Recurse -Filter *.jsonl -File | Where-Object { $_.LastWriteTimeUtc -ge $from }) {
+            $transcriptFiles++
             foreach ($hit in Select-String -LiteralPath $file.FullName -Pattern 'hook error:' -SimpleMatch) {
-                try { $line = $hit.Line | ConvertFrom-Json -ErrorAction Stop } catch { continue }
+                try { $line = $hit.Line | ConvertFrom-Json -ErrorAction Stop } catch { $transcriptLinesUnparsed++; continue }
                 if ($line.type -ne 'user' -or -not $line.timestamp -or -not (Test-InWeek $line.timestamp)) { continue }
                 foreach ($item in @($line.message.content)) {
                     if ($item.type -ne 'tool_result' -or $item.is_error -ne $true) { continue }
@@ -122,7 +157,9 @@ try {
                     if ($text -match '(?s)^\w+:\S+ hook error: \[(?<cmd>.*?)\]: Blocked: (?<msg>.*)$') {
                         $hookNames = [regex]::Matches($Matches['cmd'], '([\w\-\.]+)\.ps1')
                         $hook = if ($hookNames.Count -gt 0) { $hookNames[$hookNames.Count - 1].Groups[1].Value } else { 'unknown' }
-                        $m = $Matches['msg'] -replace "'[^']*'", "'<x>'" -replace '"[^"]*"', '"<x>"' -replace '\d+', 'N' -replace '\s+', ' '
+                        # Local absolute paths (drive, UNC, home, a $variable\path) never reach the output.
+                        $m = $Matches['msg'] -replace '[A-Za-z]:[\\/][^\s''")]*', '<path>' -replace '\\\\[^\s''")]+', '<path>' -replace '\$\w+[\\/][^\s''")]*', '<path>' -replace '(?<![\w.])~/[^\s''")]*', '<path>' -replace '(?<=^|[\s''"(])/(?:home|Users|mnt|tmp|var|c|d)/[^\s''")]*', '<path>'
+                        $m = $m -replace "'[^']*'", "'<x>'" -replace '"[^"]*"', '"<x>"' -replace '\d+', 'N' -replace '\s+', ' '
                         $m = $m.Trim()
                         if ($m.Length -gt 140) { $m = $m.Substring(0, 140) }
                         $denials[$id] = [pscustomobject]@{ hook = $hook; message = $m }
@@ -177,8 +214,13 @@ try {
     # --- 3. multi-row ids and respawned task/agent pairs -----------------------------------------------------------------
     $ledgerPath = Join-Path $DataRoot 'artifacts/agent-usage/ledger.csv'
     $rows = @()
+    $ledgerRowsTotal = 0
+    $ledgerBadTimestamps = 0
     if (Test-Path -LiteralPath $ledgerPath) {
-        $rows = @(Import-Csv -LiteralPath $ledgerPath | Where-Object { $_.timestampUtc -and (Test-InWeek $_.timestampUtc) } |
+        $rows = @(Import-Csv -LiteralPath $ledgerPath | Where-Object {
+                    $ledgerRowsTotal++
+                    try { $_.timestampUtc -and (Test-InWeek $_.timestampUtc) } catch { $ledgerBadTimestamps++; $false }
+                } |
                 ForEach-Object {
                     $idMatch = [regex]::Match("$($_.notes)", 'agent-([0-9a-f]{6,})')
                     [pscustomobject]@{ agent = $_.agent; task = $_.task; id = if ($idMatch.Success) { $idMatch.Groups[1].Value } else { $null } }
@@ -186,10 +228,10 @@ try {
     }
     $withId = @($rows | Where-Object { $_.id })
     $multi = @($withId | Group-Object id | Where-Object { $_.Count -gt 1 } |
-            ForEach-Object { [pscustomobject]@{ id = $_.Name; agent = $_.Group[0].agent; task = $_.Group[0].task; rows = $_.Count } })
+            ForEach-Object { [pscustomobject]@{ id = $_.Name; agent = $_.Group[0].agent; rows = $_.Count } })
     $respawn = @($withId | Group-Object { "$($_.agent)|$($_.task)" } |
             Where-Object { @($_.Group | Select-Object -ExpandProperty id -Unique).Count -gt 1 } |
-            ForEach-Object { [pscustomobject]@{ agent = $_.Group[0].agent; task = $_.Group[0].task; ids = @($_.Group | Select-Object -ExpandProperty id -Unique).Count } })
+            ForEach-Object { [pscustomobject]@{ agent = $_.Group[0].agent; ids =@($_.Group | Select-Object -ExpandProperty id -Unique).Count } })
     $multiRow = [ordered]@{
         ledgerRows       = $rows.Count
         rowsWithId       = $withId.Count
@@ -287,6 +329,13 @@ try {
         fromUtc      = $from.ToString('u')
         toUtcExclusive = $to.ToString('u')
         generatedUtc = $nowUtc.ToString('u')
+        ref          = [ordered]@{ name = $Ref; sha = $refSha; commitDateUtc = $refDate; note = 'run git fetch origin first so the ref is current' }
+        sources      = [ordered]@{
+            transcripts = [ordered]@{ found = $true; filesScanned = $transcriptFiles; linesUnparsed = $transcriptLinesUnparsed; denialResultsUnparsed = $unparsed }
+            ledger      = [ordered]@{ found = $true; rowsRead = $ledgerRowsTotal; rowsInWeek = $rows.Count; rowsBadTimestamp = $ledgerBadTimestamps }
+            reviews     = [ordered]@{ found = $true; filesInWeek = $reviewFiles }
+            actionsRuns = [ordered]@{ fetched = $script:runsFetched; totalCount = $script:runsTotal; runsInWeekOnBranch = $runs.Count; flakyRunsUnreadable = $unreadableRuns.Count }
+        }
         notes        = @(
             'Hook denials come from the Claude Code transcripts because no hook logs them; only the hook name and its normalised denial message are kept.',
             'Review-finding topics are keyword heuristics over artifacts/pr-review/*.md written in the week.',
@@ -316,6 +365,7 @@ try {
     Write-Host "weekly retro $Week ($($from.ToString('yyyy-MM-dd')) to $($to.AddDays(-1).ToString('yyyy-MM-dd')), UTC)"
     ([pscustomobject]$result.counts | Format-List | Out-String).TrimEnd() | Write-Host
     if ($patterns.Count -gt 0) { $patterns | Format-Table section, key, count, outcome -AutoSize | Out-String | Write-Host }
+    Write-Host "ref: $Ref at $($refSha.Substring(0, 9)) ($refDate); sources: $transcriptFiles transcript file(s) scanned ($transcriptLinesUnparsed unparsed line(s)), $ledgerRowsTotal ledger row(s) read ($ledgerBadTimestamps bad timestamp(s)), $reviewFiles review file(s), $($script:runsFetched) of $($script:runsTotal) Actions runs read"
     Write-Host "notes: flaky detection is job-level only; hook denials are read from transcripts ($unparsed unparsed)."
     Write-Host "written: $outFile"
     exit 0
