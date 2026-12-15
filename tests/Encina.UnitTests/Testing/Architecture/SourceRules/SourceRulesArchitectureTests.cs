@@ -14,16 +14,44 @@ public sealed class SourceRulesArchitectureTests
 
     private static readonly ISourceRule[] Rules = [new CatchMustNotSwallowCancellationRule()];
 
-    private static readonly Lazy<(IReadOnlyList<SourceViolation> Violations, SourceRuleBaseline Baseline)> Analysis = new(Analyze);
+    /// <summary>
+    /// The most entries each rule may have in the baseline. It is only ever lowered: when a pull request removes
+    /// entries it lowers the number in the same change, and adding an entry (or regenerating a bigger file) fails
+    /// <see cref="Baseline_CountEqualsTheCeiling"/>.
+    /// </summary>
+    private static readonly Dictionary<string, int> Ceilings = new(StringComparer.Ordinal) { ["R1"] = 714 };
+
+    private static readonly Lazy<(SourceAnalysis Analysis, SourceRuleBaseline Baseline)> Loaded = new(Analyze);
+
+    private static IReadOnlyList<SourceViolation> Violations => Loaded.Value.Analysis.Violations;
+
+    private static SourceRuleBaseline Baseline => Loaded.Value.Baseline;
+
+    [Fact]
+    public void Baseline_CountEqualsTheCeiling()
+    {
+        // Arrange
+        var counts = Rules.ToDictionary(static rule => rule.Id, rule => Baseline.Count(rule.Id), StringComparer.Ordinal);
+
+        // Assert
+        counts.ShouldBe(
+            Ceilings,
+            "the baseline never grows: if you removed entries, lower the ceiling in SourceRulesArchitectureTests to the new count "
+            + "(the ceiling is only ever lowered); if you added one, fix the violation instead");
+    }
+
+    [Fact]
+    public void Src_HasNoSyntaxError()
+    {
+        Loaded.Value.Analysis.SyntaxErrors.ShouldBeEmpty(
+            "a file the parser cannot read would silently hide its violations from every rule");
+    }
 
     [Fact]
     public void Src_HasNoViolationOutsideTheBaseline()
     {
-        // Arrange
-        var (violations, baseline) = Analysis.Value;
-
         // Act
-        var (added, _) = baseline.Compare(violations);
+        var (added, _) = Baseline.Compare(Violations);
 
         // Assert
         added.Select(static violation => violation.ToString()).ShouldBeEmpty(
@@ -33,11 +61,8 @@ public sealed class SourceRulesArchitectureTests
     [Fact]
     public void Baseline_HasNoStaleEntry()
     {
-        // Arrange
-        var (violations, baseline) = Analysis.Value;
-
         // Act
-        var (_, stale) = baseline.Compare(violations);
+        var (_, stale) = Baseline.Compare(Violations);
 
         // Assert
         stale.ShouldBeEmpty(
@@ -58,18 +83,19 @@ public sealed class SourceRulesArchitectureTests
         canonical.ShouldBe(text, "keep the file sorted, one line per file, as Serialize writes it");
     }
 
-    private static (IReadOnlyList<SourceViolation>, SourceRuleBaseline) Analyze()
+    private static (SourceAnalysis, SourceRuleBaseline) Analyze()
     {
         var root = SourceRuleEngine.FindRepositoryRoot();
-        var violations = SourceRuleEngine.AnalyzeRepository(root, Rules);
+        var analysis = SourceRuleEngine.AnalyzeRepository(root, Rules);
         var path = Path.Combine(root, BaselinePath);
 
-        // Burn-down helper: regenerates the file from the current state. Review the diff: it must only remove lines.
+        // Burn-down helper: regenerates the file from the current state. Review the diff: it must only remove lines,
+        // and the ceiling above must be lowered to the new count.
         if (Environment.GetEnvironmentVariable(UpdateVariable) == "1")
         {
-            File.WriteAllText(path, SourceRuleBaseline.From(violations).Serialize());
+            File.WriteAllText(path, SourceRuleBaseline.From(analysis.Violations).Serialize());
         }
 
-        return (violations, SourceRuleBaseline.Parse(File.ReadAllText(path)));
+        return (analysis, SourceRuleBaseline.Parse(File.ReadAllText(path)));
     }
 }

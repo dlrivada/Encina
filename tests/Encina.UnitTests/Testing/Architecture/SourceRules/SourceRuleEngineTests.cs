@@ -333,5 +333,17 @@ public sealed class SourceRuleEngineTests
             "{\n  \"R1\": {\n    \"src/A.cs\": [\"A.<lambda>#9\", \"A.M#1\"],\n    \"src/B.cs\": [\"B.Z#2\"]\n  }\n}\n");
     }
 
+    [Fact]
+    public void Engine_ReportsSyntaxErrorsWithFileAndLine() =>
+        SourceRuleEngine.AnalyzeFile("src/Broken.cs", "class A {\n  void M( { }\n}", R1).SyntaxErrors
+            .ShouldNotBeEmpty();
+
+    [Theory]
+    [InlineData("src/Encina/Bin/Thing.cs", false)]
+    [InlineData("src/Encina/bin/Debug/net11.0/Thing.cs", true)]
+    [InlineData("src/Encina.X/obj/Thing.g.cs", true)]
+    public void Engine_JudgesBuildOutputOnTheRelativePath(string relativePath, bool expected) =>
+        SourceRuleEngine.IsBuildOutput(relativePath).ShouldBe(expected);
+
     private static IReadOnlyList<SourceViolation> Run(string source) => SourceRuleEngine.Analyze("src/Test.cs", source, R1);
 }

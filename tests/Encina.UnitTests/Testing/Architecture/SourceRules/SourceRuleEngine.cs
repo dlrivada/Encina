@@ -36,19 +36,30 @@ internal sealed record SourceViolation(string Rule, string File, int Line, strin
     public override string ToString() => $"{File}:{Line} [{Rule}] {Key}";
 }
 
+/// <summary>The violations of an analysis, and the syntax errors of the files it read (<c>file:line id</c>).</summary>
+internal sealed record SourceAnalysis(IReadOnlyList<SourceViolation> Violations, IReadOnlyList<string> SyntaxErrors);
+
 /// <summary>Runs <see cref="ISourceRule"/>s over the C# files of <c>src/</c>.</summary>
 internal static class SourceRuleEngine
 {
     private static readonly CSharpParseOptions ParseOptions = new(LanguageVersion.Preview);
 
     /// <summary>Analyzes one source text. <paramref name="file"/> is the repository-relative path with '/'.</summary>
-    public static IReadOnlyList<SourceViolation> Analyze(string file, string source, IReadOnlyList<ISourceRule> rules)
+    public static IReadOnlyList<SourceViolation> Analyze(string file, string source, IReadOnlyList<ISourceRule> rules) =>
+        AnalyzeFile(file, source, rules).Violations;
+
+    /// <summary>Analyzes one source text and also reports its syntax errors, as <c>file:line message</c>.</summary>
+    public static SourceAnalysis AnalyzeFile(string file, string source, IReadOnlyList<ISourceRule> rules)
     {
         ArgumentNullException.ThrowIfNull(file);
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(rules);
 
         var tree = CSharpSyntaxTree.ParseText(source, ParseOptions);
+        var syntaxErrors = tree.GetDiagnostics()
+            .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .Select(diagnostic => $"{file}:{diagnostic.Location.GetLineSpan().StartLinePosition.Line + 1} {diagnostic.Id}")
+            .ToList();
         var root = tree.GetRoot();
         var violations = new List<SourceViolation>();
 
@@ -65,27 +76,37 @@ internal static class SourceRuleEngine
             }
         }
 
-        return violations;
+        return new SourceAnalysis(violations, syntaxErrors);
     }
 
-    /// <summary>Analyzes every <c>*.cs</c> file under <c>src/</c> (build output excluded), ordered by file then position.</summary>
-    public static IReadOnlyList<SourceViolation> AnalyzeRepository(string repositoryRoot, IReadOnlyList<ISourceRule> rules)
+    /// <summary>
+    /// Analyzes every <c>*.cs</c> file under <c>src/</c> (build output excluded, judged on the path relative to the
+    /// repository root), violations ordered by file then position.
+    /// </summary>
+    public static SourceAnalysis AnalyzeRepository(string repositoryRoot, IReadOnlyList<ISourceRule> rules)
     {
         ArgumentNullException.ThrowIfNull(repositoryRoot);
         ArgumentNullException.ThrowIfNull(rules);
 
-        var sourceRoot = Path.Combine(repositoryRoot, "src");
-        return Directory.EnumerateFiles(sourceRoot, "*.cs", SearchOption.AllDirectories)
-            .Select(static path => path.Replace('\\', '/'))
-            .Where(static path => !path.Contains("/bin/", StringComparison.Ordinal) && !path.Contains("/obj/", StringComparison.Ordinal))
+        var results = Directory.EnumerateFiles(Path.Combine(repositoryRoot, "src"), "*.cs", SearchOption.AllDirectories)
+            .Select(path => (Path: path, Relative: RelativePath(repositoryRoot, path)))
+            .Where(static file => !IsBuildOutput(file.Relative))
             .AsParallel()
-            .SelectMany(path => Analyze(RelativePath(repositoryRoot, path), File.ReadAllText(path), rules))
-            .AsEnumerable()
+            .Select(file => AnalyzeFile(file.Relative, File.ReadAllText(file.Path), rules))
+            .ToList();
+
+        var violations = results.SelectMany(static result => result.Violations)
             .GroupBy(static violation => violation.File, StringComparer.Ordinal)
             .OrderBy(static group => group.Key, StringComparer.Ordinal)
             .SelectMany(static group => group.OrderBy(static violation => violation.Line))
             .ToList();
+        var syntaxErrors = results.SelectMany(static result => result.SyntaxErrors).Order(StringComparer.Ordinal).ToList();
+        return new SourceAnalysis(violations, syntaxErrors);
     }
+
+    // The relative path starts with "src/", so a "bin" or "obj" folder is a segment after it, never the checkout's own path.
+    internal static bool IsBuildOutput(string relativePath) =>
+        relativePath.Contains("/bin/", StringComparison.Ordinal) || relativePath.Contains("/obj/", StringComparison.Ordinal);
 
     /// <summary>The repository root: the nearest folder above the test output that holds <c>Encina.slnx</c>.</summary>
     public static string FindRepositoryRoot()
