@@ -36,6 +36,7 @@ function Assert-Run([string]$Name, $Rows, [int]$ExpectedExit, [string[]]$Pattern
     if ($problems) { $script:failures++; "FAIL $Name`: $($problems -join '; ')`n$output" } else { "PASS $Name" }
 }
 
+try {
 Assert-Run 'allow, deny and a still-failing pending row exit 0' @(
     (New-Row 'allow-row' 'ok' 'allow'),
     (New-Row 'deny-row' 'DENYME' 'deny'),
@@ -61,8 +62,9 @@ Assert-Run 'a malformed row is reported with its id and fails the run' @(
     (New-Row 'good-row' 'ok' 'allow'),
     (New-Row 'bad-expect' 'ok' 'maybe'),
     (New-Row 'bad-pending' 'ok' 'allow' 'soon'),
+    (New-Row 'follow-up-pending' 'ok' 'allow' 'follow-up'),
     (New-Row 'good-row' 'ok' 'allow')
-) 1 @('MALFORMED bad-expect', "'expect' must be", 'MALFORMED bad-pending', "'pending' must be", "MALFORMED good-row.*duplicate id", '1 PASS')
+) 1 @('MALFORMED bad-expect', "'expect' must be", 'MALFORMED bad-pending', "'pending' must be", 'MALFORMED follow-up-pending', "MALFORMED good-row.*duplicate id", '1 PASS')
 
 Assert-Run 'a row that crashes in the runner is a FAIL, not a lost row' @(
     (New-Row 'good-row' 'ok' 'allow'),
@@ -71,7 +73,10 @@ Assert-Run 'a row that crashes in the runner is a FAIL, not a lost row' @(
 
 Assert-Run 'an empty corpus fails the run' @() 1 @('no row was run')
 
-Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+}
+finally {
+    Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+}
 if ($script:failures -gt 0) { "$script:failures self-test check(s) failed"; exit 1 }
 'All hook corpus runner self-test checks passed'
 exit 0

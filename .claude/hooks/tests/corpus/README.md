@@ -39,8 +39,8 @@ An unknown key makes the row malformed.
 | `files` | no | Object of file name to content, written before the hook runs (UTF-8, no BOM). Names and contents accept the tokens below. |
 | `repeat` | no | `{ "text": ..., "count": n }`: `text` repeated `count` times and appended to `command`, for very long commands. |
 | `expect` | yes | `allow` or `deny`. |
-| `source` | yes | Where the case comes from: starts with `#<issue>`, `PR <n>` or `follow-up`, optionally followed by text. |
-| `pending` | no | `null`, `#<issue>` or `follow-up`: the defect is still open. See the rule below. |
+| `source` | yes | Where the case comes from: starts with `#<issue>` or `PR <n>`, optionally followed by text. |
+| `pending` | no | `null` or `#<issue>` (digits only; anything else is a malformed row): the defect is still open. See the rule below. |
 | `note` | yes | One sentence on what the row proves. |
 | `messageContains` | no | String or list; the hook output must contain each (case-insensitive). |
 | `messageExcludes` | no | String or list; the hook output must contain none of them (case-insensitive). |

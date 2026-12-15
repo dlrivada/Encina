@@ -45,8 +45,8 @@ function Test-CorpusRow($Row) {
     if ('id' -in $names -and $Row.id -is [string] -and $Row.id -notmatch '^[A-Za-z0-9._-]+$') { $problems.Add("'id' must match [A-Za-z0-9._-]+ (it names a scratch folder)") }
     if ('hook' -in $names -and $Row.hook -is [string] -and ($Row.hook -notmatch '^[A-Za-z0-9._-]+\.ps1$' -or -not (Test-Path -LiteralPath (Join-Path $HooksPath $Row.hook) -PathType Leaf))) { $problems.Add("hook '$($Row.hook)' is not a .ps1 file name that exists in $HooksPath") }
     if ('agent' -in $names -and $null -ne $Row.agent -and $Row.agent -isnot [string]) { $problems.Add("'agent' must be null or a string") }
-    if ('pending' -in $names -and $null -ne $Row.pending -and ($Row.pending -isnot [string] -or $Row.pending -notmatch '^(#\d+|follow-up)$')) { $problems.Add("'pending' must be null, '#<issue>' or 'follow-up'") }
-    if ('source' -in $names -and $Row.source -is [string] -and $Row.source -notmatch '^(#\d+|PR \d+|follow-up)( .+)?$') { $problems.Add("'source' must start with '#<issue>', 'PR <n>' or 'follow-up'") }
+    if ('pending' -in $names -and $null -ne $Row.pending -and ($Row.pending -isnot [string] -or $Row.pending -notmatch '^#\d+$')) { $problems.Add("'pending' must be null or '#<issue>'") }
+    if ('source' -in $names -and $Row.source -is [string] -and $Row.source -notmatch '^(#\d+|PR \d+)( .+)?$') { $problems.Add("'source' must start with '#<issue>' or 'PR <n>'") }
     foreach ($key in 'messageContains', 'messageExcludes') {
         if ($key -in $names -and $null -ne $Row.$key -and @($Row.$key | Where-Object { $_ -isnot [string] -or [string]::IsNullOrEmpty($_) }).Count -gt 0) { $problems.Add("'$key' must be a string or a list of non-empty strings") }
     }

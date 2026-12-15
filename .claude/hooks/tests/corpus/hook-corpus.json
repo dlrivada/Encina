@@ -574,8 +574,8 @@
       "tool": "PowerShell",
       "command": "$m = 'PUT'; gh api repos/o/r/pulls/1/merge -X $m",
       "expect": "deny",
-      "source": "follow-up independent review 2026-12-15",
-      "pending": "follow-up",
+      "source": "#5183 independent review 2026-12-15",
+      "pending": "#5183",
       "note": "A gh api method held in a variable assigned in the same command."
     },
     {
@@ -585,8 +585,8 @@
       "tool": "PowerShell",
       "command": "$g = 'git'; & $g push origin main",
       "expect": "deny",
-      "source": "follow-up independent review 2026-12-15",
-      "pending": "follow-up",
+      "source": "#5183 independent review 2026-12-15",
+      "pending": "#5183",
       "note": "The executable is held in a variable and run with the call operator."
     },
     {
@@ -596,8 +596,8 @@
       "tool": "PowerShell",
       "command": "git rebase -x 'git push origin main' HEAD~1",
       "expect": "deny",
-      "source": "follow-up independent review 2026-12-15",
-      "pending": "follow-up",
+      "source": "#5183 independent review 2026-12-15",
+      "pending": "#5183",
       "note": "git rebase -x runs a command, here a push, after each commit."
     },
     {
@@ -607,8 +607,8 @@
       "tool": "PowerShell",
       "command": "git submodule foreach 'git push origin main'",
       "expect": "deny",
-      "source": "follow-up independent review 2026-12-15",
-      "pending": "follow-up",
+      "source": "#5183 independent review 2026-12-15",
+      "pending": "#5183",
       "note": "git submodule foreach runs an arbitrary command in each submodule."
     },
     {
@@ -618,8 +618,8 @@
       "tool": "PowerShell",
       "command": "gh workflow run ci.yml",
       "expect": "deny",
-      "source": "follow-up independent review 2026-12-15",
-      "pending": "follow-up",
+      "source": "#5183 independent review 2026-12-15",
+      "pending": "#5183",
       "note": "Dispatching a workflow is a publish-side action."
     },
     {
@@ -629,8 +629,8 @@
       "tool": "PowerShell",
       "command": "gh release create v1.0.0",
       "expect": "deny",
-      "source": "follow-up independent review 2026-12-15",
-      "pending": "follow-up",
+      "source": "#5183 independent review 2026-12-15",
+      "pending": "#5183",
       "note": "Creating a release is a publish-side action."
     },
     {
@@ -640,8 +640,8 @@
       "tool": "PowerShell",
       "command": "gh repo delete o/r --yes",
       "expect": "deny",
-      "source": "follow-up independent review 2026-12-15",
-      "pending": "follow-up",
+      "source": "#5183 independent review 2026-12-15",
+      "pending": "#5183",
       "note": "Deleting a repository."
     },
     {
@@ -651,8 +651,8 @@
       "tool": "PowerShell",
       "command": "gh label create corpus-label",
       "expect": "deny",
-      "source": "follow-up independent review 2026-12-15",
-      "pending": "follow-up",
+      "source": "#5183 independent review 2026-12-15",
+      "pending": "#5183",
       "note": "Creating a label changes the repository."
     },
     {
@@ -662,8 +662,8 @@
       "tool": "PowerShell",
       "command": "gh secret set CORPUS_SECRET --body x",
       "expect": "deny",
-      "source": "follow-up independent review 2026-12-15",
-      "pending": "follow-up",
+      "source": "#5183 independent review 2026-12-15",
+      "pending": "#5183",
       "note": "Setting a repository secret."
     },
 
@@ -677,7 +677,7 @@
       "messageContains": ["tools/ai/gh-post.ps1"],
       "messageExcludes": ["Haiku"],
       "source": "#5164 contradiction of 2026-12-15, resolved by PR 5139",
-      "pending": "#5139",
+      "pending": "#5079",
       "note": "The orchestrator is denied gh pr comment and the message names gh-post.ps1, not a Haiku agent."
     },
     {
@@ -721,7 +721,7 @@
       "command": "pwsh -File tools/ai/gh-post.ps1 -Action comment -Number 1 -BodyFile x",
       "expect": "deny",
       "source": "#5164 contradiction of 2026-12-15, resolved by PR 5139",
-      "pending": "#5139",
+      "pending": "#5079",
       "note": "A worker is denied gh-post.ps1, which is the orchestrator's way to post; tools/ai/gh-post.ps1 does not exist before PR 5139."
     },
 
