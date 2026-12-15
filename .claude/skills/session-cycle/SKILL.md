@@ -48,4 +48,4 @@ Never run `-Execute` from a worker or from inside a worktree. The script's own t
 
 ## 4. Handoff
 
-Write `artifacts/handoff/next-session-<date>.md`: open pull requests and what each waits for, worktrees kept by the reaper and why, issues opened, and the next fronts.
+Generate the next prompt and note from the template and a state file instead of editing the previous prompt: see `tools/ai/handoff/README.md`. The note (`artifacts/handoff/next-session-<date>.md`) holds: open pull requests and what each waits for, worktrees kept by the reaper and why, issues opened, and the next fronts.
