@@ -20,6 +20,10 @@
 #   adversarial-reviewer, ci-diagnoser, pr-watcher, local-ai-standin, decision-extractor   empty (#1345, #1572, #1593, #2470). Each is either a SPEC-003 audit stage agent (single-owner,
 #                     no delegation) or a read-only specialist whose own definition lists no Agent tool; any
 #                     spawn they attempt is denied.
+#   security-reviewer empty (#5158): a read-only reviewer on Opus, spawned by the orchestrator only.
+#   design-architect  Explore only (#5158): read-only cross-file research while preparing a design; spawned by
+#                     the orchestrator only (no worker may spawn it or security-reviewer, so Opus use stays the
+#                     orchestrator's decision).
 #
 # The orchestrator (the main session) spawns the specialists and the read-only research agents. It may spawn
 # general-purpose for research: whether that agent only reads cannot be enforced here, but
@@ -51,7 +55,7 @@ try {
     $payload = Read-HookStdin | ConvertFrom-Json
 
     $allowlists = @{
-        'orchestrator'          = @('issue-worker', 'mechanical-fixer', 'docs-writer', 'docs-reviewer', 'adversarial-reviewer', 'ci-diagnoser', 'pr-watcher', 'site-steward', 'pr-reviewer', 'Explore', 'Plan', 'claude-code-guide', 'general-purpose', 'issue-archivist', 'issue-auditor', 'test-auditor', 'remediation-drafter', 'audit-verifier', 'local-ai-standin', 'decision-extractor')
+        'orchestrator'          = @('issue-worker', 'mechanical-fixer', 'docs-writer', 'docs-reviewer', 'adversarial-reviewer', 'ci-diagnoser', 'pr-watcher', 'site-steward', 'pr-reviewer', 'Explore', 'Plan', 'claude-code-guide', 'general-purpose', 'issue-archivist', 'issue-auditor', 'test-auditor', 'remediation-drafter', 'audit-verifier', 'local-ai-standin', 'decision-extractor', 'security-reviewer', 'design-architect')
         'issue-worker'          = @('ci-diagnoser', 'mechanical-fixer', 'Explore', 'adversarial-reviewer', 'docs-writer', 'docs-reviewer', 'local-ai-standin')
         'docs-writer'           = @('mechanical-fixer', 'docs-reviewer', 'Explore', 'local-ai-standin')
         'mechanical-fixer'      = @('ci-diagnoser', 'Explore')
@@ -68,6 +72,8 @@ try {
         'pr-watcher'            = @()
         'local-ai-standin'      = @()
         'decision-extractor'    = @()
+        'security-reviewer'     = @()
+        'design-architect'      = @('Explore')
     }
 
     $caller = [string]$payload.agent_type

@@ -64,6 +64,9 @@
 #                 publisher goes to ci-diagnoser).
 #   decision-extractor (#2470) writes ONLY artifacts/decisions/<issue>.md (its decision register);
 #                 everything else in the repository is denied, the agent is read-only.
+#   design-architect (#5158) writes ONLY artifacts/design/<issue>.md or artifacts/design/<issue>-<slug>.md
+#                 (<issue> digits; its design document); everything else in the repository is denied, the agent
+#                 never edits docs/architecture/adr or docs/plans.
 #   pr-reviewer   (#1447) writes ONLY under artifacts/pr-review/** (its own review of one published PR);
 #                 everything else in the repository is denied, because the agent is read-only on the
 #                 repository (it never posts to GitHub itself: the orchestrator posts its report as a PR
@@ -503,6 +506,12 @@ try {
         elseif ($Agent -eq 'decision-extractor') {
             if ($relative -notmatch '^artifacts/decisions/[^/]+\.md$') {
                 [Console]::Error.WriteLine("Blocked: decision-extractor writes only its register file artifacts/decisions/<issue>.md (#2470); '$relative' is not one. It is read-only on the rest of the repository: report anything else to the orchestrator instead of editing it.")
+                return $false
+            }
+        }
+        elseif ($Agent -eq 'design-architect') {
+            if ($relative -notmatch '^artifacts/design/\d+(-[^/]+)?\.md$') {
+                [Console]::Error.WriteLine("Blocked: design-architect writes only its design document artifacts/design/<issue>.md or artifacts/design/<issue>-<slug>.md (#5158); '$relative' is not one. It is read-only on the rest of the repository, ADRs and plans included: report anything else to the orchestrator instead of editing it.")
                 return $false
             }
         }

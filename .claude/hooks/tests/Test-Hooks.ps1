@@ -435,6 +435,16 @@ $spawnCases = @(
     @('orchestrator', $null, 'decision-extractor', 0, 'orchestrator: decision-extractor is allowed (#2470)'),
     @('issue-worker', $null, 'decision-extractor', 2, 'issue-worker: decision-extractor is blocked (#2470)'),
     @('decision-extractor', $null, 'Explore', 2, 'decision-extractor: the extractor never delegates (#2470)'),
+    # #5158: security-reviewer and design-architect are spawned by the orchestrator only.
+    @('orchestrator', $null, 'security-reviewer', 0, 'orchestrator: security-reviewer is allowed (#5158)'),
+    @('orchestrator', $null, 'design-architect', 0, 'orchestrator: design-architect is allowed (#5158)'),
+    @('issue-worker', $null, 'security-reviewer', 2, 'issue-worker: security-reviewer is blocked (#5158)'),
+    @('issue-worker', $null, 'design-architect', 2, 'issue-worker: design-architect is blocked (#5158)'),
+    @('docs-writer', $null, 'design-architect', 2, 'docs-writer: design-architect is blocked (#5158)'),
+    @('security-reviewer', $null, 'Explore', 2, 'security-reviewer: the reviewer never delegates (#5158)'),
+    @('security-reviewer', $null, 'mechanical-fixer', 2, 'security-reviewer: delegating is blocked (#5158)'),
+    @('design-architect', $null, 'Explore', 0, 'design-architect: Explore is allowed (#5158)'),
+    @('design-architect', $null, 'mechanical-fixer', 2, 'design-architect: mechanical-fixer is blocked (#5158)'),
     @('orchestrator', $null, 'general-purpose', 0, 'orchestrator: general-purpose is allowed (covered by guard-orchestrator-writes)'),
     @('orchestrator', $null, $null, 0, 'orchestrator: missing subagent_type is general-purpose, allowed'),
     @('orchestrator', $null, 'claude', 2, 'orchestrator: claude is blocked'),
@@ -979,7 +989,15 @@ $ownershipCases = @(
     # #2470: decision-extractor writes only artifacts/decisions/<issue>.md.
     @('decision-extractor', 'Write', "$wt\artifacts\decisions\2470.md", $wt, 0, 'decision-extractor: its register under artifacts/decisions'),
     @('decision-extractor', 'Write', "$wt\src\Encina\x.cs", $wt, 2, 'decision-extractor: a repo source file is denied'),
-    @('decision-extractor', 'Write', "$wt\artifacts\pr-review\1.md", $wt, 2, 'decision-extractor: another artifacts/ subfolder is denied')
+    @('decision-extractor', 'Write', "$wt\artifacts\pr-review\1.md", $wt, 2, 'decision-extractor: another artifacts/ subfolder is denied'),
+    # #5158: design-architect writes only artifacts/design/<issue>.md or <issue>-<slug>.md.
+    @('design-architect', 'Write', "$wt\artifacts\design\5158.md", $wt, 0, 'design-architect: its design under artifacts/design'),
+    @('design-architect', 'Write', "$wt\artifacts\design\5158-opus-agents.md", $wt, 0, 'design-architect: its design with a slug under artifacts/design'),
+    @('design-architect', 'Write', "$wt\src\Encina\x.cs", $wt, 2, 'design-architect: a repo source file is denied'),
+    @('design-architect', 'Write', "$wt\artifacts\decisions\5158.md", $wt, 2, 'design-architect: another artifacts/ subfolder is denied'),
+    @('design-architect', 'Write', "$wt\artifacts\design\notes.md", $wt, 2, 'design-architect: a name without an issue number is denied'),
+    @('design-architect', 'Write', "$wt\artifacts\design\sub\5158.md", $wt, 2, 'design-architect: a nested folder is denied'),
+    @('design-architect', 'Edit', "$wt\docs\plans\x-plan-5158.md", $wt, 2, 'design-architect: docs/plans is denied')
 )
 
 # agent_type (payload), agent_id, subagent_type, run_in_background, expected, label[, -Agent (hook CLI arg)]
