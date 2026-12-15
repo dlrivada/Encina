@@ -28,8 +28,8 @@ param(
 # refuses it. A branch is reaped (worktree removed without --force, then "git branch -D", which refuses a
 # checked-out branch, with the deleted sha compared to the decided one and the ref recreated on a mismatch)
 # only when ALL hold:
-#   - a pull request of that branch, read once for the whole repository through GraphQL (100 per page, about
-#     50 calls instead of one per branch; an incomplete read is UNKNOWN and keeps everything), is MERGED, into
+#   - a pull request of that branch, read once for the whole repository through GraphQL (one page per 100
+#     pull requests instead of one call per branch; an incomplete read is UNKNOWN and keeps everything), is MERGED, into
 #     the base branch, and its head sha equals the local branch tip; each one is confirmed again with one fresh
 #     call right before its removal;
 #   - no open pull request of the branch exists;
@@ -157,8 +157,8 @@ function Get-Decision {
     return $res
 }
 
-# One bulk read of every pull request of the repository (about 50 GraphQL calls of 100) instead of one call per
-# branch (about 1300). An incomplete read is UNKNOWN: every branch is kept with "lookup failed".
+# One bulk read of every pull request of the repository (one GraphQL call per page of 100) instead of one call
+# per branch. An incomplete read is UNKNOWN: every branch is kept with "lookup failed".
 $script:prIndex = $null
 if (-not $PrFixture) {
     $script:prIndex = Get-AllPullRequests -Repo $Repo -PagesFixture $PagesFixture
@@ -269,7 +269,8 @@ if ($Execute) {
         if (-not $wasSha) {
             # Deleted but the sha could not be read: the ref was deleted at an unknown tip; report loudly.
             $row.Decision = 'failed: branch delete unverified'
-            Write-ReapLog "WARNING branch=$($row.Branch) expected=$($row.Sha) deleted, but git did not report the deleted sha: check with git reflog"
+            # branch -D also deletes the branch's reflog, so the reflog cannot be used to find the tip.
+            Write-ReapLog "WARNING branch=$($row.Branch) expected=$($row.Sha) deleted, but git did not report the deleted sha: the decided sha is $($row.Sha); restore it with: git update-ref refs/heads/$($row.Branch) $($row.Sha) ; if the tip had moved, find the lost commit with: git fsck --lost-found"
             continue
         }
         if ($wasSha -ne $row.Sha) {

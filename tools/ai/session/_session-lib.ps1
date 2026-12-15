@@ -26,9 +26,25 @@ function Restore-GitLocalEnv {
 
 function Invoke-GitText {
     # Runs git in $Path and returns @{ Exit; Out } where Out is the trimmed text of stdout and stderr.
+    # LC_ALL and LANGUAGE are C for the call and restored after it: the reaper parses git messages ("Deleted
+    # branch X (was <sha>)", "checked out"), which git translates with the system language (#5168).
     param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][AllowEmptyString()][string[]]$GitArgs)
-    $out = & git -C $Path @GitArgs 2>&1
-    $code = $LASTEXITCODE
+    $saved = @{}
+    foreach ($n in 'LC_ALL', 'LANGUAGE') {
+        $saved[$n] = [Environment]::GetEnvironmentVariable($n)
+        [Environment]::SetEnvironmentVariable($n, 'C')
+    }
+    try {
+        $out = & git -C $Path @GitArgs 2>&1
+        $code = $LASTEXITCODE
+    }
+    finally {
+        foreach ($n in $saved.Keys) {
+            # An unset variable is removed, never set to $null or '' (the same rule as Clear-GitLocalEnv).
+            if ([string]::IsNullOrEmpty($saved[$n])) { Remove-Item -LiteralPath "Env:\$n" -ErrorAction SilentlyContinue }
+            else { [Environment]::SetEnvironmentVariable($n, $saved[$n]) }
+        }
+    }
     [pscustomobject]@{ Exit = $code; Out = (($out | ForEach-Object { "$_" }) -join "`n").Trim() }
 }
 

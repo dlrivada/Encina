@@ -344,6 +344,24 @@ try {
     Assert-That ((Branches) -notcontains 'lim-b') 'second run reaps the next candidate'
     Assert-That ((Branches) -contains 'sha-race' -and (TGit $main @('rev-parse', 'sha-race')) -ne $origSha) 'tip moved during the delete: the ref is recreated at the sha git reported'
     Assert-That ($logText -match 'KEPT branch=sha-race expected=[0-9a-f]{40} deleted=[0-9a-f]{40}: the tip moved') 'the mismatch is logged as KEPT with both shas'
+
+    Write-Host 'Locale: -Execute with LC_ALL=es_ES.UTF-8 and LANGUAGE=es in the caller'
+    $null = New-Case 'locale-merged'
+    $prs | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $fixture -Encoding utf8
+    $savedLocale = @{ LC_ALL = $env:LC_ALL; LANGUAGE = $env:LANGUAGE }
+    $env:LC_ALL = 'es_ES.UTF-8'; $env:LANGUAGE = 'es'
+    try { $r = Invoke-Reaper $main @('-Execute') }
+    finally {
+        foreach ($n in $savedLocale.Keys) {
+            if ([string]::IsNullOrEmpty($savedLocale[$n])) { Remove-Item -LiteralPath "Env:\$n" -ErrorAction SilentlyContinue }
+            else { [Environment]::SetEnvironmentVariable($n, $savedLocale[$n]) }
+        }
+    }
+    $localeLog = Get-Content -LiteralPath $log -Raw
+    Assert-That ($r.Exit -eq 0 -and (Dec 'locale-merged') -eq 'reaped') 'localized caller environment: the merged branch is reaped'
+    Assert-That (-not (Test-Path (Join-Path $wts 'locale-merged')) -and ((Branches) -notcontains 'locale-merged')) 'localized caller environment: worktree and branch deleted'
+    Assert-That ($localeLog -match 'REAPED worktree branch=locale-merged') 'localized caller environment: REAPED logged'
+    Assert-That (@(Get-Rows | Where-Object { $_.Decision -match 'unverified' }).Count -eq 0) 'localized caller environment: the deleted sha is verified (no "unverified" decision)'
 }
 finally {
     if ($script:held) { $script:held.Dispose() }
