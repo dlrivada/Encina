@@ -29,9 +29,10 @@ No open design choices. Every choice below is Settled or Trivial, each with its 
 <summary><strong>Tasks</strong></summary>
 
 1. **`Example.cs`** — `Encina.Example`
-   - Implements `IOutboxStore` (`src/Encina.Messaging/Outbox/IOutboxStore.cs`) next to `OutboxStoreEF` and tests it with `FakeOutboxStore`
+   - Implements `{{store-interface}}` (`{{store-path}}`) next to `{{store-class}}` and tests it with `{{fake-store}}`
    - Takes a `TimeProvider`, resolves scopes through an `IServiceScopeFactory`, runs as a `BackgroundService` and throws `InvalidOperationException`
-   - Test scopes use `SingletonScopeFactory`, declared under `tests/`
+   - Test scopes use `{{factory-type}}`
+   - The double-brace names above are resolved by the self-test from the live source tree, so a rename cannot turn it red
 
 </details>
 
