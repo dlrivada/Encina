@@ -118,6 +118,16 @@ try {
     Assert-That ($r.Code -eq 0 -and (Read-Fixture "$out/prompt-2026-12-16.md") -ceq $expPrompt) '-Force rewrites the file'
     Assert-That ((Test-Path "$out/prompt-2026-12-16.md.bak") -and (Read-Fixture "$out/prompt-2026-12-16.md.bak") -ceq "OLD`n") '-Force keeps the previous content in a .bak copy'
 
+    $r = Invoke-Gen @('-State', $st, '-Force')
+    Assert-That ($r.Code -eq 0 -and (Test-Path "$out/prompt-2026-12-16.md.bak1")) 'a second -Force keeps the first .bak and adds .bak1'
+    Assert-That ((Read-Fixture "$out/prompt-2026-12-16.md.bak") -ceq "OLD`n") 'the first backup still holds the original content'
+    $r = Invoke-Gen @('-State', $st, '-WhatIf')
+    Assert-That ($r.Code -eq 0 -and $r.Text -match 'would write') '-WhatIf with existing files still prints the paths'
+    Clear-Out
+    New-Item -ItemType Directory -Force -Path "$out/next-session-2026-12-16.md" | Out-Null
+    $r = Invoke-Gen @('-State', $st, '-Force')
+    Assert-That ($r.Code -ne 0 -and -not (Test-Path "$out/prompt-2026-12-16.md") -and @(Get-ChildItem $out -Filter '*.tmp').Count -eq 0) 'a failing target writes nothing (no partial output)'
+
     # 7. Fragment age warning.
     Write-Host 'stale fragment warning'
     Clear-Out
@@ -176,7 +186,7 @@ try {
     Write-Host 'committed files'
     $emailRx = '[\w.+-]+@[\w-]+\.[\w.-]+'
     $handleRx = '(?<![\w.@])@[A-Za-z][\w-]*'
-    $artifactsRx = 'artifacts' + '[/\\]' + '(?!handoff)'
+    $artifactsRx = 'artifacts' + '[/\\]' + '(?!handoff(?![\w-]))'
     foreach ($f in Get-ChildItem $src -File) {
         $t = Get-Content -LiteralPath $f.FullName -Raw
         Assert-That ($t -notmatch $emailRx) "$($f.Name): no e-mail address"

@@ -43,22 +43,22 @@ function Test-StateSchema($S) {
     foreach ($p in 'schema', 'date', 'budget', 'openPrs', 'fronts', 'pendingDecisions', 'fragments') {
         if ($null -eq $S.PSObject.Properties[$p]) { throw "state: missing key '$p'" }
     }
-    if ($S.schema -ne 1) { throw "state: schema must be 1" }
+    if (-not (Test-IsInt $S.schema) -or $S.schema -ne 1) { throw "state: schema must be the integer 1" }
     foreach ($b in 'weeklyPercentStart', 'capPercent', 'stopPercent') {
-        if ($null -eq $S.budget.PSObject.Properties[$b] -or -not (Test-IsNumber $S.budget.$b)) { throw "state: budget.$b must be a number" }
+        if ($null -eq $S.budget.PSObject.Properties[$b] -or -not (Test-IsNumber $S.budget.$b) -or $S.budget.$b -lt 0 -or $S.budget.$b -gt 100) { throw "state: budget.$b must be a number from 0 to 100" }
     }
     foreach ($pr in @($S.openPrs)) {
-        if (-not (Test-IsInt $pr.number) -or -not (Test-IsText $pr.head) -or -not (Test-IsText $pr.waitsFor)) {
-            throw "state: every openPrs entry needs number (integer), head (text) and waitsFor (text)"
+        if (-not (Test-IsInt $pr.number) -or $pr.number -lt 1 -or -not (Test-IsText $pr.head) -or $pr.head.Contains([char]96) -or -not (Test-IsText $pr.waitsFor)) {
+            throw "state: every openPrs entry needs number (positive integer), head (text without a backtick) and waitsFor (text)"
         }
     }
     foreach ($f in @($S.fronts)) {
-        if (-not (Test-IsText $f.name) -or -not (Test-IsInt $f.issue) -or -not (Test-IsText $f.status)) {
-            throw "state: every fronts entry needs name (text), issue (integer) and status (text)"
+        if (-not (Test-IsText $f.name) -or -not (Test-IsInt $f.issue) -or $f.issue -lt 1 -or -not (Test-IsText $f.status)) {
+            throw "state: every fronts entry needs name (text), issue (positive integer) and status (text)"
         }
     }
     foreach ($d in @($S.pendingDecisions)) {
-        if (-not (Test-IsInt $d)) { throw "state: pendingDecisions holds issue numbers (integers)" }
+        if (-not (Test-IsInt $d) -or $d -lt 1) { throw "state: pendingDecisions holds issue numbers (positive integers)" }
     }
     foreach ($fr in $S.fragments.PSObject.Properties) {
         if ($fr.Name -notmatch '^[a-z_][a-z0-9_]*$') { throw "state: fragment key '$($fr.Name)' must match [a-z_][a-z0-9_]*" }
@@ -89,7 +89,8 @@ try {
     $s = Get-Content -LiteralPath $stateFull -Raw | ConvertFrom-Json
     Test-StateSchema $s
 
-    $day = if ($Date) { $Date } elseif ($s.date -is [datetime]) { $s.date.ToString('yyyy-MM-dd') } else { [string]$s.date }
+    if ($s.date -is [datetime] -and $s.date.TimeOfDay.Ticks -ne 0) { throw "state: date must be a plain yyyy-MM-dd day, not a date with a time" }
+    $day = if ($Date) { $Date } elseif ($s.date -is [datetime]) { $s.date.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture) } else { [string]$s.date }
     if ($day -notmatch '^\d{4}-\d{2}-\d{2}$') { throw "date '$day' is not yyyy-MM-dd" }
     $parsed = [datetime]::MinValue
     if (-not [datetime]::TryParseExact($day, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture, 'None', [ref]$parsed)) { throw "date '$day' is not a real date" }
@@ -160,16 +161,47 @@ try {
         (Join-Path $outFull "prompt-$day.md")       = $rendered['prompt']
         (Join-Path $outFull "next-session-$day.md") = $rendered['note']
     }
+    foreach ($path in $targets.Keys) {
+        if (Test-Path -LiteralPath $path -PathType Container) { throw "output path is a folder: $path" }
+    }
     $existing = @($targets.Keys | Where-Object { Test-Path -LiteralPath $_ })
     if ($existing.Count -gt 0 -and -not $Force) {
+        if ($WhatIfPreference) {
+            foreach ($path in $targets.Keys) { Write-Host "would write $path" }
+            Write-Host "note: without -Force the run would be refused, existing file(s): $($existing -join ', ')"
+            exit 0
+        }
         throw "refusing to overwrite existing file(s) without -Force: $($existing -join ', ')"
     }
 
+    if ($WhatIfPreference) {
+        foreach ($path in $targets.Keys) { Write-Host "would write $path" }
+        exit 0
+    }
+
+    # Stage both files first, then move them into place, so a failed write leaves the previous state intact.
+    New-Item -ItemType Directory -Force -Path $outFull | Out-Null
+    $staged = @()
+    try {
+        foreach ($path in $targets.Keys) {
+            $tmpPath = "$path.tmp"
+            [IO.File]::WriteAllText($tmpPath, $targets[$path], (New-Object System.Text.UTF8Encoding($false)))
+            $staged += $tmpPath
+        }
+    }
+    catch {
+        foreach ($t in $staged) { Remove-Item -LiteralPath $t -Force -ErrorAction SilentlyContinue }
+        Remove-Item -LiteralPath ($targets.Keys | Select-Object -First 2 | ForEach-Object { "$_.tmp" }) -Force -ErrorAction SilentlyContinue
+        throw
+    }
     foreach ($path in $targets.Keys) {
-        if (-not $PSCmdlet.ShouldProcess($path, 'write handoff file')) { Write-Host "would write $path"; continue }
-        New-Item -ItemType Directory -Force -Path $outFull | Out-Null
-        if (Test-Path -LiteralPath $path) { Copy-Item -LiteralPath $path -Destination "$path.bak" -Force }
-        [IO.File]::WriteAllText($path, $targets[$path], (New-Object System.Text.UTF8Encoding($false)))
+        if (Test-Path -LiteralPath $path) {
+            # Never overwrite an earlier backup: use the first free .bak, .bak1, .bak2, ...
+            $bak = "$path.bak"; $i = 0
+            while (Test-Path -LiteralPath $bak) { $i++; $bak = "$path.bak$i" }
+            Copy-Item -LiteralPath $path -Destination $bak
+        }
+        Move-Item -LiteralPath "$path.tmp" -Destination $path -Force
         Write-Host "wrote $path"
     }
     exit 0
