@@ -37,7 +37,7 @@ For the orchestrator who runs the [weekly-retro skill](../../.claude/skills/week
 
 ## What each column holds
 
-- Section, key, count: copied from an entry of `patterns` in the collector JSON (every pattern there was seen at least twice and starts as `pending`).
+- Section, key, count: copied from an entry of `patterns` in the collector JSON (every pattern there was seen at least twice and starts as `pending`). Review each key before it goes into a public issue or a committed file: hook denial keys are normalised messages from local transcripts, with local absolute paths replaced by `<path>`.
 - Outcome: exactly one of `automate`, `rule` or `discard`. Never two, never none; the week is done when no pattern is `pending`.
 
 ## Rules for each outcome
