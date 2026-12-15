@@ -173,7 +173,14 @@ function Initialize-MergeState {
     Save-MergeState $Ctx
 }
 
-function Close-MergeState { param($Ctx) if ($Ctx.State) { $Ctx.State.endedUtc = (& $Ctx.Now).ToString('o'); Save-MergeState $Ctx } }
+# -TimedOut records that the run stopped because it hit its time limit, not because it finished its work.
+function Close-MergeState {
+    param($Ctx, [switch]$TimedOut)
+    if (-not $Ctx.State) { return }
+    $Ctx.State.endedUtc = (& $Ctx.Now).ToString('o')
+    $Ctx.State | Add-Member -NotePropertyName endReason -NotePropertyValue $(if ($TimedOut) { 'timed out' } else { 'finished' }) -Force
+    Save-MergeState $Ctx
+}
 
 function Find-MergeItem { param($Ctx, [int]$Pr, [string]$Prefix) @($Ctx.State.items | Where-Object { $_.pr -eq $Pr -and ("$($_.prefix)" -eq $Prefix -or "$($_.head)".StartsWith($Prefix, [StringComparison]::OrdinalIgnoreCase)) }) | Select-Object -Last 1 }
 
@@ -207,7 +214,7 @@ function Get-MergeStatus {
     if (-not $StateFile -or -not (Test-Path $StateFile)) { return [pscustomobject]@{ Status = 'no state'; HeartbeatAgeMinutes = $null; Items = @() } }
     $s = Read-MergeStateFile $StateFile
     $age = ((& $Now) - (ConvertTo-UtcDate $s.heartbeatUtc)).TotalMinutes
-    $status = if ($s.endedUtc) { 'finished' } elseif ($age -gt $script:StaleHeartbeatMinutes) { 'dead run' } else { 'running' }
+    $status = if ($s.endedUtc -and $s.endReason -eq 'timed out') { 'timed out' } elseif ($s.endedUtc) { 'finished' } elseif ($age -gt $script:StaleHeartbeatMinutes) { 'dead run' } else { 'running' }
     [pscustomobject]@{ Status = $status; HeartbeatAgeMinutes = [int]$age; Items = @($s.items) }
 }
 
@@ -256,7 +263,13 @@ function Get-MergeDecision {
             if ($delta.Count -gt 0 -and $delta.Count -lt 300 -and @($delta | Where-Object { -not (Test-PathAllowed $_ $Ctx.AllowedOnMain) }).Count -eq 0) {
                 Write-MergeLog $Ctx "PR $Pr is $behind behind $($Ctx.BaseBranch) in allowed paths only; no update"
             }
-            else { return New-Decision Update "$behind behind $($Ctx.BaseBranch)" }
+            else {
+                # Never push an update commit to a branch that threads would block anyway.
+                $pending = Get-UnresolvedThreadCount $Ctx $Pr
+                if ($null -eq $pending) { return New-Decision Wait 'review thread query failed' -Unknown }
+                if ($pending -gt 0) { return New-Decision Stop "$pending unresolved review thread(s)" }
+                return New-Decision Update "$behind behind $($Ctx.BaseBranch)"
+            }
         }
     }
 
@@ -408,7 +421,7 @@ function Invoke-MergeChain {
         Set-MergeItem $Ctx $next.Pr $r.Sha $state -Prefix $next.Prefix
         if ($PlansQueue) { Invoke-PlansQueuePass $Ctx $PlansQueue -RetryStopped:$RetryStopped }
     }
-    Close-MergeState $Ctx
+    Close-MergeState $Ctx -TimedOut:((& $Ctx.Now) -ge $end)
 }
 
 # ---- Merge train ---------------------------------------------------------------------------------------------

@@ -32,4 +32,4 @@ do {
     if ($Once -or $WhatIf) { break }
     Wait-Merge $ctx $PollSeconds
 } while ((& $ctx.Now) -lt $end)
-Close-MergeState $ctx
+Close-MergeState $ctx -TimedOut:(-not $Once -and -not $WhatIf -and (& $ctx.Now) -ge $end)

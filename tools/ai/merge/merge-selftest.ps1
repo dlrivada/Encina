@@ -178,6 +178,8 @@ Test '-WhatIf evaluates, prints and writes nothing (no GitHub write, no state fi
     $c = New-Case -State -WhatIf; $c.Log = Join-Path $tmp 'whatif.log'; $r = Run-Wg $c
     $r.Outcome -eq 'WouldMerge' -and $script:Mutations.Count -eq 0 -and -not (Test-Path $c.StateFile) -and -not (Test-Path $c.Log)
 }
+Test 'a PR behind main with an unresolved thread is not updated' { $c = New-Case; Add-UpdatedHead $script:World; $script:World.Pages = @(, @($true)); $r = Run-Wg $c; $r.Outcome -eq 'Stopped' -and (Updates) -eq 0 -and (Merges) -eq 0 }
+Test 'a PR behind main whose thread query fails is not updated' { $c = New-Case; Add-UpdatedHead $script:World; $script:World.ThreadsFail = $true; [void](Run-Wg $c); (Updates) -eq 0 -and (Merges) -eq 0 }
 Test 'update-branch is pinned to the reviewed head' { $c = New-Case; Add-UpdatedHead $script:World; [void](Run-Wg $c); $script:Mutations -contains "PUT pulls/100/update-branch $S" }
 Test '-WhatIf of a behind PR reports the update without running it' { $c = New-Case -WhatIf; Add-UpdatedHead $script:World; (Run-Wg $c).Outcome -eq 'WouldUpdate' -and $script:Mutations.Count -eq 0 }
 
@@ -218,6 +220,11 @@ Test 'an unreadable state file stops the run and is not overwritten' {
     $c = New-Case -State; [IO.File]::WriteAllText($c.StateFile, '{ not json'); $q = Write-Queue @('100:aaaaaaaaa')
     $threw = $false; try { Run-Chain $c $q $null } catch { $threw = $true }
     $threw -and (Get-Content -Raw $c.StateFile) -eq '{ not json' -and (Merges) -eq 0
+}
+Test 'a chain that hits its time limit is recorded as timed out, not finished' {
+    $c = New-Case -State; $script:World.Checks[$S] = @(@{ name = 'ci-result'; status = 'queued'; conclusion = $null }); $q = Write-Queue @('100:aaaaaaaaa')
+    Invoke-MergeChain $c -Queue $q -MaxMinutes 3 -PollSeconds 60 -ItemMaxMinutes 1 6>$null
+    $t = $script:Clock; (Get-MergeStatus $c.StateFile ({ $t }.GetNewClosure())).Status -eq 'timed out'
 }
 Test 'the heartbeat is written at least every minute while waiting' {
     $c = New-Case -State; $script:World.Checks[$S] = @(@{ name = 'ci-result'; status = 'queued'; conclusion = $null })
