@@ -227,8 +227,18 @@ Write-Host "DRY-RUN: $n documents drift (0 would be skipped), nothing written"
     Assert-That ((Status $r 'unpushed-branches') -eq 'OK') 'a merged-PR branch is not reported as unpushed'
     Assert-That ((Row $r 'merged-worktrees').Next -match 'reap-merged\.ps1') 'names the reaper'
 
-    Write-Host 'Pull request lookup failure'
+    Write-Host 'Merged pull request at the tip, but the worktree is kept'
     TGit $main @('worktree', 'remove', '--force', (Join-Path $wts 'merged-one')) | Out-Null; TGit $main @('branch', '-D', 'merged-one') | Out-Null
+    TGit $main @('worktree', 'add', '-b', 'merged-dirty', (Join-Path $wts 'merged-dirty'), 'main') | Out-Null
+    $d = Join-Path $wts 'merged-dirty'; Set-Content -LiteralPath (Join-Path $d 'md.txt') -Value 'md'; TGit $d @('add', '-A'); TGit $d @('commit', '-m', 'merged dirty'); $sha = TGit $d @('rev-parse', 'HEAD')
+    Set-Content -LiteralPath (Join-Path $d 'untracked.txt') -Value 'u'
+    @{ 'merged-dirty' = @(@{ number = 11; state = 'closed'; merged_at = '2026-12-01T00:00:00Z'; head = @{ sha = $sha }; base = @{ ref = 'main' } }) } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $fixture
+    $r = Invoke-Check
+    Assert-That ((Status $r 'unpushed-branches') -eq 'OK') "a merged pull request at the tip: not reported as unpushed even when the reaper keeps the worktree ($((Row $r 'unpushed-branches').Detail))"
+    TGit $main @('worktree', 'remove', '--force', $d) | Out-Null; TGit $main @('branch', '-D', 'merged-dirty') | Out-Null
+    Set-Content -LiteralPath $fixture -Value '{}'
+
+    Write-Host 'Pull request lookup failure'
     TGit $main @('worktree', 'add', '-b', 'lookup-err', (Join-Path $wts 'lookup-err'), 'main') | Out-Null
     $d = Join-Path $wts 'lookup-err'; Set-Content -LiteralPath (Join-Path $d 'e.txt') -Value 'e'; TGit $d @('add', '-A'); TGit $d @('commit', '-m', 'err')
     Set-Content -LiteralPath $fixture -Value '{"lookup-err": "error"}'

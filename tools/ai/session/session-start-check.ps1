@@ -310,8 +310,10 @@ function Test-UnpushedBranches {
     foreach ($l in ($rm.Out -split "`n" | Where-Object { $_ })) { $a, $b = $l -split ' ', 2; $remote[$a] = $b }
     $checkedOut = @($worktrees | Where-Object { $_.Branch } | ForEach-Object { $_.Branch })
     $cutoff = ([DateTimeOffset]$now).AddDays(-$UnpushedDays).ToUnixTimeSeconds()
-    # A branch whose pull request lookup failed cannot be told apart from a merged one: it is not judged.
-    $unjudgedNames = @($reap | Where-Object { $_.Decision -eq 'keep: lookup failed' } | ForEach-Object { $_.Branch })
+    # The reaper rows say whether a merged pull request sits at the branch tip: MergedPrAtTip true (merged, skip), false,
+    # or null (unknown: the pull request read failed). A recent branch with null cannot be judged.
+    $byBranch = @{}
+    foreach ($row in $reap) { if ($row.Branch) { $byBranch[[string]$row.Branch] = $row } }
     $unjudged = 0
     $older = 0
     $bad = New-Object System.Collections.Generic.List[string]
@@ -325,7 +327,9 @@ function Test-UnpushedBranches {
             $un = Invoke-GitText -Path $mainPath -GitArgs @('rev-list', '--count', $sha, '--not', "--remotes=$baseRemote")
             if ($un.Exit -eq 0 -and $un.Out -eq '0') { continue }
             if ($un.Exit -ne 0) { $unjudged++; continue }
-            if ($name -in $unjudgedNames -and -not $rsha) { $unjudged++; continue }
+            $row = $byBranch[$name]
+            if ($row -and $row.MergedPrAtTip -eq $true) { continue }
+            if (-not $row -or $null -eq $row.MergedPrAtTip) { $unjudged++; continue }
             if (-not $rsha) { $bad.Add("$name (not on $baseRemote)"); continue }
             $anc = Invoke-GitText -Path $mainPath -GitArgs @('merge-base', '--is-ancestor', $rsha, $sha)
             $bad.Add("$name ($(if ($anc.Exit -eq 0) { 'ahead of' } else { 'diverged from' }) $baseRemote)")
