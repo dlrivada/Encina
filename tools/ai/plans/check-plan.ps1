@@ -26,6 +26,12 @@
                       the choices. The section is needed only when a Dilemma exists. 'No open design
                       choices' with a register table (Id | Choice | Class | Settled by | Verified) is valid. No
                       choice may still be 'pending the maintainer' (skipped by -Draft)
+      pr-files        a table PR | Files | Lines lists every file of each pull request as backticked paths:
+                      at most 15 distinct files and 1500 lines per row unless the plan names
+                      size-exception-approved (#5160). A plan added by the pull request must carry the
+                      table; an existing plan without it only counts for a notice. Runs under -Draft
+      settled-pending a Settled or Trivial choice whose 'Settled by' cites a Dilemma ('D2', 'Dilemma 2')
+                      that has no dated entry in ## Maintainer Decisions. Runs under -Draft
       filename        {feature}-implementation-plan-{issue}.md
       issue           the issue exists and its title starts with [FEATURE]; runs only when gh is
                       installed and authenticated, otherwise it is skipped with a notice
@@ -484,6 +490,95 @@ function Get-ChoiceRegister($L, $Section) {
     return , $choices
 }
 
+# Entries of ## Maintainer Decisions by choice number: a line starting with a number (1., D1, **D1**,
+# Design Choice 1, | 1 |) plus its continuation lines. A null section has no entries.
+function Get-DecisionEntries($L, $Section) {
+    $entries = @{}
+    if ($null -eq $Section) { return $entries }
+    $current = $null
+    for ($i = $Section.Index + 1; $i -le $Section.End; $i++) {
+        if ($L[$i].Kind -ne 'text') { continue }
+        $t = $L[$i].Text
+        # The number has 1-3 digits, so a wrapped line that starts with a date (2026-...) is not an entry.
+        if ($t -match '^\s*(?:#{1,6}\s+|[-*+]\s+|\|\s*)?(?:\*\*)?(?:D|Design Choice\s+|Decision\s+)?(\d{1,3})\b') {
+            $current = [int]$Matches[1]
+            if (-not $entries.ContainsKey($current)) { $entries[$current] = '' }
+        }
+        if ($null -ne $current) { $entries[$current] += ' ' + $t }
+    }
+    return $entries
+}
+
+# A Settled or Trivial choice whose 'Settled by' names a Dilemma ('D2', 'Dilemma 2') that is still a Dilemma
+# with no dated maintainer entry contradicts the register (#5160). Runs under -Draft too: CI always uses it.
+function Test-SettledVsDilemma($L, $Section, $DesignSection) {
+    $gaps = [System.Collections.Generic.List[object]]::new()
+    $choices = @(foreach ($x in (Get-ChoiceRegister $L $DesignSection)) { $x })
+    $entries = Get-DecisionEntries $L $Section
+    foreach ($c in $choices) {
+        $cls = if ([string]::IsNullOrWhiteSpace($c.Class)) { '' } else { ($c.Class -split '[\s:(\-]')[0].ToLowerInvariant() }
+        if ($cls -notin 'settled', 'trivial' -or [string]::IsNullOrWhiteSpace($c.SettledBy)) { continue }
+        foreach ($m in [regex]::Matches($c.SettledBy, '\b(?:Dilemma\s+|D)(\d{1,3})\b')) {
+            $n = [int]$m.Groups[1].Value
+            $target = $choices | Where-Object { $_.Number -eq $n } | Select-Object -First 1
+            if ($null -eq $target) { continue }
+            $tc = if ([string]::IsNullOrWhiteSpace($target.Class)) { '' } else { ($target.Class -split '[\s:(\-]')[0].ToLowerInvariant() }
+            if ($tc -notin '', 'dilemma') { continue }
+            if (-not ($entries.ContainsKey($n) -and $entries[$n] -match '\b\d{4}-\d{2}-\d{2}\b')) {
+                $gaps.Add((New-Gap 'settled-pending' $c.Line "$($c.Where) is $($c.Class) but 'Settled by' cites Dilemma $n, which has no dated entry in ## Maintainer Decisions; the register contradicts itself (answer the Dilemma, or cite a source that does not wait for the maintainer)"))
+            }
+        }
+    }
+    return $gaps
+}
+
+# The pull request split (#5160): a table with the columns PR | Files | Lines lists every file of each pull
+# request as backticked paths (csproj, DI registration, PublicAPI, coverage manifest, tests, docs, changelog
+# fragment, the plan, the knowledge record: the pr-size gate excludes nothing). A row over 15 distinct files
+# or 1500 lines is a gap unless the plan names size-exception-approved. A new plan must carry the table; an
+# existing plan without it only counts for a notice.
+$MaxPrFiles = 15
+$MaxPrLines = 1500
+function Test-PrFiles($L, [bool]$IsNew) {
+    $gaps = [System.Collections.Generic.List[object]]::new()
+    $table = $null
+    foreach ($t in (Get-Tables $L 0 ($L.Count - 1))) {
+        $h = @($t.Header | ForEach-Object { Format-Key $_ })
+        if (($h -contains 'pr') -and ($h -contains 'files') -and ($h -contains 'lines')) { $table = $t; break }
+    }
+    if ($null -eq $table) {
+        if ($IsNew) {
+            $gaps.Add((New-Gap 'pr-files' 0 "a new plan must declare its pull request split in a table with the columns PR | Files | Lines (every file of each PR as backticked paths, at most $MaxPrFiles files and $MaxPrLines lines per PR)"))
+        }
+        else { $script:PrTableMissing = $true }
+        return $gaps
+    }
+    $h = @($table.Header | ForEach-Object { Format-Key $_ })
+    $ip = $h.IndexOf('pr'); $if = $h.IndexOf('files'); $il = $h.IndexOf('lines')
+    $exception = (@($L | Where-Object { $_.Kind -eq 'text' -and $_.Text -match 'size-exception-approved' }).Count -gt 0)
+    foreach ($r in $table.Rows) {
+        $cells = @($r.Cells) + @(1..([Math]::Max(0, $h.Count - @($r.Cells).Count)) | ForEach-Object { '' })
+        $pr = $cells[$ip]
+        $paths = @([regex]::Matches($cells[$if], '`([^`]+)`') | ForEach-Object { $_.Groups[1].Value.Trim() } | Sort-Object -Unique)
+        if ($paths.Count -eq 0) {
+            $gaps.Add((New-Gap 'pr-files' $r.Line "PR table row '$pr' lists no backticked file paths in the Files column"))
+        }
+        elseif ($paths.Count -gt $MaxPrFiles -and -not $exception) {
+            $gaps.Add((New-Gap 'pr-files' $r.Line "PR table row '$pr' lists $($paths.Count) distinct files; the limit is $MaxPrFiles (AGENTS.md section 11; the csproj, DI registration, PublicAPI, coverage manifest, tests, docs and plan count too). Split the PR or name size-exception-approved"))
+        }
+        if ($cells[$il] -match '(\d[\d,]*)') {
+            $lines = [int](($Matches[1]) -replace ',', '')
+            if ($lines -gt $MaxPrLines -and -not $exception) {
+                $gaps.Add((New-Gap 'pr-files' $r.Line "PR table row '$pr' declares $lines lines; the limit is $MaxPrLines (AGENTS.md section 11). Split the PR or name size-exception-approved"))
+            }
+        }
+        else {
+            $gaps.Add((New-Gap 'pr-files' $r.Line "PR table row '$pr' declares no line count in the Lines column"))
+        }
+    }
+    return $gaps
+}
+
 # A Dilemma (or an unclassified choice) is answered only by the maintainer: it needs a dated entry in
 # ## Maintainer Decisions, numbered like the choices. A Settled or Trivial choice needs a citation ('Settled by')
 # and the adversarial mark ('Verified: adversarial-reviewer <yyyy-MM-dd>'). No choice may still be 'pending the
@@ -520,19 +615,7 @@ function Test-Decisions($L, $Section, $DesignSection) {
         }
         return $gaps
     }
-    # Entries: a line starting with a number (1., D1, **D1**, Design Choice 1, | 1 |) plus its continuation lines.
-    $entries = @{}
-    $current = $null
-    for ($i = $Section.Index + 1; $i -le $Section.End; $i++) {
-        if ($L[$i].Kind -ne 'text') { continue }
-        $t = $L[$i].Text
-        # The number has 1-3 digits, so a wrapped line that starts with a date (2026-...) is not an entry.
-        if ($t -match '^\s*(?:#{1,6}\s+|[-*+]\s+|\|\s*)?(?:\*\*)?(?:D|Design Choice\s+|Decision\s+)?(\d{1,3})\b') {
-            $current = [int]$Matches[1]
-            if (-not $entries.ContainsKey($current)) { $entries[$current] = '' }
-        }
-        if ($null -ne $current) { $entries[$current] += ' ' + $t }
-    }
+    $entries = Get-DecisionEntries $L $Section
     $missing = @($needEntry | Where-Object { -not ($entries.ContainsKey($_) -and $entries[$_] -match '\b\d{4}-\d{2}-\d{2}\b') })
     if ($missing.Count -gt 0) {
         $gaps.Add((New-Gap 'decisions' $Section.Line "'$($Section.Name)' has no dated (yyyy-MM-dd) entry for Dilemma / unclassified Design Choice(s) $($missing -join ', '); the maintainer answers every Dilemma, numbered like the choices (a Settled or Trivial choice needs 'Class:', 'Settled by:' and 'Verified:' instead). Accepted entry starts (1-3 digit number, date anywhere in the entry): '1. (date) ...', '- 1 ...', '**D1** (date): ...', 'D1 ...', 'Design Choice 1 ...', '### 1.', '### D1', '| 1 | ... |'"))
@@ -683,7 +766,8 @@ function Test-Issue([string]$FileName) {
     return @()
 }
 
-function Test-Plan([string]$File, [switch]$SkipIssue, [switch]$Draft) {
+function Test-Plan([string]$File, [switch]$SkipIssue, [switch]$Draft, [switch]$New) {
+    $script:PrTableMissing = $false
     $name = Split-Path -Leaf $File
     $gaps = [System.Collections.Generic.List[object]]::new()
     foreach ($g in (Test-FileName $name)) { $gaps.Add($g) }
@@ -703,8 +787,11 @@ function Test-Plan([string]$File, [switch]$SkipIssue, [switch]$Draft) {
         $sec = Find-Section $sections $c.Name
         if ($null -ne $sec) { foreach ($g in (& $c.Fn $L $sec)) { $gaps.Add($g) } }
     }
+    # These two run under -Draft too: CI always passes -Draft.
+    foreach ($g in (Test-PrFiles $L ([bool]$New))) { $gaps.Add($g) }
+    $dsec = Find-Section $sections 'Design Choices'
+    foreach ($g in (Test-SettledVsDilemma $L (Find-Section $sections 'Maintainer Decisions') $dsec)) { $gaps.Add($g) }
     if (-not $Draft) {
-        $dsec = Find-Section $sections 'Design Choices'
         foreach ($g in (Test-Decisions $L (Find-Section $sections 'Maintainer Decisions') $dsec)) { $gaps.Add($g) }
     }
     return $gaps
@@ -721,6 +808,7 @@ function Invoke-PlanFiles([string[]]$Files) {
     $failed = 0
     $exempt = 0
     $passed = 0
+    $noTable = 0
     foreach ($f in $Files) {
         $name = Split-Path -Leaf $f
         if (-not $NoExempt -and (Test-IsExempt $name)) {
@@ -728,10 +816,16 @@ function Invoke-PlanFiles([string[]]$Files) {
             $exempt++
             continue
         }
-        $gaps = @(Test-Plan $f -Draft:$Draft)
+        $isNew = $script:AddedPlans -contains $name
+        $gaps = @(Test-Plan $f -Draft:$Draft -New:$isNew)
+        if ($script:PrTableMissing) {
+            $noTable++
+            if (-not $All) { Write-Output "NOTICE $name has no PR | Files | Lines table (not a gap: the plan already existed)" }
+        }
         if ($gaps.Count -eq 0) { Write-Output "PASS $name"; $passed++ }
         else { Write-Gaps $name $gaps; Write-Output "FAIL $name ($($gaps.Count) gap(s))"; $failed++ }
     }
+    Write-Output "NOTICE $noTable plan(s) carry no PR | Files | Lines table (a notice only; a plan added by the pull request must have it)"
     Write-Output "SUMMARY $($Files.Count) plan(s): $passed pass, $exempt exempt, $failed fail"
     $script:Failures = $failed
 }
@@ -768,15 +862,26 @@ function Invoke-SelfTest {
         @{ File = 'fail-combined-implementation-plan-1.md'; Fails = @('combined'); Draft = $true }
         @{ File = 'fail-matrix-implementation-plan-1.md'; Fails = @('matrix'); Draft = $true }
         @{ File = 'fail-filename.md'; Fails = @('filename'); Draft = $true }
+        # PR split and Settled-vs-Dilemma (#5160). Existing fixtures have no PR table and are judged as edited
+        # (a notice); only the fixtures below are judged as new. The -Draft runs prove CI sees both checks.
+        @{ File = 'pass-pr-files-table-implementation-plan-1.md'; Fails = @(); New = $true }
+        @{ File = 'pass-pr-files-table-implementation-plan-1.md'; Fails = @(); New = $true; Draft = $true }
+        @{ File = 'fail-pr-files-over-limit-implementation-plan-1.md'; Fails = @('pr-files'); New = $true }
+        @{ File = 'fail-pr-files-over-limit-implementation-plan-1.md'; Fails = @('pr-files'); New = $true; Draft = $true }
+        @{ File = 'pass-mixed-implementation-plan-1.md'; Fails = @('pr-files'); New = $true }
+        @{ File = 'pass-settled-cites-decided-dilemma-implementation-plan-1.md'; Fails = @(); Draft = $true }
+        @{ File = 'pass-settled-cites-decided-dilemma-implementation-plan-1.md'; Fails = @() }
+        @{ File = 'fail-settled-cites-pending-dilemma-implementation-plan-1.md'; Fails = @('settled-pending'); Draft = $true }
     )
     $bad = 0
     foreach ($c in $cases) {
         $path = Join-Path $dir $c.File
         if (-not (Test-Path -LiteralPath $path)) { Write-Output "SELFTEST FAIL $($c.File): fixture is missing"; $bad++; continue }
         $isDraft = [bool]$c.Draft
-        $got = @(Test-Plan $path -SkipIssue -Draft:$isDraft | ForEach-Object { $_.Check } | Sort-Object -Unique)
+        $isNew = [bool]$c.New
+        $got = @(Test-Plan $path -SkipIssue -Draft:$isDraft -New:$isNew | ForEach-Object { $_.Check } | Sort-Object -Unique)
         $want = @($c.Fails)
-        $label = "$($c.File)$(if ($isDraft) { ' (-Draft)' })"
+        $label = "$($c.File)$(if ($isDraft) { ' (-Draft)' })$(if ($isNew) { ' (new)' })"
         if (($got -join ',') -eq ($want -join ',')) { Write-Output "SELFTEST ok   ${label}: $(if ($want.Count) { 'fails only [' + ($want -join ',') + ']' } else { 'passes' })" }
         else { Write-Output "SELFTEST FAIL ${label}: expected [$($want -join ',')] got [$($got -join ',')]"; $bad++ }
     }
@@ -812,6 +917,9 @@ $repoRoot = (Resolve-Path (Join-Path (Join-Path (Join-Path $PSScriptRoot '..') '
 $plansDir = Join-Path (Join-Path $repoRoot 'docs') 'plans'
 
 $script:Failures = 0
+# Names of the plans the pull request adds (-Changed only); every other mode judges plans as already existing.
+$script:AddedPlans = @()
+$script:PrTableMissing = $false
 if ($SelfTest) {
     Invoke-SelfTest
     exit $(if ($script:Failures -eq 0) { 0 } else { 1 })
@@ -833,6 +941,7 @@ else {
         if ($LASTEXITCODE -ne 0) { Stop-Usage "base ref '$BaseRef' not found (fetch it: git fetch origin main)" }
         $base = 'main'
     }
+    $script:AddedPlans = @(git -C $repoRoot diff --name-only --diff-filter=A "$base...HEAD" -- docs/plans | ForEach-Object { Split-Path -Leaf $_ })
     $names = @(git -C $repoRoot diff --name-only --diff-filter=ACMR "$base...HEAD" -- docs/plans)
     $files = @($names | Where-Object { $_ -match '^docs/plans/[^/]*-implementation-plan-[^/]*\.md$' } |
             ForEach-Object { Join-Path $repoRoot $_ } | Where-Object { Test-Path -LiteralPath $_ })
