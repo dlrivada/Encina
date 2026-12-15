@@ -64,8 +64,11 @@ Write-Host "DRY-RUN: $n documents drift (0 would be skipped), nothing written"
     $dead = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'exit 0' -PassThru -Wait
     $deadPid = $dead.Id
 
-    function Set-Heartbeat([string]$Name, [int]$ProcId = $PID, [double]$AgeMinutes = 0.2) {
-        $o = [ordered]@{ name = $Name; pid = $ProcId; startedUtc = (Get-UtcText $myStart); heartbeatUtc = (Get-UtcText ([DateTime]::UtcNow.AddMinutes(-$AgeMinutes))) }
+    function Set-Heartbeat([string]$Name, [int]$ProcId = $PID, [double]$AgeMinutes = 0.2, [double]$SuccessAgeMinutes = 0.2, [double]$StartedAgeMinutes = -1) {
+        # SuccessAgeMinutes below 0 leaves lastSuccessUtc out (no poll has succeeded); StartedAgeMinutes below 0 uses this process start.
+        $started = if ($StartedAgeMinutes -ge 0) { [DateTime]::UtcNow.AddMinutes(-$StartedAgeMinutes) } else { $myStart }
+        $o = [ordered]@{ name = $Name; pid = $ProcId; startedUtc = (Get-UtcText $started); heartbeatUtc = (Get-UtcText ([DateTime]::UtcNow.AddMinutes(-$AgeMinutes))) }
+        if ($SuccessAgeMinutes -ge 0) { $o['lastSuccessUtc'] = (Get-UtcText ([DateTime]::UtcNow.AddMinutes(-$SuccessAgeMinutes))) }
         Set-Content -LiteralPath (Join-Path $hb "$Name.json") -Value ($o | ConvertTo-Json -Compress)
     }
     function Reset-State {
@@ -113,10 +116,17 @@ Write-Host "DRY-RUN: $n documents drift (0 would be skipped), nothing written"
     Assert-That ((Status $r 'watcher:watch-open-prs') -eq 'FAIL') 'missing heartbeat of an expected watcher: FAIL'
     Assert-That ($r.Exit -eq 1) 'exit 1 when a check is FAIL'
     Assert-That ((Row $r 'watcher:watch-open-prs').Next -match 'watch-open-prs\.ps1') 'names the command that re-arms it'
-    Reset-State; Set-Heartbeat 'watch-worktrees' -AgeMinutes 11; $r = Invoke-Check
-    Assert-That ((Status $r 'watcher:watch-worktrees') -eq 'FAIL' -and (Row $r 'watcher:watch-worktrees').Detail -match 'stale') 'heartbeat older than 10 minutes: FAIL (stale)'
-    Reset-State; Set-Heartbeat 'watch-worktrees' -AgeMinutes 9; $r = Invoke-Check
-    Assert-That ((Status $r 'watcher:watch-worktrees') -eq 'OK') 'heartbeat of 9 minutes: OK (the threshold is 10)'
+    Reset-State; Set-Heartbeat 'watch-worktrees' -AgeMinutes 16; $r = Invoke-Check
+    Assert-That ((Status $r 'watcher:watch-worktrees') -eq 'FAIL' -and (Row $r 'watcher:watch-worktrees').Detail -match 'stale') 'heartbeat older than 15 minutes: FAIL (stale)'
+    Assert-That ((Row $r 'watcher:watch-worktrees').Next -match 'gh-quota back-off') 'stale: the next command says to look for a gh-quota back-off before Stop-Process'
+    Reset-State; Set-Heartbeat 'watch-worktrees' -AgeMinutes 14 -SuccessAgeMinutes 14; $r = Invoke-Check
+    Assert-That ((Status $r 'watcher:watch-worktrees') -eq 'OK') 'heartbeat of 14 minutes: OK (the threshold is 15)'
+    Reset-State; Set-Heartbeat 'watch-worktrees' -SuccessAgeMinutes 20; $r = Invoke-Check
+    Assert-That ((Status $r 'watcher:watch-worktrees') -eq 'WARN' -and (Row $r 'watcher:watch-worktrees').Detail -match 'last successful poll is 20 min old') 'loop turns but the last successful poll is old: WARN, not OK'
+    Reset-State; Set-Heartbeat 'watch-worktrees' -SuccessAgeMinutes -1; $r = Invoke-Check
+    Assert-That ((Status $r 'watcher:watch-worktrees') -eq 'OK') 'no successful poll yet but started recently: OK'
+    Reset-State; Set-Heartbeat 'watch-worktrees' -AgeMinutes -30 -SuccessAgeMinutes 0.2; $r = Invoke-Check
+    Assert-That ((Status $r 'watcher:watch-worktrees') -eq 'UNKNOWN' -and (Row $r 'watcher:watch-worktrees').Detail -match 'future') 'a heartbeat time in the future: UNKNOWN, never OK'
     Reset-State; Set-Heartbeat 'watch-open-prs' -ProcId $deadPid; $r = Invoke-Check
     Assert-That ((Status $r 'watcher:watch-open-prs') -eq 'FAIL' -and (Row $r 'watcher:watch-open-prs').Detail -match 'dead') 'fresh heartbeat but process gone (killed): FAIL, reported as dead not as an error'
     Assert-That ((Row $r 'watcher:watch-open-prs').Next -match 'watch-open-prs\.ps1') 'dead watcher: names the re-arm command'
@@ -132,6 +142,11 @@ Write-Host "DRY-RUN: $n documents drift (0 would be skipped), nothing written"
     Write-Host 'Data files'
     Reset-State; Set-Content -LiteralPath $prio -Value (@{ generatedAtUtc = (Get-UtcText ([DateTime]::UtcNow.AddHours(-25))) } | ConvertTo-Json); $r = Invoke-Check
     Assert-That ((Status $r 'priority-data') -eq 'WARN') 'scores.json older than 24 h: WARN'
+    Set-Content -LiteralPath $prio -Value (@{ generatedAtUtc = (Get-UtcText ([DateTime]::UtcNow.AddHours(5))) } | ConvertTo-Json); $r = Invoke-Check
+    Assert-That ((Status $r 'priority-data') -eq 'UNKNOWN' -and (Row $r 'priority-data').Detail -match 'future') 'scores.json dated in the future: UNKNOWN'
+    Reset-State; [IO.File]::SetLastWriteTimeUtc($snap, [DateTime]::UtcNow.AddHours(5)); $r = Invoke-Check
+    Assert-That ((Status $r 'board-snapshots') -eq 'UNKNOWN') 'board snapshot dated in the future: UNKNOWN'
+    Reset-State
     Remove-Item $prio; $r = Invoke-Check
     Assert-That ((Status $r 'priority-data') -eq 'UNKNOWN') 'scores.json missing: UNKNOWN'
     Reset-State; Set-Content -LiteralPath $prio -Value '{"other":1}'; $r = Invoke-Check
@@ -235,6 +250,7 @@ Write-Host "DRY-RUN: $n documents drift (0 would be skipped), nothing written"
     @{ 'merged-dirty' = @(@{ number = 11; state = 'closed'; merged_at = '2026-12-01T00:00:00Z'; head = @{ sha = $sha }; base = @{ ref = 'main' } }) } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $fixture
     $r = Invoke-Check
     Assert-That ((Status $r 'unpushed-branches') -eq 'OK') "a merged pull request at the tip: not reported as unpushed even when the reaper keeps the worktree ($((Row $r 'unpushed-branches').Detail))"
+    Assert-That ((Status $r 'merged-worktrees') -eq 'WARN' -and (Row $r 'merged-worktrees').Detail -match '1 merged but kept: keep: dirty 1') 'a merged worktree kept as dirty still waits: merged-worktrees is WARN with the reason, not OK'
     TGit $main @('worktree', 'remove', '--force', $d) | Out-Null; TGit $main @('branch', '-D', 'merged-dirty') | Out-Null
     Set-Content -LiteralPath $fixture -Value '{}'
 
@@ -247,6 +263,13 @@ Write-Host "DRY-RUN: $n documents drift (0 would be skipped), nothing written"
     Assert-That ((Status $r 'merged-worktrees') -eq 'UNKNOWN') 'lookup failed: merged-worktrees is UNKNOWN, not OK'
     TGit $main @('worktree', 'remove', '--force', $d) | Out-Null; TGit $main @('branch', '-D', 'lookup-err') | Out-Null
     Set-Content -LiteralPath $fixture -Value '{}'
+
+    Write-Host 'No successful poll since the start'
+    # This process has run for more than a minute by now, so a 1 minute limit makes "started, never succeeded" old.
+    Reset-State; Set-Heartbeat 'watch-worktrees' -SuccessAgeMinutes -1
+    $r = Invoke-Check @('-BoardCurrentDir', $tmp, '-BoardVersions', $tmp, '-HeartbeatStaleMinutes', '1')
+    Assert-That ((Status $r 'watcher:watch-worktrees') -eq 'WARN' -and (Row $r 'watcher:watch-worktrees').Detail -match 'no poll has succeeded') 'no successful poll since the start: WARN, not OK'
+    Reset-State
 
     Write-Host 'Read-only'
     function Get-Snapshot {
@@ -296,6 +319,7 @@ Write-Host "DRY-RUN: $n documents drift (0 would be skipped), nothing written"
         Start-Sleep -Seconds 3
         $second = (Get-Content $file -Raw | ConvertFrom-Json -DateKind String)
         Assert-That ($second.heartbeatUtc -gt $first.heartbeatUtc -and $second.startedUtc -eq $first.startedUtc) 'heartbeatUtc advances with the loop, startedUtc stays'
+        Assert-That ([bool]$second.lastSuccessUtc) 'lastSuccessUtc is written after a successful poll'
     }
     finally { if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force; $proc.WaitForExit() } }
     Assert-That (Test-Path (Join-Path $hbw 'watch-worktrees.json')) 'a killed watcher leaves its file behind'

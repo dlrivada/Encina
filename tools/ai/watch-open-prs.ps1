@@ -125,6 +125,7 @@ while ($true) {
             }
         }
         if ($first) { Write-Output "WATCHING PRs $($nums -join ', ') ($existing unresolved threads already known)"; $first = $false }
+        if (-not $Once) { Write-Heartbeat -Name 'watch-open-prs' -Success }   # the open-PR list was read: a poll succeeded
     }
     catch {
         if ($_.Exception.Message -match '(?i)rate limit') { $rateLimited = $true }

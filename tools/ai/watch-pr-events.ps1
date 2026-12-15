@@ -99,6 +99,7 @@ while ($true) {
             }
         }
 
+        if (-not $Once) { Write-Heartbeat -Name $heartbeatName -Success }   # the pull request read succeeded: a poll succeeded
         if ($prJson.merged) {
             Write-Output ("PR-MERGED " + $prJson.merge_commit_sha)
             break

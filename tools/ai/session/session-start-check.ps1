@@ -8,7 +8,8 @@ param(
     # request) is checked too, but a dead one is only a WARN.
     [string[]]$ExpectedWatchers = @('watch-open-prs', 'watch-worktrees'),
     [string]$HeartbeatDir,
-    [int]$HeartbeatStaleMinutes = 10,
+    # 15, not 10: a gh-quota secondary back-off sleeps up to 10 minutes and a loop turn can be slow.
+    [int]$HeartbeatStaleMinutes = 15,
     [string]$PriorityFile,
     [int]$PriorityMaxAgeHours = 24,
     # Folder holding the board-refresh-<date> snapshots of the site-health skill.
@@ -137,9 +138,16 @@ function Test-Watcher([string]$Name, [bool]$Expected) {
         $started = ConvertTo-Utc ([string]$doc['startedUtc'])
         $procId = [int]$doc['pid']
         if ($procId -le 0) { throw [System.FormatException]::new('pid missing') }
+        $success = if ($doc.ContainsKey('lastSuccessUtc') -and $doc['lastSuccessUtc']) { ConvertTo-Utc ([string]$doc['lastSuccessUtc']) } else { $null }
     }
     catch {
         Add-Row $check 'UNKNOWN' "heartbeat file unreadable ($($_.Exception.GetType().Name)): $path" "Remove-Item '$path' ; $rearm"
+        return
+    }
+    # A time in the future (beyond 2 minutes of clock skew) cannot be trusted: UNKNOWN, never OK.
+    $limit = $now.AddMinutes(2)
+    if ($beat -gt $limit -or $started -gt $limit -or ($success -and $success -gt $limit)) {
+        Add-Row $check 'UNKNOWN' "heartbeat time is in the future (heartbeatUtc $($beat.ToString('u')), now $($now.ToString('u'))): clock or file is wrong" "Remove-Item '$path' ; $rearm"
         return
     }
     $age = $now - $beat
@@ -147,10 +155,20 @@ function Test-Watcher([string]$Name, [bool]$Expected) {
         Add-Row $check $bad "dead: process $procId is gone, last heartbeat $(Format-Age $age) ago (killed with its session; the file is left behind)" $rearm
     }
     elseif ($age.TotalMinutes -gt $HeartbeatStaleMinutes) {
-        Add-Row $check $bad "stale: last heartbeat $(Format-Age $age) ago (limit $HeartbeatStaleMinutes min), process $procId still exists" "Stop-Process -Id $procId ; $rearm"
+        # A gh-quota back-off can sleep longer than the limit (up to an hour after a primary rate limit): look before killing.
+        Add-Row $check $bad "stale: last heartbeat $(Format-Age $age) ago (limit $HeartbeatStaleMinutes min), process $procId still exists" "check whether process $procId is in a gh-quota back-off (its output says 'gh-quota: ... backs off N s'); if it is hung, Stop-Process -Id $procId ; $rearm"
     }
     else {
-        Add-Row $check 'OK' "alive: process $procId, last heartbeat $(Format-Age $age) ago" ''
+        # The loop turns, but did a poll ever succeed lately? A watcher whose polls always fail must not look alive.
+        $since = if ($success) { $success } else { $started }
+        $pollAge = $now - $since
+        if ($pollAge.TotalMinutes -gt $HeartbeatStaleMinutes) {
+            $what = if ($success) { "its last successful poll is $(Format-Age $pollAge) old" } else { "no poll has succeeded since it started $(Format-Age $pollAge) ago" }
+            Add-Row $check 'WARN' "running but ${what} (limit $HeartbeatStaleMinutes min); last heartbeat $(Format-Age $age) ago, process $procId" "read the watcher's WARN output (GitHub quota or network?), then re-arm if needed: $rearm"
+        }
+        else {
+            Add-Row $check 'OK' "alive: process $procId, last heartbeat $(Format-Age $age) ago, last successful poll $(if ($success) { "$(Format-Age ($now - $success)) ago" } else { 'not yet (it started ' + (Format-Age ($now - $started)) + ' ago)' })" ''
+        }
     }
 }
 
@@ -232,6 +250,7 @@ function Test-PriorityData {
     }
     catch { Add-Row $check 'UNKNOWN' "cannot read generatedAtUtc of $PriorityFile ($($_.Exception.GetType().Name))" $next; return }
     $age = $now - $at
+    if ($age.TotalMinutes -lt -2) { Add-Row $check 'UNKNOWN' "generatedAtUtc $($at.ToString('u')) is in the future: the file or the clock is wrong" $next; return }
     if ($age.TotalHours -gt $PriorityMaxAgeHours) { Add-Row $check 'WARN' "scores.json is $(Format-Age $age) old (generatedAtUtc $($at.ToString('u'))), limit $PriorityMaxAgeHours h" $next }
     else { Add-Row $check 'OK' "scores.json is $(Format-Age $age) old" '' }
 }
@@ -250,6 +269,7 @@ function Test-BoardSnapshots {
     }
     if (-not $newest) { Add-Row $check 'UNKNOWN' "no board-refresh-* snapshot under $BoardRefreshDir (the live board is a claude.ai artifact; a script cannot read it)" $next; return }
     $age = $now - $newest.At
+    if ($age.TotalMinutes -lt -2) { Add-Row $check 'UNKNOWN' "newest snapshot $($newest.Name) is dated in the future: the file or the clock is wrong" $next; return }
     if ($age.TotalHours -gt $BoardMaxAgeHours) { Add-Row $check 'WARN' "newest snapshot $($newest.Name) is $(Format-Age $age) old, limit $BoardMaxAgeHours h" $next }
     else { Add-Row $check 'OK' "newest snapshot $($newest.Name) is $(Format-Age $age) old" '' }
 }
@@ -362,17 +382,21 @@ function Test-MergedWorktrees {
     $wt = @($reap | Where-Object { $_.Decision -like 'reap*' -and $_.Kind -eq 'worktree' })
     $bb = @($reap | Where-Object { $_.Decision -like 'reap*' -and $_.Kind -eq 'branch' })
     $failed = @($reap | Where-Object { $_.Decision -eq 'keep: lookup failed' }).Count
-    $unsaved = @($reap | Where-Object { $_.Decision -eq 'keep: issue files' -or $_.Decision -like 'keep: unmerged ledger rows*' }).Count
-    $recent = @($reap | Where-Object { $_.Decision -eq 'keep: recent activity' }).Count
-    $recentNote = if ($recent -gt 0) { "; $recent worktree(s) kept as recently active (reaper quiet period)" } else { '' }
+    # Merged (MergedPrAtTip true) but kept by the reaper: they still wait for somebody (dirty, stash, issue files, ledger rows...).
+    # A quiet-period keep is only mentioned; the current session, the main checkout, base branches and audit worktrees are never waiting.
+    $notWaiting = 'keep: recent activity', 'keep: current session', 'keep: main checkout', 'keep: base branch', 'keep: audit worktree'
+    $keptMerged = @($reap | Where-Object { $_.MergedPrAtTip -eq $true -and $_.Decision -notlike 'reap*' -and $_.Decision -notin $notWaiting })
+    $byReason = @($keptMerged | Group-Object { $_.Decision -replace ' \(.*\)$', '' } | Sort-Object Name | ForEach-Object { "$($_.Name) $($_.Count)" })
+    $recent = @($reap | Where-Object { $_.MergedPrAtTip -eq $true -and $_.Decision -eq 'keep: recent activity' }).Count
+    $recentNote = if ($recent -gt 0) { "; $recent merged worktree(s) recently active (reaper quiet period), not counted" } else { '' }
     $calls = if ($reapCalls) { "; reaper $reapCalls" } else { '' }
-    $note = $(if ($failed -gt 0) { "; $failed branch(es) not judged because the pull request read failed" } else { '' }) +
-        $(if ($unsaved -gt 0) { "; $unsaved worktree(s) kept for unsaved worker output (issue files or ledger rows)" } else { '' }) + $recentNote + $calls
-    if ($wt.Count + $bb.Count -eq 0) {
+    $note = $(if ($failed -gt 0) { "; $failed branch(es) not judged because the pull request read failed" } else { '' }) + $recentNote + $calls
+    $keptText = if ($keptMerged.Count -gt 0) { "; $($keptMerged.Count) merged but kept: $($byReason -join ', ')" } else { '' }
+    if ($wt.Count + $bb.Count + $keptMerged.Count -eq 0) {
         if ($failed -gt 0) { Add-Row $check 'UNKNOWN' "cannot tell: the pull request read failed or was incomplete$note" $next; return }
-        Add-Row $check 'OK' "no worktree or branch of a merged pull request waits for the reaper$note" ''; return
+        Add-Row $check 'OK' "no worktree or branch of a merged pull request waits$note" ''; return
     }
-    Add-Row $check 'WARN' "$($wt.Count) worktree(s) and $($bb.Count) branch(es) of merged pull requests can be reaped$note" $next
+    Add-Row $check 'WARN' "$($wt.Count) worktree(s) and $($bb.Count) branch(es) of merged pull requests can be reaped$keptText$note" $next
 }
 Invoke-Guarded 'merged-worktrees' { Test-MergedWorktrees }
 

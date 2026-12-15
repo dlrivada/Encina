@@ -161,6 +161,7 @@ while ($true) {
             Write-Output "WATCHING worktrees: $list"
             $first = $false
         }
+        if (-not $Once) { Write-Heartbeat -Name 'watch-worktrees' -Success }   # the worktree list and fingerprints were read
     }
     catch {
         Write-Output "WARN $($_.Exception.Message)"
