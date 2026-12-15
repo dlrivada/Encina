@@ -73,9 +73,22 @@ try {
     Assert-That 'close-with-comment: a failed close says the comment WAS posted' ($r.Exit -eq 1 -and $r.Calls.Count -eq 2 -and $r.Text -match 'comment WAS posted' -and $r.Text -match 'exit 1') "$($r.Exit) $($r.Text)"
     $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
     $r = Invoke-Post "-Action comment -Number 12 -BodyFile $(ConvertTo-Literal (Join-Path $repoRoot 'AGENTS.md'))"
-    Assert-That 'refused: a tracked repository file as body file' ($r.Exit -eq 1 -and $r.Calls.Count -eq 0 -and $r.Text -match 'outside the repository') "$($r.Exit) $($r.Text)"
+    Assert-That 'refused: a tracked repository file as body file' ($r.Exit -eq 1 -and $r.Calls.Count -eq 0 -and $r.Text -match 'must be under artifacts/') "$($r.Exit) $($r.Text)"
     $r = Invoke-Post "-Action comment -Number 12 -BodyFile $(ConvertTo-Literal (Join-Path $repoRoot 'tools\ai\gh-post.ps1'))"
     Assert-That 'refused: the script itself as body file' ($r.Exit -eq 1 -and $r.Calls.Count -eq 0) "$($r.Exit) $($r.Text)"
+    $r = Invoke-Post "-Action comment -Number 12 -BodyFile $(ConvertTo-Literal ('\\localhost\' + ($repoRoot.Substring(0, 1)) + '$' + $repoRoot.Substring(2) + '\AGENTS.md'))"
+    Assert-That 'refused: a UNC path to a repository file' ($r.Exit -eq 1 -and $r.Calls.Count -eq 0) "$($r.Exit) $($r.Text)"
+    $r = Invoke-Post "-Action comment -Number 12 -BodyFile $(ConvertTo-Literal (Join-Path $repoRoot 'tools\..\AGENTS.md'))"
+    Assert-That 'refused: a .. path to a repository file' ($r.Exit -eq 1 -and $r.Calls.Count -eq 0) "$($r.Exit) $($r.Text)"
+    $r = Invoke-Post "-Action comment -Number 12 -BodyFile $(ConvertTo-Literal (Join-Path $repoRoot '.claude\settings.json'))"
+    Assert-That 'refused: an untracked-or-tracked file of the checkout outside artifacts/' ($r.Exit -eq 1 -and $r.Calls.Count -eq 0) "$($r.Exit) $($r.Text)"
+    if ($IsWindows) {
+        $junction = Join-Path $tmp 'jx'
+        New-Item -ItemType Junction -Path $junction -Target (Join-Path $repoRoot 'docs') | Out-Null
+        $r = Invoke-Post "-Action comment -Number 12 -BodyFile $(ConvertTo-Literal (Join-Path $junction 'knowledge\issues\5079.md'))"
+        Assert-That 'refused: a junction in the temp folder pointing into the repository' ($r.Exit -eq 1 -and $r.Calls.Count -eq 0 -and $r.Text -match 'junction') "$($r.Exit) $($r.Text)"
+        [IO.Directory]::Delete($junction)
+    }
     $artifacts = Join-Path $repoRoot 'artifacts\gh-post-selftest'
     New-Item -ItemType Directory -Force $artifacts | Out-Null
     try {

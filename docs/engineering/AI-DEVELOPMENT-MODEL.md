@@ -818,7 +818,7 @@ The maintainer approved these defaults to keep the cost of the agent system low 
 
 **Model and effort routing (2026-10-17, [#2482](https://github.com/dlrivada/Encina/issues/2482)).** The maintainer fixed the effort of every agent next to its model:
 
-- Haiku at low effort for polling, board updates and already-decided edits.
+- Haiku at low effort for polling, board updates and already-decided edits. Superseded since 2026-12-11 (#5079): the local model, not Haiku, is the default for text work such as board updates; decided comments, labels and closes go through `tools/ai/gh-post.ps1`; Haiku stays only for `mechanical-fixer`, `site-steward`, `pr-watcher` and `local-ai-standin`.
 - Sonnet at medium effort for workers and ordinary reviewers.
 - Sonnet at high effort only where reasoning is the job.
 - Opus stays an orchestrator override with a stated reason.

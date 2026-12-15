@@ -8,8 +8,8 @@
 # only parameters are an action, a positive issue/PR number, a body file and a label name. There are no
 # pass-through gh arguments. `add-label` only applies a label that already exists and refuses the labels the
 # repository reserves for the maintainer. `-WhatIf` prints the requests and sends nothing.
-# -BodyFile must live under artifacts/ of this checkout, under the temp folder, or outside this checkout and not
-# tracked by git; any other repository file is refused. When close-with-comment posts the comment and the close then
+# -BodyFile must live under artifacts/ of this checkout or under the temp folder, with no junction or symlink on
+# the way; any other path is refused. When close-with-comment posts the comment and the close then
 # fails, the message says the comment was posted.
 # Exit code: 0 on success, 1 on a refused input or a failed gh call.
 
@@ -42,18 +42,26 @@ function Test-UnderFolder([string]$Path, [string]$Folder) {
     return [IO.Path]::GetFullPath($Path).StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)
 }
 
-# A body file is accepted only when it lives under artifacts/ of this checkout, under the temp folder, or outside
-# this checkout and not tracked by the git repository that holds it (another worktree, the main checkout).
+# A body file is accepted only when it lives under artifacts/ of this checkout or under the temp folder, with no
+# junction or symlink on the way (UNC and \\?\ forms are refused). Every other path is refused, so a wrong path
+# cannot publish a repository file, neither of this checkout nor of the main checkout. A hard link inside those
+# folders is not detected.
 function Test-BodyFileAllowed([string]$FullPath) {
+    # UNC and \\?\ forms hide the real location from the lexical comparison.
+    if ($FullPath.StartsWith('\\') -or $FullPath.StartsWith('//')) { return $false }
     $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
-    if (Test-UnderFolder $FullPath (Join-Path $repoRoot 'artifacts')) { return $true }
-    if (Test-UnderFolder $FullPath ([IO.Path]::GetTempPath())) { return $true }
-    if (Test-UnderFolder $FullPath $repoRoot) { return $false }
-    $global:LASTEXITCODE = 0
-    $null = & git -C ([IO.Path]::GetDirectoryName($FullPath)) ls-files --error-unmatch -- ([IO.Path]::GetFileName($FullPath)) 2>&1
-    $tracked = ($LASTEXITCODE -eq 0)
-    $global:LASTEXITCODE = 0
-    return -not $tracked
+    foreach ($root in @((Join-Path $repoRoot 'artifacts'), [IO.Path]::GetTempPath())) {
+        if (-not (Test-UnderFolder $FullPath $root)) { continue }
+        # A junction or symlink between the root and the file could lead into a tracked folder.
+        $stop = [IO.Path]::GetFullPath($root).TrimEnd('\', '/')
+        $item = $FullPath
+        while ($item -and $item.TrimEnd('\', '/') -ne $stop) {
+            if (([IO.File]::GetAttributes($item) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { return $false }
+            $item = [IO.Path]::GetDirectoryName($item)
+        }
+        return $true
+    }
+    return $false
 }
 
 function Read-Body([string]$Path) {
@@ -64,7 +72,7 @@ function Read-Body([string]$Path) {
     catch { Stop-Post "the body file path is not valid: $Path" }
     # Env:, Variable: and the other providers are not files: reading one could post a secret.
     if ($provider.Name -ne 'FileSystem' -or -not [IO.File]::Exists($full)) { Stop-Post "the body file does not exist: $Path" }
-    if (-not (Test-BodyFileAllowed $full)) { Stop-Post "the body file must be outside the repository's tracked folders, under artifacts/ or under the temp folder, so a wrong path cannot publish a repository file: $Path" }
+    if (-not (Test-BodyFileAllowed $full)) { Stop-Post "the body file must be under artifacts/ of this checkout or under the temp folder (no junction, symlink or UNC path), so a wrong path cannot publish a repository file: $Path" }
     $text = [IO.File]::ReadAllText($full)
     if ([string]::IsNullOrWhiteSpace($text)) { Stop-Post "the body file is empty: $Path" }
     if ($text.Length -gt $maxBodyLength) { Stop-Post "the body file is longer than $maxBodyLength characters: $Path" }

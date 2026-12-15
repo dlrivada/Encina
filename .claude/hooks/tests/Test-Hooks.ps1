@@ -6181,6 +6181,8 @@ The fluent builder chain described in the documentation is fictional. The parame
             @('PowerShell', @{ command = "pwsh -File '$orchMode' -Off > '$(Join-Path $repo 'artifacts\off.txt')'" }, 'orchestrator-mode.ps1 -Off with output redirected into the repository'),
             @('PowerShell', @{ command = "pwsh -File '$orchMode' -SessionId x 2> docs/x.md" }, 'orchestrator-mode.ps1 with stderr redirected to a relative repository path'),
             @('PowerShell', @{ command = "Set-Content '$(Join-Path $repo 'artifacts\other\x.md')' 'x'" }, 'Set-Content to artifacts\other'),
+            @('PowerShell', @{ command = 'pwsh -NoProfile -File tools/ai/gh-post.ps1 -Action comment -Number $n -BodyFile artifacts/x.md' }, 'gh-post.ps1 with a variable argument (#5079)'),
+            @('PowerShell', @{ command = "pwsh -NoProfile -File '$(Join-Path $work 'gh-post.ps1')' -Action comment -Number 1 -BodyFile artifacts/x.md" }, 'a lookalike gh-post.ps1 outside tools/ai (#5079)'),
             @('PowerShell', @{ command = "Set-Content '$repoReadme' 'x'" }, 'Set-Content to a repository path'),
             @('PowerShell', @{ command = "'x' | Add-Content '$(Join-Path $repo 'artifacts\y.txt')'" }, 'Add-Content to a repository path')
         )
