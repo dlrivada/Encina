@@ -52,7 +52,7 @@ INSTRUCTIONS:
       - "Chosen Option" with clear name
       - "Rationale" explaining why
       - "Class": Trivial, Settled or Dilemma
-      - "Settled by": the verifiable citation (required for Trivial and Settled)
+      - "Settled by": the verifiable citation (required for Trivial and Settled). It must not cite a Dilemma (for example `D2` or `Dilemma 2`) that has no dated entry in `## Maintainer Decisions`; check-plan.ps1 reports gap `settled-pending` (also under -Draft). Cite a source that does not wait for the maintainer, or answer the Dilemma first.
       - "Verified" (Trivial and Settled only): adversarial-reviewer <yyyy-MM-dd> (set after the adversarial review, never by the plan writer)
       Zero open choices is valid: when every choice is Trivial or Settled, the section may state "No open design choices" and list them in a table with the columns Id | Choice | Class | Settled by | Verified, instead of the minimum of 4 <details> decisions.
       Typical decisions to consider (select what applies):
@@ -147,6 +147,7 @@ INSTRUCTIONS:
       - Table of existing Encina infrastructure to leverage (component, location, usage in this feature)
       - Table of Event ID allocation (package, range, notes)
       - Table of estimated file count by category
+      - "### Pull Request Split" table with exactly the columns PR | Files | Lines, one row per pull request. The Files cell lists EVERY file of that PR as backticked paths separated by commas (source, tests, csproj, the ServiceCollectionExtensions.cs DI registration, PublicAPI.*.txt, .github/coverage-manifest/*.json, docs, the changelog fragment, the plan file and the knowledge record: the pr-size gate excludes nothing); Lines is the declared line count. Limit per row: at most 15 distinct files and 1500 lines (AGENTS.md section 11), unless the plan names the label `size-exception-approved`. Mandatory for a plan added by a pull request (check-plan.ps1 gap `pr-files`, also under -Draft); an existing plan without it only gets a notice.
    e) COMBINED AI AGENT PROMPTS
       - Single <details> block with the combined prompt for all phases
       - Includes PROJECT CONTEXT, IMPLEMENTATION OVERVIEW, KEY PATTERNS, REFERENCE FILES
