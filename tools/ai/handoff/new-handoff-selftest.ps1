@@ -194,10 +194,13 @@ try {
     $wrongCase = Join-Path (Join-Path $root 'Artifacts') 'Handoff'
     $r = Invoke-Gen @('-State', $st, '-OutDir', $wrongCase, '-CaseSensitivePaths')
     Assert-That ($r.Code -ne 0 -and $r.Text -match 'outside artifacts/handoff') 'with case-sensitive paths a different-case output folder is refused'
-    if ($IsWindows -or $IsMacOS) {
-        Clear-Out
-        $r = Invoke-Gen @('-State', $st, '-OutDir', $wrongCase)
-        Assert-That ($r.Code -eq 0) 'on a case-insensitive system the same folder is accepted'
+    Clear-Out
+    $r = Invoke-Gen @('-State', $st, '-OutDir', $wrongCase)
+    if ($IsWindows) {
+        Assert-That ($r.Code -eq 0) 'by default on Windows a differently cased output folder is accepted'
+    }
+    else {
+        Assert-That ($r.Code -ne 0 -and $r.Text -match 'outside artifacts/handoff') 'by default on a non-Windows system a differently cased output folder is refused'
     }
 
     # Publication lock: a stale lock stops the run, and an interleaved second run is refused.

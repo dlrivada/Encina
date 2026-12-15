@@ -80,9 +80,11 @@ function Test-StateSchema($S) {
     }
 }
 
-# Windows and macOS keep ignore-case paths; on other systems paths are case-sensitive. -CaseSensitivePaths forces it (self-test).
+# Conservative: only Windows ignores case; every other system (a macOS volume can be case-sensitive) compares case-sensitively.
+# On a case-insensitive macOS volume the effect is at most a refusal of a path typed with other capitals.
+# -CaseSensitivePaths forces the case-sensitive comparison on any system (self-test).
 function Get-PathComparison {
-    if ($CaseSensitivePaths -or -not ($IsWindows -or $IsMacOS)) { return [StringComparison]::Ordinal }
+    if ($CaseSensitivePaths -or -not $IsWindows) { return [StringComparison]::Ordinal }
     return [StringComparison]::OrdinalIgnoreCase
 }
 
