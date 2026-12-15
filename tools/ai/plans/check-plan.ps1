@@ -520,7 +520,7 @@ function Test-SettledVsDilemma($L, $Section, $DesignSection) {
         if ($cls -notin 'settled', 'trivial' -or [string]::IsNullOrWhiteSpace($c.SettledBy)) { continue }
         # 'Dilemma 2' always; a bare 'D2' only when the citation names no ADR, SPEC, DEC or issue (there 'D4'
         # is that source's own decision id, as in 'ADR-054 D4').
-        $idPattern = if ($c.SettledBy -match '(?i)\bADR-?\d+|\bSPEC-\d+|\bDEC-\d+|#\d+') { '\bDilemma\s+(\d{1,3})\b' } else { '\b(?:Dilemma\s+|D)(\d{1,3})\b' }
+        $idPattern = if ($c.SettledBy -match '(?i)\bADR-?\d+|\bSPEC-\d+|\bDEC-\d+|#\d+') { '\bDilemma\s+#?(\d{1,3})\b' } else { '\b(?:Dilemma\s+|Decision\s+|D)#?(\d{1,3})\b' }
         foreach ($m in [regex]::Matches($c.SettledBy, $idPattern, 'IgnoreCase')) {
             $n = [int]$m.Groups[1].Value
             $target = $choices | Where-Object { $_.Number -eq $n } | Select-Object -First 1
@@ -544,46 +544,89 @@ $MaxPrFiles = 15
 $MaxPrLines = 1500
 function Test-PrFiles($L, [bool]$IsNew) {
     $gaps = [System.Collections.Generic.List[object]]::new()
-    $table = $null
-    foreach ($t in (Get-Tables $L 0 ($L.Count - 1))) {
-        $h = @($t.Header | ForEach-Object { Format-Key $_ })
-        if (($h -contains 'pr') -and ($h -contains 'files') -and (@($h | Where-Object { $_ -like 'lines*' }).Count -gt 0)) { $table = $t; break }
-    }
-    if ($null -eq $table) {
+    $tables = @(foreach ($t in (Get-Tables $L 0 ($L.Count - 1))) {
+            $h = @($t.Header | ForEach-Object { Format-Key $_ })
+            if (($h -contains 'pr') -and ($h -contains 'files') -and (@($h | Where-Object { $_ -like 'lines*' }).Count -gt 0)) { $t }
+        })
+    if ($tables.Count -eq 0) {
         if ($IsNew) {
             $gaps.Add((New-Gap 'pr-files' 0 "a new plan must declare its pull request split in a table with the columns PR | Files | Lines (every file of each PR as backticked paths, at most $MaxPrFiles files and $MaxPrLines lines per PR)"))
         }
         else { $script:PrTableMissing = $true }
         return $gaps
     }
-    $h = @($table.Header | ForEach-Object { Format-Key $_ })
-    $ip = $h.IndexOf('pr'); $if = $h.IndexOf('files'); $il = 0
-    for ($k = 0; $k -lt $h.Count; $k++) { if ($h[$k] -like 'lines*') { $il = $k; break } }
-    $exception = (@($L | Where-Object { $_.Kind -eq 'text' -and $_.Text -match 'size-exception-approved' }).Count -gt 0)
-    foreach ($r in $table.Rows) {
-        $cells = @($r.Cells) + @(1..([Math]::Max(0, $h.Count - @($r.Cells).Count)) | ForEach-Object { '' })
-        $pr = $cells[$ip]
-        # A total or summary row is not a pull request.
-        if ((Format-Key $pr) -match '^(total|sum|grand)') { continue }
-        $paths = @([regex]::Matches($cells[$if], '`([^`]+)`') | ForEach-Object { $_.Groups[1].Value.Trim() } | Sort-Object -Unique)
-        if ($paths.Count -eq 0) {
-            # Existing plans laid the table out as counts or prose; only a new plan is held to the path list.
-            if ($IsNew) { $gaps.Add((New-Gap 'pr-files' $r.Line "PR table row '$pr' lists no backticked file paths in the Files column")) }
+    # size-exception-approved lifts the limits of ONE planned PR: write the label in the row's own cells, or in a
+    # dedicated line 'size-exception-approved: PR-1, PR-2' that names the planned PR. Prose elsewhere lifts nothing.
+    $excepted = [System.Collections.Generic.List[string]]::new()
+    foreach ($x in $L) {
+        if ($x.Kind -eq 'text' -and $x.Text -match '^\s*(?:[-*+]\s+)?\**size-exception-approved\**\s*:\s*(.+?)\s*$') {
+            foreach ($name in ($Matches[1] -split '[,;]')) { $excepted.Add((Format-Key $name)) }
         }
-        elseif ($paths.Count -gt $MaxPrFiles -and -not $exception) {
-            $gaps.Add((New-Gap 'pr-files' $r.Line "PR table row '$pr' lists $($paths.Count) distinct files; the limit is $MaxPrFiles (AGENTS.md section 11; the csproj, DI registration, PublicAPI, coverage manifest, tests, docs and plan count too). Split the PR or name size-exception-approved"))
-        }
-        if ($cells[$il] -match '(\d[\d,]*)') {
-            $lines = [int](($Matches[1]) -replace ',', '')
-            if ($lines -gt $MaxPrLines -and -not $exception) {
-                $gaps.Add((New-Gap 'pr-files' $r.Line "PR table row '$pr' declares $lines lines; the limit is $MaxPrLines (AGENTS.md section 11). Split the PR or name size-exception-approved"))
+    }
+    foreach ($table in $tables) {
+        $h = @($table.Header | ForEach-Object { Format-Key $_ })
+        $ip = $h.IndexOf('pr'); $if = $h.IndexOf('files'); $il = 0
+        for ($k = 0; $k -lt $h.Count; $k++) { if ($h[$k] -like 'lines*') { $il = $k; break } }
+        foreach ($r in $table.Rows) {
+            $cells = @($r.Cells) + @(1..([Math]::Max(0, $h.Count - @($r.Cells).Count)) | ForEach-Object { '' })
+            $pr = $cells[$ip]
+            # A total or summary row is not a pull request.
+            if ((Format-Key $pr) -match '^(total|sum|grand)') { continue }
+            $exception = (($cells -join ' ') -match 'size-exception-approved') -or ($excepted -contains (Format-Key $pr))
+            if ($exception) { Write-Host "NOTICE PR table row '$pr' (line $($r.Line)) relies on size-exception-approved: the label must exist on the issue and on the pull request, or the pr-size gate fails it" }
+            $paths = @([regex]::Matches($cells[$if], '`([^`]+)`') | ForEach-Object { $_.Groups[1].Value.Trim() } | Sort-Object -Unique)
+            if ($paths.Count -eq 0) {
+                # Existing plans laid the table out as counts or prose; only a new plan is held to the path list.
+                if ($IsNew) { $gaps.Add((New-Gap 'pr-files' $r.Line "PR table row '$pr' lists no backticked file paths in the Files column")) }
             }
-        }
-        elseif ($IsNew) {
-            $gaps.Add((New-Gap 'pr-files' $r.Line "PR table row '$pr' declares no line count in the Lines column"))
+            else {
+                if ($IsNew) {
+                    # A glob, a directory or a bare name hides the real file count.
+                    foreach ($p in ($paths | Where-Object { $_ -match '[*?]' -or $_.EndsWith('/') -or $_ -notmatch '[^/]\.[A-Za-z0-9]+$' })) {
+                        $gaps.Add((New-Gap 'pr-files' $r.Line "PR table row '$pr' lists '$p', which is a glob, a directory or not a file path; list every file separately (with its extension)"))
+                    }
+                }
+                if ($paths.Count -gt $MaxPrFiles -and -not $exception) {
+                    $gaps.Add((New-Gap 'pr-files' $r.Line "PR table row '$pr' lists $($paths.Count) distinct files; the limit is $MaxPrFiles (AGENTS.md section 11; the csproj, DI registration, PublicAPI, coverage manifest, tests, docs and plan count too). Split the PR or name size-exception-approved"))
+                }
+            }
+            $lines = Get-DeclaredLines $cells[$il]
+            if ($null -ne $lines) {
+                if ($lines -gt $MaxPrLines -and -not $exception) {
+                    $gaps.Add((New-Gap 'pr-files' $r.Line "PR table row '$pr' declares $lines lines; the limit is $MaxPrLines (AGENTS.md section 11). Split the PR or name size-exception-approved"))
+                }
+            }
+            elseif ($IsNew) {
+                $gaps.Add((New-Gap 'pr-files' $r.Line "PR table row '$pr' declares no readable line count in the Lines column ('$($cells[$il])'; write a number, for example 450, 1.2k, 400-600 or 300 + 150)"))
+            }
         }
     }
     return $gaps
+}
+
+# File names of the plans a pull request adds, from 'git diff --name-status -M' lines: A, or R below 100 (a
+# rename with changes); a pure rename (R100) is an existing plan.
+function Get-AddedPlanNames([string[]]$StatusLines) {
+    foreach ($s in $StatusLines) {
+        $f = $s -split "`t"
+        if ($f[0] -eq 'A') { Split-Path -Leaf $f[1] }
+        elseif ($f[0] -match '^R(\d+)$' -and [int]$Matches[1] -lt 100) { Split-Path -Leaf $f[2] }
+    }
+}
+
+# The line count of a Lines cell: numbers with an optional k suffix ('1.8k'), a range reads as its upper bound
+# ('1500-1800' is 1800), several numbers add up ('+1200/-300' is 1500). $null when the cell holds no number.
+function Get-DeclaredLines([string]$Cell) {
+    $t = ($Cell -replace '[\*`~]', '').ToLowerInvariant()
+    $t = [regex]::Replace($t, '\b(\d{1,3}(?:,\d{3})+)\b', { param($m) $m.Value -replace ',', '' })
+    $nums = @([regex]::Matches($t, '(\d+(?:\.\d+)?)\s*(k)?\b') | ForEach-Object {
+            $v = [double]::Parse($_.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture)
+            if ($_.Groups[2].Success) { $v *= 1000 }
+            $v
+        })
+    if ($nums.Count -eq 0) { return $null }
+    if ($t -match '\d\s*k?\s*(-|–|—|\bto\b)\s*\d') { return [int](($nums | Measure-Object -Maximum).Maximum) }
+    return [int](($nums | Measure-Object -Sum).Sum)
 }
 
 # A Dilemma (or an unclassified choice) is answered only by the maintainer: it needs a dated entry in
@@ -931,6 +974,35 @@ function Invoke-SelfTest {
     $units += @{ Name = 'ADR-054 D4 next to a pending Dilemma 4 is not settled-pending'; Ok = ((& $newRegister 'ADR-054 D4') -eq 0) }
     $units += @{ Name = 'a bare D4 with no ADR next to a pending Dilemma 4 is settled-pending'; Ok = ((& $newRegister 'AGENTS.md section 1 and D4') -eq 1) }
     $units += @{ Name = 'Dilemma 4 next to ADR-054 is settled-pending'; Ok = ((& $newRegister 'ADR-054 and Dilemma 4') -eq 1) }
+    # Settled by 'Decision 2' and 'Dilemma #2' name a pending Dilemma too.
+    $units += @{ Name = "'Decision 4' next to a pending Dilemma 4 is settled-pending"; Ok = ((& $newRegister 'AGENTS.md section 1 and Decision 4') -eq 1) }
+    $units += @{ Name = "'Dilemma #4' next to a pending Dilemma 4 is settled-pending"; Ok = ((& $newRegister 'Dilemma #4') -eq 1) }
+    # PR table rows (#5160 review): $prGaps builds a plan with the given table rows and extra lines.
+    $prGaps = {
+        param([string[]]$Rows, [bool]$IsNew = $true, [string[]]$Extra = @())
+        $raw = @('## Research', '', '| PR | Files | Lines |', '|----|-------|-------|') + $Rows + @('') + $Extra
+        $l = ConvertTo-PlanLines $raw
+        return @(Test-PrFiles $l $IsNew 6>$null).Count
+    }
+    $many = ((1..16 | ForEach-Object { "``src/A/F$_.cs``" }) -join ', ')
+    $units += @{ Name = '16 files in a row without the label is a gap'; Ok = ((& $prGaps @("| PR-1 | $many | 400 |")) -eq 1) }
+    $units += @{ Name = 'the label in the row lifts the limit of that row'; Ok = ((& $prGaps @("| PR-1 size-exception-approved | $many | 400 |")) -eq 0) }
+    $units += @{ Name = 'a line naming the PR lifts its limit'; Ok = ((& $prGaps @("| PR-1 | $many | 400 |") $true @('size-exception-approved: PR-1')) -eq 0) }
+    $units += @{ Name = 'a line naming another PR lifts nothing'; Ok = ((& $prGaps @("| PR-1 | $many | 400 |") $true @('size-exception-approved: PR-2')) -eq 1) }
+    $units += @{ Name = 'the label in prose lifts nothing'; Ok = ((& $prGaps @("| PR-1 | $many | 400 |") $true @('This plan does not need size-exception-approved.')) -eq 1) }
+    $units += @{ Name = 'Lines 1.8k is over the limit'; Ok = ((& $prGaps @('| PR-1 | `src/A/F1.cs` | 1.8k |')) -eq 1) }
+    $units += @{ Name = 'Lines 1500-1800 reads as 1800'; Ok = ((& $prGaps @('| PR-1 | `src/A/F1.cs` | 1500-1800 |')) -eq 1) }
+    $units += @{ Name = 'Lines 300 + 1300 adds up'; Ok = ((& $prGaps @('| PR-1 | `src/A/F1.cs` | 300 + 1300 |')) -eq 1) }
+    $units += @{ Name = 'Lines +1200/-300 is 1500, within the limit'; Ok = ((& $prGaps @('| PR-1 | `src/A/F1.cs` | +1200/-300 |')) -eq 0) }
+    $units += @{ Name = 'an unreadable Lines cell is a gap for a new plan'; Ok = ((& $prGaps @('| PR-1 | `src/A/F1.cs` | many |')) -eq 1) }
+    $units += @{ Name = 'an unreadable Lines cell is no gap for an existing plan'; Ok = ((& $prGaps @('| PR-1 | `src/A/F1.cs` | many |') $false) -eq 0) }
+    $units += @{ Name = 'a glob in Files is a gap for a new plan'; Ok = ((& $prGaps @('| PR-1 | `src/A/*.cs` | 100 |')) -eq 1) }
+    $units += @{ Name = 'a directory in Files is a gap for a new plan'; Ok = ((& $prGaps @('| PR-1 | `src/A/` | 100 |')) -eq 1) }
+    $units += @{ Name = 'a bare name in Files is a gap for a new plan'; Ok = ((& $prGaps @('| PR-1 | `Widget` | 100 |')) -eq 1) }
+    $units += @{ Name = 'a glob in Files is no gap for an existing plan'; Ok = ((& $prGaps @('| PR-1 | `src/A/*.cs` | 100 |') $false) -eq 0) }
+    $units += @{ Name = 'a second PR table is checked too'; Ok = ((& $prGaps @('| PR-1 | `src/A/F1.cs` | 100 |') $true @('| PR | Files | Lines |', '|----|-------|-------|', '| PR-2 | `src/A/F1.cs` | 2000 |')) -eq 1) }
+    $units += @{ Name = 'a pure rename is an existing plan'; Ok = (@(Get-AddedPlanNames @("R100`tdocs/plans/a-implementation-plan-1.md`tdocs/plans/b-implementation-plan-1.md")).Count -eq 0) }
+    $units += @{ Name = 'an added plan and a changed rename are new'; Ok = ((@(Get-AddedPlanNames @("A`tdocs/plans/a-implementation-plan-1.md", "R090`tdocs/plans/c-implementation-plan-2.md`tdocs/plans/d-implementation-plan-2.md")) -join ',') -eq 'a-implementation-plan-1.md,d-implementation-plan-2.md') }
     foreach ($u in $units) {
         if ($u.Ok) { Write-Output "SELFTEST ok   $($u.Name)" } else { Write-Output "SELFTEST FAIL $($u.Name)"; $bad++ }
     }
@@ -979,7 +1051,8 @@ else {
         if ($LASTEXITCODE -ne 0) { Stop-Usage "base ref '$BaseRef' not found (fetch it: git fetch origin main)" }
         $base = 'main'
     }
-    $script:AddedPlans = @(git -C $repoRoot diff --name-only --no-renames --diff-filter=A "$base...HEAD" -- docs/plans | ForEach-Object { Split-Path -Leaf $_ })
+    # New: added (A) or renamed with changes (R below 100); a pure rename (R100) is an existing plan.
+    $script:AddedPlans = @(Get-AddedPlanNames @(git -C $repoRoot diff --name-status -M "$base...HEAD" -- docs/plans))
     $names = @(git -C $repoRoot diff --name-only --diff-filter=ACMR "$base...HEAD" -- docs/plans)
     $files = @($names | Where-Object { $_ -match '^docs/plans/[^/]*-implementation-plan-[^/]*\.md$' } |
             ForEach-Object { Join-Path $repoRoot $_ } | Where-Object { Test-Path -LiteralPath $_ })
