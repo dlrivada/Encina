@@ -675,6 +675,17 @@ function Get-SourceTypeIndex {
     return $set
 }
 
+# Every .cs path under src/ (tracked or untracked), compared case-sensitively so Windows and the Linux CI runner
+# agree (Test-Path ignores case on Windows).
+$script:SourcePaths = $null
+function Get-SourcePaths {
+    if ($null -ne $script:SourcePaths) { return $script:SourcePaths }
+    $found = @(git -C $repoRoot ls-files --cached --others --exclude-standard -- 'src/*.cs')
+    if ($LASTEXITCODE -ne 0) { throw "check-plan: git ls-files over src/ failed (exit $LASTEXITCODE); the path check needs a git checkout" }
+    $script:SourcePaths = [System.Collections.Generic.HashSet[string]]::new([string[]]$found, [System.StringComparer]::Ordinal)
+    return $script:SourcePaths
+}
+
 function Get-ExternalTypes {
     if ($null -ne $script:ExternalTypes) { return $script:ExternalTypes }
     $set = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
@@ -737,7 +748,7 @@ function Test-PlanTypes($L) {
             $span = $m.Groups[1].Value.Trim()
             if ($span -cmatch '^src/[A-Za-z0-9_./\-]+\.cs$') {
                 if (-not $seen.Add($span) -or $decl.Files.Contains($span)) { continue }
-                if (Test-Path -LiteralPath (Join-Path $repoRoot $span) -PathType Leaf) { continue }
+                if ((Get-SourcePaths).Contains($span)) { continue }
                 $gaps.Add((New-Gap 'missing-path' $ln.N "'$span' does not exist in the repository and is not declared new; fix the path, or list it in a 'New files: ``path``, ``path``' line (or a 'New file' table column) when the plan creates it"))
                 continue
             }
@@ -1101,6 +1112,7 @@ function Invoke-SelfTest {
         @{ Name = 'allow-list excludes 1705'; Ok = -not (Test-IsExempt 'security-context-population-implementation-plan-1705.md') }
         @{ Name = 'type index holds a src type'; Ok = (Get-SourceTypeIndex).Contains('OutboxStoreEF') }
         @{ Name = 'type index holds a tests type'; Ok = (Get-SourceTypeIndex).Contains('SingletonScopeFactory') }
+        @{ Name = 'path check is case-sensitive'; Ok = (Get-SourcePaths).Contains('src/Encina.Messaging/Outbox/IOutboxStore.cs') -and -not (Get-SourcePaths).Contains('src/Encina.Messaging/outbox/ioutboxstore.cs') }
         @{ Name = 'external list holds TimeProvider'; Ok = (Get-ExternalTypes).Contains('TimeProvider') }
         @{ Name = 'external list excludes a misspelled framework type'; Ok = -not (Get-ExternalTypes).Contains('IServicProvider') }
         @{ Name = 'verb-prefixed member is not a type token'; Ok = ('AddHostedService' -cmatch $MemberPrefixPattern) -and ('IServiceProvider' -cnotmatch $MemberPrefixPattern) }
