@@ -4,6 +4,11 @@
 
 $ErrorActionPreference = 'Stop'
 $src = $PSScriptRoot
+. (Join-Path $src '_session-lib.ps1')
+# Inherited GIT_DIR / GIT_INDEX_FILE / ... would send every "git -C <fixture>" call (and the child reaper
+# processes) to the invoking repository: clear them before any git call and restore them at the end.
+$savedGitEnv = Clear-GitLocalEnv
+function Q([string]$Path) { return $Path.Replace("'", "''") }   # a path as the body of a single-quoted literal
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("reap-selftest-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory -Force -Path $tmp | Out-Null
 $script:fail = 0
@@ -89,7 +94,13 @@ try {
     # Ledger rows already copied to the main checkout do not block the removal.
     $lc = New-Case 'ledger-copied'; New-Item -ItemType Directory -Force -Path (Join-Path $lc 'artifacts\local-ai') | Out-Null
     Set-Content -LiteralPath (Join-Path $lc 'artifacts\local-ai\copied.csv') -Value "date,task`n2026-12-16,copied"
+    $null = New-Case 'identity'
+    $hd = New-Case 'hidden-draft'; New-Item -ItemType Directory -Force -Path (Join-Path $hd 'artifacts\issues') | Out-Null
+    Set-Content -LiteralPath (Join-Path $hd 'artifacts\issues\.draft.md') -Value 'hidden draft'
+    $lcase = New-Case 'ledger-case'; New-Item -ItemType Directory -Force -Path (Join-Path $lcase 'artifacts\local-ai') | Out-Null
+    Set-Content -LiteralPath (Join-Path $lcase 'artifacts\local-ai\case.csv') -Value "date,task`n2026-12-16,Task"
     New-Item -ItemType Directory -Force -Path (Join-Path $main 'artifacts\local-ai') | Out-Null
+    Set-Content -LiteralPath (Join-Path $main 'artifacts\local-ai\case.csv') -Value "date,task`n2026-12-16,task"
     Set-Content -LiteralPath (Join-Path $main 'artifacts\local-ai\copied.csv') -Value "date,task`n2026-12-16,copied"
     $dec = New-Case 'decisions'; New-Item -ItemType Directory -Force -Path (Join-Path $dec 'artifacts\decisions') | Out-Null
     Set-Content -LiteralPath (Join-Path $dec 'artifacts\decisions\5.md') -Value 'register'
@@ -125,15 +136,14 @@ try {
     function Branches { (TGit $main @('branch', '--format=%(refname:short)')) -split "`n" }
 
     Write-Host 'gh argument list and fixture-switch guard'
-    . (Join-Path $src '_session-lib.ps1')
     $ghArgs = Get-GhGraphQlArgs -Query 'q' -Variables @{ owner = 'o'; name = 'n'; number = 5177 }
     Assert-That (($ghArgs -join ' ') -eq 'api graphql -f query=q -f name=n -F number=5177 -f owner=o') 'integer variables go with -F, strings with -f (exact argument list)'
     $plain = Join-Path $tmp 'plain'
     & git init -b main $plain 2>&1 | Out-Null
     $o = & pwsh -NoProfile -File $reaper -Root $plain -Execute -PrFixture $fixture 2>&1
     Assert-That ($LASTEXITCODE -eq 2 -and ($o -join "`n") -match 'REFUSED') '-Execute with -PrFixture outside the self-test repository: refused'
-    $o = & pwsh -NoProfile -File $reaper -Root $plain -Execute -AfterDecisionHook $fixture 2>&1
-    Assert-That ($LASTEXITCODE -eq 2 -and ($o -join "`n") -match 'REFUSED') '-Execute with -AfterDecisionHook outside the self-test repository: refused'
+    $o = & pwsh -NoProfile -File $reaper -Root $plain -Execute -SelfTestHook $fixture 2>&1
+    Assert-That ($LASTEXITCODE -eq 2 -and ($o -join "`n") -match 'REFUSED') '-Execute with -SelfTestHook outside the self-test repository: refused'
 
     Write-Host 'Dry run from the main checkout'
     $r = Invoke-Reaper $main
@@ -153,6 +163,12 @@ try {
     Assert-That ((Dec 'stashed') -eq 'keep: stash') 'stash on the branch: kept'
     Assert-That ((Dec 'stacked-pr') -eq 'keep: PR base is not main') 'PR merged into another branch: kept'
     Assert-That ((Dec 'decisions') -eq 'keep: issue files') 'artifacts/decisions content: kept'
+    Assert-That ((Dec 'hidden-draft') -eq 'keep: issue files') 'hidden draft (.draft.md) under artifacts/issues: kept (-Force)'
+    Assert-That ((Dec 'ledger-case') -like 'keep: unmerged ledger rows*') 'ledger row differing only in case is a different row (ordinal comparison)'
+    $rowsNow = Get-Rows
+    Assert-That (($rowsNow | Where-Object Name -eq 'dirty').MergedPrAtTip -eq $true -and ($rowsNow | Where-Object Name -eq 'dirty').MergedPrNumber -eq '1') 'OutJson: a row kept for another reason still says a merged PR exists at its sha'
+    Assert-That (($rowsNow | Where-Object Name -eq 'tip-moved').MergedPrAtTip -eq $false -and ($rowsNow | Where-Object Name -eq 'no-pr').MergedPrAtTip -eq $false) 'OutJson: no merged PR at the sha reads false'
+    Assert-That ($null -eq ($rowsNow | Where-Object Name -eq 'lookup-fail').MergedPrAtTip) 'OutJson: an unknown lookup reads null'
     Assert-That ((Dec 'both-prs') -eq 'reap') 'closed-unmerged and merged PR at the same tip: the merged one decides'
     Assert-That ((Dec 'ledger') -like 'keep: unmerged ledger rows*') 'local-ai ledger with rows: kept'
     Assert-That ((Dec 'ledger-empty') -eq 'reap') 'local-ai ledger with only a header: reap'
@@ -162,6 +178,11 @@ try {
     Assert-That ((Dec 'branch-moved') -eq 'keep: tip moved') 'branch without worktree, tip moved: kept'
     Assert-That (-not (Test-Path $log)) 'dry run writes no log'
     Assert-That ((Test-Path (Join-Path $wts 'merged-clean')) -and ((Branches) -contains 'merged-clean')) 'dry run deleted nothing'
+
+    $env:GIT_INDEX_FILE = Join-Path $tmp 'bogus-index'; $env:GIT_DIR = Join-Path $tmp 'bogus-gitdir'
+    $r = Invoke-Reaper $main
+    Remove-Item Env:\GIT_INDEX_FILE, Env:\GIT_DIR
+    Assert-That ($r.Exit -eq 0 -and (Dec 'merged-clean') -eq 'reap' -and (Dec 'dirty') -eq 'keep: dirty') 'inherited GIT_INDEX_FILE / GIT_DIR do not redirect the reaper (it clears them)'
 
     Write-Host 'Dry run from a worktree (current session)'
     $r = Invoke-Reaper (Join-Path $wts 'cwd-wt')
@@ -188,14 +209,24 @@ try {
     $script:held = [IO.File]::Open((Join-Path $lockedFile 'held.tmp'), 'Open', 'Read', 'None')
     # The hook changes two worktrees between the decision and the removal: an untracked file, a new commit.
     $hook = Join-Path $tmp 'hook.ps1'
-    $rd = Join-Path $wts 'race-dirty'; $rm2 = Join-Path $wts 'race-moved'
+    $rd = Join-Path $wts 'race-dirty'; $rm2 = Join-Path $wts 'race-moved'; $idw = Join-Path $wts 'identity'
+    $ld = Join-Path $wts 'late-draft'
+    # Paths go through Q so an apostrophe in the temp folder cannot break the generated statements.
     Set-Content -LiteralPath $hook -Value @(
-        "Set-Content -LiteralPath '$rd\late.txt' -Value 'late'",
-        "Set-Content -LiteralPath '$rm2\late.txt' -Value 'late'",
-        "& git -C '$rm2' add -A",
-        "& git -C '$rm2' -c user.name=t -c user.email=t@example.invalid commit -q -m late",
-        "& git -C '$main' worktree add -q '$wts\late-race' branch-race")
-    $r = Invoke-Reaper $main @('-Execute', '-AfterDecisionHook', $hook)
+        "if (`$HookPoint -eq 'after-decision') {",
+        "  Set-Content -LiteralPath '$(Q $rd)\late.txt' -Value 'late'",
+        "  Set-Content -LiteralPath '$(Q $rm2)\late.txt' -Value 'late'",
+        "  & git -C '$(Q $rm2)' add -A",
+        "  & git -C '$(Q $rm2)' -c user.name=t -c user.email=t@example.invalid commit -q -m late",
+        "  & git -C '$(Q $main)' worktree add -q '$(Q (Join-Path $wts 'late-race'))' branch-race",
+        "  & git -C '$(Q $idw)' checkout -q --detach",
+        "  & git -C '$(Q $idw)' -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m detached-work",
+        "}",
+        "if (`$HookPoint -eq 'after-fresh' -and `$row.Branch -eq 'late-draft') {",
+        "  New-Item -ItemType Directory -Force -Path '$(Q $ld)\artifacts\issues' | Out-Null",
+        "  Set-Content -LiteralPath '$(Q $ld)\artifacts\issues\late.md' -Value 'written during the remote lookup'",
+        "}")
+    $r = Invoke-Reaper $main @('-Execute', '-SelfTestHook', $hook)
     $script:held.Dispose(); $script:held = $null
     Assert-That ((Test-Path $rd) -and ((Branches) -contains 'race-dirty')) 'file added after the decision: kept at removal time'
     Assert-That ((Test-Path $rm2) -and ((Branches) -contains 'race-moved')) 'commit added after the decision: kept (compare-and-delete)'
@@ -218,15 +249,19 @@ try {
     }
     Assert-That ((Branches) -notcontains 'branch-merged') 'branch without worktree reaped'
     Assert-That ($logText -match 'restore: git branch merged-a [0-9a-f]{40}' -or $logText -match 'restore: git branch merged-b [0-9a-f]{40}') 'log carries the restore command'
-    foreach ($n in 'tip-moved', 'dirty', 'staged', 'untracked', 'open-pr', 'closed-pr', 'no-pr', 'lookup-fail', 'locked', 'wia-5', 'issue-files', 'stashed', 'detached-src', 'branch-moved', 'stacked-pr', 'decisions') {
+    foreach ($n in 'tip-moved', 'dirty', 'staged', 'untracked', 'open-pr', 'closed-pr', 'no-pr', 'lookup-fail', 'locked', 'wia-5', 'issue-files', 'stashed', 'detached-src', 'branch-moved', 'stacked-pr', 'decisions', 'hidden-draft', 'ledger-case', 'identity') {
         $kept = (Test-Path (Join-Path $wts $n)) -or ((Branches) -contains $n)
         Assert-That $kept "$n still present after -Execute"
     }
     Assert-That (Test-Path (Join-Path $main '.git')) 'main checkout still present'
+    Assert-That ((Dec 'identity') -eq 'keep: worktree changed' -and (Test-Path (Join-Path $wts 'identity'))) 'worktree detached and committed to after the decision: kept (identity re-read)'
+    Assert-That ($logText -match 'REMOVED worktree branch=merged-a' -or $logText -match 'REMOVED worktree branch=merged-b') 'the worktree removal is logged immediately (REMOVED line)'
 
     Write-Host 'Bulk GraphQL read (pages fixture): paging, short page, fresh confirmation'
     $null = New-Case 'bulk-ok'
     $prs['bulk-ok'][0].number = 999
+    $null = New-Case 'late-draft'
+    $prs['late-draft'][0].number = 998
     $nodes = New-Object System.Collections.Generic.List[object]
     foreach ($k in $prs.Keys) {
         if ($prs[$k] -is [string]) { continue }
@@ -261,15 +296,58 @@ try {
     Assert-That (@(Get-Rows | Where-Object { $_.Decision -eq 'reap' }).Count -eq 0) 'short page: nothing is reap'
     $r = Invoke-ReaperBulk $pagesShort @('-Execute')
     Assert-That ($r.Exit -eq 0 -and (Test-Path (Join-Path $wts 'bulk-ok'))) 'short page with -Execute deletes nothing'
-    $r = Invoke-ReaperBulk $pagesOk @('-Execute')
+    $r = Invoke-ReaperBulk $pagesOk @('-Execute', '-SelfTestHook', $hook)
+    Assert-That ((Dec 'late-draft') -eq 'keep: issue files' -and (Test-Path (Join-Path $wts 'late-draft\artifacts\issues\late.md'))) 'draft written during the remote lookup: the local checks run after it and keep the worktree'
     Assert-That (-not (Test-Path (Join-Path $wts 'bulk-ok')) -and ((Branches) -notcontains 'bulk-ok')) 'complete pages with -Execute: reaped after the fresh confirmation'
     # The fixture reuses PR number 1 for several branches, so some fresh confirmations legitimately mismatch;
     # every candidate still costs exactly one call.
-    $candidates = @(Get-Rows | Where-Object { $_.Decision -in 'reaped', 'keep: PR changed or unconfirmed' }).Count
+    # (late-draft is also a candidate: it was confirmed remotely, then kept by the later local checks.)
+    $candidates = @(Get-Rows | Where-Object { $_.Decision -in 'reaped', 'keep: PR changed or unconfirmed' }).Count + 1
     Assert-That ($candidates -ge 1 -and $r.Out -match "API calls: $(2 + $candidates)\b") 'one fresh call per removal candidate is counted (2 pages + one each)'
+
+    Write-Host 'Limit accounting, partial removal and branch delete races'
+    # A sweep first, so the earlier cases leave no reap candidate ahead of the ones below.
+    $prs | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $fixture -Encoding utf8
+    $null = Invoke-Reaper $main @('-Execute')
+    $null = New-Case 'lim-a'; $null = New-Case 'lim-b'
+    foreach ($b in 'sha-race') {
+        TGit $main @('branch', $b, 'main'); $d = Join-Path $wts "tmp-$b"
+        TGit $main @('worktree', 'add', $d, $b); Set-Content -LiteralPath (Join-Path $d "$b.txt") -Value $b
+        $null = TGit $d @('add', '-A'); $null = TGit $d @('commit', '-m', $b); $sha = TGit $d @('rev-parse', 'HEAD')
+        $null = TGit $main @('worktree', 'remove', $d)
+        $prs[$b] = @(@{ number = 8; state = 'closed'; merged_at = '2026-12-01T00:00:00Z'; head = @{ sha = $sha }; base = @{ ref = 'main' } })
+    }
+    $origSha = TGit $main @('rev-parse', 'sha-race')
+    $prs | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $fixture -Encoding utf8
+    $once = Join-Path $tmp 'hook2.once'
+    $hook2 = Join-Path $tmp 'hook2.ps1'
+    Set-Content -LiteralPath $hook2 -Value @(
+        "if (`$HookPoint -eq 'before-delete' -and `$row.Branch -eq 'sha-race') {",
+        "  `$t = (& git -C '$(Q $main)' rev-parse 'sha-race^{tree}')",
+        "  `$c = (& git -C '$(Q $main)' -c user.name=t -c user.email=t@example.invalid commit-tree `$t -p sha-race -m moved)",
+        "  & git -C '$(Q $main)' update-ref refs/heads/sha-race `$c",
+        "}",
+        "if (`$HookPoint -eq 'before-delete' -and `$row.Branch -eq 'lim-a' -and -not (Test-Path '$(Q $once)')) {",
+        "  Set-Content -LiteralPath '$(Q $once)' -Value 'x'",
+        "  & git -C '$(Q $main)' worktree add -q '$(Q (Join-Path $wts 'late-lim'))' lim-a",
+        "}")
+    Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
+    $r = Invoke-Reaper $main @('-Execute', '-Limit', '1', '-SelfTestHook', $hook2)
+    $logText = Get-Content -LiteralPath $log -Raw
+    Assert-That ($logText -match 'REMOVED worktree branch=lim-a' -and $logText -match 'PARTIAL branch=lim-a') 'worktree removal logged at once; the later branch refusal is PARTIAL, not KEPT'
+    Assert-That ((Dec 'lim-a') -like 'partial:*') 'decision reported as partial'
+    Assert-That ((Branches) -contains 'lim-a' -and -not (Test-Path (Join-Path $wts 'lim-a'))) 'git branch -D refused the branch checked out between the check and the delete'
+    Assert-That ((Test-Path (Join-Path $wts 'lim-b')) -and ((Branches) -contains 'lim-b')) '-Limit 1: the partially removed candidate was charged once, the next one untouched'
+    Assert-That ((Branches) -contains 'sha-race' -and (TGit $main @('rev-parse', 'sha-race')) -eq $origSha) 'sha-race left alone while over the limit'
+    $r = Invoke-Reaper $main @('-Execute', '-SelfTestHook', $hook2)
+    $logText = Get-Content -LiteralPath $log -Raw
+    Assert-That ((Branches) -notcontains 'lim-b') 'second run reaps the next candidate'
+    Assert-That ((Branches) -contains 'sha-race' -and (TGit $main @('rev-parse', 'sha-race')) -ne $origSha) 'tip moved during the delete: the ref is recreated at the sha git reported'
+    Assert-That ($logText -match 'KEPT branch=sha-race expected=[0-9a-f]{40} deleted=[0-9a-f]{40}: the tip moved') 'the mismatch is logged as KEPT with both shas'
 }
 finally {
     if ($script:held) { $script:held.Dispose() }
+    Restore-GitLocalEnv $savedGitEnv
     # Unlock so cleanup of the throwaway repository works; the temp folder is ours.
     try { Get-ChildItem $tmp -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object { if ($_.Attributes -band 'ReadOnly') { $_.Attributes = 'Normal' } } } catch { }
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue

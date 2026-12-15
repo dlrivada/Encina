@@ -7,13 +7,15 @@ param(
     # Any path inside the repository; defaults to the current directory.
     [string]$Root = (Get-Location).Path,
     [string]$BaseRef = 'origin/main',
-    # Self-test only: JSON map branch -> pull requests (or "error") instead of the GitHub REST lookup.
+    # Self-test only: JSON map branch -> pull requests (or "error") instead of the GitHub GraphQL reads.
     [string]$PrFixture,
-    # Writes the decisions as JSON (self-test and tooling).
+    # Writes the decisions as JSON (self-test and tooling). Every row carries MergedPrAtTip (true when the bulk
+    # read holds a merged pull request whose head sha equals the row's sha, false when it holds none, null when
+    # the read is unknown) and MergedPrNumber, whatever the row's decision: the session check can skip merged branches.
     [string]$OutJson,
-    # Self-test only: a script dot-sourced after the decisions and before the -Execute loop, to simulate a
-    # change of state in between.
-    [string]$AfterDecisionHook,
+    # Self-test only: a script dot-sourced at the named points of the -Execute loop ($HookPoint is
+    # 'after-decision', 'after-fresh' or 'before-delete'; $row is the current row) to simulate a change of state.
+    [string]$SelfTestHook,
     # Self-test only: JSON array of GraphQL pages (totalCount, pageInfo, nodes) instead of the GitHub calls.
     [string]$PagesFixture,
     # Log of reaped items; defaults to artifacts/session/reaper.log of the main checkout.
@@ -23,8 +25,9 @@ param(
 # Safe reaper for the worktrees and local branches of merged pull requests (#5168). Orchestrator-only.
 #
 # The repository squash-merges, so a merged branch is never an ancestor of origin/main and "git branch -d"
-# refuses it. A branch is reaped (worktree removed without --force, branch deleted by compare-and-delete
-# with update-ref) only when ALL hold:
+# refuses it. A branch is reaped (worktree removed without --force, then "git branch -D", which refuses a
+# checked-out branch, with the deleted sha compared to the decided one and the ref recreated on a mismatch)
+# only when ALL hold:
 #   - a pull request of that branch, read once for the whole repository through GraphQL (100 per page, about
 #     50 calls instead of one per branch; an incomplete read is UNKNOWN and keeps everything), is MERGED, into
 #     the base branch, and its head sha equals the local branch tip; each one is confirmed again with one fresh
@@ -35,11 +38,16 @@ param(
 #   - it is not the main checkout, the current session's worktree, a locked worktree, a wia-<n> audit
 #     worktree or a detached HEAD, and the branch is not main/master.
 # Anything else is kept and the reason is printed (fail safe: a lookup failure keeps too).
+# Order of an -Execute removal: the fresh pull request call first, then every local check (tip, clean, stash,
+# issue/decision files, ledgers, worktree identity) and the removal at once. The remaining window is the few
+# milliseconds between the last check and "git worktree remove"; git offers no lock to close it.
 # Dry run is the default. Exit code 0 in both modes (a worktree that cannot be removed, for example because of
 # a Windows file lock, is logged and skipped); exit 2 only when -Execute is refused or the repository is unusable.
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '_session-lib.ps1')
+# Inherited GIT_DIR / GIT_INDEX_FILE / ... would redirect "git -C <dir>" to another repository.
+$null = Clear-GitLocalEnv
 
 if ($Execute) {
     # block-worker-publish.ps1 does not read script contents, so the script refuses itself from a worker.
@@ -56,9 +64,9 @@ $mainPath = $worktrees[0].Path
 
 # The self-test switches replace the real pull request data, so they may only drive deletions in the
 # self-test's throwaway repository (it carries the marker file below in its git directory).
-if ($Execute -and ($PrFixture -or $PagesFixture -or $AfterDecisionHook)) {
+if ($Execute -and ($PrFixture -or $PagesFixture -or $SelfTestHook)) {
     if (-not (Test-Path -LiteralPath (Join-Path $mainPath '.git\reap-selftest-throwaway'))) {
-        Write-Host 'REFUSED: -PrFixture, -PagesFixture and -AfterDecisionHook are self-test switches; -Execute with them is allowed only in the self-test repository.'
+        Write-Host 'REFUSED: -PrFixture, -PagesFixture and -SelfTestHook are self-test switches; -Execute with them is allowed only in the self-test repository.'
         exit 2
     }
 }
@@ -72,17 +80,18 @@ function Get-WorkGuard {
     # @{ Reason; Ignored }; Reason is empty when nothing blocks the removal. Run at decision time and again
     # right before each removal.
     param([string]$Path, [string]$Branch)
-    $g = @{ Reason = ''; Ignored = 0 }
+    $g = @{ Reason = ''; Ignored = 0; IgnoredList = @() }
     if ($Path) {
         $st = Invoke-GitText -Path $Path -GitArgs @('status', '--porcelain', '--ignored', '--untracked-files=all')
         if ($st.Exit -ne 0) { $g.Reason = 'keep: status failed'; return $g }
         $lines = @($st.Out -split "`n" | Where-Object { $_ })
-        $g.Ignored = @($lines | Where-Object { $_ -like '!! *' }).Count
+        $g.IgnoredList = @($lines | Where-Object { $_ -like '!! *' })
+        $g.Ignored = $g.IgnoredList.Count
         if (@($lines | Where-Object { $_ -notlike '!! *' }).Count -gt 0) { $g.Reason = 'keep: dirty'; return $g }
         # Ignored but unsaved worker output: follow-up issue drafts and decision registers (any file blocks).
         foreach ($sub in 'artifacts\issues', 'artifacts\decisions') {
             $dir = Join-Path $Path $sub
-            if ((Test-Path -LiteralPath $dir) -and @(Get-ChildItem -LiteralPath $dir -Recurse -File -ErrorAction SilentlyContinue).Count -gt 0) {
+            if ((Test-Path -LiteralPath $dir) -and @(Get-ChildItem -LiteralPath $dir -Recurse -File -Force -ErrorAction SilentlyContinue).Count -gt 0) {
                 $g.Reason = 'keep: issue files'; return $g
             }
         }
@@ -90,13 +99,14 @@ function Get-WorkGuard {
         # does not hold yet: the orchestrator copies them first. Rows already copied do not block.
         $ledgers = Join-Path $Path 'artifacts\local-ai'
         if (Test-Path -LiteralPath $ledgers) {
-            foreach ($csv in Get-ChildItem -LiteralPath $ledgers -Filter '*.csv' -File -ErrorAction SilentlyContinue) {
-                $rows = @(Get-Content -LiteralPath $csv.FullName | Where-Object { $_.Trim() } | Select-Object -Skip 1 | ForEach-Object { $_.Trim() })
-                if ($rows.Count -eq 0) { continue }
+            foreach ($csv in Get-ChildItem -LiteralPath $ledgers -Filter '*.csv' -File -Force -ErrorAction SilentlyContinue) {
+                $ledgerRows = @(Get-Content -LiteralPath $csv.FullName | Where-Object { $_.Trim() } | Select-Object -Skip 1 | ForEach-Object { $_.Trim() })
+                if ($ledgerRows.Count -eq 0) { continue }
                 $mainLedger = Join-Path $mainPath "artifacts\local-ai\$($csv.Name)"
-                $have = @{}
-                if (Test-Path -LiteralPath $mainLedger) { foreach ($l in Get-Content -LiteralPath $mainLedger) { $have[$l.Trim()] = $true } }
-                if (@($rows | Where-Object { -not $have.ContainsKey($_) }).Count -gt 0) {
+                # Ordinal, case-sensitive: rows that differ only in case are different rows.
+                $have = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+                if (Test-Path -LiteralPath $mainLedger) { foreach ($l in Get-Content -LiteralPath $mainLedger) { $null = $have.Add($l.Trim()) } }
+                if (@($ledgerRows | Where-Object { -not $have.Contains($_) }).Count -gt 0) {
                     $g.Reason = "keep: unmerged ledger rows ($($csv.Name))"; return $g
                 }
             }
@@ -155,20 +165,36 @@ if (-not $PrFixture) {
     if (-not $script:prIndex.Ok) { Write-Host "WARN: $($script:prIndex.Error); every branch is kept" }
 }
 
+function Get-MergedAtTip {
+    # Whether the pull request read holds a MERGED pull request whose head sha equals $Tip, for every row,
+    # whatever its decision. $null when it cannot be known (unknown read, no branch name).
+    param([string]$Branch, [string]$Tip)
+    $r = @{ At = $null; Number = '' }
+    if (-not $Branch) { return $r }
+    $lookup = Get-PullRequestsOfBranch -Repo $Repo -Branch $Branch -FixtureFile $PrFixture -Index $script:prIndex
+    if (-not $lookup.Ok) { return $r }
+    $hit = @(@($lookup.Prs) | Where-Object { $_['head']['sha'] -eq $Tip -and $_['merged_at'] } | Select-Object -First 1)
+    $r.At = ($hit.Count -gt 0)
+    if ($hit.Count -gt 0) { $r.Number = "$($hit[0]['number'])" }
+    return $r
+}
+
 $rows = New-Object System.Collections.Generic.List[object]
 $checkedOut = @{}
 foreach ($wt in $worktrees) {
     $tip = $wt.Head
     if ($wt.Branch) { $checkedOut[$wt.Branch] = $true }
     $d = Get-Decision -Branch $wt.Branch -Tip $tip -Wt $wt
-    $rows.Add([pscustomobject]@{ Kind = 'worktree'; Name = if ($wt.Branch) { $wt.Branch } else { Split-Path -Leaf $wt.Path }; Path = $wt.Path; Branch = $wt.Branch; Sha = $tip; Pr = $d.Pr; Ignored = $d.Ignored; Decision = $d.Decision })
+    $m = Get-MergedAtTip -Branch $wt.Branch -Tip $tip
+    $rows.Add([pscustomobject]@{ Kind = 'worktree'; Name = if ($wt.Branch) { $wt.Branch } else { Split-Path -Leaf $wt.Path }; Path = $wt.Path; Branch = $wt.Branch; Sha = $tip; Pr = $d.Pr; Ignored = $d.Ignored; MergedPrAtTip = $m.At; MergedPrNumber = $m.Number; Decision = $d.Decision })
 }
 $refs = Invoke-GitText -Path $mainPath -GitArgs @('for-each-ref', 'refs/heads', '--format=%(refname:short) %(objectname)')
 foreach ($line in ($refs.Out -split "`n" | Where-Object { $_ })) {
     $name, $sha = $line -split ' ', 2
     if ($checkedOut.ContainsKey($name)) { continue }
     $d = Get-Decision -Branch $name -Tip $sha -Wt $null
-    $rows.Add([pscustomobject]@{ Kind = 'branch'; Name = $name; Path = ''; Branch = $name; Sha = $sha; Pr = $d.Pr; Ignored = 0; Decision = $d.Decision })
+    $m = Get-MergedAtTip -Branch $name -Tip $sha
+    $rows.Add([pscustomobject]@{ Kind = 'branch'; Name = $name; Path = ''; Branch = $name; Sha = $sha; Pr = $d.Pr; Ignored = 0; MergedPrAtTip = $m.At; MergedPrNumber = $m.Number; Decision = $d.Decision })
 }
 
 function Write-ReapLog {
@@ -184,56 +210,77 @@ function Write-ReapLog {
 }
 
 if ($Execute) {
-    if ($AfterDecisionHook) { . $AfterDecisionHook }
+    $HookPoint = 'after-decision'; if ($SelfTestHook) { . $SelfTestHook }
     $done = 0
+    $baseName = $BaseRef -replace '^origin/', ''
     foreach ($row in $rows) {
         if ($row.Decision -ne 'reap') { continue }
         if ($done -ge $Limit) { $row.Decision = 'reap (over limit)'; continue }
-        # Re-check that the tip did not move since the decision (fail safe).
-        $now = Invoke-GitText -Path $mainPath -GitArgs @('rev-parse', "refs/heads/$($row.Branch)")
-        if ($now.Exit -ne 0 -or $now.Out -ne $row.Sha) { $row.Decision = 'keep: tip moved'; continue }
-        # Re-run the work checks right before the removal: the state may have changed since the decision.
-        $guard = Get-WorkGuard -Path $(if ($row.Kind -eq 'worktree') { $row.Path } else { $null }) -Branch $row.Branch
-        if ($guard.Reason) { $row.Decision = $guard.Reason; continue }
-        # One fresh call for this pull request right before the removal (the bulk read may be minutes old).
+
+        # 1. The slow remote confirmation first (the bulk read may be minutes old). Nothing slow runs after the
+        #    local checks below, so the window in which a worker could write protected output is only the
+        #    few milliseconds between the checks and "git worktree remove".
         if (-not $PrFixture) {
             $fresh = Get-FreshPullRequest -Repo $Repo -Number ([int]$row.Pr) -PagesFixture $PagesFixture
-            $baseName = $BaseRef -replace '^origin/', ''
             if (-not $fresh -or $fresh['state'] -ne 'closed' -or -not $fresh['merged_at'] -or $fresh['head']['sha'] -ne $row.Sha -or $fresh['base']['ref'] -ne $baseName) {
                 $row.Decision = 'keep: PR changed or unconfirmed'; continue
             }
         }
+        $HookPoint = 'after-fresh'; if ($SelfTestHook) { . $SelfTestHook }
+
+        # 2. All local checks, then the removal at once.
+        $now = Invoke-GitText -Path $mainPath -GitArgs @('rev-parse', "refs/heads/$($row.Branch)")
+        if ($now.Exit -ne 0 -or $now.Out -ne $row.Sha) { $row.Decision = 'keep: tip moved'; continue }
+        $guard = Get-WorkGuard -Path $(if ($row.Kind -eq 'worktree') { $row.Path } else { $null }) -Branch $row.Branch
+        if ($guard.Reason) { $row.Decision = $guard.Reason; continue }
         if ($row.Kind -eq 'worktree') {
-            if ($row.Ignored -gt 0) {
-                $ig = Invoke-GitText -Path $row.Path -GitArgs @('status', '--porcelain', '--ignored')
-                foreach ($l in ($ig.Out -split "`n" | Where-Object { $_ -like '!! *' })) { Write-Host "  ignored in $($row.Name): $($l.Substring(3))" }
-            }
+            # The worktree at this path must still be the one decided: same branch, not detached, same HEAD.
+            try { $nowTrees = @(Get-GitWorktrees -Root $mainPath) } catch { $nowTrees = $null }
+            $same = $null -ne $nowTrees -and @($nowTrees | Where-Object {
+                    (ConvertTo-NormalPath $_.Path) -ieq (ConvertTo-NormalPath $row.Path) -and $_.Branch -eq $row.Branch -and -not $_.Detached -and -not $_.Locked -and $_.Head -eq $row.Sha }).Count -eq 1
+            if (-not $same) { $row.Decision = 'keep: worktree changed'; continue }
+            foreach ($l in $guard.IgnoredList) { Write-Host "  ignored in $($row.Name): $($l.Substring(3))" }
             $rm = Invoke-GitText -Path $mainPath -GitArgs @('worktree', 'remove', $row.Path)
             if ($rm.Exit -ne 0) {
                 $row.Decision = 'failed: worktree remove'
                 Write-ReapLog "FAILED worktree remove branch=$($row.Branch) sha=$($row.Sha) pr=$($row.Pr) path=$($row.Path) git=$($rm.Out -replace '\s+', ' ')"
                 continue
             }
+            # The candidate is charged against -Limit and logged as soon as its first deletion succeeds, once only.
+            $done++
+            Write-ReapLog "REMOVED worktree branch=$($row.Branch) sha=$($row.Sha) pr=$($row.Pr) path=$($row.Path)"
         }
-        # "git update-ref -d" does not refuse a branch that is checked out, unlike "git branch -D": re-read the
-        # worktree list right before the delete and keep the branch when any worktree has it checked out.
-        try { $nowTrees = @(Get-GitWorktrees -Root $mainPath) } catch { $nowTrees = $null }
-        if ($null -eq $nowTrees -or @($nowTrees | Where-Object { $_.Branch -eq $row.Branch }).Count -gt 0) {
-            $row.Decision = 'keep: checked out in a worktree'
-            Write-ReapLog "KEPT branch=$($row.Branch) sha=$($row.Sha): checked out in a worktree (or worktree list unreadable) at delete time"
+
+        # 3. Branch deletion. "git branch -D" refuses a branch checked out in any worktree (the protection that
+        #    "git update-ref -d" lacks) and, with core.abbrev=40, reports the full sha it deleted ("was <sha>").
+        #    It does not compare the sha itself, so a tip that moved after the check is detected from that report
+        #    and the ref is recreated at once at the sha that was deleted. This also removes the [branch "<name>"]
+        #    config section, so nothing is left behind.
+        $HookPoint = 'before-delete'; if ($SelfTestHook) { . $SelfTestHook }
+        $del = Invoke-GitText -Path $mainPath -GitArgs @('-c', 'core.abbrev=40', 'branch', '-D', $row.Branch)
+        $wasSha = if ($del.Out -match '\(was ([0-9a-f]{40})\)') { $Matches[1] } else { $null }
+        $partial = $row.Kind -eq 'worktree'
+        if ($del.Exit -ne 0) {
+            $checkedOutElsewhere = $del.Out -match 'checked out|used by worktree'
+            $row.Decision = if ($partial) { 'partial: worktree removed, branch kept' } elseif ($checkedOutElsewhere) { 'keep: checked out in a worktree' } else { 'failed: branch delete' }
+            Write-ReapLog "$(if ($partial) { 'PARTIAL' } else { 'KEPT' }) branch=$($row.Branch) sha=$($row.Sha) pr=$($row.Pr): branch delete refused: $($del.Out -replace '\s+', ' ')"
             continue
         }
-        # Compare-and-delete: fails when the branch moved since the decision. Unlike "git branch -D" it leaves the
-        # [branch "<name>"] config section behind, so remove that section explicitly (best effort).
-        $del = Invoke-GitText -Path $mainPath -GitArgs @('update-ref', '-d', "refs/heads/$($row.Branch)", $row.Sha)
-        if ($del.Exit -eq 0) { $null = Invoke-GitText -Path $mainPath -GitArgs @('config', '--remove-section', "branch.$($row.Branch)") }
-        if ($del.Exit -ne 0) {
-            $row.Decision = 'failed: branch delete'
-            Write-ReapLog "FAILED branch delete branch=$($row.Branch) sha=$($row.Sha) pr=$($row.Pr) git=$($del.Out -replace '\s+', ' ')"
+        if (-not $wasSha) {
+            # Deleted but the sha could not be read: the ref was deleted at an unknown tip; report loudly.
+            $row.Decision = 'failed: branch delete unverified'
+            Write-ReapLog "WARNING branch=$($row.Branch) expected=$($row.Sha) deleted, but git did not report the deleted sha: check with git reflog"
+            continue
+        }
+        if ($wasSha -ne $row.Sha) {
+            $restore = Invoke-GitText -Path $mainPath -GitArgs @('update-ref', "refs/heads/$($row.Branch)", $wasSha, '')
+            if ($restore.Exit -ne 0) { Write-ReapLog "WARNING branch=$($row.Branch): could not recreate the ref; restore by hand: git branch $($row.Branch) $wasSha ($($restore.Out -replace '\s+', ' '))" }
+            $row.Decision = if ($partial) { 'partial: worktree removed, branch restored (tip moved)' } else { 'keep: tip moved' }
+            Write-ReapLog "$(if ($partial) { 'PARTIAL' } else { 'KEPT' }) branch=$($row.Branch) expected=$($row.Sha) deleted=${wasSha}: the tip moved during the delete, ref recreated at $wasSha"
             continue
         }
         $row.Decision = 'reaped'
-        $done++
+        if (-not $partial) { $done++ }
         Write-ReapLog "REAPED $($row.Kind) branch=$($row.Branch) sha=$($row.Sha) pr=$($row.Pr) restore: git branch $($row.Branch) $($row.Sha)"
     }
 }

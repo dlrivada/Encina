@@ -1,9 +1,32 @@
 # Shared helpers of the session-cycle scripts (#5168). Dot-source it: . "$PSScriptRoot\_session-lib.ps1".
-# Read-only helpers: git state parsing and the pull request lookup (REST only, never GraphQL).
+# Helpers: git state parsing and the pull request read (the whole repository once through GraphQL, 100 per
+# page, plus one fresh GraphQL call per pull request before a removal).
+
+function Clear-GitLocalEnv {
+    # Removes the repository-local git environment variables (GIT_DIR, GIT_WORK_TREE, GIT_COMMON_DIR,
+    # GIT_INDEX_FILE, ... as listed by "git rev-parse --local-env-vars") so "git -C <dir>" can never be
+    # redirected to the invoking repository. Child processes inherit the cleaned environment. Returns the
+    # removed variables for Restore-GitLocalEnv.
+    $names = @(& git rev-parse --local-env-vars 2>$null | Where-Object { $_ })
+    if ($names.Count -eq 0) { $names = @('GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_PREFIX', 'GIT_NAMESPACE', 'GIT_CEILING_DIRECTORIES') }
+    $saved = @{}
+    foreach ($n in $names) {
+        $v = [Environment]::GetEnvironmentVariable($n)
+        # Remove-Item, not SetEnvironmentVariable($n, $null): PowerShell turns that $null into '' and git then
+        # reads GIT_DIR='' instead of an unset variable.
+        if (-not [string]::IsNullOrEmpty($v)) { $saved[$n] = $v; Remove-Item -LiteralPath "Env:\$n" -ErrorAction SilentlyContinue }
+    }
+    return $saved
+}
+
+function Restore-GitLocalEnv {
+    param([hashtable]$Saved)
+    foreach ($n in $Saved.Keys) { [Environment]::SetEnvironmentVariable($n, $Saved[$n]) }
+}
 
 function Invoke-GitText {
     # Runs git in $Path and returns @{ Exit; Out } where Out is the trimmed text of stdout and stderr.
-    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string[]]$GitArgs)
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][AllowEmptyString()][string[]]$GitArgs)
     $out = & git -C $Path @GitArgs 2>&1
     $code = $LASTEXITCODE
     [pscustomobject]@{ Exit = $code; Out = (($out | ForEach-Object { "$_" }) -join "`n").Trim() }
