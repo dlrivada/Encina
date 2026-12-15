@@ -461,6 +461,9 @@ try {
             if ($v.StartsWith('-')) {
                 if ($v -eq '-' -or $v -eq '--') { continue }
                 if (-not ($v.StartsWith('--') -and $v.Contains('=')) -and $apiValueOptions -ccontains $v) { $k++ }
+                # A cluster such as `-iX PUT` takes the next token as the value of its last flag (#5104).
+                # No @() around the call: the helper returns its list wrapped, so [-1] would be the whole list.
+                elseif (-not $v.StartsWith('--') -and $v.Length -gt 2 -and (Split-ShortOptionCluster $v $apiValueOptions)[-1].TakesNext) { $k++ }
                 continue
             }
             $positionals.Add($Tokens[$k])

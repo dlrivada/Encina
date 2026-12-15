@@ -558,10 +558,38 @@ function Find-Invocation($Tokens, [string]$Program, [string[]]$Verbs) {
     return $k + 1 + $Verbs.Count
 }
 
+# The short flags of one cluster token (`-if`, `-iXPUT`), read as pflag (gh) reads it: each letter that takes no
+# value is a flag of its own; the first letter in $ValueOptions takes the rest of the token, or the next token when
+# nothing is left (TakesNext). `<letter>=<value>` gives that letter the value and ends the cluster, whether or not
+# the letter is known to take one. A character that is not a letter or a digit ends the cluster (pflag rejects it,
+# and a variable in the token cannot be read). -Git reads it as git does: no `=` rule, and `-S` / `-u`, whose value
+# is optional, take only what is attached (#5104).
+function Split-ShortOptionCluster([string]$Token, [string[]]$ValueOptions, [switch]$Git) {
+    $flags = [System.Collections.Generic.List[object]]::new()
+    for ($c = 1; $c -lt $Token.Length; $c++) {
+        if (-not [char]::IsLetterOrDigit($Token[$c])) { break }
+        $name = "-$($Token[$c])"
+        $rest = $Token.Substring($c + 1)
+        $takesValue = $ValueOptions -ccontains $name
+        if (-not $Git -and $rest.Length -ge 2 -and [int]$rest[0] -eq 61) {
+            $flags.Add([pscustomobject]@{ Name = $name; Attached = $rest.Substring(1); TakesNext = $false })
+            break
+        }
+        if ($takesValue) {
+            $flags.Add([pscustomobject]@{ Name = $name; Attached = $(if ($rest.Length) { $rest } else { $null }); TakesNext = ($rest.Length -eq 0) })
+            break
+        }
+        $flags.Add([pscustomobject]@{ Name = $name; Attached = $null; TakesNext = $false })
+        if ($Git -and ($Token[$c] -ceq 'S' -or $Token[$c] -ceq 'u')) { break }
+    }
+    return , $flags
+}
+
 # Parses the options after $From: `--name value`, `--name=value`, `-n value`, `-nvalue` (short options that
-# take a value), and flags. $ValueOptions lists every option of the command that takes a value, so a value
-# that looks like an option (`--body "-F x"`) is consumed as a value, not parsed as an option.
-function Get-CommandOptions($Tokens, [int]$From, [string[]]$ValueOptions) {
+# take a value), flags, and short-flag clusters (`-iXPUT`, `-if a=b`; see Split-ShortOptionCluster, -Git for
+# git's rules). $ValueOptions lists every option of the command that takes a value, so a value that looks like an
+# option (`--body "-F x"`) is consumed as a value, not parsed as an option.
+function Get-CommandOptions($Tokens, [int]$From, [string[]]$ValueOptions, [switch]$Git) {
     $options = [System.Collections.Generic.List[object]]::new()
     for ($k = $From; $k -lt $Tokens.Count; $k++) {
         $v = $Tokens[$k].Value
@@ -577,8 +605,17 @@ function Get-CommandOptions($Tokens, [int]$From, [string[]]$ValueOptions) {
             $k++
             continue
         }
-        if (-not $v.StartsWith('--') -and $v.Length -gt 2 -and $ValueOptions -ccontains $v.Substring(0, 2)) {
-            $options.Add([pscustomobject]@{ Name = $v.Substring(0, 2); Value = (New-CommandToken $v.Substring(2) $Tokens[$k].Quoted $Tokens[$k].Dynamic) })
+        if (-not $v.StartsWith('--') -and $v.Length -gt 2) {
+            $at = $k
+            foreach ($flag in (Split-ShortOptionCluster $v $ValueOptions -Git:$Git)) {
+                $value = $null
+                if ($null -ne $flag.Attached) { $value = New-CommandToken $flag.Attached $Tokens[$at].Quoted $Tokens[$at].Dynamic }
+                elseif ($flag.TakesNext) {
+                    if ($at + 1 -lt $Tokens.Count) { $value = $Tokens[$at + 1] }
+                    $k++
+                }
+                $options.Add([pscustomobject]@{ Name = $flag.Name; Value = $value })
+            }
             continue
         }
         $options.Add([pscustomobject]@{ Name = $v; Value = $null })
