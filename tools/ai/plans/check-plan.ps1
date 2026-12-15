@@ -778,11 +778,13 @@ function Test-PlanTypes($L) {
 # EventId claims and quoted coverage targets (#5162). Only a DECLARED claim is checked, never a mention in prose:
 #   EventId claim  a range NNNNN-MMMMM (10000 and above) in the Range column of the '### Event ID Allocation' table,
 #                  or on a line 'EventId range: NNNNN-MMMMM'. A row or line that says existing / already registered /
-#                  unchanged / no new / reuses is accepted when its range equals a registered range exactly.
+#                  unchanged is accepted when its range equals a registered range exactly (the marker counts in the range cell
+#                  or as the whole text of another cell, not in a note).
 #   Current target a line 'Current targets `Package`: unit 70, guard 20' (or `cov:Package/path.cs` for one file);
 #                  the values are compared with the manifest. A proposed future value is written without that label.
 # A range is taken when it overlaps a 'reserved' or 'registered' row of docs/engineering/eventid-block-registry.md
-# whose owner is not this plan (owner: the issue number '#N' or the plan file name), a range in EventIdRanges.cs, or
+# whose owner is neither this plan (owner: the issue number '#N' or the plan file name) nor a parent issue the plan
+# declares ('Parent: #N' / 'Part of #N' on its own line) when the claim lies inside that row, a range in EventIdRanges.cs, or
 # a claim of another plan under docs/plans. No network calls.
 $IdRangePattern = '\b([1-9]\d{4})\s*[-–]\s*([1-9]\d{4})\b'
 $ExistingRangeMarker = '(?i)\b(existing|already registered|registered range|unchanged)\b'
@@ -790,7 +792,7 @@ $ExistingRangeMarker = '(?i)\b(existing|already registered|registered range|unch
 $MaxClaimWidth = 250
 $script:RegistryRanges = $null
 $script:OtherPlanClaims = $null
-$script:Manifests = @{}
+$script:Manifests = [System.Collections.Generic.Dictionary[string, object]]::new([System.StringComparer]::Ordinal)
 
 function Get-IdRanges([string]$Text) {
     $out = [System.Collections.Generic.List[object]]::new()
@@ -821,7 +823,13 @@ function Get-EventIdClaims([string[]]$Lines) {
             continue
         }
         if ($col -ge $cells.Count) { continue }
-        foreach ($r in (Get-IdRanges $cells[$col])) { $claims.Add([pscustomobject]@{ Min = $r.Min; Max = $r.Max; Line = $i + 1; Existing = ($t -match $ExistingRangeMarker) }) }
+        # The marker counts in the range cell, or as the whole text of another cell (a Status column); a note that
+        # merely mentions 'existing' ('replaces the existing logger') does not accept the claim.
+        $isExisting = ($cells[$col] -match $ExistingRangeMarker)
+        for ($c = 0; $c -lt $cells.Count -and -not $isExisting; $c++) {
+            if ($c -ne $col -and (($cells[$c] -replace '[\*`_~]', '').Trim() -match "^(?:$ExistingRangeMarker)\.?$")) { $isExisting = $true }
+        }
+        foreach ($r in (Get-IdRanges $cells[$col])) { $claims.Add([pscustomobject]@{ Min = $r.Min; Max = $r.Max; Line = $i + 1; Existing = $isExisting }) }
     }
     return $claims
 }
@@ -854,7 +862,10 @@ function Get-OtherPlanClaims {
     $all = [System.Collections.Generic.List[object]]::new()
     foreach ($f in (Get-ChildItem -LiteralPath $plansDir -Filter '*-implementation-plan-*.md' -File)) {
         $issue = if ($f.Name -match '-implementation-plan-(\d+)\.md$') { $Matches[1] } else { '' }
-        foreach ($c in @(Get-EventIdClaims @(Get-Content -LiteralPath $f.FullName -Encoding utf8))) {
+        # Fenced lines are blanked, as for the plan under review: an example in a code block is not a claim.
+        $otherPlan = ConvertTo-PlanLines @(Get-Content -LiteralPath $f.FullName -Encoding utf8)
+        $otherLines = @($otherPlan | ForEach-Object { $_ } | ForEach-Object { if ($_.Kind -eq 'text') { $_.Text } else { '' } })
+        foreach ($c in @(Get-EventIdClaims $otherLines)) {
             $all.Add([pscustomobject]@{ Plan = $f.Name; Issue = $issue; Min = $c.Min; Max = $c.Max; Line = $c.Line; Existing = $c.Existing })
         }
     }
@@ -879,6 +890,23 @@ function Test-OwnedByPlan([string]$Owner, [string]$FileName) {
     return ($Owner -match "#$n(?!\d)") -or ($Owner -match "(?i)\bplan[- ]?$n(?!\d)") -or $Owner.Contains($FileName)
 }
 
+# The parent issues a plan declares on its own line: 'Parent: #4007', 'Parent issue: #4007' or 'Part of #4007'
+# (bullets, quotes and bold allowed; several '#N' on the line count).
+function Get-PlanParents([string[]]$Lines) {
+    $parents = [System.Collections.Generic.List[string]]::new()
+    foreach ($t in $Lines) {
+        $m = [regex]::Match($t, '^\s*(?:[-*+>]\s*)*\**\s*(?:Parent(?:\s+issue)?\s*\**\s*:|Part\s+of\s*:?)\s*\**\s*((?:#\d+[\s,;/&]*(?:and\s+)?)+)')
+        if ($m.Success) { foreach ($n in [regex]::Matches($m.Groups[1].Value, '#(\d+)')) { $parents.Add($n.Groups[1].Value) } }
+    }
+    return , $parents
+}
+
+# A reserved row owned by a parent issue of the plan (the plan of a sub-issue claims its own slice of that block).
+function Test-OwnedByParent([string]$Owner, $Parents) {
+    foreach ($p in $Parents) { if ($Owner -match "#$p(?!\d)") { return $true } }
+    return $false
+}
+
 function Test-PlanEventIds($L, [string]$FileName) {
     $gaps = [System.Collections.Generic.List[object]]::new()
     $lines = @($L | ForEach-Object { if ($_.Kind -eq 'text') { $_.Text } else { '' } })
@@ -887,12 +915,13 @@ function Test-PlanEventIds($L, [string]$FileName) {
     $issue = if ($FileName -match '-implementation-plan-(\d+)\.md$') { $Matches[1] } else { '' }
     $registry = Get-RegistryRanges
     $others = Get-OtherPlanClaims
+    $parents = Get-PlanParents $lines
     foreach ($c in $claims) {
         $range = "$($c.Min)-$($c.Max)"
         if ($c.Existing -and @($registry | Where-Object { $_.Status -eq 'registered' -and $_.Min -le $c.Min -and $c.Max -le $_.Max }).Count -gt 0) { continue }
-        $hit = $registry | Where-Object { (Test-RangeOverlap $c.Min $c.Max $_.Min $_.Max) -and -not (Test-OwnedByPlan $_.Owner $FileName) } | Select-Object -First 1
+        $hit = $registry | Where-Object { (Test-RangeOverlap $c.Min $c.Max $_.Min $_.Max) -and -not (Test-OwnedByPlan $_.Owner $FileName) -and -not ((Test-OwnedByParent $_.Owner $parents) -and $c.Min -ge $_.Min -and $c.Max -le $_.Max) } | Select-Object -First 1
         if ($null -ne $hit) {
-            $gaps.Add((New-Gap 'eventid-claimed' $c.Line "EventId range $range overlaps $($hit.Min)-$($hit.Max) ($($hit.Status), owner '$($hit.Owner)', $($hit.Source)); take the next free slot of the area (docs/engineering/eventid-block-registry.md, 'How to add a block') or, for a range this plan's package already owns, mark the row 'existing'"))
+            $gaps.Add((New-Gap 'eventid-claimed' $c.Line "EventId range $range overlaps $($hit.Min)-$($hit.Max) ($($hit.Status), owner '$($hit.Owner)', $($hit.Source)); take the next free slot of the area (docs/engineering/eventid-block-registry.md, 'How to add a block'), mark the row 'existing' for a range this plan's package already owns, or, for a slice of a block reserved by the parent issue, declare it on its own line ('Parent: #N' or 'Part of #N') and keep the claim inside that row"))
             continue
         }
         $other = $others | Where-Object { $_.Plan -ne $FileName -and $_.Issue -ne $issue -and -not $_.Existing -and (Test-RangeClash $c.Min $c.Max $_.Min $_.Max) } | Select-Object -First 1
@@ -906,7 +935,13 @@ function Test-PlanEventIds($L, [string]$FileName) {
 function Get-Manifest([string]$Package) {
     if ($script:Manifests.ContainsKey($Package)) { return $script:Manifests[$Package] }
     $path = Join-Path $repoRoot ".github/coverage-manifest/$Package.json"
-    $m = if ($Package -match '^[A-Za-z0-9_.\-]+$' -and (Test-Path -LiteralPath $path)) { Get-Content -LiteralPath $path -Raw -Encoding utf8 | ConvertFrom-Json } else { $null }
+    # The name is compared ordinally against the directory listing: Test-Path ignores case on Windows, so a
+    # wrongly cased package would pass there and fail on the Linux CI runner.
+    $listed = $false
+    if ($Package -match '^[A-Za-z0-9_.\-]+$' -and (Test-Path -LiteralPath (Split-Path -Parent $path))) {
+        $listed = @([IO.Directory]::GetFiles((Split-Path -Parent $path)) | ForEach-Object { [IO.Path]::GetFileName($_) }) -ccontains "$Package.json"
+    }
+    $m = if ($listed) { Get-Content -LiteralPath $path -Raw -Encoding utf8 | ConvertFrom-Json } else { $null }
     $script:Manifests[$Package] = $m
     return $m
 }
@@ -1426,6 +1461,49 @@ function Invoke-SelfTest {
     }
     $units += @{ Name = '-Path judges a plan absent from the base ref as new'; Ok = ((& $pathRun 'fail-unknown-type-implementation-plan-1.md' @('-BaseRef', 'HEAD')) -match '\[unknown-type\]') }
     $units += @{ Name = '-Path without a resolvable base ref keeps the plan existing, with a NOTICE'; Ok = ((& $pathRun 'fail-unknown-type-implementation-plan-1.md' @('-BaseRef', 'no-such-ref-5161')) -match '(?s)NOTICE base ref.*PASS') }
+    # Parent-owned reserved rows (E): a reserved row '#4007 ...' accepts the claim of a sub-issue's plan that declares
+    # 'Parent: #4007' or 'Part of #4007', only when the claim lies inside that row.
+    $units += @{ Name = 'Parent: and Part of declare parents, prose does not'; Ok = (((Get-PlanParents @('Parent: #4007', '- **Part of** #12, #13', '> Parent issue: #99', 'Part of the plan #5')) -join ',') -eq '4007,12,13,99') }
+    $savedRegistry = $script:RegistryRanges
+    $savedOthers = $script:OtherPlanClaims
+    $script:RegistryRanges = @([pscustomobject]@{ Min = 90000; Max = 90999; Owner = '#4007 reserved block (XX-1)'; Status = 'reserved'; Source = 'registry page' })
+    $script:OtherPlanClaims = @()
+    $eventGaps = {
+        param([string[]]$Extra, [string]$Range)
+        $raw = $Extra + @('## Research', '', '### Event ID Allocation', '', '| Package | Range | Notes |', '|---|---|---|', "| Foo | $Range | new |")
+        return @(Test-PlanEventIds (ConvertTo-PlanLines $raw) 'x-implementation-plan-5555.md').Count
+    }
+    $units += @{ Name = 'a claim inside a reserved row of a declared parent is accepted'; Ok = ((& $eventGaps @('Parent: #4007') '90100-90149') -eq 0) }
+    $units += @{ Name = '"Part of #4007" accepts it too'; Ok = ((& $eventGaps @('Part of #4007') '90100-90149') -eq 0) }
+    $units += @{ Name = 'the same claim without a declared parent is taken'; Ok = ((& $eventGaps @() '90100-90149') -eq 1) }
+    $units += @{ Name = 'a claim of another parent is taken'; Ok = ((& $eventGaps @('Parent: #4008') '90100-90149') -eq 1) }
+    $units += @{ Name = 'a claim that leaves the parent row is taken'; Ok = ((& $eventGaps @('Parent: #4007') '90980-91029') -eq 1) }
+    $script:RegistryRanges = $savedRegistry
+    $script:OtherPlanClaims = $savedOthers
+    # The existing marker (F): in the range cell, or as the whole text of a cell, never inside a note.
+    $existing = {
+        param([string]$Row)
+        $c = @(Get-EventIdClaims @('### Event ID Allocation', '| Package | Range | Notes |', '|---|---|---|', $Row))
+        return ($c.Count -eq 1 -and $c[0].Existing)
+    }
+    $units += @{ Name = 'a note that mentions existing does not mark the row existing'; Ok = -not (& $existing '| Foo | 30000-30049 | replaces the existing logger |') }
+    $units += @{ Name = 'existing in the range cell marks the row'; Ok = (& $existing '| Foo | 30000-30049 (existing) | x |') }
+    $units += @{ Name = 'a cell whose whole text is the marker marks the row'; Ok = (& $existing '| Foo | 30000-30049 | **Existing** |') }
+    # Manifest names are compared ordinally (G).
+    $manifestName = @(Get-ChildItem -LiteralPath (Join-Path $repoRoot '.github/coverage-manifest') -Filter '*.json' | ForEach-Object { $_.BaseName } | Where-Object { $_ -cmatch '[A-Z]' } | Select-Object -First 1)[0]
+    $units += @{ Name = 'a manifest is found by its exact name'; Ok = ($null -ne (Get-Manifest $manifestName)) }
+    $units += @{ Name = 'a wrongly cased manifest name is not found, on every system'; Ok = ($null -eq (Get-Manifest $manifestName.ToLowerInvariant())) }
+    # Fenced lines of other plans are blanked (H).
+    $otherDir = Join-Path $tempDir 'plans'
+    [void](New-Item -ItemType Directory -Path $otherDir)
+    [IO.File]::WriteAllLines((Join-Path $otherDir 'a-implementation-plan-7001.md'), @('### Event ID Allocation', '', '```', 'EventId range: 99000-99049', '```', '', 'EventId range: 99100-99149'), [Text.UTF8Encoding]::new($false))
+    $savedDir = $plansDir
+    $script:plansDir = $otherDir
+    $script:OtherPlanClaims = $null
+    $otherClaims = @(Get-OtherPlanClaims)
+    $script:plansDir = $savedDir
+    $script:OtherPlanClaims = $savedOthers
+    $units += @{ Name = 'a fenced example of another plan is not its claim'; Ok = ($otherClaims.Count -eq 1 -and $otherClaims[0].Min -eq 99100) }
     Remove-Item -LiteralPath $tempDir -Recurse -Force
     foreach ($u in $units) {
         if ($u.Ok) { Write-Output "SELFTEST ok   $($u.Name)" } else { Write-Output "SELFTEST FAIL $($u.Name)"; $bad++ }
