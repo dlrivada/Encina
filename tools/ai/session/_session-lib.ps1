@@ -26,13 +26,16 @@ function Restore-GitLocalEnv {
 
 function Invoke-GitText {
     # Runs git in $Path and returns @{ Exit; Out } where Out is the trimmed text of stdout and stderr.
-    # LC_ALL and LANGUAGE are C for the call and restored after it: the reaper parses git messages ("Deleted
-    # branch X (was <sha>)", "checked out"), which git translates with the system language (#5168).
+    # LC_ALL and LANGUAGE are C for the call and restored after it: git translates its messages with the system
+    # language, and the reaper reads some of them (#5168).
     param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][AllowEmptyString()][string[]]$GitArgs)
+    # GIT_OPTIONAL_LOCKS=0: a status call never rewrites the index, so the reaper never sees its own writes as
+    # activity (the quiet period of the worktree check).
     $saved = @{}
-    foreach ($n in 'LC_ALL', 'LANGUAGE') {
+    $set = @{ LC_ALL = 'C'; LANGUAGE = 'C'; GIT_OPTIONAL_LOCKS = '0' }
+    foreach ($n in $set.Keys) {
         $saved[$n] = [Environment]::GetEnvironmentVariable($n)
-        [Environment]::SetEnvironmentVariable($n, 'C')
+        [Environment]::SetEnvironmentVariable($n, $set[$n])
     }
     try {
         $out = & git -C $Path @GitArgs 2>&1
@@ -85,6 +88,14 @@ function Get-GitWorktrees {
     }
     if ($cur) { $items += $cur }
     return $items
+}
+
+function Get-CheckedOutBranches {
+    # Branch names checked out in any worktree, read from git now (never cached). $null when the list cannot be
+    # read: the caller keeps the branch then.
+    param([Parameter(Mandatory)][string]$Root)
+    try { return @(Get-GitWorktrees -Root $Root | Where-Object { $_.Branch } | ForEach-Object { $_.Branch }) }
+    catch { return $null }
 }
 
 function Get-PullRequestsOfBranch {

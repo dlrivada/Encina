@@ -19,14 +19,19 @@ param(
     # Self-test only: JSON array of GraphQL pages (totalCount, pageInfo, nodes) instead of the GitHub calls.
     [string]$PagesFixture,
     # Log of reaped items; defaults to artifacts/session/reaper.log of the main checkout.
-    [string]$LogPath
+    [string]$LogPath,
+    # A worktree with activity (HEAD, index or logs/HEAD of its git directory, or a file under its artifacts folder)
+    # written within this many minutes is kept as "keep: recent activity". 0 turns the check off (self-test only).
+    # -Execute is meant to run when no worker is active; the quiet period only covers a worker that just stopped.
+    [int]$QuietMinutes = 60
 )
 
 # Safe reaper for the worktrees and local branches of merged pull requests (#5168). Orchestrator-only.
 #
 # The repository squash-merges, so a merged branch is never an ancestor of origin/main and "git branch -d"
-# refuses it. A branch is reaped (worktree removed without --force, then "git branch -D", which refuses a
-# checked-out branch, with the deleted sha compared to the decided one and the ref recreated on a mismatch)
+# refuses it. A branch is reaped (worktree removed without --force, then the ref deleted with
+# "git update-ref -d <ref> <decided sha>", which deletes only while the tip is still the decided sha; the
+# worktree list is read before and after the delete, and a checkout found at either point recreates the ref)
 # only when ALL hold:
 #   - a pull request of that branch, read once for the whole repository through GraphQL (one page per 100
 #     pull requests instead of one call per branch; an incomplete read is UNKNOWN and keeps everything), is MERGED, into
@@ -37,10 +42,19 @@ param(
 #     artifacts/issues or artifacts/decisions, and no local-ai ledger row missing from the main checkout;
 #   - it is not the main checkout, the current session's worktree, a locked worktree, a wia-<n> audit
 #     worktree or a detached HEAD, and the branch is not main/master.
+#   - no activity within -QuietMinutes (default 60): the HEAD, index and logs/HEAD of the worktree's git directory
+#     and every file under its artifacts folder (bin, obj, coverage and test-results excluded) are older than that,
+#     checked at decision time and again before the removal (a writer that just stopped, or an ignored draft
+#     written after the last guard, keeps the worktree). -Execute is meant to run when no worker is active.
 # Anything else is kept and the reason is printed (fail safe: a lookup failure keeps too).
 # Order of an -Execute removal: the fresh pull request call first, then every local check (tip, clean, stash,
 # issue/decision files, ledgers, worktree identity) and the removal at once. The remaining window is the few
 # milliseconds between the last check and "git worktree remove"; git offers no lock to close it.
+# Then the branch: the worktree list is read, the ref is deleted with its decided value, the worktree list is read
+# again (a checkout that appeared at either point keeps the branch, the ref recreated at the decided sha), and only
+# then the branch.<name> config section is removed. Known limit: a commit made in a worktree that checks the branch
+# out between the delete and the second read starts without a parent; the recreate then fails and the warning
+# prints the restore command.
 # Dry run is the default. Exit code 0 in both modes (a worktree that cannot be removed, for example because of
 # a Windows file lock, is logged and skipped); exit 2 only when -Execute is refused or the repository is unusable.
 
@@ -118,6 +132,27 @@ function Get-WorkGuard {
     return $g
 }
 
+function Test-RecentActivity {
+    # True when the worktree was written within the quiet period: HEAD, index or logs/HEAD of its git directory, or
+    # any file under its artifacts folder (hidden files too; artifacts\bin, obj, coverage and test-results are
+    # skipped to stay fast). Unreadable git directory: true (fail safe). Git runs with optional locks off, so the
+    # reaper's own status call never rewrites the index and never counts as activity.
+    param([Parameter(Mandatory)][string]$Path)
+    if ($QuietMinutes -le 0) { return $false }
+    $since = [DateTime]::UtcNow.AddMinutes(-$QuietMinutes)
+    $gd = Invoke-GitText -Path $Path -GitArgs @('rev-parse', '--absolute-git-dir')
+    if ($gd.Exit -ne 0) { return $true }
+    foreach ($f in 'HEAD', 'index', 'logs\HEAD') {
+        $p = Join-Path $gd.Out $f
+        if ((Test-Path -LiteralPath $p) -and (Get-Item -LiteralPath $p -Force).LastWriteTimeUtc -ge $since) { return $true }
+    }
+    $art = Join-Path $Path 'artifacts'
+    if (-not (Test-Path -LiteralPath $art)) { return $false }
+    $hit = Get-ChildItem -LiteralPath $art -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object {
+        $_.LastWriteTimeUtc -ge $since -and $_.FullName.Substring($art.Length) -notmatch '^[\\/](bin|obj|coverage|test-results)[\\/]' } | Select-Object -First 1
+    return [bool]$hit
+}
+
 function Get-Decision {
     # Returns @{ Decision; Pr; Sha; Ignored } for one branch/worktree candidate.
     param([string]$Branch, [string]$Tip, $Wt)
@@ -135,6 +170,7 @@ function Get-Decision {
     $guard = Get-WorkGuard -Path $(if ($Wt) { $Wt.Path } else { $null }) -Branch $Branch
     $res.Ignored = $guard.Ignored
     if ($guard.Reason) { $res.Decision = $guard.Reason; return $res }
+    if ($Wt -and (Test-RecentActivity -Path $Wt.Path)) { $res.Decision = 'keep: recent activity'; return $res }
 
     $lookup = Get-PullRequestsOfBranch -Repo $Repo -Branch $Branch -FixtureFile $PrFixture -Index $script:prIndex
     if (-not $lookup.Ok) { $res.Decision = 'keep: lookup failed'; return $res }
@@ -233,6 +269,7 @@ if ($Execute) {
         if ($now.Exit -ne 0 -or $now.Out -ne $row.Sha) { $row.Decision = 'keep: tip moved'; continue }
         $guard = Get-WorkGuard -Path $(if ($row.Kind -eq 'worktree') { $row.Path } else { $null }) -Branch $row.Branch
         if ($guard.Reason) { $row.Decision = $guard.Reason; continue }
+        if ($row.Kind -eq 'worktree' -and (Test-RecentActivity -Path $row.Path)) { $row.Decision = 'keep: recent activity'; continue }
         if ($row.Kind -eq 'worktree') {
             # The worktree at this path must still be the one decided: same branch, not detached, same HEAD.
             try { $nowTrees = @(Get-GitWorktrees -Root $mainPath) } catch { $nowTrees = $null }
@@ -251,35 +288,49 @@ if ($Execute) {
             Write-ReapLog "REMOVED worktree branch=$($row.Branch) sha=$($row.Sha) pr=$($row.Pr) path=$($row.Path)"
         }
 
-        # 3. Branch deletion. "git branch -D" refuses a branch checked out in any worktree (the protection that
-        #    "git update-ref -d" lacks) and, with core.abbrev=40, reports the full sha it deleted ("was <sha>").
-        #    It does not compare the sha itself, so a tip that moved after the check is detected from that report
-        #    and the ref is recreated at once at the sha that was deleted. This also removes the [branch "<name>"]
-        #    config section, so nothing is left behind.
-        $HookPoint = 'before-delete'; if ($SelfTestHook) { . $SelfTestHook }
-        $del = Invoke-GitText -Path $mainPath -GitArgs @('-c', 'core.abbrev=40', 'branch', '-D', $row.Branch)
-        $wasSha = if ($del.Out -match '\(was ([0-9a-f]{40})\)') { $Matches[1] } else { $null }
+        # 3. Branch deletion, atomic (#5168). "git update-ref -d" deletes the ref only while it still holds the decided
+        #    sha (the old value makes the ref transaction atomic), but it does not refuse a checked-out branch, so the
+        #    worktree list is read before and after it:
+        #    3a. the list is read: a branch checked out in any worktree, or an unreadable list, keeps the branch;
+        #    3b. the ref is deleted with its decided value: a moved tip fails and is kept with its new tip;
+        #    3c. the list is read again: a checkout that appeared during the delete recreates the ref at the decided
+        #        sha (create only: the empty old value) and keeps the row;
+        #    3d. only then the [branch "<name>"] config section is removed.
         $partial = $row.Kind -eq 'worktree'
+        $pre = Get-CheckedOutBranches -Root $mainPath
+        if ($null -eq $pre -or $pre -contains $row.Branch) {
+            $why = if ($null -eq $pre) { 'worktree list unreadable' } else { 'checked out in a worktree' }
+            $row.Decision = if ($partial) { 'partial: worktree removed, branch kept' } elseif ($null -eq $pre) { 'keep: worktree list unreadable' } else { 'keep: checked out in a worktree' }
+            Write-ReapLog "$(if ($partial) { 'PARTIAL' } else { 'KEPT' }) branch=$($row.Branch) sha=$($row.Sha) pr=$($row.Pr): $why, before the delete"
+            continue
+        }
+        $HookPoint = 'before-delete'; if ($SelfTestHook) { . $SelfTestHook }
+        $del = Invoke-GitText -Path $mainPath -GitArgs @('update-ref', '-d', "refs/heads/$($row.Branch)", $row.Sha)
         if ($del.Exit -ne 0) {
-            $checkedOutElsewhere = $del.Out -match 'checked out|used by worktree'
-            $row.Decision = if ($partial) { 'partial: worktree removed, branch kept' } elseif ($checkedOutElsewhere) { 'keep: checked out in a worktree' } else { 'failed: branch delete' }
-            Write-ReapLog "$(if ($partial) { 'PARTIAL' } else { 'KEPT' }) branch=$($row.Branch) sha=$($row.Sha) pr=$($row.Pr): branch delete refused: $($del.Out -replace '\s+', ' ')"
+            $now = Invoke-GitText -Path $mainPath -GitArgs @('rev-parse', '--verify', '--quiet', "refs/heads/$($row.Branch)")
+            if ($now.Exit -eq 0 -and $now.Out -ne $row.Sha) {
+                $row.Decision = if ($partial) { 'partial: worktree removed, branch kept (tip moved)' } else { 'keep: tip moved' }
+                Write-ReapLog "$(if ($partial) { 'PARTIAL' } else { 'KEPT' }) branch=$($row.Branch) expected=$($row.Sha) now=$($now.Out): the tip moved before the delete, the ref was kept"
+            }
+            else {
+                $row.Decision = if ($partial) { 'partial: worktree removed, branch kept' } else { 'failed: branch delete' }
+                Write-ReapLog "$(if ($partial) { 'PARTIAL' } else { 'KEPT' }) branch=$($row.Branch) sha=$($row.Sha) pr=$($row.Pr): ref delete refused: $($del.Out -replace '\s+', ' ')"
+            }
             continue
         }
-        if (-not $wasSha) {
-            # Deleted but the sha could not be read: the ref was deleted at an unknown tip; report loudly.
-            $row.Decision = 'failed: branch delete unverified'
-            # branch -D also deletes the branch's reflog, so the reflog cannot be used to find the tip.
-            Write-ReapLog "WARNING branch=$($row.Branch) expected=$($row.Sha) deleted, but git did not report the deleted sha: the decided sha is $($row.Sha); restore it with: git update-ref refs/heads/$($row.Branch) $($row.Sha) ; if the tip had moved, find the lost commit with: git fsck --lost-found"
+        $HookPoint = 'after-delete'; if ($SelfTestHook) { . $SelfTestHook }
+        $post = Get-CheckedOutBranches -Root $mainPath
+        if ($null -eq $post -or $post -contains $row.Branch) {
+            $why = if ($null -eq $post) { 'worktree list unreadable after the delete' } else { 'checked out during the delete' }
+            $restore = Invoke-GitText -Path $mainPath -GitArgs @('update-ref', "refs/heads/$($row.Branch)", $row.Sha, '')
+            $recreated = $restore.Exit -eq 0
+            if (-not $recreated) { Write-ReapLog "WARNING branch=$($row.Branch): could not recreate the ref after the delete; restore by hand: git update-ref refs/heads/$($row.Branch) $($row.Sha) ($($restore.Out -replace '\s+', ' '))" }
+            $row.Decision = if ($partial) { "partial: worktree removed, branch restored ($why)" } else { "keep: $why" }
+            Write-ReapLog "$(if ($partial) { 'PARTIAL' } else { 'KEPT' }) branch=$($row.Branch) sha=$($row.Sha) pr=$($row.Pr): $why, ref $(if ($recreated) { "recreated at $($row.Sha)" } else { 'NOT recreated' })"
             continue
         }
-        if ($wasSha -ne $row.Sha) {
-            $restore = Invoke-GitText -Path $mainPath -GitArgs @('update-ref', "refs/heads/$($row.Branch)", $wasSha, '')
-            if ($restore.Exit -ne 0) { Write-ReapLog "WARNING branch=$($row.Branch): could not recreate the ref; restore by hand: git branch $($row.Branch) $wasSha ($($restore.Out -replace '\s+', ' '))" }
-            $row.Decision = if ($partial) { 'partial: worktree removed, branch restored (tip moved)' } else { 'keep: tip moved' }
-            Write-ReapLog "$(if ($partial) { 'PARTIAL' } else { 'KEPT' }) branch=$($row.Branch) expected=$($row.Sha) deleted=${wasSha}: the tip moved during the delete, ref recreated at $wasSha"
-            continue
-        }
+        # Only now: update-ref -d does not remove the [branch "<name>"] section. Its absence is not an error.
+        $null = Invoke-GitText -Path $mainPath -GitArgs @('config', '--remove-section', "branch.$($row.Branch)")
         $row.Decision = 'reaped'
         if (-not $partial) { $done++ }
         Write-ReapLog "REAPED $($row.Kind) branch=$($row.Branch) sha=$($row.Sha) pr=$($row.Pr) restore: git branch $($row.Branch) $($row.Sha)"

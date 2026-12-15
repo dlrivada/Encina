@@ -55,8 +55,16 @@ A worktree or branch is **reaped** only when all of these hold:
 - The worktree is clean: no modified, staged or untracked file (`git status` runs with `--untracked-files=all`, so files inside untracked folders count), and no stash on the branch.
 - The worktree holds no unsaved worker output that git ignores: no file at all under `artifacts/issues` or `artifacts/decisions` (both folders, recursively; follow-up issue drafts nobody has opened and decision registers), and no `artifacts/local-ai/<name>.csv` ledger with a row (any line after the header) that is missing from the main checkout's `artifacts/local-ai/<name>.csv` (the orchestrator copies those rows to the main checkout first; rows already copied do not block). Rows are compared in an ordinal, case-sensitive set, so rows that differ only in case are different rows. Hidden files under the two `artifacts` folders count.
 - It is not the main checkout, the current session's worktree, a locked worktree, a `wia-<n>` audit worktree or a detached HEAD, and the branch is not `main` or `master`.
+- It has no recent activity: no HEAD, index or `logs/HEAD` file of its git directory and no file under its `artifacts` folder (hidden files included; `bin`, `obj`, `coverage` and `test-results` under `artifacts` are skipped) was written within `-QuietMinutes` (default 60). The check runs at decision time and again before the removal, so a writer that stopped just now, or an ignored draft written after the last guard, keeps the worktree. Git runs with optional locks off (`GIT_OPTIONAL_LOCKS=0`), so the reaper's own status call never rewrites the index and never counts as activity. `-QuietMinutes 0` turns the check off (self-test only). Run `-Execute` when no worker is active: the quiet period only covers a worker that has just stopped.
 
-The repository squash-merges, so a merged branch is never an ancestor of `origin/main` and `git branch -d` refuses every one. The worktree is removed without `--force`, and then the branch is deleted with `git branch -D`, run with `core.abbrev=40` so git reports the full sha it deleted. `branch -D` refuses a branch that is checked out in any worktree, and that refusal is what produces the decision `keep: checked out in a worktree`. It also removes the `[branch "<name>"]` config section, so nothing is left behind. `branch -D` does not compare the sha itself, so the script compares the full deleted sha with the decided one; on a mismatch (the tip moved) it recreates the ref at the deleted sha at once and logs a `KEPT ... the tip moved` line.
+The repository squash-merges, so a merged branch is never an ancestor of `origin/main` and `git branch -d` refuses every one. The worktree is removed without `--force`. The branch is then deleted in four steps:
+
+1. The worktree list is read; a branch checked out in any worktree, or an unreadable list, keeps the branch.
+2. The ref is deleted with `git update-ref -d refs/heads/<branch> <decided sha>`. The old value makes it atomic: the ref is deleted only while its tip is still the decided sha, so a moved tip fails and is kept with its new tip (`keep: tip moved`). No git message is parsed.
+3. The worktree list is read again. A checkout that appeared during the delete recreates the ref at the decided sha (`git update-ref refs/heads/<branch> <sha> ''`, create only) and the row is kept (`keep: checked out during the delete`). If the recreate fails, the log warning prints the exact restore command.
+4. Only then the `[branch "<name>"]` config section is removed.
+
+`update-ref -d` does not refuse a checked-out branch, which is why the list is read before and after it. Known limit: a commit made in a worktree that checks the branch out between step 2 and step 3 starts without a parent; the recreate then fails and the warning says how to restore. A moved tip can also be found with `git fsck --lost-found`.
 
 Order of an `-Execute` removal for each candidate:
 
@@ -83,9 +91,12 @@ Anything else is kept, and the reason is printed. The script fails safe: when th
 | `keep: dirty` | Modified, staged or untracked files. |
 | `keep: issue files` | Any file under `artifacts/issues` or `artifacts/decisions`. |
 | `keep: unmerged ledger rows (<file>)` | A row of the worktree's `artifacts/local-ai/<file>` is missing from the main checkout's file of the same name; copy the rows first. |
-| `keep: checked out in a worktree` | `git branch -D` refused because a worktree still has the branch checked out. |
+| `keep: checked out in a worktree` | A worktree had the branch checked out before the delete (`keep: worktree list unreadable` when the worktree list could not be read). |
+| `keep: checked out during the delete` | A worktree checked the branch out between the delete and the second read; the ref was recreated at the decided sha. |
+| `keep: recent activity` | HEAD, index or `logs/HEAD` of the worktree's git directory, or a file under its `artifacts` folder, was written within `-QuietMinutes`. |
 | `keep: worktree changed` | `-Execute` only: the worktree at the path no longer has the decided branch and HEAD, is detached or is locked. |
-| `partial: worktree removed, branch kept` | The worktree was removed but `git branch -D` refused; the log line is `PARTIAL`, not `KEPT`. |
+| `partial: worktree removed, branch kept` | The worktree was removed but the branch was kept (checked out before the delete, or the ref delete refused); the log line is `PARTIAL`, not `KEPT`. |
+| `partial: worktree removed, branch restored (...)` | The worktree was removed; the branch was checked out during the delete and its ref was recreated. |
 | `keep: stash` | A stash exists on the branch. |
 | `keep: stash check failed` | `git stash list` failed, so the stash state is unknown. |
 | `keep: lookup failed` | The bulk pull request read failed or was incomplete (a failed call, an empty page before the end, fewer nodes than `totalCount`), so the state of every branch is unknown. |

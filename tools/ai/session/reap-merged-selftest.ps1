@@ -95,6 +95,14 @@ try {
     $lc = New-Case 'ledger-copied'; New-Item -ItemType Directory -Force -Path (Join-Path $lc 'artifacts\local-ai') | Out-Null
     Set-Content -LiteralPath (Join-Path $lc 'artifacts\local-ai\copied.csv') -Value "date,task`n2026-12-16,copied"
     $null = New-Case 'identity'
+    # Quiet period: both are merged and clean; only the old one is past the default 60-minute window.
+    $null = New-Case 'quiet-fresh'
+    $null = New-Case 'quiet-old'
+    $qoGit = TGit (Join-Path $wts 'quiet-old') @('rev-parse', '--absolute-git-dir')
+    foreach ($f in 'HEAD', 'index', 'logs\HEAD') {
+        $qp = Join-Path $qoGit $f
+        if (Test-Path -LiteralPath $qp) { (Get-Item -LiteralPath $qp -Force).LastWriteTime = (Get-Date).AddDays(-2) }
+    }
     $hd = New-Case 'hidden-draft'; New-Item -ItemType Directory -Force -Path (Join-Path $hd 'artifacts\issues') | Out-Null
     Set-Content -LiteralPath (Join-Path $hd 'artifacts\issues\.draft.md') -Value 'hidden draft'
     $lcase = New-Case 'ledger-case'; New-Item -ItemType Directory -Force -Path (Join-Path $lcase 'artifacts\local-ai') | Out-Null
@@ -123,10 +131,11 @@ try {
     $log = Join-Path $tmp 'reaper.log'
     $json = Join-Path $tmp 'out.json'
 
+    # The quiet period is off (0) in every run except the activity check; the -QuietMinutes 60 run below is the only one with it on.
     function Invoke-Reaper([string]$Cwd, [string[]]$More = @(), [string]$Script = $reaper) {
         Push-Location $Cwd
         try {
-            $out = & pwsh -NoProfile -File $Script -Root $main -PrFixture $fixture -LogPath $log -OutJson $json -BaseRef main @More 2>&1
+            $out = & pwsh -NoProfile -File $Script -Root $main -PrFixture $fixture -LogPath $log -OutJson $json -BaseRef main -QuietMinutes 0 @More 2>&1
             return [pscustomobject]@{ Exit = $LASTEXITCODE; Out = (($out | ForEach-Object { "$_" }) -join "`n") }
         }
         finally { Pop-Location }
@@ -179,6 +188,14 @@ try {
     Assert-That (-not (Test-Path $log)) 'dry run writes no log'
     Assert-That ((Test-Path (Join-Path $wts 'merged-clean')) -and ((Branches) -contains 'merged-clean')) 'dry run deleted nothing'
 
+    Write-Host 'Quiet period (-QuietMinutes 60, the default)'
+    Push-Location $main
+    try { $qOut = & pwsh -NoProfile -File $reaper -Root $main -PrFixture $fixture -LogPath $log -OutJson $json -BaseRef main -QuietMinutes 60 2>&1 }
+    finally { Pop-Location }
+    Assert-That ((Dec 'quiet-fresh') -eq 'keep: recent activity') 'worktree written within the quiet period: kept'
+    Assert-That ((Dec 'quiet-old') -eq 'reap') 'the same worktree with old times (2 days): reap'
+    Assert-That ((Test-Path (Join-Path $wts 'quiet-fresh')) -and (Test-Path (Join-Path $wts 'quiet-old'))) 'quiet period: dry run deleted nothing'
+
     $env:GIT_INDEX_FILE = Join-Path $tmp 'bogus-index'; $env:GIT_DIR = Join-Path $tmp 'bogus-gitdir'
     $r = Invoke-Reaper $main
     Remove-Item Env:\GIT_INDEX_FILE, Env:\GIT_DIR
@@ -230,7 +247,7 @@ try {
     $script:held.Dispose(); $script:held = $null
     Assert-That ((Test-Path $rd) -and ((Branches) -contains 'race-dirty')) 'file added after the decision: kept at removal time'
     Assert-That ((Test-Path $rm2) -and ((Branches) -contains 'race-moved')) 'commit added after the decision: kept (compare-and-delete)'
-    Assert-That ((Branches) -contains 'branch-race' -and (Test-Path (Join-Path $wts 'late-race'))) 'branch checked out in a new worktree after the decision: kept (update-ref would not refuse)'
+    Assert-That ((Branches) -contains 'branch-race' -and (Test-Path (Join-Path $wts 'late-race'))) 'branch checked out in a new worktree after the decision: kept (the worktree list read before the delete keeps it)'
     Assert-That (-not (Test-Path (Join-Path $wts 'ledger-copied')) -and ((Branches) -notcontains 'ledger-copied')) 'ledger rows already in the main ledger: reaped'
     Assert-That (-not (Test-Path (Join-Path $wts 'both-prs')) -and ((Branches) -notcontains 'both-prs')) 'both-prs reaped'
     Assert-That (-not (Test-Path (Join-Path $wts 'ledger-empty')) -and ((Branches) -notcontains 'ledger-empty')) 'header-only ledger worktree reaped'
@@ -282,7 +299,7 @@ try {
     function Invoke-ReaperBulk([string]$Pages, [string[]]$More = @()) {
         Push-Location $main
         try {
-            $out = & pwsh -NoProfile -File $reaper -Root $main -PagesFixture $Pages -LogPath $log -OutJson $json -BaseRef main @More 2>&1
+            $out = & pwsh -NoProfile -File $reaper -Root $main -PagesFixture $Pages -LogPath $log -OutJson $json -BaseRef main -QuietMinutes 0 @More 2>&1
             return [pscustomobject]@{ Exit = $LASTEXITCODE; Out = (($out | ForEach-Object { "$_" }) -join "`n") }
         }
         finally { Pop-Location }
@@ -310,6 +327,9 @@ try {
     $prs | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $fixture -Encoding utf8
     $null = Invoke-Reaper $main @('-Execute')
     $null = New-Case 'lim-a'; $null = New-Case 'lim-b'
+    $limSha = TGit $main @('rev-parse', 'lim-a')
+    # A detached worktree at lim-a's tip: the hook makes it check lim-a out between the delete and the second read.
+    $null = TGit $main @('worktree', 'add', '--detach', (Join-Path $wts 'late-lim'), 'lim-a')
     foreach ($b in 'sha-race') {
         TGit $main @('branch', $b, 'main'); $d = Join-Path $wts "tmp-$b"
         TGit $main @('worktree', 'add', $d, $b); Set-Content -LiteralPath (Join-Path $d "$b.txt") -Value $b
@@ -327,23 +347,23 @@ try {
         "  `$c = (& git -C '$(Q $main)' -c user.name=t -c user.email=t@example.invalid commit-tree `$t -p sha-race -m moved)",
         "  & git -C '$(Q $main)' update-ref refs/heads/sha-race `$c",
         "}",
-        "if (`$HookPoint -eq 'before-delete' -and `$row.Branch -eq 'lim-a' -and -not (Test-Path '$(Q $once)')) {",
+        "if (`$HookPoint -eq 'after-delete' -and `$row.Branch -eq 'lim-a' -and -not (Test-Path '$(Q $once)')) {",
         "  Set-Content -LiteralPath '$(Q $once)' -Value 'x'",
-        "  & git -C '$(Q $main)' worktree add -q '$(Q (Join-Path $wts 'late-lim'))' lim-a",
+        "  & git -C '$(Q (Join-Path $wts 'late-lim'))' symbolic-ref HEAD refs/heads/lim-a",
         "}")
     Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
     $r = Invoke-Reaper $main @('-Execute', '-Limit', '1', '-SelfTestHook', $hook2)
     $logText = Get-Content -LiteralPath $log -Raw
-    Assert-That ($logText -match 'REMOVED worktree branch=lim-a' -and $logText -match 'PARTIAL branch=lim-a') 'worktree removal logged at once; the later branch refusal is PARTIAL, not KEPT'
+    Assert-That ($logText -match 'REMOVED worktree branch=lim-a' -and $logText -match 'PARTIAL branch=lim-a.*checked out during the delete') 'worktree removal logged at once; the checkout during the delete is PARTIAL, not KEPT'
     Assert-That ((Dec 'lim-a') -like 'partial:*') 'decision reported as partial'
-    Assert-That ((Branches) -contains 'lim-a' -and -not (Test-Path (Join-Path $wts 'lim-a'))) 'git branch -D refused the branch checked out between the check and the delete'
+    Assert-That ((Branches) -contains 'lim-a' -and (TGit $main @('rev-parse', 'lim-a')) -eq $limSha -and -not (Test-Path (Join-Path $wts 'lim-a'))) 'checked out during the delete: the ref is recreated at the decided sha'
     Assert-That ((Test-Path (Join-Path $wts 'lim-b')) -and ((Branches) -contains 'lim-b')) '-Limit 1: the partially removed candidate was charged once, the next one untouched'
     Assert-That ((Branches) -contains 'sha-race' -and (TGit $main @('rev-parse', 'sha-race')) -eq $origSha) 'sha-race left alone while over the limit'
     $r = Invoke-Reaper $main @('-Execute', '-SelfTestHook', $hook2)
     $logText = Get-Content -LiteralPath $log -Raw
     Assert-That ((Branches) -notcontains 'lim-b') 'second run reaps the next candidate'
-    Assert-That ((Branches) -contains 'sha-race' -and (TGit $main @('rev-parse', 'sha-race')) -ne $origSha) 'tip moved during the delete: the ref is recreated at the sha git reported'
-    Assert-That ($logText -match 'KEPT branch=sha-race expected=[0-9a-f]{40} deleted=[0-9a-f]{40}: the tip moved') 'the mismatch is logged as KEPT with both shas'
+    Assert-That ((Dec 'sha-race') -eq 'keep: tip moved' -and (Branches) -contains 'sha-race' -and (TGit $main @('rev-parse', 'sha-race')) -ne $origSha) 'tip moved before the delete: kept at its new tip'
+    Assert-That ($logText -match 'KEPT branch=sha-race expected=[0-9a-f]{40} now=[0-9a-f]{40}: the tip moved before the delete') 'the tip move is logged as KEPT with the decided and the current sha'
 
     Write-Host 'Locale: -Execute with LC_ALL=es_ES.UTF-8 and LANGUAGE=es in the caller'
     $null = New-Case 'locale-merged'
@@ -362,6 +382,29 @@ try {
     Assert-That (-not (Test-Path (Join-Path $wts 'locale-merged')) -and ((Branches) -notcontains 'locale-merged')) 'localized caller environment: worktree and branch deleted'
     Assert-That ($localeLog -match 'REAPED worktree branch=locale-merged') 'localized caller environment: REAPED logged'
     Assert-That (@(Get-Rows | Where-Object { $_.Decision -match 'unverified' }).Count -eq 0) 'localized caller environment: the deleted sha is verified (no "unverified" decision)'
+
+    Write-Host 'Checkout between the delete and the second worktree read'
+    $null = TGit $main @('branch', 'checkout-race', 'main')
+    $crTmp = Join-Path $wts 'tmp-checkout-race'
+    $null = TGit $main @('worktree', 'add', $crTmp, 'checkout-race')
+    Set-Content -LiteralPath (Join-Path $crTmp 'checkout-race.txt') -Value 'checkout-race'
+    $null = TGit $crTmp @('add', '-A'); $null = TGit $crTmp @('commit', '-m', 'checkout-race')
+    $crSha = TGit $crTmp @('rev-parse', 'HEAD')
+    $null = TGit $main @('worktree', 'remove', $crTmp)
+    # A detached worktree at the same tip: the hook points its HEAD at the branch after the delete.
+    $crLate = Join-Path $wts 'late-co'
+    $null = TGit $main @('worktree', 'add', '--detach', $crLate, $crSha)
+    $prs['checkout-race'] = @(@{ number = 9; state = 'closed'; merged_at = '2026-12-01T00:00:00Z'; head = @{ sha = $crSha }; base = @{ ref = 'main' } })
+    $prs | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $fixture -Encoding utf8
+    $hook3 = Join-Path $tmp 'hook3.ps1'
+    Set-Content -LiteralPath $hook3 -Value @(
+        "if (`$HookPoint -eq 'after-delete' -and `$row.Branch -eq 'checkout-race') {",
+        "  & git -C '$(Q $crLate)' symbolic-ref HEAD refs/heads/checkout-race",
+        "}")
+    $r = Invoke-Reaper $main @('-Execute', '-SelfTestHook', $hook3)
+    Assert-That ($r.Exit -eq 0 -and (Dec 'checkout-race') -eq 'keep: checked out during the delete') 'checked out between the delete and the second read: kept'
+    Assert-That ((TGit $main @('rev-parse', 'refs/heads/checkout-race')) -eq $crSha) 'the ref is recreated at the decided sha'
+    Assert-That ((Get-Content -LiteralPath $log -Raw) -match "KEPT branch=checkout-race sha=$crSha pr=9: checked out during the delete, ref recreated at $crSha") 'logged as KEPT with the recreate'
 }
 finally {
     if ($script:held) { $script:held.Dispose() }
