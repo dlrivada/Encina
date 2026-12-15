@@ -132,7 +132,7 @@ A catch that you edited but that is still a violation gets a new fingerprint, so
 4. Regenerate the baseline with the environment variable above and review the diff.
 5. Add a section to this page under "Rules".
 
-One rule per pull request, within the size limits of `AGENTS.md` section 11. Planned as follow-up issues: R2 (ignored `Either` and `Task` results) and R3 (a fault mapped to `NotFound` or `AlreadyExists`).
+One rule per pull request, within the size limits of `AGENTS.md` section 11. Planned as follow-up issues: R2 (ignored `Either` and `Task` results, [#5186](https://github.com/dlrivada/Encina/issues/5186)) and R3 (a fault mapped to `NotFound` or `AlreadyExists`, [#5187](https://github.com/dlrivada/Encina/issues/5187)).
 
 ## Related
 
