@@ -40,6 +40,8 @@ description: Produce the implementation plan for an Encina [FEATURE] issue with 
    pwsh tools/ai/plans/check-plan.ps1 -Path docs/plans/<feature>-implementation-plan-<issue>.md -Draft
    ```
 
+   `-Path` judges a plan absent from `origin/main` as new, so the local result matches CI.
+
    When you write the plan, add `-Draft`: it skips only the decisions check, and it is what the `plan-conformance` workflow always uses, so plans merge with pending recommendations. Without `-Draft` the check is the pre-brief gate: it fails with "Dilemma(s) ... await the maintainer" until step 8 is done, and with a gap for every Settled or Trivial choice that has no `Settled by:` citation or no `Verified: adversarial-reviewer <yyyy-MM-dd>`.
 
    It checks the section order, the Design Choices (at least 4, each with options, chosen option and rationale, or "No open design choices" with the register table), the per-phase Tasks and Prompt blocks, the four Research tables, the combined prompt, the 12-function matrix, the file name and, without `-Draft`, the decisions (a citation and the adversarial mark for each Settled or Trivial choice; one dated `## Maintainer Decisions` entry for each Dilemma, and for a choice with no class, which counts as a Dilemma; no pending marker left). `-Changed` checks every plan changed against `origin/main`; `-SelfTest` tests the checker. The `plan-conformance` workflow runs the same script on the pull request.
