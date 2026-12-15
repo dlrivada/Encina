@@ -785,8 +785,8 @@ function Test-PlanTypes($L) {
 # whose owner is not this plan (owner: the issue number '#N' or the plan file name), a range in EventIdRanges.cs, or
 # a claim of another plan under docs/plans. No network calls.
 $IdRangePattern = '\b([1-9]\d{4})\s*[-–]\s*([1-9]\d{4})\b'
-$ExistingRangeMarker = '(?i)\b(existing|already registered|registered range|unchanged|no new|reuses?|within|inside|extends)\b'
-# A slot is 50 or 100 ids (200 for a few large packages); a wider range names a whole block, not a claim.
+$ExistingRangeMarker = '(?i)\b(existing|already registered|registered range|unchanged)\b'
+# A slot is 50 or 100 ids; a range of 250 ids or more names a whole block, not a claim.
 $MaxClaimWidth = 250
 $script:RegistryRanges = $null
 $script:OtherPlanClaims = $null
@@ -796,7 +796,7 @@ function Get-IdRanges([string]$Text) {
     $out = [System.Collections.Generic.List[object]]::new()
     foreach ($m in [regex]::Matches($Text, $IdRangePattern)) {
         $a = [int]$m.Groups[1].Value; $b = [int]$m.Groups[2].Value
-        if ($a -le $b -and ($b - $a) -lt $MaxClaimWidth) { $out.Add([pscustomobject]@{ Min = $a; Max = $b }) }
+        if ($a -le $b -and ($b - $a + 1) -lt $MaxClaimWidth) { $out.Add([pscustomobject]@{ Min = $a; Max = $b }) }
     }
     return $out
 }
@@ -809,14 +809,15 @@ function Get-EventIdClaims([string[]]$Lines) {
     for ($i = 0; $i -lt $Lines.Count; $i++) {
         $t = $Lines[$i]
         if ($t -match '^#{1,3}\s') { $inSection = ($t -match '^###\s*Event\s*ID\s*Allocation'); $col = -1; continue }
-        if ($t -match '^\s*(?:[-*+]\s+)?\**\s*EventId ranges?\s*\**\s*:') {
+        if ($t -notmatch '^\s*\|') { $col = -1 }
+        if ($t -match '^\s*(?:[-*+]\s+)?\**\s*Event ?ID ranges?\s*\**\s*:') {
             foreach ($r in (Get-IdRanges $t)) { $claims.Add([pscustomobject]@{ Min = $r.Min; Max = $r.Max; Line = $i + 1; Existing = ($t -match $ExistingRangeMarker) }) }
             continue
         }
         if (-not $inSection -or $t -notmatch '^\s*\|') { continue }
         $cells = @(Split-TableRow $t)
         if ($col -lt 0) {
-            for ($c = 0; $c -lt $cells.Count; $c++) { if ((Format-Key $cells[$c]) -eq 'range') { $col = $c; break } }
+            for ($c = 0; $c -lt $cells.Count; $c++) { if ((Format-Key $cells[$c]) -like '*range*') { $col = $c; break } }
             continue
         }
         if ($col -ge $cells.Count) { continue }
@@ -861,16 +862,16 @@ function Get-OtherPlanClaims {
     return $all
 }
 
-# Two ranges clash when they are equal or overlap partially. One that lies strictly inside the other is a
-# sub-allocation (a follow-up plan or an extension of the package's own block), which cannot be told from a
-# collision without the ids actually used, so it is not reported.
+# A claim A clashes with a claim B of another plan when they overlap, except when A lies strictly inside B: that
+# is a sub-allocation of B's block (a follow-up plan), which cannot be told from a collision without the ids
+# actually used. A claim that equals or wraps B, or overlaps it partly, clashes. Against the registry any overlap
+# clashes; a plan that extends a registered block says so ('existing' in the row) and is accepted before this.
 function Test-RangeClash($AMin, $AMax, $BMin, $BMax) {
     if ($AMin -gt $BMax -or $BMin -gt $AMax) { return $false }
     if ($AMin -eq $BMin -and $AMax -eq $BMax) { return $true }
-    $aInB = ($AMin -ge $BMin -and $AMax -le $BMax)
-    $bInA = ($BMin -ge $AMin -and $BMax -le $AMax)
-    return -not ($aInB -or $bInA)
+    return -not ($AMin -ge $BMin -and $AMax -le $BMax)
 }
+function Test-RangeOverlap($AMin, $AMax, $BMin, $BMax) { return ($AMin -le $BMax -and $BMin -le $AMax) }
 
 function Test-OwnedByPlan([string]$Owner, [string]$FileName) {
     if ($FileName -notmatch '^(.*)-implementation-plan-(\d+)\.md$') { return $false }
@@ -889,7 +890,7 @@ function Test-PlanEventIds($L, [string]$FileName) {
     foreach ($c in $claims) {
         $range = "$($c.Min)-$($c.Max)"
         if ($c.Existing -and @($registry | Where-Object { $_.Status -eq 'registered' -and $_.Min -le $c.Min -and $c.Max -le $_.Max }).Count -gt 0) { continue }
-        $hit = $registry | Where-Object { (Test-RangeClash $c.Min $c.Max $_.Min $_.Max) -and -not (Test-OwnedByPlan $_.Owner $FileName) } | Select-Object -First 1
+        $hit = $registry | Where-Object { (Test-RangeOverlap $c.Min $c.Max $_.Min $_.Max) -and -not (Test-OwnedByPlan $_.Owner $FileName) } | Select-Object -First 1
         if ($null -ne $hit) {
             $gaps.Add((New-Gap 'eventid-claimed' $c.Line "EventId range $range overlaps $($hit.Min)-$($hit.Max) ($($hit.Status), owner '$($hit.Owner)', $($hit.Source)); take the next free slot of the area (docs/engineering/eventid-block-registry.md, 'How to add a block') or, for a range this plan's package already owns, mark the row 'existing'"))
             continue
@@ -928,11 +929,13 @@ function Test-PlanTargets($L) {
         }
         $node = $manifest.targets
         if ($null -ne $file) {
-            $entry = $manifest.files.PSObject.Properties[$file]
+            $entry = $manifest.files.PSObject.Properties | Where-Object { $_.Name -ceq $file } | Select-Object -First 1
             if ($null -eq $entry) { $gaps.Add((New-Gap 'target-mismatch' $ln.N "'$subject' quotes current targets but the manifest of $pkg has no entry for '$file'")); continue }
             $node = $entry.Value.targets
         }
-        foreach ($p in [regex]::Matches($m.Groups[2].Value, '\b(unit|guard|contract|property|integration)\s*[=:]?\s*(\d+)\b', 'IgnoreCase')) {
+        # Values after 'proposed', 'will' or an arrow are future values, not current ones.
+        $currentPart = [regex]::Split($m.Groups[2].Value, '(?i)\bpropos|\bwill\b|->|→')[0]
+        foreach ($p in [regex]::Matches($currentPart,'\b(unit|guard|contract|property|integration)\s*[=:]?\s*(\d+)\b', 'IgnoreCase')) {
             $flag = $p.Groups[1].Value.ToLowerInvariant()
             $quoted = [int]$p.Groups[2].Value
             $prop = if ($null -ne $node) { $node.PSObject.Properties[$flag] } else { $null }
@@ -1214,7 +1217,7 @@ function Invoke-PlanFiles([string[]]$Files) {
         if ($gaps.Count -eq 0) { Write-Output "PASS $name"; $passed++ }
         else { Write-Gaps $name $gaps; Write-Output "FAIL $name ($($gaps.Count) gap(s))"; $failed++ }
     }
-    Write-Output "NOTICE $legacy plan(s) already carry pr-files, settled-pending, unknown-type or missing-path findings (a notice only; a plan added by the pull request fails on them)"
+    Write-Output "NOTICE $legacy plan(s) already carry pr-files, settled-pending, unknown-type, missing-path, eventid-claimed or target-mismatch findings (a notice only; a plan added by the pull request fails on them)"
     Write-Output "NOTICE $legacyTypes plan(s) cite a type or src path that does not exist and is not declared new (unknown-type, missing-path; a notice only; use -AsNew to list them as gaps)"
     Write-Output "NOTICE $legacyRegistry plan(s) claim an EventId range that is taken or quote a coverage target that differs from its manifest (eventid-claimed, target-mismatch; a notice only; use -AsNew to list them as gaps)"
     Write-Output "NOTICE $noTable plan(s) carry no PR | Files | Lines table (a notice only; a plan added by the pull request must have it)"
@@ -1329,6 +1332,7 @@ function Invoke-SelfTest {
         if (-not (Test-Path -LiteralPath $path)) { Write-Output "SELFTEST FAIL $($c.File): fixture is missing"; $bad++; continue }
         # A fixture may quote a live manifest value as {{manifest:Package:flag}}; it is filled into a temp copy so the
         # fixture does not rot when a target is raised.
+        $tmp = $null
         $text = Get-Content -LiteralPath $path -Raw -Encoding utf8
         if ($text -match '\{\{manifest:') {
             $text = [regex]::Replace($text, '\{\{manifest:([^:}]+):(\w+)\}\}', { param($m) [string](Get-Manifest $m.Groups[1].Value).targets.($m.Groups[2].Value) })
@@ -1341,6 +1345,7 @@ function Invoke-SelfTest {
         $isNew = [bool]$c.New
         if ($c.Subst) { $path = Copy-FixtureResolved $path $live $tempDir }
         $got = @(Test-Plan $path -SkipIssue -Draft:$isDraft -New:$isNew | ForEach-Object { $_.Check } | Sort-Object -Unique)
+        if ($null -ne $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
         $want = @($c.Fails)
         $label = "$($c.File)$(if ($isDraft) { ' (-Draft)' })$(if ($isNew) { ' (new)' })"
         if (($got -join ',') -eq ($want -join ',')) { Write-Output "SELFTEST ok   ${label}: $(if ($want.Count) { 'fails only [' + ($want -join ',') + ']' } else { 'passes' })" }
@@ -1360,9 +1365,10 @@ function Invoke-SelfTest {
         @{ Name = 'external list holds the ASP.NET Core handler and options types'; Ok = (Get-ExternalTypes).Contains('IAuthorizationHandler') -and (Get-ExternalTypes).Contains('IPostConfigureOptions') }
         @{ Name = 'a plan file on the base ref exists there'; Ok = (Test-ExistsOnRef 'HEAD' 'tools/ai/plans/check-plan.ps1') }
         @{ Name = 'a plan file absent from the base ref does not exist there'; Ok = -not (Test-ExistsOnRef 'HEAD' 'docs/plans/nothing-implementation-plan-1.md') }
-        @{ Name = 'a range inside another is a sub-allocation, a partial overlap and an equal range clash'; Ok = -not (Test-RangeClash 80357 80361 80350 80399) -and (Test-RangeClash 10890 10949 10800 10899) -and (Test-RangeClash 100 149 100 149) }
+        @{ Name = 'a range inside another is a sub-allocation, a partial overlap and an equal range clash'; Ok = -not (Test-RangeClash 80357 80361 80350 80399) -and (Test-RangeClash 80350 80399 80357 80361) -and (Test-RangeClash 10890 10949 10800 10899) -and (Test-RangeClash 100 149 100 149) -and (Test-RangeOverlap 52010 52019 52000 52099) }
         @{ Name = 'a reserved row owned by the plan is not a collision'; Ok = (Test-OwnedByPlan 'plan of #5162' 'x-implementation-plan-5162.md') -and -not (Test-OwnedByPlan 'plan of #51620' 'x-implementation-plan-5162.md') }
-        @{ Name = 'prose that cites a range is not a claim'; Ok = (@(Get-EventIdClaims @('Package Foo keeps 30000-30049 for itself.', '### Event ID Allocation', '| Package | Range | Notes |', '|---|---|---|', '| Foo | 99900-99949 | new |')).Count -eq 1) }        @{ Name = 'external list holds TimeProvider'; Ok = (Get-ExternalTypes).Contains('TimeProvider') }
+        @{ Name = 'prose that cites a range is not a claim'; Ok = (@(Get-EventIdClaims @('Package Foo keeps 30000-30049 for itself.', '### Event ID Allocation', '| Package | Range | Notes |', '|---|---|---|', '| Foo | 99900-99949 | new |')).Count -eq 1) }
+        @{ Name = 'external list holds TimeProvider'; Ok = (Get-ExternalTypes).Contains('TimeProvider') }
         @{ Name = 'external list excludes a misspelled framework type'; Ok = -not (Get-ExternalTypes).Contains('IServicProvider') }
         @{ Name = 'verb-prefixed member is not a type token'; Ok = ('AddHostedService' -cmatch $MemberPrefixPattern) -and ('IServiceProvider' -cnotmatch $MemberPrefixPattern) }
     )
