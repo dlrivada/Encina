@@ -142,30 +142,28 @@ try {
     if ($LASTEXITCODE -ne 0 -or -not $refSha) { Stop-Retro "-Ref $Ref does not resolve; run 'git fetch origin' first" }
     $refSha = "$refSha".Trim()
     $refDate = (ConvertTo-Utc ((& git -C $RepoRoot log -1 --format=%cI $refSha) | Select-Object -First 1)).ToString('u')
-    if ($true) {
-        foreach ($file in Get-ChildItem -LiteralPath $TranscriptRoot -Recurse -Filter *.jsonl -File | Where-Object { $_.LastWriteTimeUtc -ge $from }) {
-            $transcriptFiles++
-            foreach ($hit in Select-String -LiteralPath $file.FullName -Pattern 'hook error:' -SimpleMatch) {
-                try { $line = $hit.Line | ConvertFrom-Json -ErrorAction Stop } catch { $transcriptLinesUnparsed++; continue }
-                if ($line.type -ne 'user' -or -not $line.timestamp -or -not (Test-InWeek $line.timestamp)) { continue }
-                foreach ($item in @($line.message.content)) {
-                    if ($item.type -ne 'tool_result' -or $item.is_error -ne $true) { continue }
-                    $text = if ($item.content -is [string]) { $item.content } else { (@($item.content) | ForEach-Object { $_.text }) -join "`n" }
-                    if ($text -notmatch 'hook error:') { continue }
-                    $id = if ($item.tool_use_id) { "$($item.tool_use_id)" } else { [guid]::NewGuid().ToString() }
-                    if ($denials.ContainsKey($id) -or $denials.ContainsKey("u-$id")) { continue }
-                    if ($text -match '(?s)^\w+:\S+ hook error: \[(?<cmd>.*?)\]: Blocked: (?<msg>.*)$') {
-                        $hookNames = [regex]::Matches($Matches['cmd'], '([\w\-\.]+)\.ps1')
-                        $hook = if ($hookNames.Count -gt 0) { $hookNames[$hookNames.Count - 1].Groups[1].Value } else { 'unknown' }
-                        # Local absolute paths (drive, UNC, home, a $variable\path) never reach the output.
-                        $m = $Matches['msg'] -replace '[A-Za-z]:[\\/][^\s''")]*', '<path>' -replace '\\\\[^\s''")]+', '<path>' -replace '\$\w+[\\/][^\s''")]*', '<path>' -replace '(?<![\w.])~/[^\s''")]*', '<path>' -replace '(?<=^|[\s''"(])/(?:home|Users|mnt|tmp|var|c|d)/[^\s''")]*', '<path>'
-                        $m = $m -replace "'[^']*'", "'<x>'" -replace '"[^"]*"', '"<x>"' -replace '\d+', 'N' -replace '\s+', ' '
-                        $m = $m.Trim()
-                        if ($m.Length -gt 140) { $m = $m.Substring(0, 140) }
-                        $denials[$id] = [pscustomobject]@{ hook = $hook; message = $m }
-                    }
-                    else { $denials["u-$id"] = $null; $unparsed++ }
+    foreach ($file in Get-ChildItem -LiteralPath $TranscriptRoot -Recurse -Filter *.jsonl -File | Where-Object { $_.LastWriteTimeUtc -ge $from }) {
+        $transcriptFiles++
+        foreach ($hit in Select-String -LiteralPath $file.FullName -Pattern 'hook error:' -SimpleMatch) {
+            try { $line = $hit.Line | ConvertFrom-Json -ErrorAction Stop } catch { $transcriptLinesUnparsed++; continue }
+            if ($line.type -ne 'user' -or -not $line.timestamp -or -not (Test-InWeek $line.timestamp)) { continue }
+            foreach ($item in @($line.message.content)) {
+                if ($item.type -ne 'tool_result' -or $item.is_error -ne $true) { continue }
+                $text = if ($item.content -is [string]) { $item.content } else { (@($item.content) | ForEach-Object { $_.text }) -join "`n" }
+                if ($text -notmatch 'hook error:') { continue }
+                $id = if ($item.tool_use_id) { "$($item.tool_use_id)" } else { [guid]::NewGuid().ToString() }
+                if ($denials.ContainsKey($id) -or $denials.ContainsKey("u-$id")) { continue }
+                if ($text -match '(?s)^\w+:\S+ hook error: \[(?<cmd>.*?)\]: Blocked: (?<msg>.*)$') {
+                    $hookNames = [regex]::Matches($Matches['cmd'], '([\w\-\.]+)\.ps1')
+                    $hook = if ($hookNames.Count -gt 0) { $hookNames[$hookNames.Count - 1].Groups[1].Value } else { 'unknown' }
+                    # Local absolute paths (drive, UNC, home, a $variable\path) never reach the output.
+                    $m = $Matches['msg'] -replace '[A-Za-z]:[\\/][^\s''")]*', '<path>' -replace '\\\\[^\s''")]+', '<path>' -replace '\$\w+[\\/][^\s''")]*', '<path>' -replace '(?<![\w.])~/[^\s''")]*', '<path>' -replace '(?<=^|[\s''"(])/(?:home|Users|mnt|tmp|var|c|d)/[^\s''")]*', '<path>'
+                    $m = $m -replace "'[^']*'", "'<x>'" -replace '"[^"]*"', '"<x>"' -replace '\d+', 'N' -replace '\s+', ' '
+                    $m = $m.Trim()
+                    if ($m.Length -gt 140) { $m = $m.Substring(0, 140) }
+                    $denials[$id] = [pscustomobject]@{ hook = $hook; message = $m }
                 }
+                else { $denials["u-$id"] = $null; $unparsed++ }
             }
         }
     }

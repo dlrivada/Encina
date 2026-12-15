@@ -21,5 +21,5 @@ needed). Owner of every step: the orchestrator session, with an `issue-worker` f
    never hard-code dates. Make it deterministic (fake clock, forced interleaving) in the same issue.
 5. Do not merge a change that adds a skip or an `[Fact(Skip = ...)]` for the test.
 
-Stop condition: the `[TEST]` issue is open and linked in the retro record, or the test is fixed or deleted and a later run of
+Stop condition: the `[BUG]` or `[TEST]` issue is open and linked in the retro record, or the test is fixed or deleted and a later run of
 the job passes on its first attempt.
