@@ -87,6 +87,16 @@ Output goes only under `artifacts/handoff/`. The script never overwrites an exis
 
 For the publication of the pair in a real run (not `-WhatIf`), the script creates the lock file `.handoff-<date>.lock` in `artifacts/handoff`, exclusively, and removes it when the run ends. A second run for the same date, started while the first holds the lock, stops with a message that names the lock file. A stale lock (left behind and no run active) is removed by deleting that file by hand; then run the generator again.
 
+The first existence check runs before the lock is taken, so it is repeated once the lock is held. A run that lost a race (another run published the pair between its first check and its lock) is refused without `-Force`, with the message `published by another run meanwhile`, and leaves no lock, staged or backup file. The run writes its own id into the lock file and deletes the lock only when the file still holds that id, so it never removes the lock of another run. When creating the lock fails for a reason other than "the file already exists" (permissions, a full disk), the script reports that real I/O error and not the stale-lock message.
+
+### Recovery after a killed run
+
+A run killed between the two moves (the process ended, the machine lost power) can leave a lock, staged files and a pair in which only one file is new. Recover in this order:
+
+1. Delete the lock file `.handoff-<date>.lock` in `artifacts/handoff`.
+2. Delete every leftover `*.tmp` file in `artifacts/handoff`.
+3. Check the pair `prompt-<date>.md` and `next-session-<date>.md`. If a file was replaced and its previous content is wanted, restore it from its backup: the first free name among `.bak`, `.bak1`, ... holds the content that run replaced, so the newest backup of the file is the one with the highest number. Otherwise regenerate both files with `-Force`.
+
 ### Path containment
 
 The script checks that the output folder lies inside `artifacts/handoff` and that a state file or fragment inside the repository is git-ignored and untracked. The comparison of those paths ignores case on Windows and macOS and is case-sensitive on other systems (Linux). The `-CaseSensitivePaths` switch forces the case-sensitive comparison on any system; the self-test uses it.
@@ -97,7 +107,7 @@ The script checks that the output folder lies inside `artifacts/handoff` and tha
 pwsh tools/ai/handoff/new-handoff-selftest.ps1
 ```
 
-The test copies the generator to a throwaway layout under the temp folder, so it never writes to the real `artifacts/handoff/` folder. It checks the golden output, `-WhatIf`, the placeholder and fragment errors, the output-location check, overwrite protection, the stale-fragment warning, the refusal of fragments inside the repository, the schema checks, and that the real template renders from the example state. It also scans every file of this folder for e-mail addresses, `@` handles (except `@coderabbitai`) and paths under the artifacts tree other than `artifacts/handoff`, and checks that the folder holds exactly the files listed below. It prints `all checks passed` (exit 0) or the number of failed checks (exit 1).
+The test copies the generator to a throwaway layout under the temp folder, so it never writes to the real `artifacts/handoff/` folder. It checks the golden output; unfilled and malformed placeholders; a missing fragment (path and key); an output folder outside `artifacts/handoff`; an existing file without `-Force` and the `-Force` backups (`.bak`, then `.bak1`); `-WhatIf` and `-Date`; the stale-fragment warnings; git-based privacy (the state file and the fragments must be git-ignored and untracked inside the repository); the schema checks and the budget order; the date warning; the refusal to run from a worktree; case-sensitive containment of the output folder; the publication lock (a stale lock, an interleaved second run and a run that lost the race); the rollback when the second replacement fails (Windows only) and that no `.tmp` or `.lock` file is left behind; and that the real template renders from the example state. It also scans every file of this folder for e-mail addresses, `@` handles (except `@coderabbitai`) and paths under the artifacts tree other than `artifacts/handoff`, and checks that the folder holds exactly the files listed below. It prints `all checks passed` (exit 0) or the number of failed checks (exit 1).
 
 ## What is in this folder
 
