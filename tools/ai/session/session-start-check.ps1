@@ -25,6 +25,8 @@ param(
     [switch]$NoRemote,
     # Seconds before git ls-remote is abandoned (the main-checkout row then says the remote was not read).
     [int]$RemoteTimeoutSeconds = 20,
+    # Unpushed branches are listed (and decide the status) only when checked out in a worktree or when their last commit is newer than this.
+    [int]$UnpushedDays = 14,
     # Writes the rows as JSON (self-test and tooling).
     [string]$OutJson
 )
@@ -164,10 +166,11 @@ function Test-MainCheckout {
     $check = 'main-checkout'
     $next = "git -C $mainPath fetch origin ; git -C $mainPath merge --ff-only $BaseRef"
     $findings = New-Object System.Collections.Generic.List[object]
-    $localSha = (Invoke-GitText -Path $mainPath -GitArgs @('rev-parse', '--verify', '-q', "refs/heads/$baseName")).Out
+    # The main checkout works on a detached HEAD by design: compare its HEAD, not the local branch main, with the remote.
+    $localSha = (Invoke-GitText -Path $mainPath -GitArgs @('rev-parse', '--verify', '-q', 'HEAD')).Out
     $trackSha = Invoke-GitText -Path $mainPath -GitArgs @('rev-parse', '--verify', '-q', $BaseRef)
     if (-not $localSha -or $trackSha.Exit -ne 0) {
-        Add-Row $check 'UNKNOWN' "cannot read refs/heads/$baseName or $BaseRef" $next
+        Add-Row $check 'UNKNOWN' "cannot read HEAD or $BaseRef of the main checkout" $next
         return
     }
     $remoteSha = $null
@@ -183,20 +186,34 @@ function Test-MainCheckout {
     }
     $b = Invoke-GitText -Path $mainPath -GitArgs @('rev-list', '--count', "$localSha..$target")
     $a = Invoke-GitText -Path $mainPath -GitArgs @('rev-list', '--count', "$target..$localSha")
-    if ($a.Exit -ne 0 -or $b.Exit -ne 0) { Add-Row $check 'UNKNOWN' "git rev-list failed between $baseName and $BaseRef" $next; return }
+    if ($a.Exit -ne 0 -or $b.Exit -ne 0) { Add-Row $check 'UNKNOWN' "git rev-list failed between HEAD and $BaseRef" $next; return }
     $behind = [int]$b.Out
     $ahead = [int]$a.Out
-    if ($ahead -gt 0) { $findings.Add(@{ Status = 'FAIL'; Text = "$baseName has $ahead commit(s) that are not on $BaseRef (diverged or unpushed)" }) }
-    if ($behind -gt 0) { $findings.Add(@{ Status = 'WARN'; Text = "$baseName is $behind commit(s) behind $BaseRef" }) }
+    $head = Invoke-GitText -Path $mainPath -GitArgs @('symbolic-ref', '--short', '-q', 'HEAD')
+    $where = if ($head.Out) { "branch $($head.Out)" } else { 'detached HEAD' }
+    # Commits of the main checkout that the remote does not have: a FAIL on the branch main, a WARN anywhere else.
+    if ($ahead -gt 0) { $findings.Add(@{ Status = $(if ($head.Out -eq $baseName) { 'FAIL' } else { 'WARN' }); Text = "HEAD ($where) has $ahead commit(s) that are not on $BaseRef" }) }
+    if ($behind -gt 0) { $findings.Add(@{ Status = 'WARN'; Text = "HEAD ($where) is $behind commit(s) behind $BaseRef" }) }
     if (-not $remoteSha) {
         $findings.Add(@{ Status = 'UNKNOWN'; Text = "remote $baseRemote not read (unreachable or skipped): lag measured against the local $BaseRef only" })
     }
-    $head = Invoke-GitText -Path $mainPath -GitArgs @('symbolic-ref', '--short', '-q', 'HEAD')
-    if ($head.Out -ne $baseName) { $findings.Add(@{ Status = 'WARN'; Text = "the main checkout is on $(if ($head.Out) { $head.Out } else { 'a detached HEAD' }), not on $baseName" }) }
+    if ($head.Out -and $head.Out -ne $baseName) { $findings.Add(@{ Status = 'WARN'; Text = "the main checkout is on branch $($head.Out); it normally works on a detached HEAD" }) }
     $st = Invoke-GitText -Path $mainPath -GitArgs @('status', '--porcelain')
     if ($st.Exit -ne 0) { $findings.Add(@{ Status = 'UNKNOWN'; Text = 'git status failed in the main checkout' }) }
-    elseif ($st.Out) { $findings.Add(@{ Status = 'WARN'; Text = "$(@($st.Out -split "`n" | Where-Object { $_ }).Count) modified or untracked file(s) in the main checkout" }) }
-    if ($findings.Count -eq 0) { Add-Row $check 'OK' "$baseName is in sync with $BaseRef, checkout clean" ''; return }
+    elseif ($st.Out) {
+        # Modified tracked files under .claude/agents/lessons/ are expected (the audit pipeline appends lessons): only mentioned.
+        $lines = @($st.Out -split "`n" | Where-Object { $_ })
+        $expected = @($lines | Where-Object { $_ -notmatch '^\?\?' -and $_ -match '\.claude/agents/lessons/' })
+        $others = @($lines | Where-Object { $_ -notin $expected })
+        if ($expected.Count -gt 0) { $findings.Add(@{ Status = 'OK'; Text = "$($expected.Count) lessons file(s) under .claude/agents/lessons/ modified (expected)" }) }
+        if ($others.Count -gt 0) { $findings.Add(@{ Status = 'WARN'; Text = "$($others.Count) other modified or untracked file(s) in the main checkout" }) }
+    }
+    $actionable = @($findings | Where-Object { $_.Status -ne 'OK' }).Count
+    if ($actionable -eq 0) {
+        $extra = if ($findings.Count -gt 0) { '; ' + ((@($findings | ForEach-Object { $_.Text })) -join '; ') } else { '' }
+        Add-Row $check 'OK' "HEAD ($where) is at $BaseRef$extra" ''
+        return
+    }
     $w = Get-Worst $findings
     Add-Row $check $w.Status $w.Detail $next
 }
@@ -284,33 +301,50 @@ function Test-UnpushedBranches {
     $next = 'git push -u origin <branch> (orchestrator only), or open the pull request'
     if (-not $reap) { Add-Row $check 'UNKNOWN' "needs the reaper dry run, which failed: $reapError" $next; return }
     $mergedNames = @($reap | Where-Object { $_.Decision -like 'reap*' } | ForEach-Object { $_.Branch })
-    $br = Invoke-GitText -Path $mainPath -GitArgs @('for-each-ref', 'refs/heads', '--no-merged', $BaseRef, '--format=%(refname:short) %(objectname)')
+    # Newest commit first. Only branches checked out in a worktree, or with a last commit newer than $UnpushedDays days,
+    # are listed and decide the status; older ones are only counted.
+    $br = Invoke-GitText -Path $mainPath -GitArgs @('for-each-ref', 'refs/heads', '--no-merged', $BaseRef, '--sort=-committerdate', '--format=%(refname:short) %(objectname) %(committerdate:unix)')
     $rm = Invoke-GitText -Path $mainPath -GitArgs @('for-each-ref', "refs/remotes/$baseRemote", '--format=%(refname:short) %(objectname)')
     if ($br.Exit -ne 0 -or $rm.Exit -ne 0) { Add-Row $check 'UNKNOWN' 'git for-each-ref failed' $next; return }
     $remote = @{}
     foreach ($l in ($rm.Out -split "`n" | Where-Object { $_ })) { $a, $b = $l -split ' ', 2; $remote[$a] = $b }
+    $checkedOut = @($worktrees | Where-Object { $_.Branch } | ForEach-Object { $_.Branch })
+    $cutoff = ([DateTimeOffset]$now).AddDays(-$UnpushedDays).ToUnixTimeSeconds()
     # A branch whose pull request lookup failed cannot be told apart from a merged one: it is not judged.
     $unjudgedNames = @($reap | Where-Object { $_.Decision -eq 'keep: lookup failed' } | ForEach-Object { $_.Branch })
     $unjudged = 0
+    $older = 0
     $bad = New-Object System.Collections.Generic.List[string]
     foreach ($l in ($br.Out -split "`n" | Where-Object { $_ })) {
-        $name, $sha = $l -split ' ', 2
+        $name, $sha, $when = $l -split ' ', 3
         if ($name -in 'main', 'master' -or $name -in $mergedNames) { continue }
-        if ($name -in $unjudgedNames -and -not $remote["$baseRemote/$name"]) { $unjudged++; continue }
+        $inScope = ($name -in $checkedOut) -or ([long]$when -ge $cutoff)
         $rsha = $remote["$baseRemote/$name"]
-        if (-not $rsha) { $bad.Add("$name (not on $baseRemote)"); continue }
-        if ($rsha -eq $sha) { continue }
-        $anc = Invoke-GitText -Path $mainPath -GitArgs @('merge-base', '--is-ancestor', $rsha, $sha)
-        $bad.Add("$name ($(if ($anc.Exit -eq 0) { 'ahead of' } else { 'diverged from' }) $baseRemote)")
+        if ($inScope) {
+            # Exact test: commits reachable from no remote ref at all (a branch pushed under another name is pushed).
+            $un = Invoke-GitText -Path $mainPath -GitArgs @('rev-list', '--count', $sha, '--not', "--remotes=$baseRemote")
+            if ($un.Exit -eq 0 -and $un.Out -eq '0') { continue }
+            if ($un.Exit -ne 0) { $unjudged++; continue }
+            if ($name -in $unjudgedNames -and -not $rsha) { $unjudged++; continue }
+            if (-not $rsha) { $bad.Add("$name (not on $baseRemote)"); continue }
+            $anc = Invoke-GitText -Path $mainPath -GitArgs @('merge-base', '--is-ancestor', $rsha, $sha)
+            $bad.Add("$name ($(if ($anc.Exit -eq 0) { 'ahead of' } else { 'diverged from' }) $baseRemote)")
+        }
+        else {
+            # Cheap name-based test for the old ones, which are only counted.
+            if ($rsha -eq $sha) { continue }
+            $older++
+        }
     }
-    $note = if ($unjudged -gt 0) { "; $unjudged local-only branch(es) not judged because their pull request lookup failed" } else { '' }
+    $olderNote = if ($older -gt 0) { "; $older older branch(es) (last commit more than $UnpushedDays days ago, not in a worktree) not listed" } else { '' }
     if ($bad.Count -eq 0) {
-        if ($unjudged -gt 0) { Add-Row $check 'UNKNOWN' "cannot tell: $unjudged local-only branch(es) have no readable pull request lookup (the GitHub read failed or is rate limited)" $next; return }
-        Add-Row $check 'OK' 'every local branch with commits outside main is on the remote or already merged' ''; return
+        if ($unjudged -gt 0) { Add-Row $check 'UNKNOWN' "cannot tell: $unjudged recent local-only branch(es) could not be judged (the pull request read failed or git failed)$olderNote" $next; return }
+        Add-Row $check 'OK' "no recent or checked-out branch has commits that are on no remote ref$olderNote" ''; return
     }
     $shown = @($bad | Select-Object -First 8) -join ', '
     $more = if ($bad.Count -gt 8) { " (+$($bad.Count - 8) more)" } else { '' }
-    Add-Row $check 'WARN' "$($bad.Count) branch(es) with unpushed commits: $shown$more$note" $next
+    $note = if ($unjudged -gt 0) { "; $unjudged more not judged because the pull request read failed" } else { '' }
+    Add-Row $check 'WARN' "$($bad.Count) recent or checked-out branch(es) with unpushed commits, newest first: $shown$more$note$olderNote" $next
 }
 Invoke-Guarded 'unpushed-branches' { Test-UnpushedBranches }
 

@@ -169,6 +169,23 @@ Write-Host "DRY-RUN: $n documents drift (0 would be skipped), nothing written"
     Assert-That ((Status $r 'main-checkout') -eq 'WARN' -and (Row $r 'main-checkout').Detail -match 'modified or untracked') 'dirty main checkout: WARN'
     Remove-Item (Join-Path $main 'dirty.txt')
 
+    # The main checkout works on a detached HEAD: its HEAD, not the local branch main, is compared with the remote.
+    $lessons = Join-Path $main '.claude\agents\lessons'
+    New-Item -ItemType Directory -Force -Path $lessons | Out-Null
+    Set-Content -LiteralPath (Join-Path $lessons 'x.md') -Value 'lesson'
+    TGit $main @('add', '-A'); TGit $main @('commit', '-m', 'lessons'); TGit $main @('push', 'origin', 'main')
+    TGit $main @('checkout', '--detach', 'origin/main'); TGit $main @('branch', '-f', 'main', 'HEAD~1')
+    $r = Invoke-Check
+    Assert-That ((Status $r 'main-checkout') -eq 'OK' -and (Row $r 'main-checkout').Detail -match 'detached HEAD') 'detached HEAD at origin/main is OK even when the local branch main is behind'
+    Add-Content -LiteralPath (Join-Path $lessons 'x.md') -Value 'more'; $r = Invoke-Check
+    Assert-That ((Status $r 'main-checkout') -eq 'OK' -and (Row $r 'main-checkout').Detail -match 'lessons file') 'a modified lessons file is expected: OK, only mentioned'
+    Set-Content -LiteralPath (Join-Path $main 'other.txt') -Value 'x'; $r = Invoke-Check
+    Assert-That ((Status $r 'main-checkout') -eq 'WARN' -and (Row $r 'main-checkout').Detail -match '1 other modified') 'any other modified or untracked file: WARN'
+    Remove-Item (Join-Path $main 'other.txt'); TGit $main @('checkout', '--', '.claude/agents/lessons/x.md')
+    TGit $main @('checkout', '--detach', 'HEAD~1'); $r = Invoke-Check
+    Assert-That ((Status $r 'main-checkout') -eq 'WARN' -and (Row $r 'main-checkout').Detail -match '1 commit\(s\) behind' -and (Row $r 'main-checkout').Next -match 'merge --ff-only') 'detached HEAD behind origin/main: WARN with a next command that works on a detached HEAD'
+    TGit $main @('checkout', '-q', '-B', 'main', 'origin/main') | Out-Null
+
     Write-Host 'Branches and worktrees'
     TGit $main @('branch', 'local-only', 'main'); TGit $main @('worktree', 'add', (Join-Path $wts 'local-only'), 'local-only') | Out-Null
     Set-Content -LiteralPath (Join-Path $wts 'local-only\l.txt') -Value 'l'; TGit (Join-Path $wts 'local-only') @('add', '-A'); TGit (Join-Path $wts 'local-only') @('commit', '-m', 'unpushed')
@@ -180,6 +197,27 @@ Write-Host "DRY-RUN: $n documents drift (0 would be skipped), nothing written"
     Set-Content -LiteralPath (Join-Path $wts 'local-only\l2.txt') -Value 'l2'; TGit (Join-Path $wts 'local-only') @('add', '-A'); TGit (Join-Path $wts 'local-only') @('commit', '-m', 'ahead'); $r = Invoke-Check
     Assert-That ((Status $r 'unpushed-branches') -eq 'WARN' -and (Row $r 'unpushed-branches').Detail -match 'ahead of') 'branch ahead of its remote: WARN'
     TGit $main @('worktree', 'remove', '--force', (Join-Path $wts 'local-only')) | Out-Null; TGit $main @('branch', '-D', 'local-only') | Out-Null; TGit $main @('push', 'origin', '--delete', 'local-only') | Out-Null
+
+    # An old branch (last commit 20 days ago, not in a worktree) is only counted; a recent one is listed, newest first.
+    $oldDate = [DateTime]::UtcNow.AddDays(-20).ToString('o')
+    foreach ($b in 'old-one', 'new-one', 'newer-one') {
+        TGit $main @('worktree', 'add', '-b', $b, (Join-Path $wts $b), 'main') | Out-Null
+        $d = Join-Path $wts $b; Set-Content -LiteralPath (Join-Path $d "$b.txt") -Value $b; TGit $d @('add', '-A')
+        $env:GIT_COMMITTER_DATE = $(if ($b -eq 'old-one') { $oldDate } elseif ($b -eq 'new-one') { [DateTime]::UtcNow.AddDays(-3).ToString('o') } else { [DateTime]::UtcNow.ToString('o') })
+        TGit $d @('commit', '-m', $b); $env:GIT_COMMITTER_DATE = $null
+        TGit $main @('worktree', 'remove', '--force', $d) | Out-Null
+    }
+    $r = Invoke-Check
+    $dt = (Row $r 'unpushed-branches').Detail
+    Assert-That ((Status $r 'unpushed-branches') -eq 'WARN' -and $dt -match 'new-one' -and $dt -notmatch 'old-one \(') 'recent branches decide the status and are listed; the old one is not listed'
+    Assert-That ($dt.IndexOf('newer-one') -ge 0 -and $dt.IndexOf('newer-one') -lt $dt.IndexOf('new-one (')) 'listed newest first'
+    Assert-That ($dt -match '1 older branch') 'old branches are counted in the detail'
+    TGit $main @('branch', '-D', 'new-one', 'newer-one') | Out-Null
+    $r = Invoke-Check
+    Assert-That ((Status $r 'unpushed-branches') -eq 'OK' -and (Row $r 'unpushed-branches').Detail -match '1 older branch') 'only old branches left: status OK, count shown'
+    $r = Invoke-Check @('-BoardCurrentDir', $tmp, '-BoardVersions', $tmp, '-UnpushedDays', '30')
+    Assert-That ((Status $r 'unpushed-branches') -eq 'WARN' -and (Row $r 'unpushed-branches').Detail -match 'old-one') 'the age limit is a parameter'
+    TGit $main @('branch', '-D', 'old-one') | Out-Null
 
     TGit $main @('worktree', 'add', '-b', 'merged-one', (Join-Path $wts 'merged-one'), 'main') | Out-Null
     $d = Join-Path $wts 'merged-one'; Set-Content -LiteralPath (Join-Path $d 'm.txt') -Value 'm'; TGit $d @('add', '-A'); TGit $d @('commit', '-m', 'merged'); $sha = TGit $d @('rev-parse', 'HEAD')
