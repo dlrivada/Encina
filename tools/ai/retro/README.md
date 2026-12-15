@@ -39,7 +39,7 @@ It prints the counts and the patterns and writes `<OutDir>/<week>.json` (default
 
 ## Output
 
-The JSON has these members: `week`, `fromUtc`, `toUtcExclusive`, `generatedUtc`, `notes` (the limits below, repeated), `counts`, `hookDenials`, `reviewFindings`, `multiRowIds`, `fixChains`, `redMain`, `flakyJobs` and `patterns`. Each entry of `patterns` has `section`, `key`, `count`, `outcome` (`pending`) and `ref`.
+The JSON has these members: `week`, `fromUtc`, `toUtcExclusive`, `generatedUtc`, `notes` (the limits below, repeated), `counts`, `hookDenials`, `reviewFindings`, `multiRowIds`, `fixChains`, `fixSameFile`, `redMain`, `flakyJobs`, `flakyJobsUnreadableRuns` and `patterns`. `counts` includes `fixSameFileCount` and `flakyRunsUnreadable` next to the other counts. Each entry of `patterns` has `section`, `key`, `count`, `outcome` (`pending`) and `ref`; the section names are those of the members above, including `fixSameFile`.
 
 ## Sources and limits
 
@@ -50,9 +50,10 @@ Closed ISO weeks only is a design choice of this tooling, not a repository rule.
 | `hookDenials` | Claude Code transcripts | No hook logs a denial, so they are read from the transcripts. Only the hook name and its own denial message are kept, with digits and quoted fragments normalised and the message cut at 140 characters. A tool result that mentions `hook error:` but is not a `Blocked:` denial is counted in `unparsed`. |
 | `reviewFindings` | `artifacts/pr-review/*.md` written in the week | Lines shaped `N. **severity** - text`. The topic buckets are keyword heuristics. |
 | `multiRowIds` | `artifacts/agent-usage/ledger.csv` | The ledger has no id column; ids are parsed from the notes (`agent-<id>`). A multi-row id has two or more ledger rows in the week: a resumed or respawned agent, not proof of a respawn. |
-| `fixChains` | `git log` of `-Ref` | Three or more `fix(` commits in the week that name the same issue (`Fixes`, `Closes` or `Resolves` `#n` in the body, else the first `#n` of the subject). |
+| `fixChains` | `git log` of `-Ref` | Three or more `fix(` commits in the week that name the same issue (`Fixes`, `Closes` or `Resolves` `#n` in the body, else the first `#n` of the subject: a squash subject `fix(x): text (#issue) (#pr)` names the issue first, so the first `#n` is the issue). |
+| `fixSameFile` | `git log --name-only` of `-Ref` | Files touched by two or more `fix(` commits of the week, whatever issue they name. Entries have `file`, `fixCommits` and `commits`; `counts.fixSameFileCount` is the number of files. A second view of the same problem as `fixChains`. |
 | `redMain` | GitHub workflow runs of `-Branch` | Failed runs, per workflow, until the next successful run of the same workflow. |
-| `flakyJobs` | `runs/{id}/attempts/{n}/jobs` | Job granularity only: a job that failed in one attempt and succeeded in a later attempt of the same run. Per-test flakiness is out of scope because it needs downloaded logs. |
+| `flakyJobs` | `runs/{id}/attempts/{n}/jobs` | Job granularity only: a job that failed in one attempt and succeeded in a later attempt of the same run. Per-test flakiness is out of scope because it needs downloaded logs. A run whose jobs endpoint could not be read after 3 tries is listed in `flakyJobsUnreadableRuns` and counted in `counts.flakyRunsUnreadable`: reported, never guessed. |
 
 ## Read-only guarantee
 
@@ -68,4 +69,4 @@ It runs offline on fixture transcripts, ledger, review files, a throwaway git hi
 
 ## Related follow-up
 
-Hooks do not log their denials, which is why the transcripts are parsed. Having the hooks write them to `artifacts/hooks/denials.jsonl` is a separate follow-up issue and is not part of this tooling.
+Hooks do not log their denials, which is why the transcripts are parsed. Having the hooks write them to `artifacts/hooks/denials.jsonl` is a separate follow-up, [issue #5180](https://github.com/dlrivada/Encina/issues/5180), and is not part of this tooling.
