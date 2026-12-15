@@ -14,7 +14,7 @@ param(
     # the read is unknown) and MergedPrNumber, whatever the row's decision: the session check can skip merged branches.
     [string]$OutJson,
     # Self-test only: a script dot-sourced at the named points of the -Execute loop ($HookPoint is
-    # 'after-decision', 'after-fresh' or 'before-delete'; $row is the current row) to simulate a change of state.
+    # 'after-decision', 'after-fresh', 'before-delete' or 'after-delete'; $row is the current row) to simulate a change of state.
     [string]$SelfTestHook,
     # Self-test only: JSON array of GraphQL pages (totalCount, pageInfo, nodes) instead of the GitHub calls.
     [string]$PagesFixture,
@@ -324,7 +324,7 @@ if ($Execute) {
             $why = if ($null -eq $post) { 'worktree list unreadable after the delete' } else { 'checked out during the delete' }
             $restore = Invoke-GitText -Path $mainPath -GitArgs @('update-ref', "refs/heads/$($row.Branch)", $row.Sha, '')
             $recreated = $restore.Exit -eq 0
-            if (-not $recreated) { Write-ReapLog "WARNING branch=$($row.Branch): could not recreate the ref after the delete; restore by hand: git update-ref refs/heads/$($row.Branch) $($row.Sha) ($($restore.Out -replace '\s+', ' '))" }
+            if (-not $recreated) { Write-ReapLog "WARNING branch=$($row.Branch): could not recreate the ref after the delete; restore by hand (create-only, so it refuses when the branch exists again): first check that the commit still exists with git fsck --lost-found, then git update-ref refs/heads/$($row.Branch) $($row.Sha) '' ($($restore.Out -replace '\s+', ' '))" }
             $row.Decision = if ($partial) { "partial: worktree removed, branch restored ($why)" } else { "keep: $why" }
             Write-ReapLog "$(if ($partial) { 'PARTIAL' } else { 'KEPT' }) branch=$($row.Branch) sha=$($row.Sha) pr=$($row.Pr): $why, ref $(if ($recreated) { "recreated at $($row.Sha)" } else { 'NOT recreated' })"
             continue
