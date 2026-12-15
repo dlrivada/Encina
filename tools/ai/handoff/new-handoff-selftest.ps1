@@ -190,6 +190,31 @@ try {
     $o = & pwsh -NoProfile -File (Join-Path $wtBin 'new-handoff.ps1') -State $st 2>&1
     Assert-That ($LASTEXITCODE -ne 0 -and (($o | ForEach-Object { "$_" }) -join "`n") -match 'not from a worktree') 'running from a worktree is refused'
 
+    # Case-sensitive containment (Linux semantics, forced by a switch so it can be checked on Windows).
+    $wrongCase = Join-Path (Join-Path $root 'Artifacts') 'Handoff'
+    $r = Invoke-Gen @('-State', $st, '-OutDir', $wrongCase, '-CaseSensitivePaths')
+    Assert-That ($r.Code -ne 0 -and $r.Text -match 'outside artifacts/handoff') 'with case-sensitive paths a different-case output folder is refused'
+    if ($IsWindows -or $IsMacOS) {
+        Clear-Out
+        $r = Invoke-Gen @('-State', $st, '-OutDir', $wrongCase)
+        Assert-That ($r.Code -eq 0) 'on a case-insensitive system the same folder is accepted'
+    }
+
+    # Publication lock: a stale lock stops the run, and an interleaved second run is refused.
+    Write-Host 'publication lock'
+    Clear-Out
+    New-Item -ItemType Directory -Force -Path $out | Out-Null
+    Write-Fixture "$out/.handoff-2026-12-16.lock" "stale`n"
+    $r = Invoke-Gen @('-State', $st)
+    Assert-That ($r.Code -ne 0 -and $r.Text -match 'stale: delete that file') 'an existing lock stops the run and says how to remove it'
+    Assert-That ((Test-Path "$out/.handoff-2026-12-16.lock") -and -not (Test-Path "$out/prompt-2026-12-16.md")) 'a lock owned by another run is left in place and nothing is written'
+    Clear-Out
+    $env:NEW_HANDOFF_TEST_NESTED_STATE = $st
+    try { $r = Invoke-Gen @('-State', $st, '-Force') } finally { $env:NEW_HANDOFF_TEST_NESTED_STATE = $null }
+    Assert-That ($r.Code -eq 0 -and $r.Text -match 'nested run exit 1 : .*another run is publishing') 'a second run started while the first holds the lock is refused'
+    Assert-That ((Read-Fixture "$out/prompt-2026-12-16.md") -ceq $expPrompt -and (Read-Fixture "$out/next-session-2026-12-16.md") -ceq $expNote) 'the first run still publishes the golden pair'
+    Assert-That (@(Get-ChildItem $out -Force | Where-Object { $_.Name -match '\.tmp$|\.lock$' }).Count -eq 0) 'no staging or lock file is left behind'
+
     # Rollback: when the second replacement fails, the first file is restored (needs an exclusive lock: Windows only).
     if ($IsWindows) {
         Clear-Out

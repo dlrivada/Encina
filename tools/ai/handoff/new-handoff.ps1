@@ -14,6 +14,7 @@ param(
     [string]$Date,
     [string]$OutDir,
     [switch]$Force,
+    [switch]$CaseSensitivePaths,
     [int]$MaxFragmentAgeDays = -1
 )
 
@@ -79,11 +80,17 @@ function Test-StateSchema($S) {
     }
 }
 
+# Windows and macOS keep ignore-case paths; on other systems paths are case-sensitive. -CaseSensitivePaths forces it (self-test).
+function Get-PathComparison {
+    if ($CaseSensitivePaths -or -not ($IsWindows -or $IsMacOS)) { return [StringComparison]::Ordinal }
+    return [StringComparison]::OrdinalIgnoreCase
+}
+
 function Test-UnderPath([string]$Path, [string]$Folder) {
     $sep = [IO.Path]::DirectorySeparatorChar
     $f = [IO.Path]::GetFullPath($Folder).TrimEnd('\', '/') + $sep
     $p = [IO.Path]::GetFullPath($Path).TrimEnd('\', '/') + $sep
-    return $p.StartsWith($f, [StringComparison]::OrdinalIgnoreCase)
+    return $p.StartsWith($f, (Get-PathComparison))
 }
 
 # Private means outside the repository, or inside it but git-ignored and not tracked (decided by git, not by a folder name).
@@ -204,42 +211,71 @@ try {
         exit 0
     }
 
-    # Stage both files first, then move them into place, so a failed write leaves the previous state intact.
+    # One lock for the publication of the pair: a second run for the same date stops instead of sharing files.
     New-Item -ItemType Directory -Force -Path $outFull | Out-Null
-    $staged = @()
+    $lockPath = Join-Path $outFull ".handoff-$day.lock"
+    $lock = $null
     try {
-        foreach ($path in $targets.Keys) {
-            $tmpPath = "$path.tmp"
-            [IO.File]::WriteAllText($tmpPath, $targets[$path], (New-Object System.Text.UTF8Encoding($false)))
-            $staged += $tmpPath
+        $lock = [IO.File]::Open($lockPath, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    }
+    catch [IO.IOException] {
+        throw "another run is publishing the handoff for $day (lock file $lockPath). If no run is active, the lock is stale: delete that file and run again."
+    }
+    $runId = [guid]::NewGuid().ToString('N').Substring(0, 12)
+    $staged = @{}
+    try {
+        $writer = New-Object IO.StreamWriter($lock, (New-Object System.Text.UTF8Encoding($false)))
+        $writer.WriteLine("run $runId pid $PID")
+        $writer.Flush()
+
+        # Test hook (used only by the self-test): start a second run while this one holds the lock.
+        if ($env:NEW_HANDOFF_TEST_NESTED_STATE) {
+            $nestedState = $env:NEW_HANDOFF_TEST_NESTED_STATE
+            $env:NEW_HANDOFF_TEST_NESTED_STATE = ''
+            $nested = & pwsh -NoProfile -File $PSCommandPath -State $nestedState -Date $day -OutDir $outFull -Force 2>&1
+            Write-Host "nested run exit $LASTEXITCODE : $(($nested | ForEach-Object { "$_" }) -join ' ')"
         }
-    }
-    catch {
-        foreach ($t in $staged) { Remove-Item -LiteralPath $t -Force -ErrorAction SilentlyContinue }
-        Remove-Item -LiteralPath ($targets.Keys | Select-Object -First 2 | ForEach-Object { "$_.tmp" }) -Force -ErrorAction SilentlyContinue
-        throw
-    }
-    $done = @()
-    try {
+
+        # Stage both files under names unique to this run, created exclusively.
         foreach ($path in $targets.Keys) {
-            $bak = $null
-            if (Test-Path -LiteralPath $path) {
-                # Never overwrite an earlier backup: use the first free .bak, .bak1, .bak2, ...
-                $bak = "$path.bak"; $i = 0
-                while (Test-Path -LiteralPath $bak) { $i++; $bak = "$path.bak$i" }
-                Copy-Item -LiteralPath $path -Destination $bak
+            $tmpPath = "$path.$runId.tmp"
+            $fs = [IO.File]::Open($tmpPath, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+            try {
+                $bytes = (New-Object System.Text.UTF8Encoding($false)).GetBytes($targets[$path])
+                $fs.Write($bytes, 0, $bytes.Length)
             }
-            Move-Item -LiteralPath "$path.tmp" -Destination $path -Force
-            $done += , @($path, $bak)
+            finally { $fs.Dispose() }
+            $staged[$path] = $tmpPath
+        }
+
+        $done = @()
+        try {
+            foreach ($path in $targets.Keys) {
+                $bak = $null
+                if (Test-Path -LiteralPath $path) {
+                    # Never overwrite an earlier backup: use the first free .bak, .bak1, .bak2, ...
+                    $bak = "$path.bak"; $i = 0
+                    while (Test-Path -LiteralPath $bak) { $i++; $bak = "$path.bak$i" }
+                    Copy-Item -LiteralPath $path -Destination $bak
+                }
+                Move-Item -LiteralPath $staged[$path] -Destination $path -Force
+                $staged.Remove($path)
+                $done += , @($path, $bak)
+            }
+        }
+        catch {
+            # Roll back: restore the files already replaced.
+            foreach ($d in $done) {
+                if ($d[1]) { Move-Item -LiteralPath $d[1] -Destination $d[0] -Force } else { Remove-Item -LiteralPath $d[0] -Force }
+            }
+            throw
         }
     }
-    catch {
-        # Roll back: restore the files already replaced and drop the staged ones.
-        foreach ($d in $done) {
-            if ($d[1]) { Move-Item -LiteralPath $d[1] -Destination $d[0] -Force } else { Remove-Item -LiteralPath $d[0] -Force }
-        }
-        foreach ($path in $targets.Keys) { Remove-Item -LiteralPath "$path.tmp" -Force -ErrorAction SilentlyContinue }
-        throw
+    finally {
+        # Clean up only this run's own files.
+        foreach ($t in $staged.Values) { Remove-Item -LiteralPath $t -Force -ErrorAction SilentlyContinue }
+        $lock.Dispose()
+        Remove-Item -LiteralPath $lockPath -Force -ErrorAction SilentlyContinue
     }
     foreach ($path in $targets.Keys) { Write-Host "wrote $path" }
     exit 0
