@@ -919,6 +919,10 @@ function Test-PlanNamesRowPackage([string]$PlanNorm, $Row) {
     foreach ($n in $names) {
         $k = $n -replace '[^A-Za-z0-9]', ''
         if ($k -ne '' -and $PlanNorm.IndexOf($k, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true }
+        # 'MessagingOutbox' is also named by a plan that writes the package 'Encina.Messaging' and the feature 'Outbox':
+        # every CamelCase part of the row name appears.
+        $parts = @([regex]::Matches($n, '[A-Z][a-z0-9]+|[A-Z]+(?![a-z])') | ForEach-Object { $_.Value })
+        if ($parts.Count -ge 2 -and @($parts | Where-Object { $PlanNorm.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -lt 0 }).Count -eq 0) { return $true }
     }
     return $false
 }
@@ -945,6 +949,11 @@ function Test-PlanEventIds($L, [string]$FileName) {
         # (a row without a package name accepts it): 'existing' cannot launder somebody else's block.
         if ($c.Existing -and @($registry | Where-Object { $_.Status -eq 'registered' -and $_.Min -le $c.Min -and $c.Max -le $_.Max -and (Test-PlanNamesRowPackage $planNorm $_) }).Count -gt 0) { continue }
         $hit = $registry | Where-Object { (Test-RangeOverlap $c.Min $c.Max $_.Min $_.Max) -and -not (Test-OwnedByPlan $_.Owner $FileName) -and -not ((Test-OwnedByParent $_.Owner $parents) -and $c.Min -ge $_.Min -and $c.Max -le $_.Max) } | Select-Object -First 1
+        $unnamed = if ($c.Existing) { $registry | Where-Object { $_.Status -eq 'registered' -and $_.Min -le $c.Min -and $c.Max -le $_.Max } | Select-Object -First 1 }
+        if ($null -ne $hit -and $null -ne $unnamed) {
+            $gaps.Add((New-Gap 'eventid-claimed' $c.Line "EventId range $range is marked existing, but the plan names no package of the registered row $($unnamed.Min)-$($unnamed.Max) (owner '$($unnamed.Owner)', $($unnamed.Source)); name that package in the plan: '$(@($unnamed.Names) -join "', '")' (or its parts, for example the package 'Encina.Messaging' and the feature 'Outbox' for 'MessagingOutbox'), or take the next free slot of the area"))
+            continue
+        }
         if ($null -ne $hit) {
             $gaps.Add((New-Gap 'eventid-claimed' $c.Line "EventId range $range overlaps $($hit.Min)-$($hit.Max) ($($hit.Status), owner '$($hit.Owner)', $($hit.Source)); take the next free slot of the area (docs/engineering/eventid-block-registry.md, 'How to add a block'), mark the row 'existing' for a range this plan's package already owns, or, for a slice of a block reserved by the parent issue, declare it on its own line ('Parent: #N' or 'Part of #N') and keep the claim inside that row"))
             continue
@@ -1519,6 +1528,11 @@ function Invoke-SelfTest {
     $script:RegistryRanges = @([pscustomobject]@{ Min = 95000; Max = 95999; Owner = '#4007 Encina.Foo'; Status = 'registered'; Source = 'registry page'; Names = @('Encina.Foo') })
     $units += @{ Name = 'an existing claim in a registered row is accepted when the plan names its package'; Ok = ((& $eventGaps @('Package Encina.Foo') '95000-95049 (existing)') -eq 0) }
     $units += @{ Name = 'an existing claim in a registered row of another package is taken'; Ok = ((& $eventGaps @() '95000-95049 (existing)') -eq 1) }
+    $units += @{ Name = 'the message of an unnamed existing claim names the row package'; Ok = ((@(Test-PlanEventIds (ConvertTo-PlanLines @('### Event ID Allocation', '', '| Package | Range | Notes |', '|---|---|---|', '| Foo | 95000-95049 (existing) | x |')) 'x-implementation-plan-5555.md') | ForEach-Object { $_.Message }) -match "name that package in the plan: 'Encina.Foo'") }
+    # A CamelCase row name is also named by its parts: the package 'Encina.Messaging' plus the feature 'Outbox'.
+    $script:RegistryRanges = @([pscustomobject]@{ Min = 95000; Max = 95999; Owner = '#4007 MessagingOutbox (CM-3)'; Status = 'registered'; Source = 'registry page'; Names = @('MessagingOutbox') })
+    $units += @{ Name = 'the parts of a row name, a dotted package and a feature, name the row'; Ok = ((& $eventGaps @('Package Encina.Messaging, feature Outbox') '95000-95049 (existing)') -eq 0) }
+    $units += @{ Name = 'one part of a row name does not name the row'; Ok = ((& $eventGaps @('Package Encina.Messaging') '95000-95049 (existing)') -eq 1) }
     $script:RegistryRanges = $savedRegistry
     $script:OtherPlanClaims = $savedOthers
     # The marker of the line form counts only right after the range.
