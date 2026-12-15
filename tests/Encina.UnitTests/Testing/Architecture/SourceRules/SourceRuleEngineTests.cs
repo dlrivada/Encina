@@ -207,6 +207,29 @@ public sealed class SourceRuleEngineTests
     }
 
     [Fact]
+    public void R1_IgnoresAFailureNameThatIsNotInAReturnedExpression()
+    {
+        Run("""
+            class Store
+            {
+                (bool, int) Load()
+                {
+                    try { return (true, Read()); }
+                    catch (Exception)
+                    {
+                        if (_options.ThrowOnCacheErrors) { throw; }
+                        return (false, default);
+                    }
+                }
+            }
+            """).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Baseline_RejectsADuplicateEntry() =>
+        Should.Throw<InvalidOperationException>(() => SourceRuleBaseline.Parse("{\"R1\": {\"src/A.cs\": [\"A.M#1\", \"A.M#1\"]}}"));
+
+    [Fact]
     public void R1_IgnoresCatchesOfOtherTypes()
     {
         Run("""

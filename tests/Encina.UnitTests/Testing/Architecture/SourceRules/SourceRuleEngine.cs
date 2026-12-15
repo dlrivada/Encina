@@ -147,7 +147,7 @@ internal static class SourceRuleEngine
         var text = new StringBuilder();
         foreach (var token in node.DescendantTokens())
         {
-            text.Append(token.Text).Append('\u0001');
+            text.Append(token.Text.ReplaceLineEndings("\n")).Append('\u0001');
         }
 
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString()));
@@ -185,7 +185,11 @@ internal sealed class SourceRuleBaseline
         ArgumentNullException.ThrowIfNull(json);
         var raw = JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string[]>>>(json)
             ?? throw new InvalidOperationException("The baseline file is empty.");
-        return Build(raw.SelectMany(static rule => rule.Value.SelectMany(file => file.Value.Select(key => (rule.Key, file.Key, key)))));
+        var entries = raw.SelectMany(static rule => rule.Value.SelectMany(file => file.Value.Select(key => (rule.Key, file.Key, key)))).ToList();
+        var duplicate = entries.GroupBy(static entry => entry).FirstOrDefault(static group => group.Count() > 1);
+        return duplicate is null
+            ? Build(entries)
+            : throw new InvalidOperationException($"The baseline lists {duplicate.Key.Item1}|{duplicate.Key.Item2}|{duplicate.Key.Item3} twice.");
     }
 
     /// <summary>Builds a baseline from the current violations.</summary>

@@ -9,23 +9,27 @@ namespace Encina.UnitTests.Testing.Architecture.SourceRules;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Text enforced: ADR-006 ("Pure ROP with fail-fast for every exception except
-/// <c>OperationCanceledException</c>"), ADR-052 and <c>EitherHelpers.TryAsync</c> ("cancellation is not an error and
-/// propagates"), and AGENTS.md section 3 for background loops ("an <c>OperationCanceledException</c> from the
-/// stopping token still ends the loop, cancellation is not an error and propagates, as in ADR-052").
+/// Text enforced: ADR-052 ("<c>OperationCanceledException</c> still propagates, the same rule as
+/// <c>EitherHelpers.TryAsync</c>. Cancellation is not an error") with <c>EitherHelpers.TryAsync</c>, which re-throws
+/// it, and AGENTS.md section 3 for background loops ("an <c>OperationCanceledException</c> from the stopping token
+/// still ends the loop, cancellation is not an error and propagates, as in ADR-052"). ADR-006 keeps only the
+/// cancellation catch in the pipeline, but its example maps cancellation to a <c>Left</c>, so it is not a source of
+/// the propagation rule.
 /// </para>
 /// <para>
 /// The rule reads syntax only. A <c>catch</c> clause is a violation when all of these hold: it catches
-/// <c>Exception</c> (or <c>System.Exception</c>); its body, outside nested lambdas and local functions, holds a
-/// <c>return</c> and names a failure value (<c>Left</c>, <c>EncinaError</c>, or an identifier ending in
-/// <c>Errors</c>, such as <c>EncinaErrors</c>); and it has no cancellation exclusion: a <c>when</c> filter naming
+/// <c>Exception</c> (or <c>System.Exception</c>); a <c>return</c> of its body, outside nested lambdas and local
+/// functions, returns an expression that names a failure value (<c>Left</c>, <c>EncinaError</c>, or an identifier
+/// ending in <c>Errors</c>, such as <c>EncinaErrors</c>); and it has no cancellation exclusion: a <c>when</c> filter naming
 /// <c>OperationCanceledException</c>, <c>TaskCanceledException</c> or <c>IsCancellationRequested</c>, a
 /// <c>catch</c> of one of those types earlier in the same <c>try</c>, an <c>if</c> on one of those that
 /// throws, or a <c>ThrowIfCancellationRequested</c> call in the body.
 /// </para>
 /// <para>
 /// Known limits, from having no semantic model: a failure value returned through a variable or a helper whose
-/// name does not match is not seen, and a catch whose exclusion is outside these forms is reported.
+/// name does not match is not seen, a bare <c>catch</c> is not seen, an earlier cancellation catch or an
+/// <c>if</c> that throws is accepted whatever else it does, and a catch whose exclusion is outside these forms is
+/// reported.
 /// </para>
 /// </remarks>
 internal sealed class CatchMustNotSwallowCancellationRule : ISourceRule
@@ -72,9 +76,12 @@ internal sealed class CatchMustNotSwallowCancellationRule : ISourceRule
 
     private static bool ReturnsFailureValue(CatchClauseSyntax clause)
     {
-        var own = OwnNodes(clause.Block).ToList();
-        return own.OfType<ReturnStatementSyntax>().Any()
-            && own.OfType<IdentifierNameSyntax>().Any(static name => IsFailureName(name.Identifier.Text));
+        // The failure name must be in a returned expression: a name in a log call or a condition is not a return value.
+        return OwnNodes(clause.Block).OfType<ReturnStatementSyntax>()
+            .Where(static statement => statement.Expression is not null)
+            .Any(static statement => OwnNodes(statement.Expression!).Prepend(statement.Expression!)
+                .OfType<IdentifierNameSyntax>()
+                .Any(static name => IsFailureName(name.Identifier.Text)));
     }
 
     private static bool IsFailureName(string identifier) =>
