@@ -34,17 +34,16 @@ dotnet test tests\Encina.UnitTests\Encina.UnitTests.csproj --filter "FullyQualif
 
 Text enforced:
 
-- [ADR-006](../architecture/adr/006-pure-rop-exception-handling.md): pure ROP with fail-fast for every exception except `OperationCanceledException`, because cancellation is expected cooperative behavior, not a bug (the ADR is written in Spanish).
 - [ADR-052](../architecture/adr/052-distributed-lock-failure-contract.md): "`OperationCanceledException` still propagates, the same rule as `EitherHelpers.TryAsync`. Cancellation is not an error."
 - `EitherHelpers.TryAsync` (`src/Encina/Results/EitherHelpers.cs`), which re-throws `OperationCanceledException`.
 - `AGENTS.md` section 3, background loops: "an `OperationCanceledException` from the stopping token still ends the loop, cancellation is not an error and propagates, as in ADR-052".
 
-`AGENTS.md` literally covers only the `PeriodicTimer` loop case. Outside loops the general rule rests on ADR-006 and ADR-052.
+`AGENTS.md` literally covers only the background-loop case. Outside loops the general rule rests on ADR-052 and `EitherHelpers.TryAsync`. [ADR-006](../architecture/adr/006-pure-rop-exception-handling.md) keeps the cancellation catch, but its example returns a `Left` for cancellation, so it does not support propagation and is not a source of this rule.
 
 A `catch` clause is a violation when all of these hold:
 
 1. It catches `Exception` (or `System.Exception`).
-2. Its body, outside nested lambdas and local functions, has a `return` and names a failure value: `Left`, `EncinaError`, or an identifier ending in `Errors`.
+2. A `return` in its body, outside nested lambdas and local functions, returns an expression that names a failure value: `Left`, `EncinaError`, or an identifier ending in `Errors`. A failure name elsewhere in the body (a log call, a condition) does not count.
 3. It has no cancellation exclusion. Any one of these counts as one:
    - a `when` filter naming `OperationCanceledException`, `TaskCanceledException` or `IsCancellationRequested`;
    - an earlier `catch` of one of those types in the same `try`;
@@ -80,7 +79,12 @@ catch (Exception ex) when (ex is not OperationCanceledException)
 }
 ```
 
-Known limits, because there is no semantic model: a failure returned through a variable or through a helper whose name does not match is missed, and a catch whose exclusion takes a form not listed above is reported.
+Known limits, because there is no semantic model:
+
+- a failure returned through a variable or through a helper whose name does not match is missed;
+- a bare `catch { }` is not seen;
+- an earlier cancellation catch or an `if` that throws is accepted whatever else it does;
+- a catch whose exclusion takes a form not listed above is reported.
 
 ## The baseline
 
@@ -90,17 +94,18 @@ Known limits, because there is no semantic model: a failure returned through a v
 { "R1": { "src/File.cs": ["Type.Method#fingerprint", "Type.Other#fingerprint"] } }
 ```
 
-- One sorted line per file. A test fails if the file is not in the form `SourceRuleBaseline.Serialize` writes.
-- The key is `Type.Method#fingerprint`. The fingerprint is the first 4 bytes of the SHA-256 of the catch clause's tokens, so it does not depend on line numbers, whitespace or comments. When one method holds identical text twice, the second gets a `~2` suffix (then `~3`).
+- One sorted line per file, in the form `SourceRuleBaseline.Serialize` writes. `Parse` rejects an entry listed twice.
+- The key is `Type.Method#fingerprint`. The fingerprint is the first 4 bytes of the SHA-256 of the catch clause's tokens, so it does not depend on line numbers, whitespace, comments or line endings. When one method holds identical text twice, the second gets a `~2` suffix (then `~3`).
 - Member names read `Type.Method`, `Type..ctor`, `Type.Prop.get`, `Type.Method.Local` (local function) and `Type.Method.<lambda>`.
 - To count the debt, count the entries of the rule in the file. This page never states the number.
 
-Two tests fail on a mismatch:
+Three tests guard the baseline:
 
 | Failure | Test | Meaning |
 |---|---|---|
 | A violation that is not in the baseline (reported as `file:line [rule] key`) | `Src_HasNoViolationOutsideTheBaseline` | New code breaks a rule. Fix it. |
 | A baseline entry with no violation (stale) | `Baseline_HasNoStaleEntry` | The violation was fixed or its catch changed. Remove the entry. |
+| The file is not sorted, has more than one line per file, or differs from what `Serialize` writes | `Baseline_FileIsInCanonicalForm` | Hand-edited baseline. Keep it in canonical form, or regenerate it with the helper below. |
 
 The baseline only shrinks. Never add an entry to hide a violation; a baseline diff that adds a line is rejected in review.
 
@@ -132,4 +137,4 @@ One rule per pull request, within the size limits of `AGENTS.md` section 11. Pla
 ## Related
 
 - [AGENTS.md](https://github.com/dlrivada/Encina/blob/main/AGENTS.md) section 3 (code rules) and section 9 (testing obligations).
-- [ADR-006](../architecture/adr/006-pure-rop-exception-handling.md) and [ADR-052](../architecture/adr/052-distributed-lock-failure-contract.md): the reasons behind R1.
+- [ADR-006](../architecture/adr/006-pure-rop-exception-handling.md) and [ADR-052](../architecture/adr/052-distributed-lock-failure-contract.md): ADR-052 is the reason behind R1; ADR-006 is context only (see R1).
