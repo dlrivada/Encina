@@ -28,7 +28,9 @@ pwsh tools/ai/session/reap-merged.ps1 -Execute -Limit 20
 
 Always read the dry run first. `-Execute` is for the orchestrator only: the script refuses it (prints `REFUSED` and exits with code 2) when the current directory, or the script itself, is inside `.claude/worktrees`. Workers never run it.
 
-Other parameters: `-Repo` (default `dlrivada/Encina`), `-Root` (any path inside the repository), `-LogPath`, and `-OutJson` (writes the decisions as JSON).
+The refusal only checks paths (the current directory and the script's own location). It is a guard against accidents, not a security boundary: anyone who can run the script from outside `.claude/worktrees` can use `-Execute`.
+
+Other parameters: `-Repo` (default `dlrivada/Encina`), `-Root` (any path inside the repository), `-LogPath`, and `-OutJson` (writes the decisions as JSON). `-PrFixture` and `-AfterDecisionHook` exist only for the self-test: the first replaces the GitHub lookup with a JSON fixture, the second dot-sources a script between the decisions and the `-Execute` loop to simulate a change of state. Do not use either outside the self-test.
 
 ## What it decides
 
@@ -36,10 +38,15 @@ A worktree or branch is **reaped** only when all of these hold:
 
 - A pull request of that branch (REST `pulls?head=<owner>:<branch>&state=all`) is merged, and its `head.sha` equals the local branch tip, so the tip is exactly what was merged.
 - No open pull request of the branch exists.
-- The worktree is clean: no modified, staged or untracked file, no stash on the branch, and no `artifacts/issues/*.md` file (those are follow-up issues nobody has opened yet).
+- The worktree is clean: no modified, staged or untracked file (`git status` runs with `--untracked-files=all`, so files inside untracked folders count), and no stash on the branch.
+- The worktree holds no unsaved worker output that git ignores: no file at all under `artifacts/issues` or `artifacts/decisions` (both folders, recursively; follow-up issue drafts nobody has opened and decision registers), and no `artifacts/local-ai/*.csv` ledger with rows beyond the header (the orchestrator copies those rows to the main checkout first).
 - It is not the main checkout, the current session's worktree, a locked worktree, a `wia-<n>` audit worktree or a detached HEAD, and the branch is not `main` or `master`.
 
-The repository squash-merges, so a merged branch is never an ancestor of `origin/main` and `git branch -d` refuses every one. The script uses `git branch -D` only for that reason, and only after the check that the tip equals the merged `head.sha`. The worktree is removed without `--force`.
+The repository squash-merges, so a merged branch is never an ancestor of `origin/main` and `git branch -d` refuses every one. The script does not use `git branch -D`. It deletes the branch by compare-and-delete, `git update-ref -d refs/heads/<branch> <sha>`, which fails when the branch no longer points at the sha that was judged, and only after the check that the tip equals the merged `head.sha`. Because `update-ref` leaves the `[branch "<name>"]` config section behind, the script then removes it explicitly with `git config --remove-section branch.<name>`. The worktree is removed without `--force`.
+
+The clean, stash, issue-file and ledger checks run twice: at decision time and again right before each removal, because the state can change in between. If the tip moved or a check now fails, the item is kept.
+
+When a merged and a closed-unmerged pull request exist at the same tip, the merged one decides.
 
 Anything else is kept, and the reason is printed. The script fails safe: when the pull request lookup fails, it keeps.
 
@@ -54,12 +61,15 @@ Anything else is kept, and the reason is printed. The script fails safe: when th
 | `keep: base branch` | `main` or `master`. |
 | `keep: status failed` | `git status` failed in the worktree. |
 | `keep: dirty` | Modified, staged or untracked files. |
-| `keep: issue files` | `artifacts/issues/*.md` present. |
+| `keep: issue files` | Any file under `artifacts/issues` or `artifacts/decisions`. |
+| `keep: unmerged ledger rows (<file>)` | `artifacts/local-ai/<file>.csv` has rows beyond the header; copy them to the main checkout first. |
 | `keep: stash` | A stash exists on the branch. |
+| `keep: stash check failed` | `git stash list` failed, so the stash state is unknown. |
 | `keep: lookup failed` | The pull request lookup failed. |
 | `keep: no PR` | The branch has no pull request. |
 | `keep: open PR` | A pull request of the branch is still open. |
 | `keep: tip moved` | No pull request has a `head.sha` equal to the local tip, or the tip changed during the run. |
+| `keep: PR base is not main` | The pull request at the tip was merged or closed into another branch (a stacked PR), so its commits never reached `main`. |
 | `keep: PR closed unmerged` | The pull request was closed without merging. |
 | `reap (over limit)` | Would be reaped, but `-Limit` was reached. |
 | `failed: worktree remove` / `failed: branch delete` | The deletion was attempted and git refused. |
