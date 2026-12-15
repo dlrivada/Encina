@@ -138,8 +138,10 @@ The paid tier is itself layered. The main session runs on the most capable model
 |---|---|---|---|
 | `pr-watcher` | Haiku, low | Reports each failed check, bot review and the merge of a pull request as they happen | No |
 | `ci-diagnoser` | Sonnet, medium | Root-causes one failed job or test and proposes the minimal fix | No |
-| `mechanical-fixer` | Sonnet, low | Executes an already-decided change in its own worktree, verifies, commits | Yes, own worktree only |
-| `adversarial-reviewer` | Opus, high | The Adversarial Reviewer of section 2.2 | No |
+| `mechanical-fixer` | Haiku, low | Executes an already-decided change in its own worktree, verifies, commits | Yes, own worktree only |
+| `adversarial-reviewer` | Sonnet, high (Opus only for design-changing PRs, passed by the orchestrator) | The Adversarial Reviewer of section 2.2 | No |
+| `security-reviewer` | Opus, high | Adversarial security review of one pull request, plan or specification that touches security, personal data or compliance; adds to `adversarial-reviewer`, never replaces it (#5158) | No |
+| `design-architect` | Opus, high | Prepares one hard design (an ADR, a spike, a cross-package or multi-Dilemma feature plan): verifies the code, lays out the real options and recommends, never deciding a Dilemma (#5158) | Yes, only `artifacts/design/` |
 
 Below all of them sits a watcher that costs no model tokens at all: a script that polls GitHub and emits one line per event (a failed check, a bot reply, a merge), which the main session reacts to (section 6.2).
 

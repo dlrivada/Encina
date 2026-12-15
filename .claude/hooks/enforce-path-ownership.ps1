@@ -64,6 +64,12 @@
 #                 publisher goes to ci-diagnoser).
 #   decision-extractor (#2470) writes ONLY artifacts/decisions/<issue>.md (its decision register);
 #                 everything else in the repository is denied, the agent is read-only.
+#   design-architect (#5158) writes ONLY artifacts/design/<issue>.md or artifacts/design/<issue>-<slug>.md
+#                 (<issue> digits; its design document); everything else in the repository is denied, the agent
+#                 never edits docs/architecture/adr or docs/plans.
+#   security-reviewer (#5158) writes NOTHING inside the repository (any Write/Edit or shell write target there is
+#                 denied, and a shell write target it cannot resolve is denied too, fail closed); read-only
+#                 commands stay allowed. Writes outside the repository (scratchpad) are not restricted.
 #   pr-reviewer   (#1447) writes ONLY under artifacts/pr-review/** (its own review of one published PR);
 #                 everything else in the repository is denied, because the agent is read-only on the
 #                 repository (it never posts to GitHub itself: the orchestrator posts its report as a PR
@@ -317,6 +323,15 @@ try {
             }
         }
 
+        # #5158: security-reviewer is read-only on the whole repository and reads untrusted pull request content, so
+        # a write target it cannot resolve (a variable path, past 400 characters, a \\?\, \\.\ or UNC form) is denied
+        # rather than assumed to be outside the repository (fail closed). Known targets outside the repository
+        # (scratchpad) stay allowed, as for every other read-only agent.
+        if ($Agent -eq 'security-reviewer' -and ([string]::IsNullOrWhiteSpace($Full) -or $Full.StartsWith('\\') -or $Full.StartsWith('//'))) {
+            [Console]::Error.WriteLine("Blocked: security-reviewer may not write to a path that cannot be resolved or that uses a \\?\, \\.\ or UNC form ('$Full'), because it could be inside the repository, which this agent never writes (#5158, fail closed).")
+            return $false
+        }
+
         $location = Get-RepoLocation $Full $layout
         if ($null -eq $location) { return $true }
 
@@ -506,6 +521,16 @@ try {
                 return $false
             }
         }
+        elseif ($Agent -eq 'security-reviewer') {
+            [Console]::Error.WriteLine("Blocked: security-reviewer is read-only on the repository (#5158); '$relative' is inside it. It writes no repository file at all, reports are its final message: report anything else to the orchestrator instead of editing it.")
+            return $false
+        }
+        elseif ($Agent -eq 'design-architect') {
+            if ($relative -notmatch '^artifacts/design/\d+(-[^/]+)?\.md$') {
+                [Console]::Error.WriteLine("Blocked: design-architect writes only its design document artifacts/design/<issue>.md or artifacts/design/<issue>-<slug>.md (#5158); '$relative' is not one. It is read-only on the rest of the repository, ADRs and plans included: report anything else to the orchestrator instead of editing it.")
+                return $false
+            }
+        }
         elseif ($Agent -eq 'pr-reviewer') {
             # #3038: the folder itself (`New-Item -ItemType Directory artifacts/pr-review`) is the agent's own
             # tree: a fresh worktree has no git-ignored folders, so the review file cannot be written without it.
@@ -534,8 +559,9 @@ try {
     if ([string]::IsNullOrWhiteSpace($command)) { exit 0 }
     $scan = Get-ShellWrites -Command $command -Bash:($tool -eq 'Bash') -Cwd $cwd
     foreach ($w in $scan.Writes) {
-        if ($null -eq $w.Full) { continue }
-        if (-not (Test-PathOwnership $w.Full)) { exit 2 }
+        # #5158: for security-reviewer an unresolved target is denied by Test-PathOwnership (fail closed).
+        if ($null -eq $w.Full -and $Agent -ne 'security-reviewer') { continue }
+        if (-not (Test-PathOwnership ([string]$w.Full))) { exit 2 }
     }
 
     # git as a bypass vector (#1345 review; see the header comment). `checkout <rev> -- <path>` / `restore

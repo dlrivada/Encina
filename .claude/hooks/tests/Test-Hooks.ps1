@@ -399,6 +399,8 @@ $publishAgentCases = @(
     @('pr-reviewer', 'PowerShell', $graphQlQuery, 0, 'pr-reviewer: graphql read query is allowed (#4967)'),
     @('adversarial-reviewer', 'PowerShell', $graphQlQuery, 0, 'adversarial-reviewer: graphql read query is allowed (#4967)'),
     @('docs-reviewer', 'PowerShell', 'gh api graphql --raw-field query=''query($n:Int!){repository(owner:"o",name:"r"){pullRequest(number:$n){id}}}'' -F n=1 -f owner=o --jq ''.data'' --paginate', 0, 'docs-reviewer: graphql query with literal variables and --jq is allowed (#4967)'),
+    @('security-reviewer', 'PowerShell', $graphQlQuery, 0, 'security-reviewer: graphql read query (a thread query) is allowed (#4967)'),
+    @('security-reviewer', 'PowerShell', 'gh api graphql -f query=''mutation{resolveReviewThread(input:{threadId:"x"}){clientMutationId}}''', 2, 'security-reviewer: graphql mutation is denied (#4967)'),
     @('issue-worker', 'PowerShell', $graphQlQuery, 2, 'issue-worker: graphql read query stays denied (#4967)'),
     @('-', 'PowerShell', $graphQlQuery, 2, 'no agent_type: graphql read query is denied (#4967)'),
     @('PR-Reviewer', 'PowerShell', $graphQlQuery, 2, 'agent_type is case-sensitive (#4967)'),
@@ -498,6 +500,23 @@ $spawnCases = @(
     @('orchestrator', $null, 'decision-extractor', 0, 'orchestrator: decision-extractor is allowed (#2470)'),
     @('issue-worker', $null, 'decision-extractor', 2, 'issue-worker: decision-extractor is blocked (#2470)'),
     @('decision-extractor', $null, 'Explore', 2, 'decision-extractor: the extractor never delegates (#2470)'),
+    # #5158: security-reviewer and design-architect are spawned by the orchestrator only.
+    @('orchestrator', $null, 'security-reviewer', 0, 'orchestrator: security-reviewer is allowed (#5158)'),
+    @('orchestrator', $null, 'design-architect', 0, 'orchestrator: design-architect is allowed (#5158)'),
+    @('issue-worker', $null, 'security-reviewer', 2, 'issue-worker: security-reviewer is blocked (#5158)'),
+    @('issue-worker', $null, 'design-architect', 2, 'issue-worker: design-architect is blocked (#5158)'),
+    @('docs-writer', $null, 'design-architect', 2, 'docs-writer: design-architect is blocked (#5158)'),
+    @('security-reviewer', $null, 'Explore', 2, 'security-reviewer: the reviewer never delegates (#5158)'),
+    @('security-reviewer', $null, 'mechanical-fixer', 2, 'security-reviewer: delegating is blocked (#5158)'),
+    @('design-architect', $null, 'Explore', 0, 'design-architect: Explore is allowed (#5158)'),
+    @('design-architect', $null, 'mechanical-fixer', 2, 'design-architect: mechanical-fixer is blocked (#5158)'),
+    # #5158 review: a subagent with no allowlist entry (general-purpose) falls back to the orchestrator list, which
+    # must not reach the two Opus specialists; the other targets keep today's behaviour.
+    @('orchestrator', 'general-purpose', 'security-reviewer', 2, 'general-purpose caller: security-reviewer is blocked (#5158)'),
+    @('orchestrator', 'general-purpose', 'design-architect', 2, 'general-purpose caller: design-architect is blocked (#5158)'),
+    @('orchestrator', 'general-purpose', 'Explore', 0, 'general-purpose caller: Explore stays allowed through the fallback'),
+    @('orchestrator', 'general-purpose', 'adversarial-reviewer', 0, 'general-purpose caller: adversarial-reviewer stays allowed through the fallback'),
+    @('orchestrator', 'general-purpose', 'issue-worker', 0, 'general-purpose caller: issue-worker stays allowed through the fallback'),
     @('orchestrator', $null, 'general-purpose', 0, 'orchestrator: general-purpose is allowed (covered by guard-orchestrator-writes)'),
     @('orchestrator', $null, $null, 0, 'orchestrator: missing subagent_type is general-purpose, allowed'),
     @('orchestrator', $null, 'claude', 2, 'orchestrator: claude is blocked'),
@@ -1042,7 +1061,23 @@ $ownershipCases = @(
     # #2470: decision-extractor writes only artifacts/decisions/<issue>.md.
     @('decision-extractor', 'Write', "$wt\artifacts\decisions\2470.md", $wt, 0, 'decision-extractor: its register under artifacts/decisions'),
     @('decision-extractor', 'Write', "$wt\src\Encina\x.cs", $wt, 2, 'decision-extractor: a repo source file is denied'),
-    @('decision-extractor', 'Write', "$wt\artifacts\pr-review\1.md", $wt, 2, 'decision-extractor: another artifacts/ subfolder is denied')
+    @('decision-extractor', 'Write', "$wt\artifacts\pr-review\1.md", $wt, 2, 'decision-extractor: another artifacts/ subfolder is denied'),
+    # #5158: design-architect writes only artifacts/design/<issue>.md or <issue>-<slug>.md.
+    @('design-architect', 'Write', "$wt\artifacts\design\5158.md", $wt, 0, 'design-architect: its design under artifacts/design'),
+    @('design-architect', 'Write', "$wt\artifacts\design\5158-opus-agents.md", $wt, 0, 'design-architect: its design with a slug under artifacts/design'),
+    @('design-architect', 'Write', "$wt\src\Encina\x.cs", $wt, 2, 'design-architect: a repo source file is denied'),
+    @('design-architect', 'Write', "$wt\artifacts\decisions\5158.md", $wt, 2, 'design-architect: another artifacts/ subfolder is denied'),
+    @('design-architect', 'Write', "$wt\artifacts\design\notes.md", $wt, 2, 'design-architect: a name without an issue number is denied'),
+    @('design-architect', 'Write', "$wt\artifacts\design\sub\5158.md", $wt, 2, 'design-architect: a nested folder is denied'),
+    @('design-architect', 'Edit', "$wt\docs\plans\x-plan-5158.md", $wt, 2, 'design-architect: docs/plans is denied'),
+    # #5158 review: security-reviewer writes nothing inside the repository, whatever the path.
+    @('security-reviewer', 'Write', "$wt\AGENTS.md", $wt, 2, 'security-reviewer: a repo file is denied'),
+    @('security-reviewer', 'Edit', "$wt\src\Encina\X.cs", $wt, 2, 'security-reviewer: a source file is denied'),
+    @('security-reviewer', 'Write', "$wt\artifacts\pr-review\1.md", $wt, 2, 'security-reviewer: even an artifacts/ file is denied'),
+    @('security-reviewer', 'Write', "$main\AGENTS.md", $main, 2, 'security-reviewer: a main checkout file is denied'),
+    @('security-reviewer', 'Write', "$outside\scratch.md", $wt, 0, 'security-reviewer: outside the repository (scratchpad) is not restricted'),
+    @('security-reviewer', 'Write', "\\server\share\x.md", $wt, 2, 'security-reviewer: a UNC path cannot be resolved and is denied (fail closed)'),
+    @('security-reviewer', 'Edit', "$wt\AGENTS.md", $wt, 0, 'security-reviewer hook inherited by another agent: allowed', 'mechanical-fixer')
 )
 
 # agent_type (payload), agent_id, subagent_type, run_in_background, expected, label[, -Agent (hook CLI arg)]
@@ -1830,6 +1865,29 @@ exit 1
         Invoke-HookCase $ownership ($payload | ConvertTo-Json -Compress) $expected $label $hookAgent
     }
     Invoke-HookCase $ownership 'not json' 0 'malformed payload' 'issue-worker'
+
+    # #5158 review: security-reviewer through the shell. A write to a repository file is denied, a target it cannot
+    # resolve is denied (fail closed), and the read-only commands it needs stay allowed.
+    # command, expected, label
+    $securityShellCases = @(
+        @("Set-Content -LiteralPath '$wt\AGENTS.md' -Value 'x'", 2, 'security-reviewer: Set-Content on a repo file is denied'),
+        @("'x' | Out-File -FilePath '$wt\src\Encina\X.cs'", 2, 'security-reviewer: Out-File on a source file is denied'),
+        @("gh pr diff 5159 > '$wt\diff.patch'", 2, 'security-reviewer: a redirection into the repository is denied'),
+        @('Set-Content -LiteralPath $unknownPath -Value x', 2, 'security-reviewer: a write target it cannot resolve is denied (fail closed)'),
+        @("Set-Content -LiteralPath '$outside\scratch.txt' -Value 'x'", 0, 'security-reviewer: Set-Content outside the repository is allowed'),
+        @('git diff origin/main...HEAD', 0, 'security-reviewer: git diff is allowed'),
+        @('gh pr diff 5159', 0, 'security-reviewer: gh pr diff is allowed'),
+        @('gh api repos/dlrivada/Encina/issues/5158', 0, 'security-reviewer: a gh api GET is allowed'),
+        @('dotnet test tests/Encina.UnitTests --no-build', 0, 'security-reviewer: dotnet test is allowed'),
+        @('dotnet build Encina.slnx', 0, 'security-reviewer: dotnet build is allowed'),
+        @('Select-String -Path src/Encina/*.cs -Pattern TODO', 0, 'security-reviewer: Select-String is allowed'),
+        @('git diff origin/main...HEAD 2>&1', 0, 'security-reviewer: stderr redirection to stdout is allowed'),
+        @('git log --oneline -5 2>$null', 0, 'security-reviewer: a redirection to $null is allowed')
+    )
+    foreach ($case in $securityShellCases) {
+        $command, $expected, $label = $case
+        Invoke-HookCase $ownership (@{ tool_name = 'PowerShell'; cwd = $wt; tool_input = @{ command = $command } } | ConvertTo-Json -Compress) $expected $label 'security-reviewer'
+    }
 
     # #1572: the open audit's remediation drafts (the MAIN checkout's artifacts/knowledge/remediation/<n>-*.md,
     # <n> from artifacts/knowledge/current-audit.json) belong to remediation-drafter alone; the script's own
