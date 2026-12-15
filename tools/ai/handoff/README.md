@@ -1,0 +1,94 @@
+# tools/ai/handoff
+
+Generates the next-session prompt and the handoff note (#5170). Both files come from one versioned template, a data-only state file and private fragments kept outside the repository, so a rule that is no longer true cannot be copied forward from one prompt to the next: the prompt is rebuilt from current data every time.
+
+The workflow around this script (when to run it, the session cycle) is described in the [session-cycle skill](../../../.claude/skills/session-cycle/SKILL.md). The tidy-up scripts that run at the start of a session are in [tools/ai/session](../session/README.md).
+
+## The three steps
+
+1. Update the state file (see [The state file](#the-state-file)): budget, open pull requests, fronts in flight, pending decisions.
+2. Generate the files:
+
+   ```powershell
+   # Optional first: prints the two paths it would write and writes nothing.
+   pwsh tools/ai/handoff/new-handoff.ps1 -State artifacts/handoff/state.json -Date 2026-12-16 -WhatIf
+
+   pwsh tools/ai/handoff/new-handoff.ps1 -State artifacts/handoff/state.json -Date 2026-12-16
+   ```
+
+3. Review the diff of the new prompt against the previous one before using it. Anything that changed without a reason in the state is a template or fragment change to check.
+
+`-Date` (`yyyy-MM-dd`) is optional and overrides the `date` of the state file. The script writes two files and exits 0, or prints `new-handoff: <reason>` to the error stream and exits 1 without writing anything.
+
+| Output | Content |
+| --- | --- |
+| `prompt-<date>.md` | The prompt that opens the next session. |
+| `next-session-<date>.md` | The handoff note. |
+
+Other parameters: `-OutDir` (must stay inside `artifacts/handoff` of this repository, otherwise the run fails), `-Force` and `-MaxFragmentAgeDays`.
+
+## The state file
+
+A JSON file that holds data only. A key the script does not know is refused, so free text cannot slip in. Start from [handoff-state.example.json](handoff-state.example.json). The file lives under `artifacts/handoff/` (git-ignored); only the example is committed.
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `schema` | integer | Must be `1`. |
+| `date` | text | Session date, `yyyy-MM-dd`. `-Date` overrides it. |
+| `budget` | object | `weeklyPercentStart`, `capPercent` and `stopPercent`, all numbers. |
+| `openPrs` | list | Each entry: `number` (integer), `head` (branch, text), `waitsFor` (text). |
+| `fronts` | list | Each entry: `name` (text), `issue` (integer), `status` (text). |
+| `pendingDecisions` | list | Issue numbers (integers). |
+| `fragments` | object | Fragment key to file path, see [Fragments](#fragments). A key matches `[a-z_][a-z0-9_]*`. |
+| `fragmentMaxAgeDays` | integer | Optional, not negative. Age limit for the stale-fragment warning. Default 30. |
+
+Text values are one line each.
+
+## The template
+
+[handoff-template.md](handoff-template.md) is the only place where the structure of the prompt and the note is written. Its first line is the version stamp, `<!-- template-version: <n> -->`; two parts follow, introduced by `<!-- part: prompt -->` and `<!-- part: note -->`. Every output starts with the line `<!-- template: handoff-template v<n> -->`, so a generated file says which template version made it. Change the template and raise its version in the same commit.
+
+Only two kinds of placeholder are evaluated, `{{name}}` values computed from the state and `{{include: key}}`:
+
+| Placeholder | Replaced by |
+| --- | --- |
+| `{{date}}` | The session date. |
+| `{{template_version}}` | The version of the template. |
+| `{{budget}}` | One sentence built from the `budget` object. |
+| `{{open_prs}}` | One list item per entry of `openPrs`, or `- none`. |
+| `{{fronts}}` | One list item per entry of `fronts`, or `- none`. |
+| `{{pending_decisions}}` | One list item per issue of `pendingDecisions`, or `- none`. |
+| `{{include: key}}` | The text of the fragment named `key` in the state file. |
+
+A placeholder with an unknown name, a malformed `{{` or `}}`, or an `include` with no matching fragment fails the run. Placeholders are checked before any text is inserted, and the text of a fragment is never scanned again, so braces inside a fragment stay as written.
+
+## Fragments
+
+A fragment is a text file with the part of the prompt that is private or changes rarely (the role, the method, the standing rules and similar). The state file only names its path.
+
+- A fragment is kept outside the repository. A fragment that lies inside the repository is refused, so private text cannot be committed by accident; the git-ignored artifacts folder of the repository is the one place inside it that is accepted.
+- A relative path is resolved against the folder of the state file; an absolute path is used as it is.
+- A fragment that does not exist fails the run.
+- A fragment last written more than `fragmentMaxAgeDays` days ago (default 30; `-MaxFragmentAgeDays` overrides it for one run) produces the warning `fragment '<key>' ... was last written <n> days ago`. The run continues: read the fragment and touch it when it is still right, or fix it.
+
+## Where the files go and overwriting
+
+Output goes only under `artifacts/handoff/`. The script never overwrites an existing output file: it stops and names the files unless `-Force` is given, and `-Force` first copies each file it replaces to `<name>.bak`. With `-WhatIf` it prints `would write <path>` for both files and writes nothing.
+
+## Running the self-test
+
+```powershell
+pwsh tools/ai/handoff/new-handoff-selftest.ps1
+```
+
+The test copies the generator to a throwaway layout under the temp folder, so it never writes to the real `artifacts/handoff/` folder. It checks the golden output, `-WhatIf`, the placeholder and fragment errors, the output-location check, overwrite protection, the stale-fragment warning, the refusal of fragments inside the repository, the schema checks, and that the real template renders from the example state. It also scans every file of this folder for e-mail addresses, `@` handles (except `@coderabbitai`) and paths under the artifacts tree other than `artifacts/handoff`, and checks that the folder holds exactly the files listed below. It prints `all checks passed` (exit 0) or the number of failed checks (exit 1).
+
+## What is in this folder
+
+| File | Purpose |
+| --- | --- |
+| `new-handoff.ps1` | The generator. |
+| `handoff-template.md` | The versioned template of the prompt and the note. |
+| `handoff-state.example.json` | An example state file with the keys the script accepts. |
+| `new-handoff-selftest.ps1` | The self-test of the generator. |
+| `README.md` | This page. |
