@@ -38,13 +38,13 @@ The exit code is 1 only when a check is `FAIL`, otherwise 0; it is 2 when the re
 
 | Check | What it reads | WARN / FAIL / UNKNOWN |
 | --- | --- | --- |
-| `watcher:<name>` | `artifacts/session/heartbeat/<name>.json`. Expected watchers: `watch-open-prs`, `watch-worktrees`; any other `*.json` heartbeat file, for example `watch-pr-events-<pr>`, is checked too. | A missing file, a dead process or a heartbeat older than 10 minutes is `FAIL` for an expected watcher and `WARN` for a per-pull-request one. An unreadable file, or a file without a pid, is `UNKNOWN`. The next command re-arms it, for example `pwsh -NoProfile -File tools/ai/watch-pr-events.ps1 -Pr <n>`. |
+| `watcher:<name>` | `artifacts/session/heartbeat/<name>.json`. Expected watchers: `watch-open-prs`, `watch-worktrees`; any other `*.json` heartbeat file, for example `watch-pr-events-<pr>`, is checked too. | A missing file, a dead process or a heartbeat older than 15 minutes is `FAIL` for an expected watcher and `WARN` for a per-pull-request one. The stale row's next command says to look for a gh-quota back-off before `Stop-Process`. A watcher that is alive and whose heartbeat is fresh is `WARN` ("running but its last successful poll is N min old") when its `lastSuccessUtc` is older than the limit, or when no poll has succeeded since the start and the watcher started longer ago than the limit. An unreadable file, or a file without a pid, is `UNKNOWN`; so is a `heartbeatUtc`, `startedUtc` or `lastSuccessUtc` more than 2 minutes in the future, never `OK`. The next command re-arms it, for example `pwsh -NoProfile -File tools/ai/watch-pr-events.ps1 -Pr <n>`. |
 | `main-checkout` | The `HEAD` of the main checkout, not the local branch `main` (the main checkout works on a detached `HEAD` by design), against the remote `main` read by `git ls-remote`. | A detached `HEAD` at `origin/main` is `OK` even when the local branch `main` is behind. `HEAD` ahead of `origin/main` is `FAIL` when the checkout is on the branch `main` and `WARN` otherwise. `HEAD` behind, a stale `origin/main` ref, the checkout being on a named branch other than `main`, or any modified or untracked file other than the expected ones is `WARN`. Modified tracked files under `.claude/agents/lessons/` are expected and only mentioned. A remote that was not read adds an `UNKNOWN` note. The next command (`git fetch origin`, then `git merge --ff-only origin/main`) works on a detached `HEAD`. |
-| `priority-data` | `generatedAtUtc` of `artifacts/priority/scores.json`. | Older than 24 hours is `WARN`; unreadable is `UNKNOWN`. |
-| `board-snapshots` | The newest `artifacts/site-health/board-refresh-*` folder. | Older than 24 hours is `WARN`; none is `UNKNOWN`. |
+| `priority-data` | `generatedAtUtc` of `artifacts/priority/scores.json`. | Older than 24 hours is `WARN`; unreadable, or more than 2 minutes in the future, is `UNKNOWN`. |
+| `board-snapshots` | The newest `artifacts/site-health/board-refresh-*` folder. | Older than 24 hours is `WARN`; none, or dated more than 2 minutes in the future, is `UNKNOWN`. |
 | `board-drift` | `tools/ai/board/reconcile-board.ps1 -DryRun`, run only with `-BoardCurrentDir` and `-BoardVersions` (an ArtifactData export of the board). | `DRIFT` lines are `WARN`. Without both parameters it is `UNKNOWN`, because a script cannot read the live board. |
 | `unpushed-branches` | Local branches not merged into `origin/main`, judged with the pull request read of the single reaper dry run. | Only branches checked out in a worktree, or whose last commit is newer than `-UnpushedDays` (14), and whose commits are reachable from no remote ref, are listed (newest first) and set the status (`WARN`). A branch with a merged pull request at its tip (the reaper rows carry `MergedPrAtTip`, true when the bulk read holds a merged pull request whose head sha equals the tip, whatever the reaper decided for the row) is skipped; `MergedPrAtTip` null means unknown. Older branches are only counted in the detail ("N older branch(es) ... not listed") and never change the status. The status is `UNKNOWN` when no branch is listed and a recent local-only branch could not be judged (its `MergedPrAtTip` is null, it has no reaper row, or its git check failed); when a branch is listed, such failures only add a "not judged" note. |
-| `merged-worktrees` | The same single reaper dry run (one bulk GraphQL read; its API calls are shown in the detail). | `WARN` when something can be reaped (the detail counts worktrees and branches), also noting worktrees kept for unsaved worker output (issue files or ledger rows). `UNKNOWN` when the reaper dry run failed, or when nothing can be reaped and the pull request read failed or was incomplete (with something reapable, a failed read only adds a "not judged" note). |
+| `merged-worktrees` | The same single reaper dry run (one bulk GraphQL read; its API calls are shown in the detail). | `WARN` when something can be reaped (the detail counts worktrees and branches), also noting worktrees kept for unsaved worker output (issue files or ledger rows). `WARN` also when a worktree or branch whose bulk read holds a merged pull request at its tip (`MergedPrAtTip` true) is kept by the reaper for another reason (dirty, stash, issue files, ledger rows, ...); the detail lists the reasons with counts. `keep: recent activity` (reaper quiet period, only mentioned), the current session, the main checkout, the base branch and audit worktrees are not counted. `OK` only when nothing waits. `UNKNOWN` when the reaper dry run failed, or when nothing waits and the pull request read failed or was incomplete (with something waiting, a failed read only adds a "not judged" note). |
 
 Parameters:
 
@@ -53,7 +53,7 @@ Parameters:
 | `-Repo`, `-Root` | `dlrivada/Encina`; any path inside the repository (the current directory). |
 | `-BaseRef` | `origin/main`. |
 | `-ExpectedWatchers` | The watchers that must run: `watch-open-prs` and `watch-worktrees`. A comma list is accepted. |
-| `-HeartbeatDir`, `-HeartbeatStaleMinutes` | The heartbeat folder of the main checkout; `10`. |
+| `-HeartbeatDir`, `-HeartbeatStaleMinutes` | The heartbeat folder of the main checkout; `15`. |
 | `-PriorityFile`, `-PriorityMaxAgeHours` | `artifacts/priority/scores.json`; `24`. |
 | `-BoardRefreshDir`, `-BoardMaxAgeHours` | `artifacts/site-health`; `24`. |
 | `-BoardCurrentDir`, `-BoardVersions` | The board export and its versions sidecar, for `board-drift`. |
@@ -62,14 +62,17 @@ Parameters:
 | `-UnpushedDays` | `14`. Unpushed branches are listed, and decide the status, only when checked out in a worktree or when their last commit is newer than this many days. |
 | `-OutJson` | Writes the rows as JSON. |
 | `-PrFixture`, `-NowUtc`, `-NoRemote` | Self-test only: a pull request fixture, a fixed clock, no `git ls-remote`. |
+| `-QuietMinutes` | Self-test only: passed to the reaper as its `-QuietMinutes`; the reaper's default (60) applies when it is not given. |
 
 ## Heartbeats
 
-Each long-running watcher writes `artifacts/session/heartbeat/<name>.json` in the main checkout, through `_heartbeat.ps1`, once per loop iteration: `watch-open-prs` and `watch-pr-events` every 60 seconds, `watch-worktrees` every 120 seconds (their default `-IntervalSeconds`; the 10 minute limit covers both, and `-HeartbeatStaleMinutes` must stay above any longer interval). The file holds:
+Each long-running watcher writes `artifacts/session/heartbeat/<name>.json` in the main checkout, through `_heartbeat.ps1`, once per loop iteration: `watch-open-prs` and `watch-pr-events` every 60 seconds, `watch-worktrees` every 120 seconds (their default `-IntervalSeconds`; the 15 minute limit covers both, and `-HeartbeatStaleMinutes` must stay above any longer interval; it is 15, not 10, because a gh-quota back-off can sleep up to 10 minutes or longer after a primary rate limit). The file holds:
 
 ```json
-{ "name": "watch-worktrees", "pid": 1234, "startedUtc": "...", "heartbeatUtc": "..." }
+{ "name": "watch-worktrees", "pid": 1234, "startedUtc": "...", "heartbeatUtc": "...", "lastSuccessUtc": "..." }
 ```
+
+- `heartbeatUtc` says the loop turns. `lastSuccessUtc` is absent until the first successful poll and is written after a successful poll by all three watchers; it keeps its previous value when a poll fails, so a watcher whose polls always fail does not look alive.
 
 - `watch-pr-events` runs one process per pull request, so its name is `watch-pr-events-<pr>`.
 - A normal stop (Ctrl+C, or for `watch-pr-events` also its pull request merged or closed) removes the file, but only if that process wrote it.
