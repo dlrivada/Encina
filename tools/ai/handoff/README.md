@@ -73,7 +73,7 @@ A fragment is a text file with the part of the prompt that is private or changes
 
 ## Where the files go and overwriting
 
-Output goes only under `artifacts/handoff/`. The script never overwrites an existing output file: it stops and names the files unless `-Force` is given, and `-Force` first copies each file it replaces to `<name>.bak`. With `-WhatIf` it prints `would write <path>` for both files and writes nothing.
+Output goes only under `artifacts/handoff/`. The script never overwrites an existing output file: it stops and names the files unless `-Force` is given, and `-Force` first copies each file it replaces to the first free name among `<name>.bak`, `<name>.bak1`, `<name>.bak2` and so on, so an earlier backup is never overwritten. Both files are first written as `.tmp` files and then moved into place, so a failed run leaves the previous output intact. With `-WhatIf` it prints `would write <path>` for both files and writes nothing.
 
 ## Running the self-test
 
