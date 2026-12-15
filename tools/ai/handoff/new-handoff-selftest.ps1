@@ -215,6 +215,13 @@ try {
     Assert-That ((Read-Fixture "$out/prompt-2026-12-16.md") -ceq $expPrompt -and (Read-Fixture "$out/next-session-2026-12-16.md") -ceq $expNote) 'the first run still publishes the golden pair'
     Assert-That (@(Get-ChildItem $out -Force | Where-Object { $_.Name -match '\.tmp$|\.lock$' }).Count -eq 0) 'no staging or lock file is left behind'
 
+    Clear-Out
+    $env:NEW_HANDOFF_TEST_BEFORE_LOCK_STATE = $st
+    try { $r = Invoke-Gen @('-State', $st) } finally { $env:NEW_HANDOFF_TEST_BEFORE_LOCK_STATE = $null }
+    Assert-That ($r.Code -ne 0 -and $r.Text -match 'published by another run meanwhile') 'a run that lost the race is refused without -Force after taking the lock'
+    Assert-That ((Read-Fixture "$out/prompt-2026-12-16.md") -ceq $expPrompt) 'the file published by the winning run is untouched'
+    Assert-That (@(Get-ChildItem $out -Force | Where-Object { $_.Name -match '\.tmp$|\.lock$|\.bak' }).Count -eq 0) 'the losing run leaves no lock, staging or backup file'
+
     # Rollback: when the second replacement fails, the first file is restored (needs an exclusive lock: Windows only).
     if ($IsWindows) {
         Clear-Out

@@ -215,11 +215,25 @@ try {
     New-Item -ItemType Directory -Force -Path $outFull | Out-Null
     $lockPath = Join-Path $outFull ".handoff-$day.lock"
     $lock = $null
+
+    # Test hooks (used only by the self-test, never set in normal use):
+    #   NEW_HANDOFF_TEST_BEFORE_LOCK_STATE  a state path: a full run (no -Force) completes before this run takes the lock,
+    #                                       reproducing two runs that both passed the existence check.
+    #   NEW_HANDOFF_TEST_NESTED_STATE       a state path: a second run starts while this one holds the lock.
+    if ($env:NEW_HANDOFF_TEST_BEFORE_LOCK_STATE) {
+        $raceState = $env:NEW_HANDOFF_TEST_BEFORE_LOCK_STATE
+        $env:NEW_HANDOFF_TEST_BEFORE_LOCK_STATE = ''
+        $null = & pwsh -NoProfile -File $PSCommandPath -State $raceState -Date $day -OutDir $outFull 2>&1
+    }
+
     try {
         $lock = [IO.File]::Open($lockPath, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
     }
     catch [IO.IOException] {
-        throw "another run is publishing the handoff for $day (lock file $lockPath). If no run is active, the lock is stale: delete that file and run again."
+        if (Test-Path -LiteralPath $lockPath) {
+            throw "another run is publishing the handoff for $day (lock file $lockPath). If no run is active, the lock is stale: delete that file and run again."
+        }
+        throw
     }
     $runId = [guid]::NewGuid().ToString('N').Substring(0, 12)
     $staged = @{}
@@ -228,7 +242,12 @@ try {
         $writer.WriteLine("run $runId pid $PID")
         $writer.Flush()
 
-        # Test hook (used only by the self-test): start a second run while this one holds the lock.
+        # Repeat the existence check under the lock: another run may have published since the first check.
+        $existingNow = @($targets.Keys | Where-Object { Test-Path -LiteralPath $_ })
+        if ($existingNow.Count -gt 0 -and -not $Force) {
+            throw "refusing to overwrite existing file(s) without -Force (published by another run meanwhile): $($existingNow -join ', ')"
+        }
+
         if ($env:NEW_HANDOFF_TEST_NESTED_STATE) {
             $nestedState = $env:NEW_HANDOFF_TEST_NESTED_STATE
             $env:NEW_HANDOFF_TEST_NESTED_STATE = ''
@@ -275,7 +294,10 @@ try {
         # Clean up only this run's own files.
         foreach ($t in $staged.Values) { Remove-Item -LiteralPath $t -Force -ErrorAction SilentlyContinue }
         $lock.Dispose()
-        Remove-Item -LiteralPath $lockPath -Force -ErrorAction SilentlyContinue
+        # Delete the lock only when it still holds this run's id (never another run's lock).
+        $mine = $false
+        try { $mine = ([IO.File]::ReadAllText($lockPath) -match "run $runId ") } catch { $mine = $false }
+        if ($mine) { Remove-Item -LiteralPath $lockPath -Force -ErrorAction SilentlyContinue }
     }
     foreach ($path in $targets.Keys) { Write-Host "wrote $path" }
     exit 0
