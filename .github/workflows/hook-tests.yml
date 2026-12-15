@@ -51,9 +51,9 @@ jobs:
         run: pwsh -NoProfile -File .claude/hooks/tests/Test-Hooks.ps1
 
       - name: Hook regression corpus
-        if: always()
+        if: ${{ !cancelled() }}
         run: pwsh -NoProfile -File .claude/hooks/tests/Test-HookCorpus.ps1
 
       - name: Corpus runner self-test
-        if: always()
+        if: ${{ !cancelled() }}
         run: pwsh -NoProfile -File .claude/hooks/tests/corpus/Test-HookCorpus.selftest.ps1
