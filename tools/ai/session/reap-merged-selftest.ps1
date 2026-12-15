@@ -1,0 +1,182 @@
+# Self-test of reap-merged.ps1 (#5168). Builds throwaway repositories under the temp folder, runs a copy of the
+# scripts there, and never touches the real repository: -Execute is only ever run against those fixtures.
+# Usage: pwsh tools/ai/session/reap-merged-selftest.ps1   (exit 0 = all checks passed)
+
+$ErrorActionPreference = 'Stop'
+$src = $PSScriptRoot
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ("reap-selftest-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+$script:fail = 0
+$script:held = $null
+
+function Assert-That([bool]$Condition, [string]$Message) {
+    if ($Condition) { Write-Host "  ok   $Message" } else { Write-Host "  FAIL $Message"; $script:fail++ }
+}
+function TGit([string]$Dir, [string[]]$GitArgs) {
+    $o = & git -C $Dir -c user.name=selftest -c user.email=selftest@example.invalid -c commit.gpgsign=false @GitArgs 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "git $($GitArgs -join ' ') failed in ${Dir}: $o" }
+    return (($o | ForEach-Object { "$_" }) -join "`n").Trim()
+}
+
+try {
+    # Copies of the scripts outside any .claude/worktrees folder, so -Execute is allowed there.
+    $bin = Join-Path $tmp 'bin'
+    New-Item -ItemType Directory -Force -Path $bin | Out-Null
+    foreach ($f in '_session-lib.ps1', 'reap-merged.ps1') { Copy-Item (Join-Path $src $f) $bin }
+    $reaper = Join-Path $bin 'reap-merged.ps1'
+
+    # Repository: a bare origin, a main checkout, and one worktree per scenario.
+    $origin = Join-Path $tmp 'origin.git'
+    $main = Join-Path $tmp 'main'
+    $wts = Join-Path $tmp 'wts'
+    New-Item -ItemType Directory -Force -Path $wts | Out-Null
+    & git init --bare -b main $origin 2>&1 | Out-Null
+    & git init -b main $main 2>&1 | Out-Null
+    Set-Content -LiteralPath (Join-Path $main '.gitignore') -Value "artifacts/`n*.tmp"
+    Set-Content -LiteralPath (Join-Path $main 'a.txt') -Value 'a'
+    TGit $main @('add', '-A'); TGit $main @('commit', '-m', 'base')
+    TGit $main @('remote', 'add', 'origin', $origin); TGit $main @('push', '-u', 'origin', 'main')
+
+    $prs = @{}
+    function New-Case([string]$Name, [string]$Pr = 'merged') {
+        # A worktree on its own branch with one commit; $Pr: merged | open | closed | none | error | moved.
+        TGit $main @('worktree', 'add', '-b', $Name, (Join-Path $wts $Name), 'main') | Out-Null
+        $d = Join-Path $wts $Name
+        Set-Content -LiteralPath (Join-Path $d "$Name.txt") -Value $Name
+        $null = TGit $d @('add', '-A'); $null = TGit $d @('commit', '-m', $Name)
+        $sha = TGit $d @('rev-parse', 'HEAD')
+        switch ($Pr) {
+            'merged' { $prs[$Name] = @(@{ number = 1; state = 'closed'; merged_at = '2026-12-01T00:00:00Z'; head = @{ sha = $sha } }) }
+            'moved'  { $prs[$Name] = @(@{ number = 2; state = 'closed'; merged_at = '2026-12-01T00:00:00Z'; head = @{ sha = $sha } })
+                       Set-Content -LiteralPath (Join-Path $d 'more.txt') -Value 'x'; $null = TGit $d @('add', '-A'); $null = TGit $d @('commit', '-m', 'after merge') }
+            'open'   { $prs[$Name] = @(@{ number = 3; state = 'open'; merged_at = $null; head = @{ sha = $sha } }) }
+            'closed' { $prs[$Name] = @(@{ number = 4; state = 'closed'; merged_at = $null; head = @{ sha = $sha } }) }
+            'error'  { $prs[$Name] = 'error' }
+            'none'   { }
+        }
+        return $d
+    }
+
+    $null = New-Case 'merged-clean'
+    $null = New-Case 'merged-a'
+    $null = New-Case 'merged-b'
+    $null = New-Case 'tip-moved' 'moved'
+    $dirty = New-Case 'dirty'; Add-Content -LiteralPath (Join-Path $dirty "dirty.txt") -Value 'edit'
+    $staged = New-Case 'staged'; Add-Content -LiteralPath (Join-Path $staged "staged.txt") -Value 'edit'; TGit $staged @('add', '-A')
+    $untracked = New-Case 'untracked'; Set-Content -LiteralPath (Join-Path $untracked 'new.txt') -Value 'u'
+    $null = New-Case 'open-pr' 'open'
+    $null = New-Case 'closed-pr' 'closed'
+    $null = New-Case 'no-pr' 'none'
+    $null = New-Case 'lookup-fail' 'error'
+    $null = New-Case 'locked'; TGit $main @('worktree', 'lock', (Join-Path $wts 'locked'))
+    $null = New-Case 'wia-5'
+    $iss = New-Case 'issue-files'; New-Item -ItemType Directory -Force -Path (Join-Path $iss 'artifacts\issues') | Out-Null
+    Set-Content -LiteralPath (Join-Path $iss 'artifacts\issues\followup.md') -Value 'draft'
+    $stashd = New-Case 'stashed'; Add-Content -LiteralPath (Join-Path $stashd 'stashed.txt') -Value 'edit'; TGit $stashd @('stash')
+    $det = New-Case 'detached-src'; TGit $det @('checkout', '--detach')
+    $null = New-Case 'cwd-wt'
+    $lockedFile = New-Case 'locked-file'
+    Set-Content -LiteralPath (Join-Path $lockedFile 'held.tmp') -Value 'held'
+    # Branch-only (no worktree): merged and moved.
+    foreach ($b in 'branch-merged', 'branch-moved') {
+        TGit $main @('branch', $b, 'main'); $d = Join-Path $wts "tmp-$b"
+        TGit $main @('worktree', 'add', $d, $b); Set-Content -LiteralPath (Join-Path $d "$b.txt") -Value $b
+        TGit $d @('add', '-A'); TGit $d @('commit', '-m', $b); $sha = TGit $d @('rev-parse', 'HEAD')
+        TGit $main @('worktree', 'remove', $d)
+        $prs[$b] = @(@{ number = 7; state = 'closed'; merged_at = '2026-12-01T00:00:00Z'; head = @{ sha = $(if ($b -eq 'branch-moved') { 'f' * 40 } else { $sha }) } })
+    }
+
+    $fixture = Join-Path $tmp 'prs.json'
+    $prs | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $fixture -Encoding utf8
+    $log = Join-Path $tmp 'reaper.log'
+    $json = Join-Path $tmp 'out.json'
+
+    function Invoke-Reaper([string]$Cwd, [string[]]$More = @(), [string]$Script = $reaper) {
+        Push-Location $Cwd
+        try {
+            $out = & pwsh -NoProfile -File $Script -Root $main -PrFixture $fixture -LogPath $log -OutJson $json -BaseRef main @More 2>&1
+            return [pscustomobject]@{ Exit = $LASTEXITCODE; Out = (($out | ForEach-Object { "$_" }) -join "`n") }
+        }
+        finally { Pop-Location }
+    }
+    function Get-Rows { Get-Content -LiteralPath $json -Raw | ConvertFrom-Json }
+    function Dec([string]$Name) { (Get-Rows | Where-Object { $_.Name -eq $Name } | Select-Object -First 1).Decision }
+    function Branches { (TGit $main @('branch', '--format=%(refname:short)')) -split "`n" }
+
+    Write-Host 'Dry run from the main checkout'
+    $r = Invoke-Reaper $main
+    Assert-That ($r.Exit -eq 0) 'dry run exits 0'
+    Assert-That ((Dec 'merged-clean') -eq 'reap') 'merged and clean: reap'
+    Assert-That ((Dec 'tip-moved') -eq 'keep: tip moved') 'tip moved after merge: kept'
+    Assert-That ((Dec 'dirty') -eq 'keep: dirty') 'modified file: kept'
+    Assert-That ((Dec 'staged') -eq 'keep: dirty') 'staged change: kept'
+    Assert-That ((Dec 'untracked') -eq 'keep: dirty') 'untracked file: kept'
+    Assert-That ((Dec 'open-pr') -eq 'keep: open PR') 'open PR: kept'
+    Assert-That ((Dec 'closed-pr') -eq 'keep: PR closed unmerged') 'PR closed without merge: kept'
+    Assert-That ((Dec 'no-pr') -eq 'keep: no PR') 'no PR: kept'
+    Assert-That ((Dec 'lookup-fail') -eq 'keep: lookup failed') 'lookup failure: kept'
+    Assert-That ((Dec 'locked') -eq 'keep: locked') 'locked worktree: kept'
+    Assert-That ((Dec 'wia-5') -eq 'keep: audit worktree') 'wia- worktree: kept'
+    Assert-That ((Dec 'issue-files') -eq 'keep: issue files') 'artifacts/issues/*.md present: kept'
+    Assert-That ((Dec 'stashed') -eq 'keep: stash') 'stash on the branch: kept'
+    Assert-That ((Get-Rows | Where-Object { $_.Kind -eq 'worktree' -and $_.Path -like '*detached-src' }).Decision -eq 'keep: detached') 'detached HEAD: kept'
+    Assert-That ((Get-Rows | Where-Object { $_.Kind -eq 'worktree' -and $_.Path -ieq $main }).Decision -eq 'keep: main checkout') 'main checkout: never touched'
+    Assert-That ((Dec 'branch-merged') -eq 'reap') 'branch without worktree, merged: reap'
+    Assert-That ((Dec 'branch-moved') -eq 'keep: tip moved') 'branch without worktree, tip moved: kept'
+    Assert-That (-not (Test-Path $log)) 'dry run writes no log'
+    Assert-That ((Test-Path (Join-Path $wts 'merged-clean')) -and ((Branches) -contains 'merged-clean')) 'dry run deleted nothing'
+
+    Write-Host 'Dry run from a worktree (current session)'
+    $r = Invoke-Reaper (Join-Path $wts 'cwd-wt')
+    Assert-That ((Dec 'cwd-wt') -eq 'keep: current session') "the session's cwd worktree: kept"
+
+    Write-Host '-Execute refused from inside .claude/worktrees'
+    $fake = Join-Path $tmp 'fake\.claude\worktrees\w-1'
+    New-Item -ItemType Directory -Force -Path $fake | Out-Null
+    $r = Invoke-Reaper $fake @('-Execute')
+    Assert-That ($r.Exit -eq 2 -and $r.Out -match 'REFUSED') 'cwd inside .claude/worktrees: refused'
+    $fakeBin = Join-Path $tmp 'fake2\.claude\worktrees\w-2'
+    New-Item -ItemType Directory -Force -Path $fakeBin | Out-Null
+    foreach ($f in '_session-lib.ps1', 'reap-merged.ps1') { Copy-Item (Join-Path $src $f) $fakeBin }
+    $r = Invoke-Reaper $main @('-Execute') (Join-Path $fakeBin 'reap-merged.ps1')
+    Assert-That ($r.Exit -eq 2 -and $r.Out -match 'REFUSED') 'script inside .claude/worktrees: refused'
+    Assert-That ((Test-Path (Join-Path $wts 'merged-clean')) -and -not (Test-Path $log)) 'refusal deleted nothing'
+
+    Write-Host '-Execute -Limit 1'
+    $r = Invoke-Reaper $main @('-Execute', '-Limit', '1')
+    Assert-That ($r.Exit -eq 0) 'execute exits 0'
+    Assert-That (@(Get-Content -LiteralPath $log | Where-Object { $_ -match ' REAPED ' }).Count -eq 1) 'limit caps deletions at 1'
+
+    Write-Host '-Execute (all), with a locked file inside one worktree'
+    $script:held = [IO.File]::Open((Join-Path $lockedFile 'held.tmp'), 'Open', 'Read', 'None')
+    $r = Invoke-Reaper $main @('-Execute')
+    $script:held.Dispose(); $script:held = $null
+    Assert-That ($r.Exit -eq 0) 'execute exits 0 even when a worktree cannot be removed'
+    $logText = Get-Content -LiteralPath $log -Raw
+    $lockedGone = -not (Test-Path (Join-Path $wts 'locked-file\locked-file.txt'))
+    if ($IsWindows) {
+        Assert-That ($logText -match 'FAILED worktree remove branch=locked-file') 'file lock: failure logged'
+        Assert-That ((Branches) -contains 'locked-file') 'file lock: branch kept'
+    }
+    Assert-That ((Test-Path (Join-Path $wts 'locked-file')) -or $lockedGone) 'locked-file worktree state consistent'
+    foreach ($n in 'merged-clean', 'merged-a', 'merged-b') {
+        Assert-That (-not (Test-Path (Join-Path $wts $n)) -and ((Branches) -notcontains $n)) "$n reaped (worktree and branch)"
+    }
+    Assert-That ((Branches) -notcontains 'branch-merged') 'branch without worktree reaped'
+    Assert-That ($logText -match 'restore: git branch merged-a [0-9a-f]{40}' -or $logText -match 'restore: git branch merged-b [0-9a-f]{40}') 'log carries the restore command'
+    foreach ($n in 'tip-moved', 'dirty', 'staged', 'untracked', 'open-pr', 'closed-pr', 'no-pr', 'lookup-fail', 'locked', 'wia-5', 'issue-files', 'stashed', 'detached-src', 'branch-moved') {
+        $kept = (Test-Path (Join-Path $wts $n)) -or ((Branches) -contains $n)
+        Assert-That $kept "$n still present after -Execute"
+    }
+    Assert-That (Test-Path (Join-Path $main '.git')) 'main checkout still present'
+}
+finally {
+    if ($script:held) { $script:held.Dispose() }
+    # Unlock so cleanup of the throwaway repository works; the temp folder is ours.
+    try { Get-ChildItem $tmp -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object { if ($_.Attributes -band 'ReadOnly') { $_.Attributes = 'Normal' } } } catch { }
+    Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+if ($script:fail -gt 0) { Write-Host "SELFTEST FAILED: $($script:fail) check(s)"; exit 1 }
+Write-Host 'SELFTEST PASSED'
+exit 0

@@ -1,0 +1,50 @@
+---
+name: session-cycle
+description: Open and close an orchestrator session in a fixed order - sync the main checkout, read the state, work, then clean up the worktrees and local branches of merged pull requests with the safe reaper (tools/ai/session/reap-merged.ps1) and leave a handoff. Use at the start and at the end of every orchestrator session.
+---
+
+# Session cycle
+
+The checklists that open and close an orchestrator session. Main session (orchestrator) only: workers never run the reaper, and the script refuses `-Execute` from inside `.claude/worktrees`.
+
+## 1. Start of session
+
+1. Sync the main checkout: `git -C D:\Proyectos\Encina fetch origin` then `git -C D:\Proyectos\Encina merge --ff-only origin/main`. Stay in the main checkout (cwd at the repository root); use `git -C <worktree>` for worktrees.
+2. Read the handoff of the last session (`artifacts/handoff/next-session-<date>.md` and `prompt-<date>.md`) and the plan of the area you will work on.
+3. Check the open pull requests and the contributors' activity (`pr-cycle` skill, section 2).
+4. Run the reaper as a **dry run** and read its table before choosing work: a worktree that shows `keep: dirty` or `keep: issue files` holds work somebody has not finished.
+
+```powershell
+pwsh tools/ai/session/reap-merged.ps1
+```
+
+A session-start check (state of main, workflows, queue) and a prompt generator are planned as later additions (#5169 and #5170); they do not exist yet, so do not rely on them. This skill does not duplicate their checks.
+
+## 2. During the session
+
+- One issue, one worker, one worktree under `.claude/worktrees/<name>` (`worker-brief` skill). Keep `artifacts/issues/*.md` follow-up drafts until the orchestrator opens them: the reaper keeps a worktree that holds any.
+- Merge through the `pr-cycle` skill; its section 4 removes the worktree of the PR it just merged by hand.
+
+## 3. End of session: clean up
+
+The reaper removes the worktrees and local branches of merged pull requests. Always look at the dry run first.
+
+```powershell
+pwsh tools/ai/session/reap-merged.ps1                      # dry run (the default): prints the decision per worktree and branch
+pwsh tools/ai/session/reap-merged.ps1 -Execute -Limit 20   # acts; orchestrator only, cwd in the main checkout
+```
+
+A worktree or branch is reaped only when all of these hold; otherwise it is kept and the reason printed (`keep: dirty`, `keep: tip moved`, `keep: open PR`, `keep: no PR`, `keep: lookup failed`, `keep: locked`, `keep: audit worktree`, `keep: issue files`, `keep: stash`, `keep: current session`, `keep: detached`, `keep: PR closed unmerged`):
+
+- a pull request of the branch (REST `pulls?head=dlrivada:<branch>&state=all`) is merged and its `head.sha` equals the local branch tip. The repository squash-merges, so the branch is never an ancestor of `origin/main` and `git branch -d` would refuse every one; `-D` is used only because the tip is exactly what was merged;
+- no open pull request of the branch exists;
+- the worktree is clean (no modified, staged or untracked file, no stash on the branch, no `artifacts/issues/*.md`); ignored files under `artifacts/` are printed before the removal;
+- it is not the main checkout, the current session's worktree, a locked worktree, a `wia-<n>` audit worktree or a detached HEAD.
+
+Each deletion is logged to `artifacts/session/reaper.log` with the branch, head sha and PR number. Restore a branch with `git branch <name> <sha>`. When `git worktree remove` fails (on Windows, a file lock) the script logs it, continues and exits 0: remove that folder later by hand.
+
+Never run `-Execute` from a worker or from inside a worktree. The script's own tests (`pwsh tools/ai/session/reap-merged-selftest.ps1`) run `-Execute` only against throwaway repositories under the temp folder.
+
+## 4. Handoff
+
+Write `artifacts/handoff/next-session-<date>.md`: open pull requests and what each waits for, worktrees kept by the reaper and why, issues opened, and the next fronts.

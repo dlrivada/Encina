@@ -1,0 +1,159 @@
+param(
+    # Without -Execute nothing is deleted: the script prints the decision for every worktree and local branch.
+    [switch]$Execute,
+    # Caps the number of reaped worktrees/branches of one -Execute run.
+    [int]$Limit = [int]::MaxValue,
+    [string]$Repo = 'dlrivada/Encina',
+    # Any path inside the repository; defaults to the current directory.
+    [string]$Root = (Get-Location).Path,
+    [string]$BaseRef = 'origin/main',
+    # Self-test only: JSON map branch -> pull requests (or "error") instead of the GitHub REST lookup.
+    [string]$PrFixture,
+    # Writes the decisions as JSON (self-test and tooling).
+    [string]$OutJson,
+    # Log of reaped items; defaults to artifacts/session/reaper.log of the main checkout.
+    [string]$LogPath
+)
+
+# Safe reaper for the worktrees and local branches of merged pull requests (#5168). Orchestrator-only.
+#
+# The repository squash-merges, so a merged branch is never an ancestor of origin/main and "git branch -d"
+# refuses it. A branch is reaped (worktree removed without --force, branch deleted with -D) only when ALL hold:
+#   - a pull request of that branch (REST pulls?head=<owner>:<branch>&state=all) is MERGED and its head.sha
+#     equals the local branch tip (the tip is exactly what was merged);
+#   - no open pull request of the branch exists;
+#   - the worktree is clean: no modified, staged or untracked file, no stash on the branch, and no
+#     artifacts/issues/*.md file (unopened follow-up issues);
+#   - it is not the main checkout, the current session's worktree, a locked worktree, a wia-<n> audit
+#     worktree or a detached HEAD, and the branch is not main/master.
+# Anything else is kept and the reason is printed (fail safe: a lookup failure keeps too).
+# Dry run is the default. Exit code 0 in both modes (a worktree that cannot be removed, for example because of
+# a Windows file lock, is logged and skipped); exit 2 only when -Execute is refused or the repository is unusable.
+
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '_session-lib.ps1')
+
+if ($Execute) {
+    # block-worker-publish.ps1 does not read script contents, so the script refuses itself from a worker.
+    $cwd = (Get-Location).Path
+    if ((Test-InsideClaudeWorktrees $cwd) -or (Test-InsideClaudeWorktrees $PSCommandPath)) {
+        Write-Host 'REFUSED: -Execute is orchestrator-only; the current directory or this script is inside .claude/worktrees.'
+        exit 2
+    }
+}
+
+try { $worktrees = @(Get-GitWorktrees -Root $Root) }
+catch { Write-Host "ERROR: $($_.Exception.Message)"; exit 2 }
+$mainPath = $worktrees[0].Path
+if (-not $LogPath) { $LogPath = Join-Path $mainPath 'artifacts\session\reaper.log' }
+
+$cur = Invoke-GitText -Path (Get-Location).Path -GitArgs @('rev-parse', '--show-toplevel')
+$currentPath = if ($cur.Exit -eq 0) { ConvertTo-NormalPath $cur.Out } else { $null }
+
+function Get-Decision {
+    # Returns @{ Decision; Pr; Sha; Ignored } for one branch/worktree candidate.
+    param([string]$Branch, [string]$Tip, $Wt)
+
+    $res = @{ Decision = ''; Pr = ''; Sha = $Tip; Ignored = 0 }
+    if ($Wt) {
+        if ($Wt.Main) { $res.Decision = 'keep: main checkout'; return $res }
+        if ($currentPath -and (ConvertTo-NormalPath $Wt.Path) -ieq $currentPath) { $res.Decision = 'keep: current session'; return $res }
+        if ($Wt.Locked) { $res.Decision = 'keep: locked'; return $res }
+        if ((Split-Path -Leaf $Wt.Path) -like 'wia-*' -or ($Branch -and $Branch -like 'wia-*')) { $res.Decision = 'keep: audit worktree'; return $res }
+        if ($Wt.Detached -or -not $Branch) { $res.Decision = 'keep: detached'; return $res }
+    }
+    if ($Branch -in 'main', 'master') { $res.Decision = 'keep: base branch'; return $res }
+
+    if ($Wt) {
+        $st = Invoke-GitText -Path $Wt.Path -GitArgs @('status', '--porcelain', '--ignored')
+        if ($st.Exit -ne 0) { $res.Decision = 'keep: status failed'; return $res }
+        $lines = @($st.Out -split "`n" | Where-Object { $_ })
+        $res.Ignored = @($lines | Where-Object { $_ -like '!! *' }).Count
+        if (@($lines | Where-Object { $_ -notlike '!! *' }).Count -gt 0) { $res.Decision = 'keep: dirty'; return $res }
+        if (Test-Path -LiteralPath (Join-Path $Wt.Path 'artifacts\issues')) {
+            if (@(Get-ChildItem -LiteralPath (Join-Path $Wt.Path 'artifacts\issues') -Filter '*.md' -File -ErrorAction SilentlyContinue).Count -gt 0) {
+                $res.Decision = 'keep: issue files'; return $res
+            }
+        }
+    }
+    $stash = Invoke-GitText -Path $mainPath -GitArgs @('stash', 'list', '--format=%gs')
+    if ($stash.Exit -eq 0 -and ($stash.Out -split "`n" | Where-Object { $_ -match "^(WIP on|On) $([regex]::Escape($Branch)):" })) {
+        $res.Decision = 'keep: stash'; return $res
+    }
+
+    $lookup = Get-PullRequestsOfBranch -Repo $Repo -Branch $Branch -FixtureFile $PrFixture
+    if (-not $lookup.Ok) { $res.Decision = 'keep: lookup failed'; return $res }
+    $prs = @($lookup.Prs)
+    if ($prs.Count -eq 0) { $res.Decision = 'keep: no PR'; return $res }
+    $open = @($prs | Where-Object { $_['state'] -eq 'open' })
+    if ($open.Count -gt 0) { $res.Pr = "$($open[0]['number'])"; $res.Decision = 'keep: open PR'; return $res }
+    $atTip = @($prs | Where-Object { $_['head']['sha'] -eq $Tip })
+    if ($atTip.Count -eq 0) { $res.Pr = "$($prs[0]['number'])"; $res.Decision = 'keep: tip moved'; return $res }
+    $pr = $atTip[0]
+    $res.Pr = "$($pr['number'])"
+    if (-not $pr['merged_at']) { $res.Decision = 'keep: PR closed unmerged'; return $res }
+    $res.Decision = 'reap'
+    return $res
+}
+
+$rows = New-Object System.Collections.Generic.List[object]
+$checkedOut = @{}
+foreach ($wt in $worktrees) {
+    $tip = $wt.Head
+    if ($wt.Branch) { $checkedOut[$wt.Branch] = $true }
+    $d = Get-Decision -Branch $wt.Branch -Tip $tip -Wt $wt
+    $rows.Add([pscustomobject]@{ Kind = 'worktree'; Name = if ($wt.Branch) { $wt.Branch } else { Split-Path -Leaf $wt.Path }; Path = $wt.Path; Branch = $wt.Branch; Sha = $tip; Pr = $d.Pr; Ignored = $d.Ignored; Decision = $d.Decision })
+}
+$refs = Invoke-GitText -Path $mainPath -GitArgs @('for-each-ref', 'refs/heads', '--format=%(refname:short) %(objectname)')
+foreach ($line in ($refs.Out -split "`n" | Where-Object { $_ })) {
+    $name, $sha = $line -split ' ', 2
+    if ($checkedOut.ContainsKey($name)) { continue }
+    $d = Get-Decision -Branch $name -Tip $sha -Wt $null
+    $rows.Add([pscustomobject]@{ Kind = 'branch'; Name = $name; Path = ''; Branch = $name; Sha = $sha; Pr = $d.Pr; Ignored = 0; Decision = $d.Decision })
+}
+
+function Write-ReapLog {
+    param([string]$Line)
+    $dir = Split-Path -Parent $LogPath
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+    Add-Content -LiteralPath $LogPath -Value ("{0} {1}" -f [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'), $Line)
+}
+
+if ($Execute) {
+    $done = 0
+    foreach ($row in $rows) {
+        if ($row.Decision -ne 'reap') { continue }
+        if ($done -ge $Limit) { $row.Decision = 'reap (over limit)'; continue }
+        # Re-check that the tip did not move since the decision (fail safe).
+        $now = Invoke-GitText -Path $mainPath -GitArgs @('rev-parse', "refs/heads/$($row.Branch)")
+        if ($now.Exit -ne 0 -or $now.Out -ne $row.Sha) { $row.Decision = 'keep: tip moved'; continue }
+        if ($row.Kind -eq 'worktree') {
+            if ($row.Ignored -gt 0) {
+                $ig = Invoke-GitText -Path $row.Path -GitArgs @('status', '--porcelain', '--ignored')
+                foreach ($l in ($ig.Out -split "`n" | Where-Object { $_ -like '!! *' })) { Write-Host "  ignored in $($row.Name): $($l.Substring(3))" }
+            }
+            $rm = Invoke-GitText -Path $mainPath -GitArgs @('worktree', 'remove', $row.Path)
+            if ($rm.Exit -ne 0) {
+                $row.Decision = 'failed: worktree remove'
+                Write-ReapLog "FAILED worktree remove branch=$($row.Branch) sha=$($row.Sha) pr=$($row.Pr) path=$($row.Path) git=$($rm.Out -replace '\s+', ' ')"
+                continue
+            }
+        }
+        $del = Invoke-GitText -Path $mainPath -GitArgs @('branch', '-D', $row.Branch)
+        if ($del.Exit -ne 0) {
+            $row.Decision = 'failed: branch delete'
+            Write-ReapLog "FAILED branch delete branch=$($row.Branch) sha=$($row.Sha) pr=$($row.Pr) git=$($del.Out -replace '\s+', ' ')"
+            continue
+        }
+        $row.Decision = 'reaped'
+        $done++
+        Write-ReapLog "REAPED $($row.Kind) branch=$($row.Branch) sha=$($row.Sha) pr=$($row.Pr) restore: git branch $($row.Branch) $($row.Sha)"
+    }
+}
+
+$rows | Format-Table Kind, Name, Pr, Ignored, Decision -AutoSize | Out-String -Width 220 | Write-Host
+Write-Host 'Decisions:'
+$rows | Group-Object Decision | Sort-Object Name | ForEach-Object { Write-Host ("  {0,-28} {1}" -f $_.Name, $_.Count) }
+Write-Host ("Mode: {0}" -f $(if ($Execute) { 'EXECUTE' } else { 'dry run (nothing deleted)' }))
+if ($OutJson) { $rows | ConvertTo-Json -Depth 4 -AsArray | Set-Content -LiteralPath $OutJson -Encoding utf8 }
+exit 0
