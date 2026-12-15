@@ -30,14 +30,14 @@ Always read the dry run first. `-Execute` is for the orchestrator only: the scri
 
 The refusal only checks paths (the current directory and the script's own location). It is a guard against accidents, not a security boundary: anyone who can run the script from outside `.claude/worktrees` can use `-Execute`.
 
-Other parameters: `-Repo` (default `dlrivada/Encina`), `-Root` (any path inside the repository), `-LogPath`, and `-OutJson` (writes the decisions as JSON). `-PrFixture`, `-PagesFixture` and `-AfterDecisionHook` exist only for the self-test: `-PrFixture` replaces the GitHub read with a JSON map per branch, `-PagesFixture` replaces the GraphQL calls with a JSON array of GraphQL pages, and `-AfterDecisionHook` dot-sources a script between the decisions and the `-Execute` loop to simulate a change of state. Do not use any of them outside the self-test.
+Other parameters: `-Repo` (default `dlrivada/Encina`), `-Root` (any path inside the repository), `-LogPath`, and `-OutJson` (writes the decisions as JSON). `-PrFixture`, `-PagesFixture` and `-AfterDecisionHook` exist only for the self-test: `-PrFixture` replaces the GitHub read with a JSON map per branch, `-PagesFixture` replaces the GraphQL calls with a JSON array of GraphQL pages, and `-AfterDecisionHook` dot-sources a script between the decisions and the `-Execute` loop to simulate a change of state. Do not use any of them outside the self-test. With `-Execute`, the three are refused (`REFUSED`, exit code 2) unless the repository carries the self-test's marker file (`reap-selftest-throwaway`) in its git directory; only the self-test's throwaway repository has it, so a fixture can never drive deletions in a real repository.
 
 ## How it reads GitHub
 
 The script never asks GitHub about one branch at a time. A per-branch lookup took about 1300 REST calls and exhausted the hourly quota, so it now:
 
 1. Reads every pull request of the repository once through GraphQL, 100 per page (about 50 calls), with the fields `number`, `state`, `headRefName`, `headRefOid`, `baseRefName`, `isCrossRepository` and `mergedAt`.
-2. Builds a branch to pull requests map locally and decides every worktree and branch from it. Pull requests from forks (`isCrossRepository`) are ignored.
+2. Builds a branch to pull requests map locally and decides every worktree and branch from it. Pull requests from forks (`isCrossRepository`) are ignored. GraphQL integer variables are passed to `gh` with `-F` and string variables with `-f`.
 3. With `-Execute`, confirms each candidate with one fresh GraphQL call right before its removal (see below).
 
 A failed call (each call is tried up to three times), an empty page before the end, or fewer nodes than `totalCount` means the read is UNKNOWN: every branch is kept as `keep: lookup failed`, never as `keep: no PR`.
@@ -51,10 +51,12 @@ A worktree or branch is **reaped** only when all of these hold:
 - A pull request of that branch, taken from the bulk GraphQL read, is merged (`mergedAt` set), its base is `main`, and its `headRefOid` equals the local branch tip, so the tip is exactly what was merged.
 - No open pull request of the branch exists.
 - The worktree is clean: no modified, staged or untracked file (`git status` runs with `--untracked-files=all`, so files inside untracked folders count), and no stash on the branch.
-- The worktree holds no unsaved worker output that git ignores: no file at all under `artifacts/issues` or `artifacts/decisions` (both folders, recursively; follow-up issue drafts nobody has opened and decision registers), and no `artifacts/local-ai/*.csv` ledger with rows beyond the header (the orchestrator copies those rows to the main checkout first).
+- The worktree holds no unsaved worker output that git ignores: no file at all under `artifacts/issues` or `artifacts/decisions` (both folders, recursively; follow-up issue drafts nobody has opened and decision registers), and no `artifacts/local-ai/<name>.csv` ledger with a row (any line after the header) that is missing from the main checkout's `artifacts/local-ai/<name>.csv` (the orchestrator copies those rows to the main checkout first; rows already copied do not block).
 - It is not the main checkout, the current session's worktree, a locked worktree, a `wia-<n>` audit worktree or a detached HEAD, and the branch is not `main` or `master`.
 
 The repository squash-merges, so a merged branch is never an ancestor of `origin/main` and `git branch -d` refuses every one. The script does not use `git branch -D`. It deletes the branch by compare-and-delete, `git update-ref -d refs/heads/<branch> <sha>`, which fails when the branch no longer points at the sha that was judged, and only after the check that the tip equals the merged `head.sha`. Because `update-ref` leaves the `[branch "<name>"]` config section behind, the script then removes it explicitly with `git config --remove-section branch.<name>`. The worktree is removed without `--force`.
+
+`update-ref -d`, unlike `branch -D`, does not refuse a branch that is checked out. So right before deleting the branch the script re-reads the worktree list and, when any worktree has the branch checked out (or the list cannot be read), keeps it as `keep: checked out in a worktree` and logs a `KEPT` line.
 
 The clean, stash, issue-file and ledger checks run twice: at decision time and again right before each removal, because the state can change in between. If the tip moved or a check now fails, the item is kept.
 
@@ -76,7 +78,8 @@ Anything else is kept, and the reason is printed. The script fails safe: when th
 | `keep: status failed` | `git status` failed in the worktree. |
 | `keep: dirty` | Modified, staged or untracked files. |
 | `keep: issue files` | Any file under `artifacts/issues` or `artifacts/decisions`. |
-| `keep: unmerged ledger rows (<file>)` | `artifacts/local-ai/<file>.csv` has rows beyond the header; copy them to the main checkout first. |
+| `keep: unmerged ledger rows (<file>)` | A row of the worktree's `artifacts/local-ai/<file>` is missing from the main checkout's file of the same name; copy the rows first. |
+| `keep: checked out in a worktree` | Right before the branch delete, a worktree (or an unreadable worktree list) still has the branch checked out. |
 | `keep: stash` | A stash exists on the branch. |
 | `keep: stash check failed` | `git stash list` failed, so the stash state is unknown. |
 | `keep: lookup failed` | The bulk pull request read failed or was incomplete (a failed call, an empty page before the end, fewer nodes than `totalCount`), so the state of every branch is unknown. |
