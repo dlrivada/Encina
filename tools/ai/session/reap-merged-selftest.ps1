@@ -46,11 +46,11 @@ try {
         $null = TGit $d @('add', '-A'); $null = TGit $d @('commit', '-m', $Name)
         $sha = TGit $d @('rev-parse', 'HEAD')
         switch ($Pr) {
-            'merged' { $prs[$Name] = @(@{ number = 1; state = 'closed'; merged_at = '2026-12-01T00:00:00Z'; head = @{ sha = $sha } }) }
-            'moved'  { $prs[$Name] = @(@{ number = 2; state = 'closed'; merged_at = '2026-12-01T00:00:00Z'; head = @{ sha = $sha } })
+            { $_ -in 'merged', 'stacked' } { $prs[$Name] = @(@{ number = 1; state = 'closed'; merged_at = '2026-12-01T00:00:00Z'; head = @{ sha = $sha }; base = @{ ref = $(if ($Pr -eq 'stacked') { 'feature-a' } else { 'main' }) } }) }
+            'moved'  { $prs[$Name] = @(@{ number = 2; state = 'closed'; merged_at = '2026-12-01T00:00:00Z'; head = @{ sha = $sha }; base = @{ ref = $(if ($Pr -eq 'stacked') { 'feature-a' } else { 'main' }) } })
                        Set-Content -LiteralPath (Join-Path $d 'more.txt') -Value 'x'; $null = TGit $d @('add', '-A'); $null = TGit $d @('commit', '-m', 'after merge') }
-            'open'   { $prs[$Name] = @(@{ number = 3; state = 'open'; merged_at = $null; head = @{ sha = $sha } }) }
-            'closed' { $prs[$Name] = @(@{ number = 4; state = 'closed'; merged_at = $null; head = @{ sha = $sha } }) }
+            'open'   { $prs[$Name] = @(@{ number = 3; state = 'open'; merged_at = $null; head = @{ sha = $sha }; base = @{ ref = $(if ($Pr -eq 'stacked') { 'feature-a' } else { 'main' }) } }) }
+            'closed' { $prs[$Name] = @(@{ number = 4; state = 'closed'; merged_at = $null; head = @{ sha = $sha }; base = @{ ref = $(if ($Pr -eq 'stacked') { 'feature-a' } else { 'main' }) } }) }
             'error'  { $prs[$Name] = 'error' }
             'none'   { }
         }
@@ -72,7 +72,10 @@ try {
     $null = New-Case 'wia-5'
     $iss = New-Case 'issue-files'; New-Item -ItemType Directory -Force -Path (Join-Path $iss 'artifacts\issues') | Out-Null
     Set-Content -LiteralPath (Join-Path $iss 'artifacts\issues\followup.md') -Value 'draft'
-    $stashd = New-Case 'stashed'; Add-Content -LiteralPath (Join-Path $stashd 'stashed.txt') -Value 'edit'; TGit $stashd @('stash')
+    $null = New-Case 'stacked-pr' 'stacked'
+    $dec = New-Case 'decisions'; New-Item -ItemType Directory -Force -Path (Join-Path $dec 'artifacts\decisions') | Out-Null
+    Set-Content -LiteralPath (Join-Path $dec 'artifacts\decisions\5.md') -Value 'register'
+    $stashd =New-Case 'stashed'; Add-Content -LiteralPath (Join-Path $stashd 'stashed.txt') -Value 'edit'; TGit $stashd @('stash')
     $det = New-Case 'detached-src'; TGit $det @('checkout', '--detach')
     $null = New-Case 'cwd-wt'
     $lockedFile = New-Case 'locked-file'
@@ -83,7 +86,7 @@ try {
         TGit $main @('worktree', 'add', $d, $b); Set-Content -LiteralPath (Join-Path $d "$b.txt") -Value $b
         TGit $d @('add', '-A'); TGit $d @('commit', '-m', $b); $sha = TGit $d @('rev-parse', 'HEAD')
         TGit $main @('worktree', 'remove', $d)
-        $prs[$b] = @(@{ number = 7; state = 'closed'; merged_at = '2026-12-01T00:00:00Z'; head = @{ sha = $(if ($b -eq 'branch-moved') { 'f' * 40 } else { $sha }) } })
+        $prs[$b] = @(@{ number = 7; state = 'closed'; merged_at = '2026-12-01T00:00:00Z'; head = @{ sha = $(if ($b -eq 'branch-moved') { 'f' * 40 } else { $sha }) }; base = @{ ref = 'main' } })
     }
 
     $fixture = Join-Path $tmp 'prs.json'
@@ -119,6 +122,8 @@ try {
     Assert-That ((Dec 'wia-5') -eq 'keep: audit worktree') 'wia- worktree: kept'
     Assert-That ((Dec 'issue-files') -eq 'keep: issue files') 'artifacts/issues/*.md present: kept'
     Assert-That ((Dec 'stashed') -eq 'keep: stash') 'stash on the branch: kept'
+    Assert-That ((Dec 'stacked-pr') -eq 'keep: PR base is not main') 'PR merged into another branch: kept'
+    Assert-That ((Dec 'decisions') -eq 'keep: issue files') 'artifacts/decisions content: kept'
     Assert-That ((Get-Rows | Where-Object { $_.Kind -eq 'worktree' -and $_.Path -like '*detached-src' }).Decision -eq 'keep: detached') 'detached HEAD: kept'
     Assert-That ((Get-Rows | Where-Object { $_.Kind -eq 'worktree' -and $_.Path -ieq $main }).Decision -eq 'keep: main checkout') 'main checkout: never touched'
     Assert-That ((Dec 'branch-merged') -eq 'reap') 'branch without worktree, merged: reap'
@@ -164,7 +169,7 @@ try {
     }
     Assert-That ((Branches) -notcontains 'branch-merged') 'branch without worktree reaped'
     Assert-That ($logText -match 'restore: git branch merged-a [0-9a-f]{40}' -or $logText -match 'restore: git branch merged-b [0-9a-f]{40}') 'log carries the restore command'
-    foreach ($n in 'tip-moved', 'dirty', 'staged', 'untracked', 'open-pr', 'closed-pr', 'no-pr', 'lookup-fail', 'locked', 'wia-5', 'issue-files', 'stashed', 'detached-src', 'branch-moved') {
+    foreach ($n in 'tip-moved', 'dirty', 'staged', 'untracked', 'open-pr', 'closed-pr', 'no-pr', 'lookup-fail', 'locked', 'wia-5', 'issue-files', 'stashed', 'detached-src', 'branch-moved', 'stacked-pr', 'decisions') {
         $kept = (Test-Path (Join-Path $wts $n)) -or ((Branches) -contains $n)
         Assert-That $kept "$n still present after -Execute"
     }

@@ -70,14 +70,17 @@ function Get-Decision {
         $lines = @($st.Out -split "`n" | Where-Object { $_ })
         $res.Ignored = @($lines | Where-Object { $_ -like '!! *' }).Count
         if (@($lines | Where-Object { $_ -notlike '!! *' }).Count -gt 0) { $res.Decision = 'keep: dirty'; return $res }
-        if (Test-Path -LiteralPath (Join-Path $Wt.Path 'artifacts\issues')) {
-            if (@(Get-ChildItem -LiteralPath (Join-Path $Wt.Path 'artifacts\issues') -Filter '*.md' -File -ErrorAction SilentlyContinue).Count -gt 0) {
+        # Ignored but unsaved worker output: follow-up issue drafts and decision registers.
+        foreach ($sub in 'artifacts\issues', 'artifacts\decisions') {
+            $dir = Join-Path $Wt.Path $sub
+            if ((Test-Path -LiteralPath $dir) -and @(Get-ChildItem -LiteralPath $dir -Recurse -File -ErrorAction SilentlyContinue).Count -gt 0) {
                 $res.Decision = 'keep: issue files'; return $res
             }
         }
     }
     $stash = Invoke-GitText -Path $mainPath -GitArgs @('stash', 'list', '--format=%gs')
-    if ($stash.Exit -eq 0 -and ($stash.Out -split "`n" | Where-Object { $_ -match "^(WIP on|On) $([regex]::Escape($Branch)):" })) {
+    if ($stash.Exit -ne 0) { $res.Decision = 'keep: stash check failed'; return $res }
+    if ($stash.Out -split "`n" | Where-Object { $_ -match "^(WIP on|On) $([regex]::Escape($Branch)):" }) {
         $res.Decision = 'keep: stash'; return $res
     }
 
@@ -87,7 +90,12 @@ function Get-Decision {
     if ($prs.Count -eq 0) { $res.Decision = 'keep: no PR'; return $res }
     $open = @($prs | Where-Object { $_['state'] -eq 'open' })
     if ($open.Count -gt 0) { $res.Pr = "$($open[0]['number'])"; $res.Decision = 'keep: open PR'; return $res }
-    $atTip = @($prs | Where-Object { $_['head']['sha'] -eq $Tip })
+    # A PR merged into another branch (stacked PR) never put its commits on the base branch.
+    $baseName = $BaseRef -replace '^origin/', ''
+    $atTip = @($prs | Where-Object { $_['head']['sha'] -eq $Tip -and $_['base']['ref'] -eq $baseName })
+    if ($atTip.Count -eq 0 -and @($prs | Where-Object { $_['head']['sha'] -eq $Tip }).Count -gt 0) {
+        $res.Pr = "$($prs[0]['number'])"; $res.Decision = 'keep: PR base is not main'; return $res
+    }
     if ($atTip.Count -eq 0) { $res.Pr = "$($prs[0]['number'])"; $res.Decision = 'keep: tip moved'; return $res }
     $pr = $atTip[0]
     $res.Pr = "$($pr['number'])"
@@ -114,9 +122,14 @@ foreach ($line in ($refs.Out -split "`n" | Where-Object { $_ })) {
 
 function Write-ReapLog {
     param([string]$Line)
-    $dir = Split-Path -Parent $LogPath
-    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
-    Add-Content -LiteralPath $LogPath -Value ("{0} {1}" -f [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'), $Line)
+    # A log failure must not abort after a deletion: the line goes to the console instead.
+    $stamped = "{0} {1}" -f [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'), $Line
+    try {
+        $dir = Split-Path -Parent $LogPath
+        if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+        Add-Content -LiteralPath $LogPath -Value $stamped
+    }
+    catch { Write-Host "LOG-FAILED $stamped" }
 }
 
 if ($Execute) {
