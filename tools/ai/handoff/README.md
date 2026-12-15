@@ -99,7 +99,7 @@ A run killed between the two moves (the process ended, the machine lost power) c
 
 ### Path containment
 
-The script checks that the output folder lies inside `artifacts/handoff` and that a state file or fragment inside the repository is git-ignored and untracked. The comparison of those paths ignores case on Windows and macOS and is case-sensitive on other systems (Linux). The `-CaseSensitivePaths` switch forces the case-sensitive comparison on any system; the self-test uses it.
+The script checks that the output folder lies inside `artifacts/handoff` and that a state file or fragment inside the repository is git-ignored and untracked. The comparison of those paths ignores case only on Windows and is case-sensitive on every other system, macOS included, because a macOS volume can be case-sensitive. On a case-insensitive macOS volume the effect is at most a refusal of a path typed with other capitals. The `-CaseSensitivePaths` switch forces the case-sensitive comparison on any system; the self-test uses it. The self-test also checks the default: a path typed with other capitals is accepted on Windows and refused elsewhere.
 
 ## Running the self-test
 
