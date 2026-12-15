@@ -1,0 +1,1 @@
+- Concurrent stream creation under conjoined event tenancy now returns `MartenErrorCodes.StreamAlreadyExists` instead of `marten.create_failed`: `StreamCollisionDetector` also recognises the conjoined stream primary key `pkey_mt_streams_tenant_id_id` (#4857).
