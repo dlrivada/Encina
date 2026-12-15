@@ -93,6 +93,69 @@ public sealed class ProviderParityTests
     }
 
     [Fact]
+    public void EveryPublicStoreInterface_IsInTheCatalogOrExcludedWithAReason()
+    {
+        var problems = ProviderParityCatalog.CheckStoreCoverage(
+            ProviderParityCatalog.DiscoverStoreInterfaces(),
+            ProviderParityCatalog.Items.Select(i => i.Name),
+            ProviderParityCatalog.ExcludedStores);
+
+        problems.ShouldBeEmpty(string.Join(Environment.NewLine, problems));
+    }
+
+    [Fact]
+    public void StoreDiscovery_SeesTheKnownStoreInterfaces()
+    {
+        var names = ProviderParityCatalog.DiscoverStoreInterfaces().Select(t => t.Name).ToList();
+
+        names.ShouldContain("IOutboxStore");
+        names.ShouldContain("IAuditLogStore");
+        names.ShouldContain("IShardDirectoryStore");
+    }
+
+    [Fact]
+    public void ExcludedStores_HaveAReasonEach()
+    {
+        ProviderParityCatalog.ExcludedStores.Values.ShouldAllBe(reason => !string.IsNullOrWhiteSpace(reason));
+    }
+
+    [Fact]
+    public void CheckStoreCoverage_ReportsAnInterfaceNobodyAccountedFor()
+    {
+        var problems = ProviderParityCatalog.CheckStoreCoverage([typeof(INewStore)], [], new Dictionary<string, string>());
+
+        problems.ShouldHaveSingleItem().ShouldContain("neither in the catalog nor in ExcludedStores");
+    }
+
+    [Fact]
+    public void CheckStoreCoverage_ReportsAStaleExclusion()
+    {
+        var excluded = new Dictionary<string, string> { ["IGoneStore"] = "reason" };
+
+        ProviderParityCatalog.CheckStoreCoverage([], [], excluded)
+            .ShouldHaveSingleItem().ShouldContain("no such public store interface");
+    }
+
+    [Fact]
+    public void CheckStoreCoverage_ReportsAnExclusionTheCatalogNowCovers()
+    {
+        var excluded = new Dictionary<string, string> { ["INewStore"] = "reason" };
+
+        ProviderParityCatalog.CheckStoreCoverage([typeof(INewStore)], ["INewStore"], excluded)
+            .ShouldHaveSingleItem().ShouldContain("the catalog covers it");
+    }
+
+    [Fact]
+    public void CheckStoreCoverage_IsEmptyWhenEveryInterfaceIsAccountedFor()
+    {
+        var excluded = new Dictionary<string, string> { ["INewStore"] = "reason" };
+
+        ProviderParityCatalog.CheckStoreCoverage([typeof(INewStore)], [], excluded).ShouldBeEmpty();
+    }
+
+    private interface INewStore;
+
+    [Fact]
     public void Unlisted_ReportsAGapThatTheFileDoesNotList()
     {
         var gap = new ParityCell("IOutboxStore", "ADO.MySQL", ProviderParityCatalog.Registration);

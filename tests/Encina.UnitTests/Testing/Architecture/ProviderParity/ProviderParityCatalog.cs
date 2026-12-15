@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 
 using Encina.DomainModeling;
+using Encina.DomainModeling.Auditing;
 using Encina.Messaging;
 using Encina.Messaging.Choreography;
 using Encina.Messaging.DeadLetter;
@@ -156,6 +157,7 @@ internal static class ProviderParityCatalog
                 o.UseSagas = true;
                 o.UseScheduling = true;
                 o.UseDeadLetterQueue = true;
+                o.UseAuditLogStore = true;
             }),
             s => Mongo.AddEncinaRepository<ParityOrder, Guid>(s, o =>
             {
@@ -180,6 +182,7 @@ internal static class ProviderParityCatalog
         Store<IDeadLetterStore>("IDeadLetterStore", "DeadLetterStoreContract"),
         Store<IRoutingSlipStore>("IRoutingSlipStore", null),
         Store<IChoreographyStateStore>("IChoreographyStateStore", null),
+        new("IAuditLogStore", typeof(IAuditLogStore), null, true, AllFamilies, MessagingRecipe, false, null),
         new("IBulkOperations", typeof(IBulkOperations<>), null, true, AllFamilies, BulkRecipe, false, null),
         new("IFunctionalRepository", typeof(IFunctionalRepository<,>), null, true, AllFamilies, RepositoryRecipe, false, null),
         new("IUnitOfWork", typeof(IUnitOfWork), null, true, AllFamilies, UnitOfWorkRecipe, false, null),
@@ -187,6 +190,63 @@ internal static class ProviderParityCatalog
         new("IShardedConnectionFactory", typeof(IShardedConnectionFactory), null, true, RelationalSql, ShardingRecipe, false, null),
         new("IShardedDatabaseHealthMonitor", typeof(IShardedDatabaseHealthMonitor), null, true, AllFamilies, ShardingRecipe, false, null),
     ];
+
+    /// <summary>
+    /// Public <c>I*Store</c> interfaces that are deliberately not in <see cref="Items"/>, each with its reason.
+    /// A new store interface must be added to the catalog or listed here; an entry that no longer matches an
+    /// interface, or that the catalog now covers, fails.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> ExcludedStores { get; } = new Dictionary<string, string>
+    {
+        ["IDelayedRetryStore"] = "No database provider package implements it; it is not part of the provider matrix.",
+        ["IMigrationHistoryStore"] = "Shard migration infrastructure, registered by AddEncina*ShardMigration; sharding parity is not in this matrix yet.",
+        ["IReferenceTableStateStore"] = "Sharding reference table state with an in-memory default only; not provider-dependent today.",
+        ["IReferenceTableStore"] = "Sharding reference tables, registered through the sharding recipes; sharding parity is not in this matrix yet.",
+        ["IReshardingStateStore"] = "Resharding state with no database provider implementation; not part of the provider matrix.",
+        ["IShardDirectoryStore"] = "Shard directory with an in-memory default and a caching decorator; no database provider implements it.",
+        ["ITierStore"] = "Time-based sharding tiers with an in-memory default; not provider-dependent today.",
+    };
+
+    /// <summary>The assemblies the catalog interfaces come from; their <c>I*Store</c> interfaces must be accounted for.</summary>
+    public static IEnumerable<Assembly> StoreSourceAssemblies() =>
+        Items.Where(i => i.Interface is not null).Select(i => i.Interface!.Assembly).Distinct();
+
+    /// <summary>The public <c>I*Store</c> interfaces of the source assemblies.</summary>
+    public static IReadOnlyList<Type> DiscoverStoreInterfaces() =>
+    [
+        .. StoreSourceAssemblies()
+            .SelectMany(a => a.GetExportedTypes())
+            .Where(t => t.IsInterface && Regex.IsMatch(t.Name, "^I\\w*Store$"))
+            .OrderBy(t => t.Name, StringComparer.Ordinal),
+    ];
+
+    /// <summary>Messages for discovered store interfaces nobody accounted for, and for stale exclusions.</summary>
+    public static IReadOnlyList<string> CheckStoreCoverage(
+        IEnumerable<Type> discovered,
+        IEnumerable<string> catalogued,
+        IReadOnlyDictionary<string, string> excluded)
+    {
+        var found = discovered.Select(t => t.Name).ToHashSet();
+        var known = catalogued.ToHashSet();
+        var problems = new List<string>();
+
+        problems.AddRange(found
+            .Where(n => !known.Contains(n) && !excluded.ContainsKey(n))
+            .Order(StringComparer.Ordinal)
+            .Select(n => $"{n}: a public store interface that is neither in the catalog nor in ExcludedStores; add it to ProviderParityCatalog.Items, or exclude it with a reason"));
+
+        problems.AddRange(excluded.Keys
+            .Where(n => !found.Contains(n))
+            .Order(StringComparer.Ordinal)
+            .Select(n => $"{n}: excluded but no such public store interface exists any more; remove it from ExcludedStores"));
+
+        problems.AddRange(excluded.Keys
+            .Where(known.Contains)
+            .Order(StringComparer.Ordinal)
+            .Select(n => $"{n}: excluded but the catalog covers it; remove it from ExcludedStores"));
+
+        return problems;
+    }
 
     private static ParityProvider Provider(
         string id,
@@ -215,6 +275,7 @@ internal static class ProviderParityCatalog
         config.UseSagas = true;
         config.UseScheduling = true;
         config.UseDeadLetterQueue = true;
+        config.UseAuditLogStore = true;
     }
 
     /// <summary>
