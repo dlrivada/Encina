@@ -18,6 +18,8 @@ For each interface of the catalog and each of the eight provider packages, the t
 | `registration` | Does the package's registration leave a service descriptor for the interface? | The package's `AddEncina*` calls run with every opt-in flag on; each recipe (messaging, repository, unit of work, bulk operations, sharding) runs on its own `ServiceCollection`, and no connection is opened |
 | `contract` | Is there a test class deriving the shared contract base of the store? | A scan of the source text of `tests/**/*.cs`, because the contract tests project cannot be reflected from the unit tests |
 
+A separate test makes sure the catalog itself is complete: every public store interface must be in the catalog or excluded with a reason (see [Add an interface to the catalog](#add-an-interface-to-the-catalog)).
+
 The check is structural only. Whether a store behaves correctly stays with the contract and integration tests.
 
 Only a store whose catalog item names a contract base class can pass the `contract` check. A store registered with `null` as its base has no shared contract yet, so every provider reports a `contract` gap for it, and each such gap is listed in the gap file with its issue until the base exists.
@@ -84,6 +86,16 @@ Store<IOutboxStore>("IOutboxStore", "OutboxStoreContract"),
 For any other interface use the `ParityItem` constructor. Its parameters, in order, are: `Name` (used in the gap file), `Interface` (open when generic), `PerPackageInterfaceName`, `CheckImplementation`, `Families`, `Recipe`, `IsStore` and `ContractBase`. `IsStore` turns the `contract` kind on; `CheckImplementation` turns the `implementation` kind on. The recipe is one of `messaging`, `repository`, `unit-of-work`, `bulk` and `sharding`; the `bulk` recipe calls `AddEncinaBulkOperations` when the package has it. An interface that each package defines for itself, such as `IEntityMapping`, passes a null `Interface` and its metadata name as `PerPackageInterfaceName`, and is not checked for an implementation.
 
 Then run the test. Every provider that lacks the new interface appears as a new gap: fix it or list it with its issue.
+
+A new store interface does not have to be added by hand to be noticed. `EveryPublicStoreInterface_IsInTheCatalogOrExcludedWithAReason` reflects over every public `I*Store` interface in the assemblies the catalog interfaces come from. Each one must be in `ProviderParityCatalog.Items` or in `ProviderParityCatalog.ExcludedStores`, a dictionary from the interface name to a one-line reason:
+
+```csharp
+["IDelayedRetryStore"] = "No database provider package implements it; it is not part of the provider matrix.",
+```
+
+So adding a store interface to `Encina.Messaging` fails the test until someone adds a catalog item or an exclusion with a reason. A stale exclusion also fails: an entry for an interface that no longer exists, or one the catalog now covers, has to be removed.
+
+`IAuditLogStore` is in the catalog and is registered by the `messaging` recipe because the recipe turns `UseAuditLogStore` on, like the other opt-in flags.
 
 A contract base named in the catalog must be declared as `abstract class <Name>` under `tests/`; a test guards against a renamed or deleted base that would otherwise read as "every provider lacks it".
 
