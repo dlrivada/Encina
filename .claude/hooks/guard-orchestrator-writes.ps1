@@ -173,6 +173,18 @@ try {
             }
             if ($null -ne $target -and -not $target.Dynamic) {
                 $n = Get-EvasionProgramName $target.V
+                if ($n -eq 'cmd') {
+                    # `Start-Process cmd -ArgumentList "/c","robocopy a b"`: the arguments are a cmd command line.
+                    for ($i = 0; $i -lt $Items.Count; $i++) {
+                        if (-not $Items[$i].Param -or $i + 1 -ge $Items.Count) { continue }
+                        $p = $Items[$i].V.Substring(1).ToLowerInvariant()
+                        if ($p.Length -ge 1 -and 'argumentlist'.StartsWith($p)) {
+                            $words = @($Items[$i + 1].V -split '[,\s]+' | Where-Object { $_ } | ForEach-Object { @{ V = $_; Param = $false; Dynamic = $false } })
+                            $inner = Get-EvasionFinding 'cmd' $words 'none'
+                            if ($null -ne $inner) { return New-EvasionFinding "Start-Process $($inner.What)" $inner.Instead }
+                        }
+                    }
+                }
                 if ($n -in 'robocopy', 'xcopy') { return New-EvasionFinding "Start-Process $n" $copyInstead }
                 if ($n -eq 'mklink') { return New-EvasionFinding 'Start-Process mklink' $linkInstead }
             }
@@ -223,6 +235,8 @@ try {
             # A quoted word that starts a PowerShell statement is a string expression, not a program.
             if ($k -eq 0 -and $tokens[0].Quoted -and -not $statementBash) { continue }
             $name = Get-EvasionProgramName $tokens[$k].Value
+            # `&robocopy a b`: the call operator glued to the name reads as one word.
+            if (-not $tokens[$k].Quoted -and $tokens[$k].Value -match '^&[^&]') { $name = Get-EvasionProgramName $tokens[$k].Value.Substring(1) }
             $items = [System.Collections.Generic.List[object]]::new()
             # `iex($x)` / `Invoke-Expression($x)` reads as one word: the name, then a parenthesised argument.
             $glued = if ($tokens[$k].Quoted) { $null } else { [regex]::Match($tokens[$k].Value, '^(?i)(?<n>iex|invoke-expression)(?<a>[^\w\-].*)$') }
