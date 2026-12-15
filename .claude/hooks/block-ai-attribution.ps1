@@ -47,7 +47,9 @@ try {
         }
     }
 
+    $startCwd = $cwd
     foreach ($tokens in $statements) {
+        if ($tokens[0].NewReading) { $cwd = $startCwd }
         $cwd = Update-WorkingDirectory $tokens $cwd
 
         # git [-C dir] [-c k=v] [--opt[=v]] ... commit
