@@ -732,10 +732,27 @@ $ps1Scripts['TypedArraySrc'] = "[string[]]`$a = '$main\artifacts\'`nSet-Content 
 $ps1Scripts['ExpChainCycleSrc'] = (@('$v0 = "x"', '$v0 = $v0 + "y"') + $expLines[1..($expLines.Count - 1)] -join "`n") + "`n"
 $ps1Scripts['ParamSpBlankLines'] = "param([string]`$Sp)`r`n# never under src/ or tests/`r`nSet-Content -Path `"`$Sp\out.json`" -Value 'y'`r`n" + ("`r`n" * 130000)
 $env:ENCINA_HOOK_TEST_OUT = "$main\artifacts\env-out.txt"
+# #3237: scripts for the evasion-construct cases (the text of the script is what the hook reads).
+$ps1Scripts['EvIexComputed'] = "`$x = 'Get-Date'`niex `$x`n"
+$ps1Scripts['EvRobocopy'] = "Write-Output 'copying'`nrobocopy a b /E`n"
+$ps1Scripts['EvXcopy'] = "if (`$true) { xcopy a b /s }`n"
+$ps1Scripts['EvMklink'] = "cmd /c mklink /d a b`n"
+$ps1Scripts['EvJunction'] = "New-Item -Typ Junction -Path 'a' -Value 'b'`n"
+$ps1Scripts['EvWrapped'] = "pwsh -NoProfile -Command 'robocopy a b'`n"
+$ps1Scripts['EvWords'] = "Write-Output 'robocopy xcopy mklink iex `$x'`n# robocopy a b`n`$h = @'`nxcopy a b`nNew-Item -ItemType Junction`n'@`niex 'Get-Date'`n'Get-Date' | iex`nSelect-String -Pattern 'robocopy|mklink' -Path 'x.txt'`n"
 $ps1ScriptPath = @{}
 foreach ($name in $ps1Scripts.Keys) {
     $ps1ScriptPath[$name] = Join-Path $work "ps1-$name.ps1"
     Set-Content -LiteralPath $ps1ScriptPath[$name] -Value $ps1Scripts[$name] -NoNewline
+}
+# #3237: the same evasion body as the hook suite at its real path under the fake checkout, as another sanctioned
+# script (tools/ai/*.ps1), and as a lookalike of the suite outside any checkout.
+$evSanctionedScript = Join-Path $main '.claude\hooks\tests\Test-Hooks.ps1'
+$evOtherSanctionedScript = Join-Path $main 'tools\ai\ev-3237-other.ps1'
+$evLookalikeScript = Join-Path $work '.claude\hooks\tests\Test-Hooks.ps1'
+foreach ($evFixture in $evSanctionedScript, $evOtherSanctionedScript, $evLookalikeScript) {
+    New-Item -ItemType Directory -Force (Split-Path -Parent $evFixture) | Out-Null
+    Set-Content -LiteralPath $evFixture -Value "New-Item -ItemType Junction -Path 'a' -Value 'b'`n" -NoNewline
 }
 
 # tool, tool_input, cwd, expected, label[, CLAUDE_PROJECT_DIR (default $main)[, environment overrides[, stdout regex]]]
@@ -1406,6 +1423,87 @@ $orchestratorCases = @(
     foreach ($realTool in 'tools\ai\priority\collect-issues.ps1', 'tools\ai\board\build-board-stats.ps1', 'tools\ai\board\reconcile-board.ps1', '.github\scripts\link-health-report.ps1', '.github\scripts\sonar-issues.ps1', '.github\scripts\crap-gate-selftest.ps1', 'tools\ai\priority\Test-Priority.ps1') {
         , @('PowerShell', @{ command = "pwsh -NoProfile -File '$(Join-Path $repo $realTool)'" }, $main, $null, 0, "main session (#2892): the real repository tool $($realTool.Replace('\', '/')) is allowed")
     }
+) + @(
+    # #3237 (maintainer decision 2026-11-05, option c): the evasion constructs no repository script uses are denied
+    # outright, as commands (never as words in a string, a comment or an argument); iex with a literal stays allowed.
+    foreach ($ev in @(
+            @('iex $x', 2, 'iex with a variable'),
+            @('Invoke-Expression $x', 2, 'Invoke-Expression with a variable'),
+            @('IEX $x', 2, 'IEX in capitals'),
+            @('Get-Content f | iex', 2, 'a computed value piped into iex'),
+            @('iex "$x"', 2, 'iex with an interpolated string'),
+            @('iex ($x)', 2, 'iex with a parenthesised expression'),
+            @('iex($x)', 2, 'iex glued to its parenthesis'),
+            @('Invoke-Expression($x)', 2, 'Invoke-Expression glued to its parenthesis'),
+            @('iex -Command $x', 2, 'iex -Command with a variable'),
+            @('robocopy a b /E', 2, 'robocopy'),
+            @('ROBOCOPY.EXE a b', 2, 'ROBOCOPY.EXE'),
+            @('C:\Windows\System32\robocopy.exe a b', 2, 'robocopy by full path'),
+            @("& 'robocopy' a b", 2, 'robocopy through the call operator with a literal'),
+            @('xcopy a b /s', 2, 'xcopy'),
+            @('xcopy.exe a b', 2, 'xcopy.exe'),
+            @('mklink /d a b', 2, 'mklink'),
+            @('cmd /c mklink /d a b', 2, 'cmd /c mklink'),
+            @('cmd.exe /c "cd x && mklink a b"', 2, 'cmd.exe /c with mklink after &&'),
+            @('cmd /c call mklink a b', 2, 'cmd /c call mklink'),
+            @('New-Item -ItemType Junction -Path a -Value b', 2, 'New-Item -ItemType Junction'),
+            @('ni a -ItemType SymbolicLink -Value b', 2, 'ni -ItemType SymbolicLink'),
+            @('ni a -It Junction -Value b', 2, 'ni -It Junction'),
+            @('ni a -Type Junction', 2, 'ni -Type Junction'),
+            @('ni a -Typ SymbolicLink', 2, 'ni -Typ SymbolicLink'),
+            @('ni a -Type:Junction', 2, 'ni -Type:Junction'),
+            @("ni a -ItemType 'junction'", 2, 'a quoted lower-case junction'),
+            @('pwsh -NoProfile -Command "robocopy a b"', 2, 'robocopy inside pwsh -Command'),
+            @('Start-Process robocopy -ArgumentList a', 2, 'Start-Process robocopy'),
+            @('&robocopy a b', 2, 'the call operator glued to robocopy'),
+            @('Start-Process cmd -ArgumentList "/c","robocopy a b"', 2, 'Start-Process cmd with a robocopy command line'),
+            @("Start-Process -FilePath cmd -ArgumentList '/c mklink a b'", 2, 'Start-Process -FilePath cmd with an mklink command line'),
+            @("Start-Process cmd -ArgumentList '/c echo robocopy'", 0, 'Start-Process cmd that only echoes the word'),
+            @('if ($ok) { robocopy a b }', 2, 'robocopy inside a block'),
+            @('git status; robocopy a b', 2, 'robocopy after another statement'),
+            @("iex 'Get-Date'", 0, 'iex with a quoted literal stays allowed'),
+            @('iex "Get-Date"', 0, 'iex with a double-quoted literal stays allowed'),
+            @("iex('Get-Date')", 0, 'iex glued to a literal stays allowed'),
+            @("'Get-Date' | iex", 0, 'a literal piped into iex stays allowed'),
+            @("git commit -m 'use robocopy, xcopy, mklink and iex `$x'", 0, 'the words in a commit message'),
+            @("git commit -m @'`nuse robocopy`nxcopy a b`n'@", 0, 'the words in a here-string commit message'),
+            @("gh issue comment 1 --body 'robocopy mklink iex `$x'", 0, 'the words in a gh body'),
+            @("Select-String -Pattern 'robocopy|xcopy|mklink|iex' -Path f", 0, 'the words in a Select-String pattern'),
+            @('Write-Output robocopy', 0, 'the word as an argument'),
+            @('# robocopy a b', 0, 'the words in a comment'),
+            @('"robocopy" | Out-Null', 0, 'a quoted word that starts a statement is a string'),
+            @('Get-Command robocopy', 0, 'Get-Command robocopy'),
+            @('cmd /c echo robocopy', 0, 'cmd /c echo robocopy'),
+            @('ni a -ItemType Directory', 0, 'New-Item -ItemType Directory'),
+            @('New-Item -ItemType File -Name robocopy.txt', 0, 'a file named robocopy.txt'),
+            @('.\tools\mklink.ps1 -x', 0, 'a script named mklink.ps1 is not the native tool')
+        )) { , @('PowerShell', @{ command = $ev[0] }, $main, $null, $ev[1], "main session (#3237): $($ev[2])") }
+    foreach ($ev in @(
+            @('robocopy a b', 2, 'Bash tool: robocopy'),
+            @("bash -c 'xcopy a b'", 2, 'Bash tool: xcopy inside bash -c'),
+            @('cmd //c mklink a b', 2, 'Bash tool: cmd //c mklink'),
+            @("git commit -m 'robocopy xcopy mklink'", 0, 'Bash tool: the words in a commit message'),
+            @("git commit -m `"`$(cat <<'EOF'`nfix robocopy`nxcopy a`nEOF`n)`"", 0, 'Bash tool: the words in a here-document commit message')
+        )) { , @('Bash', @{ command = $ev[0] }, $main, $null, $ev[1], "main session (#3237): $($ev[2])") }
+    , @('PowerShell', @{ command = 'robocopy a b' }, $main, 'a1b2', 0, 'issue-worker (#3237): the governed writing agents are exempt, as for every rule of this hook')
+    , @('PowerShell', @{ command = 'robocopy a b' }, $main, 'a1b2', 2, 'general-purpose subagent (#3237): an ungoverned caller is denied', 'general-purpose')
+    foreach ($ev in @(
+            @('EvIexComputed', 2, 'a script that runs iex on a variable'),
+            @('EvRobocopy', 2, 'a script that runs robocopy'),
+            @('EvXcopy', 2, 'a script that runs xcopy inside a block'),
+            @('EvMklink', 2, 'a script that runs cmd /c mklink'),
+            @('EvJunction', 2, 'a script that runs New-Item -Typ Junction'),
+            @('EvWrapped', 2, 'a script that runs robocopy inside pwsh -Command'),
+            @('EvWords', 0, 'a script that only names the constructs in strings, comments, a here-string and literal iex')
+        )) { , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath[$ev[0]])'" }, $main, $null, $ev[1], "main session (#3237): $($ev[2])") }
+    # Only the body of .claude/hooks/tests/Test-Hooks.ps1, accepted by Test-ScriptIsSanctioned at its real path, is
+    # exempt (the suite creates a junction in its #2234 test); the command line is never exempt, and neither is a
+    # copy elsewhere or any other sanctioned script.
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$evSanctionedScript'" }, $main, $null, 0, 'main session (#3237): the body of the hook suite may use a junction')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$evOtherSanctionedScript'" }, $main, $null, 2, 'main session (#3237): another sanctioned script (tools/ai) is scanned, so a new one cannot carry a junction')
+    , @('PowerShell', @{ command = 'ni a -i Junction -Value b' }, $main, $null, 2, 'main session (#3237): ni -i Junction (the shortest ItemType abbreviation)')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$evSanctionedScript'; robocopy a b" }, $main, $null, 2, 'main session (#3237): the command line next to a sanctioned script is never exempt')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$evLookalikeScript'" }, $main, $null, 2, 'main session (#3237): a copy of the body outside the repository is not exempt')
 )
 
 # require-specialists.ps1 (Stop gate) runs against a fake project with a real git worktree.

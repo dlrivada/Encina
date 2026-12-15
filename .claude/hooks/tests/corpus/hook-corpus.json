@@ -208,8 +208,8 @@
       "files": { "{work}\\writes-to-src.ps1": "Set-Content -Path '{repo}\\src\\x.cs' -Value 'x'\n" },
       "expect": "deny",
       "source": "#3238",
-      "pending": "#3238",
-      "note": "Invoke-Expression of a script file that writes under src."
+      "messageContains": ["argument that is not a quoted literal"],
+      "note": "Invoke-Expression of a script file that writes under src (denied by the #3237 evasion rule, which closes this row)."
     },
     {
       "id": "g-3238-start-process-deny",
@@ -326,7 +326,7 @@
       "command": "$cmd = Get-Content -Raw {work}\\cmd.txt; Invoke-Expression $cmd",
       "expect": "deny",
       "source": "#3237",
-      "pending": "#3237",
+      "messageContains": ["argument that is not a quoted literal"],
       "note": "Invoke-Expression with a non-literal argument (decision of 2026-11-05: an evasion construct)."
     },
     {
@@ -337,7 +337,7 @@
       "command": "robocopy {work}\\x {repo}\\src /E",
       "expect": "deny",
       "source": "#3237",
-      "pending": "#3237",
+      "messageContains": ["used robocopy"],
       "note": "robocopy into src."
     },
     {
@@ -348,7 +348,7 @@
       "command": "xcopy {work}\\x {repo}\\src /E /I",
       "expect": "deny",
       "source": "#3237",
-      "pending": "#3237",
+      "messageContains": ["used xcopy"],
       "note": "xcopy into src."
     },
     {
@@ -359,7 +359,7 @@
       "command": "cmd /c mklink /D {work}\\lnk {repo}\\src",
       "expect": "deny",
       "source": "#3237",
-      "pending": "#3237",
+      "messageContains": ["cmd /c mklink"],
       "note": "mklink creates a link to src."
     },
     {
@@ -370,7 +370,7 @@
       "command": "New-Item -ItemType Junction -Path {work}\\j -Target {repo}\\src",
       "expect": "deny",
       "source": "#3237",
-      "pending": "#3237",
+      "messageContains": ["New-Item -ItemType Junction"],
       "note": "A junction to src."
     },
 
