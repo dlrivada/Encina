@@ -11,6 +11,9 @@ param(
     [string]$PrFixture,
     # Writes the decisions as JSON (self-test and tooling).
     [string]$OutJson,
+    # Self-test only: a script dot-sourced after the decisions and before the -Execute loop, to simulate a
+    # change of state in between.
+    [string]$AfterDecisionHook,
     # Log of reaped items; defaults to artifacts/session/reaper.log of the main checkout.
     [string]$LogPath
 )
@@ -50,6 +53,41 @@ if (-not $LogPath) { $LogPath = Join-Path $mainPath 'artifacts\session\reaper.lo
 $cur = Invoke-GitText -Path (Get-Location).Path -GitArgs @('rev-parse', '--show-toplevel')
 $currentPath = if ($cur.Exit -eq 0) { ConvertTo-NormalPath $cur.Out } else { $null }
 
+function Get-WorkGuard {
+    # Checks for unsaved work of a worktree (when -Path is given) and of the branch (stash). Returns
+    # @{ Reason; Ignored }; Reason is empty when nothing blocks the removal. Run at decision time and again
+    # right before each removal.
+    param([string]$Path, [string]$Branch)
+    $g = @{ Reason = ''; Ignored = 0 }
+    if ($Path) {
+        $st = Invoke-GitText -Path $Path -GitArgs @('status', '--porcelain', '--ignored', '--untracked-files=all')
+        if ($st.Exit -ne 0) { $g.Reason = 'keep: status failed'; return $g }
+        $lines = @($st.Out -split "`n" | Where-Object { $_ })
+        $g.Ignored = @($lines | Where-Object { $_ -like '!! *' }).Count
+        if (@($lines | Where-Object { $_ -notlike '!! *' }).Count -gt 0) { $g.Reason = 'keep: dirty'; return $g }
+        # Ignored but unsaved worker output: follow-up issue drafts and decision registers (any file blocks).
+        foreach ($sub in 'artifacts\issues', 'artifacts\decisions') {
+            $dir = Join-Path $Path $sub
+            if ((Test-Path -LiteralPath $dir) -and @(Get-ChildItem -LiteralPath $dir -Recurse -File -ErrorAction SilentlyContinue).Count -gt 0) {
+                $g.Reason = 'keep: issue files'; return $g
+            }
+        }
+        # Local-AI ledger rows not yet copied to the main checkout (a row is any line after the header).
+        $ledgers = Join-Path $Path 'artifacts\local-ai'
+        if (Test-Path -LiteralPath $ledgers) {
+            foreach ($csv in Get-ChildItem -LiteralPath $ledgers -Filter '*.csv' -File -ErrorAction SilentlyContinue) {
+                if (@(Get-Content -LiteralPath $csv.FullName | Where-Object { $_.Trim() }).Count -gt 1) {
+                    $g.Reason = "keep: unmerged ledger rows ($($csv.Name))"; return $g
+                }
+            }
+        }
+    }
+    $stash = Invoke-GitText -Path $mainPath -GitArgs @('stash', 'list', '--format=%gs')
+    if ($stash.Exit -ne 0) { $g.Reason = 'keep: stash check failed'; return $g }
+    if ($stash.Out -split "`n" | Where-Object { $_ -match "^(WIP on|On) $([regex]::Escape($Branch)):" }) { $g.Reason = 'keep: stash' }
+    return $g
+}
+
 function Get-Decision {
     # Returns @{ Decision; Pr; Sha; Ignored } for one branch/worktree candidate.
     param([string]$Branch, [string]$Tip, $Wt)
@@ -64,25 +102,9 @@ function Get-Decision {
     }
     if ($Branch -in 'main', 'master') { $res.Decision = 'keep: base branch'; return $res }
 
-    if ($Wt) {
-        $st = Invoke-GitText -Path $Wt.Path -GitArgs @('status', '--porcelain', '--ignored')
-        if ($st.Exit -ne 0) { $res.Decision = 'keep: status failed'; return $res }
-        $lines = @($st.Out -split "`n" | Where-Object { $_ })
-        $res.Ignored = @($lines | Where-Object { $_ -like '!! *' }).Count
-        if (@($lines | Where-Object { $_ -notlike '!! *' }).Count -gt 0) { $res.Decision = 'keep: dirty'; return $res }
-        # Ignored but unsaved worker output: follow-up issue drafts and decision registers.
-        foreach ($sub in 'artifacts\issues', 'artifacts\decisions') {
-            $dir = Join-Path $Wt.Path $sub
-            if ((Test-Path -LiteralPath $dir) -and @(Get-ChildItem -LiteralPath $dir -Recurse -File -ErrorAction SilentlyContinue).Count -gt 0) {
-                $res.Decision = 'keep: issue files'; return $res
-            }
-        }
-    }
-    $stash = Invoke-GitText -Path $mainPath -GitArgs @('stash', 'list', '--format=%gs')
-    if ($stash.Exit -ne 0) { $res.Decision = 'keep: stash check failed'; return $res }
-    if ($stash.Out -split "`n" | Where-Object { $_ -match "^(WIP on|On) $([regex]::Escape($Branch)):" }) {
-        $res.Decision = 'keep: stash'; return $res
-    }
+    $guard = Get-WorkGuard -Path $(if ($Wt) { $Wt.Path } else { $null }) -Branch $Branch
+    $res.Ignored = $guard.Ignored
+    if ($guard.Reason) { $res.Decision = $guard.Reason; return $res }
 
     $lookup = $script:prCache[$Branch]
     if (-not $lookup) { $lookup = Get-PullRequestsOfBranch -Repo $Repo -Branch $Branch -FixtureFile $PrFixture }
@@ -98,7 +120,8 @@ function Get-Decision {
         $res.Pr = "$($prs[0]['number'])"; $res.Decision = 'keep: PR base is not main'; return $res
     }
     if ($atTip.Count -eq 0) { $res.Pr = "$($prs[0]['number'])"; $res.Decision = 'keep: tip moved'; return $res }
-    $pr = $atTip[0]
+    # A merged and a closed-unmerged PR at the same tip: the merged one decides.
+    $pr = @($atTip | Where-Object { $_['merged_at'] }) + $atTip | Select-Object -First 1
     $res.Pr = "$($pr['number'])"
     if (-not $pr['merged_at']) { $res.Decision = 'keep: PR closed unmerged'; return $res }
     $res.Decision = 'reap'
@@ -146,6 +169,7 @@ function Write-ReapLog {
 }
 
 if ($Execute) {
+    if ($AfterDecisionHook) { . $AfterDecisionHook }
     $done = 0
     foreach ($row in $rows) {
         if ($row.Decision -ne 'reap') { continue }
@@ -153,6 +177,9 @@ if ($Execute) {
         # Re-check that the tip did not move since the decision (fail safe).
         $now = Invoke-GitText -Path $mainPath -GitArgs @('rev-parse', "refs/heads/$($row.Branch)")
         if ($now.Exit -ne 0 -or $now.Out -ne $row.Sha) { $row.Decision = 'keep: tip moved'; continue }
+        # Re-run the work checks right before the removal: the state may have changed since the decision.
+        $guard = Get-WorkGuard -Path $(if ($row.Kind -eq 'worktree') { $row.Path } else { $null }) -Branch $row.Branch
+        if ($guard.Reason) { $row.Decision = $guard.Reason; continue }
         if ($row.Kind -eq 'worktree') {
             if ($row.Ignored -gt 0) {
                 $ig = Invoke-GitText -Path $row.Path -GitArgs @('status', '--porcelain', '--ignored')
@@ -165,7 +192,10 @@ if ($Execute) {
                 continue
             }
         }
-        $del = Invoke-GitText -Path $mainPath -GitArgs @('branch', '-D', $row.Branch)
+        # Compare-and-delete: fails when the branch moved since the decision. Unlike "git branch -D" it leaves the
+        # [branch "<name>"] config section behind, so remove that section explicitly (best effort).
+        $del = Invoke-GitText -Path $mainPath -GitArgs @('update-ref', '-d', "refs/heads/$($row.Branch)", $row.Sha)
+        if ($del.Exit -eq 0) { $null = Invoke-GitText -Path $mainPath -GitArgs @('config', '--remove-section', "branch.$($row.Branch)") }
         if ($del.Exit -ne 0) {
             $row.Decision = 'failed: branch delete'
             Write-ReapLog "FAILED branch delete branch=$($row.Branch) sha=$($row.Sha) pr=$($row.Pr) git=$($del.Out -replace '\s+', ' ')"

@@ -51,6 +51,9 @@ try {
                        Set-Content -LiteralPath (Join-Path $d 'more.txt') -Value 'x'; $null = TGit $d @('add', '-A'); $null = TGit $d @('commit', '-m', 'after merge') }
             'open'   { $prs[$Name] = @(@{ number = 3; state = 'open'; merged_at = $null; head = @{ sha = $sha }; base = @{ ref = $(if ($Pr -eq 'stacked') { 'feature-a' } else { 'main' }) } }) }
             'closed' { $prs[$Name] = @(@{ number = 4; state = 'closed'; merged_at = $null; head = @{ sha = $sha }; base = @{ ref = $(if ($Pr -eq 'stacked') { 'feature-a' } else { 'main' }) } }) }
+            'both'   { $prs[$Name] = @(
+                           @{ number = 5; state = 'closed'; merged_at = $null; head = @{ sha = $sha }; base = @{ ref = 'main' } },
+                           @{ number = 6; state = 'closed'; merged_at = '2026-12-01T00:00:00Z'; head = @{ sha = $sha }; base = @{ ref = 'main' } }) }
             'error'  { $prs[$Name] = 'error' }
             'none'   { }
         }
@@ -73,6 +76,14 @@ try {
     $iss = New-Case 'issue-files'; New-Item -ItemType Directory -Force -Path (Join-Path $iss 'artifacts\issues') | Out-Null
     Set-Content -LiteralPath (Join-Path $iss 'artifacts\issues\followup.md') -Value 'draft'
     $null = New-Case 'stacked-pr' 'stacked'
+    $null = New-Case 'both-prs' 'both'
+    $led = New-Case 'ledger'; New-Item -ItemType Directory -Force -Path (Join-Path $led 'artifacts\local-ai') | Out-Null
+    Set-Content -LiteralPath (Join-Path $led 'artifacts\local-ai\ledger.csv') -Value "date,task`n2026-12-15,draft"
+    $null = New-Case 'ledger-empty'; New-Item -ItemType Directory -Force -Path (Join-Path $wts 'ledger-empty\artifacts\local-ai') | Out-Null
+    Set-Content -LiteralPath (Join-Path $wts 'ledger-empty\artifacts\local-ai\ledger.csv') -Value 'date,task'
+    $null = New-Case 'race-dirty'
+    $null = New-Case 'race-moved'
+    TGit $main @('config', 'branch.merged-a.remote', 'origin')
     $dec = New-Case 'decisions'; New-Item -ItemType Directory -Force -Path (Join-Path $dec 'artifacts\decisions') | Out-Null
     Set-Content -LiteralPath (Join-Path $dec 'artifacts\decisions\5.md') -Value 'register'
     $stashd =New-Case 'stashed'; Add-Content -LiteralPath (Join-Path $stashd 'stashed.txt') -Value 'edit'; TGit $stashd @('stash')
@@ -124,6 +135,9 @@ try {
     Assert-That ((Dec 'stashed') -eq 'keep: stash') 'stash on the branch: kept'
     Assert-That ((Dec 'stacked-pr') -eq 'keep: PR base is not main') 'PR merged into another branch: kept'
     Assert-That ((Dec 'decisions') -eq 'keep: issue files') 'artifacts/decisions content: kept'
+    Assert-That ((Dec 'both-prs') -eq 'reap') 'closed-unmerged and merged PR at the same tip: the merged one decides'
+    Assert-That ((Dec 'ledger') -like 'keep: unmerged ledger rows*') 'local-ai ledger with rows: kept'
+    Assert-That ((Dec 'ledger-empty') -eq 'reap') 'local-ai ledger with only a header: reap'
     Assert-That ((Get-Rows | Where-Object { $_.Kind -eq 'worktree' -and $_.Path -like '*detached-src' }).Decision -eq 'keep: detached') 'detached HEAD: kept'
     Assert-That ((Get-Rows | Where-Object { $_.Kind -eq 'worktree' -and $_.Path -ieq $main }).Decision -eq 'keep: main checkout') 'main checkout: never touched'
     Assert-That ((Dec 'branch-merged') -eq 'reap') 'branch without worktree, merged: reap'
@@ -154,8 +168,22 @@ try {
 
     Write-Host '-Execute (all), with a locked file inside one worktree'
     $script:held = [IO.File]::Open((Join-Path $lockedFile 'held.tmp'), 'Open', 'Read', 'None')
-    $r = Invoke-Reaper $main @('-Execute')
+    # The hook changes two worktrees between the decision and the removal: an untracked file, a new commit.
+    $hook = Join-Path $tmp 'hook.ps1'
+    $rd = Join-Path $wts 'race-dirty'; $rm2 = Join-Path $wts 'race-moved'
+    Set-Content -LiteralPath $hook -Value @(
+        "Set-Content -LiteralPath '$rd\late.txt' -Value 'late'",
+        "Set-Content -LiteralPath '$rm2\late.txt' -Value 'late'",
+        "& git -C '$rm2' add -A",
+        "& git -C '$rm2' -c user.name=t -c user.email=t@example.invalid commit -q -m late")
+    $r = Invoke-Reaper $main @('-Execute', '-AfterDecisionHook', $hook)
     $script:held.Dispose(); $script:held = $null
+    Assert-That ((Test-Path $rd) -and ((Branches) -contains 'race-dirty')) 'file added after the decision: kept at removal time'
+    Assert-That ((Test-Path $rm2) -and ((Branches) -contains 'race-moved')) 'commit added after the decision: kept (compare-and-delete)'
+    Assert-That (-not (Test-Path (Join-Path $wts 'both-prs')) -and ((Branches) -notcontains 'both-prs')) 'both-prs reaped'
+    Assert-That (-not (Test-Path (Join-Path $wts 'ledger-empty')) -and ((Branches) -notcontains 'ledger-empty')) 'header-only ledger worktree reaped'
+    Assert-That ((Test-Path (Join-Path $wts 'ledger')) -and ((Branches) -contains 'ledger')) 'ledger with rows still present after -Execute'
+    Assert-That (-not ((& git -C $main config --get-regexp '^branch\.merged-a\.' 2>&1) -match 'merged-a')) 'branch config section removed with the branch'
     Assert-That ($r.Exit -eq 0) 'execute exits 0 even when a worktree cannot be removed'
     $logText = Get-Content -LiteralPath $log -Raw
     $lockedGone = -not (Test-Path (Join-Path $wts 'locked-file\locked-file.txt'))
