@@ -604,6 +604,7 @@ $spawnCases = @(
     # must not reach the two Opus specialists; the other targets keep today's behaviour.
     @('orchestrator', 'general-purpose', 'security-reviewer', 2, 'general-purpose caller: security-reviewer is blocked (#5158)'),
     @('orchestrator', 'general-purpose', 'design-architect', 2, 'general-purpose caller: design-architect is blocked (#5158)'),
+    @('orchestrator', 'general-purpose', 'researcher', 2, 'general-purpose caller: researcher is blocked (#5173)'),
     @('orchestrator', 'general-purpose', 'Explore', 0, 'general-purpose caller: Explore stays allowed through the fallback'),
     @('orchestrator', 'general-purpose', 'adversarial-reviewer', 0, 'general-purpose caller: adversarial-reviewer stays allowed through the fallback'),
     @('orchestrator', 'general-purpose', 'issue-worker', 0, 'general-purpose caller: issue-worker stays allowed through the fallback'),

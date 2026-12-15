@@ -85,8 +85,8 @@ try {
     # through the -Agent fallback below for the two Opus specialists: only the orchestrator spawns them. The main
     # session sends no agent_type and stays allowed.
     if (-not [string]::IsNullOrWhiteSpace($caller) -and -not $allowlists.ContainsKey($caller) -and
-        [string]$payload.tool_input.subagent_type -cin 'security-reviewer', 'design-architect') {
-        [Console]::Error.WriteLine("Blocked: a '$caller' subagent may not spawn '$($payload.tool_input.subagent_type)': only the orchestrator spawns the Opus specialists (#5158; .claude/agents/README.md, Delegation). Report the need to the orchestrator instead.")
+        [string]$payload.tool_input.subagent_type -cin 'security-reviewer', 'design-architect', 'researcher') {
+        [Console]::Error.WriteLine("Blocked: a '$caller' subagent may not spawn '$($payload.tool_input.subagent_type)': only the orchestrator spawns the Opus specialists and the researcher (#5158, #5173; .claude/agents/README.md, Delegation). Report the need to the orchestrator instead.")
         exit 2
     }
     if ([string]::IsNullOrWhiteSpace($caller) -or -not $allowlists.ContainsKey($caller)) { $caller = $Agent }

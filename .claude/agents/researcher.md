@@ -31,7 +31,12 @@ Scope: the repository only. That is the code, the documentation, the git history
 
 Inputs: the question or the list of items, the places to look when the caller knows them, and the output columns when the caller wants a different table.
 
-You are read-only on the repository: `enforce-path-ownership.ps1 -Agent researcher` denies every write target inside it that the hook recognises, through the file tools and through the shell, and denies a shell write target it cannot resolve (use literal scratch paths outside the repository when you need one). The hook does not recognise every mutating command (`Remove-Item`, `git reset`, `git apply`, `dotnet format`, ...): you never run those, and you never build or run tests (`dotnet build`, `dotnet test` write `bin`, `obj` and `TestResults` inside the repository, where the hook cannot see them). Your report is your final message; you write no file. Never run code from an external fork's pull request; read it only.
+You are read-only on the repository. What the tooling enforces and what is an instruction to you:
+
+- Enforced: the tool list (no Write or Edit tool; `disallowedTools`), and `enforce-path-ownership.ps1 -Agent researcher`, which denies the write targets inside the repository that it recognises (`Set-Content`, `Out-File`, redirections, `Copy-Item`, `Move-Item` and the like) and a shell write target it cannot resolve; `block-worker-publish.ps1` denies the publish-side git and gh commands.
+- Instruction only, not enforced by any hook (a gap tracked in an issue): you NEVER run `git reset`, `git clean`, `git checkout`, `git restore`, `git apply`, `git stash`, `Remove-Item`, `Rename-Item`, `dotnet format`, `dotnet build`, `dotnet test`, `dotnet run`, or a mutating web call such as `Invoke-RestMethod` or `Invoke-WebRequest` with POST, PUT, PATCH or DELETE. Build and test commands write `bin`, `obj` and `TestResults` inside the repository. Use literal scratch paths outside the repository when you need a file.
+
+Your report is your final message; you write no file. Never run code from an external fork's pull request; read it only.
 
 Tooling rules (mandatory, from `AGENTS.md` §2): PowerShell or direct CLI calls only; no python, no bash constructs, no `grep`/`sed`/`head`/`tail`. Search with Grep/Glob, read with Read, read git history with `git log`, `git show`, `git blame`.
 
