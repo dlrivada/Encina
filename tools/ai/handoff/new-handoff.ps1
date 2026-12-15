@@ -7,7 +7,7 @@
 #
 # Placeholders in handoff-template.md: {{name}} (values computed from the state) and {{include: key}} (the text
 # of a private fragment named in the state). Nothing else is evaluated, and included text is never re-scanned.
-# An existing output file is never overwritten unless -Force is given; -Force keeps a .bak copy of it.
+# An existing output file is never overwritten unless -Force is given; -Force copies it to the first free .bak, .bak1, .bak2, ... name.
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [Parameter(Mandatory)][string]$State,
