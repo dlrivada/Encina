@@ -69,6 +69,22 @@ try {
     Assert-That 'close-with-comment: comment first, then PATCH closed' ($r.Exit -eq 0 -and $r.Calls.Count -eq 2 -and $r.Calls[0] -like '*issues/12/comments*' -and $r.Calls[1] -like '*-X PATCH repos/dlrivada/Encina/issues/12 --input * BODY {"state":"closed"}') ($r.Calls -join ' | ')
     $r = Invoke-Post "-Action close-with-comment -Number 12 -BodyFile $b" 'issues/12/comments'
     Assert-That 'close-with-comment: a failed comment does not close' ($r.Exit -eq 1 -and $r.Calls.Count -eq 1) "$($r.Exit) $($r.Calls -join ' | ')"
+    $r = Invoke-Post "-Action close-with-comment -Number 12 -BodyFile $b" '-X PATCH'
+    Assert-That 'close-with-comment: a failed close says the comment WAS posted' ($r.Exit -eq 1 -and $r.Calls.Count -eq 2 -and $r.Text -match 'comment WAS posted' -and $r.Text -match 'exit 1') "$($r.Exit) $($r.Text)"
+    $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
+    $r = Invoke-Post "-Action comment -Number 12 -BodyFile $(ConvertTo-Literal (Join-Path $repoRoot 'AGENTS.md'))"
+    Assert-That 'refused: a tracked repository file as body file' ($r.Exit -eq 1 -and $r.Calls.Count -eq 0 -and $r.Text -match 'outside the repository') "$($r.Exit) $($r.Text)"
+    $r = Invoke-Post "-Action comment -Number 12 -BodyFile $(ConvertTo-Literal (Join-Path $repoRoot 'tools\ai\gh-post.ps1'))"
+    Assert-That 'refused: the script itself as body file' ($r.Exit -eq 1 -and $r.Calls.Count -eq 0) "$($r.Exit) $($r.Text)"
+    $artifacts = Join-Path $repoRoot 'artifacts\gh-post-selftest'
+    New-Item -ItemType Directory -Force $artifacts | Out-Null
+    try {
+        $inArtifacts = Join-Path $artifacts 'body.md'
+        [IO.File]::WriteAllText($inArtifacts, 'ok')
+        $r = Invoke-Post "-Action comment -Number 12 -BodyFile $(ConvertTo-Literal $inArtifacts)"
+        Assert-That 'a body file under artifacts/ is accepted' ($r.Exit -eq 0 -and $r.Calls.Count -eq 1) "$($r.Exit) $($r.Text)"
+    }
+    finally { Remove-Item -LiteralPath $artifacts -Recurse -Force -ErrorAction SilentlyContinue }
     $r = Invoke-Post "-Action comment -Number 12 -BodyFile $b" 'issues/12/comments'
     Assert-That 'a failed gh call exits 1' ($r.Exit -eq 1 -and $r.Text -match 'failed') $r.Text
 

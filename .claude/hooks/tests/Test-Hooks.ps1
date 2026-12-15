@@ -454,6 +454,30 @@ $publishAgentCases = @(
     @('pr-reviewer', 'Bash', 'git update-ref -d refs/tmp/x{,/../../heads/main}', 2, 'update-ref with Bash brace expansion is denied (#4967)'),
     @('pr-reviewer', 'PowerShell', 'git update-ref -d refs/tmp/x; git push', 2, 'git push after an allowed update-ref is denied (#4967)'),
 
+    # #5079: tools/ai/gh-post.ps1 is the orchestrator's script. The hook is wired only into the agents whose
+    # frontmatter names it; each of them is denied. The orchestrator is not scoped to this hook (its own guard,
+    # orchestrator-delegation-guard.ps1, allows the script in the cases of the orchestrator-mode block).
+    @('issue-worker', 'PowerShell', 'pwsh -File tools/ai/gh-post.ps1 -Action comment -Number 1 -BodyFile x.md', 2, 'issue-worker: gh-post.ps1 is denied (#5079)'),
+    @('mechanical-fixer', 'PowerShell', 'pwsh -File tools/ai/gh-post.ps1 -Action comment -Number 1 -BodyFile x.md', 2, 'mechanical-fixer: gh-post.ps1 is denied (#5079)'),
+    @('docs-writer', 'PowerShell', 'pwsh -File tools/ai/gh-post.ps1 -Action add-label -Number 1 -Label bug', 2, 'docs-writer: gh-post.ps1 is denied (#5079)'),
+    @('docs-reviewer', 'PowerShell', 'pwsh -File tools/ai/gh-post.ps1 -Action comment -Number 1 -BodyFile x.md', 2, 'docs-reviewer: gh-post.ps1 is denied (#5079)'),
+    @('site-steward', 'PowerShell', 'pwsh -File tools/ai/gh-post.ps1 -Action comment -Number 1 -BodyFile x.md', 2, 'site-steward: gh-post.ps1 is denied (#5079)'),
+    @('pr-reviewer', 'PowerShell', 'pwsh -File tools/ai/gh-post.ps1 -Action close-with-comment -Number 1 -BodyFile x.md', 2, 'pr-reviewer: gh-post.ps1 is denied (#5079)'),
+    @('decision-extractor', 'PowerShell', 'pwsh -File tools/ai/gh-post.ps1 -Action comment -Number 1 -BodyFile x.md', 2, 'decision-extractor: gh-post.ps1 is denied (#5079)'),
+    @('design-architect', 'PowerShell', 'pwsh -File tools/ai/gh-post.ps1 -Action comment -Number 1 -BodyFile x.md', 2, 'design-architect: gh-post.ps1 is denied (#5079)'),
+    @('security-reviewer', 'PowerShell', 'pwsh -File tools/ai/gh-post.ps1 -Action comment -Number 1 -BodyFile x.md', 2, 'security-reviewer: gh-post.ps1 is denied (#5079)'),
+    @('issue-archivist', 'PowerShell', 'pwsh -File tools/ai/gh-post.ps1 -Action comment -Number 1 -BodyFile x.md', 2, 'issue-archivist: gh-post.ps1 is denied (#5079)'),
+    @('issue-auditor', 'PowerShell', 'pwsh -File tools/ai/gh-post.ps1 -Action comment -Number 1 -BodyFile x.md', 2, 'issue-auditor: gh-post.ps1 is denied (#5079)'),
+    @('test-auditor', 'PowerShell', 'pwsh -File tools/ai/gh-post.ps1 -Action comment -Number 1 -BodyFile x.md', 2, 'test-auditor: gh-post.ps1 is denied (#5079)'),
+    @('audit-verifier', 'PowerShell', 'pwsh -File tools/ai/gh-post.ps1 -Action comment -Number 1 -BodyFile x.md', 2, 'audit-verifier: gh-post.ps1 is denied (#5079)'),
+    @('issue-worker', 'PowerShell', '& .\tools\ai\gh-post.ps1 -Action comment -Number 1 -BodyFile x.md', 2, 'gh-post.ps1 run with the call operator is denied (#5079)'),
+    @('issue-worker', 'PowerShell', 'pwsh -File D:\x\tools\ai\gh-post -Action comment -Number 1 -BodyFile x.md', 2, 'gh-post without the extension is denied (#5079)'),
+    @('issue-worker', 'Bash', 'pwsh -File tools/ai/gh-post.ps1 -Action comment -Number 1 -BodyFile x.md', 2, 'gh-post.ps1 through the Bash tool is denied (#5079)'),
+    @('issue-worker', 'PowerShell', 'pwsh -File tools/ai/gh-post-selftest.ps1', 0, 'gh-post-selftest.ps1 is not a false positive (#5079)'),
+    @('issue-worker', 'PowerShell', 'git add tools/ai/gh-post.ps1', 0, 'git add of gh-post.ps1 is not running it (#5079)'),
+    @('issue-worker', 'PowerShell', 'Get-Content tools/ai/gh-post.ps1', 0, 'reading gh-post.ps1 is allowed (#5079)'),
+    @('-', 'PowerShell', 'pwsh -File tools/ai/gh-post.ps1 -Action comment -Number 1 -BodyFile x.md', 2, 'no agent_type: the hook still denies gh-post.ps1 (#5079)'),
+
     @('pr-reviewer', 'PowerShell', $graphQlQuery, 0, 'pr-reviewer: graphql read query is allowed (#4967)'),
     @('adversarial-reviewer', 'PowerShell', $graphQlQuery, 0, 'adversarial-reviewer: graphql read query is allowed (#4967)'),
     @('docs-reviewer', 'PowerShell', 'gh api graphql --raw-field query=''query($n:Int!){repository(owner:"o",name:"r"){pullRequest(number:$n){id}}}'' -F n=1 -f owner=o --jq ''.data'' --paginate', 0, 'docs-reviewer: graphql query with literal variables and --jq is allowed (#4967)'),
@@ -6184,7 +6208,10 @@ The fluent builder chain described in the documentation is fictional. The parame
             @('PowerShell', @{ command = "Set-Content '$(Join-Path $repo 'artifacts\local-ai\briefs\x.md')' 'x'" }, 'Set-Content to artifacts\local-ai\briefs'),
             @('PowerShell', @{ command = 'gh issue close 1' }, 'gh issue close without a comment'),
             @('PowerShell', @{ command = "Set-Content '$tempTarget' 'x'" }, 'Set-Content to a temp path'),
-            @('PowerShell', @{ command = 'git status' }, 'git status')
+            @('PowerShell', @{ command = 'git status' }, 'git status'),
+            @('PowerShell', @{ command = 'pwsh -NoProfile -File tools/ai/gh-post.ps1 -Action comment -Number 5079 -BodyFile artifacts/x.md' }, 'gh-post.ps1 comment with literal arguments (#5079)'),
+            @('PowerShell', @{ command = 'pwsh -NoProfile -File tools/ai/gh-post.ps1 -Action add-label -Number 5079 -Label bug -WhatIf' }, 'gh-post.ps1 add-label (#5079)'),
+            @('PowerShell', @{ command = 'pwsh -NoProfile -File tools/ai/gh-post.ps1 -Action close-with-comment -Number 5079 -BodyFile artifacts/x.md' }, 'gh-post.ps1 close-with-comment (#5079)')
         )
         foreach ($c in $allowCases) {
             Invoke-HookCase $orchGuard (New-OrchPayload 'sess-marked' $c[0] $c[1] '') 0 "orchestrator mode: marked session, $($c[2]) is allowed"

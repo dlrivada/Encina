@@ -8,6 +8,9 @@
 # only parameters are an action, a positive issue/PR number, a body file and a label name. There are no
 # pass-through gh arguments. `add-label` only applies a label that already exists and refuses the labels the
 # repository reserves for the maintainer. `-WhatIf` prints the requests and sends nothing.
+# -BodyFile must live under artifacts/ of this checkout, under the temp folder, or outside this checkout and not
+# tracked by git; any other repository file is refused. When close-with-comment posts the comment and the close then
+# fails, the message says the comment was posted.
 # Exit code: 0 on success, 1 on a refused input or a failed gh call.
 
 [CmdletBinding(PositionalBinding = $false)]
@@ -34,6 +37,25 @@ function Stop-Post([string]$Message) {
     exit 1
 }
 
+function Test-UnderFolder([string]$Path, [string]$Folder) {
+    $prefix = [IO.Path]::GetFullPath($Folder).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+    return [IO.Path]::GetFullPath($Path).StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)
+}
+
+# A body file is accepted only when it lives under artifacts/ of this checkout, under the temp folder, or outside
+# this checkout and not tracked by the git repository that holds it (another worktree, the main checkout).
+function Test-BodyFileAllowed([string]$FullPath) {
+    $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
+    if (Test-UnderFolder $FullPath (Join-Path $repoRoot 'artifacts')) { return $true }
+    if (Test-UnderFolder $FullPath ([IO.Path]::GetTempPath())) { return $true }
+    if (Test-UnderFolder $FullPath $repoRoot) { return $false }
+    $global:LASTEXITCODE = 0
+    $null = & git -C ([IO.Path]::GetDirectoryName($FullPath)) ls-files --error-unmatch -- ([IO.Path]::GetFileName($FullPath)) 2>&1
+    $tracked = ($LASTEXITCODE -eq 0)
+    $global:LASTEXITCODE = 0
+    return -not $tracked
+}
+
 function Read-Body([string]$Path) {
     if ([string]::IsNullOrWhiteSpace($Path)) { Stop-Post '-BodyFile is required for this action.' }
     $provider = $null
@@ -42,6 +64,7 @@ function Read-Body([string]$Path) {
     catch { Stop-Post "the body file path is not valid: $Path" }
     # Env:, Variable: and the other providers are not files: reading one could post a secret.
     if ($provider.Name -ne 'FileSystem' -or -not [IO.File]::Exists($full)) { Stop-Post "the body file does not exist: $Path" }
+    if (-not (Test-BodyFileAllowed $full)) { Stop-Post "the body file must be outside the repository's tracked folders, under artifacts/ or under the temp folder, so a wrong path cannot publish a repository file: $Path" }
     $text = [IO.File]::ReadAllText($full)
     if ([string]::IsNullOrWhiteSpace($text)) { Stop-Post "the body file is empty: $Path" }
     if ($text.Length -gt $maxBodyLength) { Stop-Post "the body file is longer than $maxBodyLength characters: $Path" }
@@ -49,7 +72,7 @@ function Read-Body([string]$Path) {
 }
 
 # One REST call. $Body is sent as a JSON file (--input), never as gh arguments.
-function Invoke-Api([string]$Method, [string]$Path, $Body) {
+function Invoke-Api([string]$Method, [string]$Path, $Body, [string]$FailurePrefix = '') {
     $json = if ($null -ne $Body) { $Body | ConvertTo-Json -Compress -Depth 4 } else { $null }
     if ($WhatIf) {
         Write-Output "WHATIF $Method $Path"
@@ -66,7 +89,7 @@ function Invoke-Api([string]$Method, [string]$Path, $Body) {
         }
         $global:LASTEXITCODE = 0
         $response = & gh @arguments
-        if ($LASTEXITCODE -ne 0) { Stop-Post "gh api $Method $Path failed (exit $LASTEXITCODE): $response" }
+        if ($LASTEXITCODE -ne 0) { Stop-Post "${FailurePrefix}gh api $Method $Path failed (exit $LASTEXITCODE): $response" }
         Write-Output "OK $Method $Path"
     }
     finally {
@@ -97,5 +120,8 @@ if ($Action -ceq 'add-label') {
 if ($PSBoundParameters.ContainsKey('Label')) { Stop-Post "-Label does not apply to $Action." }
 $text = Read-Body $BodyFile
 Invoke-Api 'POST' "$issue/comments" @{ body = $text }
-if ($Action -ceq 'close-with-comment') { Invoke-Api 'PATCH' $issue @{ state = 'closed' } }
+if ($Action -ceq 'close-with-comment') {
+    # The comment is already public when this call fails: say so, so nobody posts it again.
+    Invoke-Api 'PATCH' $issue @{ state = 'closed' } "the comment WAS posted but closing #$Number FAILED (do not post the comment again, only close): "
+}
 exit 0
