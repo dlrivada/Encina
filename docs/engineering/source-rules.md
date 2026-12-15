@@ -8,7 +8,7 @@ nav_exclude: true
 
 This page is for contributors who changed `src/` and hit a source-rule failure, who want to burn the baseline down, or who want to add a rule. It lists the rules, how the baseline works and what to do in each case.
 
-The rules are an architecture test, not an analyzer: each one is a pure syntax check (Roslyn syntax trees, no compilation and no semantic model) over every `src/**/*.cs`. Nothing is shipped to users. The maintainer chose this shape on 2026-12-15 (decision D1, option B on #5166): a Roslyn-based architecture test with a baseline that only shrinks, not an analyzer project, and not part of `Encina.Analyzers` (#438).
+The rules are an architecture test, not an analyzer: each one is a pure syntax check (Roslyn syntax trees, no compilation and no semantic model) over every `src/**/*.cs`. Nothing is shipped to users. The maintainer chose this shape on 2026-12-15 (decision D1, option B on #5166): a Roslyn-based architecture test with a baseline that only shrinks (enforced by a per-rule ceiling), not an analyzer project, and not part of `Encina.Analyzers` (#438).
 
 ## Where the code is
 
@@ -18,7 +18,7 @@ Everything is under `tests/Encina.UnitTests/Testing/Architecture/SourceRules/`.
 |---|---|
 | `SourceRuleEngine.cs` | `ISourceRule`, `SourceViolation`, `SourceRuleEngine`, `SourceRuleBaseline` |
 | `CatchMustNotSwallowCancellationRule.cs` | Rule R1 |
-| `SourceRulesArchitectureTests.cs` | The tests over `src/` and the list of active rules (`Rules`) |
+| `SourceRulesArchitectureTests.cs` | The tests over `src/`, the list of active rules (`Rules`) and the per-rule ceilings (`Ceilings`) |
 | `SourceRuleEngineTests.cs` | Unit tests of the engine and of each rule |
 | `source-rules-baseline.json` | Known violations, to be burned down |
 
@@ -98,16 +98,21 @@ Known limits, because there is no semantic model:
 - The key is `Type.Method#fingerprint`. The fingerprint is the first 4 bytes of the SHA-256 of the catch clause's tokens, so it does not depend on line numbers, whitespace, comments or line endings. When one method holds identical text twice, the second gets a `~2` suffix (then `~3`).
 - Member names read `Type.Method`, `Type..ctor`, `Type.Prop.get`, `Type.Method.Local` (local function) and `Type.Method.<lambda>`.
 - To count the debt, count the entries of the rule in the file. This page never states the number.
+- Files under a `bin` or `obj` folder are skipped; the filter reads the path relative to the repository root, so the checkout's own location never matters.
 
-Three tests guard the baseline:
+The ceiling is a number per rule, in the `Ceilings` dictionary of `SourceRulesArchitectureTests`. It equals the number of baseline entries of that rule, and it is only ever lowered.
+
+Five tests guard the baseline and the scan:
 
 | Failure | Test | Meaning |
 |---|---|---|
 | A violation that is not in the baseline (reported as `file:line [rule] key`) | `Src_HasNoViolationOutsideTheBaseline` | New code breaks a rule. Fix it. |
 | A baseline entry with no violation (stale) | `Baseline_HasNoStaleEntry` | The violation was fixed or its catch changed. Remove the entry. |
 | The file is not sorted, has more than one line per file, or differs from what `Serialize` writes | `Baseline_FileIsInCanonicalForm` | Hand-edited baseline. Keep it in canonical form, or regenerate it with the helper below. |
+| The baseline count of a rule differs from its ceiling | `Baseline_CountEqualsTheCeiling` | An entry was added (fix the violation instead), or entries were removed and the ceiling was not lowered: set the ceiling in `Ceilings` to the new count in the same change. |
+| A scanned file has syntax errors (reported as `file:line id`) | `Src_HasNoSyntaxError` | The parser cannot read the file, so its violations would be silently hidden. Fix the syntax error. |
 
-The baseline only shrinks. Never add an entry to hide a violation; a baseline diff that adds a line is rejected in review.
+The baseline only shrinks, and the ceiling enforces it mechanically: adding an entry makes `Baseline_CountEqualsTheCeiling` fail, and removing entries makes the author lower the ceiling in the same pull request. Review no longer carries this alone. Never add an entry to hide a violation, and never raise a ceiling.
 
 ## How to burn the baseline down
 
@@ -121,6 +126,7 @@ The baseline only shrinks. Never add an entry to hide a violation; a baseline di
    ```
 
 3. Review `git diff` on the JSON file: it must only remove lines or entries.
+4. Lower the rule's number in `Ceilings` (`SourceRulesArchitectureTests`) to the new count of its entries in the file, in the same change.
 
 A catch that you edited but that is still a violation gets a new fingerprint, so it shows up as one stale entry plus one new violation. Fix the catch; do not regenerate to absorb it.
 
@@ -130,7 +136,8 @@ A catch that you edited but that is still a violation gets a new fingerprint, so
 2. Add the rule to the `Rules` array of `SourceRulesArchitectureTests`.
 3. Add cases to `SourceRuleEngineTests`: a violating case, a compliant case for each exclusion form, and the known limits.
 4. Regenerate the baseline with the environment variable above and review the diff.
-5. Add a section to this page under "Rules".
+5. Add the rule to `Ceilings` with its ceiling set to the measured count of its baseline entries.
+6. Add a section to this page under "Rules".
 
 One rule per pull request, within the size limits of `AGENTS.md` section 11. Planned as follow-up issues: R2 (ignored `Either` and `Task` results, [#5186](https://github.com/dlrivada/Encina/issues/5186)) and R3 (a fault mapped to `NotFound` or `AlreadyExists`, [#5187](https://github.com/dlrivada/Encina/issues/5187)).
 
