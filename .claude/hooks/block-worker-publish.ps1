@@ -29,7 +29,7 @@ $ErrorActionPreference = 'Stop'
 
 # Agent types whose `gh api graphql` READ queries are allowed (#4967): the read-only reviewers. The type is the
 # hook input's agent_type, compared case-sensitively; a missing type is denied.
-$graphQlReaders = @('pr-reviewer', 'adversarial-reviewer', 'docs-reviewer', 'security-reviewer')
+$graphQlReaders = @('pr-reviewer', 'adversarial-reviewer', 'docs-reviewer', 'security-reviewer', 'researcher')
 
 # #4967: the one allowed update-ref form, `git [-C <literal dir>]... update-ref -d refs/tmp/<name>`, which deletes
 # a temporary local ref. Everything the tokenizer cannot read literally is denied.

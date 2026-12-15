@@ -25,6 +25,8 @@
 #                     the orchestrator only (no worker may spawn it or security-reviewer, so Opus use stays the
 #                     orchestrator's decision). A subagent with no allowlist entry of its own (general-purpose, ...)
 #                     is denied both before it falls back to the orchestrator list; the main session stays allowed.
+#   researcher        empty (#5173): a read-only repository researcher on Sonnet; the orchestrator spawns it, no
+#                     worker does (it is not in any worker's list).
 #
 # The orchestrator (the main session) spawns the specialists and the read-only research agents. It may spawn
 # general-purpose for research: whether that agent only reads cannot be enforced here, but
@@ -56,7 +58,7 @@ try {
     $payload = Read-HookStdin | ConvertFrom-Json
 
     $allowlists = @{
-        'orchestrator'          = @('issue-worker', 'mechanical-fixer', 'docs-writer', 'docs-reviewer', 'adversarial-reviewer', 'ci-diagnoser', 'pr-watcher', 'site-steward', 'pr-reviewer', 'Explore', 'Plan', 'claude-code-guide', 'general-purpose', 'issue-archivist', 'issue-auditor', 'test-auditor', 'remediation-drafter', 'audit-verifier', 'local-ai-standin', 'decision-extractor', 'security-reviewer', 'design-architect')
+        'orchestrator'          = @('issue-worker', 'mechanical-fixer', 'docs-writer', 'docs-reviewer', 'adversarial-reviewer', 'ci-diagnoser', 'pr-watcher', 'site-steward', 'pr-reviewer', 'Explore', 'Plan', 'claude-code-guide', 'general-purpose', 'issue-archivist', 'issue-auditor', 'test-auditor', 'remediation-drafter', 'audit-verifier', 'local-ai-standin', 'decision-extractor', 'security-reviewer', 'design-architect', 'researcher')
         'issue-worker'          = @('ci-diagnoser', 'mechanical-fixer', 'Explore', 'adversarial-reviewer', 'docs-writer', 'docs-reviewer', 'local-ai-standin')
         'docs-writer'           = @('mechanical-fixer', 'docs-reviewer', 'Explore', 'local-ai-standin')
         'mechanical-fixer'      = @('ci-diagnoser', 'Explore')
@@ -75,6 +77,7 @@ try {
         'decision-extractor'    = @()
         'security-reviewer'     = @()
         'design-architect'      = @('Explore')
+        'researcher'            = @()
     }
 
     $caller = [string]$payload.agent_type
@@ -82,8 +85,8 @@ try {
     # through the -Agent fallback below for the two Opus specialists: only the orchestrator spawns them. The main
     # session sends no agent_type and stays allowed.
     if (-not [string]::IsNullOrWhiteSpace($caller) -and -not $allowlists.ContainsKey($caller) -and
-        [string]$payload.tool_input.subagent_type -cin 'security-reviewer', 'design-architect') {
-        [Console]::Error.WriteLine("Blocked: a '$caller' subagent may not spawn '$($payload.tool_input.subagent_type)': only the orchestrator spawns the Opus specialists (#5158; .claude/agents/README.md, Delegation). Report the need to the orchestrator instead.")
+        [string]$payload.tool_input.subagent_type -cin 'security-reviewer', 'design-architect', 'researcher') {
+        [Console]::Error.WriteLine("Blocked: a '$caller' subagent may not spawn '$($payload.tool_input.subagent_type)': only the orchestrator spawns the Opus specialists and the researcher (#5158, #5173; .claude/agents/README.md, Delegation). Report the need to the orchestrator instead.")
         exit 2
     }
     if ([string]::IsNullOrWhiteSpace($caller) -or -not $allowlists.ContainsKey($caller)) { $caller = $Agent }
