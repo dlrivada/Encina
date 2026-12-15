@@ -39,11 +39,12 @@ The exit code is 1 only when a check is `FAIL`, otherwise 0; it is 2 when the re
 | Check | What it reads | WARN / FAIL / UNKNOWN |
 | --- | --- | --- |
 | `watcher:<name>` | `artifacts/session/heartbeat/<name>.json`. Expected watchers: `watch-open-prs`, `watch-worktrees`; any other `*.json` heartbeat file, for example `watch-pr-events-<pr>`, is checked too. | A missing file, a dead process or a heartbeat older than 10 minutes is `FAIL` for an expected watcher and `WARN` for a per-pull-request one. An unreadable file, or a file without a pid, is `UNKNOWN`. The next command re-arms it, for example `pwsh -NoProfile -File tools/ai/watch-pr-events.ps1 -Pr <n>`. |
-| `main-checkout` | Local `main` against the remote `origin/main`. | `main` ahead is `FAIL`. Behind, a stale `origin/main` ref, not on `main`, or a dirty checkout is `WARN`. A remote that was not read adds an `UNKNOWN` note. |
+| `main-checkout` | The `HEAD` of the main checkout, not the local branch `main` (the main checkout works on a detached `HEAD` by design), against the remote `main` read by `git ls-remote`. | A detached `HEAD` at `origin/main` is `OK` even when the local branch `main` is behind. `HEAD` ahead of `origin/main` is `FAIL` when the checkout is on the branch `main` and `WARN` otherwise. `HEAD` behind, a stale `origin/main` ref, the checkout being on a named branch other than `main`, or any modified or untracked file other than the expected ones is `WARN`. Modified tracked files under `.claude/agents/lessons/` are expected and only mentioned. A remote that was not read adds an `UNKNOWN` note. The next command (`git fetch origin`, then `git merge --ff-only origin/main`) works on a detached `HEAD`. |
 | `priority-data` | `generatedAtUtc` of `artifacts/priority/scores.json`. | Older than 24 hours is `WARN`; unreadable is `UNKNOWN`. |
 | `board-snapshots` | The newest `artifacts/site-health/board-refresh-*` folder. | Older than 24 hours is `WARN`; none is `UNKNOWN`. |
 | `board-drift` | `tools/ai/board/reconcile-board.ps1 -DryRun`, run only with `-BoardCurrentDir` and `-BoardVersions` (an ArtifactData export of the board). | `DRIFT` lines are `WARN`. Without both parameters it is `UNKNOWN`, because a script cannot read the live board. |
-| `unpushed-branches`, `merged-worktrees` | Both come from one reaper dry run per check run. | A local branch with commits outside `origin/main` that is not on the remote (or is ahead of or diverged from its remote branch) and is not reapable is `WARN`; anything reapable is `WARN`. A reaper failure or a failed pull request lookup is `UNKNOWN`. |
+| `unpushed-branches` | Local branches not merged into `origin/main`, judged with the pull request read of the single reaper dry run. | Only branches checked out in a worktree, or whose last commit is newer than `-UnpushedDays` (14), and whose commits are reachable from no remote ref, are listed (newest first) and set the status (`WARN`). Branches reaped as merged are excluded. Older branches are only counted in the detail ("N older branch(es) ... not listed") and never change the status. The status is `UNKNOWN` when no branch is listed and a recent local-only branch could not be judged (the pull request read or git failed); when a branch is listed, such failures only add a "not judged" note. |
+| `merged-worktrees` | The same single reaper dry run (one bulk GraphQL read; its API calls are shown in the detail). | `WARN` when something can be reaped (the detail counts worktrees and branches), also noting worktrees kept for unsaved worker output (issue files or ledger rows). `UNKNOWN` when the reaper dry run failed, or when nothing can be reaped and the pull request read failed or was incomplete (with something reapable, a failed read only adds a "not judged" note). |
 
 Parameters:
 
@@ -58,6 +59,7 @@ Parameters:
 | `-BoardCurrentDir`, `-BoardVersions` | The board export and its versions sidecar, for `board-drift`. |
 | `-ReconcileScript`, `-ReapScript` | Override the board reconciler and the reaper (tests). |
 | `-RemoteTimeoutSeconds` | `20`, the `git ls-remote` timeout. |
+| `-UnpushedDays` | `14`. Unpushed branches are listed, and decide the status, only when checked out in a worktree or when their last commit is newer than this many days. |
 | `-OutJson` | Writes the rows as JSON. |
 | `-PrFixture`, `-NowUtc`, `-NoRemote` | Self-test only: a pull request fixture, a fixed clock, no `git ls-remote`. |
 
