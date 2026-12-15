@@ -1,6 +1,6 @@
 # tools/ai/session
 
-Scripts that keep the local repository tidy between orchestrator sessions (#5168). Today the folder has one job: remove the worktrees and local branches of pull requests that are already merged, without ever deleting work that is not merged.
+Scripts that keep the local repository tidy between orchestrator sessions (#5168). The folder has two jobs. The reaper removes the worktrees and local branches of pull requests that are already merged, without ever deleting work that is not merged. The session-start check (#5169) reports, read-only, what is dead, stale or behind.
 
 The workflow around these scripts (when to run them, the handoff) is described in the [session-cycle skill](../../../.claude/skills/session-cycle/SKILL.md).
 
@@ -11,8 +11,70 @@ The workflow around these scripts (when to run them, the handoff) is described i
 | `reap-merged.ps1` | The reaper. Decides, for every worktree and local branch, whether it is safe to delete, and deletes it only with `-Execute`. |
 | `_session-lib.ps1` | Shared helpers, dot-sourced by the reaper: git worktree parsing, the "is this path inside `.claude/worktrees`" test and the bulk pull request read (GitHub GraphQL, 100 per page) and the fresh per-pull-request confirmation. It is not run on its own. |
 | `reap-merged-selftest.ps1` | The self-test of the reaper. It builds throwaway repositories and checks every decision. |
+| `session-start-check.ps1` | The session-start check (#5169): one read-only command that says what is dead, stale or behind. |
+| `session-start-check-selftest.ps1` | The self-test of the check. It also covers the heartbeat helper and a real `watch-worktrees.ps1` run. |
+| `_heartbeat.ps1` | The heartbeat helper, dot-sourced by `tools/ai/watch-open-prs.ps1`, `watch-pr-events.ps1` and `watch-worktrees.ps1`. It is not run on its own. |
 
-Planned later additions, which do not exist yet: a session-start check (#5169) and a prompt generator (#5170). Do not rely on them.
+A prompt generator (#5170) is a planned later addition and does not exist yet. Do not rely on it.
+
+## Running the session-start check
+
+Run it from the main checkout.
+
+```powershell
+pwsh tools/ai/session/session-start-check.ps1
+```
+
+The check is read-only: it changes nothing and runs no fetch. It reads the remote with `git ls-remote` (no credential prompt, 20 second timeout). It prints one block per check: the check, its status, a detail, and a `next:` line with the next command to run.
+
+| Status | Meaning |
+| --- | --- |
+| `OK` | The check read its source and found nothing to do. |
+| `WARN` | Something needs attention. |
+| `FAIL` | Something that must run or be in sync does not. |
+| `UNKNOWN` | The check could not read its source. It is never reported as `OK`. |
+
+The exit code is 1 only when a check is `FAIL`, otherwise 0; it is 2 when the repository cannot be read.
+
+| Check | What it reads | WARN / FAIL / UNKNOWN |
+| --- | --- | --- |
+| `watcher:<name>` | `artifacts/session/heartbeat/<name>.json`. Expected watchers: `watch-open-prs`, `watch-worktrees`; any other `*.json` heartbeat file, for example `watch-pr-events-<pr>`, is checked too. | A missing file, a dead process or a heartbeat older than 10 minutes is `FAIL` for an expected watcher and `WARN` for a per-pull-request one. An unreadable file, or a file without a pid, is `UNKNOWN`. The next command re-arms it, for example `pwsh -NoProfile -File tools/ai/watch-pr-events.ps1 -Pr <n>`. |
+| `main-checkout` | Local `main` against the remote `origin/main`. | `main` ahead is `FAIL`. Behind, a stale `origin/main` ref, not on `main`, or a dirty checkout is `WARN`. A remote that was not read adds an `UNKNOWN` note. |
+| `priority-data` | `generatedAtUtc` of `artifacts/priority/scores.json`. | Older than 24 hours is `WARN`; unreadable is `UNKNOWN`. |
+| `board-snapshots` | The newest `artifacts/site-health/board-refresh-*` folder. | Older than 24 hours is `WARN`; none is `UNKNOWN`. |
+| `board-drift` | `tools/ai/board/reconcile-board.ps1 -DryRun`, run only with `-BoardCurrentDir` and `-BoardVersions` (an ArtifactData export of the board). | `DRIFT` lines are `WARN`. Without both parameters it is `UNKNOWN`, because a script cannot read the live board. |
+| `unpushed-branches`, `merged-worktrees` | Both come from one reaper dry run per check run. | A local branch with commits outside `origin/main` that is not on the remote (or is ahead of or diverged from its remote branch) and is not reapable is `WARN`; anything reapable is `WARN`. A reaper failure or a failed pull request lookup is `UNKNOWN`. |
+
+Parameters:
+
+| Parameter | Default and meaning |
+| --- | --- |
+| `-Repo`, `-Root` | `dlrivada/Encina`; any path inside the repository (the current directory). |
+| `-BaseRef` | `origin/main`. |
+| `-ExpectedWatchers` | The watchers that must run: `watch-open-prs` and `watch-worktrees`. A comma list is accepted. |
+| `-HeartbeatDir`, `-HeartbeatStaleMinutes` | The heartbeat folder of the main checkout; `10`. |
+| `-PriorityFile`, `-PriorityMaxAgeHours` | `artifacts/priority/scores.json`; `24`. |
+| `-BoardRefreshDir`, `-BoardMaxAgeHours` | `artifacts/site-health`; `24`. |
+| `-BoardCurrentDir`, `-BoardVersions` | The board export and its versions sidecar, for `board-drift`. |
+| `-ReconcileScript`, `-ReapScript` | Override the board reconciler and the reaper (tests). |
+| `-RemoteTimeoutSeconds` | `20`, the `git ls-remote` timeout. |
+| `-OutJson` | Writes the rows as JSON. |
+| `-PrFixture`, `-NowUtc`, `-NoRemote` | Self-test only: a pull request fixture, a fixed clock, no `git ls-remote`. |
+
+## Heartbeats
+
+Each long-running watcher writes `artifacts/session/heartbeat/<name>.json` in the main checkout, through `_heartbeat.ps1`, once per loop iteration: `watch-open-prs` and `watch-pr-events` every 60 seconds, `watch-worktrees` every 120 seconds (their default `-IntervalSeconds`; the 10 minute limit covers both, and `-HeartbeatStaleMinutes` must stay above any longer interval). The file holds:
+
+```json
+{ "name": "watch-worktrees", "pid": 1234, "startedUtc": "...", "heartbeatUtc": "..." }
+```
+
+- `watch-pr-events` runs one process per pull request, so its name is `watch-pr-events-<pr>`.
+- A normal stop (Ctrl+C, or for `watch-pr-events` also its pull request merged or closed) removes the file, but only if that process wrote it.
+- A watcher killed by the harness leaves the file. The check then reports it as dead (process gone) or stale, with the re-arm command.
+- A `-Once` run writes nothing. The watchers' output lines are unchanged.
+- `ENCINA_HEARTBEAT_DIR` overrides the folder (tests).
+- A watcher started before this change has no file and shows as not running until it is re-armed.
 
 ## Running the reaper
 
@@ -123,10 +185,13 @@ The worktree removal is logged at once (`REMOVED worktree ...`) and counts once 
 
 When `git worktree remove` fails (on Windows, usually a file lock), the script logs `FAILED worktree remove`, keeps the branch, continues and still exits 0. Remove that folder later by hand. Exit code 2 is only for a refused `-Execute` or an unusable repository.
 
-## Running the self-test
+## Running the self-tests
 
 ```powershell
+pwsh tools/ai/session/session-start-check-selftest.ps1
 pwsh tools/ai/session/reap-merged-selftest.ps1
 ```
 
-The test creates throwaway repositories under the temp folder, runs copies of the scripts there with fake pull request fixtures (no GitHub calls), and prints `SELFTEST PASSED` (exit 0) or `SELFTEST FAILED` (exit 1). It runs `-Execute` only against those throwaway repositories, never against the real one, and deletes them at the end.
+The session-start check test prints `SELFTEST PASSED` or `SELFTEST FAILED` (exit 0 or 1). It uses throwaway repositories and a stub of the board reconciler, needs no network, and compares `git status` and every file before and after a run to prove the check is read-only.
+
+The reaper test creates throwaway repositories under the temp folder, runs copies of the scripts there with fake pull request fixtures (no GitHub calls), and prints `SELFTEST PASSED` (exit 0) or `SELFTEST FAILED` (exit 1). It runs `-Execute` only against those throwaway repositories, never against the real one, and deletes them at the end.
