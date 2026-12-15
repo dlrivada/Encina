@@ -12,7 +12,7 @@ The hook `block-worker-publish.ps1` blocks a worker's `gh` and `git push` comman
 
 | Allowed inside `.claude/worktrees` | Why it is safe |
 | --- | --- |
-| `-WhatIf` | Only GitHub reads run; no GitHub write, no git write, no state or log write. |
+| `-WhatIf` | Only GitHub reads run: no GitHub write, no worktree, merge or branch creation, no state or log write. `git fetch` still runs in the train scripts, but it only updates remote-tracking refs. |
 | The self-test's fake `gh` | The call resolves to a PowerShell function and `GH_HOST` is the invalid host `selftest.invalid`, so nothing reaches GitHub. |
 
 Run the scripts from the main checkout.
@@ -40,7 +40,9 @@ Parameters that replace the fixed repository, base, ids, dates and paths of the 
 | `-MaxMinutes` | Time budget of the whole run (per PR for `merge-when-green`). | per script |
 | `-WhatIf` | Dry run, see [section 6](#6--whatif). | off |
 
-`merge-chain.ps1` only: `-Queue` and `-PlansQueue` take queue files, `-Status` prints the state of a run and exits, `-ExitWhenEmpty` ends the run when no unfinished line is left (otherwise it keeps waiting for new lines), `-RetryStopped` tries stopped items again. `merge-plans-queue.ps1 -Once` makes one pass and exits. `-Queue` is required for `merge-chain.ps1` unless `-Status` is given. The chain gives each PR at most 360 minutes, runs the `-PlansQueue` pass after each PR and whenever the main queue is empty. `build-merge-train.ps1 -WorktreeRoot` defaults to `<repo top level>/.claude/worktrees`. For `land-merge-train.ps1`, `-Base` is the `origin/main` sha the train was built on (the build log prints its first 9 characters, which git accepts as a prefix).
+`merge-chain.ps1` only: `-Queue` and `-PlansQueue` take queue files, `-Status` prints the state of a run and exits, `-ExitWhenEmpty` ends the run when no unfinished line is left (otherwise it keeps waiting for new lines), `-RetryStopped` tries stopped items again. `merge-plans-queue.ps1 -Once` makes one pass and exits. `-Queue` is required for `merge-chain.ps1` unless `-Status` is given. The chain gives each PR at most 360 minutes, runs the `-PlansQueue` pass after each PR and whenever the main queue is empty. `build-merge-train.ps1 -WorktreeRoot` defaults to `<repo top level>/.claude/worktrees`. For `land-merge-train.ps1`, `-Base` is the `origin/main` sha the train was built on (the build log prints its first 9 characters, which git accepts as a prefix). It must be a lowercase hex commit sha of 7 to 40 characters and an ancestor of both the train and `origin/main`; otherwise the landing stops.
+
+The chain continues with the next queue line after an item that stopped. Put the lines in an order where that is safe (a PR must not depend on an earlier one that may stop), or stop the chain yourself when an item stops.
 
 Exit codes:
 
@@ -100,7 +102,7 @@ The decision for one PR is made on the exact reviewed head, in this order. The f
 | `ci-result` is not successful | Stop |
 | Plans queue: `Analyze` not success or skipped yet | Wait |
 | Plans queue: files answer failed or empty | Wait (5 in a row: stop) |
-| Plans queue: a file outside `docs/plans/` | Stop |
+| Plans queue: a file outside `docs/plans/` (a renamed file counts both its new and its old path) | Stop |
 | Compare with main failed or unparsable (single PR and chain) | Wait (5 in a row: stop) |
 | Behind main, and main moved outside `-AllowedOnMain` (single PR and chain) | Update the branch, see below |
 | Review-thread query failed, or fewer threads read than `totalCount` | Wait (5 in a row: stop) |
@@ -117,7 +119,7 @@ Other details:
 - Review threads are read page by page with a cursor, and check runs and PR files are paged too. A count that does not reach `totalCount` (or `total_count`) fails closed.
 - The train mode (`land-merge-train.ps1`) skips the compare-with-main step, because the train's own CI covered the combination; it checks main's movement itself (see [section 5](#5-the-state-file)).
 - Update with main (`update-branch`): the call is pinned to the reviewed head and is accepted only if the new head is a merge commit whose first parent is the reviewed head and whose second parent is on the base branch. At most 5 updates per PR. The plans queue never updates.
-- The merge call counts as success only when GitHub answers `merged: true`.
+- The merge call counts as success only when the call succeeded and its answer text contains `"merged": true` (the text is matched, not parsed as JSON, because error output may be mixed into it).
 
 ## 5. The state file
 
@@ -126,13 +128,16 @@ Other details:
 ```json
 {
   "version": 1,
+  "context": "chain",
   "startedUtc": "2026-12-14T20:00:00.0000000Z",
   "heartbeatUtc": "2026-12-14T20:03:30.0000000Z",
   "endedUtc": null,
   "pid": 12345,
-  "items": [ { "pr": 5159, "head": "<40 hex>", "state": "merged", "atUtc": "2026-12-14T20:01:10.0000000Z" } ]
+  "items": [ { "pr": 5159, "head": "<40 hex>", "prefix": "a1b2c3d4e", "state": "merged", "atUtc": "2026-12-14T20:01:10.0000000Z" } ]
 }
 ```
+
+The `context` field names the job the file belongs to: `chain`, `plans`, `wg` (`merge-when-green`) or `land:<name>:<runId>:<base>` (a landing). A state file of another context is refused with an error, so a reused file can never count as a resume of another job. Each item carries `prefix`, the queue prefix it was read from. There is one item per PR and prefix; its `head` is updated when `update-branch` moves the head, so the item stays findable.
 
 | Item state | Meaning |
 | --- | --- |
@@ -152,6 +157,7 @@ Behaviour to know:
 - A second start is refused while another live process owns the file (its pid is alive, the run has not ended and the heartbeat is under 10 minutes old); under `-WhatIf` this check is skipped.
 - An unreadable or wrong-version state file stops the run with an error and is never overwritten.
 - `land-merge-train.ps1` on resume (when some item is already `merged`) allows main to differ in the files the train itself touches, because the PRs already landed changed main. It also verifies every PR that is not yet merged again in full, even a `stopped` one.
+- Before it merges anything, `land-merge-train.ps1` requires: the CI run `-RunId` is completed and successful on the train head, and the train head itself has a successful `ci-result` and no failed check (a green run of some other workflow is not enough).
 - At the end of a landing, main's tree must equal the train's tree, apart from `-AllowedOnMain`; otherwise the script reports "LANDED but main differs from the tested tree".
 
 State, queue and log files belong under `artifacts/` (for example `artifacts/merge/`), which is git-ignored. Never commit them.
