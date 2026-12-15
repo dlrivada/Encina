@@ -798,7 +798,7 @@ function Get-IdRanges([string]$Text) {
     $out = [System.Collections.Generic.List[object]]::new()
     foreach ($m in [regex]::Matches($Text, $IdRangePattern)) {
         $a = [int]$m.Groups[1].Value; $b = [int]$m.Groups[2].Value
-        if ($a -le $b -and ($b - $a + 1) -lt $MaxClaimWidth) { $out.Add([pscustomobject]@{ Min = $a; Max = $b }) }
+        if ($a -le $b -and ($b - $a + 1) -lt $MaxClaimWidth) { $out.Add([pscustomobject]@{ Min = $a; Max = $b; End = $m.Index + $m.Length }) }
     }
     return $out
 }
@@ -813,7 +813,11 @@ function Get-EventIdClaims([string[]]$Lines) {
         if ($t -match '^#{1,3}\s') { $inSection = ($t -match '^###\s*Event\s*ID\s*Allocation'); $col = -1; continue }
         if ($t -notmatch '^\s*\|') { $col = -1 }
         if ($t -match '^\s*(?:[-*+]\s+)?\**\s*Event ?ID ranges?\s*\**\s*:') {
-            foreach ($r in (Get-IdRanges $t)) { $claims.Add([pscustomobject]@{ Min = $r.Min; Max = $r.Max; Line = $i + 1; Existing = ($t -match $ExistingRangeMarker) }) }
+            # The marker counts only right after the range ('EventId range: 10900-10949 (existing)'), not anywhere
+            # on the line.
+            foreach ($r in (Get-IdRanges $t)) {
+                $claims.Add([pscustomobject]@{ Min = $r.Min; Max = $r.Max; Line = $i + 1; Existing = ($t.Substring($r.End) -match "^\s*[\(\[,;:–—-]*\s*\**\s*$ExistingRangeMarker") })
+            }
             continue
         }
         if (-not $inSection -or $t -notmatch '^\s*\|') { continue }
@@ -842,14 +846,19 @@ function Get-RegistryRanges {
     if (Test-Path -LiteralPath $page) {
         foreach ($line in (Get-Content -LiteralPath $page -Encoding utf8)) {
             $m = [regex]::Match($line, '^\|\s*(\d{5,6})\s*[-–]\s*(\d{5,6})\s*\|\s*([^|]*?)\s*\|\s*([^|]*?)\s*\|\s*(reserved|registered)\s*\|\s*$')
-            if ($m.Success) { $list.Add([pscustomobject]@{ Min = [int]$m.Groups[1].Value; Max = [int]$m.Groups[2].Value; Owner = $m.Groups[4].Value; Status = $m.Groups[5].Value; Source = 'registry page' }) }
+            if ($m.Success) {
+                # The package names of the Owner cell ('#4007 DomainModelingRepository (CM-2)'): the words that are not
+                # an issue number, a parenthesised tag or a filler word.
+                $names = @(([regex]::Replace($m.Groups[4].Value, '#\d+|\([^)]*\)', ' ') -split '[^A-Za-z0-9.]+') | Where-Object { $_.Length -ge 3 -and $_ -notmatch '^(?i:reserved|registered|plan|the|and|for)$' })
+                $list.Add([pscustomobject]@{ Min = [int]$m.Groups[1].Value; Max = [int]$m.Groups[2].Value; Owner = $m.Groups[4].Value; Status = $m.Groups[5].Value; Source = 'registry page'; Names = $names })
+            }
         }
     }
     $cs = Join-Path $repoRoot 'src/Encina/Diagnostics/EventIdRanges.cs'
     if (Test-Path -LiteralPath $cs) {
         foreach ($line in (Get-Content -LiteralPath $cs -Encoding utf8)) {
-            $m = [regex]::Match($line, '\bMax\)\s+\w+\s*=\s*\((\d{5,6}),\s*(\d{5,6})\)')
-            if ($m.Success) { $list.Add([pscustomobject]@{ Min = [int]$m.Groups[1].Value; Max = [int]$m.Groups[2].Value; Owner = 'EventIdRanges.cs'; Status = 'registered'; Source = 'EventIdRanges.cs' }) }
+            $m = [regex]::Match($line, '\bMax\)\s+(\w+)\s*=\s*\((\d{5,6}),\s*(\d{5,6})\)')
+            if ($m.Success) { $list.Add([pscustomobject]@{ Min = [int]$m.Groups[2].Value; Max = [int]$m.Groups[3].Value; Owner = 'EventIdRanges.cs'; Status = 'registered'; Source = 'EventIdRanges.cs'; Names = @($m.Groups[1].Value) }) }
         }
     }
     $script:RegistryRanges = $list
@@ -865,8 +874,9 @@ function Get-OtherPlanClaims {
         # Fenced lines are blanked, as for the plan under review: an example in a code block is not a claim.
         $otherPlan = ConvertTo-PlanLines @(Get-Content -LiteralPath $f.FullName -Encoding utf8)
         $otherLines = @($otherPlan | ForEach-Object { $_ } | ForEach-Object { if ($_.Kind -eq 'text') { $_.Text } else { '' } })
+        $otherParents = Get-PlanParents $otherLines
         foreach ($c in @(Get-EventIdClaims $otherLines)) {
-            $all.Add([pscustomobject]@{ Plan = $f.Name; Issue = $issue; Min = $c.Min; Max = $c.Max; Line = $c.Line; Existing = $c.Existing })
+            $all.Add([pscustomobject]@{ Plan = $f.Name; Issue = $issue; Parents = @($otherParents); Min = $c.Min; Max = $c.Max; Line = $c.Line; Existing = $c.Existing })
         }
     }
     $script:OtherPlanClaims = $all
@@ -895,10 +905,22 @@ function Test-OwnedByPlan([string]$Owner, [string]$FileName) {
 function Get-PlanParents([string[]]$Lines) {
     $parents = [System.Collections.Generic.List[string]]::new()
     foreach ($t in $Lines) {
-        $m = [regex]::Match($t, '^\s*(?:[-*+>]\s*)*\**\s*(?:Parent(?:\s+issue)?\s*\**\s*:|Part\s+of\s*:?)\s*\**\s*((?:#\d+[\s,;/&]*(?:and\s+)?)+)')
+        $m = [regex]::Match($t, '^\s*(?:[-*+>]\s*)*\**\s*(?:Parent(?:\s+issue)?\s*\**\s*:|Part\s+of\s*:?)\s*\**\s*((?:\[?#\d+\]?(?:\([^)]*\))?[\s,;/&]*(?:and\s+)?)+)')
         if ($m.Success) { foreach ($n in [regex]::Matches($m.Groups[1].Value, '#(\d+)')) { $parents.Add($n.Groups[1].Value) } }
     }
     return , $parents
+}
+
+# True when the plan (its text with every non-alphanumeric character removed) names a package of the registry row;
+# a row with no package name accepts every plan.
+function Test-PlanNamesRowPackage([string]$PlanNorm, $Row) {
+    $names = @($Row.Names)
+    if ($names.Count -eq 0 -or $null -eq $names[0]) { return $true }
+    foreach ($n in $names) {
+        $k = $n -replace '[^A-Za-z0-9]', ''
+        if ($k -ne '' -and $PlanNorm.IndexOf($k, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true }
+    }
+    return $false
 }
 
 # A reserved row owned by a parent issue of the plan (the plan of a sub-issue claims its own slice of that block).
@@ -916,15 +938,20 @@ function Test-PlanEventIds($L, [string]$FileName) {
     $registry = Get-RegistryRanges
     $others = Get-OtherPlanClaims
     $parents = Get-PlanParents $lines
+    $planNorm = ($lines -join ' ') -replace '[^A-Za-z0-9]', ''
     foreach ($c in $claims) {
         $range = "$($c.Min)-$($c.Max)"
-        if ($c.Existing -and @($registry | Where-Object { $_.Status -eq 'registered' -and $_.Min -le $c.Min -and $c.Max -le $_.Max }).Count -gt 0) { continue }
+        # An 'existing' claim is accepted inside a registered row only when the plan also names a package of that row
+        # (a row without a package name accepts it): 'existing' cannot launder somebody else's block.
+        if ($c.Existing -and @($registry | Where-Object { $_.Status -eq 'registered' -and $_.Min -le $c.Min -and $c.Max -le $_.Max -and (Test-PlanNamesRowPackage $planNorm $_) }).Count -gt 0) { continue }
         $hit = $registry | Where-Object { (Test-RangeOverlap $c.Min $c.Max $_.Min $_.Max) -and -not (Test-OwnedByPlan $_.Owner $FileName) -and -not ((Test-OwnedByParent $_.Owner $parents) -and $c.Min -ge $_.Min -and $c.Max -le $_.Max) } | Select-Object -First 1
         if ($null -ne $hit) {
             $gaps.Add((New-Gap 'eventid-claimed' $c.Line "EventId range $range overlaps $($hit.Min)-$($hit.Max) ($($hit.Status), owner '$($hit.Owner)', $($hit.Source)); take the next free slot of the area (docs/engineering/eventid-block-registry.md, 'How to add a block'), mark the row 'existing' for a range this plan's package already owns, or, for a slice of a block reserved by the parent issue, declare it on its own line ('Parent: #N' or 'Part of #N') and keep the claim inside that row"))
             continue
         }
-        $other = $others | Where-Object { $_.Plan -ne $FileName -and $_.Issue -ne $issue -and -not $_.Existing -and (Test-RangeClash $c.Min $c.Max $_.Min $_.Max) } | Select-Object -First 1
+        # A sub-plan takes its range from its parent's: the claims of a declared parent, and of a plan that declares this
+        # plan's issue as its parent, are not collisions.
+        $other = $others | Where-Object { $_.Plan -ne $FileName -and $_.Issue -ne $issue -and $parents -notcontains $_.Issue -and @($_.Parents) -notcontains $issue -and -not $_.Existing -and (Test-RangeClash $c.Min $c.Max $_.Min $_.Max) } | Select-Object -First 1
         if ($null -ne $other) {
             $gaps.Add((New-Gap 'eventid-claimed' $c.Line "EventId range $range overlaps $($other.Min)-$($other.Max), which $($other.Plan) claims (line $($other.Line)); take the next free slot of the area"))
         }
@@ -1478,8 +1505,27 @@ function Invoke-SelfTest {
     $units += @{ Name = 'the same claim without a declared parent is taken'; Ok = ((& $eventGaps @() '90100-90149') -eq 1) }
     $units += @{ Name = 'a claim of another parent is taken'; Ok = ((& $eventGaps @('Parent: #4008') '90100-90149') -eq 1) }
     $units += @{ Name = 'a claim that leaves the parent row is taken'; Ok = ((& $eventGaps @('Parent: #4007') '90980-91029') -eq 1) }
+    # The repository's real parent forms.
+    $units += @{ Name = 'the linked, bold and plain parent forms are read'; Ok = (((Get-PlanParents @('> **Parent**: [#1244](https://example.test/issues/1244), plan `x`', '**Parent**: #5', 'Part of [#7](https://example.test/issues/7)', '- Parent: #8 and #9')) -join ',') -eq '1244,5,7,8,9') }
+    # A sub-plan takes its range from its parent's (and the parent from none of its sub-plans').
+    $script:RegistryRanges = @()
+    $script:OtherPlanClaims = @([pscustomobject]@{ Plan = 'p-implementation-plan-4007.md'; Issue = '4007'; Parents = @(); Min = 90100; Max = 90149; Line = 1; Existing = $false })
+    $units += @{ Name = 'a range claimed by another plan clashes'; Ok = ((& $eventGaps @() '90100-90149') -eq 1) }
+    $units += @{ Name = 'the claim of the declared parent plan is not a collision'; Ok = ((& $eventGaps @('Parent: #4007') '90100-90149') -eq 0) }
+    $script:OtherPlanClaims = @([pscustomobject]@{ Plan = 'q-implementation-plan-6000.md'; Issue = '6000'; Parents = @('5555'); Min = 90100; Max = 90149; Line = 1; Existing = $false })
+    $units += @{ Name = 'the claim of a plan that declares this plan as its parent is not a collision'; Ok = ((& $eventGaps @() '90100-90149') -eq 0) }
+    # An existing claim needs the registered row's package named by the plan.
+    $script:OtherPlanClaims = @()
+    $script:RegistryRanges = @([pscustomobject]@{ Min = 95000; Max = 95999; Owner = '#4007 Encina.Foo'; Status = 'registered'; Source = 'registry page'; Names = @('Encina.Foo') })
+    $units += @{ Name = 'an existing claim in a registered row is accepted when the plan names its package'; Ok = ((& $eventGaps @('Package Encina.Foo') '95000-95049 (existing)') -eq 0) }
+    $units += @{ Name = 'an existing claim in a registered row of another package is taken'; Ok = ((& $eventGaps @() '95000-95049 (existing)') -eq 1) }
     $script:RegistryRanges = $savedRegistry
     $script:OtherPlanClaims = $savedOthers
+    # The marker of the line form counts only right after the range.
+    $lineExisting = { param([string]$Line) $c = @(Get-EventIdClaims @($Line)); return ($c.Count -eq 1 -and $c[0].Existing) }
+    $units += @{ Name = 'the line form: the marker right after the range marks it'; Ok = (& $lineExisting 'EventId range: 10900-10949 (existing)') }
+    $units += @{ Name = 'the line form: the word later on the line does not'; Ok = -not (& $lineExisting 'EventId range: 10900-10949, replaces the existing logger') }
+    $units += @{ Name = 'the line form: the word before the range does not'; Ok = -not (& $lineExisting 'EventId range: existing note, new 10900-10949') }
     # The existing marker (F): in the range cell, or as the whole text of a cell, never inside a note.
     $existing = {
         param([string]$Row)
