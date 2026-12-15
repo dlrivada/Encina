@@ -20,7 +20,9 @@ param(
     [int]$ThrottleLimit = 6,
     [switch]$Quiet,
     # Judges every row as if it were not pending (PASS or FAIL only): how an author measures a new row on a base.
-    [switch]$MeasurePending
+    [switch]$MeasurePending,
+    # Also prints the hook message of every passing row: where an author finds the fragment for messageContains.
+    [switch]$ShowMessage
 )
 
 $ErrorActionPreference = 'Stop'
@@ -51,13 +53,18 @@ function Test-CorpusRow($Row) {
         if ($key -in $names -and $null -ne $Row.$key -and @($Row.$key | Where-Object { $_ -isnot [string] -or [string]::IsNullOrEmpty($_) }).Count -gt 0) { $problems.Add("'$key' must be a string or a list of non-empty strings") }
     }
     if ('files' -in $names -and $null -ne $Row.files -and $Row.files -isnot [System.Management.Automation.PSCustomObject]) { $problems.Add("'files' must be an object of file name to content") }
+    elseif ('files' -in $names -and $null -ne $Row.files) {
+        foreach ($name in @($Row.files.PSObject.Properties.Name)) { if ($name -notmatch '^\{work\}[\\/]' -or $name -match '\.\.') { $problems.Add("'files' key '$name' must start with {work}\ and contain no '..'") } }
+    }
+    # A deny row that is not pending must name the rule that denies it (a fragment of the real message).
+    if ('expect' -in $names -and $Row.expect -eq 'deny' -and ('pending' -notin $names -or $null -eq $Row.pending) -and ('messageContains' -notin $names -or @($Row.messageContains).Count -eq 0)) { $problems.Add("a deny row without pending needs 'messageContains' (a fragment of the rule's message)") }
     if ('repeat' -in $names -and $null -ne $Row.repeat -and ($Row.repeat -isnot [System.Management.Automation.PSCustomObject] -or $Row.repeat.text -isnot [string] -or ($Row.repeat.count -isnot [int] -and $Row.repeat.count -isnot [long]))) { $problems.Add("'repeat' must be { text, count }") }
     return , $problems
 }
 
 # Runs one row; returns an object { Id; Status; Detail }. Self-contained (it runs in a parallel runspace).
 $runRow = {
-    param($Row, [string]$Repo, [string]$HooksPath, [string]$WorkRoot, [string]$StateRoot, [string]$Session, [string[]]$AgentParameterHooks, [bool]$MeasurePending)
+    param($Row, [string]$Repo, [string]$HooksPath, [string]$WorkRoot, [string]$StateRoot, [string]$Session, [string[]]$AgentParameterHooks, [bool]$MeasurePending, [bool]$ShowMessage)
 
     $rowWork = Join-Path $WorkRoot $Row.id
     New-Item -ItemType Directory -Force $rowWork | Out-Null
@@ -65,7 +72,8 @@ $runRow = {
 
     if ($Row.PSObject.Properties.Name -contains 'files' -and $null -ne $Row.files) {
         foreach ($file in $Row.files.PSObject.Properties) {
-            $target = & $expand $file.Name
+            $target = [IO.Path]::GetFullPath((& $expand $file.Name))
+            if (-not $target.StartsWith($rowWork + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { throw [System.InvalidOperationException]::new('a files target is outside {work}') }
             New-Item -ItemType Directory -Force (Split-Path -Parent $target) | Out-Null
             [IO.File]::WriteAllText($target, (& $expand ([string]$file.Value)), [Text.UTF8Encoding]::new($false))
         }
@@ -104,6 +112,11 @@ $runRow = {
     $wanted = if ($Row.expect -eq 'deny') { 2 } else { 0 }
     $problems = [System.Collections.Generic.List[string]]::new()
     if ($code -ne $wanted) { $problems.Add("exit $code, expected $wanted ($($Row.expect))") }
+    # A hook that crashes before or outside its try block writes to stderr and exits non-zero or 0; one that fails
+    # inside it exits 0 silently (no hook is changed here, see the liveness check). Any stderr on an allow is a failure.
+    if ($Row.expect -eq 'allow' -and -not [string]::IsNullOrWhiteSpace($stderrTask.Result)) { $problems.Add('stderr output on an allow (an internal error of the hook?)') }
+    # Any deny must name its rule: the budget and internal-error denials are never the expected reason.
+    if ($Row.expect -eq 'deny' -and $message.IndexOf('analysis budget exceeded', [StringComparison]::OrdinalIgnoreCase) -ge 0) { $problems.Add('denied by the analysis budget, not by a rule') }
     if ($Row.PSObject.Properties.Name -contains 'messageContains') {
         foreach ($text in @($Row.messageContains)) { if ($message.IndexOf($text, [StringComparison]::OrdinalIgnoreCase) -lt 0) { $problems.Add("message lacks '$text'") } }
     }
@@ -113,7 +126,7 @@ $runRow = {
     $met = $problems.Count -eq 0
     $pending = $Row.PSObject.Properties.Name -contains 'pending' -and $null -ne $Row.pending -and -not $MeasurePending
     $status = if ($pending) { if ($met) { 'XPASS' } else { 'XFAIL' } } else { if ($met) { 'PASS' } else { 'FAIL' } }
-    $detail = if ($status -eq 'XPASS') { "the hook now decides as expected: delete pending '$($Row.pending)' from the row" } elseif ($met) { '' } else { ($problems -join '; ') + " | output: " + ($message.Trim() -replace '\s+', ' ').Substring(0, [Math]::Min(300, ($message.Trim() -replace '\s+', ' ').Length)) }
+    $detail = if ($status -eq 'XPASS') { "the hook now decides as expected: delete pending '$($Row.pending)' from the row" } elseif ($met) { if ($ShowMessage) { 'message: ' + ($message.Trim() -replace '\s+', ' ') } else { '' } } else { ($problems -join '; ') + " | output: " + ($message.Trim() -replace '\s+', ' ').Substring(0, [Math]::Min(300, ($message.Trim() -replace '\s+', ' ').Length)) }
     return [pscustomobject]@{ Id = $Row.id; Status = $status; Detail = $detail }
 }
 
@@ -150,6 +163,10 @@ New-Item -ItemType Directory -Force $state | Out-Null
 try {
     # Marks one session as the orchestrator in an isolated state folder, for orchestrator-delegation-guard.ps1.
     $orchestratorMode = Join-Path $repo 'tools\ai\orchestrator-mode.ps1'
+    $needsMark = @($valid | Where-Object { $_.hook -eq 'orchestrator-delegation-guard.ps1' }).Count -gt 0
+    if ($needsMark -and -not (Test-Path -LiteralPath $orchestratorMode)) {
+        $results.Add([pscustomobject]@{ Id = '(orchestrator mark)'; Status = 'FAIL'; Detail = "tools/ai/orchestrator-mode.ps1 is missing, so no session can be marked as the orchestrator" })
+    }
     if (Test-Path -LiteralPath $orchestratorMode) {
         & pwsh -NoProfile -File $orchestratorMode -On -StartPercent 50 -CapPercent 76 -NowUtc 2026-11-04T15:00:00Z -SessionId $orchestratorSession -StateRoot $state *> $null
         # A session that was not marked would make every orchestrator-delegation-guard row pass vacuously.
@@ -161,12 +178,20 @@ try {
     $runRowText = $runRow.ToString()
     $outcomes = $valid | ForEach-Object -ThrottleLimit $ThrottleLimit -Parallel {
         $current = $_
-        try { & ([scriptblock]::Create($using:runRowText)) $current $using:repo $using:HooksPath $using:work $using:state $using:orchestratorSession $using:agentParameterHooks ([bool]$using:MeasurePending) }
+        try { & ([scriptblock]::Create($using:runRowText)) $current $using:repo $using:HooksPath $using:work $using:state $using:orchestratorSession $using:agentParameterHooks ([bool]$using:MeasurePending) ([bool]$using:ShowMessage) }
         catch { [pscustomobject]@{ Id = $current.id; Status = 'FAIL'; Detail = "runner error: $($_.Exception.GetType().Name)" } }
     }
     foreach ($outcome in @($outcomes)) { $results.Add($outcome) }
     # A row without a result (a lost runspace) must not shrink the run silently.
     foreach ($lost in @($valid | Where-Object { $_.id -notin @($results | ForEach-Object Id) })) { $results.Add([pscustomobject]@{ Id = $lost.id; Status = 'FAIL'; Detail = 'the row produced no result' }) }
+    # Liveness: a hook that fails inside its try block exits 0 and writes nothing, so every allow row would pass.
+    # Each hook of the run must also deny at least one non-pending row in the same run, proving it is alive.
+    if (-not $Id) {
+        foreach ($hookName in @($valid | ForEach-Object hook | Select-Object -Unique)) {
+            $alive = @($valid | Where-Object { $_.hook -eq $hookName -and $_.expect -eq 'deny' -and $null -eq $_.pending } | Where-Object { $rid = $_.id; @($results | Where-Object { $_.Id -eq $rid -and $_.Status -eq 'PASS' }).Count -gt 0 })
+            if ($alive.Count -eq 0) { $results.Add([pscustomobject]@{ Id = "(liveness $hookName)"; Status = 'FAIL'; Detail = 'no non-pending deny row of this hook passed in this run, so its allow rows prove nothing' }) }
+        }
+    }
     if ($valid.Count -eq 0 -and $malformed -eq 0) { $results.Add([pscustomobject]@{ Id = '(corpus)'; Status = 'FAIL'; Detail = 'no row was run (an empty corpus or an -Id that matches nothing)' }) }
 }
 finally {
@@ -182,4 +207,5 @@ foreach ($outcome in ($results | Sort-Object Id)) {
 $count = { param($s) @($results | Where-Object Status -eq $s).Count }
 $pass = & $count 'PASS'; $fail = & $count 'FAIL'; $xfail = & $count 'XFAIL'; $xpass = & $count 'XPASS'
 "{0} rows: {1} PASS, {2} FAIL, {3} XFAIL, {4} XPASS, {5} malformed, {6:N1} s" -f ($pass + $fail + $xfail + $xpass + $malformed), $pass, $fail, $xfail, $xpass, $malformed, $watch.Elapsed.TotalSeconds
+if ($MeasurePending) { 'NOT FOR CI: -MeasurePending judges pending rows as if they were not pending, so this run always exits 1.'; exit 1 }
 exit ([int](($fail + $xpass + $malformed) -gt 0))
