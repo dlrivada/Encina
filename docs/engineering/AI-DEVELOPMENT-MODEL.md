@@ -750,7 +750,7 @@ However, investigate whether its responsibilities should eventually be separated
 - `docs/plans/` — active plans.
 - `.claude/` — only `launch.json`, `settings.local.json` and transient worktrees. There is no `.claude/agents/` and no `AGENTS.md`.
 
-**Update (2026-09-23):** `.claude/agents/` now exists and holds the Claude Code subagent definitions (`pr-watcher`, `ci-diagnoser`, `mechanical-fixer`, `adversarial-reviewer`, `issue-worker`; see `.claude/agents/README.md`). This **supersedes**, for Claude Code subagents, the "decided target structure" below of putting new agent roles only in `.opencode/agents/` for both tools to read: Claude Code has no mechanism to load role prompts from `.opencode/agents/`, so a role that must run as a Claude Code subagent needs its own definition in `.claude/agents/`. Claude Code sessions spawn subagents through `.claude/agents/`, the mechanism Claude Code itself reads; opencode keeps its own equivalent role prompts in `.opencode/agents/`. A role that must run under both tools needs a definition in each directory — the two are the same layer (role prompts) read by two different tools, not a duplicated hierarchy, but they are no longer a single shared source file.
+**Update (2026-09-23):** `.claude/agents/` now exists and holds the Claude Code subagent definitions (`ci-diagnoser`, `mechanical-fixer`, `adversarial-reviewer`, `issue-worker`; see `.claude/agents/README.md`). This **supersedes**, for Claude Code subagents, the "decided target structure" below of putting new agent roles only in `.opencode/agents/` for both tools to read: Claude Code has no mechanism to load role prompts from `.opencode/agents/`, so a role that must run as a Claude Code subagent needs its own definition in `.claude/agents/`. Claude Code sessions spawn subagents through `.claude/agents/`, the mechanism Claude Code itself reads; opencode keeps its own equivalent role prompts in `.opencode/agents/`. A role that must run under both tools needs a definition in each directory — the two are the same layer (role prompts) read by two different tools, not a duplicated hierarchy, but they are no longer a single shared source file.
 
 ### Decided target structure
 
@@ -812,21 +812,21 @@ A review of the 2026-09-22 and 2026-09-23 sessions (about 20 PRs and 40 issues r
 
 The maintainer approved these defaults to keep the cost of the agent system low and measurable:
 
-- Workers (`issue-worker`, `docs-writer`) run on Sonnet; Opus only when the brief carries a one-line justification (an unknown root cause, a design-heavy task). `adversarial-reviewer` runs on Sonnet too, and the orchestrator passes Opus only for security, personal-data or design-changing PRs (since 2026-12-15 security and personal-data reviews go to `security-reviewer`, see item 16). `mechanical-fixer` and `pr-watcher` run on Haiku. Each model now has a stated effort; see the routing note below.
+- Workers (`issue-worker`, `docs-writer`) run on Sonnet; Opus only when the brief carries a one-line justification (an unknown root cause, a design-heavy task). `adversarial-reviewer` runs on Sonnet too, and the orchestrator passes Opus only for security, personal-data or design-changing PRs (since 2026-12-15 security and personal-data reviews go to `security-reviewer`, see item 16). `mechanical-fixer` runs on Haiku. Each model now has a stated effort; see the routing note below.
 - The local model (llama-server, which the orchestrator starts at the beginning of a session) takes drafts, classification and summaries through the `local-ai-task` skill, but only where it is reliable (standing rule 4 below). Since 2026-12-11 (#5079) it, not Claude Haiku, is the default for the text work listed in the routing update below, where it is reliable.
 - Briefs stay small: the fixed part of the `worker-brief` skill plus a closed variable part, so a worker finishes within its turn limit; a resume re-reads the whole context it had already paid for.
 - Since #2734 the `record-agent-usage` SubagentStop hook (`.claude/hooks/record-agent-usage.ps1`, wired in `.claude/settings.json`) appends one line per stopped subagent, of any session or worktree, to the main checkout's `artifacts/agent-usage/ledger.csv` with the same columns (`timestampUtc,agent,task,model,subagentTokens,notes`); agents no longer write it by hand, and the main session's own usage is not a subagent and is not recorded. The ledger measures the savings of delegation and model choice, so the effect of these choices shows in the numbers.
 
 **Model and effort routing (2026-10-17, [#2482](https://github.com/dlrivada/Encina/issues/2482)).** The maintainer fixed the effort of every agent next to its model:
 
-- Haiku at low effort for polling, board updates and already-decided edits. Superseded since 2026-12-11 (#5079): the local model, not Haiku, is the default for text work such as board updates; decided comments, labels and closes go through `tools/ai/gh-post.ps1`; Haiku stays only for `mechanical-fixer`, `site-steward`, `pr-watcher` and `local-ai-standin`.
+- Haiku at low effort for polling, board updates and already-decided edits. Superseded since 2026-12-11 (#5079): the local model, not Haiku, is the default for text work such as board updates; decided comments, labels and closes go through `tools/ai/gh-post.ps1`; Haiku stays only for `mechanical-fixer`, `site-steward` and `local-ai-standin`.
 - Sonnet at medium effort for workers and ordinary reviewers.
 - Sonnet at high effort only where reasoning is the job.
 - Opus stays an orchestrator override with a stated reason.
 
 | Agent | Model | Effort |
 | --- | --- | --- |
-| `pr-watcher`, `mechanical-fixer`, `site-steward`, `local-ai-standin` | Haiku | low |
+| `mechanical-fixer`, `site-steward`, `local-ai-standin` | Haiku | low |
 | `issue-worker`, `docs-writer`, `ci-diagnoser`, `docs-reviewer`, `issue-archivist`, `pr-reviewer`, `test-auditor`, `remediation-drafter`, `researcher` | Sonnet | medium |
 | `adversarial-reviewer`, `issue-auditor`, `audit-verifier` | Sonnet | high |
 | `security-reviewer`, `design-architect` | Opus | high |
@@ -837,7 +837,7 @@ The orchestrator may raise the model or the effort for one spawn through the per
 
 - Drafts, digests, summaries, classification, board assessments, and comment and issue bodies go to the local model.
 - A decided step that only needs a command (post an approved comment from a body file, add a label, close an issue or pull request with a comment) runs through the deterministic script `tools/ai/gh-post.ps1`, with no model: `-Action comment|add-label|close-with-comment` (`-WhatIf` only prints the requests), REST only, repository fixed to `dlrivada/Encina`, maintainer-only labels refused. In a session marked as orchestrator, the delegation guard's messages for a denied `gh` comment or close point to it; the agents that carry the `block-worker-publish` hook are blocked from running it.
-- The local model cannot run tools, so the documented Claude exceptions are `mechanical-fixer` (already-decided edits), `site-steward` (checks are scripts, drafts by the local model) and `pr-watcher` (judgement only; routine watching is `tools/ai/watch-pr-events.ps1`). While the local model is switched off, the stand-in route drafts on Haiku ([`ai-task-routing.md`](ai-task-routing.md) §8).
+- The local model cannot run tools, so the documented Claude exceptions are `mechanical-fixer` (already-decided edits), and `site-steward` (checks are scripts, drafts by the local model). PR watching is not an exception: it is the script `tools/ai/watch-pr-events.ps1`, with no agent. While the local model is switched off, the stand-in route drafts on Haiku ([`ai-task-routing.md`](ai-task-routing.md) §8).
 
 The current routing is described in [`ai-task-routing.md`](ai-task-routing.md) §4.
 
