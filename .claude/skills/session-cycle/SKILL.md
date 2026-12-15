@@ -22,17 +22,17 @@ pwsh tools/ai/session/session-start-check.ps1
 
    | Check | Looks at | `FAIL` when |
    | --- | --- | --- |
-   | `watcher:<name>` | the heartbeat file of each watcher (`artifacts/session/heartbeat/<name>.json`): `watch-open-prs`, `watch-worktrees` (expected) and any `watch-pr-events-<pr>` | an expected watcher has no file, its process is gone (killed with its session) or its heartbeat is older than 10 minutes; the row names the command that re-arms it |
-   | `main-checkout` | local `main` against the remote `origin/main`, branch and cleanliness | `main` has commits that are not on `origin/main` (`WARN` when only behind) |
+   | `watcher:<name>` | the heartbeat file of each watcher (`artifacts/session/heartbeat/<name>.json`): `watch-open-prs`, `watch-worktrees` (expected) and any `watch-pr-events-<pr>` | an expected watcher has no file, its process is gone (killed with its session) or its heartbeat is older than 15 minutes (a gh-quota back-off can sleep that long: read the process output before `Stop-Process`); `WARN` when the loop turns but its last successful poll (`lastSuccessUtc`) is older than 15 minutes; `UNKNOWN` for a time in the future; the row names the command that re-arms it |
+   | `main-checkout` | the HEAD of the main checkout (it works on a detached HEAD by design, so not the local `main` branch) against the remote `origin/main`, and cleanliness (modified lessons files under `.claude/agents/lessons/` are expected) | HEAD has commits that are not on `origin/main` while on the branch `main` (`WARN` when only behind, detached or dirty) |
    | `priority-data` | `artifacts/priority/scores.json` `generatedAtUtc` | never (`WARN` older than 24 h) |
    | `board-snapshots` | newest `artifacts/site-health/board-refresh-*` snapshot | never (`WARN` older than 24 h) |
    | `board-drift` | `reconcile-board.ps1 -DryRun`, only when given `-BoardCurrentDir` and `-BoardVersions` (an `ArtifactData` export; `tools/ai/board/README.md`) | never (`WARN` on `DRIFT` lines, `UNKNOWN` without an export) |
    | `unpushed-branches` | local branches with commits that are neither on the remote nor in a merged pull request | never (`WARN`) |
-   | `merged-worktrees` | the reaper dry run | never (`WARN` when something can be reaped) |
+   | `merged-worktrees` | the reaper dry run | never (`WARN` when something can be reaped, or when a worktree with a merged pull request at its tip is kept for dirty files, a stash, issue files or ledger rows; the row lists the reasons; recently active worktrees are only mentioned) |
 
    Watchers started before the heartbeat existed show as not running until they are re-armed with the command in the row.
 
-5. Do not run the reaper again to find what can be reaped: the check ran the reaper dry run once and its single result feeds both the `unpushed-branches` and the `merged-worktrees` rows. That run costs one bulk GraphQL read of the pull requests (about 16 API calls, about 3 minutes with 1,300 local branches, so the whole check takes about that long); the `merged-worktrees` row repeats the reaper's `API calls: N`. A failed or incomplete read makes both rows `UNKNOWN` (`keep: lookup failed`), never `OK`. Run the reaper yourself only when you need the full decision table (for example to see why a worktree is kept), and read it before choosing work: a worktree that shows `keep: dirty` or `keep: issue files` holds work somebody has not finished.
+5. Do not run the reaper again to find what can be reaped: the check ran the reaper dry run once and its single result feeds both the `unpushed-branches` and the `merged-worktrees` rows. That run costs one bulk GraphQL read of the pull requests (measured on 2026-12-15 on the maintainer's checkout with about 1,300 local branches, running `pwsh tools/ai/session/session-start-check.ps1`: 16 API calls, 3 min 47 s for the whole check; your numbers depend on the branch count and the network); the `merged-worktrees` row repeats the reaper's `API calls: N`. A failed or incomplete read makes both rows `UNKNOWN` (`keep: lookup failed`), never `OK`. Run the reaper yourself only when you need the full decision table (for example to see why a worktree is kept), and read it before choosing work: a worktree that shows `keep: dirty` or `keep: issue files` holds work somebody has not finished.
 
 ```powershell
 pwsh tools/ai/session/reap-merged.ps1
