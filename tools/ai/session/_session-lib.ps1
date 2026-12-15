@@ -49,12 +49,13 @@ function Get-GitWorktrees {
 }
 
 function Get-PullRequestsOfBranch {
-    # REST lookup: GET repos/<repo>/pulls?head=<owner>:<branch>&state=all. Returns @{ Ok; Prs; Error }.
+    # Pull requests of one branch, from the bulk index of Get-AllPullRequests. Returns @{ Ok; Prs; Error }.
     # With -FixtureFile (self-test) the answer comes from a JSON map branch -> [pulls] or the string "error".
     param(
         [Parameter(Mandatory)][string]$Repo,
         [Parameter(Mandatory)][string]$Branch,
-        [string]$FixtureFile
+        [string]$FixtureFile,
+        $Index
     )
     if ($FixtureFile) {
         $map = Get-Content -LiteralPath $FixtureFile -Raw | ConvertFrom-Json -AsHashtable
@@ -63,16 +64,122 @@ function Get-PullRequestsOfBranch {
         if ($v -is [string]) { return [pscustomobject]@{ Ok = $false; Prs = @(); Error = "fixture: $v" } }
         return [pscustomobject]@{ Ok = $true; Prs = @($v); Error = '' }
     }
-    $owner = ($Repo -split '/')[0]
-    $json = & gh api -X GET "repos/$Repo/pulls" -f "head=${owner}:$Branch" -f state=all -f per_page=100 2>&1
-    if ($LASTEXITCODE -ne 0) {
-        return [pscustomobject]@{ Ok = $false; Prs = @(); Error = (($json | ForEach-Object { "$_" }) -join ' ') }
+    # Bulk mode: the answer comes from the index built once by Get-AllPullRequests. An incomplete index is
+    # UNKNOWN for every branch (never "no PR").
+    if (-not $Index -or -not $Index.Ok) {
+        return [pscustomobject]@{ Ok = $false; Prs = @(); Error = $(if ($Index) { $Index.Error } else { 'no pull request index' }) }
     }
+    $hit = $Index.Map[$Branch]
+    return [pscustomobject]@{ Ok = $true; Prs = @($hit | Where-Object { $_ }); Error = '' }
+}
+
+$script:ApiCalls = 0
+
+function ConvertTo-PrShape {
+    # GraphQL node -> the REST-like shape the reaper decides on (state open|closed, merged_at, head.sha, base.ref).
+    param($Node)
+    @{
+        number    = $Node.number
+        state     = if ($Node.state -eq 'OPEN') { 'open' } else { 'closed' }
+        merged_at = $Node.mergedAt
+        head      = @{ sha = $Node.headRefOid; ref = $Node.headRefName }
+        base      = @{ ref = $Node.baseRefName }
+    }
+}
+
+function Invoke-GhGraphQl {
+    # One GraphQL call with up to three attempts; counts every attempt. Returns the parsed "data" or throws.
+    param([Parameter(Mandatory)][string]$Query, [hashtable]$Variables = @{})
+    $last = ''
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+        $script:ApiCalls++
+        $ghArgs = @('api', 'graphql', '-f', "query=$Query")
+        foreach ($k in $Variables.Keys) { $ghArgs += @('-f', "$k=$($Variables[$k])") }
+        $out = & gh @ghArgs 2>&1
+        if ($LASTEXITCODE -eq 0) {
+            try {
+                $parsed = ($out -join "`n") | ConvertFrom-Json -AsHashtable
+                if ($parsed.ContainsKey('errors') -and $parsed['errors']) { $last = 'graphql errors' }
+                elseif ($parsed.ContainsKey('data')) { return $parsed['data'] }
+                else { $last = 'no data in response' }
+            }
+            catch { $last = "unparsable response: $($_.Exception.GetType().Name)" }
+        }
+        else { $last = (($out | ForEach-Object { "$_" }) -join ' ') }
+        if ($attempt -lt 3) { Start-Sleep -Seconds (2 * $attempt) }
+    }
+    throw $last
+}
+
+function Get-AllPullRequests {
+    # Pages every pull request of the repository once (100 per page) and indexes the non-cross-repository
+    # ones by head branch. Returns @{ Ok; Map; Total; Error; Calls }. Ok is false on any failed call, a page
+    # with no nodes before the end, or fewer nodes than totalCount: the index is then UNKNOWN.
+    # -PagesFixture (self-test): JSON array of pages { totalCount, hasNextPage, endCursor, nodes } instead of gh.
+    param([Parameter(Mandatory)][string]$Repo, [string]$PagesFixture)
+    $owner, $name = $Repo -split '/', 2
+    $query = 'query($owner:String!,$name:String!,$cursor:String){repository(owner:$owner,name:$name){pullRequests(first:100,after:$cursor,orderBy:{field:CREATED_AT,direction:DESC}){totalCount pageInfo{hasNextPage endCursor} nodes{number state headRefName headRefOid baseRefName isCrossRepository mergedAt}}}}'
+    $map = @{}
+    $seen = 0
+    $total = -1
+    $cursor = $null
+    $fixturePages = if ($PagesFixture) { @(Get-Content -LiteralPath $PagesFixture -Raw | ConvertFrom-Json -AsHashtable) } else { $null }
+    $pageNo = 0
     try {
-        $prs = @(($json -join "`n") | ConvertFrom-Json -AsHashtable)
-        return [pscustomobject]@{ Ok = $true; Prs = $prs; Error = '' }
+        while ($true) {
+            if ($fixturePages) {
+                if ($pageNo -ge $fixturePages.Count) { throw 'fixture ran out of pages' }
+                $script:ApiCalls++
+                $pr = $fixturePages[$pageNo]
+            }
+            else {
+                $vars = @{ owner = $owner; name = $name }
+                if ($cursor) { $vars['cursor'] = $cursor }
+                $pr = (Invoke-GhGraphQl -Query $query -Variables $vars)['repository']['pullRequests']
+            }
+            $pageNo++
+            $total = [int]$pr['totalCount']
+            $nodes = @($pr['nodes'] | Where-Object { $_ })
+            foreach ($n in $nodes) {
+                $seen++
+                if ($n['isCrossRepository']) { continue }
+                $node = [pscustomobject]$n
+                $b = $n['headRefName']
+                if (-not $map.ContainsKey($b)) { $map[$b] = New-Object System.Collections.Generic.List[object] }
+                $map[$b].Add((ConvertTo-PrShape $node))
+            }
+            if (-not $pr['pageInfo']['hasNextPage']) { break }
+            if ($nodes.Count -eq 0) { throw 'empty page before the end' }
+            $cursor = $pr['pageInfo']['endCursor']
+        }
     }
     catch {
-        return [pscustomobject]@{ Ok = $false; Prs = @(); Error = "unparsable response: $($_.Exception.GetType().Name)" }
+        return [pscustomobject]@{ Ok = $false; Map = @{}; Total = $total; Error = "pull request listing failed: $($_.Exception.Message)"; Calls = $script:ApiCalls }
     }
+    if ($seen -lt $total) {
+        return [pscustomobject]@{ Ok = $false; Map = @{}; Total = $total; Error = "short listing: $seen of $total pull requests"; Calls = $script:ApiCalls }
+    }
+    return [pscustomobject]@{ Ok = $true; Map = $map; Total = $total; Error = ''; Calls = $script:ApiCalls }
+}
+
+function Get-FreshPullRequest {
+    # One fresh call for one pull request, right before a removal. Returns the REST-like shape or $null on any
+    # failure (the caller keeps the branch). -PagesFixture (self-test) reads the same fixture pages instead.
+    param([Parameter(Mandatory)][string]$Repo, [Parameter(Mandatory)][int]$Number, [string]$PagesFixture)
+    try {
+        if ($PagesFixture) {
+            $script:ApiCalls++
+            foreach ($p in @(Get-Content -LiteralPath $PagesFixture -Raw | ConvertFrom-Json -AsHashtable)) {
+                foreach ($n in @($p['nodes'])) { if ($n['number'] -eq $Number) { return (ConvertTo-PrShape ([pscustomobject]$n)) } }
+            }
+            return $null
+        }
+        $owner, $name = $Repo -split '/', 2
+        $q = 'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number state headRefName headRefOid baseRefName isCrossRepository mergedAt}}}'
+        $d = Invoke-GhGraphQl -Query $q -Variables @{ owner = $owner; name = $name; number = $Number }
+        $n = $d['repository']['pullRequest']
+        if (-not $n) { return $null }
+        return (ConvertTo-PrShape ([pscustomobject]$n))
+    }
+    catch { return $null }
 }

@@ -14,6 +14,8 @@ param(
     # Self-test only: a script dot-sourced after the decisions and before the -Execute loop, to simulate a
     # change of state in between.
     [string]$AfterDecisionHook,
+    # Self-test only: JSON array of GraphQL pages (totalCount, pageInfo, nodes) instead of the GitHub calls.
+    [string]$PagesFixture,
     # Log of reaped items; defaults to artifacts/session/reaper.log of the main checkout.
     [string]$LogPath
 )
@@ -22,8 +24,10 @@ param(
 #
 # The repository squash-merges, so a merged branch is never an ancestor of origin/main and "git branch -d"
 # refuses it. A branch is reaped (worktree removed without --force, branch deleted with -D) only when ALL hold:
-#   - a pull request of that branch (REST pulls?head=<owner>:<branch>&state=all) is MERGED and its head.sha
-#     equals the local branch tip (the tip is exactly what was merged);
+#   - a pull request of that branch, read once for the whole repository through GraphQL (100 per page, about
+#     50 calls instead of one per branch; an incomplete read is UNKNOWN and keeps everything), is MERGED, into
+#     the base branch, and its head sha equals the local branch tip; each one is confirmed again with one fresh
+#     call right before its removal;
 #   - no open pull request of the branch exists;
 #   - the worktree is clean: no modified, staged or untracked file, no stash on the branch, and no
 #     artifacts/issues/*.md file (unopened follow-up issues);
@@ -106,8 +110,7 @@ function Get-Decision {
     $res.Ignored = $guard.Ignored
     if ($guard.Reason) { $res.Decision = $guard.Reason; return $res }
 
-    $lookup = $script:prCache[$Branch]
-    if (-not $lookup) { $lookup = Get-PullRequestsOfBranch -Repo $Repo -Branch $Branch -FixtureFile $PrFixture }
+    $lookup = Get-PullRequestsOfBranch -Repo $Repo -Branch $Branch -FixtureFile $PrFixture -Index $script:prIndex
     if (-not $lookup.Ok) { $res.Decision = 'keep: lookup failed'; return $res }
     $prs = @($lookup.Prs)
     if ($prs.Count -eq 0) { $res.Decision = 'keep: no PR'; return $res }
@@ -128,16 +131,12 @@ function Get-Decision {
     return $res
 }
 
-# Prefetch the REST lookups of every local branch in parallel (about 1300 branches); the answers feed Get-Decision.
-$script:prCache = @{}
+# One bulk read of every pull request of the repository (about 50 GraphQL calls of 100) instead of one call per
+# branch (about 1300). An incomplete read is UNKNOWN: every branch is kept with "lookup failed".
+$script:prIndex = $null
 if (-not $PrFixture) {
-    $libPath = Join-Path $PSScriptRoot '_session-lib.ps1'
-    $names = @((Invoke-GitText -Path $mainPath -GitArgs @('for-each-ref', 'refs/heads', '--format=%(refname:short)')).Out -split "`n" | Where-Object { $_ -and $_ -notin 'main', 'master' })
-    $fetched = $names | ForEach-Object -ThrottleLimit 8 -Parallel {
-        . $using:libPath
-        [pscustomobject]@{ Name = $_; Lookup = (Get-PullRequestsOfBranch -Repo $using:Repo -Branch $_) }
-    }
-    foreach ($f in $fetched) { $script:prCache[$f.Name] = $f.Lookup }
+    $script:prIndex = Get-AllPullRequests -Repo $Repo -PagesFixture $PagesFixture
+    if (-not $script:prIndex.Ok) { Write-Host "WARN: $($script:prIndex.Error); every branch is kept" }
 }
 
 $rows = New-Object System.Collections.Generic.List[object]
@@ -180,6 +179,14 @@ if ($Execute) {
         # Re-run the work checks right before the removal: the state may have changed since the decision.
         $guard = Get-WorkGuard -Path $(if ($row.Kind -eq 'worktree') { $row.Path } else { $null }) -Branch $row.Branch
         if ($guard.Reason) { $row.Decision = $guard.Reason; continue }
+        # One fresh call for this pull request right before the removal (the bulk read may be minutes old).
+        if (-not $PrFixture) {
+            $fresh = Get-FreshPullRequest -Repo $Repo -Number ([int]$row.Pr) -PagesFixture $PagesFixture
+            $baseName = $BaseRef -replace '^origin/', ''
+            if (-not $fresh -or $fresh['state'] -ne 'closed' -or -not $fresh['merged_at'] -or $fresh['head']['sha'] -ne $row.Sha -or $fresh['base']['ref'] -ne $baseName) {
+                $row.Decision = 'keep: PR changed or unconfirmed'; continue
+            }
+        }
         if ($row.Kind -eq 'worktree') {
             if ($row.Ignored -gt 0) {
                 $ig = Invoke-GitText -Path $row.Path -GitArgs @('status', '--porcelain', '--ignored')
@@ -210,6 +217,7 @@ if ($Execute) {
 $rows | Format-Table Kind, Name, Pr, Ignored, Decision -AutoSize | Out-String -Width 220 | Write-Host
 Write-Host 'Decisions:'
 $rows | Group-Object Decision | Sort-Object Name | ForEach-Object { Write-Host ("  {0,-28} {1}" -f $_.Name, $_.Count) }
+Write-Host ("API calls: {0}" -f $script:ApiCalls)
 Write-Host ("Mode: {0}" -f $(if ($Execute) { 'EXECUTE' } else { 'dry run (nothing deleted)' }))
 if ($OutJson) { $rows | ConvertTo-Json -Depth 4 -AsArray | Set-Content -LiteralPath $OutJson -Encoding utf8 }
 exit 0

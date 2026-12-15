@@ -202,6 +202,50 @@ try {
         Assert-That $kept "$n still present after -Execute"
     }
     Assert-That (Test-Path (Join-Path $main '.git')) 'main checkout still present'
+
+    Write-Host 'Bulk GraphQL read (pages fixture): paging, short page, fresh confirmation'
+    $null = New-Case 'bulk-ok'
+    $prs['bulk-ok'][0].number = 999
+    $nodes = New-Object System.Collections.Generic.List[object]
+    foreach ($k in $prs.Keys) {
+        if ($prs[$k] -is [string]) { continue }
+        foreach ($p in $prs[$k]) {
+            $st = if ($p.state -eq 'open') { 'OPEN' } elseif ($p.merged_at) { 'MERGED' } else { 'CLOSED' }
+            $nodes.Add(@{ number = $p.number; state = $st; headRefName = $k; headRefOid = $p.head.sha; baseRefName = $p.base.ref; isCrossRepository = $false; mergedAt = $p.merged_at })
+        }
+    }
+    $half = [int]($nodes.Count / 2)
+    $complete = @(
+        @{ totalCount = $nodes.Count; pageInfo = @{ hasNextPage = $true; endCursor = 'c1' }; nodes = @($nodes[0..($half - 1)]) },
+        @{ totalCount = $nodes.Count; pageInfo = @{ hasNextPage = $false; endCursor = 'c2' }; nodes = @($nodes[$half..($nodes.Count - 1)]) })
+    $short = @(@{ totalCount = $nodes.Count + 5; pageInfo = @{ hasNextPage = $false; endCursor = 'c1' }; nodes = $nodes.ToArray() })
+    $pagesOk = Join-Path $tmp 'pages-ok.json'; $pagesShort = Join-Path $tmp 'pages-short.json'
+    $complete | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $pagesOk -Encoding utf8
+    $short | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $pagesShort -Encoding utf8
+
+    function Invoke-ReaperBulk([string]$Pages, [string[]]$More = @()) {
+        Push-Location $main
+        try {
+            $out = & pwsh -NoProfile -File $reaper -Root $main -PagesFixture $Pages -LogPath $log -OutJson $json -BaseRef main @More 2>&1
+            return [pscustomobject]@{ Exit = $LASTEXITCODE; Out = (($out | ForEach-Object { "$_" }) -join "`n") }
+        }
+        finally { Pop-Location }
+    }
+    $r = Invoke-ReaperBulk $pagesOk
+    Assert-That ($r.Exit -eq 0 -and (Dec 'bulk-ok') -eq 'reap') 'complete pages: merged branch decided from the bulk read'
+    Assert-That ((Dec 'open-pr') -eq 'keep: open PR' -and (Dec 'no-pr') -eq 'keep: no PR') 'complete pages: open PR and no PR decided from the bulk read'
+    Assert-That ($r.Out -match 'API calls: 2') 'API calls are counted and printed (2 pages)'
+    $r = Invoke-ReaperBulk $pagesShort
+    Assert-That ($r.Exit -eq 0 -and (Dec 'bulk-ok') -eq 'keep: lookup failed' -and (Dec 'no-pr') -eq 'keep: lookup failed') 'short page (fewer nodes than totalCount): UNKNOWN, everything kept, never "no PR"'
+    Assert-That (@(Get-Rows | Where-Object { $_.Decision -eq 'reap' }).Count -eq 0) 'short page: nothing is reap'
+    $r = Invoke-ReaperBulk $pagesShort @('-Execute')
+    Assert-That ($r.Exit -eq 0 -and (Test-Path (Join-Path $wts 'bulk-ok'))) 'short page with -Execute deletes nothing'
+    $r = Invoke-ReaperBulk $pagesOk @('-Execute')
+    Assert-That (-not (Test-Path (Join-Path $wts 'bulk-ok')) -and ((Branches) -notcontains 'bulk-ok')) 'complete pages with -Execute: reaped after the fresh confirmation'
+    # The fixture reuses PR number 1 for several branches, so some fresh confirmations legitimately mismatch;
+    # every candidate still costs exactly one call.
+    $candidates = @(Get-Rows | Where-Object { $_.Decision -in 'reaped', 'keep: PR changed or unconfirmed' }).Count
+    Assert-That ($candidates -ge 1 -and $r.Out -match "API calls: $(2 + $candidates)\b") 'one fresh call per removal candidate is counted (2 pages + one each)'
 }
 finally {
     if ($script:held) { $script:held.Dispose() }
