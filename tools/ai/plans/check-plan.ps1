@@ -32,6 +32,14 @@
                       table; an existing plan without it only counts for a notice. Runs under -Draft
       settled-pending a Settled or Trivial choice whose 'Settled by' cites a Dilemma ('D2', 'Dilemma 2')
                       that has no dated entry in ## Maintainer Decisions. Runs under -Draft
+      unknown-type    a backticked whole type name with a type suffix (Store, Options, Handler, Behavior,
+                      Provider, Service, Factory, Validator, Attribute, Exception, Orchestrator, Monitor,
+                      Resolver, Registry, Repository; optional I prefix) must be declared in src/ or tests/,
+                      be listed in known-external-types.txt (framework and NuGet types) or be declared new by
+                      the plan ('New types: `A`, `B`' line or a 'New type' table column) (#5161). A plan added
+                      by the pull request fails; an existing plan only gets a notice. Runs under -Draft
+      missing-path    a backticked src/...cs path must exist or be listed as new ('New files: `path`' line or
+                      a 'New file' table column); same policy as unknown-type (#5161)
       filename        {feature}-implementation-plan-{issue}.md
       issue           the issue exists and its title starts with [FEATURE]; runs only when gh is
                       installed and authenticated, otherwise it is skipped with a notice
@@ -52,6 +60,10 @@
     Skips only the decisions check (## Maintainer Decisions), so a plan writer can validate the
     structure before the maintainer decides. CI always uses it (plans merge with pending
     recommendations); the full check without -Draft is the gate before a worker brief.
+.PARAMETER AsNew
+    Judges every plan as if the pull request added it, so the pr-files, settled-pending, unknown-type and
+    missing-path findings of existing plans print as gaps. A measuring aid (for example with -All); CI does
+    not use it.
 .PARAMETER BaseRef
     Base of -Changed. Default origin/main.
 #>
@@ -63,6 +75,7 @@ param(
     [switch]$SelfTest,
     [switch]$NoExempt,
     [switch]$Draft,
+    [switch]$AsNew,
     [string]$BaseRef = 'origin/main'
 )
 
@@ -629,6 +642,116 @@ function Get-DeclaredLines([string]$Cell) {
     return [int](($nums | Measure-Object -Sum).Sum)
 }
 
+# Cited types and paths (#5161). A backticked token that is a whole type name with one of the type suffixes
+# (optionally prefixed I) must be declared in src/ or tests/, listed in known-external-types.txt (framework and
+# third-party types, kept as data next to this script) or declared new by the plan ('New types: `A`, `B`' line or a
+# 'New type' table column). A backticked src/...cs path must exist or be listed as new ('New files:' line or a
+# 'New file' column). Members, namespaces, generic parameters and verb-prefixed method names are out of scope.
+$TypeSuffixes = 'Store|Options|Handler|Behavior|Provider|Service|Factory|Validator|Attribute|Exception|Orchestrator|Monitor|Resolver|Registry|Repository'
+$TypeTokenPattern = "^(?:I(?=[A-Z]))?[A-Z][A-Za-z0-9]*(?:$TypeSuffixes)$"
+$MemberPrefixPattern = '^(?:Add|Use|Decorate|Register|With|PublishAs|Get|From|Handle|Throw|Resolve|On|Enable|For|Switch|Start|Is|Has|Ensure|Map|Try)[A-Z]'
+$GenericParamPattern = '^T[A-Z][a-z]'
+$ExternalTypesFile = Join-Path $PSScriptRoot 'known-external-types.txt'
+
+$script:SourceTypes = $null
+$script:SourceTypesLower = $null
+$script:ExternalTypes = $null
+
+# One pass over src/ and tests/ (git grep, untracked files included), built once per run.
+function Get-SourceTypeIndex {
+    if ($null -ne $script:SourceTypes) { return $script:SourceTypes }
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    $found = @(git -C $repoRoot grep --untracked -h -o -E '\b(class|record|struct|interface|enum)\s+[A-Z][A-Za-z0-9_]*' -- 'src/*.cs' 'tests/*.cs')
+    if ($LASTEXITCODE -ne 0) { throw "check-plan: git grep over src/ and tests/ failed (exit $LASTEXITCODE); the type check needs a git checkout" }
+    $set = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    $lower = @{}
+    foreach ($f in $found) {
+        $name = ($f -split '\s+')[-1]
+        if ($set.Add($name)) { $lower[$name.ToLowerInvariant()] = $name }
+    }
+    $script:SourceTypes = $set
+    $script:SourceTypesLower = $lower
+    Write-Host "NOTICE type index: $($set.Count) types declared in src/ and tests/, built in $([Math]::Round($sw.Elapsed.TotalSeconds, 2)) s"
+    return $set
+}
+
+function Get-ExternalTypes {
+    if ($null -ne $script:ExternalTypes) { return $script:ExternalTypes }
+    $set = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    if (Test-Path -LiteralPath $ExternalTypesFile) {
+        foreach ($line in (Get-Content -LiteralPath $ExternalTypesFile -Encoding utf8)) {
+            $t = $line.Trim()
+            if ($t -ne '' -and -not $t.StartsWith('#')) { [void]$set.Add($t) }
+        }
+    }
+    $script:ExternalTypes = $set
+    return $set
+}
+
+function ConvertTo-TypeToken([string]$Span) {
+    return ([regex]::Replace($Span.Trim(), '<.*$', '')).TrimEnd('?')
+}
+
+# The types and files the plan declares as new.
+function Get-PlanDeclarations($L) {
+    $types = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    $files = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    $add = {
+        param($set, [string]$Text, [bool]$AsType)
+        foreach ($m in [regex]::Matches($Text, '`([^`\r\n]+)`')) {
+            $v = $m.Groups[1].Value.Trim()
+            [void]$set.Add($(if ($AsType) { ConvertTo-TypeToken $v } else { $v }))
+        }
+    }
+    for ($i = 0; $i -lt $L.Count; $i++) {
+        if ($L[$i].Kind -ne 'text') { continue }
+        $isTypes = $L[$i].Text -match '^\s*(?:[-*+]\s+)?\**\s*New types?\s*\**\s*:'
+        $isFiles = $L[$i].Text -match '^\s*(?:[-*+]\s+)?\**\s*New files?\s*\**\s*:'
+        if (-not ($isTypes -or $isFiles)) { continue }
+        # The label line and the lines that follow it up to the next blank line.
+        for ($j = $i; $j -lt $L.Count -and $L[$j].Kind -eq 'text' -and $L[$j].Text.Trim() -ne ''; $j++) {
+            if ($isTypes) { & $add $types $L[$j].Text $true } else { & $add $files $L[$j].Text $false }
+        }
+    }
+    foreach ($t in (Get-Tables $L 0 ($L.Count - 1))) {
+        $h = @($t.Header | ForEach-Object { Format-Key $_ })
+        $ti = if ($h -contains 'newtype') { $h.IndexOf('newtype') } elseif ($h -contains 'newtypes') { $h.IndexOf('newtypes') } else { -1 }
+        $fi = if ($h -contains 'newfile') { $h.IndexOf('newfile') } elseif ($h -contains 'newfiles') { $h.IndexOf('newfiles') } else { -1 }
+        foreach ($r in $t.Rows) {
+            if ($ti -ge 0 -and $ti -lt @($r.Cells).Count) { & $add $types $r.Cells[$ti] $true }
+            if ($fi -ge 0 -and $fi -lt @($r.Cells).Count) { & $add $files $r.Cells[$fi] $false }
+        }
+    }
+    return [pscustomobject]@{ Types = $types; Files = $files }
+}
+
+function Test-PlanTypes($L) {
+    $gaps = [System.Collections.Generic.List[object]]::new()
+    $index = Get-SourceTypeIndex
+    $external = Get-ExternalTypes
+    $decl = Get-PlanDeclarations $L
+    $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    foreach ($ln in $L) {
+        if ($ln.Kind -ne 'text') { continue }
+        foreach ($m in [regex]::Matches($ln.Text, '`([^`\r\n]+)`')) {
+            $span = $m.Groups[1].Value.Trim()
+            if ($span -cmatch '^src/[A-Za-z0-9_./\-]+\.cs$') {
+                if (-not $seen.Add($span) -or $decl.Files.Contains($span)) { continue }
+                if (Test-Path -LiteralPath (Join-Path $repoRoot $span) -PathType Leaf) { continue }
+                $gaps.Add((New-Gap 'missing-path' $ln.N "'$span' does not exist in the repository and is not declared new; fix the path, or list it in a 'New files: ``path``, ``path``' line (or a 'New file' table column) when the plan creates it"))
+                continue
+            }
+            $tok = ConvertTo-TypeToken $span
+            if ($tok -cnotmatch $TypeTokenPattern -or $tok -cmatch $MemberPrefixPattern -or $tok -cmatch $GenericParamPattern) { continue }
+            if (-not $seen.Add($tok)) { continue }
+            if ($index.Contains($tok) -or $external.Contains($tok) -or $decl.Types.Contains($tok)) { continue }
+            $hint = if ($script:SourceTypesLower.ContainsKey($tok.ToLowerInvariant())) { " (src/ has '$($script:SourceTypesLower[$tok.ToLowerInvariant()])', which differs only in case)" } else { '' }
+            $gaps.Add((New-Gap 'unknown-type' $ln.N "type '$tok' is not declared in src/ or tests/, is not a known external type and is not declared new$hint; fix the spelling, or declare it in a 'New types: ``A``, ``B``' line (or a 'New type' table column) when the plan creates it, or, when it lives outside this repository (framework or NuGet package), add the exact name to tools/ai/plans/known-external-types.txt"))
+        }
+    }
+    return $gaps
+}
+
 # A Dilemma (or an unclassified choice) is answered only by the maintainer: it needs a dated entry in
 # ## Maintainer Decisions, numbered like the choices. A Settled or Trivial choice needs a citation ('Settled by')
 # and the adversarial mark ('Verified: adversarial-reviewer <yyyy-MM-dd>'). No choice may still be 'pending the
@@ -819,6 +942,7 @@ function Test-Issue([string]$FileName) {
 function Test-Plan([string]$File, [switch]$SkipIssue, [switch]$Draft, [switch]$New) {
     $script:PrTableMissing = $false
     $script:LegacyFindings = 0
+    $script:LegacyTypeFindings = 0
     $name = Split-Path -Leaf $File
     $gaps = [System.Collections.Generic.List[object]]::new()
     foreach ($g in (Test-FileName $name)) { $gaps.Add($g) }
@@ -842,10 +966,13 @@ function Test-Plan([string]$File, [switch]$SkipIssue, [switch]$Draft, [switch]$N
     # A plan that already exists is never made to fail by them (about 25 merged plans cite a pending Dilemma or
     # exceed the split limits): its findings are counted as notices; a plan added by the pull request fails.
     $dsec = Find-Section $sections 'Design Choices'
-    $newChecks = @(Test-PrFiles $L ([bool]$New)) + @(Test-SettledVsDilemma $L (Find-Section $sections 'Maintainer Decisions') $dsec)
+    # Unknown types and missing paths (#5161) follow the same policy.
+    $typeGaps = @(Test-PlanTypes $L)
+    $newChecks = @(Test-PrFiles $L ([bool]$New)) + @(Test-SettledVsDilemma $L (Find-Section $sections 'Maintainer Decisions') $dsec) + $typeGaps
     foreach ($g in $newChecks) {
         if ($New) { $gaps.Add($g) } else { $script:LegacyFindings++ }
     }
+    if (-not $New) { $script:LegacyTypeFindings = $typeGaps.Count }
     if (-not $Draft) {
         foreach ($g in (Test-Decisions $L (Find-Section $sections 'Maintainer Decisions') $dsec)) { $gaps.Add($g) }
     }
@@ -865,6 +992,7 @@ function Invoke-PlanFiles([string[]]$Files) {
     $passed = 0
     $noTable = 0
     $legacy = 0
+    $legacyTypes = 0
     foreach ($f in $Files) {
         $name = Split-Path -Leaf $f
         if (-not $NoExempt -and (Test-IsExempt $name)) {
@@ -872,7 +1000,7 @@ function Invoke-PlanFiles([string[]]$Files) {
             $exempt++
             continue
         }
-        $isNew = $script:AddedPlans -contains $name
+        $isNew = $AsNew -or ($script:AddedPlans -contains $name)
         $gaps = @(Test-Plan $f -Draft:$Draft -New:$isNew)
         if ($script:PrTableMissing) {
             $noTable++
@@ -880,12 +1008,14 @@ function Invoke-PlanFiles([string[]]$Files) {
         }
         if ($script:LegacyFindings -gt 0) {
             $legacy++
-            if (-not $All) { Write-Output "NOTICE $name has $($script:LegacyFindings) pr-files or settled-pending finding(s) (not a gap: the plan already existed)" }
+            if (-not $All) { Write-Output "NOTICE $name has $($script:LegacyFindings) pr-files, settled-pending, unknown-type or missing-path finding(s) (not a gap: the plan already existed)" }
         }
+        if ($script:LegacyTypeFindings -gt 0) { $legacyTypes++ }
         if ($gaps.Count -eq 0) { Write-Output "PASS $name"; $passed++ }
         else { Write-Gaps $name $gaps; Write-Output "FAIL $name ($($gaps.Count) gap(s))"; $failed++ }
     }
-    Write-Output "NOTICE $legacy plan(s) already carry pr-files or settled-pending findings (a notice only; a plan added by the pull request fails on them)"
+    Write-Output "NOTICE $legacy plan(s) already carry pr-files, settled-pending, unknown-type or missing-path findings (a notice only; a plan added by the pull request fails on them)"
+    Write-Output "NOTICE $legacyTypes plan(s) cite a type or src path that does not exist and is not declared new (unknown-type, missing-path; a notice only; use -AsNew to list them as gaps)"
     Write-Output "NOTICE $noTable plan(s) carry no PR | Files | Lines table (a notice only; a plan added by the pull request must have it)"
     Write-Output "SUMMARY $($Files.Count) plan(s): $passed pass, $exempt exempt, $failed fail"
     $script:Failures = $failed
@@ -936,6 +1066,19 @@ function Invoke-SelfTest {
         # An existing plan is never made to fail by the two checks: notices only.
         @{ File = 'fail-settled-cites-pending-dilemma-implementation-plan-1.md'; Fails = @(); Draft = $true }
         @{ File = 'fail-pr-files-over-limit-implementation-plan-1.md'; Fails = @(); Draft = $true }
+        # Cited types and source paths (#5161). Judged as new unless the case says otherwise; every case also
+        # runs under -Draft, which is how CI runs.
+        @{ File = 'pass-existing-type-implementation-plan-1.md'; Fails = @(); New = $true }
+        @{ File = 'pass-existing-type-implementation-plan-1.md'; Fails = @(); New = $true; Draft = $true }
+        @{ File = 'pass-declared-new-type-implementation-plan-1.md'; Fails = @(); New = $true; Draft = $true }
+        @{ File = 'pass-new-file-declared-implementation-plan-1.md'; Fails = @(); New = $true; Draft = $true }
+        @{ File = 'fail-unknown-type-implementation-plan-1.md'; Fails = @('unknown-type'); New = $true }
+        @{ File = 'fail-unknown-type-implementation-plan-1.md'; Fails = @('unknown-type'); New = $true; Draft = $true }
+        @{ File = 'fail-missing-src-path-implementation-plan-1.md'; Fails = @('missing-path'); New = $true }
+        @{ File = 'fail-missing-src-path-implementation-plan-1.md'; Fails = @('missing-path'); New = $true; Draft = $true }
+        # An existing plan is never made to fail by them: notices only.
+        @{ File = 'fail-unknown-type-implementation-plan-1.md'; Fails = @(); Draft = $true }
+        @{ File = 'fail-missing-src-path-implementation-plan-1.md'; Fails = @(); Draft = $true }
     )
     $bad = 0
     foreach ($c in $cases) {
@@ -956,6 +1099,11 @@ function Invoke-SelfTest {
         @{ Name = 'allow-list holds 20 plans'; Ok = ($ExemptPlans.Count -eq 20) }
         @{ Name = 'allow-list matches dsr-404'; Ok = (Test-IsExempt 'dsr-implementation-plan-404.md') }
         @{ Name = 'allow-list excludes 1705'; Ok = -not (Test-IsExempt 'security-context-population-implementation-plan-1705.md') }
+        @{ Name = 'type index holds a src type'; Ok = (Get-SourceTypeIndex).Contains('OutboxStoreEF') }
+        @{ Name = 'type index holds a tests type'; Ok = (Get-SourceTypeIndex).Contains('SingletonScopeFactory') }
+        @{ Name = 'external list holds TimeProvider'; Ok = (Get-ExternalTypes).Contains('TimeProvider') }
+        @{ Name = 'external list excludes a misspelled framework type'; Ok = -not (Get-ExternalTypes).Contains('IServicProvider') }
+        @{ Name = 'verb-prefixed member is not a type token'; Ok = ('AddHostedService' -cmatch $MemberPrefixPattern) -and ('IServiceProvider' -cnotmatch $MemberPrefixPattern) }
     )
     # 'ADR-054 D4' is that ADR's own decision id, not this plan's pending Dilemma 4 (#5160 review).
     # Four choices: 1 cites the given source, 2 and 3 are Settled, 4 is a Dilemma with no Maintainer Decisions entry.
@@ -1016,7 +1164,7 @@ function Invoke-SelfTest {
 
 function Stop-Usage([string]$Message) {
     [Console]::Error.WriteLine("check-plan: $Message")
-    [Console]::Error.WriteLine('usage: check-plan.ps1 (-Path <file> | -Changed | -All | -SelfTest) [-NoExempt] [-Draft] [-BaseRef <ref>]')
+    [Console]::Error.WriteLine('usage: check-plan.ps1 (-Path <file> | -Changed | -All | -SelfTest) [-NoExempt] [-Draft] [-AsNew] [-BaseRef <ref>]')
     exit 2
 }
 

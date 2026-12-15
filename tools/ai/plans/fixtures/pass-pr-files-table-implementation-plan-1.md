@@ -170,6 +170,8 @@ REFERENCE FILES:
 |----|-------|-------|
 | PR-1 | `src/Encina.Example/Example.cs`, `src/Encina.Example/Encina.Example.csproj`, `src/Encina.Example/ServiceCollectionExtensions.cs`, `src/Encina.Example/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Example.json`, `tests/Encina.UnitTests/Example/ExampleTests.cs`, `docs/plans/example-implementation-plan-1.md` | 300 |
 
+New files: `src/Encina.Example/Example.cs`, `src/Encina.Example/ServiceCollectionExtensions.cs`
+
 ---
 
 ## Combined AI Agent Prompts
