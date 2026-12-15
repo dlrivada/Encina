@@ -87,14 +87,26 @@ function ConvertTo-PrShape {
     }
 }
 
+function Get-GhGraphQlArgs {
+    # The argument list of "gh api graphql". Strings go with -f (raw string); integers MUST go with -F (typed),
+    # otherwise an Int! variable such as $number is sent as a string and GraphQL rejects the call.
+    param([Parameter(Mandatory)][string]$Query, [hashtable]$Variables = @{})
+    $ghArgs = @('api', 'graphql', '-f', "query=$Query")
+    foreach ($k in ($Variables.Keys | Sort-Object)) {
+        $v = $Variables[$k]
+        $flag = if ($v -is [int] -or $v -is [long]) { '-F' } else { '-f' }
+        $ghArgs += @($flag, "$k=$v")
+    }
+    return $ghArgs
+}
+
 function Invoke-GhGraphQl {
     # One GraphQL call with up to three attempts; counts every attempt. Returns the parsed "data" or throws.
     param([Parameter(Mandatory)][string]$Query, [hashtable]$Variables = @{})
     $last = ''
     for ($attempt = 1; $attempt -le 3; $attempt++) {
         $script:ApiCalls++
-        $ghArgs = @('api', 'graphql', '-f', "query=$Query")
-        foreach ($k in $Variables.Keys) { $ghArgs += @('-f', "$k=$($Variables[$k])") }
+        $ghArgs = Get-GhGraphQlArgs -Query $Query -Variables $Variables
         $out = & gh @ghArgs 2>&1
         if ($LASTEXITCODE -eq 0) {
             try {

@@ -32,6 +32,8 @@ try {
     New-Item -ItemType Directory -Force -Path $wts | Out-Null
     & git init --bare -b main $origin 2>&1 | Out-Null
     & git init -b main $main 2>&1 | Out-Null
+    # Marks the repository as the self-test's throwaway one: the only place where -Execute accepts fixtures.
+    Set-Content -LiteralPath (Join-Path $main '.git\reap-selftest-throwaway') -Value 'selftest'
     Set-Content -LiteralPath (Join-Path $main '.gitignore') -Value "artifacts/`n*.tmp"
     Set-Content -LiteralPath (Join-Path $main 'a.txt') -Value 'a'
     TGit $main @('add', '-A'); TGit $main @('commit', '-m', 'base')
@@ -84,6 +86,11 @@ try {
     $null = New-Case 'race-dirty'
     $null = New-Case 'race-moved'
     TGit $main @('config', 'branch.merged-a.remote', 'origin')
+    # Ledger rows already copied to the main checkout do not block the removal.
+    $lc = New-Case 'ledger-copied'; New-Item -ItemType Directory -Force -Path (Join-Path $lc 'artifacts\local-ai') | Out-Null
+    Set-Content -LiteralPath (Join-Path $lc 'artifacts\local-ai\copied.csv') -Value "date,task`n2026-12-16,copied"
+    New-Item -ItemType Directory -Force -Path (Join-Path $main 'artifacts\local-ai') | Out-Null
+    Set-Content -LiteralPath (Join-Path $main 'artifacts\local-ai\copied.csv') -Value "date,task`n2026-12-16,copied"
     $dec = New-Case 'decisions'; New-Item -ItemType Directory -Force -Path (Join-Path $dec 'artifacts\decisions') | Out-Null
     Set-Content -LiteralPath (Join-Path $dec 'artifacts\decisions\5.md') -Value 'register'
     $stashd =New-Case 'stashed'; Add-Content -LiteralPath (Join-Path $stashd 'stashed.txt') -Value 'edit'; TGit $stashd @('stash')
@@ -92,7 +99,7 @@ try {
     $lockedFile = New-Case 'locked-file'
     Set-Content -LiteralPath (Join-Path $lockedFile 'held.tmp') -Value 'held'
     # Branch-only (no worktree): merged and moved.
-    foreach ($b in 'branch-merged', 'branch-moved') {
+    foreach ($b in 'branch-merged', 'branch-moved', 'branch-race') {
         TGit $main @('branch', $b, 'main'); $d = Join-Path $wts "tmp-$b"
         TGit $main @('worktree', 'add', $d, $b); Set-Content -LiteralPath (Join-Path $d "$b.txt") -Value $b
         TGit $d @('add', '-A'); TGit $d @('commit', '-m', $b); $sha = TGit $d @('rev-parse', 'HEAD')
@@ -116,6 +123,17 @@ try {
     function Get-Rows { Get-Content -LiteralPath $json -Raw | ConvertFrom-Json }
     function Dec([string]$Name) { (Get-Rows | Where-Object { $_.Name -eq $Name } | Select-Object -First 1).Decision }
     function Branches { (TGit $main @('branch', '--format=%(refname:short)')) -split "`n" }
+
+    Write-Host 'gh argument list and fixture-switch guard'
+    . (Join-Path $src '_session-lib.ps1')
+    $ghArgs = Get-GhGraphQlArgs -Query 'q' -Variables @{ owner = 'o'; name = 'n'; number = 5177 }
+    Assert-That (($ghArgs -join ' ') -eq 'api graphql -f query=q -f name=n -F number=5177 -f owner=o') 'integer variables go with -F, strings with -f (exact argument list)'
+    $plain = Join-Path $tmp 'plain'
+    & git init -b main $plain 2>&1 | Out-Null
+    $o = & pwsh -NoProfile -File $reaper -Root $plain -Execute -PrFixture $fixture 2>&1
+    Assert-That ($LASTEXITCODE -eq 2 -and ($o -join "`n") -match 'REFUSED') '-Execute with -PrFixture outside the self-test repository: refused'
+    $o = & pwsh -NoProfile -File $reaper -Root $plain -Execute -AfterDecisionHook $fixture 2>&1
+    Assert-That ($LASTEXITCODE -eq 2 -and ($o -join "`n") -match 'REFUSED') '-Execute with -AfterDecisionHook outside the self-test repository: refused'
 
     Write-Host 'Dry run from the main checkout'
     $r = Invoke-Reaper $main
@@ -175,11 +193,14 @@ try {
         "Set-Content -LiteralPath '$rd\late.txt' -Value 'late'",
         "Set-Content -LiteralPath '$rm2\late.txt' -Value 'late'",
         "& git -C '$rm2' add -A",
-        "& git -C '$rm2' -c user.name=t -c user.email=t@example.invalid commit -q -m late")
+        "& git -C '$rm2' -c user.name=t -c user.email=t@example.invalid commit -q -m late",
+        "& git -C '$main' worktree add -q '$wts\late-race' branch-race")
     $r = Invoke-Reaper $main @('-Execute', '-AfterDecisionHook', $hook)
     $script:held.Dispose(); $script:held = $null
     Assert-That ((Test-Path $rd) -and ((Branches) -contains 'race-dirty')) 'file added after the decision: kept at removal time'
     Assert-That ((Test-Path $rm2) -and ((Branches) -contains 'race-moved')) 'commit added after the decision: kept (compare-and-delete)'
+    Assert-That ((Branches) -contains 'branch-race' -and (Test-Path (Join-Path $wts 'late-race'))) 'branch checked out in a new worktree after the decision: kept (update-ref would not refuse)'
+    Assert-That (-not (Test-Path (Join-Path $wts 'ledger-copied')) -and ((Branches) -notcontains 'ledger-copied')) 'ledger rows already in the main ledger: reaped'
     Assert-That (-not (Test-Path (Join-Path $wts 'both-prs')) -and ((Branches) -notcontains 'both-prs')) 'both-prs reaped'
     Assert-That (-not (Test-Path (Join-Path $wts 'ledger-empty')) -and ((Branches) -notcontains 'ledger-empty')) 'header-only ledger worktree reaped'
     Assert-That ((Test-Path (Join-Path $wts 'ledger')) -and ((Branches) -contains 'ledger')) 'ledger with rows still present after -Execute'

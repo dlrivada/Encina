@@ -23,14 +23,15 @@ param(
 # Safe reaper for the worktrees and local branches of merged pull requests (#5168). Orchestrator-only.
 #
 # The repository squash-merges, so a merged branch is never an ancestor of origin/main and "git branch -d"
-# refuses it. A branch is reaped (worktree removed without --force, branch deleted with -D) only when ALL hold:
+# refuses it. A branch is reaped (worktree removed without --force, branch deleted by compare-and-delete
+# with update-ref) only when ALL hold:
 #   - a pull request of that branch, read once for the whole repository through GraphQL (100 per page, about
 #     50 calls instead of one per branch; an incomplete read is UNKNOWN and keeps everything), is MERGED, into
 #     the base branch, and its head sha equals the local branch tip; each one is confirmed again with one fresh
 #     call right before its removal;
 #   - no open pull request of the branch exists;
-#   - the worktree is clean: no modified, staged or untracked file, no stash on the branch, and no
-#     artifacts/issues/*.md file (unopened follow-up issues);
+#   - the worktree is clean: no modified, staged or untracked file, no stash on the branch, no file under
+#     artifacts/issues or artifacts/decisions, and no local-ai ledger row missing from the main checkout;
 #   - it is not the main checkout, the current session's worktree, a locked worktree, a wia-<n> audit
 #     worktree or a detached HEAD, and the branch is not main/master.
 # Anything else is kept and the reason is printed (fail safe: a lookup failure keeps too).
@@ -52,6 +53,15 @@ if ($Execute) {
 try { $worktrees = @(Get-GitWorktrees -Root $Root) }
 catch { Write-Host "ERROR: $($_.Exception.Message)"; exit 2 }
 $mainPath = $worktrees[0].Path
+
+# The self-test switches replace the real pull request data, so they may only drive deletions in the
+# self-test's throwaway repository (it carries the marker file below in its git directory).
+if ($Execute -and ($PrFixture -or $PagesFixture -or $AfterDecisionHook)) {
+    if (-not (Test-Path -LiteralPath (Join-Path $mainPath '.git\reap-selftest-throwaway'))) {
+        Write-Host 'REFUSED: -PrFixture, -PagesFixture and -AfterDecisionHook are self-test switches; -Execute with them is allowed only in the self-test repository.'
+        exit 2
+    }
+}
 if (-not $LogPath) { $LogPath = Join-Path $mainPath 'artifacts\session\reaper.log' }
 
 $cur = Invoke-GitText -Path (Get-Location).Path -GitArgs @('rev-parse', '--show-toplevel')
@@ -76,11 +86,17 @@ function Get-WorkGuard {
                 $g.Reason = 'keep: issue files'; return $g
             }
         }
-        # Local-AI ledger rows not yet copied to the main checkout (a row is any line after the header).
+        # Local-AI ledger rows (every line after the header) that the main checkout's ledger of the same name
+        # does not hold yet: the orchestrator copies them first. Rows already copied do not block.
         $ledgers = Join-Path $Path 'artifacts\local-ai'
         if (Test-Path -LiteralPath $ledgers) {
             foreach ($csv in Get-ChildItem -LiteralPath $ledgers -Filter '*.csv' -File -ErrorAction SilentlyContinue) {
-                if (@(Get-Content -LiteralPath $csv.FullName | Where-Object { $_.Trim() }).Count -gt 1) {
+                $rows = @(Get-Content -LiteralPath $csv.FullName | Where-Object { $_.Trim() } | Select-Object -Skip 1 | ForEach-Object { $_.Trim() })
+                if ($rows.Count -eq 0) { continue }
+                $mainLedger = Join-Path $mainPath "artifacts\local-ai\$($csv.Name)"
+                $have = @{}
+                if (Test-Path -LiteralPath $mainLedger) { foreach ($l in Get-Content -LiteralPath $mainLedger) { $have[$l.Trim()] = $true } }
+                if (@($rows | Where-Object { -not $have.ContainsKey($_) }).Count -gt 0) {
                     $g.Reason = "keep: unmerged ledger rows ($($csv.Name))"; return $g
                 }
             }
@@ -198,6 +214,14 @@ if ($Execute) {
                 Write-ReapLog "FAILED worktree remove branch=$($row.Branch) sha=$($row.Sha) pr=$($row.Pr) path=$($row.Path) git=$($rm.Out -replace '\s+', ' ')"
                 continue
             }
+        }
+        # "git update-ref -d" does not refuse a branch that is checked out, unlike "git branch -D": re-read the
+        # worktree list right before the delete and keep the branch when any worktree has it checked out.
+        try { $nowTrees = @(Get-GitWorktrees -Root $mainPath) } catch { $nowTrees = $null }
+        if ($null -eq $nowTrees -or @($nowTrees | Where-Object { $_.Branch -eq $row.Branch }).Count -gt 0) {
+            $row.Decision = 'keep: checked out in a worktree'
+            Write-ReapLog "KEPT branch=$($row.Branch) sha=$($row.Sha): checked out in a worktree (or worktree list unreadable) at delete time"
+            continue
         }
         # Compare-and-delete: fails when the branch moved since the decision. Unlike "git branch -D" it leaves the
         # [branch "<name>"] config section behind, so remove that section explicitly (best effort).
