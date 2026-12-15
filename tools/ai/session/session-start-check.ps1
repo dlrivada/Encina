@@ -23,6 +23,8 @@ param(
     [string]$PrFixture,
     [string]$NowUtc,
     [switch]$NoRemote,
+    # Self-test only: passed to the reaper as -QuietMinutes (its default of 60 applies when this is negative).
+    [int]$QuietMinutes = -1,
     # Seconds before git ls-remote is abandoned (the main-checkout row then says the remote was not read).
     [int]$RemoteTimeoutSeconds = 20,
     # Unpushed branches are listed (and decide the status) only when checked out in a worktree or when their last commit is newer than this.
@@ -286,6 +288,7 @@ try {
     if (-not (Test-Path -LiteralPath $ReapScript)) { throw "reaper not found: $ReapScript" }
     $reapArgs = @('-NoProfile', '-File', $ReapScript, '-Root', $Root, '-Repo', $Repo, '-BaseRef', $BaseRef, '-OutJson', $tmpJson)
     if ($PrFixture) { $reapArgs += @('-PrFixture', $PrFixture) }
+    if ($QuietMinutes -ge 0) { $reapArgs += @('-QuietMinutes', "$QuietMinutes") }
     $o = & pwsh @reapArgs 2>&1
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $tmpJson)) { throw "reaper dry run failed (exit $LASTEXITCODE): $((@($o | ForEach-Object { "$_" }) | Select-Object -Last 1))" }
     $reap = @(Get-Content -LiteralPath $tmpJson -Raw | ConvertFrom-Json)
@@ -360,9 +363,11 @@ function Test-MergedWorktrees {
     $bb = @($reap | Where-Object { $_.Decision -like 'reap*' -and $_.Kind -eq 'branch' })
     $failed = @($reap | Where-Object { $_.Decision -eq 'keep: lookup failed' }).Count
     $unsaved = @($reap | Where-Object { $_.Decision -eq 'keep: issue files' -or $_.Decision -like 'keep: unmerged ledger rows*' }).Count
+    $recent = @($reap | Where-Object { $_.Decision -eq 'keep: recent activity' }).Count
+    $recentNote = if ($recent -gt 0) { "; $recent worktree(s) kept as recently active (reaper quiet period)" } else { '' }
     $calls = if ($reapCalls) { "; reaper $reapCalls" } else { '' }
     $note = $(if ($failed -gt 0) { "; $failed branch(es) not judged because the pull request read failed" } else { '' }) +
-        $(if ($unsaved -gt 0) { "; $unsaved worktree(s) kept for unsaved worker output (issue files or ledger rows)" } else { '' }) + $calls
+        $(if ($unsaved -gt 0) { "; $unsaved worktree(s) kept for unsaved worker output (issue files or ledger rows)" } else { '' }) + $recentNote + $calls
     if ($wt.Count + $bb.Count -eq 0) {
         if ($failed -gt 0) { Add-Row $check 'UNKNOWN' "cannot tell: the pull request read failed or was incomplete$note" $next; return }
         Add-Row $check 'OK' "no worktree or branch of a merged pull request waits for the reaper$note" ''; return

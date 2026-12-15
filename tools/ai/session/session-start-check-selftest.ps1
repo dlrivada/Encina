@@ -80,7 +80,7 @@ Write-Host "DRY-RUN: $n documents drift (0 would be skipped), nothing written"
         try {
             if (Test-Path $json) { Remove-Item $json -Force }
             $out = & pwsh -NoProfile -File $check -Root $main -BaseRef origin/main -HeartbeatDir $hb -PriorityFile $prio -BoardRefreshDir $brd `
-                -PrFixture $fixture -ReconcileScript $stub -OutJson $json @More 2>&1
+                -PrFixture $fixture -QuietMinutes 0 -ReconcileScript $stub -OutJson $json @More 2>&1
             $rows = if (Test-Path $json) { @(Get-Content -LiteralPath $json -Raw | ConvertFrom-Json) } else { @() }
             return [pscustomobject]@{ Exit = $LASTEXITCODE; Out = (($out | ForEach-Object { "$_" }) -join "`n"); Rows = $rows }
         }
