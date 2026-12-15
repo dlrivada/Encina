@@ -72,7 +72,6 @@ The table above routes *roles* between the local model and Claude. Within the Cl
 
 | Agent | Model / effort | Role | Writes? |
 |---|---|---|---|
-| `pr-watcher` | Haiku 4.5 / low | Judgement only: spawned for a PR whose events need triage, and then reports each failed check, bot review and the merge. Routine watching is `tools/ai/watch-pr-events.ps1` run as a background monitor, which costs no model tokens | No |
 | `ci-diagnoser` | Sonnet 5 / medium | Root-causes one failed job or test and proposes the minimal fix | No |
 | `site-steward` | Haiku 4.5 / low | Checks every published site and feed in `tools/ai/sites.json` with scripts, prepares the control board's `dash/*`/`stats/*` snapshots, and has the local model draft a tracking-issue comment or a new issue file for each failure | Yes (only `artifacts/site-health/**`) |
 | `mechanical-fixer` | Haiku 4.5 / low | Executes an already-decided change in a given worktree, verifies, commits | Yes (in its worktree) |
@@ -89,7 +88,7 @@ Since 2026-12-11 (maintainer order, [#5079](https://github.com/dlrivada/Encina/i
 
 - **Text work** goes to the free local model by default, not to Claude Haiku: drafts, digests, summaries, classification, board assessments, and comment and issue bodies (`local-ai-task` skill).
 - **A decided step that only needs a command** (post an approved comment from a body file, add a label, close an issue or pull request with a comment) runs through the deterministic script `tools/ai/gh-post.ps1`, which calls no model: `-Action comment|add-label|close-with-comment`, with `-WhatIf` to print the requests without sending them. It uses REST only, its repository is fixed to `dlrivada/Encina`, and it refuses the labels reserved for the maintainer. In a session marked as orchestrator, the delegation guard's messages for a denied `gh` comment or close point to it; the agents that carry the `block-worker-publish` hook are blocked from running it.
-- **Claude exceptions**, because the local model cannot run tools: `mechanical-fixer` (an already-decided edit that must be applied and verified in a worktree), `site-steward` (the checks are scripts and the local model writes the drafts) and `pr-watcher` (judgement only). While the local model is switched off, the stand-in route of §8 drafts on Haiku.
+- **Claude exceptions**, because the local model cannot run tools: `mechanical-fixer` (an already-decided edit that must be applied and verified in a worktree), and `site-steward` (the checks are scripts and the local model writes the drafts). PR watching is not an exception: it is the script `tools/ai/watch-pr-events.ps1`, with no agent and no model tokens. While the local model is switched off, the stand-in route of §8 drafts on Haiku.
 
 ---
 
