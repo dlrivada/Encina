@@ -23,6 +23,8 @@ param(
     [string]$PrFixture,
     [string]$NowUtc,
     [switch]$NoRemote,
+    # Seconds before git ls-remote is abandoned (the main-checkout row then says the remote was not read).
+    [int]$RemoteTimeoutSeconds = 20,
     # Writes the rows as JSON (self-test and tooling).
     [string]$OutJson
 )
@@ -38,6 +40,25 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $env:GIT_OPTIONAL_LOCKS = '0'   # git status must not even refresh the index
+$env:GIT_TERMINAL_PROMPT = '0'  # a credential prompt must fail, never hang the check
+
+function Invoke-GitWithTimeout {
+    # Runs git in $Path and kills it after $TimeoutSeconds; returns @{ Exit; Out } (Exit -1 on a timeout).
+    param([string]$Path, [string[]]$GitArgs, [int]$TimeoutSeconds)
+    $psi = [System.Diagnostics.ProcessStartInfo]::new('git')
+    $psi.ArgumentList.Add('-C'); $psi.ArgumentList.Add($Path)
+    foreach ($a in $GitArgs) { $psi.ArgumentList.Add($a) }
+    $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.UseShellExecute = $false
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $stdout = $p.StandardOutput.ReadToEndAsync()
+    $null = $p.StandardError.ReadToEndAsync()
+    if (-not $p.WaitForExit($TimeoutSeconds * 1000)) {
+        try { $p.Kill($true) } catch { }
+        return [pscustomobject]@{ Exit = -1; Out = 'timeout' }
+    }
+    $p.WaitForExit()
+    [pscustomobject]@{ Exit = $p.ExitCode; Out = $stdout.Result.Trim() }
+}
 . (Join-Path $PSScriptRoot '_session-lib.ps1')
 . (Join-Path $PSScriptRoot '_heartbeat.ps1')
 
@@ -151,7 +172,7 @@ function Test-MainCheckout {
     }
     $remoteSha = $null
     if (-not $NoRemote) {
-        $ls = Invoke-GitText -Path $mainPath -GitArgs @('ls-remote', $baseRemote, "refs/heads/$baseName")
+        $ls = Invoke-GitWithTimeout -Path $mainPath -GitArgs @('ls-remote', $baseRemote, "refs/heads/$baseName") -TimeoutSeconds $RemoteTimeoutSeconds
         if ($ls.Exit -eq 0 -and $ls.Out) { $remoteSha = ($ls.Out -split '\s+')[0] }
     }
     $target = $trackSha.Out
