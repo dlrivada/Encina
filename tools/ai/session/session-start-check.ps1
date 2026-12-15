@@ -263,6 +263,7 @@ Invoke-Guarded 'board-drift' { Test-BoardDrift }
 # ---------------------------------------------------------------- unpushed branches and merged worktrees (reaper dry run)
 $reap = $null
 $reapError = ''
+$reapCalls = ''
 $tmpJson = Join-Path ([IO.Path]::GetTempPath()) ("session-start-reap-" + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.json')
 try {
     if (-not (Test-Path -LiteralPath $ReapScript)) { throw "reaper not found: $ReapScript" }
@@ -271,6 +272,9 @@ try {
     $o = & pwsh @reapArgs 2>&1
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $tmpJson)) { throw "reaper dry run failed (exit $LASTEXITCODE): $((@($o | ForEach-Object { "$_" }) | Select-Object -Last 1))" }
     $reap = @(Get-Content -LiteralPath $tmpJson -Raw | ConvertFrom-Json)
+    # The reaper's last line is "API calls: N" (one bulk GraphQL read of the pull requests).
+    $callsLine = @($o | ForEach-Object { "$_" } | Where-Object { $_ -match '^API calls: \d+' }) | Select-Object -Last 1
+    if ($callsLine) { $reapCalls = $callsLine }
 }
 catch { $reapError = $_.Exception.Message }
 finally { Remove-Item -LiteralPath $tmpJson -Force -ErrorAction SilentlyContinue }
@@ -301,7 +305,7 @@ function Test-UnpushedBranches {
     }
     $note = if ($unjudged -gt 0) { "; $unjudged local-only branch(es) not judged because their pull request lookup failed" } else { '' }
     if ($bad.Count -eq 0) {
-        if ($unjudged -gt 0) { Add-Row $check 'UNKNOWN' "cannot tell: $unjudged local-only branch(es) have no readable pull request lookup (GitHub REST failed or rate limited)" $next; return }
+        if ($unjudged -gt 0) { Add-Row $check 'UNKNOWN' "cannot tell: $unjudged local-only branch(es) have no readable pull request lookup (the GitHub read failed or is rate limited)" $next; return }
         Add-Row $check 'OK' 'every local branch with commits outside main is on the remote or already merged' ''; return
     }
     $shown = @($bad | Select-Object -First 8) -join ', '
@@ -317,10 +321,13 @@ function Test-MergedWorktrees {
     $wt = @($reap | Where-Object { $_.Decision -like 'reap*' -and $_.Kind -eq 'worktree' })
     $bb = @($reap | Where-Object { $_.Decision -like 'reap*' -and $_.Kind -eq 'branch' })
     $failed = @($reap | Where-Object { $_.Decision -eq 'keep: lookup failed' }).Count
-    $note = if ($failed -gt 0) { "; $failed pull request lookup(s) failed, so the list may be incomplete" } else { '' }
+    $unsaved = @($reap | Where-Object { $_.Decision -eq 'keep: issue files' -or $_.Decision -like 'keep: unmerged ledger rows*' }).Count
+    $calls = if ($reapCalls) { "; reaper $reapCalls" } else { '' }
+    $note = $(if ($failed -gt 0) { "; $failed branch(es) not judged because the pull request read failed" } else { '' }) +
+        $(if ($unsaved -gt 0) { "; $unsaved worktree(s) kept for unsaved worker output (issue files or ledger rows)" } else { '' }) + $calls
     if ($wt.Count + $bb.Count -eq 0) {
-        if ($failed -gt 0) { Add-Row $check 'UNKNOWN' "cannot tell: $failed pull request lookup(s) failed (GitHub REST failed or rate limited)" $next; return }
-        Add-Row $check 'OK' 'no worktree or branch of a merged pull request waits for the reaper' ''; return
+        if ($failed -gt 0) { Add-Row $check 'UNKNOWN' "cannot tell: the pull request read failed or was incomplete$note" $next; return }
+        Add-Row $check 'OK' "no worktree or branch of a merged pull request waits for the reaper$note" ''; return
     }
     Add-Row $check 'WARN' "$($wt.Count) worktree(s) and $($bb.Count) branch(es) of merged pull requests can be reaped$note" $next
 }

@@ -32,7 +32,7 @@ pwsh tools/ai/session/session-start-check.ps1
 
    Watchers started before the heartbeat existed show as not running until they are re-armed with the command in the row.
 
-5. Do not run the reaper again to find what can be reaped: the check ran the reaper dry run once and its single result feeds both the `unpushed-branches` and the `merged-worktrees` rows. Run it yourself only when you need the full decision table (for example to see why a worktree is kept), and read it before choosing work: a worktree that shows `keep: dirty` or `keep: issue files` holds work somebody has not finished.
+5. Do not run the reaper again to find what can be reaped: the check ran the reaper dry run once and its single result feeds both the `unpushed-branches` and the `merged-worktrees` rows. That run costs one bulk GraphQL read of the pull requests (about 16 API calls, about 3 minutes with 1,300 local branches, so the whole check takes about that long); the `merged-worktrees` row repeats the reaper's `API calls: N`. A failed or incomplete read makes both rows `UNKNOWN` (`keep: lookup failed`), never `OK`. Run the reaper yourself only when you need the full decision table (for example to see why a worktree is kept), and read it before choosing work: a worktree that shows `keep: dirty` or `keep: issue files` holds work somebody has not finished.
 
 ```powershell
 pwsh tools/ai/session/reap-merged.ps1
@@ -68,4 +68,4 @@ Never run `-Execute` from a worker or from inside a worktree. The script's own t
 
 ## 4. Handoff
 
-Write `artifacts/handoff/next-session-<date>.md`: open pull requests and what each waits for, worktrees kept by the reaper and why, issues opened, and the next fronts.
+The handoff generator is `tools/ai/handoff/new-handoff.ps1` (see its README in the same folder); it lands with #5170 and may not exist on your branch yet. Write `artifacts/handoff/next-session-<date>.md`: open pull requests and what each waits for, worktrees kept by the reaper and why, issues opened, and the next fronts.
