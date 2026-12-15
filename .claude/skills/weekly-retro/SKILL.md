@@ -24,7 +24,7 @@ rule. The collector is `tools/ai/retro/collect-weekly.ps1`; its sources, limits 
    It prints the counts and the patterns, and writes `artifacts/reports/retro/<week>.json` (git-ignored). It changes no
    repository file and makes no network write.
 2. Read the limits the output states before trusting a number: hook denials come from the Claude Code transcripts because no
-   hook logs them (the unparsed count is shown, never guessed); the agent-usage ledger has no id column, so the
+   hook logs them (the unparsed count is shown, never guessed; #5180 proposes that hooks log denials so the transcripts are no longer needed); the agent-usage ledger has no id column, so the
    "multi-row ids" are resumed or respawned agents found through the ids in the notes, not proven respawns; flaky detection
    is per CI job (attempts of one run), not per test, because per-test flakiness needs downloaded logs.
 3. For every entry of `patterns` (each one seen at least twice, `outcome: pending`) choose exactly one outcome below and write

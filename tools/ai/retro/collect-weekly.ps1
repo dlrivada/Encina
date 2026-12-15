@@ -18,7 +18,8 @@
 #   - Multi-row ids: the agent-usage ledger has no id column; ids are parsed from the notes ("hook-recorded agent-<id>"), so a
 #     multi-row id is an id with two or more ledger rows in the week (a resumed or respawned agent), not proof of a respawn.
 #   - Fix chains: three or more `fix(` commits of the ref in the week that name the same issue (Fixes/Closes/Resolves #n in the
-#     body, else the first #n of the subject).
+#     body, else the first #n of the subject: a squash subject "fix(x): text (#issue) (#pr)" names the issue first). A second
+#     view, fixSameFile, lists files touched by two or more fix commits of the week whatever issue they name.
 #   - Red main: failed runs of the default branch, per workflow, until the next successful run of the same workflow.
 #   - Flaky: job granularity only (runs/{id}/attempts/{n}/jobs): a job that failed in one attempt and succeeded in a later
 #     attempt of the same run. Per-test flakiness is out of scope: it needs downloaded logs.
@@ -214,6 +215,18 @@ try {
     $chains = @($fixes | Group-Object issue | Where-Object { $_.Count -ge 3 } |
             ForEach-Object { [pscustomobject]@{ issue = [int]$_.Name; fixCommits = $_.Count; commits = @($_.Group.sha) } })
 
+    # Files touched by two or more fix commits of the week, whatever issue they name (a second view of the same problem).
+    $fixShas = @($fixes | ForEach-Object { $_.sha })
+    $nameOut = & git -C $RepoRoot log $Ref --since="$($from.ToString('yyyy-MM-ddTHH:mm:ssZ'))" --until="$($to.ToString('yyyy-MM-ddTHH:mm:ssZ'))" --format='%x1e%h' --name-only
+    if ($LASTEXITCODE -ne 0) { throw "git log --name-only $Ref failed (exit $LASTEXITCODE)" }
+    $fileHits = foreach ($rec in ("$($nameOut -join "`n")" -split [char]0x1e)) {
+        $lines = @($rec -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        if ($lines.Count -lt 2 -or $lines[0] -notin $fixShas) { continue }
+        foreach ($file in $lines[1..($lines.Count - 1)]) { [pscustomobject]@{ file = $file; sha = $lines[0] } }
+    }
+    $fixSameFile = @($fileHits | Group-Object file | Where-Object { $_.Count -ge 2 } | Sort-Object @{ Expression = 'Count'; Descending = $true }, Name |
+            ForEach-Object { [pscustomobject]@{ file = $_.Name; fixCommits = $_.Count; commits = @($_.Group.sha) } })
+
     # --- 5. red main and 6. flaky jobs ---------------------------------------------------------------------------------------
     $runs = @(Get-GhRuns | Where-Object { $_.head_branch -eq $Branch -and (Test-InWeek $_.created_at) })
     $red = [System.Collections.Generic.List[object]]::new()
@@ -265,6 +278,7 @@ try {
     foreach ($a in $multiRow.multiRowByAgent) { Add-Pattern 'multiRowIds' "agent $($a.key)" $a.count }
     foreach ($g in $respawn | Group-Object agent) { Add-Pattern 'sameTaskUnderSeveralIds' "agent $($g.Name)" $g.Count }
     foreach ($c in $chains) { Add-Pattern 'fixChains' "issue #$($c.issue)" $c.fixCommits }
+    foreach ($f in $fixSameFile) { Add-Pattern 'fixSameFile' "file $($f.file)" $f.fixCommits }
     foreach ($g in $red | Group-Object workflow) { Add-Pattern 'redMain' "workflow $($g.Name)" $g.Count }
     foreach ($g in $flaky | Group-Object job) { Add-Pattern 'flakyJobs' "job $($g.Name)" $g.Count }
 
@@ -281,13 +295,14 @@ try {
             'Fix chains key on the issue named by Fixes/Closes/Resolves in the body, else the first #n of the subject.')
         counts       = [ordered]@{
             hookDenials = $hookDenials.total; hookDenialsUnparsed = $unparsed; reviewFindings = $findings.Count
-            multiRowIds = $multi.Count; sameTaskUnderSeveralIds = $respawn.Count; fixChains = $chains.Count
+            multiRowIds = $multi.Count; sameTaskUnderSeveralIds = $respawn.Count; fixChains = $chains.Count; fixSameFileCount = $fixSameFile.Count
             redMainIntervals = $red.Count; flakyJobOccurrences = $flaky.Count; flakyRunsUnreadable = $unreadableRuns.Count; patternsPending = $patterns.Count
         }
         hookDenials    = $hookDenials
         reviewFindings = $reviewFindings
         multiRowIds    = $multiRow
         fixChains      = $chains
+        fixSameFile    = @($fixSameFile)
         redMain        = @($red)
         flakyJobs      = @($flaky)
         flakyJobsUnreadableRuns = @($unreadableRuns)

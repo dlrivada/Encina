@@ -49,17 +49,22 @@ Set-Content -LiteralPath "$data\artifacts\pr-review\c.md" -Encoding utf8 -Value 
 # Git history: three fix( commits naming #100 in the week, one for #200, one for #100 before the week.
 $git = @('-C', $repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false')
 & git -C $repo init -q -b main
-function New-Commit([string]$Subject, [string]$Date) {
+function New-Commit([string]$Subject, [string]$Date, [string]$File = $null) {
     $env:GIT_COMMITTER_DATE = $Date
+    if ($File) { Set-Content -LiteralPath (Join-Path $repo $File) -Value $Date; & git -C $repo add -- $File }
     & git @git commit -q --allow-empty -m $Subject --date $Date
     Remove-Item Env:GIT_COMMITTER_DATE
 }
 New-Commit 'fix(core): before the week (#100)' '2026-12-01T10:00:00Z'
-New-Commit 'fix(core): first (#100)' '2026-12-08T10:00:00Z'
+New-Commit 'fix(core): first (#100)' '2026-12-08T10:00:00Z' 'a.txt'
 New-Commit 'fix(core): second (#100)' '2026-12-09T10:00:00Z'
 New-Commit 'fix(core): third (#100)' '2026-12-10T10:00:00Z'
-New-Commit 'fix(core): other issue (#200)' '2026-12-10T11:00:00Z'
-New-Commit 'feat(core): not a fix (#100)' '2026-12-10T12:00:00Z'
+New-Commit 'fix(core): other issue (#200)' '2026-12-10T11:00:00Z' 'a.txt'
+New-Commit 'feat(core): not a fix (#100)' '2026-12-10T12:00:00Z' 'a.txt'
+# Squash subjects "(#issue) (#pr)": the first number is the issue, so three of them are one chain even though every PR differs.
+New-Commit 'fix(core): squash one (#300) (#901)' '2026-12-11T10:00:00Z'
+New-Commit 'fix(core): squash two (#300) (#902)' '2026-12-11T11:00:00Z'
+New-Commit 'fix(core): squash three (#300) (#903)' '2026-12-11T12:00:00Z'
 
 # Fake gh: CI fails and recovers twice, Deploy fails and never recovers, two reruns each with a job that failed then passed,
 # one run of another branch and one outside the week (both ignored).
@@ -116,9 +121,14 @@ Test-Case 'multi-row ids parsed from notes' {
     Assert-Equal 1 $r.counts.sameTaskUnderSeveralIds 'same task under several ids'
 }
 Test-Case 'fix chain needs three fix commits of one issue' {
-    Assert-Equal 1 $r.counts.fixChains 'chains'
-    Assert-Equal 100 $r.fixChains[0].issue 'issue'
-    Assert-Equal 3 $r.fixChains[0].fixCommits 'commits'
+    Assert-Equal 2 $r.counts.fixChains 'chains'
+    Assert-Equal '100,300' ((@($r.fixChains | Sort-Object issue).issue) -join ',') 'issues'
+    Assert-Equal 3 (@($r.fixChains | Where-Object issue -eq 300)[0].fixCommits) 'squash-subject commits'
+}
+Test-Case 'a file touched by two fix commits is reported' {
+    Assert-Equal 1 @($r.fixSameFile).Count 'files'
+    Assert-Equal 'a.txt' $r.fixSameFile[0].file 'file'
+    Assert-Equal 2 $r.fixSameFile[0].fixCommits 'fix commits on the file (the feat commit is not counted)'
 }
 Test-Case 'red main intervals with durations and one still open' {
     Assert-Equal 3 $r.counts.redMainIntervals 'intervals'
@@ -130,7 +140,7 @@ Test-Case 'flaky jobs found at job granularity' {
     Assert-Equal 'build' (@($r.flakyJobs.job | Select-Object -Unique) -join ',') 'flaky job'
 }
 Test-Case 'every pattern seen twice is listed as pending' {
-    Assert-Equal 7 $r.counts.patternsPending 'patterns'
+    Assert-Equal 9 $r.counts.patternsPending 'patterns'
     Assert-Equal 0 @($r.patterns | Where-Object { $_.outcome -ne 'pending' -or $_.count -lt 2 }).Count 'non-pending or single patterns'
 }
 Test-Case 'a running week is refused' {
