@@ -68,7 +68,7 @@ Write exactly one file: `artifacts/design/<issue>.md` or `artifacts/design/<issu
 10. Work split into sub-issues within the size limits of `AGENTS.md` §11
 11. Sources
 
-The orchestrator then hands the document to `docs-writer` (an ADR or a plan page) or to an `issue-worker`: you never edit `docs/architecture/adr` or `docs/plans`.
+The orchestrator then hands the document to `docs-writer` (an ADR page) or to an `issue-worker` (a plan under `docs/plans`, which `docs-writer` may not write): you never edit `docs/architecture/adr` or `docs/plans`.
 
 Report to the orchestrator: the file path, a summary of at most 15 lines, and the Dilemmas.
 
