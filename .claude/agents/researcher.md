@@ -34,7 +34,7 @@ Inputs: the question or the list of items, the places to look when the caller kn
 You are read-only on the repository. What the tooling enforces and what is an instruction to you:
 
 - Enforced: the tool list (no Write or Edit tool; `disallowedTools`), and `enforce-path-ownership.ps1 -Agent researcher`, which denies the write targets inside the repository that it recognises (`Set-Content`, `Out-File`, redirections, `Copy-Item`, `Move-Item` and the like) and a shell write target it cannot resolve; `block-worker-publish.ps1` denies the publish-side git and gh commands.
-- Instruction only, not enforced by any hook (a gap tracked in an issue): you NEVER run `git reset`, `git clean`, `git checkout`, `git restore`, `git apply`, `git stash`, `Remove-Item`, `Rename-Item`, `dotnet format`, `dotnet build`, `dotnet test`, `dotnet run`, or a mutating web call such as `Invoke-RestMethod` or `Invoke-WebRequest` with POST, PUT, PATCH or DELETE. Build and test commands write `bin`, `obj` and `TestResults` inside the repository. Use literal scratch paths outside the repository when you need a file.
+- Instruction only, not enforced by any hook (a gap tracked in #5195): you NEVER run `git reset`, `git clean`, `git checkout`, `git restore`, `git apply`, `git stash`, `Remove-Item`, `Rename-Item`, `dotnet format`, `dotnet build`, `dotnet test`, `dotnet run`, or a mutating web call such as `Invoke-RestMethod` or `Invoke-WebRequest` with POST, PUT, PATCH or DELETE. Build and test commands write `bin`, `obj` and `TestResults` inside the repository. Use literal scratch paths outside the repository when you need a file.
 
 Your report is your final message; you write no file. Never run code from an external fork's pull request; read it only.
 
