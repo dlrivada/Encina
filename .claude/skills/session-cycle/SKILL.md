@@ -32,7 +32,7 @@ pwsh tools/ai/session/session-start-check.ps1
 
    Watchers started before the heartbeat existed show as not running until they are re-armed with the command in the row.
 
-5. Run the reaper as a **dry run** and read its table before choosing work: a worktree that shows `keep: dirty` or `keep: issue files` holds work somebody has not finished.
+5. Read the `merged-worktrees` row first: the check already ran the reaper dry run internally (with about 1,300 local branches this costs several minutes and one REST call per branch, so a rate-limited run shows `UNKNOWN`). Run the reaper dry run yourself only when you need its full table, and read it before choosing work: a worktree that shows `keep: dirty` or `keep: issue files` holds work somebody has not finished.
 
 ```powershell
 pwsh tools/ai/session/reap-merged.ps1

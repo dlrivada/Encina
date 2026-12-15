@@ -98,7 +98,15 @@ Write-Host "DRY-RUN: $n documents drift (0 would be skipped), nothing written"
     foreach ($c in 'watcher:watch-open-prs', 'watcher:watch-worktrees', 'main-checkout', 'priority-data', 'board-snapshots', 'board-drift', 'unpushed-branches', 'merged-worktrees') {
         Assert-That ($null -ne (Row $r $c)) "row $c exists"
     }
-    Assert-That ($r.Out -match 'Check\s+Status\s+Detail\s+Next') 'prints the table with check, status, detail and next command'
+    Assert-That ($r.Out -match 'Check\s+Status\s+Detail') 'prints the table with check, status and detail'
+    Remove-Item (Join-Path $hb 'watch-open-prs.json')
+    $r = Invoke-Check
+    Assert-That ($r.Out -match 'next: pwsh -NoProfile -File tools/ai/watch-open-prs\.ps1') 'the printed output carries the next command of a row'
+    Reset-State
+    Set-Content -LiteralPath (Join-Path $hb 'watch-worktrees.json') -Value (@{ name = 'watch-worktrees'; startedUtc = (Get-UtcText $myStart); heartbeatUtc = (Get-UtcText ([DateTime]::UtcNow)) } | ConvertTo-Json -Compress)
+    $r = Invoke-Check
+    Assert-That ((Status $r 'watcher:watch-worktrees') -eq 'UNKNOWN') 'heartbeat file without a pid: UNKNOWN, never alive'
+    Reset-State
 
     Write-Host 'Watchers'
     Remove-Item (Join-Path $hb 'watch-open-prs.json'); $r = Invoke-Check

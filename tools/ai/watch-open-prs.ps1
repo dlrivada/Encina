@@ -31,7 +31,7 @@ param(
 $ErrorActionPreference = 'Continue'
 . (Join-Path $PSScriptRoot 'gh-quota.ps1')
 . (Join-Path $PSScriptRoot 'session\_heartbeat.ps1')   # heartbeat file for session-start-check.ps1 (#5169); emits nothing
-$seen =[System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+$seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
 $open = [System.Collections.Generic.HashSet[int]]::new()
 $threadsReadAt = @{}   # PR number -> updated_at of the PR when its threads were last read successfully
 $warnedResetWindow = $null

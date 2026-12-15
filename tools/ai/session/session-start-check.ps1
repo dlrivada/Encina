@@ -74,6 +74,15 @@ function Format-Age([timespan]$Span) {
     if ($Span.TotalDays -lt 2) { return ('{0:N1} h' -f $Span.TotalHours) }
     return ('{0:N1} days' -f $Span.TotalDays)
 }
+function Invoke-Guarded([string]$Check, [scriptblock]$Body) {
+    # An unexpected failure of one check becomes an UNKNOWN row; it never ends the run or turns into exit 1.
+    $before = $rows.Count
+    try { & $Body }
+    catch {
+        while ($rows.Count -gt $before) { $rows.RemoveAt($rows.Count - 1) }
+        Add-Row $Check 'UNKNOWN' "check failed unexpectedly ($($_.Exception.GetType().Name))" ''
+    }
+}
 function Get-RearmCommand([string]$Name) {
     if ($Name -match '^watch-pr-events-(\d+)$') { return "pwsh -NoProfile -File tools/ai/watch-pr-events.ps1 -Pr $($Matches[1])" }
     return "pwsh -NoProfile -File tools/ai/$Name.ps1"
@@ -84,8 +93,8 @@ function Test-ProcessAlive([int]$ProcessId, [datetime]$StartedUtc) {
     $p = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
     if (-not $p) { return $false }
     # A process id can be reused by an unrelated process: one that started after the watcher did is not it.
-    try { if ($p.StartTime.ToUniversalTime() -gt $StartedUtc.AddMinutes(2)) { return $false } } catch { }
-    return $true
+    # A start time that cannot be read does not prove the watcher is alive.
+    try { return ($p.StartTime.ToUniversalTime() -le $StartedUtc.AddMinutes(2)) } catch { return $false }
 }
 
 function Test-Watcher([string]$Name, [bool]$Expected) {
@@ -102,6 +111,7 @@ function Test-Watcher([string]$Name, [bool]$Expected) {
         $beat = ConvertTo-Utc ([string]$doc['heartbeatUtc'])
         $started = ConvertTo-Utc ([string]$doc['startedUtc'])
         $procId = [int]$doc['pid']
+        if ($procId -le 0) { throw [System.FormatException]::new('pid missing') }
     }
     catch {
         Add-Row $check 'UNKNOWN' "heartbeat file unreadable ($($_.Exception.GetType().Name)): $path" "Remove-Item '$path' ; $rearm"
@@ -126,7 +136,7 @@ if (Test-Path -LiteralPath $HeartbeatDir) {
     $extra = @(Get-ChildItem -LiteralPath $HeartbeatDir -Filter '*.json' -File -ErrorAction SilentlyContinue | ForEach-Object { $_.BaseName } | Sort-Object)
 }
 foreach ($n in $extra) { if (-not $names.Contains($n)) { $names.Add($n) } }
-foreach ($n in $names) { Test-Watcher $n ($ExpectedWatchers -contains $n) }
+foreach ($n in $names) { $nn = $n; Invoke-Guarded "watcher:$nn" { Test-Watcher $nn ($ExpectedWatchers -contains $nn) } }
 
 # ---------------------------------------------------------------- main checkout
 function Test-MainCheckout {
@@ -150,12 +160,15 @@ function Test-MainCheckout {
         if ($have.Exit -eq 0) { $target = $remoteSha }
         else { $findings.Add(@{ Status = 'WARN'; Text = "$BaseRef is itself behind the remote ($($remoteSha.Substring(0, 9)) vs $($trackSha.Out.Substring(0, 9))): fetch to see the real lag" }) }
     }
-    $behind = [int](Invoke-GitText -Path $mainPath -GitArgs @('rev-list', '--count', "$localSha..$target")).Out
-    $ahead = [int](Invoke-GitText -Path $mainPath -GitArgs @('rev-list', '--count', "$target..$localSha")).Out
+    $b = Invoke-GitText -Path $mainPath -GitArgs @('rev-list', '--count', "$localSha..$target")
+    $a = Invoke-GitText -Path $mainPath -GitArgs @('rev-list', '--count', "$target..$localSha")
+    if ($a.Exit -ne 0 -or $b.Exit -ne 0) { Add-Row $check 'UNKNOWN' "git rev-list failed between $baseName and $BaseRef" $next; return }
+    $behind = [int]$b.Out
+    $ahead = [int]$a.Out
     if ($ahead -gt 0) { $findings.Add(@{ Status = 'FAIL'; Text = "$baseName has $ahead commit(s) that are not on $BaseRef (diverged or unpushed)" }) }
     if ($behind -gt 0) { $findings.Add(@{ Status = 'WARN'; Text = "$baseName is $behind commit(s) behind $BaseRef" }) }
-    if (-not $remoteSha -and $findings.Count -eq 0) {
-        $findings.Add(@{ Status = 'UNKNOWN'; Text = "remote $baseRemote not reachable (or skipped): in sync with the local $BaseRef only" })
+    if (-not $remoteSha) {
+        $findings.Add(@{ Status = 'UNKNOWN'; Text = "remote $baseRemote not read (unreachable or skipped): lag measured against the local $BaseRef only" })
     }
     $head = Invoke-GitText -Path $mainPath -GitArgs @('symbolic-ref', '--short', '-q', 'HEAD')
     if ($head.Out -ne $baseName) { $findings.Add(@{ Status = 'WARN'; Text = "the main checkout is on $(if ($head.Out) { $head.Out } else { 'a detached HEAD' }), not on $baseName" }) }
@@ -166,7 +179,7 @@ function Test-MainCheckout {
     $w = Get-Worst $findings
     Add-Row $check $w.Status $w.Detail $next
 }
-Test-MainCheckout
+Invoke-Guarded 'main-checkout' { Test-MainCheckout }
 
 # ---------------------------------------------------------------- priority data
 function Test-PriorityData {
@@ -182,7 +195,7 @@ function Test-PriorityData {
     if ($age.TotalHours -gt $PriorityMaxAgeHours) { Add-Row $check 'WARN' "scores.json is $(Format-Age $age) old (generatedAtUtc $($at.ToString('u'))), limit $PriorityMaxAgeHours h" $next }
     else { Add-Row $check 'OK' "scores.json is $(Format-Age $age) old" '' }
 }
-Test-PriorityData
+Invoke-Guarded 'priority-data' { Test-PriorityData }
 
 # ---------------------------------------------------------------- board snapshots (local files of the site-health skill)
 function Test-BoardSnapshots {
@@ -200,7 +213,7 @@ function Test-BoardSnapshots {
     if ($age.TotalHours -gt $BoardMaxAgeHours) { Add-Row $check 'WARN' "newest snapshot $($newest.Name) is $(Format-Age $age) old, limit $BoardMaxAgeHours h" $next }
     else { Add-Row $check 'OK' "newest snapshot $($newest.Name) is $(Format-Age $age) old" '' }
 }
-Test-BoardSnapshots
+Invoke-Guarded 'board-snapshots' { Test-BoardSnapshots }
 
 # ---------------------------------------------------------------- board drift (reconcile-board.ps1 -DryRun)
 function Test-BoardDrift {
@@ -224,7 +237,7 @@ function Test-BoardDrift {
     if ($drift.Count -gt 0) { Add-Row $check 'WARN' $detail "pwsh -NoProfile -File tools/ai/board/reconcile-board.ps1 -CurrentDir $BoardCurrentDir -Versions $BoardVersions -Out <batch.json>, then apply the batch" }
     else { Add-Row $check 'OK' $detail '' }
 }
-Test-BoardDrift
+Invoke-Guarded 'board-drift' { Test-BoardDrift }
 
 # ---------------------------------------------------------------- unpushed branches and merged worktrees (reaper dry run)
 $reap = $null
@@ -274,7 +287,7 @@ function Test-UnpushedBranches {
     $more = if ($bad.Count -gt 8) { " (+$($bad.Count - 8) more)" } else { '' }
     Add-Row $check 'WARN' "$($bad.Count) branch(es) with unpushed commits: $shown$more$note" $next
 }
-Test-UnpushedBranches
+Invoke-Guarded 'unpushed-branches' { Test-UnpushedBranches }
 
 function Test-MergedWorktrees {
     $check = 'merged-worktrees'
@@ -290,10 +303,17 @@ function Test-MergedWorktrees {
     }
     Add-Row $check 'WARN' "$($wt.Count) worktree(s) and $($bb.Count) branch(es) of merged pull requests can be reaped$note" $next
 }
-Test-MergedWorktrees
+Invoke-Guarded 'merged-worktrees' { Test-MergedWorktrees }
 
 # ---------------------------------------------------------------- output
-$rows | Format-Table Check, Status, Detail, Next -Wrap -AutoSize | Out-String -Width 250 | Write-Host
+# One block per row: the next command goes on its own line so a long detail can never push it out of the table.
+Write-Host ("{0,-26} {1,-8} {2}" -f 'Check', 'Status', 'Detail / next command')
+Write-Host ('-' * 100)
+foreach ($row in $rows) {
+    Write-Host ("{0,-26} {1,-8} {2}" -f $row.Check, $row.Status, $row.Detail)
+    if ($row.Next) { Write-Host ("{0,-26} {1,-8} next: {2}" -f '', '', $row.Next) }
+}
+Write-Host ''
 $counts = @('OK', 'WARN', 'FAIL', 'UNKNOWN') | ForEach-Object { $s = $_; "$(@($rows | Where-Object { $_.Status -eq $s }).Count) $s" }
 Write-Host ("Summary: {0}. Read-only: nothing was changed." -f ($counts -join ', '))
 if ($OutJson) { $rows | ConvertTo-Json -Depth 3 -AsArray | Set-Content -LiteralPath $OutJson -Encoding utf8 }
