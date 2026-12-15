@@ -1,0 +1,1 @@
+- Weekly retrospective tooling: a read-only collector (`tools/ai/retro/collect-weekly.ps1`) and the `weekly-retro` skill with runbooks for a red `main` and a flaky test; every pattern seen twice in a closed ISO week gets one outcome (automate, rule or discard).
