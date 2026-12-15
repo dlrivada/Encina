@@ -483,6 +483,8 @@ $publishAgentCases = @(
     @('docs-reviewer', 'PowerShell', 'gh api graphql --raw-field query=''query($n:Int!){repository(owner:"o",name:"r"){pullRequest(number:$n){id}}}'' -F n=1 -f owner=o --jq ''.data'' --paginate', 0, 'docs-reviewer: graphql query with literal variables and --jq is allowed (#4967)'),
     @('security-reviewer', 'PowerShell', $graphQlQuery, 0, 'security-reviewer: graphql read query (a thread query) is allowed (#4967)'),
     @('security-reviewer', 'PowerShell', 'gh api graphql -f query=''mutation{resolveReviewThread(input:{threadId:"x"}){clientMutationId}}''', 2, 'security-reviewer: graphql mutation is denied (#4967)'),
+    @('researcher', 'PowerShell', $graphQlQuery, 0, 'researcher: graphql read query is allowed (#5173)'),
+    @('researcher', 'PowerShell', 'gh api graphql -f query=''mutation{resolveReviewThread(input:{threadId:"x"}){clientMutationId}}''', 2, 'researcher: graphql mutation is denied (#5173)'),
     @('issue-worker', 'PowerShell', $graphQlQuery, 2, 'issue-worker: graphql read query stays denied (#4967)'),
     @('-', 'PowerShell', $graphQlQuery, 2, 'no agent_type: graphql read query is denied (#4967)'),
     @('PR-Reviewer', 'PowerShell', $graphQlQuery, 2, 'agent_type is case-sensitive (#4967)'),
@@ -592,6 +594,12 @@ $spawnCases = @(
     @('security-reviewer', $null, 'mechanical-fixer', 2, 'security-reviewer: delegating is blocked (#5158)'),
     @('design-architect', $null, 'Explore', 0, 'design-architect: Explore is allowed (#5158)'),
     @('design-architect', $null, 'mechanical-fixer', 2, 'design-architect: mechanical-fixer is blocked (#5158)'),
+    # #5173: the researcher is spawned by the orchestrator only and never delegates.
+    @('orchestrator', $null, 'researcher', 0, 'orchestrator: researcher is allowed (#5173)'),
+    @('issue-worker', $null, 'researcher', 2, 'issue-worker: researcher is blocked (#5173)'),
+    @('docs-writer', $null, 'researcher', 2, 'docs-writer: researcher is blocked (#5173)'),
+    @('researcher', $null, 'Explore', 2, 'researcher: the researcher never delegates (#5173)'),
+    @('researcher', $null, 'mechanical-fixer', 2, 'researcher: delegating is blocked (#5173)'),
     # #5158 review: a subagent with no allowlist entry (general-purpose) falls back to the orchestrator list, which
     # must not reach the two Opus specialists; the other targets keep today's behaviour.
     @('orchestrator', 'general-purpose', 'security-reviewer', 2, 'general-purpose caller: security-reviewer is blocked (#5158)'),
@@ -1159,7 +1167,14 @@ $ownershipCases = @(
     @('security-reviewer', 'Write', "$main\AGENTS.md", $main, 2, 'security-reviewer: a main checkout file is denied'),
     @('security-reviewer', 'Write', "$outside\scratch.md", $wt, 0, 'security-reviewer: outside the repository (scratchpad) is not restricted'),
     @('security-reviewer', 'Write', "\\server\share\x.md", $wt, 2, 'security-reviewer: a UNC path cannot be resolved and is denied (fail closed)'),
-    @('security-reviewer', 'Edit', "$wt\AGENTS.md", $wt, 0, 'security-reviewer hook inherited by another agent: allowed', 'mechanical-fixer')
+    @('security-reviewer', 'Edit', "$wt\AGENTS.md", $wt, 0, 'security-reviewer hook inherited by another agent: allowed', 'mechanical-fixer'),
+    # #5173: researcher writes nothing inside the repository, like security-reviewer.
+    @('researcher', 'Write', "$wt\AGENTS.md", $wt, 2, 'researcher: a repo file is denied'),
+    @('researcher', 'Edit', "$wt\src\Encina\X.cs", $wt, 2, 'researcher: a source file is denied'),
+    @('researcher', 'Write', "$wt\artifacts\design\5173.md", $wt, 2, 'researcher: even an artifacts/ file is denied'),
+    @('researcher', 'Write', "$main\AGENTS.md", $main, 2, 'researcher: a main checkout file is denied'),
+    @('researcher', 'Write', "$outside\scratch.md", $wt, 0, 'researcher: outside the repository (scratchpad) is not restricted'),
+    @('researcher', 'Write', "\\server\share\x.md", $wt, 2, 'researcher: a UNC path cannot be resolved and is denied (fail closed)')
 )
 
 # agent_type (payload), agent_id, subagent_type, run_in_background, expected, label[, -Agent (hook CLI arg)]
@@ -1969,6 +1984,20 @@ exit 1
     foreach ($case in $securityShellCases) {
         $command, $expected, $label = $case
         Invoke-HookCase $ownership (@{ tool_name = 'PowerShell'; cwd = $wt; tool_input = @{ command = $command } } | ConvertTo-Json -Compress) $expected $label 'security-reviewer'
+    }
+
+    # #5173: researcher through the shell, the same fail-closed rules as security-reviewer.
+    $researcherShellCases = @(
+        @("Set-Content -LiteralPath '$wt\AGENTS.md' -Value 'x'", 2, 'researcher: Set-Content on a repo file is denied'),
+        @("gh issue view 5173 --repo dlrivada/Encina > '$wt\issue.txt'", 2, 'researcher: a redirection into the repository is denied'),
+        @('Set-Content -LiteralPath $unknownPath -Value x', 2, 'researcher: a write target it cannot resolve is denied (fail closed)'),
+        @("Set-Content -LiteralPath '$outside\scratch.txt' -Value 'x'", 0, 'researcher: Set-Content outside the repository is allowed'),
+        @('git log --oneline -5', 0, 'researcher: git log is allowed'),
+        @('gh issue view 5173 --repo dlrivada/Encina --comments', 0, 'researcher: gh issue view is allowed')
+    )
+    foreach ($case in $researcherShellCases) {
+        $command, $expected, $label = $case
+        Invoke-HookCase $ownership (@{ tool_name = 'PowerShell'; cwd = $wt; tool_input = @{ command = $command } } | ConvertTo-Json -Compress) $expected $label 'researcher'
     }
 
     # #1572: the open audit's remediation drafts (the MAIN checkout's artifacts/knowledge/remediation/<n>-*.md,

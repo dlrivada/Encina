@@ -70,7 +70,9 @@
 #   security-reviewer (#5158) writes NOTHING inside the repository (any Write/Edit or shell write target there is
 #                 denied, and a shell write target it cannot resolve is denied too, fail closed); read-only
 #                 commands stay allowed. Writes outside the repository (scratchpad) are not restricted.
-#   pr-reviewer   (#1447) writes ONLY under artifacts/pr-review/** (its own review of one published PR);
+#   researcher    (#5173) the same as security-reviewer: writes NOTHING inside the repository, fail closed on an
+#                 unresolved shell write target; its report is its final message.
+#   pr-reviewer  (#1447) writes ONLY under artifacts/pr-review/** (its own review of one published PR);
 #                 everything else in the repository is denied, because the agent is read-only on the
 #                 repository (it never posts to GitHub itself: the orchestrator posts its report as a PR
 #                 review).
@@ -327,8 +329,8 @@ try {
         # a write target it cannot resolve (a variable path, past 400 characters, a \\?\, \\.\ or UNC form) is denied
         # rather than assumed to be outside the repository (fail closed). Known targets outside the repository
         # (scratchpad) stay allowed, as for every other read-only agent.
-        if ($Agent -eq 'security-reviewer' -and ([string]::IsNullOrWhiteSpace($Full) -or $Full.StartsWith('\\') -or $Full.StartsWith('//'))) {
-            [Console]::Error.WriteLine("Blocked: security-reviewer may not write to a path that cannot be resolved or that uses a \\?\, \\.\ or UNC form ('$Full'), because it could be inside the repository, which this agent never writes (#5158, fail closed).")
+        if ($Agent -cin 'security-reviewer', 'researcher' -and ([string]::IsNullOrWhiteSpace($Full) -or $Full.StartsWith('\\') -or $Full.StartsWith('//'))) {
+            [Console]::Error.WriteLine("Blocked: $Agent may not write to a path that cannot be resolved or that uses a \\?\, \\.\ or UNC form ('$Full'), because it could be inside the repository, which this agent never writes (#5158, fail closed).")
             return $false
         }
 
@@ -521,8 +523,8 @@ try {
                 return $false
             }
         }
-        elseif ($Agent -eq 'security-reviewer') {
-            [Console]::Error.WriteLine("Blocked: security-reviewer is read-only on the repository (#5158); '$relative' is inside it. It writes no repository file at all, reports are its final message: report anything else to the orchestrator instead of editing it.")
+        elseif ($Agent -cin 'security-reviewer', 'researcher') {
+            [Console]::Error.WriteLine("Blocked: $Agent is read-only on the repository (#5158, #5173); '$relative' is inside it. It writes no repository file at all, reports are its final message: report anything else to the orchestrator instead of editing it.")
             return $false
         }
         elseif ($Agent -eq 'design-architect') {
@@ -559,8 +561,8 @@ try {
     if ([string]::IsNullOrWhiteSpace($command)) { exit 0 }
     $scan = Get-ShellWrites -Command $command -Bash:($tool -eq 'Bash') -Cwd $cwd
     foreach ($w in $scan.Writes) {
-        # #5158: for security-reviewer an unresolved target is denied by Test-PathOwnership (fail closed).
-        if ($null -eq $w.Full -and $Agent -ne 'security-reviewer') { continue }
+        # #5158, #5173: for security-reviewer and researcher an unresolved target is denied by Test-PathOwnership (fail closed).
+        if ($null -eq $w.Full -and $Agent -cnotin 'security-reviewer', 'researcher') { continue }
         if (-not (Test-PathOwnership ([string]$w.Full))) { exit 2 }
     }
 
