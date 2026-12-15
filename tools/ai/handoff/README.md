@@ -27,7 +27,7 @@ Run the generator from the main checkout. It refuses to run from a worktree unde
 | `prompt-<date>.md` | The prompt that opens the next session. |
 | `next-session-<date>.md` | The handoff note. |
 
-Other parameters: `-OutDir` (must stay inside `artifacts/handoff` of this repository, otherwise the run fails), `-Force` and `-MaxFragmentAgeDays`.
+Other parameters: `-OutDir` (must stay inside `artifacts/handoff` of this repository, otherwise the run fails), `-Force`, `-CaseSensitivePaths` (see [Path containment](#path-containment)) and `-MaxFragmentAgeDays`.
 
 ## The state file
 
@@ -81,7 +81,15 @@ A fragment is a text file with the part of the prompt that is private or changes
 
 ## Where the files go and overwriting
 
-Output goes only under `artifacts/handoff/`. The script never overwrites an existing output file: it stops and names the files unless `-Force` is given, and `-Force` first copies each file it replaces to the first free name among `<name>.bak`, `<name>.bak1`, `<name>.bak2` and so on, so an earlier backup is never overwritten. Both files are first written as `.tmp` files and then moved into place, so a failed run leaves the previous output intact. If the second file cannot be replaced, the first is rolled back to its previous content (or removed when it was new), so the run leaves the previous output intact. With `-WhatIf` it prints `would write <path>` for both files and writes nothing.
+Output goes only under `artifacts/handoff/`. The script never overwrites an existing output file: it stops and names the files unless `-Force` is given, and `-Force` first copies each file it replaces to the first free name among `<name>.bak`, `<name>.bak1`, `<name>.bak2` and so on, so an earlier backup is never overwritten. Both files are first written as staged files and then moved into place, so a failed run leaves the previous output intact. A staged file is named `<file>.<run id>.tmp`, where the run id is unique to the run, and it is created exclusively, so two runs never share a staged file. A run cleans up only its own staged files and never touches those of another run. If the second file cannot be replaced, the first is rolled back to its previous content (or removed when it was new), so the run leaves the previous output intact. With `-WhatIf` it prints `would write <path>` for both files and writes nothing.
+
+### The lock file
+
+For the publication of the pair in a real run (not `-WhatIf`), the script creates the lock file `.handoff-<date>.lock` in `artifacts/handoff`, exclusively, and removes it when the run ends. A second run for the same date, started while the first holds the lock, stops with a message that names the lock file. A stale lock (left behind and no run active) is removed by deleting that file by hand; then run the generator again.
+
+### Path containment
+
+The script checks that the output folder lies inside `artifacts/handoff` and that a state file or fragment inside the repository is git-ignored and untracked. The comparison of those paths ignores case on Windows and macOS and is case-sensitive on other systems (Linux). The `-CaseSensitivePaths` switch forces the case-sensitive comparison on any system; the self-test uses it.
 
 ## Running the self-test
 
