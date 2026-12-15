@@ -68,4 +68,4 @@ Never run `-Execute` from a worker or from inside a worktree. The script's own t
 
 ## 4. Handoff
 
-The handoff generator is `tools/ai/handoff/new-handoff.ps1` (see its README in the same folder); it lands with #5170 and may not exist on your branch yet. Write `artifacts/handoff/next-session-<date>.md`: open pull requests and what each waits for, worktrees kept by the reaper and why, issues opened, and the next fronts.
+Write `artifacts/handoff/next-session-<date>.md`: open pull requests and what each waits for, worktrees kept by the reaper and why, issues opened, and the next fronts.
