@@ -18,7 +18,9 @@ The workflow around this script (when to run it, the session cycle) is described
 
 3. Review the diff of the new prompt against the previous one before using it. Anything that changed without a reason in the state is a template or fragment change to check.
 
-`-Date` (`yyyy-MM-dd`) is optional and overrides the `date` of the state file. The script writes two files and exits 0, or prints `new-handoff: <reason>` to the error stream and exits 1 without writing anything.
+Run the generator from the main checkout. It refuses to run from a worktree under `.claude/worktrees`, because the reaper deletes worktrees together with their `artifacts/handoff` folder.
+
+`-Date` (`yyyy-MM-dd`) is optional and overrides the `date` of the state file. When it differs from the state date, the script prints a warning and continues, so check that the state is for that day. The script writes two files and exits 0, or prints `new-handoff: <reason>` to the error stream and exits 1 without writing anything.
 
 | Output | Content |
 | --- | --- |
@@ -29,13 +31,15 @@ Other parameters: `-OutDir` (must stay inside `artifacts/handoff` of this reposi
 
 ## The state file
 
-A JSON file that holds data only. A key the script does not know is refused, so free text cannot slip in. Start from [handoff-state.example.json](handoff-state.example.json). The file lives under `artifacts/handoff/` (git-ignored); only the example is committed.
+A JSON file that holds data only. A key the script does not know is refused, so free text cannot slip in. Start from [handoff-state.example.json](handoff-state.example.json). The file lives under `artifacts/handoff/` (git-ignored); only the example is committed. The state file must be private (see [Fragments](#fragments) for what that means); the generator refuses a state file that is tracked or not git-ignored inside the repository.
 
 | Key | Type | Meaning |
 | --- | --- | --- |
 | `schema` | integer | Must be `1`. |
 | `date` | text | Session date, `yyyy-MM-dd`. `-Date` overrides it. |
-| `budget` | object | `weeklyPercentStart`, `capPercent` and `stopPercent`, all numbers. |
+| `budget` | object | `weeklyPercentStart`, `capPercent` and `stopPercent`, all numbers from 0 to 100. `capPercent` below `stopPercent` is rejected, because the stop order lies below the cap. |
+| `stateLine` | text | Optional. One line, rendered by `{{state_line}}`. |
+| `lanes` | list | Optional. Each entry: `name`, `status` and `next` (one line of text each, without a pipe). Rendered as a table by `{{lanes}}`. |
 | `openPrs` | list | Each entry: `number` (integer), `head` (branch, text), `waitsFor` (text). |
 | `fronts` | list | Each entry: `name` (text), `issue` (integer), `status` (text). |
 | `pendingDecisions` | list | Issue numbers (integers). |
@@ -58,7 +62,11 @@ Only two kinds of placeholder are evaluated, `{{name}}` values computed from the
 | `{{open_prs}}` | One list item per entry of `openPrs`, or `- none`. |
 | `{{fronts}}` | One list item per entry of `fronts`, or `- none`. |
 | `{{pending_decisions}}` | One list item per issue of `pendingDecisions`, or `- none`. |
+| `{{state_line}}` | The `stateLine` of the state file, or an empty line when it is absent. |
+| `{{lanes}}` | A table with the columns Lane, Status and Next, one row per entry of `lanes`, or `- none`. |
 | `{{include: key}}` | The text of the fragment named `key` in the state file. |
+
+The current template includes the keys `opening`, `role`, `budget_notes`, `method`, `collaborators`, `decisions`, `rules`, `standing`, `first_actions`, `board` and `note_extra`; every one needs a fragment in the state file.
 
 A placeholder with an unknown name, a malformed `{{` or `}}`, or an `include` with no matching fragment fails the run. Placeholders are checked before any text is inserted, and the text of a fragment is never scanned again, so braces inside a fragment stay as written.
 
@@ -66,14 +74,14 @@ A placeholder with an unknown name, a malformed `{{` or `}}`, or an `include` wi
 
 A fragment is a text file with the part of the prompt that is private or changes rarely (the role, the method, the standing rules and similar). The state file only names its path.
 
-- A fragment is kept outside the repository. A fragment that lies inside the repository is refused, so private text cannot be committed by accident; the git-ignored artifacts folder of the repository is the one place inside it that is accepted.
+- A fragment must be private, and so must the state file. Private means outside the repository, or inside it but git-ignored and not tracked. The generator decides this with `git check-ignore` and `git ls-files`, not by the name of the folder. Any other fragment inside the repository is refused, so private text cannot be committed by accident.
 - A relative path is resolved against the folder of the state file; an absolute path is used as it is.
 - A fragment that does not exist fails the run.
 - A fragment last written more than `fragmentMaxAgeDays` days ago (default 30; `-MaxFragmentAgeDays` overrides it for one run) produces the warning `fragment '<key>' ... was last written <n> days ago`. The run continues: read the fragment and touch it when it is still right, or fix it.
 
 ## Where the files go and overwriting
 
-Output goes only under `artifacts/handoff/`. The script never overwrites an existing output file: it stops and names the files unless `-Force` is given, and `-Force` first copies each file it replaces to the first free name among `<name>.bak`, `<name>.bak1`, `<name>.bak2` and so on, so an earlier backup is never overwritten. Both files are first written as `.tmp` files and then moved into place, so a failed run leaves the previous output intact. With `-WhatIf` it prints `would write <path>` for both files and writes nothing.
+Output goes only under `artifacts/handoff/`. The script never overwrites an existing output file: it stops and names the files unless `-Force` is given, and `-Force` first copies each file it replaces to the first free name among `<name>.bak`, `<name>.bak1`, `<name>.bak2` and so on, so an earlier backup is never overwritten. Both files are first written as `.tmp` files and then moved into place, so a failed run leaves the previous output intact. If the second file cannot be replaced, the first is rolled back to its previous content (or removed when it was new), so the run leaves the previous output intact. With `-WhatIf` it prints `would write <path>` for both files and writes nothing.
 
 ## Running the self-test
 
