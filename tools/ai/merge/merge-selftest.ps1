@@ -45,14 +45,14 @@ function gh {
     if ($path -eq 'graphql') {
         if ($w.ThreadsFail) { & $fail; return }
         $idx = if ($f.after) { [int]($f.after.Substring(1)) } else { 0 }
-        $pages = $w.Pages; $total = ($pages | ForEach-Object { @($_).Count } | Measure-Object -Sum).Sum
+        $pages = if ($w.PagesByPr -and $w.PagesByPr.ContainsKey([int]$f.n)) { $w.PagesByPr[[int]$f.n] } else { $w.Pages }; $total = ($pages | ForEach-Object { @($_).Count } | Measure-Object -Sum).Sum
         if ($null -ne $w.TotalOverride) { $total = $w.TotalOverride }
         $nodes = @($pages[$idx] | ForEach-Object { @{ isResolved = -not [bool]$_ } })   # a page lists "unresolved?" flags
         @{ data = @{ repository = @{ pullRequest = @{ reviewThreads = @{ totalCount = $total; pageInfo = @{ hasNextPage = ($idx + 1 -lt $pages.Count); endCursor = "c$($idx + 1)" }; nodes = $nodes } } } } } | ConvertTo-Json -Depth 9
         return
     }
     $p = $path -replace "^repos/$([regex]::Escape($repo))/", ''
-    if ($method -ne 'GET') { $script:Mutations.Add("$method $p $($f.sha)") }
+    if ($method -ne 'GET') { $script:Mutations.Add("$method $p $($f.sha)$($f.expected_head_sha)") }
     switch -Regex ($p) {
         '^pulls/(\d+)/merge$' {
             $mode = if ($w.MergeFailPr -eq [int]$Matches[1]) { 'notmerged' } else { $w.Merge }
@@ -79,7 +79,7 @@ function gh {
 }
 
 # ---- fake git ---------------------------------------------------------------------------------------------------
-function New-GitWorld { @{ Train = $TRAIN; Base = 'base'; Moved = @(); TrainFiles = @('src/a.cs'); Final = @(); InTrain = @($S, $S2); Conflicts = @(); Fetched = @{}; DiffFail = $false; LastFetch = 0 } }
+function New-GitWorld { @{ Train = $TRAIN; Base = '1234567'; Moved = @(); TrainFiles = @('src/a.cs'); Final = @(); InTrain = @($S, $S2, '1234567'); Conflicts = @(); Fetched = @{}; DiffFail = $false; LastFetch = 0 } }
 function git {
     $a = @($args); $script:GitCalls.Add(($a -join ' ')); $global:LASTEXITCODE = 0
     if ($a[0] -eq '-C') { $a = $a[2..($a.Count - 1)] }
@@ -119,7 +119,7 @@ function Updates { @($script:Mutations | Where-Object { $_ -like '*update-branch
 function Test {
     param([string]$Name, [scriptblock]$Body)
     $ok = $false; $err = ''
-    try { $ok = [bool](& $Body 6>$null) } catch { $err = $_.Exception.Message }
+    try { $r = & $Body 6>$null; $ok = ($r -is [bool] -and $r) } catch { $err = $_.Exception.Message }   # a body that leaks output fails
     $script:Results.Add([pscustomobject]@{ Name = $Name; Ok = $ok; Error = $err })
     if (-not $ok) { $script:Diagnostics.Add("--- $Name`n$(($script:LastCtx.Lines | Select-Object -Last 12) -join "`n")`n$(($script:Mutations | Select-Object -Last 8) -join "`n")") }
 }
@@ -174,9 +174,11 @@ Test 'a failed merge call is a stop' { $c = New-Case; $script:World.Merge = 'fai
 Test 'a PR whose base is not main is refused' { $c = New-Case; $script:World.Pulls[100].base.ref = 'release'; (Run-Wg $c).Outcome -eq 'Stopped' -and (Merges) -eq 0 }
 Test 'a draft PR is refused' { $c = New-Case; $script:World.Pulls[100].draft = $true; (Run-Wg $c).Outcome -eq 'Stopped' -and (Merges) -eq 0 }
 Test 'a PR merged by someone else ends as Merged without a call' { $c = New-Case; $script:World.Pulls[100].state = 'closed'; $script:World.Pulls[100].merged = $true; (Run-Wg $c).Outcome -eq 'Merged' -and (Merges) -eq 0 }
-Test '-WhatIf evaluates, prints and writes nothing' {
-    $c = New-Case -State -WhatIf; $r = Run-Wg $c; $r.Outcome -eq 'WouldMerge' -and $script:Mutations.Count -eq 0 -and -not (Test-Path $c.StateFile)
+Test '-WhatIf evaluates, prints and writes nothing (no GitHub write, no state file, no log file)' {
+    $c = New-Case -State -WhatIf; $c.Log = Join-Path $tmp 'whatif.log'; $r = Run-Wg $c
+    $r.Outcome -eq 'WouldMerge' -and $script:Mutations.Count -eq 0 -and -not (Test-Path $c.StateFile) -and -not (Test-Path $c.Log)
 }
+Test 'update-branch is pinned to the reviewed head' { $c = New-Case; Add-UpdatedHead $script:World; [void](Run-Wg $c); $script:Mutations -contains "PUT pulls/100/update-branch $S" }
 Test '-WhatIf of a behind PR reports the update without running it' { $c = New-Case -WhatIf; Add-UpdatedHead $script:World; (Run-Wg $c).Outcome -eq 'WouldUpdate' -and $script:Mutations.Count -eq 0 }
 
 # ---- cases: chain, state, resume ---------------------------------------------------------------------------------
@@ -188,6 +190,15 @@ Test 'chain merges lines in order, ignoring comments and invalid lines; state fi
     $m = @($script:Mutations | Where-Object { $_ -like 'PUT pulls/*/merge *' })
     $st = Get-Content -Raw $c.StateFile | ConvertFrom-Json
     $m.Count -eq 2 -and $m[0] -like '*pulls/100/*' -and $m[1] -like '*pulls/101/*' -and $st.version -eq 1 -and @($st.items | Where-Object state -eq 'merged').Count -eq 2 -and $st.endedUtc
+}
+Test 'chain: a PR updated with main is merged once and the chain moves on (no livelock)' {
+    $c = New-Case -State; Add-UpdatedHead $script:World; Add-Pr 101 ('e' * 40); $q = Write-Queue @('100:aaaaaaaaa', '101:eeeeeeeee'); Run-Chain $c $q $null
+    $m = @($script:Mutations | Where-Object { $_ -like 'PUT pulls/*/merge *' })
+    $m.Count -eq 2 -and $script:GhCalls.Count -lt 200 -and @((Get-Content -Raw $c.StateFile | ConvertFrom-Json).items | Where-Object pr -eq 100).Count -eq 1
+}
+Test 'chain: a PR closed after its head moved past the prefix is finished, not retried forever' {
+    $c = New-Case -State; $script:World.Pulls[100].state = 'closed'; $script:World.Pulls[100].head.sha = $S2; $q = Write-Queue @('100:aaaaaaaaa'); Run-Chain $c $q $null
+    $script:GhCalls.Count -lt 20 -and (Merges) -eq 0
 }
 Test 'the chain never merges a line whose head prefix no longer matches' {
     $c = New-Case -State; $q = Write-Queue @('100:bbbbbbbbb'); Run-Chain $c $q $null
@@ -231,17 +242,20 @@ Test 'plans queue merges a green plans-only PR without updating it' {
 Test 'plans queue refuses a PR that touches files outside docs/plans' { $c = New-Case -State; Add-PlanPr 200 ('f' * 40) @('docs/plans/x.md', 'src/a.cs'); Run-Plans $c (Write-Queue @('200:fffffffff')); (Merges) -eq 0 }
 Test 'plans queue waits while Analyze is missing' { $c = New-Case -State; Add-PlanPr 200 ('f' * 40) @('docs/plans/x.md'); $script:World.Checks[('f' * 40)] = (New-Checks @('ci-result')); Run-Plans $c (Write-Queue @('200:fffffffff')); (Merges) -eq 0 }
 Test 'plans queue accepts Analyze skipped' { $c = New-Case -State; Add-PlanPr 200 ('f' * 40) @('docs/plans/x.md'); $script:World.Checks[('f' * 40)] = (New-Checks @('ci-result')) + @(@{ name = 'Analyze'; status = 'completed'; conclusion = 'skipped' }); Run-Plans $c (Write-Queue @('200:fffffffff')); (Merges) -eq 1 }
-Test 'plans queue refuses a fork, an unresolved thread and an unreadable file list' {
-    $c = New-Case -State; Add-PlanPr 200 ('f' * 40) @('docs/plans/x.md'); $script:World.Pulls[200].head.repo.full_name = 'x/y'
-    Add-PlanPr 201 ('9' * 40) @('docs/plans/y.md'); $script:World.Pages = @(, @($true))
-    Add-PlanPr 202 ('8' * 40) @('docs/plans/z.md'); $script:World.Files.Remove(202)
-    Run-Plans $c (Write-Queue @('200:fffffffff', '201:999999999', '202:888888888')); (Merges) -eq 0
+Test 'plans queue refuses a fork PR' { $c = New-Case -State; Add-PlanPr 200 ('f' * 40) @('docs/plans/x.md'); $script:World.Pulls[200].head.repo.full_name = 'x/y'; Run-Plans $c (Write-Queue @('200:fffffffff')); (Merges) -eq 0 }
+Test 'plans queue refuses an unresolved thread' { $c = New-Case -State; Add-PlanPr 200 ('f' * 40) @('docs/plans/x.md'); $script:World.Pages = @(, @($true)); Run-Plans $c (Write-Queue @('200:fffffffff')); (Merges) -eq 0 }
+Test 'plans queue does not merge on an unreadable or empty file list' {
+    $c = New-Case -State; Add-PlanPr 200 ('f' * 40) @('docs/plans/x.md'); $script:World.Files.Remove(200); Run-Plans $c (Write-Queue @('200:fffffffff')); $a = (Merges) -eq 0
+    $script:World.Files[200] = @(); Run-Plans $c (Write-Queue @('200:fffffffff')); $a -and (Merges) -eq 0
+}
+Test 'plans queue refuses a PR that mixes docs/plans with another path' {
+    $c = New-Case -State; Add-PlanPr 200 ('f' * 40) @('docs/plans/x.md', 'src/x.cs'); Run-Plans $c (Write-Queue @('200:fffffffff')); (Merges) -eq 0
 }
 
 # ---- cases: merge train ------------------------------------------------------------------------------------------
 $script:RunOk = @{ status = 'completed'; conclusion = 'success'; head_sha = $TRAIN }
-function Run-Land($c) { Invoke-LandTrain $c -Name 'train-1' -RunId 77 -Base 'base' -Items '100:aaaaaaaaa,101:bbbbbbbbb' -RetrySeconds 1 6>$null }
-function New-TrainCase { param([switch]$WhatIf) $c = New-Case -State -WhatIf:$WhatIf; Add-Pr 101 $S2; $script:World.Run = $script:RunOk; $c }
+function Run-Land($c) { Invoke-LandTrain $c -Name 'train-1' -RunId 77 -Base '1234567' -Items '100:aaaaaaaaa,101:bbbbbbbbb' -RetrySeconds 1 6>$null }
+function New-TrainCase { param([switch]$WhatIf) $c = New-Case -State -WhatIf:$WhatIf; Add-Pr 101 $S2; $script:World.Run = $script:RunOk; $script:World.Checks[$TRAIN] = (New-Checks); $c }
 Test 'train lands both PRs in order and the final tree check passes' {
     $c = New-TrainCase; $ok = Run-Land $c; $m = @($script:Mutations | Where-Object { $_ -like 'PUT pulls/*/merge *' })
     $ok -eq $true -and $m.Count -eq 2 -and $m[0] -like '*pulls/100/*' -and $m[1] -like '*pulls/101/*'
@@ -258,9 +272,22 @@ Test 'train: a fork PR lands nothing' { $c = New-TrainCase; $script:World.Pulls[
 Test 'train: the final tree differing from the train is reported, not hidden' { $c = New-TrainCase; $script:Git.Final = @('src/surprise.cs'); (Run-Land $c) -ne $true -and ($c.Lines -join "`n") -like '*main differs*' }
 Test 'train: a merge that stops midway is resumed without repeating the merged PR' {
     $c = New-TrainCase; $script:World.MergeFailPr = 101; $first = Run-Land $c; $firstMerged = ($script:Mutations -like 'PUT pulls/100/merge *').Count
-    $sf = $c.StateFile; $c2 = New-Case; $c2.StateFile = $sf; $script:World = New-World; Add-Pr 101 $S2; $script:World.Run = $script:RunOk; $script:Mutations.Clear()
+    $sf = $c.StateFile; $c2 = New-Case; $c2.StateFile = $sf; $script:World = New-World; Add-Pr 101 $S2; $script:World.Run = $script:RunOk; $script:World.Checks[$TRAIN] = (New-Checks); $script:Mutations.Clear()
     $c2.Now = { $script:Clock }; $script:Git.Moved = @('src/a.cs'); $second = Run-Land $c2
     $first -ne $true -and $firstMerged -eq 1 -and $second -eq $true -and (Merges) -eq 1 -and ($script:Mutations -like 'PUT pulls/101/merge *').Count -eq 1
+}
+Test 'train: a base that is not an ancestor of the train lands nothing' { $c = New-TrainCase; $script:Git.InTrain = @($S, $S2); (Run-Land $c) -ne $true -and (Merges) -eq 0 }
+Test 'train: a base that is not a commit sha is refused' { $c = New-TrainCase; $threw = $false; try { [void](Invoke-LandTrain $c -Name 'train-1' -RunId 77 -Base 'main' -Items '100:aaaaaaaaa') } catch { $threw = $true }; $threw -and (Merges) -eq 0 }
+Test 'train: a green run without a successful ci-result on the train head lands nothing' { $c = New-TrainCase; $script:World.Checks[$TRAIN] = (New-Checks @('build')); (Run-Land $c) -ne $true -and (Merges) -eq 0 }
+Test 'a state file of another job is refused, not resumed' {
+    $c = New-TrainCase; $q = Write-Queue @('100:aaaaaaaaa'); Run-Chain $c $q $null
+    $c2 = New-Case; $c2.StateFile = $c.StateFile; $threw = $false; try { [void](Run-Land $c2) } catch { $threw = $true }; $threw -and @($script:Mutations | Where-Object { $_ -like '*pulls/101/*' }).Count -eq 0
+}
+Test 'a live run of another process owns the state file: refused' {
+    $parent = (Get-Process -Id $PID).Parent
+    if (-not $parent) { return $true }
+    $c = New-Case -State; Initialize-MergeState $c; $c.State.pid = $parent.Id; Save-MergeState $c
+    $c2 = New-Case; $c2.StateFile = $c.StateFile; $threw = $false; try { Initialize-MergeState $c2 } catch { $threw = $true }; $threw
 }
 Test 'train: -WhatIf checks everything and merges nothing' { $c = New-TrainCase -WhatIf; (Run-Land $c) -eq $true -and $script:Mutations.Count -eq 0 }
 Test 'build: fork, wrong head and conflicting PRs are left out; clean ones go in' {
@@ -278,7 +305,8 @@ Test 'scripts inside .claude/worktrees refuse unless -WhatIf or the self-test fa
     $env:GH_HOST = ''; $noHost = $false; try { Assert-MergeAllowed $f $wt } catch { $noHost = $true }; $env:GH_HOST = 'selftest.invalid'
     Assert-MergeAllowed $d $wt; Assert-MergeAllowed $f $wt
     Push-Location $tmp; $outside = $true; try { Assert-MergeAllowed $c 'D:/x/tools/ai/merge' } catch { $outside = $false } finally { Pop-Location }
-    $inCwd = $false; $wtDir = $PSScriptRoot; if (Test-InWorktrees $wtDir) { try { Assert-MergeAllowed $c 'D:/x/tools/ai/merge' } catch { $inCwd = $true } } else { $inCwd = $true }
+    $deep = Join-Path $tmp '.claude/worktrees/t'; New-Item -ItemType Directory -Force -Path $deep | Out-Null
+    Push-Location $deep; $inCwd = $false; try { Assert-MergeAllowed $c 'D:/x/tools/ai/merge' } catch { $inCwd = $true } finally { Pop-Location }
     $refused -and $noHost -and $outside -and $inCwd
 }
 Test 'the self-test made no network call: every gh call went to the fake' {

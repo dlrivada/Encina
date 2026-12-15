@@ -25,7 +25,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '_merge-lib.ps1')
 $ctx = New-MergeContext -Repository $Repository -StateFile $StateFile -Log $Log -BaseBranch $BaseBranch -WhatIf:$WhatIf
 Assert-MergeAllowed $ctx $PSScriptRoot
-Initialize-MergeState $ctx
+Initialize-MergeState $ctx -Context 'plans'
 $end = (& $ctx.Now).AddMinutes($MaxMinutes)
 do {
     Invoke-PlansQueuePass $ctx $Queue -RetryStopped:$RetryStopped

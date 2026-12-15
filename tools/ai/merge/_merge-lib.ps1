@@ -119,7 +119,7 @@ function Get-PullFiles {
         $r = Invoke-GhRead $Ctx @('api', "repos/$($Ctx.Repository)/pulls/$Pr/files?per_page=100&page=$page")
         if (-not $r -or $null -eq $r.Data) { return $null }
         $chunk = @($r.Data)
-        $all += @($chunk | ForEach-Object { $_.filename })
+        $all += @($chunk | ForEach-Object { $_.filename; if ($_.previous_filename) { $_.previous_filename } })  # a rename also deletes the old path
         if ($chunk.Count -lt 100) { return , $all }
     }
     return $null
@@ -153,12 +153,15 @@ function Read-MergeStateFile {
 
 # Starts a run or resumes one. An unreadable state file stops the run (it is never overwritten), and a state whose
 # owner process is alive with a fresh heartbeat is another active run.
+# $Context names what the file belongs to (for example "chain" or the train's name, run and base): a file of another
+# context is refused, so a reused file can never count as the resume of a different job.
 function Initialize-MergeState {
-    param($Ctx)
+    param($Ctx, [string]$Context = '')
     $now = & $Ctx.Now
-    $Ctx.State = [pscustomobject]@{ version = 1; startedUtc = $now.ToString('o'); heartbeatUtc = $now.ToString('o'); endedUtc = $null; pid = $PID; items = [System.Collections.ArrayList]::new() }
+    $Ctx.State = [pscustomobject]@{ version = 1; context = $Context; startedUtc = $now.ToString('o'); heartbeatUtc = $now.ToString('o'); endedUtc = $null; pid = $PID; items = [System.Collections.ArrayList]::new() }
     if (-not $Ctx.StateFile -or -not (Test-Path $Ctx.StateFile)) { Save-MergeState $Ctx; return }
     $old = Read-MergeStateFile $Ctx.StateFile
+    if ("$($old.context)" -ne $Context) { throw "State file $($Ctx.StateFile) belongs to '$($old.context)', not '$Context'; use another file." }
     $age = ($now - (ConvertTo-UtcDate $old.heartbeatUtc)).TotalMinutes
     if (-not $Ctx.WhatIf -and -not $old.endedUtc -and $old.pid -and $old.pid -ne $PID -and $age -lt $script:StaleHeartbeatMinutes -and (Get-Process -Id $old.pid -ErrorAction SilentlyContinue)) {
         throw "Another run (pid $($old.pid)) is active on $($Ctx.StateFile); heartbeat $([int]$age) min ago."
@@ -172,13 +175,14 @@ function Initialize-MergeState {
 
 function Close-MergeState { param($Ctx) if ($Ctx.State) { $Ctx.State.endedUtc = (& $Ctx.Now).ToString('o'); Save-MergeState $Ctx } }
 
-function Find-MergeItem { param($Ctx, [int]$Pr, [string]$Prefix) @($Ctx.State.items | Where-Object { $_.pr -eq $Pr -and "$($_.head)".StartsWith($Prefix, [StringComparison]::OrdinalIgnoreCase) }) | Select-Object -Last 1 }
+function Find-MergeItem { param($Ctx, [int]$Pr, [string]$Prefix) @($Ctx.State.items | Where-Object { $_.pr -eq $Pr -and ("$($_.prefix)" -eq $Prefix -or "$($_.head)".StartsWith($Prefix, [StringComparison]::OrdinalIgnoreCase)) }) | Select-Object -Last 1 }
 
+# One item per PR and queue prefix: the head is updated when the branch moved (update-branch) so the item stays findable.
 function Set-MergeItem {
-    param($Ctx, [int]$Pr, [string]$Head, [string]$State)
-    $item = @($Ctx.State.items | Where-Object { $_.pr -eq $Pr -and $_.head -eq $Head }) | Select-Object -First 1
-    if (-not $item) { $item = [pscustomobject]@{ pr = $Pr; head = $Head; state = $State; atUtc = $null }; [void]$Ctx.State.items.Add($item) }
-    $item.state = $State; $item.atUtc = (& $Ctx.Now).ToString('o')
+    param($Ctx, [int]$Pr, [string]$Head, [string]$State, [string]$Prefix = '')
+    $item = if ($Prefix) { Find-MergeItem $Ctx $Pr $Prefix } else { @($Ctx.State.items | Where-Object { $_.pr -eq $Pr -and $_.head -eq $Head }) | Select-Object -First 1 }
+    if (-not $item) { $item = [pscustomobject]@{ pr = $Pr; head = $Head; prefix = $Prefix; state = $State; atUtc = $null }; [void]$Ctx.State.items.Add($item) }
+    $item.head = $Head; $item.state = $State; $item.atUtc = (& $Ctx.Now).ToString('o')
     Save-MergeState $Ctx
 }
 
@@ -267,7 +271,7 @@ function Invoke-MergePut {
     param($Ctx, [int]$Pr, [string]$Sha)
     $w = Invoke-GhWrite $Ctx @('api', '-X', 'PUT', "repos/$($Ctx.Repository)/pulls/$Pr/merge", '-f', "sha=$Sha", '-f', 'merge_method=squash')
     $merged = $false
-    if ($w.Ok) { try { $merged = (($w.Text | ConvertFrom-Json -ErrorAction Stop).merged -eq $true) } catch { $merged = $false } }
+    if ($w.Ok) { $merged = ($w.Text -match '"merged"\s*:\s*true') }  # text, not JSON: stderr may be mixed into the answer
     [pscustomobject]@{ Merged = $merged; Dry = $w.Dry; Text = $w.Text }
 }
 
@@ -347,21 +351,21 @@ function Read-QueueFile {
 # One pass over the plans-only queue: merges what is ready, records what can never merge, leaves the rest for the next pass.
 function Invoke-PlansQueuePass {
     param($Ctx, [string]$Queue, [switch]$RetryStopped)
-    if (-not $Ctx.State) { Initialize-MergeState $Ctx }
+    if (-not $Ctx.State) { Initialize-MergeState $Ctx -Context 'plans' }
     foreach ($it in @(Read-QueueFile $Ctx $Queue)) {
         if (Test-ItemFinished $Ctx $it.Pr $it.Prefix -RetryStopped:$RetryStopped) { continue }
         $p = Get-PullRequest $Ctx $it.Pr
         if (-not $p) { continue }
-        if ($p.state -ne 'open') { Set-MergeItem $Ctx $it.Pr $p.head.sha 'closed'; continue }
-        if (-not "$($p.head.sha)".StartsWith($it.Prefix, [StringComparison]::OrdinalIgnoreCase)) { Write-MergeLog $Ctx "SKIP $($it.Pr) head $($p.head.sha) expected $($it.Prefix)"; Set-MergeItem $Ctx $it.Pr $it.Prefix 'skipped'; continue }
+        if ($p.state -ne 'open') { Set-MergeItem $Ctx $it.Pr $p.head.sha 'closed' -Prefix $it.Prefix; continue }
+        if (-not "$($p.head.sha)".StartsWith($it.Prefix, [StringComparison]::OrdinalIgnoreCase)) { Write-MergeLog $Ctx "SKIP $($it.Pr) head $($p.head.sha) expected $($it.Prefix)"; Set-MergeItem $Ctx $it.Pr $it.Prefix 'skipped' -Prefix $it.Prefix; continue }
         $d = Get-MergeDecision $Ctx $it.Pr $p.head.sha 'Plans'
         switch ($d.Action) {
-            'Stop' { Write-MergeLog $Ctx "SKIP $($it.Pr) $($d.Reason)"; Set-MergeItem $Ctx $it.Pr $p.head.sha 'stopped' }
-            'Closed' { Set-MergeItem $Ctx $it.Pr $p.head.sha $(if ($d.Reason -eq 'merged') { 'merged' } else { 'closed' }) }
+            'Stop' { Write-MergeLog $Ctx "SKIP $($it.Pr) $($d.Reason)"; Set-MergeItem $Ctx $it.Pr $p.head.sha 'stopped' -Prefix $it.Prefix }
+            'Closed' { Set-MergeItem $Ctx $it.Pr $p.head.sha $(if ($d.Reason -eq 'merged') { 'merged' } else { 'closed' }) -Prefix $it.Prefix }
             'Merge' {
                 $m = Invoke-MergePut $Ctx $it.Pr $p.head.sha
                 Write-MergeLog $Ctx "RESULT $($it.Pr) merged=$($m.Merged) $($m.Text)"
-                Set-MergeItem $Ctx $it.Pr $p.head.sha $(if ($m.Merged) { 'merged' } elseif ($m.Dry) { 'queued' } else { 'stopped' })
+                Set-MergeItem $Ctx $it.Pr $p.head.sha $(if ($m.Merged) { 'merged' } elseif ($m.Dry) { 'queued' } else { 'stopped' }) -Prefix $it.Prefix
             }
         }
     }
@@ -371,7 +375,7 @@ function Invoke-PlansQueuePass {
 # Invoke-MergeWhenGreen; the plans-only queue gets a pass after each PR and whenever the queue is empty.
 function Invoke-MergeChain {
     param($Ctx, [string]$Queue, [string]$PlansQueue, [int]$MaxMinutes = 840, [int]$PollSeconds = 120, [int]$ItemMaxMinutes = 360, [switch]$ExitWhenEmpty, [switch]$RetryStopped)
-    Initialize-MergeState $Ctx
+    Initialize-MergeState $Ctx -Context 'chain'
     $end = (& $Ctx.Now).AddMinutes($MaxMinutes)
     $failures = 0
     while ((& $Ctx.Now) -lt $end) {
@@ -385,23 +389,23 @@ function Invoke-MergeChain {
         $p = Get-PullRequest $Ctx $next.Pr
         if (-not $p) {
             $failures++
-            if ($failures -ge $Ctx.MaxUnknown) { Write-MergeLog $Ctx "STOP $($next.Pr) pull request unreadable $failures times"; Set-MergeItem $Ctx $next.Pr $next.Prefix 'stopped'; $failures = 0 }
+            if ($failures -ge $Ctx.MaxUnknown) { Write-MergeLog $Ctx "STOP $($next.Pr) pull request unreadable $failures times"; Set-MergeItem $Ctx $next.Pr $next.Prefix 'stopped' -Prefix $next.Prefix; $failures = 0 }
             elseif (-not $Ctx.WhatIf) { Wait-Merge $Ctx 60 } else { break }
             continue
         }
         $failures = 0
-        if ($p.state -ne 'open') { Set-MergeItem $Ctx $next.Pr $p.head.sha $(if ($p.merged -eq $true) { 'merged' } else { 'closed' }); continue }
+        if ($p.state -ne 'open') { Set-MergeItem $Ctx $next.Pr $p.head.sha $(if ($p.merged -eq $true) { 'merged' } else { 'closed' }) -Prefix $next.Prefix; continue }
         if (-not "$($p.head.sha)".StartsWith($next.Prefix, [StringComparison]::OrdinalIgnoreCase)) {
             Write-MergeLog $Ctx "SKIP $($next.Pr) head $($p.head.sha) expected $($next.Prefix)"
-            Set-MergeItem $Ctx $next.Pr $next.Prefix 'skipped'
+            Set-MergeItem $Ctx $next.Pr $next.Prefix 'skipped' -Prefix $next.Prefix
             continue
         }
         Write-MergeLog $Ctx "START $($next.Pr)"
-        Set-MergeItem $Ctx $next.Pr $p.head.sha 'running'
+        Set-MergeItem $Ctx $next.Pr $p.head.sha 'running' -Prefix $next.Prefix
         $r = Invoke-MergeWhenGreen $Ctx $next.Pr $p.head.sha -MaxMinutes $ItemMaxMinutes
         Write-MergeLog $Ctx "RESULT $($next.Pr) $($r.Outcome): $($r.Reason)"
         $state = switch ($r.Outcome) { 'Merged' { 'merged' } 'Closed' { 'closed' } 'Stopped' { 'stopped' } 'TimedOut' { 'stopped' } default { 'queued' } }
-        Set-MergeItem $Ctx $next.Pr $r.Sha $state
+        Set-MergeItem $Ctx $next.Pr $r.Sha $state -Prefix $next.Prefix
         if ($PlansQueue) { Invoke-PlansQueuePass $Ctx $PlansQueue -RetryStopped:$RetryStopped }
     }
     Close-MergeState $Ctx
@@ -464,15 +468,24 @@ function Invoke-BuildTrain {
 function Invoke-LandTrain {
     param($Ctx, [string]$Name, [long]$RunId, [string]$Base, [string]$Items, [int]$MergeRetries = 6, [int]$RetrySeconds = 15)
     if ($Name -notmatch '^[\w.-]+$') { throw "Invalid train name '$Name'." }
+    if ($Base -notmatch '^[0-9a-f]{7,40}$') { throw "Base must be a commit sha (7 to 40 lowercase hex characters), got '$Base'." }
     $list = @(Read-ItemList $Items)
-    Initialize-MergeState $Ctx
+    Initialize-MergeState $Ctx -Context "land:$Name`:$RunId`:$Base"
     $stop = { param($m) Write-MergeLog $Ctx "TRAIN not landed: $m"; Close-MergeState $Ctx; return $false }
     if ($null -eq (Invoke-GitRead @('fetch', '-q', 'origin', $Ctx.BaseBranch, "ci/$Name"))) { return (& $stop 'git fetch failed') }
     $t = Invoke-GitRead @('rev-parse', "origin/ci/$Name")
     if (-not $t) { return (& $stop 'train branch unreadable') }
     $train = $t[0]
+    # Base is where the train was built: an ancestor of both the train and main, otherwise "main moved since Base" means nothing.
+    foreach ($tip in $train, "origin/$($Ctx.BaseBranch)") {
+        $global:LASTEXITCODE = 0; & git merge-base --is-ancestor $Base $tip 2>$null
+        if ($LASTEXITCODE -ne 0) { return (& $stop "base $Base is not an ancestor of $tip") }
+    }
     $run = Invoke-GhRead $Ctx @('api', "repos/$($Ctx.Repository)/actions/runs/$RunId")
     if (-not $run -or $run.Data.status -ne 'completed' -or $run.Data.conclusion -ne 'success' -or $run.Data.head_sha -ne $train) { return (& $stop "CI run $RunId is not a success on the train head $train") }
+    # Any green workflow run on that sha is not enough: the train head itself needs a successful ci-result and no failed check.
+    $tr = Get-CheckRuns $Ctx $train
+    if ($null -eq $tr -or @($tr | Where-Object { $_.name -eq 'ci-result' -and $_.status -eq 'completed' -and $_.conclusion -eq 'success' }).Count -eq 0 -or @($tr | Where-Object { $_.status -eq 'completed' -and $_.conclusion -notin 'success', 'neutral', 'skipped' }).Count -gt 0) { return (& $stop "no successful ci-result (or a failed check) on the train head $train") }
     $allowed = @($Ctx.AllowedOnMain)
     $resuming = @($Ctx.State.items | Where-Object { $_.state -eq 'merged' }).Count -gt 0
     if ($resuming) {
@@ -493,7 +506,7 @@ function Invoke-LandTrain {
         if ($LASTEXITCODE -ne 0) { return (& $stop "$($it.Pr) head $($p.head.sha) is not in the train") }
         $d = Get-MergeDecision $Ctx $it.Pr $p.head.sha 'Train'
         if ($d.Action -ne 'Merge') { return (& $stop "$($it.Pr) $($d.Action): $($d.Reason)") }
-        $todo += [pscustomobject]@{ Pr = $it.Pr; Sha = $p.head.sha }
+        $todo += [pscustomobject]@{ Pr = $it.Pr; Sha = $p.head.sha; Prefix = $it.Prefix }
     }
     foreach ($x in $todo) {
         $m = $null
@@ -502,8 +515,8 @@ function Invoke-LandTrain {
             $m = Invoke-MergePut $Ctx $x.Pr $x.Sha
         }
         Write-MergeLog $Ctx "RESULT $($x.Pr) merged=$($m.Merged) $($m.Text)"
-        if (-not $m.Merged) { if ($m.Dry) { continue }; Set-MergeItem $Ctx $x.Pr $x.Sha 'stopped'; return (& $stop "stopped at $($x.Pr)") }
-        Set-MergeItem $Ctx $x.Pr $x.Sha 'merged'
+        if (-not $m.Merged) { if ($m.Dry) { continue }; Set-MergeItem $Ctx $x.Pr $x.Sha 'stopped' -Prefix $x.Prefix; return (& $stop "stopped at $($x.Pr)") }
+        Set-MergeItem $Ctx $x.Pr $x.Sha 'merged' -Prefix $x.Prefix
     }
     if ($Ctx.WhatIf) { Write-MergeLog $Ctx "WHATIF train $train would land $($todo.Count) PR(s)"; return $true }
     if ($null -eq (Invoke-GitRead @('fetch', '-q', 'origin', $Ctx.BaseBranch))) { return (& $stop 'final fetch failed') }

@@ -25,7 +25,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '_merge-lib.ps1')
 $ctx = New-MergeContext -Repository $Repository -StateFile $StateFile -Log $Log -BaseBranch $BaseBranch -AllowedOnMain $AllowedOnMain -WhatIf:$WhatIf
 Assert-MergeAllowed $ctx $PSScriptRoot
-Initialize-MergeState $ctx
+Initialize-MergeState $ctx -Context 'wg'
 Set-MergeItem $ctx $Pr $Sha 'running'
 $r = Invoke-MergeWhenGreen $ctx $Pr $Sha -MaxMinutes $MaxMinutes -PollSeconds $PollSeconds
 Write-MergeLog $ctx "RESULT $Pr $($r.Outcome): $($r.Reason)"
