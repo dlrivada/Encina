@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Encina.Messaging.DeadLetter;
+using Encina.UnitTests.Security.Audit.Relational;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Time.Testing;
 using static Encina.UnitTests.Messaging.DeadLetter.DeadLetterStoreAssertions;
@@ -261,15 +262,19 @@ public sealed class DeadLetterStoreADOTests : IAsyncDisposable
     [Theory]
     [InlineData(DateTimeKind.Local)]
     [InlineData(DateTimeKind.Unspecified)]
-    public async Task AddAsync_NonUtcTimestamp_IsStoredAsTheUtcInstant(DateTimeKind kind)
+    public async Task AddAsync_NonUtcTimestamp_IsBoundAsTheUtcInstant(DateTimeKind kind)
     {
-        var store = await CreateStoreAsync();
+        var connection = new RecordingDbConnection();
+        var store = new Store(connection, timeProvider: _time);
         var message = Message("a", "Outbox", kind == DateTimeKind.Local ? Now.ToLocalTime() : DateTime.SpecifyKind(Now, kind));
 
         await store.AddAsync(message);
 
-        // Local is converted; Unspecified is taken as UTC (Npgsql would reject it for timestamptz otherwise).
-        Right(await store.GetAsync(message.Id)).ShouldBeSome().DeadLetteredAtUtc.ShouldBe(Now);
+        // Local is converted; Unspecified is taken as UTC (Npgsql would reject it for timestamptz otherwise). On a
+        // UTC machine (CI) the values are the same either way, so the Kind bound to the command is what shows it.
+        var instants = connection.BoundParameters.Select(p => p.Value).OfType<DateTime>().ToList();
+        instants.ShouldBe([Now.AddHours(-1), Now]);
+        instants.ShouldAllBe(instant => instant.Kind == DateTimeKind.Utc);
     }
 
     [Fact]

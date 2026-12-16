@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Encina.Testing.Fakes.Models;
 using Encina.Testing.Verify;
 using LanguageExt;
@@ -219,6 +220,95 @@ public class EncinaVerifyTests
     {
         // Act & Assert
         Should.Throw<ArgumentNullException>(() => EncinaVerify.PrepareSagaState(null!));
+    }
+
+    #endregion
+
+    #region PrepareTestScenario Tests
+
+    private static JsonElement Snapshot(object scenario)
+        => JsonSerializer.SerializeToElement(scenario, scenario.GetType());
+
+    [Fact]
+    public void PrepareTestScenario_WithoutSideEffects_ReturnsResultOnly()
+    {
+        // Arrange
+        var result = Either<EncinaError, string>.Right("ok");
+
+        // Act
+        var snapshot = Snapshot(EncinaVerify.PrepareTestScenario(result));
+
+        // Assert
+        var either = snapshot.GetProperty("Result");
+        either.GetProperty("IsRight").GetBoolean().ShouldBeTrue();
+        either.GetProperty("Value").GetString().ShouldBe("ok");
+        snapshot.GetProperty("OutboxMessages").ValueKind.ShouldBe(JsonValueKind.Null);
+        snapshot.GetProperty("SagaStates").ValueKind.ShouldBe(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public void PrepareTestScenario_WithOutboxMessagesOnly_IncludesOutboxAndOmitsSagas()
+    {
+        // Arrange
+        var result = Either<EncinaError, string>.Right("ok");
+        var messages = new List<FakeOutboxMessage>
+        {
+            new() { Id = Guid.NewGuid(), NotificationType = "OrderCreated", Content = "{}" }
+        };
+
+        // Act
+        var snapshot = Snapshot(EncinaVerify.PrepareTestScenario(result, outboxMessages: messages));
+
+        // Assert
+        var outbox = snapshot.GetProperty("OutboxMessages");
+        outbox.GetArrayLength().ShouldBe(1);
+        outbox[0].GetProperty("NotificationType").GetString().ShouldBe("OrderCreated");
+        snapshot.GetProperty("SagaStates").ValueKind.ShouldBe(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public void PrepareTestScenario_WithSagaStatesOnly_IncludesSagasAndOmitsOutbox()
+    {
+        // Arrange
+        var result = Either<EncinaError, string>.Right("ok");
+        var sagas = new List<FakeSagaState>
+        {
+            new() { SagaId = Guid.NewGuid(), SagaType = "PaymentSaga", Status = "Running", CurrentStep = 2, Data = "{}" }
+        };
+
+        // Act
+        var snapshot = Snapshot(EncinaVerify.PrepareTestScenario(result, sagaStates: sagas));
+
+        // Assert
+        snapshot.GetProperty("OutboxMessages").ValueKind.ShouldBe(JsonValueKind.Null);
+        var states = snapshot.GetProperty("SagaStates");
+        states.GetArrayLength().ShouldBe(1);
+        states[0].GetProperty("SagaType").GetString().ShouldBe("PaymentSaga");
+        states[0].GetProperty("CurrentStep").GetInt32().ShouldBe(2);
+    }
+
+    [Fact]
+    public void PrepareTestScenario_WithErrorResultAndBothCollections_IncludesAll()
+    {
+        // Arrange
+        var result = Either<EncinaError, string>.Left(EncinaError.New("boom"));
+        var messages = new List<FakeOutboxMessage>
+        {
+            new() { Id = Guid.NewGuid(), NotificationType = "A", Content = "{}" },
+            new() { Id = Guid.NewGuid(), NotificationType = "B", Content = "{}" }
+        };
+        var sagas = new List<FakeSagaState>
+        {
+            new() { SagaId = Guid.NewGuid(), SagaType = "S", Status = "Failed", Data = "{}" }
+        };
+
+        // Act
+        var snapshot = Snapshot(EncinaVerify.PrepareTestScenario(result, messages, sagas));
+
+        // Assert
+        snapshot.GetProperty("Result").GetProperty("IsRight").GetBoolean().ShouldBeFalse();
+        snapshot.GetProperty("OutboxMessages").GetArrayLength().ShouldBe(2);
+        snapshot.GetProperty("SagaStates").GetArrayLength().ShouldBe(1);
     }
 
     #endregion
