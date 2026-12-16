@@ -523,7 +523,7 @@ REFERENCE FILES: .claude/agents/test-auditor.md, .claude/agents/README.md, .clau
 
 Recorded on 2026-12-16 (issue #2911). One entry per Design Choice that is no longer an open Dilemma; the orchestrator's settlements are not maintainer decisions and stay open to the maintainer's veto.
 
-**D3** (2026-12-16): Decided by the maintainer on 2026-12-16: A. Only the orchestrator spawns 	est-obligations-assessor; the forged-verdict residual is caught by review. A signature (B) can be added later if the assessor runs on another machine or a forged verdict is found.
+**D3** (2026-12-16): Decided by the maintainer on 2026-12-16: A. Only the orchestrator spawns `test-obligations-assessor`; the forged-verdict residual is caught by review. A signature (B) can be added later if the assessor runs on another machine or a forged verdict is found.
 
 **D4** (2026-12-16): Settled by the orchestrator, A, by elimination (open to the maintainer's veto). One verdict block per file; B stores each target twice and the ratchet reads `targets`.
 
