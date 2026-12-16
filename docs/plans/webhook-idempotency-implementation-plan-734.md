@@ -5,6 +5,8 @@
 > **Complexity**: Low to Medium (a replay-guard change and tests on 10 database providers, two pull requests)
 > **Estimated Scope**: ~80 lines of production code, ~750 lines of tests
 > **Owning plan**: `docs/plans/webhook-payload-validation-implementation-plan-731.md` (#731, open), phase 5 (pull request 6) and phase 6 (pull request 7)
+>
+> **Amended 2026-12-16** ([#5148](https://github.com/dlrivada/Encina/issues/5148)): Phase 1 states the `INonceStore` exception path, a failed recording after dispatch and the encoding of the event key.
 
 ---
 
@@ -191,7 +193,7 @@ SPEC-002 AC-036 requires that "a replayed nonce or an event id already seen is r
 
 **Class:** Dilemma. A wins when AC-036 is read as written. B wins when the maintainer reads the Inbox key as the event-id refusal and accepts the limit on 409. C wins when 409 is wanted and the nonce store must hold one entry per delivery.
 
-- Under A the event key `webhook:{source}:{tenant}:event:{value}` is recorded only after a successful dispatch, whatever D4 answers: recording it earlier would refuse the retry of a failed delivery. An in-progress retry therefore still reaches the Inbox and gets the D3 answer. Its lifetime follows D5.
+- Under A the event key `webhook:{source}:{tenant}:event:{value}` (each component encoded, Phase 1) is recorded only after a successful dispatch, whatever D4 answers: recording it earlier would refuse the retry of a failed delivery. An in-progress retry therefore still reaches the Inbox and gets the D3 answer. Its lifetime follows D5.
 
 </details>
 
@@ -213,12 +215,12 @@ Phase 1 applies under D8 option A, and only if the #731 pull requests did not al
 
 Files (10):
 
-1. `src/Encina.Webhooks/Replay/WebhookReplayGuard.cs`: check the event key `webhook:{source}:{tenant}:event:{value}` next to the nonce; record it with `TryAddAsync` and the `ReplayRetention` of the source
+1. `src/Encina.Webhooks/Replay/WebhookReplayGuard.cs`: check the event key `webhook:{source}:{tenant}:event:{value}` next to the nonce; record it with `TryAddAsync` and the `ReplayRetention` of the source. `{source}`, `{tenant}` and `{value}` are each encoded so that a `:` inside one (the event id comes from the vendor payload) cannot shift a boundary, for example URL-safe Base64 without padding or a length prefix
 2. `src/Encina.Webhooks/Ingestion/WebhookIngestionProcessor.cs`: a seen event key is the completed-duplicate result, before parsing and dispatch
-3. `src/Encina.Webhooks/Hosting/WebhookEndpointExtensions.cs`: record the event key only after `Send` returns `Right`; a `Left` from the store fails the delivery and is never answered as success
+3. `src/Encina.Webhooks/Hosting/WebhookEndpointExtensions.cs`: record the event key only after `Send` returns `Right`. `INonceStore.ExistsAsync` and `TryAddAsync` return `ValueTask<bool>`, not `Either`, so a store failure is an exception: it is caught (`OperationCanceledException` from cancellation propagates), the delivery is refused and never answered as success, and only the exception type is logged. If recording the event key fails after a successful dispatch, the delivery also fails; the handler has already run, so the vendor's retry finds no event key, gets the Inbox's cached result without a second run and records the key again
 4. `src/Encina.Webhooks/PublicAPI.Unshipped.txt`
 5. `.github/coverage-manifest/Encina.Webhooks.json`
-6. `tests/Encina.UnitTests/Webhooks/WebhookReplayGuardTests.cs` (a re-signed redelivery of a recorded event id is refused; a failed dispatch records nothing; two tenants do not collide)
+6. `tests/Encina.UnitTests/Webhooks/WebhookReplayGuardTests.cs` (a re-signed redelivery of a recorded event id is refused; a failed dispatch records nothing; two tenants do not collide; two different (source, tenant, event id) triples that differ only in where a `:` falls give different keys; a store that throws on `ExistsAsync` or on `TryAddAsync`, before and after dispatch, refuses the delivery; cancellation propagates)
 7. `tests/Encina.UnitTests/Webhooks/WebhookDuplicateTests.cs` (the configured 200 or 409)
 8. `tests/Encina.GuardTests/Webhooks/WebhookSecretsGuardTests.cs` (arguments of the new replay guard members)
 9. `src/Encina.Webhooks/README.md`
@@ -241,7 +243,9 @@ Choice D8 is answered A. #731 pull requests 1 to 6 are merged; read WebhookRepla
 already recorded.
 TASK: Record the event key in INonceStore after a successful dispatch and refuse a seen one with the source's
 completed-duplicate status, with unit and guard tests.
-KEY RULES: fail closed on a store failure; the event key comes from verified content only (#731 choice 14; shared-token
+KEY RULES: fail closed on a store failure (INonceStore returns ValueTask<bool>, so catch the exception, let cancellation
+propagate, refuse the delivery and log only the exception type, also when recording fails after dispatch); encode each event
+key component and test two different triples; test a throwing store; the event key comes from verified content only (#731 choice 14; shared-token
 sources, choice 16); never record it before the dispatch succeeds; TimeProvider; no payload or secret in logs.
 REFERENCE FILES: src/Encina.Webhooks/Replay/WebhookReplayGuard.cs, src/Encina.Security.AntiTampering/Abstractions/INonceStore.cs.
 ```

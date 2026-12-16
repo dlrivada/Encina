@@ -5,6 +5,8 @@
 > **Complexity**: High (8 pull requests, 1 new package, no new database store)
 > **Estimated Scope**: ~1,400 lines of production code + ~2,100 lines of tests and documentation
 > **Family**: aspnet-api-3 webhooks. This plan owns the inbound pieces. Typed handlers and the outbound sender ([#202](https://github.com/dlrivada/Encina/issues/202)) are not planned here; their planning waits for [#3389](https://github.com/dlrivada/Encina/issues/3389).
+>
+> **Amended 2026-12-16** ([#5148](https://github.com/dlrivada/Encina/issues/5148)): the replay key components are encoded, so two different triples cannot share a key.
 
 ---
 
@@ -216,7 +218,7 @@ Implements the provider-neutral webhook ingestion core of SPEC-002 REQ-036 / AC-
 ### Rationale
 
 - A wins for schemes whose retries are identical (Meta, GitHub); B wins for timestamped schemes, where every retry carries a new signature; C wins if the maintainer accepts a new `INonceStore` member.
-- Keys are namespaced `webhook:{source}:{tenant}:{value}`, so sources and tenants never collide; `value` is defined by choice 14 and its lifetime by choice 15. Multi-instance hosts need the distributed store and its atomicity fix ([#3432](https://github.com/dlrivada/Encina/issues/3432)).
+- Keys are namespaced `webhook:{source}:{tenant}:{value}`, each component encoded so that a `:` inside one cannot shift a boundary, so sources and tenants never collide; `value` is defined by choice 14 and its lifetime by choice 15. Multi-instance hosts need the distributed store and its atomicity fix ([#3432](https://github.com/dlrivada/Encina/issues/3432)).
 
 </details>
 
@@ -509,7 +511,7 @@ CONTEXT: The scheme and verifier exist.
 TASK: Add IWebhookSecretResolver with its options default, source options, the replay guard over
 Encina.Security.AntiTampering.Abstractions.INonceStore and the health check, exactly the 13 files of the phase 2b list.
 KEY RULES: fail closed (no secret or store failure means deny); secrets [JsonIgnore] and ToString override; keys
-"webhook:{source}:{tenant}:{value}" with value from verified content only for signed schemes (Design Choice 14) and
+"webhook:{source}:{tenant}:{value}" (each component encoded so a ':' inside one cannot shift a boundary) with value from verified content only for signed schemes (Design Choice 14) and
 from channel id and message number for shared-token schemes (Design Choice 16), never a hash of empty content; expiry from
 ReplayRetention (Design Choice 15); record order as answered for Design Choice 9; ArgumentNullException on nulls.
 REFERENCE FILES: src/Encina.Security.AntiTampering/Abstractions/INonceStore.cs,
