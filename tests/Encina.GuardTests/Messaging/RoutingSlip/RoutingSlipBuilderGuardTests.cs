@@ -5,8 +5,8 @@ using Shouldly;
 namespace Encina.GuardTests.Messaging.RoutingSlip;
 
 /// <summary>
-/// Guard clause tests for <see cref="RoutingSlipBuilder"/>, <see cref="RoutingSlipBuilder{TData}"/>
-/// and <see cref="RoutingSlipStepBuilder{TData}"/>.
+/// Guard clause tests for <see cref="RoutingSlipBuilder"/>, <see cref="RoutingSlipBuilder{TData}"/>,
+/// <see cref="RoutingSlipStepBuilder{TData}"/> and <see cref="RoutingSlipStepDefinition{TData}"/>.
 /// </summary>
 public class RoutingSlipBuilderGuardTests
 {
@@ -145,6 +145,48 @@ public class RoutingSlipBuilderGuardTests
     }
 
     #endregion
+
+    #region Step Definition Guards
+
+    [Fact]
+    public void StepDefinition_NullName_ThrowsArgumentNullException()
+    {
+        var act = () => new RoutingSlipStepDefinition<TestSlipData>(null!, Execute);
+        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("name");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void StepDefinition_BlankName_ThrowsArgumentException(string name)
+    {
+        var act = () => new RoutingSlipStepDefinition<TestSlipData>(name, Execute);
+        Should.Throw<ArgumentException>(act).ParamName.ShouldBe("name");
+    }
+
+    [Fact]
+    public void StepDefinition_NullExecute_ThrowsArgumentNullException()
+    {
+        var act = () => new RoutingSlipStepDefinition<TestSlipData>("Step", null!);
+        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("execute");
+    }
+
+    [Fact]
+    public void StepDefinition_NullCompensateAndMetadata_AreAccepted()
+    {
+        var step = new RoutingSlipStepDefinition<TestSlipData>("Step", Execute, compensate: null, metadata: null);
+
+        step.Compensate.ShouldBeNull();
+        step.Metadata.ShouldBeEmpty();
+    }
+
+    #endregion
+
+    private static ValueTask<Either<EncinaError, TestSlipData>> Execute(
+        TestSlipData data,
+        RoutingSlipContext<TestSlipData> context,
+        CancellationToken cancellationToken)
+        => ValueTask.FromResult(LanguageExt.Prelude.Right<EncinaError, TestSlipData>(data));
 
     private static RoutingSlipBuilder<TestSlipData> CreateBuilder()
         => RoutingSlipBuilder.Create<TestSlipData>("TestSlip");
