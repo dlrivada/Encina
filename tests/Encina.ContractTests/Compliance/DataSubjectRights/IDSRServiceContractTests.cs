@@ -17,6 +17,8 @@ using NSubstitute;
 
 using static LanguageExt.Prelude;
 
+#pragma warning disable CA2012 // Use ValueTasks correctly (NSubstitute Returns with ValueTask)
+
 namespace Encina.ContractTests.Compliance.DataSubjectRights;
 
 /// <summary>

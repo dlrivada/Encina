@@ -21,6 +21,8 @@ using NSubstitute;
 
 using Shouldly;
 
+#pragma warning disable CA2012 // Use ValueTasks correctly (NSubstitute Returns with ValueTask)
+
 namespace Encina.IntegrationTests.Compliance.DataSubjectRights;
 
 /// <summary>
