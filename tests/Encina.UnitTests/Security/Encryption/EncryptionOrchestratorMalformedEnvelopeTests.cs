@@ -97,7 +97,50 @@ public sealed class EncryptionOrchestratorMalformedEnvelopeTests : IDisposable
         var result = await _sut.DecryptAsync(cmd, _context);
 
         result.IsLeft.ShouldBeTrue();
+        var error = result.Match(Right: _ => throw new InvalidOperationException("expected Left"), Left: e => e);
+        error.GetCode().IfNone(string.Empty).ShouldBe(EncryptionErrors.InvalidCiphertextCode);
         cmd.Secret.ShouldBe(tampered);
+    }
+
+    [Fact]
+    public async Task DecryptAsync_TamperedEnvelope_WithoutFailOnError_ReturnsRightAndLeavesValue()
+    {
+        var cmd = new SoftCommand { Secret = "top-secret" };
+        (await _sut.EncryptAsync(cmd, _context)).IsRight.ShouldBeTrue();
+
+        var parts = cmd.Secret.Split(':');
+        var ciphertext = Convert.FromBase64String(parts[6]);
+        ciphertext[0] ^= 0xFF;
+        parts[6] = Convert.ToBase64String(ciphertext);
+        var tampered = string.Join(':', parts);
+        cmd.Secret = tampered;
+
+        var result = await _sut.DecryptAsync(cmd, _context);
+
+        result.IsRight.ShouldBeTrue();
+        cmd.Secret.ShouldBe(tampered);
+    }
+
+    [Theory]
+    [InlineData(1, 16)]
+    [InlineData(11, 16)]
+    [InlineData(13, 16)]
+    [InlineData(12, 1)]
+    [InlineData(12, 15)]
+    [InlineData(12, 17)]
+    public async Task DecryptAsync_ValidBase64WithWrongNonceOrTagLength_ReturnsInvalidCiphertextAndLeavesValue(
+        int nonceLength,
+        int tagLength)
+    {
+        var payload = $"ENC:v1:0:test-key:{Convert.ToBase64String(new byte[nonceLength])}:{Convert.ToBase64String(new byte[tagLength])}:{Convert.ToBase64String(new byte[8])}";
+        var cmd = new StrictCommand { Secret = payload };
+
+        var result = await _sut.DecryptAsync(cmd, _context);
+
+        result.IsLeft.ShouldBeTrue();
+        var error = result.Match(Right: _ => throw new InvalidOperationException("expected Left"), Left: e => e);
+        error.GetCode().IfNone(string.Empty).ShouldBe(EncryptionErrors.InvalidCiphertextCode);
+        cmd.Secret.ShouldBe(payload);
     }
 
     private sealed class StrictCommand
