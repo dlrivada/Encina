@@ -41,6 +41,9 @@ public static class DSRErrors
     /// <summary>Error code when a data erasure operation fails.</summary>
     public const string ErasureFailedCode = "dsr.erasure_failed";
 
+    /// <summary>Error code when no erasure strategy that can erase data is configured.</summary>
+    public const string ErasureStrategyNotConfiguredCode = "dsr.erasure_strategy_not_configured";
+
     /// <summary>Error code when a data export operation fails.</summary>
     public const string ExportFailedCode = "dsr.export_failed";
 
@@ -201,6 +204,25 @@ public static class DSRErrors
             code: ErasureFailedCode,
             category: ErrorCategory.Internal,
             message: $"Erasure failed for {SubjectDescription}: {message}",
+            details: new Dictionary<string, object?>
+            {
+                [MetadataKeyRight] = nameof(DataSubjectRight.Erasure),
+                [MetadataKeyStageDSR] = MetadataKeyStageDSR,
+                ["requirement"] = "article_17_erasure"
+            });
+
+    /// <summary>
+    /// Creates an error when no erasure strategy that can erase data is configured, so the field
+    /// was not erased.
+    /// </summary>
+    /// <returns>An error telling the application to register its own erasure strategy.</returns>
+    public static EncinaError ErasureStrategyNotConfigured() =>
+        EncinaErrors.Create(
+            code: ErasureStrategyNotConfiguredCode,
+            category: ErrorCategory.Internal,
+            message: "No erasure strategy that can erase personal data is configured, so the field was not erased. "
+                + "Register an IDataErasureStrategy that persists the erasure (with Encina.Marten.GDPR, "
+                + "register it before AddEncinaMartenGdpr).",
             details: new Dictionary<string, object?>
             {
                 [MetadataKeyRight] = nameof(DataSubjectRight.Erasure),

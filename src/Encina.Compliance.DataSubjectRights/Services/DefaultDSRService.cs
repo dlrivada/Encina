@@ -641,6 +641,20 @@ internal sealed class DefaultDSRService : IDSRService
         return await erasureResult.MatchAsync(
             RightAsync: async result =>
             {
+                // An erasure in which every attempted field failed is a failed operation, not a
+                // completed request (#5216). Retained fields alone are not a failure.
+                if (result.FieldsErased == 0 && result.FieldsFailed > 0)
+                {
+                    var nothingErased = DSRErrors.ErasureFailed(
+                        request.SubjectId,
+                        $"no field was erased and {result.FieldsFailed} field(s) could not be erased.");
+
+                    _logger.DSRRequestFailed(rightType.ToString(), DSRErrors.ErasureFailedCode);
+                    RecordFailure(activity, stopwatch, rightType, ActivityStatusDescriptions.ForError(nothingErased));
+
+                    return Left<EncinaError, ErasureResult>(nothingErased);
+                }
+
                 // Publish Article 19 notification if fields were erased
                 if (result.FieldsErased > 0)
                 {

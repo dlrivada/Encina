@@ -21,6 +21,11 @@ namespace Encina.Compliance.DataSubjectRights;
 /// <item><b>Hard delete</b>: Remove the entire record from storage</item>
 /// <item><b>Crypto-shredding</b>: Destroy the encryption key, rendering data irrecoverable</item>
 /// </list>
+/// <para>
+/// The registered default, <see cref="HardDeleteErasureStrategy"/>, fails closed: it returns
+/// <see cref="DSRErrors.ErasureStrategyNotConfiguredCode"/> and erases nothing. Return
+/// <see cref="Unit"/> only after the change is persisted.
+/// </para>
 /// </remarks>
 /// <example>
 /// <code>

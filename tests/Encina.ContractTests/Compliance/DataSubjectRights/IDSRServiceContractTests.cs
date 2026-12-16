@@ -31,9 +31,34 @@ namespace Encina.ContractTests.Compliance.DataSubjectRights;
 public abstract class DSRServiceContractTestsBase
 {
     /// <summary>
-    /// Creates a new instance of the service being tested.
+    /// Creates a new instance of the service being tested, optionally over a given erasure executor.
     /// </summary>
-    protected abstract IDSRService CreateService();
+    protected abstract IDSRService CreateService(IDataErasureExecutor? erasureExecutor = null);
+
+    /// <summary>
+    /// Contract: an erasure in which every field failed is an error, not a successful result.
+    /// </summary>
+    [Fact]
+    public async Task Contract_HandleErasureAsync_NothingErasedAndFieldsFailed_ShouldReturnError()
+    {
+        var executor = Substitute.For<IDataErasureExecutor>();
+        executor.EraseAsync(Arg.Any<string>(), Arg.Any<ErasureScope>(), Arg.Any<CancellationToken>())
+            .Returns(_ => ValueTask.FromResult(Right<EncinaError, ErasureResult>(new ErasureResult
+            {
+                FieldsErased = 0,
+                FieldsRetained = 0,
+                FieldsFailed = 1,
+                RetentionReasons = [],
+                Exemptions = []
+            })));
+        var service = CreateService(executor);
+
+        var result = await service.HandleErasureAsync(
+            new ErasureRequest("subject-1", ErasureReason.ConsentWithdrawn, null));
+
+        result.Match(_ => string.Empty, e => e.GetCode().IfNone(string.Empty))
+            .ShouldBe(DSRErrors.ErasureFailedCode);
+    }
 
     #region SubmitRequestAsync Contract
 
@@ -186,7 +211,7 @@ public abstract class DSRServiceContractTestsBase
 /// </summary>
 public sealed class DefaultDSRServiceContractTests : DSRServiceContractTestsBase
 {
-    protected override IDSRService CreateService()
+    protected override IDSRService CreateService(IDataErasureExecutor? erasureExecutor = null)
     {
         var repository = Substitute.For<IAggregateRepository<DSRRequestAggregate>>();
         repository.LoadAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
@@ -202,7 +227,7 @@ public sealed class DefaultDSRServiceContractTests : DSRServiceContractTestsBase
             repository,
             readModels,
             Substitute.For<IPersonalDataLocator>(),
-            Substitute.For<IDataErasureExecutor>(),
+            erasureExecutor ?? Substitute.For<IDataErasureExecutor>(),
             Substitute.For<IDataPortabilityExporter>(),
             Substitute.For<IProcessingActivityRegistry>(),
             Substitute.For<ICacheProvider>(),

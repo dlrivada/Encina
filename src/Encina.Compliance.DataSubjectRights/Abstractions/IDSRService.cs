@@ -202,7 +202,9 @@ public interface IDSRService
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>
     /// An <see cref="ErasureResult"/> detailing which fields were erased, retained, or failed,
-    /// or an <see cref="EncinaError"/> on failure.
+    /// or an <see cref="EncinaError"/> on failure. When no field was erased and at least one could
+    /// not be, the result is <see cref="DSRErrors.ErasureFailedCode"/>. A result with erased and
+    /// failed fields is returned as-is: check <see cref="ErasureResult.FieldsFailed"/>.
     /// </returns>
     ValueTask<Either<EncinaError, ErasureResult>> HandleErasureAsync(
         ErasureRequest request,
