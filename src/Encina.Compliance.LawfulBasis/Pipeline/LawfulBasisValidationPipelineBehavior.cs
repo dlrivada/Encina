@@ -245,7 +245,7 @@ public sealed class LawfulBasisValidationPipelineBehavior<TRequest, TResponse> :
         var subjectId = _subjectIdExtractor.ExtractSubjectId(request, context);
         if (string.IsNullOrWhiteSpace(subjectId))
         {
-            var error = GDPRErrors.ConsentNotFound(requestType);
+            var error = GDPRErrors.SubjectIdMissing(requestType);
             _logger.ConsentCheckFailed(requestType, "Subject ID not extractable");
             LawfulBasisDiagnostics.ConsentChecksTotal.Add(1,
                 new TagList { { LawfulBasisDiagnostics.TagOutcome, "failed" } });

@@ -56,7 +56,8 @@ public sealed class ComplianceB1ErrorCategoryTests
         yield return R("LawfulBasis.LIANotFound", LawfulBasisErrors.LIANotFound(id), LawfulBasisErrors.LIANotFoundCode, ErrorCategory.NotFound, 404);
         yield return R("LawfulBasis.LIANotFoundByReference", LawfulBasisErrors.LIANotFoundByReference("ref"), LawfulBasisErrors.LIANotFoundByReferenceCode, ErrorCategory.NotFound, 404);
         yield return R("LawfulBasis.LIAAlreadyDecided (held D15)", LawfulBasisErrors.LIAAlreadyDecided(id), LawfulBasisErrors.LIAAlreadyDecidedCode, ErrorCategory.Internal, 500);
-        yield return R("LawfulBasis.InvalidStateTransition (held D28)", LawfulBasisErrors.InvalidStateTransition("op", "r"), LawfulBasisErrors.InvalidStateTransitionCode, ErrorCategory.Internal, 500);
+        yield return R("LawfulBasis.InvalidStateTransition (held D15, #4689)", LawfulBasisErrors.InvalidStateTransition("op", "r"), LawfulBasisErrors.InvalidStateTransitionCode, ErrorCategory.Internal, 500);
+        yield return R("LawfulBasis.InvalidParameter", LawfulBasisErrors.InvalidParameter("p", "op"), LawfulBasisErrors.InvalidParameterCode, ErrorCategory.Validation, 400);
         yield return R("LawfulBasis.StoreError", LawfulBasisErrors.StoreError("op", ex), LawfulBasisErrors.StoreErrorCode, ErrorCategory.Internal, 500);
 
         // NIS2 (MFARequired is owned by #3420 and not asserted)
@@ -100,7 +101,7 @@ public sealed class ComplianceB1ErrorCategoryTests
     {
         // One row per declared call: 35 categorized by #4708 (the 36th call, nis2.mfa_required, stays
         // uncategorized for #3420) plus gdpr.subject_id_missing (#4777), plus one for the split of
-        // nis2.pipeline_blocked into two codes (#4781).
-        Rows().Count().ShouldBe(37);
+        // nis2.pipeline_blocked into two codes (#4781) and lawfulbasis.invalid_parameter (#4779).
+        Rows().Count().ShouldBe(38);
     }
 }
