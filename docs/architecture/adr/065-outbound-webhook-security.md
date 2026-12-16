@@ -66,7 +66,7 @@ The following are the record's own proposal, to be accepted or changed with it. 
 | Ports and the sender's own addresses are restricted as D16 decides (OWH-R31) | Delivery status must not expose local services or open ports |
 | Stored deliveries and dead letters have a finite default retention and are reachable by erasure and legal hold, extending [SPEC-002](../../specifications/SPEC-002-eu-regulatory-readiness.md) REQ-001 to REQ-004 to the sender's stores (OWH-R32) | Payloads can carry personal data, and a delivery history would otherwise keep it indefinitely |
 | Denials, opt-outs, destination changes and outcomes are audited (OWH-R33) | A relaxed or refused destination must be traceable |
-| A circuit breaker per destination (OWH-R34) | A receiver that keeps failing must not consume attempts and workers |
+| A circuit breaker per tenant and destination; a per-host one counts only connection failures (OWH-R34) | A receiver that keeps failing must not consume attempts and workers, and one tenant's failing URL must not stop another tenant on a shared host |
 | One forbidden address in a DNS answer denies the whole name (OWH-R05) | DNS64 synthesizes a public-looking `AAAA` from a private `A` record; filtering would connect to it |
 | The environment proxy is never used (OWH-R08) | An implicit proxy moves the address check out of the sender without a trace |
 | Finite size, time and response limits by default (OWH-R16, R17) | Bounds resource use; see [OWASP API4](https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/) |
@@ -127,7 +127,7 @@ Recommendation: (a), configurable application-wide within finite bounds.
 
 | Option | Pros | Cons | Wins when |
 | --- | --- | --- | --- |
-| (a) A delivery notification through the existing outbox | Retry, backoff, dead letter and 10 providers exist; enqueue is atomic with state | The batch is sequential, so it cannot meet OWH-R29 without an outbox change; shares the retry budget; one handler per delivery or a retry repeats the others; no attempt history | Receivers are few and trusted, and the outbox gains isolation |
+| (a) A delivery notification through the existing outbox | Retry, backoff, dead letter and 10 providers exist; enqueue is atomic with state | The batch is sequential, so it cannot meet OWH-R29 without an outbox change; shares the retry budget; one handler per delivery or a retry repeats the others; no attempt history; retention, erasure and legal hold (OWH-R32) must be built for the outbox and dead letter rows that hold payload copies | Receivers are few and trusted, and the outbox gains isolation |
 | (b) A dedicated delivery store and processor | Isolation, per-endpoint pacing, history, disable on 410 | Schema, processor and tests on the 10 providers; retention, erasure and legal hold (OWH-R32) must be built for the new store, whose history holds payload copies | Tenants register receivers; operators need delivery logs |
 
 Recommendation: (b), because of OWH-R28 and R29.

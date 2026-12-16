@@ -40,7 +40,7 @@ This page is for contributors who plan or review the outbound webhook features (
 
 | Id | Requirement |
 | --- | --- |
-| OWH-R12 | A signed attempt (D9 says which are) uses the scheme of D3 with SHA-256 or stronger over the delivery id, a fresh timestamp and the exact bytes sent, and under D13 (b) a destination id that is unique across tenants; every attempt of a delivery carries the same delivery id |
+| OWH-R12 | A signed attempt (D9 says which are) uses the scheme of D3 with SHA-256 or stronger over the delivery id, a fresh timestamp and the exact bytes sent, and under D13 (b) a destination id that is unique across tenants (under D2 (a), derived from the tenant and the URL); every attempt of a delivery carries the same delivery id |
 | OWH-R13 | The receiver contract is documented: tolerance window on the timestamp, constant-time comparison, deduplication by delivery id and, under D13 (b), a check that the signed destination id is the receiver's own |
 | OWH-R14 | A delivery for one destination or tenant is never accepted as another's, and no receiver can forge one that another destination accepts (key design: D13). Several secrets can be active at once so rotation loses no delivery (how they are resolved: D7) |
 | OWH-R15 | Caller-supplied headers cannot set `Host`, signature headers, framing headers or hop-by-hop headers, and reject CR and LF |
@@ -75,11 +75,11 @@ R20 to R22 apply to enqueued deliveries; what `SendAsync` does is D17, and R21 a
 
 | Id | Requirement |
 | --- | --- |
-| OWH-R28 | Concurrency and attempt rate, retries included, are limited per tenant and per destination, with finite defaults. Under D2 (a), this limit and R34 are keyed on scheme, host and port, so URLs that differ only in path or query share them |
+| OWH-R28 | Concurrency and attempt rate, retries included, are limited per tenant and per destination, with finite defaults. Under D2 (a), the per-destination limit is an anti-avalanche cap keyed on scheme, host and port, so URLs that differ only in path or query share it, and one tenant cannot exhaust another tenant's share of it |
 | OWH-R29 | A receiver that holds every attempt to its deadline delays neither other tenants' deliveries nor business outbox messages |
 | OWH-R30 | A change of policy or exception takes effect on the next attempt: no connection opened under the old policy is reused |
 | OWH-R31 | Ports and the sender's own interface addresses follow D16 |
-| OWH-R34 | A circuit breaker per destination, with finite defaults, stops attempts to a receiver that keeps failing; enqueued deliveries held back stay pending and are not reported as success |
+| OWH-R34 | A circuit breaker keyed on tenant and full destination, with finite defaults, stops attempts to a receiver that keeps failing; a per-host breaker, if any, counts only connection failures, never HTTP statuses. Enqueued deliveries held back stay pending and are not reported as success |
 
 ## SSRF and abuse test cases
 
@@ -111,7 +111,7 @@ Unless its Expected column says otherwise, a row expects no request to reach the
 | T22 | A signed delivery for destination A presented to the receiver of destination B (or of another tenant) | Rejected. D13 (a): verification with B's key fails. D13 (b): the signature verifies and B rejects the destination id |
 | T23 | Change the delivery id, timestamp or one body byte of a signed delivery | Verification fails |
 | T24 | A batch with deliveries of two tenants, and no ambient tenant in the processor | Each uses its own destination and secret |
-| T25 | One receiver never answers while another tenant and the business outbox have work | They are not delayed; rate and concurrency limits hold |
+| T25 | One receiver never answers while another tenant, with a destination on the same host, and the business outbox have work | They are not delayed; rate and concurrency limits hold |
 | T26 | Read the outbox, delivery, scheduled and dead letter rows of a delivery with a token in URL and header | No token in plaintext |
 | T27 | Serialize and `ToString()` every secret-bearing type; inspect a failure payload | No secret; no error message, stack trace or CLR type name |
 | T28 | Rotation with two active secrets; oversized response headers | Both verify; `Left` within the limits |
@@ -123,7 +123,7 @@ Unless its Expected column says otherwise, a row expects no request to reach the
 | T34 | Neither a tenancy registration nor a single-tenant setting is present | Per D18: under (a) denied; under (b) the application is single-tenant and the default tenant applies |
 | T35 | A stored delivery and dead letter past retention; an erasure request; a legal hold; a failed hold lookup | Purged after retention; the payload is erased on request; kept under hold; nothing erased when the lookup fails |
 | T36 | A denied send, and a send under a logged opt-out | Each leaves an audit record with no URL, header or payload |
-| T37 | A receiver fails repeatedly | The circuit opens; no further request; enqueued deliveries stay pending |
+| T37 | One tenant's destination fails repeatedly with error statuses | The circuit opens for that tenant and destination; no further request to it; its enqueued deliveries stay pending; deliveries of another tenant, or of another path, on the same host continue |
 
 ## Acceptance criteria to copy to #202
 
