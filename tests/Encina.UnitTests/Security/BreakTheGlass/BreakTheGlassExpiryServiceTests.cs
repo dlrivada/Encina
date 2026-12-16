@@ -192,7 +192,7 @@ public sealed class BreakTheGlassExpiryServiceTests
         failedRow.Status.ShouldBe(BreakTheGlassStatus.Expired);
         failedRow.ExpiryRecordedAtUtc.ShouldBeNull();
         rig.State.LastCompletedAtUtc.ShouldBeNull();
-        rig.Logger.Collector.GetSnapshot().ShouldContain(e => e.Id.Id == 9753);
+        rig.Logger.Collector.GetSnapshot().ShouldContain(e => e.Id.Id == 52303);
 
         // The failed row is retried next cycle, straight to audit and mark.
         using var retry = new Rig(rig.InMemory);
@@ -212,7 +212,7 @@ public sealed class BreakTheGlassExpiryServiceTests
         (await rig.Sweeper().SweepOnceAsync(CancellationToken.None)).ShouldBeFalse();
 
         rig.State.LastCompletedAtUtc.ShouldBeNull();
-        var entry = rig.Logger.Collector.GetSnapshot().Single(e => e.Id.Id == 9752);
+        var entry = rig.Logger.Collector.GetSnapshot().Single(e => e.Id.Id == 52302);
         entry.Message.ShouldContain("break_glass.store_failed");
         entry.Message.ShouldNotContain("secret-detail");
     }
@@ -269,7 +269,7 @@ public sealed class BreakTheGlassExpiryServiceTests
 
         (await rig.Sweeper().SweepOnceAsync(CancellationToken.None)).ShouldBeFalse();
 
-        rig.Logger.Collector.GetSnapshot().ShouldContain(e => e.Id.Id == 9754);
+        rig.Logger.Collector.GetSnapshot().ShouldContain(e => e.Id.Id == 52304);
     }
 
     [Fact]
