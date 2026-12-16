@@ -33,5 +33,16 @@ public sealed record ShardedQueryResult<T>(
 /// Describes a shard failure during a scatter-gather operation.
 /// </summary>
 /// <param name="ShardId">The shard that failed.</param>
-/// <param name="Error">The error that occurred.</param>
-public sealed record ShardFailure(string ShardId, EncinaError Error);
+/// <param name="Error">The error that occurred; must not be <c>null</c>.</param>
+/// <exception cref="ArgumentNullException"><paramref name="Error"/> is <c>null</c>.</exception>
+public sealed record ShardFailure(string ShardId, EncinaError Error)
+{
+    /// <summary>
+    /// The error that occurred.
+    /// </summary>
+    public EncinaError Error
+    {
+        get;
+        init => field = value ?? throw new ArgumentNullException(nameof(Error));
+    } = Error ?? throw new ArgumentNullException(nameof(Error));
+}

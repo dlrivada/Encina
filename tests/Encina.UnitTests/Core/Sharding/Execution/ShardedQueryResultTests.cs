@@ -29,7 +29,7 @@ public sealed class ShardedQueryResultTests
     public void IsPartial_SomeFailedShards_ReturnsTrue()
     {
         // Arrange
-        var failure = new ShardFailure("shard-2", default!);
+        var failure = new ShardFailure("shard-2", EncinaErrors.Create("test.code", ErrorCategory.NotFound, "message"));
         var result = new ShardedQueryResult<string>(
             ["item1"],
             ["shard-1"],
@@ -44,7 +44,7 @@ public sealed class ShardedQueryResultTests
     public void IsPartial_AllFailed_ReturnsFalse()
     {
         // Arrange
-        var failure = new ShardFailure("shard-1", default!);
+        var failure = new ShardFailure("shard-1", EncinaErrors.Create("test.code", ErrorCategory.NotFound, "message"));
         var result = new ShardedQueryResult<string>(
             [],
             [],
@@ -63,7 +63,7 @@ public sealed class ShardedQueryResultTests
     public void TotalShardsQueried_ReturnsSuccessPlusFailed()
     {
         // Arrange
-        var failure = new ShardFailure("shard-3", default!);
+        var failure = new ShardFailure("shard-3", EncinaErrors.Create("test.code", ErrorCategory.NotFound, "message"));
         var result = new ShardedQueryResult<string>(
             ["item1", "item2"],
             ["shard-1", "shard-2"],

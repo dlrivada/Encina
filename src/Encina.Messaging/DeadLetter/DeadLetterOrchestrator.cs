@@ -36,7 +36,17 @@ public sealed record DeadLetterContext(
     DateTime FirstFailedAtUtc,
     string? CorrelationId = null,
     string? SourceMessageId = null,
-    string? TenantId = null);
+    string? TenantId = null)
+{
+    /// <summary>
+    /// Gets the error that caused the failure; never <see langword="null"/>.
+    /// </summary>
+    public EncinaError Error
+    {
+        get;
+        init => field = value ?? throw new ArgumentNullException(nameof(Error));
+    } = Error ?? throw new ArgumentNullException(nameof(Error));
+}
 
 /// <summary>
 /// Orchestrates Dead Letter Queue operations.
@@ -138,7 +148,6 @@ public sealed class DeadLetterOrchestrator
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
         ArgumentException.ThrowIfNullOrEmpty(context.SourcePattern);
-        ArgumentNullException.ThrowIfNull(context.Error);
 
         var runtimeType = request.GetType();
         var requestType = runtimeType.AssemblyQualifiedName ?? runtimeType.FullName ?? runtimeType.Name;
@@ -173,7 +182,6 @@ public sealed class DeadLetterOrchestrator
         ArgumentNullException.ThrowIfNull(requestContent);
         ArgumentNullException.ThrowIfNull(context);
         ArgumentException.ThrowIfNullOrEmpty(context.SourcePattern);
-        ArgumentNullException.ThrowIfNull(context.Error);
 
         return await CaptureAsync(NewData(requestType, requestContent, context), cancellationToken).ConfigureAwait(false);
     }
