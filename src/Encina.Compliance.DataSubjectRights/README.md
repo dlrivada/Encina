@@ -104,7 +104,7 @@ await dsrService.CompleteRequestAsync(requestId);
 
 ### 4. Handle Erasure (Article 17)
 
-Register your own `IDataErasureStrategy` first (see [Custom Implementations](#custom-implementations)). The default, `HardDeleteErasureStrategy`, erases nothing: it returns `dsr.erasure_strategy_not_configured` for each field.
+Register your own `IDataErasureStrategy` first (see [Custom Implementations](#custom-implementations)). The default, `HardDeleteErasureStrategy`, erases nothing: it returns `dsr.erasure_strategy_not_configured` for each field. Your strategy must return `Unit` only after the change is persisted. With `Encina.Marten.GDPR`, data in Marten event streams is crypto-shredded without a strategy of yours.
 
 ```csharp
 var erasureResult = await dsrService.HandleErasureAsync(
@@ -275,7 +275,7 @@ Two components follow the same rule:
 | `dsr.restriction_active` | Processing is restricted for the data subject (Article 18) |
 | `dsr.deadline_expired` | The statutory deadline has expired (Article 12(3)) |
 | `dsr.erasure_failed` | Data erasure operation failed (Article 17), including when no field was erased and at least one failed |
-| `dsr.erasure_strategy_not_configured` | Per-field error of the default strategy: register your own `IDataErasureStrategy` (`DSRErrors.ErasureStrategyNotConfiguredCode`) |
+| `dsr.erasure_strategy_not_configured` | Per-field error of the default strategy (`DSRErrors.ErasureStrategyNotConfiguredCode`), seen in the logs; the caller gets `FieldsFailed` or `dsr.erasure_failed`. Register your own `IDataErasureStrategy` |
 | `dsr.export_failed` | Data export operation failed (Article 20) |
 | `dsr.format_not_supported` | Requested export format has no registered writer |
 | `dsr.exemption_applies` | An Article 17(3) exemption prevents the operation |

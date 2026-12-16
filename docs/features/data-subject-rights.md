@@ -140,6 +140,9 @@ public class Customer
 services.AddEncina(config =>
     config.RegisterServicesFromAssemblyContaining<Program>());
 
+// Required for erasure: the default strategy erases nothing
+services.AddScoped<IDataErasureStrategy, AnonymizationErasureStrategy>();
+
 services.AddEncinaDataSubjectRights(options =>
 {
     options.RestrictionEnforcementMode = DSREnforcementMode.Block;
@@ -147,9 +150,6 @@ services.AddEncinaDataSubjectRights(options =>
     options.AddHealthCheck = true;
     options.AssembliesToScan.Add(typeof(Program).Assembly);
 });
-
-// Required for erasure: the default strategy erases nothing
-services.AddScoped<IDataErasureStrategy, AnonymizationErasureStrategy>();
 ```
 
 `AnonymizationErasureStrategy` is your own class; see [Custom Erasure Strategies](#custom-erasure-strategies).
@@ -457,7 +457,7 @@ services.AddScoped<IDataErasureStrategy, AnonymizationErasureStrategy>();
 services.AddEncinaDataSubjectRights();
 ```
 
-With `Encina.Marten.GDPR`, register your strategy before `AddEncinaMartenGdpr`; see [DSR Integration](crypto-shredding.md#dsr-integration).
+With `Encina.Marten.GDPR`, data found in Marten event streams is crypto-shredded without a strategy of yours; you need one only for other data. Register it before `AddEncinaMartenGdpr`; see [DSR Integration](crypto-shredding.md#dsr-integration).
 
 ---
 
@@ -790,7 +790,7 @@ result.Match(
 | `dsr.identity_not_verified` | Identity verification required (Article 12(6)) |
 | `dsr.restriction_active` | Processing restriction blocks the request (Article 18) |
 | `dsr.erasure_failed` | Erasure operation failed, including when no field was erased and at least one failed |
-| `dsr.erasure_strategy_not_configured` | Per-field error of the default strategy: register your own `IDataErasureStrategy` |
+| `dsr.erasure_strategy_not_configured` | Per-field error of the default strategy, seen in the logs; the caller gets `FieldsFailed` or `dsr.erasure_failed`. Register your own `IDataErasureStrategy` |
 | `dsr.export_failed` | Data export failed |
 | `dsr.format_not_supported` | No `IExportFormatWriter` for the requested format |
 | `dsr.deadline_expired` | DSR request deadline exceeded (Article 12(3)) |
