@@ -22,7 +22,7 @@
 |-------|-------|-----------|
 | `IClaimCheckStore`, claim id, tenant segment, `ClaimCheckService`, `ClaimCheckStoreContract` | #599 | consumes them |
 | `IExpiringClaimCheckStore`, `ClaimCheckCleanupProcessor`, `claimcheck.tenant_mismatch` | #122 | decorates the store, keeps the expiring capability |
-| `IClaimCheckStoreDecorator`, `IClaimCheckStoreResolver` | #5146 Phase 1 | consumes them; if this issue is implemented first, its first pull request brings that phase |
+| `IClaimCheckStoreDecorator`, `IClaimCheckStoreResolver`, `ClaimCheckTenantSegment` and the purge rule | #5146 Phase 1 | consumes them; if this issue is implemented first, that phase (14 files) is a separate pull request merged before pull request 1 here |
 | `ITenantBoundaryAuditSink` | #4997 | not used here (choice 10) |
 
 ### Composition order (same as the #5146 plan)
@@ -36,6 +36,8 @@ ClaimCheckService
 ```
 
 The order comes from the `Order` number of each decorator, never from the registration order. Compression (#122) and serializer encryption happen above the store, so the audit sees only ids and sizes. A store called by application code through direct keyed injection is not audited (#5146 choice 10).
+
+A purge leaves a record only when it goes through the composed store. This plan therefore depends on the purge rule of #5146 Phase 1 task 7: a processor of the single-store shape (#122) resolves through `IClaimCheckStoreResolver`, and in the enumerable shape (#601) every per-key `IExpiringClaimCheckStore` registration, including the one #600 registers, is a forwarder that resolves through it. A registration that hands a raw store to the processor purges with no record.
 
 ### What the code does today (`origin/main` at `d4756d757`)
 
@@ -104,9 +106,11 @@ Choices 1 to 7 are the choices of the issue and keep its numbers. Choices 8 to 1
 
 **Class:** Trivial. **Settled by:** ADR-036 and AGENTS.md §6 function 12.
 
-- `Retrieve` and `RetrieveStream` write a `ReadAuditEntry`: `EntityType = "ClaimCheckPayload"`, `EntityId` the claim id, `AccessMethod = ReadAccessMethod.Custom`, `EntityCount` 1 (0 when the read failed), `Purpose` from `ClaimCheckAuditOptions.Purpose`, `Metadata` `outcome`, `errorCode`, `storeKey`, `source`.
+- `Retrieve` and `RetrieveStream` write a `ReadAuditEntry`: `EntityType = "ClaimCheckPayload"`, `EntityId` the claim id, `AccessMethod = ReadAccessMethod.Custom`, `EntityCount` 1 (0 when the read failed), `Purpose` from `ClaimCheckAuditOptions.Purpose`, `Metadata` `outcome`, `errorCode`, `storeKey`, `source`, `size` (payload bytes, when known: a byte retrieve; a stream retrieve has none).
 - `Store`, `Delete` and purge write an `OperationAuditEntry` with `Action` `Store`, `Delete` or `Purge`, the same entity fields, `Outcome` (`Success`, `Failure`, `Denied` for `claimcheck.tenant_mismatch`, `Error` for an exception), `ErrorMessage` holding the error **code** only, and the ambient correlation id (a new one when there is none).
-- `TenantId` is the ambient tenant, or the tenant decoded from the id segment; `null` with tenancy off. `ExistsAsync` is not recorded (it discloses no content and the health probe calls it).
+- A `Store` entry's `Metadata` holds `size` from `ClaimCheckReference.SizeBytes`; a delete has no size.
+- A delete whose cache eviction failed (#5146 choice 9 A, pending) returns `Left(claimcheck.cache_invalidation_failed)` to this outer decorator: the record says `Failure` with that code although the payload is gone, and the guide says how to read it.
+- `TenantId` is the ambient tenant, or the tenant decoded from the id segment with `ClaimCheckTenantSegment.TryRead` (public in `Encina.Messaging`, added by #5146 Phase 1); `null` with tenancy off. `ExistsAsync` is not recorded (it discloses no content and the health probe calls it).
 
 </details>
 
@@ -144,7 +148,7 @@ Under `FailClosed`: a **retrieve** returns no bytes (a stream is disposed); a **
 
 ### Rationale
 
-**Class:** Dilemma. A wins when each deletion must be proven. B wins with high volume and needs no change to #122. Under B the record has `EntityId = null`, `TenantId = null` (a sweep spans tenants) and `Metadata` `storeKey` and `purgedCount`; a sweep that removed nothing records nothing. Neither option records deletions done by the backend itself (Redis expiry, object store lifecycle rules); the guide says so.
+**Class:** Dilemma. Under either option the record exists only for purges that go through the composed store (the purge rule of #5146 Phase 1 task 7). A wins when each deletion must be proven. B wins with high volume and needs no change to #122. Under B the record has `EntityId = null`, `TenantId = null` (a sweep spans tenants) and `Metadata` `storeKey` and `purgedCount`; a sweep that removed nothing records nothing. Neither option records deletions done by the backend itself (Redis expiry, object store lifecycle rules); the guide says so.
 
 </details>
 
@@ -209,14 +213,15 @@ Under `FailClosed`: a **retrieve** returns no bytes (a stream is disposed); a **
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) The start-up check fails when `IReadAuditStore` or `IOperationAuditStore` is not registered** | No record is silently written to memory | The application calls `AddEncinaAudit` and `AddEncinaReadAuditing` (or a provider registration) itself |
+| **A) The start-up check fails when `IReadAuditStore` or `IOperationAuditStore` is not registered** | A missing registration is visible | `AddEncinaAudit` and `AddEncinaReadAuditing` register `InMemoryOperationAuditStore` and `InMemoryReadAuditStore` with `TryAddSingleton`, so an application that calls only them passes the check and its evidence stays in memory |
 | **B) `AddEncinaClaimCheckAudit` registers the in-memory stores with `TryAdd`** | One call | Evidence is lost on restart without anyone noticing |
+| **C) As A, and the check also fails when a resolved store is one of the in-memory types, unless `AllowInMemoryStores` is set (logged at start-up)** | No record is written to memory unless the application says so; catches a database registration that did not replace the in-memory default | One more option; development and tests must set it |
 
-### Chosen Option: **A — fail at start-up** (recommended, pending the maintainer)
+### Chosen Option: **C — reject missing and in-memory stores** (recommended, pending the maintainer)
 
 ### Rationale
 
-**Class:** Dilemma. A wins for evidential use, and follows ADR-050 (a missing requirement is a start-up error). B wins in development, where one call should be enough. Either way a database store wins in any registration order.
+**Class:** Dilemma. C wins for evidential use, with ADR-050 (a missing requirement is a start-up error) and an explicit, logged opt-out (AGENTS.md §3). A wins when the application is trusted to choose its stores. B wins in development, where one call should be enough.
 
 </details>
 
@@ -227,14 +232,14 @@ Under `FailClosed`: a **retrieve** returns no bytes (a stream is disposed); a **
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) The decorator records only calls that reach a store; refusals of `ClaimCheckService` are left to the tenant-boundary sink of #4997** | One owner for denials; no second mechanism | Until a follow-up wires the sink, a mismatch refused by the service is logged and counted but not audited |
+| **A) The decorator records only calls that reach a store; refusals of `ClaimCheckService` are left to the tenant-boundary sink of #4997** | One owner for denials; no second mechanism | Until #5233 wires the sink, a mismatch refused by the service is logged and counted but not audited |
 | **B) The service records the refusal itself through this plan's recorder** | Denials audited at once | Couples `Encina.Messaging` to the audit or adds another seam; duplicates #4997 |
 
 ### Chosen Option: **A — leave to #4997** (recommended, pending the maintainer)
 
 ### Rationale
 
-**Class:** Dilemma. A wins when denials should be recorded in one format across Encina. B wins when this feature must show denied payload access on its own. A follow-up issue file records the gap.
+**Class:** Dilemma. A wins when denials should be recorded in one format across Encina. B wins when this feature must show denied payload access on its own. [#5233](https://github.com/dlrivada/Encina/issues/5233) records the gap.
 
 </details>
 
@@ -244,14 +249,18 @@ Under `FailClosed`: a **retrieve** returns no bytes (a stream is disposed); a **
 
 Every pull request builds and passes alone, stays within 15 files and 1,500 changed lines, and carries its own tests and manifest targets. All new production files are under `src/Encina.Security.Audit/ClaimCheck/` (namespace `Encina.Security.Audit.ClaimCheck`).
 
-| PR | Content | Files | Est. lines |
-|----|---------|-------|------------|
-| 1 | Options, errors, diagnostics | `ClaimCheckAuditOptions.cs`, `ClaimCheckAuditErrors.cs`, `ClaimCheckAuditLog.cs`, `ClaimCheckAuditMeter.cs`, `EventIdRanges.cs`, `EncinaEventIdAllocationTests.cs`, `src/Encina/PublicAPI.Unshipped.txt`, `eventid-block-registry.md`, the audit `PublicAPI.Unshipped.txt`, unit test, guard test, `Encina.Security.Audit.json`, `Encina.json` (13) | ~700 |
-| 2 | Recorder and decorator stores | `ClaimCheckAuditRecorder.cs`, `AuditedClaimCheckStore.cs`, `ExpiringAuditedClaimCheckStore.cs`, unit recorder tests, unit store tests, guard tests, contract subclass, `Encina.Security.Audit.json` (8) | ~1,450 |
-| 3 | Registration | `ClaimCheckAuditDecorator.cs`, `ClaimCheckAuditServiceCollectionExtensions.cs`, `ClaimCheckAuditStartupCheck.cs`, `PublicAPI.Unshipped.txt`, unit DI tests, guard tests, `Encina.Security.Audit.json`, `changelog.d/5147-claim-check-audit.added.md` (8) | ~650 |
-| 4 | Integration and documentation | integration test, property, load and benchmark `.md` justifications, `src/Encina.Security.Audit/README.md`, `docs/features/claim-check.md`, `docs/INVENTORY.md` (7) | ~550 |
+New types: `IClaimCheckStore`, `ClaimCheckReference`, `ClaimCheckErrors`, `IClaimCheckService`, `ClaimCheckService`, `IExpiringClaimCheckStore`, `ClaimCheckCleanupProcessor`, `ResilientClaimCheckStore`, `InMemoryClaimCheckStore`, `ClaimCheckStoreContract`, `IClaimCheckStoreDecorator`, `IClaimCheckStoreResolver`, `ClaimCheckTenantSegment`, `ClaimCheckAuditOptions`, `ClaimCheckAuditErrors`, `ClaimCheckAuditLog`, `ClaimCheckAuditMeter`, `ClaimCheckAuditRecorder`, `AuditedClaimCheckStore`, `ExpiringAuditedClaimCheckStore`, `ClaimCheckAuditDecorator`, `ClaimCheckAuditServiceCollectionExtensions`, `ClaimCheckAuditStartupCheck`
 
-Depends on: #599 pull requests 1 to 5, the #122 cleanup processor, and the #5146 seam (its Phase 1).
+New files: `src/Encina.Security.Audit/ClaimCheck/ClaimCheckAuditOptions.cs`, `src/Encina.Security.Audit/ClaimCheck/ClaimCheckAuditErrors.cs`, `src/Encina.Security.Audit/ClaimCheck/ClaimCheckAuditLog.cs`, `src/Encina.Security.Audit/ClaimCheck/ClaimCheckAuditMeter.cs`, `src/Encina.Security.Audit/ClaimCheck/ClaimCheckAuditRecorder.cs`, `src/Encina.Security.Audit/ClaimCheck/AuditedClaimCheckStore.cs`, `src/Encina.Security.Audit/ClaimCheck/ExpiringAuditedClaimCheckStore.cs`, `src/Encina.Security.Audit/ClaimCheck/ClaimCheckAuditDecorator.cs`, `src/Encina.Security.Audit/ClaimCheck/ClaimCheckAuditServiceCollectionExtensions.cs`, `src/Encina.Security.Audit/ClaimCheck/ClaimCheckAuditStartupCheck.cs`
+
+| PR | Content | Files | Lines |
+|----|---------|-------|-------|
+| 1 | Options, errors, diagnostics | `src/Encina.Security.Audit/ClaimCheck/ClaimCheckAuditOptions.cs`, `src/Encina.Security.Audit/ClaimCheck/ClaimCheckAuditErrors.cs`, `src/Encina.Security.Audit/ClaimCheck/ClaimCheckAuditLog.cs`, `src/Encina.Security.Audit/ClaimCheck/ClaimCheckAuditMeter.cs`, `src/Encina/Diagnostics/EventIdRanges.cs`, `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs`, `src/Encina/PublicAPI.Unshipped.txt`, `docs/engineering/eventid-block-registry.md`, `src/Encina.Security.Audit/PublicAPI.Unshipped.txt`, `tests/Encina.UnitTests/Security/Audit/ClaimCheck/ClaimCheckAuditOptionsTests.cs`, `.github/coverage-manifest/Encina.Security.Audit.json`, `.github/coverage-manifest/Encina.json` | 700 |
+| 2 | Recorder and decorator stores | `src/Encina.Security.Audit/ClaimCheck/ClaimCheckAuditRecorder.cs`, `src/Encina.Security.Audit/ClaimCheck/AuditedClaimCheckStore.cs`, `src/Encina.Security.Audit/ClaimCheck/ExpiringAuditedClaimCheckStore.cs`, `tests/Encina.UnitTests/Security/Audit/ClaimCheck/ClaimCheckAuditRecorderTests.cs`, `tests/Encina.UnitTests/Security/Audit/ClaimCheck/AuditedClaimCheckStoreTests.cs`, `tests/Encina.GuardTests/Security/Audit/ClaimCheck/ClaimCheckAuditRecorderGuardTests.cs`, `tests/Encina.GuardTests/Security/Audit/ClaimCheck/AuditedClaimCheckStoreGuardTests.cs`, `tests/Encina.ContractTests/Security/Audit/ClaimCheck/AuditedClaimCheckStoreContractTests.cs`, `.github/coverage-manifest/Encina.Security.Audit.json` | 1450 |
+| 3 | Registration | `src/Encina.Security.Audit/ClaimCheck/ClaimCheckAuditDecorator.cs`, `src/Encina.Security.Audit/ClaimCheck/ClaimCheckAuditServiceCollectionExtensions.cs`, `src/Encina.Security.Audit/ClaimCheck/ClaimCheckAuditStartupCheck.cs`, `src/Encina.Security.Audit/PublicAPI.Unshipped.txt`, `tests/Encina.UnitTests/Security/Audit/ClaimCheck/ClaimCheckAuditRegistrationTests.cs`, `tests/Encina.GuardTests/Security/Audit/ClaimCheck/ClaimCheckAuditRegistrationGuardTests.cs`, `.github/coverage-manifest/Encina.Security.Audit.json`, `changelog.d/5147-claim-check-audit.added.md` | 650 |
+| 4 | Integration and documentation | `tests/Encina.IntegrationTests/Security/Audit/ClaimCheck/ClaimCheckAuditStoreTests.cs`, `tests/Encina.PropertyTests/Security/Audit/ClaimCheckAudit.md`, `tests/Encina.LoadTests/Security/ClaimCheckAudit.md`, `tests/Encina.BenchmarkTests/Security/ClaimCheckAudit.md`, `src/Encina.Security.Audit/README.md`, `docs/features/claim-check.md`, `docs/INVENTORY.md` | 550 |
+
+Depends on: #599 pull requests 1 to 5, the #122 cleanup processor, and the #5146 seam (its Phase 1, with the purge rule of its task 7 applied to every merged expiring registration).
 
 ### Phase 1: Options, errors and diagnostics
 
@@ -260,10 +269,10 @@ Depends on: #599 pull requests 1 to 5, the #122 cleanup processor, and the #5146
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. `ClaimCheckAuditOptions`: `OperationAuditFailureMode FailureMode` (`FailClosed`), `string? Purpose`.
+1. `ClaimCheckAuditOptions`: `OperationAuditFailureMode FailureMode` (`FailClosed`), `string? Purpose`, `bool AllowInMemoryStores` (`false`, choice 9 C).
 2. `ClaimCheckAuditErrors`: `claimcheck.audit_failed`, `ErrorCategory.Internal` (ADR-062 R4, a store failure).
 3. EventIds: register `SecurityAuditClaimCheck = (53350, 53399)` first. The registry's current Security block (52000-52999) is fully claimed by `docs/plans`, whose claims reach 53349, so 53350 is the first free slot. Add it to the `Encina.Security.Audit` entry of `AssemblyRanges`, add the registry row and move "Current block" and "Free from" as `EventIdRegistryAgreementTests` requires.
-4. `ClaimCheckAuditLog`, packed: 53350 operation record not written, 53351 read record not written, 53352 audit store threw, 53353 compensating delete failed. Codes and exception types only (`ForLogging()`).
+4. `ClaimCheckAuditLog`, packed: 53350 operation record not written, 53351 read record not written, 53352 audit store threw, 53353 compensating delete failed, 53354 in-memory audit stores allowed (the logged opt-out of choice 9). Codes and exception types only (`ForLogging()`).
 5. `ClaimCheckAuditMeter`: `Meter("Encina.ClaimCheck.Audit")`, counter `encina.claimcheck.audit_failures` (tags `operation`, `failure_mode`, and `encina.tenant_id` when multi-tenancy is on, ADR-054 D4).
 
 </details>
@@ -322,7 +331,7 @@ src/Encina.Messaging/ClaimCheck/.
 <summary><strong>Tasks</strong></summary>
 
 1. `ClaimCheckAuditDecorator : IClaimCheckStoreDecorator`, `Order = 100`, choosing the expiring class when the inner store is expiring.
-2. `AddEncinaClaimCheckAudit(Action<ClaimCheckAuditOptions>?)`: options, `TryAddSingleton(TimeProvider.System)`, recorder, `TryAddEnumerable` of the decorator, `ClaimCheckAuditStartupCheck` (choice 9).
+2. `AddEncinaClaimCheckAudit(Action<ClaimCheckAuditOptions>?)`: options, `TryAddSingleton(TimeProvider.System)`, recorder, `TryAddEnumerable` of the decorator, `ClaimCheckAuditStartupCheck` (choice 9 C: resolves both stores in a new scope, fails on a missing or in-memory one unless `AllowInMemoryStores`, which it logs).
 3. DI tests with `ValidateOnBuild` and `ValidateScopes`; both registration orders of the cache and audit decorators give the same chain.
 
 </details>
@@ -333,7 +342,8 @@ src/Encina.Messaging/ClaimCheck/.
 ```
 CONTEXT: Encina issue #5147, pull request 3.
 TASK: Add the decorator, AddEncinaClaimCheckAudit and the start-up check of Phase 3, with DI tests.
-KEY RULES: TryAdd; registration order never changes behaviour; a missing audit store is a start-up error that names the fix.
+KEY RULES: TryAdd; registration order never changes behaviour; a missing audit store, or an in-memory one without the opt-out, is
+a start-up error that names the fix.
 REFERENCE FILES: src/Encina.Security.Audit/ServiceCollectionExtensions.cs, src/Encina.Messaging/ClaimCheck/.
 ```
 
@@ -394,13 +404,15 @@ REFERENCE FILES: src/Encina.Security.Audit/ClaimCheck/ClaimCheckAuditMeter.cs.
 
 | File | unit | guard | contract | property | integration | Justification |
 |------|------|-------|----------|----------|-------------|---------------|
-| `ClaimCheckAuditOptions.cs`, `ClaimCheckAuditErrors.cs` | 90 | 70 | 0 | 0 | 0 | small factories; guard tests reach the argument checks |
-| `ClaimCheckAuditRecorder.cs` | 90 | 70 | 0 | 0 | 60 | every branch reachable with substitutes; real store test covers both writes |
-| `AuditedClaimCheckStore.cs`, `ExpiringAuditedClaimCheckStore.cs` | 90 | 70 | 70 | 0 | 40 | contract base drives the public methods |
-| `ClaimCheckAuditDecorator.cs`, extensions, start-up check | 90 | 70 | 0 | 0 | 0 | registration only |
-| `ClaimCheckAuditLog.cs`, `ClaimCheckAuditMeter.cs` | 80 | 0 | 0 | 0 | 0 | no validated parameters beyond the logger |
+| `ClaimCheckAuditOptions.cs`, `ClaimCheckAuditErrors.cs` | 90 | 0 | 0 | 0 | 0 | no public method or constructor takes an argument, so guard tests have no check to reach |
+| `ClaimCheckAuditRecorder.cs` | 90 | 30 | 0 | 0 | 60 | every branch reachable with substitutes; real store test covers both writes; guard tests reach only the argument checks |
+| `AuditedClaimCheckStore.cs` | 90 | 25 | 70 | 0 | 40 | contract base drives the public methods; guard tests reach constructor and method argument checks |
+| `ExpiringAuditedClaimCheckStore.cs` | 90 | 40 | 70 | 0 | 40 | a small class: the constructor checks are a large part of it |
+| `ClaimCheckAuditDecorator.cs`, `ClaimCheckAuditServiceCollectionExtensions.cs`, `ClaimCheckAuditStartupCheck.cs` | 90 | 30 | 0 | 0 | 0 | registration only; guard tests reach only the argument checks |
+| `ClaimCheckAuditLog.cs`, `ClaimCheckAuditMeter.cs` | 80 | 0 | 0 | 0 | 0 | no argument checks that guard tests can reach |
+| `EventIdRanges.cs` (modified) | 95 | 0 | 0 | 0 | 0 | the manifest target, unchanged: the allocation tests read every range |
 
-Guard tests named: `ClaimCheckAuditRecorderGuardTests`, `AuditedClaimCheckStoreGuardTests`, `ClaimCheckAuditRegistrationGuardTests`, `ClaimCheckAuditOptionsGuardTests`. Unit cases: each operation and outcome, audit `Left` and exception under both failure modes, compensating delete, stream disposal, tenant from ambient and from the id, actor and source, no content in entries, purge of zero entries, cancellation. Contract: `ClaimCheckStoreContract` through the decorator. Integration: a `[Collection("EFCore-PostgreSQL")]` test with the real EF audit stores and the in-memory claim store. Property (thin mapping), load and benchmark: `.md` justifications.
+Guard tests named: `ClaimCheckAuditRecorderGuardTests`, `AuditedClaimCheckStoreGuardTests`, `ClaimCheckAuditRegistrationGuardTests`. Unit cases: each operation and outcome, audit `Left` and exception under both failure modes, compensating delete, stream disposal, tenant from ambient and from the id, actor and source, no content in entries, purge of zero entries, start-up check with a missing store, an in-memory store with and without the opt-out, delete returning `claimcheck.cache_invalidation_failed`, cancellation. Contract: `ClaimCheckStoreContract` through the decorator. Integration: a `[Collection("EFCore-PostgreSQL")]` test with the real EF audit stores and the in-memory claim store. Property (thin mapping), load and benchmark: `.md` justifications.
 
 Never lower a target in `.github/coverage-manifest/Encina.Security.Audit.json`.
 
@@ -473,7 +485,7 @@ REFERENCE FILES: .claude/skills/encina-docs/SKILL.md, changelog.d/README.md.
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.Security.Audit` | `SecurityAuditClaimCheck` 53350-53399 (new, proposed) | Security and compliance area; `docs/plans` claims on `origin/main` and the `origin/docs/plan-*` heads reach 53349 (checked before claiming); 53350-53353 used |
+| `Encina.Security.Audit` | `SecurityAuditClaimCheck` 53350-53399 (new, proposed) | Security and compliance area; `docs/plans` claims on `origin/main` and the `origin/docs/plan-*` heads reach 53349 (checked before claiming); 53350-53354 used |
 
 ### Estimated File Count
 
@@ -498,7 +510,7 @@ Encina (.NET 10, C# 14, nullable, pre-1.0). Issue #5147: opt-in audit of claim c
 Contract from #599, cleanup from #122, composition seam from #5146. Rules: AGENTS.md.
 
 IMPLEMENTATION OVERVIEW:
-1. Options, error, log (53350-53353) and counter in Encina.Security.Audit/ClaimCheck.
+1. Options, error, log (53350-53354) and counter in Encina.Security.Audit/ClaimCheck.
 2. ClaimCheckAuditRecorder and the two decorator stores.
 3. ClaimCheckAuditDecorator (Order 100), AddEncinaClaimCheckAudit, start-up check.
 4. Integration test and documentation.
@@ -522,7 +534,7 @@ docs/plans/claim-check-payload-access-audit-implementation-plan-5147.md
 |---|----------|--------|-------|
 | 1 | Caching | ❌ | #5146 caches; the chain order keeps this audit outside it |
 | 2 | OpenTelemetry | ✅ | Audit failure counter; existing spans reused |
-| 3 | Structured Logging | ✅ | EventIds 53350-53353 |
+| 3 | Structured Logging | ✅ | EventIds 53350-53354 |
 | 4 | Health Checks | ❌ | The audit stores have their own checks |
 | 5 | Validation | ✅ | Start-up check of the required stores |
 | 6 | Resilience | ❌ | The audit store providers own their retries; choice 4 defines failure |
@@ -545,5 +557,5 @@ docs/plans/claim-check-payload-access-audit-implementation-plan-5147.md
 ## Next Steps
 
 1. The maintainer answers choices 4 to 10 when work starts; record them in a Maintainer Decisions section.
-2. The orchestrator opens the follow-up "record claim check tenant mismatch refusals through the tenant-boundary sink" (issue file `claim-check-denied-access-audit`).
+2. The follow-up that records claim check tenant mismatch refusals through the tenant-boundary sink is [#5233](https://github.com/dlrivada/Encina/issues/5233).
 3. Implement pull requests 1 to 4 in order.
