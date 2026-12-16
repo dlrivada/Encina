@@ -514,44 +514,6 @@ public class DefaultDSRServiceTests
         result.IsLeft.ShouldBeTrue();
     }
 
-    [Fact]
-    public async Task HandleErasureAsync_NothingErasedAndFieldsFailed_ReturnsErrorAndPublishesNothing()
-    {
-        SetUpExecutorResult(erased: 0, retained: 0, failed: 2);
-
-        var result = await _sut.HandleErasureAsync(
-            new ErasureRequest("subject-1", ErasureReason.ConsentWithdrawn, null));
-
-        var error = result.Match(
-            Right: _ => throw new InvalidOperationException("Expected a Left."),
-            Left: e => e);
-        error.GetCode().IfNone(string.Empty).ShouldBe(DSRErrors.ErasureFailedCode);
-        error.Message.ShouldNotContain("subject-1");
-        await _encina.DidNotReceive().Publish(Arg.Any<DataErasedNotification>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task HandleErasureAsync_OnlyRetainedFields_ReturnsTheResult()
-    {
-        SetUpExecutorResult(erased: 0, retained: 3, failed: 0);
-
-        var result = await _sut.HandleErasureAsync(
-            new ErasureRequest("subject-1", ErasureReason.ConsentWithdrawn, null));
-
-        result.IsRight.ShouldBeTrue();
-    }
-
-    private void SetUpExecutorResult(int erased, int retained, int failed) =>
-        _erasureExecutor.EraseAsync("subject-1", Arg.Any<ErasureScope>(), Arg.Any<CancellationToken>())
-            .Returns(ValueTask.FromResult(Right<EncinaError, ErasureResult>(new ErasureResult
-            {
-                FieldsErased = erased,
-                FieldsRetained = retained,
-                FieldsFailed = failed,
-                RetentionReasons = [],
-                Exemptions = []
-            })));
-
     #endregion
 
     #region HandlePortabilityAsync

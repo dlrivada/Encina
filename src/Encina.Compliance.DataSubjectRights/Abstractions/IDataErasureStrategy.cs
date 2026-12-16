@@ -9,7 +9,7 @@ namespace Encina.Compliance.DataSubjectRights;
 /// <para>
 /// Erasure strategies are simple and composable. Each strategy knows how to erase data
 /// from a specific type of backing store (e.g., database column, file, external service).
-/// The <see cref="IDataErasureExecutor"/> selects the appropriate strategy for each
+/// The <see cref="IDataErasureExecutor"/> applies the registered strategy to each erasable
 /// <see cref="PersonalDataLocation"/> during the erasure workflow.
 /// </para>
 /// <para>
@@ -34,10 +34,10 @@ namespace Encina.Compliance.DataSubjectRights;
 ///     public async ValueTask&lt;Either&lt;EncinaError, Unit&gt;&gt; EraseFieldAsync(
 ///         PersonalDataLocation location, CancellationToken cancellationToken)
 ///     {
-///         // Set the field to null in the database
-///         await _repository.SetFieldToNullAsync(
+///         // Set the field to null in the database. The repository returns a Left when the write
+///         // did not happen, so Unit is returned only after the change is persisted.
+///         return await _repository.SetFieldToNullAsync(
 ///             location.EntityType, location.EntityId, location.FieldName, cancellationToken);
-///         return Unit.Default;
 ///     }
 /// }
 /// </code>

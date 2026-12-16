@@ -1,4 +1,11 @@
+using Encina.Caching;
 using Encina.Compliance.DataSubjectRights;
+using Encina.Compliance.DataSubjectRights.Abstractions;
+using Encina.Compliance.DataSubjectRights.Aggregates;
+using Encina.Compliance.DataSubjectRights.Projections;
+using Encina.Compliance.GDPR;
+using Encina.Marten;
+using Encina.Marten.Projections;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -58,6 +65,51 @@ public class HardDeleteErasureStrategyTests
             Left: error => throw new InvalidOperationException(error.GetCode().IfNone("none")));
         erasure.FieldsErased.ShouldBe(0);
         erasure.FieldsFailed.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task HandleErasureAsync_DefaultRegisteredStrategy_ReturnsErrorAndPublishesNothing()
+    {
+        var locator = Substitute.For<IPersonalDataLocator>();
+        locator.LocateAllDataAsync("subject-1", Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(
+                Right<EncinaError, IReadOnlyList<PersonalDataLocation>>(
+                [
+                    new PersonalDataLocation
+                    {
+                        EntityType = typeof(object),
+                        EntityId = "entity-1",
+                        FieldName = "Email",
+                        Category = PersonalDataCategory.Contact,
+                        IsErasable = true,
+                        IsPortable = true,
+                        HasLegalRetention = false,
+                        CurrentValue = "ana@example.org"
+                    }
+                ])));
+        var encina = Substitute.For<IEncina>();
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(locator);
+        services.AddSingleton(encina);
+        services.AddSingleton(Substitute.For<IAggregateRepository<DSRRequestAggregate>>());
+        services.AddSingleton(Substitute.For<IReadModelRepository<DSRRequestReadModel>>());
+        services.AddSingleton(Substitute.For<IProcessingActivityRegistry>());
+        services.AddSingleton(Substitute.For<ICacheProvider>());
+        services.AddEncinaDataSubjectRights();
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        var result = await scope.ServiceProvider.GetRequiredService<IDSRService>().HandleErasureAsync(
+            new ErasureRequest("subject-1", ErasureReason.ConsentWithdrawn, null));
+
+        var error = result.Match(
+            Right: _ => throw new InvalidOperationException("Expected a Left."),
+            Left: e => e);
+        error.GetCode().IfNone(string.Empty).ShouldBe(DSRErrors.ErasureFailedCode);
+        error.Message.ShouldNotContain("subject-1");
+        await encina.DidNotReceive().Publish(Arg.Any<DataErasedNotification>(), Arg.Any<CancellationToken>());
     }
 
     [Theory]

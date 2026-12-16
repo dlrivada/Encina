@@ -16,9 +16,9 @@ namespace Encina.Marten.GDPR;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Unlike <see cref="HardDeleteErasureStrategy"/>, which nullifies field values, this strategy deletes the
-/// per-subject encryption keys: the ciphertext remains in the immutable event store but becomes permanently
-/// unreadable. This satisfies GDPR Article 17 without modifying event history.
+/// This strategy deletes the per-subject encryption keys: the ciphertext remains in the immutable event store
+/// but becomes permanently unreadable. This satisfies GDPR Article 17 without modifying event history. The
+/// default <see cref="HardDeleteErasureStrategy"/> of the data subject rights package erases nothing.
 /// </para>
 /// <para>
 /// <b>Erasure is subject-wide.</b> The subject id is taken from <see cref="PersonalDataLocation.EntityId"/> and
