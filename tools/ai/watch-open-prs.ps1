@@ -30,6 +30,7 @@ param(
 
 $ErrorActionPreference = 'Continue'
 . (Join-Path $PSScriptRoot 'gh-quota.ps1')
+. (Join-Path $PSScriptRoot 'session\_heartbeat.ps1')   # heartbeat file for session-start-check.ps1 (#5169); emits nothing
 $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
 $open = [System.Collections.Generic.HashSet[int]]::new()
 $threadsReadAt = @{}   # PR number -> updated_at of the PR when its threads were last read successfully
@@ -42,7 +43,9 @@ $first = $true
 $repoParts = $Repo -split '/', 2
 $repoOwner = $repoParts[0]
 $repoName = $repoParts[1]
+try {   # the finally removes the heartbeat on a normal stop (not reindented: keeps the diff small)
 while ($true) {
+    if (-not $Once) { Write-Heartbeat -Name 'watch-open-prs' }   # once per loop iteration; a -Once run leaves no file
     $rateLimited = $false   # set when a failure of this poll mentions a rate limit: the next poll waits at least 60 s
     try {
         $prsR = Invoke-GhQuotaGh @('api', '--paginate', '--slurp', "repos/$Repo/pulls?state=open&per_page=100")
@@ -122,6 +125,7 @@ while ($true) {
             }
         }
         if ($first) { Write-Output "WATCHING PRs $($nums -join ', ') ($existing unresolved threads already known)"; $first = $false }
+        if (-not $Once) { Write-Heartbeat -Name 'watch-open-prs' -Success }   # the open-PR list was read: a poll succeeded
     }
     catch {
         if ($_.Exception.Message -match '(?i)rate limit') { $rateLimited = $true }
@@ -132,3 +136,5 @@ while ($true) {
     # After a failure that mentions a rate limit the next poll is at least 60 s away, whatever the interval.
     Start-Sleep -Seconds $(if ($rateLimited) { [Math]::Max(60, $IntervalSeconds) } else { $IntervalSeconds })
 }
+}
+finally { if (-not $Once) { Remove-Heartbeat -Name 'watch-open-prs' } }

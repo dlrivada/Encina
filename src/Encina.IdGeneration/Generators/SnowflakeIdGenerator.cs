@@ -117,37 +117,13 @@ public sealed class SnowflakeIdGenerator : IShardedIdGenerator<SnowflakeId>
             var currentTimestamp = GetCurrentTimestamp();
 
             // Clock moved backward
-            if (currentTimestamp < _lastTimestamp)
+            if (currentTimestamp < _lastTimestamp
+                && !TryAbsorbClockDrift(ref currentTimestamp, out var drift))
             {
-                var drift = _lastTimestamp - currentTimestamp;
-
-                if (drift > _options.ClockDriftToleranceMs)
-                {
-                    return IdGenerationErrors.ClockDriftDetected(drift);
-                }
-
-                // Spin-wait for the clock to catch up
-                while (currentTimestamp < _lastTimestamp)
-                {
-                    Thread.SpinWait(100);
-                    currentTimestamp = GetCurrentTimestamp();
-                }
+                return IdGenerationErrors.ClockDriftDetected(drift);
             }
 
-            if (currentTimestamp == _lastTimestamp)
-            {
-                _sequence = (_sequence + 1) & _sequenceMask;
-
-                if (_sequence == 0)
-                {
-                    // Sequence exhausted for this millisecond, wait for next
-                    currentTimestamp = WaitForNextMillisecond(_lastTimestamp);
-                }
-            }
-            else
-            {
-                _sequence = 0;
-            }
+            currentTimestamp = AdvanceSequence(currentTimestamp);
 
             _lastTimestamp = currentTimestamp;
 
@@ -157,6 +133,47 @@ public sealed class SnowflakeIdGenerator : IShardedIdGenerator<SnowflakeId>
 
             return new SnowflakeId(id);
         }
+    }
+
+    /// <summary>
+    /// Handles a clock that moved backward: returns <c>false</c> when the drift exceeds the
+    /// tolerance, otherwise spin-waits until the clock catches up. Must be called under the lock.
+    /// </summary>
+    private bool TryAbsorbClockDrift(ref long currentTimestamp, out long drift)
+    {
+        drift = _lastTimestamp - currentTimestamp;
+
+        if (drift > _options.ClockDriftToleranceMs)
+        {
+            return false;
+        }
+
+        // Spin-wait for the clock to catch up
+        while (currentTimestamp < _lastTimestamp)
+        {
+            Thread.SpinWait(100);
+            currentTimestamp = GetCurrentTimestamp();
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Updates the sequence for <paramref name="currentTimestamp"/> and returns the timestamp
+    /// to encode (the next millisecond when the sequence is exhausted). Must be called under the lock.
+    /// </summary>
+    private long AdvanceSequence(long currentTimestamp)
+    {
+        if (currentTimestamp != _lastTimestamp)
+        {
+            _sequence = 0;
+            return currentTimestamp;
+        }
+
+        _sequence = (_sequence + 1) & _sequenceMask;
+
+        // Sequence exhausted for this millisecond, wait for next
+        return _sequence == 0 ? WaitForNextMillisecond(_lastTimestamp) : currentTimestamp;
     }
 
     private long GetCurrentTimestamp()
