@@ -141,6 +141,7 @@ services.AddEncina(config =>
     config.RegisterServicesFromAssemblyContaining<Program>());
 
 // Required for erasure: the default strategy erases nothing
+services.AddScoped<IPersonalDataWriter, SqlPersonalDataWriter>(); // your own writer
 services.AddScoped<IDataErasureStrategy, AnonymizationErasureStrategy>();
 
 services.AddEncinaDataSubjectRights(options =>
@@ -152,7 +153,7 @@ services.AddEncinaDataSubjectRights(options =>
 });
 ```
 
-`AnonymizationErasureStrategy` is your own class; see [Custom Erasure Strategies](#custom-erasure-strategies).
+`AnonymizationErasureStrategy` and `SqlPersonalDataWriter` are your own classes; see [Custom Erasure Strategies](#custom-erasure-strategies).
 
 ### 4. Submit a DSR Request
 
