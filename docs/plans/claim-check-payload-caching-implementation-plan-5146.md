@@ -259,14 +259,19 @@ Choices 1 to 6 are the choices of the issue and keep its numbers. Choices 7 to 1
 
 ## Implementation Phases
 
-Phases 2 to 9 are delivered through the four pull requests below. Every pull request builds and passes alone, stays within 15 files and 1,500 changed lines, and carries its own tests and manifest targets.
+Phases 2 to 9 are delivered through pull requests 1 to 4 below, plus 1b when needed. Every pull request builds and passes alone, stays within 15 files and 1,500 changed lines, and carries its own tests and manifest targets. Pull request 1b exists only when a #600 or #601 expiring registration merged before pull request 1 (Phase 1 task 7); it lists the files of both, and only those that merged are touched.
 
-| PR | Content | Files | Est. lines |
-|----|---------|-------|------------|
-| 1 | Seam in `Encina.Messaging` | `ClaimCheck/IClaimCheckStoreDecorator.cs`, `ClaimCheck/IClaimCheckStoreResolver.cs`, `ClaimCheck/ClaimCheckStoreResolver.cs`, `ClaimCheckService.cs`, `ClaimCheckCleanupProcessor.cs`, `MessagingServiceCollectionExtensions.cs`, `PublicAPI.Unshipped.txt`, unit `ClaimCheckStoreResolverTests`, guard `ClaimCheckStoreResolverGuardTests`, existing `ClaimCheckServiceTests` and `ClaimCheckCleanupProcessorTests`, `Encina.Messaging.json` (12; 13 with the #601 forwarder file `ClaimCheckStoreRegistration.cs` if it has merged) | ~700 |
-| 2 | Options, key, errors, diagnostics | `ClaimCheckCacheOptions.cs`, `ClaimCheckCacheKey.cs`, `ClaimCheckCacheErrors.cs`, `ClaimCheckCacheLog.cs`, `ClaimCheckCacheMetrics.cs`, `EventIdRanges.cs`, `EncinaEventIdAllocationTests.cs`, `src/Encina/PublicAPI.Unshipped.txt`, `eventid-block-registry.md`, `src/Encina.Caching/PublicAPI.Unshipped.txt`, unit test, guard test, property test, `Encina.Caching.json`, `Encina.json` (15) | ~850 |
-| 3 | Decorator and registration | `ClaimCheckCacheStore.cs`, `ExpiringClaimCheckCacheStore.cs`, `ClaimCheckCacheDecorator.cs`, `ClaimCheckCachingServiceCollectionExtensions.cs`, `ClaimCheckCacheStartupCheck.cs`, `Encina.Caching.csproj` (`InternalsVisibleTo` for `Encina.GuardTests`), `PublicAPI.Unshipped.txt`, unit store tests, unit DI tests, guard tests, contract subclass, `Encina.Caching.json`, `changelog.d/5146-claim-check-caching.added.md` (13) | ~1,450 |
-| 4 | Integration and documentation | integration test (`RedisFixture`), load `.md`, benchmark `.md`, `src/Encina.Caching/README.md`, `docs/features/claim-check.md`, `docs/INVENTORY.md` (6) | ~450 |
+New types: `IClaimCheckStore`, `ClaimCheckReference`, `ClaimCheckErrors`, `ClaimCheckOptions`, `IClaimCheckService`, `ClaimCheckService`, `IExpiringClaimCheckStore`, `ClaimCheckCleanupProcessor`, `ResilientClaimCheckStore`, `InMemoryClaimCheckStore`, `ClaimCheckStoreContract`, `IClaimCheckStoreDecorator`, `IClaimCheckStoreResolver`, `ClaimCheckStoreResolver`, `ClaimCheckTenantSegment`, `ClaimCheckCacheOptions`, `ClaimCheckCacheKey`, `ClaimCheckCacheErrors`, `ClaimCheckCacheLog`, `ClaimCheckCacheMetrics`, `ClaimCheckCacheStore`, `ExpiringClaimCheckCacheStore`, `ClaimCheckCacheDecorator`, `ClaimCheckCachingServiceCollectionExtensions`, `ClaimCheckCacheStartupCheck`, `CachedClaimCheckPayload`
+
+New files: `src/Encina.Caching/ClaimCheck/ClaimCheckCacheDecorator.cs`, `src/Encina.Caching/ClaimCheck/ClaimCheckCacheErrors.cs`, `src/Encina.Caching/ClaimCheck/ClaimCheckCacheKey.cs`, `src/Encina.Caching/ClaimCheck/ClaimCheckCacheLog.cs`, `src/Encina.Caching/ClaimCheck/ClaimCheckCacheMetrics.cs`, `src/Encina.Caching/ClaimCheck/ClaimCheckCacheOptions.cs`, `src/Encina.Caching/ClaimCheck/ClaimCheckCacheStartupCheck.cs`, `src/Encina.Caching/ClaimCheck/ClaimCheckCacheStore.cs`, `src/Encina.Caching/ClaimCheck/ClaimCheckCachingServiceCollectionExtensions.cs`, `src/Encina.Caching/ClaimCheck/ExpiringClaimCheckCacheStore.cs`, `src/Encina.ClaimCheck.AzureBlob/ServiceCollectionExtensions.cs`, `src/Encina.ClaimCheck.S3/ServiceCollectionExtensions.cs`, `src/Encina.Messaging/ClaimCheck/ClaimCheckCleanupProcessor.cs`, `src/Encina.Messaging/ClaimCheck/ClaimCheckService.cs`, `src/Encina.Messaging/ClaimCheck/ClaimCheckStoreRegistration.cs`, `src/Encina.Messaging/ClaimCheck/ClaimCheckStoreResolver.cs`, `src/Encina.Messaging/ClaimCheck/ClaimCheckTenantSegment.cs`, `src/Encina.Messaging/ClaimCheck/IClaimCheckStoreDecorator.cs`, `src/Encina.Messaging/ClaimCheck/IClaimCheckStoreResolver.cs`
+
+| PR | Content | Files | Lines |
+|----|---------|-------|-------|
+| 1 | Seam in `Encina.Messaging` | `src/Encina.Messaging/ClaimCheck/IClaimCheckStoreDecorator.cs`, `src/Encina.Messaging/ClaimCheck/IClaimCheckStoreResolver.cs`, `src/Encina.Messaging/ClaimCheck/ClaimCheckStoreResolver.cs`, `src/Encina.Messaging/ClaimCheck/ClaimCheckTenantSegment.cs`, `src/Encina.Messaging/ClaimCheck/ClaimCheckService.cs`, `src/Encina.Messaging/ClaimCheck/ClaimCheckCleanupProcessor.cs`, `src/Encina.Messaging/MessagingServiceCollectionExtensions.cs`, `src/Encina.Messaging/PublicAPI.Unshipped.txt`, `tests/Encina.UnitTests/Messaging/ClaimCheck/ClaimCheckStoreResolverTests.cs`, `tests/Encina.UnitTests/Messaging/ClaimCheck/ClaimCheckTenantSegmentTests.cs`, `tests/Encina.GuardTests/Messaging/ClaimCheck/ClaimCheckStoreResolverGuardTests.cs`, `tests/Encina.UnitTests/Messaging/ClaimCheck/ClaimCheckServiceTests.cs`, `tests/Encina.UnitTests/Messaging/ClaimCheck/ClaimCheckCleanupProcessorTests.cs`, `.github/coverage-manifest/Encina.Messaging.json` | 800 |
+| 1b | Forward merged expiring registrations through the resolver | `src/Encina.ClaimCheck.AzureBlob/ServiceCollectionExtensions.cs`, `src/Encina.ClaimCheck.S3/ServiceCollectionExtensions.cs`, `tests/Encina.UnitTests/ClaimCheck/AzureBlob/ClaimCheckAzureBlobRegistrationTests.cs`, `tests/Encina.UnitTests/ClaimCheck/S3/ClaimCheckS3RegistrationTests.cs`, `.github/coverage-manifest/Encina.ClaimCheck.AzureBlob.json`, `.github/coverage-manifest/Encina.ClaimCheck.S3.json`, `src/Encina.Messaging/ClaimCheck/ClaimCheckStoreRegistration.cs`, `tests/Encina.UnitTests/Messaging/ClaimCheck/ClaimCheckStoreRegistrationTests.cs`, `.github/coverage-manifest/Encina.Messaging.json` | 300 |
+| 2 | Options, key, errors, diagnostics | `src/Encina.Caching/ClaimCheck/ClaimCheckCacheOptions.cs`, `src/Encina.Caching/ClaimCheck/ClaimCheckCacheKey.cs`, `src/Encina.Caching/ClaimCheck/ClaimCheckCacheErrors.cs`, `src/Encina.Caching/ClaimCheck/ClaimCheckCacheLog.cs`, `src/Encina.Caching/ClaimCheck/ClaimCheckCacheMetrics.cs`, `src/Encina/Diagnostics/EventIdRanges.cs`, `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs`, `src/Encina/PublicAPI.Unshipped.txt`, `docs/engineering/eventid-block-registry.md`, `src/Encina.Caching/PublicAPI.Unshipped.txt`, `src/Encina.Caching/Encina.Caching.csproj`, `tests/Encina.UnitTests/Caching/ClaimCheck/ClaimCheckCacheKeyTests.cs`, `tests/Encina.GuardTests/Caching/ClaimCheck/ClaimCheckCacheKeyGuardTests.cs`, `.github/coverage-manifest/Encina.Caching.json`, `.github/coverage-manifest/Encina.json` | 750 |
+| 3 | Decorator and registration | `src/Encina.Caching/ClaimCheck/ClaimCheckCacheStore.cs`, `src/Encina.Caching/ClaimCheck/ExpiringClaimCheckCacheStore.cs`, `src/Encina.Caching/ClaimCheck/ClaimCheckCacheDecorator.cs`, `src/Encina.Caching/ClaimCheck/ClaimCheckCachingServiceCollectionExtensions.cs`, `src/Encina.Caching/ClaimCheck/ClaimCheckCacheStartupCheck.cs`, `src/Encina.Caching/PublicAPI.Unshipped.txt`, `tests/Encina.UnitTests/Caching/ClaimCheck/ClaimCheckCacheStoreTests.cs`, `tests/Encina.UnitTests/Caching/ClaimCheck/ClaimCheckCachingRegistrationTests.cs`, `tests/Encina.GuardTests/Caching/ClaimCheck/ClaimCheckCachingGuardTests.cs`, `tests/Encina.ContractTests/Caching/ClaimCheck/ClaimCheckCacheStoreContractTests.cs`, `tests/Encina.PropertyTests/Caching/ClaimCheck/ClaimCheckCacheKeyProperties.cs`, `.github/coverage-manifest/Encina.Caching.json`, `changelog.d/5146-claim-check-caching.added.md` | 1450 |
+| 4 | Integration and documentation | `tests/Encina.IntegrationTests/Caching/ClaimCheck/ClaimCheckCacheStoreRedisTests.cs`, `tests/Encina.LoadTests/Caching/ClaimCheckCaching.md`, `tests/Encina.BenchmarkTests/Caching/ClaimCheckCaching.md`, `src/Encina.Caching/README.md`, `docs/features/claim-check.md`, `docs/INVENTORY.md` | 450 |
 
 Depends on, in order: #599 pull requests 1 to 5, then #122's cleanup processor and `claimcheck.tenant_mismatch` pull requests. #600 and #601 may land before or after.
 
@@ -280,8 +285,10 @@ Depends on, in order: #599 pull requests 1 to 5, then #122's cleanup processor a
 1. `IClaimCheckStoreDecorator` (public, `Encina.Messaging.ClaimCheck`): `int Order { get; }`; `IClaimCheckStore Decorate(string storeKey, IClaimCheckStore inner)`.
 2. `IClaimCheckStoreResolver`: `IClaimCheckStore? Resolve(string storeKey)`.
 3. `ClaimCheckStoreResolver` (internal sealed, singleton): gets the keyed store, applies the registered decorators from highest `Order` to lowest (so the lowest ends outermost), caches the composed instance per key. When the inner store is `IExpiringClaimCheckStore` and a decorator returns one that is not, it throws `InvalidOperationException` naming the decorator (a purge must never stop silently).
-4. `ClaimCheckService` and `ClaimCheckCleanupProcessor` resolve through `IClaimCheckStoreResolver` instead of `GetKeyedService<IClaimCheckStore>`; the health probe stays on the raw store (a probe is neither cached nor audited).
-5. Register the resolver with `TryAddSingleton` in `RegisterClaimCheck`.
+4. `ClaimCheckService` resolves through `IClaimCheckStoreResolver` instead of `GetKeyedService<IClaimCheckStore>`; the health probe stays on the raw store (a probe is neither cached nor audited). Purges go through the seam in whichever shape `ClaimCheckCleanupProcessor` has when this pull request opens (task 7).
+5. Public `AddEncinaClaimCheckStoreResolver(this IServiceCollection)` (in `MessagingServiceCollectionExtensions.cs`) registers the resolver with `TryAddSingleton`; `RegisterClaimCheck` calls it, and so does every registration that needs the resolver, so none depends on `RegisterClaimCheck` (the #601 rule).
+6. `ClaimCheckTenantSegment` (public static, `Encina.Messaging.ClaimCheck`): `bool TryRead(string claimId, out string segment, out string tenantId)` for the format of #599 choice 10 (URL-safe Base64 of the tenant id, then `.`); no segment or a malformed one is `false`. `Encina.Caching` and `Encina.Security.Audit` (#5147) use it, and `ClaimCheckService` uses it for the #122 tenant check. If #599 choice 10 or 11 is answered differently, the helper follows the answer.
+7. Purge rule for both processor shapes. Single-store shape (#122: the processor takes the keyed store): it resolves the store with `IClaimCheckStoreResolver`. Enumerable shape (#601 D1 B: the processor takes `IEnumerable<IExpiringClaimCheckStore>`): every per-key expiring registration, including the one #600 registers, is a forwarder that resolves its keyed store through `IClaimCheckStoreResolver` at purge time and calls `AddEncinaClaimCheckStoreResolver`; a store is never registered as `IExpiringClaimCheckStore` directly. A registration merged before this pull request is changed in pull request 1b, before pull request 3; one that merges later follows the rule itself. Without it, purges bypass every decorator and #5147 records nothing for them.
 
 </details>
 
@@ -294,7 +301,9 @@ CONTEXT: Encina issue #5146, pull request 1. #599 added src/Encina.Messaging/Cla
 TASK: Add IClaimCheckStoreDecorator, IClaimCheckStoreResolver and ClaimCheckStoreResolver as in Phase 1 of
 docs/plans/claim-check-payload-caching-implementation-plan-5146.md and route the service and the cleanup processor through it.
 KEY RULES: decorators ordered by Order, never by registration order; unknown key returns null; no decorator registered means the
-raw store instance; an expiring store stays expiring; TryAdd registration; DI test with ValidateOnBuild and ValidateScopes.
+raw store instance; an expiring store stays expiring; TryAdd registration through AddEncinaClaimCheckStoreResolver; purges go
+through the resolver in either processor shape (task 7); add ClaimCheckTenantSegment; DI test with ValidateOnBuild and
+ValidateScopes.
 REFERENCE FILES: src/Encina.Messaging/ClaimCheck/, src/Encina.Messaging/MessagingServiceCollectionExtensions.cs.
 ```
 
@@ -310,7 +319,7 @@ REFERENCE FILES: src/Encina.Messaging/ClaimCheck/, src/Encina.Messaging/Messagin
 All new files under `src/Encina.Caching/ClaimCheck/` (namespace `Encina.Caching.ClaimCheck`, choice 6 C).
 
 1. `ClaimCheckCacheOptions`: `int MaxCachedPayloadBytes` (1 MiB), `TimeSpan EntryLifetime` (5 minutes), `TimeSpan ExpiryMarkerLifetime` (30 days); internal `Validate()` rejects values that are not positive.
-2. `ClaimCheckCacheKey` (internal static): `encina:claimcheck:cache:{base64url(storeKey)}:{tenant}:{claimId}`, where `tenant` is `t.{segment}` (the tenant segment of the id) or the reserved `default` when the id has no segment. `t.` and `default` cannot collide, the Base64 alphabet has no `:`, and the claim id comes last, so no two store key, tenant and id triples map to one key. An id that contains `:` is not cacheable (the decorator passes through). The key holds no personal data: an opaque tenant id (Base64, not anonymised) and a generated id.
+2. `ClaimCheckCacheKey` (internal static): `encina:claimcheck:cache:{base64url(storeKey)}:{tenant}:{claimId}`, where `tenant` is `t.{segment}` (the tenant segment of the id, read with `ClaimCheckTenantSegment`, which also gives the tenant id the gate compares) or the reserved `default` when the id has no segment. `t.` and `default` cannot collide, the Base64 alphabet has no `:`, and the claim id comes last, so no two store key, tenant and id triples map to one key. An id that contains `:` is not cacheable (the decorator passes through). The key holds no personal data: an opaque tenant id (Base64, not anonymised) and a generated id.
 3. `ClaimCheckCacheErrors`: `claimcheck.cache_invalidation_failed` and `claimcheck.cache_unavailable` (only under choice 3 B), both `ErrorCategory.Internal` (ADR-062 R4: store and provider failures). `claimcheck.tenant_required` and `claimcheck.tenant_mismatch` come from #599 and #122.
 4. EventIds: register `CachingClaimCheck = (30700, 30749)` first (Caching area, current block 30000-30999, first slot free of the registry and of `docs/plans` claims, which reach 30699), add it to the `Encina.Caching` entry of `AssemblyRanges`, add the registry row. `ClaimCheckCacheLog` uses 30700-30703 packed: read failed, write failed, eviction failed, verification failed.
 5. `ClaimCheckCacheMetrics`: `Meter("Encina.ClaimCheck.Caching")` with `encina.claimcheck.cache_hits`, `cache_misses` and `cache_failures` (tags: `operation`, `store_key`, and `encina.tenant_id` when multi-tenancy is on, ADR-054 D4). The span attribute `claimcheck.cache_hit` is set on `Activity.Current` (the `encina.claimcheck.retrieve` span of #599).
@@ -422,14 +431,19 @@ REFERENCE FILES: src/Encina.Caching/ClaimCheck/ClaimCheckCacheMetrics.cs.
 
 | File | unit | guard | contract | property | integration | Justification |
 |------|------|-------|----------|----------|-------------|---------------|
-| `ClaimCheckStoreResolver.cs` | 90 | 80 | 0 | 0 | 0 | every branch reachable with substitutes; no contract, property or real backend surface |
-| `ClaimCheckCacheOptions.cs`, `ClaimCheckCacheErrors.cs` | 90 | 70 | 0 | 0 | 0 | validation and factories; guard tests reach the throwing branches |
-| `ClaimCheckCacheKey.cs` | 90 | 80 | 0 | 90 | 0 | pure function; property tests prove injectivity |
-| `ClaimCheckCacheStore.cs`, `ExpiringClaimCheckCacheStore.cs` | 90 | 70 | 70 | 0 | 50 | contract base drives the public methods; Redis test covers the hit and eviction path |
-| `ClaimCheckCacheDecorator.cs`, `ClaimCheckCachingServiceCollectionExtensions.cs`, `ClaimCheckCacheStartupCheck.cs` | 90 | 70 | 0 | 0 | 0 | registration and DI only |
-| `ClaimCheckCacheLog.cs`, `ClaimCheckCacheMetrics.cs` | 80 | 0 | 0 | 0 | 0 | no parameters that guard tests can reach beyond the logger |
+| `ClaimCheckStoreResolver.cs` | 90 | 30 | 0 | 0 | 0 | every branch reachable with substitutes; guard tests reach only the argument checks |
+| `ClaimCheckTenantSegment.cs` | 95 | 30 | 0 | 0 | 0 | pure parsing; guard tests reach only the null and blank id checks |
+| `ClaimCheckCacheOptions.cs`, `ClaimCheckCacheErrors.cs` | 90 | 0 | 0 | 0 | 0 | no public method or constructor takes an argument, so guard tests have no check to reach |
+| `ClaimCheckCacheKey.cs` | 90 | 30 | 0 | 90 | 0 | pure function; property tests prove injectivity; guard tests reach only the argument checks |
+| `ClaimCheckCacheStore.cs` | 90 | 25 | 70 | 0 | 50 | contract base drives the public methods; Redis test covers the hit and eviction path; guard tests reach constructor and method argument checks |
+| `ExpiringClaimCheckCacheStore.cs` | 90 | 40 | 70 | 0 | 50 | a small class: the constructor checks are a large part of it |
+| `ClaimCheckCacheDecorator.cs`, `ClaimCheckCachingServiceCollectionExtensions.cs`, `ClaimCheckCacheStartupCheck.cs` | 90 | 30 | 0 | 0 | 0 | registration and DI; guard tests reach only the argument checks |
+| `ClaimCheckCacheLog.cs`, `ClaimCheckCacheMetrics.cs` | 80 | 0 | 0 | 0 | 0 | no argument checks that guard tests can reach |
+| `ClaimCheckService.cs`, `ClaimCheckCleanupProcessor.cs` (modified) | 90 | manifest | manifest | manifest | manifest | unit 90 as the #599 and #122 plans set it; every flag keeps the target its manifest entry has when pull request 1 opens |
+| `MessagingServiceCollectionExtensions.cs` (modified) | 95 | 60 | 0 | 0 | 70 | the manifest targets, unchanged; the new public method gets a null-argument guard test |
+| `EventIdRanges.cs` (modified) | 95 | 0 | 0 | 0 | 0 | the manifest target, unchanged: the allocation tests read every range |
 
-Guard tests by file: resolver null and blank `storeKey`; options null; key null and blank ids; store, decorator, extension and start-up check constructor and method nulls (`ClaimCheckCachingGuardTests`, `ClaimCheckStoreResolverGuardTests`). Unit cases: hit, miss, expired, deleted by another instance (inner `Exists` false), size limit, marker missing, cache throws on get, set and remove, delete ordering, tenant mismatch never touching cache or store, stream pass-through, cancellation. Contract: `ClaimCheckStoreContract` through the decorator over the in-memory store with the Memory provider. Integration: `[Collection]` Redis, the same store behind two provider instances, delete on one then retrieve on the other. Load and benchmark: `.md` justification (thin decorator).
+Guard tests by file: resolver null and blank `storeKey`; tenant segment null and blank `claimId`; `AddEncinaClaimCheckStoreResolver` null `services`; key null and blank ids; store, decorator, extension and start-up check constructor and method nulls (`ClaimCheckCachingGuardTests`, `ClaimCheckStoreResolverGuardTests`). Unit cases: hit, miss, expired, deleted by another instance (inner `Exists` false), size limit, marker missing, cache throws on get, set and remove, delete ordering, tenant mismatch never touching cache or store, stream pass-through, cancellation. Contract: `ClaimCheckStoreContract` through the decorator over the in-memory store with the Memory provider. Integration: `[Collection]` Redis, the same store behind two provider instances, delete on one then retrieve on the other. Load and benchmark: `.md` justification (thin decorator).
 
 Manifest files `.github/coverage-manifest/Encina.Caching.json` and `Encina.Messaging.json`; never lower an existing target.
 
@@ -511,9 +525,9 @@ REFERENCE FILES: .claude/skills/encina-docs/SKILL.md, changelog.d/README.md.
 
 | Category | Files | Notes |
 |----------|-------|-------|
-| New production files | 13 | 3 in Messaging, 10 in Caching |
+| New production files | 14 | 4 in Messaging, 10 in Caching |
 | Modified production and registry files | 9 | service, processor, registration, EventId ranges, three PublicAPI files, csproj, registry |
-| Tests | 11 | unit, guard, contract, property, integration |
+| Tests | 12 | unit, guard, contract, property, integration |
 | Manifests | 3 | Caching, Messaging, Encina |
 | Documentation | 6 | README, feature page, inventory, changelog, two justifications |
 
@@ -578,5 +592,5 @@ docs/plans/claim-check-payload-caching-implementation-plan-5146.md
 ## Next Steps
 
 1. The maintainer answers choices 3 to 11 when work starts; record them in a Maintainer Decisions section.
-2. The orchestrator records on #122 and #601 that their store lookups must go through `IClaimCheckStoreResolver`.
-3. Implement pull requests 1 to 4 in order.
+2. The orchestrator records on #122, #600 and #601 that their store lookups and expiring registrations must go through `IClaimCheckStoreResolver` (Phase 1 task 7).
+3. Implement pull requests 1, 1b (when needed), 2, 3 and 4 in order.
