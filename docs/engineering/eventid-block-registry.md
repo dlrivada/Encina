@@ -129,8 +129,8 @@ Every field of `EventIdRanges.cs`. Zone is `historical` below 10000 and `zone` i
 | Security | 8000-8009 | Security and compliance | historical |
 | SecurityPII | 8010-8029 | Security and compliance | historical |
 | SecuritySecrets | 50300-50399 | Security and compliance | zone |
-| SecuritySecretsAzureKeyVault | 5200-5249 | Security and compliance | historical |
-| SecuritySecretsAwsSecretsManager | 5250-5299 | Security and compliance | historical |
+| SecuritySecretsAzureKeyVault | 50400-50449 | Security and compliance | zone |
+| SecuritySecretsAwsSecretsManager | 50450-50499 | Security and compliance | zone |
 | SecuritySecretsHashiCorpVault | 5300-5349 | Security and compliance | historical |
 | SecuritySecretsGoogleCloudSecretManager | 5350-5399 | Security and compliance | historical |
 | SecurityABAC | 9000-9099 | Security and compliance | historical |
@@ -381,8 +381,8 @@ Every block a plan reserved. Blocks below 10000 were recorded before the 10000+ 
 | 50100-50199 | Security and compliance | #4007 SecurityAuditRead (SC-1) | registered |
 | 50200-50299 | Security and compliance | #4007 SecurityAudit (SC-1) | registered |
 | 50300-50399 | Security and compliance | #4007 SecuritySecrets (SC-2) | registered |
-| 50400-50449 | Security and compliance | #4007 SecuritySecretsAzureKeyVault (SC-2) | reserved |
-| 50450-50499 | Security and compliance | #4007 SecuritySecretsAwsSecretsManager (SC-2) | reserved |
+| 50400-50449 | Security and compliance | #4007 SecuritySecretsAzureKeyVault (SC-2) | registered |
+| 50450-50499 | Security and compliance | #4007 SecuritySecretsAwsSecretsManager (SC-2) | registered |
 | 50500-50549 | Security and compliance | #4007 SecuritySecretsHashiCorpVault (SC-2) | reserved |
 | 50550-50599 | Security and compliance | #4007 SecuritySecretsGoogleCloudSecretManager (SC-2) | reserved |
 | 50600-50649 | Security and compliance | #4007 Security (SC-1) | reserved |

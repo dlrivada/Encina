@@ -372,7 +372,7 @@ internal static class EventIdBlockRegistry
         "Polly", "ExtensionsResilience", "Hangfire", "Quartz",
         "RedisPubSub", "InMemory", "GRpc", "GraphQL", "SignalR", "Refit",
         "AwsLambda", "AzureFunctions",
-        "SecuritySecretsAzureKeyVault", "SecuritySecretsAwsSecretsManager", "SecuritySecretsHashiCorpVault",
+        "SecuritySecretsHashiCorpVault",
         "SecuritySecretsGoogleCloudSecretManager", "OpenTelemetry",
         "Security", "SecurityPII", "ComplianceGDPR", "ComplianceConsent", "ComplianceDSR",
         "ComplianceLawfulBasis", "ComplianceAnonymization", "MartenGDPRCryptoShredding", "ComplianceRetention",
