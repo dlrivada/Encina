@@ -45,8 +45,8 @@ GraphQL already cancels after `EncinaGraphQLOptions.ExecutionTimeout` (30 s by d
 ### Options Considered
 | Option | Pros | Cons |
 |--------|------|------|
-| **a) The limit only; each package keeps its own timeout option** | One timeout per bridge, on by default as today; smallest change | The timeout is outside the `Encina.Resilience` options model, without `encina.timeout` or Polly telemetry |
-| **b) The provider pipeline supplies the timeout; `ExecutionTimeout` and `DefaultDeadline` are removed** | One options model and one telemetry (R3, R5) | Resilience is opt-in, so a host that does not opt in loses today's 30 s GraphQL timeout and the gRPC deadline default; #742 declares `TimeSpan? Timeout` and no default, so a host that opts in has none unless it sets one; two more pull requests |
+| **a) The limit only; each package keeps its own timeout option** | One timeout per bridge: the GraphQL `ExecutionTimeout` is enforced by default today, the gRPC `DefaultDeadline` only once #196 phase S3 wires it; smallest change | The timeout is outside the `Encina.Resilience` options model, without `encina.timeout` or Polly telemetry |
+| **b) The provider pipeline supplies the timeout; `ExecutionTimeout` and `DefaultDeadline` are removed** | One options model and one telemetry (R3, R5) | Resilience is opt-in, so a host that does not opt in loses today's 30 s GraphQL timeout and the gRPC deadline that #196 phase S3 would enforce by default; #742 declares `TimeSpan? Timeout` and no default, so a host that opts in has none unless it sets one; two more pull requests |
 ### Chosen Option: **a — Existing timeouts stay** (recommended, pending the maintainer)
 ### Rationale
 - a wins when a safe default without opt-in matters; b wins when operators tune all resilience in one place. Keeping both timeouts is not offered: the shorter one would win silently.
@@ -67,7 +67,7 @@ GraphQL already cancels after `EncinaGraphQLOptions.ExecutionTimeout` (30 s by d
 The #742 options default to 3 attempts and a breaker after 5 failures. So the choice is enforced, not assumed: A1 makes retry and breaker off the built-in default of the keys `graphql` and `grpc` (configured or not), and its validator fails startup when either is enabled for them. No registration sets them, so an application's `ForProvider` call that enables one fails startup whether it comes before or after the registration. Tests: both orders, each failing, and one handler invocation on a retryable `Left`. It says nothing about outbound calls (option B).
 
 **Class**: Settled
-**Settled by**: ADR-055, settled point "Several retry layers on the same request are a registration error" (ADR-050 resilience row), for retry; for the breaker, the definition of option A in the body of #745 ("no transient-status retry or endpoint breaker").
+**Settled by**: [ADR-055](../architecture/adr/055-resilience-family.md), settled point "Several retry layers on the same request are a registration error" ([ADR-050](../architecture/adr/050-modules-may-require-modules.md) resilience row), for retry; for the breaker, the definition of option A in the body of #745 ("no transient-status retry or endpoint breaker").
 </details>
 
 <details>
@@ -83,7 +83,7 @@ The #742 options default to 3 attempts and a breaker after 5 failures. So the ch
 The plan reaches that pipeline through the #742 `IProviderResilience` executor. The executor is a dependency of this plan, not part of this choice: it exists only in an unmerged implementation with its own pending Dilemmas, and Phases 3 to 5 are re-planned if it changes. The registration shape follows the maintainer's answer for #742.
 
 **Class**: Settled
-**Settled by**: ADR-055 R7 ("a pipeline from the R2 registry keyed by provider name").
+**Settled by**: [ADR-055](../architecture/adr/055-resilience-family.md) R7 ("a pipeline from the R2 registry keyed by provider name").
 </details>
 
 <details>
@@ -99,7 +99,7 @@ The plan reaches that pipeline through the #742 `IProviderResilience` executor. 
 The rejection code and category are #4380 Dilemma 5 (pending) and the bulkhead implementation its Dilemma 1: this plan takes whatever they give. A rejection is also logged, by one new entry A1 adds (the #742 log ids cover no limit rejection). Stubs (`StreamAsync`, `SubscribeAsync`) are passed through unwrapped: there is no work to limit yet.
 
 **Class**: Settled
-**Settled by**: AGENTS.md section 1 (opt-in); ADR-055 R5 and the settled points on coded `Left` and on no telemetry switches.
+**Settled by**: AGENTS.md section 1 (opt-in); [ADR-055](../architecture/adr/055-resilience-family.md) R5 and the settled points on coded `Left` and on no telemetry switches.
 </details>
 
 <details>
@@ -291,7 +291,7 @@ REFERENCE FILES: .claude/skills/encina-docs/SKILL.md, the merged source files
 
 ### Per-file coverage targets (option A)
 
-Unit / guard / contract / property / integration. Precedents: `GrpcMediatorService.cs` 95 / 11, `GraphQLMediatorBridge.cs` 95 / 20, and the decorator rows of the #742 and #196 plans. Existing targets are never lowered.
+Unit / guard / contract / property / integration. Every number here is a target, not measured coverage. Precedents (unit / guard targets in the `Encina.gRPC` and `Encina.GraphQL` manifests): `GrpcMediatorService.cs` 95 / 11, `GraphQLMediatorBridge.cs` 95 / 20, and the decorator rows of the #742 and #196 plans. Existing targets are never lowered.
 
 | File | U | G | C | P | I | Justification |
 |------|---|---|---|---|---|---------------|
