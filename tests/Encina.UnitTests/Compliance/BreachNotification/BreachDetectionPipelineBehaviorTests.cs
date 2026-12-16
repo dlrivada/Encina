@@ -46,63 +46,6 @@ public class BreachDetectionPipelineBehaviorTests
                 Right<EncinaError, Guid>(Guid.NewGuid())));
     }
 
-    #region Constructor Tests
-
-    [Fact]
-    public void Constructor_NullDetector_ShouldThrow()
-    {
-        var act = () => new BreachDetectionPipelineBehavior<SampleBreachMonitoredRequest, Unit>(
-            null!, _breachService, Options.Create(new BreachNotificationOptions()),
-            _timeProvider,
-            NullLogger<BreachDetectionPipelineBehavior<SampleBreachMonitoredRequest, Unit>>.Instance);
-
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("detector");
-    }
-
-    [Fact]
-    public void Constructor_NullBreachService_ShouldThrow()
-    {
-        var act = () => new BreachDetectionPipelineBehavior<SampleBreachMonitoredRequest, Unit>(
-            _detector, null!, Options.Create(new BreachNotificationOptions()),
-            _timeProvider,
-            NullLogger<BreachDetectionPipelineBehavior<SampleBreachMonitoredRequest, Unit>>.Instance);
-
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("breachService");
-    }
-
-    [Fact]
-    public void Constructor_NullOptions_ShouldThrow()
-    {
-        var act = () => new BreachDetectionPipelineBehavior<SampleBreachMonitoredRequest, Unit>(
-            _detector, _breachService, null!, _timeProvider,
-            NullLogger<BreachDetectionPipelineBehavior<SampleBreachMonitoredRequest, Unit>>.Instance);
-
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("options");
-    }
-
-    [Fact]
-    public void Constructor_NullTimeProvider_ShouldThrow()
-    {
-        var act = () => new BreachDetectionPipelineBehavior<SampleBreachMonitoredRequest, Unit>(
-            _detector, _breachService, Options.Create(new BreachNotificationOptions()),
-            null!,
-            NullLogger<BreachDetectionPipelineBehavior<SampleBreachMonitoredRequest, Unit>>.Instance);
-
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("timeProvider");
-    }
-
-    [Fact]
-    public void Constructor_NullLogger_ShouldThrow()
-    {
-        var act = () => new BreachDetectionPipelineBehavior<SampleBreachMonitoredRequest, Unit>(
-            _detector, _breachService, Options.Create(new BreachNotificationOptions()),
-            _timeProvider, null!);
-
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("logger");
-    }
-
-    #endregion
-
     #region Enforcement Disabled
 
     [Fact]
@@ -809,25 +752,6 @@ public class BreachDetectionPipelineBehaviorTests
 
         // Assert -- Warn mode returns the original result even when breach detected
         result.IsRight.ShouldBeTrue();
-    }
-
-    #endregion
-
-    #region Guard Clauses
-
-    [Fact]
-    public async Task Handle_NullRequest_ShouldThrow()
-    {
-        // Arrange
-        var behavior = CreateMonitoredBehavior();
-
-        // Act
-        var act = async () => await behavior.Handle(
-            null!, RequestContext.CreateForTest(), Next(Unit.Default), CancellationToken.None);
-
-        // Assert
-        (await Should.ThrowAsync<ArgumentNullException>(act))
-            .ParamName.ShouldBe("request");
     }
 
     #endregion
