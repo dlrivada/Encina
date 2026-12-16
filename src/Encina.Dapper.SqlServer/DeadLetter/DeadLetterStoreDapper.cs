@@ -151,7 +151,7 @@ public sealed class DeadLetterStoreDapper : IDeadLetterStore
             var parameters = new DynamicParameters();
             parameters.Add("Id", messageId);
             parameters.Add("NowUtc", UtcNow(), DbType.DateTime2);
-            parameters.Add("ClaimExpiredBeforeUtc", claimExpiredBeforeUtc, DbType.DateTime2);
+            parameters.Add("ClaimExpiredBeforeUtc", ToUtcInstant(claimExpiredBeforeUtc), DbType.DateTime2);
 
             return await ExecuteAsync(
                 $@"UPDATE {_tableName} SET ReplayClaimedAtUtc = @NowUtc
@@ -307,8 +307,15 @@ public sealed class DeadLetterStoreDapper : IDeadLetterStore
         }
 
         conditions.Add(condition);
-        parameters.Add(name, instant, DbType.DateTime2);
+        parameters.Add(name, ToUtcInstant(instant), DbType.DateTime2);
     }
+
+    // The columns hold UTC instants, so a Local value is written as the equivalent UTC instant.
+    private static DateTime ToUtcInstant(DateTime value)
+        => value.Kind == DateTimeKind.Local ? value.ToUniversalTime() : value;
+
+    private static DateTime? ToUtcInstant(DateTime? value)
+        => value is { } instant ? ToUtcInstant(instant) : null;
 
     private static DynamicParameters ToParameters(IDeadLetterMessage message)
     {
@@ -324,11 +331,11 @@ public sealed class DeadLetterStoreDapper : IDeadLetterStore
         parameters.Add("SourceMessageId", message.SourceMessageId);
         parameters.Add("TenantId", message.TenantId);
         parameters.Add("TotalRetryAttempts", message.TotalRetryAttempts);
-        parameters.Add("FirstFailedAtUtc", message.FirstFailedAtUtc, DbType.DateTime2);
-        parameters.Add("DeadLetteredAtUtc", message.DeadLetteredAtUtc, DbType.DateTime2);
-        parameters.Add("ExpiresAtUtc", message.ExpiresAtUtc, DbType.DateTime2);
-        parameters.Add("ReplayClaimedAtUtc", message.ReplayClaimedAtUtc, DbType.DateTime2);
-        parameters.Add("ReplayedAtUtc", message.ReplayedAtUtc, DbType.DateTime2);
+        parameters.Add("FirstFailedAtUtc", ToUtcInstant(message.FirstFailedAtUtc), DbType.DateTime2);
+        parameters.Add("DeadLetteredAtUtc", ToUtcInstant(message.DeadLetteredAtUtc), DbType.DateTime2);
+        parameters.Add("ExpiresAtUtc", ToUtcInstant(message.ExpiresAtUtc), DbType.DateTime2);
+        parameters.Add("ReplayClaimedAtUtc", ToUtcInstant(message.ReplayClaimedAtUtc), DbType.DateTime2);
+        parameters.Add("ReplayedAtUtc", ToUtcInstant(message.ReplayedAtUtc), DbType.DateTime2);
         parameters.Add("ReplayResult", message.ReplayResult);
         return parameters;
     }
