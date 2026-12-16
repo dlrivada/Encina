@@ -172,7 +172,7 @@ public sealed class DSRTenantLifecycleIntegrationTests : IAsyncLifetime
         var result = await service.HandleErasureAsync(
             new ErasureRequest($"subject-{Guid.NewGuid():N}", ErasureReason.ConsentWithdrawn, null));
 
-        result.ShouldBeErrorWithCode(DSRErrors.ErasureFailedCode);
+        result.ShouldBeErrorWithCode(DSRErrors.ErasureIncompleteCode);
     }
 
     [Fact]

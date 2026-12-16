@@ -41,6 +41,9 @@ public static class DSRErrors
     /// <summary>Error code when a data erasure operation fails.</summary>
     public const string ErasureFailedCode = "dsr.erasure_failed";
 
+    /// <summary>Error code when an erasure ran and at least one field could not be erased.</summary>
+    public const string ErasureIncompleteCode = "dsr.erasure_incomplete";
+
     /// <summary>Error code when no erasure strategy that can erase data is configured.</summary>
     public const string ErasureStrategyNotConfiguredCode = "dsr.erasure_strategy_not_configured";
 
@@ -210,6 +213,39 @@ public static class DSRErrors
                 [MetadataKeyStageDSR] = MetadataKeyStageDSR,
                 ["requirement"] = "article_17_erasure"
             });
+
+    /// <summary>
+    /// Creates an error when an erasure ran and at least one field could not be erased.
+    /// </summary>
+    /// <param name="result">The outcome of the erasure.</param>
+    /// <returns>
+    /// An error whose details carry the counts <c>fieldsErased</c>, <c>fieldsRetained</c> and
+    /// <c>fieldsFailed</c>, and <c>retentionReasons</c>: one <c>Type.Field: reason</c> text per retained
+    /// field. No field value and no identifier is included.
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="result"/> is <c>null</c>.</exception>
+    public static EncinaError ErasureIncomplete(ErasureResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+
+        return EncinaErrors.Create(
+            code: ErasureIncompleteCode,
+            category: ErrorCategory.Internal,
+            message: $"Erasure is incomplete for {SubjectDescription}: {result.FieldsFailed} field(s) could not be erased "
+                + $"({result.FieldsErased} erased, {result.FieldsRetained} retained).",
+            details: new Dictionary<string, object?>
+            {
+                [MetadataKeyRight] = nameof(DataSubjectRight.Erasure),
+                [MetadataKeyStageDSR] = MetadataKeyStageDSR,
+                ["requirement"] = "article_17_erasure",
+                ["fieldsErased"] = result.FieldsErased,
+                ["fieldsRetained"] = result.FieldsRetained,
+                ["fieldsFailed"] = result.FieldsFailed,
+                ["retentionReasons"] = result.RetentionReasons
+                    .Select(r => $"{r.EntityType.Name}.{r.FieldName}: {r.Reason}")
+                    .ToArray()
+            });
+    }
 
     /// <summary>
     /// Creates an error when no erasure strategy that can erase data is configured, so the field

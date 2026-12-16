@@ -38,16 +38,18 @@ public abstract class DSRServiceContractTestsBase
     protected abstract IDSRService CreateService(IDataErasureExecutor? erasureExecutor = null);
 
     /// <summary>
-    /// Contract: an erasure in which every field failed is an error, not a successful result.
+    /// Contract: an erasure with a field that failed is an error, whether or not other fields were erased.
     /// </summary>
-    [Fact]
-    public async Task Contract_HandleErasureAsync_NothingErasedAndFieldsFailed_ShouldReturnError()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task Contract_HandleErasureAsync_AFieldFailed_ShouldReturnError(int fieldsErased)
     {
         var executor = Substitute.For<IDataErasureExecutor>();
         executor.EraseAsync(Arg.Any<string>(), Arg.Any<ErasureScope>(), Arg.Any<CancellationToken>())
             .Returns(_ => ValueTask.FromResult(Right<EncinaError, ErasureResult>(new ErasureResult
             {
-                FieldsErased = 0,
+                FieldsErased = fieldsErased,
                 FieldsRetained = 0,
                 FieldsFailed = 1,
                 RetentionReasons = [],
@@ -59,7 +61,7 @@ public abstract class DSRServiceContractTestsBase
             new ErasureRequest("subject-1", ErasureReason.ConsentWithdrawn, null));
 
         result.Match(_ => string.Empty, e => e.GetCode().IfNone(string.Empty))
-            .ShouldBe(DSRErrors.ErasureFailedCode);
+            .ShouldBe(DSRErrors.ErasureIncompleteCode);
     }
 
     #region SubmitRequestAsync Contract

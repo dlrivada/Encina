@@ -26,23 +26,23 @@ namespace Encina.PropertyTests.Compliance.DataSubjectRights;
 
 /// <summary>
 /// Property of <see cref="DefaultDSRService.HandleErasureAsync"/> (#5216): for any field counts, the
-/// request fails exactly when nothing was erased and something could not be erased, and the
-/// Article 19 notification is published exactly when something was erased.
+/// request fails exactly when something could not be erased, and the Article 19 notification is
+/// published exactly when something was erased.
 /// </summary>
 public class DSRErasureOutcomePropertyTests
 {
     [Property(MaxTest = 100)]
-    public bool HandleErasure_FailsExactlyWhenNothingWasErasedAndSomethingFailed(
+    public bool HandleErasure_FailsExactlyWhenSomethingCouldNotBeErased(
         NonNegativeInt erased, NonNegativeInt retained, NonNegativeInt failed)
     {
-        var (erasedCount, failedCount) = (erased.Get % 4, failed.Get % 4);
+        var (erasedCount, retainedCount, failedCount) = (erased.Get % 4, retained.Get % 4, failed.Get % 4);
 
         var executor = Substitute.For<IDataErasureExecutor>();
         executor.EraseAsync(Arg.Any<string>(), Arg.Any<ErasureScope>(), Arg.Any<CancellationToken>())
             .Returns(_ => ValueTask.FromResult(Right<EncinaError, ErasureResult>(new ErasureResult
             {
                 FieldsErased = erasedCount,
-                FieldsRetained = retained.Get % 4,
+                FieldsRetained = retainedCount,
                 FieldsFailed = failedCount,
                 RetentionReasons = [],
                 Exemptions = []
@@ -68,7 +68,7 @@ public class DSRErasureOutcomePropertyTests
             new ErasureRequest("subject-1", ErasureReason.ConsentWithdrawn, null)).AsTask().Result;
 
         var published = encina.ReceivedCalls().Any();
-        return result.IsLeft == (erasedCount == 0 && failedCount > 0)
+        return result.IsLeft == (failedCount > 0)
             && published == (erasedCount > 0);
     }
 }
