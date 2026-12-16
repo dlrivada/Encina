@@ -1,4 +1,3 @@
-using Encina.Caching;
 using Encina.Compliance.Retention;
 using Encina.Compliance.Retention.Abstractions;
 using Encina.Compliance.Retention.Aggregates;
@@ -26,7 +25,6 @@ public sealed class DefaultLegalHoldServiceTests
     private readonly IReadModelRepository<LegalHoldReadModel> _readModelRepository;
     private readonly IReadModelRepository<RetentionRecordReadModel> _recordReadModelRepository;
     private readonly IRetentionRecordService _retentionRecordService;
-    private readonly ICacheProvider _cache;
     private readonly FakeTimeProvider _timeProvider;
     private readonly ILogger<DefaultLegalHoldService> _logger;
     private readonly DefaultLegalHoldService _sut;
@@ -37,7 +35,6 @@ public sealed class DefaultLegalHoldServiceTests
         _readModelRepository = Substitute.For<IReadModelRepository<LegalHoldReadModel>>();
         _recordReadModelRepository = Substitute.For<IReadModelRepository<RetentionRecordReadModel>>();
         _retentionRecordService = Substitute.For<IRetentionRecordService>();
-        _cache = Substitute.For<ICacheProvider>();
         _timeProvider = new FakeTimeProvider(new DateTimeOffset(2026, 3, 17, 12, 0, 0, TimeSpan.Zero));
         _logger = NullLogger<DefaultLegalHoldService>.Instance;
 
@@ -46,7 +43,6 @@ public sealed class DefaultLegalHoldServiceTests
             _readModelRepository,
             _recordReadModelRepository,
             _retentionRecordService,
-            _cache,
             _timeProvider,
             _logger);
     }
@@ -65,7 +61,6 @@ public sealed class DefaultLegalHoldServiceTests
             _readModelRepository,
             _recordReadModelRepository,
             _retentionRecordService,
-            _cache,
             _timeProvider,
             _logger);
 
@@ -80,7 +75,6 @@ public sealed class DefaultLegalHoldServiceTests
             null!,
             _recordReadModelRepository,
             _retentionRecordService,
-            _cache,
             _timeProvider,
             _logger);
 
@@ -95,7 +89,6 @@ public sealed class DefaultLegalHoldServiceTests
             _readModelRepository,
             null!,
             _retentionRecordService,
-            _cache,
             _timeProvider,
             _logger);
 
@@ -110,26 +103,10 @@ public sealed class DefaultLegalHoldServiceTests
             _readModelRepository,
             _recordReadModelRepository,
             null!,
-            _cache,
             _timeProvider,
             _logger);
 
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("retentionRecordService");
-    }
-
-    [Fact]
-    public void Constructor_NullCache_ThrowsArgumentNullException()
-    {
-        var act = () => new DefaultLegalHoldService(
-            _repository,
-            _readModelRepository,
-            _recordReadModelRepository,
-            _retentionRecordService,
-            null!,
-            _timeProvider,
-            _logger);
-
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("cache");
     }
 
     [Fact]
@@ -140,7 +117,6 @@ public sealed class DefaultLegalHoldServiceTests
             _readModelRepository,
             _recordReadModelRepository,
             _retentionRecordService,
-            _cache,
             null!,
             _logger);
 
@@ -155,7 +131,6 @@ public sealed class DefaultLegalHoldServiceTests
             _readModelRepository,
             _recordReadModelRepository,
             _retentionRecordService,
-            _cache,
             _timeProvider,
             null!);
 
@@ -478,7 +453,7 @@ public sealed class DefaultLegalHoldServiceTests
         var logger = new Microsoft.Extensions.Logging.Testing.FakeLogger<DefaultLegalHoldService>();
         var sut = new DefaultLegalHoldService(
             _repository, _readModelRepository, _recordReadModelRepository, _retentionRecordService,
-            _cache, _timeProvider, logger);
+            _timeProvider, logger);
 
         var result = await sut.LiftHoldAsync(holdId, releasedByUserId: "legal-counsel-2");
 
@@ -699,40 +674,17 @@ public sealed class DefaultLegalHoldServiceTests
     #endregion
 
     // ========================================================================
-    // GetHoldAsync tests (cache-aside pattern)
+    // GetHoldAsync tests
     // ========================================================================
 
     #region GetHoldAsync
 
     [Fact]
-    public async Task GetHoldByIdAsync_CacheHit_ReturnsCachedValue()
-    {
-        var holdId = Guid.NewGuid();
-        var cachedModel = CreateHoldReadModel(holdId, "customer-42");
-
-        _cache
-            .GetAsync<LegalHoldReadModel>($"ret:hold:{holdId}", Arg.Any<CancellationToken>())
-            .Returns(cachedModel);
-
-        var result = await _sut.GetHoldAsync(holdId);
-
-        result.IsRight.ShouldBeTrue();
-        result.Match(model => model.Id.ShouldBe(holdId), _ => { });
-
-        await _readModelRepository
-            .DidNotReceive()
-            .GetByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task GetHoldByIdAsync_CacheMiss_QueriesReadModel()
+    public async Task GetHoldByIdAsync_Found_ReturnsProjectionReadModel()
     {
         var holdId = Guid.NewGuid();
         var readModel = CreateHoldReadModel(holdId, "customer-42");
 
-        _cache
-            .GetAsync<LegalHoldReadModel>($"ret:hold:{holdId}", Arg.Any<CancellationToken>())
-            .Returns((LegalHoldReadModel?)null);
         _readModelRepository
             .GetByIdAsync(holdId, Arg.Any<CancellationToken>())
             .Returns(Right<EncinaError, LegalHoldReadModel>(readModel));
@@ -741,12 +693,6 @@ public sealed class DefaultLegalHoldServiceTests
 
         result.IsRight.ShouldBeTrue();
         result.Match(model => model.Id.ShouldBe(holdId), _ => { });
-
-        await _cache.Received(1).SetAsync(
-            $"ret:hold:{holdId}",
-            readModel,
-            Arg.Any<TimeSpan?>(),
-            Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -754,9 +700,6 @@ public sealed class DefaultLegalHoldServiceTests
     {
         var holdId = Guid.NewGuid();
 
-        _cache
-            .GetAsync<LegalHoldReadModel>($"ret:hold:{holdId}", Arg.Any<CancellationToken>())
-            .Returns((LegalHoldReadModel?)null);
         _readModelRepository
             .GetByIdAsync(holdId, Arg.Any<CancellationToken>())
             .Returns(Left<EncinaError, LegalHoldReadModel>(EncinaError.New("not found")));
@@ -888,6 +831,56 @@ public sealed class DefaultLegalHoldServiceTests
                 Arg.Any<Func<IQueryable<RetentionRecordReadModel>, IQueryable<RetentionRecordReadModel>>>(),
                 Arg.Any<CancellationToken>())
             .Returns(Right<EncinaError, IReadOnlyList<RetentionRecordReadModel>>(records));
+
+    [Fact]
+    public async Task GetAllActiveHoldsAsync_QueriesOnlyActiveHolds()
+    {
+        var active = CreateHoldReadModel(Guid.NewGuid(), "customer-42");
+        var lifted = CreateHoldReadModel(Guid.NewGuid(), "customer-42");
+        lifted.IsActive = false;
+        GivenHoldsInProjection(active, lifted);
+
+        var result = await _sut.GetAllActiveHoldsAsync();
+
+        result.Match(holds => holds.ShouldBe([active]), error => throw new InvalidOperationException(error.Message));
+    }
+
+    [Theory]
+    [InlineData("customer-42", true)]
+    [InlineData("customer-99", false)]
+    public async Task HasActiveHoldsAsync_ReflectsTheProjection(string entityId, bool expected)
+    {
+        GivenHoldsInProjection(CreateHoldReadModel(Guid.NewGuid(), "customer-42"));
+
+        var result = await _sut.HasActiveHoldsAsync(entityId);
+
+        result.Match(has => has.ShouldBe(expected), error => throw new InvalidOperationException(error.Message));
+    }
+
+    [Fact]
+    public async Task LiftHoldAsync_SaveFails_ReturnsTheErrorAndReleasesNothing()
+    {
+        var holdId = Guid.NewGuid();
+        GivenHoldLoads(CreateHoldAggregate(holdId, "customer-42"));
+        _repository
+            .SaveAsync(Arg.Any<LegalHoldAggregate>(), Arg.Any<CancellationToken>())
+            .Returns(Left<EncinaError, Unit>(EncinaError.New("event store down")));
+
+        var result = await _sut.LiftHoldAsync(holdId, releasedByUserId: "legal-counsel-1");
+
+        result.IsLeft.ShouldBeTrue();
+        await _retentionRecordService.DidNotReceive()
+            .ReleaseRecordAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+    }
+
+    private void GivenHoldsInProjection(params LegalHoldReadModel[] holds) =>
+        _readModelRepository
+            .QueryAsync(
+                Arg.Any<Func<IQueryable<LegalHoldReadModel>, IQueryable<LegalHoldReadModel>>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(call => Right<EncinaError, IReadOnlyList<LegalHoldReadModel>>(
+                call.Arg<Func<IQueryable<LegalHoldReadModel>, IQueryable<LegalHoldReadModel>>>()(holds.AsQueryable())
+                    .ToList()));
 
     private static string[] FailedRecordIds(EncinaError error) =>
         (string[])error.GetDetails()["failedRecordIds"]!;

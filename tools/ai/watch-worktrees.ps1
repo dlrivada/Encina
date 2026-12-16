@@ -23,6 +23,7 @@ param(
 # for verification and tests.
 
 $ErrorActionPreference = 'Continue'
+. (Join-Path $PSScriptRoot 'session\_heartbeat.ps1')   # heartbeat file for session-start-check.ps1 (#5169); emits nothing
 
 function Get-Worktrees([string]$Root) {
     # Trailing separator so a sibling directory whose name merely starts with "worktrees" (e.g.
@@ -113,7 +114,9 @@ function Get-Fingerprint([string]$WtPath) {
 $state = @{}
 $first = $true
 
+try {   # the finally removes the heartbeat on a normal stop (not reindented: keeps the diff small)
 while ($true) {
+    if (-not $Once) { Write-Heartbeat -Name 'watch-worktrees' }   # once per loop iteration (every 120 s by default); a -Once run leaves no file
     try {
         $current = Get-Worktrees $Root
         $now = (Get-Date).ToUniversalTime()
@@ -158,6 +161,7 @@ while ($true) {
             Write-Output "WATCHING worktrees: $list"
             $first = $false
         }
+        if (-not $Once) { Write-Heartbeat -Name 'watch-worktrees' -Success }   # the worktree list and fingerprints were read
     }
     catch {
         Write-Output "WARN $($_.Exception.Message)"
@@ -166,3 +170,5 @@ while ($true) {
     if ($Once) { exit 0 }
     Start-Sleep -Seconds $IntervalSeconds
 }
+}
+finally { if (-not $Once) { Remove-Heartbeat -Name 'watch-worktrees' } }

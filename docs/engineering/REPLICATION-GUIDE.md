@@ -149,7 +149,7 @@ Audit every workflow that pushes to `main` afterwards; a release workflow that c
 Claude Code (desktop app or CLI) opened on the repository root. What to copy:
 
 - `AGENTS.md` (step 2) is the rules contract; `CLAUDE.md` imports it with `@AGENTS.md` and adds the Claude Code-specific session contract on top.
-- `.claude/agents/` (versioned; `.gitignore` excludes the rest of `.claude/`): `pr-watcher` (Haiku, low effort), `ci-diagnoser` (Sonnet, medium), `mechanical-fixer` (Sonnet, low), `adversarial-reviewer` (Opus, high). Each file pins model, effort, tools and whether it may write. See [`.claude/agents/README.md`](../../.claude/agents/README.md).
+- `.claude/agents/` (versioned; `.gitignore` excludes the rest of `.claude/`): `ci-diagnoser` (Sonnet, medium), `mechanical-fixer` (Haiku, low), `adversarial-reviewer` (Sonnet, high), `security-reviewer` (Opus, high), `design-architect` (Opus, high), `researcher` (Sonnet, medium). Each file pins model, effort, tools and whether it may write. See [`.claude/agents/README.md`](../../.claude/agents/README.md).
 - `tools/ai/watch-pr-events.ps1`: the token-free pull-request watcher. Run it under a monitor (or a terminal) as `pwsh -NoProfile -File tools/ai/watch-pr-events.ps1 -Pr <n>`; it emits one line per event (`CHECK-FAIL`, `REVIEW-COMMENT`, `REVIEW`, `CHECKS-DONE`, `PR-MERGED`).
 - The assistant's persistent memory lives outside the repository (its own project directory); keep a "handoff" note there with branches, open PRs, pending commands and next steps, so that a cut session resumes cleanly.
 

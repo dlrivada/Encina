@@ -87,11 +87,50 @@ function Read-AnsiCString([string]$Text, [int]$Start) {
     return [pscustomobject]@{ Value = $sb.ToString(); End = [Math]::Min($j + 1, $n) }
 }
 
+# The offsets where PowerShell's own parser starts a comment (`#` or `<#`) in $Text. A `<#` or `#` elsewhere is
+# literal text (`a<#`, `$x<#`, `--% <#`, a smart-quoted '<#'), so what follows it runs (#5105). $null when the
+# parser cannot tell: a parse error, or a text too long to parse in time (the parser is quadratic on some inputs
+# and cannot be interrupted by the budget).
+function Get-PowerShellCommentOffsets([string]$Text) {
+    $offsets = [System.Collections.Generic.HashSet[int]]::new()
+    if ($Text.IndexOf('#') -lt 0) { return , $offsets }
+    if ($Text.Length -gt 8000) { return $null }
+    $known = $false
+    try {
+        $tokens = $null
+        $errors = $null
+        [void][System.Management.Automation.Language.Parser]::ParseInput($Text, [ref]$tokens, [ref]$errors)
+        if ($errors.Count -eq 0) {
+            foreach ($t in $tokens) { if ($t.Kind -eq 'Comment') { [void]$offsets.Add($t.Extent.StartOffset) } }
+            $known = $true
+        }
+    }
+    catch { $known = $false }
+    Assert-CommandBudget
+    if (-not $known) { return $null }
+    return , $offsets
+}
+
+# The texts a hook inspects once comments are removed. No single reading is safe: removing too much hides
+# statements, and keeping a comment's text lets a quote in it swallow the statements after it. So there is a
+# loose reading and, when it differs, the reading of the shell, and a hook checks both (#5105). The loose one
+# comes first: it decides what the hook already denied.
+function Get-CommandCommentViews([string]$Text, [switch]$Bash) {
+    $loose = Remove-CommandComments -Text $Text -Bash:$Bash
+    if ($Text.IndexOf('#') -lt 0) { return , @($loose) }
+    $strict = Remove-CommandComments -Text $Text -Bash:$Bash -AsShell
+    if ([string]::Equals($loose, $strict, [StringComparison]::Ordinal)) { return , @($loose) }
+    return , @($loose, $strict)
+}
+
 # Removes comments outside quotes, here-strings and heredocs: `#` at the start of a word up to the end of the
 # line (both shells; not Bash `${#x}` or `$#`), and PowerShell `<# ... #>` blocks. A `#` inside a word
 # (`a#b`) or inside quotes is kept. The text of a $( ... ) inside double quotes is copied as is.
+# -AsShell is the strict reading: in PowerShell a comment is removed only where its parser also reads one (when
+# it cannot tell, only `#` comments are removed, never `<#`); in Bash a `#` starts a comment only after a blank
+# or a metacharacter that is not escaped, and `)` is not counted (`$(x)#` is one word).
 function Remove-CommandComments {
-    param([string]$Text, [switch]$Bash)
+    param([string]$Text, [switch]$Bash, [switch]$AsShell)
 
     # A hook that calls this directly (no Split-CommandStatements before it) has no budget yet: start one here and
     # clear it on return, so a huge command cannot run past the hook timeout (#3984). A call nested under
@@ -103,6 +142,10 @@ function Remove-CommandComments {
     $n = $Text.Length
     $i = 0
     $tick = 0
+    $comments = $null
+    if ($AsShell -and -not $Bash) { $comments = Get-PowerShellCommentOffsets $Text }
+    # The index of the last character a Bash backslash escaped: a `#` right after it does not start a word.
+    $escaped = -1
     while ($i -lt $n) {
         if ((++$tick -band 63) -eq 0) { Assert-CommandBudget }
         $c = $Text[$i]
@@ -159,21 +202,25 @@ function Remove-CommandComments {
 
         if ((($c -eq '`' -and -not $Bash) -or ($c -eq '\' -and $Bash)) -and $i + 1 -lt $n) {
             [void]$sb.Append($Text, $i, 2)
+            $escaped = $i + 1
             $i += 2
             continue
         }
 
-        if (-not $Bash -and $c -eq '<' -and $i + 1 -lt $n -and $Text[$i + 1] -eq '#') {
+        if (-not $Bash -and $c -eq '<' -and $i + 1 -lt $n -and $Text[$i + 1] -eq '#' -and (-not $AsShell -or ($null -ne $comments -and $comments.Contains($i)))) {
             $close = $Text.IndexOf('#>', $i + 2)
             $i = if ($close -lt 0) { $n } else { $close + 2 }
             [void]$sb.Append(' ')
             continue
         }
 
-        if ($c -eq '#') {
+        if ($c -eq '#' -and ($null -eq $comments -or $comments.Contains($i))) {
             $prev = if ($i -gt 0) { $Text[$i - 1] } else { ' ' }
             $prevCode = [int]$prev
-            $wordStart = (Test-CommandWhitespace $prev) -or $prevCode -in 10, 13, 59, 124, 38, 40, 41, 123, 125
+            $wordStart = if ($Bash -and $AsShell) {
+                $prevCode -in 9, 10, 32, 38, 40, 59, 124 -and ($i -eq 0 -or $i - 1 -ne $escaped)
+            }
+            else { (Test-CommandWhitespace $prev) -or $prevCode -in 10, 13, 59, 124, 38, 40, 41, 123, 125 }
             if ($prev -eq '{' -and $i -ge 2 -and $Text[$i - 2] -eq '$') { $wordStart = $false }
             if ($wordStart) {
                 while ($i -lt $n -and $Text[$i] -notin "`r", "`n") { $i++ }
@@ -232,9 +279,41 @@ function Test-LineContinuation([string]$Text, [int]$At, [bool]$Bash) {
 }
 
 function Split-CommandStatements {
-    param([string]$Text, [switch]$Bash, [int]$Depth = 0)
+    param([string]$Text, [switch]$Bash)
 
-    if ($Depth -eq 0) { Start-CommandBudget; $Text = Remove-CommandComments -Text $Text -Bash:$Bash }
+    Start-CommandBudget
+    # The statements of the loose reading, wrappers included, then, when any text of the command has two
+    # readings, the statements of the strict one. The two are never mixed: the first token of the second list is
+    # marked NewReading, and a hook that follows the working directory restarts it there (#5105).
+    $script:CommentReadingsDiffer = $false
+    $all = [System.Collections.Generic.List[object]]::new()
+    $first = Get-CommentReading $Text -Bash:$Bash
+    foreach ($s in (Split-CommandViewStatements -Text $first -Bash:$Bash)) { $all.Add($s) }
+    if ($script:CommentReadingsDiffer) {
+        $strict = Get-CommentReading $Text -Bash:$Bash -AsShell
+        $second = Split-CommandViewStatements -Text $strict -Bash:$Bash -AsShell
+        if ($second.Count -gt 0) {
+            Add-Member -InputObject $second[0][0] -NotePropertyName NewReading -NotePropertyValue $true
+            foreach ($s in $second) { $all.Add($s) }
+        }
+    }
+    # The budget belongs to this call: a later direct Remove-CommandComments must not trip on a stale watch.
+    $script:CommandBudget = $null
+    return , $all
+}
+
+# $Text without comments, in the loose or the strict (-AsShell) reading; records that the two differ.
+function Get-CommentReading([string]$Text, [switch]$Bash, [switch]$AsShell) {
+    $views = Get-CommandCommentViews $Text -Bash:$Bash
+    if ($views.Count -eq 1) { return $views[0] }
+    $script:CommentReadingsDiffer = $true
+    return $views[[int]$AsShell.IsPresent]
+}
+
+# The statements of one reading: $Text has its comments removed; wrapped texts are read the same way.
+function Split-CommandViewStatements {
+    param([string]$Text, [switch]$Bash, [int]$Depth = 0, [switch]$AsShell)
+
     $statements = [System.Collections.Generic.List[object]]::new()
     $current = [System.Collections.Generic.List[object]]::new()
     $inner = [System.Collections.Generic.List[string]]::new()
@@ -446,8 +525,8 @@ function Split-CommandStatements {
             $expanded.Add($s)
             $wrapped = Get-WrappedCommand $s
             if ($null -eq $wrapped -or $wrapped.Encoded -or [string]::IsNullOrWhiteSpace($wrapped.Text)) { continue }
-            $innerText = Remove-CommandComments -Text $wrapped.Text -Bash:$wrapped.Bash
-            foreach ($x in (Split-CommandStatements -Text $innerText -Bash:$wrapped.Bash -Depth ($Depth + 1))) { $expanded.Add($x) }
+            $innerText = Get-CommentReading $wrapped.Text -Bash:$wrapped.Bash -AsShell:$AsShell
+            foreach ($x in (Split-CommandViewStatements -Text $innerText -Bash:$wrapped.Bash -Depth ($Depth + 1) -AsShell:$AsShell)) { $expanded.Add($x) }
         }
         $statements = $expanded
     }
@@ -455,11 +534,9 @@ function Split-CommandStatements {
     # Commands inside subexpressions run too: `$r = (gh issue create ...)`, `"$(git commit ...)"`.
     if ($Depth -lt 4) {
         foreach ($text in $inner) {
-            foreach ($s in (Split-CommandStatements -Text $text -Bash:$Bash -Depth ($Depth + 1))) { $statements.Add($s) }
+            foreach ($s in (Split-CommandViewStatements -Text $text -Bash:$Bash -Depth ($Depth + 1) -AsShell:$AsShell)) { $statements.Add($s) }
         }
     }
-    # The budget belongs to this call: a later direct Remove-CommandComments must not trip on a stale watch.
-    if ($Depth -eq 0) { $script:CommandBudget = $null }
     return , $statements
 }
 
@@ -558,10 +635,38 @@ function Find-Invocation($Tokens, [string]$Program, [string[]]$Verbs) {
     return $k + 1 + $Verbs.Count
 }
 
+# The short flags of one cluster token (`-if`, `-iXPUT`), read as pflag (gh) reads it: each letter that takes no
+# value is a flag of its own; the first letter in $ValueOptions takes the rest of the token, or the next token when
+# nothing is left (TakesNext). `<letter>=<value>` gives that letter the value and ends the cluster, whether or not
+# the letter is known to take one. A character that is not a letter or a digit ends the cluster (pflag rejects it,
+# and a variable in the token cannot be read). -Git reads it as git does: no `=` rule, and `-S` / `-u`, whose value
+# is optional, take only what is attached (#5104).
+function Split-ShortOptionCluster([string]$Token, [string[]]$ValueOptions, [switch]$Git) {
+    $flags = [System.Collections.Generic.List[object]]::new()
+    for ($c = 1; $c -lt $Token.Length; $c++) {
+        if (-not [char]::IsLetterOrDigit($Token[$c])) { break }
+        $name = "-$($Token[$c])"
+        $rest = $Token.Substring($c + 1)
+        $takesValue = $ValueOptions -ccontains $name
+        if (-not $Git -and $rest.Length -ge 2 -and [int]$rest[0] -eq 61) {
+            $flags.Add([pscustomobject]@{ Name = $name; Attached = $rest.Substring(1); TakesNext = $false })
+            break
+        }
+        if ($takesValue) {
+            $flags.Add([pscustomobject]@{ Name = $name; Attached = $(if ($rest.Length) { $rest } else { $null }); TakesNext = ($rest.Length -eq 0) })
+            break
+        }
+        $flags.Add([pscustomobject]@{ Name = $name; Attached = $null; TakesNext = $false })
+        if ($Git -and ($Token[$c] -ceq 'S' -or $Token[$c] -ceq 'u')) { break }
+    }
+    return , $flags
+}
+
 # Parses the options after $From: `--name value`, `--name=value`, `-n value`, `-nvalue` (short options that
-# take a value), and flags. $ValueOptions lists every option of the command that takes a value, so a value
-# that looks like an option (`--body "-F x"`) is consumed as a value, not parsed as an option.
-function Get-CommandOptions($Tokens, [int]$From, [string[]]$ValueOptions) {
+# take a value), flags, and short-flag clusters (`-iXPUT`, `-if a=b`; see Split-ShortOptionCluster, -Git for
+# git's rules). $ValueOptions lists every option of the command that takes a value, so a value that looks like an
+# option (`--body "-F x"`) is consumed as a value, not parsed as an option.
+function Get-CommandOptions($Tokens, [int]$From, [string[]]$ValueOptions, [switch]$Git) {
     $options = [System.Collections.Generic.List[object]]::new()
     for ($k = $From; $k -lt $Tokens.Count; $k++) {
         $v = $Tokens[$k].Value
@@ -577,8 +682,17 @@ function Get-CommandOptions($Tokens, [int]$From, [string[]]$ValueOptions) {
             $k++
             continue
         }
-        if (-not $v.StartsWith('--') -and $v.Length -gt 2 -and $ValueOptions -ccontains $v.Substring(0, 2)) {
-            $options.Add([pscustomobject]@{ Name = $v.Substring(0, 2); Value = (New-CommandToken $v.Substring(2) $Tokens[$k].Quoted $Tokens[$k].Dynamic) })
+        if (-not $v.StartsWith('--') -and $v.Length -gt 2) {
+            $at = $k
+            foreach ($flag in (Split-ShortOptionCluster $v $ValueOptions -Git:$Git)) {
+                $value = $null
+                if ($null -ne $flag.Attached) { $value = New-CommandToken $flag.Attached $Tokens[$at].Quoted $Tokens[$at].Dynamic }
+                elseif ($flag.TakesNext) {
+                    if ($at + 1 -lt $Tokens.Count) { $value = $Tokens[$at + 1] }
+                    $k++
+                }
+                $options.Add([pscustomobject]@{ Name = $flag.Name; Value = $value })
+            }
             continue
         }
         $options.Add([pscustomobject]@{ Name = $v; Value = $null })
