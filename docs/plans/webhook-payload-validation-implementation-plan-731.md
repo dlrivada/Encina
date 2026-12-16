@@ -496,7 +496,7 @@ Pull request 3, 13 files:
 7. `PublicAPI.Unshipped.txt`
 8. `.github/coverage-manifest/Encina.Webhooks.json`
 9. `tests/Encina.UnitTests/Webhooks/WebhookSecretResolverTests.cs`
-10. `tests/Encina.UnitTests/Webhooks/WebhookReplayGuardTests.cs` (a changed unsigned header does not change the key of a signed scheme; two shared-token notifications with different message numbers are both accepted and a verbatim repeat is refused)
+10. `tests/Encina.UnitTests/Webhooks/WebhookReplayGuardTests.cs` (a changed unsigned header does not change the key of a signed scheme; two shared-token notifications with different message numbers are both accepted and a verbatim repeat is refused; two different (source, tenant, value) triples that differ only in where a `:` falls give different keys)
 11. `tests/Encina.UnitTests/Webhooks/WebhookHealthCheckTests.cs`
 12. `tests/Encina.GuardTests/Webhooks/WebhookSecretsGuardTests.cs` (resolver, replay guard, health check and source options)
 13. `changelog.d/731-webhook-secrets-replay.added.md`
