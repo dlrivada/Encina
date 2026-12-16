@@ -27,7 +27,7 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Startup hosted check that logs Warning 9085 when enforcement is disabled",
+      "reason": "Startup hosted check that logs Warning 51635 when enforcement is disabled",
       "targets": {
         "unit": 100,
         "guard": 90
@@ -124,7 +124,7 @@
         "integration": 60
       },
       "justifications": {
-        "unit": "Tests run seeding through the real scope factory, the 9096 summary and both refusal mappings (measured 100%).",
+        "unit": "Tests run seeding through the real scope factory, the 51646 summary and both refusal mappings (measured 100%).",
         "guard": "Guard tests cover the constructor guards and the no-seed start; seeding paths need a PAP and belong to the unit flag (measured 26.6%).",
         "integration": "The SQL Server PAP scenario seeds under the built-in service identity on ADO, Dapper and EF Core (measured 65.8%)."
       }
@@ -465,13 +465,13 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Startup hosted check of the decision audit prerequisites (Critical 9087, Warning 9086 and 9084)",
+      "reason": "Startup hosted check of the decision audit prerequisites (Critical 51637, Warning 51636 and 51634)",
       "targets": {
         "unit": 100,
         "guard": 95
       },
       "justifications": {
-        "unit": "Unit tests cover the disabled no-op that never resolves the store, the missing store (9087 and throw), the in-memory store (9086) and BestEffort (9084).",
+        "unit": "Unit tests cover the disabled no-op that never resolves the store, the missing store (51637 and throw), the in-memory store (51636) and BestEffort (51634).",
         "guard": "Guard tests reject each null constructor argument and run the disabled no-op plus every enabled path (no store, in-memory store, BestEffort, persistent store) against a real service provider (measured 100%)."
       }
     },
@@ -1428,7 +1428,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 60,
+        "guard": 65
+      },
+      "justifications": {
+        "unit": "Unit tests run the cache-aside reads, saves, invalidation and the pub/sub publish paths (measured 63.3%).",
+        "guard": "Guard tests run the constructor guards and the write, delete and invalidation paths (measured 68%)."
+      }
     },
     "Persistence/DefaultPolicySerializer.cs": {
       "defaultTests": [
@@ -1481,7 +1489,13 @@
         "guard"
       ],
       "defaultRule": "*HostedService.cs",
-      "reason": "Hosted service — StartAsync/StopAsync testable with mocks"
+      "reason": "Hosted service — StartAsync/StopAsync testable with mocks",
+      "targets": {
+        "unit": 70
+      },
+      "justifications": {
+        "unit": "Unit tests run the invalidation message handling and the start path (measured 72.7%); stop is not yet covered."
+      }
     },
     "Persistence/PolicyEntity.cs": {
       "defaultTests": [

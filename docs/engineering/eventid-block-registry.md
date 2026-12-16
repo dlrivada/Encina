@@ -133,7 +133,7 @@ Every field of `EventIdRanges.cs`. Zone is `historical` below 10000 and `zone` i
 | SecuritySecretsAwsSecretsManager | 5250-5299 | Security and compliance | historical |
 | SecuritySecretsHashiCorpVault | 5300-5349 | Security and compliance | historical |
 | SecuritySecretsGoogleCloudSecretManager | 5350-5399 | Security and compliance | historical |
-| SecurityABAC | 9000-9099 | Security and compliance | historical |
+| SecurityABAC | 51550-51649 | Security and compliance | zone |
 | SecurityAntiTampering | 9100-9199 | Security and compliance | historical |
 | SecurityBreakTheGlass | 9750-9799 | Security and compliance | historical |
 | ComplianceGDPR | 8100-8199 | Security and compliance | historical |
@@ -398,7 +398,7 @@ Every block a plan reserved. Blocks below 10000 were recorded before the 10000+ 
 | 51300-51399 | Security and compliance | #4007 ComplianceBreachNotification (SC-5) | reserved |
 | 51400-51499 | Security and compliance | #4007 ComplianceDPIA (SC-5) | reserved |
 | 51500-51549 | Security and compliance | #4007 CompliancePrivacyByDesign (SC-5) | reserved |
-| 51550-51649 | Security and compliance | #4007 SecurityABAC (SC-3) | reserved |
+| 51550-51649 | Security and compliance | #4007 SecurityABAC (SC-3) | registered |
 | 51650-51749 | Security and compliance | #4007 SecurityAntiTampering (SC-3) | reserved |
 | 51750-51849 | Security and compliance | #4007 ComplianceNIS2 (SC-6) | reserved |
 | 51850-51949 | Security and compliance | #4007 ComplianceCrossBorderTransfer (SC-6) | reserved |

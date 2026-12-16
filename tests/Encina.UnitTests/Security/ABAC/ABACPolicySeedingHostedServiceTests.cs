@@ -108,14 +108,14 @@ public sealed class ABACPolicySeedingHostedServiceTests : IDisposable
         await sut.StartAsync(CancellationToken.None);
 
         var records = logger.Collector.GetSnapshot();
-        var summary = records.Single(r => r.Id.Id == 9096);
+        var summary = records.Single(r => r.Id.Id == 51646);
         summary.Level.ShouldBe(Microsoft.Extensions.Logging.LogLevel.Information);
         summary.GetStructuredStateValue("SeededPolicySets").ShouldBe("1");
         summary.GetStructuredStateValue("TotalPolicySets").ShouldBe("1");
         summary.GetStructuredStateValue("SeededPolicies").ShouldBe("1");
         summary.GetStructuredStateValue("TotalPolicies").ShouldBe("2");
         records.Where(r => r.Level == Microsoft.Extensions.Logging.LogLevel.Information)
-            .ShouldAllBe(r => r.Id.Id == 9096, "the summary replaces the ad hoc Information logs");
+            .ShouldAllBe(r => r.Id.Id == 51646, "the summary replaces the ad hoc Information logs");
     }
 
     [Fact]
