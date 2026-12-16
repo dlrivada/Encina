@@ -66,7 +66,7 @@ The following are the record's own proposal, to be accepted or changed with it. 
 | Ports and the sender's own addresses are restricted as D16 decides (OWH-R31) | Delivery status must not expose local services or open ports |
 | Stored deliveries and dead letters have a finite default retention and are reachable by erasure and legal hold, extending [SPEC-002](../../specifications/SPEC-002-eu-regulatory-readiness.md) REQ-001 to REQ-004 to the sender's stores (OWH-R32) | Payloads can carry personal data, and a delivery history would otherwise keep it indefinitely |
 | Denials, opt-outs, destination changes and outcomes are audited (OWH-R33) | A relaxed or refused destination must be traceable |
-| A circuit breaker per tenant and destination; a per-host one counts only connection failures (OWH-R34) | A receiver that keeps failing must not consume attempts and workers, and one tenant's failing URL must not stop another tenant on a shared host |
+| A circuit breaker per tenant and destination (OWH-R34) | A receiver that keeps failing must not consume attempts and workers, and one tenant's failing URL must not stop another tenant on a shared host |
 | One forbidden address in a DNS answer denies the whole name (OWH-R05) | DNS64 synthesizes a public-looking `AAAA` from a private `A` record; filtering would connect to it |
 | The environment proxy is never used (OWH-R08) | An implicit proxy moves the address check out of the sender without a trace |
 | Finite size, time and response limits by default (OWH-R16, R17) | Bounds resource use; see [OWASP API4](https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/) |

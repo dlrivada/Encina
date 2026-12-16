@@ -79,7 +79,7 @@ R20 to R22 apply to enqueued deliveries; what `SendAsync` does is D17, and R21 a
 | OWH-R29 | A receiver that holds every attempt to its deadline delays neither other tenants' deliveries nor business outbox messages |
 | OWH-R30 | A change of policy or exception takes effect on the next attempt: no connection opened under the old policy is reused |
 | OWH-R31 | Ports and the sender's own interface addresses follow D16 |
-| OWH-R34 | A circuit breaker keyed on tenant and full destination, with finite defaults, stops attempts to a receiver that keeps failing; a per-host breaker, if any, counts only connection failures, never HTTP statuses. Enqueued deliveries held back stay pending and are not reported as success |
+| OWH-R34 | A circuit breaker keyed on tenant and full destination, with finite defaults, stops attempts to a receiver that keeps failing. Enqueued deliveries held back stay pending and are not reported as success |
 
 ## SSRF and abuse test cases
 
@@ -123,7 +123,7 @@ Unless its Expected column says otherwise, a row expects no request to reach the
 | T34 | Neither a tenancy registration nor a single-tenant setting is present | Per D18: under (a) denied; under (b) the application is single-tenant and the default tenant applies |
 | T35 | A stored delivery and dead letter past retention; an erasure request; a legal hold; a failed hold lookup | Purged after retention; the payload is erased on request; kept under hold; nothing erased when the lookup fails |
 | T36 | A denied send, and a send under a logged opt-out | Each leaves an audit record with no URL, header or payload |
-| T37 | One tenant's destination fails repeatedly with error statuses | The circuit opens for that tenant and destination; no further request to it; its enqueued deliveries stay pending; deliveries of another tenant, or of another path, on the same host continue |
+| T37 | One tenant's destination fails repeatedly with error statuses, or connection failures on another port of the same host | The circuit opens for that tenant and destination; no further request to it; its enqueued deliveries stay pending; deliveries of another tenant, or of another path, on the same host continue |
 
 ## Acceptance criteria to copy to #202
 
