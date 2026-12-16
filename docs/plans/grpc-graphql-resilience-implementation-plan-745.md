@@ -138,6 +138,27 @@ The rejection code and category are #4380 Dilemma 5 (pending) and the bulkhead i
 
 Phase 1 always runs. Then exactly one branch: **C** = Phase 2; **A** = Phases 3 to 5 and 7; **B** = Phase 6 and 7. Every pull request stays within 15 files and 1,500 lines. A pull request that depends on unmerged work does not start.
 
+### Pull request split
+
+The line counts are estimates. B1 and B2 are not listed: their files are fixed when the client exists (Phase 6).
+
+| PR | Files | Lines |
+|----|-------|-------|
+| C (Phase 2) | `src/Encina.gRPC/Encina.gRPC.csproj`, `docs/architecture/adr/055-resilience-family.md`, `changelog.d/745-grpc-client-reference.removed.md` | 25 |
+| A1 (Phase 3) | `src/Encina.Resilience/Providers/ProviderResilienceOptions.cs`, `src/Encina.Resilience/Providers/ProviderResilienceOptionsValidator.cs`, `src/Encina.Resilience/Providers/ProviderResilience.cs`, `src/Encina.Resilience/Providers/ProviderResilienceLogMessages.cs`, `src/Encina.Resilience/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Resilience.json`, `tests/Encina.UnitTests/Resilience/Providers/ProviderResilienceTests.cs`, `tests/Encina.PropertyTests/Resilience/ProviderResiliencePropertyTests.cs`, `docs/engineering/eventid-block-registry.md` | 400 |
+| A2 (Phase 4) | `src/Encina.GraphQL/ResilientGraphQLEncinaBridge.cs`, `src/Encina.GraphQL/ResilienceServiceCollectionExtensions.cs`, `src/Encina.GraphQL/ServiceCollectionExtensions.cs`, `src/Encina.GraphQL/Encina.GraphQL.csproj`, `src/Encina.GraphQL/README.md`, `src/Encina.GraphQL/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.GraphQL.json`, `tests/Encina.UnitTests/GraphQL/ResilientGraphQLEncinaBridgeTests.cs`, `tests/Encina.GuardTests/GraphQL/GraphQLGuardTests.cs`, `tests/Encina.ContractTests/GraphQL/ResilientGraphQLBridgeContractTests.cs`, `tests/Encina.ContractTests/Encina.ContractTests.csproj`, `tests/Encina.LoadTests/GraphQL/ResilientGraphQLBridge.md`, `tests/Encina.BenchmarkTests/GraphQL/ResilientGraphQLBridge.md`, `changelog.d/745-graphql-resilience.added.md` | 550 |
+| A2b (Phase 4, choice 2 b) | `src/Encina.GraphQL/EncinaGraphQLOptions.cs`, `src/Encina.GraphQL/GraphQLMediatorBridge.cs`, `src/Encina.GraphQL/ServiceCollectionExtensions.cs`, `src/Encina.GraphQL/README.md`, `src/Encina.GraphQL/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.GraphQL.json`, `tests/Encina.UnitTests/GraphQL/EncinaGraphQLOptionsTests.cs`, `tests/Encina.UnitTests/Transports/GraphQLErrorCategoryTests.cs`, `tests/Encina.GuardTests/GraphQL/GraphQLGuardTests.cs`, `changelog.d/745-graphql-execution-timeout.changed.md` | 150 |
+| A3 (Phase 5) | `src/Encina.gRPC/Services/GrpcDispatcher.cs`, `src/Encina.gRPC/ResilienceServiceCollectionExtensions.cs`, `src/Encina.gRPC/ServiceCollectionExtensions.cs`, `src/Encina.gRPC/Encina.gRPC.csproj`, `src/Encina.gRPC/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.gRPC.json`, `src/Encina.gRPC/README.md`, `tests/Encina.UnitTests/gRPC/ResilientGrpcDispatchTests.cs`, `tests/Encina.GuardTests/gRPC/GrpcGuardTests.cs`, `tests/Encina.ContractTests/gRPC/ResilientGrpcDispatchContractTests.cs`, `tests/Encina.ContractTests/Encina.ContractTests.csproj`, `tests/Encina.LoadTests/gRPC/ResilientGrpcDispatch.md`, `tests/Encina.BenchmarkTests/gRPC/ResilientGrpcDispatch.md`, `changelog.d/745-grpc-resilience.added.md` | 500 |
+| A3b (Phase 5, choice 2 b) | `src/Encina.gRPC/EncinaGrpcOptions.cs`, `src/Encina.gRPC/ServiceCollectionExtensions.cs`, `src/Encina.gRPC/Interceptors/EncinaGrpcInterceptor.cs`, `tests/Encina.UnitTests/gRPC/EncinaGrpcInterceptorTests.cs`, `tests/Encina.UnitTests/gRPC/EncinaGrpcOptionsTests.cs`, `tests/Encina.UnitTests/gRPC/ServiceCollectionExtensionsTests.cs`, `tests/Encina.GuardTests/gRPC/GrpcGuardTests.cs`, `src/Encina.gRPC/README.md`, `src/Encina.gRPC/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.gRPC.json`, `changelog.d/745-grpc-default-deadline.changed.md` | 200 |
+| A3c (Phase 5, #196 choice 6 b) | `src/Encina.gRPC/ResilientGrpcEncinaService.cs`, `src/Encina.gRPC/ResilienceServiceCollectionExtensions.cs`, `tests/Encina.UnitTests/gRPC/ResilientGrpcEncinaServiceTests.cs`, `tests/Encina.ContractTests/gRPC/ResilientGrpcEncinaServiceContractTests.cs`, `tests/Encina.GuardTests/gRPC/GrpcGuardTests.cs`, `src/Encina.gRPC/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.gRPC.json`, `changelog.d/745-grpc-service-resilience.added.md` | 350 |
+| Documentation (Phase 7) | `docs/features/transport-resilience.md`, `docs/INVENTORY.md`, `ROADMAP.md`, `docs/architecture/adr/055-resilience-family.md` | 150 |
+
+New files: `src/Encina.GraphQL/ResilientGraphQLEncinaBridge.cs`, `src/Encina.GraphQL/ResilienceServiceCollectionExtensions.cs`, `src/Encina.gRPC/ResilienceServiceCollectionExtensions.cs`, `src/Encina.gRPC/ResilientGrpcEncinaService.cs`
+
+The next files do not exist yet either. Other plans create them, and the pull requests above only modify them after those plans merge.
+
+New files: `src/Encina.Resilience/Providers/ProviderResilienceOptions.cs`, `src/Encina.Resilience/Providers/ProviderResilienceOptionsValidator.cs`, `src/Encina.Resilience/Providers/ProviderResilience.cs`, `src/Encina.Resilience/Providers/ProviderResilienceLogMessages.cs` (created by #742), `src/Encina.gRPC/Services/GrpcDispatcher.cs`, `src/Encina.gRPC/Interceptors/EncinaGrpcInterceptor.cs` (created by #196)
+
 ### Phase 1: Record the answer to #3384
 <details>
 <summary>Tasks</summary>
@@ -328,7 +349,7 @@ Unit / guard / contract / property / integration. Every number here is a target,
 | Package | Range | Notes |
 |---------|-------|-------|
 | `Encina.gRPC`, `Encina.GraphQL` | none | No log of their own |
-| `ResilienceProvider` (#742, 970-984) | 981 | New, A only; 976-980 are claimed by #4392 |
+| `EventIdRanges.ResilienceProvider` (range registered by #742, 970-984) | 981 | New, A only; 976-980 are claimed by #4392 |
 
 ### Estimated File Count
 
