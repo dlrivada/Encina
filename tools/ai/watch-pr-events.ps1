@@ -8,6 +8,8 @@ param(
 
 # REST only (#2568): no `gh pr ...` subcommand (they use GraphQL); see docs/engineering/github-api-quota.md.
 . (Join-Path $PSScriptRoot 'gh-quota.ps1')
+. (Join-Path $PSScriptRoot 'session\_heartbeat.ps1')   # heartbeat file for session-start-check.ps1 (#5169); emits nothing
+$heartbeatName = "watch-pr-events-$Pr"   # one process per pull request, so the PR number is part of the name
 
 # Emits one line per actionable event on a pull request:
 #   REVIEW-COMMENT  <user> <path>:<line> <first 160 chars>   (new inline comment/reply, not mine)
@@ -31,7 +33,9 @@ function Short([string]$s) {
     return $t
 }
 
+try {   # the finally removes the heartbeat on a normal stop, including the PR-MERGED / PR-CLOSED exit (not reindented: keeps the diff small)
 while ($true) {
+    if (-not $Once) { Write-Heartbeat -Name $heartbeatName }   # once per loop iteration; a -Once run leaves no file
     $rateLimited = $false
     try {
         $iso = $since.ToString('yyyy-MM-ddTHH:mm:ssZ')
@@ -95,6 +99,7 @@ while ($true) {
             }
         }
 
+        if (-not $Once) { Write-Heartbeat -Name $heartbeatName -Success }   # the pull request read succeeded: a poll succeeded
         if ($prJson.merged) {
             Write-Output ("PR-MERGED " + $prJson.merge_commit_sha)
             break
@@ -113,3 +118,5 @@ while ($true) {
     # After a failure that mentions a rate limit the next poll is at least 60 s away, whatever the interval.
     Start-Sleep -Seconds $(if ($rateLimited) { [Math]::Max(60, $IntervalSeconds) } else { $IntervalSeconds })
 }
+}
+finally { if (-not $Once) { Remove-Heartbeat -Name $heartbeatName } }
