@@ -249,7 +249,7 @@ public class AuthorizationPipelineBehaviorTests
 
         nextCalled.ShouldBeFalse();
         ShouldBeDeniedWith(result, EncinaErrorCodes.AuthorizationUnauthenticated);
-        await gate.DidNotReceiveWithAnyArgs().TryElevateAsync<AdminOnlyRequest>(default!, default!, default, default);
+        await gate.DidNotReceiveWithAnyArgs().TryElevateAsync<AdminOnlyRequest>(default!, default!, default!, default);
     }
 
     [Fact]
@@ -262,7 +262,7 @@ public class AuthorizationPipelineBehaviorTests
 
         nextCalled.ShouldBeTrue();
         result.ShouldBeSuccess();
-        await gate.DidNotReceiveWithAnyArgs().TryElevateAsync<AdminOnlyRequest>(default!, default!, default, default);
+        await gate.DidNotReceiveWithAnyArgs().TryElevateAsync<AdminOnlyRequest>(default!, default!, default!, default);
     }
 
     [Fact]

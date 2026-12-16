@@ -26,6 +26,7 @@ public static class SanitizationErrors
     public static EncinaError ProfileNotFound(string profileName) =>
         EncinaErrors.Create(
             code: ProfileNotFoundCode,
+            category: ErrorCategory.Internal,
             message: $"Sanitization profile '{profileName}' was not found.",
             details: new Dictionary<string, object?>
             {
@@ -44,6 +45,7 @@ public static class SanitizationErrors
         Exception? exception = null) =>
         EncinaErrors.Create(
             code: PropertyErrorCode,
+            category: ErrorCategory.Internal,
             message: $"Sanitization failed for property '{propertyName}'.",
             exception: exception,
             details: new Dictionary<string, object?>

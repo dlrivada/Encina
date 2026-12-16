@@ -33,7 +33,14 @@
     "Profiles/SanitizationProfile.cs": { "defaultTests": ["unit"], "reason": "POCO — no guards" },
     "Profiles/SanitizationProfileBuilder.cs": { "defaultTests": ["unit", "guard"], "reason": "Builder with ThrowIfNull guards" },
     "Profiles/SanitizationProfiles.cs": { "defaultTests": ["unit"], "reason": "Static registry — no guards" },
-    "SanitizationErrors.cs": { "defaultTests": ["unit"], "reason": "Static error factories — no guards" },
+    "SanitizationErrors.cs": {
+      "defaultTests": ["unit"],
+      "reason": "Static error factories — no guards",
+      "targets": { "unit": 95 },
+      "justifications": {
+        "unit": "SecurityErrorCategoryTests calls both factories with and without the optional exception and asserts code, category and HTTP status (measured 100%); 95 leaves room for a future factory."
+      }
+    },
     "SanitizationOptions.cs": { "defaultTests": ["unit", "guard"], "reason": "Options with ThrowIfNull validation guards" },
     "SanitizationOrchestrator.cs": { "defaultTests": ["unit", "guard"], "reason": "Orchestrator with ThrowIfNull guards" },
     "SanitizationPropertyCache.cs": { "defaultTests": ["unit"], "reason": "Static cache — no guards" },

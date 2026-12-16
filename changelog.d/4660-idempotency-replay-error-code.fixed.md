@@ -1,0 +1,1 @@
+- A failed request replayed from the distributed idempotency cache now keeps its original error code and ADR-062 category instead of an empty error, and the cache entry no longer stores the error message (#4660).

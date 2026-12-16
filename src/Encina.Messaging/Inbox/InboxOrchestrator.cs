@@ -352,7 +352,12 @@ public sealed class InboxOrchestrator
         // envelope is serialized and cached in the inbox store's response payload.
         var envelope = response.Match(
             Right: value => new ResponseEnvelope<TResponse> { IsSuccess = true, Value = value },
-            Left: error => new ResponseEnvelope<TResponse> { IsSuccess = false, ErrorMessage = error.GetCode().IfNone("encina.unknown") });
+            Left: error => new ResponseEnvelope<TResponse>
+            {
+                IsSuccess = false,
+                ErrorMessage = error.GetCode().IfNone("encina.unknown"),
+                ErrorCategory = (int)error.GetCategory()
+            });
 
         return _messageSerializer.Serialize(envelope);
     }
@@ -374,15 +379,24 @@ public sealed class InboxOrchestrator
         }
 
         return EncinaErrors.Create(
-            InboxErrorCodes.CachedError, ErrorCategory.Internal,
-            envelope.ErrorMessage ?? "Unknown error in cached response");
+            InboxErrorCodes.CachedError,
+            category: ReadCachedCategory(envelope.ErrorCategory),
+            message: envelope.ErrorMessage ?? "Unknown error in cached response");
     }
+
+    // The category is stored as its stable numeric value (ADR-062). A row written before the field existed
+    // (null) or a value this build does not know fails toward Internal.
+    private static ErrorCategory ReadCachedCategory(int? stored) =>
+        stored is { } value && Enum.IsDefined(typeof(ErrorCategory), value)
+            ? (ErrorCategory)value
+            : ErrorCategory.Internal;
 
     private sealed class ResponseEnvelope<T>
     {
         public bool IsSuccess { get; set; }
         public T? Value { get; set; }
         public string? ErrorMessage { get; set; }
+        public int? ErrorCategory { get; set; }
     }
 }
 
@@ -470,37 +484,37 @@ public static class InboxErrorCodes
 internal static partial class Log
 {
     [LoggerMessage(
-        EventId = 2812,
+        EventId = 11562,
         Level = LogLevel.Warning,
         Message = "Missing IdempotencyKey for idempotent request {RequestType} (correlation: {CorrelationId})")]
     public static partial void MissingIdempotencyKey(ILogger logger, string requestType, string correlationId);
 
     [LoggerMessage(
-        EventId = 2813,
+        EventId = 11563,
         Level = LogLevel.Debug,
         Message = "Processing idempotent request {RequestType} with MessageId {MessageId} (correlation: {CorrelationId})")]
     public static partial void ProcessingIdempotentRequest(ILogger logger, string requestType, string messageId, string correlationId);
 
     [LoggerMessage(
-        EventId = 2814,
+        EventId = 11564,
         Level = LogLevel.Debug,
         Message = "Returning cached response for MessageId {MessageId} (correlation: {CorrelationId})")]
     public static partial void ReturningCachedResponse(ILogger logger, string messageId, string correlationId);
 
     [LoggerMessage(
-        EventId = 2815,
+        EventId = 11565,
         Level = LogLevel.Warning,
         Message = "Max retries ({MaxRetries}) exceeded for MessageId {MessageId} (correlation: {CorrelationId})")]
     public static partial void MaxRetriesExceeded(ILogger logger, string messageId, int maxRetries, string correlationId);
 
     [LoggerMessage(
-        EventId = 2816,
+        EventId = 11566,
         Level = LogLevel.Debug,
         Message = "Processed and cached response for MessageId {MessageId} (correlation: {CorrelationId})")]
     public static partial void ProcessedAndCachedMessage(ILogger logger, string messageId, string correlationId);
 
     [LoggerMessage(
-        EventId = 2817,
+        EventId = 11567,
         Level = LogLevel.Error,
         Message = "Error processing message {MessageId} (correlation: {CorrelationId})")]
     public static partial void ErrorProcessingMessage(ILogger logger, Exception ex, string messageId, string correlationId);

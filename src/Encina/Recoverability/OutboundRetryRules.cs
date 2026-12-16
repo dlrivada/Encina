@@ -30,8 +30,11 @@ public static class OutboundRetryRules
     /// request of a non-idempotent method may already have been processed) and neither opt-in holds;
     /// <see langword="true"/> otherwise.
     /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="error"/> is <see langword="null"/>.</exception>
     public static bool AllowsAutomaticRetry(EncinaError error, string? idempotencyKey, bool allowNonIdempotentRetry)
     {
+        ArgumentNullException.ThrowIfNull(error);
+
         if (allowNonIdempotentRetry || !string.IsNullOrEmpty(idempotencyKey))
         {
             return true;
@@ -48,8 +51,11 @@ public static class OutboundRetryRules
     /// </summary>
     /// <param name="error">The error to read.</param>
     /// <returns>The <see cref="OutboundErrorMetadataKeys.HttpRetryAfter"/> metadata, or <see langword="null"/> when the error has none.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="error"/> is <see langword="null"/>.</exception>
     public static TimeSpan? GetRetryAfter(EncinaError error)
     {
+        ArgumentNullException.ThrowIfNull(error);
+
         var details = error.GetDetails();
         return details.Count > 0
             && details.TryGetValue(OutboundErrorMetadataKeys.HttpRetryAfter, out var value)

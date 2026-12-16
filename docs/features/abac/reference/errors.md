@@ -57,11 +57,11 @@ Returned by the PEP, `AuditStoreABACDecisionRecorder` and `IABACDecisionAuditRea
 | `encina.authorization.abac_audit_tenant_required` | `DecisionAuditTenantRequiredCode` | `DecisionAuditTenantRequired` | none | The reader is asked for data in a multi-tenant application and the request carries no tenant (and `AllowCrossTenantQueries` is `false`). |
 | `encina.authorization.abac_audit_tenant_mismatch` | `DecisionAuditTenantMismatchCode` | `DecisionAuditTenantMismatch` | none | The query names a tenant other than the tenant of the request. Neither tenant is recorded. |
 
-The two `encina.authorization.` codes are answered with HTTP 403 and `validation.abac_decision_audit_query_invalid` with HTTP 400 by the host adapters' existing prefix rules.
+`encina.authorization.abac_audit_tenant_mismatch` is answered with HTTP 403 (a denial). `encina.authorization.abac_audit_tenant_required` has the category `InvalidRequest` and is answered with HTTP 400, like `validation.abac_decision_audit_query_invalid`: the request carries no tenant, which is a malformed request, not a refused one. See [ADR-047](../../../architecture/adr/047-abac-decision-audit.md).
 
 ## HTTP Mapping
 
-The four definite denials start with `encina.authorization.`, so the ASP.NET Core, Azure Functions and AWS Lambda adapters answer them with HTTP 403 through their existing `encina.authorization.` prefix rule; there is no ABAC-specific mapping table. The other `abac.*` codes keep the mapping the adapters already give them. The two administrative lookup codes `abac.policy.not_found` and `abac.policy_set.not_found` end in `.not_found`, so the adapters answer them with HTTP 404. `abac.function_not_found` and `abac.variable_not_found` do not end in `.not_found`; they are policy configuration errors raised while a policy is evaluated and stay HTTP 500.
+The ASP.NET Core, Azure Functions and AWS Lambda adapters take the HTTP status from the `ErrorCategory` of the error (through `ErrorCategoryHttp`), not from its code string, and there is no ABAC-specific mapping table. The four definite denials have the category `Forbidden`, so they are answered with HTTP 403. The other `abac.*` codes keep the mapping the adapters already give them. The two administrative lookup codes `abac.policy.not_found` and `abac.policy_set.not_found` end in `.not_found`, so the adapters answer them with HTTP 404. `abac.function_not_found` and `abac.variable_not_found` do not end in `.not_found`; they are policy configuration errors raised while a policy is evaluated and stay HTTP 500.
 
 ## Error Metadata
 

@@ -73,7 +73,11 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 70 },
+      "justifications": {
+        "unit": "RecordOperationMetrics and RecordFailure are fully covered by real MeterListener and activity tests (#4515); measured 74.6% unit (47 of 63 coverable lines, dotnet test tests\\Encina.UnitTests with the Messaging.Encryption filter and the coverage-report.cs per-file table); StartEncrypt, StartDecrypt, RecordSuccess and RecordFailureMetrics are not covered by the unit flag."
+      }
     },
     "Diagnostics/MessageEncryptionLogMessages.cs": {
       "defaultTests": [],
@@ -89,11 +93,11 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 100,
-        "guard": 0
+        "guard": 75
       },
       "justifications": {
         "unit": "Marked, inherited and unmarked types drive both cache branches and ClearCache runs around every serializer test.",
-        "guard": "The class is internal and is never called with a null type by the public API, so guard tests cannot reach it."
+        "guard": "Guard tests reach 77.78% (measured), and ClearCache and the info record stay with the unit flag."
       }
     },
     "EncryptedPayloadFormatter.cs": {
@@ -116,8 +120,23 @@
       "defaultTests": [
         "unit"
       ],
+      "override": [
+        "unit",
+        "guard",
+        "property"
+      ],
       "defaultRule": "*Errors.cs",
-      "reason": "Static error factory methods"
+      "reason": "Static error factory methods",
+      "targets": {
+        "unit": 100,
+        "guard": 82,
+        "property": 100
+      },
+      "justifications": {
+        "unit": "The unit tests execute every error factory (measured 100% in Release).",
+        "guard": "The factories check no argument, so guard tests prove that null optional arguments still produce categorized errors (measured 82% in Release); KeyNotFound and UnsupportedVersion have no optional argument.",
+        "property": "The FsCheck properties execute every error factory (measured 100% in Release)."
+      }
     },
     "MessageEncryptionOptions.cs": {
       "defaultTests": [

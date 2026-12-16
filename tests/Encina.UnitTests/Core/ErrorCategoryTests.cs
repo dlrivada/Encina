@@ -102,9 +102,9 @@ public sealed class ErrorCategoryTests
     }
 
     [Fact]
-    public void GetCategory_DefaultError_IsInternal()
+    public void GetCategory_ExplicitError_IsInternal()
     {
-        default(EncinaError).GetCategory().ShouldBe(ErrorCategory.Internal);
+        EncinaError.New("explicit").GetCategory().ShouldBe(ErrorCategory.Internal);
     }
 
     [Fact]

@@ -39,19 +39,43 @@ static JsonObject BuildEntry(JsonNode latestJson, JsonNode overall, string times
     if (runId is not null)
         entry["runId"] = runId.GetValue<long>();
 
-    // Add per-flag overall coverage (for trend chart filtering by test type)
+    // Add per-flag overall coverage and line counts (for trend chart filtering by test type)
     if (overall["perFlag"] is JsonObject flagObj)
-    {
-        var perFlag = new JsonObject();
-        foreach (var (flagName, flagNode) in flagObj)
-            perFlag[flagName] = Math.Round(flagNode?["coverage"]?.GetValue<double>() ?? 0, 2);
-        entry["perFlag"] = perFlag;
-    }
+        entry["perFlag"] = BuildPerFlag(flagObj);
 
     if (overall["attainment"] is JsonObject attainment)
         entry["attainment"] = attainment.DeepClone();
 
     return entry;
+}
+
+// perFlag.<flag> = {coverage, covered, total, attainment?} (#3797). A field the snapshot lacks is omitted,
+// never written as 0. Entries already in the history keep the shape they were written with (a bare number
+// before this change); the readers accept both.
+static JsonObject BuildPerFlag(JsonObject flags)
+{
+    var perFlag = new JsonObject();
+    foreach (var (flagName, flagNode) in flags)
+    {
+        var source = flagNode as JsonObject;
+        var item = new JsonObject();
+        if (source?["coverage"] is { } coverage) item["coverage"] = Math.Round(coverage.GetValue<double>(), 2);
+        if (source?["covered"] is { } covered) item["covered"] = covered.DeepClone();
+        if (source?["total"] is { } total) item["total"] = total.DeepClone();
+        if (source?["attainment"] is JsonObject attainment) item["attainment"] = attainment.DeepClone();
+        perFlag[flagName] = item;
+    }
+    return perFlag;
+}
+
+// The history array after adding one entry: the last 100 are kept. A missing or non-array file starts fresh.
+static JsonArray AppendEntry(string? existingJson, JsonObject entry)
+{
+    var history = (existingJson is null ? null : JsonNode.Parse(existingJson) as JsonArray) ?? [];
+    history.Add((JsonNode)entry);
+    while (history.Count > 100)
+        history.RemoveAt(0);
+    return history;
 }
 
 static int RunSelfTest()
@@ -74,7 +98,35 @@ static int RunSelfTest()
     Check(entry["attainment"]?["pairs"]?.GetValue<int>() == 4 && entry["attainment"]?["zeroTarget"]?.GetValue<int>() == 3, "attainment keeps its fields");
     Check(entry["attainment"]?.Parent == entry && withAttainment["overall"]!["attainment"] is not null, "the copy is a clone: the source keeps its node");
     Check(entry["coverage"]?.GetValue<int>() == 61 && entry["met"]?.GetValue<int>() == 6 && entry["runId"]?.GetValue<long>() == 42, "the existing fields are unchanged");
-    Check(entry["perFlag"]?["unit"]?.GetValue<double>() == 70.12, "per-flag coverage is rounded to two decimals");
+    // `as JsonObject` so that a bare-number perFlag fails as an assertion, not as an exception.
+    var onlyCoverage = entry["perFlag"]?["unit"] as JsonObject;
+    Check(onlyCoverage?["coverage"]?.GetValue<double>() == 70.12, "per-flag coverage is rounded to two decimals");
+    Check(onlyCoverage is not null && !onlyCoverage.ContainsKey("covered") && !onlyCoverage.ContainsKey("total") && !onlyCoverage.ContainsKey("attainment"),
+        "per-flag fields the snapshot lacks are omitted, not written as 0");
+
+    // Round trip of the new per-flag fields through the history file, next to an entry of the old shape.
+    var full = JsonNode.Parse("""
+        { "overall": { "coverage": 61.5, "obligations": 10, "met": 6, "perFlag": {
+          "guard": { "total": 200, "covered": 59, "coverage": 29.5, "attainment": { "pairs": 3, "met": 2, "lineWeighted": 0.97 } },
+          "unit": { "total": 100, "covered": 80, "coverage": 80 } } } }
+        """)!;
+    var oldHistory = """[ { "timestamp": "old", "coverage": 57, "obligations": 8, "met": 4, "perFlag": { "unit": 62.43 } } ]""";
+    var stored = JsonNode.Parse(AppendEntry(oldHistory, BuildEntry(full, full["overall"]!, "new", "f.json")).ToJsonString()) as JsonArray;
+    var guard = stored?[^1]?["perFlag"]?["guard"] as JsonObject;
+    Check(guard?["coverage"]?.GetValue<double>() == 29.5 && guard["covered"]?.GetValue<int>() == 59 && guard["total"]?.GetValue<int>() == 200,
+        "per-flag coverage, covered and total round-trip");
+    Check(guard?["attainment"]?["lineWeighted"]?.GetValue<double>() == 0.97 && guard["attainment"]?["pairs"]?.GetValue<int>() == 3,
+        "per-flag attainment round-trips");
+    var unit = stored?[^1]?["perFlag"]?["unit"] as JsonObject;
+    Check(unit?["covered"]?.GetValue<int>() == 80 && !unit.ContainsKey("attainment"), "a flag without attainment has none in the history");
+    Check(stored?.Count == 2 && stored[0]?["perFlag"]?["unit"]?.GetValue<double>() == 62.43, "an old entry with a bare per-flag number is kept as written");
+
+    var many = new JsonArray();
+    for (var i = 0; i < 100; i++) many.Add((JsonNode)new JsonObject { ["timestamp"] = $"e{i}" });
+    var trimmed = AppendEntry(many.ToJsonString(), new JsonObject { ["timestamp"] = "last" });
+    Check(trimmed.Count == 100 && trimmed[0]?["timestamp"]?.GetValue<string>() == "e1" && trimmed[^1]?["timestamp"]?.GetValue<string>() == "last",
+        "the history keeps the last 100 entries");
+    Check(AppendEntry(null, new JsonObject()).Count == 1 && AppendEntry("{}", new JsonObject()).Count == 1, "a missing or non-array history starts fresh");
 
     var oldShape = JsonNode.Parse("""{ "overall": { "coverage": 50.2, "obligations": 8, "met": 4 } }""")!;
     var oldEntry = BuildEntry(oldShape, oldShape["overall"]!, "t", "f.json");
@@ -117,22 +169,8 @@ var timestamp = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ");
 var snapshotFile = DateTime.UtcNow.ToString("yyyy-MM-ddTHHmmssZ") + ".json";
 var entry = BuildEntry(latestJson, overall, timestamp, snapshotFile);
 
-// Load or create history array
-JsonArray history;
-if (File.Exists(historyPath))
-{
-    var existing = JsonNode.Parse(File.ReadAllText(historyPath));
-    history = existing as JsonArray ?? [];
-}
-else
-{
-    history = [];
-}
-
-// Append and keep last 100 entries
-history.Add(entry);
-while (history.Count > 100)
-    history.RemoveAt(0);
+// Load or create the history array, append and keep the last 100 entries
+var history = AppendEntry(File.Exists(historyPath) ? File.ReadAllText(historyPath) : null, entry);
 
 // Write back
 var dir = Path.GetDirectoryName(historyPath);

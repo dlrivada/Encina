@@ -22,6 +22,7 @@ public static class SecurityErrors
     public static EncinaError Unauthenticated(Type requestType) =>
         EncinaErrors.Create(
             code: EncinaErrorCodes.AuthorizationUnauthenticated,
+            category: ErrorCategory.Unauthenticated,
             message: $"Request '{requestType.Name}' requires authentication.",
             details: new Dictionary<string, object?>
             {
@@ -45,6 +46,7 @@ public static class SecurityErrors
         bool requireAll = false) =>
         EncinaErrors.Create(
             code: EncinaErrorCodes.AuthorizationInsufficientRoles,
+            category: ErrorCategory.Forbidden,
             message: $"User does not have the required roles ({string.Join(", ", requiredRoles)}) for '{requestType.Name}'.",
             details: new Dictionary<string, object?>
             {
@@ -70,6 +72,7 @@ public static class SecurityErrors
         bool requireAll = false) =>
         EncinaErrors.Create(
             code: EncinaErrorCodes.AuthorizationPermissionDenied,
+            category: ErrorCategory.Forbidden,
             message: $"User does not have the required permissions ({string.Join(", ", requiredPermissions)}) for '{requestType.Name}'.",
             details: new Dictionary<string, object?>
             {
@@ -95,6 +98,7 @@ public static class SecurityErrors
         string? userId) =>
         EncinaErrors.Create(
             code: EncinaErrorCodes.AuthorizationClaimMissing,
+            category: ErrorCategory.Forbidden,
             message: claimValue is null
                 ? $"User is missing required claim type '{claimType}' for '{requestType.Name}'."
                 : $"User is missing required claim '{claimType}={claimValue}' for '{requestType.Name}'.",
@@ -121,6 +125,7 @@ public static class SecurityErrors
         string? userId) =>
         EncinaErrors.Create(
             code: EncinaErrorCodes.AuthorizationNotOwner,
+            category: ErrorCategory.Forbidden,
             message: $"User is not the owner of the resource for '{requestType.Name}'.",
             details: new Dictionary<string, object?>
             {
@@ -144,6 +149,7 @@ public static class SecurityErrors
     public static EncinaError MissingContext(Type requestType) =>
         EncinaErrors.Create(
             code: EncinaErrorCodes.AuthorizationUnauthenticated,
+            category: ErrorCategory.Unauthenticated,
             message: $"Security context is not available for '{requestType.Name}'. Ensure security middleware is configured.",
             details: new Dictionary<string, object?>
             {

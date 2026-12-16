@@ -11,18 +11,18 @@ Encina.Cdc.Abstractions.CdcPosition
 Encina.Cdc.Abstractions.CdcPosition.CdcPosition() -> void
 Encina.Cdc.Abstractions.ICdcConnector
 Encina.Cdc.Abstractions.ICdcConnector.ConnectorId.get -> string!
-Encina.Cdc.Abstractions.ICdcConnector.GetCurrentPositionAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, Encina.Cdc.Abstractions.CdcPosition!>>!
-Encina.Cdc.Abstractions.ICdcConnector.StreamChangesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<LanguageExt.Either<Encina.EncinaError, Encina.Cdc.ChangeEvent!>>!
+Encina.Cdc.Abstractions.ICdcConnector.GetCurrentPositionAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, Encina.Cdc.Abstractions.CdcPosition!>>!
+Encina.Cdc.Abstractions.ICdcConnector.StreamChangesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<LanguageExt.Either<Encina.EncinaError!, Encina.Cdc.ChangeEvent!>>!
 Encina.Cdc.Abstractions.ICdcDispatcher
-Encina.Cdc.Abstractions.ICdcDispatcher.DispatchAsync(Encina.Cdc.ChangeEvent! changeEvent, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>
+Encina.Cdc.Abstractions.ICdcDispatcher.DispatchAsync(Encina.Cdc.ChangeEvent! changeEvent, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>
 Encina.Cdc.Abstractions.ICdcPositionStore
-Encina.Cdc.Abstractions.ICdcPositionStore.DeletePositionAsync(string! connectorId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
-Encina.Cdc.Abstractions.ICdcPositionStore.GetPositionAsync(string! connectorId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Option<Encina.Cdc.Abstractions.CdcPosition!>>>!
-Encina.Cdc.Abstractions.ICdcPositionStore.SavePositionAsync(string! connectorId, Encina.Cdc.Abstractions.CdcPosition! position, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
+Encina.Cdc.Abstractions.ICdcPositionStore.DeletePositionAsync(string! connectorId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
+Encina.Cdc.Abstractions.ICdcPositionStore.GetPositionAsync(string! connectorId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Option<Encina.Cdc.Abstractions.CdcPosition!>>>!
+Encina.Cdc.Abstractions.ICdcPositionStore.SavePositionAsync(string! connectorId, Encina.Cdc.Abstractions.CdcPosition! position, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
 Encina.Cdc.Abstractions.IChangeEventHandler<TEntity>
-Encina.Cdc.Abstractions.IChangeEventHandler<TEntity>.HandleDeleteAsync(TEntity entity, Encina.Cdc.ChangeContext! context) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>
-Encina.Cdc.Abstractions.IChangeEventHandler<TEntity>.HandleInsertAsync(TEntity entity, Encina.Cdc.ChangeContext! context) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>
-Encina.Cdc.Abstractions.IChangeEventHandler<TEntity>.HandleUpdateAsync(TEntity before, TEntity after, Encina.Cdc.ChangeContext! context) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>
+Encina.Cdc.Abstractions.IChangeEventHandler<TEntity>.HandleDeleteAsync(TEntity entity, Encina.Cdc.ChangeContext! context) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>
+Encina.Cdc.Abstractions.IChangeEventHandler<TEntity>.HandleInsertAsync(TEntity entity, Encina.Cdc.ChangeContext! context) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>
+Encina.Cdc.Abstractions.IChangeEventHandler<TEntity>.HandleUpdateAsync(TEntity before, TEntity after, Encina.Cdc.ChangeContext! context) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>
 Encina.Cdc.CdcConfiguration
 Encina.Cdc.CdcConfiguration.AddHandler<TEntity, THandler>() -> Encina.Cdc.CdcConfiguration!
 Encina.Cdc.CdcConfiguration.CdcConfiguration() -> void
@@ -89,13 +89,13 @@ Encina.Cdc.Health.CdcHealthCheck.CdcHealthCheck(string! name, Encina.Cdc.Abstrac
 Encina.Cdc.ServiceCollectionExtensions
 override abstract Encina.Cdc.Abstractions.CdcPosition.ToString() -> string!
 override Encina.Cdc.Health.CdcHealthCheck.CheckHealthCoreAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Encina.Messaging.Health.HealthCheckResult>!
-static Encina.Cdc.Errors.CdcErrors.ConnectionFailed(string! reason) -> Encina.EncinaError
-static Encina.Cdc.Errors.CdcErrors.ConnectionFailed(string! reason, System.Exception! exception) -> Encina.EncinaError
-static Encina.Cdc.Errors.CdcErrors.DeserializationFailed(string! tableName, System.Type! targetType, System.Exception! exception) -> Encina.EncinaError
-static Encina.Cdc.Errors.CdcErrors.HandlerFailed(string! tableName, System.Exception! exception) -> Encina.EncinaError
-static Encina.Cdc.Errors.CdcErrors.PositionInvalid(Encina.Cdc.Abstractions.CdcPosition! position) -> Encina.EncinaError
-static Encina.Cdc.Errors.CdcErrors.PositionStoreFailed(string! connectorId, System.Exception! exception) -> Encina.EncinaError
-static Encina.Cdc.Errors.CdcErrors.StreamInterrupted(System.Exception! exception) -> Encina.EncinaError
+static Encina.Cdc.Errors.CdcErrors.ConnectionFailed(string! reason) -> Encina.EncinaError!
+static Encina.Cdc.Errors.CdcErrors.ConnectionFailed(string! reason, System.Exception! exception) -> Encina.EncinaError!
+static Encina.Cdc.Errors.CdcErrors.DeserializationFailed(string! tableName, System.Type! targetType, System.Exception! exception) -> Encina.EncinaError!
+static Encina.Cdc.Errors.CdcErrors.HandlerFailed(string! tableName, System.Exception! exception) -> Encina.EncinaError!
+static Encina.Cdc.Errors.CdcErrors.PositionInvalid(Encina.Cdc.Abstractions.CdcPosition! position) -> Encina.EncinaError!
+static Encina.Cdc.Errors.CdcErrors.PositionStoreFailed(string! connectorId, System.Exception! exception) -> Encina.EncinaError!
+static Encina.Cdc.Errors.CdcErrors.StreamInterrupted(System.Exception! exception) -> Encina.EncinaError!
 static Encina.Cdc.Messaging.CdcChangeNotification.FromChangeEvent(Encina.Cdc.ChangeEvent! changeEvent, string! topicPattern = "{tableName}.{operation}") -> Encina.Cdc.Messaging.CdcChangeNotification!
 static Encina.Cdc.ServiceCollectionExtensions.AddEncinaCdc(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Encina.Cdc.CdcConfiguration!>! configure) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 Encina.Cdc.CdcConfiguration.UseOutboxCdc(string! outboxTableName = "OutboxMessages") -> Encina.Cdc.CdcConfiguration!
@@ -129,7 +129,7 @@ Encina.Cdc.Messaging.CdcMessagingOptions.IncludeTables.set -> void
 Encina.Cdc.Messaging.CdcMessagingOptions.TopicPattern.get -> string!
 Encina.Cdc.Messaging.CdcMessagingOptions.TopicPattern.set -> void
 Encina.Cdc.Messaging.ICdcEventInterceptor
-Encina.Cdc.Messaging.ICdcEventInterceptor.OnEventDispatchedAsync(Encina.Cdc.ChangeEvent! changeEvent, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>
+Encina.Cdc.Messaging.ICdcEventInterceptor.OnEventDispatchedAsync(Encina.Cdc.ChangeEvent! changeEvent, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>
 Encina.Cdc.ShardedChangeEvent
 Encina.Cdc.ShardedChangeEvent.ShardedChangeEvent(string! ShardId, Encina.Cdc.ChangeEvent! Event, Encina.Cdc.Abstractions.CdcPosition! ShardPosition) -> void
 Encina.Cdc.ShardedChangeEvent.ShardId.get -> string!
@@ -139,24 +139,24 @@ Encina.Cdc.ShardedChangeEvent.Event.init -> void
 Encina.Cdc.ShardedChangeEvent.ShardPosition.get -> Encina.Cdc.Abstractions.CdcPosition!
 Encina.Cdc.ShardedChangeEvent.ShardPosition.init -> void
 Encina.Cdc.Abstractions.IShardedCdcPositionStore
-Encina.Cdc.Abstractions.IShardedCdcPositionStore.GetPositionAsync(string! shardId, string! connectorId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Option<Encina.Cdc.Abstractions.CdcPosition!>>>!
-Encina.Cdc.Abstractions.IShardedCdcPositionStore.SavePositionAsync(string! shardId, string! connectorId, Encina.Cdc.Abstractions.CdcPosition! position, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
-Encina.Cdc.Abstractions.IShardedCdcPositionStore.GetAllPositionsAsync(string! connectorId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, System.Collections.Generic.IReadOnlyDictionary<string!, Encina.Cdc.Abstractions.CdcPosition!>!>>!
-Encina.Cdc.Abstractions.IShardedCdcPositionStore.DeletePositionAsync(string! shardId, string! connectorId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
+Encina.Cdc.Abstractions.IShardedCdcPositionStore.GetPositionAsync(string! shardId, string! connectorId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Option<Encina.Cdc.Abstractions.CdcPosition!>>>!
+Encina.Cdc.Abstractions.IShardedCdcPositionStore.SavePositionAsync(string! shardId, string! connectorId, Encina.Cdc.Abstractions.CdcPosition! position, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
+Encina.Cdc.Abstractions.IShardedCdcPositionStore.GetAllPositionsAsync(string! connectorId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyDictionary<string!, Encina.Cdc.Abstractions.CdcPosition!>!>>!
+Encina.Cdc.Abstractions.IShardedCdcPositionStore.DeletePositionAsync(string! shardId, string! connectorId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
 Encina.Cdc.Abstractions.IShardedCdcConnector
 Encina.Cdc.Abstractions.IShardedCdcConnector.GetConnectorId() -> string!
 Encina.Cdc.Abstractions.IShardedCdcConnector.ActiveShardIds.get -> System.Collections.Generic.IReadOnlyList<string!>!
-Encina.Cdc.Abstractions.IShardedCdcConnector.StreamAllShardsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<LanguageExt.Either<Encina.EncinaError, Encina.Cdc.ShardedChangeEvent!>>!
-Encina.Cdc.Abstractions.IShardedCdcConnector.StreamShardAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<LanguageExt.Either<Encina.EncinaError, Encina.Cdc.ChangeEvent!>>!
-Encina.Cdc.Abstractions.IShardedCdcConnector.GetAllPositionsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, System.Collections.Generic.IReadOnlyDictionary<string!, Encina.Cdc.Abstractions.CdcPosition!>!>>!
+Encina.Cdc.Abstractions.IShardedCdcConnector.StreamAllShardsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<LanguageExt.Either<Encina.EncinaError!, Encina.Cdc.ShardedChangeEvent!>>!
+Encina.Cdc.Abstractions.IShardedCdcConnector.StreamShardAsync(string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<LanguageExt.Either<Encina.EncinaError!, Encina.Cdc.ChangeEvent!>>!
+Encina.Cdc.Abstractions.IShardedCdcConnector.GetAllPositionsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyDictionary<string!, Encina.Cdc.Abstractions.CdcPosition!>!>>!
 const Encina.Cdc.Errors.CdcErrorCodes.ShardNotFound = "encina.cdc.shard_not_found" -> string!
 const Encina.Cdc.Errors.CdcErrorCodes.ShardStreamFailed = "encina.cdc.shard_stream_failed" -> string!
-static Encina.Cdc.Errors.CdcErrors.ShardNotFound(string! shardId) -> Encina.EncinaError
-static Encina.Cdc.Errors.CdcErrors.ShardStreamFailed(string! shardId, System.Exception! exception) -> Encina.EncinaError
+static Encina.Cdc.Errors.CdcErrors.ShardNotFound(string! shardId) -> Encina.EncinaError!
+static Encina.Cdc.Errors.CdcErrors.ShardStreamFailed(string! shardId, System.Exception! exception) -> Encina.EncinaError!
 Encina.Cdc.Messaging.CdcChangeNotification.ShardId.get -> string?
 Encina.Cdc.Messaging.CdcChangeNotification.ShardId.init -> void
 static Encina.Cdc.Messaging.CdcChangeNotification.FromChangeEvent(Encina.Cdc.ChangeEvent! changeEvent, string! topicPattern, string? shardId) -> Encina.Cdc.Messaging.CdcChangeNotification!
-Encina.Cdc.Messaging.ICdcEventInterceptor.OnShardedEventDispatchedAsync(Encina.Cdc.ChangeEvent! changeEvent, string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>
+Encina.Cdc.Messaging.ICdcEventInterceptor.OnShardedEventDispatchedAsync(Encina.Cdc.ChangeEvent! changeEvent, string! shardId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>
 Encina.Cdc.CdcConfiguration.WithShardedCapture(System.Action<Encina.Cdc.Sharding.ShardedCaptureOptions!>? configure = null) -> Encina.Cdc.CdcConfiguration!
 Encina.Cdc.CdcOptions.UseShardedCapture.get -> bool
 Encina.Cdc.CdcOptions.UseShardedCapture.set -> void
@@ -223,17 +223,17 @@ Encina.Cdc.DeadLetter.CdcDeadLetterStatus.Discarded = 2 -> Encina.Cdc.DeadLetter
 Encina.Cdc.DeadLetter.CdcDeadLetterStatus.Pending = 0 -> Encina.Cdc.DeadLetter.CdcDeadLetterStatus
 Encina.Cdc.DeadLetter.CdcDeadLetterStatus.Replayed = 1 -> Encina.Cdc.DeadLetter.CdcDeadLetterStatus
 Encina.Cdc.DeadLetter.ICdcDeadLetterStore
-Encina.Cdc.DeadLetter.ICdcDeadLetterStore.AddAsync(Encina.Cdc.DeadLetter.CdcDeadLetterEntry! entry, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
-Encina.Cdc.DeadLetter.ICdcDeadLetterStore.GetPendingAsync(int maxCount, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, System.Collections.Generic.IReadOnlyList<Encina.Cdc.DeadLetter.CdcDeadLetterEntry!>!>>!
-Encina.Cdc.DeadLetter.ICdcDeadLetterStore.ResolveAsync(System.Guid id, Encina.Cdc.DeadLetter.CdcDeadLetterResolution resolution, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError, LanguageExt.Unit>>!
+Encina.Cdc.DeadLetter.ICdcDeadLetterStore.AddAsync(Encina.Cdc.DeadLetter.CdcDeadLetterEntry! entry, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
+Encina.Cdc.DeadLetter.ICdcDeadLetterStore.GetPendingAsync(int maxCount, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyList<Encina.Cdc.DeadLetter.CdcDeadLetterEntry!>!>>!
+Encina.Cdc.DeadLetter.ICdcDeadLetterStore.ResolveAsync(System.Guid id, Encina.Cdc.DeadLetter.CdcDeadLetterResolution resolution, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>!
 const Encina.Cdc.Errors.CdcErrorCodes.DeadLetterAlreadyResolved = "encina.cdc.dead_letter_already_resolved" -> string!
 const Encina.Cdc.Errors.CdcErrorCodes.DeadLetterInvalidResolution = "encina.cdc.dead_letter_invalid_resolution" -> string!
 const Encina.Cdc.Errors.CdcErrorCodes.DeadLetterNotFound = "encina.cdc.dead_letter_not_found" -> string!
 const Encina.Cdc.Errors.CdcErrorCodes.DeadLetterStoreFailed = "encina.cdc.dead_letter_store_failed" -> string!
-static Encina.Cdc.Errors.CdcErrors.DeadLetterAlreadyResolved(System.Guid id) -> Encina.EncinaError
-static Encina.Cdc.Errors.CdcErrors.DeadLetterInvalidResolution(System.Guid id, string! resolution) -> Encina.EncinaError
-static Encina.Cdc.Errors.CdcErrors.DeadLetterNotFound(System.Guid id) -> Encina.EncinaError
-static Encina.Cdc.Errors.CdcErrors.DeadLetterStoreFailed(System.Exception! exception) -> Encina.EncinaError
+static Encina.Cdc.Errors.CdcErrors.DeadLetterAlreadyResolved(System.Guid id) -> Encina.EncinaError!
+static Encina.Cdc.Errors.CdcErrors.DeadLetterInvalidResolution(System.Guid id, string! resolution) -> Encina.EncinaError!
+static Encina.Cdc.Errors.CdcErrors.DeadLetterNotFound(System.Guid id) -> Encina.EncinaError!
+static Encina.Cdc.Errors.CdcErrors.DeadLetterStoreFailed(System.Exception! exception) -> Encina.EncinaError!
 Encina.Cdc.CdcConfiguration.UseDeadLetterQueue() -> Encina.Cdc.CdcConfiguration!
 Encina.Cdc.CdcOptions.UseDeadLetterQueue.get -> bool
 Encina.Cdc.CdcOptions.UseDeadLetterQueue.set -> void

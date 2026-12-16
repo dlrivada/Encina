@@ -88,6 +88,7 @@ public static class AnonymizationErrors
     public static EncinaError KeyNotFound(string keyId) =>
         EncinaErrors.Create(
             code: KeyNotFoundCode,
+            category: ErrorCategory.Internal,
             message: $"Cryptographic key '{keyId}' was not found.",
             details: new Dictionary<string, object?>
             {
@@ -108,6 +109,7 @@ public static class AnonymizationErrors
     public static EncinaError KeyRotationFailed(string keyId, string reason) =>
         EncinaErrors.Create(
             code: KeyRotationFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Key rotation failed for key '{keyId}': {reason}",
             details: new Dictionary<string, object?>
             {
@@ -127,6 +129,7 @@ public static class AnonymizationErrors
     public static EncinaError NoActiveKey() =>
         EncinaErrors.Create(
             code: NoActiveKeyCode,
+            category: ErrorCategory.Internal,
             message: "No active cryptographic key is available. Initialize the key provider first.",
             details: new Dictionary<string, object?>
             {
@@ -146,6 +149,7 @@ public static class AnonymizationErrors
     public static EncinaError EncryptionFailed(string keyId, Exception? exception = null) =>
         EncinaErrors.Create(
             code: EncryptionFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Encryption failed using key '{keyId}'.",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -169,6 +173,7 @@ public static class AnonymizationErrors
     public static EncinaError DecryptionFailed() =>
         EncinaErrors.Create(
             code: DecryptionFailedCode,
+            category: ErrorCategory.Internal,
             message: "Decryption failed.",
             details: new Dictionary<string, object?>
             {
@@ -185,6 +190,7 @@ public static class AnonymizationErrors
     public static EncinaError TokenNotFound(string token) =>
         EncinaErrors.Create(
             code: TokenNotFoundCode,
+            category: ErrorCategory.NotFound,
             message: $"Token '{token}' was not found in the token mapping store.",
             details: new Dictionary<string, object?>
             {
@@ -201,6 +207,7 @@ public static class AnonymizationErrors
     public static EncinaError TokenizationFailed(string message, Exception? exception = null) =>
         EncinaErrors.Create(
             code: TokenizationFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Tokenization failed: {message}",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -224,6 +231,7 @@ public static class AnonymizationErrors
     public static EncinaError TechniqueNotApplicable(Model.AnonymizationTechnique technique, string fieldName, Type valueType) =>
         EncinaErrors.Create(
             code: TechniqueNotApplicableCode,
+            category: ErrorCategory.Internal,
             message: $"Technique '{technique}' cannot be applied to field '{fieldName}' of type '{valueType.Name}'.",
             details: new Dictionary<string, object?>
             {
@@ -246,6 +254,7 @@ public static class AnonymizationErrors
     public static EncinaError TechniqueNotRegistered(Model.AnonymizationTechnique technique) =>
         EncinaErrors.Create(
             code: TechniqueNotRegisteredCode,
+            category: ErrorCategory.Internal,
             message: $"No implementation registered for anonymization technique '{technique}'.",
             details: new Dictionary<string, object?>
             {
@@ -269,6 +278,7 @@ public static class AnonymizationErrors
     public static EncinaError AnonymizationFailed(string fieldName, string message, Exception? exception = null) =>
         EncinaErrors.Create(
             code: AnonymizationFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Anonymization failed for field '{fieldName}': {message}",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -291,6 +301,7 @@ public static class AnonymizationErrors
     public static EncinaError PseudonymizationFailed(string message, Exception? exception = null) =>
         EncinaErrors.Create(
             code: PseudonymizationFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Pseudonymization failed: {message}",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -310,6 +321,7 @@ public static class AnonymizationErrors
     public static EncinaError DepseudonymizationFailed(string message) =>
         EncinaErrors.Create(
             code: DepseudonymizationFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Depseudonymization failed: {message}",
             details: new Dictionary<string, object?>
             {
@@ -329,6 +341,7 @@ public static class AnonymizationErrors
     public static EncinaError RiskAssessmentFailed(string message, Exception? exception = null) =>
         EncinaErrors.Create(
             code: RiskAssessmentFailedCode,
+            category: ErrorCategory.Internal, // pending decision (#3733 D31): argument rules and caught exception share this code
             message: $"Risk assessment failed: {message}",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -355,6 +368,7 @@ public static class AnonymizationErrors
 
         return EncinaErrors.Create(
             code: StoreErrorCode,
+            category: ErrorCategory.Internal,
             message: $"Anonymization store operation '{operation}' failed ({ActivityStatusDescriptions.ForException(exception)}).",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -375,6 +389,7 @@ public static class AnonymizationErrors
     public static EncinaError InvalidParameter(string parameterName, string message) =>
         EncinaErrors.Create(
             code: InvalidParameterCode,
+            category: ErrorCategory.Validation,
             message: $"Invalid parameter '{parameterName}': {message}",
             details: new Dictionary<string, object?>
             {

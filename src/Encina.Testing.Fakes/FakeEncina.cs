@@ -113,6 +113,8 @@ public sealed class FakeEncina : IEncina
     public FakeEncina SetupError<TRequest, TResponse>(EncinaError error)
         where TRequest : IRequest<TResponse>
     {
+        ArgumentNullException.ThrowIfNull(error);
+
         _errors[typeof(TRequest)] = error;
         _responses.TryRemove(typeof(TRequest), out _);
         return this;
@@ -177,7 +179,7 @@ public sealed class FakeEncina : IEncina
 
         // No setup found - return a default error
         return new ValueTask<Either<EncinaError, TResponse>>(
-            EncinaErrors.Create(EncinaErrorCodes.HandlerMissing, $"No handler configured for request type '{requestType.Name}'"));
+            EncinaErrors.Create(EncinaErrorCodes.HandlerMissing, ErrorCategory.Internal, $"No handler configured for request type '{requestType.Name}'"));
     }
 
     /// <inheritdoc />
@@ -413,6 +415,8 @@ public sealed class FakeEncina : IEncina
     public FakeEncina SetupPublishError<TNotification>(EncinaError error)
         where TNotification : INotification
     {
+        ArgumentNullException.ThrowIfNull(error);
+
         _errors[typeof(TNotification)] = error;
         return this;
     }

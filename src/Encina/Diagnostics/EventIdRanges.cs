@@ -18,7 +18,7 @@ namespace Encina.Diagnostics;
 /// </list>
 /// </para>
 /// <para>
-/// Migration into the 10000+ zone (issue #4007): the ranges below, 91 at the start of the migration, are the historical ranges, and a range that has moved (Core, CM-1) keeps its field but now lies in the zone. They are grouped
+/// Migration into the 10000+ zone (issue #4007): the ranges below, 91 at the start of the migration, are the historical ranges, and a range that has moved (Core, CM-1; DomainModeling and Tenancy, CM-2; module isolation, messaging stores and IdGeneration, CM-3; messaging core and recoverability, CM-4; messaging encryption and change data capture, CM-5; event sourcing with Marten, CM-6; EF Core soft delete, query cache and core, DB-1; MongoDB, ADO.NET and Dapper, DB-2; Caching, Memory, Redis and Hybrid caching, CA-1; InMemory, Redis and SqlServer distributed locks, CA-2; RabbitMQ, Kafka, NATS, MQTT, Azure Service Bus and Amazon SQS transports, TR-1; security audit read and security audit, SC-1c, security secrets, SC-2a) keeps its field but now lies in the zone. They are grouped
 /// by the area and sub-issue that moves them, in the merge order of #4007 (CM-1 to CM-6, DB-1, DB-2, CA-1, CA-2,
 /// TR-1, TR-2, SC-1 to SC-6, OP-1, OP-2, TT-CI). Each field keeps its current value until its sub-issue lands;
 /// the trailing comment names the sub-issue and the range the field moves to. The target extents are reserved in
@@ -40,88 +40,88 @@ public static class EventIdRanges
     // ── CM-2 DomainModeling and Tenancy ────────────────────────────────────
 
     /// <summary>Encina.DomainModeling — repository operations.</summary>
-    public static readonly (int Min, int Max) DomainModelingRepository = (1100, 1199); // moves to 10100-10199 in #4007 CM-2
+    public static readonly (int Min, int Max) DomainModelingRepository = (10100, 10199); // moved from 1100-1199 in #4007 CM-2
 
     /// <summary>Encina.DomainModeling — unit of work / transaction operations.</summary>
-    public static readonly (int Min, int Max) DomainModelingUnitOfWork = (1200, 1299); // moves to 10200-10299 in #4007 CM-2
+    public static readonly (int Min, int Max) DomainModelingUnitOfWork = (10200, 10299); // moved from 1200-1299 in #4007 CM-2
 
     /// <summary>Encina.DomainModeling — bulk operations.</summary>
-    public static readonly (int Min, int Max) DomainModelingBulkOperations = (1300, 1399); // moves to 10300-10399 in #4007 CM-2
+    public static readonly (int Min, int Max) DomainModelingBulkOperations = (10300, 10399); // moved from 1300-1399 in #4007 CM-2
 
     /// <summary>Encina.DomainModeling — specification evaluation.</summary>
-    public static readonly (int Min, int Max) DomainModelingSpecification = (1400, 1499); // moves to 10400-10499 in #4007 CM-2
+    public static readonly (int Min, int Max) DomainModelingSpecification = (10400, 10499); // moved from 1400-1499 in #4007 CM-2
 
     /// <summary>Encina.DomainModeling — audit trail operations.</summary>
-    public static readonly (int Min, int Max) DomainModelingAudit = (1600, 1699); // moves to 10500-10599 in #4007 CM-2
+    public static readonly (int Min, int Max) DomainModelingAudit = (10500, 10599); // moved from 1600-1699 in #4007 CM-2
 
     /// <summary>Encina.Tenancy — multi-tenancy operations.</summary>
-    public static readonly (int Min, int Max) Tenancy = (1800, 1899); // moves to 10600-10699 in #4007 CM-2
+    public static readonly (int Min, int Max) Tenancy = (10600, 10699); // moved from 1800-1899 in #4007 CM-2
 
     /// <summary>Encina.DomainModeling — domain event operations.</summary>
-    public static readonly (int Min, int Max) DomainModelingDomainEvents = (2500, 2549); // moves to 11250-11299 in #4007 CM-2
+    public static readonly (int Min, int Max) DomainModelingDomainEvents = (11250, 11299); // moved from 2500-2549 in #4007 CM-2
 
     /// <summary>Encina.Tenancy.AspNetCore — tenant resolution middleware and resolvers.</summary>
-    public static readonly (int Min, int Max) TenancyAspNetCore = (3850, 3899); // moves to 11750-11799 in #4007 CM-2
+    public static readonly (int Min, int Max) TenancyAspNetCore = (11750, 11799); // moved from 3850-3899 in #4007 CM-2
 
     // ── CM-3 Module isolation, messaging stores and IdGeneration ───────────
 
     /// <summary>Encina — module isolation operations.</summary>
-    public static readonly (int Min, int Max) ModuleIsolation = (1900, 1999); // moves to 10700-10799 in #4007 CM-3
+    public static readonly (int Min, int Max) ModuleIsolation = (10700, 10799); // moved from 1900-1999 in #4007 CM-3
 
     /// <summary>Encina.Messaging — outbox store operations.</summary>
-    public static readonly (int Min, int Max) MessagingOutbox = (2000, 2099); // moves to 10800-10899 in #4007 CM-3
+    public static readonly (int Min, int Max) MessagingOutbox = (10800, 10899); // moved from 2000-2099 in #4007 CM-3
 
     /// <summary>Encina.Messaging — inbox store operations.</summary>
-    public static readonly (int Min, int Max) MessagingInbox = (2100, 2199); // moves to 10900-10999 in #4007 CM-3
+    public static readonly (int Min, int Max) MessagingInbox = (10900, 10999); // moved from 2100-2199 in #4007 CM-3
 
     /// <summary>Encina.Messaging — saga store operations.</summary>
-    public static readonly (int Min, int Max) MessagingSaga = (2200, 2299); // moves to 11000-11099 in #4007 CM-3
+    public static readonly (int Min, int Max) MessagingSaga = (11000, 11099); // moved from 2200-2299 in #4007 CM-3
 
     /// <summary>Encina.Messaging — scheduled message store operations.</summary>
-    public static readonly (int Min, int Max) MessagingScheduling = (2300, 2399); // moves to 11100-11199 in #4007 CM-3
+    public static readonly (int Min, int Max) MessagingScheduling = (11100, 11199); // moved from 2300-2399 in #4007 CM-3
 
     /// <summary>Encina.IdGeneration — distributed ID generation.</summary>
-    public static readonly (int Min, int Max) IdGeneration = (8030, 8099); // moves to 12100-12199 in #4007 CM-3
+    public static readonly (int Min, int Max) IdGeneration = (12100, 12199); // moved from 8030-8099 in #4007 CM-3
 
     // ── CM-4 Messaging core and recoverability ─────────────────────────────
 
     /// <summary>Encina.Messaging — orchestrators and runners (the stores have their own ranges above).</summary>
-    public static readonly (int Min, int Max) Messaging = (2800, 2999); // moves to 11550-11749 in #4007 CM-4
+    public static readonly (int Min, int Max) Messaging = (11550, 11749); // moved from 2800-2999 in #4007 CM-4
 
     /// <summary>
     /// Encina.Messaging — delayed-retry processor and recoverability pipeline diagnostics added after
-    /// the original recoverability ids (2845-2871, inside <see cref="Messaging"/>).
+    /// the original recoverability ids (now 11595-11621, inside <see cref="Messaging"/>).
     /// </summary>
-    public static readonly (int Min, int Max) MessagingRecoverability = (5450, 5499); // moves to 12050-12099 in #4007 CM-4
+    public static readonly (int Min, int Max) MessagingRecoverability = (12050, 12099); // moved from 5450-5499 in #4007 CM-4
 
     // ── CM-5 Messaging encryption and change data capture ──────────────────
 
     /// <summary>Encina.Messaging.Encryption — message encryption/decryption.</summary>
-    public static readonly (int Min, int Max) MessagingEncryption = (2450, 2499); // moves to 11200-11249 in #4007 CM-5
+    public static readonly (int Min, int Max) MessagingEncryption = (11200, 11249); // moved from 2450-2499 in #4007 CM-5
 
     /// <summary>Encina.Cdc — CDC processor, sharded connectors, messaging bridge and cache invalidation.</summary>
-    public static readonly (int Min, int Max) Cdc = (4800, 4899); // moves to 11800-11899 in #4007 CM-5
+    public static readonly (int Min, int Max) Cdc = (11800, 11899); // moved from 4800-4899 in #4007 CM-5
 
     /// <summary>Encina.Cdc.SqlServer — SQL Server CDC connector.</summary>
-    public static readonly (int Min, int Max) CdcSqlServer = (4900, 4949); // moves to 11900-11949 in #4007 CM-5
+    public static readonly (int Min, int Max) CdcSqlServer = (11900, 11949); // moved from 4900-4949 in #4007 CM-5
 
     /// <summary>Encina.Cdc.Debezium — Debezium connector.</summary>
-    public static readonly (int Min, int Max) CdcDebezium = (4950, 4999); // moves to 11950-11999 in #4007 CM-5
+    public static readonly (int Min, int Max) CdcDebezium = (11950, 11999); // moved from 4950-4999 in #4007 CM-5
 
     /// <summary>Encina.Cdc.MySql — MySQL binary log CDC connector.</summary>
-    public static readonly (int Min, int Max) CdcMySql = (5400, 5449); // moves to 12000-12049 in #4007 CM-5
+    public static readonly (int Min, int Max) CdcMySql = (12000, 12049); // moved from 5400-5449 in #4007 CM-5
 
     // ── CM-6 Event sourcing (Marten) ───────────────────────────────────────
 
     /// <summary>Encina.Audit.Marten — event-sourced audit store.</summary>
-    public static readonly (int Min, int Max) AuditMarten = (2550, 2599); // moves to 11300-11349 in #4007 CM-6
+    public static readonly (int Min, int Max) AuditMarten = (11300, 11349); // moved from 2550-2599 in #4007 CM-6
 
     /// <summary>
-    /// Encina.Marten — aggregate repositories (2600-2616), event versioning (2617-2628),
-    /// snapshots (2629-2649), event metadata (2650-2663) and projections (2664-2700);
-    /// 2701-2799 free for the package.
+    /// Encina.Marten — aggregate repositories (11350-11366), event versioning (11367-11378),
+    /// snapshots (11379-11399), event metadata (11400-11413) and projections (11414-11450);
+    /// 11451-11549 free for the package.
     /// </summary>
-    public static readonly (int Min, int Max) Marten = (2600, 2799); // moves to 11350-11549 in #4007 CM-6
+    public static readonly (int Min, int Max) Marten = (11350, 11549); // moved from 2600-2799 in #4007 CM-6
 
     // ═══════════════════════════════════════════════════════════════════════
     // Database, target extent 20000-20649 (#4007 DB-1, DB-2)
@@ -130,36 +130,36 @@ public static class EventIdRanges
     // ── DB-1 Entity Framework Core ─────────────────────────────────────────
 
     /// <summary>Encina.EntityFrameworkCore — soft delete operations.</summary>
-    public static readonly (int Min, int Max) EntityFrameworkCoreSoftDelete = (1500, 1599); // moves to 20000-20099 in #4007 DB-1
+    public static readonly (int Min, int Max) EntityFrameworkCoreSoftDelete = (20000, 20099); // moved from 1500-1599 in #4007 DB-1
 
     /// <summary>Encina.EntityFrameworkCore — query cache operations.</summary>
-    public static readonly (int Min, int Max) EntityFrameworkCoreQueryCache = (2400, 2449); // moves to 20100-20149 in #4007 DB-1
+    public static readonly (int Min, int Max) EntityFrameworkCoreQueryCache = (20100, 20149); // moved from 2400-2449 in #4007 DB-1
 
     /// <summary>Encina.EntityFrameworkCore — transactions, outbox processing, auditing, temporal, read/write routing.</summary>
-    public static readonly (int Min, int Max) EntityFrameworkCore = (3000, 3099); // moves to 20150-20249 in #4007 DB-1
+    public static readonly (int Min, int Max) EntityFrameworkCore = (20150, 20249); // moved from 3000-3099 in #4007 DB-1
 
     // ── DB-2 MongoDB, ADO.NET and Dapper ───────────────────────────────────
 
     /// <summary>Encina.MongoDB — messaging stores, auditing, module databases, read/write routing.</summary>
-    public static readonly (int Min, int Max) MongoDB = (3100, 3199); // moves to 20250-20349 in #4007 DB-2
+    public static readonly (int Min, int Max) MongoDB = (20250, 20349); // moved from 3100-3199 in #4007 DB-2
 
     /// <summary>Encina.ADO.SqlServer — temporal repository, read/write routing.</summary>
-    public static readonly (int Min, int Max) ADOSqlServer = (3200, 3249); // moves to 20350-20399 in #4007 DB-2
+    public static readonly (int Min, int Max) ADOSqlServer = (20350, 20399); // moved from 3200-3249 in #4007 DB-2
 
     /// <summary>Encina.ADO.PostgreSQL — temporal repository, read/write routing.</summary>
-    public static readonly (int Min, int Max) ADOPostgreSQL = (3250, 3299); // moves to 20400-20449 in #4007 DB-2
+    public static readonly (int Min, int Max) ADOPostgreSQL = (20400, 20449); // moved from 3250-3299 in #4007 DB-2
 
     /// <summary>Encina.ADO.MySQL — read/write routing.</summary>
-    public static readonly (int Min, int Max) ADOMySQL = (3300, 3349); // moves to 20450-20499 in #4007 DB-2
+    public static readonly (int Min, int Max) ADOMySQL = (20450, 20499); // moved from 3300-3349 in #4007 DB-2
 
     /// <summary>Encina.Dapper.SqlServer — temporal repository, read/write routing.</summary>
-    public static readonly (int Min, int Max) DapperSqlServer = (3350, 3399); // moves to 20500-20549 in #4007 DB-2
+    public static readonly (int Min, int Max) DapperSqlServer = (20500, 20549); // moved from 3350-3399 in #4007 DB-2
 
     /// <summary>Encina.Dapper.PostgreSQL — temporal repository, read/write routing.</summary>
-    public static readonly (int Min, int Max) DapperPostgreSQL = (3400, 3449); // moves to 20550-20599 in #4007 DB-2
+    public static readonly (int Min, int Max) DapperPostgreSQL = (20550, 20599); // moved from 3400-3449 in #4007 DB-2
 
     /// <summary>Encina.Dapper.MySQL — read/write routing.</summary>
-    public static readonly (int Min, int Max) DapperMySQL = (3450, 3499); // moves to 20600-20649 in #4007 DB-2
+    public static readonly (int Min, int Max) DapperMySQL = (20600, 20649); // moved from 3450-3499 in #4007 DB-2
 
     // ═══════════════════════════════════════════════════════════════════════
     // Caching and distributed locks, target extent 30000-30349 (#4007 CA-1, CA-2)
@@ -168,27 +168,27 @@ public static class EventIdRanges
     // ── CA-1 Caching ───────────────────────────────────────────────────────
 
     /// <summary>Encina.Caching — query caching, invalidation and idempotency behaviors.</summary>
-    public static readonly (int Min, int Max) Caching = (3500, 3549); // moves to 30000-30049 in #4007 CA-1
+    public static readonly (int Min, int Max) Caching = (30000, 30049); // moved from 3500-3549 in #4007 CA-1
 
     /// <summary>Encina.Caching.Memory — in-memory cache, lock and pub/sub providers.</summary>
-    public static readonly (int Min, int Max) CachingMemory = (3550, 3599); // moves to 30050-30099 in #4007 CA-1
+    public static readonly (int Min, int Max) CachingMemory = (30050, 30099); // moved from 3550-3599 in #4007 CA-1
 
     /// <summary>Encina.Caching.Redis — Redis cache, lock and pub/sub providers.</summary>
-    public static readonly (int Min, int Max) CachingRedis = (3600, 3649); // moves to 30100-30149 in #4007 CA-1
+    public static readonly (int Min, int Max) CachingRedis = (30100, 30149); // moved from 3600-3649 in #4007 CA-1
 
     /// <summary>Encina.Caching.Hybrid — HybridCache provider.</summary>
-    public static readonly (int Min, int Max) CachingHybrid = (3650, 3699); // moves to 30150-30199 in #4007 CA-1
+    public static readonly (int Min, int Max) CachingHybrid = (30150, 30199); // moved from 3650-3699 in #4007 CA-1
 
     // ── CA-2 Distributed locks ─────────────────────────────────────────────
 
     /// <summary>Encina.DistributedLock.InMemory — in-process lock provider.</summary>
-    public static readonly (int Min, int Max) DistributedLockInMemory = (3700, 3749); // moves to 30200-30249 in #4007 CA-2
+    public static readonly (int Min, int Max) DistributedLockInMemory = (30200, 30249); // moved from 3700-3749 in #4007 CA-2
 
     /// <summary>Encina.DistributedLock.Redis — Redis lock provider.</summary>
-    public static readonly (int Min, int Max) DistributedLockRedis = (3750, 3799); // moves to 30250-30299 in #4007 CA-2
+    public static readonly (int Min, int Max) DistributedLockRedis = (30250, 30299); // moved from 3750-3799 in #4007 CA-2
 
     /// <summary>Encina.DistributedLock.SqlServer — SQL Server lock provider.</summary>
-    public static readonly (int Min, int Max) DistributedLockSqlServer = (3800, 3849); // moves to 30300-30349 in #4007 CA-2
+    public static readonly (int Min, int Max) DistributedLockSqlServer = (30300, 30349); // moved from 3800-3849 in #4007 CA-2
 
     // ═══════════════════════════════════════════════════════════════════════
     // Transports, target extent 40000-40549 (#4007 TR-1, TR-2)
@@ -197,22 +197,22 @@ public static class EventIdRanges
     // ── TR-1 Message brokers and cloud queues ──────────────────────────────
 
     /// <summary>Encina.RabbitMQ — message transport.</summary>
-    public static readonly (int Min, int Max) RabbitMQ = (4100, 4149); // moves to 40000-40049 in #4007 TR-1
+    public static readonly (int Min, int Max) RabbitMQ = (40000, 40049); // moved from 4100-4149 in #4007 TR-1
 
     /// <summary>Encina.Kafka — message transport.</summary>
-    public static readonly (int Min, int Max) Kafka = (4150, 4199); // moves to 40050-40099 in #4007 TR-1
+    public static readonly (int Min, int Max) Kafka = (40050, 40099); // moved from 4150-4199 in #4007 TR-1
 
     /// <summary>Encina.NATS — message transport.</summary>
-    public static readonly (int Min, int Max) NATS = (4200, 4249); // moves to 40100-40149 in #4007 TR-1
+    public static readonly (int Min, int Max) NATS = (40100, 40149); // moved from 4200-4249 in #4007 TR-1
 
     /// <summary>Encina.MQTT — message transport.</summary>
-    public static readonly (int Min, int Max) MQTT = (4250, 4299); // moves to 40150-40199 in #4007 TR-1
+    public static readonly (int Min, int Max) MQTT = (40150, 40199); // moved from 4250-4299 in #4007 TR-1
 
     /// <summary>Encina.AzureServiceBus — message transport.</summary>
-    public static readonly (int Min, int Max) AzureServiceBus = (4300, 4349); // moves to 40200-40249 in #4007 TR-1
+    public static readonly (int Min, int Max) AzureServiceBus = (40200, 40249); // moved from 4300-4349 in #4007 TR-1
 
     /// <summary>Encina.AmazonSQS — message transport.</summary>
-    public static readonly (int Min, int Max) AmazonSQS = (4350, 4399); // moves to 40250-40299 in #4007 TR-1
+    public static readonly (int Min, int Max) AmazonSQS = (40250, 40299); // moved from 4350-4399 in #4007 TR-1
 
     // ── TR-2 Pub/sub, in-process and API transports ────────────────────────
 
@@ -241,10 +241,10 @@ public static class EventIdRanges
     public static readonly (int Min, int Max) Sanitization = (1, 99); // moves to 50000-50099 in #4007 SC-1
 
     /// <summary>Encina.Security.Audit — read audit operations.</summary>
-    public static readonly (int Min, int Max) SecurityAuditRead = (1700, 1799); // moves to 50100-50199 in #4007 SC-1
+    public static readonly (int Min, int Max) SecurityAuditRead = (50100, 50199); // moved from 1700-1799 in #4007 SC-1
 
     /// <summary>Encina.Security.Audit — audit pipeline and retention (read audit has <see cref="SecurityAuditRead"/>).</summary>
-    public static readonly (int Min, int Max) SecurityAudit = (5000, 5099); // moves to 50200-50299 in #4007 SC-1
+    public static readonly (int Min, int Max) SecurityAudit = (50200, 50299); // moved from 5000-5099 in #4007 SC-1
 
     /// <summary>Encina.Security — core authorization pipeline.</summary>
     public static readonly (int Min, int Max) Security = (8000, 8009); // moves to 50600-50649 in #4007 SC-1
@@ -255,7 +255,7 @@ public static class EventIdRanges
     // ── SC-2 Secrets ───────────────────────────────────────────────────────
 
     /// <summary>Encina.Security.Secrets — secret readers, injection, rotation, caching, failover and health checks.</summary>
-    public static readonly (int Min, int Max) SecuritySecrets = (5100, 5199); // moves to 50300-50399 in #4007 SC-2
+    public static readonly (int Min, int Max) SecuritySecrets = (50300, 50399); // moved from 5100-5199 in #4007 SC-2
 
     /// <summary>Encina.Security.Secrets.AzureKeyVault — Azure Key Vault secret provider.</summary>
     public static readonly (int Min, int Max) SecuritySecretsAzureKeyVault = (5200, 5249); // moves to 50400-50449 in #4007 SC-2

@@ -77,7 +77,7 @@ public sealed class AmazonSQSMessagePublisher : IAmazonSQSMessagePublisher
         {
             return Left<EncinaError, string>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.Create(
-                    "SQS_QUEUE_NOT_CONFIGURED",
+                    "SQS_QUEUE_NOT_CONFIGURED", ErrorCategory.Internal,
                     "Queue URL is not configured."));
         }
 
@@ -116,7 +116,7 @@ public sealed class AmazonSQSMessagePublisher : IAmazonSQSMessagePublisher
 
             return Left<EncinaError, string>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
-                    "SQS_SEND_FAILED",
+                    "SQS_SEND_FAILED", ErrorCategory.Internal,
                     ex,
                     $"Failed to send message of type {typeof(TMessage).Name} to queue."));
         }
@@ -138,7 +138,7 @@ public sealed class AmazonSQSMessagePublisher : IAmazonSQSMessagePublisher
         {
             return Left<EncinaError, string>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.Create(
-                    "SNS_TOPIC_NOT_CONFIGURED",
+                    "SNS_TOPIC_NOT_CONFIGURED", ErrorCategory.Internal,
                     "Topic ARN is not configured."));
         }
 
@@ -177,7 +177,7 @@ public sealed class AmazonSQSMessagePublisher : IAmazonSQSMessagePublisher
 
             return Left<EncinaError, string>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
-                    "SNS_PUBLISH_FAILED",
+                    "SNS_PUBLISH_FAILED", ErrorCategory.Internal,
                     ex,
                     $"Failed to publish message of type {typeof(TMessage).Name} to topic."));
         }
@@ -198,7 +198,7 @@ public sealed class AmazonSQSMessagePublisher : IAmazonSQSMessagePublisher
         {
             return Left<EncinaError, IReadOnlyList<string>>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.Create(
-                    "SQS_QUEUE_NOT_CONFIGURED",
+                    "SQS_QUEUE_NOT_CONFIGURED", ErrorCategory.Internal,
                     "Queue URL is not configured."));
         }
 
@@ -228,7 +228,7 @@ public sealed class AmazonSQSMessagePublisher : IAmazonSQSMessagePublisher
 
             return Left<EncinaError, IReadOnlyList<string>>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
-                    "SQS_BATCH_SEND_FAILED",
+                    "SQS_BATCH_SEND_FAILED", ErrorCategory.Internal,
                     ex,
                     $"Failed to send batch of messages of type {typeof(TMessage).Name}."));
         }
@@ -279,7 +279,7 @@ public sealed class AmazonSQSMessagePublisher : IAmazonSQSMessagePublisher
         {
             return Left<EncinaError, string>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.Create(
-                    "SQS_QUEUE_NOT_CONFIGURED",
+                    "SQS_QUEUE_NOT_CONFIGURED", ErrorCategory.Internal,
                     "Queue URL is not configured."));
         }
 
@@ -289,7 +289,7 @@ public sealed class AmazonSQSMessagePublisher : IAmazonSQSMessagePublisher
         {
             return Left<EncinaError, string>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.Create(
-                    "SQS_INVALID_DEDUPLICATION_ID",
+                    "SQS_INVALID_DEDUPLICATION_ID", ErrorCategory.Validation,
                     $"A FIFO deduplication id must be 1 to {MaxDeduplicationIdLength} printable ASCII characters without spaces."));
         }
 
@@ -330,7 +330,7 @@ public sealed class AmazonSQSMessagePublisher : IAmazonSQSMessagePublisher
 
             return Left<EncinaError, string>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
-                    "SQS_FIFO_SEND_FAILED",
+                    "SQS_FIFO_SEND_FAILED", ErrorCategory.Internal,
                     ex,
                     $"Failed to send FIFO message of type {typeof(TMessage).Name}."));
         }

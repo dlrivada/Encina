@@ -18,7 +18,7 @@ public class AggregateTestBaseGuardTests
             var spec = new TestAggregateSpec();
 
             Should.Throw<ArgumentNullException>(() =>
-                spec.CallGiven(null!));
+                spec.CallGiven(null!)).ParamName.ShouldBe("events");
         }
     }
 
@@ -31,7 +31,7 @@ public class AggregateTestBaseGuardTests
             spec.CallGivenEmpty();
 
             Should.Throw<ArgumentNullException>(() =>
-                spec.CallWhen((Action<TestAggregate>)null!));
+                spec.CallWhen((Action<TestAggregate>)null!)).ParamName.ShouldBe("action");
         }
 
         [Fact]
@@ -52,8 +52,9 @@ public class AggregateTestBaseGuardTests
             var spec = new TestAggregateSpec();
             spec.CallGivenEmpty();
 
-            await Should.ThrowAsync<ArgumentNullException>(async () =>
+            var ex = await Should.ThrowAsync<ArgumentNullException>(async () =>
                 await spec.CallWhenAsync(null!));
+            ex.ParamName.ShouldBe("action");
         }
 
         [Fact]
@@ -76,7 +77,7 @@ public class AggregateTestBaseGuardTests
             spec.CallWhen(a => a.RaiseTestEvent());
 
             Should.Throw<ArgumentNullException>(() =>
-                spec.CallThenWithValidator<TestEvent>(null!));
+                spec.CallThenWithValidator<TestEvent>(null!)).ParamName.ShouldBe("validator");
         }
 
         [Fact]
@@ -87,7 +88,7 @@ public class AggregateTestBaseGuardTests
             spec.CallWhen(a => a.RaiseTestEvent());
 
             Should.Throw<ArgumentNullException>(() =>
-                spec.CallThenEvents(null!));
+                spec.CallThenEvents(null!)).ParamName.ShouldBe("expectedEventTypes");
         }
 
         [Fact]
@@ -98,7 +99,7 @@ public class AggregateTestBaseGuardTests
             spec.CallWhen(a => a.RaiseTestEvent());
 
             Should.Throw<ArgumentNullException>(() =>
-                spec.CallThenState(null!));
+                spec.CallThenState(null!)).ParamName.ShouldBe("stateValidator");
         }
 
         [Fact]
@@ -109,7 +110,7 @@ public class AggregateTestBaseGuardTests
             spec.CallWhen(_ => throw new InvalidOperationException("test"));
 
             Should.Throw<ArgumentNullException>(() =>
-                spec.CallThenThrowsWithValidator<InvalidOperationException>(null!));
+                spec.CallThenThrowsWithValidator<InvalidOperationException>(null!)).ParamName.ShouldBe("validator");
         }
     }
 

@@ -48,8 +48,8 @@ internal sealed partial class AzureKeyVaultOptionsValidator : IValidateOptions<A
         return ValidateOptionsResult.Success;
     }
 
-    /// <summary>Event ID 2494 (see EventIdRanges.MessagingEncryption).</summary>
-    [LoggerMessage(EventId = 2494, Level = LogLevel.Warning,
+    /// <summary>Event ID 11244 (see EventIdRanges.MessagingEncryption).</summary>
+    [LoggerMessage(EventId = 11244, Level = LogLevel.Warning,
         Message = "AzureKeyVaultOptions '{OptionsName}' relaxes endpoint validation (AllowInsecureHttp={AllowInsecureHttp}, AllowLocalEndpoints={AllowLocalEndpoints}); use only for local development")]
     private static partial void EndpointValidationRelaxed(ILogger logger, string optionsName, bool allowInsecureHttp, bool allowLocalEndpoints);
 }

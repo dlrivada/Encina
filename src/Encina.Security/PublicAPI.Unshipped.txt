@@ -60,12 +60,12 @@ Encina.Security.SecurityContext.User.get -> System.Security.Claims.ClaimsPrincip
 Encina.Security.SecurityContext.UserId.get -> string?
 static Encina.Security.SecurityContext.Anonymous.get -> Encina.Security.SecurityContext!
 Encina.Security.SecurityErrors
-static Encina.Security.SecurityErrors.ClaimMissing(System.Type! requestType, string! claimType, string? claimValue, string? userId) -> Encina.EncinaError
-static Encina.Security.SecurityErrors.InsufficientRoles(System.Type! requestType, System.Collections.Generic.IEnumerable<string!>! requiredRoles, string? userId, bool requireAll = false) -> Encina.EncinaError
-static Encina.Security.SecurityErrors.MissingContext(System.Type! requestType) -> Encina.EncinaError
-static Encina.Security.SecurityErrors.NotOwner(System.Type! requestType, string! ownerProperty, string? userId) -> Encina.EncinaError
-static Encina.Security.SecurityErrors.PermissionDenied(System.Type! requestType, System.Collections.Generic.IEnumerable<string!>! requiredPermissions, string? userId, bool requireAll = false) -> Encina.EncinaError
-static Encina.Security.SecurityErrors.Unauthenticated(System.Type! requestType) -> Encina.EncinaError
+static Encina.Security.SecurityErrors.ClaimMissing(System.Type! requestType, string! claimType, string? claimValue, string? userId) -> Encina.EncinaError!
+static Encina.Security.SecurityErrors.InsufficientRoles(System.Type! requestType, System.Collections.Generic.IEnumerable<string!>! requiredRoles, string? userId, bool requireAll = false) -> Encina.EncinaError!
+static Encina.Security.SecurityErrors.MissingContext(System.Type! requestType) -> Encina.EncinaError!
+static Encina.Security.SecurityErrors.NotOwner(System.Type! requestType, string! ownerProperty, string? userId) -> Encina.EncinaError!
+static Encina.Security.SecurityErrors.PermissionDenied(System.Type! requestType, System.Collections.Generic.IEnumerable<string!>! requiredPermissions, string? userId, bool requireAll = false) -> Encina.EncinaError!
+static Encina.Security.SecurityErrors.Unauthenticated(System.Type! requestType) -> Encina.EncinaError!
 Encina.Security.Health.SecurityHealthCheck
 Encina.Security.Health.SecurityHealthCheck.SecurityHealthCheck(System.IServiceProvider! serviceProvider) -> void
 Encina.Security.Health.SecurityHealthCheck.CheckHealthAsync(Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckResult>!
@@ -88,6 +88,6 @@ Encina.Security.SecurityOptions.UserIdClaimType.get -> string!
 Encina.Security.SecurityOptions.UserIdClaimType.set -> void
 Encina.Security.SecurityPipelineBehavior<TRequest, TResponse>
 Encina.Security.SecurityPipelineBehavior<TRequest, TResponse>.SecurityPipelineBehavior(Encina.Security.ISecurityContextAccessor! securityContextAccessor, Encina.Security.IPermissionEvaluator! permissionEvaluator, Encina.Security.IResourceOwnershipEvaluator! ownershipEvaluator, Microsoft.Extensions.Options.IOptions<Encina.Security.SecurityOptions!>! options, Microsoft.Extensions.Logging.ILogger<Encina.Security.SecurityPipelineBehavior<TRequest, TResponse>!>! logger) -> void
-Encina.Security.SecurityPipelineBehavior<TRequest, TResponse>.Handle(TRequest request, Encina.IRequestContext! context, Encina.RequestHandlerCallback<TResponse>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError, TResponse>>
+Encina.Security.SecurityPipelineBehavior<TRequest, TResponse>.Handle(TRequest request, Encina.IRequestContext! context, Encina.RequestHandlerCallback<TResponse>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TResponse>>
 Encina.Security.ServiceCollectionExtensions
 static Encina.Security.ServiceCollectionExtensions.AddEncinaSecurity(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Encina.Security.SecurityOptions!>? configure = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!

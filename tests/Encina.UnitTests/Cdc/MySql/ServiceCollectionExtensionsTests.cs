@@ -290,7 +290,7 @@ public sealed class ServiceCollectionExtensionsTests
         _ = provider.GetRequiredService<IOptions<MySqlCdcOptions>>().Value;
         _ = provider.GetRequiredService<IOptionsMonitor<MySqlCdcOptions>>().CurrentValue;
 
-        logger.Count(5400, LogLevel.Warning).ShouldBe(1);
+        logger.Count(12000, LogLevel.Warning).ShouldBe(1);
     }
 
     #endregion

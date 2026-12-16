@@ -1,0 +1,1 @@
+- **The repository now targets .NET 11 with C# 15** (#4278). `Directory.Build.props` sets `net11.0` and LangVersion 15.0, and `global.json` pins SDK 11.0.100. A temporary NoWarn NU1510 stays in `Directory.Build.props` until the redundant package references are removed (#4324).

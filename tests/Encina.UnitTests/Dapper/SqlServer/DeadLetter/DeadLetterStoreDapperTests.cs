@@ -1,21 +1,26 @@
 using System.Data;
 using System.Data.Common;
+using System.Text.RegularExpressions;
 using Encina.Dapper.MySQL.TypeHandlers;
 using Encina.Dapper.SqlServer.DeadLetter;
 using Encina.Messaging.DeadLetter;
 using Encina.Testing.Shouldly;
+using Encina.UnitTests.Security.Audit.Relational;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Time.Testing;
+using static Encina.UnitTests.Messaging.DeadLetter.DeadLetterStoreAssertions;
 
 namespace Encina.UnitTests.Dapper.SqlServer.DeadLetter;
 
 /// <summary>
 /// Unit tests for the Dapper SQL Server <see cref="DeadLetterStoreDapper"/> (#2879).
+/// Argument checks are covered by the dead letter store guard tests.
 /// </summary>
 /// <remarks>
 /// SQLite in-memory is only a relational stand-in that runs the statements the store shares with SQLite;
-/// no provider claim is made. SQL Server only constructs (the <c>OFFSET ... FETCH</c> page, error numbers
-/// 2627 and 2601) are covered by the integration tests.
+/// no provider claim is made. The <c>OFFSET ... FETCH</c> page is asserted on a recording connection
+/// (SQL text, parameters and row mapping); whether SQL Server accepts it, and its error numbers 2627 and
+/// 2601, are covered by the integration tests.
 /// </remarks>
 public sealed class DeadLetterStoreDapperTests : IAsyncDisposable
 {
@@ -33,21 +38,18 @@ public sealed class DeadLetterStoreDapperTests : IAsyncDisposable
 
     public static IEnumerable<object[]> FailingOperations() =>
     [
-        [(Func<DeadLetterStoreDapper, Task<string>>)(s => Code(s.AddAsync(NewMessage()))), DeadLetterErrorCodes.StoreFailed],
-        [(Func<DeadLetterStoreDapper, Task<string>>)(s => Code(s.GetAsync(Guid.NewGuid()))), DeadLetterErrorCodes.GetFailed],
-        [(Func<DeadLetterStoreDapper, Task<string>>)(s => Code(s.GetCountAsync())), DeadLetterErrorCodes.QueryFailed],
-        [(Func<DeadLetterStoreDapper, Task<string>>)(s => Code(s.GetMessagesAsync())), DeadLetterErrorCodes.QueryFailed],
-        [(Func<DeadLetterStoreDapper, Task<string>>)(s => Code(s.TryClaimForReplayAsync(Guid.NewGuid(), Start))), DeadLetterErrorCodes.ClaimFailed],
-        [(Func<DeadLetterStoreDapper, Task<string>>)(s => Code(s.MarkAsReplayedAsync(Guid.NewGuid(), "ok"))), DeadLetterErrorCodes.MarkReplayedFailed],
-        [(Func<DeadLetterStoreDapper, Task<string>>)(s => Code(s.DeleteAsync(Guid.NewGuid()))), DeadLetterErrorCodes.DeleteFailed],
-        [(Func<DeadLetterStoreDapper, Task<string>>)(s => Code(s.DeleteManyAsync(new DeadLetterFilter()))), DeadLetterErrorCodes.DeleteFailed],
-        [(Func<DeadLetterStoreDapper, Task<string>>)(s => Code(s.DeleteExpiredAsync())), DeadLetterErrorCodes.CleanupFailed],
+        [(Func<DeadLetterStoreDapper, Task<string>>)(s => LeftCode(s.AddAsync(NewMessage()))), DeadLetterErrorCodes.StoreFailed],
+        [(Func<DeadLetterStoreDapper, Task<string>>)(s => LeftCode(s.GetAsync(Guid.NewGuid()))), DeadLetterErrorCodes.GetFailed],
+        [(Func<DeadLetterStoreDapper, Task<string>>)(s => LeftCode(s.GetCountAsync())), DeadLetterErrorCodes.QueryFailed],
+        [(Func<DeadLetterStoreDapper, Task<string>>)(s => LeftCode(s.GetMessagesAsync())), DeadLetterErrorCodes.QueryFailed],
+        [(Func<DeadLetterStoreDapper, Task<string>>)(s => LeftCode(s.TryClaimForReplayAsync(Guid.NewGuid(), Start))), DeadLetterErrorCodes.ClaimFailed],
+        [(Func<DeadLetterStoreDapper, Task<string>>)(s => LeftCode(s.MarkAsReplayedAsync(Guid.NewGuid(), "ok"))), DeadLetterErrorCodes.MarkReplayedFailed],
+        [(Func<DeadLetterStoreDapper, Task<string>>)(s => LeftCode(s.DeleteAsync(Guid.NewGuid()))), DeadLetterErrorCodes.DeleteFailed],
+        [(Func<DeadLetterStoreDapper, Task<string>>)(s => LeftCode(s.DeleteManyAsync(new DeadLetterFilter()))), DeadLetterErrorCodes.DeleteFailed],
+        [(Func<DeadLetterStoreDapper, Task<string>>)(s => LeftCode(s.DeleteExpiredAsync())), DeadLetterErrorCodes.CleanupFailed],
     ];
 
     public async ValueTask DisposeAsync() => await _connection.DisposeAsync();
-
-    private static async Task<string> Code<T>(Task<Either<EncinaError, T>> task) =>
-        (await task).Match(_ => string.Empty, error => error.GetCode().IfNone(string.Empty));
 
     private async Task<DeadLetterStoreDapper> CreateStoreAsync()
     {
@@ -83,72 +85,12 @@ public sealed class DeadLetterStoreDapperTests : IAsyncDisposable
         ExpiresAtUtc = expiresAtUtc
     };
 
-    private static IDeadLetterMessage Stored(Either<EncinaError, Option<IDeadLetterMessage>> result) =>
-        result.ShouldBeRight().IfNone(() => throw new InvalidOperationException("The message was not found."));
-
     private static DbConnection FailingOpenConnection()
     {
         var connection = Substitute.For<DbConnection>();
         connection.OpenAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException(new InvalidOperationException("boom")));
         return connection;
     }
-
-    #region Constructor
-
-    [Fact]
-    public void Constructor_NullConnection_ThrowsArgumentNullException()
-    {
-        var ex = Should.Throw<ArgumentNullException>(() => new DeadLetterStoreDapper(null!));
-
-        ex.ParamName.ShouldBe("connection");
-    }
-
-    [Fact]
-    public void Constructor_ConnectionNotDerivedFromDbConnection_ThrowsArgumentException()
-    {
-        var ex = Should.Throw<ArgumentException>(() => new DeadLetterStoreDapper(Substitute.For<IDbConnection>()));
-
-        ex.ParamName.ShouldBe("connection");
-    }
-
-    [Fact]
-    public void Constructor_InvalidTableName_ThrowsArgumentException()
-    {
-        Should.Throw<ArgumentException>(() => new DeadLetterStoreDapper(_connection, "Bad;Table"));
-    }
-
-    #endregion
-
-    #region Argument checks
-
-    [Fact]
-    public async Task Operations_InvalidArguments_Throw()
-    {
-        var store = await CreateStoreAsync();
-
-        await Should.ThrowAsync<ArgumentNullException>(() => store.AddAsync(null!));
-        await Should.ThrowAsync<ArgumentException>(() => store.AddAsync(NewMessage(sourceMessageId: "")));
-        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => store.GetAsync(Guid.Empty));
-        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => store.TryClaimForReplayAsync(Guid.Empty, Start));
-        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => store.MarkAsReplayedAsync(Guid.Empty, "ok"));
-        await Should.ThrowAsync<ArgumentException>(() => store.MarkAsReplayedAsync(Guid.NewGuid(), " "));
-        await Should.ThrowAsync<ArgumentNullException>(() => store.MarkAsReplayedAsync(Guid.NewGuid(), null!));
-        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => store.DeleteAsync(Guid.Empty));
-        await Should.ThrowAsync<ArgumentNullException>(() => store.DeleteManyAsync(null!));
-    }
-
-    [Theory]
-    [InlineData(-1, 10)]
-    [InlineData(0, 0)]
-    [InlineData(0, DeadLetterStoreLimits.MaxPageSize + 1)]
-    public async Task GetMessagesAsync_OutOfRangePaging_ThrowsArgumentOutOfRangeException(int skip, int take)
-    {
-        var store = await CreateStoreAsync();
-
-        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => store.GetMessagesAsync(skip: skip, take: take));
-    }
-
-    #endregion
 
     #region Failures
 
@@ -178,18 +120,6 @@ public sealed class DeadLetterStoreDapperTests : IAsyncDisposable
         await store.AddAsync(NewMessage());
 
         (await store.AddAsync(NewMessage())).ShouldBeErrorWithCode(DeadLetterErrorCodes.StoreFailed);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task GetMessagesAsync_OnTheStandIn_ReturnsQueryFailedBecauseOffsetFetchIsSqlServerOnly(bool newestFirst)
-    {
-        var store = await CreateStoreAsync();
-
-        var result = await store.GetMessagesAsync(new DeadLetterFilter { SourcePattern = "outbox" }, 0, 10, newestFirst);
-
-        result.ShouldBeErrorWithCode(DeadLetterErrorCodes.QueryFailed);
     }
 
     [Fact]
@@ -276,6 +206,122 @@ public sealed class DeadLetterStoreDapperTests : IAsyncDisposable
         await store.MarkAsReplayedAsync(replayed.Id, "success");
 
         (await store.GetCountAsync(new DeadLetterFilter { ExcludeReplayed = false })).ShouldBeRight().ShouldBe(1);
+    }
+
+    #endregion
+
+    #region Paging (recording command)
+
+    private const string SelectList =
+        "Id, RequestType, RequestContent, ErrorCode, ExceptionType, ExceptionStackTrace, CorrelationId, " +
+        "SourcePattern, SourceMessageId, TenantId, TotalRetryAttempts, FirstFailedAtUtc, DeadLetteredAtUtc, " +
+        "ExpiresAtUtc, ReplayClaimedAtUtc, ReplayedAtUtc, ReplayResult";
+
+    private static string Flatten(string sql) => Regex.Replace(sql, @"\s+", " ").Trim();
+
+    [Theory]
+    [InlineData(false, "ASC")]
+    [InlineData(true, "DESC")]
+    public async Task GetMessagesAsync_WithFilter_SendsOrderedOffsetFetchPage(bool newestFirst, string direction)
+    {
+        var connection = new RecordingDbConnection();
+        var store = new DeadLetterStoreDapper(connection);
+
+        var result = await store.GetMessagesAsync(new DeadLetterFilter { SourcePattern = "outbox" }, 20, 10, newestFirst);
+
+        result.ShouldBeRight().ShouldBeEmpty();
+        var command = connection.Executed.ShouldHaveSingleItem();
+        Flatten(command.CommandText).ShouldBe(
+            $"SELECT {SelectList} FROM DeadLetterMessages WHERE SourcePattern = @SourcePattern " +
+            $"ORDER BY DeadLetteredAtUtc {direction}, Id {direction} OFFSET @Skip ROWS FETCH NEXT @Take ROWS ONLY");
+        command.Parameters.ToDictionary(p => p.Name, p => p.Value).ShouldBe(
+            new Dictionary<string, object?> { ["SourcePattern"] = "outbox", ["Skip"] = 20, ["Take"] = 10 },
+            ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task GetMessagesAsync_WithoutArguments_SendsTheFirstPageWithoutAWhereClause()
+    {
+        var connection = new RecordingDbConnection();
+        var store = new DeadLetterStoreDapper(connection, "dbo.DeadLetters");
+
+        (await store.GetMessagesAsync()).ShouldBeRight();
+
+        var command = connection.Executed.ShouldHaveSingleItem();
+        Flatten(command.CommandText).ShouldBe(
+            $"SELECT {SelectList} FROM dbo.DeadLetters " +
+            "ORDER BY DeadLetteredAtUtc ASC, Id ASC OFFSET @Skip ROWS FETCH NEXT @Take ROWS ONLY");
+        command.Parameters.ToDictionary(p => p.Name, p => p.Value).ShouldBe(
+            new Dictionary<string, object?> { ["Skip"] = 0, ["Take"] = 100 },
+            ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task GetMessagesAsync_MapsEveryColumnInReaderOrderAndMarksInstantsAsUtc()
+    {
+        var first = NewMessage("first", expiresAtUtc: Start.AddDays(1));
+        first.ExceptionStackTrace = "at Orders";
+        first.ReplayClaimedAtUtc = Start.AddMinutes(1);
+        first.ReplayedAtUtc = Start.AddMinutes(2);
+        first.ReplayResult = "success";
+        var second = NewMessage("second");
+        var connection = new RecordingDbConnection { ReaderRows = ReaderTable(first, second) };
+        var store = new DeadLetterStoreDapper(connection);
+
+        var page = (await store.GetMessagesAsync()).ShouldBeRight().ToList();
+
+        page.Select(m => m.SourceMessageId).ShouldBe(["first", "second"]);
+        var mapped = page[0];
+        mapped.Id.ShouldBe(first.Id);
+        (mapped.RequestType, mapped.RequestContent, mapped.ErrorCode).ShouldBe(("Orders.PlaceOrder", "{}", "orders.failed"));
+        (mapped.ExceptionType, mapped.ExceptionStackTrace, mapped.CorrelationId)
+            .ShouldBe(("System.InvalidOperationException", "at Orders", "corr-1"));
+        (mapped.SourcePattern, mapped.TenantId, mapped.TotalRetryAttempts).ShouldBe(("outbox", "tenant-1", 3));
+        mapped.FirstFailedAtUtc.ShouldBe(Start.AddHours(-2));
+        mapped.DeadLetteredAtUtc.ShouldBe(Start.AddHours(-1));
+        mapped.ExpiresAtUtc.ShouldBe(Start.AddDays(1));
+        mapped.ReplayClaimedAtUtc.ShouldBe(Start.AddMinutes(1));
+        mapped.ReplayedAtUtc.ShouldBe(Start.AddMinutes(2));
+        mapped.ReplayResult.ShouldBe("success");
+        new[]
+        {
+            mapped.FirstFailedAtUtc, mapped.DeadLetteredAtUtc, mapped.ExpiresAtUtc!.Value,
+            mapped.ReplayClaimedAtUtc!.Value, mapped.ReplayedAtUtc!.Value
+        }.ShouldAllBe(instant => instant.Kind == DateTimeKind.Utc);
+        (page[1].ExpiresAtUtc, page[1].ReplayClaimedAtUtc, page[1].ReplayedAtUtc).ShouldBe((null, null, null));
+    }
+
+    // SQL Server returns DATETIME2 values with Kind.Unspecified, so the stand-in rows carry that kind.
+    private static DataTable ReaderTable(params DeadLetterMessage[] messages)
+    {
+        var table = new DataTable();
+        table.Columns.Add("Id", typeof(Guid));
+        foreach (var name in new[] { "RequestType", "RequestContent", "ErrorCode", "ExceptionType", "ExceptionStackTrace", "CorrelationId", "SourcePattern", "SourceMessageId", "TenantId" })
+        {
+            table.Columns.Add(name, typeof(string));
+        }
+
+        table.Columns.Add("TotalRetryAttempts", typeof(int));
+        foreach (var name in new[] { "FirstFailedAtUtc", "DeadLetteredAtUtc", "ExpiresAtUtc", "ReplayClaimedAtUtc", "ReplayedAtUtc" })
+        {
+            table.Columns.Add(new DataColumn(name, typeof(DateTime)) { DateTimeMode = DataSetDateTime.Unspecified });
+        }
+
+        table.Columns.Add("ReplayResult", typeof(string));
+
+        static object Instant(DateTime? value) =>
+            value is { } instant ? DateTime.SpecifyKind(instant, DateTimeKind.Unspecified) : DBNull.Value;
+
+        foreach (var m in messages)
+        {
+            table.Rows.Add(
+                m.Id, m.RequestType, m.RequestContent, m.ErrorCode, m.ExceptionType, m.ExceptionStackTrace, m.CorrelationId,
+                m.SourcePattern, m.SourceMessageId, m.TenantId, m.TotalRetryAttempts, Instant(m.FirstFailedAtUtc),
+                Instant(m.DeadLetteredAtUtc), Instant(m.ExpiresAtUtc), Instant(m.ReplayClaimedAtUtc),
+                Instant(m.ReplayedAtUtc), m.ReplayResult);
+        }
+
+        return table;
     }
 
     #endregion

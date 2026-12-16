@@ -21,7 +21,6 @@ The event-sourced consent system has fundamentally different performance charact
 Meaningful load tests for the event-sourced consent system require:
 - A running PostgreSQL instance with Marten configured
 - Proper projection setup (inline or async)
-- Cache layer configuration (ICacheProvider)
 - These are integration-level concerns, not unit-level load tests
 
 ### 3. Adequate Coverage from Other Test Types
@@ -37,7 +36,6 @@ When Marten integration test infrastructure is mature, create load tests that:
 1. Use a real PostgreSQL instance (Docker/Testcontainers)
 2. Test `IConsentService.GrantConsentAsync` under concurrent load
 3. Measure `IConsentValidator.ValidateAsync` latency with projected read models
-4. Benchmark cache hit/miss ratios under realistic workloads
 
 These tests should live in `tests/Encina.LoadTests/Compliance/Consent/` and use the
 `[Collection("Marten-PostgreSQL")]` fixture when available.

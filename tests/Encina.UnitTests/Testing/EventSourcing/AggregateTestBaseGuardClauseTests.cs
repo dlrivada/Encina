@@ -6,26 +6,12 @@ using Shouldly;
 namespace Encina.UnitTests.Testing.EventSourcing;
 
 /// <summary>
-/// Guard clause tests for <see cref="AggregateTestBase{TAggregate,TId}"/>.
-/// Verifies that all public methods properly validate their arguments.
+/// State-order checks for <see cref="AggregateTestBase{TAggregate,TId}"/> (Given before When, When before Then).
+/// The argument checks are covered in <c>Encina.GuardTests</c>.
 /// </summary>
 public sealed class AggregateTestBaseGuardClauseTests
 {
-    #region Given Guard Clauses
-
-    [Fact]
-    public void Given_WithNullEvents_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        var test = new GuardTestOrderAggregate();
-
-        // Act
-        var act = () => test.TestGiven(null!);
-
-        // Assert
-        var ex = Should.Throw<ArgumentNullException>(act);
-        ex.ParamName.ShouldBe("events");
-    }
+    #region Given
 
     [Fact]
     public void Given_WithEmptyEvents_ShouldNotThrow()
@@ -42,22 +28,7 @@ public sealed class AggregateTestBaseGuardClauseTests
 
     #endregion
 
-    #region When Guard Clauses
-
-    [Fact]
-    public void When_WithNullAction_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        var test = new GuardTestOrderAggregate();
-        test.TestGivenEmpty();
-
-        // Act
-        var act = () => test.TestWhen(null!);
-
-        // Assert
-        var ex = Should.Throw<ArgumentNullException>(act);
-        ex.ParamName.ShouldBe("action");
-    }
+    #region When
 
     [Fact]
     public void When_WithoutPriorGiven_ShouldThrowInvalidOperationException()
@@ -71,25 +42,6 @@ public sealed class AggregateTestBaseGuardClauseTests
         // Assert
         var ex = Should.Throw<InvalidOperationException>(act);
         ex.Message.ShouldContain("Given()");
-    }
-
-    #endregion
-
-    #region WhenAsync Guard Clauses
-
-    [Fact]
-    public async Task WhenAsync_WithNullAction_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        var test = new GuardTestOrderAggregate();
-        test.TestGivenEmpty();
-
-        // Act
-        Func<Task> act = () => test.TestWhenAsync(null!);
-
-        // Assert
-        var ex = await Should.ThrowAsync<ArgumentNullException>(act);
-        ex.ParamName.ShouldBe("action");
     }
 
     [Fact]
@@ -108,7 +60,7 @@ public sealed class AggregateTestBaseGuardClauseTests
 
     #endregion
 
-    #region Then Guard Clauses
+    #region Then
 
     [Fact]
     public void Then_WithoutPriorWhen_ShouldThrowInvalidOperationException()
@@ -126,42 +78,6 @@ public sealed class AggregateTestBaseGuardClauseTests
     }
 
     [Fact]
-    public void Then_WithValidator_NullValidator_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        var test = new GuardTestOrderAggregate();
-        test.TestGivenEmpty();
-        test.TestWhen(order => order.Create(Guid.NewGuid(), "Customer"));
-
-        // Act
-        var act = () => test.TestThen<OrderCreated>(null!);
-
-        // Assert
-        var ex = Should.Throw<ArgumentNullException>(act);
-        ex.ParamName.ShouldBe("validator");
-    }
-
-    #endregion
-
-    #region ThenEvents Guard Clauses
-
-    [Fact]
-    public void ThenEvents_WithNullEventTypes_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        var test = new GuardTestOrderAggregate();
-        test.TestGivenEmpty();
-        test.TestWhen(order => order.Create(Guid.NewGuid(), "Customer"));
-
-        // Act
-        var act = () => test.TestThenEvents(null!);
-
-        // Assert
-        var ex = Should.Throw<ArgumentNullException>(act);
-        ex.ParamName.ShouldBe("expectedEventTypes");
-    }
-
-    [Fact]
     public void ThenEvents_WithoutPriorWhen_ShouldThrowInvalidOperationException()
     {
         // Arrange
@@ -176,10 +92,6 @@ public sealed class AggregateTestBaseGuardClauseTests
         ex.Message.ShouldContain("When()");
     }
 
-    #endregion
-
-    #region ThenNoEvents Guard Clauses
-
     [Fact]
     public void ThenNoEvents_WithoutPriorWhen_ShouldThrowInvalidOperationException()
     {
@@ -193,26 +105,6 @@ public sealed class AggregateTestBaseGuardClauseTests
         // Assert
         var ex = Should.Throw<InvalidOperationException>(act);
         ex.Message.ShouldContain("When()");
-    }
-
-    #endregion
-
-    #region ThenState Guard Clauses
-
-    [Fact]
-    public void ThenState_WithNullValidator_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        var test = new GuardTestOrderAggregate();
-        test.TestGivenEmpty();
-        test.TestWhen(order => { });
-
-        // Act
-        var act = () => test.TestThenState(null!);
-
-        // Assert
-        var ex = Should.Throw<ArgumentNullException>(act);
-        ex.ParamName.ShouldBe("stateValidator");
     }
 
     [Fact]
@@ -232,7 +124,7 @@ public sealed class AggregateTestBaseGuardClauseTests
 
     #endregion
 
-    #region ThenThrows Guard Clauses
+    #region ThenThrows
 
     [Fact]
     public void ThenThrows_WithoutPriorWhen_ShouldThrowInvalidOperationException()
@@ -265,25 +157,9 @@ public sealed class AggregateTestBaseGuardClauseTests
         ex.Message.ShouldContain("no exception was thrown");
     }
 
-    [Fact]
-    public void ThenThrows_WithValidator_NullValidator_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        var test = new GuardTestOrderAggregate();
-        test.TestGivenEmpty();
-        test.TestWhen(order => throw new InvalidOperationException());
-
-        // Act
-        var act = () => test.TestThenThrows<InvalidOperationException>(null!);
-
-        // Assert
-        var ex = Should.Throw<ArgumentNullException>(act);
-        ex.ParamName.ShouldBe("validator");
-    }
-
     #endregion
 
-    #region GetUncommittedEvents Guard Clauses
+    #region Accessors
 
     [Fact]
     public void GetUncommittedEvents_WithoutPriorWhen_ShouldThrowInvalidOperationException()
@@ -299,10 +175,6 @@ public sealed class AggregateTestBaseGuardClauseTests
         var ex = Should.Throw<InvalidOperationException>(act);
         ex.Message.ShouldContain("When()");
     }
-
-    #endregion
-
-    #region Aggregate Property Guard Clauses
 
     [Fact]
     public void Aggregate_WithoutPriorWhen_ShouldThrowInvalidOperationException()
@@ -330,32 +202,19 @@ public sealed class AggregateTestBaseGuardClauseTests
         public void TestWhen(Action<TestAggregate> action) => When(action);
         public Task TestWhenAsync(Func<TestAggregate, Task> action) => WhenAsync(action);
         public TEvent TestThen<TEvent>() where TEvent : class => Then<TEvent>();
-        public TEvent TestThen<TEvent>(Action<TEvent> validator) where TEvent : class => Then(validator);
         public void TestThenEvents(params Type[] eventTypes) => ThenEvents(eventTypes);
         public void TestThenNoEvents() => ThenNoEvents();
         public void TestThenState(Action<TestAggregate> validator) => ThenState(validator);
         public TException TestThenThrows<TException>() where TException : Exception => ThenThrows<TException>();
-        public TException TestThenThrows<TException>(Action<TException> validator) where TException : Exception => ThenThrows(validator);
         public IReadOnlyList<object> GetTestUncommittedEvents() => GetUncommittedEvents();
         public TestAggregate GetTestAggregate() => Aggregate;
     }
 
     private sealed class TestAggregate : AggregateBase<Guid>
     {
-        public string? CustomerId { get; private set; }
-
-        public void Create(Guid orderId, string customerId)
-        {
-            RaiseEvent(new OrderCreated(orderId, customerId));
-        }
-
         protected override void Apply(object domainEvent)
         {
-            if (domainEvent is OrderCreated created)
-            {
-                Id = created.OrderId;
-                CustomerId = created.CustomerId;
-            }
+            // No state: the remaining tests never raise or replay an event
         }
     }
 

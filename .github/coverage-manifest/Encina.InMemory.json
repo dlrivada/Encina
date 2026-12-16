@@ -25,9 +25,17 @@
       "reason": "Interfaces have no implementation to test"
     },
     "InMemoryMessageBus.cs": {
-      "defaultTests": [],
+      "defaultTests": [
+        "unit"
+      ],
       "defaultRule": "*.cs",
-      "reason": "Interface — no implementation"
+      "reason": "Message bus implementation: synchronous publishing, queued processing by background workers and failure paths, testable with a FakeLogger",
+      "targets": {
+        "unit": 80
+      },
+      "justifications": {
+        "unit": "Unit tests drive synchronous publish, queued delivery on workers and the failure paths; the worker-loop and disposal races are not deterministically reachable, so the target stays below full coverage."
+      }
     },
     "Log.cs": {
       "defaultTests": [],

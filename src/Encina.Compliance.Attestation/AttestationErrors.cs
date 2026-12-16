@@ -49,6 +49,7 @@ public static class AttestationErrors
     public static EncinaError VerificationFailed(Guid recordId, string provider, string reason) =>
         EncinaErrors.Create(
             code: VerificationFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Attestation verification failed for record '{recordId}' (provider: {provider}): {reason}",
             details: new Dictionary<string, object?>
             {
@@ -66,6 +67,7 @@ public static class AttestationErrors
     public static EncinaError ProviderUnavailable(string provider, string reason) =>
         EncinaErrors.Create(
             code: ProviderUnavailableCode,
+            category: ErrorCategory.Internal,
             message: $"Attestation provider '{provider}' is unavailable: {reason}",
             details: new Dictionary<string, object?>
             {
@@ -82,6 +84,7 @@ public static class AttestationErrors
     public static EncinaError ContentHashMismatch(Guid recordId, string provider) =>
         EncinaErrors.Create(
             code: ContentHashMismatchCode,
+            category: ErrorCategory.Internal,
             message: $"Content hash mismatch for record '{recordId}' (provider: {provider}). "
                 + "The audit record may have been tampered with after attestation.",
             details: new Dictionary<string, object?>
@@ -99,6 +102,7 @@ public static class AttestationErrors
     public static EncinaError ChainIntegrityBroken(string provider, int brokenAtIndex) =>
         EncinaErrors.Create(
             code: ChainIntegrityBrokenCode,
+            category: ErrorCategory.Internal,
             message: $"Hash chain integrity broken at index {brokenAtIndex} (provider: {provider}). "
                 + "One or more chain entries may have been tampered with.",
             details: new Dictionary<string, object?>
@@ -117,6 +121,7 @@ public static class AttestationErrors
     public static EncinaError HttpEndpointError(Uri endpointUrl, int statusCode, string truncatedBody) =>
         EncinaErrors.Create(
             code: HttpEndpointErrorCode,
+            category: ErrorCategory.Internal,
             message: $"HTTP attestation endpoint '{endpointUrl}' returned status {statusCode}.",
             details: new Dictionary<string, object?>
             {
@@ -135,6 +140,7 @@ public static class AttestationErrors
     public static EncinaError HttpResponseTooLarge(string provider, long contentLength, long maxBytes) =>
         EncinaErrors.Create(
             code: HttpResponseTooLargeCode,
+            category: ErrorCategory.Internal,
             message: $"HTTP attestation response from provider '{provider}' exceeds the maximum allowed size "
                 + $"({contentLength} bytes > {maxBytes} bytes). The response was rejected to prevent memory exhaustion.",
             details: new Dictionary<string, object?>
@@ -153,6 +159,7 @@ public static class AttestationErrors
     public static EncinaError ReceiptNotFound(Guid recordId, string provider) =>
         EncinaErrors.Create(
             code: ReceiptNotFoundCode,
+            category: ErrorCategory.NotFound,
             message: $"No attestation receipt found for record '{recordId}' (provider: {provider}).",
             details: new Dictionary<string, object?>
             {

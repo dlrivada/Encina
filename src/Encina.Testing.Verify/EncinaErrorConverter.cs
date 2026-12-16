@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Argon;
 
 namespace Encina.Testing.Verify;
@@ -16,7 +17,7 @@ internal sealed class EncinaErrorConverter : JsonConverter<EncinaError>
     public override EncinaError ReadJson(
         JsonReader reader,
         Type type,
-        EncinaError existingValue,
+        [AllowNull] EncinaError existingValue,
         bool hasExisting,
         JsonSerializer serializer)
     {

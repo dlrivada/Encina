@@ -93,7 +93,7 @@ public sealed class MySqlCdcOptionsValidatorTests
         sut.Validate(null, options).Succeeded.ShouldBeTrue();
         sut.Validate(null, options).Succeeded.ShouldBeTrue();
 
-        logs.Count(5400, LogLevel.Warning).ShouldBe(1);
+        logs.Count(12000, LogLevel.Warning).ShouldBe(1);
     }
 
     [Fact]

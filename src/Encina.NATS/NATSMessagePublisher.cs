@@ -104,7 +104,7 @@ public sealed class NATSMessagePublisher : INATSMessagePublisher
 
             return Left<EncinaError, Unit>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
-                    "NATS_PUBLISH_FAILED",
+                    "NATS_PUBLISH_FAILED", ErrorCategory.Internal,
                     ex,
                     $"Failed to publish message of type {typeof(TMessage).Name} to subject {effectiveSubject}."));
         }
@@ -144,7 +144,7 @@ public sealed class NATSMessagePublisher : INATSMessagePublisher
             {
                 return Left<EncinaError, TResponse>( // NOSONAR S6966: LanguageExt Left is a pure function
                     EncinaErrors.Create(
-                        "NATS_DESERIALIZE_FAILED",
+                        "NATS_DESERIALIZE_FAILED", ErrorCategory.Internal,
                         "Failed to deserialize response."));
             }
 
@@ -156,7 +156,7 @@ public sealed class NATSMessagePublisher : INATSMessagePublisher
         {
             return Left<EncinaError, TResponse>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.Create(
-                    "NATS_REQUEST_TIMEOUT",
+                    "NATS_REQUEST_TIMEOUT", ErrorCategory.Timeout,
                     $"Request timed out after {effectiveTimeout.TotalSeconds} seconds."));
         }
         catch (Exception ex)
@@ -165,7 +165,7 @@ public sealed class NATSMessagePublisher : INATSMessagePublisher
 
             return Left<EncinaError, TResponse>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
-                    "NATS_REQUEST_FAILED",
+                    "NATS_REQUEST_FAILED", ErrorCategory.Internal,
                     ex,
                     $"Failed to send request of type {typeof(TRequest).Name}."));
         }
@@ -185,7 +185,7 @@ public sealed class NATSMessagePublisher : INATSMessagePublisher
         {
             return Left<EncinaError, NATSPublishAck>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.Create(
-                    "NATS_JETSTREAM_NOT_ENABLED",
+                    "NATS_JETSTREAM_NOT_ENABLED", ErrorCategory.Internal,
                     "JetStream is not enabled. Set UseJetStream = true in options."));
         }
 
@@ -214,7 +214,7 @@ public sealed class NATSMessagePublisher : INATSMessagePublisher
 
             return Left<EncinaError, NATSPublishAck>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
-                    "NATS_JETSTREAM_PUBLISH_FAILED",
+                    "NATS_JETSTREAM_PUBLISH_FAILED", ErrorCategory.Internal,
                     ex,
                     $"Failed to publish message of type {typeof(TMessage).Name} to JetStream."));
         }

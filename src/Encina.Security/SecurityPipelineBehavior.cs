@@ -103,9 +103,9 @@ public sealed class SecurityPipelineBehavior<TRequest, TResponse> : IPipelineBeh
 
         var denial = await AuthorizeAsync(securityAttributes, request, requestType, activity, startedAt, cancellationToken).ConfigureAwait(false);
 
-        if (denial.HasValue)
+        if (denial is { } denialError)
         {
-            return Left<EncinaError, TResponse>(denial.Value); // NOSONAR S6966
+            return Left<EncinaError, TResponse>(denialError); // NOSONAR S6966
         }
 
         return await nextStep().ConfigureAwait(false);
@@ -152,7 +152,7 @@ public sealed class SecurityPipelineBehavior<TRequest, TResponse> : IPipelineBeh
         if (securityContext is null)
         {
             var missing = DenyMissingContext(securityAttributes, requestType, activity, startedAt);
-            if (missing.HasValue)
+            if (missing is not null)
             {
                 return missing;
             }
@@ -229,9 +229,9 @@ public sealed class SecurityPipelineBehavior<TRequest, TResponse> : IPipelineBeh
 
             SecurityDiagnostics.RecordAttributeEvaluated(activity, attribute.GetType().Name);
 
-            if (result.HasValue)
+            if (result is { } resultError)
             {
-                return (result.Value, attribute);
+                return (resultError, attribute);
             }
         }
 

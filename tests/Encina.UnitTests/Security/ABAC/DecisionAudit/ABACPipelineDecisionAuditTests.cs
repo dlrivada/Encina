@@ -230,7 +230,7 @@ public sealed class ABACPipelineDecisionAuditTests
 
     private static Task GateNeverCalled(IAccessElevationGate gate)
     {
-        _ = gate.DidNotReceiveWithAnyArgs().TryElevateAsync<PolicyARequest>(default!, default!, default, default);
+        _ = gate.DidNotReceiveWithAnyArgs().TryElevateAsync<PolicyARequest>(default!, default!, default!, default);
         return Task.CompletedTask;
     }
 

@@ -40,7 +40,8 @@
 #     literal src/tests word (unresolved and allowed; the value cap SwEval extends to -f, Join-Path, Combine and
 #     .Replace the exposure SwCross already had), targets built in the launching command from 's'+'rc',
 #     splatting, an environment variable, a cwd that is a junction to src/ (GetFullPath does not resolve reparse
-#     points), Invoke-Expression, computed command names, nested launches and native copiers. A mention of
+#     points), computed command names and nested launches (Invoke-Expression with a computed argument, robocopy,
+#     xcopy, mklink and junction/symlink creation are denied outright, see below, #3237). A mention of
 #     src/ or tests/ in a string, comment or here-string is never a target by itself. Any other script (`dotnet run <file>.cs`)
 #     is denied when it both references src/ or tests/ and contains a file-write API
 #     (Test-ScriptHasWriteApi/Test-ScriptReferencesPath), so a throwaway
@@ -64,6 +65,17 @@
 #     .github/scripts/*.cs), which the orchestrator runs by design and which legitimately mentions src/ or
 #     tests/ in template guidance or search regexes while writing only under artifacts/ or its own temp
 #     workspace (#1368, #1380).
+#     Also exempt, by command shape as well as by path: the routine runs of tools/ai/priority/score-issues.ps1
+#     that pass no parameter able to redirect its writes (Test-RoutineScoreRun in _write-targets.ps1, #4001).
+#   - the evasion constructs no repository script uses (#3237, maintainer decision 2026-11-05), in the command and
+#     in the text of a .ps1 the hook reads (only the body of .claude/hooks/tests/Test-Hooks.ps1, resolved to its real
+#     path in the repository, is exempt: it creates a junction in its #2234 test; the command line never is):
+#     Invoke-Expression/iex with an argument that is not a
+#     quoted literal, robocopy, xcopy, mklink, and New-Item -ItemType Junction|SymbolicLink. They are matched as
+#     commands (aliases, case, `.exe`, a path, `& 'robocopy'`, `cmd /c mklink`, wrappers), never as words in a
+#     string, comment, commit message, gh body or Select-String pattern; iex with a quoted literal stays allowed.
+#     The message says what to do instead. This guard is a guardrail against workflow mistakes, not a fail-closed
+#     gate: `& $var` and computed git arguments stay allowed, and nothing beyond this list is denied.
 # The commands of a `pwsh -Command` / `bash -c` wrapper are analysed like the others.
 # A relative script path whose launching base is unknown (an earlier `Set-Location $var`) is resolved against the
 # checkout root of the payload cwd (#3600) and judged on its text, but never sanctioned by path, with its relative
@@ -105,6 +117,203 @@ try {
 
     function Write-Block([string]$What) {
         [Console]::Error.WriteLine("Blocked: $who does not edit src/ or tests/; brief an issue-worker (worker-brief skill), which also resolves rebase conflicts there. $What (#1181; .claude/agents/README.md, Delegation).")
+        exit 2
+    }
+
+    # #3237 (maintainer decision 2026-11-05, option c): the evasion constructs no repository script uses are denied
+    # outright, whatever the text names, because each hides what it writes from this hook: Invoke-Expression/iex
+    # with an argument that is not a quoted literal, robocopy, xcopy, mklink, and junction or symlink creation
+    # (New-Item -ItemType Junction|SymbolicLink|SymLink; -Type and any -It... abbreviation count). Everything else
+    # stays allow-on-Unknown (`& $var`, computed git arguments, ...): the guard is a guardrail against workflow
+    # mistakes, not a fail-closed gate. The same words in a string, a comment, a commit message, a gh body or a
+    # Select-String pattern are arguments, not commands, so they stay allowed; so does iex with a quoted literal.
+    # The command is read through the statement tokenizer (aliases, case, `.exe`, a path, `& 'robocopy'`, `cmd /c
+    # mklink` and `pwsh -Command`/`bash -c` wrappers); the text of a launched .ps1 is read through the PowerShell
+    # parser. An `Items` entry is @{ V = text; Param = a -name; Dynamic = not a literal }.
+    function New-EvasionFinding([string]$What, [string]$Instead) {
+        return [pscustomobject]@{ What = $What; Instead = $Instead }
+    }
+
+    # The program name of a command word, lower case: the file name without an executable extension. A word with
+    # any other extension (`mklink.ps1`, `robocopy.log`) is a file, not the native tool, and gives ''.
+    function Get-EvasionProgramName([string]$Value) {
+        if ([string]::IsNullOrWhiteSpace($Value)) { return '' }
+        $leaf = $Value.Replace('\', '/').Split('/')[-1]
+        $m = [regex]::Match($leaf, '^(?<n>.+?)(?:\.(?<e>[^.]+))?$')
+        if ($m.Groups['e'].Success -and $m.Groups['e'].Value -notin 'exe', 'com', 'cmd', 'bat') { return '' }
+        return $m.Groups['n'].Value.ToLowerInvariant()
+    }
+
+    function Get-EvasionFinding([string]$Name, $Items, [string]$Pipe) {
+        $Name = $Name.ToLowerInvariant()
+        $Items = @($Items)
+        $copyInstead = 'copy with Copy-Item and literal paths (or let git do it), which the hook can read'
+        $linkInstead = 'do not create links: copy the files, or pass the real path (a git worktree needs no junction)'
+        if ($Name -in 'robocopy', 'xcopy') { return New-EvasionFinding $Name $copyInstead }
+        if ($Name -eq 'mklink') { return New-EvasionFinding 'mklink' $linkInstead }
+
+        if ($Name -eq 'cmd') {
+            $at = -1
+            for ($i = 0; $i -lt $Items.Count; $i++) { if (-not $Items[$i].Param -and $Items[$i].V -match '^(?i)/{1,2}[ckr]$') { $at = $i; break } }
+            if ($at -ge 0) {
+                $rest = (@($Items | Select-Object -Skip ($at + 1) | ForEach-Object { $_.V }) -join ' ')
+                $m = [regex]::Match($rest, '(?i)(?:^|[&|(])\s*(?:@|call\s+|start(?:\s+/\w+)*\s+)?["'']?(?:[^\s&|()"'']*[\\/])?(?<n>mklink|robocopy|xcopy)(?:\.exe)?(?=["'']?(?:\s|$|[&|)]))')
+                if ($m.Success) { return New-EvasionFinding "cmd /c $($m.Groups['n'].Value.ToLowerInvariant())" $(if ($m.Groups['n'].Value -ieq 'mklink') { $linkInstead } else { $copyInstead }) }
+            }
+            return $null
+        }
+
+        if ($Name -in 'start-process', 'saps', 'start') {
+            $target = $null
+            for ($i = 0; $i -lt $Items.Count -and $null -eq $target; $i++) {
+                $it = $Items[$i]
+                if ($it.Param) {
+                    $p = $it.V.Substring(1).ToLowerInvariant()
+                    if ($p.Length -ge 1 -and 'filepath'.StartsWith($p) -and $i + 1 -lt $Items.Count -and -not $Items[$i + 1].Param) { $target = $Items[$i + 1] }
+                    continue
+                }
+                if ($i -eq 0 -or -not $Items[$i - 1].Param -or $Items[$i - 1].V -match '^(?i)-(wait|nonewwindow|passthru|usenewenvironment|loaduserprofile)$') { $target = $it }
+            }
+            if ($null -ne $target -and -not $target.Dynamic) {
+                $n = Get-EvasionProgramName $target.V
+                if ($n -eq 'cmd') {
+                    # `Start-Process cmd -ArgumentList "/c","robocopy a b"`: the arguments are a cmd command line.
+                    for ($i = 0; $i -lt $Items.Count; $i++) {
+                        if (-not $Items[$i].Param -or $i + 1 -ge $Items.Count) { continue }
+                        $p = $Items[$i].V.Substring(1).ToLowerInvariant()
+                        if ($p.Length -ge 1 -and 'argumentlist'.StartsWith($p)) {
+                            $words = @($Items[$i + 1].V -split '[,\s]+' | Where-Object { $_ } | ForEach-Object { @{ V = $_; Param = $false; Dynamic = $false } })
+                            $inner = Get-EvasionFinding 'cmd' $words 'none'
+                            if ($null -ne $inner) { return New-EvasionFinding "Start-Process $($inner.What)" $inner.Instead }
+                        }
+                    }
+                }
+                if ($n -in 'robocopy', 'xcopy') { return New-EvasionFinding "Start-Process $n" $copyInstead }
+                if ($n -eq 'mklink') { return New-EvasionFinding 'Start-Process mklink' $linkInstead }
+            }
+            return $null
+        }
+
+        if ($Name -in 'new-item', 'ni') {
+            for ($i = 0; $i -lt $Items.Count; $i++) {
+                if (-not $Items[$i].Param) { continue }
+                $p = $Items[$i].V.Substring(1).ToLowerInvariant()
+                if (-not (($p.Length -ge 1 -and 'itemtype'.StartsWith($p)) -or ($p.Length -ge 2 -and 'type'.StartsWith($p)))) { continue }
+                if ($i + 1 -lt $Items.Count -and -not $Items[$i + 1].Param -and -not $Items[$i + 1].Dynamic -and $Items[$i + 1].V -match '^(?i)(junction|symboliclink|symlink)$') {
+                    return New-EvasionFinding "New-Item -ItemType $($Items[$i + 1].V)" $linkInstead
+                }
+            }
+            return $null
+        }
+
+        if ($Name -in 'invoke-expression', 'iex') {
+            $command = $null
+            for ($i = 0; $i -lt $Items.Count -and $null -eq $command; $i++) {
+                $it = $Items[$i]
+                if ($it.Param) {
+                    $p = $it.V.Substring(1).ToLowerInvariant()
+                    if ($p.Length -ge 1 -and 'command'.StartsWith($p)) { if ($i + 1 -lt $Items.Count -and -not $Items[$i + 1].Param) { $command = $Items[$i + 1] }; break }
+                    if ($p -match '^(ea|erroraction|wa|warningaction|ia|informationaction|infa|ev|errorvariable|wv|warningvariable|iv|informationvariable|ov|outvariable|ob|outbuffer|pv|pipelinevariable)$') { $i++ }
+                    continue
+                }
+                $command = $it
+            }
+            $computed = if ($null -ne $command) { [bool]$command.Dynamic } else { $Pipe -eq 'computed' }
+            if ($computed) { return New-EvasionFinding "$Name with an argument that is not a quoted literal" 'run the command directly, or write it to a script file and run it with pwsh -File so the hook can read it (iex with a quoted literal stays allowed)' }
+        }
+        return $null
+    }
+
+    # The finding of a command text (PowerShell or Bash tool), through the statement tokenizer; $null when none.
+    function Find-CommandEvasion([string]$Text, [bool]$Bash) {
+        # A Bash here-document body is data (a commit message, a gh body), not statements: drop it before reading.
+        if ($Bash -and $Text.Contains('<<')) {
+            $Text = [regex]::Replace($Text, '(?s)(<<-?\s*([''"]?)(?<tag>\w+)\2[^\r\n]*\r?\n).*?\r?\n[ \t]*\k<tag>[ \t]*(?=\r?\n|$|\))', '$1')
+        }
+        foreach ($tokens in (Split-CommandStatements -Text $Text -Bash:$Bash)) {
+            $k = Resolve-Executable $tokens
+            if ($k -lt 0) { continue }
+            if ($tokens[$k].Dynamic -and -not ($tokens[$k].Subexpression -and $tokens[$k].Value -match '^(?i)(iex|invoke-expression)[^\w\-]')) { continue }
+            $statementBash = [bool]$tokens[0].Bash
+            # A quoted word that starts a PowerShell statement is a string expression, not a program.
+            if ($k -eq 0 -and $tokens[0].Quoted -and -not $statementBash) { continue }
+            $name = Get-EvasionProgramName $tokens[$k].Value
+            # `&robocopy a b`: the call operator glued to the name reads as one word.
+            if (-not $tokens[$k].Quoted -and $tokens[$k].Value -match '^&[^&]') { $name = Get-EvasionProgramName $tokens[$k].Value.Substring(1) }
+            $items = [System.Collections.Generic.List[object]]::new()
+            # `iex($x)` / `Invoke-Expression($x)` reads as one word: the name, then a parenthesised argument.
+            $glued = if ($tokens[$k].Quoted) { $null } else { [regex]::Match($tokens[$k].Value, '^(?i)(?<n>iex|invoke-expression)(?<a>[^\w\-].*)$') }
+            if ($null -ne $glued -and $glued.Success -and $tokens[$k].Subexpression) {
+                # The tokenizer drops the parentheses: `iex($x)` reads `iex$x`, `iex('a')` reads `iex'a'`.
+                $name = $glued.Groups['n'].Value.ToLowerInvariant()
+                $items.Add(@{ V = $glued.Groups['a'].Value; Param = $false; Dynamic = ($glued.Groups['a'].Value -notmatch '^(''[^'']*''|"[^"$`]*")$') })
+            }
+            if ($statementBash -and $name -in 'iex', 'invoke-expression', 'new-item', 'ni', 'start-process', 'saps', 'start') { continue }
+            for ($i = $k + 1; $i -lt $tokens.Count; $i++) {
+                $t = $tokens[$i]
+                $named = if ($t.Quoted) { $null } else { [regex]::Match($t.Value, '^-(?<n>[A-Za-z]\w*)(?::(?<v>.*))?$') }
+                if ($null -ne $named -and $named.Success) {
+                    $items.Add(@{ V = "-$($named.Groups['n'].Value)"; Param = $true; Dynamic = $false })
+                    if ($named.Groups['v'].Success -and $named.Groups['v'].Value.Length -gt 0) { $items.Add(@{ V = $named.Groups['v'].Value; Param = $false; Dynamic = ($t.Dynamic -or $t.Subexpression) }) }
+                }
+                else { $items.Add(@{ V = [string]$t.Value; Param = $false; Dynamic = [bool]($t.Dynamic -or $t.Subexpression) }) }
+            }
+            $pipe = 'none'
+            $source = $tokens[0].PipeSource
+            if ($null -ne $source) { $pipe = if ($source.Count -eq 1 -and $source[0].Literal -and $null -eq $source[0].PipeSource) { 'literal' } else { 'computed' } }
+            $finding = Get-EvasionFinding $name $items $pipe
+            if ($null -ne $finding) { return $finding }
+        }
+        return $null
+    }
+
+    # The finding of a script's text, through the PowerShell parser (a string or a comment is never a command);
+    # a wrapper such as `pwsh -Command '...'` inside the script is read through the tokenizer. $null when none.
+    function Find-ScriptEvasion([string]$Text) {
+        if ([string]::IsNullOrWhiteSpace($Text) -or $Text.Length -gt 4000000) { return $null }
+        $errors = $null
+        $root = [System.Management.Automation.Language.Parser]::ParseInput($Text, [ref]$null, [ref]$errors)
+        if ($null -eq $root) { return $null }
+        $isConstant = {
+            param($Ast)
+            $Ast -is [System.Management.Automation.Language.StringConstantExpressionAst] -or
+            ($Ast -is [System.Management.Automation.Language.ExpandableStringExpressionAst] -and $Ast.NestedExpressions.Count -eq 0)
+        }
+        foreach ($c in @($root.FindAll({ param($a) $a -is [System.Management.Automation.Language.CommandAst] }, $true))) {
+            $commandName = [string]$c.GetCommandName()
+            if ([string]::IsNullOrEmpty($commandName)) { continue }
+            $name = Get-EvasionProgramName $commandName
+            $items = [System.Collections.Generic.List[object]]::new()
+            foreach ($e in @($c.CommandElements | Select-Object -Skip 1)) {
+                if ($e -is [System.Management.Automation.Language.CommandParameterAst]) {
+                    $items.Add(@{ V = "-$($e.ParameterName)"; Param = $true; Dynamic = $false })
+                    if ($null -ne $e.Argument) { $items.Add(@{ V = [string]$e.Argument.Extent.Text; Param = $false; Dynamic = -not (& $isConstant $e.Argument) }) }
+                }
+                elseif ($e -is [System.Management.Automation.Language.RedirectionAst]) { continue }
+                elseif (& $isConstant $e) { $items.Add(@{ V = [string]$e.Value; Param = $false; Dynamic = $false }) }
+                else { $items.Add(@{ V = [string]$e.Extent.Text; Param = $false; Dynamic = $true }) }
+            }
+            $pipe = 'none'
+            if ($c.Parent -is [System.Management.Automation.Language.PipelineAst]) {
+                $elements = @($c.Parent.PipelineElements)
+                $at = [array]::IndexOf($elements, $c)
+                if ($at -ge 1) {
+                    $pipe = 'computed'
+                    if ($at -eq 1 -and $elements[0] -is [System.Management.Automation.Language.CommandExpressionAst] -and (& $isConstant $elements[0].Expression)) { $pipe = 'literal' }
+                }
+            }
+            $finding = Get-EvasionFinding $name $items $pipe
+            if ($null -ne $finding) { return $finding }
+            if ($name -in 'pwsh', 'powershell', 'pwsh-preview', 'bash', 'sh', 'zsh', 'dash') {
+                try { $finding = Find-CommandEvasion $c.Extent.Text $false } catch { $finding = $null }
+                if ($null -ne $finding) { return $finding }
+            }
+        }
+        return $null
+    }
+
+    function Write-EvasionBlock($Finding, [string]$Where = '') {
+        [Console]::Error.WriteLine("Blocked: $who used $($Finding.What)$Where, which this guard denies for every caller it governs (#3237, maintainer decision 2026-11-05): it hides what it writes from the hook, which reads the command text. Instead: $($Finding.Instead). A guardrail against workflow mistakes, not a security boundary; .claude/agents/README.md, guard-orchestrator-writes.")
         exit 2
     }
 
@@ -286,6 +495,10 @@ try {
         }
     }
 
+    # #3237: the evasion constructs, in the command text itself.
+    $evasion = Find-CommandEvasion $command ($tool -eq 'Bash')
+    if ($null -ne $evasion) { Write-EvasionBlock $evasion }
+
     # `dotnet run <file>.cs` / `pwsh -File <file>.ps1`: read the script's own text, since the analysis above
     # only sees the invoking statement, not what the launched script does (#1181).
     $variableTable = $null
@@ -396,7 +609,8 @@ try {
         # command may run the old text before it rewrites it, or append to it), so each is judged; a script the
         # command writes is never sanctioned, since the sanction covers the repository's own file, not new text.
         $scriptLocation = Get-RepoLocation $s.Full $layout
-        $sanctioned = $own.Count -eq 0 -and -not $fallbackUsed -and $null -ne $scriptLocation -and (Test-ScriptIsSanctioned $s.Full $scriptLocation.Root)
+        $sanctioned = $own.Count -eq 0 -and -not $fallbackUsed -and $null -ne $scriptLocation -and ((Test-ScriptIsSanctioned $s.Full $scriptLocation.Root) -or
+            ($tool -eq 'PowerShell' -and (Test-RoutineScoreRun $command ([string]$payload.cwd) $s.Full $layout)))
         # An append leaves the old text in place, so old and new are judged as one script too (two harmless halves
         # can write src/ together).
         $candidates = [System.Collections.Generic.List[string]]::new()
@@ -433,6 +647,20 @@ try {
             }
             if ((Test-ScriptHasWriteApi $candidate) -and (Test-ScriptReferencesPath $candidate $guardedTokens) -and ($null -eq $analysis -or $analysis.Verdict -ne 'Safe')) {
                 Write-Block "runs '$($s.Full)' ($($s.Kind)), which references src/ or tests/ and writes files$note$(if ($null -ne $analysis -and $analysis.Detail) { " (the hook could not show that every write target is outside them: $($analysis.Detail))" })"
+            }
+        }
+        # #3237: the evasion constructs inside the script the hook reads (its own text and the text the command
+        # writes into it). Only the body of the one tracked script that needs it is exempt, and only when
+        # Test-ScriptIsSanctioned accepts it by its real path in the repository (not through the guessed fallback
+        # base, and not one this command writes): .claude/hooks/tests/Test-Hooks.ps1, which creates a junction in its
+        # #2234 test. Every other sanctioned script (tools/ai/*.ps1, ...) is scanned, because the orchestrator could
+        # first write a new one there. The command line itself is never exempt, and neither is a copy elsewhere.
+        $bodyExempt = $own.Count -eq 0 -and -not $fallbackUsed -and $null -ne $scriptLocation -and (Test-ScriptIsSanctioned $s.Full $scriptLocation.Root) -and
+            ($s.Full.Substring([Math]::Min($scriptLocation.Root.TrimEnd('\', '/').Length, $s.Full.Length)).TrimStart('\', '/').Replace('\', '/') -ieq '.claude/hooks/tests/Test-Hooks.ps1')
+        if ($s.Full -match '(?i)\.ps1$' -and -not $bodyExempt) {
+            foreach ($scriptText in @($text, $newText)) {
+                $evasion = Find-ScriptEvasion ([string]$scriptText)
+                if ($null -ne $evasion) { Write-EvasionBlock $evasion " inside the script '$($s.Full)' ($($s.Kind))" }
             }
         }
     }

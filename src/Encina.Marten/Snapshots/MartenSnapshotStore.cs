@@ -71,6 +71,7 @@ public sealed class MartenSnapshotStore<TAggregate> : ISnapshotStore<TAggregate>
             return Left<EncinaError, Option<Snapshot<TAggregate>>>( // NOSONAR S6966
                 EncinaErrors.FromException(
                     SnapshotErrorCodes.LoadFailed,
+                    ErrorCategory.Internal,
                     ex,
                     $"Failed to load snapshot for aggregate {typeof(TAggregate).Name} with ID {aggregateId}."));
         }
@@ -110,6 +111,7 @@ public sealed class MartenSnapshotStore<TAggregate> : ISnapshotStore<TAggregate>
             return Left<EncinaError, Option<Snapshot<TAggregate>>>( // NOSONAR S6966
                 EncinaErrors.FromException(
                     SnapshotErrorCodes.LoadFailed,
+                    ErrorCategory.Internal,
                     ex,
                     $"Failed to load snapshot at version {maxVersion} for aggregate {typeof(TAggregate).Name} with ID {aggregateId}."));
         }
@@ -142,6 +144,7 @@ public sealed class MartenSnapshotStore<TAggregate> : ISnapshotStore<TAggregate>
             return Left<EncinaError, Unit>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
                     SnapshotErrorCodes.SaveFailed,
+                    ErrorCategory.Internal,
                     ex,
                     $"Failed to save snapshot for aggregate {typeof(TAggregate).Name} with ID {snapshot.AggregateId}."));
         }
@@ -193,6 +196,7 @@ public sealed class MartenSnapshotStore<TAggregate> : ISnapshotStore<TAggregate>
             return Left<EncinaError, int>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
                     SnapshotErrorCodes.PruneFailed,
+                    ErrorCategory.Internal,
                     ex,
                     $"Failed to prune snapshots for aggregate {typeof(TAggregate).Name} with ID {aggregateId}."));
         }
@@ -236,6 +240,7 @@ public sealed class MartenSnapshotStore<TAggregate> : ISnapshotStore<TAggregate>
             return Left<EncinaError, int>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
                     SnapshotErrorCodes.DeleteFailed,
+                    ErrorCategory.Internal,
                     ex,
                     $"Failed to delete snapshots for aggregate {typeof(TAggregate).Name} with ID {aggregateId}."));
         }
@@ -260,6 +265,7 @@ public sealed class MartenSnapshotStore<TAggregate> : ISnapshotStore<TAggregate>
             return Left<EncinaError, bool>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
                     SnapshotErrorCodes.LoadFailed,
+                    ErrorCategory.Internal,
                     ex,
                     $"Failed to check snapshot existence for aggregate {typeof(TAggregate).Name} with ID {aggregateId}."));
         }
@@ -284,6 +290,7 @@ public sealed class MartenSnapshotStore<TAggregate> : ISnapshotStore<TAggregate>
             return Left<EncinaError, int>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
                     SnapshotErrorCodes.LoadFailed,
+                    ErrorCategory.Internal,
                     ex,
                     $"Failed to count snapshots for aggregate {typeof(TAggregate).Name} with ID {aggregateId}."));
         }

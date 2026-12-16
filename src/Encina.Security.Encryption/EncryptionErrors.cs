@@ -35,6 +35,7 @@ public static class EncryptionErrors
     public static EncinaError KeyNotFound(string keyId) =>
         EncinaErrors.Create(
             code: KeyNotFoundCode,
+            category: ErrorCategory.Internal,
             message: $"Encryption key '{keyId}' was not found.",
             details: new Dictionary<string, object?>
             {
@@ -56,6 +57,7 @@ public static class EncryptionErrors
         Exception? exception = null) =>
         EncinaErrors.Create(
             code: EncryptionFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Encryption failed with key '{keyId}'.",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -72,6 +74,7 @@ public static class EncryptionErrors
     public static EncinaError InvalidCiphertext(string? propertyName = null) =>
         EncinaErrors.Create(
             code: InvalidCiphertextCode,
+            category: ErrorCategory.Internal,
             message: propertyName is not null
                 ? $"Invalid or corrupted ciphertext for property '{propertyName}'."
                 : "Invalid or corrupted ciphertext.",
@@ -89,6 +92,7 @@ public static class EncryptionErrors
     public static EncinaError AlgorithmNotSupported(EncryptionAlgorithm algorithm) =>
         EncinaErrors.Create(
             code: AlgorithmNotSupportedCode,
+            category: ErrorCategory.Internal,
             message: $"Encryption algorithm '{algorithm}' is not supported.",
             details: new Dictionary<string, object?>
             {
@@ -104,6 +108,7 @@ public static class EncryptionErrors
     public static EncinaError KeyRotationFailed(Exception? exception = null) =>
         EncinaErrors.Create(
             code: KeyRotationFailedCode,
+            category: ErrorCategory.Internal,
             message: "Encryption key rotation failed.",
             exception: exception,
             details: new Dictionary<string, object?>

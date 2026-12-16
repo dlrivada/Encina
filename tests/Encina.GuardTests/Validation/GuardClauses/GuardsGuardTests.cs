@@ -11,13 +11,15 @@ namespace Encina.GuardTests.Validation.GuardClauses;
 [Trait("Category", "Guard")]
 public sealed class GuardsGuardTests
 {
-    // Since EncinaError is a readonly record struct, it cannot be null; the
-    // equivalent safety check is that it was not left as its default value.
-    private static void AssertInvalid(bool result, EncinaError error)
+    // The out error of TryValidate* is [MaybeNullWhen(true)], so the helper takes it as
+    // nullable and unwraps it with an explicit conversion after the false assertion; the
+    // same code is valid when EncinaError is a struct and when it is a sealed record.
+    private static void AssertInvalid(bool result, EncinaError? error)
     {
         result.ShouldBeFalse();
-        error.ShouldNotBe(default);
-        error.Message.ShouldNotBeNullOrEmpty();
+        var unwrapped = (EncinaError)error!;
+        unwrapped.ShouldNotBe(default);
+        unwrapped.Message.ShouldNotBeNullOrEmpty();
     }
 
     // ─── TryValidateNotNull ───
@@ -282,6 +284,6 @@ public sealed class GuardsGuardTests
     public void TryValidateNotNull_CustomMessage_IncludedInError()
     {
         Guards.TryValidateNotNull<string>(null, "param", out var error, "custom msg");
-        error.Message.ShouldContain("custom msg");
+        error!.Message.ShouldContain("custom msg");
     }
 }

@@ -192,17 +192,20 @@
     "Outbox/OutboxStoreDapper.cs": {
       "defaultTests": [
         "integration",
-        "guard"
+        "guard",
+        "contract"
       ],
       "defaultRule": "*StoreDapper.cs",
       "reason": "Dapper store with raw SQL — needs real database",
       "targets": {
         "integration": 92,
-        "guard": 10
+        "guard": 10,
+        "contract": 80
       },
       "justifications": {
         "integration": "The store tests and the outbox atomicity tests on a real database run every query, the enlisted add and the requeue paths; the uncovered lines are provider error branches.",
-        "guard": "Only the argument checks are guard-reachable."
+        "guard": "Only the argument checks are guard-reachable.",
+        "contract": "Contract tests run the real store over a connection that raises on every use: argument checks, the Left with each operation's error code and cancellation are reached (measured 84.7%); the SQL results and the chunked requeue transaction need a real database and belong to the integration flag."
       }
     },
     "Pagination/CursorPaginationHelper.cs": {
@@ -260,7 +263,17 @@
         "contract"
       ],
       "defaultRule": "*PipelineBehavior.cs",
-      "reason": "Mediator pipeline with mockeable next delegate"
+      "reason": "Mediator pipeline with mockeable next delegate",
+      "targets": {
+        "unit": 17,
+        "guard": 28,
+        "contract": 92
+      },
+      "justifications": {
+        "unit": "Only the registration tests reach this file today (measured 17%); the SQL Server sibling shows the routing paths can be unit tested.",
+        "guard": "Guard tests reach the constructor guards and the three null checks of Handle (measured 28%).",
+        "contract": "Contract tests drive Handle with real command, query and passthrough requests (measured 92%)."
+      }
     },
     "ReadWriteSeparation/ReadWriteSeparationHealthCheck.cs": {
       "defaultTests": [
@@ -276,7 +289,15 @@
         "guard"
       ],
       "defaultRule": "*Builder.cs",
-      "reason": "Fluent builder with validation"
+      "reason": "Fluent builder with validation",
+      "targets": {
+        "unit": 89,
+        "guard": 63
+      },
+      "justifications": {
+        "unit": "Unit tests drive the builder validation errors and the mapping paths they reach (measured 89%); the MissingColumnMappings branch cannot be reached through the public API because HasId always adds a column mapping.",
+        "guard": "Guard tests exercise the argument checks and chaining of the builder (measured 63%)."
+      }
     },
     "Repository/FunctionalRepositoryDapper.cs": {
       "defaultTests": [
@@ -382,12 +403,12 @@
       "reason": "Dead letter message data holder with expiry and replay-state logic",
       "targets": {
         "unit": 100,
-        "guard": 75,
+        "guard": 84,
         "integration": 90
       },
       "justifications": {
         "unit": "Unit tests cover every property, the replay state and IsExpiredAt, so the whole file is covered.",
-        "guard": "The guard suite covers the argument checks of the message, and the plain property accessors have no guard surface.",
+        "guard": "The factory guard theory builds a message through the factory, which reaches the mapped accessors; the remaining members (ReplayClaimedAtUtc, ReplayResult, IsExpiredAt) perform no argument check, so guard tests do not reach them.",
         "integration": "Every integration run persists and reads back messages on a real database, which exercises the full property mapping."
       }
     },
@@ -401,12 +422,12 @@
       "reason": "Dead letter message factory that maps DeadLetterData to a message",
       "targets": {
         "unit": 100,
-        "guard": 90,
+        "guard": 100,
         "integration": 90
       },
       "justifications": {
         "unit": "Unit tests map every DeadLetterData field and the null check, so the whole file is covered.",
-        "guard": "The guard theory covers the argument validation of the factory, which is its only branch surface.",
+        "guard": "The guard theories run the null-data check and a valid mapping, which together execute the whole factory.",
         "integration": "Every integration test creates dead letter messages through the factory against a real database."
       }
     },
@@ -419,8 +440,8 @@
       "defaultRule": "*StoreDapper.cs",
       "reason": "Dapper dead letter store with raw SQL, unit-tested on an SQLite stand-in plus a real-database integration contract",
       "targets": {
-        "unit": 95,
-        "guard": 8,
+        "unit": 98,
+        "guard": 11,
         "integration": 92
       },
       "justifications": {
@@ -465,7 +486,13 @@
         "integration"
       ],
       "defaultRule": "*StoreDapper.cs",
-      "reason": "Dapper store with raw SQL — needs real database"
+      "reason": "Dapper store with raw SQL — needs real database",
+      "targets": {
+        "unit": 86
+      },
+      "justifications": {
+        "unit": "Unit tests cover the failure paths and the empty upsert with a substituted IDbConnection (Dapper async rejects it) (measured 86%); the successful SQL paths need a real database."
+      }
     },
     "Sharding/ReferenceTables/ReferenceTableStoreFactoryDapper.cs": {
       "defaultTests": [
@@ -483,7 +510,15 @@
       "reason": "Creates DB connections internally — guard tests for constructor, integration for logic",
       "override": [
         "integration"
-      ]
+      ],
+      "targets": {
+        "unit": 53,
+        "guard": 15
+      },
+      "justifications": {
+        "unit": "Unit tests run all replica-selection paths of SelectReplicaConnectionString (measured 53%); the connection-opening code needs a real database.",
+        "guard": "Guard tests cover the constructor checks (measured 15%)."
+      }
     },
     "Sharding/ShardingServiceCollectionExtensions.cs": {
       "defaultTests": [
@@ -504,7 +539,15 @@
         "guard"
       ],
       "defaultRule": "*Builder.cs",
-      "reason": "Fluent builder with validation"
+      "reason": "Fluent builder with validation",
+      "targets": {
+        "unit": 49,
+        "guard": 16
+      },
+      "justifications": {
+        "unit": "Unit tests drive the builder error and success paths (measured 49%); the rest of the file is the mapping classes and unused members.",
+        "guard": "Guard tests exercise the argument checks of the builder; the MySQL guard suite reaches less of the file than the other providers (measured 16%)."
+      }
     },
     "SoftDelete/SoftDeleteSpecificationSqlBuilder.cs": {
       "defaultTests": [
@@ -593,7 +636,15 @@
         "guard"
       ],
       "defaultRule": "*Builder.cs",
-      "reason": "Fluent builder with validation"
+      "reason": "Fluent builder with validation",
+      "targets": {
+        "unit": 81,
+        "guard": 8
+      },
+      "justifications": {
+        "unit": "Unit tests drive the builder validation errors and the mapping paths they reach (measured 81%); the MissingColumnMappings branch cannot be reached through the public API because HasId always adds a column mapping.",
+        "guard": "Guard tests exercise the argument checks and chaining of the builder (measured 8%)."
+      }
     },
     "TypeHandlers/GuidTypeHandler.cs": {
       "defaultTests": [

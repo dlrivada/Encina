@@ -43,6 +43,7 @@ public static class OperationAuditErrors
 
         return EncinaErrors.Create(
             code: StoreErrorCode,
+            category: ErrorCategory.Internal,
             message: $"Operation audit store operation '{operation}' failed ({ActivityStatusDescriptions.ForException(exception)}).",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -64,6 +65,7 @@ public static class OperationAuditErrors
 
         return EncinaErrors.Create(
             code: MaskingFailedCode,
+            category: ErrorCategory.Internal,
             message: $"The audit payload of '{requestType}' could not be masked, so no audit entry was stored.",
             details: new Dictionary<string, object?>
             {
@@ -85,6 +87,7 @@ public static class OperationAuditErrors
 
         return EncinaErrors.Create(
             code: WriteFailedCode,
+            category: ErrorCategory.Internal,
             message: $"The audit entry for '{requestType}' could not be recorded.",
             details: new Dictionary<string, object?>
             {

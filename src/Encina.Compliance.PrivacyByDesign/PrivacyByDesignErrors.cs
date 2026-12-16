@@ -71,6 +71,7 @@ public static class PrivacyByDesignErrors
         double minimizationScore) =>
         EncinaErrors.Create(
             code: DataMinimizationViolationCode,
+            category: ErrorCategory.Validation,
             message: string.Format(
                 CultureInfo.InvariantCulture,
                 "Request '{0}' has {1} data minimization violation(s) "
@@ -104,6 +105,7 @@ public static class PrivacyByDesignErrors
         IReadOnlyList<string> violatingFields) =>
         EncinaErrors.Create(
             code: PurposeLimitationViolationCode,
+            category: ErrorCategory.Validation,
             message: $"Request '{requestTypeName}' has {violatingFields.Count} field(s) that violate "
                 + $"purpose limitation for purpose '{declaredPurpose}': [{string.Join(", ", violatingFields)}]. "
                 + "Per Article 5(1)(b), data must not be processed incompatibly with the declared purpose.",
@@ -133,6 +135,7 @@ public static class PrivacyByDesignErrors
         int overriddenFieldCount) =>
         EncinaErrors.Create(
             code: DefaultPrivacyViolationCode,
+            category: ErrorCategory.Validation,
             message: $"Request '{requestTypeName}' has {overriddenFieldCount} field(s) deviating from "
                 + "their declared privacy defaults. "
                 + "Per Article 25(2), personal data should not be accessible by default.",
@@ -161,6 +164,7 @@ public static class PrivacyByDesignErrors
         double threshold) =>
         EncinaErrors.Create(
             code: MinimizationScoreBelowThresholdCode,
+            category: ErrorCategory.Internal,
             message: string.Format(
                 CultureInfo.InvariantCulture,
                 "Request '{0}' has a minimization score of {1:F2}, "
@@ -187,6 +191,7 @@ public static class PrivacyByDesignErrors
     public static EncinaError PurposeNotFound(string purposeName, string? moduleId = null) =>
         EncinaErrors.Create(
             code: PurposeNotFoundCode,
+            category: ErrorCategory.NotFound,
             message: moduleId is not null
                 ? $"Purpose '{purposeName}' not found in module '{moduleId}' or global scope."
                 : $"Purpose '{purposeName}' not found in global scope.",
@@ -206,6 +211,7 @@ public static class PrivacyByDesignErrors
     public static EncinaError DuplicatePurpose(string purposeName, string? moduleId = null) =>
         EncinaErrors.Create(
             code: DuplicatePurposeCode,
+            category: ErrorCategory.AlreadyExists,
             message: moduleId is not null
                 ? $"A purpose named '{purposeName}' already exists in module '{moduleId}'."
                 : $"A purpose named '{purposeName}' already exists in global scope.",
@@ -225,6 +231,7 @@ public static class PrivacyByDesignErrors
     public static EncinaError PurposeExpired(string purposeName, DateTimeOffset expiredAtUtc) =>
         EncinaErrors.Create(
             code: PurposeExpiredCode,
+            category: ErrorCategory.Internal, // pending decision (#3734 D30)
             message: $"Purpose '{purposeName}' expired at {expiredAtUtc:O}. "
                 + "Processing under an expired purpose is not permitted.",
             details: new Dictionary<string, object?>
@@ -249,6 +256,7 @@ public static class PrivacyByDesignErrors
         Exception? exception = null) =>
         EncinaErrors.Create(
             code: StoreErrorCode,
+            category: ErrorCategory.Internal,
             message: $"Privacy by Design store operation '{operation}' failed: {message}",
             exception: exception,
             details: new Dictionary<string, object?>

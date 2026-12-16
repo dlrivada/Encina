@@ -174,7 +174,7 @@ public sealed class ABACRequirementEnforcementTests
 
         // Assert
         ErrorCode(result).ShouldBe(ABACErrors.RequiredPolicyNotFoundCode);
-        _ = gate.DidNotReceiveWithAnyArgs().TryElevateAsync<RequiresNestedPolicy>(default!, default!, default, default);
+        _ = gate.DidNotReceiveWithAnyArgs().TryElevateAsync<RequiresNestedPolicy>(default!, default!, default!, default);
     }
 
     [Fact]
@@ -198,7 +198,7 @@ public sealed class ABACRequirementEnforcementTests
 
         // Assert
         ErrorCode(result).ShouldBe(ABACErrors.ObligationFailedCode);
-        _ = gate.DidNotReceiveWithAnyArgs().TryElevateAsync<RequiresFinanceSet>(default!, default!, default, default);
+        _ = gate.DidNotReceiveWithAnyArgs().TryElevateAsync<RequiresFinanceSet>(default!, default!, default!, default);
     }
 
     // ── Store failures (#1676) ──────────────────────────────────────

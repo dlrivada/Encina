@@ -18,7 +18,15 @@
     },
     "GraphQLMediatorBridge.cs": {
       "defaultTests": ["unit", "guard"],
-      "reason": "Bridges Encina requests to GraphQL — testable with mocked IEncina"
+      "reason": "Bridges Encina requests to GraphQL — testable with mocked IEncina",
+      "targets": {
+        "unit": 95,
+        "guard": 20
+      },
+      "justifications": {
+        "unit": "Unit tests drive query, mutation and subscription paths, including the execution-timeout and failure branches, with a substitute IEncina, so every line is reachable.",
+        "guard": "Guard tests cover only the constructor and argument checks at the top of each method, which are a small share of the lines."
+      }
     },
     "IGraphQLMediatorBridge.cs": {
       "defaultTests": [],
@@ -33,8 +41,16 @@
       "reason": "Record/POCO for Relay Connection type — constructor and property tests"
     },
     "Pagination/ConnectionExtensions.cs": {
-      "defaultTests": ["unit"],
-      "reason": "Pure data transformation (cursor pagination → Relay Connection) — fully testable"
+      "defaultTests": ["unit", "guard"],
+      "reason": "Pure data transformation (cursor pagination → Relay Connection) — fully testable",
+      "targets": {
+        "unit": 95,
+        "guard": 25
+      },
+      "justifications": {
+        "unit": "Unit tests drive every cursor-selection branch of ToConnection and Map through real code; measured 100%.",
+        "guard": "Guard tests only cover the null-argument checks of the public ToConnection overload, a small share of the file; measured about 32%."
+      }
     },
     "Pagination/Edge.cs": {
       "defaultTests": ["unit"],

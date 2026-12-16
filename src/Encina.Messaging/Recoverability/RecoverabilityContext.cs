@@ -120,12 +120,15 @@ public sealed class RecoverabilityContext
     /// <param name="exception">The exception, if any.</param>
     /// <param name="classification">The error classification.</param>
     /// <param name="duration">How long the attempt took.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="error"/> is <see langword="null"/>.</exception>
     public void RecordFailedAttempt(
         EncinaError error,
         Exception? exception,
         ErrorClassification classification,
         TimeSpan? duration = null)
     {
+        ArgumentNullException.ThrowIfNull(error);
+
         lock (_lock)
         {
             LastError = error;

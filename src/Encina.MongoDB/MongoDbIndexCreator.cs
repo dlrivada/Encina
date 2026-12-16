@@ -26,6 +26,10 @@ internal sealed class MongoDbIndexCreator : IHostedService
         IOptions<EncinaMongoDbOptions> options,
         ILogger<MongoDbIndexCreator> logger)
     {
+        ArgumentNullException.ThrowIfNull(mongoClient);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(logger);
+
         _mongoClient = mongoClient;
         _options = options.Value;
         _logger = logger;

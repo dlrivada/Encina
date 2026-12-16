@@ -38,6 +38,19 @@ public class StoreErrorFactoriesGuardTests
             .ParamName.ShouldBe("exception");
 
     [Fact]
+    public void AuditErrors_ValidArguments_DeclareTheirCategory()
+    {
+        OperationAuditErrors.StoreError("Record", Failure).GetCategory().ShouldBe(ErrorCategory.Internal);
+        OperationAuditErrors.MaskingFailed("request", "cause").GetCategory().ShouldBe(ErrorCategory.Internal);
+        OperationAuditErrors.WriteFailed("request", "cause").GetCategory().ShouldBe(ErrorCategory.Internal);
+        ReadAuditErrors.StoreError("LogRead", Failure).GetCategory().ShouldBe(ErrorCategory.Internal);
+        ReadAuditErrors.PurgeFailed(Failure).GetCategory().ShouldBe(ErrorCategory.Internal);
+        ReadAuditErrors.NotFound("Order", "1").GetCategory().ShouldBe(ErrorCategory.NotFound);
+        ReadAuditErrors.InvalidQuery("pageSize").GetCategory().ShouldBe(ErrorCategory.Validation);
+        ReadAuditErrors.PurposeRequired("Order", null).GetCategory().ShouldBe(ErrorCategory.InvalidRequest);
+    }
+
+    [Fact]
     public void AnonymizationErrors_StoreError_NullOperation_Throws() =>
         Should.Throw<ArgumentNullException>(() => AnonymizationErrors.StoreError(null!, Failure))
             .ParamName.ShouldBe("operation");

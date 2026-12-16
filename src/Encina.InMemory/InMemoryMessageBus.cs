@@ -111,7 +111,7 @@ public sealed class InMemoryMessageBus : IInMemoryMessageBus, IDisposable
 
             return Left<EncinaError, Unit>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
-                    "INMEMORY_PUBLISH_FAILED",
+                    "INMEMORY_PUBLISH_FAILED", ErrorCategory.Internal,
                     ex,
                     $"Failed to publish message of type {typeof(TMessage).Name}."));
         }
@@ -142,7 +142,7 @@ public sealed class InMemoryMessageBus : IInMemoryMessageBus, IDisposable
 
             return Left<EncinaError, Unit>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
-                    "INMEMORY_ENQUEUE_FAILED",
+                    "INMEMORY_ENQUEUE_FAILED", ErrorCategory.Internal,
                     ex,
                     $"Failed to enqueue message of type {typeof(TMessage).Name}."));
         }

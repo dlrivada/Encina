@@ -1,0 +1,1 @@
+- The EventIds of the Marten event-sourcing (Marten) and Marten audit store (AuditMarten) packages moved into the 10000+ zone: 2550-2599 is now 11300-11349 and 2600-2799 is now 11350-11549 (each id keeps its offset inside the range; 124 ids in total). Only the numbers change; templates, levels and names stay. Update log filters and alerts that match the old ids (#4007, #4117).

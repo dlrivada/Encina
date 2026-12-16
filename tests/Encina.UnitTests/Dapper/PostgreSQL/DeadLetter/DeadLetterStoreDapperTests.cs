@@ -4,13 +4,16 @@ using Encina.Dapper.MySQL.TypeHandlers;
 using Encina.Dapper.PostgreSQL.DeadLetter;
 using Encina.Messaging.DeadLetter;
 using Encina.Testing.Shouldly;
+using Encina.UnitTests.Security.Audit.Relational;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Time.Testing;
+using static Encina.UnitTests.Messaging.DeadLetter.DeadLetterStoreAssertions;
 
 namespace Encina.UnitTests.Dapper.PostgreSQL.DeadLetter;
 
 /// <summary>
 /// Unit tests for the Dapper PostgreSQL <see cref="DeadLetterStoreDapper"/> (#2879).
+/// Argument checks are covered by the dead letter store guard tests.
 /// </summary>
 /// <remarks>
 /// SQLite in-memory is only a relational stand-in that runs the statements the store shares with SQLite
@@ -33,23 +36,20 @@ public sealed class DeadLetterStoreDapperTests : IAsyncDisposable
 
     public static IEnumerable<object[]> FailingOperations() =>
     [
-        [(Func<DeadLetterStoreDapper, Task<string>>)(s => Code(s.AddAsync(NewMessage()))), DeadLetterErrorCodes.StoreFailed],
-        [(Func<DeadLetterStoreDapper, Task<string>>)(s => Code(s.GetAsync(Guid.NewGuid()))), DeadLetterErrorCodes.GetFailed],
-        [(Func<DeadLetterStoreDapper, Task<string>>)(s => Code(s.GetCountAsync())), DeadLetterErrorCodes.QueryFailed],
-        [(Func<DeadLetterStoreDapper, Task<string>>)(s => Code(s.GetMessagesAsync())), DeadLetterErrorCodes.QueryFailed],
-        [(Func<DeadLetterStoreDapper, Task<string>>)(s => Code(s.TryClaimForReplayAsync(Guid.NewGuid(), Start))), DeadLetterErrorCodes.ClaimFailed],
-        [(Func<DeadLetterStoreDapper, Task<string>>)(s => Code(s.MarkAsReplayedAsync(Guid.NewGuid(), "ok"))), DeadLetterErrorCodes.MarkReplayedFailed],
-        [(Func<DeadLetterStoreDapper, Task<string>>)(s => Code(s.DeleteAsync(Guid.NewGuid()))), DeadLetterErrorCodes.DeleteFailed],
-        [(Func<DeadLetterStoreDapper, Task<string>>)(s => Code(s.DeleteManyAsync(new DeadLetterFilter()))), DeadLetterErrorCodes.DeleteFailed],
-        [(Func<DeadLetterStoreDapper, Task<string>>)(s => Code(s.DeleteExpiredAsync())), DeadLetterErrorCodes.CleanupFailed],
+        [(Func<DeadLetterStoreDapper, Task<string>>)(s => LeftCode(s.AddAsync(NewMessage()))), DeadLetterErrorCodes.StoreFailed],
+        [(Func<DeadLetterStoreDapper, Task<string>>)(s => LeftCode(s.GetAsync(Guid.NewGuid()))), DeadLetterErrorCodes.GetFailed],
+        [(Func<DeadLetterStoreDapper, Task<string>>)(s => LeftCode(s.GetCountAsync())), DeadLetterErrorCodes.QueryFailed],
+        [(Func<DeadLetterStoreDapper, Task<string>>)(s => LeftCode(s.GetMessagesAsync())), DeadLetterErrorCodes.QueryFailed],
+        [(Func<DeadLetterStoreDapper, Task<string>>)(s => LeftCode(s.TryClaimForReplayAsync(Guid.NewGuid(), Start))), DeadLetterErrorCodes.ClaimFailed],
+        [(Func<DeadLetterStoreDapper, Task<string>>)(s => LeftCode(s.MarkAsReplayedAsync(Guid.NewGuid(), "ok"))), DeadLetterErrorCodes.MarkReplayedFailed],
+        [(Func<DeadLetterStoreDapper, Task<string>>)(s => LeftCode(s.DeleteAsync(Guid.NewGuid()))), DeadLetterErrorCodes.DeleteFailed],
+        [(Func<DeadLetterStoreDapper, Task<string>>)(s => LeftCode(s.DeleteManyAsync(new DeadLetterFilter()))), DeadLetterErrorCodes.DeleteFailed],
+        [(Func<DeadLetterStoreDapper, Task<string>>)(s => LeftCode(s.DeleteExpiredAsync())), DeadLetterErrorCodes.CleanupFailed],
     ];
 
     public async ValueTask DisposeAsync() => await _connection.DisposeAsync();
 
-    private static async Task<string> Code<T>(Task<Either<EncinaError, T>> task) =>
-        (await task).Match(_ => string.Empty, error => error.GetCode().IfNone(string.Empty));
-
-    private async Task<DeadLetterStoreDapper> CreateStoreAsync(string tableName = "DeadLetterMessages")
+    private async Task<DeadLetterStoreDapper> CreateStoreAsync()
     {
         await _connection.OpenAsync();
         await using var command = _connection.CreateCommand();
@@ -63,7 +63,7 @@ public sealed class DeadLetterStoreDapperTests : IAsyncDisposable
                 UNIQUE (SourcePattern, SourceMessageId));
             """;
         await command.ExecuteNonQueryAsync();
-        return new DeadLetterStoreDapper(_connection, tableName, _clock);
+        return new DeadLetterStoreDapper(_connection, timeProvider: _clock);
     }
 
     private static DeadLetterMessage NewMessage(
@@ -86,72 +86,12 @@ public sealed class DeadLetterStoreDapperTests : IAsyncDisposable
             ExpiresAtUtc = expiresAtUtc
         };
 
-    private static IDeadLetterMessage Stored(Either<EncinaError, Option<IDeadLetterMessage>> result) =>
-        result.ShouldBeRight().IfNone(() => throw new InvalidOperationException("The message was not found."));
-
     private static DbConnection FailingOpenConnection()
     {
         var connection = Substitute.For<DbConnection>();
         connection.OpenAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException(new InvalidOperationException("boom")));
         return connection;
     }
-
-    #region Constructor
-
-    [Fact]
-    public void Constructor_NullConnection_ThrowsArgumentNullException()
-    {
-        var ex = Should.Throw<ArgumentNullException>(() => new DeadLetterStoreDapper(null!));
-
-        ex.ParamName.ShouldBe("connection");
-    }
-
-    [Fact]
-    public void Constructor_ConnectionNotDerivedFromDbConnection_ThrowsArgumentException()
-    {
-        var ex = Should.Throw<ArgumentException>(() => new DeadLetterStoreDapper(Substitute.For<IDbConnection>()));
-
-        ex.ParamName.ShouldBe("connection");
-    }
-
-    [Fact]
-    public void Constructor_InvalidTableName_ThrowsArgumentException()
-    {
-        Should.Throw<ArgumentException>(() => new DeadLetterStoreDapper(_connection, "Bad;Table"));
-    }
-
-    #endregion
-
-    #region Argument checks
-
-    [Fact]
-    public async Task Operations_InvalidArguments_Throw()
-    {
-        var store = await CreateStoreAsync();
-
-        await Should.ThrowAsync<ArgumentNullException>(() => store.AddAsync(null!));
-        await Should.ThrowAsync<ArgumentException>(() => store.AddAsync(NewMessage(sourceMessageId: "")));
-        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => store.GetAsync(Guid.Empty));
-        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => store.TryClaimForReplayAsync(Guid.Empty, Start));
-        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => store.MarkAsReplayedAsync(Guid.Empty, "ok"));
-        await Should.ThrowAsync<ArgumentException>(() => store.MarkAsReplayedAsync(Guid.NewGuid(), " "));
-        await Should.ThrowAsync<ArgumentNullException>(() => store.MarkAsReplayedAsync(Guid.NewGuid(), null!));
-        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => store.DeleteAsync(Guid.Empty));
-        await Should.ThrowAsync<ArgumentNullException>(() => store.DeleteManyAsync(null!));
-    }
-
-    [Theory]
-    [InlineData(-1, 10)]
-    [InlineData(0, 0)]
-    [InlineData(0, DeadLetterStoreLimits.MaxPageSize + 1)]
-    public async Task GetMessagesAsync_OutOfRangePaging_ThrowsArgumentOutOfRangeException(int skip, int take)
-    {
-        var store = await CreateStoreAsync();
-
-        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => store.GetMessagesAsync(skip: skip, take: take));
-    }
-
-    #endregion
 
     #region Failures
 
@@ -217,28 +157,44 @@ public sealed class DeadLetterStoreDapperTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task AddAsync_LocalAndUnspecifiedInstants_AreStoredAsTheSameUtcInstant()
+    public async Task AddAsync_LocalAndUnspecifiedInstants_AreBoundAsTheSameUtcInstant()
     {
-        var store = await CreateStoreAsync();
+        var connection = new RecordingDbConnection();
+        var store = new DeadLetterStoreDapper(connection, timeProvider: _clock);
         var local = NewMessage("local");
         local.FirstFailedAtUtc = Start.ToLocalTime();
         var unspecified = NewMessage("unspecified");
         unspecified.FirstFailedAtUtc = DateTime.SpecifyKind(Start, DateTimeKind.Unspecified);
+
         await store.AddAsync(local);
         await store.AddAsync(unspecified);
 
-        Stored(await store.GetAsync(local.Id)).FirstFailedAtUtc.ShouldBe(Start);
-        Stored(await store.GetAsync(unspecified.Id)).FirstFailedAtUtc.ShouldBe(Start);
+        // On a UTC machine (CI) the values are the same either way, so the Kind bound to the command is what shows
+        // the normalization.
+        var bound = connection.BoundParameters.Where(p => p.Name == "FirstFailedAtUtc").Select(p => (DateTime)p.Value!).ToList();
+        bound.ShouldBe([Start, Start]);
+        bound.ShouldAllBe(instant => instant.Kind == DateTimeKind.Utc);
     }
 
-    [Fact]
-    public async Task AddAsync_SchemaQualifiedTable_QuotesEveryPart()
+    // SQLite accepts the name quoted or not, so the quoting is asserted on the SQL a recording connection receives.
+    [Theory]
+    [InlineData("DeadLetterMessages", "\"DeadLetterMessages\"")]
+    [InlineData("messaging.DeadLetters", "\"messaging\".\"DeadLetters\"")]
+    [InlineData("[messaging].[DeadLetters]", "\"messaging\".\"DeadLetters\"")]
+    [InlineData("messaging.[DeadLetters]", "\"messaging\".\"DeadLetters\"")]
+    public async Task Statements_TableName_QuotesEveryPart(string tableName, string quoted)
     {
-        var store = await CreateStoreAsync("[main].[DeadLetterMessages]");
-        var message = NewMessage();
+        var connection = new RecordingDbConnection();
+        var store = new DeadLetterStoreDapper(connection, tableName);
 
-        (await store.AddAsync(message)).ShouldBeRight().ShouldBeTrue();
-        Stored(await store.GetAsync(message.Id)).Id.ShouldBe(message.Id);
+        (await store.AddAsync(NewMessage())).ShouldBeRight();
+        (await store.GetAsync(Guid.NewGuid())).ShouldBeRight();
+        (await store.DeleteAsync(Guid.NewGuid())).ShouldBeRight();
+
+        connection.Executed.Count.ShouldBe(3);
+        connection.Executed[0].CommandText.ShouldStartWith($"INSERT INTO {quoted} (\"Id\", ");
+        connection.Executed[1].CommandText.ShouldEndWith($" FROM {quoted} WHERE \"Id\" = @Id");
+        connection.Executed[2].CommandText.ShouldBe($"DELETE FROM {quoted} WHERE \"Id\" = @Id");
     }
 
     [Fact]

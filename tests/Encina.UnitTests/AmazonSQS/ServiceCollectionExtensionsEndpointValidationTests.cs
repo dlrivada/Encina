@@ -64,6 +64,6 @@ public sealed class ServiceCollectionExtensionsEndpointValidationTests
         _ = provider.GetRequiredService<IOptions<EncinaAmazonSQSOptions>>().Value;
         _ = provider.GetRequiredService<IOptionsMonitor<EncinaAmazonSQSOptions>>().CurrentValue;
 
-        logs.Count(4363, LogLevel.Warning).ShouldBe(1);
+        logs.Count(40263, LogLevel.Warning).ShouldBe(1);
     }
 }

@@ -8,7 +8,7 @@ nav_exclude: true
 
 This is a reference page (Diátaxis: reference) for a contributor or agent who needs to know which EventId ranges exist, which blocks plans have reserved and where the next block goes. The rule that governs it is the "10000+ zone" amendment of [ADR-021](../architecture/adr/021-eventid-uniqueness-enforcement.md); the summary for day-to-day work is section 7 of [AGENTS.md](../../AGENTS.md).
 
-The page is read by a test. `tests/Encina.UnitTests/Testing/Architecture/EventIdRegistryAgreementTests.cs` parses the two tables whose header rows are `Name | Block | Area | Zone` and `Block | Area | Owner | Status`, and fails when they disagree with `src/Encina/Diagnostics/EventIdRanges.cs`. Keep one row per line and no pipe character inside a cell. Every other table on this page has a different header and is not parsed.
+The page is read by a test. `tests/Encina.UnitTests/Testing/Architecture/EventIdRegistryAgreementTests.cs` parses the two tables whose header rows are `Name | Block | Area | Zone` and `Block | Area | Owner | Status`, and fails when they disagree with `src/Encina/Diagnostics/EventIdRanges.cs`. Keep one row per line and no pipe character inside a cell. The test also parses the table "Current block of each area" (header `Area | Base | Current block | Free from`) and fails when a Current block points past a block with free ids; the extent of an area is the highest id of any range in `EventIdRanges.cs` or of any registered or reserved block row inside the area. Every other table on this page has a different header and is not parsed.
 
 The git-ignored snapshot `artifacts/decisions/plan-batch/eventid-blocks.md` was the source of this registry. It is not the registry any more; this page is.
 
@@ -24,10 +24,46 @@ The git-ignored snapshot `artifacts/decisions/plan-batch/eventid-blocks.md` was 
 
 ## How to add a block
 
-1. Pick the next free 50 or 100 id slot in the current 1000 block of your area (area bases and the pick rule are in the ADR-021 amendment); open the next 1000 block of the area when the current one is full.
+1. Pick the next free packed 50 or 100 id slot of your area, starting at the first free id of the tail of its current block ("Free from" in "Current block of each area"; the rule is in the ADR-021 amendments). Open the next 1000 block only when the tail is full, and update that table in the same pull request. "Free from" counts only registry rows, so before picking the slot also search `docs/plans` for claims inside the tail and take the first slot that neither the registry nor any plan claims (the search command is under "Current block of each area"; it is required until the plan claims are registered as rows).
 2. Add a row to the "Blocks" table with status `reserved` (a plan) or `registered` (code).
 3. When the code lands, register the range in `EventIdRanges.cs` in the same pull request, add the row to the "Registered ranges" table with Zone `zone`, and set the block row to `registered`.
 4. Run `dotnet test tests\Encina.UnitTests\Encina.UnitTests.csproj --filter "FullyQualifiedName~EventIdRegistryAgreementTests"` and the architecture tests (`EncinaEventIdAllocationTests`).
+
+## Current block of each area
+
+The current block of an area is the first 1000 block of the area that still has free ids after the area's #4007 migration extent; the unused tail of a partly used block is filled first (ADR-021 amendment of 2026-12-03, #4790). "Free from" is the first free id of that block. A plan claims the next free packed 50 or 100 id slot starting at "Free from", and opens the next block only when the tail is full, updating this table in the same pull request.
+
+| Area | Base | Current block | Free from |
+| --- | --- | --- | --- |
+| Core and messaging | 10000 | 12000-12999 | 12200 |
+| Database | 20000 | 20000-20999 | 20650 |
+| Caching | 30000 | 30000-30999 | 30350 |
+| Transports | 40000 | 40000-40999 | 40550 |
+| Security and compliance | 50000 | 52000-52999 | 52350 |
+| Observability and platform | 60000 | 60000-60999 | 60350 |
+| Testing and tooling | 70000 | 70000-70999 | 70050 |
+| Cloud and integration | 80000 | 80000-80999 | 80150 |
+
+"Free from" counts only registry rows, but plans on `main` already claim ids inside the tails (in Core and messaging they claim almost all of 12200-12999, for example the claim of #340 at 12200). So before picking a slot, also search `docs/plans` for claims inside the area's tail and take the first slot that neither the registry nor any plan claims. Until the plan claims are registered as registry rows, that search is required. For Core and messaging:
+
+```powershell
+Get-ChildItem docs/plans -Recurse -Filter *.md | Select-String -Pattern '\b12[2-9]\d\d\b'
+```
+
+Change the pattern to the area's tail:
+
+| Area | Pattern |
+| --- | --- |
+| Core and messaging | `\b12[2-9]\d\d\b` |
+| Database (from 20650) | `\b20[6-9]\d\d\b` |
+| Caching | `\b30[3-9]\d\d\b` |
+| Transports | `\b40[5-9]\d\d\b` |
+| Security and compliance | `\b52[3-9]\d\d\b` |
+| Observability and platform | `\b60[3-9]\d\d\b` |
+| Testing and tooling | `\b700[5-9]\d\b\|\b70[1-9]\d\d\b` |
+| Cloud and integration | `\b80[1-9]\d\d\b` |
+
+A hit of a 5-digit id is a candidate claim to read, not automatically a claim.
 
 ## Registered ranges
 
@@ -36,63 +72,63 @@ Every field of `EventIdRanges.cs`. Zone is `historical` below 10000 and `zone` i
 | Name | Block | Area | Zone |
 | --- | --- | --- | --- |
 | Core | 10000-10099 | Core and messaging | zone |
-| DomainModelingRepository | 1100-1199 | Core and messaging | historical |
-| DomainModelingUnitOfWork | 1200-1299 | Core and messaging | historical |
-| DomainModelingBulkOperations | 1300-1399 | Core and messaging | historical |
-| DomainModelingSpecification | 1400-1499 | Core and messaging | historical |
-| DomainModelingAudit | 1600-1699 | Core and messaging | historical |
-| Tenancy | 1800-1899 | Core and messaging | historical |
-| DomainModelingDomainEvents | 2500-2549 | Core and messaging | historical |
-| TenancyAspNetCore | 3850-3899 | Core and messaging | historical |
-| ModuleIsolation | 1900-1999 | Core and messaging | historical |
-| MessagingOutbox | 2000-2099 | Core and messaging | historical |
-| MessagingInbox | 2100-2199 | Core and messaging | historical |
-| MessagingSaga | 2200-2299 | Core and messaging | historical |
-| MessagingScheduling | 2300-2399 | Core and messaging | historical |
-| IdGeneration | 8030-8099 | Core and messaging | historical |
-| Messaging | 2800-2999 | Core and messaging | historical |
-| MessagingRecoverability | 5450-5499 | Core and messaging | historical |
-| MessagingEncryption | 2450-2499 | Core and messaging | historical |
-| Cdc | 4800-4899 | Core and messaging | historical |
-| CdcSqlServer | 4900-4949 | Core and messaging | historical |
-| CdcDebezium | 4950-4999 | Core and messaging | historical |
-| CdcMySql | 5400-5449 | Core and messaging | historical |
-| AuditMarten | 2550-2599 | Core and messaging | historical |
-| Marten | 2600-2799 | Core and messaging | historical |
-| EntityFrameworkCoreSoftDelete | 1500-1599 | Database | historical |
-| EntityFrameworkCoreQueryCache | 2400-2449 | Database | historical |
-| EntityFrameworkCore | 3000-3099 | Database | historical |
-| MongoDB | 3100-3199 | Database | historical |
-| ADOSqlServer | 3200-3249 | Database | historical |
-| ADOPostgreSQL | 3250-3299 | Database | historical |
-| ADOMySQL | 3300-3349 | Database | historical |
-| DapperSqlServer | 3350-3399 | Database | historical |
-| DapperPostgreSQL | 3400-3449 | Database | historical |
-| DapperMySQL | 3450-3499 | Database | historical |
-| Caching | 3500-3549 | Caching | historical |
-| CachingMemory | 3550-3599 | Caching | historical |
-| CachingRedis | 3600-3649 | Caching | historical |
-| CachingHybrid | 3650-3699 | Caching | historical |
-| DistributedLockInMemory | 3700-3749 | Caching | historical |
-| DistributedLockRedis | 3750-3799 | Caching | historical |
-| DistributedLockSqlServer | 3800-3849 | Caching | historical |
-| RabbitMQ | 4100-4149 | Transports | historical |
-| Kafka | 4150-4199 | Transports | historical |
-| NATS | 4200-4249 | Transports | historical |
-| MQTT | 4250-4299 | Transports | historical |
-| AzureServiceBus | 4300-4349 | Transports | historical |
-| AmazonSQS | 4350-4399 | Transports | historical |
+| DomainModelingRepository | 10100-10199 | Core and messaging | zone |
+| DomainModelingUnitOfWork | 10200-10299 | Core and messaging | zone |
+| DomainModelingBulkOperations | 10300-10399 | Core and messaging | zone |
+| DomainModelingSpecification | 10400-10499 | Core and messaging | zone |
+| DomainModelingAudit | 10500-10599 | Core and messaging | zone |
+| Tenancy | 10600-10699 | Core and messaging | zone |
+| DomainModelingDomainEvents | 11250-11299 | Core and messaging | zone |
+| TenancyAspNetCore | 11750-11799 | Core and messaging | zone |
+| ModuleIsolation | 10700-10799 | Core and messaging | zone |
+| MessagingOutbox | 10800-10899 | Core and messaging | zone |
+| MessagingInbox | 10900-10999 | Core and messaging | zone |
+| MessagingSaga | 11000-11099 | Core and messaging | zone |
+| MessagingScheduling | 11100-11199 | Core and messaging | zone |
+| IdGeneration | 12100-12199 | Core and messaging | zone |
+| Messaging | 11550-11749 | Core and messaging | zone |
+| MessagingRecoverability | 12050-12099 | Core and messaging | zone |
+| MessagingEncryption | 11200-11249 | Core and messaging | zone |
+| Cdc | 11800-11899 | Core and messaging | zone |
+| CdcSqlServer | 11900-11949 | Core and messaging | zone |
+| CdcDebezium | 11950-11999 | Core and messaging | zone |
+| CdcMySql | 12000-12049 | Core and messaging | zone |
+| AuditMarten | 11300-11349 | Core and messaging | zone |
+| Marten | 11350-11549 | Core and messaging | zone |
+| EntityFrameworkCoreSoftDelete | 20000-20099 | Database | zone |
+| EntityFrameworkCoreQueryCache | 20100-20149 | Database | zone |
+| EntityFrameworkCore | 20150-20249 | Database | zone |
+| MongoDB | 20250-20349 | Database | zone |
+| ADOSqlServer | 20350-20399 | Database | zone |
+| ADOPostgreSQL | 20400-20449 | Database | zone |
+| ADOMySQL | 20450-20499 | Database | zone |
+| DapperSqlServer | 20500-20549 | Database | zone |
+| DapperPostgreSQL | 20550-20599 | Database | zone |
+| DapperMySQL | 20600-20649 | Database | zone |
+| Caching | 30000-30049 | Caching | zone |
+| CachingMemory | 30050-30099 | Caching | zone |
+| CachingRedis | 30100-30149 | Caching | zone |
+| CachingHybrid | 30150-30199 | Caching | zone |
+| DistributedLockInMemory | 30200-30249 | Caching | zone |
+| DistributedLockRedis | 30250-30299 | Caching | zone |
+| DistributedLockSqlServer | 30300-30349 | Caching | zone |
+| RabbitMQ | 40000-40049 | Transports | zone |
+| Kafka | 40050-40099 | Transports | zone |
+| NATS | 40100-40149 | Transports | zone |
+| MQTT | 40150-40199 | Transports | zone |
+| AzureServiceBus | 40200-40249 | Transports | zone |
+| AmazonSQS | 40250-40299 | Transports | zone |
 | RedisPubSub | 4400-4449 | Transports | historical |
 | InMemory | 4450-4499 | Transports | historical |
 | GRpc | 4500-4549 | Transports | historical |
 | GraphQL | 4550-4599 | Transports | historical |
 | SignalR | 4600-4649 | Transports | historical |
 | Sanitization | 1-99 | Security and compliance | historical |
-| SecurityAuditRead | 1700-1799 | Security and compliance | historical |
-| SecurityAudit | 5000-5099 | Security and compliance | historical |
+| SecurityAuditRead | 50100-50199 | Security and compliance | zone |
+| SecurityAudit | 50200-50299 | Security and compliance | zone |
 | Security | 8000-8009 | Security and compliance | historical |
 | SecurityPII | 8010-8029 | Security and compliance | historical |
-| SecuritySecrets | 5100-5199 | Security and compliance | historical |
+| SecuritySecrets | 50300-50399 | Security and compliance | zone |
 | SecuritySecretsAzureKeyVault | 5200-5249 | Security and compliance | historical |
 | SecuritySecretsAwsSecretsManager | 5250-5299 | Security and compliance | historical |
 | SecuritySecretsHashiCorpVault | 5300-5349 | Security and compliance | historical |
@@ -256,8 +292,8 @@ Every block a plan reserved. Blocks below 10000 were recorded before the 10000+ 
 | 6250-6299 | Caching | lock family: DistributedLock assembly (#741 6250-6269, #717 6270-6299) Note: assigned 2026-11-11 (was 5500-5549, collided with platform-spec002) | reserved-pre-zone |
 | 6300-6349 | Core and messaging | lock family: Encina.Http (#1233) Note: assigned 2026-11-11 (was 5600-5649, collided with platform-spec002) | reserved-pre-zone |
 | 6350-6359 | Security and compliance | ComplianceDPIALock (#763: 6350 skipped, 6351 lock-provider presence) Note: proposed in PR #3534 | reserved-pre-zone |
-| 6360-6369 | Security and compliance | AuditMartenErasure (new range, Encina.Audit.Marten): #2847 recorder 6360-6364 Note: claimed 2026-11-12 (AuditMarten 2550-2599 is full) | reserved-pre-zone |
-| 6370-6379 | Security and compliance | TenancyConfigurationAudit (new range): #752 ids 6370-6374 Note: claimed 2026-11-14; also #752 Security.Audit 5016-5018, #798 5013-5015 and 7400-7402, #1257 7420-7424 | reserved-pre-zone |
+| 6360-6369 | Security and compliance | AuditMartenErasure (new range, Encina.Audit.Marten): #2847 recorder 6360-6364 Note: claimed 2026-11-12 (AuditMarten 11300-11349 (formerly 2550-2599) is full) | reserved-pre-zone |
+| 6370-6379 | Security and compliance | TenancyConfigurationAudit (new range): #752 ids 6370-6374 Note: claimed 2026-11-14; also #752 Security.Audit 50216-50218, #798 50213-50215 and 7400-7402, #1257 7420-7424 | reserved-pre-zone |
 | 6400-6549 | Security and compliance | compliance-omnibus: ComplianceDPIACriteria 6400-6429 (#816), ComplianceENISA 6430-6449 (#1942), ComplianceEHDS 6450-6549 (#808) Note: assigned 2026-11-11 (was 9800-9959, collided with NIS2) | reserved-pre-zone |
 | 6550-6599 | Security and compliance | wave 2: compliance-dsr-audit (family 13) Note: assigned 2026-11-11 | reserved-pre-zone |
 | 6600-6649 | Security and compliance | wave 2: compliance-rules (14) Note: assigned | reserved-pre-zone |
@@ -277,7 +313,7 @@ Every block a plan reserved. Blocks below 10000 were recorded before the 10000+ 
 | 7400-7419 | Core and messaging | multitenancy-3: ABAC tenancy (#798) Note: assigned 2026-11-11 | reserved-pre-zone |
 | 7420-7469 | Core and messaging | multitenancy-3: TenantIsolation (#1257) Note: assigned 2026-11-11 | reserved-pre-zone |
 | 7500-7549 | Caching | wave 3: lock-messaging-integration (31): MessagingLocking 7500-7539 (#713 7500-7503, #714 7504, #715 7505, 7506-7539 free), MachineIdLease 7540-7549 (#2394 7540-7546) Note: assigned 2026-11-15; plans written locally (branches docs/plan-713/714/715/716/2394 in worktree pg-a, not pushed) | reserved-pre-zone |
-| 7550-7599 | Caching | wave 3: lock-providers-1 (32): DistributedLockPostgreSQL 7550-7559 (#207 uses 7550-7557), DistributedLockMySQL 7560-7569, DistributedLockAzureBlob 7570-7579, DistributedLockDynamoDB 7580-7589, 7590-7599 spare; #609 MongoDB uses 3190-3198 inside the existing MongoDB range 3100-3199 (3199 spare; 3167-3189 left to the #594/#590 plans) Note: assigned 2026-11-15; plans written locally (pg-a) | reserved-pre-zone |
+| 7550-7599 | Caching | wave 3: lock-providers-1 (32): DistributedLockPostgreSQL 7550-7559 (#207 uses 7550-7557), DistributedLockMySQL 7560-7569, DistributedLockAzureBlob 7570-7579, DistributedLockDynamoDB 7580-7589, 7590-7599 spare; #609 MongoDB uses 20340-20348 inside the existing MongoDB range 20250-20349 (20349 spare; 20317-20339 left to the #594/#590 plans; formerly 3190-3198 inside 3100-3199) Note: assigned 2026-11-15; plans written locally (pg-a) | reserved-pre-zone |
 | 7600-7649 | Core and messaging | wave 3: modules-1 (34) Note: assigned 2026-11-15 | reserved-pre-zone |
 | 7650-7699 | Core and messaging | wave 3: modules-2 (35) Note: assigned 2026-11-15 | reserved-pre-zone |
 | 7700-7749 | Core and messaging | wave 3: modules-3 (36): #761 7700-7702, #2442 7710-7712, #753 7720-7725; #3445 uses Refit 4657-4659 Note: plans written 2026-11-17 | reserved-pre-zone |
@@ -290,61 +326,61 @@ Every block a plan reserved. Blocks below 10000 were recorded before the 10000+ 
 | 9800-9899 | Security and compliance | compliance-nis2-1 (#822 owns the range) Note: proposed in PR #3509 | reserved-pre-zone |
 | 9900-9949 | Security and compliance | wave 3 (plan-batch-2): audit-stores-1 Note: assigned | reserved-pre-zone |
 | 10000-10099 | Core and messaging | #4007 Core (CM-1) | registered |
-| 10100-10199 | Core and messaging | #4007 DomainModelingRepository (CM-2) | reserved |
-| 10200-10299 | Core and messaging | #4007 DomainModelingUnitOfWork (CM-2) | reserved |
-| 10300-10399 | Core and messaging | #4007 DomainModelingBulkOperations (CM-2) | reserved |
-| 10400-10499 | Core and messaging | #4007 DomainModelingSpecification (CM-2) | reserved |
-| 10500-10599 | Core and messaging | #4007 DomainModelingAudit (CM-2) | reserved |
-| 10600-10699 | Core and messaging | #4007 Tenancy (CM-2) | reserved |
-| 10700-10799 | Core and messaging | #4007 ModuleIsolation (CM-3) | reserved |
-| 10800-10899 | Core and messaging | #4007 MessagingOutbox (CM-3) | reserved |
-| 10900-10999 | Core and messaging | #4007 MessagingInbox (CM-3) | reserved |
-| 11000-11099 | Core and messaging | #4007 MessagingSaga (CM-3) | reserved |
-| 11100-11199 | Core and messaging | #4007 MessagingScheduling (CM-3) | reserved |
-| 11200-11249 | Core and messaging | #4007 MessagingEncryption (CM-5) | reserved |
-| 11250-11299 | Core and messaging | #4007 DomainModelingDomainEvents (CM-2) | reserved |
-| 11300-11349 | Core and messaging | #4007 AuditMarten (CM-6) | reserved |
-| 11350-11549 | Core and messaging | #4007 Marten (CM-6) | reserved |
-| 11550-11749 | Core and messaging | #4007 Messaging (CM-4) | reserved |
-| 11750-11799 | Core and messaging | #4007 TenancyAspNetCore (CM-2) | reserved |
-| 11800-11899 | Core and messaging | #4007 Cdc (CM-5) | reserved |
-| 11900-11949 | Core and messaging | #4007 CdcSqlServer (CM-5) | reserved |
-| 11950-11999 | Core and messaging | #4007 CdcDebezium (CM-5) | reserved |
-| 12000-12049 | Core and messaging | #4007 CdcMySql (CM-5) | reserved |
-| 12050-12099 | Core and messaging | #4007 MessagingRecoverability (CM-4) | reserved |
-| 12100-12199 | Core and messaging | #4007 IdGeneration (CM-3) | reserved |
-| 20000-20099 | Database | #4007 EntityFrameworkCoreSoftDelete (DB-1) | reserved |
-| 20100-20149 | Database | #4007 EntityFrameworkCoreQueryCache (DB-1) | reserved |
-| 20150-20249 | Database | #4007 EntityFrameworkCore (DB-1) | reserved |
-| 20250-20349 | Database | #4007 MongoDB (DB-2) | reserved |
-| 20350-20399 | Database | #4007 ADOSqlServer (DB-2) | reserved |
-| 20400-20449 | Database | #4007 ADOPostgreSQL (DB-2) | reserved |
-| 20450-20499 | Database | #4007 ADOMySQL (DB-2) | reserved |
-| 20500-20549 | Database | #4007 DapperSqlServer (DB-2) | reserved |
-| 20550-20599 | Database | #4007 DapperPostgreSQL (DB-2) | reserved |
-| 20600-20649 | Database | #4007 DapperMySQL (DB-2) | reserved |
-| 30000-30049 | Caching | #4007 Caching (CA-1) | reserved |
-| 30050-30099 | Caching | #4007 CachingMemory (CA-1) | reserved |
-| 30100-30149 | Caching | #4007 CachingRedis (CA-1) | reserved |
-| 30150-30199 | Caching | #4007 CachingHybrid (CA-1) | reserved |
-| 30200-30249 | Caching | #4007 DistributedLockInMemory (CA-2) | reserved |
-| 30250-30299 | Caching | #4007 DistributedLockRedis (CA-2) | reserved |
-| 30300-30349 | Caching | #4007 DistributedLockSqlServer (CA-2) | reserved |
-| 40000-40049 | Transports | #4007 RabbitMQ (TR-1) | reserved |
-| 40050-40099 | Transports | #4007 Kafka (TR-1) | reserved |
-| 40100-40149 | Transports | #4007 NATS (TR-1) | reserved |
-| 40150-40199 | Transports | #4007 MQTT (TR-1) | reserved |
-| 40200-40249 | Transports | #4007 AzureServiceBus (TR-1) | reserved |
-| 40250-40299 | Transports | #4007 AmazonSQS (TR-1) | reserved |
+| 10100-10199 | Core and messaging | #4007 DomainModelingRepository (CM-2) | registered |
+| 10200-10299 | Core and messaging | #4007 DomainModelingUnitOfWork (CM-2) | registered |
+| 10300-10399 | Core and messaging | #4007 DomainModelingBulkOperations (CM-2) | registered |
+| 10400-10499 | Core and messaging | #4007 DomainModelingSpecification (CM-2) | registered |
+| 10500-10599 | Core and messaging | #4007 DomainModelingAudit (CM-2) | registered |
+| 10600-10699 | Core and messaging | #4007 Tenancy (CM-2) | registered |
+| 10700-10799 | Core and messaging | #4007 ModuleIsolation (CM-3) | registered |
+| 10800-10899 | Core and messaging | #4007 MessagingOutbox (CM-3) | registered |
+| 10900-10999 | Core and messaging | #4007 MessagingInbox (CM-3) | registered |
+| 11000-11099 | Core and messaging | #4007 MessagingSaga (CM-3) | registered |
+| 11100-11199 | Core and messaging | #4007 MessagingScheduling (CM-3) | registered |
+| 11200-11249 | Core and messaging | #4007 MessagingEncryption (CM-5) | registered |
+| 11250-11299 | Core and messaging | #4007 DomainModelingDomainEvents (CM-2) | registered |
+| 11300-11349 | Core and messaging | #4007 AuditMarten (CM-6) | registered |
+| 11350-11549 | Core and messaging | #4007 Marten (CM-6) | registered |
+| 11550-11749 | Core and messaging | #4007 Messaging (CM-4) | registered |
+| 11750-11799 | Core and messaging | #4007 TenancyAspNetCore (CM-2) | registered |
+| 11800-11899 | Core and messaging | #4007 Cdc (CM-5) | registered |
+| 11900-11949 | Core and messaging | #4007 CdcSqlServer (CM-5) | registered |
+| 11950-11999 | Core and messaging | #4007 CdcDebezium (CM-5) | registered |
+| 12000-12049 | Core and messaging | #4007 CdcMySql (CM-5) | registered |
+| 12050-12099 | Core and messaging | #4007 MessagingRecoverability (CM-4) | registered |
+| 12100-12199 | Core and messaging | #4007 IdGeneration (CM-3) | registered |
+| 20000-20099 | Database | #4007 EntityFrameworkCoreSoftDelete (DB-1) | registered |
+| 20100-20149 | Database | #4007 EntityFrameworkCoreQueryCache (DB-1) | registered |
+| 20150-20249 | Database | #4007 EntityFrameworkCore (DB-1) | registered |
+| 20250-20349 | Database | #4007 MongoDB (DB-2) | registered |
+| 20350-20399 | Database | #4007 ADOSqlServer (DB-2) | registered |
+| 20400-20449 | Database | #4007 ADOPostgreSQL (DB-2) | registered |
+| 20450-20499 | Database | #4007 ADOMySQL (DB-2) | registered |
+| 20500-20549 | Database | #4007 DapperSqlServer (DB-2) | registered |
+| 20550-20599 | Database | #4007 DapperPostgreSQL (DB-2) | registered |
+| 20600-20649 | Database | #4007 DapperMySQL (DB-2) | registered |
+| 30000-30049 | Caching | #4007 Caching (CA-1) | registered |
+| 30050-30099 | Caching | #4007 CachingMemory (CA-1) | registered |
+| 30100-30149 | Caching | #4007 CachingRedis (CA-1) | registered |
+| 30150-30199 | Caching | #4007 CachingHybrid (CA-1) | registered |
+| 30200-30249 | Caching | #4007 DistributedLockInMemory (CA-2) | registered |
+| 30250-30299 | Caching | #4007 DistributedLockRedis (CA-2) | registered |
+| 30300-30349 | Caching | #4007 DistributedLockSqlServer (CA-2) | registered |
+| 40000-40049 | Transports | #4007 RabbitMQ (TR-1) | registered |
+| 40050-40099 | Transports | #4007 Kafka (TR-1) | registered |
+| 40100-40149 | Transports | #4007 NATS (TR-1) | registered |
+| 40150-40199 | Transports | #4007 MQTT (TR-1) | registered |
+| 40200-40249 | Transports | #4007 AzureServiceBus (TR-1) | registered |
+| 40250-40299 | Transports | #4007 AmazonSQS (TR-1) | registered |
 | 40300-40349 | Transports | #4007 RedisPubSub (TR-2) | reserved |
 | 40350-40399 | Transports | #4007 InMemory (TR-2) | reserved |
 | 40400-40449 | Transports | #4007 GRpc (TR-2) | reserved |
 | 40450-40499 | Transports | #4007 GraphQL (TR-2) | reserved |
 | 40500-40549 | Transports | #4007 SignalR (TR-2) | reserved |
 | 50000-50099 | Security and compliance | #4007 Sanitization (SC-1) | reserved |
-| 50100-50199 | Security and compliance | #4007 SecurityAuditRead (SC-1) | reserved |
-| 50200-50299 | Security and compliance | #4007 SecurityAudit (SC-1) | reserved |
-| 50300-50399 | Security and compliance | #4007 SecuritySecrets (SC-2) | reserved |
+| 50100-50199 | Security and compliance | #4007 SecurityAuditRead (SC-1) | registered |
+| 50200-50299 | Security and compliance | #4007 SecurityAudit (SC-1) | registered |
+| 50300-50399 | Security and compliance | #4007 SecuritySecrets (SC-2) | registered |
 | 50400-50449 | Security and compliance | #4007 SecuritySecretsAzureKeyVault (SC-2) | reserved |
 | 50450-50499 | Security and compliance | #4007 SecuritySecretsAwsSecretsManager (SC-2) | reserved |
 | 50500-50549 | Security and compliance | #4007 SecuritySecretsHashiCorpVault (SC-2) | reserved |
@@ -399,34 +435,34 @@ Plans claim single ids inside a range a package already owns. These claims are n
 
 | Range | Ids | Plan |
 | --- | --- | --- |
-| (existing ranges) | MessagingSaga 2206; Messaging 2971-2972 (verified free on main 2026-11-12) | #736 |
+| (existing ranges) | MessagingSaga 11006; Messaging 11721-11722 (verified free on main 2026-11-12) | #736 |
 | AspNetCore 200-249 | 208-211 | #3443 |
 | AspNetCore 200-249 | 212-217 | #710 |
 | AspNetCore 200-249 | 218-225 | #2229 |
-| Marten | 2701-2720 | #2383 (on main) |
-| Marten | 2721-2730 | #2384 |
-| Marten | 2731-2745 | #584 (if D2 keeps it in Encina.Marten) |
-| Cdc 4800-4899 | 4854-4891 | #2393, #634, #635, #636 |
-| Kafka | 4156-4175 | #587 |
+| Marten | 11451-11470 | #2383 (on main) |
+| Marten | 11471-11480 | #2384 |
+| Marten | 11481-11495 | #584 (if D2 keeps it in Encina.Marten) |
+| Cdc 11800-11899 | 11854-11891 | #2393, #634, #635, #636 |
+| Kafka | 40056-40075 | #587 |
 | Security 8000-8009 | 8005-8007 | #204 |
-| Tenancy | 1805-1810 | #711 |
-| SecurityAuditRead | 1750-1755 | #1194 |
+| Tenancy | 10605-10610 | #711 |
+| SecurityAuditRead | 50150-50155 | #1194 |
 | AspNetCore 200-249 | 226-229 | #454 |
 | AspNetCore 200-249 | 230-231 | #355 |
 | ComplianceAIAct 9500-9599 | 9500-9512 core, 9513-9529 #847, 9530-9547 #842, 9548-9561 #838, 9562-9575 #840, 9576-9587 #841, 9588-9599 #843 (registered 2026-11-17 from the merged plans; #845 uses ComplianceAIActGPAI 5950-5969, not this range) | AI Act family (ADR 068) |
 | Consent | #811 8269-8274, #1197 8275-8276, #810 8277-8280, #1199 8281-8289, #1255 8290-8295; 8296-8299 free | 2026-11-11 |
 | ProcessorAgreements | 9486-9493 #1198 | |
-| SecuritySecrets 5100-5199 | 5151-5170 | #1246 (tenant-aware secrets) |
-| Marten | 2746 | #1118 |
+| SecuritySecrets 50300-50399 | 50351-50370 | #1246 (tenant-aware secrets) |
+| Marten | 11496 | #1118 |
 | MartenGDPRCryptoShredding 8450-8499 | 8485-8488 | #2455 (merged plan) |
 | MartenGDPRCryptoShredding 8450-8499 | 8489-8491 | #2457 (8491 only if the UserId warning is chosen) |
-| AuditMarten 2550-2599 | 2593-2598 | #3049 (merged plan); 2599 free |
+| AuditMarten 11300-11349 | 11343-11348 | #3049 (merged plan); 11349 free |
 | AuditMartenSubjectErasure (new, inside the 7200-7249 es-integrity-crypto block) | range 7200-7224, ids 7200-7207 used | #2903 |
-| SecurityAuditRead 1750-1755 | only 1750-1751 used | #1194 |
+| SecurityAuditRead 50150-50155 | only 50150-50151 used | #1194 |
 | (new range) ComplianceNIS2Governance 7470-7499 | #827 (NIS2 sibling of #822); the #827 plan registers the range and uses ids from 7470 up | assigned 2026-11-13 |
 | DPIA | 8792-8794 #813, 8897-8899 #1243, 8849 free | |
 | LawfulBasis | 8387-8390 #815 | |
-| MessagingScheduling 2300-2399 | 2326-2389 (#1222, #146, #150, #133, #147) | |
+| MessagingScheduling 11100-11199 | 11126-11189 (#1222, #146, #150, #133, #147) | |
 | FeatureFlags (new, #604) | 7300-7349: #604 owns the range; #300 7306-7309, #345 7310-7315, #451 7330-7339, #607 ServiceDiscovery 7340-7349 | |
 | Family blocks used | 6900-6949 (#582 6900-6914, #585 6925-6934, #586 6935-6949); 6950-6979 #277; 7100-7119 #633; 7250-7299 es-snapshots (#320, #323, #324, #326, #535); 6650-6689 (#135, #2013); 6550-6599 (#1248, #1242, #1240, #1241) | |
 
@@ -434,22 +470,22 @@ Plans claim single ids inside a range a package already owns. These claims are n
 
 | Range | Ids | Plan |
 | --- | --- | --- |
-| Messaging | 2973-2976 | #121 |
-| Kafka | 4176-4177 | #252 |
-| AzureServiceBus | 4312-4314 | #252 |
-| RabbitMQ | 4106-4108 | #252 |
-| NATS | 4210-4212 | #252 |
-| MQTT | 4256-4258 | #252 |
+| Messaging | 11723-11726 | #121 |
+| Kafka | 40076-40077 | #252 |
+| AzureServiceBus | 40212-40214 | #252 |
+| RabbitMQ | 40006-40008 | #252 |
+| NATS | 40110-40112 | #252 |
+| MQTT | 40156-40158 | #252 |
 | RedisPubSub | 4406-4408 | #252 |
 | InMemory | 4460-4462 | #252 |
-| SQS | 4356-4359 (reused) | #252 |
+| SQS | 40256-40259 (reused) | #252 |
 
 ### multitenancy-2 claims inside existing ranges (2026-11-18)
 
 | Range | Ids | Plan |
 | --- | --- | --- |
-| Messaging outbox | 2007-2009 | #737 |
-| Messaging inbox | 2113-2115 | #760 |
+| Messaging outbox | 10807-10809 | #737 |
+| Messaging inbox | 10913-10915 | #760 |
 | Polly | 3922-3924 | #740 |
 
 ### observability-core-1 / misc-startup claims inside existing ranges (2026-11-18)
@@ -458,7 +494,27 @@ Plans claim single ids inside a range a package already owns. These claims are n
 | --- | --- | --- |
 | Core | 10077-10083 | #2382 |
 | Core | 10084-10085 | #132 |
-| Messaging | 2977-2979 (reserved if planned) | #176 |
+| Messaging | 11727-11729 (reserved if planned) | #176 |
+
+### Plan claims inside existing ranges and blocks (2026-11-27)
+
+| Range | Ids | Plan |
+| --- | --- | --- |
+| Marten | 11497 | #764 (merged plan); option B of the pending Dilemma in the #697 plan (Marten 11497-11502) would collide with 11497 if chosen |
+| SecurityAudit 50200-50299 | 50219-50223 | #4384 (merged plan) |
+| CachingPatterns (block 450-499, cache-patterns-1) | 488-489 | #4396 |
+| CachingPatterns (block 450-499, cache-patterns-1) | 490-493 | #4398 |
+| CachingPatterns (block 450-499, cache-patterns-1) | 494-495 | #4397 |
+| cache-patterns-2 block 500-549 | 520-523 | #4411 |
+| cache-patterns-2 block 500-549 | 524-525 | #4412 |
+| cache-patterns-2 block 500-549 | 526-527 | #4413 |
+| cache-patterns-2 block 500-549 | 528-533 | #4414 (#4416 reuses 528 and 60351) |
+| cache-patterns-2 block 500-549 | 534-537 | #4415 |
+| cache-patterns-2 block 500-549 | 538-541 | #4417; 542-549 free |
+| ResilienceLoadShedding 912-923 | 917-919 | #4395 |
+| ResilienceProvider 970-984 (#742 range) | 976-980 | #4392 |
+| Resilience timeouts block 950-999 | 955-957 | #4391 |
+| Polly 3900-3949 | 3925-3930 | #4380 (the #3976 plan also claims 3925-3927; the owner is settled in #4548) |
 
 ## ADR numbers
 

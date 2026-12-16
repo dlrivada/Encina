@@ -64,7 +64,7 @@ public sealed class GraphQLEncinaBridge : IGraphQLEncinaBridge
         {
             return Left<EncinaError, TResult>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.Create(
-                    "GRAPHQL_TIMEOUT",
+                    "GRAPHQL_TIMEOUT", ErrorCategory.Timeout,
                     $"Query timed out after {_options.ExecutionTimeout.TotalSeconds} seconds."));
         }
         catch (Exception ex)
@@ -73,7 +73,7 @@ public sealed class GraphQLEncinaBridge : IGraphQLEncinaBridge
 
             return Left<EncinaError, TResult>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
-                    "GRAPHQL_QUERY_FAILED",
+                    "GRAPHQL_QUERY_FAILED", ErrorCategory.Internal,
                     ex,
                     $"Failed to execute query of type {typeof(TQuery).Name}."));
         }
@@ -106,7 +106,7 @@ public sealed class GraphQLEncinaBridge : IGraphQLEncinaBridge
         {
             return Left<EncinaError, TResult>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.Create(
-                    "GRAPHQL_TIMEOUT",
+                    "GRAPHQL_TIMEOUT", ErrorCategory.Timeout,
                     $"Mutation timed out after {_options.ExecutionTimeout.TotalSeconds} seconds."));
         }
         catch (Exception ex)
@@ -115,7 +115,7 @@ public sealed class GraphQLEncinaBridge : IGraphQLEncinaBridge
 
             return Left<EncinaError, TResult>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
-                    "GRAPHQL_MUTATION_FAILED",
+                    "GRAPHQL_MUTATION_FAILED", ErrorCategory.Internal,
                     ex,
                     $"Failed to execute mutation of type {typeof(TMutation).Name}."));
         }
@@ -141,7 +141,7 @@ public sealed class GraphQLEncinaBridge : IGraphQLEncinaBridge
         {
             yield return Left<EncinaError, TResult>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.Create(
-                    "GRAPHQL_SUBSCRIPTIONS_DISABLED",
+                    "GRAPHQL_SUBSCRIPTIONS_DISABLED", ErrorCategory.Internal,
                     "GraphQL subscriptions are disabled."));
             yield break;
         }
@@ -152,7 +152,7 @@ public sealed class GraphQLEncinaBridge : IGraphQLEncinaBridge
 
         yield return Left<EncinaError, TResult>( // NOSONAR S6966: LanguageExt Left is a pure function
             EncinaErrors.Create(
-                "GRAPHQL_SUBSCRIPTIONS_NOT_IMPLEMENTED",
+                "GRAPHQL_SUBSCRIPTIONS_NOT_IMPLEMENTED", ErrorCategory.Internal,
                 "GraphQL subscriptions require integration with a pub/sub system. " +
                 "Consider using Encina.Redis.PubSub or Encina.InMemory for local subscriptions."));
     }

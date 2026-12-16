@@ -83,6 +83,12 @@ public sealed class MqttSubscriptionTests : IDisposable
     [InlineData("sensors/#", "sensors/a/b")]
     [InlineData("sensors/+/temp", "sensors/a/temp")]
     [InlineData("sensors/a", "sensors/a")]
+    [InlineData("#", "any/topic/at/all")]
+    [InlineData("sensors/#", "sensors/")]
+    [InlineData("+/a/b", "x/a/b")]
+    [InlineData("a/b/+", "a/b/x")]
+    [InlineData("a/+/+", "a/b/c")]
+    [InlineData("a/+/c", "a//c")]
     public async Task PatternOnMessageReceived_ForAMatchingTopic_DeliversTopicAndMessage(string filter, string topic)
     {
         // Arrange
@@ -103,6 +109,11 @@ public sealed class MqttSubscriptionTests : IDisposable
     [InlineData("sensors/+/temp", "sensors/a/humidity")]
     [InlineData("sensors/+/temp", "sensors/a")]
     [InlineData("sensors/a", "sensors/b")]
+    [InlineData("sensors/#", "other/a")]
+    [InlineData("a/+", "a/b/c")]
+    [InlineData("+/a/b", "x/a/c")]
+    [InlineData("a/b/+", "a/c/x")]
+    [InlineData("sensors/a", "sensors/a/b")]
     public async Task PatternOnMessageReceived_ForANonMatchingTopic_DoesNotInvokeTheHandler(string filter, string topic)
     {
         // Arrange

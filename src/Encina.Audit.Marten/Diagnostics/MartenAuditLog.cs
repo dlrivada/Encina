@@ -10,17 +10,17 @@ namespace Encina.Audit.Marten.Diagnostics;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Event IDs are allocated in the 2550-2599 range reserved for Marten audit
+/// Event IDs are allocated in the 11300-11349 range reserved for Marten audit
 /// (see <c>EventIdRanges.AuditMarten</c>).
 /// </para>
 /// <para>
 /// Allocation blocks:
 /// <list type="table">
-/// <item><term>2550-2559</term><description>Record operations (append encrypted events)</description></item>
-/// <item><term>2560-2569</term><description>Query operations (read from projections)</description></item>
-/// <item><term>2570-2579</term><description>Crypto-shredding / purge operations</description></item>
-/// <item><term>2580-2589</term><description>Key management and retention service</description></item>
-/// <item><term>2590-2599</term><description>Startup validation</description></item>
+/// <item><term>11300-11309</term><description>Record operations (append encrypted events)</description></item>
+/// <item><term>11310-11319</term><description>Query operations (read from projections)</description></item>
+/// <item><term>11320-11329</term><description>Crypto-shredding / purge operations</description></item>
+/// <item><term>11330-11339</term><description>Key management and retention service</description></item>
+/// <item><term>11340-11349</term><description>Startup validation</description></item>
 /// </list>
 /// </para>
 /// </remarks>
@@ -28,12 +28,12 @@ namespace Encina.Audit.Marten.Diagnostics;
 internal static partial class MartenAuditLog
 {
     // ========================================================================
-    // Record operations (2550-2554)
+    // Record operations (11300-11304)
     // ========================================================================
 
     /// <summary>Audit entry encrypted and appended to event stream.</summary>
     [LoggerMessage(
-        EventId = 2550,
+        EventId = 11300,
         Level = LogLevel.Debug,
         Message = "Audit entry {EntryId} encrypted and appended to stream {StreamId} using temporal period {Period}")]
     internal static partial void EntryRecorded(
@@ -44,7 +44,7 @@ internal static partial class MartenAuditLog
 
     /// <summary>Read audit entry encrypted and appended to event stream.</summary>
     [LoggerMessage(
-        EventId = 2551,
+        EventId = 11301,
         Level = LogLevel.Debug,
         Message = "Read audit entry {EntryId} encrypted and appended to stream {StreamId} using temporal period {Period}")]
     internal static partial void ReadEntryRecorded(
@@ -55,7 +55,7 @@ internal static partial class MartenAuditLog
 
     /// <summary>Failed to record audit entry.</summary>
     [LoggerMessage(
-        EventId = 2552,
+        EventId = 11302,
         Level = LogLevel.Error,
         Message = "Failed to record audit entry {EntryId}: {ErrorCode}")]
     internal static partial void RecordFailed(
@@ -66,7 +66,7 @@ internal static partial class MartenAuditLog
 
     /// <summary>Encryption of PII fields succeeded.</summary>
     [LoggerMessage(
-        EventId = 2553,
+        EventId = 11303,
         Level = LogLevel.Debug,
         Message = "Encrypted PII fields for audit entry {EntryId} with temporal key {KeyId}")]
     internal static partial void EncryptionSucceeded(
@@ -76,7 +76,7 @@ internal static partial class MartenAuditLog
 
     /// <summary>Encryption of PII fields failed.</summary>
     [LoggerMessage(
-        EventId = 2554,
+        EventId = 11304,
         Level = LogLevel.Error,
         Message = "Failed to encrypt PII fields for audit entry {EntryId} in period {Period}")]
     internal static partial void EncryptionFailed(
@@ -86,12 +86,12 @@ internal static partial class MartenAuditLog
         Exception exception);
 
     // ========================================================================
-    // Query operations (2560-2563)
+    // Query operations (11310-11313)
     // ========================================================================
 
     /// <summary>Audit query started.</summary>
     [LoggerMessage(
-        EventId = 2560,
+        EventId = 11310,
         Level = LogLevel.Debug,
         Message = "Marten audit query started. QueryType={QueryType}")]
     internal static partial void QueryStarted(
@@ -100,7 +100,7 @@ internal static partial class MartenAuditLog
 
     /// <summary>Audit query completed successfully.</summary>
     [LoggerMessage(
-        EventId = 2561,
+        EventId = 11311,
         Level = LogLevel.Debug,
         Message = "Marten audit query completed. QueryType={QueryType}, ResultCount={ResultCount}")]
     internal static partial void QueryCompleted(
@@ -110,7 +110,7 @@ internal static partial class MartenAuditLog
 
     /// <summary>Shredded entries detected in query results.</summary>
     [LoggerMessage(
-        EventId = 2563,
+        EventId = 11313,
         Level = LogLevel.Debug,
         Message = "Query returned {ShreddedCount} shredded entries out of {TotalCount} total")]
     internal static partial void ShreddedEntriesInResults(
@@ -119,12 +119,12 @@ internal static partial class MartenAuditLog
         int totalCount);
 
     // ========================================================================
-    // Crypto-shredding / purge operations (2570-2574)
+    // Crypto-shredding / purge operations (11320-11324)
     // ========================================================================
 
     /// <summary>Crypto-shredding operation started.</summary>
     [LoggerMessage(
-        EventId = 2570,
+        EventId = 11320,
         Level = LogLevel.Information,
         Message = "Crypto-shredding started. Destroying temporal keys older than {CutoffUtc} with granularity {Granularity}")]
     internal static partial void CryptoShreddingStarted(
@@ -134,7 +134,7 @@ internal static partial class MartenAuditLog
 
     /// <summary>Crypto-shredding operation completed successfully.</summary>
     [LoggerMessage(
-        EventId = 2571,
+        EventId = 11321,
         Level = LogLevel.Information,
         Message = "Crypto-shredding completed. Destroyed {DestroyedCount} temporal key periods older than {CutoffUtc}")]
     internal static partial void CryptoShreddingCompleted(
@@ -144,7 +144,7 @@ internal static partial class MartenAuditLog
 
     /// <summary>Crypto-shredding operation failed.</summary>
     [LoggerMessage(
-        EventId = 2572,
+        EventId = 11322,
         Level = LogLevel.Error,
         Message = "Crypto-shredding failed for entries older than {CutoffUtc}")]
     internal static partial void CryptoShreddingFailed(
@@ -154,7 +154,7 @@ internal static partial class MartenAuditLog
 
     /// <summary>No temporal key periods to shred.</summary>
     [LoggerMessage(
-        EventId = 2573,
+        EventId = 11323,
         Level = LogLevel.Debug,
         Message = "No temporal key periods to destroy older than {CutoffUtc}")]
     internal static partial void NothingToShred(
@@ -163,7 +163,7 @@ internal static partial class MartenAuditLog
 
     /// <summary>Temporal key period destroyed.</summary>
     [LoggerMessage(
-        EventId = 2574,
+        EventId = 11324,
         Level = LogLevel.Information,
         Message = "Destroyed temporal key for period {Period}")]
     internal static partial void PeriodKeyDestroyed(
@@ -171,12 +171,12 @@ internal static partial class MartenAuditLog
         string period);
 
     // ========================================================================
-    // Key management and retention service (2580-2586)
+    // Key management and retention service (11330-11336)
     // ========================================================================
 
     /// <summary>Retention service started.</summary>
     [LoggerMessage(
-        EventId = 2580,
+        EventId = 11330,
         Level = LogLevel.Information,
         Message = "Marten audit retention service started. IntervalHours={IntervalHours}, RetentionDays={RetentionDays}")]
     internal static partial void RetentionServiceStarted(
@@ -186,7 +186,7 @@ internal static partial class MartenAuditLog
 
     /// <summary>Retention service stopped.</summary>
     [LoggerMessage(
-        EventId = 2581,
+        EventId = 11331,
         Level = LogLevel.Information,
         Message = "Marten audit retention service stopped")]
     internal static partial void RetentionServiceStopped(
@@ -194,7 +194,7 @@ internal static partial class MartenAuditLog
 
     /// <summary>Retention service purge cycle completed.</summary>
     [LoggerMessage(
-        EventId = 2582,
+        EventId = 11332,
         Level = LogLevel.Debug,
         Message = "Retention purge cycle completed. DestroyedPeriods={DestroyedPeriods}")]
     internal static partial void RetentionCycleCompleted(
@@ -203,7 +203,7 @@ internal static partial class MartenAuditLog
 
     /// <summary>Retention service purge cycle failed.</summary>
     [LoggerMessage(
-        EventId = 2583,
+        EventId = 11333,
         Level = LogLevel.Error,
         Message = "Retention purge cycle failed")]
     internal static partial void RetentionCycleFailed(
@@ -212,7 +212,7 @@ internal static partial class MartenAuditLog
 
     /// <summary>Temporal key created for a new period.</summary>
     [LoggerMessage(
-        EventId = 2584,
+        EventId = 11334,
         Level = LogLevel.Debug,
         Message = "Temporal key created for period {Period} (KeyId={KeyId})")]
     internal static partial void TemporalKeyCreated(
@@ -222,7 +222,7 @@ internal static partial class MartenAuditLog
 
     /// <summary>Temporal key retrieved for decryption.</summary>
     [LoggerMessage(
-        EventId = 2585,
+        EventId = 11335,
         Level = LogLevel.Trace,
         Message = "Temporal key retrieved for period {Period} (Version={Version})")]
     internal static partial void TemporalKeyRetrieved(
@@ -232,7 +232,7 @@ internal static partial class MartenAuditLog
 
     /// <summary>Temporal key not found (period may have been shredded).</summary>
     [LoggerMessage(
-        EventId = 2586,
+        EventId = 11336,
         Level = LogLevel.Debug,
         Message = "Temporal key not found for period {Period} — may have been crypto-shredded")]
     internal static partial void TemporalKeyNotFound(
@@ -240,12 +240,12 @@ internal static partial class MartenAuditLog
         string period);
 
     // ========================================================================
-    // Startup validation (2590-2592)
+    // Startup validation (11340-11342)
     // ========================================================================
 
     /// <summary>The fail-closed projection error-policy check was skipped through the explicit opt-out.</summary>
     [LoggerMessage(
-        EventId = 2590,
+        EventId = 11340,
         Level = LogLevel.Warning,
         Message = "Marten audit projection error-policy check bypassed: {OptionName} is enabled and {SkippingFlagCount} projection error flag(s) skip failing events; an audit event that fails to project can be lost from the read model without a stop")]
     internal static partial void ProjectionErrorPolicyCheckSkipped(
@@ -255,7 +255,7 @@ internal static partial class MartenAuditLog
 
     /// <summary>The audit projections cannot start because Marten's projection error flags skip failing events.</summary>
     [LoggerMessage(
-        EventId = 2591,
+        EventId = 11341,
         Level = LogLevel.Error,
         Message = "Marten audit projections cannot start: {SkippingFlagCount} projection error flag(s) skip failing events and AllowSkippedProjectionErrors is not enabled")]
     internal static partial void ProjectionErrorPolicyViolated(
@@ -264,7 +264,7 @@ internal static partial class MartenAuditLog
 
     /// <summary>The audit projections cannot start because the store's projection error flags cannot be read.</summary>
     [LoggerMessage(
-        EventId = 2592,
+        EventId = 11342,
         Level = LogLevel.Error,
         Message = "Marten audit projections cannot start: the store's projection error flags cannot be read, so the fail-closed check cannot run")]
     internal static partial void ProjectionErrorPolicyUnverifiable(

@@ -60,7 +60,7 @@ public sealed class ErrorCategoryHttpTests
     {
         WithoutDetails(ErrorCategory.NotFound).GetStatusCode().ShouldBe(404);
         WithoutDetails(ErrorCategory.Cancelled).GetStatusCode().ShouldBe(499);
-        default(EncinaError).GetStatusCode().ShouldBe(500);
+        EncinaError.New("explicit").GetStatusCode().ShouldBe(500);
     }
 
     [Theory]

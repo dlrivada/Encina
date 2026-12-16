@@ -99,6 +99,7 @@ public sealed partial class DistributedIdempotencyPipelineBehavior<TRequest, TRe
 
             return EncinaErrors.Create(
                 "idempotency.missing_key",
+                ErrorCategory.InvalidRequest,
                 "Distributed idempotent requests require an IdempotencyKey in the request context");
         }
 
@@ -179,12 +180,13 @@ public sealed partial class DistributedIdempotencyPipelineBehavior<TRequest, TRe
 
         if (existing.HasError)
         {
-            return existing.Error;
+            return existing.Error?.ToEncinaError() ?? EncinaErrors.Unknown;
         }
 
         // Entry exists but no response yet - request is in progress
         return EncinaErrors.Create(
             "idempotency.in_progress",
+            ErrorCategory.Conflict,
             "Request is already being processed");
     }
 
@@ -198,8 +200,13 @@ public sealed partial class DistributedIdempotencyPipelineBehavior<TRequest, TRe
         try
         {
             var (hasError, errorValue) = result.Match(
-                Right: _ => (false, default(EncinaError)),
-                Left: e => (true, e));
+                Right: _ => (false, (StoredIdempotencyError?)null),
+                Left: e => (true, (StoredIdempotencyError?)StoredIdempotencyError.From(e)));
+
+            // Not Match(Left: _ => default): LanguageExt rejects a null result, which a reference-type
+            // TResponse yields on the Left branch, so a failed request would never be stored (#4646).
+            TResponse? response = default;
+            result.IfRight(value => response = value);
 
             var nowUtc = _timeProvider.GetUtcNow().UtcDateTime;
             var entry = new IdempotencyEntry<TResponse>
@@ -207,7 +214,7 @@ public sealed partial class DistributedIdempotencyPipelineBehavior<TRequest, TRe
                 StartedAtUtc = nowUtc,
                 CompletedAtUtc = nowUtc,
                 IsSuccess = result.IsRight,
-                Response = result.Match(Right: v => v, Left: _ => default),
+                Response = response,
                 HasError = hasError,
                 Error = errorValue
             };
@@ -229,7 +236,7 @@ public sealed partial class DistributedIdempotencyPipelineBehavior<TRequest, TRe
     }
 
     [LoggerMessage(
-        EventId = 3504,
+        EventId = 30004,
         Level = LogLevel.Warning,
         Message = "Idempotent request {RequestType} received without IdempotencyKey (CorrelationId: {CorrelationId})")]
     private static partial void LogMissingIdempotencyKey(
@@ -238,7 +245,7 @@ public sealed partial class DistributedIdempotencyPipelineBehavior<TRequest, TRe
         string correlationId);
 
     [LoggerMessage(
-        EventId = 3505,
+        EventId = 30005,
         Level = LogLevel.Information,
         Message = "Returning cached response for duplicate idempotent request {RequestType} with key {IdempotencyKey} (CorrelationId: {CorrelationId})")]
     private static partial void LogIdempotentDuplicate(
@@ -248,7 +255,7 @@ public sealed partial class DistributedIdempotencyPipelineBehavior<TRequest, TRe
         string correlationId);
 
     [LoggerMessage(
-        EventId = 3506,
+        EventId = 30006,
         Level = LogLevel.Debug,
         Message = "Stored idempotency result for {RequestType} with key {IdempotencyKey} (CorrelationId: {CorrelationId})")]
     private static partial void LogIdempotencyStored(
@@ -258,7 +265,7 @@ public sealed partial class DistributedIdempotencyPipelineBehavior<TRequest, TRe
         string correlationId);
 
     [LoggerMessage(
-        EventId = 3507,
+        EventId = 30007,
         Level = LogLevel.Warning,
         Message = "Idempotency cache error for {RequestType} with key {IdempotencyKey}")]
     private static partial void LogIdempotencyError(
@@ -329,7 +336,42 @@ internal sealed class IdempotencyEntry<TResponse>
     public bool HasError { get; init; }
 
     /// <summary>
-    /// Gets or sets the error (if failed).
+    /// Gets or sets the stored description of the error (if failed): its code and category, never its message.
     /// </summary>
-    public EncinaError Error { get; init; }
+    public StoredIdempotencyError? Error { get; init; }
+}
+
+/// <summary>
+/// What a distributed idempotency entry keeps of a failed request's <see cref="EncinaError"/>: its code and its
+/// ADR-062 category. The error itself is not a serialization contract (private constructor, internal metadata),
+/// and its message must never reach the cache, which is plaintext storage (#4660).
+/// </summary>
+/// <remarks>
+/// The error details (for example a retry-after hint or a validation field list) are not stored, so a replayed
+/// error carries its code and category only.
+/// </remarks>
+internal sealed record StoredIdempotencyError
+{
+    /// <summary>Gets the error code.</summary>
+    public string? Code { get; init; }
+
+    /// <summary>Gets the protocol-neutral category of the error.</summary>
+    public ErrorCategory Category { get; init; }
+
+    /// <summary>
+    /// Describes <paramref name="error"/> by its code and category.
+    /// </summary>
+    /// <param name="error">The error of the failed request.</param>
+    /// <returns>The description to store.</returns>
+    public static StoredIdempotencyError From(EncinaError error)
+        => new() { Code = error.GetCode().IfNone(string.Empty), Category = error.GetCategory() };
+
+    /// <summary>
+    /// Rebuilds an error from the stored description, with a message that names the code.
+    /// </summary>
+    /// <returns>The error to replay; <see cref="EncinaErrors.Unknown"/> when the entry holds no code.</returns>
+    public EncinaError ToEncinaError()
+        => string.IsNullOrWhiteSpace(Code)
+            ? EncinaErrors.Unknown
+            : EncinaErrors.Create(Code, category: Category, $"The request failed with error '{Code}' when it was first processed.");
 }

@@ -91,7 +91,7 @@ Two models share the work ([`ai-task-routing.md`](ai-task-routing.md) §1 to §3
 
 | | Paid frontier model | Free local model |
 |---|---|---|
-| What | Claude (the maintainer's subscription) | Qwen 3.8 27B served by `llama-server` (llama.cpp, CUDA) on the maintainer's workstation |
+| What | Claude (the maintainer's subscription) | Muse Glimmer 30B served by `llama-server` (llama.cpp, CUDA) on the maintainer's workstation (Qwen 3.8 27B until 2026-12-08, see [the model selection record](local-ai-model-selection-2026-12.md)) |
 | Cost of a token | Paid, budgeted | Zero |
 | Used for | Specifying, deciding, verifying, adversarial review, anything where an error is expensive | Bulk reading, classification, summaries, mechanical fixes, first drafts, coverage tests from a precise brief |
 | Selection rule | Low volume, high cost of error | High volume, low cost of error |
@@ -136,10 +136,14 @@ The paid tier is itself layered. The main session runs on the most capable model
 
 | Agent | Model / effort | Role | Writes? |
 |---|---|---|---|
-| `pr-watcher` | Haiku, low | Reports each failed check, bot review and the merge of a pull request as they happen | No |
 | `ci-diagnoser` | Sonnet, medium | Root-causes one failed job or test and proposes the minimal fix | No |
-| `mechanical-fixer` | Sonnet, low | Executes an already-decided change in its own worktree, verifies, commits | Yes, own worktree only |
-| `adversarial-reviewer` | Opus, high | The Adversarial Reviewer of section 2.2 | No |
+| `mechanical-fixer` | Haiku, low | Executes an already-decided change in its own worktree, verifies, commits | Yes, own worktree only |
+| `adversarial-reviewer` | Sonnet, high (Opus only for design-changing PRs, passed by the orchestrator) | The Adversarial Reviewer of section 2.2 | No |
+| `security-reviewer` | Opus, high | Adversarial security review of one pull request, plan or specification that touches security, personal data or compliance; adds to `adversarial-reviewer`, never replaces it (#5158) | No |
+| `design-architect` | Opus, high | Prepares one hard design (an ADR, a spike, a cross-package or multi-Dilemma feature plan): verifies the code, lays out the real options and recommends, never deciding a Dilemma (#5158) | Yes, only `artifacts/design/` |
+| `researcher` | Sonnet, medium | Answers one question or classifies a batch from the repository (code, docs, git history, issues and pull requests), every claim with a `file:line` or issue/PR reference, unknowns and contradictions listed; no web research; the agent to use instead of `general-purpose` for read-only research (not enforced: the hooks still let the orchestrator spawn `general-purpose`); batch research and classification goes to `researcher`, code search to `Explore`, decided edits to `mechanical-fixer` (#5173) | No |
+
+Text work does not go to these agents by default: since 2026-12-11 the free local model drafts it, and a decided comment, label or close is posted by the script `tools/ai/gh-post.ps1`, which uses no model ([#5079](https://github.com/dlrivada/Encina/issues/5079), [`ai-task-routing.md`](ai-task-routing.md) §4).
 
 Below all of them sits a watcher that costs no model tokens at all: a script that polls GitHub and emits one line per event (a failed check, a bot reply, a merge), which the main session reacts to (section 6.2).
 
@@ -210,7 +214,7 @@ Almost none of that wall time was spent writing code. It was CI (about 40 minute
 
 ### 6.2 Watch by events, never by reports
 
-The first pull-request watcher was an Opus agent asked to "watch and report at the end". It cost 125,000 tokens for 35 minutes of polling and reported a failing check and a bot review after the maintainer had already seen both on the screen (agent usage recorded in the session; the resulting rule is stated in [`.claude/agents/README.md`](../../.claude/agents/README.md)). The replacement is now three versioned scripts under `tools/ai/`, none costing a model token: `watch-pr-events.ps1` polls one named pull request and emits one line per event (`CHECK-FAIL`, `REVIEW-COMMENT`, `ISSUE-COMMENT`, `REVIEW`, `CHECKS-DONE`, `PR-MERGED`/`PR-CLOSED`); `watch-open-prs.ps1` polls every open pull request of the repository and emits `PR #n CHECK-FAIL`, `PR #n NEW-THREAD` and `PR #n MERGED`/`CLOSED`; `watch-worktrees.ps1` polls the worktrees under `.claude/worktrees/` and emits `STALLED`, `RESUMED` and `REMOVED` when one stops changing. The main session reacts to each event within minutes; model-backed agents are used only when a log needs a diagnosis. A second Opus watcher used for the rest of the day consumed 168,000 tokens for two hours; the same job now goes to the Haiku `pr-watcher` (#1099).
+The first pull-request watcher was an Opus agent asked to "watch and report at the end". It cost 125,000 tokens for 35 minutes of polling and reported a failing check and a bot review after the maintainer had already seen both on the screen (agent usage recorded in the session; the resulting rule is stated in [`.claude/agents/README.md`](../../.claude/agents/README.md)). The replacement is now three versioned scripts under `tools/ai/`, none costing a model token: `watch-pr-events.ps1` polls one named pull request and emits one line per event (`CHECK-FAIL`, `REVIEW-COMMENT`, `ISSUE-COMMENT`, `REVIEW`, `CHECKS-DONE`, `PR-MERGED`/`PR-CLOSED`); `watch-open-prs.ps1` polls every open pull request of the repository and emits `PR #n CHECK-FAIL`, `PR #n NEW-THREAD` and `PR #n MERGED`/`CLOSED`; `watch-worktrees.ps1` polls the worktrees under `.claude/worktrees/` and emits `STALLED`, `RESUMED` and `REMOVED` when one stops changing. The main session reacts to each event within minutes; model-backed agents are used only when a log needs a diagnosis. A second Opus watcher used for the rest of the day consumed 168,000 tokens for two hours; the job then moved to a Haiku agent called `pr-watcher` (#1099). That agent has since been deleted: watching is done by the `watch-pr-events.ps1` script with no agent, a failed check whose log needs a diagnosis goes to `ci-diagnoser`, and bot reviews stay with the orchestrator ([#5079](https://github.com/dlrivada/Encina/issues/5079), [#5175](https://github.com/dlrivada/Encina/issues/5175)).
 
 ### 6.3 What the free model actually saves
 
@@ -317,7 +321,7 @@ This section is the conceptual checklist, in the order that worked here. It is d
 ## Evidence index
 
 - Specifications: [SPEC-000](../specifications/SPEC-000-encina-1.0-baseline-and-release-scope.md), [SPEC-001](../specifications/SPEC-001-coverage-docref-citations.md).
-- Internal method documents: [`AI-DEVELOPMENT-MODEL.md`](AI-DEVELOPMENT-MODEL.md), [`ai-task-routing.md`](ai-task-routing.md), [`ENCINA-1.0-RECONCILIATION.md`](ENCINA-1.0-RECONCILIATION.md), [`PHASE0-BASELINE.md`](PHASE0-BASELINE.md).
+- Internal method documents: [`AI-DEVELOPMENT-MODEL.md`](AI-DEVELOPMENT-MODEL.md), [`ai-task-routing.md`](ai-task-routing.md), [`ENCINA-1.0-RECONCILIATION.md`](ENCINA-1.0-RECONCILIATION.md), [`PHASE0-BASELINE.md`](PHASE0-BASELINE.md), [`rop-migration-branch-rules.md`](rop-migration-branch-rules.md).
 - Agent definitions: [`.claude/agents/`](../../.claude/agents/README.md).
 - Issues cited: #1088, #1089, #1090, #1092, #1096, #1097, #1099, #1100, #1102, #1103, #1104.
 - Pull requests cited: #1093, #1098, #1099, #1101.

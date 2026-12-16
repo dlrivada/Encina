@@ -170,9 +170,9 @@ services.AddMarten(options =>
 
 A failing event of any projection of the store, not only the audit ones, then pauses that shard instead of being skipped.
 
-`AuditProjectionErrorPolicyStartupGuard` (an `IHostedLifecycleService`) checks this in `StartingAsync`, after the application's final Marten configuration is built, whatever the registration order. If any of the four flags is `true`, it throws `InvalidOperationException` and the host stops. The message is fixed, names the offending flags (`Errors.SkipApplyErrors`, `Errors.SkipSerializationErrors`, `RebuildErrors.SkipApplyErrors`, `RebuildErrors.SkipSerializationErrors`) and holds no secrets. The failure is logged as error event 2591.
+`AuditProjectionErrorPolicyStartupGuard` (an `IHostedLifecycleService`) checks this in `StartingAsync`, after the application's final Marten configuration is built, whatever the registration order. If any of the four flags is `true`, it throws `InvalidOperationException` and the host stops. The message is fixed, names the offending flags (`Errors.SkipApplyErrors`, `Errors.SkipSerializationErrors`, `RebuildErrors.SkipApplyErrors`, `RebuildErrors.SkipSerializationErrors`) and holds no secrets. The failure is logged as error event 11341.
 
-To start with skipping enabled anyway, set `MartenOperationAuditOptions.AllowSkippedProjectionErrors = true` (default `false`). The host then starts and logs warning event 2590 with the number of skipping flags. Accept the risk first: an audit event that fails to project can be lost from the read model without a stop. Decision record: the 2026-10-27 amendment of [ADR-020](../architecture/adr/020-temporal-crypto-shredding-audit-store.md).
+To start with skipping enabled anyway, set `MartenOperationAuditOptions.AllowSkippedProjectionErrors = true` (default `false`). The host then starts and logs warning event 11340 with the number of skipping flags. Accept the risk first: an audit event that fails to project can be lost from the read model without a stop. Decision record: the 2026-10-27 amendment of [ADR-020](../architecture/adr/020-temporal-crypto-shredding-audit-store.md).
 
 ### Recognise it
 

@@ -99,7 +99,7 @@ public sealed class KafkaMessagePublisher : IKafkaMessagePublisher
 
             return Left<EncinaError, KafkaDeliveryResult>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
-                    "KAFKA_PRODUCE_FAILED",
+                    "KAFKA_PRODUCE_FAILED", ErrorCategory.Internal,
                     ex,
                     $"Failed to produce message of type {typeof(TMessage).Name} to topic {effectiveTopic}."));
         }
@@ -138,7 +138,7 @@ public sealed class KafkaMessagePublisher : IKafkaMessagePublisher
 
             return Left<EncinaError, IReadOnlyList<KafkaDeliveryResult>>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
-                    "KAFKA_BATCH_PRODUCE_FAILED",
+                    "KAFKA_BATCH_PRODUCE_FAILED", ErrorCategory.Internal,
                     ex,
                     $"Failed to produce batch of messages of type {typeof(TMessage).Name}."));
         }
@@ -211,7 +211,7 @@ public sealed class KafkaMessagePublisher : IKafkaMessagePublisher
 
             return Left<EncinaError, KafkaDeliveryResult>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
-                    "KAFKA_PRODUCE_HEADERS_FAILED",
+                    "KAFKA_PRODUCE_HEADERS_FAILED", ErrorCategory.Internal,
                     ex,
                     $"Failed to produce message of type {typeof(TMessage).Name} with headers."));
         }

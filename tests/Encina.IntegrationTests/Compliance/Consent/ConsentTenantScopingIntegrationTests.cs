@@ -160,7 +160,6 @@ public sealed class ConsentTenantScopingIntegrationTests : IAsyncLifetime
         return new DefaultConsentService(
             Substitute.For<IAggregateRepository<ConsentAggregate>>(),
             readModelRepository,
-            Substitute.For<ICacheProvider>(),
             TimeProvider.System,
             requestContextAccessor,
             Options.Create(new ConsentOptions()),

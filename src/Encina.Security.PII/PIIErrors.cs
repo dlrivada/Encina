@@ -30,6 +30,7 @@ public static class PIIErrors
     public static EncinaError MaskingFailed(string typeName, Exception? exception = null) =>
         EncinaErrors.Create(
             code: MaskingFailedCode,
+            category: ErrorCategory.Internal,
             message: $"PII masking failed for type '{typeName}'.",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -47,6 +48,7 @@ public static class PIIErrors
     public static EncinaError StrategyNotFound(PIIType piiType, string? fieldName = null) =>
         EncinaErrors.Create(
             code: StrategyNotFoundCode,
+            category: ErrorCategory.Internal,
             message: fieldName is not null
                 ? $"No masking strategy found for PII type '{piiType}' on field '{fieldName}'."
                 : $"No masking strategy found for PII type '{piiType}'.",
@@ -66,6 +68,7 @@ public static class PIIErrors
     public static EncinaError SerializationFailed(string typeName, Exception? exception = null) =>
         EncinaErrors.Create(
             code: SerializationFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Serialization failed during PII masking for type '{typeName}'.",
             exception: exception,
             details: new Dictionary<string, object?>

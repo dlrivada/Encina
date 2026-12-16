@@ -16,14 +16,14 @@ public class InboxTestHelperGuardTests : IDisposable
         public void NullStore_Throws()
         {
             Should.Throw<ArgumentNullException>(() =>
-                new InboxTestHelper(null!, new FakeTimeProvider()));
+                new InboxTestHelper(null!, new FakeTimeProvider())).ParamName.ShouldBe("store");
         }
 
         [Fact]
         public void NullTimeProvider_Throws()
         {
             Should.Throw<ArgumentNullException>(() =>
-                new InboxTestHelper(new FakeInboxStore(), null!));
+                new InboxTestHelper(new FakeInboxStore(), null!)).ParamName.ShouldBe("timeProvider");
         }
     }
 
@@ -33,14 +33,14 @@ public class InboxTestHelperGuardTests : IDisposable
         public void GivenProcessedMessage_NullMessageId_Throws()
         {
             Should.Throw<ArgumentNullException>(() =>
-                _sut.GivenProcessedMessage<TestResponse>(null!, new TestResponse()));
+                _sut.GivenProcessedMessage<TestResponse>(null!, new TestResponse())).ParamName.ShouldBe("messageId");
         }
 
         [Fact]
         public void GivenProcessedMessage_NullResponse_Throws()
         {
             Should.Throw<ArgumentNullException>(() =>
-                _sut.GivenProcessedMessage<TestResponse>("msg-1", null!));
+                _sut.GivenProcessedMessage<TestResponse>("msg-1", null!)).ParamName.ShouldBe("cachedResponse");
         }
 
         [Fact]
@@ -71,7 +71,7 @@ public class InboxTestHelperGuardTests : IDisposable
         public void WhenMessageReceived_NullMessageId_Throws()
         {
             Should.Throw<ArgumentNullException>(() =>
-                _sut.WhenMessageReceived(null!));
+                _sut.WhenMessageReceived(null!)).ParamName.ShouldBe("messageId");
         }
 
         [Fact]
@@ -85,14 +85,14 @@ public class InboxTestHelperGuardTests : IDisposable
         public void WhenMessageProcessed_NullMessageId_Throws()
         {
             Should.Throw<ArgumentNullException>(() =>
-                _sut.WhenMessageProcessed<TestResponse>(null!, new TestResponse()));
+                _sut.WhenMessageProcessed<TestResponse>(null!, new TestResponse())).ParamName.ShouldBe("messageId");
         }
 
         [Fact]
         public void WhenMessageProcessed_NullResponse_Throws()
         {
             Should.Throw<ArgumentNullException>(() =>
-                _sut.WhenMessageProcessed("msg-1", (TestResponse)null!));
+                _sut.WhenMessageProcessed("msg-1", (TestResponse)null!)).ParamName.ShouldBe("response");
         }
 
         [Fact]
@@ -106,7 +106,7 @@ public class InboxTestHelperGuardTests : IDisposable
         public void When_NullAction_Throws()
         {
             Should.Throw<ArgumentNullException>(() =>
-                _sut.When((Action<FakeInboxStore>)null!));
+                _sut.When((Action<FakeInboxStore>)null!)).ParamName.ShouldBe("action");
         }
 
         [Fact]
@@ -126,7 +126,7 @@ public class InboxTestHelperGuardTests : IDisposable
                 .WhenMessageReceived("msg-1");
 
             Should.Throw<ArgumentNullException>(() =>
-                _sut.ThenCachedResponseIs<TestResponse>(null!));
+                _sut.ThenCachedResponseIs<TestResponse>(null!)).ParamName.ShouldBe("predicate");
         }
     }
 

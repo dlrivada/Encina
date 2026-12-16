@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.RegularExpressions;
 
@@ -105,11 +106,11 @@ public static partial class Guards
     ///     return Left&lt;EncinaError, Unit&gt;(error);
     /// </code>
     /// </example>
-    public static bool TryValidateNotNull<T>(T? value, string paramName, out EncinaError error, string? message = null)
+    public static bool TryValidateNotNull<T>(T? value, string paramName, [MaybeNullWhen(true)] out EncinaError error, string? message = null)
     {
         if (value is not null)
         {
-            error = default;
+            error = default!;
             return true;
         }
 
@@ -121,7 +122,7 @@ public static partial class Guards
             [MetadataKeyStage] = MetadataStageGuardValidation,
             [MetadataKeyGuard] = "NotNull"
         };
-        error = EncinaErrors.Create(GuardValidationFailed, errorMessage, details: metadata);
+        error = EncinaErrors.Create(GuardValidationFailed, ErrorCategory.Validation, errorMessage, details: metadata);
         return false;
     }
 
@@ -139,11 +140,11 @@ public static partial class Guards
     ///     return Left&lt;EncinaError, UserId&gt;(error);
     /// </code>
     /// </example>
-    public static bool TryValidateNotEmpty(string? value, string paramName, out EncinaError error, string? message = null)
+    public static bool TryValidateNotEmpty(string? value, string paramName, [MaybeNullWhen(true)] out EncinaError error, string? message = null)
     {
         if (!string.IsNullOrEmpty(value))
         {
-            error = default;
+            error = default!;
             return true;
         }
 
@@ -155,7 +156,7 @@ public static partial class Guards
             [MetadataKeyStage] = MetadataStageGuardValidation,
             [MetadataKeyGuard] = "NotEmpty"
         };
-        error = EncinaErrors.Create(GuardValidationFailed, errorMessage, details: metadata);
+        error = EncinaErrors.Create(GuardValidationFailed, ErrorCategory.Validation, errorMessage, details: metadata);
         return false;
     }
 
@@ -167,11 +168,11 @@ public static partial class Guards
     /// <param name="error">The error if validation fails.</param>
     /// <param name="message">Optional custom error message.</param>
     /// <returns><c>true</c> if the string is not null, empty, or whitespace; otherwise, <c>false</c>.</returns>
-    public static bool TryValidateNotWhiteSpace(string? value, string paramName, out EncinaError error, string? message = null)
+    public static bool TryValidateNotWhiteSpace(string? value, string paramName, [MaybeNullWhen(true)] out EncinaError error, string? message = null)
     {
         if (!string.IsNullOrWhiteSpace(value))
         {
-            error = default;
+            error = default!;
             return true;
         }
 
@@ -183,7 +184,7 @@ public static partial class Guards
             [MetadataKeyStage] = MetadataStageGuardValidation,
             [MetadataKeyGuard] = "NotWhiteSpace"
         };
-        error = EncinaErrors.Create(GuardValidationFailed, errorMessage, details: metadata);
+        error = EncinaErrors.Create(GuardValidationFailed, ErrorCategory.Validation, errorMessage, details: metadata);
         return false;
     }
 
@@ -202,11 +203,11 @@ public static partial class Guards
     ///     return Left&lt;EncinaError, Unit&gt;(error);
     /// </code>
     /// </example>
-    public static bool TryValidateNotEmpty<T>(IEnumerable<T>? value, string paramName, out EncinaError error, string? message = null)
+    public static bool TryValidateNotEmpty<T>(IEnumerable<T>? value, string paramName, [MaybeNullWhen(true)] out EncinaError error, string? message = null)
     {
         if (value is not null && value.Any())
         {
-            error = default;
+            error = default!;
             return true;
         }
 
@@ -218,7 +219,7 @@ public static partial class Guards
             [MetadataKeyStage] = MetadataStageGuardValidation,
             [MetadataKeyGuard] = "NotEmpty"
         };
-        error = EncinaErrors.Create(GuardValidationFailed, errorMessage, details: metadata);
+        error = EncinaErrors.Create(GuardValidationFailed, ErrorCategory.Validation, errorMessage, details: metadata);
         return false;
     }
 
@@ -237,13 +238,13 @@ public static partial class Guards
     ///     return Left&lt;EncinaError, Unit&gt;(error);
     /// </code>
     /// </example>
-    public static bool TryValidatePositive<T>(T value, string paramName, out EncinaError error, string? message = null)
+    public static bool TryValidatePositive<T>(T value, string paramName, [MaybeNullWhen(true)] out EncinaError error, string? message = null)
         where T : IComparable<T>
     {
         var zero = (T)Convert.ChangeType(0, typeof(T), CultureInfo.InvariantCulture);
         if (value.CompareTo(zero) > 0)
         {
-            error = default;
+            error = default!;
             return true;
         }
 
@@ -256,7 +257,7 @@ public static partial class Guards
             [MetadataKeyStage] = MetadataStageGuardValidation,
             [MetadataKeyGuard] = "Positive"
         };
-        error = EncinaErrors.Create(GuardValidationFailed, errorMessage, details: metadata);
+        error = EncinaErrors.Create(GuardValidationFailed, ErrorCategory.Validation, errorMessage, details: metadata);
         return false;
     }
 
@@ -269,13 +270,13 @@ public static partial class Guards
     /// <param name="error">The error if validation fails.</param>
     /// <param name="message">Optional custom error message.</param>
     /// <returns><c>true</c> if the value is negative; otherwise, <c>false</c>.</returns>
-    public static bool TryValidateNegative<T>(T value, string paramName, out EncinaError error, string? message = null)
+    public static bool TryValidateNegative<T>(T value, string paramName, [MaybeNullWhen(true)] out EncinaError error, string? message = null)
         where T : IComparable<T>
     {
         var zero = (T)Convert.ChangeType(0, typeof(T), CultureInfo.InvariantCulture);
         if (value.CompareTo(zero) < 0)
         {
-            error = default;
+            error = default!;
             return true;
         }
 
@@ -288,7 +289,7 @@ public static partial class Guards
             [MetadataKeyStage] = MetadataStageGuardValidation,
             [MetadataKeyGuard] = "Negative"
         };
-        error = EncinaErrors.Create(GuardValidationFailed, errorMessage, details: metadata);
+        error = EncinaErrors.Create(GuardValidationFailed, ErrorCategory.Validation, errorMessage, details: metadata);
         return false;
     }
 
@@ -309,12 +310,12 @@ public static partial class Guards
     ///     return Left&lt;EncinaError, UserId&gt;(error);
     /// </code>
     /// </example>
-    public static bool TryValidateInRange<T>(T value, string paramName, T min, T max, out EncinaError error, string? message = null)
+    public static bool TryValidateInRange<T>(T value, string paramName, T min, T max, [MaybeNullWhen(true)] out EncinaError error, string? message = null)
         where T : IComparable<T>
     {
         if (value.CompareTo(min) >= 0 && value.CompareTo(max) <= 0)
         {
-            error = default;
+            error = default!;
             return true;
         }
 
@@ -329,7 +330,7 @@ public static partial class Guards
             [MetadataKeyStage] = MetadataStageGuardValidation,
             [MetadataKeyGuard] = "InRange"
         };
-        error = EncinaErrors.Create(GuardValidationFailed, errorMessage, details: metadata);
+        error = EncinaErrors.Create(GuardValidationFailed, ErrorCategory.Validation, errorMessage, details: metadata);
         return false;
     }
 
@@ -347,11 +348,11 @@ public static partial class Guards
     ///     return Left&lt;EncinaError, UserId&gt;(error);
     /// </code>
     /// </example>
-    public static bool TryValidateEmail(string? value, string paramName, out EncinaError error, string? message = null)
+    public static bool TryValidateEmail(string? value, string paramName, [MaybeNullWhen(true)] out EncinaError error, string? message = null)
     {
         if (!string.IsNullOrWhiteSpace(value) && EmailRegex().IsMatch(value))
         {
-            error = default;
+            error = default!;
             return true;
         }
 
@@ -363,7 +364,7 @@ public static partial class Guards
             [MetadataKeyStage] = MetadataStageGuardValidation,
             [MetadataKeyGuard] = "ValidEmail"
         };
-        error = EncinaErrors.Create(GuardValidationFailed, errorMessage, details: metadata);
+        error = EncinaErrors.Create(GuardValidationFailed, ErrorCategory.Validation, errorMessage, details: metadata);
         return false;
     }
 
@@ -381,12 +382,12 @@ public static partial class Guards
     ///     return Left&lt;EncinaError, CompanyId&gt;(error);
     /// </code>
     /// </example>
-    public static bool TryValidateUrl(string? value, string paramName, out EncinaError error, string? message = null)
+    public static bool TryValidateUrl(string? value, string paramName, [MaybeNullWhen(true)] out EncinaError error, string? message = null)
     {
         if (!string.IsNullOrWhiteSpace(value) && Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
             (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
         {
-            error = default;
+            error = default!;
             return true;
         }
 
@@ -398,7 +399,7 @@ public static partial class Guards
             [MetadataKeyStage] = MetadataStageGuardValidation,
             [MetadataKeyGuard] = "ValidUrl"
         };
-        error = EncinaErrors.Create(GuardValidationFailed, errorMessage, details: metadata);
+        error = EncinaErrors.Create(GuardValidationFailed, ErrorCategory.Validation, errorMessage, details: metadata);
         return false;
     }
 
@@ -416,11 +417,11 @@ public static partial class Guards
     ///     return Left&lt;EncinaError, User&gt;(error);
     /// </code>
     /// </example>
-    public static bool TryValidateNotEmpty(Guid value, string paramName, out EncinaError error, string? message = null)
+    public static bool TryValidateNotEmpty(Guid value, string paramName, [MaybeNullWhen(true)] out EncinaError error, string? message = null)
     {
         if (value != Guid.Empty)
         {
-            error = default;
+            error = default!;
             return true;
         }
 
@@ -432,7 +433,7 @@ public static partial class Guards
             [MetadataKeyStage] = MetadataStageGuardValidation,
             [MetadataKeyGuard] = "NotEmptyGuid"
         };
-        error = EncinaErrors.Create(GuardValidationFailed, errorMessage, details: metadata);
+        error = EncinaErrors.Create(GuardValidationFailed, ErrorCategory.Validation, errorMessage, details: metadata);
         return false;
     }
 
@@ -451,11 +452,11 @@ public static partial class Guards
     ///     return Left&lt;EncinaError, Unit&gt;(error);
     /// </code>
     /// </example>
-    public static bool TryValidate(bool condition, string paramName, out EncinaError error, string? message = null)
+    public static bool TryValidate(bool condition, string paramName, [MaybeNullWhen(true)] out EncinaError error, string? message = null)
     {
         if (condition)
         {
-            error = default;
+            error = default!;
             return true;
         }
 
@@ -466,7 +467,7 @@ public static partial class Guards
             [MetadataKeyStage] = MetadataStageGuardValidation,
             [MetadataKeyGuard] = "Custom"
         };
-        error = EncinaErrors.Create(GuardValidationFailed, errorMessage, details: metadata);
+        error = EncinaErrors.Create(GuardValidationFailed, ErrorCategory.Validation, errorMessage, details: metadata);
         return false;
     }
 
@@ -486,11 +487,11 @@ public static partial class Guards
     ///     return Left&lt;EncinaError, ContactId&gt;(error);
     /// </code>
     /// </example>
-    public static bool TryValidatePattern(string? value, string paramName, string pattern, out EncinaError error, string? message = null)
+    public static bool TryValidatePattern(string? value, string paramName, string pattern, [MaybeNullWhen(true)] out EncinaError error, string? message = null)
     {
         if (!string.IsNullOrWhiteSpace(value) && Regex.IsMatch(value, pattern, RegexOptions.None, TimeSpan.FromSeconds(1)))
         {
-            error = default;
+            error = default!;
             return true;
         }
 
@@ -503,7 +504,7 @@ public static partial class Guards
             [MetadataKeyStage] = MetadataStageGuardValidation,
             [MetadataKeyGuard] = "Pattern"
         };
-        error = EncinaErrors.Create(GuardValidationFailed, errorMessage, details: metadata);
+        error = EncinaErrors.Create(GuardValidationFailed, ErrorCategory.Validation, errorMessage, details: metadata);
         return false;
     }
 }

@@ -164,7 +164,7 @@ public sealed class PipelineErrorCategoryTests
 
         EncinaNotificationGuards.TryValidateHandleMethod(method, typeof(NotificationHandlers), "N", out var failure).ShouldBeFalse();
 
-        ShouldBe(failure, EncinaErrorCodes.NotificationInvokeException, ErrorCategory.Internal);
+        ShouldBe(failure!, EncinaErrorCodes.NotificationInvokeException, ErrorCategory.Internal);
     }
 
     [Fact]
@@ -174,7 +174,7 @@ public sealed class PipelineErrorCategoryTests
 
         EncinaNotificationGuards.TryValidateHandleMethod(method, typeof(NotificationHandlers), "N", out var failure).ShouldBeFalse();
 
-        ShouldBe(failure, EncinaErrorCodes.NotificationInvalidReturn, ErrorCategory.Internal);
+        ShouldBe(failure!, EncinaErrorCodes.NotificationInvalidReturn, ErrorCategory.Internal);
     }
 
     [Fact]
@@ -182,7 +182,7 @@ public sealed class PipelineErrorCategoryTests
     {
         EncinaBehaviorGuards.TryValidateRequest(typeof(CancellingBehavior), null, out var failure).ShouldBeFalse();
 
-        ShouldBe(failure, EncinaErrorCodes.BehaviorNullRequest, ErrorCategory.Internal);
+        ShouldBe(failure!, EncinaErrorCodes.BehaviorNullRequest, ErrorCategory.Internal);
     }
 
     [Fact]
@@ -190,7 +190,7 @@ public sealed class PipelineErrorCategoryTests
     {
         EncinaBehaviorGuards.TryValidateNextStep(typeof(CancellingBehavior), null, out var failure).ShouldBeFalse();
 
-        ShouldBe(failure, EncinaErrorCodes.BehaviorNullNext, ErrorCategory.Internal);
+        ShouldBe(failure!, EncinaErrorCodes.BehaviorNullNext, ErrorCategory.Internal);
     }
 
     #endregion

@@ -16,14 +16,14 @@ public class SchedulingTestHelperGuardTests : IDisposable
         public void NullStore_Throws()
         {
             Should.Throw<ArgumentNullException>(() =>
-                new SchedulingTestHelper(null!, new FakeTimeProvider()));
+                new SchedulingTestHelper(null!, new FakeTimeProvider())).ParamName.ShouldBe("store");
         }
 
         [Fact]
         public void NullTimeProvider_Throws()
         {
             Should.Throw<ArgumentNullException>(() =>
-                new SchedulingTestHelper(new FakeScheduledMessageStore(), null!));
+                new SchedulingTestHelper(new FakeScheduledMessageStore(), null!)).ParamName.ShouldBe("timeProvider");
         }
     }
 
@@ -33,7 +33,7 @@ public class SchedulingTestHelperGuardTests : IDisposable
         public void NullRequest_Throws()
         {
             Should.Throw<ArgumentNullException>(() =>
-                _sut.GivenScheduledMessage<TestCommand>(null!, TimeSpan.FromMinutes(5)));
+                _sut.GivenScheduledMessage<TestCommand>(null!, TimeSpan.FromMinutes(5))).ParamName.ShouldBe("request");
         }
     }
 
@@ -43,14 +43,14 @@ public class SchedulingTestHelperGuardTests : IDisposable
         public void NullRequest_Throws()
         {
             Should.Throw<ArgumentNullException>(() =>
-                _sut.GivenRecurringMessage<TestCommand>(null!, "0 * * * *", TimeSpan.FromMinutes(5)));
+                _sut.GivenRecurringMessage<TestCommand>(null!, "0 * * * *", TimeSpan.FromMinutes(5))).ParamName.ShouldBe("request");
         }
 
         [Fact]
         public void NullCronExpression_Throws()
         {
             Should.Throw<ArgumentNullException>(() =>
-                _sut.GivenRecurringMessage(new TestCommand(), null!, TimeSpan.FromMinutes(5)));
+                _sut.GivenRecurringMessage(new TestCommand(), null!, TimeSpan.FromMinutes(5))).ParamName.ShouldBe("cronExpression");
         }
     }
 
@@ -100,7 +100,7 @@ public class SchedulingTestHelperGuardTests : IDisposable
         public void NullRequest_Throws()
         {
             Should.Throw<ArgumentNullException>(() =>
-                _sut.WhenMessageScheduled<TestCommand>(null!, TimeSpan.FromMinutes(5)));
+                _sut.WhenMessageScheduled<TestCommand>(null!, TimeSpan.FromMinutes(5))).ParamName.ShouldBe("request");
         }
     }
 
@@ -110,14 +110,14 @@ public class SchedulingTestHelperGuardTests : IDisposable
         public void NullRequest_Throws()
         {
             Should.Throw<ArgumentNullException>(() =>
-                _sut.WhenRecurringMessageScheduled<TestCommand>(null!, "0 * * * *", TimeSpan.FromMinutes(5)));
+                _sut.WhenRecurringMessageScheduled<TestCommand>(null!, "0 * * * *", TimeSpan.FromMinutes(5))).ParamName.ShouldBe("request");
         }
 
         [Fact]
         public void NullCronExpression_Throws()
         {
             Should.Throw<ArgumentNullException>(() =>
-                _sut.WhenRecurringMessageScheduled(new TestCommand(), null!, TimeSpan.FromMinutes(5)));
+                _sut.WhenRecurringMessageScheduled(new TestCommand(), null!, TimeSpan.FromMinutes(5))).ParamName.ShouldBe("cronExpression");
         }
     }
 
@@ -127,7 +127,7 @@ public class SchedulingTestHelperGuardTests : IDisposable
         public void NullAction_Throws()
         {
             Should.Throw<ArgumentNullException>(() =>
-                _sut.When((Action<FakeScheduledMessageStore>)null!));
+                _sut.When((Action<FakeScheduledMessageStore>)null!)).ParamName.ShouldBe("action");
         }
 
         [Fact]

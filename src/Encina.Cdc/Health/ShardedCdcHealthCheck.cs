@@ -100,7 +100,7 @@ public class ShardedCdcHealthCheck : EncinaHealthCheck
             },
             error =>
             {
-                // Only the error code: EncinaError.ToString() prints its Message and exception.
+                // Only the error code: the error Message may carry personal data.
                 data["connector_error"] = error.GetCode().IfNone("encina.unknown");
                 return false;
             });

@@ -319,7 +319,7 @@ public sealed partial class AuditPipelineBehavior<TRequest, TResponse> : IPipeli
     }
 
     [LoggerMessage(
-        EventId = 5012,
+        EventId = 50212,
         Level = LogLevel.Warning,
         Message = "Audit entry for {RequestType} was not built: {ErrorCode}, cause {CauseType} (failure mode {FailureMode})")]
     private static partial void LogEntryNotBuilt(
@@ -330,7 +330,7 @@ public sealed partial class AuditPipelineBehavior<TRequest, TResponse> : IPipeli
         OperationAuditFailureMode failureMode);
 
     [LoggerMessage(
-        EventId = 5000,
+        EventId = 50200,
         Level = LogLevel.Warning,
         Message = "Failed to record audit entry for {RequestType}: {ErrorCode} (failure mode {FailureMode})")]
     private static partial void LogAuditRecordingFailed(
@@ -340,7 +340,7 @@ public sealed partial class AuditPipelineBehavior<TRequest, TResponse> : IPipeli
         OperationAuditFailureMode failureMode);
 
     [LoggerMessage(
-        EventId = 5001,
+        EventId = 50201,
         Level = LogLevel.Warning,
         Message = "Exception while recording audit entry for {RequestType} (failure mode {FailureMode})")]
     private static partial void LogAuditRecordingException(

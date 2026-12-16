@@ -34,13 +34,33 @@ public sealed class OutboundGuardTests
     }
 
     [Fact]
-    public void OutboundRetryRules_NullIdempotencyKeyAndDefaultError_DoNotThrow()
+    public void OutboundRetryRules_NullIdempotencyKeyAndExplicitError_DoNotThrow()
     {
-        OutboundRetryRules.AllowsAutomaticRetry(default, null, false).ShouldBeTrue();
-        OutboundRetryRules.GetRetryAfter(default).ShouldBeNull();
+        var error = EncinaError.New("explicit");
+
+        OutboundRetryRules.AllowsAutomaticRetry(error, null, false).ShouldBeTrue();
+        OutboundRetryRules.GetRetryAfter(error).ShouldBeNull();
     }
 
     [Fact]
-    public void DefaultErrorClassifier_Classify_DefaultErrorAndNullException_DoesNotThrow() =>
-        new DefaultErrorClassifier().Classify(default, null).ShouldBe(ErrorClassification.Unknown);
+    public void OutboundRetryRules_NullError_Throws()
+    {
+        Should.Throw<ArgumentNullException>(() => OutboundRetryRules.AllowsAutomaticRetry(null!, null, false))
+            .ParamName.ShouldBe("error");
+        Should.Throw<ArgumentNullException>(() => OutboundRetryRules.GetRetryAfter(null!))
+            .ParamName.ShouldBe("error");
+    }
+
+    [Fact]
+    public void DefaultErrorClassifier_Classify_ExplicitErrorAndNullException_DoesNotThrow() =>
+        new DefaultErrorClassifier().Classify(EncinaError.New("explicit"), null).ShouldBe(ErrorClassification.Unknown);
+
+    [Fact]
+    public void DefaultErrorClassifier_Classify_NullError_Throws()
+    {
+        var classifier = new DefaultErrorClassifier();
+
+        Should.Throw<ArgumentNullException>(() => classifier.Classify(null!, null))
+            .ParamName.ShouldBe("encinaError");
+    }
 }

@@ -54,6 +54,7 @@ public static class LawfulBasisErrors
     public static EncinaError RegistrationNotFound(Guid id) =>
         EncinaErrors.Create(
             code: RegistrationNotFoundCode,
+            category: ErrorCategory.NotFound,
             message: $"Lawful basis registration '{id}' was not found.",
             details: new Dictionary<string, object?>
             {
@@ -69,6 +70,7 @@ public static class LawfulBasisErrors
     public static EncinaError RegistrationAlreadyRevoked(Guid id) =>
         EncinaErrors.Create(
             code: RegistrationAlreadyRevokedCode,
+            category: ErrorCategory.Internal, // pending decision (#3734 D15: narrow the catch to the domain command, then Conflict; see #4689)
             message: $"Lawful basis registration '{id}' has already been revoked.",
             details: new Dictionary<string, object?>
             {
@@ -86,6 +88,7 @@ public static class LawfulBasisErrors
     public static EncinaError LIANotFound(Guid id) =>
         EncinaErrors.Create(
             code: LIANotFoundCode,
+            category: ErrorCategory.NotFound,
             message: $"Legitimate Interest Assessment '{id}' was not found.",
             details: new Dictionary<string, object?>
             {
@@ -102,6 +105,7 @@ public static class LawfulBasisErrors
     public static EncinaError LIANotFoundByReference(string reference) =>
         EncinaErrors.Create(
             code: LIANotFoundByReferenceCode,
+            category: ErrorCategory.NotFound,
             message: $"Legitimate Interest Assessment with reference '{reference}' was not found.",
             details: new Dictionary<string, object?>
             {
@@ -118,6 +122,7 @@ public static class LawfulBasisErrors
     public static EncinaError LIAAlreadyDecided(Guid id) =>
         EncinaErrors.Create(
             code: LIAAlreadyDecidedCode,
+            category: ErrorCategory.Internal, // pending decision (#3734 D15: narrow the catch to the domain command, then Conflict; see #4689)
             message: $"Legitimate Interest Assessment '{id}' has already been decided (approved or rejected).",
             details: new Dictionary<string, object?>
             {
@@ -136,6 +141,7 @@ public static class LawfulBasisErrors
     public static EncinaError InvalidStateTransition(string operation, string reason) =>
         EncinaErrors.Create(
             code: InvalidStateTransitionCode,
+            category: ErrorCategory.Internal, // pending decision (#3734 D28)
             message: $"Invalid state transition during '{operation}': {reason}",
             details: new Dictionary<string, object?>
             {
@@ -153,6 +159,7 @@ public static class LawfulBasisErrors
     public static EncinaError StoreError(string operation, Exception exception) =>
         EncinaErrors.Create(
             code: StoreErrorCode,
+            category: ErrorCategory.Internal,
             message: $"Lawful basis store operation '{operation}' failed: {exception.Message}",
             exception: exception,
             details: new Dictionary<string, object?>

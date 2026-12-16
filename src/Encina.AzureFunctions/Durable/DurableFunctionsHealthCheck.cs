@@ -36,6 +36,24 @@ public sealed class DurableFunctionsHealthCheck : IEncinaHealthCheck
     /// <inheritdoc/>
     public Task<HealthCheckResult> CheckHealthAsync(CancellationToken cancellationToken = default)
     {
+        var data = BuildData();
+        var issues = CollectIssues();
+
+        if (issues.Count > 0)
+        {
+            data["issues"] = issues;
+            return Task.FromResult(HealthCheckResult.Degraded(
+                $"Durable Functions configuration has issues: {string.Join("; ", issues)}",
+                data: data));
+        }
+
+        return Task.FromResult(HealthCheckResult.Healthy(
+            "Durable Functions integration is configured and ready",
+            data: data));
+    }
+
+    private Dictionary<string, object> BuildData()
+    {
         var data = new Dictionary<string, object>
         {
             ["defaultMaxRetries"] = _options.DefaultMaxRetries,
@@ -49,44 +67,27 @@ public sealed class DurableFunctionsHealthCheck : IEncinaHealthCheck
             data["defaultSagaTimeout"] = _options.DefaultSagaTimeout.Value.ToString();
         }
 
-        // Validate configuration
+        return data;
+    }
+
+    private List<string> CollectIssues()
+    {
         var issues = new List<string>();
 
-        if (_options.DefaultMaxRetries < 0)
-        {
-            issues.Add("DefaultMaxRetries cannot be negative");
-        }
+        AddIssueIf(issues, _options.DefaultMaxRetries < 0, "DefaultMaxRetries cannot be negative");
+        AddIssueIf(issues, _options.DefaultFirstRetryInterval <= TimeSpan.Zero, "DefaultFirstRetryInterval must be positive");
+        AddIssueIf(issues, _options.DefaultBackoffCoefficient <= 0, "DefaultBackoffCoefficient must be positive");
+        AddIssueIf(issues, _options.DefaultMaxRetryInterval <= TimeSpan.Zero, "DefaultMaxRetryInterval must be positive");
+        AddIssueIf(issues, _options.DefaultSagaTimeout is { } timeout && timeout <= TimeSpan.Zero, "DefaultSagaTimeout must be positive if set");
 
-        if (_options.DefaultFirstRetryInterval <= TimeSpan.Zero)
-        {
-            issues.Add("DefaultFirstRetryInterval must be positive");
-        }
+        return issues;
+    }
 
-        if (_options.DefaultBackoffCoefficient <= 0)
+    private static void AddIssueIf(List<string> issues, bool condition, string issue)
+    {
+        if (condition)
         {
-            issues.Add("DefaultBackoffCoefficient must be positive");
+            issues.Add(issue);
         }
-
-        if (_options.DefaultMaxRetryInterval <= TimeSpan.Zero)
-        {
-            issues.Add("DefaultMaxRetryInterval must be positive");
-        }
-
-        if (_options.DefaultSagaTimeout.HasValue && _options.DefaultSagaTimeout.Value <= TimeSpan.Zero)
-        {
-            issues.Add("DefaultSagaTimeout must be positive if set");
-        }
-
-        if (issues.Count > 0)
-        {
-            data["issues"] = issues;
-            return Task.FromResult(HealthCheckResult.Degraded(
-                $"Durable Functions configuration has issues: {string.Join("; ", issues)}",
-                data: data));
-        }
-
-        return Task.FromResult(HealthCheckResult.Healthy(
-            "Durable Functions integration is configured and ready",
-            data: data));
     }
 }

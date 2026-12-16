@@ -81,7 +81,7 @@ public sealed class AzureServiceBusMessagePublisher : IAzureServiceBusMessagePub
 
             return Left<EncinaError, Unit>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
-                    "AZURE_SB_SEND_FAILED",
+                    "AZURE_SB_SEND_FAILED", ErrorCategory.Internal,
                     ex,
                     $"Failed to send message of type {typeof(TMessage).Name} to queue {effectiveQueueName}."));
         }
@@ -124,7 +124,7 @@ public sealed class AzureServiceBusMessagePublisher : IAzureServiceBusMessagePub
 
             return Left<EncinaError, Unit>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
-                    "AZURE_SB_PUBLISH_FAILED",
+                    "AZURE_SB_PUBLISH_FAILED", ErrorCategory.Internal,
                     ex,
                     $"Failed to publish message of type {typeof(TMessage).Name} to topic {effectiveTopicName}."));
         }
@@ -171,7 +171,7 @@ public sealed class AzureServiceBusMessagePublisher : IAzureServiceBusMessagePub
 
             return Left<EncinaError, long>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
-                    "AZURE_SB_SCHEDULE_FAILED",
+                    "AZURE_SB_SCHEDULE_FAILED", ErrorCategory.Internal,
                     ex,
                     $"Failed to schedule message of type {typeof(TMessage).Name} for {scheduledEnqueueTime}."));
         }
@@ -202,7 +202,7 @@ public sealed class AzureServiceBusMessagePublisher : IAzureServiceBusMessagePub
 
             return Left<EncinaError, Unit>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
-                    "AZURE_SB_CANCEL_FAILED",
+                    "AZURE_SB_CANCEL_FAILED", ErrorCategory.Internal,
                     ex,
                     $"Failed to cancel scheduled message with sequence number {sequenceNumber}."));
         }

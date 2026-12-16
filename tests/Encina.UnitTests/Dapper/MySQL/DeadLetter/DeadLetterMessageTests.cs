@@ -50,6 +50,12 @@ public sealed class DeadLetterMessageTests
     }
 
     [Fact]
+    public void IsReplayed_DefaultMessage_IsFalse()
+    {
+        new DeadLetterMessage().IsReplayed.ShouldBeFalse();
+    }
+
+    [Fact]
     public void IsExpiredAt_WithoutExpiry_IsFalse()
     {
         new DeadLetterMessage().IsExpiredAt(Now).ShouldBeFalse();

@@ -11,7 +11,7 @@ This document explains **how** Encina measures code coverage — the formulas, r
 1. **Users of Encina** who need to verify that the coverage numbers shown in the dashboard and referenced in documentation are trustworthy and understand what they actually mean.
 2. **Contributors to Encina** who need to add or maintain tests, interpret coverage warnings, or change the formulas and be confident that historical data will remain consistent.
 
-The content of this document is the contract between the coverage infrastructure and everyone who consumes its output. Changes to formulas require a `coverage-recalculate.cs` run against archived artifact data so that the dashboard and documentation reflect the new rules uniformly.
+The content of this document is the contract between the coverage infrastructure and everyone who consumes its output. Changes to formulas require a `coverage-recalculate.cs` run against archived artifact data. The run rebuilds `coverage`, `obligations`, `met` and the per-flag figures of the history entries whose raw artifacts GitHub still retains (90 days by default); target attainment, older entries and the entries of runs that fail (for example on incomplete data) keep their published values, and so do the combined `coverage`, `obligations` and `met` of an entry whose run lacks a flag the entry had published (see [Recalculation](#recalculation-how-methodology-changes-propagate-to-history)).
 
 ## Why a methodology document exists
 
@@ -143,7 +143,7 @@ A file entry under `files` may carry two extra keys:
 - `targets`: `{ "<flag>": <whole number 0-100> }`, where the flag is one of `unit`, `guard`, `contract`, `property` or `integration`.
 - `justifications`: `{ "<flag>": "<one sentence>" }`, the reason for each target.
 
-Per-file targets are an additional obligation for that file on top of the package-level targets; they override nothing. Every target requires a justification. A target of `0` needs a justification that says why the flag cannot exercise the file. The existing `reason` field is unchanged and still explains the `defaultTests` classification.
+Per-file targets are an additional obligation for that file on top of the package-level targets; they override nothing. Every target requires a justification. A target of `0` needs a justification that says why the flag cannot exercise the file; `--check-zeros` tests that claim for `unit`, `guard` and `contract` (see [Zero-target check](#zero-target-check---check-zeros)). The existing `reason` field is unchanged and still explains the `defaultTests` classification.
 
 The entry for `DataAnnotationsValidationProvider.cs` in `.github/coverage-manifest/Encina.DataAnnotations.json` is a real example (the numbers are targets, not measurements):
 
@@ -194,15 +194,15 @@ The per-file targets are summarised as target attainment (next subsection) and s
 `--check-targets` (#1651) judges the per-file targets of the package manifests against the measured Cobertura data and tells you which targets a run does not meet. Two workflows call it, report-only: `ci-full.yml` runs `--check-targets --require-all-flags` after the weighted report on the full run (findings in the job summary, `check-targets.json` uploaded with the coverage-report artifact), and `ci.yml` runs a diff-aware `coverage-targets` job (`--check-targets --files-from <files the PR touches>`) on PRs that touch `src/`. Neither uses `--enforce` yet and the job is not part of `ci-result`; flipping to `--enforce` and adding the job to `ci-result` is the planned follow-up tracked by #1651. Run it locally after the measurement commands above, from the repository root.
 
 ```powershell
-dotnet run --file .github/scripts/coverage-report.cs -- --check-targets [--files-from <list>] [--enforce] [--require-all-flags] [--input <dir>] [--output <dir>]
+dotnet run --file .github/scripts/coverage-report.cs -- --check-targets [--files-from <list>] [--enforce] [--require-all-flags] [--input <dir>] [--output <dir>] [--manifest <dir>]
 ```
 
 | Argument | Effect |
-|---|---|
+| --- | --- |
 | `--enforce` | Exit 1 when there is any finding. Without it the mode is report-only: it prints the findings and exits 0. |
 | `--require-all-flags` | Every flag is required to have data for each target, as in the nightly run. Without it, only flags that have a Cobertura file in the run are required, so a pull request that ran only the unit tests is not failed for the guard targets. |
-| `--files-from <list>` | A text file with one repository path per line (the files a pull request touches). Adds the touched-file checks (`no-targets`, `dropped-path`) and writes `<output>/pr-coverage-comment.md` with the "Per-file targets" rows of the touched `src/` files. Given without a value, the script prints an error and exits 1, so the touched-file check can never be switched off by accident. |
-| `--input <dir>`, `--output <dir>` | The Cobertura folder (default `artifacts/test-results`) and the output folder (default `artifacts/coverage`), as in the report mode. |
+| `--files-from <list>` | A text file with one repository path per line (the files a pull request touches). Adds the touched-file checks (`no-targets`, `dropped-path`) and writes `<output>/pr-coverage-comment.md` with the "Per-file targets" rows of the touched `src/` files, only when the input directory exists and the list has at least one `src/` C# path the filter can read. Given without a value, or with a value that starts with `--`, the script prints an error and exits 1, so the touched-file check can never be switched off by accident. Once the arguments are accepted, a `pr-coverage-comment.md` left in the output folder by an earlier run is removed, so it is never read as current. |
+| `--input <dir>`, `--output <dir>` | The Cobertura folder (default `artifacts/test-results`) and the output folder (default `artifacts/coverage`), as in the report mode. The next flag is never taken as the value: given without one, the script prints an error and exits 1. The same applies to `--manifest <dir>`. |
 
 Rules of the mode:
 
@@ -214,20 +214,49 @@ Rules of the mode:
 Finding kinds:
 
 | Kind | Meaning | Emitted when |
-|---|---|---|
+| --- | --- | --- |
 | `below-target` | A file is below the target of a flag. | The measured value is lower than the target, whether or not the flag is in the run list. |
 | `no-data` | A target has no coverage data. | The flag has a Cobertura file in the run but none for the file, or `--require-all-flags` is set and the flag has no data. A target of 0 never needs data. |
 | `parse-error` | A Cobertura file could not be read. | The file failed to parse; recorded in every mode, because the flag it belongs to cannot be vouched for. |
 | `no-targets` | A touched file has no per-file target. | With `--files-from`, a touched `src/` file that still exists has no entry in the `targets` of its package manifest. A deleted file is not reported. |
-| `dropped-path` | A touched path could not be checked. | With `--files-from`, a touched `src/` C# path contains characters other than ASCII letters, digits and `. / - _ +`, so the filter drops it. The finding gives the number of such paths and never echoes them. |
-| `no-manifest` | The manifests cannot vouch for anything. | No manifest was loaded, or at least one did not parse. |
-| `no-coverage` | There is nothing to judge. | No Cobertura file of a known flag was found while targets exist, or the input directory is missing. |
+| `dropped-path` | A touched path could not be checked. | With `--files-from`, a line names a `src/` C# file in a form the filter cannot read: quoted, with a leading `./` or `/`, with an upper-case `.CS` or `SRC/`, containing `..`, or, in a path that starts with `src/` and ends in `.cs`, with characters other than ASCII letters, digits and `. / - _ +`. Surrounding spaces are trimmed and backslashes read as `/` first. The finding gives the 1-based line numbers in the touched-file list and never echoes the paths. |
+| `no-manifest` | The manifests cannot vouch for anything. | No manifest was loaded, or at least one did not parse. A manifest whose `package` or `files` is missing or `null`, or that is the JSON literal `null`, counts as one that did not parse. |
+| `no-coverage` | There is nothing to judge. | No Cobertura file of a known flag was found while targets exist, or the input directory is missing. A missing input directory gives this as the only finding. |
 
 To verify the script's own logic without repository data, run `dotnet run --file .github/scripts/coverage-report.cs -- --self-test`; it asserts the finding rules and the exact fields of `check-targets.json`. To exercise the modes end to end against fixture manifests and Cobertura files (the finding kinds, the exit codes and the rewrite of a stale `check-targets.json`), run the fixture self-test (`ci.yml` runs it in the `coverage-citations` job):
 
 ```powershell
 pwsh -NoProfile -File .github/scripts/coverage-report-selftest.ps1
 ```
+
+#### Zero-target check (`--check-zeros`)
+
+A per-file target of `0` is only legitimate when the flag has nothing to cover in the file. `--check-zeros` (#2890) tests that claim for every `0` on `unit`, `guard` or `contract`. It reads the manifests and the source files, runs a Roslyn syntax pass over each source file (no compilation, no coverage data) and reports the zeros whose file still has something executable or contractual. `integration` and `property` zeros are outside the rule.
+
+A zero is exempt only when the file matches the closed list below. The list is extended only by a reviewed pull request (maintainer decision of 2026-10-26 on #2890); there is no marker in the source that waives it. A generated `*.g.cs` file is exempt for all three flags.
+
+| Flag | The zero is exempt when the file has only |
+| --- | --- |
+| `unit` | Interfaces, enums, delegates, body-less records, constants, auto-properties, abstract members, field-like events, `[LoggerMessage]` partial methods and static `Meter` or `ActivitySource` holder fields with no lambda in them. Any method, constructor or accessor body, any other initializer and any class or struct primary constructor is executable code. |
+| `guard` | No non-private method, constructor, indexer or primary constructor with a body that takes a reference-type parameter. Value types and `out` parameters do not count; a type name the syntax pass cannot resolve counts as a reference type. |
+| `contract` | No public interface with a default-bodied member, no abstract type, and no class, struct or non-public interface that implements or extends a type outside a closed list of BCL and `Microsoft.Extensions` bases. A public interface without a default member (no method, accessor, event or operator with a body, no static member with a body or initializer) is exempt, because it has no executable line for the flag to reach (#4586); one with a default member (for example `ITenantStore` or `ICdcEventInterceptor`) still needs a target; the base list of a public interface does not matter. An unknown base might be an Encina-owned contract, so it is not exempt. |
+
+```powershell
+dotnet run .github/scripts/coverage-report.cs -- --check-zeros [--enforce] [--manifest <dir>] [--output <dir>]
+dotnet run .github/scripts/coverage-report.cs -- --classify-zero <source-file> <unit|guard|contract>
+```
+
+- `--check-zeros` is report-only by default: it prints each finding with the construct it found and a count per package, writes `<output>/check-zeros.json` (fields `enforce`, `checkedZeros`, `rejectedZeros`, `passed`, `byPackage`, `findings`) and exits 0. With `--enforce` it exits 1 on any finding.
+- Finding kinds: `rejected-zero` (the file is not exempt), `no-source` (the source file cannot be read from under `src/`) and `no-manifest` (no manifest was loaded, or one did not parse). It cannot be combined with another `--check-*` mode.
+- `--classify-zero` classifies one file for one flag: it prints `exempt: <construct>` and exits 0, or prints `not exempt: <reason>` and exits 1; a bad argument exits 2. It is the code path the R-ZERO ratchet (#2898) shares with `--check-zeros`.
+
+Rollout state: CI enforces the check on every PR (#4343): the `coverage-citations` job of `.github/workflows/ci.yml` runs `dotnet run .github/scripts/coverage-report.cs -- --check-zeros --enforce`, so a non-exempt zero fails the job. The mode is separate from `--check-justifications`. Run the command to see the current state; this page does not type it.
+
+Limits of a syntax pass:
+
+- It is conservative: an unknown type name counts as a reference type, so an enum-typed parameter makes a `guard` zero rejected.
+- It reads one file at a time, so for an interface declared in several partial parts a default member in another part is not seen, and the `contract` zero is judged on the part in the file alone.
+- It cannot judge whether a zero is reasonable for any other reason; that judgement belongs to a future agent (option D on #2890).
 
 #### Target attainment
 
@@ -266,10 +295,13 @@ Target attainment and the obligations figure measure different things and neithe
 `latest.json` (the consolidated summary) carries:
 
 - `overall.attainment`: `pairs`, `met`, `ratio`, `lineWeighted`, `meanGap`, `linesToCover`, `noData`, `unweighted`, `zeroTarget`.
+- `overall.perFlag.<flag>`: `total` (coverable lines), `covered`, `coverage` and `attainment`. The `attainment` object has the same fields as `overall.attainment`, computed over that flag's per-file target pairs only; it is omitted when the flag has no per-file target.
 - `packages[].attainment`: the same object computed over that package's pairs; absent for a package without pairs.
 - `fileTargets`: one row per pair, furthest from target first, with `package`, `file`, `flag`, `target`, `measured`, `covered`, `total`, `gap`, `attainment`, `linesToCover` and `status` (`met`, `below` or `zero-target`). `measured` is absent when the flag has no data; `covered` and `total` are absent when no flag has a line count for the file (a pair without data but with a borrowed line count has `covered` 0). Absent means omitted from the JSON, which is also how a `null` ratio or mean gap appears.
 
-Each entry of `history.json` also carries the `attainment` object, copied by `coverage-history.cs` (`BuildEntry`) from `overall.attainment`. Entries from before the metric existed do not have it and are not backfilled. A recalculated run keeps the attainment object it was published with; attainment is not recomputed (no backfill, #2542 D8).
+Each entry of `history.json` also carries the `attainment` object, copied by `coverage-history.cs` (`BuildEntry`) from `overall.attainment`. Entries from before the metric existed do not have it and are not backfilled. A recalculated entry keeps the attainment object it was published with; attainment is not recomputed (no backfill, #2542 D8).
+
+Since #3797, `perFlag.<flag>` in a history entry is an object `{ coverage, covered, total, attainment? }`, built by `coverage-history.cs` (`BuildPerFlag`) from `overall.perFlag`. A field the snapshot lacks is omitted, never written as 0. Entries written before that change keep `perFlag.<flag>` as a bare percentage number and publishing does not backfill them; the dashboard reads both shapes. In the entries it can reprocess, [Recalculation](#recalculation-how-methodology-changes-propagate-to-history) converts the flags that the regenerated summary measured to the object shape, without adding any attainment.
 
 ### Target ratchet
 
@@ -279,6 +311,7 @@ The target ratchet stops a pull request from lowering or removing a coverage tar
 | --- | --- |
 | R-LOW | The head value of a target is lower than its base value. |
 | R-DROP | The base has a target for a flag or file and the head has none, while the source still exists in the head tree (`src/<Package>/<file>` for a file target; a `src/**/<Package>.csproj` for a package target). |
+| R-ZERO | A `unit`, `guard` or `contract` per-file target is `0` in the head and absent in the base (a new file entry, a new flag or a new manifest), and the source file has executable code for that flag. |
 
 What is allowed:
 
@@ -289,12 +322,24 @@ What is allowed:
 
 Only top-level `*.json` files under `.github/coverage-manifest/`, except `defaults.json`, count as manifests; this is the set `coverage-report.cs` loads. A manifest renamed to a name that is not a top-level `.json` (for example `Encina.Foo.json.disabled`) or moved into a subfolder is treated as a deleted manifest, so it is an R-DROP while the package's `src` project still exists. A rename to another top-level `.json` name is compared old against new.
 
-A new `0` in `unit`, `guard` or `contract` is not covered by these rules; it is tracked separately in #2898 and is not implemented.
+R-ZERO (#2898) stops a new zero from entering a manifest:
+
+- A base value above `0` lowered to `0` is already R-LOW, so it is reported once, not twice. A zero that is unchanged from the base is never touched by the ratchet; `--check-zeros` rejects any non-exempt zero outright, whether or not it changed.
+- The zero is accepted automatically when the closed-list classifier of #2890 (see the zero classifier above) says the source file has no executable code for that flag, for example an interface, an enum, a constants-only file or a generated `*.g.cs` file. The script does not carry its own copy of that test: it writes the head revision of the source file to a temporary file and runs `dotnet run --file .github/scripts/coverage-report.cs -- --classify-zero <file> <flag>`.
+- It fails closed: when the source file is not in the head tree, cannot be read, or the classifier gives no verdict (a build failure or a bad argument), the zero is a violation.
+- Otherwise the pull request needs the maintainer label `target-change-approved`, with the same label lookup, job summary and fail-closed behaviour as R-LOW and R-DROP.
+- `integration` and `property` zeros are outside the rule.
 
 The script prints one line per violation, for example the real case from commit `1309055ef` (#2780):
 
 ```text
 Encina.Cdc.PostgreSql  package  unit  50 -> 41
+```
+
+An R-ZERO violation prints the base side as `absent`, followed by the reason:
+
+```text
+Encina.X  Path/File.cs  guard  absent -> 0  (file has executable code)
 ```
 
 A dropped target prints the head side as `(dropped)`, for example `50 -> (dropped)`. Exit codes: 0 when clean or approved by the label, 1 on a violation without the label or on any git, parse or `gh` failure, 2 for invalid arguments.
@@ -488,7 +533,7 @@ It contains at most **100 entries**. When the 101st entry is appended, the oldes
 | `obligations` | Total obligations in this snapshot |
 | `met` | Met obligations in this snapshot |
 | `runId` *(optional)* | GitHub Actions run ID — enables retroactive recalculation |
-| `perFlag` *(optional)* | Per-flag overall coverage for trend filtering (unit, guard, contract, property, integration) |
+| `perFlag` *(optional)* | Per flag (unit, guard, contract, property, integration), for the trend chart: `{ coverage, covered, total, attainment? }`; a bare percentage number in entries published before #3797, for the flags no recalculation has rewritten (see [Fields in the published data](#fields-in-the-published-data)) |
 | `attainment` *(optional)* | The [target attainment](#target-attainment) object of the snapshot; absent in entries published before the metric existed |
 
 The 100-entry cap is historically motivated — at one snapshot per successful CI Full run on `main`, it covers several months of history. The archived snapshot files are not retained on Pages beyond the latest one (`pages-dashboard-data.ps1 -Mode Persist` prunes earlier timestamped snapshots on every persist, #1386); for full historical detail beyond `history.json`'s 100 entries, the raw CI artifacts of each run are the source of truth. The lightweight `history.json` exists for fast dashboard loading, not as the primary data store.
@@ -562,25 +607,60 @@ A **dangling citation** (an ID that no longer exists, or a field outside the sch
 
 ## Recalculation: how methodology changes propagate to history
 
-`coverage-recalculate.cs` is the mechanism that keeps historical data consistent with the **current** formulas. When the obligations model changes, when a new flag is added, when exclusion rules are refined, or when per-flag targets are updated, recalculation rebuilds the derived data from the raw CI artifacts of every historical run.
+`coverage-recalculate.cs` is the mechanism that brings historical data up to the **current** formulas. When the obligations model changes, when a new flag is added or when exclusion rules are refined, it rebuilds the coverage figures from the raw CI artifacts of the historical runs that still have them. Not every value in a history entry is rebuilt (see step 5 below). Target attainment in particular is never recomputed, so a change to per-file targets does not reach history.
 
 ### Process
 
-1. Read `docs/coverage/data/history.json`.
-2. For each entry that has a `runId`, attempt to download the raw artifacts from that GitHub Actions run via `gh run download`:
+1. Read the history file: `--history <path>`, by default `docs/coverage/data/history.json` (that tracked copy [is not current](#the-history-file)). A `--history` path that does not exist is an error; the repository's own file is not used instead.
+2. For each entry that has a `runId` (`--runs <N>` limits the run to the last N of them), attempt to download the raw artifacts from that GitHub Actions run via `gh run download`, then check that the download is complete:
    - First try the consolidated `coverage-raw-{runId}` artifact.
-   - If that fails, fall back to downloading the individual `test-results-*` artifacts with `--pattern`.
-3. Re-execute `coverage-report.cs` against the freshly downloaded Cobertura XMLs.
+   - If that fails, empty the download folder and fall back to downloading the individual `test-results-*` artifacts with `--pattern`.
+   - List the run's artifacts with `gh api`. Every `test-results-*` artifact the run lists, expired ones included, must have Cobertura data in the download.
+   - Missing data, a failed listing or a run that lists no `test-results-*` artifact makes that run **fail**: its entry is left as published.
+   - **Limitation** ([#4847](https://github.com/dlrivada/Encina/issues/4847)): the artifact list is the only record of the run's shards. A test job that never uploaded its artifact is not detected as a partial download (the published figures came from the same artifacts). A flag wholly absent from the regenerated summary is handled by the keep-published rules of step 5. [`publish-coverage.yml`](../../.github/workflows/publish-coverage.yml) publishes automatically only from successful CI Full runs; a manual dispatch does not check the conclusion of a `run_id` it is given, and a successful test job with no result files uploads nothing (`if-no-files-found: ignore`).
+3. Re-execute `coverage-report.cs` against the freshly downloaded Cobertura XMLs. If it prints that it could not parse a Cobertura file, the run **fails**, even though `coverage-report.cs` exits with 0. A coverage manifest that cannot be parsed only produces a warning and does not fail the run ([#4846](https://github.com/dlrivada/Encina/issues/4846)).
 4. Read the regenerated `encina-coverage-summary.json`.
-5. Update the corresponding entry in `history.json` with the new `coverage`, `lines`, `covered`, and `perFlag` values.
+5. Update the corresponding entry. If the regenerated summary has `obligations` = 0 (the run measured nothing), the entry is skipped and left as published. Otherwise:
+   - The combined `coverage` (an integer, truncated as `coverage-history.cs` does), `obligations` and `met` are rewritten only when the summary has every flag the entry had published. A value the summary lacks keeps the published one; it is never written as 0.
+   - For each flag in the summary, `perFlag.<flag>` is written as `{ coverage, covered, total }`, plus the per-flag `attainment` the entry was published with, if any (never recomputed). This also applies to a flag that held a bare percentage.
+   - A published flag that the summary lacks keeps its value as it is (object or bare number). The entry then also keeps its published combined `coverage`, `obligations` and `met`, which include that flag's data, and the script prints a `WARNING` naming the missing flags. The combined figures of such an entry therefore do not follow from its rewritten flags.
+   - An entry published without `perFlag` (or with an empty one) does not say which flags its combined figures include. It is left untouched unless the regenerated summary has all five flags; the console then reports `SKIP`, not an update.
+   - **Retired flag:** if a flag is ever retired, the combined `coverage`, `obligations` and `met` of the entries that published it can never be recalculated again, while their other flags are still rewritten; an entry without `perFlag` is then never rewritten at all. Only a `WARNING` on the console reports such a mixed entry; nothing in the history file records it.
+   - The entry-level `attainment`, `runId`, `timestamp` and `file` are not touched.
+   - `lines`, `covered` and `categories` are not written. A key already in an entry stays as published, so the `lines` that older entries carry may be stale; it is not one of the [history fields](#the-history-file).
+6. Write the whole history back to the same file. The script publishes nothing.
+
+### Exit code
+
+| Exit code | When |
+| --- | --- |
+| `1` | An unknown argument, an argument without its value, or a `--runs` value that is not `all`, a number or `last-<number>`. Nothing is rewritten. |
+| `1` | The history file is missing, empty or not a JSON array, or `coverage-report.cs` is not found. A file that is not valid JSON stops the script with an unhandled error (non-zero). |
+| `1` | Any run failed: download, artifact listing, incomplete data, report failure, an unparseable Cobertura file, missing summary or `overall` section, or an exception. The failed entries are left as published; the others are still recalculated and written. |
+| `0` | Otherwise. A skipped entry (no `runId`, a run that measured nothing, or an entry without `perFlag` whose run lacks a flag) is not a failure. |
+
+`dotnet run .github/scripts/coverage-recalculate.cs -- --self-test` checks the entry update rules of step 5 and the whole flow (partial downloads, the skip, warning and failure branches, and exit codes), with fake `gh` and `dotnet` calls.
 
 ### Limitation — the 90-day artifact retention
 
-GitHub Actions retains workflow artifacts for **90 days by default**. Once the artifacts for a given run expire, `gh run download` fails and the recalculation script prints `FAILED: Could not download artifacts for run {runId}` and skips that entry. The history entry remains in place with its old values, untouched.
+GitHub Actions retains workflow artifacts for **90 days by default**. Once the artifacts for a given run expire, `gh run download` fails, the recalculation script prints `FAILED: Could not download artifacts for run {runId}` and that run counts as failed. The history entry remains in place with its old values, untouched, and the script ends with [exit code](#exit-code) 1. By default the script processes every run in the history, so a history with runs older than the retention window always ends with 1; use `--runs <N>` to stay inside the window.
+
+The tracked `docs/coverage/data/history.json` (the default of `--history`) is not current and its entries are all older than the window, so no N of 1 or more works with it: take the history from the `dashboard-data` branch. `--runs <N>` takes the last N entries that have a `runId`, and N is the number of such entries published within the last 90 days.
+
+```powershell
+New-Item -ItemType Directory -Force artifacts | Out-Null
+git fetch origin dashboard-data
+git show origin/dashboard-data:coverage/data/history.json | Set-Content artifacts/coverage-history.json
+$history = Get-Content artifacts/coverage-history.json -Raw | ConvertFrom-Json
+$n = @($history | Where-Object { $_.runId -and [datetime]$_.timestamp -gt (Get-Date).AddDays(-90) }).Count
+dotnet run .github/scripts/coverage-recalculate.cs -- --history artifacts/coverage-history.json --runs $n
+```
+
+The timestamp is the publication time, so an entry published by hand long after its run can still fail to download; lower N if the oldest one does.
 
 This is a hard constraint of the platform on the free tier. The performance measurement infrastructure (see ADR-025) addresses this for benchmarks and load tests by archiving raw data in an orphan git branch (`perf-raw`), which has no retention limit. For coverage, the equivalent solution would be to commit the Cobertura XMLs to a `coverage-raw` branch. This is a possible future improvement; it is not currently implemented because the coverage methodology has been stable enough that 90 days of recalculation window has sufficed.
 
-**What this means in practice:** if you change an obligations-related formula today and run `coverage-recalculate.cs`, you will update history entries for runs up to ~90 days old. Older entries keep their pre-change values. The dashboard's historical trend graph therefore shows a discontinuity at the 90-day boundary whenever a formula changes — and that discontinuity is visible precisely because the methodology is honest about what could and could not be reprocessed.
+**What this means in practice:** if you change an obligations-related formula today and run `coverage-recalculate.cs`, you will update the values step 5 lists as rewritten, in history entries for runs up to ~90 days old. Older entries keep their pre-change values, as do the entries of runs that failed and the combined figures of an entry whose run lacks a published flag. The dashboard reads the history on the `dashboard-data` branch, so it changes only if the recalculated file is persisted there, which nothing does automatically. Once persisted, its historical trend graph shows a discontinuity at the 90-day boundary whenever a formula changes — and that discontinuity is visible precisely because the methodology is honest about what could and could not be reprocessed.
 
 ## Known limitations and honest disclosures
 
@@ -608,6 +688,11 @@ Visit <https://dlrivada.github.io/Encina/coverage/>. Key elements:
 
 - **Headline percentage** at the top with its obligations breakdown and link to the triggering CI run.
 - **Coverage Over Time** chart with toggle between combined and per-flag views, plus a **Targets met** toggle that plots the pairs-met ratio from the `attainment` object of the history entries (entries without it are skipped, so the series starts with the first run after the metric was added).
+  - **Guard** plots guard attainment (the guard flag's `attainment.lineWeighted`, as a percentage), not the raw guard percentage. The raw figure counts every line of each file, while guard tests only execute argument checks, so it stays flat ([#3797](https://github.com/dlrivada/Encina/issues/3797)). Entries without that value are skipped, and the 85% target line is hidden while this series is shown.
+  - The other flag series plot the coverage percentage. Entries without data for the flag are skipped, not plotted as 0.
+  - **Show lines** plots the covered and coverable line counts of each selected flag; for **Combined** it plots obligations met and obligations. Entries without counts are skipped. It has no effect on **Targets met**.
+  - The text under the chart gives the change and the latest value. In every view except the Combined percentage, it also names the series; with several series it describes the first one drawn.
+  - Guard attainment and the per-flag line counts therefore start with the first run published after #3797 (recalculation can add line counts to older entries, but not attainment).
 - **Target Attainment** card (see [Target attainment](#target-attainment)). The large headline is the pairs-met ratio, uncoloured because it has no target. Small text below shows line-weighted attainment, mean gap and lines to cover, and the counts of pairs with no data, without a line count (unweighted) and of which zero-target. Under it, a table of `fileTargets` rows can be filtered by package, flag, status and a text search, and sorted by any column; it opens sorted by gap, descending, and shows 50 rows per page with a button for more. A row's status uses the three-state rule under [Dashboard coloring](#dashboard-coloring) against the row's own target (MET is green; BELOW is amber from 80% of the target, red under it). A target of 0 shows a grey ZERO badge, can be filtered as Zero target, and is listed per package under the counts. A snapshot from before the metric shows "n/a" and a note instead.
 - **Coverage Distribution** (sunburst) showing which packages contribute which portions.
 - **By Package table** with sortable columns for each flag's coverage and target. Package names can be filtered by search or by prefix. A "Show Lines" toggle switches from percentages to raw line counts.
@@ -766,7 +851,7 @@ The three systems share an architectural lineage — same scripts layout, same d
 Changes to the formulas in this document require:
 
 1. A corresponding change in `.github/scripts/coverage-report.cs` (or the relevant script).
-2. A `coverage-recalculate.cs` run to propagate the change across recent history.
+2. A `coverage-recalculate.cs` run to propagate the change across recent history, within the limits described under [Recalculation](#recalculation-how-methodology-changes-propagate-to-history).
 3. An update to this document explaining what changed and why.
 
 The document is living because the methodology is living. Honesty about what we measure — and what we cannot — is more important than hiding imperfection behind a clean percentage.

@@ -61,7 +61,7 @@ public sealed class ClaimsRequestIdentityFactoryTests
         var refusal = factory.CheckSubject(principal);
         factory.Create(principal).ShouldBeSameAs(RequestIdentity.Anonymous);
 
-        refusal.GetValueOrDefault().GetCode().IfNone("none").ShouldBe(RequestIdentityErrorCodes.MissingSubjectClaim);
+        ((EncinaError)refusal!).GetCode().IfNone("none").ShouldBe(RequestIdentityErrorCodes.MissingSubjectClaim);
         var record = _logger.Collector.GetSnapshot().ShouldHaveSingleItem();
         record.Id.Id.ShouldBe(10062);
         record.Level.ShouldBe(LogLevel.Warning);
@@ -86,7 +86,7 @@ public sealed class ClaimsRequestIdentityFactoryTests
     {
         var refusal = CreateFactory().CheckSubject(Authenticated(new Claim("sub", " "), new Claim("oid", "")));
 
-        refusal.GetValueOrDefault().GetCode().IfNone("none").ShouldBe(RequestIdentityErrorCodes.MissingSubjectClaim);
+        ((EncinaError)refusal!).GetCode().IfNone("none").ShouldBe(RequestIdentityErrorCodes.MissingSubjectClaim);
     }
 
     [Fact]
@@ -113,7 +113,7 @@ public sealed class ClaimsRequestIdentityFactoryTests
 
         var refusal = CreateFactory().CheckSubject(principal);
 
-        refusal.GetValueOrDefault().GetCode().IfNone("none").ShouldBe(RequestIdentityErrorCodes.ConflictingSubjectClaims);
+        ((EncinaError)refusal!).GetCode().IfNone("none").ShouldBe(RequestIdentityErrorCodes.ConflictingSubjectClaims);
         _logger.Collector.GetSnapshot().ShouldHaveSingleItem().Id.Id.ShouldBe(10064);
         AssertNoSentinelLogged();
     }
@@ -143,7 +143,7 @@ public sealed class ClaimsRequestIdentityFactoryTests
         var refusal = factory.CheckSubject(principal);
         factory.Create(principal).ShouldBeSameAs(RequestIdentity.Anonymous);
 
-        refusal.GetValueOrDefault().GetCode().IfNone("none").ShouldBe(code);
+        ((EncinaError)refusal!).GetCode().IfNone("none").ShouldBe(code);
         var record = _logger.Collector.GetSnapshot().ShouldHaveSingleItem();
         record.Id.Id.ShouldBe(10063);
         record.Message.ShouldContain("sub");
@@ -308,7 +308,7 @@ public sealed class ClaimsRequestIdentityFactoryTests
             new ClaimsIdentity([new Claim("sub", "bob-" + Sentinel)], "cookie")
         ]);
 
-        CreateFactory().CheckSubject(principal).GetValueOrDefault().GetCode().IfNone("none")
+        ((EncinaError)CreateFactory().CheckSubject(principal)!).GetCode().IfNone("none")
             .ShouldBe(RequestIdentityErrorCodes.ConflictingSubjectClaims);
 
         var record = _logger.Collector.GetSnapshot().ShouldHaveSingleItem();

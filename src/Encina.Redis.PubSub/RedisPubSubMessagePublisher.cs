@@ -79,7 +79,7 @@ public sealed class RedisPubSubMessagePublisher : IRedisPubSubMessagePublisher
 
             return Left<EncinaError, long>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
-                    "REDIS_PUBLISH_FAILED",
+                    "REDIS_PUBLISH_FAILED", ErrorCategory.Internal,
                     ex,
                     $"Failed to publish message of type {typeof(TMessage).Name} to channel {effectiveChannel}."));
         }

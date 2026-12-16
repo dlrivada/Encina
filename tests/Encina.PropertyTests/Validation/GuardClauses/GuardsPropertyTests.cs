@@ -161,7 +161,7 @@ public sealed class GuardsPropertyTests
 
         // Assert - Property: Empty GUID ALWAYS fails
         result.ShouldBeFalse();
-        error.Message.ShouldContain("cannot be an empty GUID");
+        error!.Message.ShouldContain("cannot be an empty GUID");
     }
 
     [Fact]
@@ -179,9 +179,9 @@ public sealed class GuardsPropertyTests
         Guards.TryValidatePositive(0, "param", out var error3, customPositive);
 
         // Assert - Property: Custom message ALWAYS used when provided
-        error1.Message.ShouldBe(customNull);
-        error2.Message.ShouldBe(customEmpty);
-        error3.Message.ShouldBe(customPositive);
+        error1!.Message.ShouldBe(customNull);
+        error2!.Message.ShouldBe(customEmpty);
+        error3!.Message.ShouldBe(customPositive);
     }
 
     [Fact]

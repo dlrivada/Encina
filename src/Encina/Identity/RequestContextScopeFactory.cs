@@ -454,7 +454,7 @@ internal sealed partial class RequestContextScopeFactory : IRequestContextScopeF
     // The callers pass a refusal they have just checked for a value.
     private Task<Either<EncinaError, T>> Refuse<T>(EncinaError? refusal, IdentityKind requestedKind)
     {
-        var error = refusal.GetValueOrDefault();
+        var error = (EncinaError)refusal!;
         var code = error.GetCode().IfNone("unknown");
         if (!string.Equals(code, EncinaErrorCodes.RequestCancelled, StringComparison.Ordinal))
         {

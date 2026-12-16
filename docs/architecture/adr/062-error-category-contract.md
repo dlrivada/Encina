@@ -14,6 +14,8 @@ grand_parent: Architecture
 [AGENTS.md](../../../AGENTS.md) section 8 requires an ADR for architectural decisions; the shape of the error contract that every transport reads is one.
 
 > **Amendment 2026-11-20 ([#4103](https://github.com/dlrivada/Encina/issues/4103), decided by the maintainer on 2026-11-20 for [#3419](https://github.com/dlrivada/Encina/issues/3419), unblocking [#3719](https://github.com/dlrivada/Encina/issues/3719) and [#3723](https://github.com/dlrivada/Encina/issues/3723)):** rule R1 is one rule. A runtime entity addressed by an id the caller supplies is `NotFound` (404), for example a saga looked up by the saga id the caller passes (`saga.not_found`). A configuration or topology entry (shard, region, route, profile, policy, template, key, handler) is `Internal` (500), for example `ShardNotFound`, `PartialKeyRoutingFailed`, `RegionNotFound` and `content_router.no_matching_route`. Range codes where the topology does not cover the key (`KeyOutsideRange`, `TimestampOutsideRange`) are `Internal`.
+>
+> **Amendment 2026-12-01 ([#4695](https://github.com/dlrivada/Encina/issues/4695), [#3732](https://github.com/dlrivada/Encina/issues/3732), decided by the maintainer on 2026-12-01):** the word "policy" in the R1 amendment of 2026-11-20 means the `[RequirePolicy]` lookup, whose code today is `encina.authorization.abac_policy_not_found` (`ABACErrors.RequiredPolicyNotFoundCode`, `Forbidden` 403, [#1984](https://github.com/dlrivada/Encina/issues/1984)). It does not mean the ABAC policy store lookups `abac.policy.not_found` (`ABACErrors.PolicyNotFoundCode`) and `abac.policy_set.not_found` (`ABACErrors.PolicySetNotFoundCode`): those address a stored policy or policy set by an id the caller supplies and stay `NotFound` (decision D34; the D numbers are the decision numbers of #3732). The same day's decisions for the secrets and ABAC audit codes: `secrets.not_found` (`SecretsErrors.NotFoundCode`) changes from `NotFound` to `Internal` (D30); `secrets.provider_unavailable` (`SecretsErrors.ProviderUnavailableCode`) and `secrets.failover_exhausted` (`SecretsErrors.FailoverExhaustedCode`) change from `Internal` to `Unavailable` (D32); `secrets.access_denied` (`SecretsErrors.AccessDeniedCode`) and the ABAC decision recorder store code stay `Internal` (D31, D33).
 
 ## Context
 
@@ -110,7 +112,7 @@ Also decided: `idempotency.in_progress` is `Conflict` (409), and the two `encina
 ## Related
 
 - [ADR-001](001-railway-oriented-programming.md) and [ADR-006](006-pure-rop-exception-handling.md), the `Either<EncinaError, T>` error model
-- Issues: [#3419](https://github.com/dlrivada/Encina/issues/3419), [#3545](https://github.com/dlrivada/Encina/issues/3545), [#2982](https://github.com/dlrivada/Encina/issues/2982), [#3429](https://github.com/dlrivada/Encina/issues/3429), [#3719](https://github.com/dlrivada/Encina/issues/3719), [#3723](https://github.com/dlrivada/Encina/issues/3723), [#4103](https://github.com/dlrivada/Encina/issues/4103)
+- Issues: [#3419](https://github.com/dlrivada/Encina/issues/3419), [#3545](https://github.com/dlrivada/Encina/issues/3545), [#2982](https://github.com/dlrivada/Encina/issues/2982), [#3429](https://github.com/dlrivada/Encina/issues/3429), [#3719](https://github.com/dlrivada/Encina/issues/3719), [#3723](https://github.com/dlrivada/Encina/issues/3723), [#4103](https://github.com/dlrivada/Encina/issues/4103), [#4695](https://github.com/dlrivada/Encina/issues/4695), [#3732](https://github.com/dlrivada/Encina/issues/3732), [#1984](https://github.com/dlrivada/Encina/issues/1984)
 
 ## Date
 

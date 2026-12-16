@@ -407,7 +407,7 @@ flowchart TB
 - Transactional outbox on the 3 ADO.NET, 3 Dapper, EF Core and MongoDB providers (#718 first, third and MongoDB slices, #719 second slice; ADR-037), enabled with `UseOutbox`:
   - `Encina.Messaging/Outbox/`: `TransactionalOutboxPipelineBehavior`, `OutboxWriter` (internal), `IHasNotifications`
   - `Encina.Messaging/Transactions/`: `ITransactionLeaseSource`, `ITransactionLease`, `IDbTransactionAccessor`, `IDbTransactionLease`, `DbTransactionAccessor`, `TransactionLeaseState` (internal), `TransactionErrors`, `TransactionLeaseExtensions`, `DbSystemName`; `DbLease` moved here from `Encina.Messaging/`, and `IDbTransactionAccessor` moved here from `Encina.Messaging/` (it is now the scoped owner of the transaction)
-  - `Encina.Messaging/Diagnostics/TransactionActivitySource.cs` (activity source `Encina.Messaging.Transactions`), counters `encina.outbox.enqueued` and `encina.transaction.rollback_only` in `OutboxProcessorMetrics`, EventIds 2963-2970 in `MessagingLog`
+  - `Encina.Messaging/Diagnostics/TransactionActivitySource.cs` (activity source `Encina.Messaging.Transactions`), counters `encina.outbox.enqueued` and `encina.transaction.rollback_only` in `OutboxProcessorMetrics`, EventIds 11713-11720 in `MessagingLog`
   - Changed: `Encina.Messaging/TransactionPipelineBehavior.cs` (takes a lease on `IDbTransactionAccessor`), `MessagingServiceCollectionExtensions.cs` (accessor registration), `UnitOfWorkADO`, `OutboxStoreADO`, `InboxStoreADO`, `SagaStoreADO`, `ScheduledMessageStoreADO`, `ServiceCollectionExtensions` and `TenancyServiceCollectionExtensions` in `Encina.ADO.SqlServer`, `Encina.ADO.PostgreSQL`, `Encina.ADO.MySQL`; the three Dapper `InboxStoreDapper` read the accessor from its new namespace
   - Changed (#719): `UnitOfWorkDapper`, `OutboxStoreDapper`, `InboxStoreDapper`, `SagaStoreDapper`, `ScheduledMessageStoreDapper` and `ServiceCollectionExtensions` in `Encina.Dapper.SqlServer`, `Encina.Dapper.PostgreSQL`, `Encina.Dapper.MySQL`
   - Added (#718, EF Core slice): `src/Encina.EntityFrameworkCore/Transactions/DbContextTransactionAccessor.cs` (shared by EF `TransactionPipelineBehavior`, `UnitOfWorkEF` and the outbox behavior); tests under `tests/Encina.IntegrationTests/Infrastructure/EntityFrameworkCore/Outbox/`, `tests/Encina.ContractTests/Messaging/Transactions/DbContextTransactionLeaseSourceContractTests.cs`, `tests/Encina.PropertyTests/Messaging/Transactions/DbContextTransactionAtomicityPropertyTests.cs`; load and benchmark justifications `tests/Encina.LoadTests/Messaging/OutboxAtomicityEF.md` and `tests/Encina.BenchmarkTests/OutboxAtomicityEF.md`
@@ -421,7 +421,7 @@ flowchart TB
 - `InboxOrchestrator`, `InboxPipelineBehavior`
 - `IIdempotentRequest` - Marker interface
 - Configuration: `InboxOptions` (MaxRetries, MessageRetentionPeriod, EnableAutomaticPurge, PurgeInterval, PurgeBatchSize)
-- `MessagePurgeService` (internal hosted service): purges processed, expired inbox messages in batches on all 10 database providers; EventIds 2107-2112 (`EventIdRanges.MessagingInbox`); counters `encina.messaging.purge.messages_deleted_total` and `encina.messaging.purge.cycle_failures_total`
+- `MessagePurgeService` (internal hosted service): purges processed, expired inbox messages in batches on all 10 database providers; EventIds 10907-10912 (`EventIdRanges.MessagingInbox`); counters `encina.messaging.purge.messages_deleted_total` and `encina.messaging.purge.cycle_failures_total`
 
 **Saga Pattern:**
 
@@ -5913,7 +5913,7 @@ Basado en investigación exhaustiva de GDPR Articles 5-49, NIS2 Directive (EU 20
 
 - `ConsentAggregate` event-sourced aggregate con `Grant()`, `Withdraw()`, `Expire()`, `Renew()`, `ChangeVersion()`, `ProvideReconsent()`
 - `IConsentService` CQRS service con `GrantConsentAsync`, `WithdrawConsentAsync`, `RenewConsentAsync`, `ProvideReconsentAsync`, `GetConsentAsync`, `GetConsentBySubjectAndPurposeAsync`, `GetAllConsentsAsync`, `HasValidConsentAsync`, `GetConsentHistoryAsync`
-- `DefaultConsentService` implementación con cache-aside pattern via `ICacheProvider`
+- `DefaultConsentService` implementation reading every consent from the Marten inline projection (no cache, #4953)
 - `IConsentValidator` con `ValidateAsync(subjectId, requiredPurposes)` → `ConsentValidationResult` (Valid/Invalid/ValidWithWarnings)
 - 6 domain events: `ConsentGranted`, `ConsentWithdrawn`, `ConsentExpired`, `ConsentRenewed`, `ConsentVersionChanged`, `ConsentReconsentProvided`
 - `ConsentProjection` Marten projection transforming events to `ConsentReadModel`

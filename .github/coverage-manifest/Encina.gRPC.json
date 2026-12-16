@@ -33,7 +33,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 95,
+        "guard": 11
+      },
+      "justifications": {
+        "unit": "Unit tests drive SendAsync, PublishAsync and StreamAsync through every dispatch, serialization and Either-extraction path, including the characterization tests of #4659; only the two GRPC_*_METHOD_NOT_FOUND branches stay uncovered, because IEncina always declares Send and Publish.",
+        "guard": "Guard tests cover the constructor and the SendAsync and PublishAsync argument checks plus the paths they reach, a small share of the file's lines (#4659)."
+      }
     },
     "Health/GrpcHealthCheck.cs": {
       "defaultTests": [

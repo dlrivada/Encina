@@ -35,13 +35,17 @@ public static class ScatterExecutionResult
     /// <param name="startedAtUtc">The UTC timestamp when execution started.</param>
     /// <param name="completedAtUtc">The UTC timestamp when execution completed.</param>
     /// <returns>A failed scatter execution result.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="error"/> is <see langword="null"/>.</exception>
     public static ScatterExecutionResult<TResponse> Failure<TResponse>(
         string handlerName,
         EncinaError error,
         TimeSpan duration,
         DateTime startedAtUtc,
         DateTime completedAtUtc)
-        => new(handlerName, error, duration, startedAtUtc, completedAtUtc);
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        return new(handlerName, error, duration, startedAtUtc, completedAtUtc);
+    }
 }
 
 /// <summary>

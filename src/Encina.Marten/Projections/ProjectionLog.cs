@@ -4,13 +4,13 @@ namespace Encina.Marten.Projections;
 
 /// <summary>
 /// High-performance logging for projection operations.
-/// <para>Event IDs: 2664-2700 (see <see cref="Encina.Diagnostics.EventIdRanges.Marten"/>).</para>
+/// <para>Event IDs: 11414-11450 (see <see cref="Encina.Diagnostics.EventIdRanges.Marten"/>).</para>
 /// </summary>
 internal static partial class ProjectionLog
 {
     // Read Model Repository - Loading
     [LoggerMessage(
-        EventId = 2664,
+        EventId = 11414,
         Level = LogLevel.Debug,
         Message = "Loading read model {ReadModelType} with ID {Id}")]
     public static partial void LoadingReadModel(
@@ -19,7 +19,7 @@ internal static partial class ProjectionLog
         Guid id);
 
     [LoggerMessage(
-        EventId = 2665,
+        EventId = 11415,
         Level = LogLevel.Debug,
         Message = "Loaded read model {ReadModelType} with ID {Id}")]
     public static partial void LoadedReadModel(
@@ -28,7 +28,7 @@ internal static partial class ProjectionLog
         Guid id);
 
     [LoggerMessage(
-        EventId = 2666,
+        EventId = 11416,
         Level = LogLevel.Debug,
         Message = "Read model {ReadModelType} with ID {Id} not found")]
     public static partial void ReadModelNotFound(
@@ -37,7 +37,7 @@ internal static partial class ProjectionLog
         Guid id);
 
     [LoggerMessage(
-        EventId = 2667,
+        EventId = 11417,
         Level = LogLevel.Error,
         Message = "Error loading read model {ReadModelType} with ID {Id}")]
     public static partial void ErrorLoadingReadModel(
@@ -47,7 +47,7 @@ internal static partial class ProjectionLog
         Guid id);
 
     [LoggerMessage(
-        EventId = 2668,
+        EventId = 11418,
         Level = LogLevel.Debug,
         Message = "Loading {Count} read models of type {ReadModelType}")]
     public static partial void LoadingReadModels(
@@ -56,7 +56,7 @@ internal static partial class ProjectionLog
         int count);
 
     [LoggerMessage(
-        EventId = 2669,
+        EventId = 11419,
         Level = LogLevel.Debug,
         Message = "Loaded {LoadedCount} of {RequestedCount} read models of type {ReadModelType}")]
     public static partial void LoadedReadModels(
@@ -66,7 +66,7 @@ internal static partial class ProjectionLog
         int requestedCount);
 
     [LoggerMessage(
-        EventId = 2670,
+        EventId = 11420,
         Level = LogLevel.Error,
         Message = "Error loading read models of type {ReadModelType}")]
     public static partial void ErrorLoadingReadModels(
@@ -76,7 +76,7 @@ internal static partial class ProjectionLog
 
     // Read Model Repository - Querying
     [LoggerMessage(
-        EventId = 2671,
+        EventId = 11421,
         Level = LogLevel.Debug,
         Message = "Querying read models of type {ReadModelType}")]
     public static partial void QueryingReadModels(
@@ -84,7 +84,7 @@ internal static partial class ProjectionLog
         string readModelType);
 
     [LoggerMessage(
-        EventId = 2672,
+        EventId = 11422,
         Level = LogLevel.Debug,
         Message = "Query returned {Count} read models of type {ReadModelType}")]
     public static partial void QueriedReadModels(
@@ -93,7 +93,7 @@ internal static partial class ProjectionLog
         int count);
 
     [LoggerMessage(
-        EventId = 2673,
+        EventId = 11423,
         Level = LogLevel.Error,
         Message = "Error querying read models of type {ReadModelType}")]
     public static partial void ErrorQueryingReadModels(
@@ -103,7 +103,7 @@ internal static partial class ProjectionLog
 
     // Read Model Repository - Storing
     [LoggerMessage(
-        EventId = 2674,
+        EventId = 11424,
         Level = LogLevel.Debug,
         Message = "Storing read model {ReadModelType} with ID {Id}")]
     public static partial void StoringReadModel(
@@ -112,7 +112,7 @@ internal static partial class ProjectionLog
         Guid id);
 
     [LoggerMessage(
-        EventId = 2675,
+        EventId = 11425,
         Level = LogLevel.Debug,
         Message = "Stored read model {ReadModelType} with ID {Id}")]
     public static partial void StoredReadModel(
@@ -121,7 +121,7 @@ internal static partial class ProjectionLog
         Guid id);
 
     [LoggerMessage(
-        EventId = 2676,
+        EventId = 11426,
         Level = LogLevel.Error,
         Message = "Error storing read model {ReadModelType} with ID {Id}")]
     public static partial void ErrorStoringReadModel(
@@ -131,7 +131,7 @@ internal static partial class ProjectionLog
         Guid id);
 
     [LoggerMessage(
-        EventId = 2677,
+        EventId = 11427,
         Level = LogLevel.Debug,
         Message = "Storing {Count} read models of type {ReadModelType}")]
     public static partial void StoringReadModels(
@@ -140,7 +140,7 @@ internal static partial class ProjectionLog
         int count);
 
     [LoggerMessage(
-        EventId = 2678,
+        EventId = 11428,
         Level = LogLevel.Debug,
         Message = "Stored {Count} read models of type {ReadModelType}")]
     public static partial void StoredReadModels(
@@ -149,7 +149,7 @@ internal static partial class ProjectionLog
         int count);
 
     [LoggerMessage(
-        EventId = 2679,
+        EventId = 11429,
         Level = LogLevel.Error,
         Message = "Error storing read models of type {ReadModelType}")]
     public static partial void ErrorStoringReadModels(
@@ -159,7 +159,7 @@ internal static partial class ProjectionLog
 
     // Read Model Repository - Deleting
     [LoggerMessage(
-        EventId = 2680,
+        EventId = 11430,
         Level = LogLevel.Debug,
         Message = "Deleting read model {ReadModelType} with ID {Id}")]
     public static partial void DeletingReadModel(
@@ -168,7 +168,7 @@ internal static partial class ProjectionLog
         Guid id);
 
     [LoggerMessage(
-        EventId = 2681,
+        EventId = 11431,
         Level = LogLevel.Debug,
         Message = "Deleted read model {ReadModelType} with ID {Id}")]
     public static partial void DeletedReadModel(
@@ -177,7 +177,7 @@ internal static partial class ProjectionLog
         Guid id);
 
     [LoggerMessage(
-        EventId = 2682,
+        EventId = 11432,
         Level = LogLevel.Error,
         Message = "Error deleting read model {ReadModelType} with ID {Id}")]
     public static partial void ErrorDeletingReadModel(
@@ -187,7 +187,7 @@ internal static partial class ProjectionLog
         Guid id);
 
     [LoggerMessage(
-        EventId = 2683,
+        EventId = 11433,
         Level = LogLevel.Information,
         Message = "Deleting all read models of type {ReadModelType}")]
     public static partial void DeletingAllReadModels(
@@ -195,7 +195,7 @@ internal static partial class ProjectionLog
         string readModelType);
 
     [LoggerMessage(
-        EventId = 2684,
+        EventId = 11434,
         Level = LogLevel.Information,
         Message = "Deleted {Count} read models of type {ReadModelType}")]
     public static partial void DeletedAllReadModels(
@@ -204,7 +204,7 @@ internal static partial class ProjectionLog
         int count);
 
     [LoggerMessage(
-        EventId = 2685,
+        EventId = 11435,
         Level = LogLevel.Error,
         Message = "Error deleting all read models of type {ReadModelType}")]
     public static partial void ErrorDeletingAllReadModels(
@@ -214,7 +214,7 @@ internal static partial class ProjectionLog
 
     // Projection Manager - Rebuild
     [LoggerMessage(
-        EventId = 2686,
+        EventId = 11436,
         Level = LogLevel.Information,
         Message = "Starting rebuild of projection {ProjectionName}")]
     public static partial void StartingRebuild(
@@ -222,7 +222,7 @@ internal static partial class ProjectionLog
         string projectionName);
 
     [LoggerMessage(
-        EventId = 2687,
+        EventId = 11437,
         Level = LogLevel.Information,
         Message = "Completed rebuild of projection {ProjectionName}. Processed {EventCount} events")]
     public static partial void CompletedRebuild(
@@ -231,7 +231,7 @@ internal static partial class ProjectionLog
         long eventCount);
 
     [LoggerMessage(
-        EventId = 2688,
+        EventId = 11438,
         Level = LogLevel.Error,
         Message = "Error rebuilding projection {ProjectionName}")]
     public static partial void ErrorRebuild(
@@ -240,7 +240,7 @@ internal static partial class ProjectionLog
         string projectionName);
 
     [LoggerMessage(
-        EventId = 2689,
+        EventId = 11439,
         Level = LogLevel.Debug,
         Message = "Rebuild progress for {ProjectionName}: {ProgressPercent}% ({EventsProcessed} events)")]
     public static partial void RebuildProgress(
@@ -251,7 +251,7 @@ internal static partial class ProjectionLog
 
     // Projection Manager - Lifecycle
     [LoggerMessage(
-        EventId = 2690,
+        EventId = 11440,
         Level = LogLevel.Information,
         Message = "Starting projection {ProjectionName}")]
     public static partial void StartingProjection(
@@ -259,7 +259,7 @@ internal static partial class ProjectionLog
         string projectionName);
 
     [LoggerMessage(
-        EventId = 2691,
+        EventId = 11441,
         Level = LogLevel.Information,
         Message = "Stopped projection {ProjectionName}")]
     public static partial void StoppedProjection(
@@ -267,7 +267,7 @@ internal static partial class ProjectionLog
         string projectionName);
 
     [LoggerMessage(
-        EventId = 2692,
+        EventId = 11442,
         Level = LogLevel.Information,
         Message = "Paused projection {ProjectionName}")]
     public static partial void PausedProjection(
@@ -275,7 +275,7 @@ internal static partial class ProjectionLog
         string projectionName);
 
     [LoggerMessage(
-        EventId = 2693,
+        EventId = 11443,
         Level = LogLevel.Information,
         Message = "Resumed projection {ProjectionName}")]
     public static partial void ResumedProjection(
@@ -284,7 +284,7 @@ internal static partial class ProjectionLog
 
     // Inline Projection Dispatcher
     [LoggerMessage(
-        EventId = 2694,
+        EventId = 11444,
         Level = LogLevel.Debug,
         Message = "Dispatching event {EventType} to projection {ProjectionName}")]
     public static partial void DispatchingEvent(
@@ -293,7 +293,7 @@ internal static partial class ProjectionLog
         string projectionName);
 
     [LoggerMessage(
-        EventId = 2695,
+        EventId = 11445,
         Level = LogLevel.Debug,
         Message = "Applied event {EventType} to read model {ReadModelType} with ID {Id}")]
     public static partial void AppliedEvent(
@@ -303,7 +303,7 @@ internal static partial class ProjectionLog
         Guid id);
 
     [LoggerMessage(
-        EventId = 2696,
+        EventId = 11446,
         Level = LogLevel.Debug,
         Message = "Created read model {ReadModelType} with ID {Id} from event {EventType}")]
     public static partial void CreatedReadModel(
@@ -313,7 +313,7 @@ internal static partial class ProjectionLog
         string eventType);
 
     [LoggerMessage(
-        EventId = 2697,
+        EventId = 11447,
         Level = LogLevel.Debug,
         Message = "Deleted read model {ReadModelType} with ID {Id} from event {EventType}")]
     public static partial void DeletedReadModelFromEvent(
@@ -323,7 +323,7 @@ internal static partial class ProjectionLog
         string eventType);
 
     [LoggerMessage(
-        EventId = 2698,
+        EventId = 11448,
         Level = LogLevel.Error,
         Message = "Error applying event {EventType} to projection {ProjectionName}")]
     public static partial void ErrorApplyingEvent(
@@ -333,7 +333,7 @@ internal static partial class ProjectionLog
         string projectionName);
 
     [LoggerMessage(
-        EventId = 2699,
+        EventId = 11449,
         Level = LogLevel.Warning,
         Message = "No handler found for event {EventType} in projection {ProjectionName}")]
     public static partial void NoHandlerForEvent(
@@ -342,7 +342,7 @@ internal static partial class ProjectionLog
         string projectionName);
 
     [LoggerMessage(
-        EventId = 2700,
+        EventId = 11450,
         Level = LogLevel.Warning,
         Message = "Inline projections failed for aggregate {AggregateType} with ID {Id} after its events were saved; read models may be stale: {ErrorCode}")]
     public static partial void InlineProjectionFailedAfterSave(

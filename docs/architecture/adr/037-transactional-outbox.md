@@ -117,7 +117,7 @@ Two decisions of the maintainer, 2026-10-22:
 
 Decisions of the slice:
 
-- **Standalone server fails closed ([ADR-050](050-modules-may-require-modules.md)).** Transactions need a replica set or a sharded cluster. On a standalone server `BeginOrJoinAsync` returns `Left` with `transaction.not_supported` before `StartTransaction` is called, and logs EventId 3163. There is no development opt-out: it would need an amendment of ADR-050. Until the startup validator ([#2382](https://github.com/dlrivada/Encina/issues/2382)) exists, the interim is that per-request `Left` plus `MongoDbHealthCheck` reporting `Unhealthy` when `UseOutbox` is on. A request without notifications skips the outbox behavior and still works on a standalone server.
+- **Standalone server fails closed ([ADR-050](050-modules-may-require-modules.md)).** Transactions need a replica set or a sharded cluster. On a standalone server `BeginOrJoinAsync` returns `Left` with `transaction.not_supported` before `StartTransaction` is called, and logs EventId 20313. There is no development opt-out: it would need an amendment of ADR-050. Until the startup validator ([#2382](https://github.com/dlrivada/Encina/issues/2382)) exists, the interim is that per-request `Left` plus `MongoDbHealthCheck` reporting `Unhealthy` when `UseOutbox` is on. A request without notifications skips the outbox behavior and still works on a standalone server.
 - **Detection uses the server type, not only the cluster type.** A client with `directConnection=true` reports a `Standalone` cluster even when the server is a replica set member or a `mongos` router, so a server that is itself a member or router makes the deployment transactional.
 - **Transaction options.** The transaction sets only `ReadPreference.Primary`, which the server requires inside a transaction. The read and write concern are inherited from the client, so the application's durability choice is respected and no new public option exists without a consumer. A client configured with read concern `available` or `linearizable` is rejected by the server inside a transaction.
 - **No commit retry inside the accessor.** A failed commit aborts the transaction and returns `Left` with `transaction.commit_failed`, carrying the driver's error label (`TransientTransactionError` or `UnknownTransactionCommitResult`) as metadata. Retrying is the application's decision, as on EF Core (above) and per [ADR-029](029-recoverability-error-classification.md); the behavior commits with `CancellationToken.None`, so a retry loop in the accessor could not be canceled either.
@@ -127,7 +127,7 @@ Enlistment on MongoDB follows choice 6 with one consequence that differs from SQ
 
 ### Observability
 
-EventIds 2963-2970 (`MessagingLog`, in the registered Messaging range, [ADR-021](021-eventid-uniqueness-enforcement.md)); the activity source `Encina.Messaging.Transactions` for the transaction; the counters `encina.outbox.enqueued` and `encina.transaction.rollback_only`. The unused transaction log methods (EventIds 2834-2836) are now called by the transaction behavior.
+EventIds 11713-11720 (`MessagingLog`, in the registered Messaging range, [ADR-021](021-eventid-uniqueness-enforcement.md)); the activity source `Encina.Messaging.Transactions` for the transaction; the counters `encina.outbox.enqueued` and `encina.transaction.rollback_only`. The unused transaction log methods (EventIds 11584-11586) are now called by the transaction behavior.
 
 ## Alternatives considered
 

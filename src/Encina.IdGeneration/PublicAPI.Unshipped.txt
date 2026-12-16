@@ -47,23 +47,23 @@ Encina.IdGeneration.Diagnostics.IdGenerationMetrics.RecordDuration(string! strat
 Encina.IdGeneration.Diagnostics.IdGenerationMetrics.RecordGenerated(string! strategy, string? shardId = null) -> void
 Encina.IdGeneration.Diagnostics.IdGenerationMetrics.RecordSequenceExhausted() -> void
 Encina.IdGeneration.Generators.ShardPrefixedIdGenerator
-Encina.IdGeneration.Generators.ShardPrefixedIdGenerator.ExtractShardId(Encina.IdGeneration.ShardPrefixedId id) -> LanguageExt.Either<Encina.EncinaError, string!>
-Encina.IdGeneration.Generators.ShardPrefixedIdGenerator.Generate() -> LanguageExt.Either<Encina.EncinaError, Encina.IdGeneration.ShardPrefixedId>
-Encina.IdGeneration.Generators.ShardPrefixedIdGenerator.Generate(string! shardId) -> LanguageExt.Either<Encina.EncinaError, Encina.IdGeneration.ShardPrefixedId>
+Encina.IdGeneration.Generators.ShardPrefixedIdGenerator.ExtractShardId(Encina.IdGeneration.ShardPrefixedId id) -> LanguageExt.Either<Encina.EncinaError!, string!>
+Encina.IdGeneration.Generators.ShardPrefixedIdGenerator.Generate() -> LanguageExt.Either<Encina.EncinaError!, Encina.IdGeneration.ShardPrefixedId>
+Encina.IdGeneration.Generators.ShardPrefixedIdGenerator.Generate(string! shardId) -> LanguageExt.Either<Encina.EncinaError!, Encina.IdGeneration.ShardPrefixedId>
 Encina.IdGeneration.Generators.ShardPrefixedIdGenerator.ShardPrefixedIdGenerator(Encina.IdGeneration.Configuration.ShardPrefixedOptions! options, System.TimeProvider? timeProvider = null) -> void
 Encina.IdGeneration.Generators.ShardPrefixedIdGenerator.StrategyName.get -> string!
 Encina.IdGeneration.Generators.SnowflakeIdGenerator
-Encina.IdGeneration.Generators.SnowflakeIdGenerator.ExtractShardId(Encina.IdGeneration.SnowflakeId id) -> LanguageExt.Either<Encina.EncinaError, string!>
-Encina.IdGeneration.Generators.SnowflakeIdGenerator.Generate() -> LanguageExt.Either<Encina.EncinaError, Encina.IdGeneration.SnowflakeId>
-Encina.IdGeneration.Generators.SnowflakeIdGenerator.Generate(string! shardId) -> LanguageExt.Either<Encina.EncinaError, Encina.IdGeneration.SnowflakeId>
+Encina.IdGeneration.Generators.SnowflakeIdGenerator.ExtractShardId(Encina.IdGeneration.SnowflakeId id) -> LanguageExt.Either<Encina.EncinaError!, string!>
+Encina.IdGeneration.Generators.SnowflakeIdGenerator.Generate() -> LanguageExt.Either<Encina.EncinaError!, Encina.IdGeneration.SnowflakeId>
+Encina.IdGeneration.Generators.SnowflakeIdGenerator.Generate(string! shardId) -> LanguageExt.Either<Encina.EncinaError!, Encina.IdGeneration.SnowflakeId>
 Encina.IdGeneration.Generators.SnowflakeIdGenerator.SnowflakeIdGenerator(Encina.IdGeneration.Configuration.SnowflakeOptions! options, System.TimeProvider? timeProvider = null) -> void
 Encina.IdGeneration.Generators.SnowflakeIdGenerator.StrategyName.get -> string!
 Encina.IdGeneration.Generators.UlidIdGenerator
-Encina.IdGeneration.Generators.UlidIdGenerator.Generate() -> LanguageExt.Either<Encina.EncinaError, Encina.IdGeneration.UlidId>
+Encina.IdGeneration.Generators.UlidIdGenerator.Generate() -> LanguageExt.Either<Encina.EncinaError!, Encina.IdGeneration.UlidId>
 Encina.IdGeneration.Generators.UlidIdGenerator.StrategyName.get -> string!
 Encina.IdGeneration.Generators.UlidIdGenerator.UlidIdGenerator(System.TimeProvider? timeProvider = null) -> void
 Encina.IdGeneration.Generators.UuidV7IdGenerator
-Encina.IdGeneration.Generators.UuidV7IdGenerator.Generate() -> LanguageExt.Either<Encina.EncinaError, Encina.IdGeneration.UuidV7Id>
+Encina.IdGeneration.Generators.UuidV7IdGenerator.Generate() -> LanguageExt.Either<Encina.EncinaError!, Encina.IdGeneration.UuidV7Id>
 Encina.IdGeneration.Generators.UuidV7IdGenerator.StrategyName.get -> string!
 Encina.IdGeneration.Generators.UuidV7IdGenerator.UuidV7IdGenerator(System.TimeProvider? timeProvider = null) -> void
 Encina.IdGeneration.Health.IdGeneratorHealthCheck
@@ -122,7 +122,7 @@ static Encina.IdGeneration.ShardPrefixedId.operator >(Encina.IdGeneration.ShardP
 static Encina.IdGeneration.ShardPrefixedId.operator >=(Encina.IdGeneration.ShardPrefixedId left, Encina.IdGeneration.ShardPrefixedId right) -> bool
 static Encina.IdGeneration.ShardPrefixedId.Parse(string! s) -> Encina.IdGeneration.ShardPrefixedId
 static Encina.IdGeneration.ShardPrefixedId.TryParse(string? s, out Encina.IdGeneration.ShardPrefixedId result) -> bool
-static Encina.IdGeneration.ShardPrefixedId.TryParseEither(string? s) -> LanguageExt.Either<Encina.EncinaError, Encina.IdGeneration.ShardPrefixedId>
+static Encina.IdGeneration.ShardPrefixedId.TryParseEither(string? s) -> LanguageExt.Either<Encina.EncinaError!, Encina.IdGeneration.ShardPrefixedId>
 static Encina.IdGeneration.SnowflakeId.Empty.get -> Encina.IdGeneration.SnowflakeId
 static Encina.IdGeneration.SnowflakeId.implicit operator Encina.IdGeneration.SnowflakeId(long value) -> Encina.IdGeneration.SnowflakeId
 static Encina.IdGeneration.SnowflakeId.implicit operator long(Encina.IdGeneration.SnowflakeId id) -> long
@@ -132,7 +132,7 @@ static Encina.IdGeneration.SnowflakeId.operator >(Encina.IdGeneration.SnowflakeI
 static Encina.IdGeneration.SnowflakeId.operator >=(Encina.IdGeneration.SnowflakeId left, Encina.IdGeneration.SnowflakeId right) -> bool
 static Encina.IdGeneration.SnowflakeId.Parse(string! s) -> Encina.IdGeneration.SnowflakeId
 static Encina.IdGeneration.SnowflakeId.TryParse(string? s, out Encina.IdGeneration.SnowflakeId result) -> bool
-static Encina.IdGeneration.SnowflakeId.TryParseEither(string? s) -> LanguageExt.Either<Encina.EncinaError, Encina.IdGeneration.SnowflakeId>
+static Encina.IdGeneration.SnowflakeId.TryParseEither(string? s) -> LanguageExt.Either<Encina.EncinaError!, Encina.IdGeneration.SnowflakeId>
 static Encina.IdGeneration.UlidId.Empty.get -> Encina.IdGeneration.UlidId
 static Encina.IdGeneration.UlidId.implicit operator Encina.IdGeneration.UlidId(System.Guid value) -> Encina.IdGeneration.UlidId
 static Encina.IdGeneration.UlidId.implicit operator System.Guid(Encina.IdGeneration.UlidId id) -> System.Guid
@@ -144,7 +144,7 @@ static Encina.IdGeneration.UlidId.operator >(Encina.IdGeneration.UlidId left, En
 static Encina.IdGeneration.UlidId.operator >=(Encina.IdGeneration.UlidId left, Encina.IdGeneration.UlidId right) -> bool
 static Encina.IdGeneration.UlidId.Parse(string! s) -> Encina.IdGeneration.UlidId
 static Encina.IdGeneration.UlidId.TryParse(string? s, out Encina.IdGeneration.UlidId result) -> bool
-static Encina.IdGeneration.UlidId.TryParseEither(string? s) -> LanguageExt.Either<Encina.EncinaError, Encina.IdGeneration.UlidId>
+static Encina.IdGeneration.UlidId.TryParseEither(string? s) -> LanguageExt.Either<Encina.EncinaError!, Encina.IdGeneration.UlidId>
 static Encina.IdGeneration.UuidV7Id.Empty.get -> Encina.IdGeneration.UuidV7Id
 static Encina.IdGeneration.UuidV7Id.implicit operator Encina.IdGeneration.UuidV7Id(System.Guid value) -> Encina.IdGeneration.UuidV7Id
 static Encina.IdGeneration.UuidV7Id.implicit operator System.Guid(Encina.IdGeneration.UuidV7Id id) -> System.Guid
@@ -156,4 +156,4 @@ static Encina.IdGeneration.UuidV7Id.operator >(Encina.IdGeneration.UuidV7Id left
 static Encina.IdGeneration.UuidV7Id.operator >=(Encina.IdGeneration.UuidV7Id left, Encina.IdGeneration.UuidV7Id right) -> bool
 static Encina.IdGeneration.UuidV7Id.Parse(string! s) -> Encina.IdGeneration.UuidV7Id
 static Encina.IdGeneration.UuidV7Id.TryParse(string? s, out Encina.IdGeneration.UuidV7Id result) -> bool
-static Encina.IdGeneration.UuidV7Id.TryParseEither(string? s) -> LanguageExt.Either<Encina.EncinaError, Encina.IdGeneration.UuidV7Id>
+static Encina.IdGeneration.UuidV7Id.TryParseEither(string? s) -> LanguageExt.Either<Encina.EncinaError!, Encina.IdGeneration.UuidV7Id>

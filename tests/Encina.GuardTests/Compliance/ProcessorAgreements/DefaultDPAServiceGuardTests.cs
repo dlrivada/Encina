@@ -18,9 +18,13 @@ public class DefaultDPAServiceGuardTests
     private readonly IReadModelRepository<DPAReadModel> _readModelRepository =
         Substitute.For<IReadModelRepository<DPAReadModel>>();
 
+    private readonly IAggregateRepository<ProcessorAggregate> _processorRepository =
+        Substitute.For<IAggregateRepository<ProcessorAggregate>>();
+
     private readonly ICacheProvider _cache = Substitute.For<ICacheProvider>();
     private readonly TimeProvider _timeProvider = TimeProvider.System;
     private readonly IOptions<ProcessorAgreementOptions> _options = Options.Create(new ProcessorAgreementOptions());
+    private readonly IRequestContextAccessor _requestContextAccessor = Substitute.For<IRequestContextAccessor>();
 
     private readonly ILogger<DefaultDPAService> _logger =
         NullLogger<DefaultDPAService>.Instance;
@@ -31,7 +35,7 @@ public class DefaultDPAServiceGuardTests
     public void Constructor_NullRepository_ThrowsArgumentNullException()
     {
         var act = () => new DefaultDPAService(
-            null!, _readModelRepository, _cache, _timeProvider, _options, _logger);
+            null!, _readModelRepository, _processorRepository, _cache, _timeProvider, _options, _requestContextAccessor, _logger);
 
         var ex = Should.Throw<ArgumentNullException>(act);
         ex.ParamName.ShouldBe("repository");
@@ -41,7 +45,7 @@ public class DefaultDPAServiceGuardTests
     public void Constructor_NullReadModelRepository_ThrowsArgumentNullException()
     {
         var act = () => new DefaultDPAService(
-            _repository, null!, _cache, _timeProvider, _options, _logger);
+            _repository, null!, _processorRepository, _cache, _timeProvider, _options, _requestContextAccessor, _logger);
 
         var ex = Should.Throw<ArgumentNullException>(act);
         ex.ParamName.ShouldBe("readModelRepository");
@@ -51,7 +55,7 @@ public class DefaultDPAServiceGuardTests
     public void Constructor_NullCache_ThrowsArgumentNullException()
     {
         var act = () => new DefaultDPAService(
-            _repository, _readModelRepository, null!, _timeProvider, _options, _logger);
+            _repository, _readModelRepository, _processorRepository, null!, _timeProvider, _options, _requestContextAccessor, _logger);
 
         var ex = Should.Throw<ArgumentNullException>(act);
         ex.ParamName.ShouldBe("cache");
@@ -61,7 +65,7 @@ public class DefaultDPAServiceGuardTests
     public void Constructor_NullTimeProvider_ThrowsArgumentNullException()
     {
         var act = () => new DefaultDPAService(
-            _repository, _readModelRepository, _cache, null!, _options, _logger);
+            _repository, _readModelRepository, _processorRepository, _cache, null!, _options, _requestContextAccessor, _logger);
 
         var ex = Should.Throw<ArgumentNullException>(act);
         ex.ParamName.ShouldBe("timeProvider");
@@ -71,7 +75,7 @@ public class DefaultDPAServiceGuardTests
     public void Constructor_NullOptions_ThrowsArgumentNullException()
     {
         var act = () => new DefaultDPAService(
-            _repository, _readModelRepository, _cache, _timeProvider, null!, _logger);
+            _repository, _readModelRepository, _processorRepository, _cache, _timeProvider, null!, _requestContextAccessor, _logger);
 
         var ex = Should.Throw<ArgumentNullException>(act);
         ex.ParamName.ShouldBe("options");
@@ -81,7 +85,7 @@ public class DefaultDPAServiceGuardTests
     public void Constructor_NullLogger_ThrowsArgumentNullException()
     {
         var act = () => new DefaultDPAService(
-            _repository, _readModelRepository, _cache, _timeProvider, _options, null!);
+            _repository, _readModelRepository, _processorRepository, _cache, _timeProvider, _options, _requestContextAccessor, null!);
 
         var ex = Should.Throw<ArgumentNullException>(act);
         ex.ParamName.ShouldBe("logger");

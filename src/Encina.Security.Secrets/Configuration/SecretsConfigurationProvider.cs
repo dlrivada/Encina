@@ -58,6 +58,9 @@ internal sealed class SecretsConfigurationProvider : ConfigurationProvider, IDis
         SecretsConfigurationOptions options,
         TimeProvider? timeProvider = null)
     {
+        ArgumentNullException.ThrowIfNull(serviceProvider);
+        ArgumentNullException.ThrowIfNull(options);
+
         _serviceProvider = serviceProvider;
         _options = options;
         _timeProvider = timeProvider ?? TimeProvider.System;

@@ -55,7 +55,7 @@ public class DurableSagaBuilderTests
         error.CompensationErrors["ProcessPayment"].ShouldBeNull();
         var inventoryError = error.CompensationErrors["ReserveInventory"];
         inventoryError.ShouldNotBeNull();
-        inventoryError.Value.Message.ShouldContain("Could not release inventory");
+        ((EncinaError)inventoryError!).Message.ShouldContain("Could not release inventory");
     }
 
     [Fact]

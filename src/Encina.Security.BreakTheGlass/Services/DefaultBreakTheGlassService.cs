@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Encina.Security.Audit;
 using LanguageExt;
 using Microsoft.Extensions.Options;
@@ -208,7 +209,7 @@ public sealed class DefaultBreakTheGlassService : IBreakTheGlassService
     }
 
     // Resolves the caller for every operation; refuses an unauthenticated caller and, when RequireTenant is on, a missing tenant.
-    private bool TryGetCaller(out Caller caller, out EncinaError refusal)
+    private bool TryGetCaller(out Caller caller, [MaybeNullWhen(true)] out EncinaError refusal)
     {
         var context = _contextAccessor.RequestContext;
         caller = default;
@@ -225,7 +226,7 @@ public sealed class DefaultBreakTheGlassService : IBreakTheGlassService
         }
 
         caller = new Caller(context, identity, userId);
-        refusal = default;
+        refusal = default!;
         return true;
     }
 
@@ -249,7 +250,7 @@ public sealed class DefaultBreakTheGlassService : IBreakTheGlassService
 
         return tenantId?.Length > BreakTheGlassLimits.TenantIdMaxLength
             ? BreakTheGlassErrors.ValidationFailed("tenant_id_too_long")
-            : default(EncinaError?);
+            : (EncinaError?)null;
     }
 
     private bool IsTenantMissing(IRequestContext context) =>
@@ -259,7 +260,7 @@ public sealed class DefaultBreakTheGlassService : IBreakTheGlassService
         identity.Kind == IdentityKind.User && _options.Value.ReviewerRoles.Overlaps(identity.Roles);
 
     private static bool TryGetElevation(
-        Either<EncinaError, Option<BreakTheGlassElevation>> found, out BreakTheGlassElevation elevation, out EncinaError error)
+        Either<EncinaError, Option<BreakTheGlassElevation>> found, out BreakTheGlassElevation elevation, [MaybeNullWhen(true)] out EncinaError error)
     {
         elevation = null!;
         if (!found.TryUnwrap(out var option, out error))
@@ -481,17 +482,17 @@ public sealed class DefaultBreakTheGlassService : IBreakTheGlassService
 /// <summary>Unwraps an <c>Either</c> into an out value and an out error.</summary>
 internal static class BreakTheGlassEitherExtensions
 {
-    public static bool TryUnwrap<T>(this Either<EncinaError, T> either, out T value, out EncinaError error)
+    public static bool TryUnwrap<T>(this Either<EncinaError, T> either, out T value, [MaybeNullWhen(true)] out EncinaError error)
     {
         if (either.IsRight)
         {
             value = either.IfLeft(default(T)!);
-            error = default;
+            error = default!;
             return true;
         }
 
         value = default!;
-        error = either.Match(Right: _ => default(EncinaError), Left: e => e);
+        error = either.Match(Right: _ => default(EncinaError)!, Left: e => e);
         return false;
     }
 }

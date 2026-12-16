@@ -103,11 +103,11 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 100,
-        "guard": 0
+        "guard": 25
       },
       "justifications": {
         "unit": "Unit tests call every diagnostics method directly and check the emitted activity tags and log events.",
-        "guard": "Guard tests only assert argument checks; this class has no guarded public surface, so the lines are driven by unit tests."
+        "guard": "A guard test runs StartRegistration with an activity listener attached and checks the request-type tag (measured 25.5%); the no-listener path and the other diagnostics helpers are covered by the unit tests."
       }
     },
     "Export/CsvRoPAExporter.cs": {
@@ -136,7 +136,13 @@
         "unit"
       ],
       "defaultRule": "*Errors.cs",
-      "reason": "Static error factory methods"
+      "reason": "Static error factory methods",
+      "targets": {
+        "unit": 100
+      },
+      "justifications": {
+        "unit": "The category tests call the serialization-failed factory and assert code, category and status."
+      }
     },
     "Export/RoPAExportMetadata.cs": {
       "defaultTests": [
@@ -195,11 +201,11 @@
       "reason": "Static error factory methods",
       "targets": {
         "unit": 100,
-        "guard": 20
+        "guard": 26
       },
       "justifications": {
         "unit": "Unit tests build every factory, including ProcessingActivityStoreError with an exception (measured 100%).",
-        "guard": "Guard tests cover the null checks of the exception-taking factory (measured 20.9%)."
+        "guard": "Guard tests reach the null checks and the RegistryLookupFailed innerError check (measured 26.92% in Release); the other error factories are covered by the unit tests."
       }
     },
     "GDPROptions.cs": {

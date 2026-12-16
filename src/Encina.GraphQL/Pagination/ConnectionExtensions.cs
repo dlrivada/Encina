@@ -86,41 +86,9 @@ public static class ConnectionExtensions
 
         // Since CursorPaginatedResult doesn't have per-item cursors,
         // we use the start/end cursors and create approximate edges
-        var items = result.Items;
-        var edges = new List<Edge<T>>(items.Count);
-
-        for (var i = 0; i < items.Count; i++)
-        {
-            // For edges, we use:
-            // - First item gets PreviousCursor (StartCursor equivalent)
-            // - Last item gets NextCursor (EndCursor equivalent)
-            // - Middle items get a placeholder based on position
-            string cursor;
-            if (i == 0 && result.PreviousCursor is not null)
-            {
-                cursor = result.PreviousCursor;
-            }
-            else if (i == items.Count - 1 && result.NextCursor is not null)
-            {
-                cursor = result.NextCursor;
-            }
-            else
-            {
-                // Middle items don't have accurate cursors in REST format
-                // Use end cursor as a reasonable approximation
-                cursor = result.NextCursor ?? result.PreviousCursor ?? string.Empty;
-            }
-
-            edges.Add(new Edge<T>
-            {
-                Node = items[i],
-                Cursor = cursor
-            });
-        }
-
         return new Connection<T>
         {
-            Edges = edges,
+            Edges = BuildApproximateEdges(result),
             PageInfo = new RelayPageInfo
             {
                 HasPreviousPage = result.HasPreviousPage,
@@ -130,6 +98,48 @@ public static class ConnectionExtensions
             },
             TotalCount = result.TotalCount
         };
+    }
+
+    private static List<Edge<T>> BuildApproximateEdges<T>(CursorPaginatedResult<T> result)
+    {
+        var items = result.Items;
+        var edges = new List<Edge<T>>(items.Count);
+
+        for (var i = 0; i < items.Count; i++)
+        {
+            edges.Add(new Edge<T>
+            {
+                Node = items[i],
+                Cursor = ResolveApproximateCursor(result.PreviousCursor, result.NextCursor, i, items.Count)
+            });
+        }
+
+        return edges;
+    }
+
+    /// <summary>
+    /// Picks the cursor of one edge: the first item gets the previous cursor, the last item
+    /// gets the next cursor, and every other item uses the next cursor (or the previous one,
+    /// or an empty string) as an approximation because the REST format has no per-item cursors.
+    /// </summary>
+    private static string ResolveApproximateCursor(string? previousCursor, string? nextCursor, int index, int count)
+    {
+        if (index == 0 && previousCursor is not null)
+        {
+            return previousCursor;
+        }
+
+        if (index == count - 1 && nextCursor is not null)
+        {
+            return nextCursor;
+        }
+
+        return ResolveFallbackCursor(previousCursor, nextCursor);
+    }
+
+    private static string ResolveFallbackCursor(string? previousCursor, string? nextCursor)
+    {
+        return nextCursor ?? previousCursor ?? string.Empty;
     }
 
     /// <summary>

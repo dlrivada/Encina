@@ -212,14 +212,16 @@
     "Outbox/OutboxStoreADO.cs": {
       "defaultTests": [
         "integration",
-        "guard"
+        "guard",
+        "contract"
       ],
       "defaultRule": "*StoreADO.cs",
       "reason": "ADO.NET store with raw SQL - needs real database",
-      "targets": { "integration": 92, "guard": 7 },
+      "targets": { "integration": 92, "guard": 7, "contract": 50 },
       "justifications": {
         "integration": "The store tests and the outbox atomicity tests on a real SQL Server run every query, the enlisted add and the requeue paths (measured 96%); the uncovered lines are provider error branches.",
-        "guard": "Only the argument checks are guard-reachable."
+        "guard": "Only the argument checks are guard-reachable.",
+        "contract": "Contract tests run the real store over a connection that raises on every use: argument checks, the Left with each operation's error code and cancellation are reached (measured 55.0%); the SQL, readers and requeue chunks need a real database and belong to the integration flag."
       }
     },
     "Pagination/CursorPaginationHelper.cs": {
@@ -277,7 +279,17 @@
         "contract"
       ],
       "defaultRule": "*PipelineBehavior.cs",
-      "reason": "Mediator pipeline with mockeable next delegate"
+      "reason": "Mediator pipeline with mockeable next delegate",
+      "targets": {
+        "unit": 95,
+        "guard": 28,
+        "contract": 92
+      },
+      "justifications": {
+        "unit": "The routing paths of the behavior are executed by its unit tests (measured 96%).",
+        "guard": "Guard tests reach the constructor guards and the three null checks of Handle (measured 28%).",
+        "contract": "Contract tests drive Handle with real command, query and passthrough requests (measured 92%)."
+      }
     },
     "ReadWriteSeparation/ReadWriteSeparationHealthCheck.cs": {
       "defaultTests": [
@@ -293,7 +305,15 @@
         "guard"
       ],
       "defaultRule": "*Builder.cs",
-      "reason": "Fluent builder with validation"
+      "reason": "Fluent builder with validation",
+      "targets": {
+        "unit": 89,
+        "guard": 71
+      },
+      "justifications": {
+        "unit": "Unit tests drive the builder validation errors and the mapping paths they reach (measured 89%); the MissingColumnMappings branch cannot be reached through the public API because HasId always adds a column mapping.",
+        "guard": "Guard tests exercise the argument checks and chaining of the builder (measured 71%)."
+      }
     },
     "Repository/FunctionalRepositoryADO.cs": {
       "defaultTests": [
@@ -431,11 +451,11 @@
       "reason": "ADO.NET dead letter store with raw SQL — needs real database",
       "targets": {
         "unit": 95,
-        "guard": 8,
+        "guard": 10,
         "integration": 92
       },
       "justifications": {
-        "unit": "The unit tests run every statement on a SQLite stand-in or a throwing connection except the T-SQL OFFSET FETCH paging of GetMessagesAsync and the SqlException duplicate-key catch of AddAsync, which the ADO-SqlServer integration collection covers.",
+        "unit": "The unit tests run every statement on a SQLite stand-in or a throwing connection except the whole success path of GetMessagesAsync (direction, ORDER BY, skip and take binding, filter plus T-SQL OFFSET FETCH paging; only its Left path runs here) and the SqlException duplicate-key catch of AddAsync, which the ADO-SqlServer integration collection covers.",
         "guard": "Constructor and argument checks are the only guard-reachable surface of the store.",
         "integration": "The shared contract, the duplicate race and the end-to-end run execute every statement on a real database, and only driver-failure branches remain uncovered."
       }
@@ -468,7 +488,13 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 48
+      },
+      "justifications": {
+        "unit": "Unit tests drive the connection-failure paths with connection substitutes and assert the error category (measured 48%); the success paths need a real database."
+      }
     },
     "Sharding/Migrations/AdoMigrationHistoryStore.cs": {
       "defaultTests": [
@@ -476,7 +502,13 @@
         "guard"
       ],
       "defaultRule": "*Store.cs",
-      "reason": "Abstract/base store with mockeable deps"
+      "reason": "Abstract/base store with mockeable deps",
+      "targets": {
+        "unit": 32
+      },
+      "justifications": {
+        "unit": "Unit tests drive the connection-failure paths with connection substitutes and assert the error category (measured 32%); the success paths need a real database."
+      }
     },
     "Sharding/Migrations/MigrationServiceCollectionExtensions.cs": {
       "defaultTests": [
@@ -492,14 +524,26 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 23
+      },
+      "justifications": {
+        "unit": "Unit tests drive the connection-failure paths with connection substitutes and assert the error category (measured 23%); the success paths need a real database."
+      }
     },
     "Sharding/ReferenceTables/ReferenceTableStoreADO.cs": {
       "defaultTests": [
         "integration"
       ],
       "defaultRule": "*StoreADO.cs",
-      "reason": "ADO.NET store with raw SQL — needs real database"
+      "reason": "ADO.NET store with raw SQL — needs real database",
+      "targets": {
+        "unit": 54
+      },
+      "justifications": {
+        "unit": "Unit tests cover the synchronous IDbCommand fallback and the failure paths with connection substitutes (measured 54%); the DbCommand-specific branches need a real database."
+      }
     },
     "Sharding/ReferenceTables/ReferenceTableStoreFactoryADO.cs": {
       "defaultTests": [
@@ -527,7 +571,15 @@
       "reason": "Creates DB connections internally — guard tests for constructor, integration for logic",
       "override": [
         "integration"
-      ]
+      ],
+      "targets": {
+        "unit": 44,
+        "guard": 11
+      },
+      "justifications": {
+        "unit": "Unit tests drive every replica selection path of SelectReplicaConnectionString (measured 44%); opening real connections needs a real database.",
+        "guard": "Guard tests cover the constructor and shard id argument checks (measured 11%)."
+      }
     },
     "Sharding/ShardingServiceCollectionExtensions.cs": {
       "defaultTests": [
@@ -548,7 +600,15 @@
         "guard"
       ],
       "defaultRule": "*Builder.cs",
-      "reason": "Fluent builder with validation"
+      "reason": "Fluent builder with validation",
+      "targets": {
+        "unit": 49,
+        "guard": 81
+      },
+      "justifications": {
+        "unit": "Unit tests drive the validation errors and the successful Build (measured 49%); the other builder methods have no unit tests and are reached only by the guard tests.",
+        "guard": "Guard tests exercise the argument checks and chaining of the builder (measured 81%)."
+      }
     },
     "SoftDelete/SoftDeleteSpecificationSqlBuilder.cs": {
       "defaultTests": [
@@ -569,14 +629,24 @@
         "guard"
       ],
       "defaultRule": "*Builder.cs",
-      "reason": "Fluent builder with validation"
+      "reason": "Fluent builder with validation",
+      "targets": {
+        "unit": 67
+      },
+      "justifications": {
+        "unit": "Unit tests cover Build, its missing primary key error and the mapping it returns (measured 67%); the other builder paths have no unit tests yet."
+      }
     },
     "Temporal/TemporalRepositoryADO.cs": {
       "defaultTests": [
         "integration"
       ],
       "defaultRule": "*RepositoryADO.cs",
-      "reason": "ADO.NET repository — needs real database"
+      "reason": "ADO.NET repository — needs real database",
+      "targets": { "integration": 0 },
+      "justifications": {
+        "integration": "No integration test exercises this repository against a real database yet; writing them is the open work of #4822."
+      }
     },
     "Tenancy/ADOTenancyOptions.cs": {
       "defaultTests": [
@@ -657,7 +727,15 @@
         "guard"
       ],
       "defaultRule": "*Builder.cs",
-      "reason": "Fluent builder with validation"
+      "reason": "Fluent builder with validation",
+      "targets": {
+        "unit": 92,
+        "guard": 10
+      },
+      "justifications": {
+        "unit": "Unit tests drive the builder validation errors and the mapping paths they reach (measured 92%); the MissingColumnMappings branch cannot be reached through the public API because HasId always adds a column mapping.",
+        "guard": "Guard tests exercise the argument checks and chaining of the builder (measured 10%)."
+      }
     },
     "UnitOfWork/UnitOfWorkADO.cs": {
       "defaultTests": [
