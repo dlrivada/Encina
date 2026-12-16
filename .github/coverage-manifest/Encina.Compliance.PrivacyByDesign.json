@@ -59,7 +59,15 @@
         "contract"
       ],
       "defaultRule": "*PipelineBehavior.cs",
-      "reason": "Mediator pipeline behavior with constructor null guards, mockeable next delegate, and pipeline contract"
+      "reason": "Mediator pipeline behavior with constructor null guards, mockeable next delegate, and pipeline contract",
+      "targets": {
+        "unit": 94,
+        "guard": 5
+      },
+      "justifications": {
+        "unit": "Unit tests drive Handle in disabled, warn and block modes and pin the violation precedence (purpose limitation, then data minimization, then default privacy), the notifications and the validator Left and exception paths.",
+        "guard": "Guard tests cover the constructor and Handle argument checks of the behavior; the rest of the pipeline is exercised by the unit tests."
+      }
     },
     "DefaultDataMinimizationAnalyzer.cs": {
       "defaultTests": [
@@ -85,7 +93,13 @@
         "unit"
       ],
       "defaultRule": "*Diagnostics.cs",
-      "reason": "Activity/meter wrapper — verify creation and tags via unit tests, no guard clauses"
+      "reason": "Activity/meter wrapper — verify creation and tags via unit tests, no guard clauses",
+      "targets": {
+        "unit": 98
+      },
+      "justifications": {
+        "unit": "Unit tests start the pipeline, validation and analysis activities with and without an ActivityListener and record passed, failed and warned outcomes, so nearly every line runs."
+      }
     },
     "Diagnostics/PrivacyByDesignLogMessages.cs": {
       "defaultTests": [],
@@ -105,7 +119,15 @@
         "guard"
       ],
       "defaultRule": "*HealthCheck.cs",
-      "reason": "Health check with constructor null guards and mockeable service dependencies"
+      "reason": "Health check with constructor null guards and mockeable service dependencies",
+      "targets": {
+        "unit": 98,
+        "guard": 65
+      },
+      "justifications": {
+        "unit": "Unit tests run the health check against real service providers for every missing-service combination, the degraded analyzer case and the exception path, and pin the data keys, order and messages.",
+        "guard": "Guard tests construct the health check and run it against a real provider; the failure branches are covered by the unit tests."
+      }
     },
     "InMemoryPurposeRegistry.cs": {
       "defaultTests": [
@@ -248,7 +270,17 @@
         "property"
       ],
       "defaultRule": "*Validator.cs",
-      "reason": "Validation logic with null-options guard and threshold/enum invariants"
+      "reason": "Validation logic with null-options guard and threshold/enum invariants",
+      "targets": {
+        "unit": 98,
+        "guard": 98,
+        "property": 98
+      },
+      "justifications": {
+        "unit": "Unit tests cover each valid and invalid option, and pin the order and exact texts of the failures.",
+        "guard": "Guard tests call Validate with null and valid options, which also runs every validation helper.",
+        "property": "Property tests generate valid and invalid options and check the validator accepts or rejects them consistently."
+      }
     },
     "PurposeBuilder.cs": {
       "defaultTests": [
