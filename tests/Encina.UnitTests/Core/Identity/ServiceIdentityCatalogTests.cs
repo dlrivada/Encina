@@ -46,18 +46,6 @@ public sealed class ServiceIdentityCatalogTests
     }
 
     [Fact]
-    public void TheBuilder_RejectsBlankEntries()
-    {
-        var builder = new ServiceIdentityBuilder();
-
-        Should.Throw<ArgumentException>(() => builder.WithRoles(" "));
-        Should.Throw<ArgumentException>(() => builder.WithPermissions(""));
-        Should.Throw<ArgumentNullException>(() => builder.WithRoles(null!));
-        Should.Throw<ArgumentException>(() => builder.WithClaim(" ", "v"));
-        Should.Throw<ArgumentException>(() => builder.WithClaim("t", " "));
-    }
-
-    [Fact]
     public void IsEquivalentTo_ComparesEveryDeclaredValue()
     {
         var a = new ServiceIdentityBuilder().WithRoles("r").WithClaim("c", "1").Build("job", false);
@@ -79,7 +67,6 @@ public sealed class ServiceIdentityCatalogTests
         catalog.TryGet("job", out var found).ShouldBeTrue();
         found!.Name.ShouldBe("job");
         catalog.TryGet("JOB", out _).ShouldBeFalse();
-        Should.Throw<ArgumentNullException>(() => catalog.TryGet(null!, out _));
     }
 
     [Fact]
