@@ -1,7 +1,7 @@
 # Implementation Plan: scheduled message webhook notifications
 
-> **Issue**: [#160](https://github.com/dlrivada/Encina/issues/160) | **Type**: Feature | **Complexity**: High (15 pull requests in 5 phases, all 10 database providers, one outbound integration)
-> **Family**: scheduling and outbound webhooks. Part of EPIC [#3405](https://github.com/dlrivada/Encina/issues/3405). The sender, its security rules and its delivery mechanism are OWNED by the #202 plan (`docs/plans/webhook-support-implementation-plan-202.md`, local until its PR merges; requirements of SPIKE [#3389](https://github.com/dlrivada/Encina/issues/3389): `docs/architecture/outbound-webhook-requirements.md` and ADR-065 on the branch `docs/spike-3389` at `65eaf68c2`, not on `main` yet). #160 only decides WHEN a scheduled message asks for a delivery and WHAT it stores for it. The tenant column of the same row is #739; the fields of #147, #151, #155 and #1222 touch the same classes.
+> **Issue**: [#160](https://github.com/dlrivada/Encina/issues/160) | **Type**: Feature | **Complexity**: High (17 pull requests in 5 phases, all 10 database providers, one outbound integration)
+> **Family**: scheduling and outbound webhooks. Part of EPIC [#3405](https://github.com/dlrivada/Encina/issues/3405). The sender, its security rules and its delivery mechanism are OWNED by the #202 plan (`docs/plans/webhook-support-implementation-plan-202.md`, 22 PRs, local until its PR merges; its PR numbers below are those of its rewrite `ec6e18151`; requirements of SPIKE [#3389](https://github.com/dlrivada/Encina/issues/3389): [outbound webhook requirements](../architecture/outbound-webhook-requirements.md) and [ADR-065](../architecture/adr/065-outbound-webhook-security.md), on `main` since #5151). #160 only decides WHEN a scheduled message asks for a delivery and WHAT it stores for it. The tenant column of the same row is #739; the fields of #147, #151, #155 and #1222 touch the same classes.
 
 ---
 
@@ -10,22 +10,21 @@
 Lets a scheduled message ask for a webhook when it succeeds, fails or is dead-lettered. Checked against the tree:
 
 - Nothing exists: `IScheduledMessage` has 13 implementers and no webhook member; `SchedulingOptions` has `ProcessingInterval`, `BatchSize`, `MaxRetries`, `BaseRetryDelay`, `EnableProcessor` and `EnableRecurringMessages`; there is no sender in `src/`.
-- The outcome points are in `SchedulerOrchestrator`: success in `CompleteDispatchedMessageAsync` (one-time: `MarkAsProcessedAsync`; recurring: reschedule), failure and dead letter in `MarkAsFailedAsync`. The stored `ErrorMessage` is already an error code, an exception type or a fixed text, never `EncinaError.Message` (`SchedulerOrchestrator.cs:530-531`). The orchestrator never calls `SaveChangesAsync`; the processor commits the batch, and the Dapper and ADO stores write immediately while the EF store writes at `SaveChangesAsync`.
+- The outcome points are in `SchedulerOrchestrator`: success in `CompleteDispatchedMessageAsync` (one-time: `MarkAsProcessedAsync`; recurring: reschedule), failure and dead letter in `MarkAsFailedAsync`. The stored `ErrorMessage` is already an error code, an exception type or a fixed text, never `EncinaError.Message` (`SchedulerOrchestrator.cs:530-531`). `SchedulerOrchestrator.ProcessDueMessagesAsync` commits the batch itself (`SaveChangesAsync` at lines 325 and 370) and returns only a count; `ScheduledMessageProcessor` never commits. The outcome members take only the id (`MarkAsProcessedAsync(id)`, `MarkAsFailedAsync(id, errorMessage, nextRetryAtUtc)`, `RescheduleRecurringMessageAsync(id, next)`), so a store cannot know the event kind or an error code today. Dapper and ADO stores write immediately, the EF store at `SaveChangesAsync`.
 - The stores read rows two ways: `SELECT *` (ADO and Dapper on SQL Server and MySQL) and an explicit column list (ADO and Dapper on PostgreSQL), plus an EF configuration and a MongoDB class map. `FakeScheduledMessageStore` copies fields by name in `AddAsync` and `Clone`.
 - `ROADMAP.md:597-598` lists #159 as "Webhook Notifications" and #160 as "Multi-Region Scheduling"; the real titles are "Scheduled Message Analytics & Metrics API" and "Scheduled Message Webhook Notifications". The documentation PR corrects both lines.
 
 - **Affected packages**: `Encina.Messaging`, the 8 provider packages (3 ADO, 3 Dapper, EF Core, MongoDB), `Encina.Webhooks` (#202), `Encina.Testing.Fakes`, `Encina.Testing.Bogus`, `Encina.Testing.FsCheck`, `Encina.OpenTelemetry`, `src/Encina/Diagnostics/EventIdRanges.cs`.
 - **No Dilemma is decided here.** Choices 4 to 9 are open; each says what every option leads to for #160, and choices 1 to 3 and 10 (Settled) hold under every option. Every ADR-065 Dilemma that touches #160 (D1, D2, D4, D5, D8, D9, D11, D12, D17, D18) stays open; those that do not (D3, D6, D7, D10, D13 to D16) are proven only through the sender and change nothing here.
-- **Gate**: no phase is briefed before the maintainer decides choices 4 and 5 and ADR-065 is accepted, because they fix the column set; #739 and the #202 attempt sender (its PR 6) are merged first.
+- **Gate**: no phase is briefed before the maintainer decides choices 4, 5, 6 and 9 (each adds or removes a column or a store member) and ADR-065 is accepted; #739 and the #202 attempt sender (its PR 6) and facade (PR 8 or 11) are merged first.
 - **Provider category**: Database (10) applies: the row gains columns (`AGENTS.md` section 5).
 
 ## Design Choices
 
 <details>
 <summary><strong>1. Who opens the HTTP connection</strong></summary>
-
 **Class:** Settled
-**Settled by:** #3389 acceptance criteria to copy to #160 ("#160 opens no HTTP connection of its own"), ADR-065 and `AGENTS.md` section 3 (gates fail closed).
+**Settled by:** `AGENTS.md` section 3 (gates fail closed; no second unchecked outbound path) and ADR-065 (fixed connect-time check, OWH-R05; the #3389 criteria for #160 say the same).
 
 ### Options Considered
 | Option | Pros | Cons |
@@ -39,9 +38,8 @@ Lets a scheduled message ask for a webhook when it succeeds, fails or is dead-le
 </details>
 <details>
 <summary><strong>2. A failing webhook never decides the outcome</strong></summary>
-
 **Class:** Settled
-**Settled by:** OWH-R21 and OWH-R18 of #3389 and `AGENTS.md` section 3 (background errors are never swallowed, a `Left` fails that operation).
+**Settled by:** `AGENTS.md` section 3 (background errors are never swallowed, a `Left` fails that operation; a failed delivery is never reported as success, OWH-R18 as ADR-065 fixes it); ADR-065 proposes the same independence as OWH-R21.
 
 ### Options Considered
 | Option | Pros | Cons |
@@ -55,15 +53,14 @@ Lets a scheduled message ask for a webhook when it succeeds, fails or is dead-le
 </details>
 <details>
 <summary><strong>3. What #160 itself defines</strong></summary>
-
 **Class:** Settled
-**Settled by:** `AGENTS.md` section 3 (every messaging pattern is opt-in; one owner per limit), issue #160 and #155 (no skipped outcome exists), OWH-R16 to R19 and R28 of #3389 (limits and retry belong to the sender).
+**Settled by:** `AGENTS.md` section 3 (every messaging pattern is opt-in and disabled by default), issue #160 and #155 (no skipped outcome exists until #155 creates it). Timeout, retry and limits are NOT decided here: they are choice 9.
 
 ### Options Considered
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) `WebhookTrigger` flags `None`, `OnSuccess`, `OnFailure`, `OnDeadLetter` and `All` of those three; `SchedulingOptions.EnableWebhooks` (default false) is the only new option; timeout, retries and payload limit are the sender's (D4)** | No promise of an outcome that never fires; one place for each limit | `OnSkip` returns with #155 |
-| **B) The issue's `OnSkip`, `WebhookTimeout`, `RetryWebhookOnFailure` and `MaxWebhookRetries` now** | Matches the issue text | A trigger that can never fire; two owners of the timeout and the retry budget that D4 and OWH-R19 give to the sender |
+| **A) `WebhookTrigger` flags `None`, `OnSuccess`, `OnFailure`, `OnDeadLetter` and `All` of those three; `SchedulingOptions.EnableWebhooks` (default false) is the only new switch** | No promise of an outcome that never fires; opt-in | `OnSkip` returns with #155 |
+| **B) The issue's `OnSkip` now, and `EnableWebhooks` on by default** | Matches the issue text | A trigger that can never fire; a pattern that is on without being asked for |
 
 ### Chosen Option: **A**
 ### Rationale
@@ -71,31 +68,28 @@ Lets a scheduled message ask for a webhook when it succeeds, fails or is dead-le
 </details>
 <details>
 <summary><strong>4. Where the destination lives and how it is validated (D1, D2, D11, D12)</strong></summary>
-
 **Class:** Dilemma (every row open; recommendations are ADR-065's, pending the maintainer)
 
 ### Options Considered
 | Option | Pros | Cons |
 |--------|------|------|
-| **D2 (a) raw `Uri? WebhookUrl` and `string? WebhookHeaders` per message (the issue)** | No registry; ad hoc callbacks. Leads to: both columns hold ciphertext only (OWH-R27, T26), the protector is a piece that the #202 plan names as needed but lists no file for (a gap to close in that plan, not here); `IScheduledMessage` gains `WebhookUrl`, `WebhookHeaders`; D13 needs a key per URL | Encryption at rest on 10 providers; no endpoint identity |
+| **D2 (a) raw `Uri? WebhookUrl` and `string? WebhookHeaders` per message (the issue)** | No registry; ad hoc callbacks. Leads to: both columns hold ciphertext only (OWH-R27, T26), the encryption piece (candidate: `IMessageEncryptionProvider`) is named as needed by the #202 plan but no file lists it, so a gap to close there; the provider PRs gain its call; `IScheduledMessage` gains `WebhookUrl`, `WebhookHeaders`; D13 needs a key per URL | Encryption at rest on 10 providers; no endpoint identity |
 | **D2 (b) a registered endpoint per tenant; the message stores `WebhookEndpointId`** | One place to validate, rotate and disable. Leads to: no URL or header on the scheduled row, headers live in the endpoint; needs the #202 endpoint store (its added phase) before PR 10; `WebhookHeaders` is dropped | A new store and a prerequisite |
 | **D11 (a) validate at send only; (b) also at scheduling** | (b) the caller gets a `Left` at once and nothing forbidden is stored. Leads to: (b) the orchestrator calls the #202 destination validator before `AddAsync`, scheduling returns `Left` with the sender's error, and T01 to T07 run at scheduling too | (a) a forbidden value is stored and fails later; (b) two places to keep in step |
-| **D1 and D12: egress mode and exceptions** | Leads to: nothing in #160; the scheduled row never carries an exception flag (only the operator's configuration can relax a rule) | |
 
 ### Chosen Option: **D2 (b), D11 (b); D1 and D12 as ADR-065 recommends** (all recommended, pending the maintainer)
 ### Rationale
-- D2 (a) wins when each message has its own callback (then OWH-R27 needs the protector). Phase 1 ships the columns of the chosen option only; `WebhookTriggers` is in both.
+- D2 (a) wins when each message has its own callback (then OWH-R27 needs the protector). Phase 1 ships the columns of the chosen option only; `WebhookTriggers` is in both. D1 (egress mode) and D12 (exceptions) lead to nothing in #160: the row never carries an exception flag, only the operator's configuration relaxes a rule.
 </details>
 <details>
 <summary><strong>5. How the trigger is recorded with the outcome (OWH-R21)</strong></summary>
-
 **Class:** Dilemma (recommended, pending the maintainer)
 
 ### Options Considered
 | Option | Pros | Cons |
 |--------|------|------|
 | **A) Ask the sender to enqueue right after the outcome write** | No new column | A crash between the outcome and the enqueue loses the trigger; not atomic (OWH-R21) |
-| **B) The outcome write also stores a pending trigger on the same row (`WebhookPendingEvent`, `WebhookPendingAtUtc`); the processor hands pending triggers to the sender after the commit and clears them** | Atomic on all 10 providers by construction (one row update); survives a restart | 2 columns and 2 store members on the 10 providers; a recurring message that fires again while a trigger is pending: the older one is kept and the newer is dropped with a log (14751) |
+| **B) The outcome write also stores a pending trigger on the same row (`WebhookPendingEvent`, `WebhookPendingAtUtc`, `WebhookPendingErrorCode`); each processor cycle hands pending triggers to the sender after the orchestrator's own commit and clears them** | Atomic on all 10 providers by construction (one row update); survives a restart | 3 columns, the three outcome members gain a trigger record (event kind, code, time; null means no webhook) and 2 new members on the 10 providers; a recurring message that fires again while a trigger is still pending keeps the older one, and the drop is not observable by the store contract |
 | **C) Enqueue in the outcome's own transaction (the #202 outbox under D5 (a))** | No column | Atomic only where the scheduled store and the outbox share one connection or `DbContext`, true for EF and unproven for ADO and Dapper |
 | **D) A dedicated pending-trigger table with one row per event** | No dropped event; history | A new store on the 10 providers; the largest option |
 
@@ -105,16 +99,15 @@ Lets a scheduled message ask for a webhook when it succeeds, fails or is dead-le
 </details>
 <details>
 <summary><strong>6. What the payload carries (D8, OWH-R26)</strong></summary>
-
 **Class:** Dilemma (recommended, pending the maintainer)
 
 ### Options Considered
 | Option | Pros | Cons |
 |--------|------|------|
-| **D8 (a) error code only** | Leaks nothing. Leads to: `ErrorCode` from the stored `ErrorMessage` only when it is a code (today it can also be an exception type or a fixed text, so PR 12 stores the code in its own field of the pending trigger) | Receivers map codes |
+| **D8 (a) error code only** | Leaks nothing. Leads to: `ErrorCode` from the stored `ErrorMessage` only when it is a code (today it can also be an exception type or a fixed text, so the code is its own column `WebhookPendingErrorCode`, written with the outcome) | Receivers map codes |
 | **D8 (b) code and exception type; (c) code and application text** | (b) diagnosis; (c) readable alerts. Leads to: (b) `ErrorType` from the stored type name; (c) a new application hook and personal-data risk | (b) internal names; (c) personal data |
 | **Request name: (a) `Type.Name` without assembly; (b) no request name, `MessageId` only** | (a) readable. `RequestType` is stored assembly-qualified, which OWH-R26 forbids in a payload | (b) the receiver correlates by id |
-| **`ProcessingDuration` (the issue): (a) dropped; (b) measured around the callback and stored with the pending trigger** | (a) no column. Leads to: (b) a third column and a clock read | (a) less data |
+| **`ProcessingDuration` (the issue): (a) dropped; (b) measured around the callback and stored with the pending trigger** | (a) no column. Leads to: (b) a column `WebhookPendingDurationMs` and a clock read around the callback | (a) less data |
 
 ### Chosen Option: **D8 (a), request name (a), duration (a)** (recommended, pending the maintainer)
 ### Rationale
@@ -122,7 +115,6 @@ Lets a scheduled message ask for a webhook when it succeeds, fails or is dead-le
 </details>
 <details>
 <summary><strong>7. Where the integration code lives (#3405)</strong></summary>
-
 **Class:** Dilemma (recommended, pending the maintainer)
 
 ### Options Considered
@@ -134,11 +126,10 @@ Lets a scheduled message ask for a webhook when it succeeds, fails or is dead-le
 
 ### Chosen Option: **B** (recommended, pending the maintainer)
 ### Rationale
-- Paths below are written for B; under A or C the PR 13 files move and the content stays. With no dispatcher registered a trigger stays pending and `EnableWebhooks` fails startup validation (ADR-050).
+- Paths below are written for B; under A or C the PR 14 files move and the content stays. With no dispatcher registered a trigger stays pending and `EnableWebhooks` fails startup validation (ADR-050).
 </details>
 <details>
 <summary><strong>8. How a caller asks for a webhook</strong></summary>
-
 **Class:** Dilemma (recommended, pending the maintainer)
 
 ### Options Considered
@@ -153,26 +144,24 @@ Lets a scheduled message ask for a webhook when it succeeds, fails or is dead-le
 </details>
 <details>
 <summary><strong>9. Mechanism, limits, signing and tenancy inherited from #202 (D4, D5, D9, D17, D18)</strong></summary>
-
 **Class:** Dilemma (every row open; recommendations are ADR-065's, pending the maintainer)
 
 ### Options Considered
 | Option | Pros | Cons |
 |--------|------|------|
-| **D5 (a) outbox notification; (b) dedicated delivery store** | Decided in #202. Leads to for #160: nothing in this plan changes; PR 14 runs the end-to-end scenario against the sender the maintainer chose | Cross-checked at PR 14 |
-| **D17 (a) enqueue; (b) one attempt; (c) both** | (a) retry and dead letter apply. Leads to: under (b) alone the sender has no retry, so a pending trigger needs an attempt counter column in PR 1 to 8 and #160 retries itself | (b) a third column and a retry loop here |
-| **D4 limits; D9 signing (opt-out per destination)** | Leads to: nothing stored on the scheduled row; a D9 opt-out is a property of the destination (D2) | |
+| **D5 (a) outbox notification (its webhook lane and store filter are phase 5b of #202, Dilemma 8 there for OWH-R29); (b) dedicated delivery store** | Decided in #202. Leads to for #160: no column changes; PR 15 runs the end-to-end scenario against the sender the maintainer chose | Cross-checked at PR 15 |
+| **D17 (a) enqueue; (b) one attempt; (c) both** | (a) retry and dead letter apply. Leads to: under (a) or (c) the issue's `WebhookTimeout`, `RetryWebhookOnFailure` and `MaxWebhookRetries` are not created (the sender owns them, D4); under (b) alone the sender has no retry, so a column `WebhookPendingAttempts` joins PRs 1 to 8, #160 adds a retry budget option and loops itself | (b) a fourth column, a retry loop and options here |
+| **D4 limits; D9 signing (opt-out per destination)** | Leads to: nothing stored on the scheduled row under D17 (a) or (c); a D9 opt-out is a property of the destination (D2) | |
 | **D18 single-tenant mode** | Leads to: a message with no `TenantId` outside single-tenant mode is denied by the sender, the trigger is discarded with 14751 (a terminal `Forbidden`, never retried) | |
 
 ### Chosen Option: **D5 (b), D17 (a), D18 (a), D4 (a), D9 (b)** (recommended by ADR-065, pending the maintainer)
 ### Rationale
-- #160 never reads or sets these values; it only passes the tenant and delivery id and maps the sender's `Left`: `Forbidden` and `InvalidRequest` are discarded and logged, any other `Left` leaves the trigger pending (the enqueue is a local write, so a retry is cheap).
+- #160 never reads or sets limit or signing values; the dispatcher passes the tenant and delivery id and the processor maps the sender's `Left`: `Forbidden` and `InvalidRequest` are discarded and logged, any other `Left` leaves the trigger pending (an enqueue is a local write, so a retry is cheap).
 </details>
 <details>
 <summary><strong>10. Fixed rules that hold under every option</strong></summary>
-
 **Class:** Settled
-**Settled by:** `AGENTS.md` sections 3, 5 and 9 (provider coherence, tenant scoping, secret-bearing types, `TimeProvider`, `EncinaError.Message` never stored or sent), SPEC-002 REQ-061, OWH-R23, R24, R26 and R27 of #3389, #739.
+**Settled by:** `AGENTS.md` sections 3, 5 and 9 (provider coherence, tenant scoping, secret-bearing types, `TimeProvider`, `EncinaError.Message` never stored or sent), SPEC-002 REQ-061, #739; ADR-065 fixes OWH-R23 and R24 and proposes R26 and R27, which `AGENTS.md` section 3 already imposes for `EncinaError.Message`.
 
 ### Options Considered
 | Option | Pros | Cons |
@@ -187,32 +176,34 @@ Lets a scheduled message ask for a webhook when it succeeds, fails or is dead-le
 
 ## Implementation Phases
 
-Each phase is one or more pull requests of at most 15 files and 1,500 lines. Order rule (as #739): implementers first, interfaces last, so every pull request compiles. Prerequisites: #739 (tenant column) and the #202 attempt sender (its PR 6) and facade merged; choices 4 and 5 answered.
+Each phase is one or more pull requests of at most 15 files and 1,500 lines. Order rule (as #739): implementers first, interfaces last, so every pull request compiles; the three changed outcome members are added as overloads with the trigger record first (PRs 1 to 8) and the old signatures are removed everywhere in PR 16. Prerequisites: #739 (tenant column), the #202 attempt sender (its PR 6) and facade merged; choices 4, 5, 6 and 9 answered.
 
-New types: `WebhookTrigger`, `ScheduledMessageWebhookPayload`, `IScheduledMessageWebhookDispatcher`, `SchedulingWebhookLog`, `ScheduledMessageWebhookDispatcher`, `ScheduledMessageWebhookPayloadMapper`.
+New types: `WebhookTrigger`, `ScheduledWebhookTriggerRecord`, `ScheduledMessageWebhookPayload`, `IScheduledMessageWebhookDispatcher`, `SchedulingWebhookLog`, `ScheduledMessageWebhookDispatcher`, `ScheduledMessageWebhookPayloadMapper`.
 
-New files: `src/Encina.Messaging/Scheduling/WebhookTrigger.cs`, `src/Encina.Messaging/Scheduling/ScheduledMessageWebhookPayload.cs`, `src/Encina.Messaging/Scheduling/IScheduledMessageWebhookDispatcher.cs`, `src/Encina.Messaging/Diagnostics/SchedulingWebhookLog.cs`, `src/Encina.Webhooks/Scheduling/ScheduledMessageWebhookDispatcher.cs`, `src/Encina.Webhooks/Scheduling/ScheduledMessageWebhookPayloadMapper.cs`, `src/Encina.Webhooks/Scheduling/SchedulingWebhooksServiceCollectionExtensions.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookScenarioBase.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookAdoSqlServerTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookAdoPostgreSqlTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookAdoMySqlTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookDapperSqlServerTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookDapperPostgreSqlTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookDapperMySqlTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookEfSqlServerTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookEfPostgreSqlTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookEfMySqlTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookMongoDbTests.cs`, `tests/Encina.LoadTests/Messaging/Scheduling/ScheduledMessageWebhook.md`, `tests/Encina.BenchmarkTests/Messaging/Scheduling/ScheduledMessageWebhook.md`, `docs/features/scheduled-message-webhooks.md`.
+New files: `src/Encina.Messaging/Scheduling/WebhookTrigger.cs`, `src/Encina.Messaging/Scheduling/ScheduledWebhookTriggerRecord.cs`, `tests/Encina.UnitTests/Testing/Fakes/FakeScheduledMessageStoreTests.cs`, `tests/Encina.PropertyTests/Messaging/Scheduling/ScheduledMessageWebhookPropertyTests.cs`, `src/Encina.Messaging/Scheduling/ScheduledMessageWebhookPayload.cs`, `src/Encina.Messaging/Scheduling/IScheduledMessageWebhookDispatcher.cs`, `src/Encina.Messaging/Diagnostics/SchedulingWebhookLog.cs`, `src/Encina.Webhooks/Scheduling/ScheduledMessageWebhookDispatcher.cs`, `src/Encina.Webhooks/Scheduling/ScheduledMessageWebhookPayloadMapper.cs`, `src/Encina.Webhooks/Scheduling/SchedulingWebhooksServiceCollectionExtensions.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookScenarioBase.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookAdoSqlServerTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookAdoPostgreSqlTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookAdoMySqlTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookDapperSqlServerTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookDapperPostgreSqlTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookDapperMySqlTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookEfSqlServerTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookEfPostgreSqlTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookEfMySqlTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookMongoDbTests.cs`, `tests/Encina.LoadTests/Messaging/Scheduling/ScheduledMessageWebhook.md`, `tests/Encina.BenchmarkTests/Messaging/Scheduling/ScheduledMessageWebhook.md`, `docs/features/scheduled-message-webhooks.md`.
 
 ### Pull request split
-Shown for the recommended route (choice 4 D2 (b) and D11 (b), choice 5 B, choices 7 and 8 A). Under D2 (a) the provider PRs carry `WebhookUrl` and `WebhookHeaders` instead of `WebhookEndpointId` plus the protector call; under choice 5 A or C the pending columns and the two store members drop out (fewer lines, same files). The two scripts per SQL package are `000_CreateAllTables.sql` and `004_CreateScheduledMessagesTable.sql`; the factory is listed because it is where a state class is built, and changes only if it copies fields.
+Shown for the recommended route (choice 4 D2 (b) and D11 (b), choice 5 B, choices 7 and 8 A). Under D2 (a) the provider PRs carry `WebhookUrl` and `WebhookHeaders` (ciphertext, through the encryption call) instead of `WebhookEndpointId`; under choice 5 A or C the pending columns, the trigger record and the two store members drop out; D17 (b) adds `WebhookPendingAttempts`; choice 6 (b) options add columns (fewer or more lines, same files). The test database schemas (`tests/Encina.TestInfrastructure/Schemas/*Schema.cs`) are listed in the ADO PR of each database, the Dapper PRs reuse them. The two scripts per SQL package are `000_CreateAllTables.sql` and `004_CreateScheduledMessagesTable.sql`; the factory is listed because it is where a state class is built, and changes only if it copies fields.
 
 | PR | Files | Lines |
 |----|-------|-------|
-| 1 ADO SqlServer | `src/Encina.ADO.SqlServer/Scheduling/ScheduledMessage.cs`, `src/Encina.ADO.SqlServer/Scheduling/ScheduledMessageFactory.cs`, `src/Encina.ADO.SqlServer/Scheduling/ScheduledMessageStoreADO.cs`, `src/Encina.ADO.SqlServer/Scripts/000_CreateAllTables.sql`, `src/Encina.ADO.SqlServer/Scripts/004_CreateScheduledMessagesTable.sql`, `src/Encina.ADO.SqlServer/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.ADO.SqlServer.json`, `tests/Encina.GuardTests/ADO/SqlServer/ScheduledMessageStoreADOGuardTests.cs`, `tests/Encina.IntegrationTests/ADO/SqlServer/Scheduling/ScheduledMessageStoreADOTests.cs` | 700 |
-| 2 ADO PostgreSQL | `src/Encina.ADO.PostgreSQL/Scheduling/ScheduledMessage.cs`, `src/Encina.ADO.PostgreSQL/Scheduling/ScheduledMessageFactory.cs`, `src/Encina.ADO.PostgreSQL/Scheduling/ScheduledMessageStoreADO.cs`, `src/Encina.ADO.PostgreSQL/Scripts/000_CreateAllTables.sql`, `src/Encina.ADO.PostgreSQL/Scripts/004_CreateScheduledMessagesTable.sql`, `src/Encina.ADO.PostgreSQL/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.ADO.PostgreSQL.json`, `tests/Encina.GuardTests/ADO/PostgreSQL/ScheduledMessageStoreADOGuardTests.cs`, `tests/Encina.IntegrationTests/ADO/PostgreSQL/Scheduling/ScheduledMessageStoreADOTests.cs` | 700 |
-| 3 ADO MySQL | `src/Encina.ADO.MySQL/Scheduling/ScheduledMessage.cs`, `src/Encina.ADO.MySQL/Scheduling/ScheduledMessageFactory.cs`, `src/Encina.ADO.MySQL/Scheduling/ScheduledMessageStoreADO.cs`, `src/Encina.ADO.MySQL/Scripts/000_CreateAllTables.sql`, `src/Encina.ADO.MySQL/Scripts/004_CreateScheduledMessagesTable.sql`, `src/Encina.ADO.MySQL/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.ADO.MySQL.json`, `tests/Encina.GuardTests/ADO/MySQL/ScheduledMessageStoreADOGuardTests.cs`, `tests/Encina.IntegrationTests/ADO/MySQL/Scheduling/ScheduledMessageStoreADOTests.cs` | 700 |
+| 1 ADO SqlServer | `src/Encina.ADO.SqlServer/Scheduling/ScheduledMessage.cs`, `src/Encina.ADO.SqlServer/Scheduling/ScheduledMessageFactory.cs`, `src/Encina.ADO.SqlServer/Scheduling/ScheduledMessageStoreADO.cs`, `src/Encina.ADO.SqlServer/Scripts/000_CreateAllTables.sql`, `src/Encina.ADO.SqlServer/Scripts/004_CreateScheduledMessagesTable.sql`, `src/Encina.ADO.SqlServer/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.ADO.SqlServer.json`, `tests/Encina.TestInfrastructure/Schemas/SqlServerSchema.cs`, `tests/Encina.GuardTests/ADO/SqlServer/ScheduledMessageStoreADOGuardTests.cs`, `tests/Encina.IntegrationTests/ADO/SqlServer/Scheduling/ScheduledMessageStoreADOTests.cs` | 700 |
+| 2 ADO PostgreSQL | `src/Encina.ADO.PostgreSQL/Scheduling/ScheduledMessage.cs`, `src/Encina.ADO.PostgreSQL/Scheduling/ScheduledMessageFactory.cs`, `src/Encina.ADO.PostgreSQL/Scheduling/ScheduledMessageStoreADO.cs`, `src/Encina.ADO.PostgreSQL/Scripts/000_CreateAllTables.sql`, `src/Encina.ADO.PostgreSQL/Scripts/004_CreateScheduledMessagesTable.sql`, `src/Encina.ADO.PostgreSQL/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.ADO.PostgreSQL.json`, `tests/Encina.TestInfrastructure/Schemas/PostgreSqlSchema.cs`, `tests/Encina.GuardTests/ADO/PostgreSQL/ScheduledMessageStoreADOGuardTests.cs`, `tests/Encina.IntegrationTests/ADO/PostgreSQL/Scheduling/ScheduledMessageStoreADOTests.cs` | 700 |
+| 3 ADO MySQL | `src/Encina.ADO.MySQL/Scheduling/ScheduledMessage.cs`, `src/Encina.ADO.MySQL/Scheduling/ScheduledMessageFactory.cs`, `src/Encina.ADO.MySQL/Scheduling/ScheduledMessageStoreADO.cs`, `src/Encina.ADO.MySQL/Scripts/000_CreateAllTables.sql`, `src/Encina.ADO.MySQL/Scripts/004_CreateScheduledMessagesTable.sql`, `src/Encina.ADO.MySQL/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.ADO.MySQL.json`, `tests/Encina.TestInfrastructure/Schemas/MySqlSchema.cs`, `tests/Encina.GuardTests/ADO/MySQL/ScheduledMessageStoreADOGuardTests.cs`, `tests/Encina.IntegrationTests/ADO/MySQL/Scheduling/ScheduledMessageStoreADOTests.cs` | 700 |
 | 4 Dapper SqlServer | `src/Encina.Dapper.SqlServer/Scheduling/ScheduledMessage.cs`, `src/Encina.Dapper.SqlServer/Scheduling/ScheduledMessageFactory.cs`, `src/Encina.Dapper.SqlServer/Scheduling/ScheduledMessageStoreDapper.cs`, `src/Encina.Dapper.SqlServer/Scripts/000_CreateAllTables.sql`, `src/Encina.Dapper.SqlServer/Scripts/004_CreateScheduledMessagesTable.sql`, `src/Encina.Dapper.SqlServer/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Dapper.SqlServer.json`, `tests/Encina.GuardTests/Dapper/SqlServer/ScheduledMessageStoreDapperGuardTests.cs`, `tests/Encina.IntegrationTests/Dapper/SqlServer/Scheduling/ScheduledMessageStoreDapperTests.cs` | 700 |
 | 5 Dapper PostgreSQL | `src/Encina.Dapper.PostgreSQL/Scheduling/ScheduledMessage.cs`, `src/Encina.Dapper.PostgreSQL/Scheduling/ScheduledMessageFactory.cs`, `src/Encina.Dapper.PostgreSQL/Scheduling/ScheduledMessageStoreDapper.cs`, `src/Encina.Dapper.PostgreSQL/Scripts/000_CreateAllTables.sql`, `src/Encina.Dapper.PostgreSQL/Scripts/004_CreateScheduledMessagesTable.sql`, `src/Encina.Dapper.PostgreSQL/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Dapper.PostgreSQL.json`, `tests/Encina.GuardTests/Dapper/PostgreSQL/ScheduledMessageStoreDapperGuardsTests.cs`, `tests/Encina.IntegrationTests/Dapper/PostgreSQL/Scheduling/ScheduledMessageStoreDapperTests.cs` | 700 |
 | 6 Dapper MySQL | `src/Encina.Dapper.MySQL/Scheduling/ScheduledMessage.cs`, `src/Encina.Dapper.MySQL/Scheduling/ScheduledMessageFactory.cs`, `src/Encina.Dapper.MySQL/Scheduling/ScheduledMessageStoreDapper.cs`, `src/Encina.Dapper.MySQL/Scripts/000_CreateAllTables.sql`, `src/Encina.Dapper.MySQL/Scripts/004_CreateScheduledMessagesTable.sql`, `src/Encina.Dapper.MySQL/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Dapper.MySQL.json`, `tests/Encina.GuardTests/Dapper/MySQL/ScheduledMessageStoreDapperGuardsTests.cs`, `tests/Encina.IntegrationTests/Dapper/MySQL/Scheduling/ScheduledMessageStoreDapperTests.cs` | 700 |
 | 7 EF Core | `src/Encina.EntityFrameworkCore/Scheduling/ScheduledMessage.cs`, `src/Encina.EntityFrameworkCore/Scheduling/ScheduledMessageConfiguration.cs`, `src/Encina.EntityFrameworkCore/Scheduling/ScheduledMessageFactory.cs`, `src/Encina.EntityFrameworkCore/Scheduling/ScheduledMessageStoreEF.cs`, `src/Encina.EntityFrameworkCore/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.EntityFrameworkCore.json`, `tests/Encina.GuardTests/EntityFrameworkCore/Stores/ScheduledMessageStoreEFGuardTests.cs`, `tests/Encina.IntegrationTests/Infrastructure/EntityFrameworkCore/SqlServer/Scheduling/ScheduledMessageStoreEFSqlServerTests.cs`, `tests/Encina.IntegrationTests/Infrastructure/EntityFrameworkCore/PostgreSQL/Scheduling/ScheduledMessageStoreEFPostgreSqlTests.cs`, `tests/Encina.IntegrationTests/Infrastructure/EntityFrameworkCore/MySQL/Scheduling/ScheduledMessageStoreEFMySqlTests.cs` | 800 |
-| 8 MongoDB | `src/Encina.MongoDB/Scheduling/ScheduledMessage.cs`, `src/Encina.MongoDB/Scheduling/ScheduledMessageFactory.cs`, `src/Encina.MongoDB/Scheduling/ScheduledMessageStoreMongoDB.cs`, `src/Encina.MongoDB/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.MongoDB.json`, `tests/Encina.GuardTests/MongoDB/ScheduledMessageStoreMongoDBGuardTests.cs`, `tests/Encina.IntegrationTests/Infrastructure/MongoDB/Stores/ScheduledMessageStoreMongoDBIntegrationTests.cs` | 600 |
-| 9 test doubles | `src/Encina.Testing.Fakes/Models/FakeScheduledMessage.cs`, `src/Encina.Testing.Fakes/Stores/FakeScheduledMessageStore.cs`, `src/Encina.Testing.Fakes/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Testing.Fakes.json`, `src/Encina.Testing.Bogus/ScheduledMessageFaker.cs`, `src/Encina.Testing.FsCheck/ArbitraryMessages.cs`, `tests/Encina.BenchmarkTests/Encina.ADO.Benchmarks/Infrastructure/BenchmarkEntityFactory.cs`, `tests/Encina.BenchmarkTests/Encina.Dapper.Benchmarks/Infrastructure/BenchmarkEntityFactory.cs`, `src/Encina.OpenTelemetry/MessagingStores/InstrumentedScheduledMessageStore.cs`, `src/Encina.OpenTelemetry/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.OpenTelemetry.json`, `tests/Encina.UnitTests/OpenTelemetry/MessagingStores/InstrumentedScheduledMessageStoreTests.cs` | 700 |
-| 10 core abstractions | `src/Encina.Messaging/Scheduling/IScheduledMessage.cs`, `src/Encina.Messaging/Scheduling/IScheduledMessageStore.cs`, `src/Encina.Messaging/Scheduling/WebhookTrigger.cs`, `src/Encina.Messaging/Scheduling/ScheduledMessageWebhookPayload.cs`, `src/Encina.Messaging/Scheduling/IScheduledMessageWebhookDispatcher.cs`, `src/Encina.Messaging/Scheduling/SchedulingOptions.cs`, `src/Encina.Messaging/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Messaging.json`, `tests/Encina.UnitTests/Messaging/Scheduling/ScheduledMessageWebhookTypesTests.cs`, `tests/Encina.GuardTests/Messaging/Scheduling/SchedulingWebhookOptionsGuardTests.cs`, `tests/Encina.ContractTests/Messaging/Scheduling/ScheduledMessageWebhookStoreContractTests.cs` | 700 |
-| 11 diagnostics | `src/Encina/Diagnostics/EventIdRanges.cs`, `src/Encina/PublicAPI.Unshipped.txt`, `docs/engineering/eventid-block-registry.md`, `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs`, `src/Encina.Messaging/Diagnostics/SchedulingWebhookLog.cs`, `tests/Encina.UnitTests/Messaging/Scheduling/SchedulingWebhookLeakTests.cs` | 300 |
-| 12 orchestrator and processor | `src/Encina.Messaging/Scheduling/SchedulerOrchestrator.cs`, `src/Encina.Messaging/Scheduling/ScheduledMessageProcessor.cs`, `src/Encina.Messaging/MessagingServiceCollectionExtensions.cs`, `src/Encina.Messaging/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Messaging.json`, `tests/Encina.UnitTests/Messaging/Scheduling/SchedulerOrchestratorWebhookTests.cs`, `tests/Encina.UnitTests/Messaging/Scheduling/ScheduledMessageProcessorWebhookTests.cs`, `tests/Encina.GuardTests/Messaging/Scheduling/SchedulerOrchestratorWebhookGuardTests.cs`, `tests/Encina.UnitTests/Messaging/Scheduling/SchedulingWebhooksRegistrationTests.cs` | 1000 |
-| 13 sender bridge | `src/Encina.Webhooks/Scheduling/ScheduledMessageWebhookDispatcher.cs`, `src/Encina.Webhooks/Scheduling/ScheduledMessageWebhookPayloadMapper.cs`, `src/Encina.Webhooks/Scheduling/SchedulingWebhooksServiceCollectionExtensions.cs`, `src/Encina.Webhooks/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Webhooks.json`, `tests/Encina.UnitTests/Webhooks/ScheduledMessageWebhookDispatcherTests.cs`, `tests/Encina.UnitTests/Webhooks/ScheduledMessageWebhookPayloadMapperTests.cs`, `tests/Encina.UnitTests/Webhooks/SchedulingWebhooksRegistrationTests.cs`, `tests/Encina.GuardTests/Webhooks/ScheduledMessageWebhookGuardTests.cs`, `changelog.d/160-scheduled-message-webhooks.added.md` | 900 |
-| 14 scenarios | `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookScenarioBase.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookAdoSqlServerTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookAdoPostgreSqlTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookAdoMySqlTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookDapperSqlServerTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookDapperPostgreSqlTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookDapperMySqlTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookEfSqlServerTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookEfPostgreSqlTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookEfMySqlTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookMongoDbTests.cs`, `tests/Encina.LoadTests/Messaging/Scheduling/ScheduledMessageWebhook.md`, `tests/Encina.BenchmarkTests/Messaging/Scheduling/ScheduledMessageWebhook.md` | 1100 |
-| 15 documentation | `docs/features/scheduled-message-webhooks.md`, `ROADMAP.md`, `docs/INVENTORY.md`, `src/Encina.Messaging/README.md` | 500 |
+| 8 MongoDB | `src/Encina.MongoDB/Scheduling/ScheduledMessage.cs`, `src/Encina.MongoDB/Scheduling/ScheduledMessageFactory.cs`, `src/Encina.MongoDB/Scheduling/ScheduledMessageStoreMongoDB.cs`, `src/Encina.MongoDB/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.MongoDB.json`, `tests/Encina.GuardTests/MongoDB/StoreGuardTests.cs`, `tests/Encina.UnitTests/MongoDB/Transactions/MessagingStoresSessionTests.cs`, `tests/Encina.IntegrationTests/Infrastructure/MongoDB/Stores/ScheduledMessageStoreMongoDBIntegrationTests.cs` | 600 |
+| 9 test doubles | `src/Encina.Testing.Fakes/Models/FakeScheduledMessage.cs`, `src/Encina.Testing.Fakes/Stores/FakeScheduledMessageStore.cs`, `src/Encina.Testing.Fakes/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Testing.Fakes.json`, `tests/Encina.UnitTests/Testing/Fakes/FakeScheduledMessageStoreTests.cs`, `src/Encina.Testing.Bogus/ScheduledMessageFaker.cs`, `tests/Encina.UnitTests/Testing/Bogus/ScheduledMessageFakerTests.cs`, `src/Encina.Testing.Bogus/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Testing.Bogus.json`, `src/Encina.Testing.FsCheck/ArbitraryMessages.cs`, `.github/coverage-manifest/Encina.Testing.FsCheck.json` | 600 |
+| 10 benchmarks and telemetry | `tests/Encina.BenchmarkTests/Encina.ADO.Benchmarks/Infrastructure/BenchmarkEntityFactory.cs`, `tests/Encina.BenchmarkTests/Encina.Dapper.Benchmarks/Infrastructure/BenchmarkEntityFactory.cs`, `tests/Encina.BenchmarkTests/Encina.ADO.Benchmarks/Infrastructure/AdoSchemaBuilder.cs`, `tests/Encina.BenchmarkTests/Encina.Dapper.Benchmarks/Infrastructure/DapperSchemaBuilder.cs`, `tests/Encina.UnitTests/Dapper/Messaging/DapperStoreEnlistmentTests.cs`, `src/Encina.OpenTelemetry/MessagingStores/InstrumentedScheduledMessageStore.cs`, `.github/coverage-manifest/Encina.OpenTelemetry.json`, `tests/Encina.UnitTests/OpenTelemetry/MessagingStores/InstrumentedScheduledMessageStoreTests.cs` | 500 |
+| 11 core abstractions | `src/Encina.Messaging/Scheduling/IScheduledMessage.cs`, `src/Encina.Messaging/Scheduling/IScheduledMessageStore.cs`, `src/Encina.Messaging/Scheduling/WebhookTrigger.cs`, `src/Encina.Messaging/Scheduling/ScheduledWebhookTriggerRecord.cs`, `src/Encina.Messaging/Scheduling/ScheduledMessageWebhookPayload.cs`, `src/Encina.Messaging/Scheduling/IScheduledMessageWebhookDispatcher.cs`, `src/Encina.Messaging/Scheduling/SchedulingOptions.cs`, `src/Encina.Messaging/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Messaging.json`, `tests/Encina.UnitTests/Messaging/Scheduling/ScheduledMessageWebhookTypesTests.cs`, `tests/Encina.GuardTests/Messaging/Scheduling/SchedulingWebhookOptionsGuardTests.cs`, `tests/Encina.ContractTests/Messaging/Scheduling/ScheduledMessageWebhookStoreContractTests.cs` | 700 |
+| 12 diagnostics | `src/Encina/Diagnostics/EventIdRanges.cs`, `src/Encina/PublicAPI.Unshipped.txt`, `docs/engineering/eventid-block-registry.md`, `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs`, `src/Encina.Messaging/Diagnostics/SchedulingWebhookLog.cs`, `tests/Encina.UnitTests/Messaging/Scheduling/SchedulingWebhookLeakTests.cs` | 300 |
+| 13 orchestrator, processor, health | `src/Encina.Messaging/Scheduling/SchedulerOrchestrator.cs`, `src/Encina.Messaging/Scheduling/ScheduledMessageProcessor.cs`, `src/Encina.Messaging/Health/SchedulingHealthCheck.cs`, `tests/Encina.UnitTests/Messaging/Health/SchedulingHealthCheckTests.cs`, `src/Encina.Messaging/MessagingServiceCollectionExtensions.cs`, `src/Encina.Messaging/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Messaging.json`, `tests/Encina.UnitTests/Messaging/Scheduling/SchedulerOrchestratorWebhookTests.cs`, `tests/Encina.UnitTests/Messaging/Scheduling/ScheduledMessageProcessorWebhookTests.cs`, `tests/Encina.GuardTests/Messaging/Scheduling/SchedulerOrchestratorWebhookGuardTests.cs`, `tests/Encina.UnitTests/Messaging/Scheduling/SchedulingWebhooksStartupValidationTests.cs` | 1100 |
+| 14 sender bridge | `src/Encina.Webhooks/Scheduling/ScheduledMessageWebhookDispatcher.cs`, `src/Encina.Webhooks/Scheduling/ScheduledMessageWebhookPayloadMapper.cs`, `src/Encina.Webhooks/Scheduling/SchedulingWebhooksServiceCollectionExtensions.cs`, `src/Encina.Webhooks/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Webhooks.json`, `tests/Encina.UnitTests/Webhooks/ScheduledMessageWebhookDispatcherTests.cs`, `tests/Encina.UnitTests/Webhooks/ScheduledMessageWebhookPayloadMapperTests.cs`, `tests/Encina.UnitTests/Webhooks/SchedulingWebhooksRegistrationTests.cs`, `tests/Encina.GuardTests/Webhooks/ScheduledMessageWebhookGuardTests.cs`, `tests/Encina.PropertyTests/Messaging/Scheduling/ScheduledMessageWebhookPropertyTests.cs`, `changelog.d/160-scheduled-message-webhooks.added.md` | 1000 |
+| 15 scenarios | `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookScenarioBase.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookAdoSqlServerTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookAdoPostgreSqlTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookAdoMySqlTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookDapperSqlServerTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookDapperPostgreSqlTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookDapperMySqlTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookEfSqlServerTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookEfPostgreSqlTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookEfMySqlTests.cs`, `tests/Encina.IntegrationTests/Messaging/Scheduling/ScheduledMessageWebhookMongoDbTests.cs`, `tests/Encina.LoadTests/Messaging/Scheduling/ScheduledMessageWebhook.md`, `tests/Encina.BenchmarkTests/Messaging/Scheduling/ScheduledMessageWebhook.md` | 1100 |
+| 16 old signatures removed | `src/Encina.Messaging/Scheduling/IScheduledMessageStore.cs`, `src/Encina.ADO.SqlServer/Scheduling/ScheduledMessageStoreADO.cs`, `src/Encina.ADO.PostgreSQL/Scheduling/ScheduledMessageStoreADO.cs`, `src/Encina.ADO.MySQL/Scheduling/ScheduledMessageStoreADO.cs`, `src/Encina.Dapper.SqlServer/Scheduling/ScheduledMessageStoreDapper.cs`, `src/Encina.Dapper.PostgreSQL/Scheduling/ScheduledMessageStoreDapper.cs`, `src/Encina.Dapper.MySQL/Scheduling/ScheduledMessageStoreDapper.cs`, `src/Encina.EntityFrameworkCore/Scheduling/ScheduledMessageStoreEF.cs`, `src/Encina.MongoDB/Scheduling/ScheduledMessageStoreMongoDB.cs`, `src/Encina.Testing.Fakes/Stores/FakeScheduledMessageStore.cs`, `src/Encina.OpenTelemetry/MessagingStores/InstrumentedScheduledMessageStore.cs`, `src/Encina.Messaging/PublicAPI.Unshipped.txt` | 400 |
+| 17 documentation | `docs/features/scheduled-message-webhooks.md`, `ROADMAP.md`, `docs/INVENTORY.md`, `src/Encina.Messaging/README.md` | 500 |
 
 ### Per-file coverage targets
 
@@ -220,38 +211,47 @@ Numeric and reachable; a 0 has its reason. Targets never go down: a file that al
 
 | File | unit | guard | contract | property | integration | Justification |
 |---|:-:|:-:|:-:|:-:|:-:|---|
-| `src/Encina.Messaging/Scheduling/SchedulerOrchestrator.cs` | 90 | 30 | 0 | 0 | 0 | Existing targets kept (`Encina.Messaging.json`); recording and validation branches are mocked; the full path is PR 14 |
-| `src/Encina.Messaging/Scheduling/ScheduledMessageProcessor.cs` | 85 | 10 | 0 | 0 | 0 | No target today; precedent the orchestrator (90/30); the cycle catches and logs, constructor checks only |
-| `src/Encina.Messaging/Scheduling/SchedulingOptions.cs`, `src/Encina.Messaging/Scheduling/ScheduledMessageWebhookPayload.cs` | 100 | 0 | 0 | 0 | 0 | One bool and a record with init properties, no argument checks; precedent `Outbox/OutboxOptions.cs` |
+| `src/Encina.Messaging/Scheduling/SchedulerOrchestrator.cs` | 90 | 30 | 0 | 0 | 0 | Existing targets kept (`Encina.Messaging.json`); recording and validation branches are mocked; the full path is PR 15 |
+| `src/Encina.Messaging/Scheduling/ScheduledMessageProcessor.cs`, `src/Encina.Messaging/Health/SchedulingHealthCheck.cs` | 85 | 10 | 0 | 0 | 0 | No target today; precedent the orchestrator (90/30); the cycle catches and logs, constructor checks only |
+| `src/Encina.Messaging/MessagingServiceCollectionExtensions.cs` | 95 | 60 | 0 | 0 | 70 | Existing targets kept (PR 13 touches the file) |
+| `src/Encina/Diagnostics/EventIdRanges.cs` | 95 | 0 | 0 | 0 | 0 | Existing unit 95 kept; one new static field |
+| `src/Encina.Messaging/Scheduling/IScheduledMessage.cs`, `src/Encina.Messaging/Scheduling/IScheduledMessageStore.cs` | 0 | 0 | 0 | 0 | 0 | Interfaces, no coverable lines (manifest default rule `^I[A-Z].*\.cs$`); the contract test of PR 11 covers their members through the fake |
+| `src/Encina.Messaging/Scheduling/SchedulingOptions.cs`, `src/Encina.Messaging/Scheduling/ScheduledMessageWebhookPayload.cs`, `src/Encina.Messaging/Scheduling/ScheduledWebhookTriggerRecord.cs` | 100 | 0 | 0 | 0 | 0 | One bool and records with init properties, no argument checks; precedent `Outbox/OutboxOptions.cs` |
 | `src/Encina.Messaging/Scheduling/WebhookTrigger.cs`, `src/Encina.Messaging/Scheduling/IScheduledMessageWebhookDispatcher.cs` | 0 | 0 | 0 | 0 | 0 | An enum and an interface: no coverable lines |
 | `src/Encina.Messaging/Diagnostics/SchedulingWebhookLog.cs` | 0 | 0 | 0 | 0 | 0 | Source-generated logging, no parameters to guard; precedent `DeadLetter/DeadLetterLog.cs` (unit 0); leaks proven by `SchedulingWebhookLeakTests.cs` |
-| `src/Encina.Webhooks/Scheduling/ScheduledMessageWebhookDispatcher.cs` | 95 | 40 | 0 | 0 | 70 | Fail-closed branches with a fake sender; integration through PR 14 on 10 providers; precedent `Outbox/OutboxOrchestrator.cs` (95/85/-/-/85) |
-| `src/Encina.Webhooks/Scheduling/ScheduledMessageWebhookPayloadMapper.cs` | 100 | 40 | 0 | 0 | 0 | Pure mapping; the T27 leak case lives in the unit test |
+| `src/Encina.Webhooks/Scheduling/ScheduledMessageWebhookDispatcher.cs` | 95 | 40 | 0 | 0 | 70 | Fail-closed branches with a fake sender; integration through PR 15 on 10 providers; precedent `Outbox/OutboxOrchestrator.cs` (95/85/-/-/85) |
+| `src/Encina.Webhooks/Scheduling/ScheduledMessageWebhookPayloadMapper.cs` | 100 | 40 | 0 | 80 | 0 | Pure mapping; delivery id determinism and no-text invariants in the property test; the T27 case in the unit test |
 | `src/Encina.Webhooks/Scheduling/SchedulingWebhooksServiceCollectionExtensions.cs` | 90 | 30 | 0 | 0 | 0 | `ValidateOnBuild` DI test; precedent `MessagingServiceCollectionExtensions.cs` (95/60/-/-/70) |
-| Provider `Scheduling/ScheduledMessageStore*.cs` (8 files) | 0 | 10 | 0 | 0 | 90 | Existing manifest targets kept (ADO PostgreSQL 90/10, MongoDB 92/10/95, Dapper SqlServer 90/9); a SQL or driver wrapper has no mockable seam, so unit stays 0 |
-| Provider `Scheduling/ScheduledMessage.cs`, `ScheduledMessageFactory.cs`, `ScheduledMessageConfiguration.cs` | 0 | 0 | 0 | 0 | 80 | State classes with properties only; exercised by the round-trip scenarios of PRs 1 to 8 |
-| `src/Encina.Testing.Fakes/Stores/FakeScheduledMessageStore.cs` | 95 | 0 | 0 | 0 | 0 | Pending-trigger members and field copy proven by unit and contract tests; no new checked parameters |
+| `Scheduling/ScheduledMessageStoreADO.cs` (3 packages) | 0 | 10 | 0 | 0 | 90 | Existing 90/10 kept; a SQL wrapper has no mockable seam, so unit stays 0 |
+| `Scheduling/ScheduledMessageStoreDapper.cs` (3 packages) | 0 | 18 | 0 | 0 | 90 | Existing 90/18 kept (guard tests for the new members raise coverage, never the target down) |
+| `src/Encina.EntityFrameworkCore/Scheduling/ScheduledMessageStoreEF.cs` | 0 | 10 | 0 | 0 | 90 | No target today; precedent the ADO stores (90/10) |
+| `src/Encina.MongoDB/Scheduling/ScheduledMessageStoreMongoDB.cs` | 92 | 10 | 0 | 0 | 95 | Existing 92/10/95 kept; the new members get unit tests in its existing unit test file and the integration round trip |
+| Provider `Scheduling/ScheduledMessage.cs`, `ScheduledMessageFactory.cs`, `ScheduledMessageConfiguration.cs` | 0 | 0 | 0 | 0 | 80 | State classes with properties only; exercised by the round-trip tests of PRs 1 to 8; a unit or guard test would cover no new line |
+| `src/Encina.Testing.Fakes/Stores/FakeScheduledMessageStore.cs`, `src/Encina.Testing.Fakes/Models/FakeScheduledMessage.cs` | 95 | 0 | 0 | 0 | 0 | New `FakeScheduledMessageStoreTests.cs` in PR 9 (field copy by name in `AddAsync` and `Clone`, pending-trigger members); no checked parameters |
+| `src/Encina.Testing.Bogus/ScheduledMessageFaker.cs` | 95 | 28 | 0 | 0 | 0 | Existing 95/28 kept; `ScheduledMessageFakerTests.cs` extended in PR 9 |
+| `src/Encina.OpenTelemetry/MessagingStores/InstrumentedScheduledMessageStore.cs` | 76 | 71 | 0 | 0 | 0 | Existing 76/71 kept; new members covered by the extended unit test |
+| `src/Encina.Testing.FsCheck/ArbitraryMessages.cs` | 0 | 0 | 0 | 0 | 0 | Generator code exercised only by property tests of other packages; no test of its own can reach a new line honestly |
 
 ### Requirement and test map
 | Phase (PR) | Requirements | Tests |
 |---|---|---|
-| 1 (1 to 9) | OWH-R23, R27; #739 tenant | Round trip of every column per provider; ciphertext or id only on the row; tenant filter; fake store copies fields by name |
-| 2 (10, 11) | OWH-R24, R26 | Payload has no assembly-qualified type and no error text (T27 case); options guard; EventId allocation test |
-| 3 (12, 13) | OWH-R21, R22, R18; D11 | A failing sender leaves `ProcessedAtUtc`, `RetryCount` and the dead letter untouched and the message is never due again; refused destination returns `Left` at scheduling and stores nothing; a duplicate enqueue repeats one delivery id; a cancelled token ends the cycle without escaping |
-| 4 (14) | All of the above on 10 providers | Scenario per provider with a fake sender and `FakeTimeProvider` |
+| 1 (1 to 10) | OWH-R23, R27; #739 tenant | Round trip of every column per provider (test schemas included); ciphertext or id only on the row; tenant filter; fake store copies fields by name |
+| 2 (11, 12) | OWH-R24, R26 | Payload has no assembly-qualified type and no error text (T27 case); options guard; EventId allocation test |
+| 3 (13, 14) | OWH-R21, R22, R18; D11 | A failing sender leaves `ProcessedAtUtc`, `RetryCount` and the dead letter untouched and the message is never due again; a refused destination returns `Left` at scheduling and stores nothing; a duplicate enqueue repeats one delivery id (property test); a pending trigger is dispatched when the cycle finds no due message; a cancelled token ends the cycle without escaping |
+| 4 (15, 16) | All of the above on 10 providers | Scenario per provider with a fake sender and `FakeTimeProvider`; old signatures gone |
 
 ### Phase 1: Provider columns and pending-trigger members
 <details>
 <summary>Tasks</summary>
 
-Pull requests 1 to 9. Per provider: the columns of the chosen choices 4 and 5 (`WebhookTriggers` integer, `WebhookEndpointId` or the ciphertext columns, `WebhookPendingEvent`, `WebhookPendingAtUtc`), every real `SELECT` column list (PostgreSQL ADO and Dapper name the columns; SQL Server and MySQL use `SELECT *`), `INSERT`, the three scripts' table definitions, EF configuration and Mongo class map, and two members: `GetPendingWebhookTriggersAsync(int batchSize, CancellationToken)` (tenant-scoped, ordered by `WebhookPendingAtUtc`) and `MarkWebhookTriggerDispatchedAsync(Guid id, CancellationToken)`. The outcome writes (`MarkAsProcessedAsync`, `MarkAsFailedAsync`, the recurring reschedule) set the pending event in the same statement. PR 9 teaches `FakeScheduledMessageStore` (`AddAsync` and `Clone` copy the fields by name) and the five factories.
+Pull requests 1 to 10. Per provider: the columns of the chosen choices 4, 5, 6 and 9 (`WebhookTriggers` integer, `WebhookEndpointId` or the ciphertext columns, `WebhookPendingEvent`, `WebhookPendingAtUtc`, `WebhookPendingErrorCode`), every real `SELECT` column list (PostgreSQL ADO and Dapper name the columns; SQL Server and MySQL use `SELECT *`), `INSERT`, the table definition in both scripts and in the test schema, EF configuration and Mongo class map, and the members: overloads of `MarkAsProcessedAsync`, `MarkAsFailedAsync` and `RescheduleRecurringMessageAsync` that take the trigger record and write it in the same statement as the outcome; `GetPendingWebhookTriggersAsync(int batchSize, CancellationToken)` (tenant-scoped, ordered by `WebhookPendingAtUtc`; a pending trigger never makes `GetDueMessagesAsync` return the row); `MarkWebhookTriggerDispatchedAsync(Guid id, CancellationToken)`. PR 9 teaches the fake store (`AddAsync` and `Clone` copy the fields by name), the faker and the generator; PR 10 the benchmark factories and schema builders and the instrumented store.
 </details>
 <details>
 <summary>Prompt for AI Agents — Phase 1</summary>
 
 ```text
-CONTEXT: IScheduledMessage has 13 implementers; the #739 column is merged; choices 4 and 5 are answered.
-TASK: Add the webhook columns and the two pending-trigger members to one provider package (pull requests 1 to 8), then the test doubles (pull request 9).
+CONTEXT: IScheduledMessage has 13 implementers; the #739 column is merged; choices 4, 5, 6 and 9 are answered.
+TASK: Add the webhook columns, the trigger-carrying outcome overloads and the two pending-trigger members to one provider package and its test schema (pull requests 1 to 8), then the test doubles and benchmark pieces (pull requests 9 and 10).
 KEY RULES: all 10 providers; no URL, header or credential in plaintext; a tenant filter on every query; TimeProvider; async with CancellationToken; the outcome write and the pending event in one statement; a pending trigger never makes GetDueMessagesAsync return the message; guard tests only in Encina.GuardTests; shared [Collection] fixtures.
 REFERENCE FILES: src/Encina.ADO.PostgreSQL/Scheduling/ScheduledMessageStoreADO.cs, src/Encina.Testing.Fakes/Stores/FakeScheduledMessageStore.cs, docs/plans/scheduled-message-tenant-id-implementation-plan-739.md.
 ```
@@ -260,14 +260,14 @@ REFERENCE FILES: src/Encina.ADO.PostgreSQL/Scheduling/ScheduledMessageStoreADO.c
 ### Phase 2: Abstractions and diagnostics
 <details>
 <summary>Tasks</summary>
-Pull request 10: the interface members last, `WebhookTrigger`, the payload record per choice 6, `IScheduledMessageWebhookDispatcher`, `SchedulingOptions.EnableWebhooks`. Pull request 11: register `MessagingSchedulingWebhooks = (14750, 14799)` first, then `SchedulingWebhookLog`: 14750 trigger could not be handed to the sender (message id, error code, Warning), 14751 trigger discarded (message id, reason code).
+Pull request 11: the new interface members last, `WebhookTrigger`, `ScheduledWebhookTriggerRecord`, the payload record per choice 6, `IScheduledMessageWebhookDispatcher` (one call per pending trigger, returning `Either<EncinaError, Unit>`), `SchedulingOptions.EnableWebhooks`. Pull request 12: register `MessagingSchedulingWebhooks = (14750, 14799)` first, then the internal `SchedulingWebhookLog`, used only by the processor in `Encina.Messaging`: 14750 trigger could not be handed to the sender (message id, error code, Warning), 14751 trigger discarded (message id, reason code).
 </details>
 <details>
 <summary>Prompt for AI Agents — Phase 2</summary>
 
 ```text
-CONTEXT: Every implementer already has the members (pull requests 1 to 9).
-TASK: Add the interface members, the trigger enum, the payload record, the dispatcher abstraction and the option (pull request 10); register the EventId range and the log (pull request 11).
+CONTEXT: Every implementer already has the members (pull requests 1 to 10).
+TASK: Add the interface members, the trigger enum and record, the payload record, the dispatcher abstraction and the option (pull request 11); register the EventId range and the log (pull request 12).
 KEY RULES: no OnSkip until #155; the payload never carries EncinaError.Message or a CLR assembly-qualified name; re-check 14750-14799 against the registry, docs/plans and git branch -r --list "origin/docs/*" before registering; log codes only.
 REFERENCE FILES: docs/engineering/eventid-block-registry.md, src/Encina.Messaging/Diagnostics/SchedulingProcessorLog.cs.
 ```
@@ -277,14 +277,14 @@ REFERENCE FILES: docs/engineering/eventid-block-registry.md, src/Encina.Messagin
 <details>
 <summary>Tasks</summary>
 
-Pull request 12: `SchedulerOrchestrator` validates the destination (D11 (b)) and sets the tenant before `AddAsync`, records the pending event at the three outcome points (success of a one-time or recurring message, failure, dead letter), never touching the outcome; `ScheduledMessageProcessor` calls the dispatcher after `SaveChangesAsync`, catching per cycle, and fails startup validation when `EnableWebhooks` is on with no dispatcher registered. Pull request 13: `ScheduledMessageWebhookDispatcher` maps the pending event to the payload, derives the delivery id from message id, event and occurrence, passes the stored tenant explicitly, calls the #202 facade, clears the trigger on success, discards on `Forbidden` or `InvalidRequest` (14751), leaves it pending on any other `Left` (14750); `AddEncinaSchedulingWebhooks()`.
+Pull request 13: `SchedulerOrchestrator` validates the destination (D11 (b)) and sets the tenant before `AddAsync`, and passes the trigger record to the outcome members at the three outcome points (success of a one-time or recurring message, failure, dead letter); its own commit (`SaveChangesAsync`, lines 325 and 370) is untouched. `ScheduledMessageProcessor` gains a step in each cycle, after `ProcessDueMessagesAsync` returns and also when it returned 0 (so a restart drains triggers left pending): read `GetPendingWebhookTriggersAsync`, call the dispatcher per trigger, clear on `Right`, discard and log 14751 on `Forbidden` or `InvalidRequest`, leave it pending and log 14750 on any other `Left`, catching per cycle. Startup validation fails when `EnableWebhooks` is on with no dispatcher; `SchedulingHealthCheck` reports the pending count. Pull request 14: `ScheduledMessageWebhookDispatcher` maps the trigger to the payload, derives the delivery id from message id, event and occurrence, passes the stored tenant explicitly and calls the #202 facade; `AddEncinaSchedulingWebhooks()`. #202 PR 21 (`WebhookPersonalDataLocator`, `WebhookErasureStrategy`) must also cover the scheduled row's destination columns under D2 (a); under D2 (b) the row holds an id only.
 </details>
 <details>
 <summary>Prompt for AI Agents — Phase 3</summary>
 
 ```text
 CONTEXT: The columns, abstractions and EventIds exist; the #202 attempt sender and facade are merged.
-TASK: Record triggers in the orchestrator, dispatch them from the processor and bridge to the sender (pull requests 12 and 13).
+TASK: Record triggers in the orchestrator, dispatch them from the processor every cycle and bridge to the sender (pull requests 13 and 14).
 KEY RULES: a webhook failure never changes ProcessedAtUtc, RetryCount, NextRetryAtUtc or the dead letter (OWH-R21); a Left is never reported as success; no exception escapes the cycle; tenant explicit, never ambient; registration proven with ValidateOnBuild and ValidateScopes; TimeProvider; no URL, header or EncinaError.Message in logs.
 REFERENCE FILES: src/Encina.Messaging/Scheduling/SchedulerOrchestrator.cs, src/Encina.Messaging/Scheduling/ScheduledMessageProcessor.cs, docs/plans/webhook-support-implementation-plan-202.md.
 ```
@@ -294,20 +294,20 @@ REFERENCE FILES: src/Encina.Messaging/Scheduling/SchedulerOrchestrator.cs, src/E
 <details>
 <summary>Tasks</summary>
 
-Pull request 14: one scenario base and ten provider classes (shared `[Collection]` fixtures): schedule with a webhook, run the processor with a fake sender, assert the delivery, the cleared trigger, the unchanged outcome under a failing sender, the tenant, a restart between outcome and dispatch. Load and benchmark `.md` justifications (thin, sequential dispatch).
+Pull request 15: one scenario base and ten provider classes (shared `[Collection]` fixtures): schedule with a webhook, run the processor with a fake sender, assert the delivery, the cleared trigger, the unchanged outcome under a failing sender, the tenant, a restart between outcome and dispatch. Load and benchmark `.md` justifications (thin, sequential dispatch). Pull request 16: remove the old outcome signatures from the interface, the 8 stores, the fake and the instrumented store, and update the PublicAPI file.
 </details>
 <details>
 <summary>Prompt for AI Agents — Phase 4</summary>
 
 ```text
 CONTEXT: Phases 1 to 3 are merged.
-TASK: Add the 10-provider scenarios and the two justification files (pull request 14).
+TASK: Add the 10-provider scenarios and the two justification files (pull request 15), then remove the old signatures (pull request 16).
 KEY RULES: shared [Collection] fixtures, no IClassFixture; never an .md instead of a database integration test; FakeTimeProvider; the fake sender, never a real URL.
 REFERENCE FILES: docs/testing/integration-tests.md, tests/Encina.IntegrationTests/ADO/SqlServer/Scheduling/ScheduledMessageStoreADOTests.cs.
 ```
 </details>
 
-### Phase 5: Documentation (pull request 15, by `docs-writer`)
+### Phase 5: Documentation (pull request 17, by `docs-writer`)
 <details>
 <summary>Tasks</summary>
 The guide (opt-in, triggers, payload fields, what is never sent; the receiver contract is #202's), inventory, the `ROADMAP.md` lines 597-598 correction, package README.
@@ -317,7 +317,7 @@ The guide (opt-in, triggers, payload fields, what is never sent; the receiver co
 
 ```text
 CONTEXT: The feature is merged.
-TASK: Write the guide and fix the roadmap lines (pull request 15).
+TASK: Write the guide and fix the roadmap lines (pull request 17).
 KEY RULES: encina-docs skill; coverage only via covref; no hand-typed figures.
 REFERENCE FILES: .claude/skills/encina-docs/SKILL.md, ROADMAP.md.
 ```
@@ -343,7 +343,7 @@ REFERENCE FILES: .claude/skills/encina-docs/SKILL.md, ROADMAP.md.
 
 | Category | Files | Notes |
 |----------|-------|-------|
-| PRs 1 to 8 / PRs 9 to 15 | 71 / 66 | Providers; doubles, abstractions, runtime, scenarios, docs |
+| PRs 1 to 8 / PRs 9 to 17 | 74 / 76 | Providers with test schemas; doubles, benchmarks, abstractions, runtime, scenarios, cleanup, docs |
 
 ### Event ID Allocation
 
@@ -371,8 +371,8 @@ REFERENCE FILES: src/Encina.Messaging/Scheduling/, docs/plans/scheduled-message-
 |---|----------|--------|-------|
 | 1 | Caching | ❌ | A trigger is a one-shot write |
 | 2 | OpenTelemetry | ⏭️ | Delivery spans and counters are the sender's (#202); the scheduling tag is #152 |
-| 3 | Structured Logging | ✅ | 14750-14751, phase 2 |
-| 4 | Health Checks | ⏭️ | Pending-trigger backlog belongs to the #202 health check; `SchedulingHealthCheck` stays as is |
+| 3 | Structured Logging | ✅ | 14750-14751, PR 12 |
+| 4 | Health Checks | ✅ | `SchedulingHealthCheck` reports the pending-trigger count (PR 13); the sender's own health check is #202's |
 | 5 | Validation | ✅ | D11 (b) at scheduling; payload and URL rules are the sender's |
 | 6 | Resilience | ✅ | Retry, deadline, breaker are the sender's (D4, OWH-R19); pending triggers survive a restart |
 | 7 | Distributed Locks | ⏭️ | Multi-instance claiming is [#1251](https://github.com/dlrivada/Encina/issues/1251) and [#716](https://github.com/dlrivada/Encina/issues/716); OWH-R22 allows a duplicate meanwhile |
@@ -380,7 +380,7 @@ REFERENCE FILES: src/Encina.Messaging/Scheduling/, docs/plans/scheduled-message-
 | 9 | Idempotency | ✅ | Stable delivery id from message id, event and occurrence |
 | 10 | Multi-Tenancy | ✅ | #739 column; tenant passed explicitly (OWH-R23) |
 | 11 | Module Isolation | ⏭️ | [#747](https://github.com/dlrivada/Encina/issues/747) adds `ModuleId` to the same row |
-| 12 | Audit Trail | ⏭️ | Outbound audit is the #202 auditor (OWH-R33); scheduling audit is [#749](https://github.com/dlrivada/Encina/issues/749) |
+| 12 | Audit Trail | ✅ | Delivery denials and outcomes are audited by the #202 auditor (OWH-R33, its PR 21); #160 adds no audit store of its own |
 
 ## Prerequisites & Dependencies
 
