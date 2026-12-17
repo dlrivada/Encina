@@ -1,19 +1,17 @@
 # Implementation Plan: webhook support, typed handlers and a secured outbound sender
 
-> **Issue**: [#202](https://github.com/dlrivada/Encina/issues/202) | **Type**: Feature | **Complexity**: High (18 pull requests in 7 phases; phases 5 and 6 are alternatives selected by D5)
-> **Estimated Scope**: ~2,000 lines of production code + ~4,000 lines of tests and documentation (the larger share if D5 (b))
+> **Issue**: [#202](https://github.com/dlrivada/Encina/issues/202) | **Type**: Feature | **Complexity**: High (22 pull requests in 7 phases; phases 5 and 6 are alternatives selected by D5; the recommended set D5 (b) plus D2 (b) adds an endpoint-store phase of about 8 pull requests sized like phase 6, so about 28 in total)
 > **Family**: aspnet-api-3 webhooks. Inbound pieces are **owned by the #731 plan** (`docs/plans/webhook-payload-validation-implementation-plan-731.md`; #734 residue in `webhook-idempotency-implementation-plan-734.md`). Resumes the first draft of pull request #4800 (closed): its typed-handler, egress and signing parts are kept, its choices 3 to 7 are now the Dilemmas D1 to D18 of ADR-065, and its stale EventId range 13250-13299 (claimed by other plans) is replaced.
 
 ---
 
 ## Summary
 
-Adds what #202 needs on top of the ingestion core: a typed `IWebhookHandler<TPayload>` run through the Encina pipeline (Inbox, validation, authorization), and an outbound sender that satisfies every requirement OWH-R01 to OWH-R34 and test T01 to T37 of SPIKE [#3389](https://github.com/dlrivada/Encina/issues/3389) (`docs/architecture/outbound-webhook-requirements.md` and [ADR-065](https://github.com/dlrivada/Encina/blob/docs/spike-3389/docs/architecture/adr/065-outbound-webhook-security.md), on the branch `docs/spike-3389` at `65eaf68c2`, not on `main` yet).
+Adds what #202 needs on top of the ingestion core: a typed `IWebhookHandler<TPayload>` run through the Encina pipeline (Inbox, validation, authorization), and an outbound sender that satisfies every requirement OWH-R01 to OWH-R34 and test T01 to T37 of SPIKE [#3389](https://github.com/dlrivada/Encina/issues/3389) ([outbound webhook requirements](../architecture/outbound-webhook-requirements.md) and [ADR-065](../architecture/adr/065-outbound-webhook-security.md), on `main` since #5151).
 
 - **Affected packages**: `Encina.Webhooks` (created by #731; its home is a Dilemma of [#3388](https://github.com/dlrivada/Encina/issues/3388)); `Encina.Messaging` only under D5 (a); the 10 database provider packages only under D5 (b); `src/Encina/Diagnostics/EventIdRanges.cs`.
-- **Not rebuilt here**: signature verification, timestamp window, replay refusal, inbound secrets, event id, inbox key, payload validation, HTTP answers (#731 and #734 plans).
-- **No Dilemma is decided here.** D1 to D18 of ADR-065 stay open; Design Choices 4 to 6 say what each option leads to, and choice 7 (Settled) holds under every option. Phases 5 and 6 are never both built.
-- **Gate**: phases 2 to 7 are not briefed until the maintainer decides D1 to D18 and accepts ADR-065 ("Accepting this ADR requires D1 to D18 to be decided"); phase 1 needs only #731 phases 1 to 4.
+- **No Dilemma is decided here.** D1 to D18 of ADR-065 stay open; Design Choices 4 to 6 and 8 say what each option leads to, and choice 7 (Settled) holds under every option. Phases 5 and 6 are never both built.
+- **Gate**: phases 2 to 7 are not briefed until the maintainer decides D1 to D18 and accepts ADR-065 ("Accepting this ADR requires D1 to D18 to be decided"); phase 1 needs #731 phases 1 to 4 and the answers to choices 2 and 3 (it builds the registration style and the package home).
 - **Provider category**: Database (10) applies only if D5 (b) adds a delivery store (phase 6, every provider); under D5 (a) the Outbox and dead letter stores are reused and proven on all 10 (phase 5).
 
 ---
@@ -25,7 +23,6 @@ Adds what #202 needs on top of the ingestion core: a typed `IWebhookHandler<TPay
 
 **Class:** Settled
 **Settled by:** `AGENTS.md` section 3 (operations return `Either<EncinaError, T>`; a `Left` from `IEncina.Send` in background infrastructure fails the operation, never reports success) and the #202 acceptance item "Inbox pattern integration".
-
 ### Options Considered
 | Option | Pros | Cons |
 |--------|------|------|
@@ -40,7 +37,6 @@ Adds what #202 needs on top of the ingestion core: a typed `IWebhookHandler<TPay
 <summary><strong>2. How handlers are registered</strong></summary>
 
 **Class:** Dilemma (recommended, pending the maintainer)
-
 ### Options Considered
 | Option | Pros | Cons |
 |--------|------|------|
@@ -55,7 +51,6 @@ Adds what #202 needs on top of the ingestion core: a typed `IWebhookHandler<TPay
 <summary><strong>3. Package home, ownership split and presets (#3388, #3405)</strong></summary>
 
 **Class:** Dilemma (recommended, pending the maintainer; the split with #731 and #734 is a Dilemma of [#3388](https://github.com/dlrivada/Encina/issues/3388), not decided here)
-
 ### Options Considered
 | Option | Pros | Cons |
 |--------|------|------|
@@ -71,7 +66,6 @@ Adds what #202 needs on top of the ingestion core: a typed `IWebhookHandler<TPay
 <summary><strong>4. Destination, egress and network rules (D1, D2, D6, D10, D11, D12, D14, D15, D16)</strong></summary>
 
 **Class:** Dilemma (every row open; recommendations are ADR-065's, pending the maintainer)
-
 ### Options Considered
 | Option | Pros | Cons |
 |--------|------|------|
@@ -93,7 +87,6 @@ Adds what #202 needs on top of the ingestion core: a typed `IWebhookHandler<TPay
 <summary><strong>5. Signing, secrets, failure detail and limits (D3, D4, D7, D8, D9, D13)</strong></summary>
 
 **Class:** Dilemma (every row open; recommendations are ADR-065's, pending the maintainer)
-
 ### Options Considered
 | Option | Pros | Cons |
 |--------|------|------|
@@ -112,11 +105,10 @@ Adds what #202 needs on top of the ingestion core: a typed `IWebhookHandler<TPay
 <summary><strong>6. Delivery mechanism and tenancy (D5, D17, D18)</strong></summary>
 
 **Class:** Dilemma (recommended, pending the maintainer)
-
 ### Options Considered
 | Option | Pros | Cons |
 |--------|------|------|
-| **D5 (a) delivery notification through the existing Outbox (phase 5, no new store)** | Retry, backoff and dead letter on the 10 providers exist; enqueue atomic with state. Leads to: the sequential batch cannot meet R29, so pull request 9 changes `OutboxBatchProcessor`; dead letters carry source `Outbox`; no attempt history | One handler per delivery; shared retry budget; R32 built for outbox and dead letter payload copies |
+| **D5 (a) delivery notification through the existing Outbox (phase 5, no new store)** | Retry, backoff and dead letter on the 10 providers exist; enqueue atomic with state. Leads to: the sequential batch cannot meet R29, so choice 8 applies; dead letters carry source `Outbox`; no attempt history | One handler per delivery; shared retry budget; R32 built for outbox and dead letter payload copies |
 | **D5 (b) dedicated delivery store and processor (phase 6, all 10 providers)** | Isolation, per-endpoint pacing, history, disable on 410. Leads to: schema in every `000_CreateAllTables.sql`, every real SELECT list, factories, fakes | Schema, processor and tests on 10 providers; R32 built for the new store |
 | **D17 `SendAsync`: (a) enqueues and returns a delivery id; (b) one attempt; (c) both members** | (a) retry and isolation always; (b) matches #202; (c) both uses. Leads to: the public `IWebhookSender` facade in pull request 8 or 11 is (a) the enqueue, (b) the attempt sender, (c) both | (a) outcome not in the call; (b) no retry; (c) two paths |
 | **D18 single-tenant mode: (a) explicit setting; (b) inferred from the absence of `AddEncinaTenancy`** | (a) no gate relaxed by omission; (b) matches SPEC-002 and ADR-046 Decision 5. Leads to: T34 per option; the `WebhookTenantResolver` branch | (a) a switch SPEC-002 does not ask for; (b) a forgotten registration runs ungated |
@@ -129,17 +121,32 @@ Adds what #202 needs on top of the ingestion core: a typed `IWebhookHandler<TPay
 <summary><strong>7. Fixed rules that hold under every option</strong></summary>
 
 **Class:** Settled
-**Settled by:** `AGENTS.md` section 3 (gates fail closed; background errors are never swallowed; `EncinaError.Message` never reaches logs; secret-bearing types `[JsonIgnore]` plus `ToString()`; time from `TimeProvider`; registration completeness), SPEC-002 REQ-061, ADR-062 (existing `ErrorCategory` values only; no `FailedPrecondition` before #3420), ADR-046, [#852](https://github.com/dlrivada/Encina/issues/852) and the OWASP SSRF Prevention Cheat Sheet.
-
+**Settled by:** the Fixed table of [ADR-065](../architecture/adr/065-outbound-webhook-security.md) rows "Never unlocked", "Failures", "Secret-bearing types", "Error message" and "Time", which cite `AGENTS.md` section 3 (background errors never swallowed; `EncinaError.Message` never reaches logs; secret-bearing types `[JsonIgnore]` plus `ToString()`; time from `TimeProvider`) and [#852](https://github.com/dlrivada/Encina/issues/852) (`EndpointPolicy` remarks); ADR-062 (existing `ErrorCategory` values only; no `FailedPrecondition` before #3420).
 ### Options Considered
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Only public unicast addresses; link-local, metadata and unspecified never unlocked; address check at connect on every connection; a failed delivery never success; a missing tenant or secret denies** | Holds whichever Dilemma is answered | A custom connect callback to test |
-| **B) Check the URI only** | Simple | DNS rebinding passes (`EndpointValidator` documents it) |
+| **A) Unconditional rules only: link-local, metadata and unspecified addresses are never reachable (R04); a failed delivery is never success; `EncinaError.Message` is never logged or stored in plaintext; secret-bearing types are `[JsonIgnore]` with `ToString()`; time from `TimeProvider`; existing error categories only** | Holds under every Dilemma answer | Says nothing on the conditional rules |
+| **B) Also fix the conditional rules: public-only addresses, connect-time check, denial on a missing tenant or secret** | One list | False under D12 (b, c), D6 (b), D16 (c), D18 (b), D9 (b, c) |
 
 ### Chosen Option: **A**
 ### Rationale
-- Denial maps to `ErrorCategory.Forbidden`, malformed or oversized to `InvalidRequest`, receiver failure to `UpstreamFailure`, 429 to `RateLimited` with `EncinaErrorMetadataKeys.RetryAfter`, a deadline to `Timeout`.
+- The conditional rules are ADR-065 Fixed rows with their own conditions ("by default", "where tenancy applies", "a delivery that must be signed") and stay governed by choices 4 to 6; they are not Settled here. Denial maps to `Forbidden`, malformed or oversized to `InvalidRequest`, receiver failure to `UpstreamFailure`, 429 to `RateLimited` with `EncinaErrorMetadataKeys.RetryAfter`, a deadline to `Timeout`.
+
+</details>
+<details>
+<summary><strong>8. Meeting R29 under D5 (a)</strong></summary>
+
+**Class:** Dilemma (recommended, pending the maintainer; only if D5 (a))
+### Options Considered
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) A webhook lane: `GetPendingMessagesAsync` gains a notification-type filter (a new `IOutboxStore` member on the 10 providers, an added phase 5b), the business batch skips webhook notifications, and a separate processor runs each webhook message in its own DI scope and store with a per-message deadline** | A tarpit receiver never delays business messages; no store shared across tasks | A store member and tests on 10 providers |
+| **B) Per-message scope, deadline and bounded concurrency inside the existing batch** | One processor, no store change | The cycle still waits for the slowest receiver (`OutboxBatchProcessor.cs` lines 121-150), so R29 and T25 are not met |
+| **C) Accept that D5 (a) cannot meet R29** | Nothing to build | R29 fails; this pushes the maintainer to D5 (b) |
+
+### Chosen Option: **A** (recommended, pending the maintainer)
+### Rationale
+- A wins when D5 (a) is chosen for its 10-provider reuse; C is the honest answer when it is not worth the store member. Ordering, counters and the processor's own scope are tested for T25 at 10 providers.
 
 </details>
 ---
@@ -148,9 +155,9 @@ Adds what #202 needs on top of the ingestion core: a typed `IWebhookHandler<TPay
 
 Each phase is one or more pull requests of at most 15 files and 1,500 lines; the table lists every file. Prerequisite: #731 phases 1 to 4 merged.
 
-New types: `IWebhookHandler`, `WebhookDeliveryCommand`, `WebhookDeliveryCommandHandler`, `WebhookEgressOptions`, `WebhookAddressPolicy`, `WebhookDestinationValidator`, `WebhookConnectGuard`, `WebhookSigner`, `IWebhookSigningKeyProvider`, `SecretReaderSigningKeyProvider`, `WebhookSendOptions`, `WebhookRequestBuilder`, `IWebhookAttemptSender`, `HttpWebhookAttemptSender`, `WebhookDeliveryLimiter`, `WebhookCircuitBreaker`, `IWebhookSender`, `OutboundWebhookNotification`, `OutboundWebhookNotificationHandler`, `OutboxWebhookPublisher`, `IWebhookDeliveryStore`, `WebhookDeliveryProcessor`, `WebhookDeliveryOptions`, `IWebhookEndpointStore`, `WebhookTenantResolver`, `WebhookErasureStrategy`, `WebhookDeliveryHealthCheck`, `WebhookOutboundAuditor`.
+New types: `IWebhookHandler`, `WebhookDeliveryCommand`, `WebhookDeliveryCommandHandler`, `WebhookEgressOptions`, `WebhookAddressPolicy`, `WebhookDestinationValidator`, `WebhookConnectGuard`, `WebhookSigner`, `IWebhookSigningKeyProvider`, `SecretReaderSigningKeyProvider`, `WebhookSendOptions`, `WebhookRequestBuilder`, `IWebhookAttemptSender`, `HttpWebhookAttemptSender`, `WebhookDeliveryLimiter`, `WebhookCircuitBreaker`, `IWebhookSender`, `OutboundWebhookNotification`, `OutboundWebhookNotificationHandler`, `OutboxWebhookPublisher`, `IWebhookDeliveryStore`, `WebhookDeliveryProcessor`, `WebhookDeliveryOptions`, `InMemoryWebhookDeliveryStore`, `IWebhookEndpointStore`, `WebhookTenantResolver`, `WebhookErasureStrategy`, `WebhookDeliveryHealthCheck`, `WebhookOutboundAuditor`.
 
-New files: `src/Encina.Webhooks/Handlers/IWebhookHandler.cs`, `src/Encina.Webhooks/Handlers/WebhookDeliveryCommand.cs`, `src/Encina.Webhooks/Handlers/WebhookDeliveryCommandHandler.cs`, `src/Encina.Webhooks/Hosting/WebhookHandlerEndpointExtensions.cs`, `src/Encina.Webhooks/ServiceCollectionExtensions.cs`, `src/Encina.Webhooks/Encina.Webhooks.csproj`, `src/Encina.Webhooks/Outbound/WebhookEgressOptions.cs`, `src/Encina.Webhooks/Outbound/WebhookAddressPolicy.cs`, `src/Encina.Webhooks/Outbound/WebhookDestinationValidator.cs`, `src/Encina.Webhooks/Outbound/WebhookOutboundErrors.cs`, `src/Encina.Webhooks/Outbound/WebhookConnectGuard.cs`, `src/Encina.Webhooks/Outbound/WebhookNameResolver.cs`, `src/Encina.Webhooks/Outbound/WebhookHttpClientConfigurator.cs`, `src/Encina.Webhooks/Outbound/WebhookSigner.cs`, `src/Encina.Webhooks/Outbound/WebhookRequestBuilder.cs`, `src/Encina.Webhooks/Outbound/IWebhookSigningKeyProvider.cs`, `src/Encina.Webhooks/Outbound/SecretReaderSigningKeyProvider.cs`, `src/Encina.Webhooks/Outbound/WebhookSendOptions.cs`, `src/Encina.Webhooks/Diagnostics/WebhookOutboundLog.cs`, `src/Encina.Webhooks/Diagnostics/WebhookDiagnostics.cs`, `src/Encina.Webhooks/Outbound/IWebhookAttemptSender.cs`, `src/Encina.Webhooks/Outbound/HttpWebhookAttemptSender.cs`, `src/Encina.Webhooks/Outbound/WebhookDeliveryResult.cs`, `src/Encina.Webhooks/Outbound/WebhookDeliveryLimiter.cs`, `src/Encina.Webhooks/Outbound/WebhookCircuitBreaker.cs`, `src/Encina.Webhooks/Outbound/OutboundWebhookNotification.cs`, `src/Encina.Webhooks/Outbound/OutboundWebhookNotificationHandler.cs`, `src/Encina.Webhooks/Outbound/IWebhookSender.cs`, `src/Encina.Webhooks/Outbound/OutboxWebhookPublisher.cs`, `src/Encina.Webhooks/Delivery/IWebhookDeliveryStore.cs`, `src/Encina.Webhooks/Delivery/WebhookDeliveryRecord.cs`, `src/Encina.Webhooks/Delivery/WebhookDeliveryProcessor.cs`, `src/Encina.Webhooks/Delivery/WebhookDeliveryOptions.cs`, `src/Encina.ADO.SqlServer/Webhooks/WebhookDeliveryStoreADO.cs`, `src/Encina.ADO.PostgreSQL/Webhooks/WebhookDeliveryStoreADO.cs`, `src/Encina.ADO.MySQL/Webhooks/WebhookDeliveryStoreADO.cs`, `src/Encina.Dapper.SqlServer/Webhooks/WebhookDeliveryStoreDapper.cs`, `src/Encina.Dapper.PostgreSQL/Webhooks/WebhookDeliveryStoreDapper.cs`, `src/Encina.Dapper.MySQL/Webhooks/WebhookDeliveryStoreDapper.cs`, `src/Encina.EntityFrameworkCore/Webhooks/WebhookDeliveryStoreEF.cs`, `src/Encina.EntityFrameworkCore/Webhooks/WebhookDeliveryConfiguration.cs`, `src/Encina.MongoDB/Webhooks/WebhookDeliveryStoreMongoDB.cs`, `src/Encina.Webhooks/Outbound/WebhookTenantResolver.cs`, `src/Encina.Webhooks/Retention/WebhookErasureStrategy.cs`, `src/Encina.Webhooks/Audit/WebhookOutboundAuditor.cs`, `src/Encina.Webhooks/Health/WebhookDeliveryHealthCheck.cs`.
+New files: `src/Encina.Webhooks/Handlers/IWebhookHandler.cs`, `src/Encina.Webhooks/Handlers/WebhookDeliveryCommand.cs`, `src/Encina.Webhooks/Handlers/WebhookDeliveryCommandHandler.cs`, `src/Encina.Webhooks/Hosting/WebhookHandlerEndpointExtensions.cs`, `src/Encina.Webhooks/ServiceCollectionExtensions.cs`, `src/Encina.Webhooks/Encina.Webhooks.csproj`, `src/Encina.Webhooks/Outbound/WebhookEgressOptions.cs`, `src/Encina.Webhooks/Outbound/WebhookAddressPolicy.cs`, `src/Encina.Webhooks/Outbound/WebhookDestinationValidator.cs`, `src/Encina.Webhooks/Outbound/WebhookOutboundErrors.cs`, `src/Encina.Webhooks/Outbound/WebhookConnectGuard.cs`, `src/Encina.Webhooks/Outbound/WebhookNameResolver.cs`, `src/Encina.Webhooks/Outbound/WebhookHttpClientConfigurator.cs`, `src/Encina.Webhooks/Outbound/WebhookSigner.cs`, `src/Encina.Webhooks/Outbound/WebhookRequestBuilder.cs`, `src/Encina.Webhooks/Outbound/IWebhookSigningKeyProvider.cs`, `src/Encina.Webhooks/Outbound/SecretReaderSigningKeyProvider.cs`, `src/Encina.Webhooks/Outbound/WebhookSendOptions.cs`, `src/Encina.Webhooks/Diagnostics/WebhookOutboundLog.cs`, `src/Encina.Webhooks/Diagnostics/WebhookDiagnostics.cs`, `src/Encina.Webhooks/Outbound/IWebhookAttemptSender.cs`, `src/Encina.Webhooks/Outbound/HttpWebhookAttemptSender.cs`, `src/Encina.Webhooks/Outbound/WebhookDeliveryResult.cs`, `src/Encina.Webhooks/Outbound/WebhookDeliveryLimiter.cs`, `src/Encina.Webhooks/Outbound/WebhookCircuitBreaker.cs`, `src/Encina.Webhooks/Outbound/OutboundWebhookNotification.cs`, `src/Encina.Webhooks/Outbound/OutboundWebhookNotificationHandler.cs`, `src/Encina.Webhooks/Outbound/IWebhookSender.cs`, `src/Encina.Webhooks/Outbound/OutboxWebhookPublisher.cs`, `src/Encina.Webhooks/Delivery/IWebhookDeliveryStore.cs`, `src/Encina.Webhooks/Delivery/WebhookDeliveryRecord.cs`, `src/Encina.Webhooks/Delivery/WebhookDeliveryProcessor.cs`, `src/Encina.Webhooks/Delivery/WebhookDeliveryOptions.cs`, `src/Encina.ADO.SqlServer/Webhooks/WebhookDeliveryStoreADO.cs`, `src/Encina.ADO.PostgreSQL/Webhooks/WebhookDeliveryStoreADO.cs`, `src/Encina.ADO.MySQL/Webhooks/WebhookDeliveryStoreADO.cs`, `src/Encina.Dapper.SqlServer/Webhooks/WebhookDeliveryStoreDapper.cs`, `src/Encina.Dapper.PostgreSQL/Webhooks/WebhookDeliveryStoreDapper.cs`, `src/Encina.Dapper.MySQL/Webhooks/WebhookDeliveryStoreDapper.cs`, `src/Encina.EntityFrameworkCore/Webhooks/WebhookDeliveryStoreEF.cs`, `src/Encina.EntityFrameworkCore/Webhooks/WebhookDeliveryConfiguration.cs`, `src/Encina.MongoDB/Webhooks/WebhookDeliveryStoreMongoDB.cs`, `src/Encina.Webhooks/Outbound/WebhookTenantResolver.cs`, `src/Encina.Webhooks/Retention/WebhookErasureStrategy.cs`, `src/Encina.Webhooks/Audit/WebhookOutboundAuditor.cs`, `src/Encina.Webhooks/Health/WebhookDeliveryHealthCheck.cs`, `src/Encina.Webhooks/Retention/WebhookPersonalDataLocator.cs`, `src/Encina.Webhooks/Delivery/InMemoryWebhookDeliveryStore.cs`, `src/Encina.Messaging/Outbox/WebhookOutboxLaneProcessor.cs`, `src/Encina.ADO.SqlServer/Webhooks/WebhookDeliveryMessage.cs`, `src/Encina.ADO.SqlServer/Webhooks/WebhookDeliveryMessageFactory.cs`, `src/Encina.ADO.PostgreSQL/Webhooks/WebhookDeliveryMessage.cs`, `src/Encina.ADO.PostgreSQL/Webhooks/WebhookDeliveryMessageFactory.cs`, `src/Encina.ADO.MySQL/Webhooks/WebhookDeliveryMessage.cs`, `src/Encina.ADO.MySQL/Webhooks/WebhookDeliveryMessageFactory.cs`, `src/Encina.Dapper.SqlServer/Webhooks/WebhookDeliveryMessage.cs`, `src/Encina.Dapper.SqlServer/Webhooks/WebhookDeliveryMessageFactory.cs`, `src/Encina.Dapper.PostgreSQL/Webhooks/WebhookDeliveryMessage.cs`, `src/Encina.Dapper.PostgreSQL/Webhooks/WebhookDeliveryMessageFactory.cs`, `src/Encina.Dapper.MySQL/Webhooks/WebhookDeliveryMessage.cs`, `src/Encina.Dapper.MySQL/Webhooks/WebhookDeliveryMessageFactory.cs`, `src/Encina.EntityFrameworkCore/Webhooks/WebhookDeliveryMessage.cs`, `src/Encina.EntityFrameworkCore/Webhooks/WebhookDeliveryMessageConfiguration.cs`, `src/Encina.EntityFrameworkCore/Webhooks/WebhookDeliveryMessageFactory.cs`, `src/Encina.MongoDB/Webhooks/WebhookDeliveryMessage.cs`, `src/Encina.MongoDB/Webhooks/WebhookDeliveryMessageFactory.cs`.
 
 ### Pull request split
 
@@ -159,21 +166,25 @@ New files: `src/Encina.Webhooks/Handlers/IWebhookHandler.cs`, `src/Encina.Webhoo
 | 1 handlers | `src/Encina.Webhooks/Handlers/IWebhookHandler.cs`, `src/Encina.Webhooks/Handlers/WebhookDeliveryCommand.cs`, `src/Encina.Webhooks/Handlers/WebhookDeliveryCommandHandler.cs`, `src/Encina.Webhooks/Hosting/WebhookHandlerEndpointExtensions.cs`, `src/Encina.Webhooks/ServiceCollectionExtensions.cs`, `src/Encina.Webhooks/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Webhooks.json`, `tests/Encina.UnitTests/Webhooks/WebhookHandlerTests.cs`, `tests/Encina.UnitTests/Webhooks/WebhookHandlerRegistrationTests.cs`, `tests/Encina.GuardTests/Webhooks/WebhookHandlerGuardTests.cs`, `tests/Encina.ContractTests/Webhooks/WebhookHandlerContractTests.cs`, `changelog.d/202-webhook-handlers.added.md` | 700 |
 | 2 address policy | `src/Encina.Webhooks/Outbound/WebhookEgressOptions.cs`, `src/Encina.Webhooks/Outbound/WebhookAddressPolicy.cs`, `src/Encina.Webhooks/Outbound/WebhookDestinationValidator.cs`, `src/Encina.Webhooks/Outbound/WebhookOutboundErrors.cs`, `src/Encina.Webhooks/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Webhooks.json`, `tests/Encina.UnitTests/Webhooks/WebhookAddressPolicyTests.cs`, `tests/Encina.UnitTests/Webhooks/WebhookDestinationValidatorTests.cs`, `tests/Encina.UnitTests/Webhooks/WebhookOutboundErrorsTests.cs`, `tests/Encina.PropertyTests/Webhooks/WebhookAddressPolicyPropertyTests.cs`, `tests/Encina.GuardTests/Webhooks/WebhookEgressGuardTests.cs`, `changelog.d/202-webhook-address-policy.added.md` | 1200 |
 | 3 connect guard | `src/Encina.Webhooks/Outbound/WebhookConnectGuard.cs`, `src/Encina.Webhooks/Outbound/WebhookNameResolver.cs`, `src/Encina.Webhooks/Outbound/WebhookHttpClientConfigurator.cs`, `src/Encina.Webhooks/ServiceCollectionExtensions.cs`, `src/Encina.Webhooks/Encina.Webhooks.csproj`, `src/Encina.Webhooks/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Webhooks.json`, `tests/Encina.UnitTests/Webhooks/WebhookConnectGuardTests.cs`, `tests/Encina.UnitTests/Webhooks/WebhookHttpClientConfiguratorTests.cs`, `tests/Encina.UnitTests/Webhooks/WebhookEgressRegistrationTests.cs`, `tests/Encina.GuardTests/Webhooks/WebhookConnectGuardGuardTests.cs`, `changelog.d/202-webhook-connect-guard.added.md` | 1000 |
-| 4 signing | `src/Encina.Webhooks/Outbound/WebhookSigner.cs`, `src/Encina.Webhooks/Outbound/WebhookRequestBuilder.cs`, `src/Encina.Webhooks/Outbound/IWebhookSigningKeyProvider.cs`, `src/Encina.Webhooks/Outbound/SecretReaderSigningKeyProvider.cs`, `src/Encina.Webhooks/Outbound/WebhookSendOptions.cs`, `src/Encina.Webhooks/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Webhooks.json`, `tests/Encina.UnitTests/Webhooks/WebhookSignerTests.cs`, `tests/Encina.UnitTests/Webhooks/WebhookRequestBuilderTests.cs`, `tests/Encina.UnitTests/Webhooks/SigningKeyProviderTests.cs`, `tests/Encina.PropertyTests/Webhooks/WebhookSignerPropertyTests.cs`, `tests/Encina.GuardTests/Webhooks/WebhookSigningGuardTests.cs`, `changelog.d/202-webhook-signing.added.md` | 1100 |
+| 4 signing | `src/Encina.Webhooks/Encina.Webhooks.csproj`, `src/Encina.Webhooks/Outbound/WebhookSigner.cs`, `src/Encina.Webhooks/Outbound/WebhookRequestBuilder.cs`, `src/Encina.Webhooks/Outbound/IWebhookSigningKeyProvider.cs`, `src/Encina.Webhooks/Outbound/SecretReaderSigningKeyProvider.cs`, `src/Encina.Webhooks/Outbound/WebhookSendOptions.cs`, `src/Encina.Webhooks/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Webhooks.json`, `tests/Encina.UnitTests/Webhooks/WebhookSignerTests.cs`, `tests/Encina.UnitTests/Webhooks/WebhookRequestBuilderTests.cs`, `tests/Encina.UnitTests/Webhooks/SigningKeyProviderTests.cs`, `tests/Encina.PropertyTests/Webhooks/WebhookSignerPropertyTests.cs`, `tests/Encina.GuardTests/Webhooks/WebhookSigningGuardTests.cs`, `changelog.d/202-webhook-signing.added.md` | 1100 |
 | 5 diagnostics | `src/Encina/Diagnostics/EventIdRanges.cs`, `src/Encina/PublicAPI.Unshipped.txt`, `docs/engineering/eventid-block-registry.md`, `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs`, `src/Encina.Webhooks/Diagnostics/WebhookOutboundLog.cs`, `src/Encina.Webhooks/Diagnostics/WebhookDiagnostics.cs`, `src/Encina.Webhooks/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Webhooks.json`, `tests/Encina.UnitTests/Webhooks/WebhookOutboundDiagnosticsTests.cs`, `tests/Encina.UnitTests/Webhooks/WebhookOutboundLeakTests.cs`, `changelog.d/202-webhook-outbound-diagnostics.added.md` | 600 |
 | 6 attempt sender | `src/Encina.Webhooks/Outbound/IWebhookAttemptSender.cs`, `src/Encina.Webhooks/Outbound/HttpWebhookAttemptSender.cs`, `src/Encina.Webhooks/Outbound/WebhookDeliveryResult.cs`, `src/Encina.Webhooks/ServiceCollectionExtensions.cs`, `src/Encina.Webhooks/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Webhooks.json`, `tests/Encina.UnitTests/Webhooks/HttpWebhookAttemptSenderTests.cs`, `tests/Encina.UnitTests/Webhooks/WebhookSenderRegistrationTests.cs`, `tests/Encina.GuardTests/Webhooks/WebhookSenderGuardTests.cs`, `tests/Encina.ContractTests/Webhooks/WebhookSenderContractTests.cs`, `changelog.d/202-webhook-attempt-sender.added.md` | 900 |
 | 7 limits | `src/Encina.Webhooks/Outbound/WebhookDeliveryLimiter.cs`, `src/Encina.Webhooks/Outbound/WebhookCircuitBreaker.cs`, `src/Encina.Webhooks/Outbound/WebhookEgressOptions.cs`, `src/Encina.Webhooks/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Webhooks.json`, `tests/Encina.UnitTests/Webhooks/WebhookDeliveryLimiterTests.cs`, `tests/Encina.UnitTests/Webhooks/WebhookCircuitBreakerTests.cs`, `tests/Encina.UnitTests/Webhooks/WebhookIsolationTests.cs`, `tests/Encina.GuardTests/Webhooks/WebhookLimitsGuardTests.cs`, `changelog.d/202-webhook-limits.added.md` | 900 |
 | 8 outbox delivery (D5 a) | `src/Encina.Webhooks/Outbound/OutboundWebhookNotification.cs`, `src/Encina.Webhooks/Outbound/OutboundWebhookNotificationHandler.cs`, `src/Encina.Webhooks/Outbound/IWebhookSender.cs`, `src/Encina.Webhooks/Outbound/OutboxWebhookPublisher.cs`, `src/Encina.Webhooks/ServiceCollectionExtensions.cs`, `src/Encina.Webhooks/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Webhooks.json`, `tests/Encina.UnitTests/Webhooks/OutboxWebhookPublisherTests.cs`, `tests/Encina.UnitTests/Webhooks/OutboundWebhookNotificationHandlerTests.cs`, `tests/Encina.GuardTests/Webhooks/WebhookPublisherGuardTests.cs`, `tests/Encina.ContractTests/Webhooks/WebhookPublisherContractTests.cs`, `changelog.d/202-webhook-outbox-delivery.added.md` | 900 |
-| 9 outbox isolation (D5 a) | `src/Encina.Messaging/Outbox/OutboxBatchProcessor.cs`, `src/Encina.Messaging/Outbox/OutboxOptions.cs`, `src/Encina.Messaging/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Messaging.json`, `tests/Encina.UnitTests/Messaging/Outbox/OutboxBatchIsolationTests.cs`, `tests/Encina.GuardTests/Messaging/Outbox/OutboxIsolationGuardTests.cs`, `changelog.d/202-outbox-batch-isolation.changed.md` | 500 |
+| 9 webhook outbox lane (D5 a, choice 8 A) | `src/Encina.Messaging/Outbox/IOutboxStore.cs`, `src/Encina.Messaging/Outbox/OutboxBatchProcessor.cs`, `src/Encina.Messaging/Outbox/OutboxOptions.cs`, `src/Encina.Messaging/Outbox/WebhookOutboxLaneProcessor.cs`, `src/Encina.Messaging/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Messaging.json`, `tests/Encina.UnitTests/Messaging/Outbox/OutboxBatchIsolationTests.cs`, `tests/Encina.UnitTests/Messaging/Outbox/WebhookOutboxLaneProcessorTests.cs`, `tests/Encina.GuardTests/Messaging/Outbox/OutboxIsolationGuardTests.cs`, `changelog.d/202-outbox-webhook-lane.changed.md` | 900 |
 | 10 outbox integration (D5 a) | `tests/Encina.IntegrationTests/Webhooks/WebhookOutboxScenarioBase.cs`, `tests/Encina.IntegrationTests/Webhooks/WebhookOutboxAdoSqlServerTests.cs`, `tests/Encina.IntegrationTests/Webhooks/WebhookOutboxAdoPostgreSqlTests.cs`, `tests/Encina.IntegrationTests/Webhooks/WebhookOutboxAdoMySqlTests.cs`, `tests/Encina.IntegrationTests/Webhooks/WebhookOutboxDapperSqlServerTests.cs`, `tests/Encina.IntegrationTests/Webhooks/WebhookOutboxDapperPostgreSqlTests.cs`, `tests/Encina.IntegrationTests/Webhooks/WebhookOutboxDapperMySqlTests.cs`, `tests/Encina.IntegrationTests/Webhooks/WebhookOutboxEfSqlServerTests.cs`, `tests/Encina.IntegrationTests/Webhooks/WebhookOutboxEfPostgreSqlTests.cs`, `tests/Encina.IntegrationTests/Webhooks/WebhookOutboxEfMySqlTests.cs`, `tests/Encina.IntegrationTests/Webhooks/WebhookOutboxMongoDbTests.cs`, `.github/coverage-manifest/Encina.Webhooks.json`, `tests/Encina.LoadTests/Webhooks/WebhookOutbox.md`, `tests/Encina.BenchmarkTests/Webhooks/WebhookOutbox.md` | 1000 |
-| 11 store core (D5 b) | `src/Encina.Webhooks/Delivery/IWebhookDeliveryStore.cs`, `src/Encina.Webhooks/Delivery/WebhookDeliveryRecord.cs`, `src/Encina.Webhooks/Delivery/WebhookDeliveryProcessor.cs`, `src/Encina.Webhooks/Delivery/WebhookDeliveryOptions.cs`, `src/Encina.Webhooks/Outbound/IWebhookSender.cs`, `src/Encina.Webhooks/ServiceCollectionExtensions.cs`, `src/Encina.Webhooks/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Webhooks.json`, `tests/Encina.UnitTests/Webhooks/WebhookDeliveryProcessorTests.cs`, `tests/Encina.UnitTests/Webhooks/InMemoryWebhookDeliveryStoreTests.cs`, `tests/Encina.GuardTests/Webhooks/WebhookDeliveryGuardTests.cs`, `tests/Encina.ContractTests/Webhooks/WebhookDeliveryStoreContractTests.cs`, `changelog.d/202-webhook-delivery-store.added.md` | 1300 |
-| 12 ADO stores (D5 b) | `src/Encina.ADO.SqlServer/Webhooks/WebhookDeliveryStoreADO.cs`, `src/Encina.ADO.PostgreSQL/Webhooks/WebhookDeliveryStoreADO.cs`, `src/Encina.ADO.MySQL/Webhooks/WebhookDeliveryStoreADO.cs`, `src/Encina.ADO.SqlServer/Scripts/000_CreateAllTables.sql`, `src/Encina.ADO.PostgreSQL/Scripts/000_CreateAllTables.sql`, `src/Encina.ADO.MySQL/Scripts/000_CreateAllTables.sql`, `src/Encina.ADO.SqlServer/ServiceCollectionExtensions.cs`, `src/Encina.ADO.PostgreSQL/ServiceCollectionExtensions.cs`, `src/Encina.ADO.MySQL/ServiceCollectionExtensions.cs`, `src/Encina.ADO.SqlServer/PublicAPI.Unshipped.txt`, `src/Encina.ADO.PostgreSQL/PublicAPI.Unshipped.txt`, `src/Encina.ADO.MySQL/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.ADO.SqlServer.json`, `.github/coverage-manifest/Encina.ADO.PostgreSQL.json`, `.github/coverage-manifest/Encina.ADO.MySQL.json` | 1200 |
-| 13 Dapper stores (D5 b) | `src/Encina.Dapper.SqlServer/Webhooks/WebhookDeliveryStoreDapper.cs`, `src/Encina.Dapper.PostgreSQL/Webhooks/WebhookDeliveryStoreDapper.cs`, `src/Encina.Dapper.MySQL/Webhooks/WebhookDeliveryStoreDapper.cs`, `src/Encina.Dapper.SqlServer/Scripts/000_CreateAllTables.sql`, `src/Encina.Dapper.PostgreSQL/Scripts/000_CreateAllTables.sql`, `src/Encina.Dapper.MySQL/Scripts/000_CreateAllTables.sql`, `src/Encina.Dapper.SqlServer/ServiceCollectionExtensions.cs`, `src/Encina.Dapper.PostgreSQL/ServiceCollectionExtensions.cs`, `src/Encina.Dapper.MySQL/ServiceCollectionExtensions.cs`, `src/Encina.Dapper.SqlServer/PublicAPI.Unshipped.txt`, `src/Encina.Dapper.PostgreSQL/PublicAPI.Unshipped.txt`, `src/Encina.Dapper.MySQL/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Dapper.SqlServer.json`, `.github/coverage-manifest/Encina.Dapper.PostgreSQL.json`, `.github/coverage-manifest/Encina.Dapper.MySQL.json` | 1200 |
-| 14 EF Core and MongoDB stores (D5 b) | `src/Encina.EntityFrameworkCore/Webhooks/WebhookDeliveryStoreEF.cs`, `src/Encina.EntityFrameworkCore/Webhooks/WebhookDeliveryConfiguration.cs`, `src/Encina.EntityFrameworkCore/ServiceCollectionExtensions.cs`, `src/Encina.EntityFrameworkCore/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.EntityFrameworkCore.json`, `src/Encina.MongoDB/Webhooks/WebhookDeliveryStoreMongoDB.cs`, `src/Encina.MongoDB/ServiceCollectionExtensions.cs`, `src/Encina.MongoDB/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.MongoDB.json`, `tests/Encina.GuardTests/Webhooks/WebhookDeliveryStoreEfGuardTests.cs`, `tests/Encina.GuardTests/Webhooks/WebhookDeliveryStoreMongoGuardTests.cs`, `changelog.d/202-webhook-delivery-store-providers.added.md` | 900 |
-| 15 ADO and Dapper store guards (D5 b) | `tests/Encina.GuardTests/Webhooks/WebhookDeliveryStoreAdoSqlServerGuardTests.cs`, `tests/Encina.GuardTests/Webhooks/WebhookDeliveryStoreAdoPostgreSqlGuardTests.cs`, `tests/Encina.GuardTests/Webhooks/WebhookDeliveryStoreAdoMySqlGuardTests.cs`, `tests/Encina.GuardTests/Webhooks/WebhookDeliveryStoreDapperSqlServerGuardTests.cs`, `tests/Encina.GuardTests/Webhooks/WebhookDeliveryStoreDapperPostgreSqlGuardTests.cs`, `tests/Encina.GuardTests/Webhooks/WebhookDeliveryStoreDapperMySqlGuardTests.cs` | 500 |
-| 16 store integration (D5 b) | `tests/Encina.IntegrationTests/Webhooks/WebhookDeliveryScenarioBase.cs`, `tests/Encina.IntegrationTests/Webhooks/WebhookDeliveryAdoSqlServerTests.cs`, `tests/Encina.IntegrationTests/Webhooks/WebhookDeliveryAdoPostgreSqlTests.cs`, `tests/Encina.IntegrationTests/Webhooks/WebhookDeliveryAdoMySqlTests.cs`, `tests/Encina.IntegrationTests/Webhooks/WebhookDeliveryDapperSqlServerTests.cs`, `tests/Encina.IntegrationTests/Webhooks/WebhookDeliveryDapperPostgreSqlTests.cs`, `tests/Encina.IntegrationTests/Webhooks/WebhookDeliveryDapperMySqlTests.cs`, `tests/Encina.IntegrationTests/Webhooks/WebhookDeliveryEfSqlServerTests.cs`, `tests/Encina.IntegrationTests/Webhooks/WebhookDeliveryEfPostgreSqlTests.cs`, `tests/Encina.IntegrationTests/Webhooks/WebhookDeliveryEfMySqlTests.cs`, `tests/Encina.IntegrationTests/Webhooks/WebhookDeliveryMongoDbTests.cs`, `.github/coverage-manifest/Encina.Webhooks.json`, `tests/Encina.LoadTests/Webhooks/WebhookDelivery.md`, `tests/Encina.BenchmarkTests/Webhooks/WebhookDelivery.md` | 1100 |
-| 17 tenancy, retention, audit, health | `src/Encina.Webhooks/Outbound/WebhookTenantResolver.cs`, `src/Encina.Webhooks/Retention/WebhookErasureStrategy.cs`, `src/Encina.Webhooks/Audit/WebhookOutboundAuditor.cs`, `src/Encina.Webhooks/Health/WebhookDeliveryHealthCheck.cs`, `src/Encina.Webhooks/ServiceCollectionExtensions.cs`, `src/Encina.Webhooks/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Webhooks.json`, `tests/Encina.UnitTests/Webhooks/WebhookTenantResolverTests.cs`, `tests/Encina.UnitTests/Webhooks/WebhookErasureStrategyTests.cs`, `tests/Encina.UnitTests/Webhooks/WebhookOutboundAuditorTests.cs`, `tests/Encina.UnitTests/Webhooks/WebhookDeliveryHealthCheckTests.cs`, `tests/Encina.GuardTests/Webhooks/WebhookCompliancePiecesGuardTests.cs`, `changelog.d/202-webhook-tenancy-retention-audit.added.md` | 1200 |
-| 18 documentation | `docs/features/webhooks-outbound-and-handlers.md`, `docs/INVENTORY.md`, `ROADMAP.md`, `src/Encina.Webhooks/README.md` | 500 |
+| 11 store core (D5 b) | `src/Encina.Webhooks/Delivery/IWebhookDeliveryStore.cs`, `src/Encina.Webhooks/Delivery/WebhookDeliveryRecord.cs`, `src/Encina.Webhooks/Delivery/WebhookDeliveryProcessor.cs`, `src/Encina.Webhooks/Delivery/WebhookDeliveryOptions.cs`, `src/Encina.Webhooks/Delivery/InMemoryWebhookDeliveryStore.cs`, `src/Encina.Webhooks/Outbound/IWebhookSender.cs`, `src/Encina.Webhooks/ServiceCollectionExtensions.cs`, `src/Encina.Webhooks/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Webhooks.json`, `tests/Encina.UnitTests/Webhooks/WebhookDeliveryProcessorTests.cs`, `tests/Encina.UnitTests/Webhooks/InMemoryWebhookDeliveryStoreTests.cs`, `tests/Encina.GuardTests/Webhooks/WebhookDeliveryGuardTests.cs`, `tests/Encina.ContractTests/Webhooks/WebhookDeliveryStoreContractTests.cs`, `changelog.d/202-webhook-delivery-store.added.md` | 1300 |
+| 12 ADO SqlServer store (D5 b) | `src/Encina.ADO.SqlServer/Webhooks/WebhookDeliveryMessage.cs`, `src/Encina.ADO.SqlServer/Webhooks/WebhookDeliveryMessageFactory.cs`, `src/Encina.ADO.SqlServer/Webhooks/WebhookDeliveryStoreADO.cs`, `src/Encina.ADO.SqlServer/Scripts/031_CreateWebhookDeliveriesTable.sql`, `src/Encina.ADO.SqlServer/Scripts/000_CreateAllTables.sql`, `src/Encina.ADO.SqlServer/ServiceCollectionExtensions.cs`, `src/Encina.ADO.SqlServer/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.ADO.SqlServer.json`, `tests/Encina.TestInfrastructure/Schemas/SqlServerSchema.cs`, `tests/Encina.UnitTests/Webhooks/Providers/WebhookDeliveryStoreAdoSqlServerTests.cs`, `tests/Encina.GuardTests/Webhooks/WebhookDeliveryStoreAdoSqlServerGuardTests.cs`, `changelog.d/202-webhook-delivery-store-ado.added.md` | 1000 |
+| 13 ADO PostgreSQL store (D5 b) | `src/Encina.ADO.PostgreSQL/Webhooks/WebhookDeliveryMessage.cs`, `src/Encina.ADO.PostgreSQL/Webhooks/WebhookDeliveryMessageFactory.cs`, `src/Encina.ADO.PostgreSQL/Webhooks/WebhookDeliveryStoreADO.cs`, `src/Encina.ADO.PostgreSQL/Scripts/031_CreateWebhookDeliveriesTable.sql`, `src/Encina.ADO.PostgreSQL/Scripts/000_CreateAllTables.sql`, `src/Encina.ADO.PostgreSQL/ServiceCollectionExtensions.cs`, `src/Encina.ADO.PostgreSQL/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.ADO.PostgreSQL.json`, `tests/Encina.TestInfrastructure/Schemas/PostgreSqlSchema.cs`, `tests/Encina.UnitTests/Webhooks/Providers/WebhookDeliveryStoreAdoPostgreSqlTests.cs`, `tests/Encina.GuardTests/Webhooks/WebhookDeliveryStoreAdoPostgreSqlGuardTests.cs` | 1000 |
+| 14 ADO MySQL store (D5 b) | `src/Encina.ADO.MySQL/Webhooks/WebhookDeliveryMessage.cs`, `src/Encina.ADO.MySQL/Webhooks/WebhookDeliveryMessageFactory.cs`, `src/Encina.ADO.MySQL/Webhooks/WebhookDeliveryStoreADO.cs`, `src/Encina.ADO.MySQL/Scripts/030_CreateWebhookDeliveriesTable.sql`, `src/Encina.ADO.MySQL/Scripts/000_CreateAllTables.sql`, `src/Encina.ADO.MySQL/ServiceCollectionExtensions.cs`, `src/Encina.ADO.MySQL/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.ADO.MySQL.json`, `tests/Encina.TestInfrastructure/Schemas/MySqlSchema.cs`, `tests/Encina.UnitTests/Webhooks/Providers/WebhookDeliveryStoreAdoMySqlTests.cs`, `tests/Encina.GuardTests/Webhooks/WebhookDeliveryStoreAdoMySqlGuardTests.cs` | 1000 |
+| 15 Dapper SqlServer store (D5 b) | `src/Encina.Dapper.SqlServer/Webhooks/WebhookDeliveryMessage.cs`, `src/Encina.Dapper.SqlServer/Webhooks/WebhookDeliveryMessageFactory.cs`, `src/Encina.Dapper.SqlServer/Webhooks/WebhookDeliveryStoreDapper.cs`, `src/Encina.Dapper.SqlServer/Scripts/031_CreateWebhookDeliveriesTable.sql`, `src/Encina.Dapper.SqlServer/Scripts/000_CreateAllTables.sql`, `src/Encina.Dapper.SqlServer/ServiceCollectionExtensions.cs`, `src/Encina.Dapper.SqlServer/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Dapper.SqlServer.json`, `tests/Encina.UnitTests/Webhooks/Providers/WebhookDeliveryStoreDapperSqlServerTests.cs`, `tests/Encina.GuardTests/Webhooks/WebhookDeliveryStoreDapperSqlServerGuardTests.cs`, `changelog.d/202-webhook-delivery-store-dapper.added.md` | 900 |
+| 16 Dapper PostgreSQL store (D5 b) | `src/Encina.Dapper.PostgreSQL/Webhooks/WebhookDeliveryMessage.cs`, `src/Encina.Dapper.PostgreSQL/Webhooks/WebhookDeliveryMessageFactory.cs`, `src/Encina.Dapper.PostgreSQL/Webhooks/WebhookDeliveryStoreDapper.cs`, `src/Encina.Dapper.PostgreSQL/Scripts/031_CreateWebhookDeliveriesTable.sql`, `src/Encina.Dapper.PostgreSQL/Scripts/000_CreateAllTables.sql`, `src/Encina.Dapper.PostgreSQL/ServiceCollectionExtensions.cs`, `src/Encina.Dapper.PostgreSQL/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Dapper.PostgreSQL.json`, `tests/Encina.UnitTests/Webhooks/Providers/WebhookDeliveryStoreDapperPostgreSqlTests.cs`, `tests/Encina.GuardTests/Webhooks/WebhookDeliveryStoreDapperPostgreSqlGuardTests.cs` | 900 |
+| 17 Dapper MySQL store (D5 b) | `src/Encina.Dapper.MySQL/Webhooks/WebhookDeliveryMessage.cs`, `src/Encina.Dapper.MySQL/Webhooks/WebhookDeliveryMessageFactory.cs`, `src/Encina.Dapper.MySQL/Webhooks/WebhookDeliveryStoreDapper.cs`, `src/Encina.Dapper.MySQL/Scripts/030_CreateWebhookDeliveriesTable.sql`, `src/Encina.Dapper.MySQL/Scripts/000_CreateAllTables.sql`, `src/Encina.Dapper.MySQL/ServiceCollectionExtensions.cs`, `src/Encina.Dapper.MySQL/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Dapper.MySQL.json`, `tests/Encina.UnitTests/Webhooks/Providers/WebhookDeliveryStoreDapperMySqlTests.cs`, `tests/Encina.GuardTests/Webhooks/WebhookDeliveryStoreDapperMySqlGuardTests.cs` | 900 |
+| 18 EF Core store, one package for 3 databases (D5 b) | `src/Encina.EntityFrameworkCore/Webhooks/WebhookDeliveryMessage.cs`, `src/Encina.EntityFrameworkCore/Webhooks/WebhookDeliveryMessageConfiguration.cs`, `src/Encina.EntityFrameworkCore/Webhooks/WebhookDeliveryMessageFactory.cs`, `src/Encina.EntityFrameworkCore/Webhooks/WebhookDeliveryStoreEF.cs`, `src/Encina.EntityFrameworkCore/ServiceCollectionExtensions.cs`, `src/Encina.EntityFrameworkCore/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.EntityFrameworkCore.json`, `tests/Encina.UnitTests/Webhooks/Providers/WebhookDeliveryStoreEfTests.cs`, `tests/Encina.GuardTests/Webhooks/WebhookDeliveryStoreEfGuardTests.cs` | 800 |
+| 19 MongoDB store (D5 b) | `src/Encina.MongoDB/Webhooks/WebhookDeliveryMessage.cs`, `src/Encina.MongoDB/Webhooks/WebhookDeliveryMessageFactory.cs`, `src/Encina.MongoDB/Webhooks/WebhookDeliveryStoreMongoDB.cs`, `src/Encina.MongoDB/MongoDbIndexCreator.cs`, `src/Encina.MongoDB/EncinaMongoDbOptions.cs`, `src/Encina.MongoDB/ServiceCollectionExtensions.cs`, `src/Encina.MongoDB/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.MongoDB.json`, `tests/Encina.UnitTests/Webhooks/Providers/WebhookDeliveryStoreMongoTests.cs`, `tests/Encina.GuardTests/Webhooks/WebhookDeliveryStoreMongoGuardTests.cs` | 900 |
+| 20 store integration (D5 b) | `tests/Encina.IntegrationTests/Webhooks/WebhookDeliveryScenarioBase.cs`, `tests/Encina.IntegrationTests/Webhooks/WebhookDeliveryAdoSqlServerTests.cs`, `tests/Encina.IntegrationTests/Webhooks/WebhookDeliveryAdoPostgreSqlTests.cs`, `tests/Encina.IntegrationTests/Webhooks/WebhookDeliveryAdoMySqlTests.cs`, `tests/Encina.IntegrationTests/Webhooks/WebhookDeliveryDapperSqlServerTests.cs`, `tests/Encina.IntegrationTests/Webhooks/WebhookDeliveryDapperPostgreSqlTests.cs`, `tests/Encina.IntegrationTests/Webhooks/WebhookDeliveryDapperMySqlTests.cs`, `tests/Encina.IntegrationTests/Webhooks/WebhookDeliveryEfSqlServerTests.cs`, `tests/Encina.IntegrationTests/Webhooks/WebhookDeliveryEfPostgreSqlTests.cs`, `tests/Encina.IntegrationTests/Webhooks/WebhookDeliveryEfMySqlTests.cs`, `tests/Encina.IntegrationTests/Webhooks/WebhookDeliveryMongoDbTests.cs`, `.github/coverage-manifest/Encina.Webhooks.json`, `tests/Encina.LoadTests/Webhooks/WebhookDelivery.md`, `tests/Encina.BenchmarkTests/Webhooks/WebhookDelivery.md` | 1100 |
+| 21 tenancy, retention, audit, health | `src/Encina.Webhooks/Encina.Webhooks.csproj`, `src/Encina.Webhooks/Outbound/WebhookTenantResolver.cs`, `src/Encina.Webhooks/Retention/WebhookErasureStrategy.cs`, `src/Encina.Webhooks/Retention/WebhookPersonalDataLocator.cs`, `src/Encina.Webhooks/Audit/WebhookOutboundAuditor.cs`, `src/Encina.Webhooks/Health/WebhookDeliveryHealthCheck.cs`, `src/Encina.Webhooks/ServiceCollectionExtensions.cs`, `src/Encina.Webhooks/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Webhooks.json`, `tests/Encina.UnitTests/Webhooks/WebhookTenantResolverTests.cs`, `tests/Encina.UnitTests/Webhooks/WebhookErasureStrategyTests.cs`, `tests/Encina.UnitTests/Webhooks/WebhookOutboundAuditorTests.cs`, `tests/Encina.UnitTests/Webhooks/WebhookDeliveryHealthCheckTests.cs`, `tests/Encina.GuardTests/Webhooks/WebhookCompliancePiecesGuardTests.cs`, `changelog.d/202-webhook-tenancy-retention-audit.added.md` | 1200 |
+| 22 documentation | `docs/features/webhooks-outbound-and-handlers.md`, `docs/INVENTORY.md`, `ROADMAP.md`, `src/Encina.Webhooks/README.md` | 500 |
 
 ### Per-file coverage targets
 
@@ -193,22 +204,24 @@ New files: `src/Encina.Webhooks/Handlers/IWebhookHandler.cs`, `src/Encina.Webhoo
 | `Retention/WebhookErasureStrategy.cs`, `Audit/WebhookOutboundAuditor.cs`, `Health/WebhookDeliveryHealthCheck.cs`, `Outbound/WebhookTenantResolver.cs` | 95 | 40 | 0 | 0 | 0 | Fail-closed lookups with fakes; no scenario registers the audit store |
 | `Diagnostics/WebhookOutboundLog.cs` | 0 | 0 | 0 | 0 | 0 | Source-generated logging, no parameters; precedent `DeadLetter/DeadLetterLog.cs` (unit 0); behaviour is covered by the T19 leak test |
 | `Diagnostics/WebhookDiagnostics.cs` | 90 | 0 | 0 | 0 | 0 | Meter wrapper with no parameters to guard |
-| `Outbound/IWebhookSender.cs`, `Outbound/IWebhookAttemptSender.cs`, `Outbound/IWebhookSigningKeyProvider.cs` | 0 | 0 | 0 | 0 | 0 | Interfaces, no coverable lines |
+| `Outbound/IWebhookSender.cs`, `Outbound/IWebhookAttemptSender.cs`, `Outbound/IWebhookSigningKeyProvider.cs`, `Handlers/IWebhookHandler.cs`, `Delivery/IWebhookDeliveryStore.cs` | 0 | 0 | 0 | 0 | 0 | Interfaces, no coverable lines |
+| `Handlers/WebhookDeliveryCommand.cs`, `Outbound/WebhookDeliveryResult.cs`, `Outbound/OutboundWebhookNotification.cs`, `Delivery/WebhookDeliveryRecord.cs`, `Delivery/WebhookDeliveryOptions.cs` | 100 | 50 | 0 | 0 | 0 | Records and options; guards reach validated constructors; precedent `Inbox/InboxOptions.cs` (100/100) |
+| `Outbound/WebhookNameResolver.cs`, `Outbound/WebhookHttpClientConfigurator.cs`, `Delivery/InMemoryWebhookDeliveryStore.cs`, `ServiceCollectionExtensions.cs` | 95 | 30 | 0 | 0 | 0 | Faked DNS and clock; DI tests with `ValidateOnBuild`; precedent `MessagingServiceCollectionExtensions.cs` (95/60/-/-/70) |
 
-Provider store files of phase 6 (`WebhookDeliveryStore*.cs` in each provider package): unit 0 (a SQL or driver wrapper has no mockable seam), guard 40 (constructor arguments, PRs 14 and 15), integration 80 (precedent `OutboxBatchProcessor.cs` 80; each provider class runs the same scenarios). PR 9 keeps the existing `Outbox/OutboxBatchProcessor.cs` targets (99/15/-/-/80). A flag with a later phase stays 0 until that phase; targets never go down.
+Provider files of phase 6, from the dead letter store precedents in the provider manifests (`DeadLetterStoreADO` in `Encina.ADO.SqlServer.json` 95/10/-/-/92; `DeadLetterStoreEF` in `Encina.EntityFrameworkCore.json` 100/10/-/-/90; `DeadLetterStoreMongoDB` in `Encina.MongoDB.json` 100/13/-/-/80): `WebhookDeliveryStoreADO.cs` and `WebhookDeliveryStoreDapper.cs` 95/10/0/0/90, `WebhookDeliveryStoreEF.cs` 100/10/0/0/90, `WebhookDeliveryStoreMongoDB.cs` 100/13/0/0/80; `WebhookDeliveryMessage*.cs` and `WebhookDeliveryMessageFactory.cs` 100/0/0/0/0 (plain entity and mapper, no checked parameters). PR 9 raises `Outbox/OutboxBatchProcessor.cs` from 99/15/-/-/80 to 99/20/-/-/85 and gives `WebhookOutboxLaneProcessor.cs` 95/30/0/0/80 (T25 at 10 providers). Targets never go down; a flag with a later phase stays 0 until that phase.
 
 ### Requirement and test map
 
 | Phase (PR) | Requirements | Tests |
 |---|---|---|
 | 1 (1) | #202 handler and Inbox acceptance | handler, registration and contract tests |
-| 2 (2, 3) | OWH-R01 to R11, R30, R31 | T01 to T10, T12 to T14, T18, T20, T21, T30, T33 |
-| 3 (4, 5) | OWH-R12 to R16, R24 to R26 | T15, T19, T22, T23, T27, T28, T31, T32 |
-| 4 (6, 7) | OWH-R17, R18, R28, R34 (R19 classification only) | T11, T16, T25, T29, T37 |
-| 5 or 6 (8 to 16) | OWH-R19 to R22, R27, R29 | T18, T24, T25, T26 |
-| 7 (17, 18) | OWH-R23, R32, R33; R13 in the guide | T17, T24, T34, T35, T36 |
+| 2 (2, 3) | OWH-R01 to R11, R30, R31 | T01 to T14 (T11 redirects in PR 3), T18, T20, T21, T29 (policy store, `WebhookDestinationValidatorTests`), T30, T33 |
+| 3 (4, 5) | OWH-R12 to R16, R24 to R26 | T15, T16 (size, PR 4), T19, T22, T23, T27, T28, T31, T32 |
+| 4 (6, 7) | OWH-R17, R18, R28, R34 (R19 classification only) | T16 (deadline, headers, body; PR 6), T25 (unit, PR 7), T37 |
+| 5 or 6 (8 to 20) | OWH-R19 to R22, R27, R29 | T18, T24, T25, T26 |
+| 7 (21, 22) | OWH-R23, R32, R33; R13 in the guide | T17, T24, T34, T35, T36 |
 
-Backoff, restart, dead letter, at-least-once and the atomic trigger (R19 to R22) are proven by the phase 5 or 6 scenarios; the phase 4 engine only classifies outcomes (`transient`, `http.status`, `http.retry_after`).
+R19 to R22 are proven by the phase 5 or 6 scenarios; the phase 4 engine only classifies outcomes.
 
 ### Phase 1: Typed handlers
 
@@ -225,8 +238,7 @@ CONTEXT: Encina.Webhooks (#731) maps a webhook to a command that implements IIde
 TASK: Add the typed handler, its delivery command, mapping and registration: the 12 files of pull request 1.
 KEY RULES: dispatch only through IEncina.Send; a Left is never answered with success; register the command handler in
 AddEncinaWebhookHandler; no vendor preset here (a #3388 Dilemma); guard tests in Encina.GuardTests only.
-REFERENCE FILES: src/Encina/Abstractions/CqrsContracts.cs, src/Encina.Messaging/Inbox/InboxPipelineBehavior.cs,
-docs/plans/webhook-payload-validation-implementation-plan-731.md.
+REFERENCE FILES: src/Encina/Abstractions/CqrsContracts.cs, src/Encina.Messaging/Inbox/InboxPipelineBehavior.cs, docs/plans/webhook-payload-validation-implementation-plan-731.md.
 ```
 </details>
 ### Phase 2: Destination policy and connect-time guard
@@ -246,8 +258,7 @@ pull requests 2 and 3, implementing only the branches the maintainer chose.
 KEY RULES: fail closed; one forbidden address in a DNS answer denies the name; exceptions only from application
 configuration, never from a message; link-local and metadata never unlocked; certificate validation never disabled;
 inject DNS and clock so tests are deterministic; no new ErrorCategory (ADR-062).
-REFERENCE FILES: src/Encina/Validation/EndpointValidator.cs, src/Encina/Validation/EndpointPolicy.cs,
-docs/architecture/outbound-webhook-requirements.md (branch docs/spike-3389).
+REFERENCE FILES: src/Encina/Validation/EndpointValidator.cs, src/Encina/Validation/EndpointPolicy.cs, docs/architecture/outbound-webhook-requirements.md.
 ```
 </details>
 ### Phase 3: Signing, secrets and diagnostics
@@ -267,8 +278,7 @@ KEY RULES: sign the delivery id, a fresh timestamp and the exact bytes; the same
 or undecryptable secret for a delivery that must be signed is a Left, never an unsigned send; re-check 80750-80799
 against the registry, docs/plans and origin/docs/* branches before registering; pack ids; no URL, header, payload,
 secret or EncinaError.Message in logs, tags or metrics.
-REFERENCE FILES: docs/engineering/eventid-block-registry.md, src/Encina.Security.Secrets/Abstractions/ISecretReader.cs,
-src/Encina.Security.AntiTampering/HMAC/HMACSigner.cs.
+REFERENCE FILES: docs/engineering/eventid-block-registry.md, src/Encina.Security.Secrets/Abstractions/ISecretReader.cs, src/Encina.Security.AntiTampering/HMAC/HMACSigner.cs.
 ```
 </details>
 ### Phase 4: Attempt sender and limits
@@ -286,8 +296,7 @@ CONTEXT: Policy, signer and diagnostics exist. The attempt engine is shared by p
 TASK: Add the single-attempt sender, limiter and circuit breaker: the files of pull requests 6 and 7.
 KEY RULES: no retry inside the attempt (retry belongs to the mechanism D5 selects); a breaker holds deliveries back and
 never reports success; the response body is never stored, logged or returned; CancellationToken everywhere; TimeProvider.
-REFERENCE FILES: src/Encina/Errors/ErrorCategory.cs, src/Encina/Errors/EncinaErrorMetadataKeys.cs,
-src/Encina.Messaging/Outbox/OutboxRetryBackoff.cs.
+REFERENCE FILES: src/Encina/Errors/ErrorCategory.cs, src/Encina/Errors/EncinaErrorMetadataKeys.cs, src/Encina.Messaging/Outbox/OutboxRetryBackoff.cs.
 ```
 </details>
 ### Phase 5: Durable delivery through the Outbox (only if D5 (a))
@@ -295,7 +304,7 @@ src/Encina.Messaging/Outbox/OutboxRetryBackoff.cs.
 <details>
 <summary>Tasks</summary>
 
-Pull requests 8 to 10. PR 8: the notification, its handler calling the attempt sender and returning its `Left`, the `IWebhookSender` facade per D17, a publisher using `OutboxOrchestrator.AddAsync` in the caller's transaction (R21), startup validation that the Outbox is registered (ADR-050). PR 9: `OutboxBatchProcessor` runs handlers with bounded concurrency so a tarpit receiver cannot delay business messages (R29). PR 10: the 10-provider scenarios and the Load and Benchmark justification files.
+Pull requests 8 to 10. PR 8: the notification, its handler calling the attempt sender and returning its `Left`, the `IWebhookSender` facade per D17, a publisher using `OutboxOrchestrator.AddAsync` in the caller's transaction (R21), startup validation that the Outbox is registered (ADR-050). PR 9 (choice 8 A): a notification-type filter on `IOutboxStore.GetPendingMessagesAsync`, the business batch skipping webhook notifications, and `WebhookOutboxLaneProcessor` running each message in its own scope and store with a per-message deadline (R29); the filter's implementation on the 10 providers is an added phase 5b briefed from an amendment. PR 10: the 10-provider scenarios (a tarpit webhook beside business messages, T25) and the Load and Benchmark justification files.
 </details>
 <details>
 <summary>Prompt for AI Agents — Phase 5</summary>
@@ -306,8 +315,7 @@ TASK: Add the Outbox-based delivery and the processor isolation change: the file
 KEY RULES: no URL, header or secret in plaintext in the stored notification (R27) or its dead letter row; the tenant
 travels with the message; a refused destination is never reported as sent; shared [Collection] fixtures on all 10
 providers; no .md justification instead of a database integration test.
-REFERENCE FILES: src/Encina.Messaging/Outbox/OutboxOrchestrator.cs, src/Encina.Messaging/DeadLetter/DeadLetterOptions.cs,
-docs/testing/integration-tests.md.
+REFERENCE FILES: src/Encina.Messaging/Outbox/OutboxOrchestrator.cs, src/Encina.Messaging/DeadLetter/DeadLetterOptions.cs, docs/testing/integration-tests.md.
 ```
 </details>
 ### Phase 6: Dedicated delivery store (only if D5 (b))
@@ -315,19 +323,18 @@ docs/testing/integration-tests.md.
 <details>
 <summary>Tasks</summary>
 
-Pull requests 11 to 16. PR 11: store interface, record, processor with per-endpoint pacing and disable on 410, the facade per D17. PRs 12 to 14: the store on the 10 providers (ADO, Dapper, EF Core, MongoDB), its table in every `000_CreateAllTables.sql`, every real SELECT list, factories and registration. PR 15: guard tests of the ADO and Dapper stores. PR 16: scenario base and 10 provider classes.
+Pull requests 11 to 20. PR 11: store interface, record, in-memory default, processor with per-endpoint pacing and disable on 410, the facade per D17. PRs 12 to 19, one provider each (EF Core covers its 3 databases): entity, factory, store with every real SELECT list, numbered script plus `000_CreateAllTables.sql`, registration, the `TestInfrastructure` schema (shared by ADO and Dapper of one database, so it ships with the ADO PR), unit and guard tests; MongoDB adds the index creator and options flag, EF Core the configuration. Each store is about 300 to 400 lines (the dead letter stores are 297 to 389). PR 20: scenario base and 10 provider classes.
 </details>
 <details>
 <summary>Prompt for AI Agents — Phase 6</summary>
 
 ```text
 CONTEXT: The attempt sender exists; D5 (b) is decided.
-TASK: Add the delivery store, its processor and every provider implementation: the files of pull requests 11 to 16.
+TASK: Add the delivery store, its processor and every provider implementation: the files of pull requests 11 to 20.
 KEY RULES: all 10 providers or none; the store holds no URL or header in plaintext (a reference or encryption, per D2);
 a tenant column and filter on every query; TimeProvider; async with CancellationToken; the store wins over an in-memory
 default in any registration order; stores named WebhookDeliveryStore{Provider}.
-REFERENCE FILES: src/Encina.ADO.SqlServer/DeadLetter/DeadLetterStoreADO.cs,
-src/Encina.EntityFrameworkCore/DeadLetter/DeadLetterStoreEF.cs, src/Encina.MongoDB/DeadLetter/DeadLetterStoreMongoDB.cs.
+REFERENCE FILES: src/Encina.ADO.SqlServer/DeadLetter/DeadLetterStoreADO.cs, src/Encina.EntityFrameworkCore/DeadLetter/DeadLetterStoreEF.cs, src/Encina.MongoDB/DeadLetter/DeadLetterStoreMongoDB.cs.
 ```
 </details>
 ### Phase 7: Tenancy, retention, audit, health and documentation
@@ -335,18 +342,17 @@ src/Encina.EntityFrameworkCore/DeadLetter/DeadLetterStoreEF.cs, src/Encina.Mongo
 <details>
 <summary>Tasks</summary>
 
-Pull request 17: tenant restored from the delivery and checked against destination and secret, single-tenant per D18 (R23); erasure of payload copies through `IDataErasureStrategy`, finite retention, legal hold through `ILegalHoldService` that erases nothing when the lookup fails (R32); audit of denials, opt-outs, destination changes and outcomes without URL, header or payload (R33); a health check of backlog, dead letters and secret provider with no probe of caller URLs. Pull request 18, by `docs-writer`: the guide (including the receiver contract of R13 and the honest DNS and proxy limits), inventory, roadmap line of #202, package README.
+Pull request 21 (adds the csproj references to the DataSubjectRights, Retention, Audit and health abstractions packages; PR 4 adds the one to `Encina.Security.Secrets`): tenant restored from the delivery and checked against destination and secret, single-tenant per D18 (R23); erasure (R32): `WebhookPersonalDataLocator` (`IPersonalDataLocator`) maps a data subject to delivery locations (entity `WebhookDelivery`, delivery id, field `Payload`) and `WebhookErasureStrategy` (`IDataErasureStrategy.EraseFieldAsync`) redacts that field; under D5 (b) the store gains the redact member in PR 11 and the providers; under D5 (a) the outbox and dead letter copies have no erase or redact member (`IOutboxStore`, `IDeadLetterStore`), so R32 needs a store member on the 10 providers in the added phase 5b, a dependency stated here and not built by PR 21; finite retention through the options and the purge of `WebhookDeliveryProcessor`; legal hold through `ILegalHoldService.HasActiveHoldsAsync`, which erases nothing when the lookup fails; audit of denials, opt-outs, destination changes and outcomes without URL, header or payload (R33); a health check of backlog, dead letters and secret provider with no probe of caller URLs. Pull request 22, by `docs-writer`: the guide (including the receiver contract of R13 and the honest DNS and proxy limits), inventory, roadmap line of #202, package README.
 </details>
 <details>
 <summary>Prompt for AI Agents — Phase 7</summary>
 
 ```text
 CONTEXT: Delivery (phase 5 or 6) is merged.
-TASK: Add the tenant resolver, erasure strategy, auditor and health check (pull request 17); then the guide (pull request 18).
+TASK: Add the tenant resolver, erasure strategy, auditor and health check (pull request 21); then the guide (pull request 22).
 KEY RULES: a delivery without a tenant is denied outside single-tenant mode; a failed hold lookup erases nothing; audit
 records carry codes only; health results never carry a URL; encina-docs skill for the guide, coverage only via covref.
-REFERENCE FILES: src/Encina.Compliance.DataSubjectRights/Abstractions/IDataErasureStrategy.cs,
-src/Encina.Compliance.Retention/Abstractions/ILegalHoldService.cs, src/Encina.Security.Audit/Abstractions/IOperationAuditStore.cs.
+REFERENCE FILES: src/Encina.Compliance.DataSubjectRights/Abstractions/IDataErasureStrategy.cs, src/Encina.Compliance.Retention/Abstractions/ILegalHoldService.cs, src/Encina.Security.Audit/Abstractions/IOperationAuditStore.cs.
 ```
 
 </details>
@@ -359,8 +365,7 @@ src/Encina.Compliance.Retention/Abstractions/ILegalHoldService.cs, src/Encina.Se
 | Source | What it requires |
 |--------|------------------|
 | SPEC-000 DEC-009; SPEC-002 REQ-036, REQ-061 | #202 is in 1.0; inbound core (#731); secrets per tenant, fail closed |
-| ADR-018, ADR-046, ADR-062 | Cross-cutting check; dead letter on 10 providers; error categories |
-| ADR-065 and OWH requirements (SPIKE #3389, branch `docs/spike-3389`) | R01 to R34, T01 to T37, D1 to D18 |
+| ADR-018, ADR-046, ADR-062, ADR-065 (SPIKE #3389, on `main`) | Cross-cutting check; dead letter; error categories; R01 to R34, T01 to T37, D1 to D18 |
 | OWASP SSRF Prevention Cheat Sheet, Standard Webhooks | Connect-time address check; signing and retry advice |
 
 ### Existing Encina Infrastructure to Leverage
@@ -369,7 +374,6 @@ src/Encina.Compliance.Retention/Abstractions/ILegalHoldService.cs, src/Encina.Se
 |-----------|----------|-------|
 | `EndpointValidator`, `EndpointPolicy` | `src/Encina/Validation/` | Starting point of address classification |
 | `OutboxOrchestrator`, `OutboxBatchProcessor`, `OutboxRetryBackoff` | `src/Encina.Messaging/Outbox/` | D5 (a) durable retry |
-| `IDeadLetterStore` | `src/Encina.Messaging/DeadLetter/` | Exhausted deliveries |
 | `ISecretReader` | `src/Encina.Security.Secrets/Abstractions/` | D7 (a) and (b) |
 | `IDataErasureStrategy`, `ILegalHoldService`, `IOperationAuditStore` | Compliance and Audit packages | Phase 7 |
 
@@ -377,14 +381,14 @@ src/Encina.Compliance.Retention/Abstractions/ILegalHoldService.cs, src/Encina.Se
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.Webhooks` | 80750-80799 `WebhooksOutbound` | Cloud and integration area (external HTTP integration; #731's 60650-60699 is Observability and platform). Core and messaging 12200-13999 are claimed by plans on `main`, and plans claim 80000-80749. The registry lists 80000-80149 (#4007 reserved) only. Ids 80750-80761 used. No use of 80750-80799 found on 2026-12-17 in the registry, `src/`, `docs/plans` or the diffs of `origin/docs/*` (`plan-2478`, `plan-5260-...`, `spike-3389`); re-check before registering |
+| `Encina.Webhooks` | 80750-80799 `WebhooksOutbound` | Cloud and integration area (external HTTP integration; #731's 60650-60699 is Observability and platform). Core and messaging 12200-13999 are claimed by plans on `main`, and plans claim 80000-80749. The registry lists 80000-80149 (#4007 reserved) only. Ids 80750-80761 used. No use of 80750-80799 found on 2026-12-17 in the registry, `src/`, `docs/plans` or the diffs of `origin/docs/*` (`plan-2478`, `plan-5260-...`); re-check before registering |
 
 ### Estimated File Count
 
 | Category | Files | Notes |
 |----------|-------|-------|
-| Always (PRs 1 to 7, 17, 18) | ~100 | Production ~30, tests ~55, manifest, changelog, docs |
-| If D5 (a) (PRs 8 to 10) / If D5 (b) (PRs 11 to 16) | 33 / 82 | The second covers 10 providers |
+| Always (PRs 1 to 7, 21, 22) | ~100 | Production ~30, tests ~55, manifest, changelog, docs |
+| If D5 (a) (PRs 8 to 10, plus phase 5b) / If D5 (b) (PRs 11 to 20) | 31 / 110 | The second covers 10 providers; D2 (b) adds an endpoint-store phase of about 8 PRs |
 
 ---
 
@@ -402,7 +406,7 @@ KEY PATTERNS: fail closed; check every resolved address at connect; secrets by n
 EventIds 80750-80799; no URL, payload, secret or EncinaError.Message in logs; numeric per-file targets; build only the
 branches the maintainer decided.
 REFERENCE FILES: docs/plans/webhook-payload-validation-implementation-plan-731.md, src/Encina/Validation/,
-src/Encina.Messaging/Outbox/, src/Encina.Messaging/DeadLetter/.
+src/Encina.Messaging/Outbox/.
 ```
 
 </details>
@@ -434,16 +438,13 @@ src/Encina.Messaging/Outbox/, src/Encina.Messaging/DeadLetter/.
 | #731 and #734 plans | planned | Own every shared inbound piece; implement first |
 | [#3389](https://github.com/dlrivada/Encina/issues/3389) | open | Closes with ADR-065 accepted and D1 to D18 decided; gates phases 2 to 7 |
 | [#3388](https://github.com/dlrivada/Encina/issues/3388), [#3405](https://github.com/dlrivada/Encina/issues/3405) | open | Package home, ownership split, presets (choice 3) |
-| [#2013](https://github.com/dlrivada/Encina/issues/2013), [#160](https://github.com/dlrivada/Encina/issues/160) | open | Dead letter replay under the stored tenant; #160 will use this sender (not part of this plan) |
-
----
+| [#2013](https://github.com/dlrivada/Encina/issues/2013), [#160](https://github.com/dlrivada/Encina/issues/160) | open | Dead letter replay tenant; #160 will use this sender |
 
 ## Next Steps
 
 1. The maintainer closes #3389 (ADR-065 and D1 to D18) and #3388.
-2. Implement the #731 and #734 plans; brief phase 1 after #731 phase 4.
+2. Implement the #731 and #734 plans; brief phase 1 after #731 phase 4 and the answers to choices 2 and 3.
 3. After D1 to D18, amend this plan: keep the chosen branches, drop phase 5 or 6, add the endpoint-store phase if D2 (b).
 
 ## Maintainer Decisions
-
-None yet: choices 2 to 6 are open (2026-12-17).
+None yet: choices 2 to 6 and 8 are open (2026-12-17).
