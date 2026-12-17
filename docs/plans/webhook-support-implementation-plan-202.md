@@ -1,6 +1,6 @@
 # Implementation Plan: webhook support, typed handlers and a secured outbound sender
 
-> **Issue**: [#202](https://github.com/dlrivada/Encina/issues/202) | **Type**: Feature | **Complexity**: High (23 pull requests in 7 phases, counting 11b; phases 5 and 6 are alternatives selected by D5; the recommended set D5 (b) plus D2 (b) adds an endpoint-store phase E of about 8 pull requests sized like phase 6, so about 29 in total)
+> **Issue**: [#202](https://github.com/dlrivada/Encina/issues/202) | **Type**: Feature | **Complexity**: High (24 pull requests in 7 phases, counting 7b and 11b; phases 5 and 6 are alternatives selected by D5; the recommended set D5 (b) plus D2 (b) adds an endpoint-store phase E of about 8 pull requests sized like phase 6, so about 30 in total)
 > **Family**: aspnet-api-3 webhooks. Inbound pieces are **owned by the #731 plan** (`docs/plans/webhook-payload-validation-implementation-plan-731.md`; #734 residue in `webhook-idempotency-implementation-plan-734.md`). Resumes the first draft of pull request #4800 (closed): its typed-handler, egress and signing parts are kept, its choices 3 to 7 are now the Dilemmas D1 to D18 of ADR-065, and its stale EventId range 13250-13299 (claimed by other plans) is replaced.
 
 ---
@@ -389,7 +389,7 @@ REFERENCE FILES: src/Encina.Compliance.DataSubjectRights/Abstractions/IDataErasu
 
 | Category | Files | Notes |
 |----------|-------|-------|
-| Always (PRs 1 to 7, 21, 22) | ~100 | Production ~30, tests ~55, manifest, changelog, docs |
+| Always (PRs 1 to 7, 7b, 21, 22) | ~100 | Production ~30, tests ~55, manifest, changelog, docs |
 | If D5 (a) (PRs 8 to 10, plus phase 5b) / If D5 (b) (PRs 11 to 20) | 31 / 110 | The second covers 10 providers; D2 (b) adds an endpoint-store phase of about 8 PRs |
 
 ---
