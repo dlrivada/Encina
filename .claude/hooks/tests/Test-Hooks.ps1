@@ -690,7 +690,7 @@ $ps1Scripts = [ordered]@{
     ParamDrivenTool     = "param([string]`$Out = (Join-Path (git rev-parse --show-toplevel) 'artifacts/priority/issues.json'), [string]`$Repo = 'dlrivada/Encina')`n`$outDir = Split-Path -Parent `$Out`nif (-not (Test-Path `$outDir)) { New-Item -ItemType Directory -Force -Path `$outDir | Out-Null }`n[ordered]@{ repo = `$Repo } | ConvertTo-Json | Set-Content -Path `$Out -Encoding utf8`n"
     ParamDrivenMention  = "# Output goes next to the tests of the board.`nparam([string]`$Out = (Join-Path (git rev-parse --show-toplevel) 'artifacts/priority/issues.json'))`nSet-Content -Path `$Out -Value 'x' -Encoding utf8`n"
     WorkingDirectoryRel = "Set-Content 'x.cs' 'y'`n"
-    # #3896: modelled on the board refresh script (artifacts/board/refresh-dash.ps1): an -Sp param, a call-operator
+    # #3896: modelled on the board refresh script before it was tracked (#4614): an -Sp param, a call-operator
     # script block, URLs with a `load-tests` segment and writes only under "$Sp\...".
     BoardRefresh        = "param([string]`$Sp = `$PSScriptRoot)`n`$base = 'https://dlrivada.github.io/Encina'`nfunction Get-J(`$u) { Invoke-RestMethod -Uri `$u -TimeoutSec 30 }`n`$iso = { param(`$t) ([datetime]`$t).ToUniversalTime().ToString('o') }`n`$load = Get-J `"`$base/load-tests/data/latest.json`"`n[ordered]@{ asOf = (& `$iso `$load.timestamp); url = `"`$base/load-tests/dashboard/`" } | ConvertTo-Json -Compress | Set-Content -Encoding utf8 `"`$Sp\loadtests.json`"`n"
     # A script whose text names tests/ legitimately and whose only target is bound to -Sp.
@@ -763,10 +763,25 @@ foreach ($evFixture in $evSanctionedScript, $evOtherSanctionedScript, $evLookali
     Set-Content -LiteralPath $evFixture -Value "New-Item -ItemType Junction -Path 'a' -Value 'b'`n" -NoNewline
 }
 
+# #4614: the tracked board refresh script, copied into the fake checkout at its tracked place and, as the same
+# text, at the old untracked place (never sanctioned by path, so only its own text lets it run there). When the
+# repository has no such script the copies are missing, so the guard-orchestrator-writes cases that launch them
+# and the script's own cases fail (the other two hooks judge only the command, so their cases stay allowed).
+$refreshSource = Join-Path $repo 'tools\ai\refresh-dash.ps1'
+$refreshTracked = Join-Path $main 'tools\ai\refresh-dash.ps1'
+$refreshUntracked = Join-Path $main 'artifacts\board\refresh-dash.ps1'
+if (Test-Path -LiteralPath $refreshSource) {
+    foreach ($copy in $refreshTracked, $refreshUntracked) {
+        New-Item -ItemType Directory -Force (Split-Path -Parent $copy) | Out-Null
+        Copy-Item -LiteralPath $refreshSource -Destination $copy
+    }
+}
+
 # tool, tool_input, cwd, expected, label[, CLAUDE_PROJECT_DIR (default $main)[, environment overrides[, stdout regex]]]
 $warned = 'additionalContext'
 $writeCases = @(
     @('Write', @{ file_path = "$main\src\x.cs" }, $wt, 2, 'Write into the main checkout'),
+    @('PowerShell', @{ command = "pwsh -File '$refreshTracked' -Sp '$main\artifacts\board'" }, $main, 0, 'a subagent may run the tracked refresh-dash.ps1 from the main checkout (#4614)'),
     @('Write', @{ file_path = "$wt\src\x.cs" }, $main, 0, 'Write into a worktree'),
     @('Edit', @{ file_path = "$($main.Replace('\', '/'))/src/x.cs" }, $wt, 2, 'Edit with forward slashes into the main checkout'),
     @('Edit', @{ file_path = "$($main.ToUpperInvariant())\SRC\X.CS" }, $wt, 2, 'Edit into the main checkout with different case'),
@@ -1432,7 +1447,13 @@ $orchestratorCases = @(
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.UrlTestsSegment)'" }, $main, $null, 0,'main session (#3896): a URL with a /tests/ segment is not a repository path: allowed'),
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.UrlTestsSegment)' -Sp '$main\tests\x'" }, $main, $null, 2, 'main session (#3896): the same script with -Sp under tests/: denied'),
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.TestsViaVariable)'" }, $main, $null, 2, 'main session (#3896): a write to tests/ through a variable, next to a URL: denied'),
-    @('PowerShell', @{ command = "Invoke-RestMethod -Uri 'https://example.com/tests/data.json' | Set-Content '$main\artifacts\data.json'" }, $main, $null, 0, 'main session (#3896): a URL with a /tests/ segment in a command is not a repository path: allowed')
+    @('PowerShell', @{ command = "Invoke-RestMethod -Uri 'https://example.com/tests/data.json' | Set-Content '$main\artifacts\data.json'" }, $main, $null, 0, 'main session (#3896): a URL with a /tests/ segment in a command is not a repository path: allowed'),
+    # #4614: the board refresh has a sanctioned route, for the orchestrator and for subagents.
+    @('PowerShell', @{ command = "pwsh -File '$refreshTracked' -Sp '$main\artifacts\board'" }, $main, $null, 0, 'main session (#4614): the tracked refresh-dash.ps1 with -Sp under artifacts/: allowed'),
+    @('PowerShell', @{ command = "pwsh -File '$refreshTracked' -Sp '$outside\scratchpad'" }, $main, $null, 0, 'main session (#4614): the tracked refresh-dash.ps1 with -Sp in the scratchpad: allowed'),
+    @('PowerShell', @{ command = "pwsh -File '$refreshTracked' -Sp '$main\artifacts\board'" }, $main, 'a1b2', 0, 'site-steward (#4614): the tracked refresh-dash.ps1 with -Sp under artifacts/: allowed', 'site-steward'),
+    @('PowerShell', @{ command = "pwsh -File '$refreshTracked' -Sp '$outside\scratchpad'" }, $main, 'a1b2', 0, 'ungoverned subagent (#4614): the tracked refresh-dash.ps1 with -Sp in the scratchpad: allowed', 'general-purpose'),
+    @('PowerShell', @{ command = "pwsh -File '$refreshUntracked' -Sp '$main\artifacts\board'" }, $main, $null, 0, 'main session (#4614): the text of refresh-dash.ps1 is allowed even where no path sanctions it')
 ) + @(
     # The real parameter-driven repository tools that never name src/ or tests/ keep running (review of PR #3236).
     foreach ($realTool in 'tools\ai\priority\collect-issues.ps1', 'tools\ai\board\build-board-stats.ps1', 'tools\ai\board\reconcile-board.ps1', '.github\scripts\link-health-report.ps1', '.github\scripts\sonar-issues.ps1', '.github\scripts\crap-gate-selftest.ps1', 'tools\ai\priority\Test-Priority.ps1') {
@@ -2343,6 +2364,68 @@ exit 1
         }
         $json = if ($toolInput.command -eq 'not json') { 'not json' } else { $payload | ConvertTo-Json -Compress }
         Invoke-HookCase $orchestrator $json $expected $label
+    }
+
+    # #4614: the guards sanction the tracked script by path and do not read its -Sp, so the script itself refuses an
+    # output folder outside artifacts/ and the temp root. Every case is refused before any download.
+    # PowerShell wraps the refusal message with colour codes and `|` gutters; drop them before matching.
+    $errorGutter = '\x1b\[[0-9;]*m|\|'
+    $refreshLink = Join-Path $main 'artifacts\refresh-link'
+    $refreshLinkTarget = Join-Path $main 'refresh-link-target'
+    New-Item -ItemType Directory -Force (Split-Path -Parent $refreshLink), $refreshLinkTarget | Out-Null
+    New-Item -ItemType $(if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }) -Path $refreshLink -Target $refreshLinkTarget | Out-Null
+    $refreshOffRoot = Join-Path ([IO.Path]::GetPathRoot($repo)) "encina-refresh-refused-$PID"
+    foreach ($refusal in @(
+            @((Join-Path $main 'src\board'), (Join-Path $main 'src\board'), 'under src/'),
+            @((Join-Path $main 'board'), (Join-Path $main 'board'), 'in the repository outside artifacts/, although the repository is under the temp root'),
+            @((Join-Path $main 'artifacts\..\tests\board'), (Join-Path $main 'tests\board'), 'leaving artifacts/ with ..'),
+            @((Join-Path $refreshLink 'board'), (Join-Path $refreshLinkTarget 'board'), 'through a junction under artifacts/'),
+            @($refreshOffRoot, $refreshOffRoot, 'outside the repository and the temp root'))) {
+        $given, $wouldCreate, $what = $refusal
+        $output = (Get-FlatOutput (& pwsh -NoProfile -File $refreshTracked -Sp $given 2>&1)) -replace $errorGutter, ' ' -replace '\s+', ' '
+        $code = $LASTEXITCODE
+        $script:total++
+        if ($code -ne 0 -and $output -match 'refresh-dash: .*nothing was written' -and -not (Test-Path -LiteralPath $wouldCreate)) { "PASS refresh-dash.ps1 (#4614): -Sp $what is refused and nothing is written" }
+        else { $script:failed++; "FAIL refresh-dash.ps1 (#4614): -Sp $what was not refused (exit $code): $output" }
+    }
+    # A hard-linked output file and an artifacts/ that is itself a junction are refused too.
+    $refreshHard = Join-Path $main 'artifacts\refresh-hard'
+    $refreshVictim = Join-Path $refreshLinkTarget 'victim.json'
+    New-Item -ItemType Directory -Force $refreshHard | Out-Null
+    Set-Content -LiteralPath $refreshVictim -Value 'keep'
+    New-Item -ItemType HardLink -Path (Join-Path $refreshHard 'coverage.json') -Target $refreshVictim | Out-Null
+    $output = (Get-FlatOutput (& pwsh -NoProfile -File $refreshTracked -Sp $refreshHard 2>&1)) -replace $errorGutter, ' ' -replace '\s+', ' '
+    $code = $LASTEXITCODE
+    $script:total++
+    if ($code -ne 0 -and $output -match 'refresh-dash: .*nothing was written' -and (Get-Content -LiteralPath $refreshVictim -Raw).Trim() -eq 'keep') { 'PASS refresh-dash.ps1 (#4614): a hard-linked output file is refused' }
+    else { $script:failed++; "FAIL refresh-dash.ps1 (#4614): a hard-linked output file was not refused (exit $code): $output" }
+
+    $refreshJunctionRepo = Join-Path $work 'refresh-junction-repo'
+    $refreshJunctionScript = Join-Path $refreshJunctionRepo 'tools\ai\refresh-dash.ps1'
+    New-Item -ItemType Directory -Force (Split-Path -Parent $refreshJunctionScript) | Out-Null
+    if (Test-Path -LiteralPath $refreshTracked) { Copy-Item -LiteralPath $refreshTracked -Destination $refreshJunctionScript }
+    New-Item -ItemType $(if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }) -Path (Join-Path $refreshJunctionRepo 'artifacts') -Target $refreshLinkTarget | Out-Null
+    $output = (Get-FlatOutput (& pwsh -NoProfile -File $refreshJunctionScript -Sp (Join-Path $refreshJunctionRepo 'artifacts\board') 2>&1)) -replace $errorGutter, ' ' -replace '\s+', ' '
+    $code = $LASTEXITCODE
+    $script:total++
+    if ($code -ne 0 -and $output -match 'refresh-dash: .*nothing was written' -and -not (Test-Path -LiteralPath (Join-Path $refreshLinkTarget 'board'))) { 'PASS refresh-dash.ps1 (#4614): an artifacts/ that is a junction is refused' }
+    else { $script:failed++; "FAIL refresh-dash.ps1 (#4614): an artifacts/ junction was not refused (exit $code): $output" }
+    Remove-Item -LiteralPath (Join-Path $refreshJunctionRepo 'artifacts') -Force
+    Remove-Item -LiteralPath $refreshLink -Force
+
+    # An accepted -Sp, offline: a function stands in for Invoke-RestMethod, and the four snapshots land in -Sp.
+    $refreshStub = Join-Path $work 'refresh-stub.ps1'
+    Set-Content -LiteralPath $refreshStub -Value @'
+function Invoke-RestMethod { [pscustomobject]@{ timestamp = '2026-01-02T03:04:05Z'; overall = [pscustomobject]@{ coverage = 1 }; packages = @(); modules = @() } }
+& $args[0] -Sp $args[1]
+'@
+    foreach ($accepted in @((Join-Path $main 'artifacts\refresh-out'), (Join-Path $outside 'refresh-out'))) {
+        $output = Get-FlatOutput (& pwsh -NoProfile -File $refreshStub $refreshTracked $accepted 2>&1)
+        $code = $LASTEXITCODE
+        $written = @('benchmarks.json', 'coverage.json', 'loadtests.json', 'mutations.json' | Where-Object { Test-Path -LiteralPath (Join-Path $accepted $_) })
+        $script:total++
+        if ($code -eq 0 -and $written.Count -eq 4) { "PASS refresh-dash.ps1 (#4614): writes the four snapshots into $(Split-Path -Leaf (Split-Path -Parent $accepted))\refresh-out" }
+        else { $script:failed++; "FAIL refresh-dash.ps1 (#4614): accepted -Sp '$accepted' wrote $($written.Count) of 4 files (exit $code): $output" }
     }
 
     # #2892 value cap: each 26-level doubling chain to a src/ target must be judged UNRESOLVED (the message says the
@@ -6325,6 +6408,7 @@ The fluent builder chain described in the documentation is fictional. The parame
             @('Read', @{ file_path = (Join-Path $repo 'AGENTS.md') }, 'Read of AGENTS.md (231 lines)'),
             @('Edit', @{ file_path = (Join-Path $orchMemory 'MEMORY.md'); old_string = 'a'; new_string = 'b' }, 'Edit in the memory dir'),
             @('Write', @{ file_path = (Join-Path ([IO.Path]::GetTempPath()) 'claude\scratch\note.txt'); content = 'x' }, 'Write in the scratchpad root'),
+            @('PowerShell', @{ command = "pwsh -File '$(Join-Path $repo 'tools\ai\refresh-dash.ps1')' -Sp '$(Join-Path $repo 'artifacts\board')'" }, 'the tracked refresh-dash.ps1 (#4614)'),
             @('PowerShell', @{ command = 'gh issue view 1 --repo dlrivada/Encina --comments' }, 'gh issue view'),
             @('PowerShell', @{ command = 'gh pr checks 1' }, 'gh pr checks'),
             @('PowerShell', @{ command = 'gh pr list --state open' }, 'gh pr list'),
