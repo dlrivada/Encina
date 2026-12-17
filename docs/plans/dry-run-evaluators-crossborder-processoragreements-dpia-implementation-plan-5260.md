@@ -33,15 +33,18 @@
 
 1. **No check on the response.** Unlike Retention and Anonymization (batch 2), all three behaviors decide before `nextStep()` and do nothing with the response (CrossBorderTransfer 249, ProcessorAgreements 233, DPIA 243 only call the handler). A dry-run that never calls the handler loses nothing: no finding of this batch is "answerable only after the handler", and no `Indeterminate` is used for that reason.
 2. **The tenant ProcessorAgreements reads is the ambient one, not the `context` argument.** `EvaluateAsync` receives an `IRequestContext`, but `DefaultDPAService` reads `IRequestContextAccessor.RequestContext`. In production they are the same object (the dispatcher seeds the accessor, `IRequestContextAccessor.cs` lines 16-21); in a dry-run they can differ. The only supported way to set the ambient context is `IRequestContextScopeFactory` (`src/Encina/Identity/IRequestContextScopeFactory.cs`); the accessor setter is host infrastructure and refuses an identity or origin change. Dilemma D2.
-3. **A failing collaborator.** The CrossBorderTransfer behavior lets an exception escape; ProcessorAgreements and DPIA turn it into `*.store_error` in Block; a `Left` of a collaborator is returned by all three. #3112 returns an evaluator `Left` unchanged and turns an exception into `evaluator_failed`. Dilemma D3.
+3. **A failing collaborator.** The CrossBorderTransfer behavior lets an exception escape; ProcessorAgreements and DPIA turn it into `*.store_error` in Block; a `Left` of a collaborator is returned by all three. #3112 returns an evaluator `Left` unchanged and turns an exception into `evaluator_failed`. The `Left` is Dilemma D3, the exception the Trivial entry T5.
 4. **Reading through the services' caches** versus the issue's own sentence "A dry-run must read current state" (its caching row). Dilemma D4.
 5. **The DPIA read is not tenant scoped**, so the assessment of another tenant can decide (#3135, #3398). The evaluator changes nothing and inherits it. Dilemma D5.
 6. **The pipeline-built `TransferRequest` carries inputs nobody uses.** `TenantId` and `ModuleId` are set by the behavior (lines 189-190) and read by no default service (`DefaultTransferValidator.cs`, `DefaultApprovedTransferService.cs`, `DefaultTIAService.cs` and `DefaultSCCService.cs` only copy them into read models), and `ProcessorId` is never set, so the SCC step of the validator (`DefaultTransferValidator.cs` lines 181-184) cannot run through the pipeline. The evaluator mirrors the behavior; the gap is the follow-up issue file in Next Steps (the route lookups are #3395).
 7. **Documentation drift.** The XML docs of `RequiresProcessorAttribute` say a missing processor returns `processor.not_found`, but the behavior never calls `IProcessorService` (#4920 is open); the evaluator follows the code.
+8. **The documented `ProcessorId` example is always denied.** The XML-doc example `[RequiresProcessor(ProcessorId = "stripe-payments")]` (`ProcessorValidationPipelineBehavior.cs` line 64 and the attribute docs) is not a `Guid`, and the behavior requires one (lines 151-159), so it returns `processor.invalid_processor_reference`. The evaluator reports `WouldDeny` with that code for it, as the behavior does.
+9. **Two separate reads.** `HasValidDPAAsync` and `ValidateDPAAsync` are two independent calls, each reading (and filling) the cache and the store (`DefaultDPAService.cs` lines 406-431 and 439-464). The state can change between them, so after a `false` the detailed result can look valid and the behavior returns the generic `processor.validation_failed` (lines 337-340). The evaluator makes the same two calls in the same order and maps them with the same requirement code, so the report equals the behavior's answer for the same two reads; it does not take a snapshot.
+10. **`TransferRequest` inputs.** `TenantId` and `ModuleId` set by the CrossBorderTransfer behavior and read by no default service, and a `ProcessorId` that is never set, are tracked separately (the issue number is given by the orchestrator); this plan changes none of it.
 
 Dilemma D1: How the dry-run reuses policy code (inherited from Design Choice 1 of #3112, still pending the maintainer; this plan does not decide it).
 Dilemma D2: Which tenant the ProcessorAgreements evaluator evaluates under: the `context` argument, the ambient one, or both compared.
-Dilemma D3: How an evaluator reports a failing collaborator (a `Left` or an exception): as findings, or as the `Left` of #3112.
+Dilemma D3: What an evaluator does with a `Left` returned by a module service (a finding, or the `Left` unchanged as #3112 says); answered once for #5234, #5235, #5260 and #5272.
 Dilemma D4: Whether the evaluators may read through the services' caches, against "a dry-run must read current state".
 Dilemma D5: Whether the DPIA evaluator mirrors the behavior's unscoped assessment read.
 
@@ -100,16 +103,16 @@ Dilemma D5: Whether the DPIA evaluator mirrors the behavior's unscoped assessmen
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) A `Left` of a collaborator is a `WouldDeny` finding carrying the `Left`'s own code (`encina.unknown` when it has none), as the behavior returns that error; a thrown exception (not `OperationCanceledException`, which propagates) is an `Indeterminate` finding `<prefix>.dry_run.collaborator_threw` with the exception type name; the evaluator never returns a `Left` of its own** | The report keeps the findings of every other module when one store is down; the same shape as batch 2 (its Dilemma D6, recommended option A); a `tenant_required` refusal is a deterministic denial and reads as one | The evaluator turns a module error into a finding, which #3112 does not require; a store outage reads as a denial, not as unknown |
-| **B) A `Left` is an `Indeterminate` finding with the `Left`'s own code; an exception as in A** | Fail closed and says the answer is unknown, not denied; the choice of batch 1 | Diverges from the behavior, which denies with that error; a deterministic refusal such as `processor.tenant_required` reads as unknown |
-| **C) Return the `Left` unchanged and let an exception reach the service** | What #3112 register row C1 states for an evaluator `Left`; no new code | One failing store turns the whole run into a `Left` and no report is produced; the generic `evaluator_failed` code replaces the module-specific one |
+| **A) A finding: `WouldDeny` with the `Left`'s own code (`encina.unknown` when it has none), as the behavior returns that error (CrossBorderTransfer 210-215, ProcessorAgreements 221-224 and 265-269, DPIA 266-276)** | The report still carries the findings of every other control and module; the code names the failure; the same shape as every other denial of the catalogue | The evaluator turns a module error into a finding, which #3112 does not require; a store outage reads as a denial |
+| **B) Return the `Left` from `EvaluateAsync` unchanged** | What register row C1 of the #3112 plan states for an evaluator `Left` ("returned unchanged"); no new outcome | The whole run becomes a `Left` and no report is produced, so one store outage hides every other finding |
+| **C) `Indeterminate` with the `Left`'s own code** | Fail closed and keeps the report; says the answer is unknown, not denied | Diverges from the behavior, which denies with that error; the label is weaker than the behavior's |
 
-### Chosen Option: **A - Findings, `WouldDeny` for a `Left` and `Indeterminate` for an exception** (recommended, pending the maintainer)
+### Chosen Option: **A - `WouldDeny` finding with the `Left`'s own code** (recommended, pending the maintainer)
 
 ### Rationale
 
-- A mirrors the behavior and keeps the report complete. B wins for operators who want to tell "denied" from "could not ask" in the label (the code already tells them); C wins if the maintainer reads C1 of #3112 as the rule for every module `Left`. Both outcomes count as a denial in the #3112 report. Batches 1 and 2 differ from each other on this point (batch 1 recommends B, batch 2 A); this plan follows batch 2 because the three behaviors here also return the `Left` as the denial.
-- What changes here: under B the three evaluators change one outcome constant and the contract test compares the denial class instead of the outcome; under C the three evaluators lose their catch blocks and the codes `*.dry_run.collaborator_threw`, and the contract test asserts the unchanged `Left`.
+- This is the same Dilemma as D6 of #5235 and the matching one of #5234, answered once for #5234, #5235, #5260 and #5272. A mirrors the behavior and keeps the report complete. B wins if the maintainer reads C1 of #3112 as the rule for every module `Left` and prefers one failure signal for a broken store. C wins for operators who want to tell a policy denial from a store failure in the label (the code already does). Both outcomes count as a denial in the #3112 report.
+- What changes here: under B the three evaluators return the `Left` and the contract test asserts it unchanged; under C they change one outcome constant. A thrown exception is not part of this choice: it is the Trivial entry T5.
 
 **Class:** Dilemma
 
@@ -171,7 +174,7 @@ The issue's cross-cutting row 1 (Caching, not applicable) says: "A dry-run must 
 | T2 | Finding codes: the module's existing error code constant when the behavior returns that error (`CrossBorderTransferErrors.TransferBlockedCode`, `ProcessorAgreementErrors.DPAMissingCode` and siblings, `DPIAErrors.AssessmentRequiredCode` and siblings); a new code only for a finding with no behavior error, spelled `<prefix>.dry_run.<name>` with the module's own prefix (`crossborder.`, `processor.`, `dpia.`); the codes are read from the constants, so the split of `processor.validation_failed` (#4716) changes the constant, not the evaluator | Trivial | `CrossBorderTransferErrors.cs` lines 51-70, `ProcessorAgreementErrors.cs` lines 40-110, `DPIAErrors.cs` lines 29-56 | pending review |
 | T3 | One decisive finding per evaluated request, in the behavior's order of checks (attribute, then reference, then lookup, then outcome): each behavior is a single sequential decision, so the evaluator stops at the first denying or non-applicable check and calls only the collaborators the behavior would call in that state | Trivial | The sequential structure of the three behaviors (lines cited in the Summary) | pending review |
 | T4 | `<Module>Requirement` is `internal static`, holds a `ConcurrentDictionary<Type, ...>` attribute cache and the decision helpers, validates its arguments with `ArgumentNullException.ThrowIfNull`, and the behavior keeps its constructor and public surface, so no `new <Behavior><` site changes (counted on `origin/main`: 8, 12 and 12 sites, all in tests; `git grep "new <Behavior><" -- src tests`) | Trivial | Reference evaluator `ConsentRequirement` of #3112 phase D3; the counted sites | pending review |
-| T5 | `OperationCanceledException` from a collaborator propagates; any other exception is handled as D3 says | Trivial | `DefaultDPIAService.cs` line 505 and `DefaultTransferValidator`'s callers use `catch (Exception ex) when (ex is not OperationCanceledException)` for the same reason (`DefaultApprovedTransferService.cs` line 188); `AGENTS.md` section 3 (cancellation is not an error) | pending review |
+| T5 | `OperationCanceledException` from a collaborator propagates; any other exception thrown by a collaborator is an `Indeterminate` finding `<module>.dry_run.collaborator_threw` whose detail is the exception type name, so the failure stays visible and counts as a denial (the service of #3112 would otherwise report the generic `evaluator_failed`) | Trivial | `DefaultDPIAService.cs` line 505 and `DefaultTransferValidator`'s callers use `catch (Exception ex) when (ex is not OperationCanceledException)` for the same reason (`DefaultApprovedTransferService.cs` line 188); `AGENTS.md` section 3 (cancellation is not an error) | pending review |
 | T6 | The DPIA evaluator takes `TimeProvider` by injection (registered with `TryAddSingleton(TimeProvider.System)`, `ServiceCollectionExtensions.cs` line 115) and the CrossBorderTransfer and ProcessorAgreements evaluators read no clock | Settled | `AGENTS.md` section 3 (time comes from `TimeProvider`) | pending review |
 | T7 | Contract tests assert "reads only" with `ReceivedCalls()` on the collaborator substitutes (a bare NSubstitute returns defaults and would not fail on a write member) and compare the allow or deny class and the code with the real behavior; an `Indeterminate` counts as a denial | Trivial | `AGENTS.md` section 9 (tests execute real code); the contract-test shape of #3112 phase D3 | pending review |
 | T8 | One pull request per extraction and one per evaluator for each module, plus one for documentation; tests, manifest entries, PublicAPI lines, the changelog fragment and the four justification files land in the PR that adds the code; the registration is written by the worker, PublicAPI, manifest and changelog by `mechanical-fixer`, documentation by `docs-writer`; the XML-docs rule applies in every phase | Trivial | Issue #5260 "Alternatives Considered" 2; `AGENTS.md` sections 8, 9 and 11 | pending review |
@@ -199,7 +202,7 @@ Outcomes are `DryRunOutcome` of #3112. "Behavior" is the position the finding mi
 | `crossborder.transfer_blocked` | WouldDeny | the validator returned a blocked outcome; detail `reason=no_valid_mechanism` (the block reason text is never copied) | 219-230 |
 | the `Left`'s own code (for example `crossborder.store_error`, `encina.unknown` when it has none) | WouldDeny | the validator returned a `Left` (D3) | 210-215 |
 | `crossborder.dry_run.transfer_allowed` | WouldAllow | the outcome is allowed; detail `basis=<TransferBasis name>;tia_required=<bool>;measures=<n>;warnings=<n>` | 239-249 |
-| `crossborder.dry_run.collaborator_threw` | Indeterminate | the validator or the certification resolver threw (D3); detail is the exception type name | not in the behavior (the exception escapes) |
+| `crossborder.dry_run.collaborator_threw` | Indeterminate | the validator or the certification resolver threw (T5); detail is the exception type name | not in the behavior (the exception escapes) |
 
 **ProcessorAgreements, control `processor-agreements`** (reads `IDPAService.HasValidDPAAsync` and `ValidateDPAAsync` and the ambient tenant of `IRequestContextAccessor`)
 
@@ -214,7 +217,7 @@ Outcomes are `DryRunOutcome` of #3112. "Behavior" is the position the finding mi
 | `processor.dpa_incomplete` | WouldDeny | the DPA has missing mandatory terms | 331-334 |
 | `processor.validation_failed` | WouldDeny | the first call said `false` and the detailed result carries a DPA, no expiry and no missing term (the generic fallback) | 337-340 |
 | the `Left`'s own code (`processor.tenant_required`, `processor.store_error`, `encina.unknown`) | WouldDeny | either call returned a `Left` (D3) | 221-224, 265-269, 305-308 |
-| `processor.dry_run.collaborator_threw` | Indeterminate | either call threw (D3); the behavior returns `processor.store_error` in Block | 285-298 |
+| `processor.dry_run.collaborator_threw` | Indeterminate | either call threw (T5); the behavior returns `processor.store_error` in Block | 285-298 |
 
 **DPIA, control `dpia`** (reads `IDPIAService.GetAssessmentByRequestTypeAsync` and `TimeProvider`; the lookup key is `requestType.FullName ?? Name`)
 
@@ -226,7 +229,7 @@ Outcomes are `DryRunOutcome` of #3112. "Behavior" is the position the finding mi
 | `dpia.assessment_expired` | WouldDeny | `Approved`, `ReviewRequired` and `NextReviewAtUtc` not after `GetUtcNow()` | 230-238, 246-247 |
 | `dpia.dry_run.assessment_approved` | WouldAllow | `Approved` and not expired; detail `review_required=<bool>` | 240-243 |
 | the `Left`'s own code (`dpia.store_error`, `encina.unknown`) | WouldDeny | the lookup returned a `Left` other than not found (D3) | 266-276 |
-| `dpia.dry_run.collaborator_threw` | Indeterminate | the lookup threw (D3); the behavior returns `dpia.store_error` in Block | 279-292 |
+| `dpia.dry_run.collaborator_threw` | Indeterminate | the lookup threw (T5); the behavior returns `dpia.store_error` in Block | 279-292 |
 
 ### Phase 1: CrossBorderTransfer Evaluator (pull requests PR-1a and PR-1b)
 
@@ -540,11 +543,11 @@ REFERENCE FILES:
 | 7 | Distributed Locks | ❌ N/A | Read-only; no shared state is written |
 | 8 | Transactions | ❌ N/A | Read-only; no unit of work is opened |
 | 9 | Idempotency | ❌ N/A | Repeating a dry-run changes nothing |
-| 10 | Multi-Tenancy | ✅ Phase 2 (ProcessorAgreements tenant comparison, D2); ⏭️ Defer #3135 and #3398 (DPIA reads are not tenant scoped, inherited per D5) and the CrossBorderTransfer follow-up issue file (the `TransferRequest` tenant and module are unused) | The tenant rule of the report is enforced once by the #3112 service (a missing tenant with multi-tenancy on is a `Left`); the only tenant logic these PRs implement is the ambient-versus-context comparison of the ProcessorAgreements evaluator; the DPA reads are already scoped to the ambient tenant on `main` |
+| 10 | Multi-Tenancy | ✅ Phase 2 (ProcessorAgreements tenant comparison, D2); ⏭️ Defer #3135 and #3398 (DPIA reads are not tenant scoped, inherited per D5) and the CrossBorderTransfer `TransferRequest` inputs, tracked separately (the tenant and module are unused) | The tenant rule of the report is enforced once by the #3112 service (a missing tenant with multi-tenancy on is a `Left`); the only tenant logic these PRs implement is the ambient-versus-context comparison of the ProcessorAgreements evaluator; the DPA reads are already scoped to the ambient tenant on `main` |
 | 11 | Module Isolation | ❌ N/A | Compliance packages, not application modules; the CrossBorderTransfer evaluator passes the ambient module id to the validator as the behavior does, without enforcing anything |
 | 12 | Audit Trail | ❌ N/A | The evaluators write no audit entry and read no personal data (types, configuration, an assessment status, a DPA state, a transfer outcome); the CLI run is audited by #3112 (its Design Choice 4) |
 
-Deferred items: row 10, #3135 and #3398 (open) and the CrossBorderTransfer follow-up issue file written by the worker of this plan (Next Steps, item 3), which the orchestrator opens. No `[FEATURE]` follow-up is found inside this plan.
+Deferred items: row 10, #3135 and #3398 (open) and the CrossBorderTransfer `TransferRequest` inputs, tracked separately (Next Steps, item 3). No `[FEATURE]` follow-up is found inside this plan.
 
 ---
 
@@ -577,8 +580,8 @@ Deferred items: row 10, #3135 and #3398 (open) and the CrossBorderTransfer follo
 
 1. Link this plan from #5260 and ask the maintainer to answer Design Choices 1 to 5 when work starts; D1 is answered once on #3112 and applies here. The recommendations of D2 to D5 in the phase prompts are pending the maintainer. Tell the maintainer that D2 option A needs the #3112 helper and CLI to establish the ambient tenant through `IRequestContextScopeFactory`, and that D2 option B is a #3112 amendment decided once for every batch.
 2. Open one sub-issue per pull request under the parent #5260, grouped per module: PR-1a and PR-1b (CrossBorderTransfer), PR-2a and PR-2b (ProcessorAgreements), PR-3a and PR-3b (DPIA) and PR-4 (documentation), each with at most 15 files and 1,500 lines (insertions plus deletions) and the targets of Research; each "b" is briefed only after the contract of #3112 and its Warn-removal child are merged. One sub-issue per module is not possible because a module in one pull request exceeds the limits (Delivery order and size).
-3. Open the follow-up issue file `artifacts/issues/crossborder-transfer-request-inputs-unused.md` (a `[DEBT]`, drafted by the worker of this plan): the `TransferRequest` that `TransferBlockingPipelineBehavior` builds carries `TenantId` and `ModuleId` that no default service reads, although the `TenantId` documentation says transfer validation is scoped to the tenant, and `ProcessorId` is never set, so the SCC step cannot run through the pipeline; the route lookups themselves are #3395.
-4. Dilemma D3 changes the outcome constants of the three evaluators only; D4 and D5 are answered when PR-2b and PR-3b are briefed; D2 when PR-2b is briefed.
+3. The `TransferRequest` inputs of CrossBorderTransfer (finding 6 and 10) are tracked separately; the route lookups themselves are #3395.
+4. Dilemma D3 is answered once for #5234, #5235, #5260 and #5272 and changes the outcome constants or the return of the three evaluators only; D4 and D5 are answered when PR-2b and PR-3b are briefed; D2 when PR-2b is briefed.
 5. Unverified assumptions to settle at briefing: whether the CLI host of #2983 can run an evaluator under an ambient tenant, and how the DI tests satisfy the Marten and cache dependencies of `AddEncinaProcessorAgreements`, `AddEncinaDPIA` and `AddEncinaCrossBorderTransfer`.
 
 ---
