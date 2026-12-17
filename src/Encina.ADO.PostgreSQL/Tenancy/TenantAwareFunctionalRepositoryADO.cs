@@ -1,6 +1,7 @@
 using System.Data;
 using System.Globalization;
 using System.Reflection;
+using Encina.ADO.PostgreSQL.Repository;
 using Encina.DomainModeling;
 using Encina.DomainModeling.Auditing;
 using Encina.DomainModeling.Concurrency;
@@ -525,7 +526,7 @@ public sealed class TenantAwareFunctionalRepositoryADO<TEntity, TId> : IFunction
             await ExecuteNonQueryAsync(command, cancellationToken).ConfigureAwait(false);
             return Right<EncinaError, TEntity>(entity);
         }
-        catch (Exception ex) when (IsDuplicateKeyException(ex))
+        catch (Exception ex) when (PostgresUniqueViolation.IsUniqueViolation(ex))
         {
             var id = _mapping.GetId(entity);
             return Left<EncinaError, TEntity>(RepositoryErrors.AlreadyExists<TEntity, TId>(id));
@@ -760,7 +761,7 @@ public sealed class TenantAwareFunctionalRepositoryADO<TEntity, TId> : IFunction
 
             return Right<EncinaError, IReadOnlyList<TEntity>>(entityList);
         }
-        catch (Exception ex) when (IsDuplicateKeyException(ex))
+        catch (Exception ex) when (PostgresUniqueViolation.IsUniqueViolation(ex))
         {
             return Left<EncinaError, IReadOnlyList<TEntity>>(
                 RepositoryErrors.AlreadyExists<TEntity>("One or more entities already exist"));
@@ -1250,15 +1251,6 @@ public sealed class TenantAwareFunctionalRepositoryADO<TEntity, TId> : IFunction
             return await npgsqlReader.ReadAsync(cancellationToken).ConfigureAwait(false);
 
         return await Task.Run(reader.Read, cancellationToken).ConfigureAwait(false);
-    }
-
-    private static bool IsDuplicateKeyException(Exception ex)
-    {
-        var message = ex.Message;
-        // PostgreSQL specific duplicate key error messages
-        return message.Contains("duplicate key value violates unique constraint", StringComparison.OrdinalIgnoreCase)
-            || message.Contains("violates unique constraint", StringComparison.OrdinalIgnoreCase)
-            || message.Contains("23505", StringComparison.OrdinalIgnoreCase); // PostgreSQL error code for unique_violation
     }
 
     #endregion
