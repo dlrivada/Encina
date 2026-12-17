@@ -396,7 +396,7 @@ Erasure needs an `IDataErasureStrategy` of your own ([Custom Erasure Strategies]
 | Outcome | Result |
 |---------|--------|
 | The executor itself failed | `Left` with `dsr.erasure_failed`; no `DataErasedNotification` is published |
-| At least one field could not be erased (`FieldsFailed > 0`) | `Left` with `dsr.erasure_incomplete`. If `FieldsErased > 0`, the Article 19 `DataErasedNotification` for the erased fields is published first. The error details carry the counts `fieldsErased`, `fieldsRetained` and `fieldsFailed`, and `retentionReasons` (one `Type.Field: reason` text per retained field), never a value or an identifier. Telemetry records a failure, not a completed request |
+| At least one field could not be erased (`FieldsFailed > 0`) | `Left` with `dsr.erasure_incomplete`. If `FieldsErased > 0`, the Article 19 `DataErasedNotification` for the erased fields is published first. The error details carry the counts `fieldsErased`, `fieldsRetained` and `fieldsFailed`, and `retentionReasons` (one `Type.Field: reason` text per retained field), never a value or an identifier. `DefaultDSRService` records the request as failed (the `RequestsTotal` outcome, the request activity status and the `DSRRequestFailed` log with `dsr.erasure_incomplete`). The executor's own erasure span and its `Erasure completed` log line still use the "completed" wording and carry `FieldsFailed=N`, so read `FieldsFailed` or the `Left` code, not that line |
 | Every field erased or retained | `Right`; fields retained with a reason are a reasoned refusal, not a failure |
 
 ### Erasure Reasons (Article 17(1))
