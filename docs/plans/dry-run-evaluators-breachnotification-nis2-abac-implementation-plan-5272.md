@@ -1,72 +1,632 @@
-# WIP: Implementation Plan: Compliance Dry-Run Evaluators for BreachNotification, NIS2 and Security.ABAC
+# Implementation Plan: Compliance Dry-Run Evaluators for BreachNotification, NIS2 and Security.ABAC (Evaluators Over Policy Code Shared With the Pipeline Behaviors)
 
 > **Issue**: [#5272](https://github.com/dlrivada/Encina/issues/5272)
-> **Status**: WORK IN PROGRESS. This file holds research notes only. It is NOT a plan that follows the prompt structure and it fails check-plan. The sections of `docs/engineering/prompts/implementation-plan-prompt.md` are not written yet.
-> **Parent**: #3112 (contract, service, helper, CLI; nothing of it is on `main`: `IComplianceDryRunEvaluator`, `DryRunFinding`, `DryRunOutcome`, `ComplianceDryRunService`, `ConsentRequirement`, `ConsentDryRunEvaluator` are prerequisites, never existing types)
-> **Siblings (the reference for structure and shared answers)**: #5234 and #5235 (branches `origin/docs/plan-5234-dry-run-evaluators-gdpr-lawfulbasis-dsr` and `origin/docs/plan-5235-dry-run-evaluators-retention-anonymization-residency`)
-> **Warn-removal children**: #3091 (BreachNotification), #3094 (NIS2), #3106 and #3107 (ABAC); each evaluator mirrors the Block-only behavior and merges after its child
+> **Type**: Feature (compliance, tooling), batch 4 of 5 of the evaluators of the modules other than Consent
+> **Related**: #3112 (the dry-run contract, service, helper and CLI command; plan `docs/plans/compliance-dry-run-implementation-plan-3112.md`, nothing of it is on `main` yet), #3089 (EPIC: compliance controls are never optional) and its children #3091 (BreachNotification), #3094 (NIS2), #3106 and #3107 (Security.ABAC), #3090, #2389 (the default NIS2 MFA enforcer always passes), #1892 and #1705 (identity of the ABAC caller), #686 (applicability resolver), siblings #5234 and #5235 (merged plans in `docs/plans/`), ADR-018, ADR-054, ADR-062, SPEC-002 DEC-006
+> **Complexity**: Medium-high (three read-only evaluators over extracted decision code; the care is in what each behavior writes before, after or instead of the handler, in the side effects of ABAC obligation handlers and of the elevation gate, and in not changing what the behaviors decide)
+> **Estimated Scope**: about 1,500 lines of production code and about 5,400 lines of tests, manifests, justification files and documentation (insertions plus deletions, as the pr-size gate counts them), in seven pull requests (an extraction and an evaluator per module, and one for documentation), each at most 13 files and 1,250 lines
+>
+> **WIP (draft, remove this block before merge)**: this is the complete first draft. Not verified yet: the unread files listed below, `check-plan.ps1 -Draft` (not run), the adversarial review, the PR line estimates (they are estimates from the files read, not measured), and the file:line references of the behaviors (read on 2026-12-16 on `origin/main`, re-read when a child of #3089 merges). Unread so far: `ABACDecisionRecordFactory.cs`, `AuditStoreABACDecisionRecorder.cs` (write path), `AttributeContextBuilder.cs`, `CachingPolicyStoreDecorator.cs`, `PersistentPolicyAdministrationPoint.cs` read path (whether it reads an ambient accessor), `DefaultBreachNotificationService.RecordBreachAsync`, `DefaultNIS2ComplianceValidator.cs`, the existing unit tests of the three behaviors.
 
-## WIP: what is missing
+---
 
-1. All prompt sections: Summary, Design Choices (Dilemmas and register), Implementation Phases with Tasks and Prompt blocks, Research tables, Event ID Allocation (none: no logging, claim no EventId), Pull Request Split (`PR | Files | Lines`, every file backticked), Coverage Targets (`Current targets` lines copied from `.github/coverage-manifest/<Package>.json`, not yet read), New types and New files lines, Combined prompt, 12-function matrix, Prerequisites, Next Steps.
-2. Not yet read: `ABACDecisionRecordFactory`, `AuditStoreABACDecisionRecorder` lines 90-130, `IAttributeProvider`/`DefaultAttributeProvider`, `AttributeContextBuilder`, `CachingPolicyStoreDecorator` (cache semantics), `RequirePolicyAttribute`, `IBreachNotificationService.RecordBreachAsync` internals, `DefaultNIS2ComplianceValidator`, the three coverage manifests, the three `.csproj` InternalsVisibleTo lists, constructor-site counts (`new <Behavior><` in tests), the EventId check (`none` slot is free by construction).
-3. Not done: local-model drafts, adversarial-reviewer self-review, check-plan run, follow-up issue files (see Findings).
-4. Proposed split (to size): one extraction PR and one evaluator PR per module (six PRs) plus one documentation PR, counted as insertions plus deletions, as in #5235.
+## Summary
 
-## Notes on the behaviors (origin/main, read 2026-12-16)
+### What exists today (read on 2026-12-16, main `7fbddb273`)
 
-### BreachNotification: `BreachDetectionPipelineBehavior.cs`
+- **None of the #3112 contract exists on `main`.** `IComplianceDryRunEvaluator`, `DryRunFinding`, `DryRunOutcome`, `ComplianceDryRunReport`, `ComplianceDryRunService`, `DryRunErrorCodes`, `AddEncinaComplianceDryRun()`, `ConsentRequirement` and `ConsentDryRunEvaluator` are created by #3112 (its phases 1 and 3). This plan uses their names and shapes as written there and never redefines them. The sibling plans #5234 and #5235 are merged and are the template.
+- The three behaviors are present. All are `IPipelineBehavior<TRequest, TResponse>` registered as transient open generics with `TryAddEnumerable` in each module's `ServiceCollectionExtensions.cs` (BreachNotification line 103, NIS2 line 137, ABAC line 184), and all cache their attribute scan in a `static readonly` field of the closed generic type (`BreachDetectionPipelineBehavior.cs` line 69, `NIS2CompliancePipelineBehavior.cs` line 66, `ABACPipelineBehavior.cs` line 96). A dry-run has only a request object, so each scan must also be callable by `Type`.
+- **BreachNotification** (`BreachDetectionPipelineBehavior.cs`) **does not gate the request**: it detects after the handler. Order: step 1 `Disabled` returns the handler result (117-122); step 2 a request type without `[BreachMonitored]` returns the handler result (127-130); step 3 **the handler runs** (133); step 4 `SecurityEventFactory.Create` builds a `SecurityEvent` from the request properties `UserId`, `IpAddress`, `EntityType`/`AffectedEntityType`, `EntityId`/`AffectedEntityId`/`Id` and `context.UserId` (136, `Detection/SecurityEventFactory.cs` 44-103); step 5 `IBreachDetector.DetectAsync` (157), whose default implementation runs every `IBreachDetectionRule.EvaluateAsync` and logs, writing nothing (`DefaultBreachDetector.cs` 63-114). A detector `Left` is returned unchanged in Block (225-237); breaches are **recorded** with `IBreachNotificationService.RecordBreachAsync` (208-223, a write to the event-sourced store, its `Either` result is ignored) and then Block returns `breach.detected` (198-201); an exception during detection returns `breach.detection_failed` (243-256). `Warn` (default today, `BreachNotificationOptions.cs` line 56) returns the response and is what #3091 removes. In Block a denial therefore replaces the response **after the handler already ran**: the handler's effects are not undone. The behavior needs no tenant, principal or HTTP context (a missing `context.UserId` falls back to the request's `UserId` property or null). The four built-in rules return a breach for every event of exactly one `SecurityEventType` and read no threshold (`Detection/Rules/*.cs`), so the outcome for the built-in rules depends only on the attribute's `EventType`.
+- **NIS2** (`NIS2CompliancePipelineBehavior.cs`) works **before** the handler and has no check on the response. Order: `Disabled` (108-112); no `[RequireMFA]`, `[NIS2SupplyChainCheck]` or `[NIS2Critical]` (115-119); MFA, when the type requires it and `EnforceMFA` is on (217): `IMFAEnforcer.RequireMFAAsync` (226), a `Left` is Block and returns `nis2.mfa_required`, not the enforcer's own error (237-243); then the suppliers in attribute order, stopping at the first failure (254-263): `ISupplyChainSecurityValidator.ValidateSupplierForOperationAsync` (276), a validator `Left` is returned unchanged (281-285), `false` is `nis2.supply_chain_blocked` (293-295); `[NIS2Critical]` only logs and tags (325-336); an exception from a check, except cancellation, returns `nis2.check_failed` (139-146, 355-371); then the handler (149). It **writes**: counters (`MFAChecksTotal`, `SupplyChainChecksTotal`, pipeline metrics, 223, 272, 399-411), an activity (122) and a fire-and-forget `IOperationAuditStore.RecordAsync` entry with the context's `UserId` and `TenantId` (347, 367, 392, 452-484). The default collaborators write nothing: `DefaultSupplyChainSecurityValidator.cs` lines 144-160 read the options (no cache) and `DefaultMFAEnforcer.cs` lines 33-37 always return `Right` (open issue #2389). It reads no tenant, principal or HTTP context itself.
+- **Security.ABAC** (`ABACPipelineBehavior.cs`) is the policy enforcement point and also works **before** the handler: decide (never calls the handler), record (write-ahead), then enforce (166-216). Order: `Disabled` (173-176, removed by #3106); no `[RequirePolicy]`/`[RequireCondition]` (179-182); the caller must be authenticated or the request is denied with `encina.authorization.unauthenticated` before any attribute is read (237-241, 486-503); attributes from `IAttributeProvider` (subject, resource, environment, 507-535, application code, scoped); the required policies one by one through `IPolicyDecisionPoint.EvaluatePolicyAsync` and the conditions through `EELCompiler` (`Enforcement/ABACRequirementEvaluator.cs` 113-298, already internal and shared); on **Permit** the mandatory obligations run through `ObligationExecutor` and a failed or missing handler denies (312-352, `ObligationExecutor.cs` 91-147), then advice, best effort (343-349); on **Deny** the obligations and the advice run too but a failure is only logged (356-414), then the **elevation gate** `IAccessElevationGate.TryElevateAsync` is offered an overridable denial (382, 418-438; the default `NoAccessElevationGate` keeps every denial, `ServiceCollectionExtensions.cs` line 146) and a grant lets the request proceed as `DeniedElevated`; an Indeterminate verdict or an exception denies in every mode (446-478); `Warn` (removed by #3107) lets a definite denial through (374, 551). Then the **decision record** is written through `IABACDecisionRecorder.RecordAsync` before the handler runs (645-741); with `FailureMode = FailClosed` (the default, `DecisionAudit/ABACDecisionAuditOptions.cs` line 47) a Permit whose record cannot be written is denied with `abac.decision_audit_failed`, and a denial stays denied (743-761). #3106 makes the audit always on. It also writes counters and spans (`ABACDiagnostics`) and the health state. The module reads no tenant (a `git grep` of `src/Encina.Security.ABAC` for tenant finds only decision-audit reader errors); `IAttributeProvider` implementations may.
+- The children of #3089 (#3091, #3094, #3106, #3107) delete the enum, the property and the `Warn` and `Disabled` branches and keep Block (their Expected Behavior sections; #3094 also removes `EnforceMFA` and `EnforceEncryption`; #3106 also removes `DecisionAudit.Enabled`; #3107 is blocked by #3106). This plan is written for the Block-only behaviors: it mirrors the Block branch, and each module's pull requests merge after its children.
 
-- Control id proposal `breach-notification` (issue snippet). Trigger: `[BreachMonitored(EventType)]` on the request class (`BreachMonitoredAttribute.cs`, default `SecurityEventType.Custom`), scanned once per closed generic type (line 69, 266-278).
-- **It does not gate the request.** Order: `Disabled` returns the handler result (117-122); no attribute returns the handler result (127-130); **the handler runs first** (133); then `SecurityEventFactory.Create` (136, `Detection/SecurityEventFactory.cs` 44-74) and `IBreachDetector.DetectAsync` (157). In `Block` mode a detection returns `Left(BreachNotificationErrors.BreachDetected)` (200-201) AFTER the handler already ran: its effects are not undone and only the response is replaced. `Warn` returns the response (205); Warn is what #3091 removes (default `EnforcementMode = Warn`, `BreachNotificationOptions.cs` 56).
-- Order of decisions: detector `Left` is Block: returns the error (225-237); breaches present: log, **record each** with `IBreachNotificationService.RecordBreachAsync` (208-223, a write to the event-sourced store, with `estimatedAffectedSubjects: 0`), then Block returns `breach.detected` (200); an exception from detection is Block: `breach.detection_failed` (243-256). The record is written even when the request is then blocked.
-- What the evaluator must not do: `RecordBreachAsync`, `IBreachNotifier`, the handler. It may call `IBreachDetector.DetectAsync` (read-only in `DefaultBreachDetector.cs` 63-114: runs every `IBreachDetectionRule.EvaluateAsync`, logs, writes nothing) with a `SecurityEvent` from the same factory (needs the factory callable by `Type`/object: today `Create<TRequest>`; extraction needed). Custom rules are application code and may have effects: state it as a caveat.
-- Findings the evaluator can answer: no attribute: NotApplicable; detector `Left`: WouldDeny (`breach.detection_failed` or the `Left`'s code); detection with no breach: WouldAllow; breaches: WouldDeny `breach.detected` with the rule NAMES in the detail (rule names are constants of the rule, not data), count only otherwise. But the check is on the handler OUTCOME ordering: the evaluator cannot say the handler ran; WouldDeny here means "the response would be replaced by an error after the handler ran". The report must say so in the code or detail (`breach.dry_run.denial_after_handler`), because a dry-run never runs the handler and a caller reading `WouldDeny` might think nothing happens before.
-- The security event depends on the request properties (`UserId`, `IpAddress`, `EntityType`/`AffectedEntityType`, `EntityId`/`AffectedEntityId`/`Id`, `SecurityEventFactory.cs` 76-103) and `context.UserId` (57). Without an authenticated caller `UserId` falls back to the request property or null; no HTTP context, tenant or principal is required. The `SecurityEvent` `Id` is a fresh GUID and `OccurredAtUtc` comes from `TimeProvider` (62-73).
-- Built-in rules decide purely on the attribute's `EventType` (`UnauthorizedAccessRule`, `MassDataExfiltrationRule`, `PrivilegeEscalationRule`, `AnomalousQueryPatternRule` each return a breach for exactly one event type and never read the thresholds `UnauthorizedAccessThreshold`, `DataExfiltrationThresholdMB`, `AnomalousQueryThreshold` of `BreachNotificationOptions`). So a request decorated with those event types is "a breach" on EVERY call in Block mode. This is a module finding (the thresholds are dead options); search for an existing issue before filing.
-- Dilemma candidate (BreachNotification): whether a denial after the handler is `WouldDeny` or `Indeterminate`; recommendation to decide while writing (the behavior denies, so `WouldDeny` with the explicit code mirrors it).
+### What this plan delivers
 
-### NIS2: `NIS2CompliancePipelineBehavior.cs`
+- Per module, in the module's own package and no new project: an `internal static` requirement class holding the decision code extracted from the behavior (the attribute scan by `Type`, the static decisions, the shared helpers) that the behavior and the evaluator both call, and a `public sealed` evaluator implementing `IComplianceDryRunEvaluator`, registered scoped with `TryAddEnumerable`. Controls: `breach-notification`, `nis2-compliance`, `abac`.
+- A contract test per module proving that the behavior and the evaluator decide equally for the same inputs and that the evaluator writes nothing: the substitutes of `RecordBreachAsync`, `IOperationAuditStore.RecordAsync`, `IABACDecisionRecorder.RecordAsync`, `IAccessElevationGate.TryElevateAsync` and `IObligationHandler.HandleAsync` receive no call.
+- A finding catalogue per module (below). Every finding code is listed there. A finding carries an outcome, a code, a category and a constant detail (a count, an attribute or type name, a supplier identifier from the attribute), never `EncinaError.Message`, a subject id, a user id, a tenant id or a claim value.
+- Not delivered: the contract, service, helper and CLI command (#3112), the removal of any `Warn` or `Disabled` mode (#3091, #3094, #3106, #3107), the evaluators of the other modules (batches 1, 2, 3 and 5), and the fix of the defects found below, which are being verified separately.
+- Affected packages: `Encina.Compliance.BreachNotification`, `Encina.Compliance.NIS2`, `Encina.Security.ABAC`. Provider category: none (the evaluators read through each module's own abstractions and add no provider-specific code, so the 10-provider database rule of AGENTS.md section 5 does not apply).
 
-- Control id proposal `nis2`. Triggers: `[RequireMFA]`, `[NIS2SupplyChainCheck(supplierId)]` (AllowMultiple), `[NIS2Critical]` on the request class (`NIS2AttributeInfo.FromType`, `NIS2AttributeInfo.cs` 45-66, cached at line 66 of the behavior). Pre-handler: all checks run BEFORE the handler (lines 130-149); there is no check on the response.
-- Order: `Disabled` (108-112); no attribute (115-119); then (a) MFA when `RequiresMFA && EnforceMFA` (217): `IMFAEnforcer.RequireMFAAsync(request, context, ct)` (226), a `Left` is Block: returns `nis2.mfa_required`, NOT the enforcer's own error (237-243); (b) supplier checks in attribute order, stopping at the first failure (254-263): `ISupplyChainSecurityValidator.ValidateSupplierForOperationAsync(supplierId)` (276): a validator `Left` is returned unchanged (281-285), `false` is `nis2.supply_chain_blocked` (293-295); (c) `[NIS2Critical]` only logs and tags (325-336); an exception from a check, except cancellation, is Block `nis2.check_failed` (139-146, 355-371); then handler (149).
-- Writes of the behavior (the evaluator must not make them): counters `MFAChecksTotal`, `SupplyChainChecksTotal`, pipeline metrics, an activity (122-128, 223, 272, 399-411), and a fire-and-forget **`IOperationAuditStore.RecordAsync` audit entry** (347, 367, 392, 452-484; `Action = "NIS2ComplianceCheck"`, with `UserId`/`TenantId` of the context, `DateTimeOffset.UtcNow` at 420 which breaks the TimeProvider rule: check for an issue). The evaluator calls neither the audit store nor the diagnostics; the built-in collaborators write nothing (`DefaultSupplyChainSecurityValidator.cs` 144-160 reads options only, no cache; `DefaultMFAEnforcer.cs` 33-37 returns `Right(Unit)` always).
-- Without HTTP context, tenant or principal: the behavior reads none of them; the default collaborators ignore the context; a custom `IMFAEnforcer` reads the context passed in (so under a CLI/helper context a custom enforcer answers for that identity: inherited from #3112 Design Choice 3).
-- Dry-run caveats: `EnforceMFA = false` skips MFA today (#3094 removes it; the evaluator mirrors the post-#3094 behavior). `NIS2AttributeInfo.FromType` throws `ArgumentException` for a duplicated supplier id (`ToDictionary` with `OrdinalIgnoreCase`, lines 52-55, while `AllowMultiple = true`): in the behavior the static field initializer fails (TypeInitializationException on every request of that type); the evaluator must catch and report `nis2.dry_run.attribute_resolution_failed` as Indeterminate.
-- Collaborator exception: behavior denies with `nis2.check_failed`; evaluator uses the shared Trivial finding `nis2.dry_run.collaborator_threw` (Indeterminate; cancellation propagates).
-- Caching row: the behavior's collaborators read no cache by default (`ComplianceCacheTTL` belongs to `DefaultNIS2ComplianceValidator`, not used by the behavior); a custom collaborator may cache.
+### What the evaluators see outside a request
 
-### Security.ABAC: `ABACPipelineBehavior.cs`
+- **Principal.** The evaluators read the `IRequestContext` that #3112 passes in, as the behaviors do. BreachNotification and NIS2 need none (the factory falls back to the request's `UserId` property). ABAC requires an authenticated `context.Identity`: an anonymous context is a `WouldDeny` with `encina.authorization.unauthenticated`, so a dry-run under an anonymous context denies every ABAC-decorated request, exactly as production does. Which identity a dry-run runs under is Design Choice 3 of #3112 (a Dilemma there, inherited here without a choice of its own: this plan changes nothing under either answer). The mechanism to establish an ambient identity or tenant is `IRequestContextScopeFactory`, never the accessor setter.
+- **Tenant.** None of the three modules reads a tenant. The `tenant_required` rule is enforced once by the service of #3112.
+- **HTTP context and region.** None is read. A custom `IMFAEnforcer`, `IAttributeProvider` or `IBreachDetectionRule` may read ambient state; it finds none when the CLI of #3112 runs the evaluator, and what it cannot answer ends as a denial or an `Indeterminate` through its own return value or the collaborator-threw finding.
 
-- Control id proposal `abac`. Triggers: `[RequirePolicy]` and `[RequireCondition]` (`ABACAttributeInfo.Resolve<TRequest>`, `ABACAttributeInfo.cs` 54-78, ordered by `Order`, inherit true; cached at line 96). It is the PEP: decide (never calls the handler), record (write-ahead), then enforce, so it runs BEFORE the handler and has no response check (lines 166-216). The handler call at 213-215 is the only step the dry-run never does.
-- Order (post-#3106/#3107 shape): no attribute: skip (179); caller: `context.Identity` must be authenticated, else deny `encina.authorization.unauthenticated` before any attribute is read (237-241, 486-503): a dry-run under an anonymous context denies EVERY request (inherited #3112 Design Choice 3); attributes: `IAttributeProvider.GetSubject/Resource/EnvironmentAttributesAsync` (507-535, application code, scoped; can call external systems); policies one by one with `IPolicyDecisionPoint.EvaluatePolicyAsync` (`ABACRequirementEvaluator.cs` 113-159), missing policy is deny `RequiredPolicyNotFound`, PDP `Left` is Indeterminate (167-171); conditions (EEL, via `EELCompiler.CompileAsync`) only when policies permit, in order, stopping at the first non-true (216-244; a compile or run error is Indeterminate); combination by `ABACRequirementCombiner.Combine`; Permit: mandatory obligations (312-352); Deny: obligations and advice then the elevation gate (356-384); Indeterminate or exception: deny in every mode, always recorded (446-478).
-- **Obligations and advice: handlers have side effects.** `ObligationExecutor.ExecuteObligationsAsync` invokes `IObligationHandler.HandleAsync` (`ObligationExecutor.cs` 91-147, 239): the handler is the application's side effect (notify, mask, log). A missing handler (no `CanHandle`) makes a mandatory Permit obligation fail, so access is denied (98-112); a failing handler denies (118-146). Advice never changes the decision (193-197) but is also executed through the same handlers (164-215). Proposal: the evaluator calls only `IObligationHandler.CanHandle(obligationId)` (read-only by contract, wrapped for exceptions) and never `HandleAsync`; Permit with an obligation that has no handler: WouldDeny `encina.authorization.abac_obligation_failed`; Permit with obligations that all have a handler: Indeterminate `abac.dry_run.obligation_handler_not_executed`; Deny with obligations: no effect on the outcome (320 vs 396-405: failures are only logged); advice: never executed and never changes an outcome, the finding detail carries its count. Dilemma: option A as proposed; option B an opt-in dry-run contract on handlers (new public member, side-effect-free precheck); option C a fifth `DryRunOutcome` in #3112.
-- **Elevation gate (break-the-glass) writes.** In Block mode a definite overridable denial is offered to `IAccessElevationGate.TryElevateAsync` (`ABACPipelineBehavior.cs` 382, 418-438; interface `src/Encina/Authorization/IAccessElevationGate.cs`), which can create an elevation (an id, recorded as `DeniedElevated`). The default `NoAccessElevationGate` keeps every denial (`ServiceCollectionExtensions.cs` 146). The evaluator never calls the gate: it reports `WouldDeny` with the denial's own code for an overridable denial, with a constant detail that the gate was not consulted; with a non-default gate the behavior may proceed where the evaluator denies (stricter, fail closed). Contract test: equal only with the default gate.
-- **Decision audit write precedes a permit.** `RecordAsync` (645-690) writes an `ABACDecisionRecord` through `IABACDecisionRecorder` before the handler; with `FailureMode = FailClosed` (default, `ABACDecisionAuditOptions.cs` 47) a Permit whose record cannot be written is denied `abac.decision_audit_failed` (753-757); a denial stays denied (745-751). #3106 makes the audit always on. The evaluator never calls the recorder, so for a Permit whose outcome is selected (`IsSelected` 692-693, `Outcomes` default `All`) it reports a second, separate finding `abac.dry_run.decision_audit_write_not_exercised` (Indeterminate) next to the access finding; a Permit is therefore a denial in the #3112 report. Dilemma: A Indeterminate (recommended; same shape as D2 of #5235); B read the public `ABACDecisionAuditHealthState.LastFailureAtUtc` as a heuristic (not conclusive); C a side-effect-free probe member on `IABACDecisionRecorder`; D a fifth outcome in #3112.
-- Caching: `PolicyCaching` (`ABACOptions.cs` 174, `CachingPolicyStoreDecorator` wraps the policy store when `PolicyCaching.Enabled` and an `ICacheProvider` exists, `ServiceCollectionExtensions.cs` 309-326): reading policies through the PDP reads through that cache. The issue's row says "A dry-run must read current state". Dilemma (as D4 of #5234): A call the PDP as the behavior does (cache included); B an uncached read, which changes a public interface. Quote the issue row.
-- Tenant: the module reads no tenant (`git grep -i tenant` finds only the decision-audit reader errors); `IAttributeProvider` implementations may.
-- Writes the evaluator must not make: `IABACDecisionRecorder.RecordAsync`, `IAccessElevationGate.TryElevateAsync`, `IObligationHandler.HandleAsync`, `ABACDiagnostics` counters (`EvaluationTotal`, `ObligationExecuted`, ...), `ABACDecisionAuditHealthState.RecordWrite*`. The PDP and the EEL compile cache write only in-memory state.
-- Registered lifetimes: PDP, PAP, `EELCompiler` singleton; `IAttributeProvider` and `ObligationExecutor` scoped; so the evaluator must be scoped (`ServiceCollectionExtensions.cs` 172-187), registered with `TryAddEnumerable(ServiceDescriptor.Scoped<IComplianceDryRunEvaluator, ABACDryRunEvaluator>())`.
-- `ABACRequirementEvaluator`, `ABACCollectedAttributes`, `ABACRequirementVerdict`, `ABACRequirementCombiner` are already `internal` shared decision code: the extraction for ABAC is the smallest of the three (the obligation, elevation and audit sequencing in the behavior, lines 291-478, is what moves).
+### Where a module does not fit the #3112 contract (findings)
 
-## Shared answers (carry over from #5234 and #5235)
+1. **BreachNotification denies after the handler.** The check exists only as a replacement of the response after the handler ran, and it writes a breach record first. A dry-run that never calls the handler can answer "what would the detector say for this request's security event" completely (that is all the behavior decides) but cannot say what the handler did. The evaluator reports `WouldDeny` with the code `breach.detected` and the constant detail `after_handler=true`, and never writes the record. Trivial finding T8, with no choice.
+2. **Rules are application code.** The detector runs every registered `IBreachDetectionRule`; the four built-in rules are pure, a custom rule may have effects the evaluator cannot see. Dilemma D6.
+3. **ABAC obligation handlers and advice have side effects.** A Permit depends on the success of mandatory obligation handlers, which the evaluator must not run. Dilemma D4.
+4. **ABAC decision record precedes a Permit.** With `FailClosed` a Permit depends on a write the evaluator must not make. Dilemma D5. The elevation gate is a write and is never consulted (Settled S7): the evaluator can therefore be stricter than the behavior under a non-default gate.
+5. **ABAC reads policies through a cache.** `PolicyCaching` (`ABACOptions.cs` line 174) wraps the policy store in `CachingPolicyStoreDecorator` (`ServiceCollectionExtensions.cs` 309-326). The issue's caching row says "A dry-run must read current state". Dilemma D3.
+6. **Generic collaborators and an `object` request.** `EvaluateAsync` receives `object`; `SecurityEventFactory.Create<TRequest>`, `IMFAEnforcer.RequireMFAAsync<TRequest>` and `IAttributeProvider.GetResourceAttributesAsync<TResource>` are generic, and `Create<object>` would name the entity type `Object` instead of the request type. The evaluator calls them with the runtime request type through a delegate cached per type (Trivial T3).
+7. **NIS2 `ToDictionary` on a duplicated supplier id.** `NIS2AttributeInfo.FromType` (`NIS2AttributeInfo.cs` lines 52-55) throws for two `[NIS2SupplyChainCheck]` with the same supplier id although `AllowMultiple = true`; the evaluator catches it and reports `nis2.dry_run.attribute_resolution_failed` as `Indeterminate`.
+8. **Defects found while reading, being verified separately** (the plan does not fix them and opens no issue for them): the `MinimumRiskLevel` of `[NIS2SupplyChainCheck]` is stored and never read; the duplicated-supplier failure above; the three threshold options of `BreachNotificationOptions` are never read by the built-in rules; `DefaultBreachDetector` turns a rule failure (`Left` or exception) into "no breach" (`DefaultBreachDetector.cs` 79-105); `DateTimeOffset.UtcNow` is used in production code (`NIS2CompliancePipelineBehavior.cs` line 420 and the four breach rules). Two smaller observations go with them: the result of `RecordBreachAsync` is ignored (`BreachDetectionPipelineBehavior.cs` 215-221) and `SecurityEventFactory.Create` runs outside the `try` (line 136), so an exception from a request property getter escapes `Handle`. The default MFA enforcer that always passes is the open issue #2389; the evaluator mirrors it (it reports `WouldAllow` for MFA when the enforcer returns `Right`).
 
-- D1 of #3112 (how the dry-run reuses policy code): record once as a Dilemma that depends on #3112, A recommended, with what changes here under A, B and C.
-- A `Left` returned by a module service: Dilemma "answered once for #5234, #5235, #5260 and #5272", same three options and recommendation as D6 of #5235 (A `WouldDeny` finding with the `Left`'s own code; B return the `Left`; C `Indeterminate`).
-- Collaborator exception: Trivial `<module>.dry_run.collaborator_threw` (Indeterminate); cancellation propagates.
-- Findings carry codes and fixed tokens only: never `EncinaError.Message`, a subject, user or tenant id, a claim value; no store write; evaluators scoped; DI test with `ValidateOnBuild`/`ValidateScopes`; control ids kebab-case from the health check names; `IRequestContextScopeFactory` is the mechanism to set an ambient context, never the accessor setter.
-- Response type resolution (T3 of #5235) is not needed here: none of the three behaviors keys on the response.
+Dilemma D1: How dry-run evaluators reuse policy code (inherited from Design Choice 1 of #3112, still pending the maintainer; this plan does not decide it).
+Dilemma D2: What an evaluator does with a `Left` returned by a module service (answered once for #5234, #5235, #5260 and #5272).
+Dilemma D3: Whether the ABAC evaluator reads policies through the policy cache, as the behavior does, or must bypass it.
+Dilemma D4: What the ABAC evaluator does with obligations and advice on a decision, whose handlers have side effects.
+Dilemma D5: What the ABAC evaluator reports for the decision record that precedes a Permit.
+Dilemma D6: Whether the BreachNotification evaluator runs the registered detection rules, which are application code.
 
-## Findings on security gates that are wrong today (check before filing; not yet filed)
+---
 
-1. NIS2 `DefaultMFAEnforcer` always passes: already issue #2389 (open). Cite it; no new issue.
-2. NIS2 `[NIS2SupplyChainCheck(MinimumRiskLevel)]` is stored in `NIS2AttributeInfo.SupplyChainRiskThresholds` but never read by the behavior (`git grep` shows no consumer); `DefaultSupplyChainSecurityValidator.ValidateSupplierForOperationAsync` blocks only `Critical` (157). The `search/issues` queries for it found only closed #414. Candidate `[BUG]`.
-3. NIS2 `NIS2AttributeInfo.FromType` throws for a duplicated supplier id although `AllowMultiple = true` (candidate `[BUG]`, search not run).
-4. BreachNotification built-in rules never read the three thresholds of `BreachNotificationOptions` and flag every call of a decorated request (candidate `[BUG]`/`[DEBT]`, search not run).
-5. BreachNotification denial happens after the handler ran (by design of the module; an effect of the handler is not rolled back): document in the plan, issue only if the maintainer wants a pre-handler check.
-6. `DateTimeOffset.UtcNow` in production code against the `TimeProvider` rule: `NIS2CompliancePipelineBehavior.cs` line 420 and the four breach rules (`DetectedAtUtc`), search not run.
-7. `DefaultBreachDetector` swallows a rule failure (`Left` or exception): the rule's failure becomes "no breach" (lines 79-105), fail open for a gate; candidate `[BUG]`, search not run.
+## Design Choices
 
-## Next step
+<details>
+<summary><strong>1. How the dry-run reuses the policy code (D1, inherited from #3112, Design Choice 1)</strong></summary>
 
-Read the remaining files of WIP item 2, copy the three manifests' targets, write the sections of the prompt in order using the #5235 plan as the template (Summary with "Where a module does not fit the #3112 contract", Design Choices with the Dilemmas above, finding catalogue per module with every code, six extraction/evaluator PRs plus one docs PR), run `check-plan.ps1 -Draft`, run the adversarial-reviewer, write the issue files under `artifacts/issues/`.
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) One evaluator per module over `<Module>` requirement code both the behavior and the evaluator call; the #3112 service runs the evaluators and never the pipeline** | No runtime dry-run branch in any behavior (the principle of #3089); a contract test can assert equal decisions; the decide step is separated from the effect steps (records, obligations, gate) that the evaluator must skip | A small extraction per module; ABAC is the largest (the decide sequence of `ABACPipelineBehavior.cs` 222-478 is interleaved with obligation, gate and log calls) |
+| **B) Run the real behaviors in a recording mode switched by a dry-run flag in the request context** | No extraction | Re-creates a runtime mode in every behavior, which #3089 removes; for these modules it cannot work: BreachNotification denies after the handler and writes a record, NIS2 writes an audit entry, ABAC writes the decision record and may call the elevation gate and the obligation handlers, so each write would need a second recording branch, and the first denial stops the chain |
+| **C) Static reading of the attributes** | No evaluation code | Reports which controls apply, never what the detector, the MFA enforcer, the supplier validator or the policies would decide |
+
+### Chosen Option: **A - Evaluators over shared policy code** (recommended, pending the maintainer)
+
+### Rationale
+
+- Same reasoning as #3112: A wins when no runtime dry-run branch may exist. Under A this plan is as written. Under B the six pull requests change: no evaluator and no requirement class; each behavior gains a recording branch around every write (`RecordBreachAsync`, the NIS2 audit entry, the ABAC record, the gate and the obligation handlers) and a way to stop before the handler, the contract tests are replaced by a test of the flag, and the `Indeterminate` findings of D4 and D5 disappear only if the recording mode runs the handlers and the write, which a dry-run must not. Under C each pull request shrinks to an attribute inventory with no collaborator call.
+- The three pull-request chains wait for the maintainer's answer on #3112 before they are briefed.
+
+**Class:** Dilemma
+
+</details>
+
+<details>
+<summary><strong>2. What an evaluator does with a Left returned by a module service (D2)</strong></summary>
+
+Answered once for #5234, #5235, #5260 and #5272 (the sibling plans carry the same Dilemma as their D6). Collaborators here: `IBreachDetector.DetectAsync`, `IMFAEnforcer.RequireMFAAsync`, `ISupplyChainSecurityValidator.ValidateSupplierForOperationAsync`, `IPolicyDecisionPoint.EvaluatePolicyAsync` (a PDP `Left` is already folded into an Indeterminate verdict by the shared `ABACRequirementEvaluator`, lines 154-158, so ABAC has no open `Left` of this kind).
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) A finding: `WouldDeny` with the `Left`'s own code (`encina.unknown` when it has none) where the behavior returns that error (the BreachNotification detector `Left`, the NIS2 supplier-validator `Left`); with the code the behavior returns where it replaces the error (NIS2 MFA returns `nis2.mfa_required`)** | The report keeps the findings of every other control and module; the code names the failure; mirrors the behavior | The evaluator turns a module error into a finding, which #3112 does not require; a store outage reads as a denial |
+| **B) Return the `Left` from `EvaluateAsync` unchanged** | What register row C1 of the #3112 plan states for an evaluator `Left` ("returned unchanged"); no new outcome | The whole run becomes a `Left` and no report is produced, so one store outage hides every other finding |
+| **C) `Indeterminate` with the `Left`'s own code** | Fail closed and keeps the report; says the answer is unknown, not denied | Diverges from the behavior, which denies with that error; the label is weaker than the behavior's |
+
+### Chosen Option: **A - `WouldDeny` with the `Left`'s own code** (recommended, pending the maintainer)
+
+### Rationale
+
+- A mirrors the behavior and keeps the report complete. B wins if the maintainer reads C1 of #3112 as the rule for every module `Left` and prefers one failure signal for a broken store. C wins for operators who want to tell a policy denial from a store failure in the label (the code already does). Both A and C count as a denial in the #3112 report.
+- What changes here: under B the two evaluators that call a collaborator returning `Left` (BreachNotification, NIS2) return it and the rows `breach.detection_failed`, the supplier-validator row and `nis2.mfa_required` of the catalogue disappear; under C the same rows keep the same codes with outcome `Indeterminate`. An exception thrown by a collaborator is independent of D2 (Trivial T6).
+
+**Class:** Dilemma
+
+</details>
+
+<details>
+<summary><strong>3. Reading policies through the cache, against "a dry-run must read current state" (D3)</strong></summary>
+
+The issue's cross-cutting row 1 (Caching, not applicable) says: "A dry-run must read current state." With `PolicyCaching.Enabled` and an `ICacheProvider`, the persistent policy store the PDP reads is wrapped in `CachingPolicyStoreDecorator` (cache-aside), so the behavior decides on a cached policy for up to the cache lifetime.
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Call the same PDP the behavior calls, cache included; the issue's sentence is read as "the evaluator adds no cache of its own"; no cache claim is made in any finding** | The dry-run answers what the behavior would answer now, including a cached policy; no change to any public interface; the contract test holds with any policy store | A dry-run can read a policy older than the cache lifetime, which is not "current state" read literally; the maintainer must confirm the reading |
+| **B) Add an uncached read to the PDP or the policy store interface for the evaluator** | Reports the stored truth | A public interface change with every custom implementer (`IPolicyStore`, `IPolicyDecisionPoint`); the dry-run can disagree with the behavior for the cache lifetime, so the contract test needs a cache reset step; a third file `CachingPolicyStoreDecorator.cs` changes |
+
+### Chosen Option: **A - The behavior's own PDP** (recommended, pending the maintainer)
+
+### Rationale
+
+- A wins when the report is meant to predict the next real request; B wins when an operator has just changed a policy and needs the stored truth, or when the issue's sentence is read literally. BreachNotification and NIS2 read no cache with their default collaborators, so only the ABAC pull request is affected.
+- What changes here: under B the ABAC evaluator pull request adds an interface member, its PublicAPI lines, guard and contract tests and the decorator change (about 150 lines and one more file); under A the issue's "writes nothing to the module's stores" is true for the stores and false only for a cache entry the decorator fills on a miss, which the contract test names.
+
+**Class:** Dilemma
+
+</details>
+
+<details>
+<summary><strong>4. What the ABAC evaluator does with obligations and advice (D4)</strong></summary>
+
+On a Permit the behavior runs every mandatory obligation through `IObligationHandler.HandleAsync` and denies when a handler is missing or fails (`ObligationExecutor.cs` 91-147); on a Deny the obligations run and a failure is only logged; advice runs on both and never changes the decision (`ObligationExecutor.cs` 164-215). A handler is application code: it may notify, mask data or write. The evaluator must not run it.
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) The evaluator calls only `IObligationHandler.CanHandle(obligationId)` (a read by its contract, an exception from it is the collaborator-threw finding) and never `HandleAsync`. Permit with an obligation no handler can handle: `WouldDeny` with `encina.authorization.abac_obligation_failed` (the behavior's own result). Permit with every obligation handled: an `Indeterminate` finding `abac.dry_run.obligation_handler_not_executed` next to the access finding. Deny: no obligation finding (a failure cannot change the outcome), the detail counts the obligations and the advice not run. Advice: never run, counted only** | Fail closed; exact where the behavior's answer is static (no handler); no side effect; no new public API | Every Permit that carries an obligation counts as a denial in the #3112 report; the operator reads the code to tell it from a real denial |
+| **B) An opt-in contract on handlers (a new member or marker interface for a side-effect-free precheck) that the evaluator calls when present** | A Permit with side-effect-free handlers becomes `WouldAllow`/`WouldDeny` exactly | A new public contract that every handler must adopt; until a handler adopts it the answer is the same as A; a security-sensitive extension point |
+| **C) A fifth `DryRunOutcome` in #3112 (for example "deferred to the handler") shown but not counted as a denial** | The report is truthful and usable as a gate | Changes the contract of #3112, which this plan must not redefine |
+
+`WouldAllow` for a Permit with handled obligations is not an option: it would be more permissive than the behavior, which denies when a handler fails (fails open).
+
+### Chosen Option: **A - `CanHandle` only, `Indeterminate` for a handled Permit obligation** (recommended, pending the maintainer)
+
+### Rationale
+
+- A follows the fail-closed rule and runs no application code with effects. B wins for deployments with many obligations where the report is used as a gate and the handlers can be made pure; C wins when #3112 grows a fifth outcome for D5 as well (the same outcome would serve both). The evaluator is written so that moving to B or C changes the outcome and one call, not the checks.
+- What changes here: under B the ABAC evaluator calls the new member and PublicAPI, guard and contract files grow (about 120 lines); under C only the outcome of two codes changes.
+
+**Class:** Dilemma
+
+</details>
+
+<details>
+<summary><strong>5. What the ABAC evaluator reports for the decision record that precedes a Permit (D5)</strong></summary>
+
+After #3106 the decision audit is always on. A Permit whose outcome is selected (`IsSelected`, `ABACPipelineBehavior.cs` 692-693: `ABACDecisionAuditOutcomes` default `All`) is enforced only after `IABACDecisionRecorder.RecordAsync` succeeded; with `FailClosed` (default) a failed write denies it with `abac.decision_audit_failed` (753-757); a denial stays denied (745-751). The evaluator must not write the record.
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) A second, separate finding `abac.dry_run.decision_audit_write_not_exercised` (`Indeterminate`) next to the access finding, for a Permit whose outcome is selected and `FailureMode` is `FailClosed`; no finding when the outcome is not selected or the mode is `BestEffort`** | Fail closed; the access decision stays exact and visible; no new API | By default every Permit counts as a denial in the #3112 report |
+| **B) Read `ABACDecisionAuditHealthState.LastFailureAtUtc` (public, read-only) and report `Indeterminate` only when a failure is unresolved, otherwise `WouldAllow`** | Most Permits become `WouldAllow` | A heuristic: "no recent failure" does not mean the next write succeeds, so it is more permissive than the behavior |
+| **C) A side-effect-free probe member on `IABACDecisionRecorder`** | An exact answer | A public interface change for every custom recorder |
+| **D) A fifth outcome in #3112 (see D4, option C)** | Truthful and usable as a gate | Changes the contract of #3112 |
+
+### Chosen Option: **A - A separate `Indeterminate` finding** (recommended, pending the maintainer)
+
+### Rationale
+
+- A is the only option that is exact and free of a new API; it is the same shape as Design Choice 2 of #5235. B wins for operators who accept a health heuristic; C wins when custom recorders are rare and an exact probe is wanted; D wins together with D4 option C. Moving to B, C or D changes one finding.
+- What changes here: under C `IABACDecisionRecorder` gets a member (PublicAPI, the default recorder, guard and contract tests, about 100 lines); under B the evaluator takes `ABACDecisionAuditHealthState` as a constructor dependency.
+
+**Class:** Dilemma
+
+</details>
+
+<details>
+<summary><strong>6. Whether the BreachNotification evaluator runs the registered detection rules (D6)</strong></summary>
+
+The decision of the module is the detector's: `IBreachDetector.DetectAsync` runs every `IBreachDetectionRule` registered in the container (`DefaultBreachDetector.cs` 63-114). The four built-in rules are pure; a custom rule (`options.AddDetectionRule<TRule>()`) is application code that may keep counters or write.
+
+### Options Considered
+
+| Option | Pros | Cons |
+|--------|------|------|
+| **A) Call `IBreachDetector.DetectAsync` exactly as the behavior does, with the same `SecurityEvent`; the finding is the detector's answer; the documentation of the evaluator states that custom rules run** | Behavior and evaluator go through the same member, including a custom detector; the contract test holds with any rules | A rule with effects runs during a dry-run; the evaluator cannot see them |
+| **B) Run only rules the evaluator knows to be pure (the four built-in types) and report `Indeterminate` (`breach.dry_run.custom_rule_not_run`) when a custom rule is registered** | No application code runs | Needs a way to list the registered rules (`IBreachDetector.GetRegisteredRulesAsync` returns names only), so a type-based allow-list is a second, fragile list; the evaluator diverges from the behavior for every application with a custom rule |
+| **C) Report the static facts only (the event type and the names of the registered rules) without evaluating** | Nothing runs | Answers none of the questions the report exists for |
+
+### Chosen Option: **A - Call the detector** (recommended, pending the maintainer)
+
+### Rationale
+
+- A wins on equality of decisions with any registered detector and on size; a rule is an evaluation of a `SecurityEvent` by contract (`IBreachDetectionRule.cs`), the same contract the behavior relies on. B wins for a deployment whose custom rules are known to have effects; C wins for a purely documentary inventory. Under B the evaluator and the PublicAPI do not change but the catalogue gains one code and the contract test an exception; under C it loses the detector dependency.
+
+**Class:** Dilemma
+
+</details>
+
+### Register of settled and trivial choices
+
+| Id | Choice | Class | Settled by | Verified |
+|----|--------|-------|------------|----------|
+| S1 | Package placement: the requirement class and the evaluator live in each module's own package and namespace; no new project and no csproj edit (the three packages already grant `InternalsVisibleTo` to `Encina.UnitTests`, `Encina.GuardTests` and `Encina.ContractTests`, read in the three `.csproj` files) | Settled | Issue #5272 "Proposed Solution" (evaluator in the module's package, registered in its `ServiceCollectionExtensions`) | |
+| S2 | Fail closed: a check that cannot be answered is `Indeterminate`, never `WouldAllow`, and an evaluator is never more permissive than its behavior; `WouldDeny` only where the behavior denies for every possible value; an evaluator that throws is turned into `Indeterminate` by the service of #3112 | Settled | `AGENTS.md` section 3 ("Compliance and security gates fail closed") | |
+| S3 | A finding carries the outcome, a code, a category and a constant detail (counts, an attribute or type name, a supplier identifier declared in the attribute); never `EncinaError.Message`, a subject id, a user id, a tenant id or a claim value | Settled | `AGENTS.md` section 3 (`EncinaError.Message` never reaches logs, tags or storage); ADR-054 settled point 2 as cited by row C4 of #3112 | |
+| S4 | Evaluators call read members only: never `IBreachNotificationService.RecordBreachAsync`, `IOperationAuditStore.RecordAsync`, `IABACDecisionRecorder.RecordAsync`, `IAccessElevationGate.TryElevateAsync`, `IObligationHandler.HandleAsync`, `IEncina.Send`, the handler, the module diagnostics counters or an activity; contract tests assert zero calls with hand-written fakes that throw on every member outside the read list | Settled | Issue #5272 "Proposed Solution" ("the evaluator writes nothing to the module's stores"); `AGENTS.md` section 9 (tests execute real code) | |
+| S5 | The evaluators mirror the Block-only behavior; each module's pull requests merge after its Warn-removal children (#3091; #3094; #3106 then #3107) because both change the same behavior file | Settled | Issue #5272 "Alternatives Considered" 3 and the child list of #3089 | |
+| S6 | Evaluators are registered scoped with `TryAddEnumerable(ServiceDescriptor.Scoped<IComplianceDryRunEvaluator, X>())` and a DI test builds the provider with `ValidateOnBuild` and `ValidateScopes`; scoped is required for ABAC (`IAttributeProvider` and `ObligationExecutor` are scoped, `ServiceCollectionExtensions.cs` lines 178 and 181) and is used for all three for one rule | Settled | `AGENTS.md` section 3 ("Registration completeness"); `ServiceCollectionExtensions.cs` of ABAC lines 172-187; `ComplianceDryRunService` is scoped in the #3112 plan phase 1 | |
+| S7 | The ABAC evaluator never calls `IAccessElevationGate.TryElevateAsync`: a grant creates an elevation (an id recorded as `DeniedElevated`), a write. For an overridable denial it reports `WouldDeny` with the denial's own code and the constant detail `elevation=not_consulted`; with a non-default gate the behavior may proceed where the evaluator denies (stricter, never more permissive) | Settled | `AGENTS.md` section 3 (fail closed); issue #5272 "Proposed Solution" (the evaluator writes nothing); `ABACPipelineBehavior.cs` lines 418-438 | |
+| T1 | Control ids `breach-notification`, `nis2-compliance` and `abac`: the suffix of the module health check names without the `encina-` prefix (`BreachNotificationHealthCheck.cs` line 43, `NIS2ComplianceHealthCheck.cs` line 39, `ABACHealthCheck.cs` line 54), as `consent` for Consent in #3112 | Trivial | The three existing health check `DefaultName` constants; the issue's own snippet `Control => "breach-notification"` | |
+| T2 | Finding codes: the module's existing error code constant when the behavior returns that error (`BreachNotificationErrors.BreachDetectedCode`, `NIS2Errors.SupplyChainBlockedCode`, `ABACErrors.AccessDeniedCode` and siblings); new codes only for findings with no behavior error, spelled `<prefix>.dry_run.<name>` with the module's own prefix (`breach.`, `nis2.`, `abac.`) | Trivial | `BreachNotificationErrors.cs` lines 29-77, `NIS2Errors.cs` lines 28-79, `ABACErrors.cs` lines 26-148 | |
+| T3 | The evaluator calls generic collaborators with the runtime request type, never `<object>`: a delegate per request type built once with `MakeGenericMethod` and cached in a `ConcurrentDictionary<Type, ...>`; the shared requirement code takes the generic call as a delegate argument so the behavior passes its own `TRequest` closure | Trivial | Same convention as C4 and C14 of the merged plan #5234 (`GDPRCompliancePipelineBehavior.cs` caches in a `ConcurrentDictionary<Type, ...>`); `SecurityEventFactory.cs` line 31 already caches per type | |
+| T4 | The requirement classes are `internal static` and hold the `Type`-keyed scan cache and the decision helpers; the behaviors keep their constructors and public surface, so no `new <Behavior><` site changes (grep on `origin/main`: BreachDetection 18, NIS2 8, ABAC 20 sites, all in tests) | Trivial | Reference evaluator `ConsentRequirement` of #3112 phase D3; `git grep "new <Behavior><" origin/main -- src tests` | |
+| T5 | One extraction pull request (no behavior change, no public API) and one evaluator pull request per module, plus one documentation pull request; tests, manifest entry, PublicAPI lines, changelog fragment and the four justification files land in the pull request that adds the code | Trivial | Issue #5272 "Alternatives Considered" 2; `AGENTS.md` sections 9 and 11; the pr-size gate counts insertions plus deletions | |
+| T6 | A collaborator that throws (not `OperationCanceledException`, which propagates) becomes an `Indeterminate` finding with code `<module>.dry_run.collaborator_threw` and the exception type name as the detail, returned in `Right`; the behaviors deny with their own code for the same exception (`breach.detection_failed`, `nis2.check_failed`, `abac.evaluation_failed`) and both outcomes count as a denial | Trivial | Merged plans #5234 (C5) and #5235; #3112 plan Summary "Fail closed"; `AGENTS.md` section 3 (cancellation propagates) | |
+| T7 | The ABAC evaluator passes a null logger to the shared `ABACRequirementEvaluator` (`NullLogger.Instance`): the report is the output and the dry-run adds no log line and no EventId | Trivial | `AGENTS.md` section 7 (a range is claimed only for `[LoggerMessage]` code); #3112 row C8 (no logging) | |
+| T8 | BreachNotification: a detected breach is reported `WouldDeny` with `breach.detected` and the constant detail `after_handler=true`; the breach record is never written, the number of breaches is the detail count | Trivial | `BreachDetectionPipelineBehavior.cs` lines 133-201 (the handler runs, the record is written, then Block returns `breach.detected`); S2 | |
+
+---
+
+## Implementation Phases
+
+### Delivery order and size
+
+The pr-size gate counts insertions plus deletions and excludes nothing, and an extraction deletes lines from the behavior (about 120 in BreachNotification, 140 in NIS2 and 300 in ABAC). Each module is therefore two pull requests: an extraction (no behavior change, no public API, so the existing behavior tests stay green and are the proof) and the evaluator. Seven pull requests, each building and passing alone. PR-1a and PR-1b merge after #3091, PR-2a and PR-2b after #3094, PR-3a and PR-3b after #3106 and #3107 (same behavior files); the module chains are independent of each other and each "b" follows its "a". The "b" pull requests also need the contract of #3112 (its phase D1, merged). PR-4 follows #3112 D5 (the guide it extends). The estimates below are from the files read, not measured: the largest is PR-3b at about 1,150 lines.
+
+| PR | Phase | Content | Files |
+|----|-------|---------|-------|
+| PR-1a | 1 | BreachNotification requirement extraction | 5 |
+| PR-1b | 1 | BreachNotification evaluator | 13 |
+| PR-2a | 2 | NIS2 requirement extraction | 4 |
+| PR-2b | 2 | NIS2 evaluator | 13 |
+| PR-3a | 3 | ABAC requirement extraction | 4 |
+| PR-3b | 3 | ABAC evaluator | 13 |
+| PR-4 | 4 | Documentation | 4 |
+
+### Finding catalogue (every code of the three evaluators)
+
+Outcomes are `DryRunOutcome` of #3112. "Behavior" is the file position the finding mirrors. A code without the `dry_run` segment already exists as a constant. Every rule that decides an outcome is here, in the phase tasks and in the phase prompts.
+
+**BreachNotification, control `breach-notification`** (reads `IBreachDetector`; never `IBreachNotificationService`, `IBreachNotifier` or the handler)
+
+| Code | Outcome | When | Behavior |
+|------|---------|------|----------|
+| `breach.dry_run.no_breach_monitored_attribute` | NotApplicable | the request type has no `[BreachMonitored]` | 127-130 |
+| `breach.detection_failed` (or the `Left`'s own code) | WouldDeny | `DetectAsync` returned `Left` (D2) | 161-164, 225-237 |
+| `breach.detected` | WouldDeny | at least one rule reported a breach; detail `breaches=<n>`, `after_handler=true` (T8) | 171-201 |
+| `breach.dry_run.no_breach_detected` | WouldAllow | no rule reported a breach | 171-174 |
+| `breach.dry_run.collaborator_threw` | Indeterminate | the detector or the event factory threw (T6); the behavior would return `breach.detection_failed` for a detector exception and let a factory exception escape | 243-256, 136 |
+
+The breach record (`RecordBreachesAsync`, 208-223) is never written and has no finding: a failure there is ignored by the behavior.
+
+**NIS2, control `nis2-compliance`** (reads `IMFAEnforcer` and `ISupplyChainSecurityValidator`; never `IOperationAuditStore`, `NIS2Diagnostics` or the handler)
+
+| Code | Outcome | When | Behavior |
+|------|---------|------|----------|
+| `nis2.dry_run.no_nis2_attribute` | NotApplicable | none of `[RequireMFA]`, `[NIS2SupplyChainCheck]`, `[NIS2Critical]` | 115-119 |
+| `nis2.dry_run.attribute_resolution_failed` | Indeterminate | `NIS2AttributeInfo.FromType` threw (duplicated supplier id); detail is the exception type name | `NIS2AttributeInfo.cs` 52-55 |
+| `nis2.mfa_required` | WouldDeny | `RequireMFAAsync` returned `Left` (the behavior returns this code, not the enforcer's, D2) | 226-243 |
+| `nis2.dry_run.mfa_satisfied` | WouldAllow | `[RequireMFA]` present and `RequireMFAAsync` returned `Right` (with the default enforcer this is always the case, #2389) | 229-231 |
+| the validator's own code (`nis2.supplier_not_found` and siblings) | WouldDeny | `ValidateSupplierForOperationAsync` returned `Left` (D2); first failing supplier only | 281-285 |
+| `nis2.supply_chain_blocked` | WouldDeny | the validator returned `false`; detail the supplier id of the attribute | 293-295 |
+| `nis2.dry_run.supplier_accepted` | WouldAllow | the validator returned `true` for a supplier; one finding per supplier checked | 288-291 |
+| `nis2.dry_run.critical_operation_noted` | WouldAllow | `[NIS2Critical]` present: the behavior only logs and tags | 325-336 |
+| `nis2.dry_run.collaborator_threw` | Indeterminate | a collaborator threw (T6); the behavior returns `nis2.check_failed` | 139-146, 355-371 |
+
+The checks stop at the first denying one, in the behavior's order (MFA, suppliers in attribute order, Critical): the evaluator makes the same calls in the same order, so it calls no collaborator in a state the pipeline never reaches. The audit entry, the counters and the activity are never produced.
+
+**Security.ABAC, control `abac`** (reads `IAttributeProvider`, `IPolicyDecisionPoint`, `EELCompiler`, the registered `IObligationHandler` list through `CanHandle` and `IOptions<ABACOptions>`; never `IABACDecisionRecorder`, `IAccessElevationGate`, `HandleAsync` or `ABACDiagnostics`)
+
+| Code | Outcome | When | Behavior |
+|------|---------|------|----------|
+| `abac.dry_run.no_abac_attribute` | NotApplicable | neither `[RequirePolicy]` nor `[RequireCondition]` | 179-182 |
+| `encina.authorization.unauthenticated` | WouldDeny | `context.Identity` is not authenticated: nothing else is evaluated | 237-241, 486-503 |
+| `encina.authorization.abac_policy_not_found` | WouldDeny | a required policy is missing or its name is blank | `ABACRequirementEvaluator.cs` 144-147, 386-405 |
+| `encina.authorization.abac_access_denied` | WouldDeny | a required policy denied (or is not applicable); detail the deciding policy id and, for an overridable denial, `elevation=not_consulted` (S7) | 356-384 |
+| `encina.authorization.abac_condition_not_met` | WouldDeny | the first failing `[RequireCondition]`; detail its index, never the expression | `ABACRequirementEvaluator.cs` 388-390 |
+| `abac.indeterminate` | WouldDeny | a PDP `Left`, a condition that does not compile or throws: the behavior denies in every mode | 446-461 |
+| `abac.dry_run.policy_permit` | WouldAllow | every requirement permits; detail `obligations=<n>`, `advice=<n>` | 312-352 |
+| `encina.authorization.abac_obligation_failed` | WouldDeny | Permit and an obligation that no registered handler `CanHandle` (D4) | 320-341, `ObligationExecutor.cs` 98-112 |
+| `abac.dry_run.obligation_handler_not_executed` | Indeterminate | Permit with obligations that all have a handler: `HandleAsync` is never run (D4) | 320-341 |
+| `abac.dry_run.decision_audit_write_not_exercised` | Indeterminate | Permit, the outcome is selected by `ABACDecisionAuditOutcomes` and `FailureMode` is `FailClosed` (D5) | 692-693, 745-757 |
+| `abac.dry_run.collaborator_threw` | Indeterminate | the attribute provider, the PDP, `CanHandle` or an expression threw (T6); the behavior returns `abac.evaluation_failed` | 264-267, 468-478 |
+
+On a Deny the obligations and advice cannot change the outcome (396-405), so there is no obligation finding; on every decision the advice is only counted. The permit finding and the two `Indeterminate` Permit findings are separate so that the access decision stays visible.
+
+### Phase 1: BreachNotification Evaluator (pull requests PR-1a and PR-1b)
+
+<details>
+<summary><strong>Tasks</strong></summary>
+
+Split: PR-1a carries tasks 1 and 3 (without the registration), its unit tests and the manifest entry; PR-1b carries the rest. The same split applies to Phases 2 and 3.
+
+1. **Create** `src/Encina.Compliance.BreachNotification/BreachDetectionRequirement.cs` (`internal static`): `Resolve(Type requestType)` returning the cached `[BreachMonitored]` info (the body of `ResolveAttributeInfo`, lines 266-278, with a `ConcurrentDictionary<Type, ...>`), and the pure mapping of a `DetectAsync` result to a small decision record (`Detected(breaches)`, `NoBreach`, `DetectionFailed(error)`), the part of `DetectAndEnforceAsync` (151-178) that does not log or record. **Modify** `src/Encina.Compliance.BreachNotification/Detection/SecurityEventFactory.cs`: add a `Type`-keyed overload `Create(object request, Type requestType, SecurityEventType eventType, string source, IRequestContext context, TimeProvider timeProvider)` that the generic method calls, so the entity type default is the request type's name, not `Object` (T3).
+2. **Create** `src/Encina.Compliance.BreachNotification/BreachNotificationDryRunEvaluator.cs` (`public sealed`, `IComplianceDryRunEvaluator`, `Control` = `"breach-notification"`, constructor `(IBreachDetector detector, TimeProvider timeProvider)` with `ArgumentNullException.ThrowIfNull`, public `const string` codes): resolves the attribute by the request's runtime type, builds the event with the `Type`-keyed factory under the context's `UserId`, calls `DetectAsync`, maps the result with the requirement class and returns the findings of the catalogue. It catches an exception from the factory or detector into `breach.dry_run.collaborator_threw` and lets `OperationCanceledException` propagate. Methods stay at or under cyclomatic complexity 6 (CRAP gate).
+3. **Modify** `BreachDetectionPipelineBehavior.cs` (the `CachedAttributeInfo` field and `DetectAndEnforceAsync` delegate to `BreachDetectionRequirement`; the handler call, the recording and the logging stay; no behavior change, the existing unit, guard and contract tests pass unchanged), `ServiceCollectionExtensions.cs` (`services.TryAddEnumerable(ServiceDescriptor.Scoped<IComplianceDryRunEvaluator, BreachNotificationDryRunEvaluator>())` next to the behavior registration, PR-1b), `PublicAPI.Unshipped.txt` and `.github/coverage-manifest/Encina.Compliance.BreachNotification.json` (per-file targets of the table in Research), the last two and the changelog fragment `changelog.d/5272-breach-notification-dry-run-evaluator.added.md` through `mechanical-fixer`.
+4. Tests: new `tests/Encina.UnitTests/Compliance/BreachNotification/BreachDetectionRequirementTests.cs` (PR-1a); new `tests/Encina.UnitTests/Compliance/BreachNotification/BreachNotificationDryRunEvaluatorTests.cs` (every code of the catalogue; each of the four built-in rules by event type; a custom rule; a detector `Left`; a throwing detector; a request without the attribute; a request whose property getter throws), added cases in `tests/Encina.UnitTests/Compliance/BreachNotification/ServiceCollectionExtensionsTests.cs` (provider built with `ValidateOnBuild` and `ValidateScopes`, the evaluator is resolved next to the service of #3112), new `tests/Encina.GuardTests/Compliance/BreachNotification/BreachNotificationDryRunEvaluatorGuardTests.cs` (null detector, null time provider, null request, null context), new `tests/Encina.ContractTests/Compliance/BreachNotification/BreachNotificationDryRunContractTests.cs` (the real behavior and the evaluator agree for every case; `RecordBreachAsync`, the notifier and the handler receive no call from the evaluator).
+5. Justification files `tests/Encina.IntegrationTests/Compliance/BreachNotification/DryRunEvaluator.md`, `tests/Encina.LoadTests/Compliance/BreachNotification/DryRunEvaluator.md`, `tests/Encina.BenchmarkTests/Compliance/BreachNotification/DryRunEvaluator.md` and `tests/Encina.PropertyTests/Compliance/BreachNotification/DryRunEvaluator.md` (the evaluator reads a detector and types, is operator-invoked, its decisions are table-driven; not a database feature).
+6. Merge order: after #3091 and the contract of #3112. Do not fix the defects listed in the Summary here.
+
+</details>
+
+<details>
+<summary><strong>Prompt for AI Agents — Phase 1</strong></summary>
+
+```text
+CONTEXT:
+Encina (.NET 10, C# 14, pre-1.0). Issue #5272, plan docs/plans/dry-run-evaluators-breachnotification-nis2-abac-implementation-plan-5272.md, phase 1.
+Prerequisites merged: the contract of #3112 (IComplianceDryRunEvaluator, DryRunFinding, DryRunOutcome) and #3091 (BreachNotification is Block only). Deliver PR-1a (extraction, no behavior change) then PR-1b (evaluator).
+
+TASK:
+1. Extract BreachDetectionRequirement from BreachDetectionPipelineBehavior and a Type-keyed overload of SecurityEventFactory.Create; add BreachNotificationDryRunEvaluator with the findings of the catalogue; register it as scoped with TryAddEnumerable.
+2. PublicAPI, coverage manifest and the changelog fragment through mechanical-fixer. Unit, DI, guard and contract tests; four justification .md files (integration, load, benchmark, property). XML docs on every new public member, with a remarks note that custom detection rules run.
+
+KEY RULES:
+- The behavior's observable behavior must not change; existing tests stay green; behavior and evaluator call the same requirement members.
+- The evaluator never calls IBreachNotificationService.RecordBreachAsync, IBreachNotifier or the handler; a finding never carries EncinaError.Message, a user id, an entity id or an IP address.
+- A detected breach is WouldDeny breach.detected with detail breaches=<n> and after_handler=true; a detector Left is WouldDeny with its own code (D2, pending the maintainer); an exception from the factory or detector is Indeterminate breach.dry_run.collaborator_threw; cancellation propagates.
+- Generic collaborators are called with the runtime request type, never <object>.
+- Guard tests for every public constructor and method argument; CRAP of changed methods at or below 10.
+
+REFERENCE FILES:
+- src/Encina.Compliance.BreachNotification/BreachDetectionPipelineBehavior.cs, Detection/SecurityEventFactory.cs, Detection/DefaultBreachDetector.cs, BreachNotificationErrors.cs, ServiceCollectionExtensions.cs
+- docs/plans/compliance-dry-run-implementation-plan-3112.md (phase 3, the pattern), docs/plans/dry-run-evaluators-retention-anonymization-residency-implementation-plan-5235.md
+```
+
+</details>
+
+---
+
+### Phase 2: NIS2 Evaluator (pull requests PR-2a and PR-2b)
+
+<details>
+<summary><strong>Tasks</strong></summary>
+
+1. **Create** `src/Encina.Compliance.NIS2/NIS2Requirement.cs` (`internal static`): `Resolve(Type requestType)` with a `Type`-keyed `ConcurrentDictionary` over `NIS2AttributeInfo.FromType`, and the pure decisions of `RunMfaCheckAsync` and `CheckSupplierAsync` (212-296) that do not log, count or audit: the mapping of an MFA result to `nis2.mfa_required`, of a supplier result to the validator's own error, `nis2.supply_chain_blocked` or pass.
+2. **Create** `src/Encina.Compliance.NIS2/NIS2DryRunEvaluator.cs` (`public sealed`, `Control` = `"nis2-compliance"`, constructor `(IMFAEnforcer mfaEnforcer, ISupplyChainSecurityValidator supplyChainValidator)`, public `const string` codes): the checks in the behavior's order, stopping at the first denial, `RequireMFAAsync` called with the runtime request type through a cached delegate (T3), an `ArgumentException` from the attribute scan caught into `nis2.dry_run.attribute_resolution_failed`.
+3. **Modify** `NIS2CompliancePipelineBehavior.cs` (delegates the scan and the decisions; keeps the handler call, diagnostics, logging and the audit entry; no behavior change), `ServiceCollectionExtensions.cs` (`TryAddEnumerable(ServiceDescriptor.Scoped<IComplianceDryRunEvaluator, NIS2DryRunEvaluator>())`), `PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Compliance.NIS2.json` and the changelog fragment `changelog.d/5272-nis2-dry-run-evaluator.added.md`, the last three through `mechanical-fixer`.
+4. Tests: new `tests/Encina.UnitTests/Compliance/NIS2/NIS2RequirementTests.cs` (PR-2a); new `tests/Encina.UnitTests/Compliance/NIS2/NIS2DryRunEvaluatorTests.cs` (every code; MFA `Left` and `Right`; one and several suppliers, the first failing one stops the chain; a validator `Left`; `false`; a throwing collaborator; a duplicated supplier id; Critical only; no attribute), added cases in `tests/Encina.UnitTests/Compliance/NIS2/ServiceCollectionExtensionsTests.cs`, new `tests/Encina.GuardTests/Compliance/NIS2/NIS2DryRunEvaluatorGuardTests.cs` (null constructor arguments, request, context), new `tests/Encina.ContractTests/Compliance/NIS2/NIS2DryRunContractTests.cs` (behavior and evaluator agree for every case; the audit store, the counters and the handler are never touched by the evaluator).
+5. Justification files `tests/Encina.IntegrationTests/Compliance/NIS2/DryRunEvaluator.md`, `tests/Encina.LoadTests/Compliance/NIS2/DryRunEvaluator.md`, `tests/Encina.BenchmarkTests/Compliance/NIS2/DryRunEvaluator.md` and `tests/Encina.PropertyTests/Compliance/NIS2/DryRunEvaluator.md`.
+6. Merge order: after #3094 and the contract of #3112 (#2389, the MFA default, is recommended before it but not blocking).
+
+</details>
+
+<details>
+<summary><strong>Prompt for AI Agents — Phase 2</strong></summary>
+
+```text
+CONTEXT:
+Issue #5272, plan docs/plans/dry-run-evaluators-breachnotification-nis2-abac-implementation-plan-5272.md, phase 2.
+Prerequisites merged: the contract of #3112 and #3094 (NIS2 is Block only, EnforceMFA removed). Phase 1 is the pattern. Deliver PR-2a then PR-2b.
+
+TASK:
+1. Extract NIS2Requirement from NIS2CompliancePipelineBehavior; add NIS2DryRunEvaluator with the findings of the catalogue; register it as scoped with TryAddEnumerable.
+2. PublicAPI, manifest and changelog fragment through mechanical-fixer; unit, DI, guard and contract tests; four justification .md files.
+
+KEY RULES:
+- The evaluator calls only IMFAEnforcer.RequireMFAAsync and ISupplyChainSecurityValidator.ValidateSupplierForOperationAsync, in the behavior's order, stopping at the first denial; it never writes the audit entry, increments a counter or starts an activity.
+- An MFA Left is WouldDeny nis2.mfa_required (the behavior's own code); a supplier-validator Left is WouldDeny with the Left's code; false is nis2.supply_chain_blocked (D2, pending the maintainer); a thrown exception is Indeterminate nis2.dry_run.collaborator_threw.
+- A duplicated supplier id must not escape: report nis2.dry_run.attribute_resolution_failed (Indeterminate).
+- No finding carries EncinaError.Message, a user id, a tenant id or a claim value.
+- The behavior's observable behavior must not change; guard tests for every public argument; CRAP at or below 10.
+
+REFERENCE FILES:
+- src/Encina.Compliance.NIS2/NIS2CompliancePipelineBehavior.cs, NIS2AttributeInfo.cs, NIS2Errors.cs, DefaultMFAEnforcer.cs, DefaultSupplyChainSecurityValidator.cs, ServiceCollectionExtensions.cs
+```
+
+</details>
+
+---
+
+### Phase 3: Security.ABAC Evaluator (pull requests PR-3a and PR-3b)
+
+<details>
+<summary><strong>Tasks</strong></summary>
+
+1. **Create** `src/Encina.Security.ABAC/ABACRequirement.cs` (`internal static`): the decide sequence of the behavior without any effect: `ResolveCaller(IRequestContext)` (486-487), `CollectAttributesAsync` taking the resource-attribute call as a delegate argument so the behavior passes its `TRequest` closure and the evaluator a cached runtime-type delegate (T3), the call to `ABACRequirementEvaluator.EvaluateAsync` and the classification of the verdict into a small internal decision record (`Unauthenticated`, `Permit(obligations, advice)`, `Deny(error, overridable)`, `Indeterminate(reason)`); the obligation execution, the elevation gate, the record write and every log and counter stay in the behavior, which acts on the record (the decide step of `DecideAsync` 222-287 and `ProcessDecisionAsync` 291-308 minus the effect calls).
+2. **Create** `src/Encina.Security.ABAC/ABACDryRunEvaluator.cs` (`public sealed`, `Control` = `"abac"`, constructor `(IPolicyDecisionPoint pdp, IAttributeProvider attributeProvider, IEnumerable<IObligationHandler> obligationHandlers, EELCompiler eelCompiler, IOptions<ABACOptions> options)`, public `const string` codes): builds its own `ABACRequirementEvaluator` with a null logger (T7), runs the shared decide sequence, then applies the catalogue: an unauthenticated caller denies first; obligations checked with `CanHandle` only (D4); the audit finding from `options.Value.DecisionAudit` (`Outcomes`, `FailureMode`, D5); the elevation gate is never consulted (S7); exceptions into `abac.dry_run.collaborator_threw`, cancellation propagates.
+3. **Modify** `ABACPipelineBehavior.cs` (delegates the decide sequence; keeps obligations, gate, record, diagnostics and logging; no behavior change), `ServiceCollectionExtensions.cs` (`TryAddEnumerable(ServiceDescriptor.Scoped<IComplianceDryRunEvaluator, ABACDryRunEvaluator>())` next to the behavior registration), `PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Security.ABAC.json` and the changelog fragment `changelog.d/5272-abac-dry-run-evaluator.added.md`, the last three through `mechanical-fixer`.
+4. Tests: new `tests/Encina.UnitTests/Security/ABAC/ABACRequirementTests.cs` (PR-3a); new `tests/Encina.UnitTests/Security/ABAC/ABACDryRunEvaluatorTests.cs` (every code; anonymous, user and service identity; permit, deny, not applicable, missing policy, condition not met, a condition that does not compile; obligations with and without handlers on Permit and Deny; advice; both audit modes and the `Outcomes` filter; a throwing attribute provider), new `tests/Encina.UnitTests/Security/ABAC/ABACDryRunRegistrationTests.cs` (provider built with `ValidateOnBuild` and `ValidateScopes`), new `tests/Encina.GuardTests/Security/ABAC/ABACDryRunEvaluatorGuardTests.cs` (null constructor arguments, request, context), new `tests/Encina.ContractTests/Security/ABAC/ABACDryRunContractTests.cs` (the real behavior with the default `NoAccessElevationGate` and the evaluator agree for every case; `IABACDecisionRecorder.RecordAsync`, `IAccessElevationGate.TryElevateAsync` and `IObligationHandler.HandleAsync` receive no call from the evaluator; with an elevating gate the evaluator denies where the behavior proceeds, stated in the test name).
+5. Justification files `tests/Encina.IntegrationTests/Security/ABAC/DryRunEvaluator.md`, `tests/Encina.LoadTests/Security/ABAC/DryRunEvaluator.md`, `tests/Encina.BenchmarkTests/Security/ABAC/DryRunEvaluator.md` and `tests/Encina.PropertyTests/Security/ABAC/DryRunEvaluator.md`.
+6. Merge order: PR-3a after #3106 and #3107 and PR-3b after PR-3a and the contract of #3112. If PR-3b measures above 1,400 lines, its tests split into a second pull request; nothing is added to a pull request already at 13 files.
+
+</details>
+
+<details>
+<summary><strong>Prompt for AI Agents — Phase 3</strong></summary>
+
+```text
+CONTEXT:
+Issue #5272, plan docs/plans/dry-run-evaluators-breachnotification-nis2-abac-implementation-plan-5272.md, phase 3.
+Prerequisites merged: the contract of #3112, #3106 (ABAC cannot be disabled, decision audit always on) and #3107 (Warn removed). Phases 1 and 2 are the pattern. Deliver PR-3a then PR-3b.
+
+TASK:
+1. Extract ABACRequirement (the effect-free decide sequence) from ABACPipelineBehavior; add ABACDryRunEvaluator with the findings of the catalogue; register it as scoped with TryAddEnumerable.
+2. PublicAPI, manifest and changelog fragment through mechanical-fixer; unit, DI, guard and contract tests; four justification .md files.
+
+KEY RULES:
+- Never call IObligationHandler.HandleAsync, IAccessElevationGate.TryElevateAsync, IABACDecisionRecorder.RecordAsync or ABACDiagnostics; only IObligationHandler.CanHandle, the PDP, the attribute provider, the EEL compiler and the options are read.
+- An anonymous context is WouldDeny encina.authorization.unauthenticated and nothing else is evaluated. A Permit with an unhandled obligation is WouldDeny abac_obligation_failed; a Permit with handled obligations adds the Indeterminate finding abac.dry_run.obligation_handler_not_executed; a Permit whose audit outcome is selected under FailClosed adds abac.dry_run.decision_audit_write_not_exercised (D4 and D5, pending the maintainer). A denial is never more permissive than the behavior; the elevation gate is not consulted (detail elevation=not_consulted).
+- Pass a null logger to the shared ABACRequirementEvaluator; findings carry codes, a policy id, a condition index and counts only: never EncinaError.Message, a subject id, an attribute value or an expression.
+- The behavior's observable behavior must not change; existing tests stay green; guard tests for every public argument; CRAP at or below 10.
+
+REFERENCE FILES:
+- src/Encina.Security.ABAC/ABACPipelineBehavior.cs, Enforcement/ABACRequirementEvaluator.cs, ObligationExecutor.cs, ABACErrors.cs, DecisionAudit/ABACDecisionAuditOptions.cs, ServiceCollectionExtensions.cs, src/Encina/Authorization/IAccessElevationGate.cs
+```
+
+</details>
+
+---
+
+### Phase 4: Documentation and Finalization (pull request PR-4)
+
+<details>
+<summary><strong>Tasks</strong></summary>
+
+1. Through `docs-writer`: a section "Dry-run evaluator" in `src/Encina.Compliance.BreachNotification/README.md`, `src/Encina.Compliance.NIS2/README.md` and `src/Encina.Security.ABAC/README.md` (control id, what it reads, what it never does, the caveats: custom rules run, ABAC obligations and the audit write end as `Indeterminate`, the elevation gate is not consulted, the finding codes by pointer to the guide), and the three finding tables in `docs/features/compliance-dry-run.md` (created by #3112 phase 5). Documentation never types coverage figures by hand.
+2. Build with zero warnings; every flag of each pull request reaches its target. `docs/INVENTORY.md` and `ROADMAP.md` are not touched (three classes per package, no new package or module).
+
+</details>
+
+<details>
+<summary><strong>Prompt for AI Agents — Phase 4</strong></summary>
+
+```text
+CONTEXT:
+Issue #5272 plan docs/plans/dry-run-evaluators-breachnotification-nis2-abac-implementation-plan-5272.md, phase 4. PR-1a to PR-3b and #3112 phase 5 merged.
+
+TASK:
+1. Ask docs-writer for the README sections and the guide tables of the finding codes.
+2. Report the measured per-file coverage of PR-1a to PR-3b against the plan's targets.
+
+KEY RULES:
+- Public text never names a private client application; no hand-typed coverage figures (covref markers).
+- Finding codes are copied from the evaluators' public constants, never typed from memory.
+
+REFERENCE FILES:
+- .claude/skills/encina-docs/SKILL.md, docs/features/compliance-dry-run.md
+```
+
+</details>
+
+---
+
+## Research
+
+### Relevant Standards & Specifications
+
+| Source | Provision | Use in this feature |
+|--------|-----------|---------------------|
+| GDPR Articles 33 and 34 | Notification of a personal data breach within 72 hours | BreachNotification: what the detector decides for a request's security event |
+| NIS2 Directive Article 21(2)(d) and (j) | Supply chain security; multi-factor authentication | NIS2: the supplier and MFA checks the behavior makes |
+| XACML 3.0 section 7.18 | Obligations are mandatory, advice is best effort | ABAC: why a Permit depends on obligation handlers and a Deny does not |
+| GDPR Articles 5(2) and 32 | Accountability; security of processing | ABAC: the decision record that precedes a Permit |
+| #3089 and SPEC-002 DEC-006 | A compliance control is never optional | Why the dry-run replaces `Warn` and stays out of the request path |
+| #3112 plan (not merged) | Contract, service, register rows C1 to C10 | The contract the evaluators implement; not redefined here |
+| ADR-018 | Cross-cutting integration check | The 12-function matrix below |
+| ADR-054, ADR-062 | No message in outputs; `ErrorCategory` | Content and category of a finding |
+| `AGENTS.md` sections 3 and 9 | Fail closed; tests execute real code | `Indeterminate` semantics; contract tests |
+
+### Existing Encina Infrastructure to Leverage
+
+| Component | Location | Usage in this feature |
+|-----------|----------|-----------------------|
+| `BreachDetectionPipelineBehavior`, `SecurityEventFactory`, `IBreachDetector` | `src/Encina.Compliance.BreachNotification/` | Source of `BreachDetectionRequirement`; read members of the evaluator |
+| `NIS2CompliancePipelineBehavior`, `NIS2AttributeInfo`, `IMFAEnforcer`, `ISupplyChainSecurityValidator` | `src/Encina.Compliance.NIS2/` | Source of `NIS2Requirement`; read members of the evaluator |
+| `ABACPipelineBehavior`, `ABACRequirementEvaluator`, `ObligationExecutor`, `IObligationHandler`, `IAttributeProvider`, `IPolicyDecisionPoint` | `src/Encina.Security.ABAC/` | Source of `ABACRequirement`; read members of the evaluator |
+| `IAccessElevationGate`, `NoAccessElevationGate` | `src/Encina/Authorization/` | Never called by the evaluator (S7) |
+| `BreachNotificationErrors`, `NIS2Errors`, `ABACErrors` | the three packages | Codes of the findings that mirror a behavior error |
+| `IRequestContextScopeFactory` | `src/Encina/` | The mechanism to establish an ambient identity or tenant for a dry-run host (never the accessor setter) |
+| `ComplianceDryRunService`, `IComplianceDryRunEvaluator`, `ConsentRequirement`, `ConsentDryRunEvaluator` | created by #3112, not on `main` | The pattern and the runner |
+
+New types: `BreachDetectionRequirement`, `BreachNotificationDryRunEvaluator`, `NIS2Requirement`, `NIS2DryRunEvaluator`, `ABACRequirement`, `ABACDryRunEvaluator`
+New types: `IComplianceDryRunEvaluator`, `ComplianceDryRunService`, `ConsentDryRunEvaluator` (these three are created by #3112, not by this plan; they are prerequisites)
+
+New files: `src/Encina.Compliance.BreachNotification/BreachDetectionRequirement.cs`, `src/Encina.Compliance.BreachNotification/BreachNotificationDryRunEvaluator.cs`, `src/Encina.Compliance.NIS2/NIS2Requirement.cs`, `src/Encina.Compliance.NIS2/NIS2DryRunEvaluator.cs`, `src/Encina.Security.ABAC/ABACRequirement.cs`, `src/Encina.Security.ABAC/ABACDryRunEvaluator.cs`
+
+### Event ID Allocation
+
+| Package | Range | Notes |
+|---------|-------|-------|
+| `Encina.Compliance.BreachNotification`, `Encina.Compliance.NIS2`, `Encina.Security.ABAC` | none | No new `[LoggerMessage]` code: the result is returned data (AGENTS.md section 7 claims a range only for logging code); no block of `docs/engineering/eventid-block-registry.md` is claimed; the ABAC evaluator passes a null logger (T7) |
+
+### Estimated File Count
+
+| PR | Content | New src | Changed src | New tests | Edited tests | Manifest | Other | File count | Lines (est.) |
+|----|---------|---------|-------------|-----------|--------------|----------|-------|------------|--------------|
+| PR-1a | BreachNotification extraction | 1 | 2 (behavior, `SecurityEventFactory.cs`) | 1 | 0 | 1 | 0 | 5 | ~520 |
+| PR-1b | BreachNotification evaluator | 1 | 2 (`ServiceCollectionExtensions.cs`, `PublicAPI.Unshipped.txt`) | 3 | 1 | 1 | 5 (changelog, four justification files) | 13 | ~900 |
+| PR-2a | NIS2 extraction | 1 | 1 | 1 | 0 | 1 | 0 | 4 | ~560 |
+| PR-2b | NIS2 evaluator | 1 | 2 | 3 | 1 | 1 | 5 | 13 | ~950 |
+| PR-3a | ABAC extraction | 1 | 1 | 1 | 0 | 1 | 0 | 4 | ~1,000 |
+| PR-3b | ABAC evaluator | 1 | 2 | 4 | 0 | 1 | 5 | 13 | ~1,150 |
+| PR-4 | Documentation | 0 | 0 | 0 | 0 | 0 | 4 | 4 | ~350 |
+| **Total** | | **6** | **10** | **13** | **2** | **6** | **19** | **56** | **~5,400** |
+
+Columns sum: 6 + 10 + 13 + 2 + 6 + 19 = 56 = 5 + 13 + 4 + 13 + 4 + 13 + 4. Lines count insertions plus deletions: PR-3a deletes about 300 lines of a 789-line behavior and adds about 80 back, which is included. The largest pull request is PR-3a or PR-3b at 1,000 to 1,150 lines, with a margin of about 350 lines. PR-3b adds a new DI test file instead of editing one because no unit DI test of the ABAC package exists on `origin/main` (the existing guard test is `tests/Encina.GuardTests/Security/ABAC/ServiceCollectionExtensionsGuardTests.cs`). Interfaces: `IComplianceDryRunEvaluator` is a prerequisite; no existing implementer or `new` site changes (T4). Estimates are not measured.
+
+### Pull Request Split
+
+| PR | Files | Lines |
+|----|-------|-------|
+| PR-0 (this plan) | `docs/plans/dry-run-evaluators-breachnotification-nis2-abac-implementation-plan-5272.md` | 600 |
+| PR-1a | `src/Encina.Compliance.BreachNotification/BreachDetectionRequirement.cs`, `src/Encina.Compliance.BreachNotification/BreachDetectionPipelineBehavior.cs`, `src/Encina.Compliance.BreachNotification/Detection/SecurityEventFactory.cs`, `.github/coverage-manifest/Encina.Compliance.BreachNotification.json`, `tests/Encina.UnitTests/Compliance/BreachNotification/BreachDetectionRequirementTests.cs` | 520 |
+| PR-1b | `src/Encina.Compliance.BreachNotification/BreachNotificationDryRunEvaluator.cs`, `src/Encina.Compliance.BreachNotification/ServiceCollectionExtensions.cs`, `src/Encina.Compliance.BreachNotification/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Compliance.BreachNotification.json`, `tests/Encina.UnitTests/Compliance/BreachNotification/BreachNotificationDryRunEvaluatorTests.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/ServiceCollectionExtensionsTests.cs`, `tests/Encina.GuardTests/Compliance/BreachNotification/BreachNotificationDryRunEvaluatorGuardTests.cs`, `tests/Encina.ContractTests/Compliance/BreachNotification/BreachNotificationDryRunContractTests.cs`, `tests/Encina.IntegrationTests/Compliance/BreachNotification/DryRunEvaluator.md`, `tests/Encina.LoadTests/Compliance/BreachNotification/DryRunEvaluator.md`, `tests/Encina.BenchmarkTests/Compliance/BreachNotification/DryRunEvaluator.md`, `tests/Encina.PropertyTests/Compliance/BreachNotification/DryRunEvaluator.md`, `changelog.d/5272-breach-notification-dry-run-evaluator.added.md` | 900 |
+| PR-2a | `src/Encina.Compliance.NIS2/NIS2Requirement.cs`, `src/Encina.Compliance.NIS2/NIS2CompliancePipelineBehavior.cs`, `.github/coverage-manifest/Encina.Compliance.NIS2.json`, `tests/Encina.UnitTests/Compliance/NIS2/NIS2RequirementTests.cs` | 560 |
+| PR-2b | `src/Encina.Compliance.NIS2/NIS2DryRunEvaluator.cs`, `src/Encina.Compliance.NIS2/ServiceCollectionExtensions.cs`, `src/Encina.Compliance.NIS2/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Compliance.NIS2.json`, `tests/Encina.UnitTests/Compliance/NIS2/NIS2DryRunEvaluatorTests.cs`, `tests/Encina.UnitTests/Compliance/NIS2/ServiceCollectionExtensionsTests.cs`, `tests/Encina.GuardTests/Compliance/NIS2/NIS2DryRunEvaluatorGuardTests.cs`, `tests/Encina.ContractTests/Compliance/NIS2/NIS2DryRunContractTests.cs`, `tests/Encina.IntegrationTests/Compliance/NIS2/DryRunEvaluator.md`, `tests/Encina.LoadTests/Compliance/NIS2/DryRunEvaluator.md`, `tests/Encina.BenchmarkTests/Compliance/NIS2/DryRunEvaluator.md`, `tests/Encina.PropertyTests/Compliance/NIS2/DryRunEvaluator.md`, `changelog.d/5272-nis2-dry-run-evaluator.added.md` | 950 |
+| PR-3a | `src/Encina.Security.ABAC/ABACRequirement.cs`, `src/Encina.Security.ABAC/ABACPipelineBehavior.cs`, `.github/coverage-manifest/Encina.Security.ABAC.json`, `tests/Encina.UnitTests/Security/ABAC/ABACRequirementTests.cs` | 1000 |
+| PR-3b | `src/Encina.Security.ABAC/ABACDryRunEvaluator.cs`, `src/Encina.Security.ABAC/ServiceCollectionExtensions.cs`, `src/Encina.Security.ABAC/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Security.ABAC.json`, `tests/Encina.UnitTests/Security/ABAC/ABACDryRunEvaluatorTests.cs`, `tests/Encina.UnitTests/Security/ABAC/ABACDryRunRegistrationTests.cs`, `tests/Encina.GuardTests/Security/ABAC/ABACDryRunEvaluatorGuardTests.cs`, `tests/Encina.ContractTests/Security/ABAC/ABACDryRunContractTests.cs`, `tests/Encina.IntegrationTests/Security/ABAC/DryRunEvaluator.md`, `tests/Encina.LoadTests/Security/ABAC/DryRunEvaluator.md`, `tests/Encina.BenchmarkTests/Security/ABAC/DryRunEvaluator.md`, `tests/Encina.PropertyTests/Security/ABAC/DryRunEvaluator.md`, `changelog.d/5272-abac-dry-run-evaluator.added.md` | 1150 |
+| PR-4 | `src/Encina.Compliance.BreachNotification/README.md`, `src/Encina.Compliance.NIS2/README.md`, `src/Encina.Security.ABAC/README.md`, `docs/features/compliance-dry-run.md` | 350 |
+
+### Coverage Targets
+
+Current targets `Encina.Compliance.BreachNotification`: contract 15, guard 20, property 15, unit 70
+Current targets `Encina.Compliance.NIS2`: contract 15, guard 20, property 15, unit 70
+Current targets `Encina.Security.ABAC`: contract 15, guard 20, integration 65, property 15, unit 70
+Current targets `cov:Encina.Compliance.NIS2/NIS2CompliancePipelineBehavior.cs`: contract 46, guard 5, unit 99
+Current targets `cov:Encina.Security.ABAC/ABACPipelineBehavior.cs`: contract 85, guard 85, property 70, unit 95
+
+The BreachNotification behavior and the three `ServiceCollectionExtensions.cs` files (BreachNotification and NIS2 with `defaultTests` only; ABAC with unit 75 and guard 60) and the shared `ABACRequirementEvaluator.cs` (unit 95) keep their entries; the new files have none. Each pull request adds entries for the files it creates or touches and never lowers an existing target. Flags are the ones the files' `defaultTests` give (unit, guard, contract); property, integration, load and benchmark are justified in four `.md` files per module (decisions are table-driven; the evaluators read module abstractions, no database or concurrency).
+
+Proposed targets for the three modules (a touched file is raised to the measured baseline when that is higher, measured at briefing with the command of AGENTS.md section 9; the guard values are the share of coverable lines argument validation reaches, set to the measured value, never padded):
+
+| File | Unit | Guard | Contract | Justification |
+|------|------|-------|----------|---------------|
+| `BreachDetectionRequirement.cs`, `NIS2Requirement.cs`, `ABACRequirement.cs` | 90 (set in the "a" PR) | 0 (set in the "a" PR) | 50 (set in the "b" PR) | Extracted decision code, internal; the guard flag has no argument-validated public member; the "a" PR ships only a unit test, so the contract target is entered with the contract test of the "b" PR and never lowers the "a" values |
+| `BreachNotificationDryRunEvaluator.cs` | 90 | 30 | 60 | Every code of the catalogue is unit tested; guard reaches the two constructor checks and the two `EvaluateAsync` checks; the contract test compares it with the behavior |
+| `NIS2DryRunEvaluator.cs` | 90 | 30 | 60 | Every code is unit tested; guard reaches the constructor and `EvaluateAsync` checks; the contract test compares it with the behavior |
+| `ABACDryRunEvaluator.cs` | 90 | 20 | 60 | Every code is unit tested; guard reaches five constructor checks and two `EvaluateAsync` checks, a small share of a longer file; the contract test compares it with the behavior, with the default gate |
+| `BreachDetectionPipelineBehavior.cs`, `NIS2CompliancePipelineBehavior.cs`, `ABACPipelineBehavior.cs` (touched) | existing target kept (NIS2 99, ABAC 95); BreachNotification 80 | existing target kept (NIS2 5, ABAC 85); BreachNotification 30 | existing target kept (NIS2 46, ABAC 85); BreachNotification 30 | The delegating members are covered by the existing behavior tests and the new contract tests; no quoted target is lowered |
+| `Detection/SecurityEventFactory.cs` (touched) | 90 | 30 | 0 | The `Type`-keyed overload is driven by the requirement and evaluator tests; guard keeps the argument checks; no contract flag in its `defaultTests` |
+| `ServiceCollectionExtensions.cs` (touched) | 70 | 20 | 0 | One registration line proven by the DI test with `ValidateOnBuild` and `ValidateScopes`; guard keeps the existing null check (ABAC keeps its unit 75 and guard 60) |
+
+---
+
+## Combined AI Agent Prompts
+
+<details>
+<summary><strong>Full combined prompt for all phases</strong></summary>
+
+```text
+You are implementing issue #5272 - the compliance dry-run evaluators of BreachNotification, NIS2 and Security.ABAC - in six
+module pull requests (an extraction PR-1a, PR-2a, PR-3a with no behavior change, then the evaluator PR-1b, PR-2b, PR-3b) and one
+documentation pull request (PR-4). PR-1x merges after #3091, PR-2x after #3094, PR-3x after #3106 and #3107; the evaluator pull
+requests wait for the contract of #3112 (IComplianceDryRunEvaluator, DryRunFinding, DryRunOutcome).
+
+PROJECT CONTEXT:
+- Encina .NET 10 / C# 14, pre-1.0, no [Obsolete], no compatibility layers. Edit with Edit/Write only; PublicAPI, manifests and
+  changelog fragments through mechanical-fixer; READMEs and the guide through docs-writer.
+- The dry-run never dispatches the request and never becomes a runtime mode; each module reuses its policy code through an
+  internal requirement class that the behavior and the evaluator both call.
+
+IMPLEMENTATION OVERVIEW:
+1. PR-1a then PR-1b BreachNotification: BreachDetectionRequirement and a Type-keyed SecurityEventFactory overload; BreachNotificationDryRunEvaluator (detector, time provider; scoped); contract test.
+2. PR-2a then PR-2b NIS2: NIS2Requirement; NIS2DryRunEvaluator (MFA enforcer, supplier validator; scoped); contract test.
+3. PR-3a then PR-3b ABAC: ABACRequirement (the effect-free decide sequence); ABACDryRunEvaluator (PDP, attribute provider, obligation handlers by CanHandle, EEL compiler, options; scoped); contract test.
+4. PR-4: README sections and the finding tables in the guide of #3112.
+
+KEY PATTERNS:
+- Fail closed: an unanswerable check is Indeterminate and the evaluator is never more permissive than its behavior; a collaborator Left is WouldDeny with its own code (D2); a thrown exception is Indeterminate <module>.dry_run.collaborator_threw; cancellation propagates.
+- Findings carry codes, outcomes, categories and constant details only: never EncinaError.Message, ids or claim values.
+- The evaluators call read members only; every contract test asserts zero calls of RecordBreachAsync, the NIS2 audit store, IABACDecisionRecorder.RecordAsync, IAccessElevationGate.TryElevateAsync and IObligationHandler.HandleAsync.
+- Generic collaborators are called with the runtime request type; guard tests for every public argument; a DI test with ValidateOnBuild and ValidateScopes; CRAP of changed methods at or below 10; XML docs on every new public member.
+- Do not fix the defects listed in the plan Summary in these pull requests.
+
+REFERENCE FILES:
+- src/Encina.Compliance.BreachNotification/BreachDetectionPipelineBehavior.cs
+- src/Encina.Compliance.NIS2/NIS2CompliancePipelineBehavior.cs
+- src/Encina.Security.ABAC/ABACPipelineBehavior.cs
+- docs/plans/compliance-dry-run-implementation-plan-3112.md
+```
+
+</details>
+
+---
+
+## Cross-Cutting Integration Matrix
+
+| # | Function | Status | Notes |
+|---|----------|--------|-------|
+| 1 | Caching | ❌ N/A | A dry-run must read current state and adds no cache; the one cache it can read through is the ABAC policy cache of the behavior (Dilemma D3); BreachNotification and NIS2 default collaborators read no cache |
+| 2 | OpenTelemetry | ❌ N/A | The result is returned data; the evaluators start no activity and increment no counter, so the module meters (`NIS2Diagnostics`, `ABACDiagnostics`) count only real requests |
+| 3 | Structured Logging | ❌ N/A | The report is the output; no `[LoggerMessage]` and no EventId (Research, Event ID Allocation); the ABAC evaluator passes a null logger (T7) |
+| 4 | Health Checks | ❌ N/A | An evaluation is not a checkable dependency; the module health checks are unchanged |
+| 5 | Validation | ✅ Phases 1 to 3 | Argument checks on the request and context, constructor guards, attribute-resolution failures turned into `Indeterminate`; guard tests |
+| 6 | Resilience | ❌ N/A | No new external call: the evaluators make the calls the behaviors already make through their own abstractions (an attribute provider, an MFA enforcer or a rule may call external systems, with the behaviors' own absence of resilience) |
+| 7 | Distributed Locks | ❌ N/A | Read-only; no shared state is written |
+| 8 | Transactions | ❌ N/A | Read-only; no unit of work is opened |
+| 9 | Idempotency | ❌ N/A | Repeating a dry-run changes nothing in a store (a cache entry the ABAC policy cache fills on a miss is the one exception, D3) |
+| 10 | Multi-Tenancy | ❌ N/A | None of the three modules reads a tenant; the evaluators take no tenant and add no filter; the tenant rule (a missing tenant with multi-tenancy on is a `Left`) is enforced once by the service of #3112; no inherited gap is deferred here |
+| 11 | Module Isolation | ❌ N/A | Compliance and security packages, not application modules |
+| 12 | Audit Trail | ❌ N/A | The evaluators write no audit entry: the NIS2 audit entry and the ABAC decision record are the writes they skip (D5 for ABAC); the evaluators read no personal data; the CLI run is audited by #3112 (its Design Choice 4) |
+
+No integration is deferred: the findings in the Summary are bugs of the behaviors and are being verified separately.
+
+---
+
+## Prerequisites & Dependencies
+
+### Required Prerequisites
+
+| Prerequisite | Status | Notes |
+|-------------|--------|-------|
+| #3112 D1 (contract, service, registration) | Open, plan merged or pending | All three evaluators implement its `IComplianceDryRunEvaluator`; none of its types is on `main` |
+| #3091 (BreachNotification), #3094 (NIS2), #3106 then #3107 (ABAC) (Warn removal) | Open | Each module's pull requests merge after their children (same behavior files, S5) |
+| Maintainer answer to Design Choice 1 of #3112 (D1 here) | Pending | The three chains are briefed only after it |
+
+### Recommended (Not Blocking)
+
+| Dependency | Issue | Notes |
+|-----------|-------|-------|
+| #3112 D3 (`ConsentDryRunEvaluator`) | #3112 | The pattern these three follow |
+| #3112 D5 (guide) | #3112 | PR-4 extends it |
+| NIS2 default MFA enforcer always passes | #2389 | The evaluator reports `WouldAllow` for MFA with that enforcer until it is fixed |
+| Which identity a dry-run runs under | #3112 Design Choice 3 | A Dilemma there; for ABAC it decides whose permissions the report shows |
+| #686 | open | A territorial exemption may later make a control not applicable |
+
+---
+
+## Next Steps
+
+1. Link this plan from #5272 and ask the maintainer to answer Design Choices 1 to 6 when work starts; D1 is answered once on #3112 and applies here, D2 once for #5234, #5235, #5260 and #5272.
+2. Dilemma D2: the same three options and recommendation as in the sibling plans: answered once for #5234, #5235, #5260 and #5272, so the answer is asked once and recorded in each plan.
+3. Dilemma D3: confirm the reading of the issue's caching row ("a dry-run must read current state") before PR-3b is briefed; option B is an interface change.
+4. Dilemmas D4 and D5: tell the maintainer that with the recommended answers every ABAC Permit that carries an obligation, and every Permit under `FailClosed` with the audit outcome selected, counts as a denial in the #3112 report, and that a fifth outcome would be a #3112 contract change that serves both (no agent decides it).
+5. Dilemma D6: answered when PR-1b is briefed; the four built-in rules are pure, so the question concerns only applications with custom rules.
+6. Open one sub-issue per extraction and evaluator pull request of each module (PR-1a to PR-3b) and one for PR-4, each under the parent #5272 with at most 15 files and 1,500 lines (insertions plus deletions); each "b" is briefed only after the contract of #3112 and its Warn-removal children are merged.
+7. The defects listed in the Summary are being verified separately by the orchestrator; this plan does not open an issue for them. Unverified assumptions to settle at briefing: that the persistent PAP read path reads no ambient accessor (so the dry-run evaluates ABAC under the context passed in only), how the DI test satisfies the Marten dependency of `AddEncinaBreachNotification` (`DefaultBreachNotificationService` needs an aggregate repository) and the `IOperationAuditStore` of ABAC, and the measured line counts of the seven pull requests.
