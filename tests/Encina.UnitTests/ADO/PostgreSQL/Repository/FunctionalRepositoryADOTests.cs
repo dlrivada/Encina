@@ -5,6 +5,7 @@ using Encina.DomainModeling;
 using Encina.Testing.Shouldly;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
+using Npgsql;
 using Shouldly;
 using Xunit;
 
@@ -508,8 +509,8 @@ public class FunctionalRepositoryADOTests : IDisposable
     {
         // Arrange
         var entity = CreateTestEntity();
-        // PostgreSQL unique violation error (23505) simulation via InvalidOperationException
-        _mockCommand.ExecuteNonQuery().Throws(new InvalidOperationException("duplicate key value violates unique constraint"));
+        // PostgreSQL unique violation (SQLSTATE 23505)
+        _mockCommand.ExecuteNonQuery().Throws(new PostgresException("duplicate key value violates unique constraint", "ERROR", "ERROR", PostgresErrorCodes.UniqueViolation));
 
         // Act
         var result = await _repository.AddAsync(entity);
@@ -525,7 +526,7 @@ public class FunctionalRepositoryADOTests : IDisposable
         // Arrange
         var entity = CreateTestEntity();
         // PostgreSQL error code 23505 for unique violation
-        _mockCommand.ExecuteNonQuery().Throws(new InvalidOperationException("23505: unique constraint violation"));
+        _mockCommand.ExecuteNonQuery().Throws(new PostgresException("unique constraint violation", "ERROR", "ERROR", PostgresErrorCodes.UniqueViolation));
 
         // Act
         var result = await _repository.AddAsync(entity);
@@ -714,7 +715,7 @@ public class FunctionalRepositoryADOTests : IDisposable
     {
         // Arrange
         var entities = new[] { CreateTestEntity("Entity 1") };
-        _mockCommand.ExecuteNonQuery().Throws(new InvalidOperationException("duplicate key value violates unique constraint"));
+        _mockCommand.ExecuteNonQuery().Throws(new PostgresException("duplicate key value violates unique constraint", "ERROR", "ERROR", PostgresErrorCodes.UniqueViolation));
 
         // Act
         var result = await _repository.AddRangeAsync(entities);
