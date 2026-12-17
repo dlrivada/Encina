@@ -8,10 +8,7 @@ namespace Encina.Compliance.Retention.Diagnostics;
 /// <remarks>
 /// <para>
 /// Uses the <c>[LoggerMessage]</c> source generator for zero-allocation logging in hot paths.
-/// Event IDs are allocated in the 8500-8599 range to avoid collisions with other
-/// Encina subsystems (GDPR uses 8100-8199, Consent uses 8200-8259, DSR uses 8300-8349,
-/// LawfulBasis uses 8350-8399, Anonymization uses 8400-8499,
-/// CrossBorderTransfer uses 9300-9359, ProcessorAgreements uses 9400-9499).
+/// Event IDs are allocated in the 8500-8599 range (see <c>EventIdRanges.ComplianceRetention</c>).
 /// </para>
 /// <para>
 /// Allocation blocks:
