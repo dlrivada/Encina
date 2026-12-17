@@ -336,14 +336,14 @@
       "defaultRule": "*RepositoryADO.cs",
       "reason": "ADO.NET repository — needs real database",
       "targets": {
-        "unit": 35,
+        "unit": 66,
         "guard": 1,
-        "integration": 38
+        "integration": 48
       },
       "justifications": {
-        "unit": "Unit tests drive the CRUD paths against a mocked connection, including the unique-violation mapping of AddAsync/AddRangeAsync (measured about 38%); the SQL-executing happy paths need a real database.",
+        "unit": "Unit tests drive the CRUD paths against a mocked connection, including the unique-violation mapping of AddAsync/AddRangeAsync (measured about 66%); the SQL-executing happy paths need a real database.",
         "guard": "Guard tests cover the constructor and public-method argument checks (measured about 1%), which are few lines in a large file.",
-        "integration": "Existing PostgreSQL repository integration tests run the CRUD and specification paths against a real database (measured about 40%)."
+        "integration": "Existing PostgreSQL repository integration tests run the CRUD and specification paths against a real database (measured about 48%)."
       }
     },
     "Repository/IEntityMapping.cs": {
@@ -745,14 +745,14 @@
       "defaultRule": "*RepositoryADO.cs",
       "reason": "ADO.NET repository — needs real database",
       "targets": {
-        "unit": 10,
+        "unit": 17,
         "guard": 1,
-        "integration": 24
+        "integration": 38
       },
       "justifications": {
-        "unit": "Unit tests cover the AddAsync/AddRangeAsync unique-violation mapping and tenant assignment against a mocked connection (measured about 11%); the rest needs a real database.",
+        "unit": "Unit tests cover the AddAsync/AddRangeAsync unique-violation mapping and tenant assignment against a mocked connection (measured about 17%); the rest needs a real database.",
         "guard": "Guard tests cover the constructor and public-method argument checks (measured about 1%).",
-        "integration": "Existing tenant-aware repository integration tests run the tenant-filtered CRUD paths against a real database (measured about 25%)."
+        "integration": "Existing tenant-aware repository integration tests run the tenant-filtered CRUD paths against a real database (measured about 38%)."
       }
     },
     "Tenancy/TenantAwareSpecificationSqlBuilder.cs": {
@@ -823,14 +823,14 @@
       "defaultRule": "*RepositoryADO.cs",
       "reason": "ADO.NET repository — needs real database",
       "targets": {
-        "unit": 13,
+        "unit": 23,
         "guard": 0,
-        "integration": 10
+        "integration": 18
       },
       "justifications": {
-        "unit": "Unit tests cover the AddAsync/AddRangeAsync unique-violation mapping against a mocked connection (measured about 14%); the rest needs a real database.",
+        "unit": "Unit tests cover the AddAsync/AddRangeAsync unique-violation mapping against a mocked connection (measured about 23%); the rest needs a real database.",
         "guard": "The class is internal and Encina.GuardTests has no InternalsVisibleTo access, so guard tests cannot reach it.",
-        "integration": "Existing unit-of-work integration tests run the repository paths inside a real transaction (measured about 11%)."
+        "integration": "Existing unit-of-work integration tests run the repository paths inside a real transaction (measured about 18%)."
       }
     }
   }
