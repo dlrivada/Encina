@@ -135,7 +135,13 @@
     "Diagnostics/SecurityLogMessages.cs": {
       "defaultTests": [],
       "defaultRule": "*LogMessages.cs",
-      "reason": "Source-generated [LoggerMessage] delegates"
+      "reason": "Source-generated [LoggerMessage] delegates",
+      "targets": {
+        "unit": 90
+      },
+      "justifications": {
+        "unit": "Security pipeline behavior unit tests emit all five authorization events through the LoggerMessage.Define delegates (measured 100%)."
+      }
     },
     "GlobalSuppressions.cs": {
       "defaultTests": [],
@@ -166,10 +172,12 @@
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
       "targets": {
+        "unit": 95,
         "guard": 95,
         "contract": 95
       },
       "justifications": {
+        "unit": "Unit tests build the real SecurityContext from principals with sub, nameidentifier, tenant, role and permission claims and from a null principal, covering the claim extraction helpers (measured 100%).",
         "guard": "Guard tests construct the real SecurityContext with a null principal and with a principal without claims and assert the empty anonymous state (measured 100%).",
         "contract": "Contract tests build the real SecurityContext from claims using custom claim types and assert user id, tenant, case-insensitive roles and permissions, the NameIdentifier fallback and the anonymous shape (measured 100%)."
       }

@@ -5,6 +5,8 @@
 > **Complexity**: Low (one outcome setting; two pull requests)
 > **Estimated Scope**: ~100 lines of production code, ~450 lines of tests
 > **Owning plan**: `docs/plans/deduplication-strategies-implementation-plan-124.md` (#124, open)
+>
+> **Amended 2026-12-16** ([#5148](https://github.com/dlrivada/Encina/issues/5148)): the combined prompt states the D5 replay of a cached `Left` under `Reject`.
 
 ---
 
@@ -273,7 +275,8 @@ IMPLEMENTATION OVERVIEW:
 PR 1: DuplicateOutcome on [Deduplicate], Reject branch in InboxOrchestrator, log 14004, tests. PR 2: 10-provider scenario.
 
 KEY PATTERNS:
-Default replays; Reject is Left(inbox.duplicate_rejected, AlreadyExists); no new store member or behaviour; shared collections.
+Default replays; Reject of a successful result is Left(inbox.duplicate_rejected, AlreadyExists); under Reject a cached Left is
+replayed (Design Choice D5, as the maintainer answers it); no new store member or behaviour; shared collections.
 
 REFERENCE FILES:
 docs/plans/enhanced-message-deduplication-implementation-plan-390.md,

@@ -18,7 +18,7 @@ namespace Encina.Diagnostics;
 /// </list>
 /// </para>
 /// <para>
-/// Migration into the 10000+ zone (issue #4007): the ranges below, 91 at the start of the migration, are the historical ranges, and a range that has moved (Core, CM-1; DomainModeling and Tenancy, CM-2; module isolation, messaging stores and IdGeneration, CM-3; messaging core and recoverability, CM-4; messaging encryption and change data capture, CM-5; event sourcing with Marten, CM-6; EF Core soft delete, query cache and core, DB-1; MongoDB, ADO.NET and Dapper, DB-2; Caching, Memory, Redis and Hybrid caching, CA-1; InMemory, Redis and SqlServer distributed locks, CA-2; RabbitMQ, Kafka, NATS, MQTT, Azure Service Bus and Amazon SQS transports, TR-1; security audit read and security audit, SC-1c, security secrets, SC-2a) keeps its field but now lies in the zone. They are grouped
+/// Migration into the 10000+ zone (issue #4007): the ranges below, 91 at the start of the migration, are the historical ranges, and a range that has moved (Core, CM-1; DomainModeling and Tenancy, CM-2; module isolation, messaging stores and IdGeneration, CM-3; messaging core and recoverability, CM-4; messaging encryption and change data capture, CM-5; event sourcing with Marten, CM-6; EF Core soft delete, query cache and core, DB-1; MongoDB, ADO.NET and Dapper, DB-2; Caching, Memory, Redis and Hybrid caching, CA-1; InMemory, Redis and SqlServer distributed locks, CA-2; RabbitMQ, Kafka, NATS, MQTT, Azure Service Bus and Amazon SQS transports, TR-1; security audit read and security audit, SC-1c; Sanitization and Security core, SC-1; security secrets, SC-2a) keeps its field but now lies in the zone. They are grouped
 /// by the area and sub-issue that moves them, in the merge order of #4007 (CM-1 to CM-6, DB-1, DB-2, CA-1, CA-2,
 /// TR-1, TR-2, SC-1 to SC-6, OP-1, OP-2, TT-CI). Each field keeps its current value until its sub-issue lands;
 /// the trailing comment names the sub-issue and the range the field moves to. The target extents are reserved in
@@ -238,7 +238,7 @@ public static class EventIdRanges
     // ── SC-1 Sanitization, security core, PII and audit ────────────────────
 
     /// <summary>Encina.Security.Sanitization — input sanitization pipeline.</summary>
-    public static readonly (int Min, int Max) Sanitization = (1, 99); // moves to 50000-50099 in #4007 SC-1
+    public static readonly (int Min, int Max) Sanitization = (50000, 50099); // moved from 1-99 in #4007 SC-1
 
     /// <summary>Encina.Security.Audit — read audit operations.</summary>
     public static readonly (int Min, int Max) SecurityAuditRead = (50100, 50199); // moved from 1700-1799 in #4007 SC-1
@@ -247,7 +247,7 @@ public static class EventIdRanges
     public static readonly (int Min, int Max) SecurityAudit = (50200, 50299); // moved from 5000-5099 in #4007 SC-1
 
     /// <summary>Encina.Security — core authorization pipeline.</summary>
-    public static readonly (int Min, int Max) Security = (8000, 8009); // moves to 50600-50649 in #4007 SC-1
+    public static readonly (int Min, int Max) Security = (50600, 50649); // moved from 8000-8009 (widened to the 50-id block) in #4007 SC-1
 
     /// <summary>Encina.Security.PII — PII masking operations.</summary>
     public static readonly (int Min, int Max) SecurityPII = (8010, 8029); // moves to 50650-50699 in #4007 SC-1

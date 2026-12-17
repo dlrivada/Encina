@@ -339,9 +339,9 @@ public class ObservabilityTests
                 new DenyAnonymousOnlyCommand(), RequestContext.CreateForTest(),
                 Next(Unit.Default), CancellationToken.None);
 
-            // Assert — AuthorizationAllowed EventId=8001 at Information level
+            // Assert — AuthorizationAllowed EventId=50601 at Information level
             var records = logger.Collector.GetSnapshot();
-            records.ShouldContain(r => r.Id.Id == 8001 && r.Level == LogLevel.Information);
+            records.ShouldContain(r => r.Id.Id == 50601 && r.Level == LogLevel.Information);
         }
 
         [Fact]
@@ -357,9 +357,9 @@ public class ObservabilityTests
                 new DenyAnonymousOnlyCommand(), RequestContext.CreateForTest(),
                 Next(Unit.Default), CancellationToken.None);
 
-            // Assert — AuthorizationDenied EventId=8002 at Warning level
+            // Assert — AuthorizationDenied EventId=50602 at Warning level
             var records = logger.Collector.GetSnapshot();
-            records.ShouldContain(r => r.Id.Id == 8002 && r.Level == LogLevel.Warning);
+            records.ShouldContain(r => r.Id.Id == 50602 && r.Level == LogLevel.Warning);
         }
 
         [Fact]
@@ -375,9 +375,9 @@ public class ObservabilityTests
                 new DenyAnonymousOnlyCommand(), RequestContext.CreateForTest(),
                 Next(Unit.Default), CancellationToken.None);
 
-            // Assert — AuthorizationStarted EventId=8000 at Debug level
+            // Assert — AuthorizationStarted EventId=50600 at Debug level
             var records = logger.Collector.GetSnapshot();
-            records.ShouldContain(r => r.Id.Id == 8000 && r.Level == LogLevel.Debug);
+            records.ShouldContain(r => r.Id.Id == 50600 && r.Level == LogLevel.Debug);
         }
 
         [Fact]
@@ -400,9 +400,9 @@ public class ObservabilityTests
                 new AllowAnonTraceCommand(), RequestContext.CreateForTest(),
                 Next(Unit.Default), CancellationToken.None);
 
-            // Assert — AllowAnonymousBypass EventId=8003 at Debug level
+            // Assert — AllowAnonymousBypass EventId=50603 at Debug level
             var records = logger.Collector.GetSnapshot();
-            records.ShouldContain(r => r.Id.Id == 8003 && r.Level == LogLevel.Debug);
+            records.ShouldContain(r => r.Id.Id == 50603 && r.Level == LogLevel.Debug);
         }
 
         [Fact]
@@ -426,9 +426,9 @@ public class ObservabilityTests
                 new DenyAnonymousOnlyCommand(), RequestContext.CreateForTest(),
                 Next(Unit.Default), CancellationToken.None);
 
-            // Assert — MissingSecurityContext EventId=8004 at Warning level
+            // Assert — MissingSecurityContext EventId=50604 at Warning level
             var records = logger.Collector.GetSnapshot();
-            records.ShouldContain(r => r.Id.Id == 8004 && r.Level == LogLevel.Warning);
+            records.ShouldContain(r => r.Id.Id == 50604 && r.Level == LogLevel.Warning);
         }
 
         private static (SecurityPipelineBehavior<DenyAnonymousOnlyCommand, Unit> Behavior, ISecurityContextAccessor Accessor)

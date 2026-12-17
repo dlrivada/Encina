@@ -30,7 +30,7 @@ $ErrorActionPreference = 'Stop'
 function Invoke-PriorityIssuesQuery {
     <#
         .SYNOPSIS
-        Reads one issue list through gh's GraphQL API, paged; the seam Test-Priority.ps1 stubs. Kinds:
+        Reads one issue list through gh's GraphQL API, paged. Test-Priority.ps1 runs it for real with only Invoke-PriorityGh and the quota helpers stubbed (#5113). Kinds:
         open-full (every open issue, full nodes), open-since (open issues updated since $Since, full nodes),
         closed-since (numbers of the issues closed since $Since), open-numbers (numbers of every open issue).
     #>
@@ -76,7 +76,9 @@ function Invoke-PriorityIssuesQuery {
         $cursor = $conn.pageInfo.endCursor
         Write-Host "$Kind page $page`: +$(@($conn.nodes).Count) issues (total $($nodes.Count))"
     }
-    return , $nodes.ToArray()
+    # No unary comma: every caller wraps the call in @(...), which covers zero and one result. ', $array' would
+    # wrap the array in one more element and the callers would loop once over the whole list (#5113).
+    return $nodes.ToArray()
 }
 
 function ConvertTo-PriorityIssueRecord($Issue) {
@@ -162,8 +164,8 @@ function Invoke-PriorityCollect {
     Write-Output "$summary -> $Out"
 }
 
-# Dot-sourcing (invocation name '.') only defines the functions, so Test-Priority.ps1 can stub
-# Invoke-PriorityIssuesQuery and test the merge without gh.
+# Dot-sourcing (invocation name '.') only defines the functions, so Test-Priority.ps1 can test the merge (with
+# Invoke-PriorityIssuesQuery stubbed) and the real query function (with Invoke-PriorityGh stubbed) without gh.
 if ($MyInvocation.InvocationName -eq '.') { return }
 
 Invoke-PriorityCollect -Out $Out -Repo $Repo -PageSize $PageSize -FullCollect:$FullCollect
