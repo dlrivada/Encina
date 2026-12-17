@@ -38,7 +38,9 @@ public sealed class PostgresUniqueViolationTests
     private static PostgresException Violation(string sqlState = PostgresErrorCodes.UniqueViolation) =>
         new("duplicate key value violates unique constraint", "ERROR", "ERROR", sqlState);
 
-    private static async Task<string> AddAsync(Target target, Exception failure)
+    private static Task<string> AddAsync(Target target, Exception failure) => AddAsync(target, failure, range: false);
+
+    private static async Task<string> AddAsync(Target target, Exception failure, bool range)
     {
         var command = Substitute.For<IDbCommand>();
         command.Parameters.Returns(Substitute.For<IDataParameterCollection>());
@@ -65,8 +67,10 @@ public sealed class PostgresUniqueViolationTests
                 tenantProvider.GetCurrentTenantId().Returns("tenant-1");
                 var tenantRepository = new TenantAwareFunctionalRepositoryADO<PostgreSQLTenantTestOrder, Guid>(
                     connection, tenantMapping, tenantProvider, new ADOTenancyOptions());
-                result = (await tenantRepository.AddAsync(new PostgreSQLTenantTestOrder { Id = Guid.NewGuid() }))
-                    .Map(o => (object)o);
+                var order = new PostgreSQLTenantTestOrder { Id = Guid.NewGuid() };
+                result = range
+                    ? (await tenantRepository.AddRangeAsync([order])).Map(o => (object)o)
+                    : (await tenantRepository.AddAsync(order)).Map(o => (object)o);
                 break;
 
             case Target.UnitOfWork:
@@ -74,14 +78,18 @@ public sealed class PostgresUniqueViolationTests
                     Substitute.For<IDbTransactionAccessor>(), Substitute.For<IServiceProvider>());
                 var uowRepository = new UnitOfWorkRepositoryADO<TestEntityPgADO, Guid>(
                     connection, BuildMapping(), unitOfWork);
-                result = (await uowRepository.AddAsync(new TestEntityPgADO { Id = Guid.NewGuid() }))
-                    .Map(o => (object)o);
+                var uowEntity = new TestEntityPgADO { Id = Guid.NewGuid() };
+                result = range
+                    ? (await uowRepository.AddRangeAsync([uowEntity])).Map(o => (object)o)
+                    : (await uowRepository.AddAsync(uowEntity)).Map(o => (object)o);
                 break;
 
             default:
                 var repository = new FunctionalRepositoryADO<TestEntityPgADO, Guid>(connection, BuildMapping());
-                result = (await repository.AddAsync(new TestEntityPgADO { Id = Guid.NewGuid() }))
-                    .Map(o => (object)o);
+                var entity = new TestEntityPgADO { Id = Guid.NewGuid() };
+                result = range
+                    ? (await repository.AddRangeAsync([entity])).Map(o => (object)o)
+                    : (await repository.AddAsync(entity)).Map(o => (object)o);
                 break;
         }
 
@@ -139,6 +147,22 @@ public sealed class PostgresUniqueViolationTests
     public async Task AddAsync_PostgresExceptionWithOtherSqlState_ReturnsPersistenceError(Target target)
     {
         (await AddAsync(target, Violation(PostgresErrorCodes.ForeignKeyViolation))).ShouldBe(PersistenceErrorCode);
+    }
+
+    [Theory]
+    [MemberData(nameof(Targets))]
+    public async Task AddRangeAsync_PostgresUniqueViolation_ReturnsAlreadyExists(Target target)
+    {
+        (await AddAsync(target, Violation(), range: true)).ShouldBe(AlreadyExistsCode);
+    }
+
+    [Theory]
+    [MemberData(nameof(Targets))]
+    public async Task AddRangeAsync_NonPostgresExceptionWithUniqueViolationText_ReturnsPersistenceError(Target target)
+    {
+        var failure = new InvalidOperationException("23505 duplicate key value violates unique constraint");
+
+        (await AddAsync(target, failure, range: true)).ShouldBe(PersistenceErrorCode);
     }
 
     [Fact]

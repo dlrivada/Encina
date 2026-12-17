@@ -18,31 +18,13 @@ internal static class PostgresUniqueViolation
     {
         ArgumentNullException.ThrowIfNull(exception);
 
-        var pending = new Stack<Exception>();
-        pending.Push(exception);
-
-        while (pending.Count > 0)
-        {
-            var current = pending.Pop();
-
-            if (current is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
-            {
-                return true;
-            }
-
-            if (current is AggregateException aggregate)
-            {
-                foreach (var inner in aggregate.InnerExceptions)
-                {
-                    pending.Push(inner);
-                }
-            }
-            else if (current.InnerException is { } innerException)
-            {
-                pending.Push(innerException);
-            }
-        }
-
-        return false;
+        return Contains(exception);
     }
+
+    private static bool Contains(Exception exception) => exception switch
+    {
+        PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } => true,
+        AggregateException aggregate => aggregate.InnerExceptions.Any(Contains),
+        _ => exception.InnerException is { } inner && Contains(inner),
+    };
 }
