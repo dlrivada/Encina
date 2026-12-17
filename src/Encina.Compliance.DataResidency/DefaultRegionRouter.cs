@@ -115,12 +115,12 @@ public sealed class DefaultRegionRouter : IRegionRouter
                     },
                     Left: error =>
                     {
-                        // Policy not found — route to current region (policy errors handled upstream)
-                        _logger.LogDebug(
+                        // Fail closed: a policy check that cannot decide must not let the data through
+                        _logger.LogWarning(
                             "Could not check policy for category '{DataCategory}': {ErrorCode} — "
-                            + "routing to current region '{RegionCode}'",
+                            + "failing closed, no region selected (current region '{RegionCode}')",
                             dataCategory, error.GetCode().IfNone("encina.unknown"), currentRegion.Code);
-                        return Right<EncinaError, Region>(currentRegion);
+                        return Left<EncinaError, Region>(error);
                     });
             },
             Left: error => Left<EncinaError, Region>(error));

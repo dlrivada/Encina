@@ -66,6 +66,29 @@ public class DefaultRegionRouterTests
         result.IsLeft.ShouldBeTrue();
     }
 
+    [Fact]
+    public async Task DetermineTargetRegionAsync_WhenPolicyCheckFails_ShouldFailClosedWithTheSameError()
+    {
+        // Arrange
+        var error = DataResidencyErrors.StoreError("read", "store unavailable");
+        _contextProvider.GetCurrentRegionAsync(Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<Either<EncinaError, Region>>(
+                Right<EncinaError, Region>(RegionRegistry.DE)));
+
+        _policyService.IsAllowedAsync("personal-data", RegionRegistry.DE, Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<Either<EncinaError, bool>>(
+                Left<EncinaError, bool>(error)));
+
+        // Act
+        var result = await _sut.DetermineTargetRegionAsync(new TestDataResidencyRequest());
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        result.Match(
+            Right: _ => { },
+            Left: e => e.GetCode().IfNone(string.Empty).ShouldBe(error.GetCode().IfNone("x")));
+    }
+
     // Helper test type decorated with [DataResidency]
     [DataResidency("DE", "FR", DataCategory = "personal-data")]
     private sealed class TestDataResidencyRequest;
