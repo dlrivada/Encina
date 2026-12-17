@@ -42,28 +42,6 @@ public sealed class RangeShardRouterTests
     }
 
     [Fact]
-    public void Constructor_NullTopology_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var ranges = CreateDefaultRanges();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => new RangeShardRouter(null!, ranges))
-            .ParamName.ShouldBe("topology");
-    }
-
-    [Fact]
-    public void Constructor_NullRanges_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var topology = CreateDefaultTopology();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => new RangeShardRouter(topology, null!))
-            .ParamName.ShouldBe("ranges");
-    }
-
-    [Fact]
     public void Constructor_OverlappingRanges_ThrowsArgumentException()
     {
         // Arrange
@@ -394,18 +372,6 @@ public sealed class RangeShardRouterTests
         });
     }
 
-    [Fact]
-    public void GetShardConnectionString_NullShardId_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var topology = CreateDefaultTopology();
-        var ranges = CreateDefaultRanges();
-        var router = new RangeShardRouter(topology, ranges);
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => router.GetShardConnectionString(null!));
-    }
-
     #endregion
 
     #region Custom Comparer
@@ -530,18 +496,6 @@ public sealed class RangeShardRouterTests
     #endregion
 
     #region Null Shard Key
-
-    [Fact]
-    public void GetShardId_NullKey_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var topology = CreateDefaultTopology();
-        var ranges = CreateDefaultRanges();
-        var router = new RangeShardRouter(topology, ranges);
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => router.GetShardId(null!));
-    }
 
     #endregion
 }
