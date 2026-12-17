@@ -138,11 +138,12 @@ internal sealed class DefaultResidencyPolicyService : IResidencyPolicyService
         return true;
     }
 
-    private static bool TenantsMatch(string? left, string? right) =>
-        string.Equals(
-            string.IsNullOrEmpty(left) ? "-" : left,
-            string.IsNullOrEmpty(right) ? "-" : right,
-            StringComparison.Ordinal);
+    private static bool TenantsMatch(string? left, string? right)
+    {
+        var leftTenant = string.IsNullOrEmpty(left) ? null : left;
+        var rightTenant = string.IsNullOrEmpty(right) ? null : right;
+        return string.Equals(leftTenant, rightTenant, StringComparison.Ordinal);
+    }
 
     // ========================================================================
     // Command operations

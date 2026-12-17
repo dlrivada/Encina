@@ -377,6 +377,6 @@ internal static partial class DataResidencyLogMessages
     [LoggerMessage(
         EventId = 8694,
         Level = LogLevel.Warning,
-        Message = "Residency tenant context enforcement explicitly disabled (RequireTenantContext=false) while Encina.Tenancy is registered. A missing ambient tenant will run an unscoped residency policy query instead of failing closed.")]
+        Message = "Residency tenant context enforcement explicitly disabled (RequireTenantContext=false) while Encina.Tenancy is registered. A missing ambient tenant will query only tenantless residency policies instead of failing closed.")]
     internal static partial void ResidencyTenantEnforcementOptedOut(this ILogger logger);
 }

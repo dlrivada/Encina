@@ -12,6 +12,7 @@ using Encina.Marten.Projections;
 using Encina.Tenancy;
 using Encina.Testing.Shouldly;
 using LanguageExt;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Logging.Testing;
@@ -381,6 +382,17 @@ public class DefaultResidencyPolicyServiceTenantScopingTests
     }
 
     [Fact]
+    public async Task GetPolicy_ById_TenantNamedDash_DoesNotMatchTenantlessPolicy()
+    {
+        var tenantless = Policy(null, regions: "DE");
+        SetTenant("-");
+
+        var result = await CreateService().GetPolicyAsync(tenantless.Id);
+
+        result.ShouldBeErrorWithCode(DataResidencyErrors.PolicyNotFoundCode);
+    }
+
+    [Fact]
     public async Task GetPolicy_CacheHitOfOtherTenant_IsNotFound()
     {
         var other = Policy("tenant-a", regions: "DE");
@@ -436,5 +448,27 @@ public class DefaultResidencyPolicyServiceTenantScopingTests
 
         CodeOf(error).ShouldBe(DataResidencyErrors.TenantRequiredCode);
         error.Message.ShouldContain("IsAllowed");
+    }
+
+    [Fact]
+    public void AddEncinaDataResidency_Standalone_ResolvesPolicyServiceWithRequestContextAccessor()
+    {
+        // Registration completeness (AGENTS.md section 3): the policy service needs
+        // IRequestContextAccessor, which a standalone AddEncinaDataResidency() must provide.
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(Substitute.For<IAggregateRepository<ResidencyPolicyAggregate>>());
+        services.AddSingleton(Substitute.For<IReadModelRepository<ResidencyPolicyReadModel>>());
+        services.AddSingleton(Substitute.For<IAggregateRepository<DataLocationAggregate>>());
+        services.AddSingleton(Substitute.For<IReadModelRepository<DataLocationReadModel>>());
+        services.AddSingleton(Substitute.For<ICacheProvider>());
+        services.AddEncinaDataResidency(o => o.AutoRegisterFromAttributes = false);
+
+        using var provider = services.BuildServiceProvider(
+            new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        using var scope = provider.CreateScope();
+
+        scope.ServiceProvider.GetRequiredService<IResidencyPolicyService>().ShouldBeOfType<DefaultResidencyPolicyService>();
+        provider.GetRequiredService<IRequestContextAccessor>().ShouldNotBeNull();
     }
 }
