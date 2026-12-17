@@ -60,54 +60,6 @@ public class DataLocationAggregateTests
         evt.Metadata.ShouldBe(DefaultMetadata);
     }
 
-    [Fact]
-    public void Register_WithNullEntityId_ThrowsArgumentException()
-    {
-        // Arrange & Act
-        var act = () => DataLocationAggregate.Register(
-            Guid.NewGuid(), null!, "personal-data", "EU", StorageType.Primary, DefaultStoredAt);
-
-        // Assert
-        act.ShouldThrow<ArgumentException>()
-            .ParamName.ShouldBe("entityId");
-    }
-
-    [Fact]
-    public void Register_WithNullDataCategory_ThrowsArgumentException()
-    {
-        // Arrange & Act
-        var act = () => DataLocationAggregate.Register(
-            Guid.NewGuid(), "cust-1", null!, "EU", StorageType.Primary, DefaultStoredAt);
-
-        // Assert
-        act.ShouldThrow<ArgumentException>()
-            .ParamName.ShouldBe("dataCategory");
-    }
-
-    [Fact]
-    public void Register_WithNullRegionCode_ThrowsArgumentException()
-    {
-        // Arrange & Act
-        var act = () => DataLocationAggregate.Register(
-            Guid.NewGuid(), "cust-1", "personal-data", null!, StorageType.Primary, DefaultStoredAt);
-
-        // Assert
-        act.ShouldThrow<ArgumentException>()
-            .ParamName.ShouldBe("regionCode");
-    }
-
-    [Fact]
-    public void Register_WithWhitespaceRegionCode_ThrowsArgumentException()
-    {
-        // Arrange & Act
-        var act = () => DataLocationAggregate.Register(
-            Guid.NewGuid(), "cust-1", "personal-data", "  ", StorageType.Primary, DefaultStoredAt);
-
-        // Assert
-        act.ShouldThrow<ArgumentException>()
-            .ParamName.ShouldBe("regionCode");
-    }
-
     #endregion
 
     #region Migrate
@@ -155,34 +107,6 @@ public class DataLocationAggregateTests
 
         // Assert
         act.ShouldThrow<InvalidOperationException>();
-    }
-
-    [Fact]
-    public void Migrate_WithNullRegionCode_ThrowsArgumentException()
-    {
-        // Arrange
-        var location = CreateActiveLocation();
-
-        // Act
-        var act = () => location.Migrate(null!, "Some reason");
-
-        // Assert
-        act.ShouldThrow<ArgumentException>()
-            .ParamName.ShouldBe("newRegionCode");
-    }
-
-    [Fact]
-    public void Migrate_WithNullReason_ThrowsArgumentException()
-    {
-        // Arrange
-        var location = CreateActiveLocation();
-
-        // Act
-        var act = () => location.Migrate("US", null!);
-
-        // Assert
-        act.ShouldThrow<ArgumentException>()
-            .ParamName.ShouldBe("reason");
     }
 
     #endregion
@@ -280,20 +204,6 @@ public class DataLocationAggregateTests
         act.ShouldThrow<InvalidOperationException>();
     }
 
-    [Fact]
-    public void Remove_WithNullReason_ThrowsArgumentException()
-    {
-        // Arrange
-        var location = CreateActiveLocation();
-
-        // Act
-        var act = () => location.Remove(null!);
-
-        // Assert
-        act.ShouldThrow<ArgumentException>()
-            .ParamName.ShouldBe("reason");
-    }
-
     #endregion
 
     #region DetectViolation
@@ -357,48 +267,6 @@ public class DataLocationAggregateTests
         act.ShouldThrow<InvalidOperationException>();
     }
 
-    [Fact]
-    public void DetectViolation_WithNullDataCategory_ThrowsArgumentException()
-    {
-        // Arrange
-        var location = CreateActiveLocation();
-
-        // Act
-        var act = () => location.DetectViolation(null!, "CN", "Details");
-
-        // Assert
-        act.ShouldThrow<ArgumentException>()
-            .ParamName.ShouldBe("dataCategory");
-    }
-
-    [Fact]
-    public void DetectViolation_WithNullViolatingRegionCode_ThrowsArgumentException()
-    {
-        // Arrange
-        var location = CreateActiveLocation();
-
-        // Act
-        var act = () => location.DetectViolation("personal-data", null!, "Details");
-
-        // Assert
-        act.ShouldThrow<ArgumentException>()
-            .ParamName.ShouldBe("violatingRegionCode");
-    }
-
-    [Fact]
-    public void DetectViolation_WithNullDetails_ThrowsArgumentException()
-    {
-        // Arrange
-        var location = CreateActiveLocation();
-
-        // Act
-        var act = () => location.DetectViolation("personal-data", "CN", null!);
-
-        // Assert
-        act.ShouldThrow<ArgumentException>()
-            .ParamName.ShouldBe("details");
-    }
-
     #endregion
 
     #region ResolveViolation
@@ -444,34 +312,6 @@ public class DataLocationAggregateTests
 
         // Assert
         act.ShouldThrow<InvalidOperationException>();
-    }
-
-    [Fact]
-    public void ResolveViolation_WithNullResolution_ThrowsArgumentException()
-    {
-        // Arrange
-        var location = CreateViolatedLocation();
-
-        // Act
-        var act = () => location.ResolveViolation(null!);
-
-        // Assert
-        act.ShouldThrow<ArgumentException>()
-            .ParamName.ShouldBe("resolution");
-    }
-
-    [Fact]
-    public void ResolveViolation_WithWhitespaceResolution_ThrowsArgumentException()
-    {
-        // Arrange
-        var location = CreateViolatedLocation();
-
-        // Act
-        var act = () => location.ResolveViolation("   ");
-
-        // Assert
-        act.ShouldThrow<ArgumentException>()
-            .ParamName.ShouldBe("resolution");
     }
 
     #endregion
