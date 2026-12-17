@@ -21,6 +21,7 @@ public static class IdGenerationErrors
     public static EncinaError ClockDriftDetected(long driftMilliseconds)
         => EncinaErrors.Create(
             IdGenerationErrorCodes.ClockDriftDetected,
+            ErrorCategory.Internal, // pending decision (#5296, Dilemma 2)
             $"Clock drift detected: system clock moved backward by {driftMilliseconds}ms. " +
             "Timestamp-based ID generation is unsafe until the clock catches up.");
 
@@ -32,6 +33,7 @@ public static class IdGenerationErrors
     public static EncinaError SequenceExhausted(long maxSequence)
         => EncinaErrors.Create(
             IdGenerationErrorCodes.SequenceExhausted,
+            ErrorCategory.Internal, // pending decision (#5296, Dilemma 2): no caller yet
             $"Sequence exhausted: exceeded maximum of {maxSequence} IDs in the current time unit. " +
             "Wait for the next time unit or increase sequence bit allocation.");
 
@@ -44,6 +46,7 @@ public static class IdGenerationErrors
     public static EncinaError InvalidShardId(string? shardId, string reason)
         => EncinaErrors.Create(
             IdGenerationErrorCodes.InvalidShardId,
+            ErrorCategory.Internal,
             $"Invalid shard ID '{shardId ?? "(null)"}': {reason}");
 
     /// <summary>
@@ -55,6 +58,7 @@ public static class IdGenerationErrors
     public static EncinaError IdParseFailure(string? value, string targetType)
         => EncinaErrors.Create(
             IdGenerationErrorCodes.IdParseFailure,
+            ErrorCategory.Internal, // pending decision (#5296, Dilemma 1)
             $"Failed to parse '{value ?? "(null)"}' as {targetType}.");
 
     /// <summary>
@@ -67,6 +71,7 @@ public static class IdGenerationErrors
     public static EncinaError IdParseFailure(string? value, string targetType, Exception exception)
         => EncinaErrors.Create(
             IdGenerationErrorCodes.IdParseFailure,
-            $"Failed to parse '{value ?? "(null)"}' as {targetType}: {exception.Message}",
+            ErrorCategory.Internal, // pending decision (#5296, Dilemma 1)
+            $"Failed to parse '{value ?? "(null)"}' as {targetType}:{exception.Message}",
             exception);
 }
