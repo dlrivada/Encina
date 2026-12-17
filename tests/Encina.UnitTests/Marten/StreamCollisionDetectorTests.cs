@@ -7,6 +7,7 @@ namespace Encina.UnitTests.Marten;
 public class StreamCollisionDetectorTests
 {
     private const string StreamKey = "pkey_mt_streams_id";
+    private const string ConjoinedStreamKey = "pkey_mt_streams_tenant_id_id";
 
     [Fact]
     public void IsStreamCollision_StreamIdCollisionTypeName_ReturnsTrue() =>
@@ -23,6 +24,10 @@ public class StreamCollisionDetectorTests
     [Fact]
     public void IsStreamCollision_UniqueViolationOfStreamKey_ReturnsTrue() =>
         StreamCollisionDetector.IsStreamCollision(Postgres("23505", StreamKey)).ShouldBeTrue();
+
+    [Fact]
+    public void IsStreamCollision_UniqueViolationOfConjoinedStreamKey_ReturnsTrue() =>
+        StreamCollisionDetector.IsStreamCollision(Postgres("23505", ConjoinedStreamKey)).ShouldBeTrue();
 
     [Fact]
     public void IsStreamCollision_UniqueViolationAtDepthOne_ReturnsTrue() =>
@@ -59,6 +64,16 @@ public class StreamCollisionDetectorTests
 
         StreamCollisionDetector.IsStreamCollision(new WrapperException(timeout)).ShouldBeFalse();
     }
+
+    [Fact]
+    public void IsStreamCollision_TimeoutWhoseContextNamesTheConjoinedStreamKey_ReturnsFalse() =>
+        StreamCollisionDetector.IsStreamCollision(
+            new WrapperException(new PostgresException(
+                "canceling statement due to lock timeout",
+                "ERROR",
+                "ERROR",
+                "55P03",
+                where: $"while inserting index tuple (0,1) in relation \"{ConjoinedStreamKey}\""))).ShouldBeFalse();
 
     [Fact]
     public void IsStreamCollision_OtherSqlStateCarryingTheConstraintName_ReturnsFalse() =>

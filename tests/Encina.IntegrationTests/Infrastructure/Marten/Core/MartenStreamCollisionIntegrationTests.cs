@@ -7,6 +7,7 @@ using Marten.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using NSubstitute;
+using JasperFx.MultiTenancy;
 using Shouldly;
 
 namespace Encina.IntegrationTests.Infrastructure.Marten.Core;
@@ -61,6 +62,25 @@ public sealed class MartenStreamCollisionIntegrationTests : IAsyncLifetime
         violation.ConstraintName.ShouldBe("pkey_mt_streams_id");
     }
 
+    [Fact]
+    public async Task CreateAsync_LoserOfAnUncommittedCreatorUnderConjoinedTenancy_ReturnsStreamAlreadyExists()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var id = Guid.NewGuid();
+        using var store = await CreateStoreAsync(serverSettings: null, TenancyStyle.Conjoined);
+        await using var holder = await UncommittedStream.StartAsync(store, _fixture.ConnectionString, id, ct);
+        await using var session = store.LightweightSession();
+
+        var creation = CreateRepository(session).CreateAsync(NewAggregate(id), ct);
+        await holder.WaitUntilAnotherBackendIsBlockedAsync(ct);
+        await holder.CommitAsync(ct);
+        var result = await creation;
+
+        // #4857: the conjoined primary key is pkey_mt_streams_tenant_id_id, which must also be recognised.
+        var error = ShouldBeError(result, MartenErrorCodes.StreamAlreadyExists);
+        PostgresCause(error).ConstraintName.ShouldBe("pkey_mt_streams_tenant_id_id");
+    }
+
     [Theory]
     [InlineData("lock_timeout", PostgresErrorCodes.LockNotAvailable)]
     [InlineData("statement_timeout", PostgresErrorCodes.QueryCanceled)]
@@ -91,7 +111,9 @@ public sealed class MartenStreamCollisionIntegrationTests : IAsyncLifetime
     /// A store in its own schema, so that the connection settings of one test never reach the shared store.
     /// The schema objects are created up front: the timed sessions must only wait on the stream row.
     /// </summary>
-    private async Task<IDocumentStore> CreateStoreAsync(string? serverSettings)
+    private async Task<IDocumentStore> CreateStoreAsync(
+        string? serverSettings,
+        TenancyStyle tenancyStyle = TenancyStyle.Single)
     {
         var connectionString = new NpgsqlConnectionStringBuilder(_fixture.ConnectionString)
         {
@@ -103,6 +125,7 @@ public sealed class MartenStreamCollisionIntegrationTests : IAsyncLifetime
             opts.Connection(connectionString.ConnectionString);
             opts.DatabaseSchemaName = Schema;
             opts.Events.DatabaseSchemaName = Schema;
+            opts.Events.TenancyStyle = tenancyStyle;
         });
 
         await using var session = store.LightweightSession();
