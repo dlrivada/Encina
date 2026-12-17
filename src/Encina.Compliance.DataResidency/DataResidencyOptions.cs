@@ -136,7 +136,7 @@ public sealed class DataResidencyOptions
     /// Set explicitly to override the auto-detected behavior: <c>true</c> always fails closed, even
     /// in an application that has not registered <c>Encina.Tenancy</c>. <c>false</c> is an explicit
     /// opt-out that always allows the query even when multi-tenancy is enabled; the service logs
-    /// this opt-out once at startup so it is never silent.
+    /// this opt-out as a warning each time it is created (it is registered scoped), so it is never silent.
     /// </para>
     /// </remarks>
     public bool? RequireTenantContext { get; set; }
