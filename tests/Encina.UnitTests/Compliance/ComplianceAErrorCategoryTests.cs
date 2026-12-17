@@ -182,7 +182,7 @@ public sealed class ComplianceAErrorCategoryTests
     public void Rows_CoverEveryCategorizedCall()
     {
         // One row per declared call: 98 categorized by #3733 plus the 2 already categorized consent calls
-        // (11 calls stay uncategorized for #3420).
-        Rows().Count().ShouldBe(100);
+        // (11 calls stay uncategorized for #3420), plus RectificationNotConfigured (#5258).
+        Rows().Count().ShouldBe(101);
     }
 }
