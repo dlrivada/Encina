@@ -7,6 +7,7 @@ using Encina.Testing.Shouldly;
 using Encina.UnitTests.Security.Audit.Relational;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Time.Testing;
+using Encina.UnitTests.Support;
 using static Encina.UnitTests.Messaging.DeadLetter.DeadLetterStoreAssertions;
 
 namespace Encina.UnitTests.Dapper.PostgreSQL.DeadLetter;
@@ -20,6 +21,7 @@ namespace Encina.UnitTests.Dapper.PostgreSQL.DeadLetter;
 /// (quoted identifiers, <c>LIMIT/OFFSET</c>, <c>ON CONFLICT DO NOTHING</c>); no provider claim is made.
 /// Npgsql type mapping and <c>timestamptz</c> behaviour are covered by the integration tests.
 /// </remarks>
+[Collection(ProcessTimeZoneIsolation.Name)]
 public sealed class DeadLetterStoreDapperTests : IAsyncDisposable
 {
     private static readonly DateTime Start = new(2026, 11, 24, 10, 0, 0, DateTimeKind.Utc);
@@ -159,6 +161,9 @@ public sealed class DeadLetterStoreDapperTests : IAsyncDisposable
     [Fact]
     public async Task AddAsync_LocalAndUnspecifiedInstants_AreBoundAsTheSameUtcInstant()
     {
+        // On a UTC machine (CI) a local instant equals its UTC one, so the process zone is moved off UTC.
+        using var zone = new ProcessTimeZoneOverride();
+        ProcessTimeZoneOverride.SkipWhenLocalIsUtc(Start);
         var connection = new RecordingDbConnection();
         var store = new DeadLetterStoreDapper(connection, timeProvider: _clock);
         var local = NewMessage("local");
@@ -169,8 +174,6 @@ public sealed class DeadLetterStoreDapperTests : IAsyncDisposable
         await store.AddAsync(local);
         await store.AddAsync(unspecified);
 
-        // On a UTC machine (CI) the values are the same either way, so the Kind bound to the command is what shows
-        // the normalization.
         var bound = connection.BoundParameters.Where(p => p.Name == "FirstFailedAtUtc").Select(p => (DateTime)p.Value!).ToList();
         bound.ShouldBe([Start, Start]);
         bound.ShouldAllBe(instant => instant.Kind == DateTimeKind.Utc);

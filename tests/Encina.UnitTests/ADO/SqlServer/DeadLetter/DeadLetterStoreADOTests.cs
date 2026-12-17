@@ -3,6 +3,7 @@ using Encina.Messaging.DeadLetter;
 using Encina.UnitTests.Security.Audit.Relational;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Time.Testing;
+using Encina.UnitTests.Support;
 using static Encina.UnitTests.Messaging.DeadLetter.DeadLetterStoreAssertions;
 using Store = global::Encina.ADO.SqlServer.DeadLetter.DeadLetterStoreADO;
 using StoreMessage = global::Encina.ADO.SqlServer.DeadLetter.DeadLetterMessage;
@@ -17,6 +18,7 @@ namespace Encina.UnitTests.ADO.SqlServer.DeadLetter;
 /// catch of <c>AddAsync</c>; both are covered by the ADO-SqlServer integration collection. Only the <c>Left</c>
 /// path of <c>GetMessagesAsync</c> runs here.
 /// </summary>
+[Collection(ProcessTimeZoneIsolation.Name)]
 public sealed class DeadLetterStoreADOTests : IAsyncDisposable
 {
     private static readonly DateTime Now = new(2026, 3, 10, 12, 0, 0, DateTimeKind.Utc);
@@ -225,6 +227,9 @@ public sealed class DeadLetterStoreADOTests : IAsyncDisposable
     [Fact]
     public async Task Writes_LocalInstants_AreBoundAsTheEquivalentUtcInstants()
     {
+        // On a UTC machine (CI) a local instant equals its UTC one, so the process zone is moved off UTC.
+        using var zone = new ProcessTimeZoneOverride();
+        ProcessTimeZoneOverride.SkipWhenLocalIsUtc(Now);
         var local = Now.ToLocalTime();
         var connection = new RecordingDbConnection();
         var store = new Store(connection, timeProvider: _time);
