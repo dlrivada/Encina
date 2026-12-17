@@ -433,7 +433,7 @@ New files: `src/Encina.Compliance.CrossBorderTransfer/Pipeline/CrossBorderTransf
 
 | PR | Content | New src | Changed src | New tests | Edited tests | Manifest | Other | File count | Lines (est.) |
 |----|---------|---------|-------------|-----------|--------------|----------|-------|------------|--------------|
-| PR-0 | this plan | 0 | 0 | 0 | 0 | 0 | 1 | 1 | 420 |
+| PR-0 | this plan | 0 | 0 | 0 | 0 | 0 | 1 | 1 | 590 |
 | PR-1a | CrossBorderTransfer requirement extraction | 1 | 1 | 1 | 0 | 1 | 0 | 4 | 500 |
 | PR-1b | CrossBorderTransfer evaluator | 1 | 2 | 3 | 1 | 1 | 5 | 13 | 1180 |
 | PR-2a | ProcessorAgreements requirement extraction | 1 | 1 | 1 | 0 | 1 | 0 | 4 | 510 |
@@ -441,7 +441,7 @@ New files: `src/Encina.Compliance.CrossBorderTransfer/Pipeline/CrossBorderTransf
 | PR-3a | DPIA requirement extraction | 1 | 1 | 1 | 0 | 1 | 0 | 4 | 410 |
 | PR-3b | DPIA evaluator | 1 | 2 | 4 | 0 | 1 | 5 | 13 | 1130 |
 | PR-4 | documentation | 0 | 0 | 0 | 0 | 0 | 4 | 4 | 300 |
-| **Total** |  | 6 | 9 | 13 | 2 | 6 | 20 | 56 | 5690 |
+| **Total** |  | 6 | 9 | 13 | 2 | 6 | 20 | 56 | 5860 |
 
 Columns sum: 6 + 9 + 13 + 2 + 6 + 20 = 56 = 1 + 4 + 13 + 4 + 13 + 4 + 13 + 4. Lines count insertions plus deletions, as the pr-size gate does: each extraction pull request deletes about 50 to 110 lines of the behavior and adds about 25 to 30 back, which is included above. The largest pull request is PR-2b at about 1,240 lines and 13 files, with a margin of about 260 lines and two files. Interfaces: `IComplianceDryRunEvaluator` is a prerequisite and these are among its first implementers after `ConsentDryRunEvaluator`; no existing implementer or `new` site changes (T4).
 
@@ -449,7 +449,7 @@ Columns sum: 6 + 9 + 13 + 2 + 6 + 20 = 56 = 1 + 4 + 13 + 4 + 13 + 4 + 13 + 4. Li
 
 | PR | Files | Lines |
 |----|-------|-------|
-| PR-0 (this plan) | `docs/plans/dry-run-evaluators-crossborder-processoragreements-dpia-implementation-plan-5260.md` | 420 |
+| PR-0 (this plan) | `docs/plans/dry-run-evaluators-crossborder-processoragreements-dpia-implementation-plan-5260.md` | 590 |
 | PR-1a | `src/Encina.Compliance.CrossBorderTransfer/Pipeline/CrossBorderTransferRequirement.cs`, `src/Encina.Compliance.CrossBorderTransfer/Pipeline/TransferBlockingPipelineBehavior.cs`, `.github/coverage-manifest/Encina.Compliance.CrossBorderTransfer.json`, `tests/Encina.UnitTests/Compliance/CrossBorderTransfer/Pipeline/CrossBorderTransferRequirementTests.cs` | 500 |
 | PR-1b | `src/Encina.Compliance.CrossBorderTransfer/Pipeline/CrossBorderTransferDryRunEvaluator.cs`, `src/Encina.Compliance.CrossBorderTransfer/ServiceCollectionExtensions.cs`, `src/Encina.Compliance.CrossBorderTransfer/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Compliance.CrossBorderTransfer.json`, `tests/Encina.UnitTests/Compliance/CrossBorderTransfer/Pipeline/CrossBorderTransferDryRunEvaluatorTests.cs`, `tests/Encina.UnitTests/Compliance/CrossBorderTransfer/ServiceCollectionExtensionsTests.cs`, `tests/Encina.GuardTests/Compliance/CrossBorderTransfer/CrossBorderTransferDryRunEvaluatorGuardTests.cs`, `tests/Encina.ContractTests/Compliance/CrossBorderTransfer/CrossBorderTransferDryRunContractTests.cs`, `tests/Encina.IntegrationTests/Compliance/CrossBorderTransfer/DryRunEvaluator.md`, `tests/Encina.LoadTests/Compliance/CrossBorderTransfer/DryRunEvaluator.md`, `tests/Encina.BenchmarkTests/Encina.Benchmarks/Compliance/CrossBorderTransfer/DryRunEvaluator.md`, `tests/Encina.PropertyTests/Compliance/CrossBorderTransfer/DryRunEvaluator.md`, `changelog.d/5260-cross-border-transfer-dry-run-evaluator.added.md` | 1180 |
 | PR-2a | `src/Encina.Compliance.ProcessorAgreements/ProcessorAgreementRequirement.cs`, `src/Encina.Compliance.ProcessorAgreements/ProcessorValidationPipelineBehavior.cs`, `.github/coverage-manifest/Encina.Compliance.ProcessorAgreements.json`, `tests/Encina.UnitTests/Compliance/ProcessorAgreements/ProcessorAgreementRequirementTests.cs` | 510 |
@@ -543,7 +543,7 @@ REFERENCE FILES:
 | 7 | Distributed Locks | ❌ N/A | Read-only; no shared state is written |
 | 8 | Transactions | ❌ N/A | Read-only; no unit of work is opened |
 | 9 | Idempotency | ❌ N/A | Repeating a dry-run changes nothing |
-| 10 | Multi-Tenancy | ✅ Phase 2 (ProcessorAgreements tenant comparison, D2); ⏭️ Defer #3135 and #3398 (DPIA reads are not tenant scoped, inherited per D5) and the CrossBorderTransfer `TransferRequest` inputs, tracked separately (the tenant and module are unused) | The tenant rule of the report is enforced once by the #3112 service (a missing tenant with multi-tenancy on is a `Left`); the only tenant logic these PRs implement is the ambient-versus-context comparison of the ProcessorAgreements evaluator; the DPA reads are already scoped to the ambient tenant on `main` |
+| 10 | Multi-Tenancy | ✅ Phase 2 | Integrate: the ProcessorAgreements tenant comparison (D2). Deferred, not implemented here: #3135 and #3398 (DPIA reads are not tenant scoped, inherited per D5) and the CrossBorderTransfer `TransferRequest` inputs, tracked separately (the tenant and module are unused). The tenant rule of the report is enforced once by the #3112 service (a missing tenant with multi-tenancy on is a `Left`); the only tenant logic these PRs implement is the ambient-versus-context comparison of the ProcessorAgreements evaluator; the DPA reads are already scoped to the ambient tenant on `main` |
 | 11 | Module Isolation | ❌ N/A | Compliance packages, not application modules; the CrossBorderTransfer evaluator passes the ambient module id to the validator as the behavior does, without enforcing anything |
 | 12 | Audit Trail | ❌ N/A | The evaluators write no audit entry and read no personal data (types, configuration, an assessment status, a DPA state, a transfer outcome); the CLI run is audited by #3112 (its Design Choice 4) |
 
@@ -583,9 +583,3 @@ Deferred items: row 10, #3135 and #3398 (open) and the CrossBorderTransfer `Tran
 3. The `TransferRequest` inputs of CrossBorderTransfer (finding 6 and 10) are tracked separately; the route lookups themselves are #3395.
 4. Dilemma D3 is answered once for #5234, #5235, #5260 and #5272 and changes the outcome constants or the return of the three evaluators only; D4 and D5 are answered when PR-2b and PR-3b are briefed; D2 when PR-2b is briefed.
 5. Unverified assumptions to settle at briefing: whether the CLI host of #2983 can run an evaluator under an ambient tenant, and how the DI tests satisfy the Marten and cache dependencies of `AddEncinaProcessorAgreements`, `AddEncinaDPIA` and `AddEncinaCrossBorderTransfer`.
-
----
-
-## WIP (remove before the plan PR opens)
-
-Missing from this draft: (1) `check-plan.ps1 -Draft` has not been run, so unknown-type, missing-path and pr-files gaps are not fixed; (2) the adversarial-reviewer self-review has not run and no Verified marks exist; (3) the follow-up issue file `artifacts/issues/crossborder-transfer-request-inputs-unused.md` is not written; (4) the line counts of PR-0 (420) are estimates; (5) the DPIA PublicAPI and per-file target figures are unmeasured.
