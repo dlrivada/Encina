@@ -287,6 +287,22 @@
         "guard": "Guard tests reach the constructor checks and one attest/verify/retrieve round trip; the idempotent-return, lost-race, forged and unknown receipt verification and explicit store-member bodies past their null checks are behavior covered by the unit flag (measured 67%)."
       }
     },
+    "Providers/ReceiptComparison.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Internal static helper shared by the self-hosted providers",
+      "targets": {
+        "unit": 98,
+        "guard": 58
+      },
+      "justifications": {
+        "unit": "ReceiptComparisonTests drive signature, metadata and receipt-match branches directly, including null, count, key and value mismatches (measured 100%).",
+        "guard": "The guard tests reach it through the provider verify round trips; the metadata mismatch branches are behavior covered by the unit flag (measured 61%)."
+      }
+    },
     "ServiceCollectionExtensions.cs": {
       "defaultTests": [
         "unit",
