@@ -107,7 +107,7 @@ public class HardDeleteErasureStrategyTests
         var error = result.Match(
             Right: _ => throw new InvalidOperationException("Expected a Left."),
             Left: e => e);
-        error.GetCode().IfNone(string.Empty).ShouldBe(DSRErrors.ErasureFailedCode);
+        error.GetCode().IfNone(string.Empty).ShouldBe(DSRErrors.ErasureIncompleteCode);
         error.Message.ShouldNotContain("subject-1");
         await encina.DidNotReceive().Publish(Arg.Any<DataErasedNotification>(), Arg.Any<CancellationToken>());
     }
