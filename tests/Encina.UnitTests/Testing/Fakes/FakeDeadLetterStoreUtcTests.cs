@@ -54,6 +54,9 @@ public sealed class FakeDeadLetterStoreUtcTests
     [Fact]
     public async Task AddAsync_UnspecifiedInstants_AreTakenAsUtc()
     {
+        // Under a non-UTC zone, treating Unspecified as local would move the instant.
+        using var zone = new ProcessTimeZoneOverride();
+        ProcessTimeZoneOverride.SkipWhenLocalIsUtc(Start);
         var store = new FakeDeadLetterStore(_time);
         var message = Message(DateTime.SpecifyKind(Start, DateTimeKind.Unspecified));
 
