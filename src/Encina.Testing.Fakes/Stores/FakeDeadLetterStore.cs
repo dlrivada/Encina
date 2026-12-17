@@ -125,6 +125,7 @@ public sealed class FakeDeadLetterStore : IDeadLetterStore
 
         var fakeMessage = message as FakeDeadLetterMessage ?? CopyOf(message);
         Stamp(fakeMessage);
+        NormalizeToUtc(fakeMessage);
 
         lock (_lock)
         {
@@ -154,6 +155,26 @@ public sealed class FakeDeadLetterStore : IDeadLetterStore
         {
             message.FirstFailedAtUtc = message.DeadLetteredAtUtc;
         }
+    }
+
+    // Like the database stores: a Local instant becomes its UTC equivalent and an Unspecified one is taken as UTC,
+    // so a stored instant always has the UTC kind and compares correctly whatever the zone of the process.
+    private static DateTime ToUtc(DateTime value) => value.Kind switch
+    {
+        DateTimeKind.Utc => value,
+        DateTimeKind.Local => value.ToUniversalTime(),
+        _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
+    };
+
+    private static DateTime? ToUtc(DateTime? value) => value is { } instant ? ToUtc(instant) : null;
+
+    private static void NormalizeToUtc(FakeDeadLetterMessage message)
+    {
+        message.FirstFailedAtUtc = ToUtc(message.FirstFailedAtUtc);
+        message.DeadLetteredAtUtc = ToUtc(message.DeadLetteredAtUtc);
+        message.ExpiresAtUtc = ToUtc(message.ExpiresAtUtc);
+        message.ReplayClaimedAtUtc = ToUtc(message.ReplayClaimedAtUtc);
+        message.ReplayedAtUtc = ToUtc(message.ReplayedAtUtc);
     }
 
     private static FakeDeadLetterMessage CopyOf(IDeadLetterMessage message) => new()
@@ -243,11 +264,11 @@ public sealed class FakeDeadLetterStore : IDeadLetterStore
            && ExpiryMatches(filter.ExpiresAtOrBeforeUtc, m);
 
     private static bool InWindow(DateTime deadLetteredAtUtc, DateTime? after, DateTime? before)
-        => (after is not { } from || deadLetteredAtUtc >= from)
-           && (before is not { } to || deadLetteredAtUtc <= to);
+        => (after is not { } from || deadLetteredAtUtc >= ToUtc(from))
+           && (before is not { } to || deadLetteredAtUtc <= ToUtc(to));
 
     private static bool ExpiryMatches(DateTime? expiresAtOrBeforeUtc, FakeDeadLetterMessage m)
-        => expiresAtOrBeforeUtc is not { } expiresBy || m.IsExpiredAt(expiresBy);
+        => expiresAtOrBeforeUtc is not { } expiresBy || m.IsExpiredAt(ToUtc(expiresBy));
 
     // A null or empty filter value matches everything.
     private static bool Equal(string? filterValue, string? actual)
@@ -279,7 +300,7 @@ public sealed class FakeDeadLetterStore : IDeadLetterStore
 
     private static bool IsClaimable(FakeDeadLetterMessage message, DateTime claimExpiredBeforeUtc)
         => !message.IsReplayed
-           && (message.ReplayClaimedAtUtc is not { } claimedAt || claimedAt <= claimExpiredBeforeUtc);
+           && (message.ReplayClaimedAtUtc is not { } claimedAt || claimedAt <= ToUtc(claimExpiredBeforeUtc));
 
     /// <inheritdoc />
     public Task<Either<EncinaError, bool>> MarkAsReplayedAsync(Guid messageId, string replayResult, CancellationToken cancellationToken = default)
