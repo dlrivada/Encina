@@ -4,9 +4,9 @@ using Encina.Dapper.MySQL.DeadLetter;
 using Encina.Messaging.DeadLetter;
 using Encina.Testing.Shouldly;
 using Encina.UnitTests.Security.Audit.Relational;
+using Encina.UnitTests.Support;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Time.Testing;
-using Encina.UnitTests.Support;
 using static Encina.UnitTests.Messaging.DeadLetter.DeadLetterStoreAssertions;
 
 namespace Encina.UnitTests.Dapper.MySQL.DeadLetter;
