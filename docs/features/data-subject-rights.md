@@ -387,7 +387,7 @@ var result = await handler.HandleErasureAsync(
 
 result.Match(
     Right: r => Console.WriteLine(
-        $"Erased: {r.FieldsErased}, Retained: {r.FieldsRetained}, Failed: {r.FieldsFailed}"),
+        $"Erased: {r.FieldsErased}, Retained: {r.FieldsRetained}"),
     Left: error => Console.WriteLine($"Erasure failed: {error.GetCode().IfNone("encina.unknown")}"));
 ```
 
@@ -395,8 +395,9 @@ Erasure needs an `IDataErasureStrategy` of your own ([Custom Erasure Strategies]
 
 | Outcome | Result |
 |---------|--------|
-| No field erased and at least one failed | `Left` with `dsr.erasure_failed`; no `DataErasedNotification` is published |
-| Some fields erased and some failed | `Right` with `FieldsFailed > 0`; check it before you treat the request as fulfilled |
+| The executor itself failed | `Left` with `dsr.erasure_failed`; no `DataErasedNotification` is published |
+| At least one field could not be erased (`FieldsFailed > 0`) | `Left` with `dsr.erasure_incomplete`. If `FieldsErased > 0`, the Article 19 `DataErasedNotification` for the erased fields is published first. The error details carry the counts `fieldsErased`, `fieldsRetained` and `fieldsFailed`, and `retentionReasons` (one `Type.Field: reason` text per retained field), never a value or an identifier. Telemetry records a failure, not a completed request |
+| Every field erased or retained | `Right`; fields retained with a reason are a reasoned refusal, not a failure |
 
 ### Erasure Reasons (Article 17(1))
 
@@ -768,12 +769,13 @@ var result = await handler.HandleErasureAsync(
 result.Match(
     Right: erasureResult =>
     {
-        // A Right can still be partial: check FieldsFailed
-        logger.LogInformation("Erased {Erased} fields, failed {Failed}",
-            erasureResult.FieldsErased, erasureResult.FieldsFailed);
+        // A Right means no field failed; retained fields may remain (FieldsRetained)
+        logger.LogInformation("Erased {Erased} fields, retained {Retained}",
+            erasureResult.FieldsErased, erasureResult.FieldsRetained);
     },
     Left: error =>
     {
+        // dsr.erasure_incomplete: some fields were erased, at least one could not be
         logger.LogError("Failed: {ErrorCode}", error.GetCode().IfNone("encina.unknown"));
         // error.Details contains structured metadata such as dsrRequestId, rightType and
         // requirement — never the data subject's own identifier (see DSRErrors)
@@ -790,8 +792,9 @@ result.Match(
 | `dsr.request_already_completed` | Request is in a terminal state |
 | `dsr.identity_not_verified` | Identity verification required (Article 12(6)) |
 | `dsr.restriction_active` | Processing restriction blocks the request (Article 18) |
-| `dsr.erasure_failed` | Erasure operation failed, including when no field was erased and at least one failed |
-| `dsr.erasure_strategy_not_configured` | Per-field error of the default strategy, seen in the logs; the caller gets `FieldsFailed` or `dsr.erasure_failed`. Register your own `IDataErasureStrategy` |
+| `dsr.erasure_failed` | The erasure executor itself failed |
+| `dsr.erasure_incomplete` | The erasure ran and at least one field could not be erased (`FieldsFailed > 0`). Details: `fieldsErased`, `fieldsRetained`, `fieldsFailed`, `retentionReasons` |
+| `dsr.erasure_strategy_not_configured` | Per-field error of the default strategy, seen in the logs; the caller gets `dsr.erasure_incomplete`. Register your own `IDataErasureStrategy` |
 | `dsr.export_failed` | Data export failed |
 | `dsr.format_not_supported` | No `IExportFormatWriter` for the requested format |
 | `dsr.deadline_expired` | DSR request deadline exceeded (Article 12(3)) |

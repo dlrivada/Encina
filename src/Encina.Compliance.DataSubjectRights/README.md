@@ -114,7 +114,7 @@ var erasureResult = await dsrService.HandleErasureAsync(
 // Includes FieldsErased, FieldsRetained, FieldsFailed, RetentionReasons, Exemptions
 ```
 
-When no field was erased and at least one failed, the result is `Left` with `dsr.erasure_failed` and no `DataErasedNotification` is published. A partial erasure is a `Right` with `FieldsFailed > 0`.
+When at least one field could not be erased (`FieldsFailed > 0`), the result is `Left` with `dsr.erasure_incomplete`; if some fields were erased, the Article 19 `DataErasedNotification` for them is published first. The error details carry `fieldsErased`, `fieldsRetained`, `fieldsFailed` and `retentionReasons`, never a value or an identifier. Fields retained with a reason alone stay `Right`. `dsr.erasure_failed` is returned only when the executor itself fails.
 
 ### 5. Check Processing Restrictions (Article 18)
 
@@ -274,8 +274,9 @@ Two components follow the same rule:
 | `dsr.identity_not_verified` | Identity verification required before processing (Article 12(6)) |
 | `dsr.restriction_active` | Processing is restricted for the data subject (Article 18) |
 | `dsr.deadline_expired` | The statutory deadline has expired (Article 12(3)) |
-| `dsr.erasure_failed` | Data erasure operation failed (Article 17), including when no field was erased and at least one failed |
-| `dsr.erasure_strategy_not_configured` | Per-field error of the default strategy (`DSRErrors.ErasureStrategyNotConfiguredCode`), seen in the logs; the caller gets `FieldsFailed` or `dsr.erasure_failed`. Register your own `IDataErasureStrategy` |
+| `dsr.erasure_failed` | The erasure executor itself failed (Article 17) |
+| `dsr.erasure_incomplete` | The erasure ran and at least one field could not be erased (`DSRErrors.ErasureIncompleteCode`). Details: `fieldsErased`, `fieldsRetained`, `fieldsFailed`, `retentionReasons` |
+| `dsr.erasure_strategy_not_configured` | Per-field error of the default strategy (`DSRErrors.ErasureStrategyNotConfiguredCode`), seen in the logs; the caller gets `dsr.erasure_incomplete`. Register your own `IDataErasureStrategy` |
 | `dsr.export_failed` | Data export operation failed (Article 20) |
 | `dsr.format_not_supported` | Requested export format has no registered writer |
 | `dsr.exemption_applies` | An Article 17(3) exemption prevents the operation |
