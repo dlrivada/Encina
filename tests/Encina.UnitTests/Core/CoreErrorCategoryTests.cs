@@ -22,55 +22,9 @@ public sealed class CoreErrorCategoryTests
 {
     #region Helpers
 
-    public sealed record CancelledRequest : IRequest<int>;
-
     public sealed record CategoryFeed : IStreamRequest<int>;
 
     public sealed record CategoryNotification : INotification;
-
-    public sealed record MissingHandleNotification : INotification;
-
-    public sealed class AnsweringRequestHandler : IRequestHandler<CancelledRequest, int>
-    {
-        public Task<Either<EncinaError, int>> Handle(CancelledRequest request, CancellationToken cancellationToken) =>
-            Task.FromResult(Right<EncinaError, int>(1));
-    }
-
-    // PipelineBuilder converts a cancelled handler into encina.handler.cancelled and a cancelled behavior into
-    // encina.behavior.cancelled, so the dispatcher's own catch is reached by a step whose construction is cancelled
-    // while the pipeline is built.
-    public sealed class CancellingBehavior : IPipelineBehavior<CancelledRequest, int>
-    {
-        public CancellingBehavior() => throw new OperationCanceledException();
-
-        public ValueTask<Either<EncinaError, int>> Handle(
-            CancelledRequest request,
-            IRequestContext context,
-            RequestHandlerCallback<int> nextStep,
-            CancellationToken cancellationToken) =>
-            nextStep();
-    }
-
-    public sealed class CancellingNotificationHandler : INotificationHandler<CategoryNotification>
-    {
-        public Task<Either<EncinaError, Unit>> Handle(CategoryNotification notification, CancellationToken cancellationToken) =>
-            throw new OperationCanceledException(cancellationToken);
-    }
-
-    public sealed class ThrowingNotificationHandler : INotificationHandler<CategoryNotification>
-    {
-        public Task<Either<EncinaError, Unit>> Handle(CategoryNotification notification, CancellationToken cancellationToken) =>
-            throw new InvalidOperationException("The handler is broken.");
-    }
-
-    public sealed class ExplicitOnlyNotificationHandler : INotificationHandler<MissingHandleNotification>
-    {
-        // An explicit implementation exposes no public method named Handle, so the dispatcher finds none.
-        Task<Either<EncinaError, Unit>> INotificationHandler<MissingHandleNotification>.Handle(
-            MissingHandleNotification notification,
-            CancellationToken cancellationToken) =>
-            Task.FromResult(Right<EncinaError, Unit>(Unit.Default));
-    }
 
     private static ServiceProvider BuildProvider(Action<IServiceCollection> register)
     {
@@ -263,65 +217,6 @@ public sealed class CoreErrorCategoryTests
 
         results.Count.ShouldBe(1);
         AssertLeft(results[0], EncinaErrorCodes.HandlerMissing, ErrorCategory.Internal);
-    }
-
-    [Fact]
-    public async Task Send_WhenTheHandlerIsCancelled_ReportsRequestCancelledAsCancelled()
-    {
-        await using var provider = BuildProvider(services =>
-        {
-            services.AddScoped<IRequestHandler<CancelledRequest, int>, AnsweringRequestHandler>();
-            services.AddScoped<IPipelineBehavior<CancelledRequest, int>, CancellingBehavior>();
-        });
-        using var scope = provider.CreateScope();
-        var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
-        using var cts = new CancellationTokenSource();
-        await cts.CancelAsync();
-
-        var result = await encina.Send(new CancelledRequest(), cts.Token);
-
-        AssertLeft(result, EncinaErrorCodes.RequestCancelled, ErrorCategory.Cancelled);
-    }
-
-    [Fact]
-    public async Task Publish_WhenAHandlerIsCancelled_ReportsNotificationCancelledAsCancelled()
-    {
-        await using var provider = BuildProvider(services =>
-            services.AddScoped<INotificationHandler<CategoryNotification>, CancellingNotificationHandler>());
-        using var scope = provider.CreateScope();
-        var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
-        using var cts = new CancellationTokenSource();
-        await cts.CancelAsync();
-
-        var result = await encina.Publish(new CategoryNotification(), cts.Token);
-
-        AssertLeft(result, EncinaErrorCodes.NotificationCancelled, ErrorCategory.Cancelled);
-    }
-
-    [Fact]
-    public async Task Publish_WhenAHandlerThrows_ReportsNotificationExceptionAsInternal()
-    {
-        await using var provider = BuildProvider(services =>
-            services.AddScoped<INotificationHandler<CategoryNotification>, ThrowingNotificationHandler>());
-        using var scope = provider.CreateScope();
-        var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
-
-        var result = await encina.Publish(new CategoryNotification(), CancellationToken.None);
-
-        AssertLeft(result, EncinaErrorCodes.NotificationException, ErrorCategory.Internal);
-    }
-
-    [Fact]
-    public async Task Publish_WhenAHandlerExposesNoHandleMethod_ReportsNotificationMissingHandleAsInternal()
-    {
-        await using var provider = BuildProvider(services =>
-            services.AddScoped<INotificationHandler<MissingHandleNotification>, ExplicitOnlyNotificationHandler>());
-        using var scope = provider.CreateScope();
-        var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
-
-        var result = await encina.Publish(new MissingHandleNotification(), CancellationToken.None);
-
-        AssertLeft(result, EncinaErrorCodes.NotificationMissingHandle, ErrorCategory.Internal);
     }
 
     #endregion

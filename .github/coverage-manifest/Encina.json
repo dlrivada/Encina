@@ -524,13 +524,7 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 85, "guard": 0, "contract": 60 },
-      "justifications": {
-        "unit": "Send dispatch, handler resolution, the pipeline, cancellation (including the dispatcher's own catch) and the outcome logs are driven by the request unit tests (measured 87.9%).",
-        "guard": "The dispatcher is a private nested static class reached only through IEncina.Send with a valid request, and the guard tests never reach it (measured 0%).",
-        "contract": "Contract tests send requests through real handlers and pipelines (measured 64.8%); the cancellation and missing-handler paths are left to the unit tests."
-      }
+      "reason": "Default: assume testable with mocks"
     },
     "Dispatchers/MediatorAssemblyScanner.cs": {
       "defaultTests": [
@@ -568,13 +562,7 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 100, "guard": 0, "contract": 0 },
-      "justifications": {
-        "unit": "Empty, single, throttled, failing, cancelled and aggregated dispatches are all driven by ParallelWhenAllDispatchStrategyTests and CoreErrorCategoryTests (measured 100%).",
-        "guard": "The only public member that takes arguments is the constructor, whose single int has no validation, so there is no guard to test (measured 0%).",
-        "contract": "No contract test constructs this strategy, because it is selected by configuration and its behavior is asserted by the unit tests (measured 0%)."
-      }
+      "reason": "Default: assume testable with mocks"
     },
     "Dispatchers/Strategies/SequentialDispatchStrategy.cs": {
       "defaultTests": [
@@ -1095,13 +1083,7 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 85, "guard": 0, "contract": 0 },
-      "justifications": {
-        "unit": "The constructors, message building and ToEncinaError are driven by the module isolation unit tests and CoreErrorCategoryTests (measured 88.9%).",
-        "guard": "The constructors' null checks run inside the unit tests that build the exception; no guard test project reaches this class (measured 0%).",
-        "contract": "No contract test constructs the exception, because its contract is the error code and details asserted by the unit tests (measured 0%)."
-      }
+      "reason": "Default: assume testable with mocks"
     },
     "Modules/Isolation/ModuleSchemaOptions.cs": {
       "defaultTests": [
@@ -1708,13 +1690,7 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 90, "guard": 25, "contract": 45 },
-      "justifications": {
-        "unit": "All four TryAsync overloads are run on the success and failure paths, with the cancellation rethrow left to its own test (measured 91.2%).",
-        "guard": "Guard tests call the helpers with null operations (measured 29.4%); the failure paths are left to the unit tests.",
-        "contract": "Contract tests run the helpers on the success and failure paths of the Either contract (measured 50%)."
-      }
+      "reason": "Default: assume testable with mocks"
     },
     "Results/EncinaErrors.cs": {
       "defaultTests": [

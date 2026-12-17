@@ -190,7 +190,7 @@ public sealed partial class Encina
                     ["notification"] = notificationName,
                     ["stage"] = "handler"
                 };
-                return Left<EncinaError, Unit>(EncinaErrors.Create(EncinaErrorCodes.NotificationCancelled, ErrorCategory.Cancelled, message, ex, metadata)); // NOSONAR S6966: LanguageExt Left is a pure function
+                return Left<EncinaError, Unit>(EncinaErrors.Create(EncinaErrorCodes.NotificationCancelled, message, ex, metadata)); // NOSONAR S6966: LanguageExt Left is a pure function
             }
             catch (Exception ex)
             {
@@ -205,7 +205,7 @@ public sealed partial class Encina
                     ["stage"] = "handler",
                     ["exception_type"] = ex.GetType().FullName
                 };
-                var error = EncinaErrors.FromException(EncinaErrorCodes.NotificationException, ErrorCategory.Internal, ex, message, metadata);
+                var error = EncinaErrors.FromException(EncinaErrorCodes.NotificationException, ex, message, metadata);
                 return Left<EncinaError, Unit>(error); // NOSONAR S6966: LanguageExt Left is a pure function
             }
         }
@@ -231,7 +231,7 @@ public sealed partial class Encina
                     ["notification"] = notificationName,
                     ["expectedNotification"] = desiredNotificationType.FullName
                 };
-                failure = EncinaErrors.Create(EncinaErrorCodes.NotificationMissingHandle, ErrorCategory.Internal, message, details: metadata);
+                failure = EncinaErrors.Create(EncinaErrorCodes.NotificationMissingHandle, message, details: metadata);
                 executor = static (_, _, _) => Task.FromResult(Right<EncinaError, Unit>(Unit.Default));
                 return false;
             }
