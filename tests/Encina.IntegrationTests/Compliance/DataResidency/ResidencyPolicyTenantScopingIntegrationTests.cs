@@ -1,0 +1,129 @@
+using Encina.Caching;
+using Encina.Compliance.DataResidency;
+using Encina.Compliance.DataResidency.Abstractions;
+using Encina.Compliance.DataResidency.Aggregates;
+using Encina.Compliance.DataResidency.Model;
+using Encina.Compliance.DataResidency.ReadModels;
+using Encina.Compliance.DataResidency.Services;
+using Encina.IntegrationTests.Infrastructure.Marten.Fixtures;
+using Encina.Marten;
+using Encina.Marten.Projections;
+using Encina.Tenancy;
+
+using Microsoft.Extensions.Options;
+
+namespace Encina.IntegrationTests.Compliance.DataResidency;
+
+/// <summary>
+/// Proves that <see cref="DefaultResidencyPolicyService"/> policy queries are scoped by the ambient
+/// tenant against a real PostgreSQL/Marten backend (#5246), through
+/// <see cref="MartenReadModelRepository{TReadModel}"/>.
+/// </summary>
+[Collection(MartenCollection.Name)]
+[Trait("Category", "Integration")]
+[Trait("Database", "PostgreSQL")]
+public sealed class ResidencyPolicyTenantScopingIntegrationTests : IAsyncLifetime
+{
+    private readonly MartenFixture _fixture;
+
+    public ResidencyPolicyTenantScopingIntegrationTests(MartenFixture fixture)
+    {
+        _fixture = fixture;
+    }
+
+    public ValueTask InitializeAsync()
+    {
+        Assert.SkipUnless(_fixture.IsAvailable, "Marten PostgreSQL container not available");
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+    [Fact]
+    public async Task IsAllowedAsync_TenantAPolicyDeOnly_TenantBWithoutPolicy_IsNotDecidedByTenantA()
+    {
+        // Arrange: tenant A has a "DE only" policy, tenant B has none.
+        var category = $"healthcare-{Guid.NewGuid():N}";
+        await StoreAsync(new ResidencyPolicyReadModel
+        {
+            Id = Guid.NewGuid(),
+            DataCategory = category,
+            AllowedRegionCodes = ["DE"],
+            IsActive = true,
+            TenantId = "tenant-a"
+        });
+
+        // Act
+        var forB = await CreateService("tenant-b").IsAllowedAsync(category, RegionRegistry.US);
+        var forA = await CreateService("tenant-a").IsAllowedAsync(category, RegionRegistry.US);
+
+        // Assert
+        forB.IsLeft.ShouldBeTrue();
+        forB.IfLeft(e => e.GetCode().IfSome(c => c.ShouldBe(DataResidencyErrors.PolicyNotFoundCode)));
+        forA.IsRight.ShouldBeTrue();
+        forA.IfRight(allowed => allowed.ShouldBeFalse());
+    }
+
+    [Fact]
+    public async Task GetPolicyByCategoryAsync_TwoTenantsSameCategory_EachSeesOwnPolicy()
+    {
+        var category = $"financial-{Guid.NewGuid():N}";
+        await StoreAsync(new ResidencyPolicyReadModel
+        {
+            Id = Guid.NewGuid(), DataCategory = category, AllowedRegionCodes = ["DE"], IsActive = true, TenantId = "tenant-a"
+        });
+        await StoreAsync(new ResidencyPolicyReadModel
+        {
+            Id = Guid.NewGuid(), DataCategory = category, AllowedRegionCodes = ["US"], IsActive = true, TenantId = "tenant-b"
+        });
+
+        var forA = await CreateService("tenant-a").GetPolicyByCategoryAsync(category);
+        var forB = await CreateService("tenant-b").GetPolicyByCategoryAsync(category);
+
+        forA.IfRight(p => p.AllowedRegionCodes.ShouldBe(["DE"]));
+        forB.IfRight(p => p.AllowedRegionCodes.ShouldBe(["US"]));
+        forA.IsRight.ShouldBeTrue();
+        forB.IsRight.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task IsAllowedAsync_NoTenant_MultiTenantApplication_FailsClosed()
+    {
+        var result = await CreateService(tenantId: null).IsAllowedAsync("any-category", RegionRegistry.US);
+
+        result.IsLeft.ShouldBeTrue();
+        result.IfLeft(e => e.GetCode().IfSome(c => c.ShouldBe(DataResidencyErrors.TenantRequiredCode)));
+    }
+
+    private async Task StoreAsync(ResidencyPolicyReadModel model)
+    {
+        await using var session = _fixture.Store!.LightweightSession();
+        var repo = new MartenReadModelRepository<ResidencyPolicyReadModel>(
+            session, NullLogger<MartenReadModelRepository<ResidencyPolicyReadModel>>.Instance);
+        var result = await repo.StoreAsync(model);
+        result.IsRight.ShouldBeTrue($"Seeding a residency policy read model should succeed: {result}");
+    }
+
+#pragma warning disable CA1859 // Typed as the interface on purpose: the tests drive the public contract and its default parameters.
+    private IResidencyPolicyService CreateService(string? tenantId)
+    {
+        var session = _fixture.Store!.LightweightSession();
+        var readModelRepository = new MartenReadModelRepository<ResidencyPolicyReadModel>(
+            session, NullLogger<MartenReadModelRepository<ResidencyPolicyReadModel>>.Instance);
+
+        var accessor = Substitute.For<IRequestContextAccessor>();
+        accessor.RequestContext.Returns(
+            tenantId is null ? null : RequestContext.CreateForTest(tenantId: tenantId));
+
+        return new DefaultResidencyPolicyService(
+            Substitute.For<IAggregateRepository<ResidencyPolicyAggregate>>(),
+            readModelRepository,
+            Substitute.For<ICacheProvider>(),
+            TimeProvider.System,
+            accessor,
+            Options.Create(new DataResidencyOptions()),
+            NullLogger<DefaultResidencyPolicyService>.Instance,
+            Substitute.For<ITenantProvider>());
+    }
+#pragma warning restore CA1859
+}
