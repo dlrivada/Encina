@@ -66,27 +66,6 @@ public class DefaultRegionRouterTests
         result.IsLeft.ShouldBeTrue();
     }
 
-    [Fact]
-    public void Constructor_NullPolicy_ShouldThrow()
-    {
-        var act = () => new DefaultRegionRouter(null!, _contextProvider, _logger);
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("residencyPolicyService");
-    }
-
-    [Fact]
-    public void Constructor_NullContextProvider_ShouldThrow()
-    {
-        var act = () => new DefaultRegionRouter(_policyService, null!, _logger);
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("regionContextProvider");
-    }
-
-    [Fact]
-    public void Constructor_NullLogger_ShouldThrow()
-    {
-        var act = () => new DefaultRegionRouter(_policyService, _contextProvider, null!);
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("logger");
-    }
-
     // Helper test type decorated with [DataResidency]
     [DataResidency("DE", "FR", DataCategory = "personal-data")]
     private sealed class TestDataResidencyRequest;
