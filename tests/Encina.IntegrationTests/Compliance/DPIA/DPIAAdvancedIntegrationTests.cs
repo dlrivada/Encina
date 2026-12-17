@@ -1,4 +1,3 @@
-using Encina.Caching;
 using Encina.Compliance.DPIA;
 using Encina.Compliance.DPIA.Abstractions;
 using Encina.Compliance.DPIA.Aggregates;
@@ -8,7 +7,6 @@ using Encina.Compliance.DPIA.ReadModels;
 using Encina.DomainModeling;
 using Encina.IntegrationTests.Infrastructure.Marten.Fixtures;
 using Encina.Marten;
-using Encina.Testing.Fakes.Providers;
 
 using Marten;
 
@@ -22,7 +20,7 @@ namespace Encina.IntegrationTests.Compliance.DPIA;
 /// - Projection produces correct read model from event stream
 /// - Event stream audit trail (GetHistoryAsync)
 /// - Concurrent aggregate operations (optimistic concurrency)
-/// - Cache invalidation on write operations
+/// - Reads reflect writes immediately (no cache, #5090)
 /// </summary>
 [Collection(MartenCollection.Name)]
 [Trait("Category", "Integration")]
@@ -49,9 +47,7 @@ public sealed class DPIAAdvancedIntegrationTests
             options);
     }
 
-    private ServiceProvider BuildServiceProvider(
-        Action<DPIAOptions>? configure = null,
-        FakeCacheProvider? cacheProvider = null)
+    private ServiceProvider BuildServiceProvider(Action<DPIAOptions>? configure = null)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -63,8 +59,6 @@ public sealed class DPIAAdvancedIntegrationTests
 
         services.AddEncinaDPIA(configure ?? (_ => { }));
         services.AddDPIAAggregates();
-
-        services.AddSingleton<ICacheProvider>(cacheProvider ?? new FakeCacheProvider());
 
         var requestContext = Substitute.For<IRequestContext>();
         requestContext.CorrelationId.Returns(Guid.NewGuid().ToString());
@@ -444,55 +438,7 @@ public sealed class DPIAAdvancedIntegrationTests
 
     #endregion
 
-    #region Cache Invalidation on Write Operations
-
-    [Fact]
-    public async Task DPIAService_ModifyAssessment_InvalidatesCache()
-    {
-        // Arrange
-        var fakeCache = new FakeCacheProvider();
-        using var provider = BuildServiceProvider(cacheProvider: fakeCache);
-        Guid assessmentId;
-
-        // Create assessment
-        using (var scope = provider.CreateScope())
-        {
-            var service = scope.ServiceProvider.GetRequiredService<IDPIAService>();
-            var result = await service.CreateAssessmentAsync(
-                "MyApp.Commands.CacheTestCommand",
-                reason: "Cache test");
-            assessmentId = result.Match(id => id, _ => throw new InvalidOperationException("Create failed"));
-        }
-
-        // First read — should populate cache
-        using (var scope = provider.CreateScope())
-        {
-            var service = scope.ServiceProvider.GetRequiredService<IDPIAService>();
-            var getResult = await service.GetAssessmentAsync(assessmentId);
-            getResult.IsRight.ShouldBeTrue();
-        }
-
-        // Cache should have been populated
-        var cachedKeysBefore = fakeCache.CachedKeys.ToList();
-        cachedKeysBefore.ShouldContain(k => k.Contains(assessmentId.ToString()));
-
-        // Act — evaluate assessment (should invalidate cache)
-        using (var scope = provider.CreateScope())
-        {
-            var service = scope.ServiceProvider.GetRequiredService<IDPIAService>();
-            var context = new DPIAContext
-            {
-                RequestType = typeof(string),
-                DataCategories = ["personal"],
-                HighRiskTriggers = [],
-            };
-            await service.EvaluateAssessmentAsync(assessmentId, context);
-        }
-
-        // Assert — cache was invalidated (key was removed)
-        var removedKeys = fakeCache.RemovedKeys.ToList();
-        removedKeys.ShouldContain(k => k.Contains(assessmentId.ToString()));
-    }
+    #region Read After Write
 
     [Fact]
     public async Task DPIAService_SecondRead_AfterModification_ReturnsUpdatedData()

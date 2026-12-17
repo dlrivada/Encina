@@ -210,8 +210,11 @@ public static class AIActErrors
     /// <param name="requestType">The request type whose validation failed.</param>
     /// <param name="innerError">The underlying error from the validator.</param>
     /// <returns>An error wrapping the validator failure.</returns>
-    public static EncinaError ValidatorError(Type requestType, EncinaError innerError) =>
-        EncinaErrors.Create(
+    public static EncinaError ValidatorError(Type requestType, EncinaError innerError)
+    {
+        ArgumentNullException.ThrowIfNull(innerError);
+
+        return EncinaErrors.Create(
             code: ValidatorErrorCode,
             category: ErrorCategory.Internal,
             message: $"AI Act compliance validator failed for '{requestType.Name}': {innerError.Message}",
@@ -221,4 +224,5 @@ public static class AIActErrors
                 [MetadataKeyStage] = MetadataStageCompliance,
                 ["innerError"] = innerError.Message
             });
+    }
 }

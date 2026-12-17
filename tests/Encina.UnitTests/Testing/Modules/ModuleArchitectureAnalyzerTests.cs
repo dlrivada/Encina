@@ -135,11 +135,11 @@ namespace Encina.UnitTests.Testing.Modules
             // Arrange
             var analyzer = ModuleArchitectureAnalyzer.AnalyzeAssemblyContaining<ModuleArchitectureAnalyzerTests>();
 
-            // Act
-            var ordersModule = analyzer.Result.Modules.First(m => m.Name == "Orders");
+            // Act - select by type: another module in this assembly is also named "Orders"
+            var ordersModule = analyzer.Result.Modules.First(m => m.Type == typeof(OrdersModule));
 
             // Assert
-            ordersModule.Type.ShouldBe(typeof(OrdersModule));
+            ordersModule.Name.ShouldBe("Orders");
             ordersModule.Assembly.ShouldBe(typeof(ModuleArchitectureAnalyzerTests).Assembly);
             ordersModule.Namespace.ShouldNotBeNullOrEmpty();
         }

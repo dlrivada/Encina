@@ -36,6 +36,8 @@ try {
     # Options that take a value, so their values are never parsed as options.
     $commitValueOptions = @('-m', '--message', '-F', '--file', '-t', '--template', '-C', '--reuse-message', '-c', '--reedit-message', '--fixup', '--squash', '--author', '--date', '--trailer', '--cleanup', '--pathspec-from-file')
     $prValueOptions = @('-t', '--title', '-b', '--body', '-F', '--body-file', '-R', '--repo', '-B', '--base', '-H', '--head', '-l', '--label', '-a', '--assignee', '-r', '--reviewer', '-m', '--milestone', '-p', '--project', '-T', '--template', '--add-label', '--remove-label', '--add-reviewer', '--remove-reviewer', '--add-assignee', '--remove-assignee', '--add-project', '--remove-project', '--subject', '--match-head-commit', '--author-email')
+    # `gh pr merge` has its own letters: -m and -r are switches there (merge, rebase), so `-dm -F x` reads x (#5104).
+    $prMergeValueOptions = @('-t', '--subject', '-b', '--body', '-F', '--body-file', '-R', '--repo', '-A', '--author-email', '--match-head-commit')
 
     $findings = [System.Collections.Generic.List[string]]::new()
     function Test-Text([string]$Text, [string]$Source, [string]$What) {
@@ -45,7 +47,9 @@ try {
         }
     }
 
+    $startCwd = $cwd
     foreach ($tokens in $statements) {
+        if ($tokens[0].NewReading) { $cwd = $startCwd }
         $cwd = Update-WorkingDirectory $tokens $cwd
 
         # git [-C dir] [-c k=v] [--opt[=v]] ... commit
@@ -66,7 +70,7 @@ try {
             if ($j -lt $tokens.Count -and $tokens[$j].Value -eq 'commit') {
                 $commitArgs = $tokens | Select-Object -Skip ($j + 1)
                 foreach ($t in $commitArgs) { Test-Text $t.Value 'command' 'commit message' }
-                $options = Get-CommandOptions $tokens ($j + 1) $commitValueOptions
+                $options = Get-CommandOptions $tokens ($j + 1) $commitValueOptions -Git
                 foreach ($f in (Get-OptionValues $options @('-F', '--file', '-t', '--template'))) {
                     if ($f.Dynamic -or $f.Value -eq '-') { continue }
                     $path = Resolve-CommandPath $f.Value $dir
@@ -79,7 +83,8 @@ try {
         $at = Find-Invocation $tokens 'gh' @('pr', 'create|edit|merge')
         if ($at -ge 0) {
             foreach ($t in ($tokens | Select-Object -Skip $at)) { Test-Text $t.Value 'command' 'pull request text' }
-            $options = Get-CommandOptions $tokens $at $prValueOptions
+            $valueOptions = if ($tokens[$at - 1].Value -eq 'merge') { $prMergeValueOptions } else { $prValueOptions }
+            $options = Get-CommandOptions $tokens $at $valueOptions
             foreach ($f in (Get-OptionValues $options @('-F', '--body-file'))) {
                 if ($f.Dynamic -or $f.Value -eq '-') { continue }
                 $path = Resolve-CommandPath $f.Value $cwd

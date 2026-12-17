@@ -156,7 +156,17 @@
         "contract"
       ],
       "defaultRule": "*PipelineBehavior.cs",
-      "reason": "Mediator pipeline with mockeable next delegate"
+      "reason": "Mediator pipeline with mockeable next delegate",
+      "targets": {
+        "unit": 95,
+        "guard": 35,
+        "contract": 30
+      },
+      "justifications": {
+        "unit": "The pipeline runs with a mocked next delegate, service and consent provider, so every branch but defensive fallbacks is reachable.",
+        "guard": "Guard tests reach the null-request check and the missing-subject-id rejection of the consent path.",
+        "contract": "Contract tests cover construction and the pipeline behaviour contract."
+      }
     },
     "ReadModels/LawfulBasisProjection.cs": {
       "defaultTests": [
@@ -212,7 +222,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 90,
+        "guard": 12
+      },
+      "justifications": {
+        "unit": "Mocked repositories, read models and cache reach every command, query and failure path.",
+        "guard": "Guard tests reach the constructor null checks and the blank-argument rejection of the register and create commands."
+      }
     }
   }
 }

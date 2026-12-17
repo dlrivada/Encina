@@ -1,0 +1,1 @@
+- `Encina.Hangfire` and `Encina.Quartz`: the registration, enqueue and schedule extension methods of `ServiceCollectionExtensions` now throw `ArgumentNullException` for a null required argument. A null request or notification is rejected when the job is scheduled, not when it runs (#4805).
