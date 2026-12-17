@@ -770,6 +770,139 @@
       "source": "#5105",
       "pending": null,
       "note": "A substitution inside a real comment is ignored."
+    },
+    {
+      "id": "g-3240-default-artifacts-allow",
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -File {work}\\default.ps1",
+      "files": {
+        "{work}\\default.ps1": "param([string]$OutDir = 'artifacts/report')\n# never under src/ or tests/\nSet-Content -Path (Join-Path $OutDir 'report.md') -Value 'x'\n"
+      },
+      "expect": "allow",
+      "source": "#3240",
+      "pending": null,
+      "note": "A parameter the command does not pass takes its literal default under artifacts."
+    },
+    {
+      "id": "g-3240-positional-allow",
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -File {work}\\positional.ps1 {repo}\\artifacts\\board",
+      "files": {
+        "{work}\\positional.ps1": "param([string]$OutDir)\n# never under src/ or tests/\nSet-Content -Path (Join-Path $OutDir 'report.md') -Value 'x'\n"
+      },
+      "expect": "allow",
+      "source": "#3240",
+      "pending": null,
+      "note": "A positional literal under artifacts binds the first parameter."
+    },
+    {
+      "id": "g-3240-quoted-name-allow",
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -File {work}\\quoted.ps1 '-OutDir' {repo}\\artifacts\\board",
+      "files": {
+        "{work}\\quoted.ps1": "param([string]$OutDir)\n# never under src/ or tests/\nSet-Content -Path (Join-Path $OutDir 'report.md') -Value 'x'\n"
+      },
+      "expect": "allow",
+      "source": "#3240",
+      "pending": null,
+      "note": "pwsh -File passes a quoted '-OutDir' as a parameter name, so it binds."
+    },
+    {
+      "id": "g-3240-default-tests-deny",
+      "messageContains": ["which writes to src/ or tests/"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -File {work}\\default.ps1",
+      "files": {
+        "{work}\\default.ps1": "param([string]$OutDir = 'tests/report')\nSet-Content -Path (Join-Path $OutDir 'report.md') -Value 'x'\n"
+      },
+      "cwd": "{repo}",
+      "expect": "deny",
+      "source": "#3240",
+      "pending": null,
+      "note": "A literal default under tests is judged as the target and denied."
+    },
+    {
+      "id": "g-3240-variable-argument-deny",
+      "messageContains": ["The orchestrator does not edit src/ or tests/", "(pwsh -File)"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "$d = '{repo}\\artifacts\\board'; pwsh -NoProfile -File {work}\\variable.ps1 -OutDir $d",
+      "files": {
+        "{work}\\variable.ps1": "param([string]$OutDir)\n# never under src/ or tests/\nSet-Content -Path (Join-Path $OutDir 'report.md') -Value 'x'\n"
+      },
+      "expect": "deny",
+      "source": "#3240",
+      "pending": null,
+      "note": "A variable argument is not a literal, so the target stays unresolved and the text rule denies."
+    },
+    {
+      "id": "g-3240-empty-colon-argument-deny",
+      "messageContains": ["The orchestrator does not edit src/ or tests/", "(pwsh -File)"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -File {work}\\three.ps1 -B: {repo}\\artifacts\\a {repo}\\src\\b",
+      "files": {
+        "{work}\\three.ps1": "param([string]$B, [string]$C, [string]$D)\n# never under src/ or tests/\nSet-Content -Path (Join-Path $C 'r.md') -Value 'x'\n"
+      },
+      "expect": "deny",
+      "source": "#3240",
+      "pending": null,
+      "note": "-B: with an empty value takes the next argument and moves the rest, so nothing binds."
+    },
+    {
+      "id": "g-3240-brace-expansion-deny",
+      "messageContains": ["The orchestrator does not edit src/ or tests/", "(pwsh -File)"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "Bash",
+      "command": "pwsh -NoProfile -File '{work}\\default.ps1' {x,src/a.txt}",
+      "files": {
+        "{work}\\default.ps1": "param([string]$A, [string]$Path = 'artifacts/out.txt')\nSet-Content -LiteralPath $Path -Value 'x'\n"
+      },
+      "expect": "deny",
+      "source": "#3240",
+      "pending": null,
+      "note": "Bash brace expansion adds arguments the hook does not see, so no default applies."
+    },
+    {
+      "id": "g-3240-no-noprofile-default-deny",
+      "messageContains": ["The orchestrator does not edit src/ or tests/", "(pwsh -File)"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -File {work}\\default.ps1",
+      "files": {
+        "{work}\\default.ps1": "param([string]$OutDir = 'artifacts/report')\n# never under src/ or tests/\nSet-Content -Path (Join-Path $OutDir 'report.md') -Value 'x'\n"
+      },
+      "expect": "deny",
+      "source": "#3240",
+      "pending": null,
+      "note": "Without -NoProfile a profile may set $PSDefaultParameterValues, so the default does not apply."
+    },
+    {
+      "id": "g-3240-mandatory-default-deny",
+      "messageContains": ["The orchestrator does not edit src/ or tests/", "(pwsh -File)"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "'{repo}\\src\\b' | pwsh -NoProfile -File {work}\\mandatory.ps1",
+      "files": {
+        "{work}\\mandatory.ps1": "param([Parameter(Mandatory)][string]$OutDir = 'artifacts/report')\n# never under src/ or tests/\nSet-Content -Path (Join-Path $OutDir 'r.md') -Value 'x'\n"
+      },
+      "expect": "deny",
+      "source": "#3240",
+      "pending": null,
+      "note": "A Mandatory parameter prompts from piped stdin instead of taking its default."
     }
   ]
 }
