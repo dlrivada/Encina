@@ -30,11 +30,11 @@ namespace Encina.Compliance.DataSubjectRights.Abstractions;
 /// <b>Handler Operations</b> (orchestrate right-specific processing):
 /// <list type="bullet">
 ///   <item><description><see cref="HandleAccessAsync"/> — Locates personal data (Article 15)</description></item>
-///   <item><description><see cref="HandleRectificationAsync"/> — Records rectification audit trail (Article 16)</description></item>
+///   <item><description><see cref="HandleRectificationAsync"/> — Refuses rectification that no mechanism can perform (Article 16)</description></item>
 ///   <item><description><see cref="HandleErasureAsync"/> — Executes data erasure (Article 17)</description></item>
 ///   <item><description><see cref="HandleRestrictionAsync"/> — Applies processing restriction (Article 18)</description></item>
 ///   <item><description><see cref="HandlePortabilityAsync"/> — Exports data in portable format (Article 20)</description></item>
-///   <item><description><see cref="HandleObjectionAsync"/> — Records processing objection (Article 21)</description></item>
+///   <item><description><see cref="HandleObjectionAsync"/> — Persists the processing objection as a request (Article 21)</description></item>
 /// </list>
 /// </para>
 /// <para>
@@ -190,7 +190,12 @@ public interface IDSRService
     /// </summary>
     /// <param name="request">The rectification request specifying the field and new value.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
-    /// <returns><see cref="Unit"/> on success, or an <see cref="EncinaError"/> on failure.</returns>
+    /// <returns>
+    /// <see cref="Unit"/> only when the data was rectified. The default service has no rectification
+    /// mechanism, so it returns <see cref="DSRErrors.RectificationNotConfiguredCode"/>, rectifies
+    /// nothing and publishes no Article 19 notification; the application rectifies the data in its own
+    /// store.
+    /// </returns>
     ValueTask<Either<EncinaError, Unit>> HandleRectificationAsync(
         RectificationRequest request,
         CancellationToken cancellationToken = default);
@@ -240,7 +245,11 @@ public interface IDSRService
     /// </summary>
     /// <param name="request">The objection request specifying the processing purpose and reason.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
-    /// <returns><see cref="Unit"/> on success, or an <see cref="EncinaError"/> on failure.</returns>
+    /// <returns>
+    /// <see cref="Unit"/> once the objection is persisted as a DSR request under the ambient tenant, or
+    /// an <see cref="EncinaError"/> when it could not be persisted (the request store failed or the
+    /// tenant context is missing). The decision to accept the objection stays with the application.
+    /// </returns>
     ValueTask<Either<EncinaError, Unit>> HandleObjectionAsync(
         ObjectionRequest request,
         CancellationToken cancellationToken = default);

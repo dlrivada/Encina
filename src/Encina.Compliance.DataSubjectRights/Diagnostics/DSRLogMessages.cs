@@ -229,12 +229,12 @@ internal static partial class DSRLogMessages
     // Rectification (8334)
     // ========================================================================
 
-    /// <summary>Rectification completed for a subject's field.</summary>
+    /// <summary>Rectification refused because no rectification mechanism is configured.</summary>
     [LoggerMessage(
         EventId = 8334,
-        Level = LogLevel.Information,
-        Message = "Rectification completed. FieldName={FieldName}")]
-    internal static partial void RectificationCompleted(this ILogger logger, string fieldName);
+        Level = LogLevel.Warning,
+        Message = "Rectification refused: no mechanism that can rectify personal data is configured")]
+    internal static partial void RectificationRefused(this ILogger logger);
 
     // ========================================================================
     // Restriction (8335-8337)

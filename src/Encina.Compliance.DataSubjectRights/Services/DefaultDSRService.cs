@@ -587,7 +587,7 @@ internal sealed class DefaultDSRService : IDSRService
     }
 
     /// <inheritdoc />
-    public async ValueTask<Either<EncinaError, Unit>> HandleRectificationAsync(
+    public ValueTask<Either<EncinaError, Unit>> HandleRectificationAsync(
         RectificationRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -599,23 +599,16 @@ internal sealed class DefaultDSRService : IDSRService
         using var activity = DataSubjectRightsDiagnostics.StartDSRRequest(rightType);
         var stopwatch = Stopwatch.StartNew();
 
-        // Note: Actual rectification requires a provider-specific implementation.
-        // This default handler records the event and publishes notifications.
+        // This package does not know where the application stores the data, and it has no
+        // rectification abstraction, so it changes nothing. It never reports a rectification it did
+        // not perform and never publishes an Article 19 notification for it (#5258).
+        var error = DSRErrors.RectificationNotConfigured();
 
-        // Publish Article 19 notification
-        await PublishNotificationAsync(
-            new DataRectifiedNotification(
-                request.SubjectId,
-                request.FieldName,
-                $"dsr-{Guid.NewGuid():N}",
-                _timeProvider.GetUtcNow()),
-            cancellationToken).ConfigureAwait(false);
+        _logger.RectificationRefused();
+        _logger.DSRRequestFailed(rightType.ToString(), DSRErrors.RectificationNotConfiguredCode);
+        RecordFailure(activity, stopwatch, rightType, ActivityStatusDescriptions.ForError(error));
 
-        _logger.RectificationCompleted(request.FieldName);
-        _logger.DSRRequestCompleted(rightType.ToString());
-        RecordSuccess(activity, stopwatch, rightType);
-
-        return unit;
+        return ValueTask.FromResult<Either<EncinaError, Unit>>(error);
     }
 
     /// <inheritdoc />
@@ -783,28 +776,61 @@ internal sealed class DefaultDSRService : IDSRService
     }
 
     /// <inheritdoc />
-    public ValueTask<Either<EncinaError, Unit>> HandleObjectionAsync(
+    public async ValueTask<Either<EncinaError, Unit>> HandleObjectionAsync(
         ObjectionRequest request,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        var now = _timeProvider.GetUtcNow();
         var rightType = DataSubjectRight.Objection;
 
         _logger.DSRRequestStarted(rightType.ToString());
         using var activity = DataSubjectRightsDiagnostics.StartDSRRequest(rightType);
         var stopwatch = Stopwatch.StartNew();
 
-        // Note: The actual decision to accept or reject the objection requires
-        // a balancing test (Article 21(1)) unless it's a direct marketing objection
-        // (which is absolute per Article 21(2-3)). This implementation records
-        // the objection and defers the decision to the application.
+        // The decision to accept or reject the objection needs a balancing test (Article 21(1)),
+        // unless it is a direct marketing objection (absolute, Article 21(2-3)); it stays with the
+        // application. What this method does is persist the objection as a DSR request under the
+        // ambient tenant, so it is on record and the Article 12(3) clock runs. A failed write is
+        // never reported as success (#5258).
+        if (!TryResolveWriteTenantScope("HandleObjection", null, out var tenantId, out var tenantError))
+        {
+            RecordFailure(activity, stopwatch, rightType, DSRErrors.TenantRequiredCode);
+            return (EncinaError)tenantError!;
+        }
 
-        _logger.ObjectionRecorded(request.ProcessingPurpose);
-        _logger.DSRRequestCompleted(rightType.ToString());
-        RecordSuccess(activity, stopwatch, rightType);
+        try
+        {
+            var aggregate = DSRRequestAggregate.Submit(
+                Guid.NewGuid(), request.SubjectId, rightType, now,
+                $"Objection to processing purpose '{request.ProcessingPurpose}': {request.Reason}", tenantId);
 
-        return ValueTask.FromResult<Either<EncinaError, Unit>>(unit);
+            var createResult = await _repository.CreateAsync(aggregate, cancellationToken).ConfigureAwait(false);
+
+            return createResult.Match<Either<EncinaError, Unit>>(
+                Right: _ =>
+                {
+                    _logger.ObjectionRecorded(request.ProcessingPurpose);
+                    _logger.DSRRequestCompleted(rightType.ToString());
+                    RecordSuccess(activity, stopwatch, rightType);
+
+                    return unit;
+                },
+                Left: error =>
+                {
+                    _logger.DSRRequestFailed(rightType.ToString(), error.GetCode().IfNone("encina.unknown"));
+                    RecordFailure(activity, stopwatch, rightType, ActivityStatusDescriptions.ForError(error));
+
+                    return error;
+                });
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.DSRServiceError("HandleObjection", ex.GetType().Name, ex.ForLogging());
+            RecordFailure(activity, stopwatch, rightType, ex.GetType().Name);
+            return DSRErrors.ServiceError("HandleObjection", ex);
+        }
     }
 
     // ========================================================================
