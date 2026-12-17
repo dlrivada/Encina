@@ -903,6 +903,30 @@
       "source": "#3240",
       "pending": null,
       "note": "A Mandatory parameter prompts from piped stdin instead of taking its default."
+    },
+    {
+      "id": "g-4614-tracked-board-refresh-allow",
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -File {repo}\\tools\\ai\\refresh-dash.ps1 -Sp {repo}\\artifacts\\board",
+      "expect": "allow",
+      "source": "#4614",
+      "pending": null,
+      "note": "The board refresh, denied while it was an untracked script, runs from its tracked path."
+    },
+    {
+      "id": "g-4614-board-refresh-shape-src-deny",
+      "messageContains": ["which writes to src/ or tests/"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -File {work}\\refresh-dash.ps1 -Sp {repo}\\src",
+      "files": { "{work}\\refresh-dash.ps1": "param([string]$Sp)\n$iso = { param($t) ([datetime]$t).ToUniversalTime().ToString('o') }\n# load tests\nSet-Content -Path \"$Sp\\loadtests.json\" -Value (& $iso '2026-01-01')\n" },
+      "expect": "deny",
+      "source": "#4614",
+      "pending": null,
+      "note": "An untracked script of the old refresh shape, launched with an output folder under src, stays denied."
     }
   ]
 }

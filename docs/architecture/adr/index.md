@@ -60,6 +60,7 @@ has_children: true
 | [062](062-error-category-contract.md) | Error Category Contract on EncinaError (Accepted) |
 | [063](063-in-repo-coverage-comment-replaces-codecov.md) | An In-Repository Coverage Comment Replaces Codecov (Accepted, supersedes 023) |
 | [064](064-rop-result-union.md) | An Encina-Owned Result Union Replaces LanguageExt Either as the ROP Carrier (Accepted, amends 001, 004 and 051) |
+| [065](065-outbound-webhook-security.md) | Security Boundary of Outbound Webhooks (Proposed) |
 
 ## Reserved numbers
 
