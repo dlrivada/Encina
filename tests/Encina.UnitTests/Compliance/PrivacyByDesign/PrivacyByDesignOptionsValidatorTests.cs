@@ -236,6 +236,41 @@ public class PrivacyByDesignOptionsValidatorTests
     }
 
     [Fact]
+    public void Validate_EverythingInvalid_ShouldReportFailuresInFixedOrderWithExactTexts()
+    {
+        // Arrange
+        var options = new PrivacyByDesignOptions
+        {
+            EnforcementMode = (PrivacyByDesignEnforcementMode)99,
+            PrivacyLevel = (PrivacyLevel)42,
+            MinimizationScoreThreshold = 1.5
+        };
+        options.AddPurpose("First", _ => { });
+        options.AddPurpose("Second", purpose => purpose.Description = "Described");
+
+        // Act
+        var result = _sut.Validate(null, options);
+
+        // Assert
+        result.Failed.ShouldBeTrue();
+        result.Failures.ToArray().ShouldBe(
+        [
+            "PrivacyByDesignOptions.EnforcementMode has an invalid value '99'. "
+                + "Valid values are Disabled (0), Warn (1), or Block (2).",
+            "PrivacyByDesignOptions.PrivacyLevel has an invalid value '42'. "
+                + "Valid values are Minimum (0), Standard (1), or Maximum (2).",
+            "PrivacyByDesignOptions.MinimizationScoreThreshold must be between 0.0 and 1.0. "
+                + $"Current value: {1.5}.",
+            "Purpose 'First' (index 0) must have a Description. "
+                + "Per GDPR Article 5(1)(b), purposes must be explicit.",
+            "Purpose 'First' (index 0) must have a LegalBasis. "
+                + "Per GDPR Article 6(1), processing requires a legal basis.",
+            "Purpose 'Second' (index 1) must have a LegalBasis. "
+                + "Per GDPR Article 6(1), processing requires a legal basis."
+        ]);
+    }
+
+    [Fact]
     public void Validate_NullOptions_ShouldThrowArgumentNullException()
     {
         // Act
