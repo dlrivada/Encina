@@ -51,7 +51,7 @@ public interface IDataErasureExecutor
     /// exemptions, or an <see cref="EncinaError"/> when the erasure could not run. A field that could
     /// not be erased does not make the result <c>Left</c>: it is counted in
     /// <see cref="ErasureResult.FieldsFailed"/>, which the caller must check
-    /// (<see cref="IDSRService.HandleErasureAsync"/> returns <c>Left</c> for it).
+    /// (<c>IDSRService.HandleErasureAsync</c> returns <c>Left</c> for it).
     /// </returns>
     ValueTask<Either<EncinaError, ErasureResult>> EraseAsync(
         string subjectId,
