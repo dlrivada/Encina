@@ -119,11 +119,13 @@ public sealed class CoreErrorCategoryTests
         AssertError(IdGenerationErrors.IdParseFailure("x", "SnowflakeId"), IdGenerationErrorCodes.IdParseFailure, ErrorCategory.Internal);
 
     [Fact]
-    public void IdParseFailure_WithException_IsHeldAtInternal() =>
-        AssertError(
-            IdGenerationErrors.IdParseFailure("x", "SnowflakeId", new FormatException("bad")),
-            IdGenerationErrorCodes.IdParseFailure,
-            ErrorCategory.Internal);
+    public void IdParseFailure_WithException_IsHeldAtInternal()
+    {
+        var error = IdGenerationErrors.IdParseFailure("x", "SnowflakeId", new FormatException("bad"));
+
+        AssertError(error, IdGenerationErrorCodes.IdParseFailure, ErrorCategory.Internal);
+        error.Message.ShouldBe("Failed to parse 'x' as SnowflakeId: bad");
+    }
 
     #endregion
 
@@ -254,7 +256,7 @@ public sealed class CoreErrorCategoryTests
         var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
 
         var results = new List<Either<EncinaError, int>>();
-        await foreach (var item in encina.Stream(new CategoryFeed(),CancellationToken.None))
+        await foreach (var item in encina.Stream(new CategoryFeed(), CancellationToken.None))
         {
             results.Add(item);
         }

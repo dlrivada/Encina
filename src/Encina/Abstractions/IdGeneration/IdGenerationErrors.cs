@@ -72,6 +72,6 @@ public static class IdGenerationErrors
         => EncinaErrors.Create(
             IdGenerationErrorCodes.IdParseFailure,
             ErrorCategory.Internal, // pending decision (#5296, Dilemma 1)
-            $"Failed to parse '{value ?? "(null)"}' as {targetType}:{exception.Message}",
+            $"Failed to parse '{value ?? "(null)"}' as {targetType}: {exception.Message}",
             exception);
 }
