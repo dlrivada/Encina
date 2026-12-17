@@ -334,12 +334,40 @@
         "integration"
       ],
       "defaultRule": "*RepositoryADO.cs",
-      "reason": "ADO.NET repository — needs real database"
+      "reason": "ADO.NET repository — needs real database",
+      "targets": {
+        "unit": 35,
+        "guard": 1,
+        "integration": 38
+      },
+      "justifications": {
+        "unit": "Unit tests drive the CRUD paths against a mocked connection, including the unique-violation mapping of AddAsync/AddRangeAsync (measured about 38%); the SQL-executing happy paths need a real database.",
+        "guard": "Guard tests cover the constructor and public-method argument checks (measured about 1%), which are few lines in a large file.",
+        "integration": "Existing PostgreSQL repository integration tests run the CRUD and specification paths against a real database (measured about 40%)."
+      }
     },
     "Repository/IEntityMapping.cs": {
       "defaultTests": [],
       "defaultRule": "^I[A-Z].*\\.cs$",
       "reason": "Interfaces have no implementation to test"
+    },
+    "Repository/PostgresUniqueViolation.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Internal static helper, pure logic",
+      "targets": {
+        "unit": 100,
+        "guard": 0,
+        "integration": 0
+      },
+      "justifications": {
+        "unit": "Unit tests cover every branch: direct, wrapped, aggregate and nested-aggregate violations, other SQLSTATE, and message-only text.",
+        "guard": "The helper is internal and Encina.GuardTests has no InternalsVisibleTo access; its only guard (null) is unit tested.",
+        "integration": "Provoking a real unique violation through this helper is covered by the unit tests with a real PostgresException; no integration test exercises the helper directly."
+      }
     },
     "Repository/SpecificationSqlBuilder.cs": {
       "defaultTests": [
@@ -715,7 +743,17 @@
         "integration"
       ],
       "defaultRule": "*RepositoryADO.cs",
-      "reason": "ADO.NET repository — needs real database"
+      "reason": "ADO.NET repository — needs real database",
+      "targets": {
+        "unit": 10,
+        "guard": 1,
+        "integration": 24
+      },
+      "justifications": {
+        "unit": "Unit tests cover the AddAsync/AddRangeAsync unique-violation mapping and tenant assignment against a mocked connection (measured about 11%); the rest needs a real database.",
+        "guard": "Guard tests cover the constructor and public-method argument checks (measured about 1%).",
+        "integration": "Existing tenant-aware repository integration tests run the tenant-filtered CRUD paths against a real database (measured about 25%)."
+      }
     },
     "Tenancy/TenantAwareSpecificationSqlBuilder.cs": {
       "defaultTests": [
@@ -783,7 +821,17 @@
         "integration"
       ],
       "defaultRule": "*RepositoryADO.cs",
-      "reason": "ADO.NET repository — needs real database"
+      "reason": "ADO.NET repository — needs real database",
+      "targets": {
+        "unit": 13,
+        "guard": 0,
+        "integration": 10
+      },
+      "justifications": {
+        "unit": "Unit tests cover the AddAsync/AddRangeAsync unique-violation mapping against a mocked connection (measured about 14%); the rest needs a real database.",
+        "guard": "The class is internal and Encina.GuardTests has no InternalsVisibleTo access, so guard tests cannot reach it.",
+        "integration": "Existing unit-of-work integration tests run the repository paths inside a real transaction (measured about 11%)."
+      }
     }
   }
 }
