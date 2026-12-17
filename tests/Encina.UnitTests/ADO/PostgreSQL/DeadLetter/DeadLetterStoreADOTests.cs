@@ -1,6 +1,7 @@
 using System.Data.Common;
 using Encina.Messaging.DeadLetter;
 using Encina.UnitTests.Security.Audit.Relational;
+using Encina.UnitTests.Support;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Time.Testing;
 using static Encina.UnitTests.Messaging.DeadLetter.DeadLetterStoreAssertions;
@@ -15,6 +16,7 @@ namespace Encina.UnitTests.ADO.PostgreSQL.DeadLetter;
 /// over a connection that throws for the <c>Left</c> paths. SQLite is a relational stand-in only: the
 /// <c>timestamptz</c> parameter handling of Npgsql is covered by the ADO-PostgreSQL integration collection.
 /// </summary>
+[Collection(ProcessTimeZoneIsolation.Name)]
 public sealed class DeadLetterStoreADOTests : IAsyncDisposable
 {
     private static readonly DateTime Now = new(2026, 3, 10, 12, 0, 0, DateTimeKind.Utc);
@@ -264,14 +266,20 @@ public sealed class DeadLetterStoreADOTests : IAsyncDisposable
     [InlineData(DateTimeKind.Unspecified)]
     public async Task AddAsync_NonUtcTimestamp_IsBoundAsTheUtcInstant(DateTimeKind kind)
     {
+        // On a UTC machine (CI) a local instant equals its UTC one, so the process zone is moved off UTC.
+        using var zone = new ProcessTimeZoneOverride();
+        if (kind == DateTimeKind.Local)
+        {
+            ProcessTimeZoneOverride.SkipWhenLocalIsUtc(Now);
+        }
+
         var connection = new RecordingDbConnection();
         var store = new Store(connection, timeProvider: _time);
         var message = Message("a", "Outbox", kind == DateTimeKind.Local ? Now.ToLocalTime() : DateTime.SpecifyKind(Now, kind));
 
         await store.AddAsync(message);
 
-        // Local is converted; Unspecified is taken as UTC (Npgsql would reject it for timestamptz otherwise). On a
-        // UTC machine (CI) the values are the same either way, so the Kind bound to the command is what shows it.
+        // Local is converted; Unspecified is taken as UTC (Npgsql would reject it for timestamptz otherwise).
         var instants = connection.BoundParameters.Select(p => p.Value).OfType<DateTime>().ToList();
         instants.ShouldBe([Now.AddHours(-1), Now]);
         instants.ShouldAllBe(instant => instant.Kind == DateTimeKind.Utc);
