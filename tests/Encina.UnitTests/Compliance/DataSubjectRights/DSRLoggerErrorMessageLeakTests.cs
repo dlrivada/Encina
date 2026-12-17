@@ -220,20 +220,24 @@ public sealed class DSRLoggerErrorMessageLeakTests
 
     #endregion
 
-    #region DefaultDSRService.HandleRectificationAsync (via PublishNotificationAsync) — NotificationPublishFailed
+    #region DefaultDSRService.HandleRestrictionAsync (via PublishNotificationAsync) — NotificationPublishFailed
 
     [Fact]
-    public async Task HandleRectificationAsync_PublishFails_LogsOnlyTheErrorCode()
+    public async Task HandleRestrictionAsync_PublishFails_LogsOnlyTheErrorCode()
     {
         var encina = Substitute.For<IEncina>();
         encina.Publish(Arg.Any<INotification>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult<Either<EncinaError, Unit>>(SensitiveError));
 
-        var logger = new FakeLogger<DefaultDSRService>();
-        var sut = CreateService(logger: logger, encina: encina);
+        var repository = Substitute.For<IAggregateRepository<DSRRequestAggregate>>();
+        repository.CreateAsync(Arg.Any<DSRRequestAggregate>(), Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, Unit>(unit));
 
-        var request = new RectificationRequest("subject-1", "Email", "new@example.com", EntityType: null, EntityId: null);
-        var result = await sut.HandleRectificationAsync(request);
+        var logger = new FakeLogger<DefaultDSRService>();
+        var sut = CreateService(repository: repository, logger: logger, encina: encina);
+
+        var request = new RestrictionRequest("subject-1", "Accuracy contested", Scope: null);
+        var result = await sut.HandleRestrictionAsync(request);
 
         result.IsRight.ShouldBeTrue();
         var logs = logger.Collector.GetSnapshot();

@@ -593,9 +593,11 @@ public class DefaultDSRServiceTests
     #region HandleObjectionAsync
 
     [Fact]
-    public async Task HandleObjectionAsync_ValidRequest_ShouldReturnUnit()
+    public async Task HandleObjectionAsync_ValidRequest_PersistsTheObjectionAndReturnsUnit()
     {
         // Arrange
+        _repository.CreateAsync(Arg.Any<DSRRequestAggregate>(), Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, LanguageExt.Unit>(unit));
         var request = new ObjectionRequest("subject-1", "direct-marketing", "I object to marketing");
 
         // Act
@@ -603,6 +605,79 @@ public class DefaultDSRServiceTests
 
         // Assert
         result.IsRight.ShouldBeTrue();
+        await _repository.Received(1).CreateAsync(
+            Arg.Is<DSRRequestAggregate>(a =>
+                a.RightType == DataSubjectRight.Objection
+                && a.SubjectId == "subject-1"
+                && a.Status == DSRRequestStatus.Received
+                && a.ReceivedAtUtc == Now
+                && a.RequestDetails!.Contains("direct-marketing")),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task HandleObjectionAsync_StoreFails_ReturnsTheErrorAndNeverSucceeds()
+    {
+        // Arrange
+        _repository.CreateAsync(Arg.Any<DSRRequestAggregate>(), Arg.Any<CancellationToken>())
+            .Returns(Left<EncinaError, LanguageExt.Unit>(DSRErrors.StoreError("Create", "boom")));
+
+        // Act
+        var result = await _sut.HandleObjectionAsync(new ObjectionRequest("subject-1", "direct-marketing", "I object"));
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        result.LeftAsEnumerable().Single().GetCode().IfNone(string.Empty).ShouldBe(DSRErrors.StoreErrorCode);
+    }
+
+    [Fact]
+    public async Task HandleObjectionAsync_StoreThrows_ReturnsServiceError()
+    {
+        // Arrange
+        _repository.CreateAsync(Arg.Any<DSRRequestAggregate>(), Arg.Any<CancellationToken>())
+            .Throws(new InvalidOperationException("boom"));
+
+        // Act
+        var result = await _sut.HandleObjectionAsync(new ObjectionRequest("subject-1", "direct-marketing", "I object"));
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        result.LeftAsEnumerable().Single().GetCode().IfNone(string.Empty).ShouldBe(DSRErrors.ServiceErrorCode);
+    }
+
+    [Fact]
+    public async Task HandleObjectionAsync_TenantRequiredAndMissing_FailsClosedWithoutPersisting()
+    {
+        // Arrange
+        var sut = CreateService(Options.Create(new DataSubjectRightsOptions { RequireTenantContext = true }));
+
+        // Act
+        var result = await sut.HandleObjectionAsync(new ObjectionRequest("subject-1", "direct-marketing", "I object"));
+
+        // Assert
+        result.LeftAsEnumerable().Single().GetCode().IfNone(string.Empty).ShouldBe(DSRErrors.TenantRequiredCode);
+        await _repository.DidNotReceive().CreateAsync(Arg.Any<DSRRequestAggregate>(), Arg.Any<CancellationToken>());
+    }
+
+    #endregion
+
+    #region HandleRectificationAsync
+
+    [Fact]
+    public async Task HandleRectificationAsync_DefaultRegistration_ReturnsNotConfiguredAndPublishesNothing()
+    {
+        // Arrange
+        var request = new RectificationRequest("subject-1", "Email", "new@example.org", null, null);
+
+        // Act
+        var result = await _sut.HandleRectificationAsync(request);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        result.LeftAsEnumerable().Single().GetCode().IfNone(string.Empty)
+            .ShouldBe(DSRErrors.RectificationNotConfiguredCode);
+        await _encina.DidNotReceive().Publish(Arg.Any<DataRectifiedNotification>(), Arg.Any<CancellationToken>());
+        await _repository.DidNotReceive().CreateAsync(Arg.Any<DSRRequestAggregate>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
