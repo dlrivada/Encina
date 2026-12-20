@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Benchmarks.Sharding.ConcurrentShardReplicaSelectionBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 7763 2.45GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.18 GB Available
+.NET SDK 11.0.101
+  [Host]    : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+  MediumRun : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+</code></pre>
+<pre><code>Job=MediumRun  IterationCount=15  LaunchCount=2  
+WarmupCount=10  
+</code></pre>
+
+<table>
+<thead><tr><th>Method                 </th><th>ThreadCount</th><th>Mean</th><th>Error</th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Gen0</th><th>Completed Work Items</th><th>Lock Contentions</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>&#39;Concurrent RoundRobin&#39;</td><td>1</td><td>9.706 μs</td><td>0.1174 μs</td><td>0.1757 μs</td><td>1.00</td><td>0.00</td><td>0.0763</td><td>-</td><td>-</td><td>1.45 KB</td><td>1.00</td>
+</tr><tr><td>&#39;Concurrent Random&#39;</td><td>1</td><td>17.312 μs</td><td>0.1063 μs</td><td>0.1591 μs</td><td>1.78</td><td>0.04</td><td>0.0610</td><td>-</td><td>-</td><td>1.45 KB</td><td>1.00</td>
+</tr><tr><td>&#39;Concurrent LeastLatency&#39;</td><td>1</td><td>109.850 μs</td><td>0.7494 μs</td><td>1.0748 μs</td><td>11.32</td><td>0.23</td><td>-</td><td>-</td><td>-</td><td>1.45 KB</td><td>1.00</td>
+</tr><tr><td>&#39;Concurrent LeastConnections&#39;</td><td>1</td><td>109.349 μs</td><td>0.2830 μs</td><td>0.4059 μs</td><td>11.27</td><td>0.20</td><td>-</td><td>-</td><td>-</td><td>1.45 KB</td><td>1.00</td>
+</tr><tr><td>&#39;Concurrent WeightedRandom&#39;</td><td>1</td><td>67.558 μs</td><td>0.1402 μs</td><td>0.1965 μs</td><td>6.96</td><td>0.13</td><td>-</td><td>-</td><td>-</td><td>1.45 KB</td><td>1.00</td>
+</tr><tr><td>&#39;Concurrent RoundRobin&#39;</td><td>4</td><td>30.509 μs</td><td>0.2345 μs</td><td>0.3510 μs</td><td>1.00</td><td>0.00</td><td>0.1221</td><td>2.8439</td><td>-</td><td>2.01 KB</td><td>1.00</td>
+</tr><tr><td>&#39;Concurrent Random&#39;</td><td>4</td><td>11.768 μs</td><td>0.0892 μs</td><td>0.1335 μs</td><td>0.39</td><td>0.01</td><td>0.1221</td><td>2.8824</td><td>-</td><td>2.01 KB</td><td>1.00</td>
+</tr><tr><td>&#39;Concurrent LeastLatency&#39;</td><td>4</td><td>62.624 μs</td><td>1.3618 μs</td><td>1.9961 μs</td><td>2.05</td><td>0.07</td><td>0.1221</td><td>2.8480</td><td>-</td><td>2.01 KB</td><td>1.00</td>
+</tr><tr><td>&#39;Concurrent LeastConnections&#39;</td><td>4</td><td>63.428 μs</td><td>0.9157 μs</td><td>1.3422 μs</td><td>2.08</td><td>0.05</td><td>0.1221</td><td>2.9391</td><td>-</td><td>2.02 KB</td><td>1.01</td>
+</tr><tr><td>&#39;Concurrent WeightedRandom&#39;</td><td>4</td><td>34.309 μs</td><td>0.5110 μs</td><td>0.7648 μs</td><td>1.12</td><td>0.03</td><td>0.1221</td><td>2.9025</td><td>-</td><td>2.02 KB</td><td>1.00</td>
+</tr><tr><td>&#39;Concurrent RoundRobin&#39;</td><td>8</td><td>30.646 μs</td><td>0.2231 μs</td><td>0.3340 μs</td><td>1.00</td><td>0.00</td><td>0.1221</td><td>3.3690</td><td>-</td><td>2.32 KB</td><td>1.00</td>
+</tr><tr><td>&#39;Concurrent Random&#39;</td><td>8</td><td>12.494 μs</td><td>0.0778 μs</td><td>0.1165 μs</td><td>0.41</td><td>0.01</td><td>0.1373</td><td>3.3806</td><td>-</td><td>2.34 KB</td><td>1.01</td>
+</tr><tr><td>&#39;Concurrent LeastLatency&#39;</td><td>8</td><td>60.849 μs</td><td>0.5256 μs</td><td>0.7704 μs</td><td>1.99</td><td>0.03</td><td>0.1221</td><td>3.6737</td><td>-</td><td>2.36 KB</td><td>1.02</td>
+</tr><tr><td>&#39;Concurrent LeastConnections&#39;</td><td>8</td><td>61.708 μs</td><td>0.4235 μs</td><td>0.5937 μs</td><td>2.01</td><td>0.03</td><td>0.1221</td><td>3.5896</td><td>-</td><td>2.35 KB</td><td>1.01</td>
+</tr><tr><td>&#39;Concurrent WeightedRandom&#39;</td><td>8</td><td>33.637 μs</td><td>0.2551 μs</td><td>0.3819 μs</td><td>1.10</td><td>0.02</td><td>0.1221</td><td>3.6718</td><td>-</td><td>2.36 KB</td><td>1.02</td>
+</tr><tr><td>&#39;Concurrent RoundRobin&#39;</td><td>16</td><td>30.761 μs</td><td>0.3534 μs</td><td>0.5289 μs</td><td>1.00</td><td>0.00</td><td>0.1526</td><td>3.3089</td><td>-</td><td>2.83 KB</td><td>1.00</td>
+</tr><tr><td>&#39;Concurrent Random&#39;</td><td>16</td><td>13.635 μs</td><td>0.0539 μs</td><td>0.0807 μs</td><td>0.44</td><td>0.01</td><td>0.1678</td><td>3.3187</td><td>-</td><td>2.93 KB</td><td>1.03</td>
+</tr><tr><td>&#39;Concurrent LeastLatency&#39;</td><td>16</td><td>62.250 μs</td><td>0.5449 μs</td><td>0.7988 μs</td><td>2.02</td><td>0.04</td><td>0.1221</td><td>3.4786</td><td>-</td><td>2.84 KB</td><td>1.00</td>
+</tr><tr><td>&#39;Concurrent LeastConnections&#39;</td><td>16</td><td>63.386 μs</td><td>0.4885 μs</td><td>0.6849 μs</td><td>2.06</td><td>0.04</td><td>0.1221</td><td>3.6025</td><td>-</td><td>2.87 KB</td><td>1.01</td>
+</tr><tr><td>&#39;Concurrent WeightedRandom&#39;</td><td>16</td><td>34.846 μs</td><td>0.2295 μs</td><td>0.3364 μs</td><td>1.13</td><td>0.02</td><td>0.1221</td><td>3.5275</td><td>-</td><td>2.87 KB</td><td>1.01</td>
+</tr></tbody></table>
+</body>
+</html>

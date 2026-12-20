@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.AzureFunctions.Benchmarks.ErrorCodeMappingBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+Intel Xeon 6975P-C 2.70GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.33 GB Total, 11.13 GB Available
+.NET SDK 11.0.101
+  [Host]     : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  DefaultJob : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  MediumRun  : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code></code></pre>
+
+<table>
+<thead><tr><th>Method                   </th><th>Job </th><th>IterationCount</th><th>LaunchCount</th><th>WarmupCount</th><th>Mean</th><th>Error</th><th>StdDev</th><th>Median</th><th>Ratio</th><th>RatioSD</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>MapAuthorizationUnauthenticated</td><td>DefaultJob</td><td>Default</td><td>Default</td><td>Default</td><td>11.245 ns</td><td>0.0291 ns</td><td>0.0258 ns</td><td>11.241 ns</td><td>1.45</td><td>0.01</td><td>-</td><td>NA</td>
+</tr><tr><td>MapAuthorizationForbidden</td><td>DefaultJob</td><td>Default</td><td>Default</td><td>Default</td><td>12.560 ns</td><td>0.0290 ns</td><td>0.0272 ns</td><td>12.569 ns</td><td>1.62</td><td>0.01</td><td>-</td><td>NA</td>
+</tr><tr><td>MapConflictError</td><td>DefaultJob</td><td>Default</td><td>Default</td><td>Default</td><td>8.863 ns</td><td>0.0360 ns</td><td>0.0337 ns</td><td>8.852 ns</td><td>1.14</td><td>0.01</td><td>-</td><td>NA</td>
+</tr><tr><td>MapUnknownError</td><td>DefaultJob</td><td>Default</td><td>Default</td><td>Default</td><td>12.459 ns</td><td>0.0335 ns</td><td>0.0313 ns</td><td>12.459 ns</td><td>1.60</td><td>0.01</td><td>-</td><td>NA</td>
+</tr><tr><td>MapMultipleValidationErrors</td><td>DefaultJob</td><td>Default</td><td>Default</td><td>Default</td><td>37.052 ns</td><td>0.1051 ns</td><td>0.0983 ns</td><td>37.032 ns</td><td>4.77</td><td>0.02</td><td>-</td><td>NA</td>
+</tr><tr><td>MapMixedErrors</td><td>DefaultJob</td><td>Default</td><td>Default</td><td>Default</td><td>45.093 ns</td><td>0.1391 ns</td><td>0.1301 ns</td><td>45.102 ns</td><td>5.80</td><td>0.02</td><td>-</td><td>NA</td>
+</tr><tr><td>MapValidationError</td><td>DefaultJob</td><td>Default</td><td>Default</td><td>Default</td><td>7.775 ns</td><td>0.0265 ns</td><td>0.0248 ns</td><td>7.777 ns</td><td>1.00</td><td>0.00</td><td>-</td><td>NA</td>
+</tr><tr><td>MapNotFoundError</td><td>DefaultJob</td><td>Default</td><td>Default</td><td>Default</td><td>8.522 ns</td><td>0.0158 ns</td><td>0.0147 ns</td><td>8.518 ns</td><td>1.10</td><td>0.00</td><td>-</td><td>NA</td>
+</tr><tr><td>MapAuthorizationUnauthenticated</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>11.475 ns</td><td>0.0244 ns</td><td>0.0365 ns</td><td>11.478 ns</td><td>1.39</td><td>0.01</td><td>-</td><td>NA</td>
+</tr><tr><td>MapAuthorizationForbidden</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>13.269 ns</td><td>0.0309 ns</td><td>0.0453 ns</td><td>13.265 ns</td><td>1.61</td><td>0.01</td><td>-</td><td>NA</td>
+</tr><tr><td>MapConflictError</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>9.877 ns</td><td>0.1254 ns</td><td>0.1839 ns</td><td>9.988 ns</td><td>1.20</td><td>0.02</td><td>-</td><td>NA</td>
+</tr><tr><td>MapUnknownError</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>10.880 ns</td><td>0.1018 ns</td><td>0.1427 ns</td><td>10.836 ns</td><td>1.32</td><td>0.02</td><td>-</td><td>NA</td>
+</tr><tr><td>MapMultipleValidationErrors</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>38.592 ns</td><td>0.1701 ns</td><td>0.2546 ns</td><td>38.696 ns</td><td>4.68</td><td>0.04</td><td>-</td><td>NA</td>
+</tr><tr><td>MapMixedErrors</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>44.162 ns</td><td>0.5143 ns</td><td>0.7698 ns</td><td>44.116 ns</td><td>5.36</td><td>0.10</td><td>-</td><td>NA</td>
+</tr><tr><td>MapValidationError</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>8.244 ns</td><td>0.0261 ns</td><td>0.0383 ns</td><td>8.232 ns</td><td>1.00</td><td>0.00</td><td>-</td><td>NA</td>
+</tr><tr><td>MapNotFoundError</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>9.262 ns</td><td>0.0315 ns</td><td>0.0472 ns</td><td>9.268 ns</td><td>1.12</td><td>0.01</td><td>-</td><td>NA</td>
+</tr></tbody></table>
+</body>
+</html>
