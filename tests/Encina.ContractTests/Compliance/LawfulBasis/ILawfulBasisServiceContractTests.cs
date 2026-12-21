@@ -737,12 +737,14 @@ public class ILawfulBasisServiceContractTests
             RegistrationModels.QueryAsync(
                     Arg.Any<Func<IQueryable<LawfulBasisReadModel>, IQueryable<LawfulBasisReadModel>>>(),
                     Arg.Any<CancellationToken>())
-                .Returns(Right<EncinaError, IReadOnlyList<LawfulBasisReadModel>>(models));
+                .Returns(call => Right<EncinaError, IReadOnlyList<LawfulBasisReadModel>>(
+                    call.Arg<Func<IQueryable<LawfulBasisReadModel>, IQueryable<LawfulBasisReadModel>>>()(models.AsQueryable()).ToList()));
 
         public void GivenLiaQuery(IReadOnlyList<LIAReadModel> models) =>
             LiaModels.QueryAsync(
                     Arg.Any<Func<IQueryable<LIAReadModel>, IQueryable<LIAReadModel>>>(),
                     Arg.Any<CancellationToken>())
-                .Returns(Right<EncinaError, IReadOnlyList<LIAReadModel>>(models));
+                .Returns(call => Right<EncinaError, IReadOnlyList<LIAReadModel>>(
+                    call.Arg<Func<IQueryable<LIAReadModel>, IQueryable<LIAReadModel>>>()(models.AsQueryable()).ToList()));
     }
 }
