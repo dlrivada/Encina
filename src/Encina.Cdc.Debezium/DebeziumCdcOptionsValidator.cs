@@ -7,7 +7,9 @@ namespace Encina.Cdc.Debezium;
 /// must be <c>http://</c> or <c>https://</c> followed by a host (or the <c>+</c>/<c>*</c> wildcards) and
 /// nothing else, <see cref="DebeziumCdcOptions.ListenPort"/> must be a valid TCP port,
 /// <see cref="DebeziumCdcOptions.ListenPath"/> must start with <c>/</c> and
-/// <see cref="DebeziumCdcOptions.ChannelCapacity"/> must be at least 1.
+/// <see cref="DebeziumCdcOptions.ChannelCapacity"/> must be at least 1 and
+/// <see cref="DebeziumCdcOptions.ListenerRetryDelay"/> must be greater than zero and at most
+/// <c>int.MaxValue</c> milliseconds (the longest wait <see cref="Task.Delay(TimeSpan)"/> accepts).
 /// </summary>
 /// <remarks>
 /// The listener binds an inbound prefix, so only its format is checked; loopback and wildcard hosts
@@ -25,7 +27,8 @@ internal sealed class DebeziumCdcOptionsValidator : IValidateOptions<DebeziumCdc
         var error = ListenUrlError(options.ListenUrl)
             ?? ListenPortError(options.ListenPort)
             ?? ListenPathError(options.ListenPath)
-            ?? ChannelCapacityError(options.ChannelCapacity);
+            ?? ChannelCapacityError(options.ChannelCapacity)
+            ?? ListenerRetryDelayError(options.ListenerRetryDelay);
 
         return error is null ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(error);
     }
@@ -41,6 +44,13 @@ internal sealed class DebeziumCdcOptionsValidator : IValidateOptions<DebeziumCdc
     // The bounded channel is created lazily from these options, so its capacity is checked here.
     private static string? ChannelCapacityError(int channelCapacity) =>
         channelCapacity >= 1 ? null : "DebeziumCdcOptions.ChannelCapacity must be at least 1.";
+
+    // The delay paces the start retry and the pause after a failed accept: zero would spin, a negative value
+    // makes Task.Delay throw out of the background service.
+    private static string? ListenerRetryDelayError(TimeSpan listenerRetryDelay) =>
+        listenerRetryDelay > TimeSpan.Zero && listenerRetryDelay.TotalMilliseconds <= int.MaxValue
+            ? null
+            : "DebeziumCdcOptions.ListenerRetryDelay must be greater than zero and at most int.MaxValue milliseconds.";
 
     private static string? ListenPathError(string? listenPath) =>
         listenPath is { Length: > 0 } && listenPath[0] == '/' ? null : "DebeziumCdcOptions.ListenPath must start with '/'.";

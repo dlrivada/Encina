@@ -59,6 +59,26 @@ public sealed class DebeziumCdcOptionsValidatorTests
     }
 
     [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData((double)int.MaxValue + 1)]
+    public void Validate_ListenerRetryDelayOutOfRange_Fails(double milliseconds)
+    {
+        var result = _sut.Validate(null, new DebeziumCdcOptions { ListenerRetryDelay = TimeSpan.FromMilliseconds(milliseconds) });
+
+        result.FailureMessage.ShouldBe(
+            "DebeziumCdcOptions.ListenerRetryDelay must be greater than zero and at most int.MaxValue milliseconds.");
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(int.MaxValue)]
+    public void Validate_ListenerRetryDelayWithinRange_Succeeds(double milliseconds)
+    {
+        _sut.Validate(null, new DebeziumCdcOptions { ListenerRetryDelay = TimeSpan.FromMilliseconds(milliseconds) }).Succeeded.ShouldBeTrue();
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData("debezium")]
     public void Validate_PathWithoutLeadingSlash_Fails(string path)

@@ -1,0 +1,259 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Channels;
+using Encina.Cdc.Debezium;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
+using Shouldly;
+
+namespace Encina.UnitTests.HostedServices.Encina.Cdc.Debezium;
+
+/// <summary>
+/// Host tests for <see cref="DebeziumHttpListener"/>: a failing request must not stop the host,
+/// cancellation ends the loop cleanly and exhausted start retries still surface (#4298, ADR-052).
+/// </summary>
+public sealed class DebeziumHttpListenerHostTests
+{
+    private const string Path = "/debezium";
+    private static readonly TimeSpan Bound = TimeSpan.FromSeconds(30);
+
+    [Fact]
+    public async Task FaultingRequest_DoesNotStopHost_AndNextValidPostReachesChannel()
+    {
+        await using var sut = await HostHarness.StartAsync();
+
+        await sut.SendTruncatedRequestAsync();
+
+        // A valid POST is answered only when the loop survived the faulting request.
+        using var response = await sut.PostWithRetryAsync("""{"id":"after-fault"}""");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        sut.Lifetime.ApplicationStopping.IsCancellationRequested.ShouldBeFalse();
+        sut.Channel.Reader.TryRead(out var element).ShouldBeTrue();
+        element.GetProperty("id").GetString().ShouldBe("after-fault");
+    }
+
+    [Fact]
+    public async Task FaultingRequest_ServiceTaskKeepsRunning()
+    {
+        await using var sut = await HostHarness.StartAsync();
+
+        await sut.SendTruncatedRequestAsync();
+        using var response = await sut.PostWithRetryAsync("{}");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        sut.Service.ExecuteTask!.IsCompleted.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task StopAsync_EndsPromptlyWithoutThrowing()
+    {
+        await using var sut = await HostHarness.StartAsync();
+
+        using var cts = new CancellationTokenSource(Bound);
+        await sut.Host.StopAsync(cts.Token);
+
+        sut.Service.ExecuteTask!.IsCompletedSuccessfully.ShouldBeTrue();
+
+        // The port is released: another listener can bind the same prefix.
+        using var rebind = new HttpListener();
+        rebind.Prefixes.Add($"http://127.0.0.1:{sut.Port}{Path}/");
+        Should.NotThrow(rebind.Start);
+    }
+
+    [Fact]
+    public async Task ExhaustedStartRetries_StillFailTheService()
+    {
+        var port = HostHarness.GetFreePort();
+        var prefix = $"http://127.0.0.1:{port}{Path}/";
+        using var occupier = new HttpListener();
+        occupier.Prefixes.Add(prefix);
+        occupier.Start();
+
+        var options = HostHarness.CreateOptions(port);
+        options.MaxListenerRetries = 0;
+        using var service = new DebeziumHttpListener(
+            options, System.Threading.Channels.Channel.CreateBounded<JsonElement>(1), new FakeLogger<DebeziumHttpListener>());
+
+        await service.StartAsync(CancellationToken.None);
+
+        await Should.ThrowAsync<HttpListenerException>(async () => await service.ExecuteTask!.WaitAsync(Bound));
+    }
+
+    [Fact]
+    public async Task StartRetry_PortFreedAfterFirstFailure_LaterAttemptStartsAndServes()
+    {
+        var port = HostHarness.GetFreePort();
+        var prefix = $"http://127.0.0.1:{port}{Path}/";
+        var occupier = new HttpListener();
+        occupier.Prefixes.Add(prefix);
+        occupier.Start();
+
+        var options = HostHarness.CreateOptions(port);
+        options.MaxListenerRetries = 20;
+        var channel = System.Threading.Channels.Channel.CreateBounded<JsonElement>(10);
+        var logger = new FakeLogger<DebeziumHttpListener>();
+        using var service = new DebeziumHttpListener(options, channel, logger);
+        await service.StartAsync(CancellationToken.None);
+
+        try
+        {
+            // The first attempt fails while the port is held (ListenerRetrying, EventId 11956).
+            await WaitForLogAsync(logger, 11956);
+            occupier.Close();
+
+            using var client = new HttpClient();
+            using var cts = new CancellationTokenSource(Bound);
+            HttpStatusCode? status = null;
+            while (status is null)
+            {
+                try
+                {
+                    using var content = new StringContent("""{"id":"retried"}""", Encoding.UTF8, "application/json");
+                    using var response = await client.PostAsync(prefix, content, cts.Token);
+                    status = response.StatusCode;
+                }
+                catch (HttpRequestException)
+                {
+                    await Task.Delay(25, cts.Token);
+                }
+            }
+
+            status.ShouldBe(HttpStatusCode.OK);
+            channel.Reader.TryRead(out var element).ShouldBeTrue();
+            element.GetProperty("id").GetString().ShouldBe("retried");
+        }
+        finally
+        {
+            await service.StopAsync(CancellationToken.None);
+        }
+    }
+
+    private static async Task WaitForLogAsync(FakeLogger<DebeziumHttpListener> logger, int eventId)
+    {
+        using var cts = new CancellationTokenSource(Bound);
+        while (!logger.Collector.GetSnapshot().Any(r => r.Id.Id == eventId))
+        {
+            await Task.Delay(10, cts.Token);
+        }
+    }
+
+    private sealed class HostHarness : IAsyncDisposable
+    {
+        private readonly HttpClient _client = new();
+        private readonly int _port;
+
+        private HostHarness(IHost host, int port, Channel<JsonElement> channel, FakeLogger<DebeziumHttpListener> logger)
+        {
+            Host = host;
+            _port = port;
+            Channel = channel;
+            Logger = logger;
+        }
+
+        public IHost Host { get; }
+
+        public Channel<JsonElement> Channel { get; }
+
+        public FakeLogger<DebeziumHttpListener> Logger { get; }
+
+        public IHostApplicationLifetime Lifetime => Host.Services.GetRequiredService<IHostApplicationLifetime>();
+
+        public DebeziumHttpListener Service => Host.Services.GetServices<IHostedService>().OfType<DebeziumHttpListener>().Single();
+
+        public int Port => _port;
+
+        private string Url => $"http://127.0.0.1:{_port}{Path}/";
+
+        public static DebeziumCdcOptions CreateOptions(int port) => new()
+        {
+            ListenUrl = "http://127.0.0.1",
+            ListenPort = port,
+            ListenPath = Path,
+            ChannelCapacity = 10,
+            MaxListenerRetries = 0,
+            ListenerRetryDelay = TimeSpan.FromMilliseconds(50)
+        };
+
+        public static int GetFreePort()
+        {
+            using var probe = new TcpListener(IPAddress.Loopback, 0);
+            probe.Start();
+            return ((IPEndPoint)probe.LocalEndpoint).Port;
+        }
+
+        public static async Task<HostHarness> StartAsync()
+        {
+            var port = GetFreePort();
+            var channel = System.Threading.Channels.Channel.CreateBounded<JsonElement>(10);
+            var logger = new FakeLogger<DebeziumHttpListener>();
+            var host = new HostBuilder()
+                .ConfigureServices(services =>
+                {
+                    services.AddSingleton(CreateOptions(port));
+                    services.AddSingleton(channel);
+                    services.AddSingleton<ILogger<DebeziumHttpListener>>(logger);
+                    services.AddHostedService<DebeziumHttpListener>();
+                })
+                .Build();
+
+            await host.StartAsync();
+            var harness = new HostHarness(host, port, channel, logger);
+            await harness.PostWithRetryAsync("""{"probe":true}""", drain: true);
+            return harness;
+        }
+
+        /// <summary>
+        /// Declares a longer Content-Length than it sends, then drops the connection: the
+        /// server fails while reading the body and while answering the gone client.
+        /// </summary>
+        public async Task SendTruncatedRequestAsync()
+        {
+            using var tcp = new TcpClient();
+            await tcp.ConnectAsync(IPAddress.Loopback, _port).WaitAsync(Bound);
+            var request = $"POST {Path}/ HTTP/1.1\r\nHost: 127.0.0.1:{_port}\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{{\"partial\":";
+            var bytes = Encoding.ASCII.GetBytes(request);
+            var stream = tcp.GetStream();
+            await stream.WriteAsync(bytes).AsTask().WaitAsync(Bound);
+            await stream.FlushAsync();
+            tcp.Client.LingerState = new LingerOption(true, 0); // abortive close (RST)
+            tcp.Close();
+        }
+
+        /// <summary>Posts until the listener answers (it binds asynchronously and may be mid-recovery).</summary>
+        public async Task<HttpResponseMessage> PostWithRetryAsync(string body, bool drain = false)
+        {
+            using var cts = new CancellationTokenSource(Bound);
+            while (true)
+            {
+                try
+                {
+                    using var content = new StringContent(body, Encoding.UTF8, new MediaTypeHeaderValue("application/json"));
+                    var response = await _client.PostAsync(Url, content, cts.Token);
+                    if (drain)
+                    {
+                        Channel.Reader.TryRead(out _);
+                    }
+
+                    return response;
+                }
+                catch (HttpRequestException)
+                {
+                    await Task.Delay(25, cts.Token);
+                }
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            _client.Dispose();
+            await Host.StopAsync();
+            Host.Dispose();
+        }
+    }
+}
