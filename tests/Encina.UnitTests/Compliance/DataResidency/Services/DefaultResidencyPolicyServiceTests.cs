@@ -471,4 +471,31 @@ public class DefaultResidencyPolicyServiceTenantScopingTests
         scope.ServiceProvider.GetRequiredService<IResidencyPolicyService>().ShouldBeOfType<DefaultResidencyPolicyService>();
         provider.GetRequiredService<IRequestContextAccessor>().ShouldNotBeNull();
     }
+
+    [Fact]
+    public async Task AddEncinaDataResidency_WithTenancyRegistered_NoTenantQuery_FailsClosed()
+    {
+        // The container, not the test, supplies ITenantProvider: this covers the multi-tenant
+        // auto-detection of the registered service. The tenantless policy would answer the query
+        // if the detection were missing.
+        Policy(null, regions: "US");
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(Substitute.For<IAggregateRepository<ResidencyPolicyAggregate>>());
+        services.AddSingleton(_readModels);
+        services.AddSingleton(Substitute.For<IAggregateRepository<DataLocationAggregate>>());
+        services.AddSingleton(Substitute.For<IReadModelRepository<DataLocationReadModel>>());
+        services.AddSingleton(_cache);
+        services.AddEncinaTenancy();
+        services.AddEncinaDataResidency(o => o.AutoRegisterFromAttributes = false);
+
+        await using var provider = services.BuildServiceProvider(
+            new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        await using var scope = provider.CreateAsyncScope();
+        var service = scope.ServiceProvider.GetRequiredService<IResidencyPolicyService>();
+
+        var result = await service.IsAllowedAsync("healthcare-data", RegionRegistry.US);
+
+        result.ShouldBeErrorWithCode(DataResidencyErrors.TenantRequiredCode);
+    }
 }
