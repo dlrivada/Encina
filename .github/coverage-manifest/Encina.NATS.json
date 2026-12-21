@@ -5,10 +5,10 @@
   "targets": {
     "guard": 15,
     "unit": 55,
-    "integration": 30
+    "integration": 50
   },
   "justifications": {
-    "integration": "32.6% measured; 30 records today's floor, the missing integration tests are tracked by #2866."
+    "integration": "53.6% line rate measured with the NATS integration tests (real NATS container: publisher 97%, health check 73%; options validator and DI extensions are unit-tested only); 50 is the largest multiple of 5 at or below it (#2866)."
   },
   "files": {
     "EncinaNATSOptions.cs": {
@@ -58,12 +58,12 @@
       "targets": {
         "unit": 95,
         "guard": 15,
-        "integration": 30
+        "integration": 95
       },
       "justifications": {
         "unit": "Unit tests drive every publish, request and JetStream path with a substitute connection, so nearly every line is reachable.",
         "guard": "Guard tests cover only the argument checks at the top of each method, which are a small share of the lines.",
-        "integration": "The JetStream deduplication integration test drives the JetStream publish path against a NATS Testcontainers instance with JetStream enabled; core publish and request/reply are covered by unit tests."
+        "integration": "Integration tests run PublishAsync, RequestAsync (reply, no responder, timeout, null reply, cancellation) and JetStreamPublishAsync (ack, no context, no stream) against a real NATS server; 97.25% measured, only the argument guards are not reached (#2866)."
       }
     },
     "ServiceCollectionExtensions.cs": {
