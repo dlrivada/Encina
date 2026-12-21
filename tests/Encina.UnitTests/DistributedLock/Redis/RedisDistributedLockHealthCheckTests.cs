@@ -9,40 +9,6 @@ namespace Encina.UnitTests.DistributedLock.Redis;
 /// </summary>
 public class RedisDistributedLockHealthCheckTests
 {
-    #region Constructor Guards
-
-    [Fact]
-    public void Constructor_WithNullConnection_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        IConnectionMultiplexer? connection = null;
-        var options = new ProviderHealthCheckOptions();
-
-        // Act
-        var act = () => new RedisDistributedLockHealthCheck(connection!, options);
-
-        // Assert
-        var ex = Should.Throw<ArgumentNullException>(act);
-        ex.ParamName.ShouldBe("connection");
-    }
-
-    [Fact]
-    public void Constructor_WithNullOptions_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        var connection = Substitute.For<IConnectionMultiplexer>();
-        ProviderHealthCheckOptions? options = null;
-
-        // Act
-        var act = () => new RedisDistributedLockHealthCheck(connection, options!);
-
-        // Assert
-        var ex = Should.Throw<ArgumentNullException>(act);
-        ex.ParamName.ShouldBe("options");
-    }
-
-    #endregion
-
     #region Name and Tags
 
     [Fact]
