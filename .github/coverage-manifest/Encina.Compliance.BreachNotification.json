@@ -63,7 +63,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 95,
+        "guard": 10
+      },
+      "justifications": {
+        "unit": "The monitoring cycle, per-breach publishing, failure logging and cancellation are all driven through a real Host with a fake clock, so nearly every line is reachable (measured 98.8%).",
+        "guard": "Guard tests reach only the constructor null checks (measured 10.6%); the cycle logic runs inside the hosted loop and is covered by the unit flag."
+      }
     },
     "BreachDetectionPipelineBehavior.cs": {
       "defaultTests": [
