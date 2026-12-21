@@ -6,6 +6,7 @@ using Encina.Dapper.SqlServer.DeadLetter;
 using Encina.Messaging.DeadLetter;
 using Encina.Testing.Shouldly;
 using Encina.UnitTests.Security.Audit.Relational;
+using Encina.UnitTests.Support;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Time.Testing;
 using static Encina.UnitTests.Messaging.DeadLetter.DeadLetterStoreAssertions;
@@ -22,6 +23,7 @@ namespace Encina.UnitTests.Dapper.SqlServer.DeadLetter;
 /// (SQL text, parameters and row mapping); whether SQL Server accepts it, and its error numbers 2627 and
 /// 2601, are covered by the integration tests.
 /// </remarks>
+[Collection(ProcessTimeZoneIsolation.Name)]
 public sealed class DeadLetterStoreDapperTests : IAsyncDisposable
 {
     private static readonly DateTime Start = new(2026, 11, 24, 10, 0, 0, DateTimeKind.Utc);
@@ -401,6 +403,9 @@ public sealed class DeadLetterStoreDapperTests : IAsyncDisposable
     [Fact]
     public async Task Writes_LocalInstants_AreBoundAsTheEquivalentUtcInstants()
     {
+        // On a UTC machine (CI) a local instant equals its UTC one, so the process zone is moved off UTC.
+        using var zone = new ProcessTimeZoneOverride();
+        ProcessTimeZoneOverride.SkipWhenLocalIsUtc(Start);
         var local = Start.ToLocalTime();
         var connection = new RecordingDbConnection();
         var store = new DeadLetterStoreDapper(connection, timeProvider: _clock);
