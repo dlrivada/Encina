@@ -156,6 +156,136 @@ public class PrivacyByDesignHealthCheckTests
 
     #endregion
 
+    #region Reported Data and Messages
+
+    [Fact]
+    public async Task CheckHealthAsync_AllServicesRegistered_ShouldReportDataKeysInOrder()
+    {
+        // Arrange
+        var healthCheck = CreateHealthCheck(BuildServiceProvider());
+
+        // Act
+        var result = await healthCheck.CheckHealthAsync(new HealthCheckContext());
+
+        // Assert
+        result.Data.Keys.ToArray().ShouldBe(
+        [
+            "enforcementMode",
+            "privacyLevel",
+            "minimizationScoreThreshold",
+            "validatorType",
+            "purposeRegistryType",
+            "analyzerType"
+        ]);
+        result.Description.ShouldBe("Privacy by Design infrastructure is fully configured.");
+    }
+
+    [Fact]
+    public async Task CheckHealthAsync_MissingOptions_ShouldReportExactMessageWithoutData()
+    {
+        // Arrange
+        var healthCheck = CreateHealthCheck(BuildServiceProvider(includeOptions: false));
+
+        // Act
+        var result = await healthCheck.CheckHealthAsync(new HealthCheckContext());
+
+        // Assert
+        result.Status.ShouldBe(HealthStatus.Unhealthy);
+        result.Description.ShouldBe(
+            "PrivacyByDesignOptions are not configured. Call AddEncinaPrivacyByDesign() in DI setup.");
+        result.Data.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task CheckHealthAsync_MissingValidator_ShouldReportOptionsDataOnly()
+    {
+        // Arrange
+        var healthCheck = CreateHealthCheck(BuildServiceProvider(includeValidator: false));
+
+        // Act
+        var result = await healthCheck.CheckHealthAsync(new HealthCheckContext());
+
+        // Assert
+        result.Status.ShouldBe(HealthStatus.Unhealthy);
+        result.Description.ShouldBe("IPrivacyByDesignValidator is not registered.");
+        result.Data.Keys.ToArray().ShouldBe(["enforcementMode", "privacyLevel", "minimizationScoreThreshold"]);
+    }
+
+    [Fact]
+    public async Task CheckHealthAsync_MissingRegistry_ShouldReportValidatorDataButNoRegistryData()
+    {
+        // Arrange
+        var healthCheck = CreateHealthCheck(BuildServiceProvider(includeRegistry: false));
+
+        // Act
+        var result = await healthCheck.CheckHealthAsync(new HealthCheckContext());
+
+        // Assert
+        result.Status.ShouldBe(HealthStatus.Unhealthy);
+        result.Description.ShouldBe("IPurposeRegistry is not registered.");
+        result.Data.Keys.ToArray().ShouldBe(
+            ["enforcementMode", "privacyLevel", "minimizationScoreThreshold", "validatorType"]);
+    }
+
+    [Fact]
+    public async Task CheckHealthAsync_MissingValidatorAndRegistry_ShouldReportValidatorFirst()
+    {
+        // Arrange
+        var healthCheck = CreateHealthCheck(
+            BuildServiceProvider(includeValidator: false, includeRegistry: false));
+
+        // Act
+        var result = await healthCheck.CheckHealthAsync(new HealthCheckContext());
+
+        // Assert
+        result.Status.ShouldBe(HealthStatus.Unhealthy);
+        result.Description.ShouldBe("IPrivacyByDesignValidator is not registered.");
+    }
+
+    [Fact]
+    public async Task CheckHealthAsync_MissingAnalyzer_ShouldReportExactDegradedMessageAndWarnings()
+    {
+        // Arrange
+        var healthCheck = CreateHealthCheck(BuildServiceProvider(includeAnalyzer: false));
+
+        // Act
+        var result = await healthCheck.CheckHealthAsync(new HealthCheckContext());
+
+        // Assert
+        const string warning =
+            "IDataMinimizationAnalyzer is not registered. Data minimization analysis will not be available.";
+        result.Status.ShouldBe(HealthStatus.Degraded);
+        result.Description.ShouldBe($"Privacy by Design infrastructure has warnings: {warning}");
+        result.Data.Keys.ToArray().ShouldBe(
+        [
+            "enforcementMode",
+            "privacyLevel",
+            "minimizationScoreThreshold",
+            "validatorType",
+            "purposeRegistryType",
+            "warnings"
+        ]);
+        ((List<string>)result.Data["warnings"]).ShouldBe([warning]);
+    }
+
+    [Fact]
+    public async Task CheckHealthAsync_WhenScopeCreationThrows_ShouldReturnUnhealthyWithExceptionTypeOnly()
+    {
+        // Arrange: a provider that cannot create a scope makes the check fail with an exception
+        var healthCheck = CreateHealthCheck(Substitute.For<IServiceProvider>());
+
+        // Act
+        var result = await healthCheck.CheckHealthAsync(new HealthCheckContext());
+
+        // Assert
+        result.Status.ShouldBe(HealthStatus.Unhealthy);
+        result.Description.ShouldBe(
+            "Privacy by design health check failed with exception: InvalidOperationException");
+        result.Exception.ShouldBeNull();
+    }
+
+    #endregion
+
     #region Degraded — Missing Analyzer
 
     [Fact]
