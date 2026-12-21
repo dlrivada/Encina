@@ -3,9 +3,9 @@ using System.Linq.Expressions;
 using Encina.ADO.PostgreSQL.Repository;
 using Encina.DomainModeling;
 using Encina.Testing.Shouldly;
+using Npgsql;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
-using Npgsql;
 using Shouldly;
 using Xunit;
 

@@ -8,9 +8,9 @@ using Encina.Tenancy;
 using Encina.Testing.Shouldly;
 using Encina.UnitTests.ADO.PostgreSQL.Tenancy;
 using LanguageExt;
+using Npgsql;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
-using Npgsql;
 using Shouldly;
 using Xunit;
 
