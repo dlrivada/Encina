@@ -674,8 +674,9 @@ public class DefaultDSRServiceTests
 
         // Assert
         result.IsLeft.ShouldBeTrue();
-        result.LeftAsEnumerable().Single().GetCode().IfNone(string.Empty)
-            .ShouldBe(DSRErrors.RectificationNotConfiguredCode);
+        var error = result.LeftAsEnumerable().Single();
+        error.GetCode().IfNone(string.Empty).ShouldBe(DSRErrors.RectificationNotConfiguredCode);
+        error.GetCategory().ShouldBe(ErrorCategory.Internal);
         await _encina.DidNotReceive().Publish(Arg.Any<DataRectifiedNotification>(), Arg.Any<CancellationToken>());
         await _repository.DidNotReceive().CreateAsync(Arg.Any<DSRRequestAggregate>(), Arg.Any<CancellationToken>());
     }

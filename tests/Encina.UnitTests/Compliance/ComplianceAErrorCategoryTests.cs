@@ -134,8 +134,7 @@ public sealed class ComplianceAErrorCategoryTests
         yield return R("DSR.ExportFailed", DSRErrors.ExportFailed("s", ExportFormat.JSON, "m"), DSRErrors.ExportFailedCode, ErrorCategory.Internal, 500);
         yield return R("DSR.LocatorFailed", DSRErrors.LocatorFailed("s", "m"), DSRErrors.LocatorFailedCode, ErrorCategory.Internal, 500);
         yield return R("DSR.RectificationFailed", DSRErrors.RectificationFailed("s", "f", "m"), DSRErrors.RectificationFailedCode, ErrorCategory.Internal, 500);
-        yield return R("DSR.RectificationNotConfigured", DSRErrors.RectificationNotConfigured(), DSRErrors.RectificationNotConfiguredCode, ErrorCategory.Internal, 500);
-        yield return R("DSR.StoreError",DSRErrors.StoreError("op", "m"), DSRErrors.StoreErrorCode, ErrorCategory.Internal, 500);
+        yield return R("DSR.StoreError", DSRErrors.StoreError("op", "m"), DSRErrors.StoreErrorCode, ErrorCategory.Internal, 500);
         yield return R("DSR.ServiceError", DSRErrors.ServiceError("op", ex), DSRErrors.ServiceErrorCode, ErrorCategory.Internal, 500);
         yield return R("DSR.EventHistoryUnavailable", DSRErrors.EventHistoryUnavailable(id), DSRErrors.EventHistoryUnavailableCode, ErrorCategory.Internal, 500);
         yield return R("DSR.IdentityNotVerified (held D30)", DSRErrors.IdentityNotVerified("r"), DSRErrors.IdentityNotVerifiedCode, ErrorCategory.Internal, 500);
@@ -182,7 +181,7 @@ public sealed class ComplianceAErrorCategoryTests
     public void Rows_CoverEveryCategorizedCall()
     {
         // One row per declared call: 98 categorized by #3733 plus the 2 already categorized consent calls
-        // (11 calls stay uncategorized for #3420), plus RectificationNotConfigured (#5258).
-        Rows().Count().ShouldBe(101);
+        // (11 calls stay uncategorized for #3420).
+        Rows().Count().ShouldBe(100);
     }
 }

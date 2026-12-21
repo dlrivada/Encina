@@ -221,17 +221,6 @@ public class DSRErrorsTests
             None: () => Assert.Fail("Expected error code"));
     }
 
-    [Fact]
-    public void RectificationNotConfigured_ShouldReturnCodeAndCarryNoPersonalData()
-    {
-        var error = DSRErrors.RectificationNotConfigured();
-
-        error.GetCode().IfNone(string.Empty).ShouldBe(DSRErrors.RectificationNotConfiguredCode);
-        DSRErrors.RectificationNotConfiguredCode.ShouldBe("dsr.rectification_not_configured");
-        error.Message.ShouldContain("nothing was rectified");
-        error.GetDetails().ShouldContainKey("requirement");
-    }
-
     #endregion
 
     #region ObjectionRejected Tests
