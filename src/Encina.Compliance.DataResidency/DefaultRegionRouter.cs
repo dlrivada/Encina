@@ -1,4 +1,7 @@
+using System.Reflection;
+
 using Encina.Compliance.DataResidency.Abstractions;
+using Encina.Compliance.DataResidency.Attributes;
 using Encina.Compliance.DataResidency.Model;
 
 using LanguageExt;
@@ -104,8 +107,10 @@ public sealed class DefaultRegionRouter : IRegionRouter
                             {
                                 if (allowedRegions.Count == 0)
                                 {
-                                    // No restrictions — use current region
-                                    return Right<EncinaError, Region>(currentRegion);
+                                    // Fail closed: the current region is already refused, and no
+                                    // allowed region code resolves to a known region
+                                    return Left<EncinaError, Region>(
+                                        DataResidencyErrors.RegionNotAllowed(dataCategory, currentRegion.Code));
                                 }
 
                                 var targetRegion = allowedRegions[0];
@@ -130,21 +135,18 @@ public sealed class DefaultRegionRouter : IRegionRouter
             Left: error => Left<EncinaError, Region>(error));
     }
 
+    // Same derivation as DataResidencyPipelineBehavior; null only without [DataResidency].
     private static string? ResolveDataCategory<TRequest>()
     {
-        // Look for [DataResidency("category")] attribute on the request type
-        var attribute = typeof(TRequest)
-            .GetCustomAttributes(inherit: true)
-            .OfType<Attribute>()
-            .FirstOrDefault(a => a.GetType().Name == "DataResidencyAttribute");
+        var residency = typeof(TRequest).GetCustomAttribute<DataResidencyAttribute>();
 
-        if (attribute is null)
+        if (residency is null)
         {
             return null;
         }
 
-        // Try to read the DataCategory property from the attribute
-        var dataCategoryProperty = attribute.GetType().GetProperty("DataCategory");
-        return dataCategoryProperty?.GetValue(attribute) as string;
+        return residency.DataCategory
+            ?? typeof(TRequest).GetCustomAttribute<NoCrossBorderTransferAttribute>()?.DataCategory
+            ?? typeof(TRequest).Name;
     }
 }

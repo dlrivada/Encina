@@ -1,5 +1,8 @@
 using Encina.Compliance.DataResidency;
 using Encina.Compliance.DataResidency.Abstractions;
+using Encina.Compliance.DataResidency.Model;
+
+using LanguageExt;
 
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -35,5 +38,18 @@ public class DefaultRegionRouterGuardTests
     {
         var act = () => new DefaultRegionRouter(_policyService, _contextProvider, null!);
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("logger");
+    }
+
+    [Fact]
+    public async Task DetermineTargetRegionAsync_NullRequest_ShouldRouteByTheRequestType()
+    {
+        // The request instance is never read: routing depends on the type's attributes only.
+        _contextProvider.GetCurrentRegionAsync(Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<Either<EncinaError, Region>>(RegionRegistry.DE));
+        var sut = new DefaultRegionRouter(_policyService, _contextProvider, _logger);
+
+        var result = await sut.DetermineTargetRegionAsync<string>(null!);
+
+        result.Match(Right: r => r, Left: _ => null!).ShouldBe(RegionRegistry.DE);
     }
 }
