@@ -3,6 +3,7 @@ using Encina.Compliance.GDPR;
 using Encina.Compliance.LawfulBasis.Abstractions;
 using Encina.Compliance.LawfulBasis.Aggregates;
 using Encina.Compliance.LawfulBasis.Errors;
+using Encina.Compliance.LawfulBasis.Events;
 using Encina.Compliance.LawfulBasis.ReadModels;
 using Encina.Compliance.LawfulBasis.Services;
 using Encina.Marten;
@@ -23,7 +24,7 @@ namespace Encina.ContractTests.Compliance.LawfulBasis;
 
 /// <summary>
 /// Contract tests of <see cref="ILawfulBasisService"/>: every member of the real
-/// <see cref="DefaultLawfulBasisService"/> runs against in-memory substitutes of the aggregate
+/// <see cref="DefaultLawfulBasisService"/> runs against NSubstitute substitutes of the aggregate
 /// repositories, the read model repositories and the cache.
 /// </summary>
 [Trait("Category", "Contract")]
@@ -125,7 +126,7 @@ public class ILawfulBasisServiceContractTests
     public async Task Command_AggregateMissing_ReturnsNotFoundAndSavesNothing(string name)
     {
         var rig = new Rig();
-        rig.FailLoads(EncinaError.New("missing"));
+        rig.FailLoads(AggregateNotFound());
         var command = Commands[name];
 
         var result = await command.Run(rig);
@@ -164,6 +165,7 @@ public class ILawfulBasisServiceContractTests
         created.RequestTypeName.ShouldBe("App.CreateOrder");
         created.Basis.ShouldBe(GDPRLawfulBasis.Contract);
         created.ContractReference.ShouldBe("c-1");
+        created.UncommittedEvents.OfType<LawfulBasisRegistered>().ShouldHaveSingleItem().RegisteredAtUtc.ShouldBe(FixedNow);
     }
 
     [Fact]
@@ -346,7 +348,7 @@ public class ILawfulBasisServiceContractTests
     {
         var rig = new Rig();
         rig.RegistrationModels.GetByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(Left<EncinaError, LawfulBasisReadModel>(EncinaError.New("missing")));
+            .Returns(Left<EncinaError, LawfulBasisReadModel>(ReadModelNotFound()));
 
         var result = await rig.Sut.GetRegistrationAsync(Guid.NewGuid());
 
@@ -474,7 +476,7 @@ public class ILawfulBasisServiceContractTests
     {
         var rig = new Rig();
         rig.LiaModels.GetByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(Left<EncinaError, LIAReadModel>(EncinaError.New("missing")));
+            .Returns(Left<EncinaError, LIAReadModel>(ReadModelNotFound()));
 
         ShouldFailWith(await rig.Sut.GetLIAAsync(Guid.NewGuid()), LawfulBasisErrors.LIANotFoundCode);
     }
@@ -635,6 +637,13 @@ public class ILawfulBasisServiceContractTests
     // ------------------------------------------------------------------
     // Helpers
     // ------------------------------------------------------------------
+
+    // The errors the real Marten repositories return for a missing aggregate and a missing read model.
+    private static EncinaError AggregateNotFound() =>
+        EncinaErrors.Create(MartenErrorCodes.AggregateNotFound, ErrorCategory.NotFound, "Aggregate was not found.");
+
+    private static EncinaError ReadModelNotFound() =>
+        EncinaErrors.Create(ProjectionErrorCodes.ReadModelNotFound, ErrorCategory.NotFound, "Read model was not found.");
 
     private static void ShouldFailWith<T>(Either<EncinaError, T> result, string code)
     {
