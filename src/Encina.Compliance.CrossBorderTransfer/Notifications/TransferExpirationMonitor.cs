@@ -2,6 +2,8 @@ using Encina.Compliance.CrossBorderTransfer.Abstractions;
 using Encina.Compliance.CrossBorderTransfer.Diagnostics;
 using Encina.Diagnostics;
 
+using LanguageExt;
+
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -28,13 +30,20 @@ namespace Encina.Compliance.CrossBorderTransfer.Notifications;
 /// </list>
 /// </para>
 /// <para>
-/// The service uses <see cref="PeriodicTimer"/> for scheduling, which is more efficient
-/// than <c>Task.Delay</c> for periodic work as it doesn't drift and handles elapsed
-/// periods gracefully.
+/// The service uses <see cref="PeriodicTimer"/> driven by the injected <see cref="TimeProvider"/>
+/// for scheduling, which is more efficient than <c>Task.Delay</c> for periodic work as it doesn't
+/// drift and handles elapsed periods gracefully.
 /// </para>
 /// <para>
-/// Graceful error handling: individual monitoring cycle failures are logged but never crash
-/// the host. The service continues running and attempts monitoring again on the next cycle.
+/// Error handling: a failing cycle never crashes the host, and the service attempts monitoring again
+/// on the next cycle. A cycle reports as completed only when every part of it succeeded. A <c>Left</c>
+/// from a query, a failed or throwing publish, a missing <see cref="IEncina"/> (when publishing is
+/// enabled and there is something to notify) or a missing <see cref="ITransferExpirationQueryService"/>
+/// makes the cycle failed: it is logged with its counts and counted by the
+/// <c>crossborder.expiration_monitor.cycles</c> metric with <c>outcome=failed</c>. Each notification
+/// is awaited inside the cycle's scope and handled on its own, so one failing transfer never prevents
+/// the notification of the next one. There is no retry inside a cycle: the next cycle queries the same
+/// transfers again. A cancellation caused by the host stopping ends the cycle and is not a failure.
 /// </para>
 /// <para>
 /// Controlled by <see cref="CrossBorderTransferOptions.EnableExpirationMonitoring"/> (default: <c>false</c>).
@@ -49,6 +58,9 @@ namespace Encina.Compliance.CrossBorderTransfer.Notifications;
 /// </remarks>
 internal sealed class TransferExpirationMonitor : BackgroundService
 {
+    private const string OutcomeCompleted = "completed";
+    private const string OutcomeFailed = "failed";
+
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly CrossBorderTransferOptions _options;
     private readonly TimeProvider _timeProvider;
@@ -59,7 +71,7 @@ internal sealed class TransferExpirationMonitor : BackgroundService
     /// </summary>
     /// <param name="scopeFactory">Factory for creating service scopes to resolve scoped dependencies.</param>
     /// <param name="options">Cross-border transfer options controlling monitoring behavior.</param>
-    /// <param name="timeProvider">Time provider for UTC timestamps.</param>
+    /// <param name="timeProvider">Time provider for UTC timestamps and the monitoring timer.</param>
     /// <param name="logger">Logger for diagnostic messages.</param>
     public TransferExpirationMonitor(
         IServiceScopeFactory scopeFactory,
@@ -98,18 +110,16 @@ internal sealed class TransferExpirationMonitor : BackgroundService
     {
         try
         {
-            await using var scope = _scopeFactory.CreateAsyncScope();
+            CycleTally tally;
 
-            var expiringCount = 0;
-            var expiredCount = 0;
+            // Every notification is published before the scope it was resolved from is disposed
+            await using (var scope = _scopeFactory.CreateAsyncScope())
+            {
+                tally = await CheckApprovedTransfersAsync(scope.ServiceProvider, cancellationToken)
+                    .ConfigureAwait(false);
+            }
 
-            // Check approved transfers
-            var (tExpiring, tExpired) = await CheckApprovedTransfersAsync(
-                scope.ServiceProvider, cancellationToken).ConfigureAwait(false);
-            expiringCount += tExpiring;
-            expiredCount += tExpired;
-
-            _logger.ExpirationMonitorCycleCompleted(expiringCount, expiredCount);
+            ReportOutcome(tally);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -119,143 +129,196 @@ internal sealed class TransferExpirationMonitor : BackgroundService
         {
             // Graceful error handling: log + continue, never crash the host
             _logger.ExpirationMonitorCycleError(ex.ForLogging());
+            RecordOutcome(OutcomeFailed);
         }
     }
 
-    private async Task<(int Expiring, int Expired)> CheckApprovedTransfersAsync(
+    private void ReportOutcome(CycleTally tally)
+    {
+        if (tally.Failures == 0)
+        {
+            _logger.ExpirationMonitorCycleCompleted(tally.Expiring, tally.Expired);
+            RecordOutcome(OutcomeCompleted);
+            return;
+        }
+
+        _logger.ExpirationMonitorCycleFailed(tally.Expiring, tally.Expired, tally.Failures);
+        RecordOutcome(OutcomeFailed);
+    }
+
+    private static void RecordOutcome(string outcome)
+        => CrossBorderTransferDiagnostics.ExpirationMonitorCycles.Add(
+            1, new KeyValuePair<string, object?>(CrossBorderTransferDiagnostics.TagOutcome, outcome));
+
+    private async Task<CycleTally> CheckApprovedTransfersAsync(
         IServiceProvider scopedProvider,
         CancellationToken cancellationToken)
     {
-        var expiringCount = 0;
-        var expiredCount = 0;
+        var tally = new CycleTally();
 
         var queryService = scopedProvider.GetService<ITransferExpirationQueryService>();
         if (queryService is null)
         {
-            return (expiringCount, expiredCount);
+            _logger.ExpirationQueryServiceNotRegistered();
+            tally.Failures++;
+            return tally;
         }
 
+        var encina = _options.PublishExpirationNotifications ? scopedProvider.GetService<IEncina>() : null;
         var nowUtc = _timeProvider.GetUtcNow();
         var alertWindow = nowUtc.AddDays(_options.AlertBeforeExpirationDays);
 
-        // Query for expiring transfers
-        var expiringResult = await queryService.GetExpiringTransfersAsync(
+        // A failed first query does not prevent the second one
+        await CheckExpiringTransfersAsync(queryService, encina, nowUtc, alertWindow, tally, cancellationToken)
+            .ConfigureAwait(false);
+        await CheckExpiredTransfersAsync(queryService, encina, nowUtc, tally, cancellationToken)
+            .ConfigureAwait(false);
+
+        var toNotify = tally.Expiring + tally.Expired;
+        if (_options.PublishExpirationNotifications && encina is null && toNotify > 0)
+        {
+            _logger.ExpirationNotificationsSkippedNoEncina(toNotify);
+            tally.Failures++;
+        }
+
+        return tally;
+    }
+
+    private async Task CheckExpiringTransfersAsync(
+        ITransferExpirationQueryService queryService,
+        IEncina? encina,
+        DateTimeOffset nowUtc,
+        DateTimeOffset alertWindow,
+        CycleTally tally,
+        CancellationToken cancellationToken)
+    {
+        var result = await queryService.GetExpiringTransfersAsync(
             nowUtc, alertWindow, cancellationToken).ConfigureAwait(false);
 
-        expiringResult.Match(
-            Right: transfers =>
-            {
-                expiringCount = transfers.Count;
-                foreach (var transfer in transfers)
-                {
-                    var daysRemaining = (int)(transfer.ExpiresAtUtc - nowUtc).TotalDays;
-                    _logger.TransferExpiringSoon(
-                        transfer.Id.ToString(),
-                        transfer.SourceCountryCode,
-                        transfer.DestinationCountryCode,
-                        daysRemaining);
+        var transfers = Unwrap(result, "GetExpiringTransfers", tally);
+        tally.Expiring = transfers.Count;
 
-                    if (_options.PublishExpirationNotifications)
-                    {
-                        _ = PublishTransferExpiringAsync(
-                            transfer, daysRemaining, nowUtc, scopedProvider, cancellationToken);
-                    }
-                }
-            },
-            Left: error =>
-            {
-                _logger.TransferStoreError($"GetExpiringTransfers: {error.GetCode().IfNone("encina.unknown")}");
-            });
+        foreach (var transfer in transfers)
+        {
+            var daysRemaining = (int)(transfer.ExpiresAtUtc - nowUtc).TotalDays;
+            _logger.TransferExpiringSoon(
+                transfer.Id.ToString(),
+                transfer.SourceCountryCode,
+                transfer.DestinationCountryCode,
+                daysRemaining);
 
-        // Query for expired transfers
-        var expiredResult = await queryService.GetExpiredTransfersAsync(
+            if (encina is not null)
+            {
+                var notification = new TransferExpiringNotification(
+                    transfer.Id,
+                    transfer.SourceCountryCode,
+                    transfer.DestinationCountryCode,
+                    transfer.DataCategory,
+                    transfer.ExpiresAtUtc,
+                    daysRemaining,
+                    nowUtc);
+
+                await PublishAsync(encina, transfer.Id, notification, tally, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task CheckExpiredTransfersAsync(
+        ITransferExpirationQueryService queryService,
+        IEncina? encina,
+        DateTimeOffset nowUtc,
+        CycleTally tally,
+        CancellationToken cancellationToken)
+    {
+        var result = await queryService.GetExpiredTransfersAsync(
             nowUtc, cancellationToken).ConfigureAwait(false);
 
-        expiredResult.Match(
-            Right: transfers =>
-            {
-                expiredCount = transfers.Count;
-                foreach (var transfer in transfers)
-                {
-                    _logger.TransferExpired(
-                        transfer.Id.ToString(),
-                        transfer.SourceCountryCode,
-                        transfer.DestinationCountryCode);
+        var transfers = Unwrap(result, "GetExpiredTransfers", tally);
+        tally.Expired = transfers.Count;
 
-                    if (_options.PublishExpirationNotifications)
-                    {
-                        _ = PublishTransferExpiredAsync(
-                            transfer, nowUtc, scopedProvider, cancellationToken);
-                    }
-                }
-            },
+        foreach (var transfer in transfers)
+        {
+            _logger.TransferExpired(
+                transfer.Id.ToString(),
+                transfer.SourceCountryCode,
+                transfer.DestinationCountryCode);
+
+            if (encina is not null)
+            {
+                var notification = new TransferExpiredNotification(
+                    transfer.Id,
+                    transfer.SourceCountryCode,
+                    transfer.DestinationCountryCode,
+                    transfer.DataCategory,
+                    transfer.ExpiresAtUtc,
+                    nowUtc);
+
+                await PublishAsync(encina, transfer.Id, notification, tally, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>Returns the transfers of a query result; a <c>Left</c> is logged by code, counted and gives none.</summary>
+    private IReadOnlyList<ExpiringTransferInfo> Unwrap(
+        Either<EncinaError, IReadOnlyList<ExpiringTransferInfo>> result,
+        string operation,
+        CycleTally tally)
+    {
+        IReadOnlyList<ExpiringTransferInfo> none = [];
+
+        return result.Match(
+            Right: transfers => transfers,
             Left: error =>
             {
-                _logger.TransferStoreError($"GetExpiredTransfers: {error.GetCode().IfNone("encina.unknown")}");
+                _logger.TransferStoreError($"{operation}: {error.GetCode().IfNone("encina.unknown")}");
+                tally.Failures++;
+                return none;
             });
-
-        return (expiringCount, expiredCount);
     }
 
-    private static async Task PublishTransferExpiringAsync(
-        ExpiringTransferInfo transfer,
-        int daysRemaining,
-        DateTimeOffset nowUtc,
-        IServiceProvider scopedProvider,
+    private async Task PublishAsync<TNotification>(
+        IEncina encina,
+        Guid transferId,
+        TNotification notification,
+        CycleTally tally,
         CancellationToken cancellationToken)
+        where TNotification : INotification
     {
-        var encina = scopedProvider.GetService<IEncina>();
-        if (encina is null)
-        {
-            return;
-        }
+        var notificationName = typeof(TNotification).Name;
 
         try
         {
-            var notification = new TransferExpiringNotification(
-                transfer.Id,
-                transfer.SourceCountryCode,
-                transfer.DestinationCountryCode,
-                transfer.DataCategory,
-                transfer.ExpiresAtUtc,
-                daysRemaining,
-                nowUtc);
+            var result = await encina.Publish(notification, cancellationToken).ConfigureAwait(false);
 
-            await encina.Publish(notification, cancellationToken).ConfigureAwait(false);
+            result.IfLeft(error =>
+            {
+                _logger.ExpirationNotificationFailed(
+                    transferId.ToString(), notificationName, error.GetCode().IfNone("encina.unknown"));
+                tally.Failures++;
+            });
         }
-        catch
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            // Notification publishing should never fail the monitoring cycle
+            // Shutdown: the cycle ends and its handler reports the cancellation
+            throw;
+        }
+        catch (Exception ex)
+        {
+            // One failing transfer never stops the notifications of the others; the next cycle retries
+            _logger.ExpirationNotificationThrew(ex.ForLogging(), transferId.ToString(), notificationName);
+            tally.Failures++;
         }
     }
 
-    private static async Task PublishTransferExpiredAsync(
-        ExpiringTransferInfo transfer,
-        DateTimeOffset nowUtc,
-        IServiceProvider scopedProvider,
-        CancellationToken cancellationToken)
+    /// <summary>What a single monitoring cycle found and how many of its parts failed.</summary>
+    private sealed class CycleTally
     {
-        var encina = scopedProvider.GetService<IEncina>();
-        if (encina is null)
-        {
-            return;
-        }
+        public int Expiring { get; set; }
 
-        try
-        {
-            var notification = new TransferExpiredNotification(
-                transfer.Id,
-                transfer.SourceCountryCode,
-                transfer.DestinationCountryCode,
-                transfer.DataCategory,
-                transfer.ExpiresAtUtc,
-                nowUtc);
+        public int Expired { get; set; }
 
-            await encina.Publish(notification, cancellationToken).ConfigureAwait(false);
-        }
-        catch
-        {
-            // Notification publishing should never fail the monitoring cycle
-        }
+        public int Failures { get; set; }
     }
 }

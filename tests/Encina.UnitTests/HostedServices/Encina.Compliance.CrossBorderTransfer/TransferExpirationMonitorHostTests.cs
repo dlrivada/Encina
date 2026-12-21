@@ -479,7 +479,9 @@ public sealed class TransferExpirationMonitorHostTests : IDisposable
 
         await Should.NotThrowAsync(() => host.StopAsync());
 
-        _logger.Entries.ShouldNotContain(e => e.Exception != null || e.Level >= LogLevel.Warning);
+        // The "expiring soon" entry is a warning by design; no failure entry may exist.
+        _logger.Entries.ShouldNotContain(e => e.Exception != null || e.Level >= LogLevel.Error
+            || e.Message.Contains("Failed to publish") || e.Message.Contains("threw"));
         _logger.Entries.ShouldContain(e => e.Level == LogLevel.Information && e.Message.Contains("cancelled"));
         Outcomes.ShouldBeEmpty();
     }
