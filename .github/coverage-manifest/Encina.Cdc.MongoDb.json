@@ -34,10 +34,17 @@
     "MongoCdcOptions.cs": {
       "defaultTests": [
         "unit",
-        "guard"
+        "guard",
+        "integration"
       ],
       "defaultRule": "*Options.cs",
-      "reason": "Configuration POCO with defaults and guard clauses"
+      "reason": "Configuration POCO with defaults and guard clauses",
+      "targets": {
+        "integration": 85
+      },
+      "justifications": {
+        "integration": "The integration tests build the options (connection string, database, collection names) and the connector reads them to open the change stream (measured 85.7%); the unused WatchDatabase property is never read (#3412)."
+      }
     },
     "MongoCdcPosition.cs": {
       "defaultTests": [
