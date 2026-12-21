@@ -26,9 +26,15 @@ public sealed class ResidencyPolicyTenantScopingIntegrationTests : IAsyncLifetim
 {
     private readonly MartenFixture _fixture;
 
+    // Succeeds on create, so a seeding attempt is visible and never ends as a failed Left.
+    private readonly IAggregateRepository<ResidencyPolicyAggregate> _repository =
+        Substitute.For<IAggregateRepository<ResidencyPolicyAggregate>>();
+
     public ResidencyPolicyTenantScopingIntegrationTests(MartenFixture fixture)
     {
         _fixture = fixture;
+        _repository.CreateAsync(Arg.Any<ResidencyPolicyAggregate>(), Arg.Any<CancellationToken>())
+            .Returns(LanguageExt.Prelude.Right<EncinaError, LanguageExt.Unit>(LanguageExt.Unit.Default));
     }
 
     public ValueTask InitializeAsync()
@@ -111,6 +117,7 @@ public sealed class ResidencyPolicyTenantScopingIntegrationTests : IAsyncLifetim
 
         (await SeedAsync(category)).ShouldBeFalse();
         (await SeedAsync(category)).ShouldBeFalse();
+        await _repository.DidNotReceiveWithAnyArgs().CreateAsync(default!, default);
     }
 
     [Fact]
@@ -126,6 +133,7 @@ public sealed class ResidencyPolicyTenantScopingIntegrationTests : IAsyncLifetim
         });
 
         (await SeedAsync(category, multiTenant: false)).ShouldBeFalse();
+        await _repository.DidNotReceiveWithAnyArgs().CreateAsync(default!, default);
     }
 
     private async Task<bool> SeedAsync(string category, bool multiTenant = true) =>
@@ -153,7 +161,7 @@ public sealed class ResidencyPolicyTenantScopingIntegrationTests : IAsyncLifetim
             tenantId is null ? null : RequestContext.CreateForTest(tenantId: tenantId));
 
         return new DefaultResidencyPolicyService(
-            Substitute.For<IAggregateRepository<ResidencyPolicyAggregate>>(),
+            _repository,
             readModelRepository,
             Substitute.For<ICacheProvider>(),
             TimeProvider.System,

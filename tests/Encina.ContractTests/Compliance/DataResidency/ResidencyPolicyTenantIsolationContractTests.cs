@@ -30,6 +30,15 @@ namespace Encina.ContractTests.Compliance.DataResidency;
 public sealed class ResidencyPolicyTenantIsolationContractTests
 {
     private readonly List<ResidencyPolicyReadModel> _store = [];
+    private readonly IAggregateRepository<ResidencyPolicyAggregate> _repository = CreateRepository();
+
+    private static IAggregateRepository<ResidencyPolicyAggregate> CreateRepository()
+    {
+        var repository = Substitute.For<IAggregateRepository<ResidencyPolicyAggregate>>();
+        repository.CreateAsync(Arg.Any<ResidencyPolicyAggregate>(), Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, Unit>(Unit.Default));
+        return repository;
+    }
 
 #pragma warning disable CA1859 // Typed as the interface on purpose: the contract is the public interface and its default parameters.
     private IResidencyPolicyService CreateService(string? tenantId)
@@ -57,7 +66,7 @@ public sealed class ResidencyPolicyTenantIsolationContractTests
         accessor.RequestContext.Returns(tenantId is null ? null : RequestContext.CreateForTest(tenantId: tenantId));
 
         return new DefaultResidencyPolicyService(
-            Substitute.For<IAggregateRepository<ResidencyPolicyAggregate>>(),
+            _repository,
             readModels,
             Substitute.For<ICacheProvider>(),
             TimeProvider.System,
@@ -118,6 +127,7 @@ public sealed class ResidencyPolicyTenantIsolationContractTests
             sut, "healthcare-data", ["DE"], false, [], NullLogger.Instance, CancellationToken.None);
 
         created.ShouldBeFalse();
+        await _repository.DidNotReceiveWithAnyArgs().CreateAsync(default!, default);
     }
 
     [Fact]
