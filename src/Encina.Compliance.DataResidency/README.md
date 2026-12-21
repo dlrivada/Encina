@@ -106,9 +106,11 @@ var created = await policyService.CreatePolicyAsync(
     allowedTransferBases: [],
     tenantId: tenantId,
     cancellationToken: cancellationToken);
+
+created.IfLeft(error => logger.LogError("Policy not created: {Code}", error.GetCode().IfNone("encina.unknown")));
 ```
 
-With `EnforcementMode` set to `Block`, a tenant without a policy has its `[DataResidency]` requests refused (`residency.policy_not_found`). If you set `RequireTenantContext = false`, startup policies are created without a tenant, and requests that carry a tenant do not see them.
+`CreatePolicyAsync` does not check for an existing policy, so call it once per tenant and category (for example, when you provision the tenant). With `EnforcementMode` set to `Block`, a tenant without a policy has its `[DataResidency]` requests refused (`residency.policy_not_found`); with the default, `Warn`, a warning is logged and the request proceeds. If you set `RequireTenantContext = false`, startup policies are created without a tenant, and requests that carry a tenant do not see them.
 
 ### 4. Cross-Border Transfer Validation
 
