@@ -25,16 +25,23 @@ public sealed class FakeCdcDeadLetterStore : ICdcDeadLetterStore
     private readonly object _lock = new();
 
     /// <inheritdoc />
+    /// <remarks>
+    /// The stored entry is a copy with <see cref="CdcDeadLetterEntry.FailedAtUtc"/> normalized to UTC: a
+    /// <see cref="DateTimeKind.Local"/> instant becomes its UTC equivalent and an <see cref="DateTimeKind.Unspecified"/>
+    /// one is taken as UTC.
+    /// </remarks>
     public Task<Either<EncinaError, Unit>> AddAsync(
         CdcDeadLetterEntry entry,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entry);
 
+        var stored = entry with { FailedAtUtc = UtcInstants.ToUtc(entry.FailedAtUtc) };
+
         lock (_lock)
         {
-            _entries[entry.Id] = entry;
-            _addedEntries.Add(entry);
+            _entries[stored.Id] = stored;
+            _addedEntries.Add(stored);
         }
 
         return Task.FromResult<Either<EncinaError, Unit>>(Right(unit));
