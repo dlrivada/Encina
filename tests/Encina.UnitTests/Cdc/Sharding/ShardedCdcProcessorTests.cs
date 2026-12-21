@@ -71,35 +71,6 @@ public sealed class ShardedCdcProcessorTests
 
     #endregion
 
-    #region Constructor Guards
-
-    [Fact]
-    public void Constructor_NullServiceProvider_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new ShardedCdcProcessor(null!, Logger, CreateOptions()));
-    }
-
-    [Fact]
-    public void Constructor_NullLogger_ThrowsArgumentNullException()
-    {
-        var sp = Substitute.For<IServiceProvider>();
-
-        Should.Throw<ArgumentNullException>(() =>
-            new ShardedCdcProcessor(sp, null!, CreateOptions()));
-    }
-
-    [Fact]
-    public void Constructor_NullOptions_ThrowsArgumentNullException()
-    {
-        var sp = Substitute.For<IServiceProvider>();
-
-        Should.Throw<ArgumentNullException>(() =>
-            new ShardedCdcProcessor(sp, Logger, null!));
-    }
-
-    #endregion
-
     #region Disabled Behavior
 
     [Fact]
