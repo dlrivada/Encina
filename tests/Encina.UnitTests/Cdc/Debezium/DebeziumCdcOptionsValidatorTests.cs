@@ -61,17 +61,21 @@ public sealed class DebeziumCdcOptionsValidatorTests
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
-    public void Validate_ListenerRetryDelayNotPositive_Fails(int milliseconds)
+    [InlineData((double)int.MaxValue + 1)]
+    public void Validate_ListenerRetryDelayOutOfRange_Fails(double milliseconds)
     {
         var result = _sut.Validate(null, new DebeziumCdcOptions { ListenerRetryDelay = TimeSpan.FromMilliseconds(milliseconds) });
 
-        result.FailureMessage.ShouldBe("DebeziumCdcOptions.ListenerRetryDelay must be greater than zero.");
+        result.FailureMessage.ShouldBe(
+            "DebeziumCdcOptions.ListenerRetryDelay must be greater than zero and at most int.MaxValue milliseconds.");
     }
 
-    [Fact]
-    public void Validate_PositiveListenerRetryDelay_Succeeds()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(int.MaxValue)]
+    public void Validate_ListenerRetryDelayWithinRange_Succeeds(double milliseconds)
     {
-        _sut.Validate(null, new DebeziumCdcOptions { ListenerRetryDelay = TimeSpan.FromMilliseconds(1) }).Succeeded.ShouldBeTrue();
+        _sut.Validate(null, new DebeziumCdcOptions { ListenerRetryDelay = TimeSpan.FromMilliseconds(milliseconds) }).Succeeded.ShouldBeTrue();
     }
 
     [Theory]

@@ -216,38 +216,31 @@ internal sealed class DebeziumHttpListener : BackgroundService
 
     private async Task HandleRequestAsync(HttpListenerContext context, CancellationToken cancellationToken)
     {
-        var request = context.Request;
-        var response = context.Response;
+        var statusCode = await ReadStatusCodeAsync(context.Request, cancellationToken).ConfigureAwait(false);
+        context.Response.StatusCode = statusCode;
+        context.Response.Close();
+    }
 
+    /// <summary>Checks the request in order and returns the HTTP status code to answer with.</summary>
+    private async Task<int> ReadStatusCodeAsync(HttpListenerRequest request, CancellationToken cancellationToken)
+    {
         // Only accept POST requests
         if (!string.Equals(request.HttpMethod, "POST", StringComparison.OrdinalIgnoreCase))
         {
-            response.StatusCode = 405;
-            response.Close();
-            return;
+            return 405;
         }
 
         // Validate bearer token if configured
         if (!IsAuthorized(request))
         {
-            response.StatusCode = 401;
-            response.Close();
-            return;
+            return 401;
         }
 
         // Read and parse the event
         using var reader = new StreamReader(request.InputStream, request.ContentEncoding);
         var body = await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
 
-        if (string.IsNullOrWhiteSpace(body))
-        {
-            response.StatusCode = 400;
-            response.Close();
-            return;
-        }
-
-        response.StatusCode = EnqueueEvent(body);
-        response.Close();
+        return string.IsNullOrWhiteSpace(body) ? 400 : EnqueueEvent(body);
     }
 
     private bool IsAuthorized(HttpListenerRequest request)

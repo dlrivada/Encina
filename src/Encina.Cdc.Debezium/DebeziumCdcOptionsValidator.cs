@@ -8,7 +8,8 @@ namespace Encina.Cdc.Debezium;
 /// nothing else, <see cref="DebeziumCdcOptions.ListenPort"/> must be a valid TCP port,
 /// <see cref="DebeziumCdcOptions.ListenPath"/> must start with <c>/</c> and
 /// <see cref="DebeziumCdcOptions.ChannelCapacity"/> must be at least 1 and
-/// <see cref="DebeziumCdcOptions.ListenerRetryDelay"/> must be greater than zero.
+/// <see cref="DebeziumCdcOptions.ListenerRetryDelay"/> must be greater than zero and at most
+/// <c>int.MaxValue</c> milliseconds (the longest wait <see cref="Task.Delay(TimeSpan)"/> accepts).
 /// </summary>
 /// <remarks>
 /// The listener binds an inbound prefix, so only its format is checked; loopback and wildcard hosts
@@ -47,7 +48,9 @@ internal sealed class DebeziumCdcOptionsValidator : IValidateOptions<DebeziumCdc
     // The delay paces the start retry and the pause after a failed accept: zero would spin, a negative value
     // makes Task.Delay throw out of the background service.
     private static string? ListenerRetryDelayError(TimeSpan listenerRetryDelay) =>
-        listenerRetryDelay > TimeSpan.Zero ? null : "DebeziumCdcOptions.ListenerRetryDelay must be greater than zero.";
+        listenerRetryDelay > TimeSpan.Zero && listenerRetryDelay.TotalMilliseconds <= int.MaxValue
+            ? null
+            : "DebeziumCdcOptions.ListenerRetryDelay must be greater than zero and at most int.MaxValue milliseconds.";
 
     private static string? ListenPathError(string? listenPath) =>
         listenPath is { Length: > 0 } && listenPath[0] == '/' ? null : "DebeziumCdcOptions.ListenPath must start with '/'.";
