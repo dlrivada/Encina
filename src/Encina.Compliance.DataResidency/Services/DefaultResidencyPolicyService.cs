@@ -44,7 +44,8 @@ namespace Encina.Compliance.DataResidency.Services;
 /// Its default (<c>null</c>) auto-detects: it fails closed when <c>Encina.Tenancy</c> is registered
 /// (<see cref="ITenantProvider"/> resolvable) and, when it is not, matches only policies without a
 /// tenant, so a single-tenant application keeps working without configuration (SPEC-002 DEC-006,
-/// DEC-009). An explicit <c>false</c> is an opt-out that is logged once so it is never silent.
+/// DEC-009). An explicit <c>false</c> is an opt-out that is logged each time the service is created
+/// (it is registered scoped), so it is never silent.
 /// </para>
 /// </remarks>
 internal sealed class DefaultResidencyPolicyService : IResidencyPolicyService
