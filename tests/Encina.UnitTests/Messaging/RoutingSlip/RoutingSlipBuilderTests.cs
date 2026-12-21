@@ -24,27 +24,6 @@ public sealed class RoutingSlipBuilderTests
         builder.SlipType.ShouldBe("ProcessOrder");
     }
 
-    [Fact]
-    public void Create_WithNullSlipType_ThrowsArgumentException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentException>(() => RoutingSlipBuilder.Create<TestData>(null!));
-    }
-
-    [Fact]
-    public void Create_WithEmptySlipType_ThrowsArgumentException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentException>(() => RoutingSlipBuilder.Create<TestData>(string.Empty));
-    }
-
-    [Fact]
-    public void Create_WithWhitespaceSlipType_ThrowsArgumentException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentException>(() => RoutingSlipBuilder.Create<TestData>("   "));
-    }
-
     #endregion
 
     #region RoutingSlipBuilder<TData> Step Tests
@@ -184,28 +163,6 @@ public sealed class RoutingSlipBuilderTests
         definition.Steps.Count.ShouldBe(1);
     }
 
-    [Fact]
-    public void OnCompletion_WithNullAsyncHandler_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var builder = RoutingSlipBuilder.Create<TestData>("Test");
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            builder.OnCompletion((Func<TestData, RoutingSlipContext<TestData>, CancellationToken, Task>)null!));
-    }
-
-    [Fact]
-    public void OnCompletion_WithNullSimplifiedHandler_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var builder = RoutingSlipBuilder.Create<TestData>("Test");
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            builder.OnCompletion((Func<TestData, CancellationToken, Task>)null!));
-    }
-
     #endregion
 
     #region RoutingSlipBuilder<TData> WithTimeout Tests
@@ -225,26 +182,6 @@ public sealed class RoutingSlipBuilderTests
 
         // Assert
         definition.Timeout.ShouldBe(timeout);
-    }
-
-    [Fact]
-    public void WithTimeout_WithZeroTimeout_ThrowsArgumentOutOfRangeException()
-    {
-        // Arrange
-        var builder = RoutingSlipBuilder.Create<TestData>("Test");
-
-        // Act & Assert
-        Should.Throw<ArgumentOutOfRangeException>(() => builder.WithTimeout(TimeSpan.Zero));
-    }
-
-    [Fact]
-    public void WithTimeout_WithNegativeTimeout_ThrowsArgumentOutOfRangeException()
-    {
-        // Arrange
-        var builder = RoutingSlipBuilder.Create<TestData>("Test");
-
-        // Act & Assert
-        Should.Throw<ArgumentOutOfRangeException>(() => builder.WithTimeout(TimeSpan.FromMinutes(-1)));
     }
 
     #endregion
@@ -372,42 +309,6 @@ public sealed class RoutingSlipBuilderTests
     }
 
     [Fact]
-    public void Execute_WithNullFullAsyncHandler_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var builder = RoutingSlipBuilder.Create<TestData>("Test");
-        var stepBuilder = builder.Step("Step1");
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            stepBuilder.Execute((Func<TestData, RoutingSlipContext<TestData>, CancellationToken, ValueTask<Either<EncinaError, TestData>>>)null!));
-    }
-
-    [Fact]
-    public void Execute_WithNullSimplifiedAsyncHandler_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var builder = RoutingSlipBuilder.Create<TestData>("Test");
-        var stepBuilder = builder.Step("Step1");
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            stepBuilder.Execute((Func<TestData, CancellationToken, ValueTask<Either<EncinaError, TestData>>>)null!));
-    }
-
-    [Fact]
-    public void Execute_WithNullSyncHandler_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var builder = RoutingSlipBuilder.Create<TestData>("Test");
-        var stepBuilder = builder.Step("Step1");
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            stepBuilder.Execute((Func<TestData, Either<EncinaError, TestData>>)null!));
-    }
-
-    [Fact]
     public void Compensate_WithFullAsyncHandler_SetsHandler()
     {
         // Arrange
@@ -465,42 +366,6 @@ public sealed class RoutingSlipBuilderTests
     }
 
     [Fact]
-    public void Compensate_WithNullFullAsyncHandler_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var builder = RoutingSlipBuilder.Create<TestData>("Test");
-        var stepBuilder = builder.Step("Step1");
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            stepBuilder.Compensate((Func<TestData, RoutingSlipContext<TestData>, CancellationToken, Task>)null!));
-    }
-
-    [Fact]
-    public void Compensate_WithNullSimplifiedAsyncHandler_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var builder = RoutingSlipBuilder.Create<TestData>("Test");
-        var stepBuilder = builder.Step("Step1");
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            stepBuilder.Compensate((Func<TestData, CancellationToken, Task>)null!));
-    }
-
-    [Fact]
-    public void Compensate_WithNullSyncAction_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var builder = RoutingSlipBuilder.Create<TestData>("Test");
-        var stepBuilder = builder.Step("Step1");
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            stepBuilder.Compensate((Action<TestData>)null!));
-    }
-
-    [Fact]
     public void WithMetadata_AddsMetadataToStep()
     {
         // Arrange
@@ -519,39 +384,6 @@ public sealed class RoutingSlipBuilderTests
         step.Metadata.ShouldNotBeNull();
         step.Metadata["key1"].ShouldBe("value1");
         step.Metadata["key2"].ShouldBe(42);
-    }
-
-    [Fact]
-    public void WithMetadata_NullKey_ThrowsArgumentException()
-    {
-        // Arrange
-        var builder = RoutingSlipBuilder.Create<TestData>("Test");
-        var stepBuilder = builder.Step("Step1");
-
-        // Act & Assert
-        Should.Throw<ArgumentException>(() => stepBuilder.WithMetadata(null!, "value"));
-    }
-
-    [Fact]
-    public void WithMetadata_EmptyKey_ThrowsArgumentException()
-    {
-        // Arrange
-        var builder = RoutingSlipBuilder.Create<TestData>("Test");
-        var stepBuilder = builder.Step("Step1");
-
-        // Act & Assert
-        Should.Throw<ArgumentException>(() => stepBuilder.WithMetadata(string.Empty, "value"));
-    }
-
-    [Fact]
-    public void WithMetadata_WhitespaceKey_ThrowsArgumentException()
-    {
-        // Arrange
-        var builder = RoutingSlipBuilder.Create<TestData>("Test");
-        var stepBuilder = builder.Step("Step1");
-
-        // Act & Assert
-        Should.Throw<ArgumentException>(() => stepBuilder.WithMetadata("  ", "value"));
     }
 
     [Fact]

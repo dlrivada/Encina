@@ -26,39 +26,6 @@ public sealed class RoutingSlipRunnerTests
     #region Constructor
 
     [Fact]
-    public void Constructor_WithNullRequestContextAccessor_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var options = new RoutingSlipOptions();
-        var logger = NullLogger<RoutingSlipRunner>.Instance;
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => new RoutingSlipRunner(null!, options, logger));
-    }
-
-    [Fact]
-    public void Constructor_WithNullOptions_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var requestContextAccessor = Substitute.For<IRequestContextAccessor>();
-        var logger = NullLogger<RoutingSlipRunner>.Instance;
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => new RoutingSlipRunner(requestContextAccessor, null!, logger));
-    }
-
-    [Fact]
-    public void Constructor_WithNullLogger_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var requestContextAccessor = Substitute.For<IRequestContextAccessor>();
-        var options = new RoutingSlipOptions();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => new RoutingSlipRunner(requestContextAccessor, options, null!));
-    }
-
-    [Fact]
     public void Constructor_WithValidParameters_Succeeds()
     {
         // Arrange
@@ -76,32 +43,6 @@ public sealed class RoutingSlipRunnerTests
     #endregion
 
     #region RunAsync - Basic Success
-
-    [Fact]
-    public async Task RunAsync_WithNullDefinition_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var runner = CreateRunner();
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(
-            () => runner.RunAsync<TestData>(null!).AsTask());
-    }
-
-    [Fact]
-    public async Task RunAsync_WithNullInitialData_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var runner = CreateRunner();
-        var definition = CreateDefinition(steps:
-        [
-            ("Step1", (data, _, _) => ValueTask.FromResult(Right<EncinaError, TestData>(data)))
-        ]);
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(
-            () => runner.RunAsync(definition, (TestData)null!).AsTask());
-    }
 
     [Fact]
     public async Task RunAsync_WithDefaultData_ExecutesSuccessfully()

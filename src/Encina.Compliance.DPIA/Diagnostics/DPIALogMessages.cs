@@ -8,10 +8,7 @@ namespace Encina.Compliance.DPIA.Diagnostics;
 /// <remarks>
 /// <para>
 /// Uses the <c>[LoggerMessage]</c> source generator for zero-allocation logging in hot paths.
-/// Event IDs are allocated in the 8800-8899 range to avoid collisions with other
-/// Encina subsystems (GDPR uses 8100-8199, Consent uses 8200-8299, DSR uses 8300-8399,
-/// Anonymization uses 8400-8499, Retention uses 8500-8599, DataResidency uses 8600-8699,
-/// BreachNotification uses 8700-8799).
+/// Event IDs are allocated in the 8800-8899 range (see <c>EventIdRanges.ComplianceDPIA</c>).
 /// </para>
 /// <para>
 /// Allocation blocks:
@@ -299,13 +296,6 @@ internal static partial class DPIALogMessages
         Level = LogLevel.Debug,
         Message = "DPIA event history retrieved. AssessmentId={AssessmentId}, EventCount={EventCount}")]
     internal static partial void EventHistoryRetrieved(this ILogger logger, Guid assessmentId, int eventCount);
-
-    /// <summary>Read model cache invalidated for a request type.</summary>
-    [LoggerMessage(
-        EventId = 8863,
-        Level = LogLevel.Debug,
-        Message = "DPIA read model cache invalidated. RequestType={RequestType}")]
-    internal static partial void CacheInvalidated(this ILogger logger, string requestType);
 
     // ========================================================================
     // Service operation log messages (8870-8879)

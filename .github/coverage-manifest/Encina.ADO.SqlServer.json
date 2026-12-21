@@ -232,7 +232,11 @@
       "reason": "Creates DB connections internally — guard tests for constructor, integration for logic",
       "override": [
         "integration"
-      ]
+      ],
+      "targets": { "guard": 10 },
+      "justifications": {
+        "guard": "The guard tests reach the constructor and the argument checks of ExecuteAsync and ExecuteCompositeAsync; SQL building, command execution, row mapping and cursor encoding run only past those checks and belong to the integration flag (measured 11.3%)."
+      }
     },
     "ProcessingActivity/ProcessingActivityRegistryADO.cs": {
       "defaultTests": [
