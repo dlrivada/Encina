@@ -3,6 +3,8 @@ using Encina.Compliance.BreachNotification.Diagnostics;
 using Encina.Compliance.BreachNotification.Model;
 using Encina.Diagnostics;
 
+using LanguageExt;
+
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -49,6 +51,11 @@ namespace Encina.Compliance.BreachNotification;
 /// </remarks>
 internal sealed class BreachDeadlineMonitorService : BackgroundService
 {
+    // Handlers run inside the cycle, so one that never finishes would stop this cycle and every later one
+    // without a log line. Each publish waits at most this long (also when the handler ignores its token); an
+    // abandoned handler can outlive the scope it was resolved from.
+    private static readonly TimeSpan PublishTimeout = TimeSpan.FromSeconds(30);
+
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly BreachNotificationOptions _options;
     private readonly TimeProvider _timeProvider;
@@ -111,6 +118,8 @@ internal sealed class BreachDeadlineMonitorService : BackgroundService
 
             var approaching = approachingResult.IfLeft(error =>
             {
+                // Shutdown can surface as a Left: it is not a failure
+                cancellationToken.ThrowIfCancellationRequested();
                 _logger.LogWarning(
                     "Failed to query approaching deadline breaches: {ErrorCode}",
                     error.GetCode().IfNone("encina.unknown"));
@@ -134,7 +143,7 @@ internal sealed class BreachDeadlineMonitorService : BackgroundService
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            _logger.LogInformation("Breach deadline monitoring cycle cancelled");
+            _logger.DeadlineMonitorCycleCancelled();
         }
         catch (Exception ex)
         {
@@ -142,6 +151,49 @@ internal sealed class BreachDeadlineMonitorService : BackgroundService
             _logger.LogError(ex.ForLogging(), "Unhandled exception during breach deadline monitoring cycle");
         }
     }
+
+    /// <summary>
+    /// Publishes one warning with a hard bound on the wait. The token handed to the handlers is cancelled at the
+    /// bound and the wait itself gives up there too, because a handler can ignore its token. An abandoned handler
+    /// keeps running and can outlive the scope; a late fault of it is observed so it is never an unobserved task
+    /// exception. Every way of hitting the bound (no completion, a Left or an exception reported because the
+    /// token fired) is the same <see cref="TimeoutException"/>.
+    /// </summary>
+    private async Task<Either<EncinaError, Unit>> PublishBoundedAsync(
+        IEncina encina,
+        DeadlineWarningNotification notification,
+        CancellationToken stoppingToken)
+    {
+        using var bound = new CancellationTokenSource(PublishTimeout, _timeProvider);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(bound.Token, stoppingToken);
+        var call = encina.Publish(notification, linked.Token).AsTask();
+        Either<EncinaError, Unit> result;
+
+        try
+        {
+            result = await call.WaitAsync(PublishTimeout, _timeProvider, stoppingToken).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            ObserveLateFault(call);
+            throw;
+        }
+        catch (OperationCanceledException) when (bound.IsCancellationRequested && !stoppingToken.IsCancellationRequested)
+        {
+            throw new TimeoutException("The deadline warning did not complete within its time bound.");
+        }
+
+        return bound.IsCancellationRequested && !stoppingToken.IsCancellationRequested
+            ? throw new TimeoutException("The deadline warning did not complete within its time bound.")
+            : result;
+    }
+
+    private static void ObserveLateFault(Task call) =>
+        _ = call.ContinueWith(
+            static faulted => _ = faulted.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
 
     private void LogDeadlineStatus(IReadOnlyList<ReadModels.BreachReadModel> approaching, DateTimeOffset now)
     {
@@ -189,6 +241,9 @@ internal sealed class BreachDeadlineMonitorService : BackgroundService
 
         foreach (var breach in approaching)
         {
+            // Shutdown: the real dispatcher reports it as a Left, so stop before anything is logged as a failure
+            cancellationToken.ThrowIfCancellationRequested();
+
             var breachId = breach.Id.ToString();
 
             try
@@ -198,8 +253,9 @@ internal sealed class BreachDeadlineMonitorService : BackgroundService
                     (breach.DeadlineUtc - now).TotalHours,
                     breach.DeadlineUtc);
 
-                var result = await encina.Publish(notification, cancellationToken).ConfigureAwait(false);
+                var result = await PublishBoundedAsync(encina, notification, cancellationToken).ConfigureAwait(false);
 
+                cancellationToken.ThrowIfCancellationRequested();
                 result.IfLeft(error =>
                     _logger.DeadlineWarningPublishFailed(breachId, error.GetCode().IfNone("encina.unknown")));
             }
@@ -207,6 +263,10 @@ internal sealed class BreachDeadlineMonitorService : BackgroundService
             {
                 // Shutdown: the cycle ends and its handler reports the cancellation
                 throw;
+            }
+            catch (TimeoutException)
+            {
+                _logger.DeadlineWarningPublishTimedOut(breachId, (int)PublishTimeout.TotalSeconds);
             }
             catch (Exception ex)
             {

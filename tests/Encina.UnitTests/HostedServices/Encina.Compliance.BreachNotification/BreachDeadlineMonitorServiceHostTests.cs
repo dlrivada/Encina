@@ -111,6 +111,10 @@ public sealed class BreachDeadlineMonitorServiceHostTests : IDisposable
     {
         await host.StartAsync();
         await WaitForQueriesAsync(1);
+
+        // The first cycle is over when its scope is disposed; advancing earlier would also expire the
+        // time bound of a publish that is still in flight.
+        await _events.WaitForAsync("scope-disposed", SafetyTimeout);
         _time.Advance(Interval);
         await WaitForQueriesAsync(1);
         await host.StopAsync();
@@ -272,6 +276,125 @@ public sealed class BreachDeadlineMonitorServiceHostTests : IDisposable
 
         _logger.Entries.ShouldNotContain(e => e.Exception != null || e.Message.Contains("Failed to publish"));
         _logger.Entries.ShouldContain(e => e.Level == LogLevel.Information && e.Message.Contains("cancelled"));
+    }
+
+    [Fact]
+    public async Task Cycle_PublishNeverCompletesAndIgnoresItsToken_TimesOutAndGoesOn()
+    {
+        var hanging = Breach(5);
+        var next = Breach(10);
+        SetupFirstCycle(hanging, next);
+        var hangingStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var nextPublished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var never = new TaskCompletionSource<Either<EncinaError, Unit>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        SetupPublish(notification =>
+        {
+            if (notification.BreachId == hanging.Id.ToString())
+            {
+                hangingStarted.TrySetResult();
+                return new ValueTask<Either<EncinaError, Unit>>(never.Task);
+            }
+
+            nextPublished.TrySetResult();
+            return Ok();
+        });
+
+        using var host = BuildHost();
+        await host.StartAsync();
+        await WaitForQueriesAsync(1);
+        await hangingStarted.Task.WaitAsync(SafetyTimeout);
+
+        _time.Advance(TimeSpan.FromSeconds(31));
+        await nextPublished.Task.WaitAsync(SafetyTimeout);
+
+        // The next cycle still runs: the hung handler did not stop the loop.
+        _time.Advance(Interval);
+        await WaitForQueriesAsync(1);
+        await host.StopAsync();
+
+        var timeout = _logger.Entries.Single(e => e.Message.Contains("timed out"));
+        timeout.Level.ShouldBe(LogLevel.Warning);
+        timeout.Message.ShouldContain(hanging.Id.ToString());
+
+        never.SetException(new InvalidOperationException(SentinelMessage));
+    }
+
+    [Fact]
+    public async Task Cycle_LeftReportedBecauseOfShutdown_LogsNoFailureAndStops()
+    {
+        var first = Breach(5);
+        var second = Breach(10);
+        SetupFirstCycle(first, second);
+        var firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var published = new List<string>();
+        _encina.Publish(Arg.Any<DeadlineWarningNotification>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                lock (published)
+                {
+                    published.Add(call.Arg<DeadlineWarningNotification>().BreachId);
+                }
+
+                firstStarted.TrySetResult();
+                return LeftOnShutdownAsync(call.Arg<CancellationToken>());
+            });
+
+        using var host = BuildHost();
+        await host.StartAsync();
+        await firstStarted.Task.WaitAsync(SafetyTimeout);
+        await host.StopAsync();
+
+        published.ShouldBe([first.Id.ToString()]);
+        _logger.Entries.ShouldNotContain(e => e.Message.Contains("Failed to publish"));
+        _logger.Entries.ShouldAllBe(e => !e.Message.Contains(SentinelMessage));
+        _ = second;
+    }
+
+    [Fact]
+    public async Task Cycle_UnrelatedCancellationException_IsAFailureAndTheNextBreachIsPublished()
+    {
+        var failing = Breach(5);
+        var next = Breach(10);
+        SetupFirstCycle(failing, next);
+        var published = new List<string>();
+        SetupPublish(notification =>
+        {
+            if (notification.BreachId == failing.Id.ToString())
+            {
+                throw new OperationCanceledException(SentinelMessage);
+            }
+
+            lock (published)
+            {
+                published.Add(notification.BreachId);
+            }
+
+            return Ok();
+        });
+
+        using var host = BuildHost();
+        await RunTwoCyclesAsync(host);
+
+        published.ShouldBe([next.Id.ToString()]);
+        var failure = _logger.Entries.Single(e => e.Exception != null);
+        failure.Level.ShouldBe(LogLevel.Warning);
+        failure.Message.ShouldContain(failing.Id.ToString());
+        _logger.Entries.ShouldNotContain(e => e.Message.Contains("cancelled"));
+    }
+
+    /// <summary>Like the real dispatcher: on shutdown it returns a Left instead of throwing.</summary>
+    private static async ValueTask<Either<EncinaError, Unit>> LeftOnShutdownAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            // reported as a Left below
+        }
+
+        return Left<EncinaError, Unit>(EncinaErrors.Create(EncinaErrorCodes.NotificationCancelled, SentinelMessage));
     }
 
     private static async ValueTask<Either<EncinaError, Unit>> WaitUntilCancelledAsync(

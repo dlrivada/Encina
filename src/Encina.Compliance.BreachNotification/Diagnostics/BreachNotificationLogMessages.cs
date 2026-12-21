@@ -461,4 +461,11 @@ internal static partial class BreachNotificationLogMessages
         Level = LogLevel.Warning,
         Message = "Deadline warnings were not published: no IEncina is registered but PublishNotifications is enabled. Breaches with a pending warning: {BreachCount}")]
     internal static partial void DeadlineWarningsSkippedNoEncina(this ILogger logger, int breachCount);
+
+    /// <summary>Publishing a deadline warning did not finish within its time bound and was abandoned (deadline monitoring).</summary>
+    [LoggerMessage(
+        EventId = 8793,
+        Level = LogLevel.Warning,
+        Message = "Publishing the deadline warning for breach '{BreachId}' timed out after {TimeoutSeconds}s and was abandoned; the next cycle publishes it again")]
+    internal static partial void DeadlineWarningPublishTimedOut(this ILogger logger, string breachId, int timeoutSeconds);
 }
