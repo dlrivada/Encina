@@ -800,6 +800,14 @@ internal sealed class DefaultDSRService : IDSRService
             return (EncinaError)tenantError!;
         }
 
+        if (string.IsNullOrWhiteSpace(request.SubjectId)
+            || string.IsNullOrWhiteSpace(request.ProcessingPurpose)
+            || string.IsNullOrWhiteSpace(request.Reason))
+        {
+            RecordFailure(activity, stopwatch, rightType, DSRErrors.InvalidRequestCode);
+            return DSRErrors.InvalidRequest("An objection requires a subject, a processing purpose and a reason.");
+        }
+
         try
         {
             var aggregate = DSRRequestAggregate.Submit(
@@ -812,8 +820,7 @@ internal sealed class DefaultDSRService : IDSRService
                 Right: _ =>
                 {
                     _logger.ObjectionRecorded(request.ProcessingPurpose);
-                    _logger.DSRRequestCompleted(rightType.ToString());
-                    RecordSuccess(activity, stopwatch, rightType);
+                    RecordSubmitted(activity, stopwatch, rightType);
 
                     return unit;
                 },
@@ -1057,6 +1064,19 @@ internal sealed class DefaultDSRService : IDSRService
         DataSubjectRightsDiagnostics.RequestsTotal.Add(1,
             new KeyValuePair<string, object?>(DataSubjectRightsDiagnostics.TagRightType, rightType.ToString()),
             new KeyValuePair<string, object?>(DataSubjectRightsDiagnostics.TagOutcome, "completed"));
+        DataSubjectRightsDiagnostics.RequestDuration.Record(stopwatch.Elapsed.TotalMilliseconds,
+            new KeyValuePair<string, object?>(DataSubjectRightsDiagnostics.TagRightType, rightType.ToString()));
+    }
+
+    // An objection is only persisted here; it is not decided, so it is reported as submitted, not completed (#5258).
+    private static void RecordSubmitted(Activity? activity, Stopwatch stopwatch, DataSubjectRight rightType)
+    {
+        stopwatch.Stop();
+        activity?.SetTag(DataSubjectRightsDiagnostics.TagOutcome, "submitted");
+        activity?.SetStatus(ActivityStatusCode.Ok);
+        DataSubjectRightsDiagnostics.RequestsTotal.Add(1,
+            new KeyValuePair<string, object?>(DataSubjectRightsDiagnostics.TagRightType, rightType.ToString()),
+            new KeyValuePair<string, object?>(DataSubjectRightsDiagnostics.TagOutcome, "submitted"));
         DataSubjectRightsDiagnostics.RequestDuration.Record(stopwatch.Elapsed.TotalMilliseconds,
             new KeyValuePair<string, object?>(DataSubjectRightsDiagnostics.TagRightType, rightType.ToString()));
     }

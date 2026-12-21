@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Encina.Caching;
 using Encina.Compliance.DataSubjectRights;
 using Encina.Compliance.DataSubjectRights.Abstractions;
@@ -613,6 +614,72 @@ public class DefaultDSRServiceTests
                 && a.ReceivedAtUtc == Now
                 && a.RequestDetails!.Contains("direct-marketing")),
             Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task HandleObjectionAsync_ValidRequest_ReportsTheOutcomeAsSubmittedNotCompleted()
+    {
+        // Arrange
+        _repository.CreateAsync(Arg.Any<DSRRequestAggregate>(), Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, LanguageExt.Unit>(unit));
+        var stopped = new List<Activity>();
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == "Encina.Compliance.DataSubjectRights",
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+            ActivityStopped = stopped.Add,
+        };
+        ActivitySource.AddActivityListener(listener);
+
+        // Act
+        var result = await _sut.HandleObjectionAsync(new ObjectionRequest("subject-1", "direct-marketing", "I object"));
+
+        // Assert
+        result.IsRight.ShouldBeTrue();
+        var activity = stopped.ShouldHaveSingleItem();
+        activity.GetTagItem("dsr.outcome").ShouldBe("submitted");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task HandleObjectionAsync_BlankSubjectId_ReturnsInvalidRequestWithoutPersisting(string? subjectId)
+    {
+        // Act
+        var result = await _sut.HandleObjectionAsync(new ObjectionRequest(subjectId!, "direct-marketing", "I object"));
+
+        // Assert
+        result.LeftAsEnumerable().Single().GetCode().IfNone(string.Empty).ShouldBe(DSRErrors.InvalidRequestCode);
+        await _repository.DidNotReceive().CreateAsync(Arg.Any<DSRRequestAggregate>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task HandleObjectionAsync_BlankProcessingPurpose_ReturnsInvalidRequestWithoutPersisting(string? purpose)
+    {
+        // Act
+        var result = await _sut.HandleObjectionAsync(new ObjectionRequest("subject-1", purpose!, "I object"));
+
+        // Assert
+        result.LeftAsEnumerable().Single().GetCode().IfNone(string.Empty).ShouldBe(DSRErrors.InvalidRequestCode);
+        await _repository.DidNotReceive().CreateAsync(Arg.Any<DSRRequestAggregate>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task HandleObjectionAsync_BlankReason_ReturnsInvalidRequestWithoutPersisting(string? reason)
+    {
+        // Act
+        var result = await _sut.HandleObjectionAsync(new ObjectionRequest("subject-1", "direct-marketing", reason!));
+
+        // Assert
+        result.LeftAsEnumerable().Single().GetCode().IfNone(string.Empty).ShouldBe(DSRErrors.InvalidRequestCode);
+        await _repository.DidNotReceive().CreateAsync(Arg.Any<DSRRequestAggregate>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

@@ -300,6 +300,12 @@ These two handlers of the default `IDSRService` do less than their names suggest
 | `HandleRectificationAsync` (Art. 16) | Always returns `Left` with `dsr.rectification_not_configured`. It changes no data, stores no request and publishes no `DataRectifiedNotification`. The package has no rectification abstraction. | Rectify the data in your own store and notify recipients (Art. 19). |
 | `HandleObjectionAsync` (Art. 21) | Persists a DSR request (right `Objection`, status `Received`, purpose and reason in the request details) under the ambient tenant. Returns `Left` if the store fails or a required tenant context is missing. | Accept or reject the objection, and stop or restrict processing. Persisting it enforces nothing. |
 
+`HandleObjectionAsync` returns `Left` with `dsr.invalid_request` when the subject, the processing purpose or the reason is null, empty or whitespace, before anything is persisted.
+
+Do not also call `SubmitRequestAsync` for the same objection: it would create a second request. To get the request id, call `GetRequestsBySubjectAsync`.
+
+Warning: the objection reason is stored in clear in the event, the read model and the cache. There is no erasure path for it today, so do not put personal data you cannot keep there.
+
 ```csharp
 var objection = await dsrService.HandleObjectionAsync(
     new ObjectionRequest("subject-123", "profiling", "Grounds relating to my particular situation"));
