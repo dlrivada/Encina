@@ -1,642 +1,748 @@
-#pragma warning disable CA1859 // Contract tests intentionally use interface types
-
-using System.Reflection;
-
+using Encina.Caching;
+using Encina.Compliance.GDPR;
 using Encina.Compliance.LawfulBasis.Abstractions;
+using Encina.Compliance.LawfulBasis.Aggregates;
+using Encina.Compliance.LawfulBasis.Errors;
 using Encina.Compliance.LawfulBasis.ReadModels;
+using Encina.Compliance.LawfulBasis.Services;
+using Encina.Marten;
+using Encina.Marten.Projections;
 
 using LanguageExt;
+
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+
+using NSubstitute;
+
+using static LanguageExt.Prelude;
 
 using GDPRLawfulBasis = Encina.Compliance.GDPR.LawfulBasis;
 
 namespace Encina.ContractTests.Compliance.LawfulBasis;
 
 /// <summary>
-/// Contract tests verifying that <see cref="ILawfulBasisService"/> follows expected API design contracts.
+/// Contract tests of <see cref="ILawfulBasisService"/>: every member of the real
+/// <see cref="DefaultLawfulBasisService"/> runs against in-memory substitutes of the aggregate
+/// repositories, the read model repositories and the cache.
 /// </summary>
 [Trait("Category", "Contract")]
 public class ILawfulBasisServiceContractTests
 {
-    private static readonly Type InterfaceType = typeof(ILawfulBasisService);
+    private static readonly DateTimeOffset FixedNow = new(2026, 3, 15, 12, 0, 0, TimeSpan.Zero);
+    private static readonly TimeSpan CacheTtl = TimeSpan.FromMinutes(5);
 
-    private static readonly string[] RequiredMethods =
-    [
-        nameof(ILawfulBasisService.RegisterAsync),
-        nameof(ILawfulBasisService.ChangeBasisAsync),
-        nameof(ILawfulBasisService.RevokeAsync),
-        nameof(ILawfulBasisService.CreateLIAAsync),
-        nameof(ILawfulBasisService.ApproveLIAAsync),
-        nameof(ILawfulBasisService.RejectLIAAsync),
-        nameof(ILawfulBasisService.ScheduleLIAReviewAsync),
-        nameof(ILawfulBasisService.GetRegistrationAsync),
-        nameof(ILawfulBasisService.GetRegistrationByRequestTypeAsync),
-        nameof(ILawfulBasisService.GetAllRegistrationsAsync),
-        nameof(ILawfulBasisService.GetLIAAsync),
-        nameof(ILawfulBasisService.GetLIAByReferenceAsync),
-        nameof(ILawfulBasisService.GetPendingLIAReviewsAsync),
-        nameof(ILawfulBasisService.HasApprovedLIAAsync)
-    ];
+    private sealed record Command(bool IsLia, bool LoadsAggregate, Func<Rig, Task<Either<EncinaError, Unit>>> Run);
 
-    #region Interface Structure
-
-    [Fact]
-    public void ILawfulBasisService_ShouldBeInterface()
+    private static readonly Dictionary<string, Command> Commands = new()
     {
-        InterfaceType.IsInterface.ShouldBeTrue();
-    }
-
-    [Fact]
-    public void ILawfulBasisService_ShouldHaveExactlyFourteenMethods()
-    {
-        var methods = InterfaceType.GetMethods();
-        methods.Length.ShouldBe(14);
-    }
-
-    [Fact]
-    public void ILawfulBasisService_ShouldHaveAllRequiredMethods()
-    {
-        foreach (var methodName in RequiredMethods)
+        [nameof(ILawfulBasisService.RegisterAsync)] = new(false, false, async r =>
+            (await r.Sut.RegisterAsync(Guid.NewGuid(), "App.CreateOrder", GDPRLawfulBasis.Contract,
+                "Orders", null, null, "contract-1")).Map(_ => Unit.Default)),
+        [nameof(ILawfulBasisService.ChangeBasisAsync)] = new(false, true, r =>
+            r.Sut.ChangeBasisAsync(r.Registration.Id, GDPRLawfulBasis.Consent, null, null, null, null).AsTask()),
+        [nameof(ILawfulBasisService.RevokeAsync)] = new(false, true, r =>
+            r.Sut.RevokeAsync(r.Registration.Id, "no longer needed").AsTask()),
+        [nameof(ILawfulBasisService.CreateLIAAsync)] = new(true, false, async r =>
+            (await r.Sut.CreateLIAAsync(
+                Guid.NewGuid(), "LIA-1", "Fraud", "Purpose", "Interest", "Benefits", "Consequences", "Necessary",
+                ["none"], "Minimal", "Contact data", "Expected", "Low", ["encryption"], "dpo@example.com", true))
+                .Map(_ => Unit.Default)),
+        [nameof(ILawfulBasisService.ApproveLIAAsync)] = new(true, true, r =>
+            r.Sut.ApproveLIAAsync(r.Lia.Id, "Interest prevails", "dpo@example.com").AsTask()),
+        [nameof(ILawfulBasisService.RejectLIAAsync)] = new(true, true, r =>
+            r.Sut.RejectLIAAsync(r.Lia.Id, "Rights prevail", "dpo@example.com").AsTask()),
+        [nameof(ILawfulBasisService.ScheduleLIAReviewAsync)] = new(true, true, r =>
         {
-            var method = InterfaceType.GetMethod(methodName, BindingFlags.Public | BindingFlags.Instance);
-            method.ShouldNotBeNull($"ILawfulBasisService must define {methodName}");
+            r.Lia.Approve("Interest prevails", "dpo@example.com", FixedNow);
+            return r.Sut.ScheduleLIAReviewAsync(r.Lia.Id, FixedNow.AddDays(30), "dpo@example.com").AsTask();
+        }),
+    };
+
+    public static IEnumerable<object[]> AllCommands => Commands.Keys.Select(k => new object[] { k });
+
+    public static IEnumerable<object[]> LoadingCommands =>
+        Commands.Where(c => c.Value.LoadsAggregate).Select(c => new object[] { c.Key });
+
+    // ------------------------------------------------------------------
+    // Commands
+    // ------------------------------------------------------------------
+
+    [Theory]
+    [MemberData(nameof(AllCommands))]
+    public async Task Command_Succeeds_PersistsAggregateOnce(string name)
+    {
+        var rig = new Rig();
+        var command = Commands[name];
+
+        var result = await command.Run(rig);
+
+        result.IsRight.ShouldBeTrue();
+        var saved = command.LoadsAggregate ? 1 : 0;
+        var created = command.LoadsAggregate ? 0 : 1;
+        if (command.IsLia)
+        {
+            await rig.Lias.Received(created).CreateAsync(Arg.Any<LIAAggregate>(), Arg.Any<CancellationToken>());
+            await rig.Lias.Received(saved).SaveAsync(Arg.Any<LIAAggregate>(), Arg.Any<CancellationToken>());
+            await rig.Registrations.DidNotReceiveWithAnyArgs().SaveAsync(default!, default);
+        }
+        else
+        {
+            await rig.Registrations.Received(created).CreateAsync(Arg.Any<LawfulBasisAggregate>(), Arg.Any<CancellationToken>());
+            await rig.Registrations.Received(saved).SaveAsync(Arg.Any<LawfulBasisAggregate>(), Arg.Any<CancellationToken>());
+            await rig.Lias.DidNotReceiveWithAnyArgs().SaveAsync(default!, default);
         }
     }
 
-    #endregion
-
-    #region RegisterAsync
-
-    [Fact]
-    public void RegisterAsync_ShouldReturnCorrectType()
+    [Theory]
+    [MemberData(nameof(AllCommands))]
+    public async Task Command_Succeeds_InvalidatesCachedEntries(string name)
     {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.RegisterAsync));
-        method.ShouldNotBeNull();
-        method.ReturnType.ShouldBe(typeof(ValueTask<Either<EncinaError, Guid>>));
+        var rig = new Rig();
+
+        (await Commands[name].Run(rig)).IsRight.ShouldBeTrue();
+
+        await rig.Cache.Received(2).RemoveAsync(Arg.Is<string>(k => k.StartsWith("lb:")), Arg.Any<CancellationToken>());
     }
-
-    [Fact]
-    public void RegisterAsync_ShouldHaveCorrectParameterCount()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.RegisterAsync));
-        method.ShouldNotBeNull();
-        var parameters = method.GetParameters();
-        parameters.Length.ShouldBe(10);
-    }
-
-    [Fact]
-    public void RegisterAsync_ShouldHaveCorrectParameterTypes()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.RegisterAsync));
-        method.ShouldNotBeNull();
-        var parameters = method.GetParameters();
-
-        parameters[0].ParameterType.ShouldBe(typeof(Guid)); // id
-        parameters[1].ParameterType.ShouldBe(typeof(string)); // requestTypeName
-        parameters[2].ParameterType.ShouldBe(typeof(GDPRLawfulBasis)); // basis
-        parameters[3].ParameterType.ShouldBe(typeof(string)); // purpose (nullable)
-        parameters[4].ParameterType.ShouldBe(typeof(string)); // liaReference (nullable)
-        parameters[5].ParameterType.ShouldBe(typeof(string)); // legalReference (nullable)
-        parameters[6].ParameterType.ShouldBe(typeof(string)); // contractReference (nullable)
-        parameters[7].ParameterType.ShouldBe(typeof(string)); // tenantId (nullable)
-        parameters[8].ParameterType.ShouldBe(typeof(string)); // moduleId (nullable)
-        parameters[9].ParameterType.ShouldBe(typeof(CancellationToken));
-    }
-
-    #endregion
-
-    #region ChangeBasisAsync
-
-    [Fact]
-    public void ChangeBasisAsync_ShouldReturnCorrectType()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.ChangeBasisAsync));
-        method.ShouldNotBeNull();
-        method.ReturnType.ShouldBe(typeof(ValueTask<Either<EncinaError, Unit>>));
-    }
-
-    [Fact]
-    public void ChangeBasisAsync_ShouldHaveCorrectParameterCount()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.ChangeBasisAsync));
-        method.ShouldNotBeNull();
-        var parameters = method.GetParameters();
-        parameters.Length.ShouldBe(7);
-    }
-
-    [Fact]
-    public void ChangeBasisAsync_ShouldHaveCorrectParameterTypes()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.ChangeBasisAsync));
-        method.ShouldNotBeNull();
-        var parameters = method.GetParameters();
-
-        parameters[0].ParameterType.ShouldBe(typeof(Guid)); // registrationId
-        parameters[1].ParameterType.ShouldBe(typeof(GDPRLawfulBasis)); // newBasis
-        parameters[2].ParameterType.ShouldBe(typeof(string)); // purpose (nullable)
-        parameters[3].ParameterType.ShouldBe(typeof(string)); // liaReference (nullable)
-        parameters[4].ParameterType.ShouldBe(typeof(string)); // legalReference (nullable)
-        parameters[5].ParameterType.ShouldBe(typeof(string)); // contractReference (nullable)
-        parameters[6].ParameterType.ShouldBe(typeof(CancellationToken));
-    }
-
-    #endregion
-
-    #region RevokeAsync
-
-    [Fact]
-    public void RevokeAsync_ShouldReturnCorrectType()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.RevokeAsync));
-        method.ShouldNotBeNull();
-        method.ReturnType.ShouldBe(typeof(ValueTask<Either<EncinaError, Unit>>));
-    }
-
-    [Fact]
-    public void RevokeAsync_ShouldHaveCorrectParameterCount()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.RevokeAsync));
-        method.ShouldNotBeNull();
-        var parameters = method.GetParameters();
-        parameters.Length.ShouldBe(3);
-    }
-
-    [Fact]
-    public void RevokeAsync_ShouldHaveCorrectParameterTypes()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.RevokeAsync));
-        method.ShouldNotBeNull();
-        var parameters = method.GetParameters();
-
-        parameters[0].ParameterType.ShouldBe(typeof(Guid)); // registrationId
-        parameters[1].ParameterType.ShouldBe(typeof(string)); // reason
-        parameters[2].ParameterType.ShouldBe(typeof(CancellationToken));
-    }
-
-    #endregion
-
-    #region CreateLIAAsync
-
-    [Fact]
-    public void CreateLIAAsync_ShouldReturnCorrectType()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.CreateLIAAsync));
-        method.ShouldNotBeNull();
-        method.ReturnType.ShouldBe(typeof(ValueTask<Either<EncinaError, Guid>>));
-    }
-
-    [Fact]
-    public void CreateLIAAsync_ShouldHaveCorrectParameterCount()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.CreateLIAAsync));
-        method.ShouldNotBeNull();
-        var parameters = method.GetParameters();
-        parameters.Length.ShouldBe(20);
-    }
-
-    [Fact]
-    public void CreateLIAAsync_ShouldHaveCorrectParameterTypes()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.CreateLIAAsync));
-        method.ShouldNotBeNull();
-        var parameters = method.GetParameters();
-
-        parameters[0].ParameterType.ShouldBe(typeof(Guid)); // id
-        parameters[1].ParameterType.ShouldBe(typeof(string)); // reference
-        parameters[2].ParameterType.ShouldBe(typeof(string)); // name
-        parameters[3].ParameterType.ShouldBe(typeof(string)); // purpose
-        parameters[4].ParameterType.ShouldBe(typeof(string)); // legitimateInterest
-        parameters[5].ParameterType.ShouldBe(typeof(string)); // benefits
-        parameters[6].ParameterType.ShouldBe(typeof(string)); // consequencesIfNotProcessed
-        parameters[7].ParameterType.ShouldBe(typeof(string)); // necessityJustification
-        parameters[8].ParameterType.ShouldBe(typeof(IReadOnlyList<string>)); // alternativesConsidered
-        parameters[9].ParameterType.ShouldBe(typeof(string)); // dataMinimisationNotes
-        parameters[10].ParameterType.ShouldBe(typeof(string)); // natureOfData
-        parameters[11].ParameterType.ShouldBe(typeof(string)); // reasonableExpectations
-        parameters[12].ParameterType.ShouldBe(typeof(string)); // impactAssessment
-        parameters[13].ParameterType.ShouldBe(typeof(IReadOnlyList<string>)); // safeguards
-        parameters[14].ParameterType.ShouldBe(typeof(string)); // assessedBy
-        parameters[15].ParameterType.ShouldBe(typeof(bool)); // dpoInvolvement
-        parameters[16].ParameterType.ShouldBe(typeof(string)); // conditions (nullable)
-        parameters[17].ParameterType.ShouldBe(typeof(string)); // tenantId (nullable)
-        parameters[18].ParameterType.ShouldBe(typeof(string)); // moduleId (nullable)
-        parameters[19].ParameterType.ShouldBe(typeof(CancellationToken));
-    }
-
-    #endregion
-
-    #region ApproveLIAAsync
-
-    [Fact]
-    public void ApproveLIAAsync_ShouldReturnCorrectType()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.ApproveLIAAsync));
-        method.ShouldNotBeNull();
-        method.ReturnType.ShouldBe(typeof(ValueTask<Either<EncinaError, Unit>>));
-    }
-
-    [Fact]
-    public void ApproveLIAAsync_ShouldHaveCorrectParameterCount()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.ApproveLIAAsync));
-        method.ShouldNotBeNull();
-        var parameters = method.GetParameters();
-        parameters.Length.ShouldBe(4);
-    }
-
-    [Fact]
-    public void ApproveLIAAsync_ShouldHaveCorrectParameterTypes()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.ApproveLIAAsync));
-        method.ShouldNotBeNull();
-        var parameters = method.GetParameters();
-
-        parameters[0].ParameterType.ShouldBe(typeof(Guid)); // liaId
-        parameters[1].ParameterType.ShouldBe(typeof(string)); // conclusion
-        parameters[2].ParameterType.ShouldBe(typeof(string)); // approvedBy
-        parameters[3].ParameterType.ShouldBe(typeof(CancellationToken));
-    }
-
-    #endregion
-
-    #region RejectLIAAsync
-
-    [Fact]
-    public void RejectLIAAsync_ShouldReturnCorrectType()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.RejectLIAAsync));
-        method.ShouldNotBeNull();
-        method.ReturnType.ShouldBe(typeof(ValueTask<Either<EncinaError, Unit>>));
-    }
-
-    [Fact]
-    public void RejectLIAAsync_ShouldHaveCorrectParameterCount()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.RejectLIAAsync));
-        method.ShouldNotBeNull();
-        var parameters = method.GetParameters();
-        parameters.Length.ShouldBe(4);
-    }
-
-    [Fact]
-    public void RejectLIAAsync_ShouldHaveCorrectParameterTypes()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.RejectLIAAsync));
-        method.ShouldNotBeNull();
-        var parameters = method.GetParameters();
-
-        parameters[0].ParameterType.ShouldBe(typeof(Guid)); // liaId
-        parameters[1].ParameterType.ShouldBe(typeof(string)); // conclusion
-        parameters[2].ParameterType.ShouldBe(typeof(string)); // rejectedBy
-        parameters[3].ParameterType.ShouldBe(typeof(CancellationToken));
-    }
-
-    #endregion
-
-    #region ScheduleLIAReviewAsync
-
-    [Fact]
-    public void ScheduleLIAReviewAsync_ShouldReturnCorrectType()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.ScheduleLIAReviewAsync));
-        method.ShouldNotBeNull();
-        method.ReturnType.ShouldBe(typeof(ValueTask<Either<EncinaError, Unit>>));
-    }
-
-    [Fact]
-    public void ScheduleLIAReviewAsync_ShouldHaveCorrectParameterCount()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.ScheduleLIAReviewAsync));
-        method.ShouldNotBeNull();
-        var parameters = method.GetParameters();
-        parameters.Length.ShouldBe(4);
-    }
-
-    [Fact]
-    public void ScheduleLIAReviewAsync_ShouldHaveCorrectParameterTypes()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.ScheduleLIAReviewAsync));
-        method.ShouldNotBeNull();
-        var parameters = method.GetParameters();
-
-        parameters[0].ParameterType.ShouldBe(typeof(Guid)); // liaId
-        parameters[1].ParameterType.ShouldBe(typeof(DateTimeOffset)); // nextReviewAtUtc
-        parameters[2].ParameterType.ShouldBe(typeof(string)); // scheduledBy
-        parameters[3].ParameterType.ShouldBe(typeof(CancellationToken));
-    }
-
-    #endregion
-
-    #region GetRegistrationAsync
-
-    [Fact]
-    public void GetRegistrationAsync_ShouldReturnCorrectType()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.GetRegistrationAsync));
-        method.ShouldNotBeNull();
-        method.ReturnType.ShouldBe(typeof(ValueTask<Either<EncinaError, LawfulBasisReadModel>>));
-    }
-
-    [Fact]
-    public void GetRegistrationAsync_ShouldHaveCorrectParameterCount()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.GetRegistrationAsync));
-        method.ShouldNotBeNull();
-        var parameters = method.GetParameters();
-        parameters.Length.ShouldBe(2);
-    }
-
-    [Fact]
-    public void GetRegistrationAsync_ShouldHaveCorrectParameterTypes()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.GetRegistrationAsync));
-        method.ShouldNotBeNull();
-        var parameters = method.GetParameters();
-
-        parameters[0].ParameterType.ShouldBe(typeof(Guid)); // registrationId
-        parameters[1].ParameterType.ShouldBe(typeof(CancellationToken));
-    }
-
-    #endregion
-
-    #region GetRegistrationByRequestTypeAsync
-
-    [Fact]
-    public void GetRegistrationByRequestTypeAsync_ShouldReturnCorrectType()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.GetRegistrationByRequestTypeAsync));
-        method.ShouldNotBeNull();
-        method.ReturnType.ShouldBe(typeof(ValueTask<Either<EncinaError, Option<LawfulBasisReadModel>>>));
-    }
-
-    [Fact]
-    public void GetRegistrationByRequestTypeAsync_ShouldHaveCorrectParameterCount()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.GetRegistrationByRequestTypeAsync));
-        method.ShouldNotBeNull();
-        var parameters = method.GetParameters();
-        parameters.Length.ShouldBe(2);
-    }
-
-    [Fact]
-    public void GetRegistrationByRequestTypeAsync_ShouldHaveCorrectParameterTypes()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.GetRegistrationByRequestTypeAsync));
-        method.ShouldNotBeNull();
-        var parameters = method.GetParameters();
-
-        parameters[0].ParameterType.ShouldBe(typeof(string)); // requestTypeName
-        parameters[1].ParameterType.ShouldBe(typeof(CancellationToken));
-    }
-
-    #endregion
-
-    #region GetAllRegistrationsAsync
-
-    [Fact]
-    public void GetAllRegistrationsAsync_ShouldReturnCorrectType()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.GetAllRegistrationsAsync));
-        method.ShouldNotBeNull();
-        method.ReturnType.ShouldBe(typeof(ValueTask<Either<EncinaError, IReadOnlyList<LawfulBasisReadModel>>>));
-    }
-
-    [Fact]
-    public void GetAllRegistrationsAsync_ShouldHaveCorrectParameterCount()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.GetAllRegistrationsAsync));
-        method.ShouldNotBeNull();
-        var parameters = method.GetParameters();
-        parameters.Length.ShouldBe(1);
-    }
-
-    [Fact]
-    public void GetAllRegistrationsAsync_ShouldHaveCorrectParameterTypes()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.GetAllRegistrationsAsync));
-        method.ShouldNotBeNull();
-        var parameters = method.GetParameters();
-
-        parameters[0].ParameterType.ShouldBe(typeof(CancellationToken));
-    }
-
-    #endregion
-
-    #region GetLIAAsync
-
-    [Fact]
-    public void GetLIAAsync_ShouldReturnCorrectType()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.GetLIAAsync));
-        method.ShouldNotBeNull();
-        method.ReturnType.ShouldBe(typeof(ValueTask<Either<EncinaError, LIAReadModel>>));
-    }
-
-    [Fact]
-    public void GetLIAAsync_ShouldHaveCorrectParameterCount()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.GetLIAAsync));
-        method.ShouldNotBeNull();
-        var parameters = method.GetParameters();
-        parameters.Length.ShouldBe(2);
-    }
-
-    [Fact]
-    public void GetLIAAsync_ShouldHaveCorrectParameterTypes()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.GetLIAAsync));
-        method.ShouldNotBeNull();
-        var parameters = method.GetParameters();
-
-        parameters[0].ParameterType.ShouldBe(typeof(Guid)); // liaId
-        parameters[1].ParameterType.ShouldBe(typeof(CancellationToken));
-    }
-
-    #endregion
-
-    #region GetLIAByReferenceAsync
-
-    [Fact]
-    public void GetLIAByReferenceAsync_ShouldReturnCorrectType()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.GetLIAByReferenceAsync));
-        method.ShouldNotBeNull();
-        method.ReturnType.ShouldBe(typeof(ValueTask<Either<EncinaError, Option<LIAReadModel>>>));
-    }
-
-    [Fact]
-    public void GetLIAByReferenceAsync_ShouldHaveCorrectParameterCount()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.GetLIAByReferenceAsync));
-        method.ShouldNotBeNull();
-        var parameters = method.GetParameters();
-        parameters.Length.ShouldBe(2);
-    }
-
-    [Fact]
-    public void GetLIAByReferenceAsync_ShouldHaveCorrectParameterTypes()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.GetLIAByReferenceAsync));
-        method.ShouldNotBeNull();
-        var parameters = method.GetParameters();
-
-        parameters[0].ParameterType.ShouldBe(typeof(string)); // liaReference
-        parameters[1].ParameterType.ShouldBe(typeof(CancellationToken));
-    }
-
-    #endregion
-
-    #region GetPendingLIAReviewsAsync
-
-    [Fact]
-    public void GetPendingLIAReviewsAsync_ShouldReturnCorrectType()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.GetPendingLIAReviewsAsync));
-        method.ShouldNotBeNull();
-        method.ReturnType.ShouldBe(typeof(ValueTask<Either<EncinaError, IReadOnlyList<LIAReadModel>>>));
-    }
-
-    [Fact]
-    public void GetPendingLIAReviewsAsync_ShouldHaveCorrectParameterCount()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.GetPendingLIAReviewsAsync));
-        method.ShouldNotBeNull();
-        var parameters = method.GetParameters();
-        parameters.Length.ShouldBe(1);
-    }
-
-    [Fact]
-    public void GetPendingLIAReviewsAsync_ShouldHaveCorrectParameterTypes()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.GetPendingLIAReviewsAsync));
-        method.ShouldNotBeNull();
-        var parameters = method.GetParameters();
-
-        parameters[0].ParameterType.ShouldBe(typeof(CancellationToken));
-    }
-
-    #endregion
-
-    #region HasApprovedLIAAsync
-
-    [Fact]
-    public void HasApprovedLIAAsync_ShouldReturnCorrectType()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.HasApprovedLIAAsync));
-        method.ShouldNotBeNull();
-        method.ReturnType.ShouldBe(typeof(ValueTask<Either<EncinaError, bool>>));
-    }
-
-    [Fact]
-    public void HasApprovedLIAAsync_ShouldHaveCorrectParameterCount()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.HasApprovedLIAAsync));
-        method.ShouldNotBeNull();
-        var parameters = method.GetParameters();
-        parameters.Length.ShouldBe(2);
-    }
-
-    [Fact]
-    public void HasApprovedLIAAsync_ShouldHaveCorrectParameterTypes()
-    {
-        var method = InterfaceType.GetMethod(nameof(ILawfulBasisService.HasApprovedLIAAsync));
-        method.ShouldNotBeNull();
-        var parameters = method.GetParameters();
-
-        parameters[0].ParameterType.ShouldBe(typeof(string)); // liaReference
-        parameters[1].ParameterType.ShouldBe(typeof(CancellationToken));
-    }
-
-    #endregion
-
-    #region Cross-cutting: All Methods Return ValueTask<Either<...>>
 
     [Theory]
-    [InlineData(nameof(ILawfulBasisService.RegisterAsync))]
-    [InlineData(nameof(ILawfulBasisService.ChangeBasisAsync))]
-    [InlineData(nameof(ILawfulBasisService.RevokeAsync))]
-    [InlineData(nameof(ILawfulBasisService.CreateLIAAsync))]
-    [InlineData(nameof(ILawfulBasisService.ApproveLIAAsync))]
-    [InlineData(nameof(ILawfulBasisService.RejectLIAAsync))]
-    [InlineData(nameof(ILawfulBasisService.ScheduleLIAReviewAsync))]
-    [InlineData(nameof(ILawfulBasisService.GetRegistrationAsync))]
-    [InlineData(nameof(ILawfulBasisService.GetRegistrationByRequestTypeAsync))]
-    [InlineData(nameof(ILawfulBasisService.GetAllRegistrationsAsync))]
-    [InlineData(nameof(ILawfulBasisService.GetLIAAsync))]
-    [InlineData(nameof(ILawfulBasisService.GetLIAByReferenceAsync))]
-    [InlineData(nameof(ILawfulBasisService.GetPendingLIAReviewsAsync))]
-    [InlineData(nameof(ILawfulBasisService.HasApprovedLIAAsync))]
-    public void AllMethods_ShouldReturnValueTaskEither(string methodName)
+    [MemberData(nameof(AllCommands))]
+    public async Task Command_RepositoryReturnsLeft_ReachesCaller(string name)
     {
-        var method = InterfaceType.GetMethod(methodName, BindingFlags.Public | BindingFlags.Instance);
-        method.ShouldNotBeNull();
-        method.ReturnType.IsGenericType.ShouldBeTrue();
-        method.ReturnType.GetGenericTypeDefinition().ShouldBe(typeof(ValueTask<>));
+        var rig = new Rig();
+        var failure = EncinaError.New("write failed");
+        rig.FailWrites(failure);
 
-        var innerType = method.ReturnType.GetGenericArguments()[0];
-        innerType.IsGenericType.ShouldBeTrue();
-        innerType.GetGenericTypeDefinition().ShouldBe(typeof(Either<,>));
+        var result = await Commands[name].Run(rig);
+
+        ShouldFailWith(result, failure.GetCode().IfNone(string.Empty));
+        ((EncinaError)result).Message.ShouldBe(failure.Message);
+        await rig.Cache.DidNotReceiveWithAnyArgs().RemoveAsync(default!, default);
     }
-
-    #endregion
-
-    #region Cross-cutting: CancellationToken as Last Parameter with Default Value
 
     [Theory]
-    [InlineData(nameof(ILawfulBasisService.RegisterAsync))]
-    [InlineData(nameof(ILawfulBasisService.ChangeBasisAsync))]
-    [InlineData(nameof(ILawfulBasisService.RevokeAsync))]
-    [InlineData(nameof(ILawfulBasisService.CreateLIAAsync))]
-    [InlineData(nameof(ILawfulBasisService.ApproveLIAAsync))]
-    [InlineData(nameof(ILawfulBasisService.RejectLIAAsync))]
-    [InlineData(nameof(ILawfulBasisService.ScheduleLIAReviewAsync))]
-    [InlineData(nameof(ILawfulBasisService.GetRegistrationAsync))]
-    [InlineData(nameof(ILawfulBasisService.GetRegistrationByRequestTypeAsync))]
-    [InlineData(nameof(ILawfulBasisService.GetAllRegistrationsAsync))]
-    [InlineData(nameof(ILawfulBasisService.GetLIAAsync))]
-    [InlineData(nameof(ILawfulBasisService.GetLIAByReferenceAsync))]
-    [InlineData(nameof(ILawfulBasisService.GetPendingLIAReviewsAsync))]
-    [InlineData(nameof(ILawfulBasisService.HasApprovedLIAAsync))]
-    public void AllMethods_ShouldHaveCancellationTokenAsLastParameterWithDefaultValue(string methodName)
+    [MemberData(nameof(LoadingCommands))]
+    public async Task Command_AggregateMissing_ReturnsNotFoundAndSavesNothing(string name)
     {
-        var method = InterfaceType.GetMethod(methodName, BindingFlags.Public | BindingFlags.Instance);
-        method.ShouldNotBeNull();
+        var rig = new Rig();
+        rig.FailLoads(EncinaError.New("missing"));
+        var command = Commands[name];
 
-        var parameters = method.GetParameters();
-        parameters.Length.ShouldBeGreaterThan(0);
+        var result = await command.Run(rig);
 
-        var lastParam = parameters[^1];
-        lastParam.ParameterType.ShouldBe(typeof(CancellationToken));
-        lastParam.HasDefaultValue.ShouldBeTrue();
+        ShouldFailWith(result, command.IsLia ? LawfulBasisErrors.LIANotFoundCode : LawfulBasisErrors.RegistrationNotFoundCode);
+        await rig.Registrations.DidNotReceiveWithAnyArgs().SaveAsync(default!, default);
+        await rig.Lias.DidNotReceiveWithAnyArgs().SaveAsync(default!, default);
     }
-
-    #endregion
-
-    #region Cross-cutting: EncinaError as Left Type
 
     [Theory]
-    [InlineData(nameof(ILawfulBasisService.RegisterAsync))]
-    [InlineData(nameof(ILawfulBasisService.ChangeBasisAsync))]
-    [InlineData(nameof(ILawfulBasisService.RevokeAsync))]
-    [InlineData(nameof(ILawfulBasisService.CreateLIAAsync))]
-    [InlineData(nameof(ILawfulBasisService.ApproveLIAAsync))]
-    [InlineData(nameof(ILawfulBasisService.RejectLIAAsync))]
-    [InlineData(nameof(ILawfulBasisService.ScheduleLIAReviewAsync))]
-    [InlineData(nameof(ILawfulBasisService.GetRegistrationAsync))]
-    [InlineData(nameof(ILawfulBasisService.GetRegistrationByRequestTypeAsync))]
-    [InlineData(nameof(ILawfulBasisService.GetAllRegistrationsAsync))]
-    [InlineData(nameof(ILawfulBasisService.GetLIAAsync))]
-    [InlineData(nameof(ILawfulBasisService.GetLIAByReferenceAsync))]
-    [InlineData(nameof(ILawfulBasisService.GetPendingLIAReviewsAsync))]
-    [InlineData(nameof(ILawfulBasisService.HasApprovedLIAAsync))]
-    public void AllMethods_ShouldUseEncinaErrorAsLeftType(string methodName)
+    [MemberData(nameof(AllCommands))]
+    public async Task Command_StoreThrows_ReturnsStoreError(string name)
     {
-        var method = InterfaceType.GetMethod(methodName, BindingFlags.Public | BindingFlags.Instance);
-        method.ShouldNotBeNull();
+        var rig = new Rig();
+        rig.ThrowOnStore();
 
-        var eitherType = method.ReturnType.GetGenericArguments()[0];
-        var leftType = eitherType.GetGenericArguments()[0];
-        leftType.ShouldBe(typeof(EncinaError));
+        var result = await Commands[name].Run(rig);
+
+        ShouldFailWith(result, LawfulBasisErrors.StoreErrorCode);
     }
 
-    #endregion
+    [Fact]
+    public async Task Register_Succeeds_ReturnsRegistrationIdAndStampsClockTime()
+    {
+        var rig = new Rig();
+        var id = Guid.NewGuid();
+        LawfulBasisAggregate? created = null;
+        rig.Registrations.CreateAsync(Arg.Do<LawfulBasisAggregate>(a => created = a), Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, Unit>(Unit.Default));
+
+        var result = await rig.Sut.RegisterAsync(id, "App.CreateOrder", GDPRLawfulBasis.Contract, null, null, null, "c-1");
+
+        ((Guid)result).ShouldBe(id);
+        created.ShouldNotBeNull();
+        created.Id.ShouldBe(id);
+        created.RequestTypeName.ShouldBe("App.CreateOrder");
+        created.Basis.ShouldBe(GDPRLawfulBasis.Contract);
+        created.ContractReference.ShouldBe("c-1");
+    }
+
+    [Fact]
+    public async Task Register_BlankRequestType_ReturnsInvalidParameterWithoutStoring()
+    {
+        var rig = new Rig();
+
+        var result = await rig.Sut.RegisterAsync(Guid.NewGuid(), " ", GDPRLawfulBasis.Contract, null, null, null, null);
+
+        ShouldFailWith(result, LawfulBasisErrors.InvalidParameterCode);
+        await rig.Registrations.DidNotReceiveWithAnyArgs().CreateAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task ChangeBasis_Succeeds_ChangesTheLoadedAggregate()
+    {
+        var rig = new Rig();
+
+        await rig.Sut.ChangeBasisAsync(rig.Registration.Id, GDPRLawfulBasis.Consent, "New purpose", null, null, null);
+
+        rig.Registration.Basis.ShouldBe(GDPRLawfulBasis.Consent);
+        rig.Registration.Purpose.ShouldBe("New purpose");
+        await rig.Registrations.Received(1).SaveAsync(rig.Registration, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Revoke_Succeeds_RevokesTheLoadedAggregate()
+    {
+        var rig = new Rig();
+
+        await rig.Sut.RevokeAsync(rig.Registration.Id, "no longer needed");
+
+        rig.Registration.IsRevoked.ShouldBeTrue();
+        rig.Registration.RevocationReason.ShouldBe("no longer needed");
+    }
+
+    [Fact]
+    public async Task ChangeBasisAndRevoke_RevokedRegistration_ReturnAlreadyRevoked()
+    {
+        var rig = new Rig();
+        rig.Registration.Revoke("done", FixedNow);
+
+        var change = await rig.Sut.ChangeBasisAsync(rig.Registration.Id, GDPRLawfulBasis.Consent, null, null, null, null);
+        var revoke = await rig.Sut.RevokeAsync(rig.Registration.Id, "again");
+
+        ShouldFailWith(change, LawfulBasisErrors.RegistrationAlreadyRevokedCode);
+        ShouldFailWith(revoke, LawfulBasisErrors.RegistrationAlreadyRevokedCode);
+        await rig.Registrations.DidNotReceiveWithAnyArgs().SaveAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task Revoke_BlankReason_ReturnsInvalidParameterWithoutSaving()
+    {
+        var rig = new Rig();
+
+        var result = await rig.Sut.RevokeAsync(rig.Registration.Id, " ");
+
+        ShouldFailWith(result, LawfulBasisErrors.InvalidParameterCode);
+        await rig.Registrations.DidNotReceiveWithAnyArgs().SaveAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task CreateLIA_BlankReference_ReturnsInvalidParameterWithoutStoring()
+    {
+        var rig = new Rig();
+
+        var result = await rig.Sut.CreateLIAAsync(
+            Guid.NewGuid(), " ", "Fraud", "Purpose", "Interest", "Benefits", "Consequences", "Necessary",
+            [], "Minimal", "Contact data", "Expected", "Low", [], "dpo@example.com", false);
+
+        ShouldFailWith(result, LawfulBasisErrors.InvalidParameterCode);
+        await rig.Lias.DidNotReceiveWithAnyArgs().CreateAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task ApproveLIA_Succeeds_ApprovesTheLoadedAssessment()
+    {
+        var rig = new Rig();
+
+        await rig.Sut.ApproveLIAAsync(rig.Lia.Id, "Interest prevails", "dpo@example.com");
+
+        rig.Lia.Outcome.ShouldBe(LIAOutcome.Approved);
+        rig.Lia.Conclusion.ShouldBe("Interest prevails");
+    }
+
+    [Fact]
+    public async Task RejectLIA_Succeeds_RejectsTheLoadedAssessment()
+    {
+        var rig = new Rig();
+
+        await rig.Sut.RejectLIAAsync(rig.Lia.Id, "Rights prevail", "dpo@example.com");
+
+        rig.Lia.Outcome.ShouldBe(LIAOutcome.Rejected);
+    }
+
+    [Fact]
+    public async Task ScheduleLIAReview_Succeeds_SetsTheNextReviewDate()
+    {
+        var rig = new Rig();
+        rig.Lia.Approve("Done", "dpo@example.com", FixedNow);
+        var next = FixedNow.AddDays(30);
+
+        await rig.Sut.ScheduleLIAReviewAsync(rig.Lia.Id, next, "dpo@example.com");
+
+        rig.Lia.NextReviewAtUtc.ShouldBe(next);
+    }
+
+    [Fact]
+    public async Task LIADecisions_AlreadyDecided_ReturnAlreadyDecided()
+    {
+        var rig = new Rig();
+        rig.Lia.Approve("Done", "dpo@example.com", FixedNow);
+
+        var approve = await rig.Sut.ApproveLIAAsync(rig.Lia.Id, "again", "dpo@example.com");
+        var reject = await rig.Sut.RejectLIAAsync(rig.Lia.Id, "again", "dpo@example.com");
+
+        ShouldFailWith(approve, LawfulBasisErrors.LIAAlreadyDecidedCode);
+        ShouldFailWith(reject, LawfulBasisErrors.LIAAlreadyDecidedCode);
+        await rig.Lias.DidNotReceiveWithAnyArgs().SaveAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task LIACommands_BlankConclusion_ReturnInvalidParameter()
+    {
+        var rig = new Rig();
+
+        var approve = await rig.Sut.ApproveLIAAsync(rig.Lia.Id, " ", "dpo@example.com");
+        var reject = await rig.Sut.RejectLIAAsync(rig.Lia.Id, " ", "dpo@example.com");
+        rig.Lia.Approve("Done", "dpo@example.com", FixedNow);
+        var schedule = await rig.Sut.ScheduleLIAReviewAsync(rig.Lia.Id, FixedNow.AddDays(1), " ");
+
+        ShouldFailWith(approve, LawfulBasisErrors.InvalidParameterCode);
+        ShouldFailWith(reject, LawfulBasisErrors.InvalidParameterCode);
+        ShouldFailWith(schedule, LawfulBasisErrors.InvalidParameterCode);
+    }
+
+    [Fact]
+    public async Task ScheduleLIAReview_AssessmentNotApproved_ReturnsInvalidStateTransition()
+    {
+        var rig = new Rig();
+
+        var result = await rig.Sut.ScheduleLIAReviewAsync(rig.Lia.Id, FixedNow.AddDays(1), "dpo@example.com");
+
+        ShouldFailWith(result, LawfulBasisErrors.InvalidStateTransitionCode);
+    }
+
+    // ------------------------------------------------------------------
+    // Queries: registrations
+    // ------------------------------------------------------------------
+
+    [Fact]
+    public async Task GetRegistration_CacheHit_ReturnsCachedModelWithoutStore()
+    {
+        var rig = new Rig();
+        var model = new LawfulBasisReadModel { Id = Guid.NewGuid() };
+        rig.Cache.GetAsync<LawfulBasisReadModel>($"lb:reg:{model.Id}", Arg.Any<CancellationToken>()).Returns(model);
+
+        var result = await rig.Sut.GetRegistrationAsync(model.Id);
+
+        ((LawfulBasisReadModel)result).ShouldBeSameAs(model);
+        await rig.RegistrationModels.DidNotReceiveWithAnyArgs().GetByIdAsync(default, default);
+    }
+
+    [Fact]
+    public async Task GetRegistration_CacheMiss_ReadsStoreAndCachesModel()
+    {
+        var rig = new Rig();
+        var model = new LawfulBasisReadModel { Id = Guid.NewGuid() };
+        rig.RegistrationModels.GetByIdAsync(model.Id, Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, LawfulBasisReadModel>(model));
+
+        var result = await rig.Sut.GetRegistrationAsync(model.Id);
+
+        ((LawfulBasisReadModel)result).ShouldBeSameAs(model);
+        await rig.Cache.Received(1).SetAsync($"lb:reg:{model.Id}", model, CacheTtl, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task GetRegistration_Missing_ReturnsNotFound()
+    {
+        var rig = new Rig();
+        rig.RegistrationModels.GetByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Left<EncinaError, LawfulBasisReadModel>(EncinaError.New("missing")));
+
+        var result = await rig.Sut.GetRegistrationAsync(Guid.NewGuid());
+
+        ShouldFailWith(result, LawfulBasisErrors.RegistrationNotFoundCode);
+    }
+
+    [Fact]
+    public async Task GetRegistration_StoreThrows_ReturnsStoreError()
+    {
+        var rig = new Rig();
+        rig.Cache.GetAsync<LawfulBasisReadModel>(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns<LawfulBasisReadModel?>(_ => throw new TimeoutException("cache"));
+
+        ShouldFailWith(await rig.Sut.GetRegistrationAsync(Guid.NewGuid()), LawfulBasisErrors.StoreErrorCode);
+    }
+
+    [Fact]
+    public async Task GetRegistrationByRequestType_CacheHit_ReturnsSome()
+    {
+        var rig = new Rig();
+        var model = new LawfulBasisReadModel { RequestTypeName = "App.T" };
+        rig.Cache.GetAsync<LawfulBasisReadModel>("lb:reg:type:App.T", Arg.Any<CancellationToken>()).Returns(model);
+
+        var result = await rig.Sut.GetRegistrationByRequestTypeAsync("App.T");
+
+        ShouldBeSome(result).ShouldBeSameAs(model);
+        await rig.RegistrationModels.DidNotReceiveWithAnyArgs().QueryAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task GetRegistrationByRequestType_StoreHit_ReturnsFirstMatchAndCachesIt()
+    {
+        var rig = new Rig();
+        var model = new LawfulBasisReadModel { RequestTypeName = "App.T" };
+        rig.GivenRegistrationQuery([model, new LawfulBasisReadModel()]);
+
+        var result = await rig.Sut.GetRegistrationByRequestTypeAsync("App.T");
+
+        ShouldBeSome(result).ShouldBeSameAs(model);
+        await rig.Cache.Received(1).SetAsync("lb:reg:type:App.T", model, CacheTtl, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task GetRegistrationByRequestType_Miss_ReturnsNone()
+    {
+        var rig = new Rig();
+        rig.GivenRegistrationQuery([]);
+
+        var result = await rig.Sut.GetRegistrationByRequestTypeAsync("App.T");
+
+        result.IsRight.ShouldBeTrue();
+        ((Option<LawfulBasisReadModel>)result).IsNone.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task GetRegistrationQueries_StoreReturnsLeft_ReachCaller()
+    {
+        var rig = new Rig();
+        var failure = EncinaError.New("query failed");
+        rig.RegistrationModels.QueryAsync(Arg.Any<Func<IQueryable<LawfulBasisReadModel>, IQueryable<LawfulBasisReadModel>>>(), Arg.Any<CancellationToken>())
+            .Returns(Left<EncinaError, IReadOnlyList<LawfulBasisReadModel>>(failure));
+
+        var byType = await rig.Sut.GetRegistrationByRequestTypeAsync("App.T");
+        var all = await rig.Sut.GetAllRegistrationsAsync();
+
+        ((EncinaError)byType).Message.ShouldBe(failure.Message);
+        ((EncinaError)all).Message.ShouldBe(failure.Message);
+    }
+
+    [Fact]
+    public async Task GetAllRegistrations_StoreAnswers_ReturnsTheList()
+    {
+        var rig = new Rig();
+        var model = new LawfulBasisReadModel { Id = Guid.NewGuid() };
+        rig.GivenRegistrationQuery([model]);
+
+        var result = await rig.Sut.GetAllRegistrationsAsync();
+
+        ValueOf(result).ShouldHaveSingleItem().ShouldBeSameAs(model);
+    }
+
+    [Fact]
+    public async Task RegistrationQueries_StoreThrows_ReturnStoreError()
+    {
+        var rig = new Rig();
+        rig.RegistrationModels.QueryAsync(Arg.Any<Func<IQueryable<LawfulBasisReadModel>, IQueryable<LawfulBasisReadModel>>>(), Arg.Any<CancellationToken>())
+            .Returns<Either<EncinaError, IReadOnlyList<LawfulBasisReadModel>>>(_ => throw new TimeoutException("db"));
+
+        ShouldFailWith(await rig.Sut.GetRegistrationByRequestTypeAsync("App.T"), LawfulBasisErrors.StoreErrorCode);
+        ShouldFailWith(await rig.Sut.GetAllRegistrationsAsync(), LawfulBasisErrors.StoreErrorCode);
+    }
+
+    // ------------------------------------------------------------------
+    // Queries: legitimate interest assessments
+    // ------------------------------------------------------------------
+
+    [Fact]
+    public async Task GetLIA_CacheHit_ReturnsCachedModelWithoutStore()
+    {
+        var rig = new Rig();
+        var model = new LIAReadModel { Id = Guid.NewGuid() };
+        rig.Cache.GetAsync<LIAReadModel>($"lb:lia:{model.Id}", Arg.Any<CancellationToken>()).Returns(model);
+
+        var result = await rig.Sut.GetLIAAsync(model.Id);
+
+        ((LIAReadModel)result).ShouldBeSameAs(model);
+        await rig.LiaModels.DidNotReceiveWithAnyArgs().GetByIdAsync(default, default);
+    }
+
+    [Fact]
+    public async Task GetLIA_CacheMiss_ReadsStoreAndCachesModel()
+    {
+        var rig = new Rig();
+        var model = new LIAReadModel { Id = Guid.NewGuid() };
+        rig.LiaModels.GetByIdAsync(model.Id, Arg.Any<CancellationToken>()).Returns(Right<EncinaError, LIAReadModel>(model));
+
+        var result = await rig.Sut.GetLIAAsync(model.Id);
+
+        ((LIAReadModel)result).ShouldBeSameAs(model);
+        await rig.Cache.Received(1).SetAsync($"lb:lia:{model.Id}", model, CacheTtl, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task GetLIA_Missing_ReturnsNotFound()
+    {
+        var rig = new Rig();
+        rig.LiaModels.GetByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Left<EncinaError, LIAReadModel>(EncinaError.New("missing")));
+
+        ShouldFailWith(await rig.Sut.GetLIAAsync(Guid.NewGuid()), LawfulBasisErrors.LIANotFoundCode);
+    }
+
+    [Fact]
+    public async Task GetLIA_StoreThrows_ReturnsStoreError()
+    {
+        var rig = new Rig();
+        rig.Cache.GetAsync<LIAReadModel>(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns<LIAReadModel?>(_ => throw new TimeoutException("cache"));
+
+        ShouldFailWith(await rig.Sut.GetLIAAsync(Guid.NewGuid()), LawfulBasisErrors.StoreErrorCode);
+    }
+
+    [Fact]
+    public async Task GetLIAByReference_CacheHit_ReturnsSome()
+    {
+        var rig = new Rig();
+        var model = new LIAReadModel { Reference = "LIA-1" };
+        rig.Cache.GetAsync<LIAReadModel>("lb:lia:ref:LIA-1", Arg.Any<CancellationToken>()).Returns(model);
+
+        var result = await rig.Sut.GetLIAByReferenceAsync("LIA-1");
+
+        ShouldBeSome(result).ShouldBeSameAs(model);
+        await rig.LiaModels.DidNotReceiveWithAnyArgs().QueryAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task GetLIAByReference_StoreHit_ReturnsFirstMatchAndCachesIt()
+    {
+        var rig = new Rig();
+        var model = new LIAReadModel { Reference = "LIA-1" };
+        rig.GivenLiaQuery([model]);
+
+        var result = await rig.Sut.GetLIAByReferenceAsync("LIA-1");
+
+        ShouldBeSome(result).ShouldBeSameAs(model);
+        await rig.Cache.Received(1).SetAsync("lb:lia:ref:LIA-1", model, CacheTtl, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task GetLIAByReference_Miss_ReturnsNone()
+    {
+        var rig = new Rig();
+        rig.GivenLiaQuery([]);
+
+        var result = await rig.Sut.GetLIAByReferenceAsync("LIA-1");
+
+        result.IsRight.ShouldBeTrue();
+        ((Option<LIAReadModel>)result).IsNone.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task GetPendingLIAReviews_StoreAnswers_ReturnsTheList()
+    {
+        var rig = new Rig();
+        var model = new LIAReadModel { Outcome = LIAOutcome.RequiresReview };
+        rig.GivenLiaQuery([model]);
+
+        var result = await rig.Sut.GetPendingLIAReviewsAsync();
+
+        ValueOf(result).ShouldHaveSingleItem().ShouldBeSameAs(model);
+    }
+
+    [Fact]
+    public async Task LIAListQueries_StoreReturnsLeft_ReachCaller()
+    {
+        var rig = new Rig();
+        var failure = EncinaError.New("query failed");
+        rig.LiaModels.QueryAsync(Arg.Any<Func<IQueryable<LIAReadModel>, IQueryable<LIAReadModel>>>(), Arg.Any<CancellationToken>())
+            .Returns(Left<EncinaError, IReadOnlyList<LIAReadModel>>(failure));
+
+        var byReference = await rig.Sut.GetLIAByReferenceAsync("LIA-1");
+        var pending = await rig.Sut.GetPendingLIAReviewsAsync();
+
+        ((EncinaError)byReference).Message.ShouldBe(failure.Message);
+        ((EncinaError)pending).Message.ShouldBe(failure.Message);
+    }
+
+    [Fact]
+    public async Task LIAListQueries_StoreThrows_ReturnStoreError()
+    {
+        var rig = new Rig();
+        rig.LiaModels.QueryAsync(Arg.Any<Func<IQueryable<LIAReadModel>, IQueryable<LIAReadModel>>>(), Arg.Any<CancellationToken>())
+            .Returns<Either<EncinaError, IReadOnlyList<LIAReadModel>>>(_ => throw new TimeoutException("db"));
+
+        ShouldFailWith(await rig.Sut.GetLIAByReferenceAsync("LIA-1"), LawfulBasisErrors.StoreErrorCode);
+        ShouldFailWith(await rig.Sut.GetPendingLIAReviewsAsync(), LawfulBasisErrors.StoreErrorCode);
+    }
+
+    // ------------------------------------------------------------------
+    // HasApprovedLIAAsync: a gate that fails closed
+    // ------------------------------------------------------------------
+
+    [Fact]
+    public async Task HasApprovedLIA_ApprovedAssessment_ReturnsTrue()
+    {
+        var rig = new Rig();
+        rig.GivenLiaQuery([new LIAReadModel { Reference = "LIA-1", Outcome = LIAOutcome.Approved }]);
+
+        ((bool)await rig.Sut.HasApprovedLIAAsync("LIA-1")).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task HasApprovedLIA_ApprovedAssessmentInCache_ReturnsTrue()
+    {
+        var rig = new Rig();
+        rig.Cache.GetAsync<LIAReadModel>("lb:lia:ref:LIA-1", Arg.Any<CancellationToken>())
+            .Returns(new LIAReadModel { Reference = "LIA-1", Outcome = LIAOutcome.Approved });
+
+        ((bool)await rig.Sut.HasApprovedLIAAsync("LIA-1")).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(LIAOutcome.Rejected)]
+    [InlineData(LIAOutcome.RequiresReview)]
+    public async Task HasApprovedLIA_AssessmentNotApproved_ReturnsFalse(LIAOutcome outcome)
+    {
+        var rig = new Rig();
+        rig.GivenLiaQuery([new LIAReadModel { Reference = "LIA-1", Outcome = outcome }]);
+
+        ((bool)await rig.Sut.HasApprovedLIAAsync("LIA-1")).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task HasApprovedLIA_UnknownReference_ReturnsFalse()
+    {
+        var rig = new Rig();
+        rig.GivenLiaQuery([]);
+
+        ((bool)await rig.Sut.HasApprovedLIAAsync("LIA-unknown")).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task HasApprovedLIA_LookupReturnsLeft_NeverAnswersTrue()
+    {
+        var rig = new Rig();
+        var failure = EncinaError.New("lookup failed");
+        rig.LiaModels.QueryAsync(Arg.Any<Func<IQueryable<LIAReadModel>, IQueryable<LIAReadModel>>>(), Arg.Any<CancellationToken>())
+            .Returns(Left<EncinaError, IReadOnlyList<LIAReadModel>>(failure));
+
+        var result = await rig.Sut.HasApprovedLIAAsync("LIA-1");
+
+        result.IsLeft.ShouldBeTrue();
+        ((EncinaError)result).Message.ShouldBe(failure.Message);
+    }
+
+    [Fact]
+    public async Task HasApprovedLIA_LookupThrows_NeverAnswersTrue()
+    {
+        var rig = new Rig();
+        rig.LiaModels.QueryAsync(Arg.Any<Func<IQueryable<LIAReadModel>, IQueryable<LIAReadModel>>>(), Arg.Any<CancellationToken>())
+            .Returns<Either<EncinaError, IReadOnlyList<LIAReadModel>>>(_ => throw new TimeoutException("db"));
+
+        ShouldFailWith(await rig.Sut.HasApprovedLIAAsync("LIA-1"), LawfulBasisErrors.StoreErrorCode);
+    }
+
+    // ------------------------------------------------------------------
+    // Helpers
+    // ------------------------------------------------------------------
+
+    private static void ShouldFailWith<T>(Either<EncinaError, T> result, string code)
+    {
+        result.IsLeft.ShouldBeTrue();
+        ((EncinaError)result).GetCode().IfNone(string.Empty).ShouldBe(code);
+    }
+
+    private static T ValueOf<T>(Either<EncinaError, T> result)
+    {
+        result.IsRight.ShouldBeTrue();
+        return result.Match(Right: value => value, Left: _ => throw new InvalidOperationException("Expected Right"));
+    }
+
+    private static T ShouldBeSome<T>(Either<EncinaError, Option<T>> result)
+        where T : class
+    {
+        result.IsRight.ShouldBeTrue();
+        var option = (Option<T>)result;
+        option.IsSome.ShouldBeTrue();
+        return option.IfNone(() => throw new InvalidOperationException("Expected Some"));
+    }
+
+    private sealed class Rig
+    {
+        public Rig()
+        {
+            Registration = LawfulBasisAggregate.Register(
+                Guid.NewGuid(), "App.CreateOrder", GDPRLawfulBasis.Contract, null, null, null, "c-1", FixedNow);
+            Lia = LIAAggregate.Create(
+                Guid.NewGuid(), "LIA-1", "Fraud", "Purpose", "Interest", "Benefits", "Consequences", "Necessary",
+                [], "Minimal", "Contact data", "Expected", "Low", [], "dpo@example.com", false, FixedNow);
+
+            Registrations.LoadAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+                .Returns(Right<EncinaError, LawfulBasisAggregate>(Registration));
+            Lias.LoadAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+                .Returns(Right<EncinaError, LIAAggregate>(Lia));
+            Registrations.CreateAsync(Arg.Any<LawfulBasisAggregate>(), Arg.Any<CancellationToken>())
+                .Returns(Right<EncinaError, Unit>(Unit.Default));
+            Registrations.SaveAsync(Arg.Any<LawfulBasisAggregate>(), Arg.Any<CancellationToken>())
+                .Returns(Right<EncinaError, Unit>(Unit.Default));
+            Lias.CreateAsync(Arg.Any<LIAAggregate>(), Arg.Any<CancellationToken>())
+                .Returns(Right<EncinaError, Unit>(Unit.Default));
+            Lias.SaveAsync(Arg.Any<LIAAggregate>(), Arg.Any<CancellationToken>())
+                .Returns(Right<EncinaError, Unit>(Unit.Default));
+
+            Sut = new DefaultLawfulBasisService(
+                Registrations, Lias, RegistrationModels, LiaModels, Cache,
+                new FakeTimeProvider(FixedNow), NullLogger<DefaultLawfulBasisService>.Instance);
+        }
+
+        public IAggregateRepository<LawfulBasisAggregate> Registrations { get; } = Substitute.For<IAggregateRepository<LawfulBasisAggregate>>();
+
+        public IAggregateRepository<LIAAggregate> Lias { get; } = Substitute.For<IAggregateRepository<LIAAggregate>>();
+
+        public IReadModelRepository<LawfulBasisReadModel> RegistrationModels { get; } = Substitute.For<IReadModelRepository<LawfulBasisReadModel>>();
+
+        public IReadModelRepository<LIAReadModel> LiaModels { get; } = Substitute.For<IReadModelRepository<LIAReadModel>>();
+
+        public ICacheProvider Cache { get; } = Substitute.For<ICacheProvider>();
+
+        public LawfulBasisAggregate Registration { get; }
+
+        public LIAAggregate Lia { get; }
+
+        public DefaultLawfulBasisService Sut { get; }
+
+        public void FailWrites(EncinaError error)
+        {
+            Registrations.CreateAsync(Arg.Any<LawfulBasisAggregate>(), Arg.Any<CancellationToken>())
+                .Returns(Left<EncinaError, Unit>(error));
+            Registrations.SaveAsync(Arg.Any<LawfulBasisAggregate>(), Arg.Any<CancellationToken>())
+                .Returns(Left<EncinaError, Unit>(error));
+            Lias.CreateAsync(Arg.Any<LIAAggregate>(), Arg.Any<CancellationToken>())
+                .Returns(Left<EncinaError, Unit>(error));
+            Lias.SaveAsync(Arg.Any<LIAAggregate>(), Arg.Any<CancellationToken>())
+                .Returns(Left<EncinaError, Unit>(error));
+        }
+
+        public void FailLoads(EncinaError error)
+        {
+            Registrations.LoadAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+                .Returns(Left<EncinaError, LawfulBasisAggregate>(error));
+            Lias.LoadAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+                .Returns(Left<EncinaError, LIAAggregate>(error));
+        }
+
+        public void ThrowOnStore()
+        {
+            Registrations.LoadAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+                .Returns<Either<EncinaError, LawfulBasisAggregate>>(_ => throw new TimeoutException("db"));
+            Lias.LoadAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+                .Returns<Either<EncinaError, LIAAggregate>>(_ => throw new TimeoutException("db"));
+            Registrations.CreateAsync(Arg.Any<LawfulBasisAggregate>(), Arg.Any<CancellationToken>())
+                .Returns<Either<EncinaError, Unit>>(_ => throw new TimeoutException("db"));
+            Lias.CreateAsync(Arg.Any<LIAAggregate>(), Arg.Any<CancellationToken>())
+                .Returns<Either<EncinaError, Unit>>(_ => throw new TimeoutException("db"));
+        }
+
+        public void GivenRegistrationQuery(IReadOnlyList<LawfulBasisReadModel> models) =>
+            RegistrationModels.QueryAsync(
+                    Arg.Any<Func<IQueryable<LawfulBasisReadModel>, IQueryable<LawfulBasisReadModel>>>(),
+                    Arg.Any<CancellationToken>())
+                .Returns(Right<EncinaError, IReadOnlyList<LawfulBasisReadModel>>(models));
+
+        public void GivenLiaQuery(IReadOnlyList<LIAReadModel> models) =>
+            LiaModels.QueryAsync(
+                    Arg.Any<Func<IQueryable<LIAReadModel>, IQueryable<LIAReadModel>>>(),
+                    Arg.Any<CancellationToken>())
+                .Returns(Right<EncinaError, IReadOnlyList<LIAReadModel>>(models));
+    }
 }
