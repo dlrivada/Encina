@@ -1,4 +1,5 @@
 using Encina.Compliance.BreachNotification.Abstractions;
+using Encina.Compliance.BreachNotification.Diagnostics;
 using Encina.Compliance.BreachNotification.Model;
 using Encina.Diagnostics;
 
@@ -84,7 +85,7 @@ internal sealed class BreachDeadlineMonitorService : BackgroundService
             "Breach deadline monitoring service started with check interval {Interval}",
             _options.DeadlineCheckInterval);
 
-        using var timer = new PeriodicTimer(_options.DeadlineCheckInterval);
+        using var timer = new PeriodicTimer(_options.DeadlineCheckInterval, _timeProvider);
 
         // Execute first cycle immediately, then wait for timer ticks
         await ExecuteMonitoringCycleAsync(stoppingToken).ConfigureAwait(false);
@@ -108,57 +109,28 @@ internal sealed class BreachDeadlineMonitorService : BackgroundService
                 .GetApproachingDeadlineBreachesAsync(cancellationToken)
                 .ConfigureAwait(false);
 
-            approachingResult.Match(
-                Right: approaching =>
-                {
-                    if (approaching.Count == 0)
-                    {
-                        return;
-                    }
+            var approaching = approachingResult.IfLeft(error =>
+            {
+                _logger.LogWarning(
+                    "Failed to query approaching deadline breaches: {ErrorCode}",
+                    error.GetCode().IfNone("encina.unknown"));
+                return System.Array.Empty<ReadModels.BreachReadModel>();
+            });
 
-                    var now = _timeProvider.GetUtcNow();
+            if (approaching.Count == 0)
+            {
+                return;
+            }
 
-                    foreach (var breach in approaching)
-                    {
-                        var remainingHours = (breach.DeadlineUtc - now).TotalHours;
+            var now = _timeProvider.GetUtcNow();
+            LogDeadlineStatus(approaching, now);
 
-                        if (remainingHours <= 0)
-                        {
-                            // Overdue
-                            _logger.LogError(
-                                "Breach '{BreachId}' has exceeded the {Deadline}-hour notification deadline "
-                                + "by {OverdueHours:F1} hours. Delay reasons must be documented per Article 33(1).",
-                                breach.Id, _options.NotificationDeadlineHours, Math.Abs(remainingHours));
-                        }
-                        else
-                        {
-                            // Check each alert threshold
-                            foreach (var threshold in _options.AlertAtHoursRemaining)
-                            {
-                                if (remainingHours <= threshold)
-                                {
-                                    _logger.LogWarning(
-                                        "Breach '{BreachId}' approaching notification deadline "
-                                        + "(within {Hours}h remaining, {RemainingHours:F1}h left)",
-                                        breach.Id, threshold, remainingHours);
-                                    break; // Only log the most urgent threshold
-                                }
-                            }
-                        }
-                    }
-
-                    // Publish notifications if enabled
-                    if (_options.PublishNotifications)
-                    {
-                        _ = PublishDeadlineWarningsAsync(approaching, scope.ServiceProvider, now, cancellationToken);
-                    }
-                },
-                Left: error =>
-                {
-                    _logger.LogWarning(
-                        "Failed to query approaching deadline breaches: {ErrorCode}",
-                        error.GetCode().IfNone("encina.unknown"));
-                });
+            // Publish inside the scope: the scope is disposed only after every warning was handled
+            if (_options.PublishNotifications)
+            {
+                await PublishDeadlineWarningsAsync(approaching, scope.ServiceProvider, now, cancellationToken)
+                    .ConfigureAwait(false);
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -171,6 +143,37 @@ internal sealed class BreachDeadlineMonitorService : BackgroundService
         }
     }
 
+    private void LogDeadlineStatus(IReadOnlyList<ReadModels.BreachReadModel> approaching, DateTimeOffset now)
+    {
+        foreach (var breach in approaching)
+        {
+            var remainingHours = (breach.DeadlineUtc - now).TotalHours;
+
+            if (remainingHours <= 0)
+            {
+                // Overdue
+                _logger.LogError(
+                    "Breach '{BreachId}' has exceeded the {Deadline}-hour notification deadline "
+                    + "by {OverdueHours:F1} hours. Delay reasons must be documented per Article 33(1).",
+                    breach.Id, _options.NotificationDeadlineHours, Math.Abs(remainingHours));
+                continue;
+            }
+
+            // Check each alert threshold
+            foreach (var threshold in _options.AlertAtHoursRemaining)
+            {
+                if (remainingHours <= threshold)
+                {
+                    _logger.LogWarning(
+                        "Breach '{BreachId}' approaching notification deadline "
+                        + "(within {Hours}h remaining, {RemainingHours:F1}h left)",
+                        breach.Id, threshold, remainingHours);
+                    break; // Only log the most urgent threshold
+                }
+            }
+        }
+    }
+
     private async Task PublishDeadlineWarningsAsync(
         IReadOnlyList<ReadModels.BreachReadModel> approaching,
         IServiceProvider scopedProvider,
@@ -180,26 +183,36 @@ internal sealed class BreachDeadlineMonitorService : BackgroundService
         var encina = scopedProvider.GetService<IEncina>();
         if (encina is null)
         {
+            _logger.DeadlineWarningsSkippedNoEncina(approaching.Count);
             return;
         }
 
-        try
+        foreach (var breach in approaching)
         {
-            foreach (var breach in approaching)
+            var breachId = breach.Id.ToString();
+
+            try
             {
-                var remainingHours = (breach.DeadlineUtc - now).TotalHours;
                 var notification = new DeadlineWarningNotification(
-                    breach.Id.ToString(),
-                    remainingHours,
+                    breachId,
+                    (breach.DeadlineUtc - now).TotalHours,
                     breach.DeadlineUtc);
 
-                await encina.Publish(notification, cancellationToken).ConfigureAwait(false);
+                var result = await encina.Publish(notification, cancellationToken).ConfigureAwait(false);
+
+                result.IfLeft(error =>
+                    _logger.DeadlineWarningPublishFailed(breachId, error.GetCode().IfNone("encina.unknown")));
             }
-        }
-        catch (Exception ex)
-        {
-            // Notification publishing should never fail the monitoring cycle
-            _logger.LogWarning(ex.ForLogging(), "Failed to publish deadline warning notifications");
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // Shutdown: the cycle ends and its handler reports the cancellation
+                throw;
+            }
+            catch (Exception ex)
+            {
+                // One failing breach never stops the warnings of the others; the next cycle retries
+                _logger.DeadlineWarningPublishThrew(ex.ForLogging(), breachId);
+            }
         }
     }
 }

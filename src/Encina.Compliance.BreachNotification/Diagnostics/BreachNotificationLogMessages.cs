@@ -278,6 +278,20 @@ internal static partial class BreachNotificationLogMessages
         Message = "Breach deadline monitor cycle cancelled due to service shutdown")]
     internal static partial void DeadlineMonitorCycleCancelled(this ILogger logger);
 
+    /// <summary>Publishing a deadline warning returned an error; only the error code is logged.</summary>
+    [LoggerMessage(
+        EventId = 8748,
+        Level = LogLevel.Warning,
+        Message = "Failed to publish the deadline warning for breach '{BreachId}': {ErrorCode}")]
+    internal static partial void DeadlineWarningPublishFailed(this ILogger logger, string breachId, string errorCode);
+
+    /// <summary>Publishing a deadline warning threw; the exception is passed through ForLogging().</summary>
+    [LoggerMessage(
+        EventId = 8749,
+        Level = LogLevel.Warning,
+        Message = "Failed to publish the deadline warning for breach '{BreachId}'")]
+    internal static partial void DeadlineWarningPublishThrew(this ILogger logger, Exception exception, string breachId);
+
     // ========================================================================
     // Health check log messages (8750-8759)
     // ========================================================================
@@ -440,4 +454,11 @@ internal static partial class BreachNotificationLogMessages
         Level = LogLevel.Debug,
         Message = "Breach service operation completed. Operation={Operation}, BreachId={BreachId}")]
     internal static partial void BreachServiceOperationCompleted(this ILogger logger, string operation, string? breachId);
+
+    /// <summary>Deadline warnings could not be published because no <c>IEncina</c> is registered (deadline monitoring, block 8740-8749 is full).</summary>
+    [LoggerMessage(
+        EventId = 8792,
+        Level = LogLevel.Warning,
+        Message = "Deadline warnings were not published: no IEncina is registered but PublishNotifications is enabled. Breaches with a pending warning: {BreachCount}")]
+    internal static partial void DeadlineWarningsSkippedNoEncina(this ILogger logger, int breachCount);
 }
