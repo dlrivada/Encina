@@ -1,1 +1,3 @@
 - `DefaultRegionRouter` now fails closed: when the residency policy check returns an error, the router returns that error instead of routing to the current region. This includes a data category with no registered policy (`residency.policy_not_found`) (#5328).
+- `DefaultRegionRouter` no longer skips the policy check for a `[DataResidency]` request without `DataCategory`; it derives the category as `DataResidencyPipelineBehavior` does (the `[NoCrossBorderTransfer]` category, else the request type name) (#5328).
+- `DefaultRegionRouter` returns `residency.region_not_allowed` when the current region is not allowed and no allowed region code resolves to a known region, instead of returning the current region (#5328).
