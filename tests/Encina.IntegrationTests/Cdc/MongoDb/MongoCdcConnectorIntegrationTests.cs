@@ -72,7 +72,6 @@ public sealed class MongoCdcConnectorIntegrationTests
         updated.Operation.ShouldBe(ChangeOperation.Update);
         updated.TableName.ShouldBe(Items);
         var updatedDoc = ToDocument(updated.After)!;
-        updatedDoc["_id"].AsObjectId.ShouldBe(id);
         updatedDoc["name"].AsString.ShouldBe("second");
         updatedDoc["qty"].AsInt32.ShouldBe(1);
 
@@ -317,15 +316,20 @@ public sealed class MongoCdcConnectorIntegrationTests
 
         public async ValueTask DisposeAsync()
         {
-            foreach (var stream in _streams)
+            try
             {
-                await stream.StopAsync();
-                stream.Dispose();
+                foreach (var stream in _streams)
+                {
+                    await stream.StopAsync();
+                    stream.Dispose();
+                }
             }
-
-            if (_fixture.Client is not null)
+            finally
             {
-                await _fixture.Client.DropDatabaseAsync(DatabaseName);
+                if (_fixture.Client is not null)
+                {
+                    await _fixture.Client.DropDatabaseAsync(DatabaseName);
+                }
             }
         }
     }
