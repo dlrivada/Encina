@@ -139,12 +139,12 @@
       "defaultRule": "*Store.cs",
       "reason": "Abstract/base store with mockeable deps",
       "targets": {
-        "unit": 45,
+        "unit": 90,
         "contract": 75,
         "property": 50
       },
       "justifications": {
-        "unit": "Unit tests cover the store operations that other tests call on the fake, and the contract and property suites cover the rest.",
+        "unit": "Unit tests assert the default-timestamp stamping from a fake clock, the Local/Unspecified instant normalization, and every inspection, reset and tracking helper (measured 90.05%); the remaining lines are branches of the filter and claim paths that the contract suite asserts.",
         "contract": "Contract tests run the fake through IDeadLetterStore: add (including a message of another implementation), get, paging and order, every filter, replay claim and mark, delete, expiry and the argument rules (measured 78.67%); the inspection, reset and tracking helpers, the default-timestamp stamping and the Local/Unspecified instant normalization stay with the unit flag.",
         "property": "The property suite generates store operations against the fake, which covers the paths the queue depends on."
       }
