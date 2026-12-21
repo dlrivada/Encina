@@ -1,0 +1,299 @@
+// Validating benchmarks:
+// ***** BenchmarkRunner: Start   *****
+// ***** Found 4 benchmark(s) in total *****
+// ***** Building 1 exe(s) in Parallel: Start   *****
+// start dotnet restore gen.csproj /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.EntityFrameworkCore.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.EntityFrameworkCore.Benchmarks/.bdn/1
+// command took 2.29 sec and exited with 0
+// start dotnet build gen.csproj -f net11.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.EntityFrameworkCore.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --no-restore --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.EntityFrameworkCore.Benchmarks/.bdn/1
+// command took 106.09 sec and exited with 0
+// start dotnet build gen.csproj -f net11.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.EntityFrameworkCore.Benchmarks/.bdn/1/a --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.EntityFrameworkCore.Benchmarks/.bdn/1
+// command took 6.8 sec and exited with 0
+// ***** Done, took 00:01:55 (115.44 sec)   *****
+// Found 4 benchmarks:
+//   OutboxStoreEFBenchmarks.'AddAsync single message': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+//   OutboxStoreEFBenchmarks.'GetPendingMessagesAsync batch=10': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+//   OutboxStoreEFBenchmarks.'GetPendingMessagesAsync batch=100': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+//   OutboxStoreEFBenchmarks.MarkAsProcessedAsync: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+
+// **************************
+// Benchmark: OutboxStoreEFBenchmarks.'AddAsync single message': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.EntityFrameworkCore.Benchmarks-gen.dll --ipcPort 44567 --benchmarkName Encina.EntityFrameworkCore.Benchmarks.OutboxStoreEFBenchmarks.AddMessage --job ShortRun --diagnoserRunMode 3 --benchmarkId 0 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.EntityFrameworkCore.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX10v1,AVX512 BF16+FP16,AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni,SERIALIZE VectorSize=256
+// Job: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 154876072.00 ns, 154.8761 ms/op
+
+WorkloadWarmup   1: 1 op, 244923.00 ns, 244.9230 us/op
+WorkloadWarmup   2: 1 op, 92168.00 ns, 92.1680 us/op
+WorkloadWarmup   3: 1 op, 77490.00 ns, 77.4900 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 1 op, 75535.00 ns, 75.5350 us/op
+WorkloadActual   2: 1 op, 75026.00 ns, 75.0260 us/op
+WorkloadActual   3: 1 op, 79155.00 ns, 79.1550 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1 op, 72548.00 ns, 72.5480 us/op
+WorkloadResult   1: 1 op, 75535.00 ns, 75.5350 us/op
+WorkloadResult   2: 1 op, 75026.00 ns, 75.0260 us/op
+WorkloadResult   3: 1 op, 79155.00 ns, 79.1550 us/op
+// GC:  0 0 0 2840 1
+
+// AfterAll
+// Benchmark Process 3723 has exited with code 0.
+
+Mean = 76.572 μs, StdErr = 1.300 μs (1.70%), N = 3, StdDev = 2.251 μs
+Min = 75.026 μs, Q1 = 75.281 μs, Median = 75.535 μs, Q3 = 77.345 μs, Max = 79.155 μs
+IQR = 2.064 μs, LowerFence = 72.184 μs, UpperFence = 80.442 μs
+ConfidenceInterval = [35.499 μs; 117.645 μs] (CI 99.9%), Margin = 41.073 μs (53.64% of Mean)
+Skewness = 0.36, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 3 (75.0 %) benchmark(s) to run. Estimated finish 2026-12-21 20:17 (0h 0m from now) **
+// **************************
+// Benchmark: OutboxStoreEFBenchmarks.'GetPendingMessagesAsync batch=10': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.EntityFrameworkCore.Benchmarks-gen.dll --ipcPort 33371 --benchmarkName Encina.EntityFrameworkCore.Benchmarks.OutboxStoreEFBenchmarks.GetPendingMessages_Batch10 --job ShortRun --diagnoserRunMode 3 --benchmarkId 1 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.EntityFrameworkCore.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX10v1,AVX512 BF16+FP16,AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni,SERIALIZE VectorSize=256
+// Job: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 318074568.00 ns, 318.0746 ms/op
+
+WorkloadWarmup   1: 1 op, 3386105.00 ns, 3.3861 ms/op
+WorkloadWarmup   2: 1 op, 622054.00 ns, 622.0540 us/op
+WorkloadWarmup   3: 1 op, 530959.00 ns, 530.9590 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 1 op, 494969.00 ns, 494.9690 us/op
+WorkloadActual   2: 1 op, 493368.00 ns, 493.3680 us/op
+WorkloadActual   3: 1 op, 482100.00 ns, 482.1000 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1 op, 596220.00 ns, 596.2200 us/op
+WorkloadResult   1: 1 op, 494969.00 ns, 494.9690 us/op
+WorkloadResult   2: 1 op, 493368.00 ns, 493.3680 us/op
+WorkloadResult   3: 1 op, 482100.00 ns, 482.1000 us/op
+// GC:  0 0 0 145224 1
+
+// AfterAll
+// Benchmark Process 3734 has exited with code 0.
+
+Mean = 490.146 μs, StdErr = 4.049 μs (0.83%), N = 3, StdDev = 7.014 μs
+Min = 482.100 μs, Q1 = 487.734 μs, Median = 493.368 μs, Q3 = 494.168 μs, Max = 494.969 μs
+IQR = 6.434 μs, LowerFence = 478.082 μs, UpperFence = 503.820 μs
+ConfidenceInterval = [362.192 μs; 618.100 μs] (CI 99.9%), Margin = 127.954 μs (26.11% of Mean)
+Skewness = -0.36, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 2 (50.0 %) benchmark(s) to run. Estimated finish 2026-12-21 20:17 (0h 0m from now) **
+// **************************
+// Benchmark: OutboxStoreEFBenchmarks.'GetPendingMessagesAsync batch=100': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.EntityFrameworkCore.Benchmarks-gen.dll --ipcPort 38869 --benchmarkName Encina.EntityFrameworkCore.Benchmarks.OutboxStoreEFBenchmarks.GetPendingMessages_Batch100 --job ShortRun --diagnoserRunMode 3 --benchmarkId 2 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.EntityFrameworkCore.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX10v1,AVX512 BF16+FP16,AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni,SERIALIZE VectorSize=256
+// Job: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 312659509.00 ns, 312.6595 ms/op
+
+WorkloadWarmup   1: 1 op, 5854000.00 ns, 5.8540 ms/op
+WorkloadWarmup   2: 1 op, 2989796.00 ns, 2.9898 ms/op
+WorkloadWarmup   3: 1 op, 2917940.00 ns, 2.9179 ms/op
+
+// BeforeActualRun
+WorkloadActual   1: 1 op, 2904191.00 ns, 2.9042 ms/op
+WorkloadActual   2: 1 op, 2854969.00 ns, 2.8550 ms/op
+WorkloadActual   3: 1 op, 2896123.00 ns, 2.8961 ms/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1 op, 2895159.00 ns, 2.8952 ms/op
+WorkloadResult   1: 1 op, 2904191.00 ns, 2.9042 ms/op
+WorkloadResult   2: 1 op, 2854969.00 ns, 2.8550 ms/op
+WorkloadResult   3: 1 op, 2896123.00 ns, 2.8961 ms/op
+// GC:  0 0 0 1328968 1
+
+// AfterAll
+// Benchmark Process 3746 has exited with code 0.
+
+Mean = 2.885 ms, StdErr = 0.015 ms (0.53%), N = 3, StdDev = 0.026 ms
+Min = 2.855 ms, Q1 = 2.876 ms, Median = 2.896 ms, Q3 = 2.900 ms, Max = 2.904 ms
+IQR = 0.025 ms, LowerFence = 2.839 ms, UpperFence = 2.937 ms
+ConfidenceInterval = [2.403 ms; 3.367 ms] (CI 99.9%), Margin = 0.482 ms (16.69% of Mean)
+Skewness = -0.34, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 1 (25.0 %) benchmark(s) to run. Estimated finish 2026-12-21 20:17 (0h 0m from now) **
+// **************************
+// Benchmark: OutboxStoreEFBenchmarks.MarkAsProcessedAsync: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.EntityFrameworkCore.Benchmarks-gen.dll --ipcPort 35515 --benchmarkName Encina.EntityFrameworkCore.Benchmarks.OutboxStoreEFBenchmarks.MarkAsProcessed --job ShortRun --diagnoserRunMode 3 --benchmarkId 3 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.EntityFrameworkCore.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX10v1,AVX512 BF16+FP16,AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni,SERIALIZE VectorSize=256
+// Job: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 301746371.00 ns, 301.7464 ms/op
+
+WorkloadWarmup   1: 1 op, 2833686.00 ns, 2.8337 ms/op
+WorkloadWarmup   2: 1 op, 208467.00 ns, 208.4670 us/op
+WorkloadWarmup   3: 1 op, 215996.00 ns, 215.9960 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 1 op, 184916.00 ns, 184.9160 us/op
+WorkloadActual   2: 1 op, 179658.00 ns, 179.6580 us/op
+WorkloadActual   3: 1 op, 208687.00 ns, 208.6870 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1 op, 182681.00 ns, 182.6810 us/op
+WorkloadResult   1: 1 op, 184916.00 ns, 184.9160 us/op
+WorkloadResult   2: 1 op, 179658.00 ns, 179.6580 us/op
+WorkloadResult   3: 1 op, 208687.00 ns, 208.6870 us/op
+// GC:  0 0 0 11992 1
+
+// AfterAll
+// Benchmark Process 3756 has exited with code 0.
+
+Mean = 191.087 μs, StdErr = 8.930 μs (4.67%), N = 3, StdDev = 15.467 μs
+Min = 179.658 μs, Q1 = 182.287 μs, Median = 184.916 μs, Q3 = 196.802 μs, Max = 208.687 μs
+IQR = 14.514 μs, LowerFence = 160.515 μs, UpperFence = 218.573 μs
+ConfidenceInterval = [-91.091 μs; 473.265 μs] (CI 99.9%), Margin = 282.178 μs (147.67% of Mean)
+Skewness = 0.34, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 0 (0.0 %) benchmark(s) to run. Estimated finish 2026-12-21 20:17 (0h 0m from now) **
+// ***** BenchmarkRunner: Finish  *****
+
+// * Export *
+  artifacts/performance/EFCore/results/Encina.EntityFrameworkCore.Benchmarks.OutboxStoreEFBenchmarks-report.csv
+  artifacts/performance/EFCore/results/Encina.EntityFrameworkCore.Benchmarks.OutboxStoreEFBenchmarks-report-github.md
+  artifacts/performance/EFCore/results/Encina.EntityFrameworkCore.Benchmarks.OutboxStoreEFBenchmarks-report.html
+  artifacts/performance/EFCore/results/Encina.EntityFrameworkCore.Benchmarks.OutboxStoreEFBenchmarks-report-full-compressed.json
+  artifacts/performance/EFCore/results/Encina.EntityFrameworkCore.Benchmarks.OutboxStoreEFBenchmarks-report-default.md
+
+// * Detailed results *
+OutboxStoreEFBenchmarks.'AddAsync single message': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 76.572 μs, StdErr = 1.300 μs (1.70%), N = 3, StdDev = 2.251 μs
+Min = 75.026 μs, Q1 = 75.281 μs, Median = 75.535 μs, Q3 = 77.345 μs, Max = 79.155 μs
+IQR = 2.064 μs, LowerFence = 72.184 μs, UpperFence = 80.442 μs
+ConfidenceInterval = [35.499 μs; 117.645 μs] (CI 99.9%), Margin = 41.073 μs (53.64% of Mean)
+Skewness = 0.36, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[72.977 μs ; 77.329 μs) | @@
+[77.329 μs ; 81.204 μs) | @
+---------------------------------------------------
+
+OutboxStoreEFBenchmarks.'GetPendingMessagesAsync batch=10': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 490.146 μs, StdErr = 4.049 μs (0.83%), N = 3, StdDev = 7.014 μs
+Min = 482.100 μs, Q1 = 487.734 μs, Median = 493.368 μs, Q3 = 494.168 μs, Max = 494.969 μs
+IQR = 6.434 μs, LowerFence = 478.082 μs, UpperFence = 503.820 μs
+ConfidenceInterval = [362.192 μs; 618.100 μs] (CI 99.9%), Margin = 127.954 μs (26.11% of Mean)
+Skewness = -0.36, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[475.717 μs ; 487.786 μs) | @
+[487.786 μs ; 501.352 μs) | @@
+---------------------------------------------------
+
+OutboxStoreEFBenchmarks.'GetPendingMessagesAsync batch=100': ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 2.885 ms, StdErr = 0.015 ms (0.53%), N = 3, StdDev = 0.026 ms
+Min = 2.855 ms, Q1 = 2.876 ms, Median = 2.896 ms, Q3 = 2.900 ms, Max = 2.904 ms
+IQR = 0.025 ms, LowerFence = 2.839 ms, UpperFence = 2.937 ms
+ConfidenceInterval = [2.403 ms; 3.367 ms] (CI 99.9%), Margin = 0.482 ms (16.69% of Mean)
+Skewness = -0.34, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[2.831 ms ; 2.928 ms) | @@@
+---------------------------------------------------
+
+OutboxStoreEFBenchmarks.MarkAsProcessedAsync: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 191.087 μs, StdErr = 8.930 μs (4.67%), N = 3, StdDev = 15.467 μs
+Min = 179.658 μs, Q1 = 182.287 μs, Median = 184.916 μs, Q3 = 196.802 μs, Max = 208.687 μs
+IQR = 14.514 μs, LowerFence = 160.515 μs, UpperFence = 218.573 μs
+ConfidenceInterval = [-91.091 μs; 473.265 μs] (CI 99.9%), Margin = 282.178 μs (147.67% of Mean)
+Skewness = 0.34, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[165.582 μs ; 196.363 μs) | @@
+[196.363 μs ; 222.763 μs) | @
+---------------------------------------------------
+
+// * Summary *
+
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+Intel Xeon 6975P-C 3.24GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.33 GB Total, 10.32 GB Available
+.NET SDK 11.0.101
+  [Host]   : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  ShortRun : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+
+Job=ShortRun  InvocationCount=1  IterationCount=3  
+LaunchCount=1  UnrollFactor=1  WarmupCount=3  
+
+| Method                              | Mean        | Error     | StdDev    | Ratio | RatioSD | Allocated  | Alloc Ratio |
+|------------------------------------ |------------:|----------:|----------:|------:|--------:|-----------:|------------:|
+| 'AddAsync single message'           |    76.57 μs |  41.07 μs |  2.251 μs |  1.00 |    0.00 |    2.77 KB |        1.00 |
+| 'GetPendingMessagesAsync batch=10'  |   490.15 μs | 127.95 μs |  7.014 μs |  6.40 |    0.18 |  141.82 KB |       51.14 |
+| 'GetPendingMessagesAsync batch=100' | 2,885.09 μs | 481.62 μs | 26.399 μs | 37.70 |    0.99 | 1297.82 KB |      467.95 |
+| MarkAsProcessedAsync                |   191.09 μs | 282.18 μs | 15.467 μs |  2.50 |    0.19 |   11.71 KB |        4.22 |
+
+// * Warnings *
+MinIterationTime
+  OutboxStoreEFBenchmarks.'AddAsync single message': ShortRun           -> The minimum observed iteration time is 75.026us which is very small. It's recommended to increase it to at least 100ms using more operations.
+  OutboxStoreEFBenchmarks.'GetPendingMessagesAsync batch=10': ShortRun  -> The minimum observed iteration time is 482.1us which is very small. It's recommended to increase it to at least 100ms using more operations.
+  OutboxStoreEFBenchmarks.'GetPendingMessagesAsync batch=100': ShortRun -> The minimum observed iteration time is 2.855ms which is very small. It's recommended to increase it to at least 100ms using more operations.
+  OutboxStoreEFBenchmarks.MarkAsProcessedAsync: ShortRun                -> The minimum observed iteration time is 179.658us which is very small. It's recommended to increase it to at least 100ms using more operations.
+
+// * Legends *
+  Mean        : Arithmetic mean of all measurements
+  Error       : Half of 99.9% confidence interval
+  StdDev      : Standard deviation of all measurements
+  Ratio       : Mean of the ratio distribution ([Current]/[Baseline])
+  RatioSD     : Standard deviation of the ratio distribution ([Current]/[Baseline])
+  Allocated   : Allocated memory per single operation (managed only, inclusive, 1KB = 1024B)
+  Alloc Ratio : Allocated memory ratio distribution ([Current]/[Baseline])
+  1 μs        : 1 Microsecond (0.000001 sec)
+
+// * Diagnostic Output - MemoryDiagnoser *
+
+
+// ***** BenchmarkRunner: End *****
+Run time: 00:00:05 (5.25 sec), executed benchmarks: 4
+
+Global total time: 00:02:01 (121.04 sec), executed benchmarks: 4
+// * Artifacts cleanup *
+Artifacts cleanup is finished

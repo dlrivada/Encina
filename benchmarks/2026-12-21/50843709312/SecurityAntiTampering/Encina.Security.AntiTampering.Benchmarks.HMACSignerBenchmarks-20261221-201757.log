@@ -1,0 +1,1208 @@
+// Validating benchmarks:
+// ***** BenchmarkRunner: Start   *****
+// ***** Found 14 benchmark(s) in total *****
+// ***** Building 1 exe(s) in Parallel: Start   *****
+// start dotnet restore gen.csproj /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Security.AntiTampering.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Security.AntiTampering.Benchmarks/.bdn/1
+// command took 2.43 sec and exited with 0
+// start dotnet build gen.csproj -f net11.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Security.AntiTampering.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --no-restore --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Security.AntiTampering.Benchmarks/.bdn/1
+// command took 52.54 sec and exited with 0
+// start dotnet build gen.csproj -f net11.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Security.AntiTampering.Benchmarks/.bdn/1/a --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Security.AntiTampering.Benchmarks/.bdn/1
+// command took 8.29 sec and exited with 0
+// ***** Done, took 00:01:03 (63.56 sec)   *****
+// Found 14 benchmarks:
+//   HMACSignerBenchmarks.Sign_SHA256_MediumPayload: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+//   HMACSignerBenchmarks.Sign_SHA384_SmallPayload: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+//   HMACSignerBenchmarks.Sign_SHA512_SmallPayload: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+//   HMACSignerBenchmarks.Sign_SHA256_MediumPayload: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+//   HMACSignerBenchmarks.Sign_SHA384_SmallPayload: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+//   HMACSignerBenchmarks.Sign_SHA512_SmallPayload: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+//   HMACSignerBenchmarks.Sign_SHA256_LargePayload: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+//   HMACSignerBenchmarks.Sign_SHA256_LargePayload: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+//   HMACSignerBenchmarks.Sign_SHA256_SmallPayload: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+//   HMACSignerBenchmarks.Sign_SHA256_SmallPayload: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+//   HMACSignerBenchmarks.SignAndVerify_Roundtrip: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+//   HMACSignerBenchmarks.SignAndVerify_Roundtrip: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+//   HMACSignerBenchmarks.Verify_SHA256_SmallPayload: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+//   HMACSignerBenchmarks.Verify_SHA256_SmallPayload: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+// **************************
+// Benchmark: HMACSignerBenchmarks.Sign_SHA256_MediumPayload: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Security.AntiTampering.Benchmarks-gen.dll --ipcPort 33035 --benchmarkName Encina.Security.AntiTampering.Benchmarks.HMACSignerBenchmarks.Sign_SHA256_MediumPayload --job "IterationCount=10, WarmupCount=3" --diagnoserRunMode 3 --benchmarkId 0 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Security.AntiTampering.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 2212592.00 ns, 2.2126 ms/op
+
+WorkloadPilot    1: 1 op, 53071.00 ns, 53.0710 us/op
+
+WorkloadPilot    1: 16 op, 162337.00 ns, 10.1461 us/op
+WorkloadPilot    2: 32 op, 175877.00 ns, 5.4962 us/op
+WorkloadPilot    3: 64 op, 321140.00 ns, 5.0178 us/op
+WorkloadPilot    4: 128 op, 652273.00 ns, 5.0959 us/op
+WorkloadPilot    5: 256 op, 1185879.00 ns, 4.6323 us/op
+WorkloadPilot    6: 512 op, 2310432.00 ns, 4.5126 us/op
+WorkloadPilot    7: 1024 op, 4576788.00 ns, 4.4695 us/op
+WorkloadPilot    8: 2048 op, 9059540.00 ns, 4.4236 us/op
+WorkloadPilot    9: 4096 op, 18057773.00 ns, 4.4086 us/op
+WorkloadPilot   10: 8192 op, 36469650.00 ns, 4.4519 us/op
+WorkloadPilot   11: 16384 op, 66429897.00 ns, 4.0546 us/op
+WorkloadPilot   12: 32768 op, 128761396.00 ns, 3.9295 us/op
+WorkloadPilot   13: 65536 op, 253265729.00 ns, 3.8645 us/op
+WorkloadPilot   14: 131072 op, 509731094.00 ns, 3.8889 us/op
+
+WorkloadWarmup   1: 131072 op, 505760436.00 ns, 3.8586 us/op
+WorkloadWarmup   2: 131072 op, 510142754.00 ns, 3.8921 us/op
+WorkloadWarmup   3: 131072 op, 505516127.00 ns, 3.8568 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 131072 op, 508710432.00 ns, 3.8812 us/op
+WorkloadActual   2: 131072 op, 505274424.00 ns, 3.8549 us/op
+WorkloadActual   3: 131072 op, 512540595.00 ns, 3.9104 us/op
+WorkloadActual   4: 131072 op, 510079144.00 ns, 3.8916 us/op
+WorkloadActual   5: 131072 op, 519892365.00 ns, 3.9665 us/op
+WorkloadActual   6: 131072 op, 505571434.00 ns, 3.8572 us/op
+WorkloadActual   7: 131072 op, 505866233.00 ns, 3.8595 us/op
+WorkloadActual   8: 131072 op, 506100542.00 ns, 3.8612 us/op
+WorkloadActual   9: 131072 op, 505062878.00 ns, 3.8533 us/op
+WorkloadActual  10: 131072 op, 505074649.00 ns, 3.8534 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 131072 op, 505698212.00 ns, 3.8582 us/op
+WorkloadResult   1: 131072 op, 508710432.00 ns, 3.8812 us/op
+WorkloadResult   2: 131072 op, 505274424.00 ns, 3.8549 us/op
+WorkloadResult   3: 131072 op, 512540595.00 ns, 3.9104 us/op
+WorkloadResult   4: 131072 op, 510079144.00 ns, 3.8916 us/op
+WorkloadResult   5: 131072 op, 505571434.00 ns, 3.8572 us/op
+WorkloadResult   6: 131072 op, 505866233.00 ns, 3.8595 us/op
+WorkloadResult   7: 131072 op, 506100542.00 ns, 3.8612 us/op
+WorkloadResult   8: 131072 op, 505062878.00 ns, 3.8533 us/op
+WorkloadResult   9: 131072 op, 505074649.00 ns, 3.8534 us/op
+// GC:  9 0 0 234881024 131072
+
+// AfterAll
+// Benchmark Process 3730 has exited with code 0.
+
+Mean = 3.869 μs, StdErr = 0.007 μs (0.18%), N = 9, StdDev = 0.020 μs
+Min = 3.853 μs, Q1 = 3.855 μs, Median = 3.859 μs, Q3 = 3.881 μs, Max = 3.910 μs
+IQR = 0.026 μs, LowerFence = 3.816 μs, UpperFence = 3.920 μs
+ConfidenceInterval = [3.835 μs; 3.904 μs] (CI 99.9%), Margin = 0.034 μs (0.89% of Mean)
+Skewness = 0.89, Kurtosis = 2.13, MValue = 2
+
+// ** Remained 13 (92.9 %) benchmark(s) to run. Estimated finish 2026-12-21 20:21 (0h 1m from now) **
+// **************************
+// Benchmark: HMACSignerBenchmarks.Sign_SHA384_SmallPayload: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Security.AntiTampering.Benchmarks-gen.dll --ipcPort 45505 --benchmarkName Encina.Security.AntiTampering.Benchmarks.HMACSignerBenchmarks.Sign_SHA384_SmallPayload --job "IterationCount=10, WarmupCount=3" --diagnoserRunMode 3 --benchmarkId 1 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Security.AntiTampering.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 2294827.00 ns, 2.2948 ms/op
+
+WorkloadPilot    1: 1 op, 60487.00 ns, 60.4870 us/op
+
+WorkloadPilot    1: 16 op, 144961.00 ns, 9.0601 us/op
+WorkloadPilot    2: 32 op, 222569.00 ns, 6.9553 us/op
+WorkloadPilot    3: 64 op, 433571.00 ns, 6.7745 us/op
+WorkloadPilot    4: 128 op, 767172.00 ns, 5.9935 us/op
+WorkloadPilot    5: 256 op, 1236951.00 ns, 4.8318 us/op
+WorkloadPilot    6: 512 op, 2435710.00 ns, 4.7572 us/op
+WorkloadPilot    7: 1024 op, 4836549.00 ns, 4.7232 us/op
+WorkloadPilot    8: 2048 op, 9557146.00 ns, 4.6666 us/op
+WorkloadPilot    9: 4096 op, 19026259.00 ns, 4.6451 us/op
+WorkloadPilot   10: 8192 op, 37954980.00 ns, 4.6332 us/op
+WorkloadPilot   11: 16384 op, 69740059.00 ns, 4.2566 us/op
+WorkloadPilot   12: 32768 op, 135716360.00 ns, 4.1417 us/op
+WorkloadPilot   13: 65536 op, 266523110.00 ns, 4.0668 us/op
+WorkloadPilot   14: 131072 op, 532204015.00 ns, 4.0604 us/op
+
+WorkloadWarmup   1: 131072 op, 533957229.00 ns, 4.0738 us/op
+WorkloadWarmup   2: 131072 op, 535119834.00 ns, 4.0826 us/op
+WorkloadWarmup   3: 131072 op, 538536109.00 ns, 4.1087 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 131072 op, 531070255.00 ns, 4.0517 us/op
+WorkloadActual   2: 131072 op, 538174387.00 ns, 4.1059 us/op
+WorkloadActual   3: 131072 op, 531772184.00 ns, 4.0571 us/op
+WorkloadActual   4: 131072 op, 537637420.00 ns, 4.1018 us/op
+WorkloadActual   5: 131072 op, 534533374.00 ns, 4.0782 us/op
+WorkloadActual   6: 131072 op, 539349568.00 ns, 4.1149 us/op
+WorkloadActual   7: 131072 op, 533083770.00 ns, 4.0671 us/op
+WorkloadActual   8: 131072 op, 532162314.00 ns, 4.0601 us/op
+WorkloadActual   9: 131072 op, 539048080.00 ns, 4.1126 us/op
+WorkloadActual  10: 131072 op, 532042637.00 ns, 4.0592 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 131072 op, 534326004.00 ns, 4.0766 us/op
+WorkloadResult   1: 131072 op, 531070255.00 ns, 4.0517 us/op
+WorkloadResult   2: 131072 op, 538174387.00 ns, 4.1059 us/op
+WorkloadResult   3: 131072 op, 531772184.00 ns, 4.0571 us/op
+WorkloadResult   4: 131072 op, 537637420.00 ns, 4.1018 us/op
+WorkloadResult   5: 131072 op, 534533374.00 ns, 4.0782 us/op
+WorkloadResult   6: 131072 op, 539349568.00 ns, 4.1149 us/op
+WorkloadResult   7: 131072 op, 533083770.00 ns, 4.0671 us/op
+WorkloadResult   8: 131072 op, 532162314.00 ns, 4.0601 us/op
+WorkloadResult   9: 131072 op, 539048080.00 ns, 4.1126 us/op
+WorkloadResult  10: 131072 op, 532042637.00 ns, 4.0592 us/op
+// GC:  9 0 0 242221056 131072
+
+// AfterAll
+// Benchmark Process 3742 has exited with code 0.
+
+Mean = 4.081 μs, StdErr = 0.008 μs (0.20%), N = 10, StdDev = 0.025 μs
+Min = 4.052 μs, Q1 = 4.059 μs, Median = 4.073 μs, Q3 = 4.105 μs, Max = 4.115 μs
+IQR = 0.046 μs, LowerFence = 3.991 μs, UpperFence = 4.173 μs
+ConfidenceInterval = [4.043 μs; 4.119 μs] (CI 99.9%), Margin = 0.038 μs (0.94% of Mean)
+Skewness = 0.23, Kurtosis = 1.09, MValue = 2
+
+// ** Remained 12 (85.7 %) benchmark(s) to run. Estimated finish 2026-12-21 20:21 (0h 1m from now) **
+// **************************
+// Benchmark: HMACSignerBenchmarks.Sign_SHA512_SmallPayload: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Security.AntiTampering.Benchmarks-gen.dll --ipcPort 34567 --benchmarkName Encina.Security.AntiTampering.Benchmarks.HMACSignerBenchmarks.Sign_SHA512_SmallPayload --job "IterationCount=10, WarmupCount=3" --diagnoserRunMode 3 --benchmarkId 2 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Security.AntiTampering.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 2363506.00 ns, 2.3635 ms/op
+
+WorkloadPilot    1: 1 op, 60168.00 ns, 60.1680 us/op
+
+WorkloadPilot    1: 16 op, 206181.00 ns, 12.8863 us/op
+WorkloadPilot    2: 32 op, 247286.00 ns, 7.7277 us/op
+WorkloadPilot    3: 64 op, 404194.00 ns, 6.3155 us/op
+WorkloadPilot    4: 128 op, 808658.00 ns, 6.3176 us/op
+WorkloadPilot    5: 256 op, 1490831.00 ns, 5.8236 us/op
+WorkloadPilot    6: 512 op, 2506913.00 ns, 4.8963 us/op
+WorkloadPilot    7: 1024 op, 5016822.00 ns, 4.8992 us/op
+WorkloadPilot    8: 2048 op, 9778815.00 ns, 4.7748 us/op
+WorkloadPilot    9: 4096 op, 19482031.00 ns, 4.7564 us/op
+WorkloadPilot   10: 8192 op, 38537581.00 ns, 4.7043 us/op
+WorkloadPilot   11: 16384 op, 70141220.00 ns, 4.2811 us/op
+WorkloadPilot   12: 32768 op, 137145108.00 ns, 4.1853 us/op
+WorkloadPilot   13: 65536 op, 270335716.00 ns, 4.1250 us/op
+WorkloadPilot   14: 131072 op, 538801732.00 ns, 4.1107 us/op
+
+WorkloadWarmup   1: 131072 op, 538602367.00 ns, 4.1092 us/op
+WorkloadWarmup   2: 131072 op, 538518587.00 ns, 4.1086 us/op
+WorkloadWarmup   3: 131072 op, 543713910.00 ns, 4.1482 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 131072 op, 536098838.00 ns, 4.0901 us/op
+WorkloadActual   2: 131072 op, 544301040.00 ns, 4.1527 us/op
+WorkloadActual   3: 131072 op, 537915346.00 ns, 4.1040 us/op
+WorkloadActual   4: 131072 op, 542984890.00 ns, 4.1426 us/op
+WorkloadActual   5: 131072 op, 537202397.00 ns, 4.0985 us/op
+WorkloadActual   6: 131072 op, 542794864.00 ns, 4.1412 us/op
+WorkloadActual   7: 131072 op, 537960891.00 ns, 4.1043 us/op
+WorkloadActual   8: 131072 op, 543854399.00 ns, 4.1493 us/op
+WorkloadActual   9: 131072 op, 539605307.00 ns, 4.1169 us/op
+WorkloadActual  10: 131072 op, 567969542.00 ns, 4.3333 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 131072 op, 539915628.00 ns, 4.1192 us/op
+WorkloadResult   1: 131072 op, 536098838.00 ns, 4.0901 us/op
+WorkloadResult   2: 131072 op, 544301040.00 ns, 4.1527 us/op
+WorkloadResult   3: 131072 op, 537915346.00 ns, 4.1040 us/op
+WorkloadResult   4: 131072 op, 542984890.00 ns, 4.1426 us/op
+WorkloadResult   5: 131072 op, 537202397.00 ns, 4.0985 us/op
+WorkloadResult   6: 131072 op, 542794864.00 ns, 4.1412 us/op
+WorkloadResult   7: 131072 op, 537960891.00 ns, 4.1043 us/op
+WorkloadResult   8: 131072 op, 543854399.00 ns, 4.1493 us/op
+WorkloadResult   9: 131072 op, 539605307.00 ns, 4.1169 us/op
+// GC:  9 0 0 250609664 131072
+
+// AfterAll
+// Benchmark Process 3753 has exited with code 0.
+
+Mean = 4.122 μs, StdErr = 0.008 μs (0.20%), N = 9, StdDev = 0.024 μs
+Min = 4.090 μs, Q1 = 4.104 μs, Median = 4.117 μs, Q3 = 4.143 μs, Max = 4.153 μs
+IQR = 0.039 μs, LowerFence = 4.046 μs, UpperFence = 4.201 μs
+ConfidenceInterval = [4.081 μs; 4.163 μs] (CI 99.9%), Margin = 0.041 μs (0.99% of Mean)
+Skewness = 0.04, Kurtosis = 1.06, MValue = 2
+
+// ** Remained 11 (78.6 %) benchmark(s) to run. Estimated finish 2026-12-21 20:21 (0h 1m from now) **
+// **************************
+// Benchmark: HMACSignerBenchmarks.Sign_SHA256_MediumPayload: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Security.AntiTampering.Benchmarks-gen.dll --ipcPort 44669 --benchmarkName Encina.Security.AntiTampering.Benchmarks.HMACSignerBenchmarks.Sign_SHA256_MediumPayload --job ShortRun --diagnoserRunMode 3 --benchmarkId 3 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Security.AntiTampering.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 2226796.00 ns, 2.2268 ms/op
+
+WorkloadPilot    1: 1 op, 53613.00 ns, 53.6130 us/op
+
+WorkloadPilot    1: 16 op, 123921.00 ns, 7.7451 us/op
+WorkloadPilot    2: 32 op, 176125.00 ns, 5.5039 us/op
+WorkloadPilot    3: 64 op, 339733.00 ns, 5.3083 us/op
+WorkloadPilot    4: 128 op, 609792.00 ns, 4.7640 us/op
+WorkloadPilot    5: 256 op, 1174147.00 ns, 4.5865 us/op
+WorkloadPilot    6: 512 op, 2318510.00 ns, 4.5283 us/op
+WorkloadPilot    7: 1024 op, 4615532.00 ns, 4.5074 us/op
+WorkloadPilot    8: 2048 op, 9198016.00 ns, 4.4912 us/op
+WorkloadPilot    9: 4096 op, 18296503.00 ns, 4.4669 us/op
+WorkloadPilot   10: 8192 op, 36475013.00 ns, 4.4525 us/op
+WorkloadPilot   11: 16384 op, 68502098.00 ns, 4.1810 us/op
+WorkloadPilot   12: 32768 op, 127241230.00 ns, 3.8831 us/op
+WorkloadPilot   13: 65536 op, 255669235.00 ns, 3.9012 us/op
+WorkloadPilot   14: 131072 op, 509657953.00 ns, 3.8884 us/op
+
+WorkloadWarmup   1: 131072 op, 508786494.00 ns, 3.8817 us/op
+WorkloadWarmup   2: 131072 op, 511460351.00 ns, 3.9021 us/op
+WorkloadWarmup   3: 131072 op, 508033546.00 ns, 3.8760 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 131072 op, 508769136.00 ns, 3.8816 us/op
+WorkloadActual   2: 131072 op, 508596138.00 ns, 3.8803 us/op
+WorkloadActual   3: 131072 op, 509633662.00 ns, 3.8882 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 131072 op, 509744414.00 ns, 3.8890 us/op
+WorkloadResult   1: 131072 op, 508769136.00 ns, 3.8816 us/op
+WorkloadResult   2: 131072 op, 508596138.00 ns, 3.8803 us/op
+WorkloadResult   3: 131072 op, 509633662.00 ns, 3.8882 us/op
+// GC:  9 0 0 234881024 131072
+
+// AfterAll
+// Benchmark Process 3769 has exited with code 0.
+
+Mean = 3.883 μs, StdErr = 0.002 μs (0.06%), N = 3, StdDev = 0.004 μs
+Min = 3.880 μs, Q1 = 3.881 μs, Median = 3.882 μs, Q3 = 3.885 μs, Max = 3.888 μs
+IQR = 0.004 μs, LowerFence = 3.875 μs, UpperFence = 3.891 μs
+ConfidenceInterval = [3.806 μs; 3.961 μs] (CI 99.9%), Margin = 0.077 μs (1.99% of Mean)
+Skewness = 0.34, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 10 (71.4 %) benchmark(s) to run. Estimated finish 2026-12-21 20:20 (0h 1m from now) **
+// **************************
+// Benchmark: HMACSignerBenchmarks.Sign_SHA384_SmallPayload: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Security.AntiTampering.Benchmarks-gen.dll --ipcPort 37457 --benchmarkName Encina.Security.AntiTampering.Benchmarks.HMACSignerBenchmarks.Sign_SHA384_SmallPayload --job ShortRun --diagnoserRunMode 3 --benchmarkId 4 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Security.AntiTampering.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 2394011.00 ns, 2.3940 ms/op
+
+WorkloadPilot    1: 1 op, 61299.00 ns, 61.2990 us/op
+
+WorkloadPilot    1: 16 op, 202220.00 ns, 12.6388 us/op
+WorkloadPilot    2: 32 op, 189329.00 ns, 5.9165 us/op
+WorkloadPilot    3: 64 op, 335405.00 ns, 5.2407 us/op
+WorkloadPilot    4: 128 op, 669052.00 ns, 5.2270 us/op
+WorkloadPilot    5: 256 op, 1246735.00 ns, 4.8701 us/op
+WorkloadPilot    6: 512 op, 2436245.00 ns, 4.7583 us/op
+WorkloadPilot    7: 1024 op, 4884162.00 ns, 4.7697 us/op
+WorkloadPilot    8: 2048 op, 10372259.00 ns, 5.0646 us/op
+WorkloadPilot    9: 4096 op, 19192044.00 ns, 4.6856 us/op
+WorkloadPilot   10: 8192 op, 38154613.00 ns, 4.6575 us/op
+WorkloadPilot   11: 16384 op, 71882183.00 ns, 4.3873 us/op
+WorkloadPilot   12: 32768 op, 134992930.00 ns, 4.1197 us/op
+WorkloadPilot   13: 65536 op, 268591499.00 ns, 4.0984 us/op
+WorkloadPilot   14: 131072 op, 543979514.00 ns, 4.1502 us/op
+
+WorkloadWarmup   1: 131072 op, 538190802.00 ns, 4.1061 us/op
+WorkloadWarmup   2: 131072 op, 544339362.00 ns, 4.1530 us/op
+WorkloadWarmup   3: 131072 op, 541871945.00 ns, 4.1342 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 131072 op, 542359687.00 ns, 4.1379 us/op
+WorkloadActual   2: 131072 op, 555689335.00 ns, 4.2396 us/op
+WorkloadActual   3: 131072 op, 538152408.00 ns, 4.1058 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 131072 op, 543867122.00 ns, 4.1494 us/op
+WorkloadResult   1: 131072 op, 542359687.00 ns, 4.1379 us/op
+WorkloadResult   2: 131072 op, 555689335.00 ns, 4.2396 us/op
+WorkloadResult   3: 131072 op, 538152408.00 ns, 4.1058 us/op
+// GC:  9 0 0 242221056 131072
+
+// AfterAll
+// Benchmark Process 3780 has exited with code 0.
+
+Mean = 4.161 μs, StdErr = 0.040 μs (0.97%), N = 3, StdDev = 0.070 μs
+Min = 4.106 μs, Q1 = 4.122 μs, Median = 4.138 μs, Q3 = 4.189 μs, Max = 4.240 μs
+IQR = 0.067 μs, LowerFence = 4.021 μs, UpperFence = 4.289 μs
+ConfidenceInterval = [2.887 μs; 5.435 μs] (CI 99.9%), Margin = 1.274 μs (30.62% of Mean)
+Skewness = 0.3, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 9 (64.3 %) benchmark(s) to run. Estimated finish 2026-12-21 20:20 (0h 1m from now) **
+// **************************
+// Benchmark: HMACSignerBenchmarks.Sign_SHA512_SmallPayload: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Security.AntiTampering.Benchmarks-gen.dll --ipcPort 33489 --benchmarkName Encina.Security.AntiTampering.Benchmarks.HMACSignerBenchmarks.Sign_SHA512_SmallPayload --job ShortRun --diagnoserRunMode 3 --benchmarkId 5 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Security.AntiTampering.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 2355271.00 ns, 2.3553 ms/op
+
+WorkloadPilot    1: 1 op, 61708.00 ns, 61.7080 us/op
+
+WorkloadPilot    1: 16 op, 193971.00 ns, 12.1232 us/op
+WorkloadPilot    2: 32 op, 229490.00 ns, 7.1716 us/op
+WorkloadPilot    3: 64 op, 449325.00 ns, 7.0207 us/op
+WorkloadPilot    4: 128 op, 665043.00 ns, 5.1956 us/op
+WorkloadPilot    5: 256 op, 1235732.00 ns, 4.8271 us/op
+WorkloadPilot    6: 512 op, 2482030.00 ns, 4.8477 us/op
+WorkloadPilot    7: 1024 op, 4858780.00 ns, 4.7449 us/op
+WorkloadPilot    8: 2048 op, 9768709.00 ns, 4.7699 us/op
+WorkloadPilot    9: 4096 op, 19259302.00 ns, 4.7020 us/op
+WorkloadPilot   10: 8192 op, 38595937.00 ns, 4.7114 us/op
+WorkloadPilot   11: 16384 op, 71642629.00 ns, 4.3727 us/op
+WorkloadPilot   12: 32768 op, 134436629.00 ns, 4.1027 us/op
+WorkloadPilot   13: 65536 op, 270075388.00 ns, 4.1210 us/op
+WorkloadPilot   14: 131072 op, 538052036.00 ns, 4.1050 us/op
+
+WorkloadWarmup   1: 131072 op, 543191522.00 ns, 4.1442 us/op
+WorkloadWarmup   2: 131072 op, 537274403.00 ns, 4.0991 us/op
+WorkloadWarmup   3: 131072 op, 543113978.00 ns, 4.1436 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 131072 op, 536732581.00 ns, 4.0949 us/op
+WorkloadActual   2: 131072 op, 538403032.00 ns, 4.1077 us/op
+WorkloadActual   3: 131072 op, 536391118.00 ns, 4.0923 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 131072 op, 544082772.00 ns, 4.1510 us/op
+WorkloadResult   1: 131072 op, 536732581.00 ns, 4.0949 us/op
+WorkloadResult   2: 131072 op, 538403032.00 ns, 4.1077 us/op
+WorkloadResult   3: 131072 op, 536391118.00 ns, 4.0923 us/op
+// GC:  9 0 0 250609664 131072
+
+// AfterAll
+// Benchmark Process 3792 has exited with code 0.
+
+Mean = 4.098 μs, StdErr = 0.005 μs (0.12%), N = 3, StdDev = 0.008 μs
+Min = 4.092 μs, Q1 = 4.094 μs, Median = 4.095 μs, Q3 = 4.101 μs, Max = 4.108 μs
+IQR = 0.008 μs, LowerFence = 4.082 μs, UpperFence = 4.113 μs
+ConfidenceInterval = [3.948 μs; 4.248 μs] (CI 99.9%), Margin = 0.150 μs (3.66% of Mean)
+Skewness = 0.34, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 8 (57.1 %) benchmark(s) to run. Estimated finish 2026-12-21 20:20 (0h 0m from now) **
+// **************************
+// Benchmark: HMACSignerBenchmarks.Sign_SHA256_LargePayload: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Security.AntiTampering.Benchmarks-gen.dll --ipcPort 43241 --benchmarkName Encina.Security.AntiTampering.Benchmarks.HMACSignerBenchmarks.Sign_SHA256_LargePayload --job "IterationCount=10, WarmupCount=3" --diagnoserRunMode 3 --benchmarkId 6 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Security.AntiTampering.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 2305208.00 ns, 2.3052 ms/op
+
+WorkloadPilot    1: 1 op, 106580.00 ns, 106.5800 us/op
+
+WorkloadPilot    1: 16 op, 963457.00 ns, 60.2161 us/op
+WorkloadPilot    2: 32 op, 1820497.00 ns, 56.8905 us/op
+WorkloadPilot    3: 64 op, 3632227.00 ns, 56.7535 us/op
+WorkloadPilot    4: 128 op, 7099802.00 ns, 55.4672 us/op
+WorkloadPilot    5: 256 op, 15461589.00 ns, 60.3968 us/op
+WorkloadPilot    6: 512 op, 31720531.00 ns, 61.9542 us/op
+WorkloadPilot    7: 1024 op, 62264797.00 ns, 60.8055 us/op
+WorkloadPilot    8: 2048 op, 112360495.00 ns, 54.8635 us/op
+WorkloadPilot    9: 4096 op, 228591062.00 ns, 55.8084 us/op
+WorkloadPilot   10: 8192 op, 450864970.00 ns, 55.0372 us/op
+WorkloadPilot   11: 16384 op, 892619458.00 ns, 54.4812 us/op
+
+WorkloadWarmup   1: 16384 op, 887978866.00 ns, 54.1979 us/op
+WorkloadWarmup   2: 16384 op, 886531343.00 ns, 54.1096 us/op
+WorkloadWarmup   3: 16384 op, 885949838.00 ns, 54.0741 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 16384 op, 886122347.00 ns, 54.0846 us/op
+WorkloadActual   2: 16384 op, 887303641.00 ns, 54.1567 us/op
+WorkloadActual   3: 16384 op, 885477999.00 ns, 54.0453 us/op
+WorkloadActual   4: 16384 op, 885394169.00 ns, 54.0402 us/op
+WorkloadActual   5: 16384 op, 885456118.00 ns, 54.0440 us/op
+WorkloadActual   6: 16384 op, 897615682.00 ns, 54.7861 us/op
+WorkloadActual   7: 16384 op, 888950194.00 ns, 54.2572 us/op
+WorkloadActual   8: 16384 op, 888488867.00 ns, 54.2291 us/op
+WorkloadActual   9: 16384 op, 886836495.00 ns, 54.1282 us/op
+WorkloadActual  10: 16384 op, 887244218.00 ns, 54.1531 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 16384 op, 885426508.00 ns, 54.0421 us/op
+WorkloadResult   1: 16384 op, 886122347.00 ns, 54.0846 us/op
+WorkloadResult   2: 16384 op, 887303641.00 ns, 54.1567 us/op
+WorkloadResult   3: 16384 op, 885477999.00 ns, 54.0453 us/op
+WorkloadResult   4: 16384 op, 885394169.00 ns, 54.0402 us/op
+WorkloadResult   5: 16384 op, 885456118.00 ns, 54.0440 us/op
+WorkloadResult   6: 16384 op, 888950194.00 ns, 54.2572 us/op
+WorkloadResult   7: 16384 op, 888488867.00 ns, 54.2291 us/op
+WorkloadResult   8: 16384 op, 886836495.00 ns, 54.1282 us/op
+WorkloadResult   9: 16384 op, 887244218.00 ns, 54.1531 us/op
+// GC:  1 0 0 29360128 16384
+
+// AfterAll
+// Benchmark Process 3802 has exited with code 0.
+
+Mean = 54.126 μs, StdErr = 0.027 μs (0.05%), N = 9, StdDev = 0.081 μs
+Min = 54.040 μs, Q1 = 54.045 μs, Median = 54.128 μs, Q3 = 54.157 μs, Max = 54.257 μs
+IQR = 0.111 μs, LowerFence = 53.878 μs, UpperFence = 54.324 μs
+ConfidenceInterval = [53.991 μs; 54.262 μs] (CI 99.9%), Margin = 0.135 μs (0.25% of Mean)
+Skewness = 0.33, Kurtosis = 1.46, MValue = 2
+
+// ** Remained 7 (50.0 %) benchmark(s) to run. Estimated finish 2026-12-21 20:20 (0h 0m from now) **
+// **************************
+// Benchmark: HMACSignerBenchmarks.Sign_SHA256_LargePayload: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Security.AntiTampering.Benchmarks-gen.dll --ipcPort 43617 --benchmarkName Encina.Security.AntiTampering.Benchmarks.HMACSignerBenchmarks.Sign_SHA256_LargePayload --job ShortRun --diagnoserRunMode 3 --benchmarkId 7 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Security.AntiTampering.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 2320648.00 ns, 2.3206 ms/op
+
+WorkloadPilot    1: 1 op, 116973.00 ns, 116.9730 us/op
+
+WorkloadPilot    1: 16 op, 1013918.00 ns, 63.3699 us/op
+WorkloadPilot    2: 32 op, 2206146.00 ns, 68.9421 us/op
+WorkloadPilot    3: 64 op, 3825575.00 ns, 59.7746 us/op
+WorkloadPilot    4: 128 op, 7151461.00 ns, 55.8708 us/op
+WorkloadPilot    5: 256 op, 14069017.00 ns, 54.9571 us/op
+WorkloadPilot    6: 512 op, 28126618.00 ns, 54.9348 us/op
+WorkloadPilot    7: 1024 op, 56354902.00 ns, 55.0341 us/op
+WorkloadPilot    8: 2048 op, 112119591.00 ns, 54.7459 us/op
+WorkloadPilot    9: 4096 op, 224120399.00 ns, 54.7169 us/op
+WorkloadPilot   10: 8192 op, 448533570.00 ns, 54.7526 us/op
+WorkloadPilot   11: 16384 op, 891565012.00 ns, 54.4168 us/op
+
+WorkloadWarmup   1: 16384 op, 886516056.00 ns, 54.1086 us/op
+WorkloadWarmup   2: 16384 op, 889350764.00 ns, 54.2817 us/op
+WorkloadWarmup   3: 16384 op, 887694545.00 ns, 54.1806 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 16384 op, 888979999.00 ns, 54.2590 us/op
+WorkloadActual   2: 16384 op, 888507969.00 ns, 54.2302 us/op
+WorkloadActual   3: 16384 op, 885756778.00 ns, 54.0623 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 16384 op, 886306110.00 ns, 54.0958 us/op
+WorkloadResult   1: 16384 op, 888979999.00 ns, 54.2590 us/op
+WorkloadResult   2: 16384 op, 888507969.00 ns, 54.2302 us/op
+WorkloadResult   3: 16384 op, 885756778.00 ns, 54.0623 us/op
+// GC:  1 0 0 29360128 16384
+
+// AfterAll
+// Benchmark Process 3819 has exited with code 0.
+
+Mean = 54.184 μs, StdErr = 0.061 μs (0.11%), N = 3, StdDev = 0.106 μs
+Min = 54.062 μs, Q1 = 54.146 μs, Median = 54.230 μs, Q3 = 54.245 μs, Max = 54.259 μs
+IQR = 0.098 μs, LowerFence = 53.999 μs, UpperFence = 54.392 μs
+ConfidenceInterval = [52.246 μs; 56.122 μs] (CI 99.9%), Margin = 1.938 μs (3.58% of Mean)
+Skewness = -0.35, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 6 (42.9 %) benchmark(s) to run. Estimated finish 2026-12-21 20:20 (0h 0m from now) **
+// **************************
+// Benchmark: HMACSignerBenchmarks.Sign_SHA256_SmallPayload: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Security.AntiTampering.Benchmarks-gen.dll --ipcPort 33865 --benchmarkName Encina.Security.AntiTampering.Benchmarks.HMACSignerBenchmarks.Sign_SHA256_SmallPayload --job "IterationCount=10, WarmupCount=3" --diagnoserRunMode 3 --benchmarkId 8 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Security.AntiTampering.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 2294973.00 ns, 2.2950 ms/op
+
+WorkloadPilot    1: 1 op, 55640.00 ns, 55.6400 us/op
+
+WorkloadPilot    1: 16 op, 120342.00 ns, 7.5214 us/op
+WorkloadPilot    2: 32 op, 161523.00 ns, 5.0476 us/op
+WorkloadPilot    3: 64 op, 282902.00 ns, 4.4203 us/op
+WorkloadPilot    4: 128 op, 557297.00 ns, 4.3539 us/op
+WorkloadPilot    5: 256 op, 978536.00 ns, 3.8224 us/op
+WorkloadPilot    6: 512 op, 1958780.00 ns, 3.8257 us/op
+WorkloadPilot    7: 1024 op, 5608651.00 ns, 5.4772 us/op
+WorkloadPilot    8: 2048 op, 7698632.00 ns, 3.7591 us/op
+WorkloadPilot    9: 4096 op, 15148679.00 ns, 3.6984 us/op
+WorkloadPilot   10: 8192 op, 30206992.00 ns, 3.6874 us/op
+WorkloadPilot   11: 16384 op, 54513310.00 ns, 3.3272 us/op
+WorkloadPilot   12: 32768 op, 105096176.00 ns, 3.2073 us/op
+WorkloadPilot   13: 65536 op, 205977978.00 ns, 3.1430 us/op
+WorkloadPilot   14: 131072 op, 409689047.00 ns, 3.1257 us/op
+WorkloadPilot   15: 262144 op, 826351369.00 ns, 3.1523 us/op
+
+WorkloadWarmup   1: 262144 op, 821531156.00 ns, 3.1339 us/op
+WorkloadWarmup   2: 262144 op, 824464138.00 ns, 3.1451 us/op
+WorkloadWarmup   3: 262144 op, 817882315.00 ns, 3.1200 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 262144 op, 816234724.00 ns, 3.1137 us/op
+WorkloadActual   2: 262144 op, 817603437.00 ns, 3.1189 us/op
+WorkloadActual   3: 262144 op, 817753752.00 ns, 3.1195 us/op
+WorkloadActual   4: 262144 op, 820929925.00 ns, 3.1316 us/op
+WorkloadActual   5: 262144 op, 818389398.00 ns, 3.1219 us/op
+WorkloadActual   6: 262144 op, 828067815.00 ns, 3.1588 us/op
+WorkloadActual   7: 262144 op, 816234198.00 ns, 3.1137 us/op
+WorkloadActual   8: 262144 op, 822540230.00 ns, 3.1377 us/op
+WorkloadActual   9: 262144 op, 820226446.00 ns, 3.1289 us/op
+WorkloadActual  10: 262144 op, 832198694.00 ns, 3.1746 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 262144 op, 825858100.00 ns, 3.1504 us/op
+WorkloadResult   1: 262144 op, 816234724.00 ns, 3.1137 us/op
+WorkloadResult   2: 262144 op, 817603437.00 ns, 3.1189 us/op
+WorkloadResult   3: 262144 op, 817753752.00 ns, 3.1195 us/op
+WorkloadResult   4: 262144 op, 820929925.00 ns, 3.1316 us/op
+WorkloadResult   5: 262144 op, 818389398.00 ns, 3.1219 us/op
+WorkloadResult   6: 262144 op, 828067815.00 ns, 3.1588 us/op
+WorkloadResult   7: 262144 op, 816234198.00 ns, 3.1137 us/op
+WorkloadResult   8: 262144 op, 822540230.00 ns, 3.1377 us/op
+WorkloadResult   9: 262144 op, 820226446.00 ns, 3.1289 us/op
+// GC:  18 0 0 469762048 262144
+
+// AfterAll
+// Benchmark Process 3836 has exited with code 0.
+
+Mean = 3.127 μs, StdErr = 0.005 μs (0.15%), N = 9, StdDev = 0.014 μs
+Min = 3.114 μs, Q1 = 3.119 μs, Median = 3.122 μs, Q3 = 3.132 μs, Max = 3.159 μs
+IQR = 0.013 μs, LowerFence = 3.100 μs, UpperFence = 3.151 μs
+ConfidenceInterval = [3.103 μs; 3.151 μs] (CI 99.9%), Margin = 0.024 μs (0.77% of Mean)
+Skewness = 1, Kurtosis = 2.83, MValue = 2
+
+// ** Remained 5 (35.7 %) benchmark(s) to run. Estimated finish 2026-12-21 20:21 (0h 0m from now) **
+// **************************
+// Benchmark: HMACSignerBenchmarks.Sign_SHA256_SmallPayload: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Security.AntiTampering.Benchmarks-gen.dll --ipcPort 33095 --benchmarkName Encina.Security.AntiTampering.Benchmarks.HMACSignerBenchmarks.Sign_SHA256_SmallPayload --job ShortRun --diagnoserRunMode 3 --benchmarkId 9 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Security.AntiTampering.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 2248128.00 ns, 2.2481 ms/op
+
+WorkloadPilot    1: 1 op, 60327.00 ns, 60.3270 us/op
+
+WorkloadPilot    1: 16 op, 149102.00 ns, 9.3189 us/op
+WorkloadPilot    2: 32 op, 152561.00 ns, 4.7675 us/op
+WorkloadPilot    3: 64 op, 275998.00 ns, 4.3125 us/op
+WorkloadPilot    4: 128 op, 532093.00 ns, 4.1570 us/op
+WorkloadPilot    5: 256 op, 995760.00 ns, 3.8897 us/op
+WorkloadPilot    6: 512 op, 1966647.00 ns, 3.8411 us/op
+WorkloadPilot    7: 1024 op, 3860677.00 ns, 3.7702 us/op
+WorkloadPilot    8: 2048 op, 7700743.00 ns, 3.7601 us/op
+WorkloadPilot    9: 4096 op, 15338509.00 ns, 3.7448 us/op
+WorkloadPilot   10: 8192 op, 30391872.00 ns, 3.7099 us/op
+WorkloadPilot   11: 16384 op, 56404156.00 ns, 3.4426 us/op
+WorkloadPilot   12: 32768 op, 109134838.00 ns, 3.3305 us/op
+WorkloadPilot   13: 65536 op, 206207895.00 ns, 3.1465 us/op
+WorkloadPilot   14: 131072 op, 411449740.00 ns, 3.1391 us/op
+WorkloadPilot   15: 262144 op, 829517209.00 ns, 3.1644 us/op
+
+WorkloadWarmup   1: 262144 op, 822748237.00 ns, 3.1385 us/op
+WorkloadWarmup   2: 262144 op, 823371366.00 ns, 3.1409 us/op
+WorkloadWarmup   3: 262144 op, 821573590.00 ns, 3.1341 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 262144 op, 835618253.00 ns, 3.1876 us/op
+WorkloadActual   2: 262144 op, 822480217.00 ns, 3.1375 us/op
+WorkloadActual   3: 262144 op, 824205344.00 ns, 3.1441 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 262144 op, 844367710.00 ns, 3.2210 us/op
+WorkloadResult   1: 262144 op, 835618253.00 ns, 3.1876 us/op
+WorkloadResult   2: 262144 op, 822480217.00 ns, 3.1375 us/op
+WorkloadResult   3: 262144 op, 824205344.00 ns, 3.1441 us/op
+// GC:  18 0 0 469762048 262144
+
+// AfterAll
+// Benchmark Process 3847 has exited with code 0.
+
+Mean = 3.156 μs, StdErr = 0.016 μs (0.50%), N = 3, StdDev = 0.027 μs
+Min = 3.138 μs, Q1 = 3.141 μs, Median = 3.144 μs, Q3 = 3.166 μs, Max = 3.188 μs
+IQR = 0.025 μs, LowerFence = 3.103 μs, UpperFence = 3.203 μs
+ConfidenceInterval = [2.660 μs; 3.653 μs] (CI 99.9%), Margin = 0.497 μs (15.74% of Mean)
+Skewness = 0.36, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 4 (28.6 %) benchmark(s) to run. Estimated finish 2026-12-21 20:21 (0h 0m from now) **
+// **************************
+// Benchmark: HMACSignerBenchmarks.SignAndVerify_Roundtrip: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Security.AntiTampering.Benchmarks-gen.dll --ipcPort 36837 --benchmarkName Encina.Security.AntiTampering.Benchmarks.HMACSignerBenchmarks.SignAndVerify_Roundtrip --job "IterationCount=10, WarmupCount=3" --diagnoserRunMode 3 --benchmarkId 10 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Security.AntiTampering.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 12061106.00 ns, 12.0611 ms/op
+
+WorkloadPilot    1: 1 op, 62966.00 ns, 62.9660 us/op
+
+WorkloadPilot    1: 16 op, 233615.00 ns, 14.6009 us/op
+WorkloadPilot    2: 32 op, 314921.00 ns, 9.8413 us/op
+WorkloadPilot    3: 64 op, 571789.00 ns, 8.9342 us/op
+WorkloadPilot    4: 128 op, 1023258.00 ns, 7.9942 us/op
+WorkloadPilot    5: 256 op, 1993941.00 ns, 7.7888 us/op
+WorkloadPilot    6: 512 op, 4019851.00 ns, 7.8513 us/op
+WorkloadPilot    7: 1024 op, 11237187.00 ns, 10.9738 us/op
+WorkloadPilot    8: 2048 op, 23571502.00 ns, 11.5095 us/op
+WorkloadPilot    9: 4096 op, 47779585.00 ns, 11.6649 us/op
+WorkloadPilot   10: 8192 op, 66079856.00 ns, 8.0664 us/op
+WorkloadPilot   11: 16384 op, 108081479.00 ns, 6.5968 us/op
+WorkloadPilot   12: 32768 op, 226194083.00 ns, 6.9029 us/op
+WorkloadPilot   13: 65536 op, 434247540.00 ns, 6.6261 us/op
+WorkloadPilot   14: 131072 op, 868391641.00 ns, 6.6253 us/op
+
+WorkloadWarmup   1: 131072 op, 864438539.00 ns, 6.5951 us/op
+WorkloadWarmup   2: 131072 op, 865956745.00 ns, 6.6067 us/op
+WorkloadWarmup   3: 131072 op, 862153739.00 ns, 6.5777 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 131072 op, 862845742.00 ns, 6.5830 us/op
+WorkloadActual   2: 131072 op, 864510815.00 ns, 6.5957 us/op
+WorkloadActual   3: 131072 op, 867380859.00 ns, 6.6176 us/op
+WorkloadActual   4: 131072 op, 861846476.00 ns, 6.5754 us/op
+WorkloadActual   5: 131072 op, 874047931.00 ns, 6.6685 us/op
+WorkloadActual   6: 131072 op, 863488957.00 ns, 6.5879 us/op
+WorkloadActual   7: 131072 op, 863029529.00 ns, 6.5844 us/op
+WorkloadActual   8: 131072 op, 863261845.00 ns, 6.5862 us/op
+WorkloadActual   9: 131072 op, 861109546.00 ns, 6.5697 us/op
+WorkloadActual  10: 131072 op, 863123486.00 ns, 6.5851 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 131072 op, 861445048.00 ns, 6.5723 us/op
+WorkloadResult   1: 131072 op, 862845742.00 ns, 6.5830 us/op
+WorkloadResult   2: 131072 op, 864510815.00 ns, 6.5957 us/op
+WorkloadResult   3: 131072 op, 861846476.00 ns, 6.5754 us/op
+WorkloadResult   4: 131072 op, 863488957.00 ns, 6.5879 us/op
+WorkloadResult   5: 131072 op, 863029529.00 ns, 6.5844 us/op
+WorkloadResult   6: 131072 op, 863261845.00 ns, 6.5862 us/op
+WorkloadResult   7: 131072 op, 861109546.00 ns, 6.5697 us/op
+WorkloadResult   8: 131072 op, 863123486.00 ns, 6.5851 us/op
+// GC:  18 0 0 466616320 131072
+
+// AfterAll
+// Benchmark Process 3863 has exited with code 0.
+
+Mean = 6.583 μs, StdErr = 0.003 μs (0.04%), N = 8, StdDev = 0.008 μs
+Min = 6.570 μs, Q1 = 6.581 μs, Median = 6.585 μs, Q3 = 6.587 μs, Max = 6.596 μs
+IQR = 0.006 μs, LowerFence = 6.573 μs, UpperFence = 6.595 μs
+ConfidenceInterval = [6.568 μs; 6.598 μs] (CI 99.9%), Margin = 0.015 μs (0.23% of Mean)
+Skewness = -0.29, Kurtosis = 2.03, MValue = 2
+
+// ** Remained 3 (21.4 %) benchmark(s) to run. Estimated finish 2026-12-21 20:21 (0h 0m from now) **
+// **************************
+// Benchmark: HMACSignerBenchmarks.SignAndVerify_Roundtrip: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Security.AntiTampering.Benchmarks-gen.dll --ipcPort 35103 --benchmarkName Encina.Security.AntiTampering.Benchmarks.HMACSignerBenchmarks.SignAndVerify_Roundtrip --job ShortRun --diagnoserRunMode 3 --benchmarkId 11 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Security.AntiTampering.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 11842471.00 ns, 11.8425 ms/op
+
+WorkloadPilot    1: 1 op, 67734.00 ns, 67.7340 us/op
+
+WorkloadPilot    1: 16 op, 253859.00 ns, 15.8662 us/op
+WorkloadPilot    2: 32 op, 303492.00 ns, 9.4841 us/op
+WorkloadPilot    3: 64 op, 584640.00 ns, 9.1350 us/op
+WorkloadPilot    4: 128 op, 1082416.00 ns, 8.4564 us/op
+WorkloadPilot    5: 256 op, 2024059.00 ns, 7.9065 us/op
+WorkloadPilot    6: 512 op, 4027660.00 ns, 7.8665 us/op
+WorkloadPilot    7: 1024 op, 8252545.00 ns, 8.0591 us/op
+WorkloadPilot    8: 2048 op, 16225249.00 ns, 7.9225 us/op
+WorkloadPilot    9: 4096 op, 31781672.00 ns, 7.7592 us/op
+WorkloadPilot   10: 8192 op, 59292795.00 ns, 7.2379 us/op
+WorkloadPilot   11: 16384 op, 114955743.00 ns, 7.0163 us/op
+WorkloadPilot   12: 32768 op, 217787489.00 ns, 6.6463 us/op
+WorkloadPilot   13: 65536 op, 433544707.00 ns, 6.6154 us/op
+WorkloadPilot   14: 131072 op, 874843525.00 ns, 6.6745 us/op
+
+WorkloadWarmup   1: 131072 op, 874276790.00 ns, 6.6702 us/op
+WorkloadWarmup   2: 131072 op, 876349822.00 ns, 6.6860 us/op
+WorkloadWarmup   3: 131072 op, 869263335.00 ns, 6.6320 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 131072 op, 868275231.00 ns, 6.6244 us/op
+WorkloadActual   2: 131072 op, 869038649.00 ns, 6.6302 us/op
+WorkloadActual   3: 131072 op, 865373910.00 ns, 6.6023 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 131072 op, 870647541.00 ns, 6.6425 us/op
+WorkloadResult   1: 131072 op, 868275231.00 ns, 6.6244 us/op
+WorkloadResult   2: 131072 op, 869038649.00 ns, 6.6302 us/op
+WorkloadResult   3: 131072 op, 865373910.00 ns, 6.6023 us/op
+// GC:  18 0 0 466616320 131072
+
+// AfterAll
+// Benchmark Process 3875 has exited with code 0.
+
+Mean = 6.619 μs, StdErr = 0.009 μs (0.13%), N = 3, StdDev = 0.015 μs
+Min = 6.602 μs, Q1 = 6.613 μs, Median = 6.624 μs, Q3 = 6.627 μs, Max = 6.630 μs
+IQR = 0.014 μs, LowerFence = 6.592 μs, UpperFence = 6.648 μs
+ConfidenceInterval = [6.350 μs; 6.888 μs] (CI 99.9%), Margin = 0.269 μs (4.07% of Mean)
+Skewness = -0.32, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 2 (14.3 %) benchmark(s) to run. Estimated finish 2026-12-21 20:21 (0h 0m from now) **
+// **************************
+// Benchmark: HMACSignerBenchmarks.Verify_SHA256_SmallPayload: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Security.AntiTampering.Benchmarks-gen.dll --ipcPort 40301 --benchmarkName Encina.Security.AntiTampering.Benchmarks.HMACSignerBenchmarks.Verify_SHA256_SmallPayload --job "IterationCount=10, WarmupCount=3" --diagnoserRunMode 3 --benchmarkId 12 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Security.AntiTampering.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 10561465.00 ns, 10.5615 ms/op
+
+WorkloadPilot    1: 1 op, 56395.00 ns, 56.3950 us/op
+
+WorkloadPilot    1: 16 op, 128439.00 ns, 8.0274 us/op
+WorkloadPilot    2: 32 op, 190045.00 ns, 5.9389 us/op
+WorkloadPilot    3: 64 op, 332161.00 ns, 5.1900 us/op
+WorkloadPilot    4: 128 op, 584992.00 ns, 4.5703 us/op
+WorkloadPilot    5: 256 op, 1084622.00 ns, 4.2368 us/op
+WorkloadPilot    6: 512 op, 2127757.00 ns, 4.1558 us/op
+WorkloadPilot    7: 1024 op, 4183481.00 ns, 4.0854 us/op
+WorkloadPilot    8: 2048 op, 8352081.00 ns, 4.0782 us/op
+WorkloadPilot    9: 4096 op, 16734564.00 ns, 4.0856 us/op
+WorkloadPilot   10: 8192 op, 33143355.00 ns, 4.0458 us/op
+WorkloadPilot   11: 16384 op, 67368142.00 ns, 4.1118 us/op
+WorkloadPilot   12: 32768 op, 119342544.00 ns, 3.6420 us/op
+WorkloadPilot   13: 65536 op, 226760124.00 ns, 3.4601 us/op
+WorkloadPilot   14: 131072 op, 454018068.00 ns, 3.4639 us/op
+WorkloadPilot   15: 262144 op, 925132790.00 ns, 3.5291 us/op
+
+WorkloadWarmup   1: 262144 op, 913109856.00 ns, 3.4832 us/op
+WorkloadWarmup   2: 262144 op, 908863961.00 ns, 3.4670 us/op
+WorkloadWarmup   3: 262144 op, 914998361.00 ns, 3.4904 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 262144 op, 919785306.00 ns, 3.5087 us/op
+WorkloadActual   2: 262144 op, 908354086.00 ns, 3.4651 us/op
+WorkloadActual   3: 262144 op, 909781607.00 ns, 3.4705 us/op
+WorkloadActual   4: 262144 op, 915575506.00 ns, 3.4926 us/op
+WorkloadActual   5: 262144 op, 907416099.00 ns, 3.4615 us/op
+WorkloadActual   6: 262144 op, 908279063.00 ns, 3.4648 us/op
+WorkloadActual   7: 262144 op, 907601088.00 ns, 3.4622 us/op
+WorkloadActual   8: 262144 op, 908402889.00 ns, 3.4653 us/op
+WorkloadActual   9: 262144 op, 908363733.00 ns, 3.4651 us/op
+WorkloadActual  10: 262144 op, 921027137.00 ns, 3.5134 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 262144 op, 919665085.00 ns, 3.5082 us/op
+WorkloadResult   1: 262144 op, 919785306.00 ns, 3.5087 us/op
+WorkloadResult   2: 262144 op, 908354086.00 ns, 3.4651 us/op
+WorkloadResult   3: 262144 op, 909781607.00 ns, 3.4705 us/op
+WorkloadResult   4: 262144 op, 915575506.00 ns, 3.4926 us/op
+WorkloadResult   5: 262144 op, 907416099.00 ns, 3.4615 us/op
+WorkloadResult   6: 262144 op, 908279063.00 ns, 3.4648 us/op
+WorkloadResult   7: 262144 op, 907601088.00 ns, 3.4622 us/op
+WorkloadResult   8: 262144 op, 908402889.00 ns, 3.4653 us/op
+WorkloadResult   9: 262144 op, 908363733.00 ns, 3.4651 us/op
+WorkloadResult  10: 262144 op, 921027137.00 ns, 3.5134 us/op
+// GC:  19 0 0 482344960 262144
+
+// AfterAll
+// Benchmark Process 3888 has exited with code 0.
+
+Mean = 3.477 μs, StdErr = 0.006 μs (0.18%), N = 10, StdDev = 0.020 μs
+Min = 3.462 μs, Q1 = 3.465 μs, Median = 3.465 μs, Q3 = 3.487 μs, Max = 3.513 μs
+IQR = 0.022 μs, LowerFence = 3.432 μs, UpperFence = 3.520 μs
+ConfidenceInterval = [3.447 μs; 3.507 μs] (CI 99.9%), Margin = 0.030 μs (0.88% of Mean)
+Skewness = 0.87, Kurtosis = 1.85, MValue = 2
+
+// ** Remained 1 (7.1 %) benchmark(s) to run. Estimated finish 2026-12-21 20:21 (0h 0m from now) **
+// **************************
+// Benchmark: HMACSignerBenchmarks.Verify_SHA256_SmallPayload: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Security.AntiTampering.Benchmarks-gen.dll --ipcPort 40845 --benchmarkName Encina.Security.AntiTampering.Benchmarks.HMACSignerBenchmarks.Verify_SHA256_SmallPayload --job ShortRun --diagnoserRunMode 3 --benchmarkId 13 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Security.AntiTampering.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 10593485.00 ns, 10.5935 ms/op
+
+WorkloadPilot    1: 1 op, 64914.00 ns, 64.9140 us/op
+
+WorkloadPilot    1: 16 op, 126352.00 ns, 7.8970 us/op
+WorkloadPilot    2: 32 op, 173252.00 ns, 5.4141 us/op
+WorkloadPilot    3: 64 op, 298071.00 ns, 4.6574 us/op
+WorkloadPilot    4: 128 op, 596226.00 ns, 4.6580 us/op
+WorkloadPilot    5: 256 op, 1113523.00 ns, 4.3497 us/op
+WorkloadPilot    6: 512 op, 2133248.00 ns, 4.1665 us/op
+WorkloadPilot    7: 1024 op, 4124130.00 ns, 4.0275 us/op
+WorkloadPilot    8: 2048 op, 8212923.00 ns, 4.0102 us/op
+WorkloadPilot    9: 4096 op, 17065072.00 ns, 4.1663 us/op
+WorkloadPilot   10: 8192 op, 36307563.00 ns, 4.4321 us/op
+WorkloadPilot   11: 16384 op, 82998132.00 ns, 5.0658 us/op
+WorkloadPilot   12: 32768 op, 113787771.00 ns, 3.4725 us/op
+WorkloadPilot   13: 65536 op, 225132281.00 ns, 3.4352 us/op
+WorkloadPilot   14: 131072 op, 452298478.00 ns, 3.4508 us/op
+WorkloadPilot   15: 262144 op, 918483790.00 ns, 3.5037 us/op
+
+WorkloadWarmup   1: 262144 op, 899997892.00 ns, 3.4332 us/op
+WorkloadWarmup   2: 262144 op, 899450289.00 ns, 3.4311 us/op
+WorkloadWarmup   3: 262144 op, 900523439.00 ns, 3.4352 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 262144 op, 930323638.00 ns, 3.5489 us/op
+WorkloadActual   2: 262144 op, 902342695.00 ns, 3.4422 us/op
+WorkloadActual   3: 262144 op, 898877853.00 ns, 3.4289 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 262144 op, 900042694.00 ns, 3.4334 us/op
+WorkloadResult   1: 262144 op, 930323638.00 ns, 3.5489 us/op
+WorkloadResult   2: 262144 op, 902342695.00 ns, 3.4422 us/op
+WorkloadResult   3: 262144 op, 898877853.00 ns, 3.4289 us/op
+// GC:  19 0 0 482344960 262144
+
+// AfterAll
+// Benchmark Process 3902 has exited with code 0.
+
+Mean = 3.473 μs, StdErr = 0.038 μs (1.09%), N = 3, StdDev = 0.066 μs
+Min = 3.429 μs, Q1 = 3.436 μs, Median = 3.442 μs, Q3 = 3.496 μs, Max = 3.549 μs
+IQR = 0.060 μs, LowerFence = 3.346 μs, UpperFence = 3.586 μs
+ConfidenceInterval = [2.273 μs; 4.673 μs] (CI 99.9%), Margin = 1.200 μs (34.55% of Mean)
+Skewness = 0.37, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 0 (0.0 %) benchmark(s) to run. Estimated finish 2026-12-21 20:21 (0h 0m from now) **
+// ***** BenchmarkRunner: Finish  *****
+
+// * Export *
+  artifacts/performance/SecurityAntiTampering/results/Encina.Security.AntiTampering.Benchmarks.HMACSignerBenchmarks-report.csv
+  artifacts/performance/SecurityAntiTampering/results/Encina.Security.AntiTampering.Benchmarks.HMACSignerBenchmarks-report-github.md
+  artifacts/performance/SecurityAntiTampering/results/Encina.Security.AntiTampering.Benchmarks.HMACSignerBenchmarks-report.html
+  artifacts/performance/SecurityAntiTampering/results/Encina.Security.AntiTampering.Benchmarks.HMACSignerBenchmarks-report-full-compressed.json
+
+// * Detailed results *
+HMACSignerBenchmarks.Sign_SHA256_MediumPayload: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 3.869 μs, StdErr = 0.007 μs (0.18%), N = 9, StdDev = 0.020 μs
+Min = 3.853 μs, Q1 = 3.855 μs, Median = 3.859 μs, Q3 = 3.881 μs, Max = 3.910 μs
+IQR = 0.026 μs, LowerFence = 3.816 μs, UpperFence = 3.920 μs
+ConfidenceInterval = [3.835 μs; 3.904 μs] (CI 99.9%), Margin = 0.034 μs (0.89% of Mean)
+Skewness = 0.89, Kurtosis = 2.13, MValue = 2
+-------------------- Histogram --------------------
+[3.840 μs ; 3.923 μs) | @@@@@@@@@
+---------------------------------------------------
+
+HMACSignerBenchmarks.Sign_SHA384_SmallPayload: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 4.081 μs, StdErr = 0.008 μs (0.20%), N = 10, StdDev = 0.025 μs
+Min = 4.052 μs, Q1 = 4.059 μs, Median = 4.073 μs, Q3 = 4.105 μs, Max = 4.115 μs
+IQR = 0.046 μs, LowerFence = 3.991 μs, UpperFence = 4.173 μs
+ConfidenceInterval = [4.043 μs; 4.119 μs] (CI 99.9%), Margin = 0.038 μs (0.94% of Mean)
+Skewness = 0.23, Kurtosis = 1.09, MValue = 2
+-------------------- Histogram --------------------
+[4.036 μs ; 4.130 μs) | @@@@@@@@@@
+---------------------------------------------------
+
+HMACSignerBenchmarks.Sign_SHA512_SmallPayload: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 4.122 μs, StdErr = 0.008 μs (0.20%), N = 9, StdDev = 0.024 μs
+Min = 4.090 μs, Q1 = 4.104 μs, Median = 4.117 μs, Q3 = 4.143 μs, Max = 4.153 μs
+IQR = 0.039 μs, LowerFence = 4.046 μs, UpperFence = 4.201 μs
+ConfidenceInterval = [4.081 μs; 4.163 μs] (CI 99.9%), Margin = 0.041 μs (0.99% of Mean)
+Skewness = 0.04, Kurtosis = 1.06, MValue = 2
+-------------------- Histogram --------------------
+[4.075 μs ; 4.168 μs) | @@@@@@@@@
+---------------------------------------------------
+
+HMACSignerBenchmarks.Sign_SHA256_LargePayload: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 54.126 μs, StdErr = 0.027 μs (0.05%), N = 9, StdDev = 0.081 μs
+Min = 54.040 μs, Q1 = 54.045 μs, Median = 54.128 μs, Q3 = 54.157 μs, Max = 54.257 μs
+IQR = 0.111 μs, LowerFence = 53.878 μs, UpperFence = 54.324 μs
+ConfidenceInterval = [53.991 μs; 54.262 μs] (CI 99.9%), Margin = 0.135 μs (0.25% of Mean)
+Skewness = 0.33, Kurtosis = 1.46, MValue = 2
+-------------------- Histogram --------------------
+[53.989 μs ; 54.308 μs) | @@@@@@@@@
+---------------------------------------------------
+
+HMACSignerBenchmarks.Sign_SHA256_SmallPayload: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 3.127 μs, StdErr = 0.005 μs (0.15%), N = 9, StdDev = 0.014 μs
+Min = 3.114 μs, Q1 = 3.119 μs, Median = 3.122 μs, Q3 = 3.132 μs, Max = 3.159 μs
+IQR = 0.013 μs, LowerFence = 3.100 μs, UpperFence = 3.151 μs
+ConfidenceInterval = [3.103 μs; 3.151 μs] (CI 99.9%), Margin = 0.024 μs (0.77% of Mean)
+Skewness = 1, Kurtosis = 2.83, MValue = 2
+-------------------- Histogram --------------------
+[3.105 μs ; 3.168 μs) | @@@@@@@@@
+---------------------------------------------------
+
+HMACSignerBenchmarks.SignAndVerify_Roundtrip: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 6.583 μs, StdErr = 0.003 μs (0.04%), N = 8, StdDev = 0.008 μs
+Min = 6.570 μs, Q1 = 6.581 μs, Median = 6.585 μs, Q3 = 6.587 μs, Max = 6.596 μs
+IQR = 0.006 μs, LowerFence = 6.573 μs, UpperFence = 6.595 μs
+ConfidenceInterval = [6.568 μs; 6.598 μs] (CI 99.9%), Margin = 0.015 μs (0.23% of Mean)
+Skewness = -0.29, Kurtosis = 2.03, MValue = 2
+-------------------- Histogram --------------------
+[6.565 μs ; 6.601 μs) | @@@@@@@@
+---------------------------------------------------
+
+HMACSignerBenchmarks.Verify_SHA256_SmallPayload: Job-YFEFPZ(IterationCount=10, WarmupCount=3)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 3.477 μs, StdErr = 0.006 μs (0.18%), N = 10, StdDev = 0.020 μs
+Min = 3.462 μs, Q1 = 3.465 μs, Median = 3.465 μs, Q3 = 3.487 μs, Max = 3.513 μs
+IQR = 0.022 μs, LowerFence = 3.432 μs, UpperFence = 3.520 μs
+ConfidenceInterval = [3.447 μs; 3.507 μs] (CI 99.9%), Margin = 0.030 μs (0.88% of Mean)
+Skewness = 0.87, Kurtosis = 1.85, MValue = 2
+-------------------- Histogram --------------------
+[3.449 μs ; 3.526 μs) | @@@@@@@@@@
+---------------------------------------------------
+
+HMACSignerBenchmarks.Sign_SHA256_MediumPayload: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 3.883 μs, StdErr = 0.002 μs (0.06%), N = 3, StdDev = 0.004 μs
+Min = 3.880 μs, Q1 = 3.881 μs, Median = 3.882 μs, Q3 = 3.885 μs, Max = 3.888 μs
+IQR = 0.004 μs, LowerFence = 3.875 μs, UpperFence = 3.891 μs
+ConfidenceInterval = [3.806 μs; 3.961 μs] (CI 99.9%), Margin = 0.077 μs (1.99% of Mean)
+Skewness = 0.34, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[3.876 μs ; 3.892 μs) | @@@
+---------------------------------------------------
+
+HMACSignerBenchmarks.Sign_SHA384_SmallPayload: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 4.161 μs, StdErr = 0.040 μs (0.97%), N = 3, StdDev = 0.070 μs
+Min = 4.106 μs, Q1 = 4.122 μs, Median = 4.138 μs, Q3 = 4.189 μs, Max = 4.240 μs
+IQR = 0.067 μs, LowerFence = 4.021 μs, UpperFence = 4.289 μs
+ConfidenceInterval = [2.887 μs; 5.435 μs] (CI 99.9%), Margin = 1.274 μs (30.62% of Mean)
+Skewness = 0.3, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[4.058 μs ; 4.185 μs) | @@
+[4.185 μs ; 4.303 μs) | @
+---------------------------------------------------
+
+HMACSignerBenchmarks.Sign_SHA512_SmallPayload: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 4.098 μs, StdErr = 0.005 μs (0.12%), N = 3, StdDev = 0.008 μs
+Min = 4.092 μs, Q1 = 4.094 μs, Median = 4.095 μs, Q3 = 4.101 μs, Max = 4.108 μs
+IQR = 0.008 μs, LowerFence = 4.082 μs, UpperFence = 4.113 μs
+ConfidenceInterval = [3.948 μs; 4.248 μs] (CI 99.9%), Margin = 0.150 μs (3.66% of Mean)
+Skewness = 0.34, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[4.085 μs ; 4.115 μs) | @@@
+---------------------------------------------------
+
+HMACSignerBenchmarks.Sign_SHA256_LargePayload: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 54.184 μs, StdErr = 0.061 μs (0.11%), N = 3, StdDev = 0.106 μs
+Min = 54.062 μs, Q1 = 54.146 μs, Median = 54.230 μs, Q3 = 54.245 μs, Max = 54.259 μs
+IQR = 0.098 μs, LowerFence = 53.999 μs, UpperFence = 54.392 μs
+ConfidenceInterval = [52.246 μs; 56.122 μs] (CI 99.9%), Margin = 1.938 μs (3.58% of Mean)
+Skewness = -0.35, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[53.966 μs ; 54.356 μs) | @@@
+---------------------------------------------------
+
+HMACSignerBenchmarks.Sign_SHA256_SmallPayload: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 3.156 μs, StdErr = 0.016 μs (0.50%), N = 3, StdDev = 0.027 μs
+Min = 3.138 μs, Q1 = 3.141 μs, Median = 3.144 μs, Q3 = 3.166 μs, Max = 3.188 μs
+IQR = 0.025 μs, LowerFence = 3.103 μs, UpperFence = 3.203 μs
+ConfidenceInterval = [2.660 μs; 3.653 μs] (CI 99.9%), Margin = 0.497 μs (15.74% of Mean)
+Skewness = 0.36, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[3.113 μs ; 3.212 μs) | @@@
+---------------------------------------------------
+
+HMACSignerBenchmarks.SignAndVerify_Roundtrip: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 6.619 μs, StdErr = 0.009 μs (0.13%), N = 3, StdDev = 0.015 μs
+Min = 6.602 μs, Q1 = 6.613 μs, Median = 6.624 μs, Q3 = 6.627 μs, Max = 6.630 μs
+IQR = 0.014 μs, LowerFence = 6.592 μs, UpperFence = 6.648 μs
+ConfidenceInterval = [6.350 μs; 6.888 μs] (CI 99.9%), Margin = 0.269 μs (4.07% of Mean)
+Skewness = -0.32, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[6.589 μs ; 6.644 μs) | @@@
+---------------------------------------------------
+
+HMACSignerBenchmarks.Verify_SHA256_SmallPayload: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 3.473 μs, StdErr = 0.038 μs (1.09%), N = 3, StdDev = 0.066 μs
+Min = 3.429 μs, Q1 = 3.436 μs, Median = 3.442 μs, Q3 = 3.496 μs, Max = 3.549 μs
+IQR = 0.060 μs, LowerFence = 3.346 μs, UpperFence = 3.586 μs
+ConfidenceInterval = [2.273 μs; 4.673 μs] (CI 99.9%), Margin = 1.200 μs (34.55% of Mean)
+Skewness = 0.37, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[3.369 μs ; 3.495 μs) | @@
+[3.495 μs ; 3.609 μs) | @
+---------------------------------------------------
+
+// * Summary *
+
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+Intel Xeon Platinum 8370C CPU 2.80GHz (Max: 2.79GHz), 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.46 GB Available
+.NET SDK 11.0.101
+  [Host]     : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  Job-YFEFPZ : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  ShortRun   : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+
+WarmupCount=3  
+
+| Method                     | Job        | IterationCount | LaunchCount | Mean      | Error     | StdDev    | Ratio | RatioSD | Gen0   | Allocated | Alloc Ratio |
+|--------------------------- |----------- |--------------- |------------ |----------:|----------:|----------:|------:|--------:|-------:|----------:|------------:|
+| Sign_SHA256_MediumPayload  | Job-YFEFPZ | 10             | Default     |  3.869 μs | 0.0344 μs | 0.0205 μs |  1.24 |    0.01 | 0.0687 |   1.75 KB |        1.00 |
+| Sign_SHA384_SmallPayload   | Job-YFEFPZ | 10             | Default     |  4.081 μs | 0.0382 μs | 0.0253 μs |  1.30 |    0.01 | 0.0687 |    1.8 KB |        1.03 |
+| Sign_SHA512_SmallPayload   | Job-YFEFPZ | 10             | Default     |  4.122 μs | 0.0408 μs | 0.0243 μs |  1.32 |    0.01 | 0.0687 |   1.87 KB |        1.07 |
+| Sign_SHA256_LargePayload   | Job-YFEFPZ | 10             | Default     | 54.126 μs | 0.1353 μs | 0.0805 μs | 17.31 |    0.08 | 0.0610 |   1.75 KB |        1.00 |
+| Sign_SHA256_SmallPayload   | Job-YFEFPZ | 10             | Default     |  3.127 μs | 0.0242 μs | 0.0144 μs |  1.00 |    0.00 | 0.0687 |   1.75 KB |        1.00 |
+| SignAndVerify_Roundtrip    | Job-YFEFPZ | 10             | Default     |  6.583 μs | 0.0151 μs | 0.0079 μs |  2.11 |    0.01 | 0.1373 |   3.48 KB |        1.99 |
+| Verify_SHA256_SmallPayload | Job-YFEFPZ | 10             | Default     |  3.477 μs | 0.0304 μs | 0.0201 μs |  1.11 |    0.01 | 0.0725 |    1.8 KB |        1.03 |
+|                            |            |                |             |           |           |           |       |         |        |           |             |
+| Sign_SHA256_MediumPayload  | ShortRun   | 3              | 1           |  3.883 μs | 0.0774 μs | 0.0042 μs |  1.23 |    0.01 | 0.0687 |   1.75 KB |        1.00 |
+| Sign_SHA384_SmallPayload   | ShortRun   | 3              | 1           |  4.161 μs | 1.2743 μs | 0.0698 μs |  1.32 |    0.02 | 0.0687 |    1.8 KB |        1.03 |
+| Sign_SHA512_SmallPayload   | ShortRun   | 3              | 1           |  4.098 μs | 0.1499 μs | 0.0082 μs |  1.30 |    0.01 | 0.0687 |   1.87 KB |        1.07 |
+| Sign_SHA256_LargePayload   | ShortRun   | 3              | 1           | 54.184 μs | 1.9383 μs | 0.1062 μs | 17.17 |    0.13 | 0.0610 |   1.75 KB |        1.00 |
+| Sign_SHA256_SmallPayload   | ShortRun   | 3              | 1           |  3.156 μs | 0.4969 μs | 0.0272 μs |  1.00 |    0.00 | 0.0687 |   1.75 KB |        1.00 |
+| SignAndVerify_Roundtrip    | ShortRun   | 3              | 1           |  6.619 μs | 0.2691 μs | 0.0148 μs |  2.10 |    0.02 | 0.1373 |   3.48 KB |        1.99 |
+| Verify_SHA256_SmallPayload | ShortRun   | 3              | 1           |  3.473 μs | 1.2000 μs | 0.0658 μs |  1.10 |    0.02 | 0.0725 |    1.8 KB |        1.03 |
+
+// * Hints *
+Outliers
+  HMACSignerBenchmarks.Sign_SHA256_MediumPayload: IterationCount=10, WarmupCount=3 -> 1 outlier  was  removed (3.97 μs)
+  HMACSignerBenchmarks.Sign_SHA512_SmallPayload: IterationCount=10, WarmupCount=3  -> 1 outlier  was  removed (4.33 μs)
+  HMACSignerBenchmarks.Sign_SHA256_LargePayload: IterationCount=10, WarmupCount=3  -> 1 outlier  was  removed (54.79 μs)
+  HMACSignerBenchmarks.Sign_SHA256_SmallPayload: IterationCount=10, WarmupCount=3  -> 1 outlier  was  removed (3.17 μs)
+  HMACSignerBenchmarks.SignAndVerify_Roundtrip: IterationCount=10, WarmupCount=3   -> 2 outliers were removed (6.62 μs, 6.67 μs)
+
+// * Legends *
+  Mean        : Arithmetic mean of all measurements
+  Error       : Half of 99.9% confidence interval
+  StdDev      : Standard deviation of all measurements
+  Ratio       : Mean of the ratio distribution ([Current]/[Baseline])
+  RatioSD     : Standard deviation of the ratio distribution ([Current]/[Baseline])
+  Gen0        : GC Generation 0 collects per 1000 operations
+  Allocated   : Allocated memory per single operation (managed only, inclusive, 1KB = 1024B)
+  Alloc Ratio : Allocated memory ratio distribution ([Current]/[Baseline])
+  1 μs        : 1 Microsecond (0.000001 sec)
+
+// * Diagnostic Output - MemoryDiagnoser *
+
+
+// ***** BenchmarkRunner: End *****
+Run time: 00:02:12 (132.84 sec), executed benchmarks: 14
+
+Global total time: 00:03:16 (196.86 sec), executed benchmarks: 14
+// * Artifacts cleanup *
+Artifacts cleanup is finished
