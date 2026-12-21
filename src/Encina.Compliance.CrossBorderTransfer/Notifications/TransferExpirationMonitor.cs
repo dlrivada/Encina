@@ -83,7 +83,7 @@ internal sealed class TransferExpirationMonitor : BackgroundService
     {
         _logger.ExpirationMonitorStarted(_options.ExpirationCheckInterval.ToString());
 
-        using var timer = new PeriodicTimer(_options.ExpirationCheckInterval);
+        using var timer = new PeriodicTimer(_options.ExpirationCheckInterval, _timeProvider);
 
         // Execute first cycle immediately, then wait for timer ticks
         await ExecuteMonitoringCycleAsync(stoppingToken).ConfigureAwait(false);

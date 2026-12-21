@@ -11,7 +11,7 @@ namespace Encina.Compliance.CrossBorderTransfer.Diagnostics;
 /// in hot paths. All methods are extension methods on <see cref="ILogger"/> for ergonomic use.
 /// </para>
 /// <para>
-/// Event IDs are allocated in the 9300-9359 range to avoid collisions with other
+/// Event IDs are allocated in the 9300-9399 range to avoid collisions with other
 /// Encina subsystems (GDPR uses 8100-8199, Consent uses 8200-8259, BreachNotification uses 8400-8415).
 /// </para>
 /// </remarks>
@@ -387,7 +387,7 @@ internal static class CrossBorderTransferLogMessages
         => HealthCheckCompletedDef(logger, status, enforcementMode, null);
 
     // ========================================================================
-    // Expiration monitor log messages (9350-9359)
+    // Expiration monitor log messages (9350-9360)
     // ========================================================================
 
     // -- 8550: Expiration monitor started --
@@ -455,4 +455,59 @@ internal static class CrossBorderTransferLogMessages
 
     internal static void TransferExpired(this ILogger logger, string transferId, string source, string destination)
         => TransferExpiredDef(logger, transferId, source, destination, null);
+
+    // -- 9356: Expiration monitor cycle failed --
+
+    private static readonly Action<ILogger, int, int, int, Exception?> ExpirationMonitorCycleFailedDef =
+        LoggerMessage.Define<int, int, int>(
+            LogLevel.Error,
+            new EventId(9356, nameof(ExpirationMonitorCycleFailed)),
+            "Expiration monitor cycle failed. ExpiringCount={ExpiringCount}, ExpiredCount={ExpiredCount}, Failures={Failures}");
+
+    internal static void ExpirationMonitorCycleFailed(this ILogger logger, int expiringCount, int expiredCount, int failures)
+        => ExpirationMonitorCycleFailedDef(logger, expiringCount, expiredCount, failures, null);
+
+    // -- 9357: Expiration notification publish returned an error --
+
+    private static readonly Action<ILogger, string, string, string, Exception?> ExpirationNotificationFailedDef =
+        LoggerMessage.Define<string, string, string>(
+            LogLevel.Warning,
+            new EventId(9357, nameof(ExpirationNotificationFailed)),
+            "Failed to publish expiration notification. TransferId={TransferId}, Notification={Notification}, ErrorCode={ErrorCode}");
+
+    internal static void ExpirationNotificationFailed(this ILogger logger, string transferId, string notification, string errorCode)
+        => ExpirationNotificationFailedDef(logger, transferId, notification, errorCode, null);
+
+    // -- 9358: Expiration notification publish threw --
+
+    private static readonly Action<ILogger, string, string, Exception?> ExpirationNotificationThrewDef =
+        LoggerMessage.Define<string, string>(
+            LogLevel.Warning,
+            new EventId(9358, nameof(ExpirationNotificationThrew)),
+            "Publishing an expiration notification threw. TransferId={TransferId}, Notification={Notification}");
+
+    internal static void ExpirationNotificationThrew(this ILogger logger, Exception exception, string transferId, string notification)
+        => ExpirationNotificationThrewDef(logger, transferId, notification, exception);
+
+    // -- 9359: Expiration notifications skipped, IEncina not registered --
+
+    private static readonly Action<ILogger, int, Exception?> ExpirationNotificationsSkippedNoEncinaDef =
+        LoggerMessage.Define<int>(
+            LogLevel.Warning,
+            new EventId(9359, nameof(ExpirationNotificationsSkippedNoEncina)),
+            "Expiration notifications skipped because IEncina is not registered. TransferCount={TransferCount}");
+
+    internal static void ExpirationNotificationsSkippedNoEncina(this ILogger logger, int transferCount)
+        => ExpirationNotificationsSkippedNoEncinaDef(logger, transferCount, null);
+
+    // -- 9360: ITransferExpirationQueryService not registered --
+
+    private static readonly Action<ILogger, Exception?> ExpirationQueryServiceNotRegisteredDef =
+        LoggerMessage.Define(
+            LogLevel.Warning,
+            new EventId(9360, nameof(ExpirationQueryServiceNotRegistered)),
+            "Expiration monitoring cannot run because ITransferExpirationQueryService is not registered");
+
+    internal static void ExpirationQueryServiceNotRegistered(this ILogger logger)
+        => ExpirationQueryServiceNotRegisteredDef(logger, null);
 }

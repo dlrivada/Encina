@@ -1,0 +1,562 @@
+#pragma warning disable CA2012 // NSubstitute mock setup for ValueTask-returning method
+
+using System.Diagnostics.Metrics;
+
+using Encina.Compliance.CrossBorderTransfer;
+using Encina.Compliance.CrossBorderTransfer.Abstractions;
+using Encina.Compliance.CrossBorderTransfer.Diagnostics;
+using Encina.Compliance.CrossBorderTransfer.Notifications;
+using Encina.Diagnostics;
+using Encina.UnitTests.Compliance;
+
+using LanguageExt;
+
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
+
+using NSubstitute;
+
+using static LanguageExt.Prelude;
+
+namespace Encina.UnitTests.HostedServices.CrossBorderTransferHost;
+
+/// <summary>
+/// Runs <see cref="TransferExpirationMonitor"/> in a real generic host driven by a
+/// <see cref="FakeTimeProvider"/>: cycles are triggered by advancing the clock and awaited through
+/// the disposal of their scope, never through sleeps. The waits are bounded by a safety timeout only.
+/// </summary>
+[Trait("Category", "Unit")]
+[Trait("Feature", "CrossBorderTransfer")]
+public sealed class TransferExpirationMonitorHostTests : IDisposable
+{
+    private const string SentinelMessage = "SENTINEL-crossborder-host-message";
+    private const string CycleCounterName = "crossborder.expiration_monitor.cycles";
+    private static readonly TimeSpan Interval = TimeSpan.FromHours(1);
+    private static readonly TimeSpan SafetyTimeout = TimeSpan.FromSeconds(30);
+    private static readonly AsyncLocal<object?> CurrentTest = new();
+
+    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero));
+    private readonly ITransferExpirationQueryService _query = Substitute.For<ITransferExpirationQueryService>();
+    private readonly IEncina _encina = Substitute.For<IEncina>();
+    private readonly ComplianceLogCapture<TransferExpirationMonitor> _logger = new();
+    private readonly EventLog _events = new();
+    private readonly SemaphoreSlim _cycleEnds = new(0);
+    private readonly object _testToken = new();
+    private readonly List<string> _outcomes = [];
+    private readonly MeterListener _listener = new();
+
+    private int _expiringQueries;
+    private int _expiredQueries;
+
+    public TransferExpirationMonitorHostTests()
+    {
+        _listener.InstrumentPublished = (instrument, listener) =>
+        {
+            if (instrument.Name == CycleCounterName)
+            {
+                listener.EnableMeasurementEvents(instrument);
+            }
+        };
+
+        // The counter is process-wide: only measurements emitted from this test's execution context count.
+        _listener.SetMeasurementEventCallback<long>((_, _, tags, _) =>
+        {
+            if (!ReferenceEquals(CurrentTest.Value, _testToken))
+            {
+                return;
+            }
+
+            foreach (var tag in tags)
+            {
+                if (tag.Key == CrossBorderTransferDiagnostics.TagOutcome)
+                {
+                    lock (_outcomes)
+                    {
+                        _outcomes.Add((string)tag.Value!);
+                    }
+                }
+            }
+        });
+        _listener.Start();
+    }
+
+    public void Dispose()
+    {
+        _listener.Dispose();
+        _cycleEnds.Dispose();
+        _events.Dispose();
+    }
+
+    private IReadOnlyList<string> Outcomes
+    {
+        get
+        {
+            lock (_outcomes)
+            {
+                return [.. _outcomes];
+            }
+        }
+    }
+
+    private ExpiringTransferInfo Transfer(int days = 5) =>
+        new(Guid.NewGuid(), "ES", "US", "personal-data", _time.GetUtcNow().AddDays(days));
+
+    private static Either<EncinaError, IReadOnlyList<ExpiringTransferInfo>> Right(params ExpiringTransferInfo[] transfers)
+        => Right<EncinaError, IReadOnlyList<ExpiringTransferInfo>>(transfers);
+
+    private static Either<EncinaError, IReadOnlyList<ExpiringTransferInfo>> QueryLeft()
+        => Left<EncinaError, IReadOnlyList<ExpiringTransferInfo>>(EncinaErrors.Create("cbt.query_failed", SentinelMessage));
+
+    /// <summary>Every cycle answers the expiring query with <paramref name="expiring"/> and the expired one with <paramref name="expired"/>.</summary>
+    private void SetupQueries(
+        Func<Either<EncinaError, IReadOnlyList<ExpiringTransferInfo>>>? expiring = null,
+        Func<Either<EncinaError, IReadOnlyList<ExpiringTransferInfo>>>? expired = null)
+    {
+        _query.GetExpiringTransfersAsync(Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                Interlocked.Increment(ref _expiringQueries);
+                return ValueTask.FromResult((expiring ?? (() => Right()))());
+            });
+        _query.GetExpiredTransfersAsync(Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                Interlocked.Increment(ref _expiredQueries);
+                return ValueTask.FromResult((expired ?? (() => Right()))());
+            });
+    }
+
+    private IHost BuildHost(bool registerQuery = true, bool registerEncina = true, bool publish = true)
+    {
+        CurrentTest.Value = _testToken;
+
+        var builder = Host.CreateApplicationBuilder();
+        builder.Logging.ClearProviders();
+        builder.Services.AddSingleton(Options.Create(new CrossBorderTransferOptions
+        {
+            EnableExpirationMonitoring = true,
+            ExpirationCheckInterval = Interval,
+            PublishExpirationNotifications = publish
+        }));
+
+        if (registerQuery)
+        {
+            builder.Services.AddScoped(_ => _query);
+        }
+
+        if (registerEncina)
+        {
+            builder.Services.AddScoped(_ => _encina);
+        }
+
+        builder.Services.AddHostedService(sp => new TransferExpirationMonitor(
+            new ProbeScopeFactory(sp.GetRequiredService<IServiceScopeFactory>(), _events, _cycleEnds),
+            sp.GetRequiredService<IOptions<CrossBorderTransferOptions>>(),
+            _time,
+            _logger));
+        return builder.Build();
+    }
+
+    private async Task WaitForCyclesAsync(int count)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            (await _cycleEnds.WaitAsync(SafetyTimeout)).ShouldBeTrue("a monitoring cycle did not end in time");
+        }
+    }
+
+    /// <summary>Starts the host, lets the first cycle run and then triggers further ones.</summary>
+    private async Task RunCyclesAsync(IHost host, int cycles)
+    {
+        await host.StartAsync();
+        await WaitForCyclesAsync(1);
+
+        for (var i = 1; i < cycles; i++)
+        {
+            _time.Advance(Interval);
+            await WaitForCyclesAsync(1);
+        }
+
+        await host.StopAsync();
+    }
+
+    private void SetupExpiringPublish(Func<TransferExpiringNotification, ValueTask<Either<EncinaError, Unit>>> publish)
+        => _encina.Publish(Arg.Any<TransferExpiringNotification>(), Arg.Any<CancellationToken>())
+            .Returns(call => publish(call.Arg<TransferExpiringNotification>()));
+
+    private void SetupExpiredPublish(Func<TransferExpiredNotification, ValueTask<Either<EncinaError, Unit>>> publish)
+        => _encina.Publish(Arg.Any<TransferExpiredNotification>(), Arg.Any<CancellationToken>())
+            .Returns(call => publish(call.Arg<TransferExpiredNotification>()));
+
+    private static ValueTask<Either<EncinaError, Unit>> Ok() => ValueTask.FromResult(Right<EncinaError, Unit>(Unit.Default));
+
+    private bool Logged(string text) => _logger.Entries.Any(e => e.Message.Contains(text, StringComparison.Ordinal));
+
+    [Fact]
+    public async Task Cycle_QueryThrows_DoesNotStopHostAndNextCycleRuns()
+    {
+        var calls = 0;
+        _query.GetExpiringTransfersAsync(Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns<ValueTask<Either<EncinaError, IReadOnlyList<ExpiringTransferInfo>>>>(_ =>
+            {
+                if (Interlocked.Increment(ref calls) == 1)
+                {
+                    throw new InvalidOperationException(SentinelMessage);
+                }
+
+                return ValueTask.FromResult(Right());
+            });
+        _query.GetExpiredTransfersAsync(Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(_ => ValueTask.FromResult(Right()));
+
+        using var host = BuildHost();
+        await RunCyclesAsync(host, 2);
+
+        calls.ShouldBe(2);
+        _logger.Entries.Count(e => e.Level == LogLevel.Error && e.Exception is not null).ShouldBe(1);
+        _logger.Entries.ShouldAllBe(e => !e.Message.Contains(SentinelMessage));
+        Outcomes.ShouldBe(["failed", "completed"]);
+    }
+
+    [Fact]
+    public async Task StopAsync_WhileWaitingForNextTick_DoesNotThrow()
+    {
+        SetupQueries();
+
+        using var host = BuildHost();
+        await host.StartAsync();
+        await WaitForCyclesAsync(1);
+
+        await Should.NotThrowAsync(() => host.StopAsync());
+    }
+
+    [Fact]
+    public async Task Cycle_NotificationIsPublishedBeforeTheScopeIsDisposed()
+    {
+        SetupQueries(expiring: () => Right(Transfer()));
+        var publishStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        SetupExpiringPublish(async _ =>
+        {
+            publishStarted.TrySetResult();
+            await release.Task;
+            _events.Add("publish-completed");
+            return Right<EncinaError, Unit>(Unit.Default);
+        });
+
+        using var host = BuildHost();
+        await host.StartAsync();
+        await publishStarted.Task.WaitAsync(SafetyTimeout);
+
+        // The publish is still running: the scope it was resolved from must still be alive.
+        _events.Snapshot().ShouldNotContain("scope-disposed");
+
+        release.SetResult();
+        await _events.WaitForAsync("scope-disposed", SafetyTimeout);
+        await host.StopAsync();
+
+        string.Join(",", _events.Snapshot()).ShouldBe("publish-completed,scope-disposed");
+    }
+
+    [Fact]
+    public async Task Cycle_PublishReturnsLeft_LogsCodeAndTransferIdWithoutMessageAndFailsTheCycle()
+    {
+        var failing = Transfer();
+        var next = Transfer(10);
+        SetupQueries(expiring: () => Right(failing, next));
+        var published = new List<Guid>();
+        SetupExpiringPublish(notification =>
+        {
+            if (notification.TransferId == failing.Id)
+            {
+                return ValueTask.FromResult(
+                    Left<EncinaError, Unit>(EncinaErrors.Create("cbt.publish_failed", SentinelMessage)));
+            }
+
+            lock (published)
+            {
+                published.Add(notification.TransferId);
+            }
+
+            return Ok();
+        });
+
+        using var host = BuildHost();
+        await RunCyclesAsync(host, 1);
+
+        published.ShouldBe([next.Id]);
+        var failure = _logger.Entries.Single(e => e.Message.Contains("cbt.publish_failed"));
+        failure.Level.ShouldBe(LogLevel.Warning);
+        failure.Message.ShouldContain(failing.Id.ToString());
+        _logger.Entries.ShouldAllBe(e => !e.Message.Contains(SentinelMessage));
+        Logged("cycle completed").ShouldBeFalse();
+        Logged("cycle failed").ShouldBeTrue();
+        Outcomes.ShouldBe(["failed"]);
+    }
+
+    [Fact]
+    public async Task Cycle_PublishThrowsForOneTransfer_StillPublishesTheNextOneAndFailsTheCycle()
+    {
+        var failing = Transfer();
+        var next = Transfer(10);
+        SetupQueries(expiring: () => Right(failing, next));
+        var published = new List<Guid>();
+        SetupExpiringPublish(notification =>
+        {
+            if (notification.TransferId == failing.Id)
+            {
+                throw new InvalidOperationException(SentinelMessage);
+            }
+
+            lock (published)
+            {
+                published.Add(notification.TransferId);
+            }
+
+            return Ok();
+        });
+
+        using var host = BuildHost();
+        await RunCyclesAsync(host, 1);
+
+        published.ShouldBe([next.Id]);
+        var failure = _logger.Entries.Single(e => e.Exception is not null);
+        failure.Message.ShouldContain(failing.Id.ToString());
+        failure.Exception.ShouldBeOfType<RedactedException>();
+        failure.Exception!.Message.ShouldNotContain(SentinelMessage);
+        Logged("cycle completed").ShouldBeFalse();
+        Outcomes.ShouldBe(["failed"]);
+    }
+
+    [Fact]
+    public async Task Cycle_ExpiredPublishReturnsLeft_FailsTheCycle()
+    {
+        SetupQueries(expired: () => Right(Transfer(-1)));
+        SetupExpiredPublish(_ => ValueTask.FromResult(
+            Left<EncinaError, Unit>(EncinaErrors.Create("cbt.expired_publish_failed", SentinelMessage))));
+
+        using var host = BuildHost();
+        await RunCyclesAsync(host, 1);
+
+        Logged("cbt.expired_publish_failed").ShouldBeTrue();
+        _logger.Entries.ShouldAllBe(e => !e.Message.Contains(SentinelMessage));
+        Logged("cycle completed").ShouldBeFalse();
+        Outcomes.ShouldBe(["failed"]);
+    }
+
+    [Fact]
+    public async Task Cycle_ExpiringQueryReturnsLeft_FailsTheCycleAndStillRunsTheExpiredQuery()
+    {
+        var expired = Transfer(-1);
+        SetupQueries(expiring: QueryLeft, expired: () => Right(expired));
+        var published = new List<Guid>();
+        SetupExpiredPublish(notification =>
+        {
+            lock (published)
+            {
+                published.Add(notification.TransferId);
+            }
+
+            return Ok();
+        });
+
+        using var host = BuildHost();
+        await RunCyclesAsync(host, 1);
+
+        _expiredQueries.ShouldBe(1);
+        published.ShouldBe([expired.Id]);
+        Logged("cbt.query_failed").ShouldBeTrue();
+        _logger.Entries.ShouldAllBe(e => !e.Message.Contains(SentinelMessage));
+        Logged("cycle completed").ShouldBeFalse();
+        var summary = _logger.Entries.Single(e => e.Message.Contains("cycle failed"));
+        summary.Level.ShouldBe(LogLevel.Error);
+        summary.Message.ShouldContain("ExpiringCount=0");
+        summary.Message.ShouldContain("ExpiredCount=1");
+        summary.Message.ShouldContain("Failures=1");
+        Outcomes.ShouldBe(["failed"]);
+    }
+
+    [Fact]
+    public async Task Cycle_ExpiredQueryReturnsLeft_FailsTheCycle()
+    {
+        SetupQueries(expiring: () => Right(Transfer()), expired: QueryLeft);
+        SetupExpiringPublish(_ => Ok());
+
+        using var host = BuildHost();
+        await RunCyclesAsync(host, 1);
+
+        _expiringQueries.ShouldBe(1);
+        Logged("cycle completed").ShouldBeFalse();
+        Logged("cycle failed").ShouldBeTrue();
+        Outcomes.ShouldBe(["failed"]);
+    }
+
+    [Fact]
+    public async Task Cycle_EveryNotificationIsPublished_LogsCompletedWithCounts()
+    {
+        SetupQueries(expiring: () => Right(Transfer(), Transfer(2)), expired: () => Right(Transfer(-1)));
+        SetupExpiringPublish(_ => Ok());
+        SetupExpiredPublish(_ => Ok());
+
+        using var host = BuildHost();
+        await RunCyclesAsync(host, 1);
+
+        var completed = _logger.Entries.Single(e => e.Message.Contains("cycle completed"));
+        completed.Message.ShouldContain("ExpiringCount=2");
+        completed.Message.ShouldContain("ExpiredCount=1");
+        Logged("cycle failed").ShouldBeFalse();
+        await _encina.Received(2).Publish(Arg.Any<TransferExpiringNotification>(), Arg.Any<CancellationToken>());
+        await _encina.Received(1).Publish(Arg.Any<TransferExpiredNotification>(), Arg.Any<CancellationToken>());
+        Outcomes.ShouldBe(["completed"]);
+    }
+
+    [Fact]
+    public async Task Cycle_NoEncinaRegistered_LogsOneWarningAndFailsTheCycle()
+    {
+        SetupQueries(expiring: () => Right(Transfer(), Transfer(2)), expired: () => Right(Transfer(-1)));
+
+        using var host = BuildHost(registerEncina: false);
+        await RunCyclesAsync(host, 1);
+
+        // Three transfers to notify: one warning for the cycle, not one per transfer.
+        _logger.Entries.Count(e => e.Level == LogLevel.Warning && e.Message.Contains("IEncina")).ShouldBe(1);
+        Logged("cycle completed").ShouldBeFalse();
+        Outcomes.ShouldBe(["failed"]);
+    }
+
+    [Fact]
+    public async Task Cycle_NoEncinaRegisteredAndNothingToNotify_Completes()
+    {
+        SetupQueries();
+
+        using var host = BuildHost(registerEncina: false);
+        await RunCyclesAsync(host, 1);
+
+        Logged("IEncina").ShouldBeFalse();
+        Logged("cycle completed").ShouldBeTrue();
+        Outcomes.ShouldBe(["completed"]);
+    }
+
+    [Fact]
+    public async Task Cycle_PublishingDisabledAndNoEncina_Completes()
+    {
+        SetupQueries(expiring: () => Right(Transfer()));
+
+        using var host = BuildHost(registerEncina: false, publish: false);
+        await RunCyclesAsync(host, 1);
+
+        Logged("IEncina").ShouldBeFalse();
+        Logged("cycle completed").ShouldBeTrue();
+        Outcomes.ShouldBe(["completed"]);
+    }
+
+    [Fact]
+    public async Task Cycle_QueryServiceNotRegistered_WarnsEveryCycleAndFailsTheCycle()
+    {
+        using var host = BuildHost(registerQuery: false);
+        await RunCyclesAsync(host, 2);
+
+        _logger.Entries.Count(e => e.Level == LogLevel.Warning && e.Message.Contains("ITransferExpirationQueryService"))
+            .ShouldBe(2);
+        Logged("cycle completed").ShouldBeFalse();
+        Outcomes.ShouldBe(["failed", "failed"]);
+    }
+
+    [Fact]
+    public async Task StopAsync_WhilePublishing_DoesNotLogAFailureNorCountTheCycle()
+    {
+        SetupQueries(expiring: () => Right(Transfer()));
+        var publishStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _encina.Publish(Arg.Any<TransferExpiringNotification>(), Arg.Any<CancellationToken>())
+            .Returns(call => WaitUntilCancelledAsync(publishStarted, call.Arg<CancellationToken>()));
+
+        using var host = BuildHost();
+        await host.StartAsync();
+        await publishStarted.Task.WaitAsync(SafetyTimeout);
+
+        await Should.NotThrowAsync(() => host.StopAsync());
+
+        _logger.Entries.ShouldNotContain(e => e.Exception != null || e.Level >= LogLevel.Warning);
+        _logger.Entries.ShouldContain(e => e.Level == LogLevel.Information && e.Message.Contains("cancelled"));
+        Outcomes.ShouldBeEmpty();
+    }
+
+    private static async ValueTask<Either<EncinaError, Unit>> WaitUntilCancelledAsync(
+        TaskCompletionSource started,
+        CancellationToken cancellationToken)
+    {
+        started.TrySetResult();
+        await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+        return Right<EncinaError, Unit>(Unit.Default);
+    }
+
+    /// <summary>Ordered record of what happened, shared between the test and the scope probe.</summary>
+    private sealed class EventLog : IDisposable
+    {
+        private readonly object _gate = new();
+        private readonly List<string> _items = [];
+        private readonly SemaphoreSlim _added = new(0);
+
+        public void Dispose() => _added.Dispose();
+
+        public void Add(string item)
+        {
+            lock (_gate)
+            {
+                _items.Add(item);
+            }
+
+            _added.Release();
+        }
+
+        public IReadOnlyList<string> Snapshot()
+        {
+            lock (_gate)
+            {
+                return [.. _items];
+            }
+        }
+
+        public async Task WaitForAsync(string item, TimeSpan timeout)
+        {
+            using var cts = new CancellationTokenSource(timeout);
+            while (!Snapshot().Contains(item))
+            {
+                await _added.WaitAsync(cts.Token);
+            }
+        }
+    }
+
+    /// <summary>Wraps the host's scope factory so the test sees when each cycle's scope is disposed.</summary>
+    private sealed class ProbeScopeFactory(IServiceScopeFactory inner, EventLog events, SemaphoreSlim cycleEnds)
+        : IServiceScopeFactory
+    {
+        public IServiceScope CreateScope() => new ProbeScope(inner.CreateScope(), events, cycleEnds);
+    }
+
+    private sealed class ProbeScope(IServiceScope inner, EventLog events, SemaphoreSlim cycleEnds)
+        : IServiceScope, IAsyncDisposable
+    {
+        public IServiceProvider ServiceProvider => inner.ServiceProvider;
+
+        public void Dispose() => DisposeAsync().AsTask().GetAwaiter().GetResult();
+
+        public async ValueTask DisposeAsync()
+        {
+            if (inner is IAsyncDisposable asyncInner)
+            {
+                await asyncInner.DisposeAsync();
+            }
+            else
+            {
+                inner.Dispose();
+            }
+
+            events.Add("scope-disposed");
+            cycleEnds.Release();
+        }
+    }
+}
