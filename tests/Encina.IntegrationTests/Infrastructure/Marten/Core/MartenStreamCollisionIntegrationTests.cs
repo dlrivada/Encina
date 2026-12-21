@@ -1,13 +1,13 @@
 using Encina.IntegrationTests.Infrastructure.Marten.Fixtures;
 using Encina.IntegrationTests.Infrastructure.Marten.Snapshots;
 using Encina.Marten;
+using JasperFx.MultiTenancy;
 using LanguageExt;
 using Marten;
 using Marten.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using NSubstitute;
-using JasperFx.MultiTenancy;
 using Shouldly;
 
 namespace Encina.IntegrationTests.Infrastructure.Marten.Core;
@@ -23,6 +23,10 @@ namespace Encina.IntegrationTests.Infrastructure.Marten.Core;
 public sealed class MartenStreamCollisionIntegrationTests : IAsyncLifetime
 {
     private const string Schema = "stream_collision";
+
+    // The conjoined case gets its own schema: mt_streams has a different primary key there, and a shared schema
+    // would let whichever test runs first decide the table shape for the others.
+    private const string ConjoinedSchema = "stream_collision_conjoined";
 
     private readonly MartenFixture _fixture;
 
@@ -67,7 +71,7 @@ public sealed class MartenStreamCollisionIntegrationTests : IAsyncLifetime
     {
         var ct = TestContext.Current.CancellationToken;
         var id = Guid.NewGuid();
-        using var store = await CreateStoreAsync(serverSettings: null, TenancyStyle.Conjoined);
+        using var store = await CreateStoreAsync(serverSettings: null, TenancyStyle.Conjoined, ConjoinedSchema);
         await using var holder = await UncommittedStream.StartAsync(store, _fixture.ConnectionString, id, ct);
         await using var session = store.LightweightSession();
 
@@ -113,7 +117,8 @@ public sealed class MartenStreamCollisionIntegrationTests : IAsyncLifetime
     /// </summary>
     private async Task<IDocumentStore> CreateStoreAsync(
         string? serverSettings,
-        TenancyStyle tenancyStyle = TenancyStyle.Single)
+        TenancyStyle tenancyStyle = TenancyStyle.Single,
+        string schema = Schema)
     {
         var connectionString = new NpgsqlConnectionStringBuilder(_fixture.ConnectionString)
         {
@@ -123,8 +128,8 @@ public sealed class MartenStreamCollisionIntegrationTests : IAsyncLifetime
         var store = DocumentStore.For(opts =>
         {
             opts.Connection(connectionString.ConnectionString);
-            opts.DatabaseSchemaName = Schema;
-            opts.Events.DatabaseSchemaName = Schema;
+            opts.DatabaseSchemaName = schema;
+            opts.Events.DatabaseSchemaName = schema;
             opts.Events.TenancyStyle = tenancyStyle;
         });
 
