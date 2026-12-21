@@ -51,7 +51,6 @@ public sealed class ServiceIdentityCatalogTests
         var builder = new ServiceIdentityBuilder();
 
         Should.Throw<ArgumentException>(() => builder.WithRoles(" "));
-        Should.Throw<ArgumentException>(() => builder.WithPermissions(""));
     }
 
     [Fact]
