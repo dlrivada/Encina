@@ -87,7 +87,13 @@ internal sealed class DefaultPrivacyByDesignValidator : IPrivacyByDesignValidato
 
             // Step 1: Data minimization analysis.
             var minimizationResult = await _analyzer.AnalyzeAsync(request, cancellationToken).ConfigureAwait(false);
-            var minimizationReport = CollectMinimizationViolations(minimizationResult, violations, requestTypeName);
+            var minimization = CollectMinimizationViolations(minimizationResult, violations, requestTypeName);
+
+            // A check that cannot run fails the validation: compliance cannot be proven (fail closed).
+            if (minimization.IsLeft)
+            {
+                return (EncinaError)minimization;
+            }
 
             // Step 2: Purpose limitation (if a purpose is declared).
             var attribute = AttributeCache.GetOrAdd(requestType, static type =>
@@ -100,20 +106,32 @@ internal sealed class DefaultPrivacyByDesignValidator : IPrivacyByDesignValidato
                 var purposeResult = await ValidatePurposeLimitationAsync(
                     request, attribute.Purpose, moduleId, cancellationToken).ConfigureAwait(false);
 
-                purposeValidation = CollectPurposeViolations(
+                var purpose = CollectPurposeViolations(
                     purposeResult, attribute.Purpose, violations, requestTypeName);
+
+                if (purpose.IsLeft)
+                {
+                    return (EncinaError)purpose;
+                }
+
+                purposeValidation = (PurposeValidationResult)purpose;
             }
 
             // Step 3: Default privacy checks.
             var defaultsResult = await _analyzer.InspectDefaultsAsync(request, cancellationToken).ConfigureAwait(false);
 
-            CollectDefaultViolations(defaultsResult, violations, requestTypeName);
+            var defaults = CollectDefaultViolations(defaultsResult, violations, requestTypeName);
+
+            if (defaults.IsLeft)
+            {
+                return (EncinaError)defaults;
+            }
 
             var result = new PrivacyValidationResult
             {
                 RequestTypeName = requestTypeName,
                 Violations = violations,
-                MinimizationReport = minimizationReport,
+                MinimizationReport = (MinimizationReport)minimization,
                 PurposeValidation = purposeValidation,
                 ValidatedAtUtc = _timeProvider.GetUtcNow(),
                 ModuleId = moduleId,
@@ -164,11 +182,18 @@ internal sealed class DefaultPrivacyByDesignValidator : IPrivacyByDesignValidato
             var purposeResult = await _purposeRegistry.GetPurposeAsync(purpose, moduleId, cancellationToken)
                 .ConfigureAwait(false);
 
+            // A failed lookup is not "no definition registered": never fall back to the attribute-only check.
+            if (purposeResult.IsLeft)
+            {
+                return (EncinaError)purposeResult;
+            }
+
             // Determine allowed fields: from PurposeDefinition if registered, otherwise from attributes.
             var allowedFieldsSet = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
             var violatingFields = new List<string>();
 
-            var hasPurposeDefinition = TryLoadAllowedFields(purposeResult, allowedFieldsSet);
+            var hasPurposeDefinition = TryLoadAllowedFields(
+                (Option<PurposeDefinition>)purposeResult, allowedFieldsSet);
 
             if (hasPurposeDefinition)
             {
@@ -195,7 +220,7 @@ internal sealed class DefaultPrivacyByDesignValidator : IPrivacyByDesignValidato
         }
     }
 
-    private MinimizationReport? CollectMinimizationViolations(
+    private Either<EncinaError, MinimizationReport> CollectMinimizationViolations(
         Either<EncinaError, MinimizationReport> minimizationResult,
         List<PrivacyViolation> violations,
         string requestTypeName)
@@ -204,7 +229,7 @@ internal sealed class DefaultPrivacyByDesignValidator : IPrivacyByDesignValidato
         {
             var error = (EncinaError)minimizationResult;
             _logger.PbDMinimizationAnalysisFailed(requestTypeName, error.GetCode().IfNone("encina.unknown"));
-            return null;
+            return error;
         }
 
         var report = (MinimizationReport)minimizationResult;
@@ -227,7 +252,7 @@ internal sealed class DefaultPrivacyByDesignValidator : IPrivacyByDesignValidato
         }
     }
 
-    private PurposeValidationResult? CollectPurposeViolations(
+    private Either<EncinaError, PurposeValidationResult> CollectPurposeViolations(
         Either<EncinaError, PurposeValidationResult> purposeResult,
         string purpose,
         List<PrivacyViolation> violations,
@@ -237,7 +262,7 @@ internal sealed class DefaultPrivacyByDesignValidator : IPrivacyByDesignValidato
         {
             var error = (EncinaError)purposeResult;
             _logger.PbDPurposeValidationFailed(requestTypeName, error.GetCode().IfNone("encina.unknown"));
-            return null;
+            return error;
         }
 
         var result = (PurposeValidationResult)purposeResult;
@@ -253,15 +278,20 @@ internal sealed class DefaultPrivacyByDesignValidator : IPrivacyByDesignValidato
         return result;
     }
 
-    private void CollectDefaultViolations(
+    private Either<EncinaError, Unit> CollectDefaultViolations(
         Either<EncinaError, IReadOnlyList<DefaultPrivacyFieldInfo>> defaultsResult,
         List<PrivacyViolation> violations,
         string requestTypeName) =>
-        defaultsResult.Match(
-            Right: defaults => AddDefaultViolations(defaults, violations),
+        defaultsResult.Match<Either<EncinaError, Unit>>(
+            Right: defaults =>
+            {
+                AddDefaultViolations(defaults, violations);
+                return unit;
+            },
             Left: error =>
             {
                 _logger.PbDDefaultsInspectionFailed(requestTypeName, error.GetCode().IfNone("encina.unknown"));
+                return error;
             });
 
     private static void AddDefaultViolations(
@@ -302,19 +332,11 @@ internal sealed class DefaultPrivacyByDesignValidator : IPrivacyByDesignValidato
     }
 
     private static bool TryLoadAllowedFields(
-        Either<EncinaError, Option<PurposeDefinition>> purposeResult,
-        System.Collections.Generic.HashSet<string> allowedFieldsSet)
-    {
-        if (purposeResult.IsLeft)
-        {
-            return false;
-        }
-
-        var option = (Option<PurposeDefinition>)purposeResult;
-        return option.Match(
+        Option<PurposeDefinition> purpose,
+        System.Collections.Generic.HashSet<string> allowedFieldsSet) =>
+        purpose.Match(
             Some: definition => AddAllowedFields(definition, allowedFieldsSet),
             None: () => false);
-    }
 
     private static bool AddAllowedFields(
         PurposeDefinition definition,
