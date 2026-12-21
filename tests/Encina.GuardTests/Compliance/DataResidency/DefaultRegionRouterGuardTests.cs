@@ -1,5 +1,9 @@
 using Encina.Compliance.DataResidency;
 using Encina.Compliance.DataResidency.Abstractions;
+using Encina.Compliance.DataResidency.Attributes;
+using Encina.Compliance.DataResidency.Model;
+
+using LanguageExt;
 
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -7,6 +11,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
 using Shouldly;
+
+#pragma warning disable CA2012 // Use ValueTasks correctly (NSubstitute setup)
 
 namespace Encina.GuardTests.Compliance.DataResidency;
 
@@ -36,4 +42,36 @@ public class DefaultRegionRouterGuardTests
         var act = () => new DefaultRegionRouter(_policyService, _contextProvider, null!);
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("logger");
     }
+
+    [Fact]
+    public async Task DetermineTargetRegionAsync_NullRequest_ShouldRouteByTheRequestType()
+    {
+        // Without an instance there is no runtime type: the router reads the attributes of TRequest.
+        _contextProvider.GetCurrentRegionAsync(Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<Either<EncinaError, Region>>(RegionRegistry.DE));
+        var sut = new DefaultRegionRouter(_policyService, _contextProvider, _logger);
+
+        var result = await sut.DetermineTargetRegionAsync<string>(null!);
+
+        result.Match(Right: r => r, Left: _ => null!).ShouldBe(RegionRegistry.DE);
+    }
+
+    [Fact]
+    public async Task DetermineTargetRegionAsync_NullRequestOfARestrictedType_ShouldStillApplyItsAttributes()
+    {
+        _contextProvider.GetCurrentRegionAsync(Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<Either<EncinaError, Region>>(RegionRegistry.US));
+        _policyService.IsAllowedAsync("health-data", RegionRegistry.US, Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<Either<EncinaError, bool>>(false));
+        var sut = new DefaultRegionRouter(_policyService, _contextProvider, _logger);
+
+        var result = await sut.DetermineTargetRegionAsync<RestrictedRequest>(null!);
+
+        result.Match(Right: _ => string.Empty, Left: e => e.GetCode().IfNone(string.Empty))
+            .ShouldBe(DataResidencyErrors.RegionNotAllowedCode);
+    }
+
+    [DataResidency("DE")]
+    [NoCrossBorderTransfer(DataCategory = "health-data")]
+    private sealed class RestrictedRequest;
 }
