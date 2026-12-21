@@ -11,6 +11,8 @@ using NSubstitute;
 
 using Shouldly;
 
+#pragma warning disable CA2012 // Use ValueTasks correctly (NSubstitute setup)
+
 namespace Encina.GuardTests.Compliance.DataResidency;
 
 public class DefaultRegionRouterGuardTests
