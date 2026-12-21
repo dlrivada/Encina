@@ -127,7 +127,12 @@
         "guard"
       ],
       "defaultRule": "*Store.cs",
-      "reason": "Abstract/base store with mockeable deps"
+      "reason": "Abstract/base store with mockeable deps",
+      "targets": { "unit": 95, "guard": 5 },
+      "justifications": {
+        "unit": "Unit tests cover every operation of the fake CDC dead letter store, including the UTC normalization of the failure instant (measured 100 %).",
+        "guard": "Only the null-argument check of the add operation is guard-reachable (measured 8.8 %); the other operations take no checked reference argument."
+      }
     },
     "Stores/FakeDeadLetterStore.cs": {
       "defaultTests": [
@@ -200,7 +205,7 @@
       "targets": { "unit": 95, "guard": 20 },
       "justifications": {
         "unit": "Unit tests cover the scheduled message operations, including the UTC normalization of their instants (measured 95.4 %).",
-        "guard": "Guard tests reach only the construction and null-argument check of the add operation (measured 20.2 %); the fake's other operations take no checked argument."
+        "guard": "Guard tests reach the construction, the null-argument check of the add operation, GetMessage and Clear (measured 21.1 %); the fake's other operations take no checked argument."
       }
     },
     "Stores/UtcInstants.cs": {

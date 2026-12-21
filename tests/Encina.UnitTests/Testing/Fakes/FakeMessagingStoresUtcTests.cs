@@ -1,3 +1,4 @@
+using Encina.Cdc.DeadLetter;
 using Encina.Testing.Fakes.Models;
 using Encina.Testing.Fakes.Stores;
 using Encina.UnitTests.Support;
@@ -154,6 +155,21 @@ public sealed class FakeMessagingStoresUtcTests : IDisposable
         await store.RescheduleRecurringMessageAsync(message.Id, Start.AddDays(1).ToLocalTime());
 
         ShouldBeUtc(message.ScheduledAtUtc, Start.AddDays(1));
+    }
+
+    [Fact]
+    public async Task CdcDeadLetter_LocalFailedAt_IsStoredAsUtc()
+    {
+        ProcessTimeZoneOverride.SkipWhenLocalIsUtc(Start);
+        var store = new FakeCdcDeadLetterStore();
+        var entry = new CdcDeadLetterEntry(
+            Guid.NewGuid(), null!, "error", "trace", 3, Start.ToLocalTime(), "connector", CdcDeadLetterStatus.Pending);
+
+        (await store.AddAsync(entry)).IsRight.ShouldBeTrue();
+
+        ShouldBeUtc(store.GetEntries().ShouldHaveSingleItem().FailedAtUtc, Start);
+        (await store.GetPendingAsync(10))
+            .Match(Right: e => ShouldBeUtc(e.ShouldHaveSingleItem().FailedAtUtc, Start), Left: e => Assert.Fail(e.Message));
     }
 
     [Fact]
