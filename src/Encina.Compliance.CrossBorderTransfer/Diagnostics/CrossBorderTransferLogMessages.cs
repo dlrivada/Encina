@@ -387,7 +387,7 @@ internal static class CrossBorderTransferLogMessages
         => HealthCheckCompletedDef(logger, status, enforcementMode, null);
 
     // ========================================================================
-    // Expiration monitor log messages (9350-9360)
+    // Expiration monitor log messages (9350-9361)
     // ========================================================================
 
     // -- 8550: Expiration monitor started --
@@ -499,6 +499,17 @@ internal static class CrossBorderTransferLogMessages
 
     internal static void ExpirationNotificationsSkippedNoEncina(this ILogger logger, int transferCount)
         => ExpirationNotificationsSkippedNoEncinaDef(logger, transferCount, null);
+
+    // -- 9361: Expiration notification publish timed out --
+
+    private static readonly Action<ILogger, string, string, Exception?> ExpirationNotificationTimedOutDef =
+        LoggerMessage.Define<string, string>(
+            LogLevel.Warning,
+            new EventId(9361, nameof(ExpirationNotificationTimedOut)),
+            "Publishing an expiration notification did not complete within its time bound and was abandoned. TransferId={TransferId}, Notification={Notification}");
+
+    internal static void ExpirationNotificationTimedOut(this ILogger logger, string transferId, string notification)
+        => ExpirationNotificationTimedOutDef(logger, transferId, notification, null);
 
     // -- 9360: ITransferExpirationQueryService not registered --
 

@@ -42,7 +42,8 @@ namespace Encina.Compliance.CrossBorderTransfer.Notifications;
 /// makes the cycle failed: it is logged with its counts and counted by the
 /// <c>crossborder.expiration_monitor.cycles</c> metric with <c>outcome=failed</c>. Each notification
 /// is awaited inside the cycle's scope and handled on its own, so one failing transfer never prevents
-/// the notification of the next one. There is no retry inside a cycle: the next cycle queries the same
+/// the notification of the next one. The wait for each publish is limited to 30 seconds (a publish
+/// that exceeds it is abandoned and counts as failed). There is no retry inside a cycle: the next cycle queries the same
 /// transfers again. A cancellation caused by the host stopping ends the cycle and is not a failure.
 /// </para>
 /// <para>
@@ -60,6 +61,12 @@ internal sealed class TransferExpirationMonitor : BackgroundService
 {
     private const string OutcomeCompleted = "completed";
     private const string OutcomeFailed = "failed";
+
+    // Hard bound of the wait for one publish. A notification handler is third-party code and can ignore its
+    // token: without a bound, a handler that never finishes would stop this cycle and every later one with
+    // no log line. At the bound the wait is abandoned, the publish counts as failed and the next transfer
+    // goes on. An abandoned handler keeps running and can outlive the cycle's scope.
+    private static readonly TimeSpan PublishTimeout = TimeSpan.FromSeconds(30);
 
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly CrossBorderTransferOptions _options;
@@ -195,11 +202,13 @@ internal sealed class TransferExpirationMonitor : BackgroundService
         var result = await queryService.GetExpiringTransfersAsync(
             nowUtc, alertWindow, cancellationToken).ConfigureAwait(false);
 
-        var transfers = Unwrap(result, "GetExpiringTransfers", tally);
+        var transfers = Unwrap(result, "GetExpiringTransfers", tally, cancellationToken);
         tally.Expiring = transfers.Count;
 
         foreach (var transfer in transfers)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             var daysRemaining = (int)(transfer.ExpiresAtUtc - nowUtc).TotalDays;
             _logger.TransferExpiringSoon(
                 transfer.Id.ToString(),
@@ -234,11 +243,13 @@ internal sealed class TransferExpirationMonitor : BackgroundService
         var result = await queryService.GetExpiredTransfersAsync(
             nowUtc, cancellationToken).ConfigureAwait(false);
 
-        var transfers = Unwrap(result, "GetExpiredTransfers", tally);
+        var transfers = Unwrap(result, "GetExpiredTransfers", tally, cancellationToken);
         tally.Expired = transfers.Count;
 
         foreach (var transfer in transfers)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             _logger.TransferExpired(
                 transfer.Id.ToString(),
                 transfer.SourceCountryCode,
@@ -264,7 +275,8 @@ internal sealed class TransferExpirationMonitor : BackgroundService
     private IReadOnlyList<ExpiringTransferInfo> Unwrap(
         Either<EncinaError, IReadOnlyList<ExpiringTransferInfo>> result,
         string operation,
-        CycleTally tally)
+        CycleTally tally,
+        CancellationToken cancellationToken)
     {
         IReadOnlyList<ExpiringTransferInfo> none = [];
 
@@ -272,6 +284,8 @@ internal sealed class TransferExpirationMonitor : BackgroundService
             Right: transfers => transfers,
             Left: error =>
             {
+                // A store that observed the stopping token may answer with a Left: that is the stop, not a failure
+                cancellationToken.ThrowIfCancellationRequested();
                 _logger.TransferStoreError($"{operation}: {error.GetCode().IfNone("encina.unknown")}");
                 tally.Failures++;
                 return none;
@@ -288,9 +302,25 @@ internal sealed class TransferExpirationMonitor : BackgroundService
     {
         var notificationName = typeof(TNotification).Name;
 
+        cancellationToken.ThrowIfCancellationRequested();
+
+        using var bound = new CancellationTokenSource(PublishTimeout, _timeProvider);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(bound.Token, cancellationToken);
+        Task<Either<EncinaError, Unit>>? call = null;
+
         try
         {
-            var result = await encina.Publish(notification, cancellationToken).ConfigureAwait(false);
+            call = encina.Publish(notification, linked.Token).AsTask();
+            var result = await call.WaitAsync(PublishTimeout, _timeProvider, cancellationToken).ConfigureAwait(false);
+
+            // On shutdown the dispatcher returns a Left (encina.notification.cancelled) instead of throwing:
+            // that is the stop, not a failed publish
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (bound.IsCancellationRequested)
+            {
+                throw new TimeoutException();
+            }
 
             result.IfLeft(error =>
             {
@@ -304,6 +334,12 @@ internal sealed class TransferExpirationMonitor : BackgroundService
             // Shutdown: the cycle ends and its handler reports the cancellation
             throw;
         }
+        catch (Exception ex) when (ex is TimeoutException || (ex is OperationCanceledException && bound.IsCancellationRequested))
+        {
+            ObserveLateFault(call);
+            _logger.ExpirationNotificationTimedOut(transferId.ToString(), notificationName);
+            tally.Failures++;
+        }
         catch (Exception ex)
         {
             // One failing transfer never stops the notifications of the others; the next cycle retries
@@ -311,6 +347,14 @@ internal sealed class TransferExpirationMonitor : BackgroundService
             tally.Failures++;
         }
     }
+
+    /// <summary>A later fault of an abandoned publish is observed so it never becomes an unobserved task exception.</summary>
+    private static void ObserveLateFault(Task? call)
+        => _ = call?.ContinueWith(
+            static faulted => _ = faulted.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
 
     /// <summary>What a single monitoring cycle found and how many of its parts failed.</summary>
     private sealed class CycleTally

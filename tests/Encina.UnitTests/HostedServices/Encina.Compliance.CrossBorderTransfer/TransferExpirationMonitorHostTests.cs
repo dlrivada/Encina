@@ -486,6 +486,98 @@ public sealed class TransferExpirationMonitorHostTests : IDisposable
         Outcomes.ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task Cycle_PublishNeverCompletesAndIgnoresItsToken_IsAbandonedAtTheBoundAndTheNextCyclesRun()
+    {
+        var hanging = Transfer();
+        var next = Transfer(10);
+        SetupQueries(expiring: () => Right(hanging, next));
+        var hangingStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var never = new TaskCompletionSource<Either<EncinaError, Unit>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var published = new List<Guid>();
+        var hangingCalls = 0;
+        SetupExpiringPublish(notification =>
+        {
+            if (notification.TransferId == hanging.Id && Interlocked.Increment(ref hangingCalls) == 1)
+            {
+                hangingStarted.TrySetResult();
+                return new ValueTask<Either<EncinaError, Unit>>(never.Task);
+            }
+
+            lock (published)
+            {
+                published.Add(notification.TransferId);
+            }
+
+            return Ok();
+        });
+
+        using var host = BuildHost();
+        await host.StartAsync();
+        await hangingStarted.Task.WaitAsync(SafetyTimeout);
+
+        // Past the 30-second bound of the publish, well before the next interval
+        _time.Advance(TimeSpan.FromSeconds(31));
+        await WaitForCyclesAsync(1);
+
+        published.ShouldBe([next.Id]);
+        _time.Advance(Interval);
+        await WaitForCyclesAsync(1);
+        await host.StopAsync();
+
+        published.ShouldBe([next.Id, hanging.Id, next.Id]);
+        Logged("did not complete within its time bound").ShouldBeTrue();
+        Logged(hanging.Id.ToString()).ShouldBeTrue();
+        Outcomes.ShouldBe(["failed", "completed"]);
+    }
+
+    [Fact]
+    public async Task StopAsync_PublishReturnsCancelledLeftAfterStop_LogsNoFailureAndSkipsTheNextTransfer()
+    {
+        var first = Transfer();
+        var second = Transfer(10);
+        SetupQueries(expiring: () => Right(first, second));
+        var firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var published = new List<Guid>();
+        _encina.Publish(Arg.Any<TransferExpiringNotification>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                lock (published)
+                {
+                    published.Add(call.Arg<TransferExpiringNotification>().TransferId);
+                }
+
+                firstStarted.TrySetResult();
+                return CancelledLeftAfterStopAsync(call.Arg<CancellationToken>());
+            });
+
+        using var host = BuildHost();
+        await host.StartAsync();
+        await firstStarted.Task.WaitAsync(SafetyTimeout);
+        await Should.NotThrowAsync(() => host.StopAsync());
+
+        published.ShouldBe([first.Id]);
+        _logger.Entries.ShouldNotContain(e => e.Exception != null || e.Level >= LogLevel.Error
+            || e.Message.Contains("Failed to publish") || e.Message.Contains("encina.notification.cancelled"));
+        _logger.Entries.ShouldAllBe(e => !e.Message.Contains(SentinelMessage));
+        Outcomes.ShouldBeEmpty();
+    }
+
+    /// <summary>Like the real dispatcher on shutdown: after the stop it answers a Left with the cancelled code, it does not throw.</summary>
+    private static async ValueTask<Either<EncinaError, Unit>> CancelledLeftAfterStopAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            // The stop is reported as a Left below
+        }
+
+        return Left<EncinaError, Unit>(EncinaErrors.Create("encina.notification.cancelled", SentinelMessage));
+    }
+
     private static async ValueTask<Either<EncinaError, Unit>> WaitUntilCancelledAsync(
         TaskCompletionSource started,
         CancellationToken cancellationToken)
