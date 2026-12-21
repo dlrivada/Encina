@@ -165,6 +165,8 @@ public sealed class NATSMessagePublisherIntegrationTests
         result.IfLeft(e => e.GetCode().IfNone(string.Empty).ShouldBe("NATS_DESERIALIZE_FAILED"));
     }
 
+    // Pins today's behavior, which issue #4361 tracks as a defect: the caller's cancellation becomes a Left.
+    // When #4361 is fixed, update this test with the fix.
     [Fact]
     public async Task RequestAsync_CallerTokenCancelled_ReturnsRequestFailedNotTimeout()
     {
@@ -213,7 +215,11 @@ public sealed class NATSMessagePublisherIntegrationTests
     public async Task JetStreamPublishAsync_WithoutJetStreamContext_ReturnsNotEnabled()
     {
         using var limit = NewLimit();
-        var publisher = CreatePublisher(Connection);
+        // The constructor the container uses when no JetStream context is registered.
+        var publisher = new NATSMessagePublisher(
+            Connection,
+            NullLogger<NATSMessagePublisher>.Instance,
+            Options.Create(new EncinaNATSOptions()));
 
         var result = await publisher.JetStreamPublishAsync(new Payload("x"), $"nojs.{Guid.NewGuid():N}", cancellationToken: limit.Token);
 
