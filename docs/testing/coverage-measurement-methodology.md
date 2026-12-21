@@ -432,7 +432,21 @@ The inventory gate asks a closed-world question: does every package have the obl
 | INV-5 | A package has a load-test gap: no load test and no justification, and no baseline entry. |
 | INV-6 | A baseline entry names an unknown package or rule, is a duplicate, records a gap that is already resolved, or has no issue number. With `--base-ref`, an entry added since that commit is also a finding. |
 
+INV-4 and INV-5 also report a project that is missing from the scan output. The scan lists only folders with a `.csproj` directly under `src/<dir>/`, and names each one after its folder.
+
 Whether a package has a benchmark or a load test, or is not applicable (N/A), comes from the output of `.github/scripts/perf-coverage-scan.cs`, including its hard-coded N/A patterns. The gate has no heuristics of its own for this.
+
+#### Close a gap with a test
+
+Adding a test class is not always enough, because the scan detects tests only in these ways:
+
+| Gap | What the scan counts |
+| --- | --- |
+| Benchmark | A manifest in `.github/perf-manifest/` whose `project` value maps to the package, for example `Encina.Caching.Benchmarks` to `Encina.Caching`. Classes under `tests/Encina.BenchmarkTests` are not scanned. |
+| Load test | A `*ScenarioFactory.cs` or `*ScenarioRunner.cs` file under `tests/Encina.NBomber`, in an area folder that the script's `areaToPackages` map assigns to the package. |
+| Load test | A `*LoadTests.cs` file under `tests/Encina.LoadTests` whose name contains `GDPR` (every `Encina.Compliance.*` package), `Audit` (`Encina.Audit.Marten` and `Encina.Security.Audit`) or `Cdc` (every `Encina.Cdc*` package). |
+
+If your test matches none of these, the gap stays open until `perf-coverage-scan.cs` learns to detect it.
 
 #### Close a gap with a justification
 
