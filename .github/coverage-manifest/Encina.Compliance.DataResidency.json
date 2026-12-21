@@ -111,7 +111,15 @@
         "guard"
       ],
       "defaultRule": "*HostedService.cs",
-      "reason": "Hosted service — StartAsync/StopAsync testable with mocks"
+      "reason": "Hosted service — StartAsync/StopAsync testable with mocks",
+      "targets": {
+        "unit": 95,
+        "guard": 30
+      },
+      "justifications": {
+        "unit": "Startup discovery, seeding, the policy-not-found, refused, failed, thrown and cancelled lookup paths are driven through a mocked policy service (measured 96.7%).",
+        "guard": "Guard tests cover the constructor and SeedPolicyAsync argument checks and the three lookup outcomes; assembly scanning is not reachable from guard tests (measured 30.9%)."
+      }
     },
     "DataResidencyEnforcementMode.cs": {
       "defaultTests": [
@@ -148,7 +156,15 @@
         "guard"
       ],
       "defaultRule": "*HostedService.cs",
-      "reason": "Hosted service — StartAsync/StopAsync testable with mocks"
+      "reason": "Hosted service — StartAsync/StopAsync testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 20
+      },
+      "justifications": {
+        "unit": "Every line runs with a mocked or real policy service, including the multi-tenant restart case (measured 100%).",
+        "guard": "Guard tests reach only the constructor null checks; StartAsync takes only a cancellation token (measured 21.9%)."
+      }
     },
     "DataResidencyMartenExtensions.cs": {
       "defaultTests": [
