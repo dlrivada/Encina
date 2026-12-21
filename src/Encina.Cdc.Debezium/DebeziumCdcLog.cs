@@ -89,7 +89,7 @@ internal static partial class DebeziumCdcLog
 
     /// <summary>Logs when accepting the next HTTP request fails.</summary>
     [LoggerMessage(
-        EventId = 11961,
+        EventId = 11969,
         Level = LogLevel.Error,
         Message = "Failed to accept a Debezium HTTP request, retrying after the listener retry delay")]
     public static partial void AcceptFailed(ILogger logger, Exception exception);

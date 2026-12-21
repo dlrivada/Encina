@@ -54,8 +54,6 @@ internal sealed class DebeziumHttpListener : BackgroundService
     }
 
     /// <inheritdoc />
-    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
-        Justification = "BackgroundService loop must catch all exceptions to continue processing")]
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var prefix = $"{_options.ListenUrl}:{_options.ListenPort}{_options.ListenPath}/";
