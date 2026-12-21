@@ -36,4 +36,13 @@ public sealed class RangeShardRouterGuardTests
         var ex = Should.Throw<ArgumentNullException>(() => router.GetShardId(null!));
         ex.ParamName.ShouldBe("shardKey");
     }
+
+    [Fact]
+    public void GetShardConnectionString_NullShardId_ThrowsArgumentNullException()
+    {
+        var ranges = new[] { new ShardRange("A", "Z", "shard-1") };
+        var router = new RangeShardRouter(CreateTopology(), ranges);
+        var ex = Should.Throw<ArgumentNullException>(() => router.GetShardConnectionString(null!));
+        ex.ParamName.ShouldBe("shardId");
+    }
 }
