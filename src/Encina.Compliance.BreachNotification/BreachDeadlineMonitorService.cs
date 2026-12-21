@@ -182,6 +182,12 @@ internal sealed class BreachDeadlineMonitorService : BackgroundService
         {
             throw new TimeoutException("The deadline warning did not complete within its time bound.");
         }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // The host is stopping: the call is abandoned, so a late fault of it is observed too
+            ObserveLateFault(call);
+            throw;
+        }
 
         return bound.IsCancellationRequested && !stoppingToken.IsCancellationRequested
             ? throw new TimeoutException("The deadline warning did not complete within its time bound.")

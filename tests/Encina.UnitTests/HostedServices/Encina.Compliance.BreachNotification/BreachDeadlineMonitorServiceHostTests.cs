@@ -307,7 +307,9 @@ public sealed class BreachDeadlineMonitorServiceHostTests : IDisposable
         _time.Advance(TimeSpan.FromSeconds(31));
         await nextPublished.Task.WaitAsync(SafetyTimeout);
 
-        // The next cycle still runs: the hung handler did not stop the loop.
+        // The next cycle still runs: the hung handler did not stop the loop. Advance only once this cycle is
+        // over, or the bound of a publish still in flight would expire too.
+        await _events.WaitForAsync("scope-disposed", SafetyTimeout);
         _time.Advance(Interval);
         await WaitForQueriesAsync(1);
         await host.StopAsync();
