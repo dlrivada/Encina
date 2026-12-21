@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.EntityFrameworkCore.Benchmarks.InboxStoreEFBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 7763 2.67GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.01 GB Available
+.NET SDK 11.0.101
+  [Host]   : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+  ShortRun : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+</code></pre>
+<pre><code>Job=ShortRun  InvocationCount=1  IterationCount=3  
+LaunchCount=1  UnrollFactor=1  WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method           </th><th>Mean</th><th>Error</th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>MarkAsProcessedAsync</td><td>290.0 μs</td><td>571.23 μs</td><td>31.31 μs</td><td>1.15</td><td>0.11</td><td>34.2 KB</td><td>1.08</td>
+</tr><tr><td>GetExpiredMessagesAsync</td><td>8,818.5 μs</td><td>729.45 μs</td><td>39.98 μs</td><td>35.04</td><td>0.47</td><td>2184.04 KB</td><td>68.92</td>
+</tr><tr><td>AddAsync</td><td>155.8 μs</td><td>239.72 μs</td><td>13.14 μs</td><td>0.62</td><td>0.05</td><td>23.42 KB</td><td>0.74</td>
+</tr><tr><td>GetMessageAsync</td><td>251.7 μs</td><td>69.26 μs</td><td>3.80 μs</td><td>1.00</td><td>0.00</td><td>31.69 KB</td><td>1.00</td>
+</tr></tbody></table>
+</body>
+</html>
