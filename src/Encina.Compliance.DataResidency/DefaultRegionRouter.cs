@@ -22,12 +22,22 @@ namespace Encina.Compliance.DataResidency;
 /// 1. Resolve the current region from <see cref="IRegionContextProvider"/>.
 /// 2. Check if the current region is allowed for the data category via <see cref="IResidencyPolicyService"/>.
 /// 3. If allowed, route to the current region.
-/// 4. If not allowed, attempt to select the first allowed region from the policy.
-/// 5. If no region can be determined, return an error.
+/// 4. If not allowed and the request carries <see cref="NoCrossBorderTransferAttribute"/>, return an error.
+/// 5. If not allowed, attempt to select the first allowed region from the policy.
+/// 6. If no region can be determined, return an error.
+/// </para>
+/// <para>
+/// The attributes are read from the runtime type of the request, or from <c>TRequest</c> when
+/// the request is <see langword="null"/>.
 /// </para>
 /// <para>
 /// The router fails closed: when the policy check itself returns an error (including a category
 /// with no registered policy), that error is returned and no region is selected.
+/// </para>
+/// <para>
+/// The router does not read <see cref="DataResidencyOptions.EnforcementMode"/>: it returns the same
+/// result under <see cref="DataResidencyEnforcementMode.Block"/>,
+/// <see cref="DataResidencyEnforcementMode.Warn"/> and <see cref="DataResidencyEnforcementMode.Disabled"/>.
 /// </para>
 /// <para>
 /// For advanced routing (proximity-based, load-balanced, or failover-aware), replace
@@ -71,15 +81,17 @@ public sealed class DefaultRegionRouter : IRegionRouter
         return await regionResult.MatchAsync(
             RightAsync: async currentRegion =>
             {
-                // Step 2: Extract data category from the request type's [DataResidency] attribute
-                var dataCategory = ResolveDataCategory<TRequest>();
+                // Step 2: Extract data category from the request type's [DataResidency] attribute.
+                // The runtime type, as the dispatcher uses: a request held as its interface keeps its attributes.
+                var requestType = request?.GetType() ?? typeof(TRequest);
+                var dataCategory = ResolveDataCategory(requestType);
 
                 if (dataCategory is null)
                 {
                     // No [DataResidency] attribute — route to current region by default
                     _logger.LogDebug(
                         "No [DataResidency] attribute on request type '{RequestType}' — routing to current region '{RegionCode}'",
-                        typeof(TRequest).Name, currentRegion.Code);
+                        requestType.Name, currentRegion.Code);
                     return Right<EncinaError, Region>(currentRegion);
                 }
 
@@ -98,7 +110,14 @@ public sealed class DefaultRegionRouter : IRegionRouter
                             return Right<EncinaError, Region>(currentRegion);
                         }
 
-                        // Step 4: Current region not allowed — find first allowed region
+                        // Step 4: [NoCrossBorderTransfer] forbids selecting any other region
+                        if (requestType.IsDefined(typeof(NoCrossBorderTransferAttribute), inherit: true))
+                        {
+                            return Left<EncinaError, Region>(
+                                DataResidencyErrors.RegionNotAllowed(dataCategory, currentRegion.Code));
+                        }
+
+                        // Step 5: Current region not allowed — find first allowed region
                         var allowedRegionsResult = await _residencyPolicyService.GetAllowedRegionsAsync(
                             dataCategory, cancellationToken);
 
@@ -136,9 +155,9 @@ public sealed class DefaultRegionRouter : IRegionRouter
     }
 
     // Same derivation as DataResidencyPipelineBehavior; null only without [DataResidency].
-    private static string? ResolveDataCategory<TRequest>()
+    private static string? ResolveDataCategory(Type requestType)
     {
-        var residency = typeof(TRequest).GetCustomAttribute<DataResidencyAttribute>();
+        var residency = requestType.GetCustomAttribute<DataResidencyAttribute>();
 
         if (residency is null)
         {
@@ -146,7 +165,7 @@ public sealed class DefaultRegionRouter : IRegionRouter
         }
 
         return residency.DataCategory
-            ?? typeof(TRequest).GetCustomAttribute<NoCrossBorderTransferAttribute>()?.DataCategory
-            ?? typeof(TRequest).Name;
+            ?? requestType.GetCustomAttribute<NoCrossBorderTransferAttribute>()?.DataCategory
+            ?? requestType.Name;
     }
 }

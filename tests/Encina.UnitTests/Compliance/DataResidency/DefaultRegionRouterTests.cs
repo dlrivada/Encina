@@ -179,6 +179,57 @@ public class DefaultRegionRouterTests
         ErrorCodeOf(result).ShouldBe(DataResidencyErrors.StoreErrorCode);
     }
 
+    [Fact]
+    public async Task DetermineTargetRegionAsync_WhenNotAllowedAndRequestForbidsCrossBorderTransfer_ShouldReturnRegionNotAllowed()
+    {
+        // Arrange: no DataCategory on [DataResidency], the category comes from [NoCrossBorderTransfer]
+        SetCurrentRegion(RegionRegistry.US);
+        SetAllowed("health-data", RegionRegistry.US, Right<EncinaError, bool>(false));
+        _policyService.GetAllowedRegionsAsync("health-data", Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<Either<EncinaError, IReadOnlyList<Region>>>(
+                Right<EncinaError, IReadOnlyList<Region>>(new[] { RegionRegistry.FR })));
+
+        // Act
+        var result = await _sut.DetermineTargetRegionAsync(new NoCrossBorderCategoryRequest());
+
+        // Assert
+        ErrorCodeOf(result).ShouldBe(DataResidencyErrors.RegionNotAllowedCode);
+        await _policyService.DidNotReceiveWithAnyArgs().GetAllowedRegionsAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task DetermineTargetRegionAsync_WhenBothAttributesSetACategory_ShouldUseTheDataResidencyOneAndNotCrossBorders()
+    {
+        // Arrange
+        SetCurrentRegion(RegionRegistry.US);
+        SetAllowed("personal-data", RegionRegistry.US, Right<EncinaError, bool>(false));
+        SetAllowedRegions(Right<EncinaError, IReadOnlyList<Region>>(new[] { RegionRegistry.DE }));
+
+        // Act
+        var result = await _sut.DetermineTargetRegionAsync(new BothCategoriesRequest());
+
+        // Assert
+        ErrorCodeOf(result).ShouldBe(DataResidencyErrors.RegionNotAllowedCode);
+        await _policyService.Received(1).IsAllowedAsync("personal-data", RegionRegistry.US, Arg.Any<CancellationToken>());
+        await _policyService.DidNotReceive().IsAllowedAsync("health-data", Arg.Any<Region>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task DetermineTargetRegionAsync_WhenRequestIsHeldAsItsInterface_ShouldReadTheAttributesOfTheRuntimeType()
+    {
+        // Arrange
+        SetCurrentRegion(RegionRegistry.US);
+        SetAllowed("personal-data", RegionRegistry.US, Right<EncinaError, bool>(false));
+        SetAllowedRegions(Right<EncinaError, IReadOnlyList<Region>>(new[] { RegionRegistry.FR }));
+        IRequest<int> request = new InterfaceHeldRequest();
+
+        // Act: TRequest is IRequest<int>, which has no attributes
+        var result = await _sut.DetermineTargetRegionAsync(request);
+
+        // Assert
+        result.Match(Right: r => r, Left: _ => null!).ShouldBe(RegionRegistry.FR);
+    }
+
     private void SetCurrentRegion(Region region) =>
         _contextProvider.GetCurrentRegionAsync(Arg.Any<CancellationToken>())
             .Returns(new ValueTask<Either<EncinaError, Region>>(Right<EncinaError, Region>(region)));
@@ -206,4 +257,11 @@ public class DefaultRegionRouterTests
     private sealed class NoCrossBorderCategoryRequest;
 
     private sealed class UnattributedRequest;
+
+    [DataResidency("DE", DataCategory = "personal-data")]
+    [NoCrossBorderTransfer(DataCategory = "health-data")]
+    private sealed class BothCategoriesRequest;
+
+    [DataResidency("DE", "FR", DataCategory = "personal-data")]
+    private sealed record InterfaceHeldRequest : IRequest<int>;
 }

@@ -45,7 +45,7 @@ public class DefaultRegionRouterGuardTests
     [Fact]
     public async Task DetermineTargetRegionAsync_NullRequest_ShouldRouteByTheRequestType()
     {
-        // The request instance is never read: routing depends on the type's attributes only.
+        // Without an instance there is no runtime type: the router reads the attributes of TRequest.
         _contextProvider.GetCurrentRegionAsync(Arg.Any<CancellationToken>())
             .Returns(new ValueTask<Either<EncinaError, Region>>(RegionRegistry.DE));
         var sut = new DefaultRegionRouter(_policyService, _contextProvider, _logger);
