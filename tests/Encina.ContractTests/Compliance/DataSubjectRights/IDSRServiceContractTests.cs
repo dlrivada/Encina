@@ -17,6 +17,8 @@ using NSubstitute;
 
 using static LanguageExt.Prelude;
 
+#pragma warning disable CA2012 // Use ValueTasks correctly (NSubstitute Returns with ValueTask)
+
 namespace Encina.ContractTests.Compliance.DataSubjectRights;
 
 /// <summary>
@@ -31,9 +33,36 @@ namespace Encina.ContractTests.Compliance.DataSubjectRights;
 public abstract class DSRServiceContractTestsBase
 {
     /// <summary>
-    /// Creates a new instance of the service being tested.
+    /// Creates a new instance of the service being tested, optionally over a given erasure executor.
     /// </summary>
-    protected abstract IDSRService CreateService();
+    protected abstract IDSRService CreateService(IDataErasureExecutor? erasureExecutor = null);
+
+    /// <summary>
+    /// Contract: an erasure with a field that failed is an error, whether or not other fields were erased.
+    /// </summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task Contract_HandleErasureAsync_AFieldFailed_ShouldReturnError(int fieldsErased)
+    {
+        var executor = Substitute.For<IDataErasureExecutor>();
+        executor.EraseAsync(Arg.Any<string>(), Arg.Any<ErasureScope>(), Arg.Any<CancellationToken>())
+            .Returns(_ => ValueTask.FromResult(Right<EncinaError, ErasureResult>(new ErasureResult
+            {
+                FieldsErased = fieldsErased,
+                FieldsRetained = 0,
+                FieldsFailed = 1,
+                RetentionReasons = [],
+                Exemptions = []
+            })));
+        var service = CreateService(executor);
+
+        var result = await service.HandleErasureAsync(
+            new ErasureRequest("subject-1", ErasureReason.ConsentWithdrawn, null));
+
+        result.Match(_ => string.Empty, e => e.GetCode().IfNone(string.Empty))
+            .ShouldBe(DSRErrors.ErasureIncompleteCode);
+    }
 
     #region SubmitRequestAsync Contract
 
@@ -186,7 +215,7 @@ public abstract class DSRServiceContractTestsBase
 /// </summary>
 public sealed class DefaultDSRServiceContractTests : DSRServiceContractTestsBase
 {
-    protected override IDSRService CreateService()
+    protected override IDSRService CreateService(IDataErasureExecutor? erasureExecutor = null)
     {
         var repository = Substitute.For<IAggregateRepository<DSRRequestAggregate>>();
         repository.LoadAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
@@ -202,7 +231,7 @@ public sealed class DefaultDSRServiceContractTests : DSRServiceContractTestsBase
             repository,
             readModels,
             Substitute.For<IPersonalDataLocator>(),
-            Substitute.For<IDataErasureExecutor>(),
+            erasureExecutor ?? Substitute.For<IDataErasureExecutor>(),
             Substitute.For<IDataPortabilityExporter>(),
             Substitute.For<IProcessingActivityRegistry>(),
             Substitute.For<ICacheProvider>(),

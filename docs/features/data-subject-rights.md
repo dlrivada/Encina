@@ -88,7 +88,7 @@ DSR Request → [IDataSubjectRightsHandler] → Fulfillment
                        |
                        +-- Access (Art. 15): IPersonalDataLocator → data inventory
                        +-- Rectification (Art. 16): field-level update + notification
-                       +-- Erasure (Art. 17): IDataErasureExecutor → exemption-aware erasure
+                       +-- Erasure (Art. 17): IDataErasureExecutor → exemption-aware erasure through your IDataErasureStrategy
                        +-- Restriction (Art. 18): IDSRRequestStore → active restriction flag
                        +-- Portability (Art. 20): IDataPortabilityExporter → JSON/CSV/XML
                        +-- Objection (Art. 21): processing purpose evaluation
@@ -140,6 +140,10 @@ public class Customer
 services.AddEncina(config =>
     config.RegisterServicesFromAssemblyContaining<Program>());
 
+// Required for erasure: the default strategy erases nothing
+services.AddScoped<IPersonalDataWriter, SqlPersonalDataWriter>(); // your own writer
+services.AddScoped<IDataErasureStrategy, AnonymizationErasureStrategy>();
+
 services.AddEncinaDataSubjectRights(options =>
 {
     options.RestrictionEnforcementMode = DSREnforcementMode.Block;
@@ -148,6 +152,8 @@ services.AddEncinaDataSubjectRights(options =>
     options.AssembliesToScan.Add(typeof(Program).Assembly);
 });
 ```
+
+`AnonymizationErasureStrategy` and `SqlPersonalDataWriter` are your own classes; see [Custom Erasure Strategies](#custom-erasure-strategies).
 
 ### 4. Submit a DSR Request
 
@@ -381,9 +387,17 @@ var result = await handler.HandleErasureAsync(
 
 result.Match(
     Right: r => Console.WriteLine(
-        $"Erased: {r.FieldsErased}, Retained: {r.FieldsRetained}, Failed: {r.FieldsFailed}"),
+        $"Erased: {r.FieldsErased}, Retained: {r.FieldsRetained}"),
     Left: error => Console.WriteLine($"Erasure failed: {error.GetCode().IfNone("encina.unknown")}"));
 ```
+
+Erasure needs an `IDataErasureStrategy` of your own ([Custom Erasure Strategies](#custom-erasure-strategies)). The outcome of `IDSRService.HandleErasureAsync` depends on what the strategy could erase:
+
+| Outcome | Result |
+|---------|--------|
+| The executor itself failed | `Left` with `dsr.erasure_failed`; no `DataErasedNotification` is published |
+| At least one field could not be erased (`FieldsFailed > 0`) | `Left` with `dsr.erasure_incomplete`. If `FieldsErased > 0`, the Article 19 `DataErasedNotification` for the erased fields is published first. The error details carry the counts `fieldsErased`, `fieldsRetained` and `fieldsFailed`, and `retentionReasons` (one `Type.Field: reason` text per retained field), never a value or an identifier. `DefaultDSRService` records the request as failed (the `RequestsTotal` outcome, the request activity status and the `DSRRequestFailed` log with `dsr.erasure_incomplete`). The executor's own erasure span and its `Erasure completed` log line still use the "completed" wording and carry `FieldsFailed=N`, so read `FieldsFailed` or the `Left` code, not that line |
+| Every field erased or retained | `Right`; fields retained with a reason are a reasoned refusal, not a failure |
 
 ### Erasure Reasons (Article 17(1))
 
@@ -408,30 +422,44 @@ result.Match(
 
 ### Custom Erasure Strategies
 
-Register a custom `IDataErasureStrategy` to control how fields are erased:
+You must register your own `IDataErasureStrategy`. The default registration, `HardDeleteErasureStrategy`, fails closed despite its name: it erases nothing and returns `dsr.erasure_strategy_not_configured` for every field, which the executor counts in `FieldsFailed`. A `PersonalDataLocation` does not say how to write to your data store, so only your application can persist the erasure.
+
+Return `Unit` only after the change is persisted:
 
 ```csharp
-public class AnonymizationErasureStrategy : IDataErasureStrategy
+// Your own data access: it persists the new value
+public interface IPersonalDataWriter
 {
-    public async ValueTask<Either<EncinaError, Unit>> EraseFieldAsync(
+    ValueTask<Either<EncinaError, Unit>> OverwriteAsync(
+        Type entityType, string entityId, string fieldName, string? value,
+        CancellationToken cancellationToken);
+}
+
+public class AnonymizationErasureStrategy(IPersonalDataWriter writer) : IDataErasureStrategy
+{
+    public ValueTask<Either<EncinaError, Unit>> EraseFieldAsync(
         PersonalDataLocation location, CancellationToken cancellationToken)
     {
-        // Replace with anonymized values instead of hard delete
         var anonymized = location.FieldName switch
         {
             "Email" => "anonymized@example.com",
             "FullName" => "REDACTED",
             _ => null
         };
-        // Apply anonymized value to the data store
-        return Unit.Default;
+
+        return writer.OverwriteAsync(
+            location.EntityType, location.EntityId, location.FieldName,
+            anonymized, cancellationToken);
     }
 }
 
-// Register before AddEncinaDataSubjectRights (TryAdd respects existing registrations)
-services.AddSingleton<IDataErasureStrategy, AnonymizationErasureStrategy>();
+// Register your writer and your strategy (TryAdd keeps your registration)
+services.AddScoped<IPersonalDataWriter, SqlPersonalDataWriter>();
+services.AddScoped<IDataErasureStrategy, AnonymizationErasureStrategy>();
 services.AddEncinaDataSubjectRights();
 ```
+
+With `Encina.Marten.GDPR`, data found in Marten event streams is crypto-shredded without a strategy of yours; you need one only for other data. Register it before `AddEncinaMartenGdpr`; see [DSR Integration](crypto-shredding.md#dsr-integration).
 
 ---
 
@@ -541,7 +569,7 @@ The DSR module publishes domain notifications via `INotification` at key lifecyc
 
 | Notification | Trigger | Properties |
 |-------------|---------|------------|
-| `DataErasedNotification` | Personal data erased (Art. 17) | SubjectId, AffectedFields, DSRRequestId, OccurredAtUtc |
+| `DataErasedNotification` | At least one field erased (Art. 17) | SubjectId, AffectedFields, DSRRequestId, OccurredAtUtc |
 | `DataRectifiedNotification` | Data corrected (Art. 16) | SubjectId, FieldName, DSRRequestId, OccurredAtUtc |
 | `ProcessingRestrictedNotification` | Restriction applied (Art. 18) | SubjectId, DSRRequestId, OccurredAtUtc |
 | `RestrictionLiftedNotification` | Restriction lifted (Art. 18(3)) | SubjectId, DSRRequestId, OccurredAtUtc |
@@ -741,10 +769,13 @@ var result = await handler.HandleErasureAsync(
 result.Match(
     Right: erasureResult =>
     {
-        logger.LogInformation("Erased {Fields} fields", erasureResult.FieldsErased);
+        // A Right means no field failed; retained fields may remain (FieldsRetained)
+        logger.LogInformation("Erased {Erased} fields, retained {Retained}",
+            erasureResult.FieldsErased, erasureResult.FieldsRetained);
     },
     Left: error =>
     {
+        // dsr.erasure_incomplete: some fields were erased, at least one could not be
         logger.LogError("Failed: {ErrorCode}", error.GetCode().IfNone("encina.unknown"));
         // error.Details contains structured metadata such as dsrRequestId, rightType and
         // requirement — never the data subject's own identifier (see DSRErrors)
@@ -761,7 +792,9 @@ result.Match(
 | `dsr.request_already_completed` | Request is in a terminal state |
 | `dsr.identity_not_verified` | Identity verification required (Article 12(6)) |
 | `dsr.restriction_active` | Processing restriction blocks the request (Article 18) |
-| `dsr.erasure_failed` | Erasure operation failed |
+| `dsr.erasure_failed` | The erasure executor itself failed |
+| `dsr.erasure_incomplete` | The erasure ran and at least one field could not be erased (`FieldsFailed > 0`). Details: `fieldsErased`, `fieldsRetained`, `fieldsFailed`, `retentionReasons` |
+| `dsr.erasure_strategy_not_configured` | Per-field error of the default strategy, seen in the logs; the caller gets `dsr.erasure_incomplete`. Register your own `IDataErasureStrategy` |
 | `dsr.export_failed` | Data export failed |
 | `dsr.format_not_supported` | No `IExportFormatWriter` for the requested format |
 | `dsr.deadline_expired` | DSR request deadline exceeded (Article 12(3)) |
@@ -779,7 +812,7 @@ result.Match(
 
 1. **Use `Block` mode in production** -- `Warn` mode is only for migration periods; production systems must enforce Article 18 restrictions
 2. **Register a real `IPersonalDataLocator`** -- the InMemory stores are for development/testing only; production requires a locator that queries actual data stores
-3. **Create custom `IDataErasureStrategy` implementations** -- `HardDeleteErasureStrategy` is the default; consider anonymization or crypto-shredding for GDPR-compliant field-level erasure
+3. **Register your own `IDataErasureStrategy`** -- the default, `HardDeleteErasureStrategy`, erases nothing and fails closed; persist nullification, anonymization or crypto-shredding in your strategy
 4. **Set up health check monitoring** -- enable `AddHealthCheck = true` and configure alerts for overdue DSR requests to prevent Article 12(3) deadline violations
 5. **Subscribe to domain notifications** -- react to `DataErasedNotification` and `ProcessingRestrictedNotification` to propagate changes to third-party recipients (Article 19)
 6. **Mark all personal data fields** -- use `[PersonalData]` on every entity property that contains personal data; missing attributes mean missing data in access and portability responses
@@ -879,7 +912,7 @@ The `ProcessingRestrictionPipelineBehavior` runs before request handlers. It det
 The pipeline behavior skips all restriction checks with zero overhead. Attribute presence is cached statically per closed generic type.
 
 **Q: Can I register custom implementations before calling `AddEncinaDataSubjectRights`?**
-Yes. All service registrations use `TryAdd`, so existing registrations are preserved. Register your custom `IDSRRequestStore`, `IDataErasureStrategy`, or `IPersonalDataLocator` before calling `AddEncinaDataSubjectRights()`.
+Yes. All service registrations use `TryAdd`, so existing registrations are preserved. Register your custom `IDSRRequestStore`, `IDataErasureStrategy`, or `IPersonalDataLocator` before calling `AddEncinaDataSubjectRights()`. For erasure this is not optional: the default strategy erases nothing.
 
 **Q: What happens if the restriction store fails during a pipeline check?**
 The behavior uses a fail-open strategy: it logs a warning at event ID 8346 and allows the request to proceed. This prevents a store outage from blocking all requests in the system.

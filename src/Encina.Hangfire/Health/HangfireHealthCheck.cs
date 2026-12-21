@@ -27,6 +27,8 @@ public sealed class HangfireHealthCheck : EncinaHealthCheck
         ProviderHealthCheckOptions? options)
         : base(options?.Name ?? DefaultName, options?.Tags ?? ["encina", "scheduling", "hangfire", "ready"])
     {
+        ArgumentNullException.ThrowIfNull(serviceProvider);
+
         _serviceProvider = serviceProvider;
     }
 
