@@ -222,6 +222,35 @@ public sealed class TransferExpirationMonitorHostTests : IDisposable
     }
 
     [Fact]
+    public async Task Cycle_ExpiringQueryThrows_StillRunsTheExpiredQueryAndFailsTheCycle()
+    {
+        var expired = Transfer(-1);
+        _query.GetExpiringTransfersAsync(Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns<ValueTask<Either<EncinaError, IReadOnlyList<ExpiringTransferInfo>>>>(
+                _ => throw new InvalidOperationException(SentinelMessage));
+        _query.GetExpiredTransfersAsync(Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(_ => ValueTask.FromResult(Right(expired)));
+        var published = new List<Guid>();
+        SetupExpiredPublish(notification =>
+        {
+            lock (published)
+            {
+                published.Add(notification.TransferId);
+            }
+
+            return Ok();
+        });
+
+        using var host = BuildHost();
+        await RunCyclesAsync(host, 1);
+
+        published.ShouldBe([expired.Id]);
+        _logger.Entries.ShouldAllBe(e => !e.Message.Contains(SentinelMessage));
+        Logged("cycle completed").ShouldBeFalse();
+        Outcomes.ShouldBe(["failed"]);
+    }
+
+    [Fact]
     public async Task StopAsync_WhileWaitingForNextTick_DoesNotThrow()
     {
         SetupQueries();

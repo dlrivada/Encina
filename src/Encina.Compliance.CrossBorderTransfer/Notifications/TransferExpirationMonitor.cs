@@ -176,9 +176,17 @@ internal sealed class TransferExpirationMonitor : BackgroundService
         var alertWindow = nowUtc.AddDays(_options.AlertBeforeExpirationDays);
 
         // A failed first query does not prevent the second one
-        await CheckExpiringTransfersAsync(queryService, encina, nowUtc, alertWindow, tally, cancellationToken)
+        await RunCheckAsync(
+            "GetExpiringTransfers",
+            tally,
+            () => CheckExpiringTransfersAsync(queryService, encina, nowUtc, alertWindow, tally, cancellationToken),
+            cancellationToken)
             .ConfigureAwait(false);
-        await CheckExpiredTransfersAsync(queryService, encina, nowUtc, tally, cancellationToken)
+        await RunCheckAsync(
+            "GetExpiredTransfers",
+            tally,
+            () => CheckExpiredTransfersAsync(queryService, encina, nowUtc, tally, cancellationToken),
+            cancellationToken)
             .ConfigureAwait(false);
 
         var toNotify = tally.Expiring + tally.Expired;
@@ -189,6 +197,28 @@ internal sealed class TransferExpirationMonitor : BackgroundService
         }
 
         return tally;
+    }
+
+    /// <summary>Runs one of the two checks; a throwing query is logged and counted so the other check still runs.</summary>
+    private async Task RunCheckAsync(
+        string operation,
+        CycleTally tally,
+        Func<Task> check,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await check().ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.TransferStoreError($"{operation}: exception", ex.ForLogging());
+            tally.Failures++;
+        }
     }
 
     private async Task CheckExpiringTransfersAsync(
@@ -332,6 +362,7 @@ internal sealed class TransferExpirationMonitor : BackgroundService
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             // Shutdown: the cycle ends and its handler reports the cancellation
+            ObserveLateFault(call);
             throw;
         }
         catch (Exception ex) when (ex is TimeoutException || (ex is OperationCanceledException && bound.IsCancellationRequested))
