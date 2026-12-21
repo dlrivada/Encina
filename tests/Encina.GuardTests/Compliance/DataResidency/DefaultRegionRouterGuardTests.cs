@@ -1,5 +1,6 @@
 using Encina.Compliance.DataResidency;
 using Encina.Compliance.DataResidency.Abstractions;
+using Encina.Compliance.DataResidency.Attributes;
 using Encina.Compliance.DataResidency.Model;
 
 using LanguageExt;
@@ -54,4 +55,23 @@ public class DefaultRegionRouterGuardTests
 
         result.Match(Right: r => r, Left: _ => null!).ShouldBe(RegionRegistry.DE);
     }
+
+    [Fact]
+    public async Task DetermineTargetRegionAsync_NullRequestOfARestrictedType_ShouldStillApplyItsAttributes()
+    {
+        _contextProvider.GetCurrentRegionAsync(Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<Either<EncinaError, Region>>(RegionRegistry.US));
+        _policyService.IsAllowedAsync("health-data", RegionRegistry.US, Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<Either<EncinaError, bool>>(false));
+        var sut = new DefaultRegionRouter(_policyService, _contextProvider, _logger);
+
+        var result = await sut.DetermineTargetRegionAsync<RestrictedRequest>(null!);
+
+        result.Match(Right: _ => string.Empty, Left: e => e.GetCode().IfNone(string.Empty))
+            .ShouldBe(DataResidencyErrors.RegionNotAllowedCode);
+    }
+
+    [DataResidency("DE")]
+    [NoCrossBorderTransfer(DataCategory = "health-data")]
+    private sealed class RestrictedRequest;
 }
