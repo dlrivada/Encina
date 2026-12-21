@@ -1,2 +1,3 @@
 - A dropped or failing client request, or a failed accept, no longer stops the host running the Debezium HTTP listener (Encina.Cdc.Debezium); failures are logged and the listener keeps serving.
 - The Debezium HTTP listener start retry now works: each attempt uses a new listener, because a failed start disposes the previous one.
+- `DebeziumCdcOptions.ListenerRetryDelay` is now validated: it must be greater than zero and at most int.MaxValue milliseconds.

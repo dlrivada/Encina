@@ -225,7 +225,7 @@ else
 | `EventFormat` | `DebeziumEventFormat` | `CloudEvents` | Expected event format |
 | `ChannelCapacity` | `int` | `1000` | Maximum events buffered in the internal channel. Returns 503 when full |
 | `MaxListenerRetries` | `int` | `5` | Maximum retries when the HTTP listener fails to start |
-| `ListenerRetryDelay` | `TimeSpan` | `2 seconds` | Base delay between retries (exponential backoff: delay x 2^attempt) |
+| `ListenerRetryDelay` | `TimeSpan` | `2 seconds` | Base delay between retries (exponential backoff: delay x 2^attempt). Also the pause after a failed accept. Must be greater than zero and at most int.MaxValue milliseconds. |
 
 ### Endpoint validation
 
