@@ -374,6 +374,15 @@ services.AddEncinaCrossBorderTransfer(options =>
 });
 ```
 
+The package does not provide an implementation of `ITransferExpirationQueryService`, the interface the monitor queries for expiring and expired transfers. You must register your own; without one, every cycle is logged as failed.
+
+### Failure and Duplicate Behavior
+
+- Notification handlers run inside the monitoring cycle: the monitor awaits each publish before the cycle ends.
+- Each wait is limited to 30 seconds. After that the publish is abandoned, logged and counted as failed, and the monitor goes on with the next transfer.
+- A failed notification is published again only if the next cycle finds the transfer again, so the same notification can repeat. Handlers must tolerate duplicates.
+- A cycle with any failure (a failed query, a failed publish, a missing `IEncina` when publishing is on, or a missing `ITransferExpirationQueryService`) is logged as failed and counted by the `crossborder.expiration_monitor.cycles` counter, whose `crossborder.outcome` tag is `completed` or `failed`.
+
 ### Notification Events
 
 | Event | When Published |
