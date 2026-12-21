@@ -240,6 +240,20 @@ public abstract class ReferenceTableStoreEFTestsBase : IAsyncLifetime
         await Should.ThrowAsync<OperationCanceledException>(() => store.GetAllAsync<CountryRef>(cts.Token));
     }
 
+    [Fact]
+    public async Task GetAllAsync_DisposedStore_ShouldReturnGetAllFailed()
+    {
+        // Arrange: a disposed DbContext cannot query, which is a failure the store must report as Left.
+        var store = CreateStore("shard-1");
+        store.Dispose();
+
+        // Act
+        var result = await store.GetAllAsync<CountryRef>();
+
+        // Assert
+        result.ShouldBeErrorWithCode(ReferenceTableErrorCodes.GetAllFailed);
+    }
+
     #endregion
 
     #region GetHashAsync
