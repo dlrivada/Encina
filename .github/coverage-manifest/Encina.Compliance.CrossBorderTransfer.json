@@ -109,7 +109,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 85,
+        "guard": 0
+      },
+      "justifications": {
+        "unit": "The monitor host tests emit the cycle counter and the other counters are used by the pipeline tests (measured 90%).",
+        "guard": "The class has only static members whose arguments are not validated, so guard tests cannot reach any code."
+      }
     },
     "Diagnostics/CrossBorderTransferLogMessages.cs": {
       "defaultTests": [],
@@ -237,7 +245,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 95,
+        "guard": 5
+      },
+      "justifications": {
+        "unit": "TransferExpirationMonitorHostTests runs the monitor in a real Host with a fake clock through every cycle outcome, publish failure, timeout and shutdown path (measured 98%).",
+        "guard": "Guard tests reach only the constructor argument checks; the cycle logic needs a running host, which the unit tests cover (measured 5.8%)."
+      }
     },
     "Notifications/TransferNotificationEvents.cs": {
       "defaultTests": [
