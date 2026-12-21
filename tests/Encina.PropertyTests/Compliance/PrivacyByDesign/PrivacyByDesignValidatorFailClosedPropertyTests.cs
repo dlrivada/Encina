@@ -21,22 +21,28 @@ public class PrivacyByDesignValidatorFailClosedPropertyTests
     /// Invariant: ValidateAsync returns Right if and only if the minimization analysis, the purpose
     /// registry lookup and the defaults inspection all succeed.
     /// </summary>
-    [Property(MaxTest = 50)]
-    public bool Validate_IsRight_IffEveryCheckRuns(bool analysisFails, bool lookupFails, bool defaultsFail)
-    {
-        var sut = new DefaultPrivacyByDesignValidator(
-            new StubAnalyzer(analysisFails, defaultsFail),
-            new StubRegistry(lookupFails),
-            TimeProvider.System,
-            NullLogger<DefaultPrivacyByDesignValidator>.Instance);
+    [Property(MaxTest = 20)]
+    public bool Validate_IsRight_IffEveryCheckRuns(string? productId) =>
+        // Each random request is tried against all eight combinations of failing checks.
+        Enumerable.Range(0, 8).All(mask =>
+        {
+            var analysisFails = (mask & 1) != 0;
+            var lookupFails = (mask & 2) != 0;
+            var defaultsFail = (mask & 4) != 0;
 
-        var result = sut.ValidateAsync(new OrderRequest("P1")).AsTask().GetAwaiter().GetResult();
+            var sut = new DefaultPrivacyByDesignValidator(
+                new StubAnalyzer(analysisFails, defaultsFail),
+                new StubRegistry(lookupFails),
+                TimeProvider.System,
+                NullLogger<DefaultPrivacyByDesignValidator>.Instance);
 
-        return result.IsRight == !(analysisFails || lookupFails || defaultsFail);
-    }
+            var result = sut.ValidateAsync(new OrderRequest(productId)).AsTask().GetAwaiter().GetResult();
+
+            return result.IsRight == (mask == 0);
+        });
 
     [EnforceDataMinimization(Purpose = "Order Processing")]
-    private sealed record OrderRequest(string ProductId);
+    private sealed record OrderRequest(string? ProductId);
 
     private static EncinaError Failure() => EncinaErrors.Create("test.check_failed", "check failed");
 
