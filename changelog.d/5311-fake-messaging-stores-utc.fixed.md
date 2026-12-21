@@ -1,1 +1,2 @@
 - The fake outbox, inbox, saga and scheduled message stores of `Encina.Testing.Fakes` now convert a `DateTimeKind.Local` instant to UTC and take an `Unspecified` one as UTC, like `FakeDeadLetterStore` (#5311).
+- `FakeCdcDeadLetterStore` does the same with `FailedAtUtc`, and now stores a copy of the entry, not the instance passed to `AddAsync` (#5311).

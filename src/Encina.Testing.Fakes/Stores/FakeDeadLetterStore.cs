@@ -117,9 +117,10 @@ public sealed class FakeDeadLetterStore : IDeadLetterStore
     /// <remarks>
     /// A message whose timestamps are still at their default is stamped from the store's
     /// <see cref="TimeProvider"/>. An empty <c>SourceMessageId</c> throws <see cref="ArgumentException"/>, like the
-    /// persistent stores: it is the idempotency key, so a hand-built message must name it. Its instants are
-    /// normalized to UTC in place, like the persistent stores: a <see cref="DateTimeKind.Local"/> one becomes its UTC
-    /// equivalent and an <see cref="DateTimeKind.Unspecified"/> one is taken as UTC.
+    /// persistent stores: it is the idempotency key, so a hand-built message must name it. The stored instants are
+    /// normalized to UTC: a <see cref="DateTimeKind.Local"/> one becomes its UTC equivalent and an
+    /// <see cref="DateTimeKind.Unspecified"/> one is taken as UTC. A <see cref="FakeDeadLetterMessage"/> argument is
+    /// stored itself, so it is changed in place; any other implementation is copied and left unchanged.
     /// </remarks>
     public Task<Either<EncinaError, bool>> AddAsync(IDeadLetterMessage message, CancellationToken cancellationToken = default)
     {

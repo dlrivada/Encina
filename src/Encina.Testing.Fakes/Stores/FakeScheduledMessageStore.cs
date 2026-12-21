@@ -86,8 +86,9 @@ public sealed class FakeScheduledMessageStore : IScheduledMessageStore
 
     /// <inheritdoc />
     /// <remarks>
-    /// The instants of the message are normalized to UTC in place: a <see cref="DateTimeKind.Local"/> one becomes its
-    /// UTC equivalent and an <see cref="DateTimeKind.Unspecified"/> one is taken as UTC.
+    /// The stored instants are normalized to UTC: a <see cref="DateTimeKind.Local"/> one becomes its UTC equivalent
+    /// and an <see cref="DateTimeKind.Unspecified"/> one is taken as UTC. A <see cref="FakeScheduledMessage"/> argument
+    /// is stored itself, so it is changed in place; any other implementation is copied and left unchanged.
     /// </remarks>
     public Task<Either<EncinaError, Unit>> AddAsync(IScheduledMessage message, CancellationToken cancellationToken = default)
     {
