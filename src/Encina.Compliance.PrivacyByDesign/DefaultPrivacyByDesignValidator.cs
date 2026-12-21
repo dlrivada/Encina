@@ -96,26 +96,16 @@ internal sealed class DefaultPrivacyByDesignValidator : IPrivacyByDesignValidato
             }
 
             // Step 2: Purpose limitation (if a purpose is declared).
-            var attribute = AttributeCache.GetOrAdd(requestType, static type =>
-                type.GetCustomAttribute<EnforceDataMinimizationAttribute>());
+            var purposeCheck = await CheckDeclaredPurposeAsync(
+                request, moduleId, violations, requestTypeName, cancellationToken).ConfigureAwait(false);
 
-            PurposeValidationResult? purposeValidation = null;
-
-            if (attribute?.Purpose is not null)
+            if (purposeCheck.IsLeft)
             {
-                var purposeResult = await ValidatePurposeLimitationAsync(
-                    request, attribute.Purpose, moduleId, cancellationToken).ConfigureAwait(false);
-
-                var purpose = CollectPurposeViolations(
-                    purposeResult, attribute.Purpose, violations, requestTypeName);
-
-                if (purpose.IsLeft)
-                {
-                    return (EncinaError)purpose;
-                }
-
-                purposeValidation = (PurposeValidationResult)purpose;
+                return (EncinaError)purposeCheck;
             }
+
+            var purposeValidation = ((Option<PurposeValidationResult>)purposeCheck)
+                .IfNoneUnsafe((PurposeValidationResult?)null);
 
             // Step 3: Default privacy checks.
             var defaultsResult = await _analyzer.InspectDefaultsAsync(request, cancellationToken).ConfigureAwait(false);
@@ -218,6 +208,30 @@ internal sealed class DefaultPrivacyByDesignValidator : IPrivacyByDesignValidato
             return Left<EncinaError, PurposeValidationResult>(
                 PrivacyByDesignErrors.StoreError("ValidatePurposeLimitation", ex.Message, ex));
         }
+    }
+
+    // Runs purpose limitation when the request type declares a purpose; None when it declares none.
+    private async ValueTask<Either<EncinaError, Option<PurposeValidationResult>>> CheckDeclaredPurposeAsync<TRequest>(
+        TRequest request,
+        string? moduleId,
+        List<PrivacyViolation> violations,
+        string requestTypeName,
+        CancellationToken cancellationToken)
+        where TRequest : notnull
+    {
+        var purpose = AttributeCache.GetOrAdd(typeof(TRequest), static type =>
+            type.GetCustomAttribute<EnforceDataMinimizationAttribute>())?.Purpose;
+
+        if (purpose is null)
+        {
+            return Option<PurposeValidationResult>.None;
+        }
+
+        var purposeResult = await ValidatePurposeLimitationAsync(request, purpose, moduleId, cancellationToken)
+            .ConfigureAwait(false);
+
+        return CollectPurposeViolations(purposeResult, purpose, violations, requestTypeName)
+            .Map(static result => Some(result));
     }
 
     private Either<EncinaError, MinimizationReport> CollectMinimizationViolations(
