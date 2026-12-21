@@ -1,5 +1,6 @@
 using Encina.Messaging.Health;
 using Encina.Quartz;
+using Encina.Quartz.Health;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -99,6 +100,16 @@ public sealed class QuartzGuardTests
         var ex = await Should.ThrowAsync<ArgumentNullException>(
             () => sut.Execute(null!));
         ex.ParamName.ShouldBe("context");
+    }
+
+    // ─── QuartzHealthCheck constructor guards ───
+
+    [Fact]
+    public void QuartzHealthCheck_NullServiceProvider_Throws()
+    {
+        var ex = Should.Throw<ArgumentNullException>(() =>
+            new QuartzHealthCheck(null!, null));
+        ex.ParamName.ShouldBe("serviceProvider");
     }
 
     // ─── EncinaQuartzOptions ───

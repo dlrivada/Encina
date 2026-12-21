@@ -1,0 +1,1 @@
+- The ADO.NET SQL Server, Dapper SQL Server and Dapper MySQL dead letter stores now write a `DateTimeKind.Local` instant, including filter and claim cutoffs, as the equivalent UTC instant (#5059).

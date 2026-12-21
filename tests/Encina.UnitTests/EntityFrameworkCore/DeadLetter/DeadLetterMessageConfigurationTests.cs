@@ -1,5 +1,6 @@
 using Encina.EntityFrameworkCore.DeadLetter;
 using Encina.Messaging.DeadLetter;
+using Encina.UnitTests.Support;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -24,15 +25,6 @@ internal sealed class DeadLetterTestDbContext : DbContext
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
         => modelBuilder.ApplyConfiguration(new DeadLetterMessageConfiguration(_collation));
-}
-
-/// <summary>
-/// Tests that change the time zone of the process, so they never run beside other tests.
-/// </summary>
-[CollectionDefinition(Name, DisableParallelization = true)]
-public sealed class ProcessTimeZoneIsolation
-{
-    public const string Name = "ProcessTimeZone";
 }
 
 /// <summary>
@@ -165,12 +157,9 @@ public sealed class DeadLetterMessageConfigurationTests : IDisposable
         var local = new DateTime(2026, 3, 15, 12, 0, 0, DateTimeKind.Local);
 
         // On a UTC machine (CI) a local instant equals its UTC one, so the conversion only shows under another zone.
-        using var zone = new ProcessTimeZoneOverride("Asia/Kathmandu");
+        using var zone = new ProcessTimeZoneOverride();
         var expected = local.ToUniversalTime();
-        if (OperatingSystem.IsWindows())
-        {
-            Assert.SkipWhen(expected.Ticks == local.Ticks, "Windows ignores TZ and this machine is on UTC.");
-        }
+        ProcessTimeZoneOverride.SkipWhenLocalIsUtc(expected);
 
         expected.Ticks.ShouldNotBe(local.Ticks);
 
@@ -178,22 +167,6 @@ public sealed class DeadLetterMessageConfigurationTests : IDisposable
 
         written.Kind.ShouldBe(DateTimeKind.Utc);
         written.ShouldBe(expected);
-    }
-
-    // Changes the zone of the process through TZ (read by .NET on Linux and macOS) until disposed.
-    private sealed class ProcessTimeZoneOverride : IDisposable
-    {
-        private readonly string? _previous = Environment.GetEnvironmentVariable("TZ");
-
-        public ProcessTimeZoneOverride(string timeZoneId) => Apply(timeZoneId);
-
-        public void Dispose() => Apply(_previous);
-
-        private static void Apply(string? timeZoneId)
-        {
-            Environment.SetEnvironmentVariable("TZ", timeZoneId);
-            TimeZoneInfo.ClearCachedData();
-        }
     }
 
     [Fact]

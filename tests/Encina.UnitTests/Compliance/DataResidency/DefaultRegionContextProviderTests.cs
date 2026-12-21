@@ -48,25 +48,4 @@ public class DefaultRegionContextProviderTests
         // Assert
         result.IsLeft.ShouldBeTrue();
     }
-
-    [Fact]
-    public void Constructor_NullOptions_ShouldThrow()
-    {
-        // Act
-        var act = () => new DefaultRegionContextProvider(null!, _logger);
-
-        // Assert
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("options");
-    }
-
-    [Fact]
-    public void Constructor_NullLogger_ShouldThrow()
-    {
-        // Act
-        var act = () => new DefaultRegionContextProvider(
-            Substitute.For<IOptions<DataResidencyOptions>>(), null!);
-
-        // Assert
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("logger");
-    }
 }

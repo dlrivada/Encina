@@ -5,6 +5,8 @@
 > **Complexity**: High (one store contract on 10 database providers, 10 pull requests)
 > **Estimated Scope**: ~2,600 lines of production code and SQL, ~5,000 lines of tests
 > **Parent plans**: #599 (`claim-check-implementation-plan-599.md`, contract) and #122 (`claim-check-implementation-plan-122.md`, cleanup, ADR)
+>
+> **Amended 2026-12-16** ([#5145](https://github.com/dlrivada/Encina/issues/5145)): every store's claim id follows choice 11 (`ClaimCheckMetadata.IdPrefix`) of the #599 plan.
 
 ---
 
@@ -304,6 +306,8 @@ SQL per database:
 
 Columns: `Id`, `Payload`, `ContentType`, `CorrelationId`, `SizeBytes`, `Sha256`, `CreatedAtUtc`, `ExpiresAtUtc`, with indexes on `CorrelationId` and `ExpiresAtUtc`; the tags of `ClaimCheckMetadata` are not stored unless #599's contract returns them. The id column is 450 characters, not the 64 of the issue's sketch: the #599 tenant segment is the Base64 of the tenant id, so 450 holds a tenant id of up to 312 UTF-8 bytes; a longer one is `Left(claimcheck.store_failed)`, never truncated.
 
+Claim id, for every store of Phases 2 to 5: per the answer to choice 11 of the #599 plan (pending the maintainer); under its option A, `StoreAsync` (both overloads) stores and returns `ClaimCheckMetadata.IdPrefix` (when set) followed by a unique part the store generates that contains neither `.` nor `:`, and every operation takes that whole id.
+
 Behaviour: retrieve and exists filter on `ExpiresAtUtc IS NULL OR ExpiresAtUtc > @now`, `@now` from `TimeProvider`; a missing or expired row is `claimcheck.not_found`; every driver exception maps to `claimcheck.store_failed` or `claimcheck.retrieve_failed` carrying the exception type only. The connection is the one the application registers; module permissions (`ModuleAwareConnectionFactory`) apply to it as they do to the outbox, and the README says the table needs the same grants. Database-per-tenant routing is not supported (D8 A), and the README says so.
 
 Per-file targets (new store file):
@@ -400,7 +404,7 @@ tests/Encina.TestInfrastructure/Fixtures/EntityFrameworkCore/EFCoreSchema.cs.
 
 Files (12): `src/Encina.MongoDB/ClaimCheck/ClaimCheckStoreMongoDB.cs`; `ClaimCheckServiceCollectionExtensions.cs` (`AddEncinaClaimCheckStoreMongoDB(string bucketName = "claimchecks", string? storeKey = null)`, database from `EncinaMongoDbOptions`, singleton `IMongoClient`; it passes `bucketName` to the store through the `factory` of the Phase 1 helper); PublicAPI; manifest; unit, guard, contract and property tests; integration test with the existing MongoDB collection fixture; README; changelog bullet; `ClaimCheck/ClaimCheckIndexInitializer.cs`.
 
-- The claim id is the GridFS file id (`IGridFSBucket<string>`; verify the overloads of MongoDB.Driver 3.12.0 at implementation).
+- The claim id is the GridFS file id, named per the answer to choice 11 of the #599 plan (under its option A, `IdPrefix` + unique part) (`IGridFSBucket<string>`; verify the overloads of MongoDB.Driver 3.12.0 at implementation).
 - Upload does not buffer and does not use `UploadFromStreamAsync`, because the hash is unknown before the source is read and the cap must stop the copy. The store opens an upload stream with `OpenUploadStreamAsync` (metadata: content type, correlation id, `expiresAtUtc`), copies the source in chunks, adding each to an `IncrementalHash` SHA-256 and to a byte count. A chunk that takes the count above `MaxPayloadBytes` is not written: the store calls `AbortAsync`, which removes the chunks, and returns `Left(claimcheck.payload_too_large)`. A failure or cancellation also aborts (with `CancellationToken.None`) before the `Left` or the propagation. On success it closes the stream and then sets `metadata.sha256` on the files document with `UpdateOneAsync` on `{bucket}.files`.
 - A file without `metadata.sha256` (a process that stopped between close and update) is `claimcheck.not_found`; its claim id was never returned. The purge removes it at expiry; with no TTL (#599 choice 7, no default) it has no `expiresAtUtc` and is not reclaimed, and the README says so. Chunks left by a process that stopped mid-upload have no files document and are not reclaimed; the README says so.
 - A missing or expired file is `claimcheck.not_found`; delete of a missing id is `Right`.
