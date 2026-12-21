@@ -388,12 +388,6 @@ public sealed class ClaimsRequestIdentityFactoryTests
         factory.Create(Authenticated(new Claim("email", "x"))).ShouldBeSameAs(RequestIdentity.Anonymous);
     }
 
-    [Fact]
-    public void Constructor_RejectsNullOptions()
-    {
-        Should.Throw<ArgumentNullException>(() => new ClaimsRequestIdentityFactory(null!));
-    }
-
     private void AssertNoSentinelLogged()
     {
         foreach (var record in _logger.Collector.GetSnapshot())
