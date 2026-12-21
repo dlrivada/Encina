@@ -90,6 +90,26 @@ services.AddEncinaDataResidency(options =>
 });
 ```
 
+#### Startup policies in multi-tenant applications
+
+Policy queries are scoped to the ambient tenant. With `RequireTenantContext` left at `null` (the default), a missing tenant fails closed when `Encina.Tenancy` is registered.
+
+At startup, a policy declared with `AddPolicy` or `[DataResidency]` is created only when the lookup answers `residency.policy_not_found`; any other error creates nothing. Startup has no tenant, so when tenant context is required nothing is seeded, and a warning (EventId 8695) is logged for each category. Create each tenant's policy yourself and pass `tenantId` explicitly (it is not taken from the ambient tenant):
+
+```csharp
+var policyService = scope.ServiceProvider.GetRequiredService<IResidencyPolicyService>();
+
+var created = await policyService.CreatePolicyAsync(
+    dataCategory: "healthcare-data",
+    allowedRegionCodes: ["DE", "FR", "NL"],
+    requireAdequacyDecision: true,
+    allowedTransferBases: [],
+    tenantId: tenantId,
+    cancellationToken: cancellationToken);
+```
+
+With `EnforcementMode` set to `Block`, a tenant without a policy has its `[DataResidency]` requests refused (`residency.policy_not_found`). If you set `RequireTenantContext = false`, startup policies are created without a tenant, and requests that carry a tenant do not see them.
+
 ### 4. Cross-Border Transfer Validation
 
 ```csharp
@@ -189,6 +209,7 @@ regionResult.Match(
 | `BlockNonCompliantTransfers` | `bool` | `true` | Deny transfers without adequate legal basis |
 | `AddHealthCheck` | `bool` | `false` | Register health check with `IHealthChecksBuilder` |
 | `AutoRegisterFromAttributes` | `bool` | `true` | Scan assemblies for `[DataResidency]` at startup |
+| `RequireTenantContext` | `bool?` | `null` | Fail policy queries closed without a tenant; `null` means only when `Encina.Tenancy` is registered |
 | `AssembliesToScan` | `List<Assembly>` | `[]` | Assemblies to scan for `[DataResidency]` attributes |
 | `AdditionalAdequateRegions` | `List<Region>` | `[]` | Custom regions to treat as having adequacy decisions |
 
