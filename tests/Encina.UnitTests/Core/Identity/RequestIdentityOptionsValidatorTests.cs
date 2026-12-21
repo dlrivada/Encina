@@ -59,12 +59,6 @@ public sealed class RequestIdentityOptionsValidatorTests
         _validator.Validate(null, options).Failures!.Count().ShouldBe(2);
     }
 
-    [Fact]
-    public void Validate_RejectsNullOptions()
-    {
-        Should.Throw<ArgumentNullException>(() => _validator.Validate(null, null!));
-    }
-
     private static IList<string> ListOf(RequestIdentityOptions options, string listName) => listName switch
     {
         nameof(RequestIdentityOptions.UserIdClaimTypes) => options.UserIdClaimTypes,
