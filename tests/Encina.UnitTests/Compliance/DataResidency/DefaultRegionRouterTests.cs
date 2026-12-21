@@ -230,6 +230,22 @@ public class DefaultRegionRouterTests
         result.Match(Right: r => r, Left: _ => null!).ShouldBe(RegionRegistry.FR);
     }
 
+    [Fact]
+    public async Task DetermineTargetRegionAsync_WhenARestrictedRequestIsHeldAsItsInterface_ShouldReturnRegionNotAllowed()
+    {
+        // Arrange: neither attribute sets a category, so it is the runtime type name
+        SetCurrentRegion(RegionRegistry.US);
+        SetAllowed(nameof(InterfaceHeldRestrictedRequest), RegionRegistry.US, Right<EncinaError, bool>(false));
+        IRequest<int> request = new InterfaceHeldRestrictedRequest();
+
+        // Act
+        var result = await _sut.DetermineTargetRegionAsync(request);
+
+        // Assert
+        ErrorCodeOf(result).ShouldBe(DataResidencyErrors.RegionNotAllowedCode);
+        await _policyService.DidNotReceiveWithAnyArgs().GetAllowedRegionsAsync(default!, default);
+    }
+
     private void SetCurrentRegion(Region region) =>
         _contextProvider.GetCurrentRegionAsync(Arg.Any<CancellationToken>())
             .Returns(new ValueTask<Either<EncinaError, Region>>(Right<EncinaError, Region>(region)));
@@ -264,4 +280,8 @@ public class DefaultRegionRouterTests
 
     [DataResidency("DE", "FR", DataCategory = "personal-data")]
     private sealed record InterfaceHeldRequest : IRequest<int>;
+
+    [DataResidency("DE")]
+    [NoCrossBorderTransfer]
+    private sealed record InterfaceHeldRestrictedRequest : IRequest<int>;
 }
