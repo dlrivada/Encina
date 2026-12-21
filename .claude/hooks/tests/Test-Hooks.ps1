@@ -1530,6 +1530,15 @@ $orchestratorCases = @(
     @('Bash', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamTwoWordless -replace '\\', '/')' {x,src/a.txt}" }, $main, $null, 2, 'main session (#3240 review 3): Bash brace expansion adds arguments the hook does not see: denied'),
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamTwoWordless)' {q} x src\a.txt" }, $main, $null, 2, 'main session (#3240 review 3): a script block argument hides the rest of the arguments: denied'),
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamDefaultOpaque)'" }, ($main + '\src\Encina'), $null, 2, 'main session (#3240 review 3): a default moved by an opaque command, launched from src/: denied'),
+    # Review of PR 5317: what follows a statement separator is not an argument of the script; -nop is -NoProfile;
+    # a parameter given twice binds nothing.
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamDefaultArtifacts)'; Write-Output x" }, $main, $null, 0, 'main session (#3240 PR review): arguments after ; belong to the next command: allowed'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamDefaultArtifacts)' && Write-Output x" }, $main, $null, 0, 'main session (#3240 PR review): arguments after && belong to the next command: allowed'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamDefaultArtifacts)' || Write-Output x" }, $main, $null, 0, 'main session (#3240 PR review): arguments after || belong to the next command: allowed'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamDefaultArtifacts)'`nWrite-Output x" }, $main, $null, 0, 'main session (#3240 PR review): arguments on the next line belong to the next command: allowed'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamDefaultArtifacts)' | Write-Output" }, $main, $null, 0, 'main session (#3240 PR review): arguments after | belong to the next command: allowed'),
+    @('PowerShell', @{ command = "pwsh -nop -File '$($ps1ScriptPath.ParamDefaultArtifacts)'" }, $main, $null, 0, 'main session (#3240 PR review): -nop is -NoProfile, so the literal default applies: allowed'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamOutDir)' -OutDir '$main\artifacts\a' -OutDir '$main\artifacts\b'" }, $main, $null, 2, 'main session (#3240 PR review): the same parameter given twice binds nothing: denied'),
     # #4614: the board refresh has a sanctioned route, for the orchestrator and for subagents.
     @('PowerShell', @{ command = "pwsh -File '$refreshTracked' -Sp '$main\artifacts\board'" }, $main, $null, 0, 'main session (#4614): the tracked refresh-dash.ps1 with -Sp under artifacts/: allowed'),
     @('PowerShell', @{ command = "pwsh -File '$refreshTracked' -Sp '$outside\scratchpad'" }, $main, $null, 0, 'main session (#4614): the tracked refresh-dash.ps1 with -Sp in the scratchpad: allowed'),
