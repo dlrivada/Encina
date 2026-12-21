@@ -140,12 +140,12 @@
       "reason": "Abstract/base store with mockeable deps",
       "targets": {
         "unit": 45,
-        "contract": 65,
+        "contract": 75,
         "property": 50
       },
       "justifications": {
         "unit": "Unit tests cover the store operations that other tests call on the fake, and the contract and property suites cover the rest.",
-        "contract": "The contract suite runs the same store operations that the dead letter queue uses through this fake.",
+        "contract": "Contract tests run the fake through IDeadLetterStore: add (including a message of another implementation), get, paging and order, every filter, replay claim and mark, delete, expiry and the argument rules (measured 78.67%); the inspection, reset and tracking helpers, the default-timestamp stamping and the Local/Unspecified instant normalization stay with the unit flag.",
         "property": "The property suite generates store operations against the fake, which covers the paths the queue depends on."
       }
     },
@@ -165,7 +165,8 @@
     "Stores/FakeOutboxStore.cs": {
       "defaultTests": [
         "unit",
-        "guard"
+        "guard",
+        "contract"
       ],
       "defaultRule": "*Store.cs",
       "reason": "Abstract/base store with mockeable deps",
