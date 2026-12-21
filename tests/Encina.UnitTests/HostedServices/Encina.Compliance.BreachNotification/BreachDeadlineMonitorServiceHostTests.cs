@@ -240,12 +240,20 @@ public sealed class BreachDeadlineMonitorServiceHostTests : IDisposable
     [Fact]
     public async Task Cycle_NoEncinaRegistered_LogsOneWarningPerCycle()
     {
-        SetupFirstCycle(Breach(5), Breach(10));
+        var breaches = new[] { Breach(5), Breach(10) };
+        _breachService.GetApproachingDeadlineBreachesAsync(Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                _queries.Release();
+                return ValueTask.FromResult(
+                    Right<EncinaError, IReadOnlyList<BreachReadModel>>(breaches));
+            });
 
         using var host = BuildHost(registerEncina: false);
         await RunTwoCyclesAsync(host);
 
-        _logger.Entries.Count(e => e.Level == LogLevel.Warning && e.Message.Contains("IEncina")).ShouldBe(1);
+        // Two cycles with two breaches each: one warning per cycle, not per breach.
+        _logger.Entries.Count(e => e.Level == LogLevel.Warning && e.Message.Contains("IEncina")).ShouldBe(2);
     }
 
     [Fact]
