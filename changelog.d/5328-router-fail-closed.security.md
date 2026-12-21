@@ -1,0 +1,1 @@
+- `DefaultRegionRouter` now fails closed: when the residency policy check returns an error, the router returns that error instead of routing to the current region. This includes a data category with no registered policy (`residency.policy_not_found`) (#5328).
