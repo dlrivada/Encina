@@ -43,6 +43,7 @@ public sealed class BreachDetectionPipelineTenantIntegrationTests
         services.AddEncinaBreachNotification(options => options.AddHealthCheck = false);
         services.AddBreachNotificationAggregates();
         services.AddSingleton<ICacheProvider>(new FakeCacheProvider());
+        services.AddScoped<IRequestContext>(_ => RequestContext.CreateForTest());
 
         return services.BuildServiceProvider();
     }
