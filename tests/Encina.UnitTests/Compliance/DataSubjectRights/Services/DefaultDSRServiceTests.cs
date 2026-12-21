@@ -498,6 +498,43 @@ public class DefaultDSRServiceTests
     }
 
     [Fact]
+    public async Task HandleErasureAsync_PartialErasure_ReturnsIncompleteWithCountsAndReasonsOnly()
+    {
+        // Arrange
+        var erasureResult = new ErasureResult
+        {
+            FieldsErased = 2,
+            FieldsRetained = 1,
+            FieldsFailed = 3,
+            RetentionReasons = [new RetentionDetail { FieldName = "TaxId", EntityType = typeof(string), Reason = "Legal retention requirement (Article 17(3))" }],
+            Exemptions = []
+        };
+        _erasureExecutor.EraseAsync("subject-secret", Arg.Any<ErasureScope>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(Right<EncinaError, ErasureResult>(erasureResult)));
+        _encina.Publish(Arg.Any<INotification>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(Right<EncinaError, Unit>(unit)));
+
+        // Act
+        var result = await _sut.HandleErasureAsync(new ErasureRequest("subject-secret", ErasureReason.ConsentWithdrawn, null));
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        result.IfLeft(error =>
+        {
+            error.GetCode().IfNone(string.Empty).ShouldBe(DSRErrors.ErasureIncompleteCode);
+            error.Message.ShouldNotContain("subject-secret");
+            var details = error.GetDetails();
+            details["fieldsErased"].ShouldBe(2);
+            details["fieldsRetained"].ShouldBe(1);
+            details["fieldsFailed"].ShouldBe(3);
+            details["retentionReasons"].ShouldBeOfType<string[]>()
+                .ShouldBe(["String.TaxId: Legal retention requirement (Article 17(3))"]);
+            details.Values.OfType<string>().ShouldAllBe(v => !v.Contains("subject-secret"));
+        });
+        await _encina.Received(1).Publish(Arg.Is<DataErasedNotification>(n => n.AffectedFields.Count == 2), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task HandleErasureAsync_ExecutorFails_ShouldReturnError()
     {
         // Arrange

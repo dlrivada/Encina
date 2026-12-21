@@ -201,8 +201,12 @@ public interface IDSRService
     /// <param name="request">The erasure request specifying the reason and optional scope.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>
-    /// An <see cref="ErasureResult"/> detailing which fields were erased, retained, or failed,
-    /// or an <see cref="EncinaError"/> on failure.
+    /// An <see cref="ErasureResult"/> only when no field failed (retained fields, which have a reason,
+    /// do not count as failed); <see cref="ErasureResult.FieldsFailed"/> is then zero. Otherwise an
+    /// <see cref="EncinaError"/>: <see cref="DSRErrors.ErasureIncompleteCode"/> when at least one field
+    /// could not be erased, with the counts and retention reasons in its details, or
+    /// <see cref="DSRErrors.ErasureFailedCode"/> when the erasure could not run. An incomplete erasure
+    /// that erased some fields still publishes the Article 19 <c>DataErasedNotification</c>.
     /// </returns>
     ValueTask<Either<EncinaError, ErasureResult>> HandleErasureAsync(
         ErasureRequest request,
