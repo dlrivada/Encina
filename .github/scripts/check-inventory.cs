@@ -204,7 +204,7 @@ static class Gaps
         var folder = kind == Benchmark ? "tests/Encina.BenchmarkTests/" : "tests/Encina.LoadTests/";
         return inventory.Justifications.Any(file =>
             file.Key.StartsWith(folder, StringComparison.Ordinal)
-            && Regex.IsMatch(file.Value, @"^##\s*Status:\s*Not Implemented\s*$", RegexOptions.Multiline)
+            && Regex.IsMatch(file.Value, @"^##\s*Status:\s*Not Implemented\b", RegexOptions.Multiline)
             && Regex.Match(file.Value, @"^##\s*Related Files\s*$(?<body>.*?)(?=^##\s|\z)", RegexOptions.Multiline | RegexOptions.Singleline)
                 .Groups["body"].Value.Contains($"src/{package}/", StringComparison.Ordinal));
     }
@@ -303,7 +303,9 @@ abstract class PresenceRule(string name, string kind, string what) : IRule
         yield return new($"a {kind} gap in the baseline", gap with { Baseline = [new("Encina.A", kind, 1)] });
         yield return new($"a {kind} justification closes the gap", gap with { Justifications = SelfTest.Justification(folder, "`src/Encina.A/`") });
         yield return new("a justification of the other test project closes nothing", gap with { Justifications = SelfTest.Justification(otherFolder, "`src/Encina.A/`") }, "Encina.A");
-        yield return new("a wildcard path closes nothing", gap with { Justifications = SelfTest.Justification(folder, "`src/Encina.*/A/`") }, "Encina.A");
+        yield return new("a status with a suffix and CRLF line endings still counts",
+            gap with { Justifications = new Dictionary<string, string> { [folder] = "## Status: Not Implemented (Pending)\r\n\r\n## Related Files\r\n\r\n- `src/Encina.A/`\r\n" } });
+        yield return new("a wildcard path closes nothing",gap with { Justifications = SelfTest.Justification(folder, "`src/Encina.*/A/`") }, "Encina.A");
         yield return new("a package with a longer name is another package", gap with { Justifications = SelfTest.Justification(folder, "`src/Encina.A.Extra/`") }, "Encina.A");
         yield return new("a path outside Related Files closes nothing",
             gap with { Justifications = SelfTest.Justification(folder, "none\n\n## Notes\n`src/Encina.A/`") }, "Encina.A");
