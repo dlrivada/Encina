@@ -59,6 +59,11 @@ public sealed class DebeziumHttpListenerHostTests
         await sut.Host.StopAsync(cts.Token);
 
         sut.Service.ExecuteTask!.IsCompletedSuccessfully.ShouldBeTrue();
+
+        // The port is released: another listener can bind the same prefix.
+        using var rebind = new HttpListener();
+        rebind.Prefixes.Add($"http://127.0.0.1:{sut.Port}{Path}/");
+        Should.NotThrow(rebind.Start);
     }
 
     [Fact]
@@ -160,6 +165,8 @@ public sealed class DebeziumHttpListenerHostTests
         public IHostApplicationLifetime Lifetime => Host.Services.GetRequiredService<IHostApplicationLifetime>();
 
         public DebeziumHttpListener Service => Host.Services.GetServices<IHostedService>().OfType<DebeziumHttpListener>().Single();
+
+        public int Port => _port;
 
         private string Url => $"http://127.0.0.1:{_port}{Path}/";
 

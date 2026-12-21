@@ -50,24 +50,4 @@ public sealed class DebeziumHttpListenerGuardTests
 
         sut.ShouldNotBeNull();
     }
-
-    [Fact]
-    public async Task StartAndStop_ValidArguments_BindsAndReleasesTheListener()
-    {
-        int port;
-        using (var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0))
-        {
-            probe.Start();
-            port = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
-        }
-
-        var options = new DebeziumCdcOptions { ListenUrl = "http://127.0.0.1", ListenPort = port, MaxListenerRetries = 0 };
-        using var sut = new DebeziumHttpListener(
-            options, Channel.CreateUnbounded<JsonElement>(), NullLogger<DebeziumHttpListener>.Instance);
-
-        await sut.StartAsync(CancellationToken.None);
-        await sut.StopAsync(CancellationToken.None);
-
-        sut.ExecuteTask!.IsCompletedSuccessfully.ShouldBeTrue();
-    }
 }
