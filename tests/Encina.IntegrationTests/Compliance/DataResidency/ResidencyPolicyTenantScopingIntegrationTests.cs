@@ -70,11 +70,19 @@ public sealed class ResidencyPolicyTenantScopingIntegrationTests : IAsyncLifetim
         var category = $"financial-{Guid.NewGuid():N}";
         await StoreAsync(new ResidencyPolicyReadModel
         {
-            Id = Guid.NewGuid(), DataCategory = category, AllowedRegionCodes = ["DE"], IsActive = true, TenantId = "tenant-a"
+            Id = Guid.NewGuid(),
+            DataCategory = category,
+            AllowedRegionCodes = ["DE"],
+            IsActive = true,
+            TenantId = "tenant-a"
         });
         await StoreAsync(new ResidencyPolicyReadModel
         {
-            Id = Guid.NewGuid(), DataCategory = category, AllowedRegionCodes = ["US"], IsActive = true, TenantId = "tenant-b"
+            Id = Guid.NewGuid(),
+            DataCategory = category,
+            AllowedRegionCodes = ["US"],
+            IsActive = true,
+            TenantId = "tenant-b"
         });
 
         var forA = await CreateService("tenant-a").GetPolicyByCategoryAsync(category);
