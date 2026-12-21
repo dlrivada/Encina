@@ -71,12 +71,12 @@
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
       "targets": {
-        "unit": 80,
-        "guard": 10
+        "unit": 85,
+        "guard": 25
       },
       "justifications": {
-        "unit": "Unit tests drive the real loopback listener through 200, 400 (malformed and blank body), 401, 405 and 503 responses (measured 83.5%); only the listener start-retry and the 500 fallback paths are uncovered.",
-        "guard": "Guard tests assert the constructor null checks and build the service (measured 13.6%); the listener loop and request handling are covered by the unit tests."
+        "unit": "Unit tests drive the real loopback listener through 200, 400, 401, 405 and 503 responses and, in host tests, a dropped client, stop and the start retry (measured 85.59%); only the failed-accept and abort fallbacks are uncovered, as they cannot be provoked with a real listener.",
+        "guard": "Guard tests assert the constructor null checks and a start and stop of the service (measured 25.23%); the request handling is covered by the unit tests."
       }
     },
     "Health/DebeziumCdcHealthCheck.cs": {
