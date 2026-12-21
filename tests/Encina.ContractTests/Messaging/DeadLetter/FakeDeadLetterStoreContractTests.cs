@@ -24,6 +24,7 @@ public sealed class FakeDeadLetterStoreContractTests : DeadLetterStoreContract
     // The fake is one in-memory queue: the second "store" is the same instance.
     protected override IDeadLetterStore CreateSecondStore() => _store;
 
+    // Contract: AddAsync accepts any IDeadLetterMessage; that the replay fields are copied too is behavior of the fake, not of IDeadLetterStore.
     [Fact]
     public async Task Add_MessageOfAnotherImplementation_IsStoredWithEveryField()
     {
