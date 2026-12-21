@@ -8,9 +8,11 @@ using LanguageExt;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Options;
 
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 using Shouldly;
 
@@ -47,7 +49,7 @@ public class DataResidencyAutoRegistrationHostedServiceTests
         var policyService = Substitute.For<IResidencyPolicyService>();
         policyService.GetPolicyByCategoryAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(Left<EncinaError, ResidencyPolicyReadModel>(
-                EncinaErrors.Create(code: "nf", message: "Not found")));
+                DataResidencyErrors.PolicyNotFound("data")));
         policyService.CreatePolicyAsync(
             Arg.Any<string>(), Arg.Any<IReadOnlyList<string>>(),
             Arg.Any<bool>(), Arg.Any<IReadOnlyList<TransferLegalBasis>>(),
@@ -139,7 +141,7 @@ public class DataResidencyAutoRegistrationHostedServiceTests
         // No policies exist for any category
         policyService.GetPolicyByCategoryAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(Left<EncinaError, ResidencyPolicyReadModel>(
-                EncinaErrors.Create(code: "nf", message: "Not found")));
+                DataResidencyErrors.PolicyNotFound("data")));
         policyService.CreatePolicyAsync(
             Arg.Any<string>(), Arg.Any<IReadOnlyList<string>>(),
             Arg.Any<bool>(), Arg.Any<IReadOnlyList<TransferLegalBasis>>(),
@@ -159,6 +161,64 @@ public class DataResidencyAutoRegistrationHostedServiceTests
         // Act — should not throw
         await sut.StartAsync(CancellationToken.None);
     }
+
+    [Theory]
+    [InlineData("residency.tenant_required", LogLevel.Warning, 8695)]
+    [InlineData("store.unavailable", LogLevel.Error, 8696)]
+    public async Task StartAsync_LookupIsNotAPolicyNotFound_LogsTheReasonAndCreatesNothing(
+        string lookupCode, LogLevel level, int eventId)
+    {
+        var policyService = Substitute.For<IResidencyPolicyService>();
+        policyService.GetPolicyByCategoryAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Left<EncinaError, ResidencyPolicyReadModel>(
+                EncinaErrors.Create(code: lookupCode, message: "refused")));
+        var logger = new FakeLogger<DataResidencyAutoRegistrationHostedService>();
+
+        await CreateWithFluentPolicy(policyService, logger).StartAsync(CancellationToken.None);
+
+        await policyService.DidNotReceiveWithAnyArgs().CreatePolicyAsync(default!, default!, default, default!);
+        var record = logger.Collector.GetSnapshot().Single(r => r.Level >= LogLevel.Warning);
+        record.Level.ShouldBe(level);
+        record.Id.Id.ShouldBe(eventId);
+    }
+
+    [Fact]
+    public async Task StartAsync_LookupThrows_LogsAndCreatesNothing()
+    {
+        var policyService = Substitute.For<IResidencyPolicyService>();
+        policyService.GetPolicyByCategoryAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .ThrowsAsyncForAnyArgs(new TimeoutException("secret detail"));
+        var logger = new FakeLogger<DataResidencyAutoRegistrationHostedService>();
+
+        await CreateWithFluentPolicy(policyService, logger).StartAsync(CancellationToken.None);
+
+        await policyService.DidNotReceiveWithAnyArgs().CreatePolicyAsync(default!, default!, default, default!);
+        var record = logger.Collector.GetSnapshot().Single(r => r.Level >= LogLevel.Warning);
+        record.Id.Id.ShouldBe(8697);
+        record.Exception!.ToString().ShouldNotContain("secret detail");
+    }
+
+    [Fact]
+    public async Task StartAsync_LookupIsCancelled_PropagatesTheCancellation()
+    {
+        var policyService = Substitute.For<IResidencyPolicyService>();
+        policyService.GetPolicyByCategoryAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .ThrowsAsyncForAnyArgs(new OperationCanceledException());
+        var sut = CreateWithFluentPolicy(
+            policyService, NullLogger<DataResidencyAutoRegistrationHostedService>.Instance);
+
+        await Should.ThrowAsync<OperationCanceledException>(() => sut.StartAsync(CancellationToken.None));
+    }
+
+    private static DataResidencyAutoRegistrationHostedService CreateWithFluentPolicy(
+        IResidencyPolicyService policyService, ILogger<DataResidencyAutoRegistrationHostedService> logger) =>
+        new(
+            new DataResidencyAutoRegistrationDescriptor([]),
+            Options.Create(new DataResidencyOptions { AutoRegisterFromAttributes = false }),
+            CreateScopeFactory(policyService),
+            logger,
+            new DataResidencyFluentPolicyDescriptor(
+                [new DataResidencyFluentPolicyEntry("data", [RegionRegistry.DE], false, [])]));
 
     private static IServiceScopeFactory CreateScopeFactory(IResidencyPolicyService? policyService = null)
     {

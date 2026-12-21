@@ -109,6 +109,18 @@ public sealed class ResidencyPolicyTenantIsolationContractTests
     }
 
     [Fact]
+    public async Task Contract_StartupSeedingWithoutTenant_CreatesNothing()
+    {
+        // Regression of #5326: the refused lookup of the real service is not "no policy".
+        var sut = CreateService(tenantId: null);
+
+        var created = await DataResidencyAutoRegistrationHostedService.SeedPolicyAsync(
+            sut, "healthcare-data", ["DE"], false, [], NullLogger.Instance, CancellationToken.None);
+
+        created.ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task Contract_OwningTenant_StillSeesItsPolicy()
     {
         var id = Seed("tenant-a", "DE");

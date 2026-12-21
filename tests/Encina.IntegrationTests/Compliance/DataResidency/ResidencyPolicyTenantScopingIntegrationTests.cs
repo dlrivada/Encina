@@ -103,6 +103,35 @@ public sealed class ResidencyPolicyTenantScopingIntegrationTests : IAsyncLifetim
         result.IfLeft(e => e.GetCode().IfSome(c => c.ShouldBe(DataResidencyErrors.TenantRequiredCode)));
     }
 
+    [Fact]
+    public async Task StartupSeeding_NoTenant_MultiTenantApplication_CreatesNothingOnAnyStart()
+    {
+        // Regression of #5326, with the real read model repository behind the service.
+        var category = $"seeded-{Guid.NewGuid():N}";
+
+        (await SeedAsync(category)).ShouldBeFalse();
+        (await SeedAsync(category)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task StartupSeeding_SingleTenantApplication_ExistingTenantlessPolicy_IsNotCreatedAgain()
+    {
+        var category = $"seeded-{Guid.NewGuid():N}";
+        await StoreAsync(new ResidencyPolicyReadModel
+        {
+            Id = Guid.NewGuid(),
+            DataCategory = category,
+            AllowedRegionCodes = ["DE"],
+            IsActive = true
+        });
+
+        (await SeedAsync(category, multiTenant: false)).ShouldBeFalse();
+    }
+
+    private async Task<bool> SeedAsync(string category, bool multiTenant = true) =>
+        await DataResidencyAutoRegistrationHostedService.SeedPolicyAsync(
+            CreateService(tenantId: null, multiTenant), category, ["DE"], false, [], NullLogger.Instance, CancellationToken.None);
+
     private async Task StoreAsync(ResidencyPolicyReadModel model)
     {
         await using var session = _fixture.Store!.LightweightSession();
@@ -113,7 +142,7 @@ public sealed class ResidencyPolicyTenantScopingIntegrationTests : IAsyncLifetim
     }
 
 #pragma warning disable CA1859 // Typed as the interface on purpose: the tests drive the public contract and its default parameters.
-    private IResidencyPolicyService CreateService(string? tenantId)
+    private IResidencyPolicyService CreateService(string? tenantId, bool multiTenant = true)
     {
         var session = _fixture.Store!.LightweightSession();
         var readModelRepository = new MartenReadModelRepository<ResidencyPolicyReadModel>(
@@ -131,7 +160,7 @@ public sealed class ResidencyPolicyTenantScopingIntegrationTests : IAsyncLifetim
             accessor,
             Options.Create(new DataResidencyOptions()),
             NullLogger<DefaultResidencyPolicyService>.Instance,
-            Substitute.For<ITenantProvider>());
+            multiTenant ? Substitute.For<ITenantProvider>() : null);
     }
 #pragma warning restore CA1859
 }

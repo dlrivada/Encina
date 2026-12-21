@@ -1,11 +1,17 @@
+using Encina.Caching;
 using Encina.Compliance.DataResidency;
 using Encina.Compliance.DataResidency.Abstractions;
+using Encina.Compliance.DataResidency.Aggregates;
 using Encina.Compliance.DataResidency.Model;
 using Encina.Compliance.DataResidency.ReadModels;
+using Encina.Marten;
+using Encina.Marten.Projections;
+using Encina.Tenancy;
 
 using LanguageExt;
 
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 
 using NSubstitute;
@@ -43,7 +49,7 @@ public class DataResidencyFluentPolicyHostedServiceTests
         var policyService = Substitute.For<IResidencyPolicyService>();
         policyService.GetPolicyByCategoryAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(Left<EncinaError, ResidencyPolicyReadModel>(
-                EncinaErrors.Create(code: "nf", message: "Not found")));
+                DataResidencyErrors.PolicyNotFound("financial-data")));
         policyService.CreatePolicyAsync(
             Arg.Any<string>(), Arg.Any<IReadOnlyList<string>>(),
             Arg.Any<bool>(), Arg.Any<IReadOnlyList<TransferLegalBasis>>(),
@@ -103,7 +109,7 @@ public class DataResidencyFluentPolicyHostedServiceTests
         var policyService = Substitute.For<IResidencyPolicyService>();
         policyService.GetPolicyByCategoryAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(Left<EncinaError, ResidencyPolicyReadModel>(
-                EncinaErrors.Create(code: "nf", message: "Not found")));
+                DataResidencyErrors.PolicyNotFound("data")));
         policyService.CreatePolicyAsync(
             Arg.Any<string>(), Arg.Any<IReadOnlyList<string>>(),
             Arg.Any<bool>(), Arg.Any<IReadOnlyList<TransferLegalBasis>>(),
@@ -130,7 +136,7 @@ public class DataResidencyFluentPolicyHostedServiceTests
         var policyService = Substitute.For<IResidencyPolicyService>();
         policyService.GetPolicyByCategoryAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(Left<EncinaError, ResidencyPolicyReadModel>(
-                EncinaErrors.Create(code: "nf", message: "Not found")));
+                DataResidencyErrors.PolicyNotFound("data")));
         policyService.When(x => x.CreatePolicyAsync(
             Arg.Any<string>(), Arg.Any<IReadOnlyList<string>>(),
             Arg.Any<bool>(), Arg.Any<IReadOnlyList<TransferLegalBasis>>(),
@@ -162,6 +168,50 @@ public class DataResidencyFluentPolicyHostedServiceTests
 
         // Act & Assert
         await sut.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StartAsync_MultiTenantApplicationWithoutTenantContext_CreatesNoPolicyOnAnyStart()
+    {
+        // Regression of #5326: the refused lookup was treated as "not found", so every restart
+        // added one more tenantless policy that no tenant request could see.
+        var repository = Substitute.For<IAggregateRepository<ResidencyPolicyAggregate>>();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(repository);
+        services.AddSingleton(Substitute.For<IReadModelRepository<ResidencyPolicyReadModel>>());
+        services.AddSingleton(Substitute.For<ICacheProvider>());
+        services.AddSingleton(Substitute.For<ITenantProvider>());
+        services.AddEncinaDataResidency(o =>
+        {
+            o.AutoRegisterFromAttributes = false;
+            o.AddPolicy("healthcare-data", p => p.AllowRegions(RegionRegistry.DE));
+        });
+        await using var provider = services.BuildServiceProvider();
+        var sut = provider.GetServices<IHostedService>().OfType<DataResidencyFluentPolicyHostedService>().Single();
+
+        await sut.StartAsync(CancellationToken.None);
+        await sut.StartAsync(CancellationToken.None);
+
+        await repository.DidNotReceiveWithAnyArgs().CreateAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task StartAsync_LookupFailsWithAStoreError_DoesNotCreateThePolicy()
+    {
+        var policyService = Substitute.For<IResidencyPolicyService>();
+        policyService.GetPolicyByCategoryAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Left<EncinaError, ResidencyPolicyReadModel>(
+                EncinaErrors.Create(code: "store.unavailable", message: "Store is down")));
+        var descriptor = new DataResidencyFluentPolicyDescriptor(
+            [new DataResidencyFluentPolicyEntry("data", [RegionRegistry.DE], false, [])]);
+        var sut = new DataResidencyFluentPolicyHostedService(
+            descriptor, CreateScopeFactory(policyService),
+            NullLogger<DataResidencyFluentPolicyHostedService>.Instance);
+
+        await sut.StartAsync(CancellationToken.None);
+
+        await policyService.DidNotReceiveWithAnyArgs().CreatePolicyAsync(default!, default!, default, default!);
     }
 
     private static IServiceScopeFactory CreateScopeFactory(IResidencyPolicyService? policyService = null)

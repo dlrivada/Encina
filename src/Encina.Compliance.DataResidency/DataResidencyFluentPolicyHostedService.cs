@@ -1,6 +1,4 @@
 using Encina.Compliance.DataResidency.Abstractions;
-using Encina.Compliance.DataResidency.Model;
-using Encina.Diagnostics;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,45 +48,17 @@ internal sealed class DataResidencyFluentPolicyHostedService : IHostedService
 
         foreach (var entry in _descriptor.Policies)
         {
-            try
-            {
-                // Check if a policy already exists for this category
-                var existingResult = await policyService
-                    .GetPolicyByCategoryAsync(entry.DataCategory, cancellationToken)
-                    .ConfigureAwait(false);
+            var created = await DataResidencyAutoRegistrationHostedService.SeedPolicyAsync(
+                policyService,
+                entry.DataCategory,
+                entry.AllowedRegions.Select(r => r.Code).ToList(),
+                entry.RequireAdequacyDecision,
+                entry.AllowedTransferBases,
+                _logger,
+                cancellationToken)
+                .ConfigureAwait(false);
 
-                var policyExists = existingResult.IsRight;
-
-                if (policyExists)
-                {
-                    _logger.LogDebug(
-                        "Residency policy already exists for data category '{DataCategory}', skipping",
-                        entry.DataCategory);
-                    continue;
-                }
-
-                // Create the policy via event-sourced service
-                var createResult = await policyService.CreatePolicyAsync(
-                    dataCategory: entry.DataCategory,
-                    allowedRegionCodes: entry.AllowedRegions.Select(r => r.Code).ToList(),
-                    requireAdequacyDecision: entry.RequireAdequacyDecision,
-                    allowedTransferBases: entry.AllowedTransferBases,
-                    cancellationToken: cancellationToken)
-                    .ConfigureAwait(false);
-
-                createResult.Match(
-                    Right: _ => policiesCreated++,
-                    Left: error => _logger.LogWarning(
-                        "Failed to create fluent residency policy for '{DataCategory}': {ErrorCode}",
-                        entry.DataCategory, error.GetCode().IfNone("encina.unknown")));
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(
-                    ex.ForLogging(),
-                    "Failed to create fluent residency policy for '{DataCategory}'",
-                    entry.DataCategory);
-            }
+            policiesCreated += created ? 1 : 0;
         }
 
         _logger.LogInformation(
