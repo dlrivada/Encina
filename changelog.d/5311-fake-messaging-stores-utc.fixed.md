@@ -1,0 +1,1 @@
+- The fake outbox, inbox, saga and scheduled message stores of `Encina.Testing.Fakes` now convert a `DateTimeKind.Local` instant to UTC and take an `Unspecified` one as UTC, like `FakeDeadLetterStore` (#5311).

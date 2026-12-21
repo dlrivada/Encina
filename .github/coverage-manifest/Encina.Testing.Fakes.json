@@ -1,7 +1,7 @@
 {
   "package": "Encina.Testing.Fakes",
   "generated": "2026-03-27T12:05:17Z",
-  "totalFiles": 16,
+  "totalFiles": 17,
   "targets": {
     "contract": 45,
     "guard": 15,
@@ -183,7 +183,12 @@
         "guard"
       ],
       "defaultRule": "*Store.cs",
-      "reason": "Abstract/base store with mockeable deps"
+      "reason": "Abstract/base store with mockeable deps",
+      "targets": { "unit": 95, "guard": 60 },
+      "justifications": {
+        "unit": "Unit tests cover every operation of the fake saga store, including the UTC normalization of its instants (measured 100 %).",
+        "guard": "Guard tests construct the fake and call its operations (measured 63.9 %); the query filters and verification helpers stay with the unit flag."
+      }
     },
     "Stores/FakeScheduledMessageStore.cs": {
       "defaultTests": [
@@ -191,7 +196,34 @@
         "guard"
       ],
       "defaultRule": "*Store.cs",
-      "reason": "Abstract/base store with mockeable deps"
+      "reason": "Abstract/base store with mockeable deps",
+      "targets": { "unit": 95, "guard": 20 },
+      "justifications": {
+        "unit": "Unit tests cover the scheduled message operations, including the UTC normalization of their instants (measured 95.4 %).",
+        "guard": "Guard tests reach only the construction and null-argument check of the add operation (measured 20.2 %); the fake's other operations take no checked argument."
+      }
+    },
+    "Stores/UtcInstants.cs": {
+      "defaultTests": [
+        "unit",
+        "guard",
+        "contract",
+        "property"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Shared UTC normalization of the instants the fake stores keep",
+      "targets": {
+        "unit": 100,
+        "guard": 70,
+        "contract": 70,
+        "property": 70
+      },
+      "justifications": {
+        "unit": "Unit tests run every arm: Utc, Local, Unspecified and the nullable overload.",
+        "guard": "Guard tests reach it through the fake stores they call (measured 71.4 %); the Local and Unspecified arms are asserted by the unit flag.",
+        "contract": "Contract tests reach it through the fake dead letter and outbox stores (measured 71.4 %).",
+        "property": "Property tests reach it through the fake dead letter and outbox stores (measured 71.4 %)."
+      }
     }
   }
 }
