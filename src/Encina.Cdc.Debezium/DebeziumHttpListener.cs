@@ -58,67 +58,149 @@ internal sealed class DebeziumHttpListener : BackgroundService
         Justification = "BackgroundService loop must catch all exceptions to continue processing")]
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var listener = new HttpListener();
         var prefix = $"{_options.ListenUrl}:{_options.ListenPort}{_options.ListenPath}/";
-        listener.Prefixes.Add(prefix);
+        var listener = await StartListenerWithRetryAsync(prefix, stoppingToken).ConfigureAwait(false);
 
         try
         {
-            await StartListenerWithRetryAsync(listener, prefix, stoppingToken).ConfigureAwait(false);
-
             while (!stoppingToken.IsCancellationRequested)
             {
-                HttpListenerContext context;
-                try
+                var context = await AcceptAsync(listener, stoppingToken).ConfigureAwait(false);
+                if (context is not null)
                 {
-                    context = await listener.GetContextAsync().WaitAsync(stoppingToken).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
-
-                try
-                {
-                    await HandleRequestAsync(context, stoppingToken).ConfigureAwait(false);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    DebeziumCdcLog.RequestFailed(_logger, ex.ForLogging());
-                    context.Response.StatusCode = 500;
-                    context.Response.Close();
+                    await ProcessAsync(context, stoppingToken).ConfigureAwait(false);
                 }
             }
         }
         finally
         {
-            listener.Stop();
-            listener.Close();
+            CloseListener(listener);
             DebeziumCdcLog.ListenerStopped(_logger);
         }
     }
 
     /// <summary>
-    /// Starts the HTTP listener with retry and exponential backoff.
-    /// Throws after <see cref="DebeziumCdcOptions.MaxListenerRetries"/> failed attempts.
+    /// Accepts the next request. A failed accept is logged and followed by a pause of
+    /// <see cref="DebeziumCdcOptions.ListenerRetryDelay"/> (returns <c>null</c>), so a permanent
+    /// failure is not a hot loop. Only a cancellation of <paramref name="stoppingToken"/> ends the wait quietly.
     /// </summary>
-    private async Task StartListenerWithRetryAsync(
-        HttpListener listener,
-        string prefix,
-        CancellationToken stoppingToken)
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "A failing accept must not end the background service (ADR-052)")]
+    private async Task<HttpListenerContext?> AcceptAsync(HttpListener listener, CancellationToken stoppingToken)
+    {
+        try
+        {
+            return await listener.GetContextAsync().WaitAsync(stoppingToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            return null;
+        }
+        catch (Exception ex)
+        {
+            DebeziumCdcLog.AcceptFailed(_logger, ex.ForLogging());
+        }
+
+        try
+        {
+            await Task.Delay(_options.ListenerRetryDelay, stoppingToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // Stopping: the loop condition ends the service.
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Handles one request; a failure is logged and answered with 500 on a best-effort basis
+    /// and never escapes, so the next request is still served.
+    /// </summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "A failing request must not end the background service (ADR-052)")]
+    private async Task ProcessAsync(HttpListenerContext context, CancellationToken stoppingToken)
+    {
+        try
+        {
+            await HandleRequestAsync(context, stoppingToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            TryAbort(context);
+        }
+        catch (Exception ex)
+        {
+            DebeziumCdcLog.RequestFailed(_logger, ex.ForLogging());
+            TryAnswerServerError(context);
+        }
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Answering 500 is best effort: the client may be gone or the response already closed")]
+    private static void TryAnswerServerError(HttpListenerContext context)
+    {
+        try
+        {
+            context.Response.StatusCode = 500;
+            context.Response.Close();
+        }
+        catch (Exception)
+        {
+            TryAbort(context);
+        }
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Aborting a response whose client is gone is best effort")]
+    private static void TryAbort(HttpListenerContext context)
+    {
+        try
+        {
+            context.Response.Abort();
+        }
+        catch (Exception)
+        {
+            // Nothing left to release.
+        }
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Releasing the listener must not fail the service")]
+    private static void CloseListener(HttpListener listener)
+    {
+        try
+        {
+            listener.Close();
+        }
+        catch (Exception)
+        {
+            // Already disposed or closed.
+        }
+    }
+
+    /// <summary>
+    /// Starts an HTTP listener with retry and exponential backoff. A failed
+    /// <see cref="HttpListener.Start"/> disposes the instance, so every attempt uses a new
+    /// listener. Throws after <see cref="DebeziumCdcOptions.MaxListenerRetries"/> failed attempts.
+    /// </summary>
+    private async Task<HttpListener> StartListenerWithRetryAsync(string prefix, CancellationToken stoppingToken)
     {
         var retryCount = 0;
 
         while (true)
         {
+            var listener = new HttpListener();
             try
             {
+                listener.Prefixes.Add(prefix);
                 listener.Start();
                 DebeziumCdcLog.ListenerStarted(_logger, prefix);
-                return;
+                return listener;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                CloseListener(listener);
                 retryCount++;
 
                 if (retryCount > _options.MaxListenerRetries)

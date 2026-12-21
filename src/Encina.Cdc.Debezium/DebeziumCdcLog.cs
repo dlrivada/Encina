@@ -86,4 +86,11 @@ internal static partial class DebeziumCdcLog
         Level = LogLevel.Warning,
         Message = "Failed to retrieve saved position for connector '{ConnectorId}', starting from beginning")]
     public static partial void PositionRetrievalFailed(ILogger logger, Exception exception, string connectorId);
+
+    /// <summary>Logs when accepting the next HTTP request fails.</summary>
+    [LoggerMessage(
+        EventId = 11961,
+        Level = LogLevel.Error,
+        Message = "Failed to accept a Debezium HTTP request, retrying after the listener retry delay")]
+    public static partial void AcceptFailed(ILogger logger, Exception exception);
 }
