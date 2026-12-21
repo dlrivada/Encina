@@ -146,6 +146,33 @@ internal sealed class DefaultResidencyPolicyService : IResidencyPolicyService
         return string.Equals(leftTenant, rightTenant, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Resolves the tenant a new policy is recorded under (#5326, same rule as the Consent module):
+    /// the explicit tenant, or the ambient one when none is passed, so a policy created inside a
+    /// tenant request is never orphaned outside every tenant-scoped read. Fails closed when tenant
+    /// isolation is required and neither is present, and refuses an explicit tenant that differs
+    /// from the ambient one.
+    /// </summary>
+    private bool TryResolveWriteTenantScope(
+        string operation, string? explicitTenantId, out string? tenantId, out EncinaError? error)
+    {
+        var ambient = _requestContextAccessor.RequestContext?.TenantId;
+        var requested = string.IsNullOrEmpty(explicitTenantId) ? null : explicitTenantId;
+        var isCrossTenant = requested is not null && !string.IsNullOrEmpty(ambient) && !TenantsMatch(requested, ambient);
+
+        tenantId = requested ?? (string.IsNullOrEmpty(ambient) ? null : ambient);
+
+        if (isCrossTenant || (tenantId is null && IsTenantContextRequired))
+        {
+            _logger.ResidencyTenantContextMissing(operation);
+            error = DataResidencyErrors.TenantRequired(operation);
+            return false;
+        }
+
+        error = null;
+        return true;
+    }
+
     // ========================================================================
     // Command operations
     // ========================================================================
@@ -163,13 +190,18 @@ internal sealed class DefaultResidencyPolicyService : IResidencyPolicyService
         _logger.LogDebug(
             "Creating residency policy. DataCategory='{DataCategory}'", dataCategory);
 
+        if (!TryResolveWriteTenantScope("CreatePolicy", tenantId, out var effectiveTenantId, out var tenantError))
+        {
+            return (EncinaError)tenantError!;
+        }
+
         try
         {
             var id = Guid.NewGuid();
 
             var aggregate = ResidencyPolicyAggregate.Create(
                 id, dataCategory, allowedRegionCodes, requireAdequacyDecision,
-                allowedTransferBases, tenantId, moduleId);
+                allowedTransferBases, effectiveTenantId, moduleId);
 
             var result = await _repository.CreateAsync(aggregate, cancellationToken);
 
@@ -199,6 +231,11 @@ internal sealed class DefaultResidencyPolicyService : IResidencyPolicyService
     {
         _logger.LogDebug("Updating residency policy '{PolicyId}'", policyId);
 
+        if (!TryResolveTenantScope("UpdatePolicy", out var tenantId, out var tenantError))
+        {
+            return (EncinaError)tenantError!;
+        }
+
         try
         {
             var loadResult = await _repository.LoadAsync(policyId, cancellationToken);
@@ -206,6 +243,13 @@ internal sealed class DefaultResidencyPolicyService : IResidencyPolicyService
             return await loadResult.MatchAsync<Either<EncinaError, Unit>>(
                 RightAsync: async aggregate =>
                 {
+                    // A policy loaded by id that belongs to another tenant is reported as not
+                    // found and never changed (#5326).
+                    if (!TenantsMatch(aggregate.TenantId, tenantId))
+                    {
+                        return DataResidencyErrors.PolicyNotFound(policyId.ToString());
+                    }
+
                     aggregate.Update(allowedRegionCodes, requireAdequacyDecision, allowedTransferBases);
                     var saveResult = await _repository.SaveAsync(aggregate, cancellationToken);
 
@@ -240,6 +284,11 @@ internal sealed class DefaultResidencyPolicyService : IResidencyPolicyService
     {
         _logger.LogDebug("Deleting residency policy '{PolicyId}'", policyId);
 
+        if (!TryResolveTenantScope("DeletePolicy", out var tenantId, out var tenantError))
+        {
+            return (EncinaError)tenantError!;
+        }
+
         try
         {
             var loadResult = await _repository.LoadAsync(policyId, cancellationToken);
@@ -247,6 +296,11 @@ internal sealed class DefaultResidencyPolicyService : IResidencyPolicyService
             return await loadResult.MatchAsync<Either<EncinaError, Unit>>(
                 RightAsync: async aggregate =>
                 {
+                    if (!TenantsMatch(aggregate.TenantId, tenantId))
+                    {
+                        return DataResidencyErrors.PolicyNotFound(policyId.ToString());
+                    }
+
                     aggregate.Delete(reason);
                     var saveResult = await _repository.SaveAsync(aggregate, cancellationToken);
 

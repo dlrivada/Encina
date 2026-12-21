@@ -212,9 +212,10 @@ public class DefaultResidencyPolicyServiceTenantScopingTests
 
 #pragma warning disable CA1859 // Typed as the interface on purpose: the tests drive the public contract and its default parameters.
     private IResidencyPolicyService CreateService(
-        bool multiTenant = true, bool? requireTenantContext = null, ILogger<DefaultResidencyPolicyService>? logger = null) =>
+        bool multiTenant = true, bool? requireTenantContext = null, ILogger<DefaultResidencyPolicyService>? logger = null,
+        IAggregateRepository<ResidencyPolicyAggregate>? repository = null) =>
         new DefaultResidencyPolicyService(
-            Substitute.For<IAggregateRepository<ResidencyPolicyAggregate>>(),
+            repository ?? Substitute.For<IAggregateRepository<ResidencyPolicyAggregate>>(),
             _readModels,
             _cache,
             TimeProvider.System,
@@ -239,6 +240,112 @@ public class DefaultResidencyPolicyServiceTenantScopingTests
     }
 
     private static string CodeOf(EncinaError error) => error.GetCode().IfNone(string.Empty);
+
+    private static IAggregateRepository<ResidencyPolicyAggregate> RepositoryWith(ResidencyPolicyAggregate aggregate)
+    {
+        var repository = Substitute.For<IAggregateRepository<ResidencyPolicyAggregate>>();
+        repository.LoadAsync(aggregate.Id, Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, ResidencyPolicyAggregate>(aggregate));
+        repository.SaveAsync(aggregate, Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, Unit>(Unit.Default));
+        repository.CreateAsync(Arg.Any<ResidencyPolicyAggregate>(), Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, Unit>(Unit.Default));
+        return repository;
+    }
+
+    private static ResidencyPolicyAggregate Aggregate(string tenantId) =>
+        ResidencyPolicyAggregate.Create(Guid.NewGuid(), "healthcare-data", ["DE"], false, [], tenantId);
+
+    [Fact]
+    public async Task UpdatePolicyAsync_OtherTenantsPolicy_IsNotFoundAndNotChanged()
+    {
+        var aggregate = Aggregate("tenant-a");
+        var repository = RepositoryWith(aggregate);
+        SetTenant("tenant-b");
+
+        var result = await CreateService(repository: repository)
+            .UpdatePolicyAsync(aggregate.Id, ["US"], false, []);
+
+        result.ShouldBeErrorWithCode(DataResidencyErrors.PolicyNotFoundCode);
+        aggregate.AllowedRegionCodes.ShouldBe(["DE"]);
+        await repository.DidNotReceiveWithAnyArgs().SaveAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task DeletePolicyAsync_OtherTenantsPolicy_IsNotFoundAndStaysActive()
+    {
+        var aggregate = Aggregate("tenant-a");
+        var repository = RepositoryWith(aggregate);
+        SetTenant("tenant-b");
+
+        var result = await CreateService(repository: repository).DeletePolicyAsync(aggregate.Id, "cleanup");
+
+        result.ShouldBeErrorWithCode(DataResidencyErrors.PolicyNotFoundCode);
+        aggregate.IsActive.ShouldBeTrue();
+        await repository.DidNotReceiveWithAnyArgs().SaveAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task UpdateAndDelete_NoTenant_MultiTenantApplication_FailClosed()
+    {
+        var aggregate = Aggregate("tenant-a");
+        var repository = RepositoryWith(aggregate);
+        SetTenant(null);
+        var sut = CreateService(repository: repository);
+
+        (await sut.UpdatePolicyAsync(aggregate.Id, ["US"], false, []))
+            .ShouldBeErrorWithCode(DataResidencyErrors.TenantRequiredCode);
+        (await sut.DeletePolicyAsync(aggregate.Id, "cleanup"))
+            .ShouldBeErrorWithCode(DataResidencyErrors.TenantRequiredCode);
+        await repository.DidNotReceiveWithAnyArgs().LoadAsync(default, default);
+    }
+
+    [Fact]
+    public async Task UpdateAndDelete_OwnTenant_Succeed()
+    {
+        var aggregate = Aggregate("tenant-a");
+        var repository = RepositoryWith(aggregate);
+        SetTenant("tenant-a");
+        var sut = CreateService(repository: repository);
+
+        (await sut.UpdatePolicyAsync(aggregate.Id, ["US"], false, [])).ShouldBeSuccess();
+        (await sut.DeletePolicyAsync(aggregate.Id, "cleanup")).ShouldBeSuccess();
+        aggregate.IsActive.ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("tenant-a", null, "tenant-a")]
+    [InlineData("tenant-a", "tenant-a", "tenant-a")]
+    [InlineData(null, "tenant-a", "tenant-a")]
+    public async Task CreatePolicyAsync_RecordsThePolicyUnderTheResolvedTenant(
+        string? ambient, string? explicitTenant, string expected)
+    {
+        var repository = RepositoryWith(Aggregate("unused"));
+        SetTenant(ambient);
+
+        var result = await CreateService(repository: repository)
+            .CreatePolicyAsync("healthcare-data", ["DE"], false, [], explicitTenant);
+
+        result.ShouldBeSuccess();
+        await repository.Received(1).CreateAsync(
+            Arg.Is<ResidencyPolicyAggregate>(a => a.TenantId == expected), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData(null, "")]
+    [InlineData("tenant-b", "tenant-a")]
+    public async Task CreatePolicyAsync_NoTenantOrAnotherTenant_IsRefused(string? ambient, string? explicitTenant)
+    {
+        var repository = RepositoryWith(Aggregate("unused"));
+        SetTenant(ambient);
+
+        var result = await CreateService(repository: repository)
+            .CreatePolicyAsync("healthcare-data", ["DE"], false, [], explicitTenant);
+
+        result.ShouldBeErrorWithCode(DataResidencyErrors.TenantRequiredCode);
+        await repository.DidNotReceiveWithAnyArgs().CreateAsync(default!, default);
+    }
 
     [Fact]
     public async Task IsAllowedAsync_OtherTenantsPolicy_DoesNotDecideTheRequest()
