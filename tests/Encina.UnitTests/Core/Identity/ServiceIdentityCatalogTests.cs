@@ -46,6 +46,15 @@ public sealed class ServiceIdentityCatalogTests
     }
 
     [Fact]
+    public void TheBuilder_RejectsBlankEntries()
+    {
+        var builder = new ServiceIdentityBuilder();
+
+        Should.Throw<ArgumentException>(() => builder.WithRoles(" "));
+        Should.Throw<ArgumentException>(() => builder.WithPermissions(""));
+    }
+
+    [Fact]
     public void IsEquivalentTo_ComparesEveryDeclaredValue()
     {
         var a = new ServiceIdentityBuilder().WithRoles("r").WithClaim("c", "1").Build("job", false);
