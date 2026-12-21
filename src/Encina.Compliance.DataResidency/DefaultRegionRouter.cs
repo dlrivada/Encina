@@ -23,6 +23,10 @@ namespace Encina.Compliance.DataResidency;
 /// 5. If no region can be determined, return an error.
 /// </para>
 /// <para>
+/// The router fails closed: when the policy check itself returns an error (including a category
+/// with no registered policy), that error is returned and no region is selected.
+/// </para>
+/// <para>
 /// For advanced routing (proximity-based, load-balanced, or failover-aware), replace
 /// this with a custom implementation that considers additional factors.
 /// </para>
