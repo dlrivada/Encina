@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Encina.Messaging.Sagas;
 using Encina.Testing.Fakes.Models;
 using LanguageExt;
+using static Encina.Testing.Fakes.Stores.UtcInstants;
 using static LanguageExt.Prelude;
 
 namespace Encina.Testing.Fakes.Stores;
@@ -67,6 +68,10 @@ public sealed class FakeSagaStore : ISagaStore
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// The instants of the saga are normalized to UTC in place: a <see cref="DateTimeKind.Local"/> one becomes its UTC
+    /// equivalent and an <see cref="DateTimeKind.Unspecified"/> one is taken as UTC.
+    /// </remarks>
     public Task<Either<EncinaError, Unit>> AddAsync(ISagaState sagaState, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(sagaState);
@@ -85,6 +90,11 @@ public sealed class FakeSagaStore : ISagaStore
             TimeoutAtUtc = sagaState.TimeoutAtUtc
         };
 
+        fakeSaga.StartedAtUtc = ToUtc(fakeSaga.StartedAtUtc);
+        fakeSaga.CompletedAtUtc = ToUtc(fakeSaga.CompletedAtUtc);
+        fakeSaga.LastUpdatedAtUtc = ToUtc(fakeSaga.LastUpdatedAtUtc);
+        fakeSaga.TimeoutAtUtc = ToUtc(fakeSaga.TimeoutAtUtc);
+
         _sagas[fakeSaga.SagaId] = fakeSaga;
         _addedSagas.Add(fakeSaga.Clone());
 
@@ -102,10 +112,10 @@ public sealed class FakeSagaStore : ISagaStore
             existing.Data = sagaState.Data;
             existing.Status = sagaState.Status;
             existing.CurrentStep = sagaState.CurrentStep;
-            existing.CompletedAtUtc = sagaState.CompletedAtUtc;
+            existing.CompletedAtUtc = ToUtc(sagaState.CompletedAtUtc);
             existing.ErrorMessage = sagaState.ErrorMessage;
             existing.LastUpdatedAtUtc = _timeProvider.GetUtcNow().UtcDateTime;
-            existing.TimeoutAtUtc = sagaState.TimeoutAtUtc;
+            existing.TimeoutAtUtc = ToUtc(sagaState.TimeoutAtUtc);
 
             _updatedSagas.Add(existing.Clone());
         }

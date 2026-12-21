@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Encina.Messaging.DeadLetter;
 using Encina.Testing.Fakes.Models;
 using LanguageExt;
+using static Encina.Testing.Fakes.Stores.UtcInstants;
 using static LanguageExt.Prelude;
 
 namespace Encina.Testing.Fakes.Stores;
@@ -158,17 +159,6 @@ public sealed class FakeDeadLetterStore : IDeadLetterStore
             message.FirstFailedAtUtc = message.DeadLetteredAtUtc;
         }
     }
-
-    // Like the database stores: a Local instant becomes its UTC equivalent and an Unspecified one is taken as UTC,
-    // so a stored instant always has the UTC kind and compares correctly whatever the zone of the process.
-    private static DateTime ToUtc(DateTime value) => value.Kind switch
-    {
-        DateTimeKind.Utc => value,
-        DateTimeKind.Local => value.ToUniversalTime(),
-        _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
-    };
-
-    private static DateTime? ToUtc(DateTime? value) => value is { } instant ? ToUtc(instant) : null;
 
     private static void NormalizeToUtc(FakeDeadLetterMessage message)
     {

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Encina.Messaging.Scheduling;
 using Encina.Testing.Fakes.Models;
 using LanguageExt;
+using static Encina.Testing.Fakes.Stores.UtcInstants;
 using static LanguageExt.Prelude;
 
 namespace Encina.Testing.Fakes.Stores;
@@ -84,6 +85,10 @@ public sealed class FakeScheduledMessageStore : IScheduledMessageStore
     public int SaveChangesCallCount { get; private set; }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// The instants of the message are normalized to UTC in place: a <see cref="DateTimeKind.Local"/> one becomes its
+    /// UTC equivalent and an <see cref="DateTimeKind.Unspecified"/> one is taken as UTC.
+    /// </remarks>
     public Task<Either<EncinaError, Unit>> AddAsync(IScheduledMessage message, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(message);
@@ -103,6 +108,12 @@ public sealed class FakeScheduledMessageStore : IScheduledMessageStore
             CronExpression = message.CronExpression,
             LastExecutedAtUtc = message.LastExecutedAtUtc
         };
+
+        fakeMessage.ScheduledAtUtc = ToUtc(fakeMessage.ScheduledAtUtc);
+        fakeMessage.CreatedAtUtc = ToUtc(fakeMessage.CreatedAtUtc);
+        fakeMessage.ProcessedAtUtc = ToUtc(fakeMessage.ProcessedAtUtc);
+        fakeMessage.NextRetryAtUtc = ToUtc(fakeMessage.NextRetryAtUtc);
+        fakeMessage.LastExecutedAtUtc = ToUtc(fakeMessage.LastExecutedAtUtc);
 
         lock (_lock)
         {
@@ -165,7 +176,7 @@ public sealed class FakeScheduledMessageStore : IScheduledMessageStore
             {
                 message.ErrorMessage = errorMessage;
                 message.RetryCount++;
-                message.NextRetryAtUtc = nextRetryAtUtc;
+                message.NextRetryAtUtc = ToUtc(nextRetryAtUtc);
                 _failedMessageIds.Add(messageId);
             }
         }
@@ -183,7 +194,7 @@ public sealed class FakeScheduledMessageStore : IScheduledMessageStore
         {
             if (_messages.TryGetValue(messageId, out var message))
             {
-                message.ScheduledAtUtc = nextScheduledAtUtc;
+                message.ScheduledAtUtc = ToUtc(nextScheduledAtUtc);
                 message.ProcessedAtUtc = null;
                 message.ErrorMessage = null;
                 message.RetryCount = 0;
