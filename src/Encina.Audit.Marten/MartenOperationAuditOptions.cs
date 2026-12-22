@@ -173,7 +173,8 @@ public sealed class MartenOperationAuditOptions
     /// </summary>
     /// <remarks>
     /// Only applies when <see cref="EnableAutoPurge"/> is <c>true</c>.
-    /// Consider running purges during off-peak hours by adjusting this interval.    /// </remarks>
+    /// Consider running purges during off-peak hours by adjusting this interval.
+    /// </remarks>
     /// <value>Defaults to 24 hours (once daily).</value>
     public int PurgeIntervalHours { get; set; } = DefaultPurgeIntervalHours;
 

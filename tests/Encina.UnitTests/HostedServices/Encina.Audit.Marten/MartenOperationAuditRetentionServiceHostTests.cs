@@ -63,11 +63,13 @@ public sealed class MartenOperationAuditRetentionServiceHostTests
         run.ShouldNotHaveLoggedTheSecret();
     }
 
-    [Fact]
-    public async Task ThrowingStore_DoesNotStopTheHost_AndTheNextCycleRuns()
+    [Theory]
+    [InlineData(typeof(InvalidOperationException))]
+    [InlineData(typeof(OperationCanceledException))] // a store timeout, not the host stopping
+    public async Task ThrowingStore_DoesNotStopTheHost_AndTheNextCycleRuns(Type thrown)
     {
         var store = new ScriptedStore((call, _) => call == 1
-            ? throw new InvalidOperationException(Secret)
+            ? throw (Exception)Activator.CreateInstance(thrown, Secret)!
             : Right<EncinaError, int>(0));
         await using var run = await RunningService.StartAsync(store);
 
@@ -104,20 +106,23 @@ public sealed class MartenOperationAuditRetentionServiceHostTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task StopDuringACycle_ReturnsWithoutLoggingAFailure(bool storeThrows)
+    [InlineData("left")]
+    [InlineData("throws")]
+    [InlineData("completes")]
+    public async Task StopDuringACycle_ReturnsWithoutLoggingAFailure(string outcome)
     {
-        // The store blocks until the stop cancels its token, then either returns a Left or throws because of it.
+        // The store blocks until the stop cancels its token, then returns a Left, throws because of it or completes.
         var store = new ScriptedStore((_, token) =>
         {
             token.WaitHandle.WaitOne(Safety).ShouldBeTrue("the stop never cancelled the purge token");
-            if (storeThrows)
+            if (outcome == "throws")
             {
                 token.ThrowIfCancellationRequested();
             }
 
-            return Left<EncinaError, int>(EncinaErrors.Create(Code, Secret));
+            return outcome == "completes"
+                ? Right<EncinaError, int>(2)
+                : Left<EncinaError, int>(EncinaErrors.Create(Code, Secret));
         });
         await using var run = await RunningService.StartAsync(store);
         await run.AdvanceAsync(store.Call(1));
@@ -127,6 +132,7 @@ public sealed class MartenOperationAuditRetentionServiceHostTests
         run.Service.ExecuteTask!.IsCanceled.ShouldBeTrue();
         run.Records.ShouldNotContain(r => r.Level >= LogLevel.Warning);
         run.Records.ShouldContain(r => r.Id.Id == 11331);
+        run.Records.Any(r => r.Id.Id == 11332).ShouldBe(outcome == "completes"); // a finished purge is still reported
         run.ShouldNotHaveLoggedTheSecret();
     }
 
@@ -267,9 +273,10 @@ public sealed class MartenOperationAuditRetentionServiceHostTests
 
             await host.StartAsync();
 
-            // ExecuteAsync runs on the pool, so the timer may not exist yet. A service that ignores the clock never
-            // creates it, and the assertions of the caller then report that no cycle ran.
-            await Task.WhenAny(time.TimerCreated.Task.WaitAsync(TimeSpan.FromSeconds(2)));
+            // ExecuteAsync runs on the pool, so the timer may not exist yet; advancing before it does would lose the tick.
+            var created = time.TimerCreated.Task.WaitAsync(Safety);
+            await Task.WhenAny(created);
+            created.IsCompletedSuccessfully.ShouldBeTrue("the service never created its timer on the injected TimeProvider");
             return new RunningService(host, time);
         }
 
@@ -294,6 +301,7 @@ public sealed class MartenOperationAuditRetentionServiceHostTests
         public async ValueTask DisposeAsync()
         {
             await Host.StopAsync().WaitAsync(Safety);
+            await _advance.WaitAsync(Safety);
             Host.Dispose();
         }
     }
