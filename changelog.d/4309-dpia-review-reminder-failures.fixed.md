@@ -1,0 +1,2 @@
+- **The DPIA review reminder no longer publishes expiration notifications fire-and-forget** (#3502, #4309). Each `DPIAAssessmentExpired` notification is awaited inside the cycle with a fixed 30-second bound; a `Left`, an exception, a timeout or a missing `IEncina` (with `PublishNotifications` on) is logged and makes the cycle's outcome `failed`.
+- **Cancelling host startup now stops DPIA auto-registration** (#4309). `DPIAAutoRegistrationHostedService` no longer swallows the cancellation of its start token, and a failed assessment lookup logs its error code.

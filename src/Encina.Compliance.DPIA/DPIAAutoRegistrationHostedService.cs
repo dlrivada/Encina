@@ -33,6 +33,10 @@ namespace Encina.Compliance.DPIA;
 /// The service runs once at application startup (<see cref="IHostedService.StartAsync"/>)
 /// and does not perform background processing.
 /// </para>
+/// <para>
+/// Registration is best effort per type: a type whose lookup or creation fails is logged and skipped,
+/// and startup goes on with the next type. Cancellation of the start is not a failure and propagates.
+/// </para>
 /// </remarks>
 internal sealed class DPIAAutoRegistrationHostedService : IHostedService
 {
@@ -177,20 +181,21 @@ internal sealed class DPIAAutoRegistrationHostedService : IHostedService
             }
 
             // If error is not "not found", it's a real error — skip this type
-            var isNotFound = existingResult.Match(
-                Right: _ => false,
-                Left: error => error.GetCode().Match(
-                    Some: code => code == DPIAErrors.AssessmentNotFoundCode,
-                    None: () => false));
+            var errorCode = existingResult.Match(
+                Right: _ => string.Empty,
+                Left: error => error.GetCode().IfNone("encina.unknown"));
 
-            if (!isNotFound)
+            if (errorCode != DPIAErrors.AssessmentNotFoundCode)
             {
-                _logger.AutoRegistrationFailed(fullTypeName,
-                    new InvalidOperationException("Failed to check existing assessment."));
+                _logger.AutoRegistrationFailed(fullTypeName, errorCode);
                 return RegistrationOutcome.Failed;
             }
 
             return await CreateDraftAsync(fullTypeName, type, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {

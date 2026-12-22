@@ -409,15 +409,29 @@ Subscribe to expiration notifications:
 public sealed class ExpirationAlertHandler
     : INotificationHandler<DPIAAssessmentExpired>
 {
-    public Task Handle(DPIAAssessmentExpired notification, CancellationToken ct)
+    public Task<Either<EncinaError, Unit>> Handle(
+        DPIAAssessmentExpired notification, CancellationToken cancellationToken)
     {
         // Alert compliance team, create re-assessment task, etc.
-        return Task.CompletedTask;
+        return Task.FromResult<Either<EncinaError, Unit>>(Unit.Default);
     }
 }
 ```
 
-The service queries `IDPIAStore.GetExpiredAssessmentsAsync` on each cycle, compares `NextReviewAtUtc` against the current time, and transitions expired assessments to `DPIAAssessmentStatus.Expired`.
+On each cycle the service calls `IDPIAService.GetExpiredAssessmentsAsync`, which returns the `Approved` assessments whose `NextReviewAtUtc` has been reached. The service does not change their status. To move one to `DPIAAssessmentStatus.Expired`, call `IDPIAService.ExpireAssessmentAsync`.
+
+### Failure behavior
+
+These rules apply when `PublishNotifications` is on (the default).
+
+- The cycle publishes one notification per expired assessment, in order, awaiting each one before the next.
+- A publish fails when it returns a `Left`, throws, or does not complete within 30 seconds (fixed, not configurable). The service logs it with the assessment id: event 8897 for a failure (with the error code, or the exception type and stack trace, never its message), 8898 for a timeout.
+- An exception thrown by a handler reaches the service as a `Left` with the code `encina.notification.exception`. The exception itself is in the log entry of the notification dispatcher.
+- After a failed publish the remaining notifications are still published, and the cycle's `dpia.outcome` is `failed`.
+- If there are expired assessments and no `IEncina` is registered, the service logs warning 8899 and the cycle is `failed`.
+- On a timeout or a host stop, the `CancellationToken` passed to the handlers is cancelled. A host stop is not a failure: the cycle counter records it as `cancelled` (the trace span is still marked `failed`, with reason `cancelled`).
+- The 30-second bound does not cover a handler that blocks synchronously before returning its `Task`.
+- There is no deduplication across cycles: every cycle publishes again for each assessment the query still returns, so handlers must be idempotent.
 
 ---
 

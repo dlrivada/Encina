@@ -34,12 +34,22 @@ namespace Encina.Compliance.DPIA;
 /// the host. The service continues running and attempts the check again on the next cycle.
 /// </para>
 /// <para>
+/// Notifications are published inside the cycle, one at a time and in order, each awaited for at most
+/// 30 seconds. A <c>Left</c>, an exception or a timeout is logged with the assessment id and makes the
+/// cycle's outcome <c>failed</c>, as does a missing <see cref="IEncina"/>; the remaining
+/// notifications are still published.
+/// </para>
+/// <para>
 /// The service is always registered by <c>AddEncinaDPIA</c> and has no switch: the review
 /// of a DPIA is a legal obligation (Article 35(11)), so its monitor cannot be turned off.
 /// </para>
 /// </remarks>
 internal sealed class DPIAReviewReminderService : BackgroundService
 {
+    // The bound of one expiration notification (#5435), so that a handler that never completes cannot
+    // stop the loop. It does not cover a handler that blocks synchronously before Publish returns a task.
+    private static readonly TimeSpan PublishTimeout = TimeSpan.FromSeconds(30);
+
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly DPIAOptions _options;
     private readonly TimeProvider _timeProvider;
@@ -87,83 +97,100 @@ internal sealed class DPIAReviewReminderService : BackgroundService
 
     private async Task ExecuteReminderCycleAsync(CancellationToken cancellationToken)
     {
-        var startTimestamp = Stopwatch.GetTimestamp();
         using var activity = DPIADiagnostics.StartReviewReminderCycle();
 
         try
         {
-            await using var scope = _scopeFactory.CreateAsyncScope();
+            // The outcome is recorded once, after the scope is disposed, so a throwing disposal
+            // cannot count the same cycle as both completed and failed
+            var failureReason = await RunCycleAsync(cancellationToken).ConfigureAwait(false);
 
-            var service = scope.ServiceProvider.GetRequiredService<IDPIAService>();
-            var nowUtc = _timeProvider.GetUtcNow();
-
-            _logger.ReviewReminderCycleStarting();
-
-            var expiredResult = await service
-                .GetExpiredAssessmentsAsync(cancellationToken)
-                .ConfigureAwait(false);
-
-            expiredResult.Match(
-                Right: expired =>
-                {
-                    if (expired.Count > 0)
-                    {
-                        _logger.ReviewReminderExpiredFound(expired.Count);
-
-                        foreach (var assessment in expired)
-                        {
-                            _logger.ReviewReminderAssessmentExpired(
-                                assessment.RequestTypeName,
-                                assessment.Id,
-                                assessment.NextReviewAtUtc);
-                        }
-
-                        DPIADiagnostics.ExpiredAssessmentsDetected.Add(expired.Count);
-
-                        // Publish notifications if IEncina is available
-                        if (_options.PublishNotifications)
-                        {
-                            _ = PublishExpiredNotificationsAsync(
-                                expired, nowUtc, scope.ServiceProvider, cancellationToken);
-                        }
-                    }
-                    else
-                    {
-                        _logger.ReviewReminderCycleEmpty();
-                    }
-
-                    DPIADiagnostics.RecordPassed(activity);
-                    DPIADiagnostics.ReviewReminderCyclesTotal.Add(1,
-                        new KeyValuePair<string, object?>(DPIADiagnostics.TagOutcome, "completed"));
-                },
-                Left: error =>
-                {
-                    _logger.ReviewReminderCycleFailed(
-                        error.GetCode().IfNone("encina.unknown"));
-
-                    DPIADiagnostics.RecordFailed(activity, ActivityStatusDescriptions.ForError(error));
-                    DPIADiagnostics.ReviewReminderCyclesTotal.Add(1,
-                        new KeyValuePair<string, object?>(DPIADiagnostics.TagOutcome, "failed"));
-                });
+            if (failureReason is null)
+            {
+                DPIADiagnostics.RecordPassed(activity);
+                CountCycle("completed");
+            }
+            else
+            {
+                DPIADiagnostics.RecordFailed(activity, failureReason);
+                CountCycle("failed");
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             _logger.ReviewReminderCycleCancelled();
             DPIADiagnostics.RecordFailed(activity, "cancelled");
-            DPIADiagnostics.ReviewReminderCyclesTotal.Add(1,
-                new KeyValuePair<string, object?>(DPIADiagnostics.TagOutcome, "cancelled"));
+            CountCycle("cancelled");
         }
         catch (Exception ex)
         {
             // Graceful error handling: log + continue, never crash the host
             _logger.ReviewReminderCycleFailed(ex.ForLogging());
             DPIADiagnostics.RecordFailed(activity, ex.GetType().Name);
-            DPIADiagnostics.ReviewReminderCyclesTotal.Add(1,
-                new KeyValuePair<string, object?>(DPIADiagnostics.TagOutcome, "failed"));
+            CountCycle("failed");
         }
     }
 
-    private async Task PublishExpiredNotificationsAsync(
+    private static void CountCycle(string outcome)
+        => DPIADiagnostics.ReviewReminderCyclesTotal.Add(1,
+            new KeyValuePair<string, object?>(DPIADiagnostics.TagOutcome, outcome));
+
+    /// <returns><c>null</c> when the cycle succeeded; otherwise why it failed.</returns>
+    private async Task<string?> RunCycleAsync(CancellationToken cancellationToken)
+    {
+        await using var scope = _scopeFactory.CreateAsyncScope();
+
+        var service = scope.ServiceProvider.GetRequiredService<IDPIAService>();
+        var nowUtc = _timeProvider.GetUtcNow();
+
+        _logger.ReviewReminderCycleStarting();
+
+        var expiredResult = await service
+            .GetExpiredAssessmentsAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        // Awaited here so that the scope stays alive until every publish of the cycle has ended
+        // or been abandoned
+        return await expiredResult.Match(
+            Right: expired => ReviewExpiredAsync(expired, nowUtc, scope.ServiceProvider, cancellationToken),
+            Left: error =>
+            {
+                _logger.ReviewReminderCycleFailed(error.GetCode().IfNone("encina.unknown"));
+                return Task.FromResult<string?>(ActivityStatusDescriptions.ForError(error));
+            }).ConfigureAwait(false);
+    }
+
+    private async Task<string?> ReviewExpiredAsync(
+        IReadOnlyList<DPIAReadModel> expired,
+        DateTimeOffset nowUtc,
+        IServiceProvider scopedProvider,
+        CancellationToken cancellationToken)
+    {
+        if (expired.Count == 0)
+        {
+            _logger.ReviewReminderCycleEmpty();
+            return null;
+        }
+
+        _logger.ReviewReminderExpiredFound(expired.Count);
+
+        foreach (var assessment in expired)
+        {
+            _logger.ReviewReminderAssessmentExpired(
+                assessment.RequestTypeName,
+                assessment.Id,
+                assessment.NextReviewAtUtc);
+        }
+
+        DPIADiagnostics.ExpiredAssessmentsDetected.Add(expired.Count);
+
+        return _options.PublishNotifications
+            ? await PublishExpiredNotificationsAsync(expired, nowUtc, scopedProvider, cancellationToken)
+                .ConfigureAwait(false)
+            : null;
+    }
+
+    private async Task<string?> PublishExpiredNotificationsAsync(
         IReadOnlyList<DPIAReadModel> expiredAssessments,
         DateTimeOffset nowUtc,
         IServiceProvider scopedProvider,
@@ -172,25 +199,118 @@ internal sealed class DPIAReviewReminderService : BackgroundService
         var encina = scopedProvider.GetService<IEncina>();
         if (encina is null)
         {
-            return;
+            _logger.ReviewReminderNoEncina(expiredAssessments.Count);
+            return "no_encina_registered";
         }
+
+        var failed = false;
+
+        // In order, one at a time: a failed publish does not stop the following ones
+        foreach (var assessment in expiredAssessments)
+        {
+            var notification = new DPIAAssessmentExpired(assessment.Id, assessment.RequestTypeName, nowUtc);
+            failed |= !await TryPublishAsync(encina, notification, cancellationToken).ConfigureAwait(false);
+        }
+
+        return failed ? "publish_failed" : null;
+    }
+
+    private async Task<bool> TryPublishAsync(
+        IEncina encina,
+        DPIAAssessmentExpired notification,
+        CancellationToken stoppingToken)
+    {
+        stoppingToken.ThrowIfCancellationRequested();
 
         try
         {
-            foreach (var assessment in expiredAssessments)
-            {
-                var notification = new DPIAAssessmentExpired(
-                    assessment.Id,
-                    assessment.RequestTypeName,
-                    nowUtc);
+            var attempt = await PublishWithinBoundAsync(encina, notification, stoppingToken).ConfigureAwait(false);
 
-                await encina.Publish(notification, cancellationToken).ConfigureAwait(false);
+            // On shutdown the dispatcher answers with a NotificationCancelled Left: that is the stop, not a failure
+            stoppingToken.ThrowIfCancellationRequested();
+
+            if (attempt.TimedOut)
+            {
+                _logger.ReviewReminderPublishTimedOut(notification.AssessmentId, PublishTimeout.TotalSeconds);
+                return false;
             }
+
+            return attempt.Result.Match(
+                Right: _ => true,
+                Left: error =>
+                {
+                    _logger.ReviewReminderPublishFailed(
+                        notification.AssessmentId, error.GetCode().IfNone("encina.unknown"), null);
+                    return false;
+                });
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
         {
-            // Notification publishing should never fail the reminder cycle
-            _logger.ReviewReminderCycleFailed(ex.ForLogging());
+            _logger.ReviewReminderPublishFailed(notification.AssessmentId, ex.GetType().Name, ex.ForLogging());
+            return false;
         }
     }
+
+    private async Task<PublishAttempt> PublishWithinBoundAsync(
+        IEncina encina,
+        DPIAAssessmentExpired notification,
+        CancellationToken stoppingToken)
+    {
+        // No timer on this source: a timer must not run the handlers' cancellation callbacks
+        var handlerSource = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        Task<LanguageExt.Either<EncinaError, LanguageExt.Unit>>? call = null;
+
+        try
+        {
+            call = encina.Publish(notification, handlerSource.Token).AsTask();
+            var result = await call.WaitAsync(PublishTimeout, _timeProvider, stoppingToken).ConfigureAwait(false);
+            return new PublishAttempt(false, result);
+        }
+        catch (TimeoutException) when (call is { IsCompleted: false })
+        {
+            // A TimeoutException of a call that already completed is the application's own failure
+            return new PublishAttempt(true, default);
+        }
+        finally
+        {
+            ReleaseHandlerSource(handlerSource, call, notification.AssessmentId);
+        }
+    }
+
+    private void ReleaseHandlerSource(CancellationTokenSource handlerSource, Task? call, Guid assessmentId)
+    {
+        if (call is null || call.IsCompleted)
+        {
+            _ = call?.Exception;
+            handlerSource.Dispose();
+            return;
+        }
+
+        // The call is abandoned (bound or stop): observe its late fault, then cancel the handlers
+        // without running their cancellation callbacks inline
+        _ = call.ContinueWith(
+            static abandoned => _ = abandoned.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+
+        _ = handlerSource.CancelAsync().ContinueWith(
+            cancellation =>
+            {
+                if (cancellation.Exception is { } failure)
+                {
+                    _logger.ReviewReminderPublishFailed(assessmentId, failure.GetType().Name, failure.ForLogging());
+                }
+
+                handlerSource.Dispose();
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+    }
+
+    /// <summary>The end of a publish: the dispatcher's result, or the bound having elapsed.</summary>
+    private readonly record struct PublishAttempt(
+        bool TimedOut,
+        LanguageExt.Either<EncinaError, LanguageExt.Unit> Result);
 }

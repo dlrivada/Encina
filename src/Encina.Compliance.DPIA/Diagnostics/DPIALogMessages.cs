@@ -22,7 +22,8 @@ namespace Encina.Compliance.DPIA.Diagnostics;
 /// <item><term>8860-8869</term><description>Event sourcing</description></item>
 /// <item><term>8870-8879</term><description>Service operations</description></item>
 /// <item><term>8880-8889</term><description>DPO consultation</description></item>
-/// <item><term>8890-8899</term><description>ASP.NET Core endpoints</description></item>
+/// <item><term>8890-8896</term><description>ASP.NET Core endpoints</description></item>
+/// <item><term>8897-8899</term><description>Review reminder notification publishing</description></item>
 /// </list>
 /// </para>
 /// </remarks>
@@ -441,4 +442,32 @@ internal static partial class DPIALogMessages
         Level = LogLevel.Warning,
         Message = "DPIA endpoint request denied. Endpoint={Endpoint}, Code={Code}")]
     internal static partial void EndpointRequestDenied(this ILogger logger, string endpoint, string code);
+
+    // ========================================================================
+    // Review reminder notification publishing log messages (8897-8899)
+    // ========================================================================
+
+    /// <summary>
+    /// An expiration notification failed, or a cancellation callback of an abandoned publish did.
+    /// <paramref name="reason"/> is an error code or an exception type, never an error message.
+    /// </summary>
+    [LoggerMessage(
+        EventId = 8897,
+        Level = LogLevel.Error,
+        Message = "DPIA expiration notification failed. AssessmentId={AssessmentId}, Reason={Reason}")]
+    internal static partial void ReviewReminderPublishFailed(this ILogger logger, Guid assessmentId, string reason, Exception? exception);
+
+    /// <summary>An expiration notification did not complete within the publish bound.</summary>
+    [LoggerMessage(
+        EventId = 8898,
+        Level = LogLevel.Error,
+        Message = "DPIA expiration notification timed out. AssessmentId={AssessmentId}, TimeoutSeconds={TimeoutSeconds}")]
+    internal static partial void ReviewReminderPublishTimedOut(this ILogger logger, Guid assessmentId, double timeoutSeconds);
+
+    /// <summary>Notifications are enabled but no <c>IEncina</c> is registered to publish them.</summary>
+    [LoggerMessage(
+        EventId = 8899,
+        Level = LogLevel.Warning,
+        Message = "DPIA PublishNotifications is enabled but no IEncina is registered; {ExpiredCount} expiration notification(s) were not published.")]
+    internal static partial void ReviewReminderNoEncina(this ILogger logger, int expiredCount);
 }

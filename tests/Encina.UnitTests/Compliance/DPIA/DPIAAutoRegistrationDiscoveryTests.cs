@@ -186,8 +186,8 @@ public sealed class DPIAAutoRegistrationDiscoveryTests
 
         CreatedTypeNames().ShouldBeEmpty();
         var warning = _logger.Entries.Single(e => e.Level == LogLevel.Warning);
-        warning.Exception.ShouldBeOfType<InvalidOperationException>();
-        warning.Exception!.Message.ShouldNotContain(SentinelMessage);
+        warning.Exception.ShouldBeNull();
+        warning.Message.ShouldContain("dpia.store_error");
         _logger.Entries.ShouldAllBe(e => !e.Message.Contains(SentinelMessage));
         _logger.Entries.ShouldContain(e => e.Message.Contains("RegisteredCount=0, SkippedCount=0"));
     }
