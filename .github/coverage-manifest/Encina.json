@@ -566,8 +566,8 @@
       "targets": { "unit": 100, "guard": 40, "contract": 70 },
       "justifications": {
         "unit": "Empty, single, throttled, failing, cancelled and aggregated dispatches are all driven by ParallelWhenAllDispatchStrategyTests and CoreErrorCategoryTests (measured 100%).",
-        "guard": "The strategy checks no argument, so the guard tests pin the accepted inputs (an empty list, null entries, an explicit degree of parallelism) (measured 41.11%).",
-        "contract": "The contract tests run every handler once and check that one failure is returned unchanged and several are aggregated with their count (measured 74.44%); the cancellation path is left to the unit tests."
+        "guard": "The strategy checks no argument, so the guard tests pin the accepted inputs (an empty list, a single handler, null entries, an explicit degree of parallelism) (measured 41.43%).",
+        "contract": "The contract tests run every handler once and check that one failure is returned unchanged and several are aggregated with their count (measured 72.86%); the cancellation path is left to the unit tests."
       }
     },
     "Dispatchers/Strategies/SequentialDispatchStrategy.cs": {
@@ -1092,9 +1092,9 @@
       "reason": "Default: assume testable with mocks",
       "targets": { "unit": 85, "guard": 70, "contract": 80 },
       "justifications": {
-        "unit": "The constructors, message building and ToEncinaError are driven by the module isolation unit tests and CoreErrorCategoryTests (measured 88.89%).",
-        "guard": "Guard tests cover the null module name and the null schema lists of the constructors and the accepted null SQL statement; the constructor taking a validation result checks nothing and is left to the unit tests (measured 72.22%).",
-        "contract": "The contract tests check the stable error code and the module name, unauthorized schemas and SQL statement carried in the error details (measured 81.48%)."
+        "unit": "The constructors, message building and ToEncinaError are driven by the module isolation unit tests and CoreErrorCategoryTests (measured 93.18%).",
+        "guard": "Guard tests cover the null module name and the null schema lists of the constructors and the accepted null SQL statement; the constructor taking a validation result checks nothing and is left to the unit tests (measured 77.27%).",
+        "contract": "The contract tests check the stable error code and the module name, unauthorized schemas and SQL statement carried in the error details (measured 81.82%)."
       }
     },
     "Modules/Isolation/ModuleSchemaOptions.cs": {
@@ -1703,11 +1703,11 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 90, "guard": 25, "contract": 45 },
+      "targets": { "unit": 90, "guard": 75, "contract": 95 },
       "justifications": {
-        "unit": "All four TryAsync overloads are run on the success and failure paths, with the cancellation rethrow left to its own test (measured 91.18%).",
-        "guard": "Guard tests call the helpers with null operations (measured 29.41%); the failure paths are left to the unit tests.",
-        "contract": "Contract tests run the helpers on the success and failure paths of the Either contract (measured 50%)."
+        "unit": "CoreErrorCategoryTests runs all four TryAsync overloads on the failure path and with a cancelled operation; the success returns are reached only incidentally, by unit tests of code that uses the helpers (measured 95.45%).",
+        "guard": "CoreErrorCategoryGuardTests calls all four overloads with a null operation (a Left with the caller's code) and with a null, empty or blank error code on a failing operation (ArgumentException), plus a null message on the two message overloads; no guard test targets the success returns (measured 81.82%).",
+        "contract": "NotificationStrategyAndIsolationContractTests checks on all four overloads the success values, the Internal category and caller code of a failure, and that cancellation propagates (measured 100%)."
       }
     },
     "Results/EncinaErrors.cs": {
