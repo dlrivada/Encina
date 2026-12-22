@@ -149,6 +149,64 @@ public sealed class DataAnnotationsGuardTests
         result.Errors.Count(e => e.ErrorMessage.Contains("depth limit")).ShouldBe(1);
     }
 
+    private abstract record Titled([Required] string? Title);
+
+    private sealed record Page(string? Title) : Titled(Title);
+
+    private sealed record Checked([Required] string? Name) : IValidatableObject
+    {
+        [Required]
+        public string? Code { get; init; }
+
+        public IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult> Validate(ValidationContext validationContext) =>
+            throw new InvalidOperationException("Validate must not run.");
+    }
+
+    private sealed record Wrappers(
+        KeyValuePair<string, Item> Pair,
+        Memory<Item> Block,
+        ReadOnlyMemory<byte> Bytes,
+        Lazy<Item> Created,
+        Lazy<Item> Pending,
+        LanguageExt.Either<string, Item> Either,
+        Page Page,
+        Checked Checked);
+
+    [Fact]
+    public async Task ValidateAsync_WrappedValuesAndBaseRules_ReturnsOneErrorPerGap()
+    {
+        var created = new Lazy<Item>(new Item(0));
+        _ = created.Value;
+        var request = new Wrappers(
+            new KeyValuePair<string, Item>("a", new Item(0)),
+            new[] { new Item(0) },
+            new byte[10],
+            created,
+            new Lazy<Item>(() => new Item(0)),
+            new Item(0),
+            new Page(null),
+            new Checked(null));
+
+        var result = await new DataAnnotationsValidationProvider().ValidateAsync(
+            request, RequestContext.CreateForTest(), CancellationToken.None);
+
+        result.Errors.Select(e => e.PropertyName).ShouldBe(
+            ["Pair.Count", "Block[0].Count", "Created.Count", "Either.Count", "Page.Title", "Checked.Code", "Checked.Name"],
+            ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task ValidateAsync_MoreErrorsThanTheLimit_StopsAndSaysSo()
+    {
+        var lines = Enumerable.Range(0, 200).Select(_ => new Item(0)).ToArray();
+
+        var result = await new DataAnnotationsValidationProvider().ValidateAsync(
+            new Holder(new Graph(), lines), RequestContext.CreateForTest(), CancellationToken.None);
+
+        result.Errors.Length.ShouldBe(101);
+        result.Errors[^1].ErrorMessage.ShouldContain("limit of 100");
+    }
+
     [Fact]
     public void AddDataAnnotationsValidation_NullServices_Throws()
     {
