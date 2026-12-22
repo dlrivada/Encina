@@ -73,7 +73,10 @@ public sealed class MessagingInstantUtcConversionTests : IDisposable
     {
         var converter = FindProperty(entity, property).GetValueConverter().ShouldNotBeNull();
 
+        // Under a non-UTC zone, an Unspecified instant that is converted instead of relabelled changes its ticks.
+        using var zone = new ProcessTimeZoneOverride();
         var unspecified = new DateTime(2026, 3, 15, 12, 0, 0, DateTimeKind.Unspecified);
+        ProcessTimeZoneOverride.SkipWhenLocalIsUtc(unspecified.ToUniversalTime());
         var read = (DateTime)converter.ConvertFromProvider(unspecified)!;
         var written = (DateTime)converter.ConvertToProvider(unspecified)!;
 
