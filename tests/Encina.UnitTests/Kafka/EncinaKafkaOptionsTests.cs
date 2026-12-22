@@ -143,6 +143,60 @@ public sealed class EncinaKafkaOptionsTests
     }
 
     [Fact]
+    public void SecuritySettings_AreUnsetByDefault()
+    {
+        var options = new EncinaKafkaOptions();
+
+        options.SecurityProtocol.ShouldBeNull();
+        options.SaslMechanism.ShouldBeNull();
+        options.SaslUsername.ShouldBeNull();
+        options.SaslPassword.ShouldBeNull();
+        options.SslCaLocation.ShouldBeNull();
+        options.SslCertificateLocation.ShouldBeNull();
+        options.SslKeyLocation.ShouldBeNull();
+        options.SslKeyPassword.ShouldBeNull();
+    }
+
+    [Fact]
+    public void Serialization_OmitsBothPasswords()
+    {
+        var options = new EncinaKafkaOptions { SaslPassword = "sasl-secret", SslKeyPassword = "key-secret" };
+
+        var json = System.Text.Json.JsonSerializer.Serialize(options);
+
+        json.ShouldNotContain("sasl-secret");
+        json.ShouldNotContain("key-secret");
+        json.ShouldNotContain("SaslPassword");
+        json.ShouldNotContain("SslKeyPassword");
+    }
+
+    [Fact]
+    public void ToString_PrintsConnectionSettingsAndNoSecret()
+    {
+        var options = new EncinaKafkaOptions
+        {
+            BootstrapServers = "broker:9093",
+            DefaultCommandTopic = "cmd-topic",
+            DefaultEventTopic = "evt-topic",
+            SecurityProtocol = Confluent.Kafka.SecurityProtocol.SaslSsl,
+            SaslMechanism = Confluent.Kafka.SaslMechanism.Plain,
+            SaslUsername = "svc-orders",
+            SaslPassword = "sasl-secret",
+            SslKeyPassword = "key-secret"
+        };
+
+        var text = options.ToString();
+
+        text.ShouldContain("broker:9093");
+        text.ShouldContain("cmd-topic");
+        text.ShouldContain("evt-topic");
+        text.ShouldContain("SaslSsl");
+        text.ShouldContain("Plain");
+        text.ShouldNotContain("sasl-secret");
+        text.ShouldNotContain("key-secret");
+    }
+
+    [Fact]
     public void ProviderHealthCheck_IsNotNull()
     {
         // Arrange & Act
