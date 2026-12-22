@@ -431,7 +431,7 @@ These rules apply when `PublishNotifications` is on (the default).
 - If there are expired assessments and no `IEncina` is registered, the service logs warning 8899 and the cycle is `failed`.
 - On a timeout or a host stop, the `CancellationToken` passed to the handlers is cancelled. A host stop is not a failure: the cycle counter records it as `cancelled` (the trace span is still marked `failed`, with reason `cancelled`).
 - The 30-second bound does not cover a handler that blocks synchronously before returning its `Task`.
-- There is no deduplication across cycles: every cycle publishes again for each assessment the query still returns, so handlers must be idempotent.
+- There is no deduplication across cycles: every cycle publishes again for each assessment the query still returns, so handlers must be idempotent ([#5502](https://github.com/dlrivada/Encina/issues/5502)).
 
 ---
 

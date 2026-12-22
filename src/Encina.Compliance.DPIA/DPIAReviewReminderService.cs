@@ -149,6 +149,9 @@ internal sealed class DPIAReviewReminderService : BackgroundService
             .GetExpiredAssessmentsAsync(cancellationToken)
             .ConfigureAwait(false);
 
+        // The store answers a cancellation with a Left (#4539): it is the stop, not a failure
+        cancellationToken.ThrowIfCancellationRequested();
+
         // Awaited here so that the scope stays alive until every publish of the cycle has ended
         // or been abandoned
         return await expiredResult.Match(

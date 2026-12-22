@@ -10,6 +10,7 @@ using Encina.Diagnostics;
 
 using LanguageExt;
 
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -54,7 +55,8 @@ public sealed class DPIAAutoRegistrationDiscoveryTests
 
     private DPIAAutoRegistrationHostedService CreateSut(bool autoDetect, params Assembly[] assemblies)
         => new(
-            _service,
+            new ServiceCollection().AddScoped(_ => _service).BuildServiceProvider()
+                .GetRequiredService<IServiceScopeFactory>(),
             Options.Create(new DPIAOptions { AutoDetectHighRisk = autoDetect }),
             new DPIAAutoRegistrationDescriptor(assemblies),
             _logger);

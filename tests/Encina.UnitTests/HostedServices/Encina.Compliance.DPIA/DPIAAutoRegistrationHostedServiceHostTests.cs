@@ -5,10 +5,15 @@ using System.Reflection.Emit;
 
 using Encina.Compliance.DPIA;
 using Encina.Compliance.DPIA.Abstractions;
+using Encina.Compliance.DPIA.Aggregates;
 using Encina.Compliance.DPIA.ReadModels;
+using Encina.Marten;
+using Encina.Marten.Projections;
 using Encina.UnitTests.Compliance;
 
 using LanguageExt;
+
+using Marten;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -93,6 +98,72 @@ public sealed class DPIAAutoRegistrationHostedServiceHostTests
             Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task StartAsync_LookupReturnsLeftBecauseOfCancellation_PropagatesItAndLogsNoFailure()
+    {
+        using var cancellation = new CancellationTokenSource();
+        SetupLookup(first: _ =>
+        {
+            // What the Marten read model repository does: cancellation comes back as a Left
+            cancellation.Cancel();
+            return ValueTask.FromResult(Left<EncinaError, DPIAReadModel>(
+                EncinaErrors.Create("dpia.store_error", "cancelled")));
+        });
+        SetupCreate();
+        using var host = BuildHost();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => host.StartAsync(cancellation.Token));
+
+        _logger.Entries.ShouldNotContain(e => e.EventId.Id == FailedWithCodeEvent);
+    }
+
+    [Fact]
+    public async Task StartAsync_CreationReturnsLeftBecauseOfCancellation_PropagatesItAndLogsNoFailure()
+    {
+        using var cancellation = new CancellationTokenSource();
+        SetupLookup(first: _ => ValueTask.FromResult(Left<EncinaError, DPIAReadModel>(
+            DPIAErrors.AssessmentNotFoundByRequestType("DpiaHost.First"))));
+        _service.CreateAssessmentAsync(
+                Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<string?>(),
+                Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                cancellation.Cancel();
+                return ValueTask.FromResult(Left<EncinaError, Guid>(
+                    EncinaErrors.Create("dpia.store_error", "cancelled")));
+            });
+        using var host = BuildHost();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => host.StartAsync(cancellation.Token));
+
+        _logger.Entries.ShouldNotContain(e => e.EventId.Id == FailedWithCodeEvent);
+    }
+
+    [Fact]
+    public async Task AddEncinaDPIA_WithAutoRegistrationAndScopeValidation_TheHostStarts()
+    {
+        var builder = Host.CreateApplicationBuilder();
+        builder.ConfigureContainer(new DefaultServiceProviderFactory(
+            new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true }));
+        builder.Logging.ClearProviders();
+        builder.Services.AddSingleton<ILogger<DPIAAutoRegistrationHostedService>>(_logger);
+        builder.Services.AddScoped(_ => Substitute.For<IAggregateRepository<DPIAAggregate>>());
+        builder.Services.AddScoped(_ => Substitute.For<IReadModelRepository<DPIAReadModel>>());
+        builder.Services.AddScoped(_ => Substitute.For<IDocumentSession>());
+        var assembly = BuildAssemblyWithTwoTypes();
+        builder.Services.AddEncinaDPIA(options =>
+        {
+            options.AutoRegisterFromAttributes = true;
+            options.AssembliesToScan.Add(assembly);
+        });
+
+        using var host = builder.Build();
+        await host.StartAsync();
+        await host.StopAsync();
+
+        _logger.Entries.ShouldContain(e => e.EventId.Id == 8821);
+    }
+
     #region Helpers
 
     private void SetupLookup(Func<CancellationToken, ValueTask<Either<EncinaError, DPIAReadModel>>> first)
@@ -111,8 +182,10 @@ public sealed class DPIAAutoRegistrationHostedServiceHostTests
     private IHost BuildHost()
     {
         var builder = Host.CreateApplicationBuilder();
+        builder.ConfigureContainer(new DefaultServiceProviderFactory(
+            new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true }));
         builder.Logging.ClearProviders();
-        builder.Services.AddSingleton(_service);
+        builder.Services.AddScoped(_ => _service);
         builder.Services.AddSingleton<ILogger<DPIAAutoRegistrationHostedService>>(_logger);
         builder.Services.AddSingleton(new DPIAAutoRegistrationDescriptor([BuildAssemblyWithTwoTypes()]));
         builder.Services.AddHostedService<DPIAAutoRegistrationHostedService>();

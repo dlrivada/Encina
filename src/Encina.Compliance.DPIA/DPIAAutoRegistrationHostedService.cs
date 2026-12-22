@@ -8,6 +8,7 @@ using Encina.Diagnostics;
 
 using LanguageExt;
 
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -40,7 +41,7 @@ namespace Encina.Compliance.DPIA;
 /// </remarks>
 internal sealed class DPIAAutoRegistrationHostedService : IHostedService
 {
-    private readonly IDPIAService _service;
+    private readonly IServiceScopeFactory _scopeFactory;
     private readonly DPIAOptions _options;
     private readonly DPIAAutoRegistrationDescriptor _descriptor;
     private readonly ILogger<DPIAAutoRegistrationHostedService> _logger;
@@ -49,17 +50,17 @@ internal sealed class DPIAAutoRegistrationHostedService : IHostedService
     /// Initializes a new instance of the <see cref="DPIAAutoRegistrationHostedService"/> class.
     /// </summary>
     public DPIAAutoRegistrationHostedService(
-        IDPIAService service,
+        IServiceScopeFactory scopeFactory,
         IOptions<DPIAOptions> options,
         DPIAAutoRegistrationDescriptor descriptor,
         ILogger<DPIAAutoRegistrationHostedService> logger)
     {
-        ArgumentNullException.ThrowIfNull(service);
+        ArgumentNullException.ThrowIfNull(scopeFactory);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(descriptor);
         ArgumentNullException.ThrowIfNull(logger);
 
-        _service = service;
+        _scopeFactory = scopeFactory;
         _options = options.Value;
         _descriptor = descriptor;
         _logger = logger;
@@ -77,10 +78,14 @@ internal sealed class DPIAAutoRegistrationHostedService : IHostedService
         // Steps 1 and 2: discover attributed types, then optionally apply auto-detection heuristics
         var discoveredTypes = DiscoverTypes(assemblies);
 
-        // Step 3: Create draft assessments for discovered types via IDPIAService
+        // Step 3: Create draft assessments for discovered types via IDPIAService. The service is
+        // scoped, so one scope lives for the whole registration
+        await using var scope = _scopeFactory.CreateAsyncScope();
+        var service = scope.ServiceProvider.GetRequiredService<IDPIAService>();
+
         foreach (var (fullTypeName, type) in discoveredTypes)
         {
-            switch (await RegisterTypeAsync(fullTypeName, type, cancellationToken).ConfigureAwait(false))
+            switch (await RegisterTypeAsync(service, fullTypeName, type, cancellationToken).ConfigureAwait(false))
             {
                 case RegistrationOutcome.Registered:
                     registeredCount++;
@@ -163,6 +168,7 @@ internal sealed class DPIAAutoRegistrationHostedService : IHostedService
     }
 
     private async Task<RegistrationOutcome> RegisterTypeAsync(
+        IDPIAService service,
         string fullTypeName,
         Type type,
         CancellationToken cancellationToken)
@@ -170,9 +176,12 @@ internal sealed class DPIAAutoRegistrationHostedService : IHostedService
         try
         {
             // Check if an assessment already exists
-            var existingResult = await _service
+            var existingResult = await service
                 .GetAssessmentByRequestTypeAsync(fullTypeName, cancellationToken)
                 .ConfigureAwait(false);
+
+            // The store answers a cancellation with a Left (#4539): it is the stop, not a failure
+            cancellationToken.ThrowIfCancellationRequested();
 
             if (existingResult.IsRight)
             {
@@ -191,7 +200,7 @@ internal sealed class DPIAAutoRegistrationHostedService : IHostedService
                 return RegistrationOutcome.Failed;
             }
 
-            return await CreateDraftAsync(fullTypeName, type, cancellationToken).ConfigureAwait(false);
+            return await CreateDraftAsync(service, fullTypeName, type, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -205,6 +214,7 @@ internal sealed class DPIAAutoRegistrationHostedService : IHostedService
     }
 
     private async Task<RegistrationOutcome> CreateDraftAsync(
+        IDPIAService service,
         string fullTypeName,
         Type type,
         CancellationToken cancellationToken)
@@ -212,13 +222,15 @@ internal sealed class DPIAAutoRegistrationHostedService : IHostedService
         // Create a draft assessment via IDPIAService
         var attribute = type.GetCustomAttribute<RequiresDPIAAttribute>();
 
-        var createResult = await _service
+        var createResult = await service
             .CreateAssessmentAsync(
                 fullTypeName,
                 attribute?.ProcessingType,
                 attribute?.Reason ?? "Auto-registered at startup.",
                 cancellationToken: cancellationToken)
             .ConfigureAwait(false);
+
+        cancellationToken.ThrowIfCancellationRequested();
 
         return createResult.Match(
             Right: assessmentId =>

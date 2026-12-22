@@ -122,6 +122,23 @@ public sealed class DPIAReviewReminderServiceHostTests
         (await outcomes.NextAsync()).ShouldBe("cancelled");
     }
 
+    [Fact]
+    public async Task Stop_WhileTheStoreAnswersTheCancellationWithALeft_TheCycleIsCancelledNotFailed()
+    {
+        var started = NewSignal();
+        _service.GetExpiredAssessmentsAsync(Arg.Any<CancellationToken>())
+            .Returns(call => LeftOnCancellationAsync(started, call.Arg<CancellationToken>()));
+        using var outcomes = new CycleOutcomes();
+        using var host = BuildHost();
+
+        await host.StartAsync();
+        await started.Task.WaitAsync(SignalTimeout);
+        await host.StopAsync();
+
+        (await outcomes.NextAsync()).ShouldBe("cancelled");
+        _logger.Entries.ShouldNotContain(e => e.Level == LogLevel.Error);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -355,6 +372,17 @@ public sealed class DPIAReviewReminderServiceHostTests
         // Completes only when the stopping token is cancelled; no real time elapses
         await Task.Delay(Timeout.Infinite, cancellationToken);
         return Right<EncinaError, IReadOnlyList<DPIAReadModel>>([]);
+    }
+
+    // What the Marten read model repository does: cancellation comes back as a Left
+    private static async ValueTask<Either<EncinaError, IReadOnlyList<DPIAReadModel>>> LeftOnCancellationAsync(
+        TaskCompletionSource started,
+        CancellationToken cancellationToken)
+    {
+        started.TrySetResult();
+        await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        return Left<EncinaError, IReadOnlyList<DPIAReadModel>>(
+            EncinaErrors.Create("dpia.store_error", "cancelled"));
     }
 
     private IHost BuildHost(
