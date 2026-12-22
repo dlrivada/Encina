@@ -710,10 +710,10 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Orchestrator with injectable store, factory and serializer",
-      "targets": { "unit": 100, "guard": 30, "integration": 75 },
+      "targets": { "unit": 100, "guard": 40, "integration": 75 },
       "justifications": {
         "unit": "The orchestration paths run against a fake store with the real serializer; the round trip of every cached error category, the missing-field and the unknown-value replay of #4247 are asserted through the real orchestrator (measured 100% unit).",
-        "guard": "The constructor and argument checks plus one guard test that replays a cached error through the real orchestrator and serializer with null metadata (measured 34%); the store and retry paths are not guard-reachable.",
+        "guard": "The constructor and argument checks, the tenant-required refusal with the multi-tenancy marker, and one guard test that replays a cached error through the real orchestrator and serializer with null metadata (measured 41%); the store and retry paths are not guard-reachable.",
         "integration": "Real-database retry contract tests drive the store through the orchestrator; the uncovered lines are provider error branches."
       }
     },
@@ -726,13 +726,13 @@
       "defaultRule": "*PipelineBehavior.cs",
       "reason": "Mediator pipeline with mockeable next delegate",
       "targets": {
-        "unit": 95,
+        "unit": 100,
         "guard": 5,
         "contract": 5,
         "integration": 85
       },
       "justifications": {
-        "unit": "Every routing branch (non-idempotent request, nested dispatch, missing key, orchestrated processing) runs against a fake store (measured 97%).",
+        "unit": "Every routing branch (non-idempotent request, nested dispatch, missing key, orchestrated processing with a user and with a service identity) runs against a fake store (measured 100%).",
         "guard": "Only the constructor null check is guard-reachable (measured 6%).",
         "contract": "The contract tests construct the behavior without dispatching through it, so only the constructor runs (measured 6%).",
         "integration": "The inbox integration tests process real messages through the behavior on every provider (measured 91%)."
