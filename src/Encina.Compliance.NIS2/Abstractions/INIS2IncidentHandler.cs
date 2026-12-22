@@ -32,8 +32,8 @@ public interface INIS2IncidentHandler
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>
     /// <see cref="Unit"/> only when the incident was recorded as a breach; otherwise an
-    /// <see cref="EncinaError"/>: the breach service's own error, or
-    /// <c>nis2.incident_report_failed</c> when recording threw or timed out.
+    /// <see cref="EncinaError"/>: the breach service's own error (including a timeout that its store
+    /// returns as an error), or <c>nis2.incident_report_failed</c> when recording threw.
     /// </returns>
     /// <exception cref="OperationCanceledException">The caller cancelled the operation.</exception>
     /// <remarks>
