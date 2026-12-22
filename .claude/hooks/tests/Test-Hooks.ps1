@@ -753,6 +753,38 @@ foreach ($name in $ps1Scripts.Keys) {
     $ps1ScriptPath[$name] = Join-Path $work "ps1-$name.ps1"
     Set-Content -LiteralPath $ps1ScriptPath[$name] -Value $ps1Scripts[$name] -NoNewline
 }
+# #5518: the self-test of a pull request run by a read-only reviewer from a copy in the scratchpad (the temp folder,
+# outside every checkout). The script texts name src/ and tests/ the way real self-tests do (fixtures, comments),
+# so the text rules of the guard deny them for the orchestrator; only the caller changes the verdict.
+$reviewerFixtures = [ordered]@{
+    # A self-test whose output folder is unresolved (a variable) and whose text names src/ and tests/.
+    'selftest-unresolved.ps1' = "param([switch]`$SelfTest)`n# fixtures below name src/ and tests/ folders of the copy under test`n`$out = `$env:ENCINA_HOOK_TEST_UNSET_VARIABLE`nSet-Content -Path `$out -Value 'src/ tests/'`n"
+    # A self-test with an analysis the hook cannot finish (computed command name) and a src/ word.
+    'selftest-unknown.ps1'    = "param([switch]`$SelfTest)`n# the copy under test has src/ and tests/ folders`n& 'Set-Content' (Join-Path ([IO.Path]::GetTempPath()) 'a.txt') 'x'`n"
+    # A self-test that writes only into the temp folder (a safe verdict whatever the caller is).
+    'selftest-safe.ps1'       = "param([switch]`$SelfTest)`n# src/ and tests/ are only named here`nSet-Content -Path (Join-Path ([IO.Path]::GetTempPath()) 'a.txt') -Value 'src/ tests/'`n"
+    # A scratchpad script that writes the main checkout's src/ by its absolute path.
+    'writes-main-src.ps1'     = "Set-Content -Path '$main\src\Encina\X.cs' -Value 'y'`n"
+    # The same through a variable chain the hook resolves (a src/ target built from literals).
+    'writes-main-src-var.ps1' = "`$root = '$main'`nSet-Content -Path (Join-Path (Join-Path `$root 'src') 'X.cs') -Value 'y'`n"
+    # A self-test in C# (the text rule): names src/ and writes a file, only into the temp folder.
+    'selftest.cs'             = "var dir = Path.GetTempPath();`nFile.WriteAllText(Path.Combine(dir, `"fixture.txt`"), `"src/Encina/X.cs tests/Encina.UnitTests/Y.cs`");`n"
+    # A scratchpad C# script that writes the main checkout's src/ by its absolute path (verbatim and escaped).
+    'writes-main-src.cs'      = "File.WriteAllText(@`"$main\src\Encina\X.cs`", `"y`");`n"
+    'writes-main-src-esc.cs'  = "File.WriteAllText(`"$($main.Replace('\', '\\'))\\tests\\Encina.UnitTests\\X.cs`", `"y`");`n"
+    # A scratchpad C# script that writes a worktree's tests/ by its absolute path.
+    'writes-wt-tests.cs'      = "File.WriteAllText(@`"$wt\tests\Encina.UnitTests\X.cs`", `"y`");`n"
+}
+$reviewerFixturePath = @{}
+foreach ($name in $reviewerFixtures.Keys) {
+    $reviewerFixturePath[$name] = Join-Path $work "scratchpad\$name"
+    New-Item -ItemType Directory -Force (Split-Path -Parent $reviewerFixturePath[$name]) | Out-Null
+    Set-Content -LiteralPath $reviewerFixturePath[$name] -Value $reviewerFixtures[$name] -NoNewline
+}
+# The same unresolved self-test inside the main checkout: a script resolved there keeps the existing rules.
+$reviewerInRepoScript = Join-Path $main 'artifacts\selftest-unresolved.ps1'
+New-Item -ItemType Directory -Force (Split-Path -Parent $reviewerInRepoScript) | Out-Null
+Set-Content -LiteralPath $reviewerInRepoScript -Value $reviewerFixtures['selftest-unresolved.ps1'] -NoNewline
 # #3237: the same evasion body as the hook suite at its real path under the fake checkout, as another sanctioned
 # script (tools/ai/*.ps1), and as a lookalike of the suite outside any checkout.
 $evSanctionedScript = Join-Path $main '.claude\hooks\tests\Test-Hooks.ps1'
@@ -1540,6 +1572,33 @@ $orchestratorCases = @(
     , @('PowerShell', @{ command = 'ni a -i Junction -Value b' }, $main, $null, 2, 'main session (#3237): ni -i Junction (the shortest ItemType abbreviation)')
     , @('PowerShell', @{ command = "pwsh -NoProfile -File '$evSanctionedScript'; robocopy a b" }, $main, $null, 2, 'main session (#3237): the command line next to a sanctioned script is never exempt')
     , @('PowerShell', @{ command = "pwsh -NoProfile -File '$evLookalikeScript'" }, $main, $null, 2, 'main session (#3237): a copy of the body outside the repository is not exempt')
+) + @(
+    # #5518: a read-only reviewer runs the self-test of the pull request under review from a copy in the scratchpad
+    # (a literal absolute path under the temp folder, outside every checkout). The text rules that need a guess
+    # (an unresolved target or an unfinished analysis next to a src/ or tests/ word) do not apply to it; every rule
+    # that rests on a resolved path still does.
+    foreach ($reviewer in 'adversarial-reviewer', 'pr-reviewer', 'docs-reviewer', 'ci-diagnoser') {
+        , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['selftest-unresolved.ps1'])' -SelfTest" }, $main, 'r1', 0, "$reviewer (#5518): a scratchpad self-test with an unresolved target and a src/ word: allowed", $reviewer)
+    }
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['selftest-unknown.ps1'])' -SelfTest" }, $main, 'r1', 0, 'adversarial-reviewer (#5518): a scratchpad self-test the analysis cannot finish: allowed', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['selftest-safe.ps1'])' -SelfTest" }, $main, 'r1', 0, 'adversarial-reviewer (#5518): a scratchpad self-test that writes only into temp: allowed', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "dotnet run --file '$($reviewerFixturePath['selftest.cs'])' -- --self-test" }, $main, 'r1', 0, 'adversarial-reviewer (#5518): dotnet run --file on a scratchpad .cs self-test: allowed', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "dotnet run '$($reviewerFixturePath['selftest.cs'])' -- --self-test" }, $main, 'r1', 0, 'pr-reviewer (#5518): dotnet run <file>.cs on a scratchpad self-test: allowed', 'pr-reviewer')
+    # The same scripts for the orchestrator and for a subagent that is not a read-only reviewer stay denied.
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['selftest-unresolved.ps1'])' -SelfTest" }, $main, $null, 2, 'main session (#5518): the same scratchpad self-test: denied')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['selftest-unresolved.ps1'])' -SelfTest" }, $main, 'r1', 2, 'general-purpose (#5518): the same scratchpad self-test: denied', 'general-purpose')
+    , @('PowerShell', @{ command = "dotnet run --file '$($reviewerFixturePath['selftest.cs'])' -- --self-test" }, $main, $null, 2, 'main session (#5518): the same scratchpad .cs self-test: denied')
+    # What a reviewer still may not do.
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['writes-main-src.ps1'])'" }, $main, 'r1', 2, 'adversarial-reviewer (#5518): a scratchpad script that writes the main checkout src/ by absolute path: denied', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['writes-main-src-var.ps1'])'" }, $main, 'r1', 2, 'adversarial-reviewer (#5518): a scratchpad script that builds the main checkout src/ path: denied', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "dotnet run --file '$($reviewerFixturePath['writes-main-src.cs'])'" }, $main, 'r1', 2, 'adversarial-reviewer (#5518): a scratchpad .cs that names the main checkout src/ by absolute path: denied', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "dotnet run --file '$($reviewerFixturePath['writes-main-src-esc.cs'])'" }, $main, 'r1', 2, 'adversarial-reviewer (#5518): a scratchpad .cs that names the main checkout tests/ with escaped separators: denied', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "dotnet run --file '$($reviewerFixturePath['writes-wt-tests.cs'])'" }, $main, 'r1', 2, 'adversarial-reviewer (#5518): a scratchpad .cs that names a worktree tests/ by absolute path: denied', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['selftest-unresolved.ps1'])' -SelfTest" }, "$main\src", 'r1', 2, 'adversarial-reviewer (#5518): the scratchpad self-test launched from a cwd under src/: denied', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$reviewerInRepoScript' -SelfTest" }, $main, 'r1', 2, 'adversarial-reviewer (#5518): the same self-test inside the main checkout keeps the existing rules: denied', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File `"`$sp\selftest-unresolved.ps1`" -SelfTest" }, $main, 'r1', 2, 'adversarial-reviewer (#5518): a script path held in an unassigned variable: denied, naming the literal-path way out', 'adversarial-reviewer', 'pass its literal path')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File tools/ai/session/no-such-selftest.ps1 -SelfTest" }, $work, 'r1', 2, 'adversarial-reviewer (#5518): a relative script path that does not exist: denied, naming the way out', 'adversarial-reviewer', 'literal absolute path')
+    , @('PowerShell', @{ command = "dotnet run --file tools/ai/no-such-selftest.cs -- --self-test" }, $work, 'r1', 2, 'adversarial-reviewer (#5518): a relative .cs path that does not exist: denied, naming the way out', 'adversarial-reviewer', 'literal absolute path')
 )
 
 # require-specialists.ps1 (Stop gate) runs against a fake project with a real git worktree.
@@ -2356,14 +2415,14 @@ exit 1
     }
 
     foreach ($case in $orchestratorCases) {
-        $tool, $toolInput, $caseCwd, $agentId, $expected, $label, $agentType = $case
+        $tool, $toolInput, $caseCwd, $agentId, $expected, $label, $agentType, $messagePattern = $case
         $payload = @{ tool_name = $tool; cwd = $caseCwd; tool_input = $toolInput }
         if ($agentId) {
             $payload.agent_id = $agentId
             if ($agentType -ne '-') { $payload.agent_type = $(if ($agentType) { $agentType } else { 'issue-worker' }) }
         }
         $json = if ($toolInput.command -eq 'not json') { 'not json' } else { $payload | ConvertTo-Json -Compress }
-        Invoke-HookCase $orchestrator $json $expected $label
+        Invoke-HookCase $orchestrator $json $expected $label -StderrPattern $messagePattern
     }
 
     # #4614: the guards sanction the tracked script by path and do not read its -Sp, so the script itself refuses an
