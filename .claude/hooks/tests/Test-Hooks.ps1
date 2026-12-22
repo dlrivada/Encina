@@ -625,6 +625,8 @@ $spawnCases = @(
     @('issue-auditor', $null, 'web-fetch', 2, 'issue-auditor: an audit-pipeline agent never gets web-fetch (#5399)'),
     @('issue-worker', $null, 'statusline-setup', 2, 'issue-worker: statusline-setup is blocked (#5399)'),
     @('orchestrator', 'issue-worker', 'claude', 2, 'issue-worker caller: claude is denied (#5399)'),
+    @('orchestrator', 'general-purpose', 'statusline-setup', 2, 'general-purpose caller: statusline-setup is blocked, orchestrator only (#5399)'),
+    @('orchestrator', 'general-purpose', 'web-fetch', 0, 'general-purpose caller: web-fetch stays allowed through the fallback (#5399)'),
     @('orchestrator', $null, 'some-new-agent', 2, 'orchestrator: an unclassified name is denied (#5399)'),
     @('orchestrator', $null, 'searchfit-seo:seo-auditor:AGENT', 2, 'orchestrator: plugin agent is blocked'),
     @('orchestrator', 'general-purpose', 'claude', 2, 'ungoverned subagent gets the orchestrator allowlist'),

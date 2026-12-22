@@ -14,19 +14,20 @@
 #                     project agent nor in the built-in table is denied as "not classified".
 #   issue-worker      ci-diagnoser, mechanical-fixer, Explore, adversarial-reviewer (self-review), docs-writer,
 #                     docs-reviewer (#1345: the docs stage of the SPEC-003 audit pipeline spawns docs-reviewer
-#                     directly, without going through docs-writer), local-ai-standin (#1593)
-#   docs-writer       mechanical-fixer, docs-reviewer (self-review), Explore, local-ai-standin (#1593)
+#                     directly, without going through docs-writer), local-ai-standin (#1593), web-fetch (#5399)
+#   docs-writer       mechanical-fixer, docs-reviewer (self-review), Explore, local-ai-standin (#1593), web-fetch (#5399)
 #   mechanical-fixer  ci-diagnoser, Explore
 #   site-steward      ci-diagnoser (#1382): a failing publisher or freshness check goes there for root-causing;
 #                     site-steward never diagnoses it itself.
 #   pr-reviewer       Explore only (#1447): read-only cross-file research while reviewing a published PR; it
 #                     never diagnoses CI, it reviews, so ci-diagnoser is not in its allowlist.
 #   issue-archivist, issue-auditor, test-auditor, remediation-drafter, audit-verifier, docs-reviewer,
-#   adversarial-reviewer, ci-diagnoser, local-ai-standin, decision-extractor   empty (#1345, #1572, #1593, #2470). Each is either a SPEC-003 audit stage agent (single-owner,
+#   adversarial-reviewer, local-ai-standin, decision-extractor   empty (#1345, #1572, #1593, #2470). Each is either a SPEC-003 audit stage agent (single-owner,
 #                     no delegation) or a read-only specialist whose own definition lists no Agent tool; any
 #                     spawn they attempt is denied.
-#   security-reviewer empty (#5158): a read-only reviewer on Opus, spawned by the orchestrator only.
-#   design-architect  Explore only (#5158): read-only cross-file research while preparing a design; spawned by
+#   security-reviewer web-fetch only (#5158, #5399): a read-only reviewer on Opus, spawned by the orchestrator only.
+#   ci-diagnoser      web-fetch only (#5399).
+#   design-architect  Explore and web-fetch (#5158, #5399): read-only cross-file research while preparing a design; spawned by
 #                     the orchestrator only (no worker may spawn it or security-reviewer, so Opus use stays the
 #                     orchestrator's decision). A subagent with no allowlist entry of its own (general-purpose, ...)
 #                     is denied both before it falls back to the orchestrator list; the main session stays allowed.
@@ -37,7 +38,7 @@
 # general-purpose for research: whether that agent only reads cannot be enforced here, but
 # guard-orchestrator-writes.ps1 treats every subagent other than issue-worker, mechanical-fixer and
 # docs-writer like the main session, so a general-purpose agent cannot edit src/ or tests/ either. Any other
-# type (claude, statusline-setup, plugin agents, ...) is blocked.
+# type (claude, plugin agents, ...) is blocked; statusline-setup is the orchestrator's only (#5399).
 # No worker spawns another issue-worker (which could recurse and bypass the orchestrator's per-issue worktree
 # and brief) or a general-purpose agent (which has no protocol constraints at all). The `tools:` line of each
 # agent lists the same types as `Agent(...)`, but Claude Code ignores that list inside a subagent definition
@@ -101,8 +102,8 @@ try {
     # through the -Agent fallback below for the two Opus specialists: only the orchestrator spawns them. The main
     # session sends no agent_type and stays allowed.
     if (-not [string]::IsNullOrWhiteSpace($caller) -and -not $allowlists.ContainsKey($caller) -and
-        [string]$payload.tool_input.subagent_type -cin 'security-reviewer', 'design-architect', 'researcher') {
-        [Console]::Error.WriteLine("Blocked: a '$caller' subagent may not spawn '$($payload.tool_input.subagent_type)': only the orchestrator spawns the Opus specialists and the researcher (#5158, #5173; .claude/agents/README.md, Delegation). Report the need to the orchestrator instead.")
+        [string]$payload.tool_input.subagent_type -cin 'security-reviewer', 'design-architect', 'researcher', 'statusline-setup') {
+        [Console]::Error.WriteLine("Blocked: a '$caller' subagent may not spawn '$($payload.tool_input.subagent_type)': only the orchestrator spawns the Opus specialists, the researcher and statusline-setup (#5158, #5173, #5399; .claude/agents/README.md, Delegation). Report the need to the orchestrator instead.")
         exit 2
     }
     if ([string]::IsNullOrWhiteSpace($caller) -or -not $allowlists.ContainsKey($caller)) { $caller = $Agent }
