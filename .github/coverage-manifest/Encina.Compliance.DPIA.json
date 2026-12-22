@@ -86,7 +86,7 @@
         "unit": 0
       },
       "justifications": {
-        "unit": "The file holds source-generated [LoggerMessage] delegates that Cobertura reports without executable lines; the review-reminder messages are asserted through DPIALoggerErrorMessageLeakTests and DPIAReviewReminderServiceTests."
+        "unit": "The file holds source-generated [LoggerMessage] delegates that Cobertura reports without executable lines; the review-reminder and notification messages are asserted through DPIALoggerErrorMessageLeakTests and DPIAReviewReminderServiceHostTests."
       }
     },
     "DPIAAutoDetector.cs": {
@@ -111,7 +111,15 @@
         "guard"
       ],
       "defaultRule": "*HostedService.cs",
-      "reason": "Hosted service — StartAsync/StopAsync testable with mocks"
+      "reason": "Hosted service — StartAsync/StopAsync testable with mocks",
+      "targets": {
+        "unit": 98,
+        "guard": 7
+      },
+      "justifications": {
+        "unit": "Unit tests run discovery, draft creation, skip, failure by code and by exception, host startup and cancellation of the start token (#4309, measured 99.21%).",
+        "guard": "Guard tests reach only the four constructor argument checks (measured 7.87%)."
+      }
     },
     "DPIAErrors.cs": {
       "defaultTests": [
@@ -184,11 +192,11 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 98,
-        "guard": 9
+        "guard": 20
       },
       "justifications": {
-        "unit": "Unit tests run the always-on service on FakeTimeProvider: first cycle, next cycle after the interval, failing and throwing store keep the loop alive, cancelled cycle, notifications and error-code logging; only the unreachable end of the timer loop is uncovered (#3786, measured 98.99%).",
-        "guard": "Guard tests reach only the four constructor argument checks (measured 9.09%)."
+        "unit": "Unit tests run the always-on service on FakeTimeProvider and in a real host: cycles, store failures, stop, the awaited and bounded notification publish with its failures, timeout and cancellation callbacks (#3786, #4309, #3502, measured 98.83%).",
+        "guard": "Guard tests reach the four constructor argument checks and one cycle whose scope factory throws (measured 20.47%)."
       }
     },
     "Events/DPIAEvents.cs": {
