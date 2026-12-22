@@ -39,8 +39,8 @@ public static class ServiceCollectionExtensions
     /// <b>Required modules (ADR-050):</b> NIS2 requires BreachNotification, because every reported
     /// incident is recorded as a breach. Call <c>AddEncinaBreachNotification</c> and
     /// <c>AddBreachNotificationAggregates</c>, and register what the breach service depends on:
-    /// Marten (<c>AddMarten</c> and <c>AddEncinaMarten</c>), an <c>ICacheProvider</c> and an
-    /// <c>IRequestContext</c>. Without them the host does not start, and resolving
+    /// Marten (<c>AddMarten</c> and <c>AddEncinaMarten</c>) and an <c>IRequestContext</c> that can
+    /// also be built outside a request. Without them the host does not start, and resolving
     /// <see cref="INIS2IncidentHandler"/> throws.
     /// </para>
     /// <para>
@@ -59,8 +59,8 @@ public static class ServiceCollectionExtensions
     /// </remarks>
     /// <example>
     /// <code>
-    /// // NIS2 requires BreachNotification (ADR-050), stored in Marten. Also register Marten,
-    /// // an ICacheProvider and an IRequestContext.
+    /// // NIS2 requires BreachNotification (ADR-050), stored in Marten. Also register Marten
+    /// // and an IRequestContext.
     /// services.AddEncinaMarten();
     /// services.AddEncinaBreachNotification();
     /// services.AddBreachNotificationAggregates();

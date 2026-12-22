@@ -94,7 +94,13 @@ internal sealed class DefaultNIS2IncidentHandler : INIS2IncidentHandler
                     return error;
                 });
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
+        {
+            // Caller cancellation propagates, but the breach may already be stored: leave a trace.
+            _logger.IncidentReportCancelled(incidentIdStr, ex.ForLogging());
+            throw;
+        }
+        catch (Exception ex)
         {
             // An OperationCanceledException here without caller cancellation is the forwarding timeout.
             _logger.IncidentHandlingError(incidentIdStr, ex.ForLogging());
@@ -144,7 +150,10 @@ internal sealed class DefaultNIS2IncidentHandler : INIS2IncidentHandler
             severity: ToBreachSeverity(incident.Severity),
             detectedByRule: "NIS2IncidentHandler",
             estimatedAffectedSubjects: 0,
-            description: $"NIS2 incident '{incidentIdStr}' — {incident.InitialAssessment}. "
+            // RecordBreachAsync takes no detection time, so the breach clock starts now; keep the
+            // incident's detection time in the text.
+            description: $"NIS2 incident '{incidentIdStr}' detected at {incident.DetectedAtUtc.ToUniversalTime():O} — "
+                + $"{incident.InitialAssessment}. "
                 + $"Affected services: {string.Join(", ", incident.AffectedServices)}.",
             cancellationToken: linkedCts.Token).ConfigureAwait(false);
 
@@ -156,9 +165,9 @@ internal sealed class DefaultNIS2IncidentHandler : INIS2IncidentHandler
             },
             Left: error =>
             {
+                _logger.IncidentBreachForwardingFailed(incidentIdStr, error.GetCode().IfNone("encina.unknown"));
                 // An event store can turn caller cancellation into a Left; report it as cancellation.
                 cancellationToken.ThrowIfCancellationRequested();
-                _logger.IncidentBreachForwardingFailed(incidentIdStr, error.GetCode().IfNone("encina.unknown"));
                 return error;
             });
     }

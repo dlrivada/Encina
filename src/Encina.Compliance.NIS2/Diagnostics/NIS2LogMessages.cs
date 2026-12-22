@@ -425,7 +425,14 @@ internal static partial class NIS2LogMessages
     /// <summary>NIS2 cannot start: BreachNotification, which NIS2 requires (ADR-050), cannot be resolved.</summary>
     [LoggerMessage(
         EventId = 9288,
-        Level = LogLevel.Error,
-        Message = "NIS2 requires BreachNotification (ADR-050) and IBreachNotificationService cannot be resolved. Call AddEncinaBreachNotification() and AddBreachNotificationAggregates(), and register Marten, an ICacheProvider and an IRequestContext.")]
+        Level = LogLevel.Critical,
+        Message = "NIS2 requires BreachNotification (ADR-050) and IBreachNotificationService cannot be resolved. Call AddEncinaBreachNotification() and AddBreachNotificationAggregates(), and register Marten and an IRequestContext.")]
     internal static partial void BreachForwardingUnavailable(this ILogger logger, Exception exception);
+
+    /// <summary>The caller cancelled an incident report; the breach may or may not have been stored.</summary>
+    [LoggerMessage(
+        EventId = 9289,
+        Level = LogLevel.Warning,
+        Message = "NIS2 incident report cancelled; the breach may already be stored. IncidentId={IncidentId}")]
+    internal static partial void IncidentReportCancelled(this ILogger logger, string incidentId, Exception exception);
 }
