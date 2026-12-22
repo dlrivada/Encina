@@ -44,7 +44,8 @@ Write-Host "DRY-RUN: $n documents drift (0 would be skipped), nothing written"
 param([string]$ExportDir, [string]$SessionStartUtc, [string]$Versions, [string]$ReconcileScript, [string]$Repo)
 $n = [int](Get-Content -LiteralPath (Join-Path $PSScriptRoot 'boardcheck.count'))
 if ($n -lt 0) { Write-Host 'boom'; exit 2 }
-for ($i = 1; $i -le $n; $i++) { Write-Host ('{0,-26} STALE updatedUtc is older than the session start {1}' -f "assess/t$i", $SessionStartUtc) }
+for ($i = 1; $i -le $n; $i++) { Write-Host ('{0,-26} STALE updatedUtc is older than the session start {1}' -f "assess/site t$i", $SessionStartUtc) }
+if ($n -gt 0) { Write-Host ('{0,-26} note a note line under a tab is not a tab' -f '') }
 Write-Host "check-board: 9 tabs, $n STALE"
 exit $(if ($n -gt 0) { 1 } else { 0 })
 '@
@@ -176,7 +177,7 @@ exit $(if ($n -gt 0) { 1 } else { 0 })
     Assert-That ((Status $r 'board-drift') -eq 'UNKNOWN') 'no board export given: UNKNOWN'
     Assert-That ((Status $r 'board-check') -eq 'UNKNOWN') 'board check without an export: UNKNOWN, never OK'
     Reset-State; Set-BoardCheck 4; $r = Invoke-Check
-    Assert-That ((Status $r 'board-check') -eq 'WARN' -and (Row $r 'board-check').Detail -match '^4 tab\(s\) STALE: assess/t1 STALE' -and (Row $r 'board-check').Detail -match '\(\+1 more\)') 'board check with STALE tabs: WARN (not a blocker) naming the first three'
+    Assert-That ((Status $r 'board-check') -eq 'WARN' -and (Row $r 'board-check').Detail -match '^4 tab\(s\) STALE: assess/site t1 STALE' -and (Row $r 'board-check').Detail -match '\(\+1 more\)') 'board check with STALE tabs: WARN (not a blocker) naming the first three'
     Assert-That ($r.Exit -eq 0) 'a STALE board check does not turn the exit code to 1'
     Reset-State; Set-BoardCheck -1; $r = Invoke-Check
     Assert-That ((Status $r 'board-check') -eq 'UNKNOWN' -and (Row $r 'board-check').Detail -match 'exit 2') 'board check that cannot run: UNKNOWN'

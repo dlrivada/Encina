@@ -272,16 +272,18 @@ A tab is `STALE` when:
 2. **Attended.** A recommendation counts as attended only with an `issue` AND exactly one of `front`, `gate` or `wait`; or
    `discarded` with a non-blank reason, alone; or, without an issue, a `gate` or the front `main-session`. An issue alone is
    not attended, nor is a lane or a reason without an issue, nor a blank reason. Its destination must also exist: an issue
-   missing from `issues.json`, a `front` that is not a `work/<id>`/`flow/<id>` card with a running status, a running lane or
-   `main-session`, a `gate` that is neither open nor paused.
+   missing from `issues.json`, a `front` that is not a `work/<id>`/`flow/<id>` card with a permitted running status (work: `running`, `pr-open`,
+   `queued`; flow: `in-progress`, `ready`, `waiting`; anything else, a missing status included, is not running; when a work card
+   and a flow front share the id, either one qualifies), a running lane or `main-session`, a `gate` that is neither open nor paused.
 3. **Closed issue.** An action's issue is closed: the work is done and leaves the board, or the issue was closed too early.
 4. **Repeated.** An action with an issue is in three assessments of its tab (the current one and the history) and the issue
-   has not changed since the oldest of the three: raise it to the maintainer or change its priority.
+   has not changed since the oldest of the three: raise it to the maintainer or change its priority. An unreadable or
+   undated earlier assessment makes the tab `STALE`, because the check could not be completed.
 5. **Decisions.** An open gate whose issue lacks the label `needs-decision`, or an open issue with the label that has a running
    card or front in `work/` or `flow/` and no gate that is open or paused. Only the decisions of active work are brought to
    the board: every other open `needs-decision` issue is counted in one informational line (`decisions OK 234 open issues
    ...`), never a reason to be `STALE`.
-6. **Drift.** `reconcile-board.ps1 -DryRun` reports any `DRIFT` line, skips a card or front (text in its `pr` field), or
+6. **Drift.** `reconcile-board.ps1 -DryRun` reports any `DRIFT` line, skips a document (a card, front or audit with text where a number belongs), or
    cannot run (no versions sidecar, script failure): never reported as `OK`.
 
 That the issue is really about the recommendation cannot be read by a script: it stays the session's judgement when it writes

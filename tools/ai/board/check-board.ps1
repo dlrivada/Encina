@@ -156,8 +156,9 @@ function Invoke-BoardCheck([string]$Dir, [datetime]$SessionStart, [string]$Versi
     $openGateIds = @($gates.Keys | Where-Object { $gates[$_].Data -and [string]$gates[$_].Data.status -eq 'open' })
     # A gate an action may point at is a pending decision: open or paused.
     $liveGateIds = @($gates.Keys | Where-Object { $gates[$_].Data -and [string]$gates[$_].Data.status -in 'open', 'paused' })
-    $terminal = 'merged', 'done', 'closed', 'stopped'
-    $running = @(@($work.Values) + @($flow.Values) | Where-Object { $_.Data -and [string]$_.Data.status -notin $terminal })
+    # A running card or front has one of these statuses (an allowlist: blocked, stopped, missing or unknown ones do not count).
+    $runningStatus = @{ work = @('running', 'pr-open', 'queued'); flow = @('in-progress', 'ready', 'waiting') }
+    $running = @(@(@($work.Values) | Where-Object { $_.Data -and [string]$_.Data.status -in $runningStatus['work'] }) + @(@($flow.Values) | Where-Object { $_.Data -and [string]$_.Data.status -in $runningStatus['flow'] }))
     # The lanes that can own a recommendation: lanes.json (an array of names) and the lane of every running card or front.
     $lanes = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $lanesFile = Join-Path $Dir 'lanes.json'
@@ -170,7 +171,14 @@ function Invoke-BoardCheck([string]$Dir, [datetime]$SessionStart, [string]$Versi
         $seen = [System.Collections.Generic.List[object]]::new()
         $actionsOf = { param($doc) @(@($doc.actions) | Where-Object { $_ -is [System.Collections.IDictionary] }) }
         $seen.Add(@{ At = (ConvertTo-UtcOrNull $assess[$id].Data.updatedUtc); Keys = @(& $actionsOf $assess[$id].Data | ForEach-Object { Get-ActionKey $_ }) })
-        foreach ($h in $history.Values) { if ($h.Data) { $seen.Add(@{ At = (ConvertTo-UtcOrNull $h.Data.updatedUtc); Keys = @(& $actionsOf $h.Data | ForEach-Object { Get-ActionKey $_ }) }) } }
+        # An unreadable or undated earlier assessment would shrink the three-assessment check: it makes the tab STALE.
+        foreach ($hid in $history.Keys) {
+            $h = $history[$hid]
+            $hAt = if ($h.Data) { ConvertTo-UtcOrNull $h.Data.updatedUtc } else { $null }
+            if ($h.Error -or -not $h.Data) { Add-Reason $tab "assess-history/$id/$hid is unreadable: the repeated-recommendation check is incomplete"; continue }
+            if ($null -eq $hAt) { Add-Reason $tab "assess-history/$id/$hid has no readable updatedUtc: the repeated-recommendation check is incomplete"; continue }
+            $seen.Add(@{ At = $hAt; Keys = @(& $actionsOf $h.Data | ForEach-Object { Get-ActionKey $_ }) })
+        }
         $n = 0
         $rawActions = @($assess[$id].Data.actions)
         if (@($rawActions | Where-Object { $_ -isnot [System.Collections.IDictionary] }).Count -gt 0 -and $rawActions.Count -gt 0 -and $null -ne $assess[$id].Data.actions) { Add-Reason $tab 'actions holds an entry that is not an object' }
@@ -216,10 +224,13 @@ function Invoke-BoardCheck([string]$Dir, [datetime]$SessionStart, [string]$Versi
                 'front' {
                     # A front names a card (work/<id>, flow/<id>), a running lane, or the main session.
                     $f = [string]$a.front
-                    $card = if ($work.Contains($f)) { $work[$f] } elseif ($flow.Contains($f)) { $flow[$f] } else { $null }
-                    if ($f -eq 'main-session' -or ($null -eq $card -and $lanes.Contains($f))) { break }
-                    if (-not $card -or -not $card.Data) { Add-Reason $tab "$label points at front '$f', which is not work/$f, flow/$f, a running lane or main-session" }
-                    elseif ([string]$card.Data.status -in $terminal) { Add-Reason $tab "$label points at front '$f', whose status is $($card.Data.status): not a running lane" }
+                    # Work cards and flow fronts can share an id: either one with a permitted running status is a valid front.
+                    $cards = @(@(if ($work.Contains($f)) { @{ Coll = 'work'; Doc = $work[$f] } }) + @(if ($flow.Contains($f)) { @{ Coll = 'flow'; Doc = $flow[$f] } }) | Where-Object { $_.Doc.Data })
+                    if ($f -eq 'main-session' -or ($cards.Count -eq 0 -and $lanes.Contains($f))) { break }
+                    if ($cards.Count -eq 0) { Add-Reason $tab "$label points at front '$f', which is not work/$f, flow/$f, a running lane or main-session" }
+                    elseif (@($cards | Where-Object { [string]$_.Doc.Data.status -in $runningStatus[$_.Coll] }).Count -eq 0) {
+                        Add-Reason $tab "$label points at front '$f', whose status is $(($cards | ForEach-Object { "$($_.Coll)/$f '$($_.Doc.Data.status)'" }) -join ', '): not a running lane (permitted: work $($runningStatus['work'] -join '/'), flow $($runningStatus['flow'] -join '/'))"
+                    }
                 }
                 'gate' {
                     $g = [string]$a.gate
@@ -277,8 +288,8 @@ function Invoke-BoardCheck([string]$Dir, [datetime]$SessionStart, [string]$Versi
         else {
             $drift = @($lines | Where-Object { $_ -like 'DRIFT *' })
             # A card or front the reconciler skipped (text in its pr field) cannot be reconciled: unverified, not OK.
-            $skipped = @($lines | Where-Object { $_ -match '^reconcile-board: skipped (work|flow)/' })
-            if ($skipped.Count -gt 0) { Add-Reason 'reconcile' "$($skipped.Count) card(s) or front(s) skipped by the reconciler: $((@($skipped | Select-Object -First 2) -join ' | '))" }
+            $skipped = @($lines | Where-Object { $_ -match '^reconcile-board: skipped (work|flow|audits)/' })
+            if ($skipped.Count -gt 0) { Add-Reason 'reconcile' "$($skipped.Count) document(s) skipped by the reconciler: $((@($skipped | Select-Object -First 2) -join ' | '))" }
             if ($drift.Count -gt 0) { Add-Reason 'reconcile' "$($drift.Count) document(s) drift: $((@($drift | Select-Object -First 3) -join ' | '))$(if ($drift.Count -gt 3) { ' | ...' })" }
         }
     }

@@ -319,7 +319,8 @@ function Test-BoardCheck {
     $out = & pwsh @checkArgs 2>&1
     $code = $LASTEXITCODE
     $lines = @($out | ForEach-Object { "$_" })
-    $stale = @($lines | Where-Object { $_ -match '^\S+\s+STALE ' })
+    # A tab name may hold spaces (assess/site health); a note line under a tab starts with spaces and is not a tab.
+    $stale = @($lines | Where-Object { $_ -match '^\S.*?\s+STALE ' })
     if ($code -eq 0) { Add-Row $check 'OK' "$((@($lines | Select-Object -Last 1) -join ' ').Trim())" ''; return }
     if ($code -eq 1 -and $stale.Count -gt 0) {
         $shown = @($stale | Select-Object -First 3 | ForEach-Object { ($_ -replace '\s+', ' ').Trim() }) -join ' | '

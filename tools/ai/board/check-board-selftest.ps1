@@ -147,6 +147,12 @@ $drift
     Assert-That ((Get-Stale $d).Count -eq 0) 'case 2: an issue with a running front (a flow front here) is attended'
     $d = New-Export 'c2-front' { param($x) Edit-Doc $x 'work/100.json' { param($doc) $doc.status = 'merged' } }
     Assert-That (Test-StaleTab (Get-Stale $d) 'assess/week' "front '100'.*not a running lane") 'case 2: a front that is no longer running is STALE'
+    $d = New-Export 'c2-blocked' { param($x) Edit-Doc $x 'work/100.json' { param($doc) $doc.status = 'blocked' } }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/week' "front '100'.*not a running lane") 'case 2: a blocked card is not a running front (an allowlist of running statuses, not a denylist)'
+    $d = New-Export 'c2-nostatus' { param($x) Edit-Doc $x 'work/100.json' { param($doc) $doc.Remove('status') } }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/week' "front '100'.*not a running lane") 'case 2: a front with no status is STALE'
+    $d = New-Export 'c2-same-id' { param($x) Edit-Doc $x 'work/100.json' { param($doc) $doc.status = 'merged' }; Save-Doc $x 'flow/100.json' @{ issue = 100; lane = 'urgent'; status = 'in-progress'; updatedUtc = '2026-01-10T09:00:00Z' } }
+    Assert-That ((Get-Stale $d).Count -eq 0) 'case 2: a merged work card does not hide a running flow front with the same id'
     $d = New-Export 'c2-gate' { param($x) Edit-Doc $x 'gates/g1.json' { param($doc) $doc.status = 'decided' } }
     Assert-That (Test-StaleTab (Get-Stale $d) 'assess/week' "gate 'g1'.*not an open or paused decision") 'case 2: a gate that is neither open nor paused is STALE'
     $d = New-Export 'c2-paused' { param($x) Edit-Doc $x 'gates/g1.json' { param($doc) $doc.status = 'paused' } }
@@ -179,6 +185,10 @@ $drift
         Edit-Doc $x 'issues.json' { param($doc) $doc['101'].updatedUtc = '2026-01-09T12:00:00Z' }
     }
     Assert-That ((Get-Stale $d).Count -eq 0) 'case 4: the same recommendation is fine when its issue changed since the oldest of the three'
+    $d = New-Export 'c4-unreadable' { param($x) [IO.File]::WriteAllText((Join-Path $x 'assess-history' 'week' 'h0.json'), '{ not json', [Text.UTF8Encoding]::new($false)) }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/week' 'assess-history/week/h0 is unreadable') 'case 4: an unreadable earlier assessment makes the tab STALE, it is not silently dropped'
+    $d = New-Export 'c4-undated' { param($x) Save-Doc $x 'assess-history/week/h0.json' @{ actions = @() } }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/week' 'assess-history/week/h0 has no readable updatedUtc') 'case 4: an earlier assessment without a date makes the tab STALE'
 
     # ---- case 5: decisions and the label
     $d = New-Export 'c5-label' { param($x) Edit-Doc $x 'issues.json' { param($doc) $doc['102'].labels = @() } }
@@ -209,7 +219,9 @@ $drift
     Assert-That (Test-StaleTab (Get-Stale $d) 'reconcile' '1 document\(s\) drift: DRIFT work/100') 'case 6: drift reported by reconcile-board.ps1 -DryRun is STALE'
     $d6 = $d
     $d = New-Export 'c6-skipped' { param($x) [IO.File]::WriteAllText((Join-Path $x 'drift.txt'), "reconcile-board: skipped work/120: its pr field is text, not a PR number ('#1 (merged)').`n", [Text.UTF8Encoding]::new($false)) }
-    Assert-That (Test-StaleTab (Get-Stale $d) 'reconcile' '1 card\(s\) or front\(s\) skipped') 'case 6: a card the reconciler skipped is unverified, so STALE'
+    Assert-That (Test-StaleTab (Get-Stale $d) 'reconcile' '1 document\(s\) skipped') 'case 6: a card the reconciler skipped is unverified, so STALE'
+    $d = New-Export 'c6-skipped-audit' { param($x) [IO.File]::WriteAllText((Join-Path $x 'drift.txt'), "reconcile-board: skipped audits/audit-x: its id is not an issue number.`n", [Text.UTF8Encoding]::new($false)) }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'reconcile' '1 document\(s\) skipped.*audits/audit-x') 'case 6: an audit the reconciler skipped is unverified too'
     $d = $d6
     $r = Invoke-BoardCheck $good $start $null $stub 'o/r'
     Assert-That (Test-StaleTab @($r | Where-Object { -not $_.Ok }) 'reconcile' 'not run: -Versions') 'case 6: a reconcile that could not run is STALE, never OK'
