@@ -284,10 +284,12 @@ internal sealed class ObjectGraphValidator
         type.IsPrimitive
         || type.IsEnum
         || type == typeof(string)
-        || (IsFrameworkType(type)
-            && !typeof(IEnumerable).IsAssignableFrom(type)
-            && !typeof(ITuple).IsAssignableFrom(type)
-            && !WrappedContent.IsWrapper(type));
+        || (IsFrameworkType(type) && !HoldsValues(type));
+
+    private static bool HoldsValues(Type type) =>
+        typeof(IEnumerable).IsAssignableFrom(type)
+        || typeof(ITuple).IsAssignableFrom(type)
+        || WrappedContent.IsWrapper(type);
 
     private static bool IsFrameworkType(Type type)
     {
