@@ -33,7 +33,7 @@ namespace Encina.Compliance.DataResidency;
 /// </remarks>
 internal sealed class DataResidencyAutoRegistrationHostedService : IHostedService
 {
-    private const string FluentSource = "FluentConfiguration";
+    private const string FluentSource = DataResidencyFluentPolicyReconciler.FluentSource;
 
     private readonly DataResidencyAutoRegistrationDescriptor _descriptor;
     private readonly DataResidencyFluentPolicyDescriptor? _fluentDescriptor;
@@ -89,11 +89,15 @@ internal sealed class DataResidencyAutoRegistrationHostedService : IHostedServic
             return [];
         }
 
-        var conflicted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Fluent policies are reconciled first (the rule the fluent-only service applies too), so a
+        // category whose fluent declarations disagree is excluded from the attribute scan as well.
+        var (fluentPolicies, conflicted) = DataResidencyFluentPolicyReconciler.Reconcile(
+            _fluentDescriptor?.Policies ?? [], _logger);
         var discoveredPolicies = DiscoverResidencyPolicies(conflicted);
 
         // Merge fluent-configured policies
-        MergeFluentPolicies(discoveredPolicies, conflicted);
+        MergeFluentPolicies(fluentPolicies, discoveredPolicies, conflicted);
+        DropCategoriesWithoutRegions(discoveredPolicies);
 
         if (discoveredPolicies.Count == 0)
         {
@@ -114,10 +118,11 @@ internal sealed class DataResidencyAutoRegistrationHostedService : IHostedServic
     /// A category left unseeded because of a conflict stays unseeded (fail closed).
     /// </summary>
     private void MergeFluentPolicies(
+        List<DataResidencyFluentPolicyEntry> fluentPolicies,
         List<DiscoveredResidencyPolicy> discoveredPolicies,
         HashSet<string> conflicted)
     {
-        foreach (var fluentPolicy in _fluentDescriptor?.Policies ?? [])
+        foreach (var fluentPolicy in fluentPolicies)
         {
             if (!conflicted.Contains(fluentPolicy.DataCategory))
             {
@@ -155,6 +160,26 @@ internal sealed class DataResidencyAutoRegistrationHostedService : IHostedServic
             conflicted.Add(fluentPolicy.DataCategory);
             _logger.ResidencyCategoryConflict(
                 fluentPolicy.DataCategory, fromAttribute.SourceEntityType, FluentSource);
+            return;
+        }
+
+        // Both declarations agree: keep the fluent transfer bases, which the attribute cannot express.
+        discoveredPolicies[attributeIndex] = fromAttribute with
+        {
+            AllowedTransferBases = [.. fluentPolicy.AllowedTransferBases],
+        };
+    }
+
+    /// <summary>
+    /// Removes the categories that declare no allowed region: an empty list reads as "all regions
+    /// allowed" in <c>IsAllowedAsync</c>, so seeding it would open the category instead of closing it.
+    /// </summary>
+    private void DropCategoriesWithoutRegions(List<DiscoveredResidencyPolicy> discoveredPolicies)
+    {
+        foreach (var policy in discoveredPolicies.Where(p => p.AllowedRegionCodes.Count == 0).ToList())
+        {
+            discoveredPolicies.Remove(policy);
+            _logger.ResidencyCategoryWithoutRegions(policy.DataCategory, policy.SourceEntityType);
         }
     }
 

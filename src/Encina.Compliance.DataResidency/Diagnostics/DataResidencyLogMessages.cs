@@ -172,6 +172,13 @@ internal static partial class DataResidencyLogMessages
         Message = "Data residency category declared with different regions or adequacy; the category is not seeded. DataCategory={DataCategory}, FirstSource={FirstSource}, ConflictingSource={ConflictingSource}")]
     internal static partial void ResidencyCategoryConflict(this ILogger logger, string dataCategory, string firstSource, string conflictingSource);
 
+    /// <summary>A data category declares no allowed regions, so it is not seeded (fail closed).</summary>
+    [LoggerMessage(
+        EventId = 8627,
+        Level = LogLevel.Error,
+        Message = "Data residency category declares no allowed regions; the category is not seeded. DataCategory={DataCategory}, Source={Source}")]
+    internal static partial void ResidencyCategoryWithoutRegions(this ILogger logger, string dataCategory, string source);
+
     // ========================================================================
     // Health check log messages (8630-8639)
     // ========================================================================

@@ -98,6 +98,32 @@ public sealed class DataResidencyCategoryAgreementIntegrationTests
             "agreement-classified", Arg.Any<Region>(), Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task ConflictingFluentPolicies_SeedNothing_AndBlockModeDeniesTheRequest()
+    {
+        // Arrange: two fluent policies of one category disagree (DE+US vs DE), attribute scanning is off
+        var services = new ServiceCollection();
+        services.AddSingleton(_policyService);
+        using var provider = services.BuildServiceProvider();
+        var fluentDescriptor = new DataResidencyFluentPolicyDescriptor(
+        [
+            new DataResidencyFluentPolicyEntry("agreement-fluent-conflict", [RegionRegistry.DE, RegionRegistry.US], false, []),
+            new DataResidencyFluentPolicyEntry("agreement-fluent-conflict", [RegionRegistry.DE], false, [])
+        ]);
+        var seeder = new DataResidencyFluentPolicyHostedService(
+            fluentDescriptor,
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            NullLogger<DataResidencyFluentPolicyHostedService>.Instance);
+
+        // Act
+        await seeder.StartAsync(CancellationToken.None);
+        var result = await HandleAsync<AgreementFluentConflict>(new AgreementFluentConflict());
+
+        // Assert: nothing was seeded and no policy is stored, so Block mode denies the request
+        _policies.ShouldNotContainKey("agreement-fluent-conflict");
+        result.IsLeft.ShouldBeTrue();
+    }
+
     private async Task SeedAsync()
     {
         var services = new ServiceCollection();
@@ -154,3 +180,7 @@ internal static class AgreementStats
 [DataResidency("DE")]
 [NoCrossBorderTransfer(DataCategory = "agreement-classified")]
 internal sealed record AgreementClassified : IRequest<Unit>;
+
+[DataResidency("DE")]
+[NoCrossBorderTransfer(DataCategory = "agreement-fluent-conflict")]
+internal sealed record AgreementFluentConflict : IRequest<Unit>;

@@ -331,6 +331,74 @@ public class DataResidencyAutoRegistrationHostedServiceTests
         logger.Errors.ShouldNotContain(e => e.Contains("seed-fluent-agree"));
     }
 
+    [Fact]
+    public async Task StartAsync_WithAttributeWithoutRegionsAndRequiredAdequacy_ShouldNotSeedItAndLogAnError()
+    {
+        // Arrange: an empty region list reads as "all regions allowed" in IsAllowedAsync
+        var policyService = CreateSeedingPolicyService();
+        var logger = new RecordingLogger();
+        var sut = CreateAttributeScanningService(policyService, logger);
+
+        // Act
+        await sut.StartAsync(CancellationToken.None);
+
+        // Assert
+        await policyService.DidNotReceive().CreatePolicyAsync(
+            "seed-no-regions", Arg.Any<IReadOnlyList<string>>(),
+            Arg.Any<bool>(), Arg.Any<IReadOnlyList<TransferLegalBasis>>(),
+            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+        logger.Errors.ShouldContain(e => e.Contains("seed-no-regions") && e.Contains(nameof(SeedNoRegionsAttribute)));
+    }
+
+    [Fact]
+    public async Task StartAsync_WithFluentPolicyThatAgreesWithTheAttribute_ShouldKeepTheFluentTransferBases()
+    {
+        // Arrange
+        var policyService = CreateSeedingPolicyService();
+        var fluentDescriptor = new DataResidencyFluentPolicyDescriptor(
+            [new DataResidencyFluentPolicyEntry(
+                "seed-fluent-agree", [RegionRegistry.DE], false, [TransferLegalBasis.StandardContractualClauses])]);
+        var sut = CreateAttributeScanningService(policyService, fluentDescriptor: fluentDescriptor);
+
+        // Act
+        await sut.StartAsync(CancellationToken.None);
+
+        // Assert
+        await policyService.Received(1).CreatePolicyAsync(
+            "seed-fluent-agree", Arg.Any<IReadOnlyList<string>>(), Arg.Any<bool>(),
+            Arg.Is<IReadOnlyList<TransferLegalBasis>>(b => b.SequenceEqual(new[] { TransferLegalBasis.StandardContractualClauses })),
+            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task StartAsync_WithTwoFluentPoliciesThatDisagree_ShouldNotSeedItAndLogAnError()
+    {
+        // Arrange
+        var policyService = CreateSeedingPolicyService();
+        var logger = new RecordingLogger();
+        var fluentDescriptor = new DataResidencyFluentPolicyDescriptor(
+        [
+            new DataResidencyFluentPolicyEntry("seed-fluent-twice", [RegionRegistry.DE], false, []),
+            new DataResidencyFluentPolicyEntry("seed-fluent-twice", [RegionRegistry.DE, RegionRegistry.US], false, [])
+        ]);
+        var sut = new DataResidencyAutoRegistrationHostedService(
+            new DataResidencyAutoRegistrationDescriptor([]),
+            Options.Create(new DataResidencyOptions { AutoRegisterFromAttributes = false }),
+            CreateScopeFactory(policyService),
+            logger,
+            fluentDescriptor);
+
+        // Act
+        await sut.StartAsync(CancellationToken.None);
+
+        // Assert
+        await policyService.DidNotReceive().CreatePolicyAsync(
+            "seed-fluent-twice", Arg.Any<IReadOnlyList<string>>(),
+            Arg.Any<bool>(), Arg.Any<IReadOnlyList<TransferLegalBasis>>(),
+            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+        logger.Errors.ShouldContain(e => e.Contains("seed-fluent-twice"));
+    }
+
     private static IResidencyPolicyService CreateSeedingPolicyService()
     {
         var policyService = Substitute.For<IResidencyPolicyService>();
@@ -386,6 +454,10 @@ public class DataResidencyAutoRegistrationHostedServiceTests
     [DataResidency("DE")]
     [NoCrossBorderTransfer(DataCategory = "seed-fluent-adequacy")]
     private sealed class SeedFluentAdequacyAttribute;
+
+    [DataResidency(RequireAdequacyDecision = true)]
+    [NoCrossBorderTransfer(DataCategory = "seed-no-regions")]
+    private sealed class SeedNoRegionsAttribute;
 
     [DataResidency("DE")]
     [NoCrossBorderTransfer(DataCategory = "seed-fluent-agree")]

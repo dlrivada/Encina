@@ -43,7 +43,9 @@ public sealed class DataResidencyAttribute : Attribute
     /// </summary>
     /// <param name="allowedRegionCodes">
     /// The region codes where data of this type is permitted to be processed.
-    /// Empty array means all regions are allowed (no restriction).
+    /// At least one code is required for the declaration to produce a policy: a category declared
+    /// with no region is not seeded (a warning is logged), so no policy is stored for it and
+    /// <c>Block</c> mode denies the request.
     /// </param>
     public DataResidencyAttribute(params string[] allowedRegionCodes)
     {
@@ -56,7 +58,9 @@ public sealed class DataResidencyAttribute : Attribute
     /// <remarks>
     /// Each code should match a <see cref="Model.Region.Code"/> value
     /// (e.g., "DE", "FR", "US", "EU", or a custom identifier like "AZURE-WESTEU").
-    /// An empty array means no geographic restrictions are imposed.
+    /// An empty array is not a way to lift the restriction: auto-registration does not seed a
+    /// category with no region, even when <see cref="RequireAdequacyDecision"/> is <c>true</c>
+    /// (an empty list would read as "all regions allowed").
     /// </remarks>
     public string[] AllowedRegionCodes { get; }
 
