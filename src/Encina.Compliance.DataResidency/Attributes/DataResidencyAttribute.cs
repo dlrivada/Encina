@@ -65,7 +65,7 @@ public sealed class DataResidencyAttribute : Attribute
     /// </summary>
     /// <remarks>
     /// Maps to the <c>DataCategory</c> in the policy store.
-    /// If not set, the pipeline behavior derives the category from the request type name.
+    /// If not set, the pipeline behavior derives the category from the <c>[NoCrossBorderTransfer]</c> category, then from the request type's full name.
     /// </remarks>
     public string? DataCategory { get; set; }
 

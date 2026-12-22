@@ -128,7 +128,7 @@ internal sealed class DataResidencyAutoRegistrationHostedService : IHostedServic
                     continue;
                 }
 
-                var dataCategory = attr.DataCategory ?? type.Name;
+                var dataCategory = DataResidencyCategoryResolver.Resolve(type);
                 var entityTypeName = type.FullName ?? type.Name;
 
                 if (!discovered.ContainsKey(dataCategory))
