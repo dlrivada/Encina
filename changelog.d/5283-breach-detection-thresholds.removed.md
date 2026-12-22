@@ -1,0 +1,2 @@
+- Removed the `UnauthorizedAccessThreshold`, `DataExfiltrationThresholdMB` and `AnomalousQueryThreshold` options of `BreachNotificationOptions`: no built-in rule ever read them (#5283).
+- The built-in `UnauthorizedAccessRule`, `MassDataExfiltrationRule` and `AnomalousQueryPatternRule` now take only a logger. Every submitted security event of a rule's type is reported as a potential breach, so filtering belongs to the system that raises the events (#5283).
