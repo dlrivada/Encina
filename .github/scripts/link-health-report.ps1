@@ -52,6 +52,8 @@ $ErrorActionPreference = 'Stop'
 
 $script:IssueTitle = '[INFRA] External link health: failures found by the scheduled link scan'
 $script:IssueLabel = 'link-health'
+$script:IssueMilestone = "v0.21.0 $([char]0x2014) Documentation"
+$script:PriorityLabel = 'p1-recommended'
 $script:BodyHeaders = @(
     '## Category', '## Description', '## Component Affected', '## Current Behavior',
     '## Expected Behavior', '## Impact', '## Proposed Solution', '## Related Issues'
@@ -178,6 +180,7 @@ function New-IssueBody {
         '- **Reliability**: a broken link fails the scheduled scan; transient failures only appear here.', '',
         '## Proposed Solution', '',
         'Fix or replace each broken link; confirm transient ones by opening the URL. The issue closes when a scan finds no failures.', '',
+        'Project membership is added by `tools/ai/issues/check-project-membership.ps1 -Add`, run locally, because the workflow token cannot write user projects.', '',
         '## Related Issues', '',
         '- #1494 - Check only changed files'' links on pull requests; move the full external scan to a schedule'
     )
@@ -220,7 +223,7 @@ function Invoke-LinkHealth {
         if ($Simulated -ne 'none') { $existing = [pscustomobject]@{ number = 1; state = $Simulated.ToUpperInvariant() } }
     }
     else {
-        $found = Invoke-Gh -Arguments (@('issue', 'list') + $repoArgs + @('--label', $script:IssueLabel, '--state', 'all', '--limit', '1', '--json', 'number,state'))
+        $found = Invoke-Gh -Arguments (@('issue', 'list') + $repoArgs + @('--label', $script:IssueLabel, '--state', 'all', '--limit', '1', '--json', 'number,state,labels,milestone'))
         $parsed = @($found | ConvertFrom-Json)
         if ($parsed.Count -gt 0) { $existing = $parsed[0] }
     }
@@ -233,10 +236,15 @@ function Invoke-LinkHealth {
         try {
             if ($null -eq $existing) {
                 Invoke-Gh -Arguments (@('label', 'create', $script:IssueLabel) + $repoArgs + @('--description', 'External link scan findings', '--color', 'FBCA04', '--force')) | Out-Null
-                Invoke-Gh -Arguments (@('issue', 'create') + $repoArgs + @('--title', $script:IssueTitle, '--label', "$($script:IssueLabel),area-ci-cd", '--body-file', $bodyFile)) | Out-Null
+                Invoke-Gh -Arguments (@('issue', 'create') + $repoArgs + @('--title', $script:IssueTitle, '--label', "$($script:IssueLabel),area-ci-cd,$($script:PriorityLabel)", '--milestone', $script:IssueMilestone, '--body-file', $bodyFile)) | Out-Null
             }
             else {
-                Invoke-Gh -Arguments (@('issue', 'edit', [string] $existing.number) + $repoArgs + @('--title', $script:IssueTitle, '--body-file', $bodyFile)) | Out-Null
+                $editArgs = @('--title', $script:IssueTitle, '--body-file', $bodyFile)
+                $hasMilestone = $existing.PSObject.Properties['milestone'] -and $null -ne $existing.milestone
+                $hasPriority = $existing.PSObject.Properties['labels'] -and @($existing.labels | Where-Object { $_.name -eq $script:PriorityLabel }).Count -gt 0
+                if (-not $hasMilestone) { $editArgs += @('--milestone', $script:IssueMilestone) }
+                if (-not $hasPriority) { $editArgs += @('--add-label', $script:PriorityLabel) }
+                Invoke-Gh -Arguments (@('issue', 'edit', [string] $existing.number) + $repoArgs + $editArgs) | Out-Null
                 if ($existing.state -eq 'CLOSED') {
                     Invoke-Gh -Arguments (@('issue', 'reopen', [string] $existing.number) + $repoArgs) | Out-Null
                 }
@@ -269,8 +277,8 @@ function Invoke-SelfTest {
     $cases = @(
         @{ Name = 'clean'; Broken = 0; Transient = 0; Exit = 0; Simulated = 'open'; Expect = @('gh issue comment 1', 'Clean scan https://example.test/run/1', 'gh issue close 1'); Absent = @('gh issue create') },
         @{ Name = 'clean'; Broken = 0; Transient = 0; Exit = 0; Simulated = 'none'; Expect = @(); Absent = @('gh issue') },
-        @{ Name = 'transient-only'; Broken = 0; Transient = 3; Exit = 0; Simulated = 'none'; Expect = @('gh label create link-health', 'gh issue create'); Absent = @('gh issue close') },
-        @{ Name = 'timeout-only'; Broken = 0; Transient = 1; Exit = 0; Simulated = 'open'; Expect = @('gh issue edit 1'); Absent = @('gh issue create', 'gh issue close') },
+        @{ Name = 'transient-only'; Broken = 0; Transient = 3; Exit = 0; Simulated = 'none'; Expect = @('gh label create link-health', 'gh issue create', "--milestone 'v0.21.0 $([char]0x2014) Documentation'", 'link-health,area-ci-cd,p1-recommended'); Absent = @('gh issue close') },
+        @{ Name = 'timeout-only'; Broken = 0; Transient = 1; Exit = 0; Simulated = 'open'; Expect = @('gh issue edit 1', "--milestone 'v0.21.0 $([char]0x2014) Documentation'", '--add-label p1-recommended'); Absent = @('gh issue create', 'gh issue close') },
         @{ Name = 'network-error-404-url'; Broken = 0; Transient = 1; Exit = 0; Simulated = 'none'; Expect = @('gh issue create'); Absent = @('gh issue close') },
         @{ Name = 'broken-and-transient'; Broken = 2; Transient = 2; Exit = 1; Simulated = 'closed'; Expect = @('gh issue edit 1', 'gh issue reopen 1'); Absent = @('gh issue create') }
     )
@@ -291,6 +299,7 @@ function Invoke-SelfTest {
             & $check (($positions -join ',') -eq ($sorted -join ',')) 'body headers are in template order'
             & $check ($r.Body.Contains('- [x] CI/CD Workflow (GitHub Actions)')) 'Category CI/CD is ticked'
             & $check ($r.Body.Contains('| File:line | URL | Status | Class |')) 'body has the report table'
+            & $check ($r.Body.Contains('check-project-membership.ps1 -Add')) 'body names the project membership step'
         }
     }
 
