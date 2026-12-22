@@ -32,7 +32,12 @@ public class ServiceCollectionExtensionsTests
             o.Sector = NIS2Sector.Energy;
             o.CompetentAuthority = "test@authority.eu";
         });
-        return services.BuildServiceProvider(validateScopes: true);
+        // Factory registrations are not validated on build: tests resolve the handler explicitly.
+        return services.BuildServiceProvider(new ServiceProviderOptions
+        {
+            ValidateOnBuild = true,
+            ValidateScopes = true
+        });
     }
 
     #region AddEncinaNIS2_ShouldRegisterComplianceValidator

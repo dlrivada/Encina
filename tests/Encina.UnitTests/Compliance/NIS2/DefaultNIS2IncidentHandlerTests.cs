@@ -14,6 +14,9 @@ using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
+using Polly;
+using Polly.Registry;
+using Polly.Retry;
 using Shouldly;
 using static LanguageExt.Prelude;
 
@@ -365,6 +368,34 @@ public class DefaultNIS2IncidentHandlerTests
 
         // Assert
         AssertIncidentReportFailed(result);
+    }
+
+    [Fact]
+    public async Task ReportIncidentAsync_WithRetryingNis2Pipeline_WritesTheBreachOnce()
+    {
+        // Arrange — the application's nis2-external pipeline retries every exception; a retried
+        // breach write would record duplicates
+        var registry = new ResiliencePipelineRegistry<string>();
+        registry.TryAddBuilder(NIS2ResilienceHelper.PipelineKey,
+            (builder, _) => builder.AddRetry(new RetryStrategyOptions
+            {
+                MaxRetryAttempts = 2,
+                Delay = TimeSpan.Zero
+            }));
+        var breachService = BreachServiceReturning(_ => throw new InvalidOperationException("Breach service down"));
+        var sp = ProviderWith(breachService);
+        sp.GetService(typeof(ResiliencePipelineProvider<string>)).Returns(registry);
+        var sut = CreateSut(serviceProvider: sp);
+
+        // Act
+        var result = await sut.ReportIncidentAsync(CreateIncident());
+
+        // Assert
+        AssertIncidentReportFailed(result);
+        await breachService.Received(1).RecordBreachAsync(
+            Arg.Any<string>(), Arg.Any<BreachSeverity>(), Arg.Any<string>(),
+            Arg.Any<int>(), Arg.Any<string>(), Arg.Any<string?>(),
+            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

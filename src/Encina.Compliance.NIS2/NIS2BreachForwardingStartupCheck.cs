@@ -24,7 +24,9 @@ internal sealed class NIS2BreachForwardingStartupCheck : IHostedService
     internal const string MissingBreachNotificationMessage =
         "The NIS2 module requires BreachNotification (ADR-050): every reported NIS2 incident is recorded "
         + "as a breach, and IBreachNotificationService cannot be resolved. Call "
-        + "AddEncinaBreachNotification() and AddBreachNotificationAggregates().";
+        + "AddEncinaBreachNotification() and AddBreachNotificationAggregates(), and register what the breach "
+        + "service depends on: Marten (AddMarten and AddEncinaMarten), an ICacheProvider and an IRequestContext. "
+        + "The inner exception names the missing service.";
 
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<NIS2BreachForwardingStartupCheck> _logger;
