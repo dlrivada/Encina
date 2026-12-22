@@ -23,8 +23,9 @@ namespace Encina.Compliance.BreachNotification.Services;
 /// (command side), while read operations use the projected read model (query side).
 /// </para>
 /// <para>
-/// Queries are never cached: every read goes to the read model, so no command can leave a stale
-/// breach state behind.
+/// The service no longer caches the breach read model, so a failed cache removal can no longer
+/// serve a stale state. The read model can still lag behind the event stream when its projection
+/// fails after the commit (issue #2153).
 /// </para>
 /// </remarks>
 internal sealed class DefaultBreachNotificationService : IBreachNotificationService
