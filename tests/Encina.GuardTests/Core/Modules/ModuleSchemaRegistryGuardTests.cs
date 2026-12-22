@@ -70,6 +70,65 @@ public sealed class ModuleSchemaRegistryGuardTests
 
     #endregion
 
+    #region Query member guards
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void GetAllowedSchemas_NullOrBlankModuleName_ReturnsEmptySet(string? moduleName)
+    {
+        var registry = CreateRegistry();
+
+        registry.GetAllowedSchemas(moduleName!).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void GetModuleOptions_NullOrBlankModuleName_ReturnsNull(string? moduleName)
+    {
+        var registry = CreateRegistry();
+
+        registry.GetModuleOptions(moduleName!).ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void IsModuleRegistered_NullOrBlankModuleName_ReturnsFalse(string? moduleName)
+    {
+        var registry = CreateRegistry();
+
+        registry.IsModuleRegistered(moduleName!).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void CanAccessSchema_NullOrBlankSchemaName_ReturnsTrue(string? schemaName)
+    {
+        var registry = CreateRegistry();
+
+        registry.CanAccessSchema("Orders", schemaName!).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void CanAccessSchema_NullOrBlankModuleName_DeniesNonSharedSchema(string? moduleName)
+    {
+        var registry = CreateRegistry();
+
+        registry.CanAccessSchema(moduleName!, "orders").ShouldBeFalse();
+    }
+
+    #endregion
+
     private static ModuleSchemaRegistry CreateRegistry()
     {
         var options = new ModuleIsolationOptions();
