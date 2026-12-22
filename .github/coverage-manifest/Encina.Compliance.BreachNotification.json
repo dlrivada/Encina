@@ -192,8 +192,8 @@
         "guard": 12
       },
       "justifications": {
-        "unit": "Unit tests run the service and pipeline paths, which initialize the meters and counters; the activity helpers and outcome recorders run only with an ActivitySource listener that they do not attach (measured 46.2%).",
-        "guard": "Guard tests call the three outcome recorders with a null activity, their valid no-listener case; no member of the file validates an argument (measured 12.5%)."
+        "unit": "Unit tests reach only the static meter and counter initializers: no production code calls the activity helpers or the outcome recorders of this file, so the service and pipeline paths cannot reach them (measured 46.2%).",
+        "guard": "Guard tests call the three outcome recorders with a null activity, their valid input; no member of the file validates an argument, and the activity helpers have no production caller (measured 12.5%)."
       }
     },
     "Diagnostics/BreachNotificationLogMessages.cs": {
