@@ -234,12 +234,14 @@ The `DefaultBreachDetector` iterates all registered rules and collects matches. 
 
 ## Built-In Detection Rules
 
-| Rule | Triggers On | Severity | Configurable Threshold |
-|------|-------------|----------|------------------------|
-| `UnauthorizedAccessRule` | `SecurityEventType.UnauthorizedAccess` | High | `UnauthorizedAccessThreshold` (default: 5) |
-| `MassDataExfiltrationRule` | `SecurityEventType.DataExfiltration` | Critical | `DataExfiltrationThresholdMB` (default: 100 MB) |
-| `PrivilegeEscalationRule` | `SecurityEventType.PrivilegeEscalation` | High | N/A (always triggers) |
-| `AnomalousQueryPatternRule` | `SecurityEventType.AnomalousQuery` | Medium | `AnomalousQueryThreshold` (default: 1000) |
+| Rule | Triggers On | Severity |
+|------|-------------|----------|
+| `UnauthorizedAccessRule` | `SecurityEventType.UnauthorizedAccess` | High |
+| `MassDataExfiltrationRule` | `SecurityEventType.DataExfiltration` | Critical |
+| `PrivilegeEscalationRule` | `SecurityEventType.PrivilegeEscalation` | High |
+| `AnomalousQueryPatternRule` | `SecurityEventType.AnomalousQuery` | Medium |
+
+The built-in rules have no thresholds: every submitted security event of a rule's type is reported as a potential breach to evaluate. A `SecurityEvent` carries no count, volume or time window, and GDPR Art. 4(12) sets no minimum number. Filtering (for example, counting within a time window) belongs to the system that sees all the events and decides which to submit.
 
 All built-in rules are registered via `TryAddEnumerable` and include recommended remediation actions in the `PotentialBreach` result.
 
@@ -467,11 +469,6 @@ services.AddEncinaBreachNotification(options =>
     // Health check
     options.AddHealthCheck = true;
 
-    // Built-in rule thresholds
-    options.UnauthorizedAccessThreshold = 5;
-    options.DataExfiltrationThresholdMB = 100;
-    options.AnomalousQueryThreshold = 1000;
-
     // Assembly scanning
     options.AssembliesToScan.Add(typeof(Program).Assembly);
 
@@ -612,7 +609,7 @@ result.Match(
 5. **Track the audit trail** -- keep `TrackAuditTrail = true` in production for Article 33(5) compliance evidence
 6. **Implement custom `IBreachNotifier`** -- the default notifier logs notifications; implement a real notifier that sends emails, calls APIs, or integrates with incident management tools
 7. **Register database-backed stores for production** -- in-memory stores do not survive restarts
-8. **Tune detection thresholds** -- adjust `UnauthorizedAccessThreshold`, `DataExfiltrationThresholdMB`, and `AnomalousQueryThreshold` to match your application's normal patterns
+8. **Filter before you submit security events** -- the built-in rules report every event of their type, so submit only the events worth evaluating; this includes `[BreachMonitored]` requests, which raise an event on each execution
 9. **Use `TimeProvider` for testable time-based logic** -- the deadline monitor and handler accept `TimeProvider` for deterministic testing
 10. **Monitor the `breach.time_to_notification.hours` histogram** -- this is the key compliance metric for the 72-hour deadline
 
