@@ -455,6 +455,7 @@ Where [AGENTS.md section 9](../../AGENTS.md) allows skipping the test, a justifi
 - It is a `.md` file under `tests/Encina.BenchmarkTests` (for a benchmark gap) or `tests/Encina.LoadTests` (for a load-test gap).
 - It has the heading `## Status: Not Implemented`.
 - Its `## Related Files` section contains the literal path `src/<Package>/`. A wildcard closes nothing.
+- The `Status` and `Related Files` headings count only outside fenced code blocks (` ``` ` or `~~~` fences). An example inside a fence closes nothing, and a path inside a fence is ignored.
 
 #### The known-gaps baseline
 
