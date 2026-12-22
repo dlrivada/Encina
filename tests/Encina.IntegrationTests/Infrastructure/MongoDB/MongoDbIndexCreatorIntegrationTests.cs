@@ -168,6 +168,7 @@ public sealed class MongoDbIndexCreatorIntegrationTests : IAsyncLifetime
 
         await sut.StopAsync(CancellationToken.None);
 
+        started.Keys.ShouldBe(ExpectedIndexes, ignoreOrder: true);
         Describe(await ReadIndexesAsync()).ShouldBe(Describe(started));
     }
 
