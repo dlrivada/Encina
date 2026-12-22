@@ -361,6 +361,22 @@ public sealed class TransferExpirationMonitorHostTests : IDisposable
     }
 
     [Fact]
+    public async Task Cycle_PublishThrowsItsOwnTimeoutException_IsLoggedAsAFailureNotAsTheBound()
+    {
+        SetupQueries(expiring: () => Right(Transfer()));
+        SetupExpiringPublish(_ => throw new TimeoutException(SentinelMessage));
+
+        using var host = BuildHost();
+        await RunCyclesAsync(host, 1);
+
+        var failure = _logger.Entries.Single(e => e.Exception is not null);
+        failure.Exception.ShouldBeOfType<RedactedException>();
+        failure.Exception!.Message.ShouldNotContain(SentinelMessage);
+        Logged("did not complete within its time bound").ShouldBeFalse();
+        Outcomes.ShouldBe(["failed"]);
+    }
+
+    [Fact]
     public async Task Cycle_ExpiredPublishReturnsLeft_FailsTheCycle()
     {
         SetupQueries(expired: () => Right(Transfer(-1)));
@@ -525,21 +541,25 @@ public sealed class TransferExpirationMonitorHostTests : IDisposable
         var never = new TaskCompletionSource<Either<EncinaError, Unit>>(TaskCreationOptions.RunContinuationsAsynchronously);
         var published = new List<Guid>();
         var hangingCalls = 0;
-        SetupExpiringPublish(notification =>
-        {
-            if (notification.TransferId == hanging.Id && Interlocked.Increment(ref hangingCalls) == 1)
+        var hangingToken = CancellationToken.None;
+        _encina.Publish(Arg.Any<TransferExpiringNotification>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
             {
-                hangingStarted.TrySetResult();
-                return new ValueTask<Either<EncinaError, Unit>>(never.Task);
-            }
+                var notification = call.Arg<TransferExpiringNotification>();
+                if (notification.TransferId == hanging.Id && Interlocked.Increment(ref hangingCalls) == 1)
+                {
+                    hangingToken = call.Arg<CancellationToken>();
+                    hangingStarted.TrySetResult();
+                    return new ValueTask<Either<EncinaError, Unit>>(never.Task);
+                }
 
-            lock (published)
-            {
-                published.Add(notification.TransferId);
-            }
+                lock (published)
+                {
+                    published.Add(notification.TransferId);
+                }
 
-            return Ok();
-        });
+                return Ok();
+            });
 
         using var host = BuildHost();
         await host.StartAsync();
@@ -550,6 +570,7 @@ public sealed class TransferExpirationMonitorHostTests : IDisposable
         await WaitForCyclesAsync(1);
 
         published.ShouldBe([next.Id]);
+        hangingToken.IsCancellationRequested.ShouldBeTrue("the abandoned handler must be told through its token");
         _time.Advance(Interval);
         await WaitForCyclesAsync(1);
         await host.StopAsync();
@@ -566,8 +587,9 @@ public sealed class TransferExpirationMonitorHostTests : IDisposable
         var first = Transfer();
         var second = Transfer(10);
         SetupQueries(expiring: () => Right(first, second));
-        var firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var published = new List<Guid>();
+        using var host = BuildHost();
+        var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
         _encina.Publish(Arg.Any<TransferExpiringNotification>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
@@ -576,35 +598,24 @@ public sealed class TransferExpirationMonitorHostTests : IDisposable
                     published.Add(call.Arg<TransferExpiringNotification>().TransferId);
                 }
 
-                firstStarted.TrySetResult();
-                return CancelledLeftAfterStopAsync(call.Arg<CancellationToken>());
+                // Like the real dispatcher on shutdown: after the stop it answers a Left with the cancelled
+                // code instead of throwing. The call is already complete when the monitor starts waiting, so
+                // only the check after the publish keeps the Left from being logged and counted.
+                lifetime.StopApplication();
+                call.Arg<CancellationToken>().WaitHandle.WaitOne(SafetyTimeout)
+                    .ShouldBeTrue("the stop did not reach the token of the publish");
+                return ValueTask.FromResult(
+                    Left<EncinaError, Unit>(EncinaErrors.Create("encina.notification.cancelled", SentinelMessage)));
             });
 
-        using var host = BuildHost();
         await host.StartAsync();
-        await firstStarted.Task.WaitAsync(SafetyTimeout);
-        await Should.NotThrowAsync(() => host.StopAsync());
+        await Should.NotThrowAsync(() => host.WaitForShutdownAsync().WaitAsync(SafetyTimeout));
 
         published.ShouldBe([first.Id]);
         _logger.Entries.ShouldNotContain(e => e.Exception != null || e.Level >= LogLevel.Error
             || e.Message.Contains("Failed to publish") || e.Message.Contains("encina.notification.cancelled"));
         _logger.Entries.ShouldAllBe(e => !e.Message.Contains(SentinelMessage));
         Outcomes.ShouldBeEmpty();
-    }
-
-    /// <summary>Like the real dispatcher on shutdown: after the stop it answers a Left with the cancelled code, it does not throw.</summary>
-    private static async ValueTask<Either<EncinaError, Unit>> CancelledLeftAfterStopAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
-        }
-        catch (OperationCanceledException)
-        {
-            // The stop is reported as a Left below
-        }
-
-        return Left<EncinaError, Unit>(EncinaErrors.Create("encina.notification.cancelled", SentinelMessage));
     }
 
     private static async ValueTask<Either<EncinaError, Unit>> WaitUntilCancelledAsync(

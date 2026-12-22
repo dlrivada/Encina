@@ -66,6 +66,8 @@ internal sealed class TransferExpirationMonitor : BackgroundService
     // token: without a bound, a handler that never finishes would stop this cycle and every later one with
     // no log line. At the bound the wait is abandoned, the publish counts as failed and the next transfer
     // goes on. An abandoned handler keeps running and can outlive the cycle's scope.
+    // The bound covers the wait, not a handler that blocks synchronously before its first await: the call
+    // has not returned a task yet, so nothing is waiting on it, and the publish is not moved to another thread.
     private static readonly TimeSpan PublishTimeout = TimeSpan.FromSeconds(30);
 
     private readonly IServiceScopeFactory _scopeFactory;
@@ -341,15 +343,19 @@ internal sealed class TransferExpirationMonitor : BackgroundService
         try
         {
             call = encina.Publish(notification, linked.Token).AsTask();
-            var result = await call.WaitAsync(PublishTimeout, _timeProvider, cancellationToken).ConfigureAwait(false);
+
+            // One timer only: the wait ends on the same token the handler was given
+            var result = await call.WaitAsync(linked.Token).ConfigureAwait(false);
 
             // On shutdown the dispatcher returns a Left (encina.notification.cancelled) instead of throwing:
             // that is the stop, not a failed publish
             cancellationToken.ThrowIfCancellationRequested();
 
+            // A handler that honoured the bound and answered anyway still hit the bound
             if (bound.IsCancellationRequested)
             {
-                throw new TimeoutException();
+                RecordPublishTimeout(transferId, notificationName, call, tally);
+                return;
             }
 
             result.IfLeft(error =>
@@ -365,11 +371,9 @@ internal sealed class TransferExpirationMonitor : BackgroundService
             ObserveLateFault(call);
             throw;
         }
-        catch (Exception ex) when (ex is TimeoutException || (ex is OperationCanceledException && bound.IsCancellationRequested))
+        catch (OperationCanceledException) when (bound.IsCancellationRequested)
         {
-            ObserveLateFault(call);
-            _logger.ExpirationNotificationTimedOut(transferId.ToString(), notificationName);
-            tally.Failures++;
+            RecordPublishTimeout(transferId, notificationName, call, tally);
         }
         catch (Exception ex)
         {
@@ -377,6 +381,14 @@ internal sealed class TransferExpirationMonitor : BackgroundService
             _logger.ExpirationNotificationThrew(ex.ForLogging(), transferId.ToString(), notificationName);
             tally.Failures++;
         }
+    }
+
+    /// <summary>A publish that reached its bound is abandoned, logged and counted as failed.</summary>
+    private void RecordPublishTimeout(Guid transferId, string notificationName, Task? call, CycleTally tally)
+    {
+        ObserveLateFault(call);
+        _logger.ExpirationNotificationTimedOut(transferId.ToString(), notificationName);
+        tally.Failures++;
     }
 
     /// <summary>A later fault of an abandoned publish is observed so it never becomes an unobserved task exception.</summary>
