@@ -116,7 +116,13 @@ flowchart TD
 dotnet add package Encina.Compliance.NIS2
 ```
 
-NIS2 requires `Encina.Compliance.BreachNotification` ([ADR-050](../architecture/adr/050-modules-may-require-modules.md)), because every reported incident is recorded as a breach. Configure Marten and register the module as shown below. Without it the host fails to start, and resolving `INIS2IncidentHandler` throws.
+NIS2 requires `Encina.Compliance.BreachNotification` ([ADR-050](../architecture/adr/050-modules-may-require-modules.md)), because every reported incident is recorded as a breach. Register it with `AddEncinaBreachNotification()` and `AddBreachNotificationAggregates()`, as shown below. Without them the host fails to start, and resolving `INIS2IncidentHandler` throws.
+
+The breach service has its own prerequisites, which the application registers too:
+
+- Marten: `AddMarten(...)` and `services.AddEncinaMarten()`.
+- An `ICacheProvider`, for example `services.AddEncinaMemoryCache()` from `Encina.Caching.Memory`.
+- An `IRequestContext`. No package registers it, so add it yourself, for example `services.AddScoped<IRequestContext>(_ => ...)`.
 
 ### 2. Register Services
 
@@ -124,7 +130,13 @@ NIS2 requires `Encina.Compliance.BreachNotification` ([ADR-050](../architecture/
 services.AddEncina(config =>
     config.RegisterServicesFromAssemblyContaining<Program>());
 
-// Required by NIS2 (ADR-050); Marten must be configured
+// Prerequisites of the breach service
+services.AddMarten(options => options.Connection(connectionString));
+services.AddEncinaMarten();
+services.AddEncinaMemoryCache(); // any ICacheProvider
+services.AddScoped<IRequestContext>(_ => RequestContext.Create()); // build it from the current request
+
+// Required by NIS2 (ADR-050)
 services.AddEncinaBreachNotification();
 services.AddBreachNotificationAggregates();
 
