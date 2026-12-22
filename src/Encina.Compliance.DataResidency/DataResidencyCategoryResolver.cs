@@ -14,7 +14,9 @@ namespace Encina.Compliance.DataResidency;
 /// <c>[NoCrossBorderTransfer(DataCategory = ...)]</c>, then the default, which is the type's full name
 /// (<see cref="Type.FullName"/>, with <c>+</c> separating a nested type from its container). The default is
 /// unique per type, so two types that share a short name (for example nested <c>Command</c> types) never
-/// share a category.
+/// share a category. A constructed generic type uses the full name of its generic type definition, the
+/// type that seeding discovers, so a policy seeded for <c>Cmd&lt;T&gt;</c> is the one looked up for
+/// <c>Cmd&lt;string&gt;</c>.
 /// </remarks>
 internal static class DataResidencyCategoryResolver
 {
@@ -56,6 +58,10 @@ internal static class DataResidencyCategoryResolver
     {
         ArgumentNullException.ThrowIfNull(type);
 
-        return type.FullName ?? type.Name;
+        // Seeding scans open generic definitions while the behavior and the router see the closed type:
+        // both map to the definition, and the name never embeds type-argument assembly versions.
+        var named = type.IsConstructedGenericType ? type.GetGenericTypeDefinition() : type;
+
+        return named.FullName ?? named.Name;
     }
 }

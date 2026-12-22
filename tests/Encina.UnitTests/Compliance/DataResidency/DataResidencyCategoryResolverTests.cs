@@ -62,6 +62,19 @@ public class DataResidencyCategoryResolverTests
         DataResidencyCategoryResolver.DefaultFor(genericParameter).ShouldBe("T");
     }
 
+    [Fact]
+    public void Resolve_ClosedGenericType_ShouldMatchTheOpenDefinitionSeedingDiscovers()
+    {
+        var open = DataResidencyCategoryResolver.Resolve(typeof(GenericRequest<>));
+        var closed = DataResidencyCategoryResolver.Resolve(typeof(GenericRequest<string>));
+
+        closed.ShouldBe(open);
+        closed.ShouldNotContain("System.String");
+    }
+
+    [DataResidency("DE")]
+    private sealed class GenericRequest<T>;
+
     [DataResidency("DE", DataCategory = "residency-category")]
     [NoCrossBorderTransfer(DataCategory = "no-cross-category")]
     private sealed class BothCategories;
