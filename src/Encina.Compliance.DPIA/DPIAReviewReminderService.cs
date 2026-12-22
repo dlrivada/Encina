@@ -259,6 +259,11 @@ internal sealed class DPIAReviewReminderService : BackgroundService
         // No timer on this source: a timer must not run the handlers' cancellation callbacks
         var handlerSource = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         Task<LanguageExt.Either<EncinaError, LanguageExt.Unit>>? call = null;
+        Task? stopCancellation = null;
+
+        // Registered after the link, so it runs first on stop (registrations run last-in, first-out):
+        // the handlers' callbacks then never run inline on the thread that stops the host
+        var onStop = stoppingToken.Register(() => stopCancellation = handlerSource.CancelAsync());
 
         try
         {
@@ -273,13 +278,21 @@ internal sealed class DPIAReviewReminderService : BackgroundService
         }
         finally
         {
-            ReleaseHandlerSource(handlerSource, call, notification.AssessmentId);
+            // Waits for a running registration, so that stopCancellation is final
+            onStop.Dispose();
+            ReleaseHandlerSource(handlerSource, call, stopCancellation, notification.AssessmentId);
         }
     }
 
-    private void ReleaseHandlerSource(CancellationTokenSource handlerSource, Task? call, Guid assessmentId)
+    private void ReleaseHandlerSource(
+        CancellationTokenSource handlerSource,
+        Task? call,
+        Task? stopCancellation,
+        Guid assessmentId)
     {
-        if (call is null || call.IsCompleted)
+        var abandoned = call is { IsCompleted: false };
+
+        if (!abandoned && stopCancellation is null)
         {
             _ = call?.Exception;
             handlerSource.Dispose();
@@ -288,13 +301,13 @@ internal sealed class DPIAReviewReminderService : BackgroundService
 
         // The call is abandoned (bound or stop): observe its late fault, then cancel the handlers
         // without running their cancellation callbacks inline
-        _ = call.ContinueWith(
-            static abandoned => _ = abandoned.Exception,
+        _ = call?.ContinueWith(
+            static faulted => _ = faulted.Exception,
             CancellationToken.None,
             TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
 
-        _ = handlerSource.CancelAsync().ContinueWith(
+        _ = (stopCancellation ?? handlerSource.CancelAsync()).ContinueWith(
             cancellation =>
             {
                 if (cancellation.Exception is { } failure)

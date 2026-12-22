@@ -137,8 +137,18 @@ public sealed class DPIAReviewReminderServiceHostTests
                     token.Register(() => throw new InvalidOperationException("callback failed"));
                 }
             });
+        var callbackFailureLogged = NewSignal();
+        var logger = new ComplianceLogCapture<DPIAReviewReminderService>(e =>
+        {
+            if (e.EventId.Id == PublishFailedEvent)
+            {
+                callbackFailureLogged.TrySetResult();
+            }
+
+            return false;
+        });
         using var outcomes = new CycleOutcomes();
-        using var host = BuildHost(services => services.AddSingleton<IEncina>(encina.Instance));
+        using var host = BuildHost(services => services.AddSingleton<IEncina>(encina.Instance), logger: logger);
 
         await host.StartAsync();
         await _time.PublishBoundArmed.WaitAsync(SignalTimeout);
@@ -147,13 +157,15 @@ public sealed class DPIAReviewReminderServiceHostTests
 
         await encina.TokenCancelled(0).WaitAsync(SignalTimeout);
         (await outcomes.NextAsync()).ShouldBe("cancelled");
-        _logger.Entries.ShouldNotContain(e => e.EventId.Id == PublishTimedOutEvent);
+        logger.Entries.ShouldNotContain(e => e.EventId.Id == PublishTimedOutEvent);
 
-        // A throwing callback may be logged (8897) or surface on the stopping source, depending on
-        // which of the two cancellation paths runs it first; without one, nothing is logged
-        if (!callbackThrows)
+        if (callbackThrows)
         {
-            _logger.Entries.ShouldNotContain(e => e.EventId.Id == PublishFailedEvent);
+            await callbackFailureLogged.Task.WaitAsync(SignalTimeout);
+        }
+        else
+        {
+            logger.Entries.ShouldNotContain(e => e.EventId.Id == PublishFailedEvent);
         }
     }
 
