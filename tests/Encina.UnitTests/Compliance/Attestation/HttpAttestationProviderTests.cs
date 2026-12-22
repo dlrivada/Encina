@@ -113,19 +113,20 @@ public sealed class HttpAttestationProviderTests
     }
 
     [Fact]
-    public async Task AttestAsync_SendsContentHashAndRecordIdentityToConfiguredEndpoint()
+    public async Task AttestAsync_SendsReceiptDigestAndRecordIdentityToConfiguredEndpoint()
     {
         var handler = Respond(HttpStatusCode.OK, AttestResponse(Guid.NewGuid()));
         var sut = Create(handler);
         var record = Record();
 
-        await sut.AttestAsync(record);
+        var receipt = Right(await sut.AttestAsync(record));
 
         var (request, body) = handler.Calls.Single();
         request.Method.ShouldBe(HttpMethod.Post);
         request.RequestUri.ShouldBe(AttestUrl);
         body.ShouldContain(record.RecordId.ToString());
-        body.ShouldContain(AttestationHasher.ComputeContentHash(record));
+        body.ShouldContain($"\"content_hash\":\"{ReceiptDigest.Compute(receipt)}\"");
+        body.ShouldNotContain(AttestationHasher.ComputeContentHash(record));
         body.ShouldNotContain(record.SerializedContent, Case.Sensitive);
     }
 
