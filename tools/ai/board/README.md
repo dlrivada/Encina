@@ -201,7 +201,8 @@ To reconcile the board manually:
 `check-board.ps1` answers one question: is every tab of the board up to date, and does every recommendation
 have somewhere to go? It is deterministic (no model, no network of its own), reads an export of the board as files like
 the reconciler does, prints one line per tab and never writes to the board. A session may say "the board is up to date"
-only when it exits 0, and then quotes the output.
+only when it exits 0, and then quotes the output. The output names tabs, positions and keys, never the text or the values of
+an assessment, but it is board data: never paste it into a pull request or an issue.
 
 ```powershell
 pwsh -NoProfile -File tools/ai/board/check-board.ps1 -ExportDir <tmp> -SessionStartUtc 2026-12-22T07:00:00Z
@@ -210,7 +211,7 @@ pwsh -NoProfile -File tools/ai/board/check-board.ps1 -ExportDir <tmp> -SessionSt
 ```text
 status                     OK
 assess/week                STALE updatedUtc 2026-12-21T09:00:00Z is older than the session start 2026-12-22T07:00:00Z
-assess/quality             STALE action 2 ('Add the missing sample test') points at issue #103, which is closed: done and off the board, or closed too early
+assess/quality             STALE action 2 [q2] points at an issue that is closed: done and off the board, or closed too early
 dash/coverage              OK
 decisions                  OK
 reconcile                  STALE 1 document(s) drift: DRIFT work/100: status, endedUtc
@@ -239,8 +240,8 @@ check reads. Every file is one document's data; the file name without `.json` is
 | `lanes.json` | an array of lane names an action may name as its front (the lane of every running card or front counts too) | case 2 |
 | `published.json` | `{ "dash/<name>": <runId> }`, the runId published today | case 1 |
 | `issues.json` | `{ "<n>": { state, labels, updatedUtc } }`, what the caller read with `gh` for every issue the board names | cases 2 to 5 |
-| `needs-decision.json` | the open issues that carry `needs-decision` (`gh issue list --label needs-decision --state open --json number`), including those the board does not name: numbers, `"#n"` or `{ "number": n }` objects; any other entry makes `decisions` `STALE` | case 5, reverse direction |
-| `tabs.json` | `{ "assess": [...], "dash": [...], "stats": [...] }`, the tabs the board must have (the orchestrator writes it) | expected tabs |
+| `needs-decision.json` | the open issues that carry `needs-decision` (`gh issue list --label needs-decision --state open --limit 1000 --json number`: `gh issue list` returns only 30 issues without `--limit`, and the open ones number in the hundreds; an empty file is unreadable, write `[]` for none), including those the board does not name: numbers, `"#n"` or `{ "number": n }` objects; any other entry makes `decisions` `STALE` | case 5, reverse direction |
+| `tabs.json` | `{ "assess": [...], "dash": [...], "stats": [...] }`, the tabs the board must have (the orchestrator writes it); exactly these three keys, each a list, otherwise `STALE` | expected tabs |
 | `assess-history/<tab>/<utc>.json` | a copy of each assessment the orchestrator replaces, written when it publishes the new one | case 4 |
 | `versions.json` | the reconciler's sidecar | case 6 |
 
@@ -248,7 +249,8 @@ The expected tabs are the names in `tabs.json`, every exported document and ever
 An expected tab with no document gets a `STALE` line ("expected but missing"), so a partial export never reads as up to date;
 without `tabs.json` the `export` line is `STALE`. The `gates` and `prio` lines are always printed. A timestamp needs an offset
 (`Z` or `+hh:mm`): one without it is unusable, and a date more than 10 minutes in the future is `STALE`. The lines never
-print the text of an assessment: an action is named by its position and `key`.
+print the text or the values of an assessment: an action is named by its position and `key`. The reconciler's "skipped"
+warnings name only `<collection>/<id>`.
 
 Every collection folder (`meta`, `assess`, `assess-history`, `dash`, `stats`, `gates`, `work`, `flow`, `audits`) must exist in the export,
 even when empty: a missing one makes the `export` line `STALE`, so a partial export never reads as up to date. Only open gates

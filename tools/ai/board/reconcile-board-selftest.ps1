@@ -127,6 +127,10 @@ Save-Doc 'work' 'hooks-utf8' (New-Card @('hooks-utf8') 'running' $null 'whooks')
 Save-Doc 'work' '310' (New-Card @('hooks-utf8') 'running' $null 'w310')
 # A skipped card that names its PR (215) covers it: no second card for it, and it still counts in the status line.
 Save-Doc 'work' '330' (New-Card @('hooks-utf8') 'queued' 215 'w330')
+# Markers in the text fields: no warning may print a field value or a local path.
+Save-Doc 'work' '340' (New-Card @(340) 'blocked' 'PRIVATEPRMARKER list' 'w340')
+Save-Doc 'work' '341' (New-Card @('PRIVATEISSUEMARKER') 'blocked' $null 'w341')
+Save-Doc 'flow' '342' @{ issue = 'PRIVATEFLOWMARKER'; lane = 'urgent'; note = 'n'; pr = $null; stage = 'intake'; status = 'ready'; title = 'Flow with text in issue'; updatedUtc = '2026-10-03T00:00:00Z' }
 Save-Doc 'flow' '412' @{ issue = 412; lane = 'urgent'; note = 'plan merged'; pr = 230; stage = 'implementation'; status = 'ready'; title = 'Flow after plan, impl open'; updatedUtc = '2026-10-03T00:00:00Z' }
 Save-Doc 'flow' '413' @{ issue = 413; lane = 'urgent'; note = 'plan merged'; pr = 230; stage = 'implementation'; status = 'ready'; title = 'Flow after plan, impl merged'; updatedUtc = '2026-10-03T00:00:00Z' }
 Save-Doc 'flow' '404' @{ issue = 404; lane = 'pilot'; note = 'n'; pr = $null; stage = 'intake'; status = 'ready'; title = 'Flow old not-planned'; updatedUtc = '2026-05-01T00:00:00Z' }
@@ -204,6 +208,7 @@ try {
     Assert-That ((Find-Change 'work/115').Data.status -eq 'running') 'queued card with a draft PR becomes running, not pr-open'
     Assert-That ($null -eq (Find-Change 'work/120') -and $null -eq (Find-Change 'flow/420')) 'card and front with text in the pr field are skipped unchanged'
     Assert-That ($errCapture.ToString() -match 'work/120' -and $errCapture.ToString() -match 'flow/420') 'the skipped card and front are named in a warning'
+    Assert-That ($errCapture.ToString() -notmatch 'PRIVATE' -and $errCapture.ToString() -notmatch [regex]::Escape($work) -and $errCapture.ToString() -match 'work/340' -and $errCapture.ToString() -match 'work/341' -and $errCapture.ToString() -match 'flow/342') 'the skipped warnings name collection and id only: no field value, no local path'
     $skippedKeys = 'flow/2026-10-25', 'flow/audit-58', 'audits/audit-x', 'work/hooks-utf8', 'work/310', 'work/330'
     Assert-That ($null -eq (Find-Change 'work/pr-215') -and $null -eq (Find-Change 'work/330')) 'a skipped card that names its PR gets no second card'
     Assert-That ((Find-Change 'meta/board').Data.status -match ' 1 queued, ') 'skipped cards still count in the status line (the skipped queued card)'

@@ -145,11 +145,11 @@ function Get-UnusableReason($Doc) {
     switch ($Doc.Collection) {
         'flow' {
             if ($null -eq (ConvertTo-PrNumber $Doc.Id)) { return 'its id is not an issue number' }
-            if ($data.issue -and $null -eq (ConvertTo-PrNumber $data.issue)) { return "its issue field is text ('$([string]$data.issue)')" }
+            if ($data.issue -and $null -eq (ConvertTo-PrNumber $data.issue)) { return 'its issue field is text' }
         }
         'audits' { if ($null -eq (ConvertTo-PrNumber $Doc.Id)) { return 'its id is not an issue number' } }
         'work' {
-            foreach ($i in @($data.issues)) { if ($null -ne $i -and $null -eq (ConvertTo-PrNumber $i)) { return "its issues list holds text ('$([string]$i)')" } }
+            foreach ($i in @($data.issues)) { if ($null -ne $i -and $null -eq (ConvertTo-PrNumber $i)) { return 'its issues list holds text' } }
         }
     }
     return $null
@@ -229,7 +229,7 @@ function Get-BoardFacts($Docs, [string]$Repo, [string]$MainRoot, [datetime]$Now,
         if ($d.Collection -eq 'work' -and (Test-CardTerminal $d.Data)) { continue }
         if ($d.Collection -eq 'flow' -and [string]$d.Data.status -in 'merged', 'closed') { continue }
         if (Test-PrFieldText $d.Data) {
-            [Console]::Error.WriteLine("reconcile-board: skipped $($d.Collection)/$($d.Id): its pr field is text, not a PR number ('$([string]$d.Data.pr)').")
+            [Console]::Error.WriteLine("reconcile-board: skipped $($d.Collection)/$($d.Id): its pr field is text, not a PR number.")
             continue
         }
         if ([int]$d.Data.pr -notin $known) { [void]$wanted.Add([int]$d.Data.pr) }
@@ -276,7 +276,7 @@ function Get-BoardFacts($Docs, [string]$Repo, [string]$MainRoot, [datetime]$Now,
         try { $state = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable } catch { $state = $null }
         $issueNumber = 0
         if ($state -isnot [hashtable] -or -not [int]::TryParse([string]$state['issue'], [ref]$issueNumber) -or $issueNumber -le 0) {
-            [Console]::Error.WriteLine("reconcile-board: skipped the open-audit state file $file (unreadable JSON or no positive issue number).")
+            [Console]::Error.WriteLine("reconcile-board: skipped the open-audit state file $(Split-Path -Leaf $file) (unreadable JSON or no positive issue number).")
             continue
         }
         $state['issue'] = $issueNumber

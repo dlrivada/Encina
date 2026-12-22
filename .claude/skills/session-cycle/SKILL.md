@@ -43,7 +43,7 @@ A prompt generator is planned as a later addition (#5170); it does not exist yet
 
 ## 2. During the session
 
-- Board check (#5477): export the board (`tools/ai/board/README.md`, "The export"), then run `pwsh -NoProfile -File tools/ai/board/check-board.ps1 -ExportDir <export> -SessionStartUtc <session start>` at the start, after every change of the board that you report as complete, and at the close (section 4). Refresh each `STALE` tab, export again and rerun. Say "the board is up to date" only with exit code 0, and quote the output.
+- Board check (#5477): export the board (`tools/ai/board/README.md`, "The export"), then run `pwsh -NoProfile -File tools/ai/board/check-board.ps1 -ExportDir <export> -SessionStartUtc <session start>` at the start, after every change of the board that you report as complete, and at the close (section 4). Refresh each `STALE` tab, export again and rerun. Say "the board is up to date" only with exit code 0, and quote the output. Never paste this output into a pull request or an issue: it is board data.
 - One issue, one worker, one worktree under `.claude/worktrees/<name>` (`worker-brief` skill). Keep `artifacts/issues/*.md` follow-up drafts until the orchestrator opens them: the reaper keeps a worktree that holds any.
 - Merge through the `pr-cycle` skill; its section 4 removes the worktree of the PR it just merged by hand.
 

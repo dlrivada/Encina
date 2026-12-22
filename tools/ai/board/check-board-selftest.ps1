@@ -156,6 +156,27 @@ $drift
     Assert-That (Test-StaleTab (Get-Stale $d) 'prio' 'is in the future') 'timestamps: prio.json dated in the future is STALE'
     $d = New-Export 'x-offset' { param($x) Edit-Doc $x 'assess/quality.json' { param($doc) $doc.updatedUtc = '2026-01-10T10:00:00+01:00' } }
     Assert-That ((Get-Stale $d).Count -eq 0) 'timestamps: an explicit offset (+01:00) is read correctly'
+    $d = New-Export 'x-empty-nd' { param($x) [IO.File]::WriteAllText((Join-Path $x 'needs-decision.json'), '', [Text.UTF8Encoding]::new($false)) }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'decisions' 'needs-decision.json is missing or unreadable') 'case 5: an empty (0-byte) needs-decision.json is unreadable, not an empty list'
+    $d = New-Export 'x-tabs-empty' { param($x) [IO.File]::WriteAllText((Join-Path $x 'tabs.json'), '{}', [Text.UTF8Encoding]::new($false)) }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'export' 'exactly the keys assess, dash and stats') 'expected tabs: tabs.json as {} is STALE'
+    $d = New-Export 'x-tabs-typo' { param($x) Save-Doc $x 'tabs.json' @{ assess = @('week', 'quality'); dahs = @('coverage'); stats = @('week') } }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'export' 'exactly the keys assess, dash and stats') 'expected tabs: a misspelled key in tabs.json is STALE'
+    $d = New-Export 'x-tabs-notlist' { param($x) Save-Doc $x 'tabs.json' @{ assess = 'week'; dash = @('coverage'); stats = @('week') } }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'export' 'exactly the keys assess, dash and stats') 'expected tabs: a key that is not a list is STALE'
+    # Privacy: no value of an assessment (text, issue, front, gate) is ever printed.
+    $d = New-Export 'x-private-values' {
+        param($x)
+        Save-Doc $x 'assess/quality.json' @{ updatedUtc = '2026-01-10T09:00:00Z'; actions = @(
+                @{ key = 'p1'; text = 'PRIVATETEXT'; issue = 'PRIVATEISSUE'; wait = 'PRIVATEWAIT' },
+                @{ key = 'p2'; text = 'PRIVATETEXT'; issue = 103; front = 'PRIVATEFRONT' },
+                @{ key = 'p3'; text = 'PRIVATETEXT'; issue = 104; gate = 'PRIVATEGATE' },
+                @{ key = 'p4'; text = 'PRIVATETEXT'; issue = 'PRIVATEISSUE'; discarded = 'PRIVATEREASON' },
+                @{ key = 'p5'; text = 'PRIVATETEXT'; issue = 103; wait = 'PRIVATEWAIT' }) }
+    }
+    $rPriv2 = Invoke-BoardCheck $d $start (Join-Path $d 'versions.json') $stub 'o/r'
+    $privOut = (Format-BoardCheck $rPriv2) -join "`n"
+    Assert-That (@($rPriv2 | Where-Object { $_.Tab -eq 'assess/quality' -and -not $_.Ok }).Count -eq 1 -and $privOut -notmatch 'PRIVATE' -and $privOut -match 'action 1 \[p1\]' -and $privOut -match 'action 5 \[p5\]') 'privacy: the issue, front, gate, discard and wait values of an action never appear in the output'
     # Privacy: the text of an assessment is never printed.
     $d = New-Export 'x-private' { param($x) Edit-Doc $x 'assess/quality.json' { param($doc) $doc.actions[0].Remove('wait'); $doc.actions[0].text = 'PRIVATEMARKER text of the assessment' } }
     $rPriv = Invoke-BoardCheck $d $start (Join-Path $d 'versions.json') $stub 'o/r'
@@ -179,22 +200,22 @@ $drift
     $d = New-Export 'c2-ok-front' { param($x) Edit-Doc $x 'assess/quality.json' { param($doc) $doc.actions[0].Remove('wait'); $doc.actions[0].front = '200' } }
     Assert-That ((Get-Stale $d).Count -eq 0) 'case 2: an issue with a running front (a flow front here) is attended'
     $d = New-Export 'c2-front' { param($x) Edit-Doc $x 'work/100.json' { param($doc) $doc.status = 'merged' } }
-    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/week' "front '100'.*not a running lane") 'case 2: a front that is no longer running is STALE'
+    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/week' 'a front whose status is.*not a running lane') 'case 2: a front that is no longer running is STALE'
     $d = New-Export 'c2-blocked' { param($x) Edit-Doc $x 'work/100.json' { param($doc) $doc.status = 'blocked' } }
-    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/week' "front '100'.*not a running lane") 'case 2: a blocked card is not a running front (an allowlist of running statuses, not a denylist)'
+    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/week' 'a front whose status is.*not a running lane') 'case 2: a blocked card is not a running front (an allowlist of running statuses, not a denylist)'
     $d = New-Export 'c2-nostatus' { param($x) Edit-Doc $x 'work/100.json' { param($doc) $doc.Remove('status') } }
-    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/week' "front '100'.*not a running lane") 'case 2: a front with no status is STALE'
+    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/week' 'a front whose status is.*not a running lane') 'case 2: a front with no status is STALE'
     $d = New-Export 'c2-same-id' { param($x) Edit-Doc $x 'work/100.json' { param($doc) $doc.status = 'merged' }; Save-Doc $x 'flow/100.json' @{ issue = 100; lane = 'urgent'; status = 'in-progress'; updatedUtc = '2026-01-10T09:00:00Z' } }
     Assert-That ((Get-Stale $d).Count -eq 0) 'case 2: a merged work card does not hide a running flow front with the same id'
     $d = New-Export 'c2-gate' { param($x) Edit-Doc $x 'gates/g1.json' { param($doc) $doc.status = 'decided' } }
-    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/week' "gate 'g1'.*not an open or paused decision") 'case 2: a gate that is neither open nor paused is STALE'
+    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/week' 'a gate that is not an open or paused decision') 'case 2: a gate that is neither open nor paused is STALE'
     $d = New-Export 'c2-paused' { param($x) Edit-Doc $x 'gates/g1.json' { param($doc) $doc.status = 'paused' } }
     Assert-That (@((Get-Stale $d) | Where-Object { $_.Tab -eq 'assess/week' }).Count -eq 0) 'case 2: a paused gate is a pending decision an action may point at'
     # Point 5: an owner is usually a lane, and two things may go without an issue: the front main-session and a gate.
     $d = New-Export 'c2-lane' { param($x) Edit-Doc $x 'assess/quality.json' { param($doc) $doc.actions[0].Remove('wait'); $doc.actions[0].front = 'pilot' } }
     Assert-That ((Get-Stale $d).Count -eq 0) 'case 2: an issue with a running lane as its front is attended'
     $d = New-Export 'c2-lane-unknown' { param($x) Edit-Doc $x 'assess/quality.json' { param($doc) $doc.actions[0].Remove('wait'); $doc.actions[0].front = 'nowhere' } }
-    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/quality' "front 'nowhere', which is not") 'case 2: a front that is no card, no lane and not main-session is STALE'
+    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/quality' 'a front that is no work card') 'case 2: a front that is no card, no lane and not main-session is STALE'
     $d = New-Export 'c2-main-session' { param($x) Edit-Doc $x 'assess/quality.json' { param($doc) $doc.actions[0].Remove('wait'); $doc.actions[0].Remove('issue'); $doc.actions[0].front = 'main-session' } }
     Assert-That ((Get-Stale $d).Count -eq 0) 'case 2: the front main-session needs no issue'
     $d = New-Export 'c2-gate-no-issue' { param($x) Edit-Doc $x 'assess/quality.json' { param($doc) $doc.actions[0].Remove('wait'); $doc.actions[0].Remove('issue'); $doc.actions[0].gate = 'g1' } }
@@ -207,11 +228,11 @@ $drift
 
     # ---- case 3: closed issue
     $d = New-Export 'c3' { param($x) Edit-Doc $x 'assess/quality.json' { param($doc) $doc.actions[0].issue = 103 } }
-    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/quality' 'issue #103, which is closed') 'case 3: a recommendation whose issue is closed is STALE'
+    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/quality' 'an issue that is closed') 'case 3: a recommendation whose issue is closed is STALE'
 
     # ---- case 4: repeated three times with no change in the issue
     $d = New-Export 'c4' { param($x) Save-Doc $x 'assess-history/week/h0.json' @{ updatedUtc = '2026-01-07T09:00:00Z'; actions = @(@{ key = 'a1'; text = 'Raise the threshold of the example gate'; issue = 101 }) } }
-    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/week' 'in 3 assessments and issue #101 has not changed') 'case 4: a recommendation in three assessments with an unchanged issue is STALE'
+    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/week' 'in 3 assessments and its issue has not changed') 'case 4: a recommendation in three assessments with an unchanged issue is STALE'
     $d = New-Export 'c4-moved' {
         param($x)
         Save-Doc $x 'assess-history/week/h0.json' @{ updatedUtc = '2026-01-07T09:00:00Z'; actions = @(@{ key = 'a1'; text = 'Raise the threshold of the example gate'; issue = 101 }) }

@@ -123,7 +123,9 @@ function Invoke-BoardCheck([string]$Dir, [datetime]$SessionStart, [string]$Versi
     # export never reads as OK. The gates and prio tabs are always expected.
     $tabsDoc = Read-JsonFile (Join-Path $Dir 'tabs.json')
     $expect = @{ assess = [System.Collections.Generic.SortedSet[string]]::new(); dash = [System.Collections.Generic.SortedSet[string]]::new(); stats = [System.Collections.Generic.SortedSet[string]]::new() }
+    $tabsShapeOk = $tabsDoc -is [System.Collections.IDictionary] -and $tabsDoc.Count -eq 3 -and @('assess', 'dash', 'stats' | Where-Object { $tabsDoc.Contains($_) -and $tabsDoc[$_] -is [System.Collections.IList] }).Count -eq 3
     if ($tabsDoc -isnot [System.Collections.IDictionary]) { Add-Reason 'export' 'tabs.json is missing or unreadable: the expected tabs are unknown (the orchestrator writes it: assess, dash, stats name lists)' }
+    elseif (-not $tabsShapeOk) { Add-Reason 'export' 'tabs.json must have exactly the keys assess, dash and stats, each a list of names: the expected tabs are unknown' }
     else { foreach ($kind in $expect.Keys) { foreach ($n in @($tabsDoc[$kind])) { if ($n) { [void]$expect[$kind].Add([string]$n) } } } }
     foreach ($n in $assess.Keys) { [void]$expect['assess'].Add($n) }
     foreach ($n in $dash.Keys) { [void]$expect['dash'].Add($n) }
@@ -234,8 +236,9 @@ function Invoke-BoardCheck([string]$Dir, [datetime]$SessionStart, [string]$Versi
                 'issue' {
                     $num = [string]$a.issue -replace '^#', ''
                     $fact = $issues[$num]
-                    if (-not $fact) { Add-Reason $tab "$label points at issue #$num, which is not in issues.json (unverified)"; break }
-                    if ([string]$fact.state -ne 'open') { Add-Reason $tab "$label points at issue #$num, which is $($fact.state): done and off the board, or closed too early"; break }
+                    # The values of an action (issue, front, gate) are never printed: the label (position and key) is enough.
+                    if (-not $fact) { Add-Reason $tab "$label points at an issue that is not in issues.json (unverified)"; break }
+                    if ([string]$fact.state -ne 'open') { Add-Reason $tab "$label points at an issue that is $($fact.state): done and off the board, or closed too early"; break }
                     # case 4
                     $key = Get-ActionKey $a
                     $times = @($seen | Where-Object { $_.At -and ($_.Keys -contains $key) } | Sort-Object { $_.At } -Descending)
@@ -243,7 +246,7 @@ function Invoke-BoardCheck([string]$Dir, [datetime]$SessionStart, [string]$Versi
                         $oldest = $times[2].At
                         $changed = ConvertTo-UtcOrNull $fact.updatedUtc
                         if ($null -eq $changed -or $changed -le $oldest) {
-                            Add-Reason $tab "$label is in $($times.Count) assessments and issue #$num has not changed since $(Format-Utc $oldest): raise it to the maintainer or change its priority"
+                            Add-Reason $tab "$label is in $($times.Count) assessments and its issue has not changed since $(Format-Utc $oldest): raise it to the maintainer or change its priority"
                         }
                     }
                 }
@@ -253,14 +256,14 @@ function Invoke-BoardCheck([string]$Dir, [datetime]$SessionStart, [string]$Versi
                     # Work cards and flow fronts can share an id: either one with a permitted running status is a valid front.
                     $cards = @(@(if ($work.Contains($f)) { @{ Coll = 'work'; Doc = $work[$f] } }) + @(if ($flow.Contains($f)) { @{ Coll = 'flow'; Doc = $flow[$f] } }) | Where-Object { $_.Doc.Data })
                     if ($f -eq 'main-session' -or ($cards.Count -eq 0 -and $lanes.Contains($f))) { break }
-                    if ($cards.Count -eq 0) { Add-Reason $tab "$label points at front '$f', which is not work/$f, flow/$f, a running lane or main-session" }
+                    if ($cards.Count -eq 0) { Add-Reason $tab "$label points at a front that is no work card, no flow front, no running lane and not main-session" }
                     elseif (@($cards | Where-Object { [string]$_.Doc.Data.status -in $runningStatus[$_.Coll] }).Count -eq 0) {
-                        Add-Reason $tab "$label points at front '$f', whose status is $(($cards | ForEach-Object { "$($_.Coll)/$f '$($_.Doc.Data.status)'" }) -join ', '): not a running lane (permitted: work $($runningStatus['work'] -join '/'), flow $($runningStatus['flow'] -join '/'))"
+                        Add-Reason $tab "$label points at a front whose status is $(($cards | ForEach-Object { "$($_.Coll) '$($_.Doc.Data.status)'" }) -join ', '): not a running lane (permitted: work $($runningStatus['work'] -join '/'), flow $($runningStatus['flow'] -join '/'))"
                     }
                 }
                 'gate' {
                     $g = [string]$a.gate
-                    if ($g -notin $liveGateIds) { Add-Reason $tab "$label points at gate '$g', which is not an open or paused decision" }
+                    if ($g -notin $liveGateIds) { Add-Reason $tab "$label points at a gate that is not an open or paused decision" }
                 }
               }
             }
@@ -280,7 +283,11 @@ function Invoke-BoardCheck([string]$Dir, [datetime]$SessionStart, [string]$Versi
     $gateIssues = @($openGateIds | ForEach-Object { [string]$gates[$_].Data.issue -replace '^#', '' })
     $labelled = $null
     $ndPath = Join-Path $Dir 'needs-decision.json'
-    if (Test-Path -LiteralPath $ndPath) { try { $labelled = @(Get-Content -LiteralPath $ndPath -Raw | ConvertFrom-Json -AsHashtable) } catch { $labelled = $null } }
+    # An empty file is unreadable, not an empty list: [] is how "no issue carries the label" is written.
+    if (Test-Path -LiteralPath $ndPath) {
+        $ndText = Get-Content -LiteralPath $ndPath -Raw
+        if (-not [string]::IsNullOrWhiteSpace($ndText)) { try { $labelled = @($ndText | ConvertFrom-Json -AsHashtable) } catch { $labelled = $null } }
+    }
     if ($null -eq $labelled) { Add-Reason 'decisions' 'needs-decision.json is missing or unreadable: the open issues with the label are unknown' }
     else {
         # An entry is a number, "#n", or an object with a number member (what gh --json number prints); any other shape
