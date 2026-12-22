@@ -253,19 +253,38 @@ EncinaError
 
 The centralized `Encina.Validation.ValidationPipelineBehavior<TRequest, TResponse>` intercepts all requests:
 
-1. **Validate**: Calls `Validator.TryValidateObject` with `validateAllProperties: true` via `DataAnnotationsValidationProvider`
-2. **Enrich Context**: Passes correlation ID, user ID, tenant ID to validation context
+1. **Validate**: `DataAnnotationsValidationProvider` validates the whole request graph (see below), calling `Validator.TryValidateObject` with `validateAllProperties: true` on each object it inspects
+2. **Enrich Context**: Passes correlation ID, user ID, tenant ID to every validation context
 3. **Aggregate Failures**: Collects all validation errors
-4. **Short-Circuit**: If validation fails, returns `Left<EncinaError>` with `ValidationException`
+4. **Short-Circuit**: If validation fails, returns `Left<EncinaError>` with the `EncinaErrorCodes.ValidationFailed` code
 5. **Continue**: If validation passes, calls the next pipeline step (handler)
 
 > **Note**: Data Annotations uses the shared `ValidationPipelineBehavior` from `Encina.Validation` through the Orchestrator pattern. The `DataAnnotationsValidationProvider` implements `IValidationProvider` to integrate Data Annotations with the centralized behavior.
 
+### What Is Validated
+
+- **The whole graph**: nested objects, collection elements and dictionary values are validated, and `IValidatableObject` runs on nested objects too. Only public readable instance properties are followed; indexers are skipped.
+- **Collections of simple values**: a collection whose element type cannot carry rules (strings, enums, primitives and other .NET value types except tuples, key/value pairs and value types that are themselves collections, as in `byte[]`) is not enumerated.
+- **Tuples**: the items of a `Tuple` or `ValueTuple` are validated like collection elements, with the item position in the member path (`Value[1].Quantity`). LanguageExt `Map` and `HashMap` enumerate their entries as tuples, so a value has a path such as `Value[0][1].Quantity`.
+- **LanguageExt and Newtonsoft collections**: below the request, a collection such as `Seq<T>` is validated through its elements only; its own properties are not inspected.
+- **`IValidatableObject` order**: `Validate` runs when the object's property and type attributes pass. Constructor-parameter rules are applied after it, so for a positional record `Validate` can run even if a parameter rule fails.
+- **Positional records**: attributes on constructor parameters apply to the property of the same name:
+
+  ```csharp
+  public record CreateUser([Required][EmailAddress] string Email) : ICommand<UserId>;
+  ```
+
+- **Error member paths**: nested failures are reported as `Lines[1].Quantity`. A dictionary value is identified by its position (`Map[0].Quantity`), not by its key.
+- **Reference cycles**: an object reached twice is validated once.
+- **Depth limit**: fixed at 32 levels (the request is level 0; each property value or element adds one). A deeper graph fails validation. There is no option to change it. Once the limit is reported the walk stops, so no further objects are visited and their errors are not listed. A getter that returns a new instance of its own type on every read (a computed property such as `Money Negated`) makes the chain endless, so such a request is rejected with the depth error.
+- **Unreadable members**: a getter or enumerator that throws produces a validation error naming the member, without the exception message. When a getter throws, the attributes and `IValidatableObject` of the object that has it are not run.
+- **Framework types**: types in the `System.*` and `Microsoft.*` namespaces below the request are not inspected as objects; their collections are still enumerated, except collections of simple values.
+
 ## Performance
 
 - **Zero External Dependencies** - no additional NuGet packages required
-- **Zero Allocation** when validation passes (fast path)
-- **Reflection-based** - slower than FluentValidation's compiled expressions, but minimal overhead
+- **Graph walk allocates** - also when validation passes; the cost grows with the graph, and a large collection is walked element by element, unless it is a collection of simple values
+- **Reflection-based** - slower than FluentValidation's compiled expressions; the property list of each type is cached
 - **Transient Lifetime** - behavior instance created per request (stateless)
 
 ## Integration with ASP.NET Core
