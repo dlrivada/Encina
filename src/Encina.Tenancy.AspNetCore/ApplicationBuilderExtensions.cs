@@ -25,10 +25,11 @@ public static class ApplicationBuilderExtensions
     /// </para>
     /// <para>
     /// A flow that outlives the request reads no context, so work that must keep the tenant captures
-    /// the tenant id. Without <c>UseEncinaContext()</c>, it can also run under <c>RunAsServiceAsync</c>
-    /// with <c>IdentityScopeOptions(TenantId: ...)</c> (refused when forked from an authenticated
-    /// user's request), and a later middleware that sets a freshly built
-    /// <c>RequestContext.CreateAnonymousAt</c> context gets <see cref="InvalidOperationException"/>.
+    /// the tenant id, or runs under <c>RunAsServiceAsync</c> with <c>IdentityScopeOptions(TenantId: ...)</c>.
+    /// The refusal of a service identity in work forked from a user's request exists only after
+    /// <c>UseEncinaContext()</c>. Without it there is no such guard: <c>RunAsServiceAsync</c> succeeds
+    /// even in an authenticated user's request (issue #5492), and a later middleware that sets a freshly
+    /// built <c>RequestContext.CreateAnonymousAt</c> context gets <see cref="InvalidOperationException"/>.
     /// </para>
     /// <para>
     /// The middleware resolves tenant identifiers using the configured resolver chain and sets the

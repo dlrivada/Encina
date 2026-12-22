@@ -361,6 +361,31 @@ public sealed class TenantResolutionMiddlewareTests
     }
 
     [Fact]
+    public async Task InvokeAsync_NextThrows_TheScopeStillEnds()
+    {
+        var accessor = new RequestContextAccessor();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<IRequestContext?>? captured = null;
+        var middleware = CreateMiddleware(resolvers: [ResolverOf("tenant-abc")], next: _ =>
+        {
+            accessor.RequestContext.ShouldNotBeNull().TenantId.ShouldBe("tenant-abc");
+            captured = Task.Run(async () =>
+            {
+                await release.Task;
+                return accessor.RequestContext;
+            });
+            throw new InvalidOperationException("next failed");
+        });
+
+        var thrown = await Should.ThrowAsync<InvalidOperationException>(
+            () => middleware.InvokeAsync(CreateHttpContext(), accessor, TimeProvider.System));
+        release.SetResult();
+
+        thrown.Message.ShouldBe("next failed");
+        (await captured.ShouldNotBeNull()).ShouldBeNull();
+    }
+
+    [Fact]
     public async Task InvokeAsync_NoTenantOrConnectionRequest_OpensNoScope()
     {
         var scopes = Substitute.For<IInternalRequestContextScopeFactory>();
