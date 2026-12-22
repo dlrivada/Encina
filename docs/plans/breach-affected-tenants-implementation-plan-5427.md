@@ -49,6 +49,7 @@ Classes follow the decision register of #5427 (31 choices) as screened by the ad
 | S12 (D25) | No provider matrix; integration tests on Marten and PostgreSQL | Settled | AGENTS.md sections 3 and 5 | adversarial-reviewer pending |
 | S13 (D26, D27) | No module work (the module is the request's, #5324 D2) and no cache work (#5413 removes the cache) | Settled | #5324 D2 (same comment as S1); #5358 register D17 | adversarial-reviewer pending |
 | S14 (D28, D29) | Unit, guard, contract and integration tests, no property tests, justification files for load and benchmark; PublicAPI lines, XML docs, README, changelog fragment `changelog.d/5427-breach-affected-tenants.added.md` | Settled | AGENTS.md sections 8, 9 and 11 | adversarial-reviewer pending |
+| S16 (late naming) | A tenantless breach whose rule named no tenant can get its affected tenants from the platform operator after detection, without being assigned to one of them. The mechanism lives here (PR-4: event `BreachAffectedTenantsAdded`, `BreachAggregate.AddAffectedTenants`, the writer of PR-3 creating the linked records, an internal method of the recorder); the operator-facing method `AddAffectedTenantsAsync(breachId, tenantIds, reason)` lives in the #5426 operator service (its PR-3 with the assignment, after PR-4 here), because only that plan owns the permission, the reason and the write-ahead audit entry. It reaches only null-tenant breaches (#5426 S6), tenant ids are normalized as #5358 D5, and the deadline stays the original detection | Settled | Maintainer decision on #5426 Q2 (https://github.com/dlrivada/Encina/issues/5426#issuecomment-7950563814: "the plan has to say how the operator names those tenants after the detection"); #5426 S1 to S3 (permission, reason, audit) and S6 | adversarial-reviewer pending |
 | S15 (D30, D31) | Pull requests of at most 15 files and 1500 lines, briefed after #5413, #5414 and #5358 PR 2 | Settled | AGENTS.md section 11; #5414 body ("Order: after #5413") | adversarial-reviewer pending |
 
 ### Settled choices with their options (S3 to S5 and S10; each holds under every option of Q1)
@@ -140,29 +141,29 @@ Facts read on `main`: the pipeline passes `nature`, `severity`, `detectedByRule`
 |---|---|---|
 | Member and events (D6, D9) | `AffectedTenantIds` (A) or `AffectedTenantId` (D) on `PotentialBreach` and on `BreachDetected` only (a detection-time fact; the other six events do not repeat it); the read model holds the ids | Same member; the owner's `BreachDetected` carries the list, the linked record's `BreachDetected` carries `LinkedFromBreachId` and the owner's tenant is not on it (M1) |
 | Query surface (D14) | A new method `GetBreachesAffectingTenantAsync`; `GetBreachesByTenantAsync` stays strict (#5358 D18 and D19) | Nothing new: tenant B reads its linked record with the existing methods |
-| 72-hour clock (D12) | One clock, the owner's `DetectedAtUtc` | The linked record keeps the original detection time for the deadline (the conservative reading: no tenant is told a later deadline) and stores `LinkedAtUtc`, the moment B was informed, as evidence of the Art. 33(2) delay; reading the clock from the linked moment (EDPB Guidelines 9/2022, recalled, not opened here: verify before the plan states it) changes one argument of the writer and is a data protection officer's reading |
+| 72-hour clock (D12) | One clock, the owner's `DetectedAtUtc` | Decided: the linked record's deadline counts from the original detection time, and `LinkedAtUtc`, the moment B was informed, is stored as evidence |
 | Trigger of the linked records (found in the code) | Not applicable | (a) A handler of `BreachDetected`: rejected, it never runs in Block mode and in Warn mode only under one registration order, so B would hear of nothing in the strict mode (fail-open for B). (b) **The recording service creates the linked records itself** after the owner create succeeds: independent of the mode and the order; cost: two or more saves, no atomicity. (c) A publish from the breach behavior: ties the linked records to the pipeline and duplicates the publisher. Option (b) is the plan's working assumption; (a) is possible only if the maintainer also accepts B3 limited to Warn mode with a documented registration order, which Q1 does not recommend |
-| Linked-record consistency (D11) | Not applicable | The owner stream is saved first, so a crash never loses the owner record; a missing linked record is repaired by an idempotent replay or by the reconciliation follow-up issue, never by a compensating step (AGENTS.md section 3, Art. 33(5)); atomic creation would need a new `Encina.Marten` capability, another issue |
+| Linked-record consistency (D11) | Not applicable | The owner stream is saved first, so a crash never loses the owner record; nothing replays a failed linked create (the pipeline discards the `Left`, #2390, and a retried request gets a new owner id), so the real repair is the separate reconciliation issue the maintainer decided on, never a compensating step (AGENTS.md section 3, Art. 33(5)); atomic creation would need a new `Encina.Marten` capability, another issue |
 | Idempotency (M5) | Not applicable | The linked stream id is a deterministic Guid of the owner breach id and the tenant; `CreateAsync` on an existing id returns a `Left` with `marten.stream_already_exists` (`MartenAggregateRepository.cs` lines 314-318, `ErrorCategory.AlreadyExists`): the writer maps exactly that code to success and returns every other `Left`; a test covers the mapping (the issue's "N/A" for idempotency does not hold) |
 | Failure (M4) | The record is one `RecordBreachAsync` and keeps #2390's discarded `Left` | The writer returns the `Left` of a failed linked create (code, never the message) and logs it by code, so the failure is visible even though the pipeline discards it (#2390, its own issue); it never reports success. A reconciliation of owner breaches without linked records is a follow-up issue |
 | Null-owner record (D19) | A null-owner record is not readable by B (see cost) | The owner record is null-tenant and #5426 serves it; the linked records are tenant-owned, so there is no conflict |
 | Warnings (D20) | One warning in the owner's context; B is not warned | Each linked record is an ordinary tenant breach, so #5358 D16 (publish in that tenant's context, after #5353) applies |
 | Duplicates and own tenant (D17), bound (D18) | List only (A): duplicates collapse ordinally (#5358 D5); the caller's own tenant is kept | List only (B): duplicates collapse; the caller's own tenant is dropped (it would create a record duplicating the owner's); one tenant (C): both rules are moot |
 | Bound (D18, list options) | A fixed internal constant of 500; above it the breach is never refused (that would lose it, against #5324 D5 and Art. 33(5)): the list is cut, and the cut and the original count are logged by code | Same |
-| M1: fields copied to a linked record | None: B reads the owner's record | `Nature`, `Severity`, the rule name, the description, the original detection time and `LinkedFromBreachId`, the Art. 33(3) set; **not** the owner's tenant id, `DetectedByUserId` or phased reports. Whether B may learn the caller's tenant id is a sub-point of Q1 (a tenant id can name a practice, #2972 D21); the default is no |
-| M2: does the owner see the affected ids | Yes: B reads them from the record | No: the owner's read model exposes only the count; the ids stay in the event stream (audit trail) and in the writer's input |
+| M1: fields copied to a linked record | None: B reads the owner's record | `Nature`, `Severity`, the rule name, the description, the original detection time and `LinkedFromBreachId`, the Art. 33(3) set; **not** the owner's tenant id, `DetectedByUserId` or phased reports. Decided: an affected tenant does not learn which tenant caused the breach |
+| M2: does the owner see the affected ids | Yes: B reads them from the record | Decided: the owner sees how many tenants are affected, not which; the read model exposes only the count and the ids stay in the event stream (audit trail) and in the writer's input |
 | M3: the affected tenant is not checked to exist | A typo makes a record nobody reads | A typo makes an orphan linked record nobody reads, which loses the breach for the real tenant; there is no tenant registry in the package, so the plan documents it and logs the count (the same sub-choice as #5426 D28) |
 
-#### Chosen Option: B, B3 with a list (recommended, pending the maintainer)
+#### Chosen Option: B, B3 with a list (decided by the maintainer on 2026-12-22: https://github.com/dlrivada/Encina/issues/5427#issuecomment-7950504863)
 
 #### Rationale
 
-The deadline, closure and authority notification are per controller; B3 keeps each tenant's lifecycle isolated and conflicts with neither #5358 nor #5426. The cost of B3 is more records and a failure path; the cost of B2 is two sibling issues reopened and no route for B in the null-owner case. Class: Dilemma.
+Decided; the options above stay as the record of what was weighed. The deadline, closure and authority notification are per controller; B3 keeps each tenant's lifecycle isolated and conflicts with neither #5358 nor #5426. The cost of B3 is more records and a failure path; the cost of B2 is two sibling issues reopened and no route for B in the null-owner case. Class: Dilemma.
 </details>
 
 ## Implementation Phases
 
-Working assumption: option B of Q1. PR-1 the model, PR-2 the internal pipeline path and the observability, PR-3 the linked records, PR-4 documentation. If the maintainer answers A or D (B2), PR-3 is replaced by a read surface (`GetBreachesAffectingTenantAsync` on the interface, a null-owner refusal and the amendments to #5358 and #5426) and the plan is revised before PR-1 is briefed; PR-1 and PR-2 do not depend on the model beyond the member name.
+Working assumption: option B of Q1. PR-1 the model, PR-2 the internal pipeline path and the observability, PR-3 the linked records, PR-4 the late naming of S16, PR-5 documentation. Q1 is decided (B3 with a list); the alternative options stay below only as the record of what was weighed, so the paragraph on A or D that follows no longer applies. If the maintainer answers A or D (B2), PR-3 is replaced by a read surface (`GetBreachesAffectingTenantAsync` on the interface, a null-owner refusal and the amendments to #5358 and #5426) and the plan is revised before PR-1 is briefed; PR-1 and PR-2 do not depend on the model beyond the member name.
 
 ### Phase 1: Model, events, aggregate, projection (PR-1)
 <details>
@@ -224,7 +225,26 @@ REFERENCE FILES: src/Encina.Marten/MartenAggregateRepository.cs, tests/Encina.In
 ```
 </details>
 
-### Phase 4: Documentation and finalization (PR-4)
+### Phase 4: Naming the affected tenants after detection (PR-4, S16)
+<details>
+<summary>Tasks</summary>
+
+1. `Events/BreachNotificationEvents.cs`: `BreachAffectedTenantsAdded` (breach id, the normalized list, `OccurredAtUtc`, module id); `Aggregates/BreachAggregate.cs`: `AddAffectedTenants` (only on a breach whose `TenantId` is null, any other state refused by the aggregate); `ReadModels/BreachProjection.cs` and `BreachReadModel.cs`: the count grows, no ids (M2).
+2. `Services/IBreachDetectionRecorder.cs` gains `AddAffectedTenantsAsync(Guid breachId, IReadOnlyList<string> tenantIds, CancellationToken)`: it loads the breach, refuses a tenant-owned one with `breach.not_found`, appends the event, then calls the writer of PR-3 with the original detection time. It is `internal`: the only caller is the operator service of #5426 (same package), after its gate; no public method crosses tenants (S3). Log messages and counter outcome in 53450-53499; `PublicAPI.Unshipped.txt` and the manifest.
+3. Tests: aggregate, projection and service unit tests, and the integration test (a null-tenant breach, two tenants named later, each reads its linked record, a tenant-owned breach is refused).
+</details>
+<details>
+<summary>Prompt for AI Agents — Phase 4</summary>
+
+```text
+CONTEXT: Encina #5427, plan docs/plans/breach-affected-tenants-implementation-plan-5427.md, Phase 4 (PR-4). PR-3 is merged. The public operator method lives in #5426 (its PR-3), not here.
+TASK: Add BreachAffectedTenantsAdded, BreachAggregate.AddAffectedTenants, the projection change and the internal recorder method that reuses the PR-3 writer.
+KEY RULES: only null-tenant breaches; internal only; the deadline stays the original detection; counts only on the read model and in logs; the Left of a linked create is returned and logged by code; guard tests only in tests/Encina.GuardTests.
+REFERENCE FILES: src/Encina.Compliance.BreachNotification/Services/BreachLinkedRecordWriter.cs, Aggregates/BreachAggregate.cs
+```
+</details>
+
+### Phase 5: Documentation and finalization (PR-5)
 <details>
 <summary>Tasks</summary>
 
@@ -233,10 +253,10 @@ REFERENCE FILES: src/Encina.Marten/MartenAggregateRepository.cs, tests/Encina.In
 3. Verification: `dotnet build --configuration Release` with 0 warnings, `dotnet test` of the four flags, per-flag measurement and the CRAP table.
 </details>
 <details>
-<summary>Prompt for AI Agents — Phase 4</summary>
+<summary>Prompt for AI Agents — Phase 5</summary>
 
 ```text
-CONTEXT: Encina #5427, plan docs/plans/breach-affected-tenants-implementation-plan-5427.md, Phase 4 (PR-4, after PR-3 merges).
+CONTEXT: Encina #5427, plan docs/plans/breach-affected-tenants-implementation-plan-5427.md, Phase 5 (PR-5, after PR-4 merges).
 TASK: Document the affected tenants and add the two justification files.
 KEY RULES: follow .claude/skills/encina-docs/SKILL.md; English only; every identifier exists in src/; no hand-typed coverage figures; justification format of AGENTS.md section 9.
 REFERENCE FILES: src/Encina.Compliance.BreachNotification/README.md, docs/features/breach-notification.md
@@ -303,7 +323,7 @@ Proposed targets for the files of this plan:
 | Event ID registration (ranges, registry, test map, core PublicAPI) | 4 | PR-2 |
 | `PublicAPI.Unshipped.txt`, manifest, changelog fragment | 3 | PublicAPI and manifest edited in PR-1 to PR-3 |
 | Tests (unit, registration, guard, integration) | 11 | PR-1 to PR-3 |
-| Documentation and justifications | 5 | PR-4 |
+| Documentation and justifications | 5 | PR-5 |
 
 ### Pull Request Split
 
@@ -317,7 +337,8 @@ New types: `AffectedTenantScope`, `IBreachDetectionRecorder`, `BreachLinkedRecor
 | PR-1 | `src/Encina.Compliance.BreachNotification/Model/PotentialBreach.cs`, `src/Encina.Compliance.BreachNotification/Events/BreachNotificationEvents.cs`, `src/Encina.Compliance.BreachNotification/Aggregates/BreachAggregate.cs`, `src/Encina.Compliance.BreachNotification/ReadModels/BreachReadModel.cs`, `src/Encina.Compliance.BreachNotification/ReadModels/BreachProjection.cs`, `src/Encina.Compliance.BreachNotification/Services/AffectedTenantScope.cs`, `src/Encina.Compliance.BreachNotification/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Compliance.BreachNotification.json`, `tests/Encina.UnitTests/Compliance/BreachNotification/BreachAggregateTests.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/BreachProjectionTests.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/AffectedTenantScopeTests.cs`, `tests/Encina.GuardTests/Compliance/BreachNotification/AffectedTenantScopeGuardTests.cs`, `tests/Encina.GuardTests/Compliance/BreachNotification/BreachAggregateGuardTests.cs` | 900 |
 | PR-2 | `src/Encina.Compliance.BreachNotification/Services/IBreachDetectionRecorder.cs`, `src/Encina.Compliance.BreachNotification/Services/DefaultBreachNotificationService.cs`, `src/Encina.Compliance.BreachNotification/BreachDetectionPipelineBehavior.cs`, `src/Encina.Compliance.BreachNotification/ServiceCollectionExtensions.cs`, `src/Encina.Compliance.BreachNotification/Diagnostics/BreachNotificationLogMessages.cs`, `src/Encina.Compliance.BreachNotification/Diagnostics/BreachNotificationDiagnostics.cs`, `src/Encina/Diagnostics/EventIdRanges.cs`, `src/Encina/PublicAPI.Unshipped.txt`, `docs/engineering/eventid-block-registry.md`, `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs`, `.github/coverage-manifest/Encina.Compliance.BreachNotification.json`, `tests/Encina.UnitTests/Compliance/BreachNotification/BreachDetectionPipelineBehaviorTests.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/DefaultBreachNotificationServiceTests.cs` | 700 |
 | PR-3 (option B or C of Q1) | `src/Encina.Compliance.BreachNotification/Services/BreachLinkedRecordWriter.cs`, `src/Encina.Compliance.BreachNotification/Services/DefaultBreachNotificationService.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/DefaultBreachNotificationServiceTests.cs`, `src/Encina.Compliance.BreachNotification/ServiceCollectionExtensions.cs`, `src/Encina.Compliance.BreachNotification/BreachNotificationErrors.cs`, `src/Encina.Compliance.BreachNotification/Diagnostics/BreachNotificationLogMessages.cs`, `src/Encina.Compliance.BreachNotification/Diagnostics/BreachNotificationDiagnostics.cs`, `src/Encina.Compliance.BreachNotification/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Compliance.BreachNotification.json`, `tests/Encina.UnitTests/Compliance/BreachNotification/BreachLinkedRecordWriterTests.cs`, `tests/Encina.GuardTests/Compliance/BreachNotification/BreachLinkedRecordWriterGuardTests.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/BreachAffectedTenantRegistrationTests.cs`, `tests/Encina.IntegrationTests/Compliance/BreachNotification/BreachAffectedTenantIntegrationTests.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/BreachNotificationErrorsTests.cs` | 1100 |
-| PR-4 | `src/Encina.Compliance.BreachNotification/README.md`, `docs/features/breach-notification.md`, `tests/Encina.LoadTests/Compliance/BreachNotification/BreachAffectedTenants.md`, `tests/Encina.BenchmarkTests/Compliance/BreachNotification/BreachAffectedTenants.md`, `changelog.d/5427-breach-affected-tenants.added.md` | 350 |
+| PR-4 (S16) | `src/Encina.Compliance.BreachNotification/Events/BreachNotificationEvents.cs`, `src/Encina.Compliance.BreachNotification/Aggregates/BreachAggregate.cs`, `src/Encina.Compliance.BreachNotification/ReadModels/BreachProjection.cs`, `src/Encina.Compliance.BreachNotification/ReadModels/BreachReadModel.cs`, `src/Encina.Compliance.BreachNotification/Services/IBreachDetectionRecorder.cs`, `src/Encina.Compliance.BreachNotification/Services/DefaultBreachNotificationService.cs`, `src/Encina.Compliance.BreachNotification/Diagnostics/BreachNotificationLogMessages.cs`, `src/Encina.Compliance.BreachNotification/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Compliance.BreachNotification.json`, `tests/Encina.UnitTests/Compliance/BreachNotification/BreachAggregateTests.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/BreachProjectionTests.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/DefaultBreachNotificationServiceTests.cs`, `tests/Encina.IntegrationTests/Compliance/BreachNotification/BreachAffectedTenantIntegrationTests.cs` | 800 |
+| PR-5 | `src/Encina.Compliance.BreachNotification/README.md`, `docs/features/breach-notification.md`, `tests/Encina.LoadTests/Compliance/BreachNotification/BreachAffectedTenants.md`, `tests/Encina.BenchmarkTests/Compliance/BreachNotification/BreachAffectedTenants.md`, `changelog.d/5427-breach-affected-tenants.added.md` | 350 |
 
 ## Combined AI Agent Prompts
 
@@ -362,11 +383,24 @@ REFERENCE FILES: docs/plans/breach-affected-tenants-implementation-plan-5427.md,
 
 | Risk | Mitigation |
 |---|---|
-| A crash between the owner save and a linked create leaves B without its record | Owner-first order; idempotent replay; the `Left` is logged by code; reconciliation is a follow-up issue |
+| A crash or a failed create between the owner save and a linked create leaves B without its record | Owner-first order; the `Left` is returned and logged by code; nothing replays it (#2390, a retried request gets a new owner id), so the repair is the reconciliation issue (draft `artifacts/issues/breach-linked-record-reconciliation.md`) |
 | #2390 loses the owner record before any linked record exists | Its own issue; Phase 3's integration test seeds the owner stream directly |
 | A service that is not the default (a decorator or a custom one) cannot take the list (S4 fallback) | The breach is still recorded under the caller's tenant, never denied, and the pipeline logs a counts-only Warning by code that the affected tenants were not recorded; a test covers it |
 
 ## Next Steps
 
-1. Commit this plan, open its pull request and link it from #5427. Follow-up issue file to open if B3 is chosen: reconciliation of owner breaches that have no linked record (M4).
-2. When work starts, ask the maintainer Q1 together with #5426 Q2 and record the answer in `## Maintainer Decisions`. Brief PR-1 after #5413, #5414 and #5358 PR 2 merge.
+1. Commit this plan, open its pull request and link it from #5427. Issue drafts for the orchestrator (not opened): `artifacts/issues/breach-affected-tenants-pr1-model.md`, `-pr2-pipeline-path.md`, `-pr3-linked-records.md`, `-pr4-late-naming.md` and `breach-linked-record-reconciliation.md`.
+2. Brief PR-1 after #5413, #5414 and #5358 PR 2 merge; PR-4 and the operator method of #5426 (S16) after PR-3.
+
+## Maintainer Decisions
+
+### Q1. The record model of the affected tenant (2026-12-22)
+
+Decided by the maintainer in https://github.com/dlrivada/Encina/issues/5427#issuecomment-7950504863: **Option B, a linked record for each affected tenant, and one finding can name a list of tenants.**
+
+- The owner's record stays as it is; each affected tenant also gets its own record, linked to the owner's, with its own deadline, authority notification and closure; the recording service creates them right after it saves the owner's record.
+- The deadline of a linked record counts from the original detection time; the moment the tenant was informed is stored as evidence.
+- An affected tenant does not learn which tenant caused the breach; the owner sees how many tenants are affected, not which ones.
+- When a linked record cannot be created, the failure is returned and logged by code; a separate issue adds the reconciliation that completes the missing records.
+
+Related decision, same day, https://github.com/dlrivada/Encina/issues/5426#issuecomment-7950563814 (#5426 Q2 = A): a breach that affects several tenants is not assigned to one of them; each gets its linked record, and this plan says how the operator names those tenants after detection (S16).
