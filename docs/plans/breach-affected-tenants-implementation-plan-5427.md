@@ -1,0 +1,371 @@
+# Implementation Plan: Affected tenants of a detected breach (BreachNotification, Art. 33-34)
+
+> **Issue**: [#5427](https://github.com/dlrivada/Encina/issues/5427) (`[FEATURE]`, follow-up of the #5324 D5 decision of 2026-12-22)
+> **Type**: Feature
+> **Complexity**: Medium-High (4 pull requests under the recommended option, 0 new packages, ~42 files)
+> **Estimated Scope**: ~800 lines of production code + ~1,900 lines of tests + ~250 lines of documentation
+> **Prerequisites**: [#5413](https://github.com/dlrivada/Encina/issues/5413) and [#5414](https://github.com/dlrivada/Encina/issues/5414) merged; the strict matching of #5358 PR 2 (the owner check this plan must not widen)
+> **Body used**: the issue body corrected on 2026-12-22: the claim that B1 exposes the caller's user id and IP address is false on `main`, and B2 carries a cost against #5426 (both below)
+
+## Summary
+
+A user of tenant A runs a `[BreachMonitored]` request over data of tenant B and a rule detects it. `BreachDetectionPipelineBehavior` records the breach under `context.TenantId` (tenant A), so tenant B, the party whose data is exposed and who owns the 72-hour clock of GDPR Art. 33(1) (Art. 33(2): a processor tells the controller without undue delay), never learns of it. This plan lets a detection rule name the affected tenants, records them next to the caller's tenant, and gives each affected tenant what the one open question decides. Scope is Spain and the EU (SPEC-002: GDPR Art. 33 and 34).
+
+**Provider category: none of the database, cache, transport or lock matrices apply.** The module is event sourced: `DefaultBreachNotificationService` takes `IAggregateRepository<BreachAggregate>` and `IReadModelRepository<BreachReadModel>` (Marten on PostgreSQL). AGENTS.md section 3 says event-sourced compliance modules have no InMemory stores and are tested on Marten/PostgreSQL through Testcontainers, and section 5 excludes event sourcing (Marten) from the 10-provider rule. No ADO.NET, Dapper, EF Core or MongoDB code is touched, so there is no SQL, store factory or per-provider test.
+
+**Affected packages**: `Encina.Compliance.BreachNotification` (all code). `Encina.Compliance.NIS2` (`DefaultNIS2IncidentHandler.cs`) is not changed: the public `RecordBreachAsync` signature stays as it is (S4).
+
+### What is in the code today (read on `origin/main` `dd2d15820`)
+
+| Item | Location | State |
+|---|---|---|
+| Tenant of a breach | `BreachDetectionPipelineBehavior.cs` (`tenantId` from `context.TenantId`, empty counts as none), `Aggregates/BreachAggregate.cs` `Detect`, `Events/BreachNotificationEvents.cs` `BreachDetected(... TenantId, ModuleId)` | One tenant, the caller's; every later event repeats it |
+| What a rule can say | `Model/PotentialBreach.cs` (`DetectionRuleName`, `Severity`, `Description`, `SecurityEvent`, `DetectedAtUtc`, `RecommendedActions`); `Model/SecurityEvent.cs` has `Metadata` (line 99) but no tenant | A rule has no typed way to name another tenant |
+| How the pipeline records | `RecordBreachesAsync` calls `IBreachNotificationService.RecordBreachAsync(... tenantId, ct)` and **discards the `Left`** (#2390) | A failed record is lost silently; this plan does not fix it (M4 below) |
+| Persistence | `Services/DefaultBreachNotificationService.cs` (internal, `TryAddScoped`); `IAggregateRepository` offers `LoadAsync`, `SaveAsync`, `CreateAsync` for one aggregate, no multi-stream save; `ReadModels/BreachProjection.cs` copies `TenantId` | One stream per breach |
+| Domain events | `EventPublishingPipelineBehavior` publishes them after a command succeeds (`Encina.Marten`); `INotificationHandler<T>.Handle` returns `Either` and the first `Left` stops the propagation | A handler of `BreachDetected` is possible; Phase 3 verifies it runs for a record made inside a monitored request |
+
+### Alignment with the siblings (no overlap)
+
+- **#5358 / #5413 / #5414**: #5414 refuses a `RecordBreachAsync` whose `tenantId` contradicts the ambient tenant (#5358 D20); the affected tenant therefore never travels in that argument (S3, S4). Files overlap (`BreachNotificationErrors.cs`, `BreachNotificationLogMessages.cs`, `ServiceCollectionExtensions.cs`, the manifest): each PR here is briefed after the previous sibling merges and re-reads the open siblings' file lists.
+- **#5426** (operator path, PR #5450): its Q2 (assigning a null-tenant breach to a tenant) is asked **together with Q1 here**. "Tenantless" means the owner `TenantId` is null in both plans. The EventId slot of #5426 is 53400-53449; this plan takes 53450-53499.
+- **#5324** (D5 decided: a request without a tenant records a null-tenant breach and no error): its sense is not changed; Q1 only decides who else can reach such a record. **#5356** (tenant of a forwarded NIS2 breach) stays its own issue (S12). **#2390** (discarded `Left`) stays its own issue. **#813** (8792-8794), **#1964** (8795-8799), **#5353**, **#4007 SC-5**: untouched.
+
+## Design Choices
+
+Classes follow the decision register of #5427 (31 choices) as screened by the adversarial reviewer on 2026-12-22: after grouping, **one** real question remains (Q1: the record model of D8 grouped with D7). D1, D2, D5, D10, D13, D15, D16, D21, D22, D24 to D31 are Settled or Trivial with an opened citation; D3, D4, D6, D9, D11, D12, D14, D17 to D20 and D23 are derived from Q1 and are described per option inside it; B1 (the affected tenant changes the shared record) is not offered. No Dilemma is decided here. **Every Settled choice holds under every option of Q1**: they decide who may write, that a third tenant sees nothing and what is logged, never which record model applies. The Settled rows are open to the maintainer's veto.
+
+### Settled and Trivial choices
+
+| Id | Choice | Class | Settled by | Verified |
+|---|---|---|---|---|
+| S1 (D1) | `TenantId` stays the caller's tenant; the affected tenants are a separate member next to it | Settled | Maintainer comment of 2026-12-22 on #5324 (https://github.com/dlrivada/Encina/issues/5324#issuecomment-7948109193); SPEC-002 REQ-061 | adversarial-reviewer pending |
+| S2 (D2) | The member is optional; empty means not known and behaviour is as today | Settled | AGENTS.md section 1 (pay-for-what-you-use); acceptance criterion 3 of #5427 | adversarial-reviewer pending |
+| S6 (D10) | The persisted shape of `BreachDetected` changes in place, with no upcaster and no migration | Settled | AGENTS.md sections 1 and 3 (no compatibility layers); ADR-046 (a tenant key is put into persisted shapes before 1.0) | adversarial-reviewer pending |
+| S7 (D13, D15, D16) | Matching is ordinal, `null` and empty equal; blank entries are dropped; a tenant that is neither owner nor affected gets `breach.not_found`, as for an unknown id | Settled | #5358 register D1, D5 and D22 (https://github.com/dlrivada/Encina/issues/5358#issuecomment-7947208570); `ProcessorAgreementTenantScope.cs` lines 99-115 | adversarial-reviewer pending |
+| S8 (D21) | One Warning when a breach crosses tenants, counts only, no tenant id, no `EncinaError.Message`; it fires only after the breach Warning already fired | Settled | Issue text ("without personal data"); #2972 D21 (a tenant id can name a practice or a person); AGENTS.md section 3; sibling convention (`BreachDetectionPipelineBehavior.cs` line 194) | adversarial-reviewer pending |
+| S9 (D23) | The span carries the boolean `breach.cross_tenant` and the metric the count of affected tenants as a dimension-free value; never ids | Settled | S8 (same principle); issue text "when an affected tenant differs" | adversarial-reviewer pending |
+| S11 (D24) | Mechanism only: the four built-in rules and `DefaultNIS2IncidentHandler` stay unchanged | Settled | Affected Packages of the issue; AGENTS.md section 11; #5356 D1 = (c) (NIS2 gets its own caller-side tenant); a built-in rule has no lookup to know the owner | adversarial-reviewer pending |
+| S12 (D25) | No provider matrix; integration tests on Marten and PostgreSQL | Settled | AGENTS.md sections 3 and 5 | adversarial-reviewer pending |
+| S13 (D26, D27) | No module work (the module is the request's, #5324 D2) and no cache work (#5413 removes the cache) | Settled | #5324 D2 (same comment as S1); #5358 register D17 | adversarial-reviewer pending |
+| S14 (D28, D29) | Unit, guard, contract and integration tests, no property tests, justification files for load and benchmark; PublicAPI lines, XML docs, README, changelog fragment `changelog.d/5427-breach-affected-tenants.added.md` | Settled | AGENTS.md sections 8, 9 and 11 | adversarial-reviewer pending |
+| S15 (D30, D31) | Pull requests of at most 15 files and 1500 lines, briefed after #5413, #5414 and #5358 PR 2 | Settled | AGENTS.md section 11; #5414 body ("Order: after #5413") | adversarial-reviewer pending |
+
+### Settled choices with their options (S3 to S5 and S10; each holds under every option of Q1)
+
+<details>
+<summary><strong>S3 (D5). Who may name another tenant as affected</strong></summary>
+
+#### Options Considered
+| Option | Pros | Cons |
+|---|---|---|
+| A: any caller of the service | Smallest | A tenant-A user who can reach the service fills tenant B's view with false records or triggers B's notifications: the write #5414 refuses |
+| B: only trusted code (pipeline and rules) | Keeps #5414's refusal meaningful; needs no new permission | The operator route waits for the permission seam of #3748 D3, absent from `src/` |
+| C: accept from anyone, mark the claim unverified | B hears even an unverified claim | A spoofed record is accepted into B: fail-open; a status field on the record |
+
+#### Chosen Option: B
+#### Rationale
+No tenant user can feed the value, so a record that names B cannot be forged by A. Class: Settled. Settled by: #5358 D20 and #5414 (a caller cannot write under another tenant); #5358 D14 and #2972-D22 (https://github.com/dlrivada/Encina/issues/2972#issuecomment-6633607162, no public cross-tenant path); AGENTS.md section 3 and SPEC-002 DEC-006 (fail closed). Verified: adversarial-reviewer pending.
+</details>
+
+<details>
+<summary><strong>S4 (D3). How the affected tenants enter the service</strong></summary>
+
+#### Options Considered
+| Option | Pros | Cons |
+|---|---|---|
+| A: a new optional parameter of `RecordBreachAsync` | Smallest diff | A public path any caller can use (against S3); an omitted argument is not reported by the compiler (#5356) |
+| B: a new overload | Source callers keep working | A compatibility layer (AGENTS.md section 3) and a public path |
+| C: one request object | Room for more fields | Larger breaking change and still a public path |
+| D: an internal path used only by the pipeline | No public cross-tenant path; the public signature, `DefaultNIS2IncidentHandler` and every test double stay unchanged | One internal interface |
+
+#### Chosen Option: D (`IBreachDetectionRecorder`, implemented by the service and used by the pipeline when the service implements it)
+#### Rationale
+Follows S3; the same shape as the internal marker of #5358 D14. Class: Settled. Settled by: S3; AGENTS.md section 3 (no compatibility layers). Verified: adversarial-reviewer pending.
+</details>
+
+<details>
+<summary><strong>S5 (D4). Who states the affected tenants</strong></summary>
+
+#### Options Considered
+| Option | Pros | Cons |
+|---|---|---|
+| A: the detection rule, through `PotentialBreach` | Only the rule can tell whose data matched; a trusted producer can pass a value in `SecurityEvent.Metadata` (line 99) | A rule with no lookup cannot know it |
+| B: the `SecurityEvent` factory, from request properties | Every rule inherits it | `Detection/SecurityEventFactory.cs` lines 80-85 copy request properties by reflection, which a tenant user controls: it reopens S3 |
+| C: a declaration on the request or `[BreachMonitored]` | Natural for a bulk export | Same trust problem as B |
+
+#### Chosen Option: A
+#### Rationale
+Only code can be trusted. Class: Settled. Settled by: S3. Verified: adversarial-reviewer pending.
+</details>
+
+<details>
+<summary><strong>S10 (D22). EventIds of the new messages</strong></summary>
+
+#### Options Considered
+| Option | Pros | Cons |
+|---|---|---|
+| A: free ids 8737-8739 of the package range | Close semantic match | Only three ids, shared with five sibling claimants, and the range moves with #4007 SC-5 |
+| B: the tail 8792-8799 | None | All of it is claimed (#813, #1964, #5353) |
+| C: a new slot in the 10000+ zone, 53450-53499 | Room for the cluster; no collision with 53400-53449 of #5426 | A new registered range, registry row and `AssemblyRanges` entry |
+
+#### Chosen Option: C
+#### Rationale
+New blocks are born only in the 10000+ zone and ids are packed from the first free one; the orchestrator may re-pick the slot at briefing. Class: Settled. Settled by: AGENTS.md section 7; registry read: Security and compliance is claimed up to 53449 by plans 4997, 5147 and 5426. Verified: adversarial-reviewer pending.
+</details>
+
+### Dilemma
+
+<details>
+<summary><strong>Q1. The record model of the affected tenant, with how many tenants one finding names (D8 grouped with D7; asked together with #5426 Q2)</strong></summary>
+
+When a breach crosses tenants, does the affected tenant get its **own linked record** (B3: each tenant is a controller with its own clock, authority notification and closure) or **read one record owned by the caller's tenant** (B2: one controller, one clock)? And does one finding name one tenant or a list? The code cannot tell which deployment applies: B3 is right when tenant B is a separate controller (Art. 33(1) and 33(2)); B2 is right on a single-controller platform where B3 would mean N authority notifications and N clocks for one breach. Whether B is a controller or a processor is a legal fact of the deployment.
+
+Facts read on `main`: the pipeline passes `nature`, `severity`, `detectedByRule`, `estimatedAffectedSubjects: 0`, a generic description and `tenantId`; no `detectedByUserId`, no IP address, and `SecurityEvent` is not stored. What a non-owner would read is the request type name and source text in `Nature` and `Description`, the owner tenant id, `DetectedByUserId` (set only by manual callers) and the `SubmittedByUserId` of phased reports (`ReadModels/BreachReadModel.cs`). The deadline query returns breaches with `ReportedToDPAAtUtc == null` and a status other than `Closed` (`DefaultBreachNotificationService.cs` lines 485-488): one shared record means a report or a close by one party silences the warning of the other (the bug class of #5358), which is why B1 is not offered.
+
+#### Options Considered
+
+| Option | Record model | Pros | Cons |
+|---|---|---|---|
+| A: B2 with a list | One record owned by the caller's tenant; each affected tenant reads it; only the owner changes it | One clock, one authority notification, no linked-record consistency; wins on a single-controller platform | Cost against the siblings (below); an affected tenant that is passive in the owner cannot act; B reads the owner's wording |
+| B: B3 with a list | The owner record plus one linked record per affected tenant, created by a handler of `BreachDetected` | Isolation: each controller has its own deadline, authority and closure (Art. 33(1)); no sibling criterion changes; wins when tenants are separate controllers | More records; needs idempotency and a failure path (M4, M5); one breach can mean N notifications |
+| C: B3, one tenant per finding | As B; a rule returns one finding per affected tenant | Simplest member and tests | A bulk export spanning N tenants records N owner breaches and N detection rows |
+| D: B2, one tenant per finding | As A, one tenant per finding | Smallest member | The costs of A and the cardinality of C |
+
+**Cost of B2 (options A and D), stated inside the question.** It amends #5358 acceptance criterion 2 (`GetBreachAsync` would return a non-owner's record) and criterion 3 (list queries return only the ambient tenant's breaches; a new query is needed), and it conflicts with #5426: its criterion 3 ("never returns or changes a breach that has a tenant") makes "or a platform operator changes it" undeliverable, so B2 reduces to "only the caller's tenant changes it"; with a null caller tenant (the case #5324 D5 = (a) creates) B2 would let B read a null-tenant breach against #5426 criterion 4 and #5358 D22. The only way to keep both is that a null-owner record is never readable by an affected tenant, which then leaves B without any path in exactly that case. B3 conflicts with neither: the owner record stays tenantless or tenant-owned and #5426 serves it, the linked records are tenant-owned. Choosing B2 is therefore a decision that also reopens #5358 and #5426; it does not change the sense of the maintainer's #5324 D5.
+
+#### What each option leads to (derived choices, not separate questions)
+
+| Subject | A and D (B2) | B and C (B3) |
+|---|---|---|
+| Member and events (D6, D9) | `AffectedTenantIds` (A) or `AffectedTenantId` (D) on `PotentialBreach` and on `BreachDetected` only (a detection-time fact; the other six events do not repeat it); the read model holds the ids | Same member; the owner's `BreachDetected` carries the list, the linked record's `BreachDetected` carries `LinkedFromBreachId` and the owner's tenant is not on it (M1) |
+| Query surface (D14) | A new method `GetBreachesAffectingTenantAsync`; `GetBreachesByTenantAsync` stays strict (#5358 D18 and D19) | Nothing new: tenant B reads its linked record with the existing methods |
+| 72-hour clock (D12) | One clock, the owner's `DetectedAtUtc` | The linked record keeps the original detection time for the deadline (the conservative reading: no tenant is told a later deadline) and stores `LinkedAtUtc`, the moment B was informed, as evidence of the Art. 33(2) delay; reading the clock from the linked moment (EDPB Guidelines 9/2022, recalled, not opened here: verify before the plan states it) changes one argument of the handler and is a data protection officer's reading |
+| Linked-record consistency (D11) | Not applicable | A handler of `BreachDetected` (Phase 3), never sequential creates with a compensating step (a crash would lose a breach, AGENTS.md section 3, Art. 33(5)); atomic creation would need a new `Encina.Marten` capability, another issue |
+| Idempotency (M5) | Not applicable | The linked stream id is a deterministic Guid of the owner breach id and the tenant; a `CreateAsync` on an existing id is a success, so a replayed or retried handler creates nothing twice (the issue's "N/A" for idempotency does not hold) |
+| Failure (M4) | The record is one `RecordBreachAsync` and keeps #2390's discarded `Left` | The handler returns the `Left` of a failed linked create (code, never the message) so the publish fails visibly; it never reports success. The owner record itself stays exposed to #2390; a reconciliation of owner breaches without linked records is a follow-up issue |
+| Null-owner record (D19) | A null-owner record is not readable by B (see cost) | The owner record is null-tenant and #5426 serves it; the linked records are tenant-owned, so there is no conflict |
+| Warnings (D20) | One warning in the owner's context; B is not warned | Each linked record is an ordinary tenant breach, so #5358 D16 (publish in that tenant's context, after #5353) applies |
+| Duplicates and own tenant (D17), bound (D18) | List only (A): duplicates collapse ordinally (#5358 D5); the caller's own tenant is kept | List only (B): duplicates collapse; the caller's own tenant is dropped (it would create a record duplicating the owner's); one tenant (C): both rules are moot |
+| Bound (D18, list options) | A fixed internal constant of 500; above it the breach is never refused (that would lose it, against #5324 D5 and Art. 33(5)): the list is cut, and the cut and the original count are logged by code | Same |
+| M1: fields copied to a linked record | None: B reads the owner's record | `Nature`, `Severity`, the rule name, the description, the original detection time and `LinkedFromBreachId`, the Art. 33(3) set; **not** the owner's tenant id, `DetectedByUserId` or phased reports. Whether B may learn the caller's tenant id is a sub-point of Q1 (a tenant id can name a practice, #2972 D21); the default is no |
+| M2: does the owner see the affected ids | Yes: B reads them from the record | No: the owner's read model exposes only the count; the ids stay in the event stream (audit trail) and in the handler's input |
+| M3: the affected tenant is not checked to exist | A typo makes a record nobody reads | A typo makes an orphan linked record nobody reads, which loses the breach for the real tenant; there is no tenant registry in the package, so the plan documents it and logs the count (the same sub-choice as #5426 D28) |
+
+#### Chosen Option: B, B3 with a list (recommended, pending the maintainer)
+
+#### Rationale
+
+The deadline, closure and authority notification are per controller; B3 keeps each tenant's lifecycle isolated and conflicts with neither #5358 nor #5426. The cost of B3 is more records and a failure path; the cost of B2 is two sibling issues reopened and no route for B in the null-owner case. Class: Dilemma.
+</details>
+
+## Implementation Phases
+
+Working assumption: option B of Q1. PR-1 the model, PR-2 the internal pipeline path and the observability, PR-3 the linked records, PR-4 documentation. If the maintainer answers A or D (B2), PR-3 is replaced by a read surface (`GetBreachesAffectingTenantAsync` on the interface, a null-owner refusal and the amendments to #5358 and #5426) and the plan is revised before PR-1 is briefed; PR-1 and PR-2 do not depend on the model beyond the member name.
+
+### Phase 1: Model, events, aggregate, projection (PR-1)
+<details>
+<summary>Tasks</summary>
+
+1. `Model/PotentialBreach.cs`: `IReadOnlyList<string>? AffectedTenantIds { get; init; }` (S2: optional, empty means not known; XML docs name S5: the rule is the only writer).
+2. `Services/AffectedTenantScope.cs` (`internal static`): `Normalize(IReadOnlyList<string>? ids, string? ownerTenantId)` returns the ordinal distinct, non-blank list without the owner tenant, cut at the constant 500 (S7, Q1 derived rows); `LinkedId(Guid ownerBreachId, string tenantId)` returns the deterministic Guid (SHA-256 of the two inputs, first 16 bytes).
+3. `Events/BreachNotificationEvents.cs`: `BreachDetected` gains `IReadOnlyList<string>? AffectedTenantIds`, `Guid? LinkedFromBreachId`, `DateTimeOffset? OriginalDetectedAtUtc` (S6: in place, no upcaster).
+4. `Aggregates/BreachAggregate.cs`: `Detect(..., affectedTenantIds)` and `DetectLinked(...)` (deadline from `OriginalDetectedAtUtc`, `DetectedAtUtc` is the link moment); `ReadModels/BreachReadModel.cs` and `ReadModels/BreachProjection.cs`: `AffectedTenantCount` (no ids on the read model, M2), `LinkedFromBreachId`, `OriginalDetectedAtUtc`.
+5. Tests: aggregate and projection unit tests (both shapes, deadline from the original time), `AffectedTenantScopeTests.cs` (dedupe, blank, owner dropped, cut, deterministic id), guard tests for the scope and for the aggregate.
+</details>
+<details>
+<summary>Prompt for AI Agents — Phase 1</summary>
+
+```text
+CONTEXT: Encina #5427, plan docs/plans/breach-affected-tenants-implementation-plan-5427.md, Phase 1 (PR-1). #5413 and #5414 are on main.
+TASK: Add PotentialBreach.AffectedTenantIds, AffectedTenantScope, the BreachDetected fields, BreachAggregate.Detect/DetectLinked and the read model and projection fields.
+KEY RULES: no upcaster; no tenant ids on the read model; ordinal matching; the owner tenant is dropped from the list; no public cross-tenant method; real aggregate and projection in tests; guard tests only in tests/Encina.GuardTests; CRAP check of AGENTS.md section 9.
+REFERENCE FILES: src/Encina.Compliance.BreachNotification/Aggregates/BreachAggregate.cs, ReadModels/BreachProjection.cs, src/Encina.Compliance.ProcessorAgreements (ProcessorAgreementTenantScope.cs)
+```
+</details>
+
+### Phase 2: The internal pipeline path, log messages, diagnostics (PR-2)
+<details>
+<summary>Tasks</summary>
+
+1. `Services/IBreachDetectionRecorder.cs` (`internal interface`): `RecordDetectedAsync(PotentialBreach, string requestTypeName, string? tenantId, CancellationToken)` returning `ValueTask<Either<EncinaError, Guid>>`. `DefaultBreachNotificationService` implements it next to `IBreachNotificationService`, passing the normalized list to `BreachAggregate.Detect`; `ServiceCollectionExtensions.cs` registers the same scoped instance for both (`TryAdd`, either order).
+2. `BreachDetectionPipelineBehavior.cs`: `RecordBreachesAsync` uses the recorder when `_breachService` implements it, else the old call with no affected tenants (a test double of the public interface keeps compiling: `tests/Encina.LoadTests/.../BreachNotificationLoadTests.cs` line 544 and the NIS2 tests are unchanged). When the breach names affected tenants it logs the Warning of S8; the `Left` is still discarded (#2390, its own issue).
+3. `Diagnostics/BreachNotificationLogMessages.cs`: ids from 53450 (cross-tenant Warning with counts, list cut, linked-record outcome in Phase 3); `Diagnostics/BreachNotificationDiagnostics.cs`: tag `breach.cross_tenant` on the record span and a count (S9). `src/Encina/Diagnostics/EventIdRanges.cs` (`ComplianceBreachNotificationAffectedTenants = (53450, 53499)`), `src/Encina/PublicAPI.Unshipped.txt`, the registry row, the `AssemblyRanges` entry of `EncinaEventIdAllocationTests.cs`.
+4. Tests: pipeline unit tests (affected tenants reach the recorder; a double of the public interface still records; two breaches in one request; empty list as today), service unit tests; `dotnet build` of the LoadTests and NIS2 test projects proves they still compile.
+</details>
+<details>
+<summary>Prompt for AI Agents — Phase 2</summary>
+
+```text
+CONTEXT: Encina #5427, plan docs/plans/breach-affected-tenants-implementation-plan-5427.md, Phase 2 (PR-2). PR-1 is merged.
+TASK: Add the internal IBreachDetectionRecorder, wire the pipeline to it, add the log messages 53450-53499, the tag and count, and register the EventId range.
+KEY RULES: the public IBreachNotificationService is not changed; no tenant id or EncinaError.Message in logs; ids packed from 53450; range registered in EventIdRanges.cs, the registry and AssemblyRanges first; both registration orders; real service in tests with substituted repositories.
+REFERENCE FILES: src/Encina.Compliance.BreachNotification/BreachDetectionPipelineBehavior.cs, Services/DefaultBreachNotificationService.cs, docs/engineering/eventid-block-registry.md
+```
+</details>
+
+### Phase 3: Linked records and the PostgreSQL proof (PR-3, option B or C)
+<details>
+<summary>Tasks</summary>
+
+1. `Services/BreachLinkedRecordHandler.cs` (`INotificationHandler<BreachDetected>`, `internal sealed`): for each id of the event's `AffectedTenantIds` it creates `BreachAggregate.DetectLinked` with the stream id `AffectedTenantScope.LinkedId(breachId, tenant)`, tenant B as `TenantId`, the M1 fields only, `TimeProvider` for `LinkedAtUtc`. A create on an existing id is a success (M5); any other `Left` is returned with its code and logged by code only (M4); it ignores events that carry `LinkedFromBreachId` (no cascade). Before relying on it, Phase 3 verifies that the notification is published for a record made inside a monitored request (`EventPublishingPipelineBehavior`, `CommittedEventCollector`); if it is not, stop and report: the handler would never run.
+2. `ServiceCollectionExtensions.cs`: registers the handler with `TryAddEnumerable`; `BreachNotificationErrors.cs` (a `breach.linked_record_failed` code), log messages and counter dimension (outcome only).
+3. Tests: handler unit tests (one record per tenant, replay creates nothing, a failing repository returns the `Left`, an event with `LinkedFromBreachId` is ignored, fake clock), registration test with `ValidateOnBuild` and `ValidateScopes`, `BreachAffectedTenantIntegrationTests.cs` (two tenants plus a third on Marten/PostgreSQL through the shared collection fixture: B reads its linked record by the existing methods, the third tenant gets `breach.not_found`, the owner's read model shows the count and no ids, replay is idempotent, projections included).
+</details>
+<details>
+<summary>Prompt for AI Agents — Phase 3</summary>
+
+```text
+CONTEXT: Encina #5427, plan docs/plans/breach-affected-tenants-implementation-plan-5427.md, Phase 3 (PR-3). PR-1 and PR-2 are merged and the maintainer answered Q1 with B3.
+TASK: Add BreachLinkedRecordHandler, its registration, the error code and log messages, and prove it on PostgreSQL.
+KEY RULES: verify first that BreachDetected is published for a pipeline-recorded breach; a Left is returned, never swallowed; deterministic stream id; the owner's tenant id, user ids and phased reports are never copied; integration tests use the shared Marten collection fixture and ClearAllDataAsync; guard tests only in tests/Encina.GuardTests.
+REFERENCE FILES: src/Encina/Abstractions/INotificationHandler.cs, src/Encina.Marten/EventPublishingPipelineBehavior.cs, tests/Encina.IntegrationTests/Compliance/BreachNotification/BreachDetectionPipelineTenantIntegrationTests.cs
+```
+</details>
+
+### Phase 4: Documentation and finalization (PR-4)
+<details>
+<summary>Tasks</summary>
+
+1. `src/Encina.Compliance.BreachNotification/README.md` and `docs/features/breach-notification.md` (by `docs-writer`): how a rule names affected tenants, what the owner and the affected tenant read, the clock, the orphan-tenant note (M3), the Spain and EU scope; no hand-typed coverage figures.
+2. Load and benchmark justification files (AGENTS.md section 9 format): the path adds a handful of stream creates per detection, neither concurrent nor hot. Changelog fragment `changelog.d/5427-breach-affected-tenants.added.md` (by `mechanical-fixer`). No ADR under B3; an ADR on the cross-tenant visibility model if the maintainer chooses B2 (AGENTS.md section 8). No ROADMAP change.
+3. Verification: `dotnet build --configuration Release` with 0 warnings, `dotnet test` of the four flags, per-flag measurement and the CRAP table.
+</details>
+<details>
+<summary>Prompt for AI Agents — Phase 4</summary>
+
+```text
+CONTEXT: Encina #5427, plan docs/plans/breach-affected-tenants-implementation-plan-5427.md, Phase 4 (PR-4, after PR-3 merges).
+TASK: Document the affected tenants and add the two justification files.
+KEY RULES: follow .claude/skills/encina-docs/SKILL.md; English only; every identifier exists in src/; no hand-typed coverage figures; justification format of AGENTS.md section 9.
+REFERENCE FILES: src/Encina.Compliance.BreachNotification/README.md, docs/features/breach-notification.md
+```
+</details>
+
+## Research
+
+### Relevant Standards & Specifications
+
+| Standard | Relevance |
+|---|---|
+| GDPR Art. 33(1), 33(2), 33(3), 33(5), Art. 34 | 72 hours from awareness; the processor tells the controller; the content a controller needs (nature, contact point, consequences, measures, the M1 field set); documentation; communication to data subjects |
+| SPEC-002 DEC-006, REQ-061 | Compliance gates fail closed; persisted records carry the tenant id of the request |
+| ADR-046, ADR-050, ADR-018, ADR-021 | Tenant key in persisted shapes before 1.0; modules and required audit; cross-cutting check; EventIds |
+
+### Existing Encina Infrastructure to Leverage
+
+| Component | Location | Usage |
+|---|---|---|
+| `BreachAggregate`, `BreachProjection`, `BreachReadModel` | `src/Encina.Compliance.BreachNotification/` | Owner and linked records |
+| `IAggregateRepository<BreachAggregate>` | `src/Encina.Marten/` | One stream per record; `CreateAsync` on an existing id gives the idempotency |
+| `INotificationHandler<T>`, `EventPublishingPipelineBehavior` | `src/Encina/Abstractions/`, `src/Encina.Marten/` | The handler of `BreachDetected` |
+| `BreachNotificationDiagnostics`, `BreachNotificationLogMessages`, `BreachNotificationErrors` | `src/Encina.Compliance.BreachNotification/` | Tag, count, ids, code |
+
+### Event ID Allocation
+
+| Package | Range | Notes |
+|---------|-------|-------|
+| `Encina.Compliance.BreachNotification` (affected tenants) | 53450-53499 | S10; claimed up to 53449 by plans 4997 (53300-53349), 5147 (53350-53399) and 5426 (53400-53449); `git branch -r --list "origin/docs/*"` shows docs/plan-5426 as the only sibling plan branch; the registry reserves up to 52349; 8700-8799 is untouched |
+
+EventId range: 53450-53499
+
+### Coverage targets
+
+Current targets `Encina.Compliance.BreachNotification`: unit 70, guard 20, contract 15, property 15, integration 67
+
+Current targets `cov:Encina.Compliance.BreachNotification/BreachDetectionPipelineBehavior.cs`: unit 100, guard 17, contract 33, integration 67
+
+Current targets `cov:Encina.Compliance.BreachNotification/Services/DefaultBreachNotificationService.cs`: unit 93, guard 3
+
+Manifest precedents: `BreachNotificationErrors.cs` (unit 100), `Diagnostics/BreachNotificationLogMessages.cs` (unit 0, no executable lines). No target is lowered; property is 0 for every new file (no complex logic, S14).
+
+Proposed targets for the files of this plan:
+
+| File | unit | guard | contract | integration | Justification |
+|---|---:|---:|---:|---:|---|
+| `Services/AffectedTenantScope.cs` | 100 | 50 | 0 | 40 | Every branch of the pure helper is unit-driven; guard reaches the null list; contract 0: internal type; integration reaches it through the handler |
+| `Services/BreachLinkedRecordHandler.cs` | 95 | 40 | 0 | 70 | Create, replay, failure and no-cascade branches are unit-driven; guard reaches the constructor and `Handle` arguments; contract 0: internal type; PostgreSQL drives the real streams |
+| `Services/IBreachDetectionRecorder.cs`, `Diagnostics/BreachNotificationLogMessages.cs` | 0 | 0 | 0 | 0 | An internal interface and source-generated delegates have no executable lines |
+| `Aggregates/BreachAggregate.cs` | 90 | 25 | 0 | 60 | `Detect` and `DetectLinked` branches are unit-driven; guard reaches the argument checks; contract 0: no public contract of its own |
+| `ReadModels/BreachProjection.cs`, `ReadModels/BreachReadModel.cs` | 90 | 0 | 0 | 60 | Copy of the new members is unit-driven; no guarded parameters; integration proves the real projection |
+| `Model/PotentialBreach.cs`, `Events/BreachNotificationEvents.cs` | 0 | 0 | 0 | 0 | Records with init properties: no executable lines worth a target; the members are exercised through the aggregate and the rules |
+| `BreachNotificationErrors.cs` | 100 | 0 | 0 | 0 | Unchanged target of 100; static factories with no parameters worth guarding |
+| `Diagnostics/BreachNotificationDiagnostics.cs` | 80 | 0 | 0 | 0 | Tag and count are unit-driven; no parameters to guard |
+| `BreachDetectionPipelineBehavior.cs`, `Services/DefaultBreachNotificationService.cs` | unchanged | unchanged | unchanged | unchanged | The targets above stay; the new branches are unit-driven |
+| `ServiceCollectionExtensions.cs` | 85 | 40 | 0 | 0 | DI tests build the provider in both orders; guard reaches the null checks; no contract surface |
+
+### Estimated File Count
+
+| Category | Files | Notes |
+|----------|------:|-------|
+| Production (member, scope, events, aggregate, read model, projection, recorder, service, pipeline, handler, errors, log messages, diagnostics, extensions) | 14 | PR-1 to PR-3 |
+| Event ID registration (ranges, registry, test map, core PublicAPI) | 4 | PR-2 |
+| `PublicAPI.Unshipped.txt`, manifest, changelog fragment | 3 | PublicAPI and manifest edited in PR-1 to PR-3 |
+| Tests (unit, registration, guard, integration) | 11 | PR-1 to PR-3 |
+| Documentation and justifications | 5 | PR-4 |
+
+### Pull Request Split
+
+New files: `src/Encina.Compliance.BreachNotification/Services/AffectedTenantScope.cs`, `src/Encina.Compliance.BreachNotification/Services/IBreachDetectionRecorder.cs`, `src/Encina.Compliance.BreachNotification/Services/BreachLinkedRecordHandler.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/AffectedTenantScopeTests.cs`, `tests/Encina.GuardTests/Compliance/BreachNotification/AffectedTenantScopeGuardTests.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/BreachLinkedRecordHandlerTests.cs`, `tests/Encina.GuardTests/Compliance/BreachNotification/BreachLinkedRecordHandlerGuardTests.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/BreachAffectedTenantRegistrationTests.cs`, `tests/Encina.IntegrationTests/Compliance/BreachNotification/BreachAffectedTenantIntegrationTests.cs`, `tests/Encina.LoadTests/Compliance/BreachNotification/BreachAffectedTenants.md`, `tests/Encina.BenchmarkTests/Compliance/BreachNotification/BreachAffectedTenants.md`, `changelog.d/5427-breach-affected-tenants.added.md`
+
+New types: `AffectedTenantScope`, `IBreachDetectionRecorder`, `BreachLinkedRecordHandler`
+
+| PR | Files | Lines |
+|----|-------|-------|
+| Plan | `docs/plans/breach-affected-tenants-implementation-plan-5427.md` | 375 |
+| PR-1 | `src/Encina.Compliance.BreachNotification/Model/PotentialBreach.cs`, `src/Encina.Compliance.BreachNotification/Events/BreachNotificationEvents.cs`, `src/Encina.Compliance.BreachNotification/Aggregates/BreachAggregate.cs`, `src/Encina.Compliance.BreachNotification/ReadModels/BreachReadModel.cs`, `src/Encina.Compliance.BreachNotification/ReadModels/BreachProjection.cs`, `src/Encina.Compliance.BreachNotification/Services/AffectedTenantScope.cs`, `src/Encina.Compliance.BreachNotification/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Compliance.BreachNotification.json`, `tests/Encina.UnitTests/Compliance/BreachNotification/BreachAggregateTests.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/BreachProjectionTests.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/AffectedTenantScopeTests.cs`, `tests/Encina.GuardTests/Compliance/BreachNotification/AffectedTenantScopeGuardTests.cs`, `tests/Encina.GuardTests/Compliance/BreachNotification/BreachAggregateGuardTests.cs` | 900 |
+| PR-2 | `src/Encina.Compliance.BreachNotification/Services/IBreachDetectionRecorder.cs`, `src/Encina.Compliance.BreachNotification/Services/DefaultBreachNotificationService.cs`, `src/Encina.Compliance.BreachNotification/BreachDetectionPipelineBehavior.cs`, `src/Encina.Compliance.BreachNotification/ServiceCollectionExtensions.cs`, `src/Encina.Compliance.BreachNotification/Diagnostics/BreachNotificationLogMessages.cs`, `src/Encina.Compliance.BreachNotification/Diagnostics/BreachNotificationDiagnostics.cs`, `src/Encina/Diagnostics/EventIdRanges.cs`, `src/Encina/PublicAPI.Unshipped.txt`, `docs/engineering/eventid-block-registry.md`, `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs`, `.github/coverage-manifest/Encina.Compliance.BreachNotification.json`, `tests/Encina.UnitTests/Compliance/BreachNotification/BreachDetectionPipelineBehaviorTests.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/DefaultBreachNotificationServiceTests.cs` | 700 |
+| PR-3 (option B or C of Q1) | `src/Encina.Compliance.BreachNotification/Services/BreachLinkedRecordHandler.cs`, `src/Encina.Compliance.BreachNotification/ServiceCollectionExtensions.cs`, `src/Encina.Compliance.BreachNotification/BreachNotificationErrors.cs`, `src/Encina.Compliance.BreachNotification/Diagnostics/BreachNotificationLogMessages.cs`, `src/Encina.Compliance.BreachNotification/Diagnostics/BreachNotificationDiagnostics.cs`, `src/Encina.Compliance.BreachNotification/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Compliance.BreachNotification.json`, `tests/Encina.UnitTests/Compliance/BreachNotification/BreachLinkedRecordHandlerTests.cs`, `tests/Encina.GuardTests/Compliance/BreachNotification/BreachLinkedRecordHandlerGuardTests.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/BreachAffectedTenantRegistrationTests.cs`, `tests/Encina.IntegrationTests/Compliance/BreachNotification/BreachAffectedTenantIntegrationTests.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/BreachNotificationErrorsTests.cs` | 1100 |
+| PR-4 | `src/Encina.Compliance.BreachNotification/README.md`, `docs/features/breach-notification.md`, `tests/Encina.LoadTests/Compliance/BreachNotification/BreachAffectedTenants.md`, `tests/Encina.BenchmarkTests/Compliance/BreachNotification/BreachAffectedTenants.md`, `changelog.d/5427-breach-affected-tenants.added.md` | 350 |
+
+## Combined AI Agent Prompts
+
+<details>
+<summary>Combined prompt for all phases</summary>
+
+```text
+PROJECT CONTEXT: Encina (pre-1.0, .NET 10, C# 14). Issue #5427: a detected breach names the tenants whose data is affected, next to the caller's tenant. Package src/Encina.Compliance.BreachNotification (Marten on PostgreSQL only; no 10-provider matrix).
+IMPLEMENTATION OVERVIEW: (1) PotentialBreach.AffectedTenantIds written only by the rule (never by request properties); (2) BreachDetected, aggregate, projection and read model carry the list (count only on the read model); (3) an internal IBreachDetectionRecorder is the only path that accepts the list, so no public method crosses tenants; (4) under the recommended option, a handler of BreachDetected creates one idempotent linked record per affected tenant with the Art. 33(3) fields only; (5) docs and justification files.
+KEY PATTERNS: Either<EncinaError,T>, a Left is returned never swallowed; EncinaError.Message and tenant ids never reach logs or tags; ordinal matching, owner dropped, blank dropped; deterministic linked stream id; TimeProvider; ids 53450-53499 registered first; the public IBreachNotificationService signature is unchanged; the recommended option of Q1 applies only until the maintainer answers; guard tests only in tests/Encina.GuardTests; per-flag targets of the plan; CRAP check.
+REFERENCE FILES: docs/plans/breach-affected-tenants-implementation-plan-5427.md, src/Encina.Compliance.BreachNotification/BreachDetectionPipelineBehavior.cs, src/Encina.Compliance.BreachNotification/Services/DefaultBreachNotificationService.cs
+```
+</details>
+
+## Cross-Cutting Integration Matrix
+
+| # | Function | Status | Notes |
+|---|----------|--------|-------|
+| 1 | Caching | ❌ | #5413 removes the cache of this service (S13) |
+| 2 | OpenTelemetry | ✅ | S9: `breach.cross_tenant` tag and a count; no ids |
+| 3 | Structured Logging | ✅ | S8, S10: Warning with counts, ids 53450-53499 |
+| 4 | Health Checks | ❌ | No new dependency; the existing check reads every tenant through the marker of #5358 D14 and a test shows it still sees breaches that name affected tenants |
+| 5 | Validation | ✅ | S7: blank and duplicate entries, owner dropped, bound 500 |
+| 6 | Resilience | ❌ | No new external system |
+| 7 | Distributed Locks | ❌ | The deterministic stream id makes a concurrent replay safe; no shared state |
+| 8 | Transactions | ✅ | Under B3 the owner and linked streams are separate saves: "stored together" is not available (no multi-stream save); consistency is the handler plus idempotency (Q1 row) |
+| 9 | Idempotency | ✅ | Under B3: the deterministic linked stream id (M5); the issue's "N/A" is corrected |
+| 10 | Multi-Tenancy | ✅ | The subject: S1, S3, S7; the record model is Q1 |
+| 11 | Module Isolation | ❌ | The module is the request's (S13, #5324 D2) |
+| 12 | Audit Trail | ✅ | The event stream records the affected tenants (ids on `BreachDetected`, count on the read model) |
+
+## Prerequisites & Dependencies
+
+| Prerequisite | State | Effect |
+|---|---|---|
+| #5413, #5414, strict matching of #5358 PR 2 | Open | PR-1 starts after them; same files |
+| #5426 PR #5450 and its Q2 | Open plan | Q1 here and Q2 there are asked together; EventId slots are disjoint |
+| #3748 D3 (permission seam) | Open, `needs-decision` | Only the operator route to name another tenant (S3); not needed here |
+| #5353, #5356, #2390, #4007 SC-5 | Open | No file overlap; #2390 stays the owner of the discarded `Left` |
+
+### Risks
+
+| Risk | Mitigation |
+|---|---|
+| The handler never runs because `BreachDetected` is published only inside a request pipeline | Phase 3 verifies it first and stops with a report; fallback decision goes to the maintainer |
+| #2390 loses the owner record before any linked record exists | Its own issue; Phase 3's integration test seeds the owner stream directly |
+| A pipeline double that is not the default service drops the affected tenants (S4 fallback) | Documented; the breach is still recorded under the caller's tenant, never denied |
+
+## Next Steps
+
+1. Commit this plan, open its pull request and link it from #5427. Follow-up issue file to open if B3 is chosen: reconciliation of owner breaches that have no linked record (M4).
+2. When work starts, ask the maintainer Q1 together with #5426 Q2 and record the answer in `## Maintainer Decisions`. Brief PR-1 after #5413, #5414 and #5358 PR 2 merge.
