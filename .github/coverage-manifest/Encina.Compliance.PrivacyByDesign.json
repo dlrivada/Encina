@@ -17,7 +17,9 @@
     "Abstractions/IPrivacyByDesignValidator.cs": {
       "defaultTests": [],
       "defaultRule": "^I[A-Z].*\\.cs$",
-      "reason": "Interface — no implementation to test, contract verified through DefaultPrivacyByDesignValidator"
+      "reason": "Interface — no implementation to test, contract verified through DefaultPrivacyByDesignValidator",
+      "targets": { "unit": 0 },
+      "justifications": { "unit": "The file holds only an interface declaration with no executable lines, so there is nothing for any flag to cover." }
     },
     "Abstractions/IPurposeRegistry.cs": {
       "defaultTests": [],
@@ -86,7 +88,14 @@
         "property"
       ],
       "defaultRule": "*Validator.cs",
-      "reason": "Concrete IPrivacyByDesignValidator implementation with constructor null guards, contract obligations, and validation invariants"
+      "reason": "Concrete IPrivacyByDesignValidator implementation with constructor null guards, contract obligations, and validation invariants",
+      "targets": { "unit": 94, "guard": 10, "contract": 42, "property": 62 },
+      "justifications": {
+        "unit": "Unit tests drive every check of ValidateAsync and ValidatePurposeLimitationAsync, including the failed analysis, purpose lookup and defaults inspection that must return Left.",
+        "guard": "Guard tests cover the constructor and method argument checks of the validator; the checks themselves are exercised by the unit tests.",
+        "contract": "Contract tests run the validator through IPrivacyByDesignValidator with real collaborators and reach the success paths.",
+        "property": "A property test runs ValidateAsync over every combination of failing checks and asserts a failed check never yields a result."
+      }
     },
     "Diagnostics/PrivacyByDesignDiagnostics.cs": {
       "defaultTests": [
