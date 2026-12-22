@@ -236,7 +236,7 @@ internal sealed class DefaultPrivacyByDesignValidator : IPrivacyByDesignValidato
         }
     }
 
-    // Returns the PurposeNotRegistered errorfor an unregistered purpose, or null when the explicit opt-out
+    // Returns the PurposeNotRegistered error for an unregistered purpose, or null when the explicit opt-out
     // allows attribute-only validation. Both outcomes are logged by error code, never by purpose text.
     private EncinaError? DenyUnregisteredPurpose(Type requestType, string purpose, string? moduleId)
     {
