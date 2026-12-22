@@ -9,7 +9,8 @@ namespace Encina.GuardTests.Core;
 /// <summary>
 /// Guard tests for the files #3718 touches: <see cref="ModuleIsolationViolationException"/> checks its arguments,
 /// <c>ParallelWhenAllDispatchStrategy</c> checks none (its entry point takes the handler list as given), so its
-/// tests pin the accepted inputs, and <c>StreamDispatcher</c> is driven through a valid stream.
+/// tests pin the accepted inputs, <c>EitherHelpers</c> validates only the error code, when a failure is turned into
+/// an error, and <c>StreamDispatcher</c> is driven through a valid stream.
 /// </summary>
 public sealed class CoreErrorCategoryGuardTests
 {
@@ -124,6 +125,98 @@ public sealed class CoreErrorCategoryGuardTests
         var strategy = new ParallelWhenAllDispatchStrategy(2);
 
         strategy.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task ParallelWhenAll_SingleNullHandler_ReturnsSuccessWithoutInvoking()
+    {
+        var strategy = new ParallelWhenAllDispatchStrategy();
+        var invoked = 0;
+
+        var result = await strategy.DispatchAsync<Note>(
+            [null!],
+            new Note(),
+            (_, _, _) =>
+            {
+                invoked++;
+                return Succeeds();
+            },
+            CancellationToken.None);
+
+        result.IsRight.ShouldBeTrue();
+        invoked.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task ParallelWhenAll_SingleHandler_IsInvokedDirectly()
+    {
+        var strategy = new ParallelWhenAllDispatchStrategy();
+        var seen = new List<object>();
+
+        var result = await strategy.DispatchAsync<Note>(
+            ["only"],
+            new Note(),
+            (handler, _, _) =>
+            {
+                seen.Add(handler);
+                return Succeeds();
+            },
+            CancellationToken.None);
+
+        result.IsRight.ShouldBeTrue();
+        seen.ShouldBe(["only"]);
+    }
+
+    #endregion
+
+    #region EitherHelpers
+
+    private const string HelperCode = "test.helper_failed";
+
+    private static readonly Func<Task> FailingOperation =
+        () => Task.FromException(new InvalidOperationException("boom"));
+
+    private static readonly Func<Task<int>> FailingValueOperation =
+        () => Task.FromException<int>(new InvalidOperationException("boom"));
+
+    // The helpers check no argument before running: a null operation fails inside the guarded block and comes back
+    // as a Left carrying the caller's code.
+    [Fact]
+    public async Task TryAsync_NullOperation_ReturnsLeftWithTheCallerCode()
+    {
+        AssertHelperLeft(await EitherHelpers.TryAsync((Func<Task>)null!, HelperCode));
+        AssertHelperLeft(await EitherHelpers.TryAsync((Func<Task>)null!, HelperCode, "context"));
+        AssertHelperLeft(await EitherHelpers.TryAsync((Func<Task<int>>)null!, HelperCode));
+        AssertHelperLeft(await EitherHelpers.TryAsync((Func<Task<int>>)null!, HelperCode, "context"));
+    }
+
+    // The error code is validated when the failure is turned into an error.
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task TryAsync_MissingErrorCodeOnAFailingOperation_Throws(string? errorCode)
+    {
+        await Should.ThrowAsync<ArgumentException>(() => EitherHelpers.TryAsync(FailingOperation, errorCode!));
+        await Should.ThrowAsync<ArgumentException>(() => EitherHelpers.TryAsync(FailingOperation, errorCode!, "context"));
+        await Should.ThrowAsync<ArgumentException>(() => EitherHelpers.TryAsync(FailingValueOperation, errorCode!));
+        await Should.ThrowAsync<ArgumentException>(() => EitherHelpers.TryAsync(FailingValueOperation, errorCode!, "context"));
+    }
+
+    [Fact]
+    public async Task TryAsync_NullMessage_FallsBackToTheExceptionMessage()
+    {
+        var voidResult = await EitherHelpers.TryAsync(FailingOperation, HelperCode, null!);
+        var valueResult = await EitherHelpers.TryAsync(FailingValueOperation, HelperCode, null!);
+
+        voidResult.Match(Right: _ => string.Empty, Left: error => error.Message).ShouldBe("boom");
+        valueResult.Match(Right: _ => string.Empty, Left: error => error.Message).ShouldBe("boom");
+    }
+
+    private static void AssertHelperLeft<T>(Either<EncinaError, T> result)
+    {
+        result.IsLeft.ShouldBeTrue();
+        _ = result.IfLeft(error => error.GetCode().IfNone(string.Empty).ShouldBe(HelperCode));
     }
 
     #endregion

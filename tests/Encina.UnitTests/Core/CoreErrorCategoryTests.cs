@@ -198,6 +198,21 @@ public sealed class CoreErrorCategoryTests
             HelperCode,
             ErrorCategory.Internal);
 
+    [Fact]
+    public async Task TryAsync_Cancellation_IsNotCategorizedAndPropagates()
+    {
+        var cancelled = new OperationCanceledException();
+
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => EitherHelpers.TryAsync(() => Task.FromException(cancelled), HelperCode));
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => EitherHelpers.TryAsync(() => Task.FromException(cancelled), HelperCode, "context"));
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => EitherHelpers.TryAsync(() => Task.FromException<int>(cancelled), HelperCode));
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => EitherHelpers.TryAsync(() => Task.FromException<int>(cancelled), HelperCode, "context"));
+    }
+
     #endregion
 
     #region Dispatchers

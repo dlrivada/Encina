@@ -3,14 +3,16 @@
 using Encina.Dispatchers.Strategies;
 using Encina.Modules.Isolation;
 using LanguageExt;
+using Microsoft.Extensions.DependencyInjection;
 using static LanguageExt.Prelude;
 
 namespace Encina.ContractTests.Core;
 
 /// <summary>
 /// Contracts of the notification dispatch strategy (every handler runs once, one failure is returned as it is,
-/// several are aggregated) and of the module isolation error (stable code, the unauthorized schemas in its details),
-/// proven on the real implementations (#3718).
+/// several are aggregated), of the module isolation error (stable code, the unauthorized schemas in its details), of a
+/// stream without a handler and of <c>EitherHelpers</c> (category of a failure, cancellation propagates), proven on the
+/// real implementations (#3718).
 /// </summary>
 public sealed class NotificationStrategyAndIsolationContractTests
 {
@@ -97,4 +99,89 @@ public sealed class NotificationStrategyAndIsolationContractTests
 
         error.GetDetails().ContainsKey("sqlStatement").ShouldBeFalse();
     }
+
+    #region StreamDispatcher
+
+    private sealed record Unhandled : IStreamRequest<int>;
+
+    [Fact]
+    public async Task Stream_WithoutAHandler_YieldsOneInternalLeft()
+    {
+        var services = new ServiceCollection();
+        services.AddEncina();
+        using var provider = services.BuildServiceProvider();
+        var encina = provider.GetRequiredService<IEncina>();
+
+        var items = new List<Either<EncinaError, int>>();
+        await foreach (var item in encina.Stream(new Unhandled(), CancellationToken.None))
+        {
+            items.Add(item);
+        }
+
+        var error = items.ShouldHaveSingleItem().Match(Right: _ => default, Left: left => left);
+        error.GetCode().IfNone(string.Empty).ShouldBe(EncinaErrorCodes.HandlerMissing);
+        error.GetCategory().ShouldBe(ErrorCategory.Internal);
+    }
+
+    #endregion
+
+    #region EitherHelpers
+
+    private const string HelperCode = "test.helper_failed";
+
+    [Fact]
+    public async Task TryAsync_SuccessfulOperations_ReturnTheirValues()
+    {
+        var results = new[]
+        {
+            (await EitherHelpers.TryAsync(() => Task.CompletedTask, HelperCode)).Map(_ => 1),
+            (await EitherHelpers.TryAsync(() => Task.CompletedTask, HelperCode, "context")).Map(_ => 1),
+            await EitherHelpers.TryAsync(() => Task.FromResult(1), HelperCode),
+            await EitherHelpers.TryAsync(() => Task.FromResult(1), HelperCode, "context")
+        };
+
+        foreach (var result in results)
+        {
+            result.Match(Right: value => value, Left: _ => -1).ShouldBe(1);
+        }
+    }
+
+    [Fact]
+    public async Task TryAsync_FailingOperations_ReturnAnInternalLeftWithTheCallerCode()
+    {
+        var failure = new InvalidOperationException("boom");
+
+        var results = new[]
+        {
+            (await EitherHelpers.TryAsync(() => Task.FromException(failure), HelperCode)).Map(_ => 1),
+            (await EitherHelpers.TryAsync(() => Task.FromException(failure), HelperCode, "context")).Map(_ => 1),
+            await EitherHelpers.TryAsync(() => Task.FromException<int>(failure), HelperCode),
+            await EitherHelpers.TryAsync(() => Task.FromException<int>(failure), HelperCode, "context")
+        };
+
+        foreach (var result in results)
+        {
+            var error = result.Match(Right: _ => default, Left: left => left);
+            result.IsLeft.ShouldBeTrue();
+            error.GetCode().IfNone(string.Empty).ShouldBe(HelperCode);
+            error.GetCategory().ShouldBe(ErrorCategory.Internal);
+        }
+    }
+
+    [Fact]
+    public async Task TryAsync_Cancellation_PropagatesInsteadOfBecomingAnError()
+    {
+        var cancelled = new OperationCanceledException();
+
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => EitherHelpers.TryAsync(() => Task.FromException(cancelled), HelperCode));
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => EitherHelpers.TryAsync(() => Task.FromException(cancelled), HelperCode, "context"));
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => EitherHelpers.TryAsync(() => Task.FromException<int>(cancelled), HelperCode));
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => EitherHelpers.TryAsync(() => Task.FromException<int>(cancelled), HelperCode, "context"));
+    }
+
+    #endregion
 }
