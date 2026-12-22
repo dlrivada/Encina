@@ -149,7 +149,7 @@ public sealed class TransactionPipelineBehavior<TRequest, TResponse> : IPipeline
 
                 await lease.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
 
-                return EncinaErrors.FromException("transaction.failed", ex);
+                return EncinaErrors.FromException("transaction.failed", ErrorCategory.Internal, ex);
             }
 
             return await CommitOrRollbackAsync(lease, result, context, cancellationToken).ConfigureAwait(false);

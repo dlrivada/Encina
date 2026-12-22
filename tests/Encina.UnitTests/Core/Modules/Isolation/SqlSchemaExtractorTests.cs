@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 using Encina.Modules.Isolation;
 
 namespace Encina.UnitTests.Core.Modules.Isolation;
@@ -492,6 +494,54 @@ public class SqlSchemaExtractorTests
 
         // Assert
         refs.ShouldBeEmpty();
+    }
+
+    #endregion
+
+    #region ExtractSchemas - Prefix-style table names
+
+    [Theory]
+    [InlineData("SELECT * FROM orders_Orders")]
+    [InlineData("DELETE FROM orders_Orders WHERE Id = 1")]
+    public void ExtractSchemas_PrefixStyleTableName_ShouldReturnPrefix(string sql)
+    {
+        // Act
+        var schemas = SqlSchemaExtractor.ExtractSchemas(sql);
+
+        // Assert
+        schemas.ShouldBe(["orders"]);
+    }
+
+    #endregion
+
+    #region Regex timeout
+
+    // Every "FROM [" opens a bracketed identifier that never closes, so each match attempt scans to the
+    // end of the input: the work grows with the square of the length and is far beyond the one-second
+    // pattern timeout. The call ends when the timeout fires, not when the work is done.
+    private static readonly string TimeoutSql =
+        "SELECT * FROM billing.invoices " + string.Concat(Enumerable.Repeat("FROM [", 200_000));
+
+    [Fact]
+    public void ExtractSchemas_RegexTimesOut_ShouldThrowInsteadOfReturningPartialResult()
+    {
+        // Act & Assert
+        Should.Throw<RegexMatchTimeoutException>(() => SqlSchemaExtractor.ExtractSchemas(TimeoutSql));
+    }
+
+    [Fact]
+    public void ExtractTableReferences_RegexTimesOut_ShouldThrowInsteadOfReturningPartialResult()
+    {
+        // Act & Assert
+        Should.Throw<RegexMatchTimeoutException>(() => SqlSchemaExtractor.ExtractTableReferences(TimeoutSql));
+    }
+
+    [Fact]
+    public void ValidateSchemaAccess_RegexTimesOut_ShouldThrow()
+    {
+        // Act & Assert
+        Should.Throw<RegexMatchTimeoutException>(
+            () => SqlSchemaExtractor.ValidateSchemaAccess(TimeoutSql, ["billing"]));
     }
 
     #endregion
