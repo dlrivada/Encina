@@ -785,6 +785,14 @@ foreach ($name in $reviewerFixtures.Keys) {
 $reviewerInRepoScript = Join-Path $main 'artifacts\selftest-unresolved.ps1'
 New-Item -ItemType Directory -Force (Split-Path -Parent $reviewerInRepoScript) | Out-Null
 Set-Content -LiteralPath $reviewerInRepoScript -Value $reviewerFixtures['selftest-unresolved.ps1'] -NoNewline
+# A self-test that lives in the checkout (tools/ai/session/...) and writes only into the temp folder, and one that
+# writes src/ by its absolute path.
+$reviewerRepoSelfTest = Join-Path $main 'tools\ai\session\session-start-check-selftest.ps1'
+$reviewerRepoWritesSrc = Join-Path $main 'tools\ai\session\session-start-check-writes-src.ps1'
+New-Item -ItemType Directory -Force (Split-Path -Parent $reviewerRepoSelfTest) | Out-Null
+Set-Content -LiteralPath $reviewerRepoSelfTest -Value $reviewerFixtures['selftest-safe.ps1'] -NoNewline
+Set-Content -LiteralPath $reviewerRepoWritesSrc -Value ("# src/ and tests/ are named here`n" + $reviewerFixtures['writes-main-src.ps1']) -NoNewline
+$reviewerScratchDir = Split-Path -Parent $reviewerFixturePath['selftest.cs']
 # #3237: the same evasion body as the hook suite at its real path under the fake checkout, as another sanctioned
 # script (tools/ai/*.ps1), and as a lookalike of the suite outside any checkout.
 $evSanctionedScript = Join-Path $main '.claude\hooks\tests\Test-Hooks.ps1'
@@ -1599,6 +1607,18 @@ $orchestratorCases = @(
     , @('PowerShell', @{ command = "pwsh -NoProfile -File `"`$sp\selftest-unresolved.ps1`" -SelfTest" }, $main, 'r1', 2, 'adversarial-reviewer (#5518): a script path held in an unassigned variable: denied, naming the literal-path way out', 'adversarial-reviewer', 'pass its literal path')
     , @('PowerShell', @{ command = "pwsh -NoProfile -File tools/ai/session/no-such-selftest.ps1 -SelfTest" }, $work, 'r1', 2, 'adversarial-reviewer (#5518): a relative script path that does not exist: denied, naming the way out', 'adversarial-reviewer', 'literal absolute path')
     , @('PowerShell', @{ command = "dotnet run --file tools/ai/no-such-selftest.cs -- --self-test" }, $work, 'r1', 2, 'adversarial-reviewer (#5518): a relative .cs path that does not exist: denied, naming the way out', 'adversarial-reviewer', 'literal absolute path')
+    # Set-Location then a relative script path: a literal folder gives a known base, a variable gives none.
+    , @('PowerShell', @{ command = "Set-Location '$reviewerScratchDir'; dotnet run --file selftest.cs -- --self-test" }, $main, 'r1', 0, 'adversarial-reviewer (#5518): Set-Location to a literal scratchpad folder, then dotnet run --file with a relative path: allowed', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "Set-Location '$reviewerScratchDir'; pwsh -NoProfile -File selftest-unresolved.ps1 -SelfTest" }, $main, 'r1', 0, 'adversarial-reviewer (#5518): Set-Location to a literal scratchpad folder, then pwsh -File with a relative path: allowed', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "Set-Location '$reviewerScratchDir'; dotnet run --file selftest.cs -- --self-test" }, $main, $null, 2, 'main session (#5518): the same Set-Location and relative path: denied')
+    , @('PowerShell', @{ command = "Set-Location '$reviewerScratchDir'; dotnet run --file no-such-selftest.cs" }, $main, 'r1', 2, 'adversarial-reviewer (#5518): Set-Location to a literal folder, then a relative path that does not exist: denied', 'adversarial-reviewer', 'literal absolute path')
+    , @('PowerShell', @{ command = "Set-Location `$dir; dotnet run --file selftest.cs -- --self-test" }, $main, 'r1', 2, 'adversarial-reviewer (#5518): Set-Location to a variable gives no base, the relative path stays denied and the message names the way out', 'adversarial-reviewer', 'Set-Location')
+    , @('PowerShell', @{ command = "Set-Location '$main\src'; dotnet run --file '$($reviewerFixturePath['selftest.cs'])'" }, $main, 'r1', 2, 'adversarial-reviewer (#5518): a scratchpad .cs launched after Set-Location into src/: denied', 'adversarial-reviewer')
+    # A self-test inside the checkout is judged by its text: it runs when its writes resolve outside src/ and tests/.
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$reviewerRepoSelfTest' -SelfTest" }, $main, 'r1', 0, 'adversarial-reviewer (#5518): a tools/ai/session self-test that writes only into temp (GetTempPath) is allowed', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$reviewerRepoSelfTest' -SelfTest" }, $main, $null, 0, 'main session (#5518): the same self-test that writes only into temp is allowed')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['selftest-safe.ps1'])' -SelfTest" }, $main, $null, 0, 'main session (#5518): a scratchpad script that writes only into temp (GetTempPath) is allowed')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$reviewerRepoWritesSrc'" }, $main, 'r1', 2, 'adversarial-reviewer (#5518): a self-test in the checkout that writes src/ by absolute path: denied', 'adversarial-reviewer')
 )
 
 # require-specialists.ps1 (Stop gate) runs against a fake project with a real git worktree.

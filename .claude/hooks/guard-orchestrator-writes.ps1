@@ -624,7 +624,7 @@ try {
         $exists = Test-Path -LiteralPath $s.Full -PathType Leaf
         if ($null -eq $text -and -not $exists) {
             if ($null -eq $newText) {
-                Write-Block "runs '$($s.Full)' ($($s.Kind)), which does not exist (resolved from '$($s.Raw)' against base '$($s.Base)'), so it cannot rule out writes to src/ or tests/. A read-only reviewer runs the self-test of the pull request under review from a copy under the temp folder (the scratchpad), launched by its literal absolute path (#5518)"
+                Write-Block "runs '$($s.Full)' ($($s.Kind)), which does not exist (resolved from '$($s.Raw)' against base '$($s.Base)'), so it cannot rule out writes to src/ or tests/. A read-only reviewer runs the self-test of the pull request under review from a copy under the temp folder (the scratchpad), launched by its literal absolute path, or by a relative path after a `Set-Location` to a literal folder (the hook knows no base after `Set-Location `$var`, #5518)"
             }
             $text = ''
         }
@@ -647,10 +647,12 @@ try {
         # other caller, a path in a checkout (a registered worktree included), a path from a variable or a fallback
         # base, a script the command writes, the evasion constructs, the environment rule.
         $relaxed = $false
-        if ($isReviewer -and $own.Count -eq 0 -and -not $fallbackUsed -and $null -eq $scriptLocation -and -not ([string]$s.Raw).Contains('$') -and ([string]$s.Raw) -match '^[''"]?(?:[A-Za-z]:[\\/]|[\\/])' -and
+        if ($isReviewer -and $own.Count -eq 0 -and -not $fallbackUsed -and $null -eq $scriptLocation -and -not ([string]$s.Raw).Contains('$') -and
+            (([string]$s.Raw) -match '^[''"]?(?:[A-Za-z]:[\\/]|[\\/])' -or -not [string]::IsNullOrWhiteSpace([string]$s.Base)) -and
             (Test-Under (Get-FullPath $s.Full $null) ([IO.Path]::GetTempPath())) -and
             -not (Test-Guarded (Get-FullPath $cwd $null)) -and -not (Test-Guarded (Get-FullPath $scriptCwd $null)) -and
             -not ($null -ne $s.Base -and -not [string]::IsNullOrWhiteSpace([string]$s.Base) -and (Test-Guarded (Get-FullPath ([string]$s.Base) $null))) -and
+            -not ([string]::IsNullOrWhiteSpace([string]$s.Base) -and $command -match '(?i)(?<![\w.-])(set-location|sl|cd|chdir|push-location|pushd|pop-location|popd)(?![\w.-])') -and
             -not (Test-NamesGuardedCheckoutPath $text)) { $relaxed = $true }
         # An append leaves the old text in place, so old and new are judged as one script too (two harmless halves
         # can write src/ together).

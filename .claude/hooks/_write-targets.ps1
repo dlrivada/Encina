@@ -396,7 +396,9 @@ function Test-ScriptWritesAreSafe {
     function SwInvokeValue($Ast) {
         if (-not (SwKind $Ast.Member 'StringConstantExpressionAst')) { return $null }
         $member = ([string]$Ast.Member.Value).ToLowerInvariant()
-        $argAsts = @($Ast.Arguments)
+        # A call without arguments has a null Arguments collection: @($null) would be one argument (#5518, so that
+        # [IO.Path]::GetTempPath() resolves instead of leaving every self-test that writes to temp unresolved).
+        $argAsts = @($Ast.Arguments | Where-Object { $null -ne $_ })
         $type = SwTypeName $Ast.Expression
         if ($Ast.Static -and $type -in 'io.path', 'path') {
             $values = @(foreach ($a in $argAsts) { $r = SwEval $a; if ($null -eq $r) { return $null }; , @($r.V) })

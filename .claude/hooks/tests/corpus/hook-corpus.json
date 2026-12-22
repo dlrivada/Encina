@@ -882,6 +882,42 @@
       "source": "#5518",
       "pending": null,
       "note": "A relative script path that does not exist is never treated as safe, and the message names the way out."
+    },
+    {
+      "id": "g-5518-reviewer-setlocation-literal-relative-cs-allow",
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "adversarial-reviewer",
+      "tool": "PowerShell",
+      "command": "Set-Location '{work}'; dotnet run --file selftest.cs -- --self-test",
+      "files": { "{work}\\selftest.cs": "var dir = Path.GetTempPath();\nFile.WriteAllText(Path.Combine(dir, \"fixture.txt\"), \"src/Encina/X.cs tests/Encina.UnitTests/Y.cs\");\n" },
+      "expect": "allow",
+      "source": "#5518",
+      "pending": null,
+      "note": "Set-Location to a literal scratchpad folder gives a known base, so a read-only reviewer runs the relative .cs self-test that is there."
+    },
+    {
+      "id": "g-5518-reviewer-setlocation-variable-relative-cs-deny",
+      "messageContains": ["Set-Location"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "adversarial-reviewer",
+      "tool": "PowerShell",
+      "command": "Set-Location $dir; dotnet run --file selftest.cs -- --self-test",
+      "expect": "deny",
+      "source": "#5518",
+      "pending": null,
+      "note": "Set-Location to a variable leaves the base unknown: the relative path stays denied and the message names the literal-folder way out."
+    },
+    {
+      "id": "g-5518-selftest-gettemppath-safe-allow",
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "adversarial-reviewer",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -File {work}\\selftest-temp.ps1 -SelfTest",
+      "files": { "{work}\\selftest-temp.ps1": "param([switch]$SelfTest)\n# src/ and tests/ are only named here\n$tmp = Join-Path ([IO.Path]::GetTempPath()) 'selftest'\nSet-Content -Path (Join-Path $tmp 'a.txt') -Value 'src/ tests/'\n" },
+      "expect": "allow",
+      "source": "#5518",
+      "pending": null,
+      "note": "A self-test whose targets resolve under the temp folder through [IO.Path]::GetTempPath() is Safe by analysis, whoever runs it."
     }
   ]
 }
