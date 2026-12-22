@@ -38,7 +38,7 @@ public sealed class TransferExpirationMonitorHostTests : IDisposable
     private static readonly TimeSpan SafetyTimeout = TimeSpan.FromSeconds(30);
     private static readonly AsyncLocal<object?> CurrentTest = new();
 
-    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero));
+    private readonly BoundSignalingTimeProvider _time = new(new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero));
     private readonly ITransferExpirationQueryService _query = Substitute.For<ITransferExpirationQueryService>();
     private readonly IEncina _encina = Substitute.For<IEncina>();
     private readonly ComplianceLogCapture<TransferExpirationMonitor> _logger =
@@ -392,6 +392,7 @@ public sealed class TransferExpirationMonitorHostTests : IDisposable
     {
         await host.StartAsync();
         await hangingStarted.WaitAsync(SafetyTimeout);
+        await _time.BoundArmed.WaitAsync(SafetyTimeout);
         Should.NotThrow(() => _time.Advance(TimeSpan.FromSeconds(31)));
         await WaitForCyclesAsync(1);
         _time.Advance(Interval);
@@ -666,6 +667,7 @@ public sealed class TransferExpirationMonitorHostTests : IDisposable
         using var host = BuildHost();
         await host.StartAsync();
         await hangingStarted.Task.WaitAsync(SafetyTimeout);
+        await _time.BoundArmed.WaitAsync(SafetyTimeout);
 
         // Past the 30-second bound of the publish, well before the next interval
         _time.Advance(TimeSpan.FromSeconds(31));
@@ -727,6 +729,28 @@ public sealed class TransferExpirationMonitorHostTests : IDisposable
         started.TrySetResult();
         await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
         return Right<EncinaError, Unit>(Unit.Default);
+    }
+
+    /// <summary>
+    /// Signals when the monitor armed the timer of a publish bound (only a publish still running gets one),
+    /// so a test never advances the clock before that timer exists.
+    /// </summary>
+    private sealed class BoundSignalingTimeProvider(DateTimeOffset start) : FakeTimeProvider(start)
+    {
+        private readonly TaskCompletionSource _boundArmed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task BoundArmed => _boundArmed.Task;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = base.CreateTimer(callback, state, dueTime, period);
+            if (dueTime == TimeSpan.FromSeconds(30))
+            {
+                _boundArmed.TrySetResult();
+            }
+
+            return timer;
+        }
     }
 
     /// <summary>Ordered record of what happened, shared between the test and the scope probe.</summary>
