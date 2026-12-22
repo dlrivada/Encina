@@ -194,6 +194,24 @@ public sealed class InboxMessageKeyTests
     }
 
     [Fact]
+    public void Create_SurrogatePairInClientKey_ReturnsAValidKeyDifferentFromTheSplitHalves()
+    {
+        var pair = InboxMessageKey.Create("t", typeof(Plain), "\uD83D\uDE00");
+
+        pair.Length.ShouldBe(64);
+        pair.ShouldNotBe(InboxMessageKey.Create("t", typeof(Plain), "\uD83D"));
+        pair.ShouldBe(InboxMessageKey.Create("t", typeof(Plain), "\uD83D\uDE00"));
+    }
+
+    [Fact]
+    public void GetStableTypeName_NestedTypeAndNamespaceDotName_AreDifferent()
+    {
+        InboxMessageKey.GetStableTypeName(typeof(Outer.Inner))
+            .ShouldNotBe(InboxMessageKey.GetStableTypeName(typeof(Outer)) + ".Inner");
+        InboxMessageKey.GetStableTypeName(typeof(Outer.Inner)).ShouldContain("+Inner");
+    }
+
+    [Fact]
     public void Encode_LoneSurrogates_KeepTheirIdentity()
     {
         InboxMessageKey.Encode("t", "type", "\uD800", null)

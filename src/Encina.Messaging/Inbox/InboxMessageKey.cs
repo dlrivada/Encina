@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
-using System.Text;
 
 namespace Encina.Messaging.Inbox;
 
@@ -21,9 +20,14 @@ namespace Encina.Messaging.Inbox;
 /// absent user segment (no bytes at all) differs from an empty one (a tag and a zero length).
 /// </para>
 /// <para>
-/// The caller bounds the client key (the inputs are not length-capped here). The builder is a pure function. It does not decide what a missing tenant means: the caller passes the tenant
-/// of its context, or <see cref="DefaultTenant"/> when multi-tenancy is off, or refuses the request when
+/// The builder is a pure function. It does not decide what a missing tenant means: the caller passes the
+/// tenant of its context, or <see cref="DefaultTenant"/> when multi-tenancy is off, or refuses the request when
 /// multi-tenancy is on and the tenant is missing.
+/// </para>
+/// <para>
+/// <see cref="DefaultTenant"/> is an ordinary string, so a real tenant with that id shares keys with single-tenant
+/// mode. The inputs are not length-capped: the caller must cap the client key length, because the builder
+/// allocates about twice the input size in bytes.
 /// </para>
 /// </remarks>
 public static class InboxMessageKey
@@ -82,29 +86,28 @@ public static class InboxMessageKey
     {
         if (type.IsArray)
         {
-            var element = GetStableTypeName(type.GetElementType()!);
-            return type.IsSZArray ? element + "[]" : element + "[" + new string(',', type.GetArrayRank() - 1) + "]";
+            return ArrayName(type);
         }
 
         if (type.IsGenericType && !type.IsGenericTypeDefinition)
         {
-            var definition = type.GetGenericTypeDefinition().FullName!;
-            var arguments = type.GetGenericArguments();
-            var builder = new StringBuilder(definition).Append('[');
-            for (var i = 0; i < arguments.Length; i++)
-            {
-                if (i > 0)
-                {
-                    builder.Append(',');
-                }
-
-                builder.Append(GetStableTypeName(arguments[i]));
-            }
-
-            return builder.Append(']').ToString();
+            return ClosedGenericName(type);
         }
 
         return type.FullName ?? type.Name;
+    }
+
+    private static string ArrayName(Type type)
+    {
+        var element = GetStableTypeName(type.GetElementType()!);
+        return type.IsSZArray ? element + "[]" : element + "[" + new string(',', type.GetArrayRank() - 1) + "]";
+    }
+
+    private static string ClosedGenericName(Type type)
+    {
+        var definition = type.GetGenericTypeDefinition().FullName!;
+        var arguments = string.Join(',', type.GetGenericArguments().Select(GetStableTypeName));
+        return definition + "[" + arguments + "]";
     }
 
     /// <summary>
