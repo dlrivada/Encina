@@ -2,7 +2,7 @@
 
 > **Issue**: [#5426](https://github.com/dlrivada/Encina/issues/5426) (`[FEATURE]`, `needs-decision`, `p0-mandatory`; the maintainer's condition to close [#5358](https://github.com/dlrivada/Encina/issues/5358))
 > **Type**: Feature
-> **Complexity**: Medium-High (4 pull requests under the recommended choices, 0 new packages, ~38 files)
+> **Complexity**: Medium-High (5 pull requests, 0 new packages, 41 distinct files by name, 53 file changes across the PRs)
 > **Estimated Scope**: ~900 lines of production code + ~2,100 lines of tests + ~300 lines of documentation
 > **Prerequisites**: [#5413](https://github.com/dlrivada/Encina/issues/5413) and [#5414](https://github.com/dlrivada/Encina/issues/5414) merged; the strict matching of #5358 PR 2 (otherwise the path has no gate to bypass); the core permission seam (PR-0, its own sub-issue, first; it also unblocks [#3748](https://github.com/dlrivada/Encina/issues/3748)); PR-3 also needs the late naming of #5427 PR-4
 
@@ -153,7 +153,7 @@ Decision https://github.com/dlrivada/Encina/issues/5426#issuecomment-7950563814.
 
 ## Implementation Phases
 
-Order: PR-0 the core permission seam (its own sub-issue, first); PR-1 the gate, errors, log messages, diagnostics and Event ID range; PR-2 the operator service, opt-in registration and the PostgreSQL proof; PR-4 documentation; PR-3 the assignment, last (it needs #5427 PR-3 and does not block PR-1, PR-2 or PR-4).
+Order: PR-0 the core permission seam (its own sub-issue, first); PR-1 the gate, errors, log messages, diagnostics and Event ID range; PR-2 the operator service, opt-in registration and the PostgreSQL proof; PR-4 documentation; PR-3 the assignment, last (it needs #5427 PR-4 and does not block PR-1, PR-2 or PR-4).
 
 ### Phase 0: The core permission seam (PR-0, own sub-issue)
 <details>
@@ -318,7 +318,7 @@ The numbers for the new files are estimates against the precedents above; PR-1 a
 
 ### Pull Request Split
 
-New files: `src/Encina/Identity/PlatformOperatorPermission.cs`, `tests/Encina.UnitTests/Core/Identity/PlatformOperatorPermissionTests.cs`, `tests/Encina.GuardTests/Core/Identity/PlatformOperatorPermissionGuardTests.cs`, `tests/Encina.ContractTests/Core/PlatformOperatorPermissionContractTests.cs`, `changelog.d/5426-platform-operator-permission.added.md`, `src/Encina.Compliance.BreachNotification/Services/BreachOperatorGate.cs`, `src/Encina.Compliance.BreachNotification/Abstractions/IBreachOperatorService.cs`, `src/Encina.Compliance.BreachNotification/Services/DefaultBreachOperatorService.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/BreachOperatorGateTests.cs`, `tests/Encina.GuardTests/Compliance/BreachNotification/BreachOperatorGateGuardTests.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/DefaultBreachOperatorServiceTests.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/BreachOperatorRegistrationTests.cs`, `tests/Encina.GuardTests/Compliance/BreachNotification/BreachOperatorServiceGuardTests.cs`, `tests/Encina.ContractTests/Compliance/BreachNotification/BreachOperatorServiceContractTests.cs`, `tests/Encina.IntegrationTests/Compliance/BreachNotification/BreachOperatorIntegrationTests.cs`, `tests/Encina.LoadTests/Compliance/BreachNotification/BreachOperator.md`, `tests/Encina.BenchmarkTests/Compliance/BreachNotification/BreachOperator.md`, `changelog.d/5426-breach-operator-path.added.md`
+New files: `src/Encina/Identity/PlatformOperatorPermission.cs`, `tests/Encina.UnitTests/Core/Identity/PlatformOperatorPermissionTests.cs`, `tests/Encina.GuardTests/Core/Identity/PlatformOperatorPermissionGuardTests.cs`, `tests/Encina.ContractTests/Core/PlatformOperatorPermissionContractTests.cs`, `changelog.d/5426-platform-operator-permission.added.md`, `docs/features/platform-operator-permission.md`, `src/Encina.Compliance.BreachNotification/Services/BreachOperatorGate.cs`, `src/Encina.Compliance.BreachNotification/Abstractions/IBreachOperatorService.cs`, `src/Encina.Compliance.BreachNotification/Services/DefaultBreachOperatorService.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/BreachOperatorGateTests.cs`, `tests/Encina.GuardTests/Compliance/BreachNotification/BreachOperatorGateGuardTests.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/DefaultBreachOperatorServiceTests.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/BreachOperatorRegistrationTests.cs`, `tests/Encina.GuardTests/Compliance/BreachNotification/BreachOperatorServiceGuardTests.cs`, `tests/Encina.ContractTests/Compliance/BreachNotification/BreachOperatorServiceContractTests.cs`, `tests/Encina.IntegrationTests/Compliance/BreachNotification/BreachOperatorIntegrationTests.cs`, `tests/Encina.LoadTests/Compliance/BreachNotification/BreachOperator.md`, `tests/Encina.BenchmarkTests/Compliance/BreachNotification/BreachOperator.md`, `changelog.d/5426-breach-operator-path.added.md`
 
 New types: `BreachOperatorGate`, `IBreachOperatorService`, `DefaultBreachOperatorService`
 
