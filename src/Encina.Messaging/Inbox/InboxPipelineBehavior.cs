@@ -80,11 +80,12 @@ public sealed class InboxPipelineBehavior<TRequest, TResponse> : IPipelineBehavi
         }
 
         // Process through orchestrator
+        var identity = context.Identity;
         var metadata = new InboxMetadata
         {
             CorrelationId = context.CorrelationId,
-            UserId = context.UserId,
-            IdentityKind = context.Identity.Kind,
+            UserId = identity.UserId,
+            IdentityKind = identity.Kind,
             TenantId = context.TenantId,
             Timestamp = context.Timestamp
         };

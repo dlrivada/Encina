@@ -146,18 +146,36 @@ public sealed class InboxOrchestrator
         if (tenantId.IsLeft)
             return tenantId.LeftToArray()[0];
 
-        // A user identity with no user id would share a key with service and anonymous callers: it is refused.
-        var isUser = metadata is { IdentityKind: IdentityKind.User };
-        if (isUser && string.IsNullOrWhiteSpace(metadata!.UserId))
-        {
-            return EncinaErrors.Create(
-                InboxErrorCodes.UserRequired, ErrorCategory.InvalidRequest,
-                "A user identity requires a user id to process an idempotent request");
-        }
+        var userId = ResolveUser(metadata);
+        if (userId.IsLeft)
+            return userId.LeftToArray()[0];
 
-        // Only a user identity adds its user id to the key.
         return InboxMessageKey.Create(
-            tenantId.RightToArray()[0], request.GetType(), clientKey, isUser ? metadata!.UserId : null);
+            tenantId.RightToArray()[0],
+            request.GetType(),
+            clientKey,
+            userId.RightToArray()[0].Match(user => user, () => (string?)null));
+    }
+
+    // The user id that scopes the key: only a user identity adds it. Fails closed, so the user scope is never lost
+    // silently: a user identity with no user id would share a key with service and anonymous callers, and an
+    // anonymous identity that carries a user id contradicts itself. A service identity carries its own subject
+    // (service:<name>), which is deliberately not part of the key.
+    private static Either<EncinaError, Option<string>> ResolveUser(InboxMetadata? metadata)
+    {
+        var hasUserId = !string.IsNullOrWhiteSpace(metadata?.UserId);
+
+        return metadata?.IdentityKind switch
+        {
+            IdentityKind.User when hasUserId => Some(metadata.UserId!),
+            IdentityKind.User => EncinaErrors.Create(
+                InboxErrorCodes.UserRequired, ErrorCategory.InvalidRequest,
+                "A user identity requires a user id to process an idempotent request"),
+            IdentityKind.Anonymous when hasUserId => EncinaErrors.Create(
+                InboxErrorCodes.IdentityInvalid, ErrorCategory.InvalidRequest,
+                "An anonymous identity cannot carry a user id"),
+            _ => Option<string>.None
+        };
     }
 
     // The request's tenant; the fixed default when multi-tenancy is off; a refusal when it is on and there is none.
@@ -548,6 +566,11 @@ public static class InboxErrorCodes
     /// The identity is a user but carries no user id.
     /// </summary>
     public const string UserRequired = "inbox.user_required";
+
+    /// <summary>
+    /// The identity contradicts itself: an anonymous identity carries a user id.
+    /// </summary>
+    public const string IdentityInvalid = "inbox.identity_invalid";
 }
 
 /// <summary>

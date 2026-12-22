@@ -353,10 +353,23 @@ public sealed class InboxOrchestratorTests
         _store.ReceivedCalls().ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task ProcessAsync_AnonymousIdentityCarryingAUserId_IsRefusedWithoutTouchingTheStore()
+    {
+        var result = await _orchestrator.ProcessAsync(
+            new object(), "msg-1", "TestRequest", "corr",
+            new InboxMetadata { TenantId = "tenant-a", UserId = "user-1", IdentityKind = IdentityKind.Anonymous },
+            () => ValueTask.FromResult<Either<EncinaError, string>>("never"));
+
+        var error = result.LeftToArray()[0];
+        error.GetCode().IfNone(string.Empty).ShouldBe(InboxErrorCodes.IdentityInvalid);
+        error.GetCategory().ShouldBe(ErrorCategory.InvalidRequest);
+        _store.ReceivedCalls().ShouldBeEmpty();
+    }
+
     [Theory]
     [InlineData(IdentityKind.User, true)]
     [InlineData(IdentityKind.Service, false)]
-    [InlineData(IdentityKind.Anonymous, false)]
     public async Task ProcessAsync_OnlyAUserIdentityAddsItsUserIdToTheKey(IdentityKind kind, bool withUser)
     {
         var expected = InboxMessageKey.Create("tenant-a", typeof(object), "msg-1", withUser ? "user-1" : null);
