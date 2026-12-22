@@ -12,7 +12,7 @@ Encina.Security.Encryption provides automatic encryption and decryption of sensi
 - **AES-256-GCM** (NIST SP 800-38D) with per-operation random nonces
 - **Attribute-based** — `[Encrypt]`, `[EncryptedResponse]`, `[DecryptOnReceive]`
 - **Key rotation** — embedded key version in ciphertext enables seamless rotation
-- **Multi-tenant isolation** — per-tenant key derivation via `IRequestContext.TenantId`
+- **Per-tenant and per-purpose keys** — one AES-256 key per `IRequestContext.TenantId` and purpose, derived with HKDF-SHA256 from the `IKeyProvider` key; `EncryptionOptions.RequireTenant` denies values without a tenant (`encryption.tenant_required`)
 - **Railway Oriented Programming** — all operations return `Either<EncinaError, T>`
 - **Zero overhead** for requests without encryption attributes
 - **OpenTelemetry** tracing and metrics (opt-in)
