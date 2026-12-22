@@ -122,6 +122,12 @@ public sealed class PostgreSqlSubjectKeyProviderConcurrencyIntegrationTests : IA
             var subjectId = NewSubjectId();
             var writers = Enumerable.Range(0, 4).Select(_ => NewProvider()).ToArray();
             var eraser = NewProvider();
+            // Odd rounds start without a key, so the erasure also races the creation of the first one
+            var keyExists = i % 2 == 0;
+            if (keyExists)
+            {
+                (await eraser.GetOrCreateSubjectKeyAsync(subjectId)).IsRight.ShouldBeTrue();
+            }
 
             // Act
             var writing = RunConcurrentlyAsync(writers, p => p.GetOrCreateSubjectKeyAsync(subjectId).AsTask());
@@ -137,10 +143,18 @@ public sealed class PostgreSqlSubjectKeyProviderConcurrencyIntegrationTests : IA
                 }
             }
 
-            // Whatever the interleaving, the subject ends forgotten with no key document
-            (await erasing).IsRight.ShouldBeTrue();
-            (await StoredKeysAsync(subjectId)).ShouldBeEmpty();
-            ((bool)await eraser.IsSubjectForgottenAsync(subjectId)).ShouldBeTrue();
+            // Either the subject ends forgotten with no key document, or the erasure ran before the first key,
+            // was refused and forgot nothing
+            var erasure = await erasing;
+            var erased = erasure.IsRight;
+            (erased || !keyExists).ShouldBeTrue("a subject with a key is always erased");
+            if (!erased)
+            {
+                ErrorCode(erasure).ShouldBe(CryptoShreddingErrors.SubjectHasNoKeysCode);
+            }
+
+            (await StoredKeysAsync(subjectId)).Count.ShouldBe(erased ? 0 : 1);
+            ((bool)await eraser.IsSubjectForgottenAsync(subjectId)).ShouldBe(erased);
         }
     }
 

@@ -18,7 +18,7 @@ namespace Encina.Diagnostics;
 /// </list>
 /// </para>
 /// <para>
-/// Migration into the 10000+ zone (issue #4007): the ranges below, 91 at the start of the migration, are the historical ranges, and a range that has moved (Core, CM-1; DomainModeling and Tenancy, CM-2; module isolation, messaging stores and IdGeneration, CM-3; messaging core and recoverability, CM-4; messaging encryption and change data capture, CM-5; event sourcing with Marten, CM-6; EF Core soft delete, query cache and core, DB-1; MongoDB, ADO.NET and Dapper, DB-2; Caching, Memory, Redis and Hybrid caching, CA-1; InMemory, Redis and SqlServer distributed locks, CA-2; RabbitMQ, Kafka, NATS, MQTT, Azure Service Bus and Amazon SQS transports, TR-1; security audit read and security audit, SC-1c; Sanitization and Security core, SC-1; security secrets, SC-2a; secrets HashiCorp Vault and Google Cloud Secret Manager, SC-2c; secrets Azure Key Vault and AWS Secrets Manager, SC-2b) keeps its field but now lies in the zone. They are grouped
+/// Migration into the 10000+ zone (issue #4007): the ranges below, 91 at the start of the migration, are the historical ranges, and a range that has moved (Core, CM-1; DomainModeling and Tenancy, CM-2; module isolation, messaging stores and IdGeneration, CM-3; messaging core and recoverability, CM-4; messaging encryption and change data capture, CM-5; event sourcing with Marten, CM-6; EF Core soft delete, query cache and core, DB-1; MongoDB, ADO.NET and Dapper, DB-2; Caching, Memory, Redis and Hybrid caching, CA-1; InMemory, Redis and SqlServer distributed locks, CA-2; RabbitMQ, Kafka, NATS, MQTT, Azure Service Bus and Amazon SQS transports, TR-1; security audit read and security audit, SC-1c; Sanitization and Security core, SC-1; security secrets, SC-2a; secrets HashiCorp Vault and Google Cloud Secret Manager, SC-2c; secrets Azure Key Vault and AWS Secrets Manager, SC-2b; AntiTampering and BreakTheGlass, SC-3b) keeps its field but now lies in the zone. They are grouped
 /// by the area and sub-issue that moves them, in the merge order of #4007 (CM-1 to CM-6, DB-1, DB-2, CA-1, CA-2,
 /// TR-1, TR-2, SC-1 to SC-6, OP-1, OP-2, TT-CI). Each field keeps its current value until its sub-issue lands;
 /// the trailing comment names the sub-issue and the range the field moves to. The target extents are reserved in
@@ -281,10 +281,10 @@ public static class EventIdRanges
     public static readonly (int Min, int Max) SecurityABAC = (9000, 9099); // moves to 51550-51649 in #4007 SC-3
 
     /// <summary>Encina.Security.AntiTampering — signature validation.</summary>
-    public static readonly (int Min, int Max) SecurityAntiTampering = (9100, 9199); // moves to 51650-51749 in #4007 SC-3
+    public static readonly (int Min, int Max) SecurityAntiTampering = (51650, 51749); // moved from 9100-9199 in #4007 SC-3
 
     /// <summary>Encina.Security.BreakTheGlass — break-the-glass emergency access (gate, sweeper, health, start-up).</summary>
-    public static readonly (int Min, int Max) SecurityBreakTheGlass = (9750, 9799); // moves to 52300-52349 in #4007 SC-3
+    public static readonly (int Min, int Max) SecurityBreakTheGlass = (52300, 52349); // moved from 9750-9799 in #4007 SC-3
 
     // ── SC-4 GDPR, consent, data subject rights, lawful basis, anonymization ──
 

@@ -142,6 +142,28 @@ public sealed class DSRTenantLifecycleIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Objection_IsPersistedUnderTheTenantAndRectificationIsRefused()
+    {
+        await using var provider = BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var service = CreateService(scope, "tenant-a", multiTenant: true);
+        var subjectId = $"subject-{Guid.NewGuid():N}";
+
+        (await service.HandleObjectionAsync(new ObjectionRequest(subjectId, "direct-marketing", "I object"))).ShouldBeSuccess();
+        var rectification = await service.HandleRectificationAsync(
+            new RectificationRequest(subjectId, "Email", "new@example.org", null, null));
+
+        rectification.ShouldBeErrorWithCode(DSRErrors.RectificationNotConfiguredCode);
+        (await service.GetRequestsBySubjectAsync(subjectId)).ShouldBeSuccess(rows =>
+        {
+            var row = rows.ShouldHaveSingleItem();
+            row.RightType.ShouldBe(DataSubjectRight.Objection);
+            row.Status.ShouldBe(DSRRequestStatus.Received);
+            row.TenantId.ShouldBe("tenant-a");
+        });
+    }
+
+    [Fact]
     public async Task Erasure_WithTheDefaultStrategy_FailsInsteadOfReportingSuccess()
     {
         await using var provider = BuildServiceProvider();

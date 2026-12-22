@@ -558,7 +558,13 @@
         "unit"
       ],
       "defaultRule": "*Configuration.cs",
-      "reason": "EF entity type configuration"
+      "reason": "EF entity type configuration",
+      "targets": {
+        "unit": 100
+      },
+      "justifications": {
+        "unit": "MessagingInstantUtcConversionTests (new, #5403) builds the model on SQLite and asserts the UTC converter of every instant property plus Add and ExecuteUpdate persistence under a non-UTC process time zone, measured 100 percent."
+      }
     },
     "Inbox/InboxMessageFactory.cs": {
       "defaultTests": [
@@ -627,7 +633,13 @@
         "unit"
       ],
       "defaultRule": "*Configuration.cs",
-      "reason": "EF entity type configuration"
+      "reason": "EF entity type configuration",
+      "targets": {
+        "unit": 100
+      },
+      "justifications": {
+        "unit": "MessagingInstantUtcConversionTests (new, #5403) builds the model on SQLite and asserts the UTC converter of every instant property plus Add and ExecuteUpdate persistence under a non-UTC process time zone, measured 100 percent."
+      }
     },
     "Outbox/OutboxMessageFactory.cs": {
       "defaultTests": [
@@ -779,7 +791,13 @@
         "unit"
       ],
       "defaultRule": "*Configuration.cs",
-      "reason": "EF entity type configuration"
+      "reason": "EF entity type configuration",
+      "targets": {
+        "unit": 100
+      },
+      "justifications": {
+        "unit": "MessagingInstantUtcConversionTests (new, #5403) builds the model on SQLite and asserts the UTC converter of every instant property plus Add and ExecuteUpdate persistence under a non-UTC process time zone, measured 100 percent."
+      }
     },
     "Sagas/SagaStateFactory.cs": {
       "defaultTests": [
@@ -817,7 +835,13 @@
         "unit"
       ],
       "defaultRule": "*Configuration.cs",
-      "reason": "EF entity type configuration"
+      "reason": "EF entity type configuration",
+      "targets": {
+        "unit": 100
+      },
+      "justifications": {
+        "unit": "MessagingInstantUtcConversionTests (new, #5403) builds the model on SQLite and asserts the UTC converter of every instant property plus Add and ExecuteUpdate persistence under a non-UTC process time zone, measured 100 percent."
+      }
     },
     "Scheduling/ScheduledMessageFactory.cs": {
       "defaultTests": [
@@ -1189,6 +1213,19 @@
       ],
       "defaultRule": "*RepositoryEF.cs",
       "reason": "EF Core repository — needs real DbContext"
+    },
+    "UtcDateTimeConverter.cs": {
+      "defaultTests": [
+        "unit"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Shared UTC value converter for messaging instants",
+      "targets": {
+        "unit": 100
+      },
+      "justifications": {
+        "unit": "Both converter lambdas run in MessagingInstantUtcConversionTests (Local, Utc and Unspecified instants), measured 100 percent."
+      }
     }
   }
 }
