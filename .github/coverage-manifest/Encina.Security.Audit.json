@@ -6,12 +6,12 @@
     "contract": 15,
     "guard": 20,
     "integration": 52,
-    "property": 8,
+    "property": 100,
     "unit": 70
   },
   "justifications": {
     "integration": "Integration tests drive AuditPipelineBehavior through the ADO and EF Core SQL Server stores and MongoDB; measured 52.4 % locally on 2026-11-03 (55.9 % on the published dashboard), so the package target records the lower figure and is not set above what is measured (#2874).",
-    "property": "Only ReadAuditContext is reached by property tests (measured 8.6 % over the files with per-file targets on 2026-11-03; AuditedReadOnlyRepository has none), so the target records today's floor and the missing tests are tracked in #2867 (#2874)."
+    "property": "FsCheck properties drive AuditedReadOnlyRepository (every read method, sampling and exclusions, store failures, metadata) and ReadAuditContext; the property flag over the two classified files measured 100% on 2026-12-21, so the package target is 100 (#2867)."
   },
   "files": {
     "Abstractions/IOperationAuditEntryFactory.cs": {
@@ -81,17 +81,18 @@
       ],
       "defaultRule": "*Repository.cs",
       "reason": "Abstract/base repository",
+      "override": ["unit", "guard", "contract", "property"],
       "targets": {
         "unit": 100,
         "guard": 20,
         "contract": 30,
-        "property": 0
+        "property": 100
       },
       "justifications": {
         "unit": "Unit tests drive every decorated read method and the audit record it writes, using a fake read audit store (measured 100%).",
         "guard": "Guard tests only assert argument checks; the remaining lines are driven by unit and integration tests (measured 20%).",
         "contract": "Contract tests pin the public repository interface; the decorator's audit internals are driven by unit tests (measured 34.95%).",
-        "property": "No invariant beyond the read audit write itself; behaviour is covered by example-based unit tests (measured 0%)."
+        "property": "FsCheck properties run all seven audited read methods, the sampling and system-access exclusions, the metadata merge and failing stores (measured 100% on 2026-12-21)."
       }
     },
     "AuditedRepository.cs": {
@@ -434,6 +435,7 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
+      "override": ["unit", "guard", "contract", "property"],
       "targets": {
         "unit": 100,
         "guard": 40,
@@ -443,7 +445,7 @@
       "justifications": {
         "unit": "The read audit context members and their defaults are asserted by the unit tests (measured 100%).",
         "guard": "Guard tests reject the null and blank context arguments (measured 40%).",
-        "property": "FsCheck properties over generated contexts check the stored values (measured 90%).",
+        "property": "FsCheck properties over generated contexts check the stored values (measured 100% on 2026-12-21).",
         "contract": "Contract tests run the real context through IReadAuditContext: purpose, metadata, chaining and scope isolation (measured 100%)."
       }
     },
