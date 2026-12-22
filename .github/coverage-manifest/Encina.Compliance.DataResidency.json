@@ -111,7 +111,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "guard": 0,
+        "unit": 75
+      },
+      "justifications": {
+        "guard": "An internal record with no argument checks and no executable code a guard test can reach; its behavior is covered by the unit flag.",
+        "unit": "Unit tests construct and read the record through the attribute scan, 3 of 4 lines (measured 75%)."
+      }
     },
     "DataResidencyAutoRegistrationDescriptor.cs": {
       "defaultTests": [
@@ -129,12 +137,12 @@
       "defaultRule": "*HostedService.cs",
       "reason": "Hosted service — StartAsync/StopAsync testable with mocks",
       "targets": {
-        "guard": 7,
+        "guard": 17,
         "unit": 92
       },
       "justifications": {
-        "guard": "The guard tests reach the constructor argument checks, 10 of 135 lines (measured 7.41%); scanning and seeding are behavior, tested in the unit flag.",
-        "unit": "Unit tests cover discovery, conflict fail-closed seeding between types and between an attribute and a fluent policy (disagreement on regions or adequacy, and agreement), the fluent merge and existing-policy skipping, 126 of 135 lines (measured 93.33%)."
+        "guard": "The guard tests reach the constructor argument checks and the start path with no assemblies and no fluent policy, 26 of 146 lines (measured 17.81%); scanning and seeding are behavior, tested in the unit flag.",
+        "unit": "Unit tests cover discovery, conflict fail-closed seeding between types, between an attribute and a fluent policy and between two fluent policies, the regionless-category drop, the fluent transfer bases kept when declarations agree, and existing-policy skipping, 140 of 146 lines (measured 95.89%)."
       }
     },
     "DataResidencyCategoryResolver.cs": {
@@ -191,7 +199,31 @@
         "guard"
       ],
       "defaultRule": "*HostedService.cs",
-      "reason": "Hosted service — StartAsync/StopAsync testable with mocks"
+      "reason": "Hosted service — StartAsync/StopAsync testable with mocks",
+      "targets": {
+        "guard": 12,
+        "unit": 100
+      },
+      "justifications": {
+        "guard": "The guard tests reach the constructor argument checks, 7 of 55 lines (measured 12.73%); seeding is behavior, tested in the unit flag.",
+        "unit": "Unit tests cover seeding, existing-policy skipping, the store failure paths, the reconciled conflict (regions and adequacy), agreeing duplicates and the regionless policy, 55 of 55 lines (measured 100%)."
+      }
+    },
+    "DataResidencyFluentPolicyReconciler.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Internal static reconciler of the fluent policies shared by both hosted services",
+      "targets": {
+        "guard": 30,
+        "unit": 100
+      },
+      "justifications": {
+        "guard": "The guard tests check both arguments and the empty input, 6 of 20 lines (measured 30%); reconciliation is behavior, tested in the unit flag.",
+        "unit": "Unit tests reach every line through both hosted services: disagreement on regions or adequacy, agreement with united transfer bases, 20 of 20 lines (measured 100%)."
+      }
     },
     "DataResidencyMartenExtensions.cs": {
       "defaultTests": [
