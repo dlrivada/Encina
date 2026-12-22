@@ -242,8 +242,8 @@ else
 | `SessionTimeoutMs` | `int` | `45000` | Session timeout in ms — consumer removed if no heartbeat within this period |
 | `MaxPollIntervalMs` | `int` | `300000` | Max poll interval in ms — consumer removed if it doesn't poll within this period |
 | `EventFormat` | `DebeziumEventFormat` | `Flat` | Expected event format from Kafka |
-| `SecurityProtocol` | `string?` | `null` | Security protocol: `PLAINTEXT`, `SSL`, `SASL_PLAINTEXT`, `SASL_SSL`. Empty or `null` leaves the Kafka client default |
-| `SaslMechanism` | `string?` | `null` | SASL mechanism: `PLAIN`, `SCRAM-SHA-256`, `SCRAM-SHA-512`, `GSSAPI`. Empty or `null` leaves the Kafka client default |
+| `SecurityProtocol` | `string?` | `null` | Security protocol: `PLAINTEXT`, `SSL`, `SASL_PLAINTEXT`, `SASL_SSL`. Empty or `null` leaves the Kafka client default, which is plaintext: no encryption and no authentication |
+| `SaslMechanism` | `string?` | `null` | SASL mechanism: `PLAIN`, `SCRAM-SHA-256`, `SCRAM-SHA-512`, `GSSAPI`; `OAUTHBEARER` is not supported. Empty or `null` leaves the Kafka client default |
 | `SaslUsername` | `string?` | `null` | SASL username for authentication |
 | `SaslPassword` | `string?` | `null` | SASL password for authentication |
 | `SslCaLocation` | `string?` | `null` | SSL CA certificate file path for secure connections |
