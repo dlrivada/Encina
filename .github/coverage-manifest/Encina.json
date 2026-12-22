@@ -1102,7 +1102,7 @@
       "targets": { "unit": 100, "guard": 75 },
       "justifications": {
         "unit": "The ModuleSchemaRegistry unit tests run every line, including the fail-closed catch of a regex timeout through the internal extractor seam (measured 100% on 2026-12-22, #5459).",
-        "guard": "The guard tests cover the constructors, ValidateSqlAccess and the null and blank inputs of every query member; module registration and the timeout catch are behavior, not argument guards (measured 78.9% on 2026-12-22, #5459)."
+        "guard": "The guard tests cover the constructors, ValidateSqlAccess and the null and blank inputs of every query member; the shared-schema, additional-schema and found-module lookup paths and the timeout catch are behavior, not argument guards (measured 78.9% on 2026-12-22, #5459)."
       }
     },
     "Modules/Isolation/PostgreSqlPermissionScriptGenerator.cs": {
@@ -1120,10 +1120,10 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 90, "guard": 95 },
+      "targets": { "unit": 95, "guard": 95 },
       "justifications": {
-        "unit": "The extraction tests run every public method, including the real regex timeout; the remaining lines are defensive branches of the private helpers (measured 90.6% on 2026-12-22, #5459).",
-        "guard": "The guard tests reach all but one line of the extractor through null, blank and malformed input (measured 98.1% on 2026-12-22, #5459)."
+        "unit": "The unit tests run every public method, prefix-style names and the real regex timeout; only the no-group fallback of the private group helper is not reached (measured 98.1% on 2026-12-22, #5459).",
+        "guard": "The guard tests run null, blank and well-formed SQL through every public method; only the no-group fallback of the private group helper is not reached (measured 98.1% on 2026-12-22, #5459)."
       }
     },
     "Modules/Isolation/SqlServerPermissionScriptGenerator.cs": {
