@@ -90,7 +90,7 @@ public sealed class DebeziumHttpListenerHostTests
     {
         var port = HostHarness.GetFreePort();
         var prefix = $"http://127.0.0.1:{port}{Path}/";
-        var occupier = new HttpListener();
+        using var occupier = new HttpListener();
         occupier.Prefixes.Add(prefix);
         occupier.Start();
 
@@ -202,10 +202,18 @@ public sealed class DebeziumHttpListenerHostTests
                 })
                 .Build();
 
-            await host.StartAsync();
             var harness = new HostHarness(host, port, channel, logger);
-            await harness.PostWithRetryAsync("""{"probe":true}""", drain: true);
-            return harness;
+            try
+            {
+                await host.StartAsync();
+                using var probe = await harness.PostWithRetryAsync("""{"probe":true}""", drain: true);
+                return harness;
+            }
+            catch
+            {
+                await harness.DisposeAsync();
+                throw;
+            }
         }
 
         /// <summary>
