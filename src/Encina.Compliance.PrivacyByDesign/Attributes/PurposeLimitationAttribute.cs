@@ -46,8 +46,7 @@ public sealed class PurposeLimitationAttribute : Attribute
     /// Gets the processing purpose for which this field is collected.
     /// </summary>
     /// <remarks>
-    /// Compared with the request's declared purpose by name; the declared purpose is looked up in the registry by
-    /// <see cref="Model.PurposeDefinition.Name"/>.
+    /// Must match a <see cref="Model.PurposeDefinition.PurposeId"/> registered in the system.
     /// When this purpose does not match the request's overall purpose, a purpose limitation
     /// violation is reported.
     /// </remarks>

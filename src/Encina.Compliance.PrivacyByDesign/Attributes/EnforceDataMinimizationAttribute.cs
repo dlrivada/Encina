@@ -42,9 +42,7 @@ public sealed class EnforceDataMinimizationAttribute : Attribute
     /// </summary>
     /// <remarks>
     /// When specified, purpose limitation validation is also performed against the
-    /// <see cref="Model.PurposeDefinition"/> registered under this name (<see cref="Model.PurposeDefinition.Name"/>,
-    /// looked up in the module scope first and then the global scope). A purpose that is not registered fails
-    /// the validation unless <see cref="PrivacyByDesignOptions.AllowUnregisteredPurposeAttributeFallback"/> is enabled.
+    /// <see cref="Model.PurposeDefinition"/> registered with this purpose identifier.
     /// When <see langword="null"/>, only data minimization checks are applied.
     /// </remarks>
     public string? Purpose { get; set; }
