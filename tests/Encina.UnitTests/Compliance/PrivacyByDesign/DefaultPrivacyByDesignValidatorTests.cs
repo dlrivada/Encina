@@ -446,7 +446,7 @@ public class DefaultPrivacyByDesignValidatorTests
     }
 
     [Fact]
-    public async Task ValidateAsync_DefaultsInspectionFails_ShouldStillReturnRightWithoutDefaultViolations()
+    public async Task ValidateAsync_DefaultsInspectionFails_ShouldReturnLeftWithThatError()
     {
         // Arrange
         var request = new SimpleCommand { Name = "n" };
@@ -468,8 +468,82 @@ public class DefaultPrivacyByDesignValidatorTests
         var result = await _sut.ValidateAsync(request);
 
         // Assert
-        result.IsRight.ShouldBeTrue();
-        ((PrivacyValidationResult)result).Violations.ShouldBeEmpty();
+        result.IsLeft.ShouldBeTrue();
+        ((EncinaError)result).GetEncinaCode().ShouldBe("test.defaults_failed");
+    }
+
+    #endregion
+
+    #region Fail Closed — A check that cannot run is never compliant
+
+    [Fact]
+    public async Task ValidateAsync_MinimizationAnalysisFails_ShouldReturnLeftWithThatError()
+    {
+        // Arrange
+        var request = new SimpleCommand { Name = "n" };
+        _analyzer.AnalyzeAsync(Arg.Any<SimpleCommand>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(Left<EncinaError, MinimizationReport>(
+                EncinaErrors.Create("test.analysis_failed", "analysis failed"))));
+        _analyzer.InspectDefaultsAsync(Arg.Any<SimpleCommand>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(Right<EncinaError, IReadOnlyList<DefaultPrivacyFieldInfo>>(
+                System.Array.Empty<DefaultPrivacyFieldInfo>())));
+
+        // Act
+        var result = await _sut.ValidateAsync(request);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        ((EncinaError)result).GetEncinaCode().ShouldBe("test.analysis_failed");
+    }
+
+    [Fact]
+    public async Task ValidateAsync_PurposeRegistryReturnsLeft_ShouldReturnLeftWithThatError()
+    {
+        // Arrange
+        var request = new OrderCommand { ProductId = "P1" };
+        SetupAnalyzerReturnsCompliantReport();
+        SetupAnalyzerReturnsEmptyDefaults();
+        SetupRegistryReturnsLeft();
+
+        // Act
+        var result = await _sut.ValidateAsync(request);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        ((EncinaError)result).GetEncinaCode().ShouldBe("test.registry_failed");
+    }
+
+    [Fact]
+    public async Task ValidateAsync_PurposeValidationFails_ShouldReturnLeftWithStoreError()
+    {
+        // Arrange
+        var request = new OrderCommand { ProductId = "P1" };
+        SetupAnalyzerReturnsCompliantReport();
+        SetupAnalyzerReturnsEmptyDefaults();
+        _purposeRegistry.GetPurposeAsync("Order Processing", Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Throws(new InvalidOperationException("Registry exploded"));
+
+        // Act
+        var result = await _sut.ValidateAsync(request);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        ((EncinaError)result).GetEncinaCode().ShouldBe(PrivacyByDesignErrors.StoreErrorCode);
+    }
+
+    [Fact]
+    public async Task ValidatePurposeLimitationAsync_PurposeRegistryReturnsLeft_ShouldReturnLeftWithThatError()
+    {
+        // Arrange
+        var request = new OrderCommand { ProductId = "P1" };
+        SetupRegistryReturnsLeft();
+
+        // Act
+        var result = await _sut.ValidatePurposeLimitationAsync(request, "Order Processing");
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        ((EncinaError)result).GetEncinaCode().ShouldBe("test.registry_failed");
     }
 
     #endregion
@@ -489,6 +563,11 @@ public class DefaultPrivacyByDesignValidatorTests
                 AnalyzedAtUtc = _timeProvider.GetUtcNow(),
             })));
     }
+
+    private void SetupRegistryReturnsLeft() =>
+        _purposeRegistry.GetPurposeAsync("Order Processing", Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(Left<EncinaError, Option<PurposeDefinition>>(
+                EncinaErrors.Create("test.registry_failed", "registry failed"))));
 
     private void SetupAnalyzerReturnsEmptyDefaults()
     {

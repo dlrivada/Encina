@@ -128,7 +128,7 @@ public sealed record ProcessScheduledReminder(Guid ReminderId) : ICommand<Unit>;
 public sealed record ProcessPaymentReminder(Guid ReminderId) : ICommand<Unit>;
 ```
 
-`RequireSignatureAttribute.WhenNoHttpContext` is a tri-state `HttpContextRequirement` (`Inherit` by default, `Skip`, or `Reject`). An explicit attribute value always wins over `AntiTamperingOptions.SkipWhenNoHttpContext`; `Inherit` defers to the global option. Every use of either opt-out is logged as a warning (EventId 9106), naming which switch caused the skip; a fail-closed rejection is logged too (EventId 9107) and recorded through the same tracing/metrics path as every other validation failure.
+`RequireSignatureAttribute.WhenNoHttpContext` is a tri-state `HttpContextRequirement` (`Inherit` by default, `Skip`, or `Reject`). An explicit attribute value always wins over `AntiTamperingOptions.SkipWhenNoHttpContext`; `Inherit` defers to the global option. Every use of either opt-out is logged as a warning (EventId 51656), naming which switch caused the skip; a fail-closed rejection is logged too (EventId 51657) and recorded through the same tracing/metrics path as every other validation failure.
 
 ## Error Codes
 
