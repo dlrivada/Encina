@@ -241,6 +241,55 @@ public sealed class InboxOrchestratorTests
 
     #endregion
 
+    #region ProcessAsync Tests - Tenant scope (#3437, #5468)
+
+    // Regression test: it uses only the API that exists without the tenant scope (InboxMetadata.TenantId and the
+    // orchestrator constructor), so on the unfixed code it fails on its assertions, not on a compile error.
+    [Fact]
+    public async Task ProcessAsync_TwoTenantsWithTheSameClientKey_RunsTheHandlerForBothAndStoresTwoRows()
+    {
+        // Arrange: a store keyed by message id, as every provider's store is
+        var rows = new Dictionary<string, TestInboxMessage>();
+        var store = Substitute.For<IInboxStore>();
+        store.GetMessageAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call =>
+            Task.FromResult<Either<EncinaError, Option<IInboxMessage>>>(
+                rows.TryGetValue(call.Arg<string>(), out var row) ? Option<IInboxMessage>.Some(row) : Option<IInboxMessage>.None));
+        store.AddAsync(Arg.Any<IInboxMessage>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            var message = (TestInboxMessage)call.Arg<IInboxMessage>();
+            rows.Add(message.MessageId, message);
+            return Task.FromResult<Either<EncinaError, Unit>>(Unit.Default);
+        });
+        store.MarkAsProcessedAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            rows[call.ArgAt<string>(0)].Response = call.ArgAt<string>(1);
+            rows[call.ArgAt<string>(0)].ProcessedAtUtc = FixedUtcNow;
+            return Task.FromResult<Either<EncinaError, Unit>>(Unit.Default);
+        });
+        var factory = Substitute.For<IInboxMessageFactory>();
+        factory.Create(default!, default!, default, default, default).ReturnsForAnyArgs(call =>
+            new TestInboxMessage { MessageId = call.ArgAt<string>(0), RequestType = "TestRequest" });
+        var orchestrator = new InboxOrchestrator(store, _options, _logger, factory, _messageSerializer);
+        var runs = 0;
+        Func<ValueTask<Either<EncinaError, string>>> handler = () =>
+        {
+            runs++;
+            return ValueTask.FromResult<Either<EncinaError, string>>("done");
+        };
+
+        // Act: the same client key reaches two tenants
+        await orchestrator.ProcessAsync(
+            new object(), "order-42", "TestRequest", "corr", new InboxMetadata { TenantId = "tenant-a" }, handler);
+        await orchestrator.ProcessAsync(
+            new object(), "order-42", "TestRequest", "corr", new InboxMetadata { TenantId = "tenant-b" }, handler);
+
+        // Assert: tenant B is not answered from tenant A's row
+        runs.ShouldBe(2);
+        rows.Count.ShouldBe(2);
+    }
+
+    #endregion
+
     #region ProcessAsync Tests - Existing Processed Message
 
     [Fact]
