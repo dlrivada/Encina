@@ -29,7 +29,7 @@
 
 **Boundary.** The audit detects and records; it never opens a dependency pull request and never edits `Directory.Packages.props` or `global.json`. Fixing a package stays a normal issue.
 
-**Estimated scope.** Four pull requests, one sub-issue each (section "Work split"). The earlier estimate of 8 files and 650 lines no longer holds: the added scope is about 2600 lines (750 + 500 + 850 + 500) over 25 file touches (7 + 6 + 5 + 7), above the 15 files and 1500 lines of AGENTS.md section 11.
+**Estimated scope.** Four pull requests, one sub-issue each (section "Implementation Phases"). The earlier estimate of 8 files and 650 lines no longer holds: the added scope is about 2600 lines (750 + 500 + 850 + 500) over 25 file touches (7 + 6 + 5 + 7), above the 15 files and 1500 lines of AGENTS.md section 11.
 
 **Affected packages.** None of the Encina packages (`tools/ai/`, `.claude/skills/`, `.github/workflows/`, `docs/engineering/`).
 
@@ -48,97 +48,6 @@
 
 ---
 
-## Maintainer Decisions
-
-The maintainer decided the three Dilemmas on 2026-12-22. No Dilemma is open, so #1451 and its sub-issues need no `needs-decision` label. The options are kept below as the record of what was weighed.
-
-| # | Dilemma | DECIDED | Consequences |
-| --- | --- | --- | --- |
-| 1 | Who opens the issues | **A: the session opens them** (the orchestrator through `open-issue`) | The workflow stays read-only (`contents: read`, `issues: read`). At the start of every session the last run of the workflow is looked at with `tools/ai/session/session-start-check.ps1`; that check is added to the scope of PR 2 (#5437). If the failure e-mail does not arrive on the first red run, switch to option C: one permanent alarm issue, created once and complete by hand, edited by the workflow (that adds `issues: write` to one job) |
-| 2 | Routing of outdated packages | **A: weekly table in the report, no issue** | Outdated-only packages never become issues; #1448 stays the Dependabot alarm. Vulnerable packages always become findings |
-| 3 | Which findings get `urgent` | **C: `urgent` for a broken build, a CVE listed in KEV, or a confirmed Critical or High advisory in a NuGet package we use that has a fixed version** | The SDK and runtime exclusion applies only to the "confirmed Critical or High advisory in a NuGet package with a fix" clause (it would otherwise fire at almost every monthly .NET release): an SDK or runtime finding stays `p0-mandatory` unless its CVE is listed in KEV, which is `urgent`. This is a reading of the maintainer's answer, open to veto. The REQ-010 phrase (proposed wording below) is edited into SPEC-004 by PR 4 (sub-issue #5439) |
-
-Consequences for the work: PR 2 is no longer blocked by Dilemmas 1 and 2, and PR 4 is not blocked by Dilemma 3. The PR order dependencies stay: PR 3 comes after PR 1 and PR 2 (it edits the page PR 2 creates), PR 4 after PR 2 and PR 3.
-
-<details>
-<summary><strong>Dilemma 1. Who opens the issues (earlier choice 3) - DECIDED: A</strong></summary>
-
-*Story.* It is Saturday. At 04:23 the audit finds that a library we use has a hole. Nobody is at the computer until Monday.
-
-### Options Considered
-
-| Option | How | Cost | Fails when | Wins when |
-|--------|-----|------|------------|-----------|
-| **A) The orchestrator, through `open-issue` (DECIDED)** | Read-only run, red on a new untracked finding; the skill runs at session start, someone reads the finding and opens a complete issue | A wait until the next session; the weekend is lost | No session for days and the failure e-mail is missed | Sessions happen most days |
-| **B) The workflow opens one issue per advisory** | A separate job with `issues: write` reads only the validated JSON | Needs an exception to #1926 ("complete or it does not exist"): project 1 is unreachable without the token dropped in #1987, and candidates get filed unread | It repeats #1758: an issue opened by `github-actions[bot]` stays without milestone and priority; EUVD name collisions become public issues | The maintainer wants a complete backlog with no session at all |
-| **C) A, plus one permanent alarm issue edited by the workflow** | The alarm issue is created once, complete, by hand; the workflow only edits, reopens or closes it | One more issue and a job with `issues: write` | The alarm is ignored like any long-lived issue | The maintainer is away and watches the issue list, not e-mail |
-
-### Decision: **A** (maintainer, 2026-12-22)
-
-The recommendation was A and the maintainer chose it. It loses hours to days when no session runs. Choosing B loses completeness and the human reading of candidates (invariant 4); choosing C costs a write permission and one permanent issue. B breaks an existing rule unless the maintainer grants an exception; A and C both comply.
-
-### Dependency on an unverified notification, and the fallback
-
-GitHub sends the notification for a scheduled workflow run to the user who created the workflow, or who last changed its cron line ([notifications for workflow runs](https://docs.github.com/en/actions/concepts/workflows-and-actions/notifications-for-workflow-runs)). It is **not verified** that this notification is on for the maintainer's account, so option A depends on it: until it is checked on the first red run, "the run turns red and GitHub e-mails you" is an assumption, not a fact. Whoever last edits the cron line of `dependency-audit.yml`, or re-enables the workflow after any disable (by GitHub or by hand), becomes the recipient.
-
-Decided mitigation: at the start of every session `tools/ai/session/session-start-check.ps1` looks at the last run of the workflow (scope of PR 2, #5437), so a red run is seen even without the e-mail. If the e-mail does not arrive on the first red run, switch to option C.
-
-### What changed since the first plan
-
-Earlier text said every workflow-opened issue starts as `needs-triage`. That is not reliable: #1758, opened by `github-actions[bot]` on 2026-10-05, has no `needs-triage`, no milestone and no priority, and the maintainer's account added it to the project 16 days later. Part of that is history: `issue-hygiene.yml` was added on 2026-10-06, after #1758. The lasting mechanism is that events created with `GITHUB_TOKEN` do not trigger other workflows, so an issue a workflow opens with the default token cannot start `issue-hygiene`. An incomplete workflow-opened issue can therefore stay invisible until someone looks. This strengthens A.
-
-**Class:** Dilemma, DECIDED A (maintainer, 2026-12-22)
-
-</details>
-
-<details>
-<summary><strong>Dilemma 2. Routing of outdated packages (earlier choice 4) - DECIDED: A</strong></summary>
-
-*Story.* Dependabot opens pull requests for old packages every Monday, and it works. One day it stops, and nobody notices, because silence looks like "everything is up to date".
-
-### Options Considered
-
-| Option | Pros | Cons | Wins when |
-|--------|------|------|-----------|
-| **A) Weekly table in the report only, no issue (DECIDED)** | Dependabot already groups updates; no noise | Nobody is told if Dependabot dies | Dependabot works (today) |
-| **B) One issue per outdated package** | Each is tracked | 169 central versions, mostly routine; AGENTS.md section 11 makes each issue its own pull request, against Dependabot's grouped ones | Never at this size |
-| **C) One rolling summary issue updated weekly** | Visible; noticed sooner if Dependabot stops | A permanent issue that repeats what Dependabot already shows | Dependabot stops, before #1448 exists |
-
-### Decision: **A**, with #1448 as the Dependabot alarm (maintainer, 2026-12-22)
-
-The recommendation was A and the maintainer chose it. Staying with A means a silent Dependabot goes unnoticed until #1448 lands; choosing C now adds a permanent issue. B is out because of the section 11 one-issue-one-pull-request rule. The added scope does not touch this Dilemma and no rule picks between A and C. Vulnerable packages always become findings.
-
-**Class:** Dilemma, DECIDED A (maintainer, 2026-12-22)
-
-</details>
-
-<details>
-<summary><strong>Dilemma 3. Which findings get the `urgent` label - DECIDED: C</strong></summary>
-
-*Story.* On 20 December YamlDotNet published its fix. `main` was still green. On the night of the 21st GitHub reviewed the advisory and every pull request broke. A one-line change on the 21st would have avoided it, but the `urgent` rule covers only a build that is already broken.
-
-### Options Considered
-
-| Option | Rule | Consequence |
-|--------|------|-------------|
-| **A) Only when the build is broken** | SPEC-004 REQ-010 as written (`SPEC-004-bounded-wip-stage-pipeline.md:108`: broken CI on `main`, an audit blocker, or a defect that blocks other fronts); everything else is `p0-mandatory` | YamlDotNet would have broken `main` again |
-| **B) Also when CISA lists it (KEV)** | A, plus exploitation in the wild | Very rare: 16 of 1219 NuGet advisories ever |
-| **C) B, plus confirmed Critical or High packages that already have a fix (DECIDED)** | B, plus a small change that prevents a broken `main`. SDK and runtime findings are excluded from this second clause only (KEV-listed ones stay `urgent` through B), or it would fire at almost every monthly .NET release | Needs the REQ-010 phrase proposed below |
-
-### Decision: **C** (maintainer, 2026-12-22)
-
-The recommendation was C and the maintainer chose it: `urgent` for a broken build, a CVE listed in KEV, or a confirmed Critical or High advisory in a NuGet package we use that has a fixed version. The SDK and runtime exclusion applies only to the last clause (confirmed Critical or High with a fixed NuGet version): an SDK or runtime finding stays `p0-mandatory` unless its CVE is in KEV, which is `urgent` (reading of the maintainer's answer, open to veto). B and C need one added phrase in SPEC-004 REQ-010 (the `urgent` lane); issue #5439 is the PR 4 sub-issue and PR 4 edits SPEC-004 with it. `urgent` adds +100 and `p0-mandatory` adds +50 to the priority total (REQ-010). Proposed wording for B (append to the first sentence of REQ-010): "or a dependency advisory listed in the CISA Known Exploited Vulnerabilities catalogue that affects a package or SDK the repository uses"; option C adds: "or a confirmed Critical or High advisory in a NuGet package (not the .NET SDK or runtime) for which a fixed version exists". The wording is for PR 4 (#5439) and may be reworded there.
-
-A finding whose restore is already broken on `main` is `urgent` under every option (A included), but that is a reading of REQ-010 ("a broken CI check on `main`"), not an explicit rule, and the precedents are mixed: #2993 and #3491 carry `urgent`, while #2338 and #5401 carry only `p0-mandatory`.
-
-The decided rule applies to the tool's labels from PR 4 on. Until PR 4 merges, only row 1 of the priority rule (restore broken on `main`) gets `urgent`; findings from the PR 3 sources are labelled by severity only (`p0-mandatory` or `p1-recommended`).
-
-**Class:** Dilemma, DECIDED C (maintainer, 2026-12-22)
-
-</details>
-
----
-
 ## Design Choices
 
 <details>
@@ -152,6 +61,11 @@ The decided rule applies to the tool's labels from PR 4 on. Until PR 4 merges, o
 | **B) `tools/ai/DependencyAudit.csproj`** | Familiar | The issue sketch says so, but AGENTS.md forbids a `.csproj` for tools |
 
 ### Chosen Option: **A - File-based app**
+
+### Rationale
+
+- AGENTS.md section 2 scripts only in PowerShell or file-based apps, and forbids a `.csproj` for tools; the form is the same as `local-ai-ask.cs`.
+- The maintainer comment of 2026-10-17 on #1451 names the same form ("no `.csproj`, AGENTS.md section 2").
 
 **Class:** Settled
 **Settled by:** AGENTS.md section 2; maintainer comment on issue #1451 (2026-10-17)
@@ -204,6 +118,8 @@ The decided rule applies to the tool's labels from PR 4 on. Until PR 4 merges, o
 | Severity Low otherwise | `p1-recommended` (its review will still break restore with NU1901) |
 
 `p2-post-1.0` is never used: its label means "must not block the first stable release", and an open advisory can.
+
+### Rationale
 
 Details: take the highest severity any source gives; match KEV **by CVE only** (KEV added a ".NET Framework" entry on 9 December, which is not .NET); change an issue only when its label would change, not on daily EPSS drift; take EPSS from FIRST only (EUVD's `epss` field is a percentage, 0.99 for a CVE that FIRST scores 0.00988). Failure modes: KEV or EPSS down, or stale (KEV `dateReleased` older than 14 days, EPSS `score_date` older than 7), keeps the finding, shows "not read", takes the priority from severity and exits 2 when the missing data could have raised it; no CVE id (59 of 1219 NuGet advisories; MySqlConnector) means KEV and EPSS do not apply and severity decides; with no finding the enrichment is not called.
 
@@ -293,6 +209,11 @@ Calibration (1219 NuGet advisories in OSV): 16 are in KEV; of 1158 with an EPSS 
 
 ### Chosen Option: **A**
 
+### Rationale
+
+- The audit is a security gate, and AGENTS.md section 3 says such gates fail closed: a failed, empty, malformed or stale source exits 2 and is named, never reported as clean (invariant 1).
+- A finding already tracked by an open issue does not turn the run red again, so an advisory with no fix does not make the run red daily and the signal does not die (invariant 6).
+
 **Class:** Settled
 **Settled by:** AGENTS.md section 3 (compliance and security gates fail closed); issue #1451 comment of 2026-12-22 (a tool failure is never reported as clean). Resolved by rule, open to veto.
 
@@ -310,6 +231,11 @@ Calibration (1219 NuGet advisories in OSV): 16 are in KEV; of 1158 with an EPSS 
 
 ### Chosen Option: **A**
 
+### Rationale
+
+- EUVD refused requests ("Too many concurrent search requests") during a small serial replay, so a source needs retry with backoff and a timeout.
+- Deferring to the next run (option B) loses a day of the 19-day window each time a source fails.
+
 **Class:** Settled
 **Settled by:** AGENTS.md section 6 (cross-cutting function 6: an external integration needs resilience); measured EUVD rate limiting (design document, section 2). Resolved by rule, open to veto.
 
@@ -319,9 +245,13 @@ Calibration (1219 NuGet advisories in OSV): 16 are in KEV; of 1158 with an EPSS 
 
 ## Implementation Phases
 
-Phases map to the four pull requests of "Work split". Sub-issues carry the exact file lists.
+Issue #1451 stays the parent and owns this plan; each phase is one sub-issue and one pull request (AGENTS.md section 11), and the sub-issues carry the exact file lists. The orchestrator applies workflow edits. Line counts are estimates.
+
+Order: 1 and 2 give a working daily audit; 3 closes the YamlDotNet gap; 4 adds KEV, EPSS, the priority rule and the REQ-010 phrase. Sub-issues: PR 1 = #5436, PR 2 = #5437, PR 3 = #5438, PR 4 = #5439. If PR 3 should go before PR 2, move its docs-page edit out (it then has 4 files and no PR 2 dependency). Related, not part of this: #5416 restores Dependabot alerts; until it is fixed the release gate item `dependabot-no-alerts` reads an empty list and passes without having checked anything.
 
 ### Phase 1: the audit app with the SDK source, report, exit codes and daily workflow (PR 1)
+
+**Pull request 1 (#5436).** Content: SDK audit, inventory, report, exit codes, final alias marker, daily workflow. Files: `tools/ai/dependency-audit.cs`; four fixtures; `.github/workflows/dependency-audit.yml`; `.github/workflows/ci.yml` (7). Lines: ~750. Blocked by: None.
 
 <details>
 <summary><strong>Tasks</strong></summary>
@@ -334,7 +264,7 @@ Phases map to the four pull requests of "Work split". Sub-issues carry the exact
 </details>
 
 <details>
-<summary><strong>Prompt for AI Agents - Phase 1</strong></summary>
+<summary><strong>Prompt for AI Agents — Phase 1</strong></summary>
 
 ```text
 You are implementing Phase 1 of #1451 (sub-issue PR 1).
@@ -359,6 +289,8 @@ REFERENCE FILES:
 
 ### Phase 2: skill, documentation page, dismissals, "already tracked" check, session-start look at the last run (PR 2)
 
+**Pull request 2 (#5437).** Content: Skill, page, dismissals, "already tracked" check, session-start look at the last run. Files: `SKILL.md`; docs page; `dismissed.json`; `dependency-audit.cs`; `dependency-audit.yml`; `tools/ai/session/session-start-check.ps1` (6). Lines: ~500. Blocked by: PR 1 (no Dilemma: all decided).
+
 <details>
 <summary><strong>Tasks</strong></summary>
 
@@ -371,7 +303,33 @@ REFERENCE FILES:
 
 </details>
 
+<details>
+<summary><strong>Prompt for AI Agents — Phase 2</strong></summary>
+
+```text
+You are implementing Phase 2 of #1451 (sub-issue PR 2, #5437). Phase 1 is merged.
+
+CONTEXT:
+- The audit app and the workflow exist; the report JSON is the skill's input. The maintainer decided the Dilemmas on 2026-12-22: the session opens the issues, and outdated packages are a weekly table in the report only.
+
+TASK:
+Write the SKILL.md, the documentation page, dismissed.json, the "already tracked" check in the app and the workflow, and the session-start look at the last run in session-start-check.ps1, as described in the plan Phase 2. The orchestrator applies the .github/workflows edit.
+
+KEY RULES:
+- The skill drafts issue files and never opens an issue itself; the orchestrator opens them through open-issue.
+- A finding already tracked by an open issue does not turn the run red again (invariant 6); the job declares issues: read next to contents: read at job level.
+- A dismissal is explicit and has a reason and an expiry (AGENTS.md section 3).
+- The documentation page follows .claude/skills/encina-docs/SKILL.md and is written by docs-writer.
+
+REFERENCE FILES:
+- .claude/skills/open-issue/SKILL.md, .claude/skills/site-health/SKILL.md, tools/ai/session/session-start-check.ps1, .github/workflows/issue-hygiene.yml
+```
+
+</details>
+
 ### Phase 3: OSV, CVE.org and EUVD, alias merge, confirmed and candidate, retry (PR 3)
+
+**Pull request 3 (#5438).** Content: OSV, CVE.org and EUVD, alias merge, confirmed or candidate, retry. Files: `dependency-audit.cs`; three fixtures; docs page (5). Lines: ~850. Blocked by: PR 1 and PR 2 (the page it edits is created by PR 2).
 
 <details>
 <summary><strong>Tasks</strong></summary>
@@ -382,7 +340,34 @@ REFERENCE FILES:
 
 </details>
 
+<details>
+<summary><strong>Prompt for AI Agents — Phase 3</strong></summary>
+
+```text
+You are implementing Phase 3 of #1451 (sub-issue PR 3, #5438). Phases 1 and 2 are merged.
+
+CONTEXT:
+- The app already reads the SDK source and writes the final alias marker. This phase adds the three early-discovery sources that would have closed the 19-day YamlDotNet window.
+
+TASK:
+Add OSV querybatch, the last 7 daily CVE.org deltas and EUVD (serial, by date window, with retry) to tools/ai/dependency-audit.cs, with the fixtures osv.json, cve-record.json and euvd.json and the docs page update, as described in the plan Phase 3.
+
+KEY RULES:
+- A purl or OSV range match is confirmed; a name-only or range-only match is a candidate and is never dropped silently (invariant 4).
+- An EUVD range never clears a package; EUVD is matched by exact product name only.
+- The same advisory under a CVE, GHSA or EUVD id is one finding (invariant 5).
+- A failed, empty, malformed or stale source exits 2 and is named INCOMPLETE; retry with backoff and a timeout per source.
+- Until PR 4 merges, findings from these sources are labelled by severity only.
+
+REFERENCE FILES:
+- tools/ai/dependency-audit.cs, tools/ai/dependency-audit/fixtures/, docs/engineering/dependency-audit.md
+```
+
+</details>
+
 ### Phase 4: .NET releases, KEV, EPSS, priority rule (PR 4; Dilemma 3 decided)
+
+**Pull request 4 (#5439).** Content: .NET releases, KEV, EPSS, priority rule with the decided `urgent` rule, the REQ-010 phrase. Files: `dependency-audit.cs`; three fixtures; `SKILL.md`; docs page; `docs/specifications/SPEC-004-bounded-wip-stage-pipeline.md` (7). Lines: ~500. Blocked by: PR 2 and PR 3 (no Dilemma: all decided).
 
 <details>
 <summary><strong>Tasks</strong></summary>
@@ -393,20 +378,29 @@ REFERENCE FILES:
 
 </details>
 
----
+<details>
+<summary><strong>Prompt for AI Agents — Phase 4</strong></summary>
 
-## Work split
+```text
+You are implementing Phase 4 of #1451 (sub-issue PR 4, #5439). Phases 1 to 3 are merged.
 
-Issue #1451 stays the parent and owns this plan; each row is a sub-issue and one pull request (AGENTS.md section 11). The orchestrator applies workflow edits. Line counts are estimates.
+CONTEXT:
+- The maintainer decided Dilemma 3 = C on 2026-12-22: urgent for a broken build, a CVE listed in KEV, or a confirmed Critical or High advisory in a NuGet package with a fixed version. An SDK or runtime finding stays p0-mandatory unless its CVE is in KEV (a reading of the answer, open to veto). Unknown severity counts as High for the label, not for urgent.
 
-| PR | Content | Files | Lines | Blocked by |
-| --- | --- | --- | --- | --- |
-| 1 | SDK audit, inventory, report, exit codes, final alias marker, daily workflow | `tools/ai/dependency-audit.cs`; four fixtures; `.github/workflows/dependency-audit.yml`; `.github/workflows/ci.yml` (7) | ~750 | None |
-| 2 | Skill, page, dismissals, "already tracked" check, session-start look at the last run | `SKILL.md`; docs page; `dismissed.json`; `dependency-audit.cs`; `dependency-audit.yml`; `tools/ai/session/session-start-check.ps1` (6) | ~500 | PR 1 (no Dilemma: all decided) |
-| 3 | OSV, CVE.org and EUVD, alias merge, confirmed or candidate, retry | `dependency-audit.cs`; three fixtures; docs page (5) | ~850 | PR 1 and PR 2 (the page it edits is created by PR 2) |
-| 4 | .NET releases, KEV, EPSS, priority rule with the decided `urgent` rule, the REQ-010 phrase | `dependency-audit.cs`; three fixtures; `SKILL.md`; docs page; `docs/specifications/SPEC-004-bounded-wip-stage-pipeline.md` (7) | ~500 | PR 2 and PR 3 (no Dilemma: all decided) |
+TASK:
+Add the .NET releases source, KEV and EPSS enrichment and the priority rule to tools/ai/dependency-audit.cs, with the fixtures dotnet-releases.json, kev.json and epss.json, the SKILL.md and docs page updates, and the REQ-010 phrase in SPEC-004, as described in the plan Phase 4.
 
-Order: 1 and 2 give a working daily audit; 3 closes the YamlDotNet gap; 4 adds KEV, EPSS, the priority rule and the REQ-010 phrase. Sub-issues: PR 1 = #5436, PR 2 = #5437, PR 3 = #5438, PR 4 = #5439. If PR 3 should go before PR 2, move its docs-page edit out (it then has 4 files and no PR 2 dependency). Related, not part of this: #5416 restores Dependabot alerts; until it is fixed the release gate item `dependabot-no-alerts` reads an empty list and passes without having checked anything.
+KEY RULES:
+- One finding per .NET security release, keyed dotnet-<version>, listing its CVEs.
+- KEV is matched by CVE only; EPSS comes from FIRST only; enrichment only raises a priority, never lowers it.
+- KEV older than 14 days or EPSS older than 7 days is stale: the finding is kept, shown as not read, and the run exits 2 when the missing data could have raised the priority.
+- Never p2-post-1.0; an issue changes only when its label would change.
+
+REFERENCE FILES:
+- tools/ai/dependency-audit.cs, docs/specifications/SPEC-004-bounded-wip-stage-pipeline.md (REQ-010), .github/release-checklist.json
+```
+
+</details>
 
 ---
 
@@ -500,18 +494,18 @@ REFERENCE FILES:
 
 | # | Function | Status | Notes |
 |---|----------|--------|-------|
-| 1 | Caching | Not applicable | Each run reads fresh data |
-| 2 | OpenTelemetry | Not applicable | A tool, not a service |
-| 3 | Structured Logging | Not applicable | Job log and summary, no EventIds |
-| 4 | Health Checks | Not applicable | No running service; per-source status is in the report |
-| 5 | Validation | Integrate | Identifier, package and version allow-lists (Design Choice 4) |
-| 6 | Resilience | Integrate | Retry with backoff and a timeout per source (Design Choice 8); the first plan deferred it |
-| 7 | Distributed Locks | Not applicable | A workflow `concurrency` group is enough |
-| 8 | Transactions | Not applicable | Read-only |
-| 9 | Idempotency | Integrate | Alias marker and the 7-day delta overlap |
-| 10 | Multi-Tenancy | Not applicable | Single repository |
-| 11 | Module Isolation | Not applicable | |
-| 12 | Audit Trail | Integrate | Issues, `dismissed.json`, 30-day report artifact |
+| 1 | Caching | ❌ Not applicable | Each run reads fresh data |
+| 2 | OpenTelemetry | ❌ Not applicable | A tool, not a service |
+| 3 | Structured Logging | ❌ Not applicable | Job log and summary, no EventIds |
+| 4 | Health Checks | ❌ Not applicable | No running service; per-source status is in the report |
+| 5 | Validation | ✅ Integrate | Identifier, package and version allow-lists (Design Choice 4) |
+| 6 | Resilience | ✅ Integrate | Retry with backoff and a timeout per source (Design Choice 8); the first plan deferred it |
+| 7 | Distributed Locks | ❌ Not applicable | A workflow `concurrency` group is enough |
+| 8 | Transactions | ❌ Not applicable | Read-only |
+| 9 | Idempotency | ✅ Integrate | Alias marker and the 7-day delta overlap |
+| 10 | Multi-Tenancy | ❌ Not applicable | Single repository |
+| 11 | Module Isolation | ❌ Not applicable | A tooling app has no modules |
+| 12 | Audit Trail | ✅ Integrate | Issues, `dismissed.json`, 30-day report artifact |
 
 ---
 
@@ -521,3 +515,94 @@ REFERENCE FILES:
 2. PR 1 can start now. PR 2 follows PR 1; PR 3 waits for PR 2 (it edits the page PR 2 creates); PR 4 (#5439) follows PR 2 and PR 3 and also edits the REQ-010 phrase into SPEC-004.
 3. The orchestrator applies `dependency-audit.yml` and the `ci.yml` step.
 4. On the first red run of the workflow, check that GitHub e-mails the maintainer's account; if it does not, switch to option C of Dilemma 1 (one permanent alarm issue edited by the workflow).
+
+---
+
+## Maintainer Decisions
+
+The maintainer decided the three Dilemmas on 2026-12-22. No Dilemma is open, so #1451 and its sub-issues need no `needs-decision` label. The options are kept below as the record of what was weighed.
+
+| # | Dilemma | DECIDED | Consequences |
+| --- | --- | --- | --- |
+| 1 | Who opens the issues | **A: the session opens them** (the orchestrator through `open-issue`) | The workflow stays read-only (`contents: read`, `issues: read`). At the start of every session the last run of the workflow is looked at with `tools/ai/session/session-start-check.ps1`; that check is added to the scope of PR 2 (#5437). If the failure e-mail does not arrive on the first red run, switch to option C: one permanent alarm issue, created once and complete by hand, edited by the workflow (that adds `issues: write` to one job) |
+| 2 | Routing of outdated packages | **A: weekly table in the report, no issue** | Outdated-only packages never become issues; #1448 stays the Dependabot alarm. Vulnerable packages always become findings |
+| 3 | Which findings get `urgent` | **C: `urgent` for a broken build, a CVE listed in KEV, or a confirmed Critical or High advisory in a NuGet package we use that has a fixed version** | The SDK and runtime exclusion applies only to the "confirmed Critical or High advisory in a NuGet package with a fix" clause (it would otherwise fire at almost every monthly .NET release): an SDK or runtime finding stays `p0-mandatory` unless its CVE is listed in KEV, which is `urgent`. This is a reading of the maintainer's answer, open to veto. The REQ-010 phrase (proposed wording below) is edited into SPEC-004 by PR 4 (sub-issue #5439) |
+
+Consequences for the work: PR 2 is no longer blocked by Dilemmas 1 and 2, and PR 4 is not blocked by Dilemma 3. The PR order dependencies stay: PR 3 comes after PR 1 and PR 2 (it edits the page PR 2 creates), PR 4 after PR 2 and PR 3.
+
+<details>
+<summary><strong>Dilemma 1. Who opens the issues (earlier choice 3) - DECIDED: A</strong></summary>
+
+*Story.* It is Saturday. At 04:23 the audit finds that a library we use has a hole. Nobody is at the computer until Monday.
+
+### Options Considered
+
+| Option | How | Cost | Fails when | Wins when |
+|--------|-----|------|------------|-----------|
+| **A) The orchestrator, through `open-issue` (DECIDED)** | Read-only run, red on a new untracked finding; the skill runs at session start, someone reads the finding and opens a complete issue | A wait until the next session; the weekend is lost | No session for days and the failure e-mail is missed | Sessions happen most days |
+| **B) The workflow opens one issue per advisory** | A separate job with `issues: write` reads only the validated JSON | Needs an exception to #1926 ("complete or it does not exist"): project 1 is unreachable without the token dropped in #1987, and candidates get filed unread | It repeats #1758: an issue opened by `github-actions[bot]` stays without milestone and priority; EUVD name collisions become public issues | The maintainer wants a complete backlog with no session at all |
+| **C) A, plus one permanent alarm issue edited by the workflow** | The alarm issue is created once, complete, by hand; the workflow only edits, reopens or closes it | One more issue and a job with `issues: write` | The alarm is ignored like any long-lived issue | The maintainer is away and watches the issue list, not e-mail |
+
+### Decision: **A** (maintainer, 2026-12-22)
+
+The recommendation was A and the maintainer chose it. It loses hours to days when no session runs. Choosing B loses completeness and the human reading of candidates (invariant 4); choosing C costs a write permission and one permanent issue. B breaks an existing rule unless the maintainer grants an exception; A and C both comply.
+
+### Dependency on an unverified notification, and the fallback
+
+GitHub sends the notification for a scheduled workflow run to the user who created the workflow, or who last changed its cron line ([notifications for workflow runs](https://docs.github.com/en/actions/concepts/workflows-and-actions/notifications-for-workflow-runs)). It is **not verified** that this notification is on for the maintainer's account, so option A depends on it: until it is checked on the first red run, "the run turns red and GitHub e-mails you" is an assumption, not a fact. Whoever last edits the cron line of `dependency-audit.yml`, or re-enables the workflow after any disable (by GitHub or by hand), becomes the recipient.
+
+Decided mitigation: at the start of every session `tools/ai/session/session-start-check.ps1` looks at the last run of the workflow (scope of PR 2, #5437), so a red run is seen even without the e-mail. If the e-mail does not arrive on the first red run, switch to option C.
+
+### What changed since the first plan
+
+Earlier text said every workflow-opened issue starts as `needs-triage`. That is not reliable: #1758, opened by `github-actions[bot]` on 2026-10-05, has no `needs-triage`, no milestone and no priority, and the maintainer's account added it to the project 16 days later. Part of that is history: `issue-hygiene.yml` was added on 2026-10-06, after #1758. The lasting mechanism is that events created with `GITHUB_TOKEN` do not trigger other workflows, so an issue a workflow opens with the default token cannot start `issue-hygiene`. An incomplete workflow-opened issue can therefore stay invisible until someone looks. This strengthens A.
+
+**Class:** Dilemma, DECIDED A (maintainer, 2026-12-22)
+
+</details>
+
+<details>
+<summary><strong>Dilemma 2. Routing of outdated packages (earlier choice 4) - DECIDED: A</strong></summary>
+
+*Story.* Dependabot opens pull requests for old packages every Monday, and it works. One day it stops, and nobody notices, because silence looks like "everything is up to date".
+
+### Options Considered
+
+| Option | Pros | Cons | Wins when |
+|--------|------|------|-----------|
+| **A) Weekly table in the report only, no issue (DECIDED)** | Dependabot already groups updates; no noise | Nobody is told if Dependabot dies | Dependabot works (today) |
+| **B) One issue per outdated package** | Each is tracked | 169 central versions, mostly routine; AGENTS.md section 11 makes each issue its own pull request, against Dependabot's grouped ones | Never at this size |
+| **C) One rolling summary issue updated weekly** | Visible; noticed sooner if Dependabot stops | A permanent issue that repeats what Dependabot already shows | Dependabot stops, before #1448 exists |
+
+### Decision: **A**, with #1448 as the Dependabot alarm (maintainer, 2026-12-22)
+
+The recommendation was A and the maintainer chose it. Staying with A means a silent Dependabot goes unnoticed until #1448 lands; choosing C now adds a permanent issue. B is out because of the section 11 one-issue-one-pull-request rule. The added scope does not touch this Dilemma and no rule picks between A and C. Vulnerable packages always become findings.
+
+**Class:** Dilemma, DECIDED A (maintainer, 2026-12-22)
+
+</details>
+
+<details>
+<summary><strong>Dilemma 3. Which findings get the `urgent` label - DECIDED: C</strong></summary>
+
+*Story.* On 20 December YamlDotNet published its fix. `main` was still green. On the night of the 21st GitHub reviewed the advisory and every pull request broke. A one-line change on the 21st would have avoided it, but the `urgent` rule covers only a build that is already broken.
+
+### Options Considered
+
+| Option | Rule | Consequence |
+|--------|------|-------------|
+| **A) Only when the build is broken** | SPEC-004 REQ-010 as written (`SPEC-004-bounded-wip-stage-pipeline.md:108`: broken CI on `main`, an audit blocker, or a defect that blocks other fronts); everything else is `p0-mandatory` | YamlDotNet would have broken `main` again |
+| **B) Also when CISA lists it (KEV)** | A, plus exploitation in the wild | Very rare: 16 of 1219 NuGet advisories ever |
+| **C) B, plus confirmed Critical or High packages that already have a fix (DECIDED)** | B, plus a small change that prevents a broken `main`. SDK and runtime findings are excluded from this second clause only (KEV-listed ones stay `urgent` through B), or it would fire at almost every monthly .NET release | Needs the REQ-010 phrase proposed below |
+
+### Decision: **C** (maintainer, 2026-12-22)
+
+The recommendation was C and the maintainer chose it: `urgent` for a broken build, a CVE listed in KEV, or a confirmed Critical or High advisory in a NuGet package we use that has a fixed version. The SDK and runtime exclusion applies only to the last clause (confirmed Critical or High with a fixed NuGet version): an SDK or runtime finding stays `p0-mandatory` unless its CVE is in KEV, which is `urgent` (reading of the maintainer's answer, open to veto). B and C need one added phrase in SPEC-004 REQ-010 (the `urgent` lane); issue #5439 is the PR 4 sub-issue and PR 4 edits SPEC-004 with it. `urgent` adds +100 and `p0-mandatory` adds +50 to the priority total (REQ-010). Proposed wording for B (append to the first sentence of REQ-010): "or a dependency advisory listed in the CISA Known Exploited Vulnerabilities catalogue that affects a package or SDK the repository uses"; option C adds: "or a confirmed Critical or High advisory in a NuGet package (not the .NET SDK or runtime) for which a fixed version exists". The wording is for PR 4 (#5439) and may be reworded there.
+
+A finding whose restore is already broken on `main` is `urgent` under every option (A included), but that is a reading of REQ-010 ("a broken CI check on `main`"), not an explicit rule, and the precedents are mixed: #2993 and #3491 carry `urgent`, while #2338 and #5401 carry only `p0-mandatory`.
+
+The decided rule applies to the tool's labels from PR 4 on. Until PR 4 merges, only row 1 of the priority rule (restore broken on `main`) gets `urgent`; findings from the PR 3 sources are labelled by severity only (`p0-mandatory` or `p1-recommended`).
+
+**Class:** Dilemma, DECIDED C (maintainer, 2026-12-22)
+
+</details>
