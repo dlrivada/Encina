@@ -111,6 +111,15 @@ public sealed class NBomberScenarioRoutingTests
         family.ToString().ShouldBe(expected);
     }
 
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(1, 0)]
+    [InlineData(3, 0)]
+    public void BuiltScenarioCount_MapsToTheExitCode(int count, int expected)
+    {
+        ScenarioRouter.ExitCodeForBuiltScenarios(count).ShouldBe(expected);
+    }
+
     [Fact]
     public void OmittedScenario_KeepsTheSendBurstDefault()
     {

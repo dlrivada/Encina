@@ -104,12 +104,13 @@ Console.WriteLine($"Report directory: {reportDirectory}");
 Console.WriteLine($"Scenarios to run: {scenarios.Length}");
 Console.WriteLine();
 
-if (scenarios.Length == 0)
+var buildExitCode = ScenarioRouter.ExitCodeForBuiltScenarios(scenarios.Length);
+if (buildExitCode != 0)
 {
     // A run that measures nothing is a failed run, not a green one.
     Console.Error.WriteLine($"Scenario '{options.Scenario}' built no scenario to run (provider unavailable or misconfigured).");
     await DisposeRunnersAsync().ConfigureAwait(false);
-    return ScenarioRouter.NoScenariosExitCode;
+    return buildExitCode;
 }
 
 NBomberRunner

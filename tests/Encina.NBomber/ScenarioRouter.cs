@@ -78,6 +78,12 @@ internal static class ScenarioRouter
         return false;
     }
 
+    /// <summary>Gets the exit code that a dispatch which built <paramref name="scenarioCount"/> scenarios must return before running.</summary>
+    /// <param name="scenarioCount">The number of scenarios the dispatch built.</param>
+    /// <returns><see cref="NoScenariosExitCode"/> when nothing was built, otherwise 0.</returns>
+    internal static int ExitCodeForBuiltScenarios(int scenarioCount)
+        => scenarioCount == 0 ? NoScenariosExitCode : 0;
+
     /// <summary>Builds the message printed for an unknown scenario name.</summary>
     /// <param name="name">The unknown name.</param>
     internal static string UnknownScenarioMessage(string? name)
