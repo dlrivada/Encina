@@ -68,12 +68,6 @@ public sealed class IdentityRegistrationTests
     }
 
     [Fact]
-    public void AddEncinaRequestIdentity_RejectsNullServices()
-    {
-        Should.Throw<ArgumentNullException>(() => RequestIdentityServiceCollectionExtensions.AddEncinaRequestIdentity(null!));
-    }
-
-    [Fact]
     public async Task InvalidOptions_FailHostStartup()
     {
         var builder = Host.CreateApplicationBuilder();

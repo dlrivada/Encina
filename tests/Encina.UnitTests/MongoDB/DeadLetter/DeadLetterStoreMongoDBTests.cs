@@ -3,6 +3,7 @@ using System.Reflection;
 using Encina.Messaging.DeadLetter;
 using Encina.MongoDB;
 using Encina.MongoDB.DeadLetter;
+using Encina.UnitTests.Support;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -22,6 +23,7 @@ namespace Encina.UnitTests.MongoDB.DeadLetter;
 /// <summary>
 /// Unit tests for <see cref="DeadLetterStoreMongoDB"/> against substituted driver interfaces.
 /// </summary>
+[Collection(ProcessTimeZoneIsolation.Name)]
 public sealed class DeadLetterStoreMongoDBTests
 {
     private static readonly DateTimeOffset FakeNow = new(2026, 3, 1, 12, 0, 0, TimeSpan.Zero);
@@ -368,10 +370,17 @@ public sealed class DeadLetterStoreMongoDBTests
     public async Task Instants_OfAnyKind_ReachTheDriverAsUtc(DateTimeKind kind)
     {
         // The driver reads an Unspecified or Local value with the machine time zone, so on a UTC machine the
-        // rendered BSON cannot show a missing conversion. The Kind handed to the serializer can.
+        // rendered BSON cannot show a missing conversion. The Local case moves the process to a non-UTC zone, so a
+        // store that only relabels the Kind hands the serializer the wrong instant.
+        using var zone = new ProcessTimeZoneOverride();
         var find = ArrangeFind();
         var update = ArrangeUpdate(matched: 1);
         var utc = new DateTime(2026, 1, 1, 8, 30, 0, DateTimeKind.Utc);
+        if (kind == DateTimeKind.Local)
+        {
+            ProcessTimeZoneOverride.SkipWhenLocalIsUtc(utc);
+        }
+
         var instant = kind switch
         {
             DateTimeKind.Utc => utc,
