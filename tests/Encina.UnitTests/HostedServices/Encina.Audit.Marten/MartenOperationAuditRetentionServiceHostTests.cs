@@ -130,6 +130,32 @@ public sealed class MartenOperationAuditRetentionServiceHostTests
         run.ShouldNotHaveLoggedTheSecret();
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(1194)]
+    public void AutoPurgeWithAnIntervalTheTimerCannotTake_FailsAtRegistration(int hours)
+    {
+        var services = new ServiceCollection();
+
+        var ex = Should.Throw<OptionsValidationException>(() => services.AddEncinaAuditMarten(o =>
+        {
+            o.EnableAutoPurge = true;
+            o.PurgeIntervalHours = hours;
+        }));
+
+        ex.Failures.ShouldContain(MartenOperationAuditOptionsValidator.PurgeIntervalOutOfRangeMessage);
+    }
+
+    [Fact]
+    public void LargestAcceptedInterval_IsAcceptedByTheTimer()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromHours(1193), new FakeTimeProvider());
+
+        Should.Throw<ArgumentOutOfRangeException>(
+            () => new PeriodicTimer(TimeSpan.FromHours(1194), new FakeTimeProvider()));
+    }
+
     private sealed class ThrowingDisposable : IAsyncDisposable
     {
         public ValueTask DisposeAsync() => throw new InvalidOperationException(Secret);
