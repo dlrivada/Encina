@@ -239,10 +239,18 @@ check reads. Every file is one document's data; the file name without `.json` is
 | `lanes.json` | an array of lane names an action may name as its front (the lane of every running card or front counts too) | case 2 |
 | `published.json` | `{ "dash/<name>": <runId> }`, the runId published today | case 1 |
 | `issues.json` | `{ "<n>": { state, labels, updatedUtc } }`, what the caller read with `gh` for every issue the board names | cases 2 to 5 |
-| `needs-decision.json` | an array of the open issue numbers that carry `needs-decision` (`gh issue list --label needs-decision --state open`), including those the board does not name | case 5, reverse direction |
+| `needs-decision.json` | the open issues that carry `needs-decision` (`gh issue list --label needs-decision --state open --json number`), including those the board does not name: numbers, `"#n"` or `{ "number": n }` objects; any other entry makes `decisions` `STALE` | case 5, reverse direction |
+| `tabs.json` | `{ "assess": [...], "dash": [...], "stats": [...] }`, the tabs the board must have (the orchestrator writes it) | expected tabs |
+| `assess-history/<tab>/<utc>.json` | a copy of each assessment the orchestrator replaces, written when it publishes the new one | case 4 |
 | `versions.json` | the reconciler's sidecar | case 6 |
 
-Every collection folder (`meta`, `assess`, `dash`, `stats`, `gates`, `work`, `flow`, `audits`) must exist in the export,
+The expected tabs are the names in `tabs.json`, every exported document and every `dash/` or `stats/` key of `published.json`.
+An expected tab with no document gets a `STALE` line ("expected but missing"), so a partial export never reads as up to date;
+without `tabs.json` the `export` line is `STALE`. The `gates` and `prio` lines are always printed. A timestamp needs an offset
+(`Z` or `+hh:mm`): one without it is unusable, and a date more than 10 minutes in the future is `STALE`. The lines never
+print the text of an assessment: an action is named by its position and `key`.
+
+Every collection folder (`meta`, `assess`, `assess-history`, `dash`, `stats`, `gates`, `work`, `flow`, `audits`) must exist in the export,
 even when empty: a missing one makes the `export` line `STALE`, so a partial export never reads as up to date. Only open gates
 are checked for freshness; a decided gate may keep its date.
 

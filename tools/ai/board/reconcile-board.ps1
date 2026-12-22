@@ -158,9 +158,12 @@ function Get-UnusableReason($Doc) {
 # The "<collection>/<id>" of every exported document Read-BoardExport skipped: they stay reserved, so a new card never
 # takes the id of a card that exists (an unpinned set would replace it).
 $script:SkippedDocKeys = [System.Collections.Generic.HashSet[string]]::new()
+# The data of the skipped work cards: they still cover their PR and issues (no second card) and still count in the status line.
+$script:SkippedWork = [System.Collections.Generic.List[object]]::new()
 
 function Read-BoardExport([string]$Dir) {
     $script:SkippedDocKeys.Clear()
+    $script:SkippedWork.Clear()
     $docs = @{}
     foreach ($c in 'work', 'flow', 'audits') {
         $d = Join-Path $Dir $c
@@ -168,7 +171,7 @@ function Read-BoardExport([string]$Dir) {
         foreach ($f in Get-ChildItem -LiteralPath $d -Filter *.json -File) {
             $doc = @{ Collection = $c; Id = $f.BaseName; Data = (Get-Content -LiteralPath $f.FullName -Raw | ConvertFrom-Json -AsHashtable) }
             $why = Get-UnusableReason $doc
-            if ($why) { [Console]::Error.WriteLine("reconcile-board: skipped $c/$($f.BaseName): $why."); [void]$script:SkippedDocKeys.Add("$c/$($f.BaseName)"); continue }
+            if ($why) { [Console]::Error.WriteLine("reconcile-board: skipped $c/$($f.BaseName): $why."); [void]$script:SkippedDocKeys.Add("$c/$($f.BaseName)"); if ($c -eq 'work' -and $doc.Data -is [System.Collections.IDictionary]) { $script:SkippedWork.Add($doc.Data) }; continue }
             $docs["$c/$($f.BaseName)"] = $doc
         }
     }
@@ -488,6 +491,9 @@ function Get-BoardChanges($Docs, $Facts, [datetime]$Now) {
         if ($pr.isBot -or $pr.closes.Count -eq 0) { continue }
         $covered = $cards.Values | Where-Object { (ConvertTo-PrNumber $_.pr) -eq $pr.number -or (@($_.issues | ForEach-Object { [int]$_ }) | Where-Object { $_ -in $pr.closes }) }
         if ($covered) { continue }
+        # A skipped card (text in its issues) that names this PR, or a numeric issue it lists, still covers it.
+        $skippedCover = $script:SkippedWork | Where-Object { (ConvertTo-PrNumber $_.pr) -eq $pr.number -or (@($_.issues | ForEach-Object { ConvertTo-PrNumber $_ }) | Where-Object { $null -ne $_ -and $_ -in $pr.closes }) }
+        if ($skippedCover) { continue }
         $id = [string]$pr.closes[0]
         if ($Docs.ContainsKey("work/$id") -or $cards.ContainsKey($id) -or $script:SkippedDocKeys.Contains("work/$id")) { $id = "pr-$($pr.number)" }
         if ($Docs.ContainsKey("work/$id") -or $cards.ContainsKey($id) -or $script:SkippedDocKeys.Contains("work/$id")) { continue }   # the fallback id exists too: never replace a card
@@ -515,7 +521,7 @@ function Get-BoardChanges($Docs, $Facts, [datetime]$Now) {
     }
     if ($Docs.ContainsKey('meta/board')) {
         $m = Copy-Data $Docs['meta/board'].Data
-        $status = Get-StatusText $cards.Values $Facts ([string]$m.status) $Now
+        $status = Get-StatusText (@($cards.Values) + @($script:SkippedWork)) $Facts ([string]$m.status) $Now
         if ($status -ne [string]$m.status) { $m.status = $status; $m.updatedUtc = $nowText }
         # #2234: `current` keeps the lowest open audit for the existing board view; `openAudits` lists them all.
         $openNumbers = @($Facts.OpenAudits | ForEach-Object { [int]$_.issue } | Sort-Object)

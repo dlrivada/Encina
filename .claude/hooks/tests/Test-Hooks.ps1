@@ -7006,6 +7006,17 @@ The fluent builder chain described in the documentation is fictional. The parame
     Remove-Item -LiteralPath $message5105 -Force
     $env:CLAUDE_PROJECT_DIR = $savedProjectDir5105
     # ---- end #5105 block ----
+
+    # #5477: the control board tools have self-tests that no workflow runs; this is the only place that does.
+    foreach ($boardSelfTest in @(
+            @('tools/ai/board/check-board.ps1', '-SelfTest'),
+            @('tools/ai/board/reconcile-board-selftest.ps1'),
+            @('tools/ai/board/build-board-stats.ps1', '-SelfTest'))) {
+        $boardScript5477 = Join-Path $repo $boardSelfTest[0]
+        $boardOut5477 = Get-FlatOutput (& pwsh -NoProfile -File $boardScript5477 @($boardSelfTest | Select-Object -Skip 1) 2>&1)
+        $boardCode5477 = $LASTEXITCODE
+        Write-CaseResult ($boardCode5477 -eq 0) "board self-test (#5477): $($boardSelfTest -join ' ') exits 0" "exit $boardCode5477 $($boardOut5477.Substring([Math]::Max(0, $boardOut5477.Length - 300)))"
+    }
 }
 finally {
     Pop-Location

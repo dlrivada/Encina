@@ -49,11 +49,17 @@ $PSDefaultParameterValues['ConvertFrom-Json:DateKind'] = 'String'
 
 # ---------------------------------------------------------------- helpers
 
+# A timestamp needs an offset (Z or +hh:mm): one without it is unusable, never read as UTC by guess.
 function ConvertTo-UtcOrNull($Value) {
     if ($null -eq $Value -or [string]::IsNullOrWhiteSpace([string]$Value)) { return $null }
-    try { return [datetime]::Parse([string]$Value, [cultureinfo]::InvariantCulture, [Globalization.DateTimeStyles]::AdjustToUniversal -bor [Globalization.DateTimeStyles]::AssumeUniversal) }
+    if ([string]$Value -notmatch '(?i)(Z|[+-]\d{2}:?\d{2})$') { return $null }
+    try { return [datetime]::Parse([string]$Value, [cultureinfo]::InvariantCulture, [Globalization.DateTimeStyles]::AdjustToUniversal) }
     catch { return $null }
 }
+
+# The clock the check compares with: a date after it (beyond 10 minutes of skew) is in the future and cannot be trusted.
+$script:NowUtc = $null
+function Get-NowUtc { if ($script:NowUtc) { $script:NowUtc } else { [datetime]::UtcNow } }
 
 function Format-Utc([datetime]$When) { $When.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'") }
 
@@ -91,7 +97,8 @@ function Test-Fresh([string]$Tab, $Doc, [datetime]$SessionStart) {
     Add-Reason $Tab ''
     if ($Doc.Error) { Add-Reason $Tab $Doc.Error; return }
     $at = ConvertTo-UtcOrNull $Doc.Data.updatedUtc
-    if ($null -eq $at) { Add-Reason $Tab 'no readable updatedUtc'; return }
+    if ($null -eq $at) { Add-Reason $Tab 'no readable updatedUtc (a timestamp needs an offset such as Z)'; return }
+    if ($at -gt (Get-NowUtc).AddMinutes(10)) { Add-Reason $Tab "updatedUtc $(Format-Utc $at) is in the future: the document or the clock is wrong"; return }
     if ($at -lt $SessionStart) { Add-Reason $Tab "updatedUtc $(Format-Utc $at) is older than the session start $(Format-Utc $SessionStart)" }
 }
 
@@ -111,7 +118,22 @@ function Invoke-BoardCheck([string]$Dir, [datetime]$SessionStart, [string]$Versi
 
     # ---- case 1: freshness of status line, assessments, snapshots, statistics and lists
     if ($meta.Contains('board')) { Test-Fresh 'status' $meta['board'] $SessionStart } else { Add-Reason 'status' 'meta/board.json is missing from the export' }
-    if ($assess.Count -eq 0) { Add-Reason 'assess' 'no assessment in the export (assess/*.json)' }
+    # The expected tabs: tabs.json (the orchestrator writes it: { assess: [...], dash: [...], stats: [...] }), plus every
+    # document exported and every dash/stats key of published.json. An expected tab with no document is STALE, so a partial
+    # export never reads as OK. The gates and prio tabs are always expected.
+    $tabsDoc = Read-JsonFile (Join-Path $Dir 'tabs.json')
+    $expect = @{ assess = [System.Collections.Generic.SortedSet[string]]::new(); dash = [System.Collections.Generic.SortedSet[string]]::new(); stats = [System.Collections.Generic.SortedSet[string]]::new() }
+    if ($tabsDoc -isnot [System.Collections.IDictionary]) { Add-Reason 'export' 'tabs.json is missing or unreadable: the expected tabs are unknown (the orchestrator writes it: assess, dash, stats name lists)' }
+    else { foreach ($kind in $expect.Keys) { foreach ($n in @($tabsDoc[$kind])) { if ($n) { [void]$expect[$kind].Add([string]$n) } } } }
+    foreach ($n in $assess.Keys) { [void]$expect['assess'].Add($n) }
+    foreach ($n in $dash.Keys) { [void]$expect['dash'].Add($n) }
+    foreach ($n in $stats.Keys) { [void]$expect['stats'].Add($n) }
+    if ($published) { foreach ($k in @($published.Keys)) { if ($k -match '^(dash|stats)/(.+)$') { [void]$expect[$Matches[1]].Add($Matches[2]) } } }
+    foreach ($n in $expect['assess']) { if (-not $assess.Contains($n)) { Add-Reason "assess/$n" 'expected but missing from the export' } }
+    foreach ($n in $expect['dash']) { if (-not $dash.Contains($n)) { Add-Reason "dash/$n" 'expected but missing from the export' } }
+    foreach ($n in $expect['stats']) { if (-not $stats.Contains($n)) { Add-Reason "stats/$n" 'expected but missing from the export' } }
+    Add-Reason 'gates' ''
+    if ($assess.Count -eq 0 -and $expect['assess'].Count -eq 0) { Add-Reason 'assess' 'no assessment in the export (assess/*.json)' }
     foreach ($id in $assess.Keys) { Test-Fresh "assess/$id" $assess[$id] $SessionStart }
     foreach ($id in $dash.Keys) {
         # A dash snapshot is a weekly document with no updatedUtc (asOf, runId, url, ...): it is up to date when its runId is
@@ -139,11 +161,14 @@ function Invoke-BoardCheck([string]$Dir, [datetime]$SessionStart, [string]$Versi
         if ($prioDoc -is [System.Collections.IDictionary]) { foreach ($k in 'updatedUtc', 'generatedUtc', 'generatedAtUtc') { if (-not $prioAt) { $prioAt = ConvertTo-UtcOrNull $prioDoc[$k] } } }
         if ($null -eq $prioDoc) { Add-Reason 'prio' 'prio.json is unreadable' }
         elseif ($null -eq $prioAt) { Add-Reason 'prio' 'prio.json has no readable updatedUtc, generatedUtc or generatedAtUtc' }
+        elseif ($prioAt -gt (Get-NowUtc).AddMinutes(10)) { Add-Reason 'prio' "updatedUtc $(Format-Utc $prioAt) is in the future: the file or the clock is wrong" }
         elseif ($prioAt -lt $SessionStart) { Add-Reason 'prio' "updatedUtc $(Format-Utc $prioAt) is older than the session start $(Format-Utc $SessionStart)" }
     }
     # An incomplete export must never read as OK: every collection folder has to be there (it may be empty).
-    $missing = @('meta', 'assess', 'dash', 'stats', 'gates', 'work', 'flow', 'audits' | Where-Object { -not (Test-Path -LiteralPath (Join-Path $Dir $_) -PathType Container) })
-    if ($missing.Count -gt 0) { Add-Reason 'export' "the export lacks the folder(s) $($missing -join ', '): list every collection before checking" } else { Add-Reason 'export' '' }
+    # assess-history/ is written by the orchestrator when it publishes each assessment (a copy of the assessment it replaces,
+    # in assess-history/<tab>/<utc>.json); without it the three-assessment check (case 4) cannot run.
+    $missing = @('meta', 'assess', 'assess-history', 'dash', 'stats', 'gates', 'work', 'flow', 'audits' | Where-Object { -not (Test-Path -LiteralPath (Join-Path $Dir $_) -PathType Container) })
+    if ($missing.Count -gt 0) { Add-Reason 'export' "the export lacks the folder(s) $($missing -join ', '): list every collection before checking (assess-history is written by the orchestrator with each published assessment)" } else { Add-Reason 'export' '' }
     foreach ($id in @($gates.Keys | Where-Object { $gates[$_].Error -or [string]$gates[$_].Data.status -eq 'open' })) {
         # Gates are one list: a stale open gate makes the list STALE, naming the gate (a decided gate may keep its date).
         $before = if ($script:Tabs.Contains('gates')) { $script:Tabs['gates'].Count } else { 0 }
@@ -184,7 +209,8 @@ function Invoke-BoardCheck([string]$Dir, [datetime]$SessionStart, [string]$Versi
         if (@($rawActions | Where-Object { $_ -isnot [System.Collections.IDictionary] }).Count -gt 0 -and $rawActions.Count -gt 0 -and $null -ne $assess[$id].Data.actions) { Add-Reason $tab 'actions holds an entry that is not an object' }
         foreach ($a in (& $actionsOf $assess[$id].Data)) {
             $n++
-            $label = if ($a.text) { "action $n ('$(([string]$a.text).Substring(0, [Math]::Min(40, ([string]$a.text).Length)))')" } else { "action $n" }
+            # The label is the position and the key only: the text of an assessment is private and never printed.
+            $label = if ($a.key) { "action $n [$(([string]$a.key) -replace '[^\w.\-]', '?')]" } else { "action $n" }
             # Attended means: discarded with a reason (alone), or an issue AND exactly one of front (a running lane), gate
             # (an open decision) or wait (a stated reason to wait). An issue alone is not attended.
             $present = @('issue', 'front', 'gate', 'wait', 'discarded' | Where-Object { $a.ContainsKey($_) -and -not [string]::IsNullOrWhiteSpace([string]$a[$_]) })
@@ -257,7 +283,16 @@ function Invoke-BoardCheck([string]$Dir, [datetime]$SessionStart, [string]$Versi
     if (Test-Path -LiteralPath $ndPath) { try { $labelled = @(Get-Content -LiteralPath $ndPath -Raw | ConvertFrom-Json -AsHashtable) } catch { $labelled = $null } }
     if ($null -eq $labelled) { Add-Reason 'decisions' 'needs-decision.json is missing or unreadable: the open issues with the label are unknown' }
     else {
-        $labelledNums = @(@($labelled) | ForEach-Object { [string]$_ -replace '^#', '' })
+        # An entry is a number, "#n", or an object with a number member (what gh --json number prints); any other shape
+        # is unknown and makes the list unusable: STALE, never silently ignored.
+        $labelledNums = @()
+        $badEntries = 0
+        foreach ($entry in @($labelled)) {
+            $text = if ($entry -is [System.Collections.IDictionary] -and $entry.ContainsKey('number')) { [string]$entry['number'] } else { [string]$entry }
+            if ($entry -isnot [System.Collections.IDictionary] -or $entry.ContainsKey('number')) { if ($text -match '^#?(\d+)$') { $labelledNums += $Matches[1]; continue } }
+            $badEntries++
+        }
+        if ($badEntries -gt 0) { Add-Reason 'decisions' "needs-decision.json has $badEntries entries of an unknown shape (expected numbers, `"#n`" or objects with a number member): the reverse check cannot be trusted" }
         foreach ($num in $issues.Keys) {
             if ([string]$issues[$num].state -eq 'open' -and @($issues[$num].labels) -contains 'needs-decision' -and $num -notin $labelledNums) { $labelledNums += $num }
         }
@@ -288,7 +323,7 @@ function Invoke-BoardCheck([string]$Dir, [datetime]$SessionStart, [string]$Versi
         else {
             $drift = @($lines | Where-Object { $_ -like 'DRIFT *' })
             # A card or front the reconciler skipped (text in its pr field) cannot be reconciled: unverified, not OK.
-            $skipped = @($lines | Where-Object { $_ -match '^reconcile-board: skipped (work|flow|audits)/' })
+            $skipped = @($lines | Where-Object { $_ -match '^reconcile-board: skipped (the open-audit state file|(work|flow|audits)/)' })
             if ($skipped.Count -gt 0) { Add-Reason 'reconcile' "$($skipped.Count) document(s) skipped by the reconciler: $((@($skipped | Select-Object -First 2) -join ' | '))" }
             if ($drift.Count -gt 0) { Add-Reason 'reconcile' "$($drift.Count) document(s) drift: $((@($drift | Select-Object -First 3) -join ' | '))$(if ($drift.Count -gt 3) { ' | ...' })" }
         }

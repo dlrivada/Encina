@@ -17,6 +17,7 @@ function Assert-That([bool]$Condition, [string]$Label) {
 $work = Join-Path ([IO.Path]::GetTempPath()) ("check-board-selftest-" + [guid]::NewGuid().ToString('N'))
 $stub = Join-Path $work 'reconcile-stub.ps1'
 $start = [datetime]::Parse('2026-01-10T08:00:00Z', [cultureinfo]::InvariantCulture, [Globalization.DateTimeStyles]::AdjustToUniversal)
+$script:NowUtc = [datetime]::Parse('2026-01-10T12:00:00Z', [cultureinfo]::InvariantCulture, [Globalization.DateTimeStyles]::AdjustToUniversal)   # the fixed clock of the check
 
 # The sample export (invented data, session start 2026-01-10T08:00:00Z): every tab fresh, every action with one destination.
 function Write-OkExport([string]$Dir) {
@@ -36,6 +37,7 @@ function Write-OkExport([string]$Dir) {
         'gates/g1.json'                  = @{ updatedUtc = $fresh; issue = 102; status = 'open'; title = 'Sample decision' }
         'prio.json'                      = @{ updatedUtc = $fresh; scores = @() }
         'lanes.json'                     = @('urgent', 'pilot')
+        'tabs.json'                      = @{ assess = @('week', 'quality'); dash = @('coverage'); stats = @('week') }
         'work/100.json'                  = @{ agent = 'issue-worker'; endedUtc = $null; issues = @(100); kind = 'worker'; note = 'sample'; pr = $null; startedUtc = '2026-01-10T08:30:00Z'; status = 'running'; title = 'Sample card'; worktree = 'w100' }
         'flow/200.json'                  = @{ issue = 200; lane = 'urgent'; note = 'sample'; pr = $null; stage = 'implementation'; status = 'in-progress'; title = 'Sample front'; updatedUtc = $fresh }
         'audits/5.json'                  = @{ issue = 5; note = ''; opened = @(); outcome = 'delivered'; pipeline = 'v2'; status = 'closed'; stage = 'done'; title = 'Sample audit' }
@@ -126,7 +128,38 @@ $drift
     $d = New-Export 'c1-run' { param($x) Edit-Doc $x 'published.json' { param($doc) $doc['dash/coverage'] = 5002 } }
     Assert-That (Test-StaleTab (Get-Stale $d) 'dash/coverage' 'runId 5001 differs from the published runId 5002') 'case 1: a snapshot whose runId differs from the published one is STALE even when fresh'
     $d = New-Export 'c1-noassess' { param($x) Remove-Item -Recurse -Force (Join-Path $x 'assess') }
-    Assert-That (Test-StaleTab (Get-Stale $d) 'assess' 'no assessment') 'case 1: an export without assessments cannot attest anything'
+    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/week' 'expected but missing') 'case 1: an export without assessments cannot attest anything'
+    $d = New-Export 'c1-noassess-notabs' { param($x) Remove-Item -Recurse -Force (Join-Path $x 'assess'); Remove-Item (Join-Path $x 'tabs.json') }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'assess' 'no assessment') 'case 1: no assessment and no tabs.json: still STALE'
+    # Expected tabs: a missing document is a STALE line, never a missing line.
+    $d = New-Export 'x-missing-assess' { param($x) Remove-Item (Join-Path $x 'assess' 'quality.json') }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/quality' 'expected but missing') 'expected tabs: one assessment of the expected list is absent: STALE'
+    $d = New-Export 'x-empty-dash' { param($x) Remove-Item (Join-Path $x 'dash' 'coverage.json') }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'dash/coverage' 'expected but missing') 'expected tabs: an empty dash folder with the snapshot published is STALE'
+    $d = New-Export 'x-published-key' { param($x) Edit-Doc $x 'published.json' { param($doc) $doc['dash/loadtests'] = 9 } }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'dash/loadtests' 'expected but missing') 'expected tabs: a published.json dash key with no file is STALE'
+    $d = New-Export 'x-missing-stats' { param($x) Remove-Item (Join-Path $x 'stats' 'week.json') }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'stats/week' 'expected but missing') 'expected tabs: a stats file of the expected list is absent: STALE'
+    $d = New-Export 'x-no-tabs' { param($x) Remove-Item (Join-Path $x 'tabs.json') }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'export' 'tabs.json is missing') 'expected tabs: without tabs.json the expected tabs are unknown: STALE'
+    $d = New-Export 'x-no-gates' { param($x) Remove-Item (Join-Path $x 'gates' 'g1.json'); Edit-Doc $x 'assess/week.json' { param($doc) $doc.actions[2] = @{ key = 'a3'; text = 'Done'; discarded = 'decided' } }; Edit-Doc $x 'issues.json' { param($doc) $doc['102'].labels = @() }; Save-Doc $x 'needs-decision.json' @() }
+    $rNoGates = Invoke-BoardCheck $d $start (Join-Path $d 'versions.json') $stub 'o/r'
+    Assert-That (@($rNoGates | Where-Object { $_.Tab -eq 'gates' -and $_.Ok }).Count -eq 1 -and @($rNoGates | Where-Object { -not $_.Ok }).Count -eq 0) 'expected tabs: with no open gates the gates line is still printed (OK)'
+    $d = New-Export 'x-no-history' { param($x) Remove-Item -Recurse -Force (Join-Path $x 'assess-history') }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'export' 'assess-history') 'case 4: without assess-history/ the repetition check cannot run: STALE'
+    # Timestamps: a date in the future, and one without an offset, are unusable.
+    $d = New-Export 'x-future' { param($x) Edit-Doc $x 'assess/quality.json' { param($doc) $doc.updatedUtc = '2099-01-01T00:00:00Z' } }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/quality' 'is in the future') 'timestamps: a date in the future is STALE'
+    $d = New-Export 'x-nooffset' { param($x) Edit-Doc $x 'assess/quality.json' { param($doc) $doc.updatedUtc = '2026-01-10T09:00:00' } }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/quality' 'no readable updatedUtc') 'timestamps: a time without an offset is not read as UTC: STALE'
+    $d = New-Export 'x-prio-future' { param($x) Edit-Doc $x 'prio.json' { param($doc) $doc.updatedUtc = '2099-01-01T00:00:00Z' } }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'prio' 'is in the future') 'timestamps: prio.json dated in the future is STALE'
+    $d = New-Export 'x-offset' { param($x) Edit-Doc $x 'assess/quality.json' { param($doc) $doc.updatedUtc = '2026-01-10T10:00:00+01:00' } }
+    Assert-That ((Get-Stale $d).Count -eq 0) 'timestamps: an explicit offset (+01:00) is read correctly'
+    # Privacy: the text of an assessment is never printed.
+    $d = New-Export 'x-private' { param($x) Edit-Doc $x 'assess/quality.json' { param($doc) $doc.actions[0].Remove('wait'); $doc.actions[0].text = 'PRIVATEMARKER text of the assessment' } }
+    $rPriv = Invoke-BoardCheck $d $start (Join-Path $d 'versions.json') $stub 'o/r'
+    Assert-That (@($rPriv | Where-Object { -not $_.Ok }).Count -eq 1 -and ((Format-BoardCheck $rPriv) -join "`n") -notmatch 'PRIVATEMARKER' -and ((Format-BoardCheck $rPriv) -join "`n") -match 'action 1 \[q1\]') 'privacy: a STALE action is named by position and key, its text is never printed'
 
     # ---- case 2: destinations
     $d = New-Export 'c2-none' { param($x) Edit-Doc $x 'assess/week.json' { param($doc) $doc.actions += @{ key = 'a9'; text = 'A recommendation with nowhere to go' } } }
@@ -203,6 +236,10 @@ $drift
 
     $d = New-Export 'c5-list' { param($x) Save-Doc $x 'needs-decision.json' @(102, 105); Save-Doc $x 'flow/105.json' @{ issue = 105; lane = 'urgent'; status = 'in-progress' } }
     Assert-That (Test-StaleTab (Get-Stale $d) 'decisions' 'issue #105 has the label needs-decision and a running front') 'case 5: an active issue with needs-decision that the board does not name is found through needs-decision.json'
+    $d = New-Export 'c5-gh-shape' { param($x) Save-Doc $x 'needs-decision.json' @(@{ number = 102 }, @{ number = 105 }); Save-Doc $x 'flow/105.json' @{ issue = 105; lane = 'urgent'; status = 'in-progress' } }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'decisions' 'issue #105 has the label needs-decision and a running front') 'case 5: the shape gh --json number prints ([{"number":105}]) is read'
+    $d = New-Export 'c5-bad-shape' { param($x) Save-Doc $x 'needs-decision.json' @(@{ foo = 1 }, 'text') }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'decisions' '2 entries of an unknown shape') 'case 5: an unknown shape in needs-decision.json is STALE, never silently passed'
     $d = New-Export 'c5-nolist' { param($x) Remove-Item (Join-Path $x 'needs-decision.json') }
     Assert-That (Test-StaleTab (Get-Stale $d) 'decisions' 'needs-decision.json is missing') 'case 5: without needs-decision.json the reverse check cannot run, so STALE'
     $d = New-Export 'c1-decided' { param($x) Edit-Doc $x 'gates/g1.json' { param($doc) $doc.status = 'decided'; $doc.updatedUtc = '2025-12-01T09:00:00Z' }; Edit-Doc $x 'assess/week.json' { param($doc) $doc.actions[2] = @{ key = 'a3'; text = 'Done'; discarded = 'decided' } }; Edit-Doc $x 'issues.json' { param($doc) $doc['102'].labels = @() }; Save-Doc $x 'needs-decision.json' @() }
@@ -222,6 +259,8 @@ $drift
     Assert-That (Test-StaleTab (Get-Stale $d) 'reconcile' '1 document\(s\) skipped') 'case 6: a card the reconciler skipped is unverified, so STALE'
     $d = New-Export 'c6-skipped-audit' { param($x) [IO.File]::WriteAllText((Join-Path $x 'drift.txt'), "reconcile-board: skipped audits/audit-x: its id is not an issue number.`n", [Text.UTF8Encoding]::new($false)) }
     Assert-That (Test-StaleTab (Get-Stale $d) 'reconcile' '1 document\(s\) skipped.*audits/audit-x') 'case 6: an audit the reconciler skipped is unverified too'
+    $d = New-Export 'c6-skipped-state' { param($x) [IO.File]::WriteAllText((Join-Path $x 'drift.txt'), "reconcile-board: skipped the open-audit state file C:\x\7.json (unreadable JSON or no positive issue number).`n", [Text.UTF8Encoding]::new($false)) }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'reconcile' '1 document\(s\) skipped.*open-audit state file') 'case 6: a skipped open-audit state file is unverified too'
     $d = $d6
     $r = Invoke-BoardCheck $good $start $null $stub 'o/r'
     Assert-That (Test-StaleTab @($r | Where-Object { -not $_.Ok }) 'reconcile' 'not run: -Versions') 'case 6: a reconcile that could not run is STALE, never OK'
