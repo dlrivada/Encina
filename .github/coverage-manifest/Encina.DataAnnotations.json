@@ -1,7 +1,7 @@
 {
   "package": "Encina.DataAnnotations",
   "generated": "2026-03-27T12:05:17Z",
-  "totalFiles": 5,
+  "totalFiles": 6,
   "targets": {
     "guard": 25,
     "unit": 80,
@@ -70,6 +70,20 @@
         "unit": "Every member of the type metadata is reached by validating positional records and classes in unit tests.",
         "property": "Property tests validate positional records, which reaches every line of the metadata.",
         "guard": "Guard tests validate positional records through the provider, which reaches every line of the metadata."
+      }
+    },
+    "WrappedContent.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Unwrapping of pairs, lazy values, memory blocks and unions",
+      "targets": { "unit": 100, "property": 100, "guard": 100 },
+      "justifications": {
+        "unit": "Unit tests validate every wrapper kind, so every line is reached.",
+        "property": "Property tests validate pairs, memory blocks, lazy values and unions, which reaches every line.",
+        "guard": "Guard tests validate wrapped values through the provider, which reaches every line."
       }
     }
   }
