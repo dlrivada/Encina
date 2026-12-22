@@ -1,0 +1,776 @@
+// dependency-audit.cs — daily audit of the packages Encina resolves (#1451, PR 1: the .NET SDK source).
+//
+// What it does: restores the solution once with the NuGetAudit warnings relaxed (so the audit can still
+// read a repository whose restore the reviewed advisories already break, Directory.Build.props:28), builds
+// the inventory of every resolved package from each project's obj/project.assets.json, asks the SDK
+// (`dotnet list package --vulnerable --include-transitive --format json --no-restore`) which of them have
+// an advisory, and writes dependency-audit.json and dependency-audit.md. With --outdated (or the weekly
+// cron, env SCHEDULE) it also lists the outdated packages as a table; outdated packages never make the
+// run red (maintainer decision, #1451).
+//
+// Usage:
+//   dotnet run --file tools/ai/dependency-audit.cs -- [--solution Encina.slnx] [--out artifacts/dependency-audit]
+//                                                     [--fail-on high] [--outdated] [--no-restore]
+//   dotnet run --file tools/ai/dependency-audit.cs -- --self-test
+//
+// Exit codes: 0 nothing at or above --fail-on (low|moderate|high|critical, default high);
+//             1 a finding at or above it; 2 a tool failure: restore or list exits non-zero, empty output for a
+//             solution that has projects, a `problems` entry of level error, unreadable JSON, a project with no
+//             assets file or a package dropped by the allow-lists. A failure is never reported as clean: the
+//             report says INCOMPLETE and still lists what was found. Exit 2 wins over 1.
+//
+// Rules this file keeps:
+//   - `dotnet list package` does not accept -p: (it prints its help text), so the property goes to
+//     `dotnet restore` only; DOTNET_CLI_UI_LANGUAGE=en because the SDK messages are localised.
+//   - Feed text is data: package ids, versions and advisory ids pass anchored allow-lists, URLs are built from
+//     the id with a fixed prefix (never copied), Markdown is escaped, and text echoed to the job log is
+//     neutralised so a value cannot inject a `::workflow-command::`.
+//   - The marker `<!-- dependency-audit: CVE-... GHSA-... EUVD-... -->` lists every id of an advisory; PRs 2 to 4
+//     (skill, OSV/CVE.org/EUVD, KEV/EPSS) keep its shape.
+// Requires: the .NET SDK pinned by global.json (C# 14 file-based app, no .csproj, AGENTS.md section 2).
+#:property JsonSerializerIsReflectionEnabledByDefault=true
+#pragma warning disable CA1305, CA1310, CA1859, CA1852, CA1307, CA1861
+
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
+
+if (args.Contains("--self-test")) return SelfTest.Run();
+
+var parsed = Options.Parse(args);
+if (parsed is null)
+{
+    Console.Error.WriteLine("Usage: dependency-audit.cs [--solution Encina.slnx] [--out dir] [--fail-on low|moderate|high|critical] [--outdated] [--no-restore] | --self-test");
+    return 2;
+}
+
+var options = parsed;
+var solutionFull = Path.GetFullPath(options.Solution);
+if (!File.Exists(solutionFull))
+{
+    Console.Error.WriteLine($"dependency-audit: solution not found: {Text.Neutralise(options.Solution)}");
+    return 2;
+}
+
+var baseDir = Path.GetDirectoryName(solutionFull)!;
+var projects = Inventory.ResolveProjects(solutionFull);
+var env = new AuditEnv(
+    Dotnet: a => Tools.RunDotnet(a, baseDir),
+    ReadText: p => File.Exists(p) ? File.ReadAllText(p) : null,
+    Now: TimeProvider.System.GetUtcNow(),
+    Schedule: Environment.GetEnvironmentVariable("SCHEDULE"),
+    Log: Console.WriteLine);
+
+var report = Auditor.Run(options, solutionFull, projects, env);
+Directory.CreateDirectory(options.Out);
+File.WriteAllText(Path.Combine(options.Out, "dependency-audit.json"), Report.ToJson(report));
+File.WriteAllText(Path.Combine(options.Out, "dependency-audit.md"), Report.ToMarkdown(report));
+Report.LogSummary(report, env.Log);
+return report.ExitCode;
+
+// ---------------------------------------------------------------------------------------------------------------
+
+sealed record Options(string Solution, string Out, string FailOn, bool Outdated, bool NoRestore)
+{
+    public static Options? Parse(string[] a)
+    {
+        string solution = "Encina.slnx", outDir = Path.Combine("artifacts", "dependency-audit"), failOn = "high";
+        bool outdated = false, noRestore = false;
+        for (var i = 0; i < a.Length; i++)
+        {
+            switch (a[i])
+            {
+                case "--solution" when i + 1 < a.Length: solution = a[++i]; break;
+                case "--out" when i + 1 < a.Length: outDir = a[++i]; break;
+                case "--fail-on" when i + 1 < a.Length: failOn = a[++i].ToLowerInvariant(); break;
+                case "--outdated": outdated = true; break;
+                case "--no-restore": noRestore = true; break;
+                default: return null;
+            }
+        }
+        if (failOn == "medium") failOn = "moderate";
+        return Severity.IsKnown(failOn) ? new Options(solution, outDir, failOn, outdated, noRestore) : null;
+    }
+}
+
+sealed record Proc(int ExitCode, string Stdout, string Stderr);
+
+sealed record AuditEnv(Func<IReadOnlyList<string>, Proc> Dotnet, Func<string, string?> ReadText, DateTimeOffset Now, string? Schedule, Action<string> Log);
+
+sealed record Failure(string Source, string Reason);
+
+sealed record Problem(string Level, string Text);
+
+sealed record Vuln(string Severity, string? AdvisoryId);
+
+sealed record Pkg(string Id, string Version, bool Direct, string Project, string? Latest, IReadOnlyList<Vuln> Vulns);
+
+sealed class ListResult
+{
+    public List<Pkg> Packages { get; } = [];
+    public List<Problem> Problems { get; } = [];
+    public int ProjectsListed { get; set; }
+    public int DroppedPackages { get; set; }
+    public int RejectedFields { get; set; }
+}
+
+sealed class Finding
+{
+    public required string PackageId { get; init; }
+    public required string Version { get; init; }
+    public required string Severity { get; init; }
+    public string? AdvisoryId { get; init; }
+    public bool Direct { get; set; }
+    public SortedSet<string> Projects { get; } = new(StringComparer.Ordinal);
+    public string? Marker => AdvisoryId is null ? null : Ids.BuildMarker([AdvisoryId]);
+    public string? Url => AdvisoryId is null ? null : Ids.UrlFor(AdvisoryId);
+}
+
+sealed record OutdatedRow(string Id, string Resolved, string Latest, bool Direct, int Projects);
+
+sealed class AuditReport
+{
+    public DateTimeOffset GeneratedAtUtc { get; init; }
+    public string Solution { get; init; } = "";
+    public string FailOn { get; init; } = "high";
+    public bool OutdatedRequested { get; init; }
+    public int ProjectCount { get; set; }
+    public List<string> InventoryPackages { get; } = [];
+    public List<Finding> Findings { get; } = [];
+    public List<OutdatedRow>? Outdated { get; set; }
+    public List<Failure> Failures { get; } = [];
+    public List<Problem> Problems { get; } = [];
+    public int DroppedPackages { get; set; }
+    public int RejectedFields { get; set; }
+    public int ExitCode { get; set; }
+    public string Status => Failures.Count > 0 ? "incomplete" : Findings.Count > 0 ? "findings" : "clean";
+}
+
+static class Severity
+{
+    public static bool IsKnown(string s) => s is "low" or "moderate" or "high" or "critical";
+
+    // Unknown severity counts as High for the threshold: fail closed (AGENTS.md section 3).
+    public static int Rank(string s) => s switch { "Low" => 1, "Moderate" => 2, "High" => 3, "Critical" => 4, _ => 3 };
+
+    public static string Normalise(string? s) => s?.ToLowerInvariant() switch
+    {
+        "low" => "Low",
+        "moderate" or "medium" => "Moderate",
+        "high" => "High",
+        "critical" => "Critical",
+        _ => "Unknown",
+    };
+
+    public static int FailRank(string failOn) => Rank(Normalise(failOn));
+}
+
+static class Text
+{
+    // Feed text reaches the job log: drop control characters and workflow-command prefixes (`::`), cap the length.
+    public static string Neutralise(string? s)
+    {
+        if (string.IsNullOrEmpty(s)) return "";
+        var sb = new StringBuilder(s.Length);
+        foreach (var c in s) sb.Append(char.IsControl(c) ? ' ' : c);
+        var t = sb.ToString();
+        while (t.Contains("::", StringComparison.Ordinal)) t = t.Replace("::", ":", StringComparison.Ordinal);
+        t = t.Replace("##[", "#[", StringComparison.Ordinal);
+        return t.Length > 200 ? t[..200] : t;
+    }
+
+    // Markdown for the report and the job summary: no markup, links, HTML or table breaks survive.
+    public static string Md(string? s)
+    {
+        if (string.IsNullOrEmpty(s)) return "";
+        var sb = new StringBuilder(s.Length + 8);
+        foreach (var c in s)
+        {
+            if (char.IsControl(c)) { sb.Append(' '); continue; }
+            if ("\\`*_{}[]()<>#+-.!|~$&:\"'=@^%".Contains(c)) sb.Append('\\');
+            sb.Append(c);
+        }
+        return sb.ToString();
+    }
+
+    public static string NormalisePath(string path, string baseDir)
+    {
+        var p = path.Replace('\\', '/');
+        var b = baseDir.Replace('\\', '/').TrimEnd('/') + "/";
+        return p.StartsWith(b, StringComparison.OrdinalIgnoreCase) ? p[b.Length..] : p;
+    }
+}
+
+static partial class Ids
+{
+    // Anchored with \z (not $, which also matches before a trailing newline).
+    [GeneratedRegex(@"\A[A-Za-z0-9._-]+\z", RegexOptions.CultureInvariant)] private static partial Regex PackageRx();
+    [GeneratedRegex(@"\A[0-9]+(\.[0-9]+){0,3}(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?\z", RegexOptions.CultureInvariant)] private static partial Regex VersionRx();
+    [GeneratedRegex(@"\AGHSA(-[2-9cfghjmpqrvwx]{4}){3}\z", RegexOptions.CultureInvariant)] private static partial Regex GhsaRx();
+    [GeneratedRegex(@"\ACVE-[0-9]{4}-[0-9]{4,19}\z", RegexOptions.CultureInvariant)] private static partial Regex CveRx();
+    [GeneratedRegex(@"\AEUVD-[0-9]{4}-[0-9]{4,19}\z", RegexOptions.CultureInvariant)] private static partial Regex EuvdRx();
+    [GeneratedRegex(@"\AMAL-[0-9]{4}-[0-9]{1,19}\z", RegexOptions.CultureInvariant)] private static partial Regex MalRx();
+    [GeneratedRegex(@"\Ahttps://github\.com/advisories/(?<id>GHSA(-[2-9cfghjmpqrvwx]{4}){3})\z", RegexOptions.CultureInvariant)] private static partial Regex GhsaUrlRx();
+    [GeneratedRegex(@"\A<!-- dependency-audit: (?<ids>[A-Za-z0-9 -]+) -->\z", RegexOptions.CultureInvariant)] private static partial Regex MarkerRx();
+
+    [GeneratedRegex(@"\A[A-Za-z0-9._ /@+-]+\z", RegexOptions.CultureInvariant)] private static partial Regex ProjectPathRx();
+
+    public static bool IsProjectPath(string? s) => s is not null && ProjectPathRx().IsMatch(s);
+    public static bool IsPackageId(string? s) => s is not null && PackageRx().IsMatch(s);
+    public static bool IsVersion(string? s) => s is not null && VersionRx().IsMatch(s);
+
+    // Kind order of the marker: CVE, GHSA, EUVD, MAL (then ordinal inside a kind).
+    public static int Kind(string id) =>
+        CveRx().IsMatch(id) ? 0 : GhsaRx().IsMatch(id) ? 1 : EuvdRx().IsMatch(id) ? 2 : MalRx().IsMatch(id) ? 3 : -1;
+
+    public static bool IsAdvisoryId(string? id) => id is not null && Kind(id) >= 0;
+
+    // The SDK reports a GitHub advisory URL; only that exact shape yields an id.
+    public static string? IdFromSdkUrl(string? url)
+    {
+        if (url is null) return null;
+        var m = GhsaUrlRx().Match(url);
+        return m.Success ? m.Groups["id"].Value : null;
+    }
+
+    public static string? UrlFor(string id) => Kind(id) switch
+    {
+        0 => "https://www.cve.org/CVERecord?id=" + id,
+        1 => "https://github.com/advisories/" + id,
+        2 => "https://euvd.enisa.europa.eu/vulnerability/" + id,
+        3 => "https://osv.dev/vulnerability/" + id,
+        _ => null,
+    };
+
+    public static string? BuildMarker(IEnumerable<string> ids)
+    {
+        var valid = ids.Where(IsAdvisoryId).Distinct(StringComparer.Ordinal)
+            .OrderBy(Kind).ThenBy(i => i, StringComparer.Ordinal).ToList();
+        return valid.Count == 0 ? null : "<!-- dependency-audit: " + string.Join(' ', valid) + " -->";
+    }
+
+    public static IReadOnlyList<string>? ParseMarker(string marker)
+    {
+        var m = MarkerRx().Match(marker);
+        if (!m.Success) return null;
+        var ids = m.Groups["ids"].Value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return ids.Length > 0 && ids.All(IsAdvisoryId) ? ids : null;
+    }
+}
+
+static class Tools
+{
+    public static Proc RunDotnet(IReadOnlyList<string> a, string workDir)
+    {
+        var psi = new ProcessStartInfo("dotnet")
+        {
+            WorkingDirectory = workDir,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+        };
+        foreach (var x in a) psi.ArgumentList.Add(x);
+        psi.Environment["DOTNET_CLI_UI_LANGUAGE"] = "en";
+        psi.Environment["DOTNET_NOLOGO"] = "1";
+        try
+        {
+            using var p = Process.Start(psi)!;
+            var err = p.StandardError.ReadToEndAsync();
+            var output = p.StandardOutput.ReadToEnd();
+            p.WaitForExit();
+            return new Proc(p.ExitCode, output, err.GetAwaiter().GetResult());
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            return new Proc(-1, "", "could not start dotnet (" + e.GetType().Name + ")");
+        }
+    }
+}
+
+static class Inventory
+{
+    public static IReadOnlyList<string> ResolveProjects(string solutionFull)
+    {
+        var dir = Path.GetDirectoryName(solutionFull)!;
+        var ext = Path.GetExtension(solutionFull).ToLowerInvariant();
+        IEnumerable<string> rel = ext switch
+        {
+            ".slnx" => XDocument.Load(solutionFull).Descendants("Project")
+                .Select(e => (string?)e.Attribute("Path")).OfType<string>(),
+            ".sln" => Regex.Matches(File.ReadAllText(solutionFull), "\"([^\"]+\\.(?:cs|fs|vb)proj)\"")
+                .Select(m => m.Groups[1].Value),
+            _ => [Path.GetFileName(solutionFull)],
+        };
+        return rel.Where(p => p.EndsWith("proj", StringComparison.OrdinalIgnoreCase))
+            .Select(p => Path.GetFullPath(Path.Combine(dir, p.Replace('\\', '/')))).Distinct().OrderBy(p => p, StringComparer.Ordinal).ToList();
+    }
+
+    // Reads obj/project.assets.json of every project; a project without one is a failure (restore first).
+    public static (SortedSet<string> Packages, int Missing) Read(IReadOnlyList<string> projects, Func<string, string?> readText)
+    {
+        var packages = new SortedSet<string>(StringComparer.Ordinal);
+        var missing = 0;
+        foreach (var project in projects)
+        {
+            var assets = Path.Combine(Path.GetDirectoryName(project)!, "obj", "project.assets.json");
+            var text = readText(assets);
+            JsonNode? root = null;
+            try { root = text is null ? null : JsonNode.Parse(text); } catch (JsonException) { }
+            if (root?["libraries"] is not JsonObject libs) { missing++; continue; }
+            foreach (var (key, value) in libs)
+            {
+                if ((string?)value?["type"] != "package") continue;
+                var slash = key.IndexOf('/');
+                if (slash <= 0) continue;
+                var id = key[..slash];
+                var version = key[(slash + 1)..];
+                if (Ids.IsPackageId(id) && Ids.IsVersion(version)) packages.Add(id + "@" + version);
+            }
+        }
+        return (packages, missing);
+    }
+}
+
+static class Parser
+{
+    // Parses the JSON of `dotnet list package ... --format json`. Throws FormatException on unreadable JSON.
+    public static ListResult Parse(string json, string baseDir)
+    {
+        JsonNode? root;
+        try { root = JsonNode.Parse(json); } catch (JsonException) { throw new FormatException("unreadable JSON"); }
+        if (root is not JsonObject obj || obj["projects"] is not JsonArray projects) throw new FormatException("no projects array");
+
+        var result = new ListResult();
+        if (obj["problems"] is JsonArray problems)
+        {
+            foreach (var p in problems.OfType<JsonObject>())
+                result.Problems.Add(new Problem(((string?)p["level"] ?? "").ToLowerInvariant(), Text.Neutralise((string?)p["text"])));
+        }
+
+        foreach (var project in projects.OfType<JsonObject>())
+        {
+            result.ProjectsListed++;
+            var path = Text.NormalisePath((string?)project["path"] ?? "", baseDir);
+            if (!Ids.IsProjectPath(path)) { path = "(unrecognised project path)"; result.RejectedFields++; }
+            foreach (var fw in (project["frameworks"] as JsonArray)?.OfType<JsonObject>() ?? [])
+            {
+                ReadList(fw["topLevelPackages"], true, path, result);
+                ReadList(fw["transitivePackages"], false, path, result);
+            }
+        }
+        return result;
+    }
+
+    static void ReadList(JsonNode? node, bool direct, string project, ListResult result)
+    {
+        foreach (var p in (node as JsonArray)?.OfType<JsonObject>() ?? [])
+        {
+            var id = (string?)p["id"];
+            var version = (string?)p["resolvedVersion"];
+            if (!Ids.IsPackageId(id) || !Ids.IsVersion(version)) { result.DroppedPackages++; continue; }
+
+            var latest = (string?)p["latestVersion"];
+            if (latest is not null && !Ids.IsVersion(latest)) { latest = null; result.RejectedFields++; }
+
+            var vulns = new List<Vuln>();
+            foreach (var v in (p["vulnerabilities"] as JsonArray)?.OfType<JsonObject>() ?? [])
+            {
+                var url = (string?)v["advisoryurl"];
+                var advisory = Ids.IdFromSdkUrl(url);
+                if (advisory is null) result.RejectedFields++;
+                var raw = (string?)v["severity"];
+                var severity = Severity.Normalise(raw);
+                if (severity == "Unknown" && raw is not null) result.RejectedFields++;
+                vulns.Add(new Vuln(severity, advisory));
+            }
+            result.Packages.Add(new Pkg(id!, version!, direct, project, latest, vulns));
+        }
+    }
+}
+
+static class Auditor
+{
+    const string RestoreProperty = "-p:WarningsNotAsErrors=NU1901%3BNU1902%3BNU1903%3BNU1904";
+
+    public static AuditReport Run(Options o, string solutionFull, IReadOnlyList<string> projects, AuditEnv env)
+    {
+        var baseDir = Path.GetDirectoryName(solutionFull)!.Replace('\\', '/');
+        var report = new AuditReport
+        {
+            GeneratedAtUtc = env.Now,
+            Solution = Path.GetFileName(solutionFull),
+            FailOn = o.FailOn,
+            OutdatedRequested = o.Outdated || env.Schedule == "23 5 * * 1",
+        };
+        report.ProjectCount = projects.Count;
+
+        if (!o.NoRestore)
+        {
+            var restore = env.Dotnet(["restore", solutionFull, RestoreProperty]);
+            if (restore.ExitCode != 0)
+            {
+                report.Failures.Add(new Failure("restore", "dotnet restore exited " + restore.ExitCode + ": " + FirstLine(restore)));
+                return Finish(report);
+            }
+        }
+
+        var (packages, missing) = Inventory.Read(projects, env.ReadText);
+        report.InventoryPackages.AddRange(packages);
+        if (missing > 0) report.Failures.Add(new Failure("inventory", missing + " project(s) without a readable obj/project.assets.json (restore first)"));
+        if (projects.Count > 0 && packages.Count == 0 && missing == 0) report.Failures.Add(new Failure("inventory", "no resolved package found for a solution with projects"));
+
+        var vulnerable = List(env, solutionFull, "--vulnerable", "--include-transitive");
+        var parsed = Evaluate(vulnerable, projects.Count, baseDir, "dotnet-list-vulnerable", report);
+        if (parsed is not null)
+        {
+            report.Problems.AddRange(parsed.Problems);
+            report.DroppedPackages += parsed.DroppedPackages;
+            report.RejectedFields += parsed.RejectedFields;
+            if (parsed.DroppedPackages > 0) report.Failures.Add(new Failure("dotnet-list-vulnerable", parsed.DroppedPackages + " package(s) dropped by the id and version allow-lists"));
+            report.Findings.AddRange(Group(parsed.Packages));
+        }
+
+        if (report.OutdatedRequested)
+        {
+            var outdated = Evaluate(List(env, solutionFull, "--outdated"), projects.Count, baseDir, "dotnet-list-outdated", report);
+            if (outdated is not null)
+            {
+                report.DroppedPackages += outdated.DroppedPackages;
+                report.RejectedFields += outdated.RejectedFields;
+                if (outdated.DroppedPackages > 0) report.Failures.Add(new Failure("dotnet-list-outdated", outdated.DroppedPackages + " package(s) dropped by the id and version allow-lists"));
+                report.Outdated = Table(outdated.Packages);
+            }
+        }
+        return Finish(report);
+    }
+
+    // `dotnet list package` never gets -p: (it prints its help text); the property belongs to restore only.
+    static Proc List(AuditEnv env, string solution, params string[] mode) =>
+        env.Dotnet(["list", solution, "package", .. mode, "--format", "json", "--no-restore"]);
+
+    static ListResult? Evaluate(Proc proc, int projectCount, string baseDir, string source, AuditReport report)
+    {
+        if (proc.ExitCode != 0)
+        {
+            report.Failures.Add(new Failure(source, "dotnet list exited " + proc.ExitCode + ": " + FirstLine(proc)));
+            return null;
+        }
+        if (string.IsNullOrWhiteSpace(proc.Stdout))
+        {
+            report.Failures.Add(new Failure(source, "empty output"));
+            return null;
+        }
+        ListResult parsed;
+        try { parsed = Parser.Parse(proc.Stdout, baseDir); }
+        catch (FormatException e)
+        {
+            report.Failures.Add(new Failure(source, e.Message));
+            return null;
+        }
+        foreach (var problem in parsed.Problems.Where(p => p.Level == "error"))
+            report.Failures.Add(new Failure(source, "problem of level error: " + problem.Text));
+        if (projectCount > 0 && parsed.ProjectsListed == 0)
+            report.Failures.Add(new Failure(source, "no projects listed for a solution with projects"));
+        return parsed;
+    }
+
+    static IEnumerable<Finding> Group(IEnumerable<Pkg> packages)
+    {
+        var map = new Dictionary<string, Finding>(StringComparer.Ordinal);
+        foreach (var p in packages)
+        foreach (var v in p.Vulns)
+        {
+            var key = p.Id + "@" + p.Version + "|" + (v.AdvisoryId ?? "no-id:" + v.Severity);
+            if (!map.TryGetValue(key, out var f))
+                map[key] = f = new Finding { PackageId = p.Id, Version = p.Version, Severity = v.Severity, AdvisoryId = v.AdvisoryId };
+            f.Direct |= p.Direct;
+            f.Projects.Add(p.Project);
+        }
+        return map.Values.OrderByDescending(f => Severity.Rank(f.Severity)).ThenBy(f => f.PackageId, StringComparer.Ordinal)
+            .ThenBy(f => f.Version, StringComparer.Ordinal).ThenBy(f => f.AdvisoryId, StringComparer.Ordinal);
+    }
+
+    static List<OutdatedRow> Table(IEnumerable<Pkg> packages) =>
+        packages.Where(p => p.Latest is not null && p.Latest != p.Version)
+            .GroupBy(p => (p.Id, p.Version, Latest: p.Latest!))
+            .Select(g => new OutdatedRow(g.Key.Id, g.Key.Version, g.Key.Latest, g.Any(x => x.Direct), g.Select(x => x.Project).Distinct().Count()))
+            .OrderBy(r => r.Id, StringComparer.Ordinal).ThenBy(r => r.Resolved, StringComparer.Ordinal).ToList();
+
+    static string FirstLine(Proc p)
+    {
+        var lines = (p.Stderr + "\n" + p.Stdout).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var line = lines.FirstOrDefault(l => l.Contains("error", StringComparison.OrdinalIgnoreCase)) ?? lines.LastOrDefault() ?? "";
+        return Text.Neutralise(line);
+    }
+
+    public static int ExitFor(AuditReport r)
+    {
+        if (r.Failures.Count > 0) return 2;
+        var threshold = Severity.FailRank(r.FailOn);
+        return r.Findings.Any(f => Severity.Rank(f.Severity) >= threshold) ? 1 : 0;
+    }
+
+    static AuditReport Finish(AuditReport r)
+    {
+        r.ExitCode = ExitFor(r);
+        return r;
+    }
+}
+
+static class Report
+{
+    static readonly JsonSerializerOptions Indented = new() { WriteIndented = true, NewLine = "\n" };
+
+    public static string ToJson(AuditReport r)
+    {
+        var root = new JsonObject
+        {
+            ["schemaVersion"] = 1,
+            ["generatedAtUtc"] = r.GeneratedAtUtc.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
+            ["solution"] = r.Solution,
+            ["failOn"] = r.FailOn,
+            ["status"] = r.Status,
+            ["exitCode"] = r.ExitCode,
+            ["sources"] = new JsonArray(Sources(r).Select(s => (JsonNode)new JsonObject { ["name"] = s.Name, ["status"] = s.Status, ["detail"] = s.Detail }).ToArray()),
+            ["inventory"] = new JsonObject
+            {
+                ["projects"] = r.ProjectCount,
+                ["packages"] = new JsonArray(r.InventoryPackages.Select(p => (JsonNode)JsonValue.Create(p)!).ToArray()),
+            },
+            ["findings"] = new JsonArray(r.Findings.Select(f => (JsonNode)new JsonObject
+            {
+                ["packageId"] = f.PackageId,
+                ["version"] = f.Version,
+                ["severity"] = f.Severity,
+                ["direct"] = f.Direct,
+                ["advisoryId"] = f.AdvisoryId,
+                ["advisoryUrl"] = f.Url,
+                ["marker"] = f.Marker,
+                ["projects"] = new JsonArray(f.Projects.Select(p => (JsonNode)JsonValue.Create(p)!).ToArray()),
+            }).ToArray()),
+            ["outdated"] = r.Outdated is null ? null : new JsonArray(r.Outdated.Select(o => (JsonNode)new JsonObject
+            {
+                ["packageId"] = o.Id, ["resolvedVersion"] = o.Resolved, ["latestVersion"] = o.Latest, ["direct"] = o.Direct, ["projects"] = o.Projects,
+            }).ToArray()),
+            ["problems"] = new JsonArray(r.Problems.Select(p => (JsonNode)new JsonObject { ["level"] = p.Level, ["text"] = p.Text }).ToArray()),
+            ["droppedPackages"] = r.DroppedPackages,
+            ["rejectedFields"] = r.RejectedFields,
+        };
+        return root.ToJsonString(Indented) + "\n";
+    }
+
+    static IEnumerable<(string Name, string Status, string Detail)> Sources(AuditReport r)
+    {
+        var names = new List<string> { "restore", "inventory", "dotnet-list-vulnerable" };
+        if (r.OutdatedRequested) names.Add("dotnet-list-outdated");
+        foreach (var n in names)
+        {
+            var failures = r.Failures.Where(f => f.Source == n).Select(f => f.Reason).ToList();
+            yield return (n, failures.Count == 0 ? "ok" : "failed", string.Join("; ", failures));
+        }
+    }
+
+    public static string ToMarkdown(AuditReport r)
+    {
+        var sb = new StringBuilder();
+        sb.Append("# Dependency audit\n\n");
+        sb.Append("Solution ").Append(Text.Md(r.Solution)).Append(", generated ")
+            .Append(r.GeneratedAtUtc.UtcDateTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)).Append(" UTC, fail on **")
+            .Append(r.FailOn).Append("** or above, ").Append(r.ProjectCount).Append(" projects, ")
+            .Append(r.InventoryPackages.Count).Append(" resolved packages.\n\n");
+        sb.Append("**Status: ").Append(r.Status.ToUpperInvariant()).Append("** (exit ").Append(r.ExitCode).Append(")\n\n");
+
+        foreach (var f in r.Failures)
+            sb.Append("- INCOMPLETE: ").Append(Text.Md(f.Source)).Append(" - ").Append(Text.Md(f.Reason)).Append('\n');
+        if (r.Failures.Count > 0) sb.Append('\n');
+
+        sb.Append("## Vulnerable packages\n\n");
+        if (r.Findings.Count == 0) sb.Append(r.Failures.Count > 0 ? "None read (the audit is incomplete).\n\n" : "None.\n\n");
+        else
+        {
+            sb.Append("| Severity | Package | Version | Direct | Advisory | Projects |\n| --- | --- | --- | --- | --- | --- |\n");
+            foreach (var f in r.Findings)
+            {
+                var advisory = f.AdvisoryId is null ? "no recognised advisory id" : "[" + Text.Md(f.AdvisoryId) + "](" + f.Url + ")";
+                var shown = f.Projects.Take(5).Select(Text.Md).ToList();
+                var projects = string.Join("<br>", shown) + (f.Projects.Count > 5 ? "<br>+" + (f.Projects.Count - 5) + " more" : "");
+                sb.Append("| ").Append(f.Severity).Append(" | ").Append(Text.Md(f.PackageId)).Append(" | ").Append(Text.Md(f.Version)).Append(" | ")
+                    .Append(f.Direct ? "yes" : "transitive").Append(" | ").Append(advisory).Append(" | ").Append(projects).Append(" |\n");
+            }
+            sb.Append("\nMarkers for the issue of each advisory:\n\n");
+            foreach (var f in r.Findings.Where(f => f.Marker is not null))
+                sb.Append("- ").Append(Text.Md(f.PackageId)).Append(' ').Append(Text.Md(f.Version)).Append(": `").Append(f.Marker).Append("`\n");
+            sb.Append('\n');
+        }
+
+        if (r.OutdatedRequested)
+        {
+            sb.Append("## Outdated packages (report only, no issue)\n\n");
+            if (r.Outdated is null) sb.Append("Not read (the audit is incomplete).\n\n");
+            else if (r.Outdated.Count == 0) sb.Append("None.\n\n");
+            else
+            {
+                sb.Append("| Package | Resolved | Latest | Direct | Projects |\n| --- | --- | --- | --- | --- |\n");
+                foreach (var o in r.Outdated)
+                    sb.Append("| ").Append(Text.Md(o.Id)).Append(" | ").Append(Text.Md(o.Resolved)).Append(" | ").Append(Text.Md(o.Latest)).Append(" | ")
+                        .Append(o.Direct ? "yes" : "transitive").Append(" | ").Append(o.Projects).Append(" |\n");
+                sb.Append('\n');
+            }
+        }
+
+        var warnings = r.Problems.Where(p => p.Level != "error").ToList();
+        if (warnings.Count > 0 || r.DroppedPackages > 0 || r.RejectedFields > 0)
+        {
+            sb.Append("## Notes\n\n");
+            foreach (var p in warnings) sb.Append("- ").Append(Text.Md(p.Level)).Append(": ").Append(Text.Md(p.Text)).Append('\n');
+            if (r.DroppedPackages > 0) sb.Append("- ").Append(r.DroppedPackages).Append(" package entries were dropped by the id and version allow-lists.\n");
+            if (r.RejectedFields > 0) sb.Append("- ").Append(r.RejectedFields).Append(" feed fields (advisory URL, severity or latest version) were rejected by the allow-lists.\n");
+        }
+        return sb.ToString();
+    }
+
+    public static void LogSummary(AuditReport r, Action<string> log)
+    {
+        foreach (var f in r.Failures) log("INCOMPLETE: " + Text.Neutralise(f.Source) + " - " + Text.Neutralise(f.Reason));
+        foreach (var f in r.Findings)
+            log("[" + f.Severity + "] " + Text.Neutralise(f.PackageId) + " " + Text.Neutralise(f.Version) + " " + (f.AdvisoryId ?? "no-id") + (f.Direct ? " (direct)" : " (transitive)"));
+        log("dependency-audit: " + r.Status + ", " + r.Findings.Count + " finding(s), " + r.Failures.Count + " failure(s), exit " + r.ExitCode);
+    }
+}
+
+static class SelfTest
+{
+    static int checks, failed;
+
+    static void Check(string name, bool ok)
+    {
+        checks++;
+        if (ok) return;
+        failed++;
+        Console.Error.WriteLine("FAIL: " + name);
+    }
+
+    static string FixtureDir()
+    {
+        var entry = AppContext.GetData("EntryPointFilePath") as string ?? Path.Combine("tools", "ai", "dependency-audit.cs");
+        return Path.Combine(Path.GetDirectoryName(Path.GetFullPath(entry))!, "dependency-audit", "fixtures");
+    }
+
+    const string Assets = "{\"libraries\":{\"Newtonsoft.Json/12.0.1\":{\"type\":\"package\"},\"Serilog/3.1.0\":{\"type\":\"package\"},\"A/1.0.0\":{\"type\":\"project\"}}}";
+    static readonly string[] Projects = ["C:/repo/src/A/A.csproj", "C:/repo/tests/B/B.csproj"];
+    static readonly DateTimeOffset Fixed = new(2026, 12, 22, 4, 23, 0, TimeSpan.Zero);
+
+    sealed record Outcome(AuditReport Report, List<IReadOnlyList<string>> Calls, List<string> Log);
+
+    static Outcome Execute(Options o, Func<IReadOnlyList<string>, Proc> dotnet, string? schedule = null, IReadOnlyList<string>? projects = null, Func<string, string?>? read = null)
+    {
+        var calls = new List<IReadOnlyList<string>>();
+        var log = new List<string>();
+        var env = new AuditEnv(a => { calls.Add(a); return dotnet(a); }, read ?? (_ => Assets), Fixed, schedule, log.Add);
+        var report = Auditor.Run(o, "C:/repo/Encina.slnx", projects ?? Projects, env);
+        Report.LogSummary(report, log.Add);
+        return new Outcome(report, calls, log);
+    }
+
+    static Func<IReadOnlyList<string>, Proc> Fake(string dir, string list, string? outdated = null) => a =>
+    {
+        if (a[0] == "restore") return new Proc(0, "", "");
+        var file = a.Contains("--outdated") ? outdated : list;
+        return new Proc(0, file is null ? "" : File.ReadAllText(Path.Combine(dir, file)), "");
+    };
+
+    static Options Opts(string failOn = "high", bool outdated = false) => new("C:/repo/Encina.slnx", "unused", failOn, outdated, false);
+
+    public static int Run()
+    {
+        var dir = FixtureDir();
+        if (!Directory.Exists(dir)) { Console.Error.WriteLine("FAIL: fixtures not found at " + Text.Neutralise(dir)); return 1; }
+
+        // Fixtures parse; transitive flag; dedupe; severity order.
+        var vuln = Execute(Opts(), Fake(dir, "vulnerable.json"));
+        var findings = vuln.Report.Findings;
+        Check("vulnerable fixture: 3 deduplicated findings", findings.Count == 3);
+        Check("severity order High, Moderate, Low", findings.Select(f => f.Severity).SequenceEqual(["High", "Moderate", "Low"]));
+        Check("direct flag from topLevelPackages", findings[0].PackageId == "Newtonsoft.Json" && findings[0].Direct);
+        Check("transitive flag from transitivePackages", !findings[1].Direct && !findings[2].Direct);
+        Check("same advisory in two projects and two frameworks is one finding with both projects", findings[0].Projects.Count == 2);
+        Check("prerelease and build suffix version accepted", findings[2].Version == "2.1.0-beta.1+build5");
+        Check("project paths are made relative to the solution", findings[0].Projects.Contains("src/A/A.csproj"));
+        Check("inventory read from project.assets.json", vuln.Report.InventoryPackages.SequenceEqual(["Newtonsoft.Json@12.0.1", "Serilog@3.1.0"]));
+
+        // --fail-on and exit codes.
+        Check("--fail-on high with a High finding exits 1", vuln.Report.ExitCode == 1);
+        Check("--fail-on critical with no Critical exits 0", Execute(Opts("critical"), Fake(dir, "vulnerable.json")).Report.ExitCode == 0);
+        Check("--fail-on low exits 1", Execute(Opts("low"), Fake(dir, "vulnerable.json")).Report.ExitCode == 1);
+        Check("Options: medium is moderate, junk is refused", Options.Parse(["--fail-on", "medium"])?.FailOn == "moderate" && Options.Parse(["--fail-on", "bad"]) is null && Options.Parse(["--nope"]) is null);
+        Check("clean list exits 0", Execute(Opts(), a => a[0] == "restore" ? new Proc(0, "", "") : new Proc(0, "{\"version\":1,\"projects\":[{\"path\":\"C:/repo/src/A/A.csproj\"}]}", "")).Report.ExitCode == 0);
+
+        // A failure is never clean.
+        Check("restore failure exits 2", Execute(Opts(), a => new Proc(a[0] == "restore" ? 1 : 0, "", "boom")).Report.ExitCode == 2);
+        Check("list failure exits 2", Execute(Opts(), a => a[0] == "restore" ? new Proc(0, "", "") : new Proc(1, "", "boom")).Report.ExitCode == 2);
+        var empty = Execute(Opts(), a => new Proc(0, "  \n", ""));
+        Check("empty output for a solution with projects exits 2", empty.Report.ExitCode == 2 && empty.Report.Status == "incomplete");
+        Check("unreadable JSON exits 2", Execute(Opts(), a => new Proc(0, "{not json", "")).Report.ExitCode == 2);
+        var problems = Execute(Opts(), Fake(dir, "problems.json"));
+        Check("a problems entry of level error exits 2", problems.Report.ExitCode == 2 && problems.Log.Any(l => l.StartsWith("INCOMPLETE: dotnet-list-vulnerable")));
+        Check("a warning problem is a note, not a failure", problems.Report.Problems.Count(p => p.Level == "warning") == 1 && problems.Report.Failures.Count == 1);
+        Check("a project without assets file exits 2", Execute(Opts(), Fake(dir, "vulnerable.json"), read: _ => null).Report.ExitCode == 2);
+        Check("a failed run still lists what it found", Execute(Opts(), Fake(dir, "vulnerable.json"), read: _ => null).Report.Findings.Count == 3);
+        Check("--no-restore skips restore", Execute(Opts() with { NoRestore = true }, Fake(dir, "vulnerable.json")).Calls.All(c => c[0] != "restore"));
+
+        // Call shape: the property goes to restore only.
+        var calls = vuln.Calls;
+        var list = calls.Single(c => c[0] == "list");
+        Check("-p: is never passed to dotnet list", calls.Where(c => c[0] == "list").All(c => c.All(x => !x.StartsWith("-p:") && !x.StartsWith("/p:") && x != "--property")));
+        Check("restore carries the NuGetAudit property", calls.Single(c => c[0] == "restore").Any(x => x.StartsWith("-p:WarningsNotAsErrors=NU1901")));
+        Check("list shape: vulnerable, transitive, json, no-restore", new[] { "--vulnerable", "--include-transitive", "--format", "json", "--no-restore" }.All(list.Contains));
+
+        // Hostile feed text.
+        var hostile = Execute(Opts(), Fake(dir, "hostile.json"));
+        var md = Report.ToMarkdown(hostile.Report);
+        var json = Report.ToJson(hostile.Report);
+        Check("hostile package id and version dropped", hostile.Report.DroppedPackages == 2 && hostile.Report.Findings.All(f => f.PackageId == "Another.Package"));
+        Check("dropped package is a failure (exit 2)", hostile.Report.ExitCode == 2);
+        Check("hostile URL gives no advisory id, finding kept", hostile.Report.Findings.Count == 2 && hostile.Report.Findings.All(f => f.AdvisoryId is null && f.Url is null && f.Marker is null));
+        Check("unknown severity ranks as High and is shown Unknown", hostile.Report.Findings.Any(f => f.Severity == "Unknown") && Severity.Rank("Unknown") == Severity.Rank("High"));
+        Check("no foreign URL or markup reaches the findings, the report or the log", !md.Contains("evil.example") && !JsonNode.Parse(json)!["findings"]!.ToJsonString().Contains("evil.example")
+            && !hostile.Log.Any(l => l.Contains("evil.example")) && !md.Contains("<b>"));
+        Check("hostile project path is replaced", hostile.Report.Findings.All(f => f.Projects.SequenceEqual(["(unrecognised project path)"])));
+        Check("no workflow command reaches the log", hostile.Log.All(l => !l.Contains("::")));
+        Check("rejected feed fields are counted", hostile.Report.RejectedFields >= 3);
+        Check("Neutralise strips :: and control characters", Text.Neutralise("a::error::b\nc\u001b") == "a:error:b c ");
+        Check("Md escapes links, HTML, tables and newlines", Text.Md("[x](y)<b>|\n") == "\\[x\\]\\(y\\)\\<b\\>\\| ");
+        Check("ids: version, package and advisory allow-lists anchored", Ids.IsVersion("1.2.3") && Ids.IsVersion("1.0.0-beta.1+b5") && !Ids.IsVersion("1.2.3\n") && !Ids.IsVersion("1.2.3 ") && !Ids.IsVersion("1.2.3.4.5") && !Ids.IsPackageId("a b") && !Ids.IsPackageId("a\n")
+            && Ids.IsAdvisoryId("CVE-2026-142212") && Ids.IsAdvisoryId("EUVD-2026-1234") && Ids.IsAdvisoryId("MAL-2026-1") && !Ids.IsAdvisoryId("GHSA-aaaa-bbbb-cccc") && !Ids.IsAdvisoryId("CVE-2026-1234\n"));
+        Check("URLs are built from the id with a fixed prefix", Ids.UrlFor("GHSA-5crp-9r3c-p9vr") == "https://github.com/advisories/GHSA-5crp-9r3c-p9vr" && Ids.UrlFor("not an id") is null);
+
+        // Marker.
+        var marker = Ids.BuildMarker(["GHSA-5crp-9r3c-p9vr", "EUVD-2026-1234", "CVE-2026-142212", "CVE-2026-142212", "bad --> id"]);
+        Check("marker format: CVE, GHSA, EUVD order, deduplicated, bad ids dropped", marker == "<!-- dependency-audit: CVE-2026-142212 GHSA-5crp-9r3c-p9vr EUVD-2026-1234 -->");
+        Check("marker round-trips", Ids.ParseMarker(marker!)!.SequenceEqual(["CVE-2026-142212", "GHSA-5crp-9r3c-p9vr", "EUVD-2026-1234"]));
+        Check("marker parse rejects an injected id and no ids", Ids.ParseMarker("<!-- dependency-audit: CVE-2026-1 -->") is null && Ids.ParseMarker("<!-- dependency-audit: x -->") is null && Ids.BuildMarker(["x"]) is null);
+        Check("finding marker is built from its id", findings[0].Marker == "<!-- dependency-audit: GHSA-5crp-9r3c-p9vr -->");
+
+        // Outdated: only from --outdated or the weekly cron, never red.
+        var outdated = Execute(Opts(outdated: true), Fake(dir, "vulnerable.json", "outdated.json"));
+        Check("outdated fixture parses to a table", outdated.Report.Outdated is { Count: 2 } t && t[0].Id == "Newtonsoft.Json" && t[0].Latest == "13.0.4" && t[0].Projects == 2 && t[0].Direct);
+        Check("outdated is not requested by default", vuln.Report.Outdated is null && vuln.Calls.All(c => !c.Contains("--outdated")));
+        Check("weekly cron SCHEDULE requests outdated", Execute(Opts(), Fake(dir, "vulnerable.json", "outdated.json"), "23 5 * * 1").Report.Outdated is not null);
+        Check("daily cron SCHEDULE does not", Execute(Opts(), Fake(dir, "vulnerable.json", "outdated.json"), "23 4 * * *").Report.Outdated is null);
+        Check("outdated failure exits 2", Execute(Opts(outdated: true), a => a.Contains("--outdated") ? new Proc(1, "", "x") : Fake(dir, "vulnerable.json")(a)).Report.ExitCode == 2);
+
+        // Stable report: same input, any project order, same bytes.
+        var again = Execute(Opts(outdated: true), Fake(dir, "vulnerable.json", "outdated.json"), projects: [.. Projects.Reverse()]);
+        Check("report is stable across runs", Report.ToJson(outdated.Report) == Report.ToJson(again.Report) && Report.ToMarkdown(outdated.Report) == Report.ToMarkdown(again.Report));
+        Check("report JSON parses and has the schema fields", JsonNode.Parse(Report.ToJson(vuln.Report)) is JsonObject o && (int)o["schemaVersion"]! == 1 && (string)o["status"]! == "findings" && o["findings"]!.AsArray().Count == 3);
+
+        Console.WriteLine(failed == 0 ? "dependency-audit self-test: OK (" + checks + " checks)" : "dependency-audit self-test: FAILED (" + failed + " of " + checks + " checks)");
+        return failed == 0 ? 0 : 1;
+    }
+}

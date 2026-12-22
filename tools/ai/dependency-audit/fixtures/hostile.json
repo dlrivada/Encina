@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "parameters": "--vulnerable --include-transitive",
+  "problems": [
+    {
+      "level": "warning",
+      "text": "::error::injected [click](https://evil.example/x)"
+    }
+  ],
+  "projects": [
+    {
+      "path": "C:/repo/src/::set-env name=X::[p](https://evil.example/p)/A.csproj",
+      "frameworks": [
+        {
+          "framework": "net10.0",
+          "topLevelPackages": [
+            {
+              "id": "Evil](https://evil.example/pkg)",
+              "resolvedVersion": "1.0.0",
+              "vulnerabilities": [
+                {
+                  "severity": "Critical",
+                  "advisoryurl": "https://github.com/advisories/GHSA-5crp-9r3c-p9vr"
+                }
+              ]
+            },
+            {
+              "id": "Good.Package",
+              "resolvedVersion": "1.0.0\n::warning::injected",
+              "vulnerabilities": [
+                {
+                  "severity": "High",
+                  "advisoryurl": "https://github.com/advisories/GHSA-5crp-9r3c-p9vr"
+                }
+              ]
+            },
+            {
+              "id": "Another.Package",
+              "resolvedVersion": "3.2.1",
+              "vulnerabilities": [
+                {
+                  "severity": "High",
+                  "advisoryurl": "https://evil.example/advisories/GHSA-5crp-9r3c-p9vr"
+                },
+                {
+                  "severity": "<b>Critical</b>",
+                  "advisoryurl": "https://github.com/advisories/GHSA-fjpm-2h3q-qcvx\n::error::pwned"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
