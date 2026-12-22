@@ -67,7 +67,11 @@ public sealed class SubjectKeyProviderConcurrencyPropertyTests
         // Either the subject is forgotten with no key, or the erasure ran before the first key and was refused
         var erased = erasure.IsRight;
         var info = (SubjectEncryptionInfo)sut.GetSubjectInfoAsync("subject").AsTask().GetAwaiter().GetResult();
+        var onlyRefusedForNoKeys = erasure.Match(
+            Right: _ => true,
+            Left: e => e.GetCode().IfNone(string.Empty) == CryptoShreddingErrors.SubjectHasNoKeysCode);
         return (erased || !keyExists)
+            && onlyRefusedForNoKeys
             && info.Status == (erased ? SubjectStatus.Forgotten : SubjectStatus.Active)
             && info.TotalKeyVersions == (erased ? 0 : 1)
             && sut.GetOrCreateSubjectKeyAsync("subject").AsTask().GetAwaiter().GetResult().IsRight == !erased;

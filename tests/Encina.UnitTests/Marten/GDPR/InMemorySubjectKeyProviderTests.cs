@@ -446,8 +446,10 @@ public sealed class InMemorySubjectKeyProviderTests
 
             // Assert: either the subject is forgotten with no key left, or the erasure was refused because it
             // ran before the first key and nothing was forgotten
-            var erased = (await erasure).IsRight;
+            var outcome = await erasure;
+            var erased = outcome.IsRight;
             (erased || !keyExists).ShouldBeTrue("a subject with a key is always erased");
+            outcome.IfLeft(e => e.GetEncinaCode().ShouldBe(CryptoShreddingErrors.SubjectHasNoKeysCode));
             var info = (SubjectEncryptionInfo)await _sut.GetSubjectInfoAsync(subjectId);
             info.Status.ShouldBe(erased ? SubjectStatus.Forgotten : SubjectStatus.Active);
             info.TotalKeyVersions.ShouldBe(erased ? 0 : 1);
