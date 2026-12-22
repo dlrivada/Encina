@@ -47,7 +47,7 @@ public class ILawfulBasisServiceContractTests
         [nameof(ILawfulBasisService.CreateLIAAsync)] = new(true, false, async r =>
             (await r.Sut.CreateLIAAsync(
                 r.NewId, "LIA-NEW", "Fraud", "Purpose", "Interest", "Benefits", "Consequences", "Necessary",
-                ["none"],"Minimal", "Contact data", "Expected", "Low", ["encryption"], "dpo@example.com", true))
+                ["none"], "Minimal", "Contact data", "Expected", "Low", ["encryption"], "dpo@example.com", true))
                 .Map(_ => Unit.Default)),
         [nameof(ILawfulBasisService.ApproveLIAAsync)] = new(true, true, r =>
             r.Sut.ApproveLIAAsync(r.Lia.Id, "Interest prevails", "dpo@example.com").AsTask()),
