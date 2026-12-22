@@ -232,37 +232,55 @@ check reads. Every file is one document's data; the file name without `.json` is
 | `meta/board.json` | `status`, `updatedUtc` | the `status` tab |
 | `assess/<tab>.json` | `updatedUtc`, `actions[]` | the `assess/<tab>` tabs |
 | `assess-history/<tab>/*.json` | earlier assessments of that tab, same shape | case 4 |
-| `dash/<name>.json`, `stats/<name>.json` | `updatedUtc`, `runId` | snapshot and statistic tabs |
-| `gates/<id>.json` | `updatedUtc`, `issue`, `status` (`open` is pending) | the `gates` and `decisions` tabs |
-| `prio/<name>.json` | `updatedUtc` | the priority list tabs |
+| `dash/<name>.json` | `asOf`, `runId`, `url`, ... (weekly; no `updatedUtc`) | the `dash/<name>` tabs: up to date when `runId` is the published one |
+| `stats/<name>.json` | `updatedUtc` (`build-board-stats.ps1` writes it into `github` and `session-stats` too) | the `stats/<name>` tabs |
+| `gates/<id>.json` | `updatedUtc`, `issue`, `status` (`open` and `paused` are pending) | the `gates` and `decisions` tabs |
+| `prio.json` | `updatedUtc` (or `generatedUtc`); not a collection: the file of the artifact, at the export root or given with `-PrioFile` | the `prio` tab; missing is `STALE` |
+| `lanes.json` | an array of lane names an action may name as its front (the lane of every running card or front counts too) | case 2 |
 | `published.json` | `{ "dash/<name>": <runId> }`, the runId published today | case 1 |
 | `issues.json` | `{ "<n>": { state, labels, updatedUtc } }`, what the caller read with `gh` for every issue the board names | cases 2 to 5 |
 | `needs-decision.json` | an array of the open issue numbers that carry `needs-decision` (`gh issue list --label needs-decision --state open`), including those the board does not name | case 5, reverse direction |
 | `versions.json` | the reconciler's sidecar | case 6 |
 
-Every collection folder (`meta`, `assess`, `dash`, `stats`, `gates`, `prio`, `work`, `flow`, `audits`) must exist in the export,
+Every collection folder (`meta`, `assess`, `dash`, `stats`, `gates`, `work`, `flow`, `audits`) must exist in the export,
 even when empty: a missing one makes the `export` line `STALE`, so a partial export never reads as up to date. Only open gates
 are checked for freshness; a decided gate may keep its date.
 
-An action of an assessment is `{ key?, text, issue, front | gate | wait }` (attended) or `{ key?, text, discarded }`.
-`wait` is a stated reason to wait. `key` is the stable id that case 4
-counts across assessments; without it the lower-cased text is used.
+An action of an assessment (the format the orchestrator writes its conclusions in):
+
+```json
+{ "key": "a1", "text": "...", "issue": 123, "front": "<card id | lane | main-session>" }
+{ "key": "a2", "text": "...", "issue": 123, "gate": "<open or paused gate id>" }
+{ "key": "a3", "text": "...", "issue": 123, "wait": "<why it waits>" }
+{ "key": "a4", "text": "...", "front": "main-session" }
+{ "key": "a5", "text": "...", "gate": "<gate id>" }
+{ "key": "a6", "text": "...", "discarded": "<reason>" }
+```
+
+`front` names a `work/<id>` or `flow/<id>` card, a lane (a running one, or one in `lanes.json`) or `main-session`. Without an
+issue only a gate and the front `main-session` are attended. `key` is the stable id that case 4 counts across assessments;
+without it the lower-cased text is used.
 
 ### The six cases
 
 A tab is `STALE` when:
 
-1. **Freshness.** Its `updatedUtc` is before `-SessionStartUtc`, or a `dash` or `stats` snapshot has a `runId` that differs
-   from the one in `published.json`. Applies to the status line, assessments, snapshots, statistics, lists and gates. An export
-   with no assessment at all is `STALE` too: nothing can be attested.
-2. **Attended.** A recommendation counts as attended only with an `issue` AND exactly one of `front` (a running lane), `gate`
-   (an open decision) or `wait` (a stated reason to wait); or `discarded` with a non-blank reason, alone. An issue alone is
-   not attended, nor is a front, gate or reason without an issue, nor a blank reason. Its destination must also exist: an issue missing from `issues.json`, a `front` that is not a `work/<id>` or `flow/<id>`
-   document with a running status, a `gate` that is not an open decision.
+1. **Freshness.** Its `updatedUtc` is before `-SessionStartUtc` (status line, assessments, statistics, open gates, `prio.json`),
+   or a `dash` snapshot has a `runId` that differs from the one in `published.json` (dashboards are weekly and are judged
+   only by their `runId`; a missing published `runId` is `STALE`). An export with no assessment at all is `STALE` too:
+   nothing can be attested.
+2. **Attended.** A recommendation counts as attended only with an `issue` AND exactly one of `front`, `gate` or `wait`; or
+   `discarded` with a non-blank reason, alone; or, without an issue, a `gate` or the front `main-session`. An issue alone is
+   not attended, nor is a lane or a reason without an issue, nor a blank reason. Its destination must also exist: an issue
+   missing from `issues.json`, a `front` that is not a `work/<id>`/`flow/<id>` card with a running status, a running lane or
+   `main-session`, a `gate` that is neither open nor paused.
 3. **Closed issue.** An action's issue is closed: the work is done and leaves the board, or the issue was closed too early.
 4. **Repeated.** An action with an issue is in three assessments of its tab (the current one and the history) and the issue
    has not changed since the oldest of the three: raise it to the maintainer or change its priority.
-5. **Decisions.** An open gate whose issue lacks the label `needs-decision`, or an open issue with the label and no open gate.
+5. **Decisions.** An open gate whose issue lacks the label `needs-decision`, or an open issue with the label that has a running
+   card or front in `work/` or `flow/` and no gate that is open or paused. Only the decisions of active work are brought to
+   the board: every other open `needs-decision` issue is counted in one informational line (`decisions OK 234 open issues
+   ...`), never a reason to be `STALE`.
 6. **Drift.** `reconcile-board.ps1 -DryRun` reports any `DRIFT` line, skips a card or front (text in its `pr` field), or
    cannot run (no versions sidecar, script failure): never reported as `OK`.
 

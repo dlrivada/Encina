@@ -30,10 +30,12 @@ function Write-OkExport([string]$Dir) {
                 @{ key = 'a4'; text = 'Not worth doing now'; discarded = 'out of scope for the sample' }) }
         'assess/quality.json'            = @{ updatedUtc = $fresh; actions = @(@{ key = 'q1'; text = 'Add the missing sample test'; issue = 104; wait = 'needs the sample review first' }) }
         'assess-history/week/h1.json'    = @{ updatedUtc = '2026-01-08T09:00:00Z'; actions = @(@{ key = 'a1'; text = 'Raise the threshold of the example gate'; issue = 101 }) }
-        'dash/coverage.json'             = @{ updatedUtc = $fresh; runId = 5001 }
+        # The real shapes: a dash snapshot has asOf and runId but no updatedUtc; the priorities are the file prio.json.
+        'dash/coverage.json'             = @{ asOf = '2025-11-01'; history = @(); overall = @{ lines = 1 }; packages = @(); runId = 5001; url = 'https://example.invalid/coverage' }
         'stats/week.json'                = @{ updatedUtc = $fresh }
         'gates/g1.json'                  = @{ updatedUtc = $fresh; issue = 102; status = 'open'; title = 'Sample decision' }
-        'prio/scores.json'               = @{ updatedUtc = $fresh }
+        'prio.json'                      = @{ updatedUtc = $fresh; scores = @() }
+        'lanes.json'                     = @('urgent', 'pilot')
         'work/100.json'                  = @{ agent = 'issue-worker'; endedUtc = $null; issues = @(100); kind = 'worker'; note = 'sample'; pr = $null; startedUtc = '2026-01-10T08:30:00Z'; status = 'running'; title = 'Sample card'; worktree = 'w100' }
         'flow/200.json'                  = @{ issue = 200; lane = 'urgent'; note = 'sample'; pr = $null; stage = 'implementation'; status = 'in-progress'; title = 'Sample front'; updatedUtc = $fresh }
         'audits/5.json'                  = @{ issue = 5; note = ''; opened = @(); outcome = 'delivered'; pipeline = 'v2'; status = 'closed'; stage = 'done'; title = 'Sample audit' }
@@ -46,6 +48,7 @@ function Write-OkExport([string]$Dir) {
         'versions.json'                  = @{ 'work/100' = 1; 'flow/200' = 1; 'audits/5' = 1; 'meta/board' = 1 }
     }
     foreach ($rel in $files.Keys) { Save-Doc $Dir $rel $files[$rel] }
+    New-Item -ItemType Directory -Force -Path (Join-Path $Dir 'dash'), (Join-Path $Dir 'stats') | Out-Null
     Save-Doc $Dir 'needs-decision.json' @(102)
 }
 
@@ -93,7 +96,8 @@ $drift
     $r = Invoke-BoardCheck $good $start (Join-Path $good 'versions.json') $stub 'o/r'
     Assert-That (@($r | Where-Object { -not $_.Ok }).Count -eq 0) "the example export is OK on every tab ($((@($r | ForEach-Object Tab)) -join ', '))"
     $lines = @(Format-BoardCheck $r)
-    Assert-That ($lines.Count -eq @($r).Count + 1 -and $lines[-1] -eq "check-board: $(@($r).Count) tabs, 0 STALE" -and @($lines | Where-Object { $_ -match ' OK$' }).Count -eq @($r).Count) 'one OK line per tab and a summary line'
+    Assert-That ($lines.Count -eq @($r).Count + 1 -and $lines[-1] -eq "check-board: $(@($r).Count) tabs, 0 STALE" -and @($lines | Where-Object { $_ -match ' OK( |$)' }).Count -eq @($r).Count) 'one OK line per tab and a summary line'
+    Assert-That (@($lines | Where-Object { $_ -match '^decisions\s+OK 1 open issues with needs-decision: 0 of active work, 1 of work with no running front' }).Count -eq 1) 'the decisions line carries the informational total'
 
     # ---- case 1: freshness
     $d = New-Export 'c1-assess' { param($x) Edit-Doc $x 'assess/quality.json' { param($doc) $doc.updatedUtc = '2026-01-09T09:00:00Z' } }
@@ -102,8 +106,21 @@ $drift
     Assert-That (Test-StaleTab (Get-Stale $d) 'status' 'older than the session start') 'case 1: a status line older than the session start is STALE'
     $d = New-Export 'c1-stats' { param($x) Edit-Doc $x 'stats/week.json' { param($doc) $doc.updatedUtc = '2026-01-09T09:00:00Z' } }
     Assert-That (Test-StaleTab (Get-Stale $d) 'stats/week' 'older than the session start') 'case 1: a statistic older than the session start is STALE'
-    $d = New-Export 'c1-prio' { param($x) Edit-Doc $x 'prio/scores.json' { param($doc) $doc.updatedUtc = '2026-01-09T09:00:00Z' } }
-    Assert-That (Test-StaleTab (Get-Stale $d) 'prio/scores' 'older than the session start') 'case 1: a priority list older than the session start is STALE'
+    $d = New-Export 'c1-prio' { param($x) Edit-Doc $x 'prio.json' { param($doc) $doc.updatedUtc = '2026-01-09T09:00:00Z' } }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'prio' 'older than the session start') 'case 1: prio.json older than the session start is STALE'
+    # Point 4: prio is a file, not a collection; a missing one is STALE (an empty prio/ folder used to print no line at all).
+    $d = New-Export 'c1-prio-missing' { param($x) Remove-Item (Join-Path $x 'prio.json'); New-Item -ItemType Directory -Force -Path (Join-Path $x 'prio') | Out-Null }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'prio' 'prio.json not found') 'prio: a missing prio.json is STALE even with an empty prio folder'
+    $r = Invoke-BoardCheck $d $start (Join-Path $d 'versions.json') $stub 'o/r' (Join-Path $good 'prio.json')
+    Assert-That (@($r | Where-Object { -not $_.Ok }).Count -eq 0) 'prio: -PrioFile points at a prio.json outside the export'
+    # Point 2 (checker side): a statistic without updatedUtc, as stats/github and stats/session-stats were published.
+    $d = New-Export 'c1-stats-noupdated' { param($x) Save-Doc $x 'stats/github.json' @{ prs = @(); issuesOpened = @(); issuesClosed = @() } }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'stats/github' 'no readable updatedUtc') 'stats: a statistic without updatedUtc is STALE'
+    # Point 1: a dash snapshot has no updatedUtc and is weekly: only its runId against the published one counts.
+    $d = New-Export 'c1-dash-old' { param($x) Save-Doc $x 'dash/loadtests.json' @{ asOf = '2020-01-01'; overall = @{}; runId = 77; sha = 'abc'; url = 'https://example.invalid' }; Edit-Doc $x 'published.json' { param($doc) $doc['dash/loadtests'] = 77 } }
+    Assert-That ((Get-Stale $d).Count -eq 0) 'dash: an old snapshot with no updatedUtc is OK when its runId is the published one'
+    $d = New-Export 'c1-dash-unpublished' { param($x) Edit-Doc $x 'published.json' { param($doc) $doc.Remove('dash/coverage') } }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'dash/coverage' 'no published runId') 'dash: a snapshot with no published runId to compare with is STALE'
     $d = New-Export 'c1-gate' { param($x) Edit-Doc $x 'gates/g1.json' { param($doc) $doc.updatedUtc = '2026-01-09T09:00:00Z' } }
     Assert-That (Test-StaleTab (Get-Stale $d) 'gates' 'gates/g1 updatedUtc') 'case 1: a gate list entry older than the session start is STALE and names the gate'
     $d = New-Export 'c1-run' { param($x) Edit-Doc $x 'published.json' { param($doc) $doc['dash/coverage'] = 5002 } }
@@ -131,7 +148,23 @@ $drift
     $d = New-Export 'c2-front' { param($x) Edit-Doc $x 'work/100.json' { param($doc) $doc.status = 'merged' } }
     Assert-That (Test-StaleTab (Get-Stale $d) 'assess/week' "front '100'.*not a running lane") 'case 2: a front that is no longer running is STALE'
     $d = New-Export 'c2-gate' { param($x) Edit-Doc $x 'gates/g1.json' { param($doc) $doc.status = 'decided' } }
-    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/week' "gate 'g1'.*not an open decision") 'case 2: a gate that is not open is STALE'
+    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/week' "gate 'g1'.*not an open or paused decision") 'case 2: a gate that is neither open nor paused is STALE'
+    $d = New-Export 'c2-paused' { param($x) Edit-Doc $x 'gates/g1.json' { param($doc) $doc.status = 'paused' } }
+    Assert-That (@((Get-Stale $d) | Where-Object { $_.Tab -eq 'assess/week' }).Count -eq 0) 'case 2: a paused gate is a pending decision an action may point at'
+    # Point 5: an owner is usually a lane, and two things may go without an issue: the front main-session and a gate.
+    $d = New-Export 'c2-lane' { param($x) Edit-Doc $x 'assess/quality.json' { param($doc) $doc.actions[0].Remove('wait'); $doc.actions[0].front = 'pilot' } }
+    Assert-That ((Get-Stale $d).Count -eq 0) 'case 2: an issue with a running lane as its front is attended'
+    $d = New-Export 'c2-lane-unknown' { param($x) Edit-Doc $x 'assess/quality.json' { param($doc) $doc.actions[0].Remove('wait'); $doc.actions[0].front = 'nowhere' } }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/quality' "front 'nowhere', which is not") 'case 2: a front that is no card, no lane and not main-session is STALE'
+    $d = New-Export 'c2-main-session' { param($x) Edit-Doc $x 'assess/quality.json' { param($doc) $doc.actions[0].Remove('wait'); $doc.actions[0].Remove('issue'); $doc.actions[0].front = 'main-session' } }
+    Assert-That ((Get-Stale $d).Count -eq 0) 'case 2: the front main-session needs no issue'
+    $d = New-Export 'c2-gate-no-issue' { param($x) Edit-Doc $x 'assess/quality.json' { param($doc) $doc.actions[0].Remove('wait'); $doc.actions[0].Remove('issue'); $doc.actions[0].gate = 'g1' } }
+    Assert-That ((Get-Stale $d).Count -eq 0) 'case 2: a gate needs no issue'
+    $d = New-Export 'c2-lane-no-issue' { param($x) Edit-Doc $x 'assess/quality.json' { param($doc) $doc.actions[0].Remove('wait'); $doc.actions[0].Remove('issue'); $doc.actions[0].front = 'pilot' } }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/quality' 'only a gate or the front main-session may go without an issue') 'case 2: a lane without an issue is STALE'
+    # The real shape of today's actions: only issue and text. Not attended.
+    $d = New-Export 'c2-real-shape' { param($x) Save-Doc $x 'assess/quality.json' @{ updatedUtc = '2026-01-10T09:00:00Z'; generatedUtc = '2026-01-10T09:00:00Z'; paragraphs = @(); tone = 'ok'; verdict = 'ok'; actions = @(@{ issue = 104; text = 'Add the missing sample test' }) } }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/quality' 'an issue alone is not attended') 'case 2: an action with only issue and text (the real shape so far) is STALE'
 
     # ---- case 3: closed issue
     $d = New-Export 'c3' { param($x) Edit-Doc $x 'assess/quality.json' { param($doc) $doc.actions[0].issue = 103 } }
@@ -150,11 +183,16 @@ $drift
     # ---- case 5: decisions and the label
     $d = New-Export 'c5-label' { param($x) Edit-Doc $x 'issues.json' { param($doc) $doc['102'].labels = @() } }
     Assert-That (Test-StaleTab (Get-Stale $d) 'decisions' 'gate g1 is open but issue #102 lacks the label needs-decision') 'case 5: an open decision whose issue lacks needs-decision is STALE'
-    $d = New-Export 'c5-gate' { param($x) Edit-Doc $x 'gates/g1.json' { param($doc) $doc.status = 'decided' } }
-    Assert-That (Test-StaleTab (Get-Stale $d) 'decisions' 'issue #102 has the label needs-decision but no open gate') 'case 5: an open issue with needs-decision and no open decision is STALE'
+    # Point 3: only the decisions of ACTIVE work (a running card or front) are brought to the board.
+    $d = New-Export 'c5-gate' { param($x) Edit-Doc $x 'gates/g1.json' { param($doc) $doc.status = 'decided' }; Save-Doc $x 'work/102.json' @{ issues = @(102); status = 'running'; lane = 'pilot' } }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'decisions' 'issue #102 has the label needs-decision and a running front, but no open or paused gate') 'case 5: an issue with needs-decision, a running front and no open or paused gate is STALE'
+    $d = New-Export 'c5-paused' { param($x) Edit-Doc $x 'gates/g1.json' { param($doc) $doc.status = 'paused' }; Save-Doc $x 'work/102.json' @{ issues = @(102); status = 'running'; lane = 'pilot' } }
+    Assert-That (@((Get-Stale $d) | Where-Object { $_.Tab -eq 'decisions' }).Count -eq 0) 'case 5: a paused gate covers an active issue with needs-decision'
+    $d = New-Export 'c5-inactive' { param($x) Edit-Doc $x 'gates/g1.json' { param($doc) $doc.status = 'decided' }; Save-Doc $x 'work/102.json' @{ issues = @(102); status = 'merged'; lane = 'pilot' } }
+    Assert-That (@((Get-Stale $d) | Where-Object { $_.Tab -eq 'decisions' }).Count -eq 0) 'case 5: a needs-decision issue with no running front is not brought to the board'
 
-    $d = New-Export 'c5-list' { param($x) Save-Doc $x 'needs-decision.json' @(102, 105) }
-    Assert-That (Test-StaleTab (Get-Stale $d) 'decisions' 'issue #105 has the label needs-decision but no open gate') 'case 5: an issue with needs-decision that the board does not name is found through needs-decision.json'
+    $d = New-Export 'c5-list' { param($x) Save-Doc $x 'needs-decision.json' @(102, 105); Save-Doc $x 'flow/105.json' @{ issue = 105; lane = 'urgent'; status = 'in-progress' } }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'decisions' 'issue #105 has the label needs-decision and a running front') 'case 5: an active issue with needs-decision that the board does not name is found through needs-decision.json'
     $d = New-Export 'c5-nolist' { param($x) Remove-Item (Join-Path $x 'needs-decision.json') }
     Assert-That (Test-StaleTab (Get-Stale $d) 'decisions' 'needs-decision.json is missing') 'case 5: without needs-decision.json the reverse check cannot run, so STALE'
     $d = New-Export 'c1-decided' { param($x) Edit-Doc $x 'gates/g1.json' { param($doc) $doc.status = 'decided'; $doc.updatedUtc = '2025-12-01T09:00:00Z' }; Edit-Doc $x 'assess/week.json' { param($doc) $doc.actions[2] = @{ key = 'a3'; text = 'Done'; discarded = 'decided' } }; Edit-Doc $x 'issues.json' { param($doc) $doc['102'].labels = @() }; Save-Doc $x 'needs-decision.json' @() }

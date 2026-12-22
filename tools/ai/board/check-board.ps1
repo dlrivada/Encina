@@ -8,10 +8,13 @@
 #   meta/board.json                 { status, updatedUtc }                          the status line
 #   assess/<tab>.json               { updatedUtc, actions: [ ... ] }                the current assessment of a tab
 #   assess-history/<tab>/*.json     earlier assessments of that tab, same shape
-#   dash/<name>.json                { updatedUtc, runId }                           a dashboard snapshot
+#   dash/<name>.json                { asOf, runId, ... }                            a weekly dashboard snapshot: up to date when
+#                                                                               its runId is the published one (no updatedUtc)
 #   stats/<name>.json               { updatedUtc, runId? }                          a statistic
 #   gates/<id>.json                 { updatedUtc, issue, status }                   a decision; status "open" is pending
-#   prio/<name>.json                { updatedUtc }                                  a priority list
+#   prio.json (export root, or -PrioFile)  { updatedUtc | generatedUtc }           the priorities (not a collection)
+#   lanes.json                      [ "<lane>", ... ]                               lanes a recommendation may name as its front
+#   needs-decision.json             [ <n>, ... ]                                    open issues that carry needs-decision
 #   work/*.json, flow/*.json, audits/*.json   what reconcile-board.ps1 reads; flow and work also answer "front"
 #   published.json                  { "dash/<name>": <runId>, ... }                 the runId published today per snapshot
 #   issues.json                     { "<n>": { state, labels, updatedUtc } }        the issue facts the caller read with gh
@@ -35,6 +38,8 @@ param(
     [string]$Versions,
     [string]$ReconcileScript,
     [string]$Repo = 'dlrivada/Encina',
+    # The priorities file of the artifact (prio.json); default <ExportDir>/prio.json.
+    [string]$PrioFile,
     [switch]$SelfTest
 )
 
@@ -90,14 +95,14 @@ function Test-Fresh([string]$Tab, $Doc, [datetime]$SessionStart) {
     if ($at -lt $SessionStart) { Add-Reason $Tab "updatedUtc $(Format-Utc $at) is older than the session start $(Format-Utc $SessionStart)" }
 }
 
-function Invoke-BoardCheck([string]$Dir, [datetime]$SessionStart, [string]$VersionsPath, [string]$ReconcileScript, [string]$Repo) {
+function Invoke-BoardCheck([string]$Dir, [datetime]$SessionStart, [string]$VersionsPath, [string]$ReconcileScript, [string]$Repo, [string]$PrioFile) {
     $script:Tabs = [ordered]@{}
+    $script:Notes = @{}
     $meta = Read-Collection $Dir 'meta'
     $assess = Read-Collection $Dir 'assess'
     $dash = Read-Collection $Dir 'dash'
     $stats = Read-Collection $Dir 'stats'
     $gates = Read-Collection $Dir 'gates'
-    $prio = Read-Collection $Dir 'prio'
     $work = Read-Collection $Dir 'work'
     $flow = Read-Collection $Dir 'flow'
     $published = Read-JsonFile (Join-Path $Dir 'published.json')
@@ -109,13 +114,14 @@ function Invoke-BoardCheck([string]$Dir, [datetime]$SessionStart, [string]$Versi
     if ($assess.Count -eq 0) { Add-Reason 'assess' 'no assessment in the export (assess/*.json)' }
     foreach ($id in $assess.Keys) { Test-Fresh "assess/$id" $assess[$id] $SessionStart }
     foreach ($id in $dash.Keys) {
+        # A dash snapshot is a weekly document with no updatedUtc (asOf, runId, url, ...): it is up to date when its runId is
+        # the published one, whatever its age.
         $tab = "dash/$id"
-        Test-Fresh $tab $dash[$id] $SessionStart
-        if ($dash[$id].Data) {
-            $pub = if ($published) { $published[$tab] } else { $null }
-            if ($null -eq $pub) { Add-Reason $tab 'no published runId in published.json to compare with' }
-            elseif ([string]$pub -ne [string]$dash[$id].Data.runId) { Add-Reason $tab "snapshot runId $($dash[$id].Data.runId) differs from the published runId $pub" }
-        }
+        Add-Reason $tab ''
+        if ($dash[$id].Error) { Add-Reason $tab $dash[$id].Error; continue }
+        $pub = if ($published) { $published[$tab] } else { $null }
+        if ($null -eq $pub) { Add-Reason $tab 'no published runId in published.json to compare with' }
+        elseif ([string]$pub -ne [string]$dash[$id].Data.runId) { Add-Reason $tab "snapshot runId $($dash[$id].Data.runId) differs from the published runId $pub" }
     }
     foreach ($id in $stats.Keys) {
         $tab = "stats/$id"
@@ -123,9 +129,20 @@ function Invoke-BoardCheck([string]$Dir, [datetime]$SessionStart, [string]$Versi
         $pub = if ($published) { $published[$tab] } else { $null }
         if ($stats[$id].Data -and $null -ne $pub -and [string]$pub -ne [string]$stats[$id].Data.runId) { Add-Reason $tab "statistic runId $($stats[$id].Data.runId) differs from the published runId $pub" }
     }
-    foreach ($id in $prio.Keys) { Test-Fresh "prio/$id" $prio[$id] $SessionStart }
+    # The priorities are not a collection but the file prio.json of the artifact: read from -PrioFile, else from the export root.
+    if (-not $PrioFile) { $PrioFile = Join-Path $Dir 'prio.json' }
+    Add-Reason 'prio' ''
+    if (-not (Test-Path -LiteralPath $PrioFile -PathType Leaf)) { Add-Reason 'prio' "prio.json not found ($PrioFile): the priorities cannot be attested" }
+    else {
+        $prioDoc = Read-JsonFile $PrioFile
+        $prioAt = $null
+        if ($prioDoc -is [System.Collections.IDictionary]) { foreach ($k in 'updatedUtc', 'generatedUtc', 'generatedAtUtc') { if (-not $prioAt) { $prioAt = ConvertTo-UtcOrNull $prioDoc[$k] } } }
+        if ($null -eq $prioDoc) { Add-Reason 'prio' 'prio.json is unreadable' }
+        elseif ($null -eq $prioAt) { Add-Reason 'prio' 'prio.json has no readable updatedUtc, generatedUtc or generatedAtUtc' }
+        elseif ($prioAt -lt $SessionStart) { Add-Reason 'prio' "updatedUtc $(Format-Utc $prioAt) is older than the session start $(Format-Utc $SessionStart)" }
+    }
     # An incomplete export must never read as OK: every collection folder has to be there (it may be empty).
-    $missing = @('meta', 'assess', 'dash', 'stats', 'gates', 'prio', 'work', 'flow', 'audits' | Where-Object { -not (Test-Path -LiteralPath (Join-Path $Dir $_) -PathType Container) })
+    $missing = @('meta', 'assess', 'dash', 'stats', 'gates', 'work', 'flow', 'audits' | Where-Object { -not (Test-Path -LiteralPath (Join-Path $Dir $_) -PathType Container) })
     if ($missing.Count -gt 0) { Add-Reason 'export' "the export lacks the folder(s) $($missing -join ', '): list every collection before checking" } else { Add-Reason 'export' '' }
     foreach ($id in @($gates.Keys | Where-Object { $gates[$_].Error -or [string]$gates[$_].Data.status -eq 'open' })) {
         # Gates are one list: a stale open gate makes the list STALE, naming the gate (a decided gate may keep its date).
@@ -137,6 +154,15 @@ function Invoke-BoardCheck([string]$Dir, [datetime]$SessionStart, [string]$Versi
 
     # ---- cases 2, 3, 4: every recommendation of every assessment
     $openGateIds = @($gates.Keys | Where-Object { $gates[$_].Data -and [string]$gates[$_].Data.status -eq 'open' })
+    # A gate an action may point at is a pending decision: open or paused.
+    $liveGateIds = @($gates.Keys | Where-Object { $gates[$_].Data -and [string]$gates[$_].Data.status -in 'open', 'paused' })
+    $terminal = 'merged', 'done', 'closed', 'stopped'
+    $running = @(@($work.Values) + @($flow.Values) | Where-Object { $_.Data -and [string]$_.Data.status -notin $terminal })
+    # The lanes that can own a recommendation: lanes.json (an array of names) and the lane of every running card or front.
+    $lanes = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $lanesFile = Join-Path $Dir 'lanes.json'
+    if (Test-Path -LiteralPath $lanesFile) { try { foreach ($l in @(Get-Content -LiteralPath $lanesFile -Raw | ConvertFrom-Json -AsHashtable)) { [void]$lanes.Add([string]$l) } } catch { } }
+    foreach ($r in $running) { if ($r.Data.lane) { [void]$lanes.Add([string]$r.Data.lane) } }
     foreach ($id in $assess.Keys) {
         $tab = "assess/$id"
         if ($assess[$id].Error) { continue }
@@ -159,8 +185,10 @@ function Invoke-BoardCheck([string]$Dir, [datetime]$SessionStart, [string]$Versi
                 if ($present.Count -ne 1) { Add-Reason $tab "$label is discarded but also has $(($present | Where-Object { $_ -ne 'discarded' }) -join ', '): a discarded recommendation carries only its reason"; continue }
                 continue
             }
-            if ($present -notcontains 'issue') {
-                Add-Reason $tab "$label has no issue ($(if ($present) { $present -join ', ' } else { 'no destination at all' })); it needs an issue and a front, a gate or a reason to wait, or discarded with a reason"
+            # Without an issue only two things are attended: a gate, and the front "main-session".
+            $noIssueOk = $companions.Count -eq 1 -and ($present -contains 'gate' -or ($present -contains 'front' -and [string]$a.front -eq 'main-session'))
+            if ($present -notcontains 'issue' -and -not $noIssueOk) {
+                Add-Reason $tab "$label has no issue ($(if ($present) { $present -join ', ' } else { 'no destination at all' })); it needs an issue and a front, a gate or a reason to wait, or discarded with a reason (only a gate or the front main-session may go without an issue)"
                 continue
             }
             if ($companions.Count -ne 1) {
@@ -186,14 +214,16 @@ function Invoke-BoardCheck([string]$Dir, [datetime]$SessionStart, [string]$Versi
                     }
                 }
                 'front' {
+                    # A front names a card (work/<id>, flow/<id>), a running lane, or the main session.
                     $f = [string]$a.front
                     $card = if ($work.Contains($f)) { $work[$f] } elseif ($flow.Contains($f)) { $flow[$f] } else { $null }
-                    if (-not $card -or -not $card.Data) { Add-Reason $tab "$label points at front '$f', which is neither work/$f nor flow/$f" }
-                    elseif ([string]$card.Data.status -in 'merged', 'done', 'closed', 'stopped') { Add-Reason $tab "$label points at front '$f', whose status is $($card.Data.status): not a running lane" }
+                    if ($f -eq 'main-session' -or ($null -eq $card -and $lanes.Contains($f))) { break }
+                    if (-not $card -or -not $card.Data) { Add-Reason $tab "$label points at front '$f', which is not work/$f, flow/$f, a running lane or main-session" }
+                    elseif ([string]$card.Data.status -in $terminal) { Add-Reason $tab "$label points at front '$f', whose status is $($card.Data.status): not a running lane" }
                 }
                 'gate' {
                     $g = [string]$a.gate
-                    if ($g -notin $openGateIds) { Add-Reason $tab "$label points at gate '$g', which is not an open decision" }
+                    if ($g -notin $liveGateIds) { Add-Reason $tab "$label points at gate '$g', which is not an open or paused decision" }
                 }
               }
             }
@@ -220,9 +250,17 @@ function Invoke-BoardCheck([string]$Dir, [datetime]$SessionStart, [string]$Versi
         foreach ($num in $issues.Keys) {
             if ([string]$issues[$num].state -eq 'open' -and @($issues[$num].labels) -contains 'needs-decision' -and $num -notin $labelledNums) { $labelledNums += $num }
         }
-        foreach ($num in $labelledNums) {
-            if ($num -notin $gateIssues) { Add-Reason 'decisions' "issue #$num has the label needs-decision but no open gate" }
+        # Only the decisions of ACTIVE work reach the board: an issue with the label is a violation only when it has a running
+        # card or front and no gate that is open or paused. Everything else is one informational line with the total.
+        $activeIssues = [System.Collections.Generic.HashSet[string]]::new()
+        foreach ($r in $running) { foreach ($i in @($r.Data.issues) + @($r.Data.issue)) { if ($null -ne $i -and "$i") { [void]$activeIssues.Add(([string]$i -replace '^#', '')) } } }
+        $gatedIssues = @($liveGateIds | ForEach-Object { [string]$gates[$_].Data.issue -replace '^#', '' })
+        $labelledNums = @($labelledNums | Select-Object -Unique)
+        $active = @($labelledNums | Where-Object { $activeIssues.Contains($_) })
+        foreach ($num in $active) {
+            if ($num -notin $gatedIssues) { Add-Reason 'decisions' "issue #$num has the label needs-decision and a running front, but no open or paused gate" }
         }
+        $script:Notes['decisions'] = "$($labelledNums.Count) open issues with needs-decision: $($active.Count) of active work, $($labelledNums.Count - $active.Count) of work with no running front (informational, not brought to the board); $(@($liveGateIds).Count) gates open or paused"
     }
     Add-Reason 'decisions' ''
 
@@ -246,14 +284,15 @@ function Invoke-BoardCheck([string]$Dir, [datetime]$SessionStart, [string]$Versi
     }
 
     $result = foreach ($t in $script:Tabs.Keys) {
-        [pscustomobject]@{ Tab = $t; Ok = ($script:Tabs[$t].Count -eq 0); Reasons = @($script:Tabs[$t]) }
+        [pscustomobject]@{ Tab = $t; Ok = ($script:Tabs[$t].Count -eq 0); Reasons = @($script:Tabs[$t]); Note = [string]$script:Notes[$t] }
     }
     return @($result)
 }
 
 function Format-BoardCheck($Results) {
     foreach ($r in $Results) {
-        if ($r.Ok) { '{0,-26} OK' -f $r.Tab } else { '{0,-26} STALE {1}' -f $r.Tab, ($r.Reasons -join '; ') }
+        if ($r.Ok) { ('{0,-26} OK {1}' -f $r.Tab, $r.Note).TrimEnd() } else { '{0,-26} STALE {1}' -f $r.Tab, ($r.Reasons -join '; ') }
+        if (-not $r.Ok -and $r.Note) { '{0,-26} note {1}' -f '', $r.Note }
     }
     $stale = @($Results | Where-Object { -not $_.Ok }).Count
     "check-board: $(@($Results).Count) tabs, $stale STALE"
@@ -274,7 +313,7 @@ if ($MyInvocation.InvocationName -ne '.') {
     if ($null -eq $start) { Write-Host "check-board: -SessionStartUtc is not a date: $SessionStartUtc"; exit 2 }
     if (-not $ReconcileScript) { $ReconcileScript = Join-Path $PSScriptRoot 'reconcile-board.ps1' }
     if (-not $Versions) { $candidate = Join-Path $ExportDir 'versions.json'; if (Test-Path -LiteralPath $candidate) { $Versions = $candidate } }
-    $results = Invoke-BoardCheck $ExportDir $start $Versions $ReconcileScript $Repo
+    $results = Invoke-BoardCheck $ExportDir $start $Versions $ReconcileScript $Repo $PrioFile
     Format-BoardCheck $results
     exit $(if (@($results | Where-Object { -not $_.Ok }).Count -gt 0) { 1 } else { 0 })
 }
