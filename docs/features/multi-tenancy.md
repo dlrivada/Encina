@@ -522,14 +522,21 @@ The header is honored only when `HttpContext.Connection.RemoteIpAddress` is insi
 - The address checked is the one seen when `UseTenantResolution()` runs.
 - When `UseForwardedHeaders()` runs before `UseTenantResolution()`, that address is the forwarded client address, so a list holding only the gateway does not match.
 - To trust a gateway by its address, when you do not use `UseEncinaContext()`, run `UseTenantResolution()` before `UseForwardedHeaders()`.
-- That ordering puts `UseEncinaContext()` after `UseTenantResolution()`. `UseEncinaContext()` then builds a new request context that does not carry the resolved tenant; its tenant comes only from the principal claim or the raw tenant header.
+- If you add `UseEncinaContext()` anyway after `UseTenantResolution()`, it builds a new request context that does not carry the resolved tenant; its tenant comes only from the principal claim or the raw tenant header (the header chooses the tenant only when there is no claim and `TrustTenantIdHeader` is enabled; a header that disagrees with the claim is answered 403).
 - When you use `UseEncinaContext()`, keep `UseForwardedHeaders()` and `UseEncinaContext()` first and set `TrustAnyPeer` only behind network isolation. Listing the gateway in `TrustedProxies` works only in pipelines without `UseEncinaContext()` after `UseTenantResolution()`.
 - Never put client addresses in `TrustedProxies`: any client in the list could choose its tenant.
 - `TrustAnyPeer` is the explicit opt-out of the check; use it only behind network isolation.
 
 The decision is recorded in [#2399](https://github.com/dlrivada/Encina/issues/2399); the Cloud row of [ADR-050](../architecture/adr/050-modules-may-require-modules.md) forbids ranking the header above the verified claim.
 
-`UseTenantResolution()` sets the resolved tenant on the ambient `IRequestContext` held by `IRequestContextAccessor`, which `IEncina.Send`, `Publish` and `Stream` use to seed the pipeline. When `UseEncinaContext()` runs first, the tenant is added to its context; without it, the middleware creates a context holding the tenant and the request's correlation id, so the tenant reaches the handlers. The exception is `UseEncinaContext()` running after `UseTenantResolution()`, described above.
+`UseTenantResolution()` sets the resolved tenant on the ambient `IRequestContext` held by `IRequestContextAccessor`, which `IEncina.Send`, `Publish` and `Stream` use to seed the pipeline. Connection requests (WebSocket, extended CONNECT, server-sent events, SignalR hub endpoints) and requests with no resolved tenant open no scope and write nothing. When `UseEncinaContext()` runs first, the tenant is added to its context. Without it:
+
+- The middleware opens its own anonymous scope, runs the rest of the pipeline inside it, so the tenant reaches the handlers, and ends the scope when the request completes. A flow that outlives the request (`Task.Run`, a timer, fire-and-forget) reads no context and never the request's tenant.
+- The context holds the tenant and the request's correlation id. A context that a host set without a scope keeps its correlation id, causation id, idempotency key and metadata, not its timestamp.
+- A later middleware that sets a freshly built `RequestContext.CreateAnonymousAt` context gets `InvalidOperationException`.
+- Work that must outlive the request captures the tenant id, or runs under `IRequestContextScopeFactory.RunAsServiceAsync` (with a service identity declared through `AddEncinaServiceIdentity`) and `IdentityScopeOptions(TenantId: ...)`.
+- The scope fails closed: an aborted request gets no response, and any other refusal answers 500 without running the rest of the pipeline.
+When `UseEncinaContext()` runs after `UseTenantResolution()`, the resolved tenant does not reach the handlers (see above).
 
 ### Custom Tenant Resolver
 
