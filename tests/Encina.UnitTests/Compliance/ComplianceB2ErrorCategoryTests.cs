@@ -35,7 +35,9 @@ public sealed class ComplianceB2ErrorCategoryTests
         yield return R("Pbd.MinimizationScoreBelowThreshold", PrivacyByDesignErrors.MinimizationScoreBelowThreshold("r", 0.1, 0.5), PrivacyByDesignErrors.MinimizationScoreBelowThresholdCode, ErrorCategory.Internal, 500);
         yield return R("Pbd.PurposeNotFound", PrivacyByDesignErrors.PurposeNotFound("p"), PrivacyByDesignErrors.PurposeNotFoundCode, ErrorCategory.NotFound, 404);
         yield return R("Pbd.PurposeNotFound (module)", PrivacyByDesignErrors.PurposeNotFound("p", "m"), PrivacyByDesignErrors.PurposeNotFoundCode, ErrorCategory.NotFound, 404);
-        yield return R("Pbd.DuplicatePurpose", PrivacyByDesignErrors.DuplicatePurpose("p"), PrivacyByDesignErrors.DuplicatePurposeCode, ErrorCategory.AlreadyExists, 409);
+        yield return R("Pbd.PurposeNotRegistered", PrivacyByDesignErrors.PurposeNotRegistered("p"), PrivacyByDesignErrors.PurposeNotRegisteredCode, ErrorCategory.Internal, 500);
+        yield return R("Pbd.PurposeNotRegistered (module)", PrivacyByDesignErrors.PurposeNotRegistered("p", "m"), PrivacyByDesignErrors.PurposeNotRegisteredCode, ErrorCategory.Internal, 500);
+        yield return R("Pbd.DuplicatePurpose",PrivacyByDesignErrors.DuplicatePurpose("p"), PrivacyByDesignErrors.DuplicatePurposeCode, ErrorCategory.AlreadyExists, 409);
         yield return R("Pbd.DuplicatePurpose (module)", PrivacyByDesignErrors.DuplicatePurpose("p", "m"), PrivacyByDesignErrors.DuplicatePurposeCode, ErrorCategory.AlreadyExists, 409);
         yield return R("Pbd.PurposeExpired (held D30)", PrivacyByDesignErrors.PurposeExpired("p", DateTimeOffset.UnixEpoch), PrivacyByDesignErrors.PurposeExpiredCode, ErrorCategory.Internal, 500);
         yield return R("Pbd.StoreError", PrivacyByDesignErrors.StoreError("op", "m", ex), PrivacyByDesignErrors.StoreErrorCode, ErrorCategory.Internal, 500);
@@ -103,8 +105,8 @@ public sealed class ComplianceB2ErrorCategoryTests
     public void Rows_CoverEveryCategorizedCall()
     {
         // 42 categorized calls here (the two processor cause-split factories of #4780 included), plus the
-        // two overload rows of PurposeNotFound and DuplicatePurpose;
+        // two overload rows of PurposeNotFound, PurposeNotRegistered (#5407) and DuplicatePurpose;
         // processor.tenant_required was categorized earlier and is not re-asserted.
-        Rows().Count().ShouldBe(44);
+        Rows().Count().ShouldBe(46);
     }
 }

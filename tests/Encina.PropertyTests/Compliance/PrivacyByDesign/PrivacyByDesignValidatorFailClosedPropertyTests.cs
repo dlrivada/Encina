@@ -57,7 +57,7 @@ public class PrivacyByDesignValidatorFailClosedPropertyTests
         var result = sut.ValidateAsync(new OrderRequest(productId)).AsTask().GetAwaiter().GetResult();
 
         return result.IsLeft
-            && ((EncinaError)result).GetCode().IfNone(string.Empty) == PrivacyByDesignErrors.PurposeNotFoundCode;
+            && ((EncinaError)result).GetCode().IfNone(string.Empty) == PrivacyByDesignErrors.PurposeNotRegisteredCode;
     }
 
     private sealed class EmptyRegistry : IPurposeRegistry

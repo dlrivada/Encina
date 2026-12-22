@@ -106,7 +106,7 @@ public class IPrivacyByDesignValidatorContractTests
 
         result.IsLeft.ShouldBeTrue("An unregistered purpose must fail, whatever the request carries");
         result.Match(_ => string.Empty, e => e.GetCode().IfNone(string.Empty))
-            .ShouldBe(PrivacyByDesignErrors.PurposeNotFoundCode);
+            .ShouldBe(PrivacyByDesignErrors.PurposeNotRegisteredCode);
     }
 
     [Fact]

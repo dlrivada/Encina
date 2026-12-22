@@ -83,6 +83,8 @@ public class DefaultPrivacyByDesignValidatorGuardTests
         var result = await sut.ValidatePurposeLimitationAsync(new object(), "p");
 
         result.IsLeft.ShouldBeTrue();
+        ((EncinaError)result).GetCode().IfNone(string.Empty)
+            .ShouldBe(PrivacyByDesignErrors.PurposeNotRegisteredCode);
     }
 
     #endregion

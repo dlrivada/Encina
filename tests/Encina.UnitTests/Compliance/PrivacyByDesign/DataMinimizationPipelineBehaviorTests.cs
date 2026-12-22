@@ -527,16 +527,18 @@ public class DataMinimizationPipelineBehaviorTests
         registry.GetPurposeAsync("Order Processing", Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(Right<EncinaError, Option<PurposeDefinition>>(
                 Option<PurposeDefinition>.None)));
+        var validatorLogger = new Microsoft.Extensions.Logging.Testing.FakeLogger<DefaultPrivacyByDesignValidator>();
+        var behaviorLogger = new Microsoft.Extensions.Logging.Testing.FakeLogger<DataMinimizationPipelineBehavior<TestPbDRequest, string>>();
         var validator = new DefaultPrivacyByDesignValidator(
             analyzer,
             registry,
             _timeProvider,
-            NullLogger<DefaultPrivacyByDesignValidator>.Instance);
+            validatorLogger);
         var sut = new DataMinimizationPipelineBehavior<TestPbDRequest, string>(
             validator,
             Options.Create(new PrivacyByDesignOptions { EnforcementMode = mode }),
             _timeProvider,
-            NullLogger<DataMinimizationPipelineBehavior<TestPbDRequest, string>>.Instance,
+            behaviorLogger,
             _serviceProvider);
         var nextStepCalled = false;
 
@@ -552,9 +554,21 @@ public class DataMinimizationPipelineBehaviorTests
 
         nextStepCalled.ShouldBe(expectNextStepCalled);
         result.IsLeft.ShouldBe(!expectNextStepCalled);
-        if (!expectNextStepCalled)
+        // The validator always logs the unregistered purpose by code (EventId 8916).
+        validatorLogger.Collector.GetSnapshot().ShouldContain(r => r.Id.Id == 8916);
+
+        if (expectNextStepCalled)
         {
-            ((EncinaError)result).GetEncinaCode().ShouldBe(PrivacyByDesignErrors.PurposeNotFoundCode);
+            // Warn mode: the request goes through but the pipeline warns (EventId 8906).
+            behaviorLogger.Collector.GetSnapshot().ShouldContain(r => r.Id.Id == 8906);
+        }
+        else
+        {
+            // Block mode: an Internal deployment failure, never a NotFound a client could read as "already gone".
+            var error = (EncinaError)result;
+            error.GetEncinaCode().ShouldBe(PrivacyByDesignErrors.PurposeNotRegisteredCode);
+            error.GetCategory().ShouldBe(ErrorCategory.Internal);
+            behaviorLogger.Collector.GetSnapshot().ShouldContain(r => r.Id.Id == 8905);
         }
     }
 

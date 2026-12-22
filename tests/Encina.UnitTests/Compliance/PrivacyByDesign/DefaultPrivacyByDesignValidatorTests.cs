@@ -339,7 +339,7 @@ public class DefaultPrivacyByDesignValidatorTests
     #region ValidatePurposeLimitationAsync — Without Registered Purpose
 
     [Fact]
-    public async Task ValidatePurposeLimitationAsync_WithoutRegisteredPurpose_ReturnsPurposeNotFoundWhateverTheAttributesSay()
+    public async Task ValidatePurposeLimitationAsync_WithoutRegisteredPurpose_ReturnsPurposeNotRegisteredWhateverTheAttributesSay()
     {
         // Arrange: no field violates its attribute, so the old attribute fallback would have returned Right(valid).
         var request = new OrderCommand { ProductId = "P1" };
@@ -348,9 +348,11 @@ public class DefaultPrivacyByDesignValidatorTests
         // Act
         var result = await _sut.ValidatePurposeLimitationAsync(request, "Order Processing");
 
-        // Assert
+        // Assert: a deployment failure (Internal), never a NotFound that a client could read as "already gone".
         result.IsLeft.ShouldBeTrue();
-        ((EncinaError)result).GetEncinaCode().ShouldBe(PrivacyByDesignErrors.PurposeNotFoundCode);
+        var error = (EncinaError)result;
+        error.GetEncinaCode().ShouldBe(PrivacyByDesignErrors.PurposeNotRegisteredCode);
+        error.GetCategory().ShouldBe(ErrorCategory.Internal);
     }
 
     [Fact]
@@ -367,7 +369,7 @@ public class DefaultPrivacyByDesignValidatorTests
         // Assert
         var record = logger.Collector.GetSnapshot().ShouldHaveSingleItem();
         record.Level.ShouldBe(LogLevel.Warning);
-        record.Message.ShouldContain(PrivacyByDesignErrors.PurposeNotFoundCode);
+        record.Message.ShouldContain(PrivacyByDesignErrors.PurposeNotRegisteredCode);
         record.Message.ShouldNotContain("Order Processing");
     }
 
@@ -385,7 +387,66 @@ public class DefaultPrivacyByDesignValidatorTests
 
         // Assert
         result.IsLeft.ShouldBeTrue();
-        ((EncinaError)result).GetEncinaCode().ShouldBe(PrivacyByDesignErrors.PurposeNotFoundCode);
+        ((EncinaError)result).GetEncinaCode().ShouldBe(PrivacyByDesignErrors.PurposeNotRegisteredCode);
+    }
+
+    [Fact]
+    public async Task ValidateAsync_UnregisteredDeclaredPurpose_StillInspectsDefaultsAndLogsTheCollectedViolations()
+    {
+        // Arrange: a minimization violation was collected before the purpose check failed.
+        var logger = new FakeLogger<DefaultPrivacyByDesignValidator>();
+        var sut = CreateSut(logger, new PrivacyByDesignOptions());
+        _analyzer.AnalyzeAsync(Arg.Any<OrderCommand>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(Right<EncinaError, MinimizationReport>(new MinimizationReport
+            {
+                RequestTypeName = "OrderCommand",
+                NecessaryFields = [],
+                UnnecessaryFields = [new UnnecessaryFieldInfo("ReferralSource", "Analytics only", true, MinimizationSeverity.Warning)],
+                MinimizationScore = 0.5,
+                Recommendations = [],
+                AnalyzedAtUtc = _timeProvider.GetUtcNow(),
+            })));
+        SetupAnalyzerReturnsEmptyDefaults();
+        SetupRegistryReturnsNone();
+
+        // Act
+        var result = await sut.ValidateAsync(new OrderCommand { ProductId = "P1", ReferralSource = "google" });
+
+        // Assert: the validation still fails, but the defaults check ran and the collected violation is logged (8910).
+        result.IsLeft.ShouldBeTrue();
+        await _analyzer.Received(1).InspectDefaultsAsync(Arg.Any<OrderCommand>(), Arg.Any<CancellationToken>());
+        var completed = logger.Collector.GetSnapshot().Single(r => r.Id.Id == 8910);
+        completed.Message.ShouldContain("IsCompliant=False");
+        completed.Message.ShouldContain("ViolationCount=1");
+    }
+
+    [Fact]
+    public async Task AddEncinaPrivacyByDesign_PurposesAddedThroughConfigure_AreRegisteredAtStartup()
+    {
+        // Arrange: purposes added by a later Configure call are invisible to the registration-time options
+        // instance, so the hosted service must always be registered.
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddEncinaPrivacyByDesign();
+        services.Configure<PrivacyByDesignOptions>(o => o.AddPurpose("Later Purpose", p =>
+        {
+            p.Description = "Added after registration";
+            p.LegalBasis = "Contract";
+            p.AllowedFields.Add("ProductId");
+        }));
+        using var provider = services.BuildServiceProvider();
+
+        // Act
+        foreach (var hosted in provider.GetServices<Microsoft.Extensions.Hosting.IHostedService>())
+        {
+            await hosted.StartAsync(CancellationToken.None);
+        }
+
+        // Assert
+        var registry = provider.GetRequiredService<IPurposeRegistry>();
+        var found = await registry.GetPurposeAsync("Later Purpose");
+        found.IsRight.ShouldBeTrue();
+        found.Match(o => o.IsSome, _ => false).ShouldBeTrue();
     }
 
     [Fact]
@@ -408,7 +469,7 @@ public class DefaultPrivacyByDesignValidatorTests
 
         var record = logger.Collector.GetSnapshot().ShouldHaveSingleItem();
         record.Level.ShouldBe(LogLevel.Warning);
-        record.Message.ShouldContain(PrivacyByDesignErrors.PurposeNotFoundCode);
+        record.Message.ShouldContain(PrivacyByDesignErrors.PurposeNotRegisteredCode);
         record.Message.ShouldNotContain("Order Processing");
     }
 
