@@ -267,6 +267,70 @@ public class DataResidencyAutoRegistrationHostedServiceTests
         await AssertSeededAsync(policyService, "seed-agreeing-shared", ["IT"]);
     }
 
+    [Theory]
+    [InlineData("seed-fluent-regions", nameof(SeedFluentRegionsAttribute))]
+    [InlineData("seed-fluent-open", nameof(SeedFluentOpenAttribute))]
+    public async Task StartAsync_WithFluentPolicyThatDisagreesOnRegions_ShouldNotSeedItAndLogAnError(
+        string category, string attributedTypeName)
+    {
+        // Arrange: a seeded attribute policy with the wrong (or zero) regions would let other regions through
+        var policyService = CreateSeedingPolicyService();
+        var logger = new RecordingLogger();
+        var fluentDescriptor = new DataResidencyFluentPolicyDescriptor(
+            [new DataResidencyFluentPolicyEntry(category, [RegionRegistry.DE], false, [])]);
+        var sut = CreateAttributeScanningService(policyService, logger, fluentDescriptor);
+
+        // Act
+        await sut.StartAsync(CancellationToken.None);
+
+        // Assert
+        await policyService.DidNotReceive().CreatePolicyAsync(
+            category, Arg.Any<IReadOnlyList<string>>(),
+            Arg.Any<bool>(), Arg.Any<IReadOnlyList<TransferLegalBasis>>(),
+            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+        var error = logger.Errors.Where(e => e.Contains(category)).ShouldHaveSingleItem();
+        error.ShouldContain(attributedTypeName);
+    }
+
+    [Fact]
+    public async Task StartAsync_WithFluentPolicyThatDisagreesOnAdequacy_ShouldNotSeedItAndLogAnError()
+    {
+        // Arrange
+        var policyService = CreateSeedingPolicyService();
+        var logger = new RecordingLogger();
+        var fluentDescriptor = new DataResidencyFluentPolicyDescriptor(
+            [new DataResidencyFluentPolicyEntry("seed-fluent-adequacy", [RegionRegistry.DE], true, [])]);
+        var sut = CreateAttributeScanningService(policyService, logger, fluentDescriptor);
+
+        // Act
+        await sut.StartAsync(CancellationToken.None);
+
+        // Assert
+        await policyService.DidNotReceive().CreatePolicyAsync(
+            "seed-fluent-adequacy", Arg.Any<IReadOnlyList<string>>(),
+            Arg.Any<bool>(), Arg.Any<IReadOnlyList<TransferLegalBasis>>(),
+            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+        logger.Errors.ShouldContain(e => e.Contains("seed-fluent-adequacy") && e.Contains(nameof(SeedFluentAdequacyAttribute)));
+    }
+
+    [Fact]
+    public async Task StartAsync_WithFluentPolicyThatAgreesWithTheAttribute_ShouldSeedItOnceWithoutAnError()
+    {
+        // Arrange
+        var policyService = CreateSeedingPolicyService();
+        var logger = new RecordingLogger();
+        var fluentDescriptor = new DataResidencyFluentPolicyDescriptor(
+            [new DataResidencyFluentPolicyEntry("seed-fluent-agree", [RegionRegistry.DE], false, [])]);
+        var sut = CreateAttributeScanningService(policyService, logger, fluentDescriptor);
+
+        // Act
+        await sut.StartAsync(CancellationToken.None);
+
+        // Assert
+        await AssertSeededAsync(policyService, "seed-fluent-agree", ["DE"]);
+        logger.Errors.ShouldNotContain(e => e.Contains("seed-fluent-agree"));
+    }
+
     private static IResidencyPolicyService CreateSeedingPolicyService()
     {
         var policyService = Substitute.For<IResidencyPolicyService>();
@@ -310,6 +374,22 @@ public class DataResidencyAutoRegistrationHostedServiceTests
             }
         }
     }
+
+    [DataResidency("DE", "US")]
+    [NoCrossBorderTransfer(DataCategory = "seed-fluent-regions")]
+    private sealed class SeedFluentRegionsAttribute;
+
+    [DataResidency]
+    [NoCrossBorderTransfer(DataCategory = "seed-fluent-open")]
+    private sealed class SeedFluentOpenAttribute;
+
+    [DataResidency("DE")]
+    [NoCrossBorderTransfer(DataCategory = "seed-fluent-adequacy")]
+    private sealed class SeedFluentAdequacyAttribute;
+
+    [DataResidency("DE")]
+    [NoCrossBorderTransfer(DataCategory = "seed-fluent-agree")]
+    private sealed class SeedFluentAgreeAttribute;
 
     [DataResidency("DE")]
     [NoCrossBorderTransfer(DataCategory = "seed-conflict-shared")]
