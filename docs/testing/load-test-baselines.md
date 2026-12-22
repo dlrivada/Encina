@@ -415,12 +415,6 @@ The broker load tests exercise message broker publish/subscribe patterns.
 ## Local Development
 
 ```bash
-# Database tests
-dotnet run --project tests/Encina.NBomber/Encina.NBomber.csproj -- \
-    --scenario db-uow \
-    --provider efcore-sqlite \
-    --duration 00:01:00
-
 # Messaging tests
 dotnet run --project tests/Encina.NBomber/Encina.NBomber.csproj -- \
     --scenario messaging \
@@ -445,6 +439,14 @@ dotnet run --project tests/Encina.NBomber/Encina.NBomber.csproj -- \
     --broker-provider rabbitmq \
     --duration 00:01:00
 ```
+
+`--scenario` takes one name from a closed table: `send-burst` (the default), `mixed-traffic`, `idgen-snowflake`, `idgen-ulid`, `idgen-uuidv7`, `idgen-shardprefixed`, `idgen-all`, `messaging`, `caching`, `locking` and `brokers`. The feature or provider of the four family names comes from `--messaging-feature`, `--caching-provider`, `--locking-provider` and `--broker-provider`, not from the scenario name. There are no prefixed names (`msg-inmemory`, `cache-redis`, `lock-sqlserver`, `broker-kafka`, `db-all`) and no aliases.
+
+- An unknown name prints `Unknown scenario '<x>'. Known scenarios: <list>.` to stderr and exits with code 2.
+- A run whose dispatch builds zero scenarios exits with code 1.
+- `db-uow`, `db-tenancy` and `db-readwrite` are unknown until a follow-up change adds the database runner, so they exit with code 2. The database job below fails on purpose until then; before this change it silently ran the ping workload.
+
+See `tests/Encina.NBomber/README.md` for the full option list.
 
 ## .github/ci/CD Schedule
 
