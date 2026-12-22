@@ -48,24 +48,22 @@ if (parsed is null)
     return 2;
 }
 
-var options = parsed;
-var solutionFull = Path.GetFullPath(options.Solution);
-if (!File.Exists(solutionFull))
-{
-    Console.Error.WriteLine($"dependency-audit: solution not found: {Text.Neutralise(options.Solution)}");
-    return 2;
-}
-
-return Cli.Run(options, solutionFull, null);
+return Cli.Run(parsed, null);
 
 static class Cli
 {
-    // Any failure before or after the audit is exit 2 with a minimal INCOMPLETE report: never an unhandled crash, never clean.
-    public static int Run(Options options, string solutionFull, Func<string, AuditEnv>? makeEnv)
+    // Any failure before or after the audit (missing solution, bad --out, malformed files) is exit 2 with an attempt at a
+    // minimal INCOMPLETE report: never an unhandled crash, never clean. The log summary comes before the write, so the
+    // findings reach the log even when the report cannot be written.
+    public static int Run(Options options, Func<string, AuditEnv>? makeEnv)
     {
         var now = TimeProvider.System.GetUtcNow();
+        AuditReport? audited = null;
+#pragma warning disable CA1031 // every failure must end as exit 2
         try
         {
+            var solutionFull = Path.GetFullPath(options.Solution);
+            if (!File.Exists(solutionFull)) throw new FileNotFoundException("solution not found: " + options.Solution);
             var baseDir = Path.GetDirectoryName(solutionFull)!;
             var projects = Inventory.ResolveProjects(solutionFull);
             var env = makeEnv?.Invoke(baseDir) ?? new AuditEnv(
@@ -74,25 +72,27 @@ static class Cli
                 Now: now,
                 Log: Console.WriteLine);
 
-            var report = Auditor.Run(options, solutionFull, projects, env);
-            Write(options.Out, report);
-            Report.LogSummary(report, env.Log);
-            return report.ExitCode;
+            audited = Auditor.Run(options, solutionFull, projects, env);
+            Report.LogSummary(audited, env.Log);
+            Write(options.Out, audited);
+            return audited.ExitCode;
         }
-#pragma warning disable CA1031 // every failure must end as exit 2 with a report
         catch (Exception e)
-#pragma warning restore CA1031
         {
-            var report = new AuditReport { GeneratedAtUtc = now, Solution = Path.GetFileName(solutionFull), FailOn = options.FailOn, ExitCode = 2 };
-            report.Failures.Add(new Failure("audit", e.GetType().Name + ": " + Text.Neutralise(e.Message)));
-            Console.Error.WriteLine("INCOMPLETE: audit - " + e.GetType().Name + ": " + Text.Neutralise(e.Message));
-            try { Write(options.Out, report); }
-            catch (Exception w) when (w is IOException or UnauthorizedAccessException)
+            var reason = e.GetType().Name + ": " + Text.Neutralise(e.Message);
+            Console.Error.WriteLine("INCOMPLETE: audit - " + reason);
+            if (audited is not null) return 2; // the findings are already in the log; the write is what failed
+
+            var minimal = new AuditReport { GeneratedAtUtc = now, Solution = Path.GetFileName(options.Solution), FailOn = options.FailOn, ExitCode = 2 };
+            minimal.Failures.Add(new Failure("audit", reason));
+            try { Write(options.Out, minimal); }
+            catch (Exception w)
             {
                 Console.Error.WriteLine("INCOMPLETE: the report could not be written (" + w.GetType().Name + ")");
             }
             return 2;
         }
+#pragma warning restore CA1031
     }
 
     static void Write(string outDir, AuditReport report)
@@ -607,6 +607,7 @@ static class Report
     {
         var names = new List<string> { "restore", "inventory", "dotnet-list-vulnerable" };
         if (r.OutdatedRequested) names.Add("dotnet-list-outdated");
+        names.AddRange(r.Failures.Select(f => f.Source).Where(s => !names.Contains(s)).Distinct(StringComparer.Ordinal));
         foreach (var n in names)
         {
             var failures = r.Failures.Where(f => f.Source == n).Select(f => f.Reason).ToList();
@@ -706,6 +707,14 @@ static class SelfTest
 
     sealed record Outcome(AuditReport Report, List<IReadOnlyList<string>> Calls, List<string> Log);
 
+    const string SecondProject = "{\"path\":\"C:/repo/tests/B/B.csproj\"}";
+    const string TwoProjects = "{\"path\":\"C:/repo/src/A/A.csproj\"}," + SecondProject;
+
+    // Restore succeeds and `dotnet list` answers the given JSON.
+    static Outcome Inline(string listJson) => Execute(Opts(), a => a[0] == "restore" ? new Proc(0, "", "") : new Proc(0, listJson, ""));
+
+    static bool Reason(Outcome o, string prefix) => o.Report.Failures.Any(f => f.Reason.StartsWith(prefix, StringComparison.Ordinal));
+
     static Outcome Execute(Options o, Func<IReadOnlyList<string>, Proc> dotnet, IReadOnlyList<string>? projects = null, Func<string, string?>? read = null)
     {
         var calls = new List<IReadOnlyList<string>>();
@@ -739,21 +748,36 @@ static class SelfTest
             var fine = new Proc(0, "{\"projects\":[{\"path\":\"x\"}]}", "");
 
             var malformedOut = Path.Combine(tmp, "out1");
-            var code1 = Cli.Run(Opts() with { Out = malformedOut }, bad, null);
+            var code1 = Cli.Run(Opts() with { Solution = bad, Out = malformedOut }, null);
             Check("malformed .slnx exits 2 and writes an INCOMPLETE report",
                 code1 == 2 && File.Exists(Path.Combine(malformedOut, "dependency-audit.json")) && File.ReadAllText(Path.Combine(malformedOut, "dependency-audit.md")).Contains("INCOMPLETE"));
 
             var unreadableOut = Path.Combine(tmp, "out2");
-            var code2 = Cli.Run(Opts() with { Out = unreadableOut, NoRestore = true }, good,
+            var code2 = Cli.Run(Opts() with { Solution = good, Out = unreadableOut, NoRestore = true },
                 _ => new AuditEnv(_ => fine, _ => throw new IOException("denied"), Fixed, _ => { }));
-            Check("unreadable assets file exits 2 and writes an INCOMPLETE report",
-                code2 == 2 && File.ReadAllText(Path.Combine(unreadableOut, "dependency-audit.json")).Contains("\"status\": \"incomplete\""));
+            var json2 = JsonNode.Parse(File.ReadAllText(Path.Combine(unreadableOut, "dependency-audit.json")))!;
+            Check("unreadable assets file exits 2 and writes an INCOMPLETE report naming the failing source",
+                code2 == 2 && (string)json2["status"]! == "incomplete"
+                && json2["sources"]!.AsArray().Any(s => (string)s!["name"]! == "audit" && (string)s["status"]! == "failed"));
 
+            var missingOut = Path.Combine(tmp, "out3");
+            var code3 = Cli.Run(Opts() with { Solution = Path.Combine(tmp, "missing.slnx"), Out = missingOut }, null);
+            Check("a missing solution exits 2 and writes an INCOMPLETE report",
+                code3 == 2 && File.ReadAllText(Path.Combine(missingOut, "dependency-audit.md")).Contains("solution not found"));
+
+            // The audit succeeds but the report cannot be written: exit 2, and the findings are already in the log.
+            var withFinding = new Proc(0, "{\"projects\":[{\"path\":\"x\",\"frameworks\":[{\"topLevelPackages\":[{\"id\":\"P\",\"resolvedVersion\":\"1.0.0\",\"vulnerabilities\":[{\"severity\":\"High\",\"advisoryurl\":\"https://github.com/advisories/GHSA-5crp-9r3c-p9vr\"}]}]}]}]}", "");
+            var logged = new List<string>();
             var blocked = Path.Combine(tmp, "file-not-dir");
             File.WriteAllText(blocked, "x");
-            var code3 = Cli.Run(Opts() with { Out = Path.Combine(blocked, "sub") }, good,
-                _ => new AuditEnv(_ => fine, _ => Assets, Fixed, _ => { }));
-            Check("an unwritable report folder exits 2", code3 == 2);
+            var code4 = Cli.Run(Opts() with { Solution = good, Out = Path.Combine(blocked, "sub") },
+                _ => new AuditEnv(_ => withFinding, _ => Assets, Fixed, logged.Add));
+            Check("an unwritable report folder exits 2 after logging the findings", code4 == 2 && logged.Any(l => l.StartsWith("[High] P 1.0.0")));
+
+            // An --out that raises ArgumentException (NUL character) is also exit 2, with or without a successful audit.
+            var code5 = Cli.Run(Opts() with { Solution = good, Out = "bad\0out" }, _ => new AuditEnv(_ => withFinding, _ => Assets, Fixed, _ => { }));
+            var code6 = Cli.Run(Opts() with { Solution = Path.Combine(tmp, "missing.slnx"), Out = "bad\0out" }, null);
+            Check("an invalid --out path exits 2", code5 == 2 && code6 == 2);
         }
         finally
         {
@@ -784,22 +808,28 @@ static class SelfTest
         Check("--fail-on low exits 1", Execute(Opts("low"), Fake(dir, "vulnerable.json")).Report.ExitCode == 1);
         Check("Options: medium is moderate, junk is refused", Options.Parse(["--fail-on", "medium"])?.FailOn == "moderate" && Options.Parse(["--fail-on", "bad"]) is null && Options.Parse(["--nope"]) is null);
         Check("clean list exits 0", Execute(Opts(), a => a[0] == "restore" ? new Proc(0, "", "") : new Proc(0, "{\"version\":1,\"projects\":[{\"path\":\"C:/repo/src/A/A.csproj\"},{\"path\":\"C:/repo/tests/B/B.csproj\"}]}", "")).Report.ExitCode == 0);
-        Check("fewer projects listed than the solution has exits 2", Execute(Opts(), a => a[0] == "restore" ? new Proc(0, "", "") : new Proc(0, "{\"version\":1,\"projects\":[{\"path\":\"C:/repo/src/A/A.csproj\"}]}", "")).Report.ExitCode == 2);
+        var shortfall = Inline("{\"version\":1,\"projects\":[{\"path\":\"C:/repo/src/A/A.csproj\"}]}");
+        Check("fewer projects listed than the solution has exits 2 with its reason", shortfall.Report.ExitCode == 2 && Reason(shortfall, "1 of 2 projects listed"));
         CliChecks();
 
         // A failure is never clean.
         Check("restore failure exits 2", Execute(Opts(), a => new Proc(a[0] == "restore" ? 1 : 0, "", "boom")).Report.ExitCode == 2);
         Check("list failure exits 2", Execute(Opts(), a => a[0] == "restore" ? new Proc(0, "", "") : new Proc(1, "", "boom")).Report.ExitCode == 2);
         var empty = Execute(Opts(), a => new Proc(0, "  \n", ""));
-        Check("empty output for a solution with projects exits 2", empty.Report.ExitCode == 2 && empty.Report.Status == "incomplete");
-        Check("unreadable JSON exits 2", Execute(Opts(), a => new Proc(0, "{not json", "")).Report.ExitCode == 2);
+        Check("empty output for a solution with projects exits 2 with its reason", empty.Report.ExitCode == 2 && empty.Report.Status == "incomplete" && Reason(empty, "empty output"));
+        Check("unreadable JSON exits 2 with its reason", Reason(Inline("{not json"), "unreadable JSON") && Inline("{not json").Report.ExitCode == 2);
         var problems = Execute(Opts(), Fake(dir, "problems.json"));
-        Check("a problems entry of level error exits 2", problems.Report.ExitCode == 2 && problems.Log.Any(l => l.StartsWith("INCOMPLETE: dotnet-list-vulnerable")));
-        Check("numeric scalar in a string field does not crash", Execute(Opts(), a => a[0] == "restore" ? new Proc(0, "", "") : new Proc(0, "{\"projects\":[{\"path\":1,\"frameworks\":[{\"topLevelPackages\":[{\"id\":\"X\",\"resolvedVersion\":1}]}]}]}", "")).Report.ExitCode == 2);
-        Check("NU1900 warning and a problem without level are failures", Execute(Opts(), a => a[0] == "restore" ? new Proc(0, "", "") : new Proc(0, "{\"problems\":[{\"level\":\"warning\",\"text\":\"NU1900: Error occurred\"}],\"projects\":[{\"path\":\"C:/repo/src/A/A.csproj\"}]}", "")).Report.ExitCode == 2
-            && Execute(Opts(), a => a[0] == "restore" ? new Proc(0, "", "") : new Proc(0, "{\"problems\":[{\"text\":\"x\"}],\"projects\":[{\"path\":\"C:/repo/src/A/A.csproj\"}]}", "")).Report.ExitCode == 2);
+        Check("a problems entry of level error exits 2 with its reason", problems.Report.ExitCode == 2 && Reason(problems, "problem of level error") && problems.Log.Any(l => l.StartsWith("INCOMPLETE: dotnet-list-vulnerable")));
+        var numeric = Inline("{\"projects\":[{\"path\":1,\"frameworks\":[{\"topLevelPackages\":[{\"id\":\"X\",\"resolvedVersion\":1}]}]}," + SecondProject + "]}");
+        Check("numeric scalar in a string field does not crash and drops the package", numeric.Report.ExitCode == 2 && Reason(numeric, "1 package(s) dropped"));
+        var nu1900 = Inline("{\"problems\":[{\"level\":\"warning\",\"text\":\"NU1900: Error occurred\"}],\"projects\":[" + TwoProjects + "]}");
+        Check("NU1900 warning is a failure with its reason", nu1900.Report.ExitCode == 2 && nu1900.Report.Failures.Count == 1 && Reason(nu1900, "problem of level warning: NU1900"));
+        var noLevel = Inline("{\"problems\":[{\"text\":\"x\"}],\"projects\":[" + TwoProjects + "]}");
+        Check("a problem without level is a failure with its reason", noLevel.Report.ExitCode == 2 && noLevel.Report.Failures.Count == 1 && Reason(noLevel, "problem of level unknown"));
+        var plainWarning = Inline("{\"problems\":[{\"level\":\"warning\",\"text\":\"x\"}],\"projects\":[" + TwoProjects + "]}");
+        Check("a plain warning problem stays a note (exit 0)", plainWarning.Report.ExitCode == 0 && plainWarning.Report.Failures.Count == 0);
         Check("Unknown severity fails at --fail-on critical", Execute(Opts("critical"), Fake(dir, "hostile.json")).Report.Findings.Any(f => f.Severity == "Unknown") && Auditor.ExitFor(new AuditReport { FailOn = "critical", Findings = { new Finding { PackageId = "X", Version = "1", Severity = "Unknown" } } }) == 1);
-        Check("a warning problem is a note, not a failure", problems.Report.Problems.Count(p => p.Level == "warning") == 1 && problems.Report.Failures.All(f => !f.Reason.Contains("warning")));
+        Check("a warning problem is a note, not a failure", problems.Report.Problems.Count(p => p.Level == "warning") == 1 && problems.Report.Failures.Count == 1);
         Check("a project without assets file exits 2", Execute(Opts(), Fake(dir, "vulnerable.json"), read: _ => null).Report.ExitCode == 2);
         Check("a failed run still lists what it found", Execute(Opts(), Fake(dir, "vulnerable.json"), read: _ => null).Report.Findings.Count == 3);
         Check("--no-restore skips restore", Execute(Opts() with { NoRestore = true }, Fake(dir, "vulnerable.json")).Calls.All(c => c[0] != "restore"));
@@ -816,7 +846,7 @@ static class SelfTest
         var md = Report.ToMarkdown(hostile.Report);
         var json = Report.ToJson(hostile.Report);
         Check("hostile package id and version dropped", hostile.Report.DroppedPackages == 2 && hostile.Report.Findings.All(f => f.PackageId == "Another.Package"));
-        Check("dropped package is a failure (exit 2)", hostile.Report.ExitCode == 2);
+        Check("dropped package is the only failure (exit 2)", hostile.Report.ExitCode == 2 && hostile.Report.Failures.Count == 1 && Reason(hostile, "2 package(s) dropped"));
         Check("hostile URL gives no advisory id, finding kept", hostile.Report.Findings.Count == 2 && hostile.Report.Findings.All(f => f.AdvisoryId is null && f.Url is null && f.Marker is null));
         Check("unknown severity ranks as High and is shown Unknown", hostile.Report.Findings.Any(f => f.Severity == "Unknown") && Severity.Rank("Unknown") == Severity.Rank("High"));
         Check("no foreign URL or markup reaches the findings, the report or the log", !md.Contains("evil.example") && !JsonNode.Parse(json)!["findings"]!.ToJsonString().Contains("evil.example")
