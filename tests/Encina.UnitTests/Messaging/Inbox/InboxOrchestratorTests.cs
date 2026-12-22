@@ -1,6 +1,7 @@
 using Encina.Messaging.Inbox;
 using Encina.Messaging.Serialization;
 using LanguageExt;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using static LanguageExt.Prelude;
 
@@ -286,6 +287,91 @@ public sealed class InboxOrchestratorTests
         // Assert: tenant B is not answered from tenant A's row
         runs.ShouldBe(2);
         rows.Count.ShouldBe(2);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task ProcessAsync_MultiTenancyOnAndNoTenant_IsRefusedWithoutTouchingTheStoreOrRunningTheHandler(string? tenantId)
+    {
+        var orchestrator = new InboxOrchestrator(
+            _store, _options, _logger, _messageFactory, _messageSerializer, tenancy: new MultiTenancyMarker());
+        var runs = 0;
+
+        var result = await orchestrator.ProcessAsync(
+            new object(), "msg-1", "TestRequest", "corr", new InboxMetadata { TenantId = tenantId },
+            () =>
+            {
+                runs++;
+                return ValueTask.FromResult<Either<EncinaError, string>>("never");
+            });
+
+        var error = result.LeftToArray()[0];
+        error.GetCode().IfNone(string.Empty).ShouldBe(InboxErrorCodes.TenantRequired);
+        error.GetCategory().ShouldBe(ErrorCategory.InvalidRequest);
+        runs.ShouldBe(0);
+        _store.ReceivedCalls().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task OrchestratorResolvedFromTheContainer_WithTheTenancyMarkerRegistered_RefusesARequestWithNoTenant()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(_store);
+        services.AddSingleton(_messageFactory);
+        services.AddSingleton(_messageSerializer);
+        services.AddSingleton(_options);
+        services.AddSingleton<MultiTenancyMarker>();
+        services.AddScoped<InboxOrchestrator>();
+        await using var provider = services.BuildServiceProvider(
+            new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        await using var scope = provider.CreateAsyncScope();
+
+        var result = await scope.ServiceProvider.GetRequiredService<InboxOrchestrator>().ProcessAsync(
+            new object(), "msg-1", "TestRequest", "corr", null,
+            () => ValueTask.FromResult<Either<EncinaError, string>>("never"));
+
+        result.LeftToArray()[0].GetCode().IfNone(string.Empty).ShouldBe(InboxErrorCodes.TenantRequired);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    public async Task ProcessAsync_UserIdentityWithoutUserId_IsRefusedWithoutTouchingTheStore(string? userId)
+    {
+        var result = await _orchestrator.ProcessAsync(
+            new object(), "msg-1", "TestRequest", "corr",
+            new InboxMetadata { TenantId = "tenant-a", UserId = userId, IdentityKind = IdentityKind.User },
+            () => ValueTask.FromResult<Either<EncinaError, string>>("never"));
+
+        var error = result.LeftToArray()[0];
+        error.GetCode().IfNone(string.Empty).ShouldBe(InboxErrorCodes.UserRequired);
+        error.GetCategory().ShouldBe(ErrorCategory.InvalidRequest);
+        _store.ReceivedCalls().ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(IdentityKind.User, true)]
+    [InlineData(IdentityKind.Service, false)]
+    [InlineData(IdentityKind.Anonymous, false)]
+    public async Task ProcessAsync_OnlyAUserIdentityAddsItsUserIdToTheKey(IdentityKind kind, bool withUser)
+    {
+        var expected = InboxMessageKey.Create("tenant-a", typeof(object), "msg-1", withUser ? "user-1" : null);
+        _store.GetMessageAsync(expected, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<Either<EncinaError, Option<IInboxMessage>>>(Option<IInboxMessage>.None));
+        _messageFactory.Create(
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<DateTime>(), Arg.Any<DateTime>(), Arg.Any<InboxMetadata?>())
+            .Returns(CreateTestInboxMessage(expected, FixedUtcNow));
+
+        await _orchestrator.ProcessAsync(
+            new object(), "msg-1", "TestRequest", "corr",
+            new InboxMetadata { TenantId = "tenant-a", UserId = "user-1", IdentityKind = kind },
+            () => ValueTask.FromResult<Either<EncinaError, string>>("ok"));
+
+        await _store.Received(1).GetMessageAsync(expected, Arg.Any<CancellationToken>());
     }
 
     #endregion
