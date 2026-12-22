@@ -526,6 +526,7 @@ public sealed class TenantAwareFunctionalRepositoryADO<TEntity, TId> : IFunction
             await ExecuteNonQueryAsync(command, cancellationToken).ConfigureAwait(false);
             return Right<EncinaError, TEntity>(entity);
         }
+        catch (OperationCanceledException) { throw; }
         catch (Exception ex) when (PostgresUniqueViolation.IsUniqueViolation(ex))
         {
             var id = _mapping.GetId(entity);
@@ -761,6 +762,7 @@ public sealed class TenantAwareFunctionalRepositoryADO<TEntity, TId> : IFunction
 
             return Right<EncinaError, IReadOnlyList<TEntity>>(entityList);
         }
+        catch (OperationCanceledException) { throw; }
         catch (Exception ex) when (PostgresUniqueViolation.IsUniqueViolation(ex))
         {
             return Left<EncinaError, IReadOnlyList<TEntity>>(

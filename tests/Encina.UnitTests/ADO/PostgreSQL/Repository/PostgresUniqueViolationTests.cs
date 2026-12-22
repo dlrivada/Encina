@@ -165,6 +165,21 @@ public sealed class PostgresUniqueViolationTests
         (await AddAsync(target, failure, range: true)).ShouldBe(PersistenceErrorCode);
     }
 
+    [Theory]
+    [MemberData(nameof(Targets))]
+    public async Task AddAsync_Cancelled_PropagatesCancellation(Target target)
+    {
+        await Should.ThrowAsync<OperationCanceledException>(() => AddAsync(target, new OperationCanceledException()));
+    }
+
+    [Theory]
+    [MemberData(nameof(Targets))]
+    public async Task AddRangeAsync_Cancelled_PropagatesCancellation(Target target)
+    {
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => AddAsync(target, new OperationCanceledException(), range: true));
+    }
+
     [Fact]
     public void IsUniqueViolation_NullException_ThrowsArgumentNullException()
     {

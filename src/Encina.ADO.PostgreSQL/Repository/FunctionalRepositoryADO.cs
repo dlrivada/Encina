@@ -496,6 +496,7 @@ public sealed class FunctionalRepositoryADO<TEntity, TId> : IFunctionalRepositor
             await ExecuteNonQueryAsync(command, cancellationToken).ConfigureAwait(false);
             return Right<EncinaError, TEntity>(entity);
         }
+        catch (OperationCanceledException) { throw; }
         catch (Exception ex) when (PostgresUniqueViolation.IsUniqueViolation(ex))
         {
             var id = _mapping.GetId(entity);
@@ -658,6 +659,7 @@ public sealed class FunctionalRepositoryADO<TEntity, TId> : IFunctionalRepositor
 
             return Right<EncinaError, IReadOnlyList<TEntity>>(entityList);
         }
+        catch (OperationCanceledException) { throw; }
         catch (Exception ex) when (PostgresUniqueViolation.IsUniqueViolation(ex))
         {
             return Left<EncinaError, IReadOnlyList<TEntity>>(

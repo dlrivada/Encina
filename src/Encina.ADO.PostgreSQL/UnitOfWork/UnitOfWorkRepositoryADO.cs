@@ -452,6 +452,7 @@ internal sealed class UnitOfWorkRepositoryADO<TEntity, TId> : IFunctionalReposit
             await ExecuteNonQueryAsync(command, cancellationToken).ConfigureAwait(false);
             return Right<EncinaError, TEntity>(entity);
         }
+        catch (OperationCanceledException) { throw; }
         catch (Exception ex) when (PostgresUniqueViolation.IsUniqueViolation(ex))
         {
             var id = _mapping.GetId(entity);
@@ -618,6 +619,7 @@ internal sealed class UnitOfWorkRepositoryADO<TEntity, TId> : IFunctionalReposit
 
             return Right<EncinaError, IReadOnlyList<TEntity>>(entityList);
         }
+        catch (OperationCanceledException) { throw; }
         catch (Exception ex) when (PostgresUniqueViolation.IsUniqueViolation(ex))
         {
             return Left<EncinaError, IReadOnlyList<TEntity>>(
