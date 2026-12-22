@@ -92,15 +92,24 @@ public sealed class InboxOrchestratorTenantScopeTests
         store.Rows.Keys.ShouldHaveSingleItem().ShouldBe(InboxMessageKey.Create("tenant-a", typeof(object), ClientKey));
     }
 
-    [Fact]
-    public async Task ProcessAsync_UserIdentityWithoutUserId_AddsNoUserToTheKey()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    public async Task ProcessAsync_UserIdentityWithoutUserId_IsRefusedWithoutTouchingTheStoreOrRunningTheHandler(string? userId)
     {
         var store = new KeyedInboxStore();
         var orchestrator = CreateOrchestrator(store);
+        var runs = 0;
 
-        await orchestrator.ProcessAsync(new object(), ClientKey, "Req", "corr", Metadata("tenant-a", " ", IdentityKind.User), Handler("1", () => { }));
+        var result = await orchestrator.ProcessAsync(
+            new object(), ClientKey, "Req", "corr", Metadata("tenant-a", userId, IdentityKind.User), Handler("1", () => runs++));
 
-        store.Rows.Keys.ShouldHaveSingleItem().ShouldBe(InboxMessageKey.Create("tenant-a", typeof(object), ClientKey));
+        var error = result.LeftToArray()[0];
+        error.GetCode().IfNone(string.Empty).ShouldBe(InboxErrorCodes.UserRequired);
+        error.GetCategory().ShouldBe(ErrorCategory.InvalidRequest);
+        runs.ShouldBe(0);
+        store.Calls.ShouldBe(0);
     }
 
     [Theory]

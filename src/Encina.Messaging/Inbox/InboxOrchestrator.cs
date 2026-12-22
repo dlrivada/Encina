@@ -155,9 +155,19 @@ public sealed class InboxOrchestrator
             tenantId = InboxMessageKey.DefaultTenant;
         }
 
-        var userId = metadata is { IdentityKind: IdentityKind.User } && !string.IsNullOrWhiteSpace(metadata.UserId)
-            ? metadata.UserId
-            : null;
+        // A user identity with no user id would share a key with service and anonymous callers: it is refused.
+        string? userId = null;
+        if (metadata is { IdentityKind: IdentityKind.User })
+        {
+            if (string.IsNullOrWhiteSpace(metadata.UserId))
+            {
+                return EncinaErrors.Create(
+                    InboxErrorCodes.UserRequired, ErrorCategory.InvalidRequest,
+                    "A user identity requires a user id to process an idempotent request");
+            }
+
+            userId = metadata.UserId;
+        }
 
         return InboxMessageKey.Create(tenantId, request.GetType(), clientKey, userId);
     }
@@ -530,6 +540,11 @@ public static class InboxErrorCodes
     /// Multi-tenancy is enabled and the request has no tenant.
     /// </summary>
     public const string TenantRequired = "inbox.tenant_required";
+
+    /// <summary>
+    /// The identity is a user but carries no user id.
+    /// </summary>
+    public const string UserRequired = "inbox.user_required";
 }
 
 /// <summary>
