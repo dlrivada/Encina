@@ -5,6 +5,8 @@
 // benchmark (INV-4) and a load test (INV-5), or the Not Implemented justification file that
 // AGENTS.md section 9 allows. Gaps that already existed when the gate landed are listed in
 // .github/inventory/known-gaps.json, which can only shrink (INV-6) and must be empty to release 1.0.
+// Every package also has a mutation-scope decision (required, excluded or deferred) in
+// .github/inventory/mutation-scope.json (INV-7); the deferred entries can only shrink either.
 //
 // Usage (from the repository root; the scan is produced first, the gate does not fork its heuristics):
 //   dotnet run --file .github/scripts/perf-coverage-scan.cs -- --output artifacts/inventory/benchmark-coverage.json
@@ -25,6 +27,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 
 const string BaselinePath = ".github/inventory/known-gaps.json";
+const string MutationScopePath = ".github/inventory/mutation-scope.json";
 
 string? rootArg = null, scanPath = null, gapsPath = null, baseRef = null, summaryPath = null;
 var selfTest = false;
@@ -45,7 +48,7 @@ for (var i = 0; i < args.Length; i++)
     }
 }
 
-IRule[] rules = [new ManifestRule(), new OrphanManifestRule(), new ProjectlessDirectoryRule(), new BenchmarkRule(), new LoadTestRule(), new BaselineRule()];
+IRule[] rules = [new ManifestRule(), new OrphanManifestRule(), new ProjectlessDirectoryRule(), new BenchmarkRule(), new LoadTestRule(), new BaselineRule(), new MutationScopeRule()];
 
 if (selfTest) return SelfTest.Run(rules);
 
@@ -74,9 +77,13 @@ var gaps = Gaps.All(inventory).ToList();
 var line = $"Known gaps: {gaps.Count} ({gaps.Count(g => g.Kind == Gaps.Benchmark)} benchmark, {gaps.Count(g => g.Kind == Gaps.Load)} load)";
 Console.WriteLine(findings.Count == 0 ? $"OK: {inventory.Projects.Count} projects checked." : $"{findings.Count} finding(s).");
 Console.WriteLine(line);
+var scopeLine = $"Mutation scope: {inventory.MutationScope.Count(e => e.Decision == MutationScopeRule.Required)} required, "
+    + $"{inventory.MutationScope.Count(e => e.Decision == MutationScopeRule.Excluded)} excluded, "
+    + $"{inventory.MutationScope.Count(e => e.Decision == MutationScopeRule.Deferred)} deferred";
+Console.WriteLine(scopeLine);
 if (!string.IsNullOrEmpty(summaryPath))
 {
-    File.AppendAllText(summaryPath, $"### Closed-world inventory\n\n{line}; {findings.Count} finding(s).\n\n"
+    File.AppendAllText(summaryPath, $"### Closed-world inventory\n\n{line}; {scopeLine}; {findings.Count} finding(s).\n\n"
         + string.Concat(findings.Select(f => $"- `{f.Rule}` {f.Subject}: {f.Message}\n")));
 }
 
@@ -135,7 +142,17 @@ static Inventory Load(string root, string scanPath, string gapsPath, string? bas
             Console.WriteLine($"No {BaselinePath} at {baseRef}: first landing, additions are not compared.");
     }
 
-    return new Inventory(projects, manifests, tracked, justifications, scan, baseline, baseBaseline);
+    var mutationScope = MutationScopeRule.Parse(File.ReadAllText(Path.Combine(root, MutationScopePath)));
+    List<MutationEntry>? baseMutationScope = null;
+    if (baseRef is not null)
+    {
+        if (Git(root, "ls-tree", "--name-only", baseRef, "--", MutationScopePath).Trim().Length > 0)
+            baseMutationScope = MutationScopeRule.Parse(Git(root, "show", $"{baseRef}:{MutationScopePath}"));
+        else
+            Console.WriteLine($"No {MutationScopePath} at {baseRef}: first landing, additions are not compared.");
+    }
+
+    return new Inventory(projects, manifests, tracked, justifications, scan, baseline, baseBaseline, mutationScope, baseMutationScope);
 }
 
 static string Git(string root, params string[] arguments)
@@ -159,6 +176,8 @@ sealed record ScanPackage(string Name, bool NotApplicable, bool HasBenchmarks, b
 
 sealed record Entry(string Package, string Rule, int Issue);
 
+sealed record MutationEntry(string Package, string Decision, string Reason, int Issue);
+
 sealed record Inventory(
     IReadOnlySet<string> Projects,
     IReadOnlySet<string> Manifests,
@@ -166,7 +185,9 @@ sealed record Inventory(
     IReadOnlyDictionary<string, string> Justifications,
     IReadOnlyDictionary<string, ScanPackage> Scan,
     IReadOnlyList<Entry> Baseline,
-    IReadOnlyList<Entry>? BaseBaseline);
+    IReadOnlyList<Entry>? BaseBaseline,
+    IReadOnlyList<MutationEntry> MutationScope,
+    IReadOnlyList<MutationEntry>? BaseMutationScope);
 
 interface IRule
 {
@@ -423,6 +444,86 @@ sealed class BaselineRule : IRule
     }
 }
 
+// INV-7: every package has a recorded mutation-scope decision (ADR-056). It checks that a decision exists,
+// not that a required package is wired into Stryker (#2829). The deferred entries are a shrink-only baseline.
+sealed class MutationScopeRule : IRule
+{
+    public const string Required = "required";
+    public const string Excluded = "excluded";
+    public const string Deferred = "deferred";
+
+    public string Name => "INV-7";
+
+    public static List<MutationEntry> Parse(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        return document.RootElement.EnumerateArray()
+            .Select(e => new MutationEntry(
+                e.GetProperty("package").GetString() ?? "",
+                e.GetProperty("decision").GetString() ?? "",
+                e.TryGetProperty("reason", out var reason) && reason.ValueKind == JsonValueKind.String ? reason.GetString() ?? "" : "",
+                e.TryGetProperty("issue", out var issue) && issue.ValueKind == JsonValueKind.Number ? issue.GetInt32() : 0))
+            .ToList();
+    }
+
+    public IEnumerable<Finding> Check(Inventory inventory)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in inventory.MutationScope)
+        {
+            if (!seen.Add(entry.Package))
+            {
+                yield return new(Name, entry.Package, "listed twice.");
+                continue;
+            }
+
+            if (!inventory.Projects.Contains(entry.Package))
+                yield return new(Name, entry.Package, "no such package; remove the entry.");
+
+            if (entry.Decision is not (Required or Excluded or Deferred))
+                yield return new(Name, entry.Package, "the decision must be 'required', 'excluded' or 'deferred'.");
+            else if (entry.Decision is Required or Excluded && string.IsNullOrWhiteSpace(entry.Reason))
+                yield return new(Name, entry.Package, $"a '{entry.Decision}' decision needs its reason (ADR-056).");
+            else if (entry.Decision == Deferred && entry.Issue <= 0)
+                yield return new(Name, entry.Package, "a 'deferred' decision needs the issue that will decide it.");
+
+            if (entry.Decision == Deferred && inventory.BaseMutationScope is { } before
+                && !before.Any(e => e.Package == entry.Package && e.Decision == Deferred))
+                yield return new(Name, entry.Package, "deferred entry added; the deferred list can only shrink. Decide the package scope (required or excluded, with its reason) in this pull request.");
+        }
+
+        foreach (var project in inventory.Projects.Order(StringComparer.Ordinal))
+        {
+            if (!seen.Contains(project))
+                yield return new(Name, project, "no mutation-scope decision; add an entry to .github/inventory/mutation-scope.json (required or excluded with a reason, or deferred with an issue).");
+        }
+    }
+
+    public IEnumerable<Case> Cases()
+    {
+        var decided = SelfTest.Clean();
+        static MutationEntry[] Scope(MutationEntry entry) => [entry];
+
+        yield return new("a required package with a reason", decided with { MutationScope = Scope(new("Encina.A", Required, "mutated today", 0)) });
+        yield return new("an excluded package with a reason", decided with { MutationScope = Scope(new("Encina.A", Excluded, "no logic", 0)) });
+        yield return new("a deferred package with an issue", decided);
+        yield return new("a package without a decision", decided with { MutationScope = [] }, "Encina.A");
+        yield return new("an entry for a package that does not exist",
+            decided with { MutationScope = [.. decided.MutationScope, new("Encina.Gone", Deferred, "", 1)] }, "Encina.Gone");
+        yield return new("an entry listed twice", decided with { MutationScope = [.. decided.MutationScope, .. decided.MutationScope] }, "Encina.A");
+        yield return new("an unknown decision", decided with { MutationScope = Scope(new("Encina.A", "maybe", "x", 1)) }, "Encina.A");
+        yield return new("a required entry without a reason", decided with { MutationScope = Scope(new("Encina.A", Required, " ", 0)) }, "Encina.A");
+        yield return new("an excluded entry without a reason", decided with { MutationScope = Scope(new("Encina.A", Excluded, "", 0)) }, "Encina.A");
+        yield return new("a deferred entry without an issue", decided with { MutationScope = Scope(new("Encina.A", Deferred, "", 0)) }, "Encina.A");
+        yield return new("a deferred entry added to the base", decided with { BaseMutationScope = [] }, "Encina.A");
+        yield return new("a deferred entry already in the base", decided with { BaseMutationScope = decided.MutationScope });
+        yield return new("a required entry added to the base is allowed",
+            decided with { MutationScope = Scope(new("Encina.A", Required, "mutated today", 0)), BaseMutationScope = [] });
+        yield return new("a deferred entry that was required in the base is a new deferral",
+            decided with { BaseMutationScope = Scope(new("Encina.A", Required, "x", 0)) }, "Encina.A");
+    }
+}
+
 static class SelfTest
 {
     public static HashSet<string> Set(params string[] items) => new(items, StringComparer.Ordinal);
@@ -435,7 +536,8 @@ static class SelfTest
 
     public static Inventory Clean() => new(
         Set("Encina.A"), Set("defaults", "Encina.A"), ["src/Encina.A/Encina.A.csproj", "src/Encina.A/A.cs"],
-        new Dictionary<string, string>(), Package("Encina.A"), [], null);
+        new Dictionary<string, string>(), Package("Encina.A"), [], null,
+        [new("Encina.A", MutationScopeRule.Deferred, "", 1)], null);
 
     public static int Run(IEnumerable<IRule> rules)
     {
