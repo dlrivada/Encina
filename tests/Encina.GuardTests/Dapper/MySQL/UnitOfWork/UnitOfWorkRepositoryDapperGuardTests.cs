@@ -55,3 +55,17 @@ public sealed class UnitOfWorkRepositoryDapperGuardTests
         ex.ParamName.ShouldBe("unitOfWork");
     }
 }
+
+/// <summary>
+/// Guard tests for <see cref="MySqlUniqueViolation"/>.
+/// </summary>
+[Trait("Category", "Guard")]
+public sealed class MySqlUniqueViolationGuardTests
+{
+    [Fact]
+    public void IsUniqueViolation_NullException_ThrowsArgumentNullException()
+    {
+        var ex = Should.Throw<ArgumentNullException>(() => MySqlUniqueViolation.IsUniqueViolation(null!));
+        ex.ParamName.ShouldBe("exception");
+    }
+}
