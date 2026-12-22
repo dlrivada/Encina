@@ -261,8 +261,8 @@ internal sealed class DPIAReviewReminderService : BackgroundService
         Task<LanguageExt.Either<EncinaError, LanguageExt.Unit>>? call = null;
         Task? stopCancellation = null;
 
-        // Registered after the link, so it runs first on stop (registrations run last-in, first-out):
-        // the handlers' callbacks then never run inline on the thread that stops the host
+        // Registered after the link, so it runs before it on stop (registrations run last-in, first-out
+        // in the current runtime): the handlers' callbacks then do not run inline on the stopping thread
         var onStop = stoppingToken.Register(() => stopCancellation = handlerSource.CancelAsync());
 
         try
@@ -278,29 +278,37 @@ internal sealed class DPIAReviewReminderService : BackgroundService
         }
         finally
         {
+            // An abandoned call (bound or stop) has its handlers cancelled, without running their callbacks
+            // inline, while onStop is still registered: a later Cancel() by the link is then a no-op
+            var abandonedCancellation = call is { IsCompleted: false } ? handlerSource.CancelAsync() : null;
+
             // Waits for a running registration, so that stopCancellation is final
             onStop.Dispose();
-            ReleaseHandlerSource(handlerSource, call, stopCancellation, notification.AssessmentId);
+            ReleaseHandlerSource(
+                handlerSource, call, Combine(stopCancellation, abandonedCancellation), notification.AssessmentId);
         }
     }
+
+    // Only one of the two started the cancellation and carries the callbacks' failures
+    private static Task? Combine(Task? first, Task? second)
+        => first is null || second is null ? first ?? second : Task.WhenAll(first, second);
 
     private void ReleaseHandlerSource(
         CancellationTokenSource handlerSource,
         Task? call,
-        Task? stopCancellation,
+        Task? handlersCancellation,
         Guid assessmentId)
     {
-        if (stopCancellation is null && call is null or { IsCompleted: true })
+        if (handlersCancellation is null)
         {
             _ = call?.Exception;
             handlerSource.Dispose();
             return;
         }
 
-        // The call is abandoned (bound or stop): observe its late fault, then cancel the handlers
-        // without running their cancellation callbacks inline
+        // The call may still be running: observe its late fault, and dispose once the handlers are cancelled
         ObserveLateFault(call);
-        DisposeAfterCancellation(handlerSource, stopCancellation ?? handlerSource.CancelAsync(), assessmentId);
+        DisposeAfterCancellation(handlerSource, handlersCancellation, assessmentId);
     }
 
     private static void ObserveLateFault(Task? call)

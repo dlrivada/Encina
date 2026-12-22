@@ -202,6 +202,7 @@ public sealed class DPIAReviewReminderServiceHostTests
         SetupExpired(Expired("Orders.CreditScoring"), second);
         using var release = new ManualResetEventSlim();
         var callbackEntered = NewSignal();
+        var callbackReleased = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var encina = new ScriptedEncina(
             index => index == 0 ? new TaskCompletionSource<Either<EncinaError, Unit>>().Task : Success(),
             (index, token) =>
@@ -219,7 +220,8 @@ public sealed class DPIAReviewReminderServiceHostTests
                         throw new InvalidOperationException("callback failed");
                     }
 
-                    release.Wait(TimeSpan.FromSeconds(60));
+                    // False when nobody released it: the test itself was blocked behind this callback
+                    callbackReleased.TrySetResult(release.Wait(SignalTimeout));
                 });
             });
         var callbackFailureLogged = NewSignal();
@@ -244,14 +246,20 @@ public sealed class DPIAReviewReminderServiceHostTests
         await callbackEntered.Task.WaitAsync(SignalTimeout);
         encina.Published.Count.ShouldBe(2);
         encina.Published[1].AssessmentId.ShouldBe(second.Id);
+        // The bound ended the publish: a callback run inline would have replaced it with a failure
+        logger.Entries.ShouldContain(e => e.EventId.Id == PublishTimedOutEvent);
 
-        if (!blocks)
+        release.Set();
+        if (blocks)
+        {
+            (await callbackReleased.Task.WaitAsync(SignalTimeout)).ShouldBeTrue();
+        }
+        else
         {
             await callbackFailureLogged.Task.WaitAsync(SignalTimeout);
             logger.Entries.Single(e => e.EventId.Id == PublishFailedEvent).Exception.ShouldBeOfType<RedactedException>();
         }
 
-        release.Set();
         await host.StopAsync();
     }
 

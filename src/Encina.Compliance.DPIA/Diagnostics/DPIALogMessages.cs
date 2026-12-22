@@ -164,7 +164,7 @@ internal static partial class DPIALogMessages
     [LoggerMessage(
         EventId = 8825,
         Level = LogLevel.Warning,
-        Message = "DPIA auto-registration: failed to create draft. RequestType={RequestType}, ErrorCode={ErrorCode}")]
+        Message = "DPIA auto-registration: request type not registered. RequestType={RequestType}, ErrorCode={ErrorCode}")]
     internal static partial void AutoRegistrationFailed(this ILogger logger, string requestType, string errorCode);
 
     // ========================================================================
@@ -391,7 +391,7 @@ internal static partial class DPIALogMessages
     internal static partial void DPOContactResolved(this ILogger logger, string source, bool dpoContactConfigured);
 
     // ========================================================================
-    // ASP.NET Core endpoint log messages (8890-8899)
+    // ASP.NET Core endpoint log messages (8890-8896)
     // ========================================================================
 
     /// <summary>DPIA endpoint request received.</summary>
