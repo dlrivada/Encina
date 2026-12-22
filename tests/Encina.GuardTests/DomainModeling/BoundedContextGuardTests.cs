@@ -8,12 +8,19 @@ namespace Encina.GuardTests.DomainModeling;
 /// </summary>
 public class BoundedContextGuardTests
 {
+    // Configure throws InvalidOperationException (not ArgumentNullException) on a null collection, so a
+    // test only sees ArgumentNullException("services") when the member's own check fires, not when the
+    // next DI call rejects the null collection with the same parameter name.
     private sealed class TestModule : BoundedContextModule
     {
         public override string ContextName => "Test";
 
         public override void Configure(IServiceCollection services)
         {
+            if (services is null)
+            {
+                throw new InvalidOperationException("Configure was reached with a null service collection.");
+            }
         }
     }
 
@@ -31,6 +38,10 @@ public class BoundedContextGuardTests
 
         public void Configure(IServiceCollection services)
         {
+            if (services is null)
+            {
+                throw new InvalidOperationException("Configure was reached with a null service collection.");
+            }
         }
     }
 
@@ -114,6 +125,9 @@ public class BoundedContextGuardTests
                 () => BoundedContextExtensions.AddBoundedContextModule<TestContractModule>(null!))
             .ParamName.ShouldBe("services");
 
+    // With a factory the null collection is only used by services.AddSingleton, which throws the same
+    // ArgumentNullException("services"), so this test cannot tell the member's own check from the DI
+    // extension's; it still pins the exception type and parameter name of the public contract.
     [Fact]
     public void AddBoundedContext_Factory_NullServices_Throws()
         => Should.Throw<ArgumentNullException>(

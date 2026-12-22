@@ -8,12 +8,19 @@ namespace Encina.GuardTests.DomainModeling;
 /// </summary>
 public class FeatureSliceGuardTests
 {
+    // ConfigureServices throws InvalidOperationException (not ArgumentNullException) on a null collection,
+    // so a test only sees ArgumentNullException("services") when the member's own check fires, not when
+    // the next DI call rejects the null collection with the same parameter name.
     private sealed class TestSlice : FeatureSlice
     {
         public override string FeatureName => "Test";
 
         public override void ConfigureServices(IServiceCollection services)
         {
+            if (services is null)
+            {
+                throw new InvalidOperationException("ConfigureServices was reached with a null service collection.");
+            }
         }
     }
 
@@ -36,7 +43,7 @@ public class FeatureSliceGuardTests
 
     [Fact]
     public void AddFeatureSlices_NullServices_Throws()
-        => Should.Throw<ArgumentNullException>(() => FeatureSliceExtensions.AddFeatureSlices(null!, _ => { }))
+        => Should.Throw<ArgumentNullException>(() => FeatureSliceExtensions.AddFeatureSlices(null!, config => config.AddSlice(new TestSlice())))
             .ParamName.ShouldBe("services");
 
     [Fact]
