@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 using Encina.Modules.Isolation;
 
 namespace Encina.UnitTests.Core.Modules.Isolation;
@@ -487,7 +489,37 @@ public class ModuleSchemaRegistryTests
 
     #endregion
 
+    #region Extraction timeout
+
+    [Fact]
+    public void ValidateSqlAccess_ExtractorTimesOut_ShouldFail()
+    {
+        // Arrange
+        var options = new ModuleIsolationOptions();
+        options.AddModuleSchema("Orders", "orders", _ => { });
+
+        var registry = new ModuleSchemaRegistry(options, _ => throw new RegexMatchTimeoutException());
+
+        // Act
+        var result = registry.ValidateSqlAccess("Orders", "SELECT * FROM billing.invoices");
+
+        // Assert
+        result.IsValid.ShouldBeFalse();
+        result.AccessedSchemas.ShouldBeEmpty();
+        result.UnauthorizedSchemas.ShouldBeEmpty();
+        result.AllowedSchemas.ShouldContain("orders");
+    }
+
+    #endregion
+
     #region Constructor
+
+    [Fact]
+    public void Constructor_NullExtractor_ShouldThrow()
+    {
+        // Act & Assert
+        Should.Throw<ArgumentNullException>(() => new ModuleSchemaRegistry(new ModuleIsolationOptions(), null!));
+    }
 
     [Fact]
     public void Constructor_NullOptions_ShouldThrow()

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using System.Text.RegularExpressions;
 
 namespace Encina.Modules.Isolation;
 
@@ -147,7 +148,20 @@ public sealed class ModuleSchemaRegistry : IModuleSchemaRegistry
     public SchemaAccessValidationResult ValidateSqlAccess(string moduleName, string sql)
     {
         var allowedSchemas = GetAllowedSchemas(moduleName);
-        var accessedSchemas = _extractSchemas(sql);
+
+        IReadOnlySet<string> accessedSchemas;
+        try
+        {
+            accessedSchemas = _extractSchemas(sql);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            // The statement could not be analysed, so its schema access is unverified: fail closed.
+            return SchemaAccessValidationResult.Failure(
+                ImmutableHashSet<string>.Empty,
+                ImmutableHashSet<string>.Empty,
+                allowedSchemas);
+        }
 
         if (accessedSchemas.Count == 0)
         {
