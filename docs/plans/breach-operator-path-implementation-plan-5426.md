@@ -43,7 +43,7 @@ This plan creates no permission seam of its own. `BreachOperatorGate` has one pr
 
 ## Design Choices
 
-Classes follow the decision register of #5426 (31 choices) as screened: 3 Dilemmas remain (Q1 and Q2 real, Q3 low stakes); everything else is Settled or Trivial with an opened citation, open to the maintainer's veto (the medium-confidence ones are in the veto list at the end of this section). No Dilemma is decided here: each keeps its options and a recommendation "pending the maintainer". Every Settled choice holds under every option of Q1 to Q3: Q1 changes only the body of `HasOperatorPermission` (and, under C, adds an options type), Q2 only PR-3, Q3 only the registration method; none changes whether a check happens.
+Classes follow the decision register of #5426 (31 choices) as screened: 2 Dilemmas remain (Q1 and Q2); everything else is Settled or Trivial with an opened citation, open to the maintainer's veto (the medium-confidence ones are in the veto list at the end of this section). No Dilemma is decided here: each keeps its options and a recommendation "pending the maintainer". Every Settled choice holds under every option of Q1 and Q2: Q1 changes only the body of `HasOperatorPermission` (and, under C, adds an options type), Q2 only PR-3; none changes whether a check happens.
 
 ### Settled and Trivial choices
 
@@ -73,7 +73,19 @@ Classes follow the decision register of #5426 (31 choices) as screened: 3 Dilemm
 | T2 (D27) | One counter and one span in `BreachNotificationDiagnostics`; no tenant, reason or user id on tags | Trivial | AGENTS.md section 6 row 2; the existing counters there | adversarial-reviewer pending |
 | T3 (D31) | README, configuration section, XML docs, PublicAPI lines, changelog fragment | Trivial | AGENTS.md sections 8 and 11 | adversarial-reviewer pending |
 
-### Settled choices with their options (S16 shape, S19 operations)
+### Settled choices with their options (S16 shape, S19 operations, S22 registration)
+
+<details>
+<summary><strong>S22. Registration of the operator service</strong></summary>
+#### Options Considered
+| Option | Pros | Cons |
+|---|---|---|
+| A: its own explicit method, `AddEncinaBreachNotificationOperator()` or the equivalent switch of Q1 B's administration surface, registering the gate and service (`TryAddScoped`) and validating `IOperationAuditStore` | A cross-tenant surface exists only when enabled | A public method the issue does not name; an application must call it |
+| B: `AddEncinaBreachNotification` registers it, denying without the permission | No forgotten opt-in | An unused cross-tenant public type for every application; not opt-in |
+#### Chosen Option: A
+#### Rationale
+Section 1 of AGENTS.md says "pay-for-what-you-use (every feature opt-in)"; only A fits it, under every option of Q1 (the explicit switch is a method, or the administration surface of Q1 B) and Q2. A DI test with `ValidateOnBuild` and `ValidateScopes` in both orders proves registration completeness (AGENTS.md section 3); under Q1 C the options type is registered by the same method. Class: Settled (by rule, medium confidence, veto list). Settled by: AGENTS.md section 1. Verified: adversarial-reviewer pending.
+</details>
 
 <details>
 <summary><strong>S16. Shape of the path</strong></summary>
@@ -135,21 +147,9 @@ Waits: only PR-3 (the assignment event, aggregate method, projection handler and
 Otherwise the breach has no way back to a tenant. "Assign only" is excluded by acceptance criterion 1. Class: Dilemma.
 </details>
 
-<details>
-<summary><strong>Q3. Registration of the operator service (low stakes)</strong></summary>
-#### Options Considered
-| Option | Pros | Cons |
-|---|---|---|
-| A: opt-in `AddEncinaBreachNotificationOperator()` registering the gate and service (`TryAddScoped`) and validating `IOperationAuditStore` | Pay-for-what-you-use (AGENTS.md section 1): a cross-tenant surface exists only when enabled; ADR-058 D21 shows the same preference for store administration interfaces | A public method the issue does not name; an application must call it; under Q1 B the natural switch would be the administration surface |
-| B: `AddEncinaBreachNotification` registers it, denying without the permission | No forgotten opt-in; fewer public methods | An unused cross-tenant public type for most applications |
-#### Chosen Option: A (recommended, pending the maintainer)
-#### Rationale
-Wins when most applications never need an operator. Under both options a DI test with `ValidateOnBuild` and `ValidateScopes` in both orders proves registration completeness (AGENTS.md section 3), and under Q1 C the options type is registered by the same method. Class: Dilemma.
-</details>
-
 ### Veto list (Settled by rule, medium confidence)
 
-- S16 (D1): the separate service. S17 (D10): operation audit only, a DPO may want the evidential read. S19 (D17): includes `AddPhasedReportAsync`, excludes history. S20 (D18) inherits S16. S5b: an operator probing for null-tenant ids leaves no audit trace.
+- S22 (D20): the operator service is registered only by its own explicit method. S16 (D1): the separate service. S17 (D10): operation audit only, a DPO may want the evidential read. S19 (D17): includes `AddPhasedReportAsync`, excludes history. S20 (D18) inherits S16. S5b: an operator probing for null-tenant ids leaves no audit trace.
 
 ## Implementation Phases
 
@@ -182,8 +182,8 @@ REFERENCE FILES: src/Encina.Security.Audit/Abstractions/IOperationAuditStore.cs,
 <summary>Tasks</summary>
 
 1. `IBreachOperatorService` (`Abstractions/`): `GetUnassignedBreachesAsync`, `GetUnassignedBreachAsync`, `AssessBreachAsync`, `ContainBreachAsync`, `ReportToDPAAsync`, `NotifySubjectsAsync`, `AddPhasedReportAsync`, `CloseBreachAsync`, each with `reason`, none with a user id (S20), all `ValueTask<Either<EncinaError, ...>>`; XML docs with examples.
-2. `DefaultBreachOperatorService` (`Services/`, `internal sealed`): the gate first, then the load; a breach with a tenant returns `breach.not_found` (S18) and changes nothing; the list queries `TenantId == null`; a repository `Left` is returned, never swallowed. `ServiceCollectionExtensions.cs`: `AddEncinaBreachNotificationOperator()` (Q3 A) with `TryAddScoped` of the service and gate and a startup check for `IOperationAuditStore`.
-3. Tests: `DefaultBreachOperatorServiceTests.cs` (only null-tenant breaches; a tenant-owned id returns `breach.not_found` with no append; the audit write precedes the append; a failed audit stops it), `BreachOperatorRegistrationTests.cs` (`ValidateOnBuild` and `ValidateScopes`, both orders; under Q3 A the service is absent without the opt-in method), `BreachOperatorServiceGuardTests.cs`, `BreachOperatorServiceContractTests.cs` (real implementation), `BreachOperatorIntegrationTests.cs` (two tenants plus a null-tenant breach on Marten/PostgreSQL through the shared collection fixture; proves the `TenantId == null` LINQ query on the Marten provider and that tenant callers still cannot see the breach).
+2. `DefaultBreachOperatorService` (`Services/`, `internal sealed`): the gate first, then the load; a breach with a tenant returns `breach.not_found` (S18) and changes nothing; the list queries `TenantId == null`; a repository `Left` is returned, never swallowed. `ServiceCollectionExtensions.cs`: `AddEncinaBreachNotificationOperator()` (S22) with `TryAddScoped` of the service and gate and a startup check for `IOperationAuditStore`.
+3. Tests: `DefaultBreachOperatorServiceTests.cs` (only null-tenant breaches; a tenant-owned id returns `breach.not_found` with no append; the audit write precedes the append; a failed audit stops it), `BreachOperatorRegistrationTests.cs` (`ValidateOnBuild` and `ValidateScopes`, both orders; the service is absent without the opt-in method), `BreachOperatorServiceGuardTests.cs`, `BreachOperatorServiceContractTests.cs` (real implementation), `BreachOperatorIntegrationTests.cs` (two tenants plus a null-tenant breach on Marten/PostgreSQL through the shared collection fixture; proves the `TenantId == null` LINQ query on the Marten provider and that tenant callers still cannot see the breach).
 4. `PublicAPI.Unshipped.txt` and the manifest (targets below).
 
 </details>
@@ -358,4 +358,4 @@ REFERENCE FILES: docs/plans/breach-operator-path-implementation-plan-5426.md, sr
 ## Next Steps
 
 1. Commit this plan, open its pull request and link it from #5426; #5358 can close once PR-1, PR-2 and PR-4 merge.
-2. When work starts, ask the maintainer Q1 (once, with #3748), Q3 and, later and with #5427, Q2; record each answer in `## Maintainer Decisions`. Brief PR-1 only when the seam is on `main`.
+2. When work starts, ask the maintainer Q1 (once, with #3748) and, later and with #5427, Q2; record each answer in `## Maintainer Decisions`. Brief PR-1 only when the seam is on `main`.
