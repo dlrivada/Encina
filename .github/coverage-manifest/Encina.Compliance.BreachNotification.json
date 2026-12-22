@@ -56,7 +56,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 0
+      },
+      "justifications": {
+        "unit": "Unit tests set and read the attribute's event type, so its only executable line runs (measured 100%).",
+        "guard": "The attribute declares no constructor parameter and no method parameter, so a guard test has no argument to check."
+      }
     },
     "BreachDeadlineMonitorService.cs": {
       "defaultTests": [
@@ -113,7 +121,13 @@
         "unit"
       ],
       "defaultRule": "*Options.cs",
-      "reason": "Configuration POCO — defaults verification"
+      "reason": "Configuration POCO — defaults verification",
+      "targets": {
+        "unit": 100
+      },
+      "justifications": {
+        "unit": "Unit tests assert the defaults and drive the fluent detection rule registration, including the duplicate type (measured 100%)."
+      }
     },
     "BreachNotificationOptionsValidator.cs": {
       "defaultTests": [
@@ -146,7 +160,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 17
+      },
+      "justifications": {
+        "unit": "Unit tests drive the rule with an event of its type and with an event of another type, so every line runs (measured 100%).",
+        "guard": "Guard tests reach the logger null check of the constructor and the event null check of EvaluateAsync; the evaluation itself needs no argument check and belongs to unit tests (measured 17.9%)."
+      }
     },
     "Detection/Rules/MassDataExfiltrationRule.cs": {
       "defaultTests": [
@@ -154,7 +176,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 17
+      },
+      "justifications": {
+        "unit": "Unit tests drive the rule with an event of its type and with an event of another type, so every line runs (measured 100%).",
+        "guard": "Guard tests reach the logger null check of the constructor and the event null check of EvaluateAsync; the evaluation itself needs no argument check and belongs to unit tests (measured 17.9%)."
+      }
     },
     "Detection/Rules/PrivilegeEscalationRule.cs": {
       "defaultTests": [
@@ -170,7 +200,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 17
+      },
+      "justifications": {
+        "unit": "Unit tests drive the rule with an event of its type and with an event of another type, so every line runs (measured 100%).",
+        "guard": "Guard tests reach the logger null check of the constructor and the event null check of EvaluateAsync; the evaluation itself needs no argument check and belongs to unit tests (measured 17.9%)."
+      }
     },
     "Detection/SecurityEventFactory.cs": {
       "defaultTests": [
