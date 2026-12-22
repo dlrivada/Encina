@@ -16,15 +16,15 @@ public sealed class RequestIdentityGuardTests
 
     [Fact]
     public void HasClaim_NullType_Throws() =>
-        Should.Throw<ArgumentNullException>(() => RequestIdentity.Anonymous.HasClaim(null!));
+        Should.Throw<ArgumentNullException>(() => RequestIdentity.Anonymous.HasClaim(null!)).ParamName.ShouldBe("type");
 
     [Fact]
     public void ToPersisted_NullCorrelationId_Throws() =>
-        Should.Throw<ArgumentNullException>(() => RequestIdentity.Anonymous.ToPersisted(null, null!, null));
+        Should.Throw<ArgumentNullException>(() => RequestIdentity.Anonymous.ToPersisted(null, null!, null)).ParamName.ShouldBe("correlationId");
 
     [Fact]
     public void ClaimsRequestIdentityFactory_NullOptions_Throws() =>
-        Should.Throw<ArgumentNullException>(() => new ClaimsRequestIdentityFactory(null!));
+        Should.Throw<ArgumentNullException>(() => new ClaimsRequestIdentityFactory(null!)).ParamName.ShouldBe("options");
 
     [Fact]
     public void ClaimsRequestIdentityFactory_NullPrincipal_IsAnonymousNotAnException()
@@ -63,33 +63,33 @@ public sealed class RequestIdentityGuardTests
 
     [Fact]
     public void Validator_NullOptions_Throws() =>
-        Should.Throw<ArgumentNullException>(() => new RequestIdentityOptionsValidator().Validate(null, null!));
+        Should.Throw<ArgumentNullException>(() => new RequestIdentityOptionsValidator().Validate(null, null!)).ParamName.ShouldBe("options");
 
     [Fact]
     public void AddEncinaRequestIdentity_NullServices_Throws() =>
-        Should.Throw<ArgumentNullException>(() => RequestIdentityServiceCollectionExtensions.AddEncinaRequestIdentity(null!));
+        Should.Throw<ArgumentNullException>(() => RequestIdentityServiceCollectionExtensions.AddEncinaRequestIdentity(null!)).ParamName.ShouldBe("services");
 
     [Fact]
     public void CreateAnonymousAt_NullCorrelationId_Throws() =>
-        Should.Throw<ArgumentNullException>(() => RequestContext.CreateAnonymousAt(Stamp, null!));
+        Should.Throw<ArgumentNullException>(() => RequestContext.CreateAnonymousAt(Stamp, null!)).ParamName.ShouldBe("correlationId");
 
     [Fact]
     public void CreateAt_NullIdentity_Throws() =>
-        Should.Throw<ArgumentNullException>(() => RequestContext.CreateAt(Stamp, "corr", null!));
+        Should.Throw<ArgumentNullException>(() => RequestContext.CreateAt(Stamp, "corr", null!)).ParamName.ShouldBe("identity");
 
     [Fact]
     public void WithIdentity_NullIdentity_Throws() =>
-        Should.Throw<ArgumentNullException>(() => ((RequestContext)RequestContext.CreateAnonymousAt(Stamp, "corr")).WithIdentity(null!));
+        Should.Throw<ArgumentNullException>(() => ((RequestContext)RequestContext.CreateAnonymousAt(Stamp, "corr")).WithIdentity(null!)).ParamName.ShouldBe("identity");
 
     [Fact]
     public void CopyOf_NullSource_Throws() =>
-        Should.Throw<ArgumentNullException>(() => RequestContext.CopyOf(null!));
+        Should.Throw<ArgumentNullException>(() => RequestContext.CopyOf(null!)).ParamName.ShouldBe("source");
 
     [Fact]
     public void AccessorPushAndEnd_Null_Throw()
     {
-        Should.Throw<ArgumentNullException>(() => RequestContextAccessor.Push(null!));
-        Should.Throw<ArgumentNullException>(() => RequestContextAccessor.End(null!));
+        Should.Throw<ArgumentNullException>(() => RequestContextAccessor.Push(null!)).ParamName.ShouldBe("context");
+        Should.Throw<ArgumentNullException>(() => RequestContextAccessor.End(null!)).ParamName.ShouldBe("holder");
     }
 
     [Fact]

@@ -14,13 +14,6 @@ namespace Encina.UnitTests.Compliance.Anonymization;
 public class ServiceCollectionExtensionsTests
 {
     [Fact]
-    public void AddEncinaAnonymization_NullServices_ShouldThrow()
-    {
-        IServiceCollection? services = null;
-        Should.Throw<ArgumentNullException>(() => services!.AddEncinaAnonymization());
-    }
-
-    [Fact]
     public void AddEncinaAnonymization_WithoutConfigure_ShouldRegisterDefaults()
     {
         // Arrange

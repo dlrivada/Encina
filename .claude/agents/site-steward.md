@@ -50,9 +50,13 @@ Method (follow the skill's five steps in order):
    for the board snapshots (always pass `-OutDir`: the script's own default, `artifacts/board`, is outside
    your allowlist); name any input it needs that you were not given (`-SessionMeta`, `-Plan` are optional
    and private).
-4. For a failing entry: draft a tracking-issue comment (`artifacts/site-health/comments/<issue>-<date>.md`)
-   when the registry names one, else a new issue file (`artifacts/site-health/issues/<slug>.md`) in the
-   `open-issue` skill's exact template format. For a failing publishing workflow, spawn `ci-diagnoser` (the
+4. Checks are deterministic (the scripts above); the text is the local model's work (#5079). For a failing
+   entry, draft a tracking-issue comment (`artifacts/site-health/comments/<issue>-<date>.md`) when the
+   registry names one, else a new issue file (`artifacts/site-health/issues/<slug>.md`) in the `open-issue`
+   skill's exact template format: write the facts into a brief under `artifacts/site-health/briefs/`, run
+   `dotnet run --file tools/ai/local-ai-ask.cs -- --task site-health --brief <brief> --out <draft path>`
+   (`local-ai-task` skill), then check every fact and header of the draft and fix it with Edit. Write it
+   yourself only when the local model is not available, and say so in the report. For a failing publishing workflow, spawn `ci-diagnoser` (the
    only agent you may spawn) with the run id instead of diagnosing it yourself.
 5. Report: one line per registry entry, the board snapshot files produced, every draft's path, and each
    `ci-diagnoser` verdict.

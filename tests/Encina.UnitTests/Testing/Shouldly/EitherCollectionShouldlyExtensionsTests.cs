@@ -269,6 +269,128 @@ public sealed class EitherCollectionShouldlyExtensionsTests
 
     #endregion
 
+    #region Failure Message Tests
+
+    [Fact]
+    public void ShouldAllBeSuccess_WhenSomeLeft_MessageListsIndexedErrors()
+    {
+        var results = new Either<string, int>[] { 1, "bad", 3 };
+
+        var ex = Should.Throw<ShouldAssertException>(() => results.ShouldAllBeSuccess());
+
+        ex.Message.ShouldContain("[1]: bad");
+    }
+
+    [Fact]
+    public void ShouldAllBeSuccess_WithCustomMessage_UsesMessage()
+    {
+        var results = new Either<string, int>[] { "bad" };
+
+        var ex = Should.Throw<ShouldAssertException>(() => results.ShouldAllBeSuccess("custom all"));
+
+        ex.Message.ShouldContain("custom all");
+    }
+
+    [Fact]
+    public void AllShouldBeSuccess_WhenAllRight_ReturnsValues()
+    {
+        var results = new Either<string, int>[] { 1, 2 };
+
+        results.AllShouldBeSuccess().ShouldBe([1, 2]);
+    }
+
+    [Fact]
+    public void ShouldAllBeError_WhenSomeRight_MessageListsIndexedSuccesses()
+    {
+        var results = new Either<string, int>[] { "e", 42 };
+
+        var ex = Should.Throw<ShouldAssertException>(() => results.ShouldAllBeError());
+
+        ex.Message.ShouldContain("[1]: 42");
+    }
+
+    [Fact]
+    public void ShouldAllBeError_WithCustomMessage_UsesMessage()
+    {
+        var results = new Either<string, int>[] { 1 };
+
+        var ex = Should.Throw<ShouldAssertException>(() => results.ShouldAllBeError("custom errs"));
+
+        ex.Message.ShouldContain("custom errs");
+    }
+
+    [Fact]
+    public void ShouldContainSuccess_WhenAllLeft_MessageHasCount()
+    {
+        var results = new Either<string, int>[] { "a", "b" };
+
+        var ex = Should.Throw<ShouldAssertException>(() => results.ShouldContainSuccess());
+
+        ex.Message.ShouldContain("all 2 results were errors");
+    }
+
+    [Fact]
+    public void ShouldContainSuccess_WithCustomMessage_UsesMessage()
+    {
+        var results = new Either<string, int>[] { "a" };
+
+        var ex = Should.Throw<ShouldAssertException>(() => results.ShouldContainSuccess("custom succ"));
+
+        ex.Message.ShouldContain("custom succ");
+    }
+
+    [Fact]
+    public void ShouldContainError_WhenAllRight_MessageHasCount()
+    {
+        var results = new Either<string, int>[] { 1, 2, 3 };
+
+        var ex = Should.Throw<ShouldAssertException>(() => results.ShouldContainError());
+
+        ex.Message.ShouldContain("all 3 results were successes");
+    }
+
+    [Fact]
+    public void ShouldContainError_WithCustomMessage_UsesMessage()
+    {
+        var results = new Either<string, int>[] { 1 };
+
+        var ex = Should.Throw<ShouldAssertException>(() => results.ShouldContainError("custom err"));
+
+        ex.Message.ShouldContain("custom err");
+    }
+
+    [Fact]
+    public void ShouldHaveSuccessCount_WhenMismatch_MessageHasCounts()
+    {
+        var results = new Either<string, int>[] { 1, "e", 3 };
+
+        var ex = Should.Throw<ShouldAssertException>(() => results.ShouldHaveSuccessCount(3));
+
+        ex.Message.ShouldContain("Expected 3 successes but found 2 (of 3 total)");
+    }
+
+    [Fact]
+    public void ShouldHaveErrorCount_WhenMismatch_MessageHasCounts()
+    {
+        var results = new Either<string, int>[] { 1, "e" };
+
+        var ex = Should.Throw<ShouldAssertException>(() => results.ShouldHaveErrorCount(2));
+
+        ex.Message.ShouldContain("Expected 2 errors but found 1 (of 2 total)");
+    }
+
+    [Fact]
+    public void ShouldHaveErrorCount_WithCustomMessage_UsesMessage()
+    {
+        var results = new Either<string, int>[] { 1 };
+
+        var ex = Should.Throw<ShouldAssertException>(() => results.ShouldHaveErrorCount(1, "custom count"));
+
+        ex.Message.ShouldContain("custom count");
+    }
+
+    #endregion
+
     #region GetSuccesses / GetErrors Tests
 
     [Fact]

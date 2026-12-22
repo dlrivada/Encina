@@ -213,7 +213,17 @@ public sealed record DomainEventDispatchResult(
 /// <param name="Error">The error that occurred during dispatch.</param>
 public sealed record DomainEventDispatchError(
     IDomainEvent DomainEvent,
-    EncinaError Error);
+    EncinaError Error)
+{
+    /// <summary>
+    /// Gets the error that occurred during dispatch; never <see langword="null"/>.
+    /// </summary>
+    public EncinaError Error
+    {
+        get;
+        init => field = value ?? throw new ArgumentNullException(nameof(Error));
+    } = Error ?? throw new ArgumentNullException(nameof(Error));
+}
 
 /// <summary>
 /// Factory methods for creating domain event dispatch errors.

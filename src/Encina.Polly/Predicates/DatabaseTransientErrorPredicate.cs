@@ -119,26 +119,29 @@ public sealed class DatabaseTransientErrorPredicate
 
     private bool IsTransientCore(Exception exception)
     {
-        var typeName = exception.GetType().Name;
+        return IsKnownTransientTypeName(exception.GetType().Name) || HasTransientBaseType(exception);
+    }
 
-        // Check database-specific transient exceptions
+    private bool IsKnownTransientTypeName(string typeName)
+    {
+        // Database-specific transient exceptions
         if (TransientDatabaseExceptionTypeNames.Contains(typeName))
         {
             return true;
         }
 
-        // Check timeout exceptions (configurable)
+        // Timeout exceptions (configurable)
         if (_options.IncludeTimeouts && TimeoutExceptionTypeNames.Contains(typeName))
         {
             return true;
         }
 
-        // Check connection failure exceptions (configurable)
-        if (_options.IncludeConnectionFailures && ConnectionFailureExceptionTypeNames.Contains(typeName))
-        {
-            return true;
-        }
+        // Connection failure exceptions (configurable)
+        return _options.IncludeConnectionFailures && ConnectionFailureExceptionTypeNames.Contains(typeName);
+    }
 
+    private static bool HasTransientBaseType(Exception exception)
+    {
         // Walk the type hierarchy for base class matches
         var baseType = exception.GetType().BaseType;
         while (baseType is not null && baseType != typeof(Exception))

@@ -220,17 +220,27 @@ jobs:
           # tested count, slow runners) and carry predictions (26 + 2.47 x
           # mutants, x1.5) until re-measured by custom-scope runs. Cap 340:
           # GitHub caps a job at 360 minutes; 340 is this workflow's ceiling.
+          #
+          # #5112: runs 45932972644, 47257699640 and 48704660707 (attempt 1)
+          # showed shards 58, 69 and 75 cancelled by their limit and ten more
+          # (5, 9, 17, 21, 22, 25, 32, 33, 65, 67) above 80 % of it. Those ten
+          # carry ceil(1.5 x their longest measured duration). Shards 58, 69
+          # and 75 never finished, so their entries are PROVISIONAL ceilings
+          # (58: 26 + 2.47 x 72 mutants, x1.5 = 306; 69 and 75: above the
+          # unfinished 185 and 138 min) until a run measures them; earlier
+          # runs finished them in 97 to 136 min, so a hang is possible. The
+          # aggregate job warns when a shard used more than 80 % of its limit.
           TIMEOUTS=(
             60
             142
             66
             66
             125
-            155
+            210
             224
             165
             185
-            105
+            137
             132
             185
             175
@@ -238,23 +248,23 @@ jobs:
             152
             109
             140
-            162
+            217
             119
             168
             148
-            158
-            178
+            227
+            216
             175
             178
-            178
+            216
             178
             165
             178
             178
             171
             195
-            178
-            178
+            231
+            220
             138
             175
             135
@@ -279,24 +289,24 @@ jobs:
             195
             178
             178
-            195
+            306
             178
             168
             178
             178
             178
             175
-            168
+            213
             171
-            148
+            204
             119
-            185
+            300
             82
             181
             297
             115
             72
-            138
+            280
           )
 
           if [ "${#SHARDS[@]}" -ne "${#TIMEOUTS[@]}" ]; then
@@ -1203,6 +1213,8 @@ jobs:
       contents: read
       # Closes the telemetry check runs that lost runners left open.
       checks: write
+      # Reads the shard job durations for the time-limit warning (#5112).
+      actions: read
     needs: [select-matrix, run-mutation-tests]
     if: always() && needs.select-matrix.result == 'success'
     runs-on: ubuntu-latest
@@ -1228,6 +1240,37 @@ jobs:
               -f status=completed -f conclusion=neutral > /dev/null \
               || echo "::warning::Could not complete the telemetry check run $id."
           done
+
+      # #5112: a shard that runs out of its job limit is cancelled and the
+      # whole run publishes nothing, with no earlier sign. This step names
+      # every shard that used more than 80 % of its limit (a cancelled shard
+      # shows as about 100 %), so the limit is raised before a shard fails.
+      # Informational only: it never fails the run, whatever the API returns.
+      - name: Warn about shards close to their time limit
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MATRIX_JSON: ${{ needs.select-matrix.outputs.matrix }}
+        run: |
+          USED=$(timeout 60 gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select((.name | startswith("run-mutation-tests (")) and .started_at != null and .completed_at != null) | {idx: (.name | capture("^run-mutation-tests \\((?<i>[^,]+),").i), seconds: ((.completed_at | fromdate) - (.started_at | fromdate))}' 2>/dev/null) || USED=""
+          if [ -z "$USED" ]; then
+            echo "::notice::Could not read the shard job durations; no time-limit check."
+            exit 0
+          fi
+          NEAR=$(echo "$USED" | jq -r -s --argjson matrix "$MATRIX_JSON" '
+            ($matrix | map({key: (.idx | tostring), value: .timeout}) | from_entries) as $limit
+            | .[] | . as $job | ($limit[$job.idx] // empty) as $max
+            | select($job.seconds > $max * 60 * 0.8)
+            | "\($job.idx) \($job.seconds / 60 | floor) \($max)"' 2>/dev/null) || NEAR=""
+          while read -r idx used max; do
+            [ -n "$idx" ] || continue
+            echo "::warning title=Shard near its time limit::Shard $idx used $used of its $max minute limit ($((used * 100 / max)) %); raise its TIMEOUTS entry before it is cancelled and the run publishes nothing (#5112)."
+            echo "> [!WARNING]" >> "$GITHUB_STEP_SUMMARY"
+            echo "> Shard $idx used $used of its $max minute limit." >> "$GITHUB_STEP_SUMMARY"
+            echo '' >> "$GITHUB_STEP_SUMMARY"
+          done <<< "$NEAR"
 
       - name: Checkout
         uses: actions/checkout@v7

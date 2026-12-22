@@ -16,7 +16,7 @@ public class ResidencyPolicyBuilderGuardTests
         var options = new DataResidencyOptions();
         options.AddPolicy("data", builder =>
         {
-            Should.Throw<ArgumentNullException>(() => builder.AllowRegions(null!));
+            Should.Throw<ArgumentNullException>(() => builder.AllowRegions(null!)).ParamName.ShouldBe("regions");
             // Add at least one region so the policy is valid
             builder.AllowRegions(RegionRegistry.DE);
         });
@@ -28,7 +28,7 @@ public class ResidencyPolicyBuilderGuardTests
         var options = new DataResidencyOptions();
         options.AddPolicy("data", builder =>
         {
-            Should.Throw<ArgumentNullException>(() => builder.AllowTransferBasis(null!));
+            Should.Throw<ArgumentNullException>(() => builder.AllowTransferBasis(null!)).ParamName.ShouldBe("bases");
             builder.AllowRegions(RegionRegistry.DE);
         });
     }

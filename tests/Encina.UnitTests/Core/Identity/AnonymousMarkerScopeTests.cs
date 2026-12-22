@@ -261,12 +261,6 @@ public sealed class AnonymousMarkerScopeTests
     }
 
     [Fact]
-    public async Task AnUndefinedMarker_Throws()
-    {
-        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => Factory.RunAnonymousMarkerAsync((AnonymousMarker)99, _ => Task.CompletedTask));
-    }
-
-    [Fact]
     public async Task AFlowForkedInsideTheConnectionMarker_ReadsNoContext_AfterItEnded()
     {
         Task<IRequestContext?>? forked = null;

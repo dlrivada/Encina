@@ -437,6 +437,7 @@ public sealed class SecurityPipelineBehavior<TRequest, TResponse> : IPipelineBeh
     /// Returns a priority value for attribute types to enforce consistent evaluation order
     /// when multiple attributes share the same <see cref="SecurityAttribute.Order"/> value.
     /// </summary>
+    // crap-exempt: single-question switch — maps one security attribute to its evaluation priority
     private static int GetAttributeTypePriority(SecurityAttribute attribute) => attribute switch
     {
         DenyAnonymousAttribute => 0,

@@ -232,7 +232,7 @@ public sealed class EventIdUniquenessRuleTests
 
         // Assert
         Assert.Equal(eventIdCount, violations.Count);
-        Assert.All(violations, v => Assert.Contains("'Sanitization' (1-99)", v));
+        Assert.All(violations, v => Assert.Contains("'Sanitization' (50000-50099)", v));
     }
 
     [Fact]
@@ -339,7 +339,7 @@ public sealed class EventIdUniquenessRuleTests
     // ========================================================================
 
     [Theory]
-    [InlineData("Sanitization", 1, 99)]
+    [InlineData("Sanitization", 50000, 50099)]
     [InlineData("ComplianceGDPR", 8100, 8199)]
     [InlineData("ComplianceNIS2", 9200, 9299)]
     [InlineData("ComplianceCrossBorderTransfer", 9300, 9399)]

@@ -178,74 +178,14 @@ public sealed class HashChainAttestationProvider : IAuditAttestationProvider, IA
                 AttestationDiagnostics.RecordFailure(activity, "Receipt not found");
 
                 return ValueTask.FromResult(Right<EncinaError, AttestationVerification>(
-                    new AttestationVerification
-                    {
-                        IsValid = false,
-                        VerifiedAtUtc = now,
-                        FailureReason = "Receipt not found in hash chain.",
-                        AttestationId = receipt.AttestationId,
-                        ProviderName = ProviderName
-                    }));
+                    BuildVerification(false, now, "Receipt not found in hash chain.", receipt.AttestationId)));
             }
 
             // Verify the receipt matches the stored receipt (prevents forged receipts)
             lock (_chainLock)
             {
-                var storedReceipt = stored.Receipt;
-                var signaturesMatch = SignaturesEqual(receipt.Signature, storedReceipt.Signature);
-                var receiptMatchesStored = receipt.AttestationId == storedReceipt.AttestationId
-                    && signaturesMatch
-                    && receipt.ContentHash == storedReceipt.ContentHash
-                    && receipt.AttestedAtUtc == storedReceipt.AttestedAtUtc
-                    && receipt.ProviderName == storedReceipt.ProviderName
-                    && ProofMetadataEquals(receipt.ProofMetadata, storedReceipt.ProofMetadata);
-
-                if (!receiptMatchesStored)
-                {
-                    const string reason = "Receipt does not match stored attestation — possible forgery.";
-                    AttestationLogMessages.VerificationCompleted(_logger, receipt.AuditRecordId, false, ProviderName);
-                    AttestationDiagnostics.RecordFailure(activity, reason);
-
-                    return ValueTask.FromResult(Right<EncinaError, AttestationVerification>(
-                        new AttestationVerification
-                        {
-                            IsValid = false,
-                            VerifiedAtUtc = now,
-                            FailureReason = reason,
-                            AttestationId = storedReceipt.AttestationId,
-                            ProviderName = ProviderName
-                        }));
-                }
-
-                // Verify chain integrity: recompute HMAC from stored data
-                var chainIndex = stored.ChainIndex;
-                var previousSig = chainIndex == 0
-                    ? "genesis"
-                    : _chain[chainIndex - 1].Signature;
-
-                var expectedSignature = ComputeHmac(_hmacKey,
-                    $"{storedReceipt.ContentHash}:{previousSig}:{chainIndex}", _hashAlgorithm);
-
-                var isValid = SignaturesEqual(expectedSignature, storedReceipt.Signature);
-
-                AttestationLogMessages.VerificationCompleted(_logger, receipt.AuditRecordId, isValid, ProviderName);
-
-                if (isValid)
-                    AttestationDiagnostics.RecordSuccess(activity);
-                else
-                    AttestationDiagnostics.RecordFailure(activity, "Chain integrity broken");
-
                 return ValueTask.FromResult(Right<EncinaError, AttestationVerification>(
-                    new AttestationVerification
-                    {
-                        IsValid = isValid,
-                        VerifiedAtUtc = now,
-                        FailureReason = isValid
-                            ? null
-                            : "Chain integrity broken — signature does not match expected value for this chain position.",
-                        AttestationId = storedReceipt.AttestationId,
-                        ProviderName = ProviderName
-                    }));
+                    VerifyStoredReceipt(receipt, stored, now, activity)));
             }
         }
         finally
@@ -253,6 +193,65 @@ public sealed class HashChainAttestationProvider : IAuditAttestationProvider, IA
             activity?.Dispose();
         }
     }
+
+    private AttestationVerification VerifyStoredReceipt(
+        AttestationReceipt receipt,
+        (AttestationReceipt Receipt, int ChainIndex) stored,
+        DateTimeOffset now,
+        Activity? activity)
+    {
+        var storedReceipt = stored.Receipt;
+
+        if (!ReceiptComparison.MatchesStored(receipt, storedReceipt))
+        {
+            const string reason = "Receipt does not match stored attestation — possible forgery.";
+            AttestationLogMessages.VerificationCompleted(_logger, receipt.AuditRecordId, false, ProviderName);
+            AttestationDiagnostics.RecordFailure(activity, reason);
+
+            return BuildVerification(false, now, reason, storedReceipt.AttestationId);
+        }
+
+        var isValid = IsChainLinkValid(stored.ChainIndex, storedReceipt);
+
+        AttestationLogMessages.VerificationCompleted(_logger, receipt.AuditRecordId, isValid, ProviderName);
+
+        if (isValid)
+            AttestationDiagnostics.RecordSuccess(activity);
+        else
+            AttestationDiagnostics.RecordFailure(activity, "Chain integrity broken");
+
+        return BuildVerification(
+            isValid,
+            now,
+            isValid
+                ? null
+                : "Chain integrity broken — signature does not match expected value for this chain position.",
+            storedReceipt.AttestationId);
+    }
+
+    // Recomputes the HMAC from stored data; must be called while holding _chainLock.
+    private bool IsChainLinkValid(int chainIndex, AttestationReceipt storedReceipt)
+    {
+        var previousSig = chainIndex == 0
+            ? "genesis"
+            : _chain[chainIndex - 1].Signature;
+
+        var expectedSignature = ComputeHmac(_hmacKey,
+            $"{storedReceipt.ContentHash}:{previousSig}:{chainIndex}", _hashAlgorithm);
+
+        return ReceiptComparison.SignaturesEqual(expectedSignature, storedReceipt.Signature);
+    }
+
+    private AttestationVerification BuildVerification(
+        bool isValid, DateTimeOffset now, string? failureReason, Guid attestationId) =>
+        new()
+        {
+            IsValid = isValid,
+            VerifiedAtUtc = now,
+            FailureReason = failureReason,
+            AttestationId = attestationId,
+            ProviderName = ProviderName
+        };
 
     /// <inheritdoc />
     public ValueTask<Either<EncinaError, AttestationReceipt>> GetReceiptAsync(
@@ -328,7 +327,7 @@ public sealed class HashChainAttestationProvider : IAuditAttestationProvider, IA
                 var expected = ComputeHmac(_hmacKey,
                     $"{entry.ContentHash}:{previousSig}:{i}", _hashAlgorithm);
 
-                if (!SignaturesEqual(expected, entry.Signature))
+                if (!ReceiptComparison.SignaturesEqual(expected, entry.Signature))
                 {
                     AttestationLogMessages.ChainIntegrityBroken(_logger, i, _chain.Count);
                     return false;
@@ -346,29 +345,5 @@ public sealed class HashChainAttestationProvider : IAuditAttestationProvider, IA
         using var hmac = ContentHasher.CreateHmac(key, algorithm);
         var bytes = hmac.ComputeHash(Encoding.UTF8.GetBytes(content));
         return Convert.ToHexStringLower(bytes);
-    }
-
-    private static bool SignaturesEqual(string a, string b)
-    {
-        var bytesA = Encoding.UTF8.GetBytes(a);
-        var bytesB = Encoding.UTF8.GetBytes(b);
-        return CryptographicOperations.FixedTimeEquals(bytesA, bytesB);
-    }
-
-    private static bool ProofMetadataEquals(
-        FrozenDictionary<string, string>? left,
-        FrozenDictionary<string, string>? right)
-    {
-        if (ReferenceEquals(left, right)) return true;
-        if (left is null || right is null) return false;
-        if (left.Count != right.Count) return false;
-
-        foreach (var kvp in left)
-        {
-            if (!right.TryGetValue(kvp.Key, out var value) || value != kvp.Value)
-                return false;
-        }
-
-        return true;
     }
 }

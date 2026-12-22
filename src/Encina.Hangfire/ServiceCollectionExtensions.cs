@@ -18,10 +18,13 @@ public static class ServiceCollectionExtensions
     /// <param name="services">The service collection.</param>
     /// <param name="configure">Optional configuration action.</param>
     /// <returns>The service collection for chaining.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <c>null</c>.</exception>
     public static IServiceCollection AddEncinaHangfire(
         this IServiceCollection services,
         Action<EncinaHangfireOptions>? configure = null)
     {
+        ArgumentNullException.ThrowIfNull(services);
+
         var options = new EncinaHangfireOptions();
         configure?.Invoke(options);
 
@@ -47,11 +50,15 @@ public static class ServiceCollectionExtensions
     /// <param name="client">The Hangfire background job client.</param>
     /// <param name="request">The request to execute.</param>
     /// <returns>The Hangfire job ID.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="client"/> or <paramref name="request"/> is <c>null</c>.</exception>
     public static string EnqueueRequest<TRequest, TResponse>(
         this IBackgroundJobClient client,
         TRequest request)
         where TRequest : IRequest<TResponse>
     {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentNullException.ThrowIfNull(request);
+
         return client.Enqueue<HangfireRequestJobAdapter<TRequest, TResponse>>(
             adapter => adapter.ExecuteAsync(request, default));
     }
@@ -71,11 +78,15 @@ public static class ServiceCollectionExtensions
     /// Encina's retention, erasure and encryption controls. <see cref="EnqueueRequest{TRequest, TResponse}"/>
     /// is the safe default and does not persist the response.
     /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="client"/> or <paramref name="request"/> is <c>null</c>.</exception>
     public static string EnqueueRequestWithResult<TRequest, TResponse>(
         this IBackgroundJobClient client,
         TRequest request)
         where TRequest : IRequest<TResponse>
     {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentNullException.ThrowIfNull(request);
+
         return client.Enqueue<HangfireRequestJobAdapter<TRequest, TResponse>>(
             adapter => adapter.ExecuteAndReturnResultAsync(request, default));
     }
@@ -89,12 +100,16 @@ public static class ServiceCollectionExtensions
     /// <param name="request">The request to execute.</param>
     /// <param name="delay">The delay before execution.</param>
     /// <returns>The Hangfire job ID.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="client"/> or <paramref name="request"/> is <c>null</c>.</exception>
     public static string ScheduleRequestWithDelay<TRequest, TResponse>(
         this IBackgroundJobClient client,
         TRequest request,
         TimeSpan delay)
         where TRequest : IRequest<TResponse>
     {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentNullException.ThrowIfNull(request);
+
         return client.Schedule<HangfireRequestJobAdapter<TRequest, TResponse>>(
             adapter => adapter.ExecuteAsync(request, default),
             delay);
@@ -109,12 +124,16 @@ public static class ServiceCollectionExtensions
     /// <param name="request">The request to execute.</param>
     /// <param name="enqueueAt">The time to execute the job.</param>
     /// <returns>The Hangfire job ID.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="client"/> or <paramref name="request"/> is <c>null</c>.</exception>
     public static string ScheduleRequestAt<TRequest, TResponse>(
         this IBackgroundJobClient client,
         TRequest request,
         DateTimeOffset enqueueAt)
         where TRequest : IRequest<TResponse>
     {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentNullException.ThrowIfNull(request);
+
         return client.Schedule<HangfireRequestJobAdapter<TRequest, TResponse>>(
             adapter => adapter.ExecuteAsync(request, default),
             enqueueAt);
@@ -127,11 +146,15 @@ public static class ServiceCollectionExtensions
     /// <param name="client">The Hangfire background job client.</param>
     /// <param name="notification">The notification to publish.</param>
     /// <returns>The Hangfire job ID.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="client"/> or <paramref name="notification"/> is <c>null</c>.</exception>
     public static string EnqueueNotification<TNotification>(
         this IBackgroundJobClient client,
         TNotification notification)
         where TNotification : INotification
     {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentNullException.ThrowIfNull(notification);
+
         return client.Enqueue<HangfireNotificationJobAdapter<TNotification>>(
             adapter => adapter.PublishAsync(notification, default));
     }
@@ -144,12 +167,16 @@ public static class ServiceCollectionExtensions
     /// <param name="notification">The notification to publish.</param>
     /// <param name="delay">The delay before execution.</param>
     /// <returns>The Hangfire job ID.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="client"/> or <paramref name="notification"/> is <c>null</c>.</exception>
     public static string ScheduleNotificationWithDelay<TNotification>(
         this IBackgroundJobClient client,
         TNotification notification,
         TimeSpan delay)
         where TNotification : INotification
     {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentNullException.ThrowIfNull(notification);
+
         return client.Schedule<HangfireNotificationJobAdapter<TNotification>>(
             adapter => adapter.PublishAsync(notification, default),
             delay);
@@ -163,12 +190,16 @@ public static class ServiceCollectionExtensions
     /// <param name="notification">The notification to publish.</param>
     /// <param name="enqueueAt">The time to execute the job.</param>
     /// <returns>The Hangfire job ID.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="client"/> or <paramref name="notification"/> is <c>null</c>.</exception>
     public static string ScheduleNotificationAt<TNotification>(
         this IBackgroundJobClient client,
         TNotification notification,
         DateTimeOffset enqueueAt)
         where TNotification : INotification
     {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentNullException.ThrowIfNull(notification);
+
         return client.Schedule<HangfireNotificationJobAdapter<TNotification>>(
             adapter => adapter.PublishAsync(notification, default),
             enqueueAt);
@@ -184,6 +215,10 @@ public static class ServiceCollectionExtensions
     /// <param name="request">The request to execute.</param>
     /// <param name="cronExpression">The CRON expression for scheduling.</param>
     /// <param name="options">The recurring job options (optional).</param>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="manager"/>, <paramref name="recurringJobId"/>, <paramref name="request"/> or
+    /// <paramref name="cronExpression"/> is <c>null</c>.
+    /// </exception>
     public static void AddOrUpdateRecurringRequest<TRequest, TResponse>(
         this IRecurringJobManager manager,
         string recurringJobId,
@@ -192,6 +227,11 @@ public static class ServiceCollectionExtensions
         RecurringJobOptions? options = null)
         where TRequest : IRequest<TResponse>
     {
+        ArgumentNullException.ThrowIfNull(manager);
+        ArgumentNullException.ThrowIfNull(recurringJobId);
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(cronExpression);
+
         manager.AddOrUpdate<HangfireRequestJobAdapter<TRequest, TResponse>>(
             recurringJobId,
             adapter => adapter.ExecuteAsync(request, default),
@@ -208,6 +248,10 @@ public static class ServiceCollectionExtensions
     /// <param name="notification">The notification to publish.</param>
     /// <param name="cronExpression">The CRON expression for scheduling.</param>
     /// <param name="options">The recurring job options (optional).</param>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="manager"/>, <paramref name="recurringJobId"/>, <paramref name="notification"/> or
+    /// <paramref name="cronExpression"/> is <c>null</c>.
+    /// </exception>
     public static void AddOrUpdateRecurringNotification<TNotification>(
         this IRecurringJobManager manager,
         string recurringJobId,
@@ -216,6 +260,11 @@ public static class ServiceCollectionExtensions
         RecurringJobOptions? options = null)
         where TNotification : INotification
     {
+        ArgumentNullException.ThrowIfNull(manager);
+        ArgumentNullException.ThrowIfNull(recurringJobId);
+        ArgumentNullException.ThrowIfNull(notification);
+        ArgumentNullException.ThrowIfNull(cronExpression);
+
         manager.AddOrUpdate<HangfireNotificationJobAdapter<TNotification>>(
             recurringJobId,
             adapter => adapter.PublishAsync(notification, default),
