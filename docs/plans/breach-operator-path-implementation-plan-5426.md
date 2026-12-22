@@ -31,7 +31,7 @@ This plan creates no permission seam of its own. `BreachOperatorGate` has one pr
 |---|---|
 | (a) seam in core `Encina` over `IRequestContext.Identity.Permissions` | PR-1 consumes it and starts after the seam is on `main` (delivered by #3748 or a shared sub-issue first) |
 | (b) delivered by a future `Encina.Admin` package | Blocked until it exists; PR-1 references it (the reversed dependency the maintainer accepts by choosing (b)); no local fallback |
-| (c) a package-local option with the permission name | PR-1 adds `BreachOperatorOptions` (an empty name fails startup validation), one file more |
+| (c) a package-local option with the permission name | PR-1 adds an options type and its startup validation (an empty name fails), two files more (15 in PR-1) |
 | (d) evaluated by the ABAC PDP | `HasOperatorPermission` asks the PDP; BreachNotification then references ABAC; a PDP failure or missing context denies |
 | Undecided when briefed | PR-1 is not briefed (no stub, no local fallback); Q1 is asked first |
 
@@ -43,36 +43,37 @@ This plan creates no permission seam of its own. `BreachOperatorGate` has one pr
 
 ## Design Choices
 
-Classes follow the decision register of #5426 (31 choices) as screened: 2 real Dilemmas remain (Q1, Q2); everything else is Settled or Trivial with an opened citation, open to the maintainer's veto (the medium-confidence ones are in the veto list at the end of this section). No Dilemma is decided here: each keeps its options and a recommendation "pending the maintainer". Every Settled choice holds under every option of Q1 and Q2: Q1 changes only the body of `HasOperatorPermission`, Q2 only PR-3; neither changes whether a check happens.
+Classes follow the decision register of #5426 (31 choices) as screened: 3 Dilemmas remain (Q1 and Q2 real, Q3 low stakes); everything else is Settled or Trivial with an opened citation, open to the maintainer's veto (the medium-confidence ones are in the veto list at the end of this section). No Dilemma is decided here: each keeps its options and a recommendation "pending the maintainer". Every Settled choice holds under every option of Q1 to Q3: Q1 changes only the body of `HasOperatorPermission` (and, under C, adds an options type), Q2 only PR-3, Q3 only the registration method; none changes whether a check happens.
 
 ### Settled and Trivial choices
 
 | Id | Choice | Class | Settled by | Verified |
 |---|---|---|---|---|
 | S1 (D5) | A distinct permission, audited per use, never an `AllTenants` boolean | Settled | Maintainer decision 2972-D22, 2026-11-04: https://github.com/dlrivada/Encina/issues/2972#issuecomment-6633607162 | adversarial-reviewer pending |
-| S2 (D6, D7) | The reason is mandatory, non-blank and bounded; the bound is the constant of the type or seam of Q1, so the two paths cannot diverge (precedent `BreakTheGlassOptions.MaxJustificationLength = 2000`, `src/Encina.Security.BreakTheGlass/BreakTheGlassOptions.cs:26`); the reason is an explicit parameter of every operator method | Settled | #3748 body, "Settled choices"; AGENTS.md section 3 | adversarial-reviewer pending |
+| S2 (D6) | The reason is mandatory, non-blank and bounded; a missing, blank or over-bound reason is a field `Validation` error. The number is not decided here: it is the shared constant that comes with the answer of Q1 (precedent `BreakTheGlassOptions.MaxJustificationLength = 2000`, `src/Encina.Security.BreakTheGlass/BreakTheGlassOptions.cs:26`) | Settled | #3748 body, "Settled choices"; AGENTS.md section 3; ADR-062 R3 ("Field rules are `Validation`") | adversarial-reviewer pending |
 | S3 (D8) | Audit entry written ahead and awaited in `IOperationAuditStore`; a failed write fails the call | Settled | ADR-058 D17 (`docs/architecture/adr/058-encina-cli-command-architecture.md:34`); `IOperationAuditStore.cs:42-50`; AGENTS.md section 3 | adversarial-reviewer pending |
 | S4 (D9) | Project reference to `Encina.Security.Audit`, store validated at startup | Settled | ADR-050 (`docs/architecture/adr/050-modules-may-require-modules.md:80`) | adversarial-reviewer pending |
-| S5 (D11) | Missing permission is `Forbidden`; missing or blank reason is a field `Validation`; a failed audit write returns the store's `Left`; a denied attempt is logged by code only, with no audit entry | Settled | ADR-062 R3 and R6 (`docs/architecture/adr/062-error-category-contract.md:72,75`); SPEC-002 DEC-006 | adversarial-reviewer pending |
+| S5 (D11) | No or anonymous identity is `Unauthenticated`; an identity without the permission is `Forbidden`; a failed audit write returns the store's `Left` | Settled | ADR-062 R6 (`docs/architecture/adr/062-error-category-contract.md:75`: "Denials are `Forbidden`; no identity is `Unauthenticated`"); SPEC-002 DEC-006 | adversarial-reviewer pending |
+| S5b (D11) | A denied attempt is logged by error code only and writes no audit entry (the audit of refused cross-tenant access is a follow-up, as for the tenant service) | Settled | Sibling convention: #5358 register (comment 7947208570), which lists audit of refused access only as a follow-up; veto list | adversarial-reviewer pending |
 | S6 (D13) | Only null-tenant breaches (an empty tenant counts as null, #5358 D5); a tenant-owned breach is never returned or changed | Settled | Acceptance criterion 3 of #5426; #5358 register D5 and D22: https://github.com/dlrivada/Encina/issues/5358#issuecomment-7947208570 | adversarial-reviewer pending |
 | S7 (D15) | A caller without a tenant and without the permission changes nothing; the tenant service stays strict | Settled | #5358 register D11 and D22 (same comment); AGENTS.md section 3 | adversarial-reviewer pending |
 | S8 (D16) | Single-tenant applications are unchanged | Settled | #5358 register D9 and D11 (same comment); AGENTS.md section 1 | adversarial-reviewer pending |
 | S9 (D21) | One audit entry per call of an operator method | Settled | #2972-D22 "audited per use" (comment above); #3748 body, "One audit entry per call" | adversarial-reviewer pending |
 | S10 (D22) | The reason lives only in the audit entry (documented as not naming data subjects); logs and errors carry codes or exception types | Settled | AGENTS.md section 3 (`EncinaError.Message`, `ForLogging()`) | adversarial-reviewer pending |
-| S11 (D23) | The monitor and health check keep reading null-tenant breaches; an operator report or close silences the warning | Settled | #5358 register D14 and D15 (same comment) | adversarial-reviewer pending |
+| S11 (D23) | The monitor and health check keep reading null-tenant breaches | Settled | #5358 register D14 and D15 (same comment) | adversarial-reviewer pending |
 | S12 (D24) | A tenantless `[BreachMonitored]` request records a null-tenant breach with no error | Settled | Maintainer decision 2026-12-22, #5324 D5 (a): https://github.com/dlrivada/Encina/issues/5324#issuecomment-7948109193 | adversarial-reviewer pending |
 | S13 (D25) | No cache on operator reads | Settled | #5358 register D17; #5413 is its PR 0 (prerequisite) | adversarial-reviewer pending |
 | S14 (D29) | Unit, guard, contract and integration tests (Marten on PostgreSQL); no property tests; justification files for load and benchmark only | Settled | AGENTS.md section 9 | adversarial-reviewer pending |
 | S15 (D30) | Pull requests of at most 15 files and 1500 lines | Settled | AGENTS.md section 11 | adversarial-reviewer pending |
 | S17 (D10) | Operation audit only; the read audit of the module is a recorded gap for the issue that adds it (#1639) | Settled | ADR-050 line 80 (requires "operation audit" only); the tenant service has no read audit today | adversarial-reviewer pending |
 | S18 (D14) | A tenant-owned id answers `breach.not_found`, as an unknown id | Settled | Comment 2972-D21 ("not found" and "no access" answer identically; same link as S1); #5358 register D1; acceptance criterion 3 of #5426 | adversarial-reviewer pending |
-| S20 (D18) | No `...ByUserId` parameter: the operator id is the authenticated identity the permission check used (follows S16) | Settled | S16; AGENTS.md section 3 (a caller-supplied id would let the stream name someone other than the audited operator) | adversarial-reviewer pending |
+| S20 (D18) | Under the separate service (S16) there is no `...ByUserId` parameter and no caller-supplied reason carrier other than an explicit `reason` argument: the operator id is the authenticated identity the permission check used | Settled | S16 (veto list); AGENTS.md section 3 (a caller-supplied id would let the stream name someone other than the audited operator) | adversarial-reviewer pending |
 | S21 (D26) | EventIds from a new slot of the 10000+ zone, 53400-53449 (52350-53399 are claimed by other plans); the orchestrator may re-pick the slot at briefing | Settled | AGENTS.md section 7 ("pack sequentially, never sparse"; gaps below 10000 are not allocatable) | adversarial-reviewer pending |
 | T1 (D12) | New codes are `breach.<snake_case>` constants named `...Code` | Trivial | `src/Encina.Compliance.BreachNotification/BreachNotificationErrors.cs` | adversarial-reviewer pending |
 | T2 (D27) | One counter and one span in `BreachNotificationDiagnostics`; no tenant, reason or user id on tags | Trivial | AGENTS.md section 6 row 2; the existing counters there | adversarial-reviewer pending |
 | T3 (D31) | README, configuration section, XML docs, PublicAPI lines, changelog fragment | Trivial | AGENTS.md sections 8 and 11 | adversarial-reviewer pending |
 
-### Settled choices with their options (S16 shape, S19 operations, S22 opt-in registration: `AddEncinaBreachNotificationOperator()` registers the gate and service with `TryAddScoped` and validates `IOperationAuditStore`; ADR-058 D21 is `docs/architecture/adr/058-encina-cli-command-architecture.md:72`)
+### Settled choices with their options (S16 shape, S19 operations)
 
 <details>
 <summary><strong>S16. Shape of the path</strong></summary>
@@ -84,7 +85,7 @@ Classes follow the decision register of #5426 (31 choices) as screened: 2 real D
 | C: only the administration surface or CLI | No library API | Needs `Encina.Admin` (absent) and #2972/#2983 (unshipped); #5358 cannot close |
 #### Chosen Option: A
 #### Rationale
-The issue's Settled item 3 says the tenant service stays strict. Class: Settled. Settled by: issue #5426 Settled item 3; #5358 D11 and D22. Verified: adversarial-reviewer pending.
+Item 3 of the issue's Settled list ("the tenant service stays strict") excludes B; C is excluded because `Encina.Admin` does not exist in `src/`, #2972 and #2983 are unshipped, and #5324 requires the path before #5358 closes. Class: Settled (by rule, medium confidence, veto list). Settled by: issue #5426 Settled item 3; #5358 D11 and D22. Verified: adversarial-reviewer pending.
 </details>
 
 <details>
@@ -97,20 +98,7 @@ The issue's Settled item 3 says the tenant service stays strict. Class: Settled.
 | C: all nine including history | Mirrors the issue text | History returns `EventHistoryUnavailable` today; a method with no purpose |
 #### Chosen Option: A
 #### Rationale
-Restores what strict matching removes; no code without a current purpose. Class: Settled. Settled by: GDPR Art. 33(4); AGENTS.md section 3. Verified: adversarial-reviewer pending.
-</details>
-
-<details>
-<summary><strong>S22. Registration of the operator service</strong></summary>
-#### Options Considered
-| Option | Pros | Cons |
-|---|---|---|
-| A: opt-in `AddEncinaBreachNotificationOperator()` | Pay-for-what-you-use; a cross-tenant surface exists only when enabled | An application that wants it must call it |
-| B: registered by `AddEncinaBreachNotification` | Always available | An unused cross-tenant public surface; against ADR-058 D21 |
-| C: only when tenancy is registered | No type for single-tenant users | Depends on registration order, against AGENTS.md section 3 |
-#### Chosen Option: A
-#### Rationale
-Both rules point one way. Class: Settled. Settled by: AGENTS.md sections 1 and 3; ADR-058 D21. Verified: adversarial-reviewer pending.
+Restores what strict matching removes: the issue's "Operations concerned" lists the phased report (Art. 33(4), needed for the 72-hour phasing), acceptance criterion 1 does not list history, and `GetBreachHistoryAsync` returns `EventHistoryUnavailable` today, so history is out of this plan. Class: Settled (by rule, medium confidence, veto list). Settled by: the issue text; GDPR Art. 33(4); #5358 D25. Verified: adversarial-reviewer pending.
 </details>
 
 ### Dilemmas
@@ -147,9 +135,21 @@ Waits: only PR-3 (the assignment event, aggregate method, projection handler and
 Otherwise the breach has no way back to a tenant. "Assign only" is excluded by acceptance criterion 1. Class: Dilemma.
 </details>
 
+<details>
+<summary><strong>Q3. Registration of the operator service (low stakes)</strong></summary>
+#### Options Considered
+| Option | Pros | Cons |
+|---|---|---|
+| A: opt-in `AddEncinaBreachNotificationOperator()` registering the gate and service (`TryAddScoped`) and validating `IOperationAuditStore` | Pay-for-what-you-use (AGENTS.md section 1): a cross-tenant surface exists only when enabled; ADR-058 D21 shows the same preference for store administration interfaces | A public method the issue does not name; an application must call it; under Q1 B the natural switch would be the administration surface |
+| B: `AddEncinaBreachNotification` registers it, denying without the permission | No forgotten opt-in; fewer public methods | An unused cross-tenant public type for most applications |
+#### Chosen Option: A (recommended, pending the maintainer)
+#### Rationale
+Wins when most applications never need an operator. Under both options a DI test with `ValidateOnBuild` and `ValidateScopes` in both orders proves registration completeness (AGENTS.md section 3), and under Q1 C the options type is registered by the same method. Class: Dilemma.
+</details>
+
 ### Veto list (Settled by rule, medium confidence)
 
-- S16 (D1): the separate service A1. S17 (D10): operation audit only, a DPO may want the evidential read. S19 (D17): includes `AddPhasedReportAsync`, excludes history.
+- S16 (D1): the separate service. S17 (D10): operation audit only, a DPO may want the evidential read. S19 (D17): includes `AddPhasedReportAsync`, excludes history. S20 (D18) inherits S16. S5b: an operator probing for null-tenant ids leaves no audit trace.
 
 ## Implementation Phases
 
@@ -159,9 +159,9 @@ Working assumption: the recommended options of Q1 and Q2. PR-1 is the gate, erro
 <details>
 <summary>Tasks</summary>
 
-1. `BreachOperatorGate` (`Services/BreachOperatorGate.cs`, `internal sealed`): `AuthorizeAsync(operation, reason, breachId, ct)` returns the operator id or a `Left`. Order: an identity (Q1: a user), else `Forbidden`; `HasOperatorPermission`, else `Forbidden`; the reason non-blank and within the bound of S2, else `Validation`; then `IOperationAuditStore.RecordAsync` awaited, a `Left` returned and the call stopped. Constructor: `IRequestContextAccessor`, `IOperationAuditStore`, `TimeProvider`, `ILogger`. A missing context denies.
+1. `BreachOperatorGate` (`Services/BreachOperatorGate.cs`, `internal sealed`): `AuthorizeAsync(operation, reason, breachId, ct)` returns the operator id or a `Left`. Order: no or anonymous identity, else `Unauthenticated` (S5); an identity of a kind Q1 excludes, or without `HasOperatorPermission`, else `Forbidden`; the reason non-blank and within the bound of S2, else `Validation`; then `IOperationAuditStore.RecordAsync` awaited, a `Left` returned and the call stopped. Constructor: `IRequestContextAccessor`, `IOperationAuditStore`, `TimeProvider`, `ILogger`. A missing context denies.
 2. `BreachNotificationErrors.cs`: `breach.operator_forbidden` and `breach.operator_reason_invalid` (S18 reuses `NotFoundCode`); the target of 100 stays. `Diagnostics/BreachNotificationLogMessages.cs`: ids from 53400: permission denied, reason invalid, audit write failed, operator action recorded (operation and breach id only, never the reason or `EncinaError.Message`). `Diagnostics/BreachNotificationDiagnostics.cs`: counter `breach.operator.operations.total` (tags `operation`, `outcome`), span `BreachNotification.Operator`.
-3. csproj: `ProjectReference` to `Encina.Security.Audit`; `PublicAPI.Unshipped.txt`: the new constants; `EventIdRanges.cs` (`ComplianceBreachNotificationOperator = (53400, 53449)`), the registry row and the `AssemblyRanges` entry.
+3. csproj: `ProjectReference` to `Encina.Security.Audit`; `PublicAPI.Unshipped.txt`: the new constants; `EventIdRanges.cs` (`ComplianceBreachNotificationOperator = (53400, 53449)`) with its line in the core `src/Encina/PublicAPI.Unshipped.txt`, the three registry rows (claims, registered ranges with Zone `zone`, Blocks; block 53000-53999 has no Blocks row yet and the AI Act plans in 53050-53149 register it "by whichever lands first", so PR-1 re-reads `main` and coordinates), and the `AssemblyRanges` entry.
 4. Tests: `BreachOperatorGateTests.cs` (each deny, a failing store, success, no context, `FakeTimeProvider`), `BreachOperatorGateGuardTests.cs` (null constructor arguments), `BreachNotificationErrorsTests.cs`.
 
 </details>
@@ -182,8 +182,8 @@ REFERENCE FILES: src/Encina.Security.Audit/Abstractions/IOperationAuditStore.cs,
 <summary>Tasks</summary>
 
 1. `IBreachOperatorService` (`Abstractions/`): `GetUnassignedBreachesAsync`, `GetUnassignedBreachAsync`, `AssessBreachAsync`, `ContainBreachAsync`, `ReportToDPAAsync`, `NotifySubjectsAsync`, `AddPhasedReportAsync`, `CloseBreachAsync`, each with `reason`, none with a user id (S20), all `ValueTask<Either<EncinaError, ...>>`; XML docs with examples.
-2. `DefaultBreachOperatorService` (`Services/`, `internal sealed`): the gate first, then the load; a breach with a tenant returns `breach.not_found` (S18) and changes nothing; the list queries `TenantId == null`; a repository `Left` is returned, never swallowed. `ServiceCollectionExtensions.cs`: `AddEncinaBreachNotificationOperator()` (S22) with `TryAddScoped` of the service and gate and a startup check for `IOperationAuditStore`.
-3. Tests: `DefaultBreachOperatorServiceTests.cs` (only null-tenant breaches; a tenant-owned id returns `breach.not_found` with no append; the audit write precedes the append; a failed audit stops it), `BreachOperatorRegistrationTests.cs` (`ValidateOnBuild` and `ValidateScopes`, both orders; the service is absent without the opt-in method), `BreachOperatorServiceGuardTests.cs`, `BreachOperatorServiceContractTests.cs` (real implementation), `BreachOperatorIntegrationTests.cs` (two tenants plus a null-tenant breach on Marten/PostgreSQL through the shared collection fixture; proves the `TenantId == null` LINQ query on the Marten provider and that tenant callers still cannot see the breach).
+2. `DefaultBreachOperatorService` (`Services/`, `internal sealed`): the gate first, then the load; a breach with a tenant returns `breach.not_found` (S18) and changes nothing; the list queries `TenantId == null`; a repository `Left` is returned, never swallowed. `ServiceCollectionExtensions.cs`: `AddEncinaBreachNotificationOperator()` (Q3 A) with `TryAddScoped` of the service and gate and a startup check for `IOperationAuditStore`.
+3. Tests: `DefaultBreachOperatorServiceTests.cs` (only null-tenant breaches; a tenant-owned id returns `breach.not_found` with no append; the audit write precedes the append; a failed audit stops it), `BreachOperatorRegistrationTests.cs` (`ValidateOnBuild` and `ValidateScopes`, both orders; under Q3 A the service is absent without the opt-in method), `BreachOperatorServiceGuardTests.cs`, `BreachOperatorServiceContractTests.cs` (real implementation), `BreachOperatorIntegrationTests.cs` (two tenants plus a null-tenant breach on Marten/PostgreSQL through the shared collection fixture; proves the `TenantId == null` LINQ query on the Marten provider and that tenant callers still cannot see the breach).
 4. `PublicAPI.Unshipped.txt` and the manifest (targets below).
 
 </details>
@@ -279,8 +279,10 @@ Manifest precedents: `BreachDetectionPipelineBehavior.cs` (unit 100, guard 17, c
 | `Services/DefaultBreachOperatorService.cs` | 90 | 30 | 30 | 70 | Gate and breach checks are unit-driven; PostgreSQL tests drive reads and commands |
 | `Abstractions/IBreachOperatorService.cs`, `Diagnostics/BreachNotificationLogMessages.cs` | 0 | 0 | 0 | 0 | An interface and source-generated delegates have no executable lines |
 | `BreachNotificationErrors.cs` | 100 | 0 | 0 | 0 | Unchanged target of 100; the others 0: static factories with no parameters worth guarding |
-| `Diagnostics/BreachNotificationDiagnostics.cs` | 80 | 0 | 0 | 0 | Counter and span creation are unit-driven; static members take no parameters to guard |
-| `ServiceCollectionExtensions.cs` | 85 | 40 | 0 | 0 | DI tests build the provider in both orders; guard reaches the null checks; no contract surface |
+| `Diagnostics/BreachNotificationDiagnostics.cs` | 75 | 0 | 0 | 0 | The file has default targets only today (package floor unit 70); the new counter and span are unit-driven, the untouched members keep their coverage; static members take no parameters to guard |
+| `ServiceCollectionExtensions.cs` | 80 | 30 | 0 | 0 | Default targets only today (package floor unit 70, guard 20); the DI tests build the provider in both orders and guard reaches the null checks, over the untouched registrations of the file; no contract surface |
+
+The numbers for the new files are estimates against the precedents above; PR-1 and PR-2 measure first (per-flag report of AGENTS.md section 9) and set the manifest to the measured value when it is higher, never lower than the package floor.
 
 ### Estimated File Count
 
@@ -294,14 +296,14 @@ Manifest precedents: `BreachDetectionPipelineBehavior.cs` (unit 100, guard 17, c
 
 ### Pull Request Split
 
-New files: `src/Encina.Compliance.BreachNotification/Services/BreachOperatorGate.cs`, `src/Encina.Compliance.BreachNotification/Abstractions/IBreachOperatorService.cs`, `src/Encina.Compliance.BreachNotification/Services/DefaultBreachOperatorService.cs`, `src/Encina.Compliance.BreachNotification/BreachOperatorOptions.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/BreachOperatorGateTests.cs`, `tests/Encina.GuardTests/Compliance/BreachNotification/BreachOperatorGateGuardTests.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/DefaultBreachOperatorServiceTests.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/BreachOperatorRegistrationTests.cs`, `tests/Encina.GuardTests/Compliance/BreachNotification/BreachOperatorServiceGuardTests.cs`, `tests/Encina.ContractTests/Compliance/BreachNotification/BreachOperatorServiceContractTests.cs`, `tests/Encina.IntegrationTests/Compliance/BreachNotification/BreachOperatorIntegrationTests.cs`, `tests/Encina.LoadTests/Compliance/BreachNotification/BreachOperator.md`, `tests/Encina.BenchmarkTests/Compliance/BreachNotification/BreachOperator.md`, `changelog.d/5426-breach-operator-path.added.md`
+New files: `src/Encina.Compliance.BreachNotification/Services/BreachOperatorGate.cs`, `src/Encina.Compliance.BreachNotification/Abstractions/IBreachOperatorService.cs`, `src/Encina.Compliance.BreachNotification/Services/DefaultBreachOperatorService.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/BreachOperatorGateTests.cs`, `tests/Encina.GuardTests/Compliance/BreachNotification/BreachOperatorGateGuardTests.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/DefaultBreachOperatorServiceTests.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/BreachOperatorRegistrationTests.cs`, `tests/Encina.GuardTests/Compliance/BreachNotification/BreachOperatorServiceGuardTests.cs`, `tests/Encina.ContractTests/Compliance/BreachNotification/BreachOperatorServiceContractTests.cs`, `tests/Encina.IntegrationTests/Compliance/BreachNotification/BreachOperatorIntegrationTests.cs`, `tests/Encina.LoadTests/Compliance/BreachNotification/BreachOperator.md`, `tests/Encina.BenchmarkTests/Compliance/BreachNotification/BreachOperator.md`, `changelog.d/5426-breach-operator-path.added.md`
 
-New types: `BreachOperatorGate`, `IBreachOperatorService`, `DefaultBreachOperatorService`, `BreachOperatorOptions`
+New types: `BreachOperatorGate`, `IBreachOperatorService`, `DefaultBreachOperatorService`
 
 | PR | Files | Lines |
 |----|-------|-------|
 | Plan | `docs/plans/breach-operator-path-implementation-plan-5426.md` | 450 |
-| PR-1 | `src/Encina.Compliance.BreachNotification/Services/BreachOperatorGate.cs`, `src/Encina.Compliance.BreachNotification/BreachNotificationErrors.cs`, `src/Encina.Compliance.BreachNotification/Diagnostics/BreachNotificationLogMessages.cs`, `src/Encina.Compliance.BreachNotification/Diagnostics/BreachNotificationDiagnostics.cs`, `src/Encina.Compliance.BreachNotification/Encina.Compliance.BreachNotification.csproj`, `src/Encina.Compliance.BreachNotification/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Compliance.BreachNotification.json`, `src/Encina/Diagnostics/EventIdRanges.cs`, `docs/engineering/eventid-block-registry.md`, `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/BreachOperatorGateTests.cs`, `tests/Encina.GuardTests/Compliance/BreachNotification/BreachOperatorGateGuardTests.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/BreachNotificationErrorsTests.cs` | 900 |
+| PR-1 | `src/Encina.Compliance.BreachNotification/Services/BreachOperatorGate.cs`, `src/Encina.Compliance.BreachNotification/BreachNotificationErrors.cs`, `src/Encina.Compliance.BreachNotification/Diagnostics/BreachNotificationLogMessages.cs`, `src/Encina.Compliance.BreachNotification/Diagnostics/BreachNotificationDiagnostics.cs`, `src/Encina.Compliance.BreachNotification/Encina.Compliance.BreachNotification.csproj`, `src/Encina.Compliance.BreachNotification/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Compliance.BreachNotification.json`, `src/Encina/Diagnostics/EventIdRanges.cs`, `src/Encina/PublicAPI.Unshipped.txt`, `docs/engineering/eventid-block-registry.md`, `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/BreachOperatorGateTests.cs`, `tests/Encina.GuardTests/Compliance/BreachNotification/BreachOperatorGateGuardTests.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/BreachNotificationErrorsTests.cs` | 900 |
 | PR-2 | `src/Encina.Compliance.BreachNotification/Abstractions/IBreachOperatorService.cs`, `src/Encina.Compliance.BreachNotification/Services/DefaultBreachOperatorService.cs`, `src/Encina.Compliance.BreachNotification/ServiceCollectionExtensions.cs`, `src/Encina.Compliance.BreachNotification/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Compliance.BreachNotification.json`, `tests/Encina.UnitTests/Compliance/BreachNotification/DefaultBreachOperatorServiceTests.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/BreachOperatorRegistrationTests.cs`, `tests/Encina.GuardTests/Compliance/BreachNotification/BreachOperatorServiceGuardTests.cs`, `tests/Encina.ContractTests/Compliance/BreachNotification/BreachOperatorServiceContractTests.cs`, `tests/Encina.IntegrationTests/Compliance/BreachNotification/BreachOperatorIntegrationTests.cs` | 1300 |
 | PR-3 (only if Q2 is A; independent of PR-4) | `src/Encina.Compliance.BreachNotification/Events/BreachNotificationEvents.cs`, `src/Encina.Compliance.BreachNotification/Aggregates/BreachAggregate.cs`, `src/Encina.Compliance.BreachNotification/ReadModels/BreachProjection.cs`, `src/Encina.Compliance.BreachNotification/Abstractions/IBreachOperatorService.cs`, `src/Encina.Compliance.BreachNotification/Services/DefaultBreachOperatorService.cs`, `src/Encina.Compliance.BreachNotification/Diagnostics/BreachNotificationLogMessages.cs`, `src/Encina.Compliance.BreachNotification/PublicAPI.Unshipped.txt`, `.github/coverage-manifest/Encina.Compliance.BreachNotification.json`, `src/Encina.Compliance.BreachNotification/README.md`, `tests/Encina.UnitTests/Compliance/BreachNotification/BreachAggregateTests.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/BreachProjectionTests.cs`, `tests/Encina.UnitTests/Compliance/BreachNotification/DefaultBreachOperatorServiceTests.cs`, `tests/Encina.GuardTests/Compliance/BreachNotification/BreachOperatorServiceGuardTests.cs`, `tests/Encina.IntegrationTests/Compliance/BreachNotification/BreachOperatorIntegrationTests.cs` | 900 |
 | PR-4 | `src/Encina.Compliance.BreachNotification/README.md`, `docs/features/breach-notification.md`, `tests/Encina.LoadTests/Compliance/BreachNotification/BreachOperator.md`, `tests/Encina.BenchmarkTests/Compliance/BreachNotification/BreachOperator.md`, `changelog.d/5426-breach-operator-path.added.md` | 350 |
@@ -356,4 +358,4 @@ REFERENCE FILES: docs/plans/breach-operator-path-implementation-plan-5426.md, sr
 ## Next Steps
 
 1. Commit this plan, open its pull request and link it from #5426; #5358 can close once PR-1, PR-2 and PR-4 merge.
-2. When work starts, ask the maintainer Q1 (once, with #3748) and, later and with #5427, Q2; record each answer in `## Maintainer Decisions`. Brief PR-1 only when the seam is on `main`.
+2. When work starts, ask the maintainer Q1 (once, with #3748), Q3 and, later and with #5427, Q2; record each answer in `## Maintainer Decisions`. Brief PR-1 only when the seam is on `main`.
