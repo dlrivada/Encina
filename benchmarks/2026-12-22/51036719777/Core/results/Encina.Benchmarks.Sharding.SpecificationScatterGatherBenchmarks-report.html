@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Benchmarks.Sharding.SpecificationScatterGatherBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 9V45 4.31GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 10.9 GB Available
+.NET SDK 11.0.101
+  [Host]   : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  ShortRun : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code>Job=ShortRun  IterationCount=3  LaunchCount=1  
+WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method                                         </th><th>ShardCount</th><th>ItemsPerShard</th><th>Mean  </th><th>Error  </th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Rank</th><th>Gen0</th><th>Gen1</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>&#39;MergeAndOrder with ascending ordering&#39;</td><td>3</td><td>10</td><td>24,092.3 ns</td><td>17,100.36 ns</td><td>937.33 ns</td><td>1.000</td><td>0.00</td><td>2</td><td>0.3662</td><td>0.3357</td><td>6534 B</td><td>1.00</td>
+</tr><tr><td>&#39;MergeAndOrder without ordering&#39;</td><td>3</td><td>10</td><td>184.4 ns</td><td>34.74 ns</td><td>1.90 ns</td><td>0.008</td><td>0.00</td><td>1</td><td>0.0224</td><td>-</td><td>376 B</td><td>0.06</td>
+</tr><tr><td>&#39;MergeOrderAndPaginate overfetch (page 1, size 20)&#39;</td><td>3</td><td>10</td><td>24,902.3 ns</td><td>5,190.60 ns</td><td>284.51 ns</td><td>1.035</td><td>0.04</td><td>2</td><td>0.3967</td><td>0.3662</td><td>6847 B</td><td>1.05</td>
+</tr><tr><td>&#39;MergeOrderAndPaginate large page (page 2, size 100)&#39;</td><td>3</td><td>10</td><td>24,081.7 ns</td><td>8,745.89 ns</td><td>479.39 ns</td><td>1.001</td><td>0.04</td><td>2</td><td>0.3662</td><td>0.3357</td><td>6534 B</td><td>1.00</td>
+</tr><tr><td>&#39;MergeAndOrder with descending ordering&#39;</td><td>3</td><td>10</td><td>24,155.2 ns</td><td>10,005.25 ns</td><td>548.42 ns</td><td>1.004</td><td>0.04</td><td>2</td><td>0.3662</td><td>0.3357</td><td>6534 B</td><td>1.00</td>
+</tr><tr><td>&#39;MergeAndOrder with ascending ordering&#39;</td><td>3</td><td>100</td><td>48,892.8 ns</td><td>12,122.05 ns</td><td>664.45 ns</td><td>1.000</td><td>0.00</td><td>2</td><td>1.3428</td><td>1.2817</td><td>22736 B</td><td>1.00</td>
+</tr><tr><td>&#39;MergeAndOrder without ordering&#39;</td><td>3</td><td>100</td><td>292.9 ns</td><td>194.24 ns</td><td>10.65 ns</td><td>0.006</td><td>0.00</td><td>1</td><td>0.1512</td><td>0.0010</td><td>2536 B</td><td>0.11</td>
+</tr><tr><td>&#39;MergeOrderAndPaginate overfetch (page 1, size 20)&#39;</td><td>3</td><td>100</td><td>50,195.3 ns</td><td>6,534.30 ns</td><td>358.17 ns</td><td>1.027</td><td>0.01</td><td>2</td><td>1.3428</td><td>1.2817</td><td>23047 B</td><td>1.01</td>
+</tr><tr><td>&#39;MergeOrderAndPaginate large page (page 2, size 100)&#39;</td><td>3</td><td>100</td><td>48,462.1 ns</td><td>7,277.88 ns</td><td>398.92 ns</td><td>0.991</td><td>0.01</td><td>2</td><td>1.4038</td><td>1.3428</td><td>23688 B</td><td>1.04</td>
+</tr><tr><td>&#39;MergeAndOrder with descending ordering&#39;</td><td>3</td><td>100</td><td>58,827.0 ns</td><td>10,542.79 ns</td><td>577.89 ns</td><td>1.203</td><td>0.02</td><td>2</td><td>1.3428</td><td>1.2817</td><td>22736 B</td><td>1.00</td>
+</tr><tr><td>&#39;MergeAndOrder with ascending ordering&#39;</td><td>25</td><td>10</td><td>42,226.1 ns</td><td>6,534.16 ns</td><td>358.16 ns</td><td>1.00</td><td>0.00</td><td>2</td><td>1.1597</td><td>1.0986</td><td>19736 B</td><td>1.00</td>
+</tr><tr><td>&#39;MergeAndOrder without ordering&#39;</td><td>25</td><td>10</td><td>885.4 ns</td><td>40.18 ns</td><td>2.20 ns</td><td>0.02</td><td>0.00</td><td>1</td><td>0.1268</td><td>0.0010</td><td>2136 B</td><td>0.11</td>
+</tr><tr><td>&#39;MergeOrderAndPaginate overfetch (page 1, size 20)&#39;</td><td>25</td><td>10</td><td>41,290.4 ns</td><td>3,271.55 ns</td><td>179.32 ns</td><td>0.98</td><td>0.01</td><td>2</td><td>1.1597</td><td>1.0986</td><td>20047 B</td><td>1.02</td>
+</tr><tr><td>&#39;MergeOrderAndPaginate large page (page 2, size 100)&#39;</td><td>25</td><td>10</td><td>43,512.2 ns</td><td>9,987.02 ns</td><td>547.42 ns</td><td>1.03</td><td>0.01</td><td>2</td><td>1.2207</td><td>1.1597</td><td>20688 B</td><td>1.05</td>
+</tr><tr><td>&#39;MergeAndOrder with descending ordering&#39;</td><td>25</td><td>10</td><td>52,030.8 ns</td><td>35,951.57 ns</td><td>1,970.63 ns</td><td>1.23</td><td>0.04</td><td>2</td><td>1.1597</td><td>1.0986</td><td>19736 B</td><td>1.00</td>
+</tr><tr><td>&#39;MergeAndOrder with ascending ordering&#39;</td><td>25</td><td>100</td><td>317,263.5 ns</td><td>59,527.68 ns</td><td>3,262.91 ns</td><td>1.000</td><td>0.00</td><td>2</td><td>8.7891</td><td>4.3945</td><td>154727 B</td><td>1.00</td>
+</tr><tr><td>&#39;MergeAndOrder without ordering&#39;</td><td>25</td><td>100</td><td>1,428.5 ns</td><td>2,160.67 ns</td><td>118.43 ns</td><td>0.005</td><td>0.00</td><td>1</td><td>1.2016</td><td>0.0782</td><td>20136 B</td><td>0.13</td>
+</tr><tr><td>&#39;MergeOrderAndPaginate overfetch (page 1, size 20)&#39;</td><td>25</td><td>100</td><td>336,410.5 ns</td><td>52,659.52 ns</td><td>2,886.45 ns</td><td>1.060</td><td>0.01</td><td>2</td><td>8.7891</td><td>4.3945</td><td>155039 B</td><td>1.00</td>
+</tr><tr><td>&#39;MergeOrderAndPaginate large page (page 2, size 100)&#39;</td><td>25</td><td>100</td><td>310,189.1 ns</td><td>202,512.19 ns</td><td>11,100.38 ns</td><td>0.978</td><td>0.03</td><td>2</td><td>9.2773</td><td>4.3945</td><td>155680 B</td><td>1.01</td>
+</tr><tr><td>&#39;MergeAndOrder with descending ordering&#39;</td><td>25</td><td>100</td><td>507,907.9 ns</td><td>347,846.65 ns</td><td>19,066.65 ns</td><td>1.601</td><td>0.05</td><td>3</td><td>8.7891</td><td>3.9063</td><td>154719 B</td><td>1.00</td>
+</tr></tbody></table>
+</body>
+</html>
