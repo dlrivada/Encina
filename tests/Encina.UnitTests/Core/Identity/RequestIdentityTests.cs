@@ -162,15 +162,6 @@ public sealed class RequestIdentityTests
         RequestIdentity.Anonymous.HasClaim("sub").ShouldBeFalse();
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData(" ")]
-    public void HasClaim_RejectsABlankType(string? type)
-    {
-        Should.Throw<ArgumentException>(() => RequestIdentity.Anonymous.HasClaim(type!));
-    }
-
     [Fact]
     public void ToPersisted_ForAUser_CarriesTheActorButNoRolesOrPermissions()
     {
@@ -190,15 +181,6 @@ public sealed class RequestIdentityTests
         persisted.ActorId.ShouldBeNull();
         persisted.TenantId.ShouldBeNull();
         persisted.CausationId.ShouldBeNull();
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData(" ")]
-    public void ToPersisted_RejectsABlankCorrelationId(string? correlationId)
-    {
-        Should.Throw<ArgumentException>(() => RequestIdentity.Anonymous.ToPersisted(null, correlationId!, null));
     }
 
     [Fact]

@@ -136,10 +136,13 @@ public sealed class BreachDetectionPipelineBehavior<TRequest, TResponse> : IPipe
         var securityEvent = SecurityEventFactory.Create(
             request, attrInfo.EventType, attrInfo.Source, context, _timeProvider);
 
+        // The tenant of the request; an empty tenant counts as none (#5302)
+        var tenantId = string.IsNullOrEmpty(context.TenantId) ? null : context.TenantId;
+
         // Step 5: Run breach detection
         try
         {
-            return await DetectAndEnforceAsync(requestTypeName, securityEvent, result, cancellationToken)
+            return await DetectAndEnforceAsync(requestTypeName, tenantId, securityEvent, result, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -150,6 +153,7 @@ public sealed class BreachDetectionPipelineBehavior<TRequest, TResponse> : IPipe
 
     private async ValueTask<Either<EncinaError, TResponse>> DetectAndEnforceAsync(
         string requestTypeName,
+        string? tenantId,
         SecurityEvent securityEvent,
         Either<EncinaError, TResponse> result,
         CancellationToken cancellationToken)
@@ -173,12 +177,13 @@ public sealed class BreachDetectionPipelineBehavior<TRequest, TResponse> : IPipe
             return result;
         }
 
-        return await EnforceBreachesAsync(requestTypeName, breaches, result, cancellationToken)
+        return await EnforceBreachesAsync(requestTypeName, tenantId, breaches, result, cancellationToken)
             .ConfigureAwait(false);
     }
 
     private async ValueTask<Either<EncinaError, TResponse>> EnforceBreachesAsync(
         string requestTypeName,
+        string? tenantId,
         IReadOnlyList<PotentialBreach> breaches,
         Either<EncinaError, TResponse> result,
         CancellationToken cancellationToken)
@@ -192,7 +197,7 @@ public sealed class BreachDetectionPipelineBehavior<TRequest, TResponse> : IPipe
             requestTypeName, breaches.Count, ruleNames);
 
         // Record each detected breach via the event-sourced service
-        await RecordBreachesAsync(requestTypeName, breaches, cancellationToken).ConfigureAwait(false);
+        await RecordBreachesAsync(requestTypeName, tenantId, breaches, cancellationToken).ConfigureAwait(false);
 
         // Block mode — return error to the caller
         if (_options.EnforcementMode == BreachDetectionEnforcementMode.Block)
@@ -207,6 +212,7 @@ public sealed class BreachDetectionPipelineBehavior<TRequest, TResponse> : IPipe
 
     private async ValueTask RecordBreachesAsync(
         string requestTypeName,
+        string? tenantId,
         IReadOnlyList<PotentialBreach> breaches,
         CancellationToken cancellationToken)
     {
@@ -218,6 +224,7 @@ public sealed class BreachDetectionPipelineBehavior<TRequest, TResponse> : IPipe
                 detectedByRule: breach.DetectionRuleName,
                 estimatedAffectedSubjects: 0,
                 description: $"Auto-detected by pipeline for request '{requestTypeName}'",
+                tenantId: tenantId,
                 cancellationToken: cancellationToken).ConfigureAwait(false);
         }
     }

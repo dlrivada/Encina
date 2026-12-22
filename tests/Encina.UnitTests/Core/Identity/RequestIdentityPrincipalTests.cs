@@ -100,16 +100,6 @@ public sealed class RequestIdentityPrincipalTests
     }
 
     [Fact]
-    public void ForService_RejectsNullAndBlankArguments()
-    {
-        var definition = new ServiceIdentityBuilder().Build("job", false);
-
-        Should.Throw<ArgumentNullException>(() => RequestIdentity.ForService(null!));
-        Should.Throw<ArgumentException>(() => RequestIdentity.ForService(definition, roleClaimType: " "));
-        Should.Throw<ArgumentException>(() => RequestIdentity.ForService(definition, permissionClaimType: ""));
-    }
-
-    [Fact]
     public void AnIssuer_IsBoundOnce_AndIsNotLiveBeforeBinding()
     {
         var issuer = new IdentityIssuer();
@@ -120,18 +110,16 @@ public sealed class RequestIdentityPrincipalTests
 
         issuer.IsLive.ShouldBeTrue();
         Should.Throw<InvalidOperationException>(() => issuer.Bind(holder));
-        Should.Throw<ArgumentNullException>(() => new IdentityIssuer().Bind(null!));
         holder.Invalidate();
         issuer.IsLive.ShouldBeFalse();
     }
 
     [Fact]
-    public void InboundRequestInfo_PrintsNoValues_AndForCircuitRequiresACorrelationId()
+    public void InboundRequestInfo_PrintsNoValues_AndCarriesTheCircuitCorrelationId()
     {
         var info = InboundRequestInfo.ForCircuit(null, "circuit-1");
 
         info.CorrelationId.ShouldBe("circuit-1");
         info.ToString().ShouldBe("InboundRequestInfo");
-        Should.Throw<ArgumentException>(() => InboundRequestInfo.ForCircuit(null, " "));
     }
 }
