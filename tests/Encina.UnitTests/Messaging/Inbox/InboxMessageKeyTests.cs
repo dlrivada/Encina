@@ -39,9 +39,12 @@ public sealed class InboxMessageKeyTests
     public void Create_KnownVector_IsStable()
     {
         // Pins the encoding: a change of the tag, the length prefix or the type name changes every stored key.
-        InboxMessageKey.Create(InboxMessageKey.DefaultTenant, typeof(Plain), "k")
-            .ShouldBe(InboxMessageKey.Create("default", typeof(Plain), "k"));
+        // Vectors computed independently of the code under test (SHA-256 of the documented byte layout).
         InboxMessageKey.DefaultTenant.ShouldBe("default");
+        InboxMessageKey.Create(InboxMessageKey.DefaultTenant, typeof(List<Guid>), "k")
+            .ShouldBe("129f6ba13b8fccffb78c5c278763f3ea0fe6f7207e9bc54785f1025cbeddeb2d");
+        InboxMessageKey.Create("tenant-a", typeof(List<Guid>), "key-1", "user-1")
+            .ShouldBe("cc07866882b737223fa10c44ae955394d23130104db2a33eea671e781692f0ac");
     }
 
     [Fact]

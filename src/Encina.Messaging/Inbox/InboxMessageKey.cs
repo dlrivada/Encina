@@ -21,7 +21,7 @@ namespace Encina.Messaging.Inbox;
 /// absent user segment (no bytes at all) differs from an empty one (a tag and a zero length).
 /// </para>
 /// <para>
-/// The builder is a pure function. It does not decide what a missing tenant means: the caller passes the tenant
+/// The caller bounds the client key (the inputs are not length-capped here). The builder is a pure function. It does not decide what a missing tenant means: the caller passes the tenant
 /// of its context, or <see cref="DefaultTenant"/> when multi-tenancy is off, or refuses the request when
 /// multi-tenancy is on and the tenant is missing.
 /// </para>

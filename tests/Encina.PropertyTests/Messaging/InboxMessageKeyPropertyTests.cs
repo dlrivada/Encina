@@ -87,8 +87,7 @@ public class InboxMessageKeyPropertyTests
     }
 
     /// <summary>
-    /// Invariant: whatever the inputs, a key is 64 lower-case hex characters and does not contain the tenant or
-    /// the user id when they are long enough to be recognised.
+    /// Invariant: whatever the inputs, a key is 64 lower-case hex characters.
     /// </summary>
     [Property(MaxTest = 300)]
     public Property Create_AlwaysReturnsSixtyFourLowerCaseHexCharacters()
