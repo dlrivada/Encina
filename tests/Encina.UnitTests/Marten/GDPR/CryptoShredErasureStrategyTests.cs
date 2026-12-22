@@ -34,6 +34,8 @@ public sealed class CryptoShredErasureStrategyTests
         {
             EntityType = typeof(string),
             EntityId = "user-42",
+            SubjectId = "user-42",
+            Origin = PersonalDataOrigin.EventStore,
             FieldName = "Email",
             Category = PersonalDataCategory.Contact,
             IsErasable = true,
@@ -72,6 +74,8 @@ public sealed class CryptoShredErasureStrategyTests
         {
             EntityType = typeof(string),
             EntityId = "user-42",
+            SubjectId = "user-42",
+            Origin = PersonalDataOrigin.EventStore,
             FieldName = "Email",
             Category = PersonalDataCategory.Contact,
             IsErasable = true,
@@ -95,6 +99,8 @@ public sealed class CryptoShredErasureStrategyTests
         {
             EntityType = typeof(string),
             EntityId = "user-42",
+            SubjectId = "user-42",
+            Origin = PersonalDataOrigin.EventStore,
             FieldName = "Email",
             Category = PersonalDataCategory.Contact,
             IsErasable = true,
@@ -153,6 +159,8 @@ public sealed class CryptoShredErasureStrategyTests
     {
         EntityType = typeof(string),
         EntityId = entityId,
+        SubjectId = entityId,
+        Origin = PersonalDataOrigin.EventStore,
         FieldName = "Email",
         Category = PersonalDataCategory.Contact,
         IsErasable = true,
@@ -168,6 +176,8 @@ public sealed class CryptoShredErasureStrategyTests
         {
             EntityType = typeof(string),
             EntityId = "subject-abc-123",
+            SubjectId = "subject-abc-123",
+            Origin = PersonalDataOrigin.EventStore,
             FieldName = "Name",
             Category = PersonalDataCategory.Other,
             IsErasable = true,

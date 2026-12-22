@@ -141,6 +141,8 @@ public sealed class MartenEventPersonalDataLocator : IPersonalDataLocator
         {
             EntityType = eventType,
             EntityId = subjectId,
+            SubjectId = subjectId,
+            Origin = PersonalDataOrigin.EventStore,
             FieldName = occurrence.Path,
             Category = personalData.Category,
             IsErasable = personalData.Erasable,

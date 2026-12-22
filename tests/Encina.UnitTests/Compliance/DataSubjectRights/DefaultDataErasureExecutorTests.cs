@@ -322,6 +322,60 @@ public class DefaultDataErasureExecutorTests
 
     #endregion
 
+    #region EraseAsync Tests - Refused Locations
+
+    // A locator that returns a location of another subject must not get that subject's data erased (#5405).
+    [Theory]
+    [InlineData("subject-b")]
+    [InlineData("SUBJECT-A")]
+    [InlineData("subject-a ")]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task EraseAsync_LocationOfAnotherOrNoSubject_IsNotErasedAndCountsAsFailed(string locationSubjectId)
+    {
+        SetupLocator("subject-a", [CreateLocation("Email") with { SubjectId = "subject-a" }, CreateLocation("Phone") with { SubjectId = locationSubjectId }]);
+        SetupStrategySuccess();
+
+        var result = await _executor.EraseAsync("subject-a", new ErasureScope { Reason = ErasureReason.ConsentWithdrawn });
+
+        var erasureResult = (ErasureResult)result;
+        erasureResult.FieldsErased.ShouldBe(1);
+        erasureResult.FieldsFailed.ShouldBe(1);
+        await _strategy.DidNotReceive().EraseFieldAsync(Arg.Is<PersonalDataLocation>(l => l.FieldName == "Phone"), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(99)]
+    public async Task EraseAsync_LocationWithUndefinedOrigin_IsNotErasedAndCountsAsFailed(int origin)
+    {
+        SetupLocator("subject-1", [CreateLocation("Email") with { Origin = (PersonalDataOrigin)origin }]);
+        SetupStrategySuccess();
+
+        var result = await _executor.EraseAsync("subject-1", new ErasureScope { Reason = ErasureReason.ConsentWithdrawn });
+
+        var erasureResult = (ErasureResult)result;
+        erasureResult.FieldsErased.ShouldBe(0);
+        erasureResult.FieldsFailed.ShouldBe(1);
+        await _strategy.DidNotReceive().EraseFieldAsync(Arg.Any<PersonalDataLocation>(), Arg.Any<CancellationToken>());
+    }
+
+    // A refused location is a failure even when the field would otherwise be retained.
+    [Fact]
+    public async Task EraseAsync_RefusedRetainedLocation_CountsAsFailedNotRetained()
+    {
+        SetupLocator("subject-a", [CreateLocation("TaxId", hasLegalRetention: true) with { SubjectId = "subject-b" }]);
+
+        var result = await _executor.EraseAsync("subject-a", new ErasureScope { Reason = ErasureReason.ConsentWithdrawn });
+
+        var erasureResult = (ErasureResult)result;
+        erasureResult.FieldsFailed.ShouldBe(1);
+        erasureResult.FieldsRetained.ShouldBe(0);
+        erasureResult.RetentionReasons.ShouldBeEmpty();
+    }
+
+    #endregion
+
     #region Helpers
 
     private void SetupLocator(string subjectId, List<PersonalDataLocation> locations)
@@ -347,6 +401,8 @@ public class DefaultDataErasureExecutorTests
         {
             EntityType = typeof(object),
             EntityId = "entity-001",
+            SubjectId = "subject-1",
+            Origin = PersonalDataOrigin.ApplicationStore,
             FieldName = fieldName,
             Category = category,
             IsErasable = isErasable,

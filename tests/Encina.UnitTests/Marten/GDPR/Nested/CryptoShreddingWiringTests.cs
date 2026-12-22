@@ -124,14 +124,10 @@ public sealed class CryptoShreddingWiringTests
     [Fact]
     public async Task Router_MartenLocationsReachCryptoShredding_OthersReachTheInnerStrategy()
     {
-        var keys = Substitute.For<ISubjectKeyProvider>();
-        keys.DeleteSubjectKeysAsync(Subject, Arg.Any<CancellationToken>())
-            .Returns(Right<EncinaError, CryptoShreddingResult>(new CryptoShreddingResult { SubjectId = Subject, KeysDeleted = 1, FieldsAffected = 0, ShreddedAtUtc = DateTimeOffset.UnixEpoch }));
+        var keys = Keys();
         var inner = new ApplicationErasureStrategy();
-        var router = new CryptoShredRoutingErasureStrategy(
-            new CryptoShredErasureStrategy(keys, NullLogger<CryptoShredErasureStrategy>.Instance), [inner]);
-        var marten = Location();
-        CryptoShredRoutingErasureStrategy.MarkMartenLocation(marten);
+        var router = Router(keys, inner);
+        var marten = Location(origin: PersonalDataOrigin.EventStore);
         var other = Location();
 
         (await router.EraseFieldAsync(marten)).IsRight.ShouldBeTrue();
@@ -141,27 +137,64 @@ public sealed class CryptoShreddingWiringTests
         inner.Received.ShouldBe([other]);
     }
 
-    [Fact]
-    public async Task Router_CopiedMartenLocationWithoutTheMarker_IsStillCryptoShredded()
+    // The origin decides, not the entity type: a row of a table that stores a crypto-shredded type, and a copy of
+    // a Marten location that was re-pointed at such a table, go to the application's own strategy (#5405).
+    [Theory]
+    [InlineData(typeof(NestedEvent))]
+    [InlineData(typeof(TopLevelOwner))]
+    public async Task Router_ApplicationStoreLocationOfACryptoShreddedType_ReachesTheInnerStrategy(Type entityType)
     {
-        var keys = Substitute.For<ISubjectKeyProvider>();
-        keys.DeleteSubjectKeysAsync(Subject, Arg.Any<CancellationToken>())
-            .Returns(Right<EncinaError, CryptoShreddingResult>(new CryptoShreddingResult { SubjectId = Subject, KeysDeleted = 1, FieldsAffected = 0, ShreddedAtUtc = DateTimeOffset.UnixEpoch }));
+        var keys = Keys();
         var inner = new ApplicationErasureStrategy();
-        var router = new CryptoShredRoutingErasureStrategy(
-            new CryptoShredErasureStrategy(keys, NullLogger<CryptoShredErasureStrategy>.Instance), [inner]);
-        var original = Location(typeof(NestedEvent));
-        CryptoShredRoutingErasureStrategy.MarkMartenLocation(original);
-        var clone = original with { FieldName = original.FieldName };
+        var router = Router(keys, inner);
+        var copy = Location(entityType, PersonalDataOrigin.EventStore) with { Origin = PersonalDataOrigin.ApplicationStore };
 
-        ReferenceEquals(clone, original).ShouldBeFalse();
-        CryptoShredRoutingErasureStrategy.IsMartenLocation(clone).ShouldBeFalse();
-        (await router.EraseFieldAsync(clone)).IsRight.ShouldBeTrue();
+        (await router.EraseFieldAsync(copy)).IsRight.ShouldBeTrue();
+
+        inner.Received.ShouldBe([copy]);
+        await keys.DidNotReceive().DeleteSubjectKeysAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    // A copy keeps the data that routes it, so it is still crypto-shredded.
+    [Fact]
+    public async Task Router_CopiedEventStoreLocation_IsStillCryptoShredded()
+    {
+        var keys = Keys();
+        var inner = new ApplicationErasureStrategy();
+        var copy = Location(origin: PersonalDataOrigin.EventStore) with { FieldName = "Email" };
+
+        (await Router(keys, inner).EraseFieldAsync(copy)).IsRight.ShouldBeTrue();
 
         await keys.Received(1).DeleteSubjectKeysAsync(Subject, Arg.Any<CancellationToken>());
         inner.Received.ShouldBeEmpty();
-        CryptoShredRoutingErasureStrategy.Route(Location(typeof(TopLevelOwner))).ShouldBe(CryptoShredRoutingErasureStrategy.ErasureRoute.CryptoShredding);
-        CryptoShredRoutingErasureStrategy.Route(Location()).ShouldBe(CryptoShredRoutingErasureStrategy.ErasureRoute.Inner);
+    }
+
+    [Fact]
+    public async Task Router_DestroysTheKeysOfTheSubject_NotOfTheEntityId()
+    {
+        var keys = Keys();
+        var location = Location(origin: PersonalDataOrigin.EventStore) with { EntityId = "row-7" };
+
+        (await Router(keys, new ApplicationErasureStrategy()).EraseFieldAsync(location)).IsRight.ShouldBeTrue();
+
+        await keys.Received(1).DeleteSubjectKeysAsync(Subject, Arg.Any<CancellationToken>());
+        await keys.DidNotReceive().DeleteSubjectKeysAsync("row-7", Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(99)]
+    public async Task Router_UndefinedOrigin_FailsWithoutErasing(int origin)
+    {
+        var keys = Keys();
+        var inner = new ApplicationErasureStrategy();
+
+        var result = await Router(keys, inner).EraseFieldAsync(Location(origin: (PersonalDataOrigin)origin));
+
+        result.IsLeft.ShouldBeTrue();
+        result.IfLeft(e => e.GetCode().IfNone(string.Empty).ShouldBe("dsr.location_origin_unknown"));
+        inner.Received.ShouldBeEmpty();
+        await keys.DidNotReceive().DeleteSubjectKeysAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     // The topology of AddEncinaDataSubjectRights plus AddEncinaMartenGdpr with no application strategy (#5216):
@@ -175,8 +208,7 @@ public sealed class CryptoShreddingWiringTests
         var router = new CryptoShredRoutingErasureStrategy(
             new CryptoShredErasureStrategy(keys, NullLogger<CryptoShredErasureStrategy>.Instance),
             [new HardDeleteErasureStrategy(NullLogger<HardDeleteErasureStrategy>.Instance)]);
-        var marten = Location();
-        CryptoShredRoutingErasureStrategy.MarkMartenLocation(marten);
+        var marten = Location(origin: PersonalDataOrigin.EventStore);
         var relational = Location() with { FieldName = "Phone" };
         var locator = Substitute.For<IPersonalDataLocator>();
         locator.LocateAllDataAsync(Subject, Arg.Any<CancellationToken>())
@@ -315,7 +347,9 @@ public sealed class CryptoShreddingWiringTests
         patient.Single().EntityId.ShouldBe(Subject);
         therapist.Single().FieldName.ShouldBe("Therapist.Email");
         therapist.Single().CurrentValue.ShouldBe("t@example.com");
-        CryptoShredRoutingErasureStrategy.IsMartenLocation(therapist.Single()).ShouldBeTrue();
+        therapist.Single().SubjectId.ShouldBe("therapist");
+        therapist.Single().Origin.ShouldBe(PersonalDataOrigin.EventStore);
+        patient.Single().SubjectId.ShouldBe(Subject);
     }
 
     [Fact]
@@ -349,10 +383,24 @@ public sealed class CryptoShreddingWiringTests
         logger.Collector.GetSnapshot().ShouldAllBe(r => !r.Message.Contains(Subject));
     }
 
-    private static PersonalDataLocation Location(Type? entityType = null) => new()
+    private static ISubjectKeyProvider Keys()
+    {
+        var keys = Substitute.For<ISubjectKeyProvider>();
+        keys.DeleteSubjectKeysAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(call => Right<EncinaError, CryptoShreddingResult>(new CryptoShreddingResult { SubjectId = call.Arg<string>(), KeysDeleted = 1, FieldsAffected = 0, ShreddedAtUtc = DateTimeOffset.UnixEpoch }));
+        return keys;
+    }
+
+    private static CryptoShredRoutingErasureStrategy Router(ISubjectKeyProvider keys, IDataErasureStrategy inner) =>
+        new(new CryptoShredErasureStrategy(keys, NullLogger<CryptoShredErasureStrategy>.Instance), [inner]);
+
+    private static PersonalDataLocation Location(
+        Type? entityType = null, PersonalDataOrigin origin = PersonalDataOrigin.ApplicationStore) => new()
     {
         EntityType = entityType ?? typeof(NoPiiEvent),
         EntityId = Subject,
+        SubjectId = Subject,
+        Origin = origin,
         FieldName = "Email",
         Category = PersonalDataCategory.Contact,
         IsErasable = true,

@@ -11,6 +11,10 @@ namespace Encina.Compliance.DataSubjectRights;
 /// the correct data.
 /// </para>
 /// <para>
+/// <see cref="SubjectId"/> and <see cref="Origin"/> say whose data it is and which store holds it. Erasure uses
+/// them, not <see cref="EntityId"/> or <see cref="EntityType"/>, to decide what to destroy and how.
+/// </para>
+/// <para>
 /// The <see cref="IsErasable"/>, <see cref="IsPortable"/>, and <see cref="HasLegalRetention"/>
 /// flags determine which DSR operations can be performed on this data field.
 /// </para>
@@ -28,6 +32,21 @@ public sealed record PersonalDataLocation
     /// </summary>
     /// <example>"customer-123", "order-456"</example>
     public required string EntityId { get; init; }
+
+    /// <summary>
+    /// The identifier of the data subject whose data this is, the one the locator was asked for.
+    /// </summary>
+    /// <remarks>
+    /// The erasure executor refuses a location whose value is not ordinal-equal to the requested subject.
+    /// Crypto-shredding destroys the keys of this subject, never of <see cref="EntityId"/>. It is personal data:
+    /// it never goes to logs, activity tags or health results.
+    /// </remarks>
+    public required string SubjectId { get; init; }
+
+    /// <summary>
+    /// The kind of store the data lives in, which decides how it is erased.
+    /// </summary>
+    public required PersonalDataOrigin Origin { get; init; }
 
     /// <summary>
     /// The name of the property or field containing the personal data.

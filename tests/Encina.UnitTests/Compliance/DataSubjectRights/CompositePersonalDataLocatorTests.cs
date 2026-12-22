@@ -22,6 +22,8 @@ public class CompositePersonalDataLocatorTests
     {
         EntityType = typeof(object),
         EntityId = entityId,
+        SubjectId = "subject-1",
+        Origin = PersonalDataOrigin.ApplicationStore,
         FieldName = fieldName,
         Category = PersonalDataCategory.Identity,
         IsErasable = true,

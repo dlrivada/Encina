@@ -108,6 +108,8 @@ public sealed class IDataErasureStrategyContractTests : IDisposable
         {
             EntityType = typeof(string),
             EntityId = "user-1",
+            SubjectId = "user-1",
+            Origin = PersonalDataOrigin.EventStore,
             FieldName = "Email",
             Category = PersonalDataCategory.Contact,
             IsErasable = true,
@@ -138,6 +140,8 @@ public sealed class IDataErasureStrategyContractTests : IDisposable
         {
             EntityType = typeof(string),
             EntityId = "user-2",
+            SubjectId = "user-2",
+            Origin = PersonalDataOrigin.EventStore,
             FieldName = "Email",
             Category = PersonalDataCategory.Contact,
             IsErasable = true,
@@ -168,6 +172,8 @@ public sealed class IDataErasureStrategyContractTests : IDisposable
         {
             EntityType = typeof(string),
             EntityId = "subject-abc",
+            SubjectId = "subject-abc",
+            Origin = PersonalDataOrigin.EventStore,
             FieldName = "Name",
             Category = PersonalDataCategory.Other,
             IsErasable = true,
