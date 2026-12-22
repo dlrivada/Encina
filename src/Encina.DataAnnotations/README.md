@@ -264,13 +264,13 @@ The centralized `Encina.Validation.ValidationPipelineBehavior<TRequest, TRespons
 ### What Is Validated
 
 - **The whole graph**: nested objects, collection elements and dictionary values are validated, and `IValidatableObject` runs on nested objects too. Only public readable instance properties are followed; indexers are skipped. Complex dictionary keys are not validated, only values (LanguageExt `Map` and `HashMap` are the exception, see **Tuples**).
-- **Wrapped values**: a `KeyValuePair` or `DictionaryEntry` (its value), a LanguageExt `Option`, `Either` or `Validation` (the value it holds) and a `Lazy<T>` that was already created are validated through their content and add no path segment. A `Lazy<T>` not yet created is not evaluated. `Task<T>` results are not read.
+- **Wrapped values**: a `KeyValuePair` or `DictionaryEntry` (its value), a LanguageExt `Option`, `Either` or `Validation<TFail, TSuccess>` (the value it holds) and a `Lazy<T>` that was already created are validated through their content and add no path segment. A `Lazy<T>` not yet created is not evaluated. `Task<T>` results are not read.
 - **Memory blocks**: `Memory<T>` and `ReadOnlyMemory<T>` are validated element by element, unless the elements are simple values.
 - **Collections of simple values**: a collection whose element type cannot carry rules (strings, enums, primitives and other .NET value types except tuples, key/value pairs, memory blocks and value types that are themselves collections, as in `byte[]`) is not enumerated.
 - **Tuples**: the items of a `Tuple` or `ValueTuple` are validated like collection elements, with the item position in the member path (`Value[1].Quantity`). LanguageExt `Map` and `HashMap` enumerate their entries as tuples, so a value has a path such as `Value[0][1].Quantity`.
 - **LanguageExt and Newtonsoft collections**: below the request, a collection such as `Seq<T>` is validated through its elements only; its own properties are not inspected.
 - **`IValidatableObject` order**: `Validate` runs only when the object's property, type and constructor-parameter rules all pass.
-- **Positional records**: attributes on constructor parameters apply to the property of the same name. They are also read from the constructors of base types, including protected ones (for example `abstract record Person([Required] string Email)`):
+- **Positional records**: attributes on constructor parameters apply to the property of the same name. They are also read from the public and protected constructors of base types (for example `abstract record Person([Required] string Email)`):
 
   ```csharp
   public record CreateUser([Required][EmailAddress] string Email) : ICommand<UserId>;
