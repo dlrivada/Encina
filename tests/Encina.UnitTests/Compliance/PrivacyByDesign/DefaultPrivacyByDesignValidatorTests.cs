@@ -412,12 +412,13 @@ public class DefaultPrivacyByDesignValidatorTests
         // Act
         var result = await sut.ValidateAsync(new OrderCommand { ProductId = "P1", ReferralSource = "google" });
 
-        // Assert: the validation still fails, but the defaults check ran and the collected violation is logged (8910).
+        // Assert: the validation still fails, but the defaults check ran and the collected violation is logged at Warning (8918),
+        // so an operator running at Information still learns about it.
         result.IsLeft.ShouldBeTrue();
         await _analyzer.Received(1).InspectDefaultsAsync(Arg.Any<OrderCommand>(), Arg.Any<CancellationToken>());
-        var completed = logger.Collector.GetSnapshot().Single(r => r.Id.Id == 8910);
-        completed.Message.ShouldContain("IsCompliant=False");
-        completed.Message.ShouldContain("ViolationCount=1");
+        var collected = logger.Collector.GetSnapshot().Single(r => r.Id.Id == 8918);
+        collected.Level.ShouldBe(LogLevel.Warning);
+        collected.Message.ShouldContain("ViolationCount=1");
     }
 
     [Fact]
