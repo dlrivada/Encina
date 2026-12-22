@@ -10,6 +10,7 @@ using Encina.Diagnostics;
 using LanguageExt;
 
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 using static LanguageExt.Prelude;
 
@@ -44,6 +45,7 @@ internal sealed class DefaultPrivacyByDesignValidator : IPrivacyByDesignValidato
     private readonly IPurposeRegistry _purposeRegistry;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<DefaultPrivacyByDesignValidator> _logger;
+    private readonly bool _allowAttributeFallback;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DefaultPrivacyByDesignValidator"/> class.
@@ -52,11 +54,15 @@ internal sealed class DefaultPrivacyByDesignValidator : IPrivacyByDesignValidato
     /// <param name="purposeRegistry">The purpose registry for purpose definition lookup.</param>
     /// <param name="timeProvider">Time provider for deterministic timestamps.</param>
     /// <param name="logger">Logger for diagnostic output.</param>
+    /// <param name="options">
+    /// Privacy by Design options; when <see langword="null"/> the defaults apply (an unregistered purpose fails).
+    /// </param>
     public DefaultPrivacyByDesignValidator(
         IDataMinimizationAnalyzer analyzer,
         IPurposeRegistry purposeRegistry,
         TimeProvider timeProvider,
-        ILogger<DefaultPrivacyByDesignValidator> logger)
+        ILogger<DefaultPrivacyByDesignValidator> logger,
+        IOptions<PrivacyByDesignOptions>? options = null)
     {
         ArgumentNullException.ThrowIfNull(analyzer);
         ArgumentNullException.ThrowIfNull(purposeRegistry);
@@ -67,6 +73,7 @@ internal sealed class DefaultPrivacyByDesignValidator : IPrivacyByDesignValidato
         _purposeRegistry = purposeRegistry;
         _timeProvider = timeProvider;
         _logger = logger;
+        _allowAttributeFallback = options?.Value.AllowUnregisteredPurposeAttributeFallback ?? false;
     }
 
     /// <inheritdoc />

@@ -502,6 +502,62 @@ public class DataMinimizationPipelineBehaviorTests
         nextStepCalled.ShouldBeFalse();
     }
 
+    [Theory]
+    [InlineData(PrivacyByDesignEnforcementMode.Block, false)]
+    [InlineData(PrivacyByDesignEnforcementMode.Warn, true)]
+    public async Task Handle_UnregisteredPurpose_DeniesInBlockModeAndWarnsInWarnMode(
+        PrivacyByDesignEnforcementMode mode, bool expectNextStepCalled)
+    {
+        // Real validator over an empty registry: the purpose is not registered.
+        var analyzer = Substitute.For<IDataMinimizationAnalyzer>();
+        analyzer.AnalyzeAsync(Arg.Any<TestPbDRequest>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(Right<EncinaError, MinimizationReport>(new MinimizationReport
+            {
+                RequestTypeName = "TestPbDRequest",
+                NecessaryFields = [],
+                UnnecessaryFields = [],
+                MinimizationScore = 1.0,
+                Recommendations = [],
+                AnalyzedAtUtc = _timeProvider.GetUtcNow(),
+            })));
+        analyzer.InspectDefaultsAsync(Arg.Any<TestPbDRequest>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(Right<EncinaError, IReadOnlyList<DefaultPrivacyFieldInfo>>(
+                System.Array.Empty<DefaultPrivacyFieldInfo>())));
+        var registry = Substitute.For<IPurposeRegistry>();
+        registry.GetPurposeAsync("Order Processing", Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(Right<EncinaError, Option<PurposeDefinition>>(
+                Option<PurposeDefinition>.None)));
+        var validator = new DefaultPrivacyByDesignValidator(
+            analyzer,
+            registry,
+            _timeProvider,
+            NullLogger<DefaultPrivacyByDesignValidator>.Instance);
+        var sut = new DataMinimizationPipelineBehavior<TestPbDRequest, string>(
+            validator,
+            Options.Create(new PrivacyByDesignOptions { EnforcementMode = mode }),
+            _timeProvider,
+            NullLogger<DataMinimizationPipelineBehavior<TestPbDRequest, string>>.Instance,
+            _serviceProvider);
+        var nextStepCalled = false;
+
+        var result = await sut.Handle(
+            new TestPbDRequest(),
+            _context,
+            () =>
+            {
+                nextStepCalled = true;
+                return ValueTask.FromResult<Either<EncinaError, string>>("handler-result");
+            },
+            CancellationToken.None);
+
+        nextStepCalled.ShouldBe(expectNextStepCalled);
+        result.IsLeft.ShouldBe(!expectNextStepCalled);
+        if (!expectNextStepCalled)
+        {
+            ((EncinaError)result).GetEncinaCode().ShouldBe(PrivacyByDesignErrors.PurposeNotFoundCode);
+        }
+    }
+
     #endregion
 
     #region Violation Precedence Tests

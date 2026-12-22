@@ -3,7 +3,10 @@
 using Encina.Compliance.PrivacyByDesign;
 using Encina.Compliance.PrivacyByDesign.Model;
 using LanguageExt;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging.Testing;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
@@ -175,7 +178,15 @@ public class DefaultPrivacyByDesignValidatorTests
 
         _purposeRegistry.GetPurposeAsync("Order Processing", "sales-module", Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult(Right<EncinaError, Option<PurposeDefinition>>(
-                Option<PurposeDefinition>.None)));
+                Some(new PurposeDefinition
+                {
+                    PurposeId = "test-id",
+                    Name = "Order Processing",
+                    Description = "Test",
+                    LegalBasis = "Contract",
+                    AllowedFields = ["ProductId", "Quantity"],
+                    CreatedAtUtc = _timeProvider.GetUtcNow(),
+                }))));
 
         // Act
         var result = await _sut.ValidateAsync(request, moduleId: "sales-module");
@@ -221,10 +232,7 @@ public class DefaultPrivacyByDesignValidatorTests
         var request = new OrderCommand { ProductId = "P1" };
         SetupAnalyzerReturnsCompliantReport();
         SetupAnalyzerReturnsEmptyDefaults();
-
-        _purposeRegistry.GetPurposeAsync("Order Processing", Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns(ValueTask.FromResult(Right<EncinaError, Option<PurposeDefinition>>(
-                Option<PurposeDefinition>.None)));
+        SetupRegistryReturnsAllFieldsAllowed();
 
         // Act
         var result = await _sut.ValidateAsync(request);
@@ -246,10 +254,7 @@ public class DefaultPrivacyByDesignValidatorTests
         var request = new OrderCommand { ProductId = "P1" };
         SetupAnalyzerReturnsCompliantReport();
         SetupAnalyzerReturnsEmptyDefaults();
-
-        _purposeRegistry.GetPurposeAsync("Order Processing", Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns(ValueTask.FromResult(Right<EncinaError, Option<PurposeDefinition>>(
-                Option<PurposeDefinition>.None)));
+        SetupRegistryReturnsAllFieldsAllowed();
 
         // Act
         var result = await _sut.ValidateAsync(request);
@@ -330,32 +335,117 @@ public class DefaultPrivacyByDesignValidatorTests
 
     #endregion
 
-    #region ValidatePurposeLimitationAsync — Without Registered Purpose (Attribute Fallback)
+    #region ValidatePurposeLimitationAsync — Without Registered Purpose
 
     [Fact]
-    public async Task ValidatePurposeLimitationAsync_WithoutRegisteredPurpose_ShouldFallbackToAttributeValidation()
+    public async Task ValidatePurposeLimitationAsync_WithoutRegisteredPurpose_ReturnsPurposeNotFoundWhateverTheAttributesSay()
     {
-        // Arrange
-        var request = new OrderCommand
-        {
-            ProductId = "P1",
-            CampaignCode = "CAMP-1",
-        };
-
-        _purposeRegistry.GetPurposeAsync("Order Processing", Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns(ValueTask.FromResult(Right<EncinaError, Option<PurposeDefinition>>(
-                Option<PurposeDefinition>.None)));
+        // Arrange: no field violates its attribute, so the old attribute fallback would have returned Right(valid).
+        var request = new OrderCommand { ProductId = "P1" };
+        SetupRegistryReturnsNone();
 
         // Act
         var result = await _sut.ValidatePurposeLimitationAsync(request, "Order Processing");
 
         // Assert
+        result.IsLeft.ShouldBeTrue();
+        ((EncinaError)result).GetEncinaCode().ShouldBe(PrivacyByDesignErrors.PurposeNotFoundCode);
+    }
+
+    [Fact]
+    public async Task ValidatePurposeLimitationAsync_WithoutRegisteredPurpose_LogsTheCodeNotThePurpose()
+    {
+        // Arrange
+        var logger = new FakeLogger<DefaultPrivacyByDesignValidator>();
+        var sut = CreateSut(logger, new PrivacyByDesignOptions());
+        SetupRegistryReturnsNone();
+
+        // Act
+        await sut.ValidatePurposeLimitationAsync(new OrderCommand { ProductId = "P1" }, "Order Processing");
+
+        // Assert
+        var record = logger.Collector.GetSnapshot().ShouldHaveSingleItem();
+        record.Level.ShouldBe(LogLevel.Warning);
+        record.Message.ShouldContain(PrivacyByDesignErrors.PurposeNotFoundCode);
+        record.Message.ShouldNotContain("Order Processing");
+    }
+
+    [Fact]
+    public async Task ValidateAsync_UnregisteredDeclaredPurpose_ReturnsLeftAndNeverARightResult()
+    {
+        // Arrange
+        var request = new OrderCommand { ProductId = "P1", Quantity = 1 };
+        SetupAnalyzerReturnsCompliantReport();
+        SetupAnalyzerReturnsEmptyDefaults();
+        SetupRegistryReturnsNone();
+
+        // Act
+        var result = await _sut.ValidateAsync(request);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        ((EncinaError)result).GetEncinaCode().ShouldBe(PrivacyByDesignErrors.PurposeNotFoundCode);
+    }
+
+    [Fact]
+    public async Task ValidatePurposeLimitationAsync_WithoutRegisteredPurposeAndExplicitOptOut_FallsBackToAttributesAndLogsIt()
+    {
+        // Arrange
+        var logger = new FakeLogger<DefaultPrivacyByDesignValidator>();
+        var sut = CreateSut(logger, new PrivacyByDesignOptions { AllowUnregisteredPurposeAttributeFallback = true });
+        var request = new OrderCommand { ProductId = "P1", CampaignCode = "CAMP-1" };
+        SetupRegistryReturnsNone();
+
+        // Act
+        var result = await sut.ValidatePurposeLimitationAsync(request, "Order Processing");
+
+        // Assert: CampaignCode has [PurposeLimitation("Marketing")], which differs from the declared purpose.
         result.IsRight.ShouldBeTrue();
         var purposeResult = (PurposeValidationResult)result;
-        // CampaignCode has [PurposeLimitation("Marketing")] which != "Order Processing"
-        // and it has a non-null value, so it is a violating field.
         purposeResult.ViolatingFields.ShouldContain("CampaignCode");
         purposeResult.IsValid.ShouldBeFalse();
+
+        var record = logger.Collector.GetSnapshot().ShouldHaveSingleItem();
+        record.Level.ShouldBe(LogLevel.Warning);
+        record.Message.ShouldContain(PrivacyByDesignErrors.PurposeNotFoundCode);
+        record.Message.ShouldNotContain("Order Processing");
+    }
+
+    [Fact]
+    public async Task ValidatePurposeLimitationAsync_RegistryLookupFailsWithExplicitOptOut_StillReturnsLeft()
+    {
+        // Arrange
+        var sut = CreateSut(
+            NullLogger<DefaultPrivacyByDesignValidator>.Instance,
+            new PrivacyByDesignOptions { AllowUnregisteredPurposeAttributeFallback = true });
+        _purposeRegistry.GetPurposeAsync("Order Processing", Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(Left<EncinaError, Option<PurposeDefinition>>(
+                EncinaErrors.Create("test.lookup_failed", "lookup failed"))));
+
+        // Act
+        var result = await sut.ValidatePurposeLimitationAsync(new OrderCommand { ProductId = "P1" }, "Order Processing");
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        ((EncinaError)result).GetEncinaCode().ShouldBe("test.lookup_failed");
+    }
+
+    [Fact]
+    public async Task ValidatePurposeLimitationAsync_RegisteredPurposeWithExplicitOptOut_UsesTheRegistryAndLogsNothing()
+    {
+        // Arrange
+        var logger = new FakeLogger<DefaultPrivacyByDesignValidator>();
+        var sut = CreateSut(logger, new PrivacyByDesignOptions { AllowUnregisteredPurposeAttributeFallback = true });
+        SetupRegistryReturnsAllFieldsAllowed();
+
+        // Act
+        var result = await sut.ValidatePurposeLimitationAsync(
+            new OrderCommand { ProductId = "P1", CampaignCode = "CAMP-1" }, "Order Processing");
+
+        // Assert
+        result.IsRight.ShouldBeTrue();
+        ((PurposeValidationResult)result).IsValid.ShouldBeTrue();
+        logger.Collector.GetSnapshot().ShouldBeEmpty();
     }
 
     #endregion
@@ -563,6 +653,29 @@ public class DefaultPrivacyByDesignValidatorTests
                 AnalyzedAtUtc = _timeProvider.GetUtcNow(),
             })));
     }
+
+    private DefaultPrivacyByDesignValidator CreateSut(
+        Microsoft.Extensions.Logging.ILogger<DefaultPrivacyByDesignValidator> logger,
+        PrivacyByDesignOptions options) =>
+        new(_analyzer, _purposeRegistry, _timeProvider, logger, Options.Create(options));
+
+    private void SetupRegistryReturnsNone() =>
+        _purposeRegistry.GetPurposeAsync("Order Processing", Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(Right<EncinaError, Option<PurposeDefinition>>(
+                Option<PurposeDefinition>.None)));
+
+    private void SetupRegistryReturnsAllFieldsAllowed() =>
+        _purposeRegistry.GetPurposeAsync("Order Processing", Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(Right<EncinaError, Option<PurposeDefinition>>(
+                Some(new PurposeDefinition
+                {
+                    PurposeId = "test-id",
+                    Name = "Order Processing",
+                    Description = "Test",
+                    LegalBasis = "Contract",
+                    AllowedFields = ["ProductId", "Quantity", "ReferralSource", "CampaignCode", "ShareData"],
+                    CreatedAtUtc = _timeProvider.GetUtcNow(),
+                }))));
 
     private void SetupRegistryReturnsLeft() =>
         _purposeRegistry.GetPurposeAsync("Order Processing", Arg.Any<string?>(), Arg.Any<CancellationToken>())

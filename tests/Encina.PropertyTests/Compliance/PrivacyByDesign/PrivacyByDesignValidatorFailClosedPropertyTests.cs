@@ -41,6 +41,44 @@ public class PrivacyByDesignValidatorFailClosedPropertyTests
             return result.IsRight == (mask == 0);
         });
 
+    /// <summary>
+    /// Invariant: a declared purpose that is not in the registry is never reported as a result,
+    /// whatever the request carries.
+    /// </summary>
+    [Property(MaxTest = 20)]
+    public bool Validate_UnregisteredPurpose_IsAlwaysLeft(string? productId)
+    {
+        var sut = new DefaultPrivacyByDesignValidator(
+            new StubAnalyzer(analysisFails: false, defaultsFail: false),
+            new EmptyRegistry(),
+            TimeProvider.System,
+            NullLogger<DefaultPrivacyByDesignValidator>.Instance);
+
+        var result = sut.ValidateAsync(new OrderRequest(productId)).AsTask().GetAwaiter().GetResult();
+
+        return result.IsLeft
+            && ((EncinaError)result).GetCode().IfNone(string.Empty) == PrivacyByDesignErrors.PurposeNotFoundCode;
+    }
+
+    private sealed class EmptyRegistry : IPurposeRegistry
+    {
+        public ValueTask<Either<EncinaError, Option<PurposeDefinition>>> GetPurposeAsync(
+            string purposeName, string? moduleId = null, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Right<EncinaError, Option<PurposeDefinition>>(Option<PurposeDefinition>.None));
+
+        public ValueTask<Either<EncinaError, IReadOnlyList<PurposeDefinition>>> GetAllPurposesAsync(
+            string? moduleId = null, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public ValueTask<Either<EncinaError, Unit>> RegisterPurposeAsync(
+            PurposeDefinition purpose, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public ValueTask<Either<EncinaError, Unit>> RemovePurposeAsync(
+            string purposeId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+    }
+
     [EnforceDataMinimization(Purpose = "Order Processing")]
     private sealed record OrderRequest(string? ProductId);
 
@@ -77,7 +115,15 @@ public class PrivacyByDesignValidatorFailClosedPropertyTests
             string purposeName, string? moduleId = null, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult(lookupFails
                 ? Left<EncinaError, Option<PurposeDefinition>>(Failure())
-                : Right<EncinaError, Option<PurposeDefinition>>(Option<PurposeDefinition>.None));
+                : Right<EncinaError, Option<PurposeDefinition>>(Some(new PurposeDefinition
+                {
+                    PurposeId = "p-1",
+                    Name = purposeName,
+                    Description = "Test",
+                    LegalBasis = "Contract",
+                    AllowedFields = ["ProductId"],
+                    CreatedAtUtc = TimeProvider.System.GetUtcNow(),
+                })));
 
         public ValueTask<Either<EncinaError, IReadOnlyList<PurposeDefinition>>> GetAllPurposesAsync(
             string? moduleId = null, CancellationToken cancellationToken = default) =>
