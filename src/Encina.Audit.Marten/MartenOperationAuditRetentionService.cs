@@ -62,7 +62,7 @@ internal sealed class MartenOperationAuditRetentionService : BackgroundService
             _options.PurgeIntervalHours,
             retentionDays);
 
-        using var timer = new PeriodicTimer(TimeSpan.FromHours(_options.PurgeIntervalHours));
+        using var timer = new PeriodicTimer(TimeSpan.FromHours(_options.PurgeIntervalHours), _timeProvider);
 
         while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
         {
