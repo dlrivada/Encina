@@ -216,6 +216,25 @@ public class DataResidencyAutoRegistrationHostedServiceTests
     }
 
     [Fact]
+    public async Task StartAsync_WithFluentPolicyForAConflictedCategory_ShouldNotSeedIt()
+    {
+        // Arrange
+        var policyService = CreateSeedingPolicyService();
+        var fluentDescriptor = new DataResidencyFluentPolicyDescriptor(
+            [new DataResidencyFluentPolicyEntry("seed-conflict-shared", [RegionRegistry.DE], true, [])]);
+        var sut = CreateAttributeScanningService(policyService, fluentDescriptor: fluentDescriptor);
+
+        // Act
+        await sut.StartAsync(CancellationToken.None);
+
+        // Assert: the fluent merge must not seed a category the scan left unseeded
+        await policyService.DidNotReceive().CreatePolicyAsync(
+            "seed-conflict-shared", Arg.Any<IReadOnlyList<string>>(),
+            Arg.Any<bool>(), Arg.Any<IReadOnlyList<TransferLegalBasis>>(),
+            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task StartAsync_WithDerivedTypeThatChangesTheRegionsAndInheritsTheCategory_ShouldNotSeedIt()
     {
         // Arrange
@@ -264,12 +283,14 @@ public class DataResidencyAutoRegistrationHostedServiceTests
 
     private static DataResidencyAutoRegistrationHostedService CreateAttributeScanningService(
         IResidencyPolicyService policyService,
-        ILogger<DataResidencyAutoRegistrationHostedService>? logger = null) =>
+        ILogger<DataResidencyAutoRegistrationHostedService>? logger = null,
+        DataResidencyFluentPolicyDescriptor? fluentDescriptor = null) =>
         new(
             new DataResidencyAutoRegistrationDescriptor([typeof(DataResidencyAutoRegistrationHostedServiceTests).Assembly]),
             Options.Create(new DataResidencyOptions { AutoRegisterFromAttributes = true }),
             CreateScopeFactory(policyService),
-            logger ?? NullLogger<DataResidencyAutoRegistrationHostedService>.Instance);
+            logger ?? NullLogger<DataResidencyAutoRegistrationHostedService>.Instance,
+            fluentDescriptor);
 
     private sealed class RecordingLogger : ILogger<DataResidencyAutoRegistrationHostedService>
     {

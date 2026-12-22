@@ -68,8 +68,9 @@ internal sealed class DataResidencyAutoRegistrationHostedService : IHostedServic
             return;
         }
 
+        var conflicted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var discoveredPolicies = hasAttributeWork
-            ? DiscoverResidencyPolicies(_descriptor.Assemblies)
+            ? DiscoverResidencyPolicies(_descriptor.Assemblies, conflicted)
             : [];
 
         // Merge fluent-configured policies
@@ -80,7 +81,8 @@ internal sealed class DataResidencyAutoRegistrationHostedService : IHostedServic
                 var existing = discoveredPolicies.Find(p =>
                     string.Equals(p.DataCategory, fluentPolicy.DataCategory, StringComparison.OrdinalIgnoreCase));
 
-                if (existing is null)
+                // Fail closed: a category left unseeded because of a conflict stays unseeded
+                if (existing is null && !conflicted.Contains(fluentPolicy.DataCategory))
                 {
                     discoveredPolicies.Add(new DiscoveredResidencyPolicy(
                         fluentPolicy.DataCategory,
@@ -114,10 +116,11 @@ internal sealed class DataResidencyAutoRegistrationHostedService : IHostedServic
     /// Scans assemblies for types decorated with <see cref="DataResidencyAttribute"/>
     /// and collects unique residency policy descriptors.
     /// </summary>
-    private List<DiscoveredResidencyPolicy> DiscoverResidencyPolicies(IReadOnlyList<Assembly> assemblies)
+    private List<DiscoveredResidencyPolicy> DiscoverResidencyPolicies(
+        IReadOnlyList<Assembly> assemblies,
+        HashSet<string> conflicted)
     {
         var discovered = new Dictionary<string, DiscoveredResidencyPolicy>(StringComparer.OrdinalIgnoreCase);
-        var conflicted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var assembly in assemblies)
         {
