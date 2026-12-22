@@ -24,22 +24,25 @@ public sealed class RedisDistributedLockAdditionalGuardTests
     [Fact]
     public void AddEncinaDistributedLockRedis_String_NullServices_Throws()
     {
-        Should.Throw<ArgumentNullException>(() =>
+        var ex = Should.Throw<ArgumentNullException>(() =>
             ((IServiceCollection)null!).AddEncinaDistributedLockRedis("localhost:6379"));
+        ex.ParamName.ShouldBe("services");
     }
 
     [Fact]
     public void AddEncinaDistributedLockRedis_String_NullConnectionString_Throws()
     {
-        Should.Throw<ArgumentNullException>(() =>
+        var ex = Should.Throw<ArgumentNullException>(() =>
             new ServiceCollection().AddEncinaDistributedLockRedis((string)null!));
+        ex.ParamName.ShouldBe("connectionString");
     }
 
     [Fact]
     public void AddEncinaDistributedLockRedis_String_EmptyConnectionString_Throws()
     {
-        Should.Throw<ArgumentException>(() =>
+        var ex = Should.Throw<ArgumentException>(() =>
             new ServiceCollection().AddEncinaDistributedLockRedis(string.Empty));
+        ex.ParamName.ShouldBe("connectionString");
     }
 
     // ─── ServiceCollectionExtensions overload 2: (services, connectionString, configure) ───
@@ -47,15 +50,33 @@ public sealed class RedisDistributedLockAdditionalGuardTests
     [Fact]
     public void AddEncinaDistributedLockRedis_StringWithConfigure_NullServices_Throws()
     {
-        Should.Throw<ArgumentNullException>(() =>
+        var ex = Should.Throw<ArgumentNullException>(() =>
             ((IServiceCollection)null!).AddEncinaDistributedLockRedis("localhost:6379", _ => { }));
+        ex.ParamName.ShouldBe("services");
+    }
+
+    [Fact]
+    public void AddEncinaDistributedLockRedis_StringWithConfigure_NullConnectionString_Throws()
+    {
+        var ex = Should.Throw<ArgumentNullException>(() =>
+            new ServiceCollection().AddEncinaDistributedLockRedis((string)null!, _ => { }));
+        ex.ParamName.ShouldBe("connectionString");
+    }
+
+    [Fact]
+    public void AddEncinaDistributedLockRedis_StringWithConfigure_EmptyConnectionString_Throws()
+    {
+        var ex = Should.Throw<ArgumentException>(() =>
+            new ServiceCollection().AddEncinaDistributedLockRedis(string.Empty, _ => { }));
+        ex.ParamName.ShouldBe("connectionString");
     }
 
     [Fact]
     public void AddEncinaDistributedLockRedis_StringWithConfigure_NullConfigure_Throws()
     {
-        Should.Throw<ArgumentNullException>(() =>
+        var ex = Should.Throw<ArgumentNullException>(() =>
             new ServiceCollection().AddEncinaDistributedLockRedis("localhost:6379", null!));
+        ex.ParamName.ShouldBe("configure");
     }
 
     // ─── ServiceCollectionExtensions overload 3: (services, multiplexer) ───
@@ -63,15 +84,17 @@ public sealed class RedisDistributedLockAdditionalGuardTests
     [Fact]
     public void AddEncinaDistributedLockRedis_Multiplexer_NullServices_Throws()
     {
-        Should.Throw<ArgumentNullException>(() =>
+        var ex = Should.Throw<ArgumentNullException>(() =>
             ((IServiceCollection)null!).AddEncinaDistributedLockRedis(Mux));
+        ex.ParamName.ShouldBe("services");
     }
 
     [Fact]
     public void AddEncinaDistributedLockRedis_Multiplexer_NullMultiplexer_Throws()
     {
-        Should.Throw<ArgumentNullException>(() =>
+        var ex = Should.Throw<ArgumentNullException>(() =>
             new ServiceCollection().AddEncinaDistributedLockRedis((IConnectionMultiplexer)null!));
+        ex.ParamName.ShouldBe("connectionMultiplexer");
     }
 
     // ─── ServiceCollectionExtensions overload 4: (services, multiplexer, configure) ───
@@ -79,22 +102,25 @@ public sealed class RedisDistributedLockAdditionalGuardTests
     [Fact]
     public void AddEncinaDistributedLockRedis_MultiplexerWithConfigure_NullServices_Throws()
     {
-        Should.Throw<ArgumentNullException>(() =>
+        var ex = Should.Throw<ArgumentNullException>(() =>
             ((IServiceCollection)null!).AddEncinaDistributedLockRedis(Mux, _ => { }));
+        ex.ParamName.ShouldBe("services");
     }
 
     [Fact]
     public void AddEncinaDistributedLockRedis_MultiplexerWithConfigure_NullMultiplexer_Throws()
     {
-        Should.Throw<ArgumentNullException>(() =>
+        var ex = Should.Throw<ArgumentNullException>(() =>
             new ServiceCollection().AddEncinaDistributedLockRedis((IConnectionMultiplexer)null!, _ => { }));
+        ex.ParamName.ShouldBe("connectionMultiplexer");
     }
 
     [Fact]
     public void AddEncinaDistributedLockRedis_MultiplexerWithConfigure_NullConfigure_Throws()
     {
-        Should.Throw<ArgumentNullException>(() =>
+        var ex = Should.Throw<ArgumentNullException>(() =>
             new ServiceCollection().AddEncinaDistributedLockRedis(Mux, null!));
+        ex.ParamName.ShouldBe("configure");
     }
 
     // ─── RedisDistributedLockHealthCheck constructor guards ───
@@ -102,15 +128,17 @@ public sealed class RedisDistributedLockAdditionalGuardTests
     [Fact]
     public void HealthCheck_NullConnection_Throws()
     {
-        Should.Throw<ArgumentNullException>(() =>
+        var ex = Should.Throw<ArgumentNullException>(() =>
             new RedisDistributedLockHealthCheck(null!, new ProviderHealthCheckOptions()));
+        ex.ParamName.ShouldBe("connection");
     }
 
     [Fact]
     public void HealthCheck_NullOptions_Throws()
     {
-        Should.Throw<ArgumentNullException>(() =>
+        var ex = Should.Throw<ArgumentNullException>(() =>
             new RedisDistributedLockHealthCheck(Mux, (ProviderHealthCheckOptions)null!));
+        ex.ParamName.ShouldBe("options");
     }
 
     [Fact]
@@ -129,8 +157,9 @@ public sealed class RedisDistributedLockAdditionalGuardTests
             Options.Create(new RedisLockOptions()),
             NullLogger<RedisDistributedLockProvider>.Instance);
 
-        await Should.ThrowAsync<ArgumentNullException>(
+        var ex = await Should.ThrowAsync<ArgumentNullException>(
             () => sut.TryAcquireAsync(null!, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(100), CancellationToken.None));
+        ex.ParamName.ShouldBe("resource");
     }
 
     [Fact]
@@ -140,8 +169,9 @@ public sealed class RedisDistributedLockAdditionalGuardTests
             Options.Create(new RedisLockOptions()),
             NullLogger<RedisDistributedLockProvider>.Instance);
 
-        await Should.ThrowAsync<ArgumentNullException>(
+        var ex = await Should.ThrowAsync<ArgumentNullException>(
             () => sut.AcquireAsync(null!, TimeSpan.FromSeconds(10), CancellationToken.None));
+        ex.ParamName.ShouldBe("resource");
     }
 
     [Fact]
@@ -151,8 +181,9 @@ public sealed class RedisDistributedLockAdditionalGuardTests
             Options.Create(new RedisLockOptions()),
             NullLogger<RedisDistributedLockProvider>.Instance);
 
-        await Should.ThrowAsync<ArgumentNullException>(
+        var ex = await Should.ThrowAsync<ArgumentNullException>(
             () => sut.IsLockedAsync(null!, CancellationToken.None));
+        ex.ParamName.ShouldBe("resource");
     }
 
     [Fact]
@@ -162,8 +193,9 @@ public sealed class RedisDistributedLockAdditionalGuardTests
             Options.Create(new RedisLockOptions()),
             NullLogger<RedisDistributedLockProvider>.Instance);
 
-        await Should.ThrowAsync<ArgumentNullException>(
+        var ex = await Should.ThrowAsync<ArgumentNullException>(
             () => sut.ExtendAsync(null!, TimeSpan.FromSeconds(10), CancellationToken.None));
+        ex.ParamName.ShouldBe("resource");
     }
 
     // ─── RedisLockOptions defaults ───

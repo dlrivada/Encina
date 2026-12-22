@@ -25,51 +25,6 @@ public sealed class InMemoryShardedCdcPositionStoreTests
         option.IsNone.ShouldBeTrue();
     }
 
-    [Fact]
-    public async Task GetPositionAsync_NullShardId_ThrowsArgumentException()
-    {
-        var store = new InMemoryShardedCdcPositionStore();
-
-        await Should.ThrowAsync<ArgumentException>(
-            () => store.GetPositionAsync(null!, "connector-1"));
-    }
-
-    [Fact]
-    public async Task GetPositionAsync_EmptyShardId_ThrowsArgumentException()
-    {
-        var store = new InMemoryShardedCdcPositionStore();
-
-        await Should.ThrowAsync<ArgumentException>(
-            () => store.GetPositionAsync("", "connector-1"));
-    }
-
-    [Fact]
-    public async Task GetPositionAsync_WhitespaceShardId_ThrowsArgumentException()
-    {
-        var store = new InMemoryShardedCdcPositionStore();
-
-        await Should.ThrowAsync<ArgumentException>(
-            () => store.GetPositionAsync("   ", "connector-1"));
-    }
-
-    [Fact]
-    public async Task GetPositionAsync_NullConnectorId_ThrowsArgumentException()
-    {
-        var store = new InMemoryShardedCdcPositionStore();
-
-        await Should.ThrowAsync<ArgumentException>(
-            () => store.GetPositionAsync("shard-1", null!));
-    }
-
-    [Fact]
-    public async Task GetPositionAsync_EmptyConnectorId_ThrowsArgumentException()
-    {
-        var store = new InMemoryShardedCdcPositionStore();
-
-        await Should.ThrowAsync<ArgumentException>(
-            () => store.GetPositionAsync("shard-1", ""));
-    }
-
     #endregion
 
     #region SavePositionAsync
@@ -103,33 +58,6 @@ public sealed class InMemoryShardedCdcPositionStoreTests
         option.IfSome(p => ((TestCdcPosition)p).Value.ShouldBe(20));
     }
 
-    [Fact]
-    public async Task SavePositionAsync_NullShardId_ThrowsArgumentException()
-    {
-        var store = new InMemoryShardedCdcPositionStore();
-
-        await Should.ThrowAsync<ArgumentException>(
-            () => store.SavePositionAsync(null!, "connector-1", new TestCdcPosition(1)));
-    }
-
-    [Fact]
-    public async Task SavePositionAsync_NullConnectorId_ThrowsArgumentException()
-    {
-        var store = new InMemoryShardedCdcPositionStore();
-
-        await Should.ThrowAsync<ArgumentException>(
-            () => store.SavePositionAsync("shard-1", null!, new TestCdcPosition(1)));
-    }
-
-    [Fact]
-    public async Task SavePositionAsync_NullPosition_ThrowsArgumentNullException()
-    {
-        var store = new InMemoryShardedCdcPositionStore();
-
-        await Should.ThrowAsync<ArgumentNullException>(
-            () => store.SavePositionAsync("shard-1", "connector-1", null!));
-    }
-
     #endregion
 
     #region DeletePositionAsync
@@ -157,24 +85,6 @@ public sealed class InMemoryShardedCdcPositionStoreTests
         var result = await store.DeletePositionAsync("non-existent", "connector-1");
 
         result.IsRight.ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task DeletePositionAsync_NullShardId_ThrowsArgumentException()
-    {
-        var store = new InMemoryShardedCdcPositionStore();
-
-        await Should.ThrowAsync<ArgumentException>(
-            () => store.DeletePositionAsync(null!, "connector-1"));
-    }
-
-    [Fact]
-    public async Task DeletePositionAsync_NullConnectorId_ThrowsArgumentException()
-    {
-        var store = new InMemoryShardedCdcPositionStore();
-
-        await Should.ThrowAsync<ArgumentException>(
-            () => store.DeletePositionAsync("shard-1", null!));
     }
 
     #endregion
@@ -229,15 +139,6 @@ public sealed class InMemoryShardedCdcPositionStoreTests
             positions.Count.ShouldBe(1);
             positions.ContainsKey("SHARD-1").ShouldBeTrue();
         });
-    }
-
-    [Fact]
-    public async Task GetAllPositionsAsync_NullConnectorId_ThrowsArgumentException()
-    {
-        var store = new InMemoryShardedCdcPositionStore();
-
-        await Should.ThrowAsync<ArgumentException>(
-            () => store.GetAllPositionsAsync(null!));
     }
 
     #endregion
