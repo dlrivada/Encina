@@ -80,6 +80,8 @@ Encina.Messaging.Inbox.InboxMessageKey
 Encina.Messaging.Inbox.InboxMetadata
 Encina.Messaging.Inbox.InboxMetadata.CorrelationId.get -> string?
 Encina.Messaging.Inbox.InboxMetadata.CorrelationId.set -> void
+Encina.Messaging.Inbox.InboxMetadata.IdentityKind.get -> Encina.IdentityKind
+Encina.Messaging.Inbox.InboxMetadata.IdentityKind.set -> void
 Encina.Messaging.Inbox.InboxMetadata.InboxMetadata() -> void
 Encina.Messaging.Inbox.InboxMetadata.TenantId.get -> string?
 Encina.Messaging.Inbox.InboxMetadata.TenantId.set -> void
@@ -88,7 +90,7 @@ Encina.Messaging.Inbox.InboxMetadata.Timestamp.set -> void
 Encina.Messaging.Inbox.InboxMetadata.UserId.get -> string?
 Encina.Messaging.Inbox.InboxMetadata.UserId.set -> void
 Encina.Messaging.Inbox.InboxOrchestrator
-Encina.Messaging.Inbox.InboxOrchestrator.InboxOrchestrator(Encina.Messaging.Inbox.IInboxStore! store, Encina.Messaging.Inbox.InboxOptions! options, Microsoft.Extensions.Logging.ILogger<Encina.Messaging.Inbox.InboxOrchestrator!>! logger, Encina.Messaging.Inbox.IInboxMessageFactory! messageFactory, Encina.Messaging.Serialization.IMessageSerializer! messageSerializer, System.TimeProvider? timeProvider = null, Encina.Messaging.DeadLetter.DeadLetterSourceCapture? deadLetterCapture = null) -> void
+Encina.Messaging.Inbox.InboxOrchestrator.InboxOrchestrator(Encina.Messaging.Inbox.IInboxStore! store, Encina.Messaging.Inbox.InboxOptions! options, Microsoft.Extensions.Logging.ILogger<Encina.Messaging.Inbox.InboxOrchestrator!>! logger, Encina.Messaging.Inbox.IInboxMessageFactory! messageFactory, Encina.Messaging.Serialization.IMessageSerializer! messageSerializer, System.TimeProvider? timeProvider = null, Encina.Messaging.DeadLetter.DeadLetterSourceCapture? deadLetterCapture = null, Encina.MultiTenancyMarker? tenancy = null) -> void
 Encina.Messaging.Inbox.InboxOrchestrator.ProcessAsync<TResponse>(object! request, string! messageId, string! requestType, string! correlationId, Encina.Messaging.Inbox.InboxMetadata? metadata, System.Func<System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TResponse>>>! processCallback, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TResponse>>
 Encina.Messaging.Inbox.InboxOrchestrator.ValidateMessageId(string? messageId, string! requestType, string! correlationId) -> LanguageExt.Option<Encina.EncinaError!>
 Encina.Messaging.Inbox.InboxPipelineBehavior<TRequest, TResponse>
@@ -98,6 +100,7 @@ const Encina.Messaging.Inbox.InboxErrorCodes.CachedError = "inbox.cached_error" 
 const Encina.Messaging.Inbox.InboxErrorCodes.DeserializationFailed = "inbox.deserialization_failed" -> string!
 const Encina.Messaging.Inbox.InboxErrorCodes.MaxRetriesExceeded = "inbox.max_retries_exceeded" -> string!
 const Encina.Messaging.Inbox.InboxErrorCodes.MissingMessageId = "inbox.missing_message_id" -> string!
+const Encina.Messaging.Inbox.InboxErrorCodes.TenantRequired = "inbox.tenant_required" -> string!
 const Encina.Messaging.Inbox.InboxMessageKey.DefaultTenant = "default" -> string!
 static Encina.Messaging.Inbox.InboxMessageKey.Create(string! tenantId, System.Type! requestType, string! clientKey, string? userId = null) -> string!
 Encina.Messaging.Outbox.IHasNotifications
