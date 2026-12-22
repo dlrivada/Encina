@@ -224,6 +224,7 @@ public sealed class MongoCdcConnectorIntegrationTests
         var stream = await scope.StartStreamAsync(new InMemoryCdcPositionStore());
 
         // Act
+        // Known race: a cancel seen at MongoCdcConnector.cs line 152 (the loop condition) ends the stream without throwing.
         var failure = await stream.CancelAndGetFailureAsync();
 
         // Assert
@@ -260,6 +261,9 @@ public sealed class MongoCdcConnectorIntegrationTests
         _ => throw new InvalidOperationException($"Unexpected image type {image.GetType()}"),
     };
 
+    private static ChangeEvent Unwrap(Either<EncinaError, ChangeEvent> item) =>
+        item.Match(c => c, Left: e => throw new InvalidOperationException($"The stream yielded an error: {e.Message} {e.Exception}"));
+
     private static bool IsMarker(ChangeEvent change) =>
         ToDocument(change.After) is { } doc && doc.Contains("marker");
 
@@ -269,7 +273,7 @@ public sealed class MongoCdcConnectorIntegrationTests
         private readonly MongoDbReplicaSetFixture _fixture;
         private readonly string[] _collectionNames;
         private readonly string _connectionString;
-        private readonly List<Stream> _streams = [];
+        private readonly List<StreamProbe> _streams = [];
 
         public Scope(MongoDbReplicaSetFixture fixture, string[] collectionNames, string? connectionString = null)
         {
@@ -301,10 +305,10 @@ public sealed class MongoCdcConnectorIntegrationTests
         /// Starts a stream. Without a saved position the connector opens the change stream at "now" and only when the
         /// first read runs, so marker documents are inserted until the first event arrives, then drained.
         /// </summary>
-        public async Task<Stream> StartStreamAsync(
+        public async Task<StreamProbe> StartStreamAsync(
             ICdcPositionStore store, bool waitUntilReady = true, string markerCollection = Items)
         {
-            var stream = new Stream(CreateConnector(store));
+            var stream = new StreamProbe(CreateConnector(store));
             _streams.Add(stream);
             if (waitUntilReady)
             {
@@ -335,14 +339,14 @@ public sealed class MongoCdcConnectorIntegrationTests
     }
 
     /// <summary>Runs <c>StreamChangesAsync</c> in the background and exposes its items through a channel.</summary>
-    private sealed class Stream : IDisposable
+    private sealed class StreamProbe : IDisposable
     {
         private readonly CancellationTokenSource _cts = new();
         private readonly Channel<Either<EncinaError, ChangeEvent>> _channel =
             Channel.CreateUnbounded<Either<EncinaError, ChangeEvent>>();
         private readonly Task<Exception?> _pump;
 
-        public Stream(MongoCdcConnector connector)
+        public StreamProbe(MongoCdcConnector connector)
         {
             _pump = Task.Run(() => PumpAsync(connector));
         }
@@ -360,6 +364,8 @@ public sealed class MongoCdcConnectorIntegrationTests
             }
             catch (Exception ex)
             {
+                // Readers get the pump's exception as the inner exception, not a bare "channel closed".
+                _channel.Writer.TryComplete(ex);
                 return ex;
             }
             finally
@@ -379,7 +385,7 @@ public sealed class MongoCdcConnectorIntegrationTests
                 step.CancelAfter(TimeSpan.FromMilliseconds(200));
                 try
                 {
-                    await _channel.Reader.ReadAsync(step.Token);
+                    Unwrap(await _channel.Reader.ReadAsync(step.Token));
                     gotFirst = true;
                 }
                 catch (OperationCanceledException) when (!timeout.IsCancellationRequested)
@@ -392,8 +398,7 @@ public sealed class MongoCdcConnectorIntegrationTests
             await markers.InsertOneAsync(new BsonDocument { { "marker", true }, { "sentinel", true } }, cancellationToken: timeout.Token);
             while (true)
             {
-                var item = await _channel.Reader.ReadAsync(timeout.Token);
-                var change = item.Match(c => c, Left: e => throw new InvalidOperationException(e.Message));
+                var change = Unwrap(await _channel.Reader.ReadAsync(timeout.Token));
                 if (ToDocument(change.After) is { } doc && doc.Contains("sentinel"))
                 {
                     return;
@@ -406,8 +411,7 @@ public sealed class MongoCdcConnectorIntegrationTests
             using var timeout = new CancellationTokenSource(WaitTimeout);
             while (true)
             {
-                var item = await _channel.Reader.ReadAsync(timeout.Token);
-                var change = item.Match(c => c, Left: e => throw new InvalidOperationException(e.Message));
+                var change = Unwrap(await _channel.Reader.ReadAsync(timeout.Token));
                 if (!IsMarker(change))
                 {
                     return change;
