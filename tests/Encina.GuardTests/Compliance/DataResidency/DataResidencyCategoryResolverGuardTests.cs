@@ -27,6 +27,18 @@ public class DataResidencyCategoryResolverGuardTests
     }
 
     [Fact]
+    public void Resolve_ResidencyCategoryWithNullNoCrossBorderCategory_ShouldReturnTheResidencyCategory()
+    {
+        DataResidencyCategoryResolver.Resolve("a", null, typeof(string)).ShouldBe("a");
+    }
+
+    [Fact]
+    public void Resolve_BlankResidencyCategoryWithNoCrossBorderCategory_ShouldReturnTheNoCrossBorderCategory()
+    {
+        DataResidencyCategoryResolver.Resolve(" ", "b", typeof(string)).ShouldBe("b");
+    }
+
+    [Fact]
     public void DefaultFor_NullType_ShouldThrow()
     {
         var act = () => DataResidencyCategoryResolver.DefaultFor(null!);
