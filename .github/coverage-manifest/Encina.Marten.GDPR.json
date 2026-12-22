@@ -25,7 +25,15 @@
         "guard"
       ],
       "defaultRule": "*Provider.cs",
-      "reason": "Provider implementation with mockeable deps"
+      "reason": "Provider implementation with mockeable deps",
+      "targets": {
+        "unit": 0,
+        "guard": 0
+      },
+      "justifications": {
+        "unit": "Interface declaration only: there is no executable line a unit test can cover.",
+        "guard": "Interface declaration only: there is no executable line a guard test can cover."
+      }
     },
     "Attributes/CryptoShreddedAttribute.cs": {
       "defaultTests": [
@@ -91,11 +99,11 @@
       "reason": "Static error factory methods",
       "targets": {
         "unit": 100,
-        "guard": 70
+        "guard": 72
       },
       "justifications": {
         "unit": "The error category tests call every factory and assert code, category and HTTP status; measured 100%.",
-        "guard": "Guard tests reach the factories through the key provider and engine argument checks, not directly; measured 70%."
+        "guard": "Guard tests reach the factories through the key provider and engine argument checks, including deletion without keys; measured 72.31%."
       }
     },
     "CryptoShreddingOptions.cs": {
@@ -217,7 +225,21 @@
         "guard"
       ],
       "defaultRule": "*Provider.cs",
-      "reason": "Provider implementation with mockeable deps"
+      "reason": "Provider implementation with mockeable deps",
+      "targets": {
+        "unit": 86,
+        "guard": 79,
+        "contract": 78,
+        "property": 78,
+        "integration": 49
+      },
+      "justifications": {
+        "unit": "Unit tests run every operation including the no-keys and forgotten paths; the rest is cancellation and catch branches (measured 86.89%).",
+        "guard": "Guard and happy-path guard tests cover the argument checks and the main flows including deletion without keys (measured 79.23%).",
+        "contract": "The provider contract tests create, rotate and delete keys and assert the no-keys and repeated-deletion rules (measured 78.14%).",
+        "property": "Property tests run create, rotate and erase under random subjects and concurrency (measured 78.14%).",
+        "integration": "The serializer and forget-subject integration tests use this provider for reads, creation and erasure (measured 49.18%)."
+      }
     },
     "KeyStore/PostgreSqlSubjectKeyProvider.cs": {
       "defaultTests": [
@@ -225,7 +247,21 @@
         "guard"
       ],
       "defaultRule": "*Provider.cs",
-      "reason": "Provider implementation with mockeable deps"
+      "reason": "Provider implementation with mockeable deps",
+      "targets": {
+        "unit": 46,
+        "guard": 7,
+        "contract": 46,
+        "property": 1,
+        "integration": 91
+      },
+      "justifications": {
+        "unit": "A substituted Marten store reaches argument, forgotten-marker and failure paths; the LINQ and transaction paths need a real database (measured 46%).",
+        "guard": "Guard tests reach only the constructor and argument checks, which run before any database call (measured 7.2%).",
+        "contract": "The deletion contract tests run the provider against a real PostgreSQL instance (measured 46%).",
+        "property": "Property tests reach only the pure advisory lock key computation (measured 1.2%).",
+        "integration": "PostgreSQL integration tests exercise key creation, rotation, erasure with and without keys, and concurrency; the rest is failure branches (measured 91.2%)."
+      }
     },
     "KeyStore/SubjectForgottenMarker.cs": {
       "defaultTests": [
