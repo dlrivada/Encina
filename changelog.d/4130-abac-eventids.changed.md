@@ -1,0 +1,1 @@
+- The EventIds of the ABAC package (`Encina.Security.ABAC`) moved into the 10000+ zone: 9000-9099 is now 51550-51649 (each id keeps its offset inside the range, +42550). Only the numbers change; templates, levels and names stay. Update log filters and alerts that match the old ids (#4007 SC-3a, #4130).

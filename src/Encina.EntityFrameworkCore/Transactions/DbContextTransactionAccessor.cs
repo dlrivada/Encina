@@ -173,6 +173,7 @@ public sealed class DbContextTransactionAccessor : IDbTransactionAccessor, IAsyn
     private static EncinaError RetryingStrategyRejected()
         => EncinaErrors.Create(
             TransactionErrors.NotSupportedCode,
+            ErrorCategory.Internal,
             "The DbContext uses a retrying execution strategy (EnableRetryOnFailure), which does not allow Encina to begin a " +
             "transaction: retrying would re-run the request handler. Disable the retrying strategy for contexts that use the " +
             "transactional outbox, or begin the transaction yourself and Encina will join it.");

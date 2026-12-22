@@ -1,3 +1,4 @@
+using Encina.Compliance.DataSubjectRights;
 using Encina.IntegrationTests.Infrastructure.Marten.Fixtures;
 using Encina.Marten.GDPR;
 
@@ -162,6 +163,57 @@ public sealed class PostgreSqlSubjectKeyProviderIntegrationTests : IAsyncLifetim
 
         // Assert
         getResult.IsLeft.ShouldBeTrue("Get key for forgotten subject should return error");
+    }
+
+    [Fact]
+    public async Task DeleteSubjectKeysAsync_SubjectWithoutKeys_ReturnsErrorAndStoresNoMarker()
+    {
+        // Arrange (#5404)
+        await using var session = _fixture.Store!.LightweightSession();
+        var sut = new PostgreSqlSubjectKeyProvider(
+            session, TimeProvider.System, NullLogger<PostgreSqlSubjectKeyProvider>.Instance);
+        var subjectId = $"integration-test-{Guid.NewGuid():N}";
+
+        // Act
+        var result = await sut.DeleteSubjectKeysAsync(subjectId);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        result.IfLeft(e => e.GetCode().IfNone(string.Empty).ShouldBe("crypto.subject_has_no_keys"));
+        await using var query = _fixture.Store!.QuerySession();
+        (await query.LoadAsync<SubjectForgottenMarker>($"forgotten:{subjectId}")).ShouldBeNull();
+        (await sut.GetOrCreateSubjectKeyAsync(subjectId)).IsRight.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task ErasureStrategy_SubjectWithKeys_SucceedsOnTheFirstAndTheRepeatedErasure()
+    {
+        // Arrange (#5404)
+        await using var session = _fixture.Store!.LightweightSession();
+        var keys = new PostgreSqlSubjectKeyProvider(
+            session, TimeProvider.System, NullLogger<PostgreSqlSubjectKeyProvider>.Instance);
+        var sut = new CryptoShredErasureStrategy(keys, NullLogger<CryptoShredErasureStrategy>.Instance);
+        var subjectId = $"integration-test-{Guid.NewGuid():N}";
+        (await keys.GetOrCreateSubjectKeyAsync(subjectId)).IsRight.ShouldBeTrue();
+        var location = new PersonalDataLocation
+        {
+            EntityType = typeof(string),
+            EntityId = subjectId,
+            FieldName = "Email",
+            Category = PersonalDataCategory.Contact,
+            IsErasable = true,
+            IsPortable = false,
+            HasLegalRetention = false
+        };
+
+        // Act
+        var first = await sut.EraseFieldAsync(location);
+        var repeated = await sut.EraseFieldAsync(location);
+
+        // Assert
+        first.IsRight.ShouldBeTrue();
+        repeated.IsRight.ShouldBeTrue();
+        ((bool)await keys.IsSubjectForgottenAsync(subjectId)).ShouldBeTrue();
     }
 
     [Fact]
