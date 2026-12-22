@@ -1,5 +1,6 @@
 using Encina.Compliance.DataResidency;
 using Encina.Compliance.DataResidency.Abstractions;
+using Encina.Compliance.DataResidency.Attributes;
 using Encina.Compliance.DataResidency.Model;
 using Encina.Compliance.DataResidency.ReadModels;
 
@@ -159,6 +160,85 @@ public class DataResidencyAutoRegistrationHostedServiceTests
         // Act — should not throw
         await sut.StartAsync(CancellationToken.None);
     }
+
+    [Fact]
+    public async Task StartAsync_WithTwoNestedTypesSharingAShortName_ShouldSeedOnePolicyPerType()
+    {
+        // Arrange
+        var policyService = CreateSeedingPolicyService();
+        var sut = CreateAttributeScanningService(policyService);
+
+        // Act
+        await sut.StartAsync(CancellationToken.None);
+
+        // Assert
+        await AssertSeededAsync(policyService, typeof(SeedPatientOps.Command).FullName!, ["DE"]);
+        await AssertSeededAsync(policyService, typeof(SeedStatsOps.Command).FullName!, ["US"]);
+    }
+
+    [Fact]
+    public async Task StartAsync_WithNoCrossBorderTransferCategory_ShouldSeedUnderThatCategory()
+    {
+        // Arrange
+        var policyService = CreateSeedingPolicyService();
+        var sut = CreateAttributeScanningService(policyService);
+
+        // Act
+        await sut.StartAsync(CancellationToken.None);
+
+        // Assert: the category the behavior and the router look up is the one seeded
+        await AssertSeededAsync(policyService, "seed-classified-records", ["FR"]);
+        await policyService.DidNotReceive().CreatePolicyAsync(
+            typeof(SeedNoCrossCategoryRequest).FullName!, Arg.Any<IReadOnlyList<string>>(),
+            Arg.Any<bool>(), Arg.Any<IReadOnlyList<TransferLegalBasis>>(),
+            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+    }
+
+    private static IResidencyPolicyService CreateSeedingPolicyService()
+    {
+        var policyService = Substitute.For<IResidencyPolicyService>();
+        policyService.GetPolicyByCategoryAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Left<EncinaError, ResidencyPolicyReadModel>(
+                EncinaErrors.Create(code: "nf", message: "Not found")));
+        policyService.CreatePolicyAsync(
+            Arg.Any<string>(), Arg.Any<IReadOnlyList<string>>(),
+            Arg.Any<bool>(), Arg.Any<IReadOnlyList<TransferLegalBasis>>(),
+            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, Guid>(Guid.NewGuid()));
+        return policyService;
+    }
+
+    private static DataResidencyAutoRegistrationHostedService CreateAttributeScanningService(
+        IResidencyPolicyService policyService) =>
+        new(
+            new DataResidencyAutoRegistrationDescriptor([typeof(DataResidencyAutoRegistrationHostedServiceTests).Assembly]),
+            Options.Create(new DataResidencyOptions { AutoRegisterFromAttributes = true }),
+            CreateScopeFactory(policyService),
+            NullLogger<DataResidencyAutoRegistrationHostedService>.Instance);
+
+    private static async Task AssertSeededAsync(
+        IResidencyPolicyService policyService, string category, string[] regions) =>
+        await policyService.Received(1).CreatePolicyAsync(
+            category,
+            Arg.Is<IReadOnlyList<string>>(r => r.SequenceEqual(regions)),
+            Arg.Any<bool>(), Arg.Any<IReadOnlyList<TransferLegalBasis>>(),
+            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+
+    private static class SeedPatientOps
+    {
+        [DataResidency("DE")]
+        internal sealed class Command;
+    }
+
+    private static class SeedStatsOps
+    {
+        [DataResidency("US")]
+        internal sealed class Command;
+    }
+
+    [DataResidency("FR")]
+    [NoCrossBorderTransfer(DataCategory = "seed-classified-records")]
+    private sealed class SeedNoCrossCategoryRequest;
 
     private static IServiceScopeFactory CreateScopeFactory(IResidencyPolicyService? policyService = null)
     {
