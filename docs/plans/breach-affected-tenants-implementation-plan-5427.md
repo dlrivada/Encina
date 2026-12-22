@@ -2,9 +2,9 @@
 
 > **Issue**: [#5427](https://github.com/dlrivada/Encina/issues/5427) (`[FEATURE]`, follow-up of the #5324 D5 decision of 2026-12-22)
 > **Type**: Feature
-> **Complexity**: Medium-High (5 pull requests, 0 new packages, ~50 files)
+> **Complexity**: Medium-High (5 pull requests, 0 new packages, 37 distinct files by name)
 > **Estimated Scope**: ~800 lines of production code + ~1,900 lines of tests + ~250 lines of documentation
-> **Prerequisites**: [#5413](https://github.com/dlrivada/Encina/issues/5413) and [#5414](https://github.com/dlrivada/Encina/issues/5414) merged; the strict matching of #5358 PR 2 (the owner check this plan must not widen); for PR-4 only, the operator path of #5426 (its PR-0, the permission seam decided on 2026-12-22, and its PR-3)
+> **Prerequisites**: [#5413](https://github.com/dlrivada/Encina/issues/5413) and [#5414](https://github.com/dlrivada/Encina/issues/5414) merged; the strict matching of #5358 PR 2 (the owner check this plan must not widen)
 > **Body used**: the issue body corrected on 2026-12-22: the claim that B1 exposes the caller's user id and IP address is false on `main`, and B2 carries a cost against #5426 (both below)
 
 ## Summary
@@ -33,7 +33,7 @@ A user of tenant A runs a `[BreachMonitored]` request over data of tenant B and 
 
 ## Design Choices
 
-Classes follow the decision register of #5427 (31 choices) as screened by the adversarial reviewer on 2026-12-22: after grouping, **one** real question remained (Q1: the record model of D8 grouped with D7), and the maintainer decided it the same day (option B, see `## Maintainer Decisions`). D1, D2, D5, D10, D13, D15, D16, D21, D22, D24 to D31 are Settled or Trivial with an opened citation; D3, D4, D6, D9, D11, D12, D14, D17 to D20 and D23 follow from Q1 and are described in its table; B1 (the affected tenant changes the shared record) was never offered. The Settled rows are open to the maintainer's veto.
+Classes follow the decision register of #5427 (31 choices) as screened by the adversarial reviewer on 2026-12-22: after grouping, **one** real question remained (Q1: the record model of D8 grouped with D7), and the maintainer decided it the same day (option B, see `## Maintainer Decisions`). D1, D2, D5, D10, D13, D15, D16, D21, D22, D24 to D31 are Settled or Trivial with an opened citation; D3, D4, D6, D9, D11, D12, D14, D17 to D20 and D23 follow from Q1 and are described in its table; B1 of the issue (one record that the affected tenant reads and handles) was excluded by the screening: it lets tenant B change a record owned by tenant A and one party's report or close silences the other's deadline, the bug class of #5358. The Settled rows are open to the maintainer's veto.
 
 ### Settled and Trivial choices
 
@@ -237,7 +237,7 @@ REFERENCE FILES: src/Encina.Marten/MartenAggregateRepository.cs, tests/Encina.In
 <summary>Prompt for AI Agents — Phase 4</summary>
 
 ```text
-CONTEXT: Encina #5427, plan docs/plans/breach-affected-tenants-implementation-plan-5427.md, Phase 4 (PR-4). PR-3 is merged. The public operator method lives in #5426 (its PR-3), not here.
+CONTEXT: Encina #5427, plan docs/plans/breach-affected-tenants-implementation-plan-5427.md, Phase 4 (PR-4). PR-3 is merged. The public operator method lives in #5426 (its PR-3, which comes after this PR), not here.
 TASK: Add BreachAffectedTenantsAdded, BreachAggregate.AddAffectedTenants, the projection change and the internal recorder method that reuses the PR-3 writer.
 KEY RULES: only null-tenant breaches; internal only; the deadline stays the original detection; counts only on the read model and in logs; the event carries only the new ids and the writer gets all requested tenants; the Left of a linked create is returned and logged by code; guard tests only in tests/Encina.GuardTests.
 REFERENCE FILES: src/Encina.Compliance.BreachNotification/Services/BreachLinkedRecordWriter.cs, Aggregates/BreachAggregate.cs
@@ -376,7 +376,7 @@ REFERENCE FILES: docs/plans/breach-affected-tenants-implementation-plan-5427.md,
 |---|---|---|
 | #5413, #5414, strict matching of #5358 PR 2 | Open | PR-1 starts after them; same files |
 | #5426 PR #5450 and its Q2 | Open plan | Both decided on 2026-12-22 (Q1 here, Q2 there); EventId slots are disjoint; S16 ties PR-4 here to the operator method of #5426 |
-| #5426 PR-0 (core permission seam, decided 2026-12-22) and its PR-3 | Open | Only the operator-facing method of S16; PR-1 to PR-4 here do not need it |
+| #5426 PR-0 (core permission seam, decided 2026-12-22) and its PR-3 | Open | Only the operator-facing method of S16; PR-1 to PR-4 here do not need it, and the order is #5427 PR-4 before #5426 PR-3 |
 | #5353, #5356, #2390, #4007 SC-5 | Open | No file overlap; #2390 stays the owner of the discarded `Left` |
 
 ### Risks
@@ -390,7 +390,7 @@ REFERENCE FILES: docs/plans/breach-affected-tenants-implementation-plan-5427.md,
 ## Next Steps
 
 1. Commit this plan, open its pull request and link it from #5427. The reconciliation issue is opened as a **sub-issue of #5427**, so this plan covers it (AGENTS.md section 11; `check-feature-plans` accepts a child through its parent). The five PRs (PR-1 to PR-4 and the reconciliation) are opened as sub-issues of #5427 when briefed.
-2. Brief PR-1 after #5413, #5414 and #5358 PR 2 merge; PR-4 and the operator method of #5426 (S16) after PR-3.
+2. Brief PR-1 after #5413, #5414 and #5358 PR 2 merge; PR-4 after PR-3; the operator method of #5426 (its PR-3, S16) after PR-4.
 
 ## Maintainer Decisions
 
