@@ -164,6 +164,16 @@ $drift
     Assert-That (Test-StaleTab (Get-Stale $d) 'export' 'exactly the keys assess, dash and stats') 'expected tabs: a misspelled key in tabs.json is STALE'
     $d = New-Export 'x-tabs-notlist' { param($x) Save-Doc $x 'tabs.json' @{ assess = 'week'; dash = @('coverage'); stats = @('week') } }
     Assert-That (Test-StaleTab (Get-Stale $d) 'export' 'exactly the keys assess, dash and stats') 'expected tabs: a key that is not a list is STALE'
+    # Privacy: a failed reconciler's output and an unknown card status are never printed.
+    $failStub = Join-Path $work 'reconcile-fail-stub.ps1'
+    [IO.File]::WriteAllText($failStub, "param([string]`$CurrentDir, [string]`$Versions, [string]`$Repo, [switch]`$DryRun)`n'PRIVATEFAIL value quoted by the reconciler'`nexit 1`n", [Text.UTF8Encoding]::new($false))
+    $rFail = Invoke-BoardCheck $good $start (Join-Path $good 'versions.json') $failStub 'o/r'
+    $failOut = (Format-BoardCheck $rFail) -join "`n"
+    Assert-That ($failOut -match 'reconcile\s+STALE reconcile-board.ps1 -DryRun failed \(exit 1\)' -and $failOut -notmatch 'PRIVATE') 'privacy: a failed reconciler reports its exit code only, never its output'
+    $d = New-Export 'x-status-marker' { param($x) Edit-Doc $x 'work/100.json' { param($doc) $doc.status = 'PRIVATESTATUS' } }
+    $rSt = Invoke-BoardCheck $d $start (Join-Path $d 'versions.json') $stub 'o/r'
+    $stOut = (Format-BoardCheck $rSt) -join "`n"
+    Assert-That ($stOut -match "work 'unknown status'" -and $stOut -notmatch 'PRIVATE') 'privacy: a status that is not a known one is printed as "unknown status"'
     # Privacy: no value of an assessment (text, issue, front, gate) is ever printed.
     $d = New-Export 'x-private-values' {
         param($x)

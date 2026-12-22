@@ -374,7 +374,10 @@ function Update-WorkCard($Data, $Facts, [string]$NowText) {
         return $c
     }
     # Only after two hours: a freshly spawned worker may not have its worktree yet.
-    $stale = -not $c.startedUtc -or ([datetime]$c.startedUtc).ToUniversalTime() -lt $Now.AddHours(-2)
+    # The value of an unparsable startedUtc is never quoted in the error (board data): the caller names the document.
+    $started = [datetime]::MinValue
+    if ($c.startedUtc -and -not [datetime]::TryParse([string]$c.startedUtc, [cultureinfo]::InvariantCulture, [Globalization.DateTimeStyles]::AdjustToUniversal -bor [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$started)) { throw 'startedUtc is not a date' }
+    $stale = -not $c.startedUtc -or $started -lt $Now.AddHours(-2)
     if ($c.status -eq 'running' -and $c.kind -eq 'worker' -and -not $wt -and $stale) {
         $c.status = 'stopped'
         $c.endedUtc = $NowText
@@ -482,7 +485,8 @@ function Get-BoardChanges($Docs, $Facts, [datetime]$Now) {
         }
     }
     foreach ($d in ($Docs.Values | Where-Object { $_.Collection -eq 'work' } | Sort-Object { $_.Id })) {
-        $new = Update-WorkCard $d.Data $Facts $nowText
+        try { $new = Update-WorkCard $d.Data $Facts $nowText }
+        catch { throw "reconcile-board: $($d.Collection)/$($d.Id): $($_.Exception.Message)" }
         $cards[$d.Id] = $new
         & $add 'work' $d.Id $new $d.Data
     }

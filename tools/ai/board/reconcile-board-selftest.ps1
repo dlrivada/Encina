@@ -216,6 +216,13 @@ try {
     Assert-That ($null -eq (Find-Change 'work/310') -and $c -and -not $c.Exists -and $c.Data.pr -eq 214) 'a skipped card keeps its id: the new card for its issue takes pr-<number>, work/310 is not replaced'
     Assert-That (@($skippedKeys | Where-Object { $null -ne (Find-Change $_) }).Count -eq 0) 'documents with a non-numeric id or issue are skipped unchanged'
     Assert-That (@($skippedKeys | Where-Object { $errCapture.ToString() -notmatch [regex]::Escape($_) }).Count -eq 0) 'each of them is named in a warning'
+    # An unparsable startedUtc ends the run with an error that names the document and never quotes the value.
+    $badCard = New-Card @(350) 'running' $null 'w350'
+    $badCard.startedUtc = 'PRIVATEDATE'
+    $badMessage = ''
+    try { $null = Get-BoardChanges @{ 'work/350' = @{ Collection = 'work'; Id = '350'; Data = $badCard } } $facts $now }
+    catch { $badMessage = $_.Exception.Message }
+    Assert-That ($badMessage -match 'work/350' -and $badMessage -match 'startedUtc is not a date' -and $badMessage -notmatch 'PRIVATE') 'an unparsable startedUtc: the error names work/350 and does not quote the value'
     # ---- audits
     Assert-That ((Find-Change 'audits/5').Data.status -eq 'closed') 'audit done in progress.csv: closed'
     Assert-That ($null -eq (Find-Change 'audits/6')) 'closed audit unchanged: no write'

@@ -184,7 +184,9 @@ function Invoke-BoardCheck([string]$Dir, [datetime]$SessionStart, [string]$Versi
     # A gate an action may point at is a pending decision: open or paused.
     $liveGateIds = @($gates.Keys | Where-Object { $gates[$_].Data -and [string]$gates[$_].Data.status -in 'open', 'paused' })
     # A running card or front has one of these statuses (an allowlist: blocked, stopped, missing or unknown ones do not count).
-    $runningStatus = @{ work = @('running', 'pr-open', 'queued'); flow = @('in-progress', 'ready', 'waiting') }
+    # Only these statuses are ever printed; any other value (it is board data) is shown as "unknown status".
+    $knownStatuses = 'running', 'pr-open', 'queued', 'blocked', 'stopped', 'merged', 'done', 'closed', 'in-progress', 'ready', 'waiting'
+    $runningStatus = @{ work =@('running', 'pr-open', 'queued'); flow = @('in-progress', 'ready', 'waiting') }
     $running = @(@(@($work.Values) | Where-Object { $_.Data -and [string]$_.Data.status -in $runningStatus['work'] }) + @(@($flow.Values) | Where-Object { $_.Data -and [string]$_.Data.status -in $runningStatus['flow'] }))
     # The lanes that can own a recommendation: lanes.json (an array of names) and the lane of every running card or front.
     $lanes = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
@@ -258,7 +260,7 @@ function Invoke-BoardCheck([string]$Dir, [datetime]$SessionStart, [string]$Versi
                     if ($f -eq 'main-session' -or ($cards.Count -eq 0 -and $lanes.Contains($f))) { break }
                     if ($cards.Count -eq 0) { Add-Reason $tab "$label points at a front that is no work card, no flow front, no running lane and not main-session" }
                     elseif (@($cards | Where-Object { [string]$_.Doc.Data.status -in $runningStatus[$_.Coll] }).Count -eq 0) {
-                        Add-Reason $tab "$label points at a front whose status is $(($cards | ForEach-Object { "$($_.Coll) '$($_.Doc.Data.status)'" }) -join ', '): not a running lane (permitted: work $($runningStatus['work'] -join '/'), flow $($runningStatus['flow'] -join '/'))"
+                        Add-Reason $tab "$label points at a front whose status is $(($cards | ForEach-Object { $st = [string]$_.Doc.Data.status; "$($_.Coll) '$(if ($st -in $knownStatuses) { $st } else { 'unknown status' })'" }) -join ', '): not a running lane (permitted: work $($runningStatus['work'] -join '/'), flow $($runningStatus['flow'] -join '/'))"
                     }
                 }
                 'gate' {
@@ -326,7 +328,7 @@ function Invoke-BoardCheck([string]$Dir, [datetime]$SessionStart, [string]$Versi
         $code = $LASTEXITCODE
         $lines = @($out | ForEach-Object { "$_" })
         $summary = $lines | Where-Object { $_ -like 'DRY-RUN:*' } | Select-Object -First 1
-        if ($code -ne 0 -or -not $summary) { Add-Reason 'reconcile' "reconcile-board.ps1 -DryRun failed (exit $code): $((@($lines | Select-Object -Last 1) -join ' ').Trim())" }
+        if ($code -ne 0 -or -not $summary) { Add-Reason 'reconcile' "reconcile-board.ps1 -DryRun failed (exit $code); its output is not printed because it can quote board data" }
         else {
             $drift = @($lines | Where-Object { $_ -like 'DRIFT *' })
             # A card or front the reconciler skipped (text in its pr field) cannot be reconciled: unverified, not OK.
