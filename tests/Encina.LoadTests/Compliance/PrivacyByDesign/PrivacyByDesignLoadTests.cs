@@ -559,11 +559,20 @@ internal static class PrivacyByDesignLoadTests
             }
         });
 
-        return services.BuildServiceProvider(new ServiceProviderOptions
+        var provider = services.BuildServiceProvider(new ServiceProviderOptions
         {
             ValidateScopes = false,
             ValidateOnBuild = false
         });
+
+        // A plain ServiceProvider never starts hosted services: populate the registry the way the host would,
+        // because a declared purpose that is not registered now fails validation.
+        foreach (var hosted in provider.GetServices<Microsoft.Extensions.Hosting.IHostedService>())
+        {
+            hosted.StartAsync(CancellationToken.None).GetAwaiter().GetResult();
+        }
+
+        return provider;
     }
 
     // ────────────────────────────────────────────────────────────

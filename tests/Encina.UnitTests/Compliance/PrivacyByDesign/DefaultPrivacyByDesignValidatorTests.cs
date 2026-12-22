@@ -3,6 +3,7 @@
 using Encina.Compliance.PrivacyByDesign;
 using Encina.Compliance.PrivacyByDesign.Model;
 using LanguageExt;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Logging.Testing;
@@ -409,6 +410,31 @@ public class DefaultPrivacyByDesignValidatorTests
         record.Level.ShouldBe(LogLevel.Warning);
         record.Message.ShouldContain(PrivacyByDesignErrors.PurposeNotFoundCode);
         record.Message.ShouldNotContain("Order Processing");
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task AddEncinaPrivacyByDesign_OptOutOption_ReachesTheResolvedValidator(bool optOut, bool expectRight)
+    {
+        // Arrange: the real registration, validated, with an empty registry.
+        var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+        services.AddLogging();
+        services.AddEncinaPrivacyByDesign(o => o.AllowUnregisteredPurposeAttributeFallback = optOut);
+        using var provider = services.BuildServiceProvider(
+            new Microsoft.Extensions.DependencyInjection.ServiceProviderOptions
+            {
+                ValidateOnBuild = true,
+                ValidateScopes = true,
+            });
+        using var scope = provider.CreateScope();
+        var validator = scope.ServiceProvider.GetRequiredService<IPrivacyByDesignValidator>();
+
+        // Act
+        var result = await validator.ValidatePurposeLimitationAsync(new OrderCommand { ProductId = "P1" }, "Order Processing");
+
+        // Assert
+        result.IsRight.ShouldBe(expectRight);
     }
 
     [Fact]
