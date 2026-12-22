@@ -1,0 +1,2 @@
+- `TopologyRefreshHostedService` measures its refresh interval on the registered `TimeProvider` (new optional constructor parameter, `TimeProvider.System` by default) instead of always on the system clock.
+- A failure while unsubscribing from the directory invalidation channel no longer makes the host's `StopAsync` throw; it is logged as a warning with the exception redacted.
