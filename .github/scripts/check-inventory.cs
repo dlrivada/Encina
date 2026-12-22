@@ -6,7 +6,7 @@
 // AGENTS.md section 9 allows. Gaps that already existed when the gate landed are listed in
 // .github/inventory/known-gaps.json, which can only shrink (INV-6) and must be empty to release 1.0.
 // Every package also has a mutation-scope decision (required, excluded or deferred) in
-// .github/inventory/mutation-scope.json (INV-7); the deferred entries can only shrink either.
+// .github/inventory/mutation-scope.json (INV-7); the deferred entries can only shrink too.
 //
 // Usage (from the repository root; the scan is produced first, the gate does not fork its heuristics):
 //   dotnet run --file .github/scripts/perf-coverage-scan.cs -- --output artifacts/inventory/benchmark-coverage.json
