@@ -117,6 +117,27 @@ public sealed class AesGcmFieldEncryptorIsolationTests
         result.IsRight.ShouldBeTrue();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AddEncinaEncryption_RequireTenant_ResolvedEncryptorHonorsOption(bool requireTenant)
+    {
+        var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+        Microsoft.Extensions.DependencyInjection.ServiceCollectionExtensions.AddLogging(services);
+        services.AddEncinaEncryption(o => o.RequireTenant = requireTenant);
+        await using var provider = services.BuildServiceProvider(
+            new Microsoft.Extensions.DependencyInjection.ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        var keys = (InMemoryKeyProvider)provider.GetService(typeof(Encina.Security.Encryption.Abstractions.IKeyProvider))!;
+        keys.AddKey("k1", new byte[32]);
+        keys.SetCurrentKey("k1");
+
+        var encryptor = (Encina.Security.Encryption.Abstractions.IFieldEncryptor)provider.GetService(
+            typeof(Encina.Security.Encryption.Abstractions.IFieldEncryptor))!;
+        var result = await encryptor.EncryptStringAsync("x", new EncryptionContext());
+
+        result.IsRight.ShouldBe(!requireTenant);
+    }
+
     [Fact]
     public void DeriveFieldKey_DifferentTenantOrPurpose_ProducesDifferentKeys()
     {

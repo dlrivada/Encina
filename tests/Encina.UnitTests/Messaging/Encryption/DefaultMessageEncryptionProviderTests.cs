@@ -172,4 +172,40 @@ public class DefaultMessageEncryptionProviderTests
 
         (await Should.ThrowAsync<ArgumentNullException>(act)).ParamName.ShouldBe("context");
     }
+
+    // #5266: through the real field encryptor the message tenant derives the payload key.
+    private static DefaultMessageEncryptionProvider CreateRealProvider()
+    {
+        var keys = new InMemoryKeyProvider();
+        var key = new byte[32];
+        System.Security.Cryptography.RandomNumberGenerator.Fill(key);
+        keys.AddKey("k1", key);
+        keys.SetCurrentKey("k1");
+        return new DefaultMessageEncryptionProvider(
+            new Encina.Security.Encryption.Algorithms.AesGcmFieldEncryptor(keys), keys);
+    }
+
+    [Fact]
+    public async Task DecryptAsync_RealEncryptor_PayloadOfTenantAUnderTenantB_ReturnsLeft()
+    {
+        var provider = CreateRealProvider();
+        var payload = (await provider.EncryptAsync(new byte[] { 1, 2, 3 }, new MessageEncryptionContext { TenantId = "a" }))
+            .Match(Right: p => p, Left: _ => null!);
+
+        var result = await provider.DecryptAsync(payload, new MessageEncryptionContext { TenantId = "b" });
+
+        result.IsLeft.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task DecryptAsync_RealEncryptor_PayloadOfTenantAUnderTenantA_RoundTrips()
+    {
+        var provider = CreateRealProvider();
+        var payload = (await provider.EncryptAsync(new byte[] { 1, 2, 3 }, new MessageEncryptionContext { TenantId = "a" }))
+            .Match(Right: p => p, Left: _ => null!);
+
+        var result = await provider.DecryptAsync(payload, new MessageEncryptionContext { TenantId = "a" });
+
+        result.Match(Right: b => b.ToArray(), Left: _ => []).ShouldBe(new byte[] { 1, 2, 3 });
+    }
 }
