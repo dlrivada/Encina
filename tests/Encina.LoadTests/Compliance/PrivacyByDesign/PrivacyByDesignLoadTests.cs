@@ -353,6 +353,7 @@ internal static class PrivacyByDesignLoadTests
     private static async Task PipelineValidation_ConcurrentChecks_MaintainsThroughput()
     {
         var services = new ServiceCollection();
+        services.AddLogging();
         services.AddEncina(config =>
             config.RegisterServicesFromAssemblyContaining<PrivacyLoadTestCommand>());
 
@@ -361,6 +362,14 @@ internal static class PrivacyByDesignLoadTests
             options.EnforcementMode = PrivacyByDesignEnforcementMode.Block;
             options.PrivacyLevel = PrivacyLevel.Maximum;
             options.MinimizationScoreThreshold = 0.0;
+
+            // The command declares this purpose; an unregistered purpose is a failure.
+            options.AddPurpose("Order Processing", p =>
+            {
+                p.Description = "Processing data for Order Processing";
+                p.LegalBasis = "Contract";
+                p.AllowedFields.AddRange(["ProductId", "Quantity"]);
+            });
         });
 
         services.AddScoped<IRequestHandler<PrivacyLoadTestCommand, int>, PrivacyLoadTestHandler>();
@@ -371,6 +380,12 @@ internal static class PrivacyByDesignLoadTests
             ValidateScopes = false,
             ValidateOnBuild = false
         });
+
+        // A plain ServiceProvider never starts hosted services: populate the registry the way the host would.
+        foreach (var hosted in provider.GetServices<Microsoft.Extensions.Hosting.IHostedService>())
+        {
+            hosted.StartAsync(CancellationToken.None).GetAwaiter().GetResult();
+        }
 
         var scopeFactory = provider.GetRequiredService<IServiceScopeFactory>();
 
@@ -412,6 +427,7 @@ internal static class PrivacyByDesignLoadTests
         Assert(total == ConcurrentWorkers * 1000L,
             $"Expected {ConcurrentWorkers * 1000} total operations, got {total}");
         Assert(successCount > 0, "Expected some successful operations");
+        Assert(blockedCount == 0, $"Every request is compliant with its registered purpose, but {blockedCount} were blocked");
 
         Console.WriteLine($"  {total:N0} pipeline validations: {successCount:N0} passed, {blockedCount:N0} blocked");
     }
