@@ -137,13 +137,34 @@ function ConvertTo-PrFact($Pr) {
 
 # ---------------------------------------------------------------- reading the current board
 
+# A flow front and an audit are keyed by an issue number, and a work card lists issue numbers: a document whose
+# id (flow, audits) or issue values are text (a date, "audit-58", "hooks-utf8") cannot be reconciled and is skipped.
+function Get-UnusableReason($Doc) {
+    $data = $Doc.Data
+    if ($data -isnot [System.Collections.IDictionary]) { return $null }
+    switch ($Doc.Collection) {
+        'flow' {
+            if ($null -eq (ConvertTo-PrNumber $Doc.Id)) { return 'its id is not an issue number' }
+            if ($data.issue -and $null -eq (ConvertTo-PrNumber $data.issue)) { return "its issue field is text ('$([string]$data.issue)')" }
+        }
+        'audits' { if ($null -eq (ConvertTo-PrNumber $Doc.Id)) { return 'its id is not an issue number' } }
+        'work' {
+            foreach ($i in @($data.issues)) { if ($null -ne $i -and $null -eq (ConvertTo-PrNumber $i)) { return "its issues list holds text ('$([string]$i)')" } }
+        }
+    }
+    return $null
+}
+
 function Read-BoardExport([string]$Dir) {
     $docs = @{}
     foreach ($c in 'work', 'flow', 'audits') {
         $d = Join-Path $Dir $c
         if (-not (Test-Path -LiteralPath $d)) { continue }
         foreach ($f in Get-ChildItem -LiteralPath $d -Filter *.json -File) {
-            $docs["$c/$($f.BaseName)"] = @{ Collection = $c; Id = $f.BaseName; Data = (Get-Content -LiteralPath $f.FullName -Raw | ConvertFrom-Json -AsHashtable) }
+            $doc = @{ Collection = $c; Id = $f.BaseName; Data = (Get-Content -LiteralPath $f.FullName -Raw | ConvertFrom-Json -AsHashtable) }
+            $why = Get-UnusableReason $doc
+            if ($why) { [Console]::Error.WriteLine("reconcile-board: skipped $c/$($f.BaseName): $why."); continue }
+            $docs["$c/$($f.BaseName)"] = $doc
         }
     }
     $m = Join-Path $Dir 'meta' 'board.json'

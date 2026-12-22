@@ -1,6 +1,6 @@
-# Self-test of check-board.ps1 (#5477): the example export under fixtures/check-board/ok is copied to a temp folder,
-# one defect per case is applied to the copy, and the check must name exactly that tab as STALE. The reconciler is
-# replaced by fixtures/check-board/reconcile-stub.ps1 (no gh, no git). Exits 1 on any failure.
+# Self-test of check-board.ps1 (#5477): the example export is written to a temp folder at run time (Write-OkExport),
+# one defect per case is applied to a copy, and the check must name that tab as STALE. The reconciler is
+# replaced by a stub written to the temp folder (no gh, no git). The folder is removed at the end. Exits 1 on any failure.
 # Usage: pwsh -NoProfile -File tools/ai/board/check-board.ps1 -SelfTest
 
 $ErrorActionPreference = 'Stop'
@@ -14,16 +14,45 @@ function Assert-That([bool]$Condition, [string]$Label) {
     "{0} {1}" -f $(if ($Condition) { 'PASS' } else { 'FAIL' }), $Label
 }
 
-$fixtures = Join-Path $PSScriptRoot 'fixtures' 'check-board'
-$okTree = Join-Path $fixtures 'ok'
-$stub = Join-Path $fixtures 'reconcile-stub.ps1'
 $work = Join-Path ([IO.Path]::GetTempPath()) ("check-board-selftest-" + [guid]::NewGuid().ToString('N'))
+$stub = Join-Path $work 'reconcile-stub.ps1'
 $start = [datetime]::Parse('2026-01-10T08:00:00Z', [cultureinfo]::InvariantCulture, [Globalization.DateTimeStyles]::AdjustToUniversal)
+
+# The sample export (invented data, session start 2026-01-10T08:00:00Z): every tab fresh, every action with one destination.
+function Write-OkExport([string]$Dir) {
+    $fresh = '2026-01-10T09:00:00Z'
+    $files = [ordered]@{
+        'meta/board.json'                = @{ status = 'No audit open. Cards: 1 running.'; updatedUtc = $fresh; current = $null; openAudits = @() }
+        'assess/week.json'               = @{ updatedUtc = $fresh; actions = @(
+                @{ key = 'a1'; text = 'Raise the threshold of the example gate'; issue = 101 },
+                @{ key = 'a2'; text = 'Keep the sample lane running'; front = '100' },
+                @{ key = 'a3'; text = 'Decide the sample option'; gate = 'g1' },
+                @{ key = 'a4'; text = 'Not worth doing now'; discarded = 'out of scope for the sample' }) }
+        'assess/quality.json'            = @{ updatedUtc = $fresh; actions = @(@{ key = 'q1'; text = 'Add the missing sample test'; issue = 104 }) }
+        'assess-history/week/h1.json'    = @{ updatedUtc = '2026-01-08T09:00:00Z'; actions = @(@{ key = 'a1'; text = 'Raise the threshold of the example gate'; issue = 101 }) }
+        'dash/coverage.json'             = @{ updatedUtc = $fresh; runId = 5001 }
+        'stats/week.json'                = @{ updatedUtc = $fresh }
+        'gates/g1.json'                  = @{ updatedUtc = $fresh; issue = 102; status = 'open'; title = 'Sample decision' }
+        'prio/scores.json'               = @{ updatedUtc = $fresh }
+        'work/100.json'                  = @{ agent = 'issue-worker'; endedUtc = $null; issues = @(100); kind = 'worker'; note = 'sample'; pr = $null; startedUtc = '2026-01-10T08:30:00Z'; status = 'running'; title = 'Sample card'; worktree = 'w100' }
+        'flow/200.json'                  = @{ issue = 200; lane = 'urgent'; note = 'sample'; pr = $null; stage = 'implementation'; status = 'in-progress'; title = 'Sample front'; updatedUtc = $fresh }
+        'audits/5.json'                  = @{ issue = 5; note = ''; opened = @(); outcome = 'delivered'; pipeline = 'v2'; status = 'closed'; stage = 'done'; title = 'Sample audit' }
+        'published.json'                 = @{ 'dash/coverage' = 5001 }
+        'issues.json'                    = @{
+            '101' = @{ state = 'open'; labels = @(); updatedUtc = '2026-01-05T09:00:00Z' }
+            '102' = @{ state = 'open'; labels = @('needs-decision'); updatedUtc = '2026-01-09T09:00:00Z' }
+            '103' = @{ state = 'closed'; labels = @(); updatedUtc = '2026-01-09T10:00:00Z' }
+            '104' = @{ state = 'open'; labels = @(); updatedUtc = '2026-01-09T09:00:00Z' } }
+        'versions.json'                  = @{ 'work/100' = 1; 'flow/200' = 1; 'audits/5' = 1; 'meta/board' = 1 }
+    }
+    foreach ($rel in $files.Keys) { Save-Doc $Dir $rel $files[$rel] }
+    Save-Doc $Dir 'needs-decision.json' @(102)
+}
 
 # A fresh copy of the good export; $Edit receives the folder and applies the defect.
 function New-Export([string]$Name, [scriptblock]$Edit) {
     $dir = Join-Path $work $Name
-    Copy-Item -Recurse -LiteralPath $okTree -Destination $dir
+    Write-OkExport $dir
     if ($Edit) { & $Edit $dir }
     return $dir
 }
@@ -49,6 +78,15 @@ function Test-StaleTab($Stale, [string]$Tab, [string]$Pattern) {
 
 try {
     New-Item -ItemType Directory -Force -Path $work | Out-Null
+    # Stand-in for reconcile-board.ps1 -DryRun: prints the lines of <CurrentDir>/drift.txt and the real summary line.
+    [IO.File]::WriteAllText($stub, @'
+param([string]$CurrentDir, [string]$Versions, [string]$Repo, [switch]$DryRun)
+$drift = @()
+$file = Join-Path $CurrentDir 'drift.txt'
+if (Test-Path -LiteralPath $file) { $drift = @(Get-Content -LiteralPath $file | Where-Object { $_ }) }
+$drift
+"DRY-RUN: $($drift.Count) documents drift (0 would be skipped), nothing written"
+'@, [Text.UTF8Encoding]::new($false))
 
     # ---- the good export
     $good = New-Export 'good' $null

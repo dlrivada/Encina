@@ -279,9 +279,9 @@ and at the close. `tools/ai/session/session-start-check.ps1` runs it as the `boa
 pwsh -NoProfile -File tools/ai/board/check-board.ps1 -SelfTest
 ```
 
-Copies the example export in `fixtures/check-board/ok` (invented sample data, no real board content) to a temp folder,
-applies one defect per case and expects exactly that tab to turn `STALE`; the reconciler is replaced by
-`fixtures/check-board/reconcile-stub.ps1`. It also runs the script end to end for the exit codes 0, 1 and 2.
+Writes the example export (`Write-OkExport`: invented sample data, no real board content) to a temp folder at run time,
+applies one defect per case and expects that tab to turn `STALE`; the reconciler is replaced by a stub written to the same
+folder, which is removed at the end. It also runs the script end to end for the exit codes 0, 1 and 2.
 
 ### Event reminder hook
 

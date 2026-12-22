@@ -116,6 +116,11 @@ Save-Doc 'work' '115' (New-Card @(115) 'queued' 237 'w115')
 $textPr = New-Card @(120) 'pr-open' '#3802 (merged), #3848 (merged), #3901 (open)' 'w120'
 Save-Doc 'work' '120' $textPr
 Save-Doc 'flow' '420' @{ issue = 420; lane = 'urgent'; note = 'n'; pr = '#3802 (merged), #3848 (merged)'; stage = 'implementation'; status = 'in-progress'; title = 'Flow with text in pr'; updatedUtc = '2026-10-03T00:00:00Z' }
+# Documents whose id (or issue list) is not a number: warned about, skipped, never a crash.
+Save-Doc 'flow' '2026-10-25' @{ issue = $null; lane = 'urgent'; note = 'n'; pr = $null; stage = 'intake'; status = 'ready'; title = 'Flow named by a date'; updatedUtc = '2026-10-03T00:00:00Z' }
+Save-Doc 'flow' 'audit-58' @{ issue = 'audit-58'; lane = 'urgent'; note = 'n'; pr = $null; stage = 'intake'; status = 'ready'; title = 'Flow named by a word'; updatedUtc = '2026-10-03T00:00:00Z' }
+Save-Doc 'audits' 'audit-x' @{ issue = $null; note = ''; opened = @(); outcome = 'delivered'; pipeline = 'v2'; status = 'closed'; title = 'Audit named by a word' }
+Save-Doc 'work' 'hooks-utf8' (New-Card @('hooks-utf8') 'running' $null 'whooks')
 Save-Doc 'flow' '412' @{ issue = 412; lane = 'urgent'; note = 'plan merged'; pr = 230; stage = 'implementation'; status = 'ready'; title = 'Flow after plan, impl open'; updatedUtc = '2026-10-03T00:00:00Z' }
 Save-Doc 'flow' '413' @{ issue = 413; lane = 'urgent'; note = 'plan merged'; pr = 230; stage = 'implementation'; status = 'ready'; title = 'Flow after plan, impl merged'; updatedUtc = '2026-10-03T00:00:00Z' }
 Save-Doc 'flow' '404' @{ issue = 404; lane = 'pilot'; note = 'n'; pr = $null; stage = 'intake'; status = 'ready'; title = 'Flow old not-planned'; updatedUtc = '2026-05-01T00:00:00Z' }
@@ -138,12 +143,13 @@ New-Item -ItemType Directory -Force (Join-Path $main 'artifacts' 'knowledge' 'op
 [IO.File]::WriteAllText((Join-Path $main 'artifacts' 'knowledge' 'open-audits' '0.json'), '{"issue":0,"worktree":"wia-0"}', [Text.UTF8Encoding]::new($false))
 
 $now = [datetime]::Parse('2026-10-05T11:00:00Z').ToUniversalTime()
-$docs = Read-BoardExport $export
-# Regression: a text pr field made [int] throw InvalidArgument and ended the whole run; the warning goes to stderr.
+# Regression: a text pr field, or a flow/audit id or card issue that is not a number, made [int] throw InvalidArgument
+# and ended the whole run; the warnings go to stderr.
 $errCapture = [IO.StringWriter]::new()
 $origErr = [Console]::Error
 [Console]::SetError($errCapture)
 try {
+    $docs = Read-BoardExport $export
     $facts = Get-BoardFacts $docs 'o/r' $main $now 14
     $changes = Get-BoardChanges $docs $facts $now
 }
@@ -192,6 +198,9 @@ try {
     Assert-That ((Find-Change 'work/115').Data.status -eq 'running') 'queued card with a draft PR becomes running, not pr-open'
     Assert-That ($null -eq (Find-Change 'work/120') -and $null -eq (Find-Change 'flow/420')) 'card and front with text in the pr field are skipped unchanged'
     Assert-That ($errCapture.ToString() -match 'work/120' -and $errCapture.ToString() -match 'flow/420') 'the skipped card and front are named in a warning'
+    $skippedKeys = 'flow/2026-10-25', 'flow/audit-58', 'audits/audit-x', 'work/hooks-utf8'
+    Assert-That (@($skippedKeys | Where-Object { $null -ne (Find-Change $_) }).Count -eq 0) 'documents with a non-numeric id or issue are skipped unchanged'
+    Assert-That (@($skippedKeys | Where-Object { $errCapture.ToString() -notmatch [regex]::Escape($_) }).Count -eq 0) 'each of them is named in a warning'
     # ---- audits
     Assert-That ((Find-Change 'audits/5').Data.status -eq 'closed') 'audit done in progress.csv: closed'
     Assert-That ($null -eq (Find-Change 'audits/6')) 'closed audit unchanged: no write'
