@@ -431,6 +431,38 @@ public sealed class TransferExpirationMonitorHostTests : IDisposable
     }
 
     [Fact]
+    public async Task StopAsync_CancellationCallbackThrowsDuringAPublish_DoesNotThrowAndLogsTheFailure()
+    {
+        SetupQueries(expiring: () => Right(Transfer()));
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _encina.Publish(Arg.Any<TransferExpiringNotification>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var token = call.Arg<CancellationToken>();
+                token.Register(() => throw new InvalidOperationException(SentinelMessage));
+                started.TrySetResult();
+
+                // Blocks before returning, so no wait of the monitor is registered when the host stops
+                token.WaitHandle.WaitOne(SafetyTimeout).ShouldBeTrue("the stop did not reach the token");
+                return Ok();
+            });
+
+        using var host = BuildHost();
+        await host.StartAsync();
+        await started.Task.WaitAsync(SafetyTimeout);
+
+        await Should.NotThrowAsync(() => host.StopAsync());
+        await _logger.Signaled.WaitAsync(SafetyTimeout);
+
+        var failure = _logger.Entries.Single(e => e.Exception is not null);
+        failure.Exception.ShouldBeOfType<RedactedException>();
+        failure.Exception!.ToString().ShouldNotContain(SentinelMessage);
+        Logged("cancelled").ShouldBeTrue();
+        Logged("cycle failed").ShouldBeFalse();
+        Outcomes.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Cycle_PublishThrowsItsOwnTimeoutException_IsLoggedAsAFailureNotAsTheBound()
     {
         SetupQueries(expiring: () => Right(Transfer()));

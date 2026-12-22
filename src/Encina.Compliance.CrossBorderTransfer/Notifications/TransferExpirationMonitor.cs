@@ -357,9 +357,12 @@ internal sealed class TransferExpirationMonitor : BackgroundService
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        // No timer cancels this source: the application's cancellation callbacks never run on a timer thread
-        var handler = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        // Not linked to the stopping token and without a timer: it is only cancelled through CancelAsync, so
+        // neither the stopping thread nor a timer runs the application's cancellation callbacks
+        var handler = new CancellationTokenSource();
         Task<Either<EncinaError, Unit>>? call = null;
+        Task? stopCancellation = null;
+        var onStop = cancellationToken.Register(() => stopCancellation = handler.CancelAsync());
 
         try
         {
@@ -398,36 +401,47 @@ internal sealed class TransferExpirationMonitor : BackgroundService
         }
         finally
         {
-            Release(call, handler, transferId);
+            // A publish still running is abandoned: its token is cancelled, without running the callbacks here
+            var abandonedCancellation = call is { IsCompleted: false } ? handler.CancelAsync() : null;
+
+            // Waits for a running registration, so that stopCancellation is final
+            onStop.Dispose();
+            Release(call, handler, Combine(stopCancellation, abandonedCancellation), transferId);
         }
     }
 
+    // Only one of the two started the cancellation and carries the callbacks' failures
+    private static Task? Combine(Task? first, Task? second)
+        => first is null || second is null ? first ?? second : Task.WhenAll(first, second);
+
     /// <summary>
-    /// Releases the handler's token source. A publish still running (bound reached or host stopping) is
-    /// abandoned: its late fault is observed and its token is cancelled away from this thread, so a
-    /// callback that blocks or throws does not hold the cycle.
+    /// Observes a late fault of the publish and releases the handler's token source. The source is cancelled
+    /// only through <see cref="CancellationTokenSource.CancelAsync"/>, at the bound and when the host stops, so
+    /// the application's callbacks run neither on the monitor's, the stopping nor a timer thread; their
+    /// failure is logged and the source disposed once they ran.
     /// </summary>
-    private void Release(Task? call, CancellationTokenSource handler, Guid transferId)
+    private void Release(Task? call, CancellationTokenSource handler, Task? cancellation, Guid transferId)
     {
-        if (call is null || call.IsCompleted)
+        _ = call?.ContinueWith(
+            static faulted => _ = faulted.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+
+        if (cancellation is null)
         {
             handler.Dispose();
             return;
         }
 
-        _ = call.ContinueWith(
-            static faulted => _ = faulted.Exception,
-            CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
-            TaskScheduler.Default);
-        _ = CancelAndDisposeAsync(handler, transferId);
+        _ = ObserveCancellationAsync(cancellation, handler, transferId);
     }
 
-    private async Task CancelAndDisposeAsync(CancellationTokenSource handler, Guid transferId)
+    private async Task ObserveCancellationAsync(Task cancellation, CancellationTokenSource handler, Guid transferId)
     {
         try
         {
-            await handler.CancelAsync().ConfigureAwait(false);
+            await cancellation.ConfigureAwait(false);
         }
         catch (Exception ex)
         {
