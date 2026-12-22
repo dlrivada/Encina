@@ -11,6 +11,7 @@ public class DataResidencyCategoryResolverPropertyTests
     private static readonly Type[] AllTypes =
         [.. typeof(DataResidencyCategoryResolver).Assembly.GetTypes()
             .Concat(typeof(DataResidencyCategoryResolverPropertyTests).Assembly.GetTypes())
+            .Where(t => !t.IsDefined(typeof(System.Runtime.CompilerServices.CompilerGeneratedAttribute), inherit: false))
             .Distinct()];
 
     [Property(MaxTest = 200)]

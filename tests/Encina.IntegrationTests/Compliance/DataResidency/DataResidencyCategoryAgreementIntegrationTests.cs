@@ -27,7 +27,7 @@ namespace Encina.IntegrationTests.Compliance.DataResidency;
 [Trait("Category", "Integration")]
 public sealed class DataResidencyCategoryAgreementIntegrationTests
 {
-    private readonly Dictionary<string, List<string>> _policies = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, List<string>> _policies = new(StringComparer.Ordinal);
     private readonly IResidencyPolicyService _policyService = Substitute.For<IResidencyPolicyService>();
     private readonly IRegionContextProvider _regionProvider = Substitute.For<IRegionContextProvider>();
 

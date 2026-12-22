@@ -117,6 +117,7 @@ internal sealed class DataResidencyAutoRegistrationHostedService : IHostedServic
     private List<DiscoveredResidencyPolicy> DiscoverResidencyPolicies(IReadOnlyList<Assembly> assemblies)
     {
         var discovered = new Dictionary<string, DiscoveredResidencyPolicy>(StringComparer.OrdinalIgnoreCase);
+        var conflicted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var assembly in assemblies)
         {
@@ -131,11 +132,16 @@ internal sealed class DataResidencyAutoRegistrationHostedService : IHostedServic
                 var dataCategory = DataResidencyCategoryResolver.Resolve(type);
                 var entityTypeName = type.FullName ?? type.Name;
 
-                if (!discovered.ContainsKey(dataCategory))
+                if (conflicted.Contains(dataCategory))
                 {
-                    // Keep region codes as strings for the ES service API
-                    var allowedRegionCodes = attr.AllowedRegionCodes.ToList();
+                    continue;
+                }
 
+                // Keep region codes as strings for the ES service API
+                var allowedRegionCodes = attr.AllowedRegionCodes.ToList();
+
+                if (!discovered.TryGetValue(dataCategory, out var first))
+                {
                     discovered[dataCategory] = new DiscoveredResidencyPolicy(
                         dataCategory,
                         allowedRegionCodes,
@@ -148,11 +154,31 @@ internal sealed class DataResidencyAutoRegistrationHostedService : IHostedServic
                         + "regions={RegionCount}, requireAdequacy={RequireAdequacy}",
                         entityTypeName, dataCategory, allowedRegionCodes.Count, attr.RequireAdequacyDecision);
                 }
+                else if (!SameDeclaration(first, allowedRegionCodes, attr.RequireAdequacyDecision))
+                {
+                    // Fail closed: two types share a category but declare different regions or adequacy,
+                    // so neither declaration can be chosen over the other; the category is not seeded.
+                    discovered.Remove(dataCategory);
+                    conflicted.Add(dataCategory);
+
+                    _logger.LogError(
+                        "Data residency category '{DataCategory}' is declared with different regions or adequacy "
+                        + "by '{FirstEntityType}' and '{ConflictingEntityType}'; the category is not seeded",
+                        dataCategory, first.SourceEntityType, entityTypeName);
+                }
             }
         }
 
         return [.. discovered.Values];
     }
+
+    private static bool SameDeclaration(
+        DiscoveredResidencyPolicy first,
+        List<string> allowedRegionCodes,
+        bool requireAdequacyDecision) =>
+        first.RequireAdequacyDecision == requireAdequacyDecision
+        && first.AllowedRegionCodes.ToHashSet(StringComparer.OrdinalIgnoreCase)
+            .SetEquals(allowedRegionCodes);
 
     /// <summary>
     /// Creates residency policies via the service for discovered data categories

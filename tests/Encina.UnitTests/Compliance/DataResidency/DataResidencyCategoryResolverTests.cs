@@ -47,6 +47,16 @@ public class DataResidencyCategoryResolverTests
         DataResidencyCategoryResolver.Resolve(null, null, typeof(NoCategory)).ShouldBe(typeof(NoCategory).FullName);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Resolve_BlankCategories_ShouldCountAsNotSet(string blank)
+    {
+        DataResidencyCategoryResolver.Resolve(blank, "b", typeof(NoCategory)).ShouldBe("b");
+        DataResidencyCategoryResolver.Resolve(blank, blank, typeof(NoCategory)).ShouldBe(typeof(NoCategory).FullName);
+        DataResidencyCategoryResolver.Resolve(null, blank, typeof(NoCategory)).ShouldBe(typeof(NoCategory).FullName);
+    }
+
     [Fact]
     public void DefaultFor_NestedType_ShouldSeparateTheContainerWithAPlus()
     {

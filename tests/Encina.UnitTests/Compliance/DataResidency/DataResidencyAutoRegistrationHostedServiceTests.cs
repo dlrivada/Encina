@@ -194,6 +194,60 @@ public class DataResidencyAutoRegistrationHostedServiceTests
             Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task StartAsync_WithTypesSharingACategoryButDifferentRegions_ShouldNotSeedItAndLogAnError()
+    {
+        // Arrange
+        var policyService = CreateSeedingPolicyService();
+        var logger = new RecordingLogger();
+        var sut = CreateAttributeScanningService(policyService, logger);
+
+        // Act
+        await sut.StartAsync(CancellationToken.None);
+
+        // Assert: fail closed, neither the DE nor the US declaration is chosen
+        await policyService.DidNotReceive().CreatePolicyAsync(
+            "seed-conflict-shared", Arg.Any<IReadOnlyList<string>>(),
+            Arg.Any<bool>(), Arg.Any<IReadOnlyList<TransferLegalBasis>>(),
+            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+        var error = logger.Errors.Where(e => e.Contains("seed-conflict-shared")).ShouldHaveSingleItem();
+        error.ShouldContain(nameof(SeedConflictDe));
+        error.ShouldContain(nameof(SeedConflictUs));
+    }
+
+    [Fact]
+    public async Task StartAsync_WithDerivedTypeThatChangesTheRegionsAndInheritsTheCategory_ShouldNotSeedIt()
+    {
+        // Arrange
+        var policyService = CreateSeedingPolicyService();
+        var logger = new RecordingLogger();
+        var sut = CreateAttributeScanningService(policyService, logger);
+
+        // Act
+        await sut.StartAsync(CancellationToken.None);
+
+        // Assert
+        await policyService.DidNotReceive().CreatePolicyAsync(
+            "seed-conflict-inherited", Arg.Any<IReadOnlyList<string>>(),
+            Arg.Any<bool>(), Arg.Any<IReadOnlyList<TransferLegalBasis>>(),
+            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+        logger.Errors.ShouldContain(e => e.Contains("seed-conflict-inherited") && e.Contains(nameof(SeedInheritedDerived)));
+    }
+
+    [Fact]
+    public async Task StartAsync_WithTypesSharingACategoryAndTheSameDeclaration_ShouldSeedItOnce()
+    {
+        // Arrange
+        var policyService = CreateSeedingPolicyService();
+        var sut = CreateAttributeScanningService(policyService);
+
+        // Act
+        await sut.StartAsync(CancellationToken.None);
+
+        // Assert
+        await AssertSeededAsync(policyService, "seed-agreeing-shared", ["IT"]);
+    }
+
     private static IResidencyPolicyService CreateSeedingPolicyService()
     {
         var policyService = Substitute.For<IResidencyPolicyService>();
@@ -209,12 +263,55 @@ public class DataResidencyAutoRegistrationHostedServiceTests
     }
 
     private static DataResidencyAutoRegistrationHostedService CreateAttributeScanningService(
-        IResidencyPolicyService policyService) =>
+        IResidencyPolicyService policyService,
+        ILogger<DataResidencyAutoRegistrationHostedService>? logger = null) =>
         new(
             new DataResidencyAutoRegistrationDescriptor([typeof(DataResidencyAutoRegistrationHostedServiceTests).Assembly]),
             Options.Create(new DataResidencyOptions { AutoRegisterFromAttributes = true }),
             CreateScopeFactory(policyService),
-            NullLogger<DataResidencyAutoRegistrationHostedService>.Instance);
+            logger ?? NullLogger<DataResidencyAutoRegistrationHostedService>.Instance);
+
+    private sealed class RecordingLogger : ILogger<DataResidencyAutoRegistrationHostedService>
+    {
+        public List<string> Errors { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Error)
+            {
+                Errors.Add(formatter(state, exception));
+            }
+        }
+    }
+
+    [DataResidency("DE")]
+    [NoCrossBorderTransfer(DataCategory = "seed-conflict-shared")]
+    private sealed class SeedConflictDe;
+
+    [DataResidency("US")]
+    [NoCrossBorderTransfer(DataCategory = "seed-conflict-shared")]
+    private sealed class SeedConflictUs;
+
+    [DataResidency("DE")]
+    [NoCrossBorderTransfer(DataCategory = "seed-conflict-inherited")]
+    private class SeedInheritedBase;
+
+    [DataResidency("US")]
+    private sealed class SeedInheritedDerived : SeedInheritedBase;
+
+    [DataResidency("IT")]
+    [NoCrossBorderTransfer(DataCategory = "seed-agreeing-shared")]
+    private sealed class SeedAgreeingFirst;
+
+    [DataResidency("IT")]
+    [NoCrossBorderTransfer(DataCategory = "seed-agreeing-shared")]
+    private sealed class SeedAgreeingSecond;
 
     private static async Task AssertSeededAsync(
         IResidencyPolicyService policyService, string category, string[] regions) =>

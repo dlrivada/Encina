@@ -13,8 +13,9 @@ namespace Encina.Compliance.DataResidency;
 /// Precedence: <c>[DataResidency(DataCategory = ...)]</c>, then
 /// <c>[NoCrossBorderTransfer(DataCategory = ...)]</c>, then the default, which is the type's full name
 /// (<see cref="Type.FullName"/>, with <c>+</c> separating a nested type from its container). The default is
-/// unique per type, so two types that share a short name (for example nested <c>Command</c> types) never
-/// share a category. A constructed generic type uses the full name of its generic type definition, the
+/// unique per type within an assembly (the full name does not include the assembly), so two types that share
+/// a short name (for example nested <c>Command</c> types) never share a category; two assemblies that declare
+/// a type with the same full name do share one. A blank category (empty or whitespace) counts as not set. A constructed generic type uses the full name of its generic type definition, the
 /// type that seeding discovers, so a policy seeded for <c>Cmd&lt;T&gt;</c> is the one looked up for
 /// <c>Cmd&lt;string&gt;</c>.
 /// </remarks>
@@ -46,7 +47,12 @@ internal static class DataResidencyCategoryResolver
     {
         ArgumentNullException.ThrowIfNull(requestType);
 
-        return residencyCategory ?? noCrossBorderCategory ?? DefaultFor(requestType);
+        if (!string.IsNullOrWhiteSpace(residencyCategory))
+        {
+            return residencyCategory;
+        }
+
+        return !string.IsNullOrWhiteSpace(noCrossBorderCategory) ? noCrossBorderCategory : DefaultFor(requestType);
     }
 
     /// <summary>
