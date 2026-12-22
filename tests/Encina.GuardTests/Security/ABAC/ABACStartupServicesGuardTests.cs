@@ -1,4 +1,6 @@
+using Encina.Caching;
 using Encina.Security.ABAC;
+using Encina.Security.ABAC.Persistence;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -71,4 +73,28 @@ public class ABACStartupServicesGuardTests
         await sut.StartAsync(CancellationToken.None);
         await sut.StopAsync(CancellationToken.None);
     }
+
+    [Fact]
+    public void PubSub_NullCache_Throws() =>
+        Should.Throw<ArgumentNullException>(() => new PolicyCachePubSubHostedService(
+            null!, Substitute.For<IPubSubProvider>(), new PolicyCachingOptions(), NullLogger<PolicyCachePubSubHostedService>.Instance))
+            .ParamName.ShouldBe("cache");
+
+    [Fact]
+    public void PubSub_NullPubSub_Throws() =>
+        Should.Throw<ArgumentNullException>(() => new PolicyCachePubSubHostedService(
+            Substitute.For<ICacheProvider>(), null!, new PolicyCachingOptions(), NullLogger<PolicyCachePubSubHostedService>.Instance))
+            .ParamName.ShouldBe("pubSub");
+
+    [Fact]
+    public void PubSub_NullOptions_Throws() =>
+        Should.Throw<ArgumentNullException>(() => new PolicyCachePubSubHostedService(
+            Substitute.For<ICacheProvider>(), Substitute.For<IPubSubProvider>(), null!, NullLogger<PolicyCachePubSubHostedService>.Instance))
+            .ParamName.ShouldBe("options");
+
+    [Fact]
+    public void PubSub_NullLogger_Throws() =>
+        Should.Throw<ArgumentNullException>(() => new PolicyCachePubSubHostedService(
+            Substitute.For<ICacheProvider>(), Substitute.For<IPubSubProvider>(), new PolicyCachingOptions(), null!))
+            .ParamName.ShouldBe("logger");
 }
