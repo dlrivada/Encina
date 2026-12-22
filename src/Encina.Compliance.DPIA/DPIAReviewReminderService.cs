@@ -290,9 +290,7 @@ internal sealed class DPIAReviewReminderService : BackgroundService
         Task? stopCancellation,
         Guid assessmentId)
     {
-        var abandoned = call is { IsCompleted: false };
-
-        if (!abandoned && stopCancellation is null)
+        if (stopCancellation is null && call is null or { IsCompleted: true })
         {
             _ = call?.Exception;
             handlerSource.Dispose();
@@ -301,13 +299,22 @@ internal sealed class DPIAReviewReminderService : BackgroundService
 
         // The call is abandoned (bound or stop): observe its late fault, then cancel the handlers
         // without running their cancellation callbacks inline
-        _ = call?.ContinueWith(
+        ObserveLateFault(call);
+        DisposeAfterCancellation(handlerSource, stopCancellation ?? handlerSource.CancelAsync(), assessmentId);
+    }
+
+    private static void ObserveLateFault(Task? call)
+        => _ = call?.ContinueWith(
             static faulted => _ = faulted.Exception,
             CancellationToken.None,
             TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
 
-        _ = (stopCancellation ?? handlerSource.CancelAsync()).ContinueWith(
+    private void DisposeAfterCancellation(
+        CancellationTokenSource handlerSource,
+        Task handlersCancellation,
+        Guid assessmentId)
+        => _ = handlersCancellation.ContinueWith(
             cancellation =>
             {
                 if (cancellation.Exception is { } failure)
@@ -320,7 +327,6 @@ internal sealed class DPIAReviewReminderService : BackgroundService
             CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
-    }
 
     /// <summary>The end of a publish: the dispatcher's result, or the bound having elapsed.</summary>
     private readonly record struct PublishAttempt(
