@@ -13,7 +13,8 @@ public sealed class KafkaRegistrationFactoryTests
     [InlineData("all")]
     [InlineData("none")]
     [InlineData("leader")]
-    [InlineData("unknown-value")]
+    [InlineData("None")]
+    [InlineData("LEADER")]
     public void AddEncinaKafka_ProducerFactory_BuildsAProducerForEveryAcksSetting(string acks)
     {
         var services = new ServiceCollection();
@@ -30,6 +31,39 @@ public sealed class KafkaRegistrationFactoryTests
 
         producer.ShouldNotBeNull();
         producer.Dispose();
+    }
+
+    [Theory]
+    [InlineData("bogus")]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void AddEncinaKafka_WithUnrecognizedAcks_ThrowsAtRegistrationNamingAcceptedValues(string acks)
+    {
+        var services = new ServiceCollection();
+
+        var exception = Should.Throw<ArgumentException>(() => services.AddEncinaKafka(o => o.Acks = acks));
+
+        exception.Message.ShouldContain("Acks");
+        exception.Message.ShouldContain("all, none, leader");
+        services.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("none")]
+    [InlineData("leader")]
+    public void AddEncinaKafka_IdempotenceWithWeakerAcks_ThrowsAtRegistrationNamingBothProperties(string acks)
+    {
+        var services = new ServiceCollection();
+
+        var exception = Should.Throw<ArgumentException>(() => services.AddEncinaKafka(o =>
+        {
+            o.EnableIdempotence = true;
+            o.Acks = acks;
+        }));
+
+        exception.Message.ShouldContain("Acks");
+        exception.Message.ShouldContain("EnableIdempotence");
+        services.ShouldBeEmpty();
     }
 
     [Fact]

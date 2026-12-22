@@ -194,14 +194,17 @@ public sealed class ServiceCollectionExtensionsTests
     [InlineData("all")]
     [InlineData("none")]
     [InlineData("leader")]
-    [InlineData("unknown")]
     public void AddEncinaKafka_WithDifferentAcks_RegistersCorrectly(string acks)
     {
         // Arrange
         var services = new ServiceCollection();
 
         // Act
-        services.AddEncinaKafka(opt => opt.Acks = acks);
+        services.AddEncinaKafka(opt =>
+        {
+            opt.Acks = acks;
+            opt.EnableIdempotence = false;
+        });
 
         // Assert
         var descriptor = services.FirstOrDefault(d => d.ServiceType == typeof(IProducer<string, byte[]>));

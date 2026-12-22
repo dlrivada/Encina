@@ -154,6 +154,26 @@ public sealed class KafkaGuardTests
             ((IServiceCollection)null!).AddEncinaKafka(_ => { }));
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("bogus")]
+    public void AddEncinaKafka_UnrecognizedAcks_Throws(string? acks)
+    {
+        Should.Throw<ArgumentException>(() =>
+            new ServiceCollection().AddEncinaKafka(o => o.Acks = acks!));
+    }
+
+    [Theory]
+    [InlineData("none")]
+    [InlineData("leader")]
+    public void AddEncinaKafka_IdempotenceWithWeakerAcks_Throws(string acks)
+    {
+        Should.Throw<ArgumentException>(() =>
+            new ServiceCollection().AddEncinaKafka(o => o.Acks = acks));
+    }
+
     [Fact]
     public void AddEncinaKafka_ValidServices_RegistersExpectedServices()
     {
