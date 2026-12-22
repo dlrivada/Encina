@@ -369,7 +369,7 @@ public sealed class TenantResolutionMiddlewareTests
         var middleware = CreateMiddleware(resolvers: [ResolverOf("tenant-abc")], next: _ =>
         {
             accessor.RequestContext.ShouldNotBeNull().TenantId.ShouldBe("tenant-abc");
-            captured = Task.Run(async () =>
+            captured = Task.Run<IRequestContext?>(async () =>
             {
                 await release.Task;
                 return accessor.RequestContext;
