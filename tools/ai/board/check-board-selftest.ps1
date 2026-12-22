@@ -24,11 +24,11 @@ function Write-OkExport([string]$Dir) {
     $files = [ordered]@{
         'meta/board.json'                = @{ status = 'No audit open. Cards: 1 running.'; updatedUtc = $fresh; current = $null; openAudits = @() }
         'assess/week.json'               = @{ updatedUtc = $fresh; actions = @(
-                @{ key = 'a1'; text = 'Raise the threshold of the example gate'; issue = 101 },
-                @{ key = 'a2'; text = 'Keep the sample lane running'; front = '100' },
-                @{ key = 'a3'; text = 'Decide the sample option'; gate = 'g1' },
+                @{ key = 'a1'; text = 'Raise the threshold of the example gate'; issue = 101; wait = 'waits for the sample release' },
+                @{ key = 'a2'; text = 'Keep the sample lane running'; issue = 104; front = '100' },
+                @{ key = 'a3'; text = 'Decide the sample option'; issue = 102; gate = 'g1' },
                 @{ key = 'a4'; text = 'Not worth doing now'; discarded = 'out of scope for the sample' }) }
-        'assess/quality.json'            = @{ updatedUtc = $fresh; actions = @(@{ key = 'q1'; text = 'Add the missing sample test'; issue = 104 }) }
+        'assess/quality.json'            = @{ updatedUtc = $fresh; actions = @(@{ key = 'q1'; text = 'Add the missing sample test'; issue = 104; wait = 'needs the sample review first' }) }
         'assess-history/week/h1.json'    = @{ updatedUtc = '2026-01-08T09:00:00Z'; actions = @(@{ key = 'a1'; text = 'Raise the threshold of the example gate'; issue = 101 }) }
         'dash/coverage.json'             = @{ updatedUtc = $fresh; runId = 5001 }
         'stats/week.json'                = @{ updatedUtc = $fresh }
@@ -113,11 +113,21 @@ $drift
 
     # ---- case 2: destinations
     $d = New-Export 'c2-none' { param($x) Edit-Doc $x 'assess/week.json' { param($doc) $doc.actions += @{ key = 'a9'; text = 'A recommendation with nowhere to go' } } }
-    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/week' '0 destinations') 'case 2: a recommendation without a destination is STALE'
+    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/week' 'no destination at all') 'case 2: a recommendation without a destination is STALE'
     $d = New-Export 'c2-two' { param($x) Edit-Doc $x 'assess/week.json' { param($doc) $doc.actions[0].front = '100' } }
-    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/week' '2 destinations \(issue, front\)') 'case 2: a recommendation with two destinations is STALE'
+    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/week' 'several of front, wait') 'case 2: an issue with two of front, gate, wait is STALE'
     $d = New-Export 'c2-blank' { param($x) Edit-Doc $x 'assess/week.json' { param($doc) $doc.actions[3].discarded = '  ' } }
-    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/week' '0 destinations') 'case 2: a discarded recommendation without a reason is STALE'
+    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/week' 'no destination at all') 'case 2: a discarded recommendation without a reason is STALE'
+    $d = New-Export 'c2-issue-alone' { param($x) Edit-Doc $x 'assess/quality.json' { param($doc) $doc.actions[0].Remove('wait') } }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/quality' 'an issue alone is not attended') 'case 2: an issue without a lane, gate or reason to wait is STALE'
+    $d = New-Export 'c2-blank-wait' { param($x) Edit-Doc $x 'assess/quality.json' { param($doc) $doc.actions[0].wait = ' ' } }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/quality' 'an issue alone is not attended') 'case 2: a blank reason to wait does not count'
+    $d = New-Export 'c2-no-issue' { param($x) Edit-Doc $x 'assess/quality.json' { param($doc) $doc.actions[0].Remove('issue') } }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/quality' 'has no issue \(wait\)') 'case 2: a reason to wait without an issue is STALE'
+    $d = New-Export 'c2-discard-issue' { param($x) Edit-Doc $x 'assess/week.json' { param($doc) $doc.actions[3].issue = 101 } }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/week' 'discarded but also has issue') 'case 2: a discarded recommendation that also names an issue is STALE'
+    $d = New-Export 'c2-ok-front' { param($x) Edit-Doc $x 'assess/quality.json' { param($doc) $doc.actions[0].Remove('wait'); $doc.actions[0].front = '200' } }
+    Assert-That ((Get-Stale $d).Count -eq 0) 'case 2: an issue with a running front (a flow front here) is attended'
     $d = New-Export 'c2-front' { param($x) Edit-Doc $x 'work/100.json' { param($doc) $doc.status = 'merged' } }
     Assert-That (Test-StaleTab (Get-Stale $d) 'assess/week' "front '100'.*not a running lane") 'case 2: a front that is no longer running is STALE'
     $d = New-Export 'c2-gate' { param($x) Edit-Doc $x 'gates/g1.json' { param($doc) $doc.status = 'decided' } }

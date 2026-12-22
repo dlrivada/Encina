@@ -244,7 +244,8 @@ Every collection folder (`meta`, `assess`, `dash`, `stats`, `gates`, `prio`, `wo
 even when empty: a missing one makes the `export` line `STALE`, so a partial export never reads as up to date. Only open gates
 are checked for freshness; a decided gate may keep its date.
 
-An action of an assessment is `{ key?, text, issue? | front? | gate? | discarded? }`. `key` is the stable id that case 4
+An action of an assessment is `{ key?, text, issue, front | gate | wait }` (attended) or `{ key?, text, discarded }`.
+`wait` is a stated reason to wait. `key` is the stable id that case 4
 counts across assessments; without it the lower-cased text is used.
 
 ### The six cases
@@ -254,8 +255,9 @@ A tab is `STALE` when:
 1. **Freshness.** Its `updatedUtc` is before `-SessionStartUtc`, or a `dash` or `stats` snapshot has a `runId` that differs
    from the one in `published.json`. Applies to the status line, assessments, snapshots, statistics, lists and gates. An export
    with no assessment at all is `STALE` too: nothing can be attested.
-2. **Destination.** An action does not carry exactly one of `issue`, `front`, `gate` or `discarded` (with a non-blank reason),
-   or its destination does not exist: an issue missing from `issues.json`, a `front` that is not a `work/<id>` or `flow/<id>`
+2. **Attended.** A recommendation counts as attended only with an `issue` AND exactly one of `front` (a running lane), `gate`
+   (an open decision) or `wait` (a stated reason to wait); or `discarded` with a non-blank reason, alone. An issue alone is
+   not attended, nor is a front, gate or reason without an issue, nor a blank reason. Its destination must also exist: an issue missing from `issues.json`, a `front` that is not a `work/<id>` or `flow/<id>`
    document with a running status, a `gate` that is not an open decision.
 3. **Closed issue.** An action's issue is closed: the work is done and leaves the board, or the issue was closed too early.
 4. **Repeated.** An action with an issue is in three assessments of its tab (the current one and the history) and the issue

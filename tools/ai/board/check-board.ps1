@@ -16,11 +16,12 @@
 #   published.json                  { "dash/<name>": <runId>, ... }                 the runId published today per snapshot
 #   issues.json                     { "<n>": { state, labels, updatedUtc } }        the issue facts the caller read with gh
 #   versions.json                   the reconciler's versions sidecar (-Versions)
-# An action of an assessment: { key?, text, issue? | front? | gate? | discarded? }: exactly one destination.
+# An action of an assessment: { key?, text, issue, front | gate | wait } (attended) or { key?, text, discarded } (a reason).
+# "wait" is a stated reason to wait. An issue alone is not attended.
 #
 # The six cases that make a tab STALE (tools/ai/board/README.md):
 #   1 updatedUtc before the session start, or a snapshot runId that differs from the published one;
-#   2 an action without exactly one destination (issue, front, gate or discarded with a reason), or one that points at
+#   2 an action that is not attended (no issue plus exactly one of front, gate or wait; or discarded with a reason, alone), or one that points at
 #     nothing (a front or gate that does not exist or is not running/open);
 #   3 an action whose issue is closed;
 #   4 an action repeated in three assessments of a tab while its issue did not change since the oldest of the three;
@@ -150,12 +151,24 @@ function Invoke-BoardCheck([string]$Dir, [datetime]$SessionStart, [string]$Versi
         foreach ($a in (& $actionsOf $assess[$id].Data)) {
             $n++
             $label = if ($a.text) { "action $n ('$(([string]$a.text).Substring(0, [Math]::Min(40, ([string]$a.text).Length)))')" } else { "action $n" }
-            $present = @('issue', 'front', 'gate', 'discarded' | Where-Object { $a.ContainsKey($_) -and -not [string]::IsNullOrWhiteSpace([string]$a[$_]) })
-            if ($present.Count -ne 1) {
-                Add-Reason $tab "$label has $($present.Count) destinations ($(if ($present) { $present -join ', ' } else { 'none' })); it needs exactly one of issue, front, gate, discarded"
+            # Attended means: discarded with a reason (alone), or an issue AND exactly one of front (a running lane), gate
+            # (an open decision) or wait (a stated reason to wait). An issue alone is not attended.
+            $present = @('issue', 'front', 'gate', 'wait', 'discarded' | Where-Object { $a.ContainsKey($_) -and -not [string]::IsNullOrWhiteSpace([string]$a[$_]) })
+            $companions = @($present | Where-Object { $_ -in 'front', 'gate', 'wait' })
+            if ($present -contains 'discarded') {
+                if ($present.Count -ne 1) { Add-Reason $tab "$label is discarded but also has $(($present | Where-Object { $_ -ne 'discarded' }) -join ', '): a discarded recommendation carries only its reason"; continue }
                 continue
             }
-            switch ($present[0]) {
+            if ($present -notcontains 'issue') {
+                Add-Reason $tab "$label has no issue ($(if ($present) { $present -join ', ' } else { 'no destination at all' })); it needs an issue and a front, a gate or a reason to wait, or discarded with a reason"
+                continue
+            }
+            if ($companions.Count -ne 1) {
+                Add-Reason $tab "$label has an issue but $(if ($companions.Count -eq 0) { 'no front, gate or reason to wait' } else { "several of $($companions -join ', ')" }): an issue alone is not attended; it needs exactly one of front, gate, wait"
+                continue
+            }
+            foreach ($kind in $present) {
+              switch ($kind) {
                 'issue' {
                     $num = [string]$a.issue -replace '^#', ''
                     $fact = $issues[$num]
@@ -182,6 +195,7 @@ function Invoke-BoardCheck([string]$Dir, [datetime]$SessionStart, [string]$Versi
                     $g = [string]$a.gate
                     if ($g -notin $openGateIds) { Add-Reason $tab "$label points at gate '$g', which is not an open decision" }
                 }
+              }
             }
         }
     }
