@@ -54,6 +54,7 @@ $script:IssueTitle = '[INFRA] External link health: failures found by the schedu
 $script:IssueLabel = 'link-health'
 $script:IssueMilestone = "v0.21.0 $([char]0x2014) Documentation"
 $script:PriorityLabel = 'p1-recommended'
+$script:PriorityLabels = @('p0-mandatory', 'p1-recommended', 'p2-post-1.0')
 $script:BodyHeaders = @(
     '## Category', '## Description', '## Component Affected', '## Current Behavior',
     '## Expected Behavior', '## Impact', '## Proposed Solution', '## Related Issues'
@@ -201,7 +202,7 @@ function Invoke-Gh {
 }
 
 function Invoke-LinkHealth {
-    param([string] $Path, [string] $RunUrl, [string] $Repo, [bool] $Dry, [string] $Simulated, [string] $LycheeExit = '')
+    param([string] $Path, [string] $RunUrl, [string] $Repo, [bool] $Dry, [string] $Simulated, [string] $LycheeExit = '', [string[]] $SimulatedLabels = @(), [bool] $SimulatedMilestone = $false)
     $script:DryRunMode = $Dry
     $script:Commands = [System.Collections.Generic.List[string]]::new()
     $repoArgs = if ($Repo) { @('--repo', $Repo) } else { @() }
@@ -220,7 +221,7 @@ function Invoke-LinkHealth {
     # Existing tracking issue (open or closed), found by label.
     $existing = $null
     if ($Dry) {
-        if ($Simulated -ne 'none') { $existing = [pscustomobject]@{ number = 1; state = $Simulated.ToUpperInvariant() } }
+        if ($Simulated -ne 'none') { $existing = [pscustomobject]@{ number = 1; state = $Simulated.ToUpperInvariant(); labels = @($SimulatedLabels | ForEach-Object { [pscustomobject]@{ name = $_ } }); milestone = $(if ($SimulatedMilestone) { [pscustomobject]@{ title = $script:IssueMilestone } } else { $null }) } }
     }
     else {
         $found = Invoke-Gh -Arguments (@('issue', 'list') + $repoArgs + @('--label', $script:IssueLabel, '--state', 'all', '--limit', '1', '--json', 'number,state,labels,milestone'))
@@ -241,7 +242,7 @@ function Invoke-LinkHealth {
             else {
                 $editArgs = @('--title', $script:IssueTitle, '--body-file', $bodyFile)
                 $hasMilestone = $existing.PSObject.Properties['milestone'] -and $null -ne $existing.milestone
-                $hasPriority = $existing.PSObject.Properties['labels'] -and @($existing.labels | Where-Object { $_.name -eq $script:PriorityLabel }).Count -gt 0
+                $hasPriority = $existing.PSObject.Properties['labels'] -and @($existing.labels | Where-Object { $_.name -in $script:PriorityLabels }).Count -gt 0
                 if (-not $hasMilestone) { $editArgs += @('--milestone', $script:IssueMilestone) }
                 if (-not $hasPriority) { $editArgs += @('--add-label', $script:PriorityLabel) }
                 Invoke-Gh -Arguments (@('issue', 'edit', [string] $existing.number) + $repoArgs + $editArgs) | Out-Null
@@ -301,6 +302,21 @@ function Invoke-SelfTest {
             & $check ($r.Body.Contains('| File:line | URL | Status | Class |')) 'body has the report table'
             & $check ($r.Body.Contains('check-project-membership.ps1 -Add')) 'body names the project membership step'
         }
+    }
+
+    # Update path: metadata is added only when missing; exactly one priority label.
+    $metaCases = @(
+        @{ Name = 'p0 and milestone'; Labels = @('link-health', 'p0-mandatory'); Milestone = $true; MilestoneArg = $false; LabelArg = $false },
+        @{ Name = 'p2 and no milestone'; Labels = @('link-health', 'p2-post-1.0'); Milestone = $false; MilestoneArg = $true; LabelArg = $false },
+        @{ Name = 'p1 and milestone'; Labels = @('link-health', 'p1-recommended'); Milestone = $true; MilestoneArg = $false; LabelArg = $false },
+        @{ Name = 'no priority and no milestone'; Labels = @('link-health'); Milestone = $false; MilestoneArg = $true; LabelArg = $true }
+    )
+    foreach ($m in $metaCases) {
+        Write-Host "Update metadata: $($m.Name)"
+        $r = Invoke-LinkHealth -Path (Join-Path $fixtures 'timeout-only.json') -RunUrl 'u' -Repo '' -Dry $true -Simulated 'open' -SimulatedLabels $m.Labels -SimulatedMilestone $m.Milestone
+        $joined = $r.Commands -join "`n"
+        & $check ($joined.Contains('--milestone') -eq $m.MilestoneArg) "--milestone present is $($m.MilestoneArg)"
+        & $check ($joined.Contains('--add-label') -eq $m.LabelArg) "--add-label present is $($m.LabelArg)"
     }
 
     # Classification detail on the mixed fixture.
