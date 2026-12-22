@@ -238,6 +238,31 @@ public class DefaultNIS2IncidentHandlerTests
     }
 
     [Fact]
+    public async Task ReportIncidentAsync_RecordBreachReturnsLeft_ShouldReturnThatLeft()
+    {
+        // Arrange — the breach store refuses the record (#2392)
+        var storeError = EncinaErrors.Create("breach.store_error", "store unavailable");
+        var breachService = Substitute.For<IBreachNotificationService>();
+        breachService.RecordBreachAsync(
+                Arg.Any<string>(), Arg.Any<BreachSeverity>(), Arg.Any<string>(),
+                Arg.Any<int>(), Arg.Any<string>(), Arg.Any<string?>(),
+                Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<Either<EncinaError, Guid>>(
+                Left<EncinaError, Guid>(storeError)));
+
+        var sp = Substitute.For<IServiceProvider>();
+        sp.GetService(typeof(IBreachNotificationService)).Returns(breachService);
+
+        var sut = CreateSut(serviceProvider: sp);
+
+        // Act
+        var result = await sut.ReportIncidentAsync(CreateIncident());
+
+        // Assert — an unrecorded incident is never reported as success
+        result.IsLeft.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task ReportIncidentAsync_NoBreachService_ShouldStillSucceed()
     {
         // Arrange — no IBreachNotificationService registered
