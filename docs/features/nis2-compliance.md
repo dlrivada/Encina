@@ -61,7 +61,7 @@ Encina.Compliance.NIS2 provides attribute-based NIS2 compliance enforcement at t
 | **Automatic enforcement** | Compliance is validated whenever a decorated request enters the pipeline |
 | **Declarative** | NIS2 requirements live with the request types, not scattered across services |
 | **Transport-agnostic** | Same compliance enforcement for HTTP, message queue, gRPC, and serverless |
-| **Stateless rule engine** | No database dependency — evaluates configured state at runtime |
+| **Stateless rule engine** | Compliance checks evaluate configured state at runtime; incident reports are stored through the required BreachNotification module |
 | **Pluggable** | Replace any default service (MFA, encryption, supply chain) with custom implementations |
 | **Observable** | Every check emits OpenTelemetry traces, metrics, and structured log events |
 
@@ -116,11 +116,17 @@ flowchart TD
 dotnet add package Encina.Compliance.NIS2
 ```
 
+NIS2 requires `Encina.Compliance.BreachNotification` ([ADR-050](../architecture/adr/050-modules-may-require-modules.md)), because every reported incident is recorded as a breach. Configure Marten and register the module as shown below. Without it the host fails to start, and resolving `INIS2IncidentHandler` throws.
+
 ### 2. Register Services
 
 ```csharp
 services.AddEncina(config =>
     config.RegisterServicesFromAssemblyContaining<Program>());
+
+// Required by NIS2 (ADR-050); Marten must be configured
+services.AddEncinaBreachNotification();
+services.AddBreachNotificationAggregates();
 
 services.AddEncinaNIS2(options =>
 {
@@ -259,8 +265,8 @@ Use `INIS2IncidentHandler` to manage the notification lifecycle:
 // Report new incident
 var result = await handler.ReportIncidentAsync(incident);
 
-// Advance to next phase
-var advanceResult = await handler.AdvancePhaseAsync(incidentId);
+// Get the next pending notification phase and its deadline
+var next = await handler.GetNextDeadlineAsync(incident);
 ```
 
 ---
@@ -453,17 +459,17 @@ In `Block` mode, when the supply chain validator returns a `Left`, that error re
 
 ## Cross-Cutting Integrations
 
-Encina.Compliance.NIS2 integrates with several Encina cross-cutting modules to provide resilience, caching, multi-tenancy, breach notification forwarding, encryption infrastructure verification, and GDPR alignment. All integrations are **opt-in** — they activate only when the corresponding service is registered in the DI container.
+Encina.Compliance.NIS2 integrates with several Encina cross-cutting modules to provide resilience, caching, multi-tenancy, breach notification forwarding, encryption infrastructure verification, and GDPR alignment. [Breach notification forwarding](#breach-notification-forwarding) is **required**. The other integrations are **opt-in**: they activate only when the corresponding service is registered in the DI container.
 
 ### Resilience
 
-All external service calls (caching, breach notification, encryption key verification, GDPR registry) are protected by `NIS2ResilienceHelper`, an internal helper that provides two-tier resilience:
+External service calls other than the breach write (caching, encryption key verification, GDPR registry) are protected by `NIS2ResilienceHelper`, an internal helper that provides two-tier resilience:
 
-1. **Polly v8 pipeline** — If a `ResiliencePipelineProvider<string>` is registered and contains the pipeline key `"nis2-external"`, all external calls execute through that pipeline. This allows you to configure retry, circuit breaker, bulkhead, and timeout policies centrally.
+1. **Polly v8 pipeline** — If a `ResiliencePipelineProvider<string>` is registered and contains the pipeline key `"nis2-external"`, these calls execute through that pipeline. This allows you to configure retry, circuit breaker, bulkhead, and timeout policies centrally.
 
 2. **Timeout fallback** — If no Polly pipeline is registered (or the key is missing), calls are protected by a simple `CancellationTokenSource` timeout configured via `NIS2Options.ExternalCallTimeout` (default: 5 seconds).
 
-In both tiers, any exception is caught and a safe fallback value is returned — compliance evaluation never fails due to an infrastructure outage.
+For these calls, in both tiers, an exception is caught and a safe fallback value is returned, so compliance evaluation does not fail due to an infrastructure outage.
 
 ```csharp
 // Register a Polly pipeline for NIS2 external calls
@@ -505,7 +511,7 @@ This ensures that each tenant's compliance posture is evaluated and cached indep
 
 ### Breach Notification Forwarding
 
-When `IBreachNotificationService` (from `Encina.Compliance.BreachNotification`) is registered, significant incidents reported via `INIS2IncidentHandler.ReportIncidentAsync` are automatically forwarded to the breach notification system. The NIS2 incident severity is mapped to breach severity:
+NIS2 requires `Encina.Compliance.BreachNotification` ([ADR-050](../architecture/adr/050-modules-may-require-modules.md)). The default `INIS2IncidentHandler.ReportIncidentAsync` records every reported incident, significant or not, through `IBreachNotificationService`. Whether every incident should be a GDPR breach record is tracked in [#5522](https://github.com/dlrivada/Encina/issues/5522). The NIS2 incident severity is mapped to breach severity:
 
 | NIS2 Severity | Breach Severity |
 |---------------|-----------------|
@@ -514,7 +520,15 @@ When `IBreachNotificationService` (from `Encina.Compliance.BreachNotification`) 
 | `Medium` | `Medium` |
 | `Low` | `Low` |
 
-Forwarding is awaited and protected by `NIS2ResilienceHelper` — a breach notification service failure does not prevent the NIS2 incident from being reported successfully.
+`ReportIncidentAsync` succeeds only when the breach was recorded:
+
+| Outcome of the breach write | Result of `ReportIncidentAsync` |
+|-----------------------------|---------------------------------|
+| The breach service returns a `Left`, including a store that reports the `NIS2Options.ExternalCallTimeout` cancellation as a `Left` | That error, unchanged (log EventId 9281, `Error` level, error code only) |
+| It throws, including an `OperationCanceledException` from the timeout | `nis2.incident_report_failed` |
+| The caller cancels | `OperationCanceledException` is thrown |
+
+The breach write is not retried and does not go through the `nis2-external` resilience pipeline, because each call creates a new breach and a retry would duplicate it. An error does not guarantee that nothing was stored.
 
 ### Encryption Infrastructure Verification
 
@@ -540,14 +554,15 @@ The `RiskAnalysisEvaluator` (Art. 21(2)(a)) integrates with `Encina.Compliance.G
 5. **Enable the health check** — Provides continuous compliance posture visibility
 6. **Replace default services** — The default `IMFAEnforcer` checks claims; integrate with your real identity provider
 7. **Track management accountability** — Set `ManagementAccountability` to demonstrate Art. 20 compliance
-8. **Combine with other compliance packages** — Use alongside `Encina.Compliance.BreachNotification` for GDPR breach notification and `Encina.Security` for authorization
+8. **Combine with other compliance packages** — Use alongside `Encina.Security` for authorization
 
 ---
 
 ## Testing
 
 ```csharp
-// Fully compliant test scenario
+// Fully compliant test scenario.
+// Resolving INIS2IncidentHandler also needs an IBreachNotificationService.
 services.AddEncinaNIS2(options =>
 {
     options.EntityType = NIS2EntityType.Essential;
@@ -591,7 +606,7 @@ A: Yes. You can inject `INIS2ComplianceValidator` and `INIS2IncidentHandler` dir
 A: The pipeline behavior is a complete no-op — no attribute detection, no validation, no logging, no metrics.
 
 **Q: Does this package store incidents in a database?**
-A: The core package is stateless. The default `INIS2IncidentHandler` operates in-memory. For persistent incident tracking, register a custom `INIS2IncidentHandler` that integrates with your incident management system or SIEM.
+A: The default `INIS2IncidentHandler` keeps no incident store of its own. It records each reported incident as a breach through the required BreachNotification module, which persists it with Marten. To track incidents in your incident management system or SIEM, register a custom `INIS2IncidentHandler`.
 
 **Q: Which sectors are covered?**
 A: All 18 sectors from NIS2 Annexes I (11 sectors of high criticality) and Annex II (7 other critical sectors), from Energy and Transport to Digital Providers and Research.
