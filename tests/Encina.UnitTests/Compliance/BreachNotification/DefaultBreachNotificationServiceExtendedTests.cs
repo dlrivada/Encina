@@ -1,6 +1,7 @@
 #pragma warning disable CA2012 // Use ValueTasks correctly
 
 using Encina.Compliance.BreachNotification.Abstractions;
+using Encina.Compliance.BreachNotification;
 using Encina.Compliance.BreachNotification.Aggregates;
 using Encina.Compliance.BreachNotification.Model;
 using Encina.Compliance.BreachNotification.ReadModels;
@@ -10,6 +11,7 @@ using Encina.Marten.Projections;
 using LanguageExt;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Shouldly;
@@ -39,7 +41,9 @@ public sealed class DefaultBreachNotificationServiceExtendedTests
         _sut = new DefaultBreachNotificationService(
             _repository,
             _readModelRepository,
+            Options.Create(new BreachNotificationOptions()),
             _timeProvider,
+            Substitute.For<IRequestContextAccessor>(),
             _logger);
     }
 
