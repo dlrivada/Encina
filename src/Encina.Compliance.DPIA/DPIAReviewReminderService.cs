@@ -256,13 +256,13 @@ internal sealed class DPIAReviewReminderService : BackgroundService
         DPIAAssessmentExpired notification,
         CancellationToken stoppingToken)
     {
-        // No timer on this source: a timer must not run the handlers' cancellation callbacks
-        var handlerSource = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        // Not linked to the stopping token and without a timer: it is only ever cancelled through
+        // CancelAsync, so neither the stopping thread nor a timer runs the handlers' callbacks
+        var handlerSource = new CancellationTokenSource();
         Task<LanguageExt.Either<EncinaError, LanguageExt.Unit>>? call = null;
         Task? stopCancellation = null;
 
-        // Registered after the link, so it runs before it on stop (registrations run last-in, first-out
-        // in the current runtime): the handlers' callbacks then do not run inline on the stopping thread
+        // The only path from the stop to the handlers' token
         var onStop = stoppingToken.Register(() => stopCancellation = handlerSource.CancelAsync());
 
         try
@@ -278,8 +278,8 @@ internal sealed class DPIAReviewReminderService : BackgroundService
         }
         finally
         {
-            // An abandoned call (bound or stop) has its handlers cancelled, without running their callbacks
-            // inline, while onStop is still registered: a later Cancel() by the link is then a no-op
+            // An abandoned call (bound or stop) has its handlers cancelled without running their callbacks
+            // inline; after a stop onStop may already have done it, and this second request does nothing
             var abandonedCancellation = call is { IsCompleted: false } ? handlerSource.CancelAsync() : null;
 
             // Waits for a running registration, so that stopCancellation is final

@@ -127,7 +127,7 @@ public sealed class DPIAReviewReminderServiceHostTests
     [InlineData(true)]
     public async Task Stop_DuringAPublishThatIgnoresItsToken_StopAsyncReturnsAndTheTokenIsCancelled(bool callbackThrows)
     {
-        SetupExpired(Expired("Orders.CreditScoring"));
+        SetupExpired(Expired("Orders.CreditScoring"), Expired("Orders.HealthProfiling"));
         var encina = new ScriptedEncina(
             _ => new TaskCompletionSource<Either<EncinaError, Unit>>().Task,
             (_, token) =>
@@ -158,7 +158,9 @@ public sealed class DPIAReviewReminderServiceHostTests
         await encina.TokenCancelled(0).WaitAsync(SignalTimeout);
         (await outcomes.NextAsync()).ShouldBe("cancelled");
         logger.Entries.ShouldNotContain(e => e.EventId.Id == PublishTimedOutEvent);
+        encina.Published.Count.ShouldBe(1);
 
+        // The 8897 entry proves the callback ran: it is the only failure a stop can log
         if (callbackThrows)
         {
             await callbackFailureLogged.Task.WaitAsync(SignalTimeout);
