@@ -302,6 +302,55 @@ public sealed class DefaultBreachNotificationServiceExtendedTests
     #endregion
 
     // ========================================================================
+    // GetBreachesByTenantAsync and GetBreachAsync failures
+    // ========================================================================
+
+    #region GetBreachesByTenantAsync and GetBreachAsync failures
+
+    [Fact]
+    public async Task GetBreachesByTenantAsync_Success_ReturnsList()
+    {
+        var expectedList = new List<BreachReadModel> { CreateBreachReadModel(Guid.NewGuid()) };
+
+        _readModelRepository
+            .QueryAsync(Arg.Any<Func<IQueryable<BreachReadModel>, IQueryable<BreachReadModel>>>(), Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, IReadOnlyList<BreachReadModel>>(expectedList));
+
+        var result = await _sut.GetBreachesByTenantAsync("tenant-1");
+
+        result.Match(list => list, _ => throw new ShouldAssertException("Expected Right")).ShouldBe(expectedList);
+    }
+
+    [Fact]
+    public async Task GetBreachesByTenantAsync_Exception_ReturnsLeftServiceError()
+    {
+        _readModelRepository
+            .QueryAsync(Arg.Any<Func<IQueryable<BreachReadModel>, IQueryable<BreachReadModel>>>(), Arg.Any<CancellationToken>())
+            .Returns<Either<EncinaError, IReadOnlyList<BreachReadModel>>>(_ => throw new InvalidOperationException("DB error"));
+
+        var result = await _sut.GetBreachesByTenantAsync("tenant-1");
+
+        result.IsLeft.ShouldBeTrue();
+        result.Match(_ => { }, error => error.Message.ShouldContain("GetBreachesByTenant"));
+    }
+
+    [Fact]
+    public async Task GetBreachAsync_ReadModelThrows_ReturnsLeftServiceError()
+    {
+        var breachId = Guid.NewGuid();
+        _readModelRepository
+            .GetByIdAsync(breachId, Arg.Any<CancellationToken>())
+            .Returns<Task<Either<EncinaError, BreachReadModel>>>(_ => throw new InvalidOperationException("DB error"));
+
+        var result = await _sut.GetBreachAsync(breachId);
+
+        result.IsLeft.ShouldBeTrue();
+        result.Match(_ => { }, error => error.Message.ShouldContain("GetBreach"));
+    }
+
+    #endregion
+
+    // ========================================================================
     // GetApproachingDeadlineBreachesAsync
     // ========================================================================
 

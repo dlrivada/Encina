@@ -1,4 +1,5 @@
 using Encina.Compliance.BreachNotification.Aggregates;
+using Encina.Compliance.BreachNotification.Diagnostics;
 using Encina.Compliance.BreachNotification.ReadModels;
 using Encina.Compliance.BreachNotification.Services;
 using Encina.Marten;
@@ -84,6 +85,26 @@ public sealed class DefaultBreachNotificationServiceGuardTests
             null!);
 
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("logger");
+    }
+
+    #endregion
+
+    #region Diagnostics outcome recorders
+
+    /// <summary>
+    /// The activity is null when no listener is attached, so the outcome recorders accept null.
+    /// </summary>
+    [Fact]
+    public void DiagnosticsRecorders_NullActivity_DoNothing()
+    {
+        var act = () =>
+        {
+            BreachNotificationDiagnostics.RecordCompleted(null);
+            BreachNotificationDiagnostics.RecordFailed(null, "reason");
+            BreachNotificationDiagnostics.RecordSkipped(null);
+        };
+
+        Should.NotThrow(act);
     }
 
     #endregion
