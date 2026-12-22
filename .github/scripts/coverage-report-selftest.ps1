@@ -353,6 +353,13 @@ try {
     Assert-Run '24a. --check-targets report-only warns on a probable dropout (exit 0)' (Get-TargetsArgs $dropout) 0 'probable coverage dropout in the unit flag'
     Assert-FindingKindPresent '24a. dropout' $dropout 'probable-dropout'
     Assert-Run '24b. --check-targets --enforce fails on a probable dropout' (Get-TargetsArgs $dropout -Enforce) 1 'PROBABLE-DROPOUT: unit: 0 of 12000 lines covered'
+    Assert-Run '24b2. with --require-all-flags the dropout shares the report with other findings' ((Get-TargetsArgs $dropout -RequireAll)) 0 'report-only'
+    $dropoutJson = Get-Content (Join-Path $dropout.Output 'check-targets.json') -Raw | ConvertFrom-Json
+    if (@($dropoutJson.findings).Count -lt 2 -or $dropoutJson.findings[0].kind -ne 'probable-dropout') {
+        Write-Host "FAIL: 24b2. the probable-dropout finding is not first in check-targets.json (kinds: $((@($dropoutJson.findings) | ForEach-Object { $_.kind }) -join ','))"
+        $script:failures++
+    }
+    else { Write-Host "PASS: 24b2. probable-dropout is the first of $(@($dropoutJson.findings).Count) findings, so a 50-finding cut keeps it" }
     Set-GeneratedUnitReport -Scenario $dropout -LineCount 12000 -Hits 1
     Assert-Run '24c. a fully covered large report is not a dropout' (Get-TargetsArgs $dropout) 0 '(?s)^(?!.*probable coverage dropout)'
     Set-GeneratedUnitReport -Scenario $dropout -LineCount 50 -Hits 0
