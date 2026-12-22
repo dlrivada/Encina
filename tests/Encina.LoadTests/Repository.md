@@ -49,7 +49,10 @@ var scenario = Scenario.Create("repository-load", async context =>
 
 ## Related Files
 
-- `src/Encina.*/Repository/` - All repository implementations
+- `src/Encina.ADO.SqlServer/Repository/`, `src/Encina.ADO.PostgreSQL/Repository/`, `src/Encina.ADO.MySQL/Repository/` - ADO.NET repositories
+- `src/Encina.Dapper.SqlServer/Repository/`, `src/Encina.Dapper.PostgreSQL/Repository/`, `src/Encina.Dapper.MySQL/Repository/` - Dapper repositories
+- `src/Encina.EntityFrameworkCore/Repository/` - EF Core repositories
+- `src/Encina.MongoDB/Repository/` - MongoDB repositories
 - `tests/Encina.BenchmarkTests/` - Micro-benchmarks for performance-critical paths
 
 ## Date: 2026-01-24
