@@ -32,7 +32,7 @@ try {
     Set-Content -LiteralPath $stub -Value @'
 param([string]$CurrentDir, [string]$Versions, [string]$Repo, [switch]$DryRun)
 $n = [int](Get-Content -LiteralPath (Join-Path $PSScriptRoot 'drift.count'))
-if ($n -lt 0) { Write-Host 'boom'; exit 1 }
+if ($n -lt 0) { Write-Host 'PRIVATEBOOM'; exit 1 }
 for ($i = 1; $i -le $n; $i++) { Write-Host "DRIFT work/$i`: status" }
 Write-Host "DRY-RUN: $n documents drift (0 would be skipped), nothing written"
 '@
@@ -43,7 +43,7 @@ Write-Host "DRY-RUN: $n documents drift (0 would be skipped), nothing written"
     Set-Content -LiteralPath $boardStub -Value @'
 param([string]$ExportDir, [string]$SessionStartUtc, [string]$Versions, [string]$ReconcileScript, [string]$Repo)
 $n = [int](Get-Content -LiteralPath (Join-Path $PSScriptRoot 'boardcheck.count'))
-if ($n -lt 0) { Write-Host 'boom'; exit 2 }
+if ($n -lt 0) { Write-Host 'PRIVATEBOOM'; exit 2 }
 for ($i = 1; $i -le $n; $i++) { Write-Host ('{0,-26} STALE updatedUtc is older than the session start {1}' -f "assess/site t$i", $SessionStartUtc) }
 if ($n -gt 0) { Write-Host ('{0,-26} note a note line under a tab is not a tab' -f '') }
 Write-Host "check-board: 9 tabs, $n STALE"
@@ -172,7 +172,7 @@ exit $(if ($n -gt 0) { 1 } else { 0 })
     Reset-State; Set-Drift 3; $r = Invoke-Check
     Assert-That ((Status $r 'board-drift') -eq 'WARN' -and (Row $r 'board-drift').Detail -match '^3 DRIFT') 'board drift: WARN with the number of DRIFT lines'
     Set-Drift -1; $r = Invoke-Check
-    Assert-That ((Status $r 'board-drift') -eq 'UNKNOWN') 'reconciler failure: UNKNOWN'
+    Assert-That ((Status $r 'board-drift') -eq 'UNKNOWN' -and (Row $r 'board-drift').Detail -match 'failed \(exit 1\)' -and $r.Out -notmatch 'PRIVATEBOOM') 'reconciler failure: UNKNOWN with the exit code only, its output never printed'
     Reset-State; $r = Invoke-Check @()
     Assert-That ((Status $r 'board-drift') -eq 'UNKNOWN') 'no board export given: UNKNOWN'
     Assert-That ((Status $r 'board-check') -eq 'UNKNOWN') 'board check without an export: UNKNOWN, never OK'
@@ -180,7 +180,7 @@ exit $(if ($n -gt 0) { 1 } else { 0 })
     Assert-That ((Status $r 'board-check') -eq 'WARN' -and (Row $r 'board-check').Detail -match '^4 tab\(s\) STALE: assess/site t1 STALE' -and (Row $r 'board-check').Detail -match '\(\+1 more\)') 'board check with STALE tabs: WARN (not a blocker) naming the first three'
     Assert-That ($r.Exit -eq 0) 'a STALE board check does not turn the exit code to 1'
     Reset-State; Set-BoardCheck -1; $r = Invoke-Check
-    Assert-That ((Status $r 'board-check') -eq 'UNKNOWN' -and (Row $r 'board-check').Detail -match 'exit 2') 'board check that cannot run: UNKNOWN'
+    Assert-That ((Status $r 'board-check') -eq 'UNKNOWN' -and (Row $r 'board-check').Detail -match 'exit 2' -and $r.Out -notmatch 'PRIVATEBOOM') 'board check that cannot run: UNKNOWN with the exit code only, its output never printed'
     Reset-State; $r = Invoke-Check
     Assert-That ((Status $r 'board-check') -eq 'OK' -and (Row $r 'board-check').Detail -eq 'check-board: 9 tabs, 0 STALE') 'board check exit 0: OK with its summary line'
 

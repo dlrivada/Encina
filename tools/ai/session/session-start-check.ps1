@@ -294,7 +294,7 @@ function Test-BoardDrift {
     $lines = @($out | ForEach-Object { "$_" })
     $summary = $lines | Where-Object { $_ -like 'DRY-RUN:*' } | Select-Object -First 1
     if ($code -ne 0 -or -not $summary) {
-        Add-Row $check 'UNKNOWN' "reconcile-board.ps1 -DryRun failed (exit $code): $((@($lines | Select-Object -Last 1) -join ' ').Trim())" $next
+        Add-Row $check 'UNKNOWN' "reconcile-board.ps1 -DryRun failed (exit $code); its output is not printed because it can quote board data" $next
         return
     }
     $drift = @($lines | Where-Object { $_ -like 'DRIFT *' })
@@ -328,7 +328,7 @@ function Test-BoardCheck {
         Add-Row $check 'WARN' "$($stale.Count) tab(s) STALE: $shown$more" $next
         return
     }
-    Add-Row $check 'UNKNOWN' "check-board.ps1 failed (exit $code): $((@($lines | Select-Object -Last 1) -join ' ').Trim())" $next
+    Add-Row $check 'UNKNOWN' "check-board.ps1 failed (exit $code); its output is not printed because it can quote board data" $next
 }
 Invoke-Guarded 'board-check' { Test-BoardCheck }
 
