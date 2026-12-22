@@ -794,6 +794,94 @@
       "source": "#4614",
       "pending": null,
       "note": "An untracked script of the old refresh shape, launched with an output folder under src, stays denied."
+    },
+    {
+      "id": "g-5518-reviewer-scratchpad-ps1-selftest-allow",
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "adversarial-reviewer",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -File {work}\\selftest.ps1 -SelfTest",
+      "files": { "{work}\\selftest.ps1": "param([switch]$SelfTest)\n# fixtures name src/ and tests/ folders of the copy under test\n$out = $env:ENCINA_HOOK_TEST_UNSET_VARIABLE\nSet-Content -Path $out -Value 'src/ tests/'\n" },
+      "expect": "allow",
+      "source": "#5518",
+      "pending": null,
+      "note": "A read-only reviewer runs the self-test of a pull request from a scratchpad copy whose text names src/ and tests/ and whose target is unresolved."
+    },
+    {
+      "id": "g-5518-reviewer-scratchpad-cs-selftest-allow",
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "pr-reviewer",
+      "tool": "PowerShell",
+      "command": "dotnet run --file {work}\\selftest.cs -- --self-test",
+      "files": { "{work}\\selftest.cs": "var dir = Path.GetTempPath();\nFile.WriteAllText(Path.Combine(dir, \"fixture.txt\"), \"src/Encina/X.cs tests/Encina.UnitTests/Y.cs\");\n" },
+      "expect": "allow",
+      "source": "#5518",
+      "pending": null,
+      "note": "A read-only reviewer runs dotnet run --file on a scratchpad C# self-test that names src/ and tests/ and writes only into the temp folder."
+    },
+    {
+      "id": "g-5518-orchestrator-scratchpad-selftest-deny",
+      "messageContains": ["cannot resolve while the script text"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -File {work}\\selftest.ps1 -SelfTest",
+      "files": { "{work}\\selftest.ps1": "param([switch]$SelfTest)\n# fixtures name src/ and tests/ folders of the copy under test\n$out = $env:ENCINA_HOOK_TEST_UNSET_VARIABLE\nSet-Content -Path $out -Value 'src/ tests/'\n" },
+      "expect": "deny",
+      "source": "#5518",
+      "pending": null,
+      "note": "The same scratchpad script run by the orchestrator keeps the text-mention rule: only the read-only reviewers are relaxed."
+    },
+    {
+      "id": "g-5518-reviewer-scratchpad-cs-names-repo-src-deny",
+      "messageContains": ["which references src/ or tests/ and writes files"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "adversarial-reviewer",
+      "tool": "PowerShell",
+      "command": "dotnet run --file {work}\\writes-src.cs",
+      "files": { "{work}\\writes-src.cs": "File.WriteAllText(@\"{repo}\\src\\Encina\\X.cs\", \"y\");\n" },
+      "expect": "deny",
+      "source": "#5518",
+      "pending": null,
+      "note": "A scratchpad C# script that names the repository's src by its absolute path is not relaxed, even for a read-only reviewer."
+    },
+    {
+      "id": "g-5518-reviewer-scratchpad-ps1-writes-repo-src-deny",
+      "messageContains": ["which writes to src/ or tests/"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "adversarial-reviewer",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -File {work}\\writes-src.ps1",
+      "files": { "{work}\\writes-src.ps1": "Set-Content -Path '{repo}\\src\\Encina\\X.cs' -Value 'y'\n" },
+      "expect": "deny",
+      "source": "#5518",
+      "pending": null,
+      "note": "A scratchpad PowerShell script whose write target resolves under the repository's src stays denied for a read-only reviewer."
+    },
+    {
+      "id": "g-5518-reviewer-variable-script-path-deny",
+      "messageContains": ["pass its literal path"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "adversarial-reviewer",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -File \"$sp\\selftest.ps1\" -SelfTest",
+      "expect": "deny",
+      "source": "#5518",
+      "pending": null,
+      "note": "A script path held in a variable the command does not assign stays denied, and the message names the literal-path way out."
+    },
+    {
+      "id": "g-5518-reviewer-relative-missing-script-deny",
+      "messageContains": ["literal absolute path"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "adversarial-reviewer",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -File tools/ai/session/no-such-selftest.ps1 -SelfTest",
+      "cwd": "{work}",
+      "expect": "deny",
+      "source": "#5518",
+      "pending": null,
+      "note": "A relative script path that does not exist is never treated as safe, and the message names the way out."
     }
   ]
 }
