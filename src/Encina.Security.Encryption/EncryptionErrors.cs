@@ -27,6 +27,24 @@ public static class EncryptionErrors
     /// <summary>Error code when key rotation fails.</summary>
     public const string KeyRotationFailedCode = "encryption.key_rotation_failed";
 
+    /// <summary>Error code when a tenant is required and the context carries none.</summary>
+    public const string TenantRequiredCode = "encryption.tenant_required";
+
+    /// <summary>
+    /// Creates an error when a tenant is required (<see cref="EncryptionOptions.RequireTenant"/>)
+    /// and the encryption context carries none.
+    /// </summary>
+    /// <returns>An error indicating the tenant is required.</returns>
+    public static EncinaError TenantRequired() =>
+        EncinaErrors.Create(
+            code: TenantRequiredCode,
+            category: ErrorCategory.InvalidRequest,
+            message: "A tenant is required for encryption but the context carries none.",
+            details: new Dictionary<string, object?>
+            {
+                [MetadataKeyStage] = MetadataStageEncryption
+            });
+
     /// <summary>
     /// Creates an error when an encryption key cannot be found.
     /// </summary>

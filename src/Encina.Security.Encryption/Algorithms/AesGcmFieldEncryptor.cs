@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Encina.Security.Encryption.Abstractions;
 using LanguageExt;
+using Microsoft.Extensions.Options;
 using static LanguageExt.Prelude;
 
 namespace Encina.Security.Encryption.Algorithms;
@@ -24,6 +25,10 @@ namespace Encina.Security.Encryption.Algorithms;
 /// <para>
 /// Keys are obtained from the injected <see cref="IKeyProvider"/>. If the
 /// <see cref="EncryptionContext.KeyId"/> is <c>null</c>, the current active key is used.
+/// The provider key is a master key: the key that encrypts a value is derived from it with
+/// HKDF-SHA256 per <see cref="EncryptionContext.TenantId"/> and <see cref="EncryptionContext.Purpose"/>,
+/// so an envelope cannot be decrypted under another tenant or purpose. When
+/// <see cref="EncryptionOptions.RequireTenant"/> is <c>true</c>, a missing tenant is denied.
 /// </para>
 /// <para>
 /// Thread-safe: all operations are stateless and use new <see cref="AesGcm"/> instances
@@ -56,16 +61,26 @@ internal sealed class AesGcmFieldEncryptor : IFieldEncryptor
     /// </summary>
     private const int KeySizeInBytes = 32;
 
+    /// <summary>
+    /// Version label of the HKDF <c>info</c> encoding. A change to the encoding changes the label,
+    /// so keys of two encodings can never collide.
+    /// </summary>
+    private const string KeyDerivationLabel = "Encina.Security.Encryption.FieldKey.v1";
+
     private readonly IKeyProvider _keyProvider;
     private readonly Action<byte[]> _fillNonce;
+    private readonly bool _requireTenant;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AesGcmFieldEncryptor"/> class.
     /// </summary>
     /// <param name="keyProvider">The key provider used to retrieve encryption keys.</param>
+    /// <param name="options">
+    /// The encryption options; when <c>null</c>, <see cref="EncryptionOptions.RequireTenant"/> is <c>false</c>.
+    /// </param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="keyProvider"/> is null.</exception>
-    public AesGcmFieldEncryptor(IKeyProvider keyProvider)
-        : this(keyProvider, fillNonce: null)
+    public AesGcmFieldEncryptor(IKeyProvider keyProvider, IOptions<EncryptionOptions>? options = null)
+        : this(keyProvider, fillNonce: null, options)
     {
     }
 
@@ -75,10 +90,15 @@ internal sealed class AesGcmFieldEncryptor : IFieldEncryptor
     /// </summary>
     /// <param name="keyProvider">The key provider used to retrieve encryption keys.</param>
     /// <param name="fillNonce">Fills the nonce buffer; defaults to <see cref="RandomNumberGenerator.Fill(Span{byte})"/>.</param>
-    internal AesGcmFieldEncryptor(IKeyProvider keyProvider, Action<byte[]>? fillNonce)
+    /// <param name="options">The encryption options; when <c>null</c>, no tenant is required.</param>
+    internal AesGcmFieldEncryptor(
+        IKeyProvider keyProvider,
+        Action<byte[]>? fillNonce,
+        IOptions<EncryptionOptions>? options = null)
     {
         _keyProvider = keyProvider ?? throw new ArgumentNullException(nameof(keyProvider));
         _fillNonce = fillNonce ?? (static nonce => RandomNumberGenerator.Fill(nonce));
+        _requireTenant = options?.Value.RequireTenant ?? false;
     }
 
     /// <inheritdoc />
@@ -137,6 +157,12 @@ internal sealed class AesGcmFieldEncryptor : IFieldEncryptor
         EncryptionContext context,
         CancellationToken cancellationToken)
     {
+        // Fail closed: with a mandatory tenant, a missing tenant never encrypts.
+        if (_requireTenant && string.IsNullOrWhiteSpace(context.TenantId))
+        {
+            return Left<EncinaError, EncryptedValue>(EncryptionErrors.TenantRequired());
+        }
+
         // Resolve key ID
         var keyIdResult = await ResolveKeyIdAsync(context, cancellationToken).ConfigureAwait(false);
         if (keyIdResult.IsLeft)
@@ -177,8 +203,16 @@ internal sealed class AesGcmFieldEncryptor : IFieldEncryptor
                 ? null
                 : context.AssociatedData.AsSpan();
 
-            using var aesGcm = new AesGcm(key, TagSizeInBytes);
-            aesGcm.Encrypt(nonce, plaintext, ciphertext, tag, associatedData);
+            var fieldKey = DeriveFieldKey(key, context);
+            try
+            {
+                using var aesGcm = new AesGcm(fieldKey, TagSizeInBytes);
+                aesGcm.Encrypt(nonce, plaintext, ciphertext, tag, associatedData);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(fieldKey);
+            }
 
             var result = new EncryptedValue
             {
@@ -206,6 +240,11 @@ internal sealed class AesGcmFieldEncryptor : IFieldEncryptor
         EncryptionContext context,
         CancellationToken cancellationToken)
     {
+        if (_requireTenant && string.IsNullOrWhiteSpace(context.TenantId))
+        {
+            return Left<EncinaError, byte[]>(EncryptionErrors.TenantRequired());
+        }
+
         var validationError = ValidateEncryptedValue(encryptedValue);
         if (validationError is { } invalid)
         {
@@ -273,13 +312,21 @@ internal sealed class AesGcmFieldEncryptor : IFieldEncryptor
                 ? null
                 : context.AssociatedData.AsSpan();
 
-            using var aesGcm = new AesGcm(key, TagSizeInBytes);
-            aesGcm.Decrypt(
-                encryptedValue.Nonce.AsSpan(),
-                encryptedValue.Ciphertext.AsSpan(),
-                encryptedValue.Tag.AsSpan(),
-                plaintext,
-                associatedData);
+            var fieldKey = DeriveFieldKey(key, context);
+            try
+            {
+                using var aesGcm = new AesGcm(fieldKey, TagSizeInBytes);
+                aesGcm.Decrypt(
+                    encryptedValue.Nonce.AsSpan(),
+                    encryptedValue.Ciphertext.AsSpan(),
+                    encryptedValue.Tag.AsSpan(),
+                    plaintext,
+                    associatedData);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(fieldKey);
+            }
 
             return Right<EncinaError, byte[]>(plaintext);
         }
@@ -289,6 +336,52 @@ internal sealed class AesGcmFieldEncryptor : IFieldEncryptor
             // by design: one generic error with no key id and no exception, so callers get no oracle.
             return Left<EncinaError, byte[]>(EncryptionErrors.InvalidCiphertext());
         }
+    }
+
+    /// <summary>
+    /// Derives the AES-256 key of one tenant and purpose from the master key with HKDF-SHA256.
+    /// </summary>
+    /// <remarks>
+    /// The HKDF <c>info</c> is the version label followed by the tenant and the purpose, each as a
+    /// presence byte (0 = absent, 1 = present) and, when present, a 4-byte big-endian length and
+    /// the UTF-8 bytes. A <c>null</c> or blank tenant is absent; a <c>null</c> purpose is absent and
+    /// differs from an empty one. The unambiguous encoding makes two different pairs never share an
+    /// <c>info</c>, so they never share a key.
+    /// </remarks>
+    internal static byte[] DeriveFieldKey(byte[] masterKey, EncryptionContext context)
+    {
+        var info = BuildKeyInfo(context.TenantId, context.Purpose);
+        return HKDF.DeriveKey(HashAlgorithmName.SHA256, masterKey, KeySizeInBytes, salt: [], info: info);
+    }
+
+    private static byte[] BuildKeyInfo(string? tenantId, string? purpose)
+    {
+        using var stream = new MemoryStream();
+        WriteField(stream, KeyDerivationLabel);
+        WriteOptionalField(stream, string.IsNullOrWhiteSpace(tenantId) ? null : tenantId);
+        WriteOptionalField(stream, purpose);
+        return stream.ToArray();
+    }
+
+    private static void WriteOptionalField(MemoryStream stream, string? value)
+    {
+        if (value is null)
+        {
+            stream.WriteByte(0);
+            return;
+        }
+
+        stream.WriteByte(1);
+        WriteField(stream, value);
+    }
+
+    private static void WriteField(MemoryStream stream, string value)
+    {
+        var bytes = Encoding.UTF8.GetBytes(value);
+        Span<byte> length = stackalloc byte[sizeof(int)];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(length, bytes.Length);
+        stream.Write(length);
+        stream.Write(bytes);
     }
 
     /// <summary>

@@ -72,8 +72,9 @@ public sealed record EncryptionContext
     /// Optional tenant identifier for multi-tenant key isolation.
     /// </summary>
     /// <remarks>
-    /// When set, the key provider uses tenant-specific keys or key derivation,
-    /// ensuring cryptographic isolation between tenants.
+    /// When set, the field encryptor derives a tenant-specific key from the provider key (HKDF-SHA256),
+    /// ensuring cryptographic isolation between tenants. A <c>null</c> or blank tenant is its own case.
+    /// With <see cref="EncryptionOptions.RequireTenant"/>, a missing tenant is denied.
     /// Typically derived from <see cref="IRequestContext.TenantId"/>.
     /// </remarks>
     public string? TenantId { get; init; }

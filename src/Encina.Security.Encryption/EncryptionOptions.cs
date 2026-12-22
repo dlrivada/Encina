@@ -48,6 +48,23 @@ public sealed class EncryptionOptions
     public bool FailOnDecryptionError { get; set; } = true;
 
     /// <summary>
+    /// Gets or sets whether encryption and decryption require a tenant, so a multi-tenant
+    /// application can never encrypt or decrypt without tenant isolation.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// When <c>true</c>, a missing, empty or blank <see cref="EncryptionContext.TenantId"/> fails closed
+    /// with <see cref="EncryptionErrors.TenantRequiredCode"/> before any key is read.
+    /// </para>
+    /// <para>
+    /// The key of every value is derived per tenant and purpose whatever this flag says; the flag
+    /// only decides whether a value without a tenant is allowed. Default is <c>false</c>, the
+    /// behavior a single-tenant application expects; set it to <c>true</c> in a multi-tenant application.
+    /// </para>
+    /// </remarks>
+    public bool RequireTenant { get; set; }
+
+    /// <summary>
     /// Gets or sets whether to register the encryption health check.
     /// </summary>
     /// <remarks>

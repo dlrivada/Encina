@@ -77,6 +77,7 @@ public sealed class DefaultMessageEncryptionProvider : IMessageEncryptionProvide
         var encryptionContext = new EncryptionContext
         {
             KeyId = keyId,
+            TenantId = context.TenantId,
             AssociatedData = context.AssociatedData
         };
 
@@ -108,6 +109,7 @@ public sealed class DefaultMessageEncryptionProvider : IMessageEncryptionProvide
         var encryptionContext = new EncryptionContext
         {
             KeyId = payload.KeyId,
+            TenantId = context.TenantId,
             AssociatedData = context.AssociatedData
         };
 
