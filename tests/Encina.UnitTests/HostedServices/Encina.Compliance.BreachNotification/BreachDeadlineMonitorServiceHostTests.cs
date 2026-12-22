@@ -329,6 +329,7 @@ public sealed class BreachDeadlineMonitorServiceHostTests : IDisposable
         SetupFirstCycle(first, second);
         var firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var published = new List<string>();
+        var stopSeen = false;
         _encina.Publish(Arg.Any<DeadlineWarningNotification>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
@@ -338,7 +339,12 @@ public sealed class BreachDeadlineMonitorServiceHostTests : IDisposable
                 }
 
                 firstStarted.TrySetResult();
-                return LeftOnShutdownAsync(call.Arg<CancellationToken>());
+
+                // Like the real dispatcher: on shutdown it returns a Left instead of throwing. It blocks until
+                // its token is cancelled, so the call is already complete when the service starts to wait.
+                stopSeen = call.Arg<CancellationToken>().WaitHandle.WaitOne(SafetyTimeout);
+                return ValueTask.FromResult(Left<EncinaError, Unit>(
+                    EncinaErrors.Create(EncinaErrorCodes.NotificationCancelled, SentinelMessage)));
             });
 
         using var host = BuildHost();
@@ -346,6 +352,7 @@ public sealed class BreachDeadlineMonitorServiceHostTests : IDisposable
         await firstStarted.Task.WaitAsync(SafetyTimeout);
         await host.StopAsync();
 
+        stopSeen.ShouldBeTrue("the handler did not see the stop");
         published.ShouldBe([first.Id.ToString()]);
         _logger.Entries.ShouldNotContain(e => e.Message.Contains("Failed to publish"));
         _logger.Entries.ShouldAllBe(e => !e.Message.Contains(SentinelMessage));
@@ -382,21 +389,6 @@ public sealed class BreachDeadlineMonitorServiceHostTests : IDisposable
         failure.Level.ShouldBe(LogLevel.Warning);
         failure.Message.ShouldContain(failing.Id.ToString());
         _logger.Entries.ShouldNotContain(e => e.Message.Contains("cancelled"));
-    }
-
-    /// <summary>Like the real dispatcher: on shutdown it returns a Left instead of throwing.</summary>
-    private static async ValueTask<Either<EncinaError, Unit>> LeftOnShutdownAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
-        }
-        catch (OperationCanceledException)
-        {
-            // reported as a Left below
-        }
-
-        return Left<EncinaError, Unit>(EncinaErrors.Create(EncinaErrorCodes.NotificationCancelled, SentinelMessage));
     }
 
     private static async ValueTask<Either<EncinaError, Unit>> WaitUntilCancelledAsync(

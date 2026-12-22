@@ -53,8 +53,12 @@ internal sealed class BreachDeadlineMonitorService : BackgroundService
 {
     // Handlers run inside the cycle, so one that never finishes would stop this cycle and every later one
     // without a log line. Each publish waits at most this long (also when the handler ignores its token); an
-    // abandoned handler can outlive the scope it was resolved from.
+    // abandoned handler can outlive the scope it was resolved from. The bound covers the asynchronous part only:
+    // a handler that blocks synchronously before its first await keeps Publish from returning, so nothing can
+    // abandon it (it is deliberately not moved to another thread).
     private static readonly TimeSpan PublishTimeout = TimeSpan.FromSeconds(30);
+
+    private readonly record struct BoundedPublish(bool TimedOut, Either<EncinaError, Unit> Result);
 
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly BreachNotificationOptions _options;
@@ -153,13 +157,14 @@ internal sealed class BreachDeadlineMonitorService : BackgroundService
     }
 
     /// <summary>
-    /// Publishes one warning with a hard bound on the wait. The token handed to the handlers is cancelled at the
-    /// bound and the wait itself gives up there too, because a handler can ignore its token. An abandoned handler
-    /// keeps running and can outlive the scope; a late fault of it is observed so it is never an unobserved task
-    /// exception. Every way of hitting the bound (no completion, a Left or an exception reported because the
-    /// token fired) is the same <see cref="TimeoutException"/>.
+    /// Publishes one warning with a hard bound on the wait. One timer drives both: it cancels the token handed to
+    /// the handlers and ends the wait, because a handler can ignore its token. An abandoned handler keeps running
+    /// and can outlive the scope; a late fault of it is observed so it is never an unobserved task exception.
+    /// Every way of hitting the bound (no completion, a Left or an exception reported because the token fired)
+    /// is reported as timed out, never as an exception, so a <see cref="TimeoutException"/> thrown by the
+    /// application's own <see cref="IEncina"/> before the bound is an ordinary failure.
     /// </summary>
-    private async Task<Either<EncinaError, Unit>> PublishBoundedAsync(
+    private async Task<BoundedPublish> PublishBoundedAsync(
         IEncina encina,
         DeadlineWarningNotification notification,
         CancellationToken stoppingToken)
@@ -167,20 +172,16 @@ internal sealed class BreachDeadlineMonitorService : BackgroundService
         using var bound = new CancellationTokenSource(PublishTimeout, _timeProvider);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(bound.Token, stoppingToken);
         var call = encina.Publish(notification, linked.Token).AsTask();
-        Either<EncinaError, Unit> result;
 
         try
         {
-            result = await call.WaitAsync(PublishTimeout, _timeProvider, stoppingToken).ConfigureAwait(false);
+            var result = await call.WaitAsync(linked.Token).ConfigureAwait(false);
+            return new BoundedPublish(HasTimedOut(), result);
         }
-        catch (TimeoutException)
+        catch (Exception) when (HasTimedOut())
         {
             ObserveLateFault(call);
-            throw;
-        }
-        catch (OperationCanceledException) when (bound.IsCancellationRequested && !stoppingToken.IsCancellationRequested)
-        {
-            throw new TimeoutException("The deadline warning did not complete within its time bound.");
+            return new BoundedPublish(TimedOut: true, default);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
@@ -189,9 +190,7 @@ internal sealed class BreachDeadlineMonitorService : BackgroundService
             throw;
         }
 
-        return bound.IsCancellationRequested && !stoppingToken.IsCancellationRequested
-            ? throw new TimeoutException("The deadline warning did not complete within its time bound.")
-            : result;
+        bool HasTimedOut() => bound.IsCancellationRequested && !stoppingToken.IsCancellationRequested;
     }
 
     private static void ObserveLateFault(Task call) =>
@@ -259,20 +258,24 @@ internal sealed class BreachDeadlineMonitorService : BackgroundService
                     (breach.DeadlineUtc - now).TotalHours,
                     breach.DeadlineUtc);
 
-                var result = await PublishBoundedAsync(encina, notification, cancellationToken).ConfigureAwait(false);
+                var publish = await PublishBoundedAsync(encina, notification, cancellationToken).ConfigureAwait(false);
 
                 cancellationToken.ThrowIfCancellationRequested();
-                result.IfLeft(error =>
-                    _logger.DeadlineWarningPublishFailed(breachId, error.GetCode().IfNone("encina.unknown")));
+
+                if (publish.TimedOut)
+                {
+                    _logger.DeadlineWarningPublishTimedOut(breachId, (int)PublishTimeout.TotalSeconds);
+                }
+                else
+                {
+                    publish.Result.IfLeft(error =>
+                        _logger.DeadlineWarningPublishFailed(breachId, error.GetCode().IfNone("encina.unknown")));
+                }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 // Shutdown: the cycle ends and its handler reports the cancellation
                 throw;
-            }
-            catch (TimeoutException)
-            {
-                _logger.DeadlineWarningPublishTimedOut(breachId, (int)PublishTimeout.TotalSeconds);
             }
             catch (Exception ex)
             {
