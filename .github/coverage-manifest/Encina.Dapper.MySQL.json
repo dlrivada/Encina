@@ -307,11 +307,13 @@
       "reason": "Dapper repository — needs real database",
       "targets": {
         "unit": 69,
-        "guard": 7
+        "guard": 7,
+        "integration": 80
       },
       "justifications": {
         "unit": "Unit tests drive the insert paths and the duplicate-key mapping through a fake connection (measured about 69%); the remaining SQL paths need a real database.",
-        "guard": "Guard tests cover the constructor and public argument checks (measured about 7%), a few lines in a large file."
+        "guard": "Guard tests cover the constructor and public argument checks (measured about 7%), a few lines in a large file.",
+        "integration": "Existing MySQL repository integration tests run CRUD and specification paths against a real MySQL server (measured about 82%)."
       }
     },
     "Repository/IEntityMapping.cs": {
@@ -629,11 +631,13 @@
       "reason": "Dapper repository — needs real database",
       "targets": {
         "unit": 45,
-        "guard": 8
+        "guard": 8,
+        "integration": 60
       },
       "justifications": {
         "unit": "Unit tests drive the tenant-aware insert paths and the duplicate-key mapping through a fake connection (measured about 45%); the remaining SQL paths need a real database.",
-        "guard": "Guard tests cover the constructor and public argument checks (measured about 8%)."
+        "guard": "Guard tests cover the constructor and public argument checks (measured about 8%).",
+        "integration": "Existing tenancy integration tests run the tenant-scoped CRUD paths against a real MySQL server (measured about 62%)."
       }
     },
     "Tenancy/TenantAwareSpecificationSqlBuilder.cs": {
@@ -747,11 +751,13 @@
       "reason": "Dapper repository — needs real database",
       "targets": {
         "unit": 62,
-        "guard": 7
+        "guard": 7,
+        "integration": 60
       },
       "justifications": {
         "unit": "Unit tests drive the insert paths and the duplicate-key mapping through a fake connection (measured about 62%); the remaining SQL paths need a real database.",
-        "guard": "Guard tests cover the constructor and public argument checks (measured about 7%), a few lines in a large file."
+        "guard": "Guard tests cover the constructor and public argument checks (measured about 7%), a few lines in a large file.",
+        "integration": "Existing unit-of-work integration tests run the repository paths inside real transactions on MySQL (measured about 62%)."
       }
     }
   }
