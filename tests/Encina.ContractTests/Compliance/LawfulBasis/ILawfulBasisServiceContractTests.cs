@@ -38,7 +38,7 @@ public class ILawfulBasisServiceContractTests
     private static readonly Dictionary<string, Command> Commands = new()
     {
         [nameof(ILawfulBasisService.RegisterAsync)] = new(false, false, async r =>
-            (await r.Sut.RegisterAsync(Guid.NewGuid(), "App.CreateOrder", GDPRLawfulBasis.Contract,
+            (await r.Sut.RegisterAsync(r.NewId, "App.NewRequest", GDPRLawfulBasis.Contract,
                 "Orders", null, null, "contract-1")).Map(_ => Unit.Default)),
         [nameof(ILawfulBasisService.ChangeBasisAsync)] = new(false, true, r =>
             r.Sut.ChangeBasisAsync(r.Registration.Id, GDPRLawfulBasis.Consent, null, null, null, null).AsTask()),
@@ -46,8 +46,8 @@ public class ILawfulBasisServiceContractTests
             r.Sut.RevokeAsync(r.Registration.Id, "no longer needed").AsTask()),
         [nameof(ILawfulBasisService.CreateLIAAsync)] = new(true, false, async r =>
             (await r.Sut.CreateLIAAsync(
-                Guid.NewGuid(), "LIA-1", "Fraud", "Purpose", "Interest", "Benefits", "Consequences", "Necessary",
-                ["none"], "Minimal", "Contact data", "Expected", "Low", ["encryption"], "dpo@example.com", true))
+                r.NewId, "LIA-NEW", "Fraud", "Purpose", "Interest", "Benefits", "Consequences", "Necessary",
+                ["none"],"Minimal", "Contact data", "Expected", "Low", ["encryption"], "dpo@example.com", true))
                 .Map(_ => Unit.Default)),
         [nameof(ILawfulBasisService.ApproveLIAAsync)] = new(true, true, r =>
             r.Sut.ApproveLIAAsync(r.Lia.Id, "Interest prevails", "dpo@example.com").AsTask()),
@@ -100,10 +100,28 @@ public class ILawfulBasisServiceContractTests
     public async Task Command_Succeeds_InvalidatesCachedEntries(string name)
     {
         var rig = new Rig();
+        var command = Commands[name];
 
-        (await Commands[name].Run(rig)).IsRight.ShouldBeTrue();
+        (await command.Run(rig)).IsRight.ShouldBeTrue();
 
-        await rig.Cache.Received(2).RemoveAsync(Arg.Is<string>(k => k.StartsWith("lb:")), Arg.Any<CancellationToken>());
+        var keys = rig.ExpectedCacheKeys(command);
+        await rig.Cache.ReceivedWithAnyArgs(keys.Length).RemoveAsync(default!, default);
+        foreach (var key in keys)
+        {
+            await rig.Cache.Received(1).RemoveAsync(key, Arg.Any<CancellationToken>());
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(LoadingCommands))]
+    public async Task Command_SaveThrows_ReturnsStoreError(string name)
+    {
+        var rig = new Rig();
+        rig.ThrowOnSave();
+
+        var result = await Commands[name].Run(rig);
+
+        ShouldFailWith(result, LawfulBasisErrors.StoreErrorCode);
     }
 
     [Theory]
@@ -383,7 +401,12 @@ public class ILawfulBasisServiceContractTests
     {
         var rig = new Rig();
         var model = new LawfulBasisReadModel { RequestTypeName = "App.T" };
-        rig.GivenRegistrationQuery([model, new LawfulBasisReadModel()]);
+        rig.GivenRegistrationQuery(
+        [
+            new LawfulBasisReadModel { RequestTypeName = "App.T", IsRevoked = true },
+            new LawfulBasisReadModel { RequestTypeName = "App.Other" },
+            model,
+        ]);
 
         var result = await rig.Sut.GetRegistrationByRequestTypeAsync("App.T");
 
@@ -395,7 +418,11 @@ public class ILawfulBasisServiceContractTests
     public async Task GetRegistrationByRequestType_Miss_ReturnsNone()
     {
         var rig = new Rig();
-        rig.GivenRegistrationQuery([]);
+        rig.GivenRegistrationQuery(
+        [
+            new LawfulBasisReadModel { RequestTypeName = "App.T", IsRevoked = true },
+            new LawfulBasisReadModel { RequestTypeName = "App.Other" },
+        ]);
 
         var result = await rig.Sut.GetRegistrationByRequestTypeAsync("App.T");
 
@@ -423,7 +450,7 @@ public class ILawfulBasisServiceContractTests
     {
         var rig = new Rig();
         var model = new LawfulBasisReadModel { Id = Guid.NewGuid() };
-        rig.GivenRegistrationQuery([model]);
+        rig.GivenRegistrationQuery([new LawfulBasisReadModel { IsRevoked = true }, model]);
 
         var result = await rig.Sut.GetAllRegistrationsAsync();
 
@@ -509,7 +536,7 @@ public class ILawfulBasisServiceContractTests
     {
         var rig = new Rig();
         var model = new LIAReadModel { Reference = "LIA-1" };
-        rig.GivenLiaQuery([model]);
+        rig.GivenLiaQuery([new LIAReadModel { Reference = "LIA-2" }, model]);
 
         var result = await rig.Sut.GetLIAByReferenceAsync("LIA-1");
 
@@ -521,7 +548,7 @@ public class ILawfulBasisServiceContractTests
     public async Task GetLIAByReference_Miss_ReturnsNone()
     {
         var rig = new Rig();
-        rig.GivenLiaQuery([]);
+        rig.GivenLiaQuery([new LIAReadModel { Reference = "LIA-2" }]);
 
         var result = await rig.Sut.GetLIAByReferenceAsync("LIA-1");
 
@@ -534,7 +561,7 @@ public class ILawfulBasisServiceContractTests
     {
         var rig = new Rig();
         var model = new LIAReadModel { Outcome = LIAOutcome.RequiresReview };
-        rig.GivenLiaQuery([model]);
+        rig.GivenLiaQuery([new LIAReadModel { Outcome = LIAOutcome.Approved }, model]);
 
         var result = await rig.Sut.GetPendingLIAReviewsAsync();
 
@@ -575,7 +602,11 @@ public class ILawfulBasisServiceContractTests
     public async Task HasApprovedLIA_ApprovedAssessment_ReturnsTrue()
     {
         var rig = new Rig();
-        rig.GivenLiaQuery([new LIAReadModel { Reference = "LIA-1", Outcome = LIAOutcome.Approved }]);
+        rig.GivenLiaQuery(
+        [
+            new LIAReadModel { Reference = "LIA-2", Outcome = LIAOutcome.Rejected },
+            new LIAReadModel { Reference = "LIA-1", Outcome = LIAOutcome.Approved },
+        ]);
 
         ((bool)await rig.Sut.HasApprovedLIAAsync("LIA-1")).ShouldBeTrue();
     }
@@ -596,7 +627,11 @@ public class ILawfulBasisServiceContractTests
     public async Task HasApprovedLIA_AssessmentNotApproved_ReturnsFalse(LIAOutcome outcome)
     {
         var rig = new Rig();
-        rig.GivenLiaQuery([new LIAReadModel { Reference = "LIA-1", Outcome = outcome }]);
+        rig.GivenLiaQuery(
+        [
+            new LIAReadModel { Reference = "LIA-2", Outcome = LIAOutcome.Approved },
+            new LIAReadModel { Reference = "LIA-1", Outcome = outcome },
+        ]);
 
         ((bool)await rig.Sut.HasApprovedLIAAsync("LIA-1")).ShouldBeFalse();
     }
@@ -605,7 +640,7 @@ public class ILawfulBasisServiceContractTests
     public async Task HasApprovedLIA_UnknownReference_ReturnsFalse()
     {
         var rig = new Rig();
-        rig.GivenLiaQuery([]);
+        rig.GivenLiaQuery([new LIAReadModel { Reference = "LIA-2", Outcome = LIAOutcome.Approved }]);
 
         ((bool)await rig.Sut.HasApprovedLIAAsync("LIA-unknown")).ShouldBeFalse();
     }
@@ -709,6 +744,30 @@ public class ILawfulBasisServiceContractTests
         public LIAAggregate Lia { get; }
 
         public DefaultLawfulBasisService Sut { get; }
+
+        public Guid NewId { get; } = Guid.NewGuid();
+
+        public string[] ExpectedCacheKeys(Command command)
+        {
+            if (command.IsLia)
+            {
+                var (id, reference) = command.LoadsAggregate ? (Lia.Id, "LIA-1") : (NewId, "LIA-NEW");
+                return [$"lb:lia:{id}", $"lb:lia:ref:{reference}"];
+            }
+
+            var (registrationId, requestType) = command.LoadsAggregate
+                ? (Registration.Id, "App.CreateOrder")
+                : (NewId, "App.NewRequest");
+            return [$"lb:reg:{registrationId}", $"lb:reg:type:{requestType}"];
+        }
+
+        public void ThrowOnSave()
+        {
+            Registrations.SaveAsync(Arg.Any<LawfulBasisAggregate>(), Arg.Any<CancellationToken>())
+                .Returns<Either<EncinaError, Unit>>(_ => throw new TimeoutException("db"));
+            Lias.SaveAsync(Arg.Any<LIAAggregate>(), Arg.Any<CancellationToken>())
+                .Returns<Either<EncinaError, Unit>>(_ => throw new TimeoutException("db"));
+        }
 
         public void FailWrites(EncinaError error)
         {
