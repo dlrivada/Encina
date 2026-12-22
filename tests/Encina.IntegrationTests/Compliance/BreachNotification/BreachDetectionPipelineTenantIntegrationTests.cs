@@ -1,11 +1,9 @@
-using Encina.Caching;
 using Encina.Compliance.BreachNotification;
 using Encina.Compliance.BreachNotification.Abstractions;
 using Encina.Compliance.BreachNotification.Model;
 using Encina.Compliance.BreachNotification.ReadModels;
 using Encina.IntegrationTests.Infrastructure.Marten.Fixtures;
 using Encina.Marten;
-using Encina.Testing.Fakes.Providers;
 
 using LanguageExt;
 
@@ -42,7 +40,6 @@ public sealed class BreachDetectionPipelineTenantIntegrationTests
         services.AddEncinaMarten();
         services.AddEncinaBreachNotification(options => options.AddHealthCheck = false);
         services.AddBreachNotificationAggregates();
-        services.AddSingleton<ICacheProvider>(new FakeCacheProvider());
         services.AddScoped<IRequestContext>(_ => RequestContext.CreateForTest());
 
         return services.BuildServiceProvider();
