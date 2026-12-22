@@ -387,7 +387,7 @@ internal static class CrossBorderTransferLogMessages
         => HealthCheckCompletedDef(logger, status, enforcementMode, null);
 
     // ========================================================================
-    // Expiration monitor log messages (9350-9361)
+    // Expiration monitor log messages (9350-9362)
     // ========================================================================
 
     // -- 8550: Expiration monitor started --
@@ -510,6 +510,17 @@ internal static class CrossBorderTransferLogMessages
 
     internal static void ExpirationNotificationTimedOut(this ILogger logger, string transferId, string notification)
         => ExpirationNotificationTimedOutDef(logger, transferId, notification, null);
+
+    // -- 9362: A cancellation callback of an abandoned publish threw --
+
+    private static readonly Action<ILogger, string, Exception?> ExpirationNotificationCancellationFailedDef =
+        LoggerMessage.Define<string>(
+            LogLevel.Warning,
+            new EventId(9362, nameof(ExpirationNotificationCancellationFailed)),
+            "Cancelling an abandoned expiration notification publish threw. TransferId={TransferId}");
+
+    internal static void ExpirationNotificationCancellationFailed(this ILogger logger, Exception exception, string transferId)
+        => ExpirationNotificationCancellationFailedDef(logger, transferId, exception);
 
     // -- 9360: ITransferExpirationQueryService not registered --
 

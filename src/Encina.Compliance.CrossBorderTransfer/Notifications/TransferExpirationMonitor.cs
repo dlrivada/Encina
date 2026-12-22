@@ -357,27 +357,20 @@ internal sealed class TransferExpirationMonitor : BackgroundService
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        using var bound = new CancellationTokenSource(PublishTimeout, _timeProvider);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(bound.Token, cancellationToken);
+        // No timer cancels this source: the application's cancellation callbacks never run on a timer thread
+        var handler = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         Task<Either<EncinaError, Unit>>? call = null;
 
         try
         {
-            call = encina.Publish(notification, linked.Token).AsTask();
+            call = encina.Publish(notification, handler.Token).AsTask();
 
-            // One timer only: the wait ends on the same token the handler was given
-            var result = await call.WaitAsync(linked.Token).ConfigureAwait(false);
+            // The wait has its own timer, which runs no application code
+            var result = await call.WaitAsync(PublishTimeout, _timeProvider, cancellationToken).ConfigureAwait(false);
 
             // On shutdown the dispatcher returns a Left (encina.notification.cancelled) instead of throwing:
             // that is the stop, not a failed publish
             cancellationToken.ThrowIfCancellationRequested();
-
-            // A handler that honoured the bound and answered anyway still hit the bound
-            if (bound.IsCancellationRequested)
-            {
-                RecordPublishTimeout(transferId, notificationName, call, tally);
-                return;
-            }
 
             result.IfLeft(error =>
             {
@@ -389,12 +382,13 @@ internal sealed class TransferExpirationMonitor : BackgroundService
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             // Shutdown: the cycle ends and its handler reports the cancellation
-            ObserveLateFault(call);
             throw;
         }
-        catch (OperationCanceledException) when (bound.IsCancellationRequested)
+        catch (TimeoutException) when (call is { IsCompleted: false })
         {
-            RecordPublishTimeout(transferId, notificationName, call, tally);
+            // Only the bound: a TimeoutException of the application's own has completed the call, or never made one
+            _logger.ExpirationNotificationTimedOut(transferId.ToString(), notificationName);
+            tally.Failures++;
         }
         catch (Exception ex)
         {
@@ -402,23 +396,48 @@ internal sealed class TransferExpirationMonitor : BackgroundService
             _logger.ExpirationNotificationThrew(ex.ForLogging(), transferId.ToString(), notificationName);
             tally.Failures++;
         }
+        finally
+        {
+            Release(call, handler, transferId);
+        }
     }
 
-    /// <summary>A publish that reached its bound is abandoned, logged and counted as failed.</summary>
-    private void RecordPublishTimeout(Guid transferId, string notificationName, Task? call, CycleTally tally)
+    /// <summary>
+    /// Releases the handler's token source. A publish still running (bound reached or host stopping) is
+    /// abandoned: its late fault is observed and its token is cancelled away from this thread, so a
+    /// callback that blocks or throws does not hold the cycle.
+    /// </summary>
+    private void Release(Task? call, CancellationTokenSource handler, Guid transferId)
     {
-        ObserveLateFault(call);
-        _logger.ExpirationNotificationTimedOut(transferId.ToString(), notificationName);
-        tally.Failures++;
-    }
+        if (call is null || call.IsCompleted)
+        {
+            handler.Dispose();
+            return;
+        }
 
-    /// <summary>A later fault of an abandoned publish is observed so it never becomes an unobserved task exception.</summary>
-    private static void ObserveLateFault(Task? call)
-        => _ = call?.ContinueWith(
+        _ = call.ContinueWith(
             static faulted => _ = faulted.Exception,
             CancellationToken.None,
             TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
+        _ = CancelAndDisposeAsync(handler, transferId);
+    }
+
+    private async Task CancelAndDisposeAsync(CancellationTokenSource handler, Guid transferId)
+    {
+        try
+        {
+            await handler.CancelAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.ExpirationNotificationCancellationFailed(ex.ForLogging(), transferId.ToString());
+        }
+        finally
+        {
+            handler.Dispose();
+        }
+    }
 
     /// <summary>What a single monitoring cycle found and how many of its parts failed.</summary>
     private sealed class CycleTally
