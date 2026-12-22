@@ -81,11 +81,11 @@
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
       "targets": {
-        "guard": 67,
+        "guard": 66,
         "unit": 100
       },
       "justifications": {
-        "guard": "The guard tests construct the attribute with null and valid region codes and reach 4 of 6 lines (measured 66.67%); the remaining lines are property accessors tested in the unit flag.",
+        "guard": "The guard tests construct the attribute with null and valid region codes and reach 4 of 6 lines (measured 66.67%); the target is rounded down to 66 and the remaining lines are property accessors tested in the unit flag.",
         "unit": "Unit tests construct the attribute and read every property, 6 of 6 lines (measured 100%)."
       }
     },
@@ -133,8 +133,8 @@
         "unit": 92
       },
       "justifications": {
-        "guard": "The guard tests reach the constructor argument checks, 10 of 128 lines (measured 7.81%); scanning and seeding are behavior, tested in the unit flag.",
-        "unit": "Unit tests cover discovery, conflict fail-closed seeding including a fluent policy for a conflicted category, the fluent merge and existing-policy skipping, 119 of 128 lines (measured 92.97%)."
+        "guard": "The guard tests reach the constructor argument checks, 10 of 133 lines (measured 7.52%); scanning and seeding are behavior, tested in the unit flag.",
+        "unit": "Unit tests cover discovery, conflict fail-closed seeding between types and between an attribute and a fluent policy (disagreement on regions or adequacy, and agreement), the fluent merge and existing-policy skipping, 124 of 133 lines (measured 93.23%)."
       }
     },
     "DataResidencyCategoryResolver.cs": {
@@ -146,12 +146,12 @@
       "defaultRule": "*.cs",
       "reason": "Internal static resolver with an injectivity invariant",
       "targets": {
-        "guard": 92,
+        "guard": 100,
         "property": 100,
         "unit": 100
       },
       "justifications": {
-        "guard": "Every overload checks its type argument; the guard tests call all three methods and reach 11 of 12 lines (measured 91.67%), the remaining line is the happy-path return exercised by the unit and property flags.",
+        "guard": "Every overload checks its type argument and the guard tests call all three methods, including both return paths of the category overload, reaching 12 of 12 lines (measured 100%).",
         "property": "The property tests run DefaultFor, both Resolve overloads over every type of two assemblies, reaching every line (measured 100%).",
         "unit": "Unit tests cover the attribute precedence, the full-name default, nested types and a type without a full name (measured 100%)."
       }
@@ -226,13 +226,13 @@
       "defaultRule": "*PipelineBehavior.cs",
       "reason": "Mediator pipeline with mockeable next delegate",
       "targets": {
-        "contract": 68,
-        "guard": 18,
+        "contract": 67,
+        "guard": 17,
         "unit": 94
       },
       "justifications": {
-        "contract": "The contract tests run the behavior through the pipeline contract, 114 of 168 lines (measured 67.86%); policy branches are behavior, tested in the unit flag.",
-        "guard": "The guard tests reach the constructor and Handle argument checks, 30 of 168 lines (measured 17.86%); the decision branches are behavior, tested in the unit flag.",
+        "contract": "The contract tests run the behavior through the pipeline contract, 114 of 168 lines (measured 67.86%); the target is rounded down to 67 and the policy branches are behavior, tested in the unit flag.",
+        "guard": "The guard tests reach the constructor and Handle argument checks, 30 of 168 lines (measured 17.86%); the target is rounded down to 17 and the decision branches are behavior, tested in the unit flag.",
         "unit": "Unit tests cover the category derivation and each enforcement path with mocked services, 158 of 168 lines (measured 94.05%)."
       }
     },
