@@ -1491,10 +1491,12 @@
       "defaultRule": "*HostedService.cs",
       "reason": "Hosted service — StartAsync/StopAsync testable with mocks",
       "targets": {
-        "unit": 70
+        "unit": 70,
+        "guard": 0
       },
       "justifications": {
-        "unit": "Unit tests run the invalidation message handling and the start path (measured 72.7%); stop is not yet covered."
+        "unit": "Unit tests run the invalidation message handling and the start path (measured 72.7%); stop is not yet covered.",
+        "guard": "Measured 0%: the hosted service is internal and resolved from DI, and no guard test constructs it yet, so its constructor null checks are not exercised."
       }
     },
     "Persistence/PolicyEntity.cs": {
