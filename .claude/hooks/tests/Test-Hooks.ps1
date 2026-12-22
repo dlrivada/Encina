@@ -623,8 +623,6 @@ $spawnCases = @(
     @('mechanical-fixer', $null, 'web-fetch', 2, 'mechanical-fixer: web-fetch stays denied (#5399)'),
     @('pr-reviewer', $null, 'web-fetch', 2, 'pr-reviewer: web-fetch stays denied (#5399)'),
     @('issue-auditor', $null, 'web-fetch', 2, 'issue-auditor: an audit-pipeline agent never gets web-fetch (#5399)'),
-    @('issue-worker', $null, 'statusline-setup', 2, 'issue-worker: statusline-setup is blocked (#5399)'),
-    @('orchestrator', 'issue-worker', 'claude', 2, 'issue-worker caller: claude is denied (#5399)'),
     @('orchestrator', 'general-purpose', 'statusline-setup', 2, 'general-purpose caller: statusline-setup is blocked, orchestrator only (#5399)'),
     @('orchestrator', 'general-purpose', 'web-fetch', 0, 'general-purpose caller: web-fetch stays allowed through the fallback (#5399)'),
     @('orchestrator', $null, 'some-new-agent', 2, 'orchestrator: an unclassified name is denied (#5399)'),
@@ -2077,14 +2075,19 @@ exit 1
     Invoke-HookCase $spawn $unknownJson 2 'orchestrator: an unclassified name says not classified' 'orchestrator' $null 0 'is not classified.*Tell the maintainer'
 
     # #5399: a project agent definition must not take the name of a built-in agent (the built-in would be shadowed).
-    $builtInNames = @('Explore', 'Plan', 'claude-code-guide', 'general-purpose', 'web-fetch', 'statusline-setup', 'claude')
+    $hookText = Get-Content -LiteralPath $spawn -Raw
+    $builtInNames = @([regex]::Matches($hookText, "(?m)^\s+'([^']+)'\s*=\s*@\('(?:allow|deny)'") | ForEach-Object { $_.Groups[1].Value })
     $shadowing = @(Get-ChildItem -LiteralPath (Join-Path $repo '.claude\agents') -Filter '*.md' |
         Where-Object { $_.Name -ne 'README.md' } |
-        ForEach-Object { if ((Get-Content -LiteralPath $_.FullName -Raw) -match '(?m)^name:\s*(\S+)\s*$') { $Matches[1] } } |
-        Where-Object { $builtInNames -ccontains $_ })
+        ForEach-Object { if ((Get-Content -LiteralPath $_.FullName -Raw) -match '(?m)^name:\s*["'']?([^\s"'']+)["'']?\s*$') { $Matches[1] } } |
+        Where-Object { $builtInNames -contains $_ })
+    $tableRead = $builtInNames.Count -ge 7
     $script:total++
-    if ($shadowing.Count -gt 0) { $script:failed++ }
-    "{0} [n/a] block-worker-spawn.ps1: {1}" -f $(if ($shadowing.Count -eq 0) { 'PASS' } else { 'FAIL' }), "no project agent definition has the name of a built-in agent$(if ($shadowing.Count -gt 0) { ': ' + ($shadowing -join ', ') })"
+    if ($shadowing.Count -gt 0 -or -not $tableRead) { $script:failed++ }
+    "{0} [n/a] block-worker-spawn.ps1: {1}" -f $(if ($shadowing.Count -eq 0 -and $tableRead) { 'PASS' } else { 'FAIL' }), "no project agent definition has the name of a built-in agent ($($builtInNames.Count) read from the hook table)$(if ($shadowing.Count -gt 0) { ': ' + ($shadowing -join ', ') })"
+    Invoke-HookCase $spawn $claudeJson 2 'issue-worker caller: claude is denied with the built-in reason' 'issue-worker' $null 0 "built-in agent 'claude' is denied"
+    $statuslineJson = @{ tool_name = 'Agent'; cwd = $work; tool_input = @{ subagent_type = 'statusline-setup' } } | ConvertTo-Json -Compress
+    Invoke-HookCase $spawn $statuslineJson 2 'issue-worker: statusline-setup is outside its list' 'issue-worker' $null 0 'may only spawn these subagent types.*statusline-setup. is not one of them'
 
     foreach ($case in $writeCases) {
         $tool, $toolInput, $caseCwd, $expected, $label, $caseProject, $caseEnv, $stdoutPattern = $case
