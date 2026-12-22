@@ -165,15 +165,13 @@ internal sealed class TransferExpirationMonitor : BackgroundService
     {
         var tally = new CycleTally();
 
-        var queryService = scopedProvider.GetService<ITransferExpirationQueryService>();
+        var queryService = ResolveQueryService(scopedProvider, tally);
         if (queryService is null)
         {
-            _logger.ExpirationQueryServiceNotRegistered();
-            tally.Failures++;
             return tally;
         }
 
-        var encina = _options.PublishExpirationNotifications ? scopedProvider.GetService<IEncina>() : null;
+        var encina = ResolvePublisher(scopedProvider);
         var nowUtc = _timeProvider.GetUtcNow();
         var alertWindow = nowUtc.AddDays(_options.AlertBeforeExpirationDays);
 
@@ -191,14 +189,37 @@ internal sealed class TransferExpirationMonitor : BackgroundService
             cancellationToken)
             .ConfigureAwait(false);
 
+        CountSkippedNotifications(encina, tally);
+
+        return tally;
+    }
+
+    /// <summary>Returns the query service; a missing one is logged and counted as a failure.</summary>
+    private ITransferExpirationQueryService? ResolveQueryService(IServiceProvider scopedProvider, CycleTally tally)
+    {
+        var queryService = scopedProvider.GetService<ITransferExpirationQueryService>();
+        if (queryService is null)
+        {
+            _logger.ExpirationQueryServiceNotRegistered();
+            tally.Failures++;
+        }
+
+        return queryService;
+    }
+
+    /// <summary>Returns <see cref="IEncina"/> only when publishing is enabled and it is registered.</summary>
+    private IEncina? ResolvePublisher(IServiceProvider scopedProvider)
+        => _options.PublishExpirationNotifications ? scopedProvider.GetService<IEncina>() : null;
+
+    /// <summary>Publishing is enabled, there is something to notify and no publisher: the cycle failed.</summary>
+    private void CountSkippedNotifications(IEncina? encina, CycleTally tally)
+    {
         var toNotify = tally.Expiring + tally.Expired;
         if (_options.PublishExpirationNotifications && encina is null && toNotify > 0)
         {
             _logger.ExpirationNotificationsSkippedNoEncina(toNotify);
             tally.Failures++;
         }
-
-        return tally;
     }
 
     /// <summary>Runs one of the two checks; a throwing query is logged and counted so the other check still runs.</summary>
