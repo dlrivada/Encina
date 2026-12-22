@@ -497,7 +497,8 @@ public sealed class TenantAwareFunctionalRepositoryDapper<TEntity, TId> : IFunct
             await _connection.ExecuteAsync(_insertSql, parameters);
             return Right<EncinaError, TEntity>(entity);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException && MySqlUniqueViolation.IsUniqueViolation(ex))
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex) when (MySqlUniqueViolation.IsUniqueViolation(ex))
         {
             var id = _mapping.GetId(entity);
             return Left<EncinaError, TEntity>(RepositoryErrors.AlreadyExists<TEntity, TId>(id));
@@ -696,7 +697,8 @@ public sealed class TenantAwareFunctionalRepositoryDapper<TEntity, TId> : IFunct
             await _connection.ExecuteAsync(_insertSql, parameterList);
             return Right<EncinaError, IReadOnlyList<TEntity>>(entityList);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException && MySqlUniqueViolation.IsUniqueViolation(ex))
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex) when (MySqlUniqueViolation.IsUniqueViolation(ex))
         {
             return Left<EncinaError, IReadOnlyList<TEntity>>(
                 RepositoryErrors.AlreadyExists<TEntity>("One or more entities already exist"));

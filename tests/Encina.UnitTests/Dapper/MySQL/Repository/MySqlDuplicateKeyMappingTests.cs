@@ -149,6 +149,22 @@ public sealed class MySqlDuplicateKeyMappingTests
         (await AddAsync(target, DuplicateEntry(MySqlErrorCode.NoReferencedRow2))).ShouldBe(PersistenceErrorCode);
     }
 
+    [Theory]
+    [MemberData(nameof(Targets))]
+    public async Task AddAsync_Cancellation_Propagates(Target target)
+    {
+        await Should.ThrowAsync<OperationCanceledException>(() =>
+            AddAsync(target, new OperationCanceledException("cancelled")));
+    }
+
+    [Theory]
+    [MemberData(nameof(Targets))]
+    public async Task AddRangeAsync_Cancellation_Propagates(Target target)
+    {
+        await Should.ThrowAsync<OperationCanceledException>(() =>
+            AddAsync(target, new OperationCanceledException("cancelled"), range: true));
+    }
+
     [Fact]
     public void IsUniqueViolation_DirectDuplicateKey_ReturnsTrue()
     {
