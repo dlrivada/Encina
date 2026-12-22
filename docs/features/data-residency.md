@@ -243,7 +243,7 @@ public record CreateNoteCommand(string Content) : ICommand<NoteId>;
 | Property | Type | Default | Description |
 |----------|------|---------|-------------|
 | `AllowedRegionCodes` | `string[]` | `[]` | Region codes where processing is permitted (ISO 3166-1 alpha-2 or custom identifiers); empty means no restriction |
-| `DataCategory` | `string?` | `null` | Maps to a residency policy category; defaults to the request type name if not set |
+| `DataCategory` | `string?` | `null` | Maps to a residency policy category; when not set, the category is derived from the request type's full name (`Type.FullName`), for example `MyApp.CreatePatient+Command` for a nested type. This attribute takes precedence over `[NoCrossBorderTransfer]` |
 | `RequireAdequacyDecision` | `bool` | `false` | When `true`, the processing region must have an EU adequacy decision (Article 45) |
 
 The attribute is applied to the **request type** (not the response) and is evaluated **before** the handler executes. Each region code should match a `Region.Code` value (e.g., "DE", "FR", "US", "EU", or a custom identifier like "AZURE-WESTEU").
@@ -268,7 +268,7 @@ public record UpdateLocalHealthRecordCommand(string PatientId) : ICommand;
 
 | Property | Type | Default | Description |
 |----------|------|---------|-------------|
-| `DataCategory` | `string?` | `null` | Maps to a policy category; defaults to the request type name if not set |
+| `DataCategory` | `string?` | `null` | Maps to a policy category; used only when `[DataResidency]` sets no `DataCategory`; when neither sets one, the category is the request type's full name (`Type.FullName`, not the short name), so two request types that share a short name no longer share a policy |
 | `Reason` | `string?` | `null` | Documents the legal or business justification for prohibiting cross-border transfers (Article 5(2) accountability) |
 
 This attribute enforces a blanket prohibition on cross-border transfers -- the strictest level of data sovereignty enforcement. It is suitable for highly sensitive data categories where ANY transfer is prohibited regardless of adequacy decisions, SCCs, or other transfer mechanisms.
@@ -943,7 +943,7 @@ Yes. All service registrations use `TryAdd`, so existing registrations are prese
 The default implementation (`DefaultRegionContextProvider`) resolves the region from `DataResidencyOptions.DefaultRegion`. In production, implement a custom provider that resolves from HTTP headers (e.g., `X-Data-Region`), tenant configuration, or cloud provider metadata (e.g., Azure region, AWS region).
 
 **Q: How are residency policies auto-registered from attributes?**
-When `AutoRegisterFromAttributes` is `true`, the `DataResidencyAutoRegistrationHostedService` scans the configured assemblies for types decorated with `[DataResidency]`. For each discovered `DataCategory` without an existing policy, a new `ResidencyPolicyDescriptor` is created in the store at startup.
+When `AutoRegisterFromAttributes` is `true`, the `DataResidencyAutoRegistrationHostedService` scans the configured assemblies for types decorated with `[DataResidency]`. For each discovered `DataCategory` without an existing policy, a new `ResidencyPolicyDescriptor` is created in the store at startup. Seeding derives the category with the same rule as the pipeline behavior and the region router (`DataResidencyCategoryResolver`): `[DataResidency(DataCategory = ...)]`, then `[NoCrossBorderTransfer(DataCategory = ...)]`, then the request type's full name. Pre-1.0 note: policies stored under the former short-name default must be re-created under the new category.
 
 **Q: What is the difference between `AllowedRegionCodes` on the attribute and `AllowedRegions` on the policy?**
 The `[DataResidency]` attribute uses `string[]` region codes for simplicity in attribute syntax. The `ResidencyPolicyDescriptor` uses `IReadOnlyList<Region>` for richer metadata. The auto-registration process translates attribute codes into `Region` instances via `RegionRegistry.GetByCode`.
