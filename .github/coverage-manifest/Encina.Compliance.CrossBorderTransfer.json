@@ -109,7 +109,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 90,
+        "guard": 24
+      },
+      "justifications": {
+        "unit": "The monitor host tests and the pipeline tests emit the counters and record the activity outcomes (measured 90.32%).",
+        "guard": "Guard tests cover the valid call with a null activity of each record method and the static instruments they initialise; StartTransferCheck needs a listener (measured 24.19%)."
+      }
     },
     "Diagnostics/CrossBorderTransferLogMessages.cs": {
       "defaultTests": [],
@@ -243,8 +251,8 @@
         "guard": 5
       },
       "justifications": {
-        "unit": "TransferExpirationMonitorHostTests runs the monitor in a real Host with a fake clock through every cycle outcome, publish failure, timeout and shutdown path (measured 95.45%).",
-        "guard": "Guard tests reach only the constructor argument checks; the cycle logic needs a running host, which the unit tests cover (measured 5.11%)."
+        "unit": "TransferExpirationMonitorHostTests runs the monitor in a real Host with a fake clock through every cycle outcome, publish failure, timeout and shutdown path (measured 96.79%).",
+        "guard": "Guard tests reach only the constructor argument checks; the cycle logic needs a running host, which the unit tests cover (measured 4.81%)."
       }
     },
     "Notifications/TransferNotificationEvents.cs": {
