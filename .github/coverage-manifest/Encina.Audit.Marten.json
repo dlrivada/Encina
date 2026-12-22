@@ -335,8 +335,8 @@
         "integration": 100
       },
       "justifications": {
-        "unit": "Unit tests cover null, named and blank policy ids (measured 100%).",
-        "guard": "Guard tests reach the internal validator through InternalsVisibleTo: null options throw and a null name validates (measured 100%).",
+        "unit": "Unit tests cover null, named and blank policy ids and purge intervals the timer cannot take (measured 100%).",
+        "guard": "Guard tests reach the internal validator through InternalsVisibleTo: null options throw, a null name validates, and the purge interval bounds are accepted or rejected (measured 100%).",
         "integration": "Every integration test builds the options through the validated registration (measured 100%)."
       }
     },
@@ -348,12 +348,12 @@
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
       "targets": {
-        "unit": 40,
-        "guard": 25
+        "unit": 95,
+        "guard": 28
       },
       "justifications": {
-        "unit": "Unit tests run the purge cycle with a mocked store (measured 42%); the timer loop needs a running host.",
-        "guard": "Guard tests run the four constructor null checks and the valid construction (28.57% measured); the purge cycle is partly covered by the unit flag and the timer loop needs a running host."
+        "unit": "Host tests drive the retention service on a real host with a FakeTimeProvider: the cycle, a purge Left, a throwing store, a throwing scope disposal and a stop during a cycle (measured 96%).",
+        "guard": "Guard tests run the four constructor null checks and the valid construction (measured 28%); the purge cycle and the timer loop have no parameters to guard and are covered by the unit flag."
       }
     },
     "MartenOperationAuditStore.cs": {
