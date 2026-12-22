@@ -19,6 +19,10 @@ param(
     [string]$BoardCurrentDir,
     [string]$BoardVersions,
     [string]$ReconcileScript,
+    # tools/ai/board/check-board.ps1 (#5477): freshness and destinations of the same export. At the start of a session it
+    # lists what the session must still refresh; the session start is -NowUtc unless -BoardSessionStartUtc says otherwise.
+    [string]$BoardCheckScript,
+    [string]$BoardSessionStartUtc,
     [string]$ReapScript,
     # Self-test only: JSON map branch -> pull requests (or "error") instead of the GitHub REST lookup; a fixed clock; no ls-remote.
     [string]$PrFixture,
@@ -41,7 +45,7 @@ param(
 # Exit code: 1 when any check is FAIL, otherwise 0 (WARN and UNKNOWN are for you to read).
 #
 # Checks: watcher:<name> (heartbeat files of the watch scripts), main-checkout, priority-data, board-snapshots,
-# board-drift, unpushed-branches, merged-worktrees (the last two reuse the dry run of reap-merged.ps1).
+# board-drift, board-check, unpushed-branches, merged-worktrees (the last two reuse the dry run of reap-merged.ps1).
 
 $ErrorActionPreference = 'Stop'
 $env:GIT_OPTIONAL_LOCKS = '0'   # git status must not even refresh the index
@@ -74,6 +78,7 @@ if (-not $HeartbeatDir) { $HeartbeatDir = Get-HeartbeatDirectory -Root $mainPath
 if (-not $PriorityFile) { $PriorityFile = Join-Path $mainPath 'artifacts/priority/scores.json' }
 if (-not $BoardRefreshDir) { $BoardRefreshDir = Join-Path $mainPath 'artifacts/site-health' }
 if (-not $ReconcileScript) { $ReconcileScript = Join-Path $PSScriptRoot '..\board\reconcile-board.ps1' }
+if (-not $BoardCheckScript) { $BoardCheckScript = Join-Path $PSScriptRoot '..\board\check-board.ps1' }
 if (-not $ReapScript) { $ReapScript = Join-Path $PSScriptRoot 'reap-merged.ps1' }
 $now = if ($NowUtc) { [datetime]::Parse($NowUtc, [cultureinfo]::InvariantCulture, [Globalization.DateTimeStyles]::AdjustToUniversal -bor [Globalization.DateTimeStyles]::AssumeUniversal) } else { [DateTime]::UtcNow }
 $baseRemote, $baseName = if ($BaseRef -match '^([^/]+)/(.+)$') { $Matches[1], $Matches[2] } else { 'origin', $BaseRef }
@@ -298,6 +303,33 @@ function Test-BoardDrift {
     else { Add-Row $check 'OK' $detail '' }
 }
 Invoke-Guarded 'board-drift' { Test-BoardDrift }
+
+# ---------------------------------------------------------------- board check (check-board.ps1)
+function Test-BoardCheck {
+    $check = 'board-check'
+    $startText = if ($BoardSessionStartUtc) { $BoardSessionStartUtc } else { $now.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'") }
+    $next = "pwsh -NoProfile -File tools/ai/board/check-board.ps1 -ExportDir <export> -SessionStartUtc $startText ; refresh every STALE tab, export again and rerun until it exits 0 (tools/ai/board/README.md)"
+    if (-not $BoardCurrentDir) {
+        Add-Row $check 'UNKNOWN' 'not checked: the board check needs an ArtifactData export of the board, which a script cannot make' $next
+        return
+    }
+    if (-not (Test-Path -LiteralPath $BoardCheckScript)) { Add-Row $check 'UNKNOWN' "check script not found: $BoardCheckScript" $next; return }
+    $checkArgs = @('-NoProfile', '-File', $BoardCheckScript, '-ExportDir', $BoardCurrentDir, '-SessionStartUtc', $startText, '-ReconcileScript', $ReconcileScript, '-Repo', $Repo)
+    if ($BoardVersions -and (Test-Path -LiteralPath $BoardVersions -PathType Leaf)) { $checkArgs += @('-Versions', $BoardVersions) }
+    $out = & pwsh @checkArgs 2>&1
+    $code = $LASTEXITCODE
+    $lines = @($out | ForEach-Object { "$_" })
+    $stale = @($lines | Where-Object { $_ -match '^\S+\s+STALE ' })
+    if ($code -eq 0) { Add-Row $check 'OK' "$((@($lines | Select-Object -Last 1) -join ' ').Trim())" ''; return }
+    if ($code -eq 1 -and $stale.Count -gt 0) {
+        $shown = @($stale | Select-Object -First 3 | ForEach-Object { ($_ -replace '\s+', ' ').Trim() }) -join ' | '
+        $more = if ($stale.Count -gt 3) { " | (+$($stale.Count - 3) more)" } else { '' }
+        Add-Row $check 'WARN' "$($stale.Count) tab(s) STALE: $shown$more" $next
+        return
+    }
+    Add-Row $check 'UNKNOWN' "check-board.ps1 failed (exit $code): $((@($lines | Select-Object -Last 1) -join ' ').Trim())" $next
+}
+Invoke-Guarded 'board-check' { Test-BoardCheck }
 
 # ---------------------------------------------------------------- unpushed branches and merged worktrees (reaper dry run)
 $reap = $null

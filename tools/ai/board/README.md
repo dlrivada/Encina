@@ -5,7 +5,8 @@ artifact). Two scripts produce the data of the "Week" tab (#1382): what was done
 date, broken down by session and by day (time, prompts, reply latency, tokens per model, agents,
 PRs and issues, the local model). The board reconciler (#1732, last section) is a manual tool that
 can bring the board's work, flow and audit collections up to date when run by hand; no scheduled
-run exists. None of the scripts publishes anything; the orchestrator uploads the resulting files
+run exists. The board check (#5477) proves that every tab is fresh and every recommendation has a
+destination. None of the scripts publishes anything; the orchestrator uploads the resulting files
 to the board.
 
 ## `session-stats.cs`
@@ -195,6 +196,88 @@ To reconcile the board manually:
 4. Apply each printed batch file with `ArtifactData batch`. The batch call takes inline writes, so the session reads the file and passes its array as the `writes` argument, one call per file.
 5. Report the `WRITES`/`SKIPPED` line. If `SKIPPED` is above 0, list again and retry once.
 
+## Board check (#5477)
+
+`check-board.ps1` answers one question: is every tab of the board up to date, and does every recommendation
+have somewhere to go? It is deterministic (no model, no network of its own), reads an export of the board as files like
+the reconciler does, prints one line per tab and never writes to the board. A session may say "the board is up to date"
+only when it exits 0, and then quotes the output.
+
+```powershell
+pwsh -NoProfile -File tools/ai/board/check-board.ps1 -ExportDir <tmp> -SessionStartUtc 2026-12-22T07:00:00Z
+```
+
+```text
+status                     OK
+assess/week                STALE updatedUtc 2026-12-21T09:00:00Z is older than the session start 2026-12-22T07:00:00Z
+assess/quality             STALE action 2 ('Add the missing sample test') points at issue #103, which is closed: done and off the board, or closed too early
+dash/coverage              OK
+decisions                  OK
+reconcile                  STALE 1 document(s) drift: DRIFT work/100: status, endedUtc
+check-board: 6 tabs, 3 STALE
+```
+
+Exit code: 0 every tab OK, 1 at least one tab STALE, 2 the check could not run (missing `-ExportDir` or `-SessionStartUtc`, a
+folder that does not exist, a date that does not parse). Parameters: `-ExportDir`, `-SessionStartUtc` (required), `-Versions`
+(the reconciler's versions sidecar; defaults to `<ExportDir>/versions.json`), `-ReconcileScript` (defaults to the sibling
+`reconcile-board.ps1`), `-Repo`, `-SelfTest`.
+
+### The export
+
+The `ArtifactData list ... out_dir` export the reconciler reads (`work`, `flow`, `audits`, `meta`) plus the collections the
+check reads. Every file is one document's data; the file name without `.json` is its id.
+
+| Path | Holds | Read for |
+| --- | --- | --- |
+| `meta/board.json` | `status`, `updatedUtc` | the `status` tab |
+| `assess/<tab>.json` | `updatedUtc`, `actions[]` | the `assess/<tab>` tabs |
+| `assess-history/<tab>/*.json` | earlier assessments of that tab, same shape | case 4 |
+| `dash/<name>.json`, `stats/<name>.json` | `updatedUtc`, `runId` | snapshot and statistic tabs |
+| `gates/<id>.json` | `updatedUtc`, `issue`, `status` (`open` is pending) | the `gates` and `decisions` tabs |
+| `prio/<name>.json` | `updatedUtc` | the priority list tabs |
+| `published.json` | `{ "dash/<name>": <runId> }`, the runId published today | case 1 |
+| `issues.json` | `{ "<n>": { state, labels, updatedUtc } }`, what the caller read with `gh` for every issue the board names | cases 2 to 5 |
+| `versions.json` | the reconciler's sidecar | case 6 |
+
+An action of an assessment is `{ key?, text, issue? | front? | gate? | discarded? }`. `key` is the stable id that case 4
+counts across assessments; without it the lower-cased text is used.
+
+### The six cases
+
+A tab is `STALE` when:
+
+1. **Freshness.** Its `updatedUtc` is before `-SessionStartUtc`, or a `dash` or `stats` snapshot has a `runId` that differs
+   from the one in `published.json`. Applies to the status line, assessments, snapshots, statistics, lists and gates. An export
+   with no assessment at all is `STALE` too: nothing can be attested.
+2. **Destination.** An action does not carry exactly one of `issue`, `front`, `gate` or `discarded` (with a non-blank reason),
+   or its destination does not exist: an issue missing from `issues.json`, a `front` that is not a `work/<id>` or `flow/<id>`
+   document with a running status, a `gate` that is not an open decision.
+3. **Closed issue.** An action's issue is closed: the work is done and leaves the board, or the issue was closed too early.
+4. **Repeated.** An action with an issue is in three assessments of its tab (the current one and the history) and the issue
+   has not changed since the oldest of the three: raise it to the maintainer or change its priority.
+5. **Decisions.** An open gate whose issue lacks the label `needs-decision`, or an open issue with the label and no open gate.
+6. **Drift.** `reconcile-board.ps1 -DryRun` reports any `DRIFT` line, or cannot run (no versions sidecar, script failure):
+   never reported as `OK`.
+
+That the issue is really about the recommendation cannot be read by a script: it stays the session's judgement when it writes
+the destination. The assessments themselves are written by the local model from the fresh data and corrected by the session.
+
+### Where it runs
+
+The `session-cycle` skill runs it at the start of a session, after every change of the board that is reported as complete,
+and at the close. `tools/ai/session/session-start-check.ps1` runs it as the `board-check` row when given `-BoardCurrentDir`
+(`WARN` with the first three `STALE` lines, never a blocker; `UNKNOWN` without an export).
+
+### Check self-test
+
+```powershell
+pwsh -NoProfile -File tools/ai/board/check-board.ps1 -SelfTest
+```
+
+Copies the example export in `fixtures/check-board/ok` (invented sample data, no real board content) to a temp folder,
+applies one defect per case and expects exactly that tab to turn `STALE`; the reconciler is replaced by
+`fixtures/check-board/reconcile-stub.ps1`. It also runs the script end to end for the exit codes 0, 1 and 2.
+
 ### Event reminder hook
 
 `.claude/hooks/board-event-reminder.ps1` is a `PostToolUse` hook (matcher `Bash|PowerShell|Agent|Task`
@@ -209,4 +292,6 @@ blocks. Its tests are in `.claude/hooks/tests/Test-Hooks.ps1`.
 pwsh -NoProfile -File tools/ai/board/reconcile-board-selftest.ps1
 ```
 
-Runs the reconciler against fixtures with stubbed `gh` and `git`; exits 1 on any failure.
+Runs the reconciler against fixtures with stubbed `gh` and `git`; exits 1 on any failure. It includes the regression for a
+card or front whose `pr` field holds text (for example `#3802 (merged), #3848 (merged)`): the reconciler warns on stderr
+that the document is skipped and goes on with the others, instead of ending with an `InvalidArgument` error.
