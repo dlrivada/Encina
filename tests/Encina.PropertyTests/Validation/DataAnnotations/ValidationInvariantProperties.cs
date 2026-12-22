@@ -76,22 +76,28 @@ public sealed class ValidationInvariantProperties : PropertyTestBase
         return ValidateSync(CreateProvider(), command, CreateContext()).IsValid == expected;
     }
 
-    public sealed record TestWrappedCommand(
-        KeyValuePair<string, TestLine> Pair,
-        Memory<TestLine> Block,
-        Lazy<TestLine> Created,
-        LanguageExt.Either<string, TestLine> Choice) : ICommand<string>;
+    public abstract record TestRated([Range(1, 100)] int Quantity);
 
-    // A wrapper changes nothing: its content is valid exactly when its rules hold.
+    public sealed record TestRatedLine(int Quantity) : TestRated(Quantity);
+
+    public sealed record TestWrappedCommand(
+        KeyValuePair<string, TestRatedLine> Pair,
+        Memory<TestRatedLine> Block,
+        Lazy<TestRatedLine> Created,
+        LanguageExt.Either<string, TestRatedLine> Choice) : ICommand<string>;
+
+    // A wrapper changes nothing: each of its four contents is rejected when its rule is broken.
     [Property(MaxTest = 50)]
     public bool WrappedElements_AreValidExactlyWhenEveryRuleHolds(int quantity)
     {
-        var line = new TestLine(quantity);
-        var created = new Lazy<TestLine>(line);
+        var created = new Lazy<TestRatedLine>(new TestRatedLine(quantity));
         _ = created.Value;
-        var command = new TestWrappedCommand(new("a", line), new[] { line }, created, line);
+        var command = new TestWrappedCommand(
+            new("a", new(quantity)), new TestRatedLine[] { new(quantity) }, created, new TestRatedLine(quantity));
 
-        return ValidateSync(CreateProvider(), command, CreateContext()).IsValid == quantity is >= 1 and <= 100;
+        var result = ValidateSync(CreateProvider(), command, CreateContext());
+
+        return result.Errors.Length == (quantity is >= 1 and <= 100 ? 0 : 4);
     }
 
     #region Setup
