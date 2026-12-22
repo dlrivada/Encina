@@ -99,7 +99,7 @@ public sealed class BreakTheGlassOperationsTests
 
         (await rig.Service().PurgeOnceAsync(CancellationToken.None)).ShouldBe(1);
 
-        rig.Logger.Collector.GetSnapshot().ShouldContain(e => e.Id.Id == 9756);
+        rig.Logger.Collector.GetSnapshot().ShouldContain(e => e.Id.Id == 52306);
     }
 
     [Fact]
@@ -111,7 +111,7 @@ public sealed class BreakTheGlassOperationsTests
 
         (await rig.Service(store).PurgeOnceAsync(CancellationToken.None)).ShouldBeNull();
 
-        var entry = rig.Logger.Collector.GetSnapshot().Single(e => e.Id.Id == 9757);
+        var entry = rig.Logger.Collector.GetSnapshot().Single(e => e.Id.Id == 52307);
         entry.Message.ShouldContain("break_glass.store_failed");
         entry.Message.ShouldNotContain("secret");
     }
@@ -125,7 +125,7 @@ public sealed class BreakTheGlassOperationsTests
 
         (await rig.Service(store).PurgeOnceAsync(CancellationToken.None)).ShouldBeNull();
 
-        rig.Logger.Collector.GetSnapshot().ShouldContain(e => e.Id.Id == 9758);
+        rig.Logger.Collector.GetSnapshot().ShouldContain(e => e.Id.Id == 52308);
     }
 
     [Fact]
@@ -182,8 +182,8 @@ public sealed class BreakTheGlassOperationsTests
         await service.StopAsync(CancellationToken.None);
 
         (await rig.Store.GetByIdAsync(old.TenantId, old.ElevationId)).Match(Right: row => row.IsSome, Left: _ => false).ShouldBeTrue();
-        rig.Logger.Collector.GetSnapshot().Count(e => e.Id.Id == 9764).ShouldBe(1);
-        rig.Logger.Collector.GetSnapshot().ShouldNotContain(e => e.Id.Id == 9756);
+        rig.Logger.Collector.GetSnapshot().Count(e => e.Id.Id == 52314).ShouldBe(1);
+        rig.Logger.Collector.GetSnapshot().ShouldNotContain(e => e.Id.Id == 52306);
     }
 
     [Fact]
@@ -412,8 +412,8 @@ public sealed class BreakTheGlassOperationsTests
         var ex = await Should.ThrowAsync<InvalidOperationException>(() => StartAsync(Options(), Database(), audit: null, logger: logger));
 
         ex.Message.ShouldContain("IOperationAuditStore");
-        logger.Collector.GetSnapshot().ShouldContain(e => e.Id.Id == 9761);
-        logger.Collector.GetSnapshot().ShouldContain(e => e.Id.Id == 9763);
+        logger.Collector.GetSnapshot().ShouldContain(e => e.Id.Id == 52311);
+        logger.Collector.GetSnapshot().ShouldContain(e => e.Id.Id == 52313);
     }
 
     [Fact]
@@ -423,7 +423,7 @@ public sealed class BreakTheGlassOperationsTests
 
         await StartAsync(Options(), Database(), new InMemoryOperationAuditStore(), logger: logger);
 
-        logger.Collector.GetSnapshot().ShouldContain(e => e.Id.Id == 9760);
+        logger.Collector.GetSnapshot().ShouldContain(e => e.Id.Id == 52310);
     }
 
     [Theory]
@@ -443,7 +443,7 @@ public sealed class BreakTheGlassOperationsTests
         else
         {
             await start();
-            logger.Collector.GetSnapshot().ShouldContain(e => e.Id.Id == 9759);
+            logger.Collector.GetSnapshot().ShouldContain(e => e.Id.Id == 52309);
         }
     }
 
@@ -454,7 +454,7 @@ public sealed class BreakTheGlassOperationsTests
 
         await StartAsync(Options(o => o.AllowInMemoryStore = true), new InMemoryBreakTheGlassStore(), new InMemoryOperationAuditStore(), environment: null, logger: logger);
 
-        logger.Collector.GetSnapshot().Single(e => e.Id.Id == 9759).Message.ShouldContain("unknown");
+        logger.Collector.GetSnapshot().Single(e => e.Id.Id == 52309).Message.ShouldContain("unknown");
     }
 
     [Fact]
@@ -477,7 +477,7 @@ public sealed class BreakTheGlassOperationsTests
 
         await StartAsync(Options(o => o.AllowMissingTenantRequirement = true), Database(), Substitute.For<IOperationAuditStore>(), tenancy: true, logger: logger);
 
-        logger.Collector.GetSnapshot().ShouldContain(e => e.Id.Id == 9762);
+        logger.Collector.GetSnapshot().ShouldContain(e => e.Id.Id == 52312);
     }
 
     [Fact]

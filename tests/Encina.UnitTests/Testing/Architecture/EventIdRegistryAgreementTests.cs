@@ -376,8 +376,8 @@ internal static class EventIdBlockRegistry
         "SecurityPII", "ComplianceGDPR", "ComplianceConsent", "ComplianceDSR",
         "ComplianceLawfulBasis", "ComplianceAnonymization", "MartenGDPRCryptoShredding", "ComplianceRetention",
         "ComplianceDataResidency", "ComplianceBreachNotification", "ComplianceDPIA", "CompliancePrivacyByDesign",
-        "SecurityABAC", "SecurityAntiTampering", "ComplianceNIS2", "ComplianceCrossBorderTransfer",
-        "ComplianceProcessorAgreements", "ComplianceAIAct", "ComplianceAttestation", "SecurityBreakTheGlass",
+        "SecurityABAC", "ComplianceNIS2", "ComplianceCrossBorderTransfer",
+        "ComplianceProcessorAgreements", "ComplianceAIAct", "ComplianceAttestation",
     };
 
     private static readonly string[] RegisteredHeader = ["Name", "Block", "Area", "Zone"];

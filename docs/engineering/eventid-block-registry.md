@@ -134,8 +134,8 @@ Every field of `EventIdRanges.cs`. Zone is `historical` below 10000 and `zone` i
 | SecuritySecretsHashiCorpVault | 50500-50549 | Security and compliance | zone |
 | SecuritySecretsGoogleCloudSecretManager | 50550-50599 | Security and compliance | zone |
 | SecurityABAC | 9000-9099 | Security and compliance | historical |
-| SecurityAntiTampering | 9100-9199 | Security and compliance | historical |
-| SecurityBreakTheGlass | 9750-9799 | Security and compliance | historical |
+| SecurityAntiTampering | 51650-51749 | Security and compliance | zone |
+| SecurityBreakTheGlass | 52300-52349 | Security and compliance | zone |
 | ComplianceGDPR | 8100-8199 | Security and compliance | historical |
 | ComplianceConsent | 8200-8299 | Security and compliance | historical |
 | ComplianceDSR | 8300-8349 | Security and compliance | historical |
@@ -399,13 +399,13 @@ Every block a plan reserved. Blocks below 10000 were recorded before the 10000+ 
 | 51400-51499 | Security and compliance | #4007 ComplianceDPIA (SC-5) | reserved |
 | 51500-51549 | Security and compliance | #4007 CompliancePrivacyByDesign (SC-5) | reserved |
 | 51550-51649 | Security and compliance | #4007 SecurityABAC (SC-3) | reserved |
-| 51650-51749 | Security and compliance | #4007 SecurityAntiTampering (SC-3) | reserved |
+| 51650-51749 | Security and compliance | #4007 SecurityAntiTampering (SC-3) | registered |
 | 51750-51849 | Security and compliance | #4007 ComplianceNIS2 (SC-6) | reserved |
 | 51850-51949 | Security and compliance | #4007 ComplianceCrossBorderTransfer (SC-6) | reserved |
 | 52000-52099 | Security and compliance | #4007 ComplianceProcessorAgreements (SC-6) | reserved |
 | 52100-52199 | Security and compliance | #4007 ComplianceAIAct (SC-6) | reserved |
 | 52200-52299 | Security and compliance | #4007 ComplianceAttestation (SC-6) | reserved |
-| 52300-52349 | Security and compliance | #4007 SecurityBreakTheGlass (SC-3) | reserved |
+| 52300-52349 | Security and compliance | #4007 SecurityBreakTheGlass (SC-3) | registered |
 | 60000-60049 | Observability and platform | #4007 AspNetCore (OP-1) | reserved |
 | 60050-60099 | Observability and platform | #4007 Polly (OP-2) | reserved |
 | 60100-60149 | Observability and platform | #4007 ExtensionsResilience (OP-2) | reserved |
