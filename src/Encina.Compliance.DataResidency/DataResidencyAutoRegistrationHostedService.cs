@@ -2,6 +2,7 @@ using System.Reflection;
 
 using Encina.Compliance.DataResidency.Abstractions;
 using Encina.Compliance.DataResidency.Attributes;
+using Encina.Compliance.DataResidency.Diagnostics;
 using Encina.Compliance.DataResidency.Model;
 using Encina.Diagnostics;
 
@@ -32,6 +33,8 @@ namespace Encina.Compliance.DataResidency;
 /// </remarks>
 internal sealed class DataResidencyAutoRegistrationHostedService : IHostedService
 {
+    private const string FluentSource = "FluentConfiguration";
+
     private readonly DataResidencyAutoRegistrationDescriptor _descriptor;
     private readonly DataResidencyFluentPolicyDescriptor? _fluentDescriptor;
     private readonly DataResidencyOptions _options;
@@ -116,18 +119,35 @@ internal sealed class DataResidencyAutoRegistrationHostedService : IHostedServic
     {
         foreach (var fluentPolicy in _fluentDescriptor?.Policies ?? [])
         {
-            var isKnown = conflicted.Contains(fluentPolicy.DataCategory)
-                || discoveredPolicies.Exists(p =>
-                    string.Equals(p.DataCategory, fluentPolicy.DataCategory, StringComparison.OrdinalIgnoreCase));
+            if (conflicted.Contains(fluentPolicy.DataCategory))
+            {
+                continue;
+            }
 
-            if (!isKnown)
+            var fluentRegionCodes = fluentPolicy.AllowedRegions.Select(r => r.Code).ToList();
+            var attributeIndex = discoveredPolicies.FindIndex(p =>
+                string.Equals(p.DataCategory, fluentPolicy.DataCategory, StringComparison.OrdinalIgnoreCase));
+
+            if (attributeIndex < 0)
             {
                 discoveredPolicies.Add(new DiscoveredResidencyPolicy(
                     fluentPolicy.DataCategory,
-                    fluentPolicy.AllowedRegions.Select(r => r.Code).ToList(),
+                    fluentRegionCodes,
                     fluentPolicy.RequireAdequacyDecision,
                     fluentPolicy.AllowedTransferBases.ToList(),
-                    "FluentConfiguration"));
+                    FluentSource));
+                continue;
+            }
+
+            var fromAttribute = discoveredPolicies[attributeIndex];
+            if (!SameDeclaration(fromAttribute, fluentRegionCodes, fluentPolicy.RequireAdequacyDecision))
+            {
+                // Fail closed: seeding either declaration would silently drop the other, and an attribute
+                // policy seeded with fewer regions (or none, which means "all allowed") weakens the fluent one.
+                discoveredPolicies.RemoveAt(attributeIndex);
+                conflicted.Add(fluentPolicy.DataCategory);
+                _logger.ResidencyCategoryConflict(
+                    fluentPolicy.DataCategory, fromAttribute.SourceEntityType, FluentSource);
             }
         }
     }
@@ -192,10 +212,7 @@ internal sealed class DataResidencyAutoRegistrationHostedService : IHostedServic
             discovered.Remove(dataCategory);
             conflicted.Add(dataCategory);
 
-            _logger.LogError(
-                "Data residency category '{DataCategory}' is declared with different regions or adequacy "
-                + "by '{FirstEntityType}' and '{ConflictingEntityType}'; the category is not seeded",
-                dataCategory, first.SourceEntityType, entityTypeName);
+            _logger.ResidencyCategoryConflict(dataCategory, first.SourceEntityType, entityTypeName);
         }
     }
 
