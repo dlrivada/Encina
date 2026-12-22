@@ -80,19 +80,14 @@ internal sealed class DataResidencyAutoRegistrationHostedService : IHostedServic
     /// </summary>
     private List<DiscoveredResidencyPolicy> CollectPolicies()
     {
-        var hasAttributeWork = _options.AutoRegisterFromAttributes && _descriptor.Assemblies.Count > 0;
-        var hasFluentWork = _fluentDescriptor is { Policies.Count: > 0 };
-
-        if (!hasAttributeWork && !hasFluentWork)
+        if (!HasAttributeWork() && !HasFluentWork())
         {
             _logger.LogDebug("Data residency auto-registration skipped: no assemblies to scan and no fluent policies");
             return [];
         }
 
         var conflicted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var discoveredPolicies = hasAttributeWork
-            ? DiscoverResidencyPolicies(_descriptor.Assemblies, conflicted)
-            : [];
+        var discoveredPolicies = DiscoverResidencyPolicies(conflicted);
 
         // Merge fluent-configured policies
         MergeFluentPolicies(discoveredPolicies, conflicted);
@@ -106,6 +101,10 @@ internal sealed class DataResidencyAutoRegistrationHostedService : IHostedServic
 
         return discoveredPolicies;
     }
+
+    private bool HasAttributeWork() => _options.AutoRegisterFromAttributes && _descriptor.Assemblies.Count > 0;
+
+    private bool HasFluentWork() => _fluentDescriptor is { Policies.Count: > 0 };
 
     /// <summary>
     /// Adds the fluent-configured policies whose category was not discovered from attributes.
@@ -137,11 +136,10 @@ internal sealed class DataResidencyAutoRegistrationHostedService : IHostedServic
     /// Scans assemblies for types decorated with <see cref="DataResidencyAttribute"/>
     /// and collects unique residency policy descriptors.
     /// </summary>
-    private List<DiscoveredResidencyPolicy> DiscoverResidencyPolicies(
-        IReadOnlyList<Assembly> assemblies,
-        HashSet<string> conflicted)
+    private List<DiscoveredResidencyPolicy> DiscoverResidencyPolicies(HashSet<string> conflicted)
     {
         var discovered = new Dictionary<string, DiscoveredResidencyPolicy>(StringComparer.OrdinalIgnoreCase);
+        IReadOnlyList<Assembly> assemblies = HasAttributeWork() ? _descriptor.Assemblies : [];
 
         var attributed = assemblies
             .SelectMany(a => a.GetTypes())
