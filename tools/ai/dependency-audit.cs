@@ -5,8 +5,8 @@
 // the inventory of every resolved package from each project's obj/project.assets.json, asks the SDK
 // (`dotnet list package --vulnerable --include-transitive --format json --no-restore`) which of them have
 // an advisory, and writes dependency-audit.json and dependency-audit.md. With --outdated (or the weekly
-// cron, env SCHEDULE) it also lists the outdated packages as a table; outdated packages never make the
-// run red (maintainer decision, #1451).
+// cron, env SCHEDULE) it also lists the outdated packages as a table; an outdated package never makes the
+// run red (maintainer decision, #1451), but a failed outdated listing is a tool failure (exit 2).
 //
 // Usage:
 //   dotnet run --file tools/ai/dependency-audit.cs -- [--solution Encina.slnx] [--out artifacts/dependency-audit]
@@ -56,21 +56,30 @@ if (!File.Exists(solutionFull))
     return 2;
 }
 
-var baseDir = Path.GetDirectoryName(solutionFull)!;
-var projects = Inventory.ResolveProjects(solutionFull);
-var env = new AuditEnv(
-    Dotnet: a => Tools.RunDotnet(a, baseDir),
-    ReadText: p => File.Exists(p) ? File.ReadAllText(p) : null,
-    Now: TimeProvider.System.GetUtcNow(),
-    Schedule: Environment.GetEnvironmentVariable("SCHEDULE"),
-    Log: Console.WriteLine);
+try
+{
+    var baseDir = Path.GetDirectoryName(solutionFull)!;
+    var projects = Inventory.ResolveProjects(solutionFull);
+    var env = new AuditEnv(
+        Dotnet: a => Tools.RunDotnet(a, baseDir),
+        ReadText: p => File.Exists(p) ? File.ReadAllText(p) : null,
+        Now: TimeProvider.System.GetUtcNow(),
+        Schedule: Environment.GetEnvironmentVariable("SCHEDULE"),
+        Log: Console.WriteLine);
 
-var report = Auditor.Run(options, solutionFull, projects, env);
-Directory.CreateDirectory(options.Out);
-File.WriteAllText(Path.Combine(options.Out, "dependency-audit.json"), Report.ToJson(report));
-File.WriteAllText(Path.Combine(options.Out, "dependency-audit.md"), Report.ToMarkdown(report));
-Report.LogSummary(report, env.Log);
-return report.ExitCode;
+    var report = Auditor.Run(options, solutionFull, projects, env);
+    Directory.CreateDirectory(options.Out);
+    File.WriteAllText(Path.Combine(options.Out, "dependency-audit.json"), Report.ToJson(report));
+    File.WriteAllText(Path.Combine(options.Out, "dependency-audit.md"), Report.ToMarkdown(report));
+    Report.LogSummary(report, env.Log);
+    return report.ExitCode;
+}
+catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Xml.XmlException or InvalidOperationException or JsonException)
+{
+    // A tool failure is never clean (exit 2), not an unhandled crash.
+    Console.Error.WriteLine("INCOMPLETE: dependency-audit - " + e.GetType().Name + ": " + Text.Neutralise(e.Message));
+    return 2;
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -325,7 +334,7 @@ static class Inventory
             if (root?["libraries"] is not JsonObject libs) { missing++; continue; }
             foreach (var (key, value) in libs)
             {
-                if ((string?)value?["type"] != "package") continue;
+                if (Parser.S(value?["type"]) != "package") continue;
                 var slash = key.IndexOf('/');
                 if (slash <= 0) continue;
                 var id = key[..slash];
@@ -339,6 +348,9 @@ static class Inventory
 
 static class Parser
 {
+    // A string scalar or null: a number, object or array in a string field is ignored, never an exception.
+    public static string? S(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+
     // Parses the JSON of `dotnet list package ... --format json`. Throws FormatException on unreadable JSON.
     public static ListResult Parse(string json, string baseDir)
     {
@@ -350,13 +362,13 @@ static class Parser
         if (obj["problems"] is JsonArray problems)
         {
             foreach (var p in problems.OfType<JsonObject>())
-                result.Problems.Add(new Problem(((string?)p["level"] ?? "").ToLowerInvariant(), Text.Neutralise((string?)p["text"])));
+                result.Problems.Add(new Problem((S(p["level"]) ?? "").ToLowerInvariant(), Text.Neutralise(S(p["text"]))));
         }
 
         foreach (var project in projects.OfType<JsonObject>())
         {
             result.ProjectsListed++;
-            var path = Text.NormalisePath((string?)project["path"] ?? "", baseDir);
+            var path = Text.NormalisePath(S(project["path"]) ?? "", baseDir);
             if (!Ids.IsProjectPath(path)) { path = "(unrecognised project path)"; result.RejectedFields++; }
             foreach (var fw in (project["frameworks"] as JsonArray)?.OfType<JsonObject>() ?? [])
             {
@@ -371,20 +383,20 @@ static class Parser
     {
         foreach (var p in (node as JsonArray)?.OfType<JsonObject>() ?? [])
         {
-            var id = (string?)p["id"];
-            var version = (string?)p["resolvedVersion"];
+            var id = S(p["id"]);
+            var version = S(p["resolvedVersion"]);
             if (!Ids.IsPackageId(id) || !Ids.IsVersion(version)) { result.DroppedPackages++; continue; }
 
-            var latest = (string?)p["latestVersion"];
+            var latest = S(p["latestVersion"]);
             if (latest is not null && !Ids.IsVersion(latest)) { latest = null; result.RejectedFields++; }
 
             var vulns = new List<Vuln>();
             foreach (var v in (p["vulnerabilities"] as JsonArray)?.OfType<JsonObject>() ?? [])
             {
-                var url = (string?)v["advisoryurl"];
+                var url = S(v["advisoryurl"]);
                 var advisory = Ids.IdFromSdkUrl(url);
                 if (advisory is null) result.RejectedFields++;
-                var raw = (string?)v["severity"];
+                var raw = S(v["severity"]);
                 var severity = Severity.Normalise(raw);
                 if (severity == "Unknown" && raw is not null) result.RejectedFields++;
                 vulns.Add(new Vuln(severity, advisory));
@@ -473,8 +485,10 @@ static class Auditor
             report.Failures.Add(new Failure(source, e.Message));
             return null;
         }
-        foreach (var problem in parsed.Problems.Where(p => p.Level == "error"))
-            report.Failures.Add(new Failure(source, "problem of level error: " + problem.Text));
+        // Fail closed: only an explicit warning is a note, and NU1900 (the vulnerability source could not be read)
+        // is a failure whatever its level.
+        foreach (var problem in parsed.Problems.Where(p => p.Level != "warning" || p.Text.Contains("NU1900", StringComparison.Ordinal)))
+            report.Failures.Add(new Failure(source, "problem of level " + (problem.Level.Length == 0 ? "unknown" : Text.Neutralise(problem.Level)) + ": " + problem.Text));
         if (projectCount > 0 && parsed.ProjectsListed == 0)
             report.Failures.Add(new Failure(source, "no projects listed for a solution with projects"));
         return parsed;
@@ -513,7 +527,8 @@ static class Auditor
     {
         if (r.Failures.Count > 0) return 2;
         var threshold = Severity.FailRank(r.FailOn);
-        return r.Findings.Any(f => Severity.Rank(f.Severity) >= threshold) ? 1 : 0;
+        // An Unknown severity counts at every threshold (fail closed).
+        return r.Findings.Any(f => f.Severity == "Unknown" || Severity.Rank(f.Severity) >= threshold) ? 1 : 0;
     }
 
     static AuditReport Finish(AuditReport r)
@@ -719,6 +734,10 @@ static class SelfTest
         Check("unreadable JSON exits 2", Execute(Opts(), a => new Proc(0, "{not json", "")).Report.ExitCode == 2);
         var problems = Execute(Opts(), Fake(dir, "problems.json"));
         Check("a problems entry of level error exits 2", problems.Report.ExitCode == 2 && problems.Log.Any(l => l.StartsWith("INCOMPLETE: dotnet-list-vulnerable")));
+        Check("numeric scalar in a string field does not crash", Execute(Opts(), a => a[0] == "restore" ? new Proc(0, "", "") : new Proc(0, "{\"projects\":[{\"path\":1,\"frameworks\":[{\"topLevelPackages\":[{\"id\":\"X\",\"resolvedVersion\":1}]}]}]}", "")).Report.ExitCode == 2);
+        Check("NU1900 warning and a problem without level are failures", Execute(Opts(), a => a[0] == "restore" ? new Proc(0, "", "") : new Proc(0, "{\"problems\":[{\"level\":\"warning\",\"text\":\"NU1900: Error occurred\"}],\"projects\":[{\"path\":\"C:/repo/src/A/A.csproj\"}]}", "")).Report.ExitCode == 2
+            && Execute(Opts(), a => a[0] == "restore" ? new Proc(0, "", "") : new Proc(0, "{\"problems\":[{\"text\":\"x\"}],\"projects\":[{\"path\":\"C:/repo/src/A/A.csproj\"}]}", "")).Report.ExitCode == 2);
+        Check("Unknown severity fails at --fail-on critical", Execute(Opts("critical"), Fake(dir, "hostile.json")).Report.Findings.Any(f => f.Severity == "Unknown") && Auditor.ExitFor(new AuditReport { FailOn = "critical", Findings = { new Finding { PackageId = "X", Version = "1", Severity = "Unknown" } } }) == 1);
         Check("a warning problem is a note, not a failure", problems.Report.Problems.Count(p => p.Level == "warning") == 1 && problems.Report.Failures.Count == 1);
         Check("a project without assets file exits 2", Execute(Opts(), Fake(dir, "vulnerable.json"), read: _ => null).Report.ExitCode == 2);
         Check("a failed run still lists what it found", Execute(Opts(), Fake(dir, "vulnerable.json"), read: _ => null).Report.Findings.Count == 3);
