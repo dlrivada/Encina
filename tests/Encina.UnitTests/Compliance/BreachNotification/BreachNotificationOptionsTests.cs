@@ -35,9 +35,6 @@ public class BreachNotificationOptionsTests
         options.DeadlineCheckInterval.ShouldBe(TimeSpan.FromMinutes(15));
         options.AddHealthCheck.ShouldBeFalse();
         options.SupervisoryAuthority.ShouldBeNull();
-        options.UnauthorizedAccessThreshold.ShouldBe(5);
-        options.DataExfiltrationThresholdMB.ShouldBe(100);
-        options.AnomalousQueryThreshold.ShouldBe(1000);
         options.AssembliesToScan.ShouldBeEmpty();
     }
 

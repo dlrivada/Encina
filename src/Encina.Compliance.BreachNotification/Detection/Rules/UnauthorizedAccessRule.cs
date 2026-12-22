@@ -1,45 +1,36 @@
 using Encina.Compliance.BreachNotification.Model;
 using LanguageExt;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using static LanguageExt.Prelude;
 
 namespace Encina.Compliance.BreachNotification.Detection.Rules;
 
 /// <summary>
-/// Evaluates <see cref="SecurityEventType.UnauthorizedAccess"/> events against a configurable
-/// threshold to detect potential unauthorized access breaches.
+/// Evaluates <see cref="SecurityEventType.UnauthorizedAccess"/> events to detect potential
+/// unauthorized access breaches.
 /// </summary>
 /// <remarks>
 /// <para>
 /// This rule identifies unauthorized access patterns such as brute-force login attempts,
-/// credential stuffing, or unauthorized API access. It triggers when an unauthorized
-/// access event is reported, as the event itself represents a security concern that
-/// warrants breach evaluation.
+/// credential stuffing, or unauthorized API access.
 /// </para>
 /// <para>
-/// The threshold from <see cref="BreachNotificationOptions.UnauthorizedAccessThreshold"/>
-/// can be used by upstream systems to pre-filter events before submission, but this rule
-/// treats each submitted unauthorized access event as a potential breach indicator.
+/// Every submitted event of this type is reported as a potential breach to evaluate.
+/// Pre-filtering belongs to the system that raises the events, which sees all of them;
+/// GDPR Art. 4(12) sets no minimum number of occurrences for a personal data breach.
 /// </para>
 /// </remarks>
 public sealed class UnauthorizedAccessRule : IBreachDetectionRule
 {
-    private readonly BreachNotificationOptions _options;
     private readonly ILogger<UnauthorizedAccessRule> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="UnauthorizedAccessRule"/> class.
     /// </summary>
-    /// <param name="options">Configuration options containing the detection threshold.</param>
     /// <param name="logger">Logger for diagnostic messages.</param>
-    public UnauthorizedAccessRule(
-        IOptions<BreachNotificationOptions> options,
-        ILogger<UnauthorizedAccessRule> logger)
+    public UnauthorizedAccessRule(ILogger<UnauthorizedAccessRule> logger)
     {
-        ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(logger);
-        _options = options.Value;
         _logger = logger;
     }
 

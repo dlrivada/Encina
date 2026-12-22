@@ -5,7 +5,6 @@ using Encina.Compliance.BreachNotification.Detection.Rules;
 using Encina.Compliance.BreachNotification.Model;
 using LanguageExt;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Shouldly;
 
 namespace Encina.UnitTests.Compliance.BreachNotification;
@@ -23,11 +22,6 @@ public class DetectionRulesTests
         string description = "test description")
     {
         return SecurityEvent.Create(eventType, source, description, DateTimeOffset.UtcNow);
-    }
-
-    private static IOptions<BreachNotificationOptions> CreateDefaultOptions()
-    {
-        return Options.Create(new BreachNotificationOptions());
     }
 
     /// <summary>
@@ -49,9 +43,7 @@ public class DetectionRulesTests
     public async Task UnauthorizedAccessRule_MatchingEvent_ReturnsPotentialBreach()
     {
         // Arrange
-        var rule = new UnauthorizedAccessRule(
-            CreateDefaultOptions(),
-            NullLogger<UnauthorizedAccessRule>.Instance);
+        var rule = new UnauthorizedAccessRule(            NullLogger<UnauthorizedAccessRule>.Instance);
         var securityEvent = CreateTestEvent(SecurityEventType.UnauthorizedAccess);
 
         // Act
@@ -69,9 +61,7 @@ public class DetectionRulesTests
     public async Task UnauthorizedAccessRule_NonMatchingEvent_ReturnsNone()
     {
         // Arrange
-        var rule = new UnauthorizedAccessRule(
-            CreateDefaultOptions(),
-            NullLogger<UnauthorizedAccessRule>.Instance);
+        var rule = new UnauthorizedAccessRule(            NullLogger<UnauthorizedAccessRule>.Instance);
         var securityEvent = CreateTestEvent(SecurityEventType.DataExfiltration);
 
         // Act
@@ -87,9 +77,7 @@ public class DetectionRulesTests
     public async Task UnauthorizedAccessRule_MatchingEvent_IncludesRecommendedActions()
     {
         // Arrange
-        var rule = new UnauthorizedAccessRule(
-            CreateDefaultOptions(),
-            NullLogger<UnauthorizedAccessRule>.Instance);
+        var rule = new UnauthorizedAccessRule(            NullLogger<UnauthorizedAccessRule>.Instance);
         var securityEvent = CreateTestEvent(SecurityEventType.UnauthorizedAccess);
 
         // Act
@@ -110,9 +98,7 @@ public class DetectionRulesTests
     public async Task MassDataExfiltrationRule_MatchingEvent_ReturnsCriticalBreach()
     {
         // Arrange
-        var rule = new MassDataExfiltrationRule(
-            CreateDefaultOptions(),
-            NullLogger<MassDataExfiltrationRule>.Instance);
+        var rule = new MassDataExfiltrationRule(            NullLogger<MassDataExfiltrationRule>.Instance);
         var securityEvent = CreateTestEvent(SecurityEventType.DataExfiltration);
 
         // Act
@@ -130,9 +116,7 @@ public class DetectionRulesTests
     public async Task MassDataExfiltrationRule_NonMatchingEvent_ReturnsNone()
     {
         // Arrange
-        var rule = new MassDataExfiltrationRule(
-            CreateDefaultOptions(),
-            NullLogger<MassDataExfiltrationRule>.Instance);
+        var rule = new MassDataExfiltrationRule(            NullLogger<MassDataExfiltrationRule>.Instance);
         var securityEvent = CreateTestEvent(SecurityEventType.UnauthorizedAccess);
 
         // Act
@@ -192,9 +176,7 @@ public class DetectionRulesTests
     public async Task AnomalousQueryPatternRule_MatchingEvent_ReturnsMediumSeverityBreach()
     {
         // Arrange
-        var rule = new AnomalousQueryPatternRule(
-            CreateDefaultOptions(),
-            NullLogger<AnomalousQueryPatternRule>.Instance);
+        var rule = new AnomalousQueryPatternRule(            NullLogger<AnomalousQueryPatternRule>.Instance);
         var securityEvent = CreateTestEvent(SecurityEventType.AnomalousQuery);
 
         // Act
@@ -212,9 +194,7 @@ public class DetectionRulesTests
     public async Task AnomalousQueryPatternRule_NonMatchingEvent_ReturnsNone()
     {
         // Arrange
-        var rule = new AnomalousQueryPatternRule(
-            CreateDefaultOptions(),
-            NullLogger<AnomalousQueryPatternRule>.Instance);
+        var rule = new AnomalousQueryPatternRule(            NullLogger<AnomalousQueryPatternRule>.Instance);
         var securityEvent = CreateTestEvent(SecurityEventType.PrivilegeEscalation);
 
         // Act
@@ -236,10 +216,10 @@ public class DetectionRulesTests
         // Arrange
         var rules = new IBreachDetectionRule[]
         {
-            new UnauthorizedAccessRule(CreateDefaultOptions(), NullLogger<UnauthorizedAccessRule>.Instance),
-            new MassDataExfiltrationRule(CreateDefaultOptions(), NullLogger<MassDataExfiltrationRule>.Instance),
+            new UnauthorizedAccessRule(NullLogger<UnauthorizedAccessRule>.Instance),
+            new MassDataExfiltrationRule(NullLogger<MassDataExfiltrationRule>.Instance),
             new PrivilegeEscalationRule(NullLogger<PrivilegeEscalationRule>.Instance),
-            new AnomalousQueryPatternRule(CreateDefaultOptions(), NullLogger<AnomalousQueryPatternRule>.Instance)
+            new AnomalousQueryPatternRule(NullLogger<AnomalousQueryPatternRule>.Instance)
         };
 
         // Act
@@ -256,10 +236,10 @@ public class DetectionRulesTests
         // Arrange
         var rules = new (IBreachDetectionRule Rule, SecurityEventType MatchType)[]
         {
-            (new UnauthorizedAccessRule(CreateDefaultOptions(), NullLogger<UnauthorizedAccessRule>.Instance), SecurityEventType.UnauthorizedAccess),
-            (new MassDataExfiltrationRule(CreateDefaultOptions(), NullLogger<MassDataExfiltrationRule>.Instance), SecurityEventType.DataExfiltration),
+            (new UnauthorizedAccessRule(NullLogger<UnauthorizedAccessRule>.Instance), SecurityEventType.UnauthorizedAccess),
+            (new MassDataExfiltrationRule(NullLogger<MassDataExfiltrationRule>.Instance), SecurityEventType.DataExfiltration),
             (new PrivilegeEscalationRule(NullLogger<PrivilegeEscalationRule>.Instance), SecurityEventType.PrivilegeEscalation),
-            (new AnomalousQueryPatternRule(CreateDefaultOptions(), NullLogger<AnomalousQueryPatternRule>.Instance), SecurityEventType.AnomalousQuery)
+            (new AnomalousQueryPatternRule(NullLogger<AnomalousQueryPatternRule>.Instance), SecurityEventType.AnomalousQuery)
         };
 
         foreach (var (rule, matchType) in rules)

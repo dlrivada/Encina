@@ -226,52 +226,6 @@ public sealed class BreachNotificationOptions
     /// </remarks>
     public bool AddHealthCheck { get; set; }
 
-    // --- Built-in detection rule thresholds ---
-
-    /// <summary>
-    /// Gets or sets the threshold for the <c>UnauthorizedAccessRule</c>.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// When a <see cref="SecurityEventType.UnauthorizedAccess"/> event is evaluated,
-    /// the rule triggers a potential breach if the event description or metadata
-    /// indicates this threshold has been exceeded (e.g., number of failed login attempts).
-    /// </para>
-    /// <para>
-    /// Default is <c>5</c>.
-    /// </para>
-    /// </remarks>
-    public int UnauthorizedAccessThreshold { get; set; } = 5;
-
-    /// <summary>
-    /// Gets or sets the data volume threshold (in megabytes) for the <c>MassDataExfiltrationRule</c>.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// When a <see cref="SecurityEventType.DataExfiltration"/> event is evaluated,
-    /// the rule triggers a potential breach if the volume of data accessed exceeds
-    /// this threshold.
-    /// </para>
-    /// <para>
-    /// Default is <c>100</c> MB.
-    /// </para>
-    /// </remarks>
-    public int DataExfiltrationThresholdMB { get; set; } = 100;
-
-    /// <summary>
-    /// Gets or sets the query volume threshold for the <c>AnomalousQueryPatternRule</c>.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// When a <see cref="SecurityEventType.AnomalousQuery"/> event is evaluated,
-    /// the rule triggers a potential breach if the number of queries exceeds this threshold.
-    /// </para>
-    /// <para>
-    /// Default is <c>1000</c>.
-    /// </para>
-    /// </remarks>
-    public int AnomalousQueryThreshold { get; set; } = 1000;
-
     // --- Auto-registration ---
 
     /// <summary>

@@ -1,7 +1,6 @@
 using Encina.Compliance.BreachNotification.Model;
 using LanguageExt;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using static LanguageExt.Prelude;
 
 namespace Encina.Compliance.BreachNotification.Detection.Rules;
@@ -17,28 +16,22 @@ namespace Encina.Compliance.BreachNotification.Detection.Rules;
 /// enumeration of personal data records.
 /// </para>
 /// <para>
-/// The threshold from <see cref="BreachNotificationOptions.AnomalousQueryThreshold"/>
-/// can be referenced by upstream systems for pre-filtering. This rule evaluates all
-/// submitted anomalous query events as potential breach indicators.
+/// Every submitted event of this type is reported as a potential breach to evaluate.
+/// Pre-filtering belongs to the system that raises the events, which sees all of them;
+/// GDPR Art. 4(12) sets no minimum number of queries or occurrences for a personal data breach.
 /// </para>
 /// </remarks>
 public sealed class AnomalousQueryPatternRule : IBreachDetectionRule
 {
-    private readonly BreachNotificationOptions _options;
     private readonly ILogger<AnomalousQueryPatternRule> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AnomalousQueryPatternRule"/> class.
     /// </summary>
-    /// <param name="options">Configuration options containing the detection threshold.</param>
     /// <param name="logger">Logger for diagnostic messages.</param>
-    public AnomalousQueryPatternRule(
-        IOptions<BreachNotificationOptions> options,
-        ILogger<AnomalousQueryPatternRule> logger)
+    public AnomalousQueryPatternRule(ILogger<AnomalousQueryPatternRule> logger)
     {
-        ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(logger);
-        _options = options.Value;
         _logger = logger;
     }
 
