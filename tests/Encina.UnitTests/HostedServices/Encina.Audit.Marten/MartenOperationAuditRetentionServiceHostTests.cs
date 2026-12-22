@@ -194,6 +194,8 @@ public sealed class MartenOperationAuditRetentionServiceHostTests
 
     private sealed class RunningService : IAsyncDisposable
     {
+        private Task _advance = Task.CompletedTask;
+
         private RunningService(IHost host, SignallingTimeProvider time)
         {
             Host = host;
@@ -247,7 +249,11 @@ public sealed class MartenOperationAuditRetentionServiceHostTests
 
         public async Task AdvanceAsync(Task expectedCycle)
         {
-            Time.Advance(Interval);
+            // The timer continuation can run inline on the advancing thread, so a store that blocks until the stop
+            // must not block the test thread that requests the stop. The previous advance ends first: it returns
+            // once the service awaits the next tick.
+            await _advance.WaitAsync(Safety);
+            _advance = Task.Run(() => Time.Advance(Interval));
 
             var wait = expectedCycle.WaitAsync(Safety);
             await Task.WhenAny(wait);
