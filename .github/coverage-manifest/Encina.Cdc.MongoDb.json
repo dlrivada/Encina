@@ -4,7 +4,7 @@
   "totalFiles": 5,
   "targets": {
     "guard": 15,
-    "integration": 80,
+    "integration": 84,
     "property": 10,
     "unit": 50
   },
@@ -43,7 +43,7 @@
         "integration": 85
       },
       "justifications": {
-        "integration": "The integration tests build the options (connection string, database, collection names) and the connector reads them to open the change stream (measured 85.7%); the unused WatchDatabase property is never read (#3412)."
+        "integration": "The integration tests build the options (connection string, database, collection names) and the connector reads them to open the change stream (measured 85.7%); the uncovered line is ToString(), which the connector never calls."
       }
     },
     "MongoCdcPosition.cs": {
@@ -56,7 +56,7 @@
       "defaultRule": "*CdcPosition.cs",
       "reason": "Position with ToBytes/FromBytes serialization round-trip invariant and CompareTo antisymmetry",
       "targets": {
-        "integration": 60
+        "integration": 65
       },
       "justifications": {
         "integration": "The resume test saves a received position as bytes and restores it with FromBytes, and the connector reads the token (measured 66.7%); CompareTo and ToString are covered by the unit and property flags."
