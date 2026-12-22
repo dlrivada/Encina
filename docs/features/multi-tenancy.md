@@ -537,7 +537,7 @@ The decision is recorded in [#2399](https://github.com/dlrivada/Encina/issues/23
 - Work that must outlive the request captures the tenant id, or runs under `IRequestContextScopeFactory.RunAsServiceAsync` (with a service identity declared through `AddEncinaServiceIdentity`) and `IdentityScopeOptions(TenantId: ...)`.
 - The scope fails closed: an aborted request gets no response, and any other refusal answers 500 without running the rest of the pipeline.
 
-When `UseEncinaContext()` runs after `UseTenantResolution()`, the resolved tenant does not reach the handlers (see above).
+When `UseEncinaContext()` runs after `UseTenantResolution()`, a tenant resolved from a route value, a subdomain or an untrusted header does not reach the handlers (see above).
 
 ### Custom Tenant Resolver
 
