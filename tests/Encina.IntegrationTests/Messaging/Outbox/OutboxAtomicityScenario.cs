@@ -376,10 +376,6 @@ public static class OutboxAtomicityScenario
         (await CountRowsAsync(harness)).ShouldBe((0L, 0L));
     }
 
-    // The id the inbox row is stored under: the client key scoped to the default tenant (tenancy is off) and the request type.
-    private static string StoredInboxKey(string clientKey) =>
-        InboxMessageKey.Create(InboxMessageKey.DefaultTenant, typeof(PlaceIdempotentOrder), clientKey);
-
     /// <summary>Inbox and outbox share the business transaction: a success commits all, a Left or exception leaves no outbox row.</summary>
     public static async Task AssertInboxAndOutboxShareTheBusinessTransactionAsync(Harness harness, bool transactions)
     {
@@ -388,17 +384,17 @@ public static class OutboxAtomicityScenario
         var okKey = Guid.NewGuid().ToString();
         (await SendAsync(provider, new PlaceIdempotentOrder(8, 2, Mode.Commit), okKey)).ShouldBeRight();
         (await CountRowsAsync(harness)).ShouldBe((1L, 2L));
-        (await harness.ReadInboxRow(StoredInboxKey(okKey))).ShouldNotBeNull().IsProcessed.ShouldBeTrue();
+        (await harness.ReadInboxRow(okKey)).ShouldNotBeNull().IsProcessed.ShouldBeTrue();
 
         var leftKey = Guid.NewGuid().ToString();
         (await SendAsync(provider, new PlaceIdempotentOrder(9, 2, Mode.ReturnLeft), leftKey)).IsLeft.ShouldBeTrue();
-        var leftRow = (await harness.ReadInboxRow(StoredInboxKey(leftKey))).ShouldNotBeNull();
+        var leftRow = (await harness.ReadInboxRow(leftKey)).ShouldNotBeNull();
         leftRow.IsProcessed.ShouldBeTrue();
         leftRow.Response.ShouldNotBeNull();
 
         var throwKey = Guid.NewGuid().ToString();
         (await SendFailsAsync(provider, new PlaceIdempotentOrder(10, 2, Mode.Throw), throwKey)).ShouldBeTrue();
-        var thrownRow = (await harness.ReadInboxRow(StoredInboxKey(throwKey))).ShouldNotBeNull();
+        var thrownRow = (await harness.ReadInboxRow(throwKey)).ShouldNotBeNull();
         thrownRow.RetryCount.ShouldBe(1);
         thrownRow.IsProcessed.ShouldBeFalse();
 

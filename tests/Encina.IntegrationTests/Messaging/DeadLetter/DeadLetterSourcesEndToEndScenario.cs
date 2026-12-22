@@ -207,9 +207,7 @@ internal static class DeadLetterSourcesEndToEndScenario
             });
 
             // The second attempt uses up MaxRetries; the third is a rejected redelivery.
-            // The dead letter's source message id is the composed inbox key (default tenant, request type, client key).
-            var sourceMessageId = InboxMessageKey.Create(InboxMessageKey.DefaultTenant, typeof(SourceCommand), messageId);
-            (await CountAsync(provider, DeadLetterSourcePatterns.Inbox, sourceMessageId)).ShouldBe(attempt == 1 ? 0 : 1);
+            (await CountAsync(provider, DeadLetterSourcePatterns.Inbox, messageId)).ShouldBe(attempt == 1 ? 0 : 1);
         }
     }
 
