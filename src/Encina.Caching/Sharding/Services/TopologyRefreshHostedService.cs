@@ -166,6 +166,9 @@ public sealed class TopologyRefreshHostedService : IHostedService, IDisposable
         {
             await _topologyProvider.RefreshAsync(stoppingToken).ConfigureAwait(false);
 
+            // The provider handles the cancellation itself and returns, so stop here before the directory.
+            stoppingToken.ThrowIfCancellationRequested();
+
             if (_directoryStore is not null && _options.EnableDirectoryCaching)
             {
                 await _directoryStore.RefreshL1FromInnerAsync(stoppingToken).ConfigureAwait(false);
