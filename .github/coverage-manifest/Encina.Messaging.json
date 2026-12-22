@@ -710,10 +710,10 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Orchestrator with injectable store, factory and serializer",
-      "targets": { "unit": 100, "guard": 39, "integration": 75 },
+      "targets": { "unit": 100, "guard": 40, "integration": 75 },
       "justifications": {
         "unit": "The orchestration paths run against a fake store with the real serializer; the round trip of every cached error category, the missing-field and the unknown-value replay of #4247 are asserted through the real orchestrator (measured 100% unit).",
-        "guard": "The constructor and argument checks, the tenant-required refusal with the multi-tenancy marker, the user-required refusal, and one guard test that replays a cached error through the real orchestrator and serializer with null metadata (measured 39.5%); the store and retry paths are not guard-reachable.",
+        "guard": "The constructor and argument checks, the tenant-required refusal with the multi-tenancy marker, the user-required refusal, and one guard test that replays a cached error through the real orchestrator and serializer with null metadata (measured 41%); the store and retry paths are not guard-reachable.",
         "integration": "Real-database retry contract tests drive the store through the orchestrator; the uncovered lines are provider error branches."
       }
     },
