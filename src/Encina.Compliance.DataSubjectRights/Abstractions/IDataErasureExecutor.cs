@@ -31,8 +31,9 @@ namespace Encina.Compliance.DataSubjectRights;
 ///
 /// var result = await executor.EraseAsync("subject-123", scope, cancellationToken);
 ///
+/// // A Right can be incomplete: check FieldsFailed before treating the erasure as done.
 /// result.Match(
-///     Right: r => Console.WriteLine($"Erased {r.FieldsErased}, retained {r.FieldsRetained}"),
+///     Right: r => Console.WriteLine($"Erased {r.FieldsErased}, retained {r.FieldsRetained}, failed {r.FieldsFailed}"),
 ///     Left: error => Console.WriteLine($"Erasure failed: {error.GetCode().IfNone("encina.unknown")}"));
 /// </code>
 /// </example>
@@ -47,7 +48,10 @@ public interface IDataErasureExecutor
     /// <returns>
     /// An <see cref="ErasureResult"/> detailing the outcome of the erasure operation, including
     /// counts of fields erased, retained, and failed, along with retention reasons and applied
-    /// exemptions, or an <see cref="EncinaError"/> on failure.
+    /// exemptions, or an <see cref="EncinaError"/> when the erasure could not run. A field that could
+    /// not be erased does not make the result <c>Left</c>: it is counted in
+    /// <see cref="ErasureResult.FieldsFailed"/>, which the caller must check
+    /// (<c>IDSRService.HandleErasureAsync</c> returns <c>Left</c> for it).
     /// </returns>
     ValueTask<Either<EncinaError, ErasureResult>> EraseAsync(
         string subjectId,

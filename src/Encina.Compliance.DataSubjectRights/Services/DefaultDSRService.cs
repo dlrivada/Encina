@@ -641,7 +641,7 @@ internal sealed class DefaultDSRService : IDSRService
         return await erasureResult.MatchAsync(
             RightAsync: async result =>
             {
-                // Publish Article 19 notification if fields were erased
+                // Article 19: what was erased is communicated, even when the erasure is incomplete
                 if (result.FieldsErased > 0)
                 {
                     var affectedFields = Enumerable.Range(1, result.FieldsErased)
@@ -655,6 +655,18 @@ internal sealed class DefaultDSRService : IDSRService
                             $"dsr-{Guid.NewGuid():N}",
                             now),
                         cancellationToken).ConfigureAwait(false);
+                }
+
+                // A field that could not be erased means the request is not fulfilled (#5216).
+                // Retained fields are a reasoned refusal, not a failure.
+                if (result.FieldsFailed > 0)
+                {
+                    var incomplete = DSRErrors.ErasureIncomplete(result);
+
+                    _logger.DSRRequestFailed(rightType.ToString(), DSRErrors.ErasureIncompleteCode);
+                    RecordFailure(activity, stopwatch, rightType, ActivityStatusDescriptions.ForError(incomplete));
+
+                    return Left<EncinaError, ErasureResult>(incomplete);
                 }
 
                 _logger.DSRRequestCompleted(rightType.ToString());
