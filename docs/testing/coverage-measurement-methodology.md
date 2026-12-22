@@ -686,7 +686,7 @@ The methodology is deliberate and imperfect. These are the trade-offs we know ab
 
 This section is for a contributor whose local coverage run passed every test but reports next to nothing covered.
 
-**Symptom.** A local `dotnet test tests\Encina.UnitTests -c Release --collect "XPlat Code Coverage"` (with or without a filter) passes all its tests, but the Cobertura file reports almost no covered lines in every assembly. Observed in two runs: 293 and 306 covered lines out of about 156000, with every assembly at 0; a rerun reported 24 to 100 times more. Once, no Cobertura file was written at all, because coverlet could not restore its instrumented DLLs ("file with a mapped section open") while a second test run or build was going on in parallel.
+**Symptom.** A local `dotnet test tests\Encina.UnitTests -c Release --collect "XPlat Code Coverage"` (with or without a filter) passes all its tests, but the Cobertura file reports almost no covered lines in every assembly. The figures in this section are one maintainer's local measurements from December 2026 (commands as shown), not dashboard data. Observed in two runs: 293 and 306 covered lines out of about 156000, with every assembly at 0; a rerun reported 24 to 100 times more. Once, no Cobertura file was written at all, because coverlet could not restore its instrumented DLLs ("file with a mapped section open") while a second test run or build was going on in parallel.
 
 **Cause (not confirmed).** The hit data is lost when the test host exits, or the instrumented DLLs are in use. It correlates with concurrent builds or test runs on the same machine. Six controlled runs (one at a time, `-maxcpucount:4`, Release, filter `FullyQualifiedName~Encina.UnitTests.Messaging`, 2286 tests) did not reproduce it: three runs without the Include setting recorded 9507, 9507 and 9508 covered of 156437 coverable lines, and three with it recorded 5841 of 6387 each time.
 
@@ -696,10 +696,10 @@ This section is for a contributor whose local coverage run passed every test but
 - To measure the package you changed, restrict instrumentation to its assembly with the coverlet Include setting, passed after `--`:
 
   ```powershell
-  dotnet test tests\Encina.UnitTests -c Release --filter "FullyQualifiedName~Encina.UnitTests.Messaging" --collect "XPlat Code Coverage" -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Include=[Encina.Messaging]*
+  dotnet test tests\Encina.UnitTests -c Release --filter "FullyQualifiedName~Encina.UnitTests.Messaging" --collect "XPlat Code Coverage" -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Include="[Encina.Messaging]*"
   ```
 
-  Include shrinks the instrumented set (here from 156437 to 6387 coverable lines), so the run is also about 3 times faster. The lines of the other assemblies are then absent, so never use it for a run whose output feeds the full per-flag targets.
+  Include shrinks the instrumented set (here from 156437 to 6387 coverable lines), so the run is also faster in the maintainer's measurements. The lines of the other assemblies are then absent, so never use it for a run whose output feeds the full per-flag targets.
 - Rerun when in doubt.
 
 **The check ([#4917](https://github.com/dlrivada/Encina/issues/4917)).** In every mode that reads coverage data, `.github/scripts/coverage-report.cs` prints `WARNING: probable coverage dropout in the <flag> flag` when the unit or guard flag has at least 10000 coverable `src/` lines and fewer than 0.5% of them covered. The contract, property and integration flags are narrow and are never judged. `--check-targets` also records a `probable-dropout` finding, which fails under `--enforce`; CI runs `--check-targets` report-only today, so there it is a warning in the job summary. A heavily filtered local run can legitimately sit under the threshold; the warning then tells you to confirm with the Include setting. Self-tests: `dotnet run --file .github/scripts/coverage-report.cs -- --self-test` and scenario 24 of `.github/scripts/coverage-report-selftest.ps1`.
