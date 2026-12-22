@@ -154,7 +154,7 @@ public sealed class InboxOrchestrator
             tenantId.RightToArray()[0],
             request.GetType(),
             clientKey,
-            userId.RightToArray()[0].Match(user => user, () => (string?)null));
+            userId.RightToArray()[0].IfNoneUnsafe((string?)null)); // IfNone refuses a null result: no user is null here
     }
 
     // The user id that scopes the key: only a user identity adds it. Fails closed, so the user scope is never lost
