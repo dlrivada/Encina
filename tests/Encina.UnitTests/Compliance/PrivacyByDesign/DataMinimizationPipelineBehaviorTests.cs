@@ -442,11 +442,64 @@ public class DataMinimizationPipelineBehaviorTests
             EnforcementMode = PrivacyByDesignEnforcementMode.Block
         });
         SetupValidatorReturnsLeft();
+        var nextStepCalled = false;
 
         var result = await sut.Handle(
-            new TestPbDRequest(), _context, FailNext(), CancellationToken.None);
+            new TestPbDRequest(),
+            _context,
+            () =>
+            {
+                nextStepCalled = true;
+                return ValueTask.FromResult<Either<EncinaError, string>>("handler-result");
+            },
+            CancellationToken.None);
 
         result.IsLeft.ShouldBeTrue();
+        ((EncinaError)result).GetEncinaCode().ShouldBe("pbd.validator_error");
+        nextStepCalled.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Handle_BlockMode_WhenAnalyzerFails_DeniesTheRequestWithoutCallingNextStep()
+    {
+        // Real validator over a failing analyzer: the gate cannot prove compliance, so it denies.
+        var analyzer = Substitute.For<IDataMinimizationAnalyzer>();
+        analyzer.AnalyzeAsync(Arg.Any<TestPbDRequest>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(Left<EncinaError, MinimizationReport>(
+                EncinaErrors.Create("test.analysis_failed", "analysis failed"))));
+        analyzer.InspectDefaultsAsync(Arg.Any<TestPbDRequest>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(Right<EncinaError, IReadOnlyList<DefaultPrivacyFieldInfo>>(
+                System.Array.Empty<DefaultPrivacyFieldInfo>())));
+        var registry = Substitute.For<IPurposeRegistry>();
+        registry.GetPurposeAsync("Order Processing", Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(Right<EncinaError, Option<PurposeDefinition>>(
+                Option<PurposeDefinition>.None)));
+        var validator = new DefaultPrivacyByDesignValidator(
+            analyzer,
+            registry,
+            _timeProvider,
+            NullLogger<DefaultPrivacyByDesignValidator>.Instance);
+        var sut = new DataMinimizationPipelineBehavior<TestPbDRequest, string>(
+            validator,
+            Options.Create(new PrivacyByDesignOptions { EnforcementMode = PrivacyByDesignEnforcementMode.Block }),
+            _timeProvider,
+            NullLogger<DataMinimizationPipelineBehavior<TestPbDRequest, string>>.Instance,
+            _serviceProvider);
+        var nextStepCalled = false;
+
+        var result = await sut.Handle(
+            new TestPbDRequest(),
+            _context,
+            () =>
+            {
+                nextStepCalled = true;
+                return ValueTask.FromResult<Either<EncinaError, string>>("handler-result");
+            },
+            CancellationToken.None);
+
+        result.IsLeft.ShouldBeTrue();
+        ((EncinaError)result).GetEncinaCode().ShouldBe("test.analysis_failed");
+        nextStepCalled.ShouldBeFalse();
     }
 
     #endregion

@@ -35,6 +35,12 @@
 // check cannot read (dropped-path, reported by line number). A manifest that does not parse, or has no "package"
 // or "files", is a no-manifest finding. --enforce and --require-all-flags need --check-targets.
 //
+// Dropout check (#4917): every mode that reads coverage data prints a WARNING when the unit or guard flag has at
+// least 10000 coverable src/ lines and fewer than 0.5% of them covered (a lost-hit-data run, not a measurement);
+// --check-targets reports it as a "probable-dropout" finding (listed first in check-targets.json), so --enforce
+// fails it. It judges the flag total only: a partial dropout (some assemblies or a lost shard at 0 while the flag
+// stays above the threshold) is not detected; see docs/testing/coverage-measurement-methodology.md.
+//
 // --files-from (#3289) reads a list of repository paths, one per line (the files a pull request touches, from
 // the GitHub API), and also writes <output>/pr-coverage-comment.md: the "Per-file targets" rows of those files
 // only. Names that are not plain src/ C# paths are ignored; with no src/ file in the list nothing is written.
@@ -637,6 +643,36 @@ static List<TargetFinding> FindTargetProblems(
 
     return findings;
 }
+
+// ─── Dropout sanity check (#4917) ────────────────────────────────────────────────────────────────────
+// A local run can pass every test and still record almost no hits (coverlet lost the hit data when the test
+// host exited, or could not restore its instrumented DLLs). The check is deterministic and reads only the
+// loaded line sets: a broad flag (unit, guard) whose src/ lines number at least DropoutMinCoverableLines
+// but whose covered lines are below DropoutMinCoveredPercent of them is reported as a probable dropout, never
+// as a real measurement. contract, property and integration are narrow by design and are not judged.
+const int DropoutMinCoverableLines = 10000;
+const double DropoutMinCoveredPercent = 0.5;
+
+static List<TargetFinding> FindDropouts(Dictionary<TestType, Dictionary<string, Dictionary<int, int>>> coverageByFlag)
+{
+    var findings = new List<TargetFinding>();
+    foreach (var flag in new[] { TestType.Unit, TestType.Guard })
+    {
+        if (!coverageByFlag.TryGetValue(flag, out var files)) continue;
+        var coverable = files.Values.Sum(l => l.Count);
+        var covered = files.Values.Sum(l => l.Values.Count(h => h > 0));
+        if (coverable < DropoutMinCoverableLines || covered * 100.0 / coverable >= DropoutMinCoveredPercent) continue;
+        var name = flag.ToString().ToLowerInvariant();
+        findings.Add(new TargetFinding("probable-dropout", name,
+            $"{covered} of {coverable} lines covered ({(covered * 100.0 / coverable).ToString("0.00", CultureInfo.InvariantCulture)}%), below {DropoutMinCoveredPercent.ToString("0.0", CultureInfo.InvariantCulture)}% of the coverable lines: the hit data was probably lost although the tests passed; rerun this flag on its own with the Include setting of docs/testing/coverage-measurement-methodology.md"));
+    }
+    return findings;
+}
+
+// The dropout findings come first: the workflows show only the first 50 findings of check-targets.json, and a
+// dropout makes nearly every target a finding, so appended last the warning would never be shown.
+static List<TargetFinding> WithDropoutsFirst(List<TargetFinding> findings, List<TargetFinding> dropouts)
+    => [.. dropouts, .. findings];
 
 // Prints the findings, writes <outputDir>/check-targets.json and returns true (failed) only when enforcing
 // with at least one finding.
@@ -1375,6 +1411,51 @@ int RunSelfTest()
         if (Directory.Exists(reportDir)) Directory.Delete(reportDir, true);
     }
 
+    // --- dropout sanity check (#4917) ---
+    static Dictionary<string, Dictionary<int, int>> SpreadLines(int files, int linesPerFile, int coveredTotal)
+    {
+        var data = new Dictionary<string, Dictionary<int, int>>(StringComparer.OrdinalIgnoreCase);
+        var remaining = coveredTotal;
+        for (var f = 0; f < files; f++)
+        {
+            var lines = new Dictionary<int, int>();
+            for (var n = 1; n <= linesPerFile; n++) lines[n] = remaining-- > 0 ? 1 : 0;
+            data[$"src/Pkg/F{f}.cs"] = lines;
+        }
+        return data;
+    }
+    var dropoutData = new Dictionary<TestType, Dictionary<string, Dictionary<int, int>>>
+    {
+        [TestType.Unit] = SpreadLines(200, 100, 300),            // 20000 lines, 300 covered = 1.5%
+        [TestType.Guard] = SpreadLines(200, 100, 40),            // 20000 lines, 40 covered = 0.2%
+        [TestType.Contract] = SpreadLines(200, 100, 0),          // narrow flag, never judged
+        [TestType.Property] = SpreadLines(2, 100, 0)
+    };
+    var dropouts = FindDropouts(dropoutData);
+    Check(dropouts.Count == 1 && dropouts[0] is { Kind: "probable-dropout", Subject: "guard" } && dropouts[0].Message.Contains("40 of 20000", StringComparison.Ordinal),
+        "a broad flag far below the covered share of its coverable lines is a probable dropout; a healthy flag and narrow flags are not");
+    dropoutData[TestType.Unit] = SpreadLines(200, 100, 0);
+    Check(string.Join(",", FindDropouts(dropoutData).Select(f => f.Subject)) == "unit,guard", "a flag with no hit at all is a probable dropout");
+    Check(FindDropouts(new() { [TestType.Unit] = SpreadLines(10, 100, 0) }).Count == 0, "a flag with fewer than the minimum coverable lines is never judged");
+    Check(FindDropouts(new() { [TestType.Unit] = SpreadLines(200, 100, 100) }).Count == 0, "a flag at exactly the threshold (0.5%) is not a dropout");
+    Check(FindDropouts(new() { [TestType.Unit] = SpreadLines(200, 100, 99) }).Count == 1, "a flag just below the threshold is a dropout");
+    Check(FindDropouts(new()).Count == 0, "no data judges nothing");
+    var manyFindings = Enumerable.Range(0, 80).Select(n => new TargetFinding("below-target", $"Pkg/F{n}.cs unit", "x")).ToList();
+    var ordered = WithDropoutsFirst(manyFindings, FindDropouts(dropoutData));
+    Check(ordered.Count == 82 && ordered[0].Kind == "probable-dropout" && ordered[1].Kind == "probable-dropout" && ordered[2].Kind == "below-target"
+            && ordered.Take(50).Count(f => f.Kind == "probable-dropout") == 2,
+        "probable-dropout findings come before 80 other findings, inside the first 50 the workflows print");
+    var dropoutDir = Path.Combine(Path.GetTempPath(), "coverage-report-selftest-dropout-" + Guid.NewGuid().ToString("N"));
+    try
+    {
+        Check(RunCheckTargets(FindDropouts(dropoutData), [], [TestType.Unit], enforce: true, requireAllFlags: false, dropoutDir), "--enforce fails the run on a probable dropout");
+        Check(!RunCheckTargets(FindDropouts(dropoutData), [], [TestType.Unit], enforce: false, requireAllFlags: false, dropoutDir), "report-only mode only warns on a probable dropout");
+    }
+    finally
+    {
+        if (Directory.Exists(dropoutDir)) Directory.Delete(dropoutDir, true);
+    }
+
     // --- flag assignment (#2932) ---
     static Dictionary<int, int> Executed(int executed, int unexecuted)
     {
@@ -1803,6 +1884,11 @@ foreach (var xmlFile in xmlFiles)
 
 Console.WriteLine($"\nLoaded data from {coverageByFlag.Count} test type(s): {string.Join(", ", coverageByFlag.Keys)}");
 
+// Dropout sanity check (#4917): loud in every mode that reads coverage data; --check-targets --enforce fails on it.
+var dropoutFindings = FindDropouts(coverageByFlag);
+foreach (var dropout in dropoutFindings)
+    Console.WriteLine($"\n  WARNING: probable coverage dropout in the {dropout.Subject} flag: {dropout.Message}");
+
 // --check-flag-assignment (#2932): needs only the coverage data and the manifest, so it runs here and stops.
 // It cannot pass vacuously: no manifest, an unparsed manifest or no coverage data is an error.
 if (checkFlagAssignment)
@@ -2185,6 +2271,7 @@ if (checkTargets)
     var flagsInRunForTargets = coverageByFlag.Keys.Where(f => f != TestType.None).ToList();
     var targetFindings = FindTargetProblems(fileTargetRows, flagsInRunForTargets, requireAllFlags, coverageParseFailureFiles,
         touchedForTargets, path => File.Exists(Path.Combine(repoRootForTargets, path)), droppedForTargets);
+    targetFindings = WithDropoutsFirst(targetFindings, dropoutFindings);
     // A manifest that is missing or did not parse cannot vouch for anything: never a vacuous pass.
     if (manifest.Count == 0 || manifestParseFailures.Count > 0)
         targetFindings.Add(new TargetFinding("no-manifest", manifestDir,

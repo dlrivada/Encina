@@ -100,6 +100,30 @@ public sealed class AuditMartenInternalGuardTests
         sut.Validate(null, new MartenOperationAuditOptions { RetentionPolicyId = " " }).Failed.ShouldBeTrue();
     }
 
+    [Theory]
+    [InlineData(int.MinValue)]
+    [InlineData(-1)]
+    [InlineData(0)]
+    [InlineData(1194)]
+    public void OptionsValidator_AutoPurgeIntervalOutOfRange_Fails(int hours)
+    {
+        var result = new MartenOperationAuditOptionsValidator()
+            .Validate(null, new MartenOperationAuditOptions { EnableAutoPurge = true, PurgeIntervalHours = hours });
+
+        result.Failures.ShouldBe([MartenOperationAuditOptionsValidator.PurgeIntervalOutOfRangeMessage]);
+    }
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(true, 1193)]
+    [InlineData(false, 0)]
+    public void OptionsValidator_AcceptedOrUnusedPurgeInterval_Succeeds(bool autoPurge, int hours)
+    {
+        var options = new MartenOperationAuditOptions { EnableAutoPurge = autoPurge, PurgeIntervalHours = hours };
+
+        new MartenOperationAuditOptionsValidator().Validate(null, options).Succeeded.ShouldBeTrue();
+    }
+
     [Fact]
     public void StartupGuard_NullStore_Throws()
     {

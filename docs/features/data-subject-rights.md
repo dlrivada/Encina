@@ -45,7 +45,7 @@ Encina.Compliance.DataSubjectRights provides attribute-based personal data disco
 | **`[PersonalData]` Attribute** | Declarative personal data field marking on entity properties |
 | **`[RestrictProcessing]` Attribute** | Declarative processing restriction check on request types |
 | **`ProcessingRestrictionPipelineBehavior`** | Pipeline behavior that blocks/warns when a restricted subject is targeted |
-| **`IDataSubjectRightsHandler`** | Central orchestrator for access, rectification, erasure, restriction, portability, and objection |
+| **`IDataSubjectRightsHandler`** | Central orchestrator for access, erasure, restriction, portability, and recording objections; rectification is the application's job |
 | **`IDSRRequestStore`** | Full DSR request lifecycle management (create, track, complete, extend) |
 | **`IDSRAuditStore`** | Immutable audit trail for all DSR actions |
 | **`IPersonalDataLocator`** | Automatic personal data discovery across entities |
@@ -60,7 +60,7 @@ Encina.Compliance.DataSubjectRights provides attribute-based personal data disco
 | **Automatic enforcement** | Processing restrictions are checked whenever a request processes personal data |
 | **Declarative** | Personal data metadata and restriction requirements live with the types, not scattered across controllers |
 | **Transport-agnostic** | Same restriction enforcement for HTTP, message queue, gRPC, and serverless |
-| **Auditable** | Every DSR action is recorded with timestamps, actors, and compliance metadata |
+| **Auditable** | DSR requests are recorded with timestamps, actors, and compliance metadata (a refused rectification call stores nothing) |
 | **Deadline-aware** | 30-day deadlines are tracked automatically with overdue monitoring |
 
 ---
@@ -87,11 +87,11 @@ Encina solves this with a unified DSR pipeline covering the full request lifecyc
 DSR Request → [IDataSubjectRightsHandler] → Fulfillment
                        |
                        +-- Access (Art. 15): IPersonalDataLocator → data inventory
-                       +-- Rectification (Art. 16): field-level update + notification
+                       +-- Rectification (Art. 16): refused (your application changes its own data)
                        +-- Erasure (Art. 17): IDataErasureExecutor → exemption-aware erasure through your IDataErasureStrategy
                        +-- Restriction (Art. 18): IDSRRequestStore → active restriction flag
                        +-- Portability (Art. 20): IDataPortabilityExporter → JSON/CSV/XML
-                       +-- Objection (Art. 21): processing purpose evaluation
+                       +-- Objection (Art. 21): persisted as a DSR request; your application decides
 
 Request → [ProcessingRestrictionPipelineBehavior] → Handler
                        |
@@ -290,6 +290,28 @@ Received → IdentityVerified → InProgress → Completed
 | `Rejected` | Request refused with a reason code and an explanation (Article 12(4) and 12(5)); see [Refusing a Request](#refusing-a-request) |
 | `Extended` | Deadline extended by up to 2 additional months (Article 12(3)) |
 | `Expired` | Deadline passed without completion (potential compliance violation) |
+
+### Rectification and Objection
+
+These two handlers of the default `IDSRService` do less than their names suggest (both are breaking changes, pre-1.0):
+
+| Method | What it does | What stays with your application |
+| --- | --- | --- |
+| `HandleRectificationAsync` (Art. 16) | Always returns `Left` with `dsr.rectification_not_configured`. It changes no data, stores no request and publishes no `DataRectifiedNotification`. The package has no rectification abstraction. | Rectify the data in your own store and notify recipients (Art. 19). |
+| `HandleObjectionAsync` (Art. 21) | Persists a DSR request (right `Objection`, status `Received`, purpose and reason in the request details; "no reason stated" when none is given) under the ambient tenant. Returns `Left` if the store fails or a required tenant context is missing. | Accept or reject the objection, and stop or restrict processing. Persisting it enforces nothing. |
+
+`HandleObjectionAsync` returns `Left` with `dsr.invalid_request` when the subject or the processing purpose is null, empty or whitespace, before anything is persisted; the rejection is logged as a failed DSR request with the error code only. The reason is optional because an objection to direct marketing needs no grounds (GDPR Art. 21(2-3)): a blank or missing reason is accepted and recorded as "no reason stated".
+
+Do not also call `SubmitRequestAsync` for the same objection: it would create a second request. To get the request id, call `GetRequestsBySubjectAsync`.
+
+Warning: the objection reason is stored in clear in the event, the read model and the cache. There is no erasure path for it today, so do not put personal data you cannot keep there.
+
+```csharp
+var objection = await dsrService.HandleObjectionAsync(
+    new ObjectionRequest("subject-123", "profiling", "Grounds relating to my particular situation"));
+
+// objection: Either<EncinaError, Unit>
+```
 
 ### Refusing a Request
 
@@ -537,7 +559,7 @@ var result = await handler.HandleRestrictionAsync(
 
 ## Audit Trail
 
-Every DSR action is recorded in an immutable audit trail for compliance evidence:
+Stored DSR actions form an immutable audit trail for compliance evidence (a refused rectification call stores nothing):
 
 ```csharp
 var auditStore = serviceProvider.GetRequiredService<IDSRAuditStore>();
@@ -570,7 +592,7 @@ The DSR module publishes domain notifications via `INotification` at key lifecyc
 | Notification | Trigger | Properties |
 |-------------|---------|------------|
 | `DataErasedNotification` | At least one field erased (Art. 17) | SubjectId, AffectedFields, DSRRequestId, OccurredAtUtc |
-| `DataRectifiedNotification` | Data corrected (Art. 16) | SubjectId, FieldName, DSRRequestId, OccurredAtUtc |
+| `DataRectifiedNotification` | Not published by `DefaultDSRService`, which rectifies nothing (Art. 16) | SubjectId, FieldName, DSRRequestId, OccurredAtUtc |
 | `ProcessingRestrictedNotification` | Restriction applied (Art. 18) | SubjectId, DSRRequestId, OccurredAtUtc |
 | `RestrictionLiftedNotification` | Restriction lifted (Art. 18(3)) | SubjectId, DSRRequestId, OccurredAtUtc |
 
@@ -802,7 +824,8 @@ result.Match(
 | `dsr.subject_not_found` | Data subject not found in the system |
 | `dsr.locator_failed` | Personal data locator failed |
 | `dsr.store_error` | DSR store persistence error |
-| `dsr.rectification_failed` | Data rectification failed |
+| `dsr.rectification_failed` | Data rectification failed; not returned by the default service |
+| `dsr.rectification_not_configured` | The default `HandleRectificationAsync` cannot rectify; change the data in your own store |
 | `dsr.objection_rejected` | Objection rejected (compelling legitimate grounds) |
 | `dsr.invalid_request` | DSR request is structurally invalid |
 

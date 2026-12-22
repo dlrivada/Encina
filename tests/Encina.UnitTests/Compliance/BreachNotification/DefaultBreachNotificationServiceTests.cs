@@ -8,6 +8,7 @@ using Encina.Compliance.BreachNotification.Services;
 using Encina.Marten;
 using Encina.Marten.Projections;
 using LanguageExt;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -24,7 +25,6 @@ public sealed class DefaultBreachNotificationServiceTests
 {
     private readonly IAggregateRepository<BreachAggregate> _repository;
     private readonly IReadModelRepository<BreachReadModel> _readModelRepository;
-    private readonly ICacheProvider _cache;
     private readonly FakeTimeProvider _timeProvider;
     private readonly ILogger<DefaultBreachNotificationService> _logger;
     private readonly DefaultBreachNotificationService _sut;
@@ -33,14 +33,12 @@ public sealed class DefaultBreachNotificationServiceTests
     {
         _repository = Substitute.For<IAggregateRepository<BreachAggregate>>();
         _readModelRepository = Substitute.For<IReadModelRepository<BreachReadModel>>();
-        _cache = Substitute.For<ICacheProvider>();
         _timeProvider = new FakeTimeProvider(new DateTimeOffset(2026, 3, 16, 12, 0, 0, TimeSpan.Zero));
         _logger = NullLogger<DefaultBreachNotificationService>.Instance;
 
         _sut = new DefaultBreachNotificationService(
             _repository,
             _readModelRepository,
-            _cache,
             _timeProvider,
             _logger);
     }
@@ -226,7 +224,7 @@ public sealed class DefaultBreachNotificationServiceTests
 
     [Theory]
     [MemberData(nameof(Commands))]
-    public async Task Command_Accepted_SavesAndInvalidatesCache(string command)
+    public async Task Command_Accepted_Saves(string command)
     {
         var breachId = Guid.NewGuid();
         _repository
@@ -240,7 +238,6 @@ public sealed class DefaultBreachNotificationServiceTests
 
         result.IsRight.ShouldBeTrue();
         await _repository.Received(1).SaveAsync(Arg.Any<BreachAggregate>(), Arg.Any<CancellationToken>());
-        await _cache.Received(1).RemoveAsync($"breach:{breachId}", Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -260,7 +257,6 @@ public sealed class DefaultBreachNotificationServiceTests
 
         var error = result.Match(_ => throw new ShouldAssertException("Expected Left"), e => e);
         error.ShouldBe(storeError);
-        await _cache.DidNotReceive().RemoveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     private static void ShouldBeServiceError(Either<EncinaError, Unit> result)
@@ -301,56 +297,24 @@ public sealed class DefaultBreachNotificationServiceTests
     #endregion
 
     // ========================================================================
-    // GetBreachAsync tests (cache-aside pattern)
+    // GetBreachAsync tests
     // ========================================================================
 
     #region GetBreachAsync
 
     [Fact]
-    public async Task GetBreachAsync_CacheHit_ReturnsCachedValue()
-    {
-        var breachId = Guid.NewGuid();
-        var cachedModel = CreateBreachReadModel(breachId);
-
-        _cache
-            .GetAsync<BreachReadModel>($"breach:{breachId}", Arg.Any<CancellationToken>())
-            .Returns(cachedModel);
-
-        var result = await _sut.GetBreachAsync(breachId);
-
-        result.IsRight.ShouldBeTrue();
-        result.Match(model => model.Id.ShouldBe(breachId), _ => { });
-
-        // Should NOT call the read model repository when cache hit
-        await _readModelRepository
-            .DidNotReceive()
-            .GetByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task GetBreachAsync_CacheMiss_FallsBackToRepository()
+    public async Task GetBreachAsync_Found_ReturnsReadModel()
     {
         var breachId = Guid.NewGuid();
         var readModel = CreateBreachReadModel(breachId);
 
-        _cache
-            .GetAsync<BreachReadModel>($"breach:{breachId}", Arg.Any<CancellationToken>())
-            .Returns((BreachReadModel?)null);
         _readModelRepository
             .GetByIdAsync(breachId, Arg.Any<CancellationToken>())
             .Returns(Right<EncinaError, BreachReadModel>(readModel));
 
         var result = await _sut.GetBreachAsync(breachId);
 
-        result.IsRight.ShouldBeTrue();
-        result.Match(model => model.Id.ShouldBe(breachId), _ => { });
-
-        // Should cache the result
-        await _cache.Received(1).SetAsync(
-            $"breach:{breachId}",
-            readModel,
-            Arg.Any<TimeSpan?>(),
-            Arg.Any<CancellationToken>());
+        result.Match(m => m, _ => throw new ShouldAssertException("Expected Right")).ShouldBeSameAs(readModel);
     }
 
     [Fact]
@@ -358,9 +322,6 @@ public sealed class DefaultBreachNotificationServiceTests
     {
         var breachId = Guid.NewGuid();
 
-        _cache
-            .GetAsync<BreachReadModel>($"breach:{breachId}", Arg.Any<CancellationToken>())
-            .Returns((BreachReadModel?)null);
         _readModelRepository
             .GetByIdAsync(breachId, Arg.Any<CancellationToken>())
             .Returns(Left<EncinaError, BreachReadModel>(EncinaError.New("not found")));
@@ -369,6 +330,68 @@ public sealed class DefaultBreachNotificationServiceTests
 
         result.IsLeft.ShouldBeTrue();
         result.Match(_ => { }, error => error.Message.ShouldContain("not found"));
+    }
+
+    [Fact]
+    public async Task GetBreachAsync_AfterCloseWithFailingCacheRegistered_ReturnsClosedState()
+    {
+        // Regression for #5413: an application cache that keeps its entries and cannot remove them.
+        var entries = new Dictionary<string, BreachReadModel>(StringComparer.Ordinal);
+        var cache = Substitute.For<ICacheProvider>();
+        cache
+            .GetAsync<BreachReadModel>(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult(entries.GetValueOrDefault(call.ArgAt<string>(0))));
+        cache
+            .SetAsync(Arg.Any<string>(), Arg.Any<BreachReadModel>(), Arg.Any<TimeSpan?>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                entries[call.ArgAt<string>(0)] = call.ArgAt<BreachReadModel>(1);
+                return Task.CompletedTask;
+            });
+        cache
+            .RemoveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new InvalidOperationException("cache unavailable")));
+
+        var breachId = Guid.NewGuid();
+        var status = BreachStatus.Detected;
+        _readModelRepository
+            .GetByIdAsync(breachId, Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                var model = CreateBreachReadModel(breachId);
+                model.Status = status;
+                return Right<EncinaError, BreachReadModel>(model);
+            });
+        _repository
+            .LoadAsync(breachId, Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, BreachAggregate>(CreateAcceptingAggregate(breachId, "Close")));
+        _repository
+            .SaveAsync(Arg.Any<BreachAggregate>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                status = BreachStatus.Closed;
+                return Right<EncinaError, Unit>(Unit.Default);
+            });
+
+        // Built through DI, so the test does not depend on the constructor's shape.
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<TimeProvider>(_timeProvider);
+        services.AddSingleton(_repository);
+        services.AddSingleton(_readModelRepository);
+        services.AddSingleton(cache);
+        services.AddEncinaBreachNotification();
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var sut = scope.ServiceProvider.GetRequiredService<IBreachNotificationService>();
+
+        var before = await sut.GetBreachAsync(breachId);
+        var close = await sut.CloseBreachAsync(breachId, "Resolved", "user-42");
+        var after = await sut.GetBreachAsync(breachId);
+
+        before.Match(m => m.Status, _ => throw new ShouldAssertException("Expected Right")).ShouldBe(BreachStatus.Detected);
+        close.IsRight.ShouldBeTrue();
+        after.Match(m => m.Status, _ => throw new ShouldAssertException("Expected Right")).ShouldBe(BreachStatus.Closed);
     }
 
     #endregion

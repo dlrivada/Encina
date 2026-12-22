@@ -32,13 +32,16 @@ public sealed class SagaStateConfiguration : IEntityTypeConfiguration<SagaState>
             .HasMaxLength(50);
 
         builder.Property(x => x.StartedAtUtc)
-            .IsRequired();
+            .IsRequired()
+            .HasConversion(UtcDateTimeConverter.Instance);
 
         builder.Property(x => x.LastUpdatedAtUtc)
-            .IsRequired();
+            .IsRequired()
+            .HasConversion(UtcDateTimeConverter.Instance);
 
         builder.Property(x => x.CompletedAtUtc)
-            .IsRequired(false);
+            .IsRequired(false)
+            .HasConversion(UtcDateTimeConverter.Instance);
 
         builder.Property(x => x.ErrorMessage)
             .IsRequired(false);
@@ -48,7 +51,8 @@ public sealed class SagaStateConfiguration : IEntityTypeConfiguration<SagaState>
             .HasMaxLength(255);
 
         builder.Property(x => x.TimeoutAtUtc)
-            .IsRequired(false);
+            .IsRequired(false)
+            .HasConversion(UtcDateTimeConverter.Instance);
 
         builder.Property(x => x.Metadata)
             .IsRequired(false);

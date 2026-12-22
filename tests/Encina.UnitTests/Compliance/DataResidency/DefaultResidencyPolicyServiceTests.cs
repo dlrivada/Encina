@@ -1,4 +1,5 @@
 using Encina.Caching;
+using Encina.Compliance.DataResidency;
 using Encina.Compliance.DataResidency.Aggregates;
 using Encina.Compliance.DataResidency.Model;
 using Encina.Compliance.DataResidency.ReadModels;
@@ -43,7 +44,10 @@ public class DefaultResidencyPolicyServiceTests
         _logger = NullLogger<DefaultResidencyPolicyService>.Instance;
 
         _sut = new DefaultResidencyPolicyService(
-            _repository, _readModelRepository, _cache, _timeProvider, _logger);
+            _repository, _readModelRepository, _cache, _timeProvider,
+            Substitute.For<IRequestContextAccessor>(),
+            Microsoft.Extensions.Options.Options.Create(new DataResidencyOptions()),
+            _logger);
     }
 
     // ================================================================
