@@ -361,10 +361,10 @@ public sealed class EncryptionContractTests
             .ToList();
 
         // Assert
-        constants.Count.ShouldBe(5,
-            "EncryptionErrors must define exactly 5 error code constants: " +
+        constants.Count.ShouldBe(6,
+            "EncryptionErrors must define exactly 6 error code constants: " +
             "KeyNotFoundCode, EncryptionFailedCode, InvalidCiphertextCode, " +
-            "AlgorithmNotSupportedCode, KeyRotationFailedCode");
+            "AlgorithmNotSupportedCode, KeyRotationFailedCode, TenantRequiredCode");
 
         var names = constants.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
         names.ShouldContain(nameof(EncryptionErrors.KeyNotFoundCode));
@@ -372,6 +372,7 @@ public sealed class EncryptionContractTests
         names.ShouldContain(nameof(EncryptionErrors.InvalidCiphertextCode));
         names.ShouldContain(nameof(EncryptionErrors.AlgorithmNotSupportedCode));
         names.ShouldContain(nameof(EncryptionErrors.KeyRotationFailedCode));
+        names.ShouldContain(nameof(EncryptionErrors.TenantRequiredCode));
     }
 
     [Fact]
