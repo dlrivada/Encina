@@ -1,16 +1,19 @@
 #pragma warning disable CA2012 // Use ValueTasks correctly (NSubstitute Returns with ValueTask)
 
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using Encina.Compliance.BreachNotification.Abstractions;
 using Encina.Compliance.BreachNotification.Model;
 using Encina.Compliance.NIS2;
 using Encina.Compliance.NIS2.Model;
 using LanguageExt;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
-using NSubstitute.ExceptionExtensions;
 using Shouldly;
 using static LanguageExt.Prelude;
 
@@ -31,12 +34,39 @@ public class DefaultNIS2IncidentHandlerTests
 
     private DefaultNIS2IncidentHandler CreateSut(
         NIS2Options? options = null,
-        IServiceProvider? serviceProvider = null) =>
+        IServiceProvider? serviceProvider = null,
+        ILogger<DefaultNIS2IncidentHandler>? logger = null) =>
         new(
             Options.Create(options ?? new NIS2Options()),
             _timeProvider,
             serviceProvider ?? new ServiceCollection().BuildServiceProvider(),
-            NullLogger<DefaultNIS2IncidentHandler>.Instance);
+            logger ?? NullLogger<DefaultNIS2IncidentHandler>.Instance);
+
+    private static IBreachNotificationService BreachServiceReturning(
+        Func<CancellationToken, ValueTask<Either<EncinaError, Guid>>> record)
+    {
+        var breachService = Substitute.For<IBreachNotificationService>();
+        breachService.RecordBreachAsync(
+                Arg.Any<string>(), Arg.Any<BreachSeverity>(), Arg.Any<string>(),
+                Arg.Any<int>(), Arg.Any<string>(), Arg.Any<string?>(),
+                Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(call => record(call.Arg<CancellationToken>()));
+        return breachService;
+    }
+
+    private static IServiceProvider ProviderWith(IBreachNotificationService breachService)
+    {
+        var sp = Substitute.For<IServiceProvider>();
+        sp.GetService(typeof(IBreachNotificationService)).Returns(breachService);
+        return sp;
+    }
+
+    private static void AssertIncidentReportFailed(Either<EncinaError, Unit> result)
+    {
+        result.IsLeft.ShouldBeTrue();
+        result.Match(_ => string.Empty, error => error.GetCode().IfNone(string.Empty))
+            .ShouldBe(NIS2Errors.IncidentReportFailedCode);
+    }
 
     private NIS2Incident CreateIncident(
         DateTimeOffset? detectedAt = null,
@@ -63,7 +93,9 @@ public class DefaultNIS2IncidentHandlerTests
     public async Task ReportIncidentAsync_ValidIncident_ShouldReturnSuccess()
     {
         // Arrange
-        var sut = CreateSut();
+        var breachService = BreachServiceReturning(_ => new ValueTask<Either<EncinaError, Guid>>(
+            Right<EncinaError, Guid>(Guid.NewGuid())));
+        var sut = CreateSut(serviceProvider: ProviderWith(breachService));
         var incident = CreateIncident();
 
         // Act
@@ -250,54 +282,146 @@ public class DefaultNIS2IncidentHandlerTests
             .Returns(new ValueTask<Either<EncinaError, Guid>>(
                 Left<EncinaError, Guid>(storeError)));
 
-        var sp = Substitute.For<IServiceProvider>();
-        sp.GetService(typeof(IBreachNotificationService)).Returns(breachService);
-
-        var sut = CreateSut(serviceProvider: sp);
+        var sut = CreateSut(serviceProvider: ProviderWith(breachService));
 
         // Act
         var result = await sut.ReportIncidentAsync(CreateIncident());
 
         // Assert — an unrecorded incident is never reported as success
         result.IsLeft.ShouldBeTrue();
+        result.Match(_ => default, error => error).ShouldBe(storeError);
     }
 
     [Fact]
-    public async Task ReportIncidentAsync_NoBreachService_ShouldStillSucceed()
+    public async Task ReportIncidentAsync_RecordBreachReturnsLeft_LogsErrorWithCodeOnly()
+    {
+        // Arrange
+        var breachService = BreachServiceReturning(_ => new ValueTask<Either<EncinaError, Guid>>(
+            Left<EncinaError, Guid>(EncinaErrors.Create("breach.store_error", "SENTINEL-MESSAGE"))));
+        var logger = new FakeLogger<DefaultNIS2IncidentHandler>();
+        var sut = CreateSut(serviceProvider: ProviderWith(breachService), logger: logger);
+
+        // Act
+        await sut.ReportIncidentAsync(CreateIncident());
+
+        // Assert — 9281 at Error with the code, never the message, and no "incident reported" log
+        var records = logger.Collector.GetSnapshot();
+        var failure = records.Single(r => r.Id.Id == 9281);
+        failure.Level.ShouldBe(LogLevel.Error);
+        failure.Message.ShouldContain("breach.store_error");
+        records.ShouldAllBe(r => !r.Message.Contains("SENTINEL-MESSAGE"));
+        records.ShouldNotContain(r => r.Id.Id == 9250);
+    }
+
+    [Fact]
+    public async Task ReportIncidentAsync_RecordBreachReturnsLeft_FailsTheActivityWithTheCode()
+    {
+        // Arrange
+        var breachService = BreachServiceReturning(_ => new ValueTask<Either<EncinaError, Guid>>(
+            Left<EncinaError, Guid>(EncinaErrors.Create("breach.store_error", "store unavailable"))));
+        var sut = CreateSut(serviceProvider: ProviderWith(breachService));
+        var incident = CreateIncident();
+        var stopped = new ConcurrentQueue<Activity>();
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == "Encina.Compliance.NIS2",
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+            ActivityStopped = stopped.Enqueue
+        };
+        ActivitySource.AddActivityListener(listener);
+
+        // Act
+        await sut.ReportIncidentAsync(incident);
+
+        // Assert
+        var activity = stopped.Single(a =>
+            Equals(a.GetTagItem("nis2.incident_id"), incident.Id.ToString()));
+        activity.Status.ShouldBe(ActivityStatusCode.Error);
+        activity.GetTagItem("nis2.failure_reason").ShouldBe("breach.store_error");
+    }
+
+    [Fact]
+    public async Task ReportIncidentAsync_NoBreachService_ShouldReturnIncidentReportFailed()
     {
         // Arrange — no IBreachNotificationService registered
         var sut = CreateSut();
-        var incident = CreateIncident();
 
         // Act
-        var result = await sut.ReportIncidentAsync(incident);
+        var result = await sut.ReportIncidentAsync(CreateIncident());
 
-        // Assert — should succeed without forwarding
-        result.IsRight.ShouldBeTrue();
+        // Assert
+        AssertIncidentReportFailed(result);
     }
 
     [Fact]
-    public async Task ReportIncidentAsync_BreachServiceThrows_ShouldStillSucceed()
+    public async Task ReportIncidentAsync_BreachServiceThrows_ShouldReturnIncidentReportFailed()
     {
-        // Arrange — IBreachNotificationService throws exception
-        var breachService = Substitute.For<IBreachNotificationService>();
-        breachService.RecordBreachAsync(
-                Arg.Any<string>(), Arg.Any<BreachSeverity>(), Arg.Any<string>(),
-                Arg.Any<int>(), Arg.Any<string>(), Arg.Any<string?>(),
-                Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Throws(new InvalidOperationException("Breach service down"));
+        // Arrange
+        var breachService = BreachServiceReturning(_ => throw new InvalidOperationException("Breach service down"));
+        var sut = CreateSut(serviceProvider: ProviderWith(breachService));
 
-        var sp = Substitute.For<IServiceProvider>();
-        sp.GetService(typeof(IBreachNotificationService)).Returns(breachService);
+        // Act
+        var result = await sut.ReportIncidentAsync(CreateIncident());
 
-        var sut = CreateSut(serviceProvider: sp);
-        var incident = CreateIncident();
+        // Assert
+        AssertIncidentReportFailed(result);
+    }
 
-        // Act — resilience should catch the exception
-        var result = await sut.ReportIncidentAsync(incident);
+    [Fact]
+    public async Task ReportIncidentAsync_ForwardingTimesOut_ShouldReturnIncidentReportFailed()
+    {
+        // Arrange — a breach service that only ends when its token is cancelled
+        var entered = new TaskCompletionSource();
+        var breachService = BreachServiceReturning(async token =>
+        {
+            entered.SetResult();
+            await Task.Delay(Timeout.Infinite, token);
+            return Right<EncinaError, Guid>(Guid.NewGuid());
+        });
+        var sut = CreateSut(serviceProvider: ProviderWith(breachService));
 
-        // Assert — incident report still succeeds
-        result.IsRight.ShouldBeTrue();
+        // Act
+        var report = sut.ReportIncidentAsync(CreateIncident()).AsTask();
+        await entered.Task;
+        _timeProvider.Advance(new NIS2Options().ExternalCallTimeout);
+
+        // Assert — the internal timeout is a failure, not a caller cancellation
+        AssertIncidentReportFailed(await report);
+    }
+
+    [Fact]
+    public async Task ReportIncidentAsync_CallerCancels_ServiceThrows_ShouldPropagateCancellation()
+    {
+        // Arrange
+        using var cts = new CancellationTokenSource();
+        var breachService = BreachServiceReturning(token =>
+        {
+            cts.Cancel();
+            throw new OperationCanceledException(token);
+        });
+        var sut = CreateSut(serviceProvider: ProviderWith(breachService));
+
+        // Act & Assert
+        await Should.ThrowAsync<OperationCanceledException>(
+            async () => await sut.ReportIncidentAsync(CreateIncident(), cts.Token));
+    }
+
+    [Fact]
+    public async Task ReportIncidentAsync_CallerCancels_ServiceReturnsLeft_ShouldPropagateCancellation()
+    {
+        // Arrange — the Marten repository turns cancellation into a Left
+        using var cts = new CancellationTokenSource();
+        var breachService = BreachServiceReturning(_ =>
+        {
+            cts.Cancel();
+            return new ValueTask<Either<EncinaError, Guid>>(
+                Left<EncinaError, Guid>(EncinaErrors.Create("marten.create_failed", "cancelled")));
+        });
+        var sut = CreateSut(serviceProvider: ProviderWith(breachService));
+
+        // Act & Assert
+        await Should.ThrowAsync<OperationCanceledException>(
+            async () => await sut.ReportIncidentAsync(CreateIncident(), cts.Token));
     }
 
     [Theory]

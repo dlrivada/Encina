@@ -1,8 +1,14 @@
 using Encina;
+using Encina.Compliance.BreachNotification;
+using Encina.Compliance.BreachNotification.Abstractions;
 using Encina.Compliance.NIS2;
 using Encina.Compliance.NIS2.Abstractions;
 using Encina.Compliance.NIS2.Model;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
+using NSubstitute;
 using Shouldly;
 
 namespace Encina.UnitTests.Compliance.NIS2;
@@ -12,16 +18,21 @@ namespace Encina.UnitTests.Compliance.NIS2;
 /// </summary>
 public class ServiceCollectionExtensionsTests
 {
-    private static ServiceProvider BuildProvider(Action<NIS2Options>? configure = null)
+    private static ServiceProvider BuildProvider(bool withBreachService = false)
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddEncinaNIS2(configure ?? (o =>
+        if (withBreachService)
+        {
+            services.AddScoped(_ => Substitute.For<IBreachNotificationService>());
+        }
+
+        services.AddEncinaNIS2(o =>
         {
             o.Sector = NIS2Sector.Energy;
             o.CompetentAuthority = "test@authority.eu";
-        }));
-        return services.BuildServiceProvider();
+        });
+        return services.BuildServiceProvider(validateScopes: true);
     }
 
     #region AddEncinaNIS2_ShouldRegisterComplianceValidator
@@ -46,12 +57,93 @@ public class ServiceCollectionExtensionsTests
     public void AddEncinaNIS2_ShouldRegisterIncidentHandler()
     {
         // Arrange & Act
-        using var provider = BuildProvider();
+        using var provider = BuildProvider(withBreachService: true);
 
-        // Assert
+        // Assert — resolved, not only validated: ValidateOnBuild does not run factories
         using var scope = provider.CreateScope();
         var handler = scope.ServiceProvider.GetService<INIS2IncidentHandler>();
         handler.ShouldNotBeNull();
+    }
+
+    #endregion
+
+    #region BreachNotification requirement (ADR-050)
+
+    [Fact]
+    public void ResolvingIncidentHandler_WithoutBreachNotification_ThrowsWithTheFix()
+    {
+        // Arrange
+        using var provider = BuildProvider();
+        using var scope = provider.CreateScope();
+
+        // Act & Assert
+        var exception = Should.Throw<InvalidOperationException>(
+            () => scope.ServiceProvider.GetRequiredService<INIS2IncidentHandler>());
+        AssertNamesTheRequirement(exception);
+    }
+
+    [Fact]
+    public async Task StartupCheck_WithoutBreachNotification_FailsTheStartAndLogs9288()
+    {
+        // Arrange
+        var logger = new FakeLogger<NIS2BreachForwardingStartupCheck>();
+        using var provider = BuildProvider();
+        var check = new NIS2BreachForwardingStartupCheck(
+            provider.GetRequiredService<IServiceScopeFactory>(), logger);
+
+        // Act & Assert
+        var exception = await Should.ThrowAsync<InvalidOperationException>(
+            () => check.StartAsync(CancellationToken.None));
+        AssertNamesTheRequirement(exception);
+        var record = logger.Collector.GetSnapshot().Single();
+        record.Id.Id.ShouldBe(9288);
+        record.Level.ShouldBe(LogLevel.Error);
+    }
+
+    [Fact]
+    public async Task StartupCheck_BreachServiceWithMissingDependency_FailsTheStart()
+    {
+        // Arrange — AddEncinaBreachNotification without aggregates, Marten or a cache
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddEncinaBreachNotification(o => o.AddHealthCheck = false);
+        services.AddEncinaNIS2();
+        using var provider = services.BuildServiceProvider();
+        var check = provider.GetServices<IHostedService>()
+            .OfType<NIS2BreachForwardingStartupCheck>()
+            .Single();
+
+        // Act & Assert
+        var exception = await Should.ThrowAsync<InvalidOperationException>(
+            () => check.StartAsync(CancellationToken.None));
+        AssertNamesTheRequirement(exception);
+        exception.InnerException.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task StartupCheck_WithBreachNotification_Starts()
+    {
+        // Arrange
+        using var provider = BuildProvider(withBreachService: true);
+        var check = provider.GetServices<IHostedService>()
+            .OfType<NIS2BreachForwardingStartupCheck>()
+            .Single();
+
+        // Act & Assert
+        await Should.NotThrowAsync(async () =>
+        {
+            await check.StartAsync(CancellationToken.None);
+            await check.StopAsync(CancellationToken.None);
+        });
+    }
+
+    private static void AssertNamesTheRequirement(InvalidOperationException exception)
+    {
+        exception.Message.ShouldContain("NIS2");
+        exception.Message.ShouldContain("BreachNotification");
+        exception.Message.ShouldContain("ADR-050");
+        exception.Message.ShouldContain("AddEncinaBreachNotification");
+        exception.Message.ShouldContain("AddBreachNotificationAggregates");
     }
 
     #endregion

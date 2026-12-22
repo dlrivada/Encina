@@ -96,6 +96,59 @@ public sealed class NIS2OptionsAddSupplierGuardTests
 
 #endregion
 
+#region NIS2BreachForwardingStartupCheck
+
+/// <summary>
+/// Guard clause tests for <c>NIS2BreachForwardingStartupCheck</c>.
+/// </summary>
+public sealed class NIS2BreachForwardingStartupCheckGuardTests
+{
+    [Fact]
+    public void Constructor_NullScopeFactory_ThrowsArgumentNullException()
+    {
+        var act = () => new NIS2BreachForwardingStartupCheck(
+            null!, NullLogger<NIS2BreachForwardingStartupCheck>.Instance);
+
+        Should.Throw<ArgumentNullException>(act)
+            .ParamName.ShouldBe("scopeFactory");
+    }
+
+    [Fact]
+    public void Constructor_NullLogger_ThrowsArgumentNullException()
+    {
+        using var provider = new ServiceCollection().BuildServiceProvider();
+
+        var act = () => new NIS2BreachForwardingStartupCheck(
+            provider.GetRequiredService<IServiceScopeFactory>(), null!);
+
+        Should.Throw<ArgumentNullException>(act)
+            .ParamName.ShouldBe("logger");
+    }
+
+    [Fact]
+    public void ResolveBreachService_NullServiceProvider_ThrowsArgumentNullException()
+    {
+        var act = () => NIS2BreachForwardingStartupCheck.ResolveBreachService(null!);
+
+        Should.Throw<ArgumentNullException>(act)
+            .ParamName.ShouldBe("serviceProvider");
+    }
+
+    [Fact]
+    public async Task StartAsync_WithoutBreachNotification_ThrowsInvalidOperationException()
+    {
+        using var provider = new ServiceCollection().BuildServiceProvider();
+        var check = new NIS2BreachForwardingStartupCheck(
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            NullLogger<NIS2BreachForwardingStartupCheck>.Instance);
+
+        await Should.ThrowAsync<InvalidOperationException>(
+            () => check.StartAsync(CancellationToken.None));
+    }
+}
+
+#endregion
+
 #region NIS2Errors
 
 /// <summary>
