@@ -446,7 +446,7 @@ dotnet run --project tests/Encina.NBomber/Encina.NBomber.csproj -- \
 - An unknown name prints `Unknown scenario '<x>'. Known scenarios: <list>.` to stderr and exits with code 2.
 - A run whose dispatch builds zero scenarios exits with code 1.
 - `db-uow`, `db-tenancy` and `db-readwrite` are unknown until a follow-up change adds the database runner, so they exit with code 2. The profiles `nbomber.database-uow.json`, `nbomber.database-tenancy.json` and `nbomber.database-readwrite.json` in `tests/Encina.LoadTests/profiles/` name those scenarios, so `--profile` with one of them, or the `--nbomber` alias of `run-load-harness` that resolves to it, also exits with code 2 until then.
-- The database steps of `.github/workflows/load-tests.yml` run these scenarios with `continue-on-error: true`: until the runner lands each step goes red, but the job stays green. Before this change they silently ran the ping workload.
+- The database steps of `.github/workflows/load-tests.yml` run these scenarios with `continue-on-error: true`: until the runner lands each step goes red, but the job stays green.
 
 See `tests/Encina.NBomber/README.md` for the full option list.
 
