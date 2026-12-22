@@ -20,6 +20,7 @@ public sealed class ModuleSchemaRegistry : IModuleSchemaRegistry
 {
     private readonly ConcurrentDictionary<string, ModuleSchemaEntry> _modules = new(StringComparer.OrdinalIgnoreCase);
     private readonly ImmutableHashSet<string> _sharedSchemas;
+    private readonly Func<string, IReadOnlySet<string>> _extractSchemas;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ModuleSchemaRegistry"/> class.
@@ -29,8 +30,22 @@ public sealed class ModuleSchemaRegistry : IModuleSchemaRegistry
     /// Thrown when <paramref name="options"/> is <c>null</c>.
     /// </exception>
     public ModuleSchemaRegistry(ModuleIsolationOptions options)
+        : this(options, SqlSchemaExtractor.ExtractSchemas)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance with a custom schema extractor, so tests can simulate an extraction failure.
+    /// </summary>
+    /// <param name="options">The module isolation configuration.</param>
+    /// <param name="extractSchemas">Returns the schemas referenced by a SQL statement.</param>
+    internal ModuleSchemaRegistry(
+        ModuleIsolationOptions options,
+        Func<string, IReadOnlySet<string>> extractSchemas)
     {
         ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(extractSchemas);
+        _extractSchemas = extractSchemas;
 
         // Store shared schemas (normalized to lowercase)
         _sharedSchemas = options.SharedSchemas
@@ -132,7 +147,7 @@ public sealed class ModuleSchemaRegistry : IModuleSchemaRegistry
     public SchemaAccessValidationResult ValidateSqlAccess(string moduleName, string sql)
     {
         var allowedSchemas = GetAllowedSchemas(moduleName);
-        var accessedSchemas = SqlSchemaExtractor.ExtractSchemas(sql);
+        var accessedSchemas = _extractSchemas(sql);
 
         if (accessedSchemas.Count == 0)
         {
