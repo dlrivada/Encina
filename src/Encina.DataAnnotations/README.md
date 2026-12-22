@@ -253,7 +253,7 @@ EncinaError
 
 The centralized `Encina.Validation.ValidationPipelineBehavior<TRequest, TResponse>` intercepts all requests:
 
-1. **Validate**: `DataAnnotationsValidationProvider` validates the whole request graph (see below), calling `Validator.TryValidateObject` with `validateAllProperties: true` on each object it inspects
+1. **Validate**: `DataAnnotationsValidationProvider` validates the whole request graph (see below), calling `Validator.TryValidateObject` with `validateAllProperties: true` on each object it inspects. When a constructor-parameter rule of an object fails, its property and type rules are checked individually instead, so `TryValidateObject` (and with it `IValidatableObject.Validate`) is not called for that object
 2. **Enrich Context**: Passes correlation ID, user ID, tenant ID to every validation context
 3. **Aggregate Failures**: Collects all validation errors
 4. **Short-Circuit**: If validation fails, returns `Left<EncinaError>` with the `EncinaErrorCodes.ValidationFailed` code
@@ -264,7 +264,7 @@ The centralized `Encina.Validation.ValidationPipelineBehavior<TRequest, TRespons
 ### What Is Validated
 
 - **The whole graph**: nested objects, collection elements and dictionary values are validated, and `IValidatableObject` runs on nested objects too. Only public readable instance properties are followed; indexers are skipped. Complex dictionary keys are not validated, only values (LanguageExt `Map` and `HashMap` are the exception, see **Tuples**).
-- **Wrapped values**: a `KeyValuePair` or `DictionaryEntry` (its value), a LanguageExt `Option`, `Either` or `Validation<TFail, TSuccess>` (the value it holds) and a `Lazy<T>` that was already created are validated through their content and add no path segment. A `Lazy<T>` not yet created is not evaluated. `Task<T>` results are not read.
+- **Wrapped values**: a `KeyValuePair` or `DictionaryEntry` (its value), a LanguageExt `Option`, `Either` or `Validation` (both `Validation<TFail, TSuccess>` and `Validation<MonoidFail, TFail, TSuccess>`; the value it holds) and a `Lazy<T>` that was already created are validated through their content and add no path segment. A `Lazy<T>` not yet created is not evaluated. `Task<T>` results are not read.
 - **Memory blocks**: `Memory<T>` and `ReadOnlyMemory<T>` are validated element by element, unless the elements are simple values.
 - **Collections of simple values**: a collection whose element type cannot carry rules (strings, enums, primitives and other .NET value types except tuples, key/value pairs, memory blocks and value types that are themselves collections, as in `byte[]`) is not enumerated.
 - **Tuples**: the items of a `Tuple` or `ValueTuple` are validated like collection elements, with the item position in the member path (`Value[1].Quantity`). LanguageExt `Map` and `HashMap` enumerate their entries as tuples, so a value has a path such as `Value[0][1].Quantity`.
