@@ -1098,7 +1098,12 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 100, "guard": 65 },
+      "justifications": {
+        "unit": "The ModuleSchemaRegistry unit tests run every line, including the fail-closed catch of a regex timeout through the internal extractor seam (measured 100% on 2026-12-22, #5459).",
+        "guard": "The guard tests cover the constructors and ValidateSqlAccess with null, blank and allowed input; the query members and the timeout catch are behavior, not argument guards (measured 69.3% on 2026-12-22, #5459)."
+      }
     },
     "Modules/Isolation/PostgreSqlPermissionScriptGenerator.cs": {
       "defaultTests": [
@@ -1114,7 +1119,12 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 90, "guard": 95 },
+      "justifications": {
+        "unit": "The extraction tests run every public method, including the real regex timeout; the remaining lines are defensive branches of the private helpers (measured 90.6% on 2026-12-22, #5459).",
+        "guard": "The guard tests reach all but one line of the extractor through null, blank and malformed input (measured 98.1% on 2026-12-22, #5459)."
+      }
     },
     "Modules/Isolation/SqlServerPermissionScriptGenerator.cs": {
       "defaultTests": [

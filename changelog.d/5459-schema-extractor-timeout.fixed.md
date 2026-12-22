@@ -1,0 +1,1 @@
+- Module schema validation now fails when the SQL analysis regex times out instead of passing on a partial result: `ModuleSchemaRegistry.ValidateSqlAccess` returns a failed result, and `SqlSchemaExtractor.ExtractSchemas`, `ExtractTableReferences` and `ValidateSchemaAccess` let `RegexMatchTimeoutException` propagate. (#5459)
