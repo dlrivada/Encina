@@ -360,13 +360,13 @@
       "reason": "Internal static helper, pure logic",
       "targets": {
         "unit": 100,
-        "guard": 20,
-        "integration": 0
+        "guard": 12,
+        "integration": 87
       },
       "justifications": {
         "unit": "Unit tests cover every branch: direct, wrapped, aggregate and nested-aggregate violations, other SQLSTATE, and message-only text.",
-        "guard": "Guard tests cover the null-argument check of IsUniqueViolation (measured about 20%); the rest of the file is the exception-chain walk, covered by unit tests.",
-        "integration": "Provoking a real unique violation through this helper is covered by the unit tests with a real PostgresException; no integration test exercises the helper directly."
+        "guard": "Guard tests cover the null-argument check of IsUniqueViolation, one of the file's eight lines (measured 12.5% in Release); the exception-chain walk needs a valid argument and is covered by unit tests.",
+        "integration": "A real PostgreSQL server raises a duplicate key and a check violation through the repositories, which run the exception-chain walk (measured 87.5% in Release)."
       }
     },
     "Repository/SpecificationSqlBuilder.cs": {
@@ -824,13 +824,13 @@
       "reason": "ADO.NET repository — needs real database",
       "targets": {
         "unit": 23,
-        "guard": 16,
-        "integration": 18
+        "guard": 14,
+        "integration": 22
       },
       "justifications": {
         "unit": "Unit tests cover the AddAsync/AddRangeAsync unique-violation mapping against a mocked connection (measured about 23%); the rest needs a real database.",
-        "guard": "Guard tests cover the three constructor argument checks and the null checks of the public methods (measured about 16.7%); the rest needs a real database.",
-        "integration": "Existing unit-of-work integration tests run the repository paths inside a real transaction (measured about 18%)."
+        "guard": "Guard tests cover the three constructor argument checks and every argument check of the public methods (measured about 14.7% in Release); the rest needs a real database.",
+        "integration": "Unit-of-work integration tests run the repository paths against a real database, including duplicate-key and check violations in AddAsync/AddRangeAsync (measured about 22.6% in Release)."
       }
     }
   }
