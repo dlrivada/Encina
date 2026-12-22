@@ -657,7 +657,7 @@ public sealed class BulkOperationsEFMySql<TEntity> : IBulkOperations<TEntity>
         }
     }
 
-    private static bool IsDuplicateKeyException(Exception ex)
+    internal static bool IsDuplicateKeyException(Exception ex)
     {
         var message = ex.Message;
         return message.Contains("Duplicate entry", StringComparison.OrdinalIgnoreCase)
