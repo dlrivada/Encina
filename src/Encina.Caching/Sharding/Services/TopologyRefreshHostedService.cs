@@ -23,7 +23,9 @@ namespace Encina.Caching.Sharding.Services;
 /// </list>
 /// </para>
 /// <para>
-/// All exceptions are caught and logged to prevent the service from crashing.
+/// A failed refresh cycle is logged and the loop goes on; a failure to unsubscribe from the
+/// directory invalidation channel is logged and does not make <see cref="StopAsync"/> throw
+/// (ADR-052). The interval is measured on the injected <see cref="TimeProvider"/>.
 /// </para>
 /// </remarks>
 #pragma warning disable CA1848 // Use the LoggerMessage delegates
@@ -33,6 +35,7 @@ public sealed class TopologyRefreshHostedService : IHostedService, IDisposable
     private readonly CachedShardDirectoryStore? _directoryStore;
     private readonly ShardingCacheOptions _options;
     private readonly ILogger<TopologyRefreshHostedService> _logger;
+    private readonly TimeProvider _timeProvider;
     private PeriodicTimer? _timer;
     private CancellationTokenSource? _cts;
     private Task? _executingTask;
@@ -44,11 +47,13 @@ public sealed class TopologyRefreshHostedService : IHostedService, IDisposable
     /// <param name="options">The sharding cache configuration options.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="directoryStore">Optional cached directory store to refresh.</param>
+    /// <param name="timeProvider">Optional clock of the refresh timer; defaults to <see cref="TimeProvider.System"/>.</param>
     public TopologyRefreshHostedService(
         CachedShardTopologyProvider topologyProvider,
         IOptions<ShardingCacheOptions> options,
         ILogger<TopologyRefreshHostedService> logger,
-        CachedShardDirectoryStore? directoryStore = null)
+        CachedShardDirectoryStore? directoryStore = null,
+        TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(topologyProvider);
         ArgumentNullException.ThrowIfNull(options);
@@ -58,6 +63,7 @@ public sealed class TopologyRefreshHostedService : IHostedService, IDisposable
         _directoryStore = directoryStore;
         _options = options.Value;
         _logger = logger;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     /// <inheritdoc />
@@ -74,7 +80,7 @@ public sealed class TopologyRefreshHostedService : IHostedService, IDisposable
         }
 
         _cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        _timer = new PeriodicTimer(_options.TopologyRefreshInterval);
+        _timer = new PeriodicTimer(_options.TopologyRefreshInterval, _timeProvider);
         _executingTask = ExecuteAsync(_timer, _cts.Token);
     }
 
@@ -97,7 +103,22 @@ public sealed class TopologyRefreshHostedService : IHostedService, IDisposable
         // Unsubscribe from directory invalidation channel
         if (_directoryStore is not null)
         {
-            await _directoryStore.UnsubscribeFromInvalidationsAsync().ConfigureAwait(false);
+            await UnsubscribeAsync(_directoryStore).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Unsubscribes the directory store; a failure is logged so that shutdown goes on (ADR-052).
+    /// </summary>
+    private async Task UnsubscribeAsync(CachedShardDirectoryStore directoryStore)
+    {
+        try
+        {
+            await directoryStore.UnsubscribeFromInvalidationsAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex.ForLogging(), "Failed to unsubscribe from the directory invalidation channel");
         }
     }
 
