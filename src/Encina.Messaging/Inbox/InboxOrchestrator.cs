@@ -142,34 +142,43 @@ public sealed class InboxOrchestrator
     // it is on and the request has none), the runtime type of the request and the user id of a user identity only.
     private Either<EncinaError, string> ComposeMessageId(object request, string clientKey, InboxMetadata? metadata)
     {
+        var tenantId = ResolveTenant(metadata);
+        if (tenantId.IsLeft)
+            return tenantId.LeftToArray()[0];
+
+        var userId = ResolveUser(metadata);
+        if (userId.IsLeft)
+            return userId.LeftToArray()[0];
+
+        return InboxMessageKey.Create(tenantId.RightToArray()[0], request.GetType(), clientKey, userId.RightToArray()[0]);
+    }
+
+    // The request's tenant; the fixed default when multi-tenancy is off; a refusal when it is on and there is none.
+    private Either<EncinaError, string> ResolveTenant(InboxMetadata? metadata)
+    {
         var tenantId = metadata?.TenantId;
-        if (string.IsNullOrWhiteSpace(tenantId))
-        {
-            if (_tenancy is not null)
-            {
-                return EncinaErrors.Create(
-                    InboxErrorCodes.TenantRequired, ErrorCategory.InvalidRequest,
-                    "A tenant is required to process an idempotent request when multi-tenancy is enabled");
-            }
+        if (!string.IsNullOrWhiteSpace(tenantId))
+            return tenantId;
 
-            tenantId = InboxMessageKey.DefaultTenant;
-        }
+        return _tenancy is null
+            ? InboxMessageKey.DefaultTenant
+            : EncinaErrors.Create(
+                InboxErrorCodes.TenantRequired, ErrorCategory.InvalidRequest,
+                "A tenant is required to process an idempotent request when multi-tenancy is enabled");
+    }
 
-        // A user identity with no user id would share a key with service and anonymous callers: it is refused.
-        string? userId = null;
-        if (metadata is { IdentityKind: IdentityKind.User })
-        {
-            if (string.IsNullOrWhiteSpace(metadata.UserId))
-            {
-                return EncinaErrors.Create(
-                    InboxErrorCodes.UserRequired, ErrorCategory.InvalidRequest,
-                    "A user identity requires a user id to process an idempotent request");
-            }
+    // The user id of a user identity, null for every other kind. A user identity with no user id would share a key
+    // with service and anonymous callers: it is refused.
+    private static Either<EncinaError, string?> ResolveUser(InboxMetadata? metadata)
+    {
+        if (metadata is not { IdentityKind: IdentityKind.User })
+            return Right<EncinaError, string?>(null);
 
-            userId = metadata.UserId;
-        }
-
-        return InboxMessageKey.Create(tenantId, request.GetType(), clientKey, userId);
+        return string.IsNullOrWhiteSpace(metadata.UserId)
+            ? EncinaErrors.Create(
+                InboxErrorCodes.UserRequired, ErrorCategory.InvalidRequest,
+                "A user identity requires a user id to process an idempotent request")
+            : Right<EncinaError, string?>(metadata.UserId);
     }
 
     private async ValueTask<Either<EncinaError, TResponse>> ProcessCoreAsync<TResponse>(
