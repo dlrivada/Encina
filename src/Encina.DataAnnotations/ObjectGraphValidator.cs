@@ -20,10 +20,15 @@ internal sealed class ObjectGraphValidator
     /// </summary>
     internal const int MaxDepth = 32;
 
+    /// <summary>The most errors that are listed; one more entry says that the limit was reached.</summary>
+    private const int MaxErrors = 100;
+
     private readonly IDictionary<object, object?> _items;
     private readonly HashSet<object> _visited = new(ReferenceEqualityComparer.Instance);
     private readonly List<ValidationError> _errors = [];
-    private bool _depthReported;
+
+    // Set once a limit is reached: the result is already a failure, so the walk ends.
+    private bool _stopped;
 
     public ObjectGraphValidator(IDictionary<object, object?> items) => _items = items;
 
@@ -36,9 +41,9 @@ internal sealed class ObjectGraphValidator
 
     private void Visit(object? value, string path, int depth)
     {
-        // Past the depth limit the result is already a failure, so the walk ends. Going on could
-        // take exponential time on getters that return a new instance on every read.
-        if (_depthReported || value is null || IsLeaf(value.GetType()))
+        // Going on past a limit could take exponential time on getters that return a new
+        // instance on every read.
+        if (_stopped || value is null || IsLeaf(value.GetType()))
         {
             return;
         }
@@ -55,26 +60,31 @@ internal sealed class ObjectGraphValidator
 
     private void Inspect(object value, string path, int depth)
     {
-        var type = value.GetType();
+        // A pair, a union or a lazy value adds no path segment: its content is what is validated.
+        if (WrappedContent.TryUnwrap(value, out var content))
+        {
+            Visit(content, path, depth + 1);
+            return;
+        }
 
-        if (depth == 0 || IsInspectedAsObject(type))
+        if (depth == 0 || IsInspectedAsObject(value.GetType()))
         {
             ValidateObject(value, path, depth);
         }
 
-        // Elements that cannot carry rules, such as the bytes of a file, are not enumerated.
-        if (ElementsOf(value) is { } elements && !HasLeafElements(type))
+        if (ElementsOf(value) is { } elements)
         {
             VisitElements(elements, path, depth);
         }
     }
 
     // The items of a tuple are its elements; LanguageExt maps enumerate their entries as tuples.
+    // Elements that cannot carry rules, such as the bytes of a file, are not enumerated.
     private static IEnumerable? ElementsOf(object value) => value switch
     {
         ITuple tuple => Enumerable.Range(0, tuple.Length).Select(i => tuple[i]),
-        IEnumerable enumerable => enumerable,
-        _ => null
+        IEnumerable enumerable => HasLeafElements(value.GetType()) ? null : enumerable,
+        _ => WrappedContent.ItemsOfMemory(value, IsLeafElement)
     };
 
     // Framework types are not inspected as objects. Neither are LanguageExt and Newtonsoft
@@ -93,14 +103,10 @@ internal sealed class ObjectGraphValidator
         return elements.Length > 0 && Array.TrueForAll(elements, IsLeafElement);
     }
 
-    // A key/value pair is not a leaf: a list of pairs carries the values of a dictionary.
+    // Nullable is removed first, so that an optional pair is still seen as a pair.
     private static bool IsLeafElement(Type element) =>
         element == typeof(string)
-        || (element.IsValueType && !IsPair(element) && IsLeaf(Nullable.GetUnderlyingType(element) ?? element));
-
-    private static bool IsPair(Type type) =>
-        type == typeof(DictionaryEntry)
-        || (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(KeyValuePair<,>));
+        || (element.IsValueType && IsLeaf(Nullable.GetUnderlyingType(element) ?? element));
 
     private void ValidateObject(object instance, string path, int depth)
     {
@@ -145,9 +151,35 @@ internal sealed class ObjectGraphValidator
         Dictionary<PropertyInfo, object?> values,
         string path)
     {
+        // Constructor-parameter rules come first: IValidatableObject.Validate, which
+        // TryValidateObject calls, must only run on an object whose attribute rules all pass.
+        var parameterFailures = CheckParameterRules(instance, shape, values);
         var results = new List<AnnotationResult>();
-        Validator.TryValidateObject(instance, CreateContext(instance), results, validateAllProperties: true);
+
+        if (parameterFailures.Count == 0)
+        {
+            Validator.TryValidateObject(instance, CreateContext(instance), results, validateAllProperties: true);
+        }
+        else
+        {
+            CheckDeclaredRules(instance, values, results);
+        }
+
         AddErrors(results, path, fallbackMember: null);
+
+        foreach (var (member, result) in parameterFailures)
+        {
+            AddErrors([result], path, member);
+        }
+    }
+
+    private List<(string Member, AnnotationResult Result)> CheckParameterRules(
+        object instance,
+        TypeShape shape,
+        Dictionary<PropertyInfo, object?> values)
+    {
+        var failures = new List<(string, AnnotationResult)>();
+        var results = new List<AnnotationResult>();
 
         foreach (var (property, attributes) in shape.ParameterRules)
         {
@@ -155,7 +187,29 @@ internal sealed class ObjectGraphValidator
             context.MemberName = property.Name;
             results.Clear();
             Validator.TryValidateValue(values[property]!, context, results, attributes);
-            AddErrors(results, path, property.Name);
+            failures.AddRange(results.Select(result => (property.Name, result)));
+        }
+
+        return failures;
+    }
+
+    // The property and type attributes, in the order of Validator, without IValidatableObject.
+    private void CheckDeclaredRules(
+        object instance,
+        Dictionary<PropertyInfo, object?> values,
+        List<AnnotationResult> results)
+    {
+        foreach (var (property, value) in values)
+        {
+            var context = CreateContext(instance);
+            context.MemberName = property.Name;
+            Validator.TryValidateProperty(value, context, results);
+        }
+
+        if (results.Count == 0)
+        {
+            var typeRules = instance.GetType().GetCustomAttributes<ValidationAttribute>(inherit: true);
+            Validator.TryValidateValue(instance, CreateContext(instance), results, typeRules);
         }
     }
 
@@ -163,10 +217,10 @@ internal sealed class ObjectGraphValidator
     {
         var elements = ReadElements(enumerable, path);
 
-        for (var index = 0; index < elements.Count; index++)
+        for (var index = 0; index < elements.Count && !_stopped; index++)
         {
             // The position identifies the element; a dictionary key is received data.
-            Visit(ValueOf(elements[index]), $"{path}[{index}]", depth + 1);
+            Visit(elements[index], $"{path}[{index}]", depth + 1);
         }
     }
 
@@ -190,16 +244,6 @@ internal sealed class ObjectGraphValidator
         return elements;
     }
 
-    // A dictionary that is only read-only enumerates its entries as key/value pairs.
-    private static object? ValueOf(object? item)
-    {
-        var type = item?.GetType();
-
-        return type is not null && type != typeof(DictionaryEntry) && IsPair(type)
-            ? type.GetProperty(nameof(KeyValuePair<int, int>.Value))!.GetValue(item)
-            : item;
-    }
-
     private ValidationContext CreateContext(object instance) => new(instance, serviceProvider: null, _items);
 
     private void AddErrors(List<AnnotationResult> results, string path, string? fallbackMember)
@@ -208,22 +252,32 @@ internal sealed class ObjectGraphValidator
         {
             var member = result.MemberNames.FirstOrDefault() ?? fallbackMember;
             var propertyName = member is null ? NullIfEmpty(path) : Combine(path, member);
-            _errors.Add(new ValidationError(propertyName, result.ErrorMessage ?? "Validation error"));
+            AddError(new ValidationError(propertyName, result.ErrorMessage ?? "Validation error"));
+        }
+    }
+
+    private void AddError(ValidationError error)
+    {
+        if (_errors.Count < MaxErrors)
+        {
+            _errors.Add(error);
+        }
+        else if (_errors.Count == MaxErrors)
+        {
+            _stopped = true;
+            _errors.Add(new ValidationError(
+                null,
+                $"The limit of {MaxErrors} validation errors was reached; the rest is not listed."));
         }
     }
 
     private void ReportUnreadable(string path) =>
-        _errors.Add(new ValidationError(NullIfEmpty(path), "The value could not be read, so it was not validated."));
+        AddError(new ValidationError(NullIfEmpty(path), "The value could not be read, so it was not validated."));
 
     private void ReportDepth(string path)
     {
-        if (_depthReported)
-        {
-            return;
-        }
-
-        _depthReported = true;
-        _errors.Add(new ValidationError(path, $"The validation depth limit of {MaxDepth} levels was reached."));
+        _stopped = true;
+        AddError(new ValidationError(path, $"The validation depth limit of {MaxDepth} levels was reached."));
     }
 
     private static bool IsLeaf(Type type) =>
@@ -232,7 +286,8 @@ internal sealed class ObjectGraphValidator
         || type == typeof(string)
         || (IsFrameworkType(type)
             && !typeof(IEnumerable).IsAssignableFrom(type)
-            && !typeof(ITuple).IsAssignableFrom(type));
+            && !typeof(ITuple).IsAssignableFrom(type)
+            && !WrappedContent.IsWrapper(type));
 
     private static bool IsFrameworkType(Type type)
     {

@@ -21,8 +21,9 @@ internal sealed class TypeShape
     public PropertyInfo[] Properties { get; }
 
     /// <summary>
-    /// Gets the validation attributes declared on public constructor parameters, keyed by the
-    /// property of the same name. A positional record declares its attributes this way.
+    /// Gets the validation attributes declared on constructor parameters, keyed by the property
+    /// of the same name. A positional record declares its attributes this way. The public
+    /// constructors of the type and the public and protected ones of its base types are read.
     /// </summary>
     public IReadOnlyList<(PropertyInfo Property, ValidationAttribute[] Attributes)> ParameterRules { get; }
 
@@ -37,20 +38,42 @@ internal sealed class TypeShape
 
     private static List<(PropertyInfo, ValidationAttribute[])> FindParameterRules(Type type, PropertyInfo[] properties)
     {
-        var rules = new List<(PropertyInfo, ValidationAttribute[])>();
+        var rules = new List<(PropertyInfo Property, ValidationAttribute Attribute)>();
 
-        foreach (var parameter in type.GetConstructors().SelectMany(c => c.GetParameters()))
+        foreach (var parameter in Constructors(type).SelectMany(c => c.GetParameters()))
         {
             var attributes = parameter.GetCustomAttributes<ValidationAttribute>(inherit: true).ToArray();
             var property = attributes.Length == 0 ? null : FindProperty(properties, parameter.Name);
 
             if (property is not null)
             {
-                rules.Add((property, attributes));
+                rules.AddRange(attributes.Select(attribute => (property, attribute)));
             }
         }
 
-        return rules;
+        // A derived type may declare the same rule again on the parameter it passes down.
+        return [.. rules
+            .GroupBy(rule => rule.Property, rule => rule.Attribute)
+            .Select(group => (group.Key, group.Distinct().ToArray()))];
+    }
+
+    private static IEnumerable<ConstructorInfo> Constructors(Type type)
+    {
+        foreach (var constructor in type.GetConstructors())
+        {
+            yield return constructor;
+        }
+
+        const BindingFlags AnyInstance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+        for (var baseType = type.BaseType; baseType is not null && baseType != typeof(object); baseType = baseType.BaseType)
+        {
+            foreach (var constructor in baseType.GetConstructors(AnyInstance)
+                .Where(c => c.IsPublic || c.IsFamily || c.IsFamilyOrAssembly))
+            {
+                yield return constructor;
+            }
+        }
     }
 
     // An exact name wins; otherwise a camel-case parameter matches its Pascal-case property.
