@@ -1,6 +1,5 @@
 #pragma warning disable CA2012 // Use ValueTasks correctly
 
-using Encina.Caching;
 using Encina.Compliance.BreachNotification.Abstractions;
 using Encina.Compliance.BreachNotification.Aggregates;
 using Encina.Compliance.BreachNotification.Model;
@@ -26,7 +25,6 @@ public sealed class DefaultBreachNotificationServiceExtendedTests
 {
     private readonly IAggregateRepository<BreachAggregate> _repository;
     private readonly IReadModelRepository<BreachReadModel> _readModelRepository;
-    private readonly ICacheProvider _cache;
     private readonly FakeTimeProvider _timeProvider;
     private readonly ILogger<DefaultBreachNotificationService> _logger;
     private readonly DefaultBreachNotificationService _sut;
@@ -35,14 +33,12 @@ public sealed class DefaultBreachNotificationServiceExtendedTests
     {
         _repository = Substitute.For<IAggregateRepository<BreachAggregate>>();
         _readModelRepository = Substitute.For<IReadModelRepository<BreachReadModel>>();
-        _cache = Substitute.For<ICacheProvider>();
         _timeProvider = new FakeTimeProvider(new DateTimeOffset(2026, 3, 16, 12, 0, 0, TimeSpan.Zero));
         _logger = NullLogger<DefaultBreachNotificationService>.Instance;
 
         _sut = new DefaultBreachNotificationService(
             _repository,
             _readModelRepository,
-            _cache,
             _timeProvider,
             _logger);
     }

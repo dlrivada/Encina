@@ -1,4 +1,3 @@
-using Encina.Caching;
 using Encina.Compliance.BreachNotification;
 using Encina.Compliance.BreachNotification.Abstractions;
 using Encina.Compliance.BreachNotification.Aggregates;
@@ -24,7 +23,6 @@ public sealed class DefaultBreachNotificationServiceTests
 {
     private readonly IAggregateRepository<BreachAggregate> _repository;
     private readonly IReadModelRepository<BreachReadModel> _readModelRepository;
-    private readonly ICacheProvider _cache;
     private readonly FakeTimeProvider _timeProvider;
     private readonly ILogger<DefaultBreachNotificationService> _logger;
     private readonly DefaultBreachNotificationService _sut;
@@ -33,14 +31,12 @@ public sealed class DefaultBreachNotificationServiceTests
     {
         _repository = Substitute.For<IAggregateRepository<BreachAggregate>>();
         _readModelRepository = Substitute.For<IReadModelRepository<BreachReadModel>>();
-        _cache = Substitute.For<ICacheProvider>();
         _timeProvider = new FakeTimeProvider(new DateTimeOffset(2026, 3, 16, 12, 0, 0, TimeSpan.Zero));
         _logger = NullLogger<DefaultBreachNotificationService>.Instance;
 
         _sut = new DefaultBreachNotificationService(
             _repository,
             _readModelRepository,
-            _cache,
             _timeProvider,
             _logger);
     }
@@ -226,7 +222,7 @@ public sealed class DefaultBreachNotificationServiceTests
 
     [Theory]
     [MemberData(nameof(Commands))]
-    public async Task Command_Accepted_SavesAndInvalidatesCache(string command)
+    public async Task Command_Accepted_Saves(string command)
     {
         var breachId = Guid.NewGuid();
         _repository
@@ -240,7 +236,6 @@ public sealed class DefaultBreachNotificationServiceTests
 
         result.IsRight.ShouldBeTrue();
         await _repository.Received(1).SaveAsync(Arg.Any<BreachAggregate>(), Arg.Any<CancellationToken>());
-        await _cache.Received(1).RemoveAsync($"breach:{breachId}", Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -260,7 +255,6 @@ public sealed class DefaultBreachNotificationServiceTests
 
         var error = result.Match(_ => throw new ShouldAssertException("Expected Left"), e => e);
         error.ShouldBe(storeError);
-        await _cache.DidNotReceive().RemoveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     private static void ShouldBeServiceError(Either<EncinaError, Unit> result)
@@ -301,56 +295,24 @@ public sealed class DefaultBreachNotificationServiceTests
     #endregion
 
     // ========================================================================
-    // GetBreachAsync tests (cache-aside pattern)
+    // GetBreachAsync tests
     // ========================================================================
 
     #region GetBreachAsync
 
     [Fact]
-    public async Task GetBreachAsync_CacheHit_ReturnsCachedValue()
-    {
-        var breachId = Guid.NewGuid();
-        var cachedModel = CreateBreachReadModel(breachId);
-
-        _cache
-            .GetAsync<BreachReadModel>($"breach:{breachId}", Arg.Any<CancellationToken>())
-            .Returns(cachedModel);
-
-        var result = await _sut.GetBreachAsync(breachId);
-
-        result.IsRight.ShouldBeTrue();
-        result.Match(model => model.Id.ShouldBe(breachId), _ => { });
-
-        // Should NOT call the read model repository when cache hit
-        await _readModelRepository
-            .DidNotReceive()
-            .GetByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task GetBreachAsync_CacheMiss_FallsBackToRepository()
+    public async Task GetBreachAsync_Found_ReturnsReadModel()
     {
         var breachId = Guid.NewGuid();
         var readModel = CreateBreachReadModel(breachId);
 
-        _cache
-            .GetAsync<BreachReadModel>($"breach:{breachId}", Arg.Any<CancellationToken>())
-            .Returns((BreachReadModel?)null);
         _readModelRepository
             .GetByIdAsync(breachId, Arg.Any<CancellationToken>())
             .Returns(Right<EncinaError, BreachReadModel>(readModel));
 
         var result = await _sut.GetBreachAsync(breachId);
 
-        result.IsRight.ShouldBeTrue();
-        result.Match(model => model.Id.ShouldBe(breachId), _ => { });
-
-        // Should cache the result
-        await _cache.Received(1).SetAsync(
-            $"breach:{breachId}",
-            readModel,
-            Arg.Any<TimeSpan?>(),
-            Arg.Any<CancellationToken>());
+        result.Match(m => m, _ => throw new ShouldAssertException("Expected Right")).ShouldBeSameAs(readModel);
     }
 
     [Fact]
@@ -358,9 +320,6 @@ public sealed class DefaultBreachNotificationServiceTests
     {
         var breachId = Guid.NewGuid();
 
-        _cache
-            .GetAsync<BreachReadModel>($"breach:{breachId}", Arg.Any<CancellationToken>())
-            .Returns((BreachReadModel?)null);
         _readModelRepository
             .GetByIdAsync(breachId, Arg.Any<CancellationToken>())
             .Returns(Left<EncinaError, BreachReadModel>(EncinaError.New("not found")));
@@ -372,25 +331,10 @@ public sealed class DefaultBreachNotificationServiceTests
     }
 
     [Fact]
-    public async Task GetBreachAsync_AfterCloseWithFailingCacheRemoval_ReturnsClosedState()
+    public async Task GetBreachAsync_AfterClose_ReturnsClosedState()
     {
-        // Regression for #5413: a cache that keeps its entries and cannot remove them.
+        // Regression for #5413: a read after a command reflects the read model, never an earlier copy.
         var breachId = Guid.NewGuid();
-        var entries = new Dictionary<string, BreachReadModel>(StringComparer.Ordinal);
-        _cache
-            .GetAsync<BreachReadModel>(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(call => Task.FromResult(entries.GetValueOrDefault(call.ArgAt<string>(0))));
-        _cache
-            .SetAsync(Arg.Any<string>(), Arg.Any<BreachReadModel>(), Arg.Any<TimeSpan?>(), Arg.Any<CancellationToken>())
-            .Returns(call =>
-            {
-                entries[call.ArgAt<string>(0)] = call.ArgAt<BreachReadModel>(1);
-                return Task.CompletedTask;
-            });
-        _cache
-            .RemoveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException(new InvalidOperationException("cache unavailable")));
-
         var status = BreachStatus.Detected;
         _readModelRepository
             .GetByIdAsync(breachId, Arg.Any<CancellationToken>())

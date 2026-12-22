@@ -1,4 +1,3 @@
-using Encina.Caching;
 using Encina.Compliance.BreachNotification.Aggregates;
 using Encina.Compliance.BreachNotification.ReadModels;
 using Encina.Compliance.BreachNotification.Services;
@@ -20,7 +19,6 @@ public sealed class DefaultBreachNotificationServiceGuardTests
     private readonly IReadModelRepository<BreachReadModel> _readModelRepository =
         Substitute.For<IReadModelRepository<BreachReadModel>>();
 
-    private readonly ICacheProvider _cache = Substitute.For<ICacheProvider>();
     private readonly TimeProvider _timeProvider = TimeProvider.System;
 
     private readonly ILogger<DefaultBreachNotificationService> _logger =
@@ -37,7 +35,6 @@ public sealed class DefaultBreachNotificationServiceGuardTests
         var act = () => new DefaultBreachNotificationService(
             null!,
             _readModelRepository,
-            _cache,
             _timeProvider,
             _logger);
 
@@ -53,27 +50,10 @@ public sealed class DefaultBreachNotificationServiceGuardTests
         var act = () => new DefaultBreachNotificationService(
             _repository,
             null!,
-            _cache,
             _timeProvider,
             _logger);
 
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("readModelRepository");
-    }
-
-    /// <summary>
-    /// Verifies that the constructor throws ArgumentNullException when cache is null.
-    /// </summary>
-    [Fact]
-    public void Constructor_NullCache_ThrowsArgumentNullException()
-    {
-        var act = () => new DefaultBreachNotificationService(
-            _repository,
-            _readModelRepository,
-            null!,
-            _timeProvider,
-            _logger);
-
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("cache");
     }
 
     /// <summary>
@@ -85,7 +65,6 @@ public sealed class DefaultBreachNotificationServiceGuardTests
         var act = () => new DefaultBreachNotificationService(
             _repository,
             _readModelRepository,
-            _cache,
             null!,
             _logger);
 
@@ -101,7 +80,6 @@ public sealed class DefaultBreachNotificationServiceGuardTests
         var act = () => new DefaultBreachNotificationService(
             _repository,
             _readModelRepository,
-            _cache,
             _timeProvider,
             null!);
 

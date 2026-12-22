@@ -1,4 +1,3 @@
-using Encina.Caching;
 using Encina.Compliance.BreachNotification.Abstractions;
 using Encina.Compliance.BreachNotification.Aggregates;
 using Encina.Compliance.BreachNotification.Diagnostics;
@@ -24,17 +23,14 @@ namespace Encina.Compliance.BreachNotification.Services;
 /// (command side), while read operations use the projected read model (query side).
 /// </para>
 /// <para>
-/// Cache key pattern: <c>"breach:{id}"</c> for individual breach lookup by ID.
-/// Cache invalidation is fire-and-forget — cache misses are acceptable.
+/// Queries are never cached: every read goes to the read model, so no command can leave a stale
+/// breach state behind.
 /// </para>
 /// </remarks>
 internal sealed class DefaultBreachNotificationService : IBreachNotificationService
 {
-    private static readonly TimeSpan DefaultCacheTtl = TimeSpan.FromMinutes(5);
-
     private readonly IAggregateRepository<BreachAggregate> _repository;
     private readonly IReadModelRepository<BreachReadModel> _readModelRepository;
-    private readonly ICacheProvider _cache;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<DefaultBreachNotificationService> _logger;
 
@@ -43,25 +39,21 @@ internal sealed class DefaultBreachNotificationService : IBreachNotificationServ
     /// </summary>
     /// <param name="repository">The aggregate repository for breach aggregates.</param>
     /// <param name="readModelRepository">The read model repository for breach projections.</param>
-    /// <param name="cache">The cache provider for read model caching.</param>
     /// <param name="timeProvider">The time provider for UTC timestamps.</param>
     /// <param name="logger">The logger instance.</param>
     public DefaultBreachNotificationService(
         IAggregateRepository<BreachAggregate> repository,
         IReadModelRepository<BreachReadModel> readModelRepository,
-        ICacheProvider cache,
         TimeProvider timeProvider,
         ILogger<DefaultBreachNotificationService> logger)
     {
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(readModelRepository);
-        ArgumentNullException.ThrowIfNull(cache);
         ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentNullException.ThrowIfNull(logger);
 
         _repository = repository;
         _readModelRepository = readModelRepository;
-        _cache = cache;
         _timeProvider = timeProvider;
         _logger = logger;
     }
@@ -148,7 +140,6 @@ internal sealed class DefaultBreachNotificationService : IBreachNotificationServ
                         {
                             _logger.BreachAssessedService(breachId.ToString(), updatedSeverity.ToString());
                             BreachNotificationDiagnostics.BreachesAssessedTotal.Add(1);
-                            InvalidateCache(breachId);
                             return Unit.Default;
                         },
                         Left: error => error);
@@ -195,7 +186,6 @@ internal sealed class DefaultBreachNotificationService : IBreachNotificationServ
                         {
                             _logger.BreachReportedToDPAService(breachId.ToString(), authorityName);
                             BreachNotificationDiagnostics.AuthorityNotificationsTotal.Add(1);
-                            InvalidateCache(breachId);
                             return Unit.Default;
                         },
                         Left: error => error);
@@ -242,7 +232,6 @@ internal sealed class DefaultBreachNotificationService : IBreachNotificationServ
                         {
                             _logger.BreachSubjectsNotifiedService(breachId.ToString(), subjectCount);
                             BreachNotificationDiagnostics.SubjectNotificationsTotal.Add(1);
-                            InvalidateCache(breachId);
                             return Unit.Default;
                         },
                         Left: error => error);
@@ -287,7 +276,6 @@ internal sealed class DefaultBreachNotificationService : IBreachNotificationServ
                         {
                             _logger.BreachPhasedReportAddedService(breachId.ToString());
                             BreachNotificationDiagnostics.PhasedReportsTotal.Add(1);
-                            InvalidateCache(breachId);
                             return Unit.Default;
                         },
                         Left: error => error);
@@ -332,7 +320,6 @@ internal sealed class DefaultBreachNotificationService : IBreachNotificationServ
                         {
                             _logger.BreachContainedService(breachId.ToString());
                             BreachNotificationDiagnostics.BreachesResolvedTotal.Add(1);
-                            InvalidateCache(breachId);
                             return Unit.Default;
                         },
                         Left: error => error);
@@ -377,7 +364,6 @@ internal sealed class DefaultBreachNotificationService : IBreachNotificationServ
                         {
                             _logger.BreachClosedService(breachId.ToString());
                             BreachNotificationDiagnostics.BreachesClosedTotal.Add(1);
-                            InvalidateCache(breachId);
                             return Unit.Default;
                         },
                         Left: error => error);
@@ -402,25 +388,12 @@ internal sealed class DefaultBreachNotificationService : IBreachNotificationServ
     {
         _logger.LogDebug("Getting breach '{BreachId}'", breachId);
 
-        var cacheKey = $"breach:{breachId}";
-
         try
         {
-            var cached = await _cache.GetAsync<BreachReadModel>(cacheKey, cancellationToken);
-            if (cached is not null)
-            {
-                _logger.BreachCacheHit(cacheKey);
-                return cached;
-            }
-
             var result = await _readModelRepository.GetByIdAsync(breachId, cancellationToken);
 
-            return await result.MatchAsync<Either<EncinaError, BreachReadModel>>(
-                RightAsync: async readModel =>
-                {
-                    await _cache.SetAsync(cacheKey, readModel, DefaultCacheTtl, cancellationToken);
-                    return readModel;
-                },
+            return result.Match<Either<EncinaError, BreachReadModel>>(
+                Right: readModel => readModel,
                 Left: _ => BreachNotificationErrors.NotFound(breachId.ToString()));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -529,11 +502,5 @@ internal sealed class DefaultBreachNotificationService : IBreachNotificationServ
             _logger.BreachInvalidStateTransition(breachId.ToString(), operation, ex.ForLogging());
             return BreachNotificationErrors.InvalidStateTransition(breachId, operation);
         }
-    }
-
-    private void InvalidateCache(Guid breachId)
-    {
-        // Fire-and-forget cache invalidation — cache misses are acceptable
-        _ = _cache.RemoveAsync($"breach:{breachId}", CancellationToken.None);
     }
 }
