@@ -106,23 +106,26 @@ internal sealed class DefaultPrivacyByDesignValidator : IPrivacyByDesignValidato
             var purposeCheck = await CheckDeclaredPurposeAsync(
                 request, moduleId, violations, requestTypeName, cancellationToken).ConfigureAwait(false);
 
-            if (purposeCheck.IsLeft)
-            {
-                return (EncinaError)purposeCheck;
-            }
-
-            var purposeValidation = ((Option<PurposeValidationResult>)purposeCheck)
-                .IfNoneUnsafe((PurposeValidationResult?)null);
-
-            // Step 3: Default privacy checks.
+            // Step 3: Default privacy checks. They run even when the purpose check failed, so every
+            // violation is collected and a failing defaults inspection is still logged.
             var defaultsResult = await _analyzer.InspectDefaultsAsync(request, cancellationToken).ConfigureAwait(false);
 
             var defaults = CollectDefaultViolations(defaultsResult, violations, requestTypeName);
+
+            if (purposeCheck.IsLeft)
+            {
+                // The validation fails closed, but the violations collected so far are kept in the log.
+                _logger.PbDValidationCompleted(requestTypeName, false, violations.Count, moduleId);
+                return (EncinaError)purposeCheck;
+            }
 
             if (defaults.IsLeft)
             {
                 return (EncinaError)defaults;
             }
+
+            var purposeValidation = ((Option<PurposeValidationResult>)purposeCheck)
+                .IfNoneUnsafe((PurposeValidationResult?)null);
 
             var result = new PrivacyValidationResult
             {
@@ -229,9 +232,9 @@ internal sealed class DefaultPrivacyByDesignValidator : IPrivacyByDesignValidato
     // allows attribute-only validation. Both outcomes are logged by error code, never by purpose text.
     private EncinaError? DenyUnregisteredPurpose(Type requestType, string purpose, string? moduleId)
     {
-        var notFound = PrivacyByDesignErrors.PurposeNotFound(purpose, moduleId);
+        var notRegistered = PrivacyByDesignErrors.PurposeNotRegistered(purpose, moduleId);
         var requestTypeName = requestType.FullName ?? requestType.Name;
-        var code = notFound.GetCode().IfNone("encina.unknown");
+        var code = notRegistered.GetCode().IfNone("encina.unknown");
 
         if (_allowAttributeFallback)
         {
@@ -240,7 +243,7 @@ internal sealed class DefaultPrivacyByDesignValidator : IPrivacyByDesignValidato
         }
 
         _logger.PbDPurposeNotRegistered(requestTypeName, code);
-        return notFound;
+        return notRegistered;
     }
 
     // Runs purpose limitation when the request type declares a purpose; None when it declares none.
