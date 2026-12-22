@@ -662,7 +662,7 @@ static List<TargetFinding> FindDropouts(Dictionary<TestType, Dictionary<string, 
         if (coverable < DropoutMinCoverableLines || covered * 100.0 / coverable >= DropoutMinCoveredPercent) continue;
         var name = flag.ToString().ToLowerInvariant();
         findings.Add(new TargetFinding("probable-dropout", name,
-            $"{covered} of {coverable} lines covered ({covered * 100.0 / coverable:0.00}%), below {DropoutMinCoveredPercent.ToString("0.0", CultureInfo.InvariantCulture)}% of the coverable lines: the hit data was probably lost although the tests passed; rerun this flag on its own with the Include setting of docs/testing/coverage-measurement-methodology.md"));
+            $"{covered} of {coverable} lines covered ({(covered * 100.0 / coverable).ToString("0.00", CultureInfo.InvariantCulture)}%), below {DropoutMinCoveredPercent.ToString("0.0", CultureInfo.InvariantCulture)}% of the coverable lines: the hit data was probably lost although the tests passed; rerun this flag on its own with the Include setting of docs/testing/coverage-measurement-methodology.md"));
     }
     return findings;
 }
