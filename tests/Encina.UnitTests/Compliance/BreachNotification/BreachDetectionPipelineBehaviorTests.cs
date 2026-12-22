@@ -756,6 +756,68 @@ public class BreachDetectionPipelineBehaviorTests
 
     #endregion
 
+    #region Tenant Recording (#5302)
+
+    [Fact]
+    public async Task Handle_BreachDetected_RecordsBreachWithTenantOfContext()
+    {
+        // Arrange
+        SetupDetectorReturnsBreaches(CreatePotentialBreach("TestRule"));
+        var behavior = CreateMonitoredBehavior();
+        var context = RequestContext.CreateForTest().WithTenantId("tenant-a");
+
+        // Act
+        await behavior.Handle(
+            new SampleBreachMonitoredRequest("user-1"), context, Next(Unit.Default), CancellationToken.None);
+
+        // Assert
+        await _breachService.Received(1).RecordBreachAsync(
+            Arg.Any<string>(), Arg.Any<BreachSeverity>(), Arg.Any<string>(),
+            Arg.Any<int>(), Arg.Any<string>(), Arg.Any<string?>(),
+            "tenant-a", Arg.Any<string?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_BreachDetected_EmptyTenant_RecordsBreachWithNullTenant()
+    {
+        // Arrange
+        SetupDetectorReturnsBreaches(CreatePotentialBreach("TestRule"));
+        var behavior = CreateMonitoredBehavior();
+        var context = RequestContext.CreateForTest().WithTenantId(string.Empty);
+
+        // Act
+        await behavior.Handle(
+            new SampleBreachMonitoredRequest("user-1"), context, Next(Unit.Default), CancellationToken.None);
+
+        // Assert
+        await _breachService.Received(1).RecordBreachAsync(
+            Arg.Any<string>(), Arg.Any<BreachSeverity>(), Arg.Any<string>(),
+            Arg.Any<int>(), Arg.Any<string>(), Arg.Any<string?>(),
+            Arg.Is<string?>(t => t == null), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_BreachDetected_NoTenant_StillRecordsBreachWithNullTenant()
+    {
+        // Arrange
+        SetupDetectorReturnsBreaches(CreatePotentialBreach("TestRule"));
+        var behavior = CreateMonitoredBehavior();
+
+        // Act
+        var result = await behavior.Handle(
+            new SampleBreachMonitoredRequest("user-1"), RequestContext.CreateForTest(),
+            Next(Unit.Default), CancellationToken.None);
+
+        // Assert
+        result.IsRight.ShouldBeTrue();
+        await _breachService.Received(1).RecordBreachAsync(
+            Arg.Any<string>(), Arg.Any<BreachSeverity>(), Arg.Any<string>(),
+            Arg.Any<int>(), Arg.Any<string>(), Arg.Any<string?>(),
+            Arg.Is<string?>(t => t == null), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+    }
+
+    #endregion
+
     #region Helpers
 
     private static RequestHandlerCallback<Unit> Next(Unit value) =>

@@ -5,6 +5,7 @@
   "targets": {
     "contract": 15,
     "guard": 20,
+    "integration": 67,
     "property": 15,
     "unit": 70
   },
@@ -72,7 +73,19 @@
         "contract"
       ],
       "defaultRule": "*PipelineBehavior.cs",
-      "reason": "Mediator pipeline with mockeable next delegate"
+      "reason": "Mediator pipeline with mockeable next delegate",
+      "targets": {
+        "unit": 100,
+        "guard": 17,
+        "contract": 33,
+        "integration": 67
+      },
+      "justifications": {
+        "unit": "Every branch of Handle, enforcement and recording, including the tenant of the request passed to RecordBreachAsync, is driven by the unit tests (measured 100%).",
+        "guard": "Guard tests reach the constructor null checks and the request null check; the rest of Handle needs a detector and a service that the guard tests do not set up (measured 17.5%).",
+        "contract": "Contract tests instantiate the behavior and check its pipeline contract on the passthrough and the detection paths (measured 33.3%).",
+        "integration": "The end-to-end tests on PostgreSQL through Marten drive the detection and recording path of the pipeline behavior (measured 67.5%)."
+      }
     },
     "BreachNotificationErrors.cs": {
       "defaultTests": [
