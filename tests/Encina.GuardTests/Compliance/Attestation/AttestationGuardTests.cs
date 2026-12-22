@@ -150,6 +150,28 @@ public sealed class AttestationGuardTests
     #region HttpAttestationProvider
 
     [Fact]
+    public async Task HttpProvider_VerifyWithoutVerifyEndpoint_FailsClosed()
+    {
+        var sut = new HttpAttestationProvider(
+            new HttpClient(),
+            new FakeTimeProvider(),
+            NullLogger<HttpAttestationProvider>.Instance,
+            Options.Create(new HttpAttestationOptions { AttestEndpointUrl = new Uri("https://example.com/attest") }));
+
+        var result = await sut.VerifyAsync(new AttestationReceipt
+        {
+            AttestationId = Guid.NewGuid(),
+            AuditRecordId = Guid.NewGuid(),
+            ContentHash = "hash",
+            Signature = "sig",
+            ProviderName = "Http",
+            AttestedAtUtc = DateTimeOffset.UnixEpoch
+        });
+
+        result.Match(v => v.IsValid, _ => true).ShouldBeFalse();
+    }
+
+    [Fact]
     public void HttpProvider_NullHttpClient_Throws()
     {
         var act = () => new HttpAttestationProvider(
