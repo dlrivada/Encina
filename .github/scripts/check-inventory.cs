@@ -204,9 +204,45 @@ static class Gaps
         var folder = kind == Benchmark ? "tests/Encina.BenchmarkTests/" : "tests/Encina.LoadTests/";
         return inventory.Justifications.Any(file =>
             file.Key.StartsWith(folder, StringComparison.Ordinal)
-            && Regex.IsMatch(file.Value, @"^##\s*Status:\s*Not Implemented\b", RegexOptions.Multiline)
-            && Regex.Match(file.Value, @"^##\s*Related Files\s*$(?<body>.*?)(?=^##\s|\z)", RegexOptions.Multiline | RegexOptions.Singleline)
-                .Groups["body"].Value.Contains($"src/{package}/", StringComparison.Ordinal));
+            && IsJustifiedText(StripFencedBlocks(file.Value), package));
+    }
+
+    static bool IsJustifiedText(string text, string package) =>
+        Regex.IsMatch(text, @"^##\s*Status:\s*Not Implemented\b", RegexOptions.Multiline)
+        && Regex.Match(text, @"^##\s*Related Files\s*$(?<body>.*?)(?=^##\s|\z)", RegexOptions.Multiline | RegexOptions.Singleline)
+            .Groups["body"].Value.Contains($"src/{package}/", StringComparison.Ordinal);
+
+    // Removes fenced code blocks (``` or ~~~, length >= 3, indented up to 3 spaces; the closing fence is the same
+    // character, at least as long, with nothing after it; an unclosed fence runs to the end) so that headings and
+    // paths in an example are never read as the real sections.
+    static string StripFencedBlocks(string text)
+    {
+        var kept = new List<string>();
+        char fenceChar = '\0';
+        var fenceLength = 0;
+        foreach (var line in text.Split('\n'))
+        {
+            var fence = Regex.Match(line.TrimEnd('\r'), @"^ {0,3}(?<run>`{3,}|~{3,})(?<rest>.*)$");
+            if (fenceLength == 0)
+            {
+                if (fence.Success && !(fence.Groups["run"].Value[0] == '`' && fence.Groups["rest"].Value.Contains('`')))
+                {
+                    fenceChar = fence.Groups["run"].Value[0];
+                    fenceLength = fence.Groups["run"].Length;
+                }
+                else
+                {
+                    kept.Add(line);
+                }
+            }
+            else if (fence.Success && fence.Groups["run"].Value[0] == fenceChar
+                && fence.Groups["run"].Length >= fenceLength && string.IsNullOrWhiteSpace(fence.Groups["rest"].Value))
+            {
+                fenceLength = 0;
+            }
+        }
+
+        return string.Join('\n', kept);
     }
 
     public static bool IsGap(Inventory inventory, ScanPackage package, string kind) =>
@@ -309,6 +345,30 @@ abstract class PresenceRule(string name, string kind, string what) : IRule
         yield return new("a package with a longer name is another package", gap with { Justifications = SelfTest.Justification(folder, "`src/Encina.A.Extra/`") }, "Encina.A");
         yield return new("a path outside Related Files closes nothing",
             gap with { Justifications = SelfTest.Justification(folder, "none\n\n## Notes\n`src/Encina.A/`") }, "Encina.A");
+        var real = "\n## Status: Not Implemented\n\n## Related Files\n\n- `src/Encina.A/`\n";
+        var example = "# T\n\n```markdown\n## Status: Not Implemented\n\n## Related Files\n\n- `src/Encina.A/`\n```\n";
+        yield return new("a fenced example naming the package closes nothing",
+            gap with { Justifications = new Dictionary<string, string> { [folder] = example } }, "Encina.A");
+        yield return new("a fenced example before the real section does not hide it",
+            gap with { Justifications = new Dictionary<string, string> { [folder] = example.Replace("src/Encina.A/", "src/Encina.B/") + real } });
+        yield return new("a fenced example before the real section closes no other package",
+            gap with { Justifications = new Dictionary<string, string> { [folder] = example + real.Replace("src/Encina.A/", "src/Encina.B/") } }, "Encina.A");
+        yield return new("a tilde fence indented three spaces hides its content",
+            gap with { Justifications = new Dictionary<string, string> { [folder] = "   ~~~\n## Status: Not Implemented\n## Related Files\n`src/Encina.A/`\n   ~~~\n" } }, "Encina.A");
+        yield return new("a shorter fence inside a longer one does not end it",
+            gap with { Justifications = new Dictionary<string, string> { [folder] = "````\n```\n## Status: Not Implemented\n## Related Files\n`src/Encina.A/`\n```\n````\n" } }, "Encina.A");
+        yield return new("a four-space indent is not a fence",
+            gap with { Justifications = new Dictionary<string, string> { [folder] = "    ```\n" + real } });
+        yield return new("a tilde line does not close a backtick fence",
+            gap with { Justifications = new Dictionary<string, string> { [folder] = "```\n~~~\n" + real + "```\n" } }, "Encina.A");
+        yield return new("a closer with trailing text does not close the fence",
+            gap with { Justifications = new Dictionary<string, string> { [folder] = "```\n``` x\n" + real + "```\n" } }, "Encina.A");
+        yield return new("a longer closer closes the fence, CRLF included",
+            gap with { Justifications = new Dictionary<string, string> { [folder] = ("```\n## Related Files\n`src/Encina.B/`\n`````\n" + real).Replace("\n", "\r\n") } });
+        yield return new("an unclosed fence hides the rest of the file",
+            gap with { Justifications = new Dictionary<string, string> { [folder] = "```\n" + real } }, "Encina.A");
+        yield return new("a fence after the real section does not close the section early",
+            gap with { Justifications = new Dictionary<string, string> { [folder] = "## Status: Not Implemented\n\n## Related Files\n\n```\n## Example\n```\n- `src/Encina.A/`\n" } });
         yield return new("an N/A package has no gap", gap with { Scan = SelfTest.Package("Encina.A", notApplicable: true) });
         yield return new("a project the scan does not list", SelfTest.Clean() with { Scan = new Dictionary<string, ScanPackage>() }, "Encina.A");
     }
