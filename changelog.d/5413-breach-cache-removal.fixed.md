@@ -1,0 +1,1 @@
+- Breach notification no longer caches the breach read model, so `GetBreachAsync` cannot return a state that a command has already changed; `ICacheProvider` is no longer required by the service, and the `breach.cache.hits.total` and `breach.cache.misses.total` counters, which were never incremented, are removed (#5413).

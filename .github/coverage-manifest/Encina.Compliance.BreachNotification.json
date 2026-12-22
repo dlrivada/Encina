@@ -186,7 +186,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 46,
+        "guard": 12
+      },
+      "justifications": {
+        "unit": "Unit tests run the service and pipeline paths, which initialize the meters and counters; the activity helpers and outcome recorders run only with an ActivitySource listener that they do not attach (measured 46.2%).",
+        "guard": "Guard tests call the three outcome recorders with a null activity, their valid no-listener case; no member of the file validates an argument (measured 12.5%)."
+      }
     },
     "Diagnostics/BreachNotificationLogMessages.cs": {
       "defaultTests": [],
@@ -388,11 +396,11 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "guard": 3,
-        "unit": 93
+        "unit": 96
       },
       "justifications": {
-        "guard": "Guard tests can only reach the constructor null guards: the command and query methods validate no argument themselves (the aggregate does), so the happy and error paths belong to unit tests (measured 3.9%).",
-        "unit": "Unit tests drive each of the six transitions against substituted repositories (success with cache invalidation, save Left, rejected command, and load and save exceptions) (measured 93%); uncovered are GetBreachesByTenantAsync, the service-error catches of RecordBreach and GetBreach, and query predicates that a substituted read-model repository never invokes."
+        "guard": "Guard tests can only reach the constructor null guards: the command and query methods validate no argument themselves (the aggregate does), so the happy and error paths belong to unit tests (measured 3.4%).",
+        "unit": "Unit tests drive each of the six transitions against substituted repositories (success, save Left, rejected command, and load and save exceptions), the reads and their service-error paths (measured 96.6%); uncovered are the service-error catch of RecordBreach and query predicates that a substituted read-model repository never invokes."
       }
     }
   }
