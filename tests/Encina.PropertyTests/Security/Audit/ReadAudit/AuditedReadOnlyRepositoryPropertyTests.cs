@@ -33,7 +33,7 @@ public sealed class AuditedReadOnlyRepositoryPropertyTests : PropertyTestBase
     #region Generators
 
     private static Gen<Scenario> ScenarioGen =>
-        from id in Gen.Fresh(Guid.NewGuid)
+        from id in ArbMap.Default.GeneratorFor<Guid>()
         from count in Gen.Choose(0, 6)
         from found in Gen.Elements(true, false)
         from page in Gen.Choose(1, 50)
@@ -337,7 +337,52 @@ public sealed class AuditedReadOnlyRepositoryPropertyTests : PropertyTestBase
 
     #endregion
 
+    #region P8 — a failing inner read reaches the caller and is not audited
+
+    [EncinaProperty]
+    public Property FailingInnerRead_PropagatesTheSameException_AndRecordsNothing()
+    {
+        var modeGen = Arb.From(Gen.Elements(InnerMode.Throws, InnerMode.ReturnsFaultedTask));
+
+        return Prop.ForAll(ScenarioArb, modeGen, (s, mode) =>
+        {
+            var h = new Harness(s, samplingRate: 1.0);
+            h.Inner.Mode = mode;
+            var sut = h.Create();
+
+            foreach (var call in h.Calls(sut))
+            {
+                Exception? caught = null;
+                try
+                {
+                    call.Invoke().GetAwaiter().GetResult();
+                }
+                catch (Exception ex)
+                {
+                    caught = ex;
+                }
+
+                if (!ReferenceEquals(caught, h.Inner.Failure))
+                {
+                    return false;
+                }
+            }
+
+            return h.Store.CallCount == 0;
+        });
+    }
+
+    #endregion
+
     #region Helpers
+
+    // Derived from the generated id so a replayed seed rebuilds the same entities; index 0 is the id itself.
+    private static Guid DeriveId(Guid seed, int index)
+    {
+        var bytes = seed.ToByteArray();
+        bytes[15] ^= (byte)index;
+        return new Guid(bytes);
+    }
 
     private static void RunAll(Harness h, AuditedReadOnlyRepository<AuditedEntity, Guid> sut) =>
         RunAll(h.Calls(sut));
@@ -374,6 +419,13 @@ public sealed class AuditedReadOnlyRepositoryPropertyTests : PropertyTestBase
         ReturnsLeft
     }
 
+    private enum InnerMode
+    {
+        Answers,
+        Throws,
+        ReturnsFaultedTask
+    }
+
     private sealed class Harness
     {
         public Harness(
@@ -389,7 +441,7 @@ public sealed class AuditedReadOnlyRepositoryPropertyTests : PropertyTestBase
             var entities = new List<AuditedEntity>();
             for (var i = 0; i < scenario.Count; i++)
             {
-                entities.Add(new AuditedEntity { Id = i == 0 ? scenario.Id : Guid.NewGuid() });
+                entities.Add(new AuditedEntity { Id = DeriveId(scenario.Id, i) });
             }
 
             AllItems = entities.AsReadOnly();
@@ -496,23 +548,27 @@ public sealed class AuditedReadOnlyRepositoryPropertyTests : PropertyTestBase
 
         public global::Encina.DomainModeling.PagedResult<AuditedEntity> Paged { get; }
 
+        public InnerMode Mode { get; set; }
+
+        public InvalidOperationException Failure { get; } = new("inner failure");
+
         public Task<Option<AuditedEntity>> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
-            Task.FromResult(ById);
+            Read(ById);
 
         public Task<IReadOnlyList<AuditedEntity>> GetAllAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(_all);
+            Read(_all);
 
         public Task<IReadOnlyList<AuditedEntity>> FindAsync(
             Specification<AuditedEntity> specification,
-            CancellationToken cancellationToken = default) => Task.FromResult(_all);
+            CancellationToken cancellationToken = default) => Read(_all);
 
         public Task<Option<AuditedEntity>> FindOneAsync(
             Specification<AuditedEntity> specification,
-            CancellationToken cancellationToken = default) => Task.FromResult(ById);
+            CancellationToken cancellationToken = default) => Read(ById);
 
         public Task<IReadOnlyList<AuditedEntity>> FindAsync(
             Expression<Func<AuditedEntity, bool>> predicate,
-            CancellationToken cancellationToken = default) => Task.FromResult(_all);
+            CancellationToken cancellationToken = default) => Read(_all);
 
         public Task<bool> AnyAsync(
             Specification<AuditedEntity> specification,
@@ -531,13 +587,20 @@ public sealed class AuditedReadOnlyRepositoryPropertyTests : PropertyTestBase
         public Task<global::Encina.DomainModeling.PagedResult<AuditedEntity>> GetPagedAsync(
             int pageNumber,
             int pageSize,
-            CancellationToken cancellationToken = default) => Task.FromResult(Paged);
+            CancellationToken cancellationToken = default) => Read(Paged);
 
         public Task<global::Encina.DomainModeling.PagedResult<AuditedEntity>> GetPagedAsync(
             Specification<AuditedEntity> specification,
             int pageNumber,
             int pageSize,
-            CancellationToken cancellationToken = default) => Task.FromResult(Paged);
+            CancellationToken cancellationToken = default) => Read(Paged);
+
+        private Task<T> Read<T>(T value) => Mode switch
+        {
+            InnerMode.Throws => throw Failure,
+            InnerMode.ReturnsFaultedTask => Task.FromException<T>(Failure),
+            _ => Task.FromResult(value)
+        };
     }
 
     private sealed class RecordingStore(StoreMode mode) : IReadAuditStore
