@@ -26,8 +26,9 @@ namespace Encina.Security.Audit;
 /// </para>
 /// <para>
 /// <b>Error Handling:</b>
-/// Exceptions during purge operations are logged but do not crash the service.
+/// Exceptions and errors during purge operations are logged but do not crash the service.
 /// The service continues running and will retry on the next scheduled interval.
+/// A purge interrupted by the host stopping is logged as cancelled, not as a failure.
 /// </para>
 /// <para>
 /// <b>Observability:</b>
