@@ -123,6 +123,13 @@ public sealed class OperationAuditRetentionService : BackgroundService
 
             var result = await auditStore.PurgeEntriesAsync(cutoffDate, cancellationToken).ConfigureAwait(false);
 
+            // A Left returned because the host is stopping is not a failure (ADR-052); a completed purge is still
+            // reported.
+            if (result.IsLeft)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
             result.Match(
                 Right: count =>
                 {
