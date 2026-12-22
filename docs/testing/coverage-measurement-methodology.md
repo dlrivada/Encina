@@ -420,6 +420,64 @@ Open the job summary or `report.json` and find the check that is above its ceili
 - **H2 forbidden:** move the content to the right place, or delete the file when the test type is now implemented. Never justify a unit, guard or contract gap.
 - **H3:** change the flagged contract test so that it instantiates and calls a real implementation, then regenerate the baseline with `--print-baseline` in the same pull request.
 
+### Inventory gate
+
+The inventory gate asks a closed-world question: does every package have the obligations it should, including the ones nothing else would notice are missing? `.github/scripts/check-inventory.cs` walks every `src/**/*.csproj` and checks each rule below ([#2896](https://github.com/dlrivada/Encina/issues/2896)). It does not measure line coverage: a package with no measured lines in the coverage report is a separate rule ([#2827](https://github.com/dlrivada/Encina/issues/2827)). Mutation scope is not part of this gate either; [ADR-056](../architecture/adr/056-mutation-testing-scope.md) decides it.
+
+| Rule | Finding |
+| --- | --- |
+| INV-1 | A project has no manifest in `.github/coverage-manifest/`. |
+| INV-2 | A manifest has no project (`defaults.json` is exempt). |
+| INV-3 | A folder `src/<dir>/` has tracked `.cs` files and no `.csproj` of its own. `check-src-projects.cs` ([#2838](https://github.com/dlrivada/Encina/issues/2838)) also guards against project-less folders, including untracked ones on disk. |
+| INV-4 | A package has a benchmark gap: no benchmark and no justification, and no baseline entry. |
+| INV-5 | A package has a load-test gap: no load test and no justification, and no baseline entry. |
+| INV-6 | A baseline entry names an unknown package or rule, is a duplicate, records a gap that is already resolved, or has no issue number. With `--base-ref`, an entry added since that commit is also a finding. |
+
+INV-4 and INV-5 also report a project that is missing from the scan output. The scan lists only folders with a `.csproj` directly under `src/<dir>/`, and names each one after its folder.
+
+Whether a package has a benchmark or a load test, or is not applicable (N/A), comes from the output of `.github/scripts/perf-coverage-scan.cs`, including its hard-coded N/A patterns. The gate has no heuristics of its own for this.
+
+#### Close a gap with a test
+
+Adding a test class is not always enough, because the scan detects tests only in these ways:
+
+| Gap | What the scan counts |
+| --- | --- |
+| Benchmark | A manifest in `.github/perf-manifest/` whose `project` value maps to the package, for example `Encina.Caching.Benchmarks` to `Encina.Caching`. Classes under `tests/Encina.BenchmarkTests` are not scanned. |
+| Load test | A `*ScenarioFactory.cs` or `*ScenarioRunner.cs` file under `tests/Encina.NBomber`, in an area folder that the script's `areaToPackages` map assigns to the package. |
+| Load test | A `*LoadTests.cs` file under `tests/Encina.LoadTests` whose name contains `GDPR` (every `Encina.Compliance.*` package), `Audit` (`Encina.Audit.Marten` and `Encina.Security.Audit`) or `Cdc` (every `Encina.Cdc*` package). |
+
+If your test matches none of these, the gap stays open until `perf-coverage-scan.cs` learns to detect it.
+
+#### Close a gap with a justification
+
+Where [AGENTS.md section 9](../../AGENTS.md) allows skipping the test, a justification file closes the gap only if all of these hold:
+
+- It is a `.md` file under `tests/Encina.BenchmarkTests` (for a benchmark gap) or `tests/Encina.LoadTests` (for a load-test gap).
+- It has the heading `## Status: Not Implemented`.
+- Its `## Related Files` section contains the literal path `src/<Package>/`. A wildcard closes nothing.
+- The `Status` and `Related Files` headings count only outside fenced code blocks (` ``` ` or `~~~` fences). An example inside a fence closes nothing, and a path inside a fence is ignored.
+
+#### The known-gaps baseline
+
+`.github/inventory/known-gaps.json` lists the benchmark and load-test gaps that are accepted for now. Each entry has a `package`, a `rule` (`benchmark` or `load`) and the `issue` that will close it. The list can only shrink, and it must be empty to release 1.0 (the maintainer's decision on [#2896](https://github.com/dlrivada/Encina/issues/2896)). The script prints the current count as `Known gaps: <n> (<b> benchmark, <l> load)`.
+
+#### CI step
+
+A step of the `coverage-citations` job in `.github/workflows/ci.yml` runs the gate. It passes `--base-ref` with the base commit of the pull request, so a pull request cannot add a baseline entry. A base commit without the baseline file is the first landing, and additions are not compared.
+
+#### Run it locally
+
+From the repository root, produce the scan first, then run the gate:
+
+```powershell
+dotnet run --file .github/scripts/perf-coverage-scan.cs -- --output artifacts/inventory/benchmark-coverage.json
+dotnet run --file .github/scripts/check-inventory.cs -- --scan artifacts/inventory/benchmark-coverage.json --known-gaps .github/inventory/known-gaps.json
+dotnet run --file .github/scripts/check-inventory.cs -- --self-test
+```
+
+Exit codes: 0 when clean, 1 on a finding or an input that cannot be read, 2 for invalid arguments.
+
 ### Per-package targets
 
 Each manifest declares per-flag coverage targets in its `targets` section:
