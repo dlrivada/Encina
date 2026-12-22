@@ -53,7 +53,8 @@ internal static class WrappedContent
     private static bool IsUnion(Type type) =>
         typeof(IOptional).IsAssignableFrom(type)
         || typeof(IEither).IsAssignableFrom(type)
-        || IsDefinition(type, typeof(LanguageExt.Validation<,>));
+        || IsDefinition(type, typeof(LanguageExt.Validation<,>))
+        || IsDefinition(type, typeof(LanguageExt.Validation<,,>));
 
     private static bool IsMemory(Type type) =>
         IsDefinition(type, typeof(Memory<>)) || IsDefinition(type, typeof(ReadOnlyMemory<>));
