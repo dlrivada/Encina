@@ -378,7 +378,7 @@ public sealed class DeadlineAlertHandler
 ### Delivery behavior
 
 - Warnings are published only when `PublishNotifications` is on. If it is on and no `IEncina` is registered, no warning is published and one warning per cycle is logged.
-- The notification handlers run inside the monitoring cycle. Each warning waits at most 30 seconds for its handlers; the limit is not configurable.
+- The notification handlers run inside the monitoring cycle. Each warning waits at most 30 seconds for its handlers; the limit is not configurable. The limit covers only the asynchronous part of the publish: a handler that blocks synchronously before its first `await` keeps `Publish` from returning, so it is not abandoned and stops the monitoring loop. Handlers must not block synchronously.
 - A warning that fails is logged with the breach id: a `Left` result with its error code, an exception with its type. A warning that exceeds the 30 seconds is logged with the breach id as well. In every case the cycle continues with the next breach, and the next cycle publishes the failed warning again.
 - A warning is published in every cycle while the breach is returned by the deadline query (approaching its deadline or overdue), not once per threshold. Handlers must tolerate duplicates.
 
