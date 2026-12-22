@@ -125,6 +125,28 @@ public sealed class AttestationGuardTests
 
     #endregion
 
+    #region ReceiptDigest
+
+    [Fact]
+    public void ReceiptDigest_NullReceipt_Throws()
+    {
+        var act = () => ReceiptDigest.Compute(null!);
+
+        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("receipt");
+    }
+
+    [Fact]
+    public void ReceiptDigest_NullOptionalValues_ProducesADigest()
+    {
+        var digest = ReceiptDigest.Compute(
+            Guid.NewGuid(), contentHash: null, correlationId: null, DateTimeOffset.UnixEpoch,
+            providerName: null, expiresAtUtc: null);
+
+        digest.Length.ShouldBe(64);
+    }
+
+    #endregion
+
     #region HttpAttestationProvider
 
     [Fact]

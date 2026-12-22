@@ -18,14 +18,22 @@ namespace Encina.Compliance.Attestation.Providers;
 
 /// <summary>
 /// Attestation provider that delegates to an external HTTP endpoint.
-/// Supports configurable authentication, payload mapping, and receipt parsing.
-/// Compatible with services like Sigstore/Rekor or custom attestation APIs.
+/// The endpoint must implement the JSON contract of this provider: it is not a client for the
+/// API of a specific service such as Sigstore Rekor.
 /// </summary>
+/// <remarks>
+/// The <c>content_hash</c> sent to the endpoint is a versioned digest of the whole receipt (record id,
+/// content hash, correlation id, attestation time, provider name and expiry), not the hash of the
+/// record alone, so a receipt with a changed field no longer matches what the endpoint stored.
+/// The attestation time is kept to the millisecond; a change below one millisecond is not detected.
+/// </remarks>
 public sealed class HttpAttestationProvider : IAuditAttestationProvider
 {
     private const int MaxErrorBodyLength = 500;
     private const long MaxResponseContentBytes = 1_048_576; // 1 MB — SEC-7
     private const string DefaultFailureReason = "Remote verification failed.";
+    private const string TransportKey = "transport";
+    private const string TransportValue = "http";
 
     private readonly HttpClient _httpClient;
     private readonly TimeProvider _timeProvider;
@@ -66,13 +74,14 @@ public sealed class HttpAttestationProvider : IAuditAttestationProvider
             new TagList { { AttestationDiagnostics.TagProviderName, ProviderName } });
 
         var contentHash = ContentHasher.ComputeSha256(record.SerializedContent);
-        var now = _timeProvider.GetUtcNow();
+        var now = ReceiptDigest.TruncateToMilliseconds(_timeProvider.GetUtcNow());
 
         var payload = new
         {
             record_id = record.RecordId,
             record_type = record.RecordType,
-            content_hash = contentHash,
+            content_hash = ReceiptDigest.Compute(
+                record.RecordId, contentHash, record.CorrelationId, now, ProviderName, expiresAtUtc: null),
             occurred_at_utc = record.OccurredAtUtc
         };
 
@@ -114,6 +123,13 @@ public sealed class HttpAttestationProvider : IAuditAttestationProvider
     /// type or charset, a root that is not an object, or an <c>is_valid</c> that is not a JSON
     /// boolean) the method returns <c>Left</c> with
     /// <see cref="AttestationErrors.ProviderUnavailableCode"/> because the answer is unknown, not negative.
+    /// <para>
+    /// The <c>content_hash</c> sent is recomputed from the presented receipt (see the class remarks).
+    /// After <c>is_valid: true</c>, the response's <c>proof_metadata</c> must equal the remote entries of
+    /// <see cref="AttestationReceipt.ProofMetadata"/> and the local <c>transport</c> entry must be
+    /// <c>http</c>; otherwise <c>IsValid</c> is <c>false</c>. A <c>proof_metadata</c> that is not an
+    /// object, when the receipt carries remote entries, is a <c>Left</c>.
+    /// </para>
     /// </remarks>
     public async ValueTask<Either<EncinaError, AttestationVerification>> VerifyAsync(
         AttestationReceipt receipt, CancellationToken ct = default)
@@ -138,7 +154,7 @@ public sealed class HttpAttestationProvider : IAuditAttestationProvider
         {
             attestation_id = receipt.AttestationId,
             audit_record_id = receipt.AuditRecordId,
-            content_hash = receipt.ContentHash,
+            content_hash = ReceiptDigest.Compute(receipt),
             signature = receipt.Signature
         };
 
@@ -339,6 +355,23 @@ public sealed class HttpAttestationProvider : IAuditAttestationProvider
             return FailVerification(activity, WrongTypeMessage("is_valid"));
         }
 
+        if (isValid && HasUnreadableProofMetadata(parsed.Root, receipt.ProofMetadata))
+        {
+            return FailVerification(activity, WrongTypeMessage("proof_metadata"));
+        }
+
+        var failureReason = isValid
+            ? CompareProofMetadata(parsed.Root, receipt.ProofMetadata)
+            : ReadFailureReason(parsed.Root);
+
+        return Right<EncinaError, AttestationVerification>(
+            Conclude(receipt, now, activity, failureReason));
+    }
+
+    private AttestationVerification Conclude(
+        AttestationReceipt receipt, DateTimeOffset now, Activity? activity, string? failureReason)
+    {
+        var isValid = failureReason is null;
         AttestationLogMessages.VerificationCompleted(_logger, receipt.AuditRecordId, isValid, ProviderName);
 
         if (isValid)
@@ -346,14 +379,49 @@ public sealed class HttpAttestationProvider : IAuditAttestationProvider
         else
             AttestationDiagnostics.RecordFailure(activity, "Remote verification failed");
 
-        return Right<EncinaError, AttestationVerification>(new AttestationVerification
+        return new AttestationVerification
         {
             IsValid = isValid,
             VerifiedAtUtc = now,
-            FailureReason = isValid ? null : ReadFailureReason(parsed.Root),
+            FailureReason = failureReason,
             AttestationId = receipt.AttestationId,
             ProviderName = ProviderName
-        });
+        };
+    }
+
+    // Only matters when the receipt carries remote entries: without them nothing has to be confirmed.
+    private static bool HasUnreadableProofMetadata(
+        JsonElement root, FrozenDictionary<string, string>? presented) =>
+        presented is not null
+        && presented.Keys.Any(key => key != TransportKey)
+        && root.TryGetProperty("proof_metadata", out var metadata)
+        && metadata.ValueKind is not (JsonValueKind.Object or JsonValueKind.Null);
+
+    /// <summary>
+    /// Returns null when the presented proof metadata matches what the endpoint returned, or the
+    /// reason it does not. The local <c>transport</c> entry is checked here, not by the endpoint.
+    /// </summary>
+    private static string? CompareProofMetadata(
+        JsonElement root, FrozenDictionary<string, string>? presented)
+    {
+        if (presented is null
+            || !presented.TryGetValue(TransportKey, out var transport)
+            || transport != TransportValue)
+        {
+            return "The receipt's local 'transport' proof metadata entry is missing or changed.";
+        }
+
+        var expected = presented.Where(entry => entry.Key != TransportKey).ToFrozenDictionary();
+        var returned = ReadRemoteProofMetadata(root).ToFrozenDictionary();
+
+        if (ReceiptComparison.ProofMetadataEquals(expected, returned))
+        {
+            return null;
+        }
+
+        return returned.Count == 0
+            ? "Verification endpoint did not return the receipt's proof_metadata, so it cannot be confirmed."
+            : "The receipt's proof metadata does not match the proof_metadata returned by the verification endpoint.";
     }
 
     private AttestationVerification Invalid(AttestationReceipt receipt, DateTimeOffset now, string reason) => new()
@@ -479,16 +547,24 @@ public sealed class HttpAttestationProvider : IAuditAttestationProvider
 
     private static FrozenDictionary<string, string> ExtractProofMetadata(JsonElement json)
     {
-        var metadata = new Dictionary<string, string> { ["transport"] = "http" };
+        var metadata = ReadRemoteProofMetadata(json);
+        metadata[TransportKey] = TransportValue;
+        return metadata.ToFrozenDictionary();
+    }
+
+    // The 'transport' key is reserved for the local entry, so a remote value for it is ignored.
+    private static Dictionary<string, string> ReadRemoteProofMetadata(JsonElement json)
+    {
+        var metadata = new Dictionary<string, string>();
 
         if (json.TryGetProperty("proof_metadata", out var pm) && pm.ValueKind == JsonValueKind.Object)
         {
-            foreach (var prop in pm.EnumerateObject())
+            foreach (var prop in pm.EnumerateObject().Where(p => p.Name != TransportKey))
             {
                 metadata[prop.Name] = prop.Value.ToString();
             }
         }
 
-        return metadata.ToFrozenDictionary();
+        return metadata;
     }
 }
