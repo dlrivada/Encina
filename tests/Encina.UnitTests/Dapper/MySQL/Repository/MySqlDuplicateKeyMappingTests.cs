@@ -146,4 +146,32 @@ public sealed class MySqlDuplicateKeyMappingTests
     {
         (await AddAsync(target, DuplicateEntry(MySqlErrorCode.NoReferencedRow2))).ShouldBe(PersistenceErrorCode);
     }
+
+    [Fact]
+    public void IsUniqueViolation_DirectDuplicateKey_ReturnsTrue()
+    {
+        MySqlUniqueViolation.IsUniqueViolation(DuplicateEntry()).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void IsUniqueViolation_NestedAggregateWithDuplicateKey_ReturnsTrue()
+    {
+        var failure = new AggregateException(
+            new InvalidOperationException("first"),
+            new AggregateException(new InvalidOperationException("inner", DuplicateEntry())));
+
+        MySqlUniqueViolation.IsUniqueViolation(failure).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void IsUniqueViolation_OtherErrorCode_ReturnsFalse()
+    {
+        MySqlUniqueViolation.IsUniqueViolation(DuplicateEntry(MySqlErrorCode.NoReferencedRow2)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void IsUniqueViolation_MessageOnly_ReturnsFalse()
+    {
+        MySqlUniqueViolation.IsUniqueViolation(new InvalidOperationException("Duplicate entry 'x' 1062")).ShouldBeFalse();
+    }
 }
