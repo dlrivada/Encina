@@ -55,6 +55,7 @@ public sealed class SubjectKeyProviderConcurrencyPropertyTests
     {
         var count = 1 + (writers.Get % 8);
         var sut = NewInMemoryProvider();
+        _ = (SubjectEncryptionKey)sut.GetOrCreateSubjectKeyAsync("subject").AsTask().GetAwaiter().GetResult();
 
         var writerTask = Task.Run(() => RunConcurrently(count, () => sut.GetOrCreateSubjectKeyAsync("subject").AsTask()));
         var erasure = sut.DeleteSubjectKeysAsync("subject").AsTask().GetAwaiter().GetResult();

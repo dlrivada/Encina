@@ -201,7 +201,8 @@ public sealed class InMemorySubjectKeyProvider : ISubjectKeyProvider
 
         try
         {
-            var state = _subjects.GetOrAdd(subjectId, static _ => new SubjectState());
+            // An unknown subject gets a detached, empty state: nothing is stored for an id without keys.
+            var state = _subjects.TryGetValue(subjectId, out var stored) ? stored : new SubjectState();
 
             lock (state.SyncRoot)
             {
@@ -209,6 +210,12 @@ public sealed class InMemorySubjectKeyProvider : ISubjectKeyProvider
                 {
                     return ValueTask.FromResult<Either<EncinaError, CryptoShreddingResult>>(
                         Left(CryptoShreddingErrors.SubjectForgotten(subjectId)));
+                }
+
+                if (state.Keys.Count == 0)
+                {
+                    return ValueTask.FromResult<Either<EncinaError, CryptoShreddingResult>>(
+                        Left(CryptoShreddingErrors.SubjectHasNoKeys(subjectId)));
                 }
 
                 var keysDeleted = state.Keys.Count;

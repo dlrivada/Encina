@@ -122,6 +122,7 @@ public sealed class PostgreSqlSubjectKeyProviderConcurrencyIntegrationTests : IA
             var subjectId = NewSubjectId();
             var writers = Enumerable.Range(0, 4).Select(_ => NewProvider()).ToArray();
             var eraser = NewProvider();
+            (await eraser.GetOrCreateSubjectKeyAsync(subjectId)).IsRight.ShouldBeTrue();
 
             // Act
             var writing = RunConcurrentlyAsync(writers, p => p.GetOrCreateSubjectKeyAsync(subjectId).AsTask());

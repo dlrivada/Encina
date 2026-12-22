@@ -178,6 +178,20 @@ public sealed class InMemorySubjectKeyProviderTests
     }
 
     [Fact]
+    public async Task DeleteSubjectKeysAsync_SubjectWithoutKeys_ReturnsErrorAndForgetsNothing()
+    {
+        // Act (#5404): no key exists, so nothing can be erased
+        var result = await _sut.DeleteSubjectKeysAsync("user-without-keys");
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        result.IfLeft(err => err.GetEncinaCode().ShouldBe("crypto.subject_has_no_keys"));
+        ((bool)await _sut.IsSubjectForgottenAsync("user-without-keys")).ShouldBeFalse();
+        _sut.SubjectCount.ShouldBe(0);
+        (await _sut.GetOrCreateSubjectKeyAsync("user-without-keys")).IsRight.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task IsSubjectForgottenAsync_NotForgotten_ReturnsFalse()
     {
         // Arrange
@@ -418,6 +432,7 @@ public sealed class InMemorySubjectKeyProviderTests
         {
             // Arrange
             var subjectId = $"user-erase-{i}";
+            (await _sut.GetOrCreateSubjectKeyAsync(subjectId)).IsRight.ShouldBeTrue();
 
             // Act
             var writers = RunConcurrentlyAsync(8, () => _sut.GetOrCreateSubjectKeyAsync(subjectId).AsTask());

@@ -26,6 +26,7 @@ public sealed class CryptoShreddingErrorCategoryTests
         yield return R("SerializerUnsupported", CryptoShreddingErrors.SerializerUnsupported(typeof(string)), CryptoShreddingErrors.SerializerUnsupportedCode, ErrorCategory.Internal, 500);
         yield return R("ErasureStrategyMissing", CryptoShreddingErrors.ErasureStrategyMissing(typeof(string)), CryptoShreddingErrors.ErasureStrategyMissingCode, ErrorCategory.Internal, 500);
         yield return R("SubjectForgotten", CryptoShreddingErrors.SubjectForgotten("s"), CryptoShreddingErrors.SubjectForgottenCode, ErrorCategory.Conflict, 409);
+        yield return R("SubjectHasNoKeys", CryptoShreddingErrors.SubjectHasNoKeys("s"), CryptoShreddingErrors.SubjectHasNoKeysCode, ErrorCategory.NotFound, 404);
         yield return R("EncryptionFailed", CryptoShreddingErrors.EncryptionFailed("s", "p", ex), CryptoShreddingErrors.EncryptionFailedCode, ErrorCategory.Internal, 500);
         yield return R("DecryptionFailed", CryptoShreddingErrors.DecryptionFailed("s", "p", ex), CryptoShreddingErrors.DecryptionFailedCode, ErrorCategory.Internal, 500);
         yield return R("KeyRotationFailed", CryptoShreddingErrors.KeyRotationFailed("s", ex), CryptoShreddingErrors.KeyRotationFailedCode, ErrorCategory.Internal, 500);
@@ -59,7 +60,7 @@ public sealed class CryptoShreddingErrorCategoryTests
     [Fact]
     public void Rows_CoverEveryDeclaredCall()
     {
-        Rows().Count().ShouldBe(13);
+        Rows().Count().ShouldBe(14);
     }
 
     [Fact]
@@ -80,6 +81,7 @@ public sealed class CryptoShreddingErrorCategoryTests
             "crypto.serialization_error",
             "crypto.serializer_unsupported",
             "crypto.subject_forgotten",
+            "crypto.subject_has_no_keys",
         ]);
     }
 }
