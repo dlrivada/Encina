@@ -41,7 +41,8 @@ public sealed class TransferExpirationMonitorHostTests : IDisposable
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero));
     private readonly ITransferExpirationQueryService _query = Substitute.For<ITransferExpirationQueryService>();
     private readonly IEncina _encina = Substitute.For<IEncina>();
-    private readonly ComplianceLogCapture<TransferExpirationMonitor> _logger = new();
+    private readonly ComplianceLogCapture<TransferExpirationMonitor> _logger =
+        new(entry => entry.Message.Contains("Cancelling an abandoned", StringComparison.Ordinal));
     private readonly EventLog _events = new();
     private readonly SemaphoreSlim _cycleEnds = new(0);
     private readonly object _testToken = new();
@@ -363,6 +364,70 @@ public sealed class TransferExpirationMonitorHostTests : IDisposable
         failure.Exception!.Message.ShouldNotContain(SentinelMessage);
         Logged("cycle completed").ShouldBeFalse();
         Outcomes.ShouldBe(["failed"]);
+    }
+
+    /// <summary>The first publish registers <paramref name="onCancelled"/> on its token and never completes; later ones succeed.</summary>
+    private Task SetupHangingFirstPublish(Action onCancelled)
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var never = new TaskCompletionSource<Either<EncinaError, Unit>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        _encina.Publish(Arg.Any<TransferExpiringNotification>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                if (Interlocked.Increment(ref calls) > 1)
+                {
+                    return Ok();
+                }
+
+                call.Arg<CancellationToken>().Register(onCancelled);
+                started.TrySetResult();
+                return new ValueTask<Either<EncinaError, Unit>>(never.Task);
+            });
+        return started.Task;
+    }
+
+    /// <summary>Passes the bound of the hanging publish and then runs one more cycle.</summary>
+    private async Task TimeOutThenRunNextCycleAsync(IHost host, Task hangingStarted)
+    {
+        await host.StartAsync();
+        await hangingStarted.WaitAsync(SafetyTimeout);
+        Should.NotThrow(() => _time.Advance(TimeSpan.FromSeconds(31)));
+        await WaitForCyclesAsync(1);
+        _time.Advance(Interval);
+        await WaitForCyclesAsync(1);
+    }
+
+    [Fact]
+    public async Task Cycle_CancellationCallbackThrowsAfterTheTimeout_IsLoggedAndTheHostKeepsRunning()
+    {
+        SetupQueries(expiring: () => Right(Transfer()));
+        var hangingStarted = SetupHangingFirstPublish(() => throw new InvalidOperationException(SentinelMessage));
+
+        using var host = BuildHost();
+        await TimeOutThenRunNextCycleAsync(host, hangingStarted);
+        await _logger.Signaled.WaitAsync(SafetyTimeout);
+        await host.StopAsync();
+
+        var failure = _logger.Entries.Single(e => e.Exception is not null);
+        failure.Exception.ShouldBeOfType<RedactedException>();
+        failure.Exception!.ToString().ShouldNotContain(SentinelMessage);
+        Outcomes.ShouldBe(["failed", "completed"]);
+    }
+
+    [Fact]
+    public async Task Cycle_CancellationCallbackBlocksAfterTheTimeout_DoesNotHoldTheNextCycles()
+    {
+        SetupQueries(expiring: () => Right(Transfer()));
+        using var release = new ManualResetEventSlim();
+        var hangingStarted = SetupHangingFirstPublish(() => release.Wait(SafetyTimeout));
+
+        using var host = BuildHost();
+        await TimeOutThenRunNextCycleAsync(host, hangingStarted);
+        await host.StopAsync();
+        release.Set();
+
+        Outcomes.ShouldBe(["failed", "completed"]);
     }
 
     [Fact]
