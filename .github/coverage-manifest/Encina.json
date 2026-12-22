@@ -1092,8 +1092,8 @@
       "reason": "Default: assume testable with mocks",
       "targets": { "unit": 85, "guard": 70, "contract": 80 },
       "justifications": {
-        "unit": "The constructors, message building and ToEncinaError are driven by the module isolation unit tests and CoreErrorCategoryTests (measured 93.18%).",
-        "guard": "Guard tests cover the null module name and the null schema lists of the constructors and the accepted null SQL statement; the constructor taking a validation result checks nothing and is left to the unit tests (measured 77.27%).",
+        "unit": "The constructors, message building and ToEncinaError are driven by the module isolation unit tests and CoreErrorCategoryTests (measured 97.73%).",
+        "guard": "Guard tests cover the null module name and the null schema lists of the constructors and the accepted null SQL statement; the constructors taking a validation result check nothing of their own and are left to the unit tests (measured 77.27%).",
         "contract": "The contract tests check the stable error code and the module name, unauthorized schemas and SQL statement carried in the error details (measured 81.82%)."
       }
     },
@@ -1705,8 +1705,8 @@
       "reason": "Default: assume testable with mocks",
       "targets": { "unit": 90, "guard": 75, "contract": 95 },
       "justifications": {
-        "unit": "CoreErrorCategoryTests runs all four TryAsync overloads on the failure path and with a cancelled operation; the success returns are reached only incidentally, by unit tests of code that uses the helpers (measured 95.45%).",
-        "guard": "CoreErrorCategoryGuardTests calls all four overloads with a null operation (a Left with the caller's code) and with a null, empty or blank error code on a failing operation (ArgumentException), plus a null message on the two message overloads; no guard test targets the success returns (measured 81.82%).",
+        "unit": "CoreErrorCategoryTests runs all four TryAsync overloads on the success path, on the failure path and with a cancelled operation, which must propagate (measured 100%).",
+        "guard": "CoreErrorCategoryGuardTests calls all four overloads with valid arguments, with a null operation (a Left with the caller's code) and with a null, empty or blank error code on a failing operation (ArgumentException), plus a null message on the two message overloads; the cancellation rethrow is left to the unit and contract tests (measured 86.36%).",
         "contract": "NotificationStrategyAndIsolationContractTests checks on all four overloads the success values, the Internal category and caller code of a failure, and that cancellation propagates (measured 100%)."
       }
     },
