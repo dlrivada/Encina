@@ -382,7 +382,7 @@ The package does not provide an implementation of `ITransferExpirationQueryServi
 - Each wait is limited to 30 seconds. After that the publish is abandoned, logged and counted as failed, and the monitor goes on with the next transfer.
 - The limit covers the monitor's wait, not a handler that blocks synchronously before its first `await`: the publish has not returned a task yet, and the monitor does not move it to another thread, so such a handler holds the cycle for as long as it blocks.
 - Notifications repeat, including those sent successfully: every monitoring cycle publishes again for as long as the query returns the transfer, and so does every application instance. The monitor keeps no "already notified" state and takes no lock between instances. Handlers must tolerate duplicates.
-- A cycle with any failure (a failed query, a failed publish, a missing `IEncina` when publishing is on, or a missing `ITransferExpirationQueryService`) is logged as failed and counted by the `crossborder.expiration_monitor.cycles` counter, whose `crossborder.outcome` tag is `completed` or `failed`.
+- A cycle with any failure (a failed query, a failed publish, a missing `IEncina` when publishing is on and there is at least one transfer to notify, or a missing `ITransferExpirationQueryService`) is logged as failed and counted by the `crossborder.expiration_monitor.cycles` counter, whose `crossborder.outcome` tag is `completed` or `failed`.
 
 ### Notification Events
 
