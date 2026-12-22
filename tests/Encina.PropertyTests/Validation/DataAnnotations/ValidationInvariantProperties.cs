@@ -56,6 +56,26 @@ public sealed class ValidationInvariantProperties : PropertyTestBase
 
     #endregion
 
+    public sealed record TestLine([Range(1, 100)] int Quantity)
+    {
+        [Range(0, 100)]
+        public int Discount { get; init; }
+    }
+
+    public sealed record TestOrderCommand(Dictionary<string, List<TestLine>> Lines) : ICommand<string>;
+
+    // A nested element is rejected exactly when one of its rules is broken, wherever it sits.
+    [Property(MaxTest = 100)]
+    public bool NestedElements_AreValidExactlyWhenEveryRuleHolds(int[] quantities, int discount)
+    {
+        var lines = quantities.Select(q => new TestLine(q) { Discount = discount }).ToList();
+        var command = new TestOrderCommand(new() { ["all"] = lines });
+        var expected = quantities.All(q => q is >= 1 and <= 100)
+            && (quantities.Length == 0 || discount is >= 0 and <= 100);
+
+        return ValidateSync(CreateProvider(), command, CreateContext()).IsValid == expected;
+    }
+
     #region Setup
 
     private static IValidationProvider CreateProvider()

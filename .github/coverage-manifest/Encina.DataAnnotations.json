@@ -1,7 +1,7 @@
 {
   "package": "Encina.DataAnnotations",
   "generated": "2026-03-27T12:05:17Z",
-  "totalFiles": 3,
+  "totalFiles": 5,
   "targets": {
     "guard": 25,
     "unit": 80,
@@ -30,6 +30,20 @@
       "defaultRule": "GlobalSuppressions.cs",
       "reason": "Only [SuppressMessage] attributes"
     },
+    "ObjectGraphValidator.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Graph walk over nested objects and collections",
+      "targets": { "unit": 95, "property": 80, "guard": 95 },
+      "justifications": {
+        "unit": "Unit tests drive nesting, collections, cycles, depth, unreadable members and library collections; only a defensive line is out of reach.",
+        "property": "Property tests generate nested collections and dictionaries, which exercises the main walk but not the error branches.",
+        "guard": "Guard tests run nested, collection, dictionary, cycle, unreadable-member and depth paths through the provider."
+      }
+    },
     "ServiceCollectionExtensions.cs": {
       "defaultTests": [
         "unit",
@@ -42,6 +56,20 @@
         "unit": "The registration method is a handful of lines that DI unit tests can cover completely.",
         "property": "Property tests build the provider through this registration, so high coverage is realistic.",
         "guard": "Guard tests run the services null check and the registration of the provider, orchestrator and pipeline behavior; every line is covered."
+      }
+    },
+    "TypeShape.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Per-type property and constructor-parameter metadata",
+      "targets": { "unit": 100, "property": 100, "guard": 100 },
+      "justifications": {
+        "unit": "Every member of the type metadata is reached by validating positional records and classes in unit tests.",
+        "property": "Property tests validate positional records, which reaches every line of the metadata.",
+        "guard": "Guard tests validate positional records through the provider, which reaches every line of the metadata."
       }
     }
   }

@@ -91,6 +91,64 @@ public sealed class DataAnnotationsGuardTests
         request.Items["CorrelationId"].ShouldBe("corr-1");
     }
 
+    private sealed record Item([Range(1, 5)] int Count);
+
+    private sealed class Graph : IValidatableObject
+    {
+        public Graph? Self { get; set; }
+
+        public Graph? Next { get; init; }
+
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "The walk reads instance properties only.")]
+        public string Broken => throw new InvalidOperationException("secret-detail");
+
+        public IReadOnlyDictionary<string, Item?>? Items { get; init; }
+
+        public IEnumerable<KeyValuePair<string, int>>? Pairs { get; init; }
+
+        public IEnumerable<object>? Failing { get; init; }
+
+        public (int Position, Item? Value) Pair { get; init; }
+
+        public IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult> Validate(ValidationContext validationContext) => [];
+    }
+
+    private sealed record Holder(Graph Graph, Item[] Lines);
+
+    [Fact]
+    public async Task ValidateAsync_NestedCollectionsDictionariesAndCycles_ReturnsOneErrorPerGap()
+    {
+        var graph = new Graph
+        {
+            Items = new Dictionary<string, Item?> { ["a"] = new Item(0), ["b"] = null },
+            Pairs = [new("a", 1)],
+            Failing = Enumerable.Range(0, 1).Select<int, object>(_ => throw new InvalidOperationException()),
+        };
+        graph.Self = graph;
+
+        var result = await new DataAnnotationsValidationProvider().ValidateAsync(
+            new Holder(graph, [new Item(9)]), RequestContext.CreateForTest(), CancellationToken.None);
+
+        result.Errors.Select(e => e.PropertyName).ShouldBe(
+            ["Graph.Broken", "Graph.Items[0].Count", "Graph.Failing", "Lines[0].Count"],
+            ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task ValidateAsync_GraphBeyondTheDepthLimit_ReturnsDepthErrorOnce()
+    {
+        var graph = new Graph();
+        for (var i = 0; i < 40; i++)
+        {
+            graph = new Graph { Next = graph };
+        }
+
+        var result = await new DataAnnotationsValidationProvider().ValidateAsync(
+            graph, RequestContext.CreateForTest(), CancellationToken.None);
+
+        result.Errors.Count(e => e.ErrorMessage.Contains("depth limit")).ShouldBe(1);
+    }
+
     [Fact]
     public void AddDataAnnotationsValidation_NullServices_Throws()
     {
