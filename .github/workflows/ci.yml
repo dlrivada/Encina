@@ -792,6 +792,11 @@ jobs:
       - name: Self-test check-pr-size.cs
         run: dotnet run --file .github/scripts/check-pr-size.cs -- --self-test
 
+      # #1451: the daily dependency audit keeps its exit codes and allow-lists (fixtures only, no network).
+      # A failure of this step shows up under the "PR size" job.
+      - name: Self-test dependency-audit.cs
+        run: dotnet run --file tools/ai/dependency-audit.cs -- --self-test
+
       # --head is the PR head commit, not HEAD: on pull_request the checkout is the merge commit.
       - name: Check pull request size
         run: >
