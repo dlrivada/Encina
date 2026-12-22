@@ -216,7 +216,9 @@ public sealed class TransferExpirationMonitorHostTests : IDisposable
         await RunCyclesAsync(host, 2);
 
         calls.ShouldBe(2);
-        _logger.Entries.Count(e => e.Level == LogLevel.Error && e.Exception is not null).ShouldBe(1);
+        var failure = _logger.Entries.Single(e => e.Level == LogLevel.Error && e.Exception is not null);
+        failure.Exception.ShouldBeOfType<RedactedException>();
+        failure.Exception!.Message.ShouldNotContain(SentinelMessage);
         _logger.Entries.ShouldAllBe(e => !e.Message.Contains(SentinelMessage));
         Outcomes.ShouldBe(["failed", "completed"]);
     }
@@ -246,6 +248,9 @@ public sealed class TransferExpirationMonitorHostTests : IDisposable
 
         published.ShouldBe([expired.Id]);
         _logger.Entries.ShouldAllBe(e => !e.Message.Contains(SentinelMessage));
+        var failure = _logger.Entries.Single(e => e.Exception is not null);
+        failure.Exception.ShouldBeOfType<RedactedException>();
+        failure.Exception!.Message.ShouldNotContain(SentinelMessage);
         Logged("cycle completed").ShouldBeFalse();
         Outcomes.ShouldBe(["failed"]);
     }
