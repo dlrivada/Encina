@@ -657,12 +657,21 @@ public sealed class BulkOperationsEFMySql<TEntity> : IBulkOperations<TEntity>
         }
     }
 
+    /// <summary>
+    /// Returns <see langword="true"/> when <paramref name="ex"/>, one of its inner exceptions, or any inner
+    /// exception of an <see cref="AggregateException"/> in the chain is a <see cref="MySqlException"/> whose
+    /// error code is <see cref="MySqlErrorCode.DuplicateKeyEntry"/> (1062). The message text is never consulted.
+    /// </summary>
     internal static bool IsDuplicateKeyException(Exception ex)
     {
-        var message = ex.Message;
-        return message.Contains("Duplicate entry", StringComparison.OrdinalIgnoreCase)
-            || message.Contains("duplicate key", StringComparison.OrdinalIgnoreCase)
-            || message.Contains("1062", StringComparison.OrdinalIgnoreCase); // MySQL error code for duplicate entry
+        ArgumentNullException.ThrowIfNull(ex);
+
+        return ex switch
+        {
+            MySqlException { ErrorCode: MySqlErrorCode.DuplicateKeyEntry } => true,
+            AggregateException aggregate => aggregate.InnerExceptions.Any(IsDuplicateKeyException),
+            _ => ex.InnerException is { } inner && IsDuplicateKeyException(inner),
+        };
     }
 
     #endregion

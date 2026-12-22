@@ -1,3 +1,4 @@
+using System.Data;
 using Encina.Dapper.MySQL.Repository;
 using Encina.Dapper.MySQL.Tenancy;
 using Encina.Dapper.MySQL.UnitOfWork;
@@ -63,8 +64,9 @@ public sealed class MySqlDuplicateKeyMappingTests
                 break;
 
             case Target.UnitOfWork:
-                var unitOfWork = new UnitOfWorkDapper(
-                    Substitute.For<IDbTransactionAccessor>(), Substitute.For<IServiceProvider>());
+                var accessor = Substitute.For<IDbTransactionAccessor>();
+                accessor.Current.Returns((IDbTransaction?)null);
+                var unitOfWork = new UnitOfWorkDapper(accessor, Substitute.For<IServiceProvider>());
                 var uowRepository = new UnitOfWorkRepositoryDapper<TestEntityDapperMySQL, Guid>(
                     connection, BuildMapping(), unitOfWork);
                 var uowEntity = new TestEntityDapperMySQL { Id = Guid.NewGuid() };
