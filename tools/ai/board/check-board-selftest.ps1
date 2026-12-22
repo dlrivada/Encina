@@ -105,9 +105,26 @@ try {
     $d = New-Export 'c5-gate' { param($x) Edit-Doc $x 'gates/g1.json' { param($doc) $doc.status = 'decided' } }
     Assert-That (Test-StaleTab (Get-Stale $d) 'decisions' 'issue #102 has the label needs-decision but no open gate') 'case 5: an open issue with needs-decision and no open decision is STALE'
 
+    $d = New-Export 'c5-list' { param($x) Save-Doc $x 'needs-decision.json' @(102, 105) }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'decisions' 'issue #105 has the label needs-decision but no open gate') 'case 5: an issue with needs-decision that the board does not name is found through needs-decision.json'
+    $d = New-Export 'c5-nolist' { param($x) Remove-Item (Join-Path $x 'needs-decision.json') }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'decisions' 'needs-decision.json is missing') 'case 5: without needs-decision.json the reverse check cannot run, so STALE'
+    $d = New-Export 'c1-decided' { param($x) Edit-Doc $x 'gates/g1.json' { param($doc) $doc.status = 'decided'; $doc.updatedUtc = '2025-12-01T09:00:00Z' }; Edit-Doc $x 'assess/week.json' { param($doc) $doc.actions[2] = @{ key = 'a3'; text = 'Done'; discarded = 'decided' } }; Edit-Doc $x 'issues.json' { param($doc) $doc['102'].labels = @() }; Save-Doc $x 'needs-decision.json' @() }
+    Assert-That ((Get-Stale $d).Count -eq 0) 'a decided gate that keeps its old date does not make the gates tab STALE'
+    $d = New-Export 'c1-incomplete' { param($x) Remove-Item -Recurse -Force (Join-Path $x 'dash'), (Join-Path $x 'gates') }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'export' 'lacks the folder\(s\) dash, gates') 'an incomplete export is STALE, never OK'
+    $d = New-Export 'odd-actions' { param($x) Edit-Doc $x 'assess/quality.json' { param($doc) $doc.actions = $null } }
+    Assert-That ((Get-Stale $d).Count -eq 0) 'an assessment with no actions is a valid empty assessment'
+    $d = New-Export 'odd-action' { param($x) Edit-Doc $x 'assess/quality.json' { param($doc) $doc.actions = @('just text') } }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'assess/quality' 'not an object') 'an action that is not an object is STALE, not a crash'
+
     # ---- case 6: reconciler drift
     $d = New-Export 'c6' { param($x) [IO.File]::WriteAllText((Join-Path $x 'drift.txt'), "DRIFT work/100: status, endedUtc`n", [Text.UTF8Encoding]::new($false)) }
     Assert-That (Test-StaleTab (Get-Stale $d) 'reconcile' '1 document\(s\) drift: DRIFT work/100') 'case 6: drift reported by reconcile-board.ps1 -DryRun is STALE'
+    $d6 = $d
+    $d = New-Export 'c6-skipped' { param($x) [IO.File]::WriteAllText((Join-Path $x 'drift.txt'), "reconcile-board: skipped work/120: its pr field is text, not a PR number ('#1 (merged)').`n", [Text.UTF8Encoding]::new($false)) }
+    Assert-That (Test-StaleTab (Get-Stale $d) 'reconcile' '1 card\(s\) or front\(s\) skipped') 'case 6: a card the reconciler skipped is unverified, so STALE'
+    $d = $d6
     $r = Invoke-BoardCheck $good $start $null $stub 'o/r'
     Assert-That (Test-StaleTab @($r | Where-Object { -not $_.Ok }) 'reconcile' 'not run: -Versions') 'case 6: a reconcile that could not run is STALE, never OK'
 

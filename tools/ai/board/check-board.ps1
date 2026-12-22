@@ -123,8 +123,11 @@ function Invoke-BoardCheck([string]$Dir, [datetime]$SessionStart, [string]$Versi
         if ($stats[$id].Data -and $null -ne $pub -and [string]$pub -ne [string]$stats[$id].Data.runId) { Add-Reason $tab "statistic runId $($stats[$id].Data.runId) differs from the published runId $pub" }
     }
     foreach ($id in $prio.Keys) { Test-Fresh "prio/$id" $prio[$id] $SessionStart }
-    foreach ($id in $gates.Keys) {
-        # Gates are one list: a stale gate makes the list STALE, naming the gate.
+    # An incomplete export must never read as OK: every collection folder has to be there (it may be empty).
+    $missing = @('meta', 'assess', 'dash', 'stats', 'gates', 'prio', 'work', 'flow', 'audits' | Where-Object { -not (Test-Path -LiteralPath (Join-Path $Dir $_) -PathType Container) })
+    if ($missing.Count -gt 0) { Add-Reason 'export' "the export lacks the folder(s) $($missing -join ', '): list every collection before checking" } else { Add-Reason 'export' '' }
+    foreach ($id in @($gates.Keys | Where-Object { $gates[$_].Error -or [string]$gates[$_].Data.status -eq 'open' })) {
+        # Gates are one list: a stale open gate makes the list STALE, naming the gate (a decided gate may keep its date).
         $before = if ($script:Tabs.Contains('gates')) { $script:Tabs['gates'].Count } else { 0 }
         Test-Fresh 'gates' $gates[$id] $SessionStart
         $now = $script:Tabs['gates'].Count
@@ -138,10 +141,13 @@ function Invoke-BoardCheck([string]$Dir, [datetime]$SessionStart, [string]$Versi
         if ($assess[$id].Error) { continue }
         $history = Read-Collection $Dir (Join-Path 'assess-history' $id)
         $seen = [System.Collections.Generic.List[object]]::new()
-        $seen.Add(@{ At = (ConvertTo-UtcOrNull $assess[$id].Data.updatedUtc); Keys = @(@($assess[$id].Data.actions) | ForEach-Object { Get-ActionKey $_ }) })
-        foreach ($h in $history.Values) { if ($h.Data) { $seen.Add(@{ At = (ConvertTo-UtcOrNull $h.Data.updatedUtc); Keys = @(@($h.Data.actions) | ForEach-Object { Get-ActionKey $_ }) }) } }
+        $actionsOf = { param($doc) @(@($doc.actions) | Where-Object { $_ -is [System.Collections.IDictionary] }) }
+        $seen.Add(@{ At = (ConvertTo-UtcOrNull $assess[$id].Data.updatedUtc); Keys = @(& $actionsOf $assess[$id].Data | ForEach-Object { Get-ActionKey $_ }) })
+        foreach ($h in $history.Values) { if ($h.Data) { $seen.Add(@{ At = (ConvertTo-UtcOrNull $h.Data.updatedUtc); Keys = @(& $actionsOf $h.Data | ForEach-Object { Get-ActionKey $_ }) }) } }
         $n = 0
-        foreach ($a in @($assess[$id].Data.actions)) {
+        $rawActions = @($assess[$id].Data.actions)
+        if (@($rawActions | Where-Object { $_ -isnot [System.Collections.IDictionary] }).Count -gt 0 -and $rawActions.Count -gt 0 -and $null -ne $assess[$id].Data.actions) { Add-Reason $tab 'actions holds an entry that is not an object' }
+        foreach ($a in (& $actionsOf $assess[$id].Data)) {
             $n++
             $label = if ($a.text) { "action $n ('$(([string]$a.text).Substring(0, [Math]::Min(40, ([string]$a.text).Length)))')" } else { "action $n" }
             $present = @('issue', 'front', 'gate', 'discarded' | Where-Object { $a.ContainsKey($_) -and -not [string]::IsNullOrWhiteSpace([string]$a[$_]) })
@@ -188,11 +194,20 @@ function Invoke-BoardCheck([string]$Dir, [datetime]$SessionStart, [string]$Versi
         if ([string]$fact.state -ne 'open') { Add-Reason 'decisions' "gate $g is open but its issue #$num is $($fact.state)"; continue }
         if (@($fact.labels) -notcontains 'needs-decision') { Add-Reason 'decisions' "gate $g is open but issue #$num lacks the label needs-decision" }
     }
+    # The reverse needs every open issue with the label, not only those the board names: needs-decision.json lists them
+    # (the caller writes it from gh issue list --label needs-decision --state open).
     $gateIssues = @($openGateIds | ForEach-Object { [string]$gates[$_].Data.issue -replace '^#', '' })
-    foreach ($num in $issues.Keys) {
-        $fact = $issues[$num]
-        if ([string]$fact.state -eq 'open' -and @($fact.labels) -contains 'needs-decision' -and $num -notin $gateIssues) {
-            Add-Reason 'decisions' "issue #$num has the label needs-decision but no open gate"
+    $labelled = $null
+    $ndPath = Join-Path $Dir 'needs-decision.json'
+    if (Test-Path -LiteralPath $ndPath) { try { $labelled = @(Get-Content -LiteralPath $ndPath -Raw | ConvertFrom-Json -AsHashtable) } catch { $labelled = $null } }
+    if ($null -eq $labelled) { Add-Reason 'decisions' 'needs-decision.json is missing or unreadable: the open issues with the label are unknown' }
+    else {
+        $labelledNums = @(@($labelled) | ForEach-Object { [string]$_ -replace '^#', '' })
+        foreach ($num in $issues.Keys) {
+            if ([string]$issues[$num].state -eq 'open' -and @($issues[$num].labels) -contains 'needs-decision' -and $num -notin $labelledNums) { $labelledNums += $num }
+        }
+        foreach ($num in $labelledNums) {
+            if ($num -notin $gateIssues) { Add-Reason 'decisions' "issue #$num has the label needs-decision but no open gate" }
         }
     }
     Add-Reason 'decisions' ''
@@ -209,6 +224,9 @@ function Invoke-BoardCheck([string]$Dir, [datetime]$SessionStart, [string]$Versi
         if ($code -ne 0 -or -not $summary) { Add-Reason 'reconcile' "reconcile-board.ps1 -DryRun failed (exit $code): $((@($lines | Select-Object -Last 1) -join ' ').Trim())" }
         else {
             $drift = @($lines | Where-Object { $_ -like 'DRIFT *' })
+            # A card or front the reconciler skipped (text in its pr field) cannot be reconciled: unverified, not OK.
+            $skipped = @($lines | Where-Object { $_ -match '^reconcile-board: skipped (work|flow)/' })
+            if ($skipped.Count -gt 0) { Add-Reason 'reconcile' "$($skipped.Count) card(s) or front(s) skipped by the reconciler: $((@($skipped | Select-Object -First 2) -join ' | '))" }
             if ($drift.Count -gt 0) { Add-Reason 'reconcile' "$($drift.Count) document(s) drift: $((@($drift | Select-Object -First 3) -join ' | '))$(if ($drift.Count -gt 3) { ' | ...' })" }
         }
     }

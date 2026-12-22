@@ -237,7 +237,12 @@ check reads. Every file is one document's data; the file name without `.json` is
 | `prio/<name>.json` | `updatedUtc` | the priority list tabs |
 | `published.json` | `{ "dash/<name>": <runId> }`, the runId published today | case 1 |
 | `issues.json` | `{ "<n>": { state, labels, updatedUtc } }`, what the caller read with `gh` for every issue the board names | cases 2 to 5 |
+| `needs-decision.json` | an array of the open issue numbers that carry `needs-decision` (`gh issue list --label needs-decision --state open`), including those the board does not name | case 5, reverse direction |
 | `versions.json` | the reconciler's sidecar | case 6 |
+
+Every collection folder (`meta`, `assess`, `dash`, `stats`, `gates`, `prio`, `work`, `flow`, `audits`) must exist in the export,
+even when empty: a missing one makes the `export` line `STALE`, so a partial export never reads as up to date. Only open gates
+are checked for freshness; a decided gate may keep its date.
 
 An action of an assessment is `{ key?, text, issue? | front? | gate? | discarded? }`. `key` is the stable id that case 4
 counts across assessments; without it the lower-cased text is used.
@@ -256,8 +261,8 @@ A tab is `STALE` when:
 4. **Repeated.** An action with an issue is in three assessments of its tab (the current one and the history) and the issue
    has not changed since the oldest of the three: raise it to the maintainer or change its priority.
 5. **Decisions.** An open gate whose issue lacks the label `needs-decision`, or an open issue with the label and no open gate.
-6. **Drift.** `reconcile-board.ps1 -DryRun` reports any `DRIFT` line, or cannot run (no versions sidecar, script failure):
-   never reported as `OK`.
+6. **Drift.** `reconcile-board.ps1 -DryRun` reports any `DRIFT` line, skips a card or front (text in its `pr` field), or
+   cannot run (no versions sidecar, script failure): never reported as `OK`.
 
 That the issue is really about the recommendation cannot be read by a script: it stays the session's judgement when it writes
 the destination. The assessments themselves are written by the local model from the fresh data and corrected by the session.
