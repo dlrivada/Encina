@@ -185,7 +185,7 @@ internal sealed class DefaultPrivacyByDesignValidator : IPrivacyByDesignValidato
                 return (EncinaError)purposeResult;
             }
 
-            // Determine allowed fields: from PurposeDefinition if registered, otherwise from attributes.
+            // Allowed fields come from the registered PurposeDefinition.
             var allowedFieldsSet = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
             var violatingFields = new List<string>();
 
@@ -198,6 +198,14 @@ internal sealed class DefaultPrivacyByDesignValidator : IPrivacyByDesignValidato
             }
             else
             {
+                // An unregistered purpose is a failure whatever the attributes say, unless the
+                // application opted in explicitly to attribute-only validation.
+                var denial = DenyUnregisteredPurpose(requestType, purpose, moduleId);
+                if (denial is not null)
+                {
+                    return denial;
+                }
+
                 CollectViolationsFromAttributes(cache, request, purpose, allowedFieldsSet, violatingFields);
             }
 
@@ -215,6 +223,24 @@ internal sealed class DefaultPrivacyByDesignValidator : IPrivacyByDesignValidato
             return Left<EncinaError, PurposeValidationResult>(
                 PrivacyByDesignErrors.StoreError("ValidatePurposeLimitation", ex.Message, ex));
         }
+    }
+
+    // Returns the PurposeNotFound error for an unregistered purpose, or null when the explicit opt-out
+    // allows attribute-only validation. Both outcomes are logged by error code, never by purpose text.
+    private EncinaError? DenyUnregisteredPurpose(Type requestType, string purpose, string? moduleId)
+    {
+        var notFound = PrivacyByDesignErrors.PurposeNotFound(purpose, moduleId);
+        var requestTypeName = requestType.FullName ?? requestType.Name;
+        var code = notFound.GetCode().IfNone("encina.unknown");
+
+        if (_allowAttributeFallback)
+        {
+            _logger.PbDPurposeAttributeFallbackUsed(requestTypeName, code);
+            return null;
+        }
+
+        _logger.PbDPurposeNotRegistered(requestTypeName, code);
+        return notFound;
     }
 
     // Runs purpose limitation when the request type declares a purpose; None when it declares none.
@@ -391,7 +417,7 @@ internal sealed class DefaultPrivacyByDesignValidator : IPrivacyByDesignValidato
         }
     }
 
-    // Fallback: use PurposeLimitation attributes on properties.
+    // Explicit opt-out only (AllowUnregisteredPurposeAttributeFallback): use PurposeLimitation attributes on properties.
     private static void CollectViolationsFromAttributes(
         FieldMetadataCache cache,
         object request,
