@@ -515,13 +515,6 @@ public class ModuleSchemaRegistryTests
     #region Constructor
 
     [Fact]
-    public void Constructor_NullExtractor_ShouldThrow()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => new ModuleSchemaRegistry(new ModuleIsolationOptions(), null!));
-    }
-
-    [Fact]
     public void Constructor_NullOptions_ShouldThrow()
     {
         // Act & Assert

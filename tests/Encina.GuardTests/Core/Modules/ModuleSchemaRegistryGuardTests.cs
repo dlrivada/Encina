@@ -19,6 +19,15 @@ public sealed class ModuleSchemaRegistryGuardTests
     }
 
     [Fact]
+    public void Constructor_NullExtractor_ThrowsArgumentNullException()
+    {
+        var exception = Should.Throw<ArgumentNullException>(
+            () => new ModuleSchemaRegistry(new ModuleIsolationOptions(), null!));
+
+        exception.ParamName.ShouldBe("extractSchemas");
+    }
+
+    [Fact]
     public void ParameterlessConstructor_CreatesRegistryWithoutModules()
     {
         var registry = new ModuleSchemaRegistry();

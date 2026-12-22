@@ -498,6 +498,22 @@ public class SqlSchemaExtractorTests
 
     #endregion
 
+    #region ExtractSchemas - Prefix-style table names
+
+    [Theory]
+    [InlineData("SELECT * FROM orders_Orders")]
+    [InlineData("DELETE FROM orders_Orders WHERE Id = 1")]
+    public void ExtractSchemas_PrefixStyleTableName_ShouldReturnPrefix(string sql)
+    {
+        // Act
+        var schemas = SqlSchemaExtractor.ExtractSchemas(sql);
+
+        // Assert
+        schemas.ShouldBe(["orders"]);
+    }
+
+    #endregion
+
     #region Regex timeout
 
     // Every "FROM [" opens a bracketed identifier that never closes, so each match attempt scans to the
