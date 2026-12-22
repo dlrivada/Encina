@@ -51,21 +51,26 @@ public sealed class SubjectKeyProviderConcurrencyPropertyTests
     }
 
     [Property(MaxTest = 30)]
-    public bool WritersRacingAnErasure_LeaveNoKey(PositiveInt writers)
+    public bool WritersRacingAnErasure_LeaveNoKeyOfAForgottenSubject(PositiveInt writers, bool keyExists)
     {
         var count = 1 + (writers.Get % 8);
         var sut = NewInMemoryProvider();
-        _ = (SubjectEncryptionKey)sut.GetOrCreateSubjectKeyAsync("subject").AsTask().GetAwaiter().GetResult();
+        if (keyExists)
+        {
+            _ = (SubjectEncryptionKey)sut.GetOrCreateSubjectKeyAsync("subject").AsTask().GetAwaiter().GetResult();
+        }
 
         var writerTask = Task.Run(() => RunConcurrently(count, () => sut.GetOrCreateSubjectKeyAsync("subject").AsTask()));
         var erasure = sut.DeleteSubjectKeysAsync("subject").AsTask().GetAwaiter().GetResult();
         writerTask.GetAwaiter().GetResult();
 
+        // Either the subject is forgotten with no key, or the erasure ran before the first key and was refused
+        var erased = erasure.IsRight;
         var info = (SubjectEncryptionInfo)sut.GetSubjectInfoAsync("subject").AsTask().GetAwaiter().GetResult();
-        return erasure.IsRight
-            && info.Status == SubjectStatus.Forgotten
-            && info.TotalKeyVersions == 0
-            && sut.GetOrCreateSubjectKeyAsync("subject").AsTask().GetAwaiter().GetResult().IsLeft;
+        return (erased || !keyExists)
+            && info.Status == (erased ? SubjectStatus.Forgotten : SubjectStatus.Active)
+            && info.TotalKeyVersions == (erased ? 0 : 1)
+            && sut.GetOrCreateSubjectKeyAsync("subject").AsTask().GetAwaiter().GetResult().IsRight == !erased;
     }
 
     [Property(MaxTest = 50)]

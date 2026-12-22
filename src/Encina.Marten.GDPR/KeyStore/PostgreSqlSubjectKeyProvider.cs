@@ -439,6 +439,7 @@ public sealed class PostgreSqlSubjectKeyProvider : ISubjectKeyProvider
         // Nothing to erase and nothing erased before: the transaction is discarded without a marker (#5404).
         if (!alreadyForgotten && keysDeleted == 0)
         {
+            CryptoShreddingDiagnostics.RecordFailed(activity, CryptoShreddingErrors.SubjectHasNoKeysCode);
             return Left(CryptoShreddingErrors.SubjectHasNoKeys(subjectId));
         }
 

@@ -58,6 +58,15 @@ public sealed class CryptoShreddingErrorCategoryTests
     }
 
     [Fact]
+    public void SubjectHasNoKeys_NeverCarriesTheSubjectId()
+    {
+        var error = CryptoShreddingErrors.SubjectHasNoKeys("subject-secret-42");
+
+        error.Message.ShouldNotContain("subject-secret-42");
+        error.GetDetails().Values.ShouldNotContain("subject-secret-42");
+    }
+
+    [Fact]
     public void Rows_CoverEveryDeclaredCall()
     {
         Rows().Count().ShouldBe(14);

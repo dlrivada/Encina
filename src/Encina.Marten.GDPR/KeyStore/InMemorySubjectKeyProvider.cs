@@ -237,6 +237,7 @@ public sealed class InMemorySubjectKeyProvider : ISubjectKeyProvider
         var keysDeleted = state.Keys.Count;
         if (keysDeleted == 0)
         {
+            CryptoShreddingDiagnostics.RecordFailed(activity, CryptoShreddingErrors.SubjectHasNoKeysCode);
             return Left(CryptoShreddingErrors.SubjectHasNoKeys(subjectId));
         }
 
