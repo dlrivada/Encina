@@ -470,13 +470,13 @@ Where [AGENTS.md section 9](../../AGENTS.md) allows skipping the test, a justifi
 - `excluded`: the package is deliberately out of the scope. It carries a `reason`.
 - `deferred`: the decision is not made yet. It carries the `issue` that will make it. The file is seeded with `Encina` required and every other package deferred, all linked to [#5510](https://github.com/dlrivada/Encina/issues/5510).
 
-INV-7 reports a package without an entry, an entry that names a missing package, a duplicate, an unknown decision, and an entry without its reason or issue. With `--base-ref`, adding a `deferred` entry is a finding too, so the deferred list can only shrink; a new package states its scope in its own pull request. The script prints the totals as `Mutation scope: <r> required, <e> excluded, <d> deferred`.
+INV-7 reports a package without an entry, an entry that names a missing package, a duplicate, an unknown decision, and an entry without its reason or issue. With `--base-ref`, adding a `deferred` entry is a finding too, so the deferred list can only shrink, and it must be empty to release 1.0 (the maintainer's decision on [#2896](https://github.com/dlrivada/Encina/issues/2896#issuecomment-6438477333)); a new package states its scope in its own pull request. The script prints the totals as `Mutation scope: <r> required, <e> excluded, <d> deferred`.
 
 The rule checks that a decision exists, not that Stryker is wired to mutate the package ([#2829](https://github.com/dlrivada/Encina/issues/2829)). Removing a package from `required` is not checked by the gate; a reviewer checks it against [ADR-056](../architecture/adr/056-mutation-testing-scope.md).
 
 #### CI step
 
-A step of the `coverage-citations` job in `.github/workflows/ci.yml` runs the gate. It passes `--base-ref` with the base commit of the pull request, so a pull request cannot add a baseline entry. A base commit without the baseline file is the first landing, and additions are not compared.
+A step of the `coverage-citations` job in `.github/workflows/ci.yml` runs the gate. It passes `--base-ref` with the base commit of the pull request, so a pull request cannot add a baseline entry or a `deferred` mutation-scope entry. A base commit without the baseline file is the first landing, and additions are not compared.
 
 #### Run it locally
 

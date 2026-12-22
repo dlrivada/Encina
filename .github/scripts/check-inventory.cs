@@ -64,7 +64,7 @@ try
 {
     inventory = Load(root, Path.GetFullPath(scanPath), Path.GetFullPath(gapsPath), baseRef);
 }
-catch (Exception ex) when (ex is IOException or JsonException or InvalidOperationException or KeyNotFoundException or System.ComponentModel.Win32Exception)
+catch (Exception ex) when (ReadErrors.IsReadError(ex))
 {
     Console.Error.WriteLine($"ERROR: the inventory could not be read, nothing was checked: {ex.Message}");
     return 1;
@@ -524,8 +524,35 @@ sealed class MutationScopeRule : IRule
     }
 }
 
+// The failures of reading an input file that end in a clean ERROR line (exit 1) instead of a stack trace.
+static class ReadErrors
+{
+    public static bool IsReadError(Exception ex) =>
+        ex is IOException or JsonException or InvalidOperationException or KeyNotFoundException or FormatException or System.ComponentModel.Win32Exception;
+}
+
 static class SelfTest
 {
+    // Parse failures of a malformed number must be read errors, for both data files.
+    static int ParseCases()
+    {
+        var failures = 0;
+        foreach (var (name, parse) in new (string, Action)[]
+        {
+            ("known-gaps.json with a fractional issue is a read error", () => Gaps.Parse("""[{"package":"A","rule":"load","issue":5510.5}]""")),
+            ("mutation-scope.json with a fractional issue is a read error", () => MutationScopeRule.Parse("""[{"package":"A","decision":"deferred","issue":5510.5}]""")),
+        })
+        {
+            var ok = false;
+            try { parse(); }
+            catch (Exception ex) { ok = ReadErrors.IsReadError(ex); }
+            if (!ok) failures++;
+            Console.WriteLine($"{(ok ? "PASS" : "FAIL")}: parse {name}");
+        }
+
+        return failures;
+    }
+
     public static HashSet<string> Set(params string[] items) => new(items, StringComparer.Ordinal);
 
     public static Dictionary<string, ScanPackage> Package(string name, bool notApplicable = false, bool hasBenchmarks = true, bool hasLoadTests = true) =>
@@ -541,8 +568,8 @@ static class SelfTest
 
     public static int Run(IEnumerable<IRule> rules)
     {
-        var total = 0;
-        var failures = 0;
+        var total = 2;
+        var failures = ParseCases();
         foreach (var rule in rules)
         {
             var cases = rule.Cases().ToList();
