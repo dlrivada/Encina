@@ -1,7 +1,7 @@
 #pragma warning disable CA2012 // Use ValueTasks correctly
 
-using Encina.Compliance.BreachNotification.Abstractions;
 using Encina.Compliance.BreachNotification;
+using Encina.Compliance.BreachNotification.Abstractions;
 using Encina.Compliance.BreachNotification.Aggregates;
 using Encina.Compliance.BreachNotification.Model;
 using Encina.Compliance.BreachNotification.ReadModels;

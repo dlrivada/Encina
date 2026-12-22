@@ -199,11 +199,13 @@ public sealed class DefaultBreachNotificationServiceTests
         logger.Collector.GetSnapshot().ShouldNotContain(r => r.Id.Id == 8795);
     }
 
-    [Fact]
-    public async Task RecordBreachAsync_SingleTenantApplication_RecordsWithoutTenantWarnings()
+    [Theory]
+    [InlineData(null)]
+    [InlineData(false)]
+    public async Task RecordBreachAsync_SingleTenantApplication_RecordsWithoutTenantWarnings(bool? requireTenantContext)
     {
         var logger = new FakeLogger<DefaultBreachNotificationService>();
-        var sut = CreateTenantSut(null, multiTenant: false, logger: logger);
+        var sut = CreateTenantSut(null, multiTenant: false, requireTenantContext, logger);
 
         var (result, recorded) = await RecordAsync(sut, explicitTenant: null);
 

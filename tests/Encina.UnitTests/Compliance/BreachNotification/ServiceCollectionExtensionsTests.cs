@@ -138,7 +138,7 @@ public class ServiceCollectionExtensionsTests
         services.AddScoped(_ => Substitute.For<IReadModelRepository<BreachReadModel>>());
         if (withTenancy)
         {
-            services.AddScoped(_ => Substitute.For<ITenantProvider>());
+            services.AddEncinaTenancy();
         }
 
         services.AddEncinaBreachNotification();
@@ -150,6 +150,7 @@ public class ServiceCollectionExtensionsTests
         scope.ServiceProvider.GetRequiredService<IBreachNotificationService>()
             .ShouldBeOfType<DefaultBreachNotificationService>();
         provider.GetRequiredService<IRequestContextAccessor>().ShouldBeOfType<RequestContextAccessor>();
+        (scope.ServiceProvider.GetService<ITenantProvider>() is not null).ShouldBe(withTenancy);
     }
 
     [Fact]
