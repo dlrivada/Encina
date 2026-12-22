@@ -152,6 +152,7 @@ public sealed class DSRLoggerErrorMessageLeakTests
         var logs = logger.Collector.GetSnapshot();
         logs.ShouldContain(r => r.Message.Contains("DSR request failed")
             && r.Message.Contains(DSRErrors.InvalidRequestCode));
+        logs.ShouldAllBe(r => !r.Message.Contains("An objection requires"));
     }
 
     #endregion
