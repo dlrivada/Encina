@@ -11,14 +11,14 @@ public class DataResidencyFluentPolicyReconcilerGuardTests
     [Fact]
     public void Reconcile_NullEntries_ShouldThrow()
     {
-        var act = () => DataResidencyFluentPolicyReconciler.Reconcile(null!, NullLogger.Instance);
+        var act = () => { _ = DataResidencyFluentPolicyReconciler.Reconcile(null!, NullLogger.Instance); };
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("entries");
     }
 
     [Fact]
     public void Reconcile_NullLogger_ShouldThrow()
     {
-        var act = () => DataResidencyFluentPolicyReconciler.Reconcile([], null!);
+        var act = () => { _ = DataResidencyFluentPolicyReconciler.Reconcile([], null!); };
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("logger");
     }
 
