@@ -21,6 +21,8 @@ using NSubstitute;
 
 using Shouldly;
 
+#pragma warning disable CA2012 // Use ValueTasks correctly (NSubstitute Returns with ValueTask)
+
 namespace Encina.IntegrationTests.Compliance.DataSubjectRights;
 
 /// <summary>
@@ -62,7 +64,8 @@ public sealed class DSRTenantLifecycleIntegrationTests : IAsyncLifetime
         return services.BuildServiceProvider();
     }
 
-    private static DefaultDSRService CreateService(IServiceScope scope, string? tenantId, bool multiTenant)
+    private static DefaultDSRService CreateService(
+        IServiceScope scope, string? tenantId, bool multiTenant, IDataErasureExecutor? erasureExecutor = null)
     {
         var accessor = Substitute.For<IRequestContextAccessor>();
         accessor.RequestContext.Returns(tenantId is null ? null : RequestContext.CreateForTest(tenantId: tenantId));
@@ -71,7 +74,7 @@ public sealed class DSRTenantLifecycleIntegrationTests : IAsyncLifetime
             scope.ServiceProvider.GetRequiredService<IAggregateRepository<DSRRequestAggregate>>(),
             scope.ServiceProvider.GetRequiredService<IReadModelRepository<DSRRequestReadModel>>(),
             Substitute.For<IPersonalDataLocator>(),
-            Substitute.For<IDataErasureExecutor>(),
+            erasureExecutor ?? Substitute.For<IDataErasureExecutor>(),
             Substitute.For<IDataPortabilityExporter>(),
             Substitute.For<IProcessingActivityRegistry>(),
             Substitute.For<ICacheProvider>(),
@@ -136,6 +139,40 @@ public sealed class DSRTenantLifecycleIntegrationTests : IAsyncLifetime
         (await service.HasActiveRestrictionAsync(subjectId)).ShouldBeSuccess(active => active.ShouldBeTrue());
         (await service.GetPendingRequestsAsync()).ShouldBeSuccess(rows => rows.ShouldContain(r => r.Id == id));
         (await service.GetRequestAsync(id)).ShouldBeSuccess(m => m.TenantId.ShouldBeNull());
+    }
+
+    [Fact]
+    public async Task Erasure_WithTheDefaultStrategy_FailsInsteadOfReportingSuccess()
+    {
+        await using var provider = BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var locator = Substitute.For<IPersonalDataLocator>();
+        locator.LocateAllDataAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(_ => ValueTask.FromResult(
+                LanguageExt.Prelude.Right<EncinaError, IReadOnlyList<PersonalDataLocation>>(
+                [
+                    new PersonalDataLocation
+                    {
+                        EntityType = typeof(object),
+                        EntityId = "entity-1",
+                        FieldName = "Email",
+                        Category = PersonalDataCategory.Contact,
+                        IsErasable = true,
+                        IsPortable = true,
+                        HasLegalRetention = false,
+                        CurrentValue = "ana@example.org"
+                    }
+                ])));
+        var executor = new DefaultDataErasureExecutor(
+            locator,
+            new HardDeleteErasureStrategy(NullLogger<HardDeleteErasureStrategy>.Instance),
+            NullLogger<DefaultDataErasureExecutor>.Instance);
+        var service = CreateService(scope, "tenant-a", multiTenant: true, executor);
+
+        var result = await service.HandleErasureAsync(
+            new ErasureRequest($"subject-{Guid.NewGuid():N}", ErasureReason.ConsentWithdrawn, null));
+
+        result.ShouldBeErrorWithCode(DSRErrors.ErasureIncompleteCode);
     }
 
     [Fact]

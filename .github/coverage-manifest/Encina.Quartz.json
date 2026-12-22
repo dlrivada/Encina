@@ -35,10 +35,16 @@
     "Health/QuartzHealthCheck.cs": {
       "defaultTests": [
         "unit",
+        "guard",
         "property"
       ],
       "defaultRule": "*HealthCheck.cs",
-      "reason": "Health check — no constructor null guards. Property tests exercise health check invariants."
+      "reason": "Health check with a constructor ThrowIfNull guard on serviceProvider. Property tests exercise health check invariants.",
+      "targets": { "unit": 95, "guard": 5 },
+      "justifications": {
+        "unit": "health check logic with mocked scheduler; measured 100%.",
+        "guard": "measured 6.1% (3/49): the constructor; the 31 async-state-machine lines belong to the unit flag."
+      }
     },
     "JobFailure.cs": {
       "defaultTests": [

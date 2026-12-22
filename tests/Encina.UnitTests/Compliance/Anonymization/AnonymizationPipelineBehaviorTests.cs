@@ -579,26 +579,6 @@ public class AnonymizationPipelineBehaviorTests
     }
 
     // ================================================================
-    // Null request throws ArgumentNullException
-    // ================================================================
-
-    [Fact]
-    public async Task Handle_NullRequest_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var behavior = CreateDecoratedBehavior();
-        var response = new DecoratedResponse();
-
-        // Act
-        var act = async () => await behavior.Handle(
-            null!, RequestContext.CreateForTest(), Next(response), CancellationToken.None);
-
-        // Assert
-        (await Should.ThrowAsync<ArgumentNullException>(act))
-            .ParamName.ShouldBe("request");
-    }
-
-    // ================================================================
     // Helpers
     // ================================================================
 

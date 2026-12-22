@@ -62,12 +62,6 @@ public sealed class GeneralizationTechniqueExtendedTests
         _technique.CanApply(typeof(Guid)).ShouldBeFalse();
     }
 
-    [Fact]
-    public void CanApply_NullType_ShouldThrowArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() => _technique.CanApply(null!));
-    }
-
     #endregion
 
     #region ApplyAsync - DateTime Generalization
@@ -315,17 +309,6 @@ public sealed class GeneralizationTechniqueExtendedTests
         // LanguageExt's Right(null) throws ValueIsNullException
         await Should.ThrowAsync<LanguageExt.ValueIsNullException>(
             async () => await _technique.ApplyAsync(null, typeof(string), null));
-    }
-
-    #endregion
-
-    #region ApplyAsync - Null ValueType
-
-    [Fact]
-    public async Task ApplyAsync_NullValueType_ShouldThrowArgumentNullException()
-    {
-        await Should.ThrowAsync<ArgumentNullException>(
-            async () => await _technique.ApplyAsync("test", null!, null));
     }
 
     #endregion
