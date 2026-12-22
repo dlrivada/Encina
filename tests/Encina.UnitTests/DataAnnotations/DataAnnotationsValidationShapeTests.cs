@@ -192,6 +192,17 @@ public sealed class DataAnnotationsValidationShapeTests
     }
 
     [Fact]
+    public async Task ValidateAsync_WithMonoidValidationSuccess_ShouldValidateItsValue()
+    {
+        var validation = LanguageExt.Validation<LanguageExt.ClassInstances.TString, string, Line>.Success(new Line());
+
+        var result = await ValidateAsync(
+            new Request<LanguageExt.Validation<LanguageExt.ClassInstances.TString, string, Line>>(validation));
+
+        result.IsValid.ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task ValidateAsync_WithManyInvalidElements_ShouldStopAtTheErrorLimit()
     {
         var lines = Enumerable.Range(0, 1000).Select(_ => new Line()).ToList();
