@@ -1,6 +1,12 @@
 // mutation-history.cs — Converts Stryker mutation-report.json into dashboard data
 // Usage: dotnet run .github/scripts/mutation-history.cs -- --report <path> --latest <path> --history <path> [--src-root <path>] [--run-id <id>] [--scope <glob>]
+//        dotnet run .github/scripts/mutation-history.cs -- --self-test   (run from the repository root)
 // Requires: .NET 10+ (C# 14 file-based app)
+// Self-test: runs the whole pipeline on the fixtures under .github/scripts/fixtures/mutation-history/
+// (a previous snapshot that holds file A, a new report that measures only file B) into a temp
+// directory and asserts the carried-forward counts of A survive in the file entry, the package and the overall totals.
+// Carry-forward note: a snapshot written before runtimeErrors/compileErrors/ignored were stored per file has no such
+// fields; its files carry those counts as zero until the next full run measures them again.
 #pragma warning disable CA1305
 
 using System.Globalization;
@@ -15,6 +21,7 @@ var srcRoot = "src/Encina";
 var runId = 0L;
 var scope = "";
 var mergeFromPath = "";
+var selfTest = false;
 var dashboardBaseUrl = "https://dlrivada.github.io/Encina/mutations/";
 
 for (int i = 0; i < args.Length; i++)
@@ -28,6 +35,21 @@ for (int i = 0; i < args.Length; i++)
     if (args[i] == "--scope" && i + 1 < args.Length) scope = args[++i];
     if (args[i] == "--merge-from" && i + 1 < args.Length) mergeFromPath = args[++i];
     if (args[i] == "--dashboard-url" && i + 1 < args.Length) dashboardBaseUrl = args[++i];
+    if (args[i] == "--self-test") selfTest = true;
+}
+
+var selfTestDir = "";
+if (selfTest)
+{
+    var fixtures = ".github/scripts/fixtures/mutation-history";
+    selfTestDir = Path.Combine(Path.GetTempPath(), "mutation-history-selftest-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(selfTestDir);
+    reportPath = Path.Combine(fixtures, "report-file-b-only.json");
+    mergeFromPath = Path.Combine(fixtures, "previous-latest.json");
+    latestPath = Path.Combine(selfTestDir, "latest.json");
+    historyPath = Path.Combine(selfTestDir, "history.json");
+    docrefIndexPath = Path.Combine(selfTestDir, "docref-index.json");
+    srcRoot = Path.Combine(selfTestDir, "src", "Encina");
 }
 
 if (!File.Exists(reportPath))
@@ -171,6 +193,9 @@ if (!string.IsNullOrEmpty(mergeFromPath) && File.Exists(mergeFromPath))
                     int survived = fo["survived"]?.GetValue<int>() ?? 0;
                     int noCov = fo["noCoverage"]?.GetValue<int>() ?? 0;
                     int timeouts = fo["timeouts"]?.GetValue<int>() ?? 0;
+                    int runtimeErrors = fo["runtimeErrors"]?.GetValue<int>() ?? 0;
+                    int compileErrors = fo["compileErrors"]?.GetValue<int>() ?? 0;
+                    int ignored = fo["ignored"]?.GetValue<int>() ?? 0;
 
                     var carriedCounts = new MutationCounts();
                     void BulkRegister(int n, string status)
@@ -186,6 +211,9 @@ if (!string.IsNullOrEmpty(mergeFromPath) && File.Exists(mergeFromPath))
                     BulkRegister(survived, "Survived");
                     BulkRegister(noCov, "NoCoverage");
                     BulkRegister(timeouts, "Timeout");
+                    BulkRegister(runtimeErrors, "RuntimeError");
+                    BulkRegister(compileErrors, "CompileError");
+                    BulkRegister(ignored, "Ignored");
 
                     pc.Files.Add(new FileEntry(fpath, carriedCounts));
                 }
@@ -249,7 +277,10 @@ foreach (var pkgName in allPackages.OrderBy(n => n, StringComparer.OrdinalIgnore
                 ["killed"] = f.Counts.Killed,
                 ["survived"] = f.Counts.Survived,
                 ["noCoverage"] = f.Counts.NoCoverage,
-                ["timeouts"] = f.Counts.Timeouts
+                ["timeouts"] = f.Counts.Timeouts,
+                ["runtimeErrors"] = f.Counts.RuntimeErrors,
+                ["compileErrors"] = f.Counts.CompileErrors,
+                ["ignored"] = f.Counts.Ignored
             });
         }
     }
@@ -264,6 +295,7 @@ foreach (var pkgName in allPackages.OrderBy(n => n, StringComparer.OrdinalIgnore
         ["survived"] = counts.Survived,
         ["noCoverage"] = counts.NoCoverage,
         ["timeouts"] = counts.Timeouts,
+        ["runtimeErrors"] = counts.RuntimeErrors,
         ["compileErrors"] = counts.CompileErrors,
         ["ignored"] = counts.Ignored,
         ["files"] = filesArray
@@ -414,6 +446,51 @@ var indexDir = Path.GetDirectoryName(docrefIndexPath);
 if (indexDir is not null) Directory.CreateDirectory(indexDir);
 File.WriteAllText(docrefIndexPath, docref.ToJsonString(options));
 Console.WriteLine($"docref-index.json updated: {docref.Count} entries");
+
+if (selfTest)
+{
+    var failures = new List<string>();
+    void Expect(string what, JsonNode? node, int expected)
+    {
+        var actual = node?.GetValue<int>() ?? -1;
+        if (actual != expected) failures.Add($"{what}: expected {expected}, got {actual}");
+    }
+
+    var fooPkg = latest["packages"]!.AsArray().First(p => p!["name"]!.GetValue<string>() == "Encina.Foo")!;
+    var fileA = fooPkg["files"]!.AsArray().FirstOrDefault(f => f!["path"]!.GetValue<string>() == "A.cs");
+    if (fileA is null)
+    {
+        failures.Add("file A.cs was not carried forward");
+    }
+    else
+    {
+        Expect("A.cs total", fileA["total"], 6);
+        Expect("A.cs killed", fileA["killed"], 2);
+        Expect("A.cs survived", fileA["survived"], 1);
+        Expect("A.cs timeouts", fileA["timeouts"], 1);
+        Expect("A.cs runtimeErrors", fileA["runtimeErrors"], 2);
+        Expect("A.cs compileErrors", fileA["compileErrors"], 3);
+        Expect("A.cs ignored", fileA["ignored"], 4);
+    }
+
+    // A (6 considered, 5 detected) + B (2 killed) = 8 considered, 7 detected.
+    Expect("package total", fooPkg["total"], 8);
+    Expect("package detected", fooPkg["detected"], 7);
+    Expect("package runtimeErrors", fooPkg["runtimeErrors"], 2);
+    Expect("package compileErrors", fooPkg["compileErrors"], 3);
+    Expect("package ignored", fooPkg["ignored"], 4);
+    Expect("overall total", latest["overall"]!["total"], 8);
+    Expect("overall detected", latest["overall"]!["detected"], 7);
+    Expect("overall runtimeErrors", latest["overall"]!["runtimeErrors"], 2);
+    Expect("overall compileErrors", latest["overall"]!["compileErrors"], 3);
+    Expect("overall ignored", latest["overall"]!["ignored"], 4);
+    if (overallScore != 87.5) failures.Add($"overall score: expected 87.5, got {overallScore}");
+
+    Directory.Delete(selfTestDir, true);
+    foreach (var failure in failures) Console.Error.WriteLine("SELF-TEST FAIL: " + failure);
+    Console.WriteLine(failures.Count == 0 ? "self-test passed" : $"self-test failed: {failures.Count} assertion(s)");
+    return failures.Count == 0 ? 0 : 1;
+}
 
 return 0;
 
