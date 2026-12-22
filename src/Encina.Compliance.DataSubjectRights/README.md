@@ -151,7 +151,8 @@ With the default `IDSRService` (breaking changes, pre-1.0):
 
 - `HandleRectificationAsync` returns `Left` with `dsr.rectification_not_configured`. It rectifies nothing, stores no request and publishes no `DataRectifiedNotification`. The package has no rectification abstraction: change the data in your own store and notify recipients (Article 19).
 - `HandleObjectionAsync` persists a DSR request (right `Objection`, status `Received`, purpose and reason in the request details) under the ambient tenant, and returns `Left` if the store fails or a required tenant context is missing. Your application accepts or rejects it. Persisting the objection does not stop or restrict processing.
-  - `HandleObjectionAsync` returns `Left` with `dsr.invalid_request` when the subject, the processing purpose or the reason is null, empty or whitespace, before anything is persisted.
+  - `HandleObjectionAsync` returns `Left` with `dsr.invalid_request` when the subject or the processing purpose is null, empty or whitespace, before anything is persisted. The rejection is logged as a failed DSR request with the error code only.
+  - The reason is optional: an objection to direct marketing needs no grounds (GDPR Art. 21(2-3)). A null, empty or whitespace reason is accepted and recorded in the request details as "no reason stated".
   - Do not also call `SubmitRequestAsync` for the same objection: it would create a second request. To get the request id, call `GetRequestsBySubjectAsync`.
   - The objection reason is stored in clear in the event, the read model and the cache. There is no erasure path for it today, so do not put personal data you cannot keep there.
 

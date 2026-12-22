@@ -298,9 +298,9 @@ These two handlers of the default `IDSRService` do less than their names suggest
 | Method | What it does | What stays with your application |
 | --- | --- | --- |
 | `HandleRectificationAsync` (Art. 16) | Always returns `Left` with `dsr.rectification_not_configured`. It changes no data, stores no request and publishes no `DataRectifiedNotification`. The package has no rectification abstraction. | Rectify the data in your own store and notify recipients (Art. 19). |
-| `HandleObjectionAsync` (Art. 21) | Persists a DSR request (right `Objection`, status `Received`, purpose and reason in the request details) under the ambient tenant. Returns `Left` if the store fails or a required tenant context is missing. | Accept or reject the objection, and stop or restrict processing. Persisting it enforces nothing. |
+| `HandleObjectionAsync` (Art. 21) | Persists a DSR request (right `Objection`, status `Received`, purpose and reason in the request details; "no reason stated" when none is given) under the ambient tenant. Returns `Left` if the store fails or a required tenant context is missing. | Accept or reject the objection, and stop or restrict processing. Persisting it enforces nothing. |
 
-`HandleObjectionAsync` returns `Left` with `dsr.invalid_request` when the subject, the processing purpose or the reason is null, empty or whitespace, before anything is persisted.
+`HandleObjectionAsync` returns `Left` with `dsr.invalid_request` when the subject or the processing purpose is null, empty or whitespace, before anything is persisted; the rejection is logged as a failed DSR request with the error code only. The reason is optional because an objection to direct marketing needs no grounds (GDPR Art. 21(2-3)): a blank or missing reason is accepted and recorded as "no reason stated".
 
 Do not also call `SubmitRequestAsync` for the same objection: it would create a second request. To get the request id, call `GetRequestsBySubjectAsync`.
 
