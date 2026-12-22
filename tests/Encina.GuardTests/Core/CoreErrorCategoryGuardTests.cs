@@ -213,6 +213,15 @@ public sealed class CoreErrorCategoryGuardTests
         valueResult.Match(Right: _ => string.Empty, Left: error => error.Message).ShouldBe("boom");
     }
 
+    [Fact]
+    public async Task TryAsync_ValidArguments_ReturnRight()
+    {
+        (await EitherHelpers.TryAsync(() => Task.CompletedTask, HelperCode)).IsRight.ShouldBeTrue();
+        (await EitherHelpers.TryAsync(() => Task.CompletedTask, HelperCode, "context")).IsRight.ShouldBeTrue();
+        (await EitherHelpers.TryAsync(() => Task.FromResult(1), HelperCode)).IsRight.ShouldBeTrue();
+        (await EitherHelpers.TryAsync(() => Task.FromResult(1), HelperCode, "context")).IsRight.ShouldBeTrue();
+    }
+
     private static void AssertHelperLeft<T>(Either<EncinaError, T> result)
     {
         result.IsLeft.ShouldBeTrue();

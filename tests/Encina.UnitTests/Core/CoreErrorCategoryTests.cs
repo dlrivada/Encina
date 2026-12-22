@@ -164,11 +164,34 @@ public sealed class CoreErrorCategoryTests
         AssertError(error, ModuleIsolationViolationException.ErrorCode, ErrorCategory.Internal);
     }
 
+    [Fact]
+    public void ModuleIsolationViolation_FromValidationResult_IsInternalAndKeepsTheSchemas()
+    {
+        var validation = SchemaAccessValidationResult.Failure(
+            new System.Collections.Generic.HashSet<string> { "billing" },
+            new System.Collections.Generic.HashSet<string> { "billing" },
+            new System.Collections.Generic.HashSet<string> { "orders" });
+
+        var exception = new ModuleIsolationViolationException("orders", validation);
+
+        exception.UnauthorizedSchemas.ShouldBe(["billing"]);
+        AssertError(exception.ToEncinaError(), ModuleIsolationViolationException.ErrorCode, ErrorCategory.Internal);
+    }
+
     #endregion
 
     #region EitherHelpers
 
     private const string HelperCode = "test.helper_failed";
+
+    [Fact]
+    public async Task TryAsync_Success_ReturnsTheValueOfEveryOverload()
+    {
+        (await EitherHelpers.TryAsync(() => Task.CompletedTask, HelperCode)).IsRight.ShouldBeTrue();
+        (await EitherHelpers.TryAsync(() => Task.CompletedTask, HelperCode, "context")).IsRight.ShouldBeTrue();
+        (await EitherHelpers.TryAsync(() => Task.FromResult(1), HelperCode)).IsRight.ShouldBeTrue();
+        (await EitherHelpers.TryAsync(() => Task.FromResult(1), HelperCode, "context")).IsRight.ShouldBeTrue();
+    }
 
     [Fact]
     public async Task TryAsync_Void_ClassifiesTheFailureAsInternal() =>
