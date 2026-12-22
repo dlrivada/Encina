@@ -765,10 +765,17 @@
     "Sharding/ReferenceTables/ReferenceTableStoreFactoryMongoDB.cs": {
       "defaultTests": [
         "unit",
-        "guard"
+        "guard",
+        "integration"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "integration": 91
+      },
+      "justifications": {
+        "integration": "Real-MongoDB tests run CreateForShard with and without a database name, and Dispose once; the second Dispose call's early return is left to the guard tests."
+      }
     },
     "Sharding/ReferenceTables/ReferenceTableStoreMongoDB.cs": {
       "defaultTests": [
