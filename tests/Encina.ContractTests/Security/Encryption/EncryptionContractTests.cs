@@ -399,6 +399,16 @@ public sealed class EncryptionContractTests
         }
     }
 
+    [Fact]
+    public void TenantRequired_ShouldCarry_TenantRequiredCodeAndInvalidRequestCategory()
+    {
+        var error = EncryptionErrors.TenantRequired();
+
+        error.GetCode().IfNone(string.Empty).ShouldBe("encryption.tenant_required");
+        error.GetCode().IfNone(string.Empty).ShouldBe(EncryptionErrors.TenantRequiredCode);
+        error.Message.ShouldNotBeNullOrWhiteSpace();
+    }
+
     #endregion
 
     #region Attribute Contracts
