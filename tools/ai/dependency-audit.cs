@@ -5,7 +5,7 @@
 // the inventory of every resolved package from each project's obj/project.assets.json, asks the SDK
 // (`dotnet list package --vulnerable --include-transitive --format json --no-restore`) which of them have
 // an advisory, and writes dependency-audit.json and dependency-audit.md. With --outdated (or the weekly
-// cron, env SCHEDULE) it also lists the outdated packages as a table; an outdated package never makes the
+// weekly run: the workflow passes it) it also lists the outdated packages as a table; an outdated package never makes the
 // run red (maintainer decision, #1451), but a failed outdated listing is a tool failure (exit 2).
 //
 // Usage:
@@ -56,29 +56,51 @@ if (!File.Exists(solutionFull))
     return 2;
 }
 
-try
-{
-    var baseDir = Path.GetDirectoryName(solutionFull)!;
-    var projects = Inventory.ResolveProjects(solutionFull);
-    var env = new AuditEnv(
-        Dotnet: a => Tools.RunDotnet(a, baseDir),
-        ReadText: p => File.Exists(p) ? File.ReadAllText(p) : null,
-        Now: TimeProvider.System.GetUtcNow(),
-        Schedule: Environment.GetEnvironmentVariable("SCHEDULE"),
-        Log: Console.WriteLine);
+return Cli.Run(options, solutionFull, null);
 
-    var report = Auditor.Run(options, solutionFull, projects, env);
-    Directory.CreateDirectory(options.Out);
-    File.WriteAllText(Path.Combine(options.Out, "dependency-audit.json"), Report.ToJson(report));
-    File.WriteAllText(Path.Combine(options.Out, "dependency-audit.md"), Report.ToMarkdown(report));
-    Report.LogSummary(report, env.Log);
-    return report.ExitCode;
-}
-catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Xml.XmlException or InvalidOperationException or JsonException)
+static class Cli
 {
-    // A tool failure is never clean (exit 2), not an unhandled crash.
-    Console.Error.WriteLine("INCOMPLETE: dependency-audit - " + e.GetType().Name + ": " + Text.Neutralise(e.Message));
-    return 2;
+    // Any failure before or after the audit is exit 2 with a minimal INCOMPLETE report: never an unhandled crash, never clean.
+    public static int Run(Options options, string solutionFull, Func<string, AuditEnv>? makeEnv)
+    {
+        var now = TimeProvider.System.GetUtcNow();
+        try
+        {
+            var baseDir = Path.GetDirectoryName(solutionFull)!;
+            var projects = Inventory.ResolveProjects(solutionFull);
+            var env = makeEnv?.Invoke(baseDir) ?? new AuditEnv(
+                Dotnet: a => Tools.RunDotnet(a, baseDir),
+                ReadText: p => File.Exists(p) ? File.ReadAllText(p) : null,
+                Now: now,
+                Log: Console.WriteLine);
+
+            var report = Auditor.Run(options, solutionFull, projects, env);
+            Write(options.Out, report);
+            Report.LogSummary(report, env.Log);
+            return report.ExitCode;
+        }
+#pragma warning disable CA1031 // every failure must end as exit 2 with a report
+        catch (Exception e)
+#pragma warning restore CA1031
+        {
+            var report = new AuditReport { GeneratedAtUtc = now, Solution = Path.GetFileName(solutionFull), FailOn = options.FailOn, ExitCode = 2 };
+            report.Failures.Add(new Failure("audit", e.GetType().Name + ": " + Text.Neutralise(e.Message)));
+            Console.Error.WriteLine("INCOMPLETE: audit - " + e.GetType().Name + ": " + Text.Neutralise(e.Message));
+            try { Write(options.Out, report); }
+            catch (Exception w) when (w is IOException or UnauthorizedAccessException)
+            {
+                Console.Error.WriteLine("INCOMPLETE: the report could not be written (" + w.GetType().Name + ")");
+            }
+            return 2;
+        }
+    }
+
+    static void Write(string outDir, AuditReport report)
+    {
+        Directory.CreateDirectory(outDir);
+        File.WriteAllText(Path.Combine(outDir, "dependency-audit.json"), Report.ToJson(report));
+        File.WriteAllText(Path.Combine(outDir, "dependency-audit.md"), Report.ToMarkdown(report));
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -108,7 +130,7 @@ sealed record Options(string Solution, string Out, string FailOn, bool Outdated,
 
 sealed record Proc(int ExitCode, string Stdout, string Stderr);
 
-sealed record AuditEnv(Func<IReadOnlyList<string>, Proc> Dotnet, Func<string, string?> ReadText, DateTimeOffset Now, string? Schedule, Action<string> Log);
+sealed record AuditEnv(Func<IReadOnlyList<string>, Proc> Dotnet, Func<string, string?> ReadText, DateTimeOffset Now, Action<string> Log);
 
 sealed record Failure(string Source, string Reason);
 
@@ -418,7 +440,7 @@ static class Auditor
             GeneratedAtUtc = env.Now,
             Solution = Path.GetFileName(solutionFull),
             FailOn = o.FailOn,
-            OutdatedRequested = o.Outdated || env.Schedule == "23 5 * * 1",
+            OutdatedRequested = o.Outdated,
         };
         report.ProjectCount = projects.Count;
 
@@ -489,8 +511,9 @@ static class Auditor
         // is a failure whatever its level.
         foreach (var problem in parsed.Problems.Where(p => p.Level != "warning" || p.Text.Contains("NU1900", StringComparison.Ordinal)))
             report.Failures.Add(new Failure(source, "problem of level " + (problem.Level.Length == 0 ? "unknown" : Text.Neutralise(problem.Level)) + ": " + problem.Text));
-        if (projectCount > 0 && parsed.ProjectsListed == 0)
-            report.Failures.Add(new Failure(source, "no projects listed for a solution with projects"));
+        // The SDK lists every project, also one with no packages (checked on SDK 11.0.101), so a shortfall is a failure.
+        if (parsed.ProjectsListed < projectCount)
+            report.Failures.Add(new Failure(source, parsed.ProjectsListed + " of " + projectCount + " projects listed"));
         return parsed;
     }
 
@@ -683,11 +706,11 @@ static class SelfTest
 
     sealed record Outcome(AuditReport Report, List<IReadOnlyList<string>> Calls, List<string> Log);
 
-    static Outcome Execute(Options o, Func<IReadOnlyList<string>, Proc> dotnet, string? schedule = null, IReadOnlyList<string>? projects = null, Func<string, string?>? read = null)
+    static Outcome Execute(Options o, Func<IReadOnlyList<string>, Proc> dotnet, IReadOnlyList<string>? projects = null, Func<string, string?>? read = null)
     {
         var calls = new List<IReadOnlyList<string>>();
         var log = new List<string>();
-        var env = new AuditEnv(a => { calls.Add(a); return dotnet(a); }, read ?? (_ => Assets), Fixed, schedule, log.Add);
+        var env = new AuditEnv(a => { calls.Add(a); return dotnet(a); }, read ?? (_ => Assets), Fixed, log.Add);
         var report = Auditor.Run(o, "C:/repo/Encina.slnx", projects ?? Projects, env);
         Report.LogSummary(report, log.Add);
         return new Outcome(report, calls, log);
@@ -701,6 +724,42 @@ static class SelfTest
     };
 
     static Options Opts(string failOn = "high", bool outdated = false) => new("C:/repo/Encina.slnx", "unused", failOn, outdated, false);
+
+    // The CLI wrapper: a failure before or after the audit is exit 2 with a minimal INCOMPLETE report in both files.
+    static void CliChecks()
+    {
+        var tmp = Path.Combine(Path.GetTempPath(), "dependency-audit-selftest-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(tmp);
+            var good = Path.Combine(tmp, "good.slnx");
+            File.WriteAllText(good, "<Solution><Project Path=\"src/A/A.csproj\" /></Solution>");
+            var bad = Path.Combine(tmp, "bad.slnx");
+            File.WriteAllText(bad, "<Solution><Project");
+            var fine = new Proc(0, "{\"projects\":[{\"path\":\"x\"}]}", "");
+
+            var malformedOut = Path.Combine(tmp, "out1");
+            var code1 = Cli.Run(Opts() with { Out = malformedOut }, bad, null);
+            Check("malformed .slnx exits 2 and writes an INCOMPLETE report",
+                code1 == 2 && File.Exists(Path.Combine(malformedOut, "dependency-audit.json")) && File.ReadAllText(Path.Combine(malformedOut, "dependency-audit.md")).Contains("INCOMPLETE"));
+
+            var unreadableOut = Path.Combine(tmp, "out2");
+            var code2 = Cli.Run(Opts() with { Out = unreadableOut, NoRestore = true }, good,
+                _ => new AuditEnv(_ => fine, _ => throw new IOException("denied"), Fixed, _ => { }));
+            Check("unreadable assets file exits 2 and writes an INCOMPLETE report",
+                code2 == 2 && File.ReadAllText(Path.Combine(unreadableOut, "dependency-audit.json")).Contains("\"status\": \"incomplete\""));
+
+            var blocked = Path.Combine(tmp, "file-not-dir");
+            File.WriteAllText(blocked, "x");
+            var code3 = Cli.Run(Opts() with { Out = Path.Combine(blocked, "sub") }, good,
+                _ => new AuditEnv(_ => fine, _ => Assets, Fixed, _ => { }));
+            Check("an unwritable report folder exits 2", code3 == 2);
+        }
+        finally
+        {
+            try { Directory.Delete(tmp, true); } catch (IOException) { }
+        }
+    }
 
     public static int Run()
     {
@@ -724,7 +783,9 @@ static class SelfTest
         Check("--fail-on critical with no Critical exits 0", Execute(Opts("critical"), Fake(dir, "vulnerable.json")).Report.ExitCode == 0);
         Check("--fail-on low exits 1", Execute(Opts("low"), Fake(dir, "vulnerable.json")).Report.ExitCode == 1);
         Check("Options: medium is moderate, junk is refused", Options.Parse(["--fail-on", "medium"])?.FailOn == "moderate" && Options.Parse(["--fail-on", "bad"]) is null && Options.Parse(["--nope"]) is null);
-        Check("clean list exits 0", Execute(Opts(), a => a[0] == "restore" ? new Proc(0, "", "") : new Proc(0, "{\"version\":1,\"projects\":[{\"path\":\"C:/repo/src/A/A.csproj\"}]}", "")).Report.ExitCode == 0);
+        Check("clean list exits 0", Execute(Opts(), a => a[0] == "restore" ? new Proc(0, "", "") : new Proc(0, "{\"version\":1,\"projects\":[{\"path\":\"C:/repo/src/A/A.csproj\"},{\"path\":\"C:/repo/tests/B/B.csproj\"}]}", "")).Report.ExitCode == 0);
+        Check("fewer projects listed than the solution has exits 2", Execute(Opts(), a => a[0] == "restore" ? new Proc(0, "", "") : new Proc(0, "{\"version\":1,\"projects\":[{\"path\":\"C:/repo/src/A/A.csproj\"}]}", "")).Report.ExitCode == 2);
+        CliChecks();
 
         // A failure is never clean.
         Check("restore failure exits 2", Execute(Opts(), a => new Proc(a[0] == "restore" ? 1 : 0, "", "boom")).Report.ExitCode == 2);
@@ -738,7 +799,7 @@ static class SelfTest
         Check("NU1900 warning and a problem without level are failures", Execute(Opts(), a => a[0] == "restore" ? new Proc(0, "", "") : new Proc(0, "{\"problems\":[{\"level\":\"warning\",\"text\":\"NU1900: Error occurred\"}],\"projects\":[{\"path\":\"C:/repo/src/A/A.csproj\"}]}", "")).Report.ExitCode == 2
             && Execute(Opts(), a => a[0] == "restore" ? new Proc(0, "", "") : new Proc(0, "{\"problems\":[{\"text\":\"x\"}],\"projects\":[{\"path\":\"C:/repo/src/A/A.csproj\"}]}", "")).Report.ExitCode == 2);
         Check("Unknown severity fails at --fail-on critical", Execute(Opts("critical"), Fake(dir, "hostile.json")).Report.Findings.Any(f => f.Severity == "Unknown") && Auditor.ExitFor(new AuditReport { FailOn = "critical", Findings = { new Finding { PackageId = "X", Version = "1", Severity = "Unknown" } } }) == 1);
-        Check("a warning problem is a note, not a failure", problems.Report.Problems.Count(p => p.Level == "warning") == 1 && problems.Report.Failures.Count == 1);
+        Check("a warning problem is a note, not a failure", problems.Report.Problems.Count(p => p.Level == "warning") == 1 && problems.Report.Failures.All(f => !f.Reason.Contains("warning")));
         Check("a project without assets file exits 2", Execute(Opts(), Fake(dir, "vulnerable.json"), read: _ => null).Report.ExitCode == 2);
         Check("a failed run still lists what it found", Execute(Opts(), Fake(dir, "vulnerable.json"), read: _ => null).Report.Findings.Count == 3);
         Check("--no-restore skips restore", Execute(Opts() with { NoRestore = true }, Fake(dir, "vulnerable.json")).Calls.All(c => c[0] != "restore"));
@@ -780,8 +841,7 @@ static class SelfTest
         var outdated = Execute(Opts(outdated: true), Fake(dir, "vulnerable.json", "outdated.json"));
         Check("outdated fixture parses to a table", outdated.Report.Outdated is { Count: 2 } t && t[0].Id == "Newtonsoft.Json" && t[0].Latest == "13.0.4" && t[0].Projects == 2 && t[0].Direct);
         Check("outdated is not requested by default", vuln.Report.Outdated is null && vuln.Calls.All(c => !c.Contains("--outdated")));
-        Check("weekly cron SCHEDULE requests outdated", Execute(Opts(), Fake(dir, "vulnerable.json", "outdated.json"), "23 5 * * 1").Report.Outdated is not null);
-        Check("daily cron SCHEDULE does not", Execute(Opts(), Fake(dir, "vulnerable.json", "outdated.json"), "23 4 * * *").Report.Outdated is null);
+        Check("the app has no schedule switch: --outdated is the only one", Options.Parse(["--outdated"])!.Outdated && !Options.Parse([])!.Outdated);
         Check("outdated failure exits 2", Execute(Opts(outdated: true), a => a.Contains("--outdated") ? new Proc(1, "", "x") : Fake(dir, "vulnerable.json")(a)).Report.ExitCode == 2);
 
         // Stable report: same input, any project order, same bytes.
