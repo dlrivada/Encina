@@ -1,3 +1,5 @@
 - `Encina.DataAnnotations` now validates nested objects, collection elements and dictionary values, not only the top-level properties of a request. Error members are paths such as `Lines[1].Quantity`.
 - `Encina.DataAnnotations` now applies validation attributes declared on the constructor parameters of positional records.
 - A request graph deeper than 32 levels, or a member that cannot be read, is now a validation error.
+- `Encina.DataAnnotations` now reads rules on base-type constructor parameters and validates the content of pairs, memory blocks, created `Lazy<T>` values and LanguageExt `Option`, `Either` and `Validation`; `IValidatableObject.Validate` runs only when the attribute rules pass.
+- At most 100 validation errors are listed, followed by one entry that says the limit was reached.
