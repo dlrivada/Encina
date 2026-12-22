@@ -18,7 +18,7 @@ This project provides comprehensive load testing scenarios for five categories:
 
 ### Database Load Tests
 
-The database runner is not wired into the harness yet. `db-uow`, `db-tenancy` and `db-readwrite` are not in the scenario table below, so they exit with code 2 as unknown scenarios until a follow-up change adds the runner. The database jobs of `.github/workflows/load-tests.yml` fail on purpose until then. The `--provider` and `--feature` options are parsed but no scenario uses them today.
+The database runner is not wired into the harness yet. `db-uow`, `db-tenancy` and `db-readwrite` are not in the scenario table below, so they exit with code 2 as unknown scenarios until a follow-up change adds the runner. The profiles `tests/Encina.LoadTests/profiles/nbomber.database-uow.json`, `nbomber.database-tenancy.json` and `nbomber.database-readwrite.json` name those `db-*` scenarios, so `--profile` with one of them, or the `--nbomber` alias of `run-load-harness` (for example `--nbomber database-uow`), also exits with code 2 until then. The database steps of `.github/workflows/load-tests.yml` have `continue-on-error: true`: each step goes red, but the job stays green. The `--provider` and `--feature` options are parsed but no scenario uses them today; the change that adds the runner also removes `--feature`.
 
 ### Scenario table
 
@@ -27,7 +27,7 @@ The database runner is not wired into the harness yet. `db-uow`, `db-tenancy` an
 | Scenario | Workload |
 |----------|----------|
 | `send-burst` | `send_flow` ping workload (default when `--scenario` is omitted) |
-| `mixed-traffic` | `send_flow` and `publish_flow` ping workload |
+| `mixed-traffic` | `send_flow` and `publish_flow` ping workload; `publish_flow` runs only when the publish rate (`--publish-rate`) is above 0 |
 | `idgen-snowflake`, `idgen-ulid`, `idgen-uuidv7`, `idgen-shardprefixed`, `idgen-all` | ID generation |
 | `messaging` | Messaging; the feature comes from `--messaging-feature` |
 | `caching` | Caching; the provider comes from `--caching-provider` |

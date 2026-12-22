@@ -159,18 +159,19 @@ MongoDB operations (replica set):
 ### Local Development
 
 ```bash
-# Run all database load tests for a specific provider
+# Default ping workload (send_flow)
 dotnet run --project tests/Encina.NBomber/Encina.NBomber.csproj -- \
-    --provider efcore-sqlite \
-    --feature All \
+    --scenario send-burst \
     --duration 00:02:00
 
-# Run specific feature
+# Distributed locking, in-memory provider
 dotnet run --project tests/Encina.NBomber/Encina.NBomber.csproj -- \
-    --provider efcore-postgresql \
-    --feature UnitOfWork \
+    --scenario locking \
+    --locking-provider inmemory \
     --duration 00:01:00
 ```
+
+The database scenarios are not runnable today. `db-uow`, `db-tenancy` and `db-readwrite` exit with code 2 as unknown scenarios until the database runner lands. The profiles `tests/Encina.LoadTests/profiles/nbomber.database-uow.json`, `nbomber.database-tenancy.json` and `nbomber.database-readwrite.json` have `scenario` set to those `db-*` names, so `--profile <file>` and the `--nbomber database-uow` (or `database-tenancy`, `database-readwrite`) alias of `.github/scripts/run-load-harness.cs`, which resolves to `nbomber.<alias>.json`, exit 2 as well. The change that adds the runner also removes the `--feature` flag.
 
 ### .github/ci/CD
 
@@ -444,7 +445,8 @@ dotnet run --project tests/Encina.NBomber/Encina.NBomber.csproj -- \
 
 - An unknown name prints `Unknown scenario '<x>'. Known scenarios: <list>.` to stderr and exits with code 2.
 - A run whose dispatch builds zero scenarios exits with code 1.
-- `db-uow`, `db-tenancy` and `db-readwrite` are unknown until a follow-up change adds the database runner, so they exit with code 2. The database job below fails on purpose until then; before this change it silently ran the ping workload.
+- `db-uow`, `db-tenancy` and `db-readwrite` are unknown until a follow-up change adds the database runner, so they exit with code 2. The profiles `nbomber.database-uow.json`, `nbomber.database-tenancy.json` and `nbomber.database-readwrite.json` in `tests/Encina.LoadTests/profiles/` name those scenarios, so `--profile` with one of them, or the `--nbomber` alias of `run-load-harness` that resolves to it, also exits with code 2 until then.
+- The database steps of `.github/workflows/load-tests.yml` run these scenarios with `continue-on-error: true`: until the runner lands each step goes red, but the job stays green. Before this change they silently ran the ping workload.
 
 See `tests/Encina.NBomber/README.md` for the full option list.
 
