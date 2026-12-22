@@ -59,13 +59,34 @@ internal sealed class DataResidencyAutoRegistrationHostedService : IHostedServic
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
+        var discoveredPolicies = CollectPolicies();
+        if (discoveredPolicies.Count == 0)
+        {
+            return;
+        }
+
+        var policiesCreated = await CreatePoliciesAsync(discoveredPolicies, cancellationToken)
+            .ConfigureAwait(false);
+
+        _logger.LogInformation(
+            "Data residency auto-registration completed: {PoliciesCreated} policies created from {AssemblyCount} assemblies",
+            policiesCreated, _descriptor.Assemblies.Count);
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    /// <summary>
+    /// Collects the policies to seed from attributes and fluent configuration; empty when there is nothing to seed.
+    /// </summary>
+    private List<DiscoveredResidencyPolicy> CollectPolicies()
+    {
         var hasAttributeWork = _options.AutoRegisterFromAttributes && _descriptor.Assemblies.Count > 0;
         var hasFluentWork = _fluentDescriptor is { Policies.Count: > 0 };
 
         if (!hasAttributeWork && !hasFluentWork)
         {
             _logger.LogDebug("Data residency auto-registration skipped: no assemblies to scan and no fluent policies");
-            return;
+            return [];
         }
 
         var conflicted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -81,18 +102,10 @@ internal sealed class DataResidencyAutoRegistrationHostedService : IHostedServic
             _logger.LogDebug(
                 "Data residency auto-registration completed: 0 policies found in {AssemblyCount} assemblies",
                 _descriptor.Assemblies.Count);
-            return;
         }
 
-        var policiesCreated = await CreatePoliciesAsync(discoveredPolicies, cancellationToken)
-            .ConfigureAwait(false);
-
-        _logger.LogInformation(
-            "Data residency auto-registration completed: {PoliciesCreated} policies created from {AssemblyCount} assemblies",
-            policiesCreated, _descriptor.Assemblies.Count);
+        return discoveredPolicies;
     }
-
-    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     /// <summary>
     /// Adds the fluent-configured policies whose category was not discovered from attributes.
