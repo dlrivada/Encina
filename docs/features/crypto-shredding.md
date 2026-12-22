@@ -90,10 +90,15 @@ public string Email { get; init; } = string.Empty;
 // In the event store, Email is stored as a token that carries no subject id:
 // "cs2:1:<base64url of nonce, ciphertext and tag>"
 
-// To forget the subject: delete the key
-await keyProvider.DeleteSubjectKeysAsync("user-123");
+// To forget the subject: delete the key, and check the result
+var result = await keyProvider.DeleteSubjectKeysAsync("user-123");
+var forgotten = result.Match(
+    Right: _ => true,
+    // subject_forgotten: the keys were destroyed earlier. Any other error is a failure
+    // (subject_has_no_keys: nothing was erased)
+    Left: e => e.GetCode().IfNone("encina.unknown") == CryptoShreddingErrors.SubjectForgottenCode);
 
-// Now Email reads as "[REDACTED]": permanently unreadable
+// Only when forgotten is true does Email read as "[REDACTED]": permanently unreadable
 ```
 
 The token format is `cs2:{version}:{base64url(nonce || ciphertext || tag)}`, where `version` is the key version. The subject id is not stored in the token; it is bound to the ciphertext as AES-GCM associated data, so a token copied onto another subject's object fails the integrity check. When the placeholder of a forgotten subject is saved again (for example in a snapshot), the value `cs2:erased` (the tombstone) is stored.
@@ -323,8 +328,14 @@ public sealed record PatientRegisteredEvent
 The subject id for this event is `PatientId.Value.ToString("D")`. Erasure is keyed by the invariant string form of the subject id, so erase the id the events were written with, in that string form:
 
 ```csharp
-await keyProvider.DeleteSubjectKeysAsync(registered.PatientId.Value.ToString("D"));
+var result = await keyProvider.DeleteSubjectKeysAsync(registered.PatientId.Value.ToString("D"));
+var erased = result.Match(
+    Right: _ => true,
+    // subject_forgotten is done already; subject_has_no_keys (wrong id form?) erased nothing
+    Left: e => e.GetCode().IfNone("encina.unknown") == CryptoShreddingErrors.SubjectForgottenCode);
 ```
+
+See [Forgetting a Subject](#forgetting-a-subject) for what each error code means.
 
 ### Validation
 
