@@ -17,7 +17,7 @@ namespace Encina.Compliance.BreachNotification.Detection.Rules;
 /// </para>
 /// <para>
 /// Every submitted event of this type is reported as a potential breach to evaluate.
-/// Pre-filtering belongs to the system that raises the events, which sees all of them;
+/// Pre-filtering belongs to the system that sees all the events and decides which to submit;
 /// GDPR Art. 4(12) sets no minimum number of queries or occurrences for a personal data breach.
 /// </para>
 /// </remarks>

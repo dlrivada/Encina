@@ -9,10 +9,14 @@ namespace Encina.Compliance.BreachNotification;
 /// </summary>
 /// <remarks>
 /// <para>
-/// These options control the behavior of the breach detection pipeline, built-in
-/// detection rules, notification preferences, deadline monitoring, and audit trail
-/// settings. All options have sensible defaults aligned with GDPR Articles 33 and 34
-/// requirements.
+/// These options control the behavior of the breach detection pipeline, notification
+/// preferences, deadline monitoring, and audit trail settings. All options have sensible
+/// defaults aligned with GDPR Articles 33 and 34 requirements.
+/// </para>
+/// <para>
+/// The built-in detection rules have no options: every submitted security event of a
+/// rule's type is a breach indicator to evaluate. Filtering belongs to the system that
+/// sees all the events and decides which to submit.
 /// </para>
 /// <para>
 /// Register via <c>AddEncinaBreachNotification(options => { ... })</c>.
