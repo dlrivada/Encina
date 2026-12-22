@@ -150,6 +150,13 @@ internal static partial class PrivacyByDesignLogMessages
         Message = "PbD purpose limitation used attribute-only validation for an unregistered purpose (AllowUnregisteredPurposeAttributeFallback). RequestType={RequestType}, ErrorCode={ErrorCode}")]
     internal static partial void PbDPurposeAttributeFallbackUsed(this ILogger logger, string requestType, string errorCode);
 
+    /// <summary>PbD validation failed closed after collecting violations; the violations are kept in this record.</summary>
+    [LoggerMessage(
+        EventId = 8918,
+        Level = LogLevel.Warning,
+        Message = "PbD validation failed with collected violations. RequestType={RequestType}, ViolationCount={ViolationCount}, ModuleId={ModuleId}")]
+    internal static partial void PbDValidationFailedWithViolations(this ILogger logger, string requestType, int violationCount, string? moduleId);
+
     // ========================================================================
     // Analyzer log messages (8920-8929)
     // ========================================================================

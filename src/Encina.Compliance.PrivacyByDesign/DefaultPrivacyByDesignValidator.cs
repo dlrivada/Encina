@@ -115,7 +115,15 @@ internal sealed class DefaultPrivacyByDesignValidator : IPrivacyByDesignValidato
             if (purposeCheck.IsLeft)
             {
                 // The validation fails closed, but the violations collected so far are kept in the log.
-                _logger.PbDValidationCompleted(requestTypeName, false, violations.Count, moduleId);
+                if (violations.Count > 0)
+                {
+                    _logger.PbDValidationFailedWithViolations(requestTypeName, violations.Count, moduleId);
+                }
+                else
+                {
+                    _logger.PbDValidationCompleted(requestTypeName, false, 0, moduleId);
+                }
+
                 return (EncinaError)purposeCheck;
             }
 
@@ -228,7 +236,7 @@ internal sealed class DefaultPrivacyByDesignValidator : IPrivacyByDesignValidato
         }
     }
 
-    // Returns the PurposeNotFound error for an unregistered purpose, or null when the explicit opt-out
+    // Returns the PurposeNotRegistered errorfor an unregistered purpose, or null when the explicit opt-out
     // allows attribute-only validation. Both outcomes are logged by error code, never by purpose text.
     private EncinaError? DenyUnregisteredPurpose(Type requestType, string purpose, string? moduleId)
     {
