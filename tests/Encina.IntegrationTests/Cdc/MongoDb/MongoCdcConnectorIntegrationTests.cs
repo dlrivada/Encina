@@ -364,8 +364,8 @@ public sealed class MongoCdcConnectorIntegrationTests
             }
             catch (Exception ex)
             {
-                // Readers get the pump's exception as the inner exception, not a bare "channel closed".
-                _channel.Writer.TryComplete(ex);
+                // Wrapped so that a reader never takes a cancellation from the driver for its own read timeout.
+                _channel.Writer.TryComplete(new InvalidOperationException("The stream failed.", ex));
                 return ex;
             }
             finally
@@ -428,7 +428,10 @@ public sealed class MongoCdcConnectorIntegrationTests
         public async Task StopAsync()
         {
             await _cts.CancelAsync();
-            await _pump.WaitAsync(WaitTimeout);
+            if (await _pump.WaitAsync(WaitTimeout) is { } failure and not OperationCanceledException)
+            {
+                throw new InvalidOperationException("The stream failed.", failure);
+            }
         }
 
         public void Dispose() => _cts.Dispose();
