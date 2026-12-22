@@ -19,6 +19,9 @@
 //             assets file or a package dropped by the allow-lists. A failure is never reported as clean: the
 //             report says INCOMPLETE and still lists what was found. Exit 2 wins over 1.
 //
+// Scope: the projects of the given solution (Encina.slnx) only. Benchmark projects outside the solution and the
+// `#:package` references of the file-based apps under tools/ and .github/scripts are NOT audited (follow-up issue).
+//
 // Rules this file keeps:
 //   - `dotnet list package` does not accept -p: (it prints its help text), so the property goes to
 //     `dotnet restore` only; DOTNET_CLI_UI_LANGUAGE=en because the SDK messages are localised.
@@ -134,7 +137,7 @@ sealed record AuditEnv(Func<IReadOnlyList<string>, Proc> Dotnet, Func<string, st
 
 sealed record Failure(string Source, string Reason);
 
-sealed record Problem(string Level, string Text);
+sealed record Problem(string Level, string Text, bool Nu1900 = false);
 
 sealed record Vuln(string Severity, string? AdvisoryId);
 
@@ -210,7 +213,7 @@ static class Text
         foreach (var c in s) sb.Append(char.IsControl(c) ? ' ' : c);
         var t = sb.ToString();
         while (t.Contains("::", StringComparison.Ordinal)) t = t.Replace("::", ":", StringComparison.Ordinal);
-        t = t.Replace("##[", "#[", StringComparison.Ordinal);
+        while (t.Contains("##[", StringComparison.Ordinal)) t = t.Replace("##[", "#[", StringComparison.Ordinal);
         return t.Length > 200 ? t[..200] : t;
     }
 
@@ -378,21 +381,25 @@ static class Parser
     {
         JsonNode? root;
         try { root = JsonNode.Parse(json); } catch (JsonException) { throw new FormatException("unreadable JSON"); }
-        if (root is not JsonObject obj || obj["projects"] is not JsonArray projects) throw new FormatException("no projects array");
+        if (root is not JsonObject obj) throw new FormatException("unexpected shape: root is not an object");
+        // Fail closed on a shape this code does not know: an unexpected output must never read as clean.
+        if (obj["version"] is not JsonValue ver || !ver.TryGetValue<int>(out var versionNumber) || versionNumber != 1)
+            throw new FormatException("unsupported or missing JSON version (expected 1)");
+        if (obj["projects"] is not JsonArray) throw new FormatException("no projects array");
 
         var result = new ListResult();
-        if (obj["problems"] is JsonArray problems)
+        foreach (var p in Objects(obj["problems"], "problems"))
         {
-            foreach (var p in problems.OfType<JsonObject>())
-                result.Problems.Add(new Problem((S(p["level"]) ?? "").ToLowerInvariant(), Text.Neutralise(S(p["text"]))));
+            var rawText = S(p["text"]) ?? "";
+            result.Problems.Add(new Problem((S(p["level"]) ?? "").ToLowerInvariant(), Text.Neutralise(rawText), rawText.Contains("NU1900", StringComparison.Ordinal)));
         }
 
-        foreach (var project in projects.OfType<JsonObject>())
+        foreach (var project in Objects(obj["projects"], "projects"))
         {
             result.ProjectsListed++;
             var path = Text.NormalisePath(S(project["path"]) ?? "", baseDir);
             if (!Ids.IsProjectPath(path)) { path = "(unrecognised project path)"; result.RejectedFields++; }
-            foreach (var fw in (project["frameworks"] as JsonArray)?.OfType<JsonObject>() ?? [])
+            foreach (var fw in Objects(project["frameworks"], "frameworks"))
             {
                 ReadList(fw["topLevelPackages"], true, path, result);
                 ReadList(fw["transitivePackages"], false, path, result);
@@ -401,9 +408,17 @@ static class Parser
         return result;
     }
 
+    // An absent node is empty; a node of another type, or an entry that is not an object, is a failure.
+    static IEnumerable<JsonObject> Objects(JsonNode? node, string what)
+    {
+        if (node is null) return [];
+        if (node is not JsonArray array) throw new FormatException("unexpected shape: " + what + " is not an array");
+        return array.Select(e => e as JsonObject ?? throw new FormatException("unexpected shape: an entry of " + what + " is not an object")).ToList();
+    }
+
     static void ReadList(JsonNode? node, bool direct, string project, ListResult result)
     {
-        foreach (var p in (node as JsonArray)?.OfType<JsonObject>() ?? [])
+        foreach (var p in Objects(node, "packages"))
         {
             var id = S(p["id"]);
             var version = S(p["resolvedVersion"]);
@@ -413,7 +428,7 @@ static class Parser
             if (latest is not null && !Ids.IsVersion(latest)) { latest = null; result.RejectedFields++; }
 
             var vulns = new List<Vuln>();
-            foreach (var v in (p["vulnerabilities"] as JsonArray)?.OfType<JsonObject>() ?? [])
+            foreach (var v in Objects(p["vulnerabilities"], "vulnerabilities"))
             {
                 var url = S(v["advisoryurl"]);
                 var advisory = Ids.IdFromSdkUrl(url);
@@ -509,7 +524,7 @@ static class Auditor
         }
         // Fail closed: only an explicit warning is a note, and NU1900 (the vulnerability source could not be read)
         // is a failure whatever its level.
-        foreach (var problem in parsed.Problems.Where(p => p.Level != "warning" || p.Text.Contains("NU1900", StringComparison.Ordinal)))
+        foreach (var problem in parsed.Problems.Where(p => p.Level != "warning" || p.Nu1900))
             report.Failures.Add(new Failure(source, "problem of level " + (problem.Level.Length == 0 ? "unknown" : Text.Neutralise(problem.Level)) + ": " + problem.Text));
         // The SDK lists every project, also one with no packages (checked on SDK 11.0.101), so a shortfall is a failure.
         if (parsed.ProjectsListed < projectCount)
@@ -711,7 +726,7 @@ static class SelfTest
     const string TwoProjects = "{\"path\":\"C:/repo/src/A/A.csproj\"}," + SecondProject;
 
     // Restore succeeds and `dotnet list` answers the given JSON.
-    static Outcome Inline(string listJson) => Execute(Opts(), a => a[0] == "restore" ? new Proc(0, "", "") : new Proc(0, listJson, ""));
+    static Outcome Inline(string listJson, string failOn = "high") => Execute(Opts(failOn),a => a[0] == "restore" ? new Proc(0, "", "") : new Proc(0, listJson, ""));
 
     static bool Reason(Outcome o, string prefix) => o.Report.Failures.Any(f => f.Reason.StartsWith(prefix, StringComparison.Ordinal));
 
@@ -745,7 +760,7 @@ static class SelfTest
             File.WriteAllText(good, "<Solution><Project Path=\"src/A/A.csproj\" /></Solution>");
             var bad = Path.Combine(tmp, "bad.slnx");
             File.WriteAllText(bad, "<Solution><Project");
-            var fine = new Proc(0, "{\"projects\":[{\"path\":\"x\"}]}", "");
+            var fine = new Proc(0, "{\"version\":1,\"projects\":[{\"path\":\"x\"}]}", "");
 
             var malformedOut = Path.Combine(tmp, "out1");
             var code1 = Cli.Run(Opts() with { Solution = bad, Out = malformedOut }, null);
@@ -766,7 +781,7 @@ static class SelfTest
                 code3 == 2 && File.ReadAllText(Path.Combine(missingOut, "dependency-audit.md")).Contains("solution not found"));
 
             // The audit succeeds but the report cannot be written: exit 2, and the findings are already in the log.
-            var withFinding = new Proc(0, "{\"projects\":[{\"path\":\"x\",\"frameworks\":[{\"topLevelPackages\":[{\"id\":\"P\",\"resolvedVersion\":\"1.0.0\",\"vulnerabilities\":[{\"severity\":\"High\",\"advisoryurl\":\"https://github.com/advisories/GHSA-5crp-9r3c-p9vr\"}]}]}]}]}", "");
+            var withFinding = new Proc(0, "{\"version\":1,\"projects\":[{\"path\":\"x\",\"frameworks\":[{\"topLevelPackages\":[{\"id\":\"P\",\"resolvedVersion\":\"1.0.0\",\"vulnerabilities\":[{\"severity\":\"High\",\"advisoryurl\":\"https://github.com/advisories/GHSA-5crp-9r3c-p9vr\"}]}]}]}]}", "");
             var logged = new List<string>();
             var blocked = Path.Combine(tmp, "file-not-dir");
             File.WriteAllText(blocked, "x");
@@ -820,13 +835,42 @@ static class SelfTest
         Check("unreadable JSON exits 2 with its reason", Reason(Inline("{not json"), "unreadable JSON") && Inline("{not json").Report.ExitCode == 2);
         var problems = Execute(Opts(), Fake(dir, "problems.json"));
         Check("a problems entry of level error exits 2 with its reason", problems.Report.ExitCode == 2 && Reason(problems, "problem of level error") && problems.Log.Any(l => l.StartsWith("INCOMPLETE: dotnet-list-vulnerable")));
-        var numeric = Inline("{\"projects\":[{\"path\":1,\"frameworks\":[{\"topLevelPackages\":[{\"id\":\"X\",\"resolvedVersion\":1}]}]}," + SecondProject + "]}");
+        var numeric = Inline("{\"version\":1,\"projects\":[{\"path\":1,\"frameworks\":[{\"topLevelPackages\":[{\"id\":\"X\",\"resolvedVersion\":1}]}]}," + SecondProject + "]}");
         Check("numeric scalar in a string field does not crash and drops the package", numeric.Report.ExitCode == 2 && Reason(numeric, "1 package(s) dropped"));
-        var nu1900 = Inline("{\"problems\":[{\"level\":\"warning\",\"text\":\"NU1900: Error occurred\"}],\"projects\":[" + TwoProjects + "]}");
+        var nu1900 = Inline("{\"version\":1,\"problems\":[{\"level\":\"warning\",\"text\":\"NU1900: Error occurred\"}],\"projects\":[" + TwoProjects + "]}");
         Check("NU1900 warning is a failure with its reason", nu1900.Report.ExitCode == 2 && nu1900.Report.Failures.Count == 1 && Reason(nu1900, "problem of level warning: NU1900"));
-        var noLevel = Inline("{\"problems\":[{\"text\":\"x\"}],\"projects\":[" + TwoProjects + "]}");
+        var noLevel = Inline("{\"version\":1,\"problems\":[{\"text\":\"x\"}],\"projects\":[" + TwoProjects + "]}");
         Check("a problem without level is a failure with its reason", noLevel.Report.ExitCode == 2 && noLevel.Report.Failures.Count == 1 && Reason(noLevel, "problem of level unknown"));
-        var plainWarning = Inline("{\"problems\":[{\"level\":\"warning\",\"text\":\"x\"}],\"projects\":[" + TwoProjects + "]}");
+        var longText = Inline("{\"version\":1,\"problems\":[{\"level\":\"warning\",\"text\":\"" + new string('x', 250) + " NU1900 late\"}],\"projects\":[" + TwoProjects + "]}");
+        Check("NU1900 beyond character 200 is still found (checked before truncation)", longText.Report.ExitCode == 2 && longText.Report.Failures.Count == 1);
+        Check("##[ is removed until none is left", Text.Neutralise("###[error]x") == "#[error]x" && !Text.Neutralise("#####[a]").Contains("##["));
+
+        // An unexpected shape is a failure, never an empty (clean) result.
+        var noVersion = Inline("{\"projects\":[" + TwoProjects + "]}");
+        var otherVersion = Inline("{\"version\":2,\"projects\":[" + TwoProjects + "]}");
+        Check("a missing or other JSON version exits 2", noVersion.Report.ExitCode == 2 && Reason(noVersion, "unsupported or missing JSON version") && otherVersion.Report.ExitCode == 2 && Reason(otherVersion, "unsupported or missing JSON version"));
+        Check("a root that is not an object exits 2", Inline("[1]").Report.ExitCode == 2);
+        foreach (var (name, listJson) in new (string, string)[]
+        {
+            ("frameworks not an array", "{\"version\":1,\"projects\":[{\"path\":\"C:/repo/src/A/A.csproj\",\"frameworks\":{}}," + SecondProject + "]}"),
+            ("topLevelPackages not an array", "{\"version\":1,\"projects\":[{\"path\":\"C:/repo/src/A/A.csproj\",\"frameworks\":[{\"topLevelPackages\":\"x\"}]}," + SecondProject + "]}"),
+            ("vulnerabilities not an array", "{\"version\":1,\"projects\":[{\"path\":\"C:/repo/src/A/A.csproj\",\"frameworks\":[{\"topLevelPackages\":[{\"id\":\"P\",\"resolvedVersion\":\"1.0.0\",\"vulnerabilities\":{}}]}]}," + SecondProject + "]}"),
+            ("problems not an array", "{\"version\":1,\"problems\":{},\"projects\":[" + TwoProjects + "]}"),
+            ("a framework entry that is not an object", "{\"version\":1,\"projects\":[{\"path\":\"C:/repo/src/A/A.csproj\",\"frameworks\":[1]}," + SecondProject + "]}"),
+            ("a package entry that is not an object", "{\"version\":1,\"projects\":[{\"path\":\"C:/repo/src/A/A.csproj\",\"frameworks\":[{\"transitivePackages\":[\"x\"]}]}," + SecondProject + "]}"),
+            ("a vulnerability entry that is not an object", "{\"version\":1,\"projects\":[{\"path\":\"C:/repo/src/A/A.csproj\",\"frameworks\":[{\"topLevelPackages\":[{\"id\":\"P\",\"resolvedVersion\":\"1.0.0\",\"vulnerabilities\":[7]}]}]}," + SecondProject + "]}"),
+            ("a project entry that is not an object", "{\"version\":1,\"projects\":[" + TwoProjects + ",3]}"),
+        })
+        {
+            var shape = Inline(listJson);
+            Check("unexpected shape exits 2: " + name, shape.Report.ExitCode == 2 && Reason(shape, "unexpected shape"));
+        }
+        Check("the fixtures carry version 1", new[] { "vulnerable.json", "problems.json", "outdated.json", "hostile.json" }.All(f => (int?)JsonNode.Parse(File.ReadAllText(Path.Combine(dir, f)))!["version"] == 1));
+
+        // --fail-on low: a Low-only finding fails at low and passes at high.
+        var lowOnly = "{\"version\":1,\"projects\":[{\"path\":\"C:/repo/src/A/A.csproj\",\"frameworks\":[{\"topLevelPackages\":[{\"id\":\"P\",\"resolvedVersion\":\"1.0.0\",\"vulnerabilities\":[{\"severity\":\"Low\",\"advisoryurl\":\"https://github.com/advisories/GHSA-fjpm-2h3q-qcvx\"}]}]}]}," + SecondProject + "]}";
+        Check("a Low-only finding exits 1 at --fail-on low and 0 at --fail-on high", Inline(lowOnly, "low").Report.ExitCode == 1 && Inline(lowOnly, "high").Report.ExitCode == 0 && Inline(lowOnly).Report.Findings.Count == 1);
+        var plainWarning =Inline("{\"version\":1,\"problems\":[{\"level\":\"warning\",\"text\":\"x\"}],\"projects\":[" + TwoProjects + "]}");
         Check("a plain warning problem stays a note (exit 0)", plainWarning.Report.ExitCode == 0 && plainWarning.Report.Failures.Count == 0);
         Check("Unknown severity fails at --fail-on critical", Execute(Opts("critical"), Fake(dir, "hostile.json")).Report.Findings.Any(f => f.Severity == "Unknown") && Auditor.ExitFor(new AuditReport { FailOn = "critical", Findings = { new Finding { PackageId = "X", Version = "1", Severity = "Unknown" } } }) == 1);
         Check("a warning problem is a note, not a failure", problems.Report.Problems.Count(p => p.Level == "warning") == 1 && problems.Report.Failures.Count == 1);
