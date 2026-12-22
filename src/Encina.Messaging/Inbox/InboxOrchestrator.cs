@@ -61,8 +61,8 @@ public sealed class InboxOrchestrator
     /// </param>
     /// <param name="tenancy">
     /// The multi-tenancy marker, present when <c>AddEncinaTenancy</c> ran; when it is, a request with no tenant is
-    /// refused with <see cref="InboxErrorCodes.TenantRequired"/>. Without it the fixed
-    /// <see cref="InboxMessageKey.DefaultTenant"/> scopes the key.
+    /// refused with <see cref="InboxErrorCodes.TenantRequired"/>. Without it a request with no tenant is scoped to the
+    /// fixed <see cref="InboxMessageKey.DefaultTenant"/>; a request that has a tenant always uses it.
     /// </param>
     public InboxOrchestrator(
         IInboxStore store,

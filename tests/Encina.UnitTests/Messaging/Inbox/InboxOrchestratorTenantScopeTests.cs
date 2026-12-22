@@ -1,6 +1,7 @@
 using Encina.Messaging.Inbox;
 using Encina.Messaging.Serialization;
 using LanguageExt;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Encina.UnitTests.Messaging.Inbox;
@@ -156,6 +157,38 @@ public sealed class InboxOrchestratorTenantScopeTests
         result.IsRight.ShouldBeTrue();
         store.Rows.Keys.ShouldHaveSingleItem()
             .ShouldBe(InboxMessageKey.Create(InboxMessageKey.DefaultTenant, typeof(object), ClientKey));
+    }
+
+    [Fact]
+    public async Task ProcessAsync_MultiTenancyOffAndATenant_UsesThatTenant()
+    {
+        var store = new KeyedInboxStore();
+        var orchestrator = CreateOrchestrator(store);
+
+        await orchestrator.ProcessAsync(new object(), ClientKey, "Req", "corr", Metadata("tenant-a"), Handler("x", () => { }));
+
+        store.Rows.Keys.ShouldHaveSingleItem().ShouldBe(InboxMessageKey.Create("tenant-a", typeof(object), ClientKey));
+    }
+
+    [Fact]
+    public async Task OrchestratorResolvedFromTheContainer_WithTheTenancyMarkerRegistered_RefusesARequestWithNoTenant()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IInboxStore>(new KeyedInboxStore());
+        services.AddSingleton<IInboxMessageFactory>(new RowFactory());
+        services.AddSingleton<IMessageSerializer>(new JsonMessageSerializer());
+        services.AddSingleton(new InboxOptions());
+        services.AddSingleton<MultiTenancyMarker>();
+        services.AddScoped<InboxOrchestrator>();
+        await using var provider = services.BuildServiceProvider(
+            new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        await using var scope = provider.CreateAsyncScope();
+
+        var orchestrator = scope.ServiceProvider.GetRequiredService<InboxOrchestrator>();
+        var result = await orchestrator.ProcessAsync(new object(), ClientKey, "Req", "corr", Metadata(null), Handler("x", () => { }));
+
+        result.LeftToArray()[0].GetCode().IfNone(string.Empty).ShouldBe(InboxErrorCodes.TenantRequired);
     }
 
     [Fact]
