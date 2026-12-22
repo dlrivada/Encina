@@ -31,6 +31,41 @@ public class EncryptionGuardTests
     }
 
     [Fact]
+    public async Task AesGcmFieldEncryptor_Constructor_NullOptions_IsValidAndDoesNotRequireTenant()
+    {
+        // Arrange: a nullable options parameter that accepts null yields a working encryptor
+        var keyProvider = new InMemoryKeyProvider();
+        keyProvider.AddKey("k1", new byte[32]);
+        var encryptor = new AesGcmFieldEncryptor(keyProvider, options: null);
+
+        // Act
+        var result = await encryptor.EncryptStringAsync("test", new EncryptionContext { KeyId = "k1" });
+
+        // Assert
+        result.IsRight.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task AesGcmFieldEncryptor_RequireTenant_BlankTenant_ReturnsTenantRequiredInsteadOfThrowing(string? tenant)
+    {
+        var keyProvider = new InMemoryKeyProvider();
+        keyProvider.AddKey("k1", new byte[32]);
+        var encryptor = new AesGcmFieldEncryptor(
+            keyProvider,
+            Options.Create(new EncryptionOptions { RequireTenant = true }));
+
+        var result = await encryptor.EncryptBytesAsync(
+            new byte[] { 1 },
+            new EncryptionContext { KeyId = "k1", TenantId = tenant });
+
+        result.Match(Right: _ => string.Empty, Left: e => e.GetCode().IfNone(string.Empty))
+            .ShouldBe(EncryptionErrors.TenantRequiredCode);
+    }
+
+    [Fact]
     public async Task AesGcmFieldEncryptor_EncryptStringAsync_PrimitiveFailure_ReturnsLeftInsteadOfThrowing()
     {
         // Arrange: the nonce source throws, standing in for a failing AES-GCM primitive
