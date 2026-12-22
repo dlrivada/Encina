@@ -91,16 +91,19 @@ public sealed class OperationAuditMaskingStartupValidatorHostTests
         await Should.ThrowAsync<InvalidOperationException>(() => host.StartAsync());
     }
 
-    private static IHost Build(Action<IServiceCollection> register) => new HostBuilder()
-        // No ValidateOnBuild: the container would refuse the missing masker first, and these tests are about what the
-        // validator does in a host with the default provider options.
-        .UseDefaultServiceProvider(options => options.ValidateScopes = true)
-        .ConfigureServices(services =>
-        {
-            services.AddLogging(logging => logging.AddFakeLogging());
-            register(services);
-        })
-        .Build();
+    // No ValidateOnBuild: the container would refuse the missing masker first, and these tests are about what the
+    // validator does in a host with the default provider options.
+    private static IHost Build(Action<IServiceCollection> register)
+    {
+        return new HostBuilder()
+            .UseDefaultServiceProvider(options => options.ValidateScopes = true)
+            .ConfigureServices(services =>
+            {
+                services.AddLogging(logging => logging.AddFakeLogging());
+                register(services);
+            })
+            .Build();
+    }
 
     private sealed class ProbeHostedService : IHostedService
     {
