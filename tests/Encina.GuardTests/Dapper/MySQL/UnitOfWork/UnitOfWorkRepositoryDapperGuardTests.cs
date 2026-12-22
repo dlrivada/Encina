@@ -1,0 +1,57 @@
+using System.Data;
+using Encina.Dapper.MySQL.Repository;
+using Encina.Dapper.MySQL.UnitOfWork;
+using Encina.Messaging.Transactions;
+
+namespace Encina.GuardTests.Dapper.MySQL.UnitOfWork;
+
+/// <summary>
+/// Guard tests for the constructor of <see cref="UnitOfWorkRepositoryDapper{TEntity, TId}"/>.
+/// </summary>
+[Trait("Category", "Guard")]
+public sealed class UnitOfWorkRepositoryDapperGuardTests
+{
+    private sealed class GuardEntity
+    {
+        public Guid Id { get; set; }
+
+        public string Name { get; set; } = string.Empty;
+    }
+
+    private static IEntityMapping<GuardEntity, Guid> CreateMapping() =>
+        new EntityMappingBuilder<GuardEntity, Guid>()
+            .ToTable("TestEntities")
+            .HasId(e => e.Id)
+            .MapProperty(e => e.Name)
+            .Build()
+            .ShouldBeSuccess();
+
+    private static UnitOfWorkDapper CreateUnitOfWork() =>
+        new(Substitute.For<IDbTransactionAccessor>(), Substitute.For<IServiceProvider>());
+
+    [Fact]
+    public void Constructor_NullConnection_ThrowsArgumentNullException()
+    {
+        var ex = Should.Throw<ArgumentNullException>(() =>
+            new UnitOfWorkRepositoryDapper<GuardEntity, Guid>(null!, CreateMapping(), CreateUnitOfWork()));
+        ex.ParamName.ShouldBe("connection");
+    }
+
+    [Fact]
+    public void Constructor_NullMapping_ThrowsArgumentNullException()
+    {
+        var ex = Should.Throw<ArgumentNullException>(() =>
+            new UnitOfWorkRepositoryDapper<GuardEntity, Guid>(
+                Substitute.For<IDbConnection>(), null!, CreateUnitOfWork()));
+        ex.ParamName.ShouldBe("mapping");
+    }
+
+    [Fact]
+    public void Constructor_NullUnitOfWork_ThrowsArgumentNullException()
+    {
+        var ex = Should.Throw<ArgumentNullException>(() =>
+            new UnitOfWorkRepositoryDapper<GuardEntity, Guid>(
+                Substitute.For<IDbConnection>(), CreateMapping(), null!));
+        ex.ParamName.ShouldBe("unitOfWork");
+    }
+}
