@@ -24,13 +24,19 @@ internal sealed class MartenOperationAuditOptionsValidator : IValidateOptions<Ma
     {
         ArgumentNullException.ThrowIfNull(options);
 
-        string?[] candidates =
-        [
-            options.RetentionPolicyId is { } policyId && string.IsNullOrWhiteSpace(policyId) ? RetentionPolicyIdBlankMessage : null,
-            options.EnableAutoPurge && options.PurgeIntervalHours is < 1 or > MaxPurgeIntervalHours ? PurgeIntervalOutOfRangeMessage : null
-        ];
+        string?[] candidates = [RetentionPolicyIdFailure(options), PurgeIntervalFailure(options)];
         var failures = candidates.OfType<string>().ToArray();
 
         return failures.Length == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
     }
+
+    private static string? RetentionPolicyIdFailure(MartenOperationAuditOptions options) =>
+        options.RetentionPolicyId is { } policyId && string.IsNullOrWhiteSpace(policyId)
+            ? RetentionPolicyIdBlankMessage
+            : null;
+
+    private static string? PurgeIntervalFailure(MartenOperationAuditOptions options) =>
+        options.EnableAutoPurge && options.PurgeIntervalHours is < 1 or > MaxPurgeIntervalHours
+            ? PurgeIntervalOutOfRangeMessage
+            : null;
 }
