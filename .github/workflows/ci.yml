@@ -570,8 +570,22 @@ jobs:
               echo "Passed: $(jq -r '.passed' artifacts/coverage-targets/out/check-targets.json); checked targets: $(jq -r '.checkedTargets' artifacts/coverage-targets/out/check-targets.json); findings: $(jq '.findings | length' artifacts/coverage-targets/out/check-targets.json)."
               echo ""
               jq -r '.findings[:50][] | "- `\(.kind)` \(.subject)"' artifacts/coverage-targets/out/check-targets.json
+              jq -r 'if (.findings | length) > 50 then "- ... and \((.findings | length) - 50) more findings, see check-targets.json in the coverage-targets artifact" else empty end' artifacts/coverage-targets/out/check-targets.json
             } >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      # #1651 items (2) and (5): the 1-based line numbers of a dropped-path finding point into touched.txt,
+      # and the summary truncates at 50 findings, so both files travel with the run.
+      - name: Upload per-file coverage target check
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-targets
+          path: |
+            artifacts/coverage-targets/touched.txt
+            artifacts/coverage-targets/out/check-targets.json
+            artifacts/coverage-targets/out/pr-coverage-comment.md
+          if-no-files-found: ignore
 
   # SPEC-001 (REQ-005): every cov: citation in docs/, src/ and the root .md files must resolve against this tree's
   # coverage manifests and source files. Runs on every PR, docs-only included, needs no build
