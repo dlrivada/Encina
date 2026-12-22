@@ -9,7 +9,7 @@ grand_parent: Architecture
 
 ## Status
 
-Accepted
+Accepted (amended 2026-12-22, see [Amendment](#amendment-2026-12-22-receipt-field-binding-in-the-http-provider))
 
 ## Date
 
@@ -54,9 +54,19 @@ Introduce `IAuditAttestationProvider` as a provider interface following Encina's
 ```csharp
 public interface IAuditAttestationProvider
 {
-    Task<AttestationReceipt> AttestAsync(AuditRecord record, CancellationToken ct = default);
-    Task<AttestationVerification> VerifyAsync(AuditRecord record, AttestationReceipt receipt, CancellationToken ct = default);
-    Task<AttestationReceipt?> GetReceiptAsync(string receiptId, CancellationToken ct = default);
+    string ProviderName { get; }
+
+    ValueTask<Either<EncinaError, AttestationReceipt>> AttestAsync(
+        AuditRecord record, CancellationToken ct = default);
+
+    ValueTask<Either<EncinaError, AttestationVerification>> VerifyAsync(
+        AttestationReceipt receipt, CancellationToken ct = default);
+
+    ValueTask<Either<EncinaError, AttestationReceipt>> GetReceiptAsync(
+        Guid recordId, CancellationToken ct = default);
+
+    ValueTask<Either<EncinaError, IReadOnlyList<AttestationReceipt>>> GetReceiptsAsync(
+        IEnumerable<Guid> recordIds, CancellationToken ct = default);
 }
 ```
 
@@ -70,28 +80,24 @@ Three providers ship with `Encina.Compliance.Attestation`:
 |----------|-------|----------|
 | In-memory | `InMemoryAttestationProvider` | Development, unit tests, contract tests |
 | Hash chain | `HashChainAttestationProvider` | Air-gapped, self-hosted, or offline deployments |
-| HTTP | `HttpAttestationProvider` | External attestation services (Rekor, custom TSA) |
+| HTTP | `HttpAttestationProvider` | External services that implement the provider's contract |
 
-The `HttpAttestationProvider` is deliberately generic — it speaks a simple `POST /attest` / `GET /receipt/{id}` contract, not Rekor's specific API. Rekor-specific support (including transparency log index extraction) can be layered via a derived provider or adapter without modifying the core abstraction.
+The `HttpAttestationProvider` is deliberately generic: it speaks its own `POST` contract (one endpoint to attest, one to verify), described in the [feature reference](../../features/audit-attestation.md#http-attestation-provider--rest-contract), not Rekor's API or that of any other product. Using Rekor requires an adapter that implements the contract (no adapter ships); it can be built without modifying the core abstraction.
 
 ### Deliberate Exclusions
 
 The following were evaluated and deferred:
 
-- **RFC 3161 TSA provider**: Deferred to a future issue. The HTTP provider can proxy a TSA endpoint; a first-class TSA provider would add ASN.1 parsing and certificate chain validation — out of scope for this iteration.
+- **RFC 3161 TSA provider**: Deferred to a future issue. A service that implements the HTTP provider's contract can front a TSA; a first-class TSA provider would add ASN.1 parsing and certificate chain validation — out of scope for this iteration.
 - **Blockchain provider**: Deferred. Cost and throughput characteristics are not suitable for high-frequency audit events. A future provider could batch receipts and submit a Merkle root.
 - **`IOperationAuditStore` integration**: Attesting on every `IOperationAuditStore.AppendAsync` call is not automatic. Consumers opt in via the `[AttestDecision]` attribute or explicit `IAuditAttestationProvider` injection. This keeps the audit trail path unconditionally fast.
 
 ### DI Registration
 
 ```csharp
-services.AddEncinaAttestation(options =>
-{
-    options.HashAlgorithm = HashAlgorithmName.SHA256; // reserved, SHA-256 fixed for now
-})
-.UseInMemoryAttestation();        // dev/test
-// or .UseHashChainAttestation()  // file-backed chain
-// or .UseHttpAttestation(o => { o.BaseAddress = new Uri("https://attestation.example.com"); });
+services.AddEncinaAttestation(options => options.UseInMemory());   // dev/test
+// or options.UseHashChain()                                       // in-memory chain, self-hosted
+// or options.UseHttp(http => http.AttestEndpointUrl = new Uri("https://attest.example.com/attest"))
 ```
 
 Only one provider is registered at a time. The choice is a deployment-time configuration decision, not a compile-time one.
@@ -100,7 +106,7 @@ Only one provider is registered at a time. The choice is a deployment-time confi
 
 ### A. Direct Rekor Integration
 
-Implement `AttestAsync` as a direct call to `https://rekor.sigstore.dev/api/v1/log/entries`.
+Implement `AttestAsync` as a direct call to the log-entries API of the public Rekor instance.
 
 **Rejected because:**
 - Couples the compliance module to a single vendor's availability SLA
@@ -126,7 +132,7 @@ Issue a trusted timestamp for each audit record without a full attestation recei
 
 ### Positive
 
-- **Deployment flexibility**: InMemory for tests, HashChain for air-gapped production, Http for cloud or Rekor-backed deployments — same application code, different DI configuration.
+- **Deployment flexibility**: InMemory for tests, HashChain for air-gapped production, Http for an external service that implements its contract (Rekor only through an adapter) — same application code, different DI configuration.
 - **Testability**: `AttestationProviderContractTests` validates all three bundled providers against a shared contract. No external services required in CI.
 - **Future-proof**: When EU AI Act implementing acts specify acceptable attestation methods more precisely, a compliant provider can be added without touching the interface or existing consumers.
 - **Consistent with framework patterns**: Consumers already familiar with `ICacheProvider` or `IDistributedLockProvider` registration will find `IAuditAttestationProvider` registration immediately recognizable.
@@ -176,7 +182,7 @@ At runtime, `HttpAttestationProvider` enforces a separate response size guard: r
 | Threat | Reason |
 |--------|--------|
 | Key compromise | An attacker with the HMAC key can forge valid chain entries. Key management is the consumer's responsibility. |
-| Complete chain replacement | If an attacker replaces the entire chain (including all signatures) with a new key, there is no external anchor to detect the swap. Use `HttpAttestationProvider` with an external transparency log for this threat class. |
+| Complete chain replacement | If an attacker replaces the entire chain (including all signatures) with a new key, there is no external anchor to detect the swap. Use `HttpAttestationProvider` with an external service that implements its contract (a transparency log needs an adapter) for this threat class. |
 | Denial of attestation | An attacker with infrastructure access can prevent attestation from running. The `[AttestDecision]` attribute's `FailureMode` (log-and-continue vs fail-closed) determines the impact. |
 | Real-time tampering before attestation | Records modified between creation and attestation are attested in their modified form. Minimize this window by attesting synchronously in the pipeline behavior. |
 
@@ -187,9 +193,19 @@ At runtime, `HttpAttestationProvider` enforces a separate response size guard: r
 | Development / testing | Use `InMemoryAttestationProvider` — no key management needed |
 | Single-process production | Omit `HmacKey` — ephemeral key provides chain integrity within the process lifetime |
 | Multi-process / persistent verification | Provide a stable `HmacKey` via secrets manager (Azure Key Vault, AWS Secrets Manager, etc.) |
-| Regulatory / external audit | Use `HttpAttestationProvider` with an external transparency log (e.g., Rekor) — the external service acts as an independent trust anchor |
+| Regulatory / external audit | Use `HttpAttestationProvider` with an external service that implements its contract (a transparency log such as Rekor needs an adapter) — the external service acts as an independent trust anchor |
 
 **Key rotation**: The current implementation does not support key rotation within a chain. Rotating the key starts a new chain. If key rotation is required, use the HTTP provider with an external service that manages key lifecycle independently.
+
+## Amendment (2026-12-22): receipt field binding in the HTTP provider
+
+Issue #5241. The HTTP provider keeps no copy of the receipt, so it can only detect a changed receipt through what the remote service stored.
+
+**Decision.** The `content_hash` field of both requests carries a versioned digest of the whole receipt (record id, content hash, correlation id, attestation time, provider name and expiry) instead of the hash of the record alone. Verification recomputes it from the presented receipt, and the remote `proof_metadata` entries of the receipt must be returned and match. This keeps the request fields, needs no new key and does not send the correlation id in clear.
+
+**Consequences.** The remote service must store the digest and compare it, together with `attestation_id` and `signature`, which the digest does not cover. The attestation time and the expiry are digested to the millisecond, so a change below one millisecond is not detected. A service that answers valid to everything is not detected.
+
+The encoding, the test vector and the response rules are in the [feature reference](../../features/audit-attestation.md#the-receipt-digest-content_hash).
 
 ## References
 
