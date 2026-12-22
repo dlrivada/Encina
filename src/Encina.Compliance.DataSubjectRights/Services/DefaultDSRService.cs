@@ -800,19 +800,21 @@ internal sealed class DefaultDSRService : IDSRService
             return (EncinaError)tenantError!;
         }
 
+        // The reason is optional: an objection to direct marketing needs no grounds (Article 21(2-3)).
         if (string.IsNullOrWhiteSpace(request.SubjectId)
-            || string.IsNullOrWhiteSpace(request.ProcessingPurpose)
-            || string.IsNullOrWhiteSpace(request.Reason))
+            || string.IsNullOrWhiteSpace(request.ProcessingPurpose))
         {
+            _logger.DSRRequestFailed(rightType.ToString(), DSRErrors.InvalidRequestCode);
             RecordFailure(activity, stopwatch, rightType, DSRErrors.InvalidRequestCode);
-            return DSRErrors.InvalidRequest("An objection requires a subject, a processing purpose and a reason.");
+            return DSRErrors.InvalidRequest("An objection requires a subject and a processing purpose.");
         }
 
         try
         {
+            var reason = string.IsNullOrWhiteSpace(request.Reason) ? "no reason stated" : request.Reason;
             var aggregate = DSRRequestAggregate.Submit(
                 Guid.NewGuid(), request.SubjectId, rightType, now,
-                $"Objection to processing purpose '{request.ProcessingPurpose}': {request.Reason}", tenantId);
+                $"Objection to processing purpose '{request.ProcessingPurpose}': {reason}", tenantId);
 
             var createResult = await _repository.CreateAsync(aggregate, cancellationToken).ConfigureAwait(false);
 

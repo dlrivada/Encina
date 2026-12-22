@@ -138,6 +138,24 @@ public sealed class DSRLoggerErrorMessageLeakTests
 
     #endregion
 
+    #region DefaultDSRService.HandleObjectionAsync — validation rejection
+
+    [Fact]
+    public async Task HandleObjectionAsync_BlankSubject_LogsTheFailureWithTheErrorCodeOnly()
+    {
+        var logger = new FakeLogger<DefaultDSRService>();
+        var sut = CreateService(logger: logger);
+
+        var result = await sut.HandleObjectionAsync(new ObjectionRequest(" ", "direct-marketing", "reason"));
+
+        result.IsLeft.ShouldBeTrue();
+        var logs = logger.Collector.GetSnapshot();
+        logs.ShouldContain(r => r.Message.Contains("DSR request failed")
+            && r.Message.Contains(DSRErrors.InvalidRequestCode));
+    }
+
+    #endregion
+
     #region DefaultDataErasureExecutor — ErasureFailed, ErasureFieldFailed
 
     [Fact]

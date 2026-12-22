@@ -243,12 +243,17 @@ public interface IDSRService
     /// <summary>
     /// Handles an objection to processing request (Article 21 — Right to object).
     /// </summary>
-    /// <param name="request">The objection request specifying the processing purpose and reason.</param>
+    /// <param name="request">
+    /// The objection request specifying the processing purpose and, optionally, the reason: an objection
+    /// to direct marketing needs no grounds (Article 21(2-3)), so a blank reason is accepted and recorded
+    /// as "no reason stated".
+    /// </param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>
     /// <see cref="Unit"/> once the objection is persisted as a DSR request under the ambient tenant, or
-    /// an <see cref="EncinaError"/> when it could not be persisted (the request store failed or the
-    /// tenant context is missing). The decision to accept the objection stays with the application.
+    /// an <see cref="EncinaError"/> when it could not be persisted (the subject or the processing purpose
+    /// is blank, the request store failed or the tenant context is missing). The decision to accept the
+    /// objection stays with the application.
     /// </returns>
     ValueTask<Either<EncinaError, Unit>> HandleObjectionAsync(
         ObjectionRequest request,

@@ -57,6 +57,12 @@ public class DSRRectificationObjectionPropertyTests
         var result = service.HandleObjectionAsync(
             new ObjectionRequest("subject-1", purpose.Get, reason.Get)).AsTask().Result;
 
+        // A blank purpose is rejected before the store is touched; the reason is free (Article 21(2-3)).
+        if (string.IsNullOrWhiteSpace(purpose.Get))
+        {
+            return result.IsLeft && !repository.ReceivedCalls().Any();
+        }
+
         return result.IsRight == !storeFails
             && repository.ReceivedCalls().Count() == 1;
     }

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Encina.Caching;
 using Encina.Compliance.DataSubjectRights;
 using Encina.Compliance.DataSubjectRights.Abstractions;
@@ -8,6 +7,7 @@ using Encina.Compliance.DataSubjectRights.Services;
 using Encina.Compliance.GDPR;
 using Encina.Marten;
 using Encina.Marten.Projections;
+using Encina.UnitTests.Support;
 using Shouldly;
 using LanguageExt;
 using Microsoft.Extensions.Logging;
@@ -622,21 +622,14 @@ public class DefaultDSRServiceTests
         // Arrange
         _repository.CreateAsync(Arg.Any<DSRRequestAggregate>(), Arg.Any<CancellationToken>())
             .Returns(Right<EncinaError, LanguageExt.Unit>(unit));
-        var stopped = new List<Activity>();
-        using var listener = new ActivityListener
-        {
-            ShouldListenTo = source => source.Name == "Encina.Compliance.DataSubjectRights",
-            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
-            ActivityStopped = stopped.Add,
-        };
-        ActivitySource.AddActivityListener(listener);
+        using var capture = new ActivityCapture("Encina.Compliance.DataSubjectRights");
 
         // Act
         var result = await _sut.HandleObjectionAsync(new ObjectionRequest("subject-1", "direct-marketing", "I object"));
 
         // Assert
         result.IsRight.ShouldBeTrue();
-        var activity = stopped.ShouldHaveSingleItem();
+        var activity = capture.Stopped("DSR.Request").ShouldHaveSingleItem();
         activity.GetTagItem("dsr.outcome").ShouldBe("submitted");
     }
 
@@ -672,14 +665,23 @@ public class DefaultDSRServiceTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public async Task HandleObjectionAsync_BlankReason_ReturnsInvalidRequestWithoutPersisting(string? reason)
+    public async Task HandleObjectionAsync_BlankReason_IsAcceptedAndRecordedAsNoReasonStated(string? reason)
     {
+        // Arrange: an objection to direct marketing needs no grounds (Article 21(2-3))
+        _repository.CreateAsync(Arg.Any<DSRRequestAggregate>(), Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, LanguageExt.Unit>(unit));
+
         // Act
         var result = await _sut.HandleObjectionAsync(new ObjectionRequest("subject-1", "direct-marketing", reason!));
 
         // Assert
-        result.LeftAsEnumerable().Single().GetCode().IfNone(string.Empty).ShouldBe(DSRErrors.InvalidRequestCode);
-        await _repository.DidNotReceive().CreateAsync(Arg.Any<DSRRequestAggregate>(), Arg.Any<CancellationToken>());
+        result.IsRight.ShouldBeTrue();
+        await _repository.Received(1).CreateAsync(
+            Arg.Is<DSRRequestAggregate>(a =>
+                a.RightType == DataSubjectRight.Objection
+                && a.RequestDetails!.Contains("direct-marketing")
+                && a.RequestDetails!.Contains("no reason stated")),
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]
