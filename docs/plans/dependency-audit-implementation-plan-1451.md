@@ -10,9 +10,9 @@
 
 ## Summary
 
-**What it implements.** A C# 14 file-based app `tools/ai/dependency-audit.cs` that, once a day, builds an inventory of every resolved package and version, asks several advisory sources about it, enriches the findings with CISA KEV and FIRST EPSS, and writes a JSON and a Markdown report. A scheduled workflow runs it and publishes the report. A skill `.claude/skills/dependency-audit/SKILL.md` turns each new finding into an issue file through `open-issue`, one issue per advisory, without duplicates.
+**What it implements.** A C# 14 file-based app `tools/ai/dependency-audit.cs` that, once a day, builds an inventory of every resolved package and version, asks several advisory sources about it, enriches the findings with CISA KEV and FIRST EPSS, and writes a JSON and a Markdown report. A scheduled workflow runs it and publishes the report. A skill `.claude/skills/dependency-audit/SKILL.md` turns each new finding into an issue file through `open-issue`, one issue per advisory, without duplicates (under the recommended option of Dilemma 1; under option B the workflow opens them).
 
-**Why the scope grew (comment of 2026-12-22).** YamlDotNet CVE-2026-142212 (GHSA-r5w3-c3gf-w53h) was public on CVE.org and EUVD on 2 December, fixed in 18.1.2 on 20 December, and reviewed by GitHub on 21 December. Only then did NuGetAudit report it and break every restore. An audit that reads only `dotnet list package --vulnerable` would have been blind for those 19 days. Replay of five past advisories (design document, section 2): the extra sources closed the gap in one case of five and would not have caught two 5-hour windows. The reviewed-advisory path carries most of the value and ships first.
+**Why the scope grew (comment of 2026-12-22).** YamlDotNet CVE-2026-142212 (GHSA-r5w3-c3gf-w53h) was public on CVE.org and EUVD on 2 December, fixed in 18.1.2 on 20 December, and reviewed by GitHub on 21 December. Only then did NuGetAudit report it and break every restore. An audit that reads only `dotnet list package --vulnerable` would have been blind for those 19 days. All live feed figures in this plan (counts, timings, replay results) were measured on 2026-12-22 by the design input and were not re-measured while revising the plan. Replay of five past advisories (design document, section 2): the extra sources closed the gap in one case of five and would not have caught two 5-hour windows. The reviewed-advisory path carries most of the value and ships first.
 
 **Sources and roles.**
 
@@ -48,7 +48,7 @@
 
 ---
 
-## Open Dilemmas (maintainer decides; the issue keeps `needs-decision`)
+## Open Dilemmas (maintainer decides; the orchestrator adds `needs-decision` to #1451, which does not carry it today)
 
 Nothing below is decided. The recommendation and the options are recorded exactly as prepared; work that depends on a Dilemma does not start before the maintainer answers.
 
@@ -71,11 +71,11 @@ It loses hours to days when no session runs. Choosing B loses completeness and t
 
 ### Dependency on an unverified notification
 
-GitHub sends the notification for a scheduled workflow run to the user who created the workflow, or who last changed its cron line ([notifications for workflow runs](https://docs.github.com/en/actions/concepts/workflows-and-actions/notifications-for-workflow-runs)). It is **not verified** that this notification is on for the maintainer's account, so option A still depends on it: until it is checked on the first red run, "the run turns red and GitHub e-mails you" is an assumption, not a fact. Whoever last edits the cron line of `dependency-audit.yml` becomes the recipient.
+GitHub sends the notification for a scheduled workflow run to the user who created the workflow, or who last changed its cron line ([notifications for workflow runs](https://docs.github.com/en/actions/concepts/workflows-and-actions/notifications-for-workflow-runs)). It is **not verified** that this notification is on for the maintainer's account, so option A still depends on it: until it is checked on the first red run, "the run turns red and GitHub e-mails you" is an assumption, not a fact. Whoever last edits the cron line of `dependency-audit.yml`, or re-enables the workflow after GitHub disabled it, becomes the recipient.
 
 ### What changed since the first plan
 
-Earlier text said every workflow-opened issue starts as `needs-triage`. That is wrong: #1758, opened by `github-actions[bot]`, has no `needs-triage`, no milestone and no priority; the maintainer's account added it to the project 16 days later. An incomplete workflow-opened issue stays invisible until the weekly summary. This strengthens A.
+Earlier text said every workflow-opened issue starts as `needs-triage`. That is not reliable: #1758, opened by `github-actions[bot]` on 2026-10-05, has no `needs-triage`, no milestone and no priority, and the maintainer's account added it to the project 16 days later. Part of that is history: `issue-hygiene.yml` was added on 2026-10-06, after #1758. The lasting mechanism is that events created with `GITHUB_TOKEN` do not trigger other workflows, so an issue a workflow opens with the default token cannot start `issue-hygiene`. An incomplete workflow-opened issue can therefore stay invisible until someone looks. This strengthens A.
 
 **Class:** Dilemma
 
@@ -113,11 +113,15 @@ Staying with A means a silent Dependabot goes unnoticed until #1448 lands; choos
 |--------|------|-------------|
 | **A) Only when the build is broken** | SPEC-004 REQ-010 as written (`SPEC-004-bounded-wip-stage-pipeline.md:108`: broken CI on `main`, an audit blocker, or a defect that blocks other fronts); everything else is `p0-mandatory` | YamlDotNet would have broken `main` again |
 | **B) Also when CISA lists it (KEV)** | A, plus exploitation in the wild | Very rare: 16 of 1219 NuGet advisories ever |
-| **C) B, plus confirmed Critical or High packages that already have a fix (recommended)** | B, plus a small change that prevents a broken `main`. SDK findings are excluded, or it would fire at almost every monthly .NET release | Needs the phrase below |
+| **C) B, plus confirmed Critical or High packages that already have a fix (recommended)** | B, plus a small change that prevents a broken `main`. SDK findings are excluded, or it would fire at almost every monthly .NET release | Needs the REQ-010 phrase proposed below |
 
 ### Recommendation (not a decision): **C**
 
-B and C need one added phrase in SPEC-004 REQ-010 (the `urgent` lane), so they extend a rule and belong to the maintainer. `urgent` adds +100 and `p0-mandatory` adds +50 to the priority total (REQ-010). A finding whose restore is already broken on `main` is `urgent` under every option (A included), by REQ-010 as written.
+B and C need one added phrase in SPEC-004 REQ-010 (the `urgent` lane), so they extend a rule and belong to the maintainer. `urgent` adds +100 and `p0-mandatory` adds +50 to the priority total (REQ-010). Proposed wording for B (append to the first sentence of REQ-010): "or a dependency advisory listed in the CISA Known Exploited Vulnerabilities catalogue that affects a package or SDK the repository uses"; option C adds: "or a confirmed Critical or High advisory in a NuGet package for which a fixed version exists". The maintainer may reword it.
+
+A finding whose restore is already broken on `main` is `urgent` under every option (A included), but that is a reading of REQ-010 ("a broken CI check on `main`"), not an explicit rule, and the precedents are mixed: #2993 and #3491 carry `urgent`, while #2338 and #5401 carry only `p0-mandatory`.
+
+**Until Dilemma 3 is answered**, only row 1 of the priority rule (restore broken on `main`) gets `urgent`; every finding from the other sources (PR 3) is labelled by severity only (`p0-mandatory` or `p1-recommended`, never `urgent`).
 
 **Class:** Dilemma
 
@@ -153,18 +157,18 @@ B and C need one added phrase in SPEC-004 REQ-010 (the `urgent` lane), so they e
 |--------|------|------|
 | **A) `dotnet list package ... --format json` after one `dotnet restore -p:WarningsNotAsErrors=...`, listing with `--no-restore`** | Stable structure; the restore, not the list, carries the property | A restore of the whole solution is slow on a cold runner |
 | **B) Parse the text output** | Works on any SDK | Column layout and localisation make it fragile |
-| **C) Pass `-p:` to `dotnet list package`** | One command | Measured 2026-12-22: `dotnet list package` with `-p:` prints its help text and exits 0, which would read as a clean run |
+| **C) Pass `-p:` to `dotnet list package`** | One command | `dotnet list package` does not accept `-p:`: it prints its help text and exits non-zero ("Unrecognized command or argument"; checked on SDK 11.0.101 and 10.0.116), so the option cannot work and an unchecked exit code would hide the failure |
 
 ### Chosen Option: **A**
 
 ### Rationale
 
-- The first plan said the app's own `dotnet list package` calls pass the property; that is a plan error and is removed. The property goes to `dotnet restore` only (tested: exit 0 and NU1903 becomes a warning), and the list runs with `--no-restore`.
+- The first plan said the app's own `dotnet list package` calls pass the property; that is a plan error (the list command prints help and exits non-zero) and is removed. The property goes to `dotnet restore` only (tested: exit 0 and NU1903 becomes a warning), and the list runs with `--no-restore`.
 - Any entry of level `error` in the JSON `problems` array (an unrestored project) is exit 2. Set `DOTNET_CLI_UI_LANGUAGE=en`, because messages are localised.
 - The `NU*` line of `Directory.Build.props` is line 28 (the first plan said 25).
 
 **Class:** Settled
-**Settled by:** `Directory.Build.props:28` (`NU*` in `WarningsAsErrors`); measured behaviour of `dotnet list package` on 2026-12-22 (design document, section 2); invariant 1 (an error entry is never "clean")
+**Settled by:** `Directory.Build.props:28` (`NU*` in `WarningsAsErrors`); behaviour of `dotnet list package` with `-p:` (help text, non-zero exit; reviewer check on two SDKs); invariant 1 (an error entry is never "clean")
 
 </details>
 
@@ -183,9 +187,9 @@ B and C need one added phrase in SPEC-004 REQ-010 (the `urgent` lane), so they e
 
 | Condition | Label |
 | --- | --- |
-| Restore is broken on `main` (reviewed advisory, NU190x) | `p0-mandatory` + `urgent` (SPEC-004 REQ-010) |
+| Restore is broken on `main` (reviewed advisory, NU190x) | `p0-mandatory` + `urgent` (a reading of SPEC-004 REQ-010; precedents are mixed: #2993 and #3491 carry `urgent`, #2338 and #5401 only `p0-mandatory`). Until Dilemma 3 is answered this is the only row that gets `urgent` |
 | CVE is in KEV | `p0-mandatory`; `urgent` per Dilemma 3 |
-| Severity Critical, High or Medium, or not scored yet | `p0-mandatory`; `urgent` per Dilemma 3 (unknown is treated as High: fail closed) |
+| Severity Critical, High or Medium, or not scored yet | `p0-mandatory`; `urgent` only per Dilemma 3 (unknown is treated as High: fail closed) |
 | Severity Low and EPSS at or above 0.1 | `p0-mandatory` (EPSS raises only) |
 | Severity Low otherwise | `p1-recommended` (its review will still break restore with NU1901) |
 
@@ -215,7 +219,7 @@ Calibration (1219 NuGet advisories in OSV): 16 are in KEV; of 1158 with an EPSS 
 
 ### Rationale
 
-- Allowed identifiers: `GHSA-xxxx-xxxx-xxxx`, `CVE-yyyy-n`, `EUVD-yyyy-n` and OSV `MAL-` ids, by anchored patterns; package ids `^[A-Za-z0-9._-]+$`.
+- Allowed identifiers: `GHSA-xxxx-xxxx-xxxx`, `CVE-yyyy-n`, `EUVD-yyyy-n` and OSV `MAL-` ids, by anchored patterns; package ids `^[A-Za-z0-9._-]+$`; versions `^[0-9]+(\.[0-9]+){0,3}(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$` (NuGet versions with an optional prerelease and build suffix). Feed text echoed to the job log is neutralised first (workflow-command prefixes such as `::` and newlines removed, so a feed value cannot inject a `::command::`), in addition to the Markdown escaping of the summary and report.
 - Update path (the first plan only opened): a comment when a fix appears, KEV lists the CVE or the severity rises. A closed issue whose package is still vulnerable is reopened, unless the advisory is listed in a reviewed `dismissed.json` (id, reason, expiry), which can also feed VEX (#1253).
 - An EUVD range never clears a package: EUVD listed Aspire.Hosting as `13.6.4 <13.6.5` and WebUtilities as `2.3.12 <2.3.14` while the repository used 13.5.4 and 2.3.0, both vulnerable per GitHub. A range-only match stays a candidate.
 
@@ -315,7 +319,7 @@ Phases map to the four pull requests of "Work split". Sub-issues carry the exact
 1. **`tools/ai/dependency-audit.cs`** (new): usage `dotnet run --file tools/ai/dependency-audit.cs -- [--solution Encina.slnx] [--out artifacts/dependency-audit] [--fail-on high] [--outdated] [--no-restore] [--self-test]`. Inventory from `project.assets.json` after restore; `dotnet list package --vulnerable --include-transitive --format json --no-restore` (Design Choice 2); normalise per package id and resolved version (projects, direct or transitive, severity, advisory ids); write `dependency-audit.json` and `dependency-audit.md`. The final alias marker (Design Choice 4) ships in this PR, so later PRs never change its shape. Exit codes: 0 (nothing at or above `--fail-on`), 1 (a finding at or above it), 2 (tool failure).
 2. A tool failure is not a clean result: a non-zero exit from `dotnet restore` or `dotnet list package`, an empty output for a solution that has projects, a `problems` entry of level `error`, or unreadable JSON exits 2.
 3. Fixtures under **`tools/ai/dependency-audit/fixtures/`** (new): `vulnerable.json`, `problems.json`, `outdated.json`, `hostile.json`.
-4. **`.github/workflows/dependency-audit.yml`** (new, applied by the orchestrator: `.github/workflows/*` is a shared hot spot) and the **`ci.yml`** self-test step: `schedule` cron `23 4 * * *` (daily; vulnerable) and `23 5 * * 1` (adds outdated, after Dependabot's Monday run), plus `workflow_dispatch`; one job with `permissions: contents: read` declared on the job (AGENTS.md section 10), `timeout-minutes: 30`; `concurrency` group; setup-dotnet with `global-json-file: global.json`; `dotnet restore Encina.slnx "-p:WarningsNotAsErrors=NU1901%3BNU1902%3BNU1903%3BNU1904"` then the app with `--no-restore`; the cron that fired reaches the app through `env: SCHEDULE: ${{ github.event.schedule }}`, never interpolated into the `run` text; feed text is allow-listed and Markdown-escaped before the report or the job summary; upload the report artifact (retention 30 days); write the Markdown to the job summary. The job fails on exit 1 or 2.
+4. **`.github/workflows/dependency-audit.yml`** (new, applied by the orchestrator: `.github/workflows/*` is a shared hot spot) and the **`ci.yml`** self-test step: `schedule` cron `23 4 * * *` (daily; vulnerable) and `23 5 * * 1` (adds outdated; `dependabot.yml` sets no `time`, so Dependabot's Monday run time is its default and the plan does not assume it finished before 05:23), plus `workflow_dispatch`; one job with `permissions: contents: read` declared on the job (AGENTS.md section 10), `timeout-minutes: 30`; `concurrency` group; setup-dotnet with `global-json-file: global.json`; `dotnet restore Encina.slnx "-p:WarningsNotAsErrors=NU1901%3BNU1902%3BNU1903%3BNU1904"` then the app with `--no-restore`; the cron that fired reaches the app through `env: SCHEDULE: ${{ github.event.schedule }}`, never interpolated into the `run` text; feed text is allow-listed, Markdown-escaped before the report or the job summary, and neutralised before it reaches the job log (no `::command::` injection); upload the report artifact (retention 30 days); write the Markdown to the job summary. The job fails on exit 1 or 2.
 
 </details>
 
@@ -333,7 +337,7 @@ Create tools/ai/dependency-audit.cs and its fixtures as described in the plan Ph
 
 KEY RULES:
 - Exit 2 on any tool failure; never a clean report from a failed command.
-- Never pass -p: to dotnet list package (it prints help and exits 0); pass it to dotnet restore only.
+- Never pass -p: to dotnet list package (it prints help and exits non-zero); pass it to dotnet restore only.
 - Identifiers and URLs pass the allow-lists of Design Choice 4; URLs are built from ids.
 - No secrets, no write permission, no pull_request trigger; event values reach scripts through env only.
 
@@ -351,7 +355,7 @@ REFERENCE FILES:
 1. **`.claude/skills/dependency-audit/SKILL.md`** (new): when to run (a red scheduled run, weekly, before a release); fetch the report with `gh run download` or run the app locally; for each finding with no open issue carrying one of its ids in the marker, draft an issue file per `open-issue` (`[DEBT]`, labels per Design Choice 3, marker, projects that reference it, fix version); update path of Design Choice 4. The skill never opens an issue itself under Dilemma 1 option A.
 2. **`docs/engineering/dependency-audit.md`** (new, by `docs-writer`): schedule, exit codes, report fields, how it differs from Dependabot.
 3. **`tools/ai/dependency-audit/dismissed.json`** (new): reviewed dismissals (id, reason, expiry).
-4. The "already tracked" check (invariant 6) in the app and the workflow.
+4. The "already tracked" check (invariant 6) in the app and the workflow. It reads open issues, so the job declares `issues: read` explicitly next to `contents: read` (job level, AGENTS.md section 10).
 5. No changelog fragment: developer tooling, not user-visible.
 
 </details>
@@ -388,10 +392,10 @@ REFERENCE FILES:
 | --- | --- | --- | --- | --- |
 | 1 | SDK audit, inventory, report, exit codes, final alias marker, daily workflow | `tools/ai/dependency-audit.cs`; four fixtures; `.github/workflows/dependency-audit.yml`; `.github/workflows/ci.yml` (7) | ~750 | None |
 | 2 | Skill, page, dismissals, "already tracked" check | `SKILL.md`; docs page; `dismissed.json`; `dependency-audit.cs`; `dependency-audit.yml` (5) | ~450 | Dilemmas 1 and 2 |
-| 3 | OSV, CVE.org and EUVD, alias merge, confirmed or candidate, retry | `dependency-audit.cs`; three fixtures; docs page (5) | ~850 | PR 1 |
+| 3 | OSV, CVE.org and EUVD, alias merge, confirmed or candidate, retry | `dependency-audit.cs`; three fixtures; docs page (5) | ~850 | PR 1 and PR 2 (the page it edits is created by PR 2, so Dilemmas 1 and 2 block it indirectly) |
 | 4 | .NET releases, KEV, EPSS, priority rule, the REQ-010 phrase if chosen | `dependency-audit.cs`; three fixtures; `SKILL.md`; docs page; SPEC-004 (7) | ~500 | Dilemma 3 (priority labels), PR 2, PR 3 |
 
-Order: 1 and 2 give a working daily audit; 3 closes the YamlDotNet gap; 4 needs Dilemma 3. Related, not part of this: #5416 restores Dependabot alerts; until it is fixed the release gate item `dependabot-no-alerts` reads an empty list and passes without having checked anything.
+Order: 1 and 2 give a working daily audit; 3 closes the YamlDotNet gap; 4 needs Dilemma 3. If the maintainer wants PR 3 before Dilemmas 1 and 2 are answered, move the docs-page edit out of PR 3 (it then has 4 files and no PR 2 dependency). Related, not part of this: #5416 restores Dependabot alerts; until it is fixed the release gate item `dependabot-no-alerts` reads an empty list and passes without having checked anything.
 
 ---
 
@@ -417,7 +421,7 @@ Order: 1 and 2 give a working daily audit; 3 closes the YamlDotNet gap; 4 needs 
 | Release gate | `.github/release-checklist.json:235-242` | Medium and above blocks `rc` and `final` |
 | Issue routing | `.claude/skills/open-issue/SKILL.md` | The skill's output format |
 | Self-test pattern | `.github/scripts/check-pr-size.cs --self-test` | `--self-test` |
-| Workflow that opens its own issue | `link-check.yml`, `.github/scripts/link-health-report.ps1` | Precedent for Dilemma 1 option B (and its failure, #1758) |
+| Workflow that opens its own issue | `link-check.yml`, `.github/scripts/link-health-report.ps1` | Precedent for Dilemma 1 option B (and the incomplete issue #1758, see Dilemma 1) |
 
 ### Event ID Allocation
 
@@ -429,7 +433,7 @@ Order: 1 and 2 give a working daily audit; 3 closes the YamlDotNet gap; 4 needs 
 
 | Category | Files | Notes |
 |----------|-------|-------|
-| New | 15 | `dependency-audit.cs`, ten fixtures, `SKILL.md`, docs page, `dismissed.json` |
+| New | 14 | `dependency-audit.cs`, ten fixtures, `SKILL.md`, docs page, `dismissed.json` |
 | Workflows | 2 | `dependency-audit.yml` (new) and the `ci.yml` step, applied by the orchestrator |
 | Spec | 1 | SPEC-004 phrase, only if Dilemma 3 is B or C |
 | Coverage flags | 0 | Manifests cover `src/`; the self-test carries the assertions of "Risks and tests" |
@@ -447,7 +451,7 @@ Four pull requests of 5 to 7 files each, under the limits.
 | EPSS unit mix-up | 0.00988 does not reach 0.1 |
 | Duplicate issues | The same advisory first as CVE, later as GHSA, is one finding |
 | Hostile feed text | `hostile.json`: Markdown, a foreign URL and an injected id are rejected |
-| `dotnet list` help text read as clean | `-p:` on the list command is never passed; empty output exits 2 |
+| `dotnet list` help text and non-zero exit mistaken for a result | `-p:` on the list command is never passed; a non-zero exit or empty output exits 2 |
 
 ### Not verified
 
@@ -502,7 +506,7 @@ REFERENCE FILES:
 
 ## Next Steps
 
-1. The maintainer answers the three open Dilemmas when work on #1451 starts; the issue keeps `needs-decision` until then. Settled entries above are listed in the decision register (`artifacts/decisions/1451.md`) for veto.
+1. The maintainer answers the three open Dilemmas when work on #1451 starts; the orchestrator adds `needs-decision` to #1451 (it is not on the issue today) and it stays until then. Settled entries above are listed in the decision register (`artifacts/decisions/1451.md`) for veto.
 2. PR 1 can start now: no Dilemma blocks it. PR 2 waits for Dilemmas 1 and 2, PR 4 for Dilemma 3.
 3. The orchestrator applies `dependency-audit.yml` and the `ci.yml` step.
 4. Before relying on option A of Dilemma 1, check that GitHub notifies the maintainer's account of a failed scheduled run.
