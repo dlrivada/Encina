@@ -1,0 +1,1 @@
+- `Encina.Dapper.MySQL` repositories and `BulkOperationsEFMySql` of `Encina.EntityFrameworkCore` now report `Repository.AlreadyExists` only for a real MySQL duplicate-key error (error number 1062, found through the inner-exception chain); an unrelated failure whose message merely contains `1062` is a persistence error again (#4808)

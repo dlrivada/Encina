@@ -304,12 +304,38 @@
         "integration"
       ],
       "defaultRule": "*RepositoryDapper.cs",
-      "reason": "Dapper repository — needs real database"
+      "reason": "Dapper repository — needs real database",
+      "targets": {
+        "unit": 69,
+        "guard": 7
+      },
+      "justifications": {
+        "unit": "Unit tests drive the insert paths and the duplicate-key mapping through a fake connection (measured about 69%); the remaining SQL paths need a real database.",
+        "guard": "Guard tests cover the constructor and public argument checks (measured about 7%), a few lines in a large file."
+      }
     },
     "Repository/IEntityMapping.cs": {
       "defaultTests": [],
       "defaultRule": "^I[A-Z].*\\.cs$",
       "reason": "Interfaces have no implementation to test"
+    },
+    "Repository/MySqlUniqueViolation.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Internal static helper, pure logic",
+      "targets": {
+        "unit": 100,
+        "guard": 20,
+        "integration": 0
+      },
+      "justifications": {
+        "unit": "Unit tests cover every branch: direct, nested-aggregate, other error number and message-only exceptions.",
+        "guard": "Guard tests cover the null-argument check of IsUniqueViolation (measured about 20%); the rest is the exception-chain walk covered by unit tests.",
+        "integration": "Provoking a real duplicate-key error through this helper is covered by the unit tests with a real MySqlException; no integration test exercises the helper directly."
+      }
     },
     "Repository/SpecificationSqlBuilder.cs": {
       "defaultTests": [
@@ -600,7 +626,15 @@
         "integration"
       ],
       "defaultRule": "*RepositoryDapper.cs",
-      "reason": "Dapper repository — needs real database"
+      "reason": "Dapper repository — needs real database",
+      "targets": {
+        "unit": 45,
+        "guard": 8
+      },
+      "justifications": {
+        "unit": "Unit tests drive the tenant-aware insert paths and the duplicate-key mapping through a fake connection (measured about 45%); the remaining SQL paths need a real database.",
+        "guard": "Guard tests cover the constructor and public argument checks (measured about 8%)."
+      }
     },
     "Tenancy/TenantAwareSpecificationSqlBuilder.cs": {
       "defaultTests": [
@@ -710,7 +744,15 @@
         "integration"
       ],
       "defaultRule": "*RepositoryDapper.cs",
-      "reason": "Dapper repository — needs real database"
+      "reason": "Dapper repository — needs real database",
+      "targets": {
+        "unit": 62,
+        "guard": 7
+      },
+      "justifications": {
+        "unit": "Unit tests drive the insert paths and the duplicate-key mapping through a fake connection (measured about 62%); the remaining SQL paths need a real database.",
+        "guard": "Guard tests cover the constructor and public argument checks (measured about 7%), a few lines in a large file."
+      }
     }
   }
 }

@@ -252,7 +252,15 @@
         "integration"
       ],
       "defaultRule": "*BulkOperations*.cs",
-      "reason": "Bulk operations need real DB"
+      "reason": "Bulk operations need real DB",
+      "targets": {
+        "unit": 8,
+        "guard": 1
+      },
+      "justifications": {
+        "unit": "Unit tests cover the duplicate-key predicate (measured about 8%); the bulk SQL paths need a real MySQL database.",
+        "guard": "Guard tests cover the null-argument check of the predicate (measured about 1%), one line in a large file."
+      }
     },
     "BulkOperations/BulkOperationsEFPostgreSql.cs": {
       "defaultTests": [
