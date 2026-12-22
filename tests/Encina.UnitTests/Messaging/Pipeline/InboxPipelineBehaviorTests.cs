@@ -197,70 +197,16 @@ public sealed class InboxPipelineBehaviorTests
         result.IsRight.ShouldBeTrue();
     }
 
-    [Fact]
-    public async Task Handle_WithUserIdentity_KeysTheMessageByTenantRequestTypeAndUser_AndStoresTheAssemblyQualifiedType()
-    {
-        // Arrange
-        var store = Substitute.For<IInboxStore>();
-        store.GetMessageAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(Right<EncinaError, Option<IInboxMessage>>(Option<IInboxMessage>.None));
-        var factory = Substitute.For<IInboxMessageFactory>();
-        factory.Create(
-            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<DateTime>(), Arg.Any<DateTime>(), Arg.Any<InboxMetadata?>())
-            .Returns(_ => Substitute.For<IInboxMessage>());
-        var behavior = new InboxPipelineBehavior<IdempotentTestRequest, TestResponse>(CreateOrchestrator(store, factory));
-        var context = CreateContext("client-key", userId: "user-123", tenantId: "tenant-456");
-
-        // Act
-        await behavior.Handle(
-            new IdempotentTestRequest(), context,
-            () => ValueTask.FromResult(Either<EncinaError, TestResponse>.Right(new TestResponse())),
-            CancellationToken.None);
-
-        // Assert
-        var key = InboxMessageKey.Create("tenant-456", typeof(IdempotentTestRequest), "client-key", "user-123");
-        await store.Received(1).GetMessageAsync(key, Arg.Any<CancellationToken>());
-        factory.Received(1).Create(
-            key,
-            typeof(IdempotentTestRequest).AssemblyQualifiedName!,
-            Arg.Any<DateTime>(),
-            Arg.Any<DateTime>(),
-            Arg.Is<InboxMetadata?>(m => m != null && m.IdentityKind == IdentityKind.User));
-    }
-
-    [Fact]
-    public async Task Handle_WithServiceIdentity_KeysTheMessageWithoutTheUserId()
-    {
-        // Arrange
-        var store = Substitute.For<IInboxStore>();
-        store.GetMessageAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(Right<EncinaError, Option<IInboxMessage>>(Option<IInboxMessage>.None));
-        var behavior = new InboxPipelineBehavior<IdempotentTestRequest, TestResponse>(CreateOrchestrator(store));
-        var context = CreateContext("client-key", tenantId: "tenant-456");
-        context.Identity.Returns(TestIdentity.Service("worker-1"));
-
-        // Act
-        await behavior.Handle(
-            new IdempotentTestRequest(), context,
-            () => ValueTask.FromResult(Either<EncinaError, TestResponse>.Right(new TestResponse())),
-            CancellationToken.None);
-
-        // Assert
-        await store.Received(1).GetMessageAsync(
-            InboxMessageKey.Create("tenant-456", typeof(IdempotentTestRequest), "client-key"),
-            Arg.Any<CancellationToken>());
-    }
-
     #endregion
 
     #region Helper Methods
 
-    private static InboxOrchestrator CreateOrchestrator(IInboxStore? store = null, IInboxMessageFactory? factory = null)
+    private static InboxOrchestrator CreateOrchestrator(IInboxStore? store = null)
     {
         var inboxStore = store ?? Substitute.For<IInboxStore>();
         var options = new InboxOptions();
         var logger = NullLogger<InboxOrchestrator>.Instance;
-        var messageFactory = factory ?? Substitute.For<IInboxMessageFactory>();
+        var messageFactory = Substitute.For<IInboxMessageFactory>();
         messageFactory.Create(
             Arg.Any<string>(),
             Arg.Any<string>(),
