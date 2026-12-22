@@ -1,5 +1,7 @@
 #pragma warning disable CA2012 // Use ValueTasks correctly (NSubstitute Returns with ValueTask)
 
+using System.Collections.Concurrent;
+using System.Diagnostics.Metrics;
 using System.Reflection;
 using System.Reflection.Emit;
 
@@ -37,6 +39,7 @@ public sealed class DPIAAutoRegistrationHostedServiceHostTests
 {
     private const int FailedWithExceptionEvent = 8824;
     private const int FailedWithCodeEvent = 8825;
+    private const int DraftCreatedEvent = 8822;
 
     private readonly IDPIAService _service = Substitute.For<IDPIAService>();
     private readonly ComplianceLogCapture<DPIAAutoRegistrationHostedService> _logger = new();
@@ -147,8 +150,21 @@ public sealed class DPIAAutoRegistrationHostedServiceHostTests
             new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true }));
         builder.Logging.ClearProviders();
         builder.Services.AddSingleton<ILogger<DPIAAutoRegistrationHostedService>>(_logger);
-        builder.Services.AddScoped(_ => Substitute.For<IAggregateRepository<DPIAAggregate>>());
-        builder.Services.AddScoped(_ => Substitute.For<IReadModelRepository<DPIAReadModel>>());
+        builder.Services.AddScoped(_ =>
+        {
+            var aggregates = Substitute.For<IAggregateRepository<DPIAAggregate>>();
+            aggregates.CreateAsync(Arg.Any<DPIAAggregate>(), Arg.Any<CancellationToken>())
+                .Returns(Task.FromResult(Right<EncinaError, Unit>(Unit.Default)));
+            return aggregates;
+        });
+        builder.Services.AddScoped(_ =>
+        {
+            var readModels = Substitute.For<IReadModelRepository<DPIAReadModel>>();
+            readModels.QueryAsync(
+                    Arg.Any<Func<IQueryable<DPIAReadModel>, IQueryable<DPIAReadModel>>>(), Arg.Any<CancellationToken>())
+                .Returns(Task.FromResult(Right<EncinaError, IReadOnlyList<DPIAReadModel>>([])));
+            return readModels;
+        });
         builder.Services.AddScoped(_ => Substitute.For<IDocumentSession>());
         var assembly = BuildAssemblyWithTwoTypes();
         builder.Services.AddEncinaDPIA(options =>
@@ -161,7 +177,33 @@ public sealed class DPIAAutoRegistrationHostedServiceHostTests
         await host.StartAsync();
         await host.StopAsync();
 
-        _logger.Entries.ShouldContain(e => e.EventId.Id == 8821);
+        _logger.Entries.Single(e => e.EventId.Id == 8821).Message
+            .ShouldContain("RegisteredCount=2, SkippedCount=0");
+    }
+
+    [Fact]
+    public async Task StartAsync_StopLandsWhileACreationSucceeds_StillRecordsTheDraft()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var draftId = Guid.NewGuid();
+        SetupLookup(first: _ => ValueTask.FromResult(Left<EncinaError, DPIAReadModel>(
+            DPIAErrors.AssessmentNotFoundByRequestType("DpiaHost.First"))));
+        _service.CreateAssessmentAsync(
+                Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<string?>(),
+                Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                cancellation.Cancel();
+                return ValueTask.FromResult(Right<EncinaError, Guid>(draftId));
+            });
+        using var drafts = new RegisteredDrafts();
+        using var host = BuildHost();
+
+        // The stop is seen before the next type, not on the draft that already exists
+        await Should.ThrowAsync<OperationCanceledException>(() => host.StartAsync(cancellation.Token));
+
+        _logger.Entries.Single(e => e.EventId.Id == DraftCreatedEvent).Message.ShouldContain(draftId.ToString());
+        drafts.RequestTypes.ShouldBe(["First"]);
     }
 
     #region Helpers
@@ -209,6 +251,50 @@ public sealed class DPIAAutoRegistrationHostedServiceHostTests
         }
 
         return assembly;
+    }
+
+    /// <summary>
+    /// Records the request types counted by the auto-registration metric in this test only: the meter
+    /// is process-wide, so measurements are filtered by an <see cref="AsyncLocal{T}"/>.
+    /// </summary>
+    private sealed class RegisteredDrafts : IDisposable
+    {
+        private static readonly AsyncLocal<RegisteredDrafts?> Current = new();
+        private readonly ConcurrentQueue<string> _requestTypes = new();
+        private readonly MeterListener _listener = new();
+
+        public RegisteredDrafts()
+        {
+            Current.Value = this;
+            _listener.InstrumentPublished = (instrument, listener) =>
+            {
+                if (instrument.Meter.Name == "Encina.Compliance.DPIA"
+                    && instrument.Name == "dpia.auto_registration.total")
+                {
+                    listener.EnableMeasurementEvents(instrument);
+                }
+            };
+            _listener.SetMeasurementEventCallback<long>((_, _, tags, _) =>
+            {
+                if (!ReferenceEquals(Current.Value, this))
+                {
+                    return;
+                }
+
+                foreach (var tag in tags)
+                {
+                    if (tag.Key == "dpia.request_type")
+                    {
+                        _requestTypes.Enqueue((string)tag.Value!);
+                    }
+                }
+            });
+            _listener.Start();
+        }
+
+        public List<string> RequestTypes => [.. _requestTypes];
+
+        public void Dispose() => _listener.Dispose();
     }
 
     #endregion

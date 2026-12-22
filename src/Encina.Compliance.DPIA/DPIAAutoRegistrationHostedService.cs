@@ -230,7 +230,11 @@ internal sealed class DPIAAutoRegistrationHostedService : IHostedService
                 cancellationToken: cancellationToken)
             .ConfigureAwait(false);
 
-        cancellationToken.ThrowIfCancellationRequested();
+        // A Left after the stop is the stop (#4539); a Right is a draft that exists and is recorded
+        if (createResult.IsLeft)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+        }
 
         return createResult.Match(
             Right: assessmentId =>
