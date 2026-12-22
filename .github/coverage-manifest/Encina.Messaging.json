@@ -688,6 +688,20 @@
         "guard": "The purge and retention setters throw ArgumentOutOfRangeException with the property name and keep the previous value; the guard tests execute each rejection."
       }
     },
+    "Inbox/InboxMessageKey.cs": {
+      "defaultTests": [
+        "unit",
+        "guard",
+        "property"
+      ],
+      "reason": "Pure idempotency key builder: SHA-256 of a length-prefixed tuple",
+      "targets": { "unit": 100, "guard": 70, "property": 70 },
+      "justifications": {
+        "unit": "Every branch of the stable type name (plain, nested, closed generic, array, generic parameter) and of the encoding is executed by the unit tests.",
+        "guard": "The guard tests reach the argument checks and the hash path through the valid null-user case; the stable-name branches for generics and arrays are covered by unit and property tests.",
+        "property": "The property tests execute the encoding with and without a user segment; the stable type name and argument checks are covered by the unit and guard tests."
+      }
+    },
     "Inbox/InboxOrchestrator.cs": {
       "defaultTests": [
         "unit",
