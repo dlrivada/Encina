@@ -171,7 +171,7 @@ internal static partial class MartenAuditLog
         string period);
 
     // ========================================================================
-    // Key management and retention service (11330-11336)
+    // Key management and retention service (11330-11337)
     // ========================================================================
 
     /// <summary>Retention service started.</summary>
@@ -238,6 +238,15 @@ internal static partial class MartenAuditLog
     internal static partial void TemporalKeyNotFound(
         ILogger logger,
         string period);
+
+    /// <summary>Retention service purge cycle failed because the purge returned an error.</summary>
+    [LoggerMessage(
+        EventId = 11337,
+        Level = LogLevel.Error,
+        Message = "Retention purge cycle failed: the purge returned {ErrorCode}")]
+    internal static partial void RetentionPurgeReturnedError(
+        ILogger logger,
+        string errorCode);
 
     // ========================================================================
     // Startup validation (11340-11342)
