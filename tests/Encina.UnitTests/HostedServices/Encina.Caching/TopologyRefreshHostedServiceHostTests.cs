@@ -78,10 +78,16 @@ public sealed class TopologyRefreshHostedServiceHostTests
         logged.Exception!.ToString().ShouldNotContain("secret detail");
     }
 
-    [Fact]
-    public async Task FailureEscapingTheProvider_IsLoggedByTheServiceAndTheLoopGoesOn()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FailureEscapingTheProvider_IsLoggedByTheServiceAndTheLoopGoesOn(bool cancellation)
     {
         // The provider handles its own refresh failures; only its logger failing lets one escape.
+        // An OperationCanceledException that does not come from the stopping token is such a failure too.
+        Exception escaping = cancellation
+            ? new OperationCanceledException("secret detail")
+            : new InvalidOperationException("secret detail");
         var cycles = new Signals();
         var count = 0;
         _source.LoadShardsAsync(Arg.Any<CancellationToken>()).Returns(_ =>
@@ -90,7 +96,7 @@ public sealed class TopologyRefreshHostedServiceHostTests
             return Interlocked.Increment(ref count) == 1 ? throw new InvalidOperationException("secret detail") : shards;
         });
         using var host = BuildHost(services =>
-            services.AddSingleton<ILogger<CachedShardTopologyProvider>>(new ThrowingOnWarningLogger()));
+            services.AddSingleton<ILogger<CachedShardTopologyProvider>>(new ThrowingOnWarningLogger(escaping)));
         await host.StartAsync();
 
         _time.Advance(Interval);
@@ -104,8 +110,10 @@ public sealed class TopologyRefreshHostedServiceHostTests
         logged.Exception.ShouldBeOfType<RedactedException>();
     }
 
-    [Fact]
-    public async Task StopDuringARefresh_ReturnsWithoutAnExceptionAndLogsNoError()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StopDuringARefresh_EndsTheCycleWithoutAnExceptionOrAWarning(bool directoryCaching)
     {
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _source.LoadShardsAsync(Arg.Any<CancellationToken>()).Returns(async call =>
@@ -114,13 +122,14 @@ public sealed class TopologyRefreshHostedServiceHostTests
             await Task.Delay(Timeout.Infinite, call.Arg<CancellationToken>());
             return Enumerable.Empty<ShardInfo>();
         });
-        using var host = BuildHost();
+        using var host = BuildHost(directoryCaching: directoryCaching);
         await host.StartAsync();
         _time.Advance(Interval);
         await entered.Task.WaitAsync(SafetyTimeout);
 
         await host.StopAsync().WaitAsync(SafetyTimeout);
 
+        _innerDirectory.ReceivedCalls().ShouldBeEmpty();
         Records(host).ShouldNotContain(r => r.Level >= LogLevel.Warning);
     }
 
@@ -201,6 +210,7 @@ public sealed class TopologyRefreshHostedServiceHostTests
         await host.StopAsync();
 
         _innerDirectory.ReceivedCalls().Any().ShouldBe(expected);
+        Records(host).ShouldNotContain(r => r.Level >= LogLevel.Warning);
     }
 
     private IHost BuildHost(
@@ -264,7 +274,7 @@ public sealed class TopologyRefreshHostedServiceHostTests
         public ValueTask DisposeAsync() => ValueTask.FromException(new InvalidOperationException("secret detail"));
     }
 
-    private sealed class ThrowingOnWarningLogger : ILogger<CachedShardTopologyProvider>
+    private sealed class ThrowingOnWarningLogger(Exception failure) : ILogger<CachedShardTopologyProvider>
     {
         public IDisposable? BeginScope<TState>(TState state)
             where TState : notnull => null;
@@ -280,7 +290,7 @@ public sealed class TopologyRefreshHostedServiceHostTests
         {
             if (logLevel >= LogLevel.Warning)
             {
-                throw new InvalidOperationException("secret detail");
+                throw failure;
             }
         }
     }
