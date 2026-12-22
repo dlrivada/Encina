@@ -52,14 +52,15 @@ jobs:
           global-json-file: global.json
 
       # Event values reach the script through env only, never interpolated into the script text. The
-      # Monday cron, or the dispatch input, adds the outdated table: --outdated is the app's only switch.
+      # Monday cron, or the dispatch input, adds the outdated table (--outdated). --extras (#5516) is always on:
+      # it also audits the projects outside the solution and the #:package references of file-based apps.
       - name: Audit dependencies
         shell: pwsh
         env:
           SCHEDULE: ${{ github.event.schedule }}
           OUTDATED_INPUT: ${{ github.event.inputs.outdated }}
         run: |
-          $extra = @()
+          $extra = @('--extras')
           if ($env:SCHEDULE -eq '23 5 * * 1' -or $env:OUTDATED_INPUT -eq 'true') { $extra += '--outdated' }
           dotnet run --file tools/ai/dependency-audit.cs -- --out artifacts/dependency-audit --fail-on low @extra
           exit $LASTEXITCODE
