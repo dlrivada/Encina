@@ -339,6 +339,28 @@ public sealed class TenantResolutionMiddlewareTests
     }
 
     [Fact]
+    public async Task InvokeAsync_OverAValueSetInsideAScope_OpensNoScope_AndKeepsTheIdentity()
+    {
+        // A host middleware between UseEncinaContext and UseTenantResolution sets a derived context.
+        IRequestContext? seen = null;
+        var middleware = CreateMiddleware(resolvers: [ResolverOf("tenant-abc")], next: _ =>
+        {
+            seen = _host.Accessor.RequestContext;
+            return Task.CompletedTask;
+        });
+
+        await _host.InInboundScope(global::Encina.Testing.Identity.TestIdentity.Principal("alice"), async _ =>
+        {
+            _host.Accessor.RequestContext = _host.Accessor.RequestContext!.WithMetadata("host", "value");
+            await middleware.InvokeAsync(CreateHttpContext(), _host.Accessor, TimeProvider.System);
+            return 0;
+        });
+
+        seen.ShouldNotBeNull().TenantId.ShouldBe("tenant-abc");
+        global::Encina.UnitTests.Core.Identity.IssuedIdentityReads.Issued(seen).UserId.ShouldBe("alice");
+    }
+
+    [Fact]
     public async Task InvokeAsync_NoTenantOrConnectionRequest_OpensNoScope()
     {
         var scopes = Substitute.For<IInternalRequestContextScopeFactory>();

@@ -25,8 +25,9 @@ public static class ApplicationBuilderExtensions
     /// </para>
     /// <para>
     /// A flow that outlives the request reads no context, so work that must keep the tenant captures
-    /// the tenant id, or runs under <c>RunAsServiceAsync</c> with <c>IdentityScopeOptions(TenantId: ...)</c>.
-    /// Without <c>UseEncinaContext()</c>, a later middleware that sets a freshly built
+    /// the tenant id. Without <c>UseEncinaContext()</c>, it can also run under <c>RunAsServiceAsync</c>
+    /// with <c>IdentityScopeOptions(TenantId: ...)</c> (refused when forked from an authenticated
+    /// user's request), and a later middleware that sets a freshly built
     /// <c>RequestContext.CreateAnonymousAt</c> context gets <see cref="InvalidOperationException"/>.
     /// </para>
     /// <para>

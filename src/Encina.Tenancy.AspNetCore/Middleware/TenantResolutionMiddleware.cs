@@ -32,9 +32,9 @@ namespace Encina.Tenancy.AspNetCore;
 /// <para>
 /// Because that context belongs to a scope, a later middleware cannot replace it with a freshly built
 /// one (<see cref="RequestContext.CreateAnonymousAt"/>): the accessor throws
-/// <see cref="InvalidOperationException"/>. Work that must outlive the request captures the tenant id,
-/// or runs under <c>RunAsServiceAsync</c> with <c>IdentityScopeOptions(TenantId: ...)</c>. A scope
-/// that is refused fails closed: an aborted request gets no response, any other refusal answers 500
+/// <see cref="InvalidOperationException"/>. Work that must outlive the request captures the tenant id;
+/// in a pipeline without <c>UseEncinaContext()</c> it can also run under <c>RunAsServiceAsync</c> with
+/// <c>IdentityScopeOptions(TenantId: ...)</c>. A scope that is refused fails closed: an aborted request gets no response, any other refusal answers 500
 /// without running the rest of the pipeline.
 /// </para>
 /// <para>
