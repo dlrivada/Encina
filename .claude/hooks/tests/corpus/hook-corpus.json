@@ -801,6 +801,7 @@
       "agent": "adversarial-reviewer",
       "tool": "PowerShell",
       "command": "pwsh -NoProfile -File {work}\\selftest.ps1 -SelfTest",
+      "cwd": "{work}",
       "files": { "{work}\\selftest.ps1": "param([switch]$SelfTest)\n# fixtures name src/ and tests/ folders of the copy under test\n$out = $env:ENCINA_HOOK_TEST_UNSET_VARIABLE\nSet-Content -Path $out -Value 'src/ tests/'\n" },
       "expect": "allow",
       "source": "#5518",
@@ -813,6 +814,7 @@
       "agent": "pr-reviewer",
       "tool": "PowerShell",
       "command": "dotnet run --file {work}\\selftest.cs -- --self-test",
+      "cwd": "{work}",
       "files": { "{work}\\selftest.cs": "var dir = Path.GetTempPath();\nFile.WriteAllText(Path.Combine(dir, \"fixture.txt\"), \"src/Encina/X.cs tests/Encina.UnitTests/Y.cs\");\n" },
       "expect": "allow",
       "source": "#5518",
@@ -913,11 +915,51 @@
       "agent": "adversarial-reviewer",
       "tool": "PowerShell",
       "command": "pwsh -NoProfile -File {work}\\selftest-temp.ps1 -SelfTest",
+      "cwd": "{work}",
       "files": { "{work}\\selftest-temp.ps1": "param([switch]$SelfTest)\n# src/ and tests/ are only named here\n$tmp = Join-Path ([IO.Path]::GetTempPath()) 'selftest'\nSet-Content -Path (Join-Path $tmp 'a.txt') -Value 'src/ tests/'\n" },
       "expect": "allow",
       "source": "#5518",
       "pending": null,
       "note": "A self-test whose targets resolve under the temp folder through [IO.Path]::GetTempPath() is Safe by analysis, whoever runs it."
+    },
+    {
+      "id": "g-5518-reviewer-scratchpad-cs-relative-src-from-repo-deny",
+      "messageContains": ["Set-Location"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "adversarial-reviewer",
+      "tool": "PowerShell",
+      "command": "dotnet run --file {work}\\rel-src.cs",
+      "files": { "{work}\\rel-src.cs": "File.WriteAllText(\"src/x.cs\", \"x\");\n" },
+      "expect": "deny",
+      "source": "#5518",
+      "pending": null,
+      "note": "A scratchpad C# script that writes a relative src path, launched from the repository root, stays denied: only a cwd outside every checkout relaxes the text rules."
+    },
+    {
+      "id": "g-5518-reviewer-scratchpad-ps1-get-location-from-repo-deny",
+      "messageContains": ["cannot resolve while the script text"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "adversarial-reviewer",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -File {work}\\getloc.ps1",
+      "files": { "{work}\\getloc.ps1": "$d = Get-Location\nSet-Content (Join-Path $d 'src\\x.cs') 1\n" },
+      "expect": "deny",
+      "source": "#5518",
+      "pending": null,
+      "note": "A scratchpad script that builds src from Get-Location, launched from the repository root, stays denied."
+    },
+    {
+      "id": "g-5518-orchestrator-temp-changed-to-src-deny",
+      "messageContains": ["environment variable"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "$env:TEMP = '{repo}\\src'; $env:TMP = '{repo}\\src'; pwsh -NoProfile -File {work}\\temp-write.ps1",
+      "files": { "{work}\\temp-write.ps1": "Set-Content (Join-Path ([IO.Path]::GetTempPath()) 'a.cs') 1\n" },
+      "expect": "deny",
+      "source": "#5518",
+      "pending": null,
+      "note": "A script that writes under GetTempPath is denied when the launching command points TEMP at src: the temp folder is read from the environment."
     }
   ]
 }

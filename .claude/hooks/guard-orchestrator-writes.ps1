@@ -117,6 +117,17 @@ try {
     $layout = Get-RepoLayout $projectDir
     if ($null -eq $layout) { exit 0 }
 
+    # #5518: the directory a launched script runs in is known and outside the main checkout and every worktree: the
+    # base the launching command tracked (a `Set-Location` to a literal folder that exists), else, when the command
+    # changes directory by no literal folder, nothing is known and this is false; with no directory change the
+    # payload cwd (and the fallback cwd) must be outside every checkout.
+    function Test-ReviewerCwdOutsideCheckouts($Script) {
+        $outside = { param([string]$Dir) $full = Get-FullPath $Dir $null; return ($null -ne $full -and $null -eq (Get-RepoLocation $full $layout)) }
+        if (-not [string]::IsNullOrWhiteSpace([string]$Script.Base)) { return (& $outside ([string]$Script.Base)) }
+        if ($command -match '(?i)(?<![\w.-])(set-location|sl|cd|chdir|push-location|pushd|pop-location|popd)(?![\w.-])') { return $false }
+        return ((& $outside $cwd) -and (& $outside $scriptCwd))
+    }
+
     # #5518: true when the text names a path inside the main checkout or a registered worktree and that path has a
     # src or tests segment (`D:\repo\src\x.cs`, `D:\\repo\\tests`, `D:/repo/.claude/worktrees/w/src`): such a
     # script is judged by the full rules even from the scratchpad. A path built at run time is not seen.
@@ -638,7 +649,10 @@ try {
             ($tool -eq 'PowerShell' -and (Test-RoutineScoreRun $command ([string]$payload.cwd) $s.Full $layout)))
         # #5518: a read-only reviewer's copy of the pull request under review. The script is launched by a literal
         # absolute path under the temp folder (the session scratchpad), outside the main checkout and every worktree,
-        # and is not created by this command; the launching cwd is not under src/ or tests/; its text names no path
+        # and is not created by this command; the launching cwd is itself outside every checkout (a script run from
+        # a checkout can reach src/ or tests/ through the cwd by paths no text analysis sees: `Get-Location`, a
+        # relative `src/x.cs` in a .cs, `git rev-parse --show-toplevel`; the reviewer first does `Set-Location` to
+        # the literal scratchpad folder); its text names no path
         # of a checkout with a src or tests segment. Then only a write target that RESOLVES under src/ or tests/
         # denies it (the Guarded verdict, which also covers a relative target against a known cwd): the three
         # text-mention rules below (an unresolved target, an analysis it could not finish, a write API next to a
@@ -650,10 +664,9 @@ try {
         if ($isReviewer -and $own.Count -eq 0 -and -not $fallbackUsed -and $null -eq $scriptLocation -and -not ([string]$s.Raw).Contains('$') -and
             (([string]$s.Raw) -match '^[''"]?(?:[A-Za-z]:[\\/]|[\\/])' -or -not [string]::IsNullOrWhiteSpace([string]$s.Base)) -and
             (Test-Under (Get-FullPath $s.Full $null) ([IO.Path]::GetTempPath())) -and
-            -not (Test-Guarded (Get-FullPath $cwd $null)) -and -not (Test-Guarded (Get-FullPath $scriptCwd $null)) -and
-            -not ($null -ne $s.Base -and -not [string]::IsNullOrWhiteSpace([string]$s.Base) -and (Test-Guarded (Get-FullPath ([string]$s.Base) $null))) -and
-            -not ([string]::IsNullOrWhiteSpace([string]$s.Base) -and $command -match '(?i)(?<![\w.-])(set-location|sl|cd|chdir|push-location|pushd|pop-location|popd)(?![\w.-])') -and
+            (Test-ReviewerCwdOutsideCheckouts $s) -and
             -not (Test-NamesGuardedCheckoutPath $text)) { $relaxed = $true }
+        $reviewerHint = if ($isReviewer) { ' A read-only reviewer runs the copy of a pull request from the scratchpad: Set-Location to a literal scratchpad folder under the temp root first (the launching cwd must be outside every checkout), then launch the copy by its literal absolute path (#5518).' } else { '' }
         # An append leaves the old text in place, so old and new are judged as one script too (two harmless halves
         # can write src/ together).
         $candidates = [System.Collections.Generic.List[string]]::new()
@@ -674,22 +687,22 @@ try {
             # case below); a parameter-driven repo script that never mentions them runs as it did before (#2892).
             $commandWithoutScript = if ([string]::IsNullOrEmpty($s.Raw)) { $command } else { $command.Replace([string]$s.Raw, ' ') }
             if (-not $relaxed -and $null -ne $analysis -and $analysis.Verdict -eq 'Unknown' -and $analysis.Unresolved -and ((Test-ScriptReferencesPath $candidate $guardedTokens) -or (Test-PathWordMention $candidate) -or (Test-PathWordMention $commandWithoutScript) -or (-not [string]::IsNullOrWhiteSpace($s.Base) -and (Test-Guarded (Get-FullPath ([string]$s.Base) $null))))) {
-                Write-Block "runs '$($s.Full)' ($($s.Kind)), which writes to a path the hook cannot resolve while the script text, the launching command or the launching cwd names src/ or tests/, so it cannot rule out writes there$note"
+                Write-Block "runs '$($s.Full)' ($($s.Kind)), which writes to a path the hook cannot resolve while the script text, the launching command or the launching cwd names src/ or tests/, so it cannot rule out writes there$note$reviewerHint"
             }
             # An analysis it could not finish (a command or call it does not know, a nested launch, a script that does
             # not parse) is denied only when the script's text names src/ or tests/. An unfinished analysis whose text
             # has no src/tests word is NOT denied: opaque constructs (Invoke-Expression, computed command names, nested
             # launches, native copiers) are not analysed (#2892 follow-ups B1, B3, B4).
             if (-not $relaxed -and $null -ne $analysis -and $analysis.Verdict -eq 'Unknown' -and ((Test-ScriptReferencesPath $candidate $guardedTokens) -or (Test-PathWordMention $candidate))) {
-                Write-Block "runs '$($s.Full)' ($($s.Kind)), which references src/ or tests/ and contains something the hook cannot analyse ($($analysis.Detail)), so it cannot rule out writes there$note"
+                Write-Block "runs '$($s.Full)' ($($s.Kind)), which references src/ or tests/ and contains something the hook cannot analyse ($($analysis.Detail)), so it cannot rule out writes there$note$reviewerHint"
             }
             # $env:NAME in the script resolves from the hook's own environment; a launching command that changes the
             # environment (or the script itself, which the analysis treats as opaque) makes that value unreliable.
-            if ($null -ne $analysis -and $analysis.Verdict -eq 'Safe' -and $candidate -match '(?i)\$env:|GetEnvironmentVariable' -and $command -match '(?i)\$env:\w+\s*[-+*/.]?=|SetEnvironmentVariable|\bset-item\b|\bsi\b[^\r\n]*env:|\bsetx?\s+\w+=') {
+            if ($null -ne $analysis -and $analysis.Verdict -eq 'Safe' -and $candidate -match '(?i)\$env:|GetEnvironmentVariable|GetTempPath|GetTempFileName' -and $command -match '(?i)\$env:\w+\s*[-+*/.]?=|SetEnvironmentVariable|\bset-item\b|\bsi\b[^\r\n]*env:|\bsetx?\s+\w+=') {
                 Write-Block "runs '$($s.Full)' ($($s.Kind)), which reads an environment variable that the launching command changes, so the hook cannot resolve its write targets$note"
             }
             if (-not $relaxed -and (Test-ScriptHasWriteApi $candidate) -and (Test-ScriptReferencesPath $candidate $guardedTokens) -and ($null -eq $analysis -or $analysis.Verdict -ne 'Safe')) {
-                Write-Block "runs '$($s.Full)' ($($s.Kind)), which references src/ or tests/ and writes files$note$(if ($null -ne $analysis -and $analysis.Detail) { " (the hook could not show that every write target is outside them: $($analysis.Detail))" })"
+                Write-Block "runs '$($s.Full)' ($($s.Kind)), which references src/ or tests/ and writes files$note$(if ($null -ne $analysis -and $analysis.Detail) { " (the hook could not show that every write target is outside them: $($analysis.Detail))" })$reviewerHint"
             }
         }
         # #3237: the evasion constructs inside the script the hook reads (its own text and the text the command
