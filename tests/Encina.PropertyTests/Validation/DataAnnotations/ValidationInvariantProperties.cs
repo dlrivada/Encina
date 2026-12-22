@@ -76,6 +76,24 @@ public sealed class ValidationInvariantProperties : PropertyTestBase
         return ValidateSync(CreateProvider(), command, CreateContext()).IsValid == expected;
     }
 
+    public sealed record TestWrappedCommand(
+        KeyValuePair<string, TestLine> Pair,
+        Memory<TestLine> Block,
+        Lazy<TestLine> Created,
+        LanguageExt.Either<string, TestLine> Choice) : ICommand<string>;
+
+    // A wrapper changes nothing: its content is valid exactly when its rules hold.
+    [Property(MaxTest = 50)]
+    public bool WrappedElements_AreValidExactlyWhenEveryRuleHolds(int quantity)
+    {
+        var line = new TestLine(quantity);
+        var created = new Lazy<TestLine>(line);
+        _ = created.Value;
+        var command = new TestWrappedCommand(new("a", line), new[] { line }, created, line);
+
+        return ValidateSync(CreateProvider(), command, CreateContext()).IsValid == quantity is >= 1 and <= 100;
+    }
+
     #region Setup
 
     private static IValidationProvider CreateProvider()
