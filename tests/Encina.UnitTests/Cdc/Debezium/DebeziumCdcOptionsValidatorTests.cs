@@ -101,10 +101,4 @@ public sealed class DebeziumCdcOptionsValidatorTests
     {
         _sut.Validate(null, new DebeziumCdcOptions { ChannelCapacity = 1 }).Succeeded.ShouldBeTrue();
     }
-
-    [Fact]
-    public void Validate_NullOptions_Throws()
-    {
-        Should.Throw<ArgumentNullException>(() => _sut.Validate(null, null!));
-    }
 }

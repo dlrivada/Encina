@@ -9,7 +9,7 @@ namespace Encina.Cdc.Debezium;
 /// <see cref="DebeziumCdcOptions.ListenPath"/> must start with <c>/</c> and
 /// <see cref="DebeziumCdcOptions.ChannelCapacity"/> must be at least 1 and
 /// <see cref="DebeziumCdcOptions.ListenerRetryDelay"/> must be between 1 millisecond and
-/// <c>int.MaxValue</c> milliseconds (the longest wait <see cref="Task.Delay(TimeSpan)"/> accepts).
+/// <c>int.MaxValue</c> milliseconds.
 /// </summary>
 /// <remarks>
 /// The listener binds an inbound prefix, so only its format is checked; loopback and wildcard hosts
