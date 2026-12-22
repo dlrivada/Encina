@@ -76,6 +76,40 @@ public class InboxGuardTests
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("messageSerializer");
     }
 
+    [Fact]
+    public void InboxOrchestrator_NullTenancy_IsAccepted()
+    {
+        var orchestrator = new InboxOrchestrator(
+            Substitute.For<IInboxStore>(),
+            new InboxOptions(),
+            NullLogger<InboxOrchestrator>.Instance,
+            Substitute.For<IInboxMessageFactory>(),
+            Substitute.For<IMessageSerializer>(),
+            tenancy: null);
+
+        orchestrator.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task InboxOrchestrator_WithTenancyMarkerAndNoMetadata_RefusesWithTenantRequired()
+    {
+        var store = Substitute.For<IInboxStore>();
+        var orchestrator = new InboxOrchestrator(
+            store,
+            new InboxOptions(),
+            NullLogger<InboxOrchestrator>.Instance,
+            Substitute.For<IInboxMessageFactory>(),
+            Substitute.For<IMessageSerializer>(),
+            tenancy: new MultiTenancyMarker());
+
+        var result = await orchestrator.ProcessAsync<string>(
+            new object(), "msg-1", "type", "corr", null,
+            () => ValueTask.FromResult<Either<EncinaError, string>>("never"));
+
+        result.LeftToArray()[0].GetCode().IfNone(string.Empty).ShouldBe(InboxErrorCodes.TenantRequired);
+        await store.DidNotReceiveWithAnyArgs().GetMessageAsync(default!, default);
+    }
+
     #endregion
 
     #region InboxOrchestrator.ProcessAsync
@@ -164,7 +198,7 @@ public class InboxGuardTests
         cached.IsProcessed.Returns(true);
         cached.Response.Returns("{\"isSuccess\":false,\"errorMessage\":\"biz.rule\",\"errorCategory\":5}");
         var store = Substitute.For<IInboxStore>();
-        store.GetMessageAsync("msg-1", Arg.Any<CancellationToken>())
+        store.GetMessageAsync(InboxMessageKey.Create(InboxMessageKey.DefaultTenant, typeof(object), "msg-1"), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<Either<EncinaError, Option<IInboxMessage>>>(Option<IInboxMessage>.Some(cached)));
         var orchestrator = new InboxOrchestrator(
             store,

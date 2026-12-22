@@ -172,7 +172,7 @@ public sealed class InboxOrchestratorTests
         var correlationId = "corr-456";
         var expectedResponse = "Success";
 
-        _store.GetMessageAsync(messageId, Arg.Any<CancellationToken>())
+        _store.GetMessageAsync(Key(messageId), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<Either<EncinaError, Option<IInboxMessage>>>(Option<IInboxMessage>.None));
 
         var inboxMessage = CreateTestInboxMessage(messageId, FixedUtcNow);
@@ -197,7 +197,7 @@ public sealed class InboxOrchestratorTests
             Left: _ => throw new InvalidOperationException("Expected Right"));
 
         await _store.Received(1).AddAsync(inboxMessage, Arg.Any<CancellationToken>());
-        await _store.Received(1).MarkAsProcessedAsync(messageId, Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _store.Received(1).MarkAsProcessedAsync(Key(messageId), Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -212,7 +212,7 @@ public sealed class InboxOrchestratorTests
             TenantId = "tenant-789"
         };
 
-        _store.GetMessageAsync(messageId, Arg.Any<CancellationToken>())
+        _store.GetMessageAsync(Key(messageId, "tenant-789"), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<Either<EncinaError, Option<IInboxMessage>>>(Option<IInboxMessage>.None));
 
         var inboxMessage = CreateTestInboxMessage(messageId, FixedUtcNow);
@@ -232,7 +232,7 @@ public sealed class InboxOrchestratorTests
 
         // Assert
         _messageFactory.Received(1).Create(
-            messageId,
+            Key(messageId, "tenant-789"),
             Arg.Any<string>(),
             Arg.Any<DateTime>(),
             Arg.Any<DateTime>(),
@@ -254,7 +254,7 @@ public sealed class InboxOrchestratorTests
         existingMessage.ProcessedAtUtc = FixedUtcNow;
         existingMessage.Response = cachedResponse;
 
-        _store.GetMessageAsync(messageId, Arg.Any<CancellationToken>())
+        _store.GetMessageAsync(Key(messageId), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<Either<EncinaError, Option<IInboxMessage>>>(Option<IInboxMessage>.Some(existingMessage)));
 
         var callbackInvoked = false;
@@ -292,7 +292,7 @@ public sealed class InboxOrchestratorTests
         existingMessage.ProcessedAtUtc = null;
         existingMessage.Response = null;
 
-        _store.GetMessageAsync(messageId, Arg.Any<CancellationToken>())
+        _store.GetMessageAsync(Key(messageId), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<Either<EncinaError, Option<IInboxMessage>>>(Option<IInboxMessage>.Some(existingMessage)));
 
         var callback = () => ValueTask.FromResult<Either<EncinaError, string>>(expectedResponse);
@@ -319,7 +319,7 @@ public sealed class InboxOrchestratorTests
         existingMessage.ProcessedAtUtc = null;
         existingMessage.Response = null;
 
-        _store.GetMessageAsync(messageId, Arg.Any<CancellationToken>())
+        _store.GetMessageAsync(Key(messageId), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<Either<EncinaError, Option<IInboxMessage>>>(Option<IInboxMessage>.Some(existingMessage)));
 
         var callbackInvoked = false;
@@ -351,7 +351,7 @@ public sealed class InboxOrchestratorTests
         // Arrange
         var messageId = "msg-123";
 
-        _store.GetMessageAsync(messageId, Arg.Any<CancellationToken>())
+        _store.GetMessageAsync(Key(messageId), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<Either<EncinaError, Option<IInboxMessage>>>(Option<IInboxMessage>.None));
 
         var inboxMessage = CreateTestInboxMessage(messageId, FixedUtcNow);
@@ -374,7 +374,7 @@ public sealed class InboxOrchestratorTests
         result.IsLeft.ShouldBeTrue();
 
         await _store.Received(1).MarkAsFailedAsync(
-            messageId,
+            Key(messageId),
             Arg.Is<string>(s => s == typeof(InvalidOperationException).FullName),
             Arg.Any<DateTime>(),
             Arg.Any<CancellationToken>());
@@ -422,6 +422,10 @@ public sealed class InboxOrchestratorTests
     #endregion
 
     #region Helpers
+
+    // The id the store sees for a message of type object sent with no tenant while tenancy is off.
+    private static string Key(string messageId, string tenantId = InboxMessageKey.DefaultTenant) =>
+        InboxMessageKey.Create(tenantId, typeof(object), messageId);
 
     private static TestInboxMessage CreateTestInboxMessage(
         string messageId,
