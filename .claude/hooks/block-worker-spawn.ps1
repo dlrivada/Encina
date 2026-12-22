@@ -7,6 +7,11 @@
 #                     issue-archivist, issue-auditor, test-auditor, remediation-drafter (#1572), audit-verifier
 #                     (the SPEC-003 audit pipeline's stage agents, #1345 — audit-stage-guard.ps1 enforces which
 #                     one, in which order, and for which open audit), local-ai-standin (#1593)
+#                     plus, since #5399, the built-ins web-fetch and statusline-setup. web-fetch (read a public page) is
+#                     also allowed for issue-worker, docs-writer, design-architect, security-reviewer and ci-diagnoser;
+#                     security-reviewer and ci-diagnoser may spawn nothing else. researcher and the audit-pipeline
+#                     agents never get it. The `claude` catch-all is denied with its reason; a name that is neither a
+#                     project agent nor in the built-in table is denied as "not classified".
 #   issue-worker      ci-diagnoser, mechanical-fixer, Explore, adversarial-reviewer (self-review), docs-writer,
 #                     docs-reviewer (#1345: the docs stage of the SPEC-003 audit pipeline spawns docs-reviewer
 #                     directly, without going through docs-writer), local-ai-standin (#1593)
@@ -58,9 +63,9 @@ try {
     $payload = Read-HookStdin | ConvertFrom-Json
 
     $allowlists = @{
-        'orchestrator'          = @('issue-worker', 'mechanical-fixer', 'docs-writer', 'docs-reviewer', 'adversarial-reviewer', 'ci-diagnoser', 'site-steward', 'pr-reviewer', 'Explore', 'Plan', 'claude-code-guide', 'general-purpose', 'issue-archivist', 'issue-auditor', 'test-auditor', 'remediation-drafter', 'audit-verifier', 'local-ai-standin', 'decision-extractor', 'security-reviewer', 'design-architect', 'researcher')
-        'issue-worker'          = @('ci-diagnoser', 'mechanical-fixer', 'Explore', 'adversarial-reviewer', 'docs-writer', 'docs-reviewer', 'local-ai-standin')
-        'docs-writer'           = @('mechanical-fixer', 'docs-reviewer', 'Explore', 'local-ai-standin')
+        'orchestrator'          = @('issue-worker', 'mechanical-fixer', 'docs-writer', 'docs-reviewer', 'adversarial-reviewer', 'ci-diagnoser', 'site-steward', 'pr-reviewer', 'Explore', 'Plan', 'claude-code-guide', 'general-purpose', 'issue-archivist', 'issue-auditor', 'test-auditor', 'remediation-drafter', 'audit-verifier', 'local-ai-standin', 'decision-extractor', 'security-reviewer', 'design-architect', 'researcher', 'web-fetch', 'statusline-setup')
+        'issue-worker'          = @('ci-diagnoser', 'mechanical-fixer', 'Explore', 'adversarial-reviewer', 'docs-writer', 'docs-reviewer', 'local-ai-standin', 'web-fetch')
+        'docs-writer'           = @('mechanical-fixer', 'docs-reviewer', 'Explore', 'local-ai-standin', 'web-fetch')
         'mechanical-fixer'      = @('ci-diagnoser', 'Explore')
         'site-steward'          = @('ci-diagnoser')
         'pr-reviewer'           = @('Explore')
@@ -71,12 +76,24 @@ try {
         'audit-verifier'        = @()
         'docs-reviewer'         = @()
         'adversarial-reviewer'  = @()
-        'ci-diagnoser'          = @()
+        'ci-diagnoser'          = @('web-fetch')
         'local-ai-standin'      = @()
         'decision-extractor'    = @()
-        'security-reviewer'     = @()
-        'design-architect'      = @('Explore')
+        'security-reviewer'     = @('web-fetch')
+        'design-architect'      = @('Explore', 'web-fetch')
         'researcher'            = @()
+    }
+
+    # #5399: every built-in agent of Claude Code has an explicit decision and a one-line reason. A name that is in
+    # neither this table nor an agent definition of the project is "not classified" and is denied with its own message.
+    $builtIns = @{
+        'Explore'           = @('allow', 'read-only search with no write tools')
+        'Plan'              = @('allow', 'read-only planning with no write tools')
+        'claude-code-guide' = @('allow', 'answers questions about Claude Code from its documentation, read-only')
+        'general-purpose'   = @('allow', 'research agent; guard-orchestrator-writes.ps1 stops it editing src/ and tests/')
+        'web-fetch'         = @('allow', 'reads public web pages with a single WebFetch tool and nothing else (#5399)')
+        'statusline-setup'  = @('allow', 'edits only the status line setting with Read and Edit (#5399)')
+        'claude'            = @('deny', 'a catch-all with every tool, so it would bypass the specialists (#1181)')
     }
 
     $caller = [string]$payload.agent_type
@@ -107,6 +124,15 @@ try {
     }
 
     if ($allowed -cnotcontains $subagentType) {
+        if ($builtIns.ContainsKey($subagentType) -and $builtIns[$subagentType][0] -eq 'deny') {
+            [Console]::Error.WriteLine("Blocked: the built-in agent '$subagentType' is denied: $($builtIns[$subagentType][1]) (see .claude/agents/README.md, Built-in agents). $instead")
+            exit 2
+        }
+        $isClassified = $builtIns.ContainsKey($subagentType) -or $allowlists.ContainsKey($subagentType) -or $allowlists['orchestrator'] -ccontains $subagentType
+        if (-not $isClassified) {
+            [Console]::Error.WriteLine("Blocked: '$subagentType' is not classified: it is neither a project agent nor a built-in agent with a decision. Tell the maintainer so it gets one in the built-in agents table of block-worker-spawn.ps1 and .claude/agents/README.md (#5399).")
+            exit 2
+        }
         [Console]::Error.WriteLine("Blocked: a $caller may only spawn these subagent types: $($allowed -join ', ') (see $definition; #1181). '$subagentType' is not one of them. $instead")
         exit 2
     }
