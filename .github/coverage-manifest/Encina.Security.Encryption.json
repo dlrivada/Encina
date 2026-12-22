@@ -177,13 +177,13 @@
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
       "targets": {
-        "unit": 75,
-        "guard": 60,
-        "contract": 85
+        "unit": 85,
+        "guard": 65,
+        "contract": 92
       },
       "justifications": {
         "unit": "Unit tests run the real EncryptionOrchestrator over property discovery, FailOnError handling and the ENC:v1 envelope, leaving uncovered some of the warning-log branches on the FailOnError=false and malformed-envelope paths.",
-        "guard": "Guard tests assert ArgumentNullException with the parameter name on EncryptAsync and DecryptAsync, plus cancelled-token results and both FailOnError outcomes, leaving uncovered about 34 percent of lines, mostly the orchestration and logging branches.",
+        "guard": "Guard tests assert ArgumentNullException with the parameter name on EncryptAsync and DecryptAsync, plus cancelled-token results and both FailOnError outcomes, leaving uncovered about 32 percent of lines, mostly the orchestration and logging branches.",
         "contract": "Contract tests run the real EncryptionOrchestrator through IEncryptionOrchestrator for encrypt-then-decrypt identity, fail-closed tampered and malformed envelopes, FailOnError=false leaving values unchanged and purpose, key ID and tenant reaching the field encryptor, leaving uncovered some warning-log lines."
       }
     },

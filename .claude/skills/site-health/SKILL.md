@@ -13,8 +13,10 @@ Encina publishes several sites and feeds; `tools/ai/sites.json` (schema 1) is th
 all read it (#1382).
 
 Run this skill in the main session (it can post) or delegate it to the `site-steward` agent (Haiku,
-read-only on the repository except its own `artifacts/site-health/**`; it never pushes, comments or
-opens anything — it drafts, and the orchestrator acts). Either way the steps are the same.
+the documented exception of #5079; read-only on the repository except its own `artifacts/site-health/**`;
+it never pushes, comments or opens anything — it drafts, and the orchestrator acts). Either way the steps are
+the same: the checks are scripts, and comment and issue drafts are written by the local model first
+(`local-ai-task` skill) and then checked fact by fact.
 
 ## 1. When it runs
 
@@ -98,7 +100,8 @@ For each entry the freshness or smoke check reported as not OK:
 
 - **The registry entry carries `trackingIssue`**: the failure is already tracked. Draft the comment text
   (what failed, since when, the check's exact output) and:
-  - running as the orchestrator directly: post it with `gh issue comment <trackingIssue> --body-file <path>`;
+  - running as the orchestrator directly: post it with
+    `pwsh -File tools/ai/gh-post.ps1 -Action comment -Number <trackingIssue> -BodyFile <path>`;
   - running as `site-steward`: never post — save the draft to
     `artifacts/site-health/comments/<trackingIssue>-<yyyyMMdd>.md` and list it in the report for the
     orchestrator to post.

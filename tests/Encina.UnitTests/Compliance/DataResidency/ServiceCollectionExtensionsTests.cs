@@ -15,14 +15,6 @@ namespace Encina.UnitTests.Compliance.DataResidency;
 public class ServiceCollectionExtensionsTests
 {
     [Fact]
-    public void AddEncinaDataResidency_NullServices_ShouldThrow()
-    {
-        // Act & Assert
-        IServiceCollection? services = null;
-        Should.Throw<ArgumentNullException>(() => services!.AddEncinaDataResidency());
-    }
-
-    [Fact]
     public void AddEncinaDataResidency_WithoutConfigure_ShouldRegisterDefaults()
     {
         // Arrange

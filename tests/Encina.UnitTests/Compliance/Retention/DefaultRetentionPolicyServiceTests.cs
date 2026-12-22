@@ -1,4 +1,3 @@
-using Encina.Caching;
 using Encina.Compliance.Retention;
 using Encina.Compliance.Retention.Aggregates;
 using Encina.Compliance.Retention.Model;
@@ -24,7 +23,6 @@ public sealed class DefaultRetentionPolicyServiceTests
 {
     private readonly IAggregateRepository<RetentionPolicyAggregate> _repository;
     private readonly IReadModelRepository<RetentionPolicyReadModel> _readModelRepository;
-    private readonly ICacheProvider _cache;
     private readonly IOptions<RetentionOptions> _options;
     private readonly FakeTimeProvider _timeProvider;
     private readonly ILogger<DefaultRetentionPolicyService> _logger;
@@ -34,7 +32,6 @@ public sealed class DefaultRetentionPolicyServiceTests
     {
         _repository = Substitute.For<IAggregateRepository<RetentionPolicyAggregate>>();
         _readModelRepository = Substitute.For<IReadModelRepository<RetentionPolicyReadModel>>();
-        _cache = Substitute.For<ICacheProvider>();
         _options = Options.Create(new RetentionOptions());
         _timeProvider = new FakeTimeProvider(new DateTimeOffset(2026, 3, 17, 12, 0, 0, TimeSpan.Zero));
         _logger = NullLogger<DefaultRetentionPolicyService>.Instance;
@@ -42,7 +39,6 @@ public sealed class DefaultRetentionPolicyServiceTests
         _sut = new DefaultRetentionPolicyService(
             _repository,
             _readModelRepository,
-            _cache,
             _options,
             _timeProvider,
             _logger);
@@ -60,7 +56,6 @@ public sealed class DefaultRetentionPolicyServiceTests
         var act = () => new DefaultRetentionPolicyService(
             null!,
             _readModelRepository,
-            _cache,
             _options,
             _timeProvider,
             _logger);
@@ -74,7 +69,6 @@ public sealed class DefaultRetentionPolicyServiceTests
         var act = () => new DefaultRetentionPolicyService(
             _repository,
             null!,
-            _cache,
             _options,
             _timeProvider,
             _logger);
@@ -83,26 +77,11 @@ public sealed class DefaultRetentionPolicyServiceTests
     }
 
     [Fact]
-    public void Constructor_NullCache_ThrowsArgumentNullException()
-    {
-        var act = () => new DefaultRetentionPolicyService(
-            _repository,
-            _readModelRepository,
-            null!,
-            _options,
-            _timeProvider,
-            _logger);
-
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("cache");
-    }
-
-    [Fact]
     public void Constructor_NullOptions_ThrowsArgumentNullException()
     {
         var act = () => new DefaultRetentionPolicyService(
             _repository,
             _readModelRepository,
-            _cache,
             null!,
             _timeProvider,
             _logger);
@@ -116,7 +95,6 @@ public sealed class DefaultRetentionPolicyServiceTests
         var act = () => new DefaultRetentionPolicyService(
             _repository,
             _readModelRepository,
-            _cache,
             _options,
             null!,
             _logger);
@@ -130,7 +108,6 @@ public sealed class DefaultRetentionPolicyServiceTests
         var act = () => new DefaultRetentionPolicyService(
             _repository,
             _readModelRepository,
-            _cache,
             _options,
             _timeProvider,
             null!);
@@ -283,40 +260,17 @@ public sealed class DefaultRetentionPolicyServiceTests
     #endregion
 
     // ========================================================================
-    // GetPolicyAsync tests (cache-aside pattern)
+    // GetPolicyAsync tests
     // ========================================================================
 
     #region GetPolicyAsync
 
     [Fact]
-    public async Task GetPolicyByIdAsync_CacheHit_ReturnsCachedValue()
-    {
-        var policyId = Guid.NewGuid();
-        var cachedModel = CreatePolicyReadModel(policyId);
-
-        _cache
-            .GetAsync<RetentionPolicyReadModel>($"ret:policy:{policyId}", Arg.Any<CancellationToken>())
-            .Returns(cachedModel);
-
-        var result = await _sut.GetPolicyAsync(policyId);
-
-        result.IsRight.ShouldBeTrue();
-        result.Match(model => model.Id.ShouldBe(policyId), _ => { });
-
-        await _readModelRepository
-            .DidNotReceive()
-            .GetByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task GetPolicyByIdAsync_CacheMiss_QueriesReadModel()
+    public async Task GetPolicyByIdAsync_Found_ReturnsProjectionReadModel()
     {
         var policyId = Guid.NewGuid();
         var readModel = CreatePolicyReadModel(policyId);
 
-        _cache
-            .GetAsync<RetentionPolicyReadModel>($"ret:policy:{policyId}", Arg.Any<CancellationToken>())
-            .Returns((RetentionPolicyReadModel?)null);
         _readModelRepository
             .GetByIdAsync(policyId, Arg.Any<CancellationToken>())
             .Returns(Right<EncinaError, RetentionPolicyReadModel>(readModel));
@@ -325,12 +279,6 @@ public sealed class DefaultRetentionPolicyServiceTests
 
         result.IsRight.ShouldBeTrue();
         result.Match(model => model.Id.ShouldBe(policyId), _ => { });
-
-        await _cache.Received(1).SetAsync(
-            $"ret:policy:{policyId}",
-            readModel,
-            Arg.Any<TimeSpan?>(),
-            Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -338,9 +286,6 @@ public sealed class DefaultRetentionPolicyServiceTests
     {
         var policyId = Guid.NewGuid();
 
-        _cache
-            .GetAsync<RetentionPolicyReadModel>($"ret:policy:{policyId}", Arg.Any<CancellationToken>())
-            .Returns((RetentionPolicyReadModel?)null);
         _readModelRepository
             .GetByIdAsync(policyId, Arg.Any<CancellationToken>())
             .Returns(Left<EncinaError, RetentionPolicyReadModel>(EncinaError.New("not found")));
@@ -435,7 +380,6 @@ public sealed class DefaultRetentionPolicyServiceTests
         var sut = new DefaultRetentionPolicyService(
             _repository,
             _readModelRepository,
-            _cache,
             options,
             _timeProvider,
             _logger);
@@ -491,6 +435,25 @@ public sealed class DefaultRetentionPolicyServiceTests
     }
 
     #endregion
+
+    [Fact]
+    public async Task GetActivePoliciesAsync_QueriesOnlyActivePolicies()
+    {
+        var active = CreatePolicyReadModel(Guid.NewGuid());
+        var inactive = CreatePolicyReadModel(Guid.NewGuid());
+        inactive.IsActive = false;
+        _readModelRepository
+            .QueryAsync(
+                Arg.Any<Func<IQueryable<RetentionPolicyReadModel>, IQueryable<RetentionPolicyReadModel>>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(call => Right<EncinaError, IReadOnlyList<RetentionPolicyReadModel>>(
+                call.Arg<Func<IQueryable<RetentionPolicyReadModel>, IQueryable<RetentionPolicyReadModel>>>()(
+                    new[] { active, inactive }.AsQueryable()).ToList()));
+
+        var result = await _sut.GetActivePoliciesAsync();
+
+        result.Match(policies => policies.ShouldBe([active]), error => throw new InvalidOperationException(error.Message));
+    }
 
     // ========================================================================
     // Helpers

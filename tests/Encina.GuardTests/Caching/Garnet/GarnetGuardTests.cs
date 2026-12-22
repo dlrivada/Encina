@@ -11,28 +11,39 @@ using StackExchange.Redis;
 namespace Encina.GuardTests.Caching.Garnet;
 
 /// <summary>
-/// Guard tests for Encina.Caching.Garnet covering ThrowIfNull guards on all 4 overloads.
+/// Guard tests for Encina.Caching.Garnet covering the argument checks of all 4 overloads.
 /// </summary>
 [Trait("Category", "Guard")]
 public sealed class GarnetGuardTests
 {
+    private const string ConnectionString = "localhost:3278";
+
+    private static readonly IConnectionMultiplexer Mux = Substitute.For<IConnectionMultiplexer>();
+
     // ─── Overload 1: (services, connectionString) ───
 
     [Fact]
     public void AddEncinaGarnetCache_String_NullServices_Throws()
     {
         Should.Throw<ArgumentNullException>(() =>
-            ((IServiceCollection)null!).AddEncinaGarnetCache("localhost:3278"));
+            ((IServiceCollection)null!).AddEncinaGarnetCache(ConnectionString))
+            .ParamName.ShouldBe("services");
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    public void AddEncinaGarnetCache_String_InvalidConnectionString_Throws(string? cs)
+    [Fact]
+    public void AddEncinaGarnetCache_String_NullConnectionString_Throws()
     {
-        var services = new ServiceCollection();
+        Should.Throw<ArgumentNullException>(() =>
+            new ServiceCollection().AddEncinaGarnetCache((string)null!))
+            .ParamName.ShouldBe("connectionString");
+    }
+
+    [Fact]
+    public void AddEncinaGarnetCache_String_EmptyConnectionString_Throws()
+    {
         Should.Throw<ArgumentException>(() =>
-            services.AddEncinaGarnetCache(cs!));
+            new ServiceCollection().AddEncinaGarnetCache(string.Empty))
+            .ParamName.ShouldBe("connectionString");
     }
 
     // ─── Overload 2: (services, connectionString, cacheOptions, lockOptions) ───
@@ -41,23 +52,40 @@ public sealed class GarnetGuardTests
     public void AddEncinaGarnetCache_StringWithOptions_NullServices_Throws()
     {
         Should.Throw<ArgumentNullException>(() =>
-            ((IServiceCollection)null!).AddEncinaGarnetCache("localhost:3278", _ => { }, _ => { }));
+            ((IServiceCollection)null!).AddEncinaGarnetCache(ConnectionString, _ => { }, _ => { }))
+            .ParamName.ShouldBe("services");
+    }
+
+    [Fact]
+    public void AddEncinaGarnetCache_StringWithOptions_NullConnectionString_Throws()
+    {
+        Should.Throw<ArgumentNullException>(() =>
+            new ServiceCollection().AddEncinaGarnetCache((string)null!, _ => { }, _ => { }))
+            .ParamName.ShouldBe("connectionString");
+    }
+
+    [Fact]
+    public void AddEncinaGarnetCache_StringWithOptions_EmptyConnectionString_Throws()
+    {
+        Should.Throw<ArgumentException>(() =>
+            new ServiceCollection().AddEncinaGarnetCache(string.Empty, _ => { }, _ => { }))
+            .ParamName.ShouldBe("connectionString");
     }
 
     [Fact]
     public void AddEncinaGarnetCache_StringWithOptions_NullCacheOptions_Throws()
     {
-        var services = new ServiceCollection();
         Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaGarnetCache("localhost:3278", null!, _ => { }));
+            new ServiceCollection().AddEncinaGarnetCache(ConnectionString, null!, _ => { }))
+            .ParamName.ShouldBe("configureCacheOptions");
     }
 
     [Fact]
     public void AddEncinaGarnetCache_StringWithOptions_NullLockOptions_Throws()
     {
-        var services = new ServiceCollection();
         Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaGarnetCache("localhost:3278", _ => { }, null!));
+            new ServiceCollection().AddEncinaGarnetCache(ConnectionString, _ => { }, null!))
+            .ParamName.ShouldBe("configureLockOptions");
     }
 
     // ─── Overload 3: (services, connectionMultiplexer) ───
@@ -65,17 +93,17 @@ public sealed class GarnetGuardTests
     [Fact]
     public void AddEncinaGarnetCache_Multiplexer_NullServices_Throws()
     {
-        var mux = Substitute.For<IConnectionMultiplexer>();
         Should.Throw<ArgumentNullException>(() =>
-            ((IServiceCollection)null!).AddEncinaGarnetCache(mux));
+            ((IServiceCollection)null!).AddEncinaGarnetCache(Mux))
+            .ParamName.ShouldBe("services");
     }
 
     [Fact]
     public void AddEncinaGarnetCache_Multiplexer_NullMultiplexer_Throws()
     {
-        var services = new ServiceCollection();
         Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaGarnetCache((IConnectionMultiplexer)null!));
+            new ServiceCollection().AddEncinaGarnetCache((IConnectionMultiplexer)null!))
+            .ParamName.ShouldBe("connectionMultiplexer");
     }
 
     // ─── Overload 4: (services, connectionMultiplexer, cacheOptions, lockOptions) ───
@@ -83,34 +111,32 @@ public sealed class GarnetGuardTests
     [Fact]
     public void AddEncinaGarnetCache_MultiplexerWithOptions_NullServices_Throws()
     {
-        var mux = Substitute.For<IConnectionMultiplexer>();
         Should.Throw<ArgumentNullException>(() =>
-            ((IServiceCollection)null!).AddEncinaGarnetCache(mux, _ => { }, _ => { }));
+            ((IServiceCollection)null!).AddEncinaGarnetCache(Mux, _ => { }, _ => { }))
+            .ParamName.ShouldBe("services");
     }
 
     [Fact]
     public void AddEncinaGarnetCache_MultiplexerWithOptions_NullMultiplexer_Throws()
     {
-        var services = new ServiceCollection();
         Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaGarnetCache((IConnectionMultiplexer)null!, _ => { }, _ => { }));
+            new ServiceCollection().AddEncinaGarnetCache((IConnectionMultiplexer)null!, _ => { }, _ => { }))
+            .ParamName.ShouldBe("connectionMultiplexer");
     }
 
     [Fact]
     public void AddEncinaGarnetCache_MultiplexerWithOptions_NullCacheOptions_Throws()
     {
-        var mux = Substitute.For<IConnectionMultiplexer>();
-        var services = new ServiceCollection();
         Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaGarnetCache(mux, null!, _ => { }));
+            new ServiceCollection().AddEncinaGarnetCache(Mux, null!, _ => { }))
+            .ParamName.ShouldBe("configureCacheOptions");
     }
 
     [Fact]
     public void AddEncinaGarnetCache_MultiplexerWithOptions_NullLockOptions_Throws()
     {
-        var mux = Substitute.For<IConnectionMultiplexer>();
-        var services = new ServiceCollection();
         Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaGarnetCache(mux, _ => { }, null!));
+            new ServiceCollection().AddEncinaGarnetCache(Mux, _ => { }, null!))
+            .ParamName.ShouldBe("configureLockOptions");
     }
 }

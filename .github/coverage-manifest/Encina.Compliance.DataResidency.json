@@ -163,7 +163,13 @@
         "unit"
       ],
       "defaultRule": "*Options.cs",
-      "reason": "Configuration POCO — defaults verification"
+      "reason": "Configuration POCO — defaults verification",
+      "targets": {
+        "unit": 100
+      },
+      "justifications": {
+        "unit": "Options defaults and the new RequireTenantContext property are asserted (measured 100%)."
+      }
     },
     "DataResidencyOptionsValidator.cs": {
       "defaultTests": [
@@ -214,7 +220,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "guard": 67,
+        "unit": 100
+      },
+      "justifications": {
+        "guard": "The constructor guards and the null-request routes through DetermineTargetRegionAsync (unattributed type, and a restricted type refused in the current region) reach 63 of 93 lines (measured 67.74%); the remaining policy decision branches are behavior, tested in the unit flag.",
+        "unit": "Every routing branch, including each fail-closed path, has a unit test with mocked services (measured 100%)."
+      }
     },
     "Diagnostics/DataResidencyDiagnostics.cs": {
       "defaultTests": [
@@ -227,7 +241,13 @@
     "Diagnostics/DataResidencyLogMessages.cs": {
       "defaultTests": [],
       "defaultRule": "*LogMessages.cs",
-      "reason": "Source-generated [LoggerMessage] delegates"
+      "reason": "Source-generated [LoggerMessage] delegates",
+      "targets": {
+        "unit": 0
+      },
+      "justifications": {
+        "unit": "The file holds only source-generated [LoggerMessage] partial methods and no executable lines, so the unit flag has nothing to cover."
+      }
     },
     "Events/DataLocationEvents.cs": {
       "defaultTests": [
@@ -385,7 +405,15 @@
         "guard"
       ],
       "defaultRule": "*Extensions.cs",
-      "reason": "ServiceCollection extensions with conditional registration"
+      "reason": "ServiceCollection extensions with conditional registration",
+      "targets": {
+        "unit": 100,
+        "guard": 80
+      },
+      "justifications": {
+        "unit": "Registration, conditional registrations and the request context accessor registration are asserted by DI tests, one of which builds the provider with ValidateOnBuild and ValidateScopes and resolves the policy service (measured 100%).",
+        "guard": "Guard tests cover the null services argument and registration guards (measured 84.4%)."
+      }
     },
     "Services/DefaultDataLocationService.cs": {
       "defaultTests": [
@@ -401,7 +429,19 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 95,
+        "guard": 10,
+        "contract": 50,
+        "property": 45
+      },
+      "justifications": {
+        "unit": "Tenant-scoping, fail-closed, cache and error paths of every policy query are driven through mocked repositories (measured 95.9%).",
+        "guard": "Guard tests reach only the constructor null checks; the query methods take no checked reference parameters beyond strings (measured 12.0%).",
+        "contract": "The tenant-isolation contract drives every read operation of the interface (measured 51.6%).",
+        "property": "The tenant-isolation property drives the five read operations; command paths are not part of the invariant (measured 47.0%)."
+      }
     }
   }
 }

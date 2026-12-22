@@ -98,13 +98,14 @@ The decision text says "Its verdicts are recorded in the coverage manifest, wher
 | **A) Only the orchestrator spawns the assessor: it is absent from the `issue-worker` allowlist of `block-worker-spawn.ps1` (line 55), and the assessor's own allowlist is empty, so no worker can start it. Residual, stated: a worker can still ask `mechanical-fixer` (in its allowlist, and the owner of manifest edits per `enforce-path-ownership.ps1:446-448`) to write a `verdict` block, and `FindVerdictProblems` can check only the `test-obligations-assessor/` prefix of `assessor`, so the property is self-attested like the `Obligations:` line; the checks that catch a forged block are the `adversarial-reviewer` and the PR reviewer comparing the run id with the usage ledger (`artifacts/agent-usage/ledger.csv`, git-ignored, so not a CI check)** | No worker can start the assessor; no new hook logic; the forgery path is named and reviewable | A forged block is detectable by review only |
 | **B) The worker may spawn it and the hook compares agent identities** | The worker owns the sequence | The hook cannot tell an honest spawn from a worker that writes its own verdict text; more logic than A |
 
-### Chosen Option: **A, orchestrator-only spawn with the residual stated** (recommended, pending the maintainer)
+### Chosen Option: **A, orchestrator-only spawn with the residual stated**
 
 ### Rationale
 
 The decision says the agent "always runs as a party distinct from the code's author". A makes the honest path the only path a worker can take and names the dishonest one; B wins if the maintainer wants a machine-checkable run id (then the verdict gains a signature written by the SubagentStop hook, a larger change). The `issue-worker` allowlist is `ci-diagnoser, mechanical-fixer, Explore, adversarial-reviewer, docs-writer, docs-reviewer, local-ai-standin` (`block-worker-spawn.ps1:55`) and a test in PR-1 asserts the assessor is not in it.
 
-**Class:** Dilemma
+**Class:** Decided
+**Decided by:** the maintainer on 2026-12-16 (see Maintainer Decisions)
 
 </details>
 
@@ -118,13 +119,14 @@ The decision says the agent "always runs as a party distinct from the code's aut
 | **A) One `verdict` block per file entry (`assessor`, `verdictDate`, `sourceBlob`, `targetsFingerprint`, per-flag `notes` and `lines`); the numbers stay in the existing `targets` and `justifications` dictionaries** | The ratchet (`target-ratchet`) and `FindJustificationProblems` keep reading `targets` unchanged; one date per assessment, which is what the tripwire compares | A flag assessed on another day than the rest has no own date (the file is re-assessed whole) |
 | **B) A verdict record per flag, repeating target, justification and date** | Per-flag dates and per-flag assessors | Target stored twice; the ratchet and the check would need to reconcile them; larger manifests |
 
-### Chosen Option: **A, one block per file, numbers stay in `targets`** (recommended, pending the maintainer)
+### Chosen Option: **A, one block per file, numbers stay in `targets`**
 
 ### Rationale
 
-A wins because the existing gates (`target-ratchet` in `ci-result`, `--check-justifications`) read `targets` and `justifications` and must not learn a second place. B wins if flags are assessed by different runs on different days and the tripwire must judge each flag alone. The block carries: `assessor` (`test-obligations-assessor/<run id>`), `verdictDate` (yyyy-MM-dd, informative), `sourceBlob` (see Dilemma 5), `targetsFingerprint` (SHA-256 of the canonical JSON of the entry's `targets` and `justifications` when it was assessed, so a verdict is bound to the numbers it judged and not only to the source), `flags` (per flag, a closed `construct` when a 0 relies on the exempt list, and `lines`: a list of `{ "range": "120-168", "direction": "raise" | "lower", "target": 90, "reason": "..." }` for line-level arguments) and no free-form target number.
+A wins because the existing gates (`target-ratchet` in `ci-result`, `--check-justifications`) read `targets` and `justifications` and must not learn a second place. B wins if flags are assessed by different runs on different days and the tripwire must judge each flag alone. The block carries: `assessor` (`test-obligations-assessor/<run id>`), `verdictDate` (yyyy-MM-dd, informative), `sourceBlob` (see choice 5), `targetsFingerprint` (SHA-256 of the canonical JSON of the entry's `targets` and `justifications` when it was assessed, so a verdict is bound to the numbers it judged and not only to the source), `flags` (per flag, a closed `construct` when a 0 relies on the exempt list, and `lines`: a list of `{ "range": "120-168", "direction": "raise" | "lower", "target": 90, "reason": "..." }` for line-level arguments) and no free-form target number.
 
-**Class:** Dilemma
+**Class:** Settled
+**Settled by:** the orchestrator, by elimination (B stores each target twice, and the ratchet reads `targets`); open to the maintainer's veto (see Maintainer Decisions)
 
 </details>
 
@@ -136,16 +138,17 @@ A wins because the existing gates (`target-ratchet` in `ci-result`, `--check-jus
 | Option | Pros | Cons |
 |--------|------|------|
 | **A) Date comparison: `verdictDate` is older than the file's last git change (`git log -1 --format=%cs -- <file>`), the wording of the #2890 decision** | Matches the decision text literally; the date is human readable | Needs full history in the job that runs the check (the CI jobs that need it already use `fetch-depth: 0`, `ci.yml:495` and `:546`, but a default shallow checkout would mark every file stale); a date has day granularity, so a change after the verdict on the same day is invisible |
-| **B) Content comparison: the verdict records `sourceBlob`, the git blob id of the file when assessed (`git hash-object`), and is stale when the current blob id differs** | No history needed; exact; also catches same-day edits and a verdict copied to another file | A comment-only or whitespace edit also invalidates the verdict, so it costs more re-assessments |
+| **B) Content comparison: the verdict records `sourceBlob`, the git blob id of the file when assessed (`git hash-object`), and is stale when the current blob id differs** | No history needed; exact; also catches same-day edits and a verdict copied to another file | A comment-only or whitespace edit also invalidates the verdict, so it costs more re-assessments (under A as well: the last change date of a file moves with a comment edit too) |
 | **C) Both: stale when the blob differs, and `verdictDate` kept as the human-readable record** | Exact and readable | Two fields to keep in step (the validator checks both are present) |
 
-### Chosen Option: **C, `sourceBlob` decides, `verdictDate` records** (recommended, pending the maintainer)
+### Chosen Option: **C, `sourceBlob` decides, `verdictDate` records**
 
 ### Rationale
 
-C wins in CI jobs with a shallow checkout and for same-day edits; A wins if the maintainer wants a comment edit never to cost a re-assessment (then the check compares the date and the jobs that run it use `fetch-depth: 0`). The cost of B and C is bounded: a re-assessment of an unchanged-in-substance file is the idempotent case (a verdict whose source blob and targets fingerprint both match is never re-assessed, row 9 of the matrix), and the assessor may answer "unchanged in substance" by writing the new `sourceBlob` with its date after one read. The cost that does apply to every file a pull request changes: the verdict recorded before the code describes the old blob, and the worker's own edit makes it stale (under A the date, equally). So each touched file is assessed twice: before the code (the targets the worker aims at) and after the worker's last commit to the file (a re-stamp, Phase 4 task 1), which the `pr-cycle` order runs before `--check-verdicts`. Dilemma 4 follows this choice (its block holds `sourceBlob` and `targetsFingerprint`): staleness is the blob or the fingerprint of the targets and justifications differing, so a changed target over an unchanged source is stale too.
+C wins in CI jobs with a shallow checkout and for same-day edits; A wins only if the maintainer prefers a date a person can read at a glance and accepts its limits (the jobs that run the check use `fetch-depth: 0`, and a change on the verdict's own day is invisible). A does not spare comment edits a re-assessment: the date of a file's last git change (`git log -1 --format=%cs`) moves with a comment or whitespace edit exactly as the blob id does, so such an edit makes the verdict stale under A too unless it is made on the same day as the verdict, which is the invisible-change defect of A, not a benefit. The cost of B and C is bounded: a re-assessment of an unchanged-in-substance file is the idempotent case (a verdict whose source blob and targets fingerprint both match is never re-assessed, row 9 of the matrix), and the assessor may answer "unchanged in substance" by writing the new `sourceBlob` with its date after one read. The cost that does apply to every file a pull request changes: the verdict recorded before the code describes the old blob, and the worker's own edit makes it stale (under A the date, equally). So each touched file is assessed twice: before the code (the targets the worker aims at) and after the worker's last commit to the file (a re-stamp, Phase 4 task 1), which the `pr-cycle` order runs before `--check-verdicts`. choice 4 follows this choice (its block holds `sourceBlob` and `targetsFingerprint`): staleness is the blob or the fingerprint of the targets and justifications differing, so a changed target over an unchanged source is stale too.
 
-**Class:** Dilemma
+**Class:** Settled
+**Settled by:** the orchestrator, by elimination (the date alone misses same-day edits and fails in shallow checkouts, and it does not spare comment edits); open to the maintainer's veto (see Maintainer Decisions)
 
 </details>
 
@@ -159,13 +162,14 @@ C wins in CI jobs with a shallow checkout and for same-day edits; A wins if the 
 | **A) Files a pull request touches under `src/` (`--files-from`, as `--check-targets` does), and a nightly report-only list of the rest** | Matches `AGENTS.md` section 9 ("every new file, and every file a PR touches, under `src/` has per-flag targets ... with justifications"); enforceable on day one; the backlog shrinks as files are touched or seeded | The 3,053-file closed world is reached only gradually |
 | **B) Every file under `src/` at once** | A true closed-world guarantee immediately | CI fails every pull request until 3,053 verdicts exist (about 951 files have targets today and 223 targets are 0); seeding at that scale is weeks of assessor runs |
 
-### Chosen Option: **A, touched files enforced, the rest reported** (recommended, pending the maintainer)
+### Chosen Option: **A, touched files enforced, the rest reported**
 
 ### Rationale
 
 A wins while seeding runs; B wins once the seeding is complete and the maintainer wants the stronger statement: `--check-verdicts --require-all` then flips the same code path to every file (no new code). The report-only list is the seeding queue ordered by the zero review of EPIC #2845 first.
 
-**Class:** Dilemma
+**Class:** Settled
+**Settled by:** `AGENTS.md` section 9 (every file a PR touches under `src/` has justified targets; B would fail every pull request until about 3,055 verdicts exist); open to the maintainer's veto (see Maintainer Decisions)
 
 </details>
 
@@ -221,13 +225,14 @@ Only A keeps an audit read-only; the path-ownership rule of PR-1 allows `.github
 | **B) The hook also reads the manifest and compares `sourceBlob` for each named file** | Verifies content at spawn time | A second implementation of the staleness rule in PowerShell next to the C# one, which can drift; the brief often names a folder, not files |
 | **C) Add the third gate inside `check-target-issue-template.ps1`** | One hook file for all brief gates | That hook fails closed on `gh` and is already 14.7 KB; a separate file keeps each gate testable alone |
 
-### Chosen Option: **A, a separate hook that checks the declaration** (recommended, pending the maintainer)
+### Chosen Option: **A, a separate hook that checks the declaration**
 
 ### Rationale
 
 The issue asks that "a hook denies spawning an `issue-worker` on a brief that touches `src/` unless the brief records the assessor step (or a verdict newer than the files' last change exists)". A covers "records the assessor step" with no drift risk; B also covers the parenthesis and wins if the maintainer wants a brief without the line to pass when the manifests already hold current verdicts (the check then shells out to the same C# check, `--check-verdicts --files-from`, at the cost of a few seconds per spawn). C wins if the maintainer prefers one brief hook.
 
-**Class:** Dilemma
+**Class:** Settled
+**Settled by:** the orchestrator, by elimination (B duplicates the staleness rule in PowerShell, C overloads a hook that fails closed on `gh`); open to the maintainer's veto (see Maintainer Decisions)
 
 </details>
 
@@ -339,7 +344,7 @@ REFERENCE FILES: .claude/hooks/check-target-issue-template.ps1, .claude/hooks/_r
 <details>
 <summary>Tasks</summary>
 
-1. `.claude/skills/worker-brief/SKILL.md` (modified): section 1 gains the step "assessor verdict before code" (the orchestrator spawns the assessor in `record` mode on the files the brief lists, reads the verdict, and puts the `Obligations:` line in the brief; for a brief that creates a new `src/` file the step is the `report`-mode pre-creation assessment of choice 9, the line names that run, and the re-stamp writes the verdict once the file exists; a docs-only brief that cites a `src/` path as a reference now needs the assessed line too, or must not carry a `src/` token); the fixed part gains the rule that the worker reads the verdict block, reports measured per-flag coverage against it and never edits it, and that its pull request says `Refs #2911` and never `Fixes #2911` while criterion 5 is open. Re-stamp (Dilemma 5): after the worker's last commit to a `src/` file, and again after any later commit to a file that has a verdict (autofix, review-fix and merge-from-main commits stale it again; the PR-4 brief states this), the orchestrator spawns the assessor again in `record` mode on the touched files; "unchanged in substance" writes the new `sourceBlob` and date, a substantive change re-assesses; the orchestrator hands the manifest change to the worker's worktree as one more commit (the manifest is written by the assessor, committed by the orchestrator through a worker or `mechanical-fixer` as the hooks allow) before the PR is opened. In `record` mode the assessor never lowers a `targets` number: a lowering is a proposal in its report, and a pull request that lowers one carries the request for the `target-change-approved` label (`AGENTS.md` section 9, `target-ratchet`); a `verdict.lines` entry with direction `lower` is allowed only as an argument about lines, not as a target change.
+1. `.claude/skills/worker-brief/SKILL.md` (modified): section 1 gains the step "assessor verdict before code" (the orchestrator spawns the assessor in `record` mode on the files the brief lists, reads the verdict, and puts the `Obligations:` line in the brief; for a brief that creates a new `src/` file the step is the `report`-mode pre-creation assessment of choice 9, the line names that run, and the re-stamp writes the verdict once the file exists; a docs-only brief that cites a `src/` path as a reference now needs the assessed line too, or must not carry a `src/` token); the fixed part gains the rule that the worker reads the verdict block, reports measured per-flag coverage against it and never edits it, and that its pull request says `Refs #2911` and never `Fixes #2911` while criterion 5 is open. Re-stamp (choice 5): after the worker's last commit to a `src/` file, and again after any later commit to a file that has a verdict (autofix, review-fix and merge-from-main commits stale it again; the PR-4 brief states this), the orchestrator spawns the assessor again in `record` mode on the touched files; "unchanged in substance" writes the new `sourceBlob` and date, a substantive change re-assesses; the orchestrator hands the manifest change to the worker's worktree as one more commit (the manifest is written by the assessor, committed by the orchestrator through a worker or `mechanical-fixer` as the hooks allow) before the PR is opened. In `record` mode the assessor never lowers a `targets` number: a lowering is a proposal in its report, and a pull request that lowers one carries the request for the `target-change-approved` label (`AGENTS.md` section 9, `target-ratchet`); a `verdict.lines` entry with direction `lower` is allowed only as an argument about lines, not as a target change.
 2. `.claude/skills/issue-audit/SKILL.md` (modified, rule (b) at `:470`): the orchestrator runs the assessor in `report` mode on the scope list next to the tests stage; the report is the baseline for the obligations findings.
 3. `.claude/agents/test-auditor.md` (modified): inputs gain `artifacts/obligations/*.md` and rule (b) compares a target with the assessor's verdict.
 4. `.claude/skills/pr-cycle/SKILL.md` (modified, section 1 "Open"): after the re-stamp of task 1 and before the PR is opened, `dotnet run --file .github/scripts/coverage-report.cs -- --check-verdicts --files-from <changed files>` reports no `missing` or `stale` finding for a touched `src/` file; the pull request is opened with `Refs #2911`, never `Fixes #2911`, while criterion 5 of the issue is open.
@@ -467,7 +472,7 @@ PROJECT CONTEXT: Encina (pre-1.0, .NET 10, C# 14). Issue #2911: the agent test-o
 
 IMPLEMENTATION OVERVIEW: (1) PR-1 agent definition, lessons, README rows, spawn allowlist and path ownership; (2) PR-2 verdict schema, FindVerdictProblems, --check-verdicts and self-test fixtures in coverage-report.cs; (3) PR-3 the Obligations line gate for issue-worker briefs that touch src/; (4) PR-4 skills and the test-auditor baseline; (5) PR-5 methodology page, ADR, AI-DEVELOPMENT-MODEL.md and the changelog fragment; (6) seeding, one manifest per pull request.
 
-KEY PATTERNS: the verdict block holds assessor, verdictDate, sourceBlob, targetsFingerprint (SHA-256 of the canonical JSON of the entry's targets and justifications when it was assessed, so a verdict is bound to the numbers it judged and not only to the source) and per-flag notes and line arguments while numbers stay in targets and justifications; staleness is the blob id (Dilemma 5) or the fingerprint of the targets and justifications differing, so a changed target over an unchanged source is stale too; the assessor never edits src/ or tests/, writes a manifest only in record mode outside an audit worktree, and is spawned by the orchestrator only; documentation goes to docs-writer and fragments to mechanical-fixer.
+KEY PATTERNS: the verdict block holds assessor, verdictDate, sourceBlob, targetsFingerprint (SHA-256 of the canonical JSON of the entry's targets and justifications when it was assessed, so a verdict is bound to the numbers it judged and not only to the source) and per-flag notes and line arguments while numbers stay in targets and justifications; staleness is the blob id (choice 5) or the fingerprint of the targets and justifications differing, so a changed target over an unchanged source is stale too; the assessor never edits src/ or tests/, writes a manifest only in record mode outside an audit worktree, and is spawned by the orchestrator only; documentation goes to docs-writer and fragments to mechanical-fixer.
 
 REFERENCE FILES: .claude/agents/test-auditor.md, .claude/agents/README.md, .claude/hooks/block-worker-spawn.ps1, .claude/hooks/enforce-path-ownership.ps1, .claude/hooks/check-target-issue-template.ps1, .claude/hooks/tests/Test-Hooks.ps1, .github/scripts/coverage-report.cs, docs/testing/coverage-measurement-methodology.md
 ```
@@ -509,5 +514,23 @@ REFERENCE FILES: .claude/agents/test-auditor.md, .claude/agents/README.md, .clau
 ## Next Steps
 
 1. Commit this plan and open its pull request; link it from #2911.
-2. When #2911 is picked up, re-check the choices against the code and the open issues, and ask the maintainer about the Dilemmas (choices 4, 5, 6, 7 and 9).
+2. When #2911 is picked up, re-check the choices against the code and the open issues. Only choice 7 is still a Dilemma for the maintainer (paused with the SPEC-003 audits); choice 3 is decided and choices 4, 5, 6 and 9 are settled, open to the maintainer's veto (see Maintainer Decisions).
 3. Brief a worker for PR-1 first (no prerequisite), then PR-2, PR-3, PR-4 and PR-5 in that order; the orchestrator tells the #2890 worker which part (`--enforce` wiring) remains there.
+
+---
+
+## Maintainer Decisions
+
+Recorded on 2026-12-16 (issue #2911). One entry per Design Choice that is no longer an open Dilemma; the orchestrator's settlements are not maintainer decisions and stay open to the maintainer's veto.
+
+**D3** (2026-12-16): Decided by the maintainer on 2026-12-16: A. Only the orchestrator spawns `test-obligations-assessor`; the forged-verdict residual is caught by review. A signature (B) can be added later if the assessor runs on another machine or a forged verdict is found.
+
+**D4** (2026-12-16): Settled by the orchestrator, A, by elimination (open to the maintainer's veto). One verdict block per file; B stores each target twice and the ratchet reads `targets`.
+
+**D5** (2026-12-16): Settled by the orchestrator, C, by elimination (open to the maintainer's veto). `sourceBlob` decides, `verdictDate` records; the date alone misses same-day edits and fails in shallow checkouts. It does not spare comment edits either: the last git change date moves with them.
+
+**D6** (2026-12-16): Settled by the orchestrator, A, by `AGENTS.md` section 9 (open to the maintainer's veto). Touched files are enforced, the rest reported; `--require-all` once seeding ends. B would fail every pull request until about 3,055 verdicts exist.
+
+**D9** (2026-12-16): Settled by the orchestrator, A, by elimination (open to the maintainer's veto). A separate hook that checks the declaration; B duplicates the staleness rule, C overloads a hook that fails closed on `gh`.
+
+**D7**: still open (paused with the SPEC-003 audits); `needs-decision` stays on #2911 because of it.

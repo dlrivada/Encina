@@ -55,7 +55,7 @@ public sealed class EncinaNATSOptionsValidatorTests
         sut.Validate(null, options).Succeeded.ShouldBeTrue();
         sut.Validate(null, options).Succeeded.ShouldBeTrue();
 
-        logs.Count(4209, LogLevel.Warning).ShouldBe(1);
+        logs.Count(40109, LogLevel.Warning).ShouldBe(1);
     }
 
     [Fact]

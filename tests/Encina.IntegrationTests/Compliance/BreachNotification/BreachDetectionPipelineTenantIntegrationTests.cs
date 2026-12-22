@@ -1,0 +1,118 @@
+using Encina.Compliance.BreachNotification;
+using Encina.Compliance.BreachNotification.Abstractions;
+using Encina.Compliance.BreachNotification.Model;
+using Encina.Compliance.BreachNotification.ReadModels;
+using Encina.IntegrationTests.Infrastructure.Marten.Fixtures;
+using Encina.Marten;
+
+using LanguageExt;
+
+using Marten;
+
+using Shouldly;
+
+namespace Encina.IntegrationTests.Compliance.BreachNotification;
+
+/// <summary>
+/// End-to-end tests (real PostgreSQL through Marten) proving that a breach detected by
+/// <see cref="BreachDetectionPipelineBehavior{TRequest, TResponse}"/> is recorded with the tenant
+/// of the request, so the query by tenant returns it for that tenant and for no other (#5302).
+/// </summary>
+[Collection(MartenCollection.Name)]
+[Trait("Category", "Integration")]
+public sealed class BreachDetectionPipelineTenantIntegrationTests
+{
+    private readonly MartenFixture _fixture;
+
+    public BreachDetectionPipelineTenantIntegrationTests(MartenFixture fixture)
+    {
+        _fixture = fixture;
+    }
+
+    private ServiceProvider BuildServiceProvider()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+
+        services.AddSingleton(_fixture.Store!);
+        services.AddScoped(sp => sp.GetRequiredService<IDocumentStore>().LightweightSession());
+
+        services.AddEncinaMarten();
+        services.AddEncinaBreachNotification(options => options.AddHealthCheck = false);
+        services.AddBreachNotificationAggregates();
+        services.AddScoped<IRequestContext>(_ => RequestContext.CreateForTest());
+
+        return services.BuildServiceProvider();
+    }
+
+    private static async Task RunMonitoredRequestAsync(ServiceProvider provider, string? tenantId)
+    {
+        using var scope = provider.CreateScope();
+        var behavior = ActivatorUtilities.CreateInstance<
+            BreachDetectionPipelineBehavior<TenantMonitoredRequest, Unit>>(scope.ServiceProvider);
+
+        var context = RequestContext.CreateForTest().WithTenantId(tenantId);
+
+        var result = await behavior.Handle(
+            new TenantMonitoredRequest("user-1"),
+            context,
+            () => ValueTask.FromResult<Either<EncinaError, Unit>>(Unit.Default),
+            CancellationToken.None);
+
+        result.IsRight.ShouldBeTrue("Warn mode returns the handler response");
+    }
+
+    private static async Task<IReadOnlyList<BreachReadModel>> GetByTenantAsync(
+        ServiceProvider provider, string tenantId)
+    {
+        using var scope = provider.CreateScope();
+        var service = scope.ServiceProvider.GetRequiredService<IBreachNotificationService>();
+        var result = await service.GetBreachesByTenantAsync(tenantId);
+        return result.Match(
+            Right: list => list,
+            Left: error => throw new InvalidOperationException($"Query failed: {error.GetCode().IfNone("unknown")}"));
+    }
+
+    [Fact]
+    public async Task Pipeline_BreachDetectedInTenantRequest_RecordsBreachWithThatTenant()
+    {
+        // Arrange
+        using var provider = BuildServiceProvider();
+        var tenantA = $"tenant-a-{Guid.NewGuid():N}";
+
+        // Act
+        await RunMonitoredRequestAsync(provider, tenantA);
+
+        // Assert
+        var breaches = await GetByTenantAsync(provider, tenantA);
+        breaches.Count.ShouldBe(1);
+        breaches[0].TenantId.ShouldBe(tenantA);
+        breaches[0].DetectedByRule.ShouldBe("UnauthorizedAccess");
+    }
+
+    [Fact]
+    public async Task Pipeline_BreachesInTwoTenants_EachTenantSeesOnlyItsOwnBreach()
+    {
+        // Arrange
+        using var provider = BuildServiceProvider();
+        var tenantA = $"tenant-a-{Guid.NewGuid():N}";
+        var tenantB = $"tenant-b-{Guid.NewGuid():N}";
+
+        // Act
+        await RunMonitoredRequestAsync(provider, tenantA);
+        await RunMonitoredRequestAsync(provider, tenantB);
+
+        // Assert
+        var breachesA = await GetByTenantAsync(provider, tenantA);
+        var breachesB = await GetByTenantAsync(provider, tenantB);
+
+        breachesA.Count.ShouldBe(1);
+        breachesA.ShouldAllBe(b => b.TenantId == tenantA);
+        breachesB.Count.ShouldBe(1);
+        breachesB.ShouldAllBe(b => b.TenantId == tenantB);
+        breachesB[0].Id.ShouldNotBe(breachesA[0].Id);
+    }
+
+    [BreachMonitored(EventType = SecurityEventType.UnauthorizedAccess)]
+    public sealed record TenantMonitoredRequest(string UserId) : ICommand<Unit>;
+}

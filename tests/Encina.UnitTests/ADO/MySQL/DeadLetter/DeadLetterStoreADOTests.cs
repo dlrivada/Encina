@@ -1,5 +1,7 @@
 using System.Data.Common;
 using Encina.Messaging.DeadLetter;
+using Encina.UnitTests.Security.Audit.Relational;
+using Encina.UnitTests.Support;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Time.Testing;
 using static Encina.UnitTests.Messaging.DeadLetter.DeadLetterStoreAssertions;
@@ -14,6 +16,7 @@ namespace Encina.UnitTests.ADO.MySQL.DeadLetter;
 /// paths. SQLite is a relational stand-in only: the <c>MySqlException</c> duplicate-key catch of <c>AddAsync</c>
 /// cannot run on it and is covered by the ADO-MySQL integration collection.
 /// </summary>
+[Collection(ProcessTimeZoneIsolation.Name)]
 public sealed class DeadLetterStoreADOTests : IAsyncDisposable
 {
     private static readonly DateTime Now = new(2026, 3, 10, 12, 0, 0, DateTimeKind.Utc);
@@ -243,14 +246,20 @@ public sealed class DeadLetterStoreADOTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task AddAsync_LocalTimestamp_IsStoredAsTheUtcInstant()
+    public async Task AddAsync_LocalTimestamp_IsBoundAsTheUtcInstant()
     {
-        var store = await CreateStoreAsync();
-        var message = Message("a", "Outbox", Now.ToLocalTime());
+        // On a UTC machine (CI) a local instant has the same value as the UTC one, so the test moves the process
+        // to a non-UTC zone: a store that only relabels the Kind then binds the wrong instant.
+        using var zone = new ProcessTimeZoneOverride();
+        ProcessTimeZoneOverride.SkipWhenLocalIsUtc(Now);
+        var connection = new RecordingDbConnection();
+        var store = new Store(connection, timeProvider: _time);
 
-        await store.AddAsync(message);
+        Right(await store.AddAsync(Message("a", "Outbox", Now.ToLocalTime()))).ShouldBeTrue();
 
-        Right(await store.GetAsync(message.Id)).ShouldBeSome().DeadLetteredAtUtc.ShouldBe(Now);
+        var instants = connection.BoundParameters.Select(p => p.Value).OfType<DateTime>().ToList();
+        instants.ShouldBe([Now.AddHours(-1), Now]);
+        instants.ShouldAllBe(instant => instant.Kind == DateTimeKind.Utc);
     }
 
     [Fact]

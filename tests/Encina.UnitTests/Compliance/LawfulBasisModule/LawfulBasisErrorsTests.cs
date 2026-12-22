@@ -72,6 +72,16 @@ public class LawfulBasisErrorsTests
     }
 
     [Fact]
+    public void InvalidParameter_ShouldBeValidationAndNameTheParameter()
+    {
+        var error = LawfulBasisErrors.InvalidParameter("reason", "Revoke");
+
+        error.GetCode().Match(c => c, () => "").ShouldBe(LawfulBasisErrors.InvalidParameterCode);
+        error.GetCategory().ShouldBe(ErrorCategory.Validation);
+        error.Message.ShouldBe("Invalid parameter 'reason' for lawful basis operation 'Revoke'.");
+    }
+
+    [Fact]
     public void StoreError_ShouldCreateErrorWithCorrectCode()
     {
         var exception = new InvalidOperationException("Connection failed");
@@ -92,6 +102,7 @@ public class LawfulBasisErrorsTests
         LawfulBasisErrors.LIANotFoundByReferenceCode.ShouldStartWith("lawfulbasis.");
         LawfulBasisErrors.LIAAlreadyDecidedCode.ShouldStartWith("lawfulbasis.");
         LawfulBasisErrors.InvalidStateTransitionCode.ShouldStartWith("lawfulbasis.");
+        LawfulBasisErrors.InvalidParameterCode.ShouldStartWith("lawfulbasis.");
         LawfulBasisErrors.StoreErrorCode.ShouldStartWith("lawfulbasis.");
     }
 }

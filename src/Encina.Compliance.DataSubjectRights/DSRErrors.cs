@@ -41,6 +41,12 @@ public static class DSRErrors
     /// <summary>Error code when a data erasure operation fails.</summary>
     public const string ErasureFailedCode = "dsr.erasure_failed";
 
+    /// <summary>Error code when an erasure ran and at least one field could not be erased.</summary>
+    public const string ErasureIncompleteCode = "dsr.erasure_incomplete";
+
+    /// <summary>Error code when no erasure strategy that can erase data is configured.</summary>
+    public const string ErasureStrategyNotConfiguredCode = "dsr.erasure_strategy_not_configured";
+
     /// <summary>Error code when a data export operation fails.</summary>
     public const string ExportFailedCode = "dsr.export_failed";
 
@@ -64,6 +70,9 @@ public static class DSRErrors
 
     /// <summary>Error code when a data rectification operation fails.</summary>
     public const string RectificationFailedCode = "dsr.rectification_failed";
+
+    /// <summary>Error code when no mechanism that can rectify personal data is configured.</summary>
+    public const string RectificationNotConfiguredCode = "dsr.rectification_not_configured";
 
     /// <summary>Error code when an objection to processing is rejected.</summary>
     public const string ObjectionRejectedCode = "dsr.objection_rejected";
@@ -201,6 +210,58 @@ public static class DSRErrors
             code: ErasureFailedCode,
             category: ErrorCategory.Internal,
             message: $"Erasure failed for {SubjectDescription}: {message}",
+            details: new Dictionary<string, object?>
+            {
+                [MetadataKeyRight] = nameof(DataSubjectRight.Erasure),
+                [MetadataKeyStageDSR] = MetadataKeyStageDSR,
+                ["requirement"] = "article_17_erasure"
+            });
+
+    /// <summary>
+    /// Creates an error when an erasure ran and at least one field could not be erased.
+    /// </summary>
+    /// <param name="result">The outcome of the erasure.</param>
+    /// <returns>
+    /// An error whose details carry the counts <c>fieldsErased</c>, <c>fieldsRetained</c> and
+    /// <c>fieldsFailed</c>, and <c>retentionReasons</c>: one <c>Type.Field: reason</c> text per retained
+    /// field. No field value and no identifier is included.
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="result"/> is <c>null</c>.</exception>
+    public static EncinaError ErasureIncomplete(ErasureResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+
+        return EncinaErrors.Create(
+            code: ErasureIncompleteCode,
+            category: ErrorCategory.Internal,
+            message: $"Erasure is incomplete for {SubjectDescription}: {result.FieldsFailed} field(s) could not be erased "
+                + $"({result.FieldsErased} erased, {result.FieldsRetained} retained).",
+            details: new Dictionary<string, object?>
+            {
+                [MetadataKeyRight] = nameof(DataSubjectRight.Erasure),
+                [MetadataKeyStageDSR] = MetadataKeyStageDSR,
+                ["requirement"] = "article_17_erasure",
+                ["fieldsErased"] = result.FieldsErased,
+                ["fieldsRetained"] = result.FieldsRetained,
+                ["fieldsFailed"] = result.FieldsFailed,
+                ["retentionReasons"] = result.RetentionReasons
+                    .Select(r => $"{r.EntityType.Name}.{r.FieldName}: {r.Reason}")
+                    .ToArray()
+            });
+    }
+
+    /// <summary>
+    /// Creates an error when no erasure strategy that can erase data is configured, so the field
+    /// was not erased.
+    /// </summary>
+    /// <returns>An error telling the application to register its own erasure strategy.</returns>
+    public static EncinaError ErasureStrategyNotConfigured() =>
+        EncinaErrors.Create(
+            code: ErasureStrategyNotConfiguredCode,
+            category: ErrorCategory.Internal,
+            message: "No erasure strategy that can erase personal data is configured, so the field was not erased. "
+                + "Register an IDataErasureStrategy that persists the erasure (with Encina.Marten.GDPR, "
+                + "register it before AddEncinaMartenGdpr).",
             details: new Dictionary<string, object?>
             {
                 [MetadataKeyRight] = nameof(DataSubjectRight.Erasure),
@@ -357,6 +418,32 @@ public static class DSRErrors
             details: new Dictionary<string, object?>
             {
                 ["fieldName"] = fieldName,
+                [MetadataKeyRight] = nameof(DataSubjectRight.Rectification),
+                [MetadataKeyStageDSR] = MetadataKeyStageDSR,
+                ["requirement"] = "article_16_rectification"
+            });
+
+    /// <summary>
+    /// Creates an error when no mechanism that can rectify personal data is configured, so nothing
+    /// was rectified and no Article 19 notification was published.
+    /// </summary>
+    /// <returns>
+    /// An error telling the application that rectification is not performed by this package. It
+    /// carries no field name, no value and no identifier.
+    /// </returns>
+    /// <remarks>
+    /// Per Article 16 the controller rectifies inaccurate data without undue delay. The package does
+    /// not know where the application stores the data, so it never reports a rectification it did
+    /// not perform (#5258).
+    /// </remarks>
+    public static EncinaError RectificationNotConfigured() =>
+        EncinaErrors.Create(
+            code: RectificationNotConfiguredCode,
+            category: ErrorCategory.Internal,
+            message: "No mechanism that can rectify personal data is configured, so nothing was rectified "
+                + "and no notification was published. Rectify the data in the application's own store.",
+            details: new Dictionary<string, object?>
+            {
                 [MetadataKeyRight] = nameof(DataSubjectRight.Rectification),
                 [MetadataKeyStageDSR] = MetadataKeyStageDSR,
                 ["requirement"] = "article_16_rectification"

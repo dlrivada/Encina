@@ -771,17 +771,6 @@ public sealed class RequestContextScopeFactoryTests
     // ── Guards ───────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task NullArguments_Throw()
-    {
-        await Should.ThrowAsync<ArgumentNullException>(() => Factory.RunAsServiceAsync<int>(null!, Ok));
-        await Should.ThrowAsync<ArgumentNullException>(() => Factory.RunAsServiceAsync<int>("x", null!));
-        await Should.ThrowAsync<ArgumentNullException>(() => Factory.RunAsPrincipalAsync<int>(null!, Ok));
-        await Should.ThrowAsync<ArgumentNullException>(() => Factory.RunInboundAsync<int>(null!, Ok));
-        await Should.ThrowAsync<ArgumentNullException>(() => Factory.RunAsBuiltInAsync<int>(null!, Ok));
-        await Should.ThrowAsync<ArgumentNullException>(() => Factory.RunRestoredAsync<int>(null!, PersistedIdentitySource.Internal, Ok));
-    }
-
-    [Fact]
     public async Task TheTaskOverloads_ReturnUnit_AndPassRefusalsThrough()
     {
         var ran = 0;
@@ -795,7 +784,5 @@ public sealed class RequestContextScopeFactoryTests
 
         ran.ShouldBe(4);
         ShouldBeLeftWith(refused, RequestIdentityErrorCodes.UnknownServiceIdentity);
-        Should.Throw<ArgumentNullException>(() => RequestContextScopeFactoryExtensions.RunAsServiceAsync(null!, "x", (_, _) => Task.CompletedTask));
-        Should.Throw<ArgumentNullException>(() => Factory.RunAsServiceAsync("x", (Func<IRequestContext, CancellationToken, Task>)null!));
     }
 }

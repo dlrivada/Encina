@@ -1203,7 +1203,13 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "guard": 70
+      },
+      "justifications": {
+        "guard": "Guard tests reach the constructor argument checks, and the runs started by the runner guard tests record entries (measured 73%)."
+      }
     },
     "RoutingSlip/RoutingSlipBuilder.cs": {
       "defaultTests": [
@@ -1211,7 +1217,13 @@
         "guard"
       ],
       "defaultRule": "*Builder.cs",
-      "reason": "Fluent builder with validation"
+      "reason": "Fluent builder with validation",
+      "targets": {
+        "guard": 75
+      },
+      "justifications": {
+        "guard": "Guard tests reach the slip type, completion handler and timeout checks and the builds used by the runner guard tests (measured 78%)."
+      }
     },
     "RoutingSlip/RoutingSlipContext.cs": {
       "defaultTests": [
@@ -1219,7 +1231,13 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "guard": 50
+      },
+      "justifications": {
+        "guard": "Guard tests reach the argument checks of AddStep, AddStepNext and InsertStep; itinerary reads and removals belong to unit tests (measured 52%)."
+      }
     },
     "RoutingSlip/RoutingSlipErrorCodes.cs": {
       "defaultTests": [
@@ -1273,7 +1291,13 @@
         "guard"
       ],
       "defaultRule": "*Builder.cs",
-      "reason": "Fluent builder with validation"
+      "reason": "Fluent builder with validation",
+      "targets": {
+        "guard": 45
+      },
+      "justifications": {
+        "guard": "Guard tests reach the Execute, Compensate and WithMetadata argument checks and the steps built by the runner guard tests (measured 47%)."
+      }
     },
     "RoutingSlip/RoutingSlipStepDefinition.cs": {
       "defaultTests": [
@@ -1281,7 +1305,13 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "guard": 100
+      },
+      "justifications": {
+        "guard": "Guard tests reach every constructor argument check and the accepted null compensation and metadata (measured 100%)."
+      }
     },
     "RuntimeTypeRequestDispatcher.cs": {
       "defaultTests": [
@@ -1412,6 +1442,25 @@
         "unit": "Every lifecycle transition, the not-found and invalid-status paths and the dead letter capture of a failed saga run against a fake store (measured 94%). The error embedded in the dead letter record of FailAsync cannot be asserted through a public result, so the completeness static scan is its check.",
         "guard": "Guard tests reach the constructor and the argument checks of the public operations (measured 48%).",
         "integration": "The saga store and dead letter end-to-end suites start and fail sagas on real databases; stuck and expired saga queries are covered by the store suites and unit tests (measured 35% in the suites run for this change)."
+      }
+    },
+    "UtcInstant.cs": {
+      "defaultTests": [
+        "unit",
+        "guard",
+        "contract",
+        "property",
+        "integration"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Internal helper that normalizes an instant to UTC before the relational stores write it",
+      "targets": { "unit": 100, "guard": 0, "contract": 0, "property": 0, "integration": 0 },
+      "justifications": {
+        "unit": "Both overloads and every DateTimeKind branch (Local, Utc, Unspecified, null) are exercised directly, under a non-UTC process zone for Local.",
+        "guard": "Internal helper with value-type parameters; no argument is validated, so there is nothing to guard.",
+        "contract": "Internal helper, not part of any public contract.",
+        "property": "Three kind branches covered exhaustively by unit tests; no invariant beyond them.",
+        "integration": "Pure instant conversion with no infrastructure; the stores that adopt it are covered by their own integration tests."
       }
     },
     "SaturatingTime.cs": {

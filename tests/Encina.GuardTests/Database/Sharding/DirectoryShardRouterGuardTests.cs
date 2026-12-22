@@ -38,4 +38,44 @@ public sealed class DirectoryShardRouterGuardTests
         var ex = Should.Throw<ArgumentNullException>(() => router.GetShardId(null!));
         ex.ParamName.ShouldBe("shardKey");
     }
+
+    [Fact]
+    public void GetShardConnectionString_NullShardId_ThrowsArgumentNullException()
+    {
+        var router = new DirectoryShardRouter(CreateTopology(), Substitute.For<IShardDirectoryStore>());
+        var ex = Should.Throw<ArgumentNullException>(() => router.GetShardConnectionString(null!));
+        ex.ParamName.ShouldBe("shardId");
+    }
+
+    [Fact]
+    public void AddMapping_NullKey_ThrowsArgumentNullException()
+    {
+        var router = new DirectoryShardRouter(CreateTopology(), Substitute.For<IShardDirectoryStore>());
+        var ex = Should.Throw<ArgumentNullException>(() => router.AddMapping(null!, "shard-1"));
+        ex.ParamName.ShouldBe("key");
+    }
+
+    [Fact]
+    public void AddMapping_NullShardId_ThrowsArgumentNullException()
+    {
+        var router = new DirectoryShardRouter(CreateTopology(), Substitute.For<IShardDirectoryStore>());
+        var ex = Should.Throw<ArgumentNullException>(() => router.AddMapping("tenant-1", null!));
+        ex.ParamName.ShouldBe("shardId");
+    }
+
+    [Fact]
+    public void RemoveMapping_NullKey_ThrowsArgumentNullException()
+    {
+        var router = new DirectoryShardRouter(CreateTopology(), Substitute.For<IShardDirectoryStore>());
+        var ex = Should.Throw<ArgumentNullException>(() => router.RemoveMapping(null!));
+        ex.ParamName.ShouldBe("key");
+    }
+
+    [Fact]
+    public void GetMapping_NullKey_ThrowsArgumentNullException()
+    {
+        var router = new DirectoryShardRouter(CreateTopology(), Substitute.For<IShardDirectoryStore>());
+        var ex = Should.Throw<ArgumentNullException>(() => router.GetMapping(null!));
+        ex.ParamName.ShouldBe("key");
+    }
 }

@@ -19,6 +19,7 @@ namespace Encina.UnitTests.Compliance.PrivacyByDesign;
 /// <summary>
 /// Unit tests for <see cref="DataMinimizationPipelineBehavior{TRequest, TResponse}"/>.
 /// </summary>
+[Collection("ActivityListenerIsolation")]
 public class DataMinimizationPipelineBehaviorTests
 {
     private static readonly DateTimeOffset FixedNow = new(2026, 3, 1, 12, 0, 0, TimeSpan.Zero);
@@ -441,16 +442,292 @@ public class DataMinimizationPipelineBehaviorTests
             EnforcementMode = PrivacyByDesignEnforcementMode.Block
         });
         SetupValidatorReturnsLeft();
+        var nextStepCalled = false;
+
+        var result = await sut.Handle(
+            new TestPbDRequest(),
+            _context,
+            () =>
+            {
+                nextStepCalled = true;
+                return ValueTask.FromResult<Either<EncinaError, string>>("handler-result");
+            },
+            CancellationToken.None);
+
+        result.IsLeft.ShouldBeTrue();
+        ((EncinaError)result).GetEncinaCode().ShouldBe("pbd.validator_error");
+        nextStepCalled.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Handle_BlockMode_WhenAnalyzerFails_DeniesTheRequestWithoutCallingNextStep()
+    {
+        // Real validator over a failing analyzer: the gate cannot prove compliance, so it denies.
+        var analyzer = Substitute.For<IDataMinimizationAnalyzer>();
+        analyzer.AnalyzeAsync(Arg.Any<TestPbDRequest>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(Left<EncinaError, MinimizationReport>(
+                EncinaErrors.Create("test.analysis_failed", "analysis failed"))));
+        analyzer.InspectDefaultsAsync(Arg.Any<TestPbDRequest>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(Right<EncinaError, IReadOnlyList<DefaultPrivacyFieldInfo>>(
+                System.Array.Empty<DefaultPrivacyFieldInfo>())));
+        var registry = Substitute.For<IPurposeRegistry>();
+        registry.GetPurposeAsync("Order Processing", Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(Right<EncinaError, Option<PurposeDefinition>>(
+                Option<PurposeDefinition>.None)));
+        var validator = new DefaultPrivacyByDesignValidator(
+            analyzer,
+            registry,
+            _timeProvider,
+            NullLogger<DefaultPrivacyByDesignValidator>.Instance);
+        var sut = new DataMinimizationPipelineBehavior<TestPbDRequest, string>(
+            validator,
+            Options.Create(new PrivacyByDesignOptions { EnforcementMode = PrivacyByDesignEnforcementMode.Block }),
+            _timeProvider,
+            NullLogger<DataMinimizationPipelineBehavior<TestPbDRequest, string>>.Instance,
+            _serviceProvider);
+        var nextStepCalled = false;
+
+        var result = await sut.Handle(
+            new TestPbDRequest(),
+            _context,
+            () =>
+            {
+                nextStepCalled = true;
+                return ValueTask.FromResult<Either<EncinaError, string>>("handler-result");
+            },
+            CancellationToken.None);
+
+        result.IsLeft.ShouldBeTrue();
+        ((EncinaError)result).GetEncinaCode().ShouldBe("test.analysis_failed");
+        nextStepCalled.ShouldBeFalse();
+    }
+
+    #endregion
+
+    #region Violation Precedence Tests
+
+    private const string FullRequestTypeName =
+        "Encina.UnitTests.Compliance.PrivacyByDesign.DataMinimizationPipelineBehaviorTests+TestPbDRequest";
+
+    private static PrivacyViolation Violation(string field, PrivacyViolationType type) =>
+        new(field, type, "violation", MinimizationSeverity.Warning);
+
+    private void SetupValidationWith(
+        PrivacyViolation[] violations,
+        PurposeValidationResult? purposeValidation = null,
+        double? minimizationScore = 0.5)
+    {
+        var report = minimizationScore is null
+            ? null
+            : new MinimizationReport
+            {
+                RequestTypeName = nameof(TestPbDRequest),
+                NecessaryFields = [new PrivacyFieldInfo("ProductId", null, true)],
+                UnnecessaryFields = [],
+                MinimizationScore = minimizationScore.Value,
+                Recommendations = [],
+                AnalyzedAtUtc = FixedNow
+            };
+
+        _validator.ValidateAsync(Arg.Any<TestPbDRequest>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, PrivacyValidationResult>(new PrivacyValidationResult
+            {
+                RequestTypeName = nameof(TestPbDRequest),
+                Violations = violations,
+                MinimizationReport = report,
+                PurposeValidation = purposeValidation,
+                ValidatedAtUtc = FixedNow
+            }));
+    }
+
+    private async Task<EncinaError> HandleInBlockModeExpectingErrorAsync()
+    {
+        var sut = CreateSut(new PrivacyByDesignOptions
+        {
+            EnforcementMode = PrivacyByDesignEnforcementMode.Block
+        });
 
         var result = await sut.Handle(
             new TestPbDRequest(), _context, FailNext(), CancellationToken.None);
 
         result.IsLeft.ShouldBeTrue();
+        return (EncinaError)result;
+    }
+
+    [Fact]
+    public async Task Handle_BlockMode_WhenAllViolationTypesPresent_PurposeLimitationWinsWithFieldsInOrder()
+    {
+        SetupValidationWith(
+        [
+            Violation("Email", PrivacyViolationType.DataMinimization),
+            Violation("Campaign", PrivacyViolationType.PurposeLimitation),
+            Violation("Newsletter", PrivacyViolationType.DefaultPrivacy),
+            Violation("Referral", PrivacyViolationType.PurposeLimitation)
+        ],
+        new PurposeValidationResult("Order Processing", ["ProductId"], ["Campaign", "Referral"], false));
+
+        var error = await HandleInBlockModeExpectingErrorAsync();
+
+        error.GetEncinaCode().ShouldBe(PrivacyByDesignErrors.PurposeLimitationViolationCode);
+        error.Message.ShouldBe(PrivacyByDesignErrors.PurposeLimitationViolation(
+            FullRequestTypeName, "Order Processing", ["Campaign", "Referral"]).Message);
+    }
+
+    [Fact]
+    public async Task Handle_BlockMode_WhenPurposeViolationWithoutPurposeValidation_UsesUnknownPurpose()
+    {
+        SetupValidationWith([Violation("Campaign", PrivacyViolationType.PurposeLimitation)]);
+
+        var error = await HandleInBlockModeExpectingErrorAsync();
+
+        error.GetEncinaCode().ShouldBe(PrivacyByDesignErrors.PurposeLimitationViolationCode);
+        error.Message.ShouldBe(PrivacyByDesignErrors.PurposeLimitationViolation(
+            FullRequestTypeName, "unknown", ["Campaign"]).Message);
+    }
+
+    [Fact]
+    public async Task Handle_BlockMode_WhenDataMinimizationAndDefaultPrivacyViolations_DataMinimizationWinsWithItsOwnCount()
+    {
+        SetupValidationWith(
+        [
+            Violation("Newsletter", PrivacyViolationType.DefaultPrivacy),
+            Violation("Email", PrivacyViolationType.DataMinimization),
+            Violation("Phone", PrivacyViolationType.DataMinimization),
+            Violation("Fax", PrivacyViolationType.DefaultPrivacy)
+        ],
+        minimizationScore: 0.25);
+
+        var error = await HandleInBlockModeExpectingErrorAsync();
+
+        error.GetEncinaCode().ShouldBe(PrivacyByDesignErrors.DataMinimizationViolationCode);
+        error.Message.ShouldBe(PrivacyByDesignErrors.DataMinimizationViolation(
+            FullRequestTypeName, 2, 0.25).Message);
+    }
+
+    [Fact]
+    public async Task Handle_BlockMode_WhenDataMinimizationViolationWithoutReport_ReportsZeroScore()
+    {
+        SetupValidationWith(
+            [Violation("Email", PrivacyViolationType.DataMinimization)],
+            minimizationScore: null);
+
+        var error = await HandleInBlockModeExpectingErrorAsync();
+
+        error.GetEncinaCode().ShouldBe(PrivacyByDesignErrors.DataMinimizationViolationCode);
+        error.Message.ShouldBe(PrivacyByDesignErrors.DataMinimizationViolation(
+            FullRequestTypeName, 1, 0.0).Message);
+    }
+
+    [Fact]
+    public async Task Handle_BlockMode_WhenOnlyDefaultPrivacyViolations_DefaultPrivacyErrorCountsThem()
+    {
+        SetupValidationWith(
+        [
+            Violation("Newsletter", PrivacyViolationType.DefaultPrivacy),
+            Violation("Fax", PrivacyViolationType.DefaultPrivacy)
+        ]);
+
+        var error = await HandleInBlockModeExpectingErrorAsync();
+
+        error.GetEncinaCode().ShouldBe(PrivacyByDesignErrors.DefaultPrivacyViolationCode);
+        error.Message.ShouldBe(PrivacyByDesignErrors.DefaultPrivacyViolation(FullRequestTypeName, 2).Message);
+    }
+
+    [Fact]
+    public async Task Handle_WarnMode_WhenAllViolationTypesPresent_ProceedsToNextStep()
+    {
+        SetupValidationWith(
+        [
+            Violation("Campaign", PrivacyViolationType.PurposeLimitation),
+            Violation("Newsletter", PrivacyViolationType.DefaultPrivacy)
+        ]);
+        var sut = CreateSut(new PrivacyByDesignOptions
+        {
+            EnforcementMode = PrivacyByDesignEnforcementMode.Warn
+        });
+
+        var result = await sut.Handle(
+            new TestPbDRequest(), _context, SuccessNext(), CancellationToken.None);
+
+        result.IsRight.ShouldBeTrue();
+        ((string)result).ShouldBe("handler-result");
+    }
+
+    [Fact]
+    public async Task Handle_WhenDefaultPrivacyViolationsAndNotificationsAvailable_PublishesOverriddenDefaultsInOrder()
+    {
+        SetupValidationWith(
+        [
+            Violation("Newsletter", PrivacyViolationType.DefaultPrivacy),
+            Violation("Email", PrivacyViolationType.DataMinimization),
+            Violation("Fax", PrivacyViolationType.DefaultPrivacy)
+        ]);
+        var encina = Substitute.For<IEncina>();
+        encina.Publish(Arg.Any<DataMinimizationViolationDetected>(), Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, Unit>(Unit.Default));
+        encina.Publish(Arg.Any<PrivacyDefaultOverridden>(), Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, Unit>(Unit.Default));
+        _serviceProvider.GetService(typeof(IEncina)).Returns(encina);
+        var sut = CreateSut(new PrivacyByDesignOptions
+        {
+            EnforcementMode = PrivacyByDesignEnforcementMode.Warn,
+            MinimizationScoreThreshold = 0.0
+        });
+
+        await sut.Handle(new TestPbDRequest(), _context, SuccessNext(), CancellationToken.None);
+
+        await encina.Received(1).Publish(
+            Arg.Is<PrivacyDefaultOverridden>(n =>
+                n.OverriddenFields.Count == 2
+                && n.OverriddenFields[0].FieldName == "Newsletter"
+                && n.OverriddenFields[1].FieldName == "Fax"),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_WhenRequestProcessesPersonalData_PublishesViolationsPrefixedWithProcessingContext()
+    {
+        var encina = Substitute.For<IEncina>();
+        encina.Publish(Arg.Any<DataMinimizationViolationDetected>(), Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, Unit>(Unit.Default));
+        _serviceProvider.GetService(typeof(IEncina)).Returns(encina);
+        var logger = NullLogger<DataMinimizationPipelineBehavior<TestPersonalDataRequest, string>>.Instance;
+        var sut = new DataMinimizationPipelineBehavior<TestPersonalDataRequest, string>(
+            _validator,
+            Options.Create(new PrivacyByDesignOptions { EnforcementMode = PrivacyByDesignEnforcementMode.Warn }),
+            _timeProvider,
+            logger,
+            _serviceProvider);
+        _validator.ValidateAsync(Arg.Any<TestPersonalDataRequest>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, PrivacyValidationResult>(new PrivacyValidationResult
+            {
+                RequestTypeName = nameof(TestPersonalDataRequest),
+                Violations = [Violation("Email", PrivacyViolationType.DataMinimization)],
+                ValidatedAtUtc = FixedNow
+            }));
+
+        await sut.Handle(new TestPersonalDataRequest(), _context, SuccessNext(), CancellationToken.None);
+
+        await encina.Received(1).Publish(
+            Arg.Is<DataMinimizationViolationDetected>(n =>
+                n.Violations.Count == 1 && n.Violations[0].Message == "[ProcessesPersonalData] violation"),
+            Arg.Any<CancellationToken>());
     }
 
     #endregion
 
     #region Test Helper Types
+
+    [EnforceDataMinimization(Purpose = "Order Processing")]
+    [ProcessesPersonalData]
+    public sealed class TestPersonalDataRequest : IRequest<string>
+    {
+        public string Email { get; set; } = "";
+    }
+
+    /// <summary>Stands in for the GDPR attribute, which the behavior detects by type name only.</summary>
+    [AttributeUsage(AttributeTargets.Class)]
+    public sealed class ProcessesPersonalDataAttribute : Attribute;
 
     [EnforceDataMinimization(Purpose = "Order Processing")]
     public sealed class TestPbDRequest : IRequest<string>

@@ -154,50 +154,6 @@ public sealed class RoutingSlipActivityEntryTests
     }
 
     [Fact]
-    public void Constructor_NullStepName_ThrowsArgumentException()
-    {
-        // Act
-        var act = () => new RoutingSlipActivityEntry<TestData>(
-            null!, new TestData(), null, DateTime.UtcNow);
-
-        // Assert
-        act.ShouldThrow<ArgumentException>();
-    }
-
-    [Fact]
-    public void Constructor_EmptyStepName_ThrowsArgumentException()
-    {
-        // Act
-        var act = () => new RoutingSlipActivityEntry<TestData>(
-            string.Empty, new TestData(), null, DateTime.UtcNow);
-
-        // Assert
-        act.ShouldThrow<ArgumentException>();
-    }
-
-    [Fact]
-    public void Constructor_WhitespaceStepName_ThrowsArgumentException()
-    {
-        // Act
-        var act = () => new RoutingSlipActivityEntry<TestData>(
-            "   ", new TestData(), null, DateTime.UtcNow);
-
-        // Assert
-        act.ShouldThrow<ArgumentException>();
-    }
-
-    [Fact]
-    public void Constructor_NullData_ThrowsArgumentNullException()
-    {
-        // Act
-        var act = () => new RoutingSlipActivityEntry<TestData>(
-            "Step", null!, null, DateTime.UtcNow);
-
-        // Assert
-        act.ShouldThrow<ArgumentNullException>();
-    }
-
-    [Fact]
     public void Constructor_NullCompensate_IsAllowed()
     {
         // Act

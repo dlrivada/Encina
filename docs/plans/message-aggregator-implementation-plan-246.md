@@ -2,7 +2,7 @@
 
 > **Issue**: [#246](https://github.com/dlrivada/Encina/issues/246)
 > **Related**: #245 (Splitter; its `SplitInfo` is the sequence, total and last marker this plan reads; `docs/plans/message-splitter-implementation-plan-245.md`), #243 (shared EIP diagnostics), #244 (same family), #248 (Async Request-Reply), ADR-001, ADR-021, ADR-050, ADR-054
-> **Estimated Scope**: ~1100 lines of production code (about 60 per provider) + ~2300 lines of tests, in 15 pull requests of at most 15 files
+> **Estimated Scope**: ~1100 lines of production code (about 60 per provider) + ~2300 lines of tests, in 16 pull requests of at most 15 files
 
 ---
 
@@ -178,8 +178,9 @@
 |----|-------|---------|-------|
 | A1 | 1 | Log class, metrics and EventId range | 9 |
 | A2 | 2 | Contracts, in-memory store, shared store contract suite | 15 |
-| A3 | 3 | Orchestrator, criteria, registration, integration, load | 13 |
-| A4 | 4 | Timeout and purge processor | 8 |
+| A3 | 3 | Orchestrator, criteria, registration, integration, load | 13 (15 under Design Choice 1 A) |
+| A4 | 4 | Timeout and purge processor, `Aggregator` dead-letter source pattern | 11 |
+| A5 | 4b | Aggregation store health check | 10 (11 under Design Choice 1 A) |
 | P1-P10 | 5 | One provider each (ADO x3, Dapper x3: 9; EF x3: 11; MongoDB: 8) | 8-11 each |
 | A15 | 6 | Documentation, ADR, load and benchmark justifications | 7 |
 
@@ -243,6 +244,7 @@ REFERENCE FILES: src/Encina.Messaging/Sagas/ISagaStore.cs, src/Encina.Messaging/
 1. **Create** `AggregatorOrchestrator.cs` (implements `IMessageAggregator<TElement, TAggregate>`; constructor `(IAggregateStore store, IMessageSerializer serializer, IAggregationStrategy<TElement, TAggregate> strategy, AggregatorOptions options, TimeProvider timeProvider, ILogger<...> logger)`), `AggregationCompletion.cs` (`AfterCount`, `WhenSplitComplete`, `WhenStrategyComplete`), `AggregatorOptions.cs` (name, completion, `Timeout`, `ClosedGroupRetention`, sweep interval; `ToString()` free of content), `AggregatorServiceCollectionExtensions.cs`.
 2. Flow of `AggregateAsync`: read `SplitInfo.From(context)`; serialize; `AppendAsync` (`Duplicate` returns the current progress as `Pending`; `Closed` returns `group_closed`); evaluate the criteria; when satisfied call `TryCompleteAsync`; only the winner reads the elements again (any append after the transition is refused as `Closed`, so none is lost), replays the strategy and returns `Completed`; the loser returns `Pending`. A strategy exception becomes `strategy_failed`; cancellation propagates; a store `Left` fails the call.
 3. Registration (Design Choice 7): `TryAdd` of the in-memory store, scoped orchestrator, options validated at startup; a name conflict throws; `PublicAPI.Unshipped.txt`, manifest, `changelog.d/246-message-aggregator-orchestrator.added.md` through `mechanical-fixer`.
+3b. **Only under Design Choice 1 A** the aggregator stores its groups in `ISagaStore`, which only the saga pattern registers (`RegisterSagas`, a provider-specific type with no in-memory default), so the core aggregator cannot register it and the saga pattern is a required module (`AGENTS.md` section 3, ADR-050). A3 then adds a row to the ADR-050 closed list (Message aggregator requires Saga, Source column #246) and **creates** `Aggregation/AggregatorSagaStoreStartupCheck.cs`: a startup error, independent of registration order, naming the missing saga store (the interim pattern of `Recoverability/DelayedRetryStartupCheck.cs`, to migrate into the #2382 validator). Its test goes in `AggregatorRegistrationTests.cs`, so A3 becomes 15 files (the 13 plus the check and `docs/architecture/adr/050-*.md`, written through `docs-writer`). Manifest target for the check: unit 95, guard 0, contract 0, property 0, integration 0 (internal type, exercised only through the registration test).
 4. Tests: `AggregatorOrchestratorTests.cs` (each criterion, duplicate, late, out-of-order, strategy exception, store `Left`, cancellation, fake clock), `AggregatorRegistrationTests.cs` (`ValidateOnBuild` and `ValidateScopes`; nothing without the call; conflict throws; a provider store wins in either order), `tests/Encina.GuardTests/Messaging/Aggregation/AggregatorGuardTests.cs` (orchestrator constructor and method, and the extension's null `services`), `tests/Encina.PropertyTests/Messaging/Aggregation/AggregatorOrchestratorPropertyTests.cs` (any arrival order and duplicates yield one `Completed` with every distinct element once), `tests/Encina.IntegrationTests/Messaging/Aggregation/SplitterAggregatorIntegrationTests.cs` (real `AddEncina`, in-memory store: #245 split then aggregate), `tests/Encina.LoadTests/Messaging/Aggregation/AggregatorConcurrencyLoadTests.cs` (parallel appends, exactly one `Completed`, no lost element).
 5. Cross-cutting: assert in these tests that span, counters and log events carry no element content, element ids or correlation ids; the integration test validates the completed aggregate when the application sends it ("validate aggregated result"); the key takes `IRequestContext.TenantId` and no tenant tag is emitted until the #2676 helper exists.
 
@@ -267,9 +269,10 @@ REFERENCE FILES: src/Encina.Messaging/Sagas/SagaOrchestrator.cs, src/Encina.Mess
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. **Create** `AggregationTimeoutProcessor.cs` (`BackgroundService`, `PeriodicTimer` from the injected `TimeProvider`, catches per iteration and logs 14357; cancellation ends the loop): each sweep takes `GetExpiredGroupsAsync` and, per group, calls `TryTimeOutAsync` first (conditional update Open to `TimedOut`, so one instance wins without a lock and later appends are `Closed`), then re-reads the elements and dead-letters them (Design Choice 3 A): the message is built with the provider's `IDeadLetterMessageFactory.Create(DeadLetterData)` (serialized partial elements, source pattern `aggregator`, code `encina.aggregator.timeout`, no content in the error) and stored with `IDeadLetterStore.AddAsync`. A dead-letter `Left` is logged by code and leaves the group `TimedOut` and not yet dead-lettered; `GetExpiredGroupsAsync` also returns such groups, so the next sweep retries only the dead-letter step (a `dead_lettered` flag on the group row, set after success). The processor also purges closed groups past `ClosedGroupRetention`. `IAggregationTimeoutHandler<TElement, TAggregate>` is added only under Design Choice 3 B.
+1. **Create** `AggregationTimeoutProcessor.cs` (`BackgroundService`, `PeriodicTimer` from the injected `TimeProvider`, catches per iteration and logs 14357; cancellation ends the loop): each sweep takes `GetExpiredGroupsAsync` and, per group, calls `TryTimeOutAsync` first (conditional update Open to `TimedOut`, so one instance wins without a lock and later appends are `Closed`), then re-reads the elements and dead-letters them (Design Choice 3 A): the message is built with the provider's `IDeadLetterMessageFactory.Create(DeadLetterData)` (serialized partial elements, source pattern `DeadLetterSourcePatterns.Aggregator` (`"Aggregator"`, see task 1b), code `encina.aggregator.timeout`, no content in the error) and stored with `IDeadLetterStore.AddAsync`. A dead-letter `Left` is logged by code and leaves the group `TimedOut` and not yet dead-lettered; `GetExpiredGroupsAsync` also returns such groups, so the next sweep retries only the dead-letter step (a `dead_lettered` flag on the group row, set after success). The processor also purges closed groups past `ClosedGroupRetention`. `IAggregationTimeoutHandler<TElement, TAggregate>` is added only under Design Choice 3 B.
+1b. **Modify** `src/Encina.Messaging/DeadLetter/DeadLetterSourcePatterns.cs` (add `public const string Aggregator = "Aggregator";`, same capitalized style as `Outbox` and `Saga`) and `src/Encina.Messaging/DeadLetter/DeadLetterOrchestrator.cs` (add `DeadLetterSourcePatterns.Aggregator` to `SourcePatternsCounted`, so `GetStatisticsAsync` counts timed-out aggregation groups; a one-line change to a static array, no method logic changes). `DeadLetterSourceCapture` is not touched: the processor calls `AddAsync` directly, so no `IntegrateWith*` option is added. Edit `tests/Encina.UnitTests/Messaging/DeadLetter/DeadLetterOrchestratorTests.cs` with a statistics test that a message with source pattern `Aggregator` is counted by `GetStatisticsAsync`. The new constant goes in `PublicAPI.Unshipped.txt` of `Encina.Messaging` (already in A4). Issue #5023 tracks this. **Sequencing:** the #250 plan (Message Filter, PR F3) edits the same two files (adds `Filter` to the same array), so the #246 A4 and #250 F3 implementations must not run in parallel: the second to start rebases on the first and adds its line to the existing array.
 2. Registration only through the aggregator options (`UseTimeoutProcessor`, default off, `AGENTS.md` section 1); `PublicAPI.Unshipped.txt`, manifest, `changelog.d/246-aggregation-timeout.added.md` through `mechanical-fixer`.
-3. Tests: `AggregationTimeoutProcessorTests.cs` (`FakeTimeProvider`, a failing store keeps the loop alive, dead-letter `Left` is logged and retried), `AggregationTimeoutProcessorGuardTests.cs`.
+3. Tests: `AggregationTimeoutProcessorTests.cs` (`FakeTimeProvider`, a failing store keeps the loop alive, dead-letter `Left` is logged and retried, the stored dead letter has source pattern `Aggregator`), `AggregationTimeoutProcessorGuardTests.cs`, and the statistics test of task 1b.
 
 </details>
 
@@ -281,6 +284,42 @@ CONTEXT: issue #246 plan, phase 4. Phases 1 to 3 merged.
 TASK: the timeout and purge processor and its opt-in registration with tests.
 KEY RULES: PeriodicTimer loop catches per iteration, cancellation ends it; TimeProvider; a Left is retried or logged by code, never reported as success; Design Choice 3 answer first.
 REFERENCE FILES: src/Encina.Messaging/DeadLetter/DeadLetterCleanupProcessor.cs, src/Encina.Messaging/Scheduling/.
+ALSO (issue #5023): add DeadLetterSourcePatterns.Aggregator and count it in DeadLetterOrchestrator.SourcePatternsCounted, with a statistics test; #250 F3 edits the same two files, so sequence the two.
+```
+
+</details>
+
+---
+
+### Phase 4b: Aggregation Store Health Check (A5)
+
+<details>
+<summary><strong>Tasks</strong></summary>
+
+Matrix row 4 is **Integrate** (maintainer decision). What the check verifies depends on Design Choice 1, which this plan does not decide:
+
+| Design Choice 1 answer | What `AggregateStoreHealthCheck` checks |
+|------------------------|------------------------------------------|
+| **B) Dedicated `IAggregateStore` (recommended)** | The store answers (`GetExpiredGroupsAsync(nowUtc, batchSize)` with `batchSize` one above the critical threshold, so no new store method and no work in P1-P10) and the number of overdue groups it returns (open groups past `TimeoutAtUtc`, plus `TimedOut` groups not yet dead-lettered: the timeout processor is off or not keeping up) against warning and critical thresholds; a full batch is already at or above critical, so truncation cannot hide a backlog |
+| **A) Reuse `ISagaStore`** | The overdue aggregator rows, from `ISagaStore.GetExpiredSagasAsync(batchSize)` with `batchSize = OverdueCriticalThreshold + 1`, which has no saga type filter, so the check filters the returned rows by the registered aggregator names (each strategy name is a saga type under Design Choice 7 A). A full batch is only a lower bound, because other expired sagas can hide aggregator rows: when it is full the check never reports Healthy (Unhealthy if the filtered count reaches critical, otherwise Degraded with `lowerBound` set). No new store method; reachability is also covered by `SagaHealthCheck` |
+| **C) In-memory store only** | Nothing external to check: this PR is dropped and the check is not registered; row 4 then becomes Not applicable with the sentence "in-memory state has no dependency to probe" |
+
+1. **Create** `src/Encina.Messaging/Health/AggregateStoreHealthCheck.cs` (`EncinaHealthCheck` subclass named `encina-aggregator`, tags `["database", "messaging"]` as `OutboxHealthCheck` and `InboxHealthCheck`; under B the constructor is `(IAggregateStore store, AggregateStoreHealthCheckOptions? options = null, TimeProvider? timeProvider = null)`; under A it is `(ISagaStore store, IEnumerable<AggregatorSagaType> sagaTypes, AggregateStoreHealthCheckOptions? options = null)`, with `AggregatorSagaType` (a record holding one registered name) in the extra file `Aggregation/AggregatorSagaType.cs`; `ArgumentNullException.ThrowIfNull` on the required parameters; a store `Left` returns `Unhealthy` with only the error code in `data`, as `OutboxHealthCheck.StoreFailure` does; the count is across all tenants (`GetExpiredGroupsAsync` takes no tenant) and `data` holds counts and thresholds only, no `TenantId`, element content, ids or correlation ids; no log lines, so no EventIds are claimed) and `AggregateStoreHealthCheckOptions.cs` (`OverdueWarningThreshold`, `OverdueCriticalThreshold`). Not tagged `ready` by default.
+2. **Modify** `AggregatorOptions.cs` (opt-in `UseHealthCheck`, default off, `AGENTS.md` section 1) and `AggregatorServiceCollectionExtensions.cs`: when `UseHealthCheck` is set, `AddEncinaMessageAggregator` does `services.TryAddSingleton(new AggregateStoreHealthCheckOptions())` and `services.TryAddEnumerable(ServiceDescriptor.Scoped<IEncinaHealthCheck, AggregateStoreHealthCheck>())` (the `DeadLetterHealthCheck` precedent in `MessagingServiceCollectionExtensions`; scoped because EF stores are scoped; several aggregators register one check); under A each registration also adds `services.AddSingleton(new AggregatorSagaType(name))`. The application sets the thresholds by registering its own `AggregateStoreHealthCheckOptions` singleton. Also `PublicAPI.Unshipped.txt`, manifest `Encina.Messaging.json`, `changelog.d/246-aggregator-health-check.added.md` through `mechanical-fixer`. **Sequencing:** A4 and A5 both edit `AggregatorOptions.cs` and the extensions, so A5 starts after A4 merges.
+3. Tests: `tests/Encina.UnitTests/Messaging/Health/AggregateStoreHealthCheckTests.cs` (healthy, degraded, unhealthy by threshold, store `Left`, fake clock, no content in the result; under A, a full batch of other sagas is never Healthy), `tests/Encina.GuardTests/Messaging/Health/AggregateStoreHealthCheckGuardTests.cs` (null required parameters throw; null `options` and `timeProvider` construct successfully), and the DI test in `AggregatorRegistrationTests.cs` (no check by default; with `UseHealthCheck` and `ValidateOnBuild` plus `ValidateScopes`, one scoped check resolves from two aggregator registrations, and thresholds registered by the application win). Under A the DI test registers the saga pattern through a provider (`UseSagas = true`), never the testing fakes, so the check resolves; without it, the build with `ValidateOnBuild` fails naming `ISagaStore` and a host started without it fails with the A3 startup check (task 3b of Phase 3): the aggregator cannot work without a saga store, so the check is never silently skipped.
+
+File count of A5: 10 under B; 11 under A (the extra `AggregatorSagaType.cs`).
+
+</details>
+
+<details>
+<summary><strong>Prompt for AI Agents — Phase 4b</strong></summary>
+
+```text
+CONTEXT: issue #246 plan, phase 4b. Phases 1 to 4 merged; Design Choice 1 answered.
+TASK: AggregateStoreHealthCheck and its options next to OutboxHealthCheck in src/Encina.Messaging/Health/, opt-in registration, unit, guard and DI tests.
+KEY RULES: the check follows the answer to Design Choice 1 (table above); under C do not implement it; errors reported by code only; TimeProvider; no new store method; never Healthy on a full unfiltered batch (A); scoped TryAddEnumerable registration with its DI test; no content or ids in the result.
+REFERENCE FILES: src/Encina.Messaging/Health/OutboxHealthCheck.cs, InboxHealthCheck.cs, EncinaHealthCheck.cs.
 ```
 
 </details>
@@ -367,8 +406,9 @@ REFERENCE FILES: docs/features/, .claude/skills/encina-docs/SKILL.md.
 |----|---------|-------------|-----------|--------------|----------|-------|-------|
 | A1 | 2 | 2 (`EventIdRanges.cs`, Encina PublicAPI) | 1 | 1 | 2 | 1 (registry) | 9 |
 | A2 | 7 | 1 (PublicAPI) | 5 (suite, in-memory, outcome, guard, contract) | 0 | 1 | 1 (changelog) | 15 |
-| A3 | 4 | 1 (PublicAPI) | 6 | 0 | 1 | 1 (changelog) | 13 |
-| A4 | 1 | 3 (PublicAPI, options, extensions) | 2 | 0 | 1 | 1 (changelog) | 8 |
+| A3 | 4 (5 under A with the startup check) | 1 (PublicAPI) | 6 | 0 | 1 | 1 (changelog; plus ADR-050 under A) | 13 (15 under A) |
+| A4 | 1 | 5 (PublicAPI, options, extensions, `DeadLetterSourcePatterns.cs`, `DeadLetterOrchestrator.cs`) | 2 | 1 (`DeadLetterOrchestratorTests.cs`) | 1 | 1 (changelog) | 11 |
+| A5 | 2 (`AggregateStoreHealthCheck.cs`, its options; 3 under A with `AggregatorSagaType.cs`) | 3 (PublicAPI, options, extensions) | 2 (unit, guard) | 1 (`AggregatorRegistrationTests.cs`) | 1 | 1 (changelog) | 10 (11 under A) |
 | P1-P10 | 1-4 | 2 (registration, PublicAPI) | 2-3 (integration, guard, EF configuration) | 0 | 1 | 1-3 (scripts, changelog) | 8-11 |
 | A15 | 0 | 0 | 0 | 0 | 0 | 7 (docs 4, ADR 1, justifications 2) | 7 |
 
@@ -380,6 +420,10 @@ Interfaces are new, so no existing implementer or caller changes; `InMemoryAggre
 | `Aggregation/AggregationCompletion.cs` | 95 | 40 | 0 | 60 | 0 | Pure criteria, unit and property tested; contract 0 because it is a static factory |
 | `Aggregation/InMemoryAggregateStore.cs` | 95 | 40 | 70 | 0 | 0 | Contract suite plus unit; property 0 because the suite already enumerates the state transitions |
 | `Aggregation/AggregationTimeoutProcessor.cs` | 90 | 40 | 0 | 0 | 0 | Fake clock unit tests; contract and property 0 because a background loop has no public contract to keep stable and no input space |
+| `Health/AggregateStoreHealthCheck.cs` | 95 | 8 | 0 | 0 | 0 | Mocked store drives every threshold and the `Left` path; guard tests reach only the constructor (null checks and the valid null-options case), as the precedents `DeadLetterHealthCheck.cs` (guard 8) and `SagaHealthCheck.cs` (guard 4); contract and property 0 as a health check has no stable public contract beyond `EncinaHealthCheck` and a small input space; integration 0 because the store itself is covered by the P1-P10 suites |
+| `Health/AggregateStoreHealthCheckOptions.cs` | 80 | 0 | 0 | 0 | 0 | Thresholds POCO exercised through the health check tests; no argument validation to guard |
+| `DeadLetter/DeadLetterOrchestrator.cs` (touched by A4) | 96 | 10 | 0 | 0 | 40 | Existing manifest targets are kept (they never go down); the one-line array change is covered by the new statistics test |
+| `DeadLetter/DeadLetterSourcePatterns.cs` (touched by A4) | 0 | 0 | 0 | 0 | 0 | String constant, no executable lines (existing manifest entry) |
 | `Aggregation/AggregatorServiceCollectionExtensions.cs` | 90 | 60 | 0 | 0 | 40 | DI tests; guard covers null `services`; contract and property 0 as registration is a fixed sequence of `TryAdd` calls |
 | `Aggregation/AggregatorStoreADO.cs` (3) | 0 | 10 | 0 | 0 | 92 | Precedent `SagaStoreADO.cs` (92, 10); the suite runs every query; unit 0 because the SQL needs a real database |
 | `Aggregation/AggregatorStoreDapper.cs` (3) | 0 | 8 | 0 | 0 | 80 | Above the `SagaStoreDapper.cs` precedent (72, 8); the suite runs every query; unit 0 as above |
@@ -397,7 +441,7 @@ Benchmarks are not required (justification in A15); Load is implemented for the 
 <summary><strong>Full combined prompt for all phases</strong></summary>
 
 ```text
-You are implementing issue #246 (Message Aggregator) in pull requests A1 to A4, P1 to P10 and A15, plan docs/plans/message-aggregator-implementation-plan-246.md, after #243 T2 and #245 S2.
+You are implementing issue #246 (Message Aggregator) in pull requests A1 to A5, P1 to P10 and A15, plan docs/plans/message-aggregator-implementation-plan-246.md, after #243 T2 and #245 S2.
 
 PROJECT CONTEXT:
 Encina, net11.0, pre-1.0. Edit with Edit/Write only; PublicAPI, manifest, changelog through mechanical-fixer; docs through docs-writer. The store is durable for all 10 database providers; ISagaStore has no atomic read-modify-write and is not reused (Design Choice 1, until the maintainer answers).
@@ -423,7 +467,7 @@ src/Encina.Messaging/Sagas/, src/Encina.Messaging/DeadLetter/, src/Encina.Messag
 | 1 | Caching | ❌ N/A | Group state is read-modify-write under concurrency; a cache would add stale reads (the issue deferred it to #695-#701 without need) |
 | 2 | OpenTelemetry | ✅ Phases 1, 3, 4 | Shared integration span and counter (pattern `aggregator`) plus `encina.aggregator.groups` |
 | 3 | Structured Logging | ✅ Phases 1, 3, 4 | EventIds 14350-14358, codes and counts only |
-| 4 | Health Checks | ⏭️ Deferred | Aggregation store health; no issue exists, the orchestrator opens one (candidate: a combined store health check for the messaging stores) |
+| 4 | Health Checks | ✅ Phase 4b | `AggregateStoreHealthCheck` in `src/Encina.Messaging/Health/` next to `OutboxHealthCheck` and `InboxHealthCheck`; what it checks depends on Design Choice 1 (dedicated store: reachability and overdue groups; saga store: overdue aggregator rows; in-memory only: not implemented, row becomes Not applicable) |
 | 5 | Validation | ✅ Phase 6 | The completed aggregate is validated when the application sends it; proved by the integration test |
 | 6 | Resilience | ❌ N/A | Store calls use the provider's own retry; the timeout is a data deadline (Design Choices 3 and 4), not a call policy |
 | 7 | Distributed Locks | ❌ N/A | Atomic append and conditional completion replace locks; the sweep is safe across instances |
@@ -447,4 +491,4 @@ src/Encina.Messaging/Sagas/, src/Encina.Messaging/DeadLetter/, src/Encina.Messag
 ## Next Steps
 
 1. Link this plan from #246 and ask the maintainer to answer Design Choices 1, 3 to 7 when work starts (choice 1 decides the provider work P1-P10).
-2. Merge #243 T2 and #245 S2, then implement A1 to A4 and the provider pull requests; re-check the 14350-14399 claim before A1. Open the Health Checks follow-up issue (matrix row 4); this plan never comments on an issue.
+2. Merge #243 T2 and #245 S2, then implement A1 to A5 and the provider pull requests; re-check the 14350-14399 claim before A1. Do not run A4 in parallel with #250 F3 (both edit `DeadLetterSourcePatterns.cs` and `DeadLetterOrchestrator.cs`), and start A5 after A4.
