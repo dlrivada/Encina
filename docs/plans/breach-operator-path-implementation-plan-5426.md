@@ -31,7 +31,7 @@ This plan creates no permission seam of its own. `BreachOperatorGate` has one pr
 |---|---|
 | (a) seam in core `Encina` over `IRequestContext.Identity.Permissions` | PR-1 consumes it and starts after the seam is on `main` (delivered by #3748 or a shared sub-issue first) |
 | (b) delivered by a future `Encina.Admin` package | Blocked until it exists; PR-1 references it (the reversed dependency the maintainer accepts by choosing (b)); no local fallback |
-| (c) a package-local option with the permission name | PR-1 adds an options type and its startup validation (an empty name fails), two files more (15 in PR-1) |
+| (c) a package-local option with the permission name | An options type, its startup validator (an empty name fails) and their unit test (3 files) would make PR-1 17 files (14 in the table plus 3), over the limit, so under (c) they go into a PR-1a before PR-1, together with the manifest and `src/Encina.Compliance.BreachNotification/PublicAPI.Unshipped.txt` (5 files); PR-1 stays as in the table |
 | (d) evaluated by the ABAC PDP | `HasOperatorPermission` asks the PDP; BreachNotification then references ABAC; a PDP failure or missing context denies |
 | Undecided when briefed | PR-1 is not briefed (no stub, no local fallback); Q1 is asked first |
 
