@@ -1,7 +1,7 @@
 {
   "package": "Encina.Compliance.Attestation",
   "generated": "2026-03-27T12:05:17Z",
-  "totalFiles": 23,
+  "totalFiles": 24,
   "targets": {
     "contract": 15,
     "guard": 20,
@@ -264,11 +264,11 @@
       "reason": "Provider implementation with mockeable deps",
       "targets": {
         "unit": 98,
-        "guard": 7
+        "guard": 13
       },
       "justifications": {
-        "unit": "A stub HttpMessageHandler drives success, non-success status, missing or wrongly typed attestation_id and signature, empty, non-JSON and unknown-charset bodies, is_valid of the wrong type, wrongly typed failure_reason, proof-metadata, transport failure, cancellation and timeout paths, and asserts the Left messages never carry exception or payload text (measured 100%).",
-        "guard": "Guard tests reject null constructor and method arguments; the lines after those checks (request building, response parsing, receipt creation, metrics) are HTTP behavior covered by the unit flag, so only the constructor and argument checks count here (measured 7%)."
+        "unit": "A stub HttpMessageHandler drives success, non-success status, missing or wrongly typed attestation_id and signature, unreadable bodies, wrong-typed is_valid and proof_metadata, the receipt-digest binding of every altered field, proof-metadata comparison, transport failure, cancellation and timeout paths (measured 100%).",
+        "guard": "Guard tests reject null constructor and method arguments and run the fail-closed verdict when no verification endpoint is configured; request building, response parsing and receipt creation are HTTP behavior covered by the unit flag (measured 13.7%)."
       }
     },
     "Providers/InMemoryAttestationProvider.cs": {
@@ -301,6 +301,25 @@
       "justifications": {
         "unit": "ReceiptComparisonTests drive signature, metadata and receipt-match branches directly, including null, count, key and value mismatches (measured 100%).",
         "guard": "The guard tests reach it through the provider verify round trips; the metadata mismatch branches are behavior covered by the unit flag (measured 61%)."
+      }
+    },
+    "Providers/ReceiptDigest.cs": {
+      "defaultTests": [
+        "unit",
+        "guard",
+        "property"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Internal static canonical encoding and digest of a receipt",
+      "targets": {
+        "unit": 98,
+        "guard": 80,
+        "property": 98
+      },
+      "justifications": {
+        "unit": "The documented test vector, every escaping rule, unpaired surrogates, null values and millisecond truncation are asserted (measured 100%).",
+        "guard": "Guard tests reject a null receipt and encode null optional values; the escape and surrogate branches are encoding behavior covered by the unit and property flags (measured 82%).",
+        "property": "FsCheck properties assert determinism, a changed digest for every changed bound field and distinct digests for distinct correlation ids (measured 100%)."
       }
     },
     "ServiceCollectionExtensions.cs": {
