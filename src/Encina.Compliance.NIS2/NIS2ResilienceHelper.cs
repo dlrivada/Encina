@@ -11,8 +11,14 @@ namespace Encina.Compliance.NIS2;
 /// <remarks>
 /// <para>
 /// When a <see cref="ResiliencePipelineProvider{TKey}"/> is registered in DI with a pipeline
-/// named <c>"nis2-external"</c>, all external calls are executed through that pipeline
-/// (supporting retry, circuit breaker, timeout, rate limiting, etc.).
+/// named <c>"nis2-external"</c>, the calls made through this helper are executed through that
+/// pipeline (supporting retry, circuit breaker, timeout, rate limiting, etc.).
+/// The incident handler's breach write does not use it: it is not idempotent, so a retry would
+/// record duplicate breaches.
+/// </para>
+/// <para>
+/// Both overloads swallow failures, including cancellation. Use them only for fail-soft calls,
+/// never for a write whose failure the caller has to know about.
 /// </para>
 /// <para>
 /// When no resilience pipeline is configured, a simple timeout fallback is applied using
@@ -85,8 +91,12 @@ internal static class NIS2ResilienceHelper
     /// <summary>
     /// Executes an external call with resilience protection (no return value).
     /// Uses the registered <c>"nis2-external"</c> resilience pipeline if available;
-    /// otherwise falls back to a simple timeout. Silently swallows failures.
+    /// otherwise falls back to a simple timeout.
     /// </summary>
+    /// <remarks>
+    /// Silently swallows every failure, cancellation included. Only for fail-soft calls such as a
+    /// cache write.
+    /// </remarks>
     internal static async ValueTask ExecuteAsync(
         IServiceProvider serviceProvider,
         Func<CancellationToken, ValueTask> operation,

@@ -18,10 +18,9 @@ namespace Encina.Compliance.NIS2.Abstractions;
 /// <item><description>Final report within one month of the notification (Art. 23(4)(d)).</description></item>
 /// </list>
 /// <para>
-/// This handler provides stateless timeline validation. For persistent incident lifecycle
-/// management (event-sourced tracking), integrate with <c>Encina.Compliance.BreachNotification</c>.
-/// When <c>IBreachNotificationService</c> is registered, the default implementation delegates
-/// incident persistence to it.
+/// This handler provides stateless timeline validation. Persistent incident lifecycle tracking is
+/// delegated to <c>Encina.Compliance.BreachNotification</c>, which NIS2 requires (ADR-050): the
+/// default implementation records every reported incident through <c>IBreachNotificationService</c>.
 /// </para>
 /// </remarks>
 public interface INIS2IncidentHandler
@@ -32,12 +31,22 @@ public interface INIS2IncidentHandler
     /// <param name="incident">The incident to report.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>
-    /// <see cref="Unit"/> on success; or an <see cref="EncinaError"/> if the report could not be processed.
+    /// <see cref="Unit"/> only when the incident was recorded as a breach; otherwise an
+    /// <see cref="EncinaError"/>: the breach service's own error, or
+    /// <c>nis2.incident_report_failed</c> when recording threw or timed out.
     /// </returns>
+    /// <exception cref="OperationCanceledException">The caller cancelled the operation.</exception>
     /// <remarks>
+    /// <para>
     /// Per Art. 23(1), essential and important entities must notify their CSIRT or competent
-    /// authority of any significant incident without undue delay. If <c>IBreachNotificationService</c>
-    /// is registered, the incident is also persisted to the breach notification event stream.
+    /// authority of any significant incident without undue delay. Every reported incident is
+    /// persisted to the breach notification event stream.
+    /// </para>
+    /// <para>
+    /// The write is not retried: each attempt creates a new breach. An error does not guarantee that
+    /// nothing was stored (a store can fail after appending the events), so check before reporting
+    /// the same incident again.
+    /// </para>
     /// </remarks>
     ValueTask<Either<EncinaError, Unit>> ReportIncidentAsync(
         NIS2Incident incident,
